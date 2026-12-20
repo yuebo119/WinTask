@@ -1,0 +1,246 @@
+using System.Collections.Generic;
+
+namespace WinTask.Domain;
+
+public enum AppTheme
+{
+    System = 0,
+    Light = 1,
+    Dark = 2,
+}
+
+public enum RowDensity
+{
+    Comfortable = 32,
+    Compact = 28,
+}
+
+public enum AccentColor
+{
+    System = 0,
+    Blue = 1,
+    Indigo = 2,
+    Teal = 3,
+    Rose = 4,
+}
+
+public enum CloseBehavior
+{
+    Exit = 0,
+    MinimizeToTray = 1,
+}
+
+public enum LanguagePreference
+{
+    System = 0,
+    SimplifiedChinese = 1,
+    English = 2,
+}
+
+public enum AppPage
+{
+    Processes = 0,
+    Performance = 1,
+    Services = 2,
+    Startup = 3,
+    Connections = 4,
+    History = 5,
+}
+
+/// <summary>Appearance category (设置 → 外观).</summary>
+public sealed class AppearanceSettings
+{
+    public AppTheme Theme { get; set; } = AppTheme.System;
+
+    public RowDensity Density { get; set; } = RowDensity.Comfortable;
+
+    public AccentColor Accent { get; set; } = AccentColor.System;
+
+    public bool ShowStatusBar { get; set; } = true;
+
+    public bool ShowClassicMenuBar { get; set; }
+
+    public bool ReduceMotion { get; set; }
+
+    public bool HighContrast { get; set; }
+}
+
+/// <summary>Startup and background category (设置 → 启动与后台).</summary>
+public sealed class StartupSettings
+{
+    public bool LaunchOnLogin { get; set; }
+
+    public AppPage DefaultPage { get; set; } = AppPage.Processes;
+
+    public CloseBehavior CloseBehavior { get; set; } = CloseBehavior.Exit;
+
+    public int BackgroundIntervalSeconds { get; set; } = 5;
+
+    public bool GlobalHotKeyEnabled { get; set; } = true;
+
+    public bool AlwaysOnTop { get; set; }
+}
+
+/// <summary>Tray/monitor thresholds category (设置 → 组件). Desktop/taskbar monitors are 0.2.0+ preview.</summary>
+public sealed class ComponentsSettings
+{
+    public bool TrayIconEnabled { get; set; }
+
+    public bool TrayShowCpu { get; set; } = true;
+
+    public bool TrayHoverCard { get; set; } = true;
+
+    public bool TrayContextMenu { get; set; } = true;
+
+    public bool CloseToTray { get; set; }
+
+    public bool OpenFromTrayToProcesses { get; set; }
+
+    public int WarningThresholdPercent { get; set; } = 70;
+
+    public int CriticalThresholdPercent { get; set; } = 90;
+}
+
+/// <summary>Refresh category (设置 → 刷新).</summary>
+public sealed class RefreshSettings
+{
+    public int ForegroundIntervalSeconds { get; set; } = 1;
+
+    public int Paused { get; set; }
+
+    public int ChartWindowSeconds { get; set; } = 60;
+}
+
+/// <summary>Permissions category (设置 → 权限).</summary>
+public sealed class PermissionSettings
+{
+    public bool ReplaceTaskManager { get; set; }
+
+    public bool UacHelperEnabled { get; set; } = true;
+}
+
+/// <summary>Language category (设置 → 语言).</summary>
+public sealed class LanguageSettings
+{
+    public LanguagePreference Preference { get; set; } = LanguagePreference.System;
+}
+
+/// <summary>About/update category (设置 → 关于).</summary>
+public sealed class AboutSettings
+{
+    public bool FirstRunGuideCompleted { get; set; }
+
+    public string UpdateChannel { get; set; } = "stable";
+}
+
+/// <summary>Persisted window placement; all values are optional so first launch centers the window.</summary>
+public sealed class WindowSettings
+{
+    public double? Left { get; set; }
+
+    public double? Top { get; set; }
+
+    public double? Width { get; set; }
+
+    public double? Height { get; set; }
+
+    public bool Maximized { get; set; }
+}
+
+/// <summary>Persisted process table column state (visibility, order and width overrides).</summary>
+public sealed class ProcessColumnSettings
+{
+    public ProcessColumnKey Key { get; set; }
+
+    public bool Visible { get; set; } = true;
+
+    /// <summary>Null means default/elastic width; otherwise the user-dragged width in DIP.</summary>
+    public double? Width { get; set; }
+}
+
+/// <summary>Process table category (columns, sort, view mode, selected page).</summary>
+public sealed class ProcessTableSettings
+{
+    public ProcessViewMode ViewMode { get; set; } = ProcessViewMode.Apps;
+
+    public ProcessColumnKey SortKey { get; set; } = ProcessColumnKey.Cpu;
+
+    public bool SortDescending { get; set; } = true;
+
+    public List<ProcessColumnSettings> Columns { get; set; } = [];
+
+    public AppPage SelectedPage { get; set; } = AppPage.Processes;
+}
+
+/// <summary>Root settings document persisted to %LOCALAPPDATA%\WinTask\settings.json.</summary>
+public sealed class AppSettings
+{
+    public const int CurrentSchemaVersion = 1;
+
+    public int SchemaVersion { get; set; } = CurrentSchemaVersion;
+
+    public AppearanceSettings Appearance { get; set; } = new();
+
+    public StartupSettings Startup { get; set; } = new();
+
+    public ComponentsSettings Components { get; set; } = new();
+
+    public RefreshSettings Refresh { get; set; } = new();
+
+    public PermissionSettings Permissions { get; set; } = new();
+
+    public LanguageSettings Language { get; set; } = new();
+
+    public AboutSettings About { get; set; } = new();
+
+    public WindowSettings Window { get; set; } = new();
+
+    public ProcessTableSettings ProcessTable { get; set; } = new();
+
+    /// <summary>Normalizes out-of-range or null nested objects after deserialization.</summary>
+    public AppSettings Normalize()
+    {
+        Appearance ??= new AppearanceSettings();
+        Startup ??= new StartupSettings();
+        Components ??= new ComponentsSettings();
+        Refresh ??= new RefreshSettings();
+        Permissions ??= new PermissionSettings();
+        Language ??= new LanguageSettings();
+        About ??= new AboutSettings();
+        Window ??= new WindowSettings();
+        ProcessTable ??= new ProcessTableSettings();
+        ProcessTable.Columns ??= [];
+
+        if (Startup.BackgroundIntervalSeconds is not (1 or 2 or 5 or 10))
+        {
+            Startup.BackgroundIntervalSeconds = 5;
+        }
+
+        if (Refresh.ForegroundIntervalSeconds is not (1 or 2 or 5))
+        {
+            Refresh.ForegroundIntervalSeconds = 1;
+        }
+
+        Refresh.ChartWindowSeconds = Refresh.ChartWindowSeconds is >= 10 and <= 600 ? Refresh.ChartWindowSeconds : 60;
+        Refresh.Paused = Refresh.Paused is 0 or 1 ? Refresh.Paused : 0;
+        Components.WarningThresholdPercent = System.Math.Clamp(Components.WarningThresholdPercent, 60, 80);
+        Components.CriticalThresholdPercent = System.Math.Clamp(Components.CriticalThresholdPercent, 80, 95);
+        if (Components.CriticalThresholdPercent <= Components.WarningThresholdPercent)
+        {
+            Components.CriticalThresholdPercent = Components.WarningThresholdPercent + 10;
+        }
+
+        if (Window.Width is <= 0)
+        {
+            Window.Width = null;
+        }
+
+        if (Window.Height is <= 0)
+        {
+            Window.Height = null;
+        }
+
+        SchemaVersion = CurrentSchemaVersion;
+        return this;
+    }
+}

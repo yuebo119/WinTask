@@ -1,0 +1,211 @@
+using System;
+using System.Collections.Generic;
+using System.Threading;
+
+namespace WinTask.Domain;
+
+/// <summary>
+/// Immutable, reference-counted process snapshot. A snapshot is filled by the sampler, published once,
+/// then shared through <see cref="SnapshotLease"/>; the last lease returns it to its pool.
+/// </summary>
+public sealed class ProcessSnapshot
+{
+    private int _refCount = 1;
+    private SnapshotPool? _pool;
+
+    internal ProcessSnapshot(int capacity)
+    {
+        Rows = new ProcessRow[capacity];
+        System = SystemMetrics.Unavailable;
+        Sources = Array.Empty<SourceHealth>();
+    }
+
+    public long Sequence { get; internal set; }
+
+    public long TimestampUnixMs { get; internal set; }
+
+    public long TimestampMonotonicMs { get; internal set; }
+
+    public ProcessRow[] Rows { get; private set; }
+
+    public int Count { get; internal set; }
+
+    public SystemMetrics System { get; internal set; }
+
+    public IReadOnlyList<SourceHealth> Sources { get; internal set; }
+
+    public int RefCount => Volatile.Read(ref _refCount);
+
+    internal SnapshotPool? Pool => _pool;
+
+    /// <summary>Acquires a counted lease; dispose it when the consumer is done reading.</summary>
+    public SnapshotLease Acquire()
+    {
+        AddRef();
+        return new SnapshotLease(this);
+    }
+
+    public void AddRef()
+    {
+        int count = Interlocked.Increment(ref _refCount);
+        if (count <= 1)
+        {
+            Interlocked.Decrement(ref _refCount);
+            throw new ObjectDisposedException(nameof(ProcessSnapshot));
+        }
+    }
+
+    public void Release()
+    {
+        int count = Interlocked.Decrement(ref _refCount);
+        if (count == 0)
+        {
+            _pool?.Return(this);
+        }
+        else if (count < 0)
+        {
+            Interlocked.Increment(ref _refCount);
+            throw new InvalidOperationException("Snapshot was released more times than acquired.");
+        }
+    }
+
+    internal void PrepareForReuse(int sequence, long timestampUnixMs, long timestampMonotonicMs)
+    {
+        Sequence = sequence;
+        TimestampUnixMs = timestampUnixMs;
+        TimestampMonotonicMs = timestampMonotonicMs;
+        Count = 0;
+        System = SystemMetrics.Unavailable;
+        Sources = Array.Empty<SourceHealth>();
+        _refCount = 1;
+    }
+
+    internal void AttachPool(SnapshotPool pool) => _pool = pool;
+
+    internal void DetachPool() => _pool = null;
+
+    internal void ReplaceRows(ProcessRow[] rows, int count)
+    {
+        Rows = rows;
+        Count = count;
+    }
+}
+
+/// <summary>Owned reference to a published snapshot. Must be disposed exactly once.</summary>
+public sealed class SnapshotLease : IDisposable
+{
+    private ProcessSnapshot? _snapshot;
+
+    internal SnapshotLease(ProcessSnapshot snapshot) => _snapshot = snapshot;
+
+    public ProcessSnapshot Snapshot => _snapshot ?? throw new ObjectDisposedException(nameof(SnapshotLease));
+
+    public bool IsDisposed => Volatile.Read(ref _snapshot) is null;
+
+    public void Dispose()
+    {
+        ProcessSnapshot? snapshot = Interlocked.Exchange(ref _snapshot, null);
+        snapshot?.Release();
+    }
+}
+
+/// <summary>
+/// Fixed-capacity pool for <see cref="ProcessSnapshot"/> buffers. Counters are exposed for diagnostics
+/// and Headless tests (no lease leaks, hits vs misses).
+/// </summary>
+public sealed class SnapshotPool
+{
+    private readonly int _maxCapacity;
+    private readonly Lock _gate = new();
+    private readonly Stack<ProcessSnapshot> _free = new();
+
+    public SnapshotPool(int maxCapacity = 8)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(maxCapacity, 1);
+        _maxCapacity = maxCapacity;
+    }
+
+    public int MaxCapacity => _maxCapacity;
+
+    public int PoolHits { get; private set; }
+
+    public int PoolMisses { get; private set; }
+
+    public int Outstanding { get; private set; }
+
+    public int Available
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _free.Count;
+            }
+        }
+    }
+
+    /// <summary>Rents a snapshot initialized with a single reference owned by the caller.</summary>
+    public ProcessSnapshot Rent(int sequence, long timestampUnixMs, long timestampMonotonicMs, int preferredCapacity = 512)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(preferredCapacity, 1);
+        ProcessSnapshot? snapshot = null;
+        lock (_gate)
+        {
+            if (_free.Count > 0)
+            {
+                snapshot = _free.Pop();
+                PoolHits++;
+            }
+            else
+            {
+                PoolMisses++;
+            }
+
+            Outstanding++;
+        }
+
+        if (snapshot is null)
+        {
+            snapshot = new ProcessSnapshot(preferredCapacity);
+            snapshot.AttachPool(this);
+        }
+        else if (snapshot.Rows.Length < preferredCapacity)
+        {
+            snapshot.ReplaceRows(new ProcessRow[preferredCapacity], 0);
+        }
+
+        snapshot.PrepareForReuse(sequence, timestampUnixMs, timestampMonotonicMs);
+        return snapshot;
+    }
+
+    internal void Return(ProcessSnapshot snapshot)
+    {
+        if (!ReferenceEquals(snapshot.Pool, this))
+        {
+            throw new InvalidOperationException("Snapshot does not belong to this pool.");
+        }
+
+        snapshot.DetachPool();
+        Array.Clear(snapshot.Rows, 0, snapshot.Count);
+        snapshot.Count = 0;
+        snapshot.System = SystemMetrics.Unavailable;
+        snapshot.Sources = Array.Empty<SourceHealth>();
+
+        bool stored = false;
+        lock (_gate)
+        {
+            Outstanding--;
+            if (_free.Count < _maxCapacity)
+            {
+                snapshot.AttachPool(this);
+                _free.Push(snapshot);
+                stored = true;
+            }
+        }
+
+        if (!stored)
+        {
+            snapshot.AttachPool(this);
+        }
+    }
+}

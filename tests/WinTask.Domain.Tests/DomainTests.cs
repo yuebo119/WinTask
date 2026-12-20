@@ -23,14 +23,19 @@ public sealed class DomainTests
     {
         MetricValue<double> unavailable = MetricValue<double>.Unavailable();
         MetricValue<double> estimated = MetricValue<double>.Estimated(12.5);
-        MetricValue<double> available = MetricValue<double>.Available(42.0);
+        MetricValue<double> available = MetricValue<double>.Valid(42.0, MetricSource.NtSnapshot, 1234);
 
         await Assert.That(unavailable.HasValue).IsFalse();
         await Assert.That(unavailable.Status).IsEqualTo(MetricStatus.Unavailable);
         await Assert.That(estimated.HasValue).IsTrue();
         await Assert.That(estimated.Status).IsEqualTo(MetricStatus.Estimated);
         await Assert.That(estimated.Value).IsEqualTo(12.5);
-        await Assert.That(available.Status).IsEqualTo(MetricStatus.Available);
+        await Assert.That(available.Status).IsEqualTo(MetricStatus.Valid);
+        await Assert.That(available.Source).IsEqualTo(MetricSource.NtSnapshot);
+        await Assert.That(available.TimestampUnixMs).IsEqualTo(1234);
+        await Assert.That(MetricValue<double>.Partial(1).Status).IsEqualTo(MetricStatus.Partial);
+        await Assert.That(available.AsStale().Status).IsEqualTo(MetricStatus.Stale);
+        await Assert.That(unavailable.AsStale().Status).IsEqualTo(MetricStatus.Unavailable);
     }
 
     [Test]
