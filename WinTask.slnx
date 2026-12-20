@@ -14,6 +14,7 @@
   <Folder Name="/tests/">
     <Project Path="tests/WinTask.Domain.Tests/WinTask.Domain.Tests.csproj" />
     <Project Path="tests/WinTask.Engine.Tests/WinTask.Engine.Tests.csproj" />
+    <Project Path="tests/WinTask.Windows.IntegrationTests/WinTask.Windows.IntegrationTests.csproj" />
     <Project Path="tests/WinTask.UI.HeadlessTests/WinTask.UI.HeadlessTests.csproj" />
     <Project Path="tests/WinTask.Performance/WinTask.Performance.csproj" />
     <Project Path="tests/WinTask.AotSmoke/WinTask.AotSmoke.csproj" />

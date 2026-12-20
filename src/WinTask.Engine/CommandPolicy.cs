@@ -154,8 +154,9 @@ public static class CommandPolicy
                     return CommandPolicyDecision.Deny(WinTaskErrorCodes.InvalidArgument, "目标进程已退出");
                 }
 
+                // Window activation is never routed through the elevated helper whitelist.
                 return target!.HasVisibleWindow
-                    ? CommandPolicyDecision.Allow(needsAdministrator: target.IsElevated && !context.IsElevated)
+                    ? CommandPolicyDecision.Allow()
                     : CommandPolicyDecision.Deny(NoVisibleWindowCode, "该进程没有可见窗口");
 
             case ProcessCommandKind.OpenFileLocation:

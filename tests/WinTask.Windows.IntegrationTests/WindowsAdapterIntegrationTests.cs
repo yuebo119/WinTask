@@ -1,0 +1,304 @@
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using WinTask.Domain;
+
+namespace WinTask.Windows.IntegrationTests;
+
+/// <summary>
+/// Real Windows adapter integration tests (run on a Windows 10 22H2+ machine). Assertions are tolerant
+/// of hardware differences (desktop vs laptop, GPU availability) but never allow fabricated values.
+/// </summary>
+public sealed class WindowsAdapterIntegrationTests
+{
+    [Test]
+    public async Task Nt_snapshot_reads_processes_cpu_and_memory()
+    {
+        var source = new NativeProcessSnapshotSource();
+        Result<RawProcessBatch> first = await source.ReadAsync();
+        await Assert.That(first.IsSuccess).IsTrue();
+        RawProcessBatch batch = first.Value;
+        await Assert.That(batch.Processes.Length).IsGreaterThan(10);
+
+        uint selfPid = (uint)Environment.ProcessId;
+        RawProcessSample self = batch.Processes.First(p => p.Key.Pid == selfPid);
+        await Assert.That(self.Name).IsNotEmpty();
+        await Assert.That(self.Key.CreationTime100ns).IsGreaterThan(0);
+        await Assert.That(self.ThreadCount).IsGreaterThan(0);
+        await Assert.That(self.PrivateWorkingSetBytes).IsGreaterThan(0);
+        await Assert.That(batch.Processes.Any(p => p.Key.Pid == 0 && p.Name == "System Idle Process")).IsTrue();
+
+        await Assert.That(batch.Memory.TotalBytes.HasValue).IsTrue();
+        await Assert.That(batch.Memory.TotalBytes.Value).IsGreaterThan(256L * 1024 * 1024);
+        await Assert.That(batch.Memory.AvailableBytes.Value).IsLessThanOrEqualTo(batch.Memory.TotalBytes.Value);
+        await Assert.That(batch.Cpu.LogicalProcessorCount).IsGreaterThan(0);
+        await Assert.That(batch.Cpu.PhysicalCoreCount).IsGreaterThan(0);
+
+        await Task.Delay(350);
+        Result<RawProcessBatch> second = await source.ReadAsync();
+        await Assert.That(second.IsSuccess).IsTrue();
+        RawProcessBatch batch2 = second.Value;
+        await Assert.That(batch2.Cpu.TotalPercent.HasValue).IsTrue();
+        await Assert.That(batch2.Cpu.TotalPercent.Value).IsBetween(0.0, 100.0);
+        await Assert.That(batch2.Cpu.Cores.Count).IsEqualTo(batch2.Cpu.LogicalProcessorCount);
+        await Assert.That(batch2.Cpu.UptimeSeconds).IsGreaterThan(0);
+    }
+
+    [Test]
+    public async Task Process_metadata_resolves_self_identity_path_and_user()
+    {
+        var source = new NativeProcessSnapshotSource();
+        Result<RawProcessBatch> snapshot = await source.ReadAsync();
+        uint selfPid = (uint)Environment.ProcessId;
+        RawProcessSample self = snapshot.Value.Processes.First(p => p.Key.Pid == selfPid);
+
+        var resolver = new WindowsProcessMetadataResolver();
+        Result<ProcessMetadata> result = await resolver.ResolveAsync(self.Key);
+        await Assert.That(result.IsSuccess).IsTrue();
+        ProcessMetadata metadata = result.Value;
+        await Assert.That(metadata.Path).IsNotNull();
+        await Assert.That(File.Exists(metadata.Path!)).IsTrue();
+        await Assert.That(metadata.UserName).IsNotNull();
+        await Assert.That(metadata.UserSid).IsNotNull();
+        await Assert.That(metadata.UserSid!.StartsWith("S-1-", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(metadata.IsElevated).IsNotNull();
+        await Assert.That(metadata.Signature).IsNotNull();
+
+        Result<ProcessMetadata> mismatch = await resolver.ResolveAsync(new ProcessKey(self.Key.Pid, self.Key.CreationTime100ns + 1));
+        await Assert.That(mismatch.IsSuccess).IsFalse();
+    }
+
+    [Test]
+    public async Task Process_actions_verify_identity_and_control_a_spawned_child()
+    {
+        var source = new NativeProcessSnapshotSource();
+        var actions = new WindowsProcessActionService(source);
+        using Process child = Process.Start(new ProcessStartInfo
+        {
+            FileName = "ping.exe",
+            Arguments = "127.0.0.1 -n 60",
+            UseShellExecute = false,
+            CreateNoWindow = true,
+        })!;
+        try
+        {
+            await Task.Delay(250);
+            Result<RawProcessBatch> snapshot = await source.ReadAsync();
+            RawProcessSample raw = snapshot.Value.Processes.First(p => p.Key.Pid == (uint)child.Id);
+
+            CommandOutcome mismatch = await actions.ExecuteAsync(new ProcessCommand
+            {
+                Kind = ProcessCommandKind.EndProcess,
+                Target = new ProcessKey(raw.Key.Pid, raw.Key.CreationTime100ns + 1),
+                TargetName = raw.Name,
+            });
+            await Assert.That(mismatch.Success).IsFalse();
+            await Assert.That(mismatch.ErrorCode).IsEqualTo(WinTaskErrorCodes.IdentityMismatch);
+            await Assert.That(child.HasExited).IsFalse();
+
+            CommandOutcome priority = await actions.ExecuteAsync(new ProcessCommand
+            {
+                Kind = ProcessCommandKind.SetPriority,
+                Target = raw.Key,
+                TargetName = raw.Name,
+                Priority = ProcessPriorityLevel.BelowNormal,
+            });
+            await Assert.That(priority.Success).IsTrue().Because($"priority outcome: {priority.ErrorCode} {priority.Message} {priority.NativeCode} {priority.Stage}");
+
+            CommandOutcome suspend = await actions.ExecuteAsync(new ProcessCommand
+            {
+                Kind = ProcessCommandKind.Suspend,
+                Target = raw.Key,
+                TargetName = raw.Name,
+            });
+            await Assert.That(suspend.Success).IsTrue();
+
+            CommandOutcome resume = await actions.ExecuteAsync(new ProcessCommand
+            {
+                Kind = ProcessCommandKind.Resume,
+                Target = raw.Key,
+                TargetName = raw.Name,
+            });
+            await Assert.That(resume.Success).IsTrue();
+
+            CommandOutcome end = await actions.ExecuteAsync(new ProcessCommand
+            {
+                Kind = ProcessCommandKind.EndProcess,
+                Target = raw.Key,
+                TargetName = raw.Name,
+            });
+            await Assert.That(end.Success).IsTrue();
+            await Assert.That(child.WaitForExit(3000)).IsTrue();
+        }
+        finally
+        {
+            if (!child.HasExited)
+            {
+                child.Kill();
+            }
+        }
+    }
+
+    [Test]
+    public async Task Process_actions_reject_protected_and_invalid_targets()
+    {
+        var actions = new WindowsProcessActionService();
+        CommandOutcome protectedTarget = await actions.ExecuteAsync(new ProcessCommand
+        {
+            Kind = ProcessCommandKind.EndProcess,
+            Target = new ProcessKey(4, 1),
+            TargetName = "System",
+        });
+        await Assert.That(protectedTarget.Success).IsFalse();
+        await Assert.That(protectedTarget.ErrorCode).IsEqualTo(WinTaskErrorCodes.ProtectedProcess);
+
+        CommandOutcome emptyRun = await actions.ExecuteAsync(new ProcessCommand { Kind = ProcessCommandKind.RunNewTask, ExecutablePath = " " });
+        await Assert.That(emptyRun.Success).IsFalse();
+        await Assert.That(emptyRun.ErrorCode).IsEqualTo(WinTaskErrorCodes.InvalidArgument);
+
+        CommandOutcome missingLocation = await actions.ExecuteAsync(new ProcessCommand { Kind = ProcessCommandKind.OpenFileLocation, ExecutablePath = @"C:\does-not-exist\app.exe" });
+        await Assert.That(missingLocation.Success).IsFalse();
+    }
+
+    [Test]
+    public async Task Hardware_overview_collects_standard_permission_details()
+    {
+        var source = new HardwareInfoSource();
+        Result<HardwareOverview> result = await source.ReadAsync(refresh: true);
+        await Assert.That(result.IsSuccess).IsTrue();
+        HardwareOverview hardware = result.Value;
+
+        await Assert.That(hardware.Cpu.Name).IsNotNull();
+        await Assert.That(hardware.Cpu.Name!).IsNotEmpty();
+        await Assert.That(hardware.Cpu.Manufacturer).IsNotNull();
+        await Assert.That(hardware.Cpu.PhysicalCores).IsGreaterThan(0);
+        await Assert.That(hardware.Cpu.LogicalProcessors).IsGreaterThan(0);
+        await Assert.That(hardware.Cpu.InstructionSets.Count).IsGreaterThan(0);
+        await Assert.That(hardware.Memory.TotalBytes).IsNotNull();
+        await Assert.That(hardware.Memory.TotalBytes!.Value).IsGreaterThan(256L * 1024 * 1024);
+        await Assert.That(hardware.Disks.Count).IsGreaterThan(0);
+        await Assert.That(hardware.Disks.Any(d => d.Model is not null || d.BusType is not null)).IsTrue();
+        await Assert.That(hardware.System.BuildNumber).IsGreaterThanOrEqualTo(19045);
+        await Assert.That(hardware.System.WindowsVersion).IsNotNull();
+        await Assert.That(hardware.CollectedAtUnixMs).IsGreaterThan(0);
+
+        // Second cached read must not trigger a new collection result and stays consistent.
+        Result<HardwareOverview> cached = await source.ReadAsync(refresh: false);
+        await Assert.That(cached.IsSuccess).IsTrue();
+        await Assert.That(cached.Value.CollectedAtUnixMs).IsEqualTo(hardware.CollectedAtUnixMs);
+    }
+
+    [Test]
+    public async Task Disk_and_network_and_gpu_sources_return_honest_results()
+    {
+        using var diskSource = new DiskMetricsSource();
+        Result<System.Collections.Generic.IReadOnlyList<DiskDeviceMetrics>> disks = await diskSource.ReadAsync();
+        if (disks.IsSuccess)
+        {
+            await Assert.That(disks.Value.Count).IsGreaterThan(0);
+            foreach (DiskDeviceMetrics disk in disks.Value)
+            {
+                await Assert.That(disk.Name).IsNotEmpty();
+                if (disk.ActivityPercent.HasValue)
+                {
+                    await Assert.That(disk.ActivityPercent.Value).IsBetween(0.0, 100.0);
+                }
+
+                if (disk.AverageResponseMs.HasValue)
+                {
+                    await Assert.That(disk.AverageResponseMs.Value).IsGreaterThan(0.0);
+                }
+            }
+        }
+        else
+        {
+            await Assert.That(disks.Error!.Code).IsEqualTo(WinTaskErrorCodes.NotSupported);
+        }
+
+        var networkSource = new NetworkMetricsSource();
+        Result<System.Collections.Generic.IReadOnlyList<NetworkAdapterMetrics>> firstNet = await networkSource.ReadAsync();
+        await Task.Delay(250);
+        Result<System.Collections.Generic.IReadOnlyList<NetworkAdapterMetrics>> secondNet = await networkSource.ReadAsync();
+        await Assert.That(firstNet.IsSuccess).IsTrue();
+        await Assert.That(secondNet.IsSuccess).IsTrue();
+        foreach (NetworkAdapterMetrics adapter in secondNet.Value)
+        {
+            await Assert.That(adapter.Name).IsNotEmpty();
+            if (adapter.SendMbps.HasValue)
+            {
+                await Assert.That(adapter.SendMbps.Value).IsGreaterThanOrEqualTo(0.0);
+                await Assert.That(adapter.ReceiveMbps!.Value).IsGreaterThanOrEqualTo(0.0);
+            }
+        }
+
+        using var gpuSource = new PdhGpuSource();
+        Result<GpuBatch> firstGpu = await gpuSource.ReadAsync();
+        await Task.Delay(300);
+        Result<GpuBatch> secondGpu = await gpuSource.ReadAsync();
+        await Assert.That(firstGpu.IsSuccess).IsTrue();
+        await Assert.That(secondGpu.IsSuccess).IsTrue();
+        foreach (GpuAdapterMetrics adapter in secondGpu.Value.Adapters)
+        {
+            await Assert.That(adapter.Name).IsNotEmpty();
+            if (adapter.UtilizationPercent.HasValue)
+            {
+                await Assert.That(adapter.UtilizationPercent.Value).IsBetween(0.0, 100.0);
+            }
+
+            if (adapter.DedicatedMemoryUsedBytes.HasValue)
+            {
+                await Assert.That(adapter.DedicatedMemoryUsedBytes.Value).IsGreaterThanOrEqualTo(0.0);
+            }
+        }
+
+        if (!secondGpu.Value.Npu.IsPresent)
+        {
+            await Assert.That(secondGpu.Value.Npu.UtilizationPercent.HasValue).IsFalse();
+        }
+    }
+
+    [Test]
+    public async Task Battery_source_never_fakes_zero_when_missing()
+    {
+        var source = new BatterySource();
+        Result<BatteryMetrics> result = await source.ReadAsync();
+        await Assert.That(result.IsSuccess).IsTrue();
+        BatteryMetrics battery = result.Value;
+        if (!battery.IsPresent)
+        {
+            await Assert.That(battery.ChargePercent.HasValue).IsFalse();
+            await Assert.That(battery.DischargePowerWatts.HasValue).IsFalse();
+        }
+        else if (battery.ChargePercent.HasValue)
+        {
+            await Assert.That(battery.ChargePercent.Value).IsBetween(0.0, 100.0);
+        }
+
+        BatteryReading reading = BatteryProbe.Read(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+        await Assert.That(reading.Hardware.IsPresent).IsEqualTo(battery.IsPresent);
+        if (!reading.Hardware.IsPresent)
+        {
+            await Assert.That(reading.Hardware.UnavailableReason).IsNotNull();
+        }
+    }
+
+    [Test]
+    public async Task Cpuid_and_smbios_probes_return_platform_facts()
+    {
+        CpuidInfo cpuid = CpuidProbe.Read();
+        if (System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture is System.Runtime.InteropServices.Architecture.X64 or System.Runtime.InteropServices.Architecture.X86)
+        {
+            await Assert.That(cpuid.Manufacturer).IsNotNull();
+            await Assert.That(cpuid.InstructionSets).Contains("SSE2");
+            await Assert.That(cpuid.InstructionSets.Count).IsLessThanOrEqualTo(25);
+            await Assert.That(cpuid.Family).IsNotNull();
+        }
+
+        System.Collections.Generic.List<SmbiosStructure>? structures = SmbiosParser.ReadStructures();
+        await Assert.That(structures).IsNotNull();
+        await Assert.That(structures!.Count).IsGreaterThan(0);
+        await Assert.That(structures.Any(s => s.Type == 0 || s.Type == 1 || s.Type == 4)).IsTrue();
+    }
+}
