@@ -1,0 +1,160 @@
+using System;
+using System.ComponentModel;
+using System.Diagnostics;
+using WinTask.Domain;
+using WinTask.Windows;
+
+namespace WinTask.Desktop;
+
+/// <summary>One-shot sub-modes of the single WinTask.exe: elevated helper, launcher, CLI/updater placeholders.</summary>
+internal static class SubModes
+{
+    public static bool TryRun(string[] args, out int exitCode)
+    {
+        exitCode = 0;
+        if (Has(args, "--help") || Has(args, "-h"))
+        {
+            PrintHelp();
+            return true;
+        }
+
+        if (Has(args, "--version"))
+        {
+            Console.WriteLine("WinTask 0.1.0");
+            return true;
+        }
+
+        if (Has(args, "--elevated-helper"))
+        {
+            exitCode = RunElevatedHelper(args);
+            return true;
+        }
+
+        if (Has(args, "--cli"))
+        {
+            Console.WriteLine("WinTask CLI 将在 0.3.0 开放（只读查询与 JSON 输出）。");
+            exitCode = 2;
+            return true;
+        }
+
+        if (Has(args, "--updater"))
+        {
+            string? package = ValueAfter(args, "--updater");
+            string? target = ValueAfter(args, "--target");
+            if (string.IsNullOrWhiteSpace(package) || string.IsNullOrWhiteSpace(target))
+            {
+                exitCode = 2;
+                return true;
+            }
+
+            Result<bool> result = UpdateInstaller.Apply(package, target);
+            exitCode = result.IsSuccess ? 0 : 1;
+            return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>Handles `--launcher --task-manager`: high priority, self-check, fallback to native taskmgr.exe.</summary>
+    public static bool TryHandleLauncher(string[] args, out int exitCode)
+    {
+        exitCode = 0;
+        if (!Has(args, "--launcher"))
+        {
+            return false;
+        }
+
+        try
+        {
+            Process.GetCurrentProcess().PriorityClass = ProcessPriorityClass.High;
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or Win32Exception or NotSupportedException)
+        {
+            // Priority elevation is best-effort.
+        }
+
+        if (!Has(args, "--task-manager"))
+        {
+            return false;
+        }
+
+        string exePath = Environment.ProcessPath ?? string.Empty;
+        if (TaskManagerReplacement.IsSafeMode() || !TaskManagerReplacement.LauncherSelfCheck(exePath, requireSignature: true))
+        {
+            try
+            {
+                Process.Start(new ProcessStartInfo
+                {
+                    FileName = TaskManagerReplacement.NativeTaskManagerPath(),
+                    UseShellExecute = true,
+                });
+            }
+            catch (Exception ex) when (ex is Win32Exception or InvalidOperationException)
+            {
+                // Nothing else to fall back to.
+            }
+
+            return true;
+        }
+
+        // Self-check passed: continue into the normal GUI (replacement window).
+        return false;
+    }
+
+    private static int RunElevatedHelper(string[] args)
+    {
+        string? ifeo = ValueAfter(args, "--ifeo");
+        if (ifeo is not null)
+        {
+            return WindowsTaskManagerReplacementService.RunElevatedIfeoCommand(ifeo);
+        }
+
+        string? pipe = ValueAfter(args, "--pipe");
+        string? nonce = ValueAfter(args, "--nonce");
+        string? request = ValueAfter(args, "--request");
+        if (string.IsNullOrWhiteSpace(pipe) || string.IsNullOrWhiteSpace(nonce) || string.IsNullOrWhiteSpace(request))
+        {
+            return 2;
+        }
+
+        return ElevatedHelper.RunAsync(pipe, nonce, request).GetAwaiter().GetResult();
+    }
+
+    private static bool Has(string[] args, string flag)
+    {
+        for (int i = 0; i < args.Length; i++)
+        {
+            if (string.Equals(args[i], flag, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static string? ValueAfter(string[] args, string flag)
+    {
+        for (int i = 0; i < args.Length - 1; i++)
+        {
+            if (string.Equals(args[i], flag, StringComparison.OrdinalIgnoreCase))
+            {
+                string value = args[i + 1];
+                return value.StartsWith("--", StringComparison.Ordinal) ? null : value;
+            }
+        }
+
+        return null;
+    }
+
+    private static void PrintHelp()
+    {
+        Console.WriteLine("WinTask 0.1.0");
+        Console.WriteLine("  用法: WinTask [--software] [--background]");
+        Console.WriteLine("        WinTask --elevated-helper --pipe <name> --nonce <nonce> --request <id>");
+        Console.WriteLine("        WinTask --elevated-helper --ifeo enable|disable");
+        Console.WriteLine("        WinTask --launcher --task-manager");
+        Console.WriteLine("        WinTask --updater <package> --target <exe>");
+        Console.WriteLine("        WinTask --cli (0.3.0 开放)");
+    }
+}

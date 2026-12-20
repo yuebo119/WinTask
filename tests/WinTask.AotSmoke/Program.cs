@@ -4,6 +4,7 @@ using AwAUI;
 using AwAUI.Shadcn;
 using AwAUI.Text.Testing;
 using AwAUI.UI;
+using WinTask.Domain;
 using WinTask.Engine;
 using WinTask.UI;
 
@@ -18,7 +19,12 @@ internal static class Program
         var pipeline = new RenderPipeline(new TestTextEngine());
         pipeline.SetViewport(new Size(1240, 800), 1f);
         var root = new UIRoot { Pipeline = pipeline };
-        var table = new ProcessTable { Rows = ProcessRowFactory.CreateSynthetic(1000) };
+        var table = new ProcessTable
+        {
+            Rows = ProcessViewLogic.BuildView(ProcessRowFactory.CreateSynthetic(1000), null, ProcessSort.Default, ProcessViewMode.List),
+            Columns = ProcessRow.DefaultColumns,
+            Selected = new HashSet<ProcessKey>(),
+        };
         root.Mount(table);
         for (int i = 0; i < 8 && root.NeedsFrame; i++)
         {

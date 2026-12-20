@@ -1,0 +1,1028 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Threading.Tasks;
+using AwAUI.UI;
+using WinTask.Domain;
+using WinTask.Engine;
+using AppTheme = WinTask.Domain.AppTheme;
+
+namespace WinTask.UI;
+
+public sealed record PaletteItem(string Group, string Title, string Kind, Action Invoke);
+
+/// <summary>Menus, command palette, settings dialog, dialogs, sheet overlays and toast rendering.</summary>
+public static class Overlays
+{
+    public static List<ContextMenuItem> BuildColumnPickerItems(AppModel model)
+    {
+        UiState ui = model.Ui.Peek();
+        var items = new List<ContextMenuItem>();
+        foreach (ProcessColumnKey key in ProcessRow.AllColumns)
+        {
+            bool isName = key == ProcessColumnKey.Name;
+            bool visible = isName || !ui.HiddenColumns.Contains(key);
+            ProcessColumnKey captured = key;
+            items.Add(new ContextMenuItem(
+                ProcessColumnLayout.Title(key),
+                Checked: visible,
+                Disabled: isName,
+                DisabledReason: isName ? "名称列固定显示" : null,
+                Invoke: isName ? null : () => model.ToggleColumn(captured)));
+        }
+
+        items.Add(new ContextMenuItem(string.Empty, IsSeparator: true));
+        items.Add(new ContextMenuItem("恢复默认列", Invoke: model.ResetColumns));
+        return items;
+    }
+
+    // ---- context menus ----
+
+    public static Node BuildContextMenu(AppModel model, ContextMenuModel menu)
+    {
+        string style = $"left:{Math.Max(4, menu.X).ToString("0", CultureInfo.InvariantCulture)}px; top:{Math.Max(4, menu.Y).ToString("0", CultureInfo.InvariantCulture)}px;";
+        var container = new Div
+        {
+            Class = "wt-menu",
+            Role = Role.Menu,
+            Style = style,
+            AriaLabel = menu.Title ?? "上下文菜单",
+        };
+        if (!string.IsNullOrEmpty(menu.Title))
+        {
+            container.Children.Add(new Text(menu.Title!) { Class = "wt-menu-title" });
+        }
+
+        BuildMenuItems(container, model, menu.Items, model.CloseMenus);
+        return container;
+    }
+
+    private static void BuildMenuItems(Div container, AppModel model, IReadOnlyList<ContextMenuItem> items, Action? beforeInvoke)
+    {
+        for (int i = 0; i < items.Count; i++)
+        {
+            ContextMenuItem item = items[i];
+            if (item.IsSeparator)
+            {
+                container.Children.Add(new Div { Class = "wt-menu-sep" });
+                continue;
+            }
+
+            if (item.Children is { Count: > 0 } children)
+            {
+                container.Children.Add(new Text(item.Label) { Class = "wt-menu-title" });
+                var group = new Div { Class = "wt-menu-group" };
+                BuildMenuItems(group, model, children, beforeInvoke);
+                container.Children.Add(group);
+                continue;
+            }
+
+            var row = new Div
+            {
+                Class = "wt-menu-item" + (item.Disabled ? " disabled" : string.Empty) + (item.Destructive ? " destructive" : string.Empty),
+                Role = Role.MenuItem,
+                TabIndex = item.Disabled ? -1 : 0,
+            };
+            if (item.Checked)
+            {
+                row.Children.Add(new Text("✓") { Class = "wt-menu-check" });
+            }
+            else
+            {
+                row.Children.Add(new Div { Class = "wt-menu-check-space" });
+            }
+
+            row.Children.Add(new Text(item.Label));
+            if (!string.IsNullOrEmpty(item.Shortcut))
+            {
+                row.Children.Add(new Span(item.Shortcut!) { Class = "wt-menu-shortcut" });
+            }
+
+            if (item.Disabled && !string.IsNullOrEmpty(item.DisabledReason))
+            {
+                row.Children.Add(new Span("（" + item.DisabledReason + "）") { Class = "wt-menu-reason" });
+                row.Attributes["title"] = item.DisabledReason;
+            }
+
+            ContextMenuItem captured = item;
+            if (!item.Disabled && item.Invoke is not null)
+            {
+                row.OnClick = e =>
+                {
+                    e.StopPropagation();
+                    beforeInvoke?.Invoke();
+                    captured.Invoke?.Invoke();
+                };
+            }
+
+            container.Children.Add(row);
+        }
+    }
+
+    public static Node BuildAppMenu(AppModel model)
+    {
+        UiState ui = model.Ui.Peek();
+        AppSettings settings = model.Settings;
+        var items = new List<ContextMenuItem>
+        {
+            new("命令面板", "Ctrl+K", Invoke: model.OpenPalette),
+            new("运行新任务…", Invoke: model.OpenNewTask),
+            new(string.Empty, IsSeparator: true),
+            new("视图：应用", Checked: ui.ViewMode == ProcessViewMode.Apps, Invoke: () => model.SetViewMode(ProcessViewMode.Apps)),
+            new("视图：树", Checked: ui.ViewMode == ProcessViewMode.Tree, Invoke: () => model.SetViewMode(ProcessViewMode.Tree)),
+            new("视图：列表", Checked: ui.ViewMode == ProcessViewMode.List, Invoke: () => model.SetViewMode(ProcessViewMode.List)),
+            new("行密度：舒适 (32)", Checked: settings.Appearance.Density == RowDensity.Comfortable, Invoke: () => model.UpdateSettings(s => s.Appearance.Density = RowDensity.Comfortable)),
+            new("行密度：紧凑 (28)", Checked: settings.Appearance.Density == RowDensity.Compact, Invoke: () => model.UpdateSettings(s => s.Appearance.Density = RowDensity.Compact)),
+            new("列显示…", Invoke: () => model.OpenContextMenu(new ContextMenuModel(BuildColumnPickerItems(model), 0, 0, "显示列"))),
+            new(string.Empty, IsSeparator: true),
+            new("刷新间隔：1 秒", Checked: ui.IntervalSeconds == 1, Invoke: () => model.SetInterval(1)),
+            new("刷新间隔：2 秒", Checked: ui.IntervalSeconds == 2, Invoke: () => model.SetInterval(2)),
+            new("刷新间隔：5 秒", Checked: ui.IntervalSeconds == 5, Invoke: () => model.SetInterval(5)),
+            new("暂停刷新", "Space", Checked: ui.Paused, Invoke: model.TogglePause),
+            new(string.Empty, IsSeparator: true),
+            new("主题：浅色", Checked: settings.Appearance.Theme == AppTheme.Light, Invoke: () => model.UpdateSettings(s => s.Appearance.Theme = AppTheme.Light)),
+            new("主题：深色", Checked: settings.Appearance.Theme == AppTheme.Dark, Invoke: () => model.UpdateSettings(s => s.Appearance.Theme = AppTheme.Dark)),
+            new("主题：跟随系统", Checked: settings.Appearance.Theme == AppTheme.System, Invoke: () => model.UpdateSettings(s => s.Appearance.Theme = AppTheme.System)),
+            new("状态栏显示", Checked: settings.Appearance.ShowStatusBar, Invoke: () => model.UpdateSettings(s => s.Appearance.ShowStatusBar = !s.Appearance.ShowStatusBar)),
+            new("经典菜单栏", Checked: settings.Appearance.ShowClassicMenuBar, Invoke: () => model.UpdateSettings(s => s.Appearance.ShowClassicMenuBar = !s.Appearance.ShowClassicMenuBar)),
+            new("减少动效", Checked: settings.Appearance.ReduceMotion, Invoke: () => model.UpdateSettings(s => s.Appearance.ReduceMotion = !s.Appearance.ReduceMotion)),
+            new(string.Empty, IsSeparator: true),
+            new("设置…", "Ctrl+,", Invoke: () => model.OpenSettings()),
+            new("快捷键", "Ctrl+/", Invoke: model.OpenShortcuts),
+            new("诊断日志", Invoke: () => _ = model.CopyTextAndToastAsync(model.Runtime.Meters.FormatDiagnostics(), "已复制脱敏诊断信息")),
+            new("关于", Invoke: () => model.OpenSettings("about")),
+            new(string.Empty, IsSeparator: true),
+            new("退出", Invoke: () => model.RequestExit?.Invoke()),
+        };
+
+        var menu = new Div { Class = "wt-menu wt-appmenu", Role = Role.Menu, AriaLabel = "应用菜单" };
+        BuildMenuItems(menu, model, items, model.CloseMenus);
+        return menu;
+    }
+
+    public static Node? BuildClassicMenuBar(AppModel model, UiState ui)
+    {
+        if (!model.Settings.Appearance.ShowClassicMenuBar)
+        {
+            return null;
+        }
+
+        var bar = new Div { Class = "wt-menubar", Role = Role.MenuBar, AriaLabel = "经典菜单栏" };
+        AddClassicTrigger(bar, model, ui, "file", "文件(F)");
+        AddClassicTrigger(bar, model, ui, "options", "选项(O)");
+        AddClassicTrigger(bar, model, ui, "view", "查看(V)");
+        AddClassicTrigger(bar, model, ui, "help", "帮助(H)");
+
+        if (ui.ClassicMenu is not null)
+        {
+            List<ContextMenuItem> items = ClassicMenuItems(model, ui.ClassicMenu);
+            var popup = new Div { Class = "wt-menu wt-classic-menu", Role = Role.Menu };
+            BuildMenuItems(popup, model, items, model.CloseMenus);
+            bar.Children.Add(popup);
+        }
+
+        return bar;
+    }
+
+    private static void AddClassicTrigger(Div bar, AppModel model, UiState ui, string key, string label)
+    {
+        var trigger = new Div
+        {
+            Class = "wt-menu-trigger" + (ui.ClassicMenu == key ? " open" : string.Empty),
+            Role = Role.MenuItem,
+            TabIndex = 0,
+            AriaLabel = label,
+            Children = [new Text(label)],
+        };
+        trigger.OnClick = e =>
+        {
+            e.StopPropagation();
+            model.OpenClassicMenu(key);
+        };
+        bar.Children.Add(trigger);
+    }
+
+    private static List<ContextMenuItem> ClassicMenuItems(AppModel model, string menu)
+    {
+        UiState ui = model.Ui.Peek();
+        AppSettings settings = model.Settings;
+        return menu switch
+        {
+            "file" =>
+            [
+                new ContextMenuItem("运行新任务…", Invoke: model.OpenNewTask),
+                new ContextMenuItem(string.Empty, IsSeparator: true),
+                new ContextMenuItem("退出", Invoke: () => model.RequestExit?.Invoke()),
+            ],
+            "options" =>
+            [
+                new ContextMenuItem("始终置顶", Checked: settings.Startup.AlwaysOnTop, Invoke: () => model.UpdateSettings(s => s.Startup.AlwaysOnTop = !s.Startup.AlwaysOnTop)),
+                new ContextMenuItem("刷新间隔：1 秒", Checked: ui.IntervalSeconds == 1, Invoke: () => model.SetInterval(1)),
+                new ContextMenuItem("刷新间隔：2 秒", Checked: ui.IntervalSeconds == 2, Invoke: () => model.SetInterval(2)),
+                new ContextMenuItem("刷新间隔：5 秒", Checked: ui.IntervalSeconds == 5, Invoke: () => model.SetInterval(5)),
+                new ContextMenuItem("暂停刷新", Checked: ui.Paused, Invoke: model.TogglePause),
+                new ContextMenuItem(string.Empty, IsSeparator: true),
+                new ContextMenuItem("设置…", Invoke: () => model.OpenSettings()),
+            ],
+            "view" =>
+            [
+                new ContextMenuItem("进程视图：应用", Checked: ui.ViewMode == ProcessViewMode.Apps, Invoke: () => model.SetViewMode(ProcessViewMode.Apps)),
+                new ContextMenuItem("进程视图：树", Checked: ui.ViewMode == ProcessViewMode.Tree, Invoke: () => model.SetViewMode(ProcessViewMode.Tree)),
+                new ContextMenuItem("进程视图：列表", Checked: ui.ViewMode == ProcessViewMode.List, Invoke: () => model.SetViewMode(ProcessViewMode.List)),
+                new ContextMenuItem("显示列…", Invoke: () => model.OpenContextMenu(new ContextMenuModel(BuildColumnPickerItems(model), 0, 0, "显示列"))),
+                new ContextMenuItem("恢复默认列", Invoke: model.ResetColumns),
+                new ContextMenuItem(string.Empty, IsSeparator: true),
+                new ContextMenuItem("状态栏显示", Checked: settings.Appearance.ShowStatusBar, Invoke: () => model.UpdateSettings(s => s.Appearance.ShowStatusBar = !s.Appearance.ShowStatusBar)),
+                new ContextMenuItem("经典菜单栏", Checked: settings.Appearance.ShowClassicMenuBar, Invoke: () => model.UpdateSettings(s => s.Appearance.ShowClassicMenuBar = !s.Appearance.ShowClassicMenuBar)),
+            ],
+            _ =>
+            [
+                new ContextMenuItem("快捷键", Invoke: model.OpenShortcuts),
+                new ContextMenuItem("诊断日志", Invoke: () => _ = model.CopyTextAndToastAsync(model.Runtime.Meters.FormatDiagnostics(), "已复制脱敏诊断信息")),
+                new ContextMenuItem(string.Empty, IsSeparator: true),
+                new ContextMenuItem("关于", Invoke: () => model.OpenSettings("about")),
+            ],
+        };
+    }
+
+    // ---- command palette ----
+
+    public static List<PaletteItem> BuildPaletteItems(AppModel model, SnapshotView snapshot, UiState ui)
+    {
+        string query = ui.PaletteQuery.Trim();
+        bool Matches(string text, string? extra = null) =>
+            query.Length == 0
+            || text.Contains(query, StringComparison.OrdinalIgnoreCase)
+            || (extra is not null && extra.Contains(query, StringComparison.OrdinalIgnoreCase));
+
+        var items = new List<PaletteItem>();
+        AddPage(items, model, ui, AppPage.Processes, "进程", Matches);
+        AddPage(items, model, ui, AppPage.Performance, "性能", Matches);
+        AddPage(items, model, ui, AppPage.Services, "服务（0.2.0）", Matches);
+        AddPage(items, model, ui, AppPage.Startup, "启动（0.2.0）", Matches);
+        AddPage(items, model, ui, AppPage.Connections, "连接（0.2.0）", Matches);
+        AddPage(items, model, ui, AppPage.History, "历史（0.3.0）", Matches);
+
+        if (Matches("运行新任务", "launch run"))
+        {
+            items.Add(new PaletteItem("操作", "运行新任务…", "操作", model.OpenNewTask));
+        }
+
+        if (Matches(ui.Paused ? "继续刷新" : "暂停刷新", "pause"))
+        {
+            items.Add(new PaletteItem("操作", ui.Paused ? "继续刷新" : "暂停刷新", "操作", model.TogglePause));
+        }
+
+        if (Matches("立即刷新", "refresh"))
+        {
+            items.Add(new PaletteItem("操作", "立即刷新", "操作", model.ForceRefresh));
+        }
+
+        if (Matches("打开设置", "settings"))
+        {
+            items.Add(new PaletteItem("操作", "打开设置", "操作", () => model.OpenSettings()));
+        }
+
+        if (Matches("快捷键", "keyboard"))
+        {
+            items.Add(new PaletteItem("操作", "查看快捷键", "操作", model.OpenShortcuts));
+        }
+
+        if (Matches("检查更新", "update"))
+        {
+            items.Add(new PaletteItem("操作", "检查更新（手动 HTTPS）", "操作", () => _ = model.CheckForUpdatesAsync()));
+        }
+
+        if (Matches("打开资源监视器", "resmon"))
+        {
+            items.Add(new PaletteItem("操作", "打开资源监视器", "操作", model.OpenResourceMonitor));
+        }
+
+        if (Matches("硬件详情", "hardware"))
+        {
+            items.Add(new PaletteItem("操作", "打开硬件详情", "操作", () => _ = model.OpenHardwareSheetAsync()));
+        }
+
+        string[] categories = ["外观", "启动与后台", "组件", "刷新", "权限", "语言", "关于"];
+        string[] categoryKeys = ["appearance", "startup", "components", "refresh", "permission", "language", "about"];
+        for (int i = 0; i < categories.Length; i++)
+        {
+            string key = categoryKeys[i];
+            if (Matches("设置：" + categories[i], categories[i]))
+            {
+                items.Add(new PaletteItem("设置", "设置：" + categories[i], "设置", () => model.OpenSettings(key)));
+            }
+        }
+
+        List<PerformanceResource> resources = PerformancePage.BuildResources(model, snapshot);
+        for (int i = 0; i < resources.Count; i++)
+        {
+            PerformanceResource resource = resources[i];
+            if (Matches(resource.Title, resource.Subtitle))
+            {
+                PerformanceResource captured = resource;
+                string title = captured.Title + "（性能）";
+                items.Add(new PaletteItem("性能资源", title, "资源", () =>
+                {
+                    model.SetPage(AppPage.Performance);
+                    model.SelectResource(captured.Index);
+                }));
+            }
+        }
+
+        int processMatches = 0;
+        for (int i = 0; i < snapshot.Rows.Length && processMatches < 16; i++)
+        {
+            ProcessRow row = snapshot.Rows[i];
+            string pidText = row.Pid.ToString(CultureInfo.InvariantCulture);
+            if (query.Length > 0 && !(row.Name.Contains(query, StringComparison.OrdinalIgnoreCase)
+                || pidText.Contains(query, StringComparison.OrdinalIgnoreCase)
+                || (row.Path?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false)
+                || (row.GroupName?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false)))
+            {
+                continue;
+            }
+
+            ProcessRow captured = row;
+            string title = captured.Name + string.Create(CultureInfo.InvariantCulture, $" (PID {captured.Pid})");
+            items.Add(new PaletteItem("进程", title, "进程", () =>
+            {
+                model.SetPage(AppPage.Processes);
+                model.OpenDetail(captured);
+            }));
+            processMatches++;
+        }
+
+        return items;
+    }
+
+    private static void AddPage(List<PaletteItem> items, AppModel model, UiState ui, AppPage page, string title, Func<string, string?, bool> matches)
+    {
+        if (matches("切换到" + title, page == ui.Page ? "current" : null))
+        {
+            AppPage captured = page;
+            items.Add(new PaletteItem("页面", "切换到" + title, "页面", () => model.SetPage(captured)));
+        }
+    }
+
+    public static Node BuildPalette(AppModel model, UiState ui, SnapshotView snapshot, Ref<Element>? inputRef)
+    {
+        List<PaletteItem> items = BuildPaletteItems(model, snapshot, ui);
+        int activeIndex = items.Count == 0 ? 0 : Math.Clamp(ui.PaletteIndex, 0, items.Count - 1);
+        var list = new Div { Class = "wt-palette-list" };
+        string? lastGroup = null;
+        for (int i = 0; i < items.Count; i++)
+        {
+            PaletteItem item = items[i];
+            if (!string.Equals(lastGroup, item.Group, StringComparison.Ordinal))
+            {
+                lastGroup = item.Group;
+                list.Children.Add(new Text(item.Group) { Class = "wt-palette-group" });
+            }
+
+            int capturedIndex = i;
+            PaletteItem capturedItem = item;
+            var row = new Div
+            {
+                Class = "wt-palette-item" + (i == activeIndex ? " active" : string.Empty),
+                Role = Role.MenuItem,
+                TabIndex = 0,
+                AriaLabel = item.Title,
+                OnClick = e =>
+                {
+                    e.StopPropagation();
+                    RunPaletteItem(model, capturedItem);
+                },
+                Children =
+                [
+                    new Text(item.Title),
+                    new Text(item.Kind) { Class = "wt-palette-kind" },
+                ],
+            };
+            _ = capturedIndex;
+            list.Children.Add(row);
+        }
+
+        if (items.Count == 0)
+        {
+            list.Children.Add(new Div { Class = "wt-pt-empty", Children = [new Text("没有匹配的命令或进程") { Class = "wt-empty-title" }] });
+        }
+
+        var input = new Input
+        {
+            Value = ui.PaletteQuery,
+            Placeholder = "搜索页面、操作、设置、性能资源或进程…",
+            AriaLabel = "命令面板搜索",
+            Class = "wt-palette-input",
+            Ref = inputRef,
+            OnInput = e => model.SetPaletteQuery(e.Value),
+            OnKeyDown = e =>
+            {
+                switch (e.Key)
+                {
+                    case "ArrowDown":
+                        e.PreventDefault();
+                        model.MovePaletteSelection(1, items.Count);
+                        break;
+                    case "ArrowUp":
+                        e.PreventDefault();
+                        model.MovePaletteSelection(-1, items.Count);
+                        break;
+                    case "Enter":
+                        e.PreventDefault();
+                        if (items.Count > 0)
+                        {
+                            PaletteItem selected = items[Math.Clamp(model.Ui.Peek().PaletteIndex, 0, items.Count - 1)];
+                            RunPaletteItem(model, selected);
+                        }
+
+                        break;
+                    case "Escape":
+                        e.PreventDefault();
+                        model.ClosePalette();
+                        break;
+                }
+            },
+        };
+
+        return new Div
+        {
+            Class = "wt-overlay palette",
+            OnPointerDown = e =>
+            {
+                e.StopPropagation();
+                model.ClosePalette();
+            },
+            Children =
+            [
+                new Div
+                {
+                    Class = "wt-palette",
+                    OnPointerDown = e => e.StopPropagation(),
+                    Children = [input, list],
+                },
+            ],
+        };
+    }
+
+    private static void RunPaletteItem(AppModel model, PaletteItem item)
+    {
+        model.ClosePalette();
+        item.Invoke();
+    }
+
+    // ---- settings ----
+
+    public static Node BuildSettings(AppModel model, UiState ui)
+    {
+        var nav = new Div { Class = "wt-settings-nav", AriaLabel = "设置分类" };
+        (string Key, string Label)[] categories =
+        [
+            ("appearance", "外观"),
+            ("startup", "启动与后台"),
+            ("components", "组件"),
+            ("refresh", "刷新"),
+            ("permission", "权限"),
+            ("language", "语言"),
+            ("about", "关于"),
+        ];
+        foreach ((string key, string label) in categories)
+        {
+            string captured = key;
+            var navItem = new Div
+            {
+                Class = "wt-settings-nav-item" + (ui.SettingsCategory == key ? " active" : string.Empty),
+                Role = Role.Tab,
+                TabIndex = 0,
+                AriaLabel = label,
+                Children = [new Text(label)],
+            };
+            navItem.OnClick = e =>
+            {
+                e.StopPropagation();
+                model.SetSettingsCategory(captured);
+            };
+            nav.Children.Add(navItem);
+        }
+
+        nav.Children.Add(new Div
+        {
+            Style = "margin-top:auto;",
+            Children = [UiKit.Button("关闭", model.CloseSettings, "ghost small")],
+        });
+
+        var content = new Div { Class = "wt-settings-content", Children = BuildSettingsContent(model, ui, ui.SettingsCategory) };
+        return new Div
+        {
+            Class = "wt-overlay",
+            OnPointerDown = e =>
+            {
+                e.StopPropagation();
+                model.CloseSettings();
+            },
+            Children =
+            [
+                new Div
+                {
+                    Class = "wt-settings",
+                    OnPointerDown = e => e.StopPropagation(),
+                    Children =
+                    [
+                        nav,
+                        content,
+                    ],
+                },
+            ],
+        };
+    }
+
+    private static NodeList BuildSettingsContent(AppModel model, UiState ui, string category)
+    {
+        AppSettings settings = model.Settings;
+        var nodes = new NodeList();
+        switch (category)
+        {
+            case "startup":
+                nodes.Add(new Text("启动与后台") { Class = "wt-settings-title" });
+                nodes.Add(SwitchRow("登录 Windows 时启动", "仅写入当前用户 HKCU Run 启动项，可随时关闭", settings.Startup.LaunchOnLogin, on => _ = model.SetAutostartAsync(on)));
+                nodes.Add(ChoiceRow("默认页面", "启动时默认显示的页面", ["进程", "性能"], settings.Startup.DefaultPage == AppPage.Performance ? 1 : 0,
+                    index => model.UpdateSettings(s => s.Startup.DefaultPage = index == 1 ? AppPage.Performance : AppPage.Processes)));
+                nodes.Add(ChoiceRow("关闭窗口行为", "关闭主窗口时退出或保留在托盘（托盘需启用）", ["退出", "保留在托盘"], settings.Startup.CloseBehavior == CloseBehavior.MinimizeToTray ? 1 : 0,
+                    index => model.UpdateSettings(s => s.Startup.CloseBehavior = index == 1 ? CloseBehavior.MinimizeToTray : CloseBehavior.Exit)));
+                nodes.Add(ChoiceRow("后台刷新间隔", "最小化/隐藏到托盘后的采样间隔", ["1 秒", "2 秒", "5 秒", "10 秒"],
+                    settings.Startup.BackgroundIntervalSeconds switch { 1 => 0, 2 => 1, 5 => 2, _ => 3 },
+                    index => model.UpdateSettings(s => s.Startup.BackgroundIntervalSeconds = index switch { 0 => 1, 1 => 2, 2 => 5, _ => 10 })));
+                nodes.Add(SwitchRow("全局热键 Ctrl+Alt+Esc", "显示/隐藏 WinTask 主窗口（可关闭）", settings.Startup.GlobalHotKeyEnabled, on => model.UpdateSettings(s => s.Startup.GlobalHotKeyEnabled = on)));
+                break;
+
+            case "components":
+                nodes.Add(new Text("组件") { Class = "wt-settings-title" });
+                nodes.Add(SwitchRow("托盘图标", "在系统托盘显示 WinTask 图标", settings.Components.TrayIconEnabled, on => model.UpdateSettings(s => s.Components.TrayIconEnabled = on)));
+                nodes.Add(SwitchRow("托盘实时 CPU 占用样式", "悬停/图标显示实时 CPU 占用", settings.Components.TrayShowCpu, on => model.UpdateSettings(s => s.Components.TrayShowCpu = on)));
+                nodes.Add(SwitchRow("托盘悬停卡片", "悬停托盘图标显示摘要卡片", settings.Components.TrayHoverCard, on => model.UpdateSettings(s => s.Components.TrayHoverCard = on)));
+                nodes.Add(SwitchRow("托盘右键菜单", "右键托盘图标显示快捷操作菜单", settings.Components.TrayContextMenu, on => model.UpdateSettings(s => s.Components.TrayContextMenu = on)));
+                nodes.Add(SwitchRow("关闭到托盘", "关闭按钮隐藏到托盘而不是退出", settings.Components.CloseToTray, on => model.UpdateSettings(s => s.Components.CloseToTray = on)));
+                nodes.Add(ChoiceRow("偏高阈值", "用于托盘/监控着色（不影响进程表热图）", ["60%", "70%", "80%"], settings.Components.WarningThresholdPercent switch { 60 => 0, 70 => 1, _ => 2 },
+                    index => model.UpdateSettings(s => s.Components.WarningThresholdPercent = index switch { 0 => 60, 1 => 70, _ => 80 })));
+                nodes.Add(ChoiceRow("严重阈值", "必须高于偏高阈值（80% / 90% / 95%）", ["80%", "90%", "95%"], settings.Components.CriticalThresholdPercent switch { 80 => 0, 90 => 1, _ => 2 },
+                    index => model.UpdateSettings(s => s.Components.CriticalThresholdPercent = index switch { 0 => 80, 1 => 90, _ => 95 })));
+                nodes.Add(SwitchRow("桌面监控（0.2.0+ 规划预览）", "桌面监控组件不在 0.1.0 范围", false, _ => { }, disabled: true));
+                nodes.Add(SwitchRow("任务栏监控（0.2.0+ 规划预览）", "任务栏监控组件不在 0.1.0 范围", false, _ => { }, disabled: true));
+                nodes.Add(Notice("WinTask 不安装常驻特权服务或驱动；需要管理员权限的操作按次通过 UAC Helper 执行，执行后立即退出。"));
+                break;
+
+            case "refresh":
+                nodes.Add(new Text("刷新") { Class = "wt-settings-title" });
+                nodes.Add(ChoiceRow("前台刷新间隔", "进程/性能采样节拍（后台最小化后使用后台间隔）", ["1 秒", "2 秒", "5 秒"],
+                    settings.Refresh.ForegroundIntervalSeconds switch { 1 => 0, 2 => 1, _ => 2 },
+                    index => model.SetInterval(index switch { 0 => 1, 1 => 2, _ => 5 })));
+                nodes.Add(ChoiceRow("图表时间窗口", "性能图表横轴窗口", ["60 秒", "120 秒", "300 秒"],
+                    settings.Refresh.ChartWindowSeconds switch { 60 => 0, 120 => 1, _ => 2 },
+                    index => model.UpdateSettings(s => s.Refresh.ChartWindowSeconds = index switch { 0 => 60, 1 => 120, _ => 300 })));
+                nodes.Add(SwitchRow("暂停刷新", "保留最后一帧并标记为已暂停", model.Ui.Peek().Paused, _ => model.TogglePause()));
+                nodes.Add(Notice("采样线程使用 BelowNormal 优先级；数据源失败会降级并显示 — / 旧值，不伪造 0。"));
+                break;
+
+            case "permission":
+                nodes.Add(new Text("权限") { Class = "wt-settings-title" });
+                nodes.Add(new Div
+                {
+                    Class = "wt-field-row",
+                    Children =
+                    [
+                        new Div
+                        {
+                            Class = "wt-field-text",
+                            Children =
+                            [
+                                new Text("当前权限：" + (model.Runtime.IsElevated ? "管理员" : "标准权限")) { Class = "wt-field-label" },
+                                new Text("默认以标准权限运行；需要管理员权限的操作按次请求 UAC") { Class = "wt-field-desc" },
+                            ],
+                        },
+                        UiKit.Button("以管理员身份重启", () => _ = RestartElevatedAsync(model), "small", disabled: model.RestartElevatedAsync is null, tooltip: model.RestartElevatedAsync is null ? "当前环境不支持" : null),
+                    ],
+                });
+                nodes.Add(Notice("UAC Helper：同 exe 子模式 `--elevated-helper`，命名管道 PIPE_REJECT_REMOTE_CLIENTS + 显式 ACL，校验 PID/映像路径/签名/用户 SID/会话/完整性/一次性 nonce；单命令、10 秒超时、执行后退出。"));
+                string statusText = ui.ReplacementStatus switch
+                {
+                    TaskManagerReplacementStatus.Enabled => "已由 WinTask 启用",
+                    TaskManagerReplacementStatus.Conflict => "检测到第三方 Debugger 冲突",
+                    TaskManagerReplacementStatus.Error => "无法读取状态",
+                    _ => "未启用（默认关闭）",
+                };
+                nodes.Add(new Div
+                {
+                    Class = "wt-field-row",
+                    Children =
+                    [
+                        new Div
+                        {
+                            Class = "wt-field-text",
+                            Children =
+                            [
+                                new Text("替换任务管理器（IFEO）") { Class = "wt-field-label" },
+                                new Text("当前状态：" + statusText + "；不删除 taskmgr.exe，不覆盖第三方 Debugger，安全模式下不启用") { Class = "wt-field-desc" },
+                            ],
+                        },
+                        UiKit.Button(
+                            ui.ReplacementStatus == TaskManagerReplacementStatus.Enabled ? "恢复默认" : "启用替换",
+                            () => _ = (ui.ReplacementStatus == TaskManagerReplacementStatus.Enabled ? model.DisableTaskManagerReplacementAsync() : model.EnableTaskManagerReplacementAsync()),
+                            "small"),
+                    ],
+                });
+                break;
+
+            case "language":
+                nodes.Add(new Text("语言") { Class = "wt-settings-title" });
+                nodes.Add(ChoiceRow("界面语言", "进程名、命令行与路径保留原文，不翻译", ["跟随系统", "简体中文", "English"],
+                    settings.Language.Preference switch { LanguagePreference.SimplifiedChinese => 1, LanguagePreference.English => 2, _ => 0 },
+                    index => model.UpdateSettings(s => s.Language.Preference = index switch { 1 => LanguagePreference.SimplifiedChinese, 2 => LanguagePreference.English, _ => LanguagePreference.System })));
+                nodes.Add(Notice("数字与单位按当前区域格式显示；容量使用 1024 进制，网络速率使用 1000 进制；N/A 统一显示 — 并永远排在最后。"));
+                break;
+
+            case "about":
+                nodes.Add(new Text("关于 WinTask") { Class = "wt-settings-title" });
+                nodes.Add(new Div
+                {
+                    Class = "wt-field-row",
+                    Children =
+                    [
+                        new Div { Class = "wt-brand-preview", Children = [new Text("W")] },
+                        new Div
+                        {
+                            Class = "wt-field-text",
+                            Children =
+                            [
+                                new Text("WinTask " + model.Runtime.Version) { Class = "wt-field-label" },
+                                new Text("高性能 Windows 任务管理器替代品 · MIT License · 单文件 · 默认离线 · 零遥测") { Class = "wt-field-desc" },
+                            ],
+                        },
+                    ],
+                });
+                nodes.Add(new Div
+                {
+                    Class = "wt-field-row",
+                    Children =
+                    [
+                        new Div
+                        {
+                            Class = "wt-field-text",
+                            Children =
+                            [
+                                new Text("版本与更新") { Class = "wt-field-label" },
+                                new Text(string.IsNullOrEmpty(ui.UpdateStatus) ? "仅手动触发 HTTPS 检查；清单 ECDSA P-256 + SHA-256 与安装包 Authenticode 验签；失败保留旧版" : ui.UpdateStatus) { Class = "wt-field-desc" },
+                            ],
+                        },
+                        UiKit.Button("检查更新", () => _ = model.CheckForUpdatesAsync(), "small"),
+                    ],
+                });
+                nodes.Add(new Div
+                {
+                    Class = "wt-field-row",
+                    Children =
+                    [
+                        new Div
+                        {
+                            Class = "wt-field-text",
+                            Children =
+                            [
+                                new Text("诊断信息") { Class = "wt-field-label" },
+                                new Text("仅包含版本、性能计数与设置摘要；已脱敏，不含命令行、用户名、路径或 URL 参数") { Class = "wt-field-desc" },
+                            ],
+                        },
+                        UiKit.Button("复制脱敏诊断信息", () => _ = CopyDiagnosticsAsync(model), "small"),
+                    ],
+                });
+                nodes.Add(Notice("开源地址：" + model.Runtime.GitHubUrl + "；许可证：MIT；第三方组件：AwAUI、Shadcn、Tailwind CSS、Lucide 图标（SQLite 历史在 0.3.0 引入）。日志目录：%LOCALAPPDATA%\\WinTask\\logs。"));
+                nodes.Add(Notice("首次启动引导：1) 进程页查看/搜索/结束进程；2) 性能页查看资源与硬件详情；3) 设置中可切换主题、经典菜单栏、行密度与刷新间隔。"));
+                break;
+
+            default:
+                nodes.Add(new Text("外观") { Class = "wt-settings-title" });
+                nodes.Add(ChoiceRow("主题", "浅色 / 深色 / 跟随系统", ["浅色", "深色", "跟随系统"],
+                    settings.Appearance.Theme switch { AppTheme.Light => 0, AppTheme.Dark => 1, _ => 2 },
+                    index => model.UpdateSettings(s => s.Appearance.Theme = index switch { 0 => AppTheme.Light, 1 => AppTheme.Dark, _ => AppTheme.System })));
+                nodes.Add(ChoiceRow("行密度", "舒适 32 px / 紧凑 28 px", ["舒适 32", "紧凑 28"],
+                    settings.Appearance.Density == RowDensity.Compact ? 1 : 0,
+                    index => model.UpdateSettings(s => s.Appearance.Density = index == 0 ? RowDensity.Comfortable : RowDensity.Compact)));
+                nodes.Add(ChoiceRow("强调色", "用于焦点、选中与主按钮，不用于热图", ["跟随系统", "蓝", "靛蓝", "青", "玫红"],
+                    settings.Appearance.Accent switch { AccentColor.Blue => 1, AccentColor.Indigo => 2, AccentColor.Teal => 3, AccentColor.Rose => 4, _ => 0 },
+                    index => model.UpdateSettings(s => s.Appearance.Accent = index switch { 1 => AccentColor.Blue, 2 => AccentColor.Indigo, 3 => AccentColor.Teal, 4 => AccentColor.Rose, _ => AccentColor.System })));
+                nodes.Add(SwitchRow("状态栏显示", "显示底部状态栏", settings.Appearance.ShowStatusBar, on => model.UpdateSettings(s => s.Appearance.ShowStatusBar = on)));
+                nodes.Add(SwitchRow("经典菜单栏", "显示 文件/选项/查看/帮助 菜单栏（默认隐藏，使用命令面板与 ⋯ 菜单）", settings.Appearance.ShowClassicMenuBar, on => model.UpdateSettings(s => s.Appearance.ShowClassicMenuBar = on)));
+                nodes.Add(SwitchRow("减少动效", "关闭非必要过渡与动画", settings.Appearance.ReduceMotion, on => model.UpdateSettings(s => s.Appearance.ReduceMotion = on)));
+                nodes.Add(SwitchRow("高对比度", "增强边框与文字对比；同时跟随系统高对比设置", settings.Appearance.HighContrast, on => model.UpdateSettings(s => s.Appearance.HighContrast = on)));
+                break;
+        }
+
+        return nodes;
+    }
+
+    private static async Task RestartElevatedAsync(AppModel model)
+    {
+        if (model.RestartElevatedAsync is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await model.RestartElevatedAsync().ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            model.ShowToast("无法以管理员身份重启", NoticeKind.Warning);
+        }
+    }
+
+    private static async Task CopyDiagnosticsAsync(AppModel model)
+    {
+        string text = "WinTask " + model.Runtime.Version + "\nPermissions: " + (model.Runtime.IsElevated ? "Administrator" : "Standard") + "\n" + model.Runtime.Meters.FormatDiagnostics();
+        await model.CopyTextAndToastAsync(text, "已复制脱敏诊断信息").ConfigureAwait(false);
+    }
+
+    private static Node Notice(string text) => new Div
+    {
+        Class = "wt-notice-box",
+        Children = [new Text(text)],
+    };
+
+    private static Node SwitchRow(string label, string description, bool isOn, Action<bool> onToggle, bool disabled = false)
+    {
+        var toggle = new Div
+        {
+            Class = "wt-switch" + (isOn ? " on" : string.Empty) + (disabled ? " disabled" : string.Empty),
+            Role = Role.Switch,
+            TabIndex = disabled ? -1 : 0,
+            AriaLabel = label,
+            Children = [new Div { Class = "wt-switch-knob" }],
+        };
+        if (!disabled)
+        {
+            toggle.OnClick = e =>
+            {
+                e.StopPropagation();
+                onToggle(!isOn);
+            };
+        }
+
+        return new Div
+        {
+            Class = "wt-field-row",
+            Children =
+            [
+                new Div
+                {
+                    Class = "wt-field-text",
+                    Children =
+                    [
+                        new Text(label) { Class = "wt-field-label" },
+                        new Text(description) { Class = "wt-field-desc" },
+                    ],
+                },
+                toggle,
+            ],
+        };
+    }
+
+    private static Node ChoiceRow(string label, string description, string[] options, int selectedIndex, Action<int> onSelect)
+    {
+        var choices = new Div { Class = "wt-choice-row" };
+        for (int i = 0; i < options.Length; i++)
+        {
+            int captured = i;
+            var choice = new Div
+            {
+                Class = "wt-choice" + (i == selectedIndex ? " active" : string.Empty),
+                Role = Role.Radio,
+                TabIndex = 0,
+                AriaLabel = label + "：" + options[i],
+                Children = [new Text(options[i])],
+            };
+            choice.OnClick = e =>
+            {
+                e.StopPropagation();
+                onSelect(captured);
+            };
+            choices.Children.Add(choice);
+        }
+
+        return new Div
+        {
+            Class = "wt-field-row",
+            Children =
+            [
+                new Div
+                {
+                    Class = "wt-field-text",
+                    Children =
+                    [
+                        new Text(label) { Class = "wt-field-label" },
+                        new Text(description) { Class = "wt-field-desc" },
+                    ],
+                },
+                choices,
+            ],
+        };
+    }
+
+    // ---- shortcuts / new task / confirm ----
+
+    public static Node BuildShortcuts(AppModel model)
+    {
+        (string Action, string Keys)[] rows =
+        [
+            ("打开命令面板", "Ctrl+K"),
+            ("打开设置", "Ctrl+,"),
+            ("快捷键面板", "Ctrl+/"),
+            ("切换标签页", "Ctrl+1..6"),
+            ("下一 / 上一标签页", "Ctrl+Tab / Ctrl+Shift+Tab"),
+            ("立即刷新快照", "F5"),
+            ("暂停 / 继续刷新", "Space"),
+            ("聚焦搜索框", "Ctrl+F"),
+            ("全选当前视图进程行", "Ctrl+A"),
+            ("复制选中行 (TSV)", "Ctrl+C"),
+            ("结束任务", "Delete / Alt+E"),
+            ("打开详情 Sheet", "Enter"),
+            ("移动选中行", "↑ ↓ PgUp PgDn Home End"),
+            ("多选 / 范围选择", "Ctrl / Shift + 点击"),
+            ("关闭 Sheet / 菜单 / 清除搜索", "Esc"),
+            ("显示 / 隐藏 WinTask", "Ctrl+Alt+Esc（全局）"),
+            ("经典菜单栏", "Alt+F / O / V / H"),
+            ("调整列宽分隔条", "← → (Shift ±48) / Home 复位"),
+        ];
+
+        var table = new Div { Class = "wt-kv" };
+        foreach ((string action, string keys) in rows)
+        {
+            table.Children.Add(UiKit.Kv(action, keys));
+        }
+
+        return new Div
+        {
+            Class = "wt-overlay",
+            OnPointerDown = e =>
+            {
+                e.StopPropagation();
+                model.CloseShortcuts();
+            },
+            Children =
+            [
+                new Div
+                {
+                    Class = "wt-dialog wide",
+                    OnPointerDown = e => e.StopPropagation(),
+                    Children =
+                    [
+                        new Div
+                        {
+                            Class = "wt-dialog-header",
+                            Children =
+                            [
+                                new Text("键盘快捷键") { Class = "wt-dialog-title" },
+                                new Text("所有核心操作均可键盘完成；分隔条可 Tab 聚焦并用方向键调整") { Class = "wt-dialog-desc" },
+                            ],
+                        },
+                        new Div { Class = "wt-dialog-body", Children = [table] },
+                        new Div { Class = "wt-dialog-footer", Children = [UiKit.Button("关闭", model.CloseShortcuts, "primary")] },
+                    ],
+                },
+            ],
+        };
+    }
+
+    public static Node BuildNewTask(AppModel model, UiState ui)
+    {
+        var pathInput = new Input
+        {
+            Value = ui.NewTaskPath,
+            Placeholder = "程序路径或名称，例如 notepad.exe",
+            AriaLabel = "程序",
+            Class = "wt-input",
+            OnInput = e => model.SetNewTaskInput(e.Value, model.Ui.Peek().NewTaskArgs),
+            OnSubmit = e => _ = model.RequestRunNewTaskAsync(e.Value, model.Ui.Peek().NewTaskArgs),
+        };
+        var argsInput = new Input
+        {
+            Value = ui.NewTaskArgs,
+            Placeholder = "参数（可选，直接传给 CreateProcess，不经过 shell）",
+            AriaLabel = "参数",
+            Class = "wt-input",
+            OnInput = e => model.SetNewTaskInput(model.Ui.Peek().NewTaskPath, e.Value),
+            OnSubmit = e => _ = model.RequestRunNewTaskAsync(model.Ui.Peek().NewTaskPath, e.Value),
+        };
+
+        return new Div
+        {
+            Class = "wt-overlay",
+            OnPointerDown = e =>
+            {
+                e.StopPropagation();
+                model.CloseNewTask();
+            },
+            Children =
+            [
+                new Div
+                {
+                    Class = "wt-dialog",
+                    OnPointerDown = e => e.StopPropagation(),
+                    Children =
+                    [
+                        new Div
+                        {
+                            Class = "wt-dialog-header",
+                            Children =
+                            [
+                                new Text("运行新任务") { Class = "wt-dialog-title" },
+                                new Text("以标准权限启动程序；不自动提权、不通过 shell 拼接命令") { Class = "wt-dialog-desc" },
+                            ],
+                        },
+                        new Div
+                        {
+                            Class = "wt-dialog-body",
+                            Children =
+                            [
+                                new Text("程序") { Class = "wt-field-label" },
+                                pathInput,
+                                new Text("参数") { Class = "wt-field-label" },
+                                argsInput,
+                            ],
+                        },
+                        new Div
+                        {
+                            Class = "wt-dialog-footer",
+                            Children =
+                            [
+                                UiKit.Button("取消", model.CloseNewTask, "ghost"),
+                                UiKit.Button("运行", () => _ = model.RequestRunNewTaskAsync(ui.NewTaskPath, ui.NewTaskArgs), "primary"),
+                            ],
+                        },
+                    ],
+                },
+            ],
+        };
+    }
+
+    public static Node BuildConfirm(AppModel model, PendingConfirmation pending)
+    {
+        return new Div
+        {
+            Class = "wt-overlay",
+            OnPointerDown = e =>
+            {
+                e.StopPropagation();
+                model.CancelConfirm();
+            },
+            Children =
+            [
+                new Div
+                {
+                    Class = "wt-dialog",
+                    OnPointerDown = e => e.StopPropagation(),
+                    Children =
+                    [
+                        new Div
+                        {
+                            Class = "wt-dialog-header",
+                            Children =
+                            [
+                                new Text(pending.Title) { Class = "wt-dialog-title" },
+                                new Text(pending.Message) { Class = "wt-dialog-desc" },
+                            ],
+                        },
+                        new Div
+                        {
+                            Class = "wt-dialog-footer",
+                            Children =
+                            [
+                                UiKit.Button("取消", model.CancelConfirm, "ghost"),
+                                UiKit.Button(pending.ConfirmLabel, model.ConfirmPending, pending.Destructive ? "danger" : "primary"),
+                            ],
+                        },
+                    ],
+                },
+            ],
+        };
+    }
+
+    public static Node? BuildToast(Notice? toast)
+    {
+        if (toast is null)
+        {
+            return null;
+        }
+
+        string cls = toast.Kind switch
+        {
+            NoticeKind.Success => "wt-toast success",
+            NoticeKind.Warning => "wt-toast warning",
+            NoticeKind.Error => "wt-toast error",
+            _ => "wt-toast",
+        };
+        return new Div
+        {
+            Class = "wt-toast-region",
+            Children = [new Div { Class = cls, AriaLabel = "通知", Children = [new Text(toast.Message)] }],
+        };
+    }
+}

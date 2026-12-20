@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Text;
 using AwAUI.Controls;
+using AwAUI.Platform;
 using AwAUI.UI;
 using WinTask.Domain;
 using WinTask.Engine;
@@ -9,94 +11,111 @@ using WinTask.Engine;
 namespace WinTask.UI;
 
 /// <summary>
-/// Phase 0 process table: virtualized fixed-height rows, pure filter/sort via <see cref="ProcessViewLogic"/>.
-/// The element tree only realizes visible rows plus overscan; columns and editing evolve in 0.1.0.
+/// Virtualized process table: fixed row height, visible rows only, semantic rows/cells,
+/// column widths driven by CSS variables, heat-mapped numeric cells and resize handles.
 /// </summary>
 public sealed class ProcessTable : Component
 {
-    private const string s_css = """
-        .wt-pt {
-            display: flex;
-            flex-direction: column;
-            height: 100%;
-            min-height: 0;
-            background: var(--background, #ffffff);
-            color: var(--foreground, #18181b);
-            font-size: 12px;
-        }
-        .wt-pt-row {
-            display: grid;
-            grid-template-columns: minmax(220px, 1fr) 76px 88px 112px 108px 96px 80px 116px;
-            align-items: center;
-            height: 32px;
-            box-sizing: border-box;
-        }
-        .wt-pt-head {
-            flex: none;
-            background: var(--muted, #f6f6f8);
-            color: var(--muted-foreground, #6b6b76);
-            border-bottom: 1px solid var(--border, #e5e5ea);
-            font-weight: 600;
-        }
-        .wt-pt-body {
-            flex: 1;
-            min-height: 0;
-            display: flex;
-            flex-direction: column;
-        }
-        .wt-pt-data {
-            border-bottom: 1px solid var(--border, #efeff3);
-        }
-        .wt-pt-cell {
-            padding: 0 8px;
-            overflow: hidden;
-            white-space: nowrap;
-            text-overflow: ellipsis;
-        }
-        .wt-pt-cell.num {
-            text-align: right;
-            font-variant-numeric: tabular-nums;
-        }
-        .wt-pt-cell.name {
-            font-weight: 550;
-        }
-        """;
+    private ProcessColumnKey? _resizeKey;
+    private double _resizeStartX;
+    private double _resizeStartWidth;
+    private double _resizeOriginalWidth;
+    private long _resizeRequestId;
+    private ProcessColumnKey? _lastBoundaryKey;
+    private long _lastBoundaryTime;
+    private ProcessKey? _lastClickKey;
+    private long _lastClickTime;
 
-    public IReadOnlyList<ProcessRow> Rows { get; set; } = Array.Empty<ProcessRow>();
+    public AppModel? Model { get; set; }
 
-    public ProcessSort Sort { get; set; } = ProcessSort.Default;
+    public ProcessViewRow[] Rows { get; set; } = [];
 
-    public string? Search { get; set; }
+    public IReadOnlyList<ProcessColumnKey> Columns { get; set; } = [];
 
-    public string? Class { get; set; }
+    public Dictionary<ProcessColumnKey, double> Widths { get; set; } = [];
+
+    public double TotalMemoryBytes { get; set; }
+
+    public TableSummary Summary { get; set; } = TableSummary.Empty;
+
+    public HashSet<ProcessKey> Selected { get; set; } = [];
+
+    public int RowHeight { get; set; } = 32;
+
+    public Func<ProcessRow, double, double, ContextMenuModel>? RowMenu { get; set; }
+
+    public Func<ProcessViewRow, double, double, ContextMenuModel>? GroupMenu { get; set; }
+
+    public Func<ProcessColumnKey, double, double, ContextMenuModel>? ColumnMenu { get; set; }
 
     public ScrollController ScrollController { get; } = new();
 
-    protected override string GlobalStyleSheet => s_css;
+    protected override string GlobalStyleSheet => ShellStyles.Css;
 
     protected override Node Build()
     {
-        ProcessRow[] rows = ProcessViewLogic.FilterAndSort(Rows, Search, Sort);
-        var list = new ItemsRepeater
+        string tracks = BuildTracks(Columns, Widths, out double minWidth);
+        string style = $"--wt-cols: {tracks}; --wt-minw: {minWidth.ToString("0", CultureInfo.InvariantCulture)}px; --wt-row-h: {RowHeight.ToString("0", CultureInfo.InvariantCulture)}px;";
+        Node header = BuildHeader();
+        Node body;
+        if (Rows.Length == 0)
         {
-            ItemsSource = rows,
-            ItemHeight = 32,
-            Overscan = 4,
-            ItemTemplate = BuildRow,
-            ScrollController = ScrollController,
-            Style = "height:100%;width:100%;",
-        };
+            body = new Div
+            {
+                Class = "wt-pt-empty",
+                Children =
+                [
+                    new Text("没有匹配的进程") { Class = "wt-empty-title" },
+                    new Text("尝试清除搜索条件或切换视图") { Class = "wt-empty-sub" },
+                ],
+            };
+        }
+        else
+        {
+            body = new ItemsRepeater
+            {
+                ItemsSource = Rows,
+                ItemHeight = RowHeight,
+                Overscan = 4,
+                ItemTemplate = BuildRow,
+                ScrollController = ScrollController,
+                Style = "height:100%;width:100%;",
+            };
+        }
 
         return new Div
         {
-            Class = string.IsNullOrEmpty(Class) ? "wt-pt" : "wt-pt " + Class,
+            Class = "wt-pt",
+            Style = style,
+            AriaLabel = "进程表",
             Children =
             [
-                BuildHeader(),
                 new Div
                 {
-                    Class = "wt-pt-body",
-                    Children = [list],
+                    Class = "wt-pt-hscroll",
+                    OnPointerDownCapture = e =>
+                    {
+                        if (Model is not null && Model.Ui.Peek().ContextMenu is not null)
+                        {
+                            Model.CloseMenus();
+                        }
+                    },
+                    Children =
+                    [
+                        new Div
+                        {
+                            Class = "wt-pt-inner",
+                            Children =
+                            [
+                                header,
+                                new Div
+                                {
+                                    Class = "wt-pt-body",
+                                    Children = [body],
+                                },
+                            ],
+                        },
+                    ],
                 },
             ],
         };
@@ -109,10 +128,14 @@ public sealed class ProcessTable : Component
             return false;
         }
 
-        return ReferenceEquals(Rows, table.Rows)
-            && Sort == table.Sort
-            && string.Equals(Search, table.Search, StringComparison.Ordinal)
-            && string.Equals(Class, table.Class, StringComparison.Ordinal);
+        return ReferenceEquals(Model, table.Model)
+            && ReferenceEquals(Rows, table.Rows)
+            && ReferenceEquals(Columns, table.Columns)
+            && ReferenceEquals(Widths, table.Widths)
+            && ReferenceEquals(Selected, table.Selected)
+            && Summary == table.Summary
+            && RowHeight == table.RowHeight
+            && TotalMemoryBytes.Equals(table.TotalMemoryBytes);
     }
 
     protected override void AdoptProps(Component other)
@@ -122,88 +145,522 @@ public sealed class ProcessTable : Component
             return;
         }
 
+        Model = table.Model;
         Rows = table.Rows;
-        Sort = table.Sort;
-        Search = table.Search;
-        Class = table.Class;
+        Columns = table.Columns;
+        Widths = table.Widths;
+        TotalMemoryBytes = table.TotalMemoryBytes;
+        Summary = table.Summary;
+        Selected = table.Selected;
+        RowHeight = table.RowHeight;
+        RowMenu = table.RowMenu;
+        GroupMenu = table.GroupMenu;
+        ColumnMenu = table.ColumnMenu;
     }
 
-    private static Node BuildHeader()
+    private Node BuildHeader()
     {
+        var cells = new NodeList();
+        for (int i = 0; i < Columns.Count; i++)
+        {
+            cells.Add(BuildHeaderCell(Columns[i]));
+        }
+
         return new Div
         {
             Class = "wt-pt-row wt-pt-head",
             Role = Role.Row,
+            Children = cells,
+        };
+    }
+
+    private Node BuildHeaderCell(ProcessColumnKey key)
+    {
+        var children = new NodeList
+        {
+            new Text(ProcessColumnLayout.ShortTitle(key)) { Class = "wt-head-title" },
+        };
+
+        string? summary = SummaryText(key);
+        if (!string.IsNullOrEmpty(summary))
+        {
+            children.Add(new Span(" " + summary) { Class = "wt-head-summary" });
+        }
+
+        ProcessSort sort = Model?.Ui.Peek().Sort ?? ProcessSort.Default;
+        if (sort.Key == key)
+        {
+            children.Add(new Span(sort.Descending ? " ▼" : " ▲") { Class = "wt-sort-arrow" });
+        }
+
+        bool rightAligned = key is not (ProcessColumnKey.Name or ProcessColumnKey.Status);
+        string cls = "wt-pt-head-cell" + (rightAligned ? " num" : string.Empty) + (key == ProcessColumnKey.Name ? " name" : string.Empty);
+
+        double width = Widths.TryGetValue(key, out double overrideWidth)
+            ? overrideWidth
+            : ProcessColumnLayout.DefaultWidth(key);
+
+        var resizer = new Div
+        {
+            Class = "wt-col-resizer",
+            TabIndex = 0,
+            Role = Role.Separator,
+            AriaLabel = string.Create(CultureInfo.InvariantCulture, $"调整{ProcessColumnLayout.ShortTitle(key)}列宽，当前 {width:0} 像素"),
+            OnPointerDown = e => OnResizePointerDown(key, e),
+            OnPointerMove = e => OnResizePointerMove(key, e),
+            OnPointerUp = e => OnResizePointerUp(key, e),
+            OnPointerCancel = _ => OnResizePointerCancel(key),
+            OnKeyDown = e => OnResizeKeyDown(key, e),
+        };
+        resizer.Attributes["aria-valuenow"] = width.ToString("0", CultureInfo.InvariantCulture);
+        resizer.Attributes["aria-valuemin"] = ProcessColumnLayout.MinWidth(key).ToString("0", CultureInfo.InvariantCulture);
+        resizer.Attributes["aria-valuemax"] = ProcessColumnLayout.MaxWidth(key).ToString("0", CultureInfo.InvariantCulture);
+
+        return new Div
+        {
+            Class = cls,
+            Role = Role.Cell,
+            OnClick = _ => Model?.ToggleSort(key),
+            OnPointerDown = e =>
+            {
+                if (e.Button == PointerButtons.Right)
+                {
+                    e.PreventDefault();
+                    e.StopPropagation();
+                    ContextMenuModel? menu = ColumnMenu?.Invoke(key, e.Position.X, e.Position.Y);
+                    if (menu is not null)
+                    {
+                        Model?.OpenContextMenu(menu);
+                    }
+                }
+            },
             Children =
             [
-                Cell("名称", "name"),
-                Cell("状态", string.Empty),
-                Cell("CPU", "num"),
-                Cell("内存", "num"),
-                Cell("磁盘", "num"),
-                Cell("网络", "num"),
-                Cell("GPU", "num"),
-                Cell("电源（估算）", "num"),
+                new Div { Class = "wt-head-content", Children = children },
+                resizer,
             ],
         };
     }
 
-    private static Node BuildRow(object? item)
+    private string? SummaryText(ProcessColumnKey key) => key switch
     {
-        if (item is not ProcessRow row)
+        ProcessColumnKey.Cpu => MetricFormatter.FormatPercentHeader(Summary.CpuPercent),
+        ProcessColumnKey.Memory => MetricFormatter.FormatPercentHeader(Summary.MemoryPercent),
+        ProcessColumnKey.Disk => MetricFormatter.FormatPercentHeader(Summary.DiskPercent),
+        ProcessColumnKey.Network => MetricFormatter.FormatPercentHeader(Summary.NetworkPercent),
+        ProcessColumnKey.Gpu => MetricFormatter.FormatPercentHeader(Summary.GpuPercent),
+        _ => null,
+    };
+
+    private static string BuildTracks(IReadOnlyList<ProcessColumnKey> columns, Dictionary<ProcessColumnKey, double> widths, out double minWidth)
+    {
+        var builder = new StringBuilder();
+        double total = 0;
+        for (int i = 0; i < columns.Count; i++)
+        {
+            ProcessColumnKey key = columns[i];
+            if (i > 0)
+            {
+                builder.Append(' ');
+            }
+
+            if (widths.TryGetValue(key, out double custom))
+            {
+                double clamped = ProcessColumnLayout.ClampWidth(key, custom);
+                builder.Append(clamped.ToString("0", CultureInfo.InvariantCulture)).Append("px");
+                total += clamped;
+            }
+            else if (key == ProcessColumnKey.Name)
+            {
+                builder.Append("minmax(").Append(ProcessColumnLayout.MinNameWidth.ToString("0", CultureInfo.InvariantCulture)).Append("px, 1fr)");
+                total += ProcessColumnLayout.MinNameWidth;
+            }
+            else
+            {
+                double width = ProcessColumnLayout.DefaultWidth(key);
+                builder.Append(width.ToString("0", CultureInfo.InvariantCulture)).Append("px");
+                total += width;
+            }
+        }
+
+        minWidth = total;
+        return builder.ToString();
+    }
+
+    private Node BuildRow(object? item)
+    {
+        if (item is not ProcessViewRow viewRow)
         {
             return new Div { Class = "wt-pt-row wt-pt-data" };
         }
 
-        return new Div
+        ProcessRow row = viewRow.Row;
+        bool selected = !viewRow.IsGroup && Selected.Contains(row.Key);
+        int depthClass = Math.Min(viewRow.Depth, 6);
+        string cls = "wt-pt-row wt-pt-data"
+            + (viewRow.IsGroup ? " wt-pt-group" : string.Empty)
+            + (selected ? " selected" : string.Empty)
+            + " wt-d" + depthClass.ToString(CultureInfo.InvariantCulture);
+
+        var cells = new NodeList();
+        for (int i = 0; i < Columns.Count; i++)
         {
-            Class = "wt-pt-row wt-pt-data",
-            Role = Role.Row,
-            Children =
-            [
-                Cell(row.Name, "name"),
-                Cell(row.Status, string.Empty),
-                Cell(FormatPercent(row.CpuPercent), "num"),
-                Cell(FormatMegabytes(row.MemoryBytes, "MB"), "num"),
-                Cell(FormatMegabytes(row.DiskBytesPerSecond, "MB/s"), "num"),
-                Cell(FormatMbps(row.NetworkMbps), "num"),
-                Cell(FormatPercent(row.GpuPercent), "num"),
-                Cell(FormatPower(row.Power), "num"),
-            ],
-        };
-    }
-
-    private static Node Cell(string text, string extraClass)
-    {
-        string cls = string.IsNullOrEmpty(extraClass) ? "wt-pt-cell" : "wt-pt-cell " + extraClass;
-        return new Text(text) { Class = cls, Role = Role.Cell };
-    }
-
-    private static string FormatPercent(double? value) =>
-        value is null ? "—" : value.Value.ToString("0.0", CultureInfo.InvariantCulture) + "%";
-
-    private static string FormatMegabytes(double? bytes, string unit)
-    {
-        if (bytes is null)
-        {
-            return "—";
+            cells.Add(BuildCell(viewRow, Columns[i]));
         }
 
-        double megabytes = bytes.Value / (1024d * 1024d);
-        return megabytes.ToString("0.0", CultureInfo.InvariantCulture) + " " + unit;
+        var node = new Div
+        {
+            Class = cls,
+            Role = Role.Row,
+            AriaLabel = BuildRowAccessibleLabel(viewRow),
+            OnClick = e => OnRowClick(viewRow, e),
+            OnPointerDown = e =>
+            {
+                if (e.Button == PointerButtons.Right)
+                {
+                    e.PreventDefault();
+                    e.StopPropagation();
+                    OpenContextFor(viewRow, e.Position.X, e.Position.Y);
+                }
+                else if (Model is not null && Model.Ui.Peek().ContextMenu is not null)
+                {
+                    Model.CloseMenus();
+                }
+            },
+            Children = cells,
+        };
+        node.Attributes["aria-selected"] = selected ? "true" : "false";
+        return node;
     }
 
-    private static string FormatMbps(double? value) =>
-        value is null ? "—" : value.Value.ToString("0.0", CultureInfo.InvariantCulture) + " Mbps";
-
-    private static string FormatPower(ProcessPowerLevel? power) =>
-        power switch
+    private static string BuildRowAccessibleLabel(ProcessViewRow viewRow)
+    {
+        ProcessRow row = viewRow.Row;
+        if (viewRow.IsGroup)
         {
-            ProcessPowerLevel.VeryLow => "非常低",
-            ProcessPowerLevel.Low => "低",
-            ProcessPowerLevel.Medium => "中",
-            ProcessPowerLevel.High => "高",
-            ProcessPowerLevel.VeryHigh => "非常高",
-            _ => "—",
+            return string.Create(CultureInfo.InvariantCulture, $"{row.Name} 分组，{viewRow.ChildCount} 个进程，CPU {MetricFormatter.FormatPercent(row.CpuPercent)}，内存 {MetricFormatter.FormatProcessMemory(row.MemoryBytes)}");
+        }
+
+        return string.Create(
+            CultureInfo.InvariantCulture,
+            $"{row.Name}，PID {row.Pid}，{row.Status}，CPU {MetricFormatter.FormatPercent(row.CpuPercent)}，内存 {MetricFormatter.FormatProcessMemory(row.MemoryBytes)}");
+    }
+
+    private Node BuildCell(ProcessViewRow viewRow, ProcessColumnKey key)
+    {
+        ProcessRow row = viewRow.Row;
+        switch (key)
+        {
+            case ProcessColumnKey.Name:
+                return BuildNameCell(viewRow);
+            case ProcessColumnKey.Status:
+                return new Div
+                {
+                    Class = "wt-pt-cell",
+                    Role = Role.Cell,
+                    Children =
+                    [
+                        new Span(viewRow.IsGroup ? string.Create(CultureInfo.InvariantCulture, $"{viewRow.ChildCount} 个进程") : row.Status)
+                        {
+                            Class = "wt-status-badge " + (viewRow.IsGroup ? "group" : StatusClass(row.Status)),
+                        },
+                    ],
+                };
+            case ProcessColumnKey.Cpu:
+                return NumericCell(MetricFormatter.FormatPercent(row.CpuPercent), HeatClass(HeatMap.Classify(ProcessColumnKey.Cpu, row.CpuPercent)), row.CpuPercent, "标准 CPU 利用率：Δ进程 CPU 时间 ÷ (ΔWall × 逻辑处理器数) × 100");
+            case ProcessColumnKey.CpuUtility:
+                return NumericCell(MetricFormatter.FormatPercent(row.CpuUtilityPercent), HeatClass(HeatMap.Classify(ProcessColumnKey.CpuUtility, row.CpuUtilityPercent)), row.CpuUtilityPercent, "CPU Utility（旧 TM 对照，近似估算）");
+            case ProcessColumnKey.Memory:
+                return NumericCell(
+                    MetricFormatter.FormatProcessMemory(row.MemoryBytes),
+                    HeatClass(HeatMap.Classify(ProcessColumnKey.Memory, row.MemoryBytes, TotalMemoryBytes)),
+                    row.MemoryBytes,
+                    "Private Working Set（私有工作集）");
+            case ProcessColumnKey.Disk:
+                return NumericCell(MetricFormatter.FormatBytesPerSecond(row.DiskBytesPerSecond), HeatClass(HeatMap.Classify(ProcessColumnKey.Disk, row.DiskBytesPerSecond)), row.DiskBytesPerSecond, "进程磁盘读写合计速率");
+            case ProcessColumnKey.Network:
+                return NumericCell(MetricFormatter.FormatNetworkRate(row.NetworkMbps), HeatClass(HeatMap.Classify(ProcessColumnKey.Network, row.NetworkMbps)), row.NetworkMbps, row.NetworkMbps is null ? "网络：需要管理员权限运行 ETW，当前不可用" : "ETW 每进程网络收发速率合计");
+            case ProcessColumnKey.Gpu:
+                return NumericCell(MetricFormatter.FormatPercent(row.GpuPercent), HeatClass(HeatMap.Classify(ProcessColumnKey.Gpu, row.GpuPercent)), row.GpuPercent, row.GpuEngine is null ? "GPU 利用率" : "GPU 最忙引擎：" + row.GpuEngine);
+            case ProcessColumnKey.Power:
+                return new Div
+                {
+                    Class = "wt-pt-cell num",
+                    Role = Role.Cell,
+                    Children =
+                    [
+                        new Span(MetricFormatter.FormatPowerLevel(row.Power))
+                        {
+                            Class = "wt-power-badge " + PowerClass(row.Power),
+                        },
+                    ],
+                };
+            default:
+                return new Div { Class = "wt-pt-cell", Role = Role.Cell };
+        }
+    }
+
+    private Node BuildNameCell(ProcessViewRow viewRow)
+    {
+        ProcessRow row = viewRow.Row;
+        var children = new NodeList();
+        if (viewRow.ChildCount > 0)
+        {
+            children.Add(new Div
+            {
+                Class = "wt-chevron",
+                AriaLabel = viewRow.IsExpanded ? "折叠" : "展开",
+                OnClick = e =>
+                {
+                    e.StopPropagation();
+                    if (Model is null)
+                    {
+                        return;
+                    }
+
+                    if (viewRow.IsGroup)
+                    {
+                        Model.ToggleGroupCollapsed(viewRow.GroupKey);
+                    }
+                    else
+                    {
+                        Model.ToggleProcessCollapsed(viewRow.Key);
+                    }
+                },
+                Children = [new Text(viewRow.IsExpanded ? "▾" : "▸")],
+            });
+        }
+        else
+        {
+            children.Add(new Div { Class = "wt-chevron-space" });
+        }
+
+        children.Add(new Div
+        {
+            Class = "wt-proc-icon" + (viewRow.IsGroup ? " group" : string.Empty),
+            Children = [new Text(FirstGlyph(row.Name))],
+        });
+        children.Add(new Text(row.Name) { Class = "wt-proc-name" });
+        if (viewRow.IsGroup)
+        {
+            children.Add(new Span(string.Create(CultureInfo.InvariantCulture, $" ({viewRow.ChildCount})")) { Class = "wt-group-count" });
+        }
+
+        var cell = new Div
+        {
+            Class = "wt-pt-cell name",
+            Role = Role.Cell,
+            Children = children,
         };
+        cell.Attributes["title"] = row.Path is { Length: > 0 } path ? row.Name + " — " + path : row.Name;
+
+        if (!viewRow.IsGroup)
+        {
+            cell.Children.Add(new Div
+            {
+                Class = "wt-row-more",
+                AriaLabel = "更多操作",
+                OnClick = e =>
+                {
+                    e.StopPropagation();
+                    OpenContextFor(viewRow, e.Position.X, e.Position.Y);
+                },
+                Children = [new Text("⋯")],
+            });
+        }
+
+        return cell;
+    }
+
+    private static Node NumericCell(string text, string heatClass, double? value, string tooltip)
+    {
+        var span = new Span(text) { Class = "wt-heat " + heatClass + (value is null ? " na" : string.Empty) };
+        var cell = new Div
+        {
+            Class = "wt-pt-cell num",
+            Role = Role.Cell,
+            Children = [span],
+        };
+        cell.Attributes["title"] = tooltip;
+        return cell;
+    }
+
+    private static string HeatClass(HeatLevel level) => level switch
+    {
+        HeatLevel.Low => "heat-low",
+        HeatLevel.Medium => "heat-mid",
+        HeatLevel.High => "heat-high",
+        HeatLevel.Critical => "heat-critical",
+        _ => "heat-none",
+    };
+
+    private static string StatusClass(string status) => status switch
+    {
+        "已挂起" => "suspended",
+        "效率模式" => "efficiency",
+        "无响应" => "hung",
+        _ => "running",
+    };
+
+    private static string PowerClass(ProcessPowerLevel? level) => level switch
+    {
+        ProcessPowerLevel.VeryLow => "p0",
+        ProcessPowerLevel.Low => "p1",
+        ProcessPowerLevel.Medium => "p2",
+        ProcessPowerLevel.High => "p3",
+        ProcessPowerLevel.VeryHigh => "p4",
+        _ => "pna",
+    };
+
+    private static string FirstGlyph(string name)
+    {
+        if (string.IsNullOrEmpty(name))
+        {
+            return "?";
+        }
+
+        char c = char.ToUpperInvariant(name[0]);
+        return char.IsLetterOrDigit(c) ? c.ToString() : "?";
+    }
+
+    private void OnRowClick(ProcessViewRow viewRow, PointerEvent e)
+    {
+        if (Model is null)
+        {
+            return;
+        }
+
+        if (viewRow.IsGroup)
+        {
+            Model.HandleRowClick(Rows, viewRow, (e.Modifiers & KeyModifiers.Control) != 0, shift: false);
+            return;
+        }
+
+        long now = Environment.TickCount64;
+        if (_lastClickKey == viewRow.Key && now - _lastClickTime <= 500)
+        {
+            _lastClickKey = null;
+            Model.OpenDetail(viewRow.Row);
+            return;
+        }
+
+        _lastClickKey = viewRow.Key;
+        _lastClickTime = now;
+        Model.HandleRowClick(Rows, viewRow, (e.Modifiers & KeyModifiers.Control) != 0, (e.Modifiers & KeyModifiers.Shift) != 0);
+    }
+
+    private void OpenContextFor(ProcessViewRow viewRow, double x, double y)
+    {
+        if (Model is null)
+        {
+            return;
+        }
+
+        ContextMenuModel? menu = viewRow.IsGroup ? GroupMenu?.Invoke(viewRow, x, y) : RowMenu?.Invoke(viewRow.Row, x, y);
+        if (menu is not null)
+        {
+            Model.OpenContextMenu(menu);
+        }
+    }
+
+    private void OnResizePointerDown(ProcessColumnKey key, PointerEvent e)
+    {
+        if (e.Button != PointerButtons.Left || Model is null)
+        {
+            return;
+        }
+
+        e.PreventDefault();
+        e.StopPropagation();
+
+        long now = Environment.TickCount64;
+        if (_lastBoundaryKey == key && now - _lastBoundaryTime <= 400)
+        {
+            _lastBoundaryKey = null;
+            Model.ResetColumnWidth(key);
+            return;
+        }
+
+        _lastBoundaryKey = key;
+        _lastBoundaryTime = now;
+
+        double currentWidth = Widths.TryGetValue(key, out double custom)
+            ? custom
+            : ProcessColumnLayout.DefaultWidth(key);
+        _resizeKey = key;
+        _resizeStartX = e.Position.X;
+        _resizeStartWidth = currentWidth;
+        _resizeOriginalWidth = currentWidth;
+        _resizeRequestId = e.PointerId;
+        e.Target?.SetPointerCapture(e.PointerId);
+    }
+
+    private void OnResizePointerMove(ProcessColumnKey key, PointerEvent e)
+    {
+        if (Model is null || _resizeKey != key || _resizeRequestId != e.PointerId)
+        {
+            return;
+        }
+
+        double delta = e.Position.X - _resizeStartX;
+        double next = ProcessColumnLayout.ClampWidth(key, _resizeStartWidth + delta);
+        if (Math.Abs(next - _resizeStartWidth) < 0.5)
+        {
+            return;
+        }
+
+        Model.SetColumnWidth(key, next, persist: false);
+    }
+
+    private void OnResizePointerUp(ProcessColumnKey key, PointerEvent e)
+    {
+        if (_resizeKey != key)
+        {
+            return;
+        }
+
+        e.Target?.ReleasePointerCapture(e.PointerId);
+        _resizeKey = null;
+        _resizeRequestId = 0;
+        Model?.CommitColumnWidths();
+    }
+
+    private void OnResizePointerCancel(ProcessColumnKey key)
+    {
+        if (_resizeKey != key)
+        {
+            return;
+        }
+
+        _resizeKey = null;
+        _resizeRequestId = 0;
+        Model?.SetColumnWidth(key, _resizeOriginalWidth, persist: false);
+        Model?.CommitColumnWidths();
+    }
+
+    private void OnResizeKeyDown(ProcessColumnKey key, KeyEvent e)
+    {
+        if (Model is null)
+        {
+            return;
+        }
+
+        double current = Widths.TryGetValue(key, out double custom) ? custom : ProcessColumnLayout.DefaultWidth(key);
+        switch (e.Key)
+        {
+            case "ArrowLeft":
+                Model.SetColumnWidth(key, current - ProcessColumnLayout.KeyboardResizeStep((e.Modifiers & KeyModifiers.Shift) != 0));
+                e.PreventDefault();
+                break;
+            case "ArrowRight":
+                Model.SetColumnWidth(key, current + ProcessColumnLayout.KeyboardResizeStep((e.Modifiers & KeyModifiers.Shift) != 0));
+                e.PreventDefault();
+                break;
+            case "Home":
+            case "Enter":
+                Model.ResetColumnWidth(key);
+                e.PreventDefault();
+                break;
+        }
+    }
 }

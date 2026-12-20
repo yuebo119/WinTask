@@ -55,6 +55,24 @@ public static class MetricFormatter
     }
 
     /// <summary>Process memory: MB with 1 decimal below 1024 MB, otherwise GB with 2 decimals.</summary>
+    public static string FormatProcessMemory(double? bytes, IFormatProvider? provider = null)
+    {
+        if (bytes is null)
+        {
+            return NotAvailable;
+        }
+
+        IFormatProvider fmt = provider ?? CultureInfo.CurrentCulture;
+        double mb = bytes.Value / (1024d * 1024d);
+        if (mb < 1024d)
+        {
+            return mb.ToString("0.0", fmt) + " MB";
+        }
+
+        return (mb / 1024d).ToString("0.00", fmt) + " GB";
+    }
+
+    /// <summary>Process memory: MB with 1 decimal below 1024 MB, otherwise GB with 2 decimals.</summary>
     public static string FormatProcessMemory(long? bytes, IFormatProvider? provider = null)
     {
         if (bytes is null)
@@ -71,6 +89,9 @@ public static class MetricFormatter
 
         return (mb / 1024d).ToString("0.00", fmt) + " GB";
     }
+
+    public static string FormatBytesPerSecond(long? bytesPerSecond, IFormatProvider? provider = null) =>
+        FormatBytesPerSecond(bytesPerSecond is null ? null : (double)bytesPerSecond.Value, provider);
 
     public static string FormatBytesPerSecond(double? bytesPerSecond, IFormatProvider? provider = null)
     {

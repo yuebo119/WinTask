@@ -1,0 +1,45 @@
+using System;
+using System.Threading;
+using WinTask.Domain;
+
+namespace WinTask.Engine;
+
+/// <summary>Composition object handed to the UI layer; all platform-specific work stays behind Domain ports.</summary>
+public sealed class AppRuntime
+{
+    public required SnapshotStore Snapshots { get; init; }
+
+    public required SamplingCoordinator Sampler { get; init; }
+
+    public required CommandDispatcher Commands { get; init; }
+
+    public required ProcessMetadataService Metadata { get; init; }
+
+    public required HardwareService Hardware { get; init; }
+
+    public required ISettingsStore SettingsStore { get; init; }
+
+    public required IProcessActionService Actions { get; init; }
+
+    public required IPrivilegeBroker Privilege { get; init; }
+
+    public required PerformanceMeters Meters { get; init; }
+
+    public ITaskManagerReplacementService? TaskManagerReplacement { get; init; }
+
+    public IAutostartService? Autostart { get; init; }
+
+    public IUpdateCoordinator? Updates { get; init; }
+
+    public TimeProvider TimeProvider { get; init; } = TimeProvider.System;
+
+    public uint SelfPid { get; init; }
+
+    public bool IsElevated { get; set; }
+
+    public string Version { get; init; } = "0.1.0";
+
+    public string GitHubUrl { get; init; } = "https://github.com/placeholder/wintask";
+
+    public CancellationToken StoppingToken { get; set; }
+}
