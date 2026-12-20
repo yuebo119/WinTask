@@ -1,0 +1,458 @@
+using System;
+using System.Buffers;
+using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
+using Microsoft.Win32;
+using WinTask.Domain;
+using WinTask.Windows.Interop;
+
+namespace WinTask.Windows;
+
+/// <summary>
+/// NT process snapshot (NtQuerySystemInformation SystemProcessInformation) plus system CPU/memory
+/// counters. One system call per sample; no per-process OpenProcess on the hot path.
+/// </summary>
+public sealed unsafe class NativeProcessSnapshotSource : IProcessSnapshotSource
+{
+    private const int CpuInfoClass = 8;
+    private const int SystemProcessInformationClass = 5;
+    private const int ProcessorPowerInformationLevel = 11;
+    private const int StatusInfoLengthMismatch = unchecked((int)0xC0000004);
+    private const int ThreadStateWaiting = 5;
+    private const int WaitReasonSuspended = 5;
+
+    private readonly TimeProvider _timeProvider;
+    private long[] _previousIdle = [];
+    private long[] _previousKernel = [];
+    private long[] _previousUser = [];
+    private long _previousSystemIdle;
+    private long _previousSystemKernel;
+    private long _previousSystemUser;
+    private bool _hasPreviousCpu;
+    private double? _baseFrequencyMhz;
+    private readonly int _logicalProcessors;
+
+    public NativeProcessSnapshotSource(TimeProvider? timeProvider = null)
+    {
+        _timeProvider = timeProvider ?? TimeProvider.System;
+        CpuTopology topology = CpuTopologyProbe.Get();
+        _logicalProcessors = Math.Max(topology.LogicalProcessors, Environment.ProcessorCount);
+    }
+
+    public ValueTask<Result<RawProcessBatch>> ReadAsync(CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        try
+        {
+            return ValueTask.FromResult(ReadCore());
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return ValueTask.FromResult(Result<RawProcessBatch>.Failure(WinTaskErrorCodes.SourceFailed, ex.GetType().Name, "nt-snapshot"));
+        }
+    }
+
+    private Result<RawProcessBatch> ReadCore()
+    {
+        long nowUnixMs = _timeProvider.GetUtcNow().ToUnixTimeMilliseconds();
+        long monotonicMs = (long)(_timeProvider.GetTimestamp() / (double)_timeProvider.TimestampFrequency * 1000d);
+
+        int status;
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(1024 * 1024);
+        try
+        {
+            while (true)
+            {
+                fixed (byte* ptr = buffer)
+                {
+                    status = NativeMethods.NtQuerySystemInformation(SystemProcessInformationClass, ptr, buffer.Length, out _);
+                }
+
+                if (status != StatusInfoLengthMismatch)
+                {
+                    break;
+                }
+
+                if (buffer.Length >= 64 * 1024 * 1024)
+                {
+                    return Result<RawProcessBatch>.Failure(WinTaskErrorCodes.SourceFailed, "process snapshot buffer exceeded 64 MB", "nt-snapshot");
+                }
+
+                ArrayPool<byte>.Shared.Return(buffer);
+                buffer = ArrayPool<byte>.Shared.Rent(buffer.Length * 2);
+            }
+
+            if (status != 0)
+            {
+                return Result<RawProcessBatch>.Failure(WinTaskErrorCodes.SourceFailed, $"NtQuerySystemInformation 0x{status:X8}", "nt-snapshot");
+            }
+
+            HashSet<uint> visibleWindowPids = WindowsNative.GetVisibleWindowPids();
+            var processes = new List<RawProcessSample>(512);
+            fixed (byte* basePtr = buffer)
+            {
+                int offset = 0;
+                int limit = buffer.Length;
+                while (offset + sizeof(SystemProcessInformation) <= limit)
+                {
+                    var entry = (SystemProcessInformation*)(basePtr + offset);
+                    uint pid = (uint)entry->UniqueProcessId;
+                    string name = ReadImageName(entry, pid);
+                    bool suspended = IsProcessSuspended(entry, basePtr + offset, limit - offset);
+                    long createTime = entry->CreateTime;
+                    long cpuTime = entry->UserTime + entry->KernelTime;
+
+                    processes.Add(new RawProcessSample(
+                        new ProcessKey(pid, createTime),
+                        (uint)entry->InheritedFromUniqueProcessId,
+                        name,
+                        null,
+                        cpuTime,
+                        (int)entry->NumberOfThreads,
+                        (int)entry->HandleCount,
+                        entry->BasePriority,
+                        (int)entry->SessionId,
+                        entry->WorkingSetPrivateSize,
+                        (long)entry->WorkingSetSize,
+                        (long)entry->PagefileUsage,
+                        entry->ReadTransferCount,
+                        entry->WriteTransferCount,
+                        entry->OtherTransferCount,
+                        entry->ReadOperationCount,
+                        entry->WriteOperationCount,
+                        entry->OtherOperationCount,
+                        false,
+                        suspended,
+                        false,
+                        visibleWindowPids.Contains(pid)));
+
+                    if (entry->NextEntryOffset == 0)
+                    {
+                        break;
+                    }
+
+                    offset += (int)entry->NextEntryOffset;
+                    if (entry->NextEntryOffset < sizeof(SystemProcessInformation))
+                    {
+                        break;
+                    }
+                }
+            }
+
+            (CpuSystemMetrics cpu, MemorySystemMetrics memory) = ReadSystemCounters(nowUnixMs, processes.Count);
+            return Result<RawProcessBatch>.Success(new RawProcessBatch(processes.ToArray(), cpu, memory, nowUnixMs, monotonicMs));
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
+        }
+    }
+
+    private static string ReadImageName(SystemProcessInformation* entry, uint pid)
+    {
+        if (entry->ImageName.Buffer != 0 && entry->ImageName.Length > 0)
+        {
+            int length = entry->ImageName.Length / 2;
+            if (length > 0 && length < 512)
+            {
+                return new string((char*)entry->ImageName.Buffer, 0, length);
+            }
+        }
+
+        return pid switch
+        {
+            0 => "System Idle Process",
+            4 => "System",
+            _ => "unknown",
+        };
+    }
+
+    private static bool IsProcessSuspended(SystemProcessInformation* entry, byte* entryStart, int remaining)
+    {
+        uint threadCount = entry->NumberOfThreads;
+        if (threadCount == 0)
+        {
+            return false;
+        }
+
+        int threadSize = sizeof(SystemThreadInformation);
+        int available = remaining - sizeof(SystemProcessInformation);
+        if (available < 0 || threadCount > (uint)(available / threadSize))
+        {
+            return false;
+        }
+
+        byte* threads = entryStart + sizeof(SystemProcessInformation);
+        for (uint i = 0; i < threadCount; i++)
+        {
+            var thread = (SystemThreadInformation*)(threads + i * (uint)threadSize);
+            if (thread->ThreadState != ThreadStateWaiting || thread->WaitReason != WaitReasonSuspended)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private (CpuSystemMetrics Cpu, MemorySystemMetrics Memory) ReadSystemCounters(long nowUnixMs, int processCount)
+    {
+        CpuTopology topology = CpuTopologyProbe.Get();
+        int cores = Math.Max(topology.LogicalProcessors, Environment.ProcessorCount);
+
+        double? total = null;
+        double? kernel = null;
+        double? user = null;
+        CpuCoreSample[] coreSamples = [];
+
+        int cpuBufferSize = cores * sizeof(SystemProcessorPerformanceInformation);
+        byte[]? cpuBuffer = cpuBufferSize <= 65536 ? ArrayPool<byte>.Shared.Rent(cpuBufferSize) : null;
+        if (cpuBuffer is not null)
+        {
+            try
+            {
+                fixed (byte* ptr = cpuBuffer)
+                {
+                    int status = NativeMethods.NtQuerySystemInformation(CpuInfoClass, ptr, cpuBufferSize, out _);
+                    if (status == 0)
+                    {
+                        var current = (SystemProcessorPerformanceInformation*)ptr;
+                        if (_previousIdle.Length != cores)
+                        {
+                            _previousIdle = new long[cores];
+                            _previousKernel = new long[cores];
+                            _previousUser = new long[cores];
+                        }
+                        else
+                        {
+                            double idleDelta = 0;
+                            double kernelDelta = 0;
+                            double userDelta = 0;
+                            var coreList = new CpuCoreSample[cores];
+                            bool any = false;
+                            for (int i = 0; i < cores; i++)
+                            {
+                                long dIdle = current[i].IdleTime - _previousIdle[i];
+                                long dKernel = current[i].KernelTime - _previousKernel[i];
+                                long dUser = current[i].UserTime - _previousUser[i];
+                                if (dIdle >= 0 && dKernel >= 0 && dUser >= 0)
+                                {
+                                    long deltaTotal = dKernel + dUser;
+                                    if (deltaTotal > 0)
+                                    {
+                                        double busy = Math.Clamp((deltaTotal - dIdle) / (double)deltaTotal * 100d, 0d, 100d);
+                                        coreList[i] = new CpuCoreSample(i, busy);
+                                        idleDelta += dIdle;
+                                        kernelDelta += dKernel;
+                                        userDelta += dUser;
+                                        any = true;
+                                        continue;
+                                    }
+                                }
+
+                                coreList[i] = new CpuCoreSample(i, 0);
+                            }
+
+                            if (any)
+                            {
+                                double sumTotal = kernelDelta + userDelta;
+                                if (sumTotal > 0)
+                                {
+                                    total = Math.Clamp((sumTotal - idleDelta) / sumTotal * 100d, 0d, 100d);
+                                    kernel = Math.Clamp((kernelDelta - idleDelta) / sumTotal * 100d, 0d, 100d);
+                                    user = Math.Clamp(userDelta / sumTotal * 100d, 0d, 100d);
+                                    coreSamples = coreList;
+                                }
+                            }
+                        }
+
+                        for (int i = 0; i < cores; i++)
+                        {
+                            _previousIdle[i] = current[i].IdleTime;
+                            _previousKernel[i] = current[i].KernelTime;
+                            _previousUser[i] = current[i].UserTime;
+                        }
+                    }
+                }
+            }
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(cpuBuffer);
+            }
+        }
+
+        // Fallback to GetSystemTimes when per-processor query fails; values still require two samples.
+        if (_previousIdle.Length == 0 && NativeMethods.GetSystemTimes(out long idle, out long kern, out long usr) != 0)
+        {
+            if (_hasPreviousCpu)
+            {
+                long dIdle = idle - _previousSystemIdle;
+                long dKernel = kern - _previousSystemKernel;
+                long dUser = usr - _previousSystemUser;
+                long sumTotal = dKernel + dUser;
+                if (sumTotal > 0 && dIdle >= 0 && dKernel >= 0 && dUser >= 0)
+                {
+                    total = Math.Clamp((sumTotal - dIdle) / (double)sumTotal * 100d, 0d, 100d);
+                    kernel = Math.Clamp((dKernel - dIdle) / (double)sumTotal * 100d, 0d, 100d);
+                    user = Math.Clamp(dUser / (double)sumTotal * 100d, 0d, 100d);
+                }
+            }
+
+            _previousSystemIdle = idle;
+            _previousSystemKernel = kern;
+            _previousSystemUser = usr;
+            _hasPreviousCpu = true;
+        }
+
+        ReadFrequency(out double? currentMhz, out double? baseMhz);
+        MetricSource cpuSource = MetricSource.NtSnapshot;
+        var cpuMetrics = new CpuSystemMetrics
+        {
+            TotalPercent = total is null ? MetricValue<double>.Unavailable(cpuSource) : MetricValue<double>.Valid(total.Value, cpuSource, nowUnixMs),
+            KernelPercent = kernel is null ? MetricValue<double>.Unavailable(cpuSource) : MetricValue<double>.Valid(kernel.Value, cpuSource, nowUnixMs),
+            UserPercent = user is null ? MetricValue<double>.Unavailable(cpuSource) : MetricValue<double>.Valid(user.Value, cpuSource, nowUnixMs),
+            Cores = coreSamples,
+            CurrentFrequencyMhz = currentMhz is null ? MetricValue<double>.Unavailable(MetricSource.Win32) : MetricValue<double>.Valid(currentMhz.Value, MetricSource.Win32, nowUnixMs),
+            BaseFrequencyMhz = baseMhz is null ? MetricValue<double>.Unavailable(MetricSource.Registry) : MetricValue<double>.Valid(baseMhz.Value, MetricSource.Registry, nowUnixMs),
+            LogicalProcessorCount = cores,
+            PhysicalCoreCount = topology.PhysicalCores,
+            ProcessCount = processCount,
+            UptimeSeconds = (long)(NativeMethods.GetTickCount64() / 1000UL),
+        };
+
+        return (cpuMetrics, ReadMemory(nowUnixMs));
+    }
+
+    private void ReadFrequency(out double? currentMhz, out double? baseMhz)
+    {
+        currentMhz = null;
+        baseMhz = _baseFrequencyMhz;
+        int cores = Math.Max(_logicalProcessors, Environment.ProcessorCount);
+        int size = cores * sizeof(ProcessorPowerInformation);
+        if (size > 0 && size <= 65536)
+        {
+            byte[] buffer = ArrayPool<byte>.Shared.Rent(size);
+            try
+            {
+                fixed (byte* ptr = buffer)
+                {
+                    if (NativeMethods.CallNtPowerInformation(ProcessorPowerInformationLevel, null, 0, ptr, (uint)size) == 0)
+                    {
+                        var infos = (ProcessorPowerInformation*)ptr;
+                        double sumCurrent = 0;
+                        double sumMax = 0;
+                        int countCurrent = 0;
+                        int countMax = 0;
+                        for (int i = 0; i < cores; i++)
+                        {
+                            if (infos[i].CurrentMhz > 0)
+                            {
+                                sumCurrent += infos[i].CurrentMhz;
+                                countCurrent++;
+                            }
+
+                            if (infos[i].MaxMhz > 0)
+                            {
+                                sumMax += infos[i].MaxMhz;
+                                countMax++;
+                            }
+                        }
+
+                        if (countCurrent > 0)
+                        {
+                            currentMhz = sumCurrent / countCurrent;
+                        }
+
+                        if (baseMhz is null && countMax > 0)
+                        {
+                            baseMhz = sumMax / countMax;
+                        }
+                    }
+                }
+            }
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(buffer);
+            }
+        }
+
+        _baseFrequencyMhz ??= ReadRegistryBaseMhz();
+        baseMhz ??= _baseFrequencyMhz;
+    }
+
+    private static double? ReadRegistryBaseMhz()
+    {
+        try
+        {
+            object? value = Registry.GetValue(@"HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\CentralProcessor\0", "~MHz", null);
+            if (value is int mhz && mhz > 0)
+            {
+                return mhz;
+            }
+        }
+        catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or System.IO.IOException)
+        {
+            // Registry fallback is optional.
+        }
+
+        return null;
+    }
+
+    private static MemorySystemMetrics ReadMemory(long nowUnixMs)
+    {
+        var status = new MemoryStatusEx { Length = (uint)sizeof(MemoryStatusEx) };
+        if (NativeMethods.GlobalMemoryStatusEx(ref status) == 0)
+        {
+            return MemorySystemMetrics.Unavailable;
+        }
+
+        long total = (long)status.TotalPhys;
+        long available = (long)status.AvailPhys;
+        long used = Math.Max(0, total - available);
+
+        long? commitTotal = null;
+        long? commitLimit = null;
+        long? cached = null;
+        long? pagedPool = null;
+        long? nonPagedPool = null;
+
+        var perf = new PerformanceInformation { Cb = (uint)sizeof(PerformanceInformation) };
+        if (NativeMethods.GetPerformanceInfo(ref perf, (uint)sizeof(PerformanceInformation)) != 0)
+        {
+            long pageSize = perf.PageSize;
+            commitTotal = (long)perf.CommitTotal * pageSize;
+            commitLimit = (long)perf.CommitLimit * pageSize;
+            cached = (long)perf.SystemCache * pageSize;
+            pagedPool = (long)perf.KernelPaged * pageSize;
+            nonPagedPool = (long)perf.KernelNonpaged * pageSize;
+        }
+
+        long? hardwareReserved = null;
+        if (NativeMethods.GetPhysicallyInstalledSystemMemory(out ulong installedKb) != 0 && installedKb > 0)
+        {
+            long installedBytes = (long)installedKb * 1024;
+            if (installedBytes > total)
+            {
+                hardwareReserved = installedBytes - total;
+            }
+        }
+
+        return new MemorySystemMetrics
+        {
+            TotalBytes = MetricValue<long>.Valid(total, MetricSource.Win32, nowUnixMs),
+            AvailableBytes = MetricValue<long>.Valid(available, MetricSource.Win32, nowUnixMs),
+            UsedBytes = MetricValue<long>.Valid(used, MetricSource.Win32, nowUnixMs),
+            CompressedBytes = MetricValue<long>.Unavailable(MetricSource.Win32),
+            CommitTotalBytes = NullableMetric(commitTotal, nowUnixMs),
+            CommitLimitBytes = NullableMetric(commitLimit, nowUnixMs),
+            CachedBytes = NullableMetric(cached, nowUnixMs),
+            PagedPoolBytes = NullableMetric(pagedPool, nowUnixMs),
+            NonPagedPoolBytes = NullableMetric(nonPagedPool, nowUnixMs),
+            HardwareReservedBytes = NullableMetric(hardwareReserved, nowUnixMs),
+        };
+    }
+
+    private static MetricValue<long> NullableMetric(long? value, long nowUnixMs) =>
+        value is null ? MetricValue<long>.Unavailable(MetricSource.Win32) : MetricValue<long>.Valid(value.Value, MetricSource.Win32, nowUnixMs);
+}

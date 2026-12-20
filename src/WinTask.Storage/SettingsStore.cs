@@ -25,7 +25,7 @@ internal sealed partial class SettingsJsonContext : JsonSerializerContext
 /// Persists <see cref="AppSettings"/> to settings.json with source-generated JSON, atomic write,
 /// schema migration, 1 MB size cap and corruption fallback (the corrupt file is quarantined for support).
 /// </summary>
-public sealed class SettingsStore
+public sealed class SettingsStore : ISettingsStore
 {
     public const long MaxSettingsBytes = 1024 * 1024;
 

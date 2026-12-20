@@ -1,7 +1,6 @@
 using System.Collections.Generic;
-using WinTask.Domain;
 
-namespace WinTask.Engine;
+namespace WinTask.Domain;
 
 /// <summary>One raw process record read from NtQuerySystemInformation (no rates computed yet).</summary>
 public readonly record struct RawProcessSample(

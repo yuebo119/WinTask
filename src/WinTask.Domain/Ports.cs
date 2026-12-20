@@ -1,9 +1,8 @@
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
-using WinTask.Domain;
 
-namespace WinTask.Engine;
+namespace WinTask.Domain;
 
 /// <summary>Monotonic clock abstraction retained for simple deterministic tests.</summary>
 public interface IClock

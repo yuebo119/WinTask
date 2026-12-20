@@ -1,0 +1,250 @@
+using System;
+using System.Runtime.InteropServices;
+
+namespace WinTask.Windows.Interop;
+
+/// <summary>Source-generated P/Invoke declarations for Win32/NT APIs used by WinTask.Windows.</summary>
+internal static unsafe partial class NativeMethods
+{
+    // ---- kernel32 ----
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    internal static partial nint OpenProcess(uint desiredAccess, int inheritHandle, uint processId);
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    internal static partial int CloseHandle(nint handle);
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    internal static partial int TerminateProcess(nint process, uint exitCode);
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    internal static partial int GetProcessTimes(nint process, out long creationTime, out long exitTime, out long kernelTime, out long userTime);
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    internal static partial int SetPriorityClass(nint process, uint priorityClass);
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    internal static partial int GetProcessInformation(nint process, int infoClass, void* info, uint infoLength);
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    internal static partial int SetProcessInformation(nint process, int infoClass, void* info, uint infoLength);
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    internal static partial int QueryFullProcessImageNameW(nint process, uint flags, char* exeName, ref uint size);
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    internal static partial int GetSystemTimes(out long idleTime, out long kernelTime, out long userTime);
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    internal static partial int GlobalMemoryStatusEx(ref MemoryStatusEx buffer);
+
+    [LibraryImport("kernel32.dll", SetLastError = true, EntryPoint = "K32GetPerformanceInfo")]
+    internal static partial int GetPerformanceInfo(ref PerformanceInformation info, uint size);
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    internal static partial int GetPhysicallyInstalledSystemMemory(out ulong totalMemoryInKilobytes);
+
+    [LibraryImport("kernel32.dll")]
+    internal static partial ulong GetTickCount64();
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    internal static partial int GetSystemFirmwareTable(uint firmwareTableProviderSignature, uint firmwareTableId, byte* buffer, uint bufferSize);
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    internal static partial int EnumSystemFirmwareTables(uint firmwareTableProviderSignature, byte* buffer, uint bufferSize);
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    internal static partial int GetFirmwareType(int* firmwareType);
+
+    [LibraryImport("kernel32.dll", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
+    internal static partial int GetFirmwareEnvironmentVariableExW(string name, string guid, byte* buffer, uint size, uint* attributes);
+
+    [LibraryImport("kernel32.dll", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
+    internal static partial nint CreateFileW(string fileName, uint desiredAccess, uint shareMode, nint securityAttributes, uint creationDisposition, uint flagsAndAttributes, nint templateFile);
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    internal static partial int DeviceIoControl(nint device, uint ioControlCode, void* inBuffer, uint inBufferSize, void* outBuffer, uint outBufferSize, out uint bytesReturned, nint overlapped);
+
+    [LibraryImport("kernel32.dll", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
+    internal static partial uint SearchPathW(string? path, string fileName, string? extension, uint bufferLength, char* buffer, char** filePart);
+
+    [LibraryImport("kernel32.dll", SetLastError = true, StringMarshalling = StringMarshalling.Utf16, EntryPoint = "CreateProcessW")]
+    internal static partial int CreateProcessW(string? applicationName, char* commandLine, nint processAttributes, nint threadAttributes, int inheritHandles, uint creationFlags, nint environment, string? currentDirectory, ref StartupInfo startupInfo, out ProcessInformation processInformation);
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    internal static partial int GetNamedPipeClientProcessId(nint pipe, out uint clientPid);
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    internal static partial int GetNamedPipeServerProcessId(nint pipe, out uint serverPid);
+
+    [LibraryImport("kernel32.dll")]
+    internal static partial nint GetCurrentProcess();
+
+    [LibraryImport("kernel32.dll")]
+    internal static partial uint GetCurrentProcessId();
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    internal static partial int ProcessIdToSessionId(uint processId, out uint sessionId);
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    internal static partial nint LocalFree(nint memory);
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    internal static partial int WaitForSingleObject(nint handle, uint milliseconds);
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    internal static partial int GetExitCodeProcess(nint process, out uint exitCode);
+
+    [LibraryImport("kernel32.dll", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
+    internal static partial int GetVolumePathNameW(string fileName, char* volumePathName, uint bufferLength);
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    internal static partial int GetLogicalProcessorInformationEx(int relationshipType, void* buffer, ref uint returnedLength);
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    internal static partial int GetNumaHighestNodeNumber(out uint highestNodeNumber);
+
+    [LibraryImport("kernel32.dll")]
+    internal static partial void GetNativeSystemInfo(out SystemInfo info);
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    internal static partial int IsWow64Process2(nint process, out ushort processMachine, out ushort nativeMachine);
+
+    [LibraryImport("kernel32.dll")]
+    internal static partial int GetSystemPowerStatus(out SystemPowerStatus status);
+
+    [LibraryImport("kernel32.dll")]
+    internal static partial int IsProcessorFeaturePresent(uint processorFeature);
+
+    // ---- ntdll ----
+    [LibraryImport("ntdll.dll")]
+    internal static partial int NtQuerySystemInformation(int systemInformationClass, void* systemInformation, int systemInformationLength, out int returnLength);
+
+    [LibraryImport("ntdll.dll")]
+    internal static partial int NtQueryInformationProcess(nint processHandle, int processInformationClass, void* processInformation, int processInformationLength, out int returnLength);
+
+    [LibraryImport("ntdll.dll")]
+    internal static partial int NtSuspendProcess(nint processHandle);
+
+    [LibraryImport("ntdll.dll")]
+    internal static partial int NtResumeProcess(nint processHandle);
+
+    [LibraryImport("ntdll.dll")]
+    internal static partial int RtlGetVersion(ref OsVersionInfoW versionInfo);
+
+    // ---- powrprof ----
+    [LibraryImport("powrprof.dll", SetLastError = true)]
+    internal static partial uint CallNtPowerInformation(int informationLevel, void* inputBuffer, uint inputBufferLength, void* outputBuffer, uint outputBufferLength);
+
+    // ---- user32 ----
+    [LibraryImport("user32.dll", SetLastError = true)]
+    internal static partial int EnumWindows(delegate* unmanaged[Stdcall]<nint, nint, int> callback, nint lParam);
+
+    [LibraryImport("user32.dll")]
+    internal static partial int IsWindowVisible(nint window);
+
+    [LibraryImport("user32.dll")]
+    internal static partial uint GetWindowThreadProcessId(nint window, out uint processId);
+
+    [LibraryImport("user32.dll")]
+    internal static partial int ShowWindow(nint window, int command);
+
+    [LibraryImport("user32.dll")]
+    internal static partial int SetForegroundWindow(nint window);
+
+    [LibraryImport("user32.dll")]
+    internal static partial int IsIconic(nint window);
+
+    [LibraryImport("user32.dll")]
+    internal static partial int IsHungAppWindow(nint window);
+
+    [LibraryImport("user32.dll")]
+    internal static partial int GetSystemMetrics(int index);
+
+    [LibraryImport("user32.dll", StringMarshalling = StringMarshalling.Utf16)]
+    internal static partial nint FindWindowW(string? className, string windowName);
+
+    // ---- advapi32 ----
+    [LibraryImport("advapi32.dll", SetLastError = true)]
+    internal static partial int OpenProcessToken(nint processHandle, uint desiredAccess, out nint tokenHandle);
+
+    [LibraryImport("advapi32.dll", SetLastError = true)]
+    internal static partial int GetTokenInformation(nint tokenHandle, int tokenInformationClass, void* tokenInformation, uint tokenInformationLength, out uint returnLength);
+
+    [LibraryImport("advapi32.dll", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
+    internal static partial int LookupAccountSidW(string? systemName, nint sid, char* name, ref uint nameSize, char* domainName, ref uint domainNameSize, out int sidType);
+
+    [LibraryImport("advapi32.dll", SetLastError = true)]
+    internal static partial int ConvertSidToStringSidW(nint sid, out nint stringSid);
+
+    [LibraryImport("advapi32.dll", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
+    internal static partial int ConvertStringSecurityDescriptorToSecurityDescriptorW(string stringSecurityDescriptor, uint revision, out nint securityDescriptor, out uint securityDescriptorSize);
+
+    // ---- iphlpapi ----
+    [LibraryImport("iphlpapi.dll")]
+    internal static partial uint GetIfTable2(out nint table);
+
+    [LibraryImport("iphlpapi.dll")]
+    internal static partial void FreeMibTable(nint table);
+
+    [LibraryImport("iphlpapi.dll")]
+    internal static partial uint GetAdaptersAddresses(uint family, uint flags, nint reserved, nint adapterAddresses, ref uint size);
+
+    // ---- setupapi ----
+    [LibraryImport("setupapi.dll", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
+    internal static partial nint SetupDiGetClassDevsW(Guid* classGuid, string? enumerator, nint parentWindow, uint flags);
+
+    [LibraryImport("setupapi.dll", SetLastError = true)]
+    internal static partial int SetupDiEnumDeviceInterfaces(nint deviceInfoSet, nint deviceInfoData, Guid* interfaceClassGuid, uint memberIndex, ref SpDeviceInterfaceData deviceInterfaceData);
+
+    [LibraryImport("setupapi.dll", SetLastError = true)]
+    internal static partial int SetupDiGetDeviceInterfaceDetailW(nint deviceInfoSet, ref SpDeviceInterfaceData deviceInterfaceData, void* detailData, uint detailDataSize, out uint requiredSize, nint deviceInfoData);
+
+    [LibraryImport("setupapi.dll", SetLastError = true)]
+    internal static partial int SetupDiDestroyDeviceInfoList(nint deviceInfoSet);
+
+    // ---- pdh ----
+    [LibraryImport("pdh.dll", StringMarshalling = StringMarshalling.Utf16)]
+    internal static partial uint PdhOpenQueryW(string? dataSource, nuint userData, out nint query);
+
+    [LibraryImport("pdh.dll", StringMarshalling = StringMarshalling.Utf16)]
+    internal static partial uint PdhAddEnglishCounterW(nint query, string fullCounterPath, nuint userData, out nint counter);
+
+    [LibraryImport("pdh.dll")]
+    internal static partial uint PdhCollectQueryData(nint query);
+
+    [LibraryImport("pdh.dll")]
+    internal static partial uint PdhGetFormattedCounterArrayW(nint counter, uint format, ref uint bufferSize, ref uint itemCount, nint buffer);
+
+    [LibraryImport("pdh.dll")]
+    internal static partial uint PdhGetFormattedCounterValue(nint counter, uint format, out uint counterType, out PdhFmtCounterValue value);
+
+    [LibraryImport("pdh.dll")]
+    internal static partial uint PdhCloseQuery(nint query);
+
+    [LibraryImport("pdh.dll")]
+    internal static partial uint PdhRemoveCounter(nint counter);
+
+    // ---- wintrust ----
+    [LibraryImport("wintrust.dll")]
+    internal static partial int WinVerifyTrust(nint window, Guid* actionId, void* data);
+
+    // ---- advapi32 ETW ----
+    [LibraryImport("advapi32.dll", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
+    internal static partial uint StartTraceW(out ulong traceHandle, string loggerName, byte* properties);
+
+    [LibraryImport("advapi32.dll")]
+    internal static partial ulong OpenTraceW(byte* logfile);
+
+    [LibraryImport("advapi32.dll")]
+    internal static partial uint ProcessTrace(ulong* handleArray, uint handleCount, nint startTime, nint endTime);
+
+    [LibraryImport("advapi32.dll")]
+    internal static partial uint CloseTrace(ulong traceHandle);
+
+    [LibraryImport("advapi32.dll", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
+    internal static partial uint ControlTraceW(ulong traceHandle, string? instanceName, byte* properties, uint controlCode);
+
+    // ---- dxgi ----
+    [LibraryImport("dxgi.dll")]
+    internal static partial int CreateDXGIFactory1(Guid* riid, out nint factory);
+}

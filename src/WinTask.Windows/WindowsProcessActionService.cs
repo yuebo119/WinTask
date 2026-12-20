@@ -1,0 +1,536 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Threading;
+using System.Threading.Tasks;
+using WinTask.Domain;
+using WinTask.Windows.Interop;
+
+namespace WinTask.Windows;
+
+/// <summary>
+/// Executes policy-approved process commands in the current integrity level. Every target is
+/// re-verified by creation time (ProcessKey) and protection level before acting.
+/// </summary>
+public sealed unsafe class WindowsProcessActionService : IProcessActionService
+{
+    private const uint ProcessSetInformation = 0x0200;
+    private const uint ProcessSuspendResume = 0x0800;
+    private readonly NativeProcessSnapshotSource _snapshotSource;
+
+    public WindowsProcessActionService(NativeProcessSnapshotSource? snapshotSource = null)
+    {
+        _snapshotSource = snapshotSource ?? new NativeProcessSnapshotSource();
+    }
+
+    public async ValueTask<CommandOutcome> ExecuteAsync(ProcessCommand command, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        cancellationToken.ThrowIfCancellationRequested();
+        return command.Kind switch
+        {
+            ProcessCommandKind.EndProcess => TerminateSingle(command),
+            ProcessCommandKind.EndProcessTree => await TerminateTreeAsync(command, cancellationToken).ConfigureAwait(false),
+            ProcessCommandKind.SetPriority => SetPriority(command),
+            ProcessCommandKind.SetEfficiencyMode => SetEfficiencyMode(command),
+            ProcessCommandKind.Suspend => SuspendResume(command, suspend: true),
+            ProcessCommandKind.Resume => SuspendResume(command, suspend: false),
+            ProcessCommandKind.RestartExplorer => await RestartExplorerAsync(cancellationToken).ConfigureAwait(false),
+            ProcessCommandKind.SwitchToWindow => SwitchToWindow(command),
+            ProcessCommandKind.OpenFileLocation => OpenFileLocation(command),
+            ProcessCommandKind.RunNewTask => RunNewTask(command),
+            ProcessCommandKind.Copy => CommandOutcome.Ok(),
+            _ => CommandOutcome.Fail(WinTaskErrorCodes.NotSupported, "不支持的命令", "execute"),
+        };
+    }
+
+    private static CommandOutcome TerminateSingle(ProcessCommand command)
+    {
+        (nint handle, CommandOutcome? error) = OpenVerified(command, WindowsNative.ProcessTerminate);
+        if (error is not null)
+        {
+            return error;
+        }
+
+        try
+        {
+            if (NativeMethods.TerminateProcess(handle, 1) == 0)
+            {
+                int native = Marshal.GetLastWin32Error();
+                return CommandOutcome.Fail(WinTaskErrorCodes.AccessDenied, "结束进程失败", "terminate", native);
+            }
+
+            return CommandOutcome.Ok("已结束进程");
+        }
+        finally
+        {
+            NativeMethods.CloseHandle(handle);
+        }
+    }
+
+    private async ValueTask<CommandOutcome> TerminateTreeAsync(ProcessCommand command, CancellationToken cancellationToken)
+    {
+        if (command.Target is not { } target)
+        {
+            return CommandOutcome.Fail(WinTaskErrorCodes.InvalidArgument, "缺少目标进程", "validate");
+        }
+
+        Result<RawProcessBatch> batchResult = await _snapshotSource.ReadAsync(cancellationToken).ConfigureAwait(false);
+        if (!batchResult.IsSuccess)
+        {
+            return CommandOutcome.Fail(WinTaskErrorCodes.SourceFailed, "无法读取进程树", "tree");
+        }
+
+        RawProcessBatch batch = batchResult.Value;
+        var byPid = new Dictionary<uint, RawProcessSample>(batch.Processes.Length);
+        for (int i = 0; i < batch.Processes.Length; i++)
+        {
+            byPid[batch.Processes[i].Key.Pid] = batch.Processes[i];
+        }
+
+        if (!byPid.TryGetValue(target.Pid, out RawProcessSample root) || !root.Key.Equals(target))
+        {
+            return CommandOutcome.Fail(WinTaskErrorCodes.ProcessGone, "目标进程已退出", "tree");
+        }
+
+        var members = new List<ProcessKey>();
+        var visited = new HashSet<ProcessKey>();
+        var stack = new Stack<RawProcessSample>();
+        stack.Push(root);
+        while (stack.Count > 0)
+        {
+            RawProcessSample current = stack.Pop();
+            if (!visited.Add(current.Key))
+            {
+                continue;
+            }
+
+            if (ProcessProtectionPolicy.IsHardProtected(current.Key, current.Name, current.IsProtected, NativeMethods.GetCurrentProcessId()))
+            {
+                return CommandOutcome.Fail(WinTaskErrorCodes.ProtectedProcess, "进程树包含受保护进程，无法结束", "tree");
+            }
+
+            members.Add(current.Key);
+            for (int i = 0; i < batch.Processes.Length; i++)
+            {
+                RawProcessSample child = batch.Processes[i];
+                if (child.ParentPid == current.Key.Pid && !child.Key.Equals(current.Key) && !visited.Contains(child.Key))
+                {
+                    stack.Push(child);
+                }
+            }
+        }
+
+        int terminated = 0;
+        CommandOutcome? firstFailure = null;
+        for (int i = members.Count - 1; i >= 0; i--)
+        {
+            ProcessKey key = members[i];
+            var childCommand = new ProcessCommand { Kind = ProcessCommandKind.EndProcess, Target = key };
+            (nint handle, CommandOutcome? error) = OpenVerified(childCommand, WindowsNative.ProcessTerminate);
+            if (error is not null)
+            {
+                if (error.ErrorCode == WinTaskErrorCodes.ProcessGone)
+                {
+                    continue;
+                }
+
+                firstFailure ??= error;
+                continue;
+            }
+
+            try
+            {
+                if (NativeMethods.TerminateProcess(handle, 1) != 0)
+                {
+                    terminated++;
+                }
+                else
+                {
+                    int native = Marshal.GetLastWin32Error();
+                    firstFailure ??= CommandOutcome.Fail(WinTaskErrorCodes.AccessDenied, "结束进程失败", "terminate", native);
+                }
+            }
+            finally
+            {
+                NativeMethods.CloseHandle(handle);
+            }
+        }
+
+        if (firstFailure is not null)
+        {
+            return firstFailure;
+        }
+
+        return CommandOutcome.Ok(string.Create(CultureInfo.InvariantCulture, $"已结束 {terminated} 个进程"));
+    }
+
+    private static CommandOutcome SetPriority(ProcessCommand command)
+    {
+        if (command.Priority is not { } priority)
+        {
+            return CommandOutcome.Fail(WinTaskErrorCodes.InvalidArgument, "缺少优先级参数", "validate");
+        }
+
+        uint flag = priority switch
+        {
+            ProcessPriorityLevel.Idle => 0x00000040,
+            ProcessPriorityLevel.BelowNormal => 0x00004000,
+            ProcessPriorityLevel.Normal => 0x00000020,
+            ProcessPriorityLevel.AboveNormal => 0x00008000,
+            ProcessPriorityLevel.High => 0x00000080,
+            ProcessPriorityLevel.Realtime => 0x00000100,
+            _ => 0x00000020,
+        };
+
+        (nint handle, CommandOutcome? error) = OpenVerified(command, ProcessSetInformation);
+        if (error is not null)
+        {
+            return error;
+        }
+
+        try
+        {
+            if (NativeMethods.SetPriorityClass(handle, flag) == 0)
+            {
+                int native = Marshal.GetLastWin32Error();
+                return CommandOutcome.Fail(native == 5 ? WinTaskErrorCodes.AccessDenied : WinTaskErrorCodes.SourceFailed, "设置优先级失败", "priority", native);
+            }
+
+            return CommandOutcome.Ok("已设置优先级");
+        }
+        finally
+        {
+            NativeMethods.CloseHandle(handle);
+        }
+    }
+
+    private static CommandOutcome SetEfficiencyMode(ProcessCommand command)
+    {
+        (nint handle, CommandOutcome? error) = OpenVerified(command, ProcessSetInformation);
+        if (error is not null)
+        {
+            return error;
+        }
+
+        try
+        {
+            var state = new ProcessPowerThrottlingState
+            {
+                Version = 1,
+                ControlMask = 1,
+                StateMask = command.EnableEfficiencyMode ? 1u : 0u,
+            };
+            if (NativeMethods.SetProcessInformation(handle, WindowsNative.ProcessPowerThrottlingClass, &state, (uint)sizeof(ProcessPowerThrottlingState)) == 0)
+            {
+                int native = Marshal.GetLastWin32Error();
+                string code = native is 5 ? WinTaskErrorCodes.AccessDenied : native is 87 or 50 ? WinTaskErrorCodes.NotSupported : WinTaskErrorCodes.SourceFailed;
+                return CommandOutcome.Fail(code, native is 87 or 50 ? "当前系统不支持效率模式" : "切换效率模式失败", "efficiency", native);
+            }
+
+            return CommandOutcome.Ok(command.EnableEfficiencyMode ? "已启用效率模式" : "已退出效率模式");
+        }
+        finally
+        {
+            NativeMethods.CloseHandle(handle);
+        }
+    }
+
+    private static CommandOutcome SuspendResume(ProcessCommand command, bool suspend)
+    {
+        if (command.IsFrozen)
+        {
+            return CommandOutcome.Fail(WinTaskErrorCodes.FrozenProcess, "进程已冻结，拒绝暂停或恢复", "policy");
+        }
+
+        (nint handle, CommandOutcome? error) = OpenVerified(command, ProcessSuspendResume);
+        if (error is not null)
+        {
+            return error;
+        }
+
+        try
+        {
+            int status = suspend ? NativeMethods.NtSuspendProcess(handle) : NativeMethods.NtResumeProcess(handle);
+            if (status != 0)
+            {
+                return CommandOutcome.Fail(WinTaskErrorCodes.SourceFailed, suspend ? "暂停进程失败" : "恢复进程失败", "suspend", status);
+            }
+
+            return CommandOutcome.Ok(suspend ? "已暂停进程" : "已恢复进程");
+        }
+        finally
+        {
+            NativeMethods.CloseHandle(handle);
+        }
+    }
+
+    private async ValueTask<CommandOutcome> RestartExplorerAsync(CancellationToken cancellationToken)
+    {
+        Result<RawProcessBatch> batchResult = await _snapshotSource.ReadAsync(cancellationToken).ConfigureAwait(false);
+        if (!batchResult.IsSuccess)
+        {
+            return CommandOutcome.Fail(WinTaskErrorCodes.SourceFailed, "无法读取进程列表", "explorer");
+        }
+
+        uint selfPid = NativeMethods.GetCurrentProcessId();
+        int terminated = 0;
+        foreach (RawProcessSample process in batchResult.Value.Processes)
+        {
+            if (!process.Name.Equals("explorer.exe", StringComparison.OrdinalIgnoreCase) || process.Key.Pid == selfPid)
+            {
+                continue;
+            }
+
+            var command = new ProcessCommand { Kind = ProcessCommandKind.EndProcess, Target = process.Key };
+            (nint handle, CommandOutcome? error) = OpenVerified(command, WindowsNative.ProcessTerminate);
+            if (error is not null)
+            {
+                if (error.ErrorCode == WinTaskErrorCodes.ProcessGone)
+                {
+                    continue;
+                }
+
+                return error;
+            }
+
+            try
+            {
+                if (NativeMethods.TerminateProcess(handle, 1) != 0)
+                {
+                    terminated++;
+                }
+            }
+            finally
+            {
+                NativeMethods.CloseHandle(handle);
+            }
+        }
+
+        string explorerPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
+        if (!File.Exists(explorerPath))
+        {
+            explorerPath = "explorer.exe";
+        }
+
+        CommandOutcome start = StartProcess(explorerPath, null, null);
+        if (!start.Success)
+        {
+            return start;
+        }
+
+        return terminated > 0
+            ? CommandOutcome.Ok(string.Create(CultureInfo.InvariantCulture, $"已重新启动资源管理器（结束 {terminated} 个旧进程）"))
+            : CommandOutcome.Ok("已启动资源管理器");
+    }
+
+    private static CommandOutcome SwitchToWindow(ProcessCommand command)
+    {
+        if (command.Target is not { } key)
+        {
+            return CommandOutcome.Fail(WinTaskErrorCodes.InvalidArgument, "缺少目标进程", "validate");
+        }
+
+        nint verify = NativeMethods.OpenProcess(WindowsNative.ProcessQueryLimitedInformation, 0, key.Pid);
+        if (verify == 0)
+        {
+            int native = Marshal.GetLastWin32Error();
+            return CommandOutcome.Fail(native == 5 ? WinTaskErrorCodes.AccessDenied : WinTaskErrorCodes.ProcessGone, "目标进程已退出或不可访问", "window", native);
+        }
+
+        try
+        {
+            long creation = WindowsNative.QueryCreationTime(verify);
+            if (creation != 0 && key.CreationTime100ns != 0 && creation != key.CreationTime100ns)
+            {
+                return CommandOutcome.Fail(WinTaskErrorCodes.IdentityMismatch, "PID 已被复用，目标身份不匹配", "window");
+            }
+
+            nint window = WindowsNative.FindVisibleWindowForProcess(key.Pid);
+            if (window == 0)
+            {
+                return CommandOutcome.Fail(ActionErrorCodes.NoVisibleWindowCode, "该进程没有可见窗口", "window");
+            }
+
+            if (NativeMethods.IsIconic(window) != 0)
+            {
+                NativeMethods.ShowWindow(window, 9);
+            }
+
+            NativeMethods.SetForegroundWindow(window);
+            return CommandOutcome.Ok("已切换到窗口");
+        }
+        finally
+        {
+            NativeMethods.CloseHandle(verify);
+        }
+    }
+
+    private static CommandOutcome OpenFileLocation(ProcessCommand command)
+    {
+        string? path = command.ExecutablePath;
+        if (string.IsNullOrWhiteSpace(path) || !Path.IsPathFullyQualified(path) || !File.Exists(path) || path.Contains('"', StringComparison.Ordinal))
+        {
+            return CommandOutcome.Fail(WinTaskErrorCodes.InvalidArgument, "缺少可执行文件路径", "open-location");
+        }
+
+        try
+        {
+            var info = new ProcessStartInfo
+            {
+                FileName = "explorer.exe",
+                Arguments = "/select,\"" + path + "\"",
+                UseShellExecute = false,
+            };
+            using Process? process = Process.Start(info);
+            return process is null
+                ? CommandOutcome.Fail(WinTaskErrorCodes.SourceFailed, "无法打开资源管理器", "open-location")
+                : CommandOutcome.Ok("已在资源管理器中定位文件");
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            return CommandOutcome.Fail(WinTaskErrorCodes.SourceFailed, "无法打开资源管理器", "open-location");
+        }
+    }
+
+    private static CommandOutcome RunNewTask(ProcessCommand command)
+    {
+        string? requested = command.ExecutablePath?.Trim();
+        if (string.IsNullOrWhiteSpace(requested))
+        {
+            return CommandOutcome.Fail(WinTaskErrorCodes.InvalidArgument, "请输入要运行的程序", "run-new-task");
+        }
+
+        if (requested.IndexOf('"', StringComparison.Ordinal) >= 0 || requested.IndexOf('\n', StringComparison.Ordinal) >= 0 || requested.IndexOf('\r', StringComparison.Ordinal) >= 0)
+        {
+            return CommandOutcome.Fail(WinTaskErrorCodes.InvalidArgument, "程序路径包含非法字符", "run-new-task");
+        }
+
+        string? resolved = ResolveExecutable(requested);
+        if (resolved is null)
+        {
+            return CommandOutcome.Fail(WinTaskErrorCodes.InvalidArgument, "找不到要运行的程序", "run-new-task");
+        }
+
+        if (!string.IsNullOrWhiteSpace(command.WorkingDirectory) && !Directory.Exists(command.WorkingDirectory))
+        {
+            return CommandOutcome.Fail(WinTaskErrorCodes.InvalidArgument, "工作目录不存在", "run-new-task");
+        }
+
+        return StartProcess(resolved, command.Arguments, command.WorkingDirectory);
+    }
+
+    private static string? ResolveExecutable(string requested)
+    {
+        if (Path.IsPathFullyQualified(requested))
+        {
+            return File.Exists(requested) ? requested : null;
+        }
+
+        if (requested.Contains('\\', StringComparison.Ordinal) || requested.Contains('/', StringComparison.Ordinal))
+        {
+            return File.Exists(requested) ? Path.GetFullPath(requested) : null;
+        }
+
+        Span<char> buffer = stackalloc char[1024];
+        fixed (char* ptr = buffer)
+        {
+            uint length = NativeMethods.SearchPathW(null, requested, ".exe", (uint)buffer.Length, ptr, null);
+            if (length == 0 || length >= buffer.Length)
+            {
+                return null;
+            }
+
+            return new string(ptr, 0, (int)length);
+        }
+    }
+
+    private static CommandOutcome StartProcess(string executablePath, string? arguments, string? workingDirectory)
+    {
+        var startup = new StartupInfo { Cb = (uint)sizeof(StartupInfo) };
+        string commandLine = arguments is null
+            ? "\"" + executablePath + "\""
+            : "\"" + executablePath + "\" " + arguments;
+        char[] mutableCommandLine = (commandLine + "\0").ToCharArray();
+        fixed (char* commandLinePtr = mutableCommandLine)
+        {
+            if (NativeMethods.CreateProcessW(
+                executablePath,
+                commandLinePtr,
+                0,
+                0,
+                0,
+                0,
+                0,
+                string.IsNullOrWhiteSpace(workingDirectory) ? null : workingDirectory,
+                ref startup,
+                out ProcessInformation processInfo) == 0)
+            {
+                int native = Marshal.GetLastWin32Error();
+                return CommandOutcome.Fail(WinTaskErrorCodes.SourceFailed, "启动进程失败", "run-new-task", native);
+            }
+
+            NativeMethods.CloseHandle(processInfo.Thread);
+            NativeMethods.CloseHandle(processInfo.Process);
+            return CommandOutcome.Ok("已启动新任务");
+        }
+    }
+
+    private static (nint Handle, CommandOutcome? Error) OpenVerified(ProcessCommand command, uint access)
+    {
+        if (command.Target is not { } key || key.IsEmpty)
+        {
+            return (0, CommandOutcome.Fail(WinTaskErrorCodes.InvalidArgument, "缺少目标进程", "validate"));
+        }
+
+        if (ProcessProtectionPolicy.IsProtectedName(command.TargetName))
+        {
+            return (0, CommandOutcome.Fail(WinTaskErrorCodes.ProtectedProcess, "受保护进程，无法执行此操作", "verify"));
+        }
+
+        if (key.Pid == NativeMethods.GetCurrentProcessId())
+        {
+            return (0, CommandOutcome.Fail(WinTaskErrorCodes.ProtectedProcess, "不能对 WinTask 自身执行此操作", "verify"));
+        }
+
+        nint handle = NativeMethods.OpenProcess(access | WindowsNative.ProcessQueryLimitedInformation, 0, key.Pid);
+        if (handle == 0)
+        {
+            int native = Marshal.GetLastWin32Error();
+            string code = native == WindowsNative.ErrorAccessDenied ? WinTaskErrorCodes.AccessDenied : WinTaskErrorCodes.ProcessGone;
+            return (0, CommandOutcome.Fail(code, native == WindowsNative.ErrorAccessDenied ? "拒绝访问目标进程" : "目标进程已退出", "open", native));
+        }
+
+        long creation = WindowsNative.QueryCreationTime(handle);
+        if (creation != 0 && key.CreationTime100ns != 0 && creation != key.CreationTime100ns)
+        {
+            NativeMethods.CloseHandle(handle);
+            return (0, CommandOutcome.Fail(WinTaskErrorCodes.IdentityMismatch, "PID 已被复用，目标身份不匹配", "verify"));
+        }
+
+        if (WindowsNative.IsHandleProtected(handle))
+        {
+            NativeMethods.CloseHandle(handle);
+            return (0, CommandOutcome.Fail(WinTaskErrorCodes.ProtectedProcess, "受保护进程，无法执行此操作", "verify"));
+        }
+
+        return (handle, null);
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ProcessPowerThrottlingState
+    {
+        public uint Version;
+        public uint ControlMask;
+        public uint StateMask;
+    }
+}
+
+/// <summary>Error codes shared with Engine's command policy; duplicated here because Windows does not reference Engine.</summary>
+internal static class ActionErrorCodes
+{
+    public const string NoVisibleWindowCode = "E_NO_VISIBLE_WINDOW";
+}
