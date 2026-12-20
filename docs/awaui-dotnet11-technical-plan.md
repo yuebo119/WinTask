@@ -4,10 +4,10 @@
 
 | 项目 | 内容 |
 |---|---|
-| 文档版本 | v1.1（2026-12-20） |
-| 技术栈 | C# 15 / .NET 11 / AwAUI / NativeAOT / Windows 10 22H2+ & Windows 11 / x64 + ARM64 |
-| 关联文档 | `docs/wintask-ultimate-analysis.md`、`docs/argus-teardown-and-strategy.md` |
-| 结论摘要 | **AwAUI 可用，且适合做 WinTask；UI 风格选 Shadcn，不选 Arc。** 用 AwAUI 的 Shadcn 组件 + 自研虚拟化 `ProcessTable` + AwAUI Charts/DrawingSurface，Rust/Argus 级的数据正确性用 C# 重做，NativeAOT 发布。 |
+| 文档版本 | v1.2（2026-12-20，实现就绪审计对齐版） |
+| 技术栈 | C# 15 / .NET 11 / AwAUI / NativeAOT / Windows 10 22H2+ & Windows 11 23H2+ / x64 首发、ARM64 后续 |
+| 关联文档 | `docs/wintask-ultimate-analysis.md`、`docs/wintask-ui-ux-spec.md`、`docs/wintask-context-menu-spec.md`、`docs/wintask-layout-and-drag-spec.md`、`docs/wintask-implementation-readiness-audit.md` |
+| 结论摘要 | **AwAUI 可用，且适合做 WinTask；UI 风格选 Shadcn，不选 Arc。** 用 AwAUI 的 Shadcn 组件 + 自研虚拟化 `ProcessTable` + AwAUI Charts/DrawingSurface，以原生级的数据正确性标准用 C# 重做，NativeAOT 发布。 |
 | 证据标记 | 正文 `[A#]` 对应附录 A；框架/版本信息来自本地仓库与 NuGet/GitHub API（2026-12-20） |
 
 ---
@@ -163,7 +163,7 @@ CI 不跑 `awaui dev`/`watch`（需要交互与热重载基础设施）；`check
 
 **主 UI 栈：`AwAUI.Shadcn` + `AwAUI.Tailwind` + `AwAUI.Icons.Lucide`。**
 
-- 壳层：Sidebar（可折叠 rail）、Command（Ctrl+K）、Dialog/AlertDialog（确认结束/危险操作）、Sheet（详情/设置抽屉）、DropdownMenu/ContextMenu、Tooltip、Tabs、Resizable（详情面板宽度）、Sonner（通知）、Badge、Progress、ScrollArea。
+- 壳层：Tabs、Command（Ctrl+K）、Dialog/AlertDialog（确认结束/危险操作/设置）、Sheet（详情）、DropdownMenu/ContextMenu、Tooltip、Resizable（详情面板/侧栏分隔线）、Sonner（通知）、Badge、Progress、ScrollArea；不使用全局 Sidebar 导航。
 - 主题：Shadcn 的 `--background/--foreground/--card/--muted/--border/--primary/--destructive/--chart-1..5` 语义 token；用 `ShadcnTheme.Apply(root, dark, baseColor, accent, radius, reducedMotion)` 统一浅/深/高对比/强调色；不要硬编码颜色 [A9][A16]。
 - 借鉴 Arc 的**思想**而非组件：可参考其 OKLCH 生成 8 个强调色/图表调色板，以及弹簧参数用于抽屉/面板的克制过渡；但**不安装 `AwAUI.Arc`、不混用组件**，避免双设计系统和 61 包依赖。
 - 若未来要做“消费级/游戏模式”或品牌化皮肤，可在独立主题层重新评估 Arc；v1 不做。
@@ -174,15 +174,15 @@ CI 不跑 `awaui dev`/`watch`（需要交互与热重载基础设施）；`check
 
 ### 3.1 定位
 
-> **WinTask：热启动 150 ms 内、1 秒指出元凶、最长 30 天可回放、默认不装服务/驱动、免费版即可完全替代任务管理器的 Windows 系统诊断台。**（与 Argus 的差异化见 [A19]）
+> **WinTask：热启动 150 ms 内、1 秒指出元凶、默认保留 7 天（可扩展至 30 天）可回放、默认不装服务/驱动、免费版即可完全替代任务管理器的 Windows 系统诊断台。**（产品定位与差异化见 [A19]）
 
-- 平台：Windows 10 22H2（19045）+ / Windows 11 22H2+；x64 + ARM64。
+- 平台：Windows 10 22H2 x64（19045）最低 / Windows 11 23H2+ 主力；x64 首发，ARM64 后续。
 - 不做：跨平台（v1）、杀毒/清理/超频/内存修改/注入、默认内核驱动、默认常驻服务、云账户、遥测。
 - 视觉：Shadcn + Windows 11 Mica/系统强调色；Win10 回退纯色/亚克力；深/浅/高对比；中文/英文一等公民。
 
 ### 3.2 非协商约束
 
-1. **完全替代 TM**：进程/性能/服务/启动项/用户/连接/文件占用/Wait Chain/dump/Efficiency/GPU/NPU/替换入口全部覆盖。
+1. **完全替代 TM**：进程/性能/服务/启动项/连接/文件占用/Wait Chain/dump/Efficiency/GPU/NPU/替换入口全部覆盖；不设独立“用户”页，用户与会话信息由进程详情 Sheet 承载。
 2. **默认安全**：中等权限 UI；提权按需；无服务/无驱动默认；零遥测；默认不联网；EV 签名；可复现构建。
 3. **性能是功能**：启动、切页、排序、滚动、图表都有硬预算；诊断工具不能成为负担。
 4. **诚实计量**：0 / 缺测 / 估算 / 过期 四态；每个数字可解释公式与来源。
@@ -248,8 +248,7 @@ flowchart TB
 - `WinTask.Engine`：引用 Domain + 抽象端口（`IProcessSource`、`IMetricSource`、`IHistoryStore`、`IPrivilegeBroker`、`IClock`）；不引用 AwAUI/Win32。
 - `WinTask.Storage`：引用 Domain；SQLite/JSON；不引用 UI/Windows。
 - `WinTask.UI`：引用 Domain + Engine 的只读视图模型/命令接口 + AwAUI；**禁止 P/Invoke、禁止 `Microsoft.Win32` 直接调用**。
-- `WinTask.Desktop`：唯一组合根；引用全部；负责窗口/托盘/热键/权限/替换/更新。
-- `WinTask.Helpers.*` / `WinTask.Cli`：独立小 NativeAOT 可执行文件，只引用必要层。
+- `WinTask.Desktop`：唯一组合根；引用全部；负责窗口/托盘/热键/权限/替换/更新；`--elevated-helper` / `--launcher` / `--cli` / `--updater` 等子模式合入单 `WinTask.exe`（单文件硬契约；若需独立辅助进程须先走 ADR）。
 
 ### 4.2 解决方案结构
 
@@ -261,11 +260,7 @@ WinTask.slnx
 │  ├─ WinTask.Engine/            # Sampler, diagnosis, rules, history orchestration
 │  ├─ WinTask.Storage/           # SQLite, settings JSON, .wtrace
 │  ├─ WinTask.UI/                # AwAUI components/pages/design system/ProcessTable
-│  ├─ WinTask.Desktop/           # App composition root, tray, hotkey, Mica
-│  ├─ WinTask.Helpers.Launcher/  # IFEO launcher (tiny NativeAOT)
-│  ├─ WinTask.Helpers.Elevated/  # UAC narrow broker (tiny NativeAOT)
-│  ├─ WinTask.Updater/           # signed updater (tiny NativeAOT)
-│  └─ WinTask.Cli/               # --json / export / MCP bridge
+│  └─ WinTask.Desktop/           # App composition root, tray, hotkey, Mica；子模式：--elevated-helper/--launcher/--cli/--updater
 ├─ tests/
 │  ├─ WinTask.Domain.Tests/
 │  ├─ WinTask.Engine.Tests/
@@ -314,7 +309,8 @@ public sealed class WinTaskApp : Application
     protected override void ConfigureMainWindow(WindowOptions options)
     {
         options.Title = "WinTask";
-        options.Size = new Size(1320, 860);
+        options.Size = new Size(1240, 800);
+        options.MinSize = new Size(960, 600);
         options.Decorations = WindowDecorations.None; // 自绘标题栏 + Mica
     }
 }
@@ -331,13 +327,13 @@ public sealed class WinTaskApp : Application
 | 数据 | Windows API | 频率 | 权限 | 备注 |
 |---|---|---|---|---|
 | 进程快照（CPU 时间、内存、I/O、线程、创建时间、句柄数） | `NtQuerySystemInformation(SystemProcessInformation)` / `SystemExtendedProcessInformation` | 1 s（0.5/2 s 可配） | 标准用户 | 一次系统调用拿全量；不逐进程 `OpenProcess` |
-| 整机/每核 CPU、空闲周期、时钟 | `SystemProcessorIdleCycleTimeInformation`、`SystemProcessorPerformanceInformation`、`QueryProcessCycleTime` | 1 s | 标准用户 | 按 Argus 的校验/回退思路：时基/单调性/逻辑核数；失败回退 CPU 时间差 |
+| 整机/每核 CPU、空闲周期、时钟 | `SystemProcessorIdleCycleTimeInformation`、`SystemProcessorPerformanceInformation`、`QueryProcessCycleTime` | 1 s | 标准用户 | 校验时基/单调性/逻辑核数；失败回退 CPU 时间差 |
 | 进程 CPU | 快照 `CycleTime` 差量 ÷（校验后的时钟增量 × 逻辑处理器数）；回退 `GetProcessTimes` | 1 s | 标准用户 | 标准口径；旧 TM CPU Utility 为近似对照（ΔCycleTime ÷ (ΔWall × N × 基准频率) × 100，标注估算），见 `docs/wintask-metrics-spec.md` |
 | 内存（进程/系统） | 快照 `WorkingSetPrivateSize`/`WorkingSetSize`/`PagefileUsage`；`GetProcessMemoryInfo`；`GetPerformanceInfo`/`SystemMemoryListInformation`；`SystemStoreInformation` | 1 s | 标准用户 | 默认专用工作集；共享页不重复相加；系统页显示使用/可用/提交/缓存/压缩 |
 | 每进程磁盘 | 快照 `IoCounters`（读/写/其他字节与次数） | 1 s | 标准用户 | 与设备吞吐/活动时间/延迟分开展示 |
 | 设备磁盘 | PDH `PhysicalDisk` 或 `IOCTL_DISK_PERFORMANCE` | 1 s | 标准用户 | 活动时间/队列/平均延迟 |
 | GPU 每进程 | PDH `GPU Engine`、`GPU Process Memory`（`PdhAddEnglishCounter`） | 1 s | 标准用户 | WDDM 2.0+；最忙引擎；共享显存重复计入需说明 |
-| GPU 整机 | D3DKMT（适配器/节点计时/显存）或 PDH | 1 s | 标准用户 | 低功耗显卡不主动唤醒（借鉴 Argus 的电源状态保护） |
+| GPU 整机 | D3DKMT（适配器/节点计时/显存）或 PDH | 1 s | 标准用户 | 低功耗显卡不主动唤醒（保留电源状态保护） |
 | NPU | Windows 11 2026 NPU 性能计数器（能力探测） | 1 s | 标准用户 | 不支持则 N/A；不伪造 0 |
 | 每进程网络 | ETW `Microsoft-Windows-Kernel-Network`（按 PID 聚合） | 实时/1 s | 管理员或可选服务 | 不可用则隐藏/标注 N/A，不伪造 0；VPN/WFP 下标注“未知/系统” |
 | 连接 | `GetExtendedTcpTable` / `GetExtendedUdpTable` | 2 s/按需 | 本用户标准；全量管理员 | IPv4/IPv6 TCP/UDP 列表；断开 IPv4 TCP 用 `SetTcpEntry`（IPv6/UDP 无文档化强制断开，UI 不承诺） |
@@ -424,7 +420,7 @@ public sealed class WinTaskApp : Application
 | 历史 30 天（Top-20，5 s 帧） | ≤ 1 GB | SQLite 文件大小；保留上限 2 GB |
 | 启动到可交互 | ≤ 1 s | 窗口探针 |
 
-> 说明：.NET + AwAUI 的托管运行时/渲染器有固定底噪，不能照搬 C++/Argus 的 45 MB 目标；先以 60–100 MB 为现实目标，再通过 NativeAOT、裁剪、缓存上限和对象复用压。若 Phase 0 实测工作集 > 120 MB 且无法优化，应评估换 C++ 外壳或自研更轻渲染器，而不是继续堆功能。
+> 说明：.NET + AwAUI 的托管运行时/渲染器有固定底噪，不能照搬原生 C++ 实现的 45 MB 目标；先以 60–100 MB 为现实目标，再通过 NativeAOT、裁剪、缓存上限和对象复用压。若 Phase 0 实测工作集 > 120 MB 且无法优化，应评估换 C++ 外壳或自研更轻渲染器，而不是继续堆功能。
 
 ### 6.3 为什么不用 DataGrid / Shadcn DataTable 做核心表
 
@@ -438,22 +434,22 @@ public sealed class WinTaskApp : Application
 
 ### 7.1 页面结构
 
-壳层对齐 Windows 任务管理器：**顶部菜单栏（文件/选项/查看/帮助）+ 标签页（进程/性能/服务/启动/连接/历史）+ 底部状态栏**；0.1.0 六页签都出现，服务/启动/连接/历史为占位页（标注 0.2.0/0.3.0）。设置走对话框（`选项 → 设置…` + 右上角齿轮），不占页签。详见 `docs/wintask-ui-ux-spec.md`。
+壳层采用现代桌面壳层：**默认隐藏经典菜单栏**，标题栏整合品牌 + `Ctrl+K` 命令面板入口 + 主题/设置/`⋯` 应用菜单 + 自绘窗口按钮（`WindowOptions` + Mica）；保留“经典菜单栏”开关；标签页（进程/性能/服务/启动/连接/历史）+ 底部状态栏；0.1.0 六页签都出现，服务/启动/连接/历史为占位页（标注 0.2.0/0.3.0）；设置走 7 分类对话框（外观/启动与后台/组件/刷新/权限/语言/关于），不占页签。详见 `docs/wintask-ui-ux-spec.md`。
 
 | 页面 | 0.1.0 内容 | 关键组件 |
 |---|---|---|
-| **进程**（默认） | 全宽表格 + Segmented「应用/树/列表」；默认列：名称/状态/CPU/内存/磁盘/网络/GPU/电源使用情况（估算）；列头汇总；语义热图；双击/右键/Enter 打开 420–480 px 非模态详情 Sheet | 自研 `ProcessTable`；Shadcn Tooltip/ContextMenu/Sheet；`DrawingSurface`（热图/迷你图） |
-| **性能** | 页面内左侧资源列表（CPU/内存/磁盘/网络/GPU 多卡/NPU/电池 + 迷你图）+ 右侧大图 + 统计卡；硬件/电池详情用非模态 Sheet | `StreamingLineChart`/`DrawingSurface`；Shadcn Card/Badge/Tabs |
-| **服务 / 启动 / 连接** | 0.1.0 占位页（0.2.0 实现） | 占位页说明，不伪造数据 |
-| **历史** | 0.1.0 占位页（0.3.0 实现，指 7 天系统历史） | 占位页说明 |
-| **设置** | 对话框：外观/刷新/权限/语言/关于 | Shadcn Form/Select/Switch/Dialog |
+| **进程**（默认） | 全宽表格 + Segmented「应用/树/列表」；默认列：名称/状态/CPU/内存/磁盘/网络/GPU/电源使用情况（估算）；列头汇总；语义热图；选中操作条 + 行悬停 `⋯`；双击/右键/Enter 打开默认 448 px 非模态详情 Sheet（0.1 420–480；0.2 可拖 360–640，≤860 px 底部抽屉） | 自研 `ProcessTable`；Shadcn Tooltip/ContextMenu/Sheet；`DrawingSurface`（热图/迷你图） |
+| **性能** | 左侧 7 类资源列表（CPU/内存/磁盘/网络/GPU 每卡含核显/电池如有/NPU 条件显示 + 迷你图，0.2 可拖 188–360 px）+ 右侧概览/详情二级视图（图表 + 统计卡 / CPU 指令集与 C-State、内存插槽、磁盘健康与 SMART、网络适配器、GPU 引擎表、电池双图与详情）；硬件/电池详情用非模态 Sheet | `StreamingLineChart`/`DrawingSurface`；Shadcn Card/Badge/Tabs/Resizable |
+| **服务 / 启动 / 连接** | 0.1.0 占位页（0.2.0 实现；原型为完整规划预览） | 占位页说明，不伪造数据 |
+| **历史** | 0.1.0 占位页（0.3.0 实现，默认 7 天系统历史，可扩展 30 天；原型为只读预览） | 占位页说明 |
+| **设置** | 7 分类对话框：外观/启动与后台/组件/刷新/权限/语言/关于 | Shadcn Form/Select/Switch/Dialog |
 
-底部状态栏：左侧采样状态/最后更新/权限徽标，右侧主按钮（进程页「结束任务(E)」，性能页「打开资源监视器」）。左侧不使用全局导航；只有性能页内部是两栏结构。
+底部状态栏：左侧实时/最后更新/权限/源健康，右侧页面统计或主操作（进程页计数，性能页「打开资源监视器」，服务页「打开服务」等）；窄窗精简。左侧不使用全局导航；只有性能页内部是两栏结构。响应式与拖拽按 `docs/wintask-layout-and-drag-spec.md`；右键菜单按 `docs/wintask-context-menu-spec.md`。
 
 ### 7.2 视觉规范（Shadcn + Windows 11）
 
 - 基础色：Shadcn Zinc/Slate 中性色；强调色 Blue/Violet（默认 Blue，跟随系统强调色可选）。
-- 语义色：CPU 青、内存紫、磁盘琥珀、网络绿、GPU 玫红、NPU 橙；与 Argus 的色彩语义接近但独立定义，保证色觉异常可辨。
+- 语义色：CPU 青、内存紫、磁盘琥珀、网络绿、GPU 玫红、NPU 橙；独立定义并保证色觉异常可辨。
 - 字体：`Segoe UI Variable`（Win11）/`Segoe UI`（Win10）+ `Microsoft YaHei UI` 回退；数字等宽/tabular；正文 13–14 px，紧凑行高 28/32 px。
 - 圆角：Shadcn `--radius` 0.5–0.625 rem；卡片/弹层用统一 token；不要每处自定义。
 - 表面：Shadcn 卡片 + 细边框；Win11 窗口用 Mica（`WindowBackdrop.Mica`），Win10 用纯色/轻亚克力；不要大面积模糊/玻璃。
@@ -511,9 +507,9 @@ public sealed class ProcessTable : Component
 | 层 | 粒度 | 保留 | 存储 | 内容 |
 |---|---|---|---|---|
 | Hot | 1 s | 10 min | 内存环形数组 | 所有进程核心指标（struct 数组，无分配） |
-| Warm | 5 s | 30 天（上限 2 GB） | SQLite WAL | 系统指标 + Top-20 进程（可配 40/全部）+ 生命周期事件 |
-| Cold | 1 min | 7 天后聚合 | SQLite 同库/聚合表 | 均值/极值/占用最高进程 |
-| Events | 事件驱动 | 30 天 | SQLite | 进程启停、规则触发、告警、用户动作 |
+| Warm | 5 s | 默认 7 天；可配扩展保留至 30 天（上限 2 GB；7 天典型 ≤1 GB） | SQLite WAL | 系统指标 + Top-20 进程（可配 40/全部）+ 生命周期事件 |
+| Cold | 1 min | 扩展保留超过 7 天的数据按分钟聚合 | SQLite 同库/聚合表 | 均值/极值/占用最高进程 |
+| Events | 事件驱动 | 随历史保留策略（默认 7 天，可扩展） | SQLite | 进程启停、规则触发、告警、用户动作 |
 
 ### 8.2 Schema 草案
 
@@ -559,7 +555,7 @@ CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
 
 ### 8.3 为什么不用自定义 LZ/二进制格式
 
-Argus 的历史模块约 2.4 MB 源码，v5/v6、量化器、`.tail`/`.hist`/`.idx`、CRC、断尾恢复、v3/v4 兼容，v0.5 文件还不可读 [Argus 拆解]。我们 v1 用 SQLite：
+自研历史二进制格式需要处理版本演进、量化、尾部/索引文件、CRC、断尾恢复与旧版本兼容，维护成本高。我们 v1 用 SQLite：
 - 写入/查询/恢复由 SQLite 保证；WAL 崩溃安全；
 - 第三方可用 SQLite 工具直接看；导出/导入简单；
 - 先测量 SQLite 的写放大/文件大小；若 30 天/2 GB 内满足，不换；若不够，再考虑列式压缩或分块，而不是一开始造格式。
@@ -593,12 +589,12 @@ public interface IDiagnosisRule
   5. **GPU/NPU 瓶颈**：最忙引擎持续高 + 显存压力；Top 进程；区分 3D/计算/视频/Neural。
   6. **网络**：吞吐/连接异常；VPN/WFP 归属未知时明确标注。
   7. **电源/热**：频率低于基频 + 温度/功耗限制（需传感器；无则 N/A）。
-  8. **泄漏**：句柄/子进程/残留进程（参考 Argus 阈值，但给增长曲线/建议/忽略）。
+  8. **泄漏**：句柄/子进程/残留进程（基于阈值，并给出增长曲线/建议/忽略）。
 - UI：`DiagnosisStrip` 默认最多 3 张卡；点击证据跳转对应进程/页面/历史时刻；动作按钮带预览与确认；置信度/数据可用性明确。
 
-### 9.2 与 Argus 的差异
+### 9.2 差异化定位
 
-Argus 有历史事件和泄漏提示，但没有确定性因果诊断；AI 只能通过外部 MCP 自己推理。WinTask 把“为什么慢 + 证据 + 动作 + 验证”做成本地一等公民，**不依赖云/AI**；MCP 只是额外出口。
+常见任务管理器提供历史事件和泄漏提示，但缺少确定性因果诊断；外部 AI 工具只能自行推理。WinTask 把“为什么慢 + 证据 + 动作 + 验证”做成本地一等公民，**不依赖云/AI**；MCP 只是额外出口。
 
 ---
 
@@ -607,12 +603,12 @@ Argus 有历史事件和泄漏提示，但没有确定性因果诊断；AI 只�
 | 项 | 方案 |
 |---|---|
 | UI 权限 | 默认中等完整性；不默认管理员；`RequireAdministrator` 只在需要时提示 |
-| 提权 | `WinTask.Helpers.Elevated.exe`（NativeAOT 小程序）按次 UAC；校验调用者、命令白名单、`ProcessKey`、参数；不常驻、不监听网络；v1 不做 LocalSystem 服务 |
+| 提权 | 单 `WinTask.exe --elevated-helper` 子模式按次 UAC；校验调用者、命令白名单、`ProcessKey`、参数、确认 nonce；不常驻、不监听网络；v1 不做 LocalSystem 服务 |
 | 可选服务 | v1.5 才考虑：只做持续历史/规则/告警，窄权限；动作类仍需提权；ACL/SID/完整性校验；可一键卸载 |
-| 驱动 | v1 不做；SMART/温度/功耗等后续可选专家包；只读；不做内存读写/注入；不查询厂商存储驱动 |
+| 驱动 | v1 不做；CPU/主板温度、内存时序、GPU 实测瓦数等不做；SMART/磁盘健康在标准 IOCTL 可得时纳入 0.1.0，否则 `—`；不做内存读写/注入；不查询厂商存储驱动 |
 | 进程操作 | `ProcessKey` 核验（`GetProcessTimes`）；关键进程/`dwm`/自身硬保护；冻结进程拒绝暂停/恢复；Realtime 需确认；结束前影响预览 |
-| 替换 TM | IFEO `Debugger` → `WinTask.Helpers.Launcher.exe --task-manager`；启动器设 `HIGH_PRIORITY_CLASS`、安全模式回退原生 `taskmgr.exe`、自检、冲突检测；不删除 `taskmgr.exe`；Program Files 受保护目录；一键恢复；AV 误报说明与热键替代 |
-| 更新 | 用户确认/可选自动检查；只连官方 HTTPS；清单/安装包强制签名（Ed25519/ECDSA；后量子可选）；失败即拒；回滚 |
+| 替换 TM | IFEO `Debugger` → `WinTask.exe --launcher`；启动器设 `HIGH_PRIORITY_CLASS`、安全模式回退原生 `taskmgr.exe`、自检、冲突检测；不删除 `taskmgr.exe`；Program Files 受保护目录；一键恢复；AV 误报说明与热键替代 |
+| 更新 | 仅手动触发；只连官方 HTTPS；清单 ECDSA P-256/SHA-256 + 安装包 EV Authenticode；失败即拒并保留旧版；支持密钥轮换/吊销；不启用第三方代理 |
 | 隐私 | 零遥测；默认离线；日志脱敏（不写命令行/账户/URL 参数）；MCP 默认关闭、只读、字段过滤；崩溃转储本地预览后手动发送 |
 | 供应链 | 中央包管理 + `packages.lock.json`；`dotnet list package --vulnerable`；SBOM；可复现构建；EV 签名 |
 
@@ -646,7 +642,7 @@ Argus 有历史事件和泄漏提示，但没有确定性因果诊断；AI 只�
 | 单元 | Domain/度量/诊断/规则/历史编解码/排序/选择 | xUnit；固定快照夹具 |
 | Headless UI | 组件交互、键盘、焦点、选择、排序、弹层、UIA 语义 | `AwAUI.Headless`；`RunFrame()`；`BuildCount` 断言 |
 | 视觉回归 | 浅/深/高对比/200% DPI/中文长文本/空状态 | Headless 截图 + 黄金图；只存小范围 |
-| Windows 集成 | 真实 NT/ETW/PDH/SCM/Task Scheduler/Restart Manager/WCT | 一次性 VM（Win10 22H2 / Win11 24H2/25H2/26H1，x64/ARM64） |
+| Windows 集成 | 真实 NT/ETW/PDH/SCM/Task Scheduler/Restart Manager/WCT | 一次性 VM（Win10 22H2 / Win10 LTSC 2021 / Win11 24H2/25H2 + 最新正式版，x64） |
 | 性能 | 启动、快照、UI tick、滚动、图表、内存、历史写入 | `BenchmarkDotNet` + 窗口探针 + PerfView/`dotnet-counters` |
 | AOT | `dotnet publish -p:PublishAot=true`；干净机器启动；无反射缺失 | CI + VM 冒烟；检查 trim/AOT warnings |
 | 稳定性 | 72 h soak、句柄/内存增长、长时间历史写入、休眠/唤醒、RDP/软件渲染 | 自动化脚本 + 日志 |
@@ -658,12 +654,15 @@ Argus 有历史事件和泄漏提示，但没有确定性因果诊断；AI 只�
 
 ## 13. 路线图
 
+> 路线图以 `docs/wintask-task-list.md` 的 0.1.0 / 0.2.0 / 0.3.0 / 0.4.0 / 1.0.0 版本体系为准；以下 Phase 为工程阶段估算。Phase 0 的性能数字是早期验证门槛，正式发布门禁以 G-01/G-04/G-06 为准（冷启动 ≤400 ms、空闲工作集 ≤80 MB 目标 60 MB、空闲 CPU 平均 ≤0.2% 单核）。
+
 | 阶段 | 周期 | 交付 | 退出标准 |
 |---|---|---|---|
-| **Phase 0 技术验证** | 4 周 | AwAUI NativeAOT 壳；自研 `ProcessTable` 1000 行；StreamingLineChart/DrawingSurface；NT 快照 + CPU/内存；PDH GPU；ETW 网络 spike；SQLite 历史；UIA/IME/Mica/托盘/热键；IFEO 替换原型 | 冷启动 ≤500 ms；RAM ≤100 MB；1000 行 60 fps；快照 ≤10 ms/600 进程；中文 IME/搜索/UIA 可用；AOT 无阻断 |
-| **Phase 1 v0.9 完整替代** | 10–12 周 | 进程三视图/动作/列/详情；性能页；服务/启动项；连接/文件占用；7 天历史；托盘/全局热键；替换向导；zh/en；EV 签名；Win10/11 x64/ARM64 | 20 个 TM 高频场景 100% 覆盖；可用性测试 8 人 ≥95%；72 h soak；安装/卸载/恢复通过 |
-| **Phase 2 v1.0 诊断与深度** | 8–10 周 | Why Slow 规则；WCT；全局句柄/DLL/文件锁；挂起现场包；启动影响；签名/哈希；CLI/JSON；MCP 只读；30 天历史；`.wtrace` 导出；规则/泄漏提示 | 8 个典型场景根因命中 ≥80%；Time-to-culprit 中位数 ≤10 s；历史 ≤1 GB/30 天；AOT 发布通过 |
-| **Phase 3 v1.5 平台化** | 8–12 周 | 可选服务；可选硬件传感器/SMART 包；桌面/任务栏监控；远程/Agent；ADMX/审计/企业；14 语言 | 企业试点 ≥3；服务安全评审；AV 误报率 <1% |
+| **Phase 0 技术验证 / 脚手架** | 4 周 | `WinTask.slnx` + 依赖锁定 + CI 基线；AwAUI NativeAOT 壳；自研 `ProcessTable` 1000 行；StreamingLineChart/DrawingSurface；NT 快照 + CPU/内存；PDH GPU；ETW 网络 spike；SQLite 历史 spike；UIA/IME/Mica/托盘/热键；IFEO 替换原型 | 冷启动 ≤500 ms（Phase 0 临时门槛）；RAM ≤100 MB（Phase 0 临时门槛）；1000 行 60 fps；快照 ≤10 ms/600 进程；中文 IME/搜索/UIA 可用；AOT 无阻断；`0.1-000` 完成 |
+| **Phase 1 → v0.1.0 最小日用核心** | 10–12 周 | 现代壳层/命令面板/设置 7 分类/响应式；进程三视图/动作/列/详情；性能页概览/详情 + 硬件/电池详情（含标准 IOCTL SMART）；托盘/全局热键；替换向导；W-Pulse 图标；zh/en；EV 签名；手动更新；Win10/11 x64 | 0.1.0 全部 P0 验收通过；G-01～G-08 全通过；72 h soak；安装/卸载/恢复通过 |
+| **Phase 2 → v0.2.0 完整替代 TM** | 8–10 周 | 服务/启动项/连接/文件占用；完整列管理/列换位/Sheet 与侧栏分隔线/窗口操作；桌面/任务栏监控组件；性能不回退 | 0.2.0 P0 验收通过；性能 G-01 不回退；无新增服务/驱动 |
+| **Phase 3 → v0.3.0 历史与诊断** | 8–10 周 | 历史默认 7 天（可扩展 30 天/2 GB）；Why Slow；WCT；签名/哈希；进程转储/UAC 虚拟化；CLI/JSON；`.wtrace` 导出/导入；规则/泄漏提示 | 0.3.0 P0 验收通过；8 个典型场景根因命中 ≥80%；7 天 soak；AOT 发布通过 |
+| **Phase 4 → v1.5+ 平台化** | 后续 | 可选服务；PawnIO/硬件传感器专家包（需单独评估授权）；远程/Agent；ADMX/审计/企业；更多语言；ARM64 | 企业试点；服务安全评审；AV 误报率 <1% |
 
 **团队假设**：3–4 人核心（Windows/系统 1、C#/AwAUI UI 1、测试/安全 1、产品/设计 0.5）；AI 代理辅助但人类审查权限/互操作/发布。
 
@@ -693,7 +692,7 @@ Argus 有历史事件和泄漏提示，但没有确定性因果诊断；AI 只�
 4. 写 PDH GPU 与 ETW 网络 spike；验证 AOT/权限/回退。
 5. 写 SQLite 历史写入 5 s 帧原型；测 30 天模拟数据大小/查询延迟。
 6. 验证 AwAUI UIA（Narrator）、中文 IME、Mica、托盘、全局热键、200% DPI、软件渲染。
-7. 跑 Task Manager / Argus 同机基准，产出 Phase 0 数据；决定是否继续当前渲染/UI 栈。
+7. 跑 Windows 任务管理器同机基准，产出 Phase 0 数据；决定是否继续当前渲染/UI 栈。
 8. 输出 P0 规格与验收表；启动 EV 证书/签名流程。
 
 ---
@@ -720,7 +719,7 @@ Argus 有历史事件和泄漏提示，但没有确定性因果诊断；AI 只�
 | A16 | `https://awaui.com/docs/themes-tokens.md` | 主题/Token/Fluent/Shadcn 语义变量 |
 | A17 | `https://awaui.com/docs/testing.md`、`https://awaui.com/llms/rules.txt` | Headless 测试、性能规则、反幻觉规则 |
 | A18 | 本机 `dotnet --list-sdks`（11.0.101 已安装） | .NET 11 可用性 |
-| A19 | `docs/wintask-ultimate-analysis.md`、`docs/argus-teardown-and-strategy.md` | 产品/竞品/差异化/验收标准 |
+| A19 | `docs/wintask-ultimate-analysis.md` | 产品/竞品/差异化/验收标准 |
 | A20 | `https://awaui.com/docs/cli`（2026-12-20） | AwAUI CLI 定位（非构建必需）、安装、命令、CI 用法、限制 |
 | A21 | `https://awaui.com/llms.txt`（2026-12-20） | AI 上下文分包、`rules.txt`/`shadcn`/`visuals` 等索引、反幻觉规则、性能护栏 |
 | A22 | `C:\dev\GitHub\AwAUI\src\tools\AwAUI.Cli\AgentCommand.cs`、`.agents\skills\awaui-debug\SKILL.md` | `awaui agent init` 安装内容与 `awaui-debug` 调试/验证流程 |

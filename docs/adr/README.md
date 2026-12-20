@@ -1,0 +1,36 @@
+# WinTask 架构决策记录（ADR）
+
+用于记录影响架构、依赖、平台契约、数据格式、安全边界或发布门禁的决策。小型实现细节写入对应专项规格，不单独建 ADR。
+
+## 命名与模板
+
+文件名：`docs/adr/NNNN-kebab-title.md`（四位序号，按创建顺序递增）。
+
+```markdown
+# ADR-NNNN：标题
+
+- 状态：提议 / 已接受 / 已废弃 / 被 ADR-NNNN 取代
+- 日期：YYYY-MM-DD
+- 关联：docs/...
+
+## 背景
+为什么需要决策，当前冲突/约束是什么。
+
+## 决策
+明确、可执行的选择。
+
+## 影响
+对架构、任务清单、测试、发布、兼容性的影响；需要同步的文档。
+
+## 备选与取舍
+考虑过的替代方案及未采用原因。
+```
+
+## 当前 ADR
+
+| 编号 | 标题 | 状态 |
+|---|---|---|
+| [0001](0001-awaui-and-runtime-baseline.md) | AwAUI、.NET 与依赖基线锁定 | 已接受 |
+| [0002](0002-single-exe-topology.md) | 单 `WinTask.exe` 多子模式与打包拓扑 | 已接受 |
+| [0003](0003-history-retention-and-sqlite.md) | 历史保留、容量与 SQLite 契约 | 已接受 |
+| [0004](0004-release-gates-and-platform.md) | 平台、性能门禁与验证基线 | 已接受 |

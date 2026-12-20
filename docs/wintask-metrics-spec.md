@@ -4,7 +4,7 @@
 
 | 项目 | 内容 |
 |---|---|
-| 文档版本 | v1.0（2026-12-20） |
+| 文档版本 | v1.1（2026-12-20，实现就绪审计对齐版） |
 | 产品 | WinTask（开发期统一名称；对外公开品牌待商业化前再评估） |
 | 适用范围 | 0.1.0 全部指标；0.2.0/0.3.0 新增指标在本文件追加章节 |
 | 关联文档 | `docs/wintask-architecture-design.md`、`docs/wintask-ui-ux-spec.md`、`docs/wintask-task-list.md`、`docs/wintask-test-performance-plan.md` |
@@ -43,9 +43,9 @@
 
 ### 0.4 数据源与权限
 
-- 标准权限可读的源：NT 快照、CPU 周期、内存、PDH GPU/NPU/磁盘、D3DKMT、SMBIOS、电池 IOCTL。
-- 需要管理员/可选：ETW 每进程网络、ETW 进程生命周期、跨用户句柄/模块/WCT、服务/启动项写操作。
-- 任何源失败：`SourceHealth` 记录错误并降级；不把失败当 0。
+- 标准权限可读的源：NT 快照、CPU 周期、内存、PDH GPU/NPU/磁盘、D3DKMT、SMBIOS、IP Helper、NVMe Health Log/ATA SMART 标准 IOCTL（可得时）、电池 IOCTL。
+- 需要管理员/可选：ETW 每进程网络、ETW 进程生命周期、跨用户句柄/模块/WCT、服务/启动项写操作；磁盘 SMART 在设备/权限不支持时显示 `—` 与原因，不自动提权。
+- 任何源失败：`SourceHealth` 记录错误并降级；不把失败当 0；权限不足优先显示 `—`/未知与状态栏提示，不伪造 0 或隐藏整列（用户可在列管理隐藏）。
 
 ---
 
@@ -109,6 +109,9 @@ cpuUtilityFallback = standardCpuPercent × (currentFrequencyHz / baseFrequencyHz
 | L1/L2/L3 | 注册表/`GetLogicalProcessorInformationEx`/CPUID | `—` |
 | 进程/线程/句柄 | 当前快照计数 | `—` |
 | 正常运行时间 | `GetTickCount64`/系统启动时间 | `—` |
+| 指令集 | CPUID 支持位映射为 25 项 chips（按 CPU 实际能力显示） | 不可得时不显示该项 |
+| C1/C2/C3 空闲状态 | 处理器电源/PDH 计数器提供的空闲状态占比/驻留；按逻辑处理器汇总 | 平台/权限不可得 `—` |
+| NUMA 节点 | `GetNumaHighestNodeNumber`/`GetNumaNodeProcessorMaskEx` 与每节点利用率（按节点逻辑处理器平均） | 不支持隐藏/`—` |
 
 ### 1.4 热图档位
 
@@ -151,6 +154,8 @@ cpuUtilityFallback = standardCpuPercent × (currentFrequencyHz / baseFrequencyHz
 | 非分页缓冲池 | `KernelNonpaged` | `GetPerformanceInfo` | `—` |
 | 速度/插槽/外形规格 | SMBIOS Type 17（可得时） | SMBIOS | `—` |
 | 为硬件保留 | `固件物理总量（SMBIOS/GetPhysicallyInstalledSystemMemory） − OS 可用总量` | SMBIOS/API | `—` |
+| 组合条分段 | 使用中/已压缩/可用/硬件保留；使用中 = 总量 − 可用，已压缩单独标注不重复计入 | 计算/系统 API | 缺项省略该段 |
+| 内存插槽表 | 每插槽：容量、配置速率、最高速率、Rank、位宽、电压、型号、序列号（脱敏）；来自 SMBIOS Type 17 | SMBIOS | 不可得字段 `—`；时序/温度不做 |
 
 - “使用中”与任务管理器“使用中(已压缩)”对齐：使用中 = 总量 − 可用；括号内为已压缩；若压缩数据不可得，只显示使用中，不伪造 0。
 - 进程内存热图：`Private Working Set ÷ 物理总量 × 100`，档位：<1 低、1–<5 中、5–<15 高、≥15 极高。
@@ -180,8 +185,13 @@ cpuUtilityFallback = standardCpuPercent × (currentFrequencyHz / baseFrequencyHz
 | 读取/写入速度 | 设备级 B/s | PDH `Disk Read/Write Bytes/sec` |
 | 队列长度 | 平均/当前队列 | PDH `Current Disk Queue Length`/IOCTL |
 | 容量/已格式化/类型/系统盘/页面文件 | 卷/设备信息 | SetupAPI/IOCTL/注册表 |
+| 设备信息 | 固件/接口/PCIe/NVMe 版本/扇区/功能 chips | IOCTL/注册表/SetupAPI |
+| 健康状态 | 剩余寿命 %、温度 °C、可用备用空间 %（NVMe 健康日志/ATA SMART，可得时） | NVMe Health Log / ATA SMART 标准 IOCTL |
+| 累计读写/通电/不安全关机/介质错误 | 设备累计读取/写入字节、通电小时、不安全关机次数、介质错误计数（可得时） | NVMe Health Log / ATA SMART |
+| SMART 属性表 | 属性 ID/名称/原始值/阈值/状态；十进制/十六进制切换；刷新按钮重读 | NVMe/ATA SMART（按设备支持） |
 
 - 活动时间 100% 不等于“满速”；UI 不显示“磁盘 100% = 满速”的误导文案。
+- SMART/健康字段在设备/权限不支持或为虚拟盘/RAID/部分 USB 设备时显示 `—` 与原因，不自动提权、不伪造 0。
 - 热图（进程磁盘）：0–<1 MB/s 低、1–<10 MB/s 中、10–<50 MB/s 高、≥50 MB/s 极高；设备活动时间：<10 低、10–<40 中、40–<80 高、≥80 极高。
 
 ---
@@ -192,7 +202,7 @@ cpuUtilityFallback = standardCpuPercent × (currentFrequencyHz / baseFrequencyHz
 
 | 指标 | 定义 | 来源 | 权限 |
 |---|---|---|---|
-| 发送/接收速率 | 按 PID 聚合 ETW `Microsoft-Windows-Kernel-Network` 字节差 ÷ Δwall | ETW | 管理员；标准权限不可用 → N/A/隐藏 |
+| 发送/接收速率 | 按 PID 聚合 ETW `Microsoft-Windows-Kernel-Network` 字节差 ÷ Δwall | ETW | 管理员；标准权限不可用 → `—` + 状态栏源健康提示（不隐藏整列，用户可在列管理隐藏） |
 | 连接数（0.2.0） | 该进程 TCP/UDP 端点计数 | `GetExtendedTcpTable`/`GetExtendedUdpTable` | 本用户标准；全量管理员 |
 
 - 无法归属到存活 PID 的流量进入 `未知/未归属` 桶；不伪造 0。
@@ -207,9 +217,12 @@ cpuUtilityFallback = standardCpuPercent × (currentFrequencyHz / baseFrequencyHz
 |---|---|---|
 | 适配器发送/接收 | 适配器字节差 ÷ Δwall | `GetIfTable2`/PDH Network Interface |
 | 连接类型/名称/DNS/IPv4/IPv6 | 适配器信息 | IP Helper API |
-| 吞吐量图 | 发送/接收两条线，纵轴自适应 Kbps/Mbps | 上述 |
+| 链路速度/物理地址/MTU/驱动版本/驱动日期 | 适配器信息 | IP Helper（`GetAdaptersAddresses`）/注册表 |
+| 吞吐量图与 tooltip | 发送/接收两条线，纵轴自适应 Kbps/Mbps；tooltip 同时显示 Mbps 与 KB/s（1 Mbps = 1000 Kbps；KB/s = Mbps × 125，按 1000 进制字节） | 上述 |
+| 流量统计 | 会话累计发送/接收字节/速率（详情） | 适配器计数差/PDH |
 
 - 多适配器分别列出；无适配器/无权限显示空状态或 N/A。
+- 每连接流量/时长为 0.2.0 连接详情字段：优先 ETW/系统扩展统计所得；不可得或标准权限不足显示 `—` 与原因，不以 0 代替。
 
 ---
 
@@ -225,11 +238,13 @@ cpuUtilityFallback = standardCpuPercent × (currentFrequencyHz / baseFrequencyHz
 | 专用 GPU 内存 | 进程/整机专用显存 | PDH `GPU Process Memory`/D3DKMT |
 | 共享 GPU 内存 | 进程/整机共享显存；整机不重复计入专用 | 同上 |
 | 驱动版本/日期/DirectX/物理位置/硬件保留 | 适配器信息 | DXGI/D3DKMT/注册表 |
-| GPU 温度 | 适配器温度（标准 API 可得时） | D3DKMT/PDH（能力探测） |
+| GPU 温度/核心频率/显存频率 | 适配器温度与时钟（标准 API 可得时） | D3DKMT/PDH（能力探测） |
+| GPU 引擎表 | 各引擎利用率、说明；详情页展示 | PDH `GPU Engine` |
+| 总 GPU 内存 | 专用 + 共享（标注是否重复计入；不把共享当独占） | 计算/PDH |
 
 - 共享显存重复计入需提示；整机利用率不跨引擎求和，避免 >100%。
-- 多 GPU：每张卡独立资源项；进程列默认显示所有卡中最忙引擎的最大值（tooltip 显示卡号/引擎）。
-- GPU 温度不可得 → `—`；CPU/主板温度不做。
+- 多 GPU：每张卡独立资源项（含核显 GPU 1，共享系统内存）；进程列默认显示所有卡中最忙引擎的最大值（tooltip 显示卡号/引擎）；按 GPU 编号排序（独显/核显按系统枚举顺序，标题含 GPU N）。
+- GPU 温度/频率不可得 → `—`；CPU/主板温度不做；实测功耗瓦数不做（需要 NVML/ADLX，不在依赖白名单；显示不可用说明）。
 - 热图（进程/整机 GPU%）：0–<5 低、5–<25 中、25–<60 高、≥60 极高。
 
 ### 5.2 NPU
@@ -270,12 +285,18 @@ score = 0.50 * C + 0.35 * G + 0.15 * D                 // 0–100
 | 设计容量/满充容量/当前容量 | 电池静态信息（mWh） | 电池 IOCTL | `—` |
 | 健康度 | `满充容量 ÷ 设计容量 × 100` | 计算 | 无电池/不可得 `—` |
 | 循环次数 | 电池循环计数（厂商暴露时） | 电池 IOCTL | 不可得 `—`，不虚报 |
+| 电压 | 当前电池电压（mV → V 显示） | 电池 IOCTL | 不可得 `—` |
+| 放电功率 | `电压 × 电流` 计算，标注估算；电量/放电功率双图（60 s） | 电池 IOCTL/`GetSystemPowerStatus` | 不可得 `—`；不伪造瓦数 |
+| 化学成分/制造商/型号/序列号/预计剩余时间/电源计划 | 电池静态信息/系统电源状态（可得时） | 电池 IOCTL/系统 API/注册表 | 不可得 `—`；序列号脱敏 |
 | 台式机 | 未检测到电池 | 能力探测 | 显示“未检测到电池”或隐藏 |
+
+- 容量内部按 mWh 计算，UI 默认换算为 Wh 显示（1 Wh = 1000 mWh，保留 1 位小数）；健康度 = 满充容量 ÷ 设计容量 × 100，缺失 `—`。
+- “满充容量”与“完全充电容量”视为同一概念，UI 统一用“完全充电容量（满充）”。
 
 ### 6.3 整机电源（0.1.0 仅硬件详情可得项）
 
-- 估算/实测瓦数：仅当标准 API 可得时显示并标注来源；不可得 `—`；不做 PawnIO/驱动传感器。
-- 温度：GPU 温度可得时显示；CPU/主板/每核温度不做。
+- 整机/GPU 实测功耗瓦数：0.1.0 不显示（需要厂商 SDK 或内核传感器，不在依赖白名单）；电池放电功率按 6.2 估算并标注。
+- 温度：GPU 温度标准 API 可得时显示；CPU/主板/每核温度不做。
 
 ---
 
@@ -283,15 +304,27 @@ score = 0.50 * C + 0.35 * G + 0.15 * D                 // 0–100
 
 | 分组 | 字段 | 来源 | 缺失 |
 |---|---|---|---|
-| CPU | 型号/厂商/核心/线程/缓存/虚拟化/基准频率/当前频率 | CPUID/注册表/`GetLogicalProcessorInformationEx`/PDH | `—` |
-| 内存 | 总量/可用/已提交/缓存/插槽/类型/速度/外形规格/硬件保留 | `GlobalMemoryStatusEx`/`GetPerformanceInfo`/SMBIOS | `—` |
-| GPU | 型号/专用+共享显存/驱动版本/驱动日期/DirectX/物理位置/温度 | DXGI/D3DKMT/PDH | `—` |
-| 磁盘 | 型号/容量/类型（SSD/HDD/NVMe/SATA）/卷/系统盘/页面文件 | SetupAPI/IOCTL/注册表 | `—` |
+| CPU | 型号/厂商/核心/线程/缓存/虚拟化/基准频率/当前频率/指令集/C1-C3 空闲状态/NUMA | CPUID/注册表/`GetLogicalProcessorInformationEx`/PDH/处理器电源信息 | `—`；指令集按能力显示 |
+| 内存 | 总量/可用/已提交/缓存/组合条/插槽/类型/速度/外形规格/硬件保留/每插槽 Rank/位宽/电压/型号/序列号脱敏 | `GlobalMemoryStatusEx`/`GetPerformanceInfo`/SMBIOS | `—`；时序/温度不做 |
+| GPU | 每卡型号/专用+共享显存/驱动版本/驱动日期/DirectX/物理位置/温度/频率/引擎表 | DXGI/D3DKMT/PDH | `—`；实测瓦数不做 |
+| 磁盘 | 型号/容量/类型（SSD/HDD/NVMe/SATA）/卷/系统盘/页面文件/设备信息/健康状态/SMART 属性表 | SetupAPI/IOCTL/注册表；NVMe Health Log/ATA SMART 标准 IOCTL | `—` 与原因；不自动提权 |
+| 网络 | 适配器链路速度/IPv4/IPv6/物理地址/MTU/驱动版本/流量统计 | IP Helper/`GetIfTable2`/注册表 | `—` |
 | 系统 | Windows 版本/Build/UEFI/Secure Boot/BIOS/主板 | 注册表/SMBIOS/固件变量 | `—` |
 | 电池 | 见 6.2 | 电池 IOCTL/`GetSystemPowerStatus` | `—` |
 
 - 打开硬件详情 ≤100 ms 显示骨架/缓存；后台采集不阻塞 UI；内存增量 ≤5 MB。
-- 明确不做：CPU/主板温度、每核温度、内存时序、SMART、厂商存储驱动查询、PawnIO/内核传感器。
+- 明确不做：CPU/主板温度、每核温度、内存时序/温度、GPU 实测瓦数、厂商存储驱动查询、PawnIO/内核传感器；磁盘健康/SMART 在标准 IOCTL 可得时纳入 0.1.0，否则 `—`。
+
+### 7.1 启动影响与历史指标（0.3.0）
+
+| 指标 | 定义 | 来源/口径 | 缺失 |
+|---|---|---|---|
+| 启动影响等级 | 启动项在登录后 0–120 s 的 CPU/磁盘/内存贡献综合评级（高/中/低/无）；阈值写入规则常量并带版本 | 历史帧 + ETW 生命周期 + 进程归因 | 无数据/未评估 `—`，0.2.0 显示“未评估” |
+| 上次 BIOS 所用时间 | 固件/系统报告的最近一次启动固件耗时（可得时） | 系统/事件日志/性能计数器能力探测 | 不可得 `—`，不伪造 |
+| 历史 KPI | 各指标在所选范围的平均/峰值/最低（含 sparkline） | 历史帧聚合（1h/24h/7d） | 缺测留空不插值 |
+| Top 进程趋势 | CPU 平均/峰值、内存峰值、网络（ETW 按 PID；未知 `—`）、趋势 sparkline、较上一时段平均 CPU 变化 | 温层 5 s 帧 + 分钟聚合 | 无归属 `—` |
+| 历史聚合 | 默认保留 7 天；扩展保留至 30 天时超过 7 天按 1 分钟均值/极值/最高占用进程聚合；容量上限 2 GB（7 天典型 ≤1 GB） | 历史 writer/查询线程 | 无记录显示“无记录” |
+| 事件时间线 | CPU 高/内存压力/磁盘慢/GPU 高/无记录等事件的阈值/持续时间/峰值/占用最高进程 | 规则引擎 | 不误报抖动；无事件显示空状态 |
 
 ---
 
@@ -305,7 +338,10 @@ score = 0.50 * C + 0.35 * G + 0.15 * D                 // 0–100
 | 磁盘速率/活动时间 | Resource Monitor/`Get-Counter` | 速率相对 ≤10%；活动时间绝对 ≤5 pp |
 | 网络速率 | Resource Monitor/`Get-Counter` | 相对 ≤10%（受采样窗口影响） |
 | GPU 利用率/显存 | 任务管理器/`nvidia-smi`（NVIDIA） | 利用率绝对 ≤5 pp；显存相对 ≤5% |
-| 电池健康度 | 电源报告/系统信息 | 容量相对 ≤3%；循环次数不做强制对照 |
+| 电池健康度/放电功率 | 电源报告/系统信息 | 容量相对 ≤3%；放电功率与系统报告/功耗计相对 ≤15%（标注估算）；循环次数不做强制对照 |
+| 磁盘健康/SMART | 厂商工具/系统报告（可得时） | 健康状态/温度/剩余寿命与设备报告一致；不支持设备必须 `—` |
+| CPU 指令集/C-State/NUMA | CPUID/系统信息/PDH | 指令集位映射正确；C-State/NUMA 不可得 `—` |
+| 适配器信息 | 系统网络设置/`Get-Adapters` | 链路速度/MAC/MTU/IP 与系统一致；缺失 `—` |
 | 缺失语义 | 故障注入 | 断源/无权限/超时后必须 `—`/Stale，不出现假 0 |
 
 - 所有验证脚本、原始数据、对照截图随版本归档（见测试计划）。
@@ -318,3 +354,4 @@ score = 0.50 * C + 0.35 * G + 0.15 * D                 // 0–100
 | 版本 | 日期 | 内容 |
 |---|---|---|
 | v1.0 | 2026-12-20 | 首版：CPU 标准/旧 TM 近似、内存全字段、磁盘/网络/GPU/NPU、电源估算、电池/硬件、单位/排序/验证 |
+| v1.1 | 2026-12-20 | 实现就绪审计对齐：补 CPU 指令集/C-State/NUMA、内存组合条/插槽字段、磁盘健康/SMART、适配器信息、GPU 多卡/频率/引擎表/功耗不可用、电池扩展字段与 Wh 换算、启动影响/历史指标、验证容差与权限口径 |

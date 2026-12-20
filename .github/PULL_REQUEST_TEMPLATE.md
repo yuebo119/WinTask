@@ -24,7 +24,7 @@
 
 ## 检查清单
 
-- [ ] 未提交 `docs/argus-teardown-and-strategy.md`、`docs/wintask-ultimate-analysis.md`
+- [ ] 未提交 `docs/wintask-ultimate-analysis.md`（本地调研文档）
 - [ ] 未提交密钥/签名/个人数据/未脱敏日志
 - [ ] 未引入未登记的运行时依赖或反射/动态代码
 - [ ] 未修改 AwAUI 源码；未混用 Shadcn/Fluent/Arc

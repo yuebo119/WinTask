@@ -4,17 +4,17 @@
 
 | 项目 | 内容 |
 |---|---|
-| 文档版本 | v1.0（2026-12-20） |
+| 文档版本 | v1.1（2026-12-20，实现就绪审计对齐版） |
 | 产品 | WinTask（开发期统一名称；对外公开品牌待商业化前再评估） |
 | 适用范围 | 0.1.0 首发门禁；0.2.0/0.3.0 回归与增量门禁 |
-| 关联文档 | `docs/wintask-architecture-design.md`、`docs/wintask-task-list.md`、`docs/wintask-metrics-spec.md`、`docs/wintask-security-ipc-design.md` |
+| 关联文档 | `docs/wintask-architecture-design.md`、`docs/wintask-task-list.md`、`docs/wintask-metrics-spec.md`、`docs/wintask-security-ipc-design.md`、`docs/wintask-ui-ux-spec.md`、`docs/wintask-context-menu-spec.md`、`docs/wintask-layout-and-drag-spec.md` |
 | 原则 | 用当前源码和产物验证；缺数据/未执行不算通过；性能先证明行为等价再同条件实测；禁止靠删测试/弱化断言通过 |
 
 ---
 
 ## 0. 结论与范围
 
-- 测试对象：`WinTask.Domain`、`WinTask.Engine`、`WinTask.Windows`、`WinTask.Storage`（0.3.0）、`WinTask.UI`、`WinTask.Desktop`、`WinTask.Cli`（0.3.0）。
+- 测试对象：`WinTask.Domain`、`WinTask.Engine`、`WinTask.Windows`、`WinTask.Storage`（0.3.0）、`WinTask.UI`、`WinTask.Desktop`（含 `--elevated-helper`/`--launcher`/`--cli`/`--updater` 子模式）。
 - 验证目标：功能正确、口径一致、UI 不阻塞、AOT/裁剪干净、无默认提权/遥测、性能不回退、异常可解释。
 - 版本范围：0.1.0 全量；0.2.0/0.3.0 复用本计划并追加增量门禁；0.4.0+ 另行补充。
 
@@ -27,7 +27,7 @@
 | 机器 | 规格 | 用途 | 门禁 |
 |---|---|---|---|
 | PT-Win10 | Windows 10 22H2 x64（19045），4 核 8 GB，集显，60 Hz，SSD | Win10 性能基线 | G-01 全部指标在 PT-Win10 执行；P95 达标 |
-| PT-Win11 | Windows 11 26H2 x64，8 核 16 GB，高刷，独立显卡，SSD | Win11 主力性能基线 | G-01 全部指标；P95 达标；Mica/GPU 页/高刷附加验证 |
+| PT-Win11 | Windows 11 最新正式版 x64（发布前固定 Build），8 核 16 GB，高刷，独立显卡，SSD | Win11 主力性能基线 | G-01 全部指标；P95 达标；Mica/GPU 页/高刷附加验证 |
 
 - 固定配置：电源计划“高性能”（有机型）、固定分辨率、关闭屏幕休眠（性能测试期间）、驱动版本与系统补丁固定并记录。
 - 背景负载规范：系统更新/杀毒/后台应用必须关闭或固定；测量前运行 5 分钟稳定化负载。
@@ -37,10 +37,11 @@
 
 | 虚拟机/VM | 用途 | 覆盖 |
 |---|---|---|
-| VM-Win10 | Windows 10 22H2 x64 冒烟 | 启动、页面、核心动作、签名、UAC 流程 |
+| VM-Win10 | Windows 10 22H2 x64（19045）冒烟 | 启动、页面、核心动作、签名、UAC 流程 |
+| VM-Win10-LTSC | Windows 10 LTSC 2021 x64 冒烟（.NET 11 官方支持验证） | 启动、页面、核心动作 |
 | VM-Win11-24H2 | Windows 11 24H2 x64 冒烟 | 启动、页面、核心动作 |
 | VM-Win11-25H2 | Windows 11 25H2 x64 冒烟 | 启动、页面、核心动作 |
-| VM-Win11-26H1 | Windows 11 26H1 x64 冒烟 | 启动、页面、核心动作 |
+| VM-Win11-Latest | Windows 11 发布时最新正式版 x64（发布前固定 Build）冒烟 | 启动、页面、核心动作 |
 | 软件渲染/高 DPI 用例 | Win10/Win11 VM 关闭 GPU，200% DPI | 渲染回退、DPI 错位检查 |
 
 - VM 不承担性能门禁（虚拟化噪声不可靠）。
@@ -58,10 +59,11 @@
 
 | 层 | 内容 | 工具 | 通过判据 |
 |---|---|---|---|
-| 领域单元 | `ProcessKey`、`Snapshot`、`MetricValue`/`MetricStatus`、口径换算、排序、分组/树索引、权限判定、错误码 | xUnit v3（优先；跟随 AwAUI.Headless 模板兼容版本） | 全绿；覆盖率达标（见 7） |
-| 引擎测试 | 采样调度、节拍、超时/降级、有界队列、租约引用计数、快照发布、命令策略、诊断规则（0.3.0） | xUnit + `TimeProvider` + 端口替身 + 故障注入 | 全绿；不依赖真实系统调用 |
-| UI Headless | `ProcessTable` 虚拟化/选择/排序/列配置、页面切换、对话框/Sheet、快捷键、UIA 语义、黄金截图 | AwAUI.Headless；`RunFrame()`；`BuildCount` 断言；PNG diff | 全绿；截图差 ≤阈值 |
-| Windows 集成 | NT 快照、PDH、D3DKMT、ETW、SCM、Restart Manager、WCT、IFEO、UAC | 一次性 VM/物理机脚本 + UIA/IME 检查 | 快照与 `Get-Counter`/任务管理器容差内；动作正确 |
+| 领域单元 | `ProcessKey`、`Snapshot`、`MetricValue`/`MetricStatus`、口径换算、排序、分组/树索引、权限判定、错误码、设置迁移、列宽/列顺序/拖拽计算 | xUnit v3（版本在 0.1-000 锁定） | 全绿；覆盖率达标（见 7） |
+| 引擎测试 | 采样调度、节拍、超时/降级、有界队列、租约引用计数、快照发布、命令策略、诊断规则（0.3.0）、更新验签/回滚 | xUnit + `TimeProvider` + 端口替身 + 故障注入 | 全绿；不依赖真实系统调用 |
+| UI Headless | `ProcessTable` 虚拟化/选择/排序/列配置/列宽拖动/列换位、页面切换、命令面板、应用菜单/经典菜单、右键菜单矩阵、对话框/Sheet、7 分类设置、快捷键、UIA 语义、960–1440 响应式布局、黄金截图 | AwAUI.Headless；`RunFrame()`；`BuildCount` 断言；PNG diff | 全绿；截图差 ≤阈值 |
+| Windows 集成 | NT 快照、PDH、D3DKMT、ETW、IP Helper、SMBIOS、NVMe/ATA SMART、电池 IOCTL、SCM、Restart Manager、WCT、IFEO、UAC、托盘/热键/单实例 | 一次性 VM/物理机脚本 + UIA/IME 检查 | 快照与 `Get-Counter`/任务管理器容差内；动作正确；不可得字段 `—` |
+| 原型设计验证（非产品测试） | `prototype/` 的 HTML/CDP 回归（55/55、18/18、27/27、18/18、14/14、38/38 项；脚本见本地 `wt-cdp*.mjs`/`wt-reg.mjs`）仅验证设计原型交互；正式实现需在 Headless 中复现同等关键路径 | 无头 Chrome + CDP（本地评审用） | 设计变更后复跑；不得替代产品 Headless/黄金截图 |
 | 性能 | 冷启动、切页、1000 行滚动、排序、选中、结束反馈、UI tick、空闲 CPU/内存、单文件体积 | BenchmarkDotNet + 窗口探针 + PerfView/`dotnet-counters` | P95 达 G-01（见 5） |
 | AOT 冒烟 | `dotnet publish -c Release -r win-x64 -p:PublishAot=true`；干净 VM 启动/页面/动作 | CI + VM 冒烟 | trim/AOT 警告清零；干净机器启动通过 |
 | 稳定性 | 72 h soak、句柄/内存增长、历史长写、休眠/唤醒、RDP/软件渲染 | 自动化脚本 + 日志 + PerfView | 无泄漏/崩溃；指标稳定 |
@@ -70,18 +72,20 @@
 
 **测试数据**
 
-- 合成 1000 进程 / 10000 线程夹具：确定性种子生成；稳定 `ProcessKey`；固定行数据。
-- 真实系统对照夹具：同一时刻 `Get-Counter`/Resource Monitor/任务管理器快照 JSON；比较脚本固定记录窗口与 PID 复用。
-- 故障注入：超时、缺数据、权限拒绝、租约泄漏、队列满、磁盘写失败、ETW 关闭。
+- 合成 1000 进程 / 10000 线程夹具：确定性种子生成；稳定 `ProcessKey`；固定行数据；含多点进程树（验证真实树视图/孤儿归组/分组选择）。
+- 真实系统对照夹具：同一时刻 `Get-Counter`/Resource Monitor/任务管理器快照 JSON；比较脚本固定记录窗口与 PID 复用；硬件详情夹具覆盖 NVMe/ATA/虚拟盘、无电池/台式机、无独显/核显、无 NPU、权限不足。
+- 故障注入：超时、缺数据、权限拒绝、租约泄漏、队列满、磁盘写失败、ETW 关闭、SMART IOCTL 失败、热键冲突、设置损坏。
+- 窗口/响应式夹具：1600×1000、1280×820、1024×720、960×600、860×640、720×600；与 `docs/wintask-layout-and-drag-spec.md` 对应对照。
 
 ---
 
 ## 3. 黄金截图
 
-- 场景：进程页浅/深、进程页高对比、性能页（CPU/内存/磁盘/网络/GPU）、详情 Sheet、设置对话框、空状态、错误状态、中文长文本（200% DPI）。
+- 场景：进程页浅/深、进程页高对比、性能页概览/详情（CPU/内存/磁盘含 SMART/网络/GPU 0+1/电池/硬件详情）、详情 Sheet（右侧/底部）、选中操作条、右键菜单、命令面板、应用菜单/经典菜单、7 分类设置、服务/启动/连接/历史（0.2/0.3）、空/错误/权限不足状态、中文长文本、200% DPI、960/1024/1280/1600 宽度与紧凑高度。
 - 基线：小范围 PNG 入库（`tests/WinTask.UI.HeadlessTests/golden/*.png`）；像素容差：默认 0.1% 彩色差异 + 固定行位置；高 DPI/字体差异按场景设置容差。
 - 更新流程：视觉变更先跑 `--verify-no-changes`，确认是预期变化后人工审阅并更新基线；禁止用“永远更新基线”方式绕过回归。
 - 截图/日志可能含隐私数据，只在本机/CI 产物中，不上传外部。
+- 原型截图（`prototype/screenshots/v6-*`）是设计评审基线，不是产品黄金图；产品基线需在 Phase 0 由 AwAUI.Headless 重新采集。
 
 ---
 
@@ -141,13 +145,13 @@
 
 | 门禁 | 命令/工具 | 必须 |
 |---|---|---|
-| 格式化 | `dotnet format --verify-no-changes`；`awaui format --check`（0.1.0 起加入） | 是 |
-| 静态分析 | SDK 分析器 warnings-as-errors；架构测试（依赖方向、UI 禁 P/Invoke、禁未登记 `DllImport`/反射） | 是 |
-| 单元测试 | `dotnet test`（Domain/Engine/ViewLogic） | 是 |
-| UI Headless | `dotnet test`（AwAUI.Headless，含黄金截图 diff） | 是 |
-| AOT 分析 | `PublishAot=true` + trim/AOT 警告清零；干净 VM 冒烟 | 是 |
-| 依赖审计 | `dotnet list package --vulnerable`；许可清单；SBOM | 是 |
-| 集成/性能 | 自托管 Windows runner：VM 冒烟 + 性能门禁（PR 或 nightly） | 是 |
+| 格式化 | `dotnet format WinTask.slnx --verify-no-changes`；`awaui format --check .`（CLI 已安装时作为便利门禁，不阻塞无 CLI 构建） | 是 |
+| 静态分析 | SDK 分析器 warnings-as-errors；架构测试（依赖方向、UI 禁 P/Invoke、禁未登记 `DllImport`/反射/dynamic） | 是 |
+| 单元测试 | `dotnet test WinTask.slnx --filter Category!=Integration&Category!=Performance`（Domain/Engine/ViewLogic） | 是 |
+| UI Headless | `dotnet test tests/WinTask.UI.HeadlessTests`（含黄金截图 diff） | 是 |
+| AOT 分析 | `dotnet publish src/WinTask.Desktop -c Release -r win-x64 -p:PublishAot=true` + trim/AOT 警告清零；干净 VM 冒烟 | 是 |
+| 依赖审计 | `dotnet list WinTask.slnx package --vulnerable --include-transitive`；许可清单/`THIRD-PARTY-NOTICES`；SBOM | 是 |
+| 集成/性能 | 自托管 Windows runner：VM 冒烟 + 性能门禁（PR 或 nightly；具体 workflow 在 0.1-000 建立） | 是 |
 | 覆盖率 | Domain/Engine/ViewLogic 行覆盖 ≥80%；UI 不设硬覆盖率 | 是 |
 
 ### 7.2 覆盖率规则
@@ -162,10 +166,11 @@
 
 | 项 | 验证 |
 |---|---|
-| 平台 | Win10 22H2、Win11 24H2/25H2/26H1（VM）；x64 |
+| 平台 | Win10 22H2 x64（19045）、Win10 LTSC 2021（.NET 11 官方支持验证）、Win11 24H2/25H2 + 发布时最新正式版（VM，发布前固定 Build）；x64（ARM64 后续） |
 | DPI | 100%/125%/150%/200%；多屏；不出现错位/模糊 |
 | 渲染回退 | 软件渲染/RDP/虚拟机 GPU 不可用时功能完整、无卡顿 |
-| IME | 微软拼音/搜狗/微信输入法在搜索框与命令面板（0.2.0）输入/候选正常 |
+| IME | 微软拼音/搜狗/微信输入法在搜索框、命令面板（0.1.0）、设置输入与运行新任务对话框输入/候选正常 |
+| 窗口/拖拽 | 1600/1280/1024/960/860/720 宽度与 600 高度；列宽/列换位/Sheet/侧栏拖动；取消/复位/键盘/aria；无页面级横向溢出 |
 | 无障碍 | Narrator + NVDA 关键路径；键盘全路径；高对比；reduced motion；200% 文本缩放 |
 | 语言 | zh-CN/en-US 切换；数字/单位/日期区域格式 |
 | 权限 | 标准用户、管理员、UAC 取消、低完整性进程、UAC Helper 白名单拒绝 |
@@ -174,18 +179,24 @@
 
 ## 9. 安全相关验证（与安全文档对齐）
 
-- UAC Helper：调用者伪造、白名单外命令、超时/大消息、破坏性操作重试、审计日志脱敏。
+- UAC Helper：调用者伪造、白名单外命令、超时/大消息、确认 nonce 绑定、保护名单/PPL/冻结/树成员二次校验、破坏性操作不自动重试、审计日志脱敏。
+- 进程动作/窗口动作：`ProcessKey` TOCTOU、Realtime 确认、打开位置路径校验、运行新任务无 shell 注入/不自动提权、切换到窗口 PID/句柄校验。
 - IFEO：启用/恢复/卸载/安全模式回退/第三方 Debugger 冲突拒绝；不删 `taskmgr.exe`。
-- 更新：清单签名/哈希/Authenticode 篡改与缺失拒绝；旧版本保留与回滚。
+- 设置/本地数据：settings/列配置 ACL/原子写/迁移/损坏回退；日志/诊断包脱敏；`.wtrace` ZIP 路径穿越/解压上限/恶意 SQLite 拒绝。
+- 托盘/热键/单实例：仅 HKCU 启动项、热键冲突降级、二次启动只唤醒已有窗口。
+- 命令入口一致性：右键/命令面板/应用菜单/经典菜单/快捷键走同一策略/确认/保护校验。
+- 更新：清单签名/哈希/Authenticode 篡改与缺失拒绝；keyId/轮换/吊销；降级拒绝；旧版本保留与回滚；手动触发且离线安全。
 - 日志：不记录命令行/用户名/URL 参数/路径；崩溃转储本地预览后手动发送。
 - 零遥测：网络抓包（或系统监控）确认默认不发起外部连接；更新仅手动。
+- 文件占用/服务/启动/连接（0.2.0）：提权 Helper 命令白名单、参数 schema/长度、断开仅 IPv4 TCP、IPv6/UDP 拒绝、服务/启动删除二次确认。
+- 历史/WCT/转储/CLI/MCP（0.3.0）：`.wtrace` 脱敏选项、WCT/转储超时与部分结果、UAC 虚拟化回滚、CLI/MCP 字段白名单与只读边界。
 
 ---
 
 ## 10. 验收证据与发布流程
 
 - 每个发布候选归档：构建号、Git commit、依赖清单/SBOM、签名摘要（EV + 清单 ECDSA）、性能原始数据、黄金截图、soak 报告、VM 冒烟记录、安全验证记录。
-- 发布前 checklist：G-01～G-07 全通过；0.1.0 全部 P0 验收通过；P1 未通过需记录原因和计划；1.0.0 必须用户人工确认。
+- 发布前 checklist：G-01～G-08 全通过；0.1.0 全部 P0 验收通过；P1 未通过需记录原因和计划；1.0.0 必须用户人工确认。
 - 版本规则：0.1.0 首发；0.2.0/0.3.0/0.4.0 逐项叠加；`0.x.y` 只修缺陷/安全/小体验；1.0.0 需人工确认。
 - 验收场景库（SC-01～SC-12）见 `docs/wintask-task-list.md`，每个版本回归。
 
@@ -193,9 +204,9 @@
 
 ## 11. 0.2.0 / 0.3.0 增量门禁
 
-- 0.2.0：新增服务/启动/连接/文件占用/完整列与窗口操作验收；全部 0.1.0 G-01 性能不回退；72 h soak；AOT/签名通过。
-- 0.3.0：新增历史/Why Slow/WCT/签名哈希/基础规则/CLI；历史写入与查询性能预算（5 s 帧、7 天/2 GB、查询 P95）；AOT 干净 VM；历史导出导入一致性；MCP 只读字段过滤。
-- 每版本：G-01～G-07 全量回归；不因功能增加放宽性能/安全门禁。
+- 0.2.0：新增服务/启动/连接/文件占用/完整列管理/列换位/Sheet 与侧栏拖拽/窗口操作/桌面与任务栏监控组件验收；全部 0.1.0 G-01 性能不回退；72 h soak；AOT/签名通过；覆盖启动影响“未评估”占位语义。
+- 0.3.0：新增历史默认 7 天（可扩展 30 天/2 GB，超 7 天分钟聚合）/Why Slow/WCT/签名哈希/进程转储与 UAC 虚拟化/基础规则/CLI；历史写入与查询性能预算（5 s 帧、默认 7 天典型 ≤1 GB、扩展 30 天上限 2 GB、查询 P95）；AOT 干净 VM；`.wtrace` 导出导入一致性与恶意包拒绝；MCP 只读字段过滤；8 个诊断场景夹具。
+- 每版本：G-01～G-08 全量回归；不因功能增加放宽性能/安全门禁；原型 CDP 关键路径需在 Headless/黄金图中找到对应验收。
 
 ---
 
@@ -204,3 +215,4 @@
 | 版本 | 日期 | 内容 |
 |---|---|---|
 | v1.0 | 2026-12-20 | 首版：物理基准机、VM 矩阵、分层测试、性能 P95/回归、覆盖率、soak、AOT/安全验证 |
+| v1.1 | 2026-12-20 | 实现就绪审计对齐：原型断言→正式 Headless/黄金图追踪、响应式/拖拽/硬件/SMART/设置/托盘热键测试、具体 CI 命令与项目入口、平台/历史容量统一、安全验证矩阵扩展 |

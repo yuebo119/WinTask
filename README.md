@@ -9,8 +9,8 @@ C# 15 / .NET 11 NativeAOT · AwAUI + Shadcn · 单文件 `WinTask.exe` · MIT
 
 **0.1.0 规划中，尚未发布，也尚未创建解决方案脚手架。**
 
-- 已完成：产品/竞品分析、技术方案、架构设计（Q1–Q14）、任务清单与验收表、UI/UX 设计规范、指标口径规格、测试与性能验证计划、安全与权限/IPC 设计、仓库基础文件。
-- 下一步：Phase 0 工程脚手架 + 最小采集/快照/UI 垂直切片。
+- 已完成：产品/技术方案、架构设计（Q1–Q14）、任务清单（v1.4）、UI/UX/右键/布局拖拽规范、指标口径、测试与性能计划、安全设计、实现就绪审计与 ADR、全功能 HTML 原型（v6）与 W-Pulse 品牌图标、仓库基础文件。
+- 下一步：`0.1-000` Phase 0 工程脚手架/CI/依赖锁定 → 最小采集/快照/UI 垂直切片（开始实现前需用户确认提交当前基线）。
 
 ## 目标
 
@@ -28,11 +28,20 @@ C# 15 / .NET 11 NativeAOT · AwAUI + Shadcn · 单文件 `WinTask.exe` · MIT
 | [wintask-technical-solution.md](docs/wintask-technical-solution.md) | 完整技术方案汇总 |
 | [awaui-dotnet11-technical-plan.md](docs/awaui-dotnet11-technical-plan.md) | AwAUI + C#/.NET 11 技术方案（含 CLI/LLM 资源） |
 | [wintask-ui-ux-spec.md](docs/wintask-ui-ux-spec.md) | UI/UX 设计规范（0.1.0 可施工级） |
+| [wintask-context-menu-spec.md](docs/wintask-context-menu-spec.md) | 右键菜单规范（Windows 任务管理器逐页对照、菜单矩阵、版本归属） |
+| [wintask-layout-and-drag-spec.md](docs/wintask-layout-and-drag-spec.md) | 窗口适配与拖拽交互规范（响应式断点、列宽/换位、Sheet/侧栏分隔线、键盘替代） |
 | [wintask-metrics-spec.md](docs/wintask-metrics-spec.md) | 指标口径实现级规格 |
 | [wintask-test-performance-plan.md](docs/wintask-test-performance-plan.md) | 测试与性能验证计划 |
 | [wintask-security-ipc-design.md](docs/wintask-security-ipc-design.md) | 安全与权限/IPC 设计 |
+| [wintask-implementation-readiness-audit.md](docs/wintask-implementation-readiness-audit.md) | 实现就绪审计（原型→任务追溯、可行性、统一决策、开工缺口） |
+| [adr/README.md](docs/adr/README.md) | 架构决策记录（AwAUI/运行时、单 exe、历史/SQLite、发布门禁） |
 
 完整索引见 [docs/README.md](docs/README.md)。
+
+## 交互原型与品牌资产
+
+- [prototype/](prototype/README.md)：全功能高保真 HTML 交互原型（现代壳层、命令面板、六页面、响应式窗口、列宽/换位/Sheet/侧栏拖拽、统一数据表/Sheet/对话框），可直接用 Edge/Chrome 离线打开 `prototype/index.html`。
+- [assets/branding/](assets/branding/README.md)：原创 **W-Pulse** 品牌图标（SVG 主稿、16–1024 px PNG、多尺寸 ICO、托盘单色资源与可复现生成脚本）。
 
 ## 构建与运行
 
