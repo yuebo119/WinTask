@@ -145,6 +145,26 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(heat.Count).IsGreaterThan(0);
     }
 
+    [Test]
+    public async Task ProcessTable_freezes_name_column_by_translating_with_horizontal_scroll()
+    {
+        var table = CreateTable([], ProcessViewMode.List);
+        var host = new UiHost(table, 960, 600);
+        Element hscroll = await Assert.That(host.FindAll(e => HasClass(e, "wt-pt-hscroll"))).HasSingleItem();
+        double maxX = hscroll.ScrollController.MaxOffset.X;
+        await Assert.That(maxX).IsGreaterThan(0);
+        hscroll.ScrollController.JumpTo(maxX, 0);
+        host.RunFrames(8);
+
+        string expected = maxX.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + "px";
+        await Assert.That(hscroll.GetStyleOverride("--wt-pt-scrollx")).IsEqualTo(expected);
+        Element nameCell = host.FindAll(e => HasClass(e, "wt-pt-cell") && HasClass(e, "name")).First();
+        var transform = nameCell.ComputedStyle?.Transform;
+        await Assert.That(transform).IsNotNull();
+        await Assert.That(transform!.IsNone).IsFalse();
+        await Assert.That(transform.Functions[0].Kind.ToString()).IsEqualTo("TranslateX");
+    }
+
     private static bool HasClass(Element element, string name) =>
         (element.GetAttribute("class") ?? string.Empty).Contains(name, StringComparison.Ordinal);
 
@@ -320,6 +340,130 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(model.Ui.Peek().Paused).IsFalse();
     }
 
+    [Test]
+    public async Task PerformancePage_switches_cpu_modes_and_renders_memory_composition()
+    {
+        ShadcnTheme.Register();
+        AppRuntime runtime = CreateRuntime();
+        await runtime.Sampler.SampleOnceAsync();
+        var settings = new AppSettings();
+        settings.Startup.DefaultPage = AppPage.Performance;
+        settings.Refresh.ChartWindowSeconds = 120;
+        settings.Appearance.HighContrast = true;
+        var page = new ShellPage { Runtime = runtime, Settings = settings, AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames();
+        AppModel model = page.Model!;
+
+        await Assert.That(model.Ui.Peek().Page).IsEqualTo(AppPage.Performance);
+        Element app = host.FindAll(e => HasClass(e, "wt-app")).First();
+        await Assert.That(app.GetAttribute("data-wt-contrast")).IsEqualTo("high");
+        await Assert.That(host.Root.RootElement.TextContent).Contains("120 秒").WithComparison(StringComparison.Ordinal);
+
+        model.SetCpuChartMode(CpuChartMode.Logical);
+        host.RunFrames();
+        string logical = host.Root.RootElement.TextContent;
+        await Assert.That(logical).Contains("逻辑处理器利用率（120 秒）").WithComparison(StringComparison.Ordinal);
+        await Assert.That(logical).Contains("CPU 0").WithComparison(StringComparison.Ordinal);
+        await Assert.That(logical).Contains("CPU 3").WithComparison(StringComparison.Ordinal);
+
+        model.SetCpuChartMode(CpuChartMode.Numa);
+        host.RunFrames();
+        string numa = host.Root.RootElement.TextContent;
+        await Assert.That(numa).Contains("NUMA 节点利用率").WithComparison(StringComparison.Ordinal);
+        await Assert.That(numa).Contains("NUMA 节点 0").WithComparison(StringComparison.Ordinal);
+
+        model.SetCpuChartMode(CpuChartMode.Overall);
+        model.SelectResource(1);
+        host.RunFrames();
+        string memory = host.Root.RootElement.TextContent;
+        await Assert.That(memory).Contains("内存使用量 %（120 秒）").WithComparison(StringComparison.Ordinal);
+        await Assert.That(memory).Contains("使用中").WithComparison(StringComparison.Ordinal);
+        await Assert.That(memory).Contains("已压缩").WithComparison(StringComparison.Ordinal);
+        await Assert.That(memory).Contains("硬件保留").WithComparison(StringComparison.Ordinal);
+        await Assert.That(host.FindAll(e => HasClass(e, "wt-mem-seg")).Count).IsGreaterThan(0);
+    }
+
+    [Test]
+    public async Task AppModel_batch_priority_and_efficiency_require_confirmation_for_multiple_targets()
+    {
+        AppRuntime runtime = CreateRuntime();
+        await runtime.Sampler.SampleOnceAsync();
+        var model = new AppModel(runtime, new AppSettings()) { AutoSave = false };
+        model.RefreshFromSnapshot(force: true);
+        ProcessRow[] rows = model.Snapshot.Peek().Rows;
+        ProcessRow notepad = rows.First(r => r.Name == "notepad.exe");
+        ProcessRow ping = rows.First(r => r.Name == "ping.exe");
+
+        await model.RequestSetEfficiencyAsync([notepad], true);
+        await Assert.That(model.Ui.Peek().Confirm).IsNull();
+
+        await model.RequestSetEfficiencyAsync([notepad, ping], true);
+        await Assert.That(model.Ui.Peek().Confirm).IsNotNull();
+        model.CancelConfirm();
+        await Assert.That(model.Ui.Peek().Confirm).IsNull();
+
+        await model.RequestBatchCommandAsync(ProcessCommandKind.SetPriority, [notepad, ping], ProcessPriorityLevel.BelowNormal);
+        await Assert.That(model.Ui.Peek().Confirm).IsNotNull();
+        model.CancelConfirm();
+
+        ProcessCommand command = AppModel.CreateCommand(ProcessCommandKind.SetEfficiencyMode, notepad, enableEfficiency: false);
+        await Assert.That(command.EnableEfficiencyMode).IsFalse();
+        await Assert.That(command.Kind).IsEqualTo(ProcessCommandKind.SetEfficiencyMode);
+    }
+
+    [Test]
+    public async Task AppModel_freezes_view_order_while_hovering_and_releases_on_leave()
+    {
+        AppRuntime runtime = CreateRuntime();
+        await runtime.Sampler.SampleOnceAsync();
+        var model = new AppModel(runtime, new AppSettings()) { AutoSave = false };
+        model.RefreshFromSnapshot(force: true);
+        ProcessViewRow[] initial = model.BuildViewRows();
+        ProcessKey hovered = initial[0].IsGroup ? new ProcessKey(0, StringComparer.Ordinal.GetHashCode(initial[0].GroupKey)) : initial[0].Key;
+
+        model.RowHoverEnter(hovered);
+        model.ToggleSort(ProcessColumnKey.Name);
+        ProcessViewRow[] frozen = model.BuildViewRows();
+        await Assert.That(string.Join("|", frozen.Select(r => r.IsGroup ? r.GroupKey : r.Key.Pid.ToString(System.Globalization.CultureInfo.InvariantCulture))))
+            .IsEqualTo(string.Join("|", initial.Select(r => r.IsGroup ? r.GroupKey : r.Key.Pid.ToString(System.Globalization.CultureInfo.InvariantCulture))));
+
+        model.RowHoverLeave(hovered);
+        ProcessViewRow[] released = model.BuildViewRows();
+        await Assert.That(released.Length).IsEqualTo(initial.Length);
+    }
+
+    [Test]
+    public async Task ShellPage_layout_stays_within_viewport_across_contract_sizes()
+    {
+        ShadcnTheme.Register();
+        AppRuntime runtime = CreateRuntime();
+        await runtime.Sampler.SampleOnceAsync();
+        (float Width, float Height)[] sizes = [(1600, 900), (1280, 800), (1024, 768), (960, 600), (860, 720), (720, 600)];
+        foreach ((float width, float height) in sizes)
+        {
+            var page = new ShellPage { Runtime = runtime, Settings = new AppSettings(), AutoRefresh = false };
+            var host = new UiHost(page, width, height);
+            page.RefreshNow();
+            host.RunFrames();
+            await Assert.That(host.FindAll(e => HasClass(e, "wt-titlebar")).Count).IsEqualTo(1);
+            await Assert.That(host.FindAll(e => HasClass(e, "wt-tabs")).Count).IsEqualTo(1);
+            await Assert.That(host.FindAll(e => HasClass(e, "wt-statusbar")).Count).IsEqualTo(1);
+            await Assert.That(host.FindAll(e => e.GetAttribute("part") == "item").Count).IsBetween(1, 60);
+            Element app = host.FindAll(e => HasClass(e, "wt-app")).First();
+            float appWidth = app.GetBoundingClientRect().Width;
+            await Assert.That(appWidth).IsLessThanOrEqualTo(width + 1f).Because($"app width {appWidth} at viewport {width}x{height}");
+
+            page.Model!.OpenSettings();
+            host.RunFrames();
+            Element settings = host.FindAll(e => HasClass(e, "wt-settings")).First();
+            Rect rect = settings.GetBoundingClientRect();
+            await Assert.That(rect.Width).IsLessThanOrEqualTo(width + 1f).Because($"settings width {rect.Width} at viewport {width}x{height}");
+            await Assert.That(rect.Height).IsLessThanOrEqualTo(height + 1f).Because($"settings height {rect.Height} at viewport {width}x{height}");
+        }
+    }
+
     private sealed class SimpleProcessSource : IProcessSnapshotSource
     {
         private int _calls;
@@ -338,12 +482,16 @@ public sealed class ProcessTableHeadlessTests
                 LogicalProcessorCount = 4,
                 PhysicalCoreCount = 4,
                 TotalPercent = MetricValue<double>.Valid(12.5, MetricSource.NtSnapshot),
+                Cores = [new CpuCoreSample(0, 25), new CpuCoreSample(1, 75), new CpuCoreSample(2, 50), new CpuCoreSample(3, 0)],
+                NumaNodes = [new CpuNumaNodeSample(0, 50)],
             };
             var memory = new MemorySystemMetrics
             {
                 TotalBytes = MetricValue<long>.Valid(8L * 1024 * 1024 * 1024, MetricSource.Win32),
                 AvailableBytes = MetricValue<long>.Valid(5L * 1024 * 1024 * 1024, MetricSource.Win32),
                 UsedBytes = MetricValue<long>.Valid(3L * 1024 * 1024 * 1024, MetricSource.Win32),
+                CompressedBytes = MetricValue<long>.Valid(512L * 1024 * 1024, MetricSource.Win32),
+                HardwareReservedBytes = MetricValue<long>.Valid(256L * 1024 * 1024, MetricSource.Win32),
             };
             return ValueTask.FromResult(Result<RawProcessBatch>.Success(new RawProcessBatch(processes.ToArray(), cpu, memory, 1_700_000_000_000 + _calls * 1000, _calls)));
         }

@@ -83,17 +83,18 @@ public sealed class PerformancePage : Component
     {
         SystemMetrics system = snapshot.System;
         PerformanceHistory history = model.History;
+        int window = Math.Clamp(model.Settings.Refresh.ChartWindowSeconds, 60, 300);
         var resources = new List<PerformanceResource>();
 
         double? cpuPercent = system.Cpu.TotalPercent.HasValue ? system.Cpu.TotalPercent.Value : null;
         string cpuSubtitle = (system.Cpu.CurrentFrequencyMhz.HasValue ? MetricFormatter.FormatFrequencyMhz(system.Cpu.CurrentFrequencyMhz.Value) : "—")
             + " · " + system.Cpu.LogicalProcessorCount.ToString(CultureInfo.InvariantCulture) + " 逻辑处理器";
-        resources.Add(new PerformanceResource("cpu", PerformanceResourceKind.Cpu, "C", "CPU", cpuSubtitle, MetricFormatter.FormatPercent(cpuPercent), cpuPercent, 100, history.Cpu, [], null, 0, 0));
+        resources.Add(new PerformanceResource("cpu", PerformanceResourceKind.Cpu, "C", "CPU", cpuSubtitle, MetricFormatter.FormatPercent(cpuPercent), cpuPercent, 100, Windowed(history.Cpu, window), [], null, 0, 0));
 
         double? memoryPercentNullable = system.Memory.UsedPercent;
         string memorySubtitle = (system.Memory.UsedBytes.HasValue ? MetricFormatter.FormatBytes(system.Memory.UsedBytes.Value) : "—")
             + " / " + (system.Memory.TotalBytes.HasValue ? MetricFormatter.FormatBytes(system.Memory.TotalBytes.Value) : "—");
-        resources.Add(new PerformanceResource("memory", PerformanceResourceKind.Memory, "M", "内存", memorySubtitle, MetricFormatter.FormatPercent(memoryPercentNullable), memoryPercentNullable, 100, history.Memory, [], null, 1, 0));
+        resources.Add(new PerformanceResource("memory", PerformanceResourceKind.Memory, "M", "内存", memorySubtitle, MetricFormatter.FormatPercent(memoryPercentNullable), memoryPercentNullable, 100, Windowed(history.Memory, window), [], null, 1, 0));
 
         for (int i = 0; i < system.Disks.Count; i++)
         {
@@ -109,7 +110,7 @@ public sealed class PerformancePage : Component
                 MetricFormatter.FormatPercent(activity),
                 activity,
                 100,
-                history.Disk(i),
+                Windowed(history.Disk(i), window),
                 [],
                 null,
                 resources.Count,
@@ -118,7 +119,7 @@ public sealed class PerformancePage : Component
 
         if (system.NetworkAdapters.Count == 0)
         {
-            resources.Add(new PerformanceResource("net-none", PerformanceResourceKind.Network, "N", "网络", "未检测到活动适配器", "—", null, 100, new double?[PerformanceHistory.Capacity], [], null, resources.Count, 0));
+            resources.Add(new PerformanceResource("net-none", PerformanceResourceKind.Network, "N", "网络", "未检测到活动适配器", "—", null, 100, new double?[window], [], null, resources.Count, 0));
         }
         else
         {
@@ -126,8 +127,8 @@ public sealed class PerformancePage : Component
             {
                 NetworkAdapterMetrics adapter = system.NetworkAdapters[i];
                 string key = string.IsNullOrEmpty(adapter.Name) ? i.ToString(CultureInfo.InvariantCulture) : adapter.Name;
-                IReadOnlyList<double?> receive = history.NetworkReceive(key);
-                IReadOnlyList<double?> send = history.NetworkSend(key);
+                IReadOnlyList<double?> receive = Windowed(history.NetworkReceive(key), window);
+                IReadOnlyList<double?> send = Windowed(history.NetworkSend(key), window);
                 double total = (adapter.SendMbps.HasValue ? adapter.SendMbps.Value : 0) + (adapter.ReceiveMbps.HasValue ? adapter.ReceiveMbps.Value : 0);
                 string? valueText = adapter.SendMbps.HasValue && adapter.ReceiveMbps.HasValue ? MetricFormatter.FormatNetworkRate(total) : MetricFormatter.NotAvailable;
                 string subtitle = "↓ " + MetricFormatter.FormatNetworkRate(adapter.ReceiveMbps.HasValue ? adapter.ReceiveMbps.Value : null)
@@ -182,7 +183,7 @@ public sealed class PerformancePage : Component
                 MetricFormatter.FormatPercent(utilization),
                 utilization,
                 100,
-                history.Gpu(i),
+                Windowed(history.Gpu(i), window),
                 [],
                 null,
                 resources.Count,
@@ -204,7 +205,7 @@ public sealed class PerformancePage : Component
                 MetricFormatter.FormatPercent(charge),
                 charge,
                 100,
-                history.BatteryCharge,
+                Windowed(history.BatteryCharge, window),
                 [],
                 null,
                 resources.Count,
@@ -223,7 +224,7 @@ public sealed class PerformancePage : Component
                 MetricFormatter.FormatPercent(util),
                 util,
                 100,
-                new double?[PerformanceHistory.Capacity],
+                new double?[window],
                 [],
                 null,
                 resources.Count,
@@ -231,6 +232,23 @@ public sealed class PerformancePage : Component
         }
 
         return resources;
+    }
+
+    private static IReadOnlyList<double?> Windowed(IReadOnlyList<double?> series, int seconds)
+    {
+        if (series.Count <= seconds)
+        {
+            return series;
+        }
+
+        var trimmed = new double?[seconds];
+        int start = series.Count - seconds;
+        for (int i = 0; i < seconds; i++)
+        {
+            trimmed[i] = series[start + i];
+        }
+
+        return trimmed;
     }
 
     private Node BuildSidebar(AppModel model, List<PerformanceResource> resources, int activeIndex)
@@ -336,13 +354,47 @@ public sealed class PerformancePage : Component
                 Class = "wt-perf-overview",
                 Children =
                 [
-                    BuildChartCard(model, ui, current),
+                    BuildOverviewLeft(model, snapshot, ui, current),
                     BuildStats(model, snapshot, current, hardware),
                 ],
             });
         }
 
         return nodes;
+    }
+
+    private static Node BuildOverviewLeft(AppModel model, SnapshotView snapshot, UiState ui, PerformanceResource current)
+    {
+        var left = new Div { Class = "wt-perf-main-col" };
+        if (current.Kind == PerformanceResourceKind.Cpu && ui.CpuChartMode == CpuChartMode.Logical)
+        {
+            left.Children.Add(BuildCpuLogicalCard(model, snapshot));
+            return left;
+        }
+
+        if (current.Kind == PerformanceResourceKind.Cpu && ui.CpuChartMode == CpuChartMode.Numa)
+        {
+            left.Children.Add(BuildCpuNumaCard(snapshot));
+            return left;
+        }
+
+        if (current.Kind == PerformanceResourceKind.Memory)
+        {
+            left.Children.Add(BuildMemoryCompositionBar(snapshot.System.Memory));
+        }
+
+        left.Children.Add(BuildChartCard(model, ui, current));
+
+        if (current.Kind == PerformanceResourceKind.Disk)
+        {
+            left.Children.Add(BuildDiskThroughputCard(model, snapshot.System, current));
+        }
+        else if (current.Kind == PerformanceResourceKind.Battery)
+        {
+            left.Children.Add(BuildBatteryPowerCard(model, snapshot.System.Battery));
+        }
+
+        return left;
     }
 
     private static Node BuildHeader(AppModel model, SnapshotView snapshot, UiState ui, PerformanceResource current, HardwareOverview hardware)
@@ -362,6 +414,18 @@ public sealed class PerformancePage : Component
             _ => current.Subtitle,
         };
 
+        var actions = new Div { Class = "wt-perf-actions" };
+        if (current.Kind == PerformanceResourceKind.Cpu)
+        {
+            actions.Children.Add(BuildCpuModeButton(model, "总体", CpuChartMode.Overall, ui.CpuChartMode));
+            actions.Children.Add(BuildCpuModeButton(model, "逻辑处理器", CpuChartMode.Logical, ui.CpuChartMode));
+            actions.Children.Add(BuildCpuModeButton(model, "NUMA", CpuChartMode.Numa, ui.CpuChartMode));
+        }
+
+        actions.Children.Add(BuildPerfSegButton(model, "概览", !ui.PerfDetail));
+        actions.Children.Add(BuildPerfSegButton(model, "详情", ui.PerfDetail));
+        actions.Children.Add(UiKit.Button("硬件详情", () => _ = model.OpenHardwareSheetAsync(), "ghost small"));
+
         var head = new Div
         {
             Class = "wt-perf-head",
@@ -369,19 +433,28 @@ public sealed class PerformancePage : Component
             [
                 new Text(title) { Class = "wt-perf-title" },
                 new Text(subtitle) { Class = "wt-perf-subtitle" },
-                new Div
-                {
-                    Class = "wt-perf-actions",
-                    Children =
-                    [
-                        BuildPerfSegButton(model, "概览", !ui.PerfDetail),
-                        BuildPerfSegButton(model, "详情", ui.PerfDetail),
-                        UiKit.Button("硬件详情", () => _ = model.OpenHardwareSheetAsync(), "ghost small"),
-                    ],
-                },
+                actions,
             ],
         };
         return head;
+    }
+
+    private static Div BuildCpuModeButton(AppModel model, string label, CpuChartMode mode, CpuChartMode current)
+    {
+        var button = new Div
+        {
+            Class = "wt-btn small" + (mode == current ? " primary" : " ghost"),
+            Role = Role.Button,
+            TabIndex = 0,
+            AriaLabel = "CPU 图形：" + label,
+            Children = [new Text(label)],
+        };
+        button.OnClick = e =>
+        {
+            e.StopPropagation();
+            model.SetCpuChartMode(mode);
+        };
+        return button;
     }
 
     private static Div BuildPerfSegButton(AppModel model, string label, bool active)
@@ -405,18 +478,19 @@ public sealed class PerformancePage : Component
 
     private static Node BuildChartCard(AppModel model, UiState ui, PerformanceResource resource)
     {
+        int window = Math.Clamp(model.Settings.Refresh.ChartWindowSeconds, 60, 300);
         string chartTitle = resource.Kind switch
         {
-            PerformanceResourceKind.Cpu => "利用率 %（60 秒）",
-            PerformanceResourceKind.Memory => "内存使用量 %（60 秒）",
-            PerformanceResourceKind.Disk => "活动时间 %（60 秒）",
-            PerformanceResourceKind.Network => "吞吐量（60 秒）",
-            PerformanceResourceKind.Gpu => "利用率 %（60 秒）",
-            PerformanceResourceKind.Battery => "电量 %（60 秒）",
-            _ => "利用率 %（60 秒）",
+            PerformanceResourceKind.Cpu => $"利用率 %（{window} 秒）",
+            PerformanceResourceKind.Memory => $"内存使用量 %（{window} 秒）",
+            PerformanceResourceKind.Disk => $"活动时间 %（{window} 秒）",
+            PerformanceResourceKind.Network => $"吞吐量（{window} 秒）",
+            PerformanceResourceKind.Gpu => $"利用率 %（{window} 秒）",
+            PerformanceResourceKind.Battery => $"电量 %（{window} 秒）",
+            _ => $"利用率 %（{window} 秒）",
         };
 
-        var area = new Div { Class = "wt-chart-area", AriaLabel = resource.Title + " 60 秒图表" };
+        var area = new Div { Class = "wt-chart-area", AriaLabel = resource.Title + " " + window.ToString(CultureInfo.InvariantCulture) + " 秒图表" };
         int count = resource.SeriesA.Count;
         double max = Math.Max(1d, resource.ChartMax);
         for (int i = 0; i < count; i++)
@@ -456,9 +530,9 @@ public sealed class PerformancePage : Component
                 new Div
                 {
                     Class = "wt-chart-foot",
-                    Children = [new Text("-60 秒"), legend, new Text("现在")],
+                    Children = [new Text("-" + window.ToString(CultureInfo.InvariantCulture) + " 秒"), legend, new Text("现在")],
                 },
-                new Text("右键图表可复制当前值 / 60 秒数据或打开资源监视器") { Class = "wt-field-desc" },
+                new Text("右键图表可复制当前值 / 图表数据、切换 CPU 图形或打开资源监视器") { Class = "wt-field-desc" },
             ],
         };
         chartCard.OnPointerDown = e =>
@@ -467,7 +541,7 @@ public sealed class PerformancePage : Component
             {
                 e.PreventDefault();
                 e.StopPropagation();
-                model.OpenContextMenu(BuildChartMenu(model, resource, e.Position.X, e.Position.Y));
+                model.OpenContextMenu(BuildChartMenu(model, ui, resource, e.Position.X, e.Position.Y));
             }
         };
         return chartCard;
@@ -489,7 +563,7 @@ public sealed class PerformancePage : Component
         });
     }
 
-    private static ContextMenuModel BuildChartMenu(AppModel model, PerformanceResource resource, double x, double y)
+    private static ContextMenuModel BuildChartMenu(AppModel model, UiState ui, PerformanceResource resource, double x, double y)
     {
         var items = new List<ContextMenuItem>();
         if (resource.Kind == PerformanceResourceKind.Cpu)
@@ -498,18 +572,288 @@ public sealed class PerformancePage : Component
                 "图形更改为",
                 Children:
                 [
-                    new ContextMenuItem("总体利用率", Checked: true, Invoke: () => { }),
-                    new ContextMenuItem("逻辑处理器（0.2.0）", Disabled: true, DisabledReason: "0.2.0 开放"),
-                    new ContextMenuItem("NUMA 节点（0.2.0）", Disabled: true, DisabledReason: "0.2.0 开放"),
+                    new ContextMenuItem("总体利用率", Checked: ui.CpuChartMode == CpuChartMode.Overall, Invoke: () => model.SetCpuChartMode(CpuChartMode.Overall)),
+                    new ContextMenuItem("逻辑处理器", Checked: ui.CpuChartMode == CpuChartMode.Logical, Invoke: () => model.SetCpuChartMode(CpuChartMode.Logical)),
+                    new ContextMenuItem("NUMA 节点", Checked: ui.CpuChartMode == CpuChartMode.Numa, Invoke: () => model.SetCpuChartMode(CpuChartMode.Numa)),
                 ]));
             items.Add(new ContextMenuItem("显示内核时间（0.2.0）", Disabled: true, DisabledReason: "0.2.0 开放"));
             items.Add(new ContextMenuItem(string.Empty, IsSeparator: true));
         }
 
         items.Add(new ContextMenuItem("复制当前值", Invoke: () => _ = model.CopyTextAndToastAsync(resource.ValueText, "已复制当前值")));
-        items.Add(new ContextMenuItem("复制 60 秒数据", Invoke: () => _ = model.CopyTextAndToastAsync(BuildSeriesTsv(resource), "已复制 60 秒数据")));
+        items.Add(new ContextMenuItem("复制图表数据", Invoke: () => _ = model.CopyTextAndToastAsync(BuildSeriesTsv(resource), "已复制图表数据")));
         items.Add(new ContextMenuItem("打开资源监视器", Invoke: model.OpenResourceMonitor));
         return new ContextMenuModel(items, x, y, resource.Title);
+    }
+
+    private static Node BuildCpuLogicalCard(AppModel model, SnapshotView snapshot)
+    {
+        int window = Math.Clamp(model.Settings.Refresh.ChartWindowSeconds, 60, 300);
+        var card = new Div { Class = "wt-chart-card" };
+        card.Children.Add(new Text("逻辑处理器利用率（" + window.ToString(CultureInfo.InvariantCulture) + " 秒）") { Class = "wt-info-title" });
+        IReadOnlyList<CpuCoreSample> cores = snapshot.System.Cpu.Cores;
+        if (cores.Count == 0)
+        {
+            card.Children.Add(new Text("正在采样逻辑处理器利用率…") { Class = "wt-notice-box" });
+            return card;
+        }
+
+        var grid = new Div { Class = "wt-core-grid" };
+        for (int i = 0; i < cores.Count; i++)
+        {
+            CpuCoreSample core = cores[i];
+            IReadOnlyList<double?> series = Windowed(model.History.CpuCore(core.Index), window);
+            grid.Children.Add(new Div
+            {
+                Class = "wt-core-cell",
+                AriaLabel = "CPU " + core.Index.ToString(CultureInfo.InvariantCulture) + " " + MetricFormatter.FormatPercent(core.UtilizationPercent),
+                Children =
+                [
+                    new Div
+                    {
+                        Class = "wt-res-top",
+                        Children =
+                        [
+                            new Text("CPU " + core.Index.ToString(CultureInfo.InvariantCulture)) { Class = "wt-res-name" },
+                            new Text(MetricFormatter.FormatPercent(core.UtilizationPercent)) { Class = "wt-res-value" },
+                        ],
+                    },
+                    BuildSparkline(series),
+                ],
+            });
+        }
+
+        card.Children.Add(grid);
+        return card;
+    }
+
+    private static Node BuildCpuNumaCard(SnapshotView snapshot)
+    {
+        var card = new Div { Class = "wt-chart-card" };
+        card.Children.Add(new Text("NUMA 节点利用率") { Class = "wt-info-title" });
+        IReadOnlyList<CpuNumaNodeSample> nodes = snapshot.System.Cpu.NumaNodes;
+        if (nodes.Count == 0)
+        {
+            card.Children.Add(new Text("当前系统为单 NUMA 节点或未提供节点处理器掩码数据。") { Class = "wt-notice-box" });
+            return card;
+        }
+
+        var grid = new Div { Class = "wt-numa-grid" };
+        for (int i = 0; i < nodes.Count; i++)
+        {
+            CpuNumaNodeSample node = nodes[i];
+            double percent = Math.Clamp(node.UtilizationPercent, 0, 100);
+            grid.Children.Add(new Div
+            {
+                Class = "wt-core-cell",
+                AriaLabel = "NUMA 节点 " + node.NodeIndex.ToString(CultureInfo.InvariantCulture) + " " + MetricFormatter.FormatPercent(node.UtilizationPercent),
+                Children =
+                [
+                    new Div
+                    {
+                        Class = "wt-res-top",
+                        Children =
+                        [
+                            new Text("NUMA 节点 " + node.NodeIndex.ToString(CultureInfo.InvariantCulture)) { Class = "wt-res-name" },
+                            new Text(MetricFormatter.FormatPercent(node.UtilizationPercent)) { Class = "wt-res-value" },
+                        ],
+                    },
+                    new Div
+                    {
+                        Class = "wt-numa-bar",
+                        Children = [new Div { Class = "wt-numa-fill", Style = $"width:{percent.ToString("0.#", CultureInfo.InvariantCulture)}%;" }],
+                    },
+                ],
+            });
+        }
+
+        card.Children.Add(grid);
+        return card;
+    }
+
+    private static Node BuildMemoryCompositionBar(MemorySystemMetrics memory)
+    {
+        double? total = memory.TotalBytes.HasValue ? memory.TotalBytes.Value : null;
+        if (total is null or <= 0)
+        {
+            return new Div { Class = "wt-notice-box", Children = [new Text("内存总量不可用")] };
+        }
+
+        double used = memory.UsedBytes.HasValue ? memory.UsedBytes.Value : Math.Max(0, total.Value - (memory.AvailableBytes.HasValue ? memory.AvailableBytes.Value : 0));
+        double compressed = memory.CompressedBytes.HasValue ? Math.Min(memory.CompressedBytes.Value, used) : 0;
+        double available = memory.AvailableBytes.HasValue ? memory.AvailableBytes.Value : Math.Max(0, total.Value - used);
+        double reserved = memory.HardwareReservedBytes.HasValue ? memory.HardwareReservedBytes.Value : 0;
+        double scale = Math.Max(1, total.Value + reserved);
+        double usedOnly = Math.Max(0, used - compressed);
+        var bar = new Div { Class = "wt-mem-bar", AriaLabel = "内存组合条" };
+        AddMemorySegment(bar, usedOnly / scale * 100, "wt-mem-used");
+        AddMemorySegment(bar, compressed / scale * 100, "wt-mem-compressed");
+        AddMemorySegment(bar, available / scale * 100, "wt-mem-available");
+        AddMemorySegment(bar, reserved / scale * 100, "wt-mem-reserved");
+
+        return new Div
+        {
+            Class = "wt-chart-card",
+            Children =
+            [
+                new Div
+                {
+                    Class = "wt-legend",
+                    Children =
+                    [
+                        new Span("■ 使用中 " + MetricFormatter.FormatBytes(used)) { Class = "wt-legend-note" },
+                        new Span("■ 已压缩 " + MetricFormatter.FormatBytes(memory.CompressedBytes.HasValue ? memory.CompressedBytes.Value : null)) { Class = "wt-legend-note compressed" },
+                        new Span("■ 可用 " + MetricFormatter.FormatBytes(available)) { Class = "wt-legend-note available" },
+                        new Span("■ 硬件保留 " + MetricFormatter.FormatBytes(memory.HardwareReservedBytes.HasValue ? memory.HardwareReservedBytes.Value : null)) { Class = "wt-legend-note reserved" },
+                    ],
+                },
+                bar,
+            ],
+        };
+    }
+
+    private static void AddMemorySegment(Div bar, double percent, string cls)
+    {
+        if (percent <= 0)
+        {
+            return;
+        }
+
+        bar.Children.Add(new Div
+        {
+            Class = "wt-mem-seg " + cls,
+            Style = $"width:{Math.Clamp(percent, 0, 100).ToString("0.##", CultureInfo.InvariantCulture)}%;",
+        });
+    }
+
+    private static Node BuildDiskThroughputCard(AppModel model, SystemMetrics system, PerformanceResource current)
+    {
+        if (current.SourceIndex < 0 || current.SourceIndex >= system.Disks.Count)
+        {
+            return new Div();
+        }
+
+        DiskDeviceMetrics disk = system.Disks[current.SourceIndex];
+        int window = Math.Clamp(model.Settings.Refresh.ChartWindowSeconds, 60, 300);
+        IReadOnlyList<double?> read = Windowed(model.History.DiskRead(current.SourceIndex), window);
+        IReadOnlyList<double?> write = Windowed(model.History.DiskWrite(current.SourceIndex), window);
+        string value = MetricFormatter.FormatBytesPerSecond(disk.ReadBytesPerSecond.HasValue ? disk.ReadBytesPerSecond.Value : null)
+            + " / " + MetricFormatter.FormatBytesPerSecond(disk.WriteBytesPerSecond.HasValue ? disk.WriteBytesPerSecond.Value : null);
+        return BuildExtraChartCard(model, $"磁盘传输速率（{window} 秒，读取 / 写入）", value, read, write, "写入", current.Title);
+    }
+
+    private static Node BuildBatteryPowerCard(AppModel model, BatteryMetrics battery)
+    {
+        int window = Math.Clamp(model.Settings.Refresh.ChartWindowSeconds, 60, 300);
+        string value = battery.DischargePowerWatts.HasValue ? MetricFormatter.FormatWatts(battery.DischargePowerWatts.Value) : MetricFormatter.NotAvailable;
+        return BuildExtraChartCard(model, $"放电功率 W（{window} 秒，估算）", value, Windowed(model.History.BatteryPower, window), [], null, "电池");
+    }
+
+    private static Node BuildExtraChartCard(AppModel model, string title, string valueText, IReadOnlyList<double?> seriesA, IReadOnlyList<double?> seriesB, string? legendB, string resourceTitle)
+    {
+        int window = Math.Clamp(model.Settings.Refresh.ChartWindowSeconds, 60, 300);
+        double max = 1;
+        for (int i = 0; i < seriesA.Count; i++)
+        {
+            if (seriesA[i] is { } a && a > max)
+            {
+                max = a;
+            }
+        }
+
+        for (int i = 0; i < seriesB.Count; i++)
+        {
+            if (seriesB[i] is { } b && b > max)
+            {
+                max = b;
+            }
+        }
+
+        var area = new Div { Class = "wt-chart-area", AriaLabel = title };
+        int count = seriesA.Count;
+        for (int i = 0; i < count; i++)
+        {
+            var slot = new Div { Class = "wt-chart-slot" };
+            AddBar(slot, seriesA[i], max, second: false);
+            if (seriesB.Count > i)
+            {
+                AddBar(slot, seriesB[i], max, second: true);
+            }
+
+            area.Children.Add(slot);
+        }
+
+        var legend = new Div { Class = "wt-legend" };
+        if (!string.IsNullOrEmpty(legendB))
+        {
+            legend.Children.Add(new Span("■ 读取") { Class = "wt-legend-dot" });
+            legend.Children.Add(new Span("■ " + legendB) { Class = "wt-legend-dot second" });
+        }
+
+        var card = new Div
+        {
+            Class = "wt-chart-card",
+            Children =
+            [
+                new Div
+                {
+                    Class = "wt-chart-head",
+                    Children =
+                    [
+                        new Text(title),
+                        new Text(valueText) { Class = "wt-chart-value small" },
+                    ],
+                },
+                area,
+                new Div
+                {
+                    Class = "wt-chart-foot",
+                    Children = [new Text("-" + window.ToString(CultureInfo.InvariantCulture) + " 秒"), legend, new Text("现在")],
+                },
+            ],
+        };
+        card.OnPointerDown = e =>
+        {
+            if (e.Button == PointerButtons.Right)
+            {
+                e.PreventDefault();
+                e.StopPropagation();
+                model.OpenContextMenu(new ContextMenuModel(
+                    [
+                        new ContextMenuItem("复制当前值", Invoke: () => _ = model.CopyTextAndToastAsync(valueText, "已复制当前值")),
+                        new ContextMenuItem("复制图表数据", Invoke: () => _ = model.CopyTextAndToastAsync(BuildRawSeriesTsv(resourceTitle, seriesA, seriesB, legendB), "已复制图表数据")),
+                        new ContextMenuItem("打开资源监视器", Invoke: model.OpenResourceMonitor),
+                    ],
+                    e.Position.X,
+                    e.Position.Y,
+                    resourceTitle));
+            }
+        };
+        return card;
+    }
+
+    private static string BuildRawSeriesTsv(string title, IReadOnlyList<double?> seriesA, IReadOnlyList<double?> seriesB, string? seriesBLabel)
+    {
+        var builder = new StringBuilder("秒\t" + title);
+        if (seriesB.Count > 0)
+        {
+            builder.Append('\t').Append(string.IsNullOrEmpty(seriesBLabel) ? "系列2" : seriesBLabel);
+        }
+
+        builder.AppendLine();
+        for (int i = 0; i < seriesA.Count; i++)
+        {
+            builder.Append((i - seriesA.Count + 1).ToString(CultureInfo.InvariantCulture)).Append('\t')
+                .Append(seriesA[i] is { } a ? a.ToString("0.###", CultureInfo.InvariantCulture) : "N/A");
+            if (seriesB.Count > i)
+            {
+                builder.Append('\t').Append(seriesB[i] is { } b ? b.ToString("0.###", CultureInfo.InvariantCulture) : "N/A");
+            }
+
+            builder.AppendLine();
+        }
+
+        return builder.ToString();
     }
 
     private static string BuildSeriesTsv(PerformanceResource resource)

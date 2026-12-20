@@ -221,8 +221,9 @@ public sealed class AppSettings
             Refresh.ForegroundIntervalSeconds = 1;
         }
 
-        Refresh.ChartWindowSeconds = Refresh.ChartWindowSeconds is >= 10 and <= 600 ? Refresh.ChartWindowSeconds : 60;
+        Refresh.ChartWindowSeconds = Refresh.ChartWindowSeconds is 60 or 120 or 300 ? Refresh.ChartWindowSeconds : 60;
         Refresh.Paused = Refresh.Paused is 0 or 1 ? Refresh.Paused : 0;
+        Components.CloseToTray = Startup.CloseBehavior == CloseBehavior.MinimizeToTray;
         Components.WarningThresholdPercent = System.Math.Clamp(Components.WarningThresholdPercent, 60, 80);
         Components.CriticalThresholdPercent = System.Math.Clamp(Components.CriticalThresholdPercent, 80, 95);
         if (Components.CriticalThresholdPercent <= Components.WarningThresholdPercent)

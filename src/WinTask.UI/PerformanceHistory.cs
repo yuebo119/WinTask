@@ -4,7 +4,7 @@ using WinTask.Domain;
 
 namespace WinTask.UI;
 
-/// <summary>Fixed 60-sample ring of nullable values; gaps stay gaps (never interpolated).</summary>
+/// <summary>Fixed 300-sample ring of nullable values; gaps stay gaps (never interpolated).</summary>
 public sealed class NullableRing
 {
     private readonly double?[] _values;
@@ -78,14 +78,16 @@ public sealed class NullableRing
     }
 }
 
-/// <summary>Performance page chart series accumulated one sample per snapshot (60 s window at 1 s).</summary>
+/// <summary>Performance page chart series accumulated one sample per snapshot (up to 300 s at 1 s).</summary>
 public sealed class PerformanceHistory
 {
-    public const int Capacity = 60;
+    public const int Capacity = 300;
 
     private readonly NullableRing _cpu = new();
     private readonly NullableRing _memory = new();
+    private readonly Dictionary<int, NullableRing> _cpuCores = new();
     private readonly Dictionary<int, NullableRing> _disks = new();
+    private readonly Dictionary<int, (NullableRing Read, NullableRing Write)> _diskIo = new();
     private readonly Dictionary<int, NullableRing> _gpu = new();
     private readonly Dictionary<string, (NullableRing Send, NullableRing Receive)> _network = new(StringComparer.Ordinal);
     private readonly NullableRing _batteryCharge = new();
@@ -94,6 +96,12 @@ public sealed class PerformanceHistory
     public IReadOnlyList<double?> Cpu => _cpu.ToOrderedArray();
 
     public IReadOnlyList<double?> Memory => _memory.ToOrderedArray();
+
+    public IReadOnlyList<double?> CpuCore(int index) => GetOrCreate(_cpuCores, index).ToOrderedArray();
+
+    public IReadOnlyList<double?> DiskRead(int index) => GetDiskIo(index).Read.ToOrderedArray();
+
+    public IReadOnlyList<double?> DiskWrite(int index) => GetDiskIo(index).Write.ToOrderedArray();
 
     public IReadOnlyList<double?> BatteryCharge => _batteryCharge.ToOrderedArray();
 
@@ -121,11 +129,20 @@ public sealed class PerformanceHistory
         _cpu.Add(system.Cpu.TotalPercent.HasValue ? system.Cpu.TotalPercent.Value : null);
         _memory.Add(system.Memory.UsedPercent);
 
+        for (int i = 0; i < system.Cpu.Cores.Count; i++)
+        {
+            CpuCoreSample core = system.Cpu.Cores[i];
+            GetOrCreate(_cpuCores, core.Index).Add(core.UtilizationPercent);
+        }
+
         for (int i = 0; i < system.Disks.Count; i++)
         {
             NullableRing ring = GetOrCreate(_disks, i);
             DiskDeviceMetrics disk = system.Disks[i];
             ring.Add(disk.ActivityPercent.HasValue ? disk.ActivityPercent.Value : null);
+            (NullableRing read, NullableRing write) = GetDiskIo(i);
+            read.Add(disk.ReadBytesPerSecond.HasValue ? disk.ReadBytesPerSecond.Value : null);
+            write.Add(disk.WriteBytesPerSecond.HasValue ? disk.WriteBytesPerSecond.Value : null);
         }
 
         for (int i = 0; i < system.Gpus.Count; i++)
@@ -170,6 +187,17 @@ public sealed class PerformanceHistory
         }
 
         return ring;
+    }
+
+    private (NullableRing Read, NullableRing Write) GetDiskIo(int index)
+    {
+        if (!_diskIo.TryGetValue(index, out (NullableRing Read, NullableRing Write) rings))
+        {
+            rings = (new NullableRing(), new NullableRing());
+            _diskIo.Add(index, rings);
+        }
+
+        return rings;
     }
 
     private (NullableRing Send, NullableRing Receive) GetNetwork(string adapterKey)

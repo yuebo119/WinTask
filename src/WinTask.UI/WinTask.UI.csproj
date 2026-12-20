@@ -23,4 +23,10 @@
   <ItemGroup>
     <AwAUITailwindStylesheet Include="Styles/app.css" />
   </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\assets\branding\wintask-icon-128.png"
+                      Link="Assets\wintask-brand.png"
+                      LogicalName="WinTask.UI.brand-icon.png" />
+  </ItemGroup>
 </Project>

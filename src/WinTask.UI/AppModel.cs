@@ -18,6 +18,13 @@ public enum NoticeKind
     Error = 3,
 }
 
+public enum CpuChartMode
+{
+    Overall = 0,
+    Logical = 1,
+    Numa = 2,
+}
+
 public sealed record Notice(string Message, NoticeKind Kind, long Id);
 
 public sealed record SnapshotView(
@@ -138,6 +145,8 @@ public sealed record UiState
     public bool SmartHex { get; init; }
 
     public int PaletteIndex { get; init; }
+
+    public CpuChartMode CpuChartMode { get; init; } = CpuChartMode.Overall;
 }
 
 /// <summary>
@@ -149,6 +158,9 @@ public sealed class AppModel
     private readonly SemaphoreSlim _saveGate = new(1, 1);
     private long _noticeSequence;
     private ProcessKey? _detailHistoryKey;
+    private readonly HashSet<ProcessKey> _hoveredRows = [];
+    private Dictionary<string, int>? _frozenOrder;
+    private Dictionary<string, int>? _lastOrder;
 
     public AppModel(AppRuntime runtime, AppSettings settings)
     {
@@ -160,7 +172,7 @@ public sealed class AppModel
         ColumnConfig columns = ReadColumns(Settings.ProcessTable);
         var initial = new UiState
         {
-            Page = Settings.ProcessTable.SelectedPage is AppPage.Processes or AppPage.Performance ? Settings.ProcessTable.SelectedPage : AppPage.Processes,
+            Page = Settings.Startup.DefaultPage is AppPage.Performance ? AppPage.Performance : AppPage.Processes,
             ViewMode = Settings.ProcessTable.ViewMode,
             Sort = new ProcessSort(Settings.ProcessTable.SortKey, Settings.ProcessTable.SortDescending),
             IntervalSeconds = Settings.Refresh.ForegroundIntervalSeconds,
@@ -875,7 +887,7 @@ public sealed class AppModel
         await ExecuteCommandsAsync(pending, context).ConfigureAwait(false);
     }
 
-    public async Task RequestBatchCommandAsync(ProcessCommandKind kind, IReadOnlyList<ProcessRow> targets, ProcessPriorityLevel? priority = null)
+    public async Task RequestBatchCommandAsync(ProcessCommandKind kind, IReadOnlyList<ProcessRow> targets, ProcessPriorityLevel? priority = null, bool enableEfficiency = true)
     {
         if (targets.Count == 0)
         {
@@ -890,7 +902,7 @@ public sealed class AppModel
         for (int i = 0; i < targets.Count; i++)
         {
             ProcessRow target = targets[i];
-            ProcessCommand command = CreateCommand(kind, target, priority);
+            ProcessCommand command = CreateCommand(kind, target, priority, enableEfficiency);
             CommandPolicyDecision decision = CommandPolicy.Evaluate(command, target, context);
             if (!decision.IsAllowed)
             {
@@ -930,34 +942,7 @@ public sealed class AppModel
 
     public async Task RequestSetEfficiencyAsync(IReadOnlyList<ProcessRow> targets, bool enable)
     {
-        if (targets.Count == 0)
-        {
-            return;
-        }
-
-        var context = new CommandPolicyContext(Runtime.SelfPid, Runtime.IsElevated, targets.Count);
-        var pending = new List<PendingCommand>(targets.Count);
-        for (int i = 0; i < targets.Count; i++)
-        {
-            ProcessRow target = targets[i];
-            var command = new ProcessCommand
-            {
-                Kind = ProcessCommandKind.SetEfficiencyMode,
-                Target = target.Key,
-                TargetName = target.Name,
-                EnableEfficiencyMode = enable,
-            };
-            CommandPolicyDecision decision = CommandPolicy.Evaluate(command, target, context);
-            if (!decision.IsAllowed)
-            {
-                ShowToast(decision.DenyReason ?? "命令不可用", NoticeKind.Warning);
-                return;
-            }
-
-            pending.Add(new PendingCommand(command, target));
-        }
-
-        await ExecuteCommandsAsync(pending, context).ConfigureAwait(false);
+        await RequestBatchCommandAsync(ProcessCommandKind.SetEfficiencyMode, targets, enableEfficiency: enable).ConfigureAwait(false);
     }
 
     public async Task RequestSuspendResumeAsync(IReadOnlyList<ProcessRow> targets, bool suspend)
@@ -993,14 +978,14 @@ public sealed class AppModel
         }
     }
 
-    public static ProcessCommand CreateCommand(ProcessCommandKind kind, ProcessRow target, ProcessPriorityLevel? priority = null) => new()
+    public static ProcessCommand CreateCommand(ProcessCommandKind kind, ProcessRow target, ProcessPriorityLevel? priority = null, bool enableEfficiency = true) => new()
     {
         Kind = kind,
         Target = target.Key,
         TargetName = target.Name,
         TargetIsProtected = target.IsProtected,
         Priority = priority,
-        EnableEfficiencyMode = kind == ProcessCommandKind.SetEfficiencyMode,
+        EnableEfficiencyMode = enableEfficiency,
         IsFrozen = target.Flags.HasFlag(ProcessFlags.Frozen),
     };
 
@@ -1191,6 +1176,73 @@ public sealed class AppModel
             _ = EnsureHardwareAsync(forceRefresh: false);
         }
     }
+
+    public void SetCpuChartMode(CpuChartMode mode) => UpdateUi(s => s with { CpuChartMode = mode, ContextMenu = null });
+
+    /// <summary>
+    /// Builds the current flattened view. While a context menu is open or the pointer hovers a row,
+    /// the previous visible order is frozen (new rows append at the end) so rows do not jump under the pointer.
+    /// </summary>
+    public ProcessViewRow[] BuildViewRows()
+    {
+        SnapshotView snapshot = Snapshot.Value;
+        UiState ui = Ui.Value;
+        ProcessViewRow[] fresh = ProcessViewLogic.BuildView(snapshot.Rows, ui.Search, ui.Sort, ui.ViewMode, ui.CollapsedGroups, ui.CollapsedProcesses);
+        bool frozen = ui.ContextMenu is not null || ui.AppMenuOpen || ui.ClassicMenu is not null || _hoveredRows.Count > 0;
+        if (!frozen)
+        {
+            _frozenOrder = null;
+            _lastOrder = BuildOrderMap(fresh);
+            return fresh;
+        }
+
+        if (_frozenOrder is null)
+        {
+            _frozenOrder = _lastOrder ?? BuildOrderMap(fresh);
+        }
+
+        Dictionary<string, int> order = _frozenOrder;
+        ProcessViewRow[] result = new ProcessViewRow[fresh.Length];
+        Array.Copy(fresh, result, fresh.Length);
+        Array.Sort(result, (a, b) =>
+        {
+            int ia = order.TryGetValue(ViewOrderKey(a), out int va) ? va : int.MaxValue;
+            int ib = order.TryGetValue(ViewOrderKey(b), out int vb) ? vb : int.MaxValue;
+            return ia != ib ? ia.CompareTo(ib) : 0;
+        });
+        _lastOrder = BuildOrderMap(result);
+        return result;
+    }
+
+    public void RowHoverEnter(ProcessKey key)
+    {
+        if (_hoveredRows.Add(key) && _frozenOrder is null)
+        {
+            _frozenOrder = _lastOrder;
+        }
+    }
+
+    public void RowHoverLeave(ProcessKey key)
+    {
+        if (_hoveredRows.Remove(key) && _hoveredRows.Count == 0)
+        {
+            _frozenOrder = null;
+        }
+    }
+
+    private static Dictionary<string, int> BuildOrderMap(ProcessViewRow[] rows)
+    {
+        var map = new Dictionary<string, int>(rows.Length, StringComparer.Ordinal);
+        for (int i = 0; i < rows.Length; i++)
+        {
+            map[ViewOrderKey(rows[i])] = i;
+        }
+
+        return map;
+    }
+
+    private static string ViewOrderKey(ProcessViewRow row) =>
+        row.IsGroup ? "g|" + row.GroupKey : "r|" + row.Key.Pid.ToString(CultureInfo.InvariantCulture) + "|" + row.Key.CreationTime100ns.ToString(CultureInfo.InvariantCulture);
 
     public void SetSmartHex(bool hex) => UpdateUi(s => s with { SmartHex = hex });
 
