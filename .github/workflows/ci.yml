@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build-test:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 11
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 11.0.x
+
+      - name: Restore (locked)
+        run: dotnet restore WinTask.slnx --locked-mode
+
+      - name: Build
+        run: dotnet build WinTask.slnx -c Release --no-restore
+
+      - name: Format check
+        run: dotnet format WinTask.slnx --verify-no-changes --no-restore
+
+      - name: Unit and Headless tests
+        run: dotnet test WinTask.slnx -c Release --no-build --no-restore
+
+      - name: Dependency vulnerability audit
+        run: dotnet list WinTask.slnx package --vulnerable --include-transitive
+
+      - name: AOT smoke publish
+        run: dotnet publish tests/WinTask.AotSmoke -c Release -r win-x64 -p:PublishAot=true -o artifacts/aot-smoke
+
+      - name: AOT smoke run
+        run: .\artifacts\aot-smoke\WinTask.AotSmoke.exe
+
+      - name: Desktop NativeAOT publish
+        run: dotnet publish src/WinTask.Desktop -c Release -r win-x64 -p:PublishAot=true -o artifacts/publish/win-x64
+
+      - name: Performance smoke
+        run: dotnet run --project tests/WinTask.Performance -c Release --no-build -- --rows 1000 --iterations 10 --out artifacts/perf/ci.json
+
+      - name: Upload validation artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: phase0-artifacts
+          path: |
+            artifacts/aot-smoke/WinTask.AotSmoke.exe
+            artifacts/perf/ci.json
+          if-no-files-found: error

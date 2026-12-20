@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <RootNamespace>WinTask.UI</RootNamespace>
+    <IsAotCompatible>true</IsAotCompatible>
+    <IsTrimmable>true</IsTrimmable>
+    <AwAUIMarkupBuiltInNamespaces>none</AwAUIMarkupBuiltInNamespaces>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\WinTask.Domain\WinTask.Domain.csproj" />
+    <ProjectReference Include="..\WinTask.Engine\WinTask.Engine.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="AwAUI" />
+    <PackageReference Include="AwAUI.Markup" />
+    <PackageReference Include="AwAUI.Shadcn" />
+    <PackageReference Include="AwAUI.Tailwind" />
+    <PackageReference Include="AwAUI.Icons.Lucide" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <AwAUITailwindStylesheet Include="Styles/app.css" />
+  </ItemGroup>
+</Project>

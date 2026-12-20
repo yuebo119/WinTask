@@ -1,0 +1,21 @@
+<Solution>
+  <Configurations>
+    <BuildType Name="Debug" />
+    <BuildType Name="Release" />
+  </Configurations>
+  <Folder Name="/src/">
+    <Project Path="src/WinTask.Domain/WinTask.Domain.csproj" />
+    <Project Path="src/WinTask.Engine/WinTask.Engine.csproj" />
+    <Project Path="src/WinTask.Windows/WinTask.Windows.csproj" />
+    <Project Path="src/WinTask.Storage/WinTask.Storage.csproj" />
+    <Project Path="src/WinTask.UI/WinTask.UI.csproj" />
+    <Project Path="src/WinTask.Desktop/WinTask.Desktop.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/WinTask.Domain.Tests/WinTask.Domain.Tests.csproj" />
+    <Project Path="tests/WinTask.Engine.Tests/WinTask.Engine.Tests.csproj" />
+    <Project Path="tests/WinTask.UI.HeadlessTests/WinTask.UI.HeadlessTests.csproj" />
+    <Project Path="tests/WinTask.Performance/WinTask.Performance.csproj" />
+    <Project Path="tests/WinTask.AotSmoke/WinTask.AotSmoke.csproj" />
+  </Folder>
+</Solution>

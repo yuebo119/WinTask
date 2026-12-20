@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <RootNamespace>WinTask.Desktop</RootNamespace>
+    <AssemblyName>WinTask</AssemblyName>
+    <ApplicationIcon>..\..\assets\branding\wintask.ico</ApplicationIcon>
+    <InvariantGlobalization>false</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\WinTask.Domain\WinTask.Domain.csproj" />
+    <ProjectReference Include="..\WinTask.Engine\WinTask.Engine.csproj" />
+    <ProjectReference Include="..\WinTask.Windows\WinTask.Windows.csproj" />
+    <ProjectReference Include="..\WinTask.Storage\WinTask.Storage.csproj" />
+    <ProjectReference Include="..\WinTask.UI\WinTask.UI.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="AwAUI" />
+    <PackageReference Include="AwAUI.Desktop.Windows" />
+    <PackageReference Include="AwAUI.Shadcn" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\assets\branding\wintask-icon-256.png"
+                      Link="Assets\wintask-icon.png"
+                      LogicalName="WinTask.Desktop.wintask-icon.png" />
+  </ItemGroup>
+</Project>
