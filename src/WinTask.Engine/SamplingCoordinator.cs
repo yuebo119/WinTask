@@ -1,0 +1,319 @@
+using System;
+using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
+using WinTask.Domain;
+
+namespace WinTask.Engine;
+
+public static class SourceNames
+{
+    public const string NtSnapshot = "nt-snapshot";
+    public const string Gpu = "pdh-gpu";
+    public const string Disk = "disk";
+    public const string Network = "network";
+    public const string EtwNetwork = "etw-network";
+    public const string Battery = "battery";
+}
+
+public sealed record SamplingOptions
+{
+    public int ForegroundIntervalSeconds { get; init; } = 1;
+
+    public int BackgroundIntervalSeconds { get; init; } = 5;
+
+    public double SourceBudgetMs { get; init; } = 2000;
+
+    public int PoolCapacity { get; init; } = 8;
+}
+
+public sealed record SamplingSources(
+    IProcessSnapshotSource ProcessSnapshot,
+    IGpuSource? Gpu = null,
+    IDiskSource? Disk = null,
+    INetworkSource? Network = null,
+    IPerProcessNetworkSource? PerProcessNetwork = null,
+    IBatterySource? Battery = null);
+
+/// <summary>
+/// Owns the dedicated sampling cadence (foreground 1 s / background 5 s), per-source budgets,
+/// health/backoff and immutable snapshot publication. Never blocks UI or history threads.
+/// </summary>
+public sealed class SamplingCoordinator : IDisposable
+{
+    private const int MaxIntervalSeconds = 60;
+    private readonly SamplingSources _sources;
+    private readonly SnapshotStore _store;
+    private readonly TimeProvider _timeProvider;
+    private readonly SamplingOptions _options;
+    private readonly SourceHealthTracker _health;
+    private readonly ProcessMetricsTracker _tracker;
+    private readonly PerformanceMeters _meters;
+    private readonly ProcessMetadataService? _metadata;
+    private readonly SnapshotPool _pool;
+    private readonly SemaphoreSlim _gate = new(1, 1);
+
+    private int _foregroundIntervalSeconds;
+    private int _backgroundIntervalSeconds;
+    private int _paused;
+    private int _foreground = 1;
+    private long _sequence;
+    private long _lastSuccessTimestamp;
+    private bool _disposed;
+
+    public SamplingCoordinator(
+        SamplingSources sources,
+        SnapshotStore store,
+        TimeProvider? timeProvider = null,
+        SamplingOptions? options = null,
+        SourceHealthTracker? health = null,
+        ProcessMetricsTracker? tracker = null,
+        PerformanceMeters? meters = null,
+        ProcessMetadataService? metadata = null)
+    {
+        ArgumentNullException.ThrowIfNull(sources);
+        ArgumentNullException.ThrowIfNull(store);
+        _sources = sources;
+        _store = store;
+        _timeProvider = timeProvider ?? TimeProvider.System;
+        _options = options ?? new SamplingOptions();
+        _health = health ?? new SourceHealthTracker();
+        _tracker = tracker ?? new ProcessMetricsTracker();
+        _meters = meters ?? new PerformanceMeters();
+        _metadata = metadata;
+        _pool = new SnapshotPool(_options.PoolCapacity);
+        _foregroundIntervalSeconds = ClampInterval(_options.ForegroundIntervalSeconds);
+        _backgroundIntervalSeconds = ClampInterval(_options.BackgroundIntervalSeconds);
+    }
+
+    public int ForegroundIntervalSeconds => Volatile.Read(ref _foregroundIntervalSeconds);
+
+    public int BackgroundIntervalSeconds => Volatile.Read(ref _backgroundIntervalSeconds);
+
+    public int IntervalSeconds => Volatile.Read(ref _foreground) == 1
+        ? Volatile.Read(ref _foregroundIntervalSeconds)
+        : Volatile.Read(ref _backgroundIntervalSeconds);
+
+    public bool IsPaused => Volatile.Read(ref _paused) == 1;
+
+    public bool IsForeground => Volatile.Read(ref _foreground) == 1;
+
+    public PerformanceMeters Meters => _meters;
+
+    public SnapshotPool Pool => _pool;
+
+    public SourceHealthTracker Health => _health;
+
+    public void SetPaused(bool paused) => Volatile.Write(ref _paused, paused ? 1 : 0);
+
+    public void SetForeground(bool foreground) => Volatile.Write(ref _foreground, foreground ? 1 : 0);
+
+    public void SetForegroundInterval(int seconds) =>
+        Volatile.Write(ref _foregroundIntervalSeconds, ClampInterval(seconds));
+
+    public void SetBackgroundInterval(int seconds) =>
+        Volatile.Write(ref _backgroundIntervalSeconds, ClampInterval(seconds));
+
+    public IReadOnlyList<SourceHealth> GetSourceHealth() => _health.SnapshotAll();
+
+    /// <summary>Sampling loop: sample once, wait for the current interval, repeat.</summary>
+    public async Task RunAsync(CancellationToken cancellationToken)
+    {
+        while (!cancellationToken.IsCancellationRequested)
+        {
+            if (!IsPaused)
+            {
+                try
+                {
+                    await SampleOnceAsync(cancellationToken).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    break;
+                }
+            }
+
+            try
+            {
+                await Task.Delay(TimeSpan.FromSeconds(IntervalSeconds), _timeProvider, cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                break;
+            }
+        }
+    }
+
+    /// <summary>Forces one full sampling cycle (also used by tests and manual refresh).</summary>
+    public async Task<bool> SampleOnceAsync(CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            long startTimestamp = _timeProvider.GetTimestamp();
+            long nowUnixMs = _timeProvider.GetUtcNow().ToUnixTimeMilliseconds();
+            long nowMonotonicMs = (long)(startTimestamp / (double)_timeProvider.TimestampFrequency * 1000d);
+
+            Task<SourceRead<RawProcessBatch>> processTask = ReadAsync(
+                SourceNames.NtSnapshot, _sources.ProcessSnapshot.ReadAsync, nowUnixMs, cancellationToken);
+            Task<SourceRead<GpuBatch>> gpuTask = _sources.Gpu is null
+                ? Task.FromResult(new SourceRead<GpuBatch>(null, false))
+                : ReadAsync(SourceNames.Gpu, _sources.Gpu.ReadAsync, nowUnixMs, cancellationToken);
+            Task<SourceRead<IReadOnlyList<DiskDeviceMetrics>>> diskTask = _sources.Disk is null
+                ? Task.FromResult(new SourceRead<IReadOnlyList<DiskDeviceMetrics>>(null, false))
+                : ReadAsync(SourceNames.Disk, _sources.Disk.ReadAsync, nowUnixMs, cancellationToken);
+            Task<SourceRead<IReadOnlyList<NetworkAdapterMetrics>>> networkTask = _sources.Network is null
+                ? Task.FromResult(new SourceRead<IReadOnlyList<NetworkAdapterMetrics>>(null, false))
+                : ReadAsync(SourceNames.Network, _sources.Network.ReadAsync, nowUnixMs, cancellationToken);
+            Task<SourceRead<PerProcessNetworkBatch>> etwTask = _sources.PerProcessNetwork is null
+                ? Task.FromResult(new SourceRead<PerProcessNetworkBatch>(null, false))
+                : ReadAsync(SourceNames.EtwNetwork, _sources.PerProcessNetwork.ReadAsync, nowUnixMs, cancellationToken);
+            Task<SourceRead<BatteryMetrics>> batteryTask = _sources.Battery is null
+                ? Task.FromResult(new SourceRead<BatteryMetrics>(null, false))
+                : ReadAsync(SourceNames.Battery, _sources.Battery.ReadAsync, nowUnixMs, cancellationToken);
+
+            await Task.WhenAll(processTask, gpuTask, diskTask, networkTask, etwTask, batteryTask).ConfigureAwait(false);
+
+            SourceRead<RawProcessBatch> process = await processTask.ConfigureAwait(false);
+            if (!process.Success || process.Value is null)
+            {
+                // Keep the last published snapshot (UI marks it stale based on timestamp); rebuild baseline on recovery.
+                _tracker.ResetBaseline();
+                _lastSuccessTimestamp = 0;
+                _meters.SnapshotMs.Add(ElapsedMs(startTimestamp));
+                return false;
+            }
+
+            RawProcessBatch batch = process.Value;
+            GpuBatch? gpu = (await gpuTask.ConfigureAwait(false)).Value;
+            IReadOnlyList<DiskDeviceMetrics>? disks = (await diskTask.ConfigureAwait(false)).Value;
+            IReadOnlyList<NetworkAdapterMetrics>? adapters = (await networkTask.ConfigureAwait(false)).Value;
+            PerProcessNetworkBatch? network = (await etwTask.ConfigureAwait(false)).Value;
+            BatteryMetrics? battery = (await batteryTask.ConfigureAwait(false)).Value;
+
+            double deltaSeconds = 0;
+            if (_lastSuccessTimestamp != 0)
+            {
+                double elapsed = _timeProvider.GetElapsedTime(_lastSuccessTimestamp, startTimestamp).TotalSeconds;
+                double maxGap = Math.Max(10d, 4d * IntervalSeconds);
+                deltaSeconds = elapsed > 0 && elapsed <= maxGap ? elapsed : 0;
+            }
+
+            ProcessRow[] rows = _tracker.BuildRows(batch, gpu, network, _metadata?.Snapshot(), deltaSeconds);
+            _lastSuccessTimestamp = startTimestamp;
+
+            CpuSystemMetrics cpu = batch.Cpu with
+            {
+                ProcessCount = rows.Length,
+                ThreadCount = SumThreads(rows),
+                HandleCount = SumHandles(rows),
+            };
+
+            var system = new SystemMetrics
+            {
+                Cpu = cpu,
+                Memory = batch.Memory,
+                Disks = disks ?? Array.Empty<DiskDeviceMetrics>(),
+                NetworkAdapters = adapters ?? Array.Empty<NetworkAdapterMetrics>(),
+                Gpus = gpu?.Adapters ?? Array.Empty<GpuAdapterMetrics>(),
+                Npu = gpu?.Npu ?? NpuMetrics.Unavailable,
+                Battery = battery ?? BatteryMetrics.Unavailable,
+            };
+
+            long sequence = Interlocked.Increment(ref _sequence);
+            ProcessSnapshot snapshot = _pool.Rent(sequence, nowUnixMs, nowMonotonicMs, Math.Max(rows.Length, 64));
+            snapshot.ReplaceRows(rows, rows.Length);
+            snapshot.System = system;
+            snapshot.Sources = _health.SnapshotAll();
+            _store.Publish(snapshot);
+            _meters.SnapshotMs.Add(ElapsedMs(startTimestamp));
+            return true;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        _gate.Dispose();
+    }
+
+    private async Task<SourceRead<T>> ReadAsync<T>(
+        string sourceName,
+        Func<CancellationToken, ValueTask<Result<T>>> read,
+        long nowUnixMs,
+        CancellationToken cancellationToken)
+    {
+        if (!_health.ShouldAttempt(sourceName, nowUnixMs))
+        {
+            return new SourceRead<T>(default, false);
+        }
+
+        using var timeoutCts = new CancellationTokenSource(TimeSpan.FromMilliseconds(_options.SourceBudgetMs), _timeProvider);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutCts.Token);
+        long sourceStart = _timeProvider.GetTimestamp();
+        try
+        {
+            Result<T> result = await read(linked.Token).ConfigureAwait(false);
+            _meters.SourceMs.Add(ElapsedMs(sourceStart));
+            if (result.IsSuccess)
+            {
+                _health.RecordSuccess(sourceName, nowUnixMs);
+                return new SourceRead<T>(result.Value, true);
+            }
+
+            _health.RecordFailure(sourceName, nowUnixMs, result.Error?.Message);
+            return new SourceRead<T>(default, false);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            _meters.SourceMs.Add(ElapsedMs(sourceStart));
+            _health.RecordFailure(sourceName, nowUnixMs, "timeout");
+            return new SourceRead<T>(default, false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _meters.SourceMs.Add(ElapsedMs(sourceStart));
+            _health.RecordFailure(sourceName, nowUnixMs, ex.GetType().Name);
+            return new SourceRead<T>(default, false);
+        }
+    }
+
+    private double ElapsedMs(long startTimestamp) =>
+        _timeProvider.GetElapsedTime(startTimestamp).TotalMilliseconds;
+
+    private static int SumThreads(ProcessRow[] rows)
+    {
+        int sum = 0;
+        for (int i = 0; i < rows.Length; i++)
+        {
+            sum += rows[i].ThreadCount;
+        }
+
+        return sum;
+    }
+
+    private static int SumHandles(ProcessRow[] rows)
+    {
+        int sum = 0;
+        for (int i = 0; i < rows.Length; i++)
+        {
+            sum += rows[i].HandleCount;
+        }
+
+        return sum;
+    }
+
+    private static int ClampInterval(int seconds) => Math.Clamp(seconds, 1, MaxIntervalSeconds);
+
+    private readonly record struct SourceRead<T>(T? Value, bool Success);
+}
