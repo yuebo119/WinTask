@@ -1,0 +1,22 @@
+<Project>
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+    <AwAuiVersion>0.2.26</AwAuiVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- AwAUI: locked stable baseline (ADR-0001). Do not float to preview without a new ADR. -->
+    <PackageVersion Include="AwAUI" Version="$(AwAuiVersion)" />
+    <PackageVersion Include="AwAUI.Desktop.Windows" Version="$(AwAuiVersion)" />
+    <PackageVersion Include="AwAUI.Markup" Version="$(AwAuiVersion)" />
+    <PackageVersion Include="AwAUI.Shadcn" Version="$(AwAuiVersion)" />
+    <PackageVersion Include="AwAUI.Tailwind" Version="$(AwAuiVersion)" />
+    <PackageVersion Include="AwAUI.Icons.Lucide" Version="$(AwAuiVersion)" />
+    <PackageVersion Include="AwAUI.Headless" Version="$(AwAuiVersion)" />
+
+    <!-- Test stack -->
+    <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
+    <PackageVersion Include="xunit" Version="2.9.3" />
+    <PackageVersion Include="xunit.runner.visualstudio" Version="4.0.2" />
+  </ItemGroup>
+</Project>

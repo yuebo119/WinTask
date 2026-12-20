@@ -1,0 +1,258 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using AwAUI;
+using AwAUI.Text.Testing;
+using AwAUI.UI;
+using WinTask.Domain;
+using WinTask.Engine;
+using WinTask.UI;
+
+namespace WinTask.Performance;
+
+internal static class Program
+{
+    private static int Main(string[] args)
+    {
+        int rowCount = ParseInt(args, "--rows", 1000);
+        int iterations = ParseInt(args, "--iterations", 30);
+        string? outPath = ParseString(args, "--out");
+
+        ProcessRow[] data = ProcessRowFactory.CreateSynthetic(rowCount);
+        var sortMetrics = MeasureSort(data, iterations);
+        var tableMetrics = MeasureTable(data, iterations);
+
+        var report = new Phase0Report(
+            DateTimeOffset.UtcNow,
+            rowCount,
+            iterations,
+            Environment.ProcessorCount,
+            Environment.Version.ToString(),
+            sortMetrics,
+            tableMetrics);
+
+        string json = JsonSerializer.Serialize(report, Phase0JsonContext.Default.Phase0Report);
+        if (!string.IsNullOrWhiteSpace(outPath))
+        {
+            string? directory = Path.GetDirectoryName(Path.GetFullPath(outPath));
+            if (!string.IsNullOrEmpty(directory))
+            {
+                Directory.CreateDirectory(directory);
+            }
+
+            File.WriteAllText(outPath, json);
+        }
+
+        Console.WriteLine(json);
+        return 0;
+    }
+
+    private static SortMetrics MeasureSort(ProcessRow[] data, int iterations)
+    {
+        for (int i = 0; i < 5; i++)
+        {
+            Consume(ProcessViewLogic.FilterAndSort(data, null, ProcessSort.Default));
+        }
+
+        var samples = new List<double>(iterations);
+        var sw = new Stopwatch();
+        for (int i = 0; i < iterations; i++)
+        {
+            var sort = new ProcessSort((ProcessColumnKey)(i % 8), Descending: i % 2 == 0);
+            sw.Restart();
+            ProcessRow[] result = ProcessViewLogic.FilterAndSort(data, null, sort);
+            sw.Stop();
+            Consume(result);
+            samples.Add(sw.Elapsed.TotalMilliseconds);
+        }
+
+        return new SortMetrics(samples.Average(), P95(samples), samples.Max());
+    }
+
+    private static TableMetrics MeasureTable(ProcessRow[] data, int iterations)
+    {
+        var pipeline = new RenderPipeline(new TestTextEngine());
+        pipeline.SetViewport(new Size(1240, 800), 1f);
+        var root = new UIRoot { Pipeline = pipeline };
+        var table = new ProcessTable { Rows = data };
+        var sw = new Stopwatch();
+
+        sw.Restart();
+        root.Mount(table);
+        for (int i = 0; i < 8 && root.NeedsFrame; i++)
+        {
+            root.RunFrame();
+        }
+
+        sw.Stop();
+        double mountMs = sw.Elapsed.TotalMilliseconds;
+
+        int initialItems = CountItems(root.RootElement);
+        double extentHeight = FindExtent(root.RootElement)?.GetBoundingClientRect().Height ?? 0;
+
+        var jumpSamples = new List<double>(iterations);
+        int maxItems = initialItems;
+        for (int i = 1; i <= iterations; i++)
+        {
+            double maxOffset = table.ScrollController.MaxOffset.Y;
+            table.ScrollController.JumpTo(0, maxOffset * i / iterations);
+            sw.Restart();
+            root.RunFrame();
+            sw.Stop();
+            jumpSamples.Add(sw.Elapsed.TotalMilliseconds);
+            maxItems = Math.Max(maxItems, CountItems(root.RootElement));
+        }
+
+        bool lastRowRealized = HasItemPosition(root.RootElement, data.Length);
+
+        table.ScrollController.JumpTo(0, 0);
+        root.RunFrame();
+        var smoothSamples = new List<double>(iterations);
+        double smoothMax = table.ScrollController.MaxOffset.Y;
+        for (int i = 1; i <= iterations; i++)
+        {
+            table.ScrollController.JumpTo(0, Math.Min(smoothMax, i * 96d));
+            sw.Restart();
+            root.RunFrame();
+            sw.Stop();
+            smoothSamples.Add(sw.Elapsed.TotalMilliseconds);
+        }
+
+        return new TableMetrics(
+            mountMs,
+            P95(jumpSamples),
+            jumpSamples.Max(),
+            P95(smoothSamples),
+            smoothSamples.Max(),
+            initialItems,
+            maxItems,
+            extentHeight,
+            lastRowRealized);
+    }
+
+    private static int CountItems(Element root)
+    {
+        int count = 0;
+        var stack = new Stack<Element>();
+        stack.Push(root);
+        while (stack.Count > 0)
+        {
+            Element e = stack.Pop();
+            if (e.GetAttribute("part") == "item")
+            {
+                count++;
+            }
+
+            for (int i = e.Children.Count - 1; i >= 0; i--)
+            {
+                stack.Push(e.Children[i]);
+            }
+        }
+
+        return count;
+    }
+
+    private static Element? FindExtent(Element root)
+    {
+        var stack = new Stack<Element>();
+        stack.Push(root);
+        while (stack.Count > 0)
+        {
+            Element e = stack.Pop();
+            if (e.GetAttribute("part") == "extent")
+            {
+                return e;
+            }
+
+            for (int i = e.Children.Count - 1; i >= 0; i--)
+            {
+                stack.Push(e.Children[i]);
+            }
+        }
+
+        return null;
+    }
+
+    private static bool HasItemPosition(Element root, int position)
+    {
+        string expected = position.ToString(CultureInfo.InvariantCulture);
+        var stack = new Stack<Element>();
+        stack.Push(root);
+        while (stack.Count > 0)
+        {
+            Element e = stack.Pop();
+            if (e.GetAttribute("part") == "item" && e.GetAttribute("aria-posinset") == expected)
+            {
+                return true;
+            }
+
+            for (int i = e.Children.Count - 1; i >= 0; i--)
+            {
+                stack.Push(e.Children[i]);
+            }
+        }
+
+        return false;
+    }
+
+    private static void Consume(ProcessRow[] rows)
+    {
+        if (rows.Length > 0 && rows[0].Name.Length < 0)
+        {
+            Console.WriteLine(rows[0].Name);
+        }
+    }
+
+    private static double P95(IReadOnlyList<double> values)
+    {
+        double[] sorted = values.OrderBy(v => v).ToArray();
+        int index = (int)Math.Ceiling(sorted.Length * 0.95) - 1;
+        return sorted[Math.Clamp(index, 0, sorted.Length - 1)];
+    }
+
+    private static int ParseInt(string[] args, string name, int fallback)
+    {
+        string? value = ParseString(args, name);
+        return value is not null && int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsed) && parsed > 0
+            ? parsed
+            : fallback;
+    }
+
+    private static string? ParseString(string[] args, string name)
+    {
+        int index = Array.IndexOf(args, name);
+        return index >= 0 && index + 1 < args.Length ? args[index + 1] : null;
+    }
+}
+
+internal sealed record SortMetrics(double AverageMs, double P95Ms, double MaxMs);
+
+internal sealed record TableMetrics(
+    double MountMs,
+    double JumpFrameP95Ms,
+    double JumpFrameMaxMs,
+    double SmoothFrameP95Ms,
+    double SmoothFrameMaxMs,
+    int InitialRealizedRows,
+    int MaxRealizedRows,
+    double ExtentHeight,
+    bool LastRowRealized);
+
+internal sealed record Phase0Report(
+    DateTimeOffset Timestamp,
+    int RowCount,
+    int Iterations,
+    int LogicalProcessors,
+    string RuntimeVersion,
+    SortMetrics Sort,
+    TableMetrics Table);
+
+[JsonSerializable(typeof(Phase0Report))]
+internal sealed partial class Phase0JsonContext : JsonSerializerContext
+{
+}
