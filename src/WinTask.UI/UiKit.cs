@@ -1,5 +1,6 @@
 using System;
 using System.Globalization;
+using System.IO;
 using AwAUI.UI;
 using WinTask.Domain;
 
@@ -8,6 +9,57 @@ namespace WinTask.UI;
 /// <summary>Small DOM-like helpers shared by the WinTask UI components.</summary>
 internal static class UiKit
 {
+    private static byte[]? s_brandIconBytes;
+    private static bool s_brandIconLoaded;
+
+    public static Node BrandIcon(float size, string extraClass = "")
+    {
+        byte[]? bytes = LoadBrandIcon();
+        if (bytes is null)
+        {
+            return new Div
+            {
+                Class = "wt-brand-logo" + (string.IsNullOrEmpty(extraClass) ? string.Empty : " " + extraClass),
+                Children = [new Text("W")],
+            };
+        }
+
+        return new Image
+        {
+            Source = ImageSource.FromBytes(bytes, "wintask-brand"),
+            Alt = "WinTask 图标",
+            Width = size,
+            Height = size,
+            Class = string.IsNullOrEmpty(extraClass) ? "wt-brand-img" : "wt-brand-img " + extraClass,
+        };
+    }
+
+    private static byte[]? LoadBrandIcon()
+    {
+        if (s_brandIconLoaded)
+        {
+            return s_brandIconBytes;
+        }
+
+        s_brandIconLoaded = true;
+        try
+        {
+            using Stream? stream = typeof(UiKit).Assembly.GetManifestResourceStream("WinTask.UI.brand-icon.png");
+            if (stream is not null)
+            {
+                using var buffer = new MemoryStream();
+                stream.CopyTo(buffer);
+                s_brandIconBytes = buffer.ToArray();
+            }
+        }
+        catch (IOException)
+        {
+            s_brandIconBytes = null;
+        }
+
+        return s_brandIconBytes;
+    }
+
     public static Div Button(string label, Action onClick, string extraClass = "", string? ariaLabel = null, bool disabled = false, string? tooltip = null)
     {
         var button = new Div

@@ -240,7 +240,7 @@ public sealed class ShellPage : Component
             },
             Children =
             [
-                new Div { Class = "wt-brand-logo", Children = [new Text("W")] },
+                UiKit.BrandIcon(22),
                 new Text("WinTask") { Class = "wt-brand-name" },
                 new Span(model.Runtime.Version) { Class = "wt-version-pill" },
             ],
@@ -661,7 +661,22 @@ public sealed class ShellPage : Component
         if (alt && e.Key is "f" or "F" or "o" or "O" or "v" or "V" or "h" or "H")
         {
             e.PreventDefault();
-            model.ToggleAppMenu();
+            if (model.Settings.Appearance.ShowClassicMenuBar)
+            {
+                string key = e.Key.ToLowerInvariant();
+                model.OpenClassicMenu(key switch
+                {
+                    "f" => "file",
+                    "o" => "options",
+                    "v" => "view",
+                    _ => "help",
+                });
+            }
+            else
+            {
+                model.ToggleAppMenu();
+            }
+
             return;
         }
 
@@ -719,13 +734,12 @@ public sealed class ShellPage : Component
             return;
         }
 
-        if ((e.Key == " " || e.Key == "Space") && ui.Selected.Count == 0)
+        if (e.Key == " " || e.Key == "Space")
         {
             e.PreventDefault();
             model.TogglePause();
             return;
         }
-
         if (e.Key is "ArrowDown" or "ArrowUp" or "PageDown" or "PageUp" or "Home" or "End")
         {
             e.PreventDefault();
@@ -777,12 +791,7 @@ public sealed class ShellPage : Component
         }
     }
 
-    private static ProcessViewRow[] ComputeViewRows(AppModel model)
-    {
-        SnapshotView snapshot = model.Snapshot.Peek();
-        UiState ui = model.Ui.Peek();
-        return ProcessViewLogic.BuildView(snapshot.Rows, ui.Search, ui.Sort, ui.ViewMode, ui.CollapsedGroups, ui.CollapsedProcesses);
-    }
+    private static ProcessViewRow[] ComputeViewRows(AppModel model) => model.BuildViewRows();
 
     private static List<ProcessRow> SelectedRows(AppModel model, HashSet<ProcessKey> selected)
     {
@@ -815,7 +824,7 @@ public sealed class ShellPage : Component
 
     private static void MoveSelection(AppModel model, UiState ui, string key)
     {
-        ProcessViewRow[] viewRows = ProcessViewLogic.BuildView(model.Snapshot.Peek().Rows, ui.Search, ui.Sort, ui.ViewMode, ui.CollapsedGroups, ui.CollapsedProcesses);
+        ProcessViewRow[] viewRows = model.BuildViewRows();
         var rows = new List<ProcessViewRow>(viewRows.Length);
         for (int i = 0; i < viewRows.Length; i++)
         {

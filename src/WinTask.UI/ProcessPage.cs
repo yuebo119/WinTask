@@ -25,7 +25,7 @@ public sealed class ProcessPage : Component
         SnapshotView snapshot = model.Snapshot.Value;
         UiState ui = model.Ui.Value;
         ProcessRow[] rows = snapshot.Rows;
-        ProcessViewRow[] viewRows = ProcessViewLogic.BuildView(rows, ui.Search, ui.Sort, ui.ViewMode, ui.CollapsedGroups, ui.CollapsedProcesses);
+        ProcessViewRow[] viewRows = model.BuildViewRows();
         List<ProcessColumnKey> columns = model.VisibleColumns();
         int rowHeight = model.Settings.Appearance.Density == RowDensity.Compact ? 28 : 32;
         double totalMemory = snapshot.System.Memory.TotalBytes.HasValue ? snapshot.System.Memory.TotalBytes.Value : 0d;
@@ -210,6 +210,35 @@ public sealed class ProcessPage : Component
         bar.Children.Add(UiKit.Button("结束任务", () => _ = model.RequestBatchCommandAsync(ProcessCommandKind.EndProcess, selectedRows), "danger-soft small"));
         bar.Children.Add(UiKit.Button("效率模式", () => _ = model.RequestSetEfficiencyAsync(selectedRows, true), "ghost small"));
         bar.Children.Add(UiKit.Button(anySuspended ? "恢复" : "暂停", () => _ = model.RequestSuspendResumeAsync(selectedRows, !anySuspended), "ghost small"));
+        var priorityButton = new Div
+        {
+            Class = "wt-btn ghost small",
+            Role = Role.Button,
+            TabIndex = 0,
+            AriaLabel = "设置优先级",
+            Children = [new Text("优先级 ▾")],
+        };
+        priorityButton.OnClick = e =>
+        {
+            e.StopPropagation();
+            var items = new List<ContextMenuItem>();
+            foreach (ProcessPriorityLevel priority in new[]
+                     {
+                         ProcessPriorityLevel.Realtime, ProcessPriorityLevel.High, ProcessPriorityLevel.AboveNormal,
+                         ProcessPriorityLevel.Normal, ProcessPriorityLevel.BelowNormal, ProcessPriorityLevel.Idle,
+                     })
+            {
+                ProcessPriorityLevel captured = priority;
+                items.Add(new ContextMenuItem(
+                    PriorityName(captured),
+                    Disabled: selectedRows.Count > 0 && selectedRows.TrueForAll(r => ProcessProtectionPolicy.IsHardProtected(r, model.Runtime.SelfPid)),
+                    DisabledReason: "所选进程均受保护",
+                    Invoke: () => _ = model.RequestBatchCommandAsync(ProcessCommandKind.SetPriority, selectedRows, captured)));
+            }
+
+            model.OpenContextMenu(new ContextMenuModel(items, e.Position.X, e.Position.Y, "设置优先级"));
+        };
+        bar.Children.Add(priorityButton);
         bar.Children.Add(UiKit.Button("复制", () => _ = model.CopySelectedAsync(viewRows), "ghost small"));
         bar.Children.Add(UiKit.Button("取消选择", model.ClearSelection, "ghost small"));
         return bar;

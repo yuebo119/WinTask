@@ -76,23 +76,25 @@ public sealed class ProcessTable : Component
             {
                 ItemsSource = Rows,
                 ItemHeight = RowHeight,
-                Overscan = 4,
+                Overscan = 2,
                 ItemTemplate = BuildRow,
                 ScrollController = ScrollController,
                 Style = "height:100%;width:100%;",
             };
         }
 
-        return new Div
+        var table = new Div
         {
             Class = "wt-pt",
             Style = style,
+            Role = Role.Grid,
             AriaLabel = "进程表",
             Children =
             [
                 new Div
                 {
                     Class = "wt-pt-hscroll",
+                    OnScroll = OnHorizontalScroll,
                     OnPointerDownCapture = e =>
                     {
                         if (Model is not null && Model.Ui.Peek().ContextMenu is not null)
@@ -119,6 +121,26 @@ public sealed class ProcessTable : Component
                 },
             ],
         };
+        table.Attributes["aria-rowcount"] = (Rows.Length + 1).ToString(CultureInfo.InvariantCulture);
+        table.Attributes["aria-colcount"] = Columns.Count.ToString(CultureInfo.InvariantCulture);
+        return table;
+    }
+
+    private static void OnHorizontalScroll(ScrollEvent e)
+    {
+        // The name column stays frozen by translating it with the horizontal scroll offset.
+        // Updating CSS variables on the scroll container keeps the per-frame path to one style write
+        // instead of sticky layout on every realized name cell; the opaque background is only needed
+        // once the column actually overlaps scrolled cells.
+        double x = Math.Max(0, e.Offset.X);
+        Element? target = e.CurrentTarget;
+        if (target is null)
+        {
+            return;
+        }
+
+        target.SetStyleOverride("--wt-pt-scrollx", x.ToString("0.##", CultureInfo.InvariantCulture) + "px");
+        target.SetStyleOverride("--wt-pt-name-bg", x > 0.5 ? "var(--wt-bg)" : null);
     }
 
     protected override bool PropsEqual(Component other)
@@ -216,10 +238,10 @@ public sealed class ProcessTable : Component
         resizer.Attributes["aria-valuemin"] = ProcessColumnLayout.MinWidth(key).ToString("0", CultureInfo.InvariantCulture);
         resizer.Attributes["aria-valuemax"] = ProcessColumnLayout.MaxWidth(key).ToString("0", CultureInfo.InvariantCulture);
 
-        return new Div
+        var headerCell = new Div
         {
             Class = cls,
-            Role = Role.Cell,
+            Role = Role.None,
             OnClick = _ => Model?.ToggleSort(key),
             OnPointerDown = e =>
             {
@@ -240,6 +262,13 @@ public sealed class ProcessTable : Component
                 resizer,
             ],
         };
+        headerCell.Attributes["role"] = "columnheader";
+        if (sort.Key == key)
+        {
+            headerCell.Attributes["aria-sort"] = sort.Descending ? "descending" : "ascending";
+        }
+
+        return headerCell;
     }
 
     private string? SummaryText(ProcessColumnKey key) => key switch
@@ -308,12 +337,17 @@ public sealed class ProcessTable : Component
             cells.Add(BuildCell(viewRow, Columns[i]));
         }
 
+        ProcessKey hoverKey = viewRow.IsGroup
+            ? new ProcessKey(0, StringComparer.Ordinal.GetHashCode(viewRow.GroupKey))
+            : viewRow.Key;
         var node = new Div
         {
             Class = cls,
             Role = Role.Row,
             AriaLabel = BuildRowAccessibleLabel(viewRow),
             OnClick = e => OnRowClick(viewRow, e),
+            OnPointerEnter = _ => Model?.RowHoverEnter(hoverKey),
+            OnPointerLeave = _ => Model?.RowHoverLeave(hoverKey),
             OnPointerDown = e =>
             {
                 if (e.Button == PointerButtons.Right)

@@ -561,7 +561,8 @@ public static class Overlays
                 nodes.Add(SwitchRow("托盘实时 CPU 占用样式", "悬停/图标显示实时 CPU 占用", settings.Components.TrayShowCpu, on => model.UpdateSettings(s => s.Components.TrayShowCpu = on)));
                 nodes.Add(SwitchRow("托盘悬停卡片", "悬停托盘图标显示摘要卡片", settings.Components.TrayHoverCard, on => model.UpdateSettings(s => s.Components.TrayHoverCard = on)));
                 nodes.Add(SwitchRow("托盘右键菜单", "右键托盘图标显示快捷操作菜单", settings.Components.TrayContextMenu, on => model.UpdateSettings(s => s.Components.TrayContextMenu = on)));
-                nodes.Add(SwitchRow("关闭到托盘", "关闭按钮隐藏到托盘而不是退出", settings.Components.CloseToTray, on => model.UpdateSettings(s => s.Components.CloseToTray = on)));
+                nodes.Add(SwitchRow("关闭到托盘", "关闭按钮隐藏到托盘而不是退出（与“启动与后台 → 关闭窗口行为”同步）", settings.Startup.CloseBehavior == CloseBehavior.MinimizeToTray, on => model.UpdateSettings(s => s.Startup.CloseBehavior = on ? CloseBehavior.MinimizeToTray : CloseBehavior.Exit)));
+                nodes.Add(SwitchRow("从托盘打开时切到进程页", "从托盘菜单或点击托盘图标恢复窗口时切回进程页", settings.Components.OpenFromTrayToProcesses, on => model.UpdateSettings(s => s.Components.OpenFromTrayToProcesses = on)));
                 nodes.Add(ChoiceRow("偏高阈值", "用于托盘/监控着色（不影响进程表热图）", ["60%", "70%", "80%"], settings.Components.WarningThresholdPercent switch { 60 => 0, 70 => 1, _ => 2 },
                     index => model.UpdateSettings(s => s.Components.WarningThresholdPercent = index switch { 0 => 60, 1 => 70, _ => 80 })));
                 nodes.Add(ChoiceRow("严重阈值", "必须高于偏高阈值（80% / 90% / 95%）", ["80%", "90%", "95%"], settings.Components.CriticalThresholdPercent switch { 80 => 0, 90 => 1, _ => 2 },
@@ -630,6 +631,7 @@ public static class Overlays
                             "small"),
                     ],
                 });
+                nodes.Add(Notice("替换任务管理器：默认关闭，启用需 UAC 与自检（受保护目录 + 有效签名 + 非安全模式 + 无第三方 Debugger 冲突）；不删除 taskmgr.exe，不覆盖第三方配置，可一键恢复。部分安全软件可能将 IFEO 替换标记为可疑，请保留安装器/说明并使用全局热键 Ctrl+Alt+Esc 作为替代入口。"));
                 break;
 
             case "language":
@@ -647,7 +649,7 @@ public static class Overlays
                     Class = "wt-field-row",
                     Children =
                     [
-                        new Div { Class = "wt-brand-preview", Children = [new Text("W")] },
+                        UiKit.BrandIcon(56, "wt-about-icon"),
                         new Div
                         {
                             Class = "wt-field-text",
