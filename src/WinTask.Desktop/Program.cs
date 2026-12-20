@@ -13,6 +13,7 @@ using WinTask.Engine;
 using WinTask.Storage;
 using WinTask.UI;
 using WinTask.Windows;
+using AppTheme = WinTask.Domain.AppTheme;
 
 namespace WinTask.Desktop;
 
@@ -155,7 +156,8 @@ public sealed class WinTaskApp : Application
     private TrayIcon? _tray;
     private GlobalHotKeyRegistration? _hotkey;
     private Bitmap? _icon;
-    private Bitmap? _trayBitmap;
+    private Bitmap? _trayLight;
+    private Bitmap? _trayDark;
     private bool _forceExit;
 
     public static DesktopBootstrap? Bootstrap { get; set; }
@@ -226,16 +228,27 @@ public sealed class WinTaskApp : Application
                     && _tray is not null)
                 {
                     window.Hide();
+                    UpdateSamplingForeground(window, bootstrap);
                     return false;
                 }
 
                 return true;
             };
             window.Closed += OnWindowClosed;
+            window.StateChanged += _ => UpdateSamplingForeground(window, bootstrap);
+            window.Activated += _ => UpdateSamplingForeground(window, bootstrap);
+            window.Deactivated += _ => UpdateSamplingForeground(window, bootstrap);
             SyncTray(window, bootstrap, bootstrap.Settings);
             SyncHotKey(window, bootstrap, bootstrap.Settings);
             bootstrap.SettingsChanged = settings => ApplyRuntimeSettings(window, bootstrap, settings);
+            UpdateSamplingForeground(window, bootstrap);
         }
+    }
+
+    private static void UpdateSamplingForeground(Window window, DesktopBootstrap bootstrap)
+    {
+        bool foreground = window.IsVisible && window.WindowState != WindowState.Minimized && window.IsActive;
+        bootstrap.Runtime.Sampler.SetForeground(foreground);
     }
 
     private void ApplyRuntimeSettings(Window window, DesktopBootstrap bootstrap, AppSettings settings)
@@ -254,28 +267,25 @@ public sealed class WinTaskApp : Application
             return;
         }
 
+        _trayLight ??= LoadBitmap("WinTask.Desktop.tray-light.png");
+        _trayDark ??= LoadBitmap("WinTask.Desktop.tray-dark.png");
+        Bitmap? desired = settings.Appearance.Theme == AppTheme.Dark ? _trayDark : _trayLight;
+        NativeMenu? menu = settings.Components.TrayContextMenu ? BuildTrayMenu(window, bootstrap) : null;
         if (_tray is not null)
         {
+            _tray.Icon = desired;
+            _tray.Menu = menu;
             return;
         }
 
         try
         {
-            _trayBitmap ??= LoadBitmap("WinTask.Desktop.tray-light.png");
             _tray = Platform.Tray.Create();
-            _tray.Icon = _trayBitmap;
+            _tray.Icon = desired;
             _tray.ToolTip = "WinTask";
-            var menu = new NativeMenu();
-            menu.Items.Add(new NativeMenuItem("打开 WinTask", () => ShowWindow(window)));
-            menu.Items.Add(NativeMenuItem.Separator());
-            menu.Items.Add(new NativeMenuItem("退出", () =>
-            {
-                _forceExit = true;
-                window.Close();
-            }));
             _tray.Menu = menu;
-            _tray.Clicked += () => ShowWindow(window);
-            _tray.DoubleClicked += () => ShowWindow(window);
+            _tray.Clicked += () => ShowFromTray(window, bootstrap);
+            _tray.DoubleClicked += () => ShowFromTray(window, bootstrap);
             _tray.IsVisible = true;
         }
         catch (Exception ex)
@@ -284,6 +294,30 @@ public sealed class WinTaskApp : Application
             _tray?.Dispose();
             _tray = null;
         }
+    }
+
+    private NativeMenu BuildTrayMenu(Window window, DesktopBootstrap bootstrap)
+    {
+        var menu = new NativeMenu();
+        menu.Items.Add(new NativeMenuItem("打开 WinTask", () => ShowFromTray(window, bootstrap)));
+        menu.Items.Add(NativeMenuItem.Separator());
+        menu.Items.Add(new NativeMenuItem("退出", () =>
+        {
+            _forceExit = true;
+            window.Close();
+        }));
+        return menu;
+    }
+
+    private static void ShowFromTray(Window window, DesktopBootstrap bootstrap)
+    {
+        ShowWindow(window);
+        if (bootstrap.Settings.Components.OpenFromTrayToProcesses)
+        {
+            bootstrap.Model?.SetPage(AppPage.Processes);
+        }
+
+        UpdateSamplingForeground(window, bootstrap);
     }
 
     private void SyncHotKey(Window window, DesktopBootstrap bootstrap, AppSettings settings)
@@ -314,6 +348,8 @@ public sealed class WinTaskApp : Application
                     {
                         ShowWindow(window);
                     }
+
+                    UpdateSamplingForeground(window, bootstrap);
                 });
             if (_hotkey is null)
             {
@@ -383,8 +419,10 @@ public sealed class WinTaskApp : Application
             _hotkey = null;
             _tray?.Dispose();
             _tray = null;
-            _trayBitmap?.Dispose();
-            _trayBitmap = null;
+            _trayLight?.Dispose();
+            _trayLight = null;
+            _trayDark?.Dispose();
+            _trayDark = null;
             _icon?.Dispose();
             _icon = null;
         }

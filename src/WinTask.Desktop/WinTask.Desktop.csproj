@@ -28,5 +28,8 @@
     <EmbeddedResource Include="..\..\assets\branding\wintask-tray-light-32.png"
                       Link="Assets\wintask-tray-light.png"
                       LogicalName="WinTask.Desktop.tray-light.png" />
+    <EmbeddedResource Include="..\..\assets\branding\wintask-tray-dark-32.png"
+                      Link="Assets\wintask-tray-dark.png"
+                      LogicalName="WinTask.Desktop.tray-dark.png" />
   </ItemGroup>
 </Project>

@@ -38,12 +38,15 @@ public sealed class DesktopBootstrap
 
     public bool StartMinimized { get; init; }
 
+    public AppModel? Model { get; private set; }
+
     public Action? ForceExit { get; set; }
 
     public Action<AppSettings>? SettingsChanged { get; set; }
 
     public void OnModelCreated(AppModel model)
     {
+        Model = model;
         model.SettingsChanged = settings => SettingsChanged?.Invoke(settings);
         model.RestartElevatedAsync = async () =>
         {
