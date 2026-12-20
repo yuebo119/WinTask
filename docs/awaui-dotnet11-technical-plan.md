@@ -37,7 +37,7 @@
 | 历史存储 | **SQLite WAL（Microsoft.Data.Sqlite + SQLitePCLRaw）** | 先简单可靠；不要第一版写自定义 LZ 格式；`.wtrace` 为导出 ZIP |
 | 序列化 | **System.Text.Json 源生成** | 设置、历史导出、MCP；不用 Newtonsoft/反射 |
 | 并发 | **`Channel<T>` + 不可变快照 + 专用采样线程 + `PeriodicTimer`/`TimeProvider`** | UI 永不阻塞；热路径零/低分配 |
-| 测试 | **xUnit + AwAUI.Headless + 黄金截图 + 基准 + AOT 冒烟 + VM 集成** | 逻辑、UI、性能、AOT 分层验证 |
+| 测试 | **TUnit + AwAUI.Headless + 黄金截图 + 基准 + AOT 冒烟 + VM 集成** | 逻辑、UI、性能、AOT 分层验证 |
 | 开发/CI 工具 | **AwAUI CLI（可选便利层）+ .NET SDK** | 构建不依赖 CLI；用 `awaui check`/`format --check` 做诊断与 CI 门禁；`awaui agent init` 安装 `awaui-debug` skill |
 | 打包/更新 | **NSIS/WiX 安装器 + 便携 ZIP + EV Authenticode + 签名清单更新** | 不用 MSIX 作为唯一分发（IFEO 替换需单独处理） |
 | 许可 | AwAUI / Arc / Lucide / .NET 均 MIT/ISC 类宽松许可 | 可商用；保留 NOTICE；不复制 AGPL 代码 |
@@ -637,7 +637,7 @@ public interface IDiagnosisRule
 
 | 层级 | 内容 | 工具 |
 |---|---|---|
-| 单元 | Domain/度量/诊断/规则/历史编解码/排序/选择 | xUnit；固定快照夹具 |
+| 单元 | Domain/度量/诊断/规则/历史编解码/排序/选择 | TUnit；固定快照夹具 |
 | Headless UI | 组件交互、键盘、焦点、选择、排序、弹层、UIA 语义 | `AwAUI.Headless`；`RunFrame()`；`BuildCount` 断言 |
 | 视觉回归 | 浅/深/高对比/200% DPI/中文长文本/空状态 | Headless 截图 + 黄金图；只存小范围 |
 | Windows 集成 | 真实 NT/ETW/PDH/SCM/Task Scheduler/Restart Manager/WCT | 一次性 VM（Win10 22H2 / Win10 LTSC 2021 / Win11 24H2/25H2 + 最新正式版，x64） |

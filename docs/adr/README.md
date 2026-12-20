@@ -35,3 +35,4 @@
 | [0003](0003-history-retention-and-sqlite.md) | 历史保留、容量与 SQLite 契约 | 已接受 |
 | [0004](0004-release-gates-and-platform.md) | 平台、性能门禁与验证基线 | 已接受 |
 | [0005](0005-awaui-0.3-preview-upgrade.md) | AwAUI 升级到 0.3.0-preview.1 预览版 | 已接受 |
+| [0006](0006-tunit-test-stack.md) | 测试框架迁移到 TUnit（Microsoft.Testing.Platform） | 已接受 |

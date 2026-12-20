@@ -100,13 +100,13 @@
 - 覆盖率：Domain/Engine/ViewLogic 行覆盖 ≥80%；UI 用 Headless 关键路径与黄金截图替代硬覆盖率。
 - 性能门禁：冷启动 ≤400 ms、热启动 ≤150 ms、切页 ≤50 ms、1000 行滚动 60 fps（P95 ≤16.7 ms）、排序 ≤100 ms、选中/键盘 ≤16 ms、UI tick ≤4 ms、空闲 CPU ≤0.2% 单核、空闲工作集 ≤80 MB（目标 60 MB）。
 - 性能测量：预热 1 次 + 正式 5 次取 P95；同机基线回退 >10% 判失败；原始数据随版本归档。
-- 禁止用删测试、弱化断言、`[Fact(Skip)]` 或压制警告取得通过。
+- 禁止用删测试、弱化断言、跳过测试（TUnit `Skip`）或压制警告取得通过。
 
 ## 10. 常用命令（脚手架落地后）
 
 ```powershell
 dotnet build WinTask.slnx -c Release
-dotnet test WinTask.slnx
+dotnet test --solution WinTask.slnx
 dotnet format --verify-no-changes
 awaui format --check .
 awaui check .

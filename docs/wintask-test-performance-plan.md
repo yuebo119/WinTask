@@ -59,8 +59,8 @@
 
 | 层 | 内容 | 工具 | 通过判据 |
 |---|---|---|---|
-| 领域单元 | `ProcessKey`、`Snapshot`、`MetricValue`/`MetricStatus`、口径换算、排序、分组/树索引、权限判定、错误码、设置迁移、列宽/列顺序/拖拽计算 | xUnit v3（版本在 0.1-000 锁定） | 全绿；覆盖率达标（见 7） |
-| 引擎测试 | 采样调度、节拍、超时/降级、有界队列、租约引用计数、快照发布、命令策略、诊断规则（0.3.0）、更新验签/回滚 | xUnit + `TimeProvider` + 端口替身 + 故障注入 | 全绿；不依赖真实系统调用 |
+| 领域单元 | `ProcessKey`、`Snapshot`、`MetricValue`/`MetricStatus`、口径换算、排序、分组/树索引、权限判定、错误码、设置迁移、列宽/列顺序/拖拽计算 | TUnit 1.95.9（Microsoft.Testing.Platform，版本在 `Directory.Packages.props` 锁定） | 全绿；覆盖率达标（见 7） |
+| 引擎测试 | 采样调度、节拍、超时/降级、有界队列、租约引用计数、快照发布、命令策略、诊断规则（0.3.0）、更新验签/回滚 | TUnit + `TimeProvider` + 端口替身 + 故障注入 | 全绿；不依赖真实系统调用 |
 | UI Headless | `ProcessTable` 虚拟化/选择/排序/列配置/列宽拖动/列换位、页面切换、命令面板、应用菜单/经典菜单、右键菜单矩阵、对话框/Sheet、7 分类设置、快捷键、UIA 语义、960–1440 响应式布局、黄金截图 | AwAUI.Headless；`RunFrame()`；`BuildCount` 断言；PNG diff | 全绿；截图差 ≤阈值 |
 | Windows 集成 | NT 快照、PDH、D3DKMT、ETW、IP Helper、SMBIOS、NVMe/ATA SMART、电池 IOCTL、SCM、Restart Manager、WCT、IFEO、UAC、托盘/热键/单实例 | 一次性 VM/物理机脚本 + UIA/IME 检查 | 快照与 `Get-Counter`/任务管理器容差内；动作正确；不可得字段 `—` |
 | 原型设计验证（非产品测试） | `prototype/` 的 HTML/CDP 回归（55/55、18/18、27/27、18/18、14/14、38/38 项；脚本见本地 `wt-cdp*.mjs`/`wt-reg.mjs`）仅验证设计原型交互；正式实现需在 Headless 中复现同等关键路径 | 无头 Chrome + CDP（本地评审用） | 设计变更后复跑；不得替代产品 Headless/黄金截图 |
@@ -147,8 +147,8 @@
 |---|---|---|
 | 格式化 | `dotnet format WinTask.slnx --verify-no-changes`；`awaui format --check .`（CLI 已安装时作为便利门禁，不阻塞无 CLI 构建） | 是 |
 | 静态分析 | SDK 分析器 warnings-as-errors；架构测试（依赖方向、UI 禁 P/Invoke、禁未登记 `DllImport`/反射/dynamic） | 是 |
-| 单元测试 | `dotnet test WinTask.slnx --filter Category!=Integration&Category!=Performance`（Domain/Engine/ViewLogic） | 是 |
-| UI Headless | `dotnet test tests/WinTask.UI.HeadlessTests`（含黄金截图 diff） | 是 |
+| 单元测试 | `dotnet test --solution WinTask.slnx -c Release --no-build --no-restore`（TUnit + Microsoft.Testing.Platform；Domain/Engine/ViewLogic；后续按 `[Property]` 分类后用 `--treenode-filter`） | 是 |
+| UI Headless | `dotnet test --project tests/WinTask.UI.HeadlessTests -c Release --no-build --no-restore`（TUnit；含黄金截图 diff） | 是 |
 | AOT 分析 | `dotnet publish src/WinTask.Desktop -c Release -r win-x64 -p:PublishAot=true` + trim/AOT 警告清零；干净 VM 冒烟 | 是 |
 | 依赖审计 | `dotnet list WinTask.slnx package --vulnerable --include-transitive`；许可清单/`THIRD-PARTY-NOTICES`；SBOM | 是 |
 | 集成/性能 | 自托管 Windows runner：VM 冒烟 + 性能门禁（PR 或 nightly；具体 workflow 在 0.1-000 建立） | 是 |
@@ -158,7 +158,7 @@
 
 - 统计口径：行覆盖；分支覆盖作为参考（Domain/Engine 优先）。
 - 目标：`WinTask.Domain` ≥80%、`WinTask.Engine` ≥80%、`WinTask.UI` ViewLogic ≥80%；UI 组件通过 Headless 关键路径与黄金截图替代硬覆盖率。
-- 禁止用删测试、放宽断言、`[Fact(Skip)]` 或压制警告取得通过；新增逻辑必须有测试或明确理由（ADR 登记）。
+- 禁止用删测试、放宽断言、跳过测试（TUnit `Skip`）或压制警告取得通过；新增逻辑必须有测试或明确理由（ADR 登记）。
 
 ---
 

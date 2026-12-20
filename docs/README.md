@@ -30,7 +30,7 @@
 | [wintask-security-ipc-design.md](wintask-security-ipc-design.md) | v1.1 | 威胁模型、权限模型、UAC Helper IPC/白名单、IFEO、更新、日志、0.2/0.3 预留 |
 | [wintask-implementation-readiness-audit.md](wintask-implementation-readiness-audit.md) | v1.0 | 实现就绪审计：原型→任务追溯矩阵、可实现性/降级、统一决策、Phase 0 缺口与开工结论 |
 | [wintask-phase0-verification.md](wintask-phase0-verification.md) | v1.0 | Phase 0 工程验证记录：脚手架/依赖锁/CI、AwAUI 0.3.0-preview.1/Shadcn Headless、ProcessTable 1000 行、AOT 发布与启动冒烟、性能基线与缺口 |
-| [adr/README.md](adr/README.md) | v1.0 | ADR 索引与模板（0001 AwAUI/运行时、0002 单 exe、0003 历史/SQLite、0004 发布门禁/平台、0005 AwAUI 0.3 预览升级） |
+| [adr/README.md](adr/README.md) | v1.0 | ADR 索引与模板（0001 AwAUI/运行时、0002 单 exe、0003 历史/SQLite、0004 发布门禁/平台、0005 AwAUI 0.3 预览升级、0006 TUnit 测试栈） |
 
 ## 版本规则
 

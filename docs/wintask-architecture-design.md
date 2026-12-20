@@ -452,7 +452,7 @@ UI 发起 ProcessCommand(ProcessKey, Kind, Options)
 
 ### 12.1 依赖治理（Q11）
 
-- 运行时白名单：AwAUI/Shadcn/Tailwind/Charts/Lucide、`Microsoft.Data.Sqlite`（0.3.0）、xUnit/Headless（测试）；其他新增必须写 ADR；
+- 运行时白名单：AwAUI/Shadcn/Tailwind/Charts/Lucide、`Microsoft.Data.Sqlite`（0.3.0）、TUnit/Headless（测试）；其他新增必须写 ADR；
 - 禁止运行期反射、`Type.GetType`、`Assembly.Load`、`dynamic`、表达式编译、EF Core、Newtonsoft、WMI/System.Management；
 - 源生成：System.Text.Json、GeneratedComInterface、CsWin32、LibraryImport、AwAUI `.awaui`；
 - 第三方必须 AOT/trim 干净、干净 VM 启动、许可兼容、SBOM、漏洞审计；

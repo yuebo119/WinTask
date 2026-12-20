@@ -102,7 +102,7 @@
 
 | 层/用途 | 选型 | 必须? | 同类型替代 | 说明 |
 |---|---|---:|---|---|
-| 单元测试 | **xUnit** | D | NUnit/MSTest | Domain/Engine/历史/规则/口径 |
+| 单元测试 | **TUnit**（Microsoft.Testing.Platform） | D | NUnit/MSTest | Domain/Engine/历史/规则/口径 |
 | UI 测试 | **AwAUI.Headless** | D | 无等价跨端确定性测试 | `RunFrame()`、`BuildCount`、语义断言、黄金截图 |
 | 性能测试 | **BenchmarkDotNet + 自研窗口探针 + PerfView/`dotnet-counters`** | D | 自写 harness 不如 BenchmarkDotNet | 启动、快照、UI tick、滚动、内存、历史写入 |
 | AOT 冒烟 | **`dotnet publish -p:PublishAot=true` + 干净 VM** | D | 无 | 发布前必跑，确认无 trim/反射缺失 |
@@ -451,7 +451,7 @@ public interface IDiagnosisRule
 
 | 层级 | 内容 | 工具 |
 |---|---|---|
-| 单元 | Domain/度量/诊断/规则/历史编解码/排序/选择 | xUnit；固定快照夹具 |
+| 单元 | Domain/度量/诊断/规则/历史编解码/排序/选择 | TUnit；固定快照夹具 |
 | Headless UI | 组件交互、键盘、焦点、选择、排序、弹层、UIA 语义 | `AwAUI.Headless`；`RunFrame()`；`BuildCount` 断言 |
 | 视觉回归 | 浅/深/高对比/200% DPI/中文长文本/空状态 | Headless 截图 + 黄金图 |
 | Windows 集成 | 真实 NT/ETW/PDH/SCM/Task Scheduler/Restart Manager/WCT | VM（Win10 22H2 / Win10 LTSC 2021 / Win11 24H2/25H2 + 最新正式版，x64） |
@@ -543,7 +543,7 @@ public interface IDiagnosisRule
 | 签名/更新 | EV Authenticode + 手动离线更新 | M0 | 信任与发布 |
 | 分发 | 单 `WinTask.exe`；NSIS 可选 | M0/O | 用户要求单文件；Helper 同 exe 子模式 |
 | 权限 | 默认标准 + 按次 UAC Helper | M0 | 默认安全；不装服务/驱动 |
-| 测试 | xUnit + AwAUI.Headless + BenchmarkDotNet | D | 逻辑/UI/性能/AOT 门禁 |
+| 测试 | TUnit + AwAUI.Headless + BenchmarkDotNet | D | 逻辑/UI/性能/AOT 门禁 |
 | 内核驱动 | 不自研 C#；v2 可选 C/C++/Rust 或 PawnIO | O | v1 无驱动；C# 生产级内核驱动不可行 |
 | 许可 | MIT | M0 | 完全免费开源 |
 

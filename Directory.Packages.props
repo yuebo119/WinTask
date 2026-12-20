@@ -14,9 +14,7 @@
     <PackageVersion Include="AwAUI.Icons.Lucide" Version="$(AwAuiVersion)" />
     <PackageVersion Include="AwAUI.Headless" Version="$(AwAuiVersion)" />
 
-    <!-- Test stack -->
-    <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
-    <PackageVersion Include="xunit" Version="2.9.3" />
-    <PackageVersion Include="xunit.runner.visualstudio" Version="4.0.2" />
+    <!-- Test stack: TUnit on Microsoft.Testing.Platform -->
+    <PackageVersion Include="TUnit" Version="1.95.9" />
   </ItemGroup>
 </Project>

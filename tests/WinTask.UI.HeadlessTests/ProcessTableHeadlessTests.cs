@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading.Tasks;
 using AwAUI;
 using AwAUI.Headless;
 using AwAUI.Platform;
@@ -7,10 +8,10 @@ using AwAUI.Shadcn;
 using AwAUI.Text.Testing;
 using AwAUI.UI;
 using WinTask.Engine;
-using Xunit;
 
 namespace WinTask.UI.HeadlessTests;
 
+[NotInParallel("HeadlessUi")]
 public sealed class ProcessTableHeadlessTests
 {
     private sealed class UiHost
@@ -53,22 +54,22 @@ public sealed class ProcessTableHeadlessTests
         }
     }
 
-    [Fact]
-    public void ProcessTable_realizes_only_visible_rows_for_1000_rows()
+    [Test]
+    public async Task ProcessTable_realizes_only_visible_rows_for_1000_rows()
     {
         var table = new ProcessTable { Rows = ProcessRowFactory.CreateSynthetic(1000) };
         var host = new UiHost(table);
 
         List<Element> items = host.FindAll(e => e.GetAttribute("part") == "item");
-        Element extent = Assert.Single(host.FindAll(e => e.GetAttribute("part") == "extent"));
+        Element extent = await Assert.That(host.FindAll(e => e.GetAttribute("part") == "extent")).HasSingleItem();
 
-        Assert.InRange(items.Count, 1, 40);
-        Assert.Equal(32_000, extent.GetBoundingClientRect().Height, 1);
-        Assert.Contains("Blender", host.Root.RootElement.TextContent, StringComparison.Ordinal);
+        await Assert.That(items.Count).IsBetween(1, 40);
+        await Assert.That(extent.GetBoundingClientRect().Height).IsCloseTo(32_000f, 1f);
+        await Assert.That(host.Root.RootElement.TextContent).Contains("Blender").WithComparison(StringComparison.Ordinal);
     }
 
-    [Fact]
-    public void ProcessTable_scrolling_to_end_realizes_last_row()
+    [Test]
+    public async Task ProcessTable_scrolling_to_end_realizes_last_row()
     {
         var table = new ProcessTable { Rows = ProcessRowFactory.CreateSynthetic(1000) };
         var host = new UiHost(table);
@@ -78,12 +79,12 @@ public sealed class ProcessTableHeadlessTests
         host.Root.RunFrame();
 
         List<Element> items = host.FindAll(e => e.GetAttribute("part") == "item");
-        Assert.Contains(items, e => e.GetAttribute("aria-posinset") == "1000");
-        Assert.InRange(items.Count, 1, 40);
+        await Assert.That(items).Contains(e => e.GetAttribute("aria-posinset") == "1000");
+        await Assert.That(items.Count).IsBetween(1, 40);
     }
 
-    [Fact]
-    public void ProcessTable_search_reduces_realized_range()
+    [Test]
+    public async Task ProcessTable_search_reduces_realized_range()
     {
         var table = new ProcessTable
         {
@@ -93,30 +94,30 @@ public sealed class ProcessTableHeadlessTests
         var host = new UiHost(table);
 
         List<Element> items = host.FindAll(e => e.GetAttribute("part") == "item");
-        Assert.Single(items);
-        Assert.Contains("Blender #0001", host.Root.RootElement.TextContent, StringComparison.Ordinal);
+        await Assert.That(items).HasSingleItem();
+        await Assert.That(host.Root.RootElement.TextContent).Contains("Blender #0001").WithComparison(StringComparison.Ordinal);
     }
 
-    [Fact]
-    public void ShellPage_renders_with_shadcn_and_virtualized_table()
+    [Test]
+    public async Task ShellPage_renders_with_shadcn_and_virtualized_table()
     {
         ShadcnTheme.Register();
         var host = new UiHost(new ShellPage(), 1240, 800);
 
         List<Element> items = host.FindAll(e => e.GetAttribute("part") == "item");
-        Assert.InRange(items.Count, 1, 40);
-        Assert.Contains("WinTask", host.Root.RootElement.TextContent, StringComparison.Ordinal);
-        Assert.Contains("进程表", host.Root.RootElement.TextContent, StringComparison.Ordinal);
+        await Assert.That(items.Count).IsBetween(1, 40);
+        await Assert.That(host.Root.RootElement.TextContent).Contains("WinTask").WithComparison(StringComparison.Ordinal);
+        await Assert.That(host.Root.RootElement.TextContent).Contains("进程表").WithComparison(StringComparison.Ordinal);
     }
 
-    [Fact]
-    public void HeadlessPlatform_creates_window_with_contract_size()
+    [Test]
+    public async Task HeadlessPlatform_creates_window_with_contract_size()
     {
         var platform = new HeadlessPlatform();
         WindowImpl window = platform.CreateWindow(new WindowOptions { Title = "WinTask", Size = new Size(1240, 800), MinWidth = 960, MinHeight = 600 });
 
-        Assert.Equal("Headless", platform.Name);
-        Assert.NotNull(window);
-        Assert.Single(platform.Windows);
+        await Assert.That(platform.Name).IsEqualTo("Headless");
+        await Assert.That(window).IsNotNull();
+        await Assert.That(platform.Windows).HasSingleItem();
     }
 }

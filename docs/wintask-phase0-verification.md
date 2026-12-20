@@ -29,7 +29,7 @@ WinTask.slnx
 - `global.json`：SDK `11.0.101`，`rollForward=latestFeature`，`allowPrerelease=false`。
 - `Directory.Build.props`：`net11.0`、`LangVersion=preview`、`Nullable=enable`、`TreatWarningsAsErrors=true`、`AnalysisLevel=latest`、`ManagePackageVersionsCentrally=true`、`RestorePackagesWithLockFile=true`。
 - `Directory.Packages.props`：AwAUI 家族全部锁定 **0.3.0-preview.1**（预览版，见 ADR-0005）；`WinTask.Desktop` 使用 `AwAUI.Desktop.App` + `AwAUI.Shadcn` 的 0.3 推荐入口组合；`WinTask.UI` 使用 `AwAUI` + `AwAUI.Markup` + `AwAUI.Shadcn` + `AwAUI.Tailwind` + `AwAUI.Icons.Lucide`；Headless 测试使用 `AwAUI.Headless`。
-- 测试栈为当前最新版：xUnit 2.9.3、Microsoft.NET.Test.Sdk 18.13.0、xunit.runner.visualstudio 4.0.2（`xunit` 2.x 线最新；`xunit.v3` 为独立后继包，不在本次迁移范围）。
+- 测试栈：TUnit **1.95.9**（ADR-0006，Microsoft.Testing.Platform）；三个测试项目设置 `OutputType=Exe` 且仅引用 `TUnit`（Headless 另引用 `AwAUI.Headless`），不再引用 `Microsoft.NET.Test.Sdk`/`xunit`/`xunit.runner.visualstudio`；`global.json` 设置 `"test": { "runner": "Microsoft.Testing.Platform" }`。
 - 每个项目均有 `packages.lock.json`；重新生成不含 RID 的干净锁文件后，`dotnet restore WinTask.slnx --locked-mode` 通过。
 - 组合根入口：`AwAppBuilder.Create().UseShadcnTheme().Run<WinTaskApp>(args)`；`WinTaskApp` 使用 `CreateMainView()` 与 `ConfigureMainWindow(WindowOptions)`，`--software` / `AWAUI_RENDERER=software` 由 0.3 构建器统一处理。
 - `src/WinTask.Desktop/WinTask.Desktop.csproj` 嵌入 `assets/branding/wintask.ico`（ApplicationIcon）与 `wintask-icon-256.png`（WindowOptions.Icon），窗口配置 `1240×800`、最小 `960×600`、`WindowDecorations.None`、`WindowBackdrop.Mica`。
@@ -42,7 +42,7 @@ WinTask.slnx
 | 项目 | 结果 |
 |---|---|
 | `dotnet build WinTask.slnx -c Release --no-restore` | 成功；**0 警告 / 0 错误** |
-| `dotnet test WinTask.slnx -c Release --no-build --no-restore` | **15/15 通过**：Domain 4、Engine 6、UI Headless 5；0 跳过 |
+| `dotnet test --solution WinTask.slnx -c Release --no-build --no-restore` | **15/15 通过**（TUnit + Microsoft.Testing.Platform）：Domain 4、Engine 6、UI Headless 5；0 失败、0 跳过 |
 | `dotnet format WinTask.slnx --verify-no-changes --no-restore` | 通过 |
 | `dotnet list WinTask.slnx package --vulnerable --include-transitive` | 全部项目无已知漏洞包 |
 | Headless：`ProcessTable` 1000 行 | 仅实现 **28** 行（滚动最大 **33** 行）；总高度 32000 px；滚动到末尾可实现第 1000 行 |
@@ -52,6 +52,8 @@ WinTask.slnx
 | AOT 冒烟 | `WinTask.AotSmoke.exe` **7.35 MiB（7.7 MB，7,705,600 字节）**；运行输出 `realized=28, rows=1000, shadcn=registered`，退出码 0 |
 
 > 说明：Headless 使用 `TestTextEngine` + `RenderPipeline`（软件布局/绘制管线），验证的是组件树、虚拟化与样式/布局路径；不是 GPU 渲染帧率或真实系统采集性能。
+>
+> TUnit 迁移说明：全部 15 个用例改为 `async Task` + `await Assert.That(...)` 流式断言，顺序敏感集合比较使用 `IsEquivalentTo(..., CollectionOrdering.Matching)`；`ProcessTableHeadlessTests` 标注 `[NotInParallel("HeadlessUi")]` 保护共享的 `ShadcnTheme`/Headless 状态；测试报告默认输出到 `TestResults/`（已在 `.gitignore` 忽略）。
 
 ---
 
