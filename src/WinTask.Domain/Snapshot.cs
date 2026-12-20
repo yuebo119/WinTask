@@ -69,7 +69,7 @@ public sealed class ProcessSnapshot
         }
     }
 
-    internal void PrepareForReuse(int sequence, long timestampUnixMs, long timestampMonotonicMs)
+    internal void PrepareForReuse(long sequence, long timestampUnixMs, long timestampMonotonicMs)
     {
         Sequence = sequence;
         TimestampUnixMs = timestampUnixMs;
@@ -97,6 +97,13 @@ public sealed class SnapshotLease : IDisposable
     private ProcessSnapshot? _snapshot;
 
     internal SnapshotLease(ProcessSnapshot snapshot) => _snapshot = snapshot;
+
+    /// <summary>Creates a lease for a reference the caller already acquired via <see cref="ProcessSnapshot.AddRef"/>.</summary>
+    public static SnapshotLease Attach(ProcessSnapshot snapshot)
+    {
+        ArgumentNullException.ThrowIfNull(snapshot);
+        return new SnapshotLease(snapshot);
+    }
 
     public ProcessSnapshot Snapshot => _snapshot ?? throw new ObjectDisposedException(nameof(SnapshotLease));
 
@@ -145,7 +152,7 @@ public sealed class SnapshotPool
     }
 
     /// <summary>Rents a snapshot initialized with a single reference owned by the caller.</summary>
-    public ProcessSnapshot Rent(int sequence, long timestampUnixMs, long timestampMonotonicMs, int preferredCapacity = 512)
+    public ProcessSnapshot Rent(long sequence, long timestampUnixMs, long timestampMonotonicMs, int preferredCapacity = 512)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(preferredCapacity, 1);
         ProcessSnapshot? snapshot = null;

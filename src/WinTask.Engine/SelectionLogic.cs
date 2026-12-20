@@ -1,0 +1,159 @@
+using System;
+using System.Collections.Generic;
+using WinTask.Domain;
+
+namespace WinTask.Engine;
+
+/// <summary>Pure selection math for the process table (single, Ctrl toggle, Shift range, select all).</summary>
+public static class SelectionLogic
+{
+    public static void ApplyClick(
+        IReadOnlyList<ProcessRow> rows,
+        HashSet<ProcessKey> selected,
+        ref ProcessKey? anchor,
+        ProcessKey clicked,
+        bool ctrl,
+        bool shift)
+    {
+        ArgumentNullException.ThrowIfNull(rows);
+        ArgumentNullException.ThrowIfNull(selected);
+
+        if (shift && anchor is { } start)
+        {
+            int from = IndexOf(rows, start);
+            int to = IndexOf(rows, clicked);
+            if (from >= 0 && to >= 0)
+            {
+                if (!ctrl)
+                {
+                    selected.Clear();
+                }
+
+                int lo = Math.Min(from, to);
+                int hi = Math.Max(from, to);
+                for (int i = lo; i <= hi; i++)
+                {
+                    selected.Add(rows[i].Key);
+                }
+
+                return;
+            }
+        }
+
+        if (ctrl)
+        {
+            if (!selected.Remove(clicked))
+            {
+                selected.Add(clicked);
+            }
+        }
+        else
+        {
+            selected.Clear();
+            selected.Add(clicked);
+        }
+
+        anchor = clicked;
+    }
+
+    /// <summary>Selects a group's member rows; a second click with Ctrl removes the whole group.</summary>
+    public static void SelectGroup(
+        IReadOnlyList<ProcessRow> rows,
+        HashSet<ProcessKey> selected,
+        string groupKey,
+        bool additive)
+    {
+        ArgumentNullException.ThrowIfNull(rows);
+        ArgumentNullException.ThrowIfNull(selected);
+        bool allSelected = true;
+        for (int i = 0; i < rows.Count; i++)
+        {
+            ProcessRow row = rows[i];
+            if (!string.Equals(ProcessViewLogic.GroupKeyOf(row), groupKey, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (!selected.Contains(row.Key))
+            {
+                allSelected = false;
+                break;
+            }
+        }
+
+        if (!additive)
+        {
+            selected.Clear();
+        }
+
+        bool remove = additive && allSelected;
+        for (int i = 0; i < rows.Count; i++)
+        {
+            ProcessRow row = rows[i];
+            if (!string.Equals(ProcessViewLogic.GroupKeyOf(row), groupKey, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (remove)
+            {
+                selected.Remove(row.Key);
+            }
+            else
+            {
+                selected.Add(row.Key);
+            }
+        }
+    }
+
+    public static void SelectAll(IReadOnlyList<ProcessRow> rows, HashSet<ProcessKey> selected)
+    {
+        ArgumentNullException.ThrowIfNull(rows);
+        ArgumentNullException.ThrowIfNull(selected);
+        for (int i = 0; i < rows.Count; i++)
+        {
+            selected.Add(rows[i].Key);
+        }
+    }
+
+    /// <summary>Removes selection entries whose ProcessKey is no longer present (PID reuse safe).</summary>
+    public static int PruneStale(IReadOnlyList<ProcessRow> rows, HashSet<ProcessKey> selected)
+    {
+        ArgumentNullException.ThrowIfNull(rows);
+        ArgumentNullException.ThrowIfNull(selected);
+        var live = new HashSet<ProcessKey>(rows.Count);
+        for (int i = 0; i < rows.Count; i++)
+        {
+            live.Add(rows[i].Key);
+        }
+
+        var stale = new List<ProcessKey>();
+        foreach (ProcessKey key in selected)
+        {
+            if (!live.Contains(key))
+            {
+                stale.Add(key);
+            }
+        }
+
+        for (int i = 0; i < stale.Count; i++)
+        {
+            selected.Remove(stale[i]);
+        }
+
+        return stale.Count;
+    }
+
+    private static int IndexOf(IReadOnlyList<ProcessRow> rows, ProcessKey key)
+    {
+        for (int i = 0; i < rows.Count; i++)
+        {
+            if (rows[i].Key.Equals(key))
+            {
+                return i;
+            }
+        }
+
+        return -1;
+    }
+}

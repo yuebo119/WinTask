@@ -5,4 +5,9 @@
     <IsAotCompatible>true</IsAotCompatible>
     <IsTrimmable>true</IsTrimmable>
   </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="WinTask.Engine" />
+    <InternalsVisibleTo Include="WinTask.Domain.Tests" />
+    <InternalsVisibleTo Include="WinTask.Engine.Tests" />
+  </ItemGroup>
 </Project>
