@@ -114,6 +114,12 @@
         "dependencies": {
           "WinTask.Domain": "[1.0.0, )"
         }
+      },
+      "wintask.storage": {
+        "type": "Project",
+        "dependencies": {
+          "WinTask.Domain": "[1.0.0, )"
+        }
       }
     }
   }
