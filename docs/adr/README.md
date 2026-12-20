@@ -30,7 +30,8 @@
 
 | 编号 | 标题 | 状态 |
 |---|---|---|
-| [0001](0001-awaui-and-runtime-baseline.md) | AwAUI、.NET 与依赖基线锁定 | 已接受 |
+| [0001](0001-awaui-and-runtime-baseline.md) | AwAUI、.NET 与依赖基线锁定 | 已接受（AwAUI 版本由 0005 更新） |
 | [0002](0002-single-exe-topology.md) | 单 `WinTask.exe` 多子模式与打包拓扑 | 已接受 |
 | [0003](0003-history-retention-and-sqlite.md) | 历史保留、容量与 SQLite 契约 | 已接受 |
 | [0004](0004-release-gates-and-platform.md) | 平台、性能门禁与验证基线 | 已接受 |
+| [0005](0005-awaui-0.3-preview-upgrade.md) | AwAUI 升级到 0.3.0-preview.1 预览版 | 已接受 |

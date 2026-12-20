@@ -1,6 +1,6 @@
 # ADR-0001：AwAUI、.NET 与依赖基线锁定
 
-- 状态：已接受
+- 状态：已接受（AwAUI 版本与预览策略部分由 ADR-0005 更新）
 - 日期：2026-12-20
 - 关联：`docs/awaui-dotnet11-technical-plan.md`、`docs/wintask-task-list.md` 0.1-000、`docs/wintask-test-performance-plan.md`
 
@@ -24,6 +24,8 @@ AwAUI 处于 0.x：稳定版 0.2.26 与 0.3.0-preview.1 的包组合/API 存在�
 - 若 .NET 11 STS 或 Win10 22H2 支持出现阻断，另立 ADR 评估 .NET 10 LTS 回退，不在实现中静默切换。
 
 ## 备选与取舍
+
+> 后续变更（2026-12-20）：ADR-0005 按用户要求与 `AGENTS.md` §4 将 AwAUI 基线升级到 **0.3.0-preview.1**；本 ADR 的 .NET 11、集中版本管理、锁文件、AOT/裁剪与禁用反射等其余约束继续有效。
 
 - 使用 0.3.0-preview.1：API 更新但可能变动，不用于发布基线；仅可在独立 spike 中评估。
 - 回退 .NET 10 LTS：更稳但偏离已确认技术栈；保留为风险应对，不默认采用。

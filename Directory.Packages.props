@@ -1,13 +1,13 @@
 <Project>
   <PropertyGroup>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
-    <AwAuiVersion>0.2.26</AwAuiVersion>
+    <AwAuiVersion>0.3.0-preview.1</AwAuiVersion>
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- AwAUI: locked stable baseline (ADR-0001). Do not float to preview without a new ADR. -->
+    <!-- AwAUI: latest preview per AGENTS.md §4 and ADR-0005 (user instruction 2026-12-20). -->
     <PackageVersion Include="AwAUI" Version="$(AwAuiVersion)" />
-    <PackageVersion Include="AwAUI.Desktop.Windows" Version="$(AwAuiVersion)" />
+    <PackageVersion Include="AwAUI.Desktop.App" Version="$(AwAuiVersion)" />
     <PackageVersion Include="AwAUI.Markup" Version="$(AwAuiVersion)" />
     <PackageVersion Include="AwAUI.Shadcn" Version="$(AwAuiVersion)" />
     <PackageVersion Include="AwAUI.Tailwind" Version="$(AwAuiVersion)" />

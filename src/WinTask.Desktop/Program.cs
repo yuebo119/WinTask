@@ -1,4 +1,3 @@
-using System;
 using System.IO;
 using AwAUI;
 using AwAUI.Desktop;
@@ -13,52 +12,28 @@ namespace WinTask.Desktop;
 
 public static class Program
 {
-    public static int Main(string[] args)
-    {
-        bool preferGpu = Array.IndexOf(args, "--software") < 0;
-        return AwAppBuilder.Create()
-            .UsePlatformDetect()
-            .UseGpuRenderer(preferGpu)
-            .UseDefaultTextEngine()
+    public static int Main(string[] args) =>
+        AwAppBuilder.Create()
+            .UseShadcnTheme()
             .Run<WinTaskApp>(args);
-    }
 }
 
 public sealed class WinTaskApp : Application
 {
     private static Bitmap? s_icon;
 
-    public override void Initialize() => ShadcnTheme.Register();
+    protected override Node? CreateMainView() => new ShellPage();
 
-    public override void OnFrameworkInitializationCompleted()
-    {
-        switch (Lifetime)
-        {
-            case DesktopApplicationLifetime desktop:
-                desktop.MainWindow = new Window(CreateWindowOptions())
-                {
-                    Content = new ShellPage(),
-                };
-                break;
-            case SingleViewApplicationLifetime singleView:
-                singleView.MainView = new ShellPage();
-                break;
-        }
-    }
-
-    private static WindowOptions CreateWindowOptions()
+    protected override void ConfigureMainWindow(WindowOptions options)
     {
         s_icon ??= LoadIcon();
-        return new WindowOptions
-        {
-            Title = "WinTask",
-            Size = new Size(1240, 800),
-            MinWidth = 960,
-            MinHeight = 600,
-            Backdrop = WindowBackdrop.Mica,
-            Decorations = WindowDecorations.None,
-            Icon = s_icon,
-        };
+        options.Title = "WinTask";
+        options.Size = new Size(1240, 800);
+        options.MinWidth = 960;
+        options.MinHeight = 600;
+        options.Backdrop = WindowBackdrop.Mica;
+        options.Decorations = WindowDecorations.None;
+        options.Icon = s_icon;
     }
 
     private static Bitmap? LoadIcon()

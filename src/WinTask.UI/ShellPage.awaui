@@ -4,7 +4,7 @@
         <div class="flex items-center gap-2">
             <Badge Variant="BadgeVariant.Secondary">0.1.0 · Phase 0</Badge>
             <text class="text-sm font-semibold">WinTask</text>
-            <text class="text-xs text-muted-foreground">AwAUI 0.2.26 · Shadcn · NativeAOT</text>
+            <text class="text-xs text-muted-foreground">AwAUI 0.3.0-preview.1 · Shadcn · NativeAOT</text>
         </div>
         <div class="flex items-center gap-2">
             <Badge Variant="BadgeVariant.Outline">@Rows.Length 行</Badge>

@@ -17,8 +17,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="AwAUI" />
-    <PackageReference Include="AwAUI.Desktop.Windows" />
+    <PackageReference Include="AwAUI.Desktop.App" />
     <PackageReference Include="AwAUI.Shadcn" />
   </ItemGroup>
 
