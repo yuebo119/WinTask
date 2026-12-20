@@ -9,6 +9,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\WinTask.Domain\WinTask.Domain.csproj" />
     <ProjectReference Include="..\..\src\WinTask.Engine\WinTask.Engine.csproj" />
+    <ProjectReference Include="..\..\src\WinTask.Storage\WinTask.Storage.csproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="TUnit" />

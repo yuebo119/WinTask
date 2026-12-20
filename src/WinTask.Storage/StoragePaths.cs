@@ -3,7 +3,7 @@ using System.IO;
 
 namespace WinTask.Storage;
 
-/// <summary>Reserved local data layout. History/SQLite implementation is scheduled for 0.3.0.</summary>
+/// <summary>Local data layout under %LOCALAPPDATA%\WinTask. History/SQLite implementation is scheduled for 0.3.0.</summary>
 public static class StoragePaths
 {
     public static string RootDirectory
@@ -17,7 +17,23 @@ public static class StoragePaths
 
     public static string SettingsFile => Path.Combine(RootDirectory, "settings.json");
 
+    public static string SettingsCorruptBackupFile => Path.Combine(RootDirectory, "settings.json.corrupt");
+
     public static string LogsDirectory => Path.Combine(RootDirectory, "logs");
 
+    public static string LogFile => Path.Combine(LogsDirectory, "wintask.log");
+
     public static string HistoryDirectory => Path.Combine(RootDirectory, "history");
+
+    public static string HistoryDatabaseFile => Path.Combine(HistoryDirectory, "history.sqlite");
+
+    public static void EnsureRootDirectory()
+    {
+        Directory.CreateDirectory(RootDirectory);
+    }
+
+    public static void EnsureLogsDirectory()
+    {
+        Directory.CreateDirectory(LogsDirectory);
+    }
 }

@@ -1,0 +1,234 @@
+using System;
+using System.IO;
+using System.Threading.Tasks;
+using WinTask.Domain;
+using WinTask.Storage;
+
+namespace WinTask.Engine.Tests;
+
+public sealed class StorageTests : IDisposable
+{
+    private readonly string _directory = Path.Combine(Path.GetTempPath(), "WinTaskTests-" + Guid.NewGuid().ToString("N"));
+
+    public StorageTests() => Directory.CreateDirectory(_directory);
+
+    public void Dispose()
+    {
+        try
+        {
+            if (Directory.Exists(_directory))
+            {
+                Directory.Delete(_directory, recursive: true);
+            }
+        }
+        catch (IOException)
+        {
+            // Best-effort temp cleanup.
+        }
+    }
+
+    private string PathFor(string name) => Path.Combine(_directory, name);
+
+    [Test]
+    public async Task Missing_settings_file_returns_normalized_defaults()
+    {
+        var store = new SettingsStore(PathFor("settings.json"));
+        AppSettings settings = store.Load();
+
+        await Assert.That(store.LastLoadUsedCorruptFallback).IsFalse();
+        await Assert.That(settings.SchemaVersion).IsEqualTo(AppSettings.CurrentSchemaVersion);
+        await Assert.That(settings.Appearance.Theme).IsEqualTo(AppTheme.System);
+        await Assert.That(settings.Refresh.ForegroundIntervalSeconds).IsEqualTo(1);
+        await Assert.That(settings.Components.WarningThresholdPercent).IsEqualTo(70);
+        await Assert.That(settings.ProcessTable.SortKey).IsEqualTo(ProcessColumnKey.Cpu);
+        await Assert.That(settings.ProcessTable.SortDescending).IsTrue();
+    }
+
+    [Test]
+    public async Task Save_and_load_roundtrip_is_atomic_and_keeps_no_temp_files()
+    {
+        string path = PathFor("settings.json");
+        var store = new SettingsStore(path);
+        var settings = new AppSettings();
+        settings.Appearance.Theme = AppTheme.Dark;
+        settings.Appearance.Density = RowDensity.Compact;
+        settings.Appearance.Accent = AccentColor.Teal;
+        settings.Appearance.ShowClassicMenuBar = true;
+        settings.Refresh.ForegroundIntervalSeconds = 2;
+        settings.Components.TrayIconEnabled = true;
+        settings.ProcessTable.ViewMode = ProcessViewMode.Tree;
+        settings.ProcessTable.Columns.Add(new ProcessColumnSettings { Key = ProcessColumnKey.Name, Width = 320 });
+        settings.Window.Width = 1240;
+        settings.Window.Height = 800;
+
+        Result<AppSettings> saved = await store.SaveAsync(settings);
+        await Assert.That(saved.IsSuccess).IsTrue();
+        await Assert.That(File.Exists(path)).IsTrue();
+        await Assert.That(Directory.GetFiles(_directory, "*.tmp-*")).IsEmpty();
+
+        AppSettings loaded = store.Load();
+        await Assert.That(loaded.Appearance.Theme).IsEqualTo(AppTheme.Dark);
+        await Assert.That(loaded.Appearance.Density).IsEqualTo(RowDensity.Compact);
+        await Assert.That(loaded.Appearance.Accent).IsEqualTo(AccentColor.Teal);
+        await Assert.That(loaded.Appearance.ShowClassicMenuBar).IsTrue();
+        await Assert.That(loaded.Refresh.ForegroundIntervalSeconds).IsEqualTo(2);
+        await Assert.That(loaded.Components.TrayIconEnabled).IsTrue();
+        await Assert.That(loaded.ProcessTable.ViewMode).IsEqualTo(ProcessViewMode.Tree);
+        await Assert.That(loaded.ProcessTable.Columns).HasSingleItem();
+        await Assert.That(loaded.ProcessTable.Columns[0].Width).IsEqualTo(320);
+        await Assert.That(loaded.Window.Width).IsEqualTo(1240);
+
+        // Second save replaces the existing file without leaving temp files behind.
+        settings.Appearance.Theme = AppTheme.Light;
+        await Assert.That((await store.SaveAsync(settings)).IsSuccess).IsTrue();
+        await Assert.That(store.Load().Appearance.Theme).IsEqualTo(AppTheme.Light);
+        await Assert.That(Directory.GetFiles(_directory, "*.tmp-*")).IsEmpty();
+    }
+
+    [Test]
+    public async Task Out_of_range_values_are_normalized_on_load_and_save()
+    {
+        string path = PathFor("settings.json");
+        await File.WriteAllTextAsync(path, """
+            {
+              "schemaVersion": 1,
+              "refresh": { "foregroundIntervalSeconds": 99, "chartWindowSeconds": 5, "paused": 7 },
+              "startup": { "backgroundIntervalSeconds": 3 },
+              "components": { "warningThresholdPercent": 10, "criticalThresholdPercent": 20 },
+              "window": { "width": -5 }
+            }
+            """);
+        var store = new SettingsStore(path);
+        AppSettings settings = store.Load();
+        await Assert.That(settings.Refresh.ForegroundIntervalSeconds).IsEqualTo(1);
+        await Assert.That(settings.Refresh.ChartWindowSeconds).IsEqualTo(60);
+        await Assert.That(settings.Refresh.Paused).IsEqualTo(0);
+        await Assert.That(settings.Startup.BackgroundIntervalSeconds).IsEqualTo(5);
+        await Assert.That(settings.Components.WarningThresholdPercent).IsEqualTo(60);
+        await Assert.That(settings.Components.CriticalThresholdPercent).IsEqualTo(80);
+        await Assert.That(settings.Window.Width).IsNull();
+    }
+
+    [Test]
+    public async Task Corrupt_settings_fall_back_to_defaults_and_quarantine_copy()
+    {
+        string path = PathFor("settings.json");
+        await File.WriteAllTextAsync(path, "{ not valid json !!!");
+        var store = new SettingsStore(path);
+        AppSettings settings = store.Load();
+
+        await Assert.That(store.LastLoadUsedCorruptFallback).IsTrue();
+        await Assert.That(store.LastCorruptionReason).Contains(WinTaskErrorCodes.SettingsCorrupt);
+        await Assert.That(settings.Refresh.ForegroundIntervalSeconds).IsEqualTo(1);
+        await Assert.That(File.Exists(path)).IsFalse();
+        await Assert.That(File.Exists(path + ".corrupt")).IsTrue();
+        await Assert.That(await File.ReadAllTextAsync(path + ".corrupt")).IsEqualTo("{ not valid json !!!");
+    }
+
+    [Test]
+    public async Task Newer_schema_version_falls_back_instead_of_corrupting_state()
+    {
+        string path = PathFor("settings.json");
+        await File.WriteAllTextAsync(path, """{ "schemaVersion": 999, "appearance": { "theme": 2 } }""");
+        var store = new SettingsStore(path);
+        AppSettings settings = store.Load();
+
+        await Assert.That(store.LastLoadUsedCorruptFallback).IsTrue();
+        await Assert.That(store.LastCorruptionReason).Contains("newer");
+        await Assert.That(settings.Appearance.Theme).IsEqualTo(AppTheme.System);
+    }
+
+    [Test]
+    public async Task Oversized_settings_file_is_treated_as_corrupt()
+    {
+        string path = PathFor("settings.json");
+        await File.WriteAllTextAsync(path, new string(' ', (int)SettingsStore.MaxSettingsBytes + 10));
+        var store = new SettingsStore(path);
+        AppSettings settings = store.Load();
+
+        await Assert.That(store.LastLoadUsedCorruptFallback).IsTrue();
+        await Assert.That(settings.SchemaVersion).IsEqualTo(AppSettings.CurrentSchemaVersion);
+    }
+
+    [Test]
+    public async Task Legacy_schema_version_zero_migrates_to_current()
+    {
+        string path = PathFor("settings.json");
+        await File.WriteAllTextAsync(path, """{ "appearance": { "theme": 1 }, "refresh": { "foregroundIntervalSeconds": 2 } }""");
+        var store = new SettingsStore(path);
+        AppSettings settings = store.Load();
+
+        await Assert.That(store.LastLoadUsedCorruptFallback).IsFalse();
+        await Assert.That(settings.SchemaVersion).IsEqualTo(AppSettings.CurrentSchemaVersion);
+        await Assert.That(settings.Appearance.Theme).IsEqualTo(AppTheme.Light);
+        await Assert.That(settings.Refresh.ForegroundIntervalSeconds).IsEqualTo(2);
+        await Assert.That(settings.ProcessTable).IsNotNull();
+    }
+
+    [Test]
+    public async Task Save_failure_returns_structured_result()
+    {
+        // A directory path cannot be replaced by a file on Windows; the store reports a structured failure.
+        string path = PathFor("blocked.json");
+        Directory.CreateDirectory(path);
+        var store = new SettingsStore(path);
+        Result<AppSettings> result = await store.SaveAsync(new AppSettings());
+
+        await Assert.That(result.IsSuccess).IsFalse();
+        await Assert.That(result.Error).IsNotNull();
+        await Assert.That(result.Error!.Stage).IsEqualTo("save");
+    }
+
+    [Test]
+    public async Task Log_redactor_strips_paths_url_queries_credentials_and_secret_switches()
+    {
+        string redacted = LogRedactor.Redact(@"open C:\Users\Alice\secret.txt via https://example.com/search?q=secret&token=abc password=hunter2 --token xyz");
+
+        await Assert.That(redacted).DoesNotContain("Alice");
+        await Assert.That(redacted).DoesNotContain("secret.txt");
+        await Assert.That(redacted).DoesNotContain("hunter2");
+        await Assert.That(redacted).DoesNotContain("xyz");
+        await Assert.That(redacted).DoesNotContain("q=secret");
+        await Assert.That(redacted).Contains("<path>");
+        await Assert.That(redacted).Contains("<redacted>");
+        await Assert.That(LogRedactor.Redact(@"\\server\share\file.txt")).IsEqualTo("<path>");
+        await Assert.That(LogRedactor.Redact("plain message")).IsEqualTo("plain message");
+        await Assert.That(LogRedactor.Redact(null)).IsEqualTo(string.Empty);
+    }
+
+    [Test]
+    public async Task Rolling_log_redacts_rotates_and_never_throws()
+    {
+        string path = PathFor(Path.Combine("logs", "wintask.log"));
+        var log = new RollingLog(path, maxBytes: 1024, maxFiles: 3);
+        for (int i = 0; i < 40; i++)
+        {
+            log.Info("command", $@"event {i} path C:\Users\Alice\file{i}.txt password=secret{i}");
+        }
+
+        await Assert.That(File.Exists(path)).IsTrue();
+        await Assert.That(File.Exists(path + ".1")).IsTrue();
+        await Assert.That(File.Exists(path + ".2")).IsTrue();
+        await Assert.That(File.Exists(path + ".3")).IsFalse();
+        string content = await File.ReadAllTextAsync(path);
+        await Assert.That(content).DoesNotContain("Alice");
+        await Assert.That(content).DoesNotContain("secret");
+        await Assert.That(content).Contains("<path>");
+
+        string line = log.Format(new DateTimeOffset(2026, 12, 21, 0, 0, 0, TimeSpan.Zero), LogLevel.Warning, "bad category!", "line1\r\nline2", "E_TEST");
+        await Assert.That(line).Contains("[Warning]");
+        await Assert.That(line).Contains("invalid");
+        await Assert.That(line).DoesNotContain("\r");
+        await Assert.That(line).Contains("code=E_TEST");
+    }
+
+    [Test]
+    public async Task Storage_paths_point_to_local_appdata_wintask()
+    {
+        string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        await Assert.That(StoragePaths.RootDirectory).IsEqualTo(Path.Combine(local, "WinTask"));
+        await Assert.That(StoragePaths.SettingsFile).IsEqualTo(Path.Combine(local, "WinTask", "settings.json"));
+        await Assert.That(StoragePaths.LogsDirectory).IsEqualTo(Path.Combine(local, "WinTask", "logs"));
+        await Assert.That(StoragePaths.HistoryDatabaseFile).Contains("history.sqlite");
+    }
+}
