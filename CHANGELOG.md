@@ -33,6 +33,16 @@
 
 ## [0.1.0] - 未发布
 
+### Added（已实现，本地验证见 `docs/wintask-0.1.0-verification.md`）
+
+- 领域/指标：`ProcessKey`/`MetricValue` 状态语义、`SnapshotPool`+`SnapshotLease` 引用计数租约、CPU 标准口径与旧 TM `CPU Utility` 近似、电源 5 档估算、热图档位、单位/N/A 格式化、保护名单、命令/策略/设置/硬件模型。
+- Engine：`SamplingCoordinator`（1 s/5 s、暂停、预算超时、`SourceHealth` 1→2→5→30 s 退避、失败保留旧快照）、`SnapshotStore`、`ProcessMetricsTracker`、Apps/Tree/List 视图、列宽/列序/选择/汇总、`CommandPolicy`/`CommandDispatcher`、`ProcessMetadataService`、`HardwareService`、`PerformanceMeters`。
+- Storage：`settings.json` 源生成 JSON、原子写、1 MB 上限、schema 迁移、损坏隔离回退；脱敏滚动日志（10 MB×3）。
+- Windows 适配器：NT 快照/系统 CPU 内存；DXGI + PDH GPU/NPU；磁盘性能/NVMe 健康；IP Helper 网络；电池 IOCTL；SMBIOS/CPUID/硬件概览；按需元数据；进程动作（结束/树/优先级/效率/暂停恢复/切到窗口/打开位置/运行新任务/重启资源管理器）；ETW 网络（无权限诚实降级）；UAC Helper 命名管道+SDDL+多因素校验+白名单+nonce；IFEO 安全策略；单实例；更新清单 ECDSA P-256/SHA-256 验签/哈希/Authenticode/回滚。
+- UI/Desktop：现代壳层（自绘标题栏、`Ctrl+K` 命令面板、应用菜单/经典菜单、六页签、状态栏）、虚拟化 `ProcessTable`（热图/列宽拖动/双击复位/键盘/右键矩阵/详情 Sheet/60 s CPU 迷你图）、性能页（资源列表/图表/统计/详情/SMART/硬件 Sheet）、7 分类设置、托盘/热键/登录启动、子模式（`--elevated-helper`/`--launcher`/`--cli`/`--updater`）、响应式容器查询与高对比/深色回退。
+- 验证：Release 构建 0 警告、格式通过、78/78 测试（Domain 15、Engine/Storage 39、UI Headless 9、Windows 实机集成 15）；NativeAOT 单文件 `WinTask.exe` 16.7 MiB 可启动；排序 P95 1.01 ms、Headless 平滑滚动 P95 13.02 ms、跳转滚动 P95 65.39 ms、启动冒烟工作集 120.2 MB（另次 121.6 MB）。
+- 已知缺口：空闲工作集超过 80 MB 门禁；跳转滚动 P95 未达标；冷启动/UI tick/真实 GPU 窗口/VM 矩阵/IME/Narrator/200% DPI/交互式 UAC/IFEO 签名安装/EV 签名/NSIS/SBOM/72 h soak 待发布前验证；英文 UI、托盘悬停卡片、名称列粘性冻结未实现/待优化。
+
 ### Planned
 
 - 单 `WinTask.exe`（NativeAOT）壳、单实例、托盘/热键可选、关窗默认退出。

@@ -329,7 +329,11 @@ public sealed class ProcessTable : Component
             },
             Children = cells,
         };
-        node.Attributes["aria-selected"] = selected ? "true" : "false";
+        if (selected)
+        {
+            node.Attributes["aria-selected"] = "true";
+        }
+
         return node;
     }
 
@@ -435,11 +439,7 @@ public sealed class ProcessTable : Component
             children.Add(new Div { Class = "wt-chevron-space" });
         }
 
-        children.Add(new Div
-        {
-            Class = "wt-proc-icon" + (viewRow.IsGroup ? " group" : string.Empty),
-            Children = [new Text(FirstGlyph(row.Name))],
-        });
+        children.Add(new Span(FirstGlyph(row.Name)) { Class = "wt-proc-icon" + (viewRow.IsGroup ? " group" : string.Empty) });
         children.Add(new Text(row.Name) { Class = "wt-proc-name" });
         if (viewRow.IsGroup)
         {
@@ -452,21 +452,16 @@ public sealed class ProcessTable : Component
             Role = Role.Cell,
             Children = children,
         };
-        cell.Attributes["title"] = row.Path is { Length: > 0 } path ? row.Name + " — " + path : row.Name;
 
         if (!viewRow.IsGroup)
         {
-            cell.Children.Add(new Div
+            var more = new Span("⋯") { Class = "wt-row-more", AriaLabel = "更多操作" };
+            more.OnClick = e =>
             {
-                Class = "wt-row-more",
-                AriaLabel = "更多操作",
-                OnClick = e =>
-                {
-                    e.StopPropagation();
-                    OpenContextFor(viewRow, e.Position.X, e.Position.Y);
-                },
-                Children = [new Text("⋯")],
-            });
+                e.StopPropagation();
+                OpenContextFor(viewRow, e.Position.X, e.Position.Y);
+            };
+            cell.Children.Add(more);
         }
 
         return cell;
@@ -474,15 +469,13 @@ public sealed class ProcessTable : Component
 
     private static Node NumericCell(string text, string heatClass, double? value, string tooltip)
     {
-        var span = new Span(text) { Class = "wt-heat " + heatClass + (value is null ? " na" : string.Empty) };
-        var cell = new Div
+        _ = tooltip;
+        return new Div
         {
             Class = "wt-pt-cell num",
             Role = Role.Cell,
-            Children = [span],
+            Children = [new Text(text) { Class = "wt-heat " + heatClass + (value is null ? " na" : string.Empty) }],
         };
-        cell.Attributes["title"] = tooltip;
-        return cell;
     }
 
     private static string HeatClass(HeatLevel level) => level switch

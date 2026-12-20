@@ -261,7 +261,6 @@ public static class ShellStyles
             padding: 0 8px; overflow: hidden; white-space: nowrap; cursor: pointer; user-select: none;
         }
         .wt-pt-head-cell.num { justify-content: flex-end; }
-        .wt-pt-head-cell.name { position: sticky; left: 0; z-index: 3; background: var(--wt-muted); }
         .wt-head-content { display: flex; align-items: center; overflow: hidden; text-overflow: ellipsis; }
         .wt-head-title { overflow: hidden; text-overflow: ellipsis; }
         .wt-head-summary { color: var(--wt-muted-fg); font-weight: 500; }
@@ -274,16 +273,14 @@ public static class ShellStyles
         .wt-pt-data {
             border-bottom: 1px solid var(--wt-border); cursor: default;
         }
-        .wt-pt-data:hover { background: var(--wt-hover); }
-        .wt-pt-data.selected { background: var(--wt-sel); box-shadow: inset 2px 0 0 var(--wt-primary); }
+        .wt-pt-data.selected { background: var(--wt-sel); }
         .wt-pt-group { background: var(--wt-group-bg); font-weight: 600; }
         .wt-pt-cell {
             height: 100%; padding: 0 8px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
             display: flex; align-items: center; gap: 6px; min-width: 0;
         }
         .wt-pt-cell.num { justify-content: flex-end; font-variant-numeric: tabular-nums; }
-        .wt-pt-cell.name { position: sticky; left: 0; z-index: 2; background: inherit; }
-        .wt-pt-head-cell.name + .wt-pt-head-cell, .wt-pt-cell.name + .wt-pt-cell { box-shadow: 1px 0 0 var(--wt-border); }
+        .wt-pt-cell.name { }
         .wt-d1 .wt-pt-cell.name { padding-left: 24px; }
         .wt-d2 .wt-pt-cell.name { padding-left: 38px; }
         .wt-d3 .wt-pt-cell.name { padding-left: 52px; }
@@ -293,8 +290,7 @@ public static class ShellStyles
         .wt-chevron { width: 14px; flex: none; text-align: center; cursor: pointer; color: var(--wt-muted-fg); }
         .wt-chevron-space { width: 14px; flex: none; }
         .wt-proc-icon {
-            width: 18px; height: 18px; border-radius: 4px; flex: none;
-            display: flex; align-items: center; justify-content: center;
+            width: 16px; height: 16px; border-radius: 4px; flex: none; display: inline-flex; align-items: center; justify-content: center;
             background: rgba(37, 99, 235, 0.14); color: var(--wt-primary); font-size: 10px; font-weight: 700;
         }
         .wt-proc-icon.group { background: var(--wt-muted); color: var(--wt-fg); }
@@ -302,10 +298,9 @@ public static class ShellStyles
         .wt-group-count { color: var(--wt-muted-fg); font-weight: 500; }
         .wt-row-more {
             margin-left: auto; width: 22px; height: 22px; border-radius: 4px; flex: none;
-            display: flex; align-items: center; justify-content: center; opacity: 0; cursor: pointer; color: var(--wt-muted-fg);
+            display: inline-flex; align-items: center; justify-content: center; opacity: 0.45; cursor: pointer; color: var(--wt-muted-fg);
         }
-        .wt-pt-data:hover .wt-row-more { opacity: 1; }
-        .wt-row-more:hover { background: var(--wt-accent); color: var(--wt-fg); }
+        .wt-row-more:hover { background: var(--wt-accent); color: var(--wt-fg); opacity: 1; }
         .wt-status-badge { padding: 1px 6px; border-radius: 4px; font-size: 11px; background: var(--wt-muted); color: var(--wt-muted-fg); }
         .wt-status-badge.running { background: rgba(34, 197, 94, 0.14); color: #15803d; }
         .wt-status-badge.efficiency { background: rgba(37, 99, 235, 0.14); color: #1d4ed8; }
