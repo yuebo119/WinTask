@@ -1,0 +1,87 @@
+# ============================================================================
+# WinTask .gitignore
+# ============================================================================
+
+# 本地临时/私有目录
+/local/
+*.local.md
+.serena/
+
+# 本地调研文档（按用户决定不入库，仅本地保留）
+/docs/argus-teardown-and-strategy.md
+/docs/wintask-ultimate-analysis.md
+
+# .NET / MSBuild
+bin/
+obj/
+artifacts/
+publish/
+TestResults/
+*.trx
+*.coverage
+*.coveragexml
+coverage/
+*.binlog
+project.lock.json
+*.nuget.props
+*.nuget.targets
+*.nupkg
+*.snupkg
+*.pdb
+*.ilk
+*.exp
+*.lib
+*.obj
+*.tlog
+*.log
+*.dmp
+*.etl
+*.diagsession
+
+# Visual Studio / Rider / VS Code
+.vs/
+.vscode/
+.idea/
+*.suo
+*.user
+*.userosscache
+*.sln.docstates
+*.userprefs
+*.rsuser
+*.cache
+
+# 构建/测试临时
+*.tmp
+*.temp
+*.bak
+*.swp
+*~
+.DS_Store
+Thumbs.db
+
+# 本地设置/日志/历史（运行时数据）
+*.sqlite
+*.sqlite3
+*.sqlite-wal
+*.sqlite-shm
+*.wtrace
+*.dmp
+logs/
+
+# 密钥/签名/证书（绝不入库）
+.env
+.env.*
+*.pfx
+*.p12
+*.cer
+*.crt
+*.key
+*.pem
+*.snk
+*.jks
+secrets.json
+appsettings.*.local.json
+
+# 基准原始数据/截图产物（按需本地保留）
+tests/**/benchmark-results/
+tests/**/screenshots/actual/
