@@ -47,6 +47,12 @@ internal static class SubModes
                 return true;
             }
 
+            if (!UpdateManifestVerifier.VerifyAuthenticode(package))
+            {
+                exitCode = 3;
+                return true;
+            }
+
             Result<bool> result = UpdateInstaller.Apply(package, target);
             exitCode = result.IsSuccess ? 0 : 1;
             return true;
