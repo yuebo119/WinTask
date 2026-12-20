@@ -38,7 +38,7 @@ dotnet format WinTask.slnx --verify-no-changes
 awaui format --check .
 awaui check .
 dotnet build WinTask.slnx -c Release
-dotnet test WinTask.slnx
+dotnet test --solution WinTask.slnx
 dotnet publish src/WinTask.Desktop -c Release -r win-x64 -p:PublishAot=true
 ```
 

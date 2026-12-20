@@ -11,7 +11,7 @@ C# 15 / .NET 11 NativeAOT · AwAUI + Shadcn · 单文件 `WinTask.exe` · MIT
 
 - 已完成：产品/技术方案、架构设计（Q1–Q14）、任务清单（v1.4）、UI/UX/右键/布局拖拽规范、指标口径、测试与性能计划、安全设计、实现就绪审计与 ADR、全功能 HTML 原型（v6）与 W-Pulse 品牌图标。
 - 工程基线（2026-12-20）：`WinTask.slnx` + 6 个 `src` 项目 + 5 个 `tests` 项目、`global.json`（.NET SDK 11.0.101）、`Directory.Build.props`、`Directory.Packages.props`、全部 `packages.lock.json`、`.github/workflows/ci.yml`。
-- Phase 0 验证：AwAUI **0.3.0-preview.1**（预览版，ADR-0005）+ Shadcn/Tailwind/Markup 编译与 Headless 渲染通过；虚拟化 `ProcessTable` 1000 行仅实现 28–33 行；Domain/Engine/Headless 测试 15/15 通过；`WinTask.exe` NativeAOT 发布 12.0 MiB 并启动冒烟通过；性能基线与缺口见 [docs/wintask-phase0-verification.md](docs/wintask-phase0-verification.md)。
+- Phase 0 验证：AwAUI **0.3.0-preview.1**（预览版，ADR-0005）+ Shadcn/Tailwind/Markup 编译与 Headless 渲染通过；虚拟化 `ProcessTable` 1000 行仅实现 28–33 行；TUnit 测试 15/15 通过（Domain/Engine/Headless）；`WinTask.exe` NativeAOT 发布 12.0 MiB 并启动冒烟通过；性能基线与缺口见 [docs/wintask-phase0-verification.md](docs/wintask-phase0-verification.md)。
 - 下一步：新窗口按 `docs/wintask-task-list.md` 从 `0.1-001` 开始实现；Phase 0 剩余 spike（真实采集/ETW/硬件/SMART/UIA/IME/Mica/GPU）与性能优化按清单推进。
 
 ## 目标
@@ -36,7 +36,7 @@ C# 15 / .NET 11 NativeAOT · AwAUI + Shadcn · 单文件 `WinTask.exe` · MIT
 | [wintask-test-performance-plan.md](docs/wintask-test-performance-plan.md) | 测试与性能验证计划 |
 | [wintask-security-ipc-design.md](docs/wintask-security-ipc-design.md) | 安全与权限/IPC 设计 |
 | [wintask-implementation-readiness-audit.md](docs/wintask-implementation-readiness-audit.md) | 实现就绪审计（原型→任务追溯、可行性、统一决策、开工缺口） |
-| [adr/README.md](docs/adr/README.md) | 架构决策记录（AwAUI/运行时、单 exe、历史/SQLite、发布门禁、AwAUI 0.3 预览升级） |
+| [adr/README.md](docs/adr/README.md) | 架构决策记录（AwAUI/运行时、单 exe、历史/SQLite、发布门禁、AwAUI 0.3 预览升级、TUnit 测试栈） |
 
 完整索引见 [docs/README.md](docs/README.md)。
 
@@ -50,7 +50,7 @@ C# 15 / .NET 11 NativeAOT · AwAUI + Shadcn · 单文件 `WinTask.exe` · MIT
 ```powershell
 dotnet restore WinTask.slnx --locked-mode
 dotnet build WinTask.slnx -c Release --no-restore
-dotnet test WinTask.slnx -c Release --no-build --no-restore
+dotnet test --solution WinTask.slnx -c Release --no-build --no-restore
 dotnet format WinTask.slnx --verify-no-changes --no-restore
 dotnet publish tests/WinTask.AotSmoke -c Release -r win-x64 -p:PublishAot=true
 dotnet publish src/WinTask.Desktop -c Release -r win-x64 -p:PublishAot=true

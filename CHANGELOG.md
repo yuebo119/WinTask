@@ -20,8 +20,9 @@
 
 ### Changed
 
-- 依赖升级（2026-12-20）：AwAUI 家族升级并锁定到最新预览版 **0.3.0-preview.1**（ADR-0005；风险：预览 API 仍可能变动，升级须重跑构建/测试/AOT/性能复验）；`WinTask.Desktop` 改用 `AwAUI.Desktop.App` + `AwAUI.Shadcn` 入口组合，启动迁移到零配置 `AwAppBuilder` + `UseShadcnTheme()` + `Application.CreateMainView()/ConfigureMainWindow()`。测试栈核对已为各自最新版：Microsoft.NET.Test.Sdk 18.13.0、xunit 2.9.3、xunit.runner.visualstudio 4.0.2（`xunit.v3` 为独立后继包，未迁移）。
-- 依赖升级复验：Release 构建 0 警告 / 0 错误、15/15 测试、格式检查、漏洞审计通过；AOT 冒烟与 Desktop NativeAOT 发布/启动通过；性能探针复测（排序 P95 0.99 ms、平滑滚动 P95 5.31 ms、跳转滚动 P95 28.57 ms、Desktop 工作集 98.7 MB）。
+- 依赖升级（2026-12-20）：AwAUI 家族升级并锁定到最新预览版 **0.3.0-preview.1**（ADR-0005；风险：预览 API 仍可能变动，升级须重跑构建/测试/AOT/性能复验）；`WinTask.Desktop` 改用 `AwAUI.Desktop.App` + `AwAUI.Shadcn` 入口组合，启动迁移到零配置 `AwAppBuilder` + `UseShadcnTheme()` + `Application.CreateMainView()/ConfigureMainWindow()`。
+- 测试栈迁移（2026-12-20）：三个测试项目从 xUnit + Microsoft.NET.Test.Sdk 迁移到 **TUnit 1.95.9** + Microsoft.Testing.Platform（ADR-0006）；移除 `xunit`、`xunit.runner.visualstudio`、`Microsoft.NET.Test.Sdk`，测试改用 `[Test]` 与 `await Assert.That(...)` 流式断言，保持全部 15 个用例与同等断言判据；`global.json` 启用 `test.runner = Microsoft.Testing.Platform`，CI 使用 `dotnet test --solution WinTask.slnx`。
+- 依赖升级复验：Release 构建 0 警告 / 0 错误、15/15 测试（TUnit/MTP）、格式检查、漏洞审计通过；AOT 冒烟与 Desktop NativeAOT 发布/启动通过；性能探针复测（排序 P95 0.99 ms、平滑滚动 P95 5.31 ms、跳转滚动 P95 28.57 ms、Desktop 工作集 98.7 MB）。
 
 ### Notes
 
