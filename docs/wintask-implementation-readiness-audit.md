@@ -7,7 +7,7 @@
 | 文档版本 | v1.0（2026-12-20） |
 | 审计基线 | 原型 v6（`prototype/README.md`、`index.html`、`app.js`、`styles.css`、`screenshots/v6-*`）；任务清单 v1.4；UI/UX 规范 v1.1；架构设计 v2.4；技术方案 v1.2；指标规范 v1.1；安全设计 v1.1；测试计划 v1.1；AwAUI 方案 v1.2；上下文菜单与窗口适配规范 v1.0 |
 | 结论 | **规格与任务清单已具备进入 Phase 0 实现的条件；没有未解决的 P0 设计阻塞。** 所有原型功能均可在既定约束内实现；不可得指标按原型相同口径显示 `—/不可用`，不伪造。工程脚手架/CI/依赖锁文件属于 0.1-000 的实现内容，不在文档阶段代做。 |
-| 未完成/需授权 | 当前所有文档、原型与图标改动尚未提交 Git（需用户授权）；EV 证书/签名密钥、NSIS 工具链、VM 与物理基准机为外部资源；GitHub `owner/name` 仍为占位。 |
+| 未完成/需授权 | 文档/原型/图标基线已提交（`677a2ab`、`3ef1b41`）；`0.1-000` 脚手架、依赖锁、CI 与 Phase 0 验证已完成（见 `docs/wintask-phase0-verification.md`）；EV 证书/签名密钥、NSIS 工具链、VM 与物理基准机为外部资源；GitHub `owner/name` 仍为占位；推送仍待单独授权。 |
 
 ---
 
@@ -100,9 +100,9 @@
 
 | 项目 | 类型 | 处理 |
 |---|---|---|
-| 解决方案脚手架（`WinTask.slnx`、`src/*`、`tests/*`）、`global.json`、`Directory.Build.props/targets`、`Directory.Packages.props`、`packages.lock.json` | 工程实现 | **0.1-000 第一步**；不在文档阶段代写，避免未经构建验证的假脚手架 |
-| `.github/workflows/` CI、代码分析器、依赖漏洞/许可/SBOM、黄金截图基线、性能基准 harness | 工程实现 | 0.1-000；按测试计划 7.1 建立 |
-| AwAUI 0.2.26 包矩阵/`ShadcnTheme` 实际 API 核对、Phase 0 最小 NativeAOT 壳与 UIA/IME/Mica/托盘/热键 spike | 技术验证 | 0.1-000 / Phase 0；本机 `C:\dev\GitHub\AwAUI` 存在可参考，本机未装 `awaui` CLI（可选） |
+| 解决方案脚手架（`WinTask.slnx`、`src/*`、`tests/*`）、`global.json`、`Directory.Build.props/targets`、`Directory.Packages.props`、`packages.lock.json` | 工程实现 | **已完成（2026-12-20）**：6 个 src + 5 个 tests 项目、全部锁文件、`dotnet restore --locked-mode` 通过；见 `docs/wintask-phase0-verification.md` |
+| `.github/workflows/` CI、代码分析器、依赖漏洞/许可/SBOM、黄金截图基线、性能基准 harness | 工程实现 | **部分完成**：`ci.yml`、分析器、漏洞审计、AOT 冒烟、性能探针已建并本地验证；远端 CI 首次运行、SBOM/许可清单/黄金图基线随 0.1-001 起补齐 |
+| AwAUI 0.2.26 包矩阵/`ShadcnTheme` 实际 API 核对、Phase 0 最小 NativeAOT 壳与 UIA/IME/Mica/托盘/热键 spike | 技术验证 | **已完成基础验证**：AwAUI 0.2.26 + Shadcn/Tailwind/Markup 编译、Headless 渲染、`ProcessTable` 1000 行、AOT 冒烟与 Desktop 启动；UIA/IME/托盘/热键/真实 GPU 渲染及 PDH/ETW/硬件/SMART spike 待 0.1-001 起补做 |
 | SQLite/`Microsoft.Data.Sqlite`/`SQLitePCLRaw` 精确版本、AOT 单文件原生库部署、`schemaVersion`/迁移/`frames_minute` 建表 | 技术契约 | Phase 0 spike（0.3.0 实现前）；ADR-0003 已定策略，版本在 0.1-000 锁 |
 | 设置 7 分类完整 schema/默认值/列与窗口偏好持久化 | 规格→实现契约 | 0.1-000/0.1-019 固化到设置模型与测试（当前规格已列字段） |
 | 进程转储/UAC 虚拟化、文件占用、删除服务/启动项等 0.2/0.3 命令的参数 schema/入口 | 规格细化 | 对应任务实现前补白名单与入口；不阻塞 0.1.0 |

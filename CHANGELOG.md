@@ -10,6 +10,9 @@
 
 ### Added
 
+- 工程脚手架：`WinTask.slnx`、6 个 `src` 项目、5 个 `tests` 项目、`global.json`、`Directory.Build.props`、`Directory.Packages.props`、全部 `packages.lock.json`、`.github/workflows/ci.yml`。
+- Phase 0 验证：AwAUI 0.2.26 + Shadcn/Tailwind/Markup 最小壳与 Headless 测试；虚拟化 `ProcessTable`（1000 行仅实现 28–33 行）；NativeAOT 冒烟 `WinTask.AotSmoke.exe`（7.4 MB）与 Desktop `WinTask.exe`（15 MB）发布/启动；性能探针 `WinTask.Performance`；记录见 `docs/wintask-phase0-verification.md`。
+- 协作规则：`AGENTS.md` §3.1 任务进行中的自动提交规则（用户 2026-12-20 授权；推送/发布仍需单独授权）。
 - 规划文档：架构设计 v2.4、任务清单 v1.4、技术方案 v1.2、AwAUI + .NET 11 技术方案 v1.2、UI/UX 规范 v1.1、右键菜单规范 v1.0、窗口适配与拖拽规范 v1.0、指标口径规格 v1.1、测试与性能验证计划 v1.1、安全与权限/IPC 设计 v1.1、实现就绪审计报告 v1.0、ADR 0001–0004。
 - 全功能高保真 HTML 原型（v6）：现代壳层、命令面板、六页签（后四为 0.2.0/0.3.0 规划预览）、性能概览/详情、服务/启动/连接/历史预览、设置 7 分类、响应式窗口、列宽/列换位/Sheet/侧栏拖拽、右键菜单矩阵、W-Pulse 品牌图标。
 - 品牌资产：`assets/branding/`（SVG 主稿、16–1024 PNG、多尺寸 ICO、托盘单色资源、预览与生成脚本）。
@@ -17,9 +20,10 @@
 
 ### Notes
 
-- 0.1.0 尚未发布；工程脚手架尚未创建（0.1-000 第一项实现任务）。
+- 0.1.0 尚未发布；`0.1-000` 工程脚手架与 Phase 0 基线已完成，下一步从 `0.1-001` 开始。
 - 本地调研文档 `docs/wintask-ultimate-analysis.md` 不进入 Git 仓库。
 - 原型/CDP 断言是设计验证，不替代 AwAUI.Headless/产品测试。
+- Phase 0 已知性能缺口：Desktop 工作集 96.8 MB（发布门禁 80 MB）、远距跳转滚动 P95 58.8 ms、GPU 渲染路径/真实窗口冷启动未测，列入 0.1.0 优化与验证。
 
 ## [0.1.0] - 未发布
 
