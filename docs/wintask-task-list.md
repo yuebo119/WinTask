@@ -41,7 +41,7 @@
 
 | ID | 功能/任务 | 优先级 | 验收标准 | 依赖 | 状态 |
 |---|---|---|---|---|---|
-| 0.1-000 | Phase 0 工程脚手架、依赖锁定与 CI 基线 | P0 | `WinTask.slnx` + Domain/Engine/Windows/Storage/UI/Desktop/测试项目骨架；`Directory.Build.props/targets`、`Directory.Packages.props`、`global.json`（SDK 11.0.101）、`packages.lock.json`；AwAUI 锁定稳定版 0.2.26（或 0.3 稳定版发布后经评审升级）；CI workflow（format/分析器/build/test/漏洞与许可/AOT 分析）；首条最小 AOT 冒烟通过。验证记录见 `docs/wintask-phase0-verification.md` | - | 完成 |
+| 0.1-000 | Phase 0 工程脚手架、依赖锁定与 CI 基线 | P0 | `WinTask.slnx` + Domain/Engine/Windows/Storage/UI/Desktop/测试项目骨架；`Directory.Build.props/targets`、`Directory.Packages.props`、`global.json`（SDK 11.0.101）、`packages.lock.json`；AwAUI 使用最新可用版本并锁定（当前 **0.3.0-preview.1** 预览版，ADR-0005）；测试栈 Microsoft.NET.Test.Sdk 18.13.0、xunit 2.9.3、xunit.runner.visualstudio 4.0.2；CI workflow（format/分析器/build/test/漏洞与许可/AOT 分析）；首条最小 AOT 冒烟通过。验证记录见 `docs/wintask-phase0-verification.md` | - | 完成 |
 | 0.1-001 | NativeAOT 单文件壳 + 组合根 + 单实例 | P0 | 单 `WinTask.exe` 可启动；二次启动唤醒已有窗口；冷启动≤400 ms、热启动≤150 ms；`WindowOptions` 配置窗口；组合根封装 AwAUI 初始化 | 0.1-000 | 待办 |
 | 0.1-002 | 现代壳层 + AwAUI + Shadcn 设计系统/主题/DPI/Mica | P0 | 默认无常驻菜单栏（标题栏整合品牌 + 命令入口 + 主题/设置/应用菜单 + 系统窗口按钮）；六页签（后四占位标注 0.2.0/0.3.0）+ 底部状态栏；经典菜单栏开关；浅/深/高对比/跟随系统；强调色；Win11 Mica、Win10 纯色回退；200% DPI 无错位；中文/英文；行高 32/紧凑 28 可切；W-Pulse 图标（窗口/任务栏/Alt-Tab/托盘/安装器/关于） | 0.1-001 | 待办 |
 | 0.1-003 | 领域模型：`ProcessKey`/`MetricValue`/`MetricStatus`/`Snapshot`/`SourceHealth` | P0 | 单测覆盖身份、状态、时间、缺失语义；全链路无 PID-only 关键路径 | - | 待办 |
@@ -276,11 +276,11 @@
 - 历史 0.3.0 默认 7 天，可配扩展至 30 天/2 GB；超过 7 天的保留数据按分钟聚合；单 WAL SQLite，接口预留分区；
 - 0.2.0 服务/启动项/连接/文件占用/完整列与窗口操作/Sheet 与侧栏拖拽；0.3.0 历史/Why Slow/WCT/基础规则/CLI/高级诊断；
 - 0.1.0 性能指标全部硬门禁；不达标带数据由用户确认后移版本；
-- 计划中 `AwAUI` 锁定稳定版 0.2.26（或 0.3 稳定版发布后经评审升级）；CLI 为可选开发/CI 便利层，不是构建硬依赖。
+- `AwAUI` 按 `AGENTS.md` §4 使用最新可用版本，当前锁定 **0.3.0-preview.1** 预览版（ADR-0005；风险与复验见 `docs/wintask-phase0-verification.md`，0.1.0 发布前评估 0.3 稳定版）；测试栈为当前最新版；CLI 为可选开发/CI 便利层，不是构建硬依赖。
 
 **未决/后续（不阻塞 0.1.0 文档开工）：**
 - 对外公开品牌与商标/域名/商店清关（商业化前再评估）；GitHub `owner/name` 仍为占位，发布前需替换；
 - ARM64 版本节点；
 - PawnIO/内核传感器是否做、何时做；
 - 0.4.0 后 MCP/VirusTotal/语言/企业功能排序；
-- 工程实现前置（非设计阻塞，见 `0.1-000`）：解决方案脚手架/CI workflow/依赖锁文件/ADR 模板、EV 证书与 NSIS 工具链、VM 与物理基准机资源。
+- 工程实现前置（非设计阻塞）：解决方案脚手架/CI workflow/依赖锁文件/ADR 模板已完成（`0.1-000`）；剩余 EV 证书与 NSIS 工具链、VM 与物理基准机资源。

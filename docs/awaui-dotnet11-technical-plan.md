@@ -17,7 +17,7 @@
 ### 0.1 五个判断
 
 1. **AwAUI 是可行的，而且比 WinUI 3 / WPF 更适合这个产品**：纯 C# 自绘、D3D11 + 软件回退、CSS/Tailwind v4、NativeAOT、自带 50+ Shadcn 组件、Charts、UIA/IME/Mica/托盘/全局热键 [A1][A2][A15]。它不是 WebView/Electron，也没有 XAML 反射加载；`.awaui` 在构建期编译成 C#，对裁剪和 AOT 友好 [A2][A7]。
-2. **但 AwAUI 仍是 0.x、非常年轻**：仓库 2026-11-22 创建，当前 0.3.0-preview.1（稳定版 0.2.26），约 408 stars / 43 forks / 10 open issues，344 次提交、329 次来自单一作者 [A12][A13]。它适合作为“可替换的 UI 层”，**不能把领域逻辑、数据采集、历史格式绑死在 AwAUI 上**；发布前锁定稳定版本，不追 preview。
+2. **但 AwAUI 仍是 0.x、非常年轻**：仓库 2026-11-22 创建，当前 0.3.0-preview.1（稳定版 0.2.26），约 408 stars / 43 forks / 10 open issues，344 次提交、329 次来自单一作者 [A12][A13]。它适合作为“可替换的 UI 层”，**不能把领域逻辑、数据采集、历史格式绑死在 AwAUI 上**；项目按 `AGENTS.md` §4 允许预览版，当前实施基线锁定 0.3.0-preview.1（ADR-0005），发布前评估稳定版，升级须重跑验证。
 3. **UI 风格选 Shadcn，不选 Arc**：任务管理器是长时间盯盘的数据密集型专业工具，需要中性、克制、高对比、可预测的界面；Shadcn New York v4 的语义 token + Tailwind v4 + 50+ 组件更合适 [A9][A16]。Arc 的 OKLCH + 弹簧物理 + 61 个包/120+ 组件更偏“表现力强的消费级/AI 产品”，且仓库 2026-12-08 才创建、0.1.x/0.3 preview [A14][A12]，对系统工具是额外风险。**可选：只借用 Arc 的 OKLCH 图表调色思路和弹簧缓动参数作为我们自己的 token，不混用组件栈。**
 4. **DataGrid / Shadcn DataTable 都不能直接当核心进程表**：AwAUI DataGrid 是扁平表、单列排序、无分组/筛选/列重排、统一行高、字符串绑定走反射（IL2070）；Shadcn DataTable 是轻量声明式表格 [A4]。**必须基于 AwAUI 的 `Virtualizer` / `ItemsRepeater` / `DrawingSurface` 自研一个一等公民 `ProcessTable` 组件**，一次做对，不修改 DataGrid。
 5. **性能目标要用 NativeAOT + 自研表格 + 零重建渲染来兑现**：Phase 0 先验证冷启动 ≤ 500 ms（目标 300 ms）、空闲工作集 ≤ 100 MB（目标 60 MB）、1000 行 60 fps、快照 ≤ 10 ms/600 进程；不达标就砍功能或换渲染策略，不靠后期打补丁。
@@ -27,7 +27,7 @@
 | 层 | 选型 | 说明 |
 |---|---|---|
 | 语言/运行时 | **C# 15 / .NET 11**（`net11.0`，`runtime-async=on`） | 本机已装 SDK 11.0.101；AwAUI 支持 net10/net11 [A1][A13][A18] |
-| UI 框架 | **AwAUI 0.2.26 稳定版**（或 0.3 稳定版发布后升级） | 0.3 preview 可做原型；发布锁定稳定版；不追 preview |
+| UI 框架 | **AwAUI 0.3.0-preview.1**（ADR-0005，当前最新预览版） | 按 `AGENTS.md` §4 使用最新版/允许预览版；`Directory.Packages.props` + `packages.lock.json` 锁定；发布前评估 0.3 稳定版 |
 | UI 风格/组件 | **AwAUI.Shadcn + AwAUI.Tailwind + AwAUI.Icons.Lucide** | New York v4 语义 token、Tailwind v4、Lucide 图标 |
 | 自绘/图表 | **AwAUI.DrawingSurface + AwAUI.Charts（StreamingLineChart）** | 进程表热区/迷你曲线用 DrawingSurface；大图用 Charts 或自绘 |
 | 进程表 | **自研 `ProcessTable`（Virtualizer/ItemsRepeater + 自定义列渲染）** | 不用 DataGrid / Shadcn DataTable 做核心表 |
@@ -53,7 +53,7 @@
 | 项目 | `AwAUI/AwAUI`（本地 `C:\dev\GitHub\AwAUI`） |
 | 许可 | MIT [A1] |
 | 创建时间 | 2026-11-22；344 次提交，329 次来自单一作者；408 stars / 43 forks / 10 open issues [A12] |
-| 当前版本 | 0.3.0-preview.1（仓库）；NuGet 稳定版 0.2.26，0.3.0-preview.1 已发布 [A13] |
+| 当前版本 | 0.3.0-preview.1（仓库与 NuGet 最新预览版）；NuGet 稳定版 0.2.26；项目按 ADR-0005 锁定 0.3.0-preview.1 [A13] |
 | 目标框架 | `net10.0;net11.0`，`IsAotCompatible=true`，`IsTrimmable=true`；C# 15 / runtime-async（net11）[A1][A8] |
 | 代码结构 | 33 个 `src` 项目、49 个测试项目；核心分层：Foundation / Graphics / UI / Render / Platform / Hosting / CSS / Layout / Text / Charts / Controls / Shadcn / Themes.Fluent / Win32 / RHI |
 | 渲染 | 纯 C# 自绘；Windows 首选 D3D11，失败回退软件光栅；DXGI SwapChain；文字 CPU 栅格 + 图集 [A2] |
@@ -77,14 +77,14 @@
 
 | 风险 | 证据 | 影响 | 应对 |
 |---|---|---|---|
-| **0.x / 预览期 API 变动** | 0.3.0-preview.1；0.3 迁移已废弃一批入口 [A1][A13] | 升级可能改代码；发布稳定性 | 原型可用 0.3 preview；发布锁定 0.3 稳定版或 0.2.26；`Directory.Packages.props` 锁死；不追 preview |
+| **0.x / 预览期 API 变动** | 0.3.0-preview.1；0.3 迁移已废弃 `UsePlatformDetect()`、`UseDefaultTextEngine()`、`Run(Node)` 等入口 [A1][A13] | 升级可能改代码；发布稳定性 | 当前按 `AGENTS.md` §4/ADR-0005 锁定 0.3.0-preview.1；升级须重跑构建/测试/AOT/性能复验；0.1.0 发布前评估 0.3 稳定版；`Directory.Packages.props` + `packages.lock.json` 锁死 |
 | **年轻/单人主导** | 2026-11-22 创建；329/344 提交来自一人 [A12] | 长期维护、缺陷修复速度、bus factor | UI 层隔离在 `WinTask.UI`；领域/采集/存储不依赖 AwAUI；关键问题上游 issue/PR；准备最小内部封装 |
 | **Windows 生产验证仍不完整** | 官方平台文档要求真实硬件验证缩放/IME/无障碍/多显示器 [A5] | 任务管理器必须覆盖 Win10/11、x64/ARM64、高 DPI、RDP、多屏 | Phase 0 建 VM/真机矩阵；软件回退；每个版本跑 UIA/IME/DPI 回归 |
 | **DataGrid 不适合核心进程表** | 扁平、单列排序、无分组/筛选/列重排、统一行高、字符串绑定反射 [A4] | 性能/AOT/交互受限 | 自研 `ProcessTable`；只借鉴其 `Virtualizer`/`SelectionModel` 思路 |
 | **自绘 UI 无障碍需验证** | Win32 UIA 桥存在，但需真实 Narrator/高对比验证 [A15] | 政企/无障碍采购门槛 | 进程表用语义行/单元格 + UIA 属性；自动化测试 + Narrator 手测 |
 | **IME 目前是 IMM32，TSF 后续** | 源码注释明确“先 IMM32，TSF 以后再做” [A15] | 个别输入法/高级候选窗行为可能不同 | Phase 0 用微软拼音/搜狗/微信输入法测试搜索框；保留回退 |
 | **框架自身性能需实测** | 官方基准多在 macOS/Metal 或软件渲染；Windows D3D11 需同条件测 [A11] | 不能假设“比 WinUI 快” | Phase 0 用窗口探针/PerfView 实测启动、表格滚动、图表、内存 |
-| **0.3 包布局变化** | `AwAUI.Desktop.App` 仅 0.3 预览；稳定 0.2.26 需显式组合包 [A10][A13] | 依赖组合易错 | 固定版本与包清单；CI 锁 `packages.lock.json` |
+| **0.3 包布局变化** | `AwAUI.Desktop.App` 仅 0.3 预览；0.2.26 需显式组合 `AwAUI` + `AwAUI.Desktop.Windows` [A10][A13] | 依赖组合易错 | 当前基线使用 `AwAUI.Desktop.App` + `AwAUI.Shadcn` 单入口组合；固定版本与包清单；CI 锁 `packages.lock.json` |
 
 ### 1.4 AwAUI CLI 与 AI 协作资源（是否需要 CLI）
 
@@ -154,7 +154,7 @@ CI 不跑 `awaui dev`/`watch`（需要交互与热重载基础设施）；`check
 | 动效 | 常规 CSS 过渡，够用 | 物理弹簧、手势物理、MotionValue | 系统工具动效应服务反馈，不应抢戏；Shadcn 足够 |
 | 组件覆盖 | 50+，覆盖应用壳层/表单/弹层/命令面板/DataTable | 120+，覆盖 AI/编辑器/终端/3D/工作流 | 我们只需要桌面工具组件；Arc 多出的能力是负担 |
 | 包体积/依赖 | 核心仓库内，依赖少 | 61 个包；umbrella 包引 Primitives/Charts/Tables/Extras | Shadcn 依赖/供应链更简单 |
-| 成熟度 | 0.2.26 稳定版；0.3 preview | 0.1.17 / 0.3 preview；仓库 2026-12-08 创建 | Shadcn 更稳 |
+| 成熟度 | 0.2.26 稳定版；0.3.0-preview.1（项目当前基线，ADR-0005） | 0.1.17 / 0.3 preview；仓库 2026-12-08 创建 | Shadcn 更稳 |
 | 与 AwAUI 关系 | 官方核心栈 | 兄弟生态，独立版本节奏 | Shadcn 升级跟随 AwAUI 主版本，风险更低 |
 | 数据表 | Shadcn DataTable 轻量，不够核心表 | 有 DataGrid/Tables，但同样需评估 | 两者都不直接用作核心进程表；自研 |
 | 适合场景 | 现代 SaaS/桌面专业工具/数据密集 | 消费级/AI 产品/需要强品牌动效 | **任务管理器 → Shadcn** |
@@ -290,33 +290,31 @@ return AwAppBuilder.Create()
 ```
 
 ```csharp
-// src/WinTask.UI/WinTaskApp.cs
+// src/WinTask.Desktop/WinTaskApp.cs
 using AwAUI;
-using AwAUI.Shadcn;
+using AwAUI.Platform;
 using AwAUI.UI;
+using WinTask.UI;
 
-namespace WinTask.UI;
+namespace WinTask.Desktop;
 
 public sealed class WinTaskApp : Application
 {
-    public override void Initialize()
-    {
-        ShadcnTheme.Register();          // 先注册，保证 cascade layer 顺序；内部会设置 AppTheme
-    }
-
-    protected override Node CreateMainView() => new Shell();
+    protected override Node? CreateMainView() => new ShellPage();
 
     protected override void ConfigureMainWindow(WindowOptions options)
     {
         options.Title = "WinTask";
         options.Size = new Size(1240, 800);
-        options.MinSize = new Size(960, 600);
+        options.MinWidth = 960;
+        options.MinHeight = 600;
+        options.Backdrop = WindowBackdrop.Mica;
         options.Decorations = WindowDecorations.None; // 自绘标题栏 + Mica
     }
 }
 ```
 
-> 说明：0.3 预览的 `AwAppBuilder`/`Application` API 与 0.2.26 略有差异；锁定版本后按对应模板写，封装在组合根，不散落到页面。
+> 说明：当前按 ADR-0005 锁定 **AwAUI 0.3.0-preview.1**；组合根使用 `AwAppBuilder.Create().UseShadcnTheme().Run<WinTaskApp>(args)` 与 `Application.CreateMainView()/ConfigureMainWindow()`，`--software` / `AWAUI_RENDERER=software` 由构建器统一处理。版本差异封装在组合根，不散落到页面；升级须重跑验证并更新验证记录。
 
 ---
 

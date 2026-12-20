@@ -178,33 +178,31 @@ return AwAppBuilder.Create()
 ```
 
 ```csharp
-// src/WinTask.UI/WinTaskApp.cs
+// src/WinTask.Desktop/WinTaskApp.cs
 using AwAUI;
-using AwAUI.Shadcn;
+using AwAUI.Platform;
 using AwAUI.UI;
+using WinTask.UI;
 
-namespace WinTask.UI;
+namespace WinTask.Desktop;
 
 public sealed class WinTaskApp : Application
 {
-    public override void Initialize()
-    {
-        ShadcnTheme.Register();          // 先注册，保证 cascade layer 顺序
-    }
-
-    protected override Node CreateMainView() => new Shell();
+    protected override Node? CreateMainView() => new ShellPage();
 
     protected override void ConfigureMainWindow(WindowOptions options)
     {
         options.Title = "WinTask";
         options.Size = new Size(1240, 800);
-        options.MinSize = new Size(960, 600);
+        options.MinWidth = 960;
+        options.MinHeight = 600;
+        options.Backdrop = WindowBackdrop.Mica;
         options.Decorations = WindowDecorations.None; // 自绘标题栏 + Mica
     }
 }
 ```
 
-> AwAUI 0.3 预览的构建器与 0.2.26 略有差异；锁定版本后按对应模板写，封装在组合根，不散落到页面。
+> 当前基线为 AwAUI **0.3.0-preview.1**（ADR-0005）：`AwAppBuilder.Create().UseShadcnTheme().Run<WinTaskApp>(args)` 由构建器注册 Shadcn 主题并统一处理 `--software`；`Application.CreateMainView()/ConfigureMainWindow()` 已替代旧版按 `Lifetime` 分支创建窗口的写法。组合根封装版本差异，不散落到页面；升级后必须重跑验证。
 
 ---
 
@@ -498,7 +496,7 @@ public interface IDiagnosisRule
 
 | 风险 | 概率 | 影响 | 应对 |
 |---|---|---|---|
-| AwAUI 0.x API 变动/缺陷 | 高 | 中 | 开发/发布锁定稳定版 0.2.26（0.3 稳定版发布后经评审升级）；`Directory.Packages.props` + `packages.lock.json` 锁死；不补丁框架；公共 API 组合；上游 issue/PR |
+| AwAUI 0.x API 变动/缺陷 | 高 | 中 | 按 `AGENTS.md` §4 采用最新版，当前锁定 **0.3.0-preview.1** 预览版（ADR-0005；预览 API 可能变动，升级须重跑构建/测试/AOT/性能复验，0.1.0 发布前评估 0.3 稳定版）；`Directory.Packages.props` + `packages.lock.json` 锁死；不补丁框架；公共 API 组合；上游 issue/PR |
 | AwAUI Windows 后端异常 | 中 | 高 | VM/真机矩阵；软件回退；不依赖私有 API；UI 层隔离 |
 | NativeAOT 与 ETW/Task Scheduler COM/SQLite 不兼容 | 中 | 高 | Phase 0 逐项 spike；`LibraryImport`/`GeneratedComInterface`；必要时原生 ETW/TDH；不反射 |
 | 自研 ProcessTable 工作量大/无障碍难 | 中 | 中 | 先最小列/排序/选择/虚拟化；复用 AwAUI 原语；Headless 测试；UIA 早期验证 |

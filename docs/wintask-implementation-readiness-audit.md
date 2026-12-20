@@ -22,8 +22,8 @@
    - SMART/磁盘健康、部分电池字段：仅在设备/标准权限/标准 IOCTL 可得时显示，否则 `—` 与原因；不自动提权、不装驱动。
    - 每进程网络、每连接流量/时长：依赖管理员 ETW/系统统计；不可得显示 `—/未知`，不伪造 0。
    - 启动影响真实等级：0.2.0 显示“未评估/—”，0.3.0 用历史/ETW 计算；原型等级为设计占位。
-3. **此前文档与原型的主要偏差已修复**：默认壳层、`Ctrl+K`、经典菜单开关、设置 7 分类、性能概览/详情、SMART 范围、列宽/列换位/Sheet/侧栏拖拽版本、默认 1240×800、页签栏 40/36 px、单 exe 多模式、历史默认 7 天/可扩展 30 天/2 GB、AwAUI 0.2.26 锁版、更新/图标/Phase 0 任务、测试与安全覆盖。
-4. **仍需在实现阶段完成（不阻塞规格开工）**：`0.1-000` 工程脚手架/CI/锁版本；Phase 0 的 AwAUI/Headless/AOT/性能 spike；外部签名与发布资源；真实 Windows 10/11 VM 与基准机验证。
+3. **此前文档与原型的主要偏差已修复**：默认壳层、`Ctrl+K`、经典菜单开关、设置 7 分类、性能概览/详情、SMART 范围、列宽/列换位/Sheet/侧栏拖拽版本、默认 1240×800、页签栏 40/36 px、单 exe 多模式、历史默认 7 天/可扩展 30 天/2 GB、AwAUI 0.3.0-preview.1 预览基线（ADR-0005）、更新/图标/Phase 0 任务、测试与安全覆盖。
+4. **仍需在实现阶段完成（不阻塞规格开工）**：`0.1-000` 工程脚手架/CI/锁版本与 Phase 0 基础验证（AwAUI 0.3.0-preview.1 + Headless + AOT/启动/性能基线）已完成；剩余在真实环境补做 NT/PDH/ETW/硬件/SMART/电池/托盘/热键/UIA/IME/Mica/GPU 等 spike；外部签名与发布资源、真实 Windows 10/11 VM 与基准机验证待补。
 
 ---
 
@@ -70,7 +70,7 @@
 | `docs/wintask-task-list.md` v1.4 | 新增 0.1-000 Phase 0、0.1-023 命令面板/菜单、0.1-024 右键矩阵、0.1-025 响应式、0.1-026 品牌图标、0.1-027 手动更新验签；扩充 0.1-002/009/010/011/014/018/019/021/022 与 1.2 硬件验收表（含 SMART/指令集/C-State/插槽/适配器/电池）；新增 0.2-048 分隔线拖拽、0.2-049 监控组件、0.2-050 内核时间与高级进程操作、0.2-051 文档同步；扩充服务/启动/连接/历史/转储验收；统一历史保留 7 天/可扩展 30 天/2 GB；新增 SC-13/SC-14 |
 | `docs/wintask-ui-ux-spec.md` v1.1 | 现代壳层/命令面板/经典菜单；设置 7 分类；性能页概览/详情、CPU/内存/磁盘（SMART）/网络/GPU/电池详情；列宽/列换位/Sheet 宽度与底部抽屉；0.2/0.3 页面列与预览边界；快捷键/鼠标/无障碍/验收清单/差异约定更新 |
 | `docs/wintask-architecture-design.md` v2.4 | 7.1 UI 壳层/性能页/响应式/图标/设置；5.2 硬件详情（SMART/指令集/C-State/适配器/电池/明确不做）；6.1 设置文件统一 `settings.json`；6.2 历史容量/聚合同步；7.2 ProcessTable 列拖拽/响应式/无障碍 |
-| `docs/wintask-technical-solution.md` v1.2 | 壳层/设置/性能页；单 `WinTask.exe` 子模式（移除独立 Helper/Updater/Cli 必需 exe）；默认窗口 1240×800/最小 960×600；UI tick paint-only；历史分层统一（默认 7 天，扩展 30 天/2 GB）；0.1–0.3 范围与 AwAUI 0.2.26 锁版 |
+| `docs/wintask-technical-solution.md` v1.2 | 壳层/设置/性能页；单 `WinTask.exe` 子模式（移除独立 Helper/Updater/Cli 必需 exe）；默认窗口 1240×800/最小 960×600；UI tick paint-only；历史分层统一（默认 7 天，扩展 30 天/2 GB）；0.1–0.3 范围与 AwAUI 0.3.0-preview.1 预览基线（ADR-0005） |
 | `docs/awaui-dotnet11-technical-plan.md` v1.2 | 现代壳层/设置/性能页；去除全局 Sidebar 与用户页要求；平台/路线图对齐 0.1/0.2/0.3/0.4/1.0；单 exe 拓扑；历史默认可扩展；Phase 0 临时门槛与发布门禁区分 |
 | `docs/wintask-metrics-spec.md` v1.1 | 新增 CPU 指令集/C-State/NUMA、内存组合条/插槽字段、磁盘健康/SMART、适配器信息与单位口径、GPU 多卡/频率/引擎表/功耗不可用、电池扩展字段/Wh 换算、启动影响/历史指标、验证容差与权限口径 |
 | `docs/wintask-security-ipc-design.md` v1.1 | 标准权限 SMART/适配器读取与降级；Helper 确认 nonce/二次校验；运行新任务/窗口动作策略；托盘/热键/登录启动/单实例/设置/`.wtrace` 安全；更新密钥轮换/吊销；验收表扩展 |
@@ -85,7 +85,7 @@
 
 ## 3. 实现契约与统一决策（本轮定案）
 
-1. **AwAUI/.NET**：锁定 AwAUI 稳定版 **0.2.26**（0.3 稳定版发布后经评审升级）；`.NET SDK 11.0.101` 本机已安装；开发机 `awaui` CLI 尚未安装（可选便利层，不阻塞 `dotnet build`；Phase 0 可选安装并锁版本）；所有包版本在 0.1-000 写入 `Directory.Packages.props` 与 `packages.lock.json`。
+1. **AwAUI/.NET**：按 `AGENTS.md` §4 使用最新可用版本，当前锁定 AwAUI **0.3.0-preview.1** 预览版（ADR-0005；预览 API 可能变动，升级须复验，0.1.0 发布前评估稳定版）；`.NET SDK 11.0.101` 本机已安装；开发机 `awaui` CLI 尚未安装（可选便利层，不阻塞 `dotnet build`）；所有包版本写入 `Directory.Packages.props` 与 `packages.lock.json`。
 2. **可执行文件拓扑**：单 `WinTask.exe` 多子模式（GUI、`--elevated-helper`、`--launcher`、`--cli`、`--updater`）；不拆分必需随附 exe；IFEO Launcher 与 UAC Helper 使用同一 exe；任何偏离需 ADR。
 3. **默认窗口与壳层**：客户区默认 **1240×800 DIP**，最小 **960×600 DIP**；自绘标题栏 `WindowDecorations.None` + Win11 Mica/Win10 纯色；页签栏 40 px（紧凑高度 36 px）；设置 7 分类；默认隐藏经典菜单栏。
 4. **历史保留**：默认 **7 天**；可配置扩展至 **30 天**；容量上限 **2 GB**（7 天典型库 ≤1 GB）；超过 7 天的保留数据按 1 分钟聚合；SQLite WAL + `Microsoft.Data.Sqlite` + `SQLitePCLRaw.bundle_e_sqlite3`（精确版本在 0.1-000 锁定，Phase 0 验证 AOT/单文件/提取）。
@@ -102,26 +102,25 @@
 |---|---|---|
 | 解决方案脚手架（`WinTask.slnx`、`src/*`、`tests/*`）、`global.json`、`Directory.Build.props/targets`、`Directory.Packages.props`、`packages.lock.json` | 工程实现 | **已完成（2026-12-20）**：6 个 src + 5 个 tests 项目、全部锁文件、`dotnet restore --locked-mode` 通过；见 `docs/wintask-phase0-verification.md` |
 | `.github/workflows/` CI、代码分析器、依赖漏洞/许可/SBOM、黄金截图基线、性能基准 harness | 工程实现 | **部分完成**：`ci.yml`、分析器、漏洞审计、AOT 冒烟、性能探针已建并本地验证；远端 CI 首次运行、SBOM/许可清单/黄金图基线随 0.1-001 起补齐 |
-| AwAUI 0.2.26 包矩阵/`ShadcnTheme` 实际 API 核对、Phase 0 最小 NativeAOT 壳与 UIA/IME/Mica/托盘/热键 spike | 技术验证 | **已完成基础验证**：AwAUI 0.2.26 + Shadcn/Tailwind/Markup 编译、Headless 渲染、`ProcessTable` 1000 行、AOT 冒烟与 Desktop 启动；UIA/IME/托盘/热键/真实 GPU 渲染及 PDH/ETW/硬件/SMART spike 待 0.1-001 起补做 |
+| AwAUI 0.3.0-preview.1 包矩阵/`ShadcnTheme` 实际 API 核对、Phase 0 最小 NativeAOT 壳与 UIA/IME/Mica/托盘/热键 spike | 技术验证 | **已完成基础验证**：AwAUI 0.3.0-preview.1（`AwAUI.Desktop.App` + `AwAUI.Shadcn`）+ Markup/Tailwind/Shadcn 编译、Headless 渲染、`ProcessTable` 1000 行、AOT 冒烟与 Desktop 启动；UIA/IME/托盘/热键/真实 GPU 渲染及 PDH/ETW/硬件/SMART spike 待 0.1-001 起补做 |
 | SQLite/`Microsoft.Data.Sqlite`/`SQLitePCLRaw` 精确版本、AOT 单文件原生库部署、`schemaVersion`/迁移/`frames_minute` 建表 | 技术契约 | Phase 0 spike（0.3.0 实现前）；ADR-0003 已定策略，版本在 0.1-000 锁 |
 | 设置 7 分类完整 schema/默认值/列与窗口偏好持久化 | 规格→实现契约 | 0.1-000/0.1-019 固化到设置模型与测试（当前规格已列字段） |
 | 进程转储/UAC 虚拟化、文件占用、删除服务/启动项等 0.2/0.3 命令的参数 schema/入口 | 规格细化 | 对应任务实现前补白名单与入口；不阻塞 0.1.0 |
 | EV 证书与签名密钥、NSIS/安装器工具链、更新公钥/私钥保管与轮换 | 外部资源 | 发布前准备；本地开发不需真实证书（可用测试密钥/自签验证逻辑） |
 | Win10 22H2 / LTSC 2021 / Win11 VM 矩阵与物理性能基准机 | 验证资源 | 0.1-021 前准备；不阻塞文档开工 |
 | GitHub `owner/name` 真实地址、品牌/商标/域名检索、商店信息 | 发布决策 | 商业化/发布前替换占位；不阻塞本地实现 |
-| 当前未提交的文档/原型/图标改动 | Git | 需你明确授权后按逻辑单元提交；提交前核对 `git status` |
+| 文档/原型/图标/工程改动 | Git | 基线已按逻辑单元提交（`0201919`…`6c78c7d`）；AwAUI 0.3.0-preview.1 升级复验见 `docs/wintask-phase0-verification.md`；推送/发布仍需单独授权 |
 | 原型 CDP 脚本目前位于临时目录（`C:/Users/Andy/AppData/Local/Temp/wt-*.mjs`） | 验证可复现性 | 可选：0.1-000 纳入 `prototype/tests/`（非产品测试）；不阻塞实现 |
 
 ---
 
 ## 5. 开工结论与建议顺序
 
-**结论：可以开始实现。** 设计规格、原型、任务清单、指标/安全/测试契约已对齐；没有需要重新拍板的 P0 功能冲突。建议顺序：
+**结论：可以开始实现。** 设计规格、原型、任务清单、指标/安全/测试契约已对齐；没有需要重新拍板的 P0 功能冲突。基线已提交，`0.1-000` 工程脚手架/依赖锁/CI 与 Phase 0 基础验证已完成（AwAUI 0.3.0-preview.1 预览基线，见 `docs/wintask-phase0-verification.md`）。建议顺序：
 
-1. 你授权后先提交当前文档/原型/图标基线（或至少建立基线提交，便于后续实现 diff）。
-2. 执行 `0.1-000`：解决方案脚手架（6 个 `src` 项目 + 测试项目骨架）、`global.json`/`Directory.*`/依赖锁、CI、AwAUI 最小壳与 AOT 冒烟。
-3. Phase 0 技术验证：`ProcessTable` 1000 行、StreamingLineChart/DrawingSurface、NT/PDH/ETW/硬件详情/SMART/电池/托盘/热键/IFEO 原型、UIA/IME/Mica/200% DPI。
-4. 按 `0.1-001 → 0.1-027` 实现 0.1.0；每个里程碑跑 G-01/G-03/G-04 与 Headless/黄金截图；最后做 0.1-021/022 门禁与发布验证。
-5. 0.2.0 / 0.3.0 在 0.1.0 稳定后按任务清单叠加；原型已提供对应页面设计预览。
+1. 从 `0.1-001` 开始：NativeAOT 单文件壳/组合根/单实例、现代壳层、Domain/Engine 端口与采样垂直切片；随后按 `0.1-001 → 0.1-027` 实现 0.1.0。
+2. Phase 0 剩余在真实环境补做：NT 快照/PDH/ETW/硬件详情/SMART/电池/托盘/热键/IFEO spike，UIA/IME/Mica/200% DPI/多屏，GPU 渲染路径、真实窗口冷启动/工作集与性能探针。
+3. 每个里程碑跑 G-01/G-03/G-04 与 Headless/黄金截图；0.1.0 发布前评估 AwAUI 0.3 稳定版并完成 0.1-021/022 门禁与发布验证。
+4. 0.2.0 / 0.3.0 在 0.1.0 稳定后按任务清单叠加；原型已提供对应页面设计预览。
 
-**唯一真正阻塞开工的事项**：需要你确认是否现在提交当前仓库改动并开始 0.1-000；其余均可在实现过程中按任务清单推进。
+**当前无阻塞开工事项**；推送、发布、部署与外部上传仍需单独授权。
