@@ -1,17 +1,19 @@
+using System;
 using System.Collections.Generic;
 
 namespace WinTask.Domain;
 
 public enum ProcessColumnKey
 {
-    Name,
-    Status,
-    Cpu,
-    Memory,
-    Disk,
-    Network,
-    Gpu,
-    Power,
+    Name = 0,
+    Status = 1,
+    Cpu = 2,
+    Memory = 3,
+    Disk = 4,
+    Network = 5,
+    Gpu = 6,
+    Power = 7,
+    CpuUtility = 8,
 }
 
 public enum ProcessPowerLevel
@@ -23,12 +25,46 @@ public enum ProcessPowerLevel
     VeryHigh = 4,
 }
 
+public enum ProcessViewMode
+{
+    Apps = 0,
+    Tree = 1,
+    List = 2,
+}
+
+public enum ProcessPriorityLevel
+{
+    Idle = 0,
+    BelowNormal = 1,
+    Normal = 2,
+    AboveNormal = 3,
+    High = 4,
+    Realtime = 5,
+}
+
 public readonly record struct ProcessSort(ProcessColumnKey Key, bool Descending)
 {
     public static ProcessSort Default => new(ProcessColumnKey.Cpu, Descending: true);
 }
 
-/// <summary>Immutable row consumed by the process table. Null numeric values mean N/A, never zero.</summary>
+/// <summary>Well-known process-level flags decoded from the snapshot and OS queries.</summary>
+[Flags]
+public enum ProcessFlags
+{
+    None = 0,
+    HasVisibleWindow = 1 << 0,
+    Suspended = 1 << 1,
+    EfficiencyMode = 1 << 2,
+    Protected = 1 << 3,
+    Elevated = 1 << 4,
+    Frozen = 1 << 5,
+    NewProcess = 1 << 6,
+}
+
+/// <summary>
+/// Immutable row consumed by the process table. Null numeric values mean N/A, never zero.
+/// Positional members 1–11 are stable; later optional members carry details for the sheet and actions.
+/// </summary>
 public sealed record ProcessRow(
     ProcessKey Key,
     string Name,
@@ -40,7 +76,32 @@ public sealed record ProcessRow(
     double? GpuPercent,
     ProcessPowerLevel? Power,
     string? Path = null,
-    string? GroupName = null)
+    string? GroupName = null,
+    double? CpuUtilityPercent = null,
+    string? GpuEngine = null,
+    uint ParentPid = 0,
+    int ThreadCount = 0,
+    int HandleCount = 0,
+    string? UserName = null,
+    string? CommandLine = null,
+    string? Publisher = null,
+    string? Signature = null,
+    long? WorkingSetBytes = null,
+    long? CommitBytes = null,
+    long? ReadBytesPerSecond = null,
+    long? WriteBytesPerSecond = null,
+    long? NetworkSendBytesPerSecond = null,
+    long? NetworkReceiveBytesPerSecond = null,
+    long? GpuDedicatedMemoryBytes = null,
+    int? PriorityClass = null,
+    int SessionId = 0,
+    bool IsSuspended = false,
+    bool IsEfficiencyMode = false,
+    bool IsProtected = false,
+    bool HasVisibleWindow = false,
+    bool IsElevated = false,
+    ProcessFlags Flags = ProcessFlags.None,
+    string? UserSid = null)
 {
     public static IReadOnlyList<ProcessColumnKey> DefaultColumns { get; } =
     [
@@ -53,4 +114,33 @@ public sealed record ProcessRow(
         ProcessColumnKey.Gpu,
         ProcessColumnKey.Power,
     ];
+
+    /// <summary>Columns available in the column picker (default columns first, optional after).</summary>
+    public static IReadOnlyList<ProcessColumnKey> AllColumns { get; } =
+    [
+        ProcessColumnKey.Name,
+        ProcessColumnKey.Status,
+        ProcessColumnKey.Cpu,
+        ProcessColumnKey.CpuUtility,
+        ProcessColumnKey.Memory,
+        ProcessColumnKey.Disk,
+        ProcessColumnKey.Network,
+        ProcessColumnKey.Gpu,
+        ProcessColumnKey.Power,
+    ];
+
+    public uint Pid => Key.Pid;
+
+    public DateTimeOffset? StartTimeUtc => Key.CreationTimeUtc;
+
+    public ProcessPriorityLevel Priority => PriorityClass switch
+    {
+        0 => ProcessPriorityLevel.Idle,
+        1 => ProcessPriorityLevel.BelowNormal,
+        2 => ProcessPriorityLevel.Normal,
+        3 => ProcessPriorityLevel.AboveNormal,
+        4 => ProcessPriorityLevel.High,
+        5 => ProcessPriorityLevel.Realtime,
+        _ => ProcessPriorityLevel.Normal,
+    };
 }
