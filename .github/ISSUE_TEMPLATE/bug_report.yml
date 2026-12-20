@@ -1,0 +1,77 @@
+name: Bug report
+description: 报告可复现的缺陷或性能回退
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈。**安全问题请勿在此提交**，请按 SECURITY.md 私下报告。
+        请尽量提供版本/构建号、Windows 版本、复现步骤与期望/实际结果。
+  - type: input
+    id: version
+    attributes:
+      label: WinTask 版本 / 构建号
+      placeholder: "例如 0.1.0 (build 2026-12-20)"
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Windows 版本
+      placeholder: "例如 Windows 10 22H2 x64 19045 / Windows 11 24H2 x64"
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: 影响区域
+      options:
+        - 进程页 / 进程表
+        - 性能页 / 硬件 / 电池
+        - 服务 / 启动 / 连接 / 历史
+        - 权限 / UAC Helper / 替换任务管理器
+        - UI / 主题 / DPI / 无障碍
+        - 性能 / 内存 / 启动
+        - 安装 / 更新 / 签名
+        - 其他
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      placeholder: |
+        1. 打开 ...
+        2. 点击 ...
+        3. 观察到 ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 期望结果
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: 实际结果
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: 证据（截图 / 日志 / 性能数据）
+      description: 请先脱敏；不要附带真实凭据、用户名、命令行、URL 参数或他人数据。
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: 确认
+      options:
+        - label: 我已搜索现有 issue，未找到重复项
+          required: true
+        - label: 这不是安全问题（安全问题按 SECURITY.md 私下报告）
+          required: true
+        - label: 我已移除敏感信息（凭据/个人数据/完整命令行等）
+          required: true

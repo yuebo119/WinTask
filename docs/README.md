@@ -1,0 +1,32 @@
+# 文档索引
+
+> 本目录包含 WinTask 的产品、架构、设计与验证文档。  
+> **不入 Git 库的本地调研文档**：`docs/argus-teardown-and-strategy.md`、`docs/wintask-ultimate-analysis.md`（已在 `.gitignore` 排除，本地保留）。
+
+## 权威顺序
+
+1. `wintask-architecture-design.md` — 架构与 Q1–Q14 决策
+2. `wintask-task-list.md` — 版本范围与验收表
+3. 专项规格：`wintask-ui-ux-spec.md`、`wintask-metrics-spec.md`、`wintask-test-performance-plan.md`、`wintask-security-ipc-design.md`
+4. `wintask-technical-solution.md` — 完整技术方案汇总
+5. `awaui-dotnet11-technical-plan.md` — AwAUI + C#/.NET 11 技术方案（含 CLI/LLM 资源）
+6. 本地调研（不入库）：`wintask-ultimate-analysis.md`、`argus-teardown-and-strategy.md`
+
+## 文档列表
+
+| 文档 | 版本 | 内容 |
+|---|---|---|
+| [wintask-architecture-design.md](wintask-architecture-design.md) | v2.3 | 架构总纲、Q1–Q14、执行域、SoA/租约、元数据、存储、UI、命令/权限、错误/背压、性能、AOT、反模式 |
+| [wintask-task-list.md](wintask-task-list.md) | v1.3 | 全局门禁 G-01～G-07、0.1.0/0.2.0/0.3.0 任务与验收、SC-01～SC-12 |
+| [wintask-technical-solution.md](wintask-technical-solution.md) | v1.1 | 完整技术栈、架构、采集、UI、历史、权限、性能、路线、风险 |
+| [awaui-dotnet11-technical-plan.md](awaui-dotnet11-technical-plan.md) | v1.1 | AwAUI 评估、Shadcn 选型、CLI/LLM 资源、ProcessTable、性能、路线 |
+| [wintask-ui-ux-spec.md](wintask-ui-ux-spec.md) | v1.0 | 0.1.0 可施工级 UI/UX：壳层、token、进程页、性能页、设置、交互、无障碍 |
+| [wintask-metrics-spec.md](wintask-metrics-spec.md) | v1.0 | 指标定义/公式/数据源/采样/缺失/单位/排序/验证 |
+| [wintask-test-performance-plan.md](wintask-test-performance-plan.md) | v1.0 | 测试分层、物理基准机、P95/回归门禁、黄金截图、soak、CI |
+| [wintask-security-ipc-design.md](wintask-security-ipc-design.md) | v1.0 | 威胁模型、权限模型、UAC Helper IPC/白名单、IFEO、更新、日志、0.2/0.3 预留 |
+
+## 版本规则
+
+- `0.1.0` 首发；`0.2.0`/`0.3.0`/`0.4.0` 逐项叠加功能；
+- `0.x.y` 只修缺陷/安全/小体验；
+- `1.0.0` 必须用户人工确认后发布。

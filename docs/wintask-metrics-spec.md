@@ -1,0 +1,320 @@
+# WinTask 指标口径实现级规格
+
+**每个数字的定义、公式、数据源、采样窗口、缺失状态与展示规则**
+
+| 项目 | 内容 |
+|---|---|
+| 文档版本 | v1.0（2026-12-20） |
+| 产品 | WinTask（开发期统一名称；对外公开品牌待商业化前再评估） |
+| 适用范围 | 0.1.0 全部指标；0.2.0/0.3.0 新增指标在本文件追加章节 |
+| 关联文档 | `docs/wintask-architecture-design.md`、`docs/wintask-ui-ux-spec.md`、`docs/wintask-task-list.md`、`docs/wintask-test-performance-plan.md` |
+| 原则 | 标准口径默认；可解释、可对照、可验证；不可用不显示 0；估算必须标注 |
+
+---
+
+## 0. 通用规则
+
+### 0.1 时间与采样
+
+- 单调时钟（`QueryPerformanceCounter`/`QueryUnbiasedInterruptTime` 校验）；墙上时钟仅用于展示/历史索引。
+- 前台采样间隔 1 s（可配 1/2/5 s）；后台/最小化 5 s；暂停刷新时保留最后快照并标记 `Stale`。
+- 首个样本无前值：速率/百分比类显示 `—`（N/A），不显示 0。
+- 过期阈值：`now - sampleTimestamp > max(2 × interval, 2.5 s)` 标 `Stale`；UI 显示旧值 + 状态标记，不伪造新值。
+- 图表窗口默认 60 s；横轴右端为当前；缺测留空，不插值。
+
+### 0.2 指标状态
+
+| 状态 | 含义 | UI 表现 |
+|---|---|---|
+| `Valid` | 标准口径，数据完整 | 正常数值 |
+| `Estimated` | 由近似公式/回退源得出 | 数值 + 估算标记/tooltip |
+| `Partial` | 部分源缺失（如部分 GPU 引擎） | 数值 + 部分标记 |
+| `Stale` | 超过过期阈值 | 旧值置灰 + 过期标记 |
+| `Unavailable` | 不支持/无权限/源失败 | `—` / N/A；不显示 0 |
+
+### 0.3 单位、精度、排序、区域
+
+- 容量：1024 进制（KB/MB/GB/TB），与 Windows 一致；显示单位按当前区域格式。
+- 网络速率：1000 进制（bps/Kbps/Mbps/Gbps）。
+- 百分比：1 位小数；内存/磁盘速率自适应单位；延迟 ms（1 位小数）；温度 °C（整数）。
+- 进程内存自适应：<1024 MB 显示 MB（1 位小数），≥1024 MB 显示 GB（2 位小数）；系统内存 1 位小数 GB。
+- **N/A/`—` 永远排在最后**（升序降序一致）；真实 0 与 N/A 严格区分。
+- 排序稳定；每 1 s 重排；悬停/菜单打开冻结顺序。
+
+### 0.4 数据源与权限
+
+- 标准权限可读的源：NT 快照、CPU 周期、内存、PDH GPU/NPU/磁盘、D3DKMT、SMBIOS、电池 IOCTL。
+- 需要管理员/可选：ETW 每进程网络、ETW 进程生命周期、跨用户句柄/模块/WCT、服务/启动项写操作。
+- 任何源失败：`SourceHealth` 记录错误并降级；不把失败当 0。
+
+---
+
+## 1. CPU
+
+### 1.1 标准 CPU%（默认列）
+
+**公式**
+
+```text
+standardCpuPercent(process) =
+    ΔprocessCpuTime / (Δwall × logicalProcessorCount) × 100
+```
+
+- `ΔprocessCpuTime`：进程用户态 + 内核态 CPU 时间差（100 ns 单位）。
+- `Δwall`：两次采样单调时间差（秒）。
+- `logicalProcessorCount`：系统逻辑处理器数（`GetSystemInfo`/`GetLogicalProcessorInformationEx`）。
+- 结果范围 0–100（单进程最多占满全部逻辑处理器）；总和可略超 100（采样误差），UI 不强制归一。
+- 主实现：优先用快照 `CycleTime` 差量除以校验后的时钟增量（`Δcycles / (Δclock × N) × 100`）；时钟校验失败/周期不可用时回退 `GetProcessTimes` 时间差。
+- 首个样本：`—`；进程创建不足一个采样周期：按实际存在时间计算或 `—`（标注）。
+
+**单核视角（可选列/详情）**
+
+```text
+singleCorePercent = standardCpuPercent × logicalProcessorCount
+```
+
+- 100% = 一个逻辑处理器满载；范围 0–N×100%。
+
+### 1.2 旧任务管理器 CPU Utility 对照列
+
+**背景事实**：Windows 10 22H2 的 PDH `Process` 计数器没有每进程 `% Processor Utility`；`Processor Information(*)` 的 `% Processor Utility` 是整机/每逻辑处理器级。因此本列为**近似对照**，不是微软内部实现的精确复刻。
+
+**公式**
+
+```text
+cpuUtilityApprox(process) =
+    ΔcycleTime / (Δwall × logicalProcessorCount × baseFrequencyHz) × 100
+```
+
+- `ΔcycleTime`：进程 CPU 周期差（快照 `CycleTime`）。
+- `baseFrequencyHz`：处理器基准频率（`Processor Information`/注册表/`CallNtPowerInformation`，需校验）。
+- 结果可超过 100%（最高 N×100%），表示相对基准频率的折算利用率。
+- 无周期数据时回退：
+
+```text
+cpuUtilityFallback = standardCpuPercent × (currentFrequencyHz / baseFrequencyHz)
+```
+
+- 状态：主公式 `Estimated`；回退 `Estimated` + tooltip“回退估算”；基准频率不可得 `Unavailable`。
+- 列名/提示：`CPU Utility（旧 TM 对照，近似）`；tooltip 说明公式、基准频率、采样时间、非微软官方实现。
+
+### 1.3 CPU 速度与系统统计
+
+| 指标 | 定义/来源 | 缺失 |
+|---|---|---|
+| 当前速度 | 各逻辑处理器当前频率平均值（`CallNtPowerInformation(ProcessorInformation)`/PDH `Processor Information`） | `—` |
+| 基准速度 | 处理器标称基准频率 | `—` |
+| 逻辑处理器/内核/插槽 | `GetLogicalProcessorInformationEx` + SMBIOS/注册表 | `—` |
+| 虚拟化 | 固件/CPUID/系统信息 | `—` |
+| L1/L2/L3 | 注册表/`GetLogicalProcessorInformationEx`/CPUID | `—` |
+| 进程/线程/句柄 | 当前快照计数 | `—` |
+| 正常运行时间 | `GetTickCount64`/系统启动时间 | `—` |
+
+### 1.4 热图档位
+
+| 档位 | CPU%（进程/整机） |
+|---|---|
+| 低 | 0–<5 |
+| 中 | 5–<25 |
+| 高 | 25–<60 |
+| 极高 | ≥60 |
+
+---
+
+## 2. 内存
+
+### 2.1 进程内存（默认 Private Working Set）
+
+| 指标 | 定义 | 来源 | 默认展示 |
+|---|---|---|---|
+| Private Working Set（私有工作集） | 进程独占、当前驻留物理内存 | 快照 `WorkingSetPrivateSize`；回退 `GetProcessMemoryInfo` | 默认列/默认详情 |
+| Working Set（工作集） | 私有 + 共享驻留页 | 快照 `WorkingSetSize` | 可选列/详情 |
+| Commit（提交） | 进程已提交虚拟内存（`PagefileUsage`/Private Bytes） | 快照 `PagefileUsage`/`PrivatePageCount` | 详情/可选列 |
+| Private Bytes | 私有提交字节 | `GetProcessMemoryInfo`/快照 | 详情/可选列 |
+| Shared | 共享工作集（工作集 − 私有工作集，近似） | 计算 | 详情，标注近似 |
+| 内存优先级 | 进程内存优先级（0–5） | `GetProcessInformation`/快照 | 详情/操作 |
+
+- 共享页不重复计入进程默认值；系统总量与进程 Private Working Set 求和不要求相等（正常）。
+- 缺失：`Unavailable` → `—`。
+
+### 2.2 系统内存
+
+| 指标 | 定义/公式 | 来源 | 缺失 |
+|---|---|---|---|
+| 物理总量 | 操作系统可用物理内存总量 | `GlobalMemoryStatusEx.ullTotalPhys` | `—` |
+| 可用 | 当前可用物理内存 | `GlobalMemoryStatusEx.ullAvailPhys` | `—` |
+| 使用中 | `物理总量 − 可用` | 计算 | `—` |
+| 已压缩 | 压缩工作集占用（内存压缩） | `SystemMemoryListInformation`/`SystemStoreInformation`（可得时） | `—` |
+| 已提交/上限 | `CommitTotal / CommitLimit`（`GetPerformanceInfo`） | `GetPerformanceInfo` | `—` |
+| 已缓存 | 系统缓存字节 | `GetPerformanceInfo.SystemCache` | `—` |
+| 分页缓冲池 | `KernelPaged` | `GetPerformanceInfo` | `—` |
+| 非分页缓冲池 | `KernelNonpaged` | `GetPerformanceInfo` | `—` |
+| 速度/插槽/外形规格 | SMBIOS Type 17（可得时） | SMBIOS | `—` |
+| 为硬件保留 | `固件物理总量（SMBIOS/GetPhysicallyInstalledSystemMemory） − OS 可用总量` | SMBIOS/API | `—` |
+
+- “使用中”与任务管理器“使用中(已压缩)”对齐：使用中 = 总量 − 可用；括号内为已压缩；若压缩数据不可得，只显示使用中，不伪造 0。
+- 进程内存热图：`Private Working Set ÷ 物理总量 × 100`，档位：<1 低、1–<5 中、5–<15 高、≥15 极高。
+
+---
+
+## 3. 磁盘
+
+### 3.1 每进程磁盘
+
+| 指标 | 定义 | 来源 |
+|---|---|---|
+| 读取/写入速率 | `ΔIoReadBytes / Δwall`、`ΔIoWriteBytes / Δwall` | 快照 `IoCounters` |
+| 其他 I/O | `ΔIoOtherBytes / Δwall` | 快照 `IoCounters` |
+| 读/写 IOPS | `ΔReadCount / Δwall`、`ΔWriteCount / Δwall` | 快照 `IoCounters` |
+| 合计速率 | 读 + 写 + 其他（列默认显示读写合计，tooltip 分项） | 计算 |
+
+- 默认列显示 `读写合计`（B/s 自适应）；详情显示分项与 IOPS。
+- 首个样本 `—`；进程新建不足周期按实际时间或 `—`。
+
+### 3.2 设备磁盘
+
+| 指标 | 定义 | 来源 |
+|---|---|---|
+| 活动时间 % | 设备有未完成 I/O 的时间占比 | PDH `PhysicalDisk(*)\% Disk Time`/`IOCTL_DISK_PERFORMANCE` |
+| 平均响应时间 | 平均 I/O 延迟（读/写/总） | PDH `Avg. Disk sec/Transfer` 或 IOCTL |
+| 读取/写入速度 | 设备级 B/s | PDH `Disk Read/Write Bytes/sec` |
+| 队列长度 | 平均/当前队列 | PDH `Current Disk Queue Length`/IOCTL |
+| 容量/已格式化/类型/系统盘/页面文件 | 卷/设备信息 | SetupAPI/IOCTL/注册表 |
+
+- 活动时间 100% 不等于“满速”；UI 不显示“磁盘 100% = 满速”的误导文案。
+- 热图（进程磁盘）：0–<1 MB/s 低、1–<10 MB/s 中、10–<50 MB/s 高、≥50 MB/s 极高；设备活动时间：<10 低、10–<40 中、40–<80 高、≥80 极高。
+
+---
+
+## 4. 网络
+
+### 4.1 每进程网络
+
+| 指标 | 定义 | 来源 | 权限 |
+|---|---|---|---|
+| 发送/接收速率 | 按 PID 聚合 ETW `Microsoft-Windows-Kernel-Network` 字节差 ÷ Δwall | ETW | 管理员；标准权限不可用 → N/A/隐藏 |
+| 连接数（0.2.0） | 该进程 TCP/UDP 端点计数 | `GetExtendedTcpTable`/`GetExtendedUdpTable` | 本用户标准；全量管理员 |
+
+- 无法归属到存活 PID 的流量进入 `未知/未归属` 桶；不伪造 0。
+- VPN/WFP/虚拟适配器场景：无法可靠归属时显示 `未知`，tooltip 说明。
+- 回环流量：可归属时计入；不可归属时进未知桶。
+- 权限不足：列显示 `—` + 状态栏源健康提示；不隐藏整列（用户可在列管理隐藏）。
+- 热图：0–<64 Kbps 低、64 Kbps–<1 Mbps 中、1–<10 Mbps 高、≥10 Mbps 极高。
+
+### 4.2 整机/适配器网络
+
+| 指标 | 定义 | 来源 |
+|---|---|---|
+| 适配器发送/接收 | 适配器字节差 ÷ Δwall | `GetIfTable2`/PDH Network Interface |
+| 连接类型/名称/DNS/IPv4/IPv6 | 适配器信息 | IP Helper API |
+| 吞吐量图 | 发送/接收两条线，纵轴自适应 Kbps/Mbps | 上述 |
+
+- 多适配器分别列出；无适配器/无权限显示空状态或 N/A。
+
+---
+
+## 5. GPU / NPU
+
+### 5.1 GPU
+
+| 指标 | 定义 | 来源 |
+|---|---|---|
+| 整机利用率 | 该 GPU 各引擎利用率的最大值（最忙引擎），并显示引擎名 | PDH `GPU Engine`/D3DKMT |
+| 每进程利用率 | 该进程各引擎利用率的**最大值**（最忙引擎），显示引擎名 | PDH `GPU Engine`（按 PID） |
+| 引擎分项 | 3D、Copy、Video Encode、Video Decode、Compute 等（按驱动能力） | PDH `GPU Engine` |
+| 专用 GPU 内存 | 进程/整机专用显存 | PDH `GPU Process Memory`/D3DKMT |
+| 共享 GPU 内存 | 进程/整机共享显存；整机不重复计入专用 | 同上 |
+| 驱动版本/日期/DirectX/物理位置/硬件保留 | 适配器信息 | DXGI/D3DKMT/注册表 |
+| GPU 温度 | 适配器温度（标准 API 可得时） | D3DKMT/PDH（能力探测） |
+
+- 共享显存重复计入需提示；整机利用率不跨引擎求和，避免 >100%。
+- 多 GPU：每张卡独立资源项；进程列默认显示所有卡中最忙引擎的最大值（tooltip 显示卡号/引擎）。
+- GPU 温度不可得 → `—`；CPU/主板温度不做。
+- 热图（进程/整机 GPU%）：0–<5 低、5–<25 中、25–<60 高、≥60 极高。
+
+### 5.2 NPU
+
+| 指标 | 定义 | 来源 |
+|---|---|---|
+| 利用率/引擎/内存 | 最忙引擎利用率、引擎名、内存；仅 Windows 11 2026+ 支持平台 | Windows NPU 性能计数器（能力探测） |
+| 不支持 | `Unavailable` → 不显示资源项或显示 N/A 占位；不伪造 0 | — |
+
+---
+
+## 6. 电源与电池
+
+### 6.1 进程电源使用情况（估算）
+
+**语义**：5 档（非常低/低/中/高/非常高）；不显示瓦数；tooltip：“估算，基于 CPU/GPU/磁盘活动，非功耗测量”。
+
+**公式（0.1.0 固定权重）**
+
+```text
+C = min(100, standardCpuPercent)                       // 0–100
+G = min(100, perProcessGpuPercent)                     // 0–100
+D = min(100, (readBytesPerSec + writeBytesPerSec) / (50 * 1024 * 1024) * 100)
+score = 0.50 * C + 0.35 * G + 0.15 * D                 // 0–100
+```
+
+- 某分项不可用：在可用分项间按权重重新归一；全不可用 → `Unavailable`（`—`）。
+- 档位：`<5` 非常低、`5–<20` 低、`20–<50` 中、`50–<80` 高、`≥80` 非常高。
+- 状态 `Estimated`；趋势列（0.3.0）= 2 分钟滑动平均的档位。
+- 权重与阈值写入代码常量并带版本；调整需更新本文件与测试基线。
+
+### 6.2 电池
+
+| 指标 | 定义 | 来源 | 缺失 |
+|---|---|---|---|
+| AC/充电状态 | 外接电源/充电/放电 | `GetSystemPowerStatus` | `—` |
+| 电量 % | 当前电量/满充容量（或系统百分比） | `GetSystemPowerStatus`/电池 IOCTL | `—` |
+| 设计容量/满充容量/当前容量 | 电池静态信息（mWh） | 电池 IOCTL | `—` |
+| 健康度 | `满充容量 ÷ 设计容量 × 100` | 计算 | 无电池/不可得 `—` |
+| 循环次数 | 电池循环计数（厂商暴露时） | 电池 IOCTL | 不可得 `—`，不虚报 |
+| 台式机 | 未检测到电池 | 能力探测 | 显示“未检测到电池”或隐藏 |
+
+### 6.3 整机电源（0.1.0 仅硬件详情可得项）
+
+- 估算/实测瓦数：仅当标准 API 可得时显示并标注来源；不可得 `—`；不做 PawnIO/驱动传感器。
+- 温度：GPU 温度可得时显示；CPU/主板/每核温度不做。
+
+---
+
+## 7. 硬件详情字段（0.1.0）
+
+| 分组 | 字段 | 来源 | 缺失 |
+|---|---|---|---|
+| CPU | 型号/厂商/核心/线程/缓存/虚拟化/基准频率/当前频率 | CPUID/注册表/`GetLogicalProcessorInformationEx`/PDH | `—` |
+| 内存 | 总量/可用/已提交/缓存/插槽/类型/速度/外形规格/硬件保留 | `GlobalMemoryStatusEx`/`GetPerformanceInfo`/SMBIOS | `—` |
+| GPU | 型号/专用+共享显存/驱动版本/驱动日期/DirectX/物理位置/温度 | DXGI/D3DKMT/PDH | `—` |
+| 磁盘 | 型号/容量/类型（SSD/HDD/NVMe/SATA）/卷/系统盘/页面文件 | SetupAPI/IOCTL/注册表 | `—` |
+| 系统 | Windows 版本/Build/UEFI/Secure Boot/BIOS/主板 | 注册表/SMBIOS/固件变量 | `—` |
+| 电池 | 见 6.2 | 电池 IOCTL/`GetSystemPowerStatus` | `—` |
+
+- 打开硬件详情 ≤100 ms 显示骨架/缓存；后台采集不阻塞 UI；内存增量 ≤5 MB。
+- 明确不做：CPU/主板温度、每核温度、内存时序、SMART、厂商存储驱动查询、PawnIO/内核传感器。
+
+---
+
+## 8. 验证与容差
+
+| 指标 | 对照工具 | 容差/判据 |
+|---|---|---|
+| 进程 CPU% | `Get-Counter`/Resource Monitor/任务管理器 | 相对误差 ≤5% 或绝对 ≤2 pp（取大者）；与旧 TM 对照列分别记录，不要求相等 |
+| 内存 Private Working Set | `Get-Process`/任务管理器 | 相对 ≤2% 或 ≤2 MB |
+| 系统内存使用中/可用 | `Get-Counter`/任务管理器 | 相对 ≤2% 或 ≤64 MB |
+| 磁盘速率/活动时间 | Resource Monitor/`Get-Counter` | 速率相对 ≤10%；活动时间绝对 ≤5 pp |
+| 网络速率 | Resource Monitor/`Get-Counter` | 相对 ≤10%（受采样窗口影响） |
+| GPU 利用率/显存 | 任务管理器/`nvidia-smi`（NVIDIA） | 利用率绝对 ≤5 pp；显存相对 ≤5% |
+| 电池健康度 | 电源报告/系统信息 | 容量相对 ≤3%；循环次数不做强制对照 |
+| 缺失语义 | 故障注入 | 断源/无权限/超时后必须 `—`/Stale，不出现假 0 |
+
+- 所有验证脚本、原始数据、对照截图随版本归档（见测试计划）。
+- 每个指标测试用例必须覆盖：首样本、正常、零值、缺失、过期、权限不足、进程退出、PID 复用（`ProcessKey`）。
+
+---
+
+## 9. 变更记录
+
+| 版本 | 日期 | 内容 |
+|---|---|---|
+| v1.0 | 2026-12-20 | 首版：CPU 标准/旧 TM 近似、内存全字段、磁盘/网络/GPU/NPU、电源估算、电池/硬件、单位/排序/验证 |
