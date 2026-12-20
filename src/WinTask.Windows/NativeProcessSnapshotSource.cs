@@ -32,6 +32,11 @@ public sealed unsafe class NativeProcessSnapshotSource : IProcessSnapshotSource
     private bool _hasPreviousCpu;
     private double? _baseFrequencyMhz;
     private readonly int _logicalProcessors;
+    private PerformanceInformation _cachedPerformanceInfo;
+    private bool _hasCachedPerformanceInfo;
+    private long _performanceInfoNextRefreshTimestamp;
+    private long? _installedMemoryBytes;
+    private bool _installedMemoryLoaded;
 
     public NativeProcessSnapshotSource(TimeProvider? timeProvider = null)
     {
@@ -125,7 +130,8 @@ public sealed unsafe class NativeProcessSnapshotSource : IProcessSnapshotSource
                         false,
                         suspended,
                         false,
-                        visibleWindowPids.Contains(pid)));
+                        visibleWindowPids.Contains(pid),
+                        CycleTime: (long)Math.Min(entry->CycleTime, long.MaxValue)));
 
                     if (entry->NextEntryOffset == 0)
                     {
@@ -205,6 +211,7 @@ public sealed unsafe class NativeProcessSnapshotSource : IProcessSnapshotSource
         double? kernel = null;
         double? user = null;
         CpuCoreSample[] coreSamples = [];
+        IReadOnlyList<CpuNumaNodeSample> numaSamples = Array.Empty<CpuNumaNodeSample>();
 
         int cpuBufferSize = cores * sizeof(SystemProcessorPerformanceInformation);
         byte[]? cpuBuffer = cpuBufferSize <= 65536 ? ArrayPool<byte>.Shared.Rent(cpuBufferSize) : null;
@@ -305,6 +312,35 @@ public sealed unsafe class NativeProcessSnapshotSource : IProcessSnapshotSource
             _hasPreviousCpu = true;
         }
 
+        if (coreSamples.Length > 0 && topology.NumaNodes is > 0)
+        {
+            var nodes = new List<CpuNumaNodeSample>();
+            int nodeCount = Math.Min(topology.NumaNodes.Value, 64);
+            for (ushort node = 0; node < nodeCount; node++)
+            {
+                if (NativeMethods.GetNumaNodeProcessorMask(node, out ulong mask) != 0 && mask != 0)
+                {
+                    double sum = 0;
+                    int count = 0;
+                    for (int i = 0; i < coreSamples.Length && i < 64; i++)
+                    {
+                        if ((mask & (1UL << i)) != 0)
+                        {
+                            sum += coreSamples[i].UtilizationPercent;
+                            count++;
+                        }
+                    }
+
+                    if (count > 0)
+                    {
+                        nodes.Add(new CpuNumaNodeSample(node, sum / count));
+                    }
+                }
+            }
+
+            numaSamples = nodes;
+        }
+
         ReadFrequency(out double? currentMhz, out double? baseMhz);
         MetricSource cpuSource = MetricSource.NtSnapshot;
         var cpuMetrics = new CpuSystemMetrics
@@ -313,6 +349,7 @@ public sealed unsafe class NativeProcessSnapshotSource : IProcessSnapshotSource
             KernelPercent = kernel is null ? MetricValue<double>.Unavailable(cpuSource) : MetricValue<double>.Valid(kernel.Value, cpuSource, nowUnixMs),
             UserPercent = user is null ? MetricValue<double>.Unavailable(cpuSource) : MetricValue<double>.Valid(user.Value, cpuSource, nowUnixMs),
             Cores = coreSamples,
+            NumaNodes = numaSamples,
             CurrentFrequencyMhz = currentMhz is null ? MetricValue<double>.Unavailable(MetricSource.Win32) : MetricValue<double>.Valid(currentMhz.Value, MetricSource.Win32, nowUnixMs),
             BaseFrequencyMhz = baseMhz is null ? MetricValue<double>.Unavailable(MetricSource.Registry) : MetricValue<double>.Valid(baseMhz.Value, MetricSource.Registry, nowUnixMs),
             LogicalProcessorCount = cores,
@@ -399,7 +436,7 @@ public sealed unsafe class NativeProcessSnapshotSource : IProcessSnapshotSource
         return null;
     }
 
-    private static MemorySystemMetrics ReadMemory(long nowUnixMs)
+    private MemorySystemMetrics ReadMemory(long nowUnixMs)
     {
         var status = new MemoryStatusEx { Length = (uint)sizeof(MemoryStatusEx) };
         if (NativeMethods.GlobalMemoryStatusEx(ref status) == 0)
@@ -417,9 +454,24 @@ public sealed unsafe class NativeProcessSnapshotSource : IProcessSnapshotSource
         long? pagedPool = null;
         long? nonPagedPool = null;
 
-        var perf = new PerformanceInformation { Cb = (uint)sizeof(PerformanceInformation) };
-        if (NativeMethods.GetPerformanceInfo(ref perf, (uint)sizeof(PerformanceInformation)) != 0)
+        // GetPerformanceInfo takes several milliseconds on Windows; commit/cache/pool data changes slowly,
+        // so refresh it at most every 5 seconds while total/available stay per-sample via GlobalMemoryStatusEx.
+        long nowTimestamp = System.Diagnostics.Stopwatch.GetTimestamp();
+        if (!_hasCachedPerformanceInfo || nowTimestamp >= _performanceInfoNextRefreshTimestamp)
         {
+            var perf = new PerformanceInformation { Cb = (uint)sizeof(PerformanceInformation) };
+            if (NativeMethods.GetPerformanceInfo(ref perf, (uint)sizeof(PerformanceInformation)) != 0)
+            {
+                _cachedPerformanceInfo = perf;
+                _hasCachedPerformanceInfo = true;
+            }
+
+            _performanceInfoNextRefreshTimestamp = nowTimestamp + (5 * System.Diagnostics.Stopwatch.Frequency);
+        }
+
+        if (_hasCachedPerformanceInfo)
+        {
+            PerformanceInformation perf = _cachedPerformanceInfo;
             long pageSize = perf.PageSize;
             commitTotal = (long)perf.CommitTotal * pageSize;
             commitLimit = (long)perf.CommitLimit * pageSize;
@@ -428,14 +480,18 @@ public sealed unsafe class NativeProcessSnapshotSource : IProcessSnapshotSource
             nonPagedPool = (long)perf.KernelNonpaged * pageSize;
         }
 
-        long? hardwareReserved = null;
-        if (NativeMethods.GetPhysicallyInstalledSystemMemory(out ulong installedKb) != 0 && installedKb > 0)
+        if (!_installedMemoryLoaded)
         {
-            long installedBytes = (long)installedKb * 1024;
-            if (installedBytes > total)
-            {
-                hardwareReserved = installedBytes - total;
-            }
+            _installedMemoryLoaded = true;
+            _installedMemoryBytes = NativeMethods.GetPhysicallyInstalledSystemMemory(out ulong installedKb) != 0 && installedKb > 0
+                ? (long)installedKb * 1024
+                : null;
+        }
+
+        long? hardwareReserved = null;
+        if (_installedMemoryBytes is { } installedBytes && installedBytes > total)
+        {
+            hardwareReserved = installedBytes - total;
         }
 
         return new MemorySystemMetrics

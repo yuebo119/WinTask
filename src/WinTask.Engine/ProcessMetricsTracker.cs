@@ -43,8 +43,8 @@ public sealed class ProcessMetricsTracker
                 : null;
 
             MetricValue<double> cpuUtility = MetricFormulas.CpuUtilityApprox(
-                null,
-                null,
+                hasPrevious ? prev.CycleTime : null,
+                raw.CycleTime,
                 hasPrevious ? prev.CpuTime100ns : null,
                 raw.CpuTime100ns,
                 hasDelta ? deltaSeconds : 0,
@@ -180,7 +180,8 @@ public sealed class ProcessMetricsTracker
                 raw.CpuTime100ns,
                 raw.ReadTransferBytes,
                 raw.WriteTransferBytes,
-                raw.OtherTransferBytes);
+                raw.OtherTransferBytes,
+                raw.CycleTime);
         }
 
         if (_previous.Count > seen.Count)
@@ -210,7 +211,8 @@ public sealed class ProcessMetricsTracker
         long CpuTime100ns,
         long ReadBytes,
         long WriteBytes,
-        long OtherBytes);
+        long OtherBytes,
+        long CycleTime);
 }
 
 /// <summary>Derives application group keys used by the Apps view and group headers.</summary>

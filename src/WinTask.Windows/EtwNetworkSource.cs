@@ -218,18 +218,34 @@ public sealed unsafe class EtwNetworkSource : IPerProcessNetworkSource, IDisposa
         }
 
         // NT Kernel Logger network events: 10/12/14/16 send (v4/v6 TCP/UDP), 11/13/15/17 receive.
-        bool? isSend = eventId switch
-        {
-            10 or 12 or 14 or 16 => true,
-            11 or 13 or 15 or 17 => false,
-            _ => null,
-        };
-        if (isSend is null)
+        if (!TryClassifyNetworkEvent(eventId, out bool isSend))
         {
             return;
         }
 
-        source.Add(pid, size, isSend.Value);
+        source.Add(pid, size, isSend);
+    }
+
+    internal static bool TryClassifyNetworkEvent(ushort eventId, out bool isSend)
+    {
+        switch (eventId)
+        {
+            case 10:
+            case 12:
+            case 14:
+            case 16:
+                isSend = true;
+                return true;
+            case 11:
+            case 13:
+            case 15:
+            case 17:
+                isSend = false;
+                return true;
+            default:
+                isSend = false;
+                return false;
+        }
     }
 
     private void Add(uint pid, uint size, bool send)

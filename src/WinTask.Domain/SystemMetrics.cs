@@ -6,6 +6,9 @@ namespace WinTask.Domain;
 /// <summary>One logical processor's utilization sample.</summary>
 public readonly record struct CpuCoreSample(int Index, double UtilizationPercent);
 
+/// <summary>Aggregated utilization for one NUMA node (average of its logical processors).</summary>
+public readonly record struct CpuNumaNodeSample(int NodeIndex, double UtilizationPercent);
+
 /// <summary>System-wide CPU statistics derived from kernel counters.</summary>
 public sealed record CpuSystemMetrics
 {
@@ -18,6 +21,8 @@ public sealed record CpuSystemMetrics
     public MetricValue<double> UserPercent { get; init; } = MetricValue<double>.Unavailable(MetricSource.NtSnapshot);
 
     public IReadOnlyList<CpuCoreSample> Cores { get; init; } = Array.Empty<CpuCoreSample>();
+
+    public IReadOnlyList<CpuNumaNodeSample> NumaNodes { get; init; } = Array.Empty<CpuNumaNodeSample>();
 
     public MetricValue<double> CurrentFrequencyMhz { get; init; } = MetricValue<double>.Unavailable(MetricSource.Win32);
 
