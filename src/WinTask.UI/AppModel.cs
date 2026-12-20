@@ -1,0 +1,1249 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using AwAUI.UI;
+using WinTask.Domain;
+using WinTask.Engine;
+
+namespace WinTask.UI;
+
+public enum NoticeKind
+{
+    Info = 0,
+    Success = 1,
+    Warning = 2,
+    Error = 3,
+}
+
+public sealed record Notice(string Message, NoticeKind Kind, long Id);
+
+public sealed record SnapshotView(
+    ProcessRow[] Rows,
+    SystemMetrics System,
+    long Sequence,
+    long TimestampUnixMs,
+    IReadOnlyList<SourceHealth> Health,
+    long ReceivedUnixMs)
+{
+    public static SnapshotView Empty { get; } = new([], SystemMetrics.Unavailable, 0, 0, Array.Empty<SourceHealth>(), 0);
+
+    public bool HasData => Sequence > 0;
+}
+
+public sealed record PendingCommand(ProcessCommand Command, ProcessRow? Target);
+
+public sealed record PendingConfirmation(
+    string Title,
+    string Message,
+    string ConfirmLabel,
+    bool Destructive,
+    IReadOnlyList<PendingCommand> Commands,
+    CommandPolicyContext Context);
+
+public sealed record ContextMenuItem(
+    string Label,
+    string? Shortcut = null,
+    Action? Invoke = null,
+    bool Disabled = false,
+    string? DisabledReason = null,
+    bool Destructive = false,
+    bool Checked = false,
+    bool IsSeparator = false,
+    IReadOnlyList<ContextMenuItem>? Children = null);
+
+public sealed record ContextMenuModel(
+    IReadOnlyList<ContextMenuItem> Items,
+    double X = 0,
+    double Y = 0,
+    string? Title = null);
+
+/// <summary>Discrete UI state. Snapshot numbers are kept separately in <see cref="AppModel.Snapshot"/>.</summary>
+public sealed record UiState
+{
+    public AppPage Page { get; init; } = AppPage.Processes;
+
+    public ProcessViewMode ViewMode { get; init; } = ProcessViewMode.Apps;
+
+    public ProcessSort Sort { get; init; } = ProcessSort.Default;
+
+    public string Search { get; init; } = string.Empty;
+
+    public bool Paused { get; init; }
+
+    public int IntervalSeconds { get; init; } = 1;
+
+    public HashSet<ProcessKey> Selected { get; init; } = [];
+
+    public ProcessKey? Anchor { get; init; }
+
+    public HashSet<string> CollapsedGroups { get; init; } = new(StringComparer.OrdinalIgnoreCase);
+
+    public HashSet<ProcessKey> CollapsedProcesses { get; init; } = [];
+
+    public bool DetailOpen { get; init; }
+
+    public ProcessKey? DetailKey { get; init; }
+
+    public ProcessMetadata? DetailMetadata { get; init; }
+
+    public string? DetailMetadataError { get; init; }
+
+    public bool PaletteOpen { get; init; }
+
+    public string PaletteQuery { get; init; } = string.Empty;
+
+    public bool AppMenuOpen { get; init; }
+
+    public string? ClassicMenu { get; init; }
+
+    public ContextMenuModel? ContextMenu { get; init; }
+
+    public bool SettingsOpen { get; init; }
+
+    public string SettingsCategory { get; init; } = "appearance";
+
+    public bool ShortcutsOpen { get; init; }
+
+    public bool NewTaskOpen { get; init; }
+
+    public string NewTaskPath { get; init; } = string.Empty;
+
+    public string NewTaskArgs { get; init; } = string.Empty;
+
+    public PendingConfirmation? Confirm { get; init; }
+
+    public Notice? Toast { get; init; }
+
+    public int ResourceIndex { get; init; }
+
+    public bool PerfDetail { get; init; }
+
+    public bool HardwareSheetOpen { get; init; }
+
+    public HashSet<ProcessColumnKey> HiddenColumns { get; init; } = [];
+
+    public Dictionary<ProcessColumnKey, double> ColumnWidths { get; init; } = [];
+
+    public List<ProcessColumnKey> ColumnOrder { get; init; } = [.. ProcessRow.AllColumns];
+
+    public int SettingsRevision { get; init; }
+
+    public TaskManagerReplacementStatus ReplacementStatus { get; init; } = TaskManagerReplacementStatus.Disabled;
+
+    public string UpdateStatus { get; init; } = string.Empty;
+
+    public bool SmartHex { get; init; }
+
+    public int PaletteIndex { get; init; }
+}
+
+/// <summary>
+/// UI state container and command facade. All mutations go through state updates so the AwAUI
+/// reconciler refreshes only the affected components.
+/// </summary>
+public sealed class AppModel
+{
+    private readonly SemaphoreSlim _saveGate = new(1, 1);
+    private long _noticeSequence;
+    private ProcessKey? _detailHistoryKey;
+
+    public AppModel(AppRuntime runtime, AppSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(runtime);
+        ArgumentNullException.ThrowIfNull(settings);
+        Runtime = runtime;
+        Settings = settings.Normalize();
+
+        ColumnConfig columns = ReadColumns(Settings.ProcessTable);
+        var initial = new UiState
+        {
+            Page = Settings.ProcessTable.SelectedPage is AppPage.Processes or AppPage.Performance ? Settings.ProcessTable.SelectedPage : AppPage.Processes,
+            ViewMode = Settings.ProcessTable.ViewMode,
+            Sort = new ProcessSort(Settings.ProcessTable.SortKey, Settings.ProcessTable.SortDescending),
+            IntervalSeconds = Settings.Refresh.ForegroundIntervalSeconds,
+            Paused = Settings.Refresh.Paused == 1,
+            ColumnOrder = columns.Order,
+            HiddenColumns = columns.Hidden,
+            ColumnWidths = columns.Widths,
+            ReplacementStatus = runtime.TaskManagerReplacement?.GetStatus() ?? TaskManagerReplacementStatus.Disabled,
+        };
+        Ui = new State<UiState>(initial);
+
+        Runtime.Sampler.SetForegroundInterval(initial.IntervalSeconds);
+        Runtime.Sampler.SetBackgroundInterval(Settings.Startup.BackgroundIntervalSeconds);
+        Runtime.Sampler.SetPaused(initial.Paused);
+    }
+
+    public AppRuntime Runtime { get; }
+
+    public AppSettings Settings { get; private set; }
+
+    public bool AutoSave { get; set; } = true;
+
+    public State<UiState> Ui { get; }
+
+    public State<SnapshotView> Snapshot { get; } = new(SnapshotView.Empty);
+
+    public State<HardwareOverview> Hardware { get; } = new(HardwareOverview.Empty);
+
+    public State<bool> HardwareLoading { get; } = new(false);
+
+    public PerformanceHistory History { get; } = new();
+
+    public NullableRing DetailCpuHistory { get; } = new();
+
+    public Func<string, Task>? CopyTextAsync { get; set; }
+
+    public Func<Task>? OpenResourceMonitorAsync { get; set; }
+
+    public Func<Task>? RestartElevatedAsync { get; set; }
+
+    public Action? RequestExit { get; set; }
+
+    public Action<AppSettings>? SettingsChanged { get; set; }
+
+    public int RefreshCount { get; private set; }
+
+    public long LastSnapshotSequence => Snapshot.Peek().Sequence;
+
+    public sealed record ColumnConfig(List<ProcessColumnKey> Order, HashSet<ProcessColumnKey> Hidden, Dictionary<ProcessColumnKey, double> Widths);
+
+    public static ColumnConfig ReadColumns(ProcessTableSettings table)
+    {
+        var order = new List<ProcessColumnKey>();
+        var hidden = new HashSet<ProcessColumnKey>();
+        var widths = new Dictionary<ProcessColumnKey, double>();
+        if (table.Columns is { Count: > 0 })
+        {
+            foreach (ProcessColumnSettings column in table.Columns)
+            {
+                order.Add(column.Key);
+                if (!column.Visible && column.Key != ProcessColumnKey.Name)
+                {
+                    hidden.Add(column.Key);
+                }
+
+                if (column.Width is { } width)
+                {
+                    widths[column.Key] = ProcessColumnLayout.ClampWidth(column.Key, width);
+                }
+            }
+        }
+
+        List<ProcessColumnKey> normalized = ProcessColumnLayout.NormalizeOrder(order);
+        if (hidden.Contains(ProcessColumnKey.Name))
+        {
+            hidden.Remove(ProcessColumnKey.Name);
+        }
+
+        return new ColumnConfig(normalized, hidden, widths);
+    }
+
+    public List<ProcessColumnKey> VisibleColumns()
+    {
+        UiState state = Ui.Peek();
+        var visible = new List<ProcessColumnKey>(state.ColumnOrder.Count);
+        foreach (ProcessColumnKey key in state.ColumnOrder)
+        {
+            if (!state.HiddenColumns.Contains(key) || key == ProcessColumnKey.Name)
+            {
+                visible.Add(key);
+            }
+        }
+
+        return visible;
+    }
+
+    // ---- snapshot refresh & sampling cadence ----
+
+    public void RefreshFromSnapshot(bool force = false)
+    {
+        UiState ui = Ui.Peek();
+        if (ui.Paused && !force)
+        {
+            return;
+        }
+
+        using SnapshotLease? lease = Runtime.Snapshots.AcquireLatest();
+        if (lease is null)
+        {
+            return;
+        }
+
+        ProcessSnapshot snapshot = lease.Snapshot;
+        if (!force && snapshot.Sequence == Snapshot.Peek().Sequence)
+        {
+            return;
+        }
+
+        int count = Math.Min(snapshot.Count, snapshot.Rows.Length);
+        var rows = new ProcessRow[count];
+        Array.Copy(snapshot.Rows, rows, count);
+        var health = new SourceHealth[snapshot.Sources.Count];
+        for (int i = 0; i < health.Length; i++)
+        {
+            health[i] = snapshot.Sources[i];
+        }
+
+        long received = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        History.Append(snapshot.System);
+        var view = new SnapshotView(rows, snapshot.System, snapshot.Sequence, snapshot.TimestampUnixMs, health, received);
+        Snapshot.Value = view;
+        RefreshCount++;
+        AppendDetailHistory(rows, ui);
+        PruneSelection(rows);
+    }
+
+    private void AppendDetailHistory(ProcessRow[] rows, UiState ui)
+    {
+        if (!ui.DetailOpen || ui.DetailKey is not { } detailKey)
+        {
+            return;
+        }
+
+        if (_detailHistoryKey != detailKey)
+        {
+            _detailHistoryKey = detailKey;
+            DetailCpuHistory.Reset();
+        }
+
+        double? cpu = null;
+        for (int i = 0; i < rows.Length; i++)
+        {
+            if (rows[i].Key.Equals(detailKey))
+            {
+                cpu = rows[i].CpuPercent;
+                break;
+            }
+        }
+
+        DetailCpuHistory.Add(cpu);
+    }
+
+    private void PruneSelection(ProcessRow[] rows)
+    {
+        UiState ui = Ui.Peek();
+        if (ui.Selected.Count == 0)
+        {
+            return;
+        }
+
+        var live = new HashSet<ProcessKey>(rows.Length);
+        for (int i = 0; i < rows.Length; i++)
+        {
+            live.Add(rows[i].Key);
+        }
+
+        bool removed = false;
+        foreach (ProcessKey key in ui.Selected)
+        {
+            if (!live.Contains(key))
+            {
+                removed = true;
+                break;
+            }
+        }
+
+        if (removed)
+        {
+            var copy = new HashSet<ProcessKey>();
+            foreach (ProcessKey key in ui.Selected)
+            {
+                if (live.Contains(key))
+                {
+                    copy.Add(key);
+                }
+            }
+
+            Ui.Value = ui with { Selected = copy };
+        }
+    }
+
+    public void TogglePause()
+    {
+        bool paused = !Ui.Peek().Paused;
+        Runtime.Sampler.SetPaused(paused);
+        UpdateUi(s => s with { Paused = paused });
+        Settings.Refresh.Paused = paused ? 1 : 0;
+        if (!paused)
+        {
+            RequestSamplingRefresh();
+        }
+
+        _ = SaveSettingsAsync();
+    }
+
+    public void SetInterval(int seconds)
+    {
+        if (seconds is not (1 or 2 or 5))
+        {
+            seconds = 1;
+        }
+
+        Runtime.Sampler.SetForegroundInterval(seconds);
+        Settings.Refresh.ForegroundIntervalSeconds = seconds;
+        UpdateUi(s => s with { IntervalSeconds = seconds });
+        _ = SaveSettingsAsync();
+    }
+
+    public void RequestSamplingRefresh()
+    {
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Runtime.Sampler.SampleOnceAsync().ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // Sampling failures are reported via SourceHealth; never crash the UI.
+            }
+        });
+    }
+
+    public void ForceRefresh()
+    {
+        RequestSamplingRefresh();
+        RefreshFromSnapshot(force: true);
+    }
+
+    // ---- discrete navigation & table state ----
+
+    public void UpdateUi(Func<UiState, UiState> updater) => Ui.Update(updater);
+
+    public void SetPage(AppPage page)
+    {
+        UpdateUi(s => s with { Page = page, ContextMenu = null, AppMenuOpen = false, ClassicMenu = null, PaletteOpen = false });
+        Settings.ProcessTable.SelectedPage = page;
+        _ = SaveSettingsAsync();
+    }
+
+    public void SetViewMode(ProcessViewMode mode)
+    {
+        UpdateUi(s => s with { ViewMode = mode, ContextMenu = null });
+        Settings.ProcessTable.ViewMode = mode;
+        _ = SaveSettingsAsync();
+    }
+
+    public void SetSort(ProcessSort sort)
+    {
+        UpdateUi(s => s with { Sort = sort, ContextMenu = null });
+        Settings.ProcessTable.SortKey = sort.Key;
+        Settings.ProcessTable.SortDescending = sort.Descending;
+        _ = SaveSettingsAsync();
+    }
+
+    public void ToggleSort(ProcessColumnKey key)
+    {
+        ProcessSort current = Ui.Peek().Sort;
+        ProcessSort next = current.Key == key
+            ? new ProcessSort(key, !current.Descending)
+            : new ProcessSort(key, key is not (ProcessColumnKey.Name or ProcessColumnKey.Status));
+        SetSort(next);
+    }
+
+    public void SetSearch(string search) => UpdateUi(s => s with { Search = search ?? string.Empty });
+
+    public void ToggleColumn(ProcessColumnKey key)
+    {
+        if (key == ProcessColumnKey.Name)
+        {
+            return;
+        }
+
+        UiState ui = Ui.Peek();
+        var hidden = new HashSet<ProcessColumnKey>(ui.HiddenColumns);
+        if (!hidden.Remove(key))
+        {
+            hidden.Add(key);
+        }
+
+        UpdateUi(s => s with { HiddenColumns = hidden, ContextMenu = null });
+        PersistColumns(ui.ColumnOrder, hidden, ui.ColumnWidths);
+    }
+
+    public void MoveColumn(ProcessColumnKey key, int direction)
+    {
+        UiState ui = Ui.Peek();
+        List<ProcessColumnKey> order = ProcessColumnLayout.MoveColumn(ui.ColumnOrder, key, direction);
+        UpdateUi(s => s with { ColumnOrder = order, ContextMenu = null });
+        PersistColumns(order, ui.HiddenColumns, ui.ColumnWidths);
+    }
+
+    public void SetColumnWidth(ProcessColumnKey key, double width, bool persist = true)
+    {
+        UiState ui = Ui.Peek();
+        var widths = new Dictionary<ProcessColumnKey, double>(ui.ColumnWidths)
+        {
+            [key] = ProcessColumnLayout.ClampWidth(key, width),
+        };
+        Ui.Value = ui with { ColumnWidths = widths };
+        if (persist)
+        {
+            PersistColumns(ui.ColumnOrder, ui.HiddenColumns, widths);
+        }
+    }
+
+    public void ResetColumnWidth(ProcessColumnKey key)
+    {
+        UiState ui = Ui.Peek();
+        var widths = new Dictionary<ProcessColumnKey, double>(ui.ColumnWidths);
+        if (!widths.Remove(key))
+        {
+            return;
+        }
+
+        UpdateUi(s => s with { ColumnWidths = widths, ContextMenu = null });
+        PersistColumns(ui.ColumnOrder, ui.HiddenColumns, widths);
+    }
+
+    public void ResetColumns()
+    {
+        var order = ProcessColumnLayout.NormalizeOrder(null);
+        var hidden = new HashSet<ProcessColumnKey>();
+        var widths = new Dictionary<ProcessColumnKey, double>();
+        UpdateUi(s => s with { ColumnOrder = order, HiddenColumns = hidden, ColumnWidths = widths, Sort = ProcessSort.Default, ContextMenu = null });
+        PersistColumns(order, hidden, widths);
+        SetSort(ProcessSort.Default);
+    }
+
+    public void CommitColumnWidths()
+    {
+        UiState ui = Ui.Peek();
+        PersistColumns(ui.ColumnOrder, ui.HiddenColumns, ui.ColumnWidths);
+    }
+
+    private void PersistColumns(List<ProcessColumnKey> order, HashSet<ProcessColumnKey> hidden, Dictionary<ProcessColumnKey, double> widths)
+    {
+        Settings.ProcessTable.Columns = [];
+        foreach (ProcessColumnKey key in ProcessColumnLayout.NormalizeOrder(order))
+        {
+            Settings.ProcessTable.Columns.Add(new ProcessColumnSettings
+            {
+                Key = key,
+                Visible = key == ProcessColumnKey.Name || !hidden.Contains(key),
+                Width = widths.TryGetValue(key, out double width) ? width : null,
+            });
+        }
+
+        _ = SaveSettingsAsync();
+    }
+
+    // ---- selection ----
+
+    public void HandleRowClick(ProcessViewRow[] viewRows, ProcessViewRow clicked, bool ctrl, bool shift)
+    {
+        UiState ui = Ui.Peek();
+        if (clicked.IsGroup)
+        {
+            var members = new List<ProcessRow>();
+            ProcessRow[] all = Snapshot.Peek().Rows;
+            for (int i = 0; i < all.Length; i++)
+            {
+                if (string.Equals(ProcessViewLogic.GroupKeyOf(all[i]), clicked.GroupKey, StringComparison.OrdinalIgnoreCase))
+                {
+                    members.Add(all[i]);
+                }
+            }
+
+            var selected = ctrl ? new HashSet<ProcessKey>(ui.Selected) : [];
+            SelectionLogic.SelectGroup(all, selected, clicked.GroupKey, additive: ctrl);
+            UpdateUi(s => s with { Selected = selected, Anchor = null });
+            return;
+        }
+
+        var rows = new List<ProcessRow>(viewRows.Length);
+        for (int i = 0; i < viewRows.Length; i++)
+        {
+            if (!viewRows[i].IsGroup)
+            {
+                rows.Add(viewRows[i].Row);
+            }
+        }
+
+        var nextSelected = new HashSet<ProcessKey>(ui.Selected);
+        ProcessKey? anchor = ui.Anchor;
+        SelectionLogic.ApplyClick(rows, nextSelected, ref anchor, clicked.Key, ctrl, shift);
+        UpdateUi(s => s with { Selected = nextSelected, Anchor = anchor, ContextMenu = null });
+    }
+
+    public void SelectAllVisible(ProcessViewRow[] viewRows)
+    {
+        var keys = new HashSet<ProcessKey>();
+        for (int i = 0; i < viewRows.Length; i++)
+        {
+            if (!viewRows[i].IsGroup)
+            {
+                keys.Add(viewRows[i].Key);
+            }
+        }
+
+        UpdateUi(s => s with { Selected = keys });
+    }
+
+    public void ClearSelection() => UpdateUi(s => s with { Selected = [], Anchor = null });
+
+    public void ToggleGroupCollapsed(string groupKey)
+    {
+        UiState ui = Ui.Peek();
+        var collapsed = new HashSet<string>(ui.CollapsedGroups, StringComparer.OrdinalIgnoreCase);
+        if (!collapsed.Remove(groupKey))
+        {
+            collapsed.Add(groupKey);
+        }
+
+        UpdateUi(s => s with { CollapsedGroups = collapsed });
+    }
+
+    public void ToggleProcessCollapsed(ProcessKey key)
+    {
+        UiState ui = Ui.Peek();
+        var collapsed = new HashSet<ProcessKey>(ui.CollapsedProcesses);
+        if (!collapsed.Remove(key))
+        {
+            collapsed.Add(key);
+        }
+
+        UpdateUi(s => s with { CollapsedProcesses = collapsed });
+    }
+
+    // ---- detail sheet & metadata ----
+
+    public void OpenDetail(ProcessRow row)
+    {
+        if (_detailHistoryKey != row.Key)
+        {
+            _detailHistoryKey = row.Key;
+            DetailCpuHistory.Reset();
+            DetailCpuHistory.Add(row.CpuPercent);
+        }
+
+        UpdateUi(s => s with { DetailOpen = true, DetailKey = row.Key, DetailMetadata = null, DetailMetadataError = null, ContextMenu = null });
+        _ = LoadMetadataAsync(row.Key);
+    }
+
+    public void CloseDetail() => UpdateUi(s => s with { DetailOpen = false, DetailKey = null, DetailMetadata = null, DetailMetadataError = null, ContextMenu = null });
+
+    public async Task LoadMetadataAsync(ProcessKey key)
+    {
+        try
+        {
+            Result<ProcessMetadata> result = await Runtime.Metadata.GetOrResolveAsync(key).ConfigureAwait(false);
+            if (Ui.Peek().DetailKey != key)
+            {
+                return;
+            }
+
+            if (result.IsSuccess)
+            {
+                ProcessMetadata metadata = result.Value;
+                Ui.Update(s => s.DetailKey == key ? s with { DetailMetadata = metadata, DetailMetadataError = null } : s);
+            }
+            else
+            {
+                string message = result.Error?.Code == WinTaskErrorCodes.AccessDenied ? "需要管理员权限才能读取该进程的详细信息" : "无法读取详细信息";
+                Ui.Update(s => s.DetailKey == key ? s with { DetailMetadataError = message } : s);
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Ui.Update(s => s.DetailKey == key ? s with { DetailMetadataError = "元数据解析失败" } : s);
+        }
+    }
+
+    // ---- overlays ----
+
+    public void OpenContextMenu(ContextMenuModel menu) =>
+        Ui.Update(s => s with { ContextMenu = menu, AppMenuOpen = false, ClassicMenu = null });
+
+    public void CloseMenus() =>
+        Ui.Update(s => s with { ContextMenu = null, AppMenuOpen = false, ClassicMenu = null });
+
+    public void ToggleAppMenu() =>
+        Ui.Update(s => s with { AppMenuOpen = !s.AppMenuOpen, ContextMenu = null, ClassicMenu = null });
+
+    public void OpenClassicMenu(string menu) =>
+        Ui.Update(s => s with { ClassicMenu = s.ClassicMenu == menu ? null : menu, AppMenuOpen = false, ContextMenu = null });
+
+    public void OpenPalette() =>
+        Ui.Update(s => s with { PaletteOpen = true, PaletteQuery = string.Empty, PaletteIndex = 0, ContextMenu = null, AppMenuOpen = false, ClassicMenu = null });
+
+    public void ClosePalette() => Ui.Update(s => s with { PaletteOpen = false, PaletteQuery = string.Empty, PaletteIndex = 0 });
+
+    public void SetPaletteQuery(string query) => UpdateUi(s => s with { PaletteQuery = query ?? string.Empty, PaletteIndex = 0 });
+
+    public void MovePaletteSelection(int delta, int itemCount)
+    {
+        if (itemCount <= 0)
+        {
+            return;
+        }
+
+        Ui.Update(s =>
+        {
+            int next = (s.PaletteIndex + delta) % itemCount;
+            if (next < 0)
+            {
+                next += itemCount;
+            }
+
+            return s with { PaletteIndex = next };
+        });
+    }
+
+    public void OpenSettings(string category = "appearance") =>
+        Ui.Update(s => s with { SettingsOpen = true, SettingsCategory = category, ContextMenu = null, AppMenuOpen = false, ClassicMenu = null });
+
+    public void CloseSettings() => Ui.Update(s => s with { SettingsOpen = false });
+
+    public void SetSettingsCategory(string category) => UpdateUi(s => s with { SettingsCategory = category });
+
+    public void OpenShortcuts() =>
+        Ui.Update(s => s with { ShortcutsOpen = true, ContextMenu = null, AppMenuOpen = false, ClassicMenu = null });
+
+    public void CloseShortcuts() => UpdateUi(s => s with { ShortcutsOpen = false });
+
+    public void OpenNewTask() =>
+        Ui.Update(s => s with { NewTaskOpen = true, NewTaskPath = string.Empty, NewTaskArgs = string.Empty, ContextMenu = null, AppMenuOpen = false, ClassicMenu = null });
+
+    public void CloseNewTask() => UpdateUi(s => s with { NewTaskOpen = false });
+
+    public void SetNewTaskInput(string path, string args) => UpdateUi(s => s with { NewTaskPath = path, NewTaskArgs = args });
+
+    public void ShowToast(string message, NoticeKind kind = NoticeKind.Info)
+    {
+        long id = Interlocked.Increment(ref _noticeSequence);
+        Ui.Update(s => s with { Toast = new Notice(message, kind, id) });
+        _ = ClearToastAsync(id);
+    }
+
+    private async Task ClearToastAsync(long id)
+    {
+        await Task.Delay(3600).ConfigureAwait(false);
+        Ui.Update(s => s.Toast?.Id == id ? s with { Toast = null } : s);
+    }
+
+    // ---- settings ----
+
+    public void UpdateSettings(Action<AppSettings> mutate)
+    {
+        ArgumentNullException.ThrowIfNull(mutate);
+        mutate(Settings);
+        Settings.Normalize();
+        Runtime.Sampler.SetForegroundInterval(Settings.Refresh.ForegroundIntervalSeconds);
+        Runtime.Sampler.SetBackgroundInterval(Settings.Startup.BackgroundIntervalSeconds);
+        UpdateUi(s => s with { SettingsRevision = s.SettingsRevision + 1 });
+        SettingsChanged?.Invoke(Settings);
+        _ = SaveSettingsAsync();
+    }
+
+    public async Task SaveSettingsAsync()
+    {
+        if (!AutoSave)
+        {
+            return;
+        }
+
+        await _saveGate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            await Runtime.SettingsStore.SaveAsync(Settings).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // Persistence failures are non-fatal; defaults remain in memory.
+        }
+        finally
+        {
+            _saveGate.Release();
+        }
+    }
+
+    public async Task SetAutostartAsync(bool enabled)
+    {
+        if (Runtime.Autostart is null)
+        {
+            Settings.Startup.LaunchOnLogin = enabled;
+            UpdateSettings(s => s.Startup.LaunchOnLogin = enabled);
+            return;
+        }
+
+        Result<bool> result = await Runtime.Autostart.SetEnabledAsync(enabled).ConfigureAwait(false);
+        if (result.IsSuccess)
+        {
+            UpdateSettings(s => s.Startup.LaunchOnLogin = enabled);
+            ShowToast(enabled ? "已启用登录时启动" : "已关闭登录时启动", NoticeKind.Success);
+        }
+        else
+        {
+            UpdateSettings(s => s.Startup.LaunchOnLogin = !enabled);
+            ShowToast("无法修改登录启动项", NoticeKind.Error);
+        }
+    }
+
+    public async Task EnableTaskManagerReplacementAsync()
+    {
+        if (Runtime.TaskManagerReplacement is null)
+        {
+            ShowToast("当前环境不支持任务管理器替换", NoticeKind.Warning);
+            return;
+        }
+
+        CommandOutcome outcome = await Runtime.TaskManagerReplacement.EnableAsync().ConfigureAwait(false);
+        if (outcome.Success)
+        {
+            UpdateSettings(s => s.Permissions.ReplaceTaskManager = true);
+        }
+
+        ShowToast(outcome.Message ?? (outcome.Success ? "已启用任务管理器替换" : "启用失败"), outcome.Success ? NoticeKind.Success : NoticeKind.Warning);
+        TaskManagerReplacementStatus status = Runtime.TaskManagerReplacement.GetStatus();
+        UpdateUi(s => s with { ReplacementStatus = status });
+    }
+
+    public async Task DisableTaskManagerReplacementAsync()
+    {
+        if (Runtime.TaskManagerReplacement is null)
+        {
+            return;
+        }
+
+        CommandOutcome outcome = await Runtime.TaskManagerReplacement.DisableAsync().ConfigureAwait(false);
+        if (outcome.Success)
+        {
+            UpdateSettings(s => s.Permissions.ReplaceTaskManager = false);
+        }
+
+        ShowToast(outcome.Message ?? (outcome.Success ? "已恢复任务管理器默认行为" : "恢复失败"), outcome.Success ? NoticeKind.Success : NoticeKind.Warning);
+        TaskManagerReplacementStatus status = Runtime.TaskManagerReplacement.GetStatus();
+        UpdateUi(s => s with { ReplacementStatus = status });
+    }
+
+    public async Task CheckForUpdatesAsync()
+    {
+        UpdateUi(s => s with { UpdateStatus = "正在检查更新…" });
+        if (Runtime.Updates is null)
+        {
+            UpdateUi(s => s with { UpdateStatus = "当前构建未配置更新通道" });
+            return;
+        }
+
+        try
+        {
+            UpdateCheckResult result = await Runtime.Updates.CheckForUpdatesAsync(Runtime.Version).ConfigureAwait(false);
+            string message = result.Message ?? (result.HasUpdate ? $"发现新版本 {result.NewVersion}" : "已是最新版本");
+            UpdateUi(s => s with { UpdateStatus = message });
+            ShowToast(message, result.HasUpdate ? NoticeKind.Success : NoticeKind.Info);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            UpdateUi(s => s with { UpdateStatus = "检查更新失败" });
+        }
+    }
+
+    // ---- command policy & execution ----
+
+    public async Task RequestCommandAsync(ProcessCommand command, ProcessRow? target, int targetCount = 1, bool treeContainsProtected = false)
+    {
+        var context = new CommandPolicyContext(Runtime.SelfPid, Runtime.IsElevated, targetCount, treeContainsProtected);
+        CommandPolicyDecision decision = CommandPolicy.Evaluate(command, target, context);
+        if (!decision.IsAllowed)
+        {
+            ShowToast(decision.DenyReason ?? "命令不可用", NoticeKind.Warning);
+            return;
+        }
+
+        var pending = new List<PendingCommand> { new(command, target) };
+        if (decision.Confirmation == ConfirmationRequirement.Required)
+        {
+            Ui.Update(s => s with
+            {
+                ContextMenu = null,
+                Confirm = new PendingConfirmation(
+                    ConfirmationTitle(command.Kind),
+                    ConfirmationMessage(command, target, targetCount),
+                    ConfirmationButton(command.Kind, command.Priority),
+                    decision.IsDestructive || command.Priority == ProcessPriorityLevel.Realtime,
+                    pending,
+                    context),
+            });
+            return;
+        }
+
+        await ExecuteCommandsAsync(pending, context).ConfigureAwait(false);
+    }
+
+    public async Task RequestBatchCommandAsync(ProcessCommandKind kind, IReadOnlyList<ProcessRow> targets, ProcessPriorityLevel? priority = null)
+    {
+        if (targets.Count == 0)
+        {
+            ShowToast("请先选择进程", NoticeKind.Info);
+            return;
+        }
+
+        var context = new CommandPolicyContext(Runtime.SelfPid, Runtime.IsElevated, targets.Count, false);
+        var pending = new List<PendingCommand>(targets.Count);
+        bool needsConfirmation = false;
+        bool destructive = false;
+        for (int i = 0; i < targets.Count; i++)
+        {
+            ProcessRow target = targets[i];
+            ProcessCommand command = CreateCommand(kind, target, priority);
+            CommandPolicyDecision decision = CommandPolicy.Evaluate(command, target, context);
+            if (!decision.IsAllowed)
+            {
+                ShowToast(decision.DenyReason ?? "命令不可用", NoticeKind.Warning);
+                return;
+            }
+
+            needsConfirmation |= decision.Confirmation == ConfirmationRequirement.Required;
+            destructive |= decision.IsDestructive;
+            pending.Add(new PendingCommand(command, target));
+        }
+
+        if (needsConfirmation)
+        {
+            string title = targets.Count > 1 ? $"确认{ConfirmationTitle(kind)}（{targets.Count} 个进程）" : ConfirmationTitle(kind);
+            string message = targets.Count > 1
+                ? $"将对 {targets.Count} 个进程执行“{ConfirmationTitle(kind)}”。" + (kind == ProcessCommandKind.EndProcess ? " 未保存的数据可能丢失。" : string.Empty)
+                : ConfirmationMessage(pending[0].Command, targets[0], 1);
+            Ui.Update(s => s with
+            {
+                ContextMenu = null,
+                Confirm = new PendingConfirmation(title, message, ConfirmationButton(kind, priority), destructive, pending, context),
+            });
+            return;
+        }
+
+        await ExecuteCommandsAsync(pending, context).ConfigureAwait(false);
+    }
+
+    public async Task RequestEndTreeAsync(ProcessRow target)
+    {
+        List<ProcessRow> tree = ProcessTreeLogic.CollectTree(Snapshot.Peek().Rows, target.Key);
+        bool containsProtected = ProcessTreeLogic.ContainsProtected(tree, Runtime.SelfPid);
+        var command = new ProcessCommand { Kind = ProcessCommandKind.EndProcessTree, Target = target.Key, TargetName = target.Name };
+        await RequestCommandAsync(command, target, Math.Max(1, tree.Count), containsProtected).ConfigureAwait(false);
+    }
+
+    public async Task RequestSetEfficiencyAsync(IReadOnlyList<ProcessRow> targets, bool enable)
+    {
+        if (targets.Count == 0)
+        {
+            return;
+        }
+
+        var context = new CommandPolicyContext(Runtime.SelfPid, Runtime.IsElevated, targets.Count);
+        var pending = new List<PendingCommand>(targets.Count);
+        for (int i = 0; i < targets.Count; i++)
+        {
+            ProcessRow target = targets[i];
+            var command = new ProcessCommand
+            {
+                Kind = ProcessCommandKind.SetEfficiencyMode,
+                Target = target.Key,
+                TargetName = target.Name,
+                EnableEfficiencyMode = enable,
+            };
+            CommandPolicyDecision decision = CommandPolicy.Evaluate(command, target, context);
+            if (!decision.IsAllowed)
+            {
+                ShowToast(decision.DenyReason ?? "命令不可用", NoticeKind.Warning);
+                return;
+            }
+
+            pending.Add(new PendingCommand(command, target));
+        }
+
+        await ExecuteCommandsAsync(pending, context).ConfigureAwait(false);
+    }
+
+    public async Task RequestSuspendResumeAsync(IReadOnlyList<ProcessRow> targets, bool suspend)
+    {
+        ProcessCommandKind kind = suspend ? ProcessCommandKind.Suspend : ProcessCommandKind.Resume;
+        await RequestBatchCommandAsync(kind, targets).ConfigureAwait(false);
+    }
+
+    public async Task RequestRestartExplorerAsync()
+    {
+        ProcessRow[] rows = Snapshot.Peek().Rows;
+        ProcessRow? explorer = null;
+        for (int i = 0; i < rows.Length; i++)
+        {
+            if (ProcessProtectionPolicy.IsExplorer(rows[i]))
+            {
+                explorer = rows[i];
+                break;
+            }
+        }
+
+        var command = new ProcessCommand { Kind = ProcessCommandKind.RestartExplorer, Target = explorer?.Key, TargetName = explorer?.Name };
+        await RequestCommandAsync(command, explorer).ConfigureAwait(false);
+    }
+
+    public async Task RequestRunNewTaskAsync(string path, string? args)
+    {
+        var command = new ProcessCommand { Kind = ProcessCommandKind.RunNewTask, ExecutablePath = path?.Trim(), Arguments = string.IsNullOrWhiteSpace(args) ? null : args };
+        await RequestCommandAsync(command, null).ConfigureAwait(false);
+        if (Ui.Peek().NewTaskOpen)
+        {
+            CloseNewTask();
+        }
+    }
+
+    public static ProcessCommand CreateCommand(ProcessCommandKind kind, ProcessRow target, ProcessPriorityLevel? priority = null) => new()
+    {
+        Kind = kind,
+        Target = target.Key,
+        TargetName = target.Name,
+        TargetIsProtected = target.IsProtected,
+        Priority = priority,
+        EnableEfficiencyMode = kind == ProcessCommandKind.SetEfficiencyMode,
+        IsFrozen = target.Flags.HasFlag(ProcessFlags.Frozen),
+    };
+
+    public void ConfirmPending()
+    {
+        PendingConfirmation? pending = Ui.Peek().Confirm;
+        if (pending is null)
+        {
+            return;
+        }
+
+        string nonce = CommandDispatcher.CreateConfirmationNonce();
+        var commands = new List<PendingCommand>(pending.Commands.Count);
+        for (int i = 0; i < pending.Commands.Count; i++)
+        {
+            PendingCommand item = pending.Commands[i];
+            commands.Add(new PendingCommand(item.Command with { ConfirmationNonce = nonce }, item.Target));
+        }
+
+        Ui.Update(s => s with { Confirm = null });
+        _ = ExecuteCommandsSafeAsync(commands, pending.Context);
+    }
+
+    public void CancelConfirm() => UpdateUi(s => s with { Confirm = null });
+
+    private async Task ExecuteCommandsSafeAsync(IReadOnlyList<PendingCommand> commands, CommandPolicyContext context)
+    {
+        try
+        {
+            await ExecuteCommandsAsync(commands, context).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            ShowToast("操作执行失败", NoticeKind.Error);
+        }
+    }
+
+    private async Task ExecuteCommandsAsync(IReadOnlyList<PendingCommand> commands, CommandPolicyContext context)
+    {
+        var outcomes = new List<CommandOutcome>(commands.Count);
+        for (int i = 0; i < commands.Count; i++)
+        {
+            PendingCommand item = commands[i];
+            CommandOutcome outcome = await Runtime.Commands.ExecuteAsync(item.Command, item.Target, context).ConfigureAwait(false);
+            outcomes.Add(outcome);
+        }
+
+        int failures = 0;
+        CommandOutcome? firstFailure = null;
+        bool needsRefresh = false;
+        for (int i = 0; i < outcomes.Count; i++)
+        {
+            CommandOutcome outcome = outcomes[i];
+            needsRefresh |= outcome.NeedsRefresh;
+            if (!outcome.Success)
+            {
+                failures++;
+                firstFailure ??= outcome;
+            }
+        }
+
+        if (failures == 0)
+        {
+            string message = outcomes.Count == 1 && !string.IsNullOrWhiteSpace(outcomes[0].Message)
+                ? outcomes[0].Message!
+                : string.Create(CultureInfo.InvariantCulture, $"操作完成（{outcomes.Count} 项）");
+            ShowToast(message, NoticeKind.Success);
+        }
+        else
+        {
+            string message = firstFailure?.Message ?? "操作失败";
+            if (failures > 1)
+            {
+                message = string.Create(CultureInfo.InvariantCulture, $"{message}（{failures} 项失败）");
+            }
+
+            ShowToast(message, NoticeKind.Error);
+        }
+
+        if (needsRefresh)
+        {
+            RequestSamplingRefresh();
+        }
+    }
+
+    public async Task CopySelectedAsync(ProcessViewRow[] viewRows)
+    {
+        UiState ui = Ui.Peek();
+        ProcessRow[] rows = Snapshot.Peek().Rows;
+        var builder = new StringBuilder();
+        builder.AppendLine("名称\t状态\tCPU\t内存\t磁盘\t网络\tGPU\t电源");
+        int copied = 0;
+        for (int i = 0; i < rows.Length; i++)
+        {
+            ProcessRow row = rows[i];
+            if (!ui.Selected.Contains(row.Key))
+            {
+                continue;
+            }
+
+            builder.Append(row.Name).Append('\t')
+                .Append(row.Status).Append('\t')
+                .Append(MetricFormatter.FormatPercent(row.CpuPercent)).Append('\t')
+                .Append(MetricFormatter.FormatProcessMemory(row.MemoryBytes)).Append('\t')
+                .Append(MetricFormatter.FormatBytesPerSecond(row.DiskBytesPerSecond)).Append('\t')
+                .Append(MetricFormatter.FormatNetworkRate(row.NetworkMbps)).Append('\t')
+                .Append(MetricFormatter.FormatPercent(row.GpuPercent)).Append('\t')
+                .AppendLine(MetricFormatter.FormatPowerLevel(row.Power));
+            copied++;
+        }
+
+        if (copied == 0)
+        {
+            ShowToast("没有选中的进程", NoticeKind.Info);
+            return;
+        }
+
+        await CopyTextAndToastAsync(builder.ToString(), string.Create(CultureInfo.InvariantCulture, $"已复制 {copied} 行"));
+    }
+
+    public async Task CopyTextAndToastAsync(string text, string? successMessage = null)
+    {
+        try
+        {
+            if (CopyTextAsync is not null)
+            {
+                await CopyTextAsync(text).ConfigureAwait(false);
+            }
+
+            ShowToast(successMessage ?? "已复制", NoticeKind.Success);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            ShowToast("复制失败", NoticeKind.Error);
+        }
+    }
+
+    // ---- performance & hardware ----
+
+    public async Task OpenHardwareSheetAsync()
+    {
+        UpdateUi(s => s with { HardwareSheetOpen = true, ContextMenu = null, AppMenuOpen = false, ClassicMenu = null });
+        await EnsureHardwareAsync(forceRefresh: false).ConfigureAwait(false);
+        if (Hardware.Value.CollectedAtUnixMs == 0)
+        {
+            await EnsureHardwareAsync(forceRefresh: true).ConfigureAwait(false);
+        }
+    }
+
+    public async Task EnsureHardwareAsync(bool forceRefresh)
+    {
+        try
+        {
+            HardwareOverview overview = await Runtime.Hardware.GetAsync(refresh: false).ConfigureAwait(false);
+            if (overview.CollectedAtUnixMs != 0)
+            {
+                Hardware.Value = overview;
+            }
+
+            if (forceRefresh)
+            {
+                HardwareLoading.Value = true;
+                try
+                {
+                    Hardware.Value = await Runtime.Hardware.GetAsync(refresh: true).ConfigureAwait(false);
+                }
+                finally
+                {
+                    HardwareLoading.Value = false;
+                }
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            HardwareLoading.Value = false;
+        }
+    }
+
+    public void CloseHardwareSheet() => UpdateUi(s => s with { HardwareSheetOpen = false });
+
+    public void SelectResource(int index) => UpdateUi(s => s with { ResourceIndex = Math.Max(0, index), ContextMenu = null });
+
+    public void SetPerformanceDetail(bool detail)
+    {
+        UpdateUi(s => s with { PerfDetail = detail, ContextMenu = null });
+        if (detail && Hardware.Peek().CollectedAtUnixMs == 0)
+        {
+            _ = EnsureHardwareAsync(forceRefresh: false);
+        }
+    }
+
+    public void SetSmartHex(bool hex) => UpdateUi(s => s with { SmartHex = hex });
+
+    public void OpenResourceMonitor()
+    {
+        if (OpenResourceMonitorAsync is not null)
+        {
+            _ = OpenResourceMonitorSafeAsync();
+        }
+    }
+
+    private async Task OpenResourceMonitorSafeAsync()
+    {
+        try
+        {
+            if (OpenResourceMonitorAsync is not null)
+            {
+                await OpenResourceMonitorAsync().ConfigureAwait(false);
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            ShowToast("无法启动资源监视器", NoticeKind.Warning);
+        }
+    }
+
+    private static string ConfirmationTitle(ProcessCommandKind kind) => kind switch
+    {
+        ProcessCommandKind.EndProcess => "结束任务",
+        ProcessCommandKind.EndProcessTree => "结束进程树",
+        ProcessCommandKind.RestartExplorer => "重新启动 Windows 资源管理器",
+        ProcessCommandKind.SetPriority => "设置优先级",
+        ProcessCommandKind.Suspend => "暂停进程",
+        ProcessCommandKind.Resume => "恢复进程",
+        _ => "确认操作",
+    };
+
+    private static string ConfirmationButton(ProcessCommandKind kind, ProcessPriorityLevel? priority) =>
+        kind == ProcessCommandKind.SetPriority && priority == ProcessPriorityLevel.Realtime ? "设为实时" : "确认" + ConfirmationTitle(kind);
+
+    private static string ConfirmationMessage(ProcessCommand command, ProcessRow? target, int targetCount)
+    {
+        string name = target?.Name ?? "目标进程";
+        return command.Kind switch
+        {
+            ProcessCommandKind.EndProcess when targetCount > 1 => $"将结束 {targetCount} 个进程，其中包含 {name}。未保存的数据可能丢失。",
+            ProcessCommandKind.EndProcess => $"将结束 {name}（PID {target?.Pid}）。未保存的数据可能丢失。",
+            ProcessCommandKind.EndProcessTree => $"将结束 {name}（PID {target?.Pid}）及其全部子进程。关键进程会被拒绝。",
+            ProcessCommandKind.RestartExplorer => "将结束并重新启动 Windows 资源管理器（explorer.exe）。任务栏会短暂消失。",
+            ProcessCommandKind.SetPriority when command.Priority == ProcessPriorityLevel.Realtime => $"将 {name} 设为“实时”优先级可能使系统无响应，请确认。",
+            ProcessCommandKind.Suspend => $"将暂停 {name} 的全部线程，直到手动恢复。",
+            ProcessCommandKind.Resume => $"将恢复 {name} 的运行。",
+            _ => $"对 {name} 执行此操作？",
+        };
+    }
+}

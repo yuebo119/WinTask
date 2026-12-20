@@ -42,6 +42,8 @@ public sealed class WindowsPlatformServices : IDisposable
 
     public ElevatedPrivilegeBroker PrivilegeBroker { get; }
 
+    public bool IsElevated => WindowsNative.IsProcessElevated();
+
     public void Dispose()
     {
         GpuSource.Dispose();

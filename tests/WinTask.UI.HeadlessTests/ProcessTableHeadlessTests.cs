@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using AwAUI;
 using AwAUI.Headless;
@@ -7,6 +9,7 @@ using AwAUI.Platform;
 using AwAUI.Shadcn;
 using AwAUI.Text.Testing;
 using AwAUI.UI;
+using WinTask.Domain;
 using WinTask.Engine;
 
 namespace WinTask.UI.HeadlessTests;
@@ -52,12 +55,35 @@ public sealed class ProcessTableHeadlessTests
 
             return result;
         }
+
+        public void RunFrames(int count = 6)
+        {
+            for (int i = 0; i < count && Root.NeedsFrame; i++)
+            {
+                Root.RunFrame();
+            }
+        }
+    }
+
+    private static ProcessTable CreateTable(ProcessViewRow[] rows, ProcessViewMode mode = ProcessViewMode.List, string? search = null)
+    {
+        ProcessRow[] data = ProcessRowFactory.CreateSynthetic(1000);
+        ProcessViewRow[] view = rows.Length > 0
+            ? rows
+            : ProcessViewLogic.BuildView(data, search, ProcessSort.Default, mode);
+        return new ProcessTable
+        {
+            Rows = view,
+            Columns = ProcessRow.DefaultColumns,
+            Selected = new HashSet<ProcessKey>(),
+            RowHeight = 32,
+        };
     }
 
     [Test]
     public async Task ProcessTable_realizes_only_visible_rows_for_1000_rows()
     {
-        var table = new ProcessTable { Rows = ProcessRowFactory.CreateSynthetic(1000) };
+        var table = CreateTable([]);
         var host = new UiHost(table);
 
         List<Element> items = host.FindAll(e => e.GetAttribute("part") == "item");
@@ -66,17 +92,17 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(items.Count).IsBetween(1, 40);
         await Assert.That(extent.GetBoundingClientRect().Height).IsCloseTo(32_000f, 1f);
         await Assert.That(host.Root.RootElement.TextContent).Contains("Blender").WithComparison(StringComparison.Ordinal);
+        await Assert.That(host.Root.RootElement.TextContent).Contains("CPU").WithComparison(StringComparison.Ordinal);
     }
 
     [Test]
     public async Task ProcessTable_scrolling_to_end_realizes_last_row()
     {
-        var table = new ProcessTable { Rows = ProcessRowFactory.CreateSynthetic(1000) };
+        var table = CreateTable([]);
         var host = new UiHost(table);
 
         table.ScrollController.JumpTo(0, table.ScrollController.MaxOffset.Y);
-        host.Root.RunFrame();
-        host.Root.RunFrame();
+        host.RunFrames();
 
         List<Element> items = host.FindAll(e => e.GetAttribute("part") == "item");
         await Assert.That(items).Contains(e => e.GetAttribute("aria-posinset") == "1000");
@@ -86,11 +112,7 @@ public sealed class ProcessTableHeadlessTests
     [Test]
     public async Task ProcessTable_search_reduces_realized_range()
     {
-        var table = new ProcessTable
-        {
-            Rows = ProcessRowFactory.CreateSynthetic(1000),
-            Search = "Blender #0001",
-        };
+        var table = CreateTable([], ProcessViewMode.List, "Blender #0001");
         var host = new UiHost(table);
 
         List<Element> items = host.FindAll(e => e.GetAttribute("part") == "item");
@@ -99,15 +121,276 @@ public sealed class ProcessTableHeadlessTests
     }
 
     [Test]
-    public async Task ShellPage_renders_with_shadcn_and_virtualized_table()
+    public async Task ProcessTable_apps_view_renders_group_headers_and_aggregates()
+    {
+        var table = CreateTable([], ProcessViewMode.Apps);
+        var host = new UiHost(table);
+
+        string text = host.Root.RootElement.TextContent;
+        await Assert.That(text).Contains("个进程").WithComparison(StringComparison.Ordinal);
+        List<Element> items = host.FindAll(e => e.GetAttribute("part") == "item");
+        await Assert.That(items.Count).IsBetween(1, 60);
+    }
+
+    [Test]
+    public async Task ProcessTable_renders_heat_cells_and_column_resizers()
+    {
+        var table = CreateTable([], ProcessViewMode.List);
+        var host = new UiHost(table);
+
+        List<Element> resizers = host.FindAll(e => HasClass(e, "wt-col-resizer"));
+        await Assert.That(resizers.Count).IsEqualTo(ProcessRow.DefaultColumns.Count);
+        await Assert.That(resizers).Contains(e => e.GetAttribute("aria-valuenow") is not null);
+        List<Element> heat = host.FindAll(e => HasClass(e, "wt-heat"));
+        await Assert.That(heat.Count).IsGreaterThan(0);
+    }
+
+    private static bool HasClass(Element element, string name) =>
+        (element.GetAttribute("class") ?? string.Empty).Contains(name, StringComparison.Ordinal);
+
+    private static AppRuntime CreateRuntime()
+    {
+        var store = new SnapshotStore();
+        var processSource = new SimpleProcessSource();
+        var sampler = new SamplingCoordinator(
+            new SamplingSources(processSource),
+            store,
+            TimeProvider.System,
+            new SamplingOptions { SourceBudgetMs = 500 });
+        var actions = new SimpleActionService();
+        return new AppRuntime
+        {
+            Snapshots = store,
+            Sampler = sampler,
+            Commands = new CommandDispatcher(actions),
+            Metadata = new ProcessMetadataService(new SimpleMetadataResolver()),
+            Hardware = new HardwareService(new SimpleHardwareSource()),
+            SettingsStore = new MemorySettingsStore(),
+            Actions = actions,
+            Privilege = new SimplePrivilegeBroker(),
+            Meters = new PerformanceMeters(),
+            SelfPid = 999_999,
+            IsElevated = false,
+        };
+    }
+
+    [Test]
+    public async Task ShellPage_renders_titlebar_tabs_statusbar_and_process_table()
     {
         ShadcnTheme.Register();
-        var host = new UiHost(new ShellPage(), 1240, 800);
+        AppRuntime runtime = CreateRuntime();
+        await runtime.Sampler.SampleOnceAsync();
+        await runtime.Sampler.SampleOnceAsync();
+        var page = new ShellPage
+        {
+            Runtime = runtime,
+            Settings = new AppSettings(),
+            AutoRefresh = false,
+        };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames();
+
+        string text = host.Root.RootElement.TextContent;
+        await Assert.That(text).Contains("WinTask").WithComparison(StringComparison.Ordinal);
+        await Assert.That(text).Contains("进程").WithComparison(StringComparison.Ordinal);
+        await Assert.That(text).Contains("性能").WithComparison(StringComparison.Ordinal);
+        await Assert.That(text).Contains("服务").WithComparison(StringComparison.Ordinal);
+        await Assert.That(text).Contains("0.2.0").WithComparison(StringComparison.Ordinal);
+        await Assert.That(text).Contains("标准权限").WithComparison(StringComparison.Ordinal);
+        await Assert.That(text).Contains("个进程").WithComparison(StringComparison.Ordinal);
 
         List<Element> items = host.FindAll(e => e.GetAttribute("part") == "item");
-        await Assert.That(items.Count).IsBetween(1, 40);
-        await Assert.That(host.Root.RootElement.TextContent).Contains("WinTask").WithComparison(StringComparison.Ordinal);
-        await Assert.That(host.Root.RootElement.TextContent).Contains("进程表").WithComparison(StringComparison.Ordinal);
+        await Assert.That(items.Count).IsBetween(1, 60);
+
+        AppModel model = page.Model!;
+        model.SetPage(AppPage.Performance);
+        host.RunFrames();
+        await Assert.That(host.Root.RootElement.TextContent).Contains("CPU").WithComparison(StringComparison.Ordinal);
+        await Assert.That(host.Root.RootElement.TextContent).Contains("内存").WithComparison(StringComparison.Ordinal);
+        await Assert.That(host.Root.RootElement.TextContent).Contains("硬件详情").WithComparison(StringComparison.Ordinal);
+
+        model.SetPage(AppPage.Services);
+        host.RunFrames();
+        await Assert.That(host.Root.RootElement.TextContent).Contains("0.2.0 开放").WithComparison(StringComparison.Ordinal);
+
+        model.SetPage(AppPage.History);
+        host.RunFrames();
+        await Assert.That(host.Root.RootElement.TextContent).Contains("0.3.0 开放").WithComparison(StringComparison.Ordinal);
+    }
+
+    [Test]
+    public async Task ShellPage_opens_palette_settings_detail_and_confirm_overlays()
+    {
+        ShadcnTheme.Register();
+        AppRuntime runtime = CreateRuntime();
+        await runtime.Sampler.SampleOnceAsync();
+        var page = new ShellPage { Runtime = runtime, Settings = new AppSettings(), AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames();
+        AppModel model = page.Model!;
+
+        model.OpenPalette();
+        host.RunFrames();
+        await Assert.That(host.Root.RootElement.TextContent).Contains("切换到进程").WithComparison(StringComparison.Ordinal);
+        await Assert.That(host.Root.RootElement.TextContent).Contains("运行新任务").WithComparison(StringComparison.Ordinal);
+        model.SetPaletteQuery("外观");
+        host.RunFrames();
+        await Assert.That(host.Root.RootElement.TextContent).Contains("设置：外观").WithComparison(StringComparison.Ordinal);
+        model.ClosePalette();
+        host.RunFrames();
+
+        model.OpenSettings("appearance");
+        host.RunFrames();
+        string settingsText = host.Root.RootElement.TextContent;
+        await Assert.That(settingsText).Contains("外观").WithComparison(StringComparison.Ordinal);
+        await Assert.That(settingsText).Contains("启动与后台").WithComparison(StringComparison.Ordinal);
+        await Assert.That(settingsText).Contains("组件").WithComparison(StringComparison.Ordinal);
+        await Assert.That(settingsText).Contains("权限").WithComparison(StringComparison.Ordinal);
+        await Assert.That(settingsText).Contains("关于").WithComparison(StringComparison.Ordinal);
+
+        model.SetSettingsCategory("about");
+        host.RunFrames();
+        await Assert.That(host.Root.RootElement.TextContent).Contains("复制脱敏诊断信息").WithComparison(StringComparison.Ordinal);
+        model.CloseSettings();
+        host.RunFrames();
+
+        ProcessRow first = model.Snapshot.Peek().Rows.First();
+        model.OpenDetail(first);
+        host.RunFrames();
+        await Assert.That(host.Root.RootElement.TextContent).Contains(first.Name).WithComparison(StringComparison.Ordinal);
+        await Assert.That(host.Root.RootElement.TextContent).Contains("资源").WithComparison(StringComparison.Ordinal);
+        await Assert.That(host.Root.RootElement.TextContent).Contains("身份").WithComparison(StringComparison.Ordinal);
+        model.CloseDetail();
+        host.RunFrames();
+
+        model.UpdateUi(s => s with { Search = string.Empty });
+        model.OpenNewTask();
+        host.RunFrames();
+        await Assert.That(host.Root.RootElement.TextContent).Contains("运行新任务").WithComparison(StringComparison.Ordinal);
+        model.CloseNewTask();
+        host.RunFrames();
+    }
+
+    [Test]
+    public async Task AppModel_selection_sorting_and_column_state_roundtrip()
+    {
+        AppRuntime runtime = CreateRuntime();
+        await runtime.Sampler.SampleOnceAsync();
+        var store = runtime.Snapshots;
+        using SnapshotLease lease = store.AcquireLatest()!;
+        _ = lease;
+        var model = new AppModel(runtime, new AppSettings()) { AutoSave = false };
+        model.RefreshFromSnapshot(force: true);
+        ProcessViewRow[] viewRows = ProcessViewLogic.BuildView(model.Snapshot.Peek().Rows, null, ProcessSort.Default, ProcessViewMode.List);
+
+        model.SelectAllVisible(viewRows);
+        await Assert.That(model.Ui.Peek().Selected.Count).IsEqualTo(model.Snapshot.Peek().Rows.Length);
+        model.ClearSelection();
+        await Assert.That(model.Ui.Peek().Selected).IsEmpty();
+
+        model.ToggleSort(ProcessColumnKey.Memory);
+        await Assert.That(model.Ui.Peek().Sort.Key).IsEqualTo(ProcessColumnKey.Memory);
+        await Assert.That(model.Ui.Peek().Sort.Descending).IsTrue();
+        model.ToggleSort(ProcessColumnKey.Memory);
+        await Assert.That(model.Ui.Peek().Sort.Descending).IsFalse();
+
+        model.ToggleColumn(ProcessColumnKey.Power);
+        await Assert.That(model.Ui.Peek().HiddenColumns).Contains(ProcessColumnKey.Power);
+        await Assert.That(model.VisibleColumns()).DoesNotContain(ProcessColumnKey.Power);
+        model.ToggleColumn(ProcessColumnKey.Power);
+        await Assert.That(model.VisibleColumns()).Contains(ProcessColumnKey.Power);
+        model.ToggleColumn(ProcessColumnKey.Name);
+        await Assert.That(model.VisibleColumns()).Contains(ProcessColumnKey.Name);
+
+        model.MoveColumn(ProcessColumnKey.Gpu, -1);
+        await Assert.That(model.Ui.Peek().ColumnOrder.IndexOf(ProcessColumnKey.Gpu)).IsLessThan(model.Ui.Peek().ColumnOrder.IndexOf(ProcessColumnKey.Network));
+        model.SetColumnWidth(ProcessColumnKey.Cpu, 999);
+        await Assert.That(model.Ui.Peek().ColumnWidths[ProcessColumnKey.Cpu]).IsEqualTo(180);
+        model.ResetColumns();
+        await Assert.That(model.Ui.Peek().ColumnWidths).IsEmpty();
+
+        model.SetInterval(5);
+        await Assert.That(model.Ui.Peek().IntervalSeconds).IsEqualTo(5);
+        await Assert.That(model.Settings.Refresh.ForegroundIntervalSeconds).IsEqualTo(5);
+        model.TogglePause();
+        await Assert.That(model.Ui.Peek().Paused).IsTrue();
+        model.TogglePause();
+        await Assert.That(model.Ui.Peek().Paused).IsFalse();
+    }
+
+    private sealed class SimpleProcessSource : IProcessSnapshotSource
+    {
+        private int _calls;
+
+        public ValueTask<Result<RawProcessBatch>> ReadAsync(CancellationToken cancellationToken = default)
+        {
+            _calls++;
+            var processes = new List<RawProcessSample>
+            {
+                new(new ProcessKey(100, 1000), 0, "notepad.exe", @"C:\Windows\notepad.exe", _calls * 10_000_000L, 4, 100, 8, 1, 64L * 1024 * 1024, 70L * 1024 * 1024, 80L * 1024 * 1024, _calls * 1000, 0, 0, 0, 0, 0, false, false, false, true),
+                new(new ProcessKey(200, 2000), 100, "dwm.exe", null, _calls * 5_000_000L, 8, 200, 13, 1, 32L * 1024 * 1024, 40L * 1024 * 1024, 50L * 1024 * 1024, 0, 0, 0, 0, 0, 0, true, false, false, true),
+                new(new ProcessKey(300, 3000), 0, "ping.exe", null, _calls * 1_000_000L, 2, 50, 8, 1, 4L * 1024 * 1024, 5L * 1024 * 1024, 6L * 1024 * 1024, 0, 0, 0, 0, 0, 0, false, false, false, false),
+            };
+            var cpu = new CpuSystemMetrics
+            {
+                LogicalProcessorCount = 4,
+                PhysicalCoreCount = 4,
+                TotalPercent = MetricValue<double>.Valid(12.5, MetricSource.NtSnapshot),
+            };
+            var memory = new MemorySystemMetrics
+            {
+                TotalBytes = MetricValue<long>.Valid(8L * 1024 * 1024 * 1024, MetricSource.Win32),
+                AvailableBytes = MetricValue<long>.Valid(5L * 1024 * 1024 * 1024, MetricSource.Win32),
+                UsedBytes = MetricValue<long>.Valid(3L * 1024 * 1024 * 1024, MetricSource.Win32),
+            };
+            return ValueTask.FromResult(Result<RawProcessBatch>.Success(new RawProcessBatch(processes.ToArray(), cpu, memory, 1_700_000_000_000 + _calls * 1000, _calls)));
+        }
+    }
+
+    private sealed class SimpleActionService : IProcessActionService
+    {
+        public ValueTask<CommandOutcome> ExecuteAsync(ProcessCommand command, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(CommandOutcome.Ok("done"));
+    }
+
+    private sealed class SimplePrivilegeBroker : IPrivilegeBroker
+    {
+        public ValueTask<Result<bool>> IsElevatedAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult(Result<bool>.Success(false));
+
+        public ValueTask<CommandOutcome> RunElevatedAsync(ElevatedCommandRequest request, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(CommandOutcome.Ok("elevated"));
+    }
+
+    private sealed class SimpleMetadataResolver : IProcessMetadataResolver
+    {
+        public ValueTask<Result<ProcessMetadata>> ResolveAsync(ProcessKey key, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(Result<ProcessMetadata>.Success(new ProcessMetadata(key, @"C:\Windows\notepad.exe", "notepad.exe", "User", "S-1-5-21-1", "Microsoft", "有效", false, true)));
+    }
+
+    private sealed class SimpleHardwareSource : IHardwareInfoSource
+    {
+        public ValueTask<Result<HardwareOverview>> ReadAsync(bool refresh, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(Result<HardwareOverview>.Success(new HardwareOverview
+            {
+                CollectedAtUnixMs = 1,
+                Cpu = new CpuHardwareInfo { Name = "Test CPU", Manufacturer = "Test", PhysicalCores = 4, LogicalProcessors = 8 },
+                Memory = new MemoryHardwareInfo { TotalBytes = 8L * 1024 * 1024 * 1024 },
+            }));
+    }
+
+    private sealed class MemorySettingsStore : ISettingsStore
+    {
+        private AppSettings _settings = new();
+
+        public AppSettings Load() => _settings;
+
+        public ValueTask<Result<AppSettings>> SaveAsync(AppSettings settings, CancellationToken cancellationToken = default)
+        {
+            _settings = settings;
+            return ValueTask.FromResult(Result<AppSettings>.Success(settings));
+        }
     }
 
     [Test]

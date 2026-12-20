@@ -1,0 +1,858 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Threading;
+using AwAUI.Platform;
+using AwAUI.Shadcn;
+using AwAUI.UI;
+using WinTask.Domain;
+using WinTask.Engine;
+using AppTheme = WinTask.Domain.AppTheme;
+
+namespace WinTask.UI;
+
+/// <summary>
+/// Modern WinTask shell: custom title bar, command entry, six tabs, status bar, pages and overlays.
+/// Created on the UI thread in OnMount so reactive states marshal background writes correctly.
+/// </summary>
+public sealed class ShellPage : Component
+{
+    private const double TitleBarHeight = 44;
+    private readonly State<int> _revision = new(0);
+    private readonly Ref<Element> _searchRef = new();
+    private readonly Ref<Element> _paletteRef = new();
+    private AppModel? _model;
+    private Timer? _timer;
+    private bool _subscribed;
+    private long _lastTitleClick;
+
+    public AppRuntime? Runtime { get; set; }
+
+    public AppSettings? Settings { get; set; }
+
+    public bool AutoRefresh { get; set; } = true;
+
+    public Action<AppModel>? OnModelCreated { get; set; }
+
+    public Action? ExitHandler { get; set; }
+
+    public AppModel? Model => _model;
+
+    protected override string GlobalStyleSheet => ShellStyles.Css;
+
+    protected override void OnMount()
+    {
+        base.OnMount();
+        if (_model is null && Runtime is not null && Settings is not null)
+        {
+            _model = new AppModel(Runtime, Settings.Normalize());
+            _model.CopyTextAsync = async text =>
+            {
+                await Platform.Clipboard.SetTextAsync(text).ConfigureAwait(false);
+            };
+            _model.OpenResourceMonitorAsync = async () =>
+            {
+                bool launched = await Platform.Launcher.LaunchUriAsync(new Uri("resmon.exe")).ConfigureAwait(false);
+                if (!launched)
+                {
+                    _model?.ShowToast("无法启动资源监视器", NoticeKind.Warning);
+                }
+            };
+            _model.RequestExit = ExitHandler ?? (() => HostWindow?.Close());
+            OnModelCreated?.Invoke(_model);
+            _model.RefreshFromSnapshot(force: true);
+            if (AutoRefresh)
+            {
+                _timer = new Timer(_ => _model?.RefreshFromSnapshot(), null, 150, 200);
+            }
+        }
+
+        if (!_subscribed && Root is { } root)
+        {
+            root.Input.PreviewKeyDown += OnPreviewKeyDown;
+            _subscribed = true;
+        }
+
+        _revision.Value++;
+    }
+
+    protected override void OnUnmount()
+    {
+        if (_subscribed && Root is { } root)
+        {
+            root.Input.PreviewKeyDown -= OnPreviewKeyDown;
+            _subscribed = false;
+        }
+
+        _timer?.Dispose();
+        _timer = null;
+        base.OnUnmount();
+    }
+
+    /// <summary>Refreshes the UI from the latest published snapshot (used by tests and timer).</summary>
+    public void RefreshNow() => _model?.RefreshFromSnapshot();
+
+    protected override Node Build()
+    {
+        _ = _revision.Value;
+        AppModel? model = _model;
+        if (model is null)
+        {
+            return new Div
+            {
+                Class = "wt-app",
+                Children = [new Div { Class = "wt-placeholder", Children = [new Text("正在启动 WinTask…") { Class = "wt-placeholder-title" }] }],
+            };
+        }
+
+        UiState ui = model.Ui.Value;
+        SnapshotView snapshot = model.Snapshot.Value;
+        AppSettings settings = model.Settings;
+
+        bool dark = ResolveDark(model, ui);
+        bool highContrast = settings.Appearance.HighContrast || Platform.Settings?.HighContrast == true;
+        UseEffect(() =>
+        {
+            if (Root is { } root)
+            {
+                ShadcnTheme.SetDark(root, dark);
+                ShadcnTheme.SetBaseColor(root, ShadcnBaseColor.Zinc);
+                ShadcnTheme.SetAccentColor(root, MapAccent(settings.Appearance.Accent));
+            }
+
+            return null;
+        }, ui.SettingsRevision, dark);
+
+        UseEffect(() =>
+        {
+            if (ui.PaletteOpen)
+            {
+                Root?.RequestAfterLayout(() => _paletteRef.Current?.Focus());
+            }
+
+            return null;
+        }, ui.PaletteOpen);
+
+        var app = new Div
+        {
+            Class = "wt-app",
+            Children =
+            [
+                BuildTitleBar(model),
+                BuildClassicMenuBar(model, ui),
+                BuildTabs(model, ui),
+                BuildContent(model, ui, snapshot),
+            ],
+        };
+        app.Attributes["data-wt-dark"] = dark ? "true" : null;
+        app.Attributes["data-wt-contrast"] = highContrast ? "high" : null;
+        if (settings.Appearance.ShowStatusBar)
+        {
+            app.Children.Add(BuildStatusBar(model, ui, snapshot));
+        }
+
+        Node andScope = BuildOverlays(model, ui, snapshot);
+        app.Children.Add(andScope);
+        return app;
+    }
+
+    private static bool ResolveDark(AppModel model, UiState ui)
+    {
+        _ = ui.SettingsRevision;
+        AppTheme theme = model.Settings.Appearance.Theme;
+        if (theme == AppTheme.Dark)
+        {
+            return true;
+        }
+
+        if (theme == AppTheme.Light)
+        {
+            return false;
+        }
+
+        return SystemPrefersDark;
+    }
+
+    private static bool SystemPrefersDark
+    {
+        get
+        {
+            try
+            {
+                return Application.Current?.Platform.Get<IAppearancePreference>()?.PrefersDark ?? false;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+    }
+
+    private static ShadcnAccentColor MapAccent(AccentColor accent) => accent switch
+    {
+        AccentColor.Blue => ShadcnAccentColor.Blue,
+        AccentColor.Indigo => ShadcnAccentColor.Violet,
+        AccentColor.Teal => ShadcnAccentColor.Green,
+        AccentColor.Rose => ShadcnAccentColor.Rose,
+        _ => ShadcnAccentColor.Default,
+    };
+
+    private Node BuildTitleBar(AppModel model)
+    {
+        var themeButton = UiKit.IconButton(
+            model.Settings.Appearance.Theme == AppTheme.Dark ? "☀" : "☾",
+            () => model.UpdateSettings(s => s.Appearance.Theme = s.Appearance.Theme == AppTheme.Dark ? AppTheme.Light : AppTheme.Dark),
+            "切换浅色 / 深色主题",
+            tooltip: "切换浅色 / 深色主题");
+
+        var settingsButton = UiKit.IconButton("⚙", () => model.OpenSettings(), "设置", tooltip: "设置 (Ctrl+,)");
+        var menuButton = UiKit.IconButton("⋯", model.ToggleAppMenu, "应用菜单", active: model.Ui.Peek().AppMenuOpen, tooltip: "应用菜单");
+
+        var cmdTrigger = new Div
+        {
+            Class = "wt-cmd-trigger",
+            Role = Role.Button,
+            TabIndex = 0,
+            AriaLabel = "打开命令面板",
+            Children =
+            [
+                new Span("⌕"),
+                new Text("搜索或运行命令…") { Class = "wt-cmd-placeholder" },
+                new Span("Ctrl K") { Class = "wt-kbd" },
+            ],
+        };
+        cmdTrigger.OnClick = e =>
+        {
+            e.StopPropagation();
+            model.OpenPalette();
+        };
+        cmdTrigger.Attributes["title"] = "搜索页面、操作、设置或进程 (Ctrl+K)";
+
+        var titleLeft = new Div
+        {
+            Class = "wt-title-left",
+            OnPointerDown = e =>
+            {
+                if (e.Button == PointerButtons.Left)
+                {
+                    HostWindow?.BeginDragMove();
+                }
+            },
+            Children =
+            [
+                new Div { Class = "wt-brand-logo", Children = [new Text("W")] },
+                new Text("WinTask") { Class = "wt-brand-name" },
+                new Span(model.Runtime.Version) { Class = "wt-version-pill" },
+            ],
+        };
+
+        var drag = new Div
+        {
+            Class = "wt-drag",
+            OnPointerDown = e =>
+            {
+                if (e.Button != PointerButtons.Left)
+                {
+                    return;
+                }
+
+                long now = Environment.TickCount64;
+                if (now - _lastTitleClick <= 400)
+                {
+                    _lastTitleClick = 0;
+                    HostWindow?.ToggleMaximize();
+                }
+                else
+                {
+                    _lastTitleClick = now;
+                    HostWindow?.BeginDragMove();
+                }
+            },
+        };
+
+        Div minimize = WindowButton("─", "最小化", () => HostWindow?.Minimize(), close: false);
+        Div maximize = WindowButton("□", "最大化或还原", () => HostWindow?.ToggleMaximize(), close: false);
+        Div close = WindowButton("✕", "关闭", () => HostWindow?.Close(), close: true);
+
+        return new Div
+        {
+            Class = "wt-titlebar",
+            Children =
+            [
+                titleLeft,
+                cmdTrigger,
+                drag,
+                new Div
+                {
+                    Class = "wt-title-right",
+                    Children =
+                    [
+                        themeButton,
+                        settingsButton,
+                        menuButton,
+                        new Div { Class = "wt-win-sep" },
+                        minimize,
+                        maximize,
+                        close,
+                    ],
+                },
+            ],
+        };
+    }
+
+    private static Div WindowButton(string glyph, string aria, Action onClick, bool close)
+    {
+        var button = new Div
+        {
+            Class = "wt-win-btn" + (close ? " close" : string.Empty),
+            Role = Role.Button,
+            TabIndex = 0,
+            AriaLabel = aria,
+            Children = [new Text(glyph)],
+        };
+        button.OnClick = e =>
+        {
+            e.StopPropagation();
+            onClick();
+        };
+        return button;
+    }
+
+    private static Node? BuildClassicMenuBar(AppModel model, UiState ui) => Overlays.BuildClassicMenuBar(model, ui);
+
+    private Node BuildTabs(AppModel model, UiState ui)
+    {
+        (AppPage Page, string Label, string? Planned)[] tabs =
+        [
+            (AppPage.Processes, "进程", null),
+            (AppPage.Performance, "性能", null),
+            (AppPage.Services, "服务", "0.2.0"),
+            (AppPage.Startup, "启动", "0.2.0"),
+            (AppPage.Connections, "连接", "0.2.0"),
+            (AppPage.History, "历史", "0.3.0"),
+        ];
+
+        var bar = new Div { Class = "wt-tabs", Role = Role.TabList, AriaLabel = "页面" };
+        foreach ((AppPage page, string label, string? planned) in tabs)
+        {
+            AppPage captured = page;
+            var tab = new Div
+            {
+                Class = "wt-tab" + (ui.Page == page ? " active" : string.Empty),
+                Role = Role.Tab,
+                TabIndex = 0,
+                AriaLabel = planned is null ? label : label + "（" + planned + " 开放）",
+                Children = [new Text(label)],
+            };
+            if (planned is not null)
+            {
+                tab.Children.Add(new Span(planned) { Class = "wt-tab-badge" });
+            }
+
+            tab.OnClick = e =>
+            {
+                e.StopPropagation();
+                model.SetPage(captured);
+            };
+            bar.Children.Add(tab);
+        }
+
+        bar.Children.Add(new Div
+        {
+            Class = "wt-sampling",
+            Children =
+            [
+                new Span { Class = "wt-pulse-dot" + (ui.Paused ? " paused" : string.Empty) },
+                new Text(ui.Paused ? "已暂停 · 保留最后快照" : string.Create(CultureInfo.InvariantCulture, $"实时采样 · {ui.IntervalSeconds} 秒")),
+            ],
+        });
+        return bar;
+    }
+
+    private Node BuildContent(AppModel model, UiState ui, SnapshotView snapshot)
+    {
+        var content = new Div { Class = "wt-content" };
+        switch (ui.Page)
+        {
+            case AppPage.Processes:
+                content.Children.Add(new ProcessPage { Model = model, SearchRef = _searchRef });
+                break;
+            case AppPage.Performance:
+                content.Children.Add(new PerformancePage { Model = model });
+                break;
+            default:
+                content.Children.Add(BuildPlaceholder(ui.Page));
+                break;
+        }
+
+        Node? detail = ProcessPage.BuildDetailSheet(model, ui, snapshot);
+        if (detail is not null)
+        {
+            content.Children.Add(detail);
+        }
+
+        Node? hardware = PerformancePage.BuildHardwareSheet(model, ui, model.Hardware.Peek(), model.HardwareLoading.Peek());
+        if (hardware is not null)
+        {
+            content.Children.Add(hardware);
+        }
+
+        return content;
+    }
+
+    private static Node BuildPlaceholder(AppPage page)
+    {
+        (string Title, string Planned, string Description) info = page switch
+        {
+            AppPage.Services => ("服务", "0.2.0", "服务页将在 0.2.0 开放：SCM 服务枚举、启动/停止/重启/暂停/恢复、启动类型、依赖与转到进程。"),
+            AppPage.Startup => ("启动", "0.2.0", "启动项页将在 0.2.0 开放：注册表 Run、启动文件夹、应用包启动任务与计划任务，支持启用/禁用与位置筛选。"),
+            AppPage.Connections => ("连接", "0.2.0", "连接页将在 0.2.0 开放：TCP/UDP 端点枚举、进程归属、按应用分组与断开 IPv4 TCP 连接。"),
+            _ => ("历史", "0.3.0", "历史页将在 0.3.0 开放：SQLite WAL 本地历史（默认 7 天，可扩展 30 天）、KPI/趋势/Top 进程与本地诊断。"),
+        };
+
+        return new Div
+        {
+            Class = "wt-page",
+            Children =
+            [
+                new Div
+                {
+                    Class = "wt-placeholder",
+                    Children =
+                    [
+                        new Text(info.Title) { Class = "wt-placeholder-title" },
+                        new Span(info.Planned + " 开放") { Class = "wt-placeholder-badge" },
+                        new Text(info.Description) { Class = "wt-notice-box" },
+                        new Text("0.1.0 正式构建只启用进程与性能页；占位页不显示假数据、不提供禁用按钮，可键盘访问并可被屏幕阅读器读出。"),
+                    ],
+                },
+            ],
+        };
+    }
+
+    private static Node BuildStatusBar(AppModel model, UiState ui, SnapshotView snapshot)
+    {
+        var left = new Div { Class = "wt-status-group" };
+        left.Children.Add(new Span { Class = "wt-live-dot" + (ui.Paused ? " paused" : string.Empty) });
+        left.Children.Add(new Text(ui.Paused ? "已暂停" : "实时"));
+
+        string updated = snapshot.TimestampUnixMs > 0
+            ? DateTimeOffset.FromUnixTimeMilliseconds(snapshot.TimestampUnixMs).ToLocalTime().ToString("HH:mm:ss", CultureInfo.CurrentCulture)
+            : "--:--:--";
+        left.Children.Add(new Div { Class = "wt-status-sep wt-status-extra" });
+        left.Children.Add(new Text("最后更新 " + updated) { Class = "wt-status-extra" });
+        left.Children.Add(new Div { Class = "wt-status-sep" });
+        left.Children.Add(new Div
+        {
+            Class = "wt-status-badge",
+            Children = [new Text(model.Runtime.IsElevated ? "管理员" : "标准权限")],
+        });
+
+        int unhealthy = 0;
+        for (int i = 0; i < snapshot.Health.Count; i++)
+        {
+            SourceHealth health = snapshot.Health[i];
+            if (health.State != SourceState.Healthy)
+            {
+                unhealthy++;
+                left.Children.Add(new Div
+                {
+                    Class = "wt-status-badge wt-status-extra",
+                    Children = [new Text(HealthLabel(health.SourceName) + (health.State == SourceState.Unavailable ? " 不可用" : " 降级"))],
+                });
+            }
+        }
+
+        if (snapshot.Health.Count > 0 && unhealthy == 0)
+        {
+            left.Children.Add(new Div
+            {
+                Class = "wt-status-badge wt-status-extra",
+                Children = [new Text("数据源正常")],
+            });
+        }
+
+        var right = new Div { Class = "wt-status-group" };
+        switch (ui.Page)
+        {
+            case AppPage.Processes:
+                right.Children.Add(new Text(string.Create(CultureInfo.InvariantCulture, $"{snapshot.Rows.Length} 个进程")
+                    + (ui.Selected.Count > 0 ? string.Create(CultureInfo.InvariantCulture, $" · 已选 {ui.Selected.Count}") : string.Empty)));
+                break;
+            case AppPage.Performance:
+                right.Children.Add(UiKit.Button("打开资源监视器", model.OpenResourceMonitor, "ghost small"));
+                break;
+            default:
+                right.Children.Add(new Text("0.2.0/0.3.0 开放"));
+                break;
+        }
+
+        return new Div
+        {
+            Class = "wt-statusbar",
+            Children = [left, right],
+        };
+    }
+
+    private static string HealthLabel(string sourceName) => sourceName switch
+    {
+        SourceNames.NtSnapshot => "NT 快照",
+        SourceNames.Gpu => "GPU",
+        SourceNames.EtwNetwork => "ETW",
+        SourceNames.Disk => "磁盘",
+        SourceNames.Network => "网络",
+        SourceNames.Battery => "电池",
+        _ => sourceName,
+    };
+
+    private Node BuildOverlays(AppModel model, UiState ui, SnapshotView snapshot)
+    {
+        var layer = new Div { Class = "wt-overlay-layer" };
+        bool menuOpen = ui.ContextMenu is not null || ui.AppMenuOpen || ui.ClassicMenu is not null;
+        if (menuOpen)
+        {
+            var backdrop = new Div
+            {
+                Style = "position:absolute;inset:0;z-index:60;background:transparent;",
+                OnPointerDown = e =>
+                {
+                    e.StopPropagation();
+                    model.CloseMenus();
+                },
+            };
+            layer.Children.Add(backdrop);
+        }
+
+        if (ui.AppMenuOpen)
+        {
+            layer.Children.Add(Overlays.BuildAppMenu(model));
+        }
+
+        if (ui.ContextMenu is { } contextMenu)
+        {
+            layer.Children.Add(Overlays.BuildContextMenu(model, contextMenu));
+        }
+
+        if (ui.PaletteOpen)
+        {
+            layer.Children.Add(Overlays.BuildPalette(model, ui, snapshot, _paletteRef));
+        }
+
+        if (ui.SettingsOpen)
+        {
+            layer.Children.Add(Overlays.BuildSettings(model, ui));
+        }
+
+        if (ui.ShortcutsOpen)
+        {
+            layer.Children.Add(Overlays.BuildShortcuts(model));
+        }
+
+        if (ui.NewTaskOpen)
+        {
+            layer.Children.Add(Overlays.BuildNewTask(model, ui));
+        }
+
+        if (ui.Confirm is { } confirm)
+        {
+            layer.Children.Add(Overlays.BuildConfirm(model, confirm));
+        }
+
+        Node? toast = Overlays.BuildToast(ui.Toast);
+        if (toast is not null)
+        {
+            layer.Children.Add(toast);
+        }
+
+        return layer;
+    }
+
+    // ---- keyboard shortcuts ----
+
+    private void OnPreviewKeyDown(KeyEvent e)
+    {
+        AppModel? model = _model;
+        if (model is null)
+        {
+            return;
+        }
+
+        UiState ui = model.Ui.Peek();
+        bool ctrl = (e.Modifiers & KeyModifiers.Control) != 0;
+        bool alt = (e.Modifiers & KeyModifiers.Alt) != 0;
+        bool shift = (e.Modifiers & KeyModifiers.Shift) != 0;
+        bool editing = e.Target is InputElement;
+
+        if (e.Key == "Escape")
+        {
+            HandleEscape(model, ui);
+            e.PreventDefault();
+            e.StopPropagation();
+            return;
+        }
+
+        if (ui.PaletteOpen || ui.SettingsOpen || ui.ShortcutsOpen || ui.NewTaskOpen || ui.Confirm is not null)
+        {
+            return;
+        }
+
+        if (editing)
+        {
+            if (!ctrl)
+            {
+                return;
+            }
+
+            if (e.Key is "a" or "A" or "c" or "C" or "v" or "V" or "x" or "X" or "z" or "Z")
+            {
+                return;
+            }
+        }
+
+        if (ctrl && string.Equals(e.Key, "k", StringComparison.OrdinalIgnoreCase))
+        {
+            e.PreventDefault();
+            model.OpenPalette();
+            return;
+        }
+
+        if (ctrl && e.Key == ",")
+        {
+            e.PreventDefault();
+            model.OpenSettings();
+            return;
+        }
+
+        if (ctrl && e.Key == "/")
+        {
+            e.PreventDefault();
+            model.OpenShortcuts();
+            return;
+        }
+
+        if (ctrl && e.Key is "1" or "2" or "3" or "4" or "5" or "6")
+        {
+            e.PreventDefault();
+            int pageIndex = e.Key[0] - '1';
+            if (pageIndex >= 0 && pageIndex < 6)
+            {
+                model.SetPage((AppPage)pageIndex);
+            }
+
+            return;
+        }
+
+        if (ctrl && e.Key == "Tab")
+        {
+            e.PreventDefault();
+            int pageIndex = (int)ui.Page + (shift ? -1 : 1);
+            pageIndex = (pageIndex % 6 + 6) % 6;
+            model.SetPage((AppPage)pageIndex);
+            return;
+        }
+
+        if (e.Key == "F5")
+        {
+            e.PreventDefault();
+            model.ForceRefresh();
+            return;
+        }
+
+        if (alt && e.Key is "f" or "F" or "o" or "O" or "v" or "V" or "h" or "H")
+        {
+            e.PreventDefault();
+            model.ToggleAppMenu();
+            return;
+        }
+
+        if (ctrl && string.Equals(e.Key, "f", StringComparison.OrdinalIgnoreCase))
+        {
+            e.PreventDefault();
+            if (ui.Page != AppPage.Processes)
+            {
+                model.SetPage(AppPage.Processes);
+            }
+
+            Root?.RequestAfterLayout(() => _searchRef.Current?.Focus());
+            return;
+        }
+
+        if (ui.Page != AppPage.Processes)
+        {
+            return;
+        }
+
+        if (ctrl && string.Equals(e.Key, "a", StringComparison.OrdinalIgnoreCase))
+        {
+            e.PreventDefault();
+            model.SelectAllVisible(ComputeViewRows(model));
+            return;
+        }
+
+        if (ctrl && string.Equals(e.Key, "c", StringComparison.OrdinalIgnoreCase))
+        {
+            if (ui.Selected.Count > 0)
+            {
+                e.PreventDefault();
+                _ = model.CopySelectedAsync(ComputeViewRows(model));
+            }
+
+            return;
+        }
+
+        if ((e.Key == "Delete" || (alt && string.Equals(e.Key, "e", StringComparison.OrdinalIgnoreCase))) && ui.Selected.Count > 0)
+        {
+            e.PreventDefault();
+            _ = model.RequestBatchCommandAsync(ProcessCommandKind.EndProcess, SelectedRows(model, ui.Selected));
+            return;
+        }
+
+        if (e.Key == "Enter" && ui.Selected.Count == 1 && ui.ContextMenu is null && ui.AppMenuOpen is false)
+        {
+            ProcessRow? row = FindSingleSelected(model, ui.Selected);
+            if (row is not null)
+            {
+                e.PreventDefault();
+                model.OpenDetail(row);
+            }
+
+            return;
+        }
+
+        if ((e.Key == " " || e.Key == "Space") && ui.Selected.Count == 0)
+        {
+            e.PreventDefault();
+            model.TogglePause();
+            return;
+        }
+
+        if (e.Key is "ArrowDown" or "ArrowUp" or "PageDown" or "PageUp" or "Home" or "End")
+        {
+            e.PreventDefault();
+            MoveSelection(model, ui, e.Key);
+        }
+    }
+
+    private void HandleEscape(AppModel model, UiState ui)
+    {
+        if (ui.Confirm is not null)
+        {
+            model.CancelConfirm();
+        }
+        else if (ui.PaletteOpen)
+        {
+            model.ClosePalette();
+        }
+        else if (ui.SettingsOpen)
+        {
+            model.CloseSettings();
+        }
+        else if (ui.ShortcutsOpen)
+        {
+            model.CloseShortcuts();
+        }
+        else if (ui.NewTaskOpen)
+        {
+            model.CloseNewTask();
+        }
+        else if (ui.ContextMenu is not null || ui.AppMenuOpen || ui.ClassicMenu is not null)
+        {
+            model.CloseMenus();
+        }
+        else if (ui.DetailOpen)
+        {
+            model.CloseDetail();
+        }
+        else if (ui.HardwareSheetOpen)
+        {
+            model.CloseHardwareSheet();
+        }
+        else if (!string.IsNullOrEmpty(ui.Search))
+        {
+            model.SetSearch(string.Empty);
+        }
+        else if (ui.Selected.Count > 0)
+        {
+            model.ClearSelection();
+        }
+    }
+
+    private static ProcessViewRow[] ComputeViewRows(AppModel model)
+    {
+        SnapshotView snapshot = model.Snapshot.Peek();
+        UiState ui = model.Ui.Peek();
+        return ProcessViewLogic.BuildView(snapshot.Rows, ui.Search, ui.Sort, ui.ViewMode, ui.CollapsedGroups, ui.CollapsedProcesses);
+    }
+
+    private static List<ProcessRow> SelectedRows(AppModel model, HashSet<ProcessKey> selected)
+    {
+        ProcessRow[] rows = model.Snapshot.Peek().Rows;
+        var result = new List<ProcessRow>(selected.Count);
+        for (int i = 0; i < rows.Length; i++)
+        {
+            if (selected.Contains(rows[i].Key))
+            {
+                result.Add(rows[i]);
+            }
+        }
+
+        return result;
+    }
+
+    private static ProcessRow? FindSingleSelected(AppModel model, HashSet<ProcessKey> selected)
+    {
+        ProcessRow[] rows = model.Snapshot.Peek().Rows;
+        for (int i = 0; i < rows.Length; i++)
+        {
+            if (selected.Contains(rows[i].Key))
+            {
+                return rows[i];
+            }
+        }
+
+        return null;
+    }
+
+    private static void MoveSelection(AppModel model, UiState ui, string key)
+    {
+        ProcessViewRow[] viewRows = ProcessViewLogic.BuildView(model.Snapshot.Peek().Rows, ui.Search, ui.Sort, ui.ViewMode, ui.CollapsedGroups, ui.CollapsedProcesses);
+        var rows = new List<ProcessViewRow>(viewRows.Length);
+        for (int i = 0; i < viewRows.Length; i++)
+        {
+            if (!viewRows[i].IsGroup)
+            {
+                rows.Add(viewRows[i]);
+            }
+        }
+
+        if (rows.Count == 0)
+        {
+            return;
+        }
+
+        int current = -1;
+        for (int i = 0; i < rows.Count; i++)
+        {
+            if (ui.Selected.Contains(rows[i].Key))
+            {
+                current = i;
+                break;
+            }
+        }
+
+        int next = key switch
+        {
+            "Home" => 0,
+            "End" => rows.Count - 1,
+            "ArrowDown" => current < 0 ? 0 : Math.Min(rows.Count - 1, current + 1),
+            "ArrowUp" => current <= 0 ? 0 : current - 1,
+            "PageDown" => current < 0 ? 0 : Math.Min(rows.Count - 1, current + 10),
+            "PageUp" => current <= 0 ? 0 : Math.Max(0, current - 10),
+            _ => current,
+        };
+
+        var selected = new HashSet<ProcessKey> { rows[next].Key };
+        ProcessKey anchor = rows[next].Key;
+        model.UpdateUi(s => s with { Selected = selected, Anchor = anchor });
+    }
+}

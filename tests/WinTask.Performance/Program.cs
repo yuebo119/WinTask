@@ -79,7 +79,12 @@ internal static class Program
         var pipeline = new RenderPipeline(new TestTextEngine());
         pipeline.SetViewport(new Size(1240, 800), 1f);
         var root = new UIRoot { Pipeline = pipeline };
-        var table = new ProcessTable { Rows = data };
+        var table = new ProcessTable
+        {
+            Rows = ProcessViewLogic.BuildView(data, null, ProcessSort.Default, ProcessViewMode.List),
+            Columns = ProcessRow.DefaultColumns,
+            Selected = new HashSet<ProcessKey>(),
+        };
         var sw = new Stopwatch();
 
         sw.Restart();

@@ -85,3 +85,44 @@ public interface ISettingsStore
 
     ValueTask<Result<AppSettings>> SaveAsync(AppSettings settings, CancellationToken cancellationToken = default);
 }
+
+public enum TaskManagerReplacementStatus
+{
+    Disabled = 0,
+    Enabled = 1,
+    Conflict = 2,
+    Error = 3,
+}
+
+/// <summary>Opt-in IFEO task manager replacement status and privileged enable/disable operations.</summary>
+public interface ITaskManagerReplacementService
+{
+    bool IsSafeMode();
+
+    TaskManagerReplacementStatus GetStatus();
+
+    ValueTask<CommandOutcome> EnableAsync(CancellationToken cancellationToken = default);
+
+    ValueTask<CommandOutcome> DisableAsync(CancellationToken cancellationToken = default);
+}
+
+/// <summary>HKCU Run login startup toggle.</summary>
+public interface IAutostartService
+{
+    bool IsEnabled();
+
+    ValueTask<Result<bool>> SetEnabledAsync(bool enabled, CancellationToken cancellationToken = default);
+}
+
+public sealed record UpdateCheckResult(
+    bool Supported,
+    bool HasUpdate,
+    string? NewVersion = null,
+    string? Message = null,
+    string? PackagePath = null);
+
+/// <summary>Manual update check (HTTPS + ECDSA manifest + Authenticode). Never called automatically.</summary>
+public interface IUpdateCoordinator
+{
+    ValueTask<UpdateCheckResult> CheckForUpdatesAsync(string currentVersion, CancellationToken cancellationToken = default);
+}

@@ -1,0 +1,185 @@
+using System;
+using System.Collections.Generic;
+using WinTask.Domain;
+
+namespace WinTask.UI;
+
+/// <summary>Fixed 60-sample ring of nullable values; gaps stay gaps (never interpolated).</summary>
+public sealed class NullableRing
+{
+    private readonly double?[] _values;
+    private int _next;
+    private int _count;
+
+    public NullableRing(int capacity = PerformanceHistory.Capacity)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(capacity, 1);
+        _values = new double?[capacity];
+    }
+
+    public int Capacity => _values.Length;
+
+    public int Count => _count;
+
+    public void Reset()
+    {
+        Array.Clear(_values);
+        _next = 0;
+        _count = 0;
+    }
+
+    public void Add(double? value)
+    {
+        _values[_next] = value;
+        _next = (_next + 1) % _values.Length;
+        if (_count < _values.Length)
+        {
+            _count++;
+        }
+    }
+
+    public double? Latest => _count == 0 ? null : _values[(_next - 1 + _values.Length) % _values.Length];
+
+    public double? Max
+    {
+        get
+        {
+            double? max = null;
+            for (int i = 0; i < _count; i++)
+            {
+                double? v = Get(i);
+                if (v is not null && (max is null || v.Value > max.Value))
+                {
+                    max = v;
+                }
+            }
+
+            return max;
+        }
+    }
+
+    /// <summary>Returns the samples oldest → newest, padded on the left with nulls to the ring capacity.</summary>
+    public double?[] ToOrderedArray()
+    {
+        var result = new double?[_values.Length];
+        int start = (_next - _count + _values.Length) % _values.Length;
+        for (int i = 0; i < _count; i++)
+        {
+            result[result.Length - _count + i] = _values[(start + i) % _values.Length];
+        }
+
+        return result;
+    }
+
+    private double? Get(int chronologicalIndex)
+    {
+        int start = (_next - _count + _values.Length) % _values.Length;
+        return _values[(start + chronologicalIndex) % _values.Length];
+    }
+}
+
+/// <summary>Performance page chart series accumulated one sample per snapshot (60 s window at 1 s).</summary>
+public sealed class PerformanceHistory
+{
+    public const int Capacity = 60;
+
+    private readonly NullableRing _cpu = new();
+    private readonly NullableRing _memory = new();
+    private readonly Dictionary<int, NullableRing> _disks = new();
+    private readonly Dictionary<int, NullableRing> _gpu = new();
+    private readonly Dictionary<string, (NullableRing Send, NullableRing Receive)> _network = new(StringComparer.Ordinal);
+    private readonly NullableRing _batteryCharge = new();
+    private readonly NullableRing _batteryPower = new();
+
+    public IReadOnlyList<double?> Cpu => _cpu.ToOrderedArray();
+
+    public IReadOnlyList<double?> Memory => _memory.ToOrderedArray();
+
+    public IReadOnlyList<double?> BatteryCharge => _batteryCharge.ToOrderedArray();
+
+    public IReadOnlyList<double?> BatteryPower => _batteryPower.ToOrderedArray();
+
+    public IReadOnlyList<double?> Disk(int index) => GetOrCreate(_disks, index).ToOrderedArray();
+
+    public IReadOnlyList<double?> Gpu(int index) => GetOrCreate(_gpu, index).ToOrderedArray();
+
+    public IReadOnlyList<double?> NetworkSend(string adapterKey) => GetNetwork(adapterKey).Send.ToOrderedArray();
+
+    public IReadOnlyList<double?> NetworkReceive(string adapterKey) => GetNetwork(adapterKey).Receive.ToOrderedArray();
+
+    public void Append(SystemMetrics? system)
+    {
+        if (system is null)
+        {
+            _cpu.Add(null);
+            _memory.Add(null);
+            _batteryCharge.Add(null);
+            _batteryPower.Add(null);
+            return;
+        }
+
+        _cpu.Add(system.Cpu.TotalPercent.HasValue ? system.Cpu.TotalPercent.Value : null);
+        _memory.Add(system.Memory.UsedPercent);
+
+        for (int i = 0; i < system.Disks.Count; i++)
+        {
+            NullableRing ring = GetOrCreate(_disks, i);
+            DiskDeviceMetrics disk = system.Disks[i];
+            ring.Add(disk.ActivityPercent.HasValue ? disk.ActivityPercent.Value : null);
+        }
+
+        for (int i = 0; i < system.Gpus.Count; i++)
+        {
+            NullableRing ring = GetOrCreate(_gpu, i);
+            GpuAdapterMetrics gpu = system.Gpus[i];
+            ring.Add(gpu.UtilizationPercent.HasValue ? gpu.UtilizationPercent.Value : null);
+        }
+
+        var seenAdapters = new HashSet<string>(StringComparer.Ordinal);
+        for (int i = 0; i < system.NetworkAdapters.Count; i++)
+        {
+            NetworkAdapterMetrics adapter = system.NetworkAdapters[i];
+            string key = string.IsNullOrEmpty(adapter.Name) ? i.ToString(System.Globalization.CultureInfo.InvariantCulture) : adapter.Name;
+            seenAdapters.Add(key);
+            (NullableRing send, NullableRing receive) = GetNetwork(key);
+            send.Add(adapter.SendMbps.HasValue ? adapter.SendMbps.Value : null);
+            receive.Add(adapter.ReceiveMbps.HasValue ? adapter.ReceiveMbps.Value : null);
+        }
+
+        foreach (string key in _network.Keys)
+        {
+            if (!seenAdapters.Contains(key))
+            {
+                (NullableRing send, NullableRing receive) = _network[key];
+                send.Add(null);
+                receive.Add(null);
+            }
+        }
+
+        BatteryMetrics battery = system.Battery;
+        _batteryCharge.Add(battery.ChargePercent.HasValue ? battery.ChargePercent.Value : null);
+        _batteryPower.Add(battery.DischargePowerWatts.HasValue ? battery.DischargePowerWatts.Value : null);
+    }
+
+    private static NullableRing GetOrCreate(Dictionary<int, NullableRing> map, int index)
+    {
+        if (!map.TryGetValue(index, out NullableRing? ring))
+        {
+            ring = new NullableRing();
+            map.Add(index, ring);
+        }
+
+        return ring;
+    }
+
+    private (NullableRing Send, NullableRing Receive) GetNetwork(string adapterKey)
+    {
+        if (!_network.TryGetValue(adapterKey, out (NullableRing Send, NullableRing Receive) rings))
+        {
+            rings = (new NullableRing(), new NullableRing());
+            _network.Add(adapterKey, rings);
+        }
+
+        return rings;
+    }
+}

@@ -1,4 +1,6 @@
+using System;
 using System.IO;
+using System.Threading;
 using AwAUI;
 using AwAUI.Desktop;
 using AwAUI.Graphics;
@@ -6,39 +8,395 @@ using AwAUI.Imaging;
 using AwAUI.Platform;
 using AwAUI.Shadcn;
 using AwAUI.UI;
+using WinTask.Domain;
+using WinTask.Engine;
+using WinTask.Storage;
 using WinTask.UI;
+using WinTask.Windows;
 
 namespace WinTask.Desktop;
 
 public static class Program
 {
-    public static int Main(string[] args) =>
-        AwAppBuilder.Create()
-            .UseShadcnTheme()
-            .Run<WinTaskApp>(args);
+    [STAThread]
+    public static int Main(string[] args)
+    {
+        if (SubModes.TryRun(args, out int exitCode))
+        {
+            return exitCode;
+        }
+
+        if (SubModes.TryHandleLauncher(args, out exitCode))
+        {
+            return exitCode;
+        }
+
+        using WinTask.Windows.SingleInstanceGuard guard = WinTask.Windows.SingleInstanceGuard.Acquire();
+        if (!guard.IsPrimary)
+        {
+            WinTask.Windows.SingleInstanceGuard.ActivateExistingWindow("WinTask");
+            return 0;
+        }
+
+        bool startMinimized = Array.Exists(args, a => string.Equals(a, "--background", StringComparison.OrdinalIgnoreCase));
+        return RunGui(args, startMinimized);
+    }
+
+    private static int RunGui(string[] args, bool startMinimized)
+    {
+        StoragePaths.EnsureRootDirectory();
+        LocalDataSecurity.EnsureUserOnlyDirectory(StoragePaths.RootDirectory);
+        LocalDataSecurity.EnsureUserOnlyDirectory(StoragePaths.LogsDirectory);
+
+        var log = new RollingLog();
+        var settingsStore = new SettingsStore();
+        AppSettings settings = settingsStore.Load();
+        if (settingsStore.LastLoadUsedCorruptFallback)
+        {
+            log.Warning("settings", "settings.json 损坏或版本不兼容，已回退默认值", WinTaskErrorCodes.SettingsCorrupt);
+        }
+
+        log.Info("app", "WinTask 启动");
+
+        var windows = new WindowsPlatformServices();
+        TimeProvider timeProvider = TimeProvider.System;
+        var store = new SnapshotStore();
+        var meters = new PerformanceMeters();
+        var metadata = new ProcessMetadataService(windows.MetadataResolver);
+        var sampler = new SamplingCoordinator(
+            new SamplingSources(
+                windows.SnapshotSource,
+                windows.GpuSource,
+                windows.DiskSource,
+                windows.NetworkSource,
+                windows.EtwNetworkSource,
+                windows.BatterySource),
+            store,
+            timeProvider,
+            new SamplingOptions
+            {
+                ForegroundIntervalSeconds = settings.Refresh.ForegroundIntervalSeconds,
+                BackgroundIntervalSeconds = settings.Startup.BackgroundIntervalSeconds,
+                SourceBudgetMs = 2000,
+            },
+            meters: meters,
+            metadata: metadata);
+        var audit = new LoggingAuditSink(log);
+        var dispatcher = new CommandDispatcher(windows.ActionService, windows.PrivilegeBroker, audit, timeProvider);
+        var hardware = new HardwareService(windows.HardwareInfoSource);
+
+        using var cts = new CancellationTokenSource();
+        var runtime = new AppRuntime
+        {
+            Snapshots = store,
+            Sampler = sampler,
+            Commands = dispatcher,
+            Metadata = metadata,
+            Hardware = hardware,
+            SettingsStore = settingsStore,
+            Actions = windows.ActionService,
+            Privilege = windows.PrivilegeBroker,
+            Meters = meters,
+            TaskManagerReplacement = new WindowsTaskManagerReplacementService(),
+            Autostart = new WindowsAutostartService(),
+            Updates = new WindowsUpdateCoordinator(),
+            TimeProvider = timeProvider,
+            SelfPid = (uint)Environment.ProcessId,
+            IsElevated = windows.IsElevated,
+            StoppingToken = cts.Token,
+        };
+
+        var samplerThread = new Thread(() =>
+        {
+            try
+            {
+                sampler.RunAsync(cts.Token).GetAwaiter().GetResult();
+            }
+            catch (OperationCanceledException)
+            {
+                // Normal shutdown.
+            }
+            catch (Exception ex)
+            {
+                log.Error("sampler", ex.GetType().Name);
+            }
+        })
+        {
+            IsBackground = true,
+            Name = "WinTask-Sampler",
+            Priority = ThreadPriority.BelowNormal,
+        };
+        samplerThread.Start();
+
+        WinTaskApp.Bootstrap = new DesktopBootstrap(runtime, settings, settingsStore, log, windows)
+        {
+            StartMinimized = startMinimized,
+        };
+
+        try
+        {
+            return AwAppBuilder.Create()
+                .UseShadcnTheme()
+                .Run<WinTaskApp>(args);
+        }
+        finally
+        {
+            cts.Cancel();
+            sampler.Dispose();
+            windows.Dispose();
+            log.Info("app", "WinTask 退出");
+        }
+    }
 }
 
 public sealed class WinTaskApp : Application
 {
-    private static Bitmap? s_icon;
+    private Window? _mainWindow;
+    private TrayIcon? _tray;
+    private GlobalHotKeyRegistration? _hotkey;
+    private Bitmap? _icon;
+    private Bitmap? _trayBitmap;
+    private bool _forceExit;
 
-    protected override Node? CreateMainView() => new ShellPage();
+    public static DesktopBootstrap? Bootstrap { get; set; }
+
+    protected override Node? CreateMainView()
+    {
+        DesktopBootstrap bootstrap = Bootstrap ?? throw new InvalidOperationException("WinTask bootstrap is not initialized.");
+        return new ShellPage
+        {
+            Runtime = bootstrap.Runtime,
+            Settings = bootstrap.Settings,
+            AutoRefresh = true,
+            OnModelCreated = bootstrap.OnModelCreated,
+            ExitHandler = () =>
+            {
+                _forceExit = true;
+                _mainWindow?.Close();
+            },
+        };
+    }
 
     protected override void ConfigureMainWindow(WindowOptions options)
     {
-        s_icon ??= LoadIcon();
+        DesktopBootstrap bootstrap = Bootstrap ?? throw new InvalidOperationException("WinTask bootstrap is not initialized.");
+        _icon ??= LoadBitmap("WinTask.Desktop.wintask-icon.png");
+        double width = bootstrap.Settings.Window.Width is >= 960 and <= 8192 ? bootstrap.Settings.Window.Width.Value : 1240;
+        double height = bootstrap.Settings.Window.Height is >= 600 and <= 8192 ? bootstrap.Settings.Window.Height.Value : 800;
         options.Title = "WinTask";
-        options.Size = new Size(1240, 800);
+        options.Size = new Size((float)width, (float)height);
         options.MinWidth = 960;
         options.MinHeight = 600;
         options.Backdrop = WindowBackdrop.Mica;
         options.Decorations = WindowDecorations.None;
-        options.Icon = s_icon;
+        options.Icon = _icon;
+        options.Topmost = bootstrap.Settings.Startup.AlwaysOnTop;
+        if (bootstrap.Settings.Window.Left is { } left && bootstrap.Settings.Window.Top is { } top)
+        {
+            options.Position = new Point((float)left, (float)top);
+        }
+
+        if (bootstrap.Settings.Window.Maximized)
+        {
+            options.State = WindowState.Maximized;
+        }
+        else if (bootstrap.StartMinimized)
+        {
+            options.State = WindowState.Minimized;
+        }
     }
 
-    private static Bitmap? LoadIcon()
+    public override void OnFrameworkInitializationCompleted()
     {
-        using Stream? stream = typeof(WinTaskApp).Assembly.GetManifestResourceStream("WinTask.Desktop.wintask-icon.png");
+        base.OnFrameworkInitializationCompleted();
+        DesktopBootstrap bootstrap = Bootstrap ?? throw new InvalidOperationException("WinTask bootstrap is not initialized.");
+        if (Lifetime is DesktopApplicationLifetime desktop && desktop.MainWindow is { } window)
+        {
+            _mainWindow = window;
+            bootstrap.ForceExit = () =>
+            {
+                _forceExit = true;
+                window.Close();
+            };
+            window.Closing += () =>
+            {
+                if (!_forceExit
+                    && bootstrap.Settings.Startup.CloseBehavior == CloseBehavior.MinimizeToTray
+                    && bootstrap.Settings.Components.TrayIconEnabled
+                    && _tray is not null)
+                {
+                    window.Hide();
+                    return false;
+                }
+
+                return true;
+            };
+            window.Closed += OnWindowClosed;
+            SyncTray(window, bootstrap, bootstrap.Settings);
+            SyncHotKey(window, bootstrap, bootstrap.Settings);
+            bootstrap.SettingsChanged = settings => ApplyRuntimeSettings(window, bootstrap, settings);
+        }
+    }
+
+    private void ApplyRuntimeSettings(Window window, DesktopBootstrap bootstrap, AppSettings settings)
+    {
+        window.Topmost = settings.Startup.AlwaysOnTop;
+        SyncTray(window, bootstrap, settings);
+        SyncHotKey(window, bootstrap, settings);
+    }
+
+    private void SyncTray(Window window, DesktopBootstrap bootstrap, AppSettings settings)
+    {
+        if (!settings.Components.TrayIconEnabled || !Platform.Tray.IsSupported)
+        {
+            _tray?.Dispose();
+            _tray = null;
+            return;
+        }
+
+        if (_tray is not null)
+        {
+            return;
+        }
+
+        try
+        {
+            _trayBitmap ??= LoadBitmap("WinTask.Desktop.tray-light.png");
+            _tray = Platform.Tray.Create();
+            _tray.Icon = _trayBitmap;
+            _tray.ToolTip = "WinTask";
+            var menu = new NativeMenu();
+            menu.Items.Add(new NativeMenuItem("打开 WinTask", () => ShowWindow(window)));
+            menu.Items.Add(NativeMenuItem.Separator());
+            menu.Items.Add(new NativeMenuItem("退出", () =>
+            {
+                _forceExit = true;
+                window.Close();
+            }));
+            _tray.Menu = menu;
+            _tray.Clicked += () => ShowWindow(window);
+            _tray.DoubleClicked += () => ShowWindow(window);
+            _tray.IsVisible = true;
+        }
+        catch (Exception ex)
+        {
+            bootstrap.Log.Warning("tray", ex.GetType().Name);
+            _tray?.Dispose();
+            _tray = null;
+        }
+    }
+
+    private void SyncHotKey(Window window, DesktopBootstrap bootstrap, AppSettings settings)
+    {
+        if (!settings.Startup.GlobalHotKeyEnabled || !Platform.HotKeys.IsSupported)
+        {
+            _hotkey?.Dispose();
+            _hotkey = null;
+            return;
+        }
+
+        if (_hotkey is not null)
+        {
+            return;
+        }
+
+        try
+        {
+            _hotkey = Platform.HotKeys.Register(
+                new GlobalHotKeyGesture(PhysicalKey.Escape, KeyModifiers.Control | KeyModifiers.Alt),
+                () =>
+                {
+                    if (window.IsVisible)
+                    {
+                        window.Hide();
+                    }
+                    else
+                    {
+                        ShowWindow(window);
+                    }
+                });
+            if (_hotkey is null)
+            {
+                bootstrap.Log.Warning("hotkey", "全局热键 Ctrl+Alt+Esc 注册失败（可能已被占用）");
+            }
+        }
+        catch (Exception ex)
+        {
+            bootstrap.Log.Warning("hotkey", ex.GetType().Name);
+        }
+    }
+
+    public override void OnExit(int exitCode)
+    {
+        DisposeShellServices();
+        base.OnExit(exitCode);
+    }
+
+    private static void ShowWindow(Window window)
+    {
+        if (!window.IsVisible)
+        {
+            window.Show();
+        }
+        else
+        {
+            window.Activate();
+        }
+    }
+
+    private void OnWindowClosed(Window window)
+    {
+        DesktopBootstrap? bootstrap = Bootstrap;
+        if (bootstrap is not null)
+        {
+            try
+            {
+                if (window.WindowState == WindowState.Normal)
+                {
+                    bootstrap.Settings.Window.Left = window.Position.X;
+                    bootstrap.Settings.Window.Top = window.Position.Y;
+                    bootstrap.Settings.Window.Width = window.ClientSize.Width;
+                    bootstrap.Settings.Window.Height = window.ClientSize.Height;
+                    bootstrap.Settings.Window.Maximized = false;
+                }
+                else
+                {
+                    bootstrap.Settings.Window.Maximized = window.WindowState == WindowState.Maximized;
+                }
+
+                bootstrap.SettingsStore.SaveAsync(bootstrap.Settings).AsTask().GetAwaiter().GetResult();
+            }
+            catch (Exception ex)
+            {
+                bootstrap.Log.Warning("settings", "保存窗口尺寸失败: " + ex.GetType().Name);
+            }
+        }
+
+        DisposeShellServices();
+    }
+
+    private void DisposeShellServices()
+    {
+        try
+        {
+            _hotkey?.Dispose();
+            _hotkey = null;
+            _tray?.Dispose();
+            _tray = null;
+            _trayBitmap?.Dispose();
+            _trayBitmap = null;
+            _icon?.Dispose();
+            _icon = null;
+        }
+        catch (Exception)
+        {
+            // Shutdown cleanup is best-effort.
+        }
+    }
+
+    private static Bitmap? LoadBitmap(string resourceName)
+    {
+        using Stream? stream = typeof(WinTaskApp).Assembly.GetManifestResourceStream(resourceName);
         if (stream is null)
         {
             return null;
