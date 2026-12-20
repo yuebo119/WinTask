@@ -38,10 +38,10 @@
 - 领域/指标：`ProcessKey`/`MetricValue` 状态语义、`SnapshotPool`+`SnapshotLease` 引用计数租约、CPU 标准口径与旧 TM `CPU Utility` 近似、电源 5 档估算、热图档位、单位/N/A 格式化、保护名单、命令/策略/设置/硬件模型。
 - Engine：`SamplingCoordinator`（1 s/5 s、暂停、预算超时、`SourceHealth` 1→2→5→30 s 退避、失败保留旧快照）、`SnapshotStore`、`ProcessMetricsTracker`、Apps/Tree/List 视图、列宽/列序/选择/汇总、`CommandPolicy`/`CommandDispatcher`、`ProcessMetadataService`、`HardwareService`、`PerformanceMeters`。
 - Storage：`settings.json` 源生成 JSON、原子写、1 MB 上限、schema 迁移、损坏隔离回退；脱敏滚动日志（10 MB×3）。
-- Windows 适配器：NT 快照/系统 CPU 内存；DXGI + PDH GPU/NPU；磁盘性能/NVMe 健康；IP Helper 网络；电池 IOCTL；SMBIOS/CPUID/硬件概览；按需元数据；进程动作（结束/树/优先级/效率/暂停恢复/切到窗口/打开位置/运行新任务/重启资源管理器）；ETW 网络（无权限诚实降级）；UAC Helper 命名管道+SDDL+多因素校验+白名单+nonce；IFEO 安全策略；单实例；更新清单 ECDSA P-256/SHA-256 验签/哈希/Authenticode/回滚。
-- UI/Desktop：现代壳层（自绘标题栏、`Ctrl+K` 命令面板、应用菜单/经典菜单、六页签、状态栏）、虚拟化 `ProcessTable`（热图/列宽拖动/双击复位/键盘/右键矩阵/详情 Sheet/60 s CPU 迷你图）、性能页（资源列表/图表/统计/详情/SMART/硬件 Sheet）、7 分类设置、托盘/热键/登录启动、子模式（`--elevated-helper`/`--launcher`/`--cli`/`--updater`）、响应式容器查询与高对比/深色回退。
-- 验证：Release 构建 0 警告、格式通过、78/78 测试（Domain 15、Engine/Storage 39、UI Headless 9、Windows 实机集成 15）；NativeAOT 单文件 `WinTask.exe` 16.7 MiB 可启动；排序 P95 1.01 ms、Headless 平滑滚动 P95 13.02 ms、跳转滚动 P95 65.39 ms、启动冒烟工作集 120.2 MB（另次 121.6 MB）。
-- 已知缺口：空闲工作集超过 80 MB 门禁；跳转滚动 P95 未达标；冷启动/UI tick/真实 GPU 窗口/VM 矩阵/IME/Narrator/200% DPI/交互式 UAC/IFEO 签名安装/EV 签名/NSIS/SBOM/72 h soak 待发布前验证；英文 UI、托盘悬停卡片、名称列粘性冻结未实现/待优化。
+- Windows 适配器：NT 快照/系统 CPU 每核与 NUMA/内存提交缓存池/周期时间（`GetPerformanceInfo` 5 秒缓存满足快照 P95 ≤10 ms）；DXGI + PDH GPU/NPU；磁盘性能/NVMe 健康；IP Helper 网络；电池 IOCTL；SMBIOS/CPUID/硬件概览；按需元数据；进程动作（结束/树/优先级/效率/暂停恢复/切到窗口/打开位置/运行新任务/重启资源管理器；权限不足返回 `NeedsElevation`）；ETW 网络（无权限诚实降级）；UAC Helper 命名管道+SDDL+多因素校验+白名单+nonce（白名单命令遇 `NeedsElevation` 自动按次提权重试）；IFEO 安全策略；单实例；更新清单 ECDSA P-256/SHA-256 验签/哈希/Authenticode（`--updater` 应用前复核）/回滚。
+- UI/Desktop：现代壳层（自绘标题栏、嵌入式品牌图标、`Ctrl+K` 命令面板、应用菜单/经典菜单、六页签、状态栏）、虚拟化 `ProcessTable`（Overscan 2 实例化 26–29 行、热图/列宽拖动/双击复位/键盘/右键矩阵/详情 Sheet/60 s CPU 迷你图、名称列随横向滚动用 CSS 变量 `translateX` 冻结、悬停/菜单冻结行序、UIA grid/row/columnheader/aria-sort/rowcount）、性能页（资源列表/图表/统计/详情/SMART/硬件 Sheet、CPU 总体/逻辑处理器/NUMA 图形、内存构成条、磁盘读写吞吐、电池放电功率、图表窗口 60/120/300 秒、右键复制图表数据）、7 分类设置（默认页/图表窗口/高对比/托盘项/从托盘打开切进程页）、托盘（浅深主题图标/菜单开关/关闭到托盘）、热键/登录启动、窗口激活/最小化驱动前台 1 s/后台 5 s 采样、批量优先级菜单与批量效率确认、子模式（`--elevated-helper`/`--launcher`/`--cli`/`--updater`）、响应式容器查询（1600/1280/1024/960/860/720 Headless 断言）与高对比/深色回退。
+- 验证：Release 构建 0 警告、格式通过、87/87 测试（Domain 15、Engine/Storage 41、UI Headless 14、Windows 实机集成 17）；NativeAOT 单文件 `WinTask.exe` 16.75 MiB 可启动；排序 P95 0.92–0.96 ms、Headless 平滑滚动 P95 9.04–13.29 ms（3 次）、跳转滚动 P95 49.3–49.9 ms、启动冒烟工作集 120.7 MB（另次 122.8 MB）。
+- 已知缺口：空闲工作集超过 80 MB 门禁；远距跳转滚动 P95 未达标；冷启动/UI tick/真实 GPU 窗口/VM 矩阵/IME/Narrator/200% DPI/交互式 UAC/IFEO 签名安装/EV 签名/NSIS/SBOM/72 h soak 待发布前验证；英文 UI、托盘悬停卡片/实时 CPU 托盘样式、列式 SoA 存储、黄金截图未完成。
 
 ### Planned
 
