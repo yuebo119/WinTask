@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>WinTask 0.1.0 — 全功能高保真交互原型</title>
+  <link rel="icon" type="image/svg+xml" href="../assets/branding/wintask-icon.svg">
+  <link rel="icon" type="image/png" sizes="32x32" href="../assets/branding/wintask-icon-32.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<!-- ======================================================================
+     SVG icon sprite（Lucide 风格线性图标）
+     ====================================================================== -->
+<svg xmlns="http://www.w3.org/2000/svg" class="svg-sprite" aria-hidden="true" focusable="false">
+  <symbol id="i-cpu" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M15 2v2M9 2v2M15 20v2M9 20v2M2 15h2M2 9h2M20 15h2M20 9h2"/></symbol>
+  <symbol id="i-memory" viewBox="0 0 24 24"><path d="M6 19v-3M10 19v-3M14 19v-3M18 19v-3M8 11V9M12 11V9M16 11V9"/><rect x="2" y="6" width="20" height="8" rx="2"/></symbol>
+  <symbol id="i-disk" viewBox="0 0 24 24"><line x1="22" x2="2" y1="12" y2="12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/><line x1="6" x2="6.01" y1="16" y2="16"/><line x1="10" x2="10.01" y1="16" y2="16"/></symbol>
+  <symbol id="i-network" viewBox="0 0 24 24"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></symbol>
+  <symbol id="i-gpu" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" x2="16" y1="21" y2="21"/><line x1="12" x2="12" y1="17" y2="21"/></symbol>
+  <symbol id="i-monitor" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" x2="16" y1="21" y2="21"/><line x1="12" x2="12" y1="17" y2="21"/></symbol>
+  <symbol id="i-battery" viewBox="0 0 24 24"><rect width="16" height="10" x="2" y="7" rx="2" ry="2"/><line x1="22" x2="22" y1="11" y2="13"/><line x1="6" x2="6" y1="11" y2="13"/><line x1="10" x2="10" y1="11" y2="13"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><rect x="14" y="4" width="4" height="16" rx="1"/><rect x="6" y="4" width="4" height="16" rx="1"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><polygon points="6 3 20 12 6 21 6 3"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+  <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+  <symbol id="i-chevron-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-chevron-up" viewBox="0 0 24 24"><path d="m18 15-6-6-6 6"/></symbol>
+  <symbol id="i-arrow-up" viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></symbol>
+  <symbol id="i-arrow-down" viewBox="0 0 24 24"><path d="M12 5v14M19 12l-7 7-7-7"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.4" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
+  <symbol id="i-square" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></symbol>
+  <symbol id="i-zap" viewBox="0 0 24 24"><path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4M12 17h.01"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><line x1="8" x2="21" y1="6" y2="6"/><line x1="8" x2="21" y1="12" y2="12"/><line x1="8" x2="21" y1="18" y2="18"/><line x1="3" x2="3.01" y1="6" y2="6"/><line x1="3" x2="3.01" y1="12" y2="12"/><line x1="3" x2="3.01" y1="18" y2="18"/></symbol>
+  <symbol id="i-tree" viewBox="0 0 24 24"><line x1="6" x2="6" y1="3" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></symbol>
+  <symbol id="i-apps" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/></symbol>
+  <symbol id="i-minimize" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+  <symbol id="i-maximize" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="1.5"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></symbol>
+  <symbol id="i-external" viewBox="0 0 24 24"><path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></symbol>
+  <symbol id="i-leaf" viewBox="0 0 24 24"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="i-server" viewBox="0 0 24 24"><rect width="20" height="8" x="2" y="2" rx="2"/><rect width="20" height="8" x="2" y="14" rx="2"/><line x1="6" x2="6.01" y1="6" y2="6"/><line x1="6" x2="6.01" y1="18" y2="18"/></symbol>
+  <symbol id="i-rocket" viewBox="0 0 24 24"><path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09z"/><path d="m12 15-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z"/><path d="M9 12H4s.55-3.03 2-4c1.62-1.08 5 0 5 0"/><path d="M12 15v5s3.03-.55 4-2c1.08-1.62 0-5 0-5"/></symbol>
+  <symbol id="i-plug" viewBox="0 0 24 24"><path d="M12 22v-5M9 8V2M15 8V2M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/></symbol>
+  <symbol id="i-history" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="i-columns" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M12 3v18"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></symbol>
+  <symbol id="i-keyboard" viewBox="0 0 24 24"><rect width="20" height="16" x="2" y="4" rx="2"/><path d="M6 8h.01M10 8h.01M14 8h.01M18 8h.01M8 12h.01M12 12h.01M16 12h.01M7 16h10"/></symbol>
+  <symbol id="i-sliders" viewBox="0 0 24 24"><line x1="4" x2="4" y1="21" y2="14"/><line x1="4" x2="4" y1="10" y2="3"/><line x1="12" x2="12" y1="21" y2="12"/><line x1="12" x2="12" y1="8" y2="3"/><line x1="20" x2="20" y1="21" y2="16"/><line x1="20" x2="20" y1="12" y2="3"/><line x1="2" x2="6" y1="14" y2="14"/><line x1="10" x2="14" y1="8" y2="8"/><line x1="18" x2="22" y1="16" y2="16"/></symbol>
+  <symbol id="i-power" viewBox="0 0 24 24"><path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.77.04"/></symbol>
+  <symbol id="i-thermometer" viewBox="0 0 24 24"><path d="M14 4v10.54a4 4 0 1 1-4 0V4a2 2 0 0 1 4 0Z"/></symbol>
+  <symbol id="i-wifi" viewBox="0 0 24 24"><path d="M5 12.55a11 11 0 0 1 14.08 0M8.53 16.11a6 6 0 0 1 6.95 0M12 20h.01"/></symbol>
+  <symbol id="i-terminal" viewBox="0 0 24 24"><path d="m4 17 6-6-6-6"/><path d="M12 19h8"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"/></symbol>
+  <symbol id="i-shuffle" viewBox="0 0 24 24"><path d="M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></symbol>
+</svg>
+
+<div class="desktop">
+  <div class="app-window" id="app" aria-label="WinTask 0.1.0 原型窗口">
+
+    <!-- ================= Title bar ================= -->
+    <header class="titlebar" data-drag-region="window">
+      <div class="title-left">
+        <img class="brand-logo" src="../assets/branding/wintask-icon.svg" alt="" aria-hidden="true">
+        <span class="app-name">WinTask</span>
+        <span class="version-pill">0.1.0</span>
+        <span class="proto-pill">全功能原型</span>
+      </div>
+      <button class="cmd-trigger" id="cmdBtn" title="搜索页面、操作、设置或进程 (Ctrl+K)" aria-label="打开命令面板">
+        <svg class="icon" style="width:14px;height:14px"><use href="#i-search"></use></svg>
+        <span class="cmd-placeholder">搜索或运行命令…</span>
+        <span class="cmd-kbd">Ctrl K</span>
+      </button>
+      <div class="title-right">
+        <button class="icon-btn" id="themeToggle" title="切换浅色 / 深色主题" aria-label="切换主题">
+          <svg class="icon" id="themeIcon"><use href="#i-moon"></use></svg>
+        </button>
+        <button class="icon-btn" id="settingsBtn" title="设置 (Ctrl+,)" aria-label="设置"><svg class="icon"><use href="#i-settings"></use></svg></button>
+        <button class="icon-btn" id="appMenuBtn" title="应用菜单" aria-label="应用菜单" aria-haspopup="menu"><svg class="icon"><use href="#i-more"></use></svg></button>
+        <span class="win-sep"></span>
+        <button class="win-btn" id="winMin" title="最小化" aria-label="最小化"><svg class="icon"><use href="#i-minimize"></use></svg></button>
+        <button class="win-btn" id="winMax" title="最大化" aria-label="最大化"><svg class="icon"><use href="#i-maximize"></use></svg></button>
+        <button class="win-btn close" id="winClose" title="关闭" aria-label="关闭"><svg class="icon"><use href="#i-x"></use></svg></button>
+      </div>
+    </header>
+
+    <!-- ================= Classic menu bar（默认隐藏，可在设置中开启） ================= -->
+    <nav class="menubar" id="menubar" role="menubar" aria-label="经典菜单栏" hidden>
+      <button class="menu-trigger" data-menu="file" role="menuitem" aria-haspopup="menu">文件(F)</button>
+      <button class="menu-trigger" data-menu="options" role="menuitem" aria-haspopup="menu">选项(O)</button>
+      <button class="menu-trigger" data-menu="view" role="menuitem" aria-haspopup="menu">查看(V)</button>
+      <button class="menu-trigger" data-menu="help" role="menuitem" aria-haspopup="menu">帮助(H)</button>
+      <div class="menu-pop" id="menuPop" role="menu" hidden></div>
+    </nav>
+
+    <!-- ================= Tabs ================= -->
+    <div class="tabbar" role="tablist" aria-label="页面">
+      <button class="tab" data-page="processes" role="tab" aria-selected="true"><svg class="icon" style="width:14px;height:14px"><use href="#i-apps"></use></svg>进程</button>
+      <button class="tab" data-page="performance" role="tab" aria-selected="false"><svg class="icon" style="width:14px;height:14px"><use href="#i-cpu"></use></svg>性能</button>
+      <button class="tab" data-page="services" role="tab" aria-selected="false"><svg class="icon" style="width:14px;height:14px"><use href="#i-server"></use></svg>服务<span class="tab-badge">0.2.0</span></button>
+      <button class="tab" data-page="startup" role="tab" aria-selected="false"><svg class="icon" style="width:14px;height:14px"><use href="#i-rocket"></use></svg>启动<span class="tab-badge">0.2.0</span></button>
+      <button class="tab" data-page="connections" role="tab" aria-selected="false"><svg class="icon" style="width:14px;height:14px"><use href="#i-plug"></use></svg>连接<span class="tab-badge">0.2.0</span></button>
+      <button class="tab" data-page="history" role="tab" aria-selected="false"><svg class="icon" style="width:14px;height:14px"><use href="#i-history"></use></svg>历史<span class="tab-badge">0.3.0</span></button>
+      <div class="tabbar-right">
+        <span class="sampling-state" id="samplingState"><span class="pulse-dot"></span><span id="samplingText">实时采样 · 1 秒</span></span>
+      </div>
+    </div>
+
+    <!-- ================= Content ================= -->
+    <main class="content" id="content">
+
+      <!-- ---------- Processes ---------- -->
+      <section class="page page-processes" data-page="processes" role="tabpanel" aria-label="进程">
+        <div class="proc-toolbar" id="procToolbar">
+          <div class="toolbar-default" id="procToolbarDefault">
+            <div class="seg" id="viewSeg" role="group" aria-label="进程视图">
+              <button class="active" data-view="apps" title="按应用分组"><svg class="icon" style="width:13px;height:13px"><use href="#i-apps"></use></svg>应用</button>
+              <button data-view="tree" title="按父子关系展示进程树"><svg class="icon" style="width:13px;height:13px"><use href="#i-tree"></use></svg>树</button>
+              <button data-view="list" title="扁平进程列表"><svg class="icon" style="width:13px;height:13px"><use href="#i-list"></use></svg>列表</button>
+            </div>
+            <div class="search">
+              <svg class="icon" style="width:14px;height:14px"><use href="#i-search"></use></svg>
+              <input id="searchInput" type="text" placeholder="搜索名称、PID 或命令行" autocomplete="off" spellcheck="false" aria-label="搜索进程">
+              <span class="kbd-hint">Ctrl F</span>
+            </div>
+            <div class="toolbar-spacer"></div>
+            <button class="btn ghost" id="colsBtn" title="显示列"><svg class="icon" style="width:14px;height:14px"><use href="#i-columns"></use></svg>列</button>
+            <button class="btn ghost" id="newTaskBtn" title="运行新任务"><svg class="icon" style="width:14px;height:14px"><use href="#i-plus"></use></svg>运行新任务</button>
+            <button class="icon-btn" id="pauseBtn" title="暂停刷新 (Space)" aria-label="暂停刷新"><svg class="icon" id="pauseIcon"><use href="#i-pause"></use></svg></button>
+            <button class="btn ghost interval-btn" id="intervalBtn" title="刷新间隔" aria-label="刷新间隔">1 秒<svg class="icon" style="width:12px;height:12px"><use href="#i-chevron-down"></use></svg></button>
+          </div>
+          <div class="toolbar-selection" id="procSelectionBar" hidden></div>
+        </div>
+        <div class="proc-card">
+          <div class="proc-scroll" id="procScroll" role="grid" aria-label="进程表">
+            <div class="proc-head" id="procHead" role="row"></div>
+            <div class="proc-body" id="procBody" role="rowgroup"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ---------- Performance ---------- -->
+      <section class="page page-performance" data-page="performance" role="tabpanel" aria-label="性能">
+        <aside class="perf-side" id="perfSide">
+          <div class="res-head"><span>资源</span><span id="resCount">7 项</span></div>
+          <div class="res-list" id="resList"></div>
+        </aside>
+        <div class="perf-splitter" id="perfSplitter" role="separator" aria-orientation="vertical" aria-label="调整资源列表宽度" aria-valuemin="188" aria-valuemax="360" aria-valuenow="252" tabindex="0" title="拖动调整资源列表宽度 · 双击复位"></div>
+        <div class="perf-main" id="perfMain"></div>
+      </section>
+
+      <!-- ---------- Services（0.2.0 规划预览） ---------- -->
+      <section class="page page-services" data-page="services" role="tabpanel" aria-label="服务">
+        <div class="sub-toolbar">
+          <div class="search">
+            <svg class="icon" style="width:14px;height:14px"><use href="#i-search"></use></svg>
+            <input id="svcSearch" type="text" placeholder="搜索服务名称、描述或组" autocomplete="off" spellcheck="false" aria-label="搜索服务">
+          </div>
+          <div class="seg small" id="svcFilterSeg" role="group" aria-label="服务状态筛选">
+            <button class="active" data-filter="all">全部</button>
+            <button data-filter="运行中">运行中</button>
+            <button data-filter="已停止">已停止</button>
+            <button data-filter="已暂停">已暂停</button>
+          </div>
+          <div class="toolbar-spacer"></div>
+          <button class="btn ghost" id="svcStartBtn" disabled title="启动选中服务"><svg class="icon" style="width:14px;height:14px"><use href="#i-play"></use></svg>启动</button>
+          <button class="btn ghost" id="svcStopBtn" disabled title="停止选中服务"><svg class="icon" style="width:14px;height:14px"><use href="#i-square"></use></svg>停止</button>
+          <button class="btn ghost" id="svcRestartBtn" disabled title="重启选中服务"><svg class="icon" style="width:14px;height:14px"><use href="#i-refresh"></use></svg>重启</button>
+          <button class="btn ghost" id="svcPauseBtn" disabled title="暂停选中服务"><svg class="icon" style="width:14px;height:14px"><use href="#i-pause"></use></svg>暂停</button>
+          <button class="btn ghost" id="svcResumeBtn" disabled title="恢复选中服务"><svg class="icon" style="width:14px;height:14px"><use href="#i-play"></use></svg>恢复</button>
+        </div>
+        <div class="data-card">
+          <div class="data-scroll" id="svcScroll" role="grid" aria-label="服务表">
+            <div class="data-head" id="svcHead" role="row"></div>
+            <div class="data-body" id="svcBody" role="rowgroup"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ---------- Startup（0.2.0 规划预览） ---------- -->
+      <section class="page page-startup" data-page="startup" role="tabpanel" aria-label="启动">
+        <div class="sub-toolbar">
+          <div class="search">
+            <svg class="icon" style="width:14px;height:14px"><use href="#i-search"></use></svg>
+            <input id="startSearch" type="text" placeholder="搜索启动项、发布者或命令" autocomplete="off" spellcheck="false" aria-label="搜索启动项">
+          </div>
+          <div class="seg small" id="startFilterSeg" role="group" aria-label="启动项筛选">
+            <button class="active" data-filter="all">全部</button>
+            <button data-filter="已启用">已启用</button>
+            <button data-filter="已禁用">已禁用</button>
+          </div>
+          <div class="toolbar-spacer"></div>
+          <span class="bios-pill" title="上次启动时 BIOS 初始化耗时（模拟）"><svg class="icon" style="width:13px;height:13px"><use href="#i-clock"></use></svg>上次 BIOS 所用时间 <b>4.8 秒</b></span>
+          <button class="btn ghost" id="startDisableBtn" disabled title="禁用选中启动项"><svg class="icon" style="width:14px;height:14px"><use href="#i-square"></use></svg>禁用</button>
+          <button class="btn ghost" id="startEnableBtn" disabled title="启用选中启动项"><svg class="icon" style="width:14px;height:14px"><use href="#i-play"></use></svg>启用</button>
+        </div>
+        <div class="data-card">
+          <div class="data-scroll" id="startScroll" role="grid" aria-label="启动项表">
+            <div class="data-head" id="startHead" role="row"></div>
+            <div class="data-body" id="startBody" role="rowgroup"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ---------- Connections（0.2.0 规划预览） ---------- -->
+      <section class="page page-connections" data-page="connections" role="tabpanel" aria-label="连接">
+        <div class="sub-toolbar">
+          <div class="search">
+            <svg class="icon" style="width:14px;height:14px"><use href="#i-search"></use></svg>
+            <input id="connSearch" type="text" placeholder="搜索进程、地址或端口" autocomplete="off" spellcheck="false" aria-label="搜索连接">
+          </div>
+          <div class="seg small" id="connFilterSeg" role="group" aria-label="连接筛选">
+            <button class="active" data-filter="all">全部</button>
+            <button data-filter="TCP">TCP</button>
+            <button data-filter="UDP">UDP</button>
+            <button data-filter="监听">监听</button>
+            <button data-filter="已建立">已建立</button>
+          </div>
+          <div class="toolbar-spacer"></div>
+          <button class="btn ghost" id="connGotoBtn" disabled title="转到对应进程"><svg class="icon" style="width:14px;height:14px"><use href="#i-apps"></use></svg>转到进程</button>
+          <button class="btn ghost" id="connCloseBtn" disabled title="断开选中连接"><svg class="icon" style="width:14px;height:14px"><use href="#i-x"></use></svg>断开连接</button>
+        </div>
+        <div class="data-card">
+          <div class="data-scroll" id="connScroll" role="grid" aria-label="连接表">
+            <div class="data-head" id="connHead" role="row"></div>
+            <div class="data-body" id="connBody" role="rowgroup"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ---------- History（0.3.0 规划预览） ---------- -->
+      <section class="page page-history" data-page="history" role="tabpanel" aria-label="历史">
+        <div class="history-scroll" id="historyContent"></div>
+      </section>
+
+      <!-- ---------- Sheets ---------- -->
+      <aside class="sheet" id="detailSheet" aria-hidden="true" aria-label="进程详情"></aside>
+      <aside class="sheet" id="hardwareSheet" aria-hidden="true" aria-label="硬件详情"></aside>
+    </main>
+
+    <!-- ================= Status bar ================= -->
+    <footer class="statusbar" id="statusbar">
+      <div class="status-left" style="display:flex;align-items:center;gap:9px;min-width:0;">
+        <span class="live-ind" id="liveInd"><span class="live-dot"></span><span id="liveText">实时</span></span>
+        <span class="sep"></span>
+        <span class="status-updated">最后更新 <span id="lastUpdated" style="font-variant-numeric:tabular-nums;color:var(--foreground-2);">--:--:--</span></span>
+        <span class="sep"></span>
+        <span class="badge status-perm" title="当前以标准用户权限运行；需要管理员权限的操作会按次请求 UAC"><svg class="icon" style="width:12px;height:12px"><use href="#i-shield"></use></svg>标准权限</span>
+        <span class="sep"></span>
+        <span class="status-health" title="ETW 进程事件：正常"><i></i>ETW 正常</span>
+        <span class="status-health" title="GPU 计数器：正常"><i></i>GPU 正常</span>
+      </div>
+      <div class="status-right" id="statusRight"></div>
+    </footer>
+
+    <!-- ================= Overlays ================= -->
+    <div class="menu-pop app-menu" id="appMenu" role="menu" hidden></div>
+    <div class="col-pop" id="colPop" hidden></div>
+    <div class="overlay" id="overlay" hidden></div>
+    <div class="toast-region" id="toastRegion" aria-live="polite" aria-atomic="false"></div>
+    <div class="ctx" id="ctxMenu" role="menu" hidden></div>
+  </div>
+</div>
+
+<noscript>
+  <div style="position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#fff;color:#18181b;font-family:Segoe UI,sans-serif;padding:24px;text-align:center;">
+    此原型需要启用 JavaScript 才能展示交互效果。
+  </div>
+</noscript>
+
+<script src="app.js"></script>
+</body>
+</html>
