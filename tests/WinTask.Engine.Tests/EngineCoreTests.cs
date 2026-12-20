@@ -18,7 +18,8 @@ public sealed class EngineCoreTests
         uint parent = 0,
         bool isProtected = false,
         int threads = 4,
-        int handles = 100)
+        int handles = 100,
+        long cycleTime = 0)
     {
         return new RawProcessSample(
             new ProcessKey(pid, 10_000 + pid),
@@ -42,7 +43,8 @@ public sealed class EngineCoreTests
             isProtected,
             false,
             false,
-            false);
+            false,
+            CycleTime: cycleTime);
     }
 
     [Test]
@@ -60,7 +62,7 @@ public sealed class EngineCoreTests
         await Assert.That(first[0].GroupName).IsEqualTo("app");
 
         var secondBatch = new RawProcessBatch(
-            [Raw(10, "app.exe", cpuTicks: 1_000_000 + 10_000_000, read: 2_000_000, write: 1_000_000)],
+            [Raw(10, "app.exe", cpuTicks: 1_000_000 + 10_000_000, read: 2_000_000, write: 1_000_000, cycleTime: 4_000_000_000)],
             CpuMetrics(logical: 4),
             MemorySystemMetrics.Unavailable,
             2,
@@ -88,6 +90,8 @@ public sealed class EngineCoreTests
         await Assert.That(second[0].GpuDedicatedMemoryBytes).IsEqualTo(64L * 1024 * 1024);
         await Assert.That(second[0].Power).IsNotNull();
         await Assert.That(second[0].CpuUtilityPercent).IsNotNull();
+        // CycleTime path: 4e9 cycles / (1 s × 4 logical × 4 GHz base) × 100 = 25%.
+        await Assert.That(second[0].CpuUtilityPercent!.Value).IsCloseTo(25.0, 0.001);
     }
 
     [Test]

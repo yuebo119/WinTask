@@ -500,8 +500,13 @@ public sealed unsafe class WindowsProcessActionService : IProcessActionService
         if (handle == 0)
         {
             int native = Marshal.GetLastWin32Error();
-            string code = native == WindowsNative.ErrorAccessDenied ? WinTaskErrorCodes.AccessDenied : WinTaskErrorCodes.ProcessGone;
-            return (0, CommandOutcome.Fail(code, native == WindowsNative.ErrorAccessDenied ? "拒绝访问目标进程" : "目标进程已退出", "open", native));
+            if (native == WindowsNative.ErrorAccessDenied)
+            {
+                string code = WindowsNative.IsProcessElevated() ? WinTaskErrorCodes.AccessDenied : WinTaskErrorCodes.NeedsElevation;
+                return (0, CommandOutcome.Fail(code, "需要管理员权限才能操作目标进程", "open", native));
+            }
+
+            return (0, CommandOutcome.Fail(WinTaskErrorCodes.ProcessGone, "目标进程已退出", "open", native));
         }
 
         long creation = WindowsNative.QueryCreationTime(handle);

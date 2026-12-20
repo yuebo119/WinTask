@@ -28,7 +28,8 @@ public readonly record struct RawProcessSample(
     bool HasVisibleWindow,
     bool IsElevated = false,
     string? UserName = null,
-    string? UserSid = null);
+    string? UserSid = null,
+    long CycleTime = 0);
 
 /// <summary>Result of one NT snapshot read: raw processes plus system CPU and memory counters.</summary>
 public sealed record RawProcessBatch(

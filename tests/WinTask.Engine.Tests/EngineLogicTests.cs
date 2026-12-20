@@ -306,6 +306,56 @@ public sealed class EngineLogicTests
     }
 
     [Test]
+    public async Task Dispatcher_escalates_once_when_standard_action_reports_needs_elevation()
+    {
+        var actions = new FakeActionService
+        {
+            Outcome = CommandOutcome.Fail(WinTaskErrorCodes.NeedsElevation, "需要管理员权限才能操作目标进程", "open", 5),
+        };
+        var privilege = new FakePrivilegeBroker();
+        var dispatcher = new CommandDispatcher(actions, privilege);
+        ProcessRow notepad = Row(100, "notepad.exe");
+        var context = new CommandPolicyContext(SelfPid: 500, IsElevated: false);
+
+        CommandOutcome outcome = await dispatcher.ExecuteAsync(
+            new ProcessCommand { Kind = ProcessCommandKind.EndProcess, Target = notepad.Key, TargetName = notepad.Name },
+            notepad,
+            context);
+
+        await Assert.That(outcome.Success).IsTrue();
+        await Assert.That(actions.Executed).HasSingleItem();
+        await Assert.That(privilege.Requests).HasSingleItem();
+        await Assert.That(privilege.Requests[0].Command.Kind).IsEqualTo(ProcessCommandKind.EndProcess);
+        await Assert.That(CommandDispatcher.IsHelperWhitelisted(ProcessCommandKind.EndProcess)).IsTrue();
+        await Assert.That(CommandDispatcher.IsHelperWhitelisted(ProcessCommandKind.RunNewTask)).IsFalse();
+    }
+
+    [Test]
+    public async Task Batch_efficiency_and_priority_require_confirmation()
+    {
+        ProcessRow notepad = Row(100, "notepad.exe");
+        var batch = new CommandPolicyContext(SelfPid: 500, IsElevated: false, TargetCount: 3);
+        CommandPolicyDecision efficiency = CommandPolicy.Evaluate(
+            new ProcessCommand { Kind = ProcessCommandKind.SetEfficiencyMode, Target = notepad.Key, EnableEfficiencyMode = true },
+            notepad,
+            batch);
+        await Assert.That(efficiency.IsAllowed).IsTrue();
+        await Assert.That(efficiency.Confirmation).IsEqualTo(ConfirmationRequirement.Required);
+
+        CommandPolicyDecision priority = CommandPolicy.Evaluate(
+            new ProcessCommand { Kind = ProcessCommandKind.SetPriority, Target = notepad.Key, Priority = ProcessPriorityLevel.High },
+            notepad,
+            batch);
+        await Assert.That(priority.Confirmation).IsEqualTo(ConfirmationRequirement.Required);
+
+        CommandPolicyDecision singleHigh = CommandPolicy.Evaluate(
+            new ProcessCommand { Kind = ProcessCommandKind.SetPriority, Target = notepad.Key, Priority = ProcessPriorityLevel.High },
+            notepad,
+            new CommandPolicyContext(500, false));
+        await Assert.That(singleHigh.Confirmation).IsEqualTo(ConfirmationRequirement.None);
+    }
+
+    [Test]
     public async Task Process_tree_collects_descendants_cycle_safe_and_detects_protected_members()
     {
         ProcessRow[] rows =

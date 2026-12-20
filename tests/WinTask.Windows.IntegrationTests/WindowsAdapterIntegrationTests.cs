@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -11,7 +12,7 @@ namespace WinTask.Windows.IntegrationTests;
 /// Real Windows adapter integration tests (run on a Windows 10 22H2+ machine). Assertions are tolerant
 /// of hardware differences (desktop vs laptop, GPU availability) but never allow fabricated values.
 /// </summary>
-public sealed class WindowsAdapterIntegrationTests
+public sealed unsafe class WindowsAdapterIntegrationTests
 {
     [Test]
     public async Task Nt_snapshot_reads_processes_cpu_and_memory()
@@ -33,6 +34,11 @@ public sealed class WindowsAdapterIntegrationTests
         await Assert.That(batch.Memory.TotalBytes.HasValue).IsTrue();
         await Assert.That(batch.Memory.TotalBytes.Value).IsGreaterThan(256L * 1024 * 1024);
         await Assert.That(batch.Memory.AvailableBytes.Value).IsLessThanOrEqualTo(batch.Memory.TotalBytes.Value);
+        await Assert.That(batch.Memory.CommitTotalBytes.HasValue).IsTrue();
+        await Assert.That(batch.Memory.CommitLimitBytes.HasValue).IsTrue();
+        await Assert.That(batch.Memory.CachedBytes.HasValue).IsTrue();
+        await Assert.That(batch.Memory.PagedPoolBytes.HasValue).IsTrue();
+        await Assert.That(batch.Memory.NonPagedPoolBytes.HasValue).IsTrue();
         await Assert.That(batch.Cpu.LogicalProcessorCount).IsGreaterThan(0);
         await Assert.That(batch.Cpu.PhysicalCoreCount).IsGreaterThan(0);
 
@@ -44,6 +50,56 @@ public sealed class WindowsAdapterIntegrationTests
         await Assert.That(batch2.Cpu.TotalPercent.Value).IsBetween(0.0, 100.0);
         await Assert.That(batch2.Cpu.Cores.Count).IsEqualTo(batch2.Cpu.LogicalProcessorCount);
         await Assert.That(batch2.Cpu.UptimeSeconds).IsGreaterThan(0);
+        await Assert.That(batch2.Processes.Any(p => p.CycleTime > 0)).IsTrue();
+        await Assert.That(batch2.Cpu.NumaNodes.Count).IsGreaterThanOrEqualTo(1);
+        foreach (CpuNumaNodeSample node in batch2.Cpu.NumaNodes)
+        {
+            await Assert.That(node.UtilizationPercent).IsBetween(0.0, 100.0);
+        }
+    }
+
+    [Test]
+    public async Task Nt_snapshot_latency_stays_within_ten_millisecond_budget()
+    {
+        var source = new NativeProcessSnapshotSource();
+        for (int i = 0; i < 3; i++)
+        {
+            await source.ReadAsync();
+        }
+
+        var samples = new List<double>();
+        var stopwatch = new System.Diagnostics.Stopwatch();
+        for (int i = 0; i < 15; i++)
+        {
+            stopwatch.Restart();
+            Result<RawProcessBatch> result = await source.ReadAsync();
+            stopwatch.Stop();
+            await Assert.That(result.IsSuccess).IsTrue();
+            samples.Add(stopwatch.Elapsed.TotalMilliseconds);
+        }
+
+        samples.Sort();
+        double p95 = samples[(int)Math.Ceiling(samples.Count * 0.95) - 1];
+        await Assert.That(p95).IsLessThan(10.0).Because($"snapshot P95={p95:0.00} ms over {samples.Count} samples");
+    }
+
+    [Test]
+    public async Task Etw_network_event_ids_classify_send_and_receive_directions()
+    {
+        bool isSend;
+        foreach (ushort id in new ushort[] { 10, 12, 14, 16 })
+        {
+            await Assert.That(EtwNetworkSource.TryClassifyNetworkEvent(id, out isSend)).IsTrue();
+            await Assert.That(isSend).IsTrue();
+        }
+
+        foreach (ushort id in new ushort[] { 11, 13, 15, 17 })
+        {
+            await Assert.That(EtwNetworkSource.TryClassifyNetworkEvent(id, out isSend)).IsTrue();
+            await Assert.That(isSend).IsFalse();
+        }
+
+        await Assert.That(EtwNetworkSource.TryClassifyNetworkEvent(99, out isSend)).IsFalse();
     }
 
     [Test]

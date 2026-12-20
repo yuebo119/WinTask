@@ -107,7 +107,7 @@ public static class CommandPolicy
                 }
 
                 bool priorityAdmin = target!.IsElevated && !context.IsElevated;
-                return command.Priority == ProcessPriorityLevel.Realtime
+                return command.Priority == ProcessPriorityLevel.Realtime || context.TargetCount > 1
                     ? CommandPolicyDecision.Confirm(needsAdministrator: priorityAdmin)
                     : CommandPolicyDecision.Allow(needsAdministrator: priorityAdmin);
 
@@ -120,6 +120,11 @@ public static class CommandPolicy
                 if (ProcessProtectionPolicy.IsHardProtected(target!, context.SelfPid))
                 {
                     return CommandPolicyDecision.Deny(WinTaskErrorCodes.ProtectedProcess, "受保护进程，无法切换效率模式");
+                }
+
+                if (context.TargetCount > 1)
+                {
+                    return CommandPolicyDecision.Confirm(needsAdministrator: target!.IsElevated && !context.IsElevated);
                 }
 
                 return CommandPolicyDecision.Allow(needsAdministrator: target!.IsElevated && !context.IsElevated);

@@ -103,6 +103,9 @@ internal static unsafe partial class NativeMethods
     [LibraryImport("kernel32.dll", SetLastError = true)]
     internal static partial int GetNumaHighestNodeNumber(out uint highestNodeNumber);
 
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    internal static partial int GetNumaNodeProcessorMask(ushort node, out ulong processorMask);
+
     [LibraryImport("kernel32.dll")]
     internal static partial void GetNativeSystemInfo(out SystemInfo info);
 

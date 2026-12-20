@@ -82,6 +82,17 @@ public sealed class CommandDispatcher
             {
                 outcome = CommandOutcome.Fail(WinTaskErrorCodes.SourceFailed, ex.GetType().Name, "execute");
             }
+
+            // Access denied on a standard-integrity attempt: escalate once through the one-shot UAC helper
+            // when the command is in the helper whitelist. The helper re-verifies identity/protection.
+            if (!outcome.Success && outcome.ErrorCode == WinTaskErrorCodes.NeedsElevation && _privilege is not null && IsHelperWhitelisted(command.Kind))
+            {
+                var elevatedRequest = new ElevatedCommandRequest(
+                    command,
+                    command.ConfirmationNonce ?? string.Empty,
+                    command.RequestId ?? Guid.NewGuid().ToString("N"));
+                outcome = await _privilege.RunElevatedAsync(elevatedRequest, cancellationToken).ConfigureAwait(false);
+            }
         }
 
         Audit(command, decision, outcome.Success, outcome.ErrorCode);
@@ -114,4 +125,14 @@ public sealed class CommandDispatcher
 
     /// <summary>Creates a fresh one-time confirmation nonce for a confirmed command.</summary>
     public static string CreateConfirmationNonce() => Guid.NewGuid().ToString("N");
+
+    /// <summary>Command kinds covered by the 0.1.0 elevated helper whitelist.</summary>
+    public static bool IsHelperWhitelisted(ProcessCommandKind kind) => kind is
+        ProcessCommandKind.EndProcess or
+        ProcessCommandKind.EndProcessTree or
+        ProcessCommandKind.SetPriority or
+        ProcessCommandKind.SetEfficiencyMode or
+        ProcessCommandKind.Suspend or
+        ProcessCommandKind.Resume or
+        ProcessCommandKind.RestartExplorer;
 }
