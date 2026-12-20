@@ -7,10 +7,12 @@ C# 15 / .NET 11 NativeAOT · AwAUI + Shadcn · 单文件 `WinTask.exe` · MIT
 
 ## 当前状态
 
-**0.1.0 规划中，尚未发布，也尚未创建解决方案脚手架。**
+**0.1.0 开发中，尚未发布；`0.1-000` 工程脚手架、依赖锁、CI 与 Phase 0 验证已完成。**
 
-- 已完成：产品/技术方案、架构设计（Q1–Q14）、任务清单（v1.4）、UI/UX/右键/布局拖拽规范、指标口径、测试与性能计划、安全设计、实现就绪审计与 ADR、全功能 HTML 原型（v6）与 W-Pulse 品牌图标、仓库基础文件。
-- 下一步：`0.1-000` Phase 0 工程脚手架/CI/依赖锁定 → 最小采集/快照/UI 垂直切片（开始实现前需用户确认提交当前基线）。
+- 已完成：产品/技术方案、架构设计（Q1–Q14）、任务清单（v1.4）、UI/UX/右键/布局拖拽规范、指标口径、测试与性能计划、安全设计、实现就绪审计与 ADR、全功能 HTML 原型（v6）与 W-Pulse 品牌图标。
+- 工程基线（2026-12-20）：`WinTask.slnx` + 6 个 `src` 项目 + 5 个 `tests` 项目、`global.json`（.NET SDK 11.0.101）、`Directory.Build.props`、`Directory.Packages.props`、全部 `packages.lock.json`、`.github/workflows/ci.yml`。
+- Phase 0 验证：AwAUI 0.2.26 + Shadcn/Tailwind/Markup 编译与 Headless 渲染通过；虚拟化 `ProcessTable` 1000 行仅实现 28–33 行；Domain/Engine/Headless 测试 15/15 通过；`WinTask.exe` NativeAOT 发布 15 MB 并启动冒烟通过；性能基线与缺口见 [docs/wintask-phase0-verification.md](docs/wintask-phase0-verification.md)。
+- 下一步：新窗口按 `docs/wintask-task-list.md` 从 `0.1-001` 开始实现；Phase 0 剩余 spike（真实采集/ETW/硬件/SMART/UIA/IME/Mica/GPU）与性能优化按清单推进。
 
 ## 目标
 
@@ -45,16 +47,16 @@ C# 15 / .NET 11 NativeAOT · AwAUI + Shadcn · 单文件 `WinTask.exe` · MIT
 
 ## 构建与运行
 
-工程脚手架尚未创建；创建后将在此补充：
-
 ```powershell
-# 规划中的目标命令（脚手架落地后生效）
-dotnet build WinTask.slnx -c Release
-dotnet test WinTask.slnx
+dotnet restore WinTask.slnx --locked-mode
+dotnet build WinTask.slnx -c Release --no-restore
+dotnet test WinTask.slnx -c Release --no-build --no-restore
+dotnet format WinTask.slnx --verify-no-changes --no-restore
+dotnet publish tests/WinTask.AotSmoke -c Release -r win-x64 -p:PublishAot=true
 dotnet publish src/WinTask.Desktop -c Release -r win-x64 -p:PublishAot=true
 ```
 
-开发工具（可选）：AwAUI CLI 是开发/CI 便利层，不是构建必需；详见 `docs/awaui-dotnet11-technical-plan.md` 1.4 节。
+开发工具（可选）：AwAUI CLI 是开发/CI 便利层，不是构建必需；本机尚未安装，详见 `docs/awaui-dotnet11-technical-plan.md` 1.4 节。当前验证结果与已知性能缺口见 [docs/wintask-phase0-verification.md](docs/wintask-phase0-verification.md)。
 
 ## 贡献
 
