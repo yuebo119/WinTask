@@ -53,6 +53,7 @@
 - **错误**：预期失败走结构化 `Result<T, WinTaskError>`；异常只留给 bug/不可恢复；边界统一翻译，不把系统堆栈抛给 UI。
 - **AOT/裁剪**：禁止运行期反射、`Type.GetType`、`dynamic`、EF Core、Newtonsoft、WMI/System.Management；使用源生成（System.Text.Json、CsWin32、`GeneratedComInterface`、`LibraryImport`）。
 - **依赖**：运行时白名单仅 AwAUI/Shadcn/Tailwind/Charts/Lucide、`Microsoft.Data.Sqlite`（0.3.0）；新增必须写 ADR 并更新架构文档；不修改 AwAUI 源码。
+- **依赖版本**：项目引用的包或库如果没有明确版本说明（ADR、任务要求或显式锁定），默认使用最新版本与最新特性；允许使用预览版（preview/prerelease）。实际解析出的版本须通过构建与测试验证后锁定，并在提交说明中注明预览版及风险；已有明确版本说明或 ADR 锁定的依赖按该说明执行。
 
 ## 5. AwAUI / Shadcn 硬规则
 
