@@ -4,12 +4,12 @@
 
 | 项目 | 内容 |
 |---|---|
-| 文档版本 | v2.3（2026-12-20） |
+| 文档版本 | v2.4（2026-12-20，实现就绪审计对齐版） |
 | 产品名称 | **WinTask（开发期统一名称；对外公开品牌待商业化前再评估）** |
 | 技术主线 | C# 15 / .NET 11 NativeAOT + AwAUI + Shadcn + 自研 ProcessTable + SQLite 历史 + 单 `WinTask.exe` |
 | 目标平台 | Windows 10 22H2 x64（19045）最低；Windows 10 LTSC 2021 做 .NET 11 官方支持验证；Windows 11 23H2+ 主力；ARM64 后续 |
 | 核心原则 | 性能优先、功能分层延迟；UI 永不等待；数据可解释；默认安全；单文件；MIT |
-| 关联 | `docs/wintask-technical-solution.md`、`docs/wintask-task-list.md`、`docs/wintask-ui-ux-spec.md`、`docs/wintask-metrics-spec.md`、`docs/wintask-test-performance-plan.md`、`docs/wintask-security-ipc-design.md` |
+| 关联 | `docs/wintask-technical-solution.md`、`docs/wintask-task-list.md`、`docs/wintask-ui-ux-spec.md`、`docs/wintask-context-menu-spec.md`、`docs/wintask-layout-and-drag-spec.md`、`docs/wintask-metrics-spec.md`、`docs/wintask-test-performance-plan.md`、`docs/wintask-security-ipc-design.md`、`docs/wintask-implementation-readiness-audit.md` |
 
 ---
 
@@ -107,9 +107,7 @@ WinTask.slnx
 │  ├─ WinTask.Engine/            # Sampler, diagnosis, rules, history orchestration
 │  ├─ WinTask.Storage/           # JSON settings, SQLite history, .wtrace
 │  ├─ WinTask.UI/                # AwAUI components/pages/design system/ProcessTable
-│  ├─ WinTask.Desktop/           # composition root, tray, hotkey, Mica, IFEO
-│  ├─ WinTask.Updater/           # signed updater
-│  └─ WinTask.Cli/               # --json / export / MCP bridge（0.3.0 起）
+│  └─ WinTask.Desktop/           # composition root, tray, hotkey, Mica, IFEO；子模式：--elevated-helper/--launcher/--cli/--updater
 ├─ tests/
 │  ├─ WinTask.Domain.Tests/
 │  ├─ WinTask.Engine.Tests/
@@ -297,11 +295,12 @@ public sealed record ProcessSample(
 
 | 类别 | 内容 | 来源 | 备注 |
 |---|---|---|---|
-| CPU | 型号、厂商、物理核/逻辑核、P/E 核、缓存、基准/当前频率、虚拟化状态、架构 | `GetLogicalProcessorInformationEx`、CPUID、注册表、PDH | 标准权限；温度/功耗不读（需驱动，后续） |
-| 内存 | 总容量、已用/可用、安装插槽/已用插槽、类型/速度/制造商（SMBIOS 可得时） | `GlobalMemoryStatusEx`、`GetPerformanceInfo`、`GetSystemFirmwareTable(RawSMBIOS)` | 标准权限；缺失字段显示 `—` |
-| GPU | 适配器型号、专用/共享显存、驱动版本/日期、当前引擎 | DXGI/D3DKMT/PDH | 标准权限；温度/功耗后续 |
-| 磁盘 | 型号、容量、类型（SSD/HDD/NVMe/SATA）、卷、接口 | SetupAPI/IOCTL/注册表 | 0.1.0 不做 SMART（后续；只系统存储驱动） |
-| 电池 | 是否接电源、充电状态、电量%、设计容量/满充容量/当前容量、健康度%、循环次数（可得时） | `GetSystemPowerStatus`、电池 IOCTL | 台式机显示“未检测到电池”；标准权限 |
+| CPU | 型号、厂商、物理核/逻辑核、P/E 核、缓存、基准/当前频率、虚拟化状态、架构、指令集、C1/C2/C3 空闲状态 | `GetLogicalProcessorInformationEx`、CPUID、注册表、PDH/处理器电源信息 | 标准权限；指令集按 CPUID 实际位；C-State 不可得 `—`；温度/功耗不读（需内核传感器，后续） |
+| 内存 | 总容量、已用/可用、组合条、安装插槽/已用插槽、类型/速度/制造商/型号/序列号脱敏、Rank/位宽/电压 | `GlobalMemoryStatusEx`、`GetPerformanceInfo`、`GetSystemFirmwareTable(RawSMBIOS)` | 标准权限；缺失字段显示 `—`；时序/温度不做 |
+| GPU | 适配器型号、专用/共享显存、驱动版本/日期、当前引擎/引擎表、频率、温度（标准 API 可得时） | DXGI/D3DKMT/PDH | 标准权限；实测功耗瓦数不做（需 NVML/ADLX，不在依赖白名单） |
+| 磁盘 | 型号、容量、类型（SSD/HDD/NVMe/SATA）、卷、接口、设备信息、健康状态、SMART 属性 | SetupAPI/IOCTL/注册表；NVMe Health Log / ATA SMART 标准 IOCTL（可得时） | 标准权限可读时显示；设备/权限不支持显示 `—` 与原因；不安装驱动/服务、不自动提权 |
+| 网络 | 适配器链路速度、IPv4/IPv6、MAC、MTU、驱动版本、流量统计 | IP Helper、`GetIfTable2`、注册表 | 标准权限；多适配器列出；缺失 `—` |
+| 电池 | 是否接电源、充电状态、电量%、设计容量/满充容量/当前容量、健康度%、循环次数、电压、放电功率（估算）、化学/制造商/型号/序列号/剩余时间 | `GetSystemPowerStatus`、电池 IOCTL | 台式机显示“未检测到电池”；标准权限；不可得 `—` |
 | 系统 | Windows 版本/Build、UEFI/Secure Boot（可得时）、BIOS 厂商/版本、主板型号 | 注册表/SMBIOS/`GetFirmwareEnvironmentVariable` | 只读；缺失显示 `—` |
 
 **验收：** 标准权限可读；不装驱动/服务；硬件详情采集在后台线程，不阻塞 UI/采样；所有缺失状态显示 N/A；内存/CPU/电池等与 Windows 系统信息/官方 API 对照在容差内；硬件页打开/刷新 ≤100 ms（后台结果）。
@@ -312,15 +311,15 @@ public sealed record ProcessSample(
 
 ### 6.1 设置
 
-- `settings.json` / `preferences.json`：源生成 JSON、原子写（临时文件 + 替换）；
-- 只保存非默认值；字段带版本，旧版本可迁移；
-- 设置写在后台，退出前 flush。
+- 统一文件名 **`settings.json`**（位于 `%LOCALAPPDATA%\WinTask\`，ACL 限制当前用户）；源生成 JSON、原子写（临时文件 + 替换）；
+- 只保存非默认值；字段带版本，旧版本可迁移；7 分类设置 schema/默认值在实现前固化为 ADR 与设置模型测试；
+- 设置写在后台，退出前 flush；列宽/列顺序/窗口位置/Sheet 与侧栏尺寸属于界面偏好，不写敏感信息。
 
 ### 6.2 历史（0.3.0，默认 7 天）
 
-- 0.3.0 默认保留 **7 天**（接口与配置支持后续扩到 30 天/2 GB）；上限可配；
+- 0.3.0 默认保留 **7 天**；可配扩展保留至 30 天，容量上限默认 2 GB（7 天典型库 ≤1 GB）；
 - 存储引擎：SQLite WAL；单写线程、批量事务、预编译语句；
-- 分层：10 分钟内存全采样 + 5 秒帧（Top-20 可配 40/全部）+ 7 天后/需要时分钟聚合；
+- 分层：10 分钟内存全采样 + 5 秒帧（Top-20 可配 40/全部）+ 扩展保留超过 7 天的数据按分钟聚合（按需查询也可聚合）；
 - 表：`frames`、`process_samples`、`process_lifecycle`、`events`、`meta`；
 - 查询：后台线程、只读连接、时间范围/聚合 SQL；UI 异步；
 - 保留：按天删除/增量 vacuum；`HistoryStore` 接口预留按日/月分区；
@@ -333,11 +332,12 @@ public sealed record ProcessSample(
 
 ### 7.1 页面与状态
 
-- 0.1.0 壳层采用**顶部菜单栏（文件/选项/查看/帮助）+ 标签页 + 底部状态栏**，对齐 Windows 任务管理器布局；标签页固定为 `进程/性能/服务/启动/连接/历史`，0.1.0 仅启用进程/性能，其余为占位页并标注计划版本（0.2.0/0.3.0）；设置走对话框（`选项 → 设置…` + 右上角齿轮），不占页签；
-- 默认页 = 进程；进程页全宽表格、顶部 Segmented `应用/树/列表`、默认按应用分组；默认列：名称/状态/CPU/内存/磁盘/网络/GPU/电源使用情况（估算）；双击/右键/Enter 打开右侧 420–480 px 非模态详情 Sheet（不设独立用户页）；「详细信息」由详情 Sheet 承载；
-- 性能页采用页面内左侧资源列表（CPU/内存/磁盘/网络/GPU 多卡/NPU/电池 + 迷你图）+ 右侧大图 + 统计卡；图表默认 60 秒窗口；硬件/电池详情用非模态 Sheet；GPU 温度标准 API 可得时显示，CPU/主板温度不做；
-- 视觉：Shadcn 中性色 + Windows 11 Mica/系统强调色；Win10 纯色回退；浅/深/高对比；动效 120–200 ms，尊重 reduced motion；行高默认 32 px、紧凑 28 px；详见 `docs/wintask-ui-ux-spec.md`；
-- UI 状态只保存离散状态（页面/选中/排序/列配置/筛选/暂停/详情开关）；快照只读。
+- 0.1.0 壳层采用**现代桌面壳层**：默认无常驻菜单栏，标题栏整合品牌 + `Ctrl+K` 命令面板入口 + 主题/设置/`⋯` 应用菜单 + 自绘窗口按钮（`WindowOptions` + Mica）；保留“经典菜单栏”开关；标签页固定为 `进程/性能/服务/启动/连接/历史`，0.1.0 仅启用进程/性能，其余为占位页并标注计划版本（0.2.0/0.3.0）；设置走 7 分类模态对话框（外观/启动与后台/组件/刷新/权限/语言/关于），不占页签；原型中的四个后置页面为 0.2.0/0.3.0 规划预览；
+- 默认页 = 进程；进程页全宽表格、顶部 Segmented `应用/树/列表`、默认按应用分组；默认列：名称/状态/CPU/内存/磁盘/网络/GPU/电源使用情况（估算）；选中操作条 + 行悬停 `⋯` + 右键矩阵；双击/右键/Enter 打开右侧 448 px 非模态详情 Sheet（0.1.0 420–480；0.2.0 可拖 360–640，≤860 px 底部抽屉）；「详细信息」由详情 Sheet 承载，不设独立用户页；
+- 性能页采用页面内左侧资源列表（CPU/内存/磁盘/网络/GPU 多卡含核显/电池如有/NPU 条件显示 + 迷你图）+ 右侧概览/详情二级视图；概览含大图 + 统计卡（窄窗统计卡移到图下）；详情含 CPU 指令集/C-State、内存 SMBIOS 插槽、磁盘健康/SMART、网络适配器信息、GPU 引擎表、电池双图与详情；图表默认 60 秒窗口；硬件/电池详情用非模态 Sheet；GPU 温度标准 API 可得时显示，CPU/主板温度不做；实测 GPU 瓦数不做；
+- 响应式与拖拽：按窗口容器宽度 XL/L/M/S 断点 + ≤680 px 紧凑高度重排；最小窗口 960×600；列宽拖动/复位/键盘、列换位、Sheet/性能侧栏分隔线按 `docs/wintask-layout-and-drag-spec.md` 分版本实现；不设移动端卡片流；
+- 视觉：Shadcn 中性色 + Windows 11 Mica/系统强调色；Win10 纯色回退；浅/深/高对比；动效 120–200 ms，尊重 reduced motion；行高默认 32 px、紧凑 28 px；W-Pulse 品牌图标嵌入 exe/窗口/任务栏/托盘/安装器/关于页；详见 `docs/wintask-ui-ux-spec.md`；
+- UI 状态只保存离散状态（页面/选中/排序/列配置/筛选/暂停/详情开关/窗口与面板尺寸）；快照只读；数值/图表走 paint-only，不在 16 ms 循环写 `State<T>`。
 
 ### 7.2 `ProcessTable` 混合渲染
 
@@ -363,7 +363,9 @@ ProcessTable（AwAUI 组件）
 - 文本用 `Text.BindFormatted<T>`；图标缓存；热图/迷你曲线/进度条放 `DrawingSurface` 局部重绘；
 - 滚动/悬停只更新滚动偏移/transform，不重建行；排序/分组变化才重建索引；
 - 指针悬停/菜单打开冻结行顺序；恢复后重排；
-- 无障碍：Narrator 实测 + 键盘全路径 + 高对比。
+- 列宽/列顺序/可见性由 `ProcessTable` 视图逻辑与列配置管理；0.1.0 支持列宽拖动/双击复位/键盘调整，0.2.0 支持自动宽度/持久化/表头拖拽换位；拖动过程只更新 CSS/布局变量，不重建行，1 秒采样节拍在拖动期间跳过整表重绘（详见 `docs/wintask-layout-and-drag-spec.md`）；
+- 响应式按窗口容器宽度（XL/L/M/S + 紧凑高度）重排，表格内部横向滚动且名称列冻结；最小窗口 960×600；
+- 无障碍：Narrator 实测 + 键盘全路径 + 高对比；分隔条 `role=separator`/`aria-valuenow`。
 
 ### 7.3 图表
 

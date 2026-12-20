@@ -8,7 +8,6 @@
 .serena/
 
 # 本地调研文档（按用户决定不入库，仅本地保留）
-/docs/argus-teardown-and-strategy.md
 /docs/wintask-ultimate-analysis.md
 
 # .NET / MSBuild

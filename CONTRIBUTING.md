@@ -7,10 +7,14 @@
 1. [docs/wintask-architecture-design.md](docs/wintask-architecture-design.md) — 架构与 Q1–Q14 决策
 2. [docs/wintask-task-list.md](docs/wintask-task-list.md) — 版本范围与验收
 3. [docs/wintask-ui-ux-spec.md](docs/wintask-ui-ux-spec.md) — UI/UX 规范
-4. [docs/wintask-metrics-spec.md](docs/wintask-metrics-spec.md) — 指标口径
-5. [docs/wintask-test-performance-plan.md](docs/wintask-test-performance-plan.md) — 测试与性能门禁
-6. [docs/wintask-security-ipc-design.md](docs/wintask-security-ipc-design.md) — 权限/IPC/安全
-7. [AGENTS.md](AGENTS.md) — AI/自动化协作约定（同样适用于人类贡献者）
+4. [docs/wintask-context-menu-spec.md](docs/wintask-context-menu-spec.md) — 右键菜单矩阵
+5. [docs/wintask-layout-and-drag-spec.md](docs/wintask-layout-and-drag-spec.md) — 窗口适配与拖拽交互
+6. [docs/wintask-metrics-spec.md](docs/wintask-metrics-spec.md) — 指标口径
+7. [docs/wintask-test-performance-plan.md](docs/wintask-test-performance-plan.md) — 测试与性能门禁
+8. [docs/wintask-security-ipc-design.md](docs/wintask-security-ipc-design.md) — 权限/IPC/安全
+9. [docs/wintask-implementation-readiness-audit.md](docs/wintask-implementation-readiness-audit.md) — 实现就绪审计与开工清单
+10. [docs/adr/README.md](docs/adr/README.md) — 架构决策记录（重大变更先补 ADR）
+11. [AGENTS.md](AGENTS.md) — AI/自动化协作约定（同样适用于人类贡献者）
 
 ## 开发原则
 
@@ -29,7 +33,8 @@
 3. 本地检查（脚手架落地后）：
 
 ```powershell
-dotnet format --verify-no-changes
+dotnet format WinTask.slnx --verify-no-changes
+# 可选：awaui CLI 已安装时
 awaui format --check .
 awaui check .
 dotnet build WinTask.slnx -c Release
@@ -39,7 +44,7 @@ dotnet publish src/WinTask.Desktop -c Release -r win-x64 -p:PublishAot=true
 
 4. PR 必须通过 CI 门禁：格式、分析器、单测、Headless/黄金截图、AOT 分析、依赖审计；性能门禁在自托管物理基准机执行。
 5. 提交信息用简体中文，说明真实改动与目的；不提交无关文件。
-6. 不要提交 `docs/argus-teardown-and-strategy.md` 与 `docs/wintask-ultimate-analysis.md`（本地调研文档，已在 `.gitignore`）。
+6. 不要提交 `docs/wintask-ultimate-analysis.md`（本地调研文档，已在 `.gitignore`）。
 
 ## 文档与决策
 

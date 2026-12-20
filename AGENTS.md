@@ -17,17 +17,19 @@
 1. `docs/wintask-architecture-design.md` — 架构与 Q1–Q14 决策
 2. `docs/wintask-task-list.md` — 版本范围与验收表
 3. `docs/wintask-ui-ux-spec.md` — UI/UX 细节
-4. `docs/wintask-metrics-spec.md` — 指标口径/单位/缺失语义
-5. `docs/wintask-security-ipc-design.md` — 权限/IPC/安全
-6. `docs/wintask-test-performance-plan.md` — 测试与性能门禁
-7. `docs/wintask-technical-solution.md` — 技术方案汇总
-8. `docs/awaui-dotnet11-technical-plan.md` — AwAUI/CLI/LLM 资源
+4. `docs/wintask-context-menu-spec.md` — 各页面右键菜单与平铺入口
+5. `docs/wintask-layout-and-drag-spec.md` — 窗口尺寸适配、拖拽交互与响应式排版
+6. `docs/wintask-metrics-spec.md` — 指标口径/单位/缺失语义
+7. `docs/wintask-security-ipc-design.md` — 权限/IPC/安全
+8. `docs/wintask-test-performance-plan.md` — 测试与性能门禁
+9. `docs/wintask-technical-solution.md` — 技术方案汇总
+10. `docs/awaui-dotnet11-technical-plan.md` — AwAUI/CLI/LLM 资源
 
-完整索引见 `docs/README.md`。
+完整索引见 `docs/README.md`；实现就绪审计与关键决策记录见 `docs/wintask-implementation-readiness-audit.md` 与 `docs/adr/`。
 
 ## 3. 仓库规则
 
-- **不入库**：`docs/argus-teardown-and-strategy.md`、`docs/wintask-ultimate-analysis.md`（本地调研，已在 `.gitignore` 排除）。
+- **不入库**：`docs/wintask-ultimate-analysis.md`（本地调研，已在 `.gitignore` 排除）。
 - **不提交**：密钥、签名材料（`*.pfx`/`*.snk`/`*.key`）、个人数据、未脱敏日志、命令行/用户名/URL 参数。
 - 提交前检查 `git status`；只提交本任务文件；提交信息用简体中文，说明真实改动与目的。
 - 首次提交需用户明确授权；推送/发布需单独授权。
