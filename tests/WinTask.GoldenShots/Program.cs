@@ -1,0 +1,600 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Threading;
+using System.Threading.Tasks;
+using AwAUI;
+using AwAUI.Graphics;
+using AwAUI.Imaging;
+using AwAUI.Render;
+using AwAUI.Shadcn;
+using AwAUI.Text;
+using AwAUI.UI;
+using WinTask.Domain;
+using WinTask.Engine;
+using WinTask.UI;
+using AppTheme = WinTask.Domain.AppTheme;
+
+namespace WinTask.GoldenShots;
+
+/// <summary>
+/// Renders deterministic golden screenshots of the WinTask shell with synthetic data.
+/// Uses the real text engine and software renderer without opening a window.
+/// </summary>
+internal static class Program
+{
+    [STAThread]
+    private static int Main(string[] args)
+    {
+        string outDir = args.Length > 0 ? args[0] : Path.Combine("docs", "screenshots");
+        Directory.CreateDirectory(outDir);
+        ShadcnTheme.Register();
+
+        var time = new ManualTimeProvider(new DateTimeOffset(2026, 12, 21, 14, 30, 0, TimeSpan.FromHours(8)));
+        AppRuntime runtime = CreateRuntime(time);
+        TextEngine textEngine = new DefaultTextEngine(SystemFonts.CreateCollection());
+
+        // Warm page: fills performance history with 45 deterministic samples.
+        var perfSettings = new AppSettings();
+        perfSettings.Startup.DefaultPage = AppPage.Performance;
+        var perfPage = new ShellPage { Runtime = runtime, Settings = perfSettings, AutoRefresh = false };
+        var perfHost = new OffscreenHost(perfPage, textEngine, 1240, 800, 1f);
+        for (int i = 0; i < 45; i++)
+        {
+            time.Advance(TimeSpan.FromSeconds(1));
+            runtime.Sampler.SampleOnceAsync().GetAwaiter().GetResult();
+            perfPage.RefreshNow();
+            perfHost.RunStable();
+        }
+
+        AppModel perfModel = perfPage.Model!;
+        perfHost.Capture(Path.Combine(outDir, "performance-cpu-1240x800.png"));
+        perfModel.SetCpuChartMode(CpuChartMode.Logical);
+        perfHost.Capture(Path.Combine(outDir, "performance-cpu-logical-1240x800.png"));
+        perfModel.SetCpuChartMode(CpuChartMode.Numa);
+        perfHost.Capture(Path.Combine(outDir, "performance-cpu-numa-1240x800.png"));
+        perfModel.SetCpuChartMode(CpuChartMode.Overall);
+        perfModel.SelectResource(1);
+        perfHost.Capture(Path.Combine(outDir, "performance-memory-1240x800.png"));
+        perfModel.SelectResource(2);
+        perfHost.Capture(Path.Combine(outDir, "performance-disk-1240x800.png"));
+        perfModel.SelectResource(3);
+        perfHost.Capture(Path.Combine(outDir, "performance-network-1240x800.png"));
+        perfModel.SelectResource(4);
+        perfHost.Capture(Path.Combine(outDir, "performance-gpu-1240x800.png"));
+        perfModel.SelectResource(5);
+        perfHost.Capture(Path.Combine(outDir, "performance-battery-1240x800.png"));
+        perfModel.SelectResource(0);
+        perfModel.OpenHardwareSheetAsync().GetAwaiter().GetResult();
+        perfHost.Capture(Path.Combine(outDir, "hardware-sheet-1240x800.png"));
+        perfModel.CloseHardwareSheet();
+
+        // Process page and overlay variants with the latest snapshot.
+        Shot(outDir, textEngine, runtime, "processes-light-1240x800.png");
+        Shot(outDir, textEngine, runtime, "processes-dark-1240x800.png", configure: s => s.Appearance.Theme = AppTheme.Dark);
+        Shot(outDir, textEngine, runtime, "processes-high-contrast-1240x800.png", configure: s => s.Appearance.HighContrast = true);
+        Shot(outDir, textEngine, runtime, "processes-200pct-1240x800.png", width: 1240, height: 800, scale: 2f);
+        Shot(outDir, textEngine, runtime, "processes-960x600.png", width: 960, height: 600);
+        Shot(outDir, textEngine, runtime, "processes-1024x768.png", width: 1024, height: 768);
+        Shot(outDir, textEngine, runtime, "processes-1280x800.png", width: 1280, height: 800);
+        Shot(outDir, textEngine, runtime, "processes-1600x900.png", width: 1600, height: 900);
+        Shot(outDir, textEngine, runtime, "processes-list-longtext-1240x800.png", setup: model => model.SetViewMode(ProcessViewMode.List));
+        Shot(outDir, textEngine, runtime, "processes-tree-1240x800.png", setup: model => model.SetViewMode(ProcessViewMode.Tree));
+        // Warm detail page: fills the detail CPU sparkline history.
+        var detailSettings = new AppSettings();
+        var detailPage = new ShellPage { Runtime = runtime, Settings = detailSettings, AutoRefresh = false };
+        var detailHost = new OffscreenHost(detailPage, textEngine, 1240, 800, 1f);
+        AppModel detailModel = detailPage.Model!;
+        for (int i = 0; i < 40; i++)
+        {
+            time.Advance(TimeSpan.FromSeconds(1));
+            runtime.Sampler.SampleOnceAsync().GetAwaiter().GetResult();
+            detailPage.RefreshNow();
+            detailHost.RunStable();
+            if (i == 0)
+            {
+                ProcessRow first = detailModel.Snapshot.Peek().Rows[0];
+                detailModel.OpenDetail(first);
+                detailModel.LoadMetadataAsync(first.Key).GetAwaiter().GetResult();
+            }
+        }
+
+        detailHost.Capture(Path.Combine(outDir, "detail-sheet-1240x800.png"));
+        Console.WriteLine("Captured detail-sheet-1240x800.png");
+
+        Shot(outDir, textEngine, runtime, "settings-appearance-1240x800.png", setup: model => model.OpenSettings("appearance"));
+        Shot(outDir, textEngine, runtime, "settings-components-1240x800.png", setup: model => model.OpenSettings("components"));
+        Shot(outDir, textEngine, runtime, "palette-1240x800.png", setup: model => model.OpenPalette());
+
+        Console.WriteLine($"Golden screenshots written to {Path.GetFullPath(outDir)}");
+        return 0;
+    }
+
+    private static void Shot(
+        string outDir,
+        TextEngine textEngine,
+        AppRuntime runtime,
+        string fileName,
+        int width = 1240,
+        int height = 800,
+        float scale = 1f,
+        Action<AppSettings>? configure = null,
+        Action<AppModel>? setup = null)
+    {
+        var settings = new AppSettings();
+        configure?.Invoke(settings);
+        var page = new ShellPage { Runtime = runtime, Settings = settings, AutoRefresh = false };
+        var host = new OffscreenHost(page, textEngine, width, height, scale);
+        page.RefreshNow();
+        host.RunStable();
+        setup?.Invoke(page.Model!);
+        host.Capture(Path.Combine(outDir, fileName));
+        Console.WriteLine("Captured " + fileName);
+    }
+
+    private static AppRuntime CreateRuntime(ManualTimeProvider time)
+    {
+        var store = new SnapshotStore();
+        var source = new SyntheticProcessSource();
+        var sampler = new SamplingCoordinator(
+            new SamplingSources(
+                source,
+                new SyntheticGpuSource(),
+                new SyntheticDiskSource(),
+                new SyntheticNetworkSource(),
+                new SyntheticPerProcessNetworkSource(),
+                new SyntheticBatterySource()),
+            store,
+            time,
+            new SamplingOptions { SourceBudgetMs = 500 });
+        var actions = new StubActionService();
+        return new AppRuntime
+        {
+            Snapshots = store,
+            Sampler = sampler,
+            Commands = new CommandDispatcher(actions),
+            Metadata = new ProcessMetadataService(new StubMetadataResolver()),
+            Hardware = new HardwareService(new StubHardwareSource()),
+            SettingsStore = new MemorySettingsStore(),
+            Actions = actions,
+            Privilege = new StubPrivilegeBroker(),
+            Meters = new PerformanceMeters(),
+            SelfPid = 999_999,
+            IsElevated = false,
+        };
+    }
+
+    private sealed class ManualTimeProvider : TimeProvider
+    {
+        private long _ticks;
+        private DateTimeOffset _now;
+
+        public ManualTimeProvider(DateTimeOffset start) => _now = start;
+
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+
+        public override long GetTimestamp() => _ticks;
+
+        public override DateTimeOffset GetUtcNow() => _now;
+
+        public void Advance(TimeSpan by)
+        {
+            _ticks += by.Ticks;
+            _now += by;
+        }
+    }
+
+    private sealed class OffscreenHost
+    {
+        private readonly RenderPipeline _pipeline;
+        private readonly UIRoot _root;
+
+        public OffscreenHost(ShellPage page, TextEngine textEngine, int width, int height, float scale)
+        {
+            _pipeline = new RenderPipeline(textEngine);
+            _pipeline.SetViewport(new Size(width, height), scale);
+            _root = new UIRoot { Pipeline = _pipeline };
+            _root.Mount(page);
+            RunStable();
+        }
+
+        public void RunStable()
+        {
+            for (int i = 0; i < 20 && _root.NeedsFrame; i++)
+            {
+                _root.RunFrame();
+            }
+        }
+
+        public void Capture(string path)
+        {
+            RunStable();
+            Size viewport = _pipeline.Viewport;
+            float scale = _pipeline.Scale > 0 ? _pipeline.Scale : 1f;
+            PixelSize pixelSize = PixelSize.FromSize(viewport, scale);
+            var backend = new SoftwareRenderBackend();
+            using RenderTarget target = backend.CreateOffscreenTarget(pixelSize, scale);
+            var options = new RenderOptions(Color.White, null, null, null, _pipeline.VisualSlots);
+            target.Render(_pipeline.Frame, in options);
+            var rect = new PixelRect(0, 0, pixelSize.Width, pixelSize.Height);
+            byte[] pixels = new byte[pixelSize.Width * pixelSize.Height * 4];
+            target.ReadPixels(rect, pixels, PixelFormat.Rgba8888);
+            Bitmap bitmap = Bitmap.FromRgbaUnpremultiplied(pixels, pixelSize, PixelFormat.Rgba8888);
+            PngCodec.Save(bitmap, path);
+        }
+    }
+
+    private sealed class SyntheticProcessSource : IProcessSnapshotSource
+    {
+        private sealed class ProcDef
+        {
+            public string Name = string.Empty;
+            public string? Path;
+            public string Group = "System";
+            public double CpuWeight;
+            public double MemoryMb;
+            public double DiskMBps;
+            public bool Suspended;
+            public bool Efficiency;
+            public bool VisibleWindow;
+            public int Threads;
+            public string User = "Andy";
+        }
+
+        private static readonly ProcDef[] s_defs =
+        [
+            new() { Name = "ZCode.exe", Path = @"C:\Program Files\ZCode\ZCode.exe", Group = "ZCode", CpuWeight = 0.068, MemoryMb = 860, DiskMBps = 8.6, VisibleWindow = true, Threads = 42 },
+            new() { Name = "ZCode.exe", Path = @"C:\Program Files\ZCode\ZCode.exe", Group = "ZCode", CpuWeight = 0.031, MemoryMb = 310, DiskMBps = 3.2, Threads = 28 },
+            new() { Name = "ZCode.exe", Path = @"C:\Program Files\ZCode\ZCode.exe", Group = "ZCode", CpuWeight = 0.016, MemoryMb = 128, DiskMBps = 1.4, Threads = 22 },
+            new() { Name = "Code.exe", Path = @"C:\Program Files\Microsoft VS Code\Code.exe", Group = "Code", CpuWeight = 0.028, MemoryMb = 240, DiskMBps = 1.8, VisibleWindow = true, Threads = 31 },
+            new() { Name = "msedge.exe", Path = @"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe", Group = "Edge", CpuWeight = 0.034, MemoryMb = 512, DiskMBps = 2.6, VisibleWindow = true, Threads = 38 },
+            new() { Name = "msedge.exe", Path = @"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe", Group = "Edge", CpuWeight = 0.012, MemoryMb = 168, DiskMBps = 0.6, Threads = 18 },
+            new() { Name = "msedge.exe", Path = @"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe", Group = "Edge", CpuWeight = 0.008, MemoryMb = 96, DiskMBps = 0.3, Threads = 14 },
+            new() { Name = "explorer.exe", Path = @"C:\Windows\explorer.exe", Group = "Explorer", CpuWeight = 0.007, MemoryMb = 92, DiskMBps = 0.4, VisibleWindow = true, Threads = 46 },
+            new() { Name = "WeChat.exe", Path = @"C:\Program Files\Tencent\WeChat\WeChat.exe", Group = "WeChat", CpuWeight = 0.014, MemoryMb = 318, DiskMBps = 0.8, VisibleWindow = true, Threads = 32 },
+            new() { Name = "WindowsTerminal.exe", Path = @"C:\Program Files\WindowsApps\Microsoft.WindowsTerminal\WindowsTerminal.exe", Group = "Terminal", CpuWeight = 0.011, MemoryMb = 124, DiskMBps = 0.2, VisibleWindow = true, Threads = 26 },
+            new() { Name = "powershell.exe", Path = @"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe", Group = "PowerShell", CpuWeight = 0.018, MemoryMb = 72, DiskMBps = 0.6, Threads = 16 },
+            new() { Name = "powershell.exe", Path = @"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe", Group = "PowerShell", CpuWeight = 0.004, MemoryMb = 48, DiskMBps = 0.2, Threads = 12 },
+            new() { Name = "notepad.exe", Path = @"C:\Windows\System32\notepad.exe", Group = "Notepad", CpuWeight = 0.002, MemoryMb = 24, DiskMBps = 0.1, VisibleWindow = true, Threads = 8 },
+            new() { Name = "steam.exe", Path = @"C:\Program Files (x86)\Steam\steam.exe", Group = "Steam", CpuWeight = 0.006, MemoryMb = 186, DiskMBps = 0.5, Threads = 44 },
+            new() { Name = "OneDrive.exe", Path = @"C:\Program Files\Microsoft OneDrive\OneDrive.exe", Group = "OneDrive", CpuWeight = 0.004, MemoryMb = 112, DiskMBps = 1.1, Efficiency = true, Threads = 24 },
+            new() { Name = "SearchHost.exe", Path = @"C:\Windows\SystemApps\MicrosoftWindows.Client.CBS\SearchHost.exe", Group = "Search", CpuWeight = 0.001, MemoryMb = 84, Suspended = true, Threads = 18 },
+            new() { Name = "WidgetService.exe", Path = @"C:\Windows\SystemApps\MicrosoftWindows.Client.WebExperience\WidgetService.exe", Group = "Widgets", CpuWeight = 0.003, MemoryMb = 66, VisibleWindow = true, Threads = 21 },
+            new() { Name = "RuntimeBroker.exe", Path = @"C:\Windows\System32\RuntimeBroker.exe", Group = "RuntimeBroker", CpuWeight = 0.002, MemoryMb = 34, Threads = 12 },
+            new() { Name = "RuntimeBroker.exe", Path = @"C:\Windows\System32\RuntimeBroker.exe", Group = "RuntimeBroker", CpuWeight = 0.001, MemoryMb = 28, Threads = 11 },
+            new() { Name = "dwm.exe", Path = @"C:\Windows\System32\dwm.exe", Group = "DWM", CpuWeight = 0.019, MemoryMb = 148, DiskMBps = 0.3, Threads = 24 },
+            new() { Name = "svchost.exe", Path = @"C:\Windows\System32\svchost.exe", Group = "Service Host", CpuWeight = 0.006, MemoryMb = 42, DiskMBps = 0.3, Threads = 18, User = "SYSTEM" },
+            new() { Name = "svchost.exe", Path = @"C:\Windows\System32\svchost.exe", Group = "Service Host", CpuWeight = 0.004, MemoryMb = 32, DiskMBps = 0.2, Threads = 14, User = "SYSTEM" },
+            new() { Name = "svchost.exe", Path = @"C:\Windows\System32\svchost.exe", Group = "Service Host", CpuWeight = 0.003, MemoryMb = 26, DiskMBps = 0.1, Threads = 11, User = "SYSTEM" },
+            new() { Name = "svchost.exe", Path = @"C:\Windows\System32\svchost.exe", Group = "Service Host", CpuWeight = 0.002, MemoryMb = 21, DiskMBps = 0.1, Threads = 9, User = "NETWORK SERVICE" },
+            new() { Name = "System", Path = null, Group = "System", CpuWeight = 0.009, MemoryMb = 16, DiskMBps = 4.2, Threads = 128, User = "SYSTEM" },
+            new() { Name = "Registry", Path = null, Group = "Registry", CpuWeight = 0.001, MemoryMb = 12, Threads = 4, User = "SYSTEM" },
+            new() { Name = "lsass.exe", Path = @"C:\Windows\System32\lsass.exe", Group = "lsass", CpuWeight = 0.002, MemoryMb = 54, Threads = 22, User = "SYSTEM" },
+            new() { Name = "企业微信会议助手（长文本测试）.exe", Path = @"C:\Program Files\Tencent\WXWork\MeetingAssistant.exe", Group = "WXWork", CpuWeight = 0.005, MemoryMb = 132, Threads = 17 },
+        ];
+
+        private int _sample;
+
+        private static uint ParentPidOf(int index) => index switch
+        {
+            1 or 2 => 1000u,
+            5 or 6 => 1016u,
+            11 => 1040u,
+            18 => 1072u,
+            25 or 26 or 27 => 0u,
+            _ => 4u,
+        };
+
+        public ValueTask<Result<RawProcessBatch>> ReadAsync(CancellationToken cancellationToken = default)
+        {
+            _sample++;
+            double t = _sample;
+            const int logical = 8;
+            const double baseMhz = 3200;
+            const double baseCyclesPerSecond = 3_200_000_000d;
+            long ts = 1_764_000_000_000L + _sample * 1000L;
+            var processes = new RawProcessSample[s_defs.Length];
+
+            for (int i = 0; i < s_defs.Length; i++)
+            {
+                ProcDef def = s_defs[i];
+                double wave = 0.75 + 0.25 * Math.Sin((t + i * 3.4) / 7.0);
+                double cpuPercent = def.CpuWeight * 100d * wave;
+                long cpuTicks = (long)(_sample * cpuPercent / 100d * logical * 10_000_000d);
+                long cycles = (long)(_sample * cpuPercent / 100d * logical * baseCyclesPerSecond);
+                long memBytes = (long)(def.MemoryMb * 1024d * 1024d * (0.97 + 0.03 * Math.Sin((t + i) / 5.0)));
+                long diskBytes = (long)(_sample * def.DiskMBps * 1024d * 1024d);
+                processes[i] = new RawProcessSample(
+                    new ProcessKey(1000u + (uint)(i * 4), 133_000_000_000_000_000L + i * 10_000L),
+                    ParentPidOf(i),
+                    def.Name,
+                    def.Path,
+                    cpuTicks,
+                    def.Threads,
+                    120 + i * 7 + _sample / 8,
+                    8,
+                    1,
+                    memBytes,
+                    (long)(memBytes * 1.15),
+                    (long)(memBytes * 1.35),
+                    diskBytes,
+                    diskBytes / 3,
+                    0,
+                    0,
+                    0,
+                    0,
+                    i is 0 or 1,
+                    def.Suspended,
+                    def.Efficiency,
+                    def.VisibleWindow,
+                    def.User == "SYSTEM",
+                    def.User,
+                    "S-1-5-18",
+                    cycles);
+            }
+
+            double[] coreValues = new double[logical];
+            double totalCore = 0;
+            for (int c = 0; c < logical; c++)
+            {
+                double core = 18 + (c % 2 == 0 ? 9 : -4) * Math.Sin((t + c * 1.3) / 6.0) + (c == 2 ? 14 * Math.Sin(t / 3.1) : 0);
+                coreValues[c] = Math.Clamp(core, 1, 96);
+                totalCore += coreValues[c];
+            }
+
+            long totalMemory = 16L * 1024 * 1024 * 1024;
+            double usedMemory = 7.3 + 0.45 * Math.Sin(t / 8.0);
+            long usedBytes = (long)(usedMemory * 1024 * 1024 * 1024);
+            var cpu = new CpuSystemMetrics
+            {
+                LogicalProcessorCount = logical,
+                PhysicalCoreCount = 8,
+                TotalPercent = MetricValue<double>.Valid(Math.Round(totalCore / logical, 1), MetricSource.NtSnapshot, ts),
+                KernelPercent = MetricValue<double>.Valid(4.2, MetricSource.NtSnapshot, ts),
+                UserPercent = MetricValue<double>.Valid(Math.Round(totalCore / logical - 4.2, 1), MetricSource.NtSnapshot, ts),
+                Cores = [new CpuCoreSample(0, coreValues[0]), new CpuCoreSample(1, coreValues[1]), new CpuCoreSample(2, coreValues[2]), new CpuCoreSample(3, coreValues[3]), new CpuCoreSample(4, coreValues[4]), new CpuCoreSample(5, coreValues[5]), new CpuCoreSample(6, coreValues[6]), new CpuCoreSample(7, coreValues[7])],
+                NumaNodes = [new CpuNumaNodeSample(0, Math.Round((coreValues[0] + coreValues[1] + coreValues[2] + coreValues[3]) / 4.0, 1)), new CpuNumaNodeSample(1, Math.Round((coreValues[4] + coreValues[5] + coreValues[6] + coreValues[7]) / 4.0, 1))],
+                CurrentFrequencyMhz = MetricValue<double>.Valid(3700 + 180 * Math.Sin(t / 4.0), MetricSource.Win32, ts),
+                BaseFrequencyMhz = MetricValue<double>.Valid(baseMhz, MetricSource.Registry, ts),
+                ProcessCount = s_defs.Length,
+                ThreadCount = 612,
+                HandleCount = 38_420,
+                UptimeSeconds = 86_400 + _sample,
+            };
+            var memory = new MemorySystemMetrics
+            {
+                TotalBytes = MetricValue<long>.Valid(totalMemory, MetricSource.Win32, ts),
+                AvailableBytes = MetricValue<long>.Valid(totalMemory - usedBytes, MetricSource.Win32, ts),
+                UsedBytes = MetricValue<long>.Valid(usedBytes, MetricSource.Win32, ts),
+                CompressedBytes = MetricValue<long>.Valid((long)(1.15 * 1024 * 1024 * 1024), MetricSource.Win32, ts),
+                CommitTotalBytes = MetricValue<long>.Valid((long)(8.6 * 1024 * 1024 * 1024), MetricSource.Win32, ts),
+                CommitLimitBytes = MetricValue<long>.Valid((long)(24.0 * 1024 * 1024 * 1024), MetricSource.Win32, ts),
+                CachedBytes = MetricValue<long>.Valid((long)(3.4 * 1024 * 1024 * 1024), MetricSource.Win32, ts),
+                PagedPoolBytes = MetricValue<long>.Valid((long)(512 * 1024 * 1024), MetricSource.Win32, ts),
+                NonPagedPoolBytes = MetricValue<long>.Valid((long)(704 * 1024 * 1024), MetricSource.Win32, ts),
+                HardwareReservedBytes = MetricValue<long>.Valid((long)(320 * 1024 * 1024), MetricSource.Win32, ts),
+            };
+            return ValueTask.FromResult(Result<RawProcessBatch>.Success(new RawProcessBatch(processes, cpu, memory, ts, _sample)));
+        }
+    }
+
+    private sealed class SyntheticGpuSource : IGpuSource
+    {
+        private int _sample;
+
+        public ValueTask<Result<GpuBatch>> ReadAsync(CancellationToken cancellationToken = default)
+        {
+            _sample++;
+            double t = _sample;
+            double util = Math.Clamp(24 + 18 * Math.Sin(t / 5.0) + 8 * Math.Sin(t / 2.1), 2, 99);
+            var adapters = new List<GpuAdapterMetrics>
+            {
+                new()
+                {
+                    Index = 0,
+                    Name = "NVIDIA GeForce RTX 4070 SUPER",
+                    DriverVersion = "31.0.15.5222",
+                    DedicatedMemoryBytes = 12L * 1024 * 1024 * 1024,
+                    SharedMemoryBytes = 16L * 1024 * 1024 * 1024,
+                    UtilizationPercent = MetricValue<double>.Valid(Math.Round(util, 1), MetricSource.Pdh),
+                    BusiestEngine = "3D",
+                    Engines =
+                    [
+                        new GpuEngineSample("3D", Math.Round(util, 1)),
+                        new GpuEngineSample("Copy", Math.Round(2.4 + 1.2 * Math.Sin(t / 3.0), 1)),
+                        new GpuEngineSample("VideoEncode", Math.Round(0.8 + 0.5 * Math.Sin(t / 4.0), 1)),
+                    ],
+                    DedicatedMemoryUsedBytes = MetricValue<double>.Valid((long)(2.35 * 1024 * 1024 * 1024 + 96 * 1024 * 1024 * Math.Sin(t / 6.0)), MetricSource.Pdh),
+                    SharedMemoryUsedBytes = MetricValue<double>.Valid((long)(420 * 1024 * 1024), MetricSource.Pdh),
+                },
+            };
+            var processes = new Dictionary<uint, ProcessGpuSample>
+            {
+                [1000] = new(3.8, "3D", 512L * 1024 * 1024, 64L * 1024 * 1024),
+                [1016] = new(1.1, "3D", 180L * 1024 * 1024, 32L * 1024 * 1024),
+                [1012] = new(0.4, "3D", 96L * 1024 * 1024, 16L * 1024 * 1024),
+                [1080] = new(1.6, "3D", 24L * 1024 * 1024, 48L * 1024 * 1024),
+            };
+            return ValueTask.FromResult(Result<GpuBatch>.Success(new GpuBatch(adapters, processes, NpuMetrics.Unavailable)));
+        }
+    }
+
+    private sealed class SyntheticDiskSource : IDiskSource
+    {
+        private int _sample;
+
+        public ValueTask<Result<IReadOnlyList<DiskDeviceMetrics>>> ReadAsync(CancellationToken cancellationToken = default)
+        {
+            _sample++;
+            double t = _sample;
+            double read = 68 + 32 * Math.Sin(t / 4.5);
+            double write = 34 + 18 * Math.Sin(t / 3.3 + 1.2);
+            var disks = new List<DiskDeviceMetrics>
+            {
+                new()
+                {
+                    Name = "磁盘 0 (C: D:)",
+                    Model = "Samsung SSD 990 PRO 2TB",
+                    MountPoint = "C:, D:",
+                    ActivityPercent = MetricValue<double>.Valid(Math.Clamp(18 + 12 * Math.Sin(t / 5.0), 1, 99), MetricSource.Win32),
+                    ReadBytesPerSecond = MetricValue<double>.Valid((long)(read * 1024 * 1024), MetricSource.Win32),
+                    WriteBytesPerSecond = MetricValue<double>.Valid((long)(write * 1024 * 1024), MetricSource.Win32),
+                    AverageResponseMs = MetricValue<double>.Valid(Math.Round(0.4 + 0.2 * Math.Abs(Math.Sin(t / 4.0)), 2), MetricSource.Win32),
+                    QueueLength = MetricValue<double>.Valid(Math.Round(0.3 + 0.25 * Math.Abs(Math.Sin(t / 3.0)), 2), MetricSource.Win32),
+                    CapacityBytes = 2L * 1024 * 1024 * 1024 * 1024,
+                    FreeBytes = 1080L * 1024 * 1024 * 1024,
+                    FileSystem = "NTFS",
+                    IsSystemDisk = true,
+                    HasPageFile = true,
+                    MediaType = "NVMe",
+                },
+            };
+            return ValueTask.FromResult(Result<IReadOnlyList<DiskDeviceMetrics>>.Success(disks));
+        }
+    }
+
+    private sealed class SyntheticNetworkSource : INetworkSource
+    {
+        private int _sample;
+
+        public ValueTask<Result<IReadOnlyList<NetworkAdapterMetrics>>> ReadAsync(CancellationToken cancellationToken = default)
+        {
+            _sample++;
+            double t = _sample;
+            double send = Math.Max(0, 1.8 + 1.4 * Math.Sin(t / 3.7));
+            double receive = Math.Max(0, 6.4 + 4.2 * Math.Sin(t / 4.3 + 0.8));
+            var adapters = new List<NetworkAdapterMetrics>
+            {
+                new()
+                {
+                    Name = "以太网",
+                    Description = "Intel(R) Ethernet Controller I226-V",
+                    DnsName = "desktop.wintask.local",
+                    SendMbps = MetricValue<double>.Valid(Math.Round(send, 2), MetricSource.Win32),
+                    ReceiveMbps = MetricValue<double>.Valid(Math.Round(receive, 2), MetricSource.Win32),
+                    SendBytesPerSecond = (long)(send * 1_000_000 / 8),
+                    ReceiveBytesPerSecond = (long)(receive * 1_000_000 / 8),
+                    LinkSpeedBitsPerSecond = 1_000_000_000,
+                    MacAddress = "00-1B-21-5A-7C-3E",
+                    Mtu = 1500,
+                    Ipv4 = "192.168.1.20",
+                    Ipv6 = "fe80::1b21:5a7c:3e",
+                    DriverVersion = "12.18.9.12",
+                    AdapterType = "Ethernet 802.3",
+                    IsUp = true,
+                },
+            };
+            return ValueTask.FromResult(Result<IReadOnlyList<NetworkAdapterMetrics>>.Success(adapters));
+        }
+    }
+
+    private sealed class SyntheticPerProcessNetworkSource : IPerProcessNetworkSource
+    {
+        private int _sample;
+
+        public ValueTask<Result<PerProcessNetworkBatch>> ReadAsync(CancellationToken cancellationToken = default)
+        {
+            _sample++;
+            double t = _sample;
+            double a = Math.Max(0, 0.9 + 0.6 * Math.Sin(t / 3.4));
+            var rates = new Dictionary<uint, NetworkRateSample>
+            {
+                [1000] = new(Math.Round(a, 2), Math.Round(a + 2.6, 2), (long)(a * 125_000), (long)((a + 2.6) * 125_000)),
+                [1016] = new(0.12, 0.42, 15_000, 52_500),
+                [1048] = new(0.04, 0.18, 5_000, 22_500),
+                [1080] = new(0, 0, 0, 0),
+            };
+            return ValueTask.FromResult(Result<PerProcessNetworkBatch>.Success(new PerProcessNetworkBatch(rates, 0.02, 0.05)));
+        }
+    }
+
+    private sealed class SyntheticBatterySource : IBatterySource
+    {
+        private int _sample;
+
+        public ValueTask<Result<BatteryMetrics>> ReadAsync(CancellationToken cancellationToken = default)
+        {
+            _sample++;
+            double t = _sample;
+            var battery = new BatteryMetrics
+            {
+                IsPresent = true,
+                OnAcPower = false,
+                IsCharging = false,
+                ChargePercent = MetricValue<double>.Valid(Math.Max(38, 76 - t * 0.08), MetricSource.Win32),
+                VoltageVolts = MetricValue<double>.Valid(15.42, MetricSource.Win32),
+                DischargePowerWatts = MetricValue<double>.Valid(Math.Round(9.8 + 1.1 * Math.Sin(t / 5.0), 2), MetricSource.Win32),
+                DesignCapacityMwh = MetricValue<double>.Valid(80_000, MetricSource.Win32),
+                FullChargeCapacityMwh = MetricValue<double>.Valid(74_500, MetricSource.Win32),
+                CurrentCapacityMwh = MetricValue<double>.Valid(56_600, MetricSource.Win32),
+                HealthPercent = MetricValue<double>.Valid(93.1, MetricSource.Win32),
+                CycleCount = MetricValue<int>.Valid(142, MetricSource.Win32),
+                EstimatedRemainingMinutes = MetricValue<int>.Valid(345, MetricSource.Win32),
+                Chemistry = "Li-ion",
+                Manufacturer = "SMP",
+                Model = "5B11H56379",
+                DevicePath = @"\Device\Battery\0001",
+            };
+            return ValueTask.FromResult(Result<BatteryMetrics>.Success(battery));
+        }
+    }
+
+    private sealed class StubActionService : IProcessActionService
+    {
+        public ValueTask<CommandOutcome> ExecuteAsync(ProcessCommand command, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(CommandOutcome.Ok("done"));
+    }
+
+    private sealed class StubPrivilegeBroker : IPrivilegeBroker
+    {
+        public ValueTask<Result<bool>> IsElevatedAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult(Result<bool>.Success(false));
+
+        public ValueTask<CommandOutcome> RunElevatedAsync(ElevatedCommandRequest request, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(CommandOutcome.Ok("elevated"));
+    }
+
+    private sealed class StubMetadataResolver : IProcessMetadataResolver
+    {
+        public ValueTask<Result<ProcessMetadata>> ResolveAsync(ProcessKey key, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(Result<ProcessMetadata>.Success(new ProcessMetadata(key, @"C:\Program Files\ZCode\ZCode.exe", "ZCode.exe", "Andy", "S-1-5-21-1", "WinTask Labs", "有效", false, true)));
+    }
+
+    private sealed class StubHardwareSource : IHardwareInfoSource
+    {
+        public ValueTask<Result<HardwareOverview>> ReadAsync(bool refresh, CancellationToken cancellationToken = default)
+        {
+            return ValueTask.FromResult(Result<HardwareOverview>.Success(new HardwareOverview
+            {
+                CollectedAtUnixMs = 1_764_000_000_000L,
+                Cpu = new CpuHardwareInfo
+                {
+                    Name = "AMD Ryzen 7 7800X3D 8-Core Processor",
+                    Manufacturer = "AuthenticAMD",
+                    PhysicalCores = 8,
+                    LogicalProcessors = 8,
+                    BaseFrequencyMhz = 3200,
+                    L2CacheBytes = 8L * 1024 * 1024,
+                    L3CacheBytes = 96L * 1024 * 1024,
+                },
+                Memory = new MemoryHardwareInfo
+                {
+                    TotalBytes = 16L * 1024 * 1024 * 1024,
+                    Modules = [new MemoryModuleInfo { Slot = "DIMM_A1", Manufacturer = "Kingston", PartNumber = "KF560C36-16", CapacityBytes = 16L * 1024 * 1024 * 1024, ConfiguredSpeedMhz = 6000, MaxSpeedMhz = 6000 }],
+                },
+            }));
+        }
+    }
+
+    private sealed class MemorySettingsStore : ISettingsStore
+    {
+        private AppSettings _settings = new();
+
+        public AppSettings Load() => _settings;
+
+        public ValueTask<Result<AppSettings>> SaveAsync(AppSettings settings, CancellationToken cancellationToken = default)
+        {
+            _settings = settings;
+            return ValueTask.FromResult(Result<AppSettings>.Success(settings));
+        }
+    }
+}

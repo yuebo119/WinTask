@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <RootNamespace>WinTask.GoldenShots</RootNamespace>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\WinTask.Domain\WinTask.Domain.csproj" />
+    <ProjectReference Include="..\..\src\WinTask.Engine\WinTask.Engine.csproj" />
+    <ProjectReference Include="..\..\src\WinTask.UI\WinTask.UI.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="AwAUI" />
+    <PackageReference Include="AwAUI.Shadcn" />
+  </ItemGroup>
+</Project>
