@@ -2,9 +2,9 @@
 
 | 项目 | 内容 |
 |---|---|
-| 日期 | 2026-12-22（最终收口复验；历史基线见 §2） |
+| 日期 | 2026-12-22（最终收口复验 + 发布前界面修复 ADR-0017；历史基线见 §2） |
 | 环境 | Windows 10 22H2 x64（19045）；.NET SDK 11.0.101；运行时 11.0.1；32 逻辑处理器；150% DPI；AwAUI **0.3.3**（ADR-0012）；TUnit 1.95.9（ADR-0006）；非管理员标准权限会话（管理员端到端以按需 UAC 提权执行） |
-| 结论 | **0.1.0 本地可执行的收口项已完成并通过验证，可作为发布候选（待 EV 证书正式签名与生产更新公钥/URL 注入后对外发布）**：在 2026-12-21 基线（列式 SoA + 自绘 ProcessTable、AwAUI 0.3.3、低分配采样与内存收缩）之上，2026-12-22 完成原生托盘悬停卡片、Win11 Mica 恢复、ETW 独立会话与事件分类修复、网络适配器硬件优先排序修复、UAC Helper/IFEO/ETW 管理员端到端、冷启动/热启动/UI tick 复测、UIA/中文输入/Narrator 启动冒烟与发布交付（NSIS 实编、本机安装/卸载、SBOM、校验和、发布说明、更新通道注入机制）。按用户 2026-12-22 决定（ADR-0014）：**0.1.0 跳过空闲工作集 ≤80 MB（实测 95.6–95.9 MB）与 72 h soak，VM 测试不做**；EV 证书、干净 VM 与生产更新地址/公钥仍是外部项；未弱化任何测试断言或保留门禁阈值。 |
+| 结论 | **0.1.0 本地可执行的收口项已完成并通过验证，可作为发布候选（待 EV 证书正式签名与生产更新公钥/URL 注入后对外发布）**：在 2026-12-21 基线（列式 SoA + 自绘 ProcessTable、AwAUI 0.3.3、低分配采样与内存收缩）之上，2026-12-22 完成原生托盘悬停卡片、Win11 Mica 恢复、ETW 独立会话与事件分类修复、网络适配器硬件优先排序修复、UAC Helper/IFEO/ETW 管理员端到端、冷启动/热启动/UI tick 复测、UIA/中文输入/Narrator 启动冒烟与发布交付（NSIS 实编、本机安装/卸载、SBOM、校验和、发布说明、更新通道注入机制）；发布前按用户反馈完成 ADR-0017 界面修复（无边框 WS_POPUP 消除顶部黑条、标题栏拖动/双击与透明边缘缩放、命令面板居中、资源列表迷你图在左/文字在右、性能页窄窗口不重叠、悬停后排序恢复）。按用户 2026-12-22 决定（ADR-0014）：**0.1.0 跳过空闲工作集 ≤80 MB（实测 95.6–95.9 MB）与 72 h soak，VM 测试不做**；EV 证书、干净 VM 与生产更新地址/公钥仍是外部项；未弱化任何测试断言或保留门禁阈值。 |
 
 ---
 
@@ -16,10 +16,10 @@
 |---|---|---|
 | `dotnet build WinTask.slnx -c Release --no-restore` | 成功；0 警告 / 0 错误 | 通过 |
 | `dotnet format WinTask.slnx --verify-no-changes --no-restore` | 通过 | 通过 |
-| `dotnet test --solution WinTask.slnx -c Release --no-build --no-restore` | **106/106 通过**（Domain 15、Engine/Storage 41、UI Headless 23、Windows 集成 27）；0 失败、0 跳过；新增托盘卡片行、托盘宿主/消息循环、ETW 管理员采集、更新通道配置、标题栏原生命中区/唯一搜索框、资源列表分隔条持久化测试 | 通过 |
-| `dotnet publish src/WinTask.Desktop -c Release -r win-x64 -p:PublishAot=true -o artifacts/publish/win-x64` | 成功；`WinTask.exe` **17,875,456 字节（17.05 MiB）**，0 警告/0 错误 | 通过 |
+| `dotnet test --solution WinTask.slnx -c Release --no-build --no-restore` | **107/107 通过**（Domain 15、Engine/Storage 41、UI Headless 24、Windows 集成 27）；0 失败、0 跳过；新增/更新悬停后显式排序与重建释放冻结、960×600 性能图表卡无重叠/裁切、资源迷你图在左、标题栏无 caption 区/8 个边缘命中层、资源列表分隔条持久化等测试 | 通过 |
+| `dotnet publish src/WinTask.Desktop -c Release -r win-x64 -p:PublishAot=true -o artifacts/publish/win-x64` | 成功；`WinTask.exe` **17,883,648 字节（17.06 MiB）**，0 警告/0 错误 | 通过 |
 | `WinTask.AotSmoke` NativeAOT 发布与运行 | `WinTask AOT smoke passed: realized=24, rows=1000, theme-tokens=local` | 通过 |
-| GoldenShots `--check docs/screenshots` | 23/23 逐像素一致（0 容差） | 通过 |
+| GoldenShots `--check docs/screenshots` | 26/26 逐像素一致（0 容差；新增 CPU/GPU/电池 960×600） | 通过 |
 | GoldenShots `--check-english` | 通过（无未翻译中文） | 通过 |
 | `WinTask.Performance`（1000 行，20 次） | 排序 P95 **1.16 ms**（≤100）；平滑滚动 P95 **2.39 ms**；远距跳转 P95 **12.20 ms**（≤16.7）；初始/最大绘制 24/25 行；末行可达 | 通过 |
 | 冷启动 ≤400 ms（`scripts/measure-cold-start.ps1`） | 管理员执行 `FlushModifiedList + PurgeStandbyList`、等待 2.5 s，经 `explorer.exe + wscript` 以中完整性启动 `StartupProbe`（1 预热 + 5 正式）：`--software` **109.0–118.1 ms，P95 118.06 ms**；默认 D3D11 **109.1–125.9 ms，P95 125.86 ms**（`artifacts/cold-start/final3-*`） | **通过**（文件缓存冷模拟；重启后真冷启动未测） |
@@ -46,17 +46,25 @@
 
 ### 0.4 发布交付（G-07，2026-12-22）
 
-- 产物：`artifacts/release/` 下 `WinTask-0.1.0-setup.exe`（**5,937,648 字节**，NSIS 3.11 实编，FileVersion 0.1.0.0）、`wintask-0.1.0-win-x64-portable.zip`（7,753,729 字节）、`wintask-0.1.0-sbom.cdx.json`（36 组件）、`THIRD-PARTY-NOTICES.md`、`RELEASE-NOTES-0.1.0.md`、`SHA256SUMS.txt`（5 文件，`sha256sum -c` 全部 OK）。
-- 本机 NSIS 冒烟：静默安装 exit 0；安装目录文件（`WinTask.exe`/`README.md`/`LICENSE`/`RELEASE-NOTES.md`/`THIRD-PARTY-NOTICES.md`/`Uninstall.exe`）、64 位卸载注册表项（`DisplayVersion=0.1.0`）、全用户开始菜单快捷方式、`HKLM\Software\WinTask` 均存在；安装后的 `WinTask.exe` 以 `--software --probe-output` 运行成功（`mainToReadyMs=17.83`、`backend=Software`）且哈希与发布文件一致；静默卸载后安装目录、卸载项、`HKLM\Software\WinTask` 与快捷方式全部清除。
+- 产物（ADR-0017 修复后重建）：`artifacts/release/` 下 `WinTask-0.1.0-setup.exe`（**5,937,855 字节**，NSIS 3.11 实编，FileVersion 0.1.0.0）、`wintask-0.1.0-win-x64-portable.zip`（7,757,133 字节）、`wintask-0.1.0-sbom.cdx.json`（49,615 字节，36 组件）、`THIRD-PARTY-NOTICES.md`、`RELEASE-NOTES-0.1.0.md`、`SHA256SUMS.txt`（5 文件，`sha256sum -c` 全部 OK）。
+- 本机 NSIS 冒烟：静默安装 exit 0；安装目录文件（`WinTask.exe`/`README.md`/`LICENSE`/`RELEASE-NOTES.md`/`THIRD-PARTY-NOTICES.md`/`Uninstall.exe`）、64 位卸载注册表项（`DisplayVersion=0.1.0`）、全用户开始菜单快捷方式、`HKLM\Software\WinTask` 均存在；安装后的 `WinTask.exe` 以 `--software --probe-output` 运行成功（`mainToReadyMs=32.14`、`uiTickP95Ms=2.90`、`workingSetMb=99.9`、`backend=Software`）且哈希与发布文件一致；静默卸载后安装目录、卸载项、`HKLM\Software\WinTask` 与快捷方式全部清除（ADR-0017 重建后复跑通过）。
 - 签名流程：`scripts/release.ps1 -SigningCertThumbprint` 用临时受信自签证书验证 `WinTask.exe` 与 `setup.exe` 的 `Get-AuthenticodeSignature` 均为 `Valid`（测试后清理证书）；**正式发布仍需用户提供 EV 证书**，当前产物未签名。
 - 更新通道：`UpdateChannelConfig` 默认空配置（无网络请求）；`-p:WinTaskUpdateChannelConfig=<json>` 嵌入验证通过；`scripts/update-channel.ps1` 生成 ECDSA P-256 密钥、配置与签名清单并自校验通过；官方清单 URL 与生产公钥待发布时注入。
 
 ### 0.5 窗口与界面交互修复（ADR-0016，2026-12-22）
 
 - **搜索入口**：标题栏改为独立“命令面板”按钮（Command 图标 + `Ctrl K`，不显示为搜索输入），进程页 `Ctrl+F` 搜索框为唯一搜索框（Headless 断言仅 1 个 `.wt-search`）。
-- **窗口缩放与标题栏**：主窗口改用 `WindowDecorations.ExtendClientArea` + `Resizable=true`；`WM_NCHITTEST` 实测标题栏空白 = `HTCAPTION(2)`、右边缘 = `HTRIGHT(11)`、内容区 = `HTCLIENT(1)`；拖动右边框使窗口宽度 1882→1762 物理像素；双击标题栏最大化（`IsZoomed=True`、全屏工作区），最大化按钮 UIA 名称/图标切换为“还原”，点击还原恢复“最大化”。
+- **窗口缩放与标题栏**：ADR-0016 阶段曾改用 `WindowDecorations.ExtendClientArea`；发布前实测发现部分窗口状态会暴露原生标题栏黑条，已由 ADR-0017 改为无边框 `WS_POPUP` + 应用拖动/双击 + 透明边缘缩放层（详见 §0.6）。
 - **性能页双分隔条**：新增左侧资源列表分隔条（188–360 px，默认 XL 252 / L 224 / M 200，`PerformanceSettings.SidebarWidth` 持久化，双击/`Home/Enter` 复位、`←/→` ±16/48）；右侧统计栏分隔条（230–420 px，默认 294）补齐双击复位与统一步长。真实窗口长拖动（中途停顿 1.4 s 跨多次 1 s 快照刷新）资源列表 252→319 px、统计栏 294→337 px，均写入 `settings.json` 并保持 UIA `aria-valuenow` 更新。
-- **响应式排版**：960×600 / 1240×800 / 1600×900 真实窗口与 23 张重新生成的黄金截图核对无溢出；≤1079 px 概览单列+统计栏分隔条隐藏+进程工具栏换行；≤860 px 性能侧栏转为顶部横向资源条并隐藏资源列表分隔条。
+- **响应式排版**：960×600 / 1240×800 / 1600×900 真实窗口与重新生成的黄金截图核对无溢出；≤1079 px 概览单列+统计栏分隔条隐藏+进程工具栏换行；≤860 px 性能侧栏转为顶部横向资源条并隐藏资源列表分隔条；ADR-0017 修复窄窗口卡片压缩重叠并新增 960×600 GPU/电池/CPU 基线（详见 §0.6）。
+
+### 0.6 发布前界面修复（ADR-0017，2026-12-22）
+
+- **顶部黑条**：用户截图显示自绘标题栏上方叠有原生黑色标题栏（约 35 px，带原生最小化/最大化/关闭）；主窗口改为 `WindowDecorations.None`（`WS_POPUP`）+ `Resizable=true`，标题栏空白区调用 `BeginDragMove`、450 ms 内二次按下切换最大化，8 个透明边缘/四角命中层调用 `BeginDragResize`，窗口按钮保留 `minimize/maximize/close` 命中区与 Snap Layouts 语义。真实窗口实测窗口矩形与客户区一致、`topInset=0`，截图无黑条；标题栏拖动 +72,+36；右/底/左/上/右下角缩放分别 +72、+40、+60/-60、+40/-40、+40/+40；双击标题栏最大化（客户区 2560×1540，工作区），按钮图标切换为“还原”且真实点击还原恢复 1440×940；最小化 `IsIconic=True` 并可恢复；关闭按钮退出进程。
+- **命令面板居中**：真实窗口 UIA 测得命令面板按钮中心与窗口中心偏差 **0 px**（960×600）。
+- **资源列表与窄窗口排版**：性能资源行改为左侧 68×38 迷你面积图（`Charts.MiniChart`，网络双系列）+ 右侧名称/当前值/副标题；`.wt-chart-wrap`/`.wt-battery-visual`/`.wt-cores-block.expanded` 等改为 `flex: 1 0 auto`，概览 `flex: 1 0 auto`，≤1079 px 单列概览 `flex: none` + 统计卡 `flex: none` 且统计行不内部滚动（整页主区滚动）；图表/附加块标题与图例允许换行。960×600 离屏黄金截图（CPU/GPU/电池）与真实窗口截图无文字/图表重叠或裁切；Headless 新增 960×600 图表卡区块顺序/不越界与迷你图在文字左侧断言。
+- **进程页排序**：`AppModel` 悬停状态改为单个 `_hoveredKey` + `ClearRowHover()`，仅排序/搜索/视图/折叠条件未变化时冻结；`ProcessTable` 记录实际 `_hoverKey`，行 key 变化时先 leave 旧 key，指针离开表体调用 `ClearRowHover()`。真实 AOT 窗口实测悬停行 2.6 s 后点击 CPU 列头，`sortDescending` true→false 且 UIA 行序同步升序（Secure System 0.0% 在前），离开后再次点击恢复降序。
+- **自动化**：107/107 测试（UI Headless 24）、26/26 黄金截图 `--check`、`--check-english`、Release 构建 0 警告、`dotnet format --verify-no-changes`、AOT 17,883,648 字节、AotSmoke 均通过。
 
 ---
 
@@ -70,15 +78,15 @@
 | 0.1-007/009/010 性能与硬件 | DXGI 枚举 + PDH GPU Engine/Process Memory/Adapter Memory（英文计数器、PDH 失败诚实降级；**无分配 UTF-16 span 实例名解析 + 原生复用 scratch 缓冲**，单次调用分配约 5–8 KB）；NPU 能力探测；磁盘性能（PDH PhysicalDisk + 卷/设备 IOCTL，**拓扑缓存 5 秒 + 可复用 PDH 缓冲**）；网络适配器（`GetIfTable2`+`GetAdaptersAddresses`+驱动注册表），过滤 WAN Miniport 等伪适配器（硬件接口/媒体连接/可用地址规则，保留可用虚拟适配器并标注“虚拟”）；GPU 过滤 `Microsoft Basic Render Driver` 等软件适配器（有硬件 GPU 时隐藏）；硬件概览（CPUID 25 指令集、SMBIOS 0/1/2/4/16/17、DXGI/驱动、NVMe Health Log、电池 IOCTL、系统/UEFI/SecureBoot 能力探测）；`HardwareService` 缓存/后台按需采集（不随启动预热） | `Windows/*Probe.cs`、`Windows/NetworkProbe.cs`、`Windows/DxgiAdapters.cs`、`Windows/PdhGpuSource.cs`、`Windows/DiskMetricsSource.cs`、`Windows/HardwareInfoSource.cs`、`Engine/HardwareService.cs` |
 | 0.1-000 基线（AwAUI 0.3.3） | `AwAUI` 家族 `0.3.0 → 0.3.1 → 0.3.3`（ADR-0012）：0.3.1 只读文本选区/高亮、Popup 锚点修复、Win32 标题栏拖拽物理屏幕坐标修复（自绘标题栏调用 `HostWindow.BeginDragMove()` 直接受益）；0.3.2 无反射 DI/组件观察者/服务提供者优化（本仓库保留显式组合根，不采用 `@inject`/`[Inject]`）；0.3.3 Android FrameClock 修复与 `UIRoot` 跨线程 dispatch 加固；NuGet HTTP 缓存旧索引导致初次 0.3.3 还原 `NU1102`，用 `dotnet restore --force-evaluate --no-cache` 成功还原并更新 6 个锁文件 | `Directory.Packages.props`、`packages.lock.json`、`Desktop/Program.cs` |
 | 0.1-008 ETW 网络 | NT Kernel Logger 网络事件消费者（管理员）；标准权限返回结构化 `AccessDenied`，UI 显示 `—` 与源健康提示；不伪造 0；未在管理员会话实测 | `Windows/EtwNetworkSource.cs` |
-| 0.1-011/012 进程页 | **自绘 `ProcessTable`**（ADR-0010）：DOM 表头（列标题/系统汇总/排序箭头/列宽拖动/键盘/右键菜单/`columnheader` 语义）+ 原生滚动容器（`ScrollController` + 透明占位块）+ 视口 `DrawingSurface` 绘制可见行 + 64 槽语义镜像（`part=item`、`aria-posinset/setsize/selected`、完整 `aria-label`）；滚动/悬停只 `InvalidatePaint` 不重建元素树；`ProcessTablePainter` 绘制冻结名称列、行背景/悬停/选中/分组、语义热图胶囊、状态点/徽章、5 档电源条、真实应用图标与彩色首字母字形回退，256 项文本布局 FIFO 缓存（ADR-0013）；应用/树/列表三视图、默认 8 列（`CPU Utility` 可选列默认隐藏）、稳定排序 N/A 最后、搜索、悬停/菜单冻结可见行序、UIA/aria、行 `⋯` 与右键菜单；列宽拖动/双击复位/键盘 `←/→/Shift/Home`、列显隐/移动/恢复默认列；紧凑 28/舒适 32 行高；详情 Sheet 448 px 非模态（应用图标头部/操作条/资源卡/60 s CPU 面积图/身份与详细信息卡）；黄金截图 23 张 | `UI/ProcessTable.cs`、`UI/ProcessTablePainter.cs`、`UI/ProcessPage.cs`、`UI/AppModel.cs`、`UI/ProcessIconCache.cs`、`tests/WinTask.GoldenShots` |
+| 0.1-011/012 进程页 | **自绘 `ProcessTable`**（ADR-0010）：DOM 表头（列标题/系统汇总/排序箭头/列宽拖动/键盘/右键菜单/`columnheader` 语义）+ 原生滚动容器（`ScrollController` + 透明占位块）+ 视口 `DrawingSurface` 绘制可见行 + 64 槽语义镜像（`part=item`、`aria-posinset/setsize/selected`、完整 `aria-label`）；滚动/悬停只 `InvalidatePaint` 不重建元素树；`ProcessTablePainter` 绘制冻结名称列、行背景/悬停/选中/分组、语义热图胶囊、状态点/徽章、5 档电源条、真实应用图标与彩色首字母字形回退，256 项文本布局 FIFO 缓存（ADR-0013）；应用/树/列表三视图、默认 8 列（`CPU Utility` 可选列默认隐藏）、稳定排序 N/A 最后、搜索、悬停/菜单冻结可见行序、UIA/aria、行 `⋯` 与右键菜单；列宽拖动/双击复位/键盘 `←/→/Shift/Home`、列显隐/移动/恢复默认列；紧凑 28/舒适 32 行高；详情 Sheet 448 px 非模态（应用图标头部/操作条/资源卡/60 s CPU 面积图/身份与详细信息卡）；黄金截图 26 张 | `UI/ProcessTable.cs`、`UI/ProcessTablePainter.cs`、`UI/ProcessPage.cs`、`UI/AppModel.cs`、`UI/ProcessIconCache.cs`、`tests/WinTask.GoldenShots` |
 | 0.1-013/014/016 动作与权限 | 结束/树/重启资源管理器/优先级/效率模式/暂停恢复/切到窗口/打开位置/运行新任务/复制；`ProcessKey` 创建时间核验与 PPL 检测；共享策略（保护名单/确认矩阵/Realtime 与批量优先级确认/批量效率模式确认/冻结拒绝/无窗口与缺路径禁用原因）；标准权限操作返回 `NeedsElevation` 时对白名单命令自动经一次性 UAC Helper 提权重试；UAC Helper `--elevated-helper`：命名管道显式 SDDL ACL + `PIPE_REJECT_REMOTE_CLIENTS`、对端 PID/映像路径/SID/会话/完整性/签名校验、一次性 nonce、白名单命令、64 KiB 帧上限、10 s 超时、破坏性命令确认 nonce、二次保护校验、单命令执行后退出；批量/树命令列式读取并在命令边界物化目标 | `Engine/CommandPolicy.cs`、`Engine/CommandDispatcher.cs`、`Windows/WindowsProcessActionService.cs`、`Windows/Elevation.cs`、`UI/AppModel.cs` |
 | 0.1-017 IFEO 替换 | 默认关闭；`--launcher --task-manager` 高优先级 + 自检失败回退原生 `taskmgr.exe`；仅受保护目录+有效签名+非安全模式+无第三方冲突时写入 `Debugger`，备份原值，一键恢复，不删除 `taskmgr.exe` | `Windows/TaskManagerReplacement.cs`、`Desktop/SubModes.cs` |
 | 0.1-018/019 壳层与设置 | 自绘标题栏（品牌/版本/命令入口/主题/设置/应用菜单/自绘窗口按钮/拖动/双击最大化）、六页签+占位页、状态栏（实时/最后更新/权限徽标/源健康点/页统计或操作）；托盘图标（浅/深主题图标、右键菜单开关、从托盘打开切进程页、关闭到托盘/启动行为同步、悬停提示实时 CPU/内存/进程摘要、`TrayShowCpu` 时 `TrayIconRenderer` 每秒重绘 CPU 环形仪表；AwAUI `TrayIcon` 无悬停事件/自定义弹窗接口，自定义悬停卡片未实现）、全局热键 `Ctrl+Alt+Esc`、登录启动（HKCU Run）；`settings.json` 源生成 JSON、原子写、1 MB 上限、schema 迁移、损坏隔离回退、7 分类设置；命令面板（搜索/分组/图标/Esc/底部键盘提示）；硬件概览改为进入性能页按需采集 | `UI/ShellPage.cs`、`UI/Overlays.cs`、`UI/UiKit.cs`、`UI/TrayStatusText.cs`、`UI/TrayIconRenderer.cs`、`Desktop/Program.cs`、`Storage/SettingsStore.cs` |
-| 0.1-009 性能页扩展 | 左侧资源列表（CPU/内存/磁盘/单个以太网/多 GPU/电池/NPU 条件；彩色图标/数值+迷你趋势图/活动色条）+ 标题行概览/详情分段 + 硬件详情按钮；右侧统计信息卡与可拖动分隔条（`PerformanceSettings.StatsWidth`，230–420 px，默认 294，支持鼠标拖动/键盘 `←/→/Shift/Home/Enter`/双击复位与持久化；容器宽度 ≤1079 时单列堆叠并隐藏分隔条）；SVG 折线/面积图（缺失断线）、CPU 总体/逻辑处理器/NUMA 三模式、内存构成条、磁盘吞吐双图、GPU 引擎与显存条、电池图形化电量/剩余时间/健康/循环/放电功率图；图表 60/120/300 秒；右键复制当前值/图表数据（TSV）/打开资源监视器 | `UI/PerformancePage.cs`、`UI/PerformanceHistory.cs`、`UI/Charts.cs`、`Domain/Settings.cs`、`Windows/BatteryProbe.cs` |
+| 0.1-009 性能页扩展 | 左侧资源列表（CPU/内存/磁盘/单个以太网/多 GPU/电池/NPU 条件；每项左侧 68×38 彩色边框迷你面积图、右侧完整名称/当前值/副标题，ADR-0017）+ 标题行概览/详情分段 + 硬件详情按钮；右侧统计信息卡与可拖动分隔条（`PerformanceSettings.StatsWidth`，230–420 px，默认 294，支持鼠标拖动/键盘 `←/→/Shift/Home/Enter`/双击复位与持久化；容器宽度 ≤1079 时单列堆叠并隐藏分隔条）；SVG 折线/面积图（缺失断线）、CPU 总体/逻辑处理器/NUMA 三模式、内存构成条、磁盘吞吐双图、GPU 引擎与显存条、电池图形化电量/剩余时间/健康/循环/放电功率图；图表 60/120/300 秒；右键复制当前值/图表数据（TSV）/打开资源监视器 | `UI/PerformancePage.cs`、`UI/PerformanceHistory.cs`、`UI/Charts.cs`、`Domain/Settings.cs`、`Windows/BatteryProbe.cs` |
 | 本轮补强（0.1-002/018/021/022） | 英文 UI：`Loc` 集中翻译表 + `Localization/en.txt` 嵌入资源，节点级翻译文本/aria/title/placeholder；`WinTask.GoldenShots --check-english` 扫描无残留中文；托盘实时 CPU 环形图标（像素单测）；`GoldenShots --check` 逐像素基线比对（0 容差）；`tests/WinTask.StartupProbe` 真实窗口启动/UI tick 探针（扩展输出 GC、后端、层、缓存、UI tick 统计）；`scripts/release.ps1` + `generate-sbom.ps1` + `checksums.ps1` + `packaging/wintask.nsi` 产出便携 ZIP、CycloneDX SBOM、THIRD-PARTY-NOTICES、SHA256SUMS | `UI/Loc.cs`、`UI/Localization/en.txt`、`UI/TrayIconRenderer.cs`、`Desktop/Program.cs`、`tests/WinTask.GoldenShots`、`tests/WinTask.StartupProbe`、`scripts/*`、`packaging/wintask.nsi` |
 | 0.1-020/023/024/026 等 | 脱敏滚动日志（10 MB×3、路径/URL 查询/凭据/密钥开关脱敏）、本地计量器与脱敏诊断复制；`Ctrl+K` 命令面板（列式进程搜索）；应用菜单/经典菜单栏；进程/分组/列头/图表右键矩阵；W-Pulse exe 图标/窗口/托盘 PNG/关于页品牌块；渲染/内存基线优化（ADR-0011）：生产不加载完整生成版 Shadcn/Tailwind CSS、渲染缓存预算、软件回退单光栅线程、无 Mica 背景、按需硬件与电池快讯路径；空闲内存收缩（ADR-0013）：启动后约 2 s 与失活/最小化后（仅非活动）执行 `Host.TrimMemory(aggressive:true)` + 紧凑激进 GC（约 13.7 ms），`System.GC.ConserveMemory=5`/`RetainVM=false`，`StoragePaths` 优先 `LOCALAPPDATA` 环境变量 | `Storage/RollingLog.cs`、`Storage/StoragePaths.cs`、`Engine/PerformanceMeters.cs`、`UI/Overlays.cs`、`UI/ShellStyles.cs`、`Desktop/Program.cs`、`Desktop/DesktopBootstrap.cs`、`Windows/BatteryProbe.cs` |
 | 进程图标（0.1-011/012/026 补强） | 新增 `IProcessIconSource` 端口与 `ProcessIconData`；`WindowsProcessIconSource` 通过 `QueryFullProcessImageNameW` 解析路径、`PrivateExtractIconsW` 直接读取 48 px PE 图标资源（回退 `ExtractIconExW`）、`GetIconInfo`/`GetDIBits` 解码 BGRA→straight RGBA，按路径有界缓存；`ProcessIconCache` 单后台 worker、按 `ProcessKey` 去重/负缓存、按 `ImagePath` 共享位图，队列清空后单次 `IconRevision` 刷新；自绘表仅对可见行请求，分组复用首成员图标；详情 Sheet 34 px 图标，无图标/受保护进程回退字形；移除 `SHGetFileInfoW`/`SHGetImageList`/`ImageList_GetIcon` 与 Shell 扩展栈加载 | `Domain/Ports.cs`、`Engine/AppRuntime.cs`、`Engine/ProcessViewLogic.cs`、`Windows/WindowsProcessIconSource.cs`、`Windows/Interop/*`、`UI/ProcessIconCache.cs`、`UI/ProcessTablePainter.cs`、`UI/ProcessPage.cs` |
-| 0.1-021/025 门禁与响应式 | 容器查询 XL/L/M/S 与紧凑高度重排（Headless 断言覆盖 1600/1280/1024/960/860/720 与设置面板不越界）；`@media prefers-reduced-motion`；高对比/深色 token；960×600 最小窗口；自绘表冻结名称列与内部横向滚动；23 张黄金/响应式截图（960×600/1024×768/1280×800/1600×900、200% DPI 2480×1600、浅/深/高对比与中文长文本）；`--check` 23/23 通过；AwAUI 0.3.3 升级（ADR-0012）后全量复验通过 | `UI/ShellStyles.cs`、`UI/ProcessTable.cs`、`UI/ProcessTablePainter.cs`、`tests/WinTask.GoldenShots` |
+| 0.1-021/025 门禁与响应式 | 容器查询 XL/L/M/S 与紧凑高度重排（Headless 断言覆盖 1600/1280/1024/960/860/720 与设置面板不越界）；`@media prefers-reduced-motion`；高对比/深色 token；960×600 最小窗口；自绘表冻结名称列与内部横向滚动；26 张黄金/响应式截图（960×600/1024×768/1280×800/1600×900、200% DPI 2480×1600、浅/深/高对比与中文长文本、960×600 性能 CPU/GPU/电池）；`--check` 26/26 通过；AwAUI 0.3.3 升级（ADR-0012）后全量复验通过 | `UI/ShellStyles.cs`、`UI/ProcessTable.cs`、`UI/ProcessTablePainter.cs`、`tests/WinTask.GoldenShots` |
 | 0.1-027 更新验签 | 清单 ECDSA P-256/SHA-256 DER 签名、HTTPS 限制、SHA-256 包哈希、Authenticode 校验（`--updater` 应用前再次校验）、降级拒绝、密钥轮换/吊销、便携 exe `.old` 备份/回滚；未配置生产 URL/公钥时不发起任何网络请求 | `Windows/UpdateVerifier.cs`、`Desktop/SubModes.cs` |
 
 架构调整：端口契约与原始样本 DTO 位于 `WinTask.Domain`，`WinTask.Windows`/`WinTask.Storage` 仅依赖 Domain + BCL；快照与视图已切换为列式 SoA（ADR-0010）；`WinTask.UI` 仅依赖 Domain/Engine 视图模型与 AwAUI，自绘表通过 `DrawingSurface` 绘制，无 P/Invoke。
@@ -87,7 +95,7 @@
 
 ## 2. 自动化验证结果（2026-12-21 历史基线）
 
-> 以下为 2026-12-21 基线数据（100 项测试、17,799,168 字节等）；当前发布候选的最新复验结果（106 项测试、17,875,456 字节、冷启动/热启动/UI tick、管理员端到端与界面交互修复）见 §0。
+> 以下为 2026-12-21 基线数据（100 项测试、17,799,168 字节等）；当前发布候选的最新复验结果（107 项测试、17,883,648 字节、冷启动/热启动/UI tick、管理员端到端与 ADR-0017 界面交互修复）见 §0。
 
 | 项目 | 结果 |
 |---|---|
@@ -131,7 +139,7 @@
 - 壳层：默认隐藏经典菜单栏，标题栏整合品牌/版本/`Ctrl+K`/主题/设置/`⋯`/自绘窗口按钮；页签图标+下划线激活态；状态栏 `panel-2` 背景与实时/权限/源健康点；移除 Mica 与完整生成版 Shadcn CSS 加载（ADR-0011），主题由本地 token 渲染。
 - 进程页：默认「应用」视图、默认 8 列（名称/状态/CPU/内存/磁盘/网络/GPU/电源使用情况，`CPU Utility` 可选列默认隐藏）、列头汇总、语义热图、状态点/徽章、5 档电源条、行悬停 `⋯`、右键矩阵、双击/Enter/按钮打开 448 px 非模态详情 Sheet、真实应用图标与字形回退；自绘表仅绘制可见行（初始约 24 行），DOM 保留表头与语义行镜像，UIA 可读取行位置/集合大小/选中/汇总值。
 - 性能页：资源卡片侧栏（过滤伪适配器与软件 GPU，保留真实硬件优先与虚拟/软件标注）+ 标题行概览/详情 + 右侧统计信息卡（可拖动分隔条 230–420 px，默认 294，持久化；窄屏单列）+ SVG 面积图 + 各资源详情卡；电池实时指标与硬件信息合并；硬件概览按需后台采集。
-- 黄金截图：`tests/WinTask.GoldenShots` 用合成进程（28 个，含中文长名称/效率模式/挂起/受保护）与 CPU（8 逻辑核、2 NUMA）/内存/磁盘/网络/GPU/电池/硬件源，驱动真实 `DefaultTextEngine` + `SoftwareRenderBackend` 离屏渲染；生成进程页（浅/深/高对比/200% DPI/960–1600/列表中文长文本/树形）、详情/硬件 Sheet、设置（外观/组件）、命令面板与性能页各资源共 23 张 PNG，存于 `docs/screenshots/`（详见该目录 README）。
+- 黄金截图：`tests/WinTask.GoldenShots` 用合成进程（28 个，含中文长名称/效率模式/挂起/受保护）与 CPU（8 逻辑核、2 NUMA）/内存/磁盘/网络/GPU/电池/硬件源，驱动真实 `DefaultTextEngine` + `SoftwareRenderBackend` 离屏渲染；生成进程页（浅/深/高对比/200% DPI/960–1600/列表中文长文本/树形）、详情/硬件 Sheet、设置（外观/组件）、命令面板、性能页各资源与 960×600 CPU/GPU/电池共 26 张 PNG，存于 `docs/screenshots/`（详见该目录 README）。
 - 设置：外观/启动与后台/组件/刷新/权限/语言/关于 7 分类；标题+说明、带图标导航、分段选择/开关、底部完成；外观含主题/行密度/强调色/状态栏/经典菜单栏/减少动效/高对比；启动与后台含默认页/关闭行为/后台间隔/热键；组件页含托盘/阈值/从托盘打开切进程页/0.2.0 监控预览禁用项；权限页含 UAC Helper 说明与 IFEO 状态/启用/恢复；语言分类持久化，中/英文界面可切换。
 - 命令面板：搜索图标/输入/Esc、分组标题、条目前图标、选中高亮、底部键盘提示；进程条目来自列式快照。
 - 不伪造数据：网络（ETW 无权限）、GPU 温度/频率、NPU、SMART/电池缺失、C-State 等均显示 `—` 或 `不可用` 与原因。
@@ -150,7 +158,7 @@
 | 发布交付 | **NSIS 3.11 实编、本机静默安装/运行/卸载、SBOM/许可清单/发布说明/SHA256SUMS 与签名流程（临时自签验证）已通过**；**EV Authenticode 证书未提供，当前产物未签名**；干净 VM 安装/卸载按 ADR-0014 不做 | 正式发布前需 EV 证书签名 `WinTask.exe` 与 `setup.exe`（`release.ps1 -SigningCertThumbprint <thumb> -TimestampServer <url>`） |
 | 更新通道 | 机制完成（`UpdateChannelConfig` 嵌入、`scripts/update-channel.ps1` 生成密钥/配置/签名清单、`release.ps1 -UpdateChannelConfig`）；**生产 manifest URL 与 ECDSA 公钥未注入**，公开构建返回“未配置”且不联网 | 发布时由用户提供官方 HTTPS 地址并保管私钥（本地 `local/keys/` 已生成测试密钥，未入库） |
 | 真实窗口/渲染 | 软件路径真实窗口、托盘悬停卡片、UIA、安装包内 exe 启动已验证；默认 D3D11 仅做冷启动计时与探针，未做视觉/帧率对照 | 需后续实机/VM 视觉对比 |
-| 原型 v6 断言差异 | 未做树视图父子真实进程树可视化拖拽/列换位拖拽（列换位右键/菜单已实现，拖拽属 0.2.0）；`≤860 px` 底部抽屉/横向资源条为原型降级（正式最小窗口 960×600）；23 张黄金截图已入库并接入 `--check` | 属版本边界或后续任务 |
+| 原型 v6 断言差异 | 未做树视图父子真实进程树可视化拖拽/列换位拖拽（列换位右键/菜单已实现，拖拽属 0.2.0）；`≤860 px` 底部抽屉/横向资源条为原型降级（正式最小窗口 960×600）；26 张黄金截图已入库并接入 `--check` | 属版本边界或后续任务 |
 | UI 细节 | 自定义托盘悬停卡片已实现（原生宿主窗口 + GDI 卡片，真实窗口验证）；桌面/任务栏监控（0.2.0+ 规划预览）未实现；高对比样式为 token 回退级 | 其余按 0.2.0/后续回归清单处理 |
 
 ---

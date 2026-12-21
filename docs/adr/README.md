@@ -45,4 +45,5 @@
 | [0013](0013-low-allocation-sampling-and-idle-memory-trim.md) | 低分配采样与空闲内存收缩（工作集二次优化） | 已实施（软件 96–100 MB / D3D11 118–125 MB；门禁由 0014 跳过） |
 | [0014](0014-0.1.0-release-gate-adjustment.md) | 0.1.0 发布门禁调整（工作集、72 h soak 与 VM 测试） | 已接受（用户 2026-12-22 决定跳过） |
 | [0015](0015-g02-g05-hardening-and-native-tray.md) | 0.1.0 收口——原生托盘悬停卡片、Win11 Mica、独立 ETW 会话与网络排序修复 | 已实施 |
-| [0016](0016-window-chrome-interaction-and-splitter-fixes.md) | 窗口缩放与界面交互修复（ExtendClientArea、最大化/还原图标、性能分隔条与命令入口） | 已实施 |
+| [0016](0016-window-chrome-interaction-and-splitter-fixes.md) | 窗口缩放与界面交互修复（ExtendClientArea、最大化/还原图标、性能分隔条与命令入口） | 已实施（窗口装饰部分由 0017 取代） |
+| [0017](0017-pre-release-ui-fixes-borderless-window-layout-and-sort.md) | 0.1.0 发布前界面修复（无边框窗口、资源列表、响应式排版与排序冻结） | 已实施 |

@@ -38,6 +38,50 @@ internal static class Charts
         };
     }
 
+    /// <summary>Compact fixed-scale area chart for the performance resource list (Task Manager style).</summary>
+    public static Node MiniChart(
+        IReadOnlyList<double?> seriesA,
+        IReadOnlyList<double?>? seriesB,
+        double max,
+        string colorA,
+        string? colorB,
+        float width = 68,
+        float height = 38)
+    {
+        var sb = new StringBuilder(1024);
+        AppendSvgHeader(sb, width, height);
+        double safeMax = max > 0 ? max : 1;
+        int start = FirstNonNull(seriesA, 0, seriesA.Count);
+        if (seriesB is { Count: > 0 })
+        {
+            start = Math.Min(start, FirstNonNull(seriesB, 0, seriesB.Count));
+        }
+
+        int end = seriesA.Count;
+        if (seriesB is { Count: > 0 })
+        {
+            end = Math.Min(end, seriesB.Count);
+        }
+
+        if (start < end)
+        {
+            if (seriesB is { Count: > 0 })
+            {
+                AppendSeries(sb, seriesB, start, end, 1, 1, width, height, colorB ?? "#f59e0b", fill: true, strokeWidth: 1.4f, max: safeMax);
+            }
+
+            AppendSeries(sb, seriesA, start, end, 1, 1, width, height, colorA, fill: true, strokeWidth: 1.6f, max: safeMax);
+        }
+
+        AppendSvgFooter(sb);
+        return new Svg(SvgDocument.Parse(sb.ToString(), null))
+        {
+            Class = "wt-mini-chart-svg",
+            Style = "width:100%;height:100%;display:block;",
+            Role = Role.None,
+        };
+    }
+
     public static Node Area(IReadOnlyList<double?> seriesA, IReadOnlyList<double?>? seriesB, double max, string colorA, string? colorB, float width = 620, float height = 160)
     {
         var sb = new StringBuilder(2048);

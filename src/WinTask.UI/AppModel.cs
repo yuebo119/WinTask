@@ -166,9 +166,15 @@ public sealed class AppModel
     private int _viewBufferIndex;
     private long _noticeSequence;
     private ProcessKey? _detailHistoryKey;
-    private readonly HashSet<ProcessKey> _hoveredRows = [];
+    private ProcessKey? _hoveredKey;
     private Dictionary<string, int>? _frozenOrder;
     private Dictionary<string, int>? _lastOrder;
+    private bool _freezeCriteriaSet;
+    private ProcessSort _freezeSort;
+    private string _freezeSearch = string.Empty;
+    private ProcessViewMode _freezeViewMode;
+    private HashSet<string>? _freezeCollapsedGroups;
+    private HashSet<ProcessKey>? _freezeCollapsedProcesses;
 
     public AppModel(AppRuntime runtime, AppSettings settings)
     {
@@ -1254,10 +1260,15 @@ public sealed class AppModel
         SnapshotView snapshot = Snapshot.Value;
         UiState ui = Ui.Value;
         ProcessViewRow[] fresh = ProcessViewLogic.BuildView(snapshot.Rows, ui.Search, ui.Sort, ui.ViewMode, ui.CollapsedGroups, ui.CollapsedProcesses);
-        bool frozen = ui.ContextMenu is not null || ui.AppMenuOpen || ui.ClassicMenu is not null || _hoveredRows.Count > 0;
-        if (!frozen)
+        bool menuFrozen = ui.ContextMenu is not null || ui.AppMenuOpen || ui.ClassicMenu is not null;
+        // Row-hover freezing only protects the current sort/filter/view. An explicit sort,
+        // search or view change always wins, otherwise a click on a column header could be
+        // swallowed by a stale hover freeze.
+        bool hoverFrozen = _hoveredKey is not null && FreezeCriteriaMatch(ui);
+        if (!menuFrozen && !hoverFrozen)
         {
             _frozenOrder = null;
+            _freezeCriteriaSet = false;
             _lastOrder = BuildOrderMap(fresh);
             return fresh;
         }
@@ -1265,6 +1276,7 @@ public sealed class AppModel
         if (_frozenOrder is null)
         {
             _frozenOrder = _lastOrder ?? BuildOrderMap(fresh);
+            CaptureFreezeCriteria(ui);
         }
 
         Dictionary<string, int> order = _frozenOrder;
@@ -1282,19 +1294,47 @@ public sealed class AppModel
 
     public void RowHoverEnter(ProcessKey key)
     {
-        if (_hoveredRows.Add(key) && _frozenOrder is null)
+        _hoveredKey = key;
+        if (_frozenOrder is null)
         {
             _frozenOrder = _lastOrder;
+            CaptureFreezeCriteria(Ui.Peek());
         }
     }
 
     public void RowHoverLeave(ProcessKey key)
     {
-        if (_hoveredRows.Remove(key) && _hoveredRows.Count == 0)
+        if (_hoveredKey is { } current && current.Equals(key))
         {
-            _frozenOrder = null;
+            ClearRowHover();
         }
     }
+
+    /// <summary>Clears row-hover freezing (pointer left the table body or the table rebuilt).</summary>
+    public void ClearRowHover()
+    {
+        _hoveredKey = null;
+        _frozenOrder = null;
+        _freezeCriteriaSet = false;
+    }
+
+    private void CaptureFreezeCriteria(UiState ui)
+    {
+        _freezeSort = ui.Sort;
+        _freezeSearch = ui.Search;
+        _freezeViewMode = ui.ViewMode;
+        _freezeCollapsedGroups = ui.CollapsedGroups;
+        _freezeCollapsedProcesses = ui.CollapsedProcesses;
+        _freezeCriteriaSet = true;
+    }
+
+    private bool FreezeCriteriaMatch(UiState ui) =>
+        !_freezeCriteriaSet
+        || (ui.Sort == _freezeSort
+            && string.Equals(ui.Search, _freezeSearch, StringComparison.Ordinal)
+            && ui.ViewMode == _freezeViewMode
+            && ReferenceEquals(ui.CollapsedGroups, _freezeCollapsedGroups)
+            && ReferenceEquals(ui.CollapsedProcesses, _freezeCollapsedProcesses));
 
     private static Dictionary<string, int> BuildOrderMap(ProcessViewRow[] rows)
     {

@@ -299,6 +299,8 @@ public sealed class PerformancePage : Component
             PerformanceResource resource = resources[i];
             int captured = i;
             string color = ResourceColor(resource.Kind);
+            bool network = resource.Kind == PerformanceResourceKind.Network;
+            IReadOnlyList<double?>? seriesB = network && resource.SeriesB.Count > 0 ? resource.SeriesB : null;
             var item = new Div
             {
                 Class = "wt-res-item " + ResourceClass(resource.Kind) + (i == activeIndex ? " active" : string.Empty),
@@ -320,26 +322,33 @@ public sealed class PerformancePage : Component
                 },
                 Children =
                 [
-                    new Div { Class = "wt-res-icon", Children = [UiKit.Icon(ResourceIcon(resource.Kind), 15)] },
+                    new Div
+                    {
+                        Class = "wt-res-chart",
+                        Children =
+                        [
+                            Charts.MiniChart(
+                                resource.SeriesA,
+                                seriesB,
+                                resource.ChartMax,
+                                network ? "#3b82f6" : color,
+                                network ? "#f59e0b" : null),
+                        ],
+                    },
                     new Div
                     {
                         Class = "wt-res-text",
                         Children =
                         [
                             new Text(resource.Title) { Class = "wt-res-name" },
-                            new Text(resource.Subtitle) { Class = "wt-res-sub" },
-                        ],
-                    },
-                    new Div
-                    {
-                        Class = "wt-res-right",
-                        Children =
-                        [
-                            new Text(resource.ValueText) { Class = "wt-res-value" },
                             new Div
                             {
-                                Class = "wt-res-spark",
-                                Children = [Charts.Sparkline(resource.SeriesA, color, 64, 20)],
+                                Class = "wt-res-meta",
+                                Children =
+                                [
+                                    new Text(resource.ValueText) { Class = "wt-res-value" },
+                                    new Text(resource.Subtitle) { Class = "wt-res-sub" },
+                                ],
                             },
                         ],
                     },
@@ -366,17 +375,6 @@ public sealed class PerformancePage : Component
             ],
         };
     }
-
-    private static AwAUI.Svg.SvgDocument ResourceIcon(PerformanceResourceKind kind) => kind switch
-    {
-        PerformanceResourceKind.Cpu => WtIcons.Cpu,
-        PerformanceResourceKind.Memory => WtIcons.Memory,
-        PerformanceResourceKind.Disk => WtIcons.Disk,
-        PerformanceResourceKind.Network => WtIcons.Network,
-        PerformanceResourceKind.Gpu => WtIcons.Gpu,
-        PerformanceResourceKind.Battery => WtIcons.Battery,
-        _ => WtIcons.Cpu,
-    };
 
     private static string ResourceClass(PerformanceResourceKind kind) => kind switch
     {

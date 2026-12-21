@@ -476,7 +476,7 @@ public sealed class ProcessTableHeadlessTests
     }
 
     [Test]
-    public async Task AppModel_freezes_view_order_while_hovering_and_releases_on_leave()
+    public async Task AppModel_hover_freeze_does_not_block_explicit_sort_and_clears_on_leave()
     {
         AppRuntime runtime = CreateRuntime();
         await runtime.Sampler.SampleOnceAsync();
@@ -485,15 +485,32 @@ public sealed class ProcessTableHeadlessTests
         ProcessViewRow[] initial = model.BuildViewRows();
         ProcessKey hovered = initial[0].IsGroup ? new ProcessKey(0, StringComparer.Ordinal.GetHashCode(initial[0].GroupKey)) : initial[0].Key;
 
+        // A stale hover key must never swallow an explicit column-header sort.
         model.RowHoverEnter(hovered);
         model.ToggleSort(ProcessColumnKey.Name);
-        ProcessViewRow[] frozen = model.BuildViewRows();
-        await Assert.That(string.Join("|", frozen.Select(r => r.IsGroup ? r.GroupKey : r.Key.Pid.ToString(System.Globalization.CultureInfo.InvariantCulture))))
-            .IsEqualTo(string.Join("|", initial.Select(r => r.IsGroup ? r.GroupKey : r.Key.Pid.ToString(System.Globalization.CultureInfo.InvariantCulture))));
+        ProcessViewRow[] sorted = model.BuildViewRows();
+        UiState ui = model.Ui.Peek();
+        ProcessViewRow[] expected = ProcessViewLogic.BuildView(
+            model.Snapshot.Peek().Rows, null, ui.Sort, ui.ViewMode, ui.CollapsedGroups, ui.CollapsedProcesses);
+        await Assert.That(string.Join("|", sorted.Select(r => r.IsGroup ? r.GroupKey : r.Key.Pid.ToString(System.Globalization.CultureInfo.InvariantCulture))))
+            .IsEqualTo(string.Join("|", expected.Select(r => r.IsGroup ? r.GroupKey : r.Key.Pid.ToString(System.Globalization.CultureInfo.InvariantCulture))));
 
-        model.RowHoverLeave(hovered);
-        ProcessViewRow[] released = model.BuildViewRows();
-        await Assert.That(released.Length).IsEqualTo(initial.Length);
+        // The new sorted order stays frozen across refreshes while the pointer still rests on a row.
+        ProcessViewRow[] frozenAgain = model.BuildViewRows();
+        await Assert.That(string.Join("|", frozenAgain.Select(r => r.IsGroup ? r.GroupKey : r.Key.Pid.ToString(System.Globalization.CultureInfo.InvariantCulture))))
+            .IsEqualTo(string.Join("|", expected.Select(r => r.IsGroup ? r.GroupKey : r.Key.Pid.ToString(System.Globalization.CultureInfo.InvariantCulture))));
+
+        // Rebuilding the table while the pointer is resting can drop the leave event; ClearRowHover
+        // (sent on pointer leave) must release the freeze so later sorts work again.
+        model.ClearRowHover();
+        model.ToggleSort(ProcessColumnKey.Memory);
+        ProcessViewRow[] resorted = model.BuildViewRows();
+        ui = model.Ui.Peek();
+        ProcessViewRow[] expectedMemory = ProcessViewLogic.BuildView(
+            model.Snapshot.Peek().Rows, null, ui.Sort, ui.ViewMode, ui.CollapsedGroups, ui.CollapsedProcesses);
+        await Assert.That(string.Join("|", resorted.Select(r => r.IsGroup ? r.GroupKey : r.Key.Pid.ToString(System.Globalization.CultureInfo.InvariantCulture))))
+            .IsEqualTo(string.Join("|", expectedMemory.Select(r => r.IsGroup ? r.GroupKey : r.Key.Pid.ToString(System.Globalization.CultureInfo.InvariantCulture))));
+        await Assert.That(model.Ui.Peek().Sort.Key).IsEqualTo(ProcessColumnKey.Memory);
     }
 
     [Test]
@@ -584,6 +601,11 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(settings.Normalize().Performance.SidebarWidth).IsEqualTo(PerformanceSettings.MinSidebarWidth);
         settings.Performance.SidebarWidth = double.NaN;
         await Assert.That(settings.Normalize().Performance.SidebarWidth).IsNull();
+
+        List<Element> resourceItems = host.FindAll(e => HasClass(e, "wt-res-item"));
+        await Assert.That(resourceItems.Count).IsGreaterThanOrEqualTo(2);
+        await Assert.That(host.FindAll(e => HasClass(e, "wt-res-chart")).Count).IsEqualTo(resourceItems.Count);
+        await Assert.That(host.FindAll(e => HasClass(e, "wt-res-icon")).Count).IsEqualTo(0);
     }
 
     [Test]
@@ -597,7 +619,8 @@ public sealed class ProcessTableHeadlessTests
         host.RunFrames();
 
         Element titlebar = await Assert.That(host.FindAll(e => HasClass(e, "wt-titlebar"))).HasSingleItem();
-        await Assert.That(titlebar.GetAttribute("data-window-region")).IsEqualTo("caption");
+        await Assert.That(titlebar.GetAttribute("data-window-region")).IsNull();
+        await Assert.That(host.FindAll(e => HasClass(e, "wt-resize")).Count).IsEqualTo(8);
 
         List<Element> buttons = host.FindAll(e => HasClass(e, "wt-win-btn"));
         await Assert.That(buttons.Count).IsEqualTo(3);
@@ -608,6 +631,48 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(text).Contains("命令面板");
         await Assert.That(text).DoesNotContain("搜索或运行命令");
         await Assert.That(host.FindAll(e => e.GetAttribute("class") == "wt-search").Count).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task PerformancePage_chart_cards_do_not_overlap_at_minimum_size()
+    {
+        AppRuntime runtime = CreateRuntime();
+        await runtime.Sampler.SampleOnceAsync();
+        var settings = ChineseSettings();
+        settings.Startup.DefaultPage = AppPage.Performance;
+        var page = new ShellPage { Runtime = runtime, Settings = settings, AutoRefresh = false };
+        var host = new UiHost(page, 960, 600);
+        page.RefreshNow();
+        host.RunFrames();
+        AppModel model = page.Model!;
+
+        for (int resource = 0; resource < 2; resource++)
+        {
+            model.SelectResource(resource);
+            host.RunFrames();
+            Element card = await Assert.That(host.FindAll(e => HasClass(e, "wt-chart-card"))).HasSingleItem();
+            Rect cardRect = card.GetBoundingClientRect();
+            List<Element> sections = card.Children
+                .Where(e => HasClass(e, "wt-chart-head") || HasClass(e, "wt-chart-wrap") || HasClass(e, "wt-extra-block") || HasClass(e, "wt-cores-block"))
+                .ToList();
+            await Assert.That(sections.Count).IsGreaterThanOrEqualTo(2);
+            float previousBottom = cardRect.Top;
+            foreach (Element section in sections)
+            {
+                Rect rect = section.GetBoundingClientRect();
+                await Assert.That(rect.Top + 1f).IsGreaterThanOrEqualTo(previousBottom).Because($"section {section.GetAttribute("class")} overlaps previous at 960x600");
+                previousBottom = rect.Bottom;
+            }
+
+            await Assert.That(previousBottom).IsLessThanOrEqualTo(cardRect.Bottom + 1f).Because("chart card clips its content at 960x600");
+        }
+
+        foreach (Element item in host.FindAll(e => HasClass(e, "wt-res-item")))
+        {
+            Element chart = await Assert.That(item.Children.Where(e => HasClass(e, "wt-res-chart"))).HasSingleItem();
+            Element text = await Assert.That(item.Children.Where(e => HasClass(e, "wt-res-text"))).HasSingleItem();
+            await Assert.That(chart.GetBoundingClientRect().Right).IsLessThanOrEqualTo(text.GetBoundingClientRect().Left + 1f).Because("resource mini chart must sit left of its text");
+        }
     }
 
     [Test]
