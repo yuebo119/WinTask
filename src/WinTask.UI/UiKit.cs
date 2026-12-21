@@ -36,6 +36,27 @@ internal static class UiKit
         };
     }
 
+    public static Node ProcessIcon(ImageSource? icon, string? name, string? groupKey = null, bool large = false, bool group = false)
+    {
+        if (icon is null)
+        {
+            return AppGlyph(name, groupKey, large, group);
+        }
+
+        float size = large ? 34f : 20f;
+        var image = new Image
+        {
+            Source = icon,
+            Width = size,
+            Height = size,
+            Alt = string.Empty,
+            Class = "wt-app-icon" + (large ? " lg" : string.Empty),
+            Role = Role.None,
+        };
+        image.Attributes["aria-hidden"] = "true";
+        return image;
+    }
+
     public static Node PowerBars(ProcessPowerLevel? power, string label)
     {
         string cls = power switch

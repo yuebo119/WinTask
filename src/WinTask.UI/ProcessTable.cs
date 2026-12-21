@@ -42,6 +42,8 @@ public sealed class ProcessTable : Component
 
     public int RowHeight { get; set; } = 32;
 
+    public int IconRevision { get; set; }
+
     public Func<ProcessRow, double, double, ContextMenuModel>? RowMenu { get; set; }
 
     public Func<ProcessViewRow, double, double, ContextMenuModel>? GroupMenu { get; set; }
@@ -163,6 +165,7 @@ public sealed class ProcessTable : Component
             && ReferenceEquals(Selected, table.Selected)
             && Summary == table.Summary
             && RowHeight == table.RowHeight
+            && IconRevision == table.IconRevision
             && TotalMemoryBytes.Equals(table.TotalMemoryBytes);
     }
 
@@ -181,6 +184,7 @@ public sealed class ProcessTable : Component
         Summary = table.Summary;
         Selected = table.Selected;
         RowHeight = table.RowHeight;
+        IconRevision = table.IconRevision;
         RowMenu = table.RowMenu;
         GroupMenu = table.GroupMenu;
         ColumnMenu = table.ColumnMenu;
@@ -491,7 +495,8 @@ public sealed class ProcessTable : Component
             children.Add(new Div { Class = "wt-chevron-space" });
         }
 
-        children.Add(UiKit.AppGlyph(row.Name, viewRow.GroupKey, group: viewRow.IsGroup));
+        ImageSource? icon = Model?.Icons.GetOrRequest(viewRow.IconKey, row.Name, row.Path);
+        children.Add(UiKit.ProcessIcon(icon, row.Name, viewRow.GroupKey, group: viewRow.IsGroup));
         children.Add(new Text(row.Name) { Class = viewRow.IsGroup ? "wt-proc-name group" : "wt-proc-name" });
         if (viewRow.IsGroup)
         {

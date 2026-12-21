@@ -147,6 +147,8 @@ public sealed record UiState
     public int PaletteIndex { get; init; }
 
     public CpuChartMode CpuChartMode { get; init; } = CpuChartMode.Overall;
+
+    public int IconRevision { get; init; }
 }
 
 /// <summary>
@@ -183,6 +185,8 @@ public sealed class AppModel
             ReplacementStatus = runtime.TaskManagerReplacement?.GetStatus() ?? TaskManagerReplacementStatus.Disabled,
         };
         Ui = new State<UiState>(initial);
+        Icons = new ProcessIconCache(runtime.Icons);
+        Icons.IconsUpdated += () => Ui.Update(state => state with { IconRevision = state.IconRevision + 1 });
 
         Runtime.Sampler.SetForegroundInterval(initial.IntervalSeconds);
         Runtime.Sampler.SetBackgroundInterval(Settings.Startup.BackgroundIntervalSeconds);
@@ -202,6 +206,8 @@ public sealed class AppModel
     public State<HardwareOverview> Hardware { get; } = new(HardwareOverview.Empty);
 
     public State<bool> HardwareLoading { get; } = new(false);
+
+    public ProcessIconCache Icons { get; }
 
     public PerformanceHistory History { get; } = new();
 

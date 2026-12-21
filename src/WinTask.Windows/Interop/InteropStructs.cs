@@ -504,3 +504,66 @@ internal unsafe struct NvmeHealthInfoLog
     public fixed byte MediaErrors[16];
     public fixed byte ErrorInfoLogEntries[16];
 }
+
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct ShFileInfo
+{
+    public nint HIcon;
+    public int IconIndex;
+    public uint Attributes;
+    public fixed char DisplayName[260];
+    public fixed char TypeName[80];
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal struct IconInfo
+{
+    public int IsIcon;
+    public int XHotspot;
+    public int YHotspot;
+    public nint MaskBitmap;
+    public nint ColorBitmap;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal struct Bitmap
+{
+    public int Type;
+    public int Width;
+    public int Height;
+    public int WidthBytes;
+    public ushort Planes;
+    public ushort BitsPixel;
+    public nint Bits;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal struct BitmapInfoHeader
+{
+    public uint Size;
+    public int Width;
+    public int Height;
+    public ushort Planes;
+    public ushort BitCount;
+    public uint Compression;
+    public uint SizeImage;
+    public int XPelsPerMeter;
+    public int YPelsPerMeter;
+    public uint ClrUsed;
+    public uint ClrImportant;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal struct BitmapInfo
+{
+    public BitmapInfoHeader Header;
+    public uint Color0;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal struct BitmapInfo1Bpp
+{
+    public BitmapInfoHeader Header;
+    public uint Color0;
+    public uint Color1;
+}

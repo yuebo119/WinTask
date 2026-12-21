@@ -106,6 +106,7 @@ public static class Program
             Sampler = sampler,
             Commands = dispatcher,
             Metadata = metadata,
+            Icons = windows.IconSource,
             Hardware = hardware,
             SettingsStore = settingsStore,
             Actions = windows.ActionService,

@@ -48,6 +48,7 @@ public sealed class ProcessPage : Component
             Widths = ui.ColumnWidths,
             Selected = ui.Selected,
             RowHeight = rowHeight,
+            IconRevision = ui.IconRevision,
             TotalMemoryBytes = totalMemory,
             Summary = TableSummary.FromSystem(snapshot.System),
             RowMenu = (row, x, y) => BuildRowMenu(model, snapshot, row, x, y),
@@ -533,7 +534,8 @@ public sealed class ProcessPage : Component
         var headerMain = new Div { Class = "wt-sheet-head-main" };
         if (displayRow is not null)
         {
-            headerMain.Children.Add(UiKit.AppGlyph(displayRow.Name, ProcessViewLogic.GroupKeyOf(displayRow), large: true));
+            ImageSource? detailIcon = model.Icons.GetOrRequest(displayRow.Key, displayRow.Name, displayRow.Path);
+            headerMain.Children.Add(UiKit.ProcessIcon(detailIcon, displayRow.Name, ProcessViewLogic.GroupKeyOf(displayRow), large: true));
         }
 
         headerMain.Children.Add(titleBlock);
