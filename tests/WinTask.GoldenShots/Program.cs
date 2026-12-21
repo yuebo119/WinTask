@@ -23,9 +23,16 @@ namespace WinTask.GoldenShots;
 /// </summary>
 internal static class Program
 {
+    private static LanguagePreference s_defaultLanguage = LanguagePreference.SimplifiedChinese;
+
     [STAThread]
     private static int Main(string[] args)
     {
+        if (args.Length > 0 && string.Equals(args[0], "--check-english", StringComparison.Ordinal))
+        {
+            return CheckEnglish();
+        }
+
         bool checkMode = args.Length > 0 && string.Equals(args[0], "--check", StringComparison.Ordinal);
         string outDir;
         string? baselineDir = null;
@@ -54,6 +61,9 @@ internal static class Program
 
         Directory.CreateDirectory(outDir);
         ShadcnTheme.Register();
+        s_defaultLanguage = string.Equals(Environment.GetEnvironmentVariable("WINTASK_GOLDEN_LANG"), "en", StringComparison.OrdinalIgnoreCase)
+            ? LanguagePreference.English
+            : LanguagePreference.SimplifiedChinese;
 
         var time = new ManualTimeProvider(new DateTimeOffset(2026, 12, 21, 14, 30, 0, TimeSpan.FromHours(8)));
         AppRuntime runtime = CreateRuntime(time);
@@ -61,6 +71,7 @@ internal static class Program
 
         // Warm page: fills performance history with 45 deterministic samples.
         var perfSettings = new AppSettings();
+        perfSettings.Language.Preference = s_defaultLanguage;
         perfSettings.Startup.DefaultPage = AppPage.Performance;
         var perfPage = new ShellPage { Runtime = runtime, Settings = perfSettings, AutoRefresh = false };
         var perfHost = new OffscreenHost(perfPage, textEngine, 1240, 800, 1f);
@@ -107,6 +118,7 @@ internal static class Program
         Shot(outDir, textEngine, runtime, "processes-tree-1240x800.png", setup: model => model.SetViewMode(ProcessViewMode.Tree));
         // Warm detail page: fills the detail CPU sparkline history.
         var detailSettings = new AppSettings();
+        detailSettings.Language.Preference = s_defaultLanguage;
         var detailPage = new ShellPage { Runtime = runtime, Settings = detailSettings, AutoRefresh = false };
         var detailHost = new OffscreenHost(detailPage, textEngine, 1240, 800, 1f);
         AppModel detailModel = detailPage.Model!;
@@ -138,6 +150,170 @@ internal static class Program
 
         Console.WriteLine($"Golden screenshots written to {Path.GetFullPath(outDir)}");
         return 0;
+    }
+
+    private static int CheckEnglish()
+    {
+        ShadcnTheme.Register();
+        var time = new ManualTimeProvider(new DateTimeOffset(2026, 12, 21, 14, 30, 0, TimeSpan.FromHours(8)));
+        AppRuntime runtime = CreateRuntime(time);
+        TextEngine textEngine = new DefaultTextEngine(SystemFonts.CreateCollection());
+        var settings = new AppSettings();
+        settings.Language.Preference = LanguagePreference.English;
+        var page = new ShellPage { Runtime = runtime, Settings = settings, AutoRefresh = false };
+        var host = new OffscreenHost(page, textEngine, 1240, 800, 1f);
+        for (int i = 0; i < 3; i++)
+        {
+            time.Advance(TimeSpan.FromSeconds(1));
+            runtime.Sampler.SampleOnceAsync().GetAwaiter().GetResult();
+            page.RefreshNow();
+            host.RunStable();
+        }
+
+        AppModel model = page.Model!;
+        var misses = new SortedSet<string>(StringComparer.Ordinal);
+        var dataTexts = new HashSet<string>(StringComparer.Ordinal) { "以太网", "磁盘 0 (C: D:)" };
+        void Scan(string state)
+        {
+            host.RunStable();
+            var stack = new Stack<Element>();
+            stack.Push(host.RootElement);
+            while (stack.Count > 0)
+            {
+                Element element = stack.Pop();
+                string cls = element.GetAttribute("class") ?? string.Empty;
+                if (cls.Contains("wt-app-glyph", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                if (element.Children.Count == 0
+                    && !cls.Contains("wt-proc-name", StringComparison.Ordinal))
+                {
+                    string text = element.TextContent;
+                    if (HasCjk(text) && !dataTexts.Contains(text) && !IsDataText(text, dataTexts))
+                    {
+                        misses.Add($"[{state}] text: {text}");
+                    }
+                }
+
+                foreach (string attr in new[] { "aria-label", "title", "placeholder" })
+                {
+                    string? value = element.GetAttribute(attr);
+                    if (!string.IsNullOrEmpty(value) && HasCjk(value)
+                        && !cls.Contains("wt-proc-name", StringComparison.Ordinal)
+                        && !IsDataText(value, dataTexts))
+                    {
+                        misses.Add($"[{state}] {attr}: {value}");
+                    }
+                }
+
+                for (int i = element.Children.Count - 1; i >= 0; i--)
+                {
+                    stack.Push(element.Children[i]);
+                }
+            }
+        }
+
+        Scan("processes-apps");
+        model.SetViewMode(ProcessViewMode.Tree);
+        Scan("processes-tree");
+        model.SetViewMode(ProcessViewMode.List);
+        Scan("processes-list");
+        model.OpenPalette();
+        Scan("palette");
+        model.SetPaletteQuery("settings");
+        Scan("palette-search-settings");
+        model.ClosePalette();
+        model.SetPage(AppPage.Performance);
+        Scan("performance-cpu");
+        foreach (CpuChartMode mode in new[] { CpuChartMode.Logical, CpuChartMode.Numa, CpuChartMode.Overall })
+        {
+            model.SetCpuChartMode(mode);
+            Scan("performance-cpu-" + mode);
+        }
+
+        int resources = PerformancePage.BuildResources(model, model.Snapshot.Peek()).Count;
+        for (int i = 0; i < resources; i++)
+        {
+            model.SelectResource(i);
+            Scan("performance-resource-" + i);
+        }
+
+        model.SelectResource(0);
+        model.OpenHardwareSheetAsync().GetAwaiter().GetResult();
+        Scan("hardware-sheet");
+        model.CloseHardwareSheet();
+        model.SetPage(AppPage.Processes);
+        Scan("processes-return");
+        ProcessRow first = model.Snapshot.Peek().Rows[0];
+        model.OpenDetail(first);
+        model.LoadMetadataAsync(first.Key).GetAwaiter().GetResult();
+        Scan("detail-sheet");
+        model.CloseDetail();
+        string[] categories = ["appearance", "startup", "components", "refresh", "permission", "language", "about"];
+        model.OpenSettings(categories[0]);
+        foreach (string category in categories)
+        {
+            model.SetSettingsCategory(category);
+            Scan("settings-" + category);
+        }
+
+        model.CloseSettings();
+        model.OpenShortcuts();
+        Scan("shortcuts");
+        model.CloseShortcuts();
+        model.OpenNewTask();
+        Scan("new-task");
+        model.CloseNewTask();
+        model.OpenClassicMenu("file");
+        Scan("classic-menu");
+        model.CloseMenus();
+
+        if (misses.Count > 0)
+        {
+            Console.Error.WriteLine($"English UI scan found {misses.Count} untranslated Chinese strings:");
+            foreach (string miss in misses)
+            {
+                Console.Error.WriteLine("  " + miss);
+            }
+
+            return 1;
+        }
+
+        Console.WriteLine("English UI scan passed: no untranslated Chinese in tested states");
+        return 0;
+    }
+
+    private static bool IsDataText(string text, HashSet<string> dataTexts)
+    {
+        if (text.Contains("企业微信会议助手", StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        foreach (string data in dataTexts)
+        {
+            if (text.StartsWith(data, StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool HasCjk(string text)
+    {
+        for (int i = 0; i < text.Length; i++)
+        {
+            if (text[i] is >= '\u4e00' and <= '\u9fff')
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static int CompareGolden(string generatedDir, string baselineDir, int maxDiffPixels)
@@ -244,6 +420,7 @@ internal static class Program
         Action<AppModel>? setup = null)
     {
         var settings = new AppSettings();
+        settings.Language.Preference = s_defaultLanguage;
         configure?.Invoke(settings);
         var page = new ShellPage { Runtime = runtime, Settings = settings, AutoRefresh = false };
         var host = new OffscreenHost(page, textEngine, width, height, scale);
@@ -319,6 +496,8 @@ internal static class Program
             _root.Mount(page);
             RunStable();
         }
+
+        public Element RootElement => _root.RootElement;
 
         public void RunStable()
         {

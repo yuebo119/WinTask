@@ -54,6 +54,12 @@ public sealed class ProcessTable : Component
 
     protected override Node Build()
     {
+        Loc.Use(Model?.Settings.Language.Preference ?? LanguagePreference.SimplifiedChinese);
+        return Loc.Apply(BuildCore());
+    }
+
+    private Node BuildCore()
+    {
         string tracks = BuildTracks(Columns, Widths, out double minWidth);
         string style = $"--wt-cols: {tracks}; --wt-minw: {minWidth.ToString("0", CultureInfo.InvariantCulture)}px; --wt-row-h: {RowHeight.ToString("0", CultureInfo.InvariantCulture)}px;";
         Node header = BuildHeader();
@@ -320,6 +326,7 @@ public sealed class ProcessTable : Component
 
     private Node BuildRow(object? item)
     {
+        Loc.Use(Model?.Settings.Language.Preference ?? LanguagePreference.SimplifiedChinese);
         if (item is not ProcessViewRow viewRow)
         {
             return new Div { Class = "wt-pt-row wt-pt-data" };
@@ -370,7 +377,7 @@ public sealed class ProcessTable : Component
             node.Attributes["aria-selected"] = "true";
         }
 
-        return node;
+        return Loc.Apply(node);
     }
 
     private static string BuildRowAccessibleLabel(ProcessViewRow viewRow)

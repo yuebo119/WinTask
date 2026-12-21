@@ -1,0 +1,446 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Text;
+using AwAUI.UI;
+using WinTask.Domain;
+
+namespace WinTask.UI;
+
+/// <summary>
+/// Centralized zh/en string table. English mode translates rendered node text, tooltips,
+/// accessible labels and input placeholders without changing process data or command logic.
+/// </summary>
+public static class Loc
+{
+    private const string ResourceName = "WinTask.UI.en.txt";
+    private static readonly object Gate = new();
+    private static readonly Dictionary<string, string> Exact = new(StringComparer.Ordinal);
+    private static readonly List<TemplateRule> Templates = [];
+    private static bool _loaded;
+    private static bool _english;
+
+    public static bool IsEnglish => _english;
+
+    public static bool Resolve(LanguagePreference preference) => preference switch
+    {
+        LanguagePreference.English => true,
+        LanguagePreference.SimplifiedChinese => false,
+        _ => !CultureInfo.CurrentUICulture.TwoLetterISOLanguageName.Equals("zh", StringComparison.OrdinalIgnoreCase),
+    };
+
+    public static void Use(LanguagePreference preference) => _english = Resolve(preference);
+
+    public static string TranslateFor(LanguagePreference preference, string text)
+    {
+        if (string.IsNullOrEmpty(text) || !Resolve(preference))
+        {
+            return text;
+        }
+
+        EnsureLoaded();
+        return TranslateInternal(text, 0);
+    }
+
+    public static string ChartAria(string title, int seconds)
+    {
+        string titleText = Translate(title);
+        return _english
+            ? titleText + " " + seconds.ToString(CultureInfo.InvariantCulture) + "s chart"
+            : title + " " + seconds.ToString(CultureInfo.InvariantCulture) + " 秒图表";
+    }
+
+    public static string T(string text)
+    {
+        if (!_english || string.IsNullOrEmpty(text))
+        {
+            return text;
+        }
+
+        return Translate(text);
+    }
+
+    public static string Translate(string text)
+    {
+        if (string.IsNullOrEmpty(text))
+        {
+            return text;
+        }
+
+        EnsureLoaded();
+        return TranslateInternal(text, 0);
+    }
+
+    /// <summary>Translates a node tree in place (TextNode children are replaced) and returns the root.</summary>
+    public static Node Apply(Node node)
+    {
+        if (!_english)
+        {
+            return node;
+        }
+
+        EnsureLoaded();
+        return TranslateNode(node);
+    }
+
+    private static Node TranslateNode(Node node)
+    {
+        if (node is Text text)
+        {
+            if (!string.IsNullOrEmpty(text.Content))
+            {
+                text.Content = TranslateInternal(text.Content, 0);
+            }
+
+            return node;
+        }
+
+        if (node is TextNode textNode)
+        {
+            string translated = TranslateInternal(textNode.Text, 0);
+            return string.Equals(translated, textNode.Text, StringComparison.Ordinal) ? textNode : new TextNode(translated);
+        }
+
+        if (node is ElementNode element)
+        {
+            TranslateElement(element);
+            return node;
+        }
+
+        return node;
+    }
+
+    private static void TranslateElement(ElementNode element)
+    {
+        if (element is Input input && !string.IsNullOrEmpty(input.Placeholder))
+        {
+            input.Placeholder = TranslateInternal(input.Placeholder, 0);
+        }
+
+        if (element is Image image && !string.IsNullOrEmpty(image.Alt))
+        {
+            image.Alt = TranslateInternal(image.Alt, 0);
+        }
+
+        if (!string.IsNullOrEmpty(element.AriaLabel))
+        {
+            element.AriaLabel = TranslateInternal(element.AriaLabel, 0);
+        }
+
+        AttributeMap attributes = element.Attributes;
+        if (attributes.Count > 0)
+        {
+            List<KeyValuePair<string, string>>? updates = null;
+            for (int i = 0; i < attributes.Count; i++)
+            {
+                KeyValuePair<string, string> pair = attributes[i];
+                if (pair.Key is not ("title" or "aria-label" or "placeholder" or "alt"))
+                {
+                    continue;
+                }
+
+                string translated = TranslateInternal(pair.Value, 0);
+                if (!string.Equals(translated, pair.Value, StringComparison.Ordinal))
+                {
+                    updates ??= [];
+                    updates.Add(new KeyValuePair<string, string>(pair.Key, translated));
+                }
+            }
+
+            if (updates is not null)
+            {
+                for (int i = 0; i < updates.Count; i++)
+                {
+                    attributes[updates[i].Key] = updates[i].Value;
+                }
+            }
+        }
+
+        NodeList children = element.Children;
+        if (children.Count == 0)
+        {
+            return;
+        }
+
+        NodeList? rebuilt = null;
+        for (int i = 0; i < children.Count; i++)
+        {
+            Node child = children[i];
+            Node translated = TranslateNode(child);
+            if (!ReferenceEquals(translated, child))
+            {
+                if (rebuilt is null)
+                {
+                    rebuilt = new NodeList(children.Count);
+                    for (int j = 0; j < i; j++)
+                    {
+                        rebuilt.Add(children[j]);
+                    }
+                }
+
+                rebuilt.Add(translated);
+            }
+            else if (rebuilt is not null)
+            {
+                rebuilt.Add(child);
+            }
+        }
+
+        if (rebuilt is not null)
+        {
+            element.Children = rebuilt;
+        }
+    }
+
+    private static string TranslateInternal(string text, int depth)
+    {
+        if (Exact.TryGetValue(text, out string? exact))
+        {
+            return exact;
+        }
+
+        if (depth < 2)
+        {
+            for (int i = 0; i < Templates.Count; i++)
+            {
+                if (Templates[i].TryApply(text, depth + 1, out string result))
+                {
+                    return result;
+                }
+            }
+        }
+
+        return text;
+    }
+
+    private static void EnsureLoaded()
+    {
+        if (_loaded)
+        {
+            return;
+        }
+
+        lock (Gate)
+        {
+            if (_loaded)
+            {
+                return;
+            }
+
+            try
+            {
+                using Stream? stream = typeof(Loc).Assembly.GetManifestResourceStream(ResourceName);
+                if (stream is not null)
+                {
+                    using var reader = new StreamReader(stream, Encoding.UTF8);
+                    string? line;
+                    while ((line = reader.ReadLine()) is not null)
+                    {
+                        int separator = line.IndexOf(" || ", StringComparison.Ordinal);
+                        if (separator <= 0)
+                        {
+                            continue;
+                        }
+
+                        string key = Unescape(line[..separator]);
+                        string value = Unescape(line[(separator + 4)..]);
+                        TemplateRule? template = TemplateRule.TryCreate(key, value);
+                        if (template is not null)
+                        {
+                            Templates.Add(template);
+                        }
+                        else
+                        {
+                            Exact[key] = value;
+                        }
+                    }
+                }
+            }
+            catch (IOException)
+            {
+                // Keep the Chinese fallback if the embedded table cannot be read.
+            }
+
+            Templates.Sort(static (a, b) => b.LiteralLength.CompareTo(a.LiteralLength));
+            _loaded = true;
+        }
+    }
+
+    private static string Unescape(string text)
+    {
+        if (text.IndexOf('\\') < 0)
+        {
+            return text;
+        }
+
+        var builder = new StringBuilder(text.Length);
+        for (int i = 0; i < text.Length; i++)
+        {
+            char c = text[i];
+            if (c == '\\' && i + 1 < text.Length)
+            {
+                char next = text[++i];
+                builder.Append(next switch
+                {
+                    't' => '\t',
+                    'n' => '\n',
+                    'r' => '\r',
+                    '\\' => '\\',
+                    _ => next,
+                });
+            }
+            else
+            {
+                builder.Append(c);
+            }
+        }
+
+        return builder.ToString();
+    }
+
+    private sealed class TemplateRule
+    {
+        private readonly string[] _literals;
+        private readonly string _template;
+
+        private TemplateRule(string[] literals, string template)
+        {
+            _literals = literals;
+            _template = template;
+            int total = 0;
+            for (int i = 0; i < literals.Length; i++)
+            {
+                total += literals[i].Length;
+            }
+
+            LiteralLength = total;
+        }
+
+        public int LiteralLength { get; }
+
+        public static TemplateRule? TryCreate(string key, string value)
+        {
+            if (key.IndexOf('{') < 0)
+            {
+                return null;
+            }
+
+            var literals = new List<string>();
+            int index = 0;
+            int start = 0;
+            while (index < key.Length)
+            {
+                if (key[index] == '{')
+                {
+                    int close = key.IndexOf('}', index + 1);
+                    if (close > index)
+                    {
+                        literals.Add(key[start..index]);
+                        index = close + 1;
+                        start = index;
+                        continue;
+                    }
+                }
+
+                index++;
+            }
+
+            literals.Add(key[start..]);
+            return literals.Count > 1 ? new TemplateRule(literals.ToArray(), value) : null;
+        }
+
+        public bool TryApply(string input, int depth, out string result)
+        {
+            int holes = _literals.Length - 1;
+            string[] captures = new string[holes];
+            int position = 0;
+            string first = _literals[0];
+            if (first.Length > 0)
+            {
+                if (!input.StartsWith(first, StringComparison.Ordinal))
+                {
+                    result = string.Empty;
+                    return false;
+                }
+
+                position = first.Length;
+            }
+
+            for (int hole = 0; hole < holes; hole++)
+            {
+                string next = _literals[hole + 1];
+                if (hole == holes - 1)
+                {
+                    if (next.Length > 0)
+                    {
+                        if (!input.EndsWith(next, StringComparison.Ordinal))
+                        {
+                            result = string.Empty;
+                            return false;
+                        }
+
+                        int end = input.Length - next.Length;
+                        if (end < position)
+                        {
+                            result = string.Empty;
+                            return false;
+                        }
+
+                        captures[hole] = input[position..end];
+                    }
+                    else
+                    {
+                        captures[hole] = input[position..];
+                    }
+                }
+                else
+                {
+                    if (next.Length == 0)
+                    {
+                        captures[hole] = string.Empty;
+                        continue;
+                    }
+
+                    int found = input.IndexOf(next, position, StringComparison.Ordinal);
+                    if (found < 0)
+                    {
+                        result = string.Empty;
+                        return false;
+                    }
+
+                    captures[hole] = input[position..found];
+                    position = found + next.Length;
+                }
+            }
+
+            var builder = new StringBuilder(_template.Length + 16);
+            for (int i = 0; i < _template.Length; i++)
+            {
+                char c = _template[i];
+                if (c == '{' && i + 1 < _template.Length && char.IsAsciiDigit(_template[i + 1]))
+                {
+                    int j = i + 1;
+                    int index = 0;
+                    while (j < _template.Length && char.IsAsciiDigit(_template[j]))
+                    {
+                        index = index * 10 + (_template[j] - '0');
+                        j++;
+                    }
+
+                    if (j < _template.Length && _template[j] == '}' && index < holes)
+                    {
+                        builder.Append(TranslateInternal(captures[index], depth));
+                        i = j;
+                        continue;
+                    }
+                }
+
+                builder.Append(c);
+            }
+
+            result = builder.ToString();
+            return true;
+        }
+    }
+}

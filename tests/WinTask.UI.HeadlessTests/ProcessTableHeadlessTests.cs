@@ -65,6 +65,13 @@ public sealed class ProcessTableHeadlessTests
         }
     }
 
+    private static AppSettings ChineseSettings()
+    {
+        var settings = new AppSettings();
+        settings.Language.Preference = LanguagePreference.SimplifiedChinese;
+        return settings;
+    }
+
     private static ProcessTable CreateTable(ProcessViewRow[] rows, ProcessViewMode mode = ProcessViewMode.List, string? search = null)
     {
         ProcessRow[] data = ProcessRowFactory.CreateSynthetic(1000);
@@ -205,7 +212,7 @@ public sealed class ProcessTableHeadlessTests
         var page = new ShellPage
         {
             Runtime = runtime,
-            Settings = new AppSettings(),
+            Settings = ChineseSettings(),
             AutoRefresh = false,
         };
         var host = new UiHost(page, 1240, 800);
@@ -246,7 +253,7 @@ public sealed class ProcessTableHeadlessTests
         ShadcnTheme.Register();
         AppRuntime runtime = CreateRuntime();
         await runtime.Sampler.SampleOnceAsync();
-        var page = new ShellPage { Runtime = runtime, Settings = new AppSettings(), AutoRefresh = false };
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
         var host = new UiHost(page, 1240, 800);
         page.RefreshNow();
         host.RunFrames();
@@ -302,7 +309,7 @@ public sealed class ProcessTableHeadlessTests
         var store = runtime.Snapshots;
         using SnapshotLease lease = store.AcquireLatest()!;
         _ = lease;
-        var model = new AppModel(runtime, new AppSettings()) { AutoSave = false };
+        var model = new AppModel(runtime, ChineseSettings()) { AutoSave = false };
         await Assert.That(model.VisibleColumns().Count).IsEqualTo(8);
         await Assert.That(model.VisibleColumns()).DoesNotContain(ProcessColumnKey.CpuUtility);
         model.RefreshFromSnapshot(force: true);
@@ -349,7 +356,7 @@ public sealed class ProcessTableHeadlessTests
         ShadcnTheme.Register();
         AppRuntime runtime = CreateRuntime();
         await runtime.Sampler.SampleOnceAsync();
-        var settings = new AppSettings();
+        var settings = ChineseSettings();
         settings.Startup.DefaultPage = AppPage.Performance;
         settings.Refresh.ChartWindowSeconds = 120;
         settings.Appearance.HighContrast = true;
@@ -393,7 +400,7 @@ public sealed class ProcessTableHeadlessTests
     {
         AppRuntime runtime = CreateRuntime();
         await runtime.Sampler.SampleOnceAsync();
-        var model = new AppModel(runtime, new AppSettings()) { AutoSave = false };
+        var model = new AppModel(runtime, ChineseSettings()) { AutoSave = false };
         model.RefreshFromSnapshot(force: true);
         ProcessRow[] rows = model.Snapshot.Peek().Rows;
         ProcessRow notepad = rows.First(r => r.Name == "notepad.exe");
@@ -421,7 +428,7 @@ public sealed class ProcessTableHeadlessTests
     {
         AppRuntime runtime = CreateRuntime();
         await runtime.Sampler.SampleOnceAsync();
-        var model = new AppModel(runtime, new AppSettings()) { AutoSave = false };
+        var model = new AppModel(runtime, ChineseSettings()) { AutoSave = false };
         model.RefreshFromSnapshot(force: true);
         ProcessViewRow[] initial = model.BuildViewRows();
         ProcessKey hovered = initial[0].IsGroup ? new ProcessKey(0, StringComparer.Ordinal.GetHashCode(initial[0].GroupKey)) : initial[0].Key;
@@ -446,7 +453,7 @@ public sealed class ProcessTableHeadlessTests
         (float Width, float Height)[] sizes = [(1600, 900), (1280, 800), (1024, 768), (960, 600), (860, 720), (720, 600)];
         foreach ((float width, float height) in sizes)
         {
-            var page = new ShellPage { Runtime = runtime, Settings = new AppSettings(), AutoRefresh = false };
+            var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
             var host = new UiHost(page, width, height);
             page.RefreshNow();
             host.RunFrames();
@@ -485,6 +492,38 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(TrayStatusText.Build(false, true, system, 7)).IsEqualTo("WinTask · 内存 50.0% · 进程 7");
         await Assert.That(TrayStatusText.Build(false, false, system, 324)).IsEqualTo("WinTask");
         await Assert.That(TrayStatusText.Build(true, false, SystemMetrics.Unavailable, 0)).IsEqualTo("WinTask · CPU —");
+        await Assert.That(TrayStatusText.Build(true, true, system, 324, LanguagePreference.English)).IsEqualTo("WinTask · CPU 12.5% · Memory 50.0% · Processes 324");
+    }
+
+    [Test]
+    public async Task ShellPage_switches_between_chinese_and_english()
+    {
+        ShadcnTheme.Register();
+        AppRuntime runtime = CreateRuntime();
+        await runtime.Sampler.SampleOnceAsync();
+        await runtime.Sampler.SampleOnceAsync();
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames();
+
+        string chinese = host.Root.RootElement.TextContent;
+        await Assert.That(chinese).Contains("进程").WithComparison(StringComparison.Ordinal);
+        await Assert.That(chinese).Contains("运行中").WithComparison(StringComparison.Ordinal);
+
+        AppModel model = page.Model!;
+        model.UpdateSettings(s => s.Language.Preference = LanguagePreference.English);
+        host.RunFrames();
+        string english = host.Root.RootElement.TextContent;
+        await Assert.That(english).Contains("Processes").WithComparison(StringComparison.Ordinal);
+        await Assert.That(english).Contains("Performance").WithComparison(StringComparison.Ordinal);
+        await Assert.That(english).Contains("Name").WithComparison(StringComparison.Ordinal);
+        await Assert.That(english).Contains("Running").WithComparison(StringComparison.Ordinal);
+        await Assert.That(english.Contains("运行中", StringComparison.Ordinal)).IsFalse();
+
+        model.UpdateSettings(s => s.Language.Preference = LanguagePreference.SimplifiedChinese);
+        host.RunFrames();
+        await Assert.That(host.Root.RootElement.TextContent).Contains("进程").WithComparison(StringComparison.Ordinal);
     }
 
     [Test]

@@ -28,5 +28,7 @@
     <EmbeddedResource Include="..\..\assets\branding\wintask-icon-128.png"
                       Link="Assets\wintask-brand.png"
                       LogicalName="WinTask.UI.brand-icon.png" />
+    <EmbeddedResource Include="Localization\en.txt"
+                      LogicalName="WinTask.UI.en.txt" />
   </ItemGroup>
 </Project>

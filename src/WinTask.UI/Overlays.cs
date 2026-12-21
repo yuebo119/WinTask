@@ -253,7 +253,9 @@ public static class Overlays
         bool Matches(string text, string? extra = null) =>
             query.Length == 0
             || text.Contains(query, StringComparison.OrdinalIgnoreCase)
-            || (extra is not null && extra.Contains(query, StringComparison.OrdinalIgnoreCase));
+            || (extra is not null && extra.Contains(query, StringComparison.OrdinalIgnoreCase))
+            || Loc.Translate(text).Contains(query, StringComparison.OrdinalIgnoreCase)
+            || (extra is not null && Loc.Translate(extra).Contains(query, StringComparison.OrdinalIgnoreCase));
 
         var items = new List<PaletteItem>();
         AddPage(items, model, ui, AppPage.Processes, "进程", Matches);
@@ -693,7 +695,7 @@ public static class Overlays
                 break;
 
             case "language":
-                AddSettingsTitle(nodes, "语言", "界面语言与数字/单位格式；当前界面固定为简体中文。");
+                AddSettingsTitle(nodes, "语言", "界面语言与数字/单位格式；切换后立即生效。");
                 nodes.Add(ChoiceRow("界面语言", "进程名、命令行与路径保留原文，不翻译", ["跟随系统", "简体中文", "English"],
                     settings.Language.Preference switch { LanguagePreference.SimplifiedChinese => 1, LanguagePreference.English => 2, _ => 0 },
                     index => model.UpdateSettings(s => s.Language.Preference = index switch { 1 => LanguagePreference.SimplifiedChinese, 2 => LanguagePreference.English, _ => LanguagePreference.System })));
@@ -753,7 +755,7 @@ public static class Overlays
                         UiKit.Button("复制脱敏诊断信息", () => _ = CopyDiagnosticsAsync(model), "small"),
                     ],
                 });
-                nodes.Add(Notice("开源地址：" + model.Runtime.GitHubUrl + "；许可证：MIT；第三方组件：AwAUI、Shadcn、Tailwind CSS、Lucide 图标（SQLite 历史在 0.3.0 引入）。日志目录：%LOCALAPPDATA%\\WinTask\\logs。"));
+                nodes.Add(Notice(Loc.T("开源地址：") + model.Runtime.GitHubUrl + Loc.T("；许可证：MIT；第三方组件：AwAUI、Shadcn、Tailwind CSS、Lucide 图标（SQLite 历史在 0.3.0 引入）。日志目录：%LOCALAPPDATA%\\WinTask\\logs。")));
                 nodes.Add(Notice("首次启动引导：1) 进程页查看/搜索/结束进程；2) 性能页查看资源与硬件详情；3) 设置中可切换主题、经典菜单栏、行密度与刷新间隔。"));
                 break;
 

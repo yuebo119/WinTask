@@ -394,7 +394,8 @@ public sealed class WinTaskApp : Application
                 settings.Components.TrayShowCpu,
                 settings.Components.TrayHoverCard,
                 snapshot.System,
-                snapshot.Count);
+                snapshot.Count,
+                settings.Language.Preference);
 
         bool dark = settings.Appearance.Theme == AppTheme.Dark;
         double? cpu = settings.Components.TrayShowCpu && snapshot is not null && snapshot.System.Cpu.TotalPercent.HasValue
@@ -489,10 +490,11 @@ public sealed class WinTaskApp : Application
 
     private NativeMenu BuildTrayMenu(Window window, DesktopBootstrap bootstrap)
     {
+        Loc.Use(bootstrap.Settings.Language.Preference);
         var menu = new NativeMenu();
-        menu.Items.Add(new NativeMenuItem("打开 WinTask", () => ShowFromTray(window, bootstrap)));
+        menu.Items.Add(new NativeMenuItem(Loc.T("打开 WinTask"), () => ShowFromTray(window, bootstrap)));
         menu.Items.Add(NativeMenuItem.Separator());
-        menu.Items.Add(new NativeMenuItem("退出", () =>
+        menu.Items.Add(new NativeMenuItem(Loc.T("退出"), () =>
         {
             _forceExit = true;
             window.Close();

@@ -95,7 +95,8 @@ public sealed class ShellPage : Component
     protected override Node Build()
     {
         long started = System.Diagnostics.Stopwatch.GetTimestamp();
-        Node node = BuildCore();
+        Loc.Use(_model?.Settings.Language.Preference ?? LanguagePreference.SimplifiedChinese);
+        Node node = Loc.Apply(BuildCore());
         if (_model is not null && Runtime is not null)
         {
             Runtime.Meters.UiTickMs.Add(System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds);

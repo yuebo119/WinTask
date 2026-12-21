@@ -16,6 +16,12 @@ public sealed class ProcessPage : Component
 
     protected override Node Build()
     {
+        Loc.Use(Model?.Settings.Language.Preference ?? LanguagePreference.SimplifiedChinese);
+        return Loc.Apply(BuildCore());
+    }
+
+    private Node BuildCore()
+    {
         AppModel? model = Model;
         if (model is null)
         {
@@ -465,27 +471,27 @@ public sealed class ProcessPage : Component
     };
 
     private static string BuildRowTsv(ProcessRow row) =>
-        "名称\tPID\t状态\tCPU\t内存\t磁盘\t网络\tGPU\t电源\n"
+        Loc.T("名称\tPID\t状态\tCPU\t内存\t磁盘\t网络\tGPU\t电源\n")
         + string.Join('\t',
             row.Name,
             row.Pid.ToString(CultureInfo.InvariantCulture),
-            row.Status,
+            Loc.T(row.Status),
             MetricFormatter.FormatPercent(row.CpuPercent),
             MetricFormatter.FormatProcessMemory(row.MemoryBytes),
             MetricFormatter.FormatBytesPerSecond(row.DiskBytesPerSecond),
             MetricFormatter.FormatNetworkRate(row.NetworkMbps),
             MetricFormatter.FormatPercent(row.GpuPercent),
-            MetricFormatter.FormatPowerLevel(row.Power));
+            Loc.T(MetricFormatter.FormatPowerLevel(row.Power)));
 
     private static string BuildGroupTsv(List<ProcessRow> members)
     {
-        var builder = new System.Text.StringBuilder("名称\tPID\t状态\tCPU\t内存\n");
+        var builder = new System.Text.StringBuilder(Loc.T("名称\tPID\t状态\tCPU\t内存\n"));
         for (int i = 0; i < members.Count; i++)
         {
             ProcessRow row = members[i];
             builder.Append(row.Name).Append('\t')
                 .Append(row.Pid.ToString(CultureInfo.InvariantCulture)).Append('\t')
-                .Append(row.Status).Append('\t')
+                .Append(Loc.T(row.Status)).Append('\t')
                 .Append(MetricFormatter.FormatPercent(row.CpuPercent)).Append('\t')
                 .AppendLine(MetricFormatter.FormatProcessMemory(row.MemoryBytes));
         }
@@ -762,20 +768,22 @@ public sealed class ProcessPage : Component
 
     private static string BuildDetailText(AppModel model, ProcessRow row, SnapshotView snapshot)
     {
+        _ = model;
+        _ = snapshot;
         return string.Join('\n',
-            "名称: " + row.Name,
+            Loc.T("名称: ") + row.Name,
             "PID: " + row.Pid.ToString(CultureInfo.InvariantCulture),
-            "状态: " + row.Status,
+            Loc.T("状态: ") + Loc.T(row.Status),
             "CPU: " + MetricFormatter.FormatPercent(row.CpuPercent),
-            "内存: " + MetricFormatter.FormatProcessMemory(row.MemoryBytes),
-            "磁盘: " + MetricFormatter.FormatBytesPerSecond(row.DiskBytesPerSecond),
-            "网络: " + MetricFormatter.FormatNetworkRate(row.NetworkMbps),
+            Loc.T("内存: ") + MetricFormatter.FormatProcessMemory(row.MemoryBytes),
+            Loc.T("磁盘: ") + MetricFormatter.FormatBytesPerSecond(row.DiskBytesPerSecond),
+            Loc.T("网络: ") + MetricFormatter.FormatNetworkRate(row.NetworkMbps),
             "GPU: " + MetricFormatter.FormatPercent(row.GpuPercent),
-            "电源: " + MetricFormatter.FormatPowerLevel(row.Power),
-            "路径: " + (row.Path ?? "—"),
-            "命令行: " + (row.CommandLine ?? "—"),
-            "用户: " + (row.UserName ?? "—"),
-            "线程/句柄: " + row.ThreadCount.ToString(CultureInfo.InvariantCulture) + "/" + row.HandleCount.ToString(CultureInfo.InvariantCulture));
+            Loc.T("电源: ") + Loc.T(MetricFormatter.FormatPowerLevel(row.Power)),
+            Loc.T("路径: ") + (row.Path ?? "—"),
+            Loc.T("命令行: ") + (row.CommandLine ?? "—"),
+            Loc.T("用户: ") + (row.UserName ?? "—"),
+            Loc.T("线程/句柄: ") + row.ThreadCount.ToString(CultureInfo.InvariantCulture) + "/" + row.HandleCount.ToString(CultureInfo.InvariantCulture));
     }
 
     private static Node DetailStat(string label, string value, string sub) => new Div
