@@ -326,7 +326,6 @@ public sealed class ProcessTable : Component
 
     private Node BuildRow(object? item)
     {
-        Loc.Use(Model?.Settings.Language.Preference ?? LanguagePreference.SimplifiedChinese);
         if (item is not ProcessViewRow viewRow)
         {
             return new Div { Class = "wt-pt-row wt-pt-data" };

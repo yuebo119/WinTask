@@ -272,6 +272,8 @@ public sealed class WinTaskApp : Application
             bootstrap.MainToReadyMs = Program.StartupElapsedMs();
             if (!string.IsNullOrEmpty(bootstrap.ProbeOutput))
             {
+                window.Activate();
+                bootstrap.Runtime.Sampler.SetForeground(true);
                 StartProbeExit(bootstrap);
             }
         }
