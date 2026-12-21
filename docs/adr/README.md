@@ -37,3 +37,4 @@
 | [0005](0005-awaui-0.3-preview-upgrade.md) | AwAUI 升级到 0.3.0-preview.1 预览版 | 已接受（AwAUI 版本由 0007 更新） |
 | [0006](0006-tunit-test-stack.md) | 测试框架迁移到 TUnit（Microsoft.Testing.Platform） | 已接受 |
 | [0007](0007-awaui-0.3-preview.2-upgrade.md) | AwAUI 升级到 0.3.0-preview.2 预览版 | 已接受 |
+| [0008](0008-g01-performance-gate-evaluation.md) | G-01 性能门禁评估（列式 SoA、表格热点渲染与工作集） | 提议（待用户决定高风险指标范围） |
