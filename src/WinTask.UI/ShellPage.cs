@@ -94,6 +94,18 @@ public sealed class ShellPage : Component
 
     protected override Node Build()
     {
+        long started = System.Diagnostics.Stopwatch.GetTimestamp();
+        Node node = BuildCore();
+        if (_model is not null && Runtime is not null)
+        {
+            Runtime.Meters.UiTickMs.Add(System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+        }
+
+        return node;
+    }
+
+    private Node BuildCore()
+    {
         _ = _revision.Value;
         AppModel? model = _model;
         if (model is null)

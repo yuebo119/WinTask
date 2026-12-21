@@ -38,6 +38,12 @@ public sealed class DesktopBootstrap
 
     public bool StartMinimized { get; init; }
 
+    public string? ProbeOutput { get; init; }
+
+    public int ProbeSeconds { get; init; } = 5;
+
+    public double MainToReadyMs { get; set; }
+
     public AppModel? Model { get; private set; }
 
     public Action? ForceExit { get; set; }
