@@ -37,9 +37,11 @@
 | [0005](0005-awaui-0.3-preview-upgrade.md) | AwAUI 升级到 0.3.0-preview.1 预览版 | 已接受（AwAUI 版本由 0007 更新） |
 | [0006](0006-tunit-test-stack.md) | 测试框架迁移到 TUnit（Microsoft.Testing.Platform） | 已接受 |
 | [0007](0007-awaui-0.3-preview.2-upgrade.md) | AwAUI 升级到 0.3.0-preview.2 预览版 | 已接受（AwAUI 版本由 0009 更新） |
-| [0008](0008-g01-performance-gate-evaluation.md) | G-01 性能门禁评估（列式 SoA、表格热点渲染与工作集） | 已接受（2026-12-21 选择 A：继续自研渲染，达标前 0.1.0 不发布） |
+| [0008](0008-g01-performance-gate-evaluation.md) | G-01 性能门禁评估（列式 SoA、表格热点渲染与工作集） | 已接受（2026-12-21 选择 A；发布决策由 0014 更新） |
 | [0009](0009-awaui-0.3.0-stable-and-process-icons.md) | AwAUI 0.3.0 正式版升级与进程图标方案 | 已接受 |
-| [0010](0010-columnar-soa-and-self-rendered-process-table.md) | 列式 SoA 快照与自绘 ProcessTable | 已实施（跳转/UI tick/热启动达标，工作集未达标，0.1.0 不发布） |
-| [0011](0011-render-and-memory-baseline.md) | 渲染与内存基线优化（本地样式、渲染缓存预算、软件回退与按需采集） | 已接受（后续内存优化见 0013） |
+| [0010](0010-columnar-soa-and-self-rendered-process-table.md) | 列式 SoA 快照与自绘 ProcessTable | 已实施（跳转/UI tick/热启动达标；工作集门禁由 0014 跳过） |
+| [0011](0011-render-and-memory-baseline.md) | 渲染与内存基线优化（本地样式、渲染缓存预算、软件回退与按需采集） | 已接受（后续内存优化见 0013；Mica 恢复见 0015） |
 | [0012](0012-awaui-0.3.3-upgrade.md) | AwAUI 0.3.3 升级（含 0.3.1/0.3.2 变更与 NuGet 传播处理） | 已接受（锁定 0.3.3） |
-| [0013](0013-low-allocation-sampling-and-idle-memory-trim.md) | 低分配采样与空闲内存收缩（工作集二次优化） | 已实施（软件 96–100 MB / D3D11 118–125 MB，G-01 仍未达标，0.1.0 不发布） |
+| [0013](0013-low-allocation-sampling-and-idle-memory-trim.md) | 低分配采样与空闲内存收缩（工作集二次优化） | 已实施（软件 96–100 MB / D3D11 118–125 MB；门禁由 0014 跳过） |
+| [0014](0014-0.1.0-release-gate-adjustment.md) | 0.1.0 发布门禁调整（工作集、72 h soak 与 VM 测试） | 已接受（用户 2026-12-22 决定跳过） |
+| [0015](0015-g02-g05-hardening-and-native-tray.md) | 0.1.0 收口——原生托盘悬停卡片、Win11 Mica、独立 ETW 会话与网络排序修复 | 已实施 |

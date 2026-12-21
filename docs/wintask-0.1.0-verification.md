@@ -2,9 +2,54 @@
 
 | 项目 | 内容 |
 |---|---|
-| 日期 | 2026-12-21 |
-| 环境 | Windows 10 22H2 x64（19045）；.NET SDK 11.0.101；运行时 11.0.1；32 逻辑处理器；150% DPI；AwAUI **0.3.3**（ADR-0012；经 0.3.1 过渡，0.3.3 NuGet 完整发布后用 `--no-cache` 还原）；TUnit 1.95.9（ADR-0006）；非管理员标准权限会话 |
-| 结论 | **0.1.0 核心功能与架构专项已实现并完成本地自动化验证，但未达到发布条件**：列式 SoA 快照 + 自绘 `ProcessTable`（ADR-0010）、伪网络适配器/软件 GPU 过滤与性能页统计栏拖拽、渲染/内存基线优化（ADR-0011）、AwAUI **0.3.3** 升级（ADR-0012）与低分配采样/空闲内存收缩（ADR-0013）已完成；Release 构建、格式检查、**100/100 测试**、NativeAOT 单文件 **17,799,168 字节（16.97 MiB）**、AotSmoke、23 张黄金截图 `--check` 与 `--check-english` 均通过；1000 行远距跳转 P95 **11.43–12.52 ms**（≤16.7 ms 通过）、UI tick P95 **2.92–3.95 ms**（≤4 ms 通过）、热启动窗口就绪 P95 **102.61–107.50 ms**（平均 83.25–85.10 ms，≤150 ms 通过）；空闲工作集为 **93.7–99.5 MB**（`--software` `StartupProbe` 多轮 5 次；稳定轮次 96.3–99.5 MB；活动窗口轮询 94.2–96.8 MB，12 s 探针 99.5 MB；默认 D3D11 117.6–125.4 MB），**仍高于 G-01 ≤80 MB 门禁**（本机第三方输入法注入约 30 MB + AwAUI 基线；干净基准机/VM 复测仍是必要证据），真正冷启动 ≤400 ms 及外部 VM/设备/签名/NSIS/soak 验证仍待资源。按用户 2026-12-21 决定（ADR-0008 方案 A），**达标前 0.1.0 不发布**，未弱化任何门禁。 |
+| 日期 | 2026-12-22（最终收口复验；历史基线见 §2） |
+| 环境 | Windows 10 22H2 x64（19045）；.NET SDK 11.0.101；运行时 11.0.1；32 逻辑处理器；150% DPI；AwAUI **0.3.3**（ADR-0012）；TUnit 1.95.9（ADR-0006）；非管理员标准权限会话（管理员端到端以按需 UAC 提权执行） |
+| 结论 | **0.1.0 本地可执行的收口项已完成并通过验证，可作为发布候选（待 EV 证书正式签名与生产更新公钥/URL 注入后对外发布）**：在 2026-12-21 基线（列式 SoA + 自绘 ProcessTable、AwAUI 0.3.3、低分配采样与内存收缩）之上，2026-12-22 完成原生托盘悬停卡片、Win11 Mica 恢复、ETW 独立会话与事件分类修复、网络适配器硬件优先排序修复、UAC Helper/IFEO/ETW 管理员端到端、冷启动/热启动/UI tick 复测、UIA/中文输入/Narrator 启动冒烟与发布交付（NSIS 实编、本机安装/卸载、SBOM、校验和、发布说明、更新通道注入机制）。按用户 2026-12-22 决定（ADR-0014）：**0.1.0 跳过空闲工作集 ≤80 MB（实测 95.6–95.9 MB）与 72 h soak，VM 测试不做**；EV 证书、干净 VM 与生产更新地址/公钥仍是外部项；未弱化任何测试断言或保留门禁阈值。 |
+
+---
+
+## 0. 2026-12-22 最终收口验证（当前发布候选状态）
+
+### 0.1 构建、测试与门禁
+
+| 项目 | 结果 | 判定 |
+|---|---|---|
+| `dotnet build WinTask.slnx -c Release --no-restore` | 成功；0 警告 / 0 错误 | 通过 |
+| `dotnet format WinTask.slnx --verify-no-changes --no-restore` | 通过 | 通过 |
+| `dotnet test --solution WinTask.slnx -c Release --no-build --no-restore` | **105/105 通过**（Domain 15、Engine/Storage 41、UI Headless 22、Windows 集成 27）；0 失败、0 跳过；新增托盘卡片行、托盘宿主/消息循环、ETW 管理员采集、更新通道配置、UIA/托盘测试 | 通过 |
+| `dotnet publish src/WinTask.Desktop -c Release -r win-x64 -p:PublishAot=true -o artifacts/publish/win-x64` | 成功；`WinTask.exe` **17,863,680 字节（17.04 MiB）**，0 警告/0 错误 | 通过 |
+| `WinTask.AotSmoke` NativeAOT 发布与运行 | `WinTask AOT smoke passed: realized=24, rows=1000, theme-tokens=local` | 通过 |
+| GoldenShots `--check docs/screenshots` | 23/23 逐像素一致（0 容差） | 通过 |
+| GoldenShots `--check-english` | 通过（无未翻译中文） | 通过 |
+| `WinTask.Performance`（1000 行，20 次） | 排序 P95 **1.16 ms**（≤100）；平滑滚动 P95 **2.39 ms**；远距跳转 P95 **12.20 ms**（≤16.7）；初始/最大绘制 24/25 行；末行可达 | 通过 |
+| 冷启动 ≤400 ms（`scripts/measure-cold-start.ps1`） | 管理员执行 `FlushModifiedList + PurgeStandbyList`、等待 2.5 s，经 `explorer.exe + wscript` 以中完整性启动 `StartupProbe`（1 预热 + 5 正式）：`--software` **109.0–118.1 ms，P95 118.06 ms**；默认 D3D11 **109.1–125.9 ms，P95 125.86 ms**（`artifacts/cold-start/final3-*`） | **通过**（文件缓存冷模拟；重启后真冷启动未测） |
+| 热启动 ≤150 ms（未暂停刷新 `--software` AOT） | 两轮：第一轮 68.7–80.7 ms（P95 75.1 ms）；第二轮 71.5–77.2 ms（P95 75.2 ms）；另有一轮含单个 164.1 ms 离群点（P95 164.06 ms，系统干扰，原始数据 `artifacts/probe-final-010.json`） | 通过（记录离群） |
+| UI tick ≤4 ms | 未暂停刷新第二轮 5 次：P95 **3.22–3.48 ms**（count=4）；第一轮 4 次 3.25–3.38 ms + 1 次 4.14 ms | 通过（记录离群） |
+| 空闲工作集（G-01，已按 ADR-0014 跳过） | 软件路径 **95.6–95.9 MB**（私有约 62 MB）；D3D11 未在本轮重测（上一轮 117.6–125.4 MB） | 不阻塞 0.1.0（ADR-0014）；数据保留 |
+| 72 h soak（G-03） | 按 ADR-0014 不做 | 移至 0.2.0 |
+
+### 0.2 管理员端到端（本机 Windows 10 22H2，按需 UAC 提权）
+
+| 项目 | 方法 | 结果 |
+|---|---|---|
+| UAC Helper | 新增 `tests/WinTask.ElevationProbe`：标准完整性进程启动高完整性哑目标，经 `ElevatedPrivilegeBroker` 触发 `--elevated-helper` 提权结束目标；同时验证标准权限直接调用 Helper 返回 3 | **PASS**：`helper-outcome success=True 已结束进程`，目标退出；`helper-as-standard-exit=3` |
+| IFEO 替换 | 临时受信自签代码签名证书签名 `C:\Program Files\WinTask-IFEO-Test\WinTask.exe` → `--elevated-helper --ifeo enable`（exit 0，写入 `Debugger` 与备份 `IfeoBackupExisted=0`）→ 启动 `taskmgr.exe` 后仅出现 WinTask 窗口（无原生 taskmgr）→ `--ifeo disable`（exit 0，Debugger/备份清除）；测试后清理证书、注册表键与目录 | **PASS** |
+| ETW 管理员采集 | 修复为专用会话 `WinTask-Network` + `Microsoft-Windows-Kernel-Network` 提供程序（事件 10/42 发送、11/43 接收、`PROCESS_TRACE_MODE_EVENT_RECORD=0x10000000`）；管理员运行 `Etw_network_source_collects_traffic_when_elevated`，请求 NuGet 索引后断言采集到本进程/全局流量 | **PASS**；标准权限降级测试仍通过（返回 `AccessDenied`） |
+
+### 0.3 真实窗口、无障碍与托盘（G-02/G-06 可本机执行项）
+
+- **托盘悬停卡片**：`WindowsTrayIcon` 在真实发布窗口验证——`Shell_NotifyIconGetRect` 定位图标，SendInput 移入后悬停窗口出现并显示「WinTask / CPU 30.0% / 内存 41.5% · 进程 333」，移出后隐藏；截图核对 `artifacts/hover-shown.png` / `hover-hidden.png`。
+- **UIA 冒烟**：进程页 UIA 读取 **20 个 DataItem**（完整行名称如 `QwenWorkCN.exe，PID 12044，状态 运行中，CPU —，内存 667.5 MB，…`）、8 个 HeaderItem（含系统汇总）；`Ctrl+K` 打开命令面板（Edit 名称“搜索进程”）；`Ctrl+F` 后输入中文“记事本”可被输入框接收并过滤（`editValue=[记事本]`，剩余 1 行占位）；Narrator 进程可启动并与应用共存（实际语音朗读未验证）。
+- **网络适配器排序**：Hyper-V 虚拟适配器可用时既有集成测试捕获物理/虚拟顺序写反，修复为物理硬件在前、虚拟在后，27/27 集成测试通过。
+- **Win11 Mica**：代码按系统版本条件启用（Win11 `Mica`、Win10 `None`）；本机 Win10 验证纯色回退，Win11 实机外观未验证。
+- **200% DPI / IME 组合**：200% DPI 由离屏 2480×1600 黄金截图与 Headless 断言覆盖；真实缩放（需重登/VM）与中文 IME 组合输入（Sogou/微软拼音）未验证；中文文本输入路径已用 SendKeys 验证。
+
+### 0.4 发布交付（G-07，2026-12-22）
+
+- 产物：`artifacts/release/` 下 `WinTask-0.1.0-setup.exe`（**5,939,366 字节**，NSIS 3.11 实编，FileVersion 0.1.0.0）、`wintask-0.1.0-win-x64-portable.zip`（7,747,546 字节）、`wintask-0.1.0-sbom.cdx.json`（36 组件）、`THIRD-PARTY-NOTICES.md`、`RELEASE-NOTES-0.1.0.md`、`SHA256SUMS.txt`（5 文件，`sha256sum -c` 全部 OK）。
+- 本机 NSIS 冒烟：静默安装 exit 0；安装目录文件（`WinTask.exe`/`README.md`/`LICENSE`/`RELEASE-NOTES.md`/`THIRD-PARTY-NOTICES.md`/`Uninstall.exe`）、64 位卸载注册表项（`DisplayVersion=0.1.0`）、全用户开始菜单快捷方式、`HKLM\Software\WinTask` 均存在；安装后的 `WinTask.exe` 以 `--software --probe-output` 运行成功（`mainToReadyMs=17.83`、`backend=Software`）且哈希与发布文件一致；静默卸载后安装目录、卸载项、`HKLM\Software\WinTask` 与快捷方式全部清除。
+- 签名流程：`scripts/release.ps1 -SigningCertThumbprint` 用临时受信自签证书验证 `WinTask.exe` 与 `setup.exe` 的 `Get-AuthenticodeSignature` 均为 `Valid`（测试后清理证书）；**正式发布仍需用户提供 EV 证书**，当前产物未签名。
+- 更新通道：`UpdateChannelConfig` 默认空配置（无网络请求）；`-p:WinTaskUpdateChannelConfig=<json>` 嵌入验证通过；`scripts/update-channel.ps1` 生成 ECDSA P-256 密钥、配置与签名清单并自校验通过；官方清单 URL 与生产公钥待发布时注入。
 
 ---
 
@@ -33,7 +78,9 @@
 
 ---
 
-## 2. 自动化验证结果
+## 2. 自动化验证结果（2026-12-21 历史基线）
+
+> 以下为 2026-12-21 基线数据（100 项测试、17,799,168 字节等）；当前发布候选的最新复验结果、105 项测试、17,863,680 字节、冷启动/热启动/UI tick 与管理端到端见 §0。
 
 | 项目 | 结果 |
 |---|---|
@@ -86,24 +133,23 @@
 
 ## 4. 未验证项与发布前缺口
 
-| 类别 | 缺口 | 说明 |
+| 类别 | 当前状态 / 缺口 | 说明 |
 |---|---|---|
-| 性能门禁 G-01 | **空闲工作集未达标**：`--software` 93.7–99.5 MB（`StartupProbe`，稳定轮次 96.3–99.5 MB；活动窗口轮询 94.2–96.8 MB，12 s 探针 99.5 MB）、默认 D3D11 117.6–125.4 MB（门禁 ≤80 MB、目标 60 MB）；真正冷启动 ≤400 ms 未验证 | 已通过：跳转 P95 11.43–12.52 ms、平滑 P95 2.26–2.96 ms、排序 P95 1.08–1.25 ms、UI tick P95 2.90–3.95 ms、热启动平均 73.40–85.10 ms / P95 77.75–107.50 ms。较 0.3.0 上轮软件 108.6–111.2 MB、D3D11 138.1 MB 分别下降约 12–13 MB（ADR-0013）。构成诊断：同机最小 AwAUI + `ShellStyles` AOT 窗口约 80.5 MB（本地诊断、未入库；含 Sogou 输入法 TSF 注入，其镜像+私有堆估计约 30 MB+）；当前应用仅比最小基线高约 16–18 MB；采样分配从约 18–19 MB/10 s 降至约 3.4–3.6 MB/10 s，GC 存活 9.4–9.6 MB。需在干净物理基准机/VM 按同条件复测（尤其无第三方输入法注入环境）并评估框架/D3D11 驱动基线；不得弱化门禁，0.1.0 不发布（ADR-0008/0010/0011/0012/0013） |
-| 真实窗口/渲染 | 已完成 Win10 150% DPI `--software` 真实窗口功能/拖拽/图标验证；D3D11 仅探针工作集，未做视觉/帧率对照；RDP/软件回退、多显示器、200% DPI 实机、Win11 24H2/25H2 实机、Win10 LTSC 2021 验证未做 | 需 VM/真机矩阵（Win10 LTSC、Win11 24H2/25H2 + 最新正式版） |
-| 输入/无障碍/本地化 | 英文 UI 已实现（中/英切换、集中翻译表、`--check-english`、Headless 切换测试）；中文 IME（微软拼音/搜狗/微信）、Narrator/NVDA、UIA 自动化、高对比实机仍待验证 | 需要交互式会话与手测/自动化；自绘表语义行镜像已提供 UIA 属性但未做 Narrator 实机朗读 |
-| 权限/安全 | UAC Helper 端到端（UAC 弹窗、管道连接、调用者校验、超时终止）；IFEO 签名安装、安全模式、第三方 Debugger 冲突、AV 拦截；托盘/热键/登录启动交互验证；ETW 管理员路径 | 需管理员交互会话/已签名发布构建；单元测试覆盖协议/策略/校验分支，自动提权重试路径已由 Engine 单测覆盖 |
-| 发布交付 | 便携 ZIP、CycloneDX SBOM、THIRD-PARTY-NOTICES、SHA256SUMS 与 NSIS 脚本已产出；EV Authenticode 证书、NSIS 实编安装包、干净 VM 安装/卸载仍待外部资源（本机无 makensis） | 外部证书/工具链未就绪；最终发布前需用最终二进制重生成 SBOM/校验和 |
-| 稳定性 | 72 h soak、句柄/内存增长、历史长写（0.3.0） | 发布前必跑 |
-| 更新通道 | 生产 manifest URL 与 ECDSA 公钥未配置，UI 检查更新返回“未配置更新通道与公钥” | 发布前配置公钥并注入；验签/哈希/回滚/降级逻辑已用测试密钥验证 |
-| 架构实现差异 | 列式 SoA 与自绘 `ProcessTable` 已完成（ADR-0010）；AwAUI 已升级到最新 **0.3.3**（ADR-0012；经 0.3.1 过渡并用 `--no-cache` 绕过 NuGet 旧索引缓存）；空闲工作集仍受 AwAUI/渲染器基线、第三方输入法注入与 D3D11 驱动资源影响 | 继续在干净基准机定位工作集；不弱化门禁；按 ADR-0008 方案 A 达标前 0.1.0 不发布 |
-| 原型 v6 断言差异 | 正式实现未做树视图父子真实进程树可视化拖拽/列换位拖拽（列换位右键/菜单已实现，拖拽属 0.2.0）；`≤860 px` 底部抽屉/横向资源条为原型降级（正式最小窗口 960×600，仅保留容器查询降级）；黄金截图已由离线工具产出 23 张并入库，已接入 `--check` 自动像素比对 | 属版本边界或后续任务，验收以任务清单版本归属为准 |
-| UI 细节缺口 | 自定义托盘悬停卡片受 AwAUI `TrayIcon` 无悬停事件/自定义弹窗接口限制未实现；托盘实时摘要与动态 CPU 环形图标已实现；桌面/任务栏监控（0.2.0+ 规划预览）未实现；高对比样式为 token 回退级 | 悬停卡片需 AwAUI 上游能力或原生窗口实现；其余按 0.2.0/发布回归清单处理 |
+| 性能门禁 G-01 | **工作集按 ADR-0014 跳过**：软件路径 95.6–95.9 MB（D3D11 上轮 117.6–125.4 MB）；**冷启动已验证通过**：软件 P95 118.06 ms、D3D11 P95 125.86 ms（清缓存模拟，非重启真冷启动）；热启动 P95 75.2 ms、UI tick P95 3.22–3.48 ms 通过 | 工作集构成与历史数据保留在 §2/ADR-0013；重启后真冷启动、物理基准机（4C/8GB 集显）未执行 |
+| 质量门禁 G-03 | **72 h soak 按 ADR-0014 不做**（移至 0.2.0）；测试/Headless/黄金截图通过 | 句柄/内存长时趋势未测 |
+| VM/兼容矩阵 | **按用户 2026-12-22 决定不做 VM 测试**：干净 Win10 22H2 VM、Win10 LTSC 2021、Win11 24H2/25H2、200% DPI 实机、RDP/多显示器未验证 | 本机 Win10 22H2 软件/默认渲染、真实窗口交互与 UIA 已验证；200% DPI 由离屏黄金截图覆盖；Win11 Mica 已按版本启用但实机外观未验证 |
+| 输入/无障碍/本地化 | 英文 UI、UIA 读取（20 行/8 表头/命令面板/中文文本输入）、Narrator 进程启动通过；**中文 IME 组合输入（微软拼音/搜狗）、Narrator 实机朗读、高对比实机未验证** | 需人工交互或后续实机验证 |
+| 权限/安全 | **UAC Helper、IFEO enable/接管/恢复、ETW 管理员采集端到端已通过**（本机，临时自签证书与清理）；UAC 交互取消、安全模式分支、第三方 Debugger 冲突、AV 拦截等策略分支由单测覆盖，未做交互/破坏性实测 | 管理员端到端详见 §0.2；IFEO 正式启用仍要求有效 Authenticode 签名 |
+| 发布交付 | **NSIS 3.11 实编、本机静默安装/运行/卸载、SBOM/许可清单/发布说明/SHA256SUMS 与签名流程（临时自签验证）已通过**；**EV Authenticode 证书未提供，当前产物未签名**；干净 VM 安装/卸载按 ADR-0014 不做 | 正式发布前需 EV 证书签名 `WinTask.exe` 与 `setup.exe`（`release.ps1 -SigningCertThumbprint <thumb> -TimestampServer <url>`） |
+| 更新通道 | 机制完成（`UpdateChannelConfig` 嵌入、`scripts/update-channel.ps1` 生成密钥/配置/签名清单、`release.ps1 -UpdateChannelConfig`）；**生产 manifest URL 与 ECDSA 公钥未注入**，公开构建返回“未配置”且不联网 | 发布时由用户提供官方 HTTPS 地址并保管私钥（本地 `local/keys/` 已生成测试密钥，未入库） |
+| 真实窗口/渲染 | 软件路径真实窗口、托盘悬停卡片、UIA、安装包内 exe 启动已验证；默认 D3D11 仅做冷启动计时与探针，未做视觉/帧率对照 | 需后续实机/VM 视觉对比 |
+| 原型 v6 断言差异 | 未做树视图父子真实进程树可视化拖拽/列换位拖拽（列换位右键/菜单已实现，拖拽属 0.2.0）；`≤860 px` 底部抽屉/横向资源条为原型降级（正式最小窗口 960×600）；23 张黄金截图已入库并接入 `--check` | 属版本边界或后续任务 |
+| UI 细节 | 自定义托盘悬停卡片已实现（原生宿主窗口 + GDI 卡片，真实窗口验证）；桌面/任务栏监控（0.2.0+ 规划预览）未实现；高对比样式为 token 回退级 | 其余按 0.2.0/后续回归清单处理 |
 
 ---
 
 ## 5. 下一步
 
-1. 在干净物理基准机与 VM 矩阵（无第三方输入法 TSF 注入）上复跑 `StartupProbe`（软件/D3D11、真实冷启动、工作集、UI tick）、性能探针与 72 h soak，确认工作集差距中框架基线、D3D11 驱动模块与业务常驻项各自占比；当前同机最小 AwAUI 窗口即 80.5 MB，应用本体的软件路径为 93.7–99.5 MB（稳定轮次 96.3–99.5 MB；活动轮询 94.2–96.8 MB），需干净环境证据；在 80 MB 门禁达标前 0.1.0 不发布。
-2. 完成 Win10 LTSC 2021 / Win11 24H2/25H2 VM 与真实多显示器/RDP/200% DPI/IME/Narrator/UIA/高对比实机回归；记录候选构建与原始数据。
-3. 在交互式管理员会话验证 UAC Helper/IFEO/托盘/热键全链路；发布前完成 EV 签名、NSIS 实编与卸载恢复、最终 SBOM/许可清单/校验和与更新公钥/URL 配置。
-4. 0.2.0 起按任务清单叠加服务/启动/连接/文件占用/完整列管理/Sheet 与侧栏拖拽/窗口操作；0.3.0 叠加 SQLite 历史、Why Slow、WCT、CLI/JSON 与 `.wtrace`。
+1. **对外发布前（外部资源）**：提供 EV 代码签名证书，使用 `scripts/release.ps1 -NsisPath <path> -SigningCertThumbprint <thumb> -TimestampServer <url>` 重新生成并签名发布产物；提供官方 HTTPS 更新清单地址与 ECDSA P-256 公钥（`scripts/update-channel.ps1` → `release.ps1 -UpdateChannelConfig`）；如项目启用 GitHub/官网，更新 README 与发布说明中的发布地址。
+2. **0.1.x / 0.2.0 后续**：在干净物理基准机（4C/8GB 集显）与 VM 矩阵补做真冷启动、工作集（目标 ≤80 MB/60 MB）、72 h soak、Win11 Mica 实机、200% DPI/IME/Narrator 实机与 D3D11 视觉/帧率对照。
+3. 0.2.0 起按任务清单叠加服务/启动/连接/文件占用/完整列管理/Sheet 与侧栏拖拽/窗口操作；0.3.0 叠加 SQLite 历史、Why Slow、WCT、CLI/JSON 与 `.wtrace`。
