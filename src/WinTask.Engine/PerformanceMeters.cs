@@ -133,6 +133,32 @@ public sealed class PerformanceMeters
 
     public TimingRing SourceMs { get; } = new(120);
 
+    private long _uiBuildAllocatedBytes;
+    private long _tableBuildAllocatedBytes;
+    private long _tablePaintAllocatedBytes;
+    private long _refreshAllocatedBytes;
+    private long _samplingAllocatedBytes;
+
+    public long UiBuildAllocatedBytes => Interlocked.Read(ref _uiBuildAllocatedBytes);
+
+    public long TableBuildAllocatedBytes => Interlocked.Read(ref _tableBuildAllocatedBytes);
+
+    public long TablePaintAllocatedBytes => Interlocked.Read(ref _tablePaintAllocatedBytes);
+
+    public long RefreshAllocatedBytes => Interlocked.Read(ref _refreshAllocatedBytes);
+
+    public long SamplingAllocatedBytes => Interlocked.Read(ref _samplingAllocatedBytes);
+
+    public void AddUiBuildAllocated(long bytes) => Interlocked.Add(ref _uiBuildAllocatedBytes, bytes);
+
+    public void AddTableBuildAllocated(long bytes) => Interlocked.Add(ref _tableBuildAllocatedBytes, bytes);
+
+    public void AddTablePaintAllocated(long bytes) => Interlocked.Add(ref _tablePaintAllocatedBytes, bytes);
+
+    public void AddRefreshAllocated(long bytes) => Interlocked.Add(ref _refreshAllocatedBytes, bytes);
+
+    public void AddSamplingAllocated(long bytes) => Interlocked.Add(ref _samplingAllocatedBytes, bytes);
+
     public int DroppedSamples { get; private set; }
 
     public int LeaseLeaks { get; private set; }

@@ -95,10 +95,12 @@ public sealed class ShellPage : Component
     protected override Node Build()
     {
         long started = System.Diagnostics.Stopwatch.GetTimestamp();
+        long allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
         Loc.Use(_model?.Settings.Language.Preference ?? LanguagePreference.SimplifiedChinese);
         Node node = Loc.Apply(BuildCore());
         if (_model is not null && Runtime is not null)
         {
+            Runtime.Meters.AddUiBuildAllocated((long)GC.GetAllocatedBytesForCurrentThread() - allocatedBefore);
             // Performance rule: one warmup sample is excluded; P95 is computed over steady-state ticks.
             if (_uiTickWarmed)
             {

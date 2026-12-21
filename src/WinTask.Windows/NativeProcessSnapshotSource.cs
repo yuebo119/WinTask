@@ -1,5 +1,4 @@
 using System;
-using System.Buffers;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
@@ -37,6 +36,11 @@ public sealed unsafe class NativeProcessSnapshotSource : IProcessSnapshotSource
     private long _performanceInfoNextRefreshTimestamp;
     private long? _installedMemoryBytes;
     private bool _installedMemoryLoaded;
+    private readonly HashSet<uint> _visibleWindowPids = new();
+    private readonly Dictionary<uint, string> _nameCache = new();
+    private byte[] _processBuffer = [];
+    private byte[] _cpuBuffer = [];
+    private byte[] _frequencyBuffer = [];
 
     public NativeProcessSnapshotSource(TimeProvider? timeProvider = null)
     {
@@ -64,7 +68,7 @@ public sealed unsafe class NativeProcessSnapshotSource : IProcessSnapshotSource
         long monotonicMs = (long)(_timeProvider.GetTimestamp() / (double)_timeProvider.TimestampFrequency * 1000d);
 
         int status;
-        byte[] buffer = ArrayPool<byte>.Shared.Rent(1024 * 1024);
+        byte[] buffer = _processBuffer.Length > 0 ? _processBuffer : new byte[256 * 1024];
         try
         {
             while (true)
@@ -84,8 +88,7 @@ public sealed unsafe class NativeProcessSnapshotSource : IProcessSnapshotSource
                     return Result<RawProcessBatch>.Failure(WinTaskErrorCodes.SourceFailed, "process snapshot buffer exceeded 64 MB", "nt-snapshot");
                 }
 
-                ArrayPool<byte>.Shared.Return(buffer);
-                buffer = ArrayPool<byte>.Shared.Rent(buffer.Length * 2);
+                buffer = new byte[buffer.Length * 2];
             }
 
             if (status != 0)
@@ -93,12 +96,19 @@ public sealed unsafe class NativeProcessSnapshotSource : IProcessSnapshotSource
                 return Result<RawProcessBatch>.Failure(WinTaskErrorCodes.SourceFailed, $"NtQuerySystemInformation 0x{status:X8}", "nt-snapshot");
             }
 
-            HashSet<uint> visibleWindowPids = WindowsNative.GetVisibleWindowPids();
-            var processes = new List<RawProcessSample>(512);
+            WindowsNative.FillVisibleWindowPids(_visibleWindowPids);
+            int limit = buffer.Length;
+            int processCount;
+            fixed (byte* basePtr = buffer)
+            {
+                processCount = CountProcessEntries(basePtr, limit);
+            }
+
+            var processes = new RawProcessSample[processCount];
+            int processIndex = 0;
             fixed (byte* basePtr = buffer)
             {
                 int offset = 0;
-                int limit = buffer.Length;
                 while (offset + sizeof(SystemProcessInformation) <= limit)
                 {
                     var entry = (SystemProcessInformation*)(basePtr + offset);
@@ -108,7 +118,7 @@ public sealed unsafe class NativeProcessSnapshotSource : IProcessSnapshotSource
                     long createTime = entry->CreateTime;
                     long cpuTime = entry->UserTime + entry->KernelTime;
 
-                    processes.Add(new RawProcessSample(
+                    processes[processIndex++] = new RawProcessSample(
                         new ProcessKey(pid, createTime),
                         (uint)entry->InheritedFromUniqueProcessId,
                         name,
@@ -130,8 +140,8 @@ public sealed unsafe class NativeProcessSnapshotSource : IProcessSnapshotSource
                         false,
                         suspended,
                         false,
-                        visibleWindowPids.Contains(pid),
-                        CycleTime: (long)Math.Min(entry->CycleTime, long.MaxValue)));
+                        _visibleWindowPids.Contains(pid),
+                        CycleTime: (long)Math.Min(entry->CycleTime, long.MaxValue));
 
                     if (entry->NextEntryOffset == 0)
                     {
@@ -146,23 +156,66 @@ public sealed unsafe class NativeProcessSnapshotSource : IProcessSnapshotSource
                 }
             }
 
-            (CpuSystemMetrics cpu, MemorySystemMetrics memory) = ReadSystemCounters(nowUnixMs, processes.Count);
-            return Result<RawProcessBatch>.Success(new RawProcessBatch(processes.ToArray(), cpu, memory, nowUnixMs, monotonicMs));
+            if (processIndex != processCount)
+            {
+                Array.Resize(ref processes, processIndex);
+            }
+
+            (CpuSystemMetrics cpu, MemorySystemMetrics memory) = ReadSystemCounters(nowUnixMs, processCount);
+            return Result<RawProcessBatch>.Success(new RawProcessBatch(processes, cpu, memory, nowUnixMs, monotonicMs));
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(buffer);
+            _processBuffer = buffer;
         }
     }
 
-    private static string ReadImageName(SystemProcessInformation* entry, uint pid)
+    private static int CountProcessEntries(byte* basePtr, int limit)
+    {
+        int offset = 0;
+        int count = 0;
+        while (offset + sizeof(SystemProcessInformation) <= limit)
+        {
+            var entry = (SystemProcessInformation*)(basePtr + offset);
+            count++;
+            if (entry->NextEntryOffset == 0)
+            {
+                break;
+            }
+
+            offset += (int)entry->NextEntryOffset;
+            if (entry->NextEntryOffset < sizeof(SystemProcessInformation))
+            {
+                break;
+            }
+        }
+
+        return count;
+    }
+
+    private string ReadImageName(SystemProcessInformation* entry, uint pid)
     {
         if (entry->ImageName.Buffer != 0 && entry->ImageName.Length > 0)
         {
             int length = entry->ImageName.Length / 2;
             if (length > 0 && length < 512)
             {
-                return new string((char*)entry->ImageName.Buffer, 0, length);
+                var span = new ReadOnlySpan<char>((char*)entry->ImageName.Buffer, length);
+                if (_nameCache.TryGetValue(pid, out string? cached)
+                    && cached.Length == length
+                    && span.SequenceEqual(cached.AsSpan()))
+                {
+                    return cached;
+                }
+
+                string name = span.ToString();
+                if (_nameCache.Count >= 4096)
+                {
+                    _nameCache.Clear();
+                }
+
+                _nameCache[pid] = name;
+                return name;
             }
         }
 
@@ -214,78 +267,81 @@ public sealed unsafe class NativeProcessSnapshotSource : IProcessSnapshotSource
         IReadOnlyList<CpuNumaNodeSample> numaSamples = Array.Empty<CpuNumaNodeSample>();
 
         int cpuBufferSize = cores * sizeof(SystemProcessorPerformanceInformation);
-        byte[]? cpuBuffer = cpuBufferSize <= 65536 ? ArrayPool<byte>.Shared.Rent(cpuBufferSize) : null;
+        byte[]? cpuBuffer = null;
+        if (cpuBufferSize <= 65536)
+        {
+            if (_cpuBuffer.Length < cpuBufferSize)
+            {
+                _cpuBuffer = new byte[Math.Max(cpuBufferSize, 4096)];
+            }
+
+            cpuBuffer = _cpuBuffer;
+        }
+
         if (cpuBuffer is not null)
         {
-            try
+            fixed (byte* ptr = cpuBuffer)
             {
-                fixed (byte* ptr = cpuBuffer)
+                int status = NativeMethods.NtQuerySystemInformation(CpuInfoClass, ptr, cpuBufferSize, out _);
+                if (status == 0)
                 {
-                    int status = NativeMethods.NtQuerySystemInformation(CpuInfoClass, ptr, cpuBufferSize, out _);
-                    if (status == 0)
+                    var current = (SystemProcessorPerformanceInformation*)ptr;
+                    if (_previousIdle.Length != cores)
                     {
-                        var current = (SystemProcessorPerformanceInformation*)ptr;
-                        if (_previousIdle.Length != cores)
-                        {
-                            _previousIdle = new long[cores];
-                            _previousKernel = new long[cores];
-                            _previousUser = new long[cores];
-                        }
-                        else
-                        {
-                            double idleDelta = 0;
-                            double kernelDelta = 0;
-                            double userDelta = 0;
-                            var coreList = new CpuCoreSample[cores];
-                            bool any = false;
-                            for (int i = 0; i < cores; i++)
-                            {
-                                long dIdle = current[i].IdleTime - _previousIdle[i];
-                                long dKernel = current[i].KernelTime - _previousKernel[i];
-                                long dUser = current[i].UserTime - _previousUser[i];
-                                if (dIdle >= 0 && dKernel >= 0 && dUser >= 0)
-                                {
-                                    long deltaTotal = dKernel + dUser;
-                                    if (deltaTotal > 0)
-                                    {
-                                        double busy = Math.Clamp((deltaTotal - dIdle) / (double)deltaTotal * 100d, 0d, 100d);
-                                        coreList[i] = new CpuCoreSample(i, busy);
-                                        idleDelta += dIdle;
-                                        kernelDelta += dKernel;
-                                        userDelta += dUser;
-                                        any = true;
-                                        continue;
-                                    }
-                                }
-
-                                coreList[i] = new CpuCoreSample(i, 0);
-                            }
-
-                            if (any)
-                            {
-                                double sumTotal = kernelDelta + userDelta;
-                                if (sumTotal > 0)
-                                {
-                                    total = Math.Clamp((sumTotal - idleDelta) / sumTotal * 100d, 0d, 100d);
-                                    kernel = Math.Clamp((kernelDelta - idleDelta) / sumTotal * 100d, 0d, 100d);
-                                    user = Math.Clamp(userDelta / sumTotal * 100d, 0d, 100d);
-                                    coreSamples = coreList;
-                                }
-                            }
-                        }
-
+                        _previousIdle = new long[cores];
+                        _previousKernel = new long[cores];
+                        _previousUser = new long[cores];
+                    }
+                    else
+                    {
+                        double idleDelta = 0;
+                        double kernelDelta = 0;
+                        double userDelta = 0;
+                        var coreList = new CpuCoreSample[cores];
+                        bool any = false;
                         for (int i = 0; i < cores; i++)
                         {
-                            _previousIdle[i] = current[i].IdleTime;
-                            _previousKernel[i] = current[i].KernelTime;
-                            _previousUser[i] = current[i].UserTime;
+                            long dIdle = current[i].IdleTime - _previousIdle[i];
+                            long dKernel = current[i].KernelTime - _previousKernel[i];
+                            long dUser = current[i].UserTime - _previousUser[i];
+                            if (dIdle >= 0 && dKernel >= 0 && dUser >= 0)
+                            {
+                                long deltaTotal = dKernel + dUser;
+                                if (deltaTotal > 0)
+                                {
+                                    double busy = Math.Clamp((deltaTotal - dIdle) / (double)deltaTotal * 100d, 0d, 100d);
+                                    coreList[i] = new CpuCoreSample(i, busy);
+                                    idleDelta += dIdle;
+                                    kernelDelta += dKernel;
+                                    userDelta += dUser;
+                                    any = true;
+                                    continue;
+                                }
+                            }
+
+                            coreList[i] = new CpuCoreSample(i, 0);
+                        }
+
+                        if (any)
+                        {
+                            double sumTotal = kernelDelta + userDelta;
+                            if (sumTotal > 0)
+                            {
+                                total = Math.Clamp((sumTotal - idleDelta) / sumTotal * 100d, 0d, 100d);
+                                kernel = Math.Clamp((kernelDelta - idleDelta) / sumTotal * 100d, 0d, 100d);
+                                user = Math.Clamp(userDelta / sumTotal * 100d, 0d, 100d);
+                                coreSamples = coreList;
+                            }
                         }
                     }
+
+                    for (int i = 0; i < cores; i++)
+                    {
+                        _previousIdle[i] = current[i].IdleTime;
+                        _previousKernel[i] = current[i].KernelTime;
+                        _previousUser[i] = current[i].UserTime;
+                    }
                 }
-            }
-            finally
-            {
-                ArrayPool<byte>.Shared.Return(cpuBuffer);
             }
         }
 
@@ -369,48 +425,46 @@ public sealed unsafe class NativeProcessSnapshotSource : IProcessSnapshotSource
         int size = cores * sizeof(ProcessorPowerInformation);
         if (size > 0 && size <= 65536)
         {
-            byte[] buffer = ArrayPool<byte>.Shared.Rent(size);
-            try
+            if (_frequencyBuffer.Length < size)
             {
-                fixed (byte* ptr = buffer)
+                _frequencyBuffer = new byte[Math.Max(size, 1024)];
+            }
+
+            byte[] buffer = _frequencyBuffer;
+            fixed (byte* ptr = buffer)
+            {
+                if (NativeMethods.CallNtPowerInformation(ProcessorPowerInformationLevel, null, 0, ptr, (uint)size) == 0)
                 {
-                    if (NativeMethods.CallNtPowerInformation(ProcessorPowerInformationLevel, null, 0, ptr, (uint)size) == 0)
+                    var infos = (ProcessorPowerInformation*)ptr;
+                    double sumCurrent = 0;
+                    double sumMax = 0;
+                    int countCurrent = 0;
+                    int countMax = 0;
+                    for (int i = 0; i < cores; i++)
                     {
-                        var infos = (ProcessorPowerInformation*)ptr;
-                        double sumCurrent = 0;
-                        double sumMax = 0;
-                        int countCurrent = 0;
-                        int countMax = 0;
-                        for (int i = 0; i < cores; i++)
+                        if (infos[i].CurrentMhz > 0)
                         {
-                            if (infos[i].CurrentMhz > 0)
-                            {
-                                sumCurrent += infos[i].CurrentMhz;
-                                countCurrent++;
-                            }
-
-                            if (infos[i].MaxMhz > 0)
-                            {
-                                sumMax += infos[i].MaxMhz;
-                                countMax++;
-                            }
+                            sumCurrent += infos[i].CurrentMhz;
+                            countCurrent++;
                         }
 
-                        if (countCurrent > 0)
+                        if (infos[i].MaxMhz > 0)
                         {
-                            currentMhz = sumCurrent / countCurrent;
-                        }
-
-                        if (baseMhz is null && countMax > 0)
-                        {
-                            baseMhz = sumMax / countMax;
+                            sumMax += infos[i].MaxMhz;
+                            countMax++;
                         }
                     }
+
+                    if (countCurrent > 0)
+                    {
+                        currentMhz = sumCurrent / countCurrent;
+                    }
+
+                    if (baseMhz is null && countMax > 0)
+                    {
+                        baseMhz = sumMax / countMax;
+                    }
                 }
-            }
-            finally
-            {
-                ArrayPool<byte>.Shared.Return(buffer);
             }
         }
 

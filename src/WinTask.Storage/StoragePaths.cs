@@ -10,7 +10,13 @@ public static class StoragePaths
     {
         get
         {
-            string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            // Prefer the environment variable on Windows: GetFolderPath loads shell32/windows.storage.
+            string? local = Environment.GetEnvironmentVariable("LOCALAPPDATA");
+            if (string.IsNullOrEmpty(local))
+            {
+                local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            }
+
             return Path.Combine(local, "WinTask");
         }
     }

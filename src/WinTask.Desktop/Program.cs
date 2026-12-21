@@ -180,6 +180,7 @@ public static class Program
                 options.MaxGpuImageCacheBytes = 8L * 1024 * 1024;
                 options.MaxGpuLayerCacheBytes = 8L * 1024 * 1024;
             });
+            builder.UseTextEngine(new AwAUI.Text.DefaultTextEngine(AwAUI.Text.SystemFonts.CreateCollection(), shapeCacheEntries: 1024));
 
             return builder
                 .ConfigureHost((host, context) =>
@@ -215,6 +216,9 @@ public sealed class WinTaskApp : Application
     private int _trayIconCpu = -1;
     private bool _trayIconDark;
     private bool _forceExit;
+    private Timer? _memoryTrimTimer;
+    private int _memoryTrimPending;
+    private volatile bool _windowClosed;
 
     public static DesktopBootstrap? Bootstrap { get; set; }
 
@@ -291,13 +295,25 @@ public sealed class WinTaskApp : Application
                 return true;
             };
             window.Closed += OnWindowClosed;
-            window.StateChanged += _ => UpdateSamplingForeground(window, bootstrap);
+            window.StateChanged += _ =>
+            {
+                UpdateSamplingForeground(window, bootstrap);
+                if (window.WindowState == WindowState.Minimized)
+                {
+                    ScheduleIdleTrim(window, bootstrap, 1000, onlyWhenInactive: true);
+                }
+            };
             window.Activated += _ => UpdateSamplingForeground(window, bootstrap);
-            window.Deactivated += _ => UpdateSamplingForeground(window, bootstrap);
+            window.Deactivated += _ =>
+            {
+                UpdateSamplingForeground(window, bootstrap);
+                ScheduleIdleTrim(window, bootstrap, 1500, onlyWhenInactive: true);
+            };
             SyncTray(window, bootstrap, bootstrap.Settings);
             SyncHotKey(window, bootstrap, bootstrap.Settings);
             bootstrap.SettingsChanged = settings => ApplyRuntimeSettings(window, bootstrap, settings);
             UpdateSamplingForeground(window, bootstrap);
+            ScheduleIdleTrim(window, bootstrap, 2000, onlyWhenInactive: false);
             bootstrap.MainToReadyMs = Program.StartupElapsedMs();
             if (!string.IsNullOrEmpty(bootstrap.ProbeOutput))
             {
@@ -306,6 +322,66 @@ public sealed class WinTaskApp : Application
                 StartProbeExit(bootstrap);
             }
         }
+    }
+
+    private void ScheduleIdleTrim(Window window, DesktopBootstrap bootstrap, int delayMs, bool onlyWhenInactive)
+    {
+        if (_windowClosed || Interlocked.Exchange(ref _memoryTrimPending, 1) == 1)
+        {
+            return;
+        }
+
+        _memoryTrimTimer?.Dispose();
+        _memoryTrimTimer = new Timer(_ =>
+        {
+            _memoryTrimTimer?.Dispose();
+            _memoryTrimTimer = null;
+            UIHost? host = bootstrap.Host;
+            if (_windowClosed || host?.Dispatcher is not { } dispatcher)
+            {
+                Interlocked.Exchange(ref _memoryTrimPending, 0);
+                return;
+            }
+
+            void Apply()
+            {
+                try
+                {
+                    if (!_windowClosed && (!onlyWhenInactive || !window.IsActive))
+                    {
+                        ApplyIdleTrim(host, bootstrap);
+                    }
+                }
+                catch (Exception)
+                {
+                    // Memory trimming is best-effort and must never affect the UI.
+                }
+                finally
+                {
+                    Interlocked.Exchange(ref _memoryTrimPending, 0);
+                }
+            }
+
+            if (dispatcher.CheckAccess())
+            {
+                Apply();
+            }
+            else
+            {
+                dispatcher.Post(Apply);
+            }
+        }, null, delayMs, Timeout.Infinite);
+    }
+
+    private static void ApplyIdleTrim(UIHost host, DesktopBootstrap bootstrap)
+    {
+        long started = Stopwatch.GetTimestamp();
+        host.TrimMemory(aggressive: true);
+        GC.Collect(2, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+        GC.WaitForPendingFinalizers();
+        GC.Collect(2, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+        bootstrap.LastMemoryTrimMs = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+        bootstrap.MemoryTrimCount++;
     }
 
     private void StartProbeExit(DesktopBootstrap bootstrap)
@@ -370,13 +446,20 @@ public sealed class WinTaskApp : Application
         }
 
         long layerTextureBytes = bootstrap.Host?.Pipeline.LastLayerTreeResult?.EstimatedTextureBytes ?? 0;
+        AwAUI.Text.ShapeCacheStatistics shapeCache = bootstrap.Host?.Pipeline.TextEngine?.ShapeCacheStatistics
+            ?? new AwAUI.Text.ShapeCacheStatistics();
+        int iconProcessCount = bootstrap.Model?.Icons.CachedProcessCount ?? 0;
+        int iconPathCount = bootstrap.Model?.Icons.CachedPathCount ?? 0;
+        int iconSourceCount = bootstrap.Runtime.Icons is WindowsProcessIconSource iconSource ? iconSource.CachedCount : 0;
         long workingSetBeforeGc = process.WorkingSet64;
         long privateBeforeGc = process.PrivateMemorySize64;
         long gcBefore = GC.GetTotalMemory(false);
+        GCMemoryInfo gcInfoBefore = GC.GetGCMemoryInfo();
         GC.Collect(2, GCCollectionMode.Forced, true, true);
         GC.WaitForPendingFinalizers();
         GC.Collect(2, GCCollectionMode.Forced, true, true);
         long gcLive = GC.GetTotalMemory(false);
+        GCMemoryInfo gcInfoAfter = GC.GetGCMemoryInfo();
         process.Refresh();
         long workingSetAfterGc = process.WorkingSet64;
         long privateAfterGc = process.PrivateMemorySize64;
@@ -388,7 +471,13 @@ public sealed class WinTaskApp : Application
             + $"snapshotP95Ms={meters.SnapshotMs.P95:0.00}\n"
             + $"workingSetMb={workingSetBeforeGc / 1048576.0:0.0}\nprivateMb={privateBeforeGc / 1048576.0:0.0}\n"
             + $"workingSetAfterGcMb={workingSetAfterGc / 1048576.0:0.0}\nprivateAfterGcMb={privateAfterGc / 1048576.0:0.0}\n"
-            + $"gcHeapMb={gcBefore / 1048576.0:0.0}\ngcLiveMb={gcLive / 1048576.0:0.0}\nthreads={process.Threads.Count}\n"
+            + $"gcHeapMb={gcBefore / 1048576.0:0.0}\ngcLiveMb={gcLive / 1048576.0:0.0}\n"
+            + $"gcCommittedBeforeMb={gcInfoBefore.TotalCommittedBytes / 1048576.0:0.0}\ngcCommittedAfterMb={gcInfoAfter.TotalCommittedBytes / 1048576.0:0.0}\n"
+            + $"gcHeapSizeBeforeMb={gcInfoBefore.HeapSizeBytes / 1048576.0:0.0}\ngcFragmentationBeforeMb={gcInfoBefore.FragmentedBytes / 1048576.0:0.0}\ngcPinned={gcInfoBefore.PinnedObjectsCount}\n"
+            + $"gcServer={System.Runtime.GCSettings.IsServerGC}\ngcAllocatedMb={GC.GetTotalAllocatedBytes(true) / 1048576.0:0.0}\ngcCollections={GC.CollectionCount(0)}/{GC.CollectionCount(1)}/{GC.CollectionCount(2)}\nthreads={process.Threads.Count}\nmemoryTrimCount={bootstrap.MemoryTrimCount}\nmemoryTrimMs={bootstrap.LastMemoryTrimMs:0.0}\n"
+            + $"allocUiMb={meters.UiBuildAllocatedBytes / 1048576.0:0.00}\nallocTableBuildMb={meters.TableBuildAllocatedBytes / 1048576.0:0.00}\nallocTablePaintMb={meters.TablePaintAllocatedBytes / 1048576.0:0.00}\nallocRefreshMb={meters.RefreshAllocatedBytes / 1048576.0:0.00}\nallocSamplingMb={meters.SamplingAllocatedBytes / 1048576.0:0.00}\n"
+            + $"shapeCacheCount={shapeCache.Count}\nshapeCacheChars={shapeCache.Characters}\n"
+            + $"iconProcessCount={iconProcessCount}\niconPathCount={iconPathCount}\niconSourceCount={iconSourceCount}\n"
             + $"backend={bootstrap.Host?.BackendName ?? "-"}\n"
             + $"layers={layerCount}\nscrollLayers={scrollLayers}\neffectLayers={effectLayers}\nbackdropLayers={backdropLayers}\nsurfaceLayers={surfaceLayers}\nlayerTextureKb={layerTextureBytes / 1024}\n"
             + $"cacheImageKb={(cache?.ImageCacheBytes ?? 0) / 1024}\ncacheLayerKb={(cache?.RetainedLayerBytes ?? 0) / 1024}\ncacheGlyphKb={(cache?.GlyphCacheBytes ?? 0) / 1024}\ncacheTextureKb={(cache?.TotalTextureBytes ?? 0) / 1024}\n");
@@ -682,6 +771,9 @@ public sealed class WinTaskApp : Application
 
     private void OnWindowClosed(Window window)
     {
+        _windowClosed = true;
+        _memoryTrimTimer?.Dispose();
+        _memoryTrimTimer = null;
         DesktopBootstrap? bootstrap = Bootstrap;
         if (bootstrap is not null)
         {

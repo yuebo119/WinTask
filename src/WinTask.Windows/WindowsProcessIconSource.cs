@@ -20,7 +20,7 @@ public sealed class WindowsProcessIconSource : IProcessIconSource
     private readonly Queue<string> _order = new();
     private readonly int _maxEntries;
 
-    public WindowsProcessIconSource(int maxEntries = 192)
+    public WindowsProcessIconSource(int maxEntries = 96)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(maxEntries, 1);
         _maxEntries = maxEntries;

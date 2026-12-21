@@ -125,7 +125,9 @@ public sealed class SamplingCoordinator : IDisposable
             {
                 try
                 {
+                    long allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
                     await SampleOnceAsync(cancellationToken).ConfigureAwait(false);
+                    _meters.AddSamplingAllocated((long)GC.GetAllocatedBytesForCurrentThread() - allocatedBefore);
                 }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
                 {
