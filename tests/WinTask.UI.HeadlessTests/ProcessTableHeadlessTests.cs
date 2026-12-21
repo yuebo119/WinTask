@@ -487,6 +487,33 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(TrayStatusText.Build(true, false, SystemMetrics.Unavailable, 0)).IsEqualTo("WinTask · CPU —");
     }
 
+    [Test]
+    public async Task TrayIconRenderer_draws_cpu_gauge_with_distinct_levels()
+    {
+        byte[] low = TrayIconRenderer.RenderPixels(32, 15, dark: false);
+        byte[] mid = TrayIconRenderer.RenderPixels(32, 65, dark: false);
+        byte[] high = TrayIconRenderer.RenderPixels(32, 95, dark: true);
+        byte[] empty = TrayIconRenderer.RenderPixels(32, 0, dark: false);
+        byte[] full = TrayIconRenderer.RenderPixels(32, 100, dark: false);
+
+        await Assert.That(low.Length).IsEqualTo(32 * 32 * 4);
+        await Assert.That(low.SequenceEqual(mid)).IsFalse();
+        await Assert.That(mid.SequenceEqual(high)).IsFalse();
+        await Assert.That(empty.SequenceEqual(full)).IsFalse();
+        await Assert.That(low[3]).IsEqualTo((byte)0);
+
+        int visible = 0;
+        for (int i = 3; i < low.Length; i += 4)
+        {
+            if (low[i] > 0)
+            {
+                visible++;
+            }
+        }
+
+        await Assert.That(visible).IsGreaterThan(100);
+    }
+
     private sealed class SimpleProcessSource : IProcessSnapshotSource
     {
         private int _calls;
