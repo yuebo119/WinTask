@@ -253,7 +253,10 @@ public sealed class WinTaskApp : Application
         options.Backdrop = OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000)
             ? WindowBackdrop.Mica
             : WindowBackdrop.None;
-        options.Decorations = WindowDecorations.ExtendClientArea;
+        // Borderless WS_POPUP window: native caption buttons can never appear above our
+        // self-drawn title bar. Title-bar regions provide native drag/double-click/menu and
+        // the shell's edge hit zones drive BeginDragResize for borderless resizing.
+        options.Decorations = WindowDecorations.None;
         options.Resizable = true;
         options.Icon = _icon;
         options.Topmost = bootstrap.Settings.Startup.AlwaysOnTop;

@@ -28,6 +28,7 @@ public sealed class ShellPage : Component
     private Timer? _timer;
     private bool _subscribed;
     private bool _uiTickWarmed;
+    private long _lastTitleClickTime;
 
     public AppRuntime? Runtime { get; set; }
 
@@ -217,7 +218,42 @@ public sealed class ShellPage : Component
 
         Node andScope = BuildOverlays(model, ui, snapshot);
         app.Children.Add(andScope);
+        foreach (Div edge in BuildResizeEdges())
+        {
+            app.Children.Add(edge);
+        }
+
         return app;
+    }
+
+    private Div[] BuildResizeEdges() =>
+    [
+        ResizeEdge("n", WindowResizeEdge.North),
+        ResizeEdge("s", WindowResizeEdge.South),
+        ResizeEdge("w", WindowResizeEdge.West),
+        ResizeEdge("e", WindowResizeEdge.East),
+        ResizeEdge("nw", WindowResizeEdge.NorthWest),
+        ResizeEdge("ne", WindowResizeEdge.NorthEast),
+        ResizeEdge("sw", WindowResizeEdge.SouthWest),
+        ResizeEdge("se", WindowResizeEdge.SouthEast),
+    ];
+
+    private Div ResizeEdge(string position, WindowResizeEdge edge)
+    {
+        var zone = new Div { Class = "wt-resize wt-resize-" + position };
+        zone.Attributes["aria-hidden"] = "true";
+        zone.OnPointerDown = e =>
+        {
+            if (e.Button != PointerButtons.Left)
+            {
+                return;
+            }
+
+            e.PreventDefault();
+            e.StopPropagation();
+            HostWindow?.BeginDragResize(edge);
+        };
+        return zone;
     }
 
     internal static bool ResolveDark(AppModel model, UiState ui)
@@ -308,6 +344,7 @@ public sealed class ShellPage : Component
         };
 
         var drag = new Div { Class = "wt-drag" };
+        drag.OnPointerDown = OnTitleDragPointerDown;
 
         Div minimize = WindowButton(WtIcons.Minimize, "最小化", "minimize", () => HostWindow?.Minimize(), close: false);
         Div maximize = WindowButton(
@@ -342,8 +379,28 @@ public sealed class ShellPage : Component
                 },
             ],
         };
-        titlebar.Attributes["data-window-region"] = "caption";
         return titlebar;
+    }
+
+    private void OnTitleDragPointerDown(PointerEvent e)
+    {
+        if (e.Button != PointerButtons.Left)
+        {
+            return;
+        }
+
+        e.PreventDefault();
+        e.StopPropagation();
+        long now = Environment.TickCount64;
+        if (now - _lastTitleClickTime <= 450)
+        {
+            _lastTitleClickTime = 0;
+            HostWindow?.ToggleMaximize();
+            return;
+        }
+
+        _lastTitleClickTime = now;
+        HostWindow?.BeginDragMove();
     }
 
     private static Div WindowButton(AwAUI.Svg.SvgDocument icon, string aria, string region, Action onClick, bool close)

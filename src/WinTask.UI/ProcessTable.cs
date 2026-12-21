@@ -38,6 +38,7 @@ public sealed class ProcessTable : Component
     private long _lastClickTime;
     private int _paintVersion;
     private int _hoverRowIndex = -1;
+    private ProcessKey? _hoverKey;
     private double _lastViewportHeight;
     private int _buildCount;
 
@@ -651,20 +652,22 @@ public sealed class ProcessTable : Component
     private void OnBodyPointerMove(PointerEvent e)
     {
         int rowIndex = RowIndexAt(e.Position);
-        if (rowIndex == _hoverRowIndex)
+        ProcessKey? nextKey = rowIndex >= 0 && rowIndex < Rows.Length ? HoverKey(Rows[rowIndex]) : null;
+        if (rowIndex == _hoverRowIndex && Nullable.Equals(nextKey, _hoverKey))
         {
             return;
         }
 
-        if (_hoverRowIndex >= 0 && _hoverRowIndex < Rows.Length)
+        if (_hoverKey is { } previous)
         {
-            Model?.RowHoverLeave(HoverKey(Rows[_hoverRowIndex]));
+            Model?.RowHoverLeave(previous);
         }
 
         _hoverRowIndex = rowIndex;
-        if (rowIndex >= 0 && rowIndex < Rows.Length)
+        _hoverKey = nextKey;
+        if (nextKey is { } current)
         {
-            Model?.RowHoverEnter(HoverKey(Rows[rowIndex]));
+            Model?.RowHoverEnter(current);
         }
 
         InvalidateSurface();
@@ -673,12 +676,11 @@ public sealed class ProcessTable : Component
     private void OnBodyPointerLeave(PointerEvent e)
     {
         _ = e;
-        if (_hoverRowIndex >= 0 && _hoverRowIndex < Rows.Length)
-        {
-            Model?.RowHoverLeave(HoverKey(Rows[_hoverRowIndex]));
-        }
-
+        // The pointer is outside the table body: clear any hover freeze even if this table
+        // instance was rebuilt while the pointer was resting on a row.
+        Model?.ClearRowHover();
         _hoverRowIndex = -1;
+        _hoverKey = null;
         InvalidateSurface();
     }
 

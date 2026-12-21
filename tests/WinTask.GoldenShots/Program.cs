@@ -103,6 +103,15 @@ internal static class Program
         perfHost.Capture(Path.Combine(outDir, "hardware-sheet-1240x800.png"));
         perfModel.CloseHardwareSheet();
 
+        // Minimum-size performance pages: chart/stats must stack without overlap or clipping.
+        perfHost.SetViewport(960, 600);
+        perfModel.SelectResource(0);
+        perfHost.Capture(Path.Combine(outDir, "performance-cpu-960x600.png"));
+        perfModel.SelectResource(4);
+        perfHost.Capture(Path.Combine(outDir, "performance-gpu-960x600.png"));
+        perfModel.SelectResource(5);
+        perfHost.Capture(Path.Combine(outDir, "performance-battery-960x600.png"));
+
         // Process page and overlay variants with the latest snapshot.
         Shot(outDir, textEngine, runtime, "processes-light-1240x800.png");
         Shot(outDir, textEngine, runtime, "processes-dark-1240x800.png", configure: s => s.Appearance.Theme = AppTheme.Dark);
@@ -495,6 +504,12 @@ internal static class Program
         }
 
         public Element RootElement => _root.RootElement;
+
+        public void SetViewport(int width, int height)
+        {
+            _pipeline.SetViewport(new Size(width, height), 1f);
+            RunStable();
+        }
 
         public void RunStable()
         {
