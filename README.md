@@ -9,10 +9,10 @@ C# 15 / .NET 11 NativeAOT · AwAUI + Shadcn · 单文件 `WinTask.exe` · MIT
 
 **0.1.0 开发中，尚未发布；核心功能与架构专项已实现，但仍受 G-01 空闲工作集门禁阻塞（≤80 MB），按 ADR-0008 方案 A 达标前不发布。**
 
-- 已实现（2026-12-21）：进程页（自绘 `ProcessTable` + 列式 SoA 快照、三视图、默认 8 列、热图、真实应用图标、详情 Sheet、多选批量与右键菜单）、性能页（CPU/内存/磁盘/过滤后的真实网络适配器/多 GPU/电池，统计栏可拖动并持久化，硬件/电池详情）、托盘/热键/设置 7 分类/中英文 UI、动作与按次 UAC Helper、IFEO 安全策略、更新验签、便携打包脚本；ADR-0005～0011。
-- 自动化验证：Release 构建 0 警告、格式检查通过、**96/96 测试**（Domain 15、Engine/Storage 41、UI Headless 21、Windows 实机集成 19）、NativeAOT 单文件 **16.94 MiB**、AotSmoke、23 张黄金截图 `--check` 与 `--check-english` 通过；详见 [docs/wintask-0.1.0-verification.md](docs/wintask-0.1.0-verification.md)。
-- 性能现状（Win10 22H2 / 32 逻辑处理器 / 150% DPI / `--software` AOT）：跳转滚动 P95 **10.41–12.29 ms**（≤16.7 ms 通过）、平滑 P95 **2.10–2.39 ms**、排序 P95 **1.02–1.24 ms**、UI tick P95 **2.84–3.76 ms**（≤4 ms 通过）、热启动 P95 **76.15–84.63 ms**（≤150 ms 通过）；空闲工作集 **108.6–111.2 MB**（默认 D3D11 138.1 MB），**未达 ≤80 MB 门禁**；真正冷启动 ≤400 ms、干净基准机/VM 矩阵、IME/Narrator/UIA、EV 签名/NSIS 实编、72 h soak 仍待验证。
-- 下一步：在干净物理基准机/VM 上定位并解决工作集差距（AwAUI/渲染器基线与 D3D11 驱动资源、业务常驻项），复跑门禁；同时完成外部验证与发布交付资源，G-01 全项达标后才进入 0.1.0 发布流程。
+- 已实现（2026-12-21）：进程页（自绘 `ProcessTable` + 列式 SoA 快照、三视图、默认 8 列、热图、真实应用图标、详情 Sheet、多选批量与右键菜单）、性能页（CPU/内存/磁盘/过滤后的真实网络适配器/多 GPU/电池，统计栏可拖动并持久化，硬件/电池详情）、托盘/热键/设置 7 分类/中英文 UI、动作与按次 UAC Helper、IFEO 安全策略、更新验签、便携打包脚本；AwAUI 升级到最新完整 NuGet **0.3.1**（ADR-0012；0.3.2/0.3.3 NuGet 发布未完整）；低分配采样与空闲内存收缩（ADR-0013）；ADR-0005～0013。
+- 自动化验证：Release 构建 0 警告、格式检查通过、**100/100 测试**（Domain 15、Engine/Storage 41、UI Headless 21、Windows 实机集成 23）、NativeAOT 单文件 **16.97 MiB（17,797,120 字节）**、AotSmoke、23 张黄金截图 `--check` 与 `--check-english` 通过；详见 [docs/wintask-0.1.0-verification.md](docs/wintask-0.1.0-verification.md)。
+- 性能现状（Win10 22H2 / 32 逻辑处理器 / 150% DPI / `--software` AOT）：跳转滚动 P95 **11.43–12.52 ms**（≤16.7 ms 通过）、平滑 P95 **2.26–2.96 ms**、排序 P95 **1.08–1.24 ms**、UI tick P95 **2.90–3.83 ms**（≤4 ms 通过）、热启动平均 73.40–74.85 ms / P95 **77.75–85.42 ms**（≤150 ms 通过）；空闲工作集 **96.3–99.0 MB**（活动窗口轮询 94–105 MB；默认 D3D11 117.7–125.2 MB），较上轮下降约 12–13 MB，但本机仍**未达 ≤80 MB 门禁**（同机最小 AwAUI 窗口 80.5 MB，含第三方输入法注入约 30 MB；干净基准机/VM 复测仍必要）；真正冷启动 ≤400 ms、VM 矩阵、IME/Narrator/UIA、EV 签名/NSIS 实编、72 h soak 仍待验证。
+- 下一步：在干净物理基准机/VM（无第三方输入法 TSF 注入）复测并解决工作集差距（AwAUI/渲染器基线与 D3D11 驱动资源、业务常驻项），复跑门禁；AwAUI 0.3.3 NuGet 包补齐后按 ADR 流程升级；同时完成外部验证与发布交付资源，G-01 全项达标后才进入 0.1.0 发布流程。
 
 ## 目标
 
@@ -26,7 +26,7 @@ C# 15 / .NET 11 NativeAOT · AwAUI + Shadcn · 单文件 `WinTask.exe` · MIT
 | 文档 | 内容 |
 |---|---|
 | [wintask-architecture-design.md](docs/wintask-architecture-design.md) | 架构设计（v2.4，Q1–Q14 决策） |
-| [wintask-task-list.md](docs/wintask-task-list.md) | 任务清单与验收表（v2.2） |
+| [wintask-task-list.md](docs/wintask-task-list.md) | 任务清单与验收表（v2.3） |
 | [wintask-technical-solution.md](docs/wintask-technical-solution.md) | 完整技术方案汇总 |
 | [awaui-dotnet11-technical-plan.md](docs/awaui-dotnet11-technical-plan.md) | AwAUI + C#/.NET 11 技术方案（含 CLI/LLM 资源） |
 | [wintask-ui-ux-spec.md](docs/wintask-ui-ux-spec.md) | UI/UX 设计规范（0.1.0 可施工级） |

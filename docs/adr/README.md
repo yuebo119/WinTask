@@ -40,4 +40,6 @@
 | [0008](0008-g01-performance-gate-evaluation.md) | G-01 性能门禁评估（列式 SoA、表格热点渲染与工作集） | 已接受（2026-12-21 选择 A：继续自研渲染，达标前 0.1.0 不发布） |
 | [0009](0009-awaui-0.3.0-stable-and-process-icons.md) | AwAUI 0.3.0 正式版升级与进程图标方案 | 已接受 |
 | [0010](0010-columnar-soa-and-self-rendered-process-table.md) | 列式 SoA 快照与自绘 ProcessTable | 已实施（跳转/UI tick/热启动达标，工作集未达标，0.1.0 不发布） |
-| [0011](0011-render-and-memory-baseline.md) | 渲染与内存基线优化（本地样式、渲染缓存预算、软件回退与按需采集） | 已接受 |
+| [0011](0011-render-and-memory-baseline.md) | 渲染与内存基线优化（本地样式、渲染缓存预算、软件回退与按需采集） | 已接受（后续内存优化见 0013） |
+| [0012](0012-awaui-0.3.1-upgrade.md) | AwAUI 0.3.1 升级（0.3.2/0.3.3 NuGet 发布未完整） | 已接受 |
+| [0013](0013-low-allocation-sampling-and-idle-memory-trim.md) | 低分配采样与空闲内存收缩（工作集二次优化） | 已实施（软件 96–99 MB / D3D11 120–125 MB，G-01 仍未达标，0.1.0 不发布） |
