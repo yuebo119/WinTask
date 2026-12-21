@@ -388,6 +388,7 @@ public static class ShellStyles
         .wt-pt-data:hover .wt-row-more, .wt-pt-data.selected .wt-row-more { opacity: 1; }
         .wt-row-more:hover { background: var(--wt-muted); color: var(--wt-fg); }
         .wt-st { display: inline-block; height: 20px; line-height: 18px; font-size: 11.5px; white-space: nowrap; }
+        .wt-pt .wt-st { justify-self: start; align-self: center; margin-left: 10px; }
         .wt-st.run { line-height: 20px; padding-left: 10px; color: var(--wt-muted-fg); background-image: radial-gradient(circle, #16a34a 0 2.5px, transparent 2.6px); background-repeat: no-repeat; background-position: 0 7px; background-size: 6px 6px; }
         .wt-app[data-wt-dark="true"] .wt-st.run { background-image: radial-gradient(circle, #4ade80 0 2.5px, transparent 2.6px); }
         .wt-st.eff { padding: 0 6px; border-radius: 5px; background: var(--wt-success-soft); border: 1px solid var(--wt-success-border); color: var(--wt-success); font-weight: 500; }
@@ -400,6 +401,12 @@ public static class ShellStyles
         .wt-status-badge.hung { background: var(--wt-danger-soft); border-color: var(--wt-danger-border); color: var(--wt-danger); }
         .wt-status-badge.group { background: transparent; }
         .wt-heat { padding: 2px 7px; border-radius: 5px; color: var(--wt-fg2); font-weight: 500; font-variant-numeric: tabular-nums; }
+        .wt-pt-num {
+            justify-self: end; align-self: center; margin-right: 10px; padding: 2px 7px; border-radius: 5px;
+            max-width: calc(100% - 12px); overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+            color: var(--wt-fg2); font-weight: 500; font-variant-numeric: tabular-nums; letter-spacing: -0.01em;
+        }
+        .wt-pt-num.zero, .wt-pt-num.na { padding: 2px 0; }
         .heat-low { background: var(--wt-heat-low-bg); color: var(--wt-heat-low-fg); }
         .heat-mid { background: var(--wt-heat-mid-bg); color: var(--wt-heat-mid-fg); }
         .heat-high { background: var(--wt-heat-high-bg); color: var(--wt-heat-high-fg); }
@@ -419,6 +426,7 @@ public static class ShellStyles
         .wt-power.p3 { color: #c2410c; background-image: linear-gradient(#c2410c, #c2410c), linear-gradient(#c2410c, #c2410c), linear-gradient(#c2410c, #c2410c), linear-gradient(#c2410c, #c2410c), linear-gradient(rgba(155, 155, 166, 0.35), rgba(155, 155, 166, 0.35)); }
         .wt-power.p4 { color: #b91c1c; background-image: linear-gradient(#b91c1c, #b91c1c), linear-gradient(#b91c1c, #b91c1c), linear-gradient(#b91c1c, #b91c1c), linear-gradient(#b91c1c, #b91c1c), linear-gradient(#b91c1c, #b91c1c); }
         .wt-power.pna { padding-left: 0; background-image: none; color: var(--wt-muted-2); }
+        .wt-pt .wt-power { justify-self: end; align-self: center; margin-right: 10px; }
         .wt-pt-empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; color: var(--wt-muted-fg); }
         .wt-empty-title { font-size: 13.5px; font-weight: 600; color: var(--wt-fg); }
         .wt-empty-sub { font-size: 12px; }

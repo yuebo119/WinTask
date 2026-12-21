@@ -101,6 +101,12 @@ internal static class Program
         double extentHeight = FindExtent(root.RootElement)?.GetBoundingClientRect().Height ?? 0;
 
         var jumpSamples = new List<double>(iterations);
+        var jumpStyleMs = new List<double>(iterations);
+        var jumpLayoutMs = new List<double>(iterations);
+        var jumpPaintMs = new List<double>(iterations);
+        var jumpStyled = new List<int>(iterations);
+        var jumpParagraphs = new List<int>(iterations);
+        var jumpCommands = new List<int>(iterations);
         int maxItems = initialItems;
         for (int i = 1; i <= iterations; i++)
         {
@@ -110,6 +116,13 @@ internal static class Program
             root.RunFrame();
             sw.Stop();
             jumpSamples.Add(sw.Elapsed.TotalMilliseconds);
+            FrameTimings timings = pipeline.LastTimings;
+            jumpStyleMs.Add(timings.StyleMs);
+            jumpLayoutMs.Add(timings.LayoutMs);
+            jumpPaintMs.Add(timings.PaintMs);
+            jumpStyled.Add(timings.StyledElements);
+            jumpParagraphs.Add(timings.ParagraphsBuilt);
+            jumpCommands.Add(timings.CommandCount);
             maxItems = Math.Max(maxItems, CountItems(root.RootElement));
         }
 
@@ -137,7 +150,14 @@ internal static class Program
             initialItems,
             maxItems,
             extentHeight,
-            lastRowRealized);
+            lastRowRealized,
+            new FramePhaseMetrics(
+                jumpStyleMs.Average(),
+                jumpLayoutMs.Average(),
+                jumpPaintMs.Average(),
+                jumpStyled.Average(),
+                jumpParagraphs.Average(),
+                jumpCommands.Average()));
     }
 
     private static int CountItems(Element root)
@@ -246,7 +266,16 @@ internal sealed record TableMetrics(
     int InitialRealizedRows,
     int MaxRealizedRows,
     double ExtentHeight,
-    bool LastRowRealized);
+    bool LastRowRealized,
+    FramePhaseMetrics JumpPhases);
+
+internal sealed record FramePhaseMetrics(
+    double StyleMs,
+    double LayoutMs,
+    double PaintMs,
+    double StyledElements,
+    double ParagraphsBuilt,
+    double Commands);
 
 internal sealed record Phase0Report(
     DateTimeOffset Timestamp,
