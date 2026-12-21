@@ -27,15 +27,18 @@
 
 ### Notes
 
-- 0.1.0 尚未发布；`0.1-000` 工程脚手架与 Phase 0 基线已完成，下一步从 `0.1-001` 开始。
+- 0.1.0 尚未发布；核心功能与架构专项（ADR-0010/0011）已实现，但 G-01 空闲工作集仍未达标（≤80 MB），按 ADR-0008 方案 A 达标前不发布。
 - 本地调研文档 `docs/wintask-ultimate-analysis.md` 不进入 Git 仓库。
 - 原型/CDP 断言是设计验证，不替代 AwAUI.Headless/产品测试。
-- Phase 0 已知缺口：Desktop 工作集 98.7 MB（发布门禁 80 MB）、远距跳转滚动 P95 28.57 ms（门禁 16.7 ms）、GPU 渲染路径/真实窗口冷启动未测，列入 0.1.0 优化与验证；0.1.0 发布前评估 AwAUI 0.3 稳定版。
+- 历史 Phase 0 缺口记录：Desktop 工作集 98.7 MB、远距跳转滚动 P95 28.57 ms、GPU 渲染路径/冷启动未测；后续由 0.1.0 各轮实现与验证记录替代，详见 `docs/wintask-0.1.0-verification.md`。
 
 ## [0.1.0] - 未发布
 
 ### Added（已实现，本地验证见 `docs/wintask-0.1.0-verification.md`）
 
+- 架构专项（2026-12-21，ADR-0010）：**列式 SoA 快照与视图**——新增 `ProcessColumns`/`ProcessRowView`/`ProcessRowCollection`，快照直接写列缓冲，`ProcessViewLogic`/`SelectionLogic`/`Protection`/`CommandPolicy` 列式路径，UI 双缓冲列视图刷新边界零 `ProcessRow[]` 分配（命令/详情/菜单边界单行物化）；**自绘 `ProcessTable`**——DOM 表头 + 原生滚动容器 + 视口 `DrawingSurface` 绘制可见行 + 64 槽语义镜像，`ProcessTablePainter` 提供热图/状态/电源条/真实图标绘制与 512 项文本缓存；滚动/悬停只 `InvalidatePaint` 不重建元素树。
+- 性能页过滤与统计栏拖拽（2026-12-21）：过滤 WAN Miniport 等伪网络适配器（保留可用虚拟适配器并标注“虚拟”）、隐藏 `Microsoft Basic Render Driver` 等软件 GPU（优先真实硬件，无硬件不回退伪造）；右侧统计栏支持鼠标拖动/键盘 `←/→/Shift/Home/Enter`/双击复位（230–420 px，默认 294，`PerformanceSettings.StatsWidth` 持久化），窄屏单列堆叠并隐藏分隔条。
+- 渲染/内存基线优化（2026-12-21，ADR-0011）：生产不加载完整生成版 Shadcn/Tailwind 样式表（保留根节点语义属性，本地 `ShellStyles` 提供样式）；渲染缓存预算（glyph 2 MB / raster 4 MB / GPU 16/8/8 MB）；软件回退单光栅线程与受控字形缓存；`WindowBackdrop.None`；快照池容量 4；硬件采集改为进入性能页按需触发；电池采样走 `GetSystemPowerStatus` 快讯路径、完整电池信息按需读取；进程图标改 `PrivateExtractIconsW` 直接读 48 px PE 资源（回退 `ExtractIconExW`，移除 Shell 图标栈）；UI tick 探针排除首个热身样本并扩展 GC/层/缓存诊断。
 - 领域/指标：`ProcessKey`/`MetricValue` 状态语义、`SnapshotPool`+`SnapshotLease` 引用计数租约、CPU 标准口径与旧 TM `CPU Utility` 近似、电源 5 档估算、热图档位、单位/N/A 格式化、保护名单、命令/策略/设置/硬件模型。
 - Engine：`SamplingCoordinator`（1 s/5 s、暂停、预算超时、`SourceHealth` 1→2→5→30 s 退避、失败保留旧快照）、`SnapshotStore`、`ProcessMetricsTracker`、Apps/Tree/List 视图、列宽/列序/选择/汇总、`CommandPolicy`/`CommandDispatcher`、`ProcessMetadataService`、`HardwareService`、`PerformanceMeters`。
 - Storage：`settings.json` 源生成 JSON、原子写、1 MB 上限、schema 迁移、损坏隔离回退；脱敏滚动日志（10 MB×3）。
@@ -43,10 +46,10 @@
 - UI/Desktop（原型 v6 对齐）：`WtIcons`/`Charts` 引入与原型同源的 Lucide 风格 SVG 图标与轻量面积/迷你趋势图；浅/深色 token 对齐原型（window-bg/panel/panel-2/border/subtle/hover/selected/heat 浅黄→橙→红/成功/警告/危险）；标题栏图标与 44 px 窗口按钮、六页签图标+下划线激活态、状态栏 `panel-2` + 实时/权限/源健康点；进程页三段化工具栏（图标/搜索框/Ctrl F/列/运行新任务/暂停/间隔）、应用色块图标（稳定配色）、状态圆点/徽章、热图紧凑胶囊、CSS 多背景渐变 5 档电源条（无逐行 SVG）、表头汇总+排序箭头、悬停/选中态、默认 8 列（`CPU Utility` 可选列默认隐藏）、Overscan 1（实例化 25–27 行）、448 px 详情 Sheet 重构（应用图标头部/操作条/2 列资源卡/60 s CPU 面积图/身份与详细信息卡）；性能页重构（资源卡片侧栏、标题行内概览/详情分段、SVG 面积图与坐标轴、CPU 总体 8 列逻辑核网格/逻辑处理器 4 列展开/NUMA 卡、内存构成条、磁盘吞吐双图、GPU 引擎与显存条、电池图形化电量+快捷瓦片+放电功率、单张统计信息卡、硬件后台预热）；设置对话框标题/图标导航/描述/分段选择/开关/底部完成；命令面板搜索图标/分组/条目图标/底部键盘提示；托盘（浅深主题图标/菜单开关/从托盘打开切进程页）、热键/登录启动、窗口激活/最小化驱动前台 1 s/后台 5 s 采样、批量优先级菜单与批量效率确认、子模式（`--elevated-helper`/`--launcher`/`--cli`/`--updater`）、响应式容器查询（1600/1280/1024/960/860/720 Headless 断言）与高对比/深色回退。
 - 原型对齐补强：进程表数值/状态/电源单元格扁平化为单节点网格项（行元素约 13 个，跳转帧样式节点 591→377，layout 均值 34→25–28 ms，跳转 P95 59–63→55.8–58.4 ms）；托盘悬停提示每 1 s 刷新实时 CPU/内存/进程摘要（`TrayStatusText` + 单测，受 `TrayShowCpu`/`TrayHoverCard` 控制）；`tests/WinTask.GoldenShots` 使用真实 `DefaultTextEngine` + `SoftwareRenderBackend` 离屏生成 23 张确定性黄金截图至 `docs/screenshots/`（浅/深/高对比/200% DPI/960–1600/中文长文本/详情/硬件/性能/设置/命令面板）；性能探针新增跳转帧阶段均值（layout/paint/样式元素/段落/命令）。
 - 依赖升级（2026-12-21）：AwAUI 家族 `0.3.0-preview.2` → **0.3.0 正式版**（ADR-0009；相对 preview.2 仅 DevTools `PendingRoot` 修复、`ItemsRepeater` 多列回归测试与发布流程修复，无本项目 API 变更）；同步锁定全部 `packages.lock.json`。
-- 进程图标：新增 `IProcessIconSource` 与 `WindowsProcessIconSource`（Shell 48px 系统镜像列表图标、32px/ExtractIconEx 回退、HICON→RGBA 含预乘/掩码处理、按路径有界缓存）；`ProcessIconCache` 后台单 worker 异步解析、按 `ProcessKey` 去重/负缓存、按路径共享 `ImageSource`，仅可见行请求，队列清空后单次 `IconRevision` 刷新；应用分组复用首成员图标，详情 Sheet 显示 34px 图标，无图标/受保护进程回退彩色首字母字形（现代显示，不伪造、不阻塞热路径）。
+- 进程图标：新增 `IProcessIconSource` 与 `WindowsProcessIconSource`（现由 `PrivateExtractIconsW` 直接读取 48 px PE 图标资源，回退 `ExtractIconExW`，HICON→RGBA 含预乘/掩码处理，按路径有界缓存）；`ProcessIconCache` 后台单 worker 异步解析、按 `ProcessKey` 去重/负缓存、按路径共享位图，仅可见行请求，队列清空后单次 `IconRevision` 刷新；应用分组复用首成员图标，详情 Sheet 显示 34px 图标，无图标/受保护进程回退彩色首字母字形（现代显示，不伪造、不阻塞热路径）。
 - 0.1.0 收敛补强：中英文界面切换（`Loc` 节点级翻译 + 685 条翻译表嵌入资源 + `--check-english` 自动扫描，Headless 含切换用例）；托盘实时 CPU 环形仪表图标（`TrayIconRenderer` 像素单测）；`GoldenShots --check` 自动像素比对（0 容差/可调阈值）；`tests/WinTask.StartupProbe` 启动/UI tick 探针与 `PerformanceMeters.UiTickMs` 接入；`scripts/release.ps1`、`generate-sbom.ps1`、`checksums.ps1` 与 `packaging/wintask.nsi`（便携 ZIP/SBOM/许可清单/SHA-256；NSIS 未实编）；ADR-0008 记录 G-01 评估与待决策项。
-- 验证：Release 构建 0 警告、格式通过、93/93 测试（Domain 15、Engine/Storage 41、UI Headless 19、Windows 实机集成 18）；NativeAOT 单文件 `WinTask.exe` 17.03 MiB（17,858,560 字节）可启动；排序 P95 0.96–1.00 ms、Headless 平滑滚动 P95 12.34–14.34 ms、跳转滚动 P95 60.98–65.07 ms、实例化 25–27 行；StartupProbe 热启动窗口就绪 P95 81–96 ms、UI tick P95 11–17 ms；黄金截图 23/23 逐像素一致；`--check-english` 通过；真实窗口截图确认 ZCode 等应用显示真实图标、启动冒烟工作集 116.7 MB / Private 87.0 MB。
-- 已知缺口：空闲工作集 120–125 MB 超过 80 MB 门禁；远距跳转滚动 P95 55–71 ms 未达标；UI tick P95 11–17 ms 未达 ≤4 ms；真正冷启动 ≤400 ms、真实 GPU 窗口/VM 矩阵/IME/Narrator/200% DPI 实机/交互式 UAC/IFEO 签名安装/EV 签名/NSIS 实编/72 h soak 待验证；自定义托盘悬停卡片受 AwAUI `TrayIcon` 无悬停接口限制未实现；列式 SoA 与自研渲染路径评估见 ADR-0008（待用户决策）；英文 UI、实时 CPU 托盘图标、真实进程图标（含异步缓存/回退）、自动像素比对与便携 ZIP/SBOM/校验和脚本已完成。
+- 验证（2026-12-21 架构专项后）：Release 构建 0 警告、格式通过、**96/96 测试**（Domain 15、Engine/Storage 41、UI Headless 21、Windows 实机集成 19）；NativeAOT 单文件 `WinTask.exe` **17,767,936 字节（16.94 MiB）**；排序 P95 **1.02–1.24 ms**；Headless 平滑滚动 P95 **2.10–2.39 ms**、跳转滚动 P95 **10.41–12.29 ms**（最大 11.21–15.19 ms）、实例化/绘制 24–25 行；StartupProbe（`--software` AOT 两轮各 5 次）热启动窗口就绪平均 69.19–70.87 ms / P95 **76.15–84.63 ms**、UI tick P95 **2.84–3.76 ms**、工作集 **108.6–111.2 MB** / 私有 77.9–80.1 MB；默认 D3D11 探针工作集 138.1 MB / 私有 133.7 MB；黄金截图 23/23 逐像素一致、`--check-english` 通过；真实窗口验证 150% DPI 下真实应用图标、性能页 7 资源（单个以太网、GPU 0/1）、统计栏分隔条拖动 294→354 px 并持久化。
+- 已知缺口：**空闲工作集未达 G-01 ≤80 MB 门禁**（`--software` 108.6–111.2 MB，D3D11 138.1 MB；同机最小 AwAUI + 本地样式 AOT 窗口基线约 80.5 MB，需干净基准机复测）；真正冷启动 ≤400 ms、VM 矩阵、RDP/多显示器/200% DPI 实机/IME/Narrator/UIA、交互式 UAC/IFEO 签名安装、EV 签名、NSIS 实编与 72 h soak 待验证；自定义托盘悬停卡片受 AwAUI `TrayIcon` 无悬停接口限制未实现。按 ADR-0008 方案 A（达标前 0.1.0 不发布），0.1.0 保持未发布；跳转/UI tick/热启动已通过。
 
 ### Planned
 

@@ -4,7 +4,7 @@
 
 | 项目 | 内容 |
 |---|---|
-| 文档版本 | v1.2（2026-12-20，实现就绪审计对齐版） |
+| 文档版本 | v1.3（2026-12-21，同步自绘 ProcessTable 与本地样式/渲染基线 ADR-0010/0011） |
 | 技术栈 | C# 15 / .NET 11 / AwAUI / NativeAOT / Windows 10 22H2+ & Windows 11 23H2+ / x64 首发、ARM64 后续 |
 | 关联文档 | `docs/wintask-ultimate-analysis.md`、`docs/wintask-ui-ux-spec.md`、`docs/wintask-context-menu-spec.md`、`docs/wintask-layout-and-drag-spec.md`、`docs/wintask-implementation-readiness-audit.md` |
 | 结论摘要 | **AwAUI 可用，且适合做 WinTask；UI 风格选 Shadcn，不选 Arc。** 用 AwAUI 的 Shadcn 组件 + 自研虚拟化 `ProcessTable` + AwAUI Charts/DrawingSurface，以原生级的数据正确性标准用 C# 重做，NativeAOT 发布。 |
@@ -19,7 +19,7 @@
 1. **AwAUI 是可行的，而且比 WinUI 3 / WPF 更适合这个产品**：纯 C# 自绘、D3D11 + 软件回退、CSS/Tailwind v4、NativeAOT、自带 50+ Shadcn 组件、Charts、UIA/IME/Mica/托盘/全局热键 [A1][A2][A15]。它不是 WebView/Electron，也没有 XAML 反射加载；`.awaui` 在构建期编译成 C#，对裁剪和 AOT 友好 [A2][A7]。
 2. **但 AwAUI 仍是 0.x、非常年轻**：仓库 2026-11-22 创建，当前 0.3.0 正式版（原稳定版 0.2.26），约 408 stars / 43 forks / 10 open issues，344 次提交、329 次来自单一作者 [A12][A13]。它适合作为“可替换的 UI 层”，**不能把领域逻辑、数据采集、历史格式绑死在 AwAUI 上**；项目按 `AGENTS.md` §4 允许预览版，当前实施基线锁定 0.3.0 正式版（ADR-0009；2026-12-20 调研时为 preview.1），发布前评估稳定版，升级须重跑验证。
 3. **UI 风格选 Shadcn，不选 Arc**：任务管理器是长时间盯盘的数据密集型专业工具，需要中性、克制、高对比、可预测的界面；Shadcn New York v4 的语义 token + Tailwind v4 + 50+ 组件更合适 [A9][A16]。Arc 的 OKLCH + 弹簧物理 + 61 个包/120+ 组件更偏“表现力强的消费级/AI 产品”，且仓库 2026-12-08 才创建、0.1.x/0.3 preview [A14][A12]，对系统工具是额外风险。**可选：只借用 Arc 的 OKLCH 图表调色思路和弹簧缓动参数作为我们自己的 token，不混用组件栈。**
-4. **DataGrid / Shadcn DataTable 都不能直接当核心进程表**：AwAUI DataGrid 是扁平表、单列排序、无分组/筛选/列重排、统一行高、字符串绑定走反射（IL2070）；Shadcn DataTable 是轻量声明式表格 [A4]。**必须基于 AwAUI 的 `Virtualizer` / `ItemsRepeater` / `DrawingSurface` 自研一个一等公民 `ProcessTable` 组件**，一次做对，不修改 DataGrid。
+4. **DataGrid / Shadcn DataTable 都不能直接当核心进程表**：AwAUI DataGrid 是扁平表、单列排序、无分组/筛选/列重排、统一行高、字符串绑定走反射（IL2070）；Shadcn DataTable 是轻量声明式表格 [A4]。**必须自研一个一等公民 `ProcessTable` 组件**（最终采用 DOM 表头 + 原生滚动 + `DrawingSurface` 自绘表体 + 语义镜像，见 ADR-0010），一次做对，不修改 DataGrid。
 5. **性能目标要用 NativeAOT + 自研表格 + 零重建渲染来兑现**：Phase 0 先验证冷启动 ≤ 500 ms（目标 300 ms）、空闲工作集 ≤ 100 MB（目标 60 MB）、1000 行 60 fps、快照 ≤ 10 ms/600 进程；不达标就砍功能或换渲染策略，不靠后期打补丁。
 
 ### 0.2 推荐技术栈（一页看清）
@@ -30,7 +30,7 @@
 | UI 框架 | **AwAUI 0.3.0**（ADR-0009，当前正式版） | 按 `AGENTS.md` §4 使用最新版/允许预览版；`Directory.Packages.props` + `packages.lock.json` 锁定；发布前评估 0.3 稳定版 |
 | UI 风格/组件 | **AwAUI.Shadcn + AwAUI.Tailwind + AwAUI.Icons.Lucide** | New York v4 语义 token、Tailwind v4、Lucide 图标 |
 | 自绘/图表 | **AwAUI.DrawingSurface + AwAUI.Charts（StreamingLineChart）** | 进程表热区/迷你曲线用 DrawingSurface；大图用 Charts 或自绘 |
-| 进程表 | **自研 `ProcessTable`（Virtualizer/ItemsRepeater + 自定义列渲染）** | 不用 DataGrid / Shadcn DataTable 做核心表 |
+| 进程表 | **自研 `ProcessTable`（DOM 表头 + 原生滚动 + `DrawingSurface` 自绘可见行，ADR-0010）** | 不用 DataGrid / Shadcn DataTable 做核心表 |
 | 发布 | **NativeAOT + 单文件 + win-x64 / win-arm64** | 冷启动/体积/无 JIT；`InvariantGlobalization=false`（中文格式） |
 | Windows 互操作 | **CsWin32（源生成）+ `LibraryImport` + `GeneratedComInterface`** | 不用 `DllImport`；AOT/trim 安全；`unsafe` 只留在 `WinTask.Windows` |
 | 采集 | NT API + ETW + PDH + D3DKMT + SCM + Restart Manager + WCT | 不用 WMI；一次快照 + 按需深挖；详见第 5 节 |
@@ -424,7 +424,7 @@ public sealed class WinTaskApp : Application
 
 - AwAUI `DataGrid`：扁平、单列稳定排序、无分组/筛选/列重排 API、统一行高、编辑行须引用类型、字符串绑定反射（IL2070）[A4]。
 - Shadcn `DataTable`：轻量声明式 web 风格表，不是为 1000+ 行、热图、迷你曲线、树、冻结列、批量操作设计 [A9]。
-- 结论：**自研 `ProcessTable`**。这不是“重复造轮子”，而是任务管理器的核心竞争力和性能瓶颈；用 AwAUI 的 `Virtualizer`/`ItemsRepeater`/`DrawingSurface`/UIA 能力组合，保持一套 Shadcn 设计语言。
+- 结论：**自研 `ProcessTable`**。这不是“重复造轮子”，而是任务管理器的核心竞争力和性能瓶颈；实测 `ItemsRepeater` 跳转帧 layout+paint 已约 33 ms，最终采用 DOM 表头 + 原生滚动 + `DrawingSurface` 自绘可见行 + 64 槽 UIA 语义镜像（ADR-0010），跳转 P95 降至 12.29 ms。
 
 ---
 
@@ -450,44 +450,27 @@ public sealed class WinTaskApp : Application
 - 语义色：CPU 青、内存紫、磁盘琥珀、网络绿、GPU 玫红、NPU 橙；独立定义并保证色觉异常可辨。
 - 字体：`Segoe UI Variable`（Win11）/`Segoe UI`（Win10）+ `Microsoft YaHei UI` 回退；数字等宽/tabular；正文 13–14 px，紧凑行高 28/32 px。
 - 圆角：Shadcn `--radius` 0.5–0.625 rem；卡片/弹层用统一 token；不要每处自定义。
-- 表面：Shadcn 卡片 + 细边框；Win11 窗口用 Mica（`WindowBackdrop.Mica`），Win10 用纯色/轻亚克力；不要大面积模糊/玻璃。
+- 表面：Shadcn 卡片 + 细边框；0.1.0 按 ADR-0011 暂设 `WindowBackdrop.None` 并使用本地 `ShellStyles` token（不加载完整生成版 Shadcn/Tailwind CSS，保留根节点 `data-aw-theme/base/accent` 语义属性），G-01 达标后再复评 Win11 Mica；不要大面积模糊/玻璃。
 - 动效：功能性 120–200 ms；抽屉/面板滑入、列表排序/展开、图表过渡；遵循 `IReducedMotionPreference`；不做弹跳/弹簧干扰数据阅读。
-- 暗色：`ShadcnTheme.SetDark(root, true)`；高对比度：token 覆盖 + 系统高对比检测；不要只用颜色传达状态（加图标/文字）。
+- 暗色：根节点 `data-wt-dark`/`data-wt-contrast` 本地 token 与 `data-aw-theme="dark"` 语义属性；高对比度：token 覆盖 + 系统高对比检测；不要只用颜色传达状态（加图标/文字）。
 - 空状态/错误状态/权限不足/不可用（N/A）都要有明确文案与下一步操作。
 
 ### 7.3 自研 `ProcessTable` 设计
 
-**职责**：显示/排序/分组/树/选择/操作进程；不负责采集、诊断、规则。
+**职责**：显示/排序/分组/树/选择/操作进程；不负责采集、诊断、规则。已按 ADR-0010 落地为「DOM 表头 + 原生滚动容器 + `DrawingSurface` 自绘可见行 + 64 槽可见行语义镜像」。
 
-**API 草案**：
+**实现要点（实测版）：**
 
-```csharp
-public sealed class ProcessTable : Component
-{
-    public IReadOnlyList<ProcessRow> Rows { get; set; } = [];
-    public IReadOnlyList<ProcessColumn> Columns { get; set; } = [];
-    public ProcessView View { get; set; } = ProcessView.Apps; // Apps | Tree | List
-    public ProcessSort Sort { get; set; } = ProcessSort.NameAsc;
-    public IReadOnlySet<ProcessKey> Selected { get; set; } = ...;
-    public bool PauseOrderOnHover { get; set; } = true;
-    public Action<ProcessKey, ProcessCommand>? OnCommand { get; set; }
-    public Action<ProcessKey>? OnSelect { get; set; }
-    public Action<ProcessSort>? OnSort { get; set; }
-}
-```
-
-**实现要点：**
-
-- **行虚拟化**：`Virtualizer`（固定 `ItemSize=RowHeight`，`Overscan=4`）或 `ItemsRepeater`（`ItemHeight=RowHeight`）；只实例化可见行 + 少量 overscan；行高 28/32 px 可选。
-- **列模型**：`ProcessColumn` 枚举 + 元数据（标题、宽度、对齐、排序键、渲染器、是否可隐藏/可拖拽、默认顺序）；列顺序/宽度/可见性持久化到 `preferences.json`；表头拖拽换位；名称列冻结（左侧固定）。
-- **单元格**：文本用 `Text.BindFormatted<T>`（零分配）；数字右对齐、tabular；图标用缓存的 `ImageSource`；热图/迷你曲线用 `DrawingSurface`（`DrawTile` + `InvalidatePaint(Rect)`，只画可见区域）；状态/徽章用轻量 `span`/`Badge`；避免每行创建重型组件。
-- **排序**：稳定排序；`IComparer<ProcessRow>` 静态缓存；按实时列排序时每 1 s 重排一次；指针悬停/菜单打开时冻结顺序（恢复后重排），避免“行在脚下跳”。
-- **分组与树**：应用/后台/Windows 分组（分组标题显示数量+合计，可折叠）；进程树用扁平化可见索引（`RowIndex[]`），展开/折叠按 `ProcessKey` 保持；搜索自动展开父级；分组/树不额外克隆行。
+- **行虚拟化**：不再用 `ItemsRepeater`；原生滚动容器 + 透明占位块负责滚动，`DrawingSurface` 只绘制可见行（初始约 24、最大 25 行；滚动仅 `InvalidatePaint` 不重建元素树）；行高 28/32 px 可选；可见行 DOM 语义镜像随滚动更新 `aria-posinset/setsize/selected/label`，槽位与 `rowIndex % 64` 绑定。
+- **列模型**：`ProcessColumnKey` 枚举 + 元数据（标题、宽度、对齐、排序键、默认顺序）；列顺序/宽度/可见性持久化到 `settings.json`；表头保持 DOM 列宽拖动/双击复位/键盘/右键菜单；名称列冻结绘制；列换位拖拽属 0.2.0。
+- **绘制**：`ProcessTablePainter` 直接绘制文本（`TextEngine.CreateLayout` + 512 项 FIFO 缓存）、语义热图胶囊、状态点/徽章、5 档电源条、真实应用图标（`PrivateExtractIconsW` 48 px + 异步有界缓存，回退字形）与选中/悬停/分组背景；数字右对齐、tabular。
+- **排序**：列式索引稳定排序，N/A 最后；每 1 s 重排；指针悬停/菜单打开时冻结顺序（恢复后重排），避免“行在脚下跳”；排序 P95 1.24 ms。
+- **分组与树**：应用/后台/Windows 分组（分组标题显示数量+合计，可折叠）；进程树用扁平化可见索引，展开/折叠按 `ProcessKey` 保持；搜索自动展开父级；视图行为 `ProcessViewRow` readonly struct，分组/树不批量克隆 `ProcessRow`。
 - **选择**：`HashSet<ProcessKey>` + Shift 范围；排序/刷新/分组变化后按 key 保留；窗口行/分组标题不参与选择；批量操作去重。
-- **键盘**：方向键/PageUp/PageDown/Home/End；Enter 详情；Ctrl+F 搜索；Ctrl+K 命令面板；Alt+E/Delete 结束；Ctrl+C 复制；空格暂停刷新；F5 刷新。
-- **无障碍**：每行 `role="row"`、单元格 `role="gridcell"`/`columnheader`，提供 `aria-label`/`aria-valuetext`（如“Chrome，CPU 12%，内存 800 MB”）；选择状态 `aria-selected`；UIA 树可读；高对比度颜色；Narrator 实测。
-- **性能细节**：不要每行 `style` 内联随机值（破坏样式共享）；用静态 class + `data-*`；不要每行 `@key` 用索引；不要每帧改 `State<T>`；不要在 `OnScroll` 里 `Build()`；滚动用组件/引擎的 `ScrollController`；表格放进有界容器（`flex:1;min-height:0`），禁止无界 `ScrollViewer`。
-- **测试**：Headless 渲染 1000 行固定快照；断言可见行数量、`BuildCount` 稳定、滚动帧耗时、UIA 名称、选择/排序/分组；黄金截图覆盖浅/深/高对比/200% DPI。
+- **键盘**：方向键/PageUp/PageDown/Home/End；Enter 详情；Ctrl+F 搜索；Ctrl+K 命令面板；Delete 结束；Ctrl+C 复制；空格暂停刷新；F5 刷新。
+- **无障碍**：表头 `role="columnheader"`/`aria-sort`；可见行镜像 `role="row"` + `part=item` + `aria-posinset/setsize/aria-selected` + 完整 `aria-label`；UIA 树可读；Narrator 实机朗读待验证。
+- **性能细节**：高频滚动/悬停路径不写 `State<T>`、不在 `OnScroll` 里 `Build()`；表格放进有界容器（`flex:1;min-height:0`）；Headless 跳转 P95 12.29 ms、平滑 P95 2.39 ms；UI tick P95 2.97–3.76 ms（ADR-0010）。
+- **测试**：Headless 断言 1000 行只绘制/实例化约 24–25 行、滚动 `BuildCount` 不变、末行语义行可见、重建后语义行不重复、水平滚动名称冻结、图标位图/字形回退；黄金截图 23 张覆盖浅/深/高对比/200% DPI 并通过 `--check`。
 
 ### 7.4 图表
 

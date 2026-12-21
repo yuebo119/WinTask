@@ -348,20 +348,20 @@ Snapshot + ViewState(sort/group/search/selection)
 ProcessViewLogic（纯逻辑：可见行索引/分组/树/排序）
         │
         ▼
-ProcessTable（AwAUI 组件）
-  ├─ 表头：列、排序、拖拽、右键菜单
-  ├─ 虚拟化：Virtualizer/ItemsRepeater，固定行高，只实例化可见行
-  ├─ 行：轻量语义元素 + 单元格
-  │    ├─ 文本：Text.BindFormatted<T>（零分配）
-  │    ├─ 热图/迷你曲线：DrawingSurface（DrawTile + InvalidatePaint）
-  │    └─ 状态/徽章：轻量元素
-  └─ 交互：选择、键盘、右键、UIA
+ProcessTable（AwAUI 组件，ADR-0010 自绘表体）
+  ├─ 表头：DOM 列、排序、列宽拖动/键盘/右键菜单、aria-sort
+  ├─ 滚动：原生滚动容器 + 透明占位块 + ScrollController
+  ├─ 表体：视口 DrawingSurface 绘制可见行（滚动只 InvalidatePaint）
+  │    ├─ 文本：TextLayout + 512 项 FIFO 缓存（单行省略）
+  │    ├─ 热图/状态/电源条/应用图标：ProcessTablePainter 直接绘制
+  │    └─ 语义镜像：64 槽 DOM 行（aria-label/posinset/selected）
+  └─ 交互：选择、键盘、右键菜单、UIA
 ```
 
-- 行/单元格保留语义角色（`row`/`gridcell`/`columnheader`、`aria-label`/`aria-valuetext`、`aria-selected`），UIA 可读；
-- 只实例化可见行 + overscan（约 20–30 行）；默认行高 32 px，可选紧凑 28 px；表头 36 px；
-- 文本用 `Text.BindFormatted<T>`；图标缓存；热图/迷你曲线/进度条放 `DrawingSurface` 局部重绘；
-- 滚动/悬停只更新滚动偏移/transform，不重建行；排序/分组变化才重建索引；
+- 可见行由 64 槽语义镜像承载 `row`/`columnheader`、`aria-label`、`aria-posinset/setsize`、`aria-selected`，UIA 可读；Narrator 实机朗读待验证；
+- 只绘制可见行（实测初始约 24、最大 25 行）；默认行高 32 px，可选紧凑 28 px；表头 36 px；
+- 文本缓存 + 图标缓存；热图/状态/电源条/进度条由 `ProcessTablePainter` 局部绘制；列缓冲为 `ProcessColumns`（SoA），UI 刷新零 `ProcessRow[]` 分配；
+- 滚动/悬停只 `InvalidatePaint` 不重建元素树；排序/分组变化才重建视图索引；
 - 指针悬停/菜单打开冻结行顺序；恢复后重排；
 - 列宽/列顺序/可见性由 `ProcessTable` 视图逻辑与列配置管理；0.1.0 支持列宽拖动/双击复位/键盘调整，0.2.0 支持自动宽度/持久化/表头拖拽换位；拖动过程只更新 CSS/布局变量，不重建行，1 秒采样节拍在拖动期间跳过整表重绘（详见 `docs/wintask-layout-and-drag-spec.md`）；
 - 响应式按窗口容器宽度（XL/L/M/S + 紧凑高度）重排，表格内部横向滚动且名称列冻结；最小窗口 960×600；

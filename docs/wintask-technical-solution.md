@@ -4,7 +4,7 @@
 
 | 项目 | 内容 |
 |---|---|
-| 文档版本 | v1.2（2026-12-20，实现就绪审计对齐版） |
+| 文档版本 | v1.3（2026-12-21，同步列式 SoA + 自绘 ProcessTable 与渲染/内存基线 ADR-0010/0011） |
 | 产品定位 | Windows 任务管理器替代品 + 系统诊断台；先做好 Windows，再扩展 Linux/macOS |
 | 技术主线 | C# 15 / .NET 11 NativeAOT + AwAUI + Shadcn + 自研 ProcessTable + SQLite 历史 |
 | 目标平台 | Windows 10 22H2 x64（19045）最低，Windows 11 23H2+；ARM64 后续 |
@@ -55,7 +55,7 @@
 | 发布 | **NativeAOT 单文件** | M0 | JIT 启动/内存更差；C++/Rust 原生壳绝对极限 | **A**（C# 内最优启动/体积） | 不自研编译器；锁定 AOT 配置 |
 | UI 框架 | **AwAUI** | M0 | Avalonia/WinUI/WPF 更成熟但更重；C++/Rust 自绘理论上限更高 | **B**（C# 自绘第一梯队，0.x 需验证） | 若 Phase 0 不达标，可自研轻量 C# Direct2D/D3D11 壳 |
 | UI 风格/组件 | **AwAUI.Shadcn + AwAUI.Tailwind + AwAUI.Icons.Lucide** | M0 | Fluent/Arc/纯静态 CSS | **B**（非性能核心；热路径用静态 class/token） | 不重写组件库；热路径避免 Tailwind 运行时拼接 |
-| 核心进程表 | **自研 `ProcessTable`** | M0 | AwAUI DataGrid/Shadcn DataTable 不足 | **A**（自研虚拟化是唯一能达 1000 行 60fps 的路径） | **必须自研**：Virtualizer/ItemsRepeater + DrawingSurface + UIA |
+| 核心进程表 | **自研 `ProcessTable`** | M0 | AwAUI DataGrid/Shadcn DataTable 不足 | **A**（自研虚拟化是唯一能达 1000 行 60fps 的路径） | **必须自研**：DOM 表头 + 原生滚动 + DrawingSurface 自绘表体 + UIA 语义镜像（ADR-0010） |
 | 图表/自绘 | **AwAUI.Charts（StreamingLineChart）+ DrawingSurface** | M0 | 自研 C# DrawingSurface；SkiaSharp 更重；ScottPlot 不同生态 | **B**；自研 DrawingSurface 可达 **A** | 大图先用 Charts；迷你曲线/热图自研 DrawingSurface；不达标再自研 TimeSeries |
 
 ### 1.2 Windows 系统接口与采集
@@ -280,44 +280,40 @@ public sealed class WinTaskApp : Application
 
 **任务管理器熟悉感 + 现代桌面壳层。**
 
-- 壳层：现代桌面壳层——默认隐藏经典菜单栏，标题栏整合品牌 + `Ctrl+K` 命令面板入口 + 主题/设置/`⋯` 应用菜单 + 自绘窗口按钮（`WindowOptions` + Mica）；经典菜单栏为可选开关；标签页（`进程/性能/服务/启动/连接/历史`）+ 底部状态栏；0.1.0 六页签都出现，仅进程/性能可用，服务/启动/连接/历史为占位页并标注计划版本；设置走 7 分类模态对话框（外观/启动与后台/组件/刷新/权限/语言/关于），不占页签；
+- 壳层：现代桌面壳层——默认隐藏经典菜单栏，标题栏整合品牌 + `Ctrl+K` 命令面板入口 + 主题/设置/`⋯` 应用菜单 + 自绘窗口按钮（`WindowOptions`；0.1.0 按 ADR-0011 暂设 `WindowBackdrop.None`，G-01 达标后复评 Mica）；经典菜单栏为可选开关；标签页（`进程/性能/服务/启动/连接/历史`）+ 底部状态栏；0.1.0 六页签都出现，仅进程/性能可用，服务/启动/连接/历史为占位页并标注计划版本；设置走 7 分类模态对话框（外观/启动与后台/组件/刷新/权限/语言/关于），不占页签；
 - 进程页：全宽表格 + 顶部 Segmented「应用/树/列表」，默认「应用」；默认列：名称、状态、CPU、内存、磁盘、网络、GPU、电源使用情况（估算）；列头系统汇总 + 名称列冻结 + 语义热图；选中操作条 + 行悬停 `⋯` + 右键矩阵；双击/右键/Enter 打开默认 448 px 非模态详情 Sheet（0.1.0 420–480；0.2.0 可拖 360–640，≤860 px 底部抽屉）；
-- 性能页：页面内左侧 7 类资源列表（CPU/内存/磁盘/网络/GPU 每卡含核显/电池如有/NPU 条件显示 + 迷你图）+ 右侧概览/详情二级视图；概览含大图 + 统计卡（窄窗统计卡移到图下）；详情含 CPU 指令集/C-State、内存 SMBIOS 插槽、磁盘健康/SMART、网络适配器信息、GPU 引擎表、电池双图与详情；图表默认 60 秒窗口；硬件/电池详情用非模态 Sheet；
+- 性能页：页面内左侧资源列表（CPU/内存/磁盘/过滤后的真实网络适配器/GPU 每卡含核显/电池如有/NPU 条件显示 + 迷你图）+ 右侧概览/详情二级视图；概览含大图 + 统计卡（统计栏可拖动 230–420 px 并持久化，窄窗统计卡移到图下并隐藏分隔条）；详情含 CPU 指令集/C-State、内存 SMBIOS 插槽、磁盘健康/SMART、网络适配器信息、GPU 引擎表、电池双图与详情；图表默认 60 秒窗口；硬件/电池详情用非模态 Sheet；过滤 WAN Miniport 伪适配器与 `Microsoft Basic Render Driver` 等软件 GPU；
 - 响应式与拖拽：按窗口容器宽度 XL/L/M/S 断点 + ≤680 px 紧凑高度重排；最小窗口 960×600；列宽拖动/复位/键盘、列换位、Sheet/性能侧栏分隔线按 `docs/wintask-layout-and-drag-spec.md` 分版本实现；上下文菜单按 `docs/wintask-context-menu-spec.md`；
-- 视觉：Shadcn 中性色 + Windows 11 Mica/系统强调色；Win10 纯色回退；浅/深/高对比；行高 32 px、紧凑 28 px；动效 120–200 ms，尊重 reduced motion；W-Pulse 品牌图标嵌入 exe/窗口/任务栏/托盘/安装器/关于页；详见 `docs/wintask-ui-ux-spec.md`。
+- 视觉：Shadcn 中性色 + 系统强调色；0.1.0 本地 token 渲染（不加载完整生成版 Shadcn/Tailwind CSS，ADR-0011；`WindowBackdrop.None`）；Win10 纯色回退；浅/深/高对比；行高 32 px、紧凑 28 px；动效 120–200 ms，尊重 reduced motion；W-Pulse 品牌图标嵌入 exe/窗口/任务栏/托盘/安装器/关于页；详见 `docs/wintask-ui-ux-spec.md`。
 
 ### 4.2 自研 `ProcessTable`
 
-**职责：** 显示/排序/分组/树/选择/操作进程；不负责采集、诊断、规则。
+**职责：** 显示/排序/分组/树/选择/操作进程；不负责采集、诊断、规则。已按 ADR-0010 落地为「DOM 表头 + 原生滚动容器 + `DrawingSurface` 自绘可见行 + 可见行语义镜像」。
 
-**API 草案：**
+**实际接口（简化）：**
 
 ```csharp
 public sealed class ProcessTable : Component
 {
-    public IReadOnlyList<ProcessRow> Rows { get; set; } = [];
-    public IReadOnlyList<ProcessColumn> Columns { get; set; } = [];
-    public ProcessView View { get; set; } = ProcessView.Apps; // Apps | Tree | List
-    public ProcessSort Sort { get; set; } = ProcessSort.NameAsc;
-    public IReadOnlySet<ProcessKey> Selected { get; set; } = ...;
-    public bool PauseOrderOnHover { get; set; } = true;
-    public Action<ProcessKey, ProcessCommand>? OnCommand { get; set; }
-    public Action<ProcessKey>? OnSelect { get; set; }
-    public Action<ProcessSort>? OnSort { get; set; }
+    public ProcessViewRow[] Rows { get; set; } = [];     // 列式快照视图，非 ProcessRow[]
+    public IReadOnlyList<ProcessColumnKey> Columns { get; set; } = [];
+    public Dictionary<ProcessColumnKey, double> Widths { get; set; } = [];
+    public HashSet<ProcessKey> Selected { get; set; } = [];
+    public ScrollController ScrollController { get; }
 }
 ```
 
 **实现要点：**
 
-- 行虚拟化：`Virtualizer`（固定 `ItemSize=RowHeight`，`Overscan=4`）或 `ItemsRepeater`（`ItemHeight=RowHeight`）；只实例化可见行 + 少量 overscan；
-- 列模型：`ProcessColumn` 枚举 + 元数据；列顺序/宽度/可见性持久化；表头拖拽换位；名称列冻结；
-- 单元格：文本用 `Text.BindFormatted<T>`；数字等宽右对齐；热图/迷你曲线用 `DrawingSurface`（`DrawTile` + `InvalidatePaint(Rect)`）；状态/徽章轻量；避免每行重型组件；
-- 排序：稳定排序；按实时列每 1 s 重排一次；指针悬停/菜单打开时冻结顺序，恢复后重排；
-- 分组与树：应用/后台/Windows 分组（标题显示数量+合计，可折叠）；进程树用扁平化可见索引 `RowIndex[]`，展开/折叠按 `ProcessKey` 保持；搜索自动展开父级；
+- 行虚拟化：原生滚动容器 + 透明占位块负责滚动，`DrawingSurface` 只绘制可见行（实测初始约 24 行、最大 25 行，滚动只 `InvalidatePaint`，不重建元素树）；64 槽语义镜像随滚动更新 `aria-posinset/setsize/selected/label`；
+- 列模型：`ProcessColumnKey` 枚举 + 元数据；列顺序/宽度/可见性持久化；表头保留 DOM 列宽拖动/双击复位/键盘/右键菜单/`columnheader`/`aria-sort`；名称列冻结绘制；
+- 绘制：`ProcessTablePainter` 绘制行背景/悬停/选中/分组、语义热图胶囊、状态点/徽章、5 档电源条、真实应用图标（`PrivateExtractIconsW` 48 px 直接读 PE 资源 + 异步有界缓存，无图标回退字形）与 512 项文本布局 FIFO 缓存；数字等宽右对齐；
+- 排序：列式索引稳定排序（1000 行 P95 1.24 ms）；按实时列每 1 s 重排一次；指针悬停/菜单打开时冻结顺序，恢复后重排；
+- 分组与树：应用/后台/Windows 分组（标题显示数量+合计，可折叠）；进程树用扁平化可见索引，展开/折叠按 `ProcessKey` 保持；搜索自动展开父级；列式视图 `ProcessViewRow` readonly struct 不复制行对象；
 - 选择：`HashSet<ProcessKey>` + Shift 范围；排序/刷新/分组变化后按 key 保留；窗口行/分组标题不参与选择；批量操作去重；
-- 键盘：方向键/PageUp/PageDown/Home/End；Enter 详情；Ctrl+F 搜索；Ctrl+K 命令面板；Alt+E/Delete 结束；Ctrl+C 复制；空格暂停刷新；F5 刷新；
-- 无障碍：每行 `role="row"`、单元格 `role="gridcell"`/`columnheader`，提供 `aria-label`/`aria-valuetext`；选择状态 `aria-selected`；UIA 可读；Narrator 实测；
-- 性能细节：不每行内联随机样式；静态 class + `data-*`；`@key` 用稳定身份；不每帧改 `State<T>`；不 `OnScroll` 里 `Build()`；表格放进有界容器（`flex:1;min-height:0`）。
+- 键盘：方向键/PageUp/PageDown/Home/End；Enter 详情；Ctrl+F 搜索；Ctrl+K 命令面板；Delete 结束；Ctrl+C 复制；空格暂停刷新；F5 刷新；
+- 无障碍：表头 `role="columnheader"`，可见行语义镜像 `role="row"` + `part=item` + `aria-label` 汇总字段值；选择状态 `aria-selected`；UIA 可读；Narrator 实测待做；
+- 性能细节：高频滚动/悬停不写 `State<T>`、不在 `OnScroll` 调 `Build()`；表格放进有界容器（`flex:1;min-height:0`）；实测 Headless 跳转 P95 12.29 ms、平滑 P95 2.39 ms（ADR-0010）。
 
 ### 4.3 图表
 

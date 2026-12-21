@@ -1,8 +1,8 @@
 # ADR-0008：G-01 性能门禁评估（列式 SoA、表格热点渲染与工作集）
 
-- 状态：已接受（2026-12-21 用户明确选择方案 A）
+- 状态：已接受并实施（2026-12-21 用户明确选择方案 A；ADR-0010/0011 后跳转/UI tick/热启动达标，空闲工作集未达 G-01，0.1.0 继续阻塞）
 - 日期：2026-12-21
-- 关联：ADR-0004、ADR-0007、`docs/wintask-0.1.0-verification.md`、`docs/wintask-task-list.md`、`tests/WinTask.Performance`、`tests/WinTask.StartupProbe`
+- 关联：ADR-0004、ADR-0007、ADR-0010、ADR-0011、`docs/wintask-0.1.0-verification.md`、`docs/wintask-task-list.md`、`tests/WinTask.Performance`、`tests/WinTask.StartupProbe`
 
 ## 背景
 
@@ -48,11 +48,18 @@
 5. **实施约束**：自绘后必须保持现有功能、键盘/选择/列宽/右键/详情/图形与无障碍语义等价，并继续用 `tests/WinTask.Performance`、`tests/WinTask.StartupProbe`、Headless、GoldenShots 与 AOT 实测验收；列式 SoA 不得在 UI 边界重新物化 `ProcessRow[]` 而恶化 GC。
 6. 外部依赖（EV 证书、VM/真机矩阵、IP 人工 UAC 验证、生产更新地址/公钥、72 h soak）仍按原计划需用户提供资源；本轮不改变任务清单中 `0.1-021`/`0.1-022` 的进行中状态。
 
+## 实施结果（2026-12-21，ADR-0010 / ADR-0011 后）
+
+- **跳转滚动**：自绘 `ProcessTable` + 列式 SoA 后，`tests/WinTask.Performance` 1000 行 `JumpFrameP95Ms = 10.41–12.29 ms`（最大 11.21–15.19 ms），由 55–71 ms 降至 ≤16.7 ms 门禁内；平滑滚动 P95 2.10–2.39 ms；排序 P95 1.02–1.24 ms；`artifacts/perf/final-2.json`、`final-1.json`。
+- **UI tick**：真实窗口探针（`--software` AOT，两轮各 5 次）`uiTickP95Ms = 2.84–3.76 ms`（单次热身样本不计入），由 11–17 ms 降至 ≤4 ms 门禁内；热启动窗口就绪平均 69.19–70.87 ms、P95 76.15–84.63 ms（≤150 ms 通过）；`artifacts/probe-final2.json`、`probe-final.json`。
+- **空闲工作集（未达标）**：`--software` 两轮共 10 次 108.6–111.2 MB（私有 77.9–80.1 MB），仍高于 ≤80 MB 门禁；默认 D3D11 单次 138.1 MB / 私有 133.7 MB。同机最小 AwAUI + `ShellStyles` AOT 窗口基线约 80.5 MB（本地诊断，含第三方输入法 TSF 注入），表明差距不只在业务逻辑；需在干净基准机复测并继续评估框架/渲染器基线。未弱化门禁。
+- **结论**：用户方案 A 自研渲染路线已落地并解决跳转与 UI tick 两项瓶颈；**G-01 工作集门禁仍未通过，0.1.0 不发布**。真实冷启动 ≤400 ms 仍未在干净基准机验证；外部验证（VM/RDP/200% DPI 实机/IME/EV/NSIS 等）仍待资源。
+
 ## 影响
 
 - 新增文档：本 ADR；`docs/wintask-0.1.0-verification.md`、任务清单、CHANGELOG 同步本轮验证数据与未达标项。
 - 不改变任何现有性能门禁阈值、测试断言或发布流程；未修改 AwAUI 源码。
-- 用户已选择 A：详细设计见 ADR-0010（DrawingSurface 行绘制、UIA 语义虚拟化、列式快照 API）与分阶段基准；后续在同条件探针上验收，未达标不得发布 0.1.0。
+- 用户已选择 A：详细设计见 ADR-0010（DrawingSurface 行绘制、UIA 语义虚拟化、列式快照 API）与 ADR-0011（渲染/内存基线）；同条件探针上跳转、UI tick、热启动已通过，空闲工作集未达标，0.1.0 继续按约束不发布。
 
 ## 备选与取舍
 

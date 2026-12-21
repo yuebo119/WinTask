@@ -7,12 +7,12 @@ C# 15 / .NET 11 NativeAOT · AwAUI + Shadcn · 单文件 `WinTask.exe` · MIT
 
 ## 当前状态
 
-**0.1.0 开发中，尚未发布；`0.1-000` 工程脚手架、依赖锁、CI 与 Phase 0 验证已完成。**
+**0.1.0 开发中，尚未发布；核心功能与架构专项已实现，但仍受 G-01 空闲工作集门禁阻塞（≤80 MB），按 ADR-0008 方案 A 达标前不发布。**
 
-- 已完成：产品/技术方案、架构设计（Q1–Q14）、任务清单（v1.4）、UI/UX/右键/布局拖拽规范、指标口径、测试与性能计划、安全设计、实现就绪审计与 ADR、全功能 HTML 原型（v6）与 W-Pulse 品牌图标。
-- 工程基线（2026-12-20）：`WinTask.slnx` + 6 个 `src` 项目 + 5 个 `tests` 项目、`global.json`（.NET SDK 11.0.101）、`Directory.Build.props`、`Directory.Packages.props`、全部 `packages.lock.json`、`.github/workflows/ci.yml`。
-- Phase 0 验证：AwAUI **0.3.0-preview.1**（Phase 0 验证版本；现已升级至 0.3.0 正式版，ADR-0009）+ Shadcn/Tailwind/Markup 编译与 Headless 渲染通过；虚拟化 `ProcessTable` 1000 行仅实现 28–33 行；TUnit 测试 15/15 通过（Domain/Engine/Headless）；`WinTask.exe` NativeAOT 发布 12.0 MiB 并启动冒烟通过；性能基线与缺口见 [docs/wintask-phase0-verification.md](docs/wintask-phase0-verification.md)。
-- 下一步：新窗口按 `docs/wintask-task-list.md` 从 `0.1-001` 开始实现；Phase 0 剩余 spike（真实采集/ETW/硬件/SMART/UIA/IME/Mica/GPU）与性能优化按清单推进。
+- 已实现（2026-12-21）：进程页（自绘 `ProcessTable` + 列式 SoA 快照、三视图、默认 8 列、热图、真实应用图标、详情 Sheet、多选批量与右键菜单）、性能页（CPU/内存/磁盘/过滤后的真实网络适配器/多 GPU/电池，统计栏可拖动并持久化，硬件/电池详情）、托盘/热键/设置 7 分类/中英文 UI、动作与按次 UAC Helper、IFEO 安全策略、更新验签、便携打包脚本；ADR-0005～0011。
+- 自动化验证：Release 构建 0 警告、格式检查通过、**96/96 测试**（Domain 15、Engine/Storage 41、UI Headless 21、Windows 实机集成 19）、NativeAOT 单文件 **16.94 MiB**、AotSmoke、23 张黄金截图 `--check` 与 `--check-english` 通过；详见 [docs/wintask-0.1.0-verification.md](docs/wintask-0.1.0-verification.md)。
+- 性能现状（Win10 22H2 / 32 逻辑处理器 / 150% DPI / `--software` AOT）：跳转滚动 P95 **10.41–12.29 ms**（≤16.7 ms 通过）、平滑 P95 **2.10–2.39 ms**、排序 P95 **1.02–1.24 ms**、UI tick P95 **2.84–3.76 ms**（≤4 ms 通过）、热启动 P95 **76.15–84.63 ms**（≤150 ms 通过）；空闲工作集 **108.6–111.2 MB**（默认 D3D11 138.1 MB），**未达 ≤80 MB 门禁**；真正冷启动 ≤400 ms、干净基准机/VM 矩阵、IME/Narrator/UIA、EV 签名/NSIS 实编、72 h soak 仍待验证。
+- 下一步：在干净物理基准机/VM 上定位并解决工作集差距（AwAUI/渲染器基线与 D3D11 驱动资源、业务常驻项），复跑门禁；同时完成外部验证与发布交付资源，G-01 全项达标后才进入 0.1.0 发布流程。
 
 ## 目标
 
@@ -26,7 +26,7 @@ C# 15 / .NET 11 NativeAOT · AwAUI + Shadcn · 单文件 `WinTask.exe` · MIT
 | 文档 | 内容 |
 |---|---|
 | [wintask-architecture-design.md](docs/wintask-architecture-design.md) | 架构设计（v2.4，Q1–Q14 决策） |
-| [wintask-task-list.md](docs/wintask-task-list.md) | 任务清单与验收表（v1.4） |
+| [wintask-task-list.md](docs/wintask-task-list.md) | 任务清单与验收表（v2.2） |
 | [wintask-technical-solution.md](docs/wintask-technical-solution.md) | 完整技术方案汇总 |
 | [awaui-dotnet11-technical-plan.md](docs/awaui-dotnet11-technical-plan.md) | AwAUI + C#/.NET 11 技术方案（含 CLI/LLM 资源） |
 | [wintask-ui-ux-spec.md](docs/wintask-ui-ux-spec.md) | UI/UX 设计规范（0.1.0 可施工级） |
@@ -36,7 +36,7 @@ C# 15 / .NET 11 NativeAOT · AwAUI + Shadcn · 单文件 `WinTask.exe` · MIT
 | [wintask-test-performance-plan.md](docs/wintask-test-performance-plan.md) | 测试与性能验证计划 |
 | [wintask-security-ipc-design.md](docs/wintask-security-ipc-design.md) | 安全与权限/IPC 设计 |
 | [wintask-implementation-readiness-audit.md](docs/wintask-implementation-readiness-audit.md) | 实现就绪审计（原型→任务追溯、可行性、统一决策、开工缺口） |
-| [adr/README.md](docs/adr/README.md) | 架构决策记录（AwAUI/运行时、单 exe、历史/SQLite、发布门禁、AwAUI 0.3 预览升级、TUnit 测试栈） |
+| [adr/README.md](docs/adr/README.md) | 架构决策记录（AwAUI/运行时、单 exe、历史/SQLite、发布门禁、AwAUI 0.3 升级、TUnit 测试栈、列式 SoA 与自绘 ProcessTable、渲染/内存基线） |
 
 完整索引见 [docs/README.md](docs/README.md)。
 
@@ -56,7 +56,7 @@ dotnet publish tests/WinTask.AotSmoke -c Release -r win-x64 -p:PublishAot=true
 dotnet publish src/WinTask.Desktop -c Release -r win-x64 -p:PublishAot=true
 ```
 
-开发工具（可选）：AwAUI CLI 是开发/CI 便利层，不是构建必需；本机尚未安装，详见 `docs/awaui-dotnet11-technical-plan.md` 1.4 节。当前验证结果与已知性能缺口见 [docs/wintask-phase0-verification.md](docs/wintask-phase0-verification.md)。
+开发工具（可选）：AwAUI CLI 是开发/CI 便利层，不是构建必需；本机尚未安装，详见 `docs/awaui-dotnet11-technical-plan.md` 1.4 节。当前验证结果与已知性能缺口见 [docs/wintask-0.1.0-verification.md](docs/wintask-0.1.0-verification.md)。
 
 ## 贡献
 
