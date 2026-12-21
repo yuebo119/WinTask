@@ -136,7 +136,7 @@ internal static unsafe class NetworkProbe
 
         result.Sort((a, b) =>
         {
-            int hardwareOrder = b.IsVirtual.CompareTo(a.IsVirtual);
+            int hardwareOrder = a.IsVirtual.CompareTo(b.IsVirtual);
             return hardwareOrder != 0
                 ? hardwareOrder
                 : string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase);

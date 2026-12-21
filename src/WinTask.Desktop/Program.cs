@@ -206,7 +206,7 @@ public static class Program
 public sealed class WinTaskApp : Application
 {
     private Window? _mainWindow;
-    private TrayIcon? _tray;
+    private WindowsTrayIcon? _tray;
     private GlobalHotKeyRegistration? _hotkey;
     private Bitmap? _icon;
     private Bitmap? _trayLight;
@@ -249,7 +249,10 @@ public sealed class WinTaskApp : Application
         options.Size = new Size((float)width, (float)height);
         options.MinWidth = 960;
         options.MinHeight = 600;
-        options.Backdrop = WindowBackdrop.None;
+        // Win11 uses Mica; Win10 falls back to a plain themed surface (no backdrop layer).
+        options.Backdrop = OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000)
+            ? WindowBackdrop.Mica
+            : WindowBackdrop.None;
         options.Decorations = WindowDecorations.None;
         options.Icon = _icon;
         options.Topmost = bootstrap.Settings.Startup.AlwaysOnTop;
@@ -531,7 +534,7 @@ public sealed class WinTaskApp : Application
 
     private void SyncTray(Window window, DesktopBootstrap bootstrap, AppSettings settings)
     {
-        if (!settings.Components.TrayIconEnabled || !Platform.Tray.IsSupported)
+        if (!settings.Components.TrayIconEnabled)
         {
             _trayTimer?.Dispose();
             _trayTimer = null;
@@ -543,20 +546,22 @@ public sealed class WinTaskApp : Application
 
         _trayLight ??= LoadBitmap("WinTask.Desktop.tray-light.png");
         _trayDark ??= LoadBitmap("WinTask.Desktop.tray-dark.png");
-        Bitmap? desired = settings.Appearance.Theme == AppTheme.Dark ? _trayDark : _trayLight;
-        NativeMenu? menu = settings.Components.TrayContextMenu ? BuildTrayMenu(window, bootstrap) : null;
+        TrayMenuEntry[] menu = settings.Components.TrayContextMenu ? BuildTrayMenu(window, bootstrap) : [];
         if (_tray is not null)
         {
-            _tray.Menu = menu;
+            _tray.SetMenu(menu);
             RefreshTrayStatus(bootstrap, forceIcon: true);
             return;
         }
 
         try
         {
-            _tray = Platform.Tray.Create();
-            _tray.Icon = desired;
-            _tray.Menu = menu;
+            _tray = new WindowsTrayIcon
+            {
+                HoverContentProvider = () => BuildTrayHoverCard(bootstrap),
+                ThemeDarkProvider = () => bootstrap.Settings.Appearance.Theme == AppTheme.Dark,
+            };
+            _tray.SetMenu(menu);
             _tray.Clicked += () => ShowFromTray(window, bootstrap);
             _tray.DoubleClicked += () => ShowFromTray(window, bootstrap);
             _tray.IsVisible = true;
@@ -617,7 +622,7 @@ public sealed class WinTaskApp : Application
         Bitmap? staticIcon = dark ? _trayDark : _trayLight;
         void Apply()
         {
-            TrayIcon? tray = _tray;
+            WindowsTrayIcon? tray = _tray;
             if (tray is null)
             {
                 nextDynamic?.Dispose();
@@ -631,7 +636,7 @@ public sealed class WinTaskApp : Application
                     Bitmap? previous = _trayDynamicIcon;
                     if (nextDynamic is not null)
                     {
-                        tray.Icon = nextDynamic;
+                        ApplyTrayBitmap(tray, nextDynamic);
                         _trayDynamicIcon = nextDynamic;
                         _trayIconCpu = roundedCpu ?? -1;
                         _trayIconDark = dark;
@@ -640,7 +645,7 @@ public sealed class WinTaskApp : Application
                     {
                         if (staticIcon is not null)
                         {
-                            tray.Icon = staticIcon;
+                            ApplyTrayBitmap(tray, staticIcon);
                         }
 
                         _trayDynamicIcon = null;
@@ -654,6 +659,7 @@ public sealed class WinTaskApp : Application
                 }
 
                 tray.ToolTip = tooltip;
+                tray.RefreshHover();
             }
             catch (Exception)
             {
@@ -684,18 +690,56 @@ public sealed class WinTaskApp : Application
         _trayIconCpu = -1;
     }
 
-    private NativeMenu BuildTrayMenu(Window window, DesktopBootstrap bootstrap)
+    private TrayMenuEntry[] BuildTrayMenu(Window window, DesktopBootstrap bootstrap)
     {
         Loc.Use(bootstrap.Settings.Language.Preference);
-        var menu = new NativeMenu();
-        menu.Items.Add(new NativeMenuItem(Loc.T("打开 WinTask"), () => ShowFromTray(window, bootstrap)));
-        menu.Items.Add(NativeMenuItem.Separator());
-        menu.Items.Add(new NativeMenuItem(Loc.T("退出"), () =>
+        return
+        [
+            new TrayMenuEntry(Loc.T("打开 WinTask"), () => ShowFromTray(window, bootstrap)),
+            TrayMenuEntry.Separator,
+            new TrayMenuEntry(Loc.T("退出"), () =>
+            {
+                _forceExit = true;
+                window.Close();
+            }),
+        ];
+    }
+
+    private static TrayHoverCard? BuildTrayHoverCard(DesktopBootstrap bootstrap)
+    {
+        AppSettings settings = bootstrap.Settings;
+        if (!settings.Components.TrayHoverCard)
         {
-            _forceExit = true;
-            window.Close();
-        }));
-        return menu;
+            return null;
+        }
+
+        using SnapshotLease? lease = bootstrap.Runtime.Snapshots.AcquireLatest();
+        ProcessSnapshot? snapshot = lease?.Snapshot;
+        if (snapshot is null)
+        {
+            return null;
+        }
+
+        string[] lines = TrayStatusText.BuildCardLines(
+            settings.Components.TrayShowCpu,
+            true,
+            snapshot.System,
+            snapshot.Count,
+            settings.Language.Preference);
+        return new TrayHoverCard("WinTask", lines);
+    }
+
+    private static void ApplyTrayBitmap(WindowsTrayIcon tray, Bitmap bitmap)
+    {
+        int width = bitmap.Width;
+        int height = bitmap.Height;
+        byte[] pixels = new byte[width * height * 4];
+        for (int y = 0; y < height; y++)
+        {
+            bitmap.GetRow(y).CopyTo(pixels.AsSpan(y * width * 4, width * 4));
+        }
+
+        tray.SetIcon(pixels, width, height);
     }
 
     private static void ShowFromTray(Window window, DesktopBootstrap bootstrap)

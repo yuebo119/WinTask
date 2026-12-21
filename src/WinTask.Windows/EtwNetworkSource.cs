@@ -11,24 +11,28 @@ using WinTask.Windows.Interop;
 namespace WinTask.Windows;
 
 /// <summary>
-/// Per-process network throughput from the NT Kernel Logger network TCP/IP events.
+/// Per-process network throughput from the Microsoft-Windows-Kernel-Network provider in a
+/// dedicated real-time ETW session (does not require the shared NT Kernel Logger session,
+/// which is often already owned by a boot autologger or third-party PC manager).
 /// Requires an elevated process; otherwise the source reports a structured unavailable result
 /// so the UI shows N/A and a source-health hint instead of fabricated zeros.
 /// </summary>
 public sealed unsafe class EtwNetworkSource : IPerProcessNetworkSource, IDisposable
 {
-    private const string LoggerName = "NT Kernel Logger";
+    private const string SessionName = "WinTask-Network";
     private const uint EventTraceRealTimeMode = 0x00000100;
-    private const uint EventTraceNetworkTcpIpFlag = 0x00000040;
     private const uint WnodeFlagTracedGuid = 0x00020000;
     private const uint ProcessTraceModeRealTime = 0x00000100;
-    private const uint ProcessTraceModeEventRecord = 0x00001000;
+    private const uint ProcessTraceModeEventRecord = 0x10000000;
     private const uint EventTraceControlStop = 1;
+    private const uint EventControlCodeEnableProvider = 1;
+    private const byte TraceLevelVerbose = 5;
     private const int EventTracePropertiesSize = 120;
     private const int EventTraceLogfileSize = 448;
     private const int EventRecordEventIdOffset = 40;
     private const int EventRecordUserDataLengthOffset = 86;
     private const int EventRecordUserDataOffset = 96;
+    private static readonly Guid KernelNetworkProvider = new("7dd42a49-5329-4832-8dfd-43d979153a88");
 
     private static EtwNetworkSource? s_active;
     private readonly Lock _gate = new();
@@ -126,40 +130,51 @@ public sealed unsafe class EtwNetworkSource : IPerProcessNetworkSource, IDisposa
             return;
         }
 
-        byte[] properties = new byte[4096];
-        byte[] loggerName = System.Text.Encoding.Unicode.GetBytes(LoggerName + "\0");
+        byte[] properties = new byte[2048];
+        byte[] loggerName = System.Text.Encoding.Unicode.GetBytes(SessionName + "\0");
         fixed (byte* propsPtr = properties)
         {
-            // WNODE_HEADER.Flags = WNODE_FLAG_TRACED_GUID
-            *(uint*)(propsPtr + 44) = WnodeFlagTracedGuid;
-            // EVENT_TRACE_PROPERTIES fields
-            *(uint*)(propsPtr + 48) = 64;          // BufferSize (KB)
-            *(uint*)(propsPtr + 52) = 6;           // MinimumBuffers
-            *(uint*)(propsPtr + 56) = 64;          // MaximumBuffers
-            *(uint*)(propsPtr + 64) = EventTraceRealTimeMode;
-            *(uint*)(propsPtr + 72) = EventTraceNetworkTcpIpFlag;
-            *(uint*)(propsPtr + 112) = 0;          // LogFileNameOffset
-            *(uint*)(propsPtr + 116) = EventTracePropertiesSize;
-            for (int i = 0; i < loggerName.Length && EventTracePropertiesSize + i < properties.Length; i++)
+            FillSessionProperties(propsPtr, loggerName);
+            uint status = NativeMethods.StartTraceW(out _sessionHandle, SessionName, propsPtr);
+            if (status == 183)
             {
-                properties[EventTracePropertiesSize + i] = loggerName[i];
+                // A stale WinTask-Network session from an earlier crashed run: stop it and retry.
+                FillSessionProperties(propsPtr, loggerName);
+                NativeMethods.ControlTraceW(0, SessionName, propsPtr, EventTraceControlStop);
+                Array.Clear(properties, 0, properties.Length);
+                FillSessionProperties(propsPtr, loggerName);
+                status = NativeMethods.StartTraceW(out _sessionHandle, SessionName, propsPtr);
             }
 
-            uint status = NativeMethods.StartTraceW(out _sessionHandle, LoggerName, propsPtr);
             if (status != 0)
             {
                 _failureReason = status == 5
                     ? "ETW 会话需要管理员权限"
-                    : status == 183
-                        ? "NT Kernel Logger 会话已被其他程序占用"
-                        : $"无法启动 ETW 会话（Win32 {status}）";
+                    : $"无法启动 ETW 会话（Win32 {status}）";
                 _sessionHandle = 0;
+                return;
+            }
+
+            Guid provider = KernelNetworkProvider;
+            uint enabled = NativeMethods.EnableTraceEx2(
+                _sessionHandle,
+                &provider,
+                EventControlCodeEnableProvider,
+                TraceLevelVerbose,
+                ulong.MaxValue,
+                0,
+                0,
+                0);
+            if (enabled != 0)
+            {
+                _failureReason = $"无法启用 Kernel-Network 提供程序（Win32 {enabled}）";
+                StopSession();
                 return;
             }
         }
 
         byte[] logfile = new byte[EventTraceLogfileSize];
-        byte[] nameBytes = System.Text.Encoding.Unicode.GetBytes(LoggerName + "\0");
+        byte[] nameBytes = System.Text.Encoding.Unicode.GetBytes(SessionName + "\0");
         fixed (byte* logfilePtr = logfile)
         fixed (byte* namePtr = nameBytes)
         {
@@ -171,7 +186,7 @@ public sealed unsafe class EtwNetworkSource : IPerProcessNetworkSource, IDisposa
 
         if (_traceHandle == 0 || _traceHandle == ulong.MaxValue)
         {
-            _failureReason = "无法打开 NT Kernel Logger 实时跟踪";
+            _failureReason = "无法打开 ETW 实时跟踪";
             _traceHandle = 0;
             StopSession();
             return;
@@ -217,7 +232,8 @@ public sealed unsafe class EtwNetworkSource : IPerProcessNetworkSource, IDisposa
             return;
         }
 
-        // NT Kernel Logger network events: 10/12/14/16 send (v4/v6 TCP/UDP), 11/13/15/17 receive.
+        // Microsoft-Windows-Kernel-Network data events: 10/42 send (TCP/UDP), 11/43 receive.
+        // Other event IDs (connect/disconnect/retransmit/accept/fail) carry no byte-count payload.
         if (!TryClassifyNetworkEvent(eventId, out bool isSend))
         {
             return;
@@ -231,20 +247,35 @@ public sealed unsafe class EtwNetworkSource : IPerProcessNetworkSource, IDisposa
         switch (eventId)
         {
             case 10:
-            case 12:
-            case 14:
-            case 16:
+            case 42:
                 isSend = true;
                 return true;
             case 11:
-            case 13:
-            case 15:
-            case 17:
+            case 43:
                 isSend = false;
                 return true;
             default:
                 isSend = false;
                 return false;
+        }
+    }
+
+    private static void FillSessionProperties(byte* properties, byte[] loggerName)
+    {
+        *(uint*)(properties + 0) = (uint)(EventTracePropertiesSize + loggerName.Length);
+        *(uint*)(properties + 40) = 1; // Wnode.ClientContext = QueryPerformanceCounter
+        *(uint*)(properties + 44) = WnodeFlagTracedGuid;
+        uint minimumBuffers = (uint)Math.Max(2, Environment.ProcessorCount * 2);
+        *(uint*)(properties + 48) = 64; // BufferSize (KB)
+        *(uint*)(properties + 52) = minimumBuffers;
+        *(uint*)(properties + 56) = minimumBuffers * 2;
+        *(uint*)(properties + 64) = EventTraceRealTimeMode;
+        *(uint*)(properties + 68) = 1;  // FlushTimer (seconds)
+        *(uint*)(properties + 112) = 0; // LogFileNameOffset
+        *(uint*)(properties + 116) = EventTracePropertiesSize;
+        for (int i = 0; i < loggerName.Length; i++)
+        {
+            properties[EventTracePropertiesSize + i] = loggerName[i];
         }
     }
 
@@ -265,11 +296,12 @@ public sealed unsafe class EtwNetworkSource : IPerProcessNetworkSource, IDisposa
             return;
         }
 
-        byte[] properties = new byte[4096];
+        byte[] properties = new byte[2048];
+        byte[] loggerName = System.Text.Encoding.Unicode.GetBytes(SessionName + "\0");
         fixed (byte* ptr = properties)
         {
-            *(uint*)(ptr + 116) = EventTracePropertiesSize;
-            NativeMethods.ControlTraceW(0, LoggerName, ptr, EventTraceControlStop);
+            FillSessionProperties(ptr, loggerName);
+            NativeMethods.ControlTraceW(_sessionHandle, SessionName, ptr, EventTraceControlStop);
         }
 
         _sessionHandle = 0;

@@ -20,5 +20,6 @@
     <Project Path="tests/WinTask.AotSmoke/WinTask.AotSmoke.csproj" />
     <Project Path="tests/WinTask.GoldenShots/WinTask.GoldenShots.csproj" />
     <Project Path="tests/WinTask.StartupProbe/WinTask.StartupProbe.csproj" />
+    <Project Path="tests/WinTask.ElevationProbe/WinTask.ElevationProbe.csproj" />
   </Folder>
 </Solution>

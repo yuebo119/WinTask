@@ -135,12 +135,18 @@ public sealed class WindowsUpdateCoordinator : IUpdateCoordinator
 {
     private readonly Uri? _manifestUri;
     private readonly System.Collections.Generic.IReadOnlyDictionary<string, string> _publicKeys;
+    private readonly System.Collections.Generic.IReadOnlySet<string> _revokedKeyIds;
     private readonly UpdateService _service = new();
 
-    public WindowsUpdateCoordinator(Uri? manifestUri = null, System.Collections.Generic.IReadOnlyDictionary<string, string>? publicKeys = null)
+    public WindowsUpdateCoordinator(
+        Uri? manifestUri = null,
+        System.Collections.Generic.IReadOnlyDictionary<string, string>? publicKeys = null,
+        System.Collections.Generic.IReadOnlySet<string>? revokedKeyIds = null)
     {
-        _manifestUri = manifestUri;
-        _publicKeys = publicKeys ?? UpdateManifestVerifier.DefaultPublicKeys;
+        UpdateChannelSettings configured = UpdateChannelConfig.Default;
+        _manifestUri = manifestUri ?? configured.ManifestUri;
+        _publicKeys = publicKeys ?? configured.PublicKeys;
+        _revokedKeyIds = revokedKeyIds ?? configured.RevokedKeyIds;
     }
 
     public async ValueTask<UpdateCheckResult> CheckForUpdatesAsync(string currentVersion, CancellationToken cancellationToken = default)
@@ -150,7 +156,7 @@ public sealed class WindowsUpdateCoordinator : IUpdateCoordinator
             return new UpdateCheckResult(false, false, Message: "当前构建未配置更新通道与公钥；仅支持手动 HTTPS 验签更新。");
         }
 
-        Result<VerifiedUpdate> result = await _service.CheckAsync(_manifestUri, currentVersion, _publicKeys, null, cancellationToken).ConfigureAwait(false);
+        Result<VerifiedUpdate> result = await _service.CheckAsync(_manifestUri, currentVersion, _publicKeys, _revokedKeyIds, cancellationToken).ConfigureAwait(false);
         if (!result.IsSuccess)
         {
             return new UpdateCheckResult(true, false, Message: result.Error?.Message ?? "更新检查失败");

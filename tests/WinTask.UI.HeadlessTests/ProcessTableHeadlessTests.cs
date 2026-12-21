@@ -578,6 +578,39 @@ public sealed class ProcessTableHeadlessTests
     }
 
     [Test]
+    public async Task TrayStatusText_builds_hover_card_lines()
+    {
+        var system = new SystemMetrics
+        {
+            Cpu = new CpuSystemMetrics { TotalPercent = MetricValue<double>.Valid(12.5) },
+            Memory = new MemorySystemMetrics
+            {
+                TotalBytes = MetricValue<long>.Valid(100),
+                AvailableBytes = MetricValue<long>.Valid(50),
+            },
+        };
+
+        string[] chinese = TrayStatusText.BuildCardLines(true, true, system, 324);
+        await Assert.That(chinese.Length).IsEqualTo(2);
+        await Assert.That(chinese[0]).IsEqualTo("CPU 12.5%");
+        await Assert.That(chinese[1]).IsEqualTo("内存 50.0% · 进程 324");
+
+        string[] english = TrayStatusText.BuildCardLines(true, true, system, 324, LanguagePreference.English);
+        await Assert.That(english.Length).IsEqualTo(2);
+        await Assert.That(english[1]).IsEqualTo("Memory 50.0% · Processes 324");
+
+        string[] cpuOnly = TrayStatusText.BuildCardLines(true, false, system, 324);
+        await Assert.That(cpuOnly.Length).IsEqualTo(1);
+        string[] summaryOnly = TrayStatusText.BuildCardLines(false, true, system, 7);
+        await Assert.That(summaryOnly.Length).IsEqualTo(1);
+        await Assert.That(summaryOnly[0]).IsEqualTo("内存 50.0% · 进程 7");
+
+        string[] unavailable = TrayStatusText.BuildCardLines(true, false, SystemMetrics.Unavailable, 0);
+        await Assert.That(unavailable[0]).IsEqualTo("CPU —");
+        await Assert.That(TrayStatusText.BuildCardLines(false, false, system, 324).Length).IsEqualTo(0);
+    }
+
+    [Test]
     public async Task ShellPage_switches_between_chinese_and_english()
     {
         AppRuntime runtime = CreateRuntime();
