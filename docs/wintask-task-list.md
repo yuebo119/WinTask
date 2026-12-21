@@ -4,7 +4,7 @@
 
 | 项目 | 内容 |
 |---|---|
-| 文档版本 | v2.0（2026-12-21，0.1.0 收敛补强：英文 UI、托盘实时 CPU 图标、自动像素比对、启动/UI tick 探针、发布脚本与 ADR-0008 评估；验证与缺口见 `docs/wintask-0.1.0-verification.md`） |
+| 文档版本 | v2.1（2026-12-21，AwAUI 0.3.0 正式版与真实进程图标；验证与缺口见 `docs/wintask-0.1.0-verification.md`） |
 | 产品 | WinTask（开发期统一名称；对外公开品牌待商业化前再评估） |
 | 技术基线 | C# 15 / .NET 11 NativeAOT、AwAUI + Shadcn、自研 ProcessTable、单 `WinTask.exe`、默认标准权限 + UAC Helper、无常驻服务/驱动、MIT |
 | 平台 | Windows 10 22H2 x64（19045）最低；Windows 11 23H2+ 主力；ARM64 后续 |
@@ -41,7 +41,7 @@
 
 | ID | 功能/任务 | 优先级 | 验收标准 | 依赖 | 状态 |
 |---|---|---|---|---|---|
-| 0.1-000 | Phase 0 工程脚手架、依赖锁定与 CI 基线 | P0 | `WinTask.slnx` + Domain/Engine/Windows/Storage/UI/Desktop/测试项目骨架；`Directory.Build.props/targets`、`Directory.Packages.props`、`global.json`（SDK 11.0.101；`test.runner=Microsoft.Testing.Platform`）、`packages.lock.json`；AwAUI 使用最新可用版本并锁定（当前 **0.3.0-preview.2** 预览版，ADR-0007；Phase 0 验证时为 0.3.0-preview.1，ADR-0005）；测试栈 TUnit 1.95.9（Microsoft.Testing.Platform，ADR-0006）；CI workflow（format/分析器/build/test/漏洞与许可/AOT 分析）；首条最小 AOT 冒烟通过。验证记录见 `docs/wintask-phase0-verification.md` | - | 完成 |
+| 0.1-000 | Phase 0 工程脚手架、依赖锁定与 CI 基线 | P0 | `WinTask.slnx` + Domain/Engine/Windows/Storage/UI/Desktop/测试项目骨架；`Directory.Build.props/targets`、`Directory.Packages.props`、`global.json`（SDK 11.0.101；`test.runner=Microsoft.Testing.Platform`）、`packages.lock.json`；AwAUI 使用最新可用版本并锁定（当前 **0.3.0** 正式版，ADR-0009；此前预览版见 ADR-0007/0005）；测试栈 TUnit 1.95.9（Microsoft.Testing.Platform，ADR-0006）；CI workflow（format/分析器/build/test/漏洞与许可/AOT 分析）；首条最小 AOT 冒烟通过。验证记录见 `docs/wintask-phase0-verification.md` | - | 完成 |
 | 0.1-001 | NativeAOT 单文件壳 + 组合根 + 单实例 | P0 | 单 `WinTask.exe` 可启动；二次启动唤醒已有窗口；冷启动≤400 ms、热启动≤150 ms；`WindowOptions` 配置窗口；组合根封装 AwAUI 初始化 | 0.1-000 | 完成 |
 | 0.1-002 | 现代壳层 + AwAUI + Shadcn 设计系统/主题/DPI/Mica | P0 | 默认无常驻菜单栏（标题栏整合品牌 + 命令入口 + 主题/设置/应用菜单 + 系统窗口按钮）；六页签（后四占位标注 0.2.0/0.3.0）+ 底部状态栏；经典菜单栏开关；浅/深/高对比/跟随系统；强调色；Win11 Mica、Win10 纯色回退；200% DPI 无错位；中文/英文；行高 32/紧凑 28 可切；W-Pulse 图标（窗口/任务栏/Alt-Tab/托盘/安装器/关于） | 0.1-001 | 进行中（英文 UI 已实现：中/英切换 + 685 条翻译表 + 自动英文扫描；200% DPI 实机待验证；离屏 200% 截图已产出） |
 | 0.1-003 | 领域模型：`ProcessKey`/`MetricValue`/`MetricStatus`/`Snapshot`/`SourceHealth` | P0 | 单测覆盖身份、状态、时间、缺失语义；全链路无 PID-only 关键路径 | - | 完成 |
@@ -53,7 +53,7 @@
 | 0.1-009 | 性能页：7 类资源 + 概览/详情 + 硬件/电池入口 | P0 | 左侧资源列表（CPU/内存/磁盘/网络/GPU 每卡含核显/电池如有/NPU 检测到时；每项迷你图 + 副标题）；概览/详情二级视图；全部图表 60 fps/省电模式；数值与标准 API 对照；缺测 N/A；不阻塞 UI；硬件/电池详情非模态 Sheet；右键复制/图形更改 | 0.1-004/005/007 | 完成 |
 | 0.1-010 | 硬件详情与电池（CPU/内存/磁盘/网络/GPU/电池/系统） | P0 | 见 1.2 验收表；标准权限可读项直接读取，需管理员/设备不支持时显示 — 与原因，不自动提权；后台采集；无驱动/服务；缺失 N/A | 0.1-004/007 | 完成 |
 | 0.1-011 | 进程页：三视图、搜索、排序、默认 8 列、热图、详情 Sheet、核心列宽调整 | P0 | 全宽表格 + 顶部 Segmented；默认列：名称/状态/CPU/内存/磁盘/网络/GPU/电源使用情况（估算）；列头系统汇总；名称列冻结；核心列宽拖动/双击复位/键盘调整（0.1.0）与列显示/隐藏/重置；双击/右键/Enter 打开 448 px 非模态详情 Sheet；1000 行 60 fps；排序≤100 ms；选中/键盘≤16 ms | 0.1-006/007 | 完成 |
-| 0.1-012 | 自研 ProcessTable 混合渲染 + 虚拟化 + UIA/键盘 | P0 | 可见行约 20–30；行高默认 32/紧凑 28；UIA 读行/列/值；Ctrl/Shift 选择；悬停冻结顺序；列宽/列顺序模型可扩展；Headless 断言与黄金截图通过 | 0.1-011 | 完成（Headless 断言通过；23 张黄金截图见 `docs/screenshots/`，自动像素比对待接入） |
+| 0.1-012 | 自研 ProcessTable 混合渲染 + 虚拟化 + UIA/键盘 | P0 | 可见行约 20–30；行高默认 32/紧凑 28；UIA 读行/列/值；Ctrl/Shift 选择；悬停冻结顺序；列宽/列顺序模型可扩展；Headless 断言与黄金截图通过 | 0.1-011 | 完成（Headless 断言通过；23 张黄金截图见 `docs/screenshots/`，`--check` 自动像素比对通过；进程表/详情显示真实应用图标，异步有界缓存、无图标回退字形） |
 | 0.1-013 | 多选 + 批量动作（结束/优先级/效率/暂停恢复） | P0 | Ctrl/Shift/Ctrl+A；批量动作去重、按 `ProcessKey` 保留；确认/反馈；关键进程保护 | 0.1-011 | 完成 |
 | 0.1-014 | 单进程动作：结束/树/优先级/效率/暂停恢复/切换到窗口/打开位置/复制/运行新任务/重启资源管理器 | P0 | 进程身份校验；权限不足提示；结构化错误；Realtime 需确认；窗口无可见窗口时置灰说明；OpenLocation/Copy 安全约束；结果反馈 | 0.1-013 | 完成 |
 | 0.1-015 | 指标口径与旧 TM `CPU Utility` 对照列 | P0 | 按 `docs/wintask-metrics-spec.md`：标准 CPU%/旧 TM 近似对照（ΔCycleTime ÷ (ΔWall × N × 基准频率) × 100，标注估算/可超 100%）；内存/磁盘/网络/GPU/电源估算/GPU 温度口径；tooltip 解释公式/来源/时间；单位/N/A 排序符合规范 | 0.1-004 | 完成 |
@@ -62,7 +62,7 @@
 | 0.1-018 | 托盘/全局热键/启动与后台/快捷键 | P0 | 关窗默认退出；托盘/热键/登录启动可选；托盘图标、悬停卡片、右键快捷面板/菜单、从托盘打开行为、后台 5 s；`Ctrl+Alt+Esc`；暂停刷新；快捷键：Ctrl+K/Ctrl+1..6/Ctrl+Tab/Ctrl+F/Ctrl+A/Ctrl+C/Delete/Alt+E/Enter/F5/Space/Ctrl+,/Ctrl+//Alt+FOVH/Esc 按 UI/UX 规范 | 0.1-002 | 进行中（悬停提示实时 CPU/内存/进程摘要与动态 CPU 环形图标已实现；自定义悬停卡片受 AwAUI `TrayIcon` 无悬停事件/自定义弹窗接口限制未实现；其余已接线） |
 | 0.1-019 | 设置 7 分类与持久化 | P0 | 外观（主题/密度/强调色/状态栏/经典菜单栏/减少动效）、启动与后台、组件（托盘/阈值；桌面与任务栏监控标注 0.2.0+ 预览）、刷新、权限、语言、关于；原子写/版本迁移/损坏回退；即时生效；默认零遥测 | 0.1-002 | 完成 |
 | 0.1-020 | 本地日志/自监控/性能计量器 | P0 | 脱敏；本地环形；自监控显示自身 CPU/内存/句柄；预算计量可导出；诊断信息复制不含用户名/路径/命令行/网络地址 | 0.1-005 | 完成 |
-| 0.1-021 | 性能门禁/测试/Headless/黄金图/AOT 冒烟 | P0 | G-01～G-08 全通过；覆盖 1600/1280/1024/960/860/720 窗口与紧凑高度；记录候选构建与原始数据 | 全部 | 进行中（90 项测试、Headless/AOT 冒烟、23 张黄金截图与 `--check` 像素比对、`--check-english`、启动探针已产出；热启动 P95 81–96 ms 通过；空闲工作集 120–125 MB、跳转 P95 55–71 ms、UI tick P95 11–17 ms 未达 G-01，按 ADR-0008 待决策） |
+| 0.1-021 | 性能门禁/测试/Headless/黄金图/AOT 冒烟 | P0 | G-01～G-08 全通过；覆盖 1600/1280/1024/960/860/720 窗口与紧凑高度；记录候选构建与原始数据 | 全部 | 进行中（93 项测试、Headless/AOT 冒烟、23 张黄金截图与 `--check` 像素比对、`--check-english`、启动探针已产出；热启动 P95 81–96 ms 通过；空闲工作集 120–125 MB、跳转 P95 55–71 ms、UI tick P95 11–17 ms 未达 G-01，按 ADR-0008 待决策） |
 | 0.1-022 | EV 签名/便携与 NSIS 打包/版本/发布说明/校验和/SBOM | P0 | 单 `WinTask.exe` 签名有效；便携 ZIP 与 NSIS 安装包；SHA-256 公布；发布说明完整；干净 VM 安装/运行/卸载 | 0.1-021 | 进行中（便携 ZIP、CycloneDX 1.5 SBOM、THIRD-PARTY-NOTICES、SHA256SUMS 与 NSIS 脚本已产出；本机无 makensis 未编译安装包，EV 证书、签名与干净 VM 安装待外部资源） |
 | 0.1-023 | 命令面板（Ctrl+K）、应用菜单与经典菜单栏 | P0 | 命令面板可搜索/执行页面、操作、性能资源、设置与进程；↑/↓/Enter/Esc；`⋯` 应用菜单覆盖页面/视图/刷新/主题/列/设置/快捷键/诊断日志/关于/退出；经典菜单栏可开关；Alt+F/O/V/H；键盘可达 | 0.1-002 | 完成 |
 | 0.1-024 | 右键菜单矩阵（进程/分组/列头/性能图表） | P0 | 按 `docs/wintask-context-menu-spec.md`：详情、切换到窗口（无窗口置灰原因）、结束任务、结束进程树、重启资源管理器、暂停/恢复、效率模式、设置优先级、诊断与高级（规划项置灰并标版本）、复制、打开文件位置；列头排序/列显示/重置列宽/恢复默认列；图表图形更改/显示内核时间（0.2 禁用）/复制当前值/60 秒数据/打开资源监视器；键盘可达 | 0.1-011/014 | 完成 |
@@ -276,7 +276,7 @@
 - 历史 0.3.0 默认 7 天，可配扩展至 30 天/2 GB；超过 7 天的保留数据按分钟聚合；单 WAL SQLite，接口预留分区；
 - 0.2.0 服务/启动项/连接/文件占用/完整列与窗口操作/Sheet 与侧栏拖拽；0.3.0 历史/Why Slow/WCT/基础规则/CLI/高级诊断；
 - 0.1.0 性能指标全部硬门禁；不达标带数据由用户确认后移版本；
-- `AwAUI` 按 `AGENTS.md` §4 使用最新可用版本，当前锁定 **0.3.0-preview.2** 预览版（ADR-0007；风险与复验见 ADR-0007 与 `docs/wintask-phase0-verification.md`，0.1.0 发布前评估 0.3 稳定版）；测试栈为 **TUnit 1.95.9 + Microsoft.Testing.Platform**（ADR-0006）；CLI 为可选开发/CI 便利层，不是构建硬依赖。
+- `AwAUI` 按 `AGENTS.md` §4 使用最新可用版本，当前锁定 **0.3.0** 正式版（ADR-0009；复验见 ADR-0009 与 `docs/wintask-0.1.0-verification.md`）；测试栈为 **TUnit 1.95.9 + Microsoft.Testing.Platform**（ADR-0006）；CLI 为可选开发/CI 便利层，不是构建硬依赖。
 
 **未决/后续（不阻塞 0.1.0 文档开工）：**
 - 对外公开品牌与商标/域名/商店清关（商业化前再评估）；GitHub `owner/name` 仍为占位，发布前需替换；
