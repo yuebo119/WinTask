@@ -412,12 +412,7 @@ public sealed class ProcessTable : Component
             case ProcessColumnKey.Gpu:
                 return NumericCell(MetricFormatter.FormatPercent(row.GpuPercent), HeatMap.Classify(ProcessColumnKey.Gpu, row.GpuPercent), row.GpuPercent, row.GpuEngine is null ? "GPU 利用率" : "GPU 最忙引擎：" + row.GpuEngine);
             case ProcessColumnKey.Power:
-                return new Div
-                {
-                    Class = "wt-pt-cell num power-cell",
-                    Role = Role.Cell,
-                    Children = [UiKit.PowerBars(row.Power, MetricFormatter.FormatPowerLevel(row.Power))],
-                };
+                return PowerCell(row.Power, MetricFormatter.FormatPowerLevel(row.Power));
             default:
                 return new Div { Class = "wt-pt-cell", Role = Role.Cell };
         }
@@ -434,11 +429,24 @@ public sealed class ProcessTable : Component
             "无响应" => "wt-st hang",
             _ => "wt-st run",
         };
-        return new Div
+        return new Span(display) { Class = cls, Role = Role.Cell };
+    }
+
+    private static Node PowerCell(ProcessPowerLevel? power, string label)
+    {
+        string cls = power switch
         {
-            Class = "wt-pt-cell",
+            ProcessPowerLevel.VeryLow => "p0",
+            ProcessPowerLevel.Low => "p1",
+            ProcessPowerLevel.Medium => "p2",
+            ProcessPowerLevel.High => "p3",
+            ProcessPowerLevel.VeryHigh => "p4",
+            _ => "pna",
+        };
+        return new Span(string.IsNullOrEmpty(label) ? MetricFormatter.NotAvailable : label)
+        {
+            Class = "wt-power " + cls,
             Role = Role.Cell,
-            Children = [new Span(display) { Class = cls }],
         };
     }
 
@@ -514,14 +522,9 @@ public sealed class ProcessTable : Component
         _ = tooltip;
         bool none = value is null || value.Value <= 0;
         string cls = none
-            ? (value is null ? "wt-heat na" : "wt-heat zero")
-            : "wt-heat " + HeatClass(level) + (value < 0 ? " na" : string.Empty);
-        return new Div
-        {
-            Class = "wt-pt-cell num",
-            Role = Role.Cell,
-            Children = [new Text(text) { Class = cls }],
-        };
+            ? (value is null ? "wt-heat wt-pt-num na" : "wt-heat wt-pt-num zero")
+            : "wt-heat wt-pt-num " + HeatClass(level);
+        return new Span(text) { Class = cls, Role = Role.Cell };
     }
 
     private static string HeatClass(HeatLevel level) => level switch
