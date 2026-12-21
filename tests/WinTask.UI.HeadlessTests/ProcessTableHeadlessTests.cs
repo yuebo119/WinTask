@@ -127,7 +127,8 @@ public sealed class ProcessTableHeadlessTests
         var host = new UiHost(table);
 
         string text = host.Root.RootElement.TextContent;
-        await Assert.That(text).Contains("个进程").WithComparison(StringComparison.Ordinal);
+        await Assert.That(text).Contains("ZZCode(100)").WithComparison(StringComparison.Ordinal);
+        await Assert.That(text).Contains("运行中").WithComparison(StringComparison.Ordinal);
         List<Element> items = host.FindAll(e => e.GetAttribute("part") == "item");
         await Assert.That(items.Count).IsBetween(1, 60);
     }
@@ -302,6 +303,8 @@ public sealed class ProcessTableHeadlessTests
         using SnapshotLease lease = store.AcquireLatest()!;
         _ = lease;
         var model = new AppModel(runtime, new AppSettings()) { AutoSave = false };
+        await Assert.That(model.VisibleColumns().Count).IsEqualTo(8);
+        await Assert.That(model.VisibleColumns()).DoesNotContain(ProcessColumnKey.CpuUtility);
         model.RefreshFromSnapshot(force: true);
         ProcessViewRow[] viewRows = ProcessViewLogic.BuildView(model.Snapshot.Peek().Rows, null, ProcessSort.Default, ProcessViewMode.List);
 
@@ -364,21 +367,21 @@ public sealed class ProcessTableHeadlessTests
         model.SetCpuChartMode(CpuChartMode.Logical);
         host.RunFrames();
         string logical = host.Root.RootElement.TextContent;
-        await Assert.That(logical).Contains("逻辑处理器利用率（120 秒）").WithComparison(StringComparison.Ordinal);
+        await Assert.That(logical).Contains("4 个 · 120 秒窗口").WithComparison(StringComparison.Ordinal);
         await Assert.That(logical).Contains("CPU 0").WithComparison(StringComparison.Ordinal);
         await Assert.That(logical).Contains("CPU 3").WithComparison(StringComparison.Ordinal);
 
         model.SetCpuChartMode(CpuChartMode.Numa);
         host.RunFrames();
         string numa = host.Root.RootElement.TextContent;
-        await Assert.That(numa).Contains("NUMA 节点利用率").WithComparison(StringComparison.Ordinal);
         await Assert.That(numa).Contains("NUMA 节点 0").WithComparison(StringComparison.Ordinal);
+        await Assert.That(numa).Contains("处理器利用率聚合").WithComparison(StringComparison.Ordinal);
 
         model.SetCpuChartMode(CpuChartMode.Overall);
         model.SelectResource(1);
         host.RunFrames();
         string memory = host.Root.RootElement.TextContent;
-        await Assert.That(memory).Contains("内存使用量 %（120 秒）").WithComparison(StringComparison.Ordinal);
+        await Assert.That(memory).Contains("内存组合").WithComparison(StringComparison.Ordinal);
         await Assert.That(memory).Contains("使用中").WithComparison(StringComparison.Ordinal);
         await Assert.That(memory).Contains("已压缩").WithComparison(StringComparison.Ordinal);
         await Assert.That(memory).Contains("硬件保留").WithComparison(StringComparison.Ordinal);

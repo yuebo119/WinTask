@@ -48,6 +48,7 @@ public sealed class DesktopBootstrap
     {
         Model = model;
         model.SettingsChanged = settings => SettingsChanged?.Invoke(settings);
+        _ = model.EnsureHardwareAsync(forceRefresh: true);
         model.RestartElevatedAsync = async () =>
         {
             string exePath = Environment.ProcessPath ?? string.Empty;
