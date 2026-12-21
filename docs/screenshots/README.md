@@ -9,6 +9,13 @@
   dotnet run --project tests/WinTask.GoldenShots -c Release -- docs/screenshots
   ```
 
+- 自动像素比对（与基线逐像素比较，默认 0 容差；可指定 `--max-diff-pixels N` 容忍轻微抗锯齿差异）：
+
+  ```powershell
+  dotnet run --project tests/WinTask.GoldenShots -c Release -- --check docs/screenshots
+  ```
+
+  比对失败时返回非零退出码并输出差异图片名与不同像素数量；基线由 Win10 22H2（19045）本机真实 `DefaultTextEngine` 生成，跨操作系统/字体版本运行前需先在目标机器重建基线或在 CI 中固定字体环境。
 - 覆盖范围：
   - 进程页：浅色 / 深色 / 高对比度 / 200% DPI（`processes-200pct-1240x800.png`，2480×1600）/ 960×600 / 1024×768 / 1280×800 / 1600×900 / 列表视图中文长文本 / 树形视图；
   - 详情 Sheet、硬件详情 Sheet、设置（外观 / 组件）、命令面板；

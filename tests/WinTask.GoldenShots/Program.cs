@@ -26,7 +26,32 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
-        string outDir = args.Length > 0 ? args[0] : Path.Combine("docs", "screenshots");
+        bool checkMode = args.Length > 0 && string.Equals(args[0], "--check", StringComparison.Ordinal);
+        string outDir;
+        string? baselineDir = null;
+        int maxDiffPixels = 0;
+        if (checkMode)
+        {
+            baselineDir = args.Length > 1 && !args[1].StartsWith("--", StringComparison.Ordinal)
+                ? args[1]
+                : Path.Combine("docs", "screenshots");
+            for (int i = 1; i + 1 < args.Length; i++)
+            {
+                if (string.Equals(args[i], "--max-diff-pixels", StringComparison.Ordinal)
+                    && int.TryParse(args[i + 1], System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out int parsed)
+                    && parsed >= 0)
+                {
+                    maxDiffPixels = parsed;
+                }
+            }
+
+            outDir = Path.Combine(Path.GetTempPath(), "wintask-golden-check-" + Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        }
+        else
+        {
+            outDir = args.Length > 0 ? args[0] : Path.Combine("docs", "screenshots");
+        }
+
         Directory.CreateDirectory(outDir);
         ShadcnTheme.Register();
 
@@ -106,8 +131,105 @@ internal static class Program
         Shot(outDir, textEngine, runtime, "settings-components-1240x800.png", setup: model => model.OpenSettings("components"));
         Shot(outDir, textEngine, runtime, "palette-1240x800.png", setup: model => model.OpenPalette());
 
+        if (checkMode)
+        {
+            return CompareGolden(outDir, baselineDir!, maxDiffPixels);
+        }
+
         Console.WriteLine($"Golden screenshots written to {Path.GetFullPath(outDir)}");
         return 0;
+    }
+
+    private static int CompareGolden(string generatedDir, string baselineDir, int maxDiffPixels)
+    {
+        if (!Directory.Exists(baselineDir))
+        {
+            Console.Error.WriteLine("Golden baseline directory not found: " + Path.GetFullPath(baselineDir));
+            return 2;
+        }
+
+        string[] files = Directory.GetFiles(baselineDir, "*.png");
+        Array.Sort(files, StringComparer.Ordinal);
+        int failed = 0;
+        foreach (string baselinePath in files)
+        {
+            string name = Path.GetFileName(baselinePath);
+            string generatedPath = Path.Combine(generatedDir, name);
+            if (!File.Exists(generatedPath))
+            {
+                Console.Error.WriteLine("MISSING generated image: " + name);
+                failed++;
+                continue;
+            }
+
+            (bool ok, string message) = ComparePng(baselinePath, generatedPath, maxDiffPixels);
+            if (!ok)
+            {
+                Console.Error.WriteLine("DIFF " + name + ": " + message);
+                failed++;
+            }
+        }
+
+        if (failed > 0)
+        {
+            Console.Error.WriteLine(string.Create(
+                System.Globalization.CultureInfo.InvariantCulture,
+                $"Golden check failed: {failed}/{files.Length} images differ (tolerance {maxDiffPixels} px)"));
+            return 1;
+        }
+
+        Console.WriteLine(string.Create(
+            System.Globalization.CultureInfo.InvariantCulture,
+            $"Golden check passed: {files.Length} images match {Path.GetFullPath(baselineDir)} (tolerance {maxDiffPixels} px)"));
+        return 0;
+    }
+
+    private static (bool Ok, string Message) ComparePng(string expectedPath, string actualPath, int maxDiffPixels)
+    {
+        using Bitmap expected = PngCodec.Load(expectedPath);
+        using Bitmap actual = PngCodec.Load(actualPath);
+        if (expected.Width != actual.Width || expected.Height != actual.Height)
+        {
+            return (false, string.Create(
+                System.Globalization.CultureInfo.InvariantCulture,
+                $"size {expected.Width}x{expected.Height} vs {actual.Width}x{actual.Height}"));
+        }
+
+        int width = expected.Width;
+        int height = expected.Height;
+        byte[] expectedRow = new byte[width * 4];
+        byte[] actualRow = new byte[width * 4];
+        long diffPixels = 0;
+        int maxDelta = 0;
+        for (int y = 0; y < height; y++)
+        {
+            System.Runtime.InteropServices.Marshal.Copy(expected.Address + y * expected.RowBytes, expectedRow, 0, expectedRow.Length);
+            System.Runtime.InteropServices.Marshal.Copy(actual.Address + y * actual.RowBytes, actualRow, 0, actualRow.Length);
+            for (int x = 0; x < width; x++)
+            {
+                int index = x * 4;
+                int delta = Math.Max(
+                    Math.Max(Math.Abs(expectedRow[index] - actualRow[index]), Math.Abs(expectedRow[index + 1] - actualRow[index + 1])),
+                    Math.Max(Math.Abs(expectedRow[index + 2] - actualRow[index + 2]), Math.Abs(expectedRow[index + 3] - actualRow[index + 3])));
+                if (delta > 0)
+                {
+                    diffPixels++;
+                    if (delta > maxDelta)
+                    {
+                        maxDelta = delta;
+                    }
+                }
+            }
+        }
+
+        if (diffPixels > maxDiffPixels)
+        {
+            return (false, string.Create(
+                System.Globalization.CultureInfo.InvariantCulture,
+                $"{diffPixels} differing pixels (max channel delta {maxDelta})"));
+        }
+
+        return (true, string.Empty);
     }
 
     private static void Shot(
@@ -219,7 +341,7 @@ internal static class Program
             var rect = new PixelRect(0, 0, pixelSize.Width, pixelSize.Height);
             byte[] pixels = new byte[pixelSize.Width * pixelSize.Height * 4];
             target.ReadPixels(rect, pixels, PixelFormat.Rgba8888);
-            Bitmap bitmap = Bitmap.FromRgbaUnpremultiplied(pixels, pixelSize, PixelFormat.Rgba8888);
+            using Bitmap bitmap = Bitmap.FromRgbaUnpremultiplied(pixels, pixelSize, PixelFormat.Rgba8888);
             PngCodec.Save(bitmap, path);
         }
     }
