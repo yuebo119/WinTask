@@ -6,7 +6,7 @@ namespace WinTask.UI;
 /// <summary>Builds the tray hover tooltip text from the latest system metrics.</summary>
 public static class TrayStatusText
 {
-    public static string Build(bool showCpu, bool showSummary, SystemMetrics system, int processCount)
+    public static string Build(bool showCpu, bool showSummary, SystemMetrics system, int processCount, LanguagePreference language = LanguagePreference.SimplifiedChinese)
     {
         if (!showCpu && !showSummary)
         {
@@ -22,8 +22,8 @@ public static class TrayStatusText
 
         if (showSummary)
         {
-            text += " · 内存 " + MetricFormatter.FormatPercent(system.Memory.UsedPercent)
-                + " · 进程 " + processCount.ToString(CultureInfo.InvariantCulture);
+            text += Loc.TranslateFor(language, " · 内存 ") + MetricFormatter.FormatPercent(system.Memory.UsedPercent)
+                + Loc.TranslateFor(language, " · 进程 ") + processCount.ToString(CultureInfo.InvariantCulture);
         }
 
         return text;

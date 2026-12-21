@@ -41,6 +41,12 @@ public sealed class PerformancePage : Component
 
     protected override Node Build()
     {
+        Loc.Use(Model?.Settings.Language.Preference ?? LanguagePreference.SimplifiedChinese);
+        return Loc.Apply(BuildCore());
+    }
+
+    private Node BuildCore()
+    {
         AppModel? model = Model;
         if (model is null)
         {
@@ -435,7 +441,7 @@ public sealed class PerformancePage : Component
 
     private static string BuildCpuSubtitle(SnapshotView snapshot, HardwareOverview hardware)
     {
-        string name = string.IsNullOrWhiteSpace(hardware.Cpu.Name) ? "处理器" : hardware.Cpu.Name;
+        string name = string.IsNullOrWhiteSpace(hardware.Cpu.Name) ? Loc.T("处理器") : hardware.Cpu.Name;
         double? freq = hardware.Cpu.BaseFrequencyMhz ?? snapshot.System.Cpu.BaseFrequencyMhz.Value;
         string freqText = freq is { } mhz ? " @ " + MetricFormatter.FormatFrequencyMhz(mhz) : string.Empty;
         int physical = snapshot.System.Cpu.PhysicalCoreCount;
@@ -567,7 +573,7 @@ public sealed class PerformancePage : Component
         {
             string[] axis = BuildAxisLabels(resource.ChartMax, resource.Kind == PerformanceResourceKind.Network);
             children.Add(BuildChartPlot(resource.SeriesA, resource.Kind == PerformanceResourceKind.Network ? resource.SeriesB : null,
-                resource.ChartMax, color, colorB, window, resource.Title + " " + window.ToString(CultureInfo.InvariantCulture) + " 秒图表", axis));
+                resource.ChartMax, color, colorB, window, Loc.ChartAria(resource.Title, window), axis));
 
             switch (resource.Kind)
             {
@@ -1309,10 +1315,10 @@ public sealed class PerformancePage : Component
 
     private static string BuildRawSeriesTsv(string title, IReadOnlyList<double?> seriesA, IReadOnlyList<double?> seriesB, string? seriesBLabel)
     {
-        var builder = new StringBuilder("秒\t" + title);
+        var builder = new StringBuilder(Loc.T("秒\t") + Loc.T(title));
         if (seriesB.Count > 0)
         {
-            builder.Append('\t').Append(string.IsNullOrEmpty(seriesBLabel) ? "系列2" : seriesBLabel);
+            builder.Append('\t').Append(Loc.T(string.IsNullOrEmpty(seriesBLabel) ? "系列2" : seriesBLabel));
         }
 
         builder.AppendLine();
@@ -1333,10 +1339,10 @@ public sealed class PerformancePage : Component
 
     private static string BuildSeriesTsv(PerformanceResource resource)
     {
-        var builder = new StringBuilder("秒\t" + resource.Title);
+        var builder = new StringBuilder(Loc.T("秒\t") + Loc.T(resource.Title));
         if (resource.SeriesB.Count > 0)
         {
-            builder.Append('\t').Append(resource.SeriesBLabel ?? "发送");
+            builder.Append('\t').Append(Loc.T(resource.SeriesBLabel ?? "发送"));
         }
 
         builder.AppendLine();

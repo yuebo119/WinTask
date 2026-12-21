@@ -1101,7 +1101,7 @@ public sealed class AppModel
         UiState ui = Ui.Peek();
         ProcessRow[] rows = Snapshot.Peek().Rows;
         var builder = new StringBuilder();
-        builder.AppendLine("名称\t状态\tCPU\t内存\t磁盘\t网络\tGPU\t电源");
+        builder.AppendLine(Loc.T("名称\t状态\tCPU\t内存\t磁盘\t网络\tGPU\t电源"));
         int copied = 0;
         for (int i = 0; i < rows.Length; i++)
         {
@@ -1112,13 +1112,13 @@ public sealed class AppModel
             }
 
             builder.Append(row.Name).Append('\t')
-                .Append(row.Status).Append('\t')
+                .Append(Loc.T(row.Status)).Append('\t')
                 .Append(MetricFormatter.FormatPercent(row.CpuPercent)).Append('\t')
                 .Append(MetricFormatter.FormatProcessMemory(row.MemoryBytes)).Append('\t')
                 .Append(MetricFormatter.FormatBytesPerSecond(row.DiskBytesPerSecond)).Append('\t')
                 .Append(MetricFormatter.FormatNetworkRate(row.NetworkMbps)).Append('\t')
                 .Append(MetricFormatter.FormatPercent(row.GpuPercent)).Append('\t')
-                .AppendLine(MetricFormatter.FormatPowerLevel(row.Power));
+                .AppendLine(Loc.T(MetricFormatter.FormatPowerLevel(row.Power)));
             copied++;
         }
 

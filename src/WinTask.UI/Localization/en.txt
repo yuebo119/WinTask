@@ -1,0 +1,737 @@
+ · {usedSlots} / {(hardware.Memory.TotalSlots ?? usedSlots)} 插槽 ||  · {0} / {1} slots
+ · 专用  ||  · Dedicated 
+ · 健康  ||  · Health 
+ · 共享  ||  · Shared 
+ · 内存  ||  · Memory 
+ · 卷  ||  · Volume 
+ · 响应  ||  · Response 
+ · 已选 {ui.Selected.Count} ||  · {0} selected
+ · 序列号  ||  · Serial 
+ · 放电功率  ||  · Discharge power 
+ · 进程  ||  · Processes 
+ · 预计剩余  ||  · Remaining 
+ · 驱动  ||  · Driver 
+ 不可用 || Unavailable
+ 分钟 || min
+ 小时 || h
+ 开放 || Open
+ 开放） ||  open)
+ 未保存的数据可能丢失。 || Unsaved data may be lost.
+ 正常 || Normal
+ 物理内存 || Physical memory
+ 秒 || s
+ 秒图表 || s chart
+ 秒窗口 || s window
+ 秒） || s)
+ 逻辑处理器 || Logical processors
+ 降级 || Degraded
+% 利用率 || % utilization
+0.1.0 正式构建只启用进程与性能页；占位页不显示假数据、不提供禁用按钮，可键盘访问并可被屏幕阅读器读出。 || WinTask 0.1.0 enables only the Processes and Performance pages. Placeholder pages show no fake data and no disabled buttons, and remain keyboard-accessible and screen-reader readable.
+0.2.0 开放 || Available in 0.2.0
+0.2.0/0.3.0 开放 || Available in 0.2.0/0.3.0
+0.3.0 开放 || Available in 0.3.0
+1 秒 || 1 s
+10 秒 || 10 s
+120 秒 || 120 s
+2 秒 || 2 s
+300 秒 || 300 s
+5 秒 || 5 s
+60 秒 || 60 s
+Build / 版本 || Build / Version
+CPU Utility（旧 TM 对照，近似估算） || CPU Utility (legacy TM reference, approximate)
+CPU 使用率 || CPU usage
+CPU 图形模式 || CPU chart mode
+CPU 图形： || CPU graph:
+CPU 温度不可用：0.1.0 不启用内核传感器或驱动，不伪造温度读数。 || CPU temperature unavailable: WinTask 0.1.0 uses no kernel sensor or driver and does not fabricate temperature readings.
+Ctrl / Shift + 点击 || Ctrl / Shift + Click
+Ctrl+Alt+Esc（全局） || Ctrl+Alt+Esc (global)
+ETW 按 PID · 当前不可用 || ETW per PID · currently unavailable
+ETW 按 PID 归属 || Attributed per PID via ETW
+ETW 每进程网络收发速率合计 || ETW per-process send/receive rate total
+Esc 取消选择 · Enter 查看详情 || Esc to clear selection · Enter to view details
+GPU · 最忙引擎 || GPU · Busiest engine
+GPU 信息 || GPU information
+GPU 利用率 || GPU utilization
+GPU 引擎与内存 || GPU engines and memory
+GPU 最忙引擎： || GPU busiest engine:
+L1 / L2 / L3 缓存 || L1 / L2 / L3 cache
+L1 缓存 || L1 cache
+L2 缓存 || L2 cache
+L3 缓存 || L3 cache
+NT 快照 || NT snapshot
+NUMA 节点 || NUMA node
+NUMA 节点  || NUMA node 
+NUMA 节点利用率 || NUMA node utilization
+P 核 / E 核 || P-cores / E-cores
+PID {parentPid}（已退出） || PID {0} (exited)
+Private Working Set（私有工作集） || Private Working Set
+Rank / 位宽 || Rank / Width
+SMART 属性表 || SMART attribute table
+SMBIOS 内存插槽 || SMBIOS memory slots
+UAC Helper：同 exe 子模式 `--elevated-helper`，命名管道 PIPE_REJECT_REMOTE_CLIENTS + 显式 ACL，校验 PID/映像路径/签名/用户 SID/会话/完整性/一次性 nonce；单命令、10 秒超时、执行后退出。 || UAC Helper: same exe sub-mode `--elevated-helper`; named pipe with PIPE_REJECT_REMOTE_CLIENTS + explicit ACL; validates PID/image path/signature/user SID/session/integrity/one-time nonce; single command, 10 s timeout, exits after execution.
+WinTask 不安装常驻特权服务或驱动；需要管理员权限的操作按次通过 UAC Helper 执行，执行后立即退出。 || WinTask installs no resident privileged service or driver; operations requiring administrator rights are executed on demand through the UAC Helper, which exits immediately after execution.
+WinTask 图标 || WinTask icon
+Windows NPU 性能计数器（能力探测） || Windows NPU performance counters (capability probe)
+{(int)span.TotalDays} 天 {span.Hours} 小时 {span.Minutes} 分 || {0}d {1}h {2}m
+{cores.Count} 个 · {window} 秒窗口 || {0} cores · {1}s window
+{hours} 小时 {rest} 分 || {0}h {1}m
+{message}（{failures} 项失败） || {0} ({1} failed)
+{name}{freqText} · {physical} 核 {logical} 线程 || {0}{1} · {2} cores {3} threads
+{resources.Count} 项 || {0} items
+{rest} 分钟 || {0} min
+{row.Name} 分组，{viewRow.ChildCount} 个进程，CPU {MetricFormatter.FormatPercent(row.CpuPercent)}，内存 {MetricFormatter.FormatProcessMemory(row.MemoryBytes)} || {0} group, {1} processes, CPU {2}, memory {3}
+{row.Name}，PID {row.Pid}，{row.Status}，CPU {MetricFormatter.FormatPercent(row.CpuPercent)}，内存 {MetricFormatter.FormatProcessMemory(row.MemoryBytes)} || {0}, PID {1}, {2}, CPU {3}, memory {4}
+{snapshot.Rows.Length} 个进程 || {0} processes
+{ui.IntervalSeconds} 秒 || {0} s
+— 当前无 GPU 引擎计数器数据（需要 WDDM 2.0+ 驱动与 PDH GPU 计数器） || — No GPU engine counter data available (requires a WDDM 2.0+ driver and PDH GPU counters)
+— 当前设备未提供 SMART 属性 || — This device does not provide SMART attributes
+— 无法读取 SMBIOS 内存插槽信息 || — Unable to read SMBIOS memory slot information
+← → (Shift ±48) / Home 复位 || ← → (Shift ±48) / Home to reset
+■ 使用中  || ■ Used 
+■ 可用  || ■ Available 
+■ 已压缩  || ■ Compressed 
+■ 硬件保留  || ■ Hardware reserved 
+■ 读取 || ■ Read
+上下文菜单 || Context menu
+下一 / 上一标签页 || Next / previous tab
+不安全关机 / 介质错误 || Unsafe shutdowns / media errors
+专用 GPU 内存 || Dedicated GPU memory
+专用已用 || Dedicated used
+专用显存 || Dedicated VRAM
+严重阈值 || Critical threshold
+为硬件保留 || Reserved for hardware
+主板 || Motherboard
+主题 || Theme
+主题、密度与强调色即时生效；高对比度可手动开启或跟随系统。 || Theme, density and accent color apply immediately; high contrast can be enabled manually or follow the system.
+主题：浅色 || Theme: Light
+主题：深色 || Theme: Dark
+主题：跟随系统 || Theme: Follow system
+仅写入当前用户 HKCU Run 启动项，可随时关闭 || Writes only the current-user HKCU Run entry; can be disabled at any time
+仅包含版本、性能计数与设置摘要；已脱敏，不含命令行、用户名、路径或 URL 参数 || Contains only version, performance counters and settings summary; redacted, with no command lines, user names, paths or URL parameters
+仅手动触发 HTTPS 检查；清单 ECDSA P-256 + SHA-256 与安装包 Authenticode 验签；失败保留旧版 || Manual HTTPS check only; manifest ECDSA P-256 + SHA-256 and installer Authenticode verification; keeps the old version on failure
+从托盘打开时切到进程页 || Switch to Processes page when opened from tray
+从托盘菜单或点击托盘图标恢复窗口时切回进程页 || Switch back to the Processes page when restoring the window from the tray menu or tray icon
+以标准权限启动程序；不自动提权、不通过 shell 拼接命令 || Launch with standard privileges; no automatic elevation and no shell command concatenation
+以管理员身份重启 || Restart as administrator
+任务栏监控组件不在 0.1.0 范围 || Taskbar monitor component is out of scope for 0.1.0
+任务栏监控（0.2.0+ 规划预览） || Taskbar monitor (planned for 0.2.0+)
+优先级 || Priority
+会话 || Session
+会话累计发送 || Total sent
+会话累计接收 || Total received
+低 || Low
+低于正常 || Below normal
+使用中 || In use
+使用中 /  || In use / 
+使用中（放电） || In use (discharging)
+使用电池 || On battery
+保留在托盘 || Keep in tray
+保留最后一帧并标记为已暂停 || Keep the last frame and mark as paused
+偏高阈值 || Warning threshold
+健康度 || Health
+健康度 / 循环次数 || Health / cycle count
+健康状态 || Health status
+元数据解析失败 || Metadata resolution failed
+充电中 || Charging
+充电中（接通电源） || Charging (AC connected)
+全局热键 Ctrl+Alt+Esc || Global hotkey Ctrl+Alt+Esc
+全选当前视图进程行 || Select all process rows in the current view
+共  || Total 
+共享 GPU 内存 || Shared GPU memory
+共享已用 || Shared used
+共享显存 || Shared memory
+关于 || About
+关于 WinTask || About WinTask
+关闭 || Close
+关闭 Sheet / 菜单 / 清除搜索 || Close sheet / menu / clear search
+关闭主窗口时退出或保留在托盘（托盘需启用） || Exit or keep in tray when closing the main window (tray must be enabled)
+关闭到托盘 || Close to tray
+关闭按钮隐藏到托盘而不是退出（与“启动与后台 → 关闭窗口行为”同步） || Hide to tray instead of exiting when clicking Close (synced with Startup & background → Close behavior)
+关闭硬件详情 || Close hardware details
+关闭窗口行为 || Close behavior
+关闭设置 || Close settings
+关闭详情 || Close details
+关闭非必要过渡与动画 || Disable unnecessary transitions and animations
+内存 || Memory
+内存 · Private Working Set || Memory · Private Working Set
+内存:  || Memory: 
+内存使用 || Memory usage
+内存总量不可用 || Total memory unavailable
+内存组合 || Memory composition
+内存组合条 || Memory composition bar
+内核 || Kernel
+写入 || Write
+写入速度 || Write speed
+减少动效 || Reduce motion
+分析等待链（0.3.0） || Analyze wait chain (0.3.0)
+分组 || Group
+分组包含多个进程，请展开后选择具体进程 || Group contains multiple processes; expand it and select a specific process
+分页缓冲池 || Paged pool
+切换到 || Switch to
+切换到窗口 || Switch to window
+切换标签页 || Switch tab
+切换浅色 / 深色主题 || Toggle light / dark theme
+列 || Columns
+列显示… || Columns…
+列表 || List
+创建标识 || Creation ID
+创建转储文件（0.3.0） || Create dump file (0.3.0)
+利用率 || Utilization
+制造商 / 型号 || Manufacturer / Model
+刷新 || Refresh
+刷新间隔 || Refresh interval
+刷新间隔（1/2/5 秒） || Refresh interval (1/2/5 s)
+刷新间隔：1 秒 || Refresh interval: 1 s
+刷新间隔：2 秒 || Refresh interval: 2 s
+刷新间隔：5 秒 || Refresh interval: 5 s
+前台刷新间隔 || Foreground refresh interval
+前台采样节拍、图表时间窗口与暂停状态。 || Foreground sampling cadence, chart time window and pause state.
+剩余寿命 || Remaining life
+剩余时间 || Time remaining
+剩余电量 || Remaining charge
+剩余电量 ·  || Remaining charge · 
+化学成分 || Chemistry
+十六进制 || Hexadecimal
+十进制 || Decimal
+升序排序 || Sort ascending
+卷 || Volume
+厂商 || Vendor
+厂商 / 架构 || Vendor / Architecture
+历史 || History
+历史页将在 0.3.0 开放：SQLite WAL 本地历史（默认 7 天，可扩展 30 天）、KPI/趋势/Top 进程与本地诊断。 || History page opens in 0.3.0: local SQLite WAL history (7 days by default, up to 30 days), KPI/trends/top processes and local diagnostics.
+历史（0.3.0） || History (0.3.0)
+参数 || Arguments
+参数（可选，直接传给 CreateProcess，不经过 shell） || Arguments (optional, passed directly to CreateProcess, not through a shell)
+发布者 || Publisher
+发现新版本 {result.NewVersion} || New version available: {0}
+发送 || Send
+发送速率 || Send rate
+取消 || Cancel
+取消选择 || Clear selection
+受保护 || Protected
+受保护进程无法切换效率模式 || Protected process cannot switch efficiency mode
+受保护进程无法执行此操作 || Protected process cannot perform this action
+受保护进程无法结束 || Protected process cannot be ended
+句柄 || Handles
+句柄数 || Handle count
+可用 || Available
+可用备用空间 || Available spare
+右键托盘图标显示快捷操作菜单 || Show tray context menu on right-click
+名称 || Name
+名称:  || Name: 
+名称\tPID\t状态\tCPU\t内存\n || Name\tPID\tStatus\tCPU\tMemory\n
+名称\tPID\t状态\tCPU\t内存\t磁盘\t网络\tGPU\t电源\n || Name\tPID\tStatus\tCPU\tMemory\tDisk\tNetwork\tGPU\tPower\n
+名称\t状态\tCPU\t内存\t磁盘\t网络\tGPU\t电源 || Name\tStatus\tCPU\tMemory\tDisk\tNetwork\tGPU\tPower
+名称列固定在最前 || Name column fixed first
+名称列固定显示 || Name column fixed visible
+后台刷新间隔 || Background refresh interval
+向右移动 || Move right
+向左移动 || Move left
+吞吐量 · 接收 + 发送 || Throughput · receive + send
+否 || No
+启动 || Start
+启动与后台 || Startup & background
+启动时间 || Start time
+启动时默认显示的页面 || Default page at startup
+启动项页将在 0.2.0 开放：注册表 Run、启动文件夹、应用包启动任务与计划任务，支持启用/禁用与位置筛选。 || Startup page opens in 0.2.0: registry Run keys, Startup folders, app package startup tasks and scheduled tasks, with enable/disable and location filters.
+启动（0.2.0） || Startup (0.2.0)
+启用失败 || Enable failed
+启用替换 || Enable replacement
+命令不可用 || Command unavailable
+命令行 || Command line
+命令行:  || Command line: 
+命令面板 || Command palette
+命令面板搜索 || Command palette search
+固件 || Firmware
+固件 / Secure Boot || Firmware / Secure Boot
+图形更改为 || Graph type
+图表时间窗口 || Chart time window
+在悬停提示中追加内存占用与进程数量摘要 || Append memory usage and process count summary to the hover tooltip
+在系统托盘显示 WinTask 图标 || Show WinTask icon in the system tray
+型号 || Model
+基准 / 当前频率 || Base / Current frequency
+基准速度 || Base speed
+增强边框与文字对比；同时跟随系统高对比设置 || Enhanced border and text contrast; also follows system high-contrast settings
+处理器 || Processor
+处理器信息 || Processor information
+处理器利用率聚合 ·  || Processor utilization aggregate · 
+复制 || Copy
+复制分组（TSV） || Copy group (TSV)
+复制图表数据 || Copy chart data
+复制失败 || Copy failed
+复制当前值 || Copy current value
+复制脱敏诊断信息 || Copy redacted diagnostics
+复制详情 || Copy details
+复制选中行 (TSV) || Copy selected rows (TSV)
+外形规格 || Form factor
+外观 || Appearance
+多选 / 范围选择 || Multi-select / range select
+始终置顶 || Always on top
+完成 || Done
+实时 || Live
+实时采样 · {ui.IntervalSeconds} 秒 || Live sampling · {0} s
+实测 GPU 功耗需要 NVML/ADLX 等厂商 SDK，不在依赖白名单内；WinTask 不伪造瓦数。GPU 温度/频率标准 API 不可得时显示 —。 || Measured GPU power requires vendor SDKs such as NVML/ADLX, which are not on the dependency whitelist; WinTask does not fabricate wattage. GPU temperature/clock shows — when unavailable through standard APIs.
+家族 / 型号 / 步进 || Family / Model / Stepping
+容量 || Capacity
+容量 / 可用 || Capacity / Free
+对 {name} 执行此操作？ || Perform this action on {0}?
+将 {name} 设为“实时”优先级可能使系统无响应，请确认。 || Setting {0} to Real-time priority may make the system unresponsive. Confirm?
+将对 {targets.Count} 个进程执行“{ConfirmationTitle(kind)}”。 || Will run "{1}" on {0} processes.
+将恢复 {name} 的运行。 || Resume {0}.
+将暂停 {name} 的全部线程，直到手动恢复。 || Suspend all threads of {0} until manually resumed.
+将结束 {name}（PID {target?.Pid}）。未保存的数据可能丢失。 || End {0} (PID {1})? Unsaved data may be lost.
+将结束 {name}（PID {target?.Pid}）及其全部子进程。关键进程会被拒绝。 || End {0} (PID {1}) and all its child processes? Critical processes will be refused.
+将结束 {targetCount} 个进程，其中包含 {name}。未保存的数据可能丢失。 || End {0} processes, including {1}? Unsaved data may be lost.
+将结束并重新启动 Windows 资源管理器（explorer.exe）。任务栏会短暂消失。 || End and restart Windows Explorer (explorer.exe)? The taskbar will briefly disappear.
+尚未采集到硬件信息 || Hardware information has not been collected yet
+尝试清除搜索条件或切换视图 || Try clearing the search or switching views
+展开 || Expand
+展开分组 || Expand group
+工作集  || Working set 
+已位于最右 || Already rightmost
+已位于最左 || Already leftmost
+已关闭登录时启动 || Launch at login disabled
+已压缩 || Compressed
+已启用 || Enabled
+已启用任务管理器替换 || Task Manager replacement enabled
+已启用登录时启动 || Launch at login enabled
+已复制 || Copied
+已复制 {copied} 行 || Copied {0} rows
+已复制分组信息 || Group information copied
+已复制图表数据 || Chart data copied
+已复制当前值 || Current value copied
+已复制脱敏诊断信息 || Redacted diagnostics copied
+已复制详情 || Details copied
+已复制进程信息 || Process information copied
+已恢复任务管理器默认行为 || Task Manager default behavior restored
+已挂起 || Suspended
+已接通电源 || AC connected
+已提交 / 上限 || Commit / Limit
+已提升 || Elevated
+已是最新版本 || Up to date
+已暂停 || Paused
+已暂停 · 保留最后快照 || Paused · keeping last snapshot
+已用插槽 || Used slots
+已由 WinTask 启用 || Enabled by WinTask
+已缓存 || Cached
+已连接 || Connected
+已选 {ui.Selected.Count} 项 || {0} selected
+已选进程操作 || Selected process actions
+帮助(H) || Help(H)
+平均响应 || Average response
+序列号 || Serial number
+序列号（脱敏） || Serial number (redacted)
+应用 || Apps
+应用菜单 || App menu
+开源地址： || Source code:
+引擎 || Engine
+引擎利用率 || Engine utilization
+引擎数 || Engine count
+引擎： || Engine:
+强调色 || Accent color
+当前 || Current
+当前 / 基准频率 || Current / Base frequency
+当前 / 完全充电 / 设计容量 || Current / Full charge / Design capacity
+当前列宽为默认值 || Column width is at default
+当前容量 || Current capacity
+当前权限、按次 UAC Helper 与替换任务管理器（IFEO）。 || Current privileges, per-action UAC Helper and Task Manager replacement (IFEO).
+当前权限： || Current privileges: 
+当前构建未配置更新通道 || This build has no update channel configured
+当前状态： || Current state: 
+当前环境不支持 || Not supported in this environment
+当前环境不支持任务管理器替换 || Task Manager replacement is not supported in this environment
+当前电量 || Current charge
+当前系统为单 NUMA 节点或未提供节点处理器掩码数据。 || The system has a single NUMA node or does not provide node processor mask data.
+循环次数 || Cycle count
+必须高于偏高阈值（80% / 90% / 95%） || Must be higher than the warning threshold (80% / 90% / 95%)
+快捷键 || Shortcuts
+快捷键面板 || Shortcuts panel
+性能 || Performance
+性能图表横轴窗口 || Performance chart time window
+性能视图 || Performance view
+性能资源 || Performance resources
+总体 || Overall
+总体利用率 || Overall utilization
+恢复 || Resume
+恢复失败 || Restore failed
+恢复进程 || Resume process
+恢复默认 || Restore defaults
+恢复默认列 || Restore default columns
+恢复默认排序 || Restore default sort
+悬停提示与托盘图标显示实时 CPU 占用（图标每秒刷新） || Show live CPU usage in hover tooltip and tray icon (icon refreshes every second)
+所有核心操作均可键盘完成；分隔条可 Tab 聚焦并用方向键调整 || All core operations are keyboard-accessible; splitters can be focused with Tab and adjusted with arrow keys
+所选进程均受保护 || All selected processes are protected
+打开命令面板 || Open command palette
+打开文件位置 || Open file location
+打开硬件详情 || Open hardware details
+打开设置 || Open settings
+打开详情 Sheet || Open details sheet
+打开资源监视器 || Open Resource Monitor
+托盘、阈值与 0.2.0+ 监控预览；不安装常驻服务或驱动。 || Tray, thresholds and 0.2.0+ monitor previews; no resident services or drivers.
+托盘右键菜单 || Tray context menu
+托盘图标 || Tray icon
+托盘实时 CPU（提示与图标） || Tray live CPU (tooltip and icon)
+托盘提示显示摘要 || Show summary in tray tooltip
+执行 || Execute
+折叠 || Collapse
+折叠分组 || Collapse group
+指令集 || Instruction sets
+按需解析 · 有界缓存 || Resolved on demand · bounded cache
+接口 || Interface
+接收 || Receive
+接收速率 || Receive rate
+描述 || Description
+提交 / 私有字节 || Commit / Private bytes
+插槽 || Slots
+插槽  || Slot 
+插槽（已用 / 总） || Slots (used / total)
+搜索名称、PID 或命令行 || Search name, PID or command line
+搜索或运行命令… || Search or run a command…
+搜索进程 || Search processes
+搜索页面、操作、设置、性能资源或进程… || Search pages, actions, settings, performance resources or processes…
+搜索页面、操作、设置或进程 (Ctrl+K) || Search pages, actions, settings or processes (Ctrl+K)
+操作 || Action
+操作失败 || Action failed
+操作完成（{outcomes.Count} 项） || Completed ({0} items)
+操作执行失败 || Action execution failed
+放电功率 W（{window} 秒，估算） || Discharge power W ({0}s, estimated)
+放电功率由电压 × 电流计算并标注估算；循环次数不可得时显示 —，不虚报。 || Discharge power is calculated from voltage × current and labeled as estimated; an unavailable cycle count shows — instead of a fabricated value.
+放电功率（估算） || Discharge power (estimated)
+效率模式 || Efficiency mode
+数字与单位按当前区域格式显示；容量使用 1024 进制，网络速率使用 1000 进制；N/A 统一显示 — 并永远排在最后。 || Numbers and units follow the current regional format; capacities use base 1024 and network rates base 1000; N/A displays — and always sorts last.
+数据来源 || Data source
+数据来源： || Data source: 
+数据来源：Battery Class API · IOCTL_BATTERY_QUERY_INFORMATION || Data source: Battery Class API · IOCTL_BATTERY_QUERY_INFORMATION
+数据来源：GlobalMemoryStatusEx / GetPerformanceInfo / SMBIOS || Data source: GlobalMemoryStatusEx / GetPerformanceInfo / SMBIOS
+数据来源：IP Helper · GetIfTable2 / GetAdaptersAddresses || Data source: IP Helper · GetIfTable2 / GetAdaptersAddresses
+数据来源：PDH · GPU Engine / DXGI || Data source: PDH · GPU Engine / DXGI
+数据来源：PDH · NPU 计数器 || Data source: PDH · NPU counters
+数据来源：PDH · PhysicalDisk / Storage IOCTL || Data source: PDH · PhysicalDisk / Storage IOCTL
+数据来源：PDH · Processor Information / NtQuerySystemInformation || Data source: PDH · Processor Information / NtQuerySystemInformation
+数据源正常 || Data sources normal
+文件(F) || File(F)
+无响应 || Not responding
+无引擎数据 || No engine data
+无法以管理员身份重启 || Unable to restart as administrator
+无法修改登录启动项 || Unable to modify launch at login
+无法启动资源监视器 || Unable to start Resource Monitor
+无法读取状态 || Unable to read status
+无法读取详细信息 || Unable to read details
+无页面文件 || No page file
+时序与温度需内核传感器，不在 0.1.0 范围；序列号仅显示脱敏后的后 4 位。 || Timings and temperature require kernel sensors and are out of scope for 0.1.0; serial numbers show only the masked last 4 characters.
+是 || Yes
+显存频率 || Memory clock
+显示 / 隐藏 WinTask || Show / hide WinTask
+显示 文件/选项/查看/帮助 菜单栏（默认隐藏，使用命令面板与 ⋯ 菜单） || Show the File/Options/View/Help menu bar (hidden by default; use the command palette and ⋯ menu)
+显示/隐藏 WinTask 主窗口（可关闭） || Show/hide the WinTask main window (optional)
+显示内核时间（0.2.0） || Show kernel time (0.2.0)
+显示列 || Show columns
+显示列… || Show columns…
+显示底部状态栏 || Show bottom status bar
+暂停 || Pause
+暂停 / 继续刷新 || Pause / resume refresh
+暂停刷新 || Pause refresh
+暂停刷新 (Space) || Pause refresh (Space)
+暂停进程 || Suspend process
+更多操作 || More actions
+更改即时生效并自动持久化到本地 || Changes apply immediately and are saved locally
+替换任务管理器（IFEO） || Replace Task Manager (IFEO)
+替换任务管理器：默认关闭，启用需 UAC 与自检（受保护目录 + 有效签名 + 非安全模式 + 无第三方 Debugger 冲突）；不删除 taskmgr.exe，不覆盖第三方配置，可一键恢复。部分安全软件可能将 IFEO 替换标记为可疑，请保留安装器/说明并使用全局热键 Ctrl+Alt+Esc 作为替代入口。 || Replace Task Manager: off by default; enabling requires UAC and self-checks (protected directory + valid signature + not in safe mode + no third-party Debugger conflict); taskmgr.exe is not deleted, third-party settings are not overwritten, and it can be restored with one click. Some security software may flag the IFEO replacement as suspicious; keep the installer/readme and use the global hotkey Ctrl+Alt+Esc as an alternate entry point.
+最后更新  || Last updated 
+最大化或还原 || Maximize or restore
+最小化 || Minimize
+最小化/隐藏到托盘后的采样间隔 || Sampling interval when minimized/hidden to tray
+最忙引擎 || Busiest engine
+最近 60 秒 || Last 60 seconds
+有页面文件 || Has page file
+服务 || Services
+服务页将在 0.2.0 开放：SCM 服务枚举、启动/停止/重启/暂停/恢复、启动类型、依赖与转到进程。 || Services page opens in 0.2.0: SCM service enumeration, start/stop/restart/pause/resume, startup type, dependencies and jump to process.
+服务（0.2.0） || Services (0.2.0)
+未启用 || Disabled
+未启用（默认关闭） || Disabled (off by default)
+未检测到活动适配器 || No active adapter detected
+未检测到电池 || No battery detected
+未连接 || Not connected
+权限 || Permissions
+架构 || Architecture
+查看(V) || View(V)
+查看快捷键 || View shortcuts
+标准 CPU 利用率：Δ进程 CPU 时间 ÷ (ΔWall × 逻辑处理器数) × 100 || Standard CPU utilization: Δ process CPU time ÷ (ΔWall × logical processors) × 100
+标准口径 · 旧 TM 口径  || Standard / Legacy TM metric
+标准权限 || Standard privileges
+标准权限读取；不安装驱动或服务 || Read with standard privileges; no drivers or services installed
+树 || Tree
+核心 / 显存频率 || Core / Memory clock
+核心 / 线程 || Cores / Threads
+核心频率 || Core clock
+桌面监控组件不在 0.1.0 范围 || Desktop monitor component is out of scope for 0.1.0
+桌面监控（0.2.0+ 规划预览） || Desktop monitor (planned for 0.2.0+)
+检查更新 || Check for updates
+检查更新失败 || Update check failed
+检查更新（手动 HTTPS） || Check for updates (manual HTTPS)
+检测到电池 || Battery detected
+检测到第三方 Debugger 冲突 || Third-party Debugger conflict detected
+概览 || Overview
+模型 || Model
+正在充电 || Charging
+正在后台采集硬件信息…（不阻塞 UI，通常不超过 100 ms 显示缓存） || Collecting hardware information in the background… (does not block UI; cached data usually shows within 100 ms)
+正在启动 WinTask… || Starting WinTask…
+正在检查更新… || Checking for updates…
+正在读取… || Reading…
+正在采样逻辑处理器利用率… || Sampling logical processor utilization…
+正常 || Normal
+正常运行时间 || Uptime
+没有匹配的命令或进程 || No matching commands or processes
+没有匹配的进程 || No matching processes
+没有选中的进程 || No process selected
+活动时间 || Active time
+流量统计 || Traffic statistics
+浅色 || Light
+浅色 / 深色 / 跟随系统 || Light / Dark / Follow system
+深色 || Dark
+温度 || Temperature
+温度  || Temperature 
+温度 — || Temperature —
+温度（标准 API） || Temperature (standard API)
+满充容量 || Full charge capacity
+父进程 || Parent process
+版本、手动更新、许可证与脱敏诊断信息。 || Version, manual updates, license and redacted diagnostics.
+版本与更新 || Version & updates
+物理位置 || Physical location
+物理内存 || Physical memory
+物理内核 / 逻辑处理器 || Physical cores / Logical processors
+物理地址 || Physical address
+物理总量 || Total physical
+状态 || Status
+状态:  || Status: 
+状态栏显示 || Show status bar
+玫红 || Rose
+现在 || Now
+用于托盘/监控着色（不影响进程表热图） || Used for tray/monitor coloring (does not affect process table heat map)
+用于焦点、选中与主按钮，不用于热图 || Used for focus, selection and primary buttons; not used for heat map
+用户 || User
+用户 SID || User SID
+用户:  || User: 
+电压 || Voltage
+电池 || Battery
+电池详情 || Battery details
+电源:  || Power: 
+电源使用情况（估算） || Power usage (estimated)
+界面语言 || Interface language
+界面语言与数字/单位格式；切换后立即生效。 || Interface language and number/unit formats; applies immediately.
+登录 Windows 时启动 || Launch at Windows login
+登录启动、默认页面、关闭行为与后台采样节拍。 || Launch at login, default page, close behavior and background sampling cadence.
+目标进程 || Target processes
+硬件保留 || Hardware reserved
+硬件详情 || Hardware details
+确认 || Confirm
+确认{ConfirmationTitle(kind)}（{targets.Count} 个进程） || Confirm {0} ({1} processes)
+确认操作 || Confirm action
+磁盘 || Disk
+磁盘  || Disk 
+磁盘:  || Disk: 
+磁盘传输速率 || Disk transfer rate
+磁盘传输速率（{window} 秒，读取 / 写入） || Disk transfer rate ({0}s, read / write)
+秒\t || s\t
+移动选中行 || Move selected rows
+程序 || Program
+程序路径或名称，例如 notepad.exe || Program path or name, e.g. notepad.exe
+空闲状态（C-State） || Idle states (C-State)
+立即刷新 || Refresh now
+立即刷新快照 || Refresh snapshot now
+立即可用 DirectX || DirectX available immediately
+签名 || Signature
+简体中文 || Simplified Chinese
+管理员 || Administrator
+类型 || Type
+类型 / 外形 || Type / Form factor
+系列2 || Series 2
+系统 || System
+系统盘 || System disk
+系统磁盘 || System disk
+系统磁盘 / 页面文件 || System disk / Page file
+紧凑 28 || Compact 28
+累计写入 || Total written
+累计读取 || Total read
+线程 || Threads
+线程/句柄:  || Threads/Handles: 
+线程数 || Thread count
+组件 || Components
+经典菜单栏 || Classic menu bar
+结束任务 || End task
+结束进程树 || End process tree
+统计信息 || Statistics
+继续刷新 || Resume refresh
+继续刷新 (Space) || Resume refresh (Space)
+缓存 L1 / L2 / L3 || Cache L1 / L2 / L3
+缺少可执行文件路径 || Missing executable path
+网络 || Network
+网络  || Network 
+网络:  || Network: 
+网络：需要管理员权限运行 ETW，当前不可用 || Network: ETW requires administrator privileges; currently unavailable
+聚焦搜索框 || Focus search box
+舒适 32 || Comfortable 32
+舒适 32 px / 紧凑 28 px || Comfortable 32 px / Compact 28 px
+蓝 || Blue
+虚拟化 || Virtualization
+虚拟化 / NUMA || Virtualization / NUMA
+行密度 || Row density
+行密度：紧凑 (28) || Row density: Compact (28)
+行密度：舒适 (32) || Row density: Comfortable (32)
+视图 || View
+视图：列表 || View: List
+视图：应用 || View: Apps
+视图：树 || View: Tree
+设为实时 || Set to Real-time
+设备与累计数据 || Device and cumulative data
+设备路径 || Device path
+设置 || Settings
+设置 (Ctrl+,) || Settings (Ctrl+,)
+设置… || Settings…
+设置亲和性（0.2.0） || Set affinity (0.2.0)
+设置优先级 || Set priority
+设置分类 || Settings categories
+设置： || Settings: 
+设计 / 满充容量 || Design / Full charge capacity
+设计容量 || Design capacity
+诊断与高级 || Diagnostics & advanced
+诊断信息 || Diagnostic information
+诊断日志 || Diagnostic log
+该分组没有可见窗口 || This group has no visible window
+该进程已不在当前快照中 || Process is no longer in the current snapshot
+该进程没有可见窗口 || This process has no visible window
+详情 || Details
+详细信息 || Detailed information
+语言 || Language
+请先选择进程 || Select a process first
+读取 || Read
+读取 + 写入合计 || Read + write total
+读取速度 || Read speed
+调整{ProcessColumnLayout.ShortTitle(key)}列宽，当前 {width:0} 像素 || Resize {0} column, current {1} px
+调整列宽分隔条 || Resize column splitter
+资源 || Resources
+资源值显示切换（0.2.0） || Resource value display toggle (0.2.0)
+资源列表 || Resource list
+跟随系统 || Follow system
+路径 || Path
+路径:  || Path: 
+身份 || Identity
+运行 || Run
+运行中 || Running
+运行新任务 || Run new task
+运行新任务… || Run new task…
+进程 || Processes
+进程/性能采样节拍（后台最小化后使用后台间隔） || Process/performance sampling cadence (background interval applies when minimized)
+进程名、命令行与路径保留原文，不翻译 || Process names, command lines and paths keep their original text and are not translated
+进程已冻结，拒绝暂停或恢复 || Process is frozen; suspend or resume refused
+进程已退出 || Process has exited
+进程快照 · 当前采样 || Process snapshot · current sample
+进程磁盘读写合计速率 || Process disk read/write total rate
+进程表 || Process table
+进程视图 || Process view
+进程视图：列表 || Process view: List
+进程视图：应用 || Process view: Apps
+进程视图：树 || Process view: Tree
+进程详情 || Process details
+连接 || Connections
+连接状态 || Connection state
+连接类型 || Connection type
+连接页将在 0.2.0 开放：TCP/UDP 端点枚举、进程归属、按应用分组与断开 IPv4 TCP 连接。 || Connections page opens in 0.2.0: TCP/UDP endpoint enumeration, process attribution, grouping by app and closing IPv4 TCP connections.
+连接（0.2.0） || Connections (0.2.0)
+退出 || Exit
+退出效率模式 || Exit efficiency mode
+适配器信息 || Adapter information
+适配器名称 || Adapter name
+选择 || Select
+选项(O) || Options(O)
+通电时间 || Power-on hours
+通知 || Notifications
+速度 || Speed
+速度 / 类型 || Speed / Type
+逻辑处理器 || Logical processors
+逻辑处理器利用率（ || Logical processor utilization (
+配置 / 最高速率 || Configured / Max speed
+采样线程使用 BelowNormal 优先级；数据源失败会降级并显示 — / 旧值，不伪造 0。 || Sampling thread runs at BelowNormal priority; failed sources degrade and show — / stale values, never fake zeros.
+重新启动 || Restart
+重新启动 Windows 资源管理器 || Restart Windows Explorer
+重置列宽 || Reset column widths
+链路速度 || Link speed
+键盘快捷键 || Keyboard shortcuts
+降序排序 || Sort descending
+需要管理员权限才能读取该进程的详细信息 || Administrator privileges are required to read details for this process
+青 || Cyan
+靛蓝 || Indigo
+非分页缓冲池 || Non-paged pool
+非功耗测量 || Not a power measurement
+非系统盘 || Non-system disk
+页面 || Pages
+页面文件 || Page file
+预计剩余时间 || Estimated time remaining
+首次启动引导：1) 进程页查看/搜索/结束进程；2) 性能页查看资源与硬件详情；3) 设置中可切换主题、经典菜单栏、行密度与刷新间隔。 || First-run guide: 1) view/search/end processes on the Processes page; 2) inspect resources and hardware details on the Performance page; 3) switch theme, classic menu bar, row density and refresh interval in Settings.
+驱动日期 || Driver date
+驱动版本 || Driver version
+驱动版本 / 日期 || Driver version / date
+高 || High
+高于正常 || Above normal
+高对比度 || High contrast
+高性能 Windows 任务管理器替代品 · MIT License · 单文件 · 默认离线 · 零遥测 || High-performance Windows Task Manager alternative · MIT License · single file · offline by default · zero telemetry
+默认以标准权限运行；需要管理员权限的操作按次请求 UAC || Runs with standard privileges by default; operations requiring administrator rights request UAC per action
+默认页面 || Default page
+（估算） || (estimated)
+（性能） || (performance)
+（电压 × 电流估算） || (voltage × current estimate)
+；不删除 taskmgr.exe，不覆盖第三方 Debugger，安全模式下不启用 || ; taskmgr.exe is not deleted, third-party Debugger settings are not overwritten, and it is not enabled in safe mode
+；缺失字段显示 —，不伪造读数。 || ; missing fields show — and no readings are fabricated.
+；许可证：MIT；第三方组件：AwAUI、Shadcn、Tailwind CSS、Lucide 图标（SQLite 历史在 0.3.0 引入）。日志目录：%LOCALAPPDATA%\\WinTask\\logs。 || ; license: MIT; third-party components: AwAUI, Shadcn, Tailwind CSS, Lucide icons (SQLite history is introduced in 0.3.0). Log directory: %LOCALAPPDATA%\\WinTask\\logs.
+打开 WinTask || Open WinTask
+正在运行 || Running
+有效 || Valid
+列表视图 || List view
+树视图 || Tree view
+应用视图 || Apps view
+历史（0.3.0 开放） || History (available in 0.3.0)
+启动（0.2.0 开放） || Startup (available in 0.2.0)
+服务（0.2.0 开放） || Services (available in 0.2.0)
+连接（0.2.0 开放） || Connections (available in 0.2.0)
+GPU 正常 || GPU OK
+GPU 降级 || GPU degraded
+GPU 不可用 || GPU unavailable
+ETW 正常 || ETW OK
+ETW 降级 || ETW degraded
+ETW 不可用 || ETW unavailable
+最后更新 {0} || Last updated {0}
+PID {0} · {1} || PID {0} · {1}
+工作集 {0} || Working set {0}
+引擎：{0} || Engine: {0}
+{0} · {1} 逻辑处理器 || {0} · {1} logical processors
+{0} · 专用 {1} / {2} || {0} · Dedicated {1} / {2}
+{0} · 响应 {1} || {0} · Response {1}
+插槽 {0} || Slot {0}
+{0} · 序列号 {1} || {0} · Serial {1}
+使用电池 · 放电功率 {0} || On battery · Discharge power {0}
+{0} · 健康 {1} || {0} · Health {1}
+非常低 || Very low
+中 || Medium
+非常高 || Very high
+标准口径 · 旧 TM 口径 {0} || Standard · Legacy TM {0}
+CPU {0} 秒图表 || CPU {0}s chart
+CPU 图形：{0} || CPU graph: {0}
+NUMA 节点 {0} || NUMA node {0}
+内存 {0} || Memory {0}
+电池 {0} || Battery {0}
+{0}（性能） || {0} (performance)
+切换到{0} || Switch to {0}
+设置：{0} || Settings: {0}
+使用电池 · 放电功率 {0}（估算） || On battery · Discharge power {0} (estimated)
+已接通电源 · 放电功率 {0}（估算） || On AC · Discharge power {0} (estimated)
+正在充电 · 放电功率 {0}（估算） || Charging · Discharge power {0} (estimated)
+{0}：{1} || {0}: {1}
+处理器利用率聚合 · {0} || Processor utilization aggregate · {0}
+{0} 物理内存 || {0} physical memory
+使用中 / {0} || In use / {0}
+共 {0} || Total {0}
+使用中（放电） · 预计剩余 {0} || In use (discharging) · {0} remaining
+剩余电量 · {0} || Remaining charge · {0}
+当前状态：{0}；不删除 taskmgr.exe，不覆盖第三方 Debugger，安全模式下不启用 || Current state: {0}; taskmgr.exe is not deleted, third-party Debugger settings are not overwritten, and it is not enabled in safe mode
+{0} 秒窗口 || {0}s window
+当前权限 || Current privileges
