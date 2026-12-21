@@ -158,6 +158,7 @@ public sealed class WinTaskApp : Application
     private Bitmap? _icon;
     private Bitmap? _trayLight;
     private Bitmap? _trayDark;
+    private Timer? _trayTimer;
     private bool _forceExit;
 
     public static DesktopBootstrap? Bootstrap { get; set; }
@@ -262,6 +263,8 @@ public sealed class WinTaskApp : Application
     {
         if (!settings.Components.TrayIconEnabled || !Platform.Tray.IsSupported)
         {
+            _trayTimer?.Dispose();
+            _trayTimer = null;
             _tray?.Dispose();
             _tray = null;
             return;
@@ -275,6 +278,7 @@ public sealed class WinTaskApp : Application
         {
             _tray.Icon = desired;
             _tray.Menu = menu;
+            RefreshTrayTooltip(bootstrap);
             return;
         }
 
@@ -282,18 +286,75 @@ public sealed class WinTaskApp : Application
         {
             _tray = Platform.Tray.Create();
             _tray.Icon = desired;
-            _tray.ToolTip = "WinTask";
+            _tray.ToolTip = BuildTrayTooltip(bootstrap, settings);
             _tray.Menu = menu;
             _tray.Clicked += () => ShowFromTray(window, bootstrap);
             _tray.DoubleClicked += () => ShowFromTray(window, bootstrap);
             _tray.IsVisible = true;
+            _trayTimer ??= new Timer(_ => RefreshTrayTooltip(bootstrap), null, 1000, 1000);
         }
         catch (Exception ex)
         {
             bootstrap.Log.Warning("tray", ex.GetType().Name);
+            _trayTimer?.Dispose();
+            _trayTimer = null;
             _tray?.Dispose();
             _tray = null;
         }
+    }
+
+    private void RefreshTrayTooltip(DesktopBootstrap bootstrap)
+    {
+        if (_tray is null)
+        {
+            return;
+        }
+
+        string tooltip = BuildTrayTooltip(bootstrap, bootstrap.Settings);
+        void Apply()
+        {
+            TrayIcon? tray = _tray;
+            if (tray is null)
+            {
+                return;
+            }
+
+            try
+            {
+                tray.ToolTip = tooltip;
+            }
+            catch (Exception)
+            {
+                // Tray updates are best-effort.
+            }
+        }
+
+        var dispatcher = Reactive.CurrentThreadDispatcher;
+        if (dispatcher is null || dispatcher.CheckAccess())
+        {
+            Apply();
+        }
+        else
+        {
+            dispatcher.Post(Apply);
+        }
+    }
+
+    private static string BuildTrayTooltip(DesktopBootstrap bootstrap, AppSettings settings)
+    {
+        if (!settings.Components.TrayShowCpu && !settings.Components.TrayHoverCard)
+        {
+            return "WinTask";
+        }
+
+        using SnapshotLease? lease = bootstrap.Runtime.Snapshots.AcquireLatest();
+        return lease is null
+            ? "WinTask"
+            : TrayStatusText.Build(
+                settings.Components.TrayShowCpu,
+                settings.Components.TrayHoverCard,
+                lease.Snapshot.System,
+                lease.Snapshot.Count);
     }
 
     private NativeMenu BuildTrayMenu(Window window, DesktopBootstrap bootstrap)
@@ -415,6 +476,8 @@ public sealed class WinTaskApp : Application
     {
         try
         {
+            _trayTimer?.Dispose();
+            _trayTimer = null;
             _hotkey?.Dispose();
             _hotkey = null;
             _tray?.Dispose();

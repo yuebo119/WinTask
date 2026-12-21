@@ -467,6 +467,26 @@ public sealed class ProcessTableHeadlessTests
         }
     }
 
+    [Test]
+    public async Task TrayStatusText_formats_cpu_memory_and_process_summary()
+    {
+        var system = new SystemMetrics
+        {
+            Cpu = new CpuSystemMetrics { TotalPercent = MetricValue<double>.Valid(12.5) },
+            Memory = new MemorySystemMetrics
+            {
+                TotalBytes = MetricValue<long>.Valid(100),
+                AvailableBytes = MetricValue<long>.Valid(50),
+            },
+        };
+
+        await Assert.That(TrayStatusText.Build(true, true, system, 324)).IsEqualTo("WinTask · CPU 12.5% · 内存 50.0% · 进程 324");
+        await Assert.That(TrayStatusText.Build(true, false, system, 324)).IsEqualTo("WinTask · CPU 12.5%");
+        await Assert.That(TrayStatusText.Build(false, true, system, 7)).IsEqualTo("WinTask · 内存 50.0% · 进程 7");
+        await Assert.That(TrayStatusText.Build(false, false, system, 324)).IsEqualTo("WinTask");
+        await Assert.That(TrayStatusText.Build(true, false, SystemMetrics.Unavailable, 0)).IsEqualTo("WinTask · CPU —");
+    }
+
     private sealed class SimpleProcessSource : IProcessSnapshotSource
     {
         private int _calls;
