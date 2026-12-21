@@ -1,0 +1,16 @@
+{
+  "version": 2,
+  "dependencies": {
+    "net11.0-windows7.0": {
+      "wintask.domain": {
+        "type": "Project"
+      },
+      "wintask.windows": {
+        "type": "Project",
+        "dependencies": {
+          "WinTask.Domain": "[1.0.0, )"
+        }
+      }
+    }
+  }
+}

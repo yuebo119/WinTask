@@ -247,6 +247,9 @@ internal static unsafe partial class NativeMethods
     [LibraryImport("advapi32.dll", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
     internal static partial uint ControlTraceW(ulong traceHandle, string? instanceName, byte* properties, uint controlCode);
 
+    [LibraryImport("advapi32.dll", SetLastError = true)]
+    internal static partial uint EnableTraceEx2(ulong traceHandle, Guid* providerId, uint controlCode, byte level, ulong matchAnyKeyword, ulong matchAllKeyword, uint timeout, nint enableParameters);
+
     // ---- dxgi ----
     [LibraryImport("dxgi.dll")]
     internal static partial int CreateDXGIFactory1(Guid* riid, out nint factory);

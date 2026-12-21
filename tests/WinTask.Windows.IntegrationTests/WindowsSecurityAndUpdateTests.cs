@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Net;
 using System.Net.Http;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -255,6 +256,223 @@ public sealed class WindowsSecurityAndUpdateTests
         {
             await Assert.That(result.Value.Processes.Count).IsGreaterThanOrEqualTo(0);
         }
+    }
+
+    [Test]
+    public async Task Etw_network_source_collects_traffic_when_elevated()
+    {
+        if (!WindowsNative.IsProcessElevated())
+        {
+            return;
+        }
+
+        using var source = new EtwNetworkSource();
+        Result<PerProcessNetworkBatch> start = await source.ReadAsync();
+        await Assert.That(start.IsSuccess).IsTrue().Because($"start failed: {start.Error?.Code} {start.Error?.Stage} {start.Error?.Message}");
+
+        using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+        using HttpResponseMessage response = await client.GetAsync(new Uri("https://api.nuget.org/v3/index.json"));
+        response.EnsureSuccessStatusCode();
+        await Task.Delay(700);
+
+        Result<PerProcessNetworkBatch> sample = await source.ReadAsync();
+        await Assert.That(sample.IsSuccess).IsTrue().Because($"sample failed: {sample.Error?.Code} {sample.Error?.Stage} {sample.Error?.Message}");
+        uint self = (uint)Environment.ProcessId;
+        bool selfCaptured = sample.Value.Processes.TryGetValue(self, out NetworkRateSample rate)
+            && (rate.SendBytesPerSecond > 0 || rate.ReceiveBytesPerSecond > 0);
+        long totalBytesPerSecond = 0;
+        foreach (KeyValuePair<uint, NetworkRateSample> pair in sample.Value.Processes)
+        {
+            totalBytesPerSecond += pair.Value.SendBytesPerSecond + pair.Value.ReceiveBytesPerSecond;
+        }
+
+        await Assert.That(selfCaptured || totalBytesPerSecond > 0).IsTrue();
+    }
+
+    [Test]
+    public async Task Update_channel_config_parses_embedded_json_and_fails_closed()
+    {
+        using ECDsa key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        string pem = key.ExportSubjectPublicKeyInfoPem();
+        var file = new UpdateChannelFile
+        {
+            ManifestUrl = "https://updates.example.com/wintask/update-manifest.json",
+            KeyId = "stable-2026",
+            PublicKeyPem = pem,
+            RevokedKeyIds = ["old-key"],
+        };
+        byte[] json = JsonSerializer.SerializeToUtf8Bytes(file, UpdateChannelJsonContext.Default.UpdateChannelFile);
+        UpdateChannelSettings parsed = UpdateChannelConfig.Parse(json);
+        await Assert.That(parsed.ManifestUri).IsEqualTo(new Uri("https://updates.example.com/wintask/update-manifest.json"));
+        await Assert.That(parsed.PublicKeys.TryGetValue("stable-2026", out string? configuredPem)).IsTrue();
+        await Assert.That(configuredPem).IsEqualTo(pem);
+        await Assert.That(parsed.RevokedKeyIds.Contains("old-key")).IsTrue();
+
+        var insecure = new UpdateChannelFile
+        {
+            ManifestUrl = "http://updates.example.com/manifest.json",
+            KeyId = "k",
+            PublicKeyPem = pem,
+        };
+        UpdateChannelSettings insecureParsed = UpdateChannelConfig.Parse(JsonSerializer.SerializeToUtf8Bytes(insecure, UpdateChannelJsonContext.Default.UpdateChannelFile));
+        await Assert.That(insecureParsed.ManifestUri).IsNull();
+        await Assert.That(insecureParsed.PublicKeys.Count).IsEqualTo(0);
+
+        var missingKey = new UpdateChannelFile
+        {
+            ManifestUrl = "https://updates.example.com/manifest.json",
+            KeyId = "k",
+        };
+        await Assert.That(UpdateChannelConfig.Parse(JsonSerializer.SerializeToUtf8Bytes(missingKey, UpdateChannelJsonContext.Default.UpdateChannelFile)).PublicKeys.Count).IsEqualTo(0);
+        await Assert.That(UpdateChannelConfig.Parse("not json"u8.ToArray()).PublicKeys.Count).IsEqualTo(0);
+
+        var coordinator = new WindowsUpdateCoordinator();
+        UpdateCheckResult result = await coordinator.CheckForUpdatesAsync("0.1.0");
+        await Assert.That(result.HasUpdate).IsFalse();
+        await Assert.That(result.Message).Contains("未配置");
+    }
+
+    [Test]
+    public async Task Tray_icon_host_creates_icon_and_hover_window()
+    {
+        bool iconCreated = false;
+        bool hoverShown = false;
+        bool hoverHidden = false;
+        Exception? failure = null;
+        var done = new ManualResetEventSlim();
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                byte[] pixels = new byte[32 * 32 * 4];
+                for (int i = 0; i < pixels.Length; i += 4)
+                {
+                    pixels[i] = 34;
+                    pixels[i + 1] = 197;
+                    pixels[i + 2] = 94;
+                    pixels[i + 3] = 255;
+                }
+
+                nint handle = WindowsTrayIcon.CreateIconHandle(pixels, 32, 32);
+                iconCreated = handle != 0;
+                if (handle != 0)
+                {
+                    WinTask.Windows.Interop.NativeMethods.DestroyIcon(handle);
+                }
+
+                using var tray = new WindowsTrayIcon
+                {
+                    HoverContentProvider = () => new TrayHoverCard("WinTask", ["CPU 12.5%", "内存 50.0% · 进程 324"]),
+                    ThemeDarkProvider = () => false,
+                };
+                tray.SetMenu([new TrayMenuEntry("打开 WinTask", () => { }), TrayMenuEntry.Separator, new TrayMenuEntry("退出", () => { })]);
+                tray.ShowHoverForTest(new TrayHoverCard("WinTask", ["CPU 12.5%"]));
+                hoverShown = tray.HoverVisibleForTest;
+                nint hoverWindow = WinTask.Windows.Interop.NativeMethods.FindWindowW("WinTaskTrayHostWindow", "WinTaskTrayHover");
+                bool hoverWindowVisible = hoverWindow != 0 && WinTask.Windows.Interop.NativeMethods.IsWindowVisible(hoverWindow) != 0;
+                Console.WriteLine($"hoverWindow=0x{hoverWindow:X} visible={hoverWindowVisible}");
+                tray.HideHoverForTest();
+                hoverHidden = !tray.HoverVisibleForTest;
+            }
+            catch (Exception ex)
+            {
+                failure = ex;
+            }
+            finally
+            {
+                done.Set();
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        await Assert.That(done.Wait(TimeSpan.FromSeconds(5))).IsTrue();
+        await Assert.That(failure).IsNull();
+        await Assert.That(iconCreated).IsTrue();
+        await Assert.That(hoverShown).IsTrue();
+        await Assert.That(hoverHidden).IsTrue();
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct TestMessage
+    {
+        public nint Hwnd;
+        public uint Message;
+        public nuint WParam;
+        public nint LParam;
+        public uint Time;
+        public int PointX;
+        public int PointY;
+    }
+
+    [DllImport("user32.dll", EntryPoint = "PeekMessageW")]
+    private static extern int PeekMessage(out TestMessage message, nint window, uint min, uint max, uint remove);
+
+    [DllImport("user32.dll", EntryPoint = "TranslateMessage")]
+    private static extern int TranslateMessage(ref TestMessage message);
+
+    [DllImport("user32.dll", EntryPoint = "DispatchMessageW")]
+    private static extern nint DispatchMessage(ref TestMessage message);
+
+    [Test]
+    public async Task Tray_icon_callback_message_shows_hover_through_message_loop()
+    {
+        bool posted = false;
+        bool visibleDuringShow = false;
+        bool hiddenAfterLeave = false;
+        Exception? failure = null;
+        var done = new ManualResetEventSlim();
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                using var tray = new WindowsTrayIcon
+                {
+                    HoverContentProvider = () => new TrayHoverCard("WinTask", ["CPU 1%"]),
+                };
+                posted = WinTask.Windows.Interop.TrayNative.PostMessageW(
+                    tray.WindowHandleForTest,
+                    WindowsTrayIcon.CallbackMessageForTest,
+                    0,
+                    0x0200) != 0;
+                var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+                while (stopwatch.ElapsedMilliseconds < 1500)
+                {
+                    while (PeekMessage(out TestMessage message, 0, 0, 0, 1) != 0)
+                    {
+                        TranslateMessage(ref message);
+                        DispatchMessage(ref message);
+                    }
+
+                    if (!visibleDuringShow)
+                    {
+                        nint hoverWindow = WinTask.Windows.Interop.NativeMethods.FindWindowW("WinTaskTrayHostWindow", "WinTaskTrayHover");
+                        if (hoverWindow != 0 && WinTask.Windows.Interop.NativeMethods.IsWindowVisible(hoverWindow) != 0)
+                        {
+                            visibleDuringShow = tray.HoverVisibleForTest;
+                        }
+                    }
+
+                    Thread.Sleep(5);
+                }
+
+                hiddenAfterLeave = !tray.HoverVisibleForTest;
+            }
+            catch (Exception ex)
+            {
+                failure = ex;
+            }
+            finally
+            {
+                done.Set();
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        await Assert.That(done.Wait(TimeSpan.FromSeconds(5))).IsTrue();
+        await Assert.That(failure).IsNull();
+        await Assert.That(posted).IsTrue();
+        await Assert.That(visibleDuringShow).IsTrue();
+        await Assert.That(hiddenAfterLeave).IsTrue();
     }
 
     private static UpdateManifest CreateSignedManifest(ECDsa key, string version, string url, string sha256, string minVersion, string keyId)
