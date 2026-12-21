@@ -37,6 +37,18 @@ public sealed record PerformanceResource(
 /// <summary>Performance page: resource sidebar, overview chart/stats and detail cards.</summary>
 public sealed class PerformancePage : Component
 {
+    private const double MinChartWidth = 320;
+    private const double SplitterWidth = 12;
+    private readonly Ref<Element> _overviewRef = new();
+    private double? _dragStatsWidth;
+    private double _dragStartX;
+    private double _dragStartWidth;
+    private double _dragMinWidth;
+    private double _dragMaxWidth;
+    private long _dragPointerId;
+    private Element? _dragSplitter;
+    private Element? _dragOverview;
+
     public AppModel? Model { get; set; }
 
     protected override Node Build()
@@ -61,6 +73,8 @@ public sealed class PerformancePage : Component
         List<PerformanceResource> resources = BuildResources(model, snapshot);
         int index = Math.Clamp(ui.ResourceIndex, 0, resources.Count - 1);
         PerformanceResource current = resources[index];
+        double statsWidth = _dragStatsWidth
+            ?? Math.Clamp(ui.PerfStatsWidth, PerformanceSettings.MinStatsWidth, PerformanceSettings.MaxStatsWidth);
 
         return new Div
         {
@@ -77,7 +91,7 @@ public sealed class PerformancePage : Component
                         new Div
                         {
                             Class = "wt-perf-main",
-                            Children = BuildMain(model, snapshot, ui, current, hardware, hardwareLoading),
+                            Children = BuildMain(model, snapshot, ui, current, hardware, hardwareLoading, statsWidth),
                         },
                     ],
                 },
@@ -137,7 +151,8 @@ public sealed class PerformancePage : Component
                 IReadOnlyList<double?> send = Windowed(history.NetworkSend(key), window);
                 double total = (adapter.SendMbps.HasValue ? adapter.SendMbps.Value : 0) + (adapter.ReceiveMbps.HasValue ? adapter.ReceiveMbps.Value : 0);
                 string? valueText = adapter.SendMbps.HasValue && adapter.ReceiveMbps.HasValue ? MetricFormatter.FormatNetworkRate(total) : MetricFormatter.NotAvailable;
-                string subtitle = "↓ " + MetricFormatter.FormatNetworkRate(adapter.ReceiveMbps.HasValue ? adapter.ReceiveMbps.Value : null)
+                string subtitle = (adapter.IsVirtual ? "虚拟 · " : string.Empty)
+                    + "↓ " + MetricFormatter.FormatNetworkRate(adapter.ReceiveMbps.HasValue ? adapter.ReceiveMbps.Value : null)
                     + " · ↑ " + MetricFormatter.FormatNetworkRate(adapter.SendMbps.HasValue ? adapter.SendMbps.Value : null);
                 double max = 1;
                 for (int s = 0; s < receive.Count; s++)
@@ -177,7 +192,8 @@ public sealed class PerformancePage : Component
         {
             GpuAdapterMetrics gpu = system.Gpus[i];
             double? utilization = gpu.UtilizationPercent.HasValue ? gpu.UtilizationPercent.Value : null;
-            string subtitle = (gpu.BusiestEngine ?? "无引擎数据")
+            string subtitle = (gpu.IsSoftware ? "软件渲染 · " : string.Empty)
+                + (gpu.BusiestEngine ?? "无引擎数据")
                 + " · 专用 " + (gpu.DedicatedMemoryUsedBytes.HasValue ? MetricFormatter.FormatBytes(gpu.DedicatedMemoryUsedBytes.Value) : "—")
                 + " / " + MetricFormatter.FormatBytes(gpu.DedicatedMemoryBytes);
             resources.Add(new PerformanceResource(
@@ -365,7 +381,7 @@ public sealed class PerformancePage : Component
     private static Node BuildSparkline(IReadOnlyList<double?> series) =>
         new Div { Class = "wt-spark", Children = [Charts.Sparkline(series, "#3b82f6", 64, 20)] };
 
-    private NodeList BuildMain(AppModel model, SnapshotView snapshot, UiState ui, PerformanceResource current, HardwareOverview hardware, bool hardwareLoading)
+    private NodeList BuildMain(AppModel model, SnapshotView snapshot, UiState ui, PerformanceResource current, HardwareOverview hardware, bool hardwareLoading, double statsWidth)
     {
         var nodes = new NodeList();
         nodes.Add(BuildHeader(model, snapshot, ui, current, hardware));
@@ -376,18 +392,158 @@ public sealed class PerformancePage : Component
         }
         else
         {
-            nodes.Add(new Div
-            {
-                Class = "wt-perf-overview",
-                Children =
-                [
-                    BuildChartCard(model, snapshot, ui, current),
-                    BuildStatsCard(model, snapshot, current, hardware),
-                ],
-            });
+            nodes.Add(BuildOverview(model, snapshot, ui, current, hardware, statsWidth));
         }
 
         return nodes;
+    }
+
+    private Node BuildOverview(AppModel model, SnapshotView snapshot, UiState ui, PerformanceResource current, HardwareOverview hardware, double statsWidth)
+    {
+        return new Div
+        {
+            Class = "wt-perf-overview",
+            Ref = _overviewRef,
+            Style = string.Create(CultureInfo.InvariantCulture, $"--wt-perf-stats-w:{statsWidth:0.#}px;"),
+            Children =
+            [
+                BuildChartCard(model, snapshot, ui, current),
+                BuildStatsSplitter(statsWidth),
+                BuildStatsCard(model, snapshot, current, hardware),
+            ],
+        };
+    }
+
+    private Div BuildStatsSplitter(double statsWidth)
+    {
+        var splitter = new Div
+        {
+            Class = "wt-perf-splitter",
+            Role = Role.Separator,
+            TabIndex = 0,
+            AriaLabel = string.Create(CultureInfo.InvariantCulture, $"调整统计信息栏宽度，当前 {statsWidth:0} 像素"),
+            OnPointerDown = OnSplitterPointerDown,
+            OnPointerMove = OnSplitterPointerMove,
+            OnPointerUp = OnSplitterPointerUp,
+            OnPointerCancel = OnSplitterPointerCancel,
+            OnKeyDown = OnSplitterKeyDown,
+            Children = [new Div { Class = "wt-perf-splitter-line" }],
+        };
+        splitter.Attributes["aria-orientation"] = "vertical";
+        splitter.Attributes["title"] = "拖动调整统计信息栏宽度";
+        splitter.Attributes["aria-valuemin"] = PerformanceSettings.MinStatsWidth.ToString("0", CultureInfo.InvariantCulture);
+        splitter.Attributes["aria-valuemax"] = PerformanceSettings.MaxStatsWidth.ToString("0", CultureInfo.InvariantCulture);
+        splitter.Attributes["aria-valuenow"] = statsWidth.ToString("0", CultureInfo.InvariantCulture);
+        return splitter;
+    }
+
+    private void OnSplitterPointerDown(PointerEvent e)
+    {
+        if (e.Button != PointerButtons.Left || Model is null)
+        {
+            return;
+        }
+
+        Element? overview = _overviewRef.Current;
+        if (overview is null)
+        {
+            return;
+        }
+
+        e.PreventDefault();
+        e.StopPropagation();
+        double current = _dragStatsWidth
+            ?? Math.Clamp(Model.Ui.Peek().PerfStatsWidth, PerformanceSettings.MinStatsWidth, PerformanceSettings.MaxStatsWidth);
+        double overviewWidth = overview.GetBoundingClientRect().Width;
+        double availableMax = overviewWidth > 0 ? overviewWidth - MinChartWidth - SplitterWidth : PerformanceSettings.MaxStatsWidth;
+        _dragMinWidth = PerformanceSettings.MinStatsWidth;
+        _dragMaxWidth = Math.Max(_dragMinWidth, Math.Min(PerformanceSettings.MaxStatsWidth, availableMax));
+        _dragStatsWidth = current;
+        _dragStartX = e.Position.X;
+        _dragStartWidth = current;
+        _dragPointerId = e.PointerId;
+        _dragSplitter = e.CurrentTarget;
+        _dragOverview = overview;
+        e.Target?.SetPointerCapture(e.PointerId);
+    }
+
+    private void OnSplitterPointerMove(PointerEvent e)
+    {
+        if (_dragStatsWidth is null || e.PointerId != _dragPointerId)
+        {
+            return;
+        }
+
+        double delta = _dragStartX - e.Position.X;
+        double next = Math.Clamp(_dragStartWidth + delta, _dragMinWidth, _dragMaxWidth);
+        if (Math.Abs(next - _dragStatsWidth.Value) < 0.5)
+        {
+            return;
+        }
+
+        _dragStatsWidth = next;
+        _dragOverview?.SetStyleOverride("--wt-perf-stats-w", next.ToString("0.#", CultureInfo.InvariantCulture) + "px");
+        _dragSplitter?.SetAttributeOverride("aria-valuenow", next.ToString("0", CultureInfo.InvariantCulture));
+    }
+
+    private void OnSplitterPointerUp(PointerEvent e)
+    {
+        if (_dragStatsWidth is null || e.PointerId != _dragPointerId)
+        {
+            return;
+        }
+
+        double finalWidth = _dragStatsWidth.Value;
+        e.Target?.ReleasePointerCapture(e.PointerId);
+        ClearSplitterDrag();
+        Model?.SetPerformanceStatsWidth(finalWidth);
+    }
+
+    private void OnSplitterPointerCancel(PointerEvent e)
+    {
+        if (_dragStatsWidth is null)
+        {
+            return;
+        }
+
+        _dragOverview?.SetStyleOverride("--wt-perf-stats-w", null);
+        _dragSplitter?.SetAttributeOverride("aria-valuenow", null);
+        ClearSplitterDrag();
+    }
+
+    private void ClearSplitterDrag()
+    {
+        _dragStatsWidth = null;
+        _dragPointerId = 0;
+        _dragSplitter = null;
+        _dragOverview = null;
+    }
+
+    private void OnSplitterKeyDown(KeyEvent e)
+    {
+        if (Model is null)
+        {
+            return;
+        }
+
+        double current = Model.Ui.Peek().PerfStatsWidth;
+        double step = (e.Modifiers & KeyModifiers.Shift) != 0 ? 24 : 8;
+        switch (e.Key)
+        {
+            case "ArrowLeft":
+                Model.SetPerformanceStatsWidth(current + step);
+                e.PreventDefault();
+                break;
+            case "ArrowRight":
+                Model.SetPerformanceStatsWidth(current - step);
+                e.PreventDefault();
+                break;
+            case "Home":
+            case "Enter":
+                Model.SetPerformanceStatsWidth(PerformanceSettings.DefaultStatsWidth);
+                e.PreventDefault();
+                break;
+        }
     }
 
     private static Node BuildHeader(AppModel model, SnapshotView snapshot, UiState ui, PerformanceResource current, HardwareOverview hardware)
@@ -1424,7 +1580,7 @@ public sealed class PerformancePage : Component
                     rows.Add(("发送", MetricFormatter.FormatNetworkRate(adapter.SendMbps.HasValue ? adapter.SendMbps.Value : null)));
                     rows.Add(("接收", MetricFormatter.FormatNetworkRate(adapter.ReceiveMbps.HasValue ? adapter.ReceiveMbps.Value : null)));
                     rows.Add(("适配器名称", adapter.Name));
-                    rows.Add(("连接类型", adapter.AdapterType ?? "—"));
+                    rows.Add(("连接类型", (adapter.AdapterType ?? "—") + (adapter.IsVirtual ? "（虚拟）" : string.Empty)));
                     rows.Add(("IPv4", adapter.Ipv4 ?? "—"));
                     rows.Add(("IPv6", adapter.Ipv6 ?? "—"));
                     rows.Add(("链路速度", FormatLinkSpeed(adapter.LinkSpeedBitsPerSecond)));
@@ -1436,6 +1592,7 @@ public sealed class PerformancePage : Component
                 GpuAdapterMetrics? gpu = resource.SourceIndex < system.Gpus.Count ? system.Gpus[resource.SourceIndex] : null;
                 if (gpu is not null)
                 {
+                    rows.Add(("类型", gpu.IsSoftware ? "软件渲染（WARP）" : "硬件 GPU"));
                     rows.Add(("最忙引擎", gpu.BusiestEngine ?? "—"));
                     rows.Add(("利用率", MetricFormatter.FormatPercent(gpu.UtilizationPercent.HasValue ? gpu.UtilizationPercent.Value : null)));
                     rows.Add(("专用显存", MetricFormatter.FormatBytes(gpu.DedicatedMemoryBytes)));
@@ -1721,7 +1878,7 @@ public sealed class PerformancePage : Component
                     grid.Children.Add(InfoCard("适配器信息",
                         ("名称", live?.Name ?? adapter?.Name),
                         ("描述", live?.Description ?? adapter?.Description),
-                        ("类型", live?.AdapterType ?? adapter?.AdapterType),
+                        ("类型", (live?.AdapterType ?? adapter?.AdapterType ?? "—") + ((live?.IsVirtual ?? adapter?.IsVirtual) == true ? "（虚拟适配器）" : string.Empty)),
                         ("链路速度", FormatLinkSpeed(live?.LinkSpeedBitsPerSecond ?? adapter?.LinkSpeedBitsPerSecond ?? 0)),
                         ("IPv4", live?.Ipv4 ?? adapter?.Ipv4),
                         ("IPv6", live?.Ipv6 ?? adapter?.Ipv6),
@@ -1744,6 +1901,7 @@ public sealed class PerformancePage : Component
                     GpuHardwareInfo? gpu = live is null ? null : FindGpu(hardware, live.Name);
                     grid.Children.Add(InfoCard("GPU 信息",
                         ("型号", live?.Name ?? gpu?.Name),
+                        ("类型", (live?.IsSoftware ?? gpu?.IsSoftware) == true ? "软件渲染（WARP）" : "硬件 GPU"),
                         ("驱动版本 / 日期", (gpu?.DriverVersion ?? "—") + " / " + (gpu?.DriverDate ?? live?.DriverVersion ?? "—")),
                         ("专用显存", MetricFormatter.FormatBytes(live?.DedicatedMemoryBytes ?? gpu?.DedicatedMemoryBytes)),
                         ("共享显存", MetricFormatter.FormatBytes(live?.SharedMemoryBytes ?? gpu?.SharedMemoryBytes)),
@@ -1973,7 +2131,7 @@ public sealed class PerformancePage : Component
             foreach (AdapterHardwareInfo adapter in hardware.NetworkAdapters)
             {
                 netKv.Children.Add(UiKit.Kv(
-                    adapter.Name,
+                    adapter.Name + (adapter.IsVirtual ? "（虚拟）" : string.Empty),
                     (adapter.Description ?? adapter.AdapterType ?? "—") + " · " + FormatLinkSpeed(adapter.LinkSpeedBitsPerSecond) + " · IPv4 " + (adapter.Ipv4 ?? "—")
                     + " · IPv6 " + (adapter.Ipv6 ?? "—") + " · MAC " + (adapter.MacAddress ?? "—") + " · MTU " + (adapter.Mtu > 0 ? adapter.Mtu.ToString(CultureInfo.InvariantCulture) : "—")
                     + " · 驱动 " + (adapter.DriverVersion ?? "—")));

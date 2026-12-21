@@ -88,10 +88,17 @@ public sealed class PdhGpuSource : IGpuSource, IDisposable
         var enginesByLuid = new Dictionary<(uint High, uint Low), Dictionary<string, double>>();
         var processUtil = new Dictionary<uint, (double Utilization, string Engine)>();
         var processUtilLuid = new Dictionary<uint, (uint High, uint Low)>();
+        var activeLuids = new HashSet<(uint High, uint Low)>(_adapters.Count);
+        for (int i = 0; i < _adapters.Count; i++)
+        {
+            GpuAdapterDescriptor adapter = _adapters[i];
+            activeLuids.Add(((uint)adapter.LuidHighPart, adapter.LuidLowPart));
+        }
 
         foreach ((string name, double value) in engineValues)
         {
-            if (!TryParseInstance(name, out uint pid, out uint high, out uint low, out string engineType))
+            if (!TryParseInstance(name, out uint pid, out uint high, out uint low, out string engineType)
+                || !activeLuids.Contains((high, low)))
             {
                 continue;
             }
@@ -178,6 +185,7 @@ public sealed class PdhGpuSource : IGpuSource, IDisposable
             {
                 Index = descriptor.Index,
                 Name = descriptor.Name,
+                IsSoftware = descriptor.IsSoftware,
                 DedicatedMemoryBytes = descriptor.DedicatedMemoryBytes,
                 SharedMemoryBytes = descriptor.SharedMemoryBytes,
                 UtilizationPercent = maxUtilization is null
@@ -250,7 +258,7 @@ public sealed class PdhGpuSource : IGpuSource, IDisposable
 
     private void OpenCore()
     {
-        _adapters = DxgiAdapters.Enumerate();
+        _adapters = DxgiAdapters.SelectForDisplay(DxgiAdapters.Enumerate());
         if (NativeMethods.PdhOpenQueryW(null, 0, out _query) != 0)
         {
             _query = 0;

@@ -149,6 +149,8 @@ public sealed record UiState
     public CpuChartMode CpuChartMode { get; init; } = CpuChartMode.Overall;
 
     public int IconRevision { get; init; }
+
+    public double PerfStatsWidth { get; init; } = PerformanceSettings.DefaultStatsWidth;
 }
 
 /// <summary>
@@ -182,6 +184,7 @@ public sealed class AppModel
             ColumnOrder = columns.Order,
             HiddenColumns = columns.Hidden,
             ColumnWidths = columns.Widths,
+            PerfStatsWidth = Settings.Performance.StatsWidth,
             ReplacementStatus = runtime.TaskManagerReplacement?.GetStatus() ?? TaskManagerReplacementStatus.Disabled,
         };
         Ui = new State<UiState>(initial);
@@ -1209,6 +1212,16 @@ public sealed class AppModel
     }
 
     public void SetCpuChartMode(CpuChartMode mode) => UpdateUi(s => s with { CpuChartMode = mode, ContextMenu = null });
+
+    public void SetPerformanceStatsWidth(double width)
+    {
+        double clamped = double.IsFinite(width)
+            ? Math.Clamp(width, PerformanceSettings.MinStatsWidth, PerformanceSettings.MaxStatsWidth)
+            : PerformanceSettings.DefaultStatsWidth;
+        UpdateUi(s => s with { PerfStatsWidth = clamped });
+        Settings.Performance.StatsWidth = clamped;
+        _ = SaveSettingsAsync();
+    }
 
     /// <summary>
     /// Builds the current flattened view. While a context menu is open or the pointer hovers a row,

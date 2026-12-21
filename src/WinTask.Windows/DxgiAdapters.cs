@@ -12,7 +12,8 @@ internal sealed record GpuAdapterDescriptor(
     long DedicatedMemoryBytes,
     long SharedMemoryBytes,
     uint LuidLowPart,
-    int LuidHighPart);
+    int LuidHighPart,
+    bool IsSoftware);
 
 /// <summary>Enumerates display adapters through DXGI 1.1 using raw vtable calls (AOT-safe, no COM marshalling).</summary>
 internal static unsafe class DxgiAdapters
@@ -54,7 +55,8 @@ internal static unsafe class DxgiAdapters
                             (long)desc.DedicatedVideoMemory,
                             (long)desc.SharedSystemMemory,
                             desc.LuidLowPart,
-                            desc.LuidHighPart));
+                            desc.LuidHighPart,
+                            IsSoftwareAdapter(desc.VendorId, name)));
                     }
                 }
                 finally
@@ -69,6 +71,35 @@ internal static unsafe class DxgiAdapters
         }
 
         return result;
+    }
+
+    /// <summary>Microsoft Basic Render Driver / WARP is a software rasterizer, not a physical GPU.</summary>
+    internal static bool IsSoftwareAdapter(uint vendorId, string name) =>
+        vendorId == 0x1414
+        || name.Contains("Basic Render Driver", StringComparison.OrdinalIgnoreCase)
+        || name.Contains("Basic Display Adapter", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Hardware GPUs are shown by default; a software adapter is only kept as a fallback when no
+    /// hardware GPU is present (e.g. headless VM / remote session), so the page is never blank.
+    /// </summary>
+    internal static IReadOnlyList<GpuAdapterDescriptor> SelectForDisplay(IReadOnlyList<GpuAdapterDescriptor> adapters)
+    {
+        var hardware = new List<GpuAdapterDescriptor>(adapters.Count);
+        for (int i = 0; i < adapters.Count; i++)
+        {
+            if (!adapters[i].IsSoftware)
+            {
+                hardware.Add(adapters[i]);
+            }
+        }
+
+        if (hardware.Count > 0)
+        {
+            return hardware;
+        }
+
+        return adapters;
     }
 
     private static void Release(nint comObject)

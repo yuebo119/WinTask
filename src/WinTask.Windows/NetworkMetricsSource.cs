@@ -80,6 +80,7 @@ public sealed class NetworkMetricsSource : INetworkSource
                 DriverDate = adapter.DriverDate,
                 AdapterType = adapter.AdapterType,
                 IsUp = adapter.IsUp,
+                IsVirtual = adapter.IsVirtual,
             });
         }
 
