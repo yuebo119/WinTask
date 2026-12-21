@@ -151,6 +151,8 @@ public sealed record UiState
     public int IconRevision { get; init; }
 
     public double PerfStatsWidth { get; init; } = PerformanceSettings.DefaultStatsWidth;
+
+    public double? PerfSidebarWidth { get; init; }
 }
 
 /// <summary>
@@ -187,6 +189,7 @@ public sealed class AppModel
             HiddenColumns = columns.Hidden,
             ColumnWidths = columns.Widths,
             PerfStatsWidth = Settings.Performance.StatsWidth,
+            PerfSidebarWidth = Settings.Performance.SidebarWidth,
             ReplacementStatus = runtime.TaskManagerReplacement?.GetStatus() ?? TaskManagerReplacementStatus.Disabled,
         };
         Ui = new State<UiState>(initial);
@@ -1228,6 +1231,17 @@ public sealed class AppModel
             : PerformanceSettings.DefaultStatsWidth;
         UpdateUi(s => s with { PerfStatsWidth = clamped });
         Settings.Performance.StatsWidth = clamped;
+        _ = SaveSettingsAsync();
+    }
+
+    /// <summary>Sets the resource sidebar width; null restores the responsive default.</summary>
+    public void SetPerformanceSidebarWidth(double? width)
+    {
+        double? clamped = width is { } requested && double.IsFinite(requested)
+            ? Math.Clamp(requested, PerformanceSettings.MinSidebarWidth, PerformanceSettings.MaxSidebarWidth)
+            : null;
+        UpdateUi(s => s with { PerfSidebarWidth = clamped });
+        Settings.Performance.SidebarWidth = clamped;
         _ = SaveSettingsAsync();
     }
 

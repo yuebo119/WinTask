@@ -158,7 +158,7 @@ public sealed class ProcessColumnSettings
     public double? Width { get; set; }
 }
 
-/// <summary>Performance page layout (resizable statistics panel width in DIP).</summary>
+/// <summary>Performance page layout (resizable resource sidebar and statistics panel widths in DIP).</summary>
 public sealed class PerformanceSettings
 {
     public const double MinStatsWidth = 230;
@@ -167,7 +167,16 @@ public sealed class PerformanceSettings
 
     public const double MaxStatsWidth = 420;
 
+    public const double MinSidebarWidth = 188;
+
+    public const double DefaultSidebarWidth = 252;
+
+    public const double MaxSidebarWidth = 360;
+
     public double StatsWidth { get; set; } = DefaultStatsWidth;
+
+    /// <summary>Custom resource sidebar width; null keeps the responsive CSS default (252/224/200 px).</summary>
+    public double? SidebarWidth { get; set; }
 }
 
 /// <summary>Process table category (columns, sort, view mode, selected page).</summary>
@@ -228,6 +237,14 @@ public sealed class AppSettings
         Performance.StatsWidth = double.IsFinite(Performance.StatsWidth)
             ? System.Math.Clamp(Performance.StatsWidth, PerformanceSettings.MinStatsWidth, PerformanceSettings.MaxStatsWidth)
             : PerformanceSettings.DefaultStatsWidth;
+        if (Performance.SidebarWidth is { } sidebarWidth && double.IsFinite(sidebarWidth))
+        {
+            Performance.SidebarWidth = System.Math.Clamp(sidebarWidth, PerformanceSettings.MinSidebarWidth, PerformanceSettings.MaxSidebarWidth);
+        }
+        else
+        {
+            Performance.SidebarWidth = null;
+        }
 
         if (Startup.BackgroundIntervalSeconds is not (1 or 2 or 5 or 10))
         {

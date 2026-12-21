@@ -16,8 +16,8 @@
 |---|---|---|
 | `dotnet build WinTask.slnx -c Release --no-restore` | 成功；0 警告 / 0 错误 | 通过 |
 | `dotnet format WinTask.slnx --verify-no-changes --no-restore` | 通过 | 通过 |
-| `dotnet test --solution WinTask.slnx -c Release --no-build --no-restore` | **105/105 通过**（Domain 15、Engine/Storage 41、UI Headless 22、Windows 集成 27）；0 失败、0 跳过；新增托盘卡片行、托盘宿主/消息循环、ETW 管理员采集、更新通道配置、UIA/托盘测试 | 通过 |
-| `dotnet publish src/WinTask.Desktop -c Release -r win-x64 -p:PublishAot=true -o artifacts/publish/win-x64` | 成功；`WinTask.exe` **17,863,680 字节（17.04 MiB）**，0 警告/0 错误 | 通过 |
+| `dotnet test --solution WinTask.slnx -c Release --no-build --no-restore` | **106/106 通过**（Domain 15、Engine/Storage 41、UI Headless 23、Windows 集成 27）；0 失败、0 跳过；新增托盘卡片行、托盘宿主/消息循环、ETW 管理员采集、更新通道配置、标题栏原生命中区/唯一搜索框、资源列表分隔条持久化测试 | 通过 |
+| `dotnet publish src/WinTask.Desktop -c Release -r win-x64 -p:PublishAot=true -o artifacts/publish/win-x64` | 成功；`WinTask.exe` **17,875,456 字节（17.05 MiB）**，0 警告/0 错误 | 通过 |
 | `WinTask.AotSmoke` NativeAOT 发布与运行 | `WinTask AOT smoke passed: realized=24, rows=1000, theme-tokens=local` | 通过 |
 | GoldenShots `--check docs/screenshots` | 23/23 逐像素一致（0 容差） | 通过 |
 | GoldenShots `--check-english` | 通过（无未翻译中文） | 通过 |
@@ -46,10 +46,17 @@
 
 ### 0.4 发布交付（G-07，2026-12-22）
 
-- 产物：`artifacts/release/` 下 `WinTask-0.1.0-setup.exe`（**5,940,037 字节**，NSIS 3.11 实编，FileVersion 0.1.0.0）、`wintask-0.1.0-win-x64-portable.zip`（7,749,462 字节）、`wintask-0.1.0-sbom.cdx.json`（36 组件）、`THIRD-PARTY-NOTICES.md`、`RELEASE-NOTES-0.1.0.md`、`SHA256SUMS.txt`（5 文件，`sha256sum -c` 全部 OK）。
+- 产物：`artifacts/release/` 下 `WinTask-0.1.0-setup.exe`（**5,937,648 字节**，NSIS 3.11 实编，FileVersion 0.1.0.0）、`wintask-0.1.0-win-x64-portable.zip`（7,753,729 字节）、`wintask-0.1.0-sbom.cdx.json`（36 组件）、`THIRD-PARTY-NOTICES.md`、`RELEASE-NOTES-0.1.0.md`、`SHA256SUMS.txt`（5 文件，`sha256sum -c` 全部 OK）。
 - 本机 NSIS 冒烟：静默安装 exit 0；安装目录文件（`WinTask.exe`/`README.md`/`LICENSE`/`RELEASE-NOTES.md`/`THIRD-PARTY-NOTICES.md`/`Uninstall.exe`）、64 位卸载注册表项（`DisplayVersion=0.1.0`）、全用户开始菜单快捷方式、`HKLM\Software\WinTask` 均存在；安装后的 `WinTask.exe` 以 `--software --probe-output` 运行成功（`mainToReadyMs=17.83`、`backend=Software`）且哈希与发布文件一致；静默卸载后安装目录、卸载项、`HKLM\Software\WinTask` 与快捷方式全部清除。
 - 签名流程：`scripts/release.ps1 -SigningCertThumbprint` 用临时受信自签证书验证 `WinTask.exe` 与 `setup.exe` 的 `Get-AuthenticodeSignature` 均为 `Valid`（测试后清理证书）；**正式发布仍需用户提供 EV 证书**，当前产物未签名。
 - 更新通道：`UpdateChannelConfig` 默认空配置（无网络请求）；`-p:WinTaskUpdateChannelConfig=<json>` 嵌入验证通过；`scripts/update-channel.ps1` 生成 ECDSA P-256 密钥、配置与签名清单并自校验通过；官方清单 URL 与生产公钥待发布时注入。
+
+### 0.5 窗口与界面交互修复（ADR-0016，2026-12-22）
+
+- **搜索入口**：标题栏改为独立“命令面板”按钮（Command 图标 + `Ctrl K`，不显示为搜索输入），进程页 `Ctrl+F` 搜索框为唯一搜索框（Headless 断言仅 1 个 `.wt-search`）。
+- **窗口缩放与标题栏**：主窗口改用 `WindowDecorations.ExtendClientArea` + `Resizable=true`；`WM_NCHITTEST` 实测标题栏空白 = `HTCAPTION(2)`、右边缘 = `HTRIGHT(11)`、内容区 = `HTCLIENT(1)`；拖动右边框使窗口宽度 1882→1762 物理像素；双击标题栏最大化（`IsZoomed=True`、全屏工作区），最大化按钮 UIA 名称/图标切换为“还原”，点击还原恢复“最大化”。
+- **性能页双分隔条**：新增左侧资源列表分隔条（188–360 px，默认 XL 252 / L 224 / M 200，`PerformanceSettings.SidebarWidth` 持久化，双击/`Home/Enter` 复位、`←/→` ±16/48）；右侧统计栏分隔条（230–420 px，默认 294）补齐双击复位与统一步长。真实窗口长拖动（中途停顿 1.4 s 跨多次 1 s 快照刷新）资源列表 252→319 px、统计栏 294→337 px，均写入 `settings.json` 并保持 UIA `aria-valuenow` 更新。
+- **响应式排版**：960×600 / 1240×800 / 1600×900 真实窗口与 23 张重新生成的黄金截图核对无溢出；≤1079 px 概览单列+统计栏分隔条隐藏+进程工具栏换行；≤860 px 性能侧栏转为顶部横向资源条并隐藏资源列表分隔条。
 
 ---
 
@@ -80,7 +87,7 @@
 
 ## 2. 自动化验证结果（2026-12-21 历史基线）
 
-> 以下为 2026-12-21 基线数据（100 项测试、17,799,168 字节等）；当前发布候选的最新复验结果、105 项测试、17,863,680 字节、冷启动/热启动/UI tick 与管理端到端见 §0。
+> 以下为 2026-12-21 基线数据（100 项测试、17,799,168 字节等）；当前发布候选的最新复验结果（106 项测试、17,875,456 字节、冷启动/热启动/UI tick、管理员端到端与界面交互修复）见 §0。
 
 | 项目 | 结果 |
 |---|---|

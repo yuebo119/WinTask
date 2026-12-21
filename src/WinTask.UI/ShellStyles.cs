@@ -172,14 +172,14 @@ public static class ShellStyles
         }
         .wt-proto-pill { color: var(--wt-primary); border-color: transparent; background: var(--wt-primary-soft); }
         .wt-cmd-trigger {
-            display: flex; align-items: center; gap: 8px;
-            height: 30px; width: 360px; flex: 0 1 360px; min-width: 150px;
-            padding: 0 8px 0 10px; margin-left: 12px;
-            border: 1px solid var(--wt-border); border-radius: 8px;
+            display: flex; align-items: center; gap: 7px;
+            height: 28px; width: 204px; flex: 0 0 204px; min-width: 120px;
+            padding: 0 7px 0 9px; margin-left: 8px;
+            border: 1px solid var(--wt-border); border-radius: 7px;
             background: var(--wt-muted); color: var(--wt-muted-fg);
             cursor: pointer; font-size: 12px;
         }
-        .wt-cmd-trigger:hover { border-color: var(--wt-border-strong); background: var(--wt-card); color: var(--wt-fg2); }
+        .wt-cmd-trigger:hover { border-color: var(--wt-border-strong); background: var(--wt-card); color: var(--wt-fg); }
         .wt-cmd-trigger .wt-ico { color: var(--wt-muted-2); }
         .wt-cmd-placeholder { flex: 1; overflow: hidden; text-overflow: ellipsis; text-align: left; }
         .wt-kbd {
@@ -432,11 +432,20 @@ public static class ShellStyles
         .wt-mini-bar { flex: 1; background: var(--wt-primary); border-radius: 1px 1px 0 0; }
 
         /* ---------- performance page ---------- */
-        .wt-page-performance .wt-perf { flex: 1; min-height: 0; min-width: 0; display: flex; }
+        .wt-page-performance .wt-perf { flex: 1; min-height: 0; min-width: 0; display: flex; --wt-perf-side-w: 252px; }
         .wt-perf-side {
-            width: 252px; flex: none; display: flex; flex-direction: column;
+            width: var(--wt-perf-side-w, 252px); flex: none; display: flex; flex-direction: column;
             padding: 12px 10px 10px; background: var(--wt-muted); overflow-y: auto;
         }
+        .wt-perf-side-splitter {
+            flex: 0 0 7px; position: relative; z-index: 2; display: flex; align-items: center; justify-content: center;
+            cursor: col-resize; touch-action: none; outline: none; background: transparent;
+        }
+        .wt-perf-side-splitter .wt-perf-splitter-line { width: 1px; height: 100%; border-radius: 2px; background: var(--wt-border-subtle); }
+        .wt-perf-side-splitter:hover .wt-perf-splitter-line,
+        .wt-perf-side-splitter:active .wt-perf-splitter-line,
+        .wt-perf-side-splitter:focus-visible .wt-perf-splitter-line { width: 2px; background: var(--wt-primary); }
+        .wt-perf-side-splitter:focus-visible { background: var(--wt-primary-soft); }
         .wt-res-head { display: flex; align-items: center; justify-content: space-between; padding: 2px 6px 8px; font-size: 11px; font-weight: 550; color: var(--wt-muted-fg); letter-spacing: 0.02em; }
         .wt-res-head text:last-child { font-weight: 400; color: var(--wt-muted-2); font-variant-numeric: tabular-nums; }
         .wt-res-list { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 3px; }
@@ -652,33 +661,37 @@ public static class ShellStyles
         /* ---------- responsive container queries ---------- */
         @container app (max-width: 1279px) {
             .wt-version-pill { display: none; }
-            .wt-cmd-trigger { width: 300px; flex-basis: 300px; }
-            .wt-perf-side { width: 224px; }
+            .wt-cmd-trigger { width: 176px; flex-basis: 176px; }
+            .wt-page-performance .wt-perf { --wt-perf-side-w: 224px; }
         }
         @container app (max-width: 1079px) {
             .wt-proto-pill { display: none; }
-            .wt-cmd-trigger { width: 240px; flex-basis: 240px; }
-            .wt-perf-side { width: 200px; }
+            .wt-cmd-trigger { width: 148px; flex-basis: 148px; }
+            .wt-page-performance .wt-perf { --wt-perf-side-w: 200px; }
             .wt-perf-overview { grid-template-columns: minmax(0, 1fr); gap: 14px; }
             .wt-perf-splitter { display: none; }
             .wt-detail-grid { grid-template-columns: minmax(0, 1fr); }
+            .wt-page-processes > .wt-toolbar { height: auto; min-height: 48px; flex-wrap: wrap; padding-top: 8px; padding-bottom: 8px; row-gap: 8px; }
+            .wt-page-processes > .wt-toolbar .wt-toolbar-spacer { display: none; }
+            .wt-page-processes > .wt-toolbar .wt-search { flex: 1 1 220px; width: auto; }
         }
         @container app (max-width: 959px) {
             .wt-cmd-trigger { display: none; }
             .wt-tab-badge { display: none; }
             .wt-status-extra { display: none; }
-            .wt-page-performance .wt-perf { flex-direction: column; gap: 8px; }
-            .wt-perf-side { width: auto; max-height: 108px; flex-direction: row; overflow-x: auto; overflow-y: hidden; padding: 6px 10px; }
-            .wt-res-head { display: none; }
-            .wt-res-list { flex-direction: row; overflow-x: auto; overflow-y: hidden; }
-            .wt-res-item { min-width: 220px; flex: none; }
-            .wt-perf-main { padding: 12px 14px 14px; }
             .wt-cores-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
             .wt-settings-body { flex-direction: column; }
             .wt-settings-nav { width: auto; flex-direction: row; overflow-x: auto; overflow-y: hidden; border-right: none; border-bottom: 1px solid var(--wt-border-subtle); padding: 6px 8px; }
             .wt-settings-nav-item { flex: none; }
         }
         @container app (max-width: 860px) {
+            .wt-page-performance .wt-perf { flex-direction: column; gap: 8px; }
+            .wt-perf-side { width: auto; max-height: 108px; flex-direction: row; overflow-x: auto; overflow-y: hidden; padding: 6px 10px; }
+            .wt-perf-side-splitter { display: none; }
+            .wt-res-head { display: none; }
+            .wt-res-list { flex-direction: row; overflow-x: auto; overflow-y: hidden; }
+            .wt-res-item { min-width: 220px; flex: none; }
+            .wt-perf-main { padding: 12px 14px 14px; }
             .wt-sheet-panel {
                 top: auto; left: 0; right: 0; bottom: 0; width: auto; max-width: none; height: 72%;
                 border-left: none; border-top: 1px solid var(--wt-border-subtle); box-shadow: 0 -12px 32px rgba(0, 0, 0, 0.12);

@@ -10,7 +10,7 @@ C# 15 / .NET 11 NativeAOT · AwAUI + Shadcn · 单文件 `WinTask.exe` · MIT
 **0.1.0 发布候选已就绪（2026-12-22）：本地功能、自动化测试、管理员端到端、性能门禁（按 ADR-0014 跳过工作集与 72 h soak，VM 测试不做）与发布交付已完成；正式对外发布待 EV 证书签名与生产更新 URL/公钥注入。**
 
 - 已实现（2026-12-22）：进程页（自绘 `ProcessTable` + 列式 SoA 快照、三视图、默认 8 列、热图、真实应用图标、详情 Sheet、多选批量与右键菜单）、性能页（CPU/内存/磁盘/过滤后的真实网络适配器/多 GPU/电池，统计栏可拖动并持久化，硬件/电池详情）、原生托盘（动态 CPU 图标、自定义悬停卡片、右键菜单）、热键/设置 7 分类/中英文 UI、动作与按次 UAC Helper、IFEO 安全策略、ETW 每进程网络（专用会话，不与共享 NT Kernel Logger 冲突）、更新验签与发布时注入机制、便携 ZIP 与 NSIS 安装包；AwAUI **0.3.3**（ADR-0012）；低分配采样与空闲内存收缩（ADR-0013）；Win11 Mica 恢复（Win10 纯色回退）；ADR-0005～0015。
-- 自动化验证：Release 构建 0 警告、格式检查通过、**105/105 测试**（Domain 15、Engine/Storage 41、UI Headless 22、Windows 集成 27）、NativeAOT 单文件 **17.04 MiB（17,863,680 字节）**、AotSmoke、23 张黄金截图 `--check` 与 `--check-english` 通过；详见 [docs/wintask-0.1.0-verification.md](docs/wintask-0.1.0-verification.md) 与 [docs/release-notes-0.1.0.md](docs/release-notes-0.1.0.md)。
+- 自动化验证：Release 构建 0 警告、格式检查通过、**106/106 测试**（Domain 15、Engine/Storage 41、UI Headless 23、Windows 集成 27）、NativeAOT 单文件 **17.05 MiB（17,875,456 字节）**、AotSmoke、23 张黄金截图 `--check` 与 `--check-english` 通过；详见 [docs/wintask-0.1.0-verification.md](docs/wintask-0.1.0-verification.md) 与 [docs/release-notes-0.1.0.md](docs/release-notes-0.1.0.md)。
 - 性能现状（Win10 22H2 / 32 逻辑处理器 / 150% DPI）：跳转滚动 P95 **12.20 ms**（≤16.7 ms 通过）、平滑 P95 **2.39 ms**、排序 P95 **1.16 ms**、UI tick P95 **3.22–3.48 ms**（≤4 ms 通过）、热启动 P95 **75.2 ms**（≤150 ms 通过）、冷启动（清文件缓存模拟）软件 P95 **118.06 ms** / 默认 D3D11 P95 **125.86 ms**（≤400 ms 通过）；空闲工作集约 95.6–95.9 MB（按 ADR-0014 跳过 0.1.0 门禁，历史数据保留）。
 - 管理员端到端（本机，按需 UAC）：UAC Helper 提权结束目标进程、IFEO 启用→接管 `taskmgr.exe`→恢复、ETW `Microsoft-Windows-Kernel-Network` 流量采集均通过；真实窗口 UIA（20 行/8 表头/命令面板）、中文文本输入、Narrator 启动与托盘悬停卡片已实测；NSIS 3.11 安装包本机静默安装/运行/卸载通过。
 - 下一步：提供 EV 证书完成正式签名、注入官方 HTTPS 更新清单地址与 ECDSA 公钥后对外发布；干净基准机/VM 的工作集优化、72 h soak、Win11 Mica/200% DPI/IME 组合/Narrator 实读等按 0.1.x/0.2.0 后续补齐。
@@ -37,7 +37,7 @@ C# 15 / .NET 11 NativeAOT · AwAUI + Shadcn · 单文件 `WinTask.exe` · MIT
 | [wintask-test-performance-plan.md](docs/wintask-test-performance-plan.md) | 测试与性能验证计划 |
 | [wintask-security-ipc-design.md](docs/wintask-security-ipc-design.md) | 安全与权限/IPC 设计 |
 | [wintask-implementation-readiness-audit.md](docs/wintask-implementation-readiness-audit.md) | 实现就绪审计（原型→任务追溯、可行性、统一决策、开工缺口） |
-| [wintask-0.1.0-verification.md](docs/wintask-0.1.0-verification.md) | 0.1.0 最终验证记录（105 测试、AOT、冷启动/热启动/UI tick、管理员端到端、UIA/托盘、发布交付与剩余外部项） |
+| [wintask-0.1.0-verification.md](docs/wintask-0.1.0-verification.md) | 0.1.0 最终验证记录（106 测试、AOT、冷启动/热启动/UI tick、管理员端到端、窗口缩放/性能分隔条/UIA/托盘、发布交付与剩余外部项） |
 | [release-notes-0.1.0.md](docs/release-notes-0.1.0.md) | 0.1.0 发布说明（功能、验证状态、已知限制、安装/卸载与更新） |
 | [adr/README.md](docs/adr/README.md) | 架构决策记录（AwAUI/运行时、单 exe、历史/SQLite、发布门禁与 0.1.0 门禁调整、AwAUI 0.3.3、TUnit、列式 SoA/自绘 ProcessTable、渲染/内存基线、原生托盘与 ETW 加固） |
 

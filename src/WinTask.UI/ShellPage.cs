@@ -20,11 +20,14 @@ public sealed class ShellPage : Component
     private readonly State<int> _revision = new(0);
     private readonly Ref<Element> _searchRef = new();
     private readonly Ref<Element> _paletteRef = new();
+    private readonly State<bool> _maximized = new(false);
     private AppModel? _model;
+    private Window? _stateWindow;
+    private ProcessPage? _processPage;
+    private PerformancePage? _performancePage;
     private Timer? _timer;
     private bool _subscribed;
     private bool _uiTickWarmed;
-    private long _lastTitleClick;
 
     public AppRuntime? Runtime { get; set; }
 
@@ -73,6 +76,12 @@ public sealed class ShellPage : Component
             _subscribed = true;
         }
 
+        EnsureWindowStateSubscription();
+        if (HostWindow is { } window)
+        {
+            _maximized.Value = window.IsMaximized;
+        }
+
         _revision.Value++;
     }
 
@@ -84,10 +93,38 @@ public sealed class ShellPage : Component
             _subscribed = false;
         }
 
+        if (_stateWindow is not null)
+        {
+            _stateWindow.StateChanged -= OnHostWindowStateChanged;
+            _stateWindow = null;
+        }
+
         _timer?.Dispose();
         _timer = null;
         base.OnUnmount();
     }
+
+    private void EnsureWindowStateSubscription()
+    {
+        Window? window = HostWindow;
+        if (ReferenceEquals(window, _stateWindow))
+        {
+            return;
+        }
+
+        if (_stateWindow is not null)
+        {
+            _stateWindow.StateChanged -= OnHostWindowStateChanged;
+        }
+
+        _stateWindow = window;
+        if (window is not null)
+        {
+            window.StateChanged += OnHostWindowStateChanged;
+        }
+    }
+
+    private void OnHostWindowStateChanged(Window window) => _maximized.Value = window.IsMaximized;
 
     /// <summary>Refreshes the UI from the latest published snapshot (used by tests and timer).</summary>
     public void RefreshNow() => _model?.RefreshFromSnapshot();
@@ -226,6 +263,8 @@ public sealed class ShellPage : Component
 
     private Node BuildTitleBar(AppModel model)
     {
+        EnsureWindowStateSubscription();
+        bool maximized = _maximized.Value || (HostWindow?.IsMaximized ?? false);
         bool dark = ResolveDark(model, model.Ui.Peek());
         var themeButton = UiKit.IconButton(
             dark ? WtIcons.Sun : WtIcons.Moon,
@@ -245,8 +284,8 @@ public sealed class ShellPage : Component
             AriaLabel = "打开命令面板",
             Children =
             [
-                UiKit.Icon(WtIcons.Search, 14),
-                new Text("搜索或运行命令…") { Class = "wt-cmd-placeholder" },
+                UiKit.Icon(WtIcons.Command, 14),
+                new Text("命令面板") { Class = "wt-cmd-placeholder" },
                 new Span("Ctrl K") { Class = "wt-kbd" },
             ],
         };
@@ -255,18 +294,11 @@ public sealed class ShellPage : Component
             e.StopPropagation();
             model.OpenPalette();
         };
-        cmdTrigger.Attributes["title"] = "搜索页面、操作、设置或进程 (Ctrl+K)";
+        cmdTrigger.Attributes["title"] = Loc.T("打开命令面板") + " (Ctrl+K)";
 
         var titleLeft = new Div
         {
             Class = "wt-title-left",
-            OnPointerDown = e =>
-            {
-                if (e.Button == PointerButtons.Left)
-                {
-                    HostWindow?.BeginDragMove();
-                }
-            },
             Children =
             [
                 UiKit.BrandIcon(22),
@@ -275,35 +307,18 @@ public sealed class ShellPage : Component
             ],
         };
 
-        var drag = new Div
-        {
-            Class = "wt-drag",
-            OnPointerDown = e =>
-            {
-                if (e.Button != PointerButtons.Left)
-                {
-                    return;
-                }
+        var drag = new Div { Class = "wt-drag" };
 
-                long now = Environment.TickCount64;
-                if (now - _lastTitleClick <= 400)
-                {
-                    _lastTitleClick = 0;
-                    HostWindow?.ToggleMaximize();
-                }
-                else
-                {
-                    _lastTitleClick = now;
-                    HostWindow?.BeginDragMove();
-                }
-            },
-        };
+        Div minimize = WindowButton(WtIcons.Minimize, "最小化", "minimize", () => HostWindow?.Minimize(), close: false);
+        Div maximize = WindowButton(
+            maximized ? WtIcons.Restore : WtIcons.Square,
+            maximized ? "还原" : "最大化",
+            "maximize",
+            () => HostWindow?.ToggleMaximize(),
+            close: false);
+        Div close = WindowButton(WtIcons.X, "关闭", "close", () => HostWindow?.Close(), close: true);
 
-        Div minimize = WindowButton(WtIcons.Minimize, "最小化", () => HostWindow?.Minimize(), close: false);
-        Div maximize = WindowButton(WtIcons.Square, "最大化或还原", () => HostWindow?.ToggleMaximize(), close: false);
-        Div close = WindowButton(WtIcons.X, "关闭", () => HostWindow?.Close(), close: true);
-
-        return new Div
+        var titlebar = new Div
         {
             Class = "wt-titlebar",
             Children =
@@ -327,9 +342,11 @@ public sealed class ShellPage : Component
                 },
             ],
         };
+        titlebar.Attributes["data-window-region"] = "caption";
+        return titlebar;
     }
 
-    private static Div WindowButton(AwAUI.Svg.SvgDocument icon, string aria, Action onClick, bool close)
+    private static Div WindowButton(AwAUI.Svg.SvgDocument icon, string aria, string region, Action onClick, bool close)
     {
         var button = new Div
         {
@@ -339,6 +356,8 @@ public sealed class ShellPage : Component
             AriaLabel = aria,
             Children = [UiKit.Icon(icon, 14)],
         };
+        button.Attributes["data-window-region"] = region;
+        button.Attributes["title"] = aria;
         button.OnClick = e =>
         {
             e.StopPropagation();
@@ -404,10 +423,15 @@ public sealed class ShellPage : Component
         switch (ui.Page)
         {
             case AppPage.Processes:
-                content.Children.Add(new ProcessPage { Model = model, SearchRef = _searchRef });
+                _processPage ??= new ProcessPage { Model = model, SearchRef = _searchRef };
+                _processPage.Model = model;
+                _processPage.SearchRef = _searchRef;
+                content.Children.Add(_processPage);
                 break;
             case AppPage.Performance:
-                content.Children.Add(new PerformancePage { Model = model });
+                _performancePage ??= new PerformancePage { Model = model };
+                _performancePage.Model = model;
+                content.Children.Add(_performancePage);
                 break;
             default:
                 content.Children.Add(BuildPlaceholder(ui.Page));

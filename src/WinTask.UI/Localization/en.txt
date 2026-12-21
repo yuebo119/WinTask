@@ -438,7 +438,9 @@ Windows NPU 性能计数器（能力探测） || Windows NPU performance counter
 替换任务管理器（IFEO） || Replace Task Manager (IFEO)
 替换任务管理器：默认关闭，启用需 UAC 与自检（受保护目录 + 有效签名 + 非安全模式 + 无第三方 Debugger 冲突）；不删除 taskmgr.exe，不覆盖第三方配置，可一键恢复。部分安全软件可能将 IFEO 替换标记为可疑，请保留安装器/说明并使用全局热键 Ctrl+Alt+Esc 作为替代入口。 || Replace Task Manager: off by default; enabling requires UAC and self-checks (protected directory + valid signature + not in safe mode + no third-party Debugger conflict); taskmgr.exe is not deleted, third-party settings are not overwritten, and it can be restored with one click. Some security software may flag the IFEO replacement as suspicious; keep the installer/readme and use the global hotkey Ctrl+Alt+Esc as an alternate entry point.
 最后更新  || Last updated 
+最大化 || Maximize
 最大化或还原 || Maximize or restore
+还原 || Restore
 最小化 || Minimize
 最小化/隐藏到托盘后的采样间隔 || Sampling interval when minimized/hidden to tray
 最忙引擎 || Busiest engine
@@ -737,6 +739,9 @@ NUMA 节点 {0} || NUMA node {0}
 当前权限 || Current privileges
 调整统计信息栏宽度，当前 {statsWidth:0} 像素 || Resize statistics panel, current {0} px
 拖动调整统计信息栏宽度 || Drag to resize statistics panel
+拖动调整统计信息栏宽度 · 双击复位 || Drag to resize statistics panel · double-click to reset
+调整资源列表宽度，当前 {current:0} 像素 || Resize resource list, current {0} px
+拖动调整资源列表宽度 · 双击复位 || Drag to resize resource list · double-click to reset
 虚拟 · {subtitle} || Virtual · {0}
 软件渲染 · {subtitle} || Software · {0}
 {adapter}（虚拟） || {0} (virtual)
