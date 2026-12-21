@@ -4,7 +4,7 @@
 
 | 项目 | 内容 |
 |---|---|
-| 文档版本 | v1.1（2026-12-20，实现就绪审计对齐版） |
+| 文档版本 | v1.2（2026-12-22，同步 ADR-0014 的 0.1.0 门禁调整与冷启动清缓存测量方法） |
 | 产品 | WinTask（开发期统一名称；对外公开品牌待商业化前再评估） |
 | 适用范围 | 0.1.0 首发门禁；0.2.0/0.3.0 回归与增量门禁 |
 | 关联文档 | `docs/wintask-architecture-design.md`、`docs/wintask-task-list.md`、`docs/wintask-metrics-spec.md`、`docs/wintask-security-ipc-design.md`、`docs/wintask-ui-ux-spec.md`、`docs/wintask-context-menu-spec.md`、`docs/wintask-layout-and-drag-spec.md` |
@@ -112,8 +112,9 @@
 - 每项：预热 1 次 + 正式 5 次，取 P95；同机同配置。
 - 绝对阈值 + 同机基线回归：相对基线回退 >10% 判失败。
 - 基线 JSON 按基准机型号/构建号入库（`tests/WinTask.Performance/baselines/*.json`）；发布时记录候选构建与原始数据。
-- 冷启动时间用 ETW 进程创建→窗口事件，不用计时器估算；内存用 `GetProcessMemoryInfo` + PerfView 交叉核对；CPU 用窗口探针/PerfView。
+- 冷启动时间用 ETW 进程创建→窗口事件，不用计时器估算；内存用 `GetProcessMemoryInfo` + PerfView 交叉核对；CPU 用窗口探针/PerfView。0.1.0 实现采用 `scripts/measure-cold-start.ps1`：管理员以 `NtSetSystemInformation(SystemMemoryListInformation)` 执行 `FlushModifiedList + PurgeStandbyList`、等待 2.5 s 稳定，再通过 `explorer.exe`+`wscript` 以中完整性（标准用户）启动 `WinTask.StartupProbe`（1 次预热 + 5 次正式取 P95）；原始数据存 `artifacts/cold-start/`（示例结果：软件 P95 118.06 ms、默认 D3D11 P95 125.86 ms）。该口径为“文件缓存冷、OS 工作集保留”的模拟冷启动，不等同于干净基准机重启后的测量。
 - 性能测量脚本固定：采样窗口、负载、冷/热定义、排序/选择操作序列；脚本与原始数据随版本归档。
+- **0.1.0 门禁调整（ADR-0014，用户 2026-12-22 决定）**：空闲工作集 ≤80 MB 与 72 h soak 在 0.1.0 跳过（测量/记录保留，工作集实测约 95.6–95.9 MB）；VM 测试不做；其余阈值与测试断言不变。
 
 ---
 
@@ -135,7 +136,7 @@
 - **72 h soak**：在物理基准机/VM 上运行，固定负载（后台进程 + 每 10 分钟执行动作：结束、排序、筛选、查看 GPU、打开详情、历史写入（0.3.0））。
 - 观测：句柄数、私有内存、工作集、GC 分配、采样延迟、队列深度、租约计数、日志大小。
 - 判据：无崩溃/挂死；句柄与内存增长不随时间单调上升；采样延迟保持预算；日志滚动/脱敏正确。
-- 频率：0.1.0 发布前必跑；nightly 跑缩短 soak（≥4 h）+ 关键指标；0.2.0/0.3.0 发布前全量 72 h。
+- 频率：0.1.0 按 ADR-0014 **不做**；nightly 跑缩短 soak（≥4 h）+ 关键指标；0.2.0/0.3.0 发布前全量 72 h。
 
 ---
 

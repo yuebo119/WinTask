@@ -1,6 +1,6 @@
 # ADR-0008：G-01 性能门禁评估（列式 SoA、表格热点渲染与工作集）
 
-- 状态：已接受并实施（2026-12-21 用户明确选择方案 A；ADR-0010/0011 后跳转/UI tick/热启动达标，空闲工作集未达 G-01，0.1.0 继续阻塞）
+- 状态：已接受并实施（2026-12-21 用户明确选择方案 A；ADR-0010/0011 后跳转/UI tick/热启动达标，空闲工作集未达 G-01；**发布决策由 ADR-0014 更新**：2026-12-22 用户决定 0.1.0 跳过工作集门禁，测量与未弱化门禁原则继续有效）
 - 日期：2026-12-21
 - 关联：ADR-0004、ADR-0007、ADR-0010、ADR-0011、`docs/wintask-0.1.0-verification.md`、`docs/wintask-task-list.md`、`tests/WinTask.Performance`、`tests/WinTask.StartupProbe`
 
