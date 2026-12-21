@@ -19,9 +19,9 @@
 | 文档 | 版本 | 内容 |
 |---|---|---|
 | [wintask-architecture-design.md](wintask-architecture-design.md) | v2.4 | 架构总纲、Q1–Q14、执行域、SoA/租约、元数据、存储、UI、命令/权限、错误/背压、性能、AOT、反模式 |
-| [wintask-task-list.md](wintask-task-list.md) | v1.4 | 全局门禁 G-01～G-08、0.1.0/0.2.0/0.3.0 任务与验收、SC-01～SC-14 |
-| [wintask-technical-solution.md](wintask-technical-solution.md) | v1.2 | 完整技术栈、架构、采集、UI、历史、权限、性能、路线、风险 |
-| [awaui-dotnet11-technical-plan.md](awaui-dotnet11-technical-plan.md) | v1.2 | AwAUI 评估、Shadcn 选型、CLI/LLM 资源、ProcessTable、性能、路线 |
+| [wintask-task-list.md](wintask-task-list.md) | v2.2 | 全局门禁 G-01～G-08、0.1.0/0.2.0/0.3.0 任务与验收、SC-01～SC-14 |
+| [wintask-technical-solution.md](wintask-technical-solution.md) | v1.3 | 完整技术栈、架构、采集、UI、历史、权限、性能、路线、风险 |
+| [awaui-dotnet11-technical-plan.md](awaui-dotnet11-technical-plan.md) | v1.3 | AwAUI 评估、Shadcn 选型、CLI/LLM 资源、ProcessTable、性能、路线 |
 | [wintask-ui-ux-spec.md](wintask-ui-ux-spec.md) | v1.1 | 0.1.0 可施工级 UI/UX：壳层、token、进程页、性能页、设置、交互、无障碍 |
 | [wintask-context-menu-spec.md](wintask-context-menu-spec.md) | v1.0 | Windows 任务管理器逐页右键菜单对照、WinTask 各页菜单矩阵、平铺入口与版本归属 |
 | [wintask-layout-and-drag-spec.md](wintask-layout-and-drag-spec.md) | v1.0 | 窗口模型、960–1280+ 断点重排、列宽/列换位/Sheet/侧栏拖拽、键盘替代与验收 |
@@ -30,8 +30,8 @@
 | [wintask-security-ipc-design.md](wintask-security-ipc-design.md) | v1.1 | 威胁模型、权限模型、UAC Helper IPC/白名单、IFEO、更新、日志、0.2/0.3 预留 |
 | [wintask-implementation-readiness-audit.md](wintask-implementation-readiness-audit.md) | v1.0 | 实现就绪审计：原型→任务追溯矩阵、可实现性/降级、统一决策、Phase 0 缺口与开工结论 |
 | [wintask-phase0-verification.md](wintask-phase0-verification.md) | v1.0 | Phase 0 工程验证记录：脚手架/依赖锁/CI、AwAUI 0.3.0-preview.1/Shadcn Headless、ProcessTable 1000 行、AOT 发布与启动冒烟、性能基线与缺口 |
-| [wintask-0.1.0-verification.md](wintask-0.1.0-verification.md) | v1.0 | 0.1.0 实现验证记录：功能范围、自动化测试 78/78、AOT 单文件/启动冒烟、性能基线、未验证项与发布前缺口 |
-| [adr/README.md](adr/README.md) | v1.3 | ADR 索引与模板（0001 AwAUI/运行时、0002 单 exe、0003 历史/SQLite、0004 发布门禁/平台、0005 AwAUI 0.3 预览升级、0006 TUnit 测试栈、0007 AwAUI 0.3.0-preview.2 升级、0008 G-01 性能门禁评估、0009 AwAUI 0.3.0 正式版与进程图标） |
+| [wintask-0.1.0-verification.md](wintask-0.1.0-verification.md) | v1.1 | 0.1.0 实现验证记录：功能范围、自动化测试 96/96、列式 SoA + 自绘 ProcessTable、AOT 单文件、真实窗口/探针/性能基线、工作集门禁缺口与发布前未验证项 |
+| [adr/README.md](adr/README.md) | v1.4 | ADR 索引与模板（0001 AwAUI/运行时、0002 单 exe、0003 历史/SQLite、0004 发布门禁/平台、0005 AwAUI 0.3 预览升级、0006 TUnit 测试栈、0007 AwAUI 0.3.0-preview.2 升级、0008 G-01 性能门禁评估、0009 AwAUI 0.3.0 正式版与进程图标、0010 列式 SoA 与自绘 ProcessTable、0011 渲染与内存基线优化） |
 
 ## 版本规则
 

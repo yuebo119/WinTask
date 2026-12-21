@@ -406,14 +406,14 @@
 
 | 区域 | 组件/原语 | 约束 |
 |---|---|---|
-| 壳层 | AwAUI `WindowOptions`（`WindowDecorations.None` 自绘标题栏 + Mica）+ Shadcn Tabs/Command/Dialog/Sheet/Toast/Tooltip/DropdownMenu/ContextMenu/Resizable | 只用公共 API；不修改 AwAUI 源码；经典菜单栏为可选开关 |
-| 进程表 | 自研 `ProcessTable`（`Virtualizer`/`ItemsRepeater` + `DrawingSurface`） | 固定行高；可见行 20–30 + overscan；不每行重型组件；列宽/列顺序/拖拽状态由视图逻辑管理 |
+| 壳层 | AwAUI `WindowOptions`（`WindowDecorations.None` 自绘标题栏；0.1.0 按 ADR-0011 暂设 `WindowBackdrop.None`）+ 本地 `ShellStyles` token / 命令/对话框/Sheet/菜单 | 只用公共 API；不修改 AwAUI 源码；经典菜单栏为可选开关；G-01 达标后复评 Mica |
+| 进程表 | 自研 `ProcessTable`（DOM 表头 + 原生滚动 + `DrawingSurface` 自绘表体 + 64 槽语义镜像，ADR-0010） | 固定行高；仅绘制可见行约 20–30；不每行重型组件；列宽/列顺序/拖拽状态由视图逻辑管理 |
 | 品牌图标 | `assets/branding/wintask.ico` + 16–1024 PNG + 托盘单色 SVG/PNG | 嵌入 exe/窗口/任务栏/托盘/安装器/关于页；不替换 Lucide 图标语义 |
 | 文本/数字 | `Text.BindFormatted<T>` + tabular-nums | 高频数值不重建字符串/不触发 Build |
 | 热图/迷你图 | `DrawingSurface` 局部 `InvalidatePaint(Rect)` | 分块缓存；不每帧 `ClipPath`/`PushLayer` |
 | 性能大图 | `AwAUI.Charts.StreamingLineChart` + `RingBufferSeries` | 60 s 窗口；不可见/最小化停止动画 |
 | 状态 | 离散 UI 状态 `State<T>`；数值/图表 paint-only | 16 ms 循环内不改 `State<T>` |
-| 主题 | `ShadcnTheme` + 语义 token | 不硬编码颜色；浅/深/高对比 token 完整 |
+| 主题 | 本地 `ShellStyles` 语义 token（`data-wt-dark`/`data-wt-contrast`）+ 根节点 Shadcn 语义属性；不加载完整生成版 Shadcn/Tailwind CSS（ADR-0011） | 不硬编码颜色；浅/深/高对比 token 完整 |
 | 图标 | `AwAUI.Icons.Lucide` `<Icon Document="@LucideIcons.X" />` | 不存在 `<LucideIcon>` 组件 |
 | 表格语义 | UIA/aria 属性 + 键盘 | 自研表格必须保留语义行/单元格 |
 
