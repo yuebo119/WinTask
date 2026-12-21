@@ -1,11 +1,11 @@
 <Project>
   <PropertyGroup>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
-    <AwAuiVersion>0.3.0-preview.1</AwAuiVersion>
+    <AwAuiVersion>0.3.0-preview.2</AwAuiVersion>
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- AwAUI: latest preview per AGENTS.md §4 and ADR-0005 (user instruction 2026-12-20). -->
+    <!-- AwAUI: latest preview per AGENTS.md §4 and ADR-0007 (upgraded from 0.3.0-preview.1, ADR-0005). -->
     <PackageVersion Include="AwAUI" Version="$(AwAuiVersion)" />
     <PackageVersion Include="AwAUI.Desktop.App" Version="$(AwAuiVersion)" />
     <PackageVersion Include="AwAUI.Markup" Version="$(AwAuiVersion)" />
