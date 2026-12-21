@@ -250,4 +250,47 @@ internal static unsafe partial class NativeMethods
     // ---- dxgi ----
     [LibraryImport("dxgi.dll")]
     internal static partial int CreateDXGIFactory1(Guid* riid, out nint factory);
+
+    // ---- shell icons ----
+    [LibraryImport("shell32.dll", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
+    internal static partial nint SHGetFileInfoW(string path, uint fileAttributes, ref ShFileInfo info, uint infoSize, uint flags);
+
+    [LibraryImport("shell32.dll")]
+    internal static partial int SHGetImageList(int imageList, Guid* riid, out nint imageListHandle);
+
+    [LibraryImport("shell32.dll", StringMarshalling = StringMarshalling.Utf16)]
+    internal static partial uint ExtractIconExW(string file, int iconIndex, out nint iconLarge, out nint iconSmall, uint icons);
+
+    [LibraryImport("comctl32.dll")]
+    internal static partial nint ImageList_GetIcon(nint imageList, int index, uint flags);
+
+    [LibraryImport("user32.dll", SetLastError = true)]
+    internal static partial int GetIconInfo(nint icon, out IconInfo info);
+
+    [LibraryImport("user32.dll")]
+    internal static partial int DestroyIcon(nint icon);
+
+    [LibraryImport("user32.dll")]
+    internal static partial nint GetDC(nint window);
+
+    [LibraryImport("user32.dll")]
+    internal static partial int ReleaseDC(nint window, nint dc);
+
+    [LibraryImport("gdi32.dll")]
+    internal static partial nint CreateCompatibleDC(nint dc);
+
+    [LibraryImport("gdi32.dll")]
+    internal static partial int DeleteDC(nint dc);
+
+    [LibraryImport("gdi32.dll", SetLastError = true, EntryPoint = "GetObjectW")]
+    internal static partial int GetObject(nint obj, int size, void* buffer);
+
+    [LibraryImport("gdi32.dll", SetLastError = true)]
+    internal static partial int GetDIBits(nint dc, nint bitmap, uint start, uint lines, void* bits, ref BitmapInfo info, uint usage);
+
+    [LibraryImport("gdi32.dll", SetLastError = true, EntryPoint = "GetDIBits")]
+    internal static partial int GetDIBitsMono(nint dc, nint bitmap, uint start, uint lines, void* bits, ref BitmapInfo1Bpp info, uint usage);
+
+    [LibraryImport("gdi32.dll", SetLastError = true)]
+    internal static partial int DeleteObject(nint obj);
 }

@@ -367,6 +367,8 @@ public static class ShellStyles
             color: #ffffff; font-size: 10px; font-weight: 700; line-height: 1;
         }
         .wt-app-glyph.lg { width: 34px; height: 34px; border-radius: 9px; font-size: 15px; }
+        .wt-app-icon { width: 20px; height: 20px; border-radius: 5px; flex: none; display: block; }
+        .wt-app-icon.lg { width: 34px; height: 34px; border-radius: 8px; }
         .wt-app-c0 { background: #f97316; }
         .wt-app-c1 { background: #0ea5e9; }
         .wt-app-c2 { background: #ef4444; }

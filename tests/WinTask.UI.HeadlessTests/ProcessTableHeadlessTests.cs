@@ -176,7 +176,7 @@ public sealed class ProcessTableHeadlessTests
     private static bool HasClass(Element element, string name) =>
         (element.GetAttribute("class") ?? string.Empty).Contains(name, StringComparison.Ordinal);
 
-    private static AppRuntime CreateRuntime()
+    private static AppRuntime CreateRuntime(IProcessIconSource? icons = null)
     {
         var store = new SnapshotStore();
         var processSource = new SimpleProcessSource();
@@ -192,6 +192,7 @@ public sealed class ProcessTableHeadlessTests
             Sampler = sampler,
             Commands = new CommandDispatcher(actions),
             Metadata = new ProcessMetadataService(new SimpleMetadataResolver()),
+            Icons = icons,
             Hardware = new HardwareService(new SimpleHardwareSource()),
             SettingsStore = new MemorySettingsStore(),
             Actions = actions,
@@ -551,6 +552,98 @@ public sealed class ProcessTableHeadlessTests
         }
 
         await Assert.That(visible).IsGreaterThan(100);
+    }
+
+    [Test]
+    public async Task ProcessTable_loads_icons_asynchronously_and_reuses_cached_bitmaps()
+    {
+        ShadcnTheme.Register();
+        var icons = new StubIconSource();
+        AppRuntime runtime = CreateRuntime(icons);
+        await runtime.Sampler.SampleOnceAsync();
+        await runtime.Sampler.SampleOnceAsync();
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames();
+
+        List<Element> images = [];
+        for (int attempt = 0; attempt < 100; attempt++)
+        {
+            images = host.FindAll(e => HasClass(e, "wt-app-icon"));
+            if (images.Count > 0)
+            {
+                break;
+            }
+
+            await Task.Delay(20);
+            host.RunFrames();
+        }
+
+        await Assert.That(images.Count).IsGreaterThan(0);
+        await Assert.That(images.All(e => e.GetAttribute("aria-hidden") == "true")).IsTrue();
+        int calls = icons.Calls;
+        await Assert.That(calls).IsBetween(1, 6);
+        page.RefreshNow();
+        host.RunFrames();
+        await Task.Delay(50);
+        host.RunFrames();
+        await Assert.That(icons.Calls).IsEqualTo(calls);
+    }
+
+    [Test]
+    public async Task ProcessTable_falls_back_to_glyph_when_icon_is_unavailable()
+    {
+        ShadcnTheme.Register();
+        var icons = new StubIconSource(returnNull: true);
+        AppRuntime runtime = CreateRuntime(icons);
+        await runtime.Sampler.SampleOnceAsync();
+        await runtime.Sampler.SampleOnceAsync();
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames();
+        await Task.Delay(80);
+        host.RunFrames();
+
+        List<Element> images = host.FindAll(e => HasClass(e, "wt-app-icon"));
+        List<Element> glyphs = host.FindAll(e => HasClass(e, "wt-app-glyph"));
+        await Assert.That(images).IsEmpty();
+        await Assert.That(glyphs.Count).IsGreaterThan(0);
+    }
+
+    private sealed class StubIconSource : IProcessIconSource
+    {
+        private readonly bool _returnNull;
+        private int _calls;
+
+        public StubIconSource(bool returnNull = false) => _returnNull = returnNull;
+
+        public int Calls => Volatile.Read(ref _calls);
+
+        public ValueTask<Result<ProcessIconData?>> ResolveAsync(
+            ProcessKey key,
+            string processName,
+            string? knownPath = null,
+            CancellationToken cancellationToken = default)
+        {
+            Interlocked.Increment(ref _calls);
+            if (_returnNull)
+            {
+                return ValueTask.FromResult(Result<ProcessIconData?>.Success(null));
+            }
+
+            byte[] rgba = new byte[4 * 4 * 4];
+            for (int i = 0; i < rgba.Length; i += 4)
+            {
+                rgba[i] = 37;
+                rgba[i + 1] = 99;
+                rgba[i + 2] = 235;
+                rgba[i + 3] = 255;
+            }
+
+            return ValueTask.FromResult(Result<ProcessIconData?>.Success(new ProcessIconData(rgba, 4, 4, "stub-app-icon")));
+        }
     }
 
     private sealed class SimpleProcessSource : IProcessSnapshotSource

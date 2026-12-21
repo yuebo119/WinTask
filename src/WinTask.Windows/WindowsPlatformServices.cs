@@ -17,6 +17,7 @@ public sealed class WindowsPlatformServices : IDisposable
         HardwareInfoSource = new HardwareInfoSource();
         ActionService = new WindowsProcessActionService(SnapshotSource);
         MetadataResolver = new WindowsProcessMetadataResolver();
+        IconSource = new WindowsProcessIconSource();
         PrivilegeBroker = new ElevatedPrivilegeBroker(ActionService, TimeProvider);
     }
 
@@ -39,6 +40,8 @@ public sealed class WindowsPlatformServices : IDisposable
     public WindowsProcessActionService ActionService { get; }
 
     public WindowsProcessMetadataResolver MetadataResolver { get; }
+
+    public WindowsProcessIconSource IconSource { get; }
 
     public ElevatedPrivilegeBroker PrivilegeBroker { get; }
 

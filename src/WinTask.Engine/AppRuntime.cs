@@ -15,6 +15,8 @@ public sealed class AppRuntime
 
     public required ProcessMetadataService Metadata { get; init; }
 
+    public IProcessIconSource? Icons { get; init; }
+
     public required HardwareService Hardware { get; init; }
 
     public required ISettingsStore SettingsStore { get; init; }

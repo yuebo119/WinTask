@@ -72,6 +72,15 @@ public interface IProcessMetadataResolver
     ValueTask<Result<ProcessMetadata>> ResolveAsync(ProcessKey key, CancellationToken cancellationToken = default);
 }
 
+/// <summary>Decoded process icon bitmap in straight-alpha RGBA order.</summary>
+public sealed record ProcessIconData(byte[] Rgba, int Width, int Height, string? ImagePath);
+
+/// <summary>Resolves and caches each executable's shell icon off the sampling/UI hot path.</summary>
+public interface IProcessIconSource
+{
+    ValueTask<Result<ProcessIconData?>> ResolveAsync(ProcessKey key, string processName, string? knownPath = null, CancellationToken cancellationToken = default);
+}
+
 /// <summary>Audit sink for process commands. Implementations must redact commands/paths/users.</summary>
 public interface ICommandAuditLog
 {

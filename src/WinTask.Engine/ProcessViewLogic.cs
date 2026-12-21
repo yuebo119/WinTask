@@ -18,11 +18,15 @@ public sealed record ProcessViewRow(
     int Depth,
     int ChildCount,
     bool IsExpanded,
-    string GroupKey)
+    string GroupKey,
+    ProcessKey IconSourceKey = default)
 {
     public bool IsGroup => Kind == ProcessViewRowKind.GroupHeader;
 
     public ProcessKey Key => Row.Key;
+
+    /// <summary>Group headers borrow the first member's process identity for icon lookup.</summary>
+    public ProcessKey IconKey => IsGroup && IconSourceKey.Pid != 0 ? IconSourceKey : Row.Key;
 }
 
 /// <summary>
@@ -115,7 +119,7 @@ public static class ProcessViewLogic
         {
             string key = aggregate.GroupName ?? aggregate.Name;
             bool expanded = collapsedGroups is null || !collapsedGroups.Contains(key);
-            result.Add(new ProcessViewRow(ProcessViewRowKind.GroupHeader, aggregate, 0, members.Count, expanded, key));
+            result.Add(new ProcessViewRow(ProcessViewRowKind.GroupHeader, aggregate, 0, members.Count, expanded, key, members[0].Key));
             if (!expanded)
             {
                 continue;

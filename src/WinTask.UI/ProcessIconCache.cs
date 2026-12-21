@@ -1,0 +1,180 @@
+using System;
+using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
+using AwAUI;
+using AwAUI.Graphics;
+using AwAUI.UI;
+using WinTask.Domain;
+
+namespace WinTask.UI;
+
+/// <summary>
+/// Bounded, asynchronous process icon cache. Visible rows request icons while building; misses are
+/// resolved on one background worker (never on the UI or sampling thread) and a single
+/// <see cref="IconsUpdated"/> notification triggers the next frame after a batch completes.
+/// Icons are shared by executable path so scrolling and multiple instances of an app reuse one bitmap.
+/// </summary>
+public sealed class ProcessIconCache
+{
+    private readonly IProcessIconSource? _source;
+    private readonly Lock _gate = new();
+    private readonly Dictionary<ProcessKey, ImageSource?> _byProcess = [];
+    private readonly Queue<ProcessKey> _processOrder = new();
+    private readonly HashSet<ProcessKey> _pending = [];
+    private readonly Queue<IconRequest> _requests = new();
+    private readonly Dictionary<string, ImageSource> _byPath = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Queue<string> _pathOrder = new();
+    private readonly int _maxProcessEntries;
+    private readonly int _maxPathEntries;
+    private bool _workerRunning;
+
+    public ProcessIconCache(IProcessIconSource? source, int maxProcessEntries = 2048, int maxPathEntries = 256)
+    {
+        _source = source;
+        _maxProcessEntries = maxProcessEntries;
+        _maxPathEntries = maxPathEntries;
+    }
+
+    public event Action? IconsUpdated;
+
+    public bool HasSource => _source is not null;
+
+    /// <summary>Returns the cached icon, or queues a resolve and returns null while the row shows its glyph fallback.</summary>
+    public ImageSource? GetOrRequest(ProcessKey key, string displayName, string? knownPath = null)
+    {
+        if (_source is null || key.IsEmpty)
+        {
+            return null;
+        }
+
+        lock (_gate)
+        {
+            if (_byProcess.TryGetValue(key, out ImageSource? cached))
+            {
+                return cached;
+            }
+
+            if (_pending.Add(key))
+            {
+                _requests.Enqueue(new IconRequest(key, displayName, knownPath));
+                if (!_workerRunning)
+                {
+                    _workerRunning = true;
+                    _ = Task.Run(ProcessQueueAsync);
+                }
+            }
+
+            return null;
+        }
+    }
+
+    private async Task ProcessQueueAsync()
+    {
+        while (true)
+        {
+            IconRequest request;
+            lock (_gate)
+            {
+                if (_requests.Count == 0)
+                {
+                    _workerRunning = false;
+                    return;
+                }
+
+                request = _requests.Dequeue();
+            }
+
+            ImageSource? icon = null;
+            try
+            {
+                Result<ProcessIconData?> resolved = await _source!.ResolveAsync(request.Key, request.DisplayName, request.Path).ConfigureAwait(false);
+                if (resolved.IsSuccess && resolved.Value is { } data)
+                {
+                    icon = GetOrCreateImage(data);
+                }
+            }
+            catch (Exception)
+            {
+                icon = null;
+            }
+
+            bool shouldNotify;
+            lock (_gate)
+            {
+                _pending.Remove(request.Key);
+                StoreProcess(request.Key, icon);
+                shouldNotify = _requests.Count == 0;
+            }
+
+            if (shouldNotify)
+            {
+                try
+                {
+                    IconsUpdated?.Invoke();
+                }
+                catch (Exception)
+                {
+                    // Icon notifications are best-effort.
+                }
+            }
+        }
+    }
+
+    private ImageSource GetOrCreateImage(ProcessIconData data)
+    {
+        string pathKey = data.ImagePath ?? string.Empty;
+        if (pathKey.Length > 0)
+        {
+            lock (_gate)
+            {
+                if (_byPath.TryGetValue(pathKey, out ImageSource? existing))
+                {
+                    return existing;
+                }
+            }
+        }
+
+        Bitmap bitmap = Bitmap.FromRgbaUnpremultiplied(data.Rgba, new PixelSize(data.Width, data.Height), PixelFormat.Rgba8888);
+        ImageSource source = ImageSource.FromBitmap(bitmap);
+        if (pathKey.Length == 0)
+        {
+            return source;
+        }
+
+        lock (_gate)
+        {
+            if (_byPath.TryGetValue(pathKey, out ImageSource? existing))
+            {
+                bitmap.Dispose();
+                return existing;
+            }
+
+            if (_byPath.Count >= _maxPathEntries && _pathOrder.Count > 0)
+            {
+                _byPath.Remove(_pathOrder.Dequeue());
+            }
+
+            _byPath[pathKey] = source;
+            _pathOrder.Enqueue(pathKey);
+            return source;
+        }
+    }
+
+    private void StoreProcess(ProcessKey key, ImageSource? icon)
+    {
+        if (!_byProcess.ContainsKey(key))
+        {
+            if (_byProcess.Count >= _maxProcessEntries && _processOrder.Count > 0)
+            {
+                _byProcess.Remove(_processOrder.Dequeue());
+            }
+
+            _processOrder.Enqueue(key);
+        }
+
+        _byProcess[key] = icon;
+    }
+
+    private readonly record struct IconRequest(ProcessKey Key, string DisplayName, string? Path);
+}
