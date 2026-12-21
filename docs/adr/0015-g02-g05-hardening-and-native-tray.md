@@ -51,7 +51,7 @@
 - 性能：排序 P95 1.16 ms、平滑滚动 P95 2.39 ms、跳转 P95 12.20 ms；冷启动（standby 清缓存 + 2.5 s 稳定、explorer/wscript 降权中完整性、1 预热 + 5 次）软件路径 P95 **118.06 ms**、默认 D3D11 P95 **125.86 ms**；热启动 P95 75.1–75.2 ms；UI tick P95 3.22–3.48 ms（另有一轮单次 4.14 ms 记录在原始数据）；工作集约 95.6–95.9 MB（按 ADR-0014 跳过门禁，数据保留）。
 - 管理员端到端：`WinTask.ElevationProbe` 验证 UAC Helper 提权结束受限目标进程 PASS；IFEO 使用本机临时受信自签代码签名证书验证 enable → `taskmgr.exe` 被 WinTask 接管（无原生 taskmgr）→ disable 恢复 PASS；ETW 管理员测试 PASS；测试后证书、IFEO 键与测试目录已清理。
 - 真实窗口：托盘宿主与悬停卡片显示/移出隐藏通过（截图核对 CPU/内存/进程数卡片）；UIA 读取 20 个虚拟化行、8 列表头与汇总、Ctrl+K 命令面板、中文文本输入过滤；Narrator 进程可启动共存（未验证朗读）。
-- 发布交付：便携 ZIP 7,747,546 字节、NSIS 安装包 5,939,366 字节（静默安装/运行/卸载冒烟通过：文件、64 位卸载注册表项、全用户快捷方式、应用启动哈希与发布文件一致，卸载后目录/键/快捷方式清除）、SBOM（36 组件）、THIRD-PARTY-NOTICES、RELEASE-NOTES、SHA256SUMS 校验通过。更新通道注入机制与签名流程（临时自签证书验证 exe/setup 签名均为 Valid）通过。
+- 发布交付：便携 ZIP 7,749,462 字节、NSIS 安装包 5,940,037 字节（静默安装/运行/卸载冒烟通过：文件、64 位卸载注册表项、全用户快捷方式、应用启动哈希与发布文件一致，卸载后目录/键/快捷方式清除）、SBOM（36 组件）、THIRD-PARTY-NOTICES、RELEASE-NOTES、SHA256SUMS 校验通过。更新通道注入机制与签名流程（临时自签证书验证 exe/setup 签名均为 Valid）通过。
 
 ## 影响
 
