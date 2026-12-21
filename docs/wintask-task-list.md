@@ -4,7 +4,7 @@
 
 | 项目 | 内容 |
 |---|---|
-| 文档版本 | v1.6（2026-12-21，0.1.0 实施状态更新；验证与缺口见 `docs/wintask-0.1.0-verification.md`） |
+| 文档版本 | v1.7（2026-12-21，0.1.0 实施状态与原型 UI 对齐更新；验证与缺口见 `docs/wintask-0.1.0-verification.md`） |
 | 产品 | WinTask（开发期统一名称；对外公开品牌待商业化前再评估） |
 | 技术基线 | C# 15 / .NET 11 NativeAOT、AwAUI + Shadcn、自研 ProcessTable、单 `WinTask.exe`、默认标准权限 + UAC Helper、无常驻服务/驱动、MIT |
 | 平台 | Windows 10 22H2 x64（19045）最低；Windows 11 23H2+ 主力；ARM64 后续 |
