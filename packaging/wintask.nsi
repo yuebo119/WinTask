@@ -18,6 +18,14 @@ Unicode true
 !define APP_PUBLISHER "WinTask contributors"
 !define APP_REG_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\WinTask"
 
+VIProductVersion "${VERSION}.0"
+VIAddVersionKey /LANG=1033 "ProductName" "${APP_NAME}"
+VIAddVersionKey /LANG=1033 "FileDescription" "${APP_NAME} ${VERSION} Setup"
+VIAddVersionKey /LANG=1033 "ProductVersion" "${VERSION}"
+VIAddVersionKey /LANG=1033 "FileVersion" "${VERSION}.0"
+VIAddVersionKey /LANG=1033 "CompanyName" "${APP_PUBLISHER}"
+VIAddVersionKey /LANG=1033 "LegalCopyright" "MIT License"
+
 Name "${APP_NAME} ${VERSION}"
 Caption "${APP_NAME} ${VERSION} Setup"
 OutFile "${OUT_FILE}"
@@ -34,10 +42,13 @@ UninstPage uninstConfirm
 UninstPage instfiles
 
 Section "Install ${APP_NAME}" SecInstall
+  SetRegView 64
+  SetShellVarContext all
   SetOutPath "$INSTDIR"
   File "${PUBLISH_DIR}\WinTask.exe"
   File "${PUBLISH_DIR}\README.md"
   File "${PUBLISH_DIR}\LICENSE"
+  File "${PUBLISH_DIR}\RELEASE-NOTES.md"
   File "${PUBLISH_DIR}\THIRD-PARTY-NOTICES.md"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
 
@@ -58,9 +69,12 @@ Section "Install ${APP_NAME}" SecInstall
 SectionEnd
 
 Section "Uninstall"
+  SetRegView 64
+  SetShellVarContext all
   Delete "$INSTDIR\WinTask.exe"
   Delete "$INSTDIR\README.md"
   Delete "$INSTDIR\LICENSE"
+  Delete "$INSTDIR\RELEASE-NOTES.md"
   Delete "$INSTDIR\THIRD-PARTY-NOTICES.md"
   Delete "$INSTDIR\Uninstall.exe"
   RMDir "$INSTDIR"
