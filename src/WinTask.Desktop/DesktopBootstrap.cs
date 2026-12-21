@@ -1,6 +1,8 @@
 using System;
 using System.Diagnostics;
 using System.Threading.Tasks;
+using AwAUI.Graphics;
+using AwAUI.UI;
 using WinTask.Domain;
 using WinTask.Engine;
 using WinTask.Storage;
@@ -44,6 +46,10 @@ public sealed class DesktopBootstrap
 
     public double MainToReadyMs { get; set; }
 
+    public UIHost? Host { get; set; }
+
+    public RenderBackend? Renderer { get; set; }
+
     public AppModel? Model { get; private set; }
 
     public Action? ForceExit { get; set; }
@@ -54,7 +60,6 @@ public sealed class DesktopBootstrap
     {
         Model = model;
         model.SettingsChanged = settings => SettingsChanged?.Invoke(settings);
-        _ = model.EnsureHardwareAsync(forceRefresh: true);
         model.RestartElevatedAsync = async () =>
         {
             string exePath = Environment.ProcessPath ?? string.Empty;

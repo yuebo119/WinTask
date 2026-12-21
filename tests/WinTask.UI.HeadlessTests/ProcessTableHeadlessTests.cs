@@ -4,9 +4,9 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using AwAUI;
+using AwAUI.Graphics;
 using AwAUI.Headless;
 using AwAUI.Platform;
-using AwAUI.Shadcn;
 using AwAUI.Text.Testing;
 using AwAUI.UI;
 using WinTask.Domain;
@@ -94,12 +94,14 @@ public sealed class ProcessTableHeadlessTests
         var host = new UiHost(table);
 
         List<Element> items = host.FindAll(e => e.GetAttribute("part") == "item");
-        Element extent = await Assert.That(host.FindAll(e => e.GetAttribute("part") == "extent")).HasSingleItem();
+        Element extent = await Assert.That(host.FindAll(e => HasClass(e, "wt-pt-spacer"))).HasSingleItem();
 
         await Assert.That(items.Count).IsBetween(1, 40);
         await Assert.That(extent.GetBoundingClientRect().Height).IsCloseTo(32_000f, 1f);
-        await Assert.That(host.Root.RootElement.TextContent).Contains("Blender").WithComparison(StringComparison.Ordinal);
+        await Assert.That(items.Any(e => (e.GetAttribute("aria-label") ?? string.Empty).Contains("Blender", StringComparison.Ordinal))).IsTrue();
         await Assert.That(host.Root.RootElement.TextContent).Contains("CPU").WithComparison(StringComparison.Ordinal);
+        await Assert.That(table.LastPaintedRows).IsBetween(1, 40);
+        await Assert.That(table.LastPaintedHeatCells).IsGreaterThan(0);
     }
 
     [Test]
@@ -117,6 +119,54 @@ public sealed class ProcessTableHeadlessTests
     }
 
     [Test]
+    public async Task ProcessTable_semantic_rows_stay_unique_after_rebuild_at_scrolled_offset()
+    {
+        ProcessRow[] data = ProcessRowFactory.CreateSynthetic(1000);
+        ProcessViewRow[] view = ProcessViewLogic.BuildView(data, null, ProcessSort.Default, ProcessViewMode.List);
+        var wrapper = new RebuildHost(view);
+        var host = new UiHost(wrapper);
+
+        Element scroll = await Assert.That(host.FindAll(e => HasClass(e, "wt-pt-scroll"))).HasSingleItem();
+        scroll.ScrollController.JumpTo(0, 4000);
+        host.RunFrames(4);
+        wrapper.Version.Value = 1;
+        host.RunFrames(8);
+
+        List<Element> items = host.FindAll(e => e.GetAttribute("part") == "item");
+        int[] positions = items.Select(e => int.Parse(e.GetAttribute("aria-posinset") ?? "0", System.Globalization.CultureInfo.InvariantCulture)).ToArray();
+        await Assert.That(positions.Length).IsBetween(1, 40);
+        await Assert.That(positions.Distinct().Count()).IsEqualTo(positions.Length);
+        await Assert.That(positions.Min()).IsBetween(120, 130);
+    }
+
+    private sealed class RebuildHost : Component
+    {
+        private readonly ProcessViewRow[] _rows;
+
+        public RebuildHost(ProcessViewRow[] rows) => _rows = rows;
+
+        public State<int> Version { get; } = new(0);
+
+        protected override Node Build()
+        {
+            _ = Version.Value;
+            return new Div
+            {
+                Children =
+                [
+                    new ProcessTable
+                    {
+                        Rows = (ProcessViewRow[])_rows.Clone(),
+                        Columns = ProcessRow.DefaultColumns,
+                        Selected = new HashSet<ProcessKey>(),
+                        RowHeight = 32,
+                    },
+                ],
+            };
+        }
+    }
+
+    [Test]
     public async Task ProcessTable_search_reduces_realized_range()
     {
         var table = CreateTable([], ProcessViewMode.List, "Blender #0001");
@@ -124,7 +174,7 @@ public sealed class ProcessTableHeadlessTests
 
         List<Element> items = host.FindAll(e => e.GetAttribute("part") == "item");
         await Assert.That(items).HasSingleItem();
-        await Assert.That(host.Root.RootElement.TextContent).Contains("Blender #0001").WithComparison(StringComparison.Ordinal);
+        await Assert.That(items[0].GetAttribute("aria-label")).Contains("Blender #0001").WithComparison(StringComparison.Ordinal);
     }
 
     [Test]
@@ -133,11 +183,12 @@ public sealed class ProcessTableHeadlessTests
         var table = CreateTable([], ProcessViewMode.Apps);
         var host = new UiHost(table);
 
-        string text = host.Root.RootElement.TextContent;
-        await Assert.That(text).Contains("ZZCode(100)").WithComparison(StringComparison.Ordinal);
-        await Assert.That(text).Contains("运行中").WithComparison(StringComparison.Ordinal);
         List<Element> items = host.FindAll(e => e.GetAttribute("part") == "item");
         await Assert.That(items.Count).IsBetween(1, 60);
+        string labels = string.Join('\n', items.Select(e => e.GetAttribute("aria-label") ?? string.Empty));
+        await Assert.That(labels).Contains("ZCode").WithComparison(StringComparison.Ordinal);
+        await Assert.That(labels).Contains("100 个进程").WithComparison(StringComparison.Ordinal);
+        await Assert.That(labels).Contains("运行中").WithComparison(StringComparison.Ordinal);
     }
 
     [Test]
@@ -149,8 +200,8 @@ public sealed class ProcessTableHeadlessTests
         List<Element> resizers = host.FindAll(e => HasClass(e, "wt-col-resizer"));
         await Assert.That(resizers.Count).IsEqualTo(ProcessRow.DefaultColumns.Count);
         await Assert.That(resizers).Contains(e => e.GetAttribute("aria-valuenow") is not null);
-        List<Element> heat = host.FindAll(e => HasClass(e, "wt-heat"));
-        await Assert.That(heat.Count).IsGreaterThan(0);
+        await Assert.That(table.LastPaintedHeatCells).IsGreaterThan(0);
+        await Assert.That(host.FindAll(e => HasClass(e, "wt-pt-surface")).Count).IsEqualTo(1);
     }
 
     [Test]
@@ -158,16 +209,19 @@ public sealed class ProcessTableHeadlessTests
     {
         var table = CreateTable([], ProcessViewMode.List);
         var host = new UiHost(table, 960, 600);
-        Element hscroll = await Assert.That(host.FindAll(e => HasClass(e, "wt-pt-hscroll"))).HasSingleItem();
-        double maxX = hscroll.ScrollController.MaxOffset.X;
+        Element scroll = await Assert.That(host.FindAll(e => HasClass(e, "wt-pt-scroll"))).HasSingleItem();
+        double maxX = scroll.ScrollController.MaxOffset.X;
         await Assert.That(maxX).IsGreaterThan(0);
-        hscroll.ScrollController.JumpTo(maxX, 0);
+        int buildsBefore = table.BuildCount;
+        scroll.ScrollController.JumpTo(maxX, 0);
         host.RunFrames(8);
 
         string expected = maxX.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + "px";
-        await Assert.That(hscroll.GetStyleOverride("--wt-pt-scrollx")).IsEqualTo(expected);
-        Element nameCell = host.FindAll(e => HasClass(e, "wt-pt-cell") && HasClass(e, "name")).First();
-        var transform = nameCell.ComputedStyle?.Transform;
+        Element root = host.FindAll(e => e.GetAttribute("class") == "wt-pt").First();
+        await Assert.That(root.GetStyleOverride("--wt-pt-scrollx")).IsEqualTo(expected);
+        await Assert.That(table.BuildCount).IsEqualTo(buildsBefore);
+        Element nameHeader = host.FindAll(e => HasClass(e, "wt-pt-head-cell") && HasClass(e, "name")).First();
+        var transform = nameHeader.ComputedStyle?.Transform;
         await Assert.That(transform).IsNotNull();
         await Assert.That(transform!.IsNone).IsFalse();
         await Assert.That(transform.Functions[0].Kind.ToString()).IsEqualTo("TranslateX");
@@ -206,7 +260,6 @@ public sealed class ProcessTableHeadlessTests
     [Test]
     public async Task ShellPage_renders_titlebar_tabs_statusbar_and_process_table()
     {
-        ShadcnTheme.Register();
         AppRuntime runtime = CreateRuntime();
         await runtime.Sampler.SampleOnceAsync();
         await runtime.Sampler.SampleOnceAsync();
@@ -251,7 +304,6 @@ public sealed class ProcessTableHeadlessTests
     [Test]
     public async Task ShellPage_opens_palette_settings_detail_and_confirm_overlays()
     {
-        ShadcnTheme.Register();
         AppRuntime runtime = CreateRuntime();
         await runtime.Sampler.SampleOnceAsync();
         var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
@@ -285,7 +337,7 @@ public sealed class ProcessTableHeadlessTests
         model.CloseSettings();
         host.RunFrames();
 
-        ProcessRow first = model.Snapshot.Peek().Rows.First();
+        ProcessRowView first = model.Snapshot.Peek().Rows.First();
         model.OpenDetail(first);
         host.RunFrames();
         await Assert.That(host.Root.RootElement.TextContent).Contains(first.Name).WithComparison(StringComparison.Ordinal);
@@ -354,7 +406,6 @@ public sealed class ProcessTableHeadlessTests
     [Test]
     public async Task PerformancePage_switches_cpu_modes_and_renders_memory_composition()
     {
-        ShadcnTheme.Register();
         AppRuntime runtime = CreateRuntime();
         await runtime.Sampler.SampleOnceAsync();
         var settings = ChineseSettings();
@@ -403,9 +454,9 @@ public sealed class ProcessTableHeadlessTests
         await runtime.Sampler.SampleOnceAsync();
         var model = new AppModel(runtime, ChineseSettings()) { AutoSave = false };
         model.RefreshFromSnapshot(force: true);
-        ProcessRow[] rows = model.Snapshot.Peek().Rows;
-        ProcessRow notepad = rows.First(r => r.Name == "notepad.exe");
-        ProcessRow ping = rows.First(r => r.Name == "ping.exe");
+        ProcessRowCollection rows = model.Snapshot.Peek().Rows;
+        ProcessRowView notepad = rows.First(r => r.Name == "notepad.exe");
+        ProcessRowView ping = rows.First(r => r.Name == "ping.exe");
 
         await model.RequestSetEfficiencyAsync([notepad], true);
         await Assert.That(model.Ui.Peek().Confirm).IsNull();
@@ -448,7 +499,6 @@ public sealed class ProcessTableHeadlessTests
     [Test]
     public async Task ShellPage_layout_stays_within_viewport_across_contract_sizes()
     {
-        ShadcnTheme.Register();
         AppRuntime runtime = CreateRuntime();
         await runtime.Sampler.SampleOnceAsync();
         (float Width, float Height)[] sizes = [(1600, 900), (1280, 800), (1024, 768), (960, 600), (860, 720), (720, 600)];
@@ -478,7 +528,6 @@ public sealed class ProcessTableHeadlessTests
     [Test]
     public async Task PerformancePage_stats_panel_width_is_resizable_and_persisted()
     {
-        ShadcnTheme.Register();
         AppRuntime runtime = CreateRuntime();
         await runtime.Sampler.SampleOnceAsync();
         var settings = ChineseSettings();
@@ -531,7 +580,6 @@ public sealed class ProcessTableHeadlessTests
     [Test]
     public async Task ShellPage_switches_between_chinese_and_english()
     {
-        ShadcnTheme.Register();
         AppRuntime runtime = CreateRuntime();
         await runtime.Sampler.SampleOnceAsync();
         await runtime.Sampler.SampleOnceAsync();
@@ -542,7 +590,8 @@ public sealed class ProcessTableHeadlessTests
 
         string chinese = host.Root.RootElement.TextContent;
         await Assert.That(chinese).Contains("进程").WithComparison(StringComparison.Ordinal);
-        await Assert.That(chinese).Contains("运行中").WithComparison(StringComparison.Ordinal);
+        string chineseLabels = string.Join('\n', host.FindAll(e => e.GetAttribute("part") == "item").Select(e => e.GetAttribute("aria-label") ?? string.Empty));
+        await Assert.That(chineseLabels).Contains("运行中").WithComparison(StringComparison.Ordinal);
 
         AppModel model = page.Model!;
         model.UpdateSettings(s => s.Language.Preference = LanguagePreference.English);
@@ -551,8 +600,9 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(english).Contains("Processes").WithComparison(StringComparison.Ordinal);
         await Assert.That(english).Contains("Performance").WithComparison(StringComparison.Ordinal);
         await Assert.That(english).Contains("Name").WithComparison(StringComparison.Ordinal);
-        await Assert.That(english).Contains("Running").WithComparison(StringComparison.Ordinal);
-        await Assert.That(english.Contains("运行中", StringComparison.Ordinal)).IsFalse();
+        string englishLabels = string.Join('\n', host.FindAll(e => e.GetAttribute("part") == "item").Select(e => e.GetAttribute("aria-label") ?? string.Empty));
+        await Assert.That(englishLabels).Contains("Running").WithComparison(StringComparison.Ordinal);
+        await Assert.That(englishLabels.Contains("运行中", StringComparison.Ordinal)).IsFalse();
 
         model.UpdateSettings(s => s.Language.Preference = LanguagePreference.SimplifiedChinese);
         host.RunFrames();
@@ -587,61 +637,99 @@ public sealed class ProcessTableHeadlessTests
     }
 
     [Test]
-    public async Task ProcessTable_loads_icons_asynchronously_and_reuses_cached_bitmaps()
+    public async Task ProcessIconCache_resolves_asynchronously_and_reuses_cached_bitmaps()
     {
-        ShadcnTheme.Register();
+        var icons = new StubIconSource();
+        var cache = new ProcessIconCache(icons);
+        int updates = 0;
+        cache.IconsUpdated += () => Interlocked.Increment(ref updates);
+        var key1 = new ProcessKey(100, 1);
+        var key2 = new ProcessKey(200, 2);
+
+        Bitmap? first = cache.GetBitmap(key1, "notepad.exe", @"C:\Windows\notepad.exe");
+        await Assert.That(first).IsNull();
+        for (int attempt = 0; attempt < 100 && first is null; attempt++)
+        {
+            await Task.Delay(20);
+            first = cache.GetBitmap(key1, "notepad.exe", @"C:\Windows\notepad.exe");
+        }
+
+        await Assert.That(first).IsNotNull();
+        int calls = icons.Calls;
+        await Assert.That(calls).IsBetween(1, 3);
+
+        Bitmap? second = cache.GetBitmap(key2, "ping.exe", @"C:\Windows\System32\ping.exe");
+        for (int attempt = 0; attempt < 100 && second is null; attempt++)
+        {
+            await Task.Delay(20);
+            second = cache.GetBitmap(key2, "ping.exe", @"C:\Windows\System32\ping.exe");
+        }
+
+        await Assert.That(second).IsNotNull();
+        await Assert.That(ReferenceEquals(first, second)).IsTrue();
+        int callsAfter = icons.Calls;
+        await Assert.That(ReferenceEquals(cache.GetBitmap(key1, "notepad.exe", @"C:\Windows\notepad.exe"), first)).IsTrue();
+        await Task.Delay(50);
+        await Assert.That(icons.Calls).IsEqualTo(callsAfter);
+        await Assert.That(updates).IsGreaterThan(0);
+    }
+
+    [Test]
+    public async Task ProcessTable_paints_cached_icons_and_falls_back_to_glyph()
+    {
         var icons = new StubIconSource();
         AppRuntime runtime = CreateRuntime(icons);
         await runtime.Sampler.SampleOnceAsync();
         await runtime.Sampler.SampleOnceAsync();
-        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
-        var host = new UiHost(page, 1240, 800);
-        page.RefreshNow();
-        host.RunFrames();
-
-        List<Element> images = [];
-        for (int attempt = 0; attempt < 100; attempt++)
+        var model = new AppModel(runtime, ChineseSettings()) { AutoSave = false };
+        model.RefreshFromSnapshot(force: true);
+        ProcessRowCollection rows = model.Snapshot.Peek().Rows;
+        for (int i = 0; i < Math.Min(rows.Count, 30); i++)
         {
-            images = host.FindAll(e => HasClass(e, "wt-app-icon"));
-            if (images.Count > 0)
+            ProcessRowView row = rows[i];
+            Bitmap? resolved = model.Icons.GetBitmap(row.Key, row.Name, row.Path);
+            for (int attempt = 0; attempt < 100 && resolved is null; attempt++)
             {
-                break;
+                await Task.Delay(10);
+                resolved = model.Icons.GetBitmap(row.Key, row.Name, row.Path);
             }
 
-            await Task.Delay(20);
-            host.RunFrames();
+            await Assert.That(resolved).IsNotNull();
         }
+        ProcessViewRow[] view = ProcessViewLogic.BuildView(rows, null, ProcessSort.Default, ProcessViewMode.List);
+        var table = new ProcessTable
+        {
+            Model = model,
+            Rows = view,
+            Columns = ProcessRow.DefaultColumns,
+            Selected = new HashSet<ProcessKey>(),
+            RowHeight = 32,
+        };
+        var host = new UiHost(table, 1240, 800);
+        await Assert.That(table.LastPaintedImages).IsGreaterThan(0);
+        await Assert.That(table.LastPaintedGlyphs).IsEqualTo(0);
 
-        await Assert.That(images.Count).IsGreaterThan(0);
-        await Assert.That(images.All(e => e.GetAttribute("aria-hidden") == "true")).IsTrue();
-        int calls = icons.Calls;
-        await Assert.That(calls).IsBetween(1, 6);
-        page.RefreshNow();
-        host.RunFrames();
-        await Task.Delay(50);
-        host.RunFrames();
-        await Assert.That(icons.Calls).IsEqualTo(calls);
-    }
-
-    [Test]
-    public async Task ProcessTable_falls_back_to_glyph_when_icon_is_unavailable()
-    {
-        ShadcnTheme.Register();
-        var icons = new StubIconSource(returnNull: true);
-        AppRuntime runtime = CreateRuntime(icons);
-        await runtime.Sampler.SampleOnceAsync();
-        await runtime.Sampler.SampleOnceAsync();
-        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
-        var host = new UiHost(page, 1240, 800);
-        page.RefreshNow();
-        host.RunFrames();
+        var missingIcons = new StubIconSource(returnNull: true);
+        AppRuntime missingRuntime = CreateRuntime(missingIcons);
+        await missingRuntime.Sampler.SampleOnceAsync();
+        await missingRuntime.Sampler.SampleOnceAsync();
+        var missingModel = new AppModel(missingRuntime, ChineseSettings()) { AutoSave = false };
+        missingModel.RefreshFromSnapshot(force: true);
+        ProcessRowCollection missingRows = missingModel.Snapshot.Peek().Rows;
+        ProcessViewRow[] missingView = ProcessViewLogic.BuildView(missingRows, null, ProcessSort.Default, ProcessViewMode.List);
+        var fallbackTable = new ProcessTable
+        {
+            Model = missingModel,
+            Rows = missingView,
+            Columns = ProcessRow.DefaultColumns,
+            Selected = new HashSet<ProcessKey>(),
+            RowHeight = 32,
+        };
+        var fallbackHost = new UiHost(fallbackTable, 1240, 800);
         await Task.Delay(80);
-        host.RunFrames();
-
-        List<Element> images = host.FindAll(e => HasClass(e, "wt-app-icon"));
-        List<Element> glyphs = host.FindAll(e => HasClass(e, "wt-app-glyph"));
-        await Assert.That(images).IsEmpty();
-        await Assert.That(glyphs.Count).IsGreaterThan(0);
+        fallbackHost.RunFrames();
+        await Assert.That(fallbackTable.LastPaintedImages).IsEqualTo(0);
+        await Assert.That(fallbackTable.LastPaintedGlyphs).IsGreaterThan(0);
     }
 
     private sealed class StubIconSource : IProcessIconSource

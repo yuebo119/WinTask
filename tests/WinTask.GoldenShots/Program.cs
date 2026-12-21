@@ -7,7 +7,6 @@ using AwAUI;
 using AwAUI.Graphics;
 using AwAUI.Imaging;
 using AwAUI.Render;
-using AwAUI.Shadcn;
 using AwAUI.Text;
 using AwAUI.UI;
 using WinTask.Domain;
@@ -60,7 +59,6 @@ internal static class Program
         }
 
         Directory.CreateDirectory(outDir);
-        ShadcnTheme.Register();
         s_defaultLanguage = string.Equals(Environment.GetEnvironmentVariable("WINTASK_GOLDEN_LANG"), "en", StringComparison.OrdinalIgnoreCase)
             ? LanguagePreference.English
             : LanguagePreference.SimplifiedChinese;
@@ -130,7 +128,7 @@ internal static class Program
             detailHost.RunStable();
             if (i == 0)
             {
-                ProcessRow first = detailModel.Snapshot.Peek().Rows[0];
+                ProcessRowView first = detailModel.Snapshot.Peek().Rows[0];
                 detailModel.OpenDetail(first);
                 detailModel.LoadMetadataAsync(first.Key).GetAwaiter().GetResult();
             }
@@ -154,7 +152,6 @@ internal static class Program
 
     private static int CheckEnglish()
     {
-        ShadcnTheme.Register();
         var time = new ManualTimeProvider(new DateTimeOffset(2026, 12, 21, 14, 30, 0, TimeSpan.FromHours(8)));
         AppRuntime runtime = CreateRuntime(time);
         TextEngine textEngine = new DefaultTextEngine(SystemFonts.CreateCollection());
@@ -246,7 +243,7 @@ internal static class Program
         model.CloseHardwareSheet();
         model.SetPage(AppPage.Processes);
         Scan("processes-return");
-        ProcessRow first = model.Snapshot.Peek().Rows[0];
+        ProcessRowView first = model.Snapshot.Peek().Rows[0];
         model.OpenDetail(first);
         model.LoadMetadataAsync(first.Key).GetAwaiter().GetResult();
         Scan("detail-sheet");

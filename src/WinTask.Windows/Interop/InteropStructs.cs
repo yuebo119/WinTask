@@ -506,16 +506,6 @@ internal unsafe struct NvmeHealthInfoLog
 }
 
 [StructLayout(LayoutKind.Sequential)]
-internal unsafe struct ShFileInfo
-{
-    public nint HIcon;
-    public int IconIndex;
-    public uint Attributes;
-    public fixed char DisplayName[260];
-    public fixed char TypeName[80];
-}
-
-[StructLayout(LayoutKind.Sequential)]
 internal struct IconInfo
 {
     public int IsIcon;

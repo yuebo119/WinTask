@@ -15,7 +15,7 @@ public sealed class ProcessSnapshot
 
     internal ProcessSnapshot(int capacity)
     {
-        Rows = new ProcessRow[capacity];
+        Columns = new ProcessColumns(capacity);
         System = SystemMetrics.Unavailable;
         Sources = Array.Empty<SourceHealth>();
     }
@@ -26,7 +26,11 @@ public sealed class ProcessSnapshot
 
     public long TimestampMonotonicMs { get; internal set; }
 
-    public ProcessRow[] Rows { get; private set; }
+    /// <summary>Columnar storage for process rows; valid indices are [0, Count).</summary>
+    public ProcessColumns Columns { get; }
+
+    /// <summary>Read-only row views over the columns (no per-row objects).</summary>
+    public ProcessRowCollection Rows => new(Columns, Count);
 
     public int Count { get; internal set; }
 
@@ -75,6 +79,7 @@ public sealed class ProcessSnapshot
         TimestampUnixMs = timestampUnixMs;
         TimestampMonotonicMs = timestampMonotonicMs;
         Count = 0;
+        Columns.Count = 0;
         System = SystemMetrics.Unavailable;
         Sources = Array.Empty<SourceHealth>();
         _refCount = 1;
@@ -84,10 +89,10 @@ public sealed class ProcessSnapshot
 
     internal void DetachPool() => _pool = null;
 
-    internal void ReplaceRows(ProcessRow[] rows, int count)
+    internal void SetCount(int count)
     {
-        Rows = rows;
         Count = count;
+        Columns.Count = count;
     }
 }
 
@@ -176,9 +181,9 @@ public sealed class SnapshotPool
             snapshot = new ProcessSnapshot(preferredCapacity);
             snapshot.AttachPool(this);
         }
-        else if (snapshot.Rows.Length < preferredCapacity)
+        else if (snapshot.Columns.Capacity < preferredCapacity)
         {
-            snapshot.ReplaceRows(new ProcessRow[preferredCapacity], 0);
+            snapshot.Columns.EnsureCapacity(preferredCapacity);
         }
 
         snapshot.PrepareForReuse(sequence, timestampUnixMs, timestampMonotonicMs);
@@ -193,7 +198,8 @@ public sealed class SnapshotPool
         }
 
         snapshot.DetachPool();
-        Array.Clear(snapshot.Rows, 0, snapshot.Count);
+        snapshot.Columns.ClearReferences();
+        snapshot.Columns.Count = 0;
         snapshot.Count = 0;
         snapshot.System = SystemMetrics.Unavailable;
         snapshot.Sources = Array.Empty<SourceHealth>();

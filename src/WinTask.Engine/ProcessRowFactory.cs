@@ -34,12 +34,17 @@ public static class ProcessRowFactory
         "Windows",
     ];
 
-    public static ProcessRow[] CreateSynthetic(int count, int seed = 20261220)
+    public static ProcessRow[] CreateSynthetic(int count, int seed = 20261220) =>
+        Materialize(CreateSyntheticColumns(count, seed), count);
+
+    /// <summary>Builds deterministic synthetic data directly in columnar storage (no per-row objects).</summary>
+    public static ProcessColumns CreateSyntheticColumns(int count, int seed = 20261220)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(count);
 
         var random = new Random(seed);
-        var rows = new ProcessRow[count];
+        var columns = new ProcessColumns(count);
+        columns.EnsureCapacity(count);
         for (int i = 0; i < count; i++)
         {
             string app = s_apps[i % s_apps.Length];
@@ -55,18 +60,30 @@ public static class ProcessRowFactory
                 ? null
                 : (ProcessPowerLevel)Math.Min(4, (int)(cpu.Value / 13));
 
-            rows[i] = new ProcessRow(
-                new ProcessKey((uint)(1000 + i), 133_000_000_000_000_000L + i * 10_000L),
-                $"{app} #{i + 1:D4}",
-                status,
-                cpu,
-                memory,
-                disk,
-                network,
-                gpu,
-                power,
-                $@"C:\Program Files\{app}\{app.Replace(" ", string.Empty, StringComparison.Ordinal)}.exe",
-                group);
+            columns.Keys[i] = new ProcessKey((uint)(1000 + i), 133_000_000_000_000_000L + i * 10_000L);
+            columns.Names[i] = $"{app} #{i + 1:D4}";
+            columns.Statuses[i] = status;
+            columns.CpuPercents[i] = cpu;
+            columns.MemoryBytes[i] = memory;
+            columns.DiskBytesPerSecond[i] = disk;
+            columns.NetworkMbps[i] = network;
+            columns.GpuPercents[i] = gpu;
+            columns.Powers[i] = power;
+            columns.Paths[i] = $@"C:\Program Files\{app}\{app.Replace(" ", string.Empty, StringComparison.Ordinal)}.exe";
+            columns.GroupNames[i] = group;
+            columns.Flags[i] = ProcessFlags.None;
+        }
+
+        columns.Count = count;
+        return columns;
+    }
+
+    private static ProcessRow[] Materialize(ProcessColumns columns, int count)
+    {
+        var rows = new ProcessRow[count];
+        for (int i = 0; i < count; i++)
+        {
+            rows[i] = columns.Row(i).ToRow();
         }
 
         return rows;

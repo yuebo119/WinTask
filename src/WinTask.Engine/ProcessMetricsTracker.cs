@@ -15,23 +15,59 @@ public sealed class ProcessMetricsTracker
 
     public int TrackedCount => _previous.Count;
 
-    public ProcessRow[] BuildRows(
+    /// <summary>Computes rates and writes directly into the target column buffer (no per-row objects).</summary>
+    public int BuildColumns(
         RawProcessBatch batch,
         GpuBatch? gpu,
         PerProcessNetworkBatch? network,
         IReadOnlyDictionary<ProcessKey, ProcessMetadata>? metadata,
-        double deltaSeconds)
+        double deltaSeconds,
+        ProcessColumns columns)
     {
         ArgumentNullException.ThrowIfNull(batch);
+        ArgumentNullException.ThrowIfNull(columns);
         int logical = batch.Cpu.LogicalProcessorCount > 0 ? batch.Cpu.LogicalProcessorCount : Environment.ProcessorCount;
         double? baseHz = batch.Cpu.BaseFrequencyMhz.HasValue ? batch.Cpu.BaseFrequencyMhz.Value * 1_000_000d : null;
         double? currentHz = batch.Cpu.CurrentFrequencyMhz.HasValue ? batch.Cpu.CurrentFrequencyMhz.Value * 1_000_000d : null;
         bool hasDelta = deltaSeconds > 0;
         RawProcessSample[] processes = batch.Processes;
-        var rows = new ProcessRow[processes.Length];
-        var seen = new HashSet<ProcessKey>(processes.Length);
+        int count = processes.Length;
+        columns.EnsureCapacity(count);
+        var seen = new HashSet<ProcessKey>(count);
 
-        for (int i = 0; i < processes.Length; i++)
+        ProcessKey[] keys = columns.Keys;
+        string[] names = columns.Names;
+        string[] statuses = columns.Statuses;
+        string?[] paths = columns.Paths;
+        string?[] groupNames = columns.GroupNames;
+        string?[] gpuEngines = columns.GpuEngines;
+        string?[] userNames = columns.UserNames;
+        string?[] commandLines = columns.CommandLines;
+        string?[] publishers = columns.Publishers;
+        string?[] signatures = columns.Signatures;
+        string?[] userSids = columns.UserSids;
+        double?[] cpuPercents = columns.CpuPercents;
+        double?[] memoryBytes = columns.MemoryBytes;
+        double?[] diskBytesPerSecond = columns.DiskBytesPerSecond;
+        double?[] networkMbps = columns.NetworkMbps;
+        double?[] gpuPercents = columns.GpuPercents;
+        double?[] cpuUtilityPercents = columns.CpuUtilityPercents;
+        ProcessPowerLevel?[] powers = columns.Powers;
+        uint[] parentPids = columns.ParentPids;
+        int[] threadCounts = columns.ThreadCounts;
+        int[] handleCounts = columns.HandleCounts;
+        int[] sessionIds = columns.SessionIds;
+        long?[] workingSetBytes = columns.WorkingSetBytes;
+        long?[] commitBytes = columns.CommitBytes;
+        long?[] readRates = columns.ReadBytesPerSecond;
+        long?[] writeRates = columns.WriteBytesPerSecond;
+        long?[] netSendRates = columns.NetworkSendBytesPerSecond;
+        long?[] netReceiveRates = columns.NetworkReceiveBytesPerSecond;
+        long?[] gpuDedicatedBytes = columns.GpuDedicatedMemoryBytes;
+        int?[] priorityClasses = columns.PriorityClasses;
+        ProcessFlags[] flagsBuffer = columns.Flags;
+
+        for (int i = 0; i < count; i++)
         {
             RawProcessSample raw = processes[i];
             seen.Add(raw.Key);
@@ -53,30 +89,30 @@ public sealed class ProcessMetricsTracker
                 currentHz);
             double? cpuUtilityPercent = cpuUtility.HasValue ? cpuUtility.Value : null;
 
-            long? diskBytesPerSecond = null;
-            long? readBytesPerSecond = null;
-            long? writeBytesPerSecond = null;
+            long? diskBytes = null;
+            long? readBytes = null;
+            long? writeBytes = null;
             if (hasPrevious)
             {
-                readBytesPerSecond = Math.Max(0, (long)((raw.ReadTransferBytes - prev.ReadBytes) / deltaSeconds));
-                writeBytesPerSecond = Math.Max(0, (long)((raw.WriteTransferBytes - prev.WriteBytes) / deltaSeconds));
-                diskBytesPerSecond = readBytesPerSecond + writeBytesPerSecond;
+                readBytes = Math.Max(0, (long)((raw.ReadTransferBytes - prev.ReadBytes) / deltaSeconds));
+                writeBytes = Math.Max(0, (long)((raw.WriteTransferBytes - prev.WriteBytes) / deltaSeconds));
+                diskBytes = readBytes + writeBytes;
             }
 
-            double? networkMbps = null;
+            double? netMbps = null;
             long? netSendBps = null;
             long? netReceiveBps = null;
             if (network is not null)
             {
                 if (network.Processes.TryGetValue(raw.Key.Pid, out NetworkRateSample rate))
                 {
-                    networkMbps = rate.SendMbps + rate.ReceiveMbps;
+                    netMbps = rate.SendMbps + rate.ReceiveMbps;
                     netSendBps = rate.SendBytesPerSecond;
                     netReceiveBps = rate.ReceiveBytesPerSecond;
                 }
                 else
                 {
-                    networkMbps = 0d;
+                    netMbps = 0d;
                     netSendBps = 0;
                     netReceiveBps = 0;
                 }
@@ -100,13 +136,11 @@ public sealed class ProcessMetricsTracker
                 }
             }
 
-            ProcessPowerLevel? power = MetricFormulas.EstimatePowerLevel(cpuPercent, gpuPercent, diskBytesPerSecond);
+            ProcessPowerLevel? power = MetricFormulas.EstimatePowerLevel(cpuPercent, gpuPercent, diskBytes);
 
             ProcessMetadata? meta = null;
             metadata?.TryGetValue(raw.Key, out meta);
             string? path = meta?.Path ?? raw.Path;
-            string? userName = meta?.UserName ?? raw.UserName;
-            string? userSid = meta?.UserSid ?? raw.UserSid;
             bool isElevated = meta?.IsElevated ?? raw.IsElevated;
             bool hasVisibleWindow = meta?.HasVisibleWindow ?? raw.HasVisibleWindow;
 
@@ -136,45 +170,37 @@ public sealed class ProcessMetricsTracker
                 flags |= ProcessFlags.Elevated;
             }
 
-            string status = raw.IsSuspended ? "已挂起" : raw.IsEfficiencyMode ? "效率模式" : "正在运行";
-
-            rows[i] = new ProcessRow(
-                raw.Key,
-                raw.Name,
-                status,
-                cpuPercent,
-                raw.PrivateWorkingSetBytes,
-                diskBytesPerSecond,
-                networkMbps,
-                gpuPercent,
-                power,
-                path,
-                Grouping.NameFor(raw.Name, path),
-                cpuUtilityPercent,
-                gpuEngine,
-                raw.ParentPid,
-                raw.ThreadCount,
-                raw.HandleCount,
-                userName,
-                meta?.CommandLine,
-                meta?.Publisher,
-                meta?.Signature,
-                raw.WorkingSetBytes,
-                raw.PagefileBytes,
-                readBytesPerSecond,
-                writeBytesPerSecond,
-                netSendBps,
-                netReceiveBps,
-                gpuDedicated,
-                raw.BasePriority,
-                raw.SessionId,
-                raw.IsSuspended,
-                raw.IsEfficiencyMode,
-                raw.IsProtected,
-                hasVisibleWindow,
-                isElevated,
-                flags,
-                userSid);
+            keys[i] = raw.Key;
+            names[i] = raw.Name;
+            statuses[i] = raw.IsSuspended ? "已挂起" : raw.IsEfficiencyMode ? "效率模式" : "正在运行";
+            paths[i] = path;
+            groupNames[i] = Grouping.NameFor(raw.Name, path);
+            gpuEngines[i] = gpuEngine;
+            userNames[i] = meta?.UserName ?? raw.UserName;
+            commandLines[i] = meta?.CommandLine;
+            publishers[i] = meta?.Publisher;
+            signatures[i] = meta?.Signature;
+            userSids[i] = meta?.UserSid ?? raw.UserSid;
+            cpuPercents[i] = cpuPercent;
+            memoryBytes[i] = raw.PrivateWorkingSetBytes;
+            diskBytesPerSecond[i] = diskBytes;
+            networkMbps[i] = netMbps;
+            gpuPercents[i] = gpuPercent;
+            cpuUtilityPercents[i] = cpuUtilityPercent;
+            powers[i] = power;
+            parentPids[i] = raw.ParentPid;
+            threadCounts[i] = raw.ThreadCount;
+            handleCounts[i] = raw.HandleCount;
+            sessionIds[i] = raw.SessionId;
+            workingSetBytes[i] = raw.WorkingSetBytes;
+            commitBytes[i] = raw.PagefileBytes;
+            readRates[i] = readBytes;
+            writeRates[i] = writeBytes;
+            netSendRates[i] = netSendBps;
+            netReceiveRates[i] = netReceiveBps;
+            gpuDedicatedBytes[i] = gpuDedicated;
+            priorityClasses[i] = raw.BasePriority;
+            flagsBuffer[i] = flags;
 
             _previous[raw.Key] = new PreviousCounters(
                 raw.CpuTime100ns,
@@ -184,6 +210,7 @@ public sealed class ProcessMetricsTracker
                 raw.CycleTime);
         }
 
+        columns.Count = count;
         if (_previous.Count > seen.Count)
         {
             var stale = new List<ProcessKey>();
@@ -199,6 +226,26 @@ public sealed class ProcessMetricsTracker
             {
                 _previous.Remove(stale[i]);
             }
+        }
+
+        return count;
+    }
+
+    /// <summary>Compatibility helper for unit tests/synthetic callers; production sampling uses <see cref="BuildColumns"/>.</summary>
+    public ProcessRow[] BuildRows(
+        RawProcessBatch batch,
+        GpuBatch? gpu,
+        PerProcessNetworkBatch? network,
+        IReadOnlyDictionary<ProcessKey, ProcessMetadata>? metadata,
+        double deltaSeconds)
+    {
+        ArgumentNullException.ThrowIfNull(batch);
+        var columns = new ProcessColumns(batch.Processes.Length);
+        int count = BuildColumns(batch, gpu, network, metadata, deltaSeconds, columns);
+        var rows = new ProcessRow[count];
+        for (int i = 0; i < count; i++)
+        {
+            rows[i] = columns.Row(i).ToRow();
         }
 
         return rows;

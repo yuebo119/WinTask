@@ -200,33 +200,42 @@ public sealed class SamplingCoordinator : IDisposable
                 deltaSeconds = elapsed > 0 && elapsed <= maxGap ? elapsed : 0;
             }
 
-            ProcessRow[] rows = _tracker.BuildRows(batch, gpu, network, _metadata?.Snapshot(), deltaSeconds);
-            _lastSuccessTimestamp = startTimestamp;
-
-            CpuSystemMetrics cpu = batch.Cpu with
-            {
-                ProcessCount = rows.Length,
-                ThreadCount = SumThreads(rows),
-                HandleCount = SumHandles(rows),
-            };
-
-            var system = new SystemMetrics
-            {
-                Cpu = cpu,
-                Memory = batch.Memory,
-                Disks = disks ?? Array.Empty<DiskDeviceMetrics>(),
-                NetworkAdapters = adapters ?? Array.Empty<NetworkAdapterMetrics>(),
-                Gpus = gpu?.Adapters ?? Array.Empty<GpuAdapterMetrics>(),
-                Npu = gpu?.Npu ?? NpuMetrics.Unavailable,
-                Battery = battery ?? BatteryMetrics.Unavailable,
-            };
-
             long sequence = Interlocked.Increment(ref _sequence);
-            ProcessSnapshot snapshot = _pool.Rent(sequence, nowUnixMs, nowMonotonicMs, Math.Max(rows.Length, 64));
-            snapshot.ReplaceRows(rows, rows.Length);
-            snapshot.System = system;
-            snapshot.Sources = _health.SnapshotAll();
-            _store.Publish(snapshot);
+            ProcessSnapshot snapshot = _pool.Rent(sequence, nowUnixMs, nowMonotonicMs, Math.Max(batch.Processes.Length, 64));
+            try
+            {
+                int rowCount = _tracker.BuildColumns(batch, gpu, network, _metadata?.Snapshot(), deltaSeconds, snapshot.Columns);
+                snapshot.SetCount(rowCount);
+                _lastSuccessTimestamp = startTimestamp;
+
+                CpuSystemMetrics cpu = batch.Cpu with
+                {
+                    ProcessCount = rowCount,
+                    ThreadCount = SumThreads(snapshot.Columns, rowCount),
+                    HandleCount = SumHandles(snapshot.Columns, rowCount),
+                };
+
+                var system = new SystemMetrics
+                {
+                    Cpu = cpu,
+                    Memory = batch.Memory,
+                    Disks = disks ?? Array.Empty<DiskDeviceMetrics>(),
+                    NetworkAdapters = adapters ?? Array.Empty<NetworkAdapterMetrics>(),
+                    Gpus = gpu?.Adapters ?? Array.Empty<GpuAdapterMetrics>(),
+                    Npu = gpu?.Npu ?? NpuMetrics.Unavailable,
+                    Battery = battery ?? BatteryMetrics.Unavailable,
+                };
+
+                snapshot.System = system;
+                snapshot.Sources = _health.SnapshotAll();
+                _store.Publish(snapshot);
+            }
+            catch
+            {
+                snapshot.Release();
+                throw;
+            }
+
             _meters.SnapshotMs.Add(ElapsedMs(startTimestamp));
             return true;
         }
@@ -291,23 +300,25 @@ public sealed class SamplingCoordinator : IDisposable
     private double ElapsedMs(long startTimestamp) =>
         _timeProvider.GetElapsedTime(startTimestamp).TotalMilliseconds;
 
-    private static int SumThreads(ProcessRow[] rows)
+    private static int SumThreads(ProcessColumns columns, int count)
     {
         int sum = 0;
-        for (int i = 0; i < rows.Length; i++)
+        int[] values = columns.ThreadCounts;
+        for (int i = 0; i < count; i++)
         {
-            sum += rows[i].ThreadCount;
+            sum += values[i];
         }
 
         return sum;
     }
 
-    private static int SumHandles(ProcessRow[] rows)
+    private static int SumHandles(ProcessColumns columns, int count)
     {
         int sum = 0;
-        for (int i = 0; i < rows.Length; i++)
+        int[] values = columns.HandleCounts;
+        for (int i = 0; i < count; i++)
         {
-            sum += rows[i].HandleCount;
+            sum += values[i];
         }
 
         return sum;

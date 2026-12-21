@@ -42,9 +42,8 @@ public static class ProcessProtectionPolicy
         !string.IsNullOrEmpty(processName) && s_protectedNames.Contains(processName);
 
     /// <summary>Hard protection check: name list, PID 0/4, PPL flag, or this application itself.</summary>
-    public static bool IsHardProtected(ProcessRow row, uint selfPid)
+    public static bool IsHardProtected(ProcessRowView row, uint selfPid)
     {
-        ArgumentNullException.ThrowIfNull(row);
         if (row.IsProtected || row.Key.Pid is 0 or 4)
         {
             return true;
@@ -61,7 +60,7 @@ public static class ProcessProtectionPolicy
     public static bool IsHardProtected(ProcessKey key, string? name, bool isProtectedFlag, uint selfPid) =>
         isProtectedFlag || key.Pid is 0 or 4 || (selfPid != 0 && key.Pid == selfPid) || IsProtectedName(name);
 
-    public static bool IsExplorer(ProcessRow row) =>
+    public static bool IsExplorer(ProcessRowView row) =>
         row.Name.Equals("explorer", StringComparison.OrdinalIgnoreCase)
         || row.Name.Equals("explorer.exe", StringComparison.OrdinalIgnoreCase);
 }

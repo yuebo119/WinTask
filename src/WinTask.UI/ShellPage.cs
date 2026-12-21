@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Threading;
 using AwAUI.Platform;
-using AwAUI.Shadcn;
 using AwAUI.UI;
 using WinTask.Domain;
 using WinTask.Engine;
@@ -24,6 +23,7 @@ public sealed class ShellPage : Component
     private AppModel? _model;
     private Timer? _timer;
     private bool _subscribed;
+    private bool _uiTickWarmed;
     private long _lastTitleClick;
 
     public AppRuntime? Runtime { get; set; }
@@ -99,7 +99,15 @@ public sealed class ShellPage : Component
         Node node = Loc.Apply(BuildCore());
         if (_model is not null && Runtime is not null)
         {
-            Runtime.Meters.UiTickMs.Add(System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+            // Performance rule: one warmup sample is excluded; P95 is computed over steady-state ticks.
+            if (_uiTickWarmed)
+            {
+                Runtime.Meters.UiTickMs.Add(System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+            }
+            else
+            {
+                _uiTickWarmed = true;
+            }
         }
 
         return node;
@@ -126,11 +134,15 @@ public sealed class ShellPage : Component
         bool highContrast = settings.Appearance.HighContrast || Platform.Settings?.HighContrast == true;
         UseEffect(() =>
         {
+            AwAUI.UI.AppTheme.Use("shadcn");
             if (Root is { } root)
             {
-                ShadcnTheme.SetDark(root, dark);
-                ShadcnTheme.SetBaseColor(root, ShadcnBaseColor.Zinc);
-                ShadcnTheme.SetAccentColor(root, MapAccent(settings.Appearance.Accent));
+                // Keep Shadcn semantic theme attributes on the root without loading the full
+                // generated Shadcn/Tailwind stylesheet; WinTask styles come from ShellStyles.Css.
+                Element rootElement = root.RootElement;
+                rootElement.SetAttributeOverride("data-aw-theme", dark ? "dark" : null);
+                rootElement.SetAttributeOverride("data-aw-base", "zinc");
+                rootElement.SetAttributeOverride("data-aw-accent", AccentName(settings.Appearance.Accent));
             }
 
             return null;
@@ -169,7 +181,7 @@ public sealed class ShellPage : Component
         return app;
     }
 
-    private static bool ResolveDark(AppModel model, UiState ui)
+    internal static bool ResolveDark(AppModel model, UiState ui)
     {
         _ = ui.SettingsRevision;
         AppTheme theme = model.Settings.Appearance.Theme;
@@ -201,13 +213,13 @@ public sealed class ShellPage : Component
         }
     }
 
-    private static ShadcnAccentColor MapAccent(AccentColor accent) => accent switch
+    private static string? AccentName(AccentColor accent) => accent switch
     {
-        AccentColor.Blue => ShadcnAccentColor.Blue,
-        AccentColor.Indigo => ShadcnAccentColor.Violet,
-        AccentColor.Teal => ShadcnAccentColor.Green,
-        AccentColor.Rose => ShadcnAccentColor.Rose,
-        _ => ShadcnAccentColor.Default,
+        AccentColor.Blue => "blue",
+        AccentColor.Indigo => "violet",
+        AccentColor.Teal => "green",
+        AccentColor.Rose => "rose",
+        _ => null,
     };
 
     private Node BuildTitleBar(AppModel model)
@@ -758,11 +770,11 @@ public sealed class ShellPage : Component
 
         if (e.Key == "Enter" && ui.Selected.Count == 1 && ui.ContextMenu is null && ui.AppMenuOpen is false)
         {
-            ProcessRow? row = FindSingleSelected(model, ui.Selected);
-            if (row is not null)
+            ProcessRowView? row = FindSingleSelected(model, ui.Selected);
+            if (row is { } selectedRow)
             {
                 e.PreventDefault();
-                model.OpenDetail(row);
+                model.OpenDetail(selectedRow);
             }
 
             return;
@@ -827,10 +839,10 @@ public sealed class ShellPage : Component
 
     private static ProcessViewRow[] ComputeViewRows(AppModel model) => model.BuildViewRows();
 
-    private static List<ProcessRow> SelectedRows(AppModel model, HashSet<ProcessKey> selected)
+    private static List<ProcessRowView> SelectedRows(AppModel model, HashSet<ProcessKey> selected)
     {
-        ProcessRow[] rows = model.Snapshot.Peek().Rows;
-        var result = new List<ProcessRow>(selected.Count);
+        ProcessRowCollection rows = model.Snapshot.Peek().Rows;
+        var result = new List<ProcessRowView>(selected.Count);
         for (int i = 0; i < rows.Length; i++)
         {
             if (selected.Contains(rows[i].Key))
@@ -842,9 +854,9 @@ public sealed class ShellPage : Component
         return result;
     }
 
-    private static ProcessRow? FindSingleSelected(AppModel model, HashSet<ProcessKey> selected)
+    private static ProcessRowView? FindSingleSelected(AppModel model, HashSet<ProcessKey> selected)
     {
-        ProcessRow[] rows = model.Snapshot.Peek().Rows;
+        ProcessRowCollection rows = model.Snapshot.Peek().Rows;
         for (int i = 0; i < rows.Length; i++)
         {
             if (selected.Contains(rows[i].Key))

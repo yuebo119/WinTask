@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using AwAUI;
-using AwAUI.Shadcn;
 using AwAUI.Text.Testing;
 using AwAUI.UI;
 using WinTask.Domain;
@@ -14,7 +13,6 @@ internal static class Program
 {
     private static int Main()
     {
-        ShadcnTheme.Register();
 
         var pipeline = new RenderPipeline(new TestTextEngine());
         pipeline.SetViewport(new Size(1240, 800), 1f);
@@ -45,7 +43,7 @@ internal static class Program
             throw new InvalidOperationException("Last row was not realized after scrolling to end.");
         }
 
-        Console.WriteLine($"WinTask AOT smoke passed: realized={realized}, rows=1000, shadcn=registered");
+        Console.WriteLine($"WinTask AOT smoke passed: realized={realized}, rows=1000, theme-tokens=local");
         return 0;
     }
 

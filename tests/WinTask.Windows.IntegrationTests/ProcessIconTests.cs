@@ -10,8 +10,8 @@ public sealed class ProcessIconTests
     [Test]
     public async Task Process_icon_source_extracts_caches_and_falls_back_when_unavailable()
     {
-        string? exe = Environment.ProcessPath;
-        await Assert.That(exe).IsNotNull();
+        string exe = Path.Combine(Environment.SystemDirectory, "notepad.exe");
+        await Assert.That(File.Exists(exe)).IsTrue();
         var source = new WindowsProcessIconSource();
 
         Result<ProcessIconData?> first = await source.ResolveAsync(new ProcessKey(0, 0), "test", exe);
