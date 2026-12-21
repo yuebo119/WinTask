@@ -1,11 +1,11 @@
 <Project>
   <PropertyGroup>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
-    <AwAuiVersion>0.3.0</AwAuiVersion>
+    <AwAuiVersion>0.3.1</AwAuiVersion>
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- AwAUI: stable 0.3.0 baseline per ADR-0009 (upgraded from 0.3.0-preview.2, ADR-0007). -->
+    <!-- AwAUI: 0.3.1 is the latest fully published NuGet patch (0.3.0 per ADR-0009; GitHub v0.3.2/v0.3.3 exist but NuGet 0.3.3 is incomplete as of 2026-12-21; see ADR-0012). -->
     <PackageVersion Include="AwAUI" Version="$(AwAuiVersion)" />
     <PackageVersion Include="AwAUI.Desktop.App" Version="$(AwAuiVersion)" />
     <PackageVersion Include="AwAUI.Markup" Version="$(AwAuiVersion)" />
