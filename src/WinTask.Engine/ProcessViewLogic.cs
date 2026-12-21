@@ -11,10 +11,10 @@ public enum ProcessViewRowKind
     GroupHeader = 1,
 }
 
-/// <summary>One flattened row in the current view (process row or synthesized group header).</summary>
-public sealed record ProcessViewRow(
+/// <summary>One flattened row in the current view (process row view or synthesized group header).</summary>
+public readonly record struct ProcessViewRow(
     ProcessViewRowKind Kind,
-    ProcessRow Row,
+    ProcessRowView Row,
     int Depth,
     int ChildCount,
     bool IsExpanded,
@@ -32,15 +32,30 @@ public sealed record ProcessViewRow(
 /// <summary>
 /// Pure filtering/sorting/view-building logic shared by UI and tests.
 /// N/A values always sort last; sorting is stable; Apps/Tree views flatten to a single row list.
+/// Columnar views read fields directly without materializing <see cref="ProcessRow"/> objects.
 /// </summary>
 public static class ProcessViewLogic
 {
+    public static ProcessRowView[] FilterAndSort(IReadOnlyList<ProcessRowView> rows, string? search, ProcessSort sort)
+    {
+        ArgumentNullException.ThrowIfNull(rows);
+        List<ProcessRowView> filtered = Filter(rows, search);
+        SortRows(filtered, sort);
+        return filtered.ToArray();
+    }
+
+    /// <summary>Compatibility overload for unit tests/synthetic <see cref="ProcessRow"/> arrays.</summary>
     public static ProcessRow[] FilterAndSort(IReadOnlyList<ProcessRow> rows, string? search, ProcessSort sort)
     {
         ArgumentNullException.ThrowIfNull(rows);
-        List<ProcessRow> filtered = Filter(rows, search);
-        SortRows(filtered, sort);
-        return filtered.ToArray();
+        ProcessRowView[] sorted = FilterAndSort(Wrap(rows), search, sort);
+        var result = new ProcessRow[sorted.Length];
+        for (int i = 0; i < sorted.Length; i++)
+        {
+            result[i] = sorted[i].ToRow();
+        }
+
+        return result;
     }
 
     /// <summary>
@@ -48,7 +63,7 @@ public static class ProcessViewLogic
     /// collapsed tree nodes are keyed by <see cref="ProcessKey"/>.
     /// </summary>
     public static ProcessViewRow[] BuildView(
-        IReadOnlyList<ProcessRow> rows,
+        IReadOnlyList<ProcessRowView> rows,
         string? search,
         ProcessSort sort,
         ProcessViewMode mode,
@@ -56,7 +71,7 @@ public static class ProcessViewLogic
         IReadOnlySet<ProcessKey>? collapsedProcesses = null)
     {
         ArgumentNullException.ThrowIfNull(rows);
-        List<ProcessRow> filtered = Filter(rows, search);
+        List<ProcessRowView> filtered = Filter(rows, search);
         if (filtered.Count == 0)
         {
             return [];
@@ -70,13 +85,37 @@ public static class ProcessViewLogic
         };
     }
 
-    private static ProcessViewRow[] BuildListView(List<ProcessRow> rows, ProcessSort sort)
+    /// <summary>Compatibility overload for unit tests/synthetic <see cref="ProcessRow"/> arrays.</summary>
+    public static ProcessViewRow[] BuildView(
+        IReadOnlyList<ProcessRow> rows,
+        string? search,
+        ProcessSort sort,
+        ProcessViewMode mode,
+        IReadOnlySet<string>? collapsedGroups = null,
+        IReadOnlySet<ProcessKey>? collapsedProcesses = null)
+    {
+        ArgumentNullException.ThrowIfNull(rows);
+        return BuildView(Wrap(rows), search, sort, mode, collapsedGroups, collapsedProcesses);
+    }
+
+    private static ProcessRowView[] Wrap(IReadOnlyList<ProcessRow> rows)
+    {
+        var views = new ProcessRowView[rows.Count];
+        for (int i = 0; i < rows.Count; i++)
+        {
+            views[i] = rows[i];
+        }
+
+        return views;
+    }
+
+    private static ProcessViewRow[] BuildListView(List<ProcessRowView> rows, ProcessSort sort)
     {
         SortRows(rows, sort);
         var result = new ProcessViewRow[rows.Count];
         for (int i = 0; i < rows.Count; i++)
         {
-            ProcessRow row = rows[i];
+            ProcessRowView row = rows[i];
             result[i] = new ProcessViewRow(ProcessViewRowKind.Process, row, 0, 0, true, GroupKeyOf(row));
         }
 
@@ -84,17 +123,17 @@ public static class ProcessViewLogic
     }
 
     private static ProcessViewRow[] BuildAppsView(
-        List<ProcessRow> rows,
+        List<ProcessRowView> rows,
         ProcessSort sort,
         IReadOnlySet<string>? collapsedGroups)
     {
-        var groups = new Dictionary<string, List<ProcessRow>>(StringComparer.OrdinalIgnoreCase);
+        var groups = new Dictionary<string, List<ProcessRowView>>(StringComparer.OrdinalIgnoreCase);
         var order = new List<string>();
         for (int i = 0; i < rows.Count; i++)
         {
-            ProcessRow row = rows[i];
+            ProcessRowView row = rows[i];
             string key = GroupKeyOf(row);
-            if (!groups.TryGetValue(key, out List<ProcessRow>? members))
+            if (!groups.TryGetValue(key, out List<ProcessRowView>? members))
             {
                 members = [];
                 groups.Add(key, members);
@@ -104,18 +143,18 @@ public static class ProcessViewLogic
             members.Add(row);
         }
 
-        var entries = new List<(ProcessRow Aggregate, List<ProcessRow> Members, int FirstIndex)>(order.Count);
+        var entries = new List<(ProcessRow Aggregate, List<ProcessRowView> Members, int FirstIndex)>(order.Count);
         for (int i = 0; i < order.Count; i++)
         {
             string key = order[i];
-            List<ProcessRow> members = groups[key];
+            List<ProcessRowView> members = groups[key];
             SortRows(members, sort);
             entries.Add((Aggregate(key, members), members, i));
         }
 
         SortAggregates(entries, sort);
         var result = new List<ProcessViewRow>(rows.Count + entries.Count);
-        foreach ((ProcessRow aggregate, List<ProcessRow> members, _) in entries)
+        foreach ((ProcessRow aggregate, List<ProcessRowView> members, _) in entries)
         {
             string key = aggregate.GroupName ?? aggregate.Name;
             bool expanded = collapsedGroups is null || !collapsedGroups.Contains(key);
@@ -127,7 +166,7 @@ public static class ProcessViewLogic
 
             for (int i = 0; i < members.Count; i++)
             {
-                ProcessRow member = members[i];
+                ProcessRowView member = members[i];
                 result.Add(new ProcessViewRow(ProcessViewRowKind.Process, member, 1, 0, true, key));
             }
         }
@@ -136,28 +175,28 @@ public static class ProcessViewLogic
     }
 
     private static ProcessViewRow[] BuildTreeView(
-        List<ProcessRow> rows,
+        List<ProcessRowView> rows,
         ProcessSort sort,
         IReadOnlySet<ProcessKey>? collapsedProcesses)
     {
-        var byPid = new Dictionary<uint, ProcessRow>(rows.Count);
+        var byPid = new Dictionary<uint, ProcessRowView>(rows.Count);
         for (int i = 0; i < rows.Count; i++)
         {
             byPid[rows[i].Key.Pid] = rows[i];
         }
 
-        var childrenByParent = new Dictionary<uint, List<ProcessRow>>();
-        var roots = new List<ProcessRow>();
+        var childrenByParent = new Dictionary<uint, List<ProcessRowView>>();
+        var roots = new List<ProcessRowView>();
         for (int i = 0; i < rows.Count; i++)
         {
-            ProcessRow row = rows[i];
+            ProcessRowView row = rows[i];
             if (row.ParentPid == row.Key.Pid || !byPid.ContainsKey(row.ParentPid))
             {
                 roots.Add(row);
             }
             else
             {
-                if (!childrenByParent.TryGetValue(row.ParentPid, out List<ProcessRow>? children))
+                if (!childrenByParent.TryGetValue(row.ParentPid, out List<ProcessRowView>? children))
                 {
                     children = [];
                     childrenByParent.Add(row.ParentPid, children);
@@ -168,7 +207,7 @@ public static class ProcessViewLogic
         }
 
         SortRows(roots, sort);
-        foreach (List<ProcessRow> children in childrenByParent.Values)
+        foreach (List<ProcessRowView> children in childrenByParent.Values)
         {
             SortRows(children, sort);
         }
@@ -183,7 +222,7 @@ public static class ProcessViewLogic
         // Cycles or detached sub-graphs not reachable from roots are still shown at depth 0.
         for (int i = 0; i < rows.Count; i++)
         {
-            ProcessRow row = rows[i];
+            ProcessRowView row = rows[i];
             if (!visited.Contains(row.Key))
             {
                 VisitTree(row, 0, childrenByParent, collapsedProcesses, visited, result);
@@ -194,9 +233,9 @@ public static class ProcessViewLogic
     }
 
     private static void VisitTree(
-        ProcessRow row,
+        ProcessRowView row,
         int depth,
-        Dictionary<uint, List<ProcessRow>> childrenByParent,
+        Dictionary<uint, List<ProcessRowView>> childrenByParent,
         IReadOnlySet<ProcessKey>? collapsedProcesses,
         HashSet<ProcessKey> visited,
         List<ProcessViewRow> output)
@@ -206,7 +245,7 @@ public static class ProcessViewLogic
             return;
         }
 
-        bool hasChildren = childrenByParent.TryGetValue(row.Key.Pid, out List<ProcessRow>? children) && children.Count > 0;
+        bool hasChildren = childrenByParent.TryGetValue(row.Key.Pid, out List<ProcessRowView>? children) && children.Count > 0;
         bool expanded = collapsedProcesses is null || !collapsedProcesses.Contains(row.Key);
         output.Add(new ProcessViewRow(
             ProcessViewRowKind.Process,
@@ -238,8 +277,8 @@ public static class ProcessViewLogic
     }
 
     private static void MarkSubtreeVisited(
-        ProcessRow row,
-        Dictionary<uint, List<ProcessRow>> childrenByParent,
+        ProcessRowView row,
+        Dictionary<uint, List<ProcessRowView>> childrenByParent,
         HashSet<ProcessKey> visited)
     {
         if (!visited.Add(row.Key))
@@ -247,7 +286,7 @@ public static class ProcessViewLogic
             return;
         }
 
-        if (!childrenByParent.TryGetValue(row.Key.Pid, out List<ProcessRow>? children))
+        if (!childrenByParent.TryGetValue(row.Key.Pid, out List<ProcessRowView>? children))
         {
             return;
         }
@@ -258,13 +297,13 @@ public static class ProcessViewLogic
         }
     }
 
-    private static List<ProcessRow> Filter(IReadOnlyList<ProcessRow> rows, string? search)
+    private static List<ProcessRowView> Filter(IReadOnlyList<ProcessRowView> rows, string? search)
     {
         string? query = string.IsNullOrWhiteSpace(search) ? null : search.Trim();
-        var filtered = new List<ProcessRow>(rows.Count);
+        var filtered = new List<ProcessRowView>(rows.Count);
         for (int i = 0; i < rows.Count; i++)
         {
-            ProcessRow row = rows[i];
+            ProcessRowView row = rows[i];
             if (query is null || Matches(row, query))
             {
                 filtered.Add(row);
@@ -274,10 +313,10 @@ public static class ProcessViewLogic
         return filtered;
     }
 
-    public static string GroupKeyOf(ProcessRow row) =>
-        string.IsNullOrEmpty(row.GroupName) ? row.Name : row.GroupName;
+    public static string GroupKeyOf(ProcessRowView row) =>
+        string.IsNullOrEmpty(row.GroupName) ? row.Name : row.GroupName!;
 
-    private static ProcessRow Aggregate(string groupName, List<ProcessRow> members)
+    private static ProcessRow Aggregate(string groupName, List<ProcessRowView> members)
     {
         double? cpu = null;
         double? memory = null;
@@ -287,7 +326,7 @@ public static class ProcessViewLogic
         ProcessPowerLevel? power = null;
         for (int i = 0; i < members.Count; i++)
         {
-            ProcessRow m = members[i];
+            ProcessRowView m = members[i];
             cpu = AddNullable(cpu, m.CpuPercent);
             memory = AddNullable(memory, m.MemoryBytes);
             disk = AddNullable(disk, m.DiskBytesPerSecond);
@@ -322,7 +361,7 @@ public static class ProcessViewLogic
         return (sum ?? 0d) + value.Value;
     }
 
-    private static void SortAggregates(List<(ProcessRow Aggregate, List<ProcessRow> Members, int FirstIndex)> entries, ProcessSort sort)
+    private static void SortAggregates(List<(ProcessRow Aggregate, List<ProcessRowView> Members, int FirstIndex)> entries, ProcessSort sort)
     {
         if (entries.Count < 2)
         {
@@ -337,7 +376,7 @@ public static class ProcessViewLogic
 
         Array.Sort(indices, (a, b) => Compare(entries[a].Aggregate, entries[b].Aggregate, sort, entries[a].FirstIndex, entries[b].FirstIndex));
 
-        var copy = new (ProcessRow, List<ProcessRow>, int)[entries.Count];
+        var copy = new (ProcessRow, List<ProcessRowView>, int)[entries.Count];
         for (int i = 0; i < indices.Length; i++)
         {
             copy[i] = entries[indices[i]];
@@ -347,38 +386,53 @@ public static class ProcessViewLogic
         entries.AddRange(copy);
     }
 
-    private static void SortRows(List<ProcessRow> rows, ProcessSort sort)
+    private static void SortRows(List<ProcessRowView> rows, ProcessSort sort)
     {
         if (rows.Count < 2)
         {
             return;
         }
 
-        int[] indices = new int[rows.Count];
+        ProcessRowView[] array = rows.ToArray();
+        int[] indices = new int[array.Length];
         for (int i = 0; i < indices.Length; i++)
         {
             indices[i] = i;
         }
 
-        Array.Sort(indices, (a, b) => Compare(rows[a], rows[b], sort, a, b));
-
-        var copy = new ProcessRow[rows.Count];
-        for (int i = 0; i < indices.Length; i++)
-        {
-            copy[i] = rows[indices[i]];
-        }
+        Array.Sort(indices, (a, b) => Compare(array[a], array[b], sort, a, b));
 
         rows.Clear();
-        rows.AddRange(copy);
+        for (int i = 0; i < indices.Length; i++)
+        {
+            rows.Add(array[indices[i]]);
+        }
     }
 
-    private static bool Matches(ProcessRow row, string query) =>
+    private static bool Matches(ProcessRowView row, string query) =>
         row.Name.Contains(query, StringComparison.OrdinalIgnoreCase)
         || row.Status.Contains(query, StringComparison.OrdinalIgnoreCase)
         || row.Pid.ToString(CultureInfo.InvariantCulture).Contains(query, StringComparison.OrdinalIgnoreCase)
         || (row.Path is not null && row.Path.Contains(query, StringComparison.OrdinalIgnoreCase))
         || (row.CommandLine is not null && row.CommandLine.Contains(query, StringComparison.OrdinalIgnoreCase))
         || (row.GroupName is not null && row.GroupName.Contains(query, StringComparison.OrdinalIgnoreCase));
+
+    private static int Compare(ProcessRowView a, ProcessRowView b, ProcessSort sort, int ai, int bi)
+    {
+        return sort.Key switch
+        {
+            ProcessColumnKey.Name => CompareText(a.Name, b.Name, sort.Descending, ai, bi),
+            ProcessColumnKey.Status => CompareText(a.Status, b.Status, sort.Descending, ai, bi),
+            ProcessColumnKey.Cpu => CompareNumber(a.CpuPercent, b.CpuPercent, sort.Descending, ai, bi),
+            ProcessColumnKey.CpuUtility => CompareNumber(a.CpuUtilityPercent, b.CpuUtilityPercent, sort.Descending, ai, bi),
+            ProcessColumnKey.Memory => CompareNumber(a.MemoryBytes, b.MemoryBytes, sort.Descending, ai, bi),
+            ProcessColumnKey.Disk => CompareNumber(a.DiskBytesPerSecond, b.DiskBytesPerSecond, sort.Descending, ai, bi),
+            ProcessColumnKey.Network => CompareNumber(a.NetworkMbps, b.NetworkMbps, sort.Descending, ai, bi),
+            ProcessColumnKey.Gpu => CompareNumber(a.GpuPercent, b.GpuPercent, sort.Descending, ai, bi),
+            ProcessColumnKey.Power => CompareNumber(a.Power is { } ap ? (int)ap : null, b.Power is { } bp ? (int)bp : null, sort.Descending, ai, bi),
+            _ => ai - bi,
+        };
+    }
 
     private static int Compare(ProcessRow a, ProcessRow b, ProcessSort sort, int ai, int bi)
     {

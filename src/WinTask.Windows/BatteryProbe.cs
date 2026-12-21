@@ -27,6 +27,35 @@ internal static unsafe class BatteryProbe
     private const uint GenericWrite = 0x40000000;
     private static readonly Guid s_batteryClassGuid = new("72631e54-78a4-11d0-bcf7-00aa00b7b32a");
 
+    /// <summary>Lightweight live status via GetSystemPowerStatus only (no device/setupapi enumeration).</summary>
+    public static BatteryMetrics ReadQuick(long nowUnixMs)
+    {
+        NativeMethods.GetSystemPowerStatus(out SystemPowerStatus power);
+        bool? onAc = power.AcLineStatus switch
+        {
+            0 => false,
+            1 => true,
+            _ => null,
+        };
+        bool? charging = (power.BatteryFlag & 0x08) != 0 && power.BatteryFlag != 255
+            ? true
+            : power.BatteryFlag == 255 ? null : (power.AcLineStatus == 1 ? false : null);
+
+        double? chargePercent = power.BatteryLifePercent <= 100 ? power.BatteryLifePercent : null;
+        int? remainingMinutes = power.BatteryLifeTime >= 0 ? (int)(power.BatteryLifeTime / 60) : null;
+        bool hasBattery = power.BatteryFlag != 128 && power.BatteryFlag != 255;
+        return new BatteryMetrics
+        {
+            IsPresent = hasBattery,
+            OnAcPower = onAc,
+            IsCharging = charging,
+            ChargePercent = chargePercent is null ? MetricValue<double>.Unavailable(MetricSource.Win32) : MetricValue<double>.Valid(chargePercent.Value, MetricSource.Win32, nowUnixMs),
+            EstimatedRemainingMinutes = remainingMinutes is null ? MetricValue<int>.Unavailable(MetricSource.Win32) : MetricValue<int>.Valid(remainingMinutes.Value, MetricSource.Win32, nowUnixMs),
+            VoltageVolts = MetricValue<double>.Unavailable(MetricSource.Win32),
+            DischargePowerWatts = MetricValue<double>.Unavailable(MetricSource.Win32),
+        };
+    }
+
     public static BatteryReading Read(long nowUnixMs)
     {
         NativeMethods.GetSystemPowerStatus(out SystemPowerStatus power);
@@ -373,8 +402,8 @@ public sealed class BatterySource : IBatterySource
         cancellationToken.ThrowIfCancellationRequested();
         try
         {
-            BatteryReading reading = BatteryProbe.Read(_timeProvider.GetUtcNow().ToUnixTimeMilliseconds());
-            return ValueTask.FromResult(Result<BatteryMetrics>.Success(reading.Metrics));
+            BatteryMetrics metrics = BatteryProbe.ReadQuick(_timeProvider.GetUtcNow().ToUnixTimeMilliseconds());
+            return ValueTask.FromResult(Result<BatteryMetrics>.Success(metrics));
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

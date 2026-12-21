@@ -70,7 +70,7 @@ public sealed class PerformancePage : Component
         HardwareOverview hardware = model.Hardware.Value;
         bool hardwareLoading = model.HardwareLoading.Value;
 
-        List<PerformanceResource> resources = BuildResources(model, snapshot);
+        List<PerformanceResource> resources = BuildResources(model, snapshot, hardware);
         int index = Math.Clamp(ui.ResourceIndex, 0, resources.Count - 1);
         PerformanceResource current = resources[index];
         double statsWidth = _dragStatsWidth
@@ -99,9 +99,10 @@ public sealed class PerformancePage : Component
         };
     }
 
-    public static List<PerformanceResource> BuildResources(AppModel model, SnapshotView snapshot)
+    public static List<PerformanceResource> BuildResources(AppModel model, SnapshotView snapshot, HardwareOverview? hardware = null)
     {
         SystemMetrics system = snapshot.System;
+        HardwareOverview hw = hardware ?? model.Hardware.Peek();
         PerformanceHistory history = model.History;
         int window = Math.Clamp(model.Settings.Refresh.ChartWindowSeconds, 60, 300);
         var resources = new List<PerformanceResource>();
@@ -212,7 +213,7 @@ public sealed class PerformancePage : Component
                 i));
         }
 
-        BatteryMetrics battery = system.Battery;
+        BatteryMetrics battery = MergeBattery(system.Battery, hw.Battery);
         if (battery.IsPresent)
         {
             double? charge = battery.ChargePercent.HasValue ? battery.ChargePercent.Value : null;
@@ -671,7 +672,7 @@ public sealed class PerformancePage : Component
             PerformanceResourceKind.Disk => "活动时间",
             PerformanceResourceKind.Network => "吞吐量 · 接收 + 发送",
             PerformanceResourceKind.Gpu => "利用率",
-            PerformanceResourceKind.Battery => "剩余电量 · " + BatteryStateText(snapshot.System.Battery),
+            PerformanceResourceKind.Battery => "剩余电量 · " + BatteryStateText(MergeBattery(snapshot.System.Battery, model.Hardware.Peek().Battery)),
             _ => "利用率",
         };
         string bigValue = resource.Kind switch
@@ -722,8 +723,9 @@ public sealed class PerformancePage : Component
         }
         else if (resource.Kind == PerformanceResourceKind.Battery)
         {
-            children.Add(BuildBatteryVisual(snapshot.System.Battery));
-            children.Add(BuildBatteryPowerExtras(model, snapshot.System.Battery, window));
+            BatteryMetrics battery = MergeBattery(snapshot.System.Battery, model.Hardware.Peek().Battery);
+            children.Add(BuildBatteryVisual(battery));
+            children.Add(BuildBatteryPowerExtras(model, battery, window));
         }
         else
         {
@@ -1094,6 +1096,49 @@ public sealed class PerformancePage : Component
                 },
                 new Div { Class = "wt-mem-bar", Children = [fill] },
             ],
+        };
+    }
+
+    private static BatteryMetrics MergeBattery(BatteryMetrics live, BatteryHardwareInfo hardware)
+    {
+        if (!live.IsPresent && !hardware.IsPresent)
+        {
+            return live;
+        }
+
+        long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        MetricValue<double> Pick(MetricValue<double> value, double? fallback) =>
+            value.HasValue
+                ? value
+                : fallback is null
+                    ? MetricValue<double>.Unavailable(MetricSource.Win32)
+                    : MetricValue<double>.Valid(fallback.Value, MetricSource.Win32, now);
+        MetricValue<int> PickInt(MetricValue<int> value, int? fallback) =>
+            value.HasValue
+                ? value
+                : fallback is null
+                    ? MetricValue<int>.Unavailable(MetricSource.Win32)
+                    : MetricValue<int>.Valid(fallback.Value, MetricSource.Win32, now);
+
+        return live with
+        {
+            IsPresent = true,
+            Manufacturer = live.Manufacturer ?? hardware.Manufacturer,
+            Model = live.Model ?? hardware.Model,
+            SerialNumber = live.SerialNumber ?? hardware.SerialNumber,
+            Chemistry = live.Chemistry ?? hardware.Chemistry,
+            DevicePath = live.DevicePath ?? hardware.DevicePath,
+            OnAcPower = live.OnAcPower ?? hardware.OnAcPower,
+            IsCharging = live.IsCharging ?? hardware.IsCharging,
+            ChargePercent = Pick(live.ChargePercent, hardware.ChargePercent),
+            VoltageVolts = Pick(live.VoltageVolts, hardware.VoltageVolts),
+            DischargePowerWatts = Pick(live.DischargePowerWatts, hardware.DischargePowerWatts),
+            DesignCapacityMwh = Pick(live.DesignCapacityMwh, hardware.DesignCapacityMwh),
+            FullChargeCapacityMwh = Pick(live.FullChargeCapacityMwh, hardware.FullChargeCapacityMwh),
+            CurrentCapacityMwh = Pick(live.CurrentCapacityMwh, hardware.CurrentCapacityMwh),
+            HealthPercent = Pick(live.HealthPercent, hardware.HealthPercent),
+            CycleCount = PickInt(live.CycleCount, hardware.CycleCount),
+            EstimatedRemainingMinutes = PickInt(live.EstimatedRemainingMinutes, hardware.EstimatedRemainingMinutes),
         };
     }
 
@@ -1608,7 +1653,7 @@ public sealed class PerformancePage : Component
 
                 break;
             case PerformanceResourceKind.Battery:
-                BatteryMetrics battery = system.Battery;
+                BatteryMetrics battery = MergeBattery(system.Battery, hardware.Battery);
                 rows.Add(("状态", BatteryStateText(battery)));
                 rows.Add(("剩余电量", MetricFormatter.FormatPercent(battery.ChargePercent.HasValue ? battery.ChargePercent.Value : null)));
                 rows.Add(("放电功率（估算）", battery.DischargePowerWatts.HasValue ? MetricFormatter.FormatWatts(battery.DischargePowerWatts.Value) : "—"));
@@ -1939,8 +1984,8 @@ public sealed class PerformancePage : Component
 
             case PerformanceResourceKind.Battery:
                 {
-                    BatteryMetrics battery = system.Battery;
                     BatteryHardwareInfo hw = hardware.Battery;
+                    BatteryMetrics battery = MergeBattery(system.Battery, hw);
                     string serial = hw.SerialNumber is { Length: > 4 } s ? "****" + s[^4..] : (string.IsNullOrEmpty(hw.SerialNumber) ? "—" : "****");
                     grid.Children.Add(InfoCard("电池详情",
                         ("制造商 / 型号", (battery.Manufacturer ?? hw.Manufacturer ?? "—") + " / " + (battery.Model ?? hw.Model ?? "—")),

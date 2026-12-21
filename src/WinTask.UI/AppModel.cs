@@ -28,14 +28,14 @@ public enum CpuChartMode
 public sealed record Notice(string Message, NoticeKind Kind, long Id);
 
 public sealed record SnapshotView(
-    ProcessRow[] Rows,
+    ProcessRowCollection Rows,
     SystemMetrics System,
     long Sequence,
     long TimestampUnixMs,
     IReadOnlyList<SourceHealth> Health,
     long ReceivedUnixMs)
 {
-    public static SnapshotView Empty { get; } = new([], SystemMetrics.Unavailable, 0, 0, Array.Empty<SourceHealth>(), 0);
+    public static SnapshotView Empty { get; } = new(new ProcessRowCollection(new ProcessColumns(), 0), SystemMetrics.Unavailable, 0, 0, Array.Empty<SourceHealth>(), 0);
 
     public bool HasData => Sequence > 0;
 }
@@ -160,6 +160,8 @@ public sealed record UiState
 public sealed class AppModel
 {
     private readonly SemaphoreSlim _saveGate = new(1, 1);
+    private readonly ProcessColumns[] _viewBuffers = [new ProcessColumns(1024), new ProcessColumns(1024)];
+    private int _viewBufferIndex;
     private long _noticeSequence;
     private ProcessKey? _detailHistoryKey;
     private readonly HashSet<ProcessKey> _hoveredRows = [];
@@ -194,6 +196,10 @@ public sealed class AppModel
         Runtime.Sampler.SetForegroundInterval(initial.IntervalSeconds);
         Runtime.Sampler.SetBackgroundInterval(Settings.Startup.BackgroundIntervalSeconds);
         Runtime.Sampler.SetPaused(initial.Paused);
+        if (initial.Page == AppPage.Performance)
+        {
+            _ = EnsureHardwareAsync(forceRefresh: false);
+        }
     }
 
     public AppRuntime Runtime { get; }
@@ -325,9 +331,10 @@ public sealed class AppModel
             return;
         }
 
-        int count = Math.Min(snapshot.Count, snapshot.Rows.Length);
-        var rows = new ProcessRow[count];
-        Array.Copy(snapshot.Rows, rows, count);
+        int count = Math.Min(snapshot.Count, snapshot.Columns.Count);
+        _viewBufferIndex ^= 1;
+        ProcessColumns buffer = _viewBuffers[_viewBufferIndex];
+        buffer.CopyFrom(snapshot.Columns, count);
         var health = new SourceHealth[snapshot.Sources.Count];
         for (int i = 0; i < health.Length; i++)
         {
@@ -335,15 +342,15 @@ public sealed class AppModel
         }
 
         long received = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        History.Append(snapshot.System);
-        var view = new SnapshotView(rows, snapshot.System, snapshot.Sequence, snapshot.TimestampUnixMs, health, received);
+        History.Append(snapshot.System, Runtime.Hardware.Cached.Battery);
+        var view = new SnapshotView(new ProcessRowCollection(buffer, count), snapshot.System, snapshot.Sequence, snapshot.TimestampUnixMs, health, received);
         Snapshot.Value = view;
         RefreshCount++;
-        AppendDetailHistory(rows, ui);
-        PruneSelection(rows);
+        AppendDetailHistory(buffer, count, ui);
+        PruneSelection(buffer, count);
     }
 
-    private void AppendDetailHistory(ProcessRow[] rows, UiState ui)
+    private void AppendDetailHistory(ProcessColumns columns, int count, UiState ui)
     {
         if (!ui.DetailOpen || ui.DetailKey is not { } detailKey)
         {
@@ -357,11 +364,13 @@ public sealed class AppModel
         }
 
         double? cpu = null;
-        for (int i = 0; i < rows.Length; i++)
+        ProcessKey[] keys = columns.Keys;
+        double?[] values = columns.CpuPercents;
+        for (int i = 0; i < count; i++)
         {
-            if (rows[i].Key.Equals(detailKey))
+            if (keys[i].Equals(detailKey))
             {
-                cpu = rows[i].CpuPercent;
+                cpu = values[i];
                 break;
             }
         }
@@ -369,7 +378,7 @@ public sealed class AppModel
         DetailCpuHistory.Add(cpu);
     }
 
-    private void PruneSelection(ProcessRow[] rows)
+    private void PruneSelection(ProcessColumns columns, int count)
     {
         UiState ui = Ui.Peek();
         if (ui.Selected.Count == 0)
@@ -377,10 +386,11 @@ public sealed class AppModel
             return;
         }
 
-        var live = new HashSet<ProcessKey>(rows.Length);
-        for (int i = 0; i < rows.Length; i++)
+        var live = new HashSet<ProcessKey>(count);
+        ProcessKey[] keys = columns.Keys;
+        for (int i = 0; i < count; i++)
         {
-            live.Add(rows[i].Key);
+            live.Add(keys[i]);
         }
 
         bool removed = false;
@@ -464,6 +474,11 @@ public sealed class AppModel
     {
         UpdateUi(s => s with { Page = page, ContextMenu = null, AppMenuOpen = false, ClassicMenu = null, PaletteOpen = false });
         Settings.ProcessTable.SelectedPage = page;
+        if (page == AppPage.Performance)
+        {
+            _ = EnsureHardwareAsync(forceRefresh: false);
+        }
+
         _ = SaveSettingsAsync();
     }
 
@@ -583,25 +598,16 @@ public sealed class AppModel
     public void HandleRowClick(ProcessViewRow[] viewRows, ProcessViewRow clicked, bool ctrl, bool shift)
     {
         UiState ui = Ui.Peek();
+        ProcessRowCollection all = Snapshot.Peek().Rows;
         if (clicked.IsGroup)
         {
-            var members = new List<ProcessRow>();
-            ProcessRow[] all = Snapshot.Peek().Rows;
-            for (int i = 0; i < all.Length; i++)
-            {
-                if (string.Equals(ProcessViewLogic.GroupKeyOf(all[i]), clicked.GroupKey, StringComparison.OrdinalIgnoreCase))
-                {
-                    members.Add(all[i]);
-                }
-            }
-
             var selected = ctrl ? new HashSet<ProcessKey>(ui.Selected) : [];
             SelectionLogic.SelectGroup(all, selected, clicked.GroupKey, additive: ctrl);
             UpdateUi(s => s with { Selected = selected, Anchor = null });
             return;
         }
 
-        var rows = new List<ProcessRow>(viewRows.Length);
+        var rows = new List<ProcessRowView>(viewRows.Length);
         for (int i = 0; i < viewRows.Length; i++)
         {
             if (!viewRows[i].IsGroup)
@@ -658,7 +664,7 @@ public sealed class AppModel
 
     // ---- detail sheet & metadata ----
 
-    public void OpenDetail(ProcessRow row)
+    public void OpenDetail(ProcessRowView row)
     {
         if (_detailHistoryKey != row.Key)
         {
@@ -921,7 +927,7 @@ public sealed class AppModel
         await ExecuteCommandsAsync(pending, context).ConfigureAwait(false);
     }
 
-    public async Task RequestBatchCommandAsync(ProcessCommandKind kind, IReadOnlyList<ProcessRow> targets, ProcessPriorityLevel? priority = null, bool enableEfficiency = true)
+    public async Task RequestBatchCommandAsync(ProcessCommandKind kind, IReadOnlyList<ProcessRowView> targets, ProcessPriorityLevel? priority = null, bool enableEfficiency = true)
     {
         if (targets.Count == 0)
         {
@@ -935,8 +941,9 @@ public sealed class AppModel
         bool destructive = false;
         for (int i = 0; i < targets.Count; i++)
         {
-            ProcessRow target = targets[i];
-            ProcessCommand command = CreateCommand(kind, target, priority, enableEfficiency);
+            ProcessRowView view = targets[i];
+            ProcessRow target = view.ToRow();
+            ProcessCommand command = CreateCommand(kind, view, priority, enableEfficiency);
             CommandPolicyDecision decision = CommandPolicy.Evaluate(command, target, context);
             if (!decision.IsAllowed)
             {
@@ -954,7 +961,7 @@ public sealed class AppModel
             string title = targets.Count > 1 ? $"确认{ConfirmationTitle(kind)}（{targets.Count} 个进程）" : ConfirmationTitle(kind);
             string message = targets.Count > 1
                 ? $"将对 {targets.Count} 个进程执行“{ConfirmationTitle(kind)}”。" + (kind == ProcessCommandKind.EndProcess ? " 未保存的数据可能丢失。" : string.Empty)
-                : ConfirmationMessage(pending[0].Command, targets[0], 1);
+                : ConfirmationMessage(pending[0].Command, pending[0].Target, 1);
             Ui.Update(s => s with
             {
                 ContextMenu = null,
@@ -966,20 +973,21 @@ public sealed class AppModel
         await ExecuteCommandsAsync(pending, context).ConfigureAwait(false);
     }
 
-    public async Task RequestEndTreeAsync(ProcessRow target)
+    public async Task RequestEndTreeAsync(ProcessRowView target)
     {
-        List<ProcessRow> tree = ProcessTreeLogic.CollectTree(Snapshot.Peek().Rows, target.Key);
-        bool containsProtected = ProcessTreeLogic.ContainsProtected(tree, Runtime.SelfPid);
+        List<ProcessRowView> tree = ProcessTreeLogic.CollectTreeViews(Snapshot.Peek().Rows, target.Key);
+        bool containsProtected = ProcessTreeLogic.ContainsProtectedViews(tree, Runtime.SelfPid);
+        ProcessRow materialized = target.ToRow();
         var command = new ProcessCommand { Kind = ProcessCommandKind.EndProcessTree, Target = target.Key, TargetName = target.Name };
-        await RequestCommandAsync(command, target, Math.Max(1, tree.Count), containsProtected).ConfigureAwait(false);
+        await RequestCommandAsync(command, materialized, Math.Max(1, tree.Count), containsProtected).ConfigureAwait(false);
     }
 
-    public async Task RequestSetEfficiencyAsync(IReadOnlyList<ProcessRow> targets, bool enable)
+    public async Task RequestSetEfficiencyAsync(IReadOnlyList<ProcessRowView> targets, bool enable)
     {
         await RequestBatchCommandAsync(ProcessCommandKind.SetEfficiencyMode, targets, enableEfficiency: enable).ConfigureAwait(false);
     }
 
-    public async Task RequestSuspendResumeAsync(IReadOnlyList<ProcessRow> targets, bool suspend)
+    public async Task RequestSuspendResumeAsync(IReadOnlyList<ProcessRowView> targets, bool suspend)
     {
         ProcessCommandKind kind = suspend ? ProcessCommandKind.Suspend : ProcessCommandKind.Resume;
         await RequestBatchCommandAsync(kind, targets).ConfigureAwait(false);
@@ -987,13 +995,13 @@ public sealed class AppModel
 
     public async Task RequestRestartExplorerAsync()
     {
-        ProcessRow[] rows = Snapshot.Peek().Rows;
+        ProcessRowCollection rows = Snapshot.Peek().Rows;
         ProcessRow? explorer = null;
         for (int i = 0; i < rows.Length; i++)
         {
             if (ProcessProtectionPolicy.IsExplorer(rows[i]))
             {
-                explorer = rows[i];
+                explorer = rows[i].ToRow();
                 break;
             }
         }
@@ -1012,7 +1020,7 @@ public sealed class AppModel
         }
     }
 
-    public static ProcessCommand CreateCommand(ProcessCommandKind kind, ProcessRow target, ProcessPriorityLevel? priority = null, bool enableEfficiency = true) => new()
+    public static ProcessCommand CreateCommand(ProcessCommandKind kind, ProcessRowView target, ProcessPriorityLevel? priority = null, bool enableEfficiency = true) => new()
     {
         Kind = kind,
         Target = target.Key,
@@ -1108,13 +1116,13 @@ public sealed class AppModel
     public async Task CopySelectedAsync(ProcessViewRow[] viewRows)
     {
         UiState ui = Ui.Peek();
-        ProcessRow[] rows = Snapshot.Peek().Rows;
+        ProcessRowCollection rows = Snapshot.Peek().Rows;
         var builder = new StringBuilder();
         builder.AppendLine(Loc.T("名称\t状态\tCPU\t内存\t磁盘\t网络\tGPU\t电源"));
         int copied = 0;
         for (int i = 0; i < rows.Length; i++)
         {
-            ProcessRow row = rows[i];
+            ProcessRowView row = rows[i];
             if (!ui.Selected.Contains(row.Key))
             {
                 continue;
@@ -1173,23 +1181,21 @@ public sealed class AppModel
     {
         try
         {
-            HardwareOverview overview = await Runtime.Hardware.GetAsync(refresh: false).ConfigureAwait(false);
-            if (overview.CollectedAtUnixMs != 0)
+            HardwareOverview cached = Runtime.Hardware.Cached;
+            if (!forceRefresh && cached.CollectedAtUnixMs != 0)
             {
-                Hardware.Value = overview;
+                Hardware.Value = cached;
+                return;
             }
 
-            if (forceRefresh)
+            HardwareLoading.Value = true;
+            try
             {
-                HardwareLoading.Value = true;
-                try
-                {
-                    Hardware.Value = await Runtime.Hardware.GetAsync(refresh: true).ConfigureAwait(false);
-                }
-                finally
-                {
-                    HardwareLoading.Value = false;
-                }
+                Hardware.Value = await Runtime.Hardware.GetAsync(refresh: true).ConfigureAwait(false);
+            }
+            finally
+            {
+                HardwareLoading.Value = false;
             }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)

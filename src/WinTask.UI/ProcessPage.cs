@@ -30,7 +30,6 @@ public sealed class ProcessPage : Component
 
         SnapshotView snapshot = model.Snapshot.Value;
         UiState ui = model.Ui.Value;
-        ProcessRow[] rows = snapshot.Rows;
         ProcessViewRow[] viewRows = model.BuildViewRows();
         List<ProcessColumnKey> columns = model.VisibleColumns();
         int rowHeight = model.Settings.Appearance.Density == RowDensity.Compact ? 28 : 32;
@@ -49,6 +48,8 @@ public sealed class ProcessPage : Component
             Selected = ui.Selected,
             RowHeight = rowHeight,
             IconRevision = ui.IconRevision,
+            Dark = ShellPage.ResolveDark(model, ui),
+            HighContrast = model.Settings.Appearance.HighContrast,
             TotalMemoryBytes = totalMemory,
             Summary = TableSummary.FromSystem(snapshot.System),
             RowMenu = (row, x, y) => BuildRowMenu(model, snapshot, row, x, y),
@@ -196,7 +197,7 @@ public sealed class ProcessPage : Component
 
     private Node BuildSelectionBar(AppModel model, SnapshotView snapshot, ProcessViewRow[] viewRows, UiState ui)
     {
-        List<ProcessRow> selectedRows = SelectedRows(snapshot, ui.Selected);
+        List<ProcessRowView> selectedRows = SelectedRows(snapshot, ui.Selected);
         bool anySuspended = false;
         for (int i = 0; i < selectedRows.Count; i++)
         {
@@ -255,17 +256,18 @@ public sealed class ProcessPage : Component
         return bar;
     }
 
-    private static List<ProcessRow> SelectedRows(SnapshotView snapshot, HashSet<ProcessKey> selected)
+    private static List<ProcessRowView> SelectedRows(SnapshotView snapshot, HashSet<ProcessKey> selected)
     {
-        var result = new List<ProcessRow>(selected.Count);
+        var result = new List<ProcessRowView>(selected.Count);
         if (selected.Count == 0)
         {
             return result;
         }
 
-        for (int i = 0; i < snapshot.Rows.Length; i++)
+        ProcessRowCollection rows = snapshot.Rows;
+        for (int i = 0; i < rows.Length; i++)
         {
-            ProcessRow row = snapshot.Rows[i];
+            ProcessRowView row = rows[i];
             if (selected.Contains(row.Key))
             {
                 result.Add(row);
@@ -385,12 +387,14 @@ public sealed class ProcessPage : Component
 
     private static ContextMenuModel BuildGroupMenu(AppModel model, SnapshotView snapshot, ProcessViewRow viewRow, double x, double y)
     {
-        var members = new List<ProcessRow>();
-        for (int i = 0; i < snapshot.Rows.Length; i++)
+        var members = new List<ProcessRowView>();
+        ProcessRowCollection rows = snapshot.Rows;
+        for (int i = 0; i < rows.Length; i++)
         {
-            if (string.Equals(ProcessViewLogic.GroupKeyOf(snapshot.Rows[i]), viewRow.GroupKey, StringComparison.OrdinalIgnoreCase))
+            ProcessRowView candidate = rows[i];
+            if (string.Equals(ProcessViewLogic.GroupKeyOf(candidate), viewRow.GroupKey, StringComparison.OrdinalIgnoreCase))
             {
-                members.Add(snapshot.Rows[i]);
+                members.Add(candidate);
             }
         }
 
@@ -399,7 +403,7 @@ public sealed class ProcessPage : Component
         {
             if (members[i].HasVisibleWindow)
             {
-                windowTarget = members[i];
+                windowTarget = members[i].ToRow();
                 break;
             }
         }
@@ -484,12 +488,12 @@ public sealed class ProcessPage : Component
             MetricFormatter.FormatPercent(row.GpuPercent),
             Loc.T(MetricFormatter.FormatPowerLevel(row.Power)));
 
-    private static string BuildGroupTsv(List<ProcessRow> members)
+    private static string BuildGroupTsv(IReadOnlyList<ProcessRowView> members)
     {
         var builder = new System.Text.StringBuilder(Loc.T("名称\tPID\t状态\tCPU\t内存\n"));
         for (int i = 0; i < members.Count; i++)
         {
-            ProcessRow row = members[i];
+            ProcessRowView row = members[i];
             builder.Append(row.Name).Append('\t')
                 .Append(row.Pid.ToString(CultureInfo.InvariantCulture)).Append('\t')
                 .Append(Loc.T(row.Status)).Append('\t')
@@ -509,11 +513,12 @@ public sealed class ProcessPage : Component
         }
 
         ProcessRow? baseRow = null;
-        for (int i = 0; i < snapshot.Rows.Length; i++)
+        ProcessRowCollection rows = snapshot.Rows;
+        for (int i = 0; i < rows.Length; i++)
         {
-            if (snapshot.Rows[i].Key.Equals(key))
+            if (rows[i].Key.Equals(key))
             {
-                baseRow = snapshot.Rows[i];
+                baseRow = rows[i].ToRow();
                 break;
             }
         }
@@ -757,11 +762,12 @@ public sealed class ProcessPage : Component
 
     private static string FindParentText(SnapshotView snapshot, uint parentPid)
     {
-        for (int i = 0; i < snapshot.Rows.Length; i++)
+        ProcessRowCollection rows = snapshot.Rows;
+        for (int i = 0; i < rows.Length; i++)
         {
-            if (snapshot.Rows[i].Pid == parentPid)
+            if (rows[i].Pid == parentPid)
             {
-                return snapshot.Rows[i].Name + string.Create(CultureInfo.InvariantCulture, $"（PID {parentPid}）");
+                return rows[i].Name + string.Create(CultureInfo.InvariantCulture, $"（PID {parentPid}）");
             }
         }
 

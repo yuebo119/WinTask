@@ -204,8 +204,8 @@ public sealed class EngineCoreTests
         {
             ProcessSnapshot snapshot = lease.Snapshot;
             await Assert.That(snapshot.Sequence).IsEqualTo(2);
-            ProcessRow app = snapshot.Rows.Single(r => r.Pid == 10);
-            ProcessRow svc = snapshot.Rows.Single(r => r.Pid == 20);
+            ProcessRowView app = snapshot.Rows.Single(r => r.Pid == 10);
+            ProcessRowView svc = snapshot.Rows.Single(r => r.Pid == 20);
             await Assert.That(app.CpuPercent!.Value).IsCloseTo(25.0, 0.001);
             await Assert.That(svc.CpuPercent!.Value).IsCloseTo(12.5, 0.001);
             await Assert.That(app.DiskBytesPerSecond).IsEqualTo(1000);
@@ -295,7 +295,6 @@ public sealed class EngineCoreTests
         var pool = new SnapshotPool(maxCapacity: 2);
         var store = new SnapshotStore();
         ProcessSnapshot first = pool.Rent(1, 100, 10, 16);
-        first.ReplaceRows([], 0);
         store.Publish(first);
 
         SnapshotLease lease = store.AcquireLatest()!;

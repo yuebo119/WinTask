@@ -8,7 +8,8 @@ using AwAUI.Desktop;
 using AwAUI.Graphics;
 using AwAUI.Imaging;
 using AwAUI.Platform;
-using AwAUI.Shadcn;
+using AwAUI.Render;
+using AwAUI.Scene;
 using AwAUI.UI;
 using WinTask.Domain;
 using WinTask.Engine;
@@ -92,6 +93,7 @@ public static class Program
                 ForegroundIntervalSeconds = settings.Refresh.ForegroundIntervalSeconds,
                 BackgroundIntervalSeconds = settings.Startup.BackgroundIntervalSeconds,
                 SourceBudgetMs = 2000,
+                PoolCapacity = 4,
             },
             meters: meters,
             metadata: metadata);
@@ -160,8 +162,34 @@ public static class Program
 
         try
         {
-            return AwAppBuilder.Create()
-                .UseShadcnTheme()
+            AwAppBuilder builder = AwAppBuilder.Create();
+            bool softwareRequested = Array.Exists(args, a => string.Equals(a, "--software", StringComparison.OrdinalIgnoreCase))
+                || string.Equals(Environment.GetEnvironmentVariable("AWAUI_RENDERER"), "software", StringComparison.OrdinalIgnoreCase);
+            if (softwareRequested)
+            {
+                // Software fallback renders on the UI thread with one cache/thread footprint; parallel band
+                // workers each keep glyph/image caches and cost ~10 MB for a single visible window.
+                builder.UseRenderer(new SoftwareRenderBackend { RasterThreads = 1, UseNativeGlyphRasterization = false });
+            }
+
+            builder.UseRenderCacheOptions(options =>
+            {
+                options.MaxGlyphCacheBytes = 2L * 1024 * 1024;
+                options.MaxRasterImageCacheBytes = 4L * 1024 * 1024;
+                options.MaxGpuResourceBytes = 16L * 1024 * 1024;
+                options.MaxGpuImageCacheBytes = 8L * 1024 * 1024;
+                options.MaxGpuLayerCacheBytes = 8L * 1024 * 1024;
+            });
+
+            return builder
+                .ConfigureHost((host, context) =>
+                {
+                    if (WinTaskApp.Bootstrap is { } hostBootstrap)
+                    {
+                        hostBootstrap.Host = host;
+                        hostBootstrap.Renderer = context.Renderer;
+                    }
+                })
                 .Run<WinTaskApp>(args);
         }
         finally
@@ -217,7 +245,7 @@ public sealed class WinTaskApp : Application
         options.Size = new Size((float)width, (float)height);
         options.MinWidth = 960;
         options.MinHeight = 600;
-        options.Backdrop = WindowBackdrop.Mica;
+        options.Backdrop = WindowBackdrop.None;
         options.Decorations = WindowDecorations.None;
         options.Icon = _icon;
         options.Topmost = bootstrap.Settings.Startup.AlwaysOnTop;
@@ -316,11 +344,87 @@ public sealed class WinTaskApp : Application
 
         using Process process = Process.GetCurrentProcess();
         PerformanceMeters meters = bootstrap.Runtime.Meters;
+        double[] ticks = meters.UiTickMs.Snapshot();
+        double tickMin = 0;
+        double tickMax = 0;
+        if (ticks.Length > 0)
+        {
+            tickMin = ticks[0];
+            tickMax = ticks[0];
+            for (int i = 1; i < ticks.Length; i++)
+            {
+                tickMin = Math.Min(tickMin, ticks[i]);
+                tickMax = Math.Max(tickMax, ticks[i]);
+            }
+        }
+
+        RenderCacheMetrics? cache = bootstrap.Renderer?.GetCacheMetrics();
+        int layerCount = 0;
+        int scrollLayers = 0;
+        int effectLayers = 0;
+        int backdropLayers = 0;
+        int surfaceLayers = 0;
+        if (bootstrap.Host?.Pipeline.LayerDescriptionTree is { } layerTree)
+        {
+            CountLayers(layerTree, ref layerCount, ref scrollLayers, ref effectLayers, ref backdropLayers, ref surfaceLayers);
+        }
+
+        long layerTextureBytes = bootstrap.Host?.Pipeline.LastLayerTreeResult?.EstimatedTextureBytes ?? 0;
+        long workingSetBeforeGc = process.WorkingSet64;
+        long privateBeforeGc = process.PrivateMemorySize64;
+        long gcBefore = GC.GetTotalMemory(false);
+        GC.Collect(2, GCCollectionMode.Forced, true, true);
+        GC.WaitForPendingFinalizers();
+        GC.Collect(2, GCCollectionMode.Forced, true, true);
+        long gcLive = GC.GetTotalMemory(false);
+        process.Refresh();
+        long workingSetAfterGc = process.WorkingSet64;
+        long privateAfterGc = process.PrivateMemorySize64;
         var inv = CultureInfo.InvariantCulture;
         string text = string.Create(
             inv,
-            $"mainToReadyMs={bootstrap.MainToReadyMs:0.00}\nuiTickP95Ms={meters.UiTickMs.P95:0.00}\nuiTickCount={meters.UiTickMs.Count}\nsnapshotP95Ms={meters.SnapshotMs.P95:0.00}\nworkingSetMb={process.WorkingSet64 / 1048576.0:0.0}\nprivateMb={process.PrivateMemorySize64 / 1048576.0:0.0}\n");
+            $"mainToReadyMs={bootstrap.MainToReadyMs:0.00}\n"
+            + $"uiTickP95Ms={meters.UiTickMs.P95:0.00}\nuiTickAvgMs={meters.UiTickMs.Average:0.00}\nuiTickMinMs={tickMin:0.00}\nuiTickMaxMs={tickMax:0.00}\nuiTickCount={meters.UiTickMs.Count}\n"
+            + $"snapshotP95Ms={meters.SnapshotMs.P95:0.00}\n"
+            + $"workingSetMb={workingSetBeforeGc / 1048576.0:0.0}\nprivateMb={privateBeforeGc / 1048576.0:0.0}\n"
+            + $"workingSetAfterGcMb={workingSetAfterGc / 1048576.0:0.0}\nprivateAfterGcMb={privateAfterGc / 1048576.0:0.0}\n"
+            + $"gcHeapMb={gcBefore / 1048576.0:0.0}\ngcLiveMb={gcLive / 1048576.0:0.0}\nthreads={process.Threads.Count}\n"
+            + $"backend={bootstrap.Host?.BackendName ?? "-"}\n"
+            + $"layers={layerCount}\nscrollLayers={scrollLayers}\neffectLayers={effectLayers}\nbackdropLayers={backdropLayers}\nsurfaceLayers={surfaceLayers}\nlayerTextureKb={layerTextureBytes / 1024}\n"
+            + $"cacheImageKb={(cache?.ImageCacheBytes ?? 0) / 1024}\ncacheLayerKb={(cache?.RetainedLayerBytes ?? 0) / 1024}\ncacheGlyphKb={(cache?.GlyphCacheBytes ?? 0) / 1024}\ncacheTextureKb={(cache?.TotalTextureBytes ?? 0) / 1024}\n");
         File.WriteAllText(bootstrap.ProbeOutput, text);
+    }
+
+    private static void CountLayers(
+        LayerDescription layer,
+        ref int total,
+        ref int scroll,
+        ref int effect,
+        ref int backdrop,
+        ref int surface)
+    {
+        total++;
+        if (layer is ScrollLayerDescription)
+        {
+            scroll++;
+        }
+        else if (layer is EffectLayerDescription)
+        {
+            effect++;
+        }
+        else if (layer is BackdropLayerDescription)
+        {
+            backdrop++;
+        }
+        else if (layer is SurfaceLayerDescription)
+        {
+            surface++;
+        }
+
+        for (int i = 0; i < layer.Children.Count; i++)
+        {
+            CountLayers(layer.Children[i], ref total, ref scroll, ref effect, ref backdrop, ref surface);
+        }
     }
 
     private static void UpdateSamplingForeground(Window window, DesktopBootstrap bootstrap)

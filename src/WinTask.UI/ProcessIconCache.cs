@@ -69,6 +69,10 @@ public sealed class ProcessIconCache
         }
     }
 
+    /// <summary>Direct bitmap access for DrawingSurface painting (bitmap-backed icons only).</summary>
+    public Bitmap? GetBitmap(ProcessKey key, string displayName, string? knownPath = null) =>
+        GetOrRequest(key, displayName, knownPath)?.Key as Bitmap;
+
     private async Task ProcessQueueAsync()
     {
         while (true)

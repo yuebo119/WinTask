@@ -118,7 +118,7 @@ public sealed class PerformanceHistory
 
     public IReadOnlyList<double?> NetworkReceive(string adapterKey) => GetNetwork(adapterKey).Receive.ToOrderedArray();
 
-    public void Append(SystemMetrics? system)
+    public void Append(SystemMetrics? system, BatteryHardwareInfo? batteryHardware = null)
     {
         if (system is null)
         {
@@ -184,7 +184,10 @@ public sealed class PerformanceHistory
 
         BatteryMetrics battery = system.Battery;
         _batteryCharge.Add(battery.ChargePercent.HasValue ? battery.ChargePercent.Value : null);
-        _batteryPower.Add(battery.DischargePowerWatts.HasValue ? battery.DischargePowerWatts.Value : null);
+        double? power = battery.DischargePowerWatts.HasValue
+            ? battery.DischargePowerWatts.Value
+            : batteryHardware?.DischargePowerWatts;
+        _batteryPower.Add(power);
     }
 
     private static NullableRing GetOrCreate(Dictionary<int, NullableRing> map, int index)

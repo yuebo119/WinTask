@@ -8,7 +8,7 @@ namespace WinTask.Engine;
 public static class SelectionLogic
 {
     public static void ApplyClick(
-        IReadOnlyList<ProcessRow> rows,
+        IReadOnlyList<ProcessRowView> rows,
         HashSet<ProcessKey> selected,
         ref ProcessKey? anchor,
         ProcessKey clicked,
@@ -58,7 +58,7 @@ public static class SelectionLogic
 
     /// <summary>Selects a group's member rows; a second click with Ctrl removes the whole group.</summary>
     public static void SelectGroup(
-        IReadOnlyList<ProcessRow> rows,
+        IReadOnlyList<ProcessRowView> rows,
         HashSet<ProcessKey> selected,
         string groupKey,
         bool additive)
@@ -68,7 +68,7 @@ public static class SelectionLogic
         bool allSelected = true;
         for (int i = 0; i < rows.Count; i++)
         {
-            ProcessRow row = rows[i];
+            ProcessRowView row = rows[i];
             if (!string.Equals(ProcessViewLogic.GroupKeyOf(row), groupKey, StringComparison.OrdinalIgnoreCase))
             {
                 continue;
@@ -89,7 +89,7 @@ public static class SelectionLogic
         bool remove = additive && allSelected;
         for (int i = 0; i < rows.Count; i++)
         {
-            ProcessRow row = rows[i];
+            ProcessRowView row = rows[i];
             if (!string.Equals(ProcessViewLogic.GroupKeyOf(row), groupKey, StringComparison.OrdinalIgnoreCase))
             {
                 continue;
@@ -106,7 +106,7 @@ public static class SelectionLogic
         }
     }
 
-    public static void SelectAll(IReadOnlyList<ProcessRow> rows, HashSet<ProcessKey> selected)
+    public static void SelectAll(IReadOnlyList<ProcessRowView> rows, HashSet<ProcessKey> selected)
     {
         ArgumentNullException.ThrowIfNull(rows);
         ArgumentNullException.ThrowIfNull(selected);
@@ -117,7 +117,7 @@ public static class SelectionLogic
     }
 
     /// <summary>Removes selection entries whose ProcessKey is no longer present (PID reuse safe).</summary>
-    public static int PruneStale(IReadOnlyList<ProcessRow> rows, HashSet<ProcessKey> selected)
+    public static int PruneStale(IReadOnlyList<ProcessRowView> rows, HashSet<ProcessKey> selected)
     {
         ArgumentNullException.ThrowIfNull(rows);
         ArgumentNullException.ThrowIfNull(selected);
@@ -144,7 +144,43 @@ public static class SelectionLogic
         return stale.Count;
     }
 
-    private static int IndexOf(IReadOnlyList<ProcessRow> rows, ProcessKey key)
+    // Compatibility overloads for tests and callers holding ProcessRow arrays.
+
+    public static void ApplyClick(
+        IReadOnlyList<ProcessRow> rows,
+        HashSet<ProcessKey> selected,
+        ref ProcessKey? anchor,
+        ProcessKey clicked,
+        bool ctrl,
+        bool shift) =>
+        ApplyClick(Wrap(rows), selected, ref anchor, clicked, ctrl, shift);
+
+    public static void SelectGroup(
+        IReadOnlyList<ProcessRow> rows,
+        HashSet<ProcessKey> selected,
+        string groupKey,
+        bool additive) =>
+        SelectGroup(Wrap(rows), selected, groupKey, additive);
+
+    public static void SelectAll(IReadOnlyList<ProcessRow> rows, HashSet<ProcessKey> selected) =>
+        SelectAll(Wrap(rows), selected);
+
+    public static int PruneStale(IReadOnlyList<ProcessRow> rows, HashSet<ProcessKey> selected) =>
+        PruneStale(Wrap(rows), selected);
+
+    private static ProcessRowView[] Wrap(IReadOnlyList<ProcessRow> rows)
+    {
+        ArgumentNullException.ThrowIfNull(rows);
+        var views = new ProcessRowView[rows.Count];
+        for (int i = 0; i < rows.Count; i++)
+        {
+            views[i] = rows[i];
+        }
+
+        return views;
+    }
+
+    private static int IndexOf(IReadOnlyList<ProcessRowView> rows, ProcessKey key)
     {
         for (int i = 0; i < rows.Count; i++)
         {

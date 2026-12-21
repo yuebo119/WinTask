@@ -258,4 +258,78 @@ public static class ProcessTreeLogic
 
         return false;
     }
+
+    /// <summary>Columnar tree collection for command boundaries (rows materialized only when needed).</summary>
+    public static List<ProcessRowView> CollectTreeViews(IReadOnlyList<ProcessRowView> rows, ProcessKey rootKey)
+    {
+        ArgumentNullException.ThrowIfNull(rows);
+        var byPid = new Dictionary<uint, List<ProcessRowView>>();
+        ProcessRowView root = default;
+        bool hasRoot = false;
+        for (int i = 0; i < rows.Count; i++)
+        {
+            ProcessRowView row = rows[i];
+            if (row.Key.Equals(rootKey))
+            {
+                root = row;
+                hasRoot = true;
+            }
+
+            if (!byPid.TryGetValue(row.ParentPid, out List<ProcessRowView>? children))
+            {
+                children = [];
+                byPid.Add(row.ParentPid, children);
+            }
+
+            children.Add(row);
+        }
+
+        var result = new List<ProcessRowView>();
+        if (!hasRoot)
+        {
+            return result;
+        }
+
+        var visited = new HashSet<ProcessKey>();
+        var stack = new Stack<ProcessRowView>();
+        stack.Push(root);
+        while (stack.Count > 0)
+        {
+            ProcessRowView current = stack.Pop();
+            if (!visited.Add(current.Key))
+            {
+                continue;
+            }
+
+            result.Add(current);
+            if (!byPid.TryGetValue(current.Key.Pid, out List<ProcessRowView>? children))
+            {
+                continue;
+            }
+
+            for (int i = children.Count - 1; i >= 0; i--)
+            {
+                ProcessRowView child = children[i];
+                if (!child.Key.Equals(current.Key) && !visited.Contains(child.Key))
+                {
+                    stack.Push(child);
+                }
+            }
+        }
+
+        return result;
+    }
+
+    public static bool ContainsProtectedViews(IReadOnlyList<ProcessRowView> rows, uint selfPid)
+    {
+        for (int i = 0; i < rows.Count; i++)
+        {
+            if (ProcessProtectionPolicy.IsHardProtected(rows[i], selfPid))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 }

@@ -9,18 +9,12 @@ using WinTask.Windows.Interop;
 namespace WinTask.Windows;
 
 /// <summary>
-/// Resolves executable shell icons by process image path. Icons are extracted at 48 px via the shell
-/// system image list (falling back to 32 px SHGetFileInfo/ExtractIconEx) and cached by path so repeated
-/// processes and scrolling reuse one decoded bitmap. All work stays off the sampling and UI hot paths.
+/// Resolves application icons by process image path. Icons are extracted directly from PE resources
+/// at 48 px via PrivateExtractIconsW (falling back to ExtractIconExW) without loading the shell
+/// extension stack, decoded to straight RGBA and cached by path. All work stays off the UI/sampling hot paths.
 /// </summary>
 public sealed class WindowsProcessIconSource : IProcessIconSource
 {
-    private const uint ShgfiIcon = 0x100;
-    private const uint ShgfiSysIconIndex = 0x4000;
-    private const int ShilExtraLarge = 2;
-    private const uint IldTransparent = 0x1;
-    private static readonly Guid IidImageList = new("46EB5926-582E-4017-9FDF-E8998DAA0950");
-
     private readonly Lock _gate = new();
     private readonly Dictionary<string, ProcessIconData?> _cache = new(StringComparer.OrdinalIgnoreCase);
     private readonly Queue<string> _order = new();
@@ -130,35 +124,12 @@ public sealed class WindowsProcessIconSource : IProcessIconSource
         nint hIcon = 0;
         try
         {
-            var indexInfo = default(ShFileInfo);
-            nint result = NativeMethods.SHGetFileInfoW(
-                path,
-                0,
-                ref indexInfo,
-                (uint)sizeof(ShFileInfo),
-                ShgfiSysIconIndex);
-            if (result != 0)
+            nint extracted = 0;
+            uint iconId = 0;
+            uint count = NativeMethods.PrivateExtractIconsW(path, 0, 48, 48, &extracted, &iconId, 1, 0);
+            if (count > 0 && extracted != 0)
             {
-                Guid iid = IidImageList;
-                if (NativeMethods.SHGetImageList(ShilExtraLarge, &iid, out nint imageList) >= 0 && imageList != 0)
-                {
-                    hIcon = NativeMethods.ImageList_GetIcon(imageList, indexInfo.IconIndex, IldTransparent);
-                }
-            }
-
-            if (hIcon == 0)
-            {
-                var iconInfo = default(ShFileInfo);
-                result = NativeMethods.SHGetFileInfoW(
-                    path,
-                    0,
-                    ref iconInfo,
-                    (uint)sizeof(ShFileInfo),
-                    ShgfiIcon);
-                if (result != 0 && iconInfo.HIcon != 0)
-                {
-                    hIcon = iconInfo.HIcon;
-                }
+                hIcon = extracted;
             }
 
             if (hIcon == 0)

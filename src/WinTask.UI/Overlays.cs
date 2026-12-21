@@ -333,9 +333,10 @@ public static class Overlays
         }
 
         int processMatches = 0;
-        for (int i = 0; i < snapshot.Rows.Length && processMatches < 16; i++)
+        ProcessRowCollection rows = snapshot.Rows;
+        for (int i = 0; i < rows.Length && processMatches < 16; i++)
         {
-            ProcessRow row = snapshot.Rows[i];
+            ProcessRowView row = rows[i];
             string pidText = row.Pid.ToString(CultureInfo.InvariantCulture);
             if (query.Length > 0 && !(row.Name.Contains(query, StringComparison.OrdinalIgnoreCase)
                 || pidText.Contains(query, StringComparison.OrdinalIgnoreCase)
@@ -345,7 +346,7 @@ public static class Overlays
                 continue;
             }
 
-            ProcessRow captured = row;
+            ProcessRow captured = row.ToRow();
             string title = captured.Name + string.Create(CultureInfo.InvariantCulture, $" (PID {captured.Pid})");
             items.Add(new PaletteItem("进程", title, "进程", () =>
             {

@@ -251,18 +251,12 @@ internal static unsafe partial class NativeMethods
     [LibraryImport("dxgi.dll")]
     internal static partial int CreateDXGIFactory1(Guid* riid, out nint factory);
 
-    // ---- shell icons ----
-    [LibraryImport("shell32.dll", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
-    internal static partial nint SHGetFileInfoW(string path, uint fileAttributes, ref ShFileInfo info, uint infoSize, uint flags);
-
-    [LibraryImport("shell32.dll")]
-    internal static partial int SHGetImageList(int imageList, Guid* riid, out nint imageListHandle);
+    // ---- process icons (direct PE icon resources; no shell extension stack) ----
+    [LibraryImport("user32.dll", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
+    internal static partial uint PrivateExtractIconsW(string file, int iconIndex, int cxIcon, int cyIcon, nint* icons, uint* iconIds, uint iconsCount, uint flags);
 
     [LibraryImport("shell32.dll", StringMarshalling = StringMarshalling.Utf16)]
     internal static partial uint ExtractIconExW(string file, int iconIndex, out nint iconLarge, out nint iconSmall, uint icons);
-
-    [LibraryImport("comctl32.dll")]
-    internal static partial nint ImageList_GetIcon(nint imageList, int index, uint flags);
 
     [LibraryImport("user32.dll", SetLastError = true)]
     internal static partial int GetIconInfo(nint icon, out IconInfo info);

@@ -23,7 +23,7 @@ internal static class Program
         int iterations = ParseInt(args, "--iterations", 30);
         string? outPath = ParseString(args, "--out");
 
-        ProcessRow[] data = ProcessRowFactory.CreateSynthetic(rowCount);
+        ProcessColumns data = ProcessRowFactory.CreateSyntheticColumns(rowCount);
         var sortMetrics = MeasureSort(data, iterations);
         var tableMetrics = MeasureTable(data, iterations);
 
@@ -52,11 +52,12 @@ internal static class Program
         return 0;
     }
 
-    private static SortMetrics MeasureSort(ProcessRow[] data, int iterations)
+    private static SortMetrics MeasureSort(ProcessColumns data, int iterations)
     {
+        var rows = new ProcessRowCollection(data, data.Count);
         for (int i = 0; i < 5; i++)
         {
-            Consume(ProcessViewLogic.FilterAndSort(data, null, ProcessSort.Default));
+            Consume(ProcessViewLogic.FilterAndSort(rows, null, ProcessSort.Default));
         }
 
         var samples = new List<double>(iterations);
@@ -65,7 +66,7 @@ internal static class Program
         {
             var sort = new ProcessSort((ProcessColumnKey)(i % 8), Descending: i % 2 == 0);
             sw.Restart();
-            ProcessRow[] result = ProcessViewLogic.FilterAndSort(data, null, sort);
+            ProcessRowView[] result = ProcessViewLogic.FilterAndSort(rows, null, sort);
             sw.Stop();
             Consume(result);
             samples.Add(sw.Elapsed.TotalMilliseconds);
@@ -74,14 +75,15 @@ internal static class Program
         return new SortMetrics(samples.Average(), P95(samples), samples.Max());
     }
 
-    private static TableMetrics MeasureTable(ProcessRow[] data, int iterations)
+    private static TableMetrics MeasureTable(ProcessColumns data, int iterations)
     {
         var pipeline = new RenderPipeline(new TestTextEngine());
         pipeline.SetViewport(new Size(1240, 800), 1f);
         var root = new UIRoot { Pipeline = pipeline };
+        var rows = new ProcessRowCollection(data, data.Count);
         var table = new ProcessTable
         {
-            Rows = ProcessViewLogic.BuildView(data, null, ProcessSort.Default, ProcessViewMode.List),
+            Rows = ProcessViewLogic.BuildView(rows, null, ProcessSort.Default, ProcessViewMode.List),
             Columns = ProcessRow.DefaultColumns,
             Selected = new HashSet<ProcessKey>(),
         };
@@ -126,7 +128,7 @@ internal static class Program
             maxItems = Math.Max(maxItems, CountItems(root.RootElement));
         }
 
-        bool lastRowRealized = HasItemPosition(root.RootElement, data.Length);
+        bool lastRowRealized = HasItemPosition(root.RootElement, data.Count);
 
         table.ScrollController.JumpTo(0, 0);
         root.RunFrame();
@@ -189,7 +191,7 @@ internal static class Program
         while (stack.Count > 0)
         {
             Element e = stack.Pop();
-            if (e.GetAttribute("part") == "extent")
+            if ((e.GetAttribute("class") ?? string.Empty).Contains("wt-pt-spacer", StringComparison.Ordinal))
             {
                 return e;
             }
@@ -225,7 +227,7 @@ internal static class Program
         return false;
     }
 
-    private static void Consume(ProcessRow[] rows)
+    private static void Consume(ProcessRowView[] rows)
     {
         if (rows.Length > 0 && rows[0].Name.Length < 0)
         {
