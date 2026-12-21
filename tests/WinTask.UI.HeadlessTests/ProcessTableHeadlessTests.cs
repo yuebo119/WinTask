@@ -554,6 +554,60 @@ public sealed class ProcessTableHeadlessTests
         model.SetPerformanceStatsWidth(1);
         await Assert.That(model.Ui.Peek().PerfStatsWidth).IsEqualTo(PerformanceSettings.MinStatsWidth);
         await Assert.That(settings.Normalize().Performance.StatsWidth).IsEqualTo(PerformanceSettings.MinStatsWidth);
+
+        Element sideSplitter = await Assert.That(host.FindAll(e => e.GetAttribute("class") == "wt-perf-side-splitter")).HasSingleItem();
+        await Assert.That(sideSplitter.GetAttribute("role")).IsEqualTo("separator");
+        await Assert.That(sideSplitter.GetAttribute("aria-valuemin")).IsEqualTo("188");
+        await Assert.That(sideSplitter.GetAttribute("aria-valuemax")).IsEqualTo("360");
+        await Assert.That(sideSplitter.GetAttribute("aria-valuenow")).IsEqualTo("252");
+        await Assert.That(model.Settings.Performance.SidebarWidth).IsNull();
+
+        model.SetPerformanceSidebarWidth(320);
+        host.RunFrames();
+        sideSplitter = await Assert.That(host.FindAll(e => e.GetAttribute("class") == "wt-perf-side-splitter")).HasSingleItem();
+        await Assert.That(sideSplitter.GetAttribute("aria-valuenow")).IsEqualTo("320");
+        await Assert.That(model.Ui.Peek().PerfSidebarWidth).IsEqualTo(320);
+        await Assert.That(model.Settings.Performance.SidebarWidth).IsEqualTo(320);
+
+        model.SetPerformanceSidebarWidth(9999);
+        await Assert.That(model.Settings.Performance.SidebarWidth).IsEqualTo(PerformanceSettings.MaxSidebarWidth);
+        model.SetPerformanceSidebarWidth(1);
+        await Assert.That(model.Settings.Performance.SidebarWidth).IsEqualTo(PerformanceSettings.MinSidebarWidth);
+
+        model.SetPerformanceSidebarWidth(null);
+        host.RunFrames();
+        await Assert.That(model.Ui.Peek().PerfSidebarWidth).IsNull();
+        await Assert.That(model.Settings.Performance.SidebarWidth).IsNull();
+        settings.Performance.SidebarWidth = 999;
+        await Assert.That(settings.Normalize().Performance.SidebarWidth).IsEqualTo(PerformanceSettings.MaxSidebarWidth);
+        settings.Performance.SidebarWidth = 1;
+        await Assert.That(settings.Normalize().Performance.SidebarWidth).IsEqualTo(PerformanceSettings.MinSidebarWidth);
+        settings.Performance.SidebarWidth = double.NaN;
+        await Assert.That(settings.Normalize().Performance.SidebarWidth).IsNull();
+    }
+
+    [Test]
+    public async Task Shell_titlebar_uses_window_regions_and_single_process_search()
+    {
+        AppRuntime runtime = CreateRuntime();
+        await runtime.Sampler.SampleOnceAsync();
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames();
+
+        Element titlebar = await Assert.That(host.FindAll(e => HasClass(e, "wt-titlebar"))).HasSingleItem();
+        await Assert.That(titlebar.GetAttribute("data-window-region")).IsEqualTo("caption");
+
+        List<Element> buttons = host.FindAll(e => HasClass(e, "wt-win-btn"));
+        await Assert.That(buttons.Count).IsEqualTo(3);
+        string[] regions = buttons.Select(b => b.GetAttribute("data-window-region") ?? string.Empty).OrderBy(r => r, StringComparer.Ordinal).ToArray();
+        await Assert.That(string.Join(",", regions)).IsEqualTo("close,maximize,minimize");
+
+        string text = host.Root.RootElement.TextContent;
+        await Assert.That(text).Contains("命令面板");
+        await Assert.That(text).DoesNotContain("搜索或运行命令");
+        await Assert.That(host.FindAll(e => e.GetAttribute("class") == "wt-search").Count).IsEqualTo(1);
     }
 
     [Test]

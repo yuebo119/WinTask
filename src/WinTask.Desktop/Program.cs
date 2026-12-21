@@ -253,7 +253,8 @@ public sealed class WinTaskApp : Application
         options.Backdrop = OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000)
             ? WindowBackdrop.Mica
             : WindowBackdrop.None;
-        options.Decorations = WindowDecorations.None;
+        options.Decorations = WindowDecorations.ExtendClientArea;
+        options.Resizable = true;
         options.Icon = _icon;
         options.Topmost = bootstrap.Settings.Startup.AlwaysOnTop;
         if (bootstrap.Settings.Window.Left is { } left && bootstrap.Settings.Window.Top is { } top)
