@@ -3,8 +3,8 @@
 | 项目 | 内容 |
 |---|---|
 | 日期 | 2026-12-21 |
-| 环境 | Windows 10 22H2 x64（19045）；.NET SDK 11.0.101；运行时 11.0.1；32 逻辑处理器；AwAUI 0.3.0-preview.2（ADR-0007；2026-12-21 由 preview.1 升级并复验）；TUnit 1.95.9（ADR-0006）；非管理员标准权限会话 |
-| 结论 | **0.1.0 核心功能已在单 exe 内实现并完成本地自动化验证**：Domain/Engine/Storage/Windows 适配器/UI/Desktop 全链路可构建、格式通过、90 项测试全绿、NativeAOT 单文件 16.99 MiB（17,816,576 字节）可启动窗口；NT 快照延迟与平滑滚动门禁已通过；界面已对照原型 v6 完成全面视觉对齐（浅/深色 token、图标、进程表、详情 Sheet、性能图表、设置与命令面板），并由 `tests/WinTask.GoldenShots` 产出 23 张确定性黄金截图（`docs/screenshots/`）；进程表行节点扁平化并升级 AwAUI 0.3.0-preview.2 后远距跳转滚动 P95 由 59–63 ms 降至 55.3–57.7 ms；英文界面（中/英切换 + 集中翻译表 + 自动英文扫描）、托盘动态实时 CPU 图标、黄金截图自动像素比对（`--check`）、真实窗口启动/UI tick 探针与发布脚本（便携 ZIP/SBOM/许可清单/校验和/NSIS 脚本）已补齐；仍存在空闲工作集（约 120–125 MB）、远距跳转滚动 P95（55–71 ms 波动）、UI tick P95（11–17 ms）、冷启动与 72 h soak、自定义托盘悬停卡片、列式 SoA、真实 GPU/VM/IME/UIA、EV 签名/NSIS 实编与交互式 UAC 等发布前缺口（见第 4 节与 ADR-0008）。 |
+| 环境 | Windows 10 22H2 x64（19045）；.NET SDK 11.0.101；运行时 11.0.1；32 逻辑处理器；AwAUI 0.3.0 正式版（ADR-0009；2026-12-21 由 preview.2 升级并复验）；TUnit 1.95.9（ADR-0006）；非管理员标准权限会话 |
+| 结论 | **0.1.0 核心功能已在单 exe 内实现并完成本地自动化验证**：Domain/Engine/Storage/Windows 适配器/UI/Desktop 全链路可构建、格式通过、93 项测试全绿、NativeAOT 单文件 17.03 MiB（17,858,560 字节）可启动窗口；NT 快照延迟与平滑滚动门禁已通过；界面已对照原型 v6 完成全面视觉对齐（浅/深色 token、图标、进程表、详情 Sheet、性能图表、设置与命令面板），并由 `tests/WinTask.GoldenShots` 产出 23 张确定性黄金截图（`docs/screenshots/`）；进程表行节点扁平化并升级 AwAUI 0.3.0-preview.2 后远距跳转滚动 P95 由 59–63 ms 降至 55.3–57.7 ms；进程表/详情使用真实应用图标（`WindowsProcessIconSource` 按可执行文件路径从 Shell 取 48px 图标，`ProcessIconCache` 后台单 worker 异步解析、按路径共享、有界缓存，无路径/受保护进程回退现代字形）；英文界面（中/英切换 + 集中翻译表 + 自动英文扫描）、托盘动态实时 CPU 图标、黄金截图自动像素比对（`--check`）、真实窗口启动/UI tick 探针与发布脚本（便携 ZIP/SBOM/许可清单/校验和/NSIS 脚本）已补齐；仍存在空闲工作集（约 120–125 MB）、远距跳转滚动 P95（55–71 ms 波动）、UI tick P95（11–17 ms）、冷启动与 72 h soak、自定义托盘悬停卡片、列式 SoA、真实 GPU/VM/IME/UIA、EV 签名/NSIS 实编与交互式 UAC 等发布前缺口（见第 4 节与 ADR-0008）。 |
 
 ---
 
@@ -24,6 +24,7 @@
 | 0.1-009 性能页扩展 | 原型对齐：左侧资源列表（彩色图标/右侧数值+SVG 迷你趋势图/活动项左侧色条）+ 标题行内`概览/详情`分段 + 右侧硬件详情按钮；SVG 折线/面积图（缺失值断线，首次启动按已有样本铺满宽度）+ 纵轴/横轴刻度；CPU 总体/逻辑处理器/NUMA 三种模式（总体含 8 列逻辑处理器迷你图网格，逻辑处理器展开 4 列，NUMA 节点卡带面积图）；内存构成条/图例；磁盘吞吐双系列图；GPU 引擎标签+专用/共享显存条；电池图形化电量条+剩余时间/健康度/循环次数+放电功率图；单张统计信息卡（键值行+数据来源脚注）；图表窗口 60/120/300 秒；右键复制当前值/图表数据（TSV）/打开资源监视器 | `UI/PerformancePage.cs`、`UI/PerformanceHistory.cs`、`UI/Charts.cs`、`Windows/NativeProcessSnapshotSource.cs` |
 | 本轮补强（0.1-002/018/021/022） | 英文 UI：`Loc` 集中翻译表（685 条静态/模板条目）+ `Localization/en.txt` 嵌入资源，节点级翻译文本/aria/title/placeholder，语言切换即时生效；`WinTask.GoldenShots --check-english` 扫描进程页三视图、性能各资源/CPU 模式、硬件/详情 Sheet、设置 7 分类、命令面板、快捷键、新任务与经典菜单无残留中文；托盘实时 CPU 环形仪表图标（`TrayIconRenderer`，纯函数像素单测）；`GoldenShots --check` 逐像素基线比对（0 容差，可调 `--max-diff-pixels`）；`tests/WinTask.StartupProbe` 真实窗口启动 + UI tick 探针（`ShellPage.Build` 接入 `PerformanceMeters.UiTickMs`，应用支持 `--probe-output/--probe-seconds`）；`scripts/release.ps1` + `generate-sbom.ps1` + `checksums.ps1` + `packaging/wintask.nsi` 产出便携 ZIP、CycloneDX 1.5 SBOM、THIRD-PARTY-NOTICES、SHA256SUMS | `UI/Loc.cs`、`UI/Localization/en.txt`、`UI/TrayIconRenderer.cs`、`Desktop/Program.cs`、`tests/WinTask.GoldenShots/Program.cs`、`tests/WinTask.StartupProbe`、`scripts/*`、`packaging/wintask.nsi` |
 | 0.1-020/023/024/026 等 | 脱敏滚动日志（10 MB×3、路径/URL 查询/凭据/密钥开关脱敏）、本地计量器与脱敏诊断复制；`Ctrl+K` 命令面板（页面/操作/设置/资源/进程，↑↓/Enter/Esc）；应用菜单/经典菜单栏（可开关）；进程/分组/列头/图表右键矩阵；W-Pulse exe 图标/窗口/托盘 PNG/关于页品牌块 | `Storage/RollingLog.cs`、`Engine/PerformanceMeters.cs`、`UI/Overlays.cs`、`Desktop/Program.cs` |
+| 进程图标（0.1-011/012/026 补强） | 新增 `IProcessIconSource` 端口与 `ProcessIconData`；`WindowsProcessIconSource` 通过 `QueryFullProcessImageNameW` 解析路径、`SHGetFileInfoW(SYSICONINDEX)`+`SHGetImageList(SHIL_EXTRALARGE)` 取 48px 图标（回退 SHGFI_ICON 32px/ExtractIconEx）、`GetDIBits` 解码 BGRA→straight RGBA（含预乘还原与 1bpp mask），按路径有界缓存；`ProcessIconCache` 单后台 worker、按 `ProcessKey` 去重/负缓存（2048）、按 `ImagePath` 共享 `ImageSource`（256），队列清空后仅触发一次 `UiState.IconRevision` 重建；`ProcessTable` 仅对可见行请求，`ProcessViewRow.IconKey` 让应用分组复用首成员图标；`UiKit.ProcessIcon` 列表 20 DIP / 详情 34 DIP，无图标/解析中回退彩色首字母字形；AOT 友好 `LibraryImport`，不阻塞 UI/采样热路径 | `Domain/Ports.cs`、`Engine/AppRuntime.cs`、`Engine/ProcessViewLogic.cs`、`Windows/WindowsProcessIconSource.cs`、`Windows/Interop/*`、`UI/ProcessIconCache.cs`、`UI/UiKit.cs`、`UI/ProcessTable.cs`、`UI/ProcessPage.cs`、`UI/ShellStyles.cs` |
 | 0.1-021/025 门禁与响应式 | 容器查询 XL/L/M/S 与紧凑高度重排（Headless 断言覆盖 1600/1280/1024/960/860/720 与设置面板不越界）；`@media prefers-reduced-motion`；高对比/深色回退 token；960×600 最小窗口；列宽 CSS 变量驱动不重建行；23 张黄金/响应式截图已产出（`docs/screenshots/`，含 960×600/1024×768/1280×800/1600×900、200% DPI 2480×1600、浅/深/高对比与中文长文本），已实现 `--check` 逐像素比对（23 张基线通过） | `UI/ShellStyles.cs`、`UI/ProcessTable.cs`、`tests/WinTask.GoldenShots` |
 | 0.1-027 更新验签 | 清单 ECDSA P-256/SHA-256 DER 签名、HTTPS 限制、SHA-256 包哈希、Authenticode 校验（`--updater` 应用前再次校验）、降级拒绝、密钥轮换/吊销、便携 exe `.old` 备份/回滚；未配置生产 URL/公钥时不发起任何网络请求 | `Windows/UpdateVerifier.cs`、`Desktop/SubModes.cs` |
 
@@ -37,8 +38,8 @@
 |---|---|
 | `dotnet build WinTask.slnx -c Release --no-restore` | 成功；0 警告 / 0 错误 |
 | `dotnet format WinTask.slnx --verify-no-changes --no-restore` | 通过 |
-| `dotnet test --solution WinTask.slnx -c Release --no-build --no-restore` | **90/90 通过**（Domain 15、Engine/Storage 41、UI Headless 17、Windows 实机集成 17）；0 失败、0 跳过 |
-| `dotnet publish src/WinTask.Desktop -c Release -r win-x64 -p:PublishAot=true` | 成功；`WinTask.exe` **17,816,576 字节（16.99 MiB）**，0 警告/0 错误（含英文翻译表/托盘图标渲染/探针，较 preview.2 基线增加 64,896 字节） |
+| `dotnet test --solution WinTask.slnx -c Release --no-build --no-restore` | **93/93 通过**（Domain 15、Engine/Storage 41、UI Headless 19、Windows 实机集成 18）；0 失败、0 跳过；含 `Process_icon_source_extracts_caches_and_falls_back_when_unavailable` 与 2 个 Headless 图标异步/回退测试 |
+| `dotnet publish src/WinTask.Desktop -c Release -r win-x64 -p:PublishAot=true` | 成功；`WinTask.exe` **17,858,560 字节（17.03 MiB）**，0 警告/0 错误（AwAUI 0.3.0 正式版 + 英文翻译表/托盘图标/进程图标/探针） |
 | AOT 启动冒烟与启动探针（`WinTask.exe --software`） | 运行中，`MainWindowTitle=WinTask`，`Responding=True`；StartupProbe 窗口正常呈现轮次 `WorkingSet=121.3–124.9 MB` / `Private=88.2–91.9 MB`（未呈现轮次约 75–77 MB；此前单轮 116.7/86.7 MB） |
 | `tests/WinTask.StartupProbe`（`--software`，4–5 次） | 热启动窗口就绪平均 **73–81 ms**、P95 **81–96 ms**（门禁 ≤150 ms 通过）；`mainToReady` 17–27 ms；新二进制首次启动 **1.29–2.16 s**（推断为页入/安全扫描，真正冷启动需基准机）；UI tick P95 **11.0–17.0 ms**（`ShellPage.Build`，门禁 ≤4 ms 未通过） |
 | `dotnet run --project tests/WinTask.GoldenShots -c Release -- --check docs/screenshots` | 23/23 张逐像素一致（0 容差）；篡改基线可检出差异（示例 983,768 像素） |
@@ -46,7 +47,8 @@
 | `scripts/release.ps1 -Version 0.1.0` | 生成便携 ZIP（约 7.6 MB）、CycloneDX 1.5 SBOM（36 组件）、THIRD-PARTY-NOTICES.md、SHA256SUMS.txt；`makensis` 未安装，NSIS 安装包未编译（脚本已就绪） |
 | 托盘启用冒烟（临时启用 `trayIconEnabled` 后 `--software` 7 s） | 运行中，`Responding=True`；日志无托盘警告，退出后已还原设置 |
 | `WinTask.AotSmoke` | 通过：`realized=25, rows=1000, shadcn=registered` |
-| `dotnet run --project tests/WinTask.GoldenShots -c Release -- docs/screenshots` | 约 5 s 产出 23 张确定性 PNG（真实文本引擎 + 软件渲染离屏，合成数据），已人工核对进程/性能/详情/设置/命令面板/响应式/暗色/高对比/200% DPI；升级 preview.2 后重生成 23 张与基线 SHA-256 全部一致；未实现自动像素比对 |
+| `dotnet run --project tests/WinTask.GoldenShots -c Release -- docs/screenshots` | 约 5 s 产出 23 张确定性 PNG（真实文本引擎 + 软件渲染离屏，合成数据），已人工核对进程/性能/详情/设置/命令面板/响应式/暗色/高对比/200% DPI；进程图标接入后因 GoldenShots 未提供图标源保持字形回退，23 张与基线 SHA-256 仍全部一致；自动像素比对见下 |
+| AwAUI 0.3.0 正式版升级复验（ADR-0009） | restore/build/test/format/AOT/真实窗口/AotSmoke/Golden check/English scan 全部通过；正式版相对 preview.2 仅 DevTools `PendingRoot` 修复、`ItemsRepeater` 多列回归测试与流程修复，无本项目 API 变更；真实窗口截图已确认 ZCode 等应用显示真实图标、System/受保护进程回退字形 |
 | AwAUI 0.3.0-preview.2 升级复验（ADR-0007） | restore/build/test/format/AOT/冒烟/性能 3 次/黄金截图全部通过；新增首帧前宿主配置与软件 clip-path 遮罩复用使平滑滚动 P95 13.19–13.47→11.58–12.86 ms、layout 均值 25–27.5→24.0–24.9 ms；AOT 体积 +0.45%；未改变托盘 API/虚拟化/GC 能力 |
 | Windows 实机集成（非管理员） | NT 快照自进程/PID 0/CPU/内存/提交/缓存/池/周期时间/NUMA 字段与 **P95 <10 ms 延迟**；元数据路径/用户 SID/签名；子进程结束/优先级/暂停恢复与身份不匹配拒绝；受保护进程拒绝；硬件概览（CPU/内存/磁盘/系统 Build≥19045）；磁盘/网络/GPU 源诚实返回；电池无伪造 0；CPUID/SMBIOS 解析；UAC 协议白名单/nonce/多余字段拒绝/64 KiB 限制；IFEO 策略；更新签名/降级/哈希/Authenticode/回滚；ETW 无权限降级与事件方向分类；单实例跨线程互斥 |
 
@@ -56,11 +58,11 @@
 
 | 指标 | 结果 | 门禁 | 判定 |
 |---|---|---|---|
-| 排序（`FilterAndSort`，含过滤/稳定索引） | 平均 0.56–0.59 ms；P95 **0.91–1.04 ms**；最大 4.73–5.02 ms | ≤100 ms | 通过 |
-| 首次挂载 + 稳定帧 | 365–372 ms | 非冷启动指标 | 参考 |
-| 平滑滚动帧时间（每帧 96 px，30 帧） | 3 次运行 P95 **11.58 / 12.86 / 11.96 ms**；最大 18.32–22.83 ms | P95 ≤16.7 ms | Headless 通过（真实窗口待测） |
-| 跳转滚动帧时间（每次跳约 1/30 高度） | 3 次运行 P95 **55.34 / 55.93 / 57.71 ms**；最大 56.93–58.53 ms | P95 ≤16.7 ms | **未达标（缺口）** |
-| 跳转帧阶段均值（3 次平均） | layout **24.0–24.9 ms**、paint **8.9–9.0 ms**；样式元素 377、段落 268、绘制命令 110 | 诊断数据 | 参考 |
+| 排序（`FilterAndSort`，含过滤/稳定索引） | 平均 0.58–0.64 ms；P95 **0.96–1.00 ms**；最大 5.09–5.54 ms | ≤100 ms | 通过 |
+| 首次挂载 + 稳定帧 | 380–471 ms（系统负载波动） | 非冷启动指标 | 参考 |
+| 平滑滚动帧时间（每帧 96 px，30 帧） | 3 次运行 P95 **14.34 / 13.21 / 12.34 ms**；最大 19.58–22.68 ms | P95 ≤16.7 ms | Headless 通过（真实窗口待测） |
+| 跳转滚动帧时间（每次跳约 1/30 高度） | 3 次运行 P95 **62.57 / 60.98 / 65.07 ms**；最大 62.28–75.17 ms | P95 ≤16.7 ms | **未达标（缺口）** |
+| 跳转帧阶段均值（3 次平均） | layout **26.6–28.4 ms**、paint **8.6–10.4 ms**；样式元素 377、段落 268、绘制命令 110 | 诊断数据 | 参考 |
 | 实例化行数 | 初始 25；滚动最大 27 | 20–30 + overscan | 通过 |
 | 总滚动高度 | 32,000 px | 32 px × 1000 | 通过 |
 
@@ -93,7 +95,7 @@
 | 更新通道 | 生产 manifest URL 与 ECDSA 公钥未配置，UI 检查更新返回“未配置更新通道与公钥” | 发布前配置公钥并注入；验签/哈希/回滚/降级逻辑已用测试密钥验证 |
 | 架构实现差异 | 快照当前为 `ProcessRow[]` 数组 + 池化不可变租约，未实现列式 SoA 结构；`SnapshotPool`/租约/元数据缓存骨架已具备；ADR-0008 评估列式 SoA 需与列式视图/排序/汇总一起重构（约 1–2 天专项），单靠 SoA 不能解决 80 MB/16.7 ms 门禁 | 需用户按 ADR-0008 决定继续自研渲染或调整版本边界；不得弱化门禁 |
 | 原型 v6 断言差异 | 正式实现未做树视图父子真实进程树可视化拖拽/列换位拖拽（列换位右键/菜单已实现，拖拽属 0.2.0）；`≤860 px` 底部抽屉/横向资源条为原型降级（正式最小窗口 960×600，仅保留容器查询降级）；黄金截图已由离线工具产出 23 张并入库 `docs/screenshots/`，但未接入自动像素差异门禁；原型对齐已覆盖主壳层、进程页、详情/硬件 Sheet、性能页、设置、命令面板与浅/深色 token | 属版本边界或后续任务，验收以任务清单版本归属为准 |
-| UI 细节缺口 | 托盘悬停提示实时摘要与动态 CPU 环形图标已实现（`TrayStatusText`/`TrayIconRenderer` 有单测）；自定义悬停卡片受 AwAUI `TrayIcon` 无悬停事件/自定义弹窗接口限制未实现；英文 UI 已实现；黄金截图已支持 `--check` 自动像素比对；桌面/任务栏监控（0.2.0+ 规划预览）未实现；列头拖拽换位列 0.2.0；高对比样式为 token 回退级 | 悬停卡片需 AwAUI 上游能力或原生窗口实现；其余按 0.2.0/发布回归清单处理 |
+| UI 细节缺口 | 托盘悬停提示实时摘要与动态 CPU 环形图标已实现（`TrayStatusText`/`TrayIconRenderer` 有单测）；自定义悬停卡片受 AwAUI `TrayIcon` 无悬停事件/自定义弹窗接口限制未实现；英文 UI 已实现；进程图标已使用真实应用图标并异步缓存（无图标回退字形）；黄金截图已支持 `--check` 自动像素比对；桌面/任务栏监控（0.2.0+ 规划预览）未实现；列头拖拽换位列 0.2.0；高对比样式为 token 回退级 | 悬停卡片需 AwAUI 上游能力或原生窗口实现；其余按 0.2.0/发布回归清单处理 |
 
 ---
 

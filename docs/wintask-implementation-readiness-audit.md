@@ -85,7 +85,7 @@
 
 ## 3. 实现契约与统一决策（本轮定案）
 
-1. **AwAUI/.NET**：按 `AGENTS.md` §4 使用最新可用版本，当前锁定 AwAUI **0.3.0-preview.2** 预览版（ADR-0007；2026-12-21 由 preview.1 升级复验，预览 API 可能变动，0.1.0 发布前评估稳定版）；`.NET SDK 11.0.101` 本机已安装；开发机 `awaui` CLI 尚未安装（可选便利层，不阻塞 `dotnet build`）；所有包版本写入 `Directory.Packages.props` 与 `packages.lock.json`。
+1. **AwAUI/.NET**：按 `AGENTS.md` §4 使用最新可用版本，当前锁定 AwAUI **0.3.0** 正式版（ADR-0009；2026-12-21 由 preview.2 升级复验）；`.NET SDK 11.0.101` 本机已安装；开发机 `awaui` CLI 尚未安装（可选便利层，不阻塞 `dotnet build`）；所有包版本写入 `Directory.Packages.props` 与 `packages.lock.json`。
 2. **可执行文件拓扑**：单 `WinTask.exe` 多子模式（GUI、`--elevated-helper`、`--launcher`、`--cli`、`--updater`）；不拆分必需随附 exe；IFEO Launcher 与 UAC Helper 使用同一 exe；任何偏离需 ADR。
 3. **默认窗口与壳层**：客户区默认 **1240×800 DIP**，最小 **960×600 DIP**；自绘标题栏 `WindowDecorations.None` + Win11 Mica/Win10 纯色；页签栏 40 px（紧凑高度 36 px）；设置 7 分类；默认隐藏经典菜单栏。
 4. **历史保留**：默认 **7 天**；可配置扩展至 **30 天**；容量上限 **2 GB**（7 天典型库 ≤1 GB）；超过 7 天的保留数据按 1 分钟聚合；SQLite WAL + `Microsoft.Data.Sqlite` + `SQLitePCLRaw.bundle_e_sqlite3`（精确版本在 0.1-000 锁定，Phase 0 验证 AOT/单文件/提取）。
