@@ -3,8 +3,8 @@
 | 项目 | 内容 |
 |---|---|
 | 日期 | 2026-12-21 |
-| 环境 | Windows 10 22H2 x64（19045）；.NET SDK 11.0.101；运行时 11.0.1；32 逻辑处理器；AwAUI 0.3.0-preview.1（ADR-0005）；TUnit 1.95.9（ADR-0006）；非管理员标准权限会话 |
-| 结论 | **0.1.0 核心功能已在单 exe 内实现并完成本地自动化验证**：Domain/Engine/Storage/Windows 适配器/UI/Desktop 全链路可构建、格式通过、88 项测试全绿、NativeAOT 单文件 16.85 MiB（17,671,680 字节）可启动窗口；NT 快照延迟与平滑滚动门禁已通过；界面已对照原型 v6 完成全面视觉对齐（浅/深色 token、图标、进程表、详情 Sheet、性能图表、设置与命令面板），并由 `tests/WinTask.GoldenShots` 产出 23 张确定性黄金截图（`docs/screenshots/`）；进程表行节点扁平化后远距跳转滚动 P95 由 59–63 ms 降至 55.8–58.4 ms；托盘悬停提示已接入实时 CPU/内存/进程摘要；仍存在空闲工作集（约 120 MB）、远距跳转滚动、英文 UI、托盘悬停卡片/实时 CPU 图标样式、列式 SoA 存储与真实 GPU/VM/签名/交互式 UAC 等发布前验证缺口（见第 4 节）。 |
+| 环境 | Windows 10 22H2 x64（19045）；.NET SDK 11.0.101；运行时 11.0.1；32 逻辑处理器；AwAUI 0.3.0-preview.2（ADR-0007；2026-12-21 由 preview.1 升级并复验）；TUnit 1.95.9（ADR-0006）；非管理员标准权限会话 |
+| 结论 | **0.1.0 核心功能已在单 exe 内实现并完成本地自动化验证**：Domain/Engine/Storage/Windows 适配器/UI/Desktop 全链路可构建、格式通过、88 项测试全绿、NativeAOT 单文件 16.93 MiB（17,752,064 字节）可启动窗口；NT 快照延迟与平滑滚动门禁已通过；界面已对照原型 v6 完成全面视觉对齐（浅/深色 token、图标、进程表、详情 Sheet、性能图表、设置与命令面板），并由 `tests/WinTask.GoldenShots` 产出 23 张确定性黄金截图（`docs/screenshots/`）；进程表行节点扁平化并升级 AwAUI 0.3.0-preview.2 后远距跳转滚动 P95 由 59–63 ms 降至 55.3–57.7 ms；托盘悬停提示已接入实时 CPU/内存/进程摘要；仍存在空闲工作集（约 120 MB）、远距跳转滚动、英文 UI、托盘悬停卡片/实时 CPU 图标样式、列式 SoA 存储与真实 GPU/VM/签名/交互式 UAC 等发布前验证缺口（见第 4 节）。 |
 
 ---
 
@@ -37,11 +37,12 @@
 | `dotnet build WinTask.slnx -c Release --no-restore` | 成功；0 警告 / 0 错误 |
 | `dotnet format WinTask.slnx --verify-no-changes --no-restore` | 通过 |
 | `dotnet test --solution WinTask.slnx -c Release --no-build --no-restore` | **88/88 通过**（Domain 15、Engine/Storage 41、UI Headless 15、Windows 实机集成 17）；0 失败、0 跳过 |
-| `dotnet publish src/WinTask.Desktop -c Release -r win-x64 -p:PublishAot=true` | 成功；`WinTask.exe` **17,671,680 字节（16.85 MiB）**，0 警告/0 错误 |
-| AOT 启动冒烟（`WinTask.exe --software`，6 s） | 运行中，`MainWindowTitle=WinTask`，`Responding=True`；`WorkingSet=120.1 MB` / `Private=87.5 MB`（多轮测量 115.9–123.3 MB 波动） |
+| `dotnet publish src/WinTask.Desktop -c Release -r win-x64 -p:PublishAot=true` | 成功；`WinTask.exe` **17,752,064 字节（16.93 MiB）**，0 警告/0 错误（较 preview.1 的 16.85 MiB 增加约 0.45%） |
+| AOT 启动冒烟（`WinTask.exe --software`，6 s） | 运行中，`MainWindowTitle=WinTask`，`Responding=True`；`WorkingSet=116.7 MB` / `Private=86.7 MB`（preview.1 同法 120.1/87.5 MB；单轮测量有波动） |
 | 托盘启用冒烟（临时启用 `trayIconEnabled` 后 `--software` 7 s） | 运行中，`Responding=True`；日志无托盘警告，退出后已还原设置 |
 | `WinTask.AotSmoke` | 通过：`realized=25, rows=1000, shadcn=registered` |
-| `dotnet run --project tests/WinTask.GoldenShots -c Release -- docs/screenshots` | 约 5 s 产出 23 张确定性 PNG（真实文本引擎 + 软件渲染离屏，合成数据），已人工核对进程/性能/详情/设置/命令面板/响应式/暗色/高对比/200% DPI；未实现自动像素比对 |
+| `dotnet run --project tests/WinTask.GoldenShots -c Release -- docs/screenshots` | 约 5 s 产出 23 张确定性 PNG（真实文本引擎 + 软件渲染离屏，合成数据），已人工核对进程/性能/详情/设置/命令面板/响应式/暗色/高对比/200% DPI；升级 preview.2 后重生成 23 张与基线 SHA-256 全部一致；未实现自动像素比对 |
+| AwAUI 0.3.0-preview.2 升级复验（ADR-0007） | restore/build/test/format/AOT/冒烟/性能 3 次/黄金截图全部通过；新增首帧前宿主配置与软件 clip-path 遮罩复用使平滑滚动 P95 13.19–13.47→11.58–12.86 ms、layout 均值 25–27.5→24.0–24.9 ms；AOT 体积 +0.45%；未改变托盘 API/虚拟化/GC 能力 |
 | Windows 实机集成（非管理员） | NT 快照自进程/PID 0/CPU/内存/提交/缓存/池/周期时间/NUMA 字段与 **P95 <10 ms 延迟**；元数据路径/用户 SID/签名；子进程结束/优先级/暂停恢复与身份不匹配拒绝；受保护进程拒绝；硬件概览（CPU/内存/磁盘/系统 Build≥19045）；磁盘/网络/GPU 源诚实返回；电池无伪造 0；CPUID/SMBIOS 解析；UAC 协议白名单/nonce/多余字段拒绝/64 KiB 限制；IFEO 策略；更新签名/降级/哈希/Authenticode/回滚；ETW 无权限降级与事件方向分类；单实例跨线程互斥 |
 
 ### 2.1 性能基线（1000 行合成进程，Headless 软件管线，32 逻辑处理器）
@@ -50,15 +51,15 @@
 
 | 指标 | 结果 | 门禁 | 判定 |
 |---|---|---|---|
-| 排序（`FilterAndSort`，含过滤/稳定索引） | 平均 0.59–0.60 ms；P95 **0.93–0.97 ms**；最大 5.06–5.25 ms | ≤100 ms | 通过 |
-| 首次挂载 + 稳定帧 | 369–383 ms | 非冷启动指标 | 参考 |
-| 平滑滚动帧时间（每帧 96 px，30 帧） | 3 次运行 P95 **13.47 / 13.42 / 13.19 ms**；最大 19.99–21.85 ms | P95 ≤16.7 ms | Headless 通过（真实窗口待测） |
-| 跳转滚动帧时间（每次跳约 1/30 高度） | 3 次运行 P95 **56.28 / 55.79 / 58.41 ms**；最大 56.12–63.64 ms | P95 ≤16.7 ms | **未达标（缺口）** |
-| 跳转帧阶段均值（3 次平均） | layout **25.0–27.5 ms**、paint **8.6–9.1 ms**；样式元素 377、段落 268、绘制命令 110 | 诊断数据 | 参考 |
+| 排序（`FilterAndSort`，含过滤/稳定索引） | 平均 0.56–0.59 ms；P95 **0.91–1.04 ms**；最大 4.73–5.02 ms | ≤100 ms | 通过 |
+| 首次挂载 + 稳定帧 | 365–372 ms | 非冷启动指标 | 参考 |
+| 平滑滚动帧时间（每帧 96 px，30 帧） | 3 次运行 P95 **11.58 / 12.86 / 11.96 ms**；最大 18.32–22.83 ms | P95 ≤16.7 ms | Headless 通过（真实窗口待测） |
+| 跳转滚动帧时间（每次跳约 1/30 高度） | 3 次运行 P95 **55.34 / 55.93 / 57.71 ms**；最大 56.93–58.53 ms | P95 ≤16.7 ms | **未达标（缺口）** |
+| 跳转帧阶段均值（3 次平均） | layout **24.0–24.9 ms**、paint **8.9–9.0 ms**；样式元素 377、段落 268、绘制命令 110 | 诊断数据 | 参考 |
 | 实例化行数 | 初始 25；滚动最大 27 | 20–30 + overscan | 通过 |
 | 总滚动高度 | 32,000 px | 32 px × 1000 | 通过 |
 
-> 说明：Headless 使用 `TestTextEngine` + 软件布局/绘制管线，验证组件树、虚拟化、样式与布局；不等同真实 D3D11/窗口帧率。优化记录：移除单元格 tooltip 属性与每行 `aria-selected` 默认属性（21.6→13.0 ms）；名称列改用横向滚动 CSS 变量 `translateX` 替代 `position: sticky`、行背景与未滚动时名称列背景改为透明；原型对齐阶段发现逐行 SVG 状态图标/电源条会令软件管线回升到 18–25 ms，改为单节点径向渐变状态点 + 多背景线性渐变 5 档电源条，并将 Overscan 4→2→1。本轮将数值/状态/电源单元格扁平化为单个 `Span`/`Text` 网格项（行元素约 13 个，跳转帧样式元素 591→377），布局均值由约 34 ms 降至 25–27.5 ms，跳转滚动 P95 由 59.3–63.3 ms 降至 55.8–58.4 ms，平滑滚动 13.2–13.5 ms 保持通过；切换 `DefaultTextEngine` 实测同量级（58–62 ms），表明瓶颈在样式/布局/显示列表重建而非测试文本引擎。跳转滚动每次需重建并布局约 25–27 行 × 8 列文本，当前元素树方案在 Headless 软件管线仍高于 16.7 ms；需真实窗口复测，并评估行元素复用/自绘等方案。
+> 说明：Headless 使用 `TestTextEngine` + 软件布局/绘制管线，验证组件树、虚拟化、样式与布局；不等同真实 D3D11/窗口帧率。优化记录：移除单元格 tooltip 属性与每行 `aria-selected` 默认属性（21.6→13.0 ms）；名称列改用横向滚动 CSS 变量 `translateX` 替代 `position: sticky`、行背景与未滚动时名称列背景改为透明；原型对齐阶段发现逐行 SVG 状态图标/电源条会令软件管线回升到 18–25 ms，改为单节点径向渐变状态点 + 多背景线性渐变 5 档电源条，并将 Overscan 4→2→1。本轮将数值/状态/电源单元格扁平化为单个 `Span`/`Text` 网格项（行元素约 13 个，跳转帧样式元素 591→377），布局均值由约 34 ms 降至 24.0–24.9 ms，跳转滚动 P95 由 59.3–63.3 ms 降至 55.3–57.7 ms，平滑滚动 11.6–12.9 ms 保持通过；切换 `DefaultTextEngine` 实测同量级（58–62 ms），表明瓶颈在样式/布局/显示列表重建而非测试文本引擎；升级 preview.2 后首帧挂载 365–372 ms、clip-path 遮罩复用令平滑滚动进一步下降约 1–2 ms。跳转滚动每次需重建并布局约 25–27 行 × 8 列文本，当前元素树方案在 Headless 软件管线仍高于 16.7 ms；需真实窗口复测，并评估行元素复用/自绘等方案。
 
 ---
 
@@ -78,7 +79,7 @@
 
 | 类别 | 缺口 | 说明 |
 |---|---|---|
-| 性能门禁 G-01 | 空闲工作集约 120 MB（多轮 115.9–123.3 MB；门禁 ≤80 MB、目标 60 MB）；远距跳转滚动 P95 约 55.8–58.4 ms（平滑滚动 P95 13.2–13.5 ms 已达标）；冷启动 ≤400 ms、UI tick ≤4 ms 尚未用 ETW 窗口探针实测 | 内存构成：进程 WS 约 121 MB ≈ 私有堆 85 MB（GC 堆段约 45 MB＝2×约 21 MB + 4 MB）＋图像/映射约 25–30 MB；最小化 `--background` 启动约 74.7 MB。本轮行节点扁平化已使跳转 layout 均值 34→25–28 ms、样式节点 591→377、P95 59–63→55.8–58.4 ms；实验 `DOTNET_GCHeapHardLimit=32MB` 可降至约 116.7 MB、`UseRenderCacheOptions`+单光栅线程合计约 −5 MB，但均不足以达标且需权衡 OOM/光栅性能。需真实窗口探针并按需裁剪 UI/渲染缓存、评估行元素复用或自绘 |
+| 性能门禁 G-01 | 空闲工作集约 120 MB（多轮 115.9–123.3 MB；门禁 ≤80 MB、目标 60 MB）；远距跳转滚动 P95 约 55.3–57.7 ms（平滑滚动 P95 11.6–12.9 ms 已达标）；冷启动 ≤400 ms、UI tick ≤4 ms 尚未用 ETW 窗口探针实测 | 内存构成：进程 WS 约 117–123 MB ≈ 私有堆 85 MB（GC 堆段约 45 MB＝2×约 21 MB + 4 MB）＋图像/映射约 25–30 MB；最小化 `--background` 启动约 74.7 MB。行节点扁平化 + AwAUI preview.2 已使跳转 layout 均值 34→24–25 ms、样式节点 591→377、P95 59–63→55.3–57.7 ms；实验 `DOTNET_GCHeapHardLimit=32MB` 可降至约 116.7 MB、`UseRenderCacheOptions`+单光栅线程合计约 −5 MB，但均不足以达标且需权衡 OOM/光栅性能。需真实窗口探针并按需裁剪 UI/渲染缓存、评估行元素复用或自绘 |
 | 真实窗口/渲染 | 仅完成 `--software` 启动冒烟与离屏软件渲染黄金截图（含 200% DPI 2480×1600）；GPU 渲染路径、RDP/软件回退、多显示器、200% DPI 实机、紧凑高度实机 | 需 VM/真机矩阵（Win10 LTSC、Win11 24H2/25H2 + 最新正式版） |
 | 输入/无障碍/本地化 | 中文 IME（微软拼音/搜狗/微信）、Narrator/NVDA、UIA 自动化、高对比实机；**英文 UI 文案未实现**（语言设置已持久化，当前界面固定简体中文） | 需要交互式会话与手测/自动化；完整英文本地化需集中字符串表与全量 UI 文案替换 |
 | 权限/安全 | UAC Helper 端到端（UAC 弹窗、管道连接、调用者校验、超时终止）；IFEO 签名安装、安全模式、第三方 Debugger 冲突、AV 拦截；托盘/热键/登录启动交互验证；ETW 管理员路径 | 需管理员交互会话/已签名发布构建；单元测试覆盖协议/策略/校验分支，自动提权重试路径已由 Engine 单测覆盖 |

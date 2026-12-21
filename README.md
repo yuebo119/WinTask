@@ -11,7 +11,7 @@ C# 15 / .NET 11 NativeAOT · AwAUI + Shadcn · 单文件 `WinTask.exe` · MIT
 
 - 已完成：产品/技术方案、架构设计（Q1–Q14）、任务清单（v1.4）、UI/UX/右键/布局拖拽规范、指标口径、测试与性能计划、安全设计、实现就绪审计与 ADR、全功能 HTML 原型（v6）与 W-Pulse 品牌图标。
 - 工程基线（2026-12-20）：`WinTask.slnx` + 6 个 `src` 项目 + 5 个 `tests` 项目、`global.json`（.NET SDK 11.0.101）、`Directory.Build.props`、`Directory.Packages.props`、全部 `packages.lock.json`、`.github/workflows/ci.yml`。
-- Phase 0 验证：AwAUI **0.3.0-preview.1**（预览版，ADR-0005）+ Shadcn/Tailwind/Markup 编译与 Headless 渲染通过；虚拟化 `ProcessTable` 1000 行仅实现 28–33 行；TUnit 测试 15/15 通过（Domain/Engine/Headless）；`WinTask.exe` NativeAOT 发布 12.0 MiB 并启动冒烟通过；性能基线与缺口见 [docs/wintask-phase0-verification.md](docs/wintask-phase0-verification.md)。
+- Phase 0 验证：AwAUI **0.3.0-preview.1**（Phase 0 验证版本；现已升级至 0.3.0-preview.2，ADR-0007）+ Shadcn/Tailwind/Markup 编译与 Headless 渲染通过；虚拟化 `ProcessTable` 1000 行仅实现 28–33 行；TUnit 测试 15/15 通过（Domain/Engine/Headless）；`WinTask.exe` NativeAOT 发布 12.0 MiB 并启动冒烟通过；性能基线与缺口见 [docs/wintask-phase0-verification.md](docs/wintask-phase0-verification.md)。
 - 下一步：新窗口按 `docs/wintask-task-list.md` 从 `0.1-001` 开始实现；Phase 0 剩余 spike（真实采集/ETW/硬件/SMART/UIA/IME/Mica/GPU）与性能优化按清单推进。
 
 ## 目标
