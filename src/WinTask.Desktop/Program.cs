@@ -1,4 +1,6 @@
 using System;
+using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Threading;
 using AwAUI;
@@ -19,9 +21,12 @@ namespace WinTask.Desktop;
 
 public static class Program
 {
+    private static long s_startTimestamp;
+
     [STAThread]
     public static int Main(string[] args)
     {
+        s_startTimestamp = Stopwatch.GetTimestamp();
         if (SubModes.TryRun(args, out int exitCode))
         {
             return exitCode;
@@ -41,6 +46,14 @@ public static class Program
 
         bool startMinimized = Array.Exists(args, a => string.Equals(a, "--background", StringComparison.OrdinalIgnoreCase));
         return RunGui(args, startMinimized);
+    }
+
+    internal static double StartupElapsedMs() => Stopwatch.GetElapsedTime(s_startTimestamp).TotalMilliseconds;
+
+    private static string? ValueAfter(string[] args, string name)
+    {
+        int index = Array.IndexOf(args, name);
+        return index >= 0 && index + 1 < args.Length ? args[index + 1] : null;
     }
 
     private static int RunGui(string[] args, bool startMinimized)
@@ -129,9 +142,19 @@ public static class Program
         };
         samplerThread.Start();
 
+        string? probeOutput = ValueAfter(args, "--probe-output");
+        int probeSeconds = 5;
+        if (int.TryParse(ValueAfter(args, "--probe-seconds"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsedProbe)
+            && parsedProbe is >= 1 and <= 3600)
+        {
+            probeSeconds = parsedProbe;
+        }
+
         WinTaskApp.Bootstrap = new DesktopBootstrap(runtime, settings, settingsStore, log, windows)
         {
             StartMinimized = startMinimized,
+            ProbeOutput = string.IsNullOrWhiteSpace(probeOutput) ? null : probeOutput,
+            ProbeSeconds = probeSeconds,
         };
 
         try
@@ -246,7 +269,55 @@ public sealed class WinTaskApp : Application
             SyncHotKey(window, bootstrap, bootstrap.Settings);
             bootstrap.SettingsChanged = settings => ApplyRuntimeSettings(window, bootstrap, settings);
             UpdateSamplingForeground(window, bootstrap);
+            bootstrap.MainToReadyMs = Program.StartupElapsedMs();
+            if (!string.IsNullOrEmpty(bootstrap.ProbeOutput))
+            {
+                StartProbeExit(bootstrap);
+            }
         }
+    }
+
+    private void StartProbeExit(DesktopBootstrap bootstrap)
+    {
+        _ = System.Threading.Tasks.Task.Run(async () =>
+        {
+            await System.Threading.Tasks.Task.Delay(TimeSpan.FromSeconds(Math.Clamp(bootstrap.ProbeSeconds, 1, 3600))).ConfigureAwait(false);
+            try
+            {
+                WriteProbeReport(bootstrap);
+            }
+            catch (Exception ex)
+            {
+                bootstrap.Log.Warning("probe", ex.GetType().Name);
+            }
+
+            void Exit() => bootstrap.ForceExit?.Invoke();
+            var dispatcher = Reactive.CurrentThreadDispatcher;
+            if (dispatcher is null || dispatcher.CheckAccess())
+            {
+                Exit();
+            }
+            else
+            {
+                dispatcher.Post(Exit);
+            }
+        });
+    }
+
+    private static void WriteProbeReport(DesktopBootstrap bootstrap)
+    {
+        if (string.IsNullOrEmpty(bootstrap.ProbeOutput))
+        {
+            return;
+        }
+
+        using Process process = Process.GetCurrentProcess();
+        PerformanceMeters meters = bootstrap.Runtime.Meters;
+        var inv = CultureInfo.InvariantCulture;
+        string text = string.Create(
+            inv,
+            $"mainToReadyMs={bootstrap.MainToReadyMs:0.00}\nuiTickP95Ms={meters.UiTickMs.P95:0.00}\nuiTickCount={meters.UiTickMs.Count}\nsnapshotP95Ms={meters.SnapshotMs.P95:0.00}\nworkingSetMb={process.WorkingSet64 / 1048576.0:0.0}\nprivateMb={process.PrivateMemorySize64 / 1048576.0:0.0}\n");
+        File.WriteAllText(bootstrap.ProbeOutput, text);
     }
 
     private static void UpdateSamplingForeground(Window window, DesktopBootstrap bootstrap)
