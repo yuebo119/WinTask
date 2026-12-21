@@ -26,7 +26,8 @@ internal sealed record AdapterSnapshot(
     ulong InOctets,
     ulong OutOctets,
     ulong InterfaceLuid,
-    uint InterfaceIndex);
+    uint InterfaceIndex,
+    bool IsVirtual);
 
 /// <summary>Adapter discovery through GetIfTable2 + GetAdaptersAddresses plus registry driver info.</summary>
 internal static unsafe class NetworkProbe
@@ -37,10 +38,18 @@ internal static unsafe class NetworkProbe
     private const uint GaaFlagSkipDnsServer = 0x0008;
     private const int ErrorBufferOverflow = 111;
     private const uint ErrorSuccess = 0;
+    private const byte FlagHardwareInterface = 0x01;
+    private const byte FlagFilterInterface = 0x02;
+    private const byte FlagNotMediaConnected = 0x10;
     private static readonly Lock s_cacheGate = new();
     private static readonly Dictionary<string, (string? Version, string? Date)> s_driverCache = new(StringComparer.OrdinalIgnoreCase);
 
-    public static List<AdapterSnapshot> Enumerate()
+    /// <summary>
+    /// Enumerates operational adapters. By default, WAN Miniport/Teredo/IP-HTTPS pseudo adapters and
+    /// media-disconnected hardware are excluded, matching Task Manager's Performance list. Virtual
+    /// adapters (VPN/vEthernet) remain when they carry a usable unicast address and are labelled by IsVirtual.
+    /// </summary>
+    public static List<AdapterSnapshot> Enumerate(bool includeHidden = false)
     {
         var result = new List<AdapterSnapshot>();
         uint status = NativeMethods.GetIfTable2(out nint table);
@@ -66,7 +75,9 @@ internal static unsafe class NetworkProbe
                 }
 
                 uint type = row->Type;
-                bool isFilter = (row->InterfaceAndOperStatusFlags & 0x02) != 0;
+                byte flags = row->InterfaceAndOperStatusFlags;
+                bool isHardware = (flags & FlagHardwareInterface) != 0;
+                bool isFilter = (flags & FlagFilterInterface) != 0;
                 if (type is 24 or 131 || isFilter)
                 {
                     continue;
@@ -77,8 +88,21 @@ internal static unsafe class NetworkProbe
                     continue;
                 }
 
-                string description = ReadFixedString(row->Description, 257);
                 addresses.TryGetValue(row->InterfaceIndex, out AddressInfo? address);
+                if (!includeHidden)
+                {
+                    if (isHardware && (flags & FlagNotMediaConnected) != 0)
+                    {
+                        continue;
+                    }
+
+                    if (!isHardware && !HasUsableAddress(address))
+                    {
+                        continue;
+                    }
+                }
+
+                string description = ReadFixedString(row->Description, 257);
                 string? mac = row->PhysicalAddressLength > 0 && row->PhysicalAddressLength <= 32
                     ? FormatMac(row->PhysicalAddress, (int)row->PhysicalAddressLength)
                     : address?.Mac;
@@ -101,7 +125,8 @@ internal static unsafe class NetworkProbe
                     row->InOctets,
                     row->OutOctets,
                     row->InterfaceLuid,
-                    row->InterfaceIndex));
+                    row->InterfaceIndex,
+                    !isHardware));
             }
         }
         finally
@@ -109,8 +134,31 @@ internal static unsafe class NetworkProbe
             NativeMethods.FreeMibTable(table);
         }
 
-        result.Sort((a, b) => string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase));
+        result.Sort((a, b) =>
+        {
+            int hardwareOrder = b.IsVirtual.CompareTo(a.IsVirtual);
+            return hardwareOrder != 0
+                ? hardwareOrder
+                : string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase);
+        });
         return result;
+    }
+
+    private static bool HasUsableAddress(AddressInfo? address)
+    {
+        if (address is null)
+        {
+            return false;
+        }
+
+        if (!string.IsNullOrEmpty(address.Ipv4) && !address.Ipv4.StartsWith("169.254.", StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        return !string.IsNullOrEmpty(address.Ipv6)
+            && !address.Ipv6.StartsWith("fe80:", StringComparison.OrdinalIgnoreCase)
+            && address.Ipv6 is not "::1" and not "::";
     }
 
     private static Dictionary<uint, AddressInfo> ReadAdapterAddresses()

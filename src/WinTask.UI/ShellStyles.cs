@@ -512,7 +512,11 @@ public static class ShellStyles
         .wt-perf-title { font-size: 20px; font-weight: 650; letter-spacing: -0.02em; line-height: 1.25; }
         .wt-perf-subtitle { font-size: 12px; color: var(--wt-muted-fg); }
         .wt-perf-actions { display: flex; align-items: center; gap: 8px; padding-bottom: 2px; }
-        .wt-perf-overview { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 294px; gap: 14px; align-items: stretch; }
+        .wt-perf-overview { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 12px var(--wt-perf-stats-w, 294px); gap: 0; align-items: stretch; }
+        .wt-perf-splitter { position: relative; display: flex; align-items: center; justify-content: center; cursor: col-resize; touch-action: none; outline: none; border-radius: 6px; }
+        .wt-perf-splitter-line { width: 1px; height: 100%; border-radius: 2px; background: var(--wt-border-subtle); opacity: 0.8; }
+        .wt-perf-splitter:hover .wt-perf-splitter-line, .wt-perf-splitter:active .wt-perf-splitter-line, .wt-perf-splitter:focus-visible .wt-perf-splitter-line { width: 2px; background: var(--wt-primary); opacity: 0.55; }
+        .wt-perf-splitter:focus-visible { background: var(--wt-primary-soft); }
         .wt-card.wt-chart-card { padding: 16px 18px 14px; gap: 6px; min-height: 0; overflow: hidden; }
         .wt-chart-head { flex: none; display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 4px; }
         .wt-metric-head-left { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
@@ -693,13 +697,13 @@ public static class ShellStyles
             .wt-version-pill { display: none; }
             .wt-cmd-trigger { width: 300px; flex-basis: 300px; }
             .wt-perf-side { width: 224px; }
-            .wt-perf-overview { grid-template-columns: minmax(0, 1fr) 264px; }
         }
         @container app (max-width: 1079px) {
             .wt-proto-pill { display: none; }
             .wt-cmd-trigger { width: 240px; flex-basis: 240px; }
             .wt-perf-side { width: 200px; }
-            .wt-perf-overview { grid-template-columns: minmax(0, 1fr); }
+            .wt-perf-overview { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+            .wt-perf-splitter { display: none; }
             .wt-detail-grid { grid-template-columns: minmax(0, 1fr); }
         }
         @container app (max-width: 959px) {

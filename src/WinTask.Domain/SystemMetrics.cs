@@ -137,6 +137,9 @@ public sealed record NetworkAdapterMetrics
     public string? AdapterType { get; init; }
 
     public bool IsUp { get; init; }
+
+    /// <summary>True for software/VPN adapters (no hardware interface); the UI labels them instead of hiding them.</summary>
+    public bool IsVirtual { get; init; }
 }
 
 /// <summary>One GPU engine utilization reading.</summary>
@@ -160,6 +163,9 @@ public sealed record GpuAdapterMetrics
     public string? BusiestEngine { get; init; }
 
     public IReadOnlyList<GpuEngineSample> Engines { get; init; } = Array.Empty<GpuEngineSample>();
+
+    /// <summary>True for software rasterizers such as Microsoft Basic Render Driver (WARP).</summary>
+    public bool IsSoftware { get; init; }
 
     public MetricValue<double> DedicatedMemoryUsedBytes { get; init; } = MetricValue<double>.Unavailable(MetricSource.Pdh);
 

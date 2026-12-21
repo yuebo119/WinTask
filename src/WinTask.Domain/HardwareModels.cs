@@ -105,6 +105,8 @@ public sealed record GpuHardwareInfo
 
     public int DeviceId { get; init; }
 
+    public bool IsSoftware { get; init; }
+
     public long DedicatedMemoryBytes { get; init; }
 
     public long SharedMemoryBytes { get; init; }
@@ -214,6 +216,8 @@ public sealed record AdapterHardwareInfo
     public string? DriverDate { get; init; }
 
     public string? AdapterType { get; init; }
+
+    public bool IsVirtual { get; init; }
 
     public long TotalSentBytes { get; init; }
 

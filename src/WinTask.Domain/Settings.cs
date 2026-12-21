@@ -158,6 +158,18 @@ public sealed class ProcessColumnSettings
     public double? Width { get; set; }
 }
 
+/// <summary>Performance page layout (resizable statistics panel width in DIP).</summary>
+public sealed class PerformanceSettings
+{
+    public const double MinStatsWidth = 230;
+
+    public const double DefaultStatsWidth = 294;
+
+    public const double MaxStatsWidth = 420;
+
+    public double StatsWidth { get; set; } = DefaultStatsWidth;
+}
+
 /// <summary>Process table category (columns, sort, view mode, selected page).</summary>
 public sealed class ProcessTableSettings
 {
@@ -197,6 +209,8 @@ public sealed class AppSettings
 
     public ProcessTableSettings ProcessTable { get; set; } = new();
 
+    public PerformanceSettings Performance { get; set; } = new();
+
     /// <summary>Normalizes out-of-range or null nested objects after deserialization.</summary>
     public AppSettings Normalize()
     {
@@ -209,7 +223,11 @@ public sealed class AppSettings
         About ??= new AboutSettings();
         Window ??= new WindowSettings();
         ProcessTable ??= new ProcessTableSettings();
+        Performance ??= new PerformanceSettings();
         ProcessTable.Columns ??= [];
+        Performance.StatsWidth = double.IsFinite(Performance.StatsWidth)
+            ? System.Math.Clamp(Performance.StatsWidth, PerformanceSettings.MinStatsWidth, PerformanceSettings.MaxStatsWidth)
+            : PerformanceSettings.DefaultStatsWidth;
 
         if (Startup.BackgroundIntervalSeconds is not (1 or 2 or 5 or 10))
         {

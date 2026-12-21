@@ -282,6 +282,12 @@ public sealed unsafe class WindowsAdapterIntegrationTests
         foreach (NetworkAdapterMetrics adapter in secondNet.Value)
         {
             await Assert.That(adapter.Name).IsNotEmpty();
+            await Assert.That(adapter.Description?.StartsWith("WAN Miniport", StringComparison.OrdinalIgnoreCase) == true).IsFalse();
+            if (adapter.IsVirtual)
+            {
+                await Assert.That(!string.IsNullOrEmpty(adapter.Ipv4) || !string.IsNullOrEmpty(adapter.Ipv6)).IsTrue();
+            }
+
             if (adapter.SendMbps.HasValue)
             {
                 await Assert.That(adapter.SendMbps.Value).IsGreaterThanOrEqualTo(0.0);
@@ -295,9 +301,15 @@ public sealed unsafe class WindowsAdapterIntegrationTests
         Result<GpuBatch> secondGpu = await gpuSource.ReadAsync();
         await Assert.That(firstGpu.IsSuccess).IsTrue();
         await Assert.That(secondGpu.IsSuccess).IsTrue();
+        bool hasHardwareGpu = secondGpu.Value.Adapters.Any(a => !a.IsSoftware);
         foreach (GpuAdapterMetrics adapter in secondGpu.Value.Adapters)
         {
             await Assert.That(adapter.Name).IsNotEmpty();
+            if (hasHardwareGpu)
+            {
+                await Assert.That(adapter.IsSoftware).IsFalse();
+            }
+
             if (adapter.UtilizationPercent.HasValue)
             {
                 await Assert.That(adapter.UtilizationPercent.Value).IsBetween(0.0, 100.0);
@@ -313,6 +325,46 @@ public sealed unsafe class WindowsAdapterIntegrationTests
         {
             await Assert.That(secondGpu.Value.Npu.UtilizationPercent.HasValue).IsFalse();
         }
+    }
+
+    [Test]
+    public async Task Display_filters_exclude_wan_miniports_and_software_renderer_when_hardware_exists()
+    {
+        await Assert.That(DxgiAdapters.IsSoftwareAdapter(0x1414, "Microsoft Basic Render Driver")).IsTrue();
+        await Assert.That(DxgiAdapters.IsSoftwareAdapter(0x10DE, "NVIDIA GeForce RTX 5060 Laptop GPU")).IsFalse();
+        var hardware = new GpuAdapterDescriptor(0, "Hardware GPU", 0x10DE, 0x2D59, 8L << 30, 0, 1, 0, IsSoftware: false);
+        var software = new GpuAdapterDescriptor(1, "Microsoft Basic Render Driver", 0x1414, 0x008C, 0, 0, 2, 0, IsSoftware: true);
+        IReadOnlyList<GpuAdapterDescriptor> filtered = DxgiAdapters.SelectForDisplay([hardware, software]);
+        await Assert.That(filtered.Count).IsEqualTo(1);
+        await Assert.That(filtered[0].Name).IsEqualTo("Hardware GPU");
+        IReadOnlyList<GpuAdapterDescriptor> fallback = DxgiAdapters.SelectForDisplay([software]);
+        await Assert.That(fallback.Count).IsEqualTo(1);
+        await Assert.That(fallback[0].IsSoftware).IsTrue();
+
+        List<AdapterSnapshot> visible = NetworkProbe.Enumerate();
+        await Assert.That(visible.Any(a => a.Description?.StartsWith("WAN Miniport", StringComparison.OrdinalIgnoreCase) == true)).IsFalse();
+        await Assert.That(visible.Any(a => a.IsVirtual && !HasUsableAddress(a))).IsFalse();
+        bool seenVirtual = false;
+        for (int i = 0; i < visible.Count; i++)
+        {
+            if (visible[i].IsVirtual)
+            {
+                seenVirtual = true;
+            }
+            else
+            {
+                await Assert.That(seenVirtual).IsFalse();
+            }
+        }
+    }
+
+    private static bool HasUsableAddress(AdapterSnapshot adapter)
+    {
+        bool ipv4 = !string.IsNullOrEmpty(adapter.Ipv4) && !adapter.Ipv4.StartsWith("169.254.", StringComparison.Ordinal);
+        bool ipv6 = !string.IsNullOrEmpty(adapter.Ipv6)
+            && !adapter.Ipv6.StartsWith("fe80:", StringComparison.OrdinalIgnoreCase)
+            && adapter.Ipv6 is not "::1" and not "::";
+        return ipv4 || ipv6;
     }
 
     [Test]

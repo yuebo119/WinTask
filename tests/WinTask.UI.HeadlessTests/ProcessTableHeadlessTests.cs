@@ -476,6 +476,38 @@ public sealed class ProcessTableHeadlessTests
     }
 
     [Test]
+    public async Task PerformancePage_stats_panel_width_is_resizable_and_persisted()
+    {
+        ShadcnTheme.Register();
+        AppRuntime runtime = CreateRuntime();
+        await runtime.Sampler.SampleOnceAsync();
+        var settings = ChineseSettings();
+        settings.Startup.DefaultPage = AppPage.Performance;
+        var page = new ShellPage { Runtime = runtime, Settings = settings, AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames();
+        AppModel model = page.Model!;
+
+        Element splitter = await Assert.That(host.FindAll(e => e.GetAttribute("class") == "wt-perf-splitter")).HasSingleItem();
+        await Assert.That(splitter.GetAttribute("role")).IsEqualTo("separator");
+        await Assert.That(splitter.GetAttribute("aria-valuenow")).IsEqualTo("294");
+
+        model.SetPerformanceStatsWidth(360);
+        host.RunFrames();
+        splitter = await Assert.That(host.FindAll(e => e.GetAttribute("class") == "wt-perf-splitter")).HasSingleItem();
+        await Assert.That(splitter.GetAttribute("aria-valuenow")).IsEqualTo("360");
+        await Assert.That(model.Ui.Peek().PerfStatsWidth).IsEqualTo(360);
+        await Assert.That(model.Settings.Performance.StatsWidth).IsEqualTo(360);
+
+        model.SetPerformanceStatsWidth(9999);
+        await Assert.That(model.Ui.Peek().PerfStatsWidth).IsEqualTo(PerformanceSettings.MaxStatsWidth);
+        model.SetPerformanceStatsWidth(1);
+        await Assert.That(model.Ui.Peek().PerfStatsWidth).IsEqualTo(PerformanceSettings.MinStatsWidth);
+        await Assert.That(settings.Normalize().Performance.StatsWidth).IsEqualTo(PerformanceSettings.MinStatsWidth);
+    }
+
+    [Test]
     public async Task TrayStatusText_formats_cpu_memory_and_process_summary()
     {
         var system = new SystemMetrics

@@ -66,6 +66,7 @@ public sealed class HardwareInfoSource : IHardwareInfoSource
                 DriverVersion = a.DriverVersion,
                 DriverDate = a.DriverDate,
                 AdapterType = a.AdapterType,
+                IsVirtual = a.IsVirtual,
                 TotalSentBytes = (long)Math.Min(a.OutOctets, long.MaxValue),
                 TotalReceivedBytes = (long)Math.Min(a.InOctets, long.MaxValue),
                 IsUp = a.IsUp,
@@ -273,7 +274,7 @@ public sealed class HardwareInfoSource : IHardwareInfoSource
 
     private static IReadOnlyList<GpuHardwareInfo> BuildGpus()
     {
-        IReadOnlyList<GpuAdapterDescriptor> adapters = DxgiAdapters.Enumerate();
+        IReadOnlyList<GpuAdapterDescriptor> adapters = DxgiAdapters.SelectForDisplay(DxgiAdapters.Enumerate());
         Dictionary<string, (string? DriverVersion, string? DriverDate, string? Location)> driverInfo = ReadGpuDriverInfo();
         var result = new List<GpuHardwareInfo>(adapters.Count);
         foreach (GpuAdapterDescriptor adapter in adapters)
@@ -285,6 +286,7 @@ public sealed class HardwareInfoSource : IHardwareInfoSource
                 Name = adapter.Name,
                 VendorId = (int)adapter.VendorId,
                 DeviceId = (int)adapter.DeviceId,
+                IsSoftware = adapter.IsSoftware,
                 DedicatedMemoryBytes = adapter.DedicatedMemoryBytes,
                 SharedMemoryBytes = adapter.SharedMemoryBytes,
                 LuidLow = (int)adapter.LuidLowPart,

@@ -735,3 +735,12 @@ NUMA 节点 {0} || NUMA node {0}
 当前状态：{0}；不删除 taskmgr.exe，不覆盖第三方 Debugger，安全模式下不启用 || Current state: {0}; taskmgr.exe is not deleted, third-party Debugger settings are not overwritten, and it is not enabled in safe mode
 {0} 秒窗口 || {0}s window
 当前权限 || Current privileges
+调整统计信息栏宽度，当前 {statsWidth:0} 像素 || Resize statistics panel, current {0} px
+拖动调整统计信息栏宽度 || Drag to resize statistics panel
+虚拟 · {subtitle} || Virtual · {0}
+软件渲染 · {subtitle} || Software · {0}
+{adapter}（虚拟） || {0} (virtual)
+（虚拟） ||  (virtual)
+虚拟适配器 || Virtual adapter
+软件渲染（WARP） || Software renderer (WARP)
+硬件 GPU || Hardware GPU
