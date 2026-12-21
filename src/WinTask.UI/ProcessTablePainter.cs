@@ -247,7 +247,7 @@ internal sealed class ProcessTablePalette
 /// </summary>
 internal sealed class ProcessTablePainter
 {
-    private const int MaxTextCacheEntries = 512;
+    private const int MaxTextCacheEntries = 256;
     private static readonly Color[] s_glyphColors =
     [
         Color.FromRgb(249, 115, 22),
@@ -311,6 +311,19 @@ internal sealed class ProcessTablePainter
     };
 
     public void Paint(DrawingSurfacePaintContext ctx, ProcessTable table)
+    {
+        long allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
+        try
+        {
+            PaintCore(ctx, table);
+        }
+        finally
+        {
+            table.Model?.Runtime.Meters.AddTablePaintAllocated((long)GC.GetAllocatedBytesForCurrentThread() - allocatedBefore);
+        }
+    }
+
+    private void PaintCore(DrawingSurfacePaintContext ctx, ProcessTable table)
     {
         TextEngine engine = ctx.TextEngine;
         if (!ReferenceEquals(_engine, engine))

@@ -97,8 +97,11 @@ public sealed class ProcessTable : Component
 
     protected override Node Build()
     {
+        long allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
         Loc.Use(Model?.Settings.Language.Preference ?? LanguagePreference.SimplifiedChinese);
-        return Loc.Apply(BuildCore());
+        Node node = Loc.Apply(BuildCore());
+        Model?.Runtime.Meters.AddTableBuildAllocated((long)GC.GetAllocatedBytesForCurrentThread() - allocatedBefore);
+        return node;
     }
 
     private Node BuildCore()

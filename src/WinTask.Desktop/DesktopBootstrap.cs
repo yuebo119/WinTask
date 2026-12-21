@@ -46,6 +46,10 @@ public sealed class DesktopBootstrap
 
     public double MainToReadyMs { get; set; }
 
+    public int MemoryTrimCount { get; set; }
+
+    public double LastMemoryTrimMs { get; set; }
+
     public UIHost? Host { get; set; }
 
     public RenderBackend? Renderer { get; set; }

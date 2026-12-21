@@ -31,6 +31,11 @@ public sealed class DiskMetricsSource : IDiskSource, IDisposable
     private nint _queueCounter;
     private bool _openAttempted;
     private bool _disposed;
+    private byte[]? _pdhScratch;
+    private List<DiskTopologyEntry>? _topology;
+    private long _topologyRefreshAtMs;
+
+    private sealed record DiskTopologyEntry(int Number, DiskDeviceInfo Info, List<VolumeRecord> Volumes);
 
     public DiskMetricsSource(TimeProvider? timeProvider = null)
     {
@@ -74,33 +79,19 @@ public sealed class DiskMetricsSource : IDiskSource, IDisposable
         Dictionary<int, double> latencySec = pdhAvailable ? ReadByDisk(_latencyCounter) : [];
         Dictionary<int, double> queue = pdhAvailable ? ReadByDisk(_queueCounter) : [];
 
-        Dictionary<int, List<VolumeRecord>> volumes = DiskProbe.EnumerateVolumes();
-        var diskNumbers = new SortedSet<int>(volumes.Keys);
-        foreach (int number in activity.Keys)
-        {
-            diskNumbers.Add(number);
-        }
-
-        var validDisks = new List<(int Number, DiskDeviceInfo Info)>(diskNumbers.Count);
-        foreach (int number in diskNumbers)
-        {
-            DiskDeviceInfo? info = DiskProbe.QueryDevice(number);
-            if (info is not null)
-            {
-                validDisks.Add((number, info));
-            }
-        }
-
+        EnsureTopology(nowUnixMs, activity);
+        List<DiskTopologyEntry> validDisks = _topology!;
         if (validDisks.Count == 0)
         {
             return Result<IReadOnlyList<DiskDeviceMetrics>>.Failure(WinTaskErrorCodes.NotSupported, "未检测到可访问的物理磁盘", "disk");
         }
 
         var metrics = new List<DiskDeviceMetrics>(validDisks.Count);
-        foreach ((int number, DiskDeviceInfo device) in validDisks)
+        foreach (DiskTopologyEntry disk in validDisks)
         {
-            volumes.TryGetValue(number, out List<VolumeRecord>? diskVolumes);
-            diskVolumes ??= [];
+            int number = disk.Number;
+            DiskDeviceInfo device = disk.Info;
+            List<VolumeRecord> diskVolumes = disk.Volumes;
             string name = diskVolumes.Count > 0
                 ? diskVolumes[0].Root.TrimEnd('\\')
                 : string.Create(CultureInfo.InvariantCulture, $"PhysicalDrive{number}");
@@ -130,6 +121,58 @@ public sealed class DiskMetricsSource : IDiskSource, IDisposable
         return Result<IReadOnlyList<DiskDeviceMetrics>>.Success(metrics);
     }
 
+    private void EnsureTopology(long nowUnixMs, Dictionary<int, double> activity)
+    {
+        bool refresh = _topology is null || nowUnixMs >= _topologyRefreshAtMs;
+        if (!refresh)
+        {
+            foreach (int number in activity.Keys)
+            {
+                bool found = false;
+                foreach (DiskTopologyEntry entry in _topology!)
+                {
+                    if (entry.Number == number)
+                    {
+                        found = true;
+                        break;
+                    }
+                }
+
+                if (!found)
+                {
+                    refresh = true;
+                    break;
+                }
+            }
+        }
+
+        if (!refresh)
+        {
+            return;
+        }
+
+        Dictionary<int, List<VolumeRecord>> volumes = DiskProbe.EnumerateVolumes();
+        var diskNumbers = new SortedSet<int>(volumes.Keys);
+        foreach (int number in activity.Keys)
+        {
+            diskNumbers.Add(number);
+        }
+
+        var topology = new List<DiskTopologyEntry>(diskNumbers.Count);
+        foreach (int number in diskNumbers)
+        {
+            DiskDeviceInfo? info = DiskProbe.QueryDevice(number);
+            if (info is not null)
+            {
+                volumes.TryGetValue(number, out List<VolumeRecord>? diskVolumes);
+                topology.Add(new DiskTopologyEntry(number, info, diskVolumes ?? []));
+            }
+        }
+
+        _topology = topology;
+        _topologyRefreshAtMs = topology.Count > 0 ? nowUnixMs + 5000 : nowUnixMs;
+    }
+
     private static MetricValue<double> Metric(Dictionary<int, double> values, int diskNumber, double? clampMax)
     {
         if (!values.TryGetValue(diskNumber, out double value) || !double.IsFinite(value))
@@ -141,10 +184,10 @@ public sealed class DiskMetricsSource : IDiskSource, IDisposable
         return new MetricValue<double>(clamped, MetricStatus.Valid, MetricSource.Pdh);
     }
 
-    private static Dictionary<int, double> ReadByDisk(nint counter)
+    private Dictionary<int, double> ReadByDisk(nint counter)
     {
         var result = new Dictionary<int, double>();
-        foreach ((string name, double value) in PdhUtil.ReadArray(counter))
+        foreach ((string name, double value) in PdhUtil.ReadArray(counter, ref _pdhScratch))
         {
             if (name.Equals("_Total", StringComparison.OrdinalIgnoreCase))
             {

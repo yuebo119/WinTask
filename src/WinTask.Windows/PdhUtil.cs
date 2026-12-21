@@ -1,4 +1,3 @@
-using System.Buffers;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using WinTask.Windows.Interop;
@@ -11,7 +10,7 @@ internal static unsafe class PdhUtil
     public const uint FormatDouble = 0x00000200;
     public const uint MoreData = 0x800007D2;
 
-    public static List<(string Name, double Value)> ReadArray(nint counter)
+    public static List<(string Name, double Value)> ReadArray(nint counter, ref byte[]? scratch)
     {
         var result = new List<(string, double)>();
         if (counter == 0)
@@ -27,36 +26,33 @@ internal static unsafe class PdhUtil
             return result;
         }
 
-        byte[] buffer = ArrayPool<byte>.Shared.Rent((int)bufferSize);
-        try
+        if (scratch is null || scratch.Length < bufferSize)
         {
-            fixed (byte* ptr = buffer)
+            scratch = new byte[bufferSize];
+        }
+
+        fixed (byte* ptr = scratch)
+        {
+            status = NativeMethods.PdhGetFormattedCounterArrayW(counter, FormatDouble, ref bufferSize, ref itemCount, (nint)ptr);
+            if (status != 0)
             {
-                status = NativeMethods.PdhGetFormattedCounterArrayW(counter, FormatDouble, ref bufferSize, ref itemCount, (nint)ptr);
-                if (status != 0)
+                return result;
+            }
+
+            var items = (PdhFmtCounterValueItem*)ptr;
+            for (uint i = 0; i < itemCount; i++)
+            {
+                if (items[i].Value.CStatus != 0 || items[i].Name == 0)
                 {
-                    return result;
+                    continue;
                 }
 
-                var items = (PdhFmtCounterValueItem*)ptr;
-                for (uint i = 0; i < itemCount; i++)
+                string? name = Marshal.PtrToStringUni(items[i].Name);
+                if (!string.IsNullOrEmpty(name) && double.IsFinite(items[i].Value.DoubleValue))
                 {
-                    if (items[i].Value.CStatus != 0 || items[i].Name == 0)
-                    {
-                        continue;
-                    }
-
-                    string? name = Marshal.PtrToStringUni(items[i].Name);
-                    if (!string.IsNullOrEmpty(name) && double.IsFinite(items[i].Value.DoubleValue))
-                    {
-                        result.Add((name, items[i].Value.DoubleValue));
-                    }
+                    result.Add((name, items[i].Value.DoubleValue));
                 }
             }
-        }
-        finally
-        {
-            ArrayPool<byte>.Shared.Return(buffer);
         }
 
         return result;

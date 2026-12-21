@@ -210,6 +210,13 @@ internal static unsafe class WindowsNative
     internal static HashSet<uint> GetVisibleWindowPids()
     {
         var pids = new HashSet<uint>();
+        FillVisibleWindowPids(pids);
+        return pids;
+    }
+
+    internal static void FillVisibleWindowPids(HashSet<uint> pids)
+    {
+        pids.Clear();
         GCHandle handle = GCHandle.Alloc(pids);
         try
         {
@@ -219,8 +226,6 @@ internal static unsafe class WindowsNative
         {
             handle.Free();
         }
-
-        return pids;
     }
 
     internal static nint FindVisibleWindowForProcess(uint pid)

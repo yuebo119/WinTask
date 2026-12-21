@@ -160,7 +160,7 @@ public sealed record UiState
 public sealed class AppModel
 {
     private readonly SemaphoreSlim _saveGate = new(1, 1);
-    private readonly ProcessColumns[] _viewBuffers = [new ProcessColumns(1024), new ProcessColumns(1024)];
+    private readonly ProcessColumns[] _viewBuffers = [new ProcessColumns(512), new ProcessColumns(512)];
     private int _viewBufferIndex;
     private long _noticeSequence;
     private ProcessKey? _detailHistoryKey;
@@ -332,6 +332,7 @@ public sealed class AppModel
         }
 
         int count = Math.Min(snapshot.Count, snapshot.Columns.Count);
+        long allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
         _viewBufferIndex ^= 1;
         ProcessColumns buffer = _viewBuffers[_viewBufferIndex];
         buffer.CopyFrom(snapshot.Columns, count);
@@ -348,6 +349,7 @@ public sealed class AppModel
         RefreshCount++;
         AppendDetailHistory(buffer, count, ui);
         PruneSelection(buffer, count);
+        Runtime.Meters.AddRefreshAllocated((long)GC.GetAllocatedBytesForCurrentThread() - allocatedBefore);
     }
 
     private void AppendDetailHistory(ProcessColumns columns, int count, UiState ui)

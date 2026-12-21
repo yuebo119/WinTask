@@ -29,7 +29,7 @@ public sealed class ProcessIconCache
     private readonly int _maxPathEntries;
     private bool _workerRunning;
 
-    public ProcessIconCache(IProcessIconSource? source, int maxProcessEntries = 2048, int maxPathEntries = 256)
+    public ProcessIconCache(IProcessIconSource? source, int maxProcessEntries = 1024, int maxPathEntries = 128)
     {
         _source = source;
         _maxProcessEntries = maxProcessEntries;
@@ -39,6 +39,28 @@ public sealed class ProcessIconCache
     public event Action? IconsUpdated;
 
     public bool HasSource => _source is not null;
+
+    public int CachedProcessCount
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _byProcess.Count;
+            }
+        }
+    }
+
+    public int CachedPathCount
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _byPath.Count;
+            }
+        }
+    }
 
     /// <summary>Returns the cached icon, or queues a resolve and returns null while the row shows its glyph fallback.</summary>
     public ImageSource? GetOrRequest(ProcessKey key, string displayName, string? knownPath = null)

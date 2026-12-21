@@ -1,5 +1,4 @@
 using System;
-using System.Buffers;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Runtime.InteropServices;
@@ -13,6 +12,8 @@ namespace WinTask.Windows;
 /// <summary>
 /// GPU metrics from DXGI adapters plus PDH "GPU Engine" / "GPU Process Memory" English counters.
 /// Missing counters/permissions always degrade to Unavailable, never to a fabricated zero.
+/// PDH arrays are read into one reusable unmanaged scratch buffer and parsed directly from UTF-16
+/// instance names (no per-instance string/Split allocations on the sampling hot path).
 /// </summary>
 public sealed class PdhGpuSource : IGpuSource, IDisposable
 {
@@ -27,6 +28,16 @@ public sealed class PdhGpuSource : IGpuSource, IDisposable
 
     private readonly Lock _gate = new();
     private readonly TimeProvider _timeProvider;
+    private readonly Dictionary<(uint High, uint Low), Dictionary<string, double>> _enginesByLuid = new();
+    private readonly Dictionary<uint, (double Utilization, string Engine)> _processUtil = new();
+    private readonly Dictionary<uint, (uint High, uint Low)> _processUtilLuid = new();
+    private readonly Dictionary<uint, long> _processDedicatedBytes = new();
+    private readonly Dictionary<uint, long> _processSharedBytes = new();
+    private readonly Dictionary<(uint High, uint Low), long> _adapterDedicatedBytes = new();
+    private readonly Dictionary<(uint High, uint Low), long> _adapterSharedBytes = new();
+    private readonly Dictionary<(uint High, uint Low), int> _adapterIndexByLuid = new();
+    private readonly HashSet<(uint High, uint Low)> _activeLuids = new();
+    private readonly List<string> _extraEngineTypes = [];
     private bool _openAttempted;
     private bool _disposed;
     private nint _query;
@@ -36,6 +47,8 @@ public sealed class PdhGpuSource : IGpuSource, IDisposable
     private nint _adapterDedicatedCounter;
     private nint _adapterSharedCounter;
     private nint _npuCounter;
+    private nint _scratch;
+    private nuint _scratchSize;
     private IReadOnlyList<GpuAdapterDescriptor> _adapters = [];
 
     public PdhGpuSource(TimeProvider? timeProvider = null)
@@ -79,93 +92,42 @@ public sealed class PdhGpuSource : IGpuSource, IDisposable
             pdhAvailable = false;
         }
 
-        List<(string Name, double Value)> engineValues = pdhAvailable ? ReadArray(_engineCounter) : [];
-        List<(string Name, double Value)> processDedicated = pdhAvailable ? ReadArray(_processDedicatedCounter) : [];
-        List<(string Name, double Value)> processShared = pdhAvailable ? ReadArray(_processSharedCounter) : [];
-        List<(string Name, double Value)> adapterDedicated = pdhAvailable ? ReadArray(_adapterDedicatedCounter) : [];
-        List<(string Name, double Value)> adapterShared = pdhAvailable ? ReadArray(_adapterSharedCounter) : [];
-
-        var enginesByLuid = new Dictionary<(uint High, uint Low), Dictionary<string, double>>();
-        var processUtil = new Dictionary<uint, (double Utilization, string Engine)>();
-        var processUtilLuid = new Dictionary<uint, (uint High, uint Low)>();
-        var activeLuids = new HashSet<(uint High, uint Low)>(_adapters.Count);
+        _enginesByLuid.Clear();
+        _processUtil.Clear();
+        _processUtilLuid.Clear();
+        _processDedicatedBytes.Clear();
+        _processSharedBytes.Clear();
+        _adapterDedicatedBytes.Clear();
+        _adapterSharedBytes.Clear();
+        _adapterIndexByLuid.Clear();
+        _activeLuids.Clear();
         for (int i = 0; i < _adapters.Count; i++)
         {
             GpuAdapterDescriptor adapter = _adapters[i];
-            activeLuids.Add(((uint)adapter.LuidHighPart, adapter.LuidLowPart));
+            var key = ((uint)adapter.LuidHighPart, adapter.LuidLowPart);
+            _activeLuids.Add(key);
+            _adapterIndexByLuid[key] = adapter.Index;
         }
 
-        foreach ((string name, double value) in engineValues)
+        if (pdhAvailable)
         {
-            if (!TryParseInstance(name, out uint pid, out uint high, out uint low, out string engineType)
-                || !activeLuids.Contains((high, low)))
-            {
-                continue;
-            }
-
-            if (!enginesByLuid.TryGetValue((high, low), out Dictionary<string, double>? engines))
-            {
-                engines = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
-                enginesByLuid.Add((high, low), engines);
-            }
-
-            engines[engineType] = engines.TryGetValue(engineType, out double existing) ? Math.Max(existing, value) : value;
-
-            if (pid != 0 && (!processUtil.TryGetValue(pid, out (double Utilization, string Engine) current) || value > current.Utilization))
-            {
-                processUtil[pid] = (value, engineType);
-                processUtilLuid[pid] = (high, low);
-            }
-        }
-
-        var processDedicatedBytes = new Dictionary<uint, long>();
-        var processSharedBytes = new Dictionary<uint, long>();
-        foreach ((string name, double value) in processDedicated)
-        {
-            if (TryParsePidAndLuid(name, out uint pid, out _, out _) && pid != 0)
-            {
-                processDedicatedBytes[pid] = processDedicatedBytes.GetValueOrDefault(pid) + (long)Math.Max(0, value);
-            }
-        }
-
-        foreach ((string name, double value) in processShared)
-        {
-            if (TryParsePidAndLuid(name, out uint pid, out _, out _) && pid != 0)
-            {
-                processSharedBytes[pid] = processSharedBytes.GetValueOrDefault(pid) + (long)Math.Max(0, value);
-            }
-        }
-
-        var adapterDedicatedBytes = new Dictionary<(uint High, uint Low), long>();
-        foreach ((string name, double value) in adapterDedicated)
-        {
-            if (TryParseLuidInstance(name, out uint high, out uint low))
-            {
-                adapterDedicatedBytes[(high, low)] = (long)Math.Max(0, value);
-            }
-        }
-
-        var adapterSharedBytes = new Dictionary<(uint High, uint Low), long>();
-        foreach ((string name, double value) in adapterShared)
-        {
-            if (TryParseLuidInstance(name, out uint high, out uint low))
-            {
-                adapterSharedBytes[(high, low)] = (long)Math.Max(0, value);
-            }
+            ReadEngineCounter();
+            ReadProcessMemoryCounter(_processDedicatedCounter, _processDedicatedBytes);
+            ReadProcessMemoryCounter(_processSharedCounter, _processSharedBytes);
+            ReadAdapterMemoryCounter(_adapterDedicatedCounter, _adapterDedicatedBytes);
+            ReadAdapterMemoryCounter(_adapterSharedCounter, _adapterSharedBytes);
         }
 
         var adapterMetrics = new List<GpuAdapterMetrics>(_adapters.Count);
-        var adapterIndexByLuid = new Dictionary<(uint High, uint Low), int>();
         for (int i = 0; i < _adapters.Count; i++)
         {
             GpuAdapterDescriptor descriptor = _adapters[i];
             var key = ((uint)descriptor.LuidHighPart, descriptor.LuidLowPart);
-            adapterIndexByLuid[key] = descriptor.Index;
 
             var engineSamples = new List<GpuEngineSample>();
             double? maxUtilization = null;
             string? busiestEngine = null;
-            if (enginesByLuid.TryGetValue(key, out Dictionary<string, double>? engineMap))
+            if (_enginesByLuid.TryGetValue(key, out Dictionary<string, double>? engineMap))
             {
                 foreach ((string engineType, double utilization) in engineMap)
                 {
@@ -178,8 +140,8 @@ public sealed class PdhGpuSource : IGpuSource, IDisposable
                 }
             }
 
-            long? dedicatedUsed = adapterDedicatedBytes.TryGetValue(key, out long dedicated) ? dedicated : null;
-            long? sharedUsed = adapterSharedBytes.TryGetValue(key, out long shared) ? shared : null;
+            long? dedicatedUsed = _adapterDedicatedBytes.TryGetValue(key, out long dedicated) ? dedicated : null;
+            long? sharedUsed = _adapterSharedBytes.TryGetValue(key, out long shared) ? shared : null;
 
             adapterMetrics.Add(new GpuAdapterMetrics
             {
@@ -202,12 +164,12 @@ public sealed class PdhGpuSource : IGpuSource, IDisposable
             });
         }
 
-        var processSamples = new Dictionary<uint, ProcessGpuSample>(processUtil.Count);
-        foreach ((uint pid, (double utilization, string engine)) in processUtil)
+        var processSamples = new Dictionary<uint, ProcessGpuSample>(_processUtil.Count);
+        foreach ((uint pid, (double utilization, string engine)) in _processUtil)
         {
             string engineLabel = engine;
-            if (_adapters.Count > 1 && processUtilLuid.TryGetValue(pid, out (uint High, uint Low) luid)
-                && adapterIndexByLuid.TryGetValue(luid, out int adapterIndex))
+            if (_adapters.Count > 1 && _processUtilLuid.TryGetValue(pid, out (uint High, uint Low) luid)
+                && _adapterIndexByLuid.TryGetValue(luid, out int adapterIndex))
             {
                 engineLabel = string.Create(CultureInfo.InvariantCulture, $"{engine} (GPU {adapterIndex})");
             }
@@ -215,35 +177,130 @@ public sealed class PdhGpuSource : IGpuSource, IDisposable
             processSamples[pid] = new ProcessGpuSample(
                 Math.Clamp(utilization, 0d, 100d),
                 engineLabel,
-                processDedicatedBytes.GetValueOrDefault(pid),
-                processSharedBytes.GetValueOrDefault(pid));
+                _processDedicatedBytes.GetValueOrDefault(pid),
+                _processSharedBytes.GetValueOrDefault(pid));
         }
 
         NpuMetrics npu = ReadNpu(pdhAvailable, nowUnixMs);
         return Result<GpuBatch>.Success(new GpuBatch(adapterMetrics, processSamples, npu));
     }
 
-    private NpuMetrics ReadNpu(bool pdhAvailable, long nowUnixMs)
+    private unsafe void ReadEngineCounter()
+    {
+        if (!TryReadCounterArray(_engineCounter, out PdhFmtCounterValueItem* items, out uint count))
+        {
+            return;
+        }
+
+        for (uint i = 0; i < count; i++)
+        {
+            ref readonly PdhFmtCounterValueItem item = ref items[i];
+            if (item.Value.CStatus != 0 || item.Name == 0 || !double.IsFinite(item.Value.DoubleValue))
+            {
+                continue;
+            }
+
+            ReadOnlySpan<char> name = NameSpan(item.Name);
+            if (!TryParseEngineInstance(name, out uint pid, out uint high, out uint low, out int engineStart, out int engineLength)
+                || !_activeLuids.Contains((high, low)))
+            {
+                continue;
+            }
+
+            string engineType = EngineTypeName(name.Slice(engineStart, engineLength));
+            if (!_enginesByLuid.TryGetValue((high, low), out Dictionary<string, double>? engines))
+            {
+                engines = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+                _enginesByLuid.Add((high, low), engines);
+            }
+
+            double value = item.Value.DoubleValue;
+            engines[engineType] = engines.TryGetValue(engineType, out double existing) ? Math.Max(existing, value) : value;
+
+            if (pid != 0 && (!_processUtil.TryGetValue(pid, out (double Utilization, string Engine) current) || value > current.Utilization))
+            {
+                _processUtil[pid] = (value, engineType);
+                _processUtilLuid[pid] = (high, low);
+            }
+        }
+    }
+
+    private unsafe void ReadProcessMemoryCounter(nint counter, Dictionary<uint, long> target)
+    {
+        if (!TryReadCounterArray(counter, out PdhFmtCounterValueItem* items, out uint count))
+        {
+            return;
+        }
+
+        for (uint i = 0; i < count; i++)
+        {
+            ref readonly PdhFmtCounterValueItem item = ref items[i];
+            if (item.Value.CStatus != 0 || item.Name == 0 || !double.IsFinite(item.Value.DoubleValue))
+            {
+                continue;
+            }
+
+            if (TryParsePidAndLuid(NameSpan(item.Name), out uint pid, out _, out _) && pid != 0)
+            {
+                target[pid] = target.GetValueOrDefault(pid) + (long)Math.Max(0, item.Value.DoubleValue);
+            }
+        }
+    }
+
+    private unsafe void ReadAdapterMemoryCounter(nint counter, Dictionary<(uint High, uint Low), long> target)
+    {
+        if (!TryReadCounterArray(counter, out PdhFmtCounterValueItem* items, out uint count))
+        {
+            return;
+        }
+
+        for (uint i = 0; i < count; i++)
+        {
+            ref readonly PdhFmtCounterValueItem item = ref items[i];
+            if (item.Value.CStatus != 0 || item.Name == 0 || !double.IsFinite(item.Value.DoubleValue))
+            {
+                continue;
+            }
+
+            if (TryParseLuidInstance(NameSpan(item.Name), out uint high, out uint low))
+            {
+                target[(high, low)] = (long)Math.Max(0, item.Value.DoubleValue);
+            }
+        }
+    }
+
+    private unsafe NpuMetrics ReadNpu(bool pdhAvailable, long nowUnixMs)
     {
         if (!pdhAvailable || _npuCounter == 0)
         {
             return NpuMetrics.Unavailable;
         }
 
-        List<(string Name, double Value)> values = ReadArray(_npuCounter);
-        if (values.Count == 0)
+        if (!TryReadCounterArray(_npuCounter, out PdhFmtCounterValueItem* items, out uint count) || count == 0)
         {
             return new NpuMetrics { IsPresent = true, Name = "NPU" };
         }
 
         double max = 0;
         string? engine = null;
-        foreach ((string name, double value) in values)
+        bool found = false;
+        for (uint i = 0; i < count; i++)
         {
-            if (value > max || engine is null)
+            ref readonly PdhFmtCounterValueItem item = ref items[i];
+            if (item.Value.CStatus != 0 || item.Name == 0 || !double.IsFinite(item.Value.DoubleValue))
             {
+                continue;
+            }
+
+            double value = item.Value.DoubleValue;
+            if (!found || value > max)
+            {
+                found = true;
                 max = value;
-                engine = ParseEngineType(name) ?? "NPU";
+                ReadOnlySpan<char> name = NameSpan(item.Name);
+                engine = TryParseEngineType(name, out int engineStart, out int engineLength)
+                    ? EngineTypeName(name.Slice(engineStart, engineLength))
+                    : "NPU";
             }
         }
 
@@ -252,7 +309,9 @@ public sealed class PdhGpuSource : IGpuSource, IDisposable
             IsPresent = true,
             Name = "NPU",
             EngineName = engine,
-            UtilizationPercent = MetricValue<double>.Valid(Math.Clamp(max, 0d, 100d), MetricSource.Pdh, nowUnixMs),
+            UtilizationPercent = found
+                ? MetricValue<double>.Valid(Math.Clamp(max, 0d, 100d), MetricSource.Pdh, nowUnixMs)
+                : MetricValue<double>.Unavailable(MetricSource.Pdh),
         };
     }
 
@@ -283,96 +342,190 @@ public sealed class PdhGpuSource : IGpuSource, IDisposable
         return NativeMethods.PdhAddEnglishCounterW(_query, path, 0, out nint counter) == 0 ? counter : 0;
     }
 
-    private static unsafe List<(string Name, double Value)> ReadArray(nint counter)
+    private unsafe bool TryReadCounterArray(nint counter, out PdhFmtCounterValueItem* items, out uint itemCount)
     {
-        var result = new List<(string, double)>();
+        items = null;
+        itemCount = 0;
         if (counter == 0)
         {
-            return result;
+            return false;
         }
 
         uint bufferSize = 0;
-        uint itemCount = 0;
-        uint status = NativeMethods.PdhGetFormattedCounterArrayW(counter, PdhFmtDouble, ref bufferSize, ref itemCount, 0);
+        uint count = 0;
+        uint status = NativeMethods.PdhGetFormattedCounterArrayW(counter, PdhFmtDouble, ref bufferSize, ref count, 0);
         if (status != PdhMoreData || bufferSize == 0 || bufferSize > 8 * 1024 * 1024)
         {
-            return result;
+            return false;
         }
 
-        byte[] buffer = ArrayPool<byte>.Shared.Rent((int)bufferSize);
-        try
+        EnsureScratch(bufferSize);
+        status = NativeMethods.PdhGetFormattedCounterArrayW(counter, PdhFmtDouble, ref bufferSize, ref count, _scratch);
+        if (status != 0)
         {
-            fixed (byte* ptr = buffer)
-            {
-                status = NativeMethods.PdhGetFormattedCounterArrayW(counter, PdhFmtDouble, ref bufferSize, ref itemCount, (nint)ptr);
-                if (status != 0)
-                {
-                    return result;
-                }
-
-                var items = (PdhFmtCounterValueItem*)ptr;
-                for (uint i = 0; i < itemCount; i++)
-                {
-                    if (items[i].Value.CStatus != 0 || items[i].Name == 0)
-                    {
-                        continue;
-                    }
-
-                    string? name = Marshal.PtrToStringUni(items[i].Name);
-                    if (!string.IsNullOrEmpty(name) && double.IsFinite(items[i].Value.DoubleValue))
-                    {
-                        result.Add((name, items[i].Value.DoubleValue));
-                    }
-                }
-            }
-        }
-        finally
-        {
-            ArrayPool<byte>.Shared.Return(buffer);
+            return false;
         }
 
-        return result;
+        items = (PdhFmtCounterValueItem*)_scratch;
+        itemCount = count;
+        return true;
     }
 
-    private static bool TryParseInstance(string instanceName, out uint pid, out uint luidHigh, out uint luidLow, out string engineType)
+    private unsafe void EnsureScratch(uint bytes)
     {
-        engineType = string.Empty;
-        if (TryParsePidAndLuid(instanceName, out pid, out luidHigh, out luidLow))
+        if ((nuint)bytes <= _scratchSize)
         {
-            string? parsed = ParseEngineType(instanceName);
-            if (parsed is not null)
-            {
-                engineType = parsed;
-                return true;
-            }
+            return;
         }
 
+        nint next = (nint)NativeMemory.Alloc(bytes);
+        if (next == 0)
+        {
+            throw new OutOfMemoryException("Unable to allocate PDH counter buffer.");
+        }
+
+        if (_scratch != 0)
+        {
+            NativeMemory.Free((void*)_scratch);
+        }
+
+        _scratch = next;
+        _scratchSize = bytes;
+    }
+
+    private static unsafe ReadOnlySpan<char> NameSpan(nint name)
+    {
+        char* pointer = (char*)name;
+        int length = 0;
+        while (pointer[length] != '\0')
+        {
+            length++;
+        }
+
+        return new ReadOnlySpan<char>(pointer, length);
+    }
+
+    private static ReadOnlySpan<char> NextToken(ReadOnlySpan<char> text, ref int position)
+    {
+        NextTokenRange(text, ref position, out int start, out int length);
+        return text.Slice(start, length);
+    }
+
+    private static void NextTokenRange(ReadOnlySpan<char> text, ref int position, out int start, out int length)
+    {
+        while (position < text.Length && text[position] == '_')
+        {
+            position++;
+        }
+
+        start = position;
+        while (position < text.Length && text[position] != '_')
+        {
+            position++;
+        }
+
+        length = position - start;
+    }
+
+    private static bool TokenEquals(ReadOnlySpan<char> token, ReadOnlySpan<char> expected) =>
+        token.Equals(expected, StringComparison.OrdinalIgnoreCase);
+
+    internal static bool TryParseEngineInstance(
+        ReadOnlySpan<char> name,
+        out uint pid,
+        out uint luidHigh,
+        out uint luidLow,
+        out int engineTypeStart,
+        out int engineTypeLength)
+    {
         pid = 0;
         luidHigh = 0;
         luidLow = 0;
-        return false;
-    }
-
-    private static bool TryParsePidAndLuid(string instanceName, out uint pid, out uint luidHigh, out uint luidLow)
-    {
-        pid = 0;
-        luidHigh = 0;
-        luidLow = 0;
-        string[] tokens = instanceName.Split('_');
+        engineTypeStart = 0;
+        engineTypeLength = 0;
         bool hasPid = false;
         bool hasLuid = false;
-        for (int i = 0; i < tokens.Length - 1; i++)
+        bool hasType = false;
+        int position = 0;
+        while (position < name.Length)
         {
-            if (tokens[i].Equals("pid", StringComparison.OrdinalIgnoreCase)
-                && uint.TryParse(tokens[i + 1], NumberStyles.Integer, CultureInfo.InvariantCulture, out pid))
+            ReadOnlySpan<char> token = NextToken(name, ref position);
+            if (token.IsEmpty)
             {
+                continue;
+            }
+
+            if (TokenEquals(token, "pid".AsSpan()))
+            {
+                ReadOnlySpan<char> value = NextToken(name, ref position);
+                if (!uint.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out pid))
+                {
+                    return false;
+                }
+
                 hasPid = true;
             }
-            else if (tokens[i].Equals("luid", StringComparison.OrdinalIgnoreCase)
-                && i + 2 < tokens.Length
-                && TryParseHex(tokens[i + 1], out luidHigh)
-                && TryParseHex(tokens[i + 2], out luidLow))
+            else if (TokenEquals(token, "luid".AsSpan()))
             {
+                ReadOnlySpan<char> high = NextToken(name, ref position);
+                ReadOnlySpan<char> low = NextToken(name, ref position);
+                if (!TryParseHex(high, out luidHigh) || !TryParseHex(low, out luidLow))
+                {
+                    return false;
+                }
+
+                hasLuid = true;
+            }
+            else if (TokenEquals(token, "engtype".AsSpan()))
+            {
+                NextTokenRange(name, ref position, out engineTypeStart, out engineTypeLength);
+                if (engineTypeLength == 0)
+                {
+                    return false;
+                }
+
+                hasType = true;
+            }
+        }
+
+        return hasPid && hasLuid && hasType;
+    }
+
+    internal static bool TryParsePidAndLuid(ReadOnlySpan<char> name, out uint pid, out uint luidHigh, out uint luidLow)
+    {
+        pid = 0;
+        luidHigh = 0;
+        luidLow = 0;
+        bool hasPid = false;
+        bool hasLuid = false;
+        int position = 0;
+        while (position < name.Length)
+        {
+            ReadOnlySpan<char> token = NextToken(name, ref position);
+            if (token.IsEmpty)
+            {
+                continue;
+            }
+
+            if (TokenEquals(token, "pid".AsSpan()))
+            {
+                ReadOnlySpan<char> value = NextToken(name, ref position);
+                if (!uint.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out pid))
+                {
+                    return false;
+                }
+
+                hasPid = true;
+            }
+            else if (TokenEquals(token, "luid".AsSpan()))
+            {
+                ReadOnlySpan<char> high = NextToken(name, ref position);
+                ReadOnlySpan<char> low = NextToken(name, ref position);
+                if (!TryParseHex(high, out luidHigh) || !TryParseHex(low, out luidLow))
+                {
+                    return false;
+                }
+
                 hasLuid = true;
             }
         }
@@ -380,45 +533,118 @@ public sealed class PdhGpuSource : IGpuSource, IDisposable
         return hasPid && hasLuid;
     }
 
-    private static bool TryParseLuidInstance(string instanceName, out uint luidHigh, out uint luidLow)
+    internal static bool TryParseLuidInstance(ReadOnlySpan<char> name, out uint luidHigh, out uint luidLow)
     {
         luidHigh = 0;
         luidLow = 0;
-        string[] tokens = instanceName.Split('_');
-        for (int i = 0; i < tokens.Length - 2; i++)
+        int position = 0;
+        while (position < name.Length)
         {
-            if (tokens[i].Equals("luid", StringComparison.OrdinalIgnoreCase)
-                && TryParseHex(tokens[i + 1], out luidHigh)
-                && TryParseHex(tokens[i + 2], out luidLow))
+            ReadOnlySpan<char> token = NextToken(name, ref position);
+            if (token.IsEmpty)
             {
-                return true;
+                continue;
+            }
+
+            if (TokenEquals(token, "luid".AsSpan()))
+            {
+                ReadOnlySpan<char> high = NextToken(name, ref position);
+                ReadOnlySpan<char> low = NextToken(name, ref position);
+                if (TryParseHex(high, out luidHigh) && TryParseHex(low, out luidLow))
+                {
+                    return true;
+                }
+
+                return false;
             }
         }
 
         return false;
     }
 
-    private static string? ParseEngineType(string instanceName)
+    private static bool TryParseEngineType(ReadOnlySpan<char> name, out int engineTypeStart, out int engineTypeLength)
     {
-        string[] tokens = instanceName.Split('_');
-        for (int i = 0; i < tokens.Length - 1; i++)
+        engineTypeStart = 0;
+        engineTypeLength = 0;
+        int position = 0;
+        while (position < name.Length)
         {
-            if (tokens[i].Equals("engtype", StringComparison.OrdinalIgnoreCase))
+            ReadOnlySpan<char> token = NextToken(name, ref position);
+            if (token.IsEmpty)
             {
-                return tokens[i + 1];
+                continue;
+            }
+
+            if (TokenEquals(token, "engtype".AsSpan()))
+            {
+                NextTokenRange(name, ref position, out engineTypeStart, out engineTypeLength);
+                return engineTypeLength > 0;
             }
         }
 
-        return null;
+        return false;
     }
 
-    private static bool TryParseHex(string token, out uint value)
+    private string EngineTypeName(ReadOnlySpan<char> engineType)
     {
-        string trimmed = token.StartsWith("0x", StringComparison.OrdinalIgnoreCase) ? token[2..] : token;
-        return uint.TryParse(trimmed, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out value);
+        if (TokenEquals(engineType, "3D".AsSpan()))
+        {
+            return "3D";
+        }
+
+        if (TokenEquals(engineType, "Copy".AsSpan()))
+        {
+            return "Copy";
+        }
+
+        if (TokenEquals(engineType, "VideoDecode".AsSpan()))
+        {
+            return "VideoDecode";
+        }
+
+        if (TokenEquals(engineType, "VideoEncode".AsSpan()))
+        {
+            return "VideoEncode";
+        }
+
+        if (TokenEquals(engineType, "VideoProcessing".AsSpan()))
+        {
+            return "VideoProcessing";
+        }
+
+        if (TokenEquals(engineType, "Compute".AsSpan()))
+        {
+            return "Compute";
+        }
+
+        for (int i = 0; i < _extraEngineTypes.Count; i++)
+        {
+            if (TokenEquals(engineType, _extraEngineTypes[i].AsSpan()))
+            {
+                return _extraEngineTypes[i];
+            }
+        }
+
+        string value = engineType.ToString();
+        if (_extraEngineTypes.Count < 32)
+        {
+            _extraEngineTypes.Add(value);
+        }
+
+        return value;
     }
 
-    public void Dispose()
+    private static bool TryParseHex(ReadOnlySpan<char> token, out uint value)
+    {
+        if (token.StartsWith("0x".AsSpan(), StringComparison.OrdinalIgnoreCase))
+        {
+            token = token[2..];
+        }
+
+        return uint.TryParse(token, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out value);
+    }
+
+    public unsafe void Dispose()
     {
         lock (_gate)
         {
@@ -432,6 +658,13 @@ public sealed class PdhGpuSource : IGpuSource, IDisposable
             {
                 NativeMethods.PdhCloseQuery(_query);
                 _query = 0;
+            }
+
+            if (_scratch != 0)
+            {
+                NativeMemory.Free((void*)_scratch);
+                _scratch = 0;
+                _scratchSize = 0;
             }
         }
     }
