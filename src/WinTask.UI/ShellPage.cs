@@ -199,14 +199,16 @@ public sealed class ShellPage : Component
 
     private Node BuildTitleBar(AppModel model)
     {
+        bool dark = ResolveDark(model, model.Ui.Peek());
         var themeButton = UiKit.IconButton(
-            model.Settings.Appearance.Theme == AppTheme.Dark ? "☀" : "☾",
+            dark ? WtIcons.Sun : WtIcons.Moon,
             () => model.UpdateSettings(s => s.Appearance.Theme = s.Appearance.Theme == AppTheme.Dark ? AppTheme.Light : AppTheme.Dark),
             "切换浅色 / 深色主题",
-            tooltip: "切换浅色 / 深色主题");
+            tooltip: "切换浅色 / 深色主题",
+            size: 15);
 
-        var settingsButton = UiKit.IconButton("⚙", () => model.OpenSettings(), "设置", tooltip: "设置 (Ctrl+,)");
-        var menuButton = UiKit.IconButton("⋯", model.ToggleAppMenu, "应用菜单", active: model.Ui.Peek().AppMenuOpen, tooltip: "应用菜单");
+        var settingsButton = UiKit.IconButton(WtIcons.Settings, () => model.OpenSettings(), "设置", tooltip: "设置 (Ctrl+,)", size: 15);
+        var menuButton = UiKit.IconButton(WtIcons.Ellipsis, model.ToggleAppMenu, "应用菜单", active: model.Ui.Peek().AppMenuOpen, tooltip: "应用菜单", size: 16);
 
         var cmdTrigger = new Div
         {
@@ -216,7 +218,7 @@ public sealed class ShellPage : Component
             AriaLabel = "打开命令面板",
             Children =
             [
-                new Span("⌕"),
+                UiKit.Icon(WtIcons.Search, 14),
                 new Text("搜索或运行命令…") { Class = "wt-cmd-placeholder" },
                 new Span("Ctrl K") { Class = "wt-kbd" },
             ],
@@ -270,9 +272,9 @@ public sealed class ShellPage : Component
             },
         };
 
-        Div minimize = WindowButton("─", "最小化", () => HostWindow?.Minimize(), close: false);
-        Div maximize = WindowButton("□", "最大化或还原", () => HostWindow?.ToggleMaximize(), close: false);
-        Div close = WindowButton("✕", "关闭", () => HostWindow?.Close(), close: true);
+        Div minimize = WindowButton(WtIcons.Minimize, "最小化", () => HostWindow?.Minimize(), close: false);
+        Div maximize = WindowButton(WtIcons.Square, "最大化或还原", () => HostWindow?.ToggleMaximize(), close: false);
+        Div close = WindowButton(WtIcons.X, "关闭", () => HostWindow?.Close(), close: true);
 
         return new Div
         {
@@ -300,7 +302,7 @@ public sealed class ShellPage : Component
         };
     }
 
-    private static Div WindowButton(string glyph, string aria, Action onClick, bool close)
+    private static Div WindowButton(AwAUI.Svg.SvgDocument icon, string aria, Action onClick, bool close)
     {
         var button = new Div
         {
@@ -308,7 +310,7 @@ public sealed class ShellPage : Component
             Role = Role.Button,
             TabIndex = 0,
             AriaLabel = aria,
-            Children = [new Text(glyph)],
+            Children = [UiKit.Icon(icon, 14)],
         };
         button.OnClick = e =>
         {
@@ -322,18 +324,18 @@ public sealed class ShellPage : Component
 
     private Node BuildTabs(AppModel model, UiState ui)
     {
-        (AppPage Page, string Label, string? Planned)[] tabs =
+        (AppPage Page, string Label, string? Planned, AwAUI.Svg.SvgDocument Icon)[] tabs =
         [
-            (AppPage.Processes, "进程", null),
-            (AppPage.Performance, "性能", null),
-            (AppPage.Services, "服务", "0.2.0"),
-            (AppPage.Startup, "启动", "0.2.0"),
-            (AppPage.Connections, "连接", "0.2.0"),
-            (AppPage.History, "历史", "0.3.0"),
+            (AppPage.Processes, "进程", null, WtIcons.Apps),
+            (AppPage.Performance, "性能", null, WtIcons.Cpu),
+            (AppPage.Services, "服务", "0.2.0", WtIcons.Server),
+            (AppPage.Startup, "启动", "0.2.0", WtIcons.Rocket),
+            (AppPage.Connections, "连接", "0.2.0", WtIcons.Plug),
+            (AppPage.History, "历史", "0.3.0", WtIcons.History),
         ];
 
         var bar = new Div { Class = "wt-tabs", Role = Role.TabList, AriaLabel = "页面" };
-        foreach ((AppPage page, string label, string? planned) in tabs)
+        foreach ((AppPage page, string label, string? planned, AwAUI.Svg.SvgDocument icon) in tabs)
         {
             AppPage captured = page;
             var tab = new Div
@@ -342,7 +344,7 @@ public sealed class ShellPage : Component
                 Role = Role.Tab,
                 TabIndex = 0,
                 AriaLabel = planned is null ? label : label + "（" + planned + " 开放）",
-                Children = [new Text(label)],
+                Children = [UiKit.Icon(icon, 14), new Text(label)],
             };
             if (planned is not null)
             {
@@ -433,8 +435,15 @@ public sealed class ShellPage : Component
     private static Node BuildStatusBar(AppModel model, UiState ui, SnapshotView snapshot)
     {
         var left = new Div { Class = "wt-status-group" };
-        left.Children.Add(new Span { Class = "wt-live-dot" + (ui.Paused ? " paused" : string.Empty) });
-        left.Children.Add(new Text(ui.Paused ? "已暂停" : "实时"));
+        left.Children.Add(new Div
+        {
+            Class = "wt-live-ind" + (ui.Paused ? " paused" : string.Empty),
+            Children =
+            [
+                new Span { Class = "wt-live-dot" + (ui.Paused ? " paused" : string.Empty) },
+                new Text(ui.Paused ? "已暂停" : "实时"),
+            ],
+        });
 
         string updated = snapshot.TimestampUnixMs > 0
             ? DateTimeOffset.FromUnixTimeMilliseconds(snapshot.TimestampUnixMs).ToLocalTime().ToString("HH:mm:ss", CultureInfo.CurrentCulture)
@@ -445,30 +454,42 @@ public sealed class ShellPage : Component
         left.Children.Add(new Div
         {
             Class = "wt-status-badge",
-            Children = [new Text(model.Runtime.IsElevated ? "管理员" : "标准权限")],
+            Children =
+            [
+                UiKit.Icon(WtIcons.Shield, 12),
+                new Text(model.Runtime.IsElevated ? "管理员" : "标准权限"),
+            ],
         });
 
-        int unhealthy = 0;
+        bool anyHealth = false;
         for (int i = 0; i < snapshot.Health.Count; i++)
         {
             SourceHealth health = snapshot.Health[i];
-            if (health.State != SourceState.Healthy)
+            bool primary = health.SourceName is SourceNames.Gpu or SourceNames.EtwNetwork;
+            if (!primary && health.State == SourceState.Healthy)
             {
-                unhealthy++;
-                left.Children.Add(new Div
-                {
-                    Class = "wt-status-badge wt-status-extra",
-                    Children = [new Text(HealthLabel(health.SourceName) + (health.State == SourceState.Unavailable ? " 不可用" : " 降级"))],
-                });
+                continue;
             }
+
+            anyHealth = true;
+            string stateText = health.State == SourceState.Unavailable ? " 不可用" : health.State == SourceState.Healthy ? " 正常" : " 降级";
+            left.Children.Add(new Div
+            {
+                Class = "wt-status-health" + (health.State == SourceState.Unavailable ? " unavailable" : health.State == SourceState.Healthy ? string.Empty : " degraded"),
+                Children =
+                [
+                    new Span { Class = "wt-health-dot" },
+                    new Text(HealthLabel(health.SourceName) + stateText),
+                ],
+            });
         }
 
-        if (snapshot.Health.Count > 0 && unhealthy == 0)
+        if (!anyHealth)
         {
             left.Children.Add(new Div
             {
-                Class = "wt-status-badge wt-status-extra",
-                Children = [new Text("数据源正常")],
+                Class = "wt-status-health",
+                Children = [new Span { Class = "wt-health-dot" }, new Text("数据源正常")],
             });
         }
 
@@ -480,7 +501,7 @@ public sealed class ShellPage : Component
                     + (ui.Selected.Count > 0 ? string.Create(CultureInfo.InvariantCulture, $" · 已选 {ui.Selected.Count}") : string.Empty)));
                 break;
             case AppPage.Performance:
-                right.Children.Add(UiKit.Button("打开资源监视器", model.OpenResourceMonitor, "ghost small"));
+                right.Children.Add(UiKit.Button("打开资源监视器", model.OpenResourceMonitor, "ghost small", icon: WtIcons.External));
                 break;
             default:
                 right.Children.Add(new Text("0.2.0/0.3.0 开放"));

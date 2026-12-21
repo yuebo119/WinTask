@@ -40,7 +40,6 @@ public static class ProcessColumnLayout
     public static string ShortTitle(ProcessColumnKey key) => key switch
     {
         ProcessColumnKey.CpuUtility => "CPU Utility",
-        ProcessColumnKey.Power => "电源使用情况",
         _ => Title(key),
     };
 

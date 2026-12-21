@@ -226,7 +226,7 @@ public sealed class AppModel
     public static ColumnConfig ReadColumns(ProcessTableSettings table)
     {
         var order = new List<ProcessColumnKey>();
-        var hidden = new HashSet<ProcessColumnKey>();
+        var hidden = table.Columns is { Count: > 0 } ? new HashSet<ProcessColumnKey>() : DefaultHiddenColumns();
         var widths = new Dictionary<ProcessColumnKey, double>();
         if (table.Columns is { Count: > 0 })
         {
@@ -252,6 +252,31 @@ public sealed class AppModel
         }
 
         return new ColumnConfig(normalized, hidden, widths);
+    }
+
+    /// <summary>Optional columns (e.g. CPU Utility) stay hidden until the user enables them in 显示列.</summary>
+    private static HashSet<ProcessColumnKey> DefaultHiddenColumns()
+    {
+        var hidden = new HashSet<ProcessColumnKey>();
+        foreach (ProcessColumnKey key in ProcessRow.AllColumns)
+        {
+            bool isDefault = false;
+            foreach (ProcessColumnKey visible in ProcessRow.DefaultColumns)
+            {
+                if (visible == key)
+                {
+                    isDefault = true;
+                    break;
+                }
+            }
+
+            if (!isDefault)
+            {
+                hidden.Add(key);
+            }
+        }
+
+        return hidden;
     }
 
     public List<ProcessColumnKey> VisibleColumns()
@@ -515,7 +540,7 @@ public sealed class AppModel
     public void ResetColumns()
     {
         var order = ProcessColumnLayout.NormalizeOrder(null);
-        var hidden = new HashSet<ProcessColumnKey>();
+        var hidden = DefaultHiddenColumns();
         var widths = new Dictionary<ProcessColumnKey, double>();
         UpdateUi(s => s with { ColumnOrder = order, HiddenColumns = hidden, ColumnWidths = widths, Sort = ProcessSort.Default, ContextMenu = null });
         PersistColumns(order, hidden, widths);

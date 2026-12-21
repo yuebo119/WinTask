@@ -51,7 +51,7 @@ public sealed class ProcessPage : Component
 
         return new Div
         {
-            Class = "wt-page",
+            Class = "wt-page wt-page-processes",
             AriaLabel = "进程",
             Children =
             [
@@ -68,9 +68,9 @@ public sealed class ProcessPage : Component
     private Node BuildToolbar(AppModel model, SnapshotView snapshot, UiState ui)
     {
         var viewSegment = new Div { Class = "wt-seg", Role = Role.Group, AriaLabel = "进程视图" };
-        AddSegment(viewSegment, "应用", ProcessViewMode.Apps, ui.ViewMode, model);
-        AddSegment(viewSegment, "树", ProcessViewMode.Tree, ui.ViewMode, model);
-        AddSegment(viewSegment, "列表", ProcessViewMode.List, ui.ViewMode, model);
+        AddSegment(viewSegment, "应用", ProcessViewMode.Apps, ui.ViewMode, model, WtIcons.Apps);
+        AddSegment(viewSegment, "树", ProcessViewMode.Tree, ui.ViewMode, model, WtIcons.Tree);
+        AddSegment(viewSegment, "列表", ProcessViewMode.List, ui.ViewMode, model, WtIcons.List);
 
         var searchInput = new Input
         {
@@ -92,7 +92,7 @@ public sealed class ProcessPage : Component
             Class = "wt-search",
             Children =
             [
-                new Text("⌕") { Class = "wt-search-icon" },
+                UiKit.Icon(WtIcons.Search, 14, "wt-search-icon"),
                 searchInput,
                 new Span("Ctrl F") { Class = "wt-kbd" },
             ],
@@ -104,7 +104,7 @@ public sealed class ProcessPage : Component
             Role = Role.Button,
             TabIndex = 0,
             AriaLabel = "显示列",
-            Children = [new Text("列")],
+            Children = [UiKit.Icon(WtIcons.Columns, 14), new Text("列")],
         };
         columnsButton.OnClick = e =>
         {
@@ -112,14 +112,13 @@ public sealed class ProcessPage : Component
             model.OpenContextMenu(new ContextMenuModel(BuildColumnPickerItems(model), e.Position.X, e.Position.Y, "显示列"));
         };
 
-        var pauseGlyph = ui.Paused ? "▶" : "⏸";
         var pauseButton = new Div
         {
             Class = "wt-btn ghost icon",
             Role = Role.Button,
             TabIndex = 0,
             AriaLabel = ui.Paused ? "继续刷新" : "暂停刷新",
-            Children = [new Text(pauseGlyph)],
+            Children = [UiKit.Icon(ui.Paused ? WtIcons.Play : WtIcons.Pause, 15)],
         };
         pauseButton.OnClick = e =>
         {
@@ -130,11 +129,15 @@ public sealed class ProcessPage : Component
 
         var intervalButton = new Div
         {
-            Class = "wt-btn ghost",
+            Class = "wt-btn ghost wt-interval-btn",
             Role = Role.Button,
             TabIndex = 0,
             AriaLabel = "刷新间隔",
-            Children = [new Text(string.Create(CultureInfo.InvariantCulture, $"{ui.IntervalSeconds} 秒 ▾"))],
+            Children =
+            [
+                new Text(string.Create(CultureInfo.InvariantCulture, $"{ui.IntervalSeconds} 秒")),
+                UiKit.Icon(WtIcons.ChevronDown, 12),
+            ],
         };
         intervalButton.OnClick = e =>
         {
@@ -158,7 +161,7 @@ public sealed class ProcessPage : Component
                 search,
                 new Div { Class = "wt-toolbar-spacer" },
                 columnsButton,
-                UiKit.Button("运行新任务", model.OpenNewTask, "ghost"),
+                UiKit.Button("运行新任务", model.OpenNewTask, "ghost", icon: WtIcons.Plus),
                 pauseButton,
                 intervalButton,
             ],
@@ -166,7 +169,7 @@ public sealed class ProcessPage : Component
         return toolbar;
     }
 
-    private static void AddSegment(Div parent, string label, ProcessViewMode mode, ProcessViewMode current, AppModel model)
+    private static void AddSegment(Div parent, string label, ProcessViewMode mode, ProcessViewMode current, AppModel model, AwAUI.Svg.SvgDocument icon)
     {
         var button = new Div
         {
@@ -174,7 +177,7 @@ public sealed class ProcessPage : Component
             Role = Role.Button,
             TabIndex = 0,
             AriaLabel = label + "视图",
-            Children = [new Text(label)],
+            Children = [UiKit.Icon(icon, 13), new Text(label)],
         };
         button.OnClick = e =>
         {
@@ -199,24 +202,23 @@ public sealed class ProcessPage : Component
 
         var bar = new Div
         {
-            Class = "wt-selbar",
+            Class = "wt-toolbar wt-selbar",
             AriaLabel = "已选进程操作",
             Children =
             [
-                new Text(string.Create(CultureInfo.InvariantCulture, $"已选择 {ui.Selected.Count} 个进程")) { Class = "wt-sel-count" },
-                new Div { Class = "wt-toolbar-spacer" },
+                new Span(string.Create(CultureInfo.InvariantCulture, $"已选 {ui.Selected.Count} 项")) { Class = "wt-sel-count" },
             ],
         };
-        bar.Children.Add(UiKit.Button("结束任务", () => _ = model.RequestBatchCommandAsync(ProcessCommandKind.EndProcess, selectedRows), "danger-soft small"));
-        bar.Children.Add(UiKit.Button("效率模式", () => _ = model.RequestSetEfficiencyAsync(selectedRows, true), "ghost small"));
-        bar.Children.Add(UiKit.Button(anySuspended ? "恢复" : "暂停", () => _ = model.RequestSuspendResumeAsync(selectedRows, !anySuspended), "ghost small"));
+        bar.Children.Add(UiKit.Button("结束任务", () => _ = model.RequestBatchCommandAsync(ProcessCommandKind.EndProcess, selectedRows), "danger-soft small", icon: WtIcons.Square));
+        bar.Children.Add(UiKit.Button("效率模式", () => _ = model.RequestSetEfficiencyAsync(selectedRows, true), "small", icon: WtIcons.Zap));
+        bar.Children.Add(UiKit.Button(anySuspended ? "恢复" : "暂停", () => _ = model.RequestSuspendResumeAsync(selectedRows, !anySuspended), "small", icon: anySuspended ? WtIcons.Play : WtIcons.Pause));
         var priorityButton = new Div
         {
-            Class = "wt-btn ghost small",
+            Class = "wt-btn small",
             Role = Role.Button,
             TabIndex = 0,
             AriaLabel = "设置优先级",
-            Children = [new Text("优先级 ▾")],
+            Children = [UiKit.Icon(WtIcons.Sliders, 13), new Text("优先级"), UiKit.Icon(WtIcons.ChevronDown, 11)],
         };
         priorityButton.OnClick = e =>
         {
@@ -239,8 +241,10 @@ public sealed class ProcessPage : Component
             model.OpenContextMenu(new ContextMenuModel(items, e.Position.X, e.Position.Y, "设置优先级"));
         };
         bar.Children.Add(priorityButton);
-        bar.Children.Add(UiKit.Button("复制", () => _ = model.CopySelectedAsync(viewRows), "ghost small"));
-        bar.Children.Add(UiKit.Button("取消选择", model.ClearSelection, "ghost small"));
+        bar.Children.Add(UiKit.Button("复制", () => _ = model.CopySelectedAsync(viewRows), "ghost small", icon: WtIcons.Copy));
+        bar.Children.Add(new Div { Class = "wt-toolbar-spacer" });
+        bar.Children.Add(new Text("Esc 取消选择 · Enter 查看详情") { Class = "wt-sel-hint" });
+        bar.Children.Add(UiKit.Button("取消选择", model.ClearSelection, "ghost small", icon: WtIcons.X));
         return bar;
     }
 
@@ -507,32 +511,41 @@ public sealed class ProcessPage : Component
             }
         }
 
+        ProcessRow? displayRow = baseRow is null ? null : UiKit.MergeMetadata(baseRow, ui.DetailMetadata);
         var body = new NodeList();
+        var badges = new Div { Class = "wt-sheet-badges" };
         var titleBlock = new Div
         {
-            Class = "wt-sheet-section",
+            Class = "wt-sheet-title-block",
             Children =
             [
-                new Text(baseRow?.Name ?? "进程已退出") { Class = "wt-sheet-title" },
-                new Text(baseRow is null ? "该进程已不在当前快照中" : string.Create(CultureInfo.InvariantCulture, $"PID {baseRow.Pid} · {baseRow.Status}")) { Class = "wt-sheet-sub" },
+                new Text(displayRow?.Name ?? "进程已退出") { Class = "wt-sheet-title" },
+                new Text(baseRow is null ? "该进程已不在当前快照中" : string.Create(CultureInfo.InvariantCulture, $"PID {baseRow.Pid} · {DisplayStatus(baseRow.Status)}")) { Class = "wt-sheet-sub" },
+                badges,
             ],
         };
+        var headerMain = new Div { Class = "wt-sheet-head-main" };
+        if (displayRow is not null)
+        {
+            headerMain.Children.Add(UiKit.AppGlyph(displayRow.Name, ProcessViewLogic.GroupKeyOf(displayRow), large: true));
+        }
+
+        headerMain.Children.Add(titleBlock);
         var header = new Div
         {
             Class = "wt-sheet-header",
             Children =
             [
-                titleBlock,
-                UiKit.IconButton("✕", model.CloseDetail, "关闭详情"),
+                headerMain,
+                UiKit.IconButton(WtIcons.X, model.CloseDetail, "关闭详情", size: 15),
             ],
         };
 
-        if (baseRow is not null)
+        if (baseRow is not null && displayRow is not null)
         {
-            ProcessRow row = UiKit.MergeMetadata(baseRow, ui.DetailMetadata);
+            ProcessRow row = displayRow;
             bool isProtected = ProcessProtectionPolicy.IsHardProtected(row, model.Runtime.SelfPid);
-            var badges = new Div { Class = "wt-chip-row" };
-            badges.Children.Add(UiKit.Badge(row.Status, StatusClass(row.Status)));
+            badges.Children.Add(BuildStatusDisplay(row.Status));
             if (isProtected)
             {
                 badges.Children.Add(UiKit.Badge("受保护", "hung"));
@@ -543,62 +556,127 @@ public sealed class ProcessPage : Component
                 badges.Children.Add(UiKit.Badge("已提升", "efficiency"));
             }
 
-            if (row.IsEfficiencyMode)
+            if (row.IsEfficiencyMode && row.Status != "效率模式")
             {
                 badges.Children.Add(UiKit.Badge("效率模式", "efficiency"));
             }
 
-            if (row.IsSuspended)
+            if (row.IsSuspended && row.Status != "已挂起")
             {
                 badges.Children.Add(UiKit.Badge("已挂起", "suspended"));
             }
 
-            titleBlock.Children.Add(badges);
+            var actions = new Div { Class = "wt-sheet-actions" };
+            actions.Children.Add(UiKit.Button(
+                "结束任务",
+                () => _ = model.RequestCommandAsync(AppModel.CreateCommand(ProcessCommandKind.EndProcess, row), row),
+                "danger-soft small",
+                disabled: isProtected,
+                tooltip: isProtected ? "受保护进程无法结束" : null,
+                icon: WtIcons.Square));
+            bool efficiency = row.IsEfficiencyMode || row.Status == "效率模式";
+            actions.Children.Add(UiKit.Button(
+                efficiency ? "退出效率模式" : "效率模式",
+                () => _ = model.RequestSetEfficiencyAsync([row], !efficiency),
+                "small",
+                disabled: isProtected,
+                tooltip: isProtected ? "受保护进程无法切换效率模式" : null,
+                icon: WtIcons.Zap));
+            actions.Children.Add(UiKit.Button(
+                "打开文件位置",
+                () => _ = model.RequestCommandAsync(new ProcessCommand { Kind = ProcessCommandKind.OpenFileLocation, Target = row.Key, TargetName = row.Name, ExecutablePath = row.Path }, row),
+                "small",
+                disabled: string.IsNullOrWhiteSpace(row.Path),
+                tooltip: string.IsNullOrWhiteSpace(row.Path) ? "缺少可执行文件路径" : null,
+                icon: WtIcons.Folder));
+            actions.Children.Add(UiKit.Button(
+                "切换到窗口",
+                () => _ = model.RequestCommandAsync(new ProcessCommand { Kind = ProcessCommandKind.SwitchToWindow, Target = row.Key, TargetName = row.Name }, row),
+                "ghost small",
+                disabled: !row.HasVisibleWindow,
+                tooltip: row.HasVisibleWindow ? null : "该进程没有可见窗口",
+                icon: WtIcons.External));
+            actions.Children.Add(UiKit.Button(
+                "复制详情",
+                () => _ = model.CopyTextAndToastAsync(BuildDetailText(model, row, snapshot), "已复制详情"),
+                "ghost small",
+                icon: WtIcons.Copy));
 
-            // Resource section
+            // Resource usage cards (2-column grid).
             var resourceSection = new Div { Class = "wt-sheet-section" };
             resourceSection.Children.Add(new Text("资源") { Class = "wt-section-title" });
-            var resourceKv = new Div { Class = "wt-kv" };
-            resourceKv.Children.Add(UiKit.Kv("CPU（标准）", MetricFormatter.FormatPercent(row.CpuPercent)));
-            resourceKv.Children.Add(UiKit.Kv("CPU Utility 近似", MetricFormatter.FormatPercent(row.CpuUtilityPercent) + (row.CpuUtilityPercent is null ? string.Empty : "（估算）")));
-            resourceKv.Children.Add(UiKit.Kv("内存（私有工作集）", MetricFormatter.FormatProcessMemory(row.MemoryBytes)));
-            resourceKv.Children.Add(UiKit.Kv("工作集", MetricFormatter.FormatBytes(row.WorkingSetBytes)));
-            resourceKv.Children.Add(UiKit.Kv("提交 / 私有字节", MetricFormatter.FormatBytes(row.CommitBytes)));
-            if (row.WorkingSetBytes is { } ws && row.MemoryBytes is { } pws)
+            var resourceGrid = new Div { Class = "wt-detail-grid" };
+            double? diskTotal = row.ReadBytesPerSecond is null && row.WriteBytesPerSecond is null
+                ? null
+                : (row.ReadBytesPerSecond ?? 0) + (row.WriteBytesPerSecond ?? 0);
+            resourceGrid.Children.Add(DetailStat(
+                "CPU",
+                MetricFormatter.FormatPercent(row.CpuPercent),
+                "标准口径 · 旧 TM 口径 " + MetricFormatter.FormatPercent(row.CpuUtilityPercent)));
+            resourceGrid.Children.Add(DetailStat(
+                "内存 · Private Working Set",
+                MetricFormatter.FormatProcessMemory(row.MemoryBytes),
+                "工作集 " + MetricFormatter.FormatBytes(row.WorkingSetBytes)));
+            resourceGrid.Children.Add(DetailStat(
+                "磁盘",
+                MetricFormatter.FormatBytesPerSecond(diskTotal),
+                "读取 + 写入合计"));
+            resourceGrid.Children.Add(DetailStat(
+                "网络",
+                MetricFormatter.FormatNetworkRate(row.NetworkMbps),
+                row.NetworkMbps is null ? "ETW 按 PID · 当前不可用" : "ETW 按 PID 归属"));
+            resourceGrid.Children.Add(DetailStat(
+                "GPU · 最忙引擎",
+                MetricFormatter.FormatPercent(row.GpuPercent),
+                "引擎：" + (row.GpuEngine ?? MetricFormatter.NotAvailable)));
+            resourceGrid.Children.Add(new Div
             {
-                resourceKv.Children.Add(UiKit.Kv("共享（近似）", MetricFormatter.FormatBytes(Math.Max(0, ws - pws))));
-            }
-
-            resourceKv.Children.Add(UiKit.Kv("磁盘读 / 写", MetricFormatter.FormatBytesPerSecond(row.ReadBytesPerSecond) + " / " + MetricFormatter.FormatBytesPerSecond(row.WriteBytesPerSecond)));
-            resourceKv.Children.Add(UiKit.Kv("网络 发送 / 接收", row.NetworkMbps is null
-                ? "—（需要管理员权限运行 ETW）"
-                : MetricFormatter.FormatNetworkRate(row.NetworkSendBytesPerSecond is null ? null : row.NetworkSendBytesPerSecond * 8d / 1_000_000d)
-                    + " / " + MetricFormatter.FormatNetworkRate(row.NetworkReceiveBytesPerSecond is null ? null : row.NetworkReceiveBytesPerSecond * 8d / 1_000_000d)));
-            resourceKv.Children.Add(UiKit.Kv("GPU", row.GpuPercent is null ? "—" : MetricFormatter.FormatPercent(row.GpuPercent) + (row.GpuEngine is null ? string.Empty : " · " + row.GpuEngine)));
-            resourceKv.Children.Add(UiKit.Kv("GPU 专用显存", MetricFormatter.FormatBytes(row.GpuDedicatedMemoryBytes)));
-            resourceKv.Children.Add(UiKit.Kv("电源使用情况", MetricFormatter.FormatPowerLevel(row.Power) + (row.Power is null ? string.Empty : "（估算，基于 CPU/GPU/磁盘活动）")));
-            resourceSection.Children.Add(resourceKv);
-
-            // CPU mini chart (60 s)
-            double?[] cpuHistory = model.DetailCpuHistory.ToOrderedArray();
-            var mini = new Div { Class = "wt-mini-chart", AriaLabel = "最近 60 秒 CPU 使用率" };
-            for (int i = 0; i < cpuHistory.Length; i++)
-            {
-                double height = cpuHistory[i] is { } value ? Math.Clamp(value, 0, 100) : 0;
-                mini.Children.Add(new Div
-                {
-                    Class = "wt-mini-bar" + (cpuHistory[i] is null ? " empty" : string.Empty),
-                    Style = $"height:{height.ToString("0.#", CultureInfo.InvariantCulture)}%;",
-                });
-            }
-
-            resourceSection.Children.Add(mini);
+                Class = "wt-detail-stat",
+                Children =
+                [
+                    new Text("电源使用情况（估算）") { Class = "wt-detail-stat-label" },
+                    UiKit.PowerBars(row.Power, MetricFormatter.FormatPowerLevel(row.Power)),
+                    new Text("非功耗测量") { Class = "wt-detail-stat-sub" },
+                ],
+            });
+            resourceSection.Children.Add(resourceGrid);
             body.Add(resourceSection);
 
-            // Identity section
-            var identitySection = new Div { Class = "wt-sheet-section" };
-            identitySection.Children.Add(new Text("身份") { Class = "wt-section-title" });
-            var identityKv = new Div { Class = "wt-kv" };
+            // CPU sparkline card (last 60 s).
+            double?[] ordered = model.DetailCpuHistory.ToOrderedArray();
+            int take = Math.Min(60, ordered.Length);
+            var cpuSeries = new double?[take];
+            Array.Copy(ordered, ordered.Length - take, cpuSeries, 0, take);
+            body.Add(new Div
+            {
+                Class = "wt-info-card wt-detail-card",
+                Children =
+                [
+                    new Div
+                    {
+                        Class = "wt-detail-card-head",
+                        Children =
+                        [
+                            new Text("CPU 使用率") { Class = "wt-detail-card-title" },
+                            new Text("最近 60 秒") { Class = "wt-detail-card-sub" },
+                        ],
+                    },
+                    new Div { Class = "wt-detail-spark", Children = [Charts.Area(cpuSeries, null, 100, "#3b82f6", null, 320, 58)] },
+                ],
+            });
+
+            // Identity card.
+            var identitySection = new Div { Class = "wt-sheet-card" };
+            identitySection.Children.Add(new Div
+            {
+                Class = "wt-detail-card-head",
+                Children =
+                [
+                    new Text("身份") { Class = "wt-detail-card-title" },
+                    new Text("按需解析 · 有界缓存") { Class = "wt-detail-card-sub" },
+                ],
+            });
+            var identityKv = new Div { Class = "wt-kv-list" };
             if (ui.DetailMetadata is null && string.IsNullOrEmpty(ui.DetailMetadataError) && string.IsNullOrEmpty(row.Path))
             {
                 identityKv.Children.Add(UiKit.Kv("路径", "正在读取…"));
@@ -617,15 +695,24 @@ public sealed class ProcessPage : Component
             identitySection.Children.Add(identityKv);
             body.Add(identitySection);
 
-            // Details section
-            var detailsSection = new Div { Class = "wt-sheet-section" };
-            detailsSection.Children.Add(new Text("详细信息") { Class = "wt-section-title" });
-            var detailsKv = new Div { Class = "wt-kv" };
+            // Details card.
+            var detailsSection = new Div { Class = "wt-sheet-card" };
+            detailsSection.Children.Add(new Div
+            {
+                Class = "wt-detail-card-head",
+                Children =
+                [
+                    new Text("详细信息") { Class = "wt-detail-card-title" },
+                    new Text("进程快照 · 当前采样") { Class = "wt-detail-card-sub" },
+                ],
+            });
+            var detailsKv = new Div { Class = "wt-kv-list" };
             detailsKv.Children.Add(UiKit.Kv("线程数", row.ThreadCount.ToString(CultureInfo.InvariantCulture)));
             detailsKv.Children.Add(UiKit.Kv("句柄数", row.HandleCount.ToString(CultureInfo.InvariantCulture)));
             detailsKv.Children.Add(UiKit.Kv("优先级", PriorityName(row.Priority)));
             detailsKv.Children.Add(UiKit.Kv("会话", row.SessionId.ToString(CultureInfo.InvariantCulture)));
             detailsKv.Children.Add(UiKit.Kv("分组", row.GroupName ?? ProcessViewLogic.GroupKeyOf(row)));
+            detailsKv.Children.Add(UiKit.Kv("提交 / 私有字节", MetricFormatter.FormatBytes(row.CommitBytes)));
             detailsKv.Children.Add(UiKit.Kv("创建标识", row.Key.CreationTime100ns.ToString(CultureInfo.InvariantCulture)));
             if (row.UserSid is not null)
             {
@@ -633,29 +720,19 @@ public sealed class ProcessPage : Component
             }
 
             detailsSection.Children.Add(detailsKv);
-
-            var actions = new Div { Class = "wt-toolbar" };
-            actions.Children.Add(UiKit.Button(
-                "结束任务",
-                () => _ = model.RequestCommandAsync(AppModel.CreateCommand(ProcessCommandKind.EndProcess, row), row),
-                "danger-soft small",
-                disabled: isProtected,
-                tooltip: isProtected ? "受保护进程无法结束" : null));
-            actions.Children.Add(UiKit.Button(
-                "切换到窗口",
-                () => _ = model.RequestCommandAsync(new ProcessCommand { Kind = ProcessCommandKind.SwitchToWindow, Target = row.Key, TargetName = row.Name }, row),
-                "ghost small",
-                disabled: !row.HasVisibleWindow,
-                tooltip: row.HasVisibleWindow ? null : "该进程没有可见窗口"));
-            actions.Children.Add(UiKit.Button(
-                "打开文件位置",
-                () => _ = model.RequestCommandAsync(new ProcessCommand { Kind = ProcessCommandKind.OpenFileLocation, Target = row.Key, TargetName = row.Name, ExecutablePath = row.Path }, row),
-                "ghost small",
-                disabled: string.IsNullOrWhiteSpace(row.Path),
-                tooltip: string.IsNullOrWhiteSpace(row.Path) ? "缺少可执行文件路径" : null));
-            actions.Children.Add(UiKit.Button("复制详情", () => _ = model.CopyTextAndToastAsync(BuildDetailText(model, row, snapshot), "已复制详情"), "ghost small"));
-            detailsSection.Children.Add(actions);
             body.Add(detailsSection);
+
+            return new Div
+            {
+                Class = "wt-sheet-panel",
+                AriaLabel = "进程详情",
+                Children =
+                [
+                    header,
+                    actions,
+                    new Div { Class = "wt-sheet-body", Children = body },
+                ],
+            };
         }
 
         return new Div
@@ -699,6 +776,31 @@ public sealed class ProcessPage : Component
             "命令行: " + (row.CommandLine ?? "—"),
             "用户: " + (row.UserName ?? "—"),
             "线程/句柄: " + row.ThreadCount.ToString(CultureInfo.InvariantCulture) + "/" + row.HandleCount.ToString(CultureInfo.InvariantCulture));
+    }
+
+    private static Node DetailStat(string label, string value, string sub) => new Div
+    {
+        Class = "wt-detail-stat",
+        Children =
+        [
+            new Text(label) { Class = "wt-detail-stat-label" },
+            new Text(value) { Class = "wt-detail-stat-value" },
+            new Text(sub) { Class = "wt-detail-stat-sub" },
+        ],
+    };
+
+    private static string DisplayStatus(string status) => status is "效率模式" or "已挂起" or "无响应" ? status : "运行中";
+
+    private static Node BuildStatusDisplay(string status)
+    {
+        string cls = status switch
+        {
+            "效率模式" => "wt-st eff",
+            "已挂起" => "wt-st susp",
+            "无响应" => "wt-st hang",
+            _ => "wt-st run",
+        };
+        return new Span(DisplayStatus(status)) { Class = cls };
     }
 
     private static string StatusClass(string status) => status switch

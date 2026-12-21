@@ -1,6 +1,7 @@
 using System;
 using System.Globalization;
 using System.IO;
+using AwAUI.Svg;
 using AwAUI.UI;
 using WinTask.Domain;
 
@@ -11,6 +12,50 @@ internal static class UiKit
 {
     private static byte[]? s_brandIconBytes;
     private static bool s_brandIconLoaded;
+
+    public static Svg Icon(SvgDocument? document, float size = 14, string extraClass = "")
+    {
+        string dim = size.ToString("0.#", CultureInfo.InvariantCulture) + "px";
+        var svg = new Svg(document)
+        {
+            Class = string.IsNullOrEmpty(extraClass) ? "wt-ico" : "wt-ico " + extraClass,
+            Style = "width:" + dim + ";height:" + dim + ";",
+            Role = Role.None,
+        };
+        svg.Attributes["aria-hidden"] = "true";
+        return svg;
+    }
+
+    public static Span AppGlyph(string? name, string? groupKey = null, bool large = false, bool group = false)
+    {
+        int color = WtIcons.AppColorIndex(name, groupKey);
+        return new Span(WtIcons.FirstGlyph(name))
+        {
+            Class = "wt-app-glyph wt-app-c" + color.ToString(CultureInfo.InvariantCulture)
+                + (large ? " lg" : string.Empty) + (group ? " group" : string.Empty),
+        };
+    }
+
+    public static Node PowerBars(ProcessPowerLevel? power, string label)
+    {
+        string cls = power switch
+        {
+            ProcessPowerLevel.VeryLow => "p0",
+            ProcessPowerLevel.Low => "p1",
+            ProcessPowerLevel.Medium => "p2",
+            ProcessPowerLevel.High => "p3",
+            ProcessPowerLevel.VeryHigh => "p4",
+            _ => "pna",
+        };
+        return new Div
+        {
+            Class = "wt-power " + cls,
+            Children =
+            [
+                new Text(string.IsNullOrEmpty(label) ? MetricFormatter.NotAvailable : label),
+            ],
+        };
+    }
 
     public static Node BrandIcon(float size, string extraClass = "")
     {
@@ -60,15 +105,22 @@ internal static class UiKit
         return s_brandIconBytes;
     }
 
-    public static Div Button(string label, Action onClick, string extraClass = "", string? ariaLabel = null, bool disabled = false, string? tooltip = null)
+    public static Div Button(string label, Action onClick, string extraClass = "", string? ariaLabel = null, bool disabled = false, string? tooltip = null, SvgDocument? icon = null)
     {
+        var children = new NodeList();
+        if (icon is not null)
+        {
+            children.Add(Icon(icon, 14));
+        }
+
+        children.Add(new Text(label));
         var button = new Div
         {
             Class = "wt-btn" + (string.IsNullOrEmpty(extraClass) ? string.Empty : " " + extraClass) + (disabled ? " disabled" : string.Empty),
             Role = Role.Button,
             TabIndex = disabled ? -1 : 0,
             AriaLabel = ariaLabel ?? label,
-            Children = [new Text(label)],
+            Children = children,
         };
         if (!disabled)
         {
@@ -89,13 +141,23 @@ internal static class UiKit
 
     public static Div IconButton(string glyph, Action onClick, string ariaLabel, bool active = false, string? tooltip = null)
     {
+        return IconButton((Node)new Text(glyph), onClick, ariaLabel, active, tooltip);
+    }
+
+    public static Div IconButton(SvgDocument icon, Action onClick, string ariaLabel, bool active = false, string? tooltip = null, float size = 16)
+    {
+        return IconButton(Icon(icon, size), onClick, ariaLabel, active, tooltip);
+    }
+
+    public static Div IconButton(Node content, Action onClick, string ariaLabel, bool active = false, string? tooltip = null)
+    {
         var button = new Div
         {
             Class = "wt-icon-btn" + (active ? " active" : string.Empty),
             Role = Role.Button,
             TabIndex = 0,
             AriaLabel = ariaLabel,
-            Children = [new Text(glyph)],
+            Children = [content],
         };
         button.OnClick = e =>
         {

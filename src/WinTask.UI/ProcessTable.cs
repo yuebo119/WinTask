@@ -76,7 +76,7 @@ public sealed class ProcessTable : Component
             {
                 ItemsSource = Rows,
                 ItemHeight = RowHeight,
-                Overscan = 2,
+                Overscan = 1,
                 ItemTemplate = BuildRow,
                 ScrollController = ScrollController,
                 Style = "height:100%;width:100%;",
@@ -206,17 +206,19 @@ public sealed class ProcessTable : Component
         string? summary = SummaryText(key);
         if (!string.IsNullOrEmpty(summary))
         {
-            children.Add(new Span(" " + summary) { Class = "wt-head-summary" });
+            children.Add(new Span(summary) { Class = "wt-head-summary" });
         }
 
         ProcessSort sort = Model?.Ui.Peek().Sort ?? ProcessSort.Default;
         if (sort.Key == key)
         {
-            children.Add(new Span(sort.Descending ? " ▼" : " ▲") { Class = "wt-sort-arrow" });
+            children.Add(UiKit.Icon(sort.Descending ? WtIcons.ArrowDown : WtIcons.ArrowUp, 12, "wt-sort-arrow"));
         }
 
         bool rightAligned = key is not (ProcessColumnKey.Name or ProcessColumnKey.Status);
-        string cls = "wt-pt-head-cell" + (rightAligned ? " num" : string.Empty) + (key == ProcessColumnKey.Name ? " name" : string.Empty);
+        string cls = "wt-pt-head-cell" + (rightAligned ? " num" : string.Empty)
+            + (key == ProcessColumnKey.Name ? " name" : string.Empty)
+            + (key == ProcessColumnKey.Power ? " power-col" : string.Empty);
 
         double width = Widths.TryGetValue(key, out double overrideWidth)
             ? overrideWidth
@@ -392,50 +394,52 @@ public sealed class ProcessTable : Component
             case ProcessColumnKey.Name:
                 return BuildNameCell(viewRow);
             case ProcessColumnKey.Status:
-                return new Div
-                {
-                    Class = "wt-pt-cell",
-                    Role = Role.Cell,
-                    Children =
-                    [
-                        new Span(viewRow.IsGroup ? string.Create(CultureInfo.InvariantCulture, $"{viewRow.ChildCount} 个进程") : row.Status)
-                        {
-                            Class = "wt-status-badge " + (viewRow.IsGroup ? "group" : StatusClass(row.Status)),
-                        },
-                    ],
-                };
+                return BuildStatusCell(viewRow);
             case ProcessColumnKey.Cpu:
-                return NumericCell(MetricFormatter.FormatPercent(row.CpuPercent), HeatClass(HeatMap.Classify(ProcessColumnKey.Cpu, row.CpuPercent)), row.CpuPercent, "标准 CPU 利用率：Δ进程 CPU 时间 ÷ (ΔWall × 逻辑处理器数) × 100");
+                return NumericCell(MetricFormatter.FormatPercent(row.CpuPercent), HeatMap.Classify(ProcessColumnKey.Cpu, row.CpuPercent), row.CpuPercent, "标准 CPU 利用率：Δ进程 CPU 时间 ÷ (ΔWall × 逻辑处理器数) × 100");
             case ProcessColumnKey.CpuUtility:
-                return NumericCell(MetricFormatter.FormatPercent(row.CpuUtilityPercent), HeatClass(HeatMap.Classify(ProcessColumnKey.CpuUtility, row.CpuUtilityPercent)), row.CpuUtilityPercent, "CPU Utility（旧 TM 对照，近似估算）");
+                return NumericCell(MetricFormatter.FormatPercent(row.CpuUtilityPercent), HeatMap.Classify(ProcessColumnKey.CpuUtility, row.CpuUtilityPercent), row.CpuUtilityPercent, "CPU Utility（旧 TM 对照，近似估算）");
             case ProcessColumnKey.Memory:
                 return NumericCell(
                     MetricFormatter.FormatProcessMemory(row.MemoryBytes),
-                    HeatClass(HeatMap.Classify(ProcessColumnKey.Memory, row.MemoryBytes, TotalMemoryBytes)),
+                    HeatMap.Classify(ProcessColumnKey.Memory, row.MemoryBytes, TotalMemoryBytes),
                     row.MemoryBytes,
                     "Private Working Set（私有工作集）");
             case ProcessColumnKey.Disk:
-                return NumericCell(MetricFormatter.FormatBytesPerSecond(row.DiskBytesPerSecond), HeatClass(HeatMap.Classify(ProcessColumnKey.Disk, row.DiskBytesPerSecond)), row.DiskBytesPerSecond, "进程磁盘读写合计速率");
+                return NumericCell(MetricFormatter.FormatBytesPerSecond(row.DiskBytesPerSecond), HeatMap.Classify(ProcessColumnKey.Disk, row.DiskBytesPerSecond), row.DiskBytesPerSecond, "进程磁盘读写合计速率");
             case ProcessColumnKey.Network:
-                return NumericCell(MetricFormatter.FormatNetworkRate(row.NetworkMbps), HeatClass(HeatMap.Classify(ProcessColumnKey.Network, row.NetworkMbps)), row.NetworkMbps, row.NetworkMbps is null ? "网络：需要管理员权限运行 ETW，当前不可用" : "ETW 每进程网络收发速率合计");
+                return NumericCell(MetricFormatter.FormatNetworkRate(row.NetworkMbps), HeatMap.Classify(ProcessColumnKey.Network, row.NetworkMbps), row.NetworkMbps, row.NetworkMbps is null ? "网络：需要管理员权限运行 ETW，当前不可用" : "ETW 每进程网络收发速率合计");
             case ProcessColumnKey.Gpu:
-                return NumericCell(MetricFormatter.FormatPercent(row.GpuPercent), HeatClass(HeatMap.Classify(ProcessColumnKey.Gpu, row.GpuPercent)), row.GpuPercent, row.GpuEngine is null ? "GPU 利用率" : "GPU 最忙引擎：" + row.GpuEngine);
+                return NumericCell(MetricFormatter.FormatPercent(row.GpuPercent), HeatMap.Classify(ProcessColumnKey.Gpu, row.GpuPercent), row.GpuPercent, row.GpuEngine is null ? "GPU 利用率" : "GPU 最忙引擎：" + row.GpuEngine);
             case ProcessColumnKey.Power:
                 return new Div
                 {
-                    Class = "wt-pt-cell num",
+                    Class = "wt-pt-cell num power-cell",
                     Role = Role.Cell,
-                    Children =
-                    [
-                        new Span(MetricFormatter.FormatPowerLevel(row.Power))
-                        {
-                            Class = "wt-power-badge " + PowerClass(row.Power),
-                        },
-                    ],
+                    Children = [UiKit.PowerBars(row.Power, MetricFormatter.FormatPowerLevel(row.Power))],
                 };
             default:
                 return new Div { Class = "wt-pt-cell", Role = Role.Cell };
         }
+    }
+
+    private static Node BuildStatusCell(ProcessViewRow viewRow)
+    {
+        string status = viewRow.IsGroup ? "运行中" : viewRow.Row.Status;
+        string display = status is "效率模式" or "已挂起" or "无响应" ? status : "运行中";
+        string cls = status switch
+        {
+            "效率模式" => "wt-st eff",
+            "已挂起" => "wt-st susp",
+            "无响应" => "wt-st hang",
+            _ => "wt-st run",
+        };
+        return new Div
+        {
+            Class = "wt-pt-cell",
+            Role = Role.Cell,
+            Children = [new Span(display) { Class = cls }],
+        };
     }
 
     private Node BuildNameCell(ProcessViewRow viewRow)
@@ -446,7 +450,7 @@ public sealed class ProcessTable : Component
         {
             children.Add(new Div
             {
-                Class = "wt-chevron",
+                Class = "wt-chevron" + (viewRow.IsExpanded ? " open" : string.Empty),
                 AriaLabel = viewRow.IsExpanded ? "折叠" : "展开",
                 OnClick = e =>
                 {
@@ -465,7 +469,7 @@ public sealed class ProcessTable : Component
                         Model.ToggleProcessCollapsed(viewRow.Key);
                     }
                 },
-                Children = [new Text(viewRow.IsExpanded ? "▾" : "▸")],
+                Children = [UiKit.Icon(WtIcons.ChevronRight, 13)],
             });
         }
         else
@@ -473,11 +477,11 @@ public sealed class ProcessTable : Component
             children.Add(new Div { Class = "wt-chevron-space" });
         }
 
-        children.Add(new Span(FirstGlyph(row.Name)) { Class = "wt-proc-icon" + (viewRow.IsGroup ? " group" : string.Empty) });
-        children.Add(new Text(row.Name) { Class = "wt-proc-name" });
+        children.Add(UiKit.AppGlyph(row.Name, viewRow.GroupKey, group: viewRow.IsGroup));
+        children.Add(new Text(row.Name) { Class = viewRow.IsGroup ? "wt-proc-name group" : "wt-proc-name" });
         if (viewRow.IsGroup)
         {
-            children.Add(new Span(string.Create(CultureInfo.InvariantCulture, $" ({viewRow.ChildCount})")) { Class = "wt-group-count" });
+            children.Add(new Span(string.Create(CultureInfo.InvariantCulture, $"({viewRow.ChildCount})")) { Class = "wt-group-count" });
         }
 
         var cell = new Div
@@ -489,7 +493,11 @@ public sealed class ProcessTable : Component
 
         if (!viewRow.IsGroup)
         {
-            var more = new Span("⋯") { Class = "wt-row-more", AriaLabel = "更多操作" };
+            var more = new Span("⋯")
+            {
+                Class = "wt-row-more",
+                AriaLabel = "更多操作",
+            };
             more.OnClick = e =>
             {
                 e.StopPropagation();
@@ -501,14 +509,18 @@ public sealed class ProcessTable : Component
         return cell;
     }
 
-    private static Node NumericCell(string text, string heatClass, double? value, string tooltip)
+    private static Node NumericCell(string text, HeatLevel level, double? value, string tooltip)
     {
         _ = tooltip;
+        bool none = value is null || value.Value <= 0;
+        string cls = none
+            ? (value is null ? "wt-heat na" : "wt-heat zero")
+            : "wt-heat " + HeatClass(level) + (value < 0 ? " na" : string.Empty);
         return new Div
         {
             Class = "wt-pt-cell num",
             Role = Role.Cell,
-            Children = [new Text(text) { Class = "wt-heat " + heatClass + (value is null ? " na" : string.Empty) }],
+            Children = [new Text(text) { Class = cls }],
         };
     }
 

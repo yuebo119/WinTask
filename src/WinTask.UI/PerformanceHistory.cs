@@ -86,6 +86,7 @@ public sealed class PerformanceHistory
     private readonly NullableRing _cpu = new();
     private readonly NullableRing _memory = new();
     private readonly Dictionary<int, NullableRing> _cpuCores = new();
+    private readonly Dictionary<int, NullableRing> _numaNodes = new();
     private readonly Dictionary<int, NullableRing> _disks = new();
     private readonly Dictionary<int, (NullableRing Read, NullableRing Write)> _diskIo = new();
     private readonly Dictionary<int, NullableRing> _gpu = new();
@@ -98,6 +99,8 @@ public sealed class PerformanceHistory
     public IReadOnlyList<double?> Memory => _memory.ToOrderedArray();
 
     public IReadOnlyList<double?> CpuCore(int index) => GetOrCreate(_cpuCores, index).ToOrderedArray();
+
+    public IReadOnlyList<double?> NumaNode(int index) => GetOrCreate(_numaNodes, index).ToOrderedArray();
 
     public IReadOnlyList<double?> DiskRead(int index) => GetDiskIo(index).Read.ToOrderedArray();
 
@@ -133,6 +136,12 @@ public sealed class PerformanceHistory
         {
             CpuCoreSample core = system.Cpu.Cores[i];
             GetOrCreate(_cpuCores, core.Index).Add(core.UtilizationPercent);
+        }
+
+        for (int i = 0; i < system.Cpu.NumaNodes.Count; i++)
+        {
+            CpuNumaNodeSample node = system.Cpu.NumaNodes[i];
+            GetOrCreate(_numaNodes, node.NodeIndex).Add(node.UtilizationPercent);
         }
 
         for (int i = 0; i < system.Disks.Count; i++)

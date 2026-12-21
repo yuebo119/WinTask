@@ -395,6 +395,7 @@ public static class Overlays
                 },
                 Children =
                 [
+                    UiKit.Icon(PaletteIcon(item.Group), 14, "wt-palette-icon"),
                     new Text(item.Title),
                     new Text(item.Kind) { Class = "wt-palette-kind" },
                 ],
@@ -459,11 +460,47 @@ public static class Overlays
                 {
                     Class = "wt-palette",
                     OnPointerDown = e => e.StopPropagation(),
-                    Children = [input, list],
+                    Children =
+                    [
+                        new Div
+                        {
+                            Class = "wt-palette-input-row",
+                            Children =
+                            [
+                                UiKit.Icon(WtIcons.Search, 17),
+                                input,
+                                new Span("Esc") { Class = "wt-kbd" },
+                            ],
+                        },
+                        list,
+                        new Div
+                        {
+                            Class = "wt-palette-foot",
+                            Children =
+                            [
+                                new Span("↑↓") { Class = "wt-kbd" },
+                                new Text("选择"),
+                                new Span("Enter") { Class = "wt-kbd" },
+                                new Text("执行"),
+                                new Span("Esc") { Class = "wt-kbd" },
+                                new Text("关闭"),
+                            ],
+                        },
+                    ],
                 },
             ],
         };
     }
+
+    private static AwAUI.Svg.SvgDocument PaletteIcon(string group) => group switch
+    {
+        "页面" => WtIcons.Apps,
+        "操作" => WtIcons.Zap,
+        "设置" => WtIcons.Settings,
+        "性能资源" => WtIcons.Cpu,
+        "进程" => WtIcons.Apps,
+        _ => WtIcons.Search,
+    };
 
     private static void RunPaletteItem(AppModel model, PaletteItem item)
     {
@@ -476,17 +513,17 @@ public static class Overlays
     public static Node BuildSettings(AppModel model, UiState ui)
     {
         var nav = new Div { Class = "wt-settings-nav", AriaLabel = "设置分类" };
-        (string Key, string Label)[] categories =
+        (string Key, string Label, AwAUI.Svg.SvgDocument Icon)[] categories =
         [
-            ("appearance", "外观"),
-            ("startup", "启动与后台"),
-            ("components", "组件"),
-            ("refresh", "刷新"),
-            ("permission", "权限"),
-            ("language", "语言"),
-            ("about", "关于"),
+            ("appearance", "外观", WtIcons.Sun),
+            ("startup", "启动与后台", WtIcons.Rocket),
+            ("components", "组件", WtIcons.Cpu),
+            ("refresh", "刷新", WtIcons.Refresh),
+            ("permission", "权限", WtIcons.Shield),
+            ("language", "语言", WtIcons.Info),
+            ("about", "关于", WtIcons.Info),
         ];
-        foreach ((string key, string label) in categories)
+        foreach ((string key, string label, AwAUI.Svg.SvgDocument icon) in categories)
         {
             string captured = key;
             var navItem = new Div
@@ -495,7 +532,7 @@ public static class Overlays
                 Role = Role.Tab,
                 TabIndex = 0,
                 AriaLabel = label,
-                Children = [new Text(label)],
+                Children = [UiKit.Icon(icon, 14), new Text(label)],
             };
             navItem.OnClick = e =>
             {
@@ -504,12 +541,6 @@ public static class Overlays
             };
             nav.Children.Add(navItem);
         }
-
-        nav.Children.Add(new Div
-        {
-            Style = "margin-top:auto;",
-            Children = [UiKit.Button("关闭", model.CloseSettings, "ghost small")],
-        });
 
         var content = new Div { Class = "wt-settings-content", Children = BuildSettingsContent(model, ui, ui.SettingsCategory) };
         return new Div
@@ -528,12 +559,39 @@ public static class Overlays
                     OnPointerDown = e => e.StopPropagation(),
                     Children =
                     [
-                        nav,
-                        content,
+                        new Div
+                        {
+                            Class = "wt-settings-header",
+                            Children =
+                            [
+                                new Text("设置") { Class = "wt-settings-heading" },
+                                UiKit.IconButton(WtIcons.X, model.CloseSettings, "关闭设置", size: 15),
+                            ],
+                        },
+                        new Div
+                        {
+                            Class = "wt-settings-body",
+                            Children = [nav, content],
+                        },
+                        new Div
+                        {
+                            Class = "wt-settings-footer",
+                            Children =
+                            [
+                                new Text("更改即时生效并自动持久化到本地") { Class = "wt-settings-footnote" },
+                                UiKit.Button("完成", model.CloseSettings, "primary small"),
+                            ],
+                        },
                     ],
                 },
             ],
         };
+    }
+
+    private static void AddSettingsTitle(NodeList nodes, string title, string description)
+    {
+        nodes.Add(new Text(title) { Class = "wt-settings-title" });
+        nodes.Add(new Text(description) { Class = "wt-settings-desc" });
     }
 
     private static NodeList BuildSettingsContent(AppModel model, UiState ui, string category)
@@ -543,7 +601,7 @@ public static class Overlays
         switch (category)
         {
             case "startup":
-                nodes.Add(new Text("启动与后台") { Class = "wt-settings-title" });
+                AddSettingsTitle(nodes, "启动与后台", "登录启动、默认页面、关闭行为与后台采样节拍。");
                 nodes.Add(SwitchRow("登录 Windows 时启动", "仅写入当前用户 HKCU Run 启动项，可随时关闭", settings.Startup.LaunchOnLogin, on => _ = model.SetAutostartAsync(on)));
                 nodes.Add(ChoiceRow("默认页面", "启动时默认显示的页面", ["进程", "性能"], settings.Startup.DefaultPage == AppPage.Performance ? 1 : 0,
                     index => model.UpdateSettings(s => s.Startup.DefaultPage = index == 1 ? AppPage.Performance : AppPage.Processes)));
@@ -556,7 +614,7 @@ public static class Overlays
                 break;
 
             case "components":
-                nodes.Add(new Text("组件") { Class = "wt-settings-title" });
+                AddSettingsTitle(nodes, "组件", "托盘、阈值与 0.2.0+ 监控预览；不安装常驻服务或驱动。");
                 nodes.Add(SwitchRow("托盘图标", "在系统托盘显示 WinTask 图标", settings.Components.TrayIconEnabled, on => model.UpdateSettings(s => s.Components.TrayIconEnabled = on)));
                 nodes.Add(SwitchRow("托盘实时 CPU 占用样式", "悬停/图标显示实时 CPU 占用", settings.Components.TrayShowCpu, on => model.UpdateSettings(s => s.Components.TrayShowCpu = on)));
                 nodes.Add(SwitchRow("托盘悬停卡片", "悬停托盘图标显示摘要卡片", settings.Components.TrayHoverCard, on => model.UpdateSettings(s => s.Components.TrayHoverCard = on)));
@@ -573,7 +631,7 @@ public static class Overlays
                 break;
 
             case "refresh":
-                nodes.Add(new Text("刷新") { Class = "wt-settings-title" });
+                AddSettingsTitle(nodes, "刷新", "前台采样节拍、图表时间窗口与暂停状态。");
                 nodes.Add(ChoiceRow("前台刷新间隔", "进程/性能采样节拍（后台最小化后使用后台间隔）", ["1 秒", "2 秒", "5 秒"],
                     settings.Refresh.ForegroundIntervalSeconds switch { 1 => 0, 2 => 1, _ => 2 },
                     index => model.SetInterval(index switch { 0 => 1, 1 => 2, _ => 5 })));
@@ -585,7 +643,7 @@ public static class Overlays
                 break;
 
             case "permission":
-                nodes.Add(new Text("权限") { Class = "wt-settings-title" });
+                AddSettingsTitle(nodes, "权限", "当前权限、按次 UAC Helper 与替换任务管理器（IFEO）。");
                 nodes.Add(new Div
                 {
                     Class = "wt-field-row",
@@ -635,7 +693,7 @@ public static class Overlays
                 break;
 
             case "language":
-                nodes.Add(new Text("语言") { Class = "wt-settings-title" });
+                AddSettingsTitle(nodes, "语言", "界面语言与数字/单位格式；当前界面固定为简体中文。");
                 nodes.Add(ChoiceRow("界面语言", "进程名、命令行与路径保留原文，不翻译", ["跟随系统", "简体中文", "English"],
                     settings.Language.Preference switch { LanguagePreference.SimplifiedChinese => 1, LanguagePreference.English => 2, _ => 0 },
                     index => model.UpdateSettings(s => s.Language.Preference = index switch { 1 => LanguagePreference.SimplifiedChinese, 2 => LanguagePreference.English, _ => LanguagePreference.System })));
@@ -643,7 +701,7 @@ public static class Overlays
                 break;
 
             case "about":
-                nodes.Add(new Text("关于 WinTask") { Class = "wt-settings-title" });
+                AddSettingsTitle(nodes, "关于 WinTask", "版本、手动更新、许可证与脱敏诊断信息。");
                 nodes.Add(new Div
                 {
                     Class = "wt-field-row",
@@ -700,7 +758,7 @@ public static class Overlays
                 break;
 
             default:
-                nodes.Add(new Text("外观") { Class = "wt-settings-title" });
+                AddSettingsTitle(nodes, "外观", "主题、密度与强调色即时生效；高对比度可手动开启或跟随系统。");
                 nodes.Add(ChoiceRow("主题", "浅色 / 深色 / 跟随系统", ["浅色", "深色", "跟随系统"],
                     settings.Appearance.Theme switch { AppTheme.Light => 0, AppTheme.Dark => 1, _ => 2 },
                     index => model.UpdateSettings(s => s.Appearance.Theme = index switch { 0 => AppTheme.Light, 1 => AppTheme.Dark, _ => AppTheme.System })));
