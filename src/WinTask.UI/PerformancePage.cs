@@ -67,9 +67,10 @@ public sealed class PerformancePage : Component
     private double _dragResourceStartY;
     private bool _dragResourceActive;
     private int _dragResourceInsertIndex = -1;
+    private double _dragResourceLastDelta;
+    private double _dragResourceSlotStep;
     private bool _suppressResourceClick;
     private Ref<Element>? _dragResourceSourceRef;
-    private Ref<Element>? _dragResourceHighlightRef;
     private Element? _dragResourceCaptureTarget;
 
     public AppModel? Model { get; set; }
@@ -485,9 +486,9 @@ public sealed class PerformancePage : Component
         _dragResourceStartY = e.Position.Y;
         _dragResourceActive = false;
         _dragResourceInsertIndex = -1;
+        _dragResourceLastDelta = 0;
         _suppressResourceClick = false;
         _dragResourceSourceRef = index >= 0 && index < _resourceItemRefs.Count ? _resourceItemRefs[index] : null;
-        _dragResourceHighlightRef = null;
         _resourceRects.Clear();
         for (int i = 0; i < _resourceItemRefs.Count; i++)
         {
@@ -496,6 +497,8 @@ public sealed class PerformancePage : Component
                 _resourceRects.Add(element.GetBoundingClientRect());
             }
         }
+
+        _dragResourceSlotStep = index >= 0 && index < _resourceRects.Count ? _resourceRects[index].Height + 5 : 0;
 
         _dragResourceCaptureTarget = e.CurrentTarget;
         _dragResourceCaptureTarget?.SetPointerCapture(e.PointerId);
@@ -520,18 +523,21 @@ public sealed class PerformancePage : Component
             _suppressResourceClick = true;
             if (_dragResourceSourceRef?.Current is { } source)
             {
-                source.SetStyleOverride("opacity", "0.94");
+                source.SetStyleOverride("opacity", "1");
                 source.SetStyleOverride("background", "var(--wt-card)");
-                source.SetStyleOverride("box-shadow", "0 8px 20px rgba(0, 0, 0, 0.18)");
+                source.SetStyleOverride("box-shadow", "0 14px 30px rgba(0, 0, 0, 0.18), 0 2px 6px rgba(0, 0, 0, 0.08)");
                 source.SetStyleOverride("z-index", "20");
                 source.SetStyleOverride("position", "relative");
+                source.SetStyleOverride("transition", "none");
+                source.SetStyleOverride("cursor", "grabbing");
             }
         }
 
         e.PreventDefault();
+        _dragResourceLastDelta = delta;
         _dragResourceSourceRef?.Current?.SetStyleOverride(
             "transform",
-            string.Create(CultureInfo.InvariantCulture, $"translateY({delta:0.#}px)"));
+            string.Create(CultureInfo.InvariantCulture, $"translateY({delta:0.##}px) scale(1.02)"));
         int insert = resources.Count;
         int count = Math.Min(resources.Count, _resourceRects.Count);
         for (int i = 0; i < count; i++)
@@ -550,19 +556,38 @@ public sealed class PerformancePage : Component
         }
 
         _dragResourceInsertIndex = insert;
-        ClearResourceHighlight();
-        if (resources.Count == 0)
+        ApplyResourceSiblingOffsets(_dragResourceIndex, insert, _dragResourceSlotStep);
+    }
+
+    private void ApplyResourceSiblingOffsets(int from, int insert, double slotStep)
+    {
+        if (slotStep <= 0)
         {
             return;
         }
 
-        int highlightIndex = insert < resources.Count ? insert : resources.Count - 1;
-        if (highlightIndex >= 0 && highlightIndex < _resourceItemRefs.Count)
+        for (int i = 0; i < _resourceItemRefs.Count; i++)
         {
-            Ref<Element> targetRef = _resourceItemRefs[highlightIndex];
-            string shadow = insert < resources.Count ? "inset 0 2px 0 var(--wt-primary)" : "inset 0 -2px 0 var(--wt-primary)";
-            targetRef.Current?.SetStyleOverride("box-shadow", shadow);
-            _dragResourceHighlightRef = targetRef;
+            if (i == from || _resourceItemRefs[i].Current is not { } element)
+            {
+                continue;
+            }
+
+            double offset = 0;
+            if (insert > from && i > from && i < insert)
+            {
+                offset = -slotStep;
+            }
+            else if (insert < from && i >= insert && i < from)
+            {
+                offset = slotStep;
+            }
+
+            element.SetStyleOverride(
+                "transform",
+                Math.Abs(offset) < 0.01
+                    ? null
+                    : string.Create(CultureInfo.InvariantCulture, $"translateY({offset:0.##}px)"));
         }
     }
 
@@ -578,6 +603,32 @@ public sealed class PerformancePage : Component
         int from = _dragResourceIndex;
         int insert = _dragResourceInsertIndex;
         bool active = _dragResourceActive;
+        double delta = _dragResourceLastDelta;
+        double slotStep = _dragResourceSlotStep;
+        Dictionary<string, double>? oldTops = null;
+        if (!cancel && active && insert >= 0 && Model is not null)
+        {
+            oldTops = new Dictionary<string, double>(resources.Count);
+            for (int i = 0; i < resources.Count && i < _resourceRects.Count; i++)
+            {
+                double top = _resourceRects[i].Top;
+                if (i == from)
+                {
+                    top += delta;
+                }
+                else if (insert > from && i > from && i < insert)
+                {
+                    top -= slotStep;
+                }
+                else if (insert < from && i >= insert && i < from)
+                {
+                    top += slotStep;
+                }
+
+                oldTops[resources[i].Id] = top;
+            }
+        }
+
         ClearResourceDragVisuals();
         _dragResourceIndex = -1;
         _dragResourcePointerId = 0;
@@ -589,18 +640,72 @@ public sealed class PerformancePage : Component
         }
 
         int newIndex = insert > from ? insert - 1 : insert;
-        CommitResourceMove(Model, resources, activeIndex, from, newIndex);
+        List<string>? order = CommitResourceMove(Model, resources, activeIndex, from, newIndex);
+        if (order is not null && oldTops is not null)
+        {
+            Root?.RequestAfterLayout(() => PlayResourceSettle(oldTops, order));
+        }
     }
 
-    private void ClearResourceHighlight()
+    private void PlayResourceSettle(Dictionary<string, double> oldTops, List<string> order)
     {
-        _dragResourceHighlightRef?.Current?.SetStyleOverride("box-shadow", null);
-        _dragResourceHighlightRef = null;
+        if (!IsMounted)
+        {
+            return;
+        }
+
+        var pending = new List<Element>(order.Count);
+        int count = Math.Min(order.Count, _resourceItemRefs.Count);
+        for (int i = 0; i < count; i++)
+        {
+            if (_resourceItemRefs[i].Current is not { IsAttached: true } element
+                || !oldTops.TryGetValue(order[i], out double oldTop))
+            {
+                continue;
+            }
+
+            double dy = oldTop - element.GetBoundingClientRect().Top;
+            if (Math.Abs(dy) < 0.5)
+            {
+                continue;
+            }
+
+            element.SetStyleOverride("transition", "none");
+            element.SetStyleOverride("transform", string.Create(CultureInfo.InvariantCulture, $"translateY({dy:0.##}px)"));
+            pending.Add(element);
+        }
+
+        if (pending.Count == 0)
+        {
+            return;
+        }
+
+        Root?.RequestAfterLayout(() =>
+        {
+            if (!IsMounted)
+            {
+                return;
+            }
+
+            foreach (Element element in pending)
+            {
+                element.SetStyleOverride("transition", null);
+                element.SetStyleOverride("transform", null);
+            }
+        });
     }
 
     private void ClearResourceDragVisuals()
     {
-        ClearResourceHighlight();
+        for (int i = 0; i < _resourceItemRefs.Count; i++)
+        {
+            if (_resourceItemRefs[i].Current is { } element)
+            {
+                element.SetStyleOverride("transform", null);
+                element.SetStyleOverride("transition", null);
+            }
+        }
+
         if (_dragResourceSourceRef?.Current is { } source)
         {
             source.SetStyleOverride("opacity", null);
@@ -608,24 +713,26 @@ public sealed class PerformancePage : Component
             source.SetStyleOverride("box-shadow", null);
             source.SetStyleOverride("z-index", null);
             source.SetStyleOverride("position", null);
-            source.SetStyleOverride("transform", null);
+            source.SetStyleOverride("cursor", null);
         }
 
         _dragResourceSourceRef = null;
         _resourceRects.Clear();
+        _dragResourceLastDelta = 0;
+        _dragResourceSlotStep = 0;
     }
 
-    private static void CommitResourceMove(AppModel model, List<PerformanceResource> resources, int activeIndex, int from, int newIndex)
+    private static List<string>? CommitResourceMove(AppModel model, List<PerformanceResource> resources, int activeIndex, int from, int newIndex)
     {
         if (from < 0 || from >= resources.Count)
         {
-            return;
+            return null;
         }
 
         newIndex = Math.Clamp(newIndex, 0, resources.Count - 1);
         if (newIndex == from)
         {
-            return;
+            return null;
         }
 
         var order = new List<string>(resources.Count);
@@ -640,6 +747,7 @@ public sealed class PerformancePage : Component
         string activeId = resources[Math.Clamp(activeIndex, 0, resources.Count - 1)].Id;
         int nextActive = order.IndexOf(activeId);
         model.SetPerformanceResourceOrder(order, nextActive < 0 ? 0 : nextActive);
+        return order;
     }
 
     private static string ResourceClass(PerformanceResourceKind kind) => kind switch

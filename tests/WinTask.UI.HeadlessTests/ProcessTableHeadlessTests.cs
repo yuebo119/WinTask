@@ -1149,6 +1149,50 @@ public sealed class ProcessTableHeadlessTests
     }
 
     [Test]
+    public async Task PerformancePage_resource_drag_shifts_siblings_and_settles_without_overlap()
+    {
+        AppRuntime runtime = CreateRuntime();
+        await runtime.Sampler.SampleOnceAsync();
+        var settings = ChineseSettings();
+        settings.Startup.DefaultPage = AppPage.Performance;
+        var page = new ShellPage { Runtime = runtime, Settings = settings, AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames(20);
+        AppModel model = page.Model!;
+
+        List<Element> items = host.FindAll(e => HasClass(e, "wt-res-item"));
+        await Assert.That(items.Count).IsGreaterThanOrEqualTo(3);
+        Rect first = items[0].GetBoundingClientRect();
+        Rect second = items[1].GetBoundingClientRect();
+        double x = first.Left + Math.Min(40f, first.Width / 2f);
+        double startY = first.Top + first.Height / 2f;
+        double endY = second.Top + second.Height + 4f;
+        SendPointer(host, RawPointerEventType.Down, x, startY, PointerButtons.Left, PointerButtons.Left);
+        host.RunFrames(4);
+        SendPointer(host, RawPointerEventType.Move, x, startY + 4, PointerButtons.None, PointerButtons.Left);
+        host.RunFrames(4);
+        SendPointer(host, RawPointerEventType.Move, x, endY, PointerButtons.None, PointerButtons.Left);
+        host.RunFrames(30);
+
+        List<Element> shifted = host.FindAll(e => HasClass(e, "wt-res-item"));
+        Rect secondDuringDrag = shifted[1].GetBoundingClientRect();
+        await Assert.That(secondDuringDrag.Top).IsLessThan(second.Top - 20f).Because("sibling card slides up to make room while dragging");
+        await Assert.That(shifted[0].GetBoundingClientRect().Top).IsGreaterThan(first.Top + 20f).Because("dragged card follows the pointer");
+
+        SendPointer(host, RawPointerEventType.Up, x, endY, PointerButtons.Left, PointerButtons.None);
+        host.RunFrames(40);
+        await Assert.That(model.Settings.Performance.ResourceOrder[0]).IsEqualTo("memory");
+        List<Element> settled = host.FindAll(e => HasClass(e, "wt-res-item"));
+        for (int i = 0; i + 1 < settled.Count; i++)
+        {
+            Rect current = settled[i].GetBoundingClientRect();
+            Rect next = settled[i + 1].GetBoundingClientRect();
+            await Assert.That(current.Bottom).IsLessThanOrEqualTo(next.Top + 1f).Because("settle animation finishes without overlapping cards");
+        }
+    }
+
+    [Test]
     public async Task Theme_applies_thin_scrollbars_and_switches_thumb_color_in_dark_mode()
     {
         AppRuntime runtime = CreateRuntime();
