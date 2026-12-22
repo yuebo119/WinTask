@@ -1,7 +1,7 @@
 using System;
 using System.ComponentModel;
 using System.Diagnostics;
-using WinTask.Domain;
+using System.Globalization;
 using WinTask.Windows;
 
 namespace WinTask.Desktop;
@@ -41,20 +41,18 @@ internal static class SubModes
         {
             string? package = ValueAfter(args, "--updater");
             string? target = ValueAfter(args, "--target");
-            if (string.IsNullOrWhiteSpace(package) || string.IsNullOrWhiteSpace(target))
+            string? sha256 = ValueAfter(args, "--sha256");
+            string? waitPidText = ValueAfter(args, "--wait-pid");
+            if (string.IsNullOrWhiteSpace(package) || string.IsNullOrWhiteSpace(target) || string.IsNullOrWhiteSpace(sha256))
             {
                 exitCode = 2;
                 return true;
             }
 
-            if (!UpdateManifestVerifier.VerifyAuthenticode(package))
-            {
-                exitCode = 3;
-                return true;
-            }
-
-            Result<bool> result = UpdateInstaller.Apply(package, target);
-            exitCode = result.IsSuccess ? 0 : 1;
+            int waitPid = int.TryParse(waitPidText, NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsed) && parsed > 0
+                ? parsed
+                : 0;
+            exitCode = UpdaterRunner.Run(package, target, sha256, waitPid);
             return true;
         }
 
@@ -160,7 +158,7 @@ internal static class SubModes
         Console.WriteLine("        WinTask --elevated-helper --pipe <name> --nonce <nonce> --request <id>");
         Console.WriteLine("        WinTask --elevated-helper --ifeo enable|disable");
         Console.WriteLine("        WinTask --launcher --task-manager");
-        Console.WriteLine("        WinTask --updater <package> --target <exe>");
+        Console.WriteLine("        WinTask --updater <package> --target <exe> --sha256 <hash> [--wait-pid <pid>]");
         Console.WriteLine("        WinTask --cli (0.3.0 开放)");
     }
 }

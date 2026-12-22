@@ -4,7 +4,6 @@ using System.IO;
 using System.Net;
 using System.Net.Http;
 using System.Runtime.InteropServices;
-using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Threading;
@@ -114,45 +113,39 @@ public sealed class WindowsSecurityAndUpdateTests
     }
 
     [Test]
-    public async Task Update_manifest_requires_valid_ecdsa_p256_signature_https_and_no_downgrade()
+    public async Task GitHub_release_update_check_validates_versions_assets_and_checksum()
     {
-        using ECDsa key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
-        string pem = key.ExportSubjectPublicKeyInfoPem();
-        var keys = new Dictionary<string, string> { ["stable-2026"] = pem };
-        UpdateManifest manifest = CreateSignedManifest(key, "0.2.0", "https://example.com/WinTask.exe", new string('a', 64), "0.1.0", "stable-2026");
+        byte[] package = Encoding.UTF8.GetBytes("MZ-fake-package");
+        string hash = UpdateVerifier.ComputeSha256Hex(package);
+        string exeUrl = $"{RepoUrl}/releases/download/v0.2.0/WinTask.exe";
+        string sumsUrl = $"{RepoUrl}/releases/download/v0.2.0/SHA256SUMS.txt";
+        string validJson = ReleaseJson("v0.2.0", exeUrl, sumsUrl, package.Length, "sha256:" + hash, body: "Bug fixes\n- faster startup");
 
-        UpdateVerification valid = UpdateManifestVerifier.VerifySignature(manifest, keys);
-        await Assert.That(valid.IsValid).IsTrue();
+        UpdateCheckResult available = await CheckUpdateAsync(validJson, $"{hash}  WinTask.exe\n", package);
+        await Assert.That(available.State).IsEqualTo(UpdateCheckState.UpdateAvailable).Because(available.Message);
+        await Assert.That(available.HasUpdate).IsTrue();
+        await Assert.That(available.NewVersion).IsEqualTo("0.2.0");
+        await Assert.That(available.Release).IsNotNull();
+        await Assert.That(available.Release!.DownloadUrl).IsEqualTo(exeUrl);
+        await Assert.That(available.Release.Sha256).IsEqualTo(hash);
+        await Assert.That(available.Release.SizeBytes).IsEqualTo(package.Length);
+        await Assert.That(available.Release.ReleaseUrl).IsEqualTo(RepoUrl + "/releases/tag/v0.2.0");
+        await Assert.That(available.Release.Notes).Contains("faster startup");
 
-        UpdateManifest tampered = Clone(manifest);
-        tampered.Version = "9.9.9";
-        await Assert.That(UpdateManifestVerifier.VerifySignature(tampered, keys).IsValid).IsFalse();
+        await Assert.That((await CheckUpdateAsync(validJson, $"{hash}  WinTask.exe\n", package, "0.2.0")).State).IsEqualTo(UpdateCheckState.UpToDate);
+        await Assert.That((await CheckUpdateAsync(validJson, $"{hash}  WinTask.exe\n", package, "0.3.0")).State).IsEqualTo(UpdateCheckState.UpToDate);
 
-        UpdateManifest wrongKey = Clone(manifest);
-        wrongKey.KeyId = "other-key";
-        await Assert.That(UpdateManifestVerifier.VerifySignature(wrongKey, keys).IsValid).IsFalse();
+        string prereleaseJson = ReleaseJson("v0.2.0", exeUrl, sumsUrl, package.Length, "sha256:" + hash, prerelease: true);
+        await Assert.That((await CheckUpdateAsync(prereleaseJson, $"{hash}  WinTask.exe\n", package)).State).IsEqualTo(UpdateCheckState.UpToDate);
 
-        await Assert.That(UpdateManifestVerifier.VerifySignature(manifest, keys, new HashSet<string> { "stable-2026" }).IsValid).IsFalse();
+        string badUrlJson = ReleaseJson("v0.2.0", "https://example.com/WinTask.exe", sumsUrl, package.Length, "sha256:" + hash);
+        await Assert.That((await CheckUpdateAsync(badUrlJson, $"{hash}  WinTask.exe\n", package)).State).IsEqualTo(UpdateCheckState.Failed);
 
-        UpdateManifest http = CreateSignedManifest(key, "0.2.0", "http://example.com/WinTask.exe", new string('a', 64), "0.1.0", "stable-2026");
-        await Assert.That(UpdateManifestVerifier.VerifySignature(http, keys).IsValid).IsFalse();
+        string badDigestJson = ReleaseJson("v0.2.0", exeUrl, sumsUrl, package.Length, "sha256:" + new string('0', 64));
+        await Assert.That((await CheckUpdateAsync(badDigestJson, $"{hash}  WinTask.exe\n", package)).State).IsEqualTo(UpdateCheckState.Failed);
 
-        UpdateManifest badHash = CreateSignedManifest(key, "0.2.0", "https://example.com/WinTask.exe", "not-a-hash", "0.1.0", "stable-2026");
-        await Assert.That(UpdateManifestVerifier.VerifySignature(badHash, keys).IsValid).IsFalse();
-
-        UpdateManifest badSchema = CreateSignedManifest(key, "0.2.0", "https://example.com/WinTask.exe", new string('a', 64), "0.1.0", "stable-2026");
-        badSchema.SchemaVersion = 2;
-        await Assert.That(UpdateManifestVerifier.VerifySignature(badSchema, keys).IsValid).IsFalse();
-
-        await Assert.That(UpdateManifestVerifier.IsAllowedUpgrade("0.1.0", "0.2.0", "0.1.0")).IsTrue();
-        await Assert.That(UpdateManifestVerifier.IsAllowedUpgrade("0.1.0", "0.2.0", "0.2.0")).IsFalse();
-        await Assert.That(UpdateManifestVerifier.IsAllowedUpgrade("0.2.0", "0.2.0", "0.1.0")).IsFalse();
-        await Assert.That(UpdateManifestVerifier.IsAllowedUpgrade("0.2.0", "0.1.0", "0.1.0")).IsFalse();
-        await Assert.That(UpdateManifestVerifier.IsAllowedUpgrade("0.2.0", "v0.3.0-beta.1", "0.1.0")).IsTrue();
-        await Assert.That(UpdateManifestVerifier.IsAllowedUpgrade("bad", "0.3.0", null)).IsFalse();
-
-        byte[] payload = Encoding.UTF8.GetBytes(UpdateManifestVerifier.CanonicalPayload(manifest));
-        await Assert.That(UpdateManifestVerifier.ComputeSha256Hex(payload)).Length().IsEqualTo(64);
+        string badChecksumsJson = ReleaseJson("v0.2.0", exeUrl, sumsUrl, package.Length, "sha256:" + hash);
+        await Assert.That((await CheckUpdateAsync(badChecksumsJson, "not-a-checksum", package)).State).IsEqualTo(UpdateCheckState.Failed);
     }
 
     [Test]
@@ -166,11 +159,11 @@ public sealed class WindowsSecurityAndUpdateTests
             string next = Path.Combine(directory, "next.exe");
             await File.WriteAllTextAsync(current, "old-version");
             await File.WriteAllTextAsync(next, "new-version");
-            string hash = UpdateManifestVerifier.ComputeSha256Hex(next);
+            string hash = UpdateVerifier.ComputeSha256Hex(next);
 
-            await Assert.That(UpdateManifestVerifier.VerifyFileHash(next, hash)).IsTrue();
-            await Assert.That(UpdateManifestVerifier.VerifyFileHash(next, new string('0', 64))).IsFalse();
-            await Assert.That(UpdateManifestVerifier.VerifyFileHash(next, null)).IsFalse();
+            await Assert.That(UpdateVerifier.VerifyFileHash(next, hash)).IsTrue();
+            await Assert.That(UpdateVerifier.VerifyFileHash(next, new string('0', 64))).IsFalse();
+            await Assert.That(UpdateVerifier.VerifyFileHash(next, null)).IsFalse();
 
             Result<bool> applied = UpdateInstaller.Apply(next, current);
             await Assert.That(applied.IsSuccess).IsTrue();
@@ -182,6 +175,18 @@ public sealed class WindowsSecurityAndUpdateTests
             await Assert.That(rolledBack.IsSuccess).IsTrue();
             await Assert.That(await File.ReadAllTextAsync(current)).IsEqualTo("old-version");
             await Assert.That(UpdateInstaller.Rollback(current).IsSuccess).IsFalse();
+
+            byte[] package = await File.ReadAllBytesAsync(typeof(WindowsUpdateCoordinator).Assembly.Location);
+            string packageHash = UpdateVerifier.ComputeSha256Hex(package);
+            string current2 = Path.Combine(directory, "WinTask2.exe");
+            string next2 = Path.Combine(directory, "next2.exe");
+            await File.WriteAllTextAsync(current2, "old-version");
+            await File.WriteAllBytesAsync(next2, package);
+            await Assert.That(UpdaterRunner.Apply(next2, current2, new string('0', 64), 0, launchTarget: false)).IsEqualTo(4);
+            await Assert.That(UpdaterRunner.Apply(next2, current2, packageHash, 0, launchTarget: false)).IsEqualTo(0);
+            await Assert.That(UpdateVerifier.VerifyFileHash(current2, packageHash)).IsTrue();
+            await Assert.That(File.Exists(current2 + ".old")).IsTrue();
+            await Assert.That(File.Exists(next2)).IsFalse();
         }
         finally
         {
@@ -190,37 +195,83 @@ public sealed class WindowsSecurityAndUpdateTests
     }
 
     [Test]
-    public async Task Update_service_rejects_non_https_and_tampered_hash_without_authenticode_faking()
+    public async Task GitHub_release_update_download_verifies_hash_and_rejects_tampering()
     {
-        using ECDsa key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
-        var keys = new Dictionary<string, string> { ["k1"] = key.ExportSubjectPublicKeyInfoPem() };
-        var service = new UpdateService();
+        byte[] package = await File.ReadAllBytesAsync(typeof(WindowsUpdateCoordinator).Assembly.Location);
+        string hash = UpdateVerifier.ComputeSha256Hex(package);
+        string exeUrl = $"{RepoUrl}/releases/download/v0.2.0/WinTask.exe";
+        string sumsUrl = $"{RepoUrl}/releases/download/v0.2.0/SHA256SUMS.txt";
+        string apiJson = ReleaseJson("v0.2.0", exeUrl, sumsUrl, package.Length, "sha256:" + hash);
+        string updateDir = Path.Combine(Path.GetTempPath(), "WinTaskUpdateTest-" + Guid.NewGuid().ToString("N"));
+        string updateDir2 = Path.Combine(Path.GetTempPath(), "WinTaskUpdateTest-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            using var handler = new GitHubStubHandler(apiJson, $"{hash}  WinTask.exe\n", package);
+            using var client = new HttpClient(handler);
+            var coordinator = new WindowsUpdateCoordinator(RepoUrl, client, updateDir);
+            UpdateCheckResult check = await coordinator.CheckForUpdatesAsync("0.1.0");
+            await Assert.That(check.HasUpdate).IsTrue();
+            int lastProgress = -1;
+            var progress = new InlineProgress(value => lastProgress = value);
+            Result<PreparedUpdate> prepared = await coordinator.DownloadUpdateAsync(check.Release!, progress);
+            await Assert.That(prepared.IsSuccess).IsTrue().Because(prepared.Error?.Message ?? "download failed");
+            await Assert.That(File.Exists(prepared.Value.PackagePath)).IsTrue();
+            await Assert.That(UpdateVerifier.VerifyFileHash(prepared.Value.PackagePath, hash)).IsTrue();
+            await Assert.That(prepared.Value.IsSigned).IsFalse();
+            await Assert.That(lastProgress).IsEqualTo(100);
 
-        Result<VerifiedUpdate> insecure = await service.CheckAsync(new Uri("http://example.com/manifest.json"), "0.1.0", keys);
-        await Assert.That(insecure.IsSuccess).IsFalse();
-        await Assert.That(insecure.Error!.Code).IsEqualTo(WinTaskErrorCodes.InvalidArgument);
+            string wrongHash = new('0', 64);
+            string badApi = ReleaseJson("v0.2.0", exeUrl, sumsUrl, package.Length, "sha256:" + wrongHash);
+            using var badHandler = new GitHubStubHandler(badApi, $"{wrongHash}  WinTask.exe\n", package);
+            using var badClient = new HttpClient(badHandler);
+            var badCoordinator = new WindowsUpdateCoordinator(RepoUrl, badClient, updateDir2);
+            UpdateCheckResult badCheck = await badCoordinator.CheckForUpdatesAsync("0.1.0");
+            await Assert.That(badCheck.HasUpdate).IsTrue();
+            Result<PreparedUpdate> tampered = await badCoordinator.DownloadUpdateAsync(badCheck.Release!);
+            await Assert.That(tampered.IsSuccess).IsFalse();
+            await Assert.That(tampered.Error!.Stage).IsEqualTo("update-hash");
+            await Assert.That(File.Exists(Path.Combine(updateDir2, "v0.2.0", "WinTask.exe"))).IsFalse();
 
-        byte[] package = Encoding.UTF8.GetBytes("package-binary");
-        UpdateManifest manifest = CreateSignedManifest(key, "0.2.0", "https://example.com/WinTask.exe", UpdateManifestVerifier.ComputeSha256Hex(package), "0.1.0", "k1");
-        byte[] manifestBytes = JsonSerializer.SerializeToUtf8Bytes(manifest, UpdateJsonContext.Default.UpdateManifest);
-        using var handler = new StubHandler(manifestBytes, package);
-        using var client = new HttpClient(handler);
-        var online = new UpdateService(client);
+            Result<PreparedUpdate> invalid = await coordinator.DownloadUpdateAsync(check.Release! with { DownloadUrl = "https://example.com/WinTask.exe" });
+            await Assert.That(invalid.IsSuccess).IsFalse();
+            await Assert.That(invalid.Error!.Code).IsEqualTo(WinTaskErrorCodes.InvalidArgument);
+        }
+        finally
+        {
+            if (Directory.Exists(updateDir)) Directory.Delete(updateDir, recursive: true);
+            if (Directory.Exists(updateDir2)) Directory.Delete(updateDir2, recursive: true);
+        }
+    }
 
-        // Matching hash still must pass the Authenticode check; the unsigned test package is rejected.
-        Result<VerifiedUpdate> unsigned = await online.CheckAsync(new Uri("https://example.com/manifest.json"), "0.1.0", keys);
-        await Assert.That(unsigned.IsSuccess).IsFalse();
-        await Assert.That(unsigned.Error!.Stage).IsEqualTo("update-signature");
+    [Test]
+    public async Task Update_verifier_parses_versions_checksums_and_repository_urls()
+    {
+        await Assert.That(UpdateVerifier.TryParseStableVersion("0.1.0", out Version? parsedVersion)).IsTrue();
+        await Assert.That(parsedVersion).IsEqualTo(new Version(0, 1, 0));
+        await Assert.That(UpdateVerifier.TryParseStableVersion("v0.2.0+abc", out _)).IsTrue();
+        await Assert.That(UpdateVerifier.TryParseStableVersion("0.2.0-beta.1", out _)).IsFalse();
+        await Assert.That(UpdateVerifier.TryParseStableVersion("bad", out _)).IsFalse();
+        await Assert.That(UpdateVerifier.IsAllowedUpgrade("0.1.0", "0.2.0")).IsTrue();
+        await Assert.That(UpdateVerifier.IsAllowedUpgrade("0.2.0", "0.2.0")).IsFalse();
+        await Assert.That(UpdateVerifier.IsAllowedUpgrade("0.2.0", "0.1.0")).IsFalse();
+        await Assert.That(UpdateVerifier.IsAllowedUpgrade("bad", "0.2.0")).IsFalse();
 
-        // A tampered package fails at the SHA-256 step.
-        UpdateManifest hashMismatch = CreateSignedManifest(key, "0.2.0", "https://example.com/WinTask.exe", new string('b', 64), "0.1.0", "k1");
-        byte[] wrongHashManifest = JsonSerializer.SerializeToUtf8Bytes(hashMismatch, UpdateJsonContext.Default.UpdateManifest);
-        using var handler2 = new StubHandler(wrongHashManifest, package);
-        using var client2 = new HttpClient(handler2);
-        var online2 = new UpdateService(client2);
-        Result<VerifiedUpdate> hashFail = await online2.CheckAsync(new Uri("https://example.com/manifest.json"), "0.1.0", keys);
-        await Assert.That(hashFail.IsSuccess).IsFalse();
-        await Assert.That(hashFail.Error!.Stage).IsEqualTo("update-hash");
+        string hash = new('a', 64);
+        await Assert.That(WindowsUpdateCoordinator.TryParseSha256Sums($"{hash}  WinTask.exe\n", "WinTask.exe", out string parsedHash)).IsTrue();
+        await Assert.That(parsedHash).IsEqualTo(hash);
+        await Assert.That(WindowsUpdateCoordinator.TryParseSha256Sums($"{hash} *WinTask.exe\r\n", "WinTask.exe", out _)).IsTrue();
+        await Assert.That(WindowsUpdateCoordinator.TryParseSha256Sums($"{hash}  WinTask.exe\n{hash}  WinTask.exe\n", "WinTask.exe", out _)).IsFalse();
+        await Assert.That(WindowsUpdateCoordinator.TryParseSha256Sums($"{hash}  other.exe\n", "WinTask.exe", out _)).IsFalse();
+        await Assert.That(WindowsUpdateCoordinator.TryParseSha256Sums("bad", "WinTask.exe", out _)).IsFalse();
+
+        await Assert.That(WindowsUpdateCoordinator.TryParseRepositoryUrl(RepoUrl, out string owner, out string repo)).IsTrue();
+        await Assert.That(owner).IsEqualTo("yuebo119");
+        await Assert.That(repo).IsEqualTo("WinTask");
+        await Assert.That(WindowsUpdateCoordinator.TryParseRepositoryUrl("https://github.com/yuebo119/WinTask.git/", out _, out _)).IsTrue();
+        await Assert.That(WindowsUpdateCoordinator.TryParseRepositoryUrl("http://github.com/yuebo119/WinTask", out _, out _)).IsFalse();
+        await Assert.That(WindowsUpdateCoordinator.TryParseRepositoryUrl("https://example.com/yuebo119/WinTask", out _, out _)).IsFalse();
+        await Assert.That(WindowsUpdateCoordinator.TryParseRepositoryUrl("https://github.com/yuebo119/WinTask/extra", out _, out _)).IsFalse();
+        await Assert.That(WindowsUpdateCoordinator.TryParseRepositoryUrl("https://github.com/yuebo119/WinTask?x=1", out _, out _)).IsFalse();
     }
 
     [Test]
@@ -296,49 +347,6 @@ public sealed class WindowsSecurityAndUpdateTests
         }
 
         await Assert.That(captured).IsTrue().Because($"ETW captured no traffic within 5 s (pid={self}, totalBps={totalBytesPerSecond})");
-    }
-
-    [Test]
-    public async Task Update_channel_config_parses_embedded_json_and_fails_closed()
-    {
-        using ECDsa key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
-        string pem = key.ExportSubjectPublicKeyInfoPem();
-        var file = new UpdateChannelFile
-        {
-            ManifestUrl = "https://updates.example.com/wintask/update-manifest.json",
-            KeyId = "stable-2026",
-            PublicKeyPem = pem,
-            RevokedKeyIds = ["old-key"],
-        };
-        byte[] json = JsonSerializer.SerializeToUtf8Bytes(file, UpdateChannelJsonContext.Default.UpdateChannelFile);
-        UpdateChannelSettings parsed = UpdateChannelConfig.Parse(json);
-        await Assert.That(parsed.ManifestUri).IsEqualTo(new Uri("https://updates.example.com/wintask/update-manifest.json"));
-        await Assert.That(parsed.PublicKeys.TryGetValue("stable-2026", out string? configuredPem)).IsTrue();
-        await Assert.That(configuredPem).IsEqualTo(pem);
-        await Assert.That(parsed.RevokedKeyIds.Contains("old-key")).IsTrue();
-
-        var insecure = new UpdateChannelFile
-        {
-            ManifestUrl = "http://updates.example.com/manifest.json",
-            KeyId = "k",
-            PublicKeyPem = pem,
-        };
-        UpdateChannelSettings insecureParsed = UpdateChannelConfig.Parse(JsonSerializer.SerializeToUtf8Bytes(insecure, UpdateChannelJsonContext.Default.UpdateChannelFile));
-        await Assert.That(insecureParsed.ManifestUri).IsNull();
-        await Assert.That(insecureParsed.PublicKeys.Count).IsEqualTo(0);
-
-        var missingKey = new UpdateChannelFile
-        {
-            ManifestUrl = "https://updates.example.com/manifest.json",
-            KeyId = "k",
-        };
-        await Assert.That(UpdateChannelConfig.Parse(JsonSerializer.SerializeToUtf8Bytes(missingKey, UpdateChannelJsonContext.Default.UpdateChannelFile)).PublicKeys.Count).IsEqualTo(0);
-        await Assert.That(UpdateChannelConfig.Parse("not json"u8.ToArray()).PublicKeys.Count).IsEqualTo(0);
-
-        var coordinator = new WindowsUpdateCoordinator();
-        UpdateCheckResult result = await coordinator.CheckForUpdatesAsync("0.1.0");
-        await Assert.That(result.HasUpdate).IsFalse();
-        await Assert.That(result.Message).Contains("未配置");
     }
 
     [Test]
@@ -484,47 +492,65 @@ public sealed class WindowsSecurityAndUpdateTests
         await Assert.That(hiddenAfterLeave).IsTrue();
     }
 
-    private static UpdateManifest CreateSignedManifest(ECDsa key, string version, string url, string sha256, string minVersion, string keyId)
+    private const string RepoUrl = "https://github.com/yuebo119/WinTask";
+    private const string ApiUrl = "https://api.github.com/repos/yuebo119/WinTask/releases/latest";
+
+    private static string ReleaseJson(string tag, string exeUrl, string sumsUrl, long size, string? digest = null, bool prerelease = false, bool draft = false, string body = "Bug fixes")
     {
-        var manifest = new UpdateManifest
-        {
-            SchemaVersion = 1,
-            Version = version,
-            Url = url,
-            Sha256 = sha256,
-            MinVersion = minVersion,
-            SignedAt = "2026-12-21T00:00:00Z",
-            KeyId = keyId,
-        };
-        byte[] payload = Encoding.UTF8.GetBytes(UpdateManifestVerifier.CanonicalPayload(manifest));
-        byte[] signature = key.SignData(payload, HashAlgorithmName.SHA256, DSASignatureFormat.Rfc3279DerSequence);
-        manifest.Signature = Convert.ToBase64String(signature);
-        return manifest;
+        string digestJson = digest is null ? "null" : JsonSerializer.Serialize(digest);
+        string bodyJson = JsonSerializer.Serialize(body);
+        return $$"""
+            {
+              "tag_name": "{{tag}}",
+              "html_url": "{{RepoUrl}}/releases/tag/{{tag}}",
+              "body": {{bodyJson}},
+              "draft": {{(draft ? "true" : "false")}},
+              "prerelease": {{(prerelease ? "true" : "false")}},
+              "assets": [
+                { "name": "WinTask.exe", "browser_download_url": "{{exeUrl}}", "size": {{size}}, "digest": {{digestJson}} },
+                { "name": "SHA256SUMS.txt", "browser_download_url": "{{sumsUrl}}", "size": 64 }
+              ]
+            }
+            """;
     }
 
-    private static UpdateManifest Clone(UpdateManifest manifest) => new()
+    private static async Task<UpdateCheckResult> CheckUpdateAsync(string apiJson, string checksumsText, byte[] package, string currentVersion = "0.1.0")
     {
-        SchemaVersion = manifest.SchemaVersion,
-        Version = manifest.Version,
-        Url = manifest.Url,
-        Sha256 = manifest.Sha256,
-        MinVersion = manifest.MinVersion,
-        SignedAt = manifest.SignedAt,
-        KeyId = manifest.KeyId,
-        Signature = manifest.Signature,
-    };
+        using var handler = new GitHubStubHandler(apiJson, checksumsText, package);
+        using var client = new HttpClient(handler);
+        var coordinator = new WindowsUpdateCoordinator(RepoUrl, client, Path.Combine(Path.GetTempPath(), "WinTaskUpdateTest-" + Guid.NewGuid().ToString("N")));
+        return await coordinator.CheckForUpdatesAsync(currentVersion);
+    }
 
-    private sealed class StubHandler(byte[] manifest, byte[] package) : HttpMessageHandler
+    private sealed class InlineProgress(Action<int> report) : IProgress<int>
+    {
+        public void Report(int value) => report(value);
+    }
+
+    private sealed class GitHubStubHandler(string apiJson, string checksumsText, byte[] package) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            string path = request.RequestUri?.AbsolutePath ?? string.Empty;
-            if (path.EndsWith("manifest.json", StringComparison.OrdinalIgnoreCase))
+            Uri uri = request.RequestUri!;
+            if (uri.AbsoluteUri == ApiUrl)
             {
-                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(manifest) });
+                return Task.FromResult(OkText(apiJson));
             }
 
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(package) });
+            if (uri.AbsolutePath.EndsWith("/SHA256SUMS.txt", StringComparison.Ordinal))
+            {
+                return Task.FromResult(OkText(checksumsText));
+            }
+
+            if (uri.AbsolutePath.EndsWith("/WinTask.exe", StringComparison.Ordinal))
+            {
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(package) });
+            }
+
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
         }
+
+        private static HttpResponseMessage OkText(string text) =>
+            new(HttpStatusCode.OK) { Content = new StringContent(text, Encoding.UTF8, "text/plain") };
     }
 }

@@ -1,10 +1,10 @@
 # 发版工作流：推送 v* tag 或 workflow_dispatch 指定已有 tag 触发。
 # 流程：复用 ci.yml 全量验证 → production 环境审批（required reviewer = yuebo119）
-#      → NativeAOT/NSIS/便携包构建 → SHA-256 校验 → 创建 GitHub Release。
-# 可选配置（未配置时对应步骤自动跳过，产物未签名且不注入更新通道）：
+#      → NativeAOT 单文件构建 → SHA-256 校验 → 创建 GitHub Release。
+# Release 顶层仅发布 WinTask.exe 与 SHA256SUMS.txt；SBOM 作为 CI 构建产物归档。
+# 可选配置（未配置时产物保持未签名）：
 #   - production environment secrets：WINTASK_SIGNING_CERT_BASE64 / WINTASK_SIGNING_CERT_PASSWORD
 #   - repository variable：WINTASK_TIMESTAMP_SERVER
-#   - production environment secret：WINTASK_UPDATE_CHANNEL_CONFIG_JSON
 name: Release
 
 on:
@@ -91,20 +91,6 @@ jobs:
           "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           Write-Host "发布版本：$version"
 
-      - name: Install NSIS
-        id: nsis
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $candidates = @('C:\Program Files (x86)\NSIS\makensis.exe', 'C:\Program Files\NSIS\makensis.exe')
-          $nsis = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
-          if (-not $nsis) {
-            choco install nsis -y --no-progress
-            $nsis = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
-          }
-          if (-not $nsis) { throw 'makensis.exe 安装失败' }
-          "nsis=$nsis" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
-
       - name: Import optional signing certificate
         id: sign
         shell: pwsh
@@ -128,21 +114,10 @@ jobs:
           }
           "thumbprint=$($cert.Thumbprint)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
 
-      - name: Write optional update channel config
-        shell: pwsh
-        env:
-          UPDATE_CONFIG: ${{ secrets.WINTASK_UPDATE_CHANNEL_CONFIG_JSON }}
-        run: |
-          $ErrorActionPreference = 'Stop'
-          if ([string]::IsNullOrWhiteSpace($env:UPDATE_CONFIG)) { exit 0 }
-          New-Item -ItemType Directory -Path artifacts -Force | Out-Null
-          [IO.File]::WriteAllText((Join-Path (Get-Location) 'artifacts/update-channel.json'), $env:UPDATE_CONFIG, (New-Object Text.UTF8Encoding($false)))
-
       - name: Build and package release
         shell: pwsh
         env:
           VERSION: ${{ steps.ver.outputs.version }}
-          NSIS: ${{ steps.nsis.outputs.nsis }}
           SIGNING_THUMBPRINT: ${{ steps.sign.outputs.thumbprint }}
           TIMESTAMP_SERVER: ${{ vars.WINTASK_TIMESTAMP_SERVER }}
         run: |
@@ -150,12 +125,10 @@ jobs:
           $params = @{
             Version = $env:VERSION
             Publish = $true
-            NsisPath = $env:NSIS
             OutDir = 'artifacts/release'
           }
           if (-not [string]::IsNullOrWhiteSpace($env:SIGNING_THUMBPRINT)) { $params.SigningCertThumbprint = $env:SIGNING_THUMBPRINT }
           if (-not [string]::IsNullOrWhiteSpace($env:TIMESTAMP_SERVER)) { $params.TimestampServer = $env:TIMESTAMP_SERVER }
-          if (Test-Path 'artifacts/update-channel.json') { $params.UpdateChannelConfig = 'artifacts/update-channel.json' }
           & ./scripts/release.ps1 @params
 
       - name: Verify release artifacts
@@ -165,37 +138,31 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $files = @(
-            "artifacts/release/WinTask-$env:VERSION-setup.exe",
-            "artifacts/release/wintask-$env:VERSION-win-x64-portable.zip",
+            "artifacts/release/WinTask.exe",
             "artifacts/release/SHA256SUMS.txt",
-            "artifacts/release/wintask-$env:VERSION-win-x64/WinTask.exe",
-            "artifacts/release/wintask-$env:VERSION-win-x64/RELEASE-NOTES.md",
-            "artifacts/release/wintask-$env:VERSION-win-x64/THIRD-PARTY-NOTICES.md",
             "artifacts/release/sbom/wintask-$env:VERSION-sbom.cdx.json"
           )
           foreach ($f in $files) { if (-not (Test-Path $f)) { throw "缺少发布产物：$f" } }
           $unexpected = @(
-            "artifacts/release/wintask-$env:VERSION-sbom.cdx.json",
+            "artifacts/release/WinTask-$env:VERSION-setup.exe",
+            "artifacts/release/wintask-$env:VERSION-win-x64-portable.zip",
             "artifacts/release/THIRD-PARTY-NOTICES.md",
-            "artifacts/release/RELEASE-NOTES-$env:VERSION.md"
+            "artifacts/release/RELEASE-NOTES-$env:VERSION.md",
+            "artifacts/release/wintask-$env:VERSION-sbom.cdx.json"
           )
           foreach ($f in $unexpected) { if (Test-Path $f) { throw "不应发布的顶层产物：$f" } }
-          $zipPath = Join-Path (Get-Location) "artifacts/release/wintask-$env:VERSION-win-x64-portable.zip"
-          Add-Type -AssemblyName System.IO.Compression.FileSystem
-          $archive = [IO.Compression.ZipFile]::OpenRead($zipPath)
-          try { $entryNames = @($archive.Entries | ForEach-Object { $_.FullName }) } finally { $archive.Dispose() }
-          foreach ($required in @('WinTask.exe', 'README.md', 'LICENSE', 'CHANGELOG.md', 'RELEASE-NOTES.md', 'THIRD-PARTY-NOTICES.md')) {
-            if ($entryNames -notcontains $required) { throw "便携包缺少：$required" }
+          $productVersion = (Get-Item 'artifacts/release/WinTask.exe').VersionInfo.ProductVersion
+          if ([string]::IsNullOrWhiteSpace($productVersion) -or -not $productVersion.StartsWith($env:VERSION, [StringComparison]::Ordinal)) {
+            throw "WinTask.exe 版本资源与发布版本不一致：$productVersion"
           }
-          if ($entryNames | Where-Object { $_ -like '*sbom*' }) { throw '便携包不应包含 SBOM' }
           Push-Location 'artifacts/release'
           try {
-            foreach ($line in Get-Content 'SHA256SUMS.txt') {
-              if ($line -match '^([0-9a-fA-F]{64})  (.+)$') {
-                $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $Matches[2]).Hash.ToLowerInvariant()
-                if ($actual -ne $Matches[1].ToLowerInvariant()) { throw "校验和不匹配：$($Matches[2])" }
-              }
-            }
+            $checksumLines = @(Get-Content 'SHA256SUMS.txt' | Where-Object { $_ -match '^[0-9a-fA-F]{64}  ' })
+            if ($checksumLines.Count -ne 1) { throw 'SHA256SUMS.txt 必须只包含 WinTask.exe 的校验和' }
+            if ($checksumLines[0] -notmatch '^([0-9a-fA-F]{64})  WinTask\.exe$') { throw 'SHA256SUMS.txt 必须只包含 WinTask.exe 的校验和' }
+            $expectedHash = $Matches[1].ToLowerInvariant()
+            $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath 'WinTask.exe').Hash.ToLowerInvariant()
+            if ($actual -ne $expectedHash) { throw '校验和不匹配：WinTask.exe' }
           } finally {
             Pop-Location
           }
@@ -205,8 +172,7 @@ jobs:
         with:
           name: release-${{ steps.ver.outputs.version }}
           path: |
-            artifacts/release/WinTask-${{ steps.ver.outputs.version }}-setup.exe
-            artifacts/release/wintask-${{ steps.ver.outputs.version }}-win-x64-portable.zip
+            artifacts/release/WinTask.exe
             artifacts/release/sbom/wintask-${{ steps.ver.outputs.version }}-sbom.cdx.json
             artifacts/release/SHA256SUMS.txt
           if-no-files-found: error
@@ -221,8 +187,7 @@ jobs:
           body_path: docs/release-notes-${{ steps.ver.outputs.version }}.md
           prerelease: ${{ contains(steps.ver.outputs.version, '-') }}
           files: |
-            artifacts/release/WinTask-${{ steps.ver.outputs.version }}-setup.exe
-            artifacts/release/wintask-${{ steps.ver.outputs.version }}-win-x64-portable.zip
+            artifacts/release/WinTask.exe
             artifacts/release/SHA256SUMS.txt
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

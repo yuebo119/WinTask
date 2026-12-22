@@ -230,7 +230,46 @@ public sealed class ProcessTableHeadlessTests
     private static bool HasClass(Element element, string name) =>
         (element.GetAttribute("class") ?? string.Empty).Contains(name, StringComparison.Ordinal);
 
-    private static AppRuntime CreateRuntime(IProcessIconSource? icons = null)
+    private sealed class FakeUpdateCoordinator : IUpdateCoordinator
+    {
+        public UpdateCheckResult CheckResult { get; set; } = new(UpdateCheckState.UpToDate, "已是最新版本（当前 0.1.0）");
+
+        public Result<PreparedUpdate> DownloadResult { get; set; } = Result<PreparedUpdate>.Failure(WinTaskErrorCodes.InvalidState, "no download");
+
+        public bool LaunchResult { get; set; } = true;
+
+        public int CheckCalls { get; private set; }
+
+        public int DownloadCalls { get; private set; }
+
+        public int LaunchCalls { get; private set; }
+
+        public UpdateRelease? LastRelease { get; private set; }
+
+        public ValueTask<UpdateCheckResult> CheckForUpdatesAsync(string currentVersion, CancellationToken cancellationToken = default)
+        {
+            CheckCalls++;
+            return ValueTask.FromResult(CheckResult);
+        }
+
+        public ValueTask<Result<PreparedUpdate>> DownloadUpdateAsync(UpdateRelease release, IProgress<int>? progress = null, CancellationToken cancellationToken = default)
+        {
+            DownloadCalls++;
+            LastRelease = release;
+            progress?.Report(50);
+            return ValueTask.FromResult(DownloadResult);
+        }
+
+        public ValueTask<Result<bool>> LaunchUpdaterAsync(PreparedUpdate update, CancellationToken cancellationToken = default)
+        {
+            LaunchCalls++;
+            return ValueTask.FromResult(LaunchResult
+                ? Result<bool>.Success(true)
+                : Result<bool>.Failure(WinTaskErrorCodes.SourceFailed, "launch failed"));
+        }
+    }
+
+    private static AppRuntime CreateRuntime(IProcessIconSource? icons = null, IUpdateCoordinator? updates = null)
     {
         var store = new SnapshotStore();
         var processSource = new SimpleProcessSource();
@@ -252,6 +291,7 @@ public sealed class ProcessTableHeadlessTests
             Actions = actions,
             Privilege = new SimplePrivilegeBroker(),
             Meters = new PerformanceMeters(),
+            Updates = updates,
             SelfPid = 999_999,
             IsElevated = false,
         };
@@ -395,13 +435,21 @@ public sealed class ProcessTableHeadlessTests
         string about = host.Root.RootElement.TextContent;
         foreach (string expected in new[]
         {
-            "WinTask", "0.1.0", "正式版", "检查更新", "复制脱敏诊断信息", "退出 WinTask",
+            "WinTask", "0.1.0", "正式版", "版本与更新", "未检查", "检查更新", "查看发行版",
+            "复制脱敏诊断信息", "退出 WinTask",
             "GitHub 仓库", "github.com/yuebo119/WinTask", "QQ 交流群", "861701503",
-            "许可证", "查看许可证", "第三方组件", "查看许可声明", "日志", "打开日志文件夹",
+            "许可证与版权声明", "版权", "查看许可证", "第三方组件与许可", "查看许可声明",
+            "隐私与安全声明", "日志", "打开日志文件夹",
         })
         {
             await Assert.That(about).Contains(expected).WithComparison(StringComparison.Ordinal);
         }
+
+        Element repoAnchor = await Assert.That(host.FindAll(e => HasClass(e, "wt-about-anchor"))).HasSingleItem();
+        await Assert.That(repoAnchor.GetAttribute("aria-label")).IsEqualTo("打开 GitHub 仓库");
+        await Assert.That(repoAnchor.GetAttribute("role")).IsEqualTo("button");
+        await Assert.That(repoAnchor.GetAttribute("title")).IsEqualTo("https://github.com/yuebo119/WinTask");
+        await Assert.That(repoAnchor.TextContent).IsEqualTo("github.com/yuebo119/WinTask");
 
         string license = LegalDocuments.Get(LegalDocumentKind.License);
         await Assert.That(license).Contains("MIT License").WithComparison(StringComparison.Ordinal);
@@ -445,6 +493,74 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(englishAbout).Contains("0.1.0Release").WithComparison(StringComparison.Ordinal);
         await Assert.That(englishAbout).Contains("View license").WithComparison(StringComparison.Ordinal);
         await Assert.That(englishAbout).Contains("View third-party notices").WithComparison(StringComparison.Ordinal);
+        await Assert.That(englishAbout).Contains("Version & updates").WithComparison(StringComparison.Ordinal);
+        await Assert.That(englishAbout).Contains("License and copyright").WithComparison(StringComparison.Ordinal);
+    }
+
+    [Test]
+    public async Task About_page_update_flow_checks_downloads_and_restarts()
+    {
+        const string releaseUrl = "https://github.com/yuebo119/WinTask/releases/tag/v0.2.0";
+        var fake = new FakeUpdateCoordinator
+        {
+            CheckResult = new UpdateCheckResult(UpdateCheckState.UpToDate, "已是最新版本（当前 0.1.0）"),
+        };
+        AppRuntime runtime = CreateRuntime(updates: fake);
+        await runtime.Sampler.SampleOnceAsync();
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames();
+        AppModel model = page.Model!;
+        bool exited = false;
+        model.RequestExit = () => exited = true;
+        model.OpenSettings("about");
+        host.RunFrames();
+
+        await model.CheckForUpdatesAsync();
+        host.RunFrames();
+        await Assert.That(fake.CheckCalls).IsEqualTo(1);
+        await Assert.That(model.Ui.Peek().UpdatePhase).IsEqualTo(UpdateUiPhase.UpToDate);
+        await Assert.That(host.Root.RootElement.TextContent).Contains("已是最新版本（当前 0.1.0）").WithComparison(StringComparison.Ordinal);
+
+        fake.CheckResult = new UpdateCheckResult(
+            UpdateCheckState.UpdateAvailable,
+            "发现新版本 v0.2.0",
+            "0.2.0",
+            new UpdateRelease(
+                "0.2.0",
+                "v0.2.0",
+                releaseUrl,
+                "https://github.com/yuebo119/WinTask/releases/download/v0.2.0/WinTask.exe",
+                new string('a', 64),
+                17_800_000,
+                "Bug fixes\n- faster startup"));
+        await model.CheckForUpdatesAsync();
+        host.RunFrames();
+        await Assert.That(fake.CheckCalls).IsEqualTo(2);
+        await Assert.That(model.Ui.Peek().UpdatePhase).IsEqualTo(UpdateUiPhase.Available);
+        await Assert.That(model.Ui.Peek().UpdateVersion).IsEqualTo("0.2.0");
+        await Assert.That(model.Ui.Peek().UpdateReleaseUrl).IsEqualTo(releaseUrl);
+        string available = host.Root.RootElement.TextContent;
+        await Assert.That(available).Contains("发现新版本 v0.2.0").WithComparison(StringComparison.Ordinal);
+        await Assert.That(available).Contains("下载并更新").WithComparison(StringComparison.Ordinal);
+        await Assert.That(available).Contains("faster startup").WithComparison(StringComparison.Ordinal);
+
+        fake.DownloadResult = Result<PreparedUpdate>.Success(new PreparedUpdate("0.2.0", "C:\\Temp\\WinTask.exe", new string('a', 64), false, releaseUrl));
+        await model.DownloadUpdateAsync();
+        host.RunFrames();
+        await Assert.That(fake.DownloadCalls).IsEqualTo(1);
+        await Assert.That(fake.LastRelease).IsNotNull();
+        await Assert.That(model.Ui.Peek().UpdatePhase).IsEqualTo(UpdateUiPhase.Ready);
+        string ready = host.Root.RootElement.TextContent;
+        await Assert.That(ready).Contains("未签名构建").WithComparison(StringComparison.Ordinal);
+        await Assert.That(ready).Contains("重启并更新").WithComparison(StringComparison.Ordinal);
+
+        await model.InstallPreparedUpdateAsync();
+        host.RunFrames();
+        await Assert.That(fake.LaunchCalls).IsEqualTo(1);
+        await Assert.That(exited).IsTrue();
+        await Assert.That(model.Ui.Peek().UpdatePhase).IsEqualTo(UpdateUiPhase.Installing);
     }
 
     [Test]

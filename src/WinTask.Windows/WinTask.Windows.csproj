@@ -12,10 +12,4 @@
   <ItemGroup>
     <InternalsVisibleTo Include="WinTask.Windows.IntegrationTests" />
   </ItemGroup>
-  <PropertyGroup>
-    <WinTaskUpdateChannelConfig Condition="'$(WinTaskUpdateChannelConfig)' == ''">$(MSBuildProjectDirectory)\UpdateChannel.json</WinTaskUpdateChannelConfig>
-  </PropertyGroup>
-  <ItemGroup Condition="Exists('$(WinTaskUpdateChannelConfig)')">
-    <EmbeddedResource Include="$(WinTaskUpdateChannelConfig)" LogicalName="WinTask.Windows.UpdateChannel.json" />
-  </ItemGroup>
 </Project>

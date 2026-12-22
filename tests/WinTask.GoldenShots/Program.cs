@@ -149,6 +149,12 @@ internal static class Program
         Shot(outDir, textEngine, runtime, "settings-appearance-1240x800.png", setup: model => model.OpenSettings("appearance"));
         Shot(outDir, textEngine, runtime, "settings-components-1240x800.png", setup: model => model.OpenSettings("components"));
         Shot(outDir, textEngine, runtime, "about-1240x800.png", setup: model => model.OpenSettings("about"));
+        Shot(outDir, textEngine, runtime, "about-update-1240x800.png", setup: model =>
+        {
+            model.OpenSettings("about");
+            model.CheckForUpdatesAsync().GetAwaiter().GetResult();
+            model.UpdateUi(s => s with { Toast = null });
+        });
         Shot(outDir, textEngine, runtime, "about-third-party-1240x800.png", setup: model =>
         {
             model.OpenSettings("about");
@@ -476,9 +482,33 @@ internal static class Program
             Actions = actions,
             Privilege = new StubPrivilegeBroker(),
             Meters = new PerformanceMeters(),
+            Updates = new GoldenUpdateCoordinator(),
             SelfPid = 999_999,
             IsElevated = false,
         };
+    }
+
+    private sealed class GoldenUpdateCoordinator : IUpdateCoordinator
+    {
+        public ValueTask<UpdateCheckResult> CheckForUpdatesAsync(string currentVersion, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(new UpdateCheckResult(
+                UpdateCheckState.UpdateAvailable,
+                "发现新版本 v0.2.0",
+                "0.2.0",
+                new UpdateRelease(
+                    "0.2.0",
+                    "v0.2.0",
+                    "https://github.com/yuebo119/WinTask/releases/tag/v0.2.0",
+                    "https://github.com/yuebo119/WinTask/releases/download/v0.2.0/WinTask.exe",
+                    new string('a', 64),
+                    17_800_000,
+                    "修复高 DPI 缩放与排序问题\n提升启动与滚动性能")));
+
+        public ValueTask<Result<PreparedUpdate>> DownloadUpdateAsync(UpdateRelease release, IProgress<int>? progress = null, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(Result<PreparedUpdate>.Failure(WinTaskErrorCodes.InvalidState, "golden stub"));
+
+        public ValueTask<Result<bool>> LaunchUpdaterAsync(PreparedUpdate update, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(Result<bool>.Failure(WinTaskErrorCodes.InvalidState, "golden stub"));
     }
 
     private sealed class ManualTimeProvider : TimeProvider

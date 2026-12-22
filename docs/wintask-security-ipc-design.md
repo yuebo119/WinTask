@@ -236,20 +236,21 @@ Helper 收到命令前，主进程端/Helper 端共同校验：
 
 ## 5. 更新与安装安全
 
-### 5.1 签名
+### 5.1 更新来源与签名（ADR-0020）
 
-- 安装包/主程序：**EV Authenticode** 签名。
-- 更新清单：独立**离线 ECDSA P-256 + SHA-256** 签名（.NET 内置，AOT 友好，无第三方密码学）；私钥离线保管，发布流程支持密钥轮换/吊销（清单带 keyId，客户端内置当前/历史公钥，吊销列表随版本更新）。
-- 清单字段：版本、目标版本、URL、SHA-256、最低可升级版本、签名时间、keyId、manifest schemaVersion。
-- 客户端只认官方 HTTPS；不启用第三方代理；更新仅手动触发（关于页“检查更新”）；校验失败/离线/取消不改变当前安装。
+- 发布模型：GitHub Release 顶层仅发布 NativeAOT 单文件 `WinTask.exe` 与 `SHA256SUMS.txt`；EV Authenticode 证书可用时用于签名 `WinTask.exe`。
+- 更新发现：关于页“检查更新”仅手动触发，请求官方仓库 `https://github.com/yuebo119/WinTask` 的 `releases/latest`（`https://api.github.com/repos/yuebo119/WinTask/releases/latest`）；固定 HTTPS 官方仓库，忽略 draft/prerelease，仅接受稳定版本且拒绝同版本/降级。
+- 资产约束：仅接受该 Release 中名为 `WinTask.exe` 与 `SHA256SUMS.txt` 的资产，且下载 URL 必须位于 `https://github.com/yuebo119/WinTask/releases/download/<tag>/`；`SHA256SUMS.txt` 必须包含且仅包含一条有效的 `WinTask.exe` SHA-256；若 GitHub API 提供资产 `digest`（`sha256:`）必须与之一致。
+- 完整性：下载后校验大小（≤256 MB）、PE 头、SHA-256；Authenticode 有效则接受，未签名则标记为未签名构建并要求用户在关于页明确确认后安装，签名无效直接拒绝。EV 签名普及后未签名更新将不再提供。
+- 旧版更新清单（ECDSA manifest/`UpdateChannelConfig`）及 `scripts/update-channel.ps1` 已移除；0.1.0 已发布构建不包含新的 GitHub Releases 更新流程。
 
 ### 5.2 校验与安装
 
-1. 拉取清单 → 验清单签名 → 验清单哈希/字段 → 下载安装包 → 验 Authenticode + 安装包哈希。
-2. 任何一项失败：拒绝更新，保留旧版本；不回退到不完整状态。
-3. 安装失败：可回滚上一版本；不残留损坏安装状态。
-4. 降级/篡改/清单重放：拒绝；记录本地审计（脱敏）。
-5. 发布物：EV 签名 + 清单 ECDSA + SHA-256 公开；SBOM/校验和随版本归档。
+1. 检查 Release → 校验版本与官方 URL → 读取 `SHA256SUMS.txt` 并交叉校验 GitHub 资产摘要 → 下载 `WinTask.exe` → 校验大小/PE 头/SHA-256/Authenticode 策略。
+2. 任何一项失败：拒绝更新，保留旧版本；不回退到不完整状态；超时/取消/离线不改动当前安装。
+3. 安装：当前 exe 复制到 `%LOCALAPPDATA%\WinTask\updates\updater\WinTask-updater.exe` 作为临时更新器，带包路径/目标路径/期望 SHA-256/父 PID 启动；旧进程退出后更新器再次校验哈希与签名策略，替换目标并保留 `.old` 备份；启动新版本失败自动回滚并重启旧版。
+4. 目标目录不可写时直接拒绝并提示手动替换；不自动提权、不后台检查、不上报遥测。
+5. 发布物：单文件 SHA-256 公开在 `SHA256SUMS.txt`；SBOM/第三方声明由 CI 产物归档；更新检查与下载只访问 GitHub 官方域名。
 
 ---
 
@@ -351,3 +352,4 @@ Helper 收到命令前，主进程端/Helper 端共同校验：
 |---|---|---|
 | v1.0 | 2026-12-20 | 首版：威胁模型、权限模型、UAC Helper IPC/白名单、进程动作、IFEO、更新、日志、0.2/0.3 预留 |
 | v1.1 | 2026-12-20 | 实现就绪审计对齐：标准权限 SMART/适配器读取与降级、确认 nonce/Helper 二次校验、运行新任务/窗口动作策略、托盘/热键/登录启动/单实例/设置与 `.wtrace` 安全、更新密钥轮换、验收表补充 |
+| v1.2 | 2026-12-22 | 更新流程改为 GitHub Releases 检查 + `SHA256SUMS.txt`/资产摘要/SHA-256/Authenticode 策略 + 木马式临时更新器替换与 `.old` 回滚（ADR-0020）；移除旧 ECDSA 清单更新通道 |
