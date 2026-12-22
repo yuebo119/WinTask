@@ -165,6 +165,14 @@ internal static class Program
         {
             model.SetPage(AppPage.Services);
             model.LoadServicesAsync().GetAwaiter().GetResult();
+            model.SelectOnlyService(model.Services.Peek()[0].Name);
+        });
+        Shot(outDir, textEngine, runtime, "service-context-menu-1240x800.png", setup: model =>
+        {
+            model.SetPage(AppPage.Services);
+            model.LoadServicesAsync().GetAwaiter().GetResult();
+            model.SelectOnlyService(model.Services.Peek()[0].Name);
+            model.OpenContextMenu(ServicesPage.BuildRowMenu(model, model.Services.Peek()[0], 1150, 720));
         });
         Shot(outDir, textEngine, runtime, "service-detail-1240x800.png", setup: model =>
         {
@@ -322,19 +330,29 @@ internal static class Program
 
         model.SetPage(AppPage.Services);
         model.LoadServicesAsync().GetAwaiter().GetResult();
+        model.SelectOnlyService(model.Services.Peek()[0].Name);
         Scan("services");
+        model.OpenContextMenu(ServicesPage.BuildRowMenu(model, model.Services.Peek()[0], 1150, 720));
+        Scan("services-context-menu");
+        model.CloseMenus();
         model.OpenServiceDetail(model.Services.Peek()[0]);
         Scan("service-detail");
         model.CloseServiceDetail();
         model.SetPage(AppPage.Startup);
         model.LoadStartupAsync().GetAwaiter().GetResult();
         Scan("startup");
+        model.OpenContextMenu(StartupPage.BuildRowMenu(model, model.StartupItems.Peek()[0], 600, 400));
+        Scan("startup-context-menu");
+        model.CloseMenus();
         model.OpenStartupDetail(model.StartupItems.Peek()[0]);
         Scan("startup-detail");
         model.CloseStartupDetail();
         model.SetPage(AppPage.Connections);
         model.LoadConnectionsAsync().GetAwaiter().GetResult();
         Scan("connections");
+        model.OpenContextMenu(ConnectionsPage.BuildRowMenu(model, model.Connections.Peek()[0], 600, 400));
+        Scan("connections-context-menu");
+        model.CloseMenus();
         model.SetConnectionGrouped(true);
         Scan("connections-grouped");
         model.OpenConnectionDetail(model.Connections.Peek()[0]);

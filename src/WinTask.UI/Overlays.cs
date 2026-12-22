@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Threading.Tasks;
+using AwAUI;
 using AwAUI.Svg;
 using AwAUI.UI;
 using WinTask.Domain;
@@ -39,23 +40,106 @@ public static partial class Overlays
 
     // ---- context menus ----
 
-    public static Node BuildContextMenu(AppModel model, ContextMenuModel menu)
+    public static Node BuildContextMenu(AppModel model, ContextMenuModel menu) =>
+        new ContextMenuView { Model = model, Menu = menu };
+
+    /// <summary>
+    /// Context menu host that measures itself after layout and flips/shifts inside the window bounds,
+    /// so menus opened near the bottom or right edge grow upward/leftward instead of clipping.
+    /// </summary>
+    private sealed class ContextMenuView : Component
     {
-        string style = $"left:{Math.Max(4, menu.X).ToString("0", CultureInfo.InvariantCulture)}px; top:{Math.Max(4, menu.Y).ToString("0", CultureInfo.InvariantCulture)}px;";
-        var container = new Div
+        private const double Margin = 8;
+        private readonly Ref<Element> _menuRef = new();
+        private IReadOnlyList<ContextMenuItem>? _lastItems;
+        private double _sourceX;
+        private double _sourceY;
+        private double _left;
+        private double _top;
+        private bool _positioned;
+
+        public AppModel? Model { get; set; }
+
+        public ContextMenuModel? Menu { get; set; }
+
+        protected override Node Build()
         {
-            Class = "wt-menu",
-            Role = Role.Menu,
-            Style = style,
-            AriaLabel = menu.Title ?? "上下文菜单",
-        };
-        if (!string.IsNullOrEmpty(menu.Title))
-        {
-            container.Children.Add(new Text(menu.Title!) { Class = "wt-menu-title" });
+            AppModel? model = Model;
+            ContextMenuModel? menu = Menu;
+            if (model is null || menu is null)
+            {
+                return new Div();
+            }
+
+            Loc.Use(model.Settings.Language.Preference);
+            if (!ReferenceEquals(_lastItems, menu.Items) || Math.Abs(_sourceX - menu.X) > 0.5 || Math.Abs(_sourceY - menu.Y) > 0.5)
+            {
+                _lastItems = menu.Items;
+                _sourceX = menu.X;
+                _sourceY = menu.Y;
+                _positioned = false;
+            }
+
+            double left = _positioned ? _left : Math.Max(Margin, menu.X);
+            double top = _positioned ? _top : Math.Max(Margin, menu.Y);
+            var container = new Div
+            {
+                Class = "wt-menu",
+                Ref = _menuRef,
+                Role = Role.Menu,
+                AriaLabel = menu.Title ?? "上下文菜单",
+                Style = string.Create(CultureInfo.InvariantCulture, $"left:{left:0.#}px;top:{top:0.#}px;"),
+            };
+            if (!string.IsNullOrEmpty(menu.Title))
+            {
+                container.Children.Add(new Text(menu.Title!) { Class = "wt-menu-title" });
+            }
+
+            BuildMenuItems(container, model, menu.Items, model.CloseMenus);
+            Root?.RequestAfterLayout(AdjustPosition);
+            return Loc.Apply(container);
         }
 
-        BuildMenuItems(container, model, menu.Items, model.CloseMenus);
-        return container;
+        private void AdjustPosition()
+        {
+            if (_menuRef.Current is not { } menu || Root?.RootElement is not { } root)
+            {
+                return;
+            }
+
+            Rect viewport = root.GetBoundingClientRect();
+            Rect rect = menu.GetBoundingClientRect();
+            double width = rect.Width;
+            double height = rect.Height;
+            double left = _sourceX;
+            double top = _sourceY;
+            if (left + width > viewport.Width - Margin)
+            {
+                left = viewport.Width - Margin - width;
+            }
+
+            if (left < Margin)
+            {
+                left = Margin;
+            }
+
+            if (top + height > viewport.Height - Margin)
+            {
+                double above = _sourceY - height - 2;
+                top = above >= Margin ? above : viewport.Height - Margin - height;
+            }
+
+            if (top < Margin)
+            {
+                top = Margin;
+            }
+
+            _left = left;
+            _top = top;
+            _positioned = true;
+            menu.SetStyleOverride("left", left.ToString("0.#", CultureInfo.InvariantCulture) + "px");
+            menu.SetStyleOverride("top", top.ToString("0.#", CultureInfo.InvariantCulture) + "px");
+        }
     }
 
     private static void BuildMenuItems(Div container, AppModel model, IReadOnlyList<ContextMenuItem> items, Action? beforeInvoke)
@@ -99,10 +183,13 @@ public static partial class Overlays
                 row.Children.Add(new Span(item.Shortcut!) { Class = "wt-menu-shortcut" });
             }
 
-            if (item.Disabled && !string.IsNullOrEmpty(item.DisabledReason))
+            if (item.Disabled)
             {
-                row.Children.Add(new Span("（" + item.DisabledReason + "）") { Class = "wt-menu-reason" });
-                row.Attributes["title"] = item.DisabledReason;
+                row.Attributes["aria-disabled"] = "true";
+                if (!string.IsNullOrEmpty(item.DisabledReason))
+                {
+                    row.Attributes["title"] = item.DisabledReason;
+                }
             }
 
             ContextMenuItem captured = item;
@@ -1161,9 +1248,13 @@ public static partial class Overlays
 
         try
         {
-            await model.RestartElevatedAsync().ConfigureAwait(false);
+            await model.RestartElevatedAsync();
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (OperationCanceledException)
+        {
+            model.ShowToast("已取消管理员权限请求", NoticeKind.Info);
+        }
+        catch (Exception)
         {
             model.ShowToast("无法以管理员身份重启", NoticeKind.Warning);
         }

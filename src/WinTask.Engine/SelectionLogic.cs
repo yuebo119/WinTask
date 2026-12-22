@@ -135,6 +135,29 @@ public static class SelectionLogic
         return -1;
     }
 
+    /// <summary>Task Manager style type-ahead for flat named lists (services, startup items, connections).</summary>
+    public static int FindTypeAheadIndex(IReadOnlyList<string> names, string prefix, int startIndex)
+    {
+        ArgumentNullException.ThrowIfNull(names);
+        if (names.Count == 0 || string.IsNullOrEmpty(prefix))
+        {
+            return -1;
+        }
+
+        int count = names.Count;
+        int start = ((startIndex % count) + count) % count;
+        for (int step = 0; step < count; step++)
+        {
+            int index = (start + step) % count;
+            if (names[index].StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            {
+                return index;
+            }
+        }
+
+        return -1;
+    }
+
     public static void SelectAll(IReadOnlyList<ProcessRowView> rows, HashSet<ProcessKey> selected)
     {
         ArgumentNullException.ThrowIfNull(rows);

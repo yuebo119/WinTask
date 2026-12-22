@@ -160,8 +160,14 @@ public sealed partial class AppModel
         UpdateUi(s => s with { SelectedServices = selected });
     }
 
-    public void SelectOnlyService(string name) =>
-        UpdateUi(s => s with { SelectedServices = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { name }, ContextMenu = null });
+    public void SelectOnlyService(string name, bool ensureVisible = false) =>
+        UpdateUi(s => s with
+        {
+            SelectedServices = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { name },
+            ContextMenu = null,
+            ManagementScrollKey = ensureVisible ? name : s.ManagementScrollKey,
+            ManagementScrollRevision = ensureVisible ? s.ManagementScrollRevision + 1 : s.ManagementScrollRevision,
+        });
 
     public void SelectAllServices(IReadOnlyList<ServiceInfo> visible)
     {
@@ -484,8 +490,14 @@ public sealed partial class AppModel
         UpdateUi(s => s with { SelectedStartup = selected });
     }
 
-    public void SelectOnlyStartup(string id) =>
-        UpdateUi(s => s with { SelectedStartup = new HashSet<string>(StringComparer.Ordinal) { id }, ContextMenu = null });
+    public void SelectOnlyStartup(string id, bool ensureVisible = false) =>
+        UpdateUi(s => s with
+        {
+            SelectedStartup = new HashSet<string>(StringComparer.Ordinal) { id },
+            ContextMenu = null,
+            ManagementScrollKey = ensureVisible ? id : s.ManagementScrollKey,
+            ManagementScrollRevision = ensureVisible ? s.ManagementScrollRevision + 1 : s.ManagementScrollRevision,
+        });
 
     public void SelectAllStartup(IReadOnlyList<StartupItem> visible)
     {
@@ -839,8 +851,14 @@ public sealed partial class AppModel
         UpdateUi(s => s with { SelectedConnections = selected });
     }
 
-    public void SelectOnlyConnection(string id) =>
-        UpdateUi(s => s with { SelectedConnections = new HashSet<string>(StringComparer.Ordinal) { id }, ContextMenu = null });
+    public void SelectOnlyConnection(string id, bool ensureVisible = false) =>
+        UpdateUi(s => s with
+        {
+            SelectedConnections = new HashSet<string>(StringComparer.Ordinal) { id },
+            ContextMenu = null,
+            ManagementScrollKey = ensureVisible ? id : s.ManagementScrollKey,
+            ManagementScrollRevision = ensureVisible ? s.ManagementScrollRevision + 1 : s.ManagementScrollRevision,
+        });
 
     public void SelectAllConnections(IReadOnlyList<ConnectionInfo> visible)
     {
@@ -1631,7 +1649,7 @@ public sealed partial class AppModel
 
         IReadOnlyList<WindowInfo> windows = result.Value;
         var items = new List<ContextMenuItem>();
-        int max = Math.Min(windows.Count, 5);
+        int max = Math.Min(windows.Count, 3);
         for (int i = 0; i < max; i++)
         {
             WindowInfo window = windows[i];
@@ -1641,20 +1659,19 @@ public sealed partial class AppModel
                 items.Add(new ContextMenuItem(string.Empty, IsSeparator: true));
             }
 
-            items.Add(new ContextMenuItem("置前：" + title, Invoke: () => RequestWindowAction(window, WindowActionKind.BringToFront)));
-            items.Add(new ContextMenuItem("还原：" + title, Invoke: () => RequestWindowAction(window, WindowActionKind.Restore)));
+            items.Add(new ContextMenuItem("切换到：" + title, Invoke: () => RequestWindowAction(window, WindowActionKind.BringToFront)));
             items.Add(new ContextMenuItem("最小化：" + title, Invoke: () => RequestWindowAction(window, WindowActionKind.Minimize)));
-            items.Add(new ContextMenuItem("最大化：" + title, Invoke: () => RequestWindowAction(window, WindowActionKind.Maximize)));
+            items.Add(new ContextMenuItem((window.IsMaximized ? "还原：" : "最大化：") + title, Invoke: () => RequestWindowAction(window, window.IsMaximized ? WindowActionKind.Restore : WindowActionKind.Maximize)));
             items.Add(new ContextMenuItem("关闭：" + title, Destructive: true, Invoke: () => RequestWindowAction(window, WindowActionKind.Close)));
         }
 
         if (windows.Count > max)
         {
             items.Add(new ContextMenuItem(string.Empty, IsSeparator: true));
-            items.Add(new ContextMenuItem(string.Create(CultureInfo.InvariantCulture, $"另有 {windows.Count - max} 个窗口（在详情面板查看）"), Disabled: true));
+            items.Add(new ContextMenuItem("在详情面板查看全部窗口", Invoke: () => OpenDetail(row)));
         }
 
-        OpenContextMenu(new ContextMenuModel(items, x, y));
+        OpenContextMenu(new ContextMenuModel(items, x, y, "窗口操作"));
     }
 
     public async Task StartWindowPickerAsync()

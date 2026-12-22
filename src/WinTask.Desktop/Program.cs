@@ -38,8 +38,15 @@ public static class Program
             return exitCode;
         }
 
-        using WinTask.Windows.SingleInstanceGuard guard = WinTask.Windows.SingleInstanceGuard.Acquire();
-        if (!guard.IsPrimary)
+        // Elevated restart hands off from the current instance to a new elevated process.
+        // The old instance still holds the single-instance mutex until it closes right after
+        // UAC consent, so the replacement waits briefly to take over the guard instead of
+        // exiting immediately (or running without single-instance protection).
+        bool elevatedRestart = Array.Exists(args, a => string.Equals(a, "--elevated-restart", StringComparison.OrdinalIgnoreCase));
+        using WinTask.Windows.SingleInstanceGuard? guard = elevatedRestart
+            ? AcquireElevatedRestartGuard()
+            : WinTask.Windows.SingleInstanceGuard.Acquire();
+        if (guard is { IsPrimary: false })
         {
             WinTask.Windows.SingleInstanceGuard.ActivateExistingWindow("WinTask");
             return 0;
@@ -47,6 +54,23 @@ public static class Program
 
         bool startMinimized = Array.Exists(args, a => string.Equals(a, "--background", StringComparison.OrdinalIgnoreCase));
         return RunGui(args, startMinimized);
+    }
+
+    private static WinTask.Windows.SingleInstanceGuard? AcquireElevatedRestartGuard()
+    {
+        for (int attempt = 0; attempt < 100; attempt++)
+        {
+            WinTask.Windows.SingleInstanceGuard candidate = WinTask.Windows.SingleInstanceGuard.Acquire();
+            if (candidate.IsPrimary)
+            {
+                return candidate;
+            }
+
+            candidate.Dispose();
+            Thread.Sleep(50);
+        }
+
+        return null;
     }
 
     internal static double StartupElapsedMs() => Stopwatch.GetElapsedTime(s_startTimestamp).TotalMilliseconds;

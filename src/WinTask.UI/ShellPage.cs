@@ -37,6 +37,10 @@ public sealed class ShellPage : Component
     private string _typeAheadBuffer = string.Empty;
     private long _typeAheadTimestamp;
     private int _typeAheadLastIndex = -1;
+    private string _mgmtTypeAheadBuffer = string.Empty;
+    private long _mgmtTypeAheadTimestamp;
+    private int _mgmtTypeAheadLastIndex = -1;
+    private AppPage _mgmtTypeAheadPage = AppPage.History;
 
     public AppRuntime? Runtime { get; set; }
 
@@ -1145,10 +1149,25 @@ public sealed class ShellPage : Component
         return null;
     }
 
-    private static void HandleManagementPageKey(AppModel model, UiState ui, KeyEvent e, bool ctrl, bool alt)
+    private void HandleManagementPageKey(AppModel model, UiState ui, KeyEvent e, bool ctrl, bool alt)
     {
         if (ui.Page == AppPage.History)
         {
+            return;
+        }
+
+        if (!ctrl && !alt && e.Key.Length == 1 && char.IsLetterOrDigit(e.Key[0]))
+        {
+            HandleManagementTypeAhead(model, ui, e.Key[0]);
+            e.PreventDefault();
+            e.StopPropagation();
+            return;
+        }
+
+        if (!ctrl && !alt && e.Key is "ArrowDown" or "ArrowUp" or "PageDown" or "PageUp" or "Home" or "End")
+        {
+            e.PreventDefault();
+            MoveManagementSelection(model, ui, e.Key);
             return;
         }
 
@@ -1396,6 +1415,169 @@ public sealed class ShellPage : Component
         if (next >= 0)
         {
             model.SelectTypeAheadRow(viewRows, indices[next]);
+        }
+    }
+
+    private static void MoveManagementSelection(AppModel model, UiState ui, string key)
+    {
+        if (ui.Page == AppPage.Services)
+        {
+            List<ServiceInfo> rows = ServiceViewLogic.Filter(model.Services.Peek(), ui.ServiceSearch, ui.ServiceFilter, ui.ServiceSortKey, ui.ServiceSortDescending);
+            int current = -1;
+            for (int i = 0; i < rows.Count; i++)
+            {
+                if (ui.SelectedServices.Contains(rows[i].Name))
+                {
+                    current = i;
+                    break;
+                }
+            }
+
+            int next = NextSelectionIndex(current, rows.Count, key);
+            if (next >= 0)
+            {
+                model.SelectOnlyService(rows[next].Name, ensureVisible: true);
+            }
+
+            return;
+        }
+
+        if (ui.Page == AppPage.Startup)
+        {
+            List<StartupItem> rows = StartupViewLogic.Filter(model.StartupItems.Peek(), ui.StartupSearch, ui.StartupStatusFilter, ui.StartupLocationFilter);
+            int current = -1;
+            for (int i = 0; i < rows.Count; i++)
+            {
+                if (ui.SelectedStartup.Contains(rows[i].Id))
+                {
+                    current = i;
+                    break;
+                }
+            }
+
+            int next = NextSelectionIndex(current, rows.Count, key);
+            if (next >= 0)
+            {
+                model.SelectOnlyStartup(rows[next].Id, ensureVisible: true);
+            }
+
+            return;
+        }
+
+        if (ui.Page == AppPage.Connections)
+        {
+            List<ConnectionInfo> rows = ConnectionsPage.VisibleRows(model.Connections.Peek(), ui);
+            int current = -1;
+            for (int i = 0; i < rows.Count; i++)
+            {
+                if (ui.SelectedConnections.Contains(rows[i].Id))
+                {
+                    current = i;
+                    break;
+                }
+            }
+
+            int next = NextSelectionIndex(current, rows.Count, key);
+            if (next >= 0)
+            {
+                model.SelectOnlyConnection(rows[next].Id, ensureVisible: true);
+            }
+        }
+    }
+
+    private static int NextSelectionIndex(int current, int count, string key)
+    {
+        if (count <= 0)
+        {
+            return -1;
+        }
+
+        return key switch
+        {
+            "Home" => 0,
+            "End" => count - 1,
+            "ArrowDown" => current < 0 ? 0 : Math.Min(count - 1, current + 1),
+            "ArrowUp" => current <= 0 ? 0 : current - 1,
+            "PageDown" => current < 0 ? 0 : Math.Min(count - 1, current + 10),
+            "PageUp" => current <= 0 ? 0 : Math.Max(0, current - 10),
+            _ => current,
+        };
+    }
+
+    private void HandleManagementTypeAhead(AppModel model, UiState ui, char pressed)
+    {
+        long now = Environment.TickCount64;
+        if (_mgmtTypeAheadPage != ui.Page || now - _mgmtTypeAheadTimestamp > 1000)
+        {
+            _mgmtTypeAheadBuffer = string.Empty;
+            _mgmtTypeAheadLastIndex = -1;
+        }
+
+        _mgmtTypeAheadPage = ui.Page;
+        _mgmtTypeAheadTimestamp = now;
+        _mgmtTypeAheadBuffer += char.ToLowerInvariant(pressed);
+
+        List<ServiceInfo>? services = null;
+        List<StartupItem>? startups = null;
+        List<ConnectionInfo>? connections = null;
+        var names = new List<string>();
+        if (ui.Page == AppPage.Services)
+        {
+            services = ServiceViewLogic.Filter(model.Services.Peek(), ui.ServiceSearch, ui.ServiceFilter, ui.ServiceSortKey, ui.ServiceSortDescending);
+            for (int i = 0; i < services.Count; i++)
+            {
+                ServiceInfo service = services[i];
+                names.Add(string.IsNullOrWhiteSpace(service.DisplayName) ? service.Name : service.DisplayName);
+            }
+        }
+        else if (ui.Page == AppPage.Startup)
+        {
+            startups = StartupViewLogic.Filter(model.StartupItems.Peek(), ui.StartupSearch, ui.StartupStatusFilter, ui.StartupLocationFilter);
+            for (int i = 0; i < startups.Count; i++)
+            {
+                names.Add(startups[i].Name);
+            }
+        }
+        else if (ui.Page == AppPage.Connections)
+        {
+            connections = ConnectionsPage.VisibleRows(model.Connections.Peek(), ui);
+            for (int i = 0; i < connections.Count; i++)
+            {
+                names.Add(connections[i].ProcessName);
+            }
+        }
+
+        if (names.Count == 0)
+        {
+            return;
+        }
+
+        bool repeat = _mgmtTypeAheadBuffer.Length > 1 && AllSameChar(_mgmtTypeAheadBuffer);
+        string prefix = repeat ? _mgmtTypeAheadBuffer[..1] : _mgmtTypeAheadBuffer;
+        int start = repeat ? _mgmtTypeAheadLastIndex + 1 : 0;
+        int match = SelectionLogic.FindTypeAheadIndex(names, prefix, start);
+        if (match < 0 && !repeat && _mgmtTypeAheadBuffer.Length > 1)
+        {
+            match = SelectionLogic.FindTypeAheadIndex(names, _mgmtTypeAheadBuffer[^1..], 0);
+        }
+
+        if (match < 0)
+        {
+            return;
+        }
+
+        _mgmtTypeAheadLastIndex = match;
+        if (services is not null)
+        {
+            model.SelectOnlyService(services[match].Name, ensureVisible: true);
+        }
+        else if (startups is not null)
+        {
+            model.SelectOnlyStartup(startups[match].Id, ensureVisible: true);
+        }
+        else if (connections is not null)
+        {
+            model.SelectOnlyConnection(connections[match].Id, ensureVisible: true);
         }
     }
 

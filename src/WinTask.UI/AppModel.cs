@@ -199,6 +199,11 @@ public sealed record UiState
 
     public int ScrollRevision { get; init; }
 
+    /// <summary>Row key the active management list should bring into view; paired with ManagementScrollRevision.</summary>
+    public string? ManagementScrollKey { get; init; }
+
+    public int ManagementScrollRevision { get; init; }
+
     // ---- 0.2.0 services / startup / connections ----
     public string ServiceSearch { get; init; } = string.Empty;
 
@@ -1731,6 +1736,25 @@ public sealed partial class AppModel
         UpdateUi(s => s with { PerfSidebarWidth = clamped });
         Settings.Performance.SidebarWidth = clamped;
         _ = SaveSettingsAsync();
+    }
+
+    /// <summary>Persists the resource sidebar order; selection follows the dragged resource to its new index.</summary>
+    public void SetPerformanceResourceOrder(IReadOnlyList<string> order, int selectedIndex)
+    {
+        ArgumentNullException.ThrowIfNull(order);
+        var normalized = new List<string>(Math.Min(order.Count, PerformanceSettings.MaxResourceOrderEntries));
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        for (int i = 0; i < order.Count && normalized.Count < PerformanceSettings.MaxResourceOrderEntries; i++)
+        {
+            string? id = order[i]?.Trim();
+            if (!string.IsNullOrEmpty(id) && seen.Add(id))
+            {
+                normalized.Add(id);
+            }
+        }
+
+        UpdateSettings(s => s.Performance.ResourceOrder = normalized);
+        UpdateUi(s => s with { ResourceIndex = Math.Max(0, selectedIndex), ContextMenu = null });
     }
 
     /// <summary>

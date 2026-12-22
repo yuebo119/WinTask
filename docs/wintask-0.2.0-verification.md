@@ -4,7 +4,7 @@
 |---|---|
 | 日期 | 2026-12-22 |
 | 环境 | Windows 10 22H2 x64（19045）；.NET SDK 11.0.101；运行时 11.0.1；32 逻辑处理器；AwAUI **0.3.6**（ADR-0022）；TUnit 1.95.9（ADR-0006）；标准权限会话 |
-| 结论 | **0.2.0 功能已全部实现并通过本地自动化验证**；AwAUI 升级到 0.3.6；服务/启动/连接/文件占用/完整进程表/窗口操作/高级进程操作/详情 Sheet/监控阈值/任务管理器式内存与分组折叠/0.5 s 采样/字母键定位/Win11 风格右键菜单已完成。Release 发布、EV 签名与完整 72 h soak 需单独授权/长时执行，未在本会话执行。 |
+| 结论 | **0.2.0 功能与收尾改进已全部实现并通过本地自动化验证**；AwAUI 升级到 0.3.6；服务/启动/连接/文件占用/完整进程表/窗口操作/高级进程操作/详情 Sheet/监控阈值/任务管理器式内存与分组折叠/0.5 s 采样/字母键定位/Win11 风格右键菜单，以及本轮的管理员重启修复、管理页 type-ahead 与真实应用图标、性能侧栏加宽/整卡拖动排序/GPU 型号/图表优化、电池页重设计、右键菜单精简与自动翻转、所有列表选中行统一样式均已完成。Release 发布、EV 签名与完整 72 h soak 需单独授权/长时执行，未在本会话执行。 |
 
 ---
 
@@ -14,14 +14,14 @@
 |---|---|---|
 | `dotnet build WinTask.slnx -c Release --no-restore` | 成功；0 警告 / 0 错误 | 通过 |
 | `dotnet format WinTask.slnx --verify-no-changes --no-restore` | 通过（修复新增文件空白格式后） | 通过 |
-| `dotnet test --solution WinTask.slnx -c Release --no-build --no-restore` | **128/128 通过**（Domain 15、Engine/Storage 47、UI Headless 33、Windows 集成 33）；0 失败、0 跳过 | 通过 |
+| `dotnet test --solution WinTask.slnx -c Release --no-build --no-restore` | **135/135 通过**（Domain 15、Engine/Storage 49、UI Headless 38、Windows 集成 33）；0 失败、0 跳过 | 通过 |
 | `dotnet list WinTask.slnx package --vulnerable --include-transitive --no-restore` | 全部项目未发现已知漏洞 | 通过 |
-| NativeAOT `dotnet publish src/WinTask.Desktop -c Release -r win-x64 -p:PublishAot=true -p:Version=0.2.0` | 成功；`WinTask.exe` **20,518,400 字节（19.57 MiB）** | 通过 |
+| NativeAOT `dotnet publish src/WinTask.Desktop -c Release -r win-x64 -p:PublishAot=true -p:Version=0.2.0` | 成功；`WinTask.exe` **20,545,536 字节（19.59 MiB）** | 通过 |
 | `WinTask.exe --version` | `WinTask 0.2.0` | 通过 |
 | `WinTask.exe --file-handle-scan <temp file>` | 退出码 0（辅助子模式可运行） | 通过 |
-| GoldenShots `--check docs/screenshots` | **39/39 逐像素一致**（0 容差；新增服务/启动/连接/文件占用/列选择/高级设置 10 张） | 通过 |
-| GoldenShots `--check-english` | 通过（覆盖进程/性能/服务/启动/连接/详情/文件占用/列选择/高级设置/设置/关于等状态） | 通过 |
-| `WinTask.Performance`（1000 行，30 次） | 排序 P95 **1.57 ms**（≤100）；平滑滚动 P95 **2.66 ms**；远距跳转 P95 **15.05 ms**（≤16.7）；实例化 24/25 行；末行可达 | 通过 |
+| GoldenShots `--check docs/screenshots` | **40/40 逐像素一致**（0 容差；含服务右键菜单自动翻转截图） | 通过 |
+| GoldenShots `--check-english` | 通过（新增覆盖服务/启动/连接右键菜单与选中状态汇总） | 通过 |
+| `WinTask.Performance`（1000 行，30 次） | 排序 P95 **1.55 ms**（≤100）；平滑滚动 P95 **2.76 ms**；远距跳转 P95 **14.85 ms**（≤16.7）；实例化 24/25 行；末行可达 | 通过 |
 | `scripts/soak.ps1` 短时冒烟 | 6.4 s 完成；启动预热期工作集 71.6→139.7 MB、私有 79.5→128.4 MB、句柄 508→929（启动阶段增长，不构成泄漏结论） | 冒烟通过；完整 72 h 未执行 |
 
 ## 2. 功能验证
@@ -43,7 +43,18 @@
 - **完整进程表**：29 列选择对话框（分类/搜索/全选/清空/自动宽度/恢复默认/上下移动）；资源值百分比/实际值；列显示/顺序/宽度与资源模式持久化（旧配置新列默认隐藏）；表头 6 px 拖拽换位/幽灵标签/2 px 插入线/Esc 取消/抑制误排序；右键左右移动/重置列宽/自动宽度；`Alt+Shift+←/→`；双击分隔条自适应；详情 Sheet 可拖拽 360–640 px / 窄屏底部抽屉 40–90%（持久化、双击/键盘/aria），详情字段完整、窗口列表与操作、svchost 承载服务、复制详情。
 - **窗口与高级操作**：任务栏窗口枚举/操作前句柄+PID+创建时间校验；关闭确认；置顶准星覆盖层拾取窗口定位进程；CPU 亲和性/I/O 优先级/内存优先级/CPU 集（`ProcessKey` 校验、受保护置灰、权限提示）；CPU 内核时间叠加与持久化；设置组件桌面/任务栏监控开关与托盘阈值着色。
 
-### 2.3 未验证/受限项
+### 2.3 0.2.0 收尾改进（本轮用户要求）
+
+- **管理员重启修复**：`DesktopBootstrap.RestartElevatedAsync` 先保存设置，再以 `Verb=runas` 和 `--elevated-restart` 启动新实例，仅在新进程成功创建后关闭旧实例；取消 UAC（Win32 1223）映射为 OperationCanceledException 并提示“已取消管理员权限请求”，旧实例继续运行。`Program.Main` 在 `--elevated-restart` 下等待旧实例释放单实例互斥锁后接管（100 × 50 ms 重试），成功后继续持有单实例守卫，避免重启后失去单实例保护。
+- **管理页 type-ahead 与键盘导航**：`SelectionLogic.FindTypeAheadIndex` + `ShellPage.HandleManagementTypeAhead` 为服务/启动/连接列表实现前缀累积、重复字母循环、1 s 窗口、按可见行匹配；`MoveManagementSelection` 支持 `↑/↓/PageUp/PageDown/Home/End`；页面通过 `ScrollController.ScrollIntoView` 自动滚动到选中行；Headless 注入真实 `RawKeyEvent` 验证三页选中与滚动状态。
+- **服务/启动/连接真实应用图标**：新增 `ManagementIconPath` 从服务 `ImagePath`、启动项 `TargetPath`/命令提取可执行路径；`ProcessIconCache.GetOrRequestByPath` 用稳定字符串键合成非空 `ProcessKey` 并复用按路径共享位图；服务/启动/连接列表行与详情 Sheet 使用 `UiKit.ProcessIcon`，无图标源/解析失败时回退字母字形；Headless 用 `StubIconSource` 验证异步图标加载。
+- **性能侧栏与图表**：默认侧栏加宽至 340 px（L 304 / M 276，范围 256–460 px），卡片加高至 100×58 迷你图并允许名称/副标题换行；每张资源卡支持整卡拖动排序（6 px 阈值、插入位置高亮、`Alt+↑/↓` 键盘替代），顺序写入 `PerformanceSettings.ResourceOrder` 并持久化，选中资源跟随移动；Headless 通过真实指针事件验证拖动换序与选中保持；GPU 资源卡显示显卡型号；图表改为浅深自适应中性网格、网络/磁盘/放电功率动态上限取整、最新点双环标记。
+- **电池页重设计**：移除大号电池图形，改为 0–100% 剩余电量趋势主图 + 4 枚紧凑指标卡（预计剩余时间/放电功率（估算）/健康度/循环次数）+ 放电功率趋势图（估算），右侧统计卡保留完整字段；Headless 断言新结构与无旧电池图形，黄金截图覆盖 1240×800 与 960×600。
+- **右键菜单精简与自动翻转**：新增 `ContextMenuView` 在布局后测量并避让窗口边缘（下方/右侧空间不足时向上/向左翻转），菜单仅允许纵向滚动、禁止横向滚动、长标签换行；移除 0.3.0 占位项与重复分组，优先级/窗口操作/服务启动类型改为紧凑二级菜单，服务/启动/连接仅显示当前适用动作；Headless 验证右下角菜单翻转后仍在 1240×800 窗口内且不渲染行内原因文本。
+- **选中行样式统一**：修正管理页表格使用未定义的 `--wt-selected` 问题，统一为 `--wt-sel` 背景 + 2.5 px 主色左侧指示条；高对比度追加 2 px 主色外框；性能资源卡选中、命令面板选中项与设置导航选中项采用同一 token/指示条；进程表自绘 palette 与 CSS token 同值。
+- **测试与文档**：新增 Engine 测试（扁平列表 type-ahead、图标路径解析、设置存储 ResourceOrder 往返）与 Headless 测试（GPU 型号/资源排序持久化、电池页重设计、右键菜单翻转、管理页按键 type-ahead/图标、资源卡真实指针拖动）；测试总数 135，黄金截图 40 张（新增服务右键菜单翻转），`--check-english` 覆盖新增菜单/汇总文案。
+
+### 2.4 未验证/受限项
 
 - **完整 72 h soak**：已提供 `scripts/soak.ps1` 并完成 6.4 s 冒烟；72 h 全量需在发布候选机长时运行。
 - **VM 矩阵 / 实机 200% DPI / 真实 IME 组合 / Narrator 实读**：沿用 ADR-0014，不做 VM 矩阵；既有 0.1.0 本机冒烟结论保留。
@@ -51,9 +62,12 @@
 - **窗口拾取覆盖层**：已通过编译与模型/伪服务 Headless 测试；真实桌面交互建议在目标机人工复验。
 - **服务/启动项写操作**：受保护拒绝与不存在服务路径有测试；真实修改系统服务/启动项未在自动化中执行（避免影响本机状态），错误路径已返回结构化结果。
 - **连接断开**：已通过本机监听端点验证枚举与 IPv6/UDP 拒绝；真实断开 IPv4 TCP 的 `SetTcpEntry` 成功路径需管理员/目标连接复验。
+- **管理员重启 UAC 交互**：已实现并编译/静态核对保存设置、`runas`、`--elevated-restart` 与单实例等待接管逻辑；真实 UAC 弹窗/取消/管理员实例启动需在桌面会话人工复验（自动化不触发 UAC）。
+- **服务/启动项真实图标显示**：`WindowsProcessIconSource` 的已知路径提取已有集成测试，Headless 验证了页面图标请求/回退路径；真实系统服务的具体图标显示建议在目标机目视复验。
+- **资源卡拖动**：Headless 已用真实指针事件验证排序与选中保持；真实桌面 DPI/触控板手感建议人工复验。
 
 ## 3. 版本与交付
 
 - 版本号：`0.2.0`（`AppRuntime.Version`、CLI `--version`、发布/SBOM 脚本默认值、第三方声明标题）；Release 发布与推送未执行。
 - 依赖：AwAUI 0.3.3 → 0.3.6；无新增运行时包；SBOM 34 组件。
-- 文档同步：`wintask-task-list.md`、`wintask-metrics-spec.md`、`wintask-ui-ux-spec.md`、`wintask-context-menu-spec.md`、`wintask-layout-and-drag-spec.md`、`wintask-test-performance-plan.md`、`CHANGELOG.md`、`README.md`/`README.en.md`、`docs/screenshots/README.md`、ADR-0022/0023。
+- 文档同步：`wintask-task-list.md`、`wintask-metrics-spec.md`、`wintask-ui-ux-spec.md`、`wintask-context-menu-spec.md`、`wintask-layout-and-drag-spec.md`、`wintask-test-performance-plan.md`、`CHANGELOG.md`、`README.md`/`README.en.md`、`docs/screenshots/README.md`、ADR-0022/0023；收尾任务 0.2-052–0.2-059。

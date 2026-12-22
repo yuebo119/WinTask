@@ -91,9 +91,36 @@ public sealed class ProcessIconCache
         }
     }
 
+    /// <summary>
+    /// Returns an icon for a non-process list row (services, startup entries) identified by a stable string key.
+    /// The resolve path is supplied explicitly so the background worker can extract the executable icon.
+    /// </summary>
+    public ImageSource? GetOrRequestByPath(string key, string displayName, string? knownPath)
+    {
+        if (_source is null || string.IsNullOrEmpty(key) || string.IsNullOrWhiteSpace(knownPath))
+        {
+            return null;
+        }
+
+        return GetOrRequest(SyntheticKey(key), displayName, knownPath);
+    }
+
     /// <summary>Direct bitmap access for DrawingSurface painting (bitmap-backed icons only).</summary>
     public Bitmap? GetBitmap(ProcessKey key, string displayName, string? knownPath = null) =>
         GetOrRequest(key, displayName, knownPath)?.Key as Bitmap;
+
+    private static ProcessKey SyntheticKey(string key)
+    {
+        ulong hash = 14695981039346656037UL;
+        for (int i = 0; i < key.Length; i++)
+        {
+            hash ^= key[i];
+            hash *= 1099511628211UL;
+        }
+
+        long creation = (long)(hash & 0x7FFFFFFFFFFFFFFFUL);
+        return new ProcessKey(0, creation == 0 ? 1 : creation);
+    }
 
     private async Task ProcessQueueAsync()
     {
