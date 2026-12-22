@@ -1,8 +1,12 @@
 #!/usr/bin/env python3
-"""Generate WinTask icon PNG/ICO/preview assets from the master SVGs.
+"""Generate WinTask icon PNG/ICO/preview assets from the master SVG.
 
 Requires: Pillow, and a local Chrome/Edge for rasterizing SVG (headless).
 Run: python assets/branding/generate_icons.py
+
+Tracked outputs: wintask-icon-1024.png, wintask-icon-256.png, wintask-icon-128.png,
+wintask.ico, wintask-tray-32.png and wintask-icon-preview.png.
+The tray icon is the same W-Pulse artwork as the application icon (no separate mark).
 """
 from __future__ import annotations
 
@@ -16,11 +20,8 @@ from PIL import Image, ImageDraw, ImageFont
 
 ROOT = Path(__file__).resolve().parent
 MASTER = ROOT / "wintask-icon.svg"
-TRAY_LIGHT = ROOT / "svg" / "wintask-tray-light.svg"
-TRAY_DARK = ROOT / "svg" / "wintask-tray-dark.svg"
 
-SIZES = [512, 256, 128, 64, 48, 32, 24, 20, 16]
-TRAY_SIZES = [48, 32, 24, 20, 16]
+ICON_SIZES = [256, 128]
 ICO_SIZES = [16, 20, 24, 32, 40, 48, 64, 128, 256]
 
 CHROME_CANDIDATES = [
@@ -70,15 +71,6 @@ def resize(src: Image.Image, size: int) -> Image.Image:
     return src.resize((size, size), Image.Resampling.LANCZOS)
 
 
-def export_png_set(master: Image.Image, prefix: str, sizes: list[int]) -> dict[int, Image.Image]:
-    out: dict[int, Image.Image] = {}
-    for s in sizes:
-        im = resize(master, s)
-        im.save(ROOT / f"{prefix}-{s}.png")
-        out[s] = im
-    return out
-
-
 def font(name: str, size: int) -> ImageFont.FreeTypeFont:
     for f in [
         rf"C:\Windows\Fonts\{name}",
@@ -93,7 +85,7 @@ def font(name: str, size: int) -> ImageFont.FreeTypeFont:
     return ImageFont.load_default()
 
 
-def build_preview(master: Image.Image, tray_light: Image.Image, tray_dark: Image.Image) -> None:
+def build_preview(master: Image.Image) -> None:
     W, H = 1600, 1000
     img = Image.new("RGB", (W, H), "#F4F6FA")
     d = ImageDraw.Draw(img)
@@ -115,7 +107,7 @@ def build_preview(master: Image.Image, tray_light: Image.Image, tray_dark: Image
 
         d.text((x0 + 54, 46), "WinTask", font=f_title, fill=fg)
         d.text((x0 + 54, 102), "W-Pulse · Windows 11 扁平化应用图标", font=f_cn, fill=muted)
-        d.text((x0 + 54, 132), "纯白 W 波形 + 扁平活性点 · 扁平蓝色圆角方形 · 浅色 / 深色适配", font=f_cn_s, fill=muted)
+        d.text((x0 + 54, 132), "纯白 W 波形 + 扁平活性点 · 扁平蓝色圆角方形 · 应用与托盘统一标识", font=f_cn_s, fill=muted)
 
         hero = resize(master, 270)
         img.paste(hero, (x0 + 54, 196), hero)
@@ -145,22 +137,21 @@ def build_preview(master: Image.Image, tray_light: Image.Image, tray_dark: Image
             d.text((x, 620), f"{s}", font=f_mono, fill=muted)
             x += 64
 
-        # tray icons
-        d.text((px, 684), "托盘单色标记（16 / 20 / 24 / 32 / 48）", font=f_cn_b, fill=fg)
-        tray = tray_light if not dark else tray_dark
+        # tray icons: same W-Pulse artwork as the application icon
+        d.text((px, 684), "托盘图标（与应用图标一致，16–48 px）", font=f_cn_b, fill=fg)
         tx = px
         for s in [48, 32, 24, 20, 16]:
             plate = "#1F2937" if not dark else "#F1F5F9"
             d.rounded_rectangle([tx, 720, tx + 62, 782], radius=12, fill=plate, outline=border)
-            ti = resize(tray, s)
+            ti = resize(master, s)
             img.paste(ti, (tx + (62 - s) // 2, 720 + (62 - s) // 2), ti)
             d.text((tx + 20, 792), f"{s}", font=f_mono, fill=muted)
             tx += 70
 
         # usage note card
         d.rounded_rectangle([px, 836, x0 + 744, 902], radius=12, fill=sub_bg, outline=border)
-        d.text((px + 16, 850), "SVG 主稿 · PNG 16–512 + 1024 · ICO 16–256 · 托盘 16–48", font=f_cn_s, fill=muted)
-        d.text((px + 16, 872), "扁平圆角方形 · 纯白 W 波形 · 可直接用于 Win32 资源与安装器", font=f_cn_s, fill=muted)
+        d.text((px + 16, 850), "SVG 主稿 · PNG 1024 / 256 / 128 · ICO 16–256 · 托盘 32", font=f_cn_s, fill=fg)
+        d.text((px + 16, 872), "应用、安装器与托盘共用同一标识 · 可直接用于 Win32 资源", font=f_cn_s, fill=muted)
 
     d.rectangle([0, H - 72, W, H], fill="#0F1117")
     d.text((54, H - 46), "WinTask Icon System · W-Pulse Flat", font=font("segoeuib.ttf", 15), fill="#F8FAFC")
@@ -176,23 +167,19 @@ def main() -> None:
         render_svg(MASTER, master_png, 1024)
         master = Image.open(master_png).convert("RGBA")
         master.save(ROOT / "wintask-icon-1024.png")
-        export_png_set(master, "wintask-icon", SIZES)
+
+        for s in ICON_SIZES:
+            resize(master, s).save(ROOT / f"wintask-icon-{s}.png")
 
         # multi-size ICO
         ico_base = resize(master, 256)
         ico_base.save(ROOT / "wintask.ico", format="ICO", sizes=[(s, s) for s in ICO_SIZES])
         print("ICO sizes:", sorted(Image.open(ROOT / "wintask.ico").info.get("sizes", [])))
 
-        # tray variants
-        tray_imgs: dict[str, Image.Image] = {}
-        for name, svg in [("light", TRAY_LIGHT), ("dark", TRAY_DARK)]:
-            out = tmp_path / f"tray-{name}.png"
-            render_svg(svg, out, 256)
-            base = Image.open(out).convert("RGBA")
-            export_png_set(base, f"wintask-tray-{name}", TRAY_SIZES)
-            tray_imgs[name] = base
+        # tray icon uses the same W-Pulse artwork as the application icon
+        resize(master, 32).save(ROOT / "wintask-tray-32.png")
 
-        build_preview(master, tray_imgs["light"], tray_imgs["dark"])
+        build_preview(master)
         print("Generated icon assets in", ROOT)
 
 

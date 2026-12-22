@@ -358,7 +358,7 @@ Windows NPU 性能计数器（能力探测） || Windows NPU performance counter
 恢复默认 || Restore defaults
 恢复默认列 || Restore default columns
 恢复默认排序 || Restore default sort
-悬停提示与托盘图标显示实时 CPU 占用（图标每秒刷新） || Show live CPU usage in hover tooltip and tray icon (icon refreshes every second)
+悬停提示显示实时 CPU 占用；托盘图标保持 W-Pulse 标识，活性点颜色随负载变化（每秒刷新） || Show live CPU in the hover tooltip; the tray icon keeps the W-Pulse mark with an activity dot colored by load (refreshes every second)
 所有核心操作均可键盘完成；分隔条可 Tab 聚焦并用方向键调整 || All core operations are keyboard-accessible; splitters can be focused with Tab and adjusted with arrow keys
 所选进程均受保护 || All selected processes are protected
 打开命令面板 || Open command palette
@@ -370,7 +370,7 @@ Windows NPU 性能计数器（能力探测） || Windows NPU performance counter
 托盘、阈值与 0.2.0+ 监控预览；不安装常驻服务或驱动。 || Tray, thresholds and 0.2.0+ monitor previews; no resident services or drivers.
 托盘右键菜单 || Tray context menu
 托盘图标 || Tray icon
-托盘实时 CPU（提示与图标） || Tray live CPU (tooltip and icon)
+托盘实时 CPU（提示与图标状态） || Tray live CPU (tooltip and icon state)
 托盘提示显示摘要 || Show summary in tray tooltip
 执行 || Execute
 折叠 || Collapse

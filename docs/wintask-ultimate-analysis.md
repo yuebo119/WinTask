@@ -281,7 +281,7 @@ flowchart LR
 
 - 性能门禁与实现状态见 `docs/wintask-0.1.0-verification.md` 与 `docs/wintask-test-performance-plan.md`；
 - 0.1.0 实测：冷启动 P95 118.06/125.86 ms、热启动 P95 75.2 ms、UI tick P95 3.22–3.48 ms、1000 行排序 1.16 ms、平滑滚动 2.39 ms；
-- NativeAOT 单文件 17,800,192 字节；107 项测试；26 张黄金截图；AOT 冒烟与 NSIS 安装/卸载冒烟通过；
+- NativeAOT 单文件 17,799,168 字节；107 项测试；26 张黄金截图；AOT 冒烟与 NSIS 安装/卸载冒烟通过；
 - 0.1.0 按 ADR-0014 跳过空闲工作集 ≤80 MB、72 h soak 与 VM 测试；这些仍作为后续版本验证项；
 - 正确性测试：与系统性能计数器和任务管理器同刻快照做容差对比；PID 复用、父进程先退出、短命进程、无 GPU/无 NPU、权限不足等不变量测试；
 - 发布门禁：`dotnet format --verify-no-changes`、SDK 分析器 warnings-as-errors、AOT/trim 警告清零、`dotnet list package --vulnerable`、测试全过、gitleaks 无泄漏。

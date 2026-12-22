@@ -30,11 +30,8 @@
     <EmbeddedResource Include="..\..\assets\branding\wintask-icon-256.png"
                       Link="Assets\wintask-icon.png"
                       LogicalName="WinTask.Desktop.wintask-icon.png" />
-    <EmbeddedResource Include="..\..\assets\branding\wintask-tray-light-32.png"
-                      Link="Assets\wintask-tray-light.png"
-                      LogicalName="WinTask.Desktop.tray-light.png" />
-    <EmbeddedResource Include="..\..\assets\branding\wintask-tray-dark-32.png"
-                      Link="Assets\wintask-tray-dark.png"
-                      LogicalName="WinTask.Desktop.tray-dark.png" />
+    <EmbeddedResource Include="..\..\assets\branding\wintask-tray-32.png"
+                      Link="Assets\wintask-tray.png"
+                      LogicalName="WinTask.Desktop.tray.png" />
   </ItemGroup>
 </Project>
