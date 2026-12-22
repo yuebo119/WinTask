@@ -128,7 +128,7 @@ public sealed class ConnectionsPage : Component
             disabled: !canDisconnect,
             tooltip: selected.Count == 0 ? "请先选择连接" : canDisconnect ? "断开选中连接" : "仅支持断开 IPv4 TCP 连接；IPv6/UDP 不提供强制断开",
             icon: WtIcons.X));
-        toolbar.Children.Add(UiKit.IconButton(WtIcons.Refresh, () => _ = model.LoadConnectionsAsync(), "刷新连接", tooltip: "刷新（2 秒自动刷新）", size: 14));
+        toolbar.Children.Add(UiKit.IconButton(WtIcons.Refresh, () => _ = model.LoadConnectionsAsync(), "刷新连接", tooltip: "刷新（2 秒自动刷新）", size: 16));
         return toolbar;
     }
 

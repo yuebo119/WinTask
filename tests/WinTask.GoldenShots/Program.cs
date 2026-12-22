@@ -65,7 +65,7 @@ internal static class Program
 
         var time = new ManualTimeProvider(new DateTimeOffset(2026, 12, 21, 14, 30, 0, TimeSpan.FromHours(8)));
         AppRuntime runtime = CreateRuntime(time);
-        TextEngine textEngine = new DefaultTextEngine(SystemFonts.CreateCollection());
+        TextEngine textEngine = TextEngineFactory.Create();
 
         // Warm page: fills performance history with 45 deterministic samples.
         var perfSettings = new AppSettings();
@@ -114,6 +114,7 @@ internal static class Program
 
         // Process page and overlay variants with the latest snapshot.
         Shot(outDir, textEngine, runtime, "processes-light-1240x800.png");
+        Shot(outDir, textEngine, runtime, "processes-sorted-memory-1240x800.png", setup: model => model.SetSort(new ProcessSort(ProcessColumnKey.Memory, Descending: true)));
         Shot(outDir, textEngine, runtime, "processes-dark-1240x800.png", configure: s => s.Appearance.Theme = AppTheme.Dark);
         Shot(outDir, textEngine, runtime, "processes-high-contrast-1240x800.png", configure: s => s.Appearance.HighContrast = true);
         Shot(outDir, textEngine, runtime, "processes-200pct-1240x800.png", width: 1240, height: 800, scale: 2f);
@@ -233,7 +234,7 @@ internal static class Program
     {
         var time = new ManualTimeProvider(new DateTimeOffset(2026, 12, 21, 14, 30, 0, TimeSpan.FromHours(8)));
         AppRuntime runtime = CreateRuntime(time);
-        TextEngine textEngine = new DefaultTextEngine(SystemFonts.CreateCollection());
+        TextEngine textEngine = TextEngineFactory.Create();
         var settings = new AppSettings();
         settings.Language.Preference = LanguagePreference.English;
         var page = new ShellPage { Runtime = runtime, Settings = settings, AutoRefresh = false };

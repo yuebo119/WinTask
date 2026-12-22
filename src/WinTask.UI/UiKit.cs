@@ -13,7 +13,7 @@ internal static class UiKit
     private static byte[]? s_brandIconBytes;
     private static bool s_brandIconLoaded;
 
-    public static Svg Icon(SvgDocument? document, float size = 14, string extraClass = "")
+    public static Svg Icon(SvgDocument? document, float size = 16, string extraClass = "")
     {
         string dim = size.ToString("0.#", CultureInfo.InvariantCulture) + "px";
         var svg = new Svg(document)
@@ -43,7 +43,7 @@ internal static class UiKit
             return AppGlyph(name, groupKey, large, group);
         }
 
-        float size = large ? 34f : 20f;
+        float size = large ? 40f : 24f;
         var image = new Image
         {
             Source = icon,
@@ -131,7 +131,7 @@ internal static class UiKit
         var children = new NodeList();
         if (icon is not null)
         {
-            children.Add(Icon(icon, 14));
+            children.Add(Icon(icon, 16));
         }
 
         children.Add(new Text(label));
@@ -165,7 +165,7 @@ internal static class UiKit
         return IconButton((Node)new Text(glyph), onClick, ariaLabel, active, tooltip);
     }
 
-    public static Div IconButton(SvgDocument icon, Action onClick, string ariaLabel, bool active = false, string? tooltip = null, float size = 16)
+    public static Div IconButton(SvgDocument icon, Action onClick, string ariaLabel, bool active = false, string? tooltip = null, float size = 18)
     {
         return IconButton(Icon(icon, size), onClick, ariaLabel, active, tooltip);
     }

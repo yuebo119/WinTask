@@ -2110,7 +2110,7 @@ public sealed class PerformancePage : Component
                 new Div
                 {
                     Class = "wt-stat-foot",
-                    Children = [UiKit.Icon(WtIcons.Info, 12), new Text(StatsSourceText(resource.Kind))],
+                    Children = [UiKit.Icon(WtIcons.Info, 14), new Text(StatsSourceText(resource.Kind))],
                 },
             ],
         };
@@ -2650,7 +2650,7 @@ public sealed class PerformancePage : Component
                             Children =
                             [
                                 UiKit.Button("刷新", () => _ = model.EnsureHardwareAsync(forceRefresh: true), "ghost small", icon: WtIcons.Refresh),
-                                UiKit.IconButton(WtIcons.X, model.CloseHardwareSheet, "关闭硬件详情", size: 15),
+                                UiKit.IconButton(WtIcons.X, model.CloseHardwareSheet, "关闭硬件详情", size: 17),
                             ],
                         },
                     ],

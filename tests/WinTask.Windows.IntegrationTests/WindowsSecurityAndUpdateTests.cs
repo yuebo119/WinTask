@@ -277,13 +277,15 @@ public sealed class WindowsSecurityAndUpdateTests
     [Test]
     public async Task Single_instance_guard_is_primary_only_on_one_thread()
     {
-        using SingleInstanceGuard primary = SingleInstanceGuard.Acquire();
+        // 使用独立互斥锁名，避免测试时正在运行的 WinTask 实例干扰断言。
+        string instanceName = $"Local\\WinTask.SingleInstance.Test.{Environment.ProcessId}.{Guid.NewGuid():N}";
+        using SingleInstanceGuard primary = SingleInstanceGuard.Acquire(instanceName);
         await Assert.That(primary.IsPrimary).IsTrue();
         bool? secondaryPrimary = null;
         using var started = new ManualResetEventSlim(false);
         var thread = new Thread(() =>
         {
-            using SingleInstanceGuard secondary = SingleInstanceGuard.Acquire();
+            using SingleInstanceGuard secondary = SingleInstanceGuard.Acquire(instanceName);
             secondaryPrimary = secondary.IsPrimary;
             started.Set();
         });

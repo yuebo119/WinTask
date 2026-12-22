@@ -24,7 +24,7 @@ internal static class ManagementUi
             Class = "wt-search wt-mt-search",
             Children =
             [
-                UiKit.Icon(WtIcons.Search, 14, "wt-search-icon"),
+                UiKit.Icon(WtIcons.Search, 16, "wt-search-icon"),
                 input,
             ],
         };
@@ -177,7 +177,7 @@ internal static class ManagementUi
         return new Div
         {
             Class = "wt-sheet-header",
-            Children = [main, UiKit.IconButton(WtIcons.X, onClose, "关闭详情", size: 15)],
+            Children = [main, UiKit.IconButton(WtIcons.X, onClose, "关闭详情", size: 17)],
         };
     }
 

@@ -200,7 +200,7 @@ public static class Program
             {
                 // Software fallback renders on the UI thread with one cache/thread footprint; parallel band
                 // workers each keep glyph/image caches and cost ~10 MB for a single visible window.
-                builder.UseRenderer(new SoftwareRenderBackend { RasterThreads = 1, UseNativeGlyphRasterization = false });
+                builder.UseRenderer(new SoftwareRenderBackend { RasterThreads = 1 });
             }
 
             builder.UseRenderCacheOptions(options =>
@@ -211,7 +211,7 @@ public static class Program
                 options.MaxGpuImageCacheBytes = 8L * 1024 * 1024;
                 options.MaxGpuLayerCacheBytes = 8L * 1024 * 1024;
             });
-            builder.UseTextEngine(new AwAUI.Text.DefaultTextEngine(AwAUI.Text.SystemFonts.CreateCollection(), shapeCacheEntries: 1024));
+            builder.UseTextEngine(TextEngineFactory.Create());
 
             return builder
                 .ConfigureHost((host, context) =>

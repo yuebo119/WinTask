@@ -66,7 +66,7 @@ public sealed class StartupPage : Component
         bool canDisable = selected.Count > 0 && selected.Exists(item => item.IsEnabled);
         toolbar.Children.Add(UiKit.Button("启用", () => model.RequestStartupBatchToggle(true, selected), "small", disabled: !canEnable, tooltip: canEnable ? null : "请选择已禁用的启动项", icon: WtIcons.Play));
         toolbar.Children.Add(UiKit.Button("禁用", () => model.RequestStartupBatchToggle(false, selected), "danger-soft small", disabled: !canDisable, tooltip: canDisable ? null : "请选择已启用的启动项", icon: WtIcons.Square));
-        toolbar.Children.Add(UiKit.IconButton(WtIcons.Refresh, () => _ = model.LoadStartupAsync(), "刷新启动项", tooltip: "刷新启动项", size: 14));
+        toolbar.Children.Add(UiKit.IconButton(WtIcons.Refresh, () => _ = model.LoadStartupAsync(), "刷新启动项", tooltip: "刷新启动项", size: 16));
         toolbar.Children.Add(new Text("上次 BIOS 所用时间：" + (lastBios is { } seconds ? seconds.ToString("0.0", CultureInfo.InvariantCulture) + " 秒" : "—")) { Class = "wt-mt-note" });
 
         var rowRefs = new Dictionary<string, Ref<Element>>(StringComparer.Ordinal);

@@ -351,9 +351,9 @@ public sealed class ShellPage : Component
             () => model.UpdateSettings(s => s.Appearance.Theme = s.Appearance.Theme == AppTheme.Dark ? AppTheme.Light : AppTheme.Dark),
             "切换浅色 / 深色主题",
             tooltip: "切换浅色 / 深色主题",
-            size: 15);
+            size: 17);
 
-        var settingsButton = UiKit.IconButton(WtIcons.Settings, () => model.OpenSettings(), "设置", tooltip: "设置 (Ctrl+,)", size: 15);
+        var settingsButton = UiKit.IconButton(WtIcons.Settings, () => model.OpenSettings(), "设置", tooltip: "设置 (Ctrl+,)", size: 17);
         var menuButton = UiKit.IconButton(WtIcons.Ellipsis, model.ToggleAppMenu, "应用菜单", active: model.Ui.Peek().AppMenuOpen, tooltip: "应用菜单", size: 16);
 
         var cmdTrigger = new Div
@@ -364,7 +364,7 @@ public sealed class ShellPage : Component
             AriaLabel = "打开命令面板",
             Children =
             [
-                UiKit.Icon(WtIcons.Command, 14),
+                UiKit.Icon(WtIcons.Command, 16),
                 new Text("命令面板") { Class = "wt-cmd-placeholder" },
                 new Span("Ctrl K") { Class = "wt-kbd" },
             ],
@@ -455,7 +455,7 @@ public sealed class ShellPage : Component
             Role = Role.Button,
             TabIndex = 0,
             AriaLabel = aria,
-            Children = [UiKit.Icon(icon, 14)],
+            Children = [UiKit.Icon(icon, 16)],
         };
         button.Attributes["data-window-region"] = region;
         button.Attributes["title"] = aria;
@@ -491,7 +491,7 @@ public sealed class ShellPage : Component
                 Role = Role.Tab,
                 TabIndex = 0,
                 AriaLabel = planned is null ? label : label + "（" + planned + " 开放）",
-                Children = [UiKit.Icon(icon, 14), new Text(label)],
+                Children = [UiKit.Icon(icon, 16), new Text(label)],
             };
             if (planned is not null)
             {
@@ -630,7 +630,7 @@ public sealed class ShellPage : Component
             Class = "wt-status-badge",
             Children =
             [
-                UiKit.Icon(WtIcons.Shield, 12),
+                UiKit.Icon(WtIcons.Shield, 14),
                 new Text(model.Runtime.IsElevated ? "管理员" : "标准权限"),
             ],
         });

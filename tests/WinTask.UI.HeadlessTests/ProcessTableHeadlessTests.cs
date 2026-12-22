@@ -7,6 +7,7 @@ using AwAUI;
 using AwAUI.Graphics;
 using AwAUI.Headless;
 using AwAUI.Platform;
+using AwAUI.Render;
 using AwAUI.Text.Testing;
 using AwAUI.UI;
 using WinTask.Domain;
@@ -1115,6 +1116,99 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(model.Ui.Peek().ResourceIndex).IsEqualTo(1);
         List<Element> reordered = host.FindAll(e => HasClass(e, "wt-res-item"));
         await Assert.That(reordered[0].GetAttribute("aria-label")).Contains("内存").WithComparison(StringComparison.Ordinal);
+    }
+
+    [Test]
+    public async Task Theme_applies_thin_scrollbars_and_switches_thumb_color_in_dark_mode()
+    {
+        AppRuntime runtime = CreateRuntime();
+        await runtime.Sampler.SampleOnceAsync();
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames(20);
+
+        Element scroll = await Assert.That(host.FindAll(e => e.GetAttribute("class") == "wt-pt-scroll")).HasSingleItem();
+        await Assert.That(scroll.ComputedStyle).IsNotNull();
+        await Assert.That(scroll.ComputedStyle!.ScrollbarWidth.ToString()).IsEqualTo("Thin");
+        await Assert.That(scroll.ComputedStyle.ScrollbarColor.IsAuto).IsFalse();
+        Color lightThumb = scroll.ComputedStyle.ScrollbarColor.Thumb.Value;
+
+        page.Model!.UpdateSettings(s => s.Appearance.Theme = WinTask.Domain.AppTheme.Dark);
+        host.RunFrames(20);
+        scroll = await Assert.That(host.FindAll(e => e.GetAttribute("class") == "wt-pt-scroll")).HasSingleItem();
+        await Assert.That(scroll.ComputedStyle).IsNotNull();
+        await Assert.That(scroll.ComputedStyle!.ScrollbarWidth.ToString()).IsEqualTo("Thin");
+        await Assert.That(scroll.ComputedStyle.ScrollbarColor.IsAuto).IsFalse();
+        Color darkThumb = scroll.ComputedStyle.ScrollbarColor.Thumb.Value;
+        await Assert.That(darkThumb.Equals(lightThumb)).IsFalse();
+        await Assert.That(darkThumb.Equals(Color.FromRgb(255, 255, 255))).IsFalse();
+    }
+
+    private sealed class DarkScrollHost : Component
+    {
+        private readonly ProcessViewRow[] _rows;
+
+        public DarkScrollHost(ProcessViewRow[] rows) => _rows = rows;
+
+        protected override string GlobalStyleSheet => ShellStyles.Css;
+
+        protected override Node Build()
+        {
+            var app = new Div
+            {
+                Class = "wt-app",
+                Children =
+                [
+                    new ProcessTable
+                    {
+                        Rows = _rows,
+                        Columns = ProcessRow.DefaultColumns,
+                        Selected = new HashSet<ProcessKey>(),
+                        RowHeight = 32,
+                        Dark = true,
+                    },
+                ],
+            };
+            app.Attributes["data-wt-dark"] = "true";
+            return app;
+        }
+    }
+
+    [Test]
+    public async Task Dark_process_table_scrollbar_renders_dark_thumb_pixels()
+    {
+        ProcessRow[] data = ProcessRowFactory.CreateSynthetic(1000);
+        ProcessViewRow[] view = ProcessViewLogic.BuildView(data, null, ProcessSort.Default, ProcessViewMode.List);
+        var host = new UiHost(new DarkScrollHost(view), 1240, 800);
+        Element scroll = await Assert.That(host.FindAll(e => e.GetAttribute("class") == "wt-pt-scroll")).HasSingleItem();
+        scroll.ScrollController.JumpTo(0, 400);
+        host.RunFrames(2);
+        await Assert.That(scroll.ScrollController.OffsetY).IsGreaterThan(0);
+
+        Rect scrollRect = scroll.GetBoundingClientRect();
+        var backend = new SoftwareRenderBackend();
+        using RenderTarget target = backend.CreateOffscreenTarget(new PixelSize(1240, 800), 1f);
+        var options = new RenderOptions(Color.White, null, null, null, host.Pipeline.VisualSlots);
+        target.Render(host.Pipeline.Frame, in options);
+        byte[] pixels = new byte[1240 * 800 * 4];
+        target.ReadPixels(new PixelRect(0, 0, 1240, 800), pixels, PixelFormat.Rgba8888);
+        int thumbMaxChannel = 0;
+        int right = (int)MathF.Floor(scrollRect.Right);
+        int left = Math.Max(0, right - 10);
+        int top = Math.Max(0, (int)MathF.Ceiling(scrollRect.Top));
+        int bottom = Math.Min(800, (int)MathF.Floor(scrollRect.Bottom));
+        for (int y = top; y < bottom; y++)
+        {
+            for (int x = left; x < right; x++)
+            {
+                int offset = (y * 1240 + x) * 4;
+                thumbMaxChannel = Math.Max(thumbMaxChannel, Math.Max(pixels[offset], Math.Max(pixels[offset + 1], pixels[offset + 2])));
+            }
+        }
+
+        await Assert.That(thumbMaxChannel).IsGreaterThan(50);
+        await Assert.That(thumbMaxChannel).IsLessThan(180);
     }
 
     [Test]

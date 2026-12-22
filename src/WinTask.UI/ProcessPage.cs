@@ -147,7 +147,7 @@ public sealed class ProcessPage : Component
             Class = "wt-search",
             Children =
             [
-                UiKit.Icon(WtIcons.Search, 14, "wt-search-icon"),
+                UiKit.Icon(WtIcons.Search, 16, "wt-search-icon"),
                 searchInput,
                 new Span("Ctrl F") { Class = "wt-kbd" },
             ],
@@ -159,7 +159,7 @@ public sealed class ProcessPage : Component
             Role = Role.Button,
             TabIndex = 0,
             AriaLabel = "显示列",
-            Children = [UiKit.Icon(WtIcons.Columns, 14), new Text("列")],
+            Children = [UiKit.Icon(WtIcons.Columns, 16), new Text("列")],
         };
         columnsButton.OnClick = e =>
         {
@@ -173,7 +173,7 @@ public sealed class ProcessPage : Component
             Role = Role.Button,
             TabIndex = 0,
             AriaLabel = ui.Paused ? "继续刷新" : "暂停刷新",
-            Children = [UiKit.Icon(ui.Paused ? WtIcons.Play : WtIcons.Pause, 15)],
+            Children = [UiKit.Icon(ui.Paused ? WtIcons.Play : WtIcons.Pause, 17)],
         };
         pauseButton.OnClick = e =>
         {
@@ -191,7 +191,7 @@ public sealed class ProcessPage : Component
             Children =
             [
                 new Text(FormatInterval(ui.IntervalSeconds)),
-                UiKit.Icon(WtIcons.ChevronDown, 12),
+                UiKit.Icon(WtIcons.ChevronDown, 14),
             ],
         };
         intervalButton.OnClick = e =>
@@ -238,7 +238,7 @@ public sealed class ProcessPage : Component
             Role = Role.Button,
             TabIndex = 0,
             AriaLabel = label + "视图",
-            Children = [UiKit.Icon(icon, 13), new Text(label)],
+            Children = [UiKit.Icon(icon, 17), new Text(label)],
         };
         button.OnClick = e =>
         {
@@ -621,7 +621,7 @@ public sealed class ProcessPage : Component
             Children =
             [
                 headerMain,
-                UiKit.IconButton(WtIcons.X, model.CloseDetail, "关闭详情", size: 15),
+                UiKit.IconButton(WtIcons.X, model.CloseDetail, "关闭详情", size: 17),
             ],
         };
 

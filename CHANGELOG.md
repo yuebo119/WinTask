@@ -28,13 +28,14 @@
 - **右键菜单精简与自动避让（0.2.0 收尾）**：`ContextMenuView` 布局后测量并自动向下/向上、向左/右翻转，仅允许纵向滚动、禁止横向滚动，长标签换行；移除菜单内全部 0.3.0 占位项与重复子项（进程菜单精简为 详情/切换到窗口/结束任务/结束进程树/重新启动资源管理器/暂停恢复/效率模式/设置优先级…/窗口操作…/高级操作…/复制/打开文件位置；优先级、窗口操作、服务启动类型改为紧凑二级菜单；服务/启动/连接仅显示当前可用动作；性能图表移除重复的图形模式分组）。
 - **选中行样式统一（0.2.0 收尾）**：管理页表格修正为 `--wt-sel` 背景 + 2.5 px 主色左侧指示条（与自绘进程表 palette 同值），高对比度追加 2 px 主色外框；性能资源卡选中、命令面板选中项与设置导航选中项统一使用同一 token/指示条。
 - **管理员重启修复（0.2.0 收尾）**：点击“以管理员身份重启”先保存设置并触发系统 UAC；新实例带 `--elevated-restart` 启动并等待旧实例释放单实例互斥锁后接管（保留单实例保护），旧实例仅在新进程成功创建后退出；取消 UAC 时继续运行并提示“已取消管理员权限请求”。
-- **依赖与文档**：AwAUI 0.3.3 → **0.3.6**（ADR-0022）；新增 0.2.0 架构 ADR-0023；任务清单/指标/UIUX/右键菜单/布局/测试计划/README/第三方声明与 SBOM 同步；黄金截图新增服务右键菜单并更新至 40 张；`scripts/soak.ps1`。
+- **视觉与体验重设计（0.2.0 收尾第二轮）**：修复夜间模式列表滚动条仍为纯白——全局统一 6 px overlay 细滚动条并设置 `scrollbar-color: var(--wt-scroll-thumb) transparent`（浅色 `rgba(23,28,38,0.24)`、深色 `rgba(255,255,255,0.22)`）；重写浅/深色主题为分层灰底（浅色 `chrome #e7eaf0 / bg #eef0f4 / muted #e8ebf0 / card #fbfcfd / surface #f3f5f8 / elevated #ffffff`；深色 `chrome #0b0d11 / bg #111419 / muted #151920 / card #191d25 / surface #222731 / elevated #1e232c`），标题栏/菜单栏/标签栏/状态栏统一 `--wt-chrome`；主卡片/按钮/输入框/内嵌小卡/状态徽章去边框改背景层次与阴影，仅浮层保留低对比边框，表格行使用极淡 `--wt-line`；全局字体栈改为 `"Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif`，字号统一整数 px + `-webkit-font-smoothing: subpixel-antialiased`，新增 `TextEngineFactory` 显式字体族并恢复软件渲染原生字形栅格化以适配 ClearType；进程表行图标加大至 24 px（紧凑 22 px）、列表/详情 24/40 px、Lucide 图标整体 +2；按 CPU/内存/磁盘/网络/GPU 排序时仅对排序列绘制整格琥珀渐变（非分区行最大值归一化、`t = ratio^0.78`；浅色 `rgba(245,166,35,18..200)`、深色 `8..56`、高对比 `20..110`），未排序列只显示数值文本；新增 `processes-sorted-memory-1240x800.png` 黄金截图。
+- **依赖与文档**：AwAUI 0.3.3 → **0.3.6**（ADR-0022）；新增 0.2.0 架构 ADR-0023；任务清单/指标/UIUX/右键菜单/布局/测试计划/README/第三方声明与 SBOM 同步；黄金截图新增服务右键菜单与按内存排序渐变并更新至 41 张；`scripts/soak.ps1`。
 
 ### Changed
 
 - 0.2.0 版本号（`AppRuntime.Version`/CLI `--version`/发布脚本默认值/第三方声明）；NativeAOT 单文件发布验证通过。
-- `dotnet test`：135 项测试通过（Domain 15、Engine/Storage 49、UI Headless 38、Windows 集成 33；新增管理页 type-ahead/图标、性能资源拖动排序、电池重设计、右键菜单翻转、设置 ResourceOrder 往返等测试）。
-- 黄金截图 40/40 逐像素一致；`--check-english` 通过；性能探针排序 P95 1.55 ms、平滑 2.76 ms、跳转 14.85 ms（预算内）；NativeAOT `WinTask.exe` 20,545,536 字节。
+- `dotnet test`：137 项测试通过（Domain 15、Engine/Storage 49、UI Headless 40、Windows 集成 33；新增管理页 type-ahead/图标、性能资源拖动排序、电池重设计、右键菜单翻转、设置 ResourceOrder 往返、滚动条主题与暗色像素渲染测试等）。
+- 黄金截图 41/41 逐像素一致；`--check-english` 通过；性能探针排序 P95 1.18 ms、平滑 2.10 ms、跳转 11.00 ms（预算内）；NativeAOT `WinTask.exe` 20,548,608 字节（19.60 MiB）。
 
 ### Notes
 
