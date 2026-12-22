@@ -166,9 +166,13 @@ public sealed class EngineCoreTests
             store,
             time,
             new SamplingOptions { SourceBudgetMs = 500 });
-        await Assert.That(coordinator.IntervalSeconds).IsEqualTo(1);
+        await Assert.That(coordinator.IntervalSeconds).IsEqualTo(1d);
+        coordinator.SetForegroundInterval(0.5);
+        await Assert.That(coordinator.IntervalSeconds).IsEqualTo(0.5d);
+        await Assert.That(coordinator.IntervalMilliseconds).IsEqualTo(500);
+        coordinator.SetForegroundInterval(1);
         coordinator.SetForeground(false);
-        await Assert.That(coordinator.IntervalSeconds).IsEqualTo(5);
+        await Assert.That(coordinator.IntervalSeconds).IsEqualTo(5d);
         coordinator.SetForeground(true);
 
         bool published = await coordinator.SampleOnceAsync();

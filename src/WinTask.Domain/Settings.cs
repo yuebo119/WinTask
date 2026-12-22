@@ -99,16 +99,22 @@ public sealed class ComponentsSettings
     public int WarningThresholdPercent { get; set; } = 70;
 
     public int CriticalThresholdPercent { get; set; } = 90;
+
+    public bool DesktopMonitorEnabled { get; set; }
+
+    public bool TaskbarMonitorEnabled { get; set; }
 }
 
 /// <summary>Refresh category (设置 → 刷新).</summary>
 public sealed class RefreshSettings
 {
-    public int ForegroundIntervalSeconds { get; set; } = 1;
+    public double ForegroundIntervalSeconds { get; set; } = 1;
 
     public int Paused { get; set; }
 
     public int ChartWindowSeconds { get; set; } = 60;
+
+    public bool ShowKernelTime { get; set; }
 }
 
 /// <summary>Permissions category (设置 → 权限).</summary>
@@ -158,6 +164,16 @@ public sealed class ProcessColumnSettings
     public double? Width { get; set; }
 }
 
+/// <summary>Connections page view preferences persisted across restarts.</summary>
+public sealed class ConnectionSettings
+{
+    public bool Grouped { get; set; }
+
+    public bool HideSystem { get; set; }
+
+    public List<string> CollapsedGroups { get; set; } = [];
+}
+
 /// <summary>Performance page layout (resizable resource sidebar and statistics panel widths in DIP).</summary>
 public sealed class PerformanceSettings
 {
@@ -191,6 +207,12 @@ public sealed class ProcessTableSettings
     public List<ProcessColumnSettings> Columns { get; set; } = [];
 
     public AppPage SelectedPage { get; set; } = AppPage.Processes;
+
+    public ResourceDisplayMode ResourceDisplayMode { get; set; } = ResourceDisplayMode.Actual;
+
+    public double DetailSheetWidth { get; set; } = 448;
+
+    public double DetailSheetHeightPercent { get; set; } = 72;
 }
 
 /// <summary>Root settings document persisted to %LOCALAPPDATA%\WinTask\settings.json.</summary>
@@ -220,6 +242,8 @@ public sealed class AppSettings
 
     public PerformanceSettings Performance { get; set; } = new();
 
+    public ConnectionSettings Connections { get; set; } = new();
+
     /// <summary>Normalizes out-of-range or null nested objects after deserialization.</summary>
     public AppSettings Normalize()
     {
@@ -233,6 +257,13 @@ public sealed class AppSettings
         Window ??= new WindowSettings();
         ProcessTable ??= new ProcessTableSettings();
         Performance ??= new PerformanceSettings();
+        Connections ??= new ConnectionSettings();
+        Connections.CollapsedGroups ??= [];
+        if (Connections.CollapsedGroups.Count > 200)
+        {
+            Connections.CollapsedGroups = Connections.CollapsedGroups.GetRange(0, 200);
+        }
+
         ProcessTable.Columns ??= [];
         Performance.StatsWidth = double.IsFinite(Performance.StatsWidth)
             ? System.Math.Clamp(Performance.StatsWidth, PerformanceSettings.MinStatsWidth, PerformanceSettings.MaxStatsWidth)
@@ -251,7 +282,7 @@ public sealed class AppSettings
             Startup.BackgroundIntervalSeconds = 5;
         }
 
-        if (Refresh.ForegroundIntervalSeconds is not (1 or 2 or 5))
+        if (Refresh.ForegroundIntervalSeconds is not (0.5 or 1 or 2 or 5))
         {
             Refresh.ForegroundIntervalSeconds = 1;
         }
@@ -275,6 +306,16 @@ public sealed class AppSettings
         {
             Window.Height = null;
         }
+
+        ProcessTable.ResourceDisplayMode = ProcessTable.ResourceDisplayMode is ResourceDisplayMode.Percent or ResourceDisplayMode.Actual
+            ? ProcessTable.ResourceDisplayMode
+            : ResourceDisplayMode.Actual;
+        ProcessTable.DetailSheetWidth = double.IsFinite(ProcessTable.DetailSheetWidth)
+            ? System.Math.Clamp(ProcessTable.DetailSheetWidth, 360, 640)
+            : 448;
+        ProcessTable.DetailSheetHeightPercent = double.IsFinite(ProcessTable.DetailSheetHeightPercent)
+            ? System.Math.Clamp(ProcessTable.DetailSheetHeightPercent, 40, 90)
+            : 72;
 
         SchemaVersion = CurrentSchemaVersion;
         return this;

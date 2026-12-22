@@ -33,6 +33,18 @@ public sealed class AppRuntime
 
     public IUpdateCoordinator? Updates { get; init; }
 
+    public IServiceStore? Services { get; init; }
+
+    public IStartupStore? Startup { get; init; }
+
+    public IConnectionStore? Connections { get; init; }
+
+    public IFileOccupancyProbe? FileOccupancy { get; init; }
+
+    public IWindowService? Windows { get; init; }
+
+    public IProcessAdvancedService? ProcessAdvanced { get; init; }
+
     public TimeProvider TimeProvider { get; init; } = TimeProvider.System;
 
     public uint SelfPid { get; init; }
@@ -41,7 +53,7 @@ public sealed class AppRuntime
 
     public const string DefaultGitHubUrl = "https://github.com/yuebo119/WinTask";
 
-    public string Version { get; init; } = "0.1.0";
+    public string Version { get; init; } = "0.2.0";
 
     public string GitHubUrl { get; init; } = DefaultGitHubUrl;
 

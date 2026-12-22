@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Text;
 using System.Threading;
 using AwAUI.Platform;
 using AwAUI.UI;
@@ -25,11 +26,17 @@ public sealed class ShellPage : Component
     private Window? _stateWindow;
     private ProcessPage? _processPage;
     private PerformancePage? _performancePage;
+    private ServicesPage? _servicesPage;
+    private StartupPage? _startupPage;
+    private ConnectionsPage? _connectionsPage;
     private AboutPane? _aboutPane;
     private Timer? _timer;
     private bool _subscribed;
     private bool _uiTickWarmed;
     private long _lastTitleClickTime;
+    private string _typeAheadBuffer = string.Empty;
+    private long _typeAheadTimestamp;
+    private int _typeAheadLastIndex = -1;
 
     public AppRuntime? Runtime { get; set; }
 
@@ -71,12 +78,36 @@ public sealed class ShellPage : Component
                     _model?.ShowToast("无法启动资源监视器", NoticeKind.Warning);
                 }
             };
+            _model.OpenServicesConsoleAsync = async () =>
+            {
+                bool launched = await Platform.Launcher.LaunchUriAsync(new Uri("services.msc")).ConfigureAwait(false);
+                if (!launched)
+                {
+                    _model?.ShowToast("无法打开服务管理器", NoticeKind.Warning);
+                }
+            };
+            _model.PickPathAsync = async folder =>
+            {
+                StorageProvider provider = Platform.Files;
+                if (folder)
+                {
+                    PickerResult<StorageFolder> result = await provider.PickFolderAsync(new FilePickerOptions { Title = "选择要查询占用的文件夹" }).ConfigureAwait(false);
+                    return result.IsOk && result.Value is not null ? result.Value.Path : null;
+                }
+
+                PickerResult<IReadOnlyList<StorageFile>> files = await provider.PickFilesAsync(new FilePickerOptions { Title = "选择要查询占用的文件", AllowMultiple = false }).ConfigureAwait(false);
+                return files.IsOk && files.Value is { Count: > 0 } ? files.Value[0].Path : null;
+            };
             _model.RequestExit = ExitHandler ?? (() => HostWindow?.Close());
             OnModelCreated?.Invoke(_model);
             _model.RefreshFromSnapshot(force: true);
             if (AutoRefresh)
             {
-                _timer = new Timer(_ => _model?.RefreshFromSnapshot(), null, 150, 200);
+                _timer = new Timer(_ =>
+                {
+                    _model?.RefreshFromSnapshot();
+                    _model?.TickPages(Environment.TickCount64);
+                }, null, 150, 200);
             }
         }
 
@@ -440,9 +471,9 @@ public sealed class ShellPage : Component
         [
             (AppPage.Processes, "进程", null, WtIcons.Apps),
             (AppPage.Performance, "性能", null, WtIcons.Cpu),
-            (AppPage.Services, "服务", "0.2.0", WtIcons.Server),
-            (AppPage.Startup, "启动", "0.2.0", WtIcons.Rocket),
-            (AppPage.Connections, "连接", "0.2.0", WtIcons.Plug),
+            (AppPage.Services, "服务", null, WtIcons.Server),
+            (AppPage.Startup, "启动", null, WtIcons.Rocket),
+            (AppPage.Connections, "连接", null, WtIcons.Plug),
             (AppPage.History, "历史", "0.3.0", WtIcons.History),
         ];
 
@@ -477,7 +508,7 @@ public sealed class ShellPage : Component
             Children =
             [
                 new Span { Class = "wt-pulse-dot" + (ui.Paused ? " paused" : string.Empty) },
-                new Text(ui.Paused ? "已暂停 · 保留最后快照" : string.Create(CultureInfo.InvariantCulture, $"实时采样 · {ui.IntervalSeconds} 秒")),
+                new Text(ui.Paused ? "已暂停 · 保留最后快照" : string.Create(CultureInfo.InvariantCulture, $"实时采样 · {ui.IntervalSeconds:0.#} 秒")),
             ],
         });
         return bar;
@@ -499,12 +530,37 @@ public sealed class ShellPage : Component
                 _performancePage.Model = model;
                 content.Children.Add(_performancePage);
                 break;
+            case AppPage.Services:
+                _servicesPage ??= new ServicesPage { Model = model, SearchRef = _searchRef };
+                _servicesPage.Model = model;
+                _servicesPage.SearchRef = _searchRef;
+                content.Children.Add(_servicesPage);
+                break;
+            case AppPage.Startup:
+                _startupPage ??= new StartupPage { Model = model, SearchRef = _searchRef };
+                _startupPage.Model = model;
+                _startupPage.SearchRef = _searchRef;
+                content.Children.Add(_startupPage);
+                break;
+            case AppPage.Connections:
+                _connectionsPage ??= new ConnectionsPage { Model = model, SearchRef = _searchRef };
+                _connectionsPage.Model = model;
+                _connectionsPage.SearchRef = _searchRef;
+                content.Children.Add(_connectionsPage);
+                break;
             default:
                 content.Children.Add(BuildPlaceholder(ui.Page));
                 break;
         }
 
-        Node? detail = ProcessPage.BuildDetailSheet(model, ui, snapshot);
+        Node? detail = ui.Page switch
+        {
+            AppPage.Processes => ProcessPage.BuildDetailSheet(model, ui, snapshot),
+            AppPage.Services => ServicesPage.BuildDetailSheet(model, ui, model.Services.Value),
+            AppPage.Startup => StartupPage.BuildDetailSheet(model, ui, model.StartupItems.Value),
+            AppPage.Connections => ConnectionsPage.BuildDetailSheet(model, ui, model.Connections.Value),
+            _ => null,
+        };
         if (detail is not null)
         {
             content.Children.Add(detail);
@@ -523,9 +579,6 @@ public sealed class ShellPage : Component
     {
         (string Title, string Planned, string Description) info = page switch
         {
-            AppPage.Services => ("服务", "0.2.0", "服务页将在 0.2.0 开放：SCM 服务枚举、启动/停止/重启/暂停/恢复、启动类型、依赖与转到进程。"),
-            AppPage.Startup => ("启动", "0.2.0", "启动项页将在 0.2.0 开放：注册表 Run、启动文件夹、应用包启动任务与计划任务，支持启用/禁用与位置筛选。"),
-            AppPage.Connections => ("连接", "0.2.0", "连接页将在 0.2.0 开放：TCP/UDP 端点枚举、进程归属、按应用分组与断开 IPv4 TCP 连接。"),
             _ => ("历史", "0.3.0", "历史页将在 0.3.0 开放：SQLite WAL 本地历史（默认 7 天，可扩展 30 天）、KPI/趋势/Top 进程与本地诊断。"),
         };
 
@@ -542,7 +595,7 @@ public sealed class ShellPage : Component
                         new Text(info.Title) { Class = "wt-placeholder-title" },
                         new Span(info.Planned + " 开放") { Class = "wt-placeholder-badge" },
                         new Text(info.Description) { Class = "wt-notice-box" },
-                        new Text("0.1.0 正式构建只启用进程与性能页；占位页不显示假数据、不提供禁用按钮，可键盘访问并可被屏幕阅读器读出。"),
+                        new Text("占位页不显示假数据、不提供禁用按钮，可键盘访问并可被屏幕阅读器读出。"),
                     ],
                 },
             ],
@@ -620,8 +673,68 @@ public sealed class ShellPage : Component
             case AppPage.Performance:
                 right.Children.Add(UiKit.Button("打开资源监视器", model.OpenResourceMonitor, "ghost small", icon: WtIcons.External));
                 break;
+            case AppPage.Services:
+                {
+                    IReadOnlyList<ServiceInfo> services = model.Services.Value;
+                    int running = 0;
+                    for (int i = 0; i < services.Count; i++)
+                    {
+                        if (services[i].Status == ServiceState.Running)
+                        {
+                            running++;
+                        }
+                    }
+
+                    right.Children.Add(new Text(string.Create(CultureInfo.InvariantCulture, $"{services.Count} 个服务 · {running} 运行中")
+                        + (ui.SelectedServices.Count > 0 ? string.Create(CultureInfo.InvariantCulture, $" · 已选 {ui.SelectedServices.Count}") : string.Empty)));
+                    right.Children.Add(UiKit.Button("打开服务", model.OpenServicesConsole, "ghost small", icon: WtIcons.External));
+                    break;
+                }
+            case AppPage.Startup:
+                {
+                    IReadOnlyList<StartupItem> items = model.StartupItems.Value;
+                    int enabled = 0;
+                    for (int i = 0; i < items.Count; i++)
+                    {
+                        if (items[i].IsEnabled)
+                        {
+                            enabled++;
+                        }
+                    }
+
+                    right.Children.Add(new Text(string.Create(CultureInfo.InvariantCulture, $"{items.Count} 个启动项 · {enabled} 已启用 · {items.Count - enabled} 已禁用")
+                        + (ui.SelectedStartup.Count > 0 ? string.Create(CultureInfo.InvariantCulture, $" · 已选 {ui.SelectedStartup.Count}") : string.Empty)));
+                    break;
+                }
+            case AppPage.Connections:
+                {
+                    IReadOnlyList<ConnectionInfo> connections = model.Connections.Value;
+                    int listen = 0;
+                    int established = 0;
+                    int udp = 0;
+                    for (int i = 0; i < connections.Count; i++)
+                    {
+                        ConnectionInfo item = connections[i];
+                        if (item.Protocol == ConnectionProtocol.Udp)
+                        {
+                            udp++;
+                        }
+                        else if (item.State == ConnectionState.Listen)
+                        {
+                            listen++;
+                        }
+                        else if (item.State == ConnectionState.Established)
+                        {
+                            established++;
+                        }
+                    }
+
+                    right.Children.Add(new Text(string.Create(CultureInfo.InvariantCulture, $"监听 {listen} · 已建立 {established} · UDP {udp}")
+                        + (ui.SelectedConnections.Count > 0 ? string.Create(CultureInfo.InvariantCulture, $" · 已选 {ui.SelectedConnections.Count}") : string.Empty)));
+                    break;
+                }
             default:
-                right.Children.Add(new Text("0.2.0/0.3.0 开放"));
+                right.Children.Add(new Text("0.3.0 开放"));
                 break;
         }
 
@@ -703,6 +816,26 @@ public sealed class ShellPage : Component
             layer.Children.Add(Overlays.BuildConfirm(model, confirm));
         }
 
+        if (ui.ActionConfirm is { } actionConfirm)
+        {
+            layer.Children.Add(Overlays.BuildActionConfirm(model, actionConfirm));
+        }
+
+        if (ui.ColumnDialogOpen)
+        {
+            layer.Children.Add(Overlays.BuildColumnDialog(model, ui));
+        }
+
+        if (ui.FileOccupancyOpen)
+        {
+            layer.Children.Add(Overlays.BuildFileOccupancyDialog(model, ui));
+        }
+
+        if (ui.AdvancedKey is not null)
+        {
+            layer.Children.Add(Overlays.BuildAdvancedDialog(model, ui));
+        }
+
         Node? toast = Overlays.BuildToast(ui.Toast);
         if (toast is not null)
         {
@@ -736,7 +869,8 @@ public sealed class ShellPage : Component
             return;
         }
 
-        if (ui.PaletteOpen || ui.SettingsOpen || ui.LegalDocument is not null || ui.ShortcutsOpen || ui.NewTaskOpen || ui.Confirm is not null)
+        if (ui.PaletteOpen || ui.SettingsOpen || ui.LegalDocument is not null || ui.ShortcutsOpen || ui.NewTaskOpen || ui.Confirm is not null
+            || ui.ActionConfirm is not null || ui.ColumnDialogOpen || ui.FileOccupancyOpen || ui.AdvancedKey is not null || ui.WindowPickerActive)
         {
             return;
         }
@@ -828,7 +962,7 @@ public sealed class ShellPage : Component
         if (ctrl && string.Equals(e.Key, "f", StringComparison.OrdinalIgnoreCase))
         {
             e.PreventDefault();
-            if (ui.Page != AppPage.Processes)
+            if (ui.Page == AppPage.History)
             {
                 model.SetPage(AppPage.Processes);
             }
@@ -837,8 +971,26 @@ public sealed class ShellPage : Component
             return;
         }
 
+        if (e.Key == " " || e.Key == "Space")
+        {
+            e.PreventDefault();
+            model.TogglePause();
+            return;
+        }
+
         if (ui.Page != AppPage.Processes)
         {
+            HandleManagementPageKey(model, ui, e, ctrl, alt);
+            return;
+        }
+
+        // Task Manager type-ahead: pressing a letter jumps to the first visible app/process row
+        // starting with that letter (typing quickly narrows the prefix; repeating cycles matches).
+        if (!ctrl && !alt && !editing && e.Key.Length == 1 && char.IsLetterOrDigit(e.Key[0]))
+        {
+            HandleTypeAhead(model, e.Key[0]);
+            e.PreventDefault();
+            e.StopPropagation();
             return;
         }
 
@@ -879,12 +1031,6 @@ public sealed class ShellPage : Component
             return;
         }
 
-        if (e.Key == " " || e.Key == "Space")
-        {
-            e.PreventDefault();
-            model.TogglePause();
-            return;
-        }
         if (e.Key is "ArrowDown" or "ArrowUp" or "PageDown" or "PageUp" or "Home" or "End")
         {
             e.PreventDefault();
@@ -894,9 +1040,21 @@ public sealed class ShellPage : Component
 
     private void HandleEscape(AppModel model, UiState ui)
     {
-        if (ui.Confirm is not null)
+        if (ui.ActionConfirm is not null)
+        {
+            model.CancelActionConfirm();
+        }
+        else if (ui.Confirm is not null)
         {
             model.CancelConfirm();
+        }
+        else if (ui.ColumnDialogOpen)
+        {
+            model.CloseColumnDialog();
+        }
+        else if (ui.FileOccupancyOpen)
+        {
+            model.CloseFileOccupancyDialog();
         }
         else if (ui.LegalDocument is not null)
         {
@@ -918,6 +1076,10 @@ public sealed class ShellPage : Component
         {
             model.CloseNewTask();
         }
+        else if (ui.AdvancedKey is not null)
+        {
+            model.CloseAdvancedDialog();
+        }
         else if (ui.ContextMenu is not null || ui.AppMenuOpen || ui.ClassicMenu is not null)
         {
             model.CloseMenus();
@@ -925,6 +1087,18 @@ public sealed class ShellPage : Component
         else if (ui.DetailOpen)
         {
             model.CloseDetail();
+        }
+        else if (ui.ServiceDetailName is not null)
+        {
+            model.CloseServiceDetail();
+        }
+        else if (ui.StartupDetailId is not null)
+        {
+            model.CloseStartupDetail();
+        }
+        else if (ui.ConnectionDetailId is not null)
+        {
+            model.CloseConnectionDetail();
         }
         else if (ui.HardwareSheetOpen)
         {
@@ -971,27 +1145,237 @@ public sealed class ShellPage : Component
         return null;
     }
 
-    private static void MoveSelection(AppModel model, UiState ui, string key)
+    private static void HandleManagementPageKey(AppModel model, UiState ui, KeyEvent e, bool ctrl, bool alt)
     {
-        ProcessViewRow[] viewRows = model.BuildViewRows();
-        var rows = new List<ProcessViewRow>(viewRows.Length);
-        for (int i = 0; i < viewRows.Length; i++)
+        if (ui.Page == AppPage.History)
         {
-            if (!viewRows[i].IsGroup)
+            return;
+        }
+
+        if (ctrl && string.Equals(e.Key, "a", StringComparison.OrdinalIgnoreCase))
+        {
+            e.PreventDefault();
+            if (ui.Page == AppPage.Services)
             {
-                rows.Add(viewRows[i]);
+                List<ServiceInfo> visible = ServiceViewLogic.Filter(model.Services.Peek(), ui.ServiceSearch, ui.ServiceFilter, ui.ServiceSortKey, ui.ServiceSortDescending);
+                model.SelectAllServices(visible);
+            }
+            else if (ui.Page == AppPage.Startup)
+            {
+                List<StartupItem> visible = StartupViewLogic.Filter(model.StartupItems.Peek(), ui.StartupSearch, ui.StartupStatusFilter, ui.StartupLocationFilter);
+                model.SelectAllStartup(visible);
+            }
+            else if (ui.Page == AppPage.Connections)
+            {
+                List<ConnectionInfo> visible = ConnectionViewLogic.Filter(model.Connections.Peek(), ui.ConnectionSearch, ui.ConnectionFilter);
+                model.SelectAllConnections(visible);
+            }
+
+            return;
+        }
+
+        if (ctrl && string.Equals(e.Key, "c", StringComparison.OrdinalIgnoreCase))
+        {
+            e.PreventDefault();
+            string text = BuildManagementCopyText(model, ui);
+            if (text.Length > 0)
+            {
+                _ = model.CopyTextAndToastAsync(text, "已复制选中项");
+            }
+
+            return;
+        }
+
+        if (e.Key == "Enter" && ui.ContextMenu is null && ui.AppMenuOpen is false)
+        {
+            if (ui.Page == AppPage.Services && ui.SelectedServices.Count == 1)
+            {
+                ServiceInfo? service = FindService(model, ui.SelectedServices);
+                if (service is not null)
+                {
+                    e.PreventDefault();
+                    model.OpenServiceDetail(service);
+                }
+            }
+            else if (ui.Page == AppPage.Startup && ui.SelectedStartup.Count == 1)
+            {
+                StartupItem? item = FindStartup(model, ui.SelectedStartup);
+                if (item is not null)
+                {
+                    e.PreventDefault();
+                    model.OpenStartupDetail(item);
+                }
+            }
+            else if (ui.Page == AppPage.Connections && ui.SelectedConnections.Count == 1)
+            {
+                ConnectionInfo? connection = FindConnection(model, ui.SelectedConnections);
+                if (connection is not null)
+                {
+                    e.PreventDefault();
+                    model.OpenConnectionDetail(connection);
+                }
+            }
+
+            return;
+        }
+
+        if ((e.Key == "Delete" || (alt && string.Equals(e.Key, "e", StringComparison.OrdinalIgnoreCase))) && ui.SelectedServices.Count + ui.SelectedStartup.Count + ui.SelectedConnections.Count > 0)
+        {
+            e.PreventDefault();
+            if (ui.Page == AppPage.Services)
+            {
+                model.RequestServiceBatchAction(ServiceActionKind.Stop, SelectedServices(model, ui.SelectedServices));
+            }
+            else if (ui.Page == AppPage.Startup)
+            {
+                model.RequestStartupBatchToggle(false, SelectedStartup(model, ui.SelectedStartup));
+            }
+            else if (ui.Page == AppPage.Connections)
+            {
+                model.RequestDisconnectConnections(SelectedConnections(model, ui.SelectedConnections));
+            }
+        }
+    }
+
+    private static ServiceInfo? FindService(AppModel model, HashSet<string> selected)
+    {
+        IReadOnlyList<ServiceInfo> services = model.Services.Peek();
+        for (int i = 0; i < services.Count; i++)
+        {
+            if (selected.Contains(services[i].Name))
+            {
+                return services[i];
             }
         }
 
-        if (rows.Count == 0)
+        return null;
+    }
+
+    private static StartupItem? FindStartup(AppModel model, HashSet<string> selected)
+    {
+        IReadOnlyList<StartupItem> items = model.StartupItems.Peek();
+        for (int i = 0; i < items.Count; i++)
+        {
+            if (selected.Contains(items[i].Id))
+            {
+                return items[i];
+            }
+        }
+
+        return null;
+    }
+
+    private static ConnectionInfo? FindConnection(AppModel model, HashSet<string> selected)
+    {
+        IReadOnlyList<ConnectionInfo> connections = model.Connections.Peek();
+        for (int i = 0; i < connections.Count; i++)
+        {
+            if (selected.Contains(connections[i].Id))
+            {
+                return connections[i];
+            }
+        }
+
+        return null;
+    }
+
+    private static List<ServiceInfo> SelectedServices(AppModel model, HashSet<string> selected)
+    {
+        var result = new List<ServiceInfo>();
+        IReadOnlyList<ServiceInfo> services = model.Services.Peek();
+        for (int i = 0; i < services.Count; i++)
+        {
+            if (selected.Contains(services[i].Name))
+            {
+                result.Add(services[i]);
+            }
+        }
+
+        return result;
+    }
+
+    private static List<StartupItem> SelectedStartup(AppModel model, HashSet<string> selected)
+    {
+        var result = new List<StartupItem>();
+        IReadOnlyList<StartupItem> items = model.StartupItems.Peek();
+        for (int i = 0; i < items.Count; i++)
+        {
+            if (selected.Contains(items[i].Id))
+            {
+                result.Add(items[i]);
+            }
+        }
+
+        return result;
+    }
+
+    private static List<ConnectionInfo> SelectedConnections(AppModel model, HashSet<string> selected)
+    {
+        var result = new List<ConnectionInfo>();
+        IReadOnlyList<ConnectionInfo> connections = model.Connections.Peek();
+        for (int i = 0; i < connections.Count; i++)
+        {
+            if (selected.Contains(connections[i].Id))
+            {
+                result.Add(connections[i]);
+            }
+        }
+
+        return result;
+    }
+
+    private static string BuildManagementCopyText(AppModel model, UiState ui)
+    {
+        var builder = new StringBuilder();
+        if (ui.Page == AppPage.Services)
+        {
+            foreach (ServiceInfo service in SelectedServices(model, ui.SelectedServices))
+            {
+                builder.AppendLine(service.DisplayName + "\t" + service.Name + "\t" + ServiceViewLogic.StateText(service.Status) + "\t" + ServiceViewLogic.StartTypeText(service) + "\t" + (service.Pid?.ToString(CultureInfo.InvariantCulture) ?? "—"));
+            }
+        }
+        else if (ui.Page == AppPage.Startup)
+        {
+            foreach (StartupItem item in SelectedStartup(model, ui.SelectedStartup))
+            {
+                builder.AppendLine(item.Name + "\t" + (item.IsEnabled ? "已启用" : "已禁用") + "\t" + StartupViewLogic.LocationScopeText(item) + "\t" + item.Command);
+            }
+        }
+        else if (ui.Page == AppPage.Connections)
+        {
+            foreach (ConnectionInfo item in SelectedConnections(model, ui.SelectedConnections))
+            {
+                builder.AppendLine(item.ProcessName + "\t" + item.Pid.ToString(CultureInfo.InvariantCulture) + "\t" + ConnectionViewLogic.ProtocolText(item) + "\t"
+                    + item.LocalAddress + "\t" + item.LocalPort.ToString(CultureInfo.InvariantCulture) + "\t"
+                    + (item.RemotePort == 0 ? "*" : item.RemoteAddress) + "\t" + (item.RemotePort == 0 ? "*" : item.RemotePort.ToString(CultureInfo.InvariantCulture)) + "\t"
+                    + ConnectionViewLogic.StateText(item));
+            }
+        }
+
+        return builder.ToString().TrimEnd();
+    }
+
+    private static void MoveSelection(AppModel model, UiState ui, string key)
+    {
+        ProcessViewRow[] viewRows = model.BuildViewRows();
+        var indices = new List<int>(viewRows.Length);
+        for (int i = 0; i < viewRows.Length; i++)
+        {
+            if (viewRows[i].IsProcess)
+            {
+                indices.Add(i);
+            }
+        }
+
+        if (indices.Count == 0)
         {
             return;
         }
 
         int current = -1;
-        for (int i = 0; i < rows.Count; i++)
+        for (int i = 0; i < indices.Count; i++)
         {
-            if (ui.Selected.Contains(rows[i].Key))
+            if (ui.Selected.Contains(viewRows[indices[i]].Key))
             {
                 current = i;
                 break;
@@ -1001,16 +1385,58 @@ public sealed class ShellPage : Component
         int next = key switch
         {
             "Home" => 0,
-            "End" => rows.Count - 1,
-            "ArrowDown" => current < 0 ? 0 : Math.Min(rows.Count - 1, current + 1),
+            "End" => indices.Count - 1,
+            "ArrowDown" => current < 0 ? 0 : Math.Min(indices.Count - 1, current + 1),
             "ArrowUp" => current <= 0 ? 0 : current - 1,
-            "PageDown" => current < 0 ? 0 : Math.Min(rows.Count - 1, current + 10),
+            "PageDown" => current < 0 ? 0 : Math.Min(indices.Count - 1, current + 10),
             "PageUp" => current <= 0 ? 0 : Math.Max(0, current - 10),
             _ => current,
         };
 
-        var selected = new HashSet<ProcessKey> { rows[next].Key };
-        ProcessKey anchor = rows[next].Key;
-        model.UpdateUi(s => s with { Selected = selected, Anchor = anchor });
+        if (next >= 0)
+        {
+            model.SelectTypeAheadRow(viewRows, indices[next]);
+        }
+    }
+
+    private void HandleTypeAhead(AppModel model, char pressed)
+    {
+        long now = Environment.TickCount64;
+        if (now - _typeAheadTimestamp > 1000)
+        {
+            _typeAheadBuffer = string.Empty;
+            _typeAheadLastIndex = -1;
+        }
+
+        _typeAheadTimestamp = now;
+        _typeAheadBuffer += char.ToLowerInvariant(pressed);
+        ProcessViewRow[] rows = ComputeViewRows(model);
+        bool repeat = _typeAheadBuffer.Length > 1 && AllSameChar(_typeAheadBuffer);
+        string prefix = repeat ? _typeAheadBuffer[..1] : _typeAheadBuffer;
+        int start = repeat ? _typeAheadLastIndex + 1 : 0;
+        int match = SelectionLogic.FindTypeAheadRow(rows, prefix, start);
+        if (match < 0 && !repeat && _typeAheadBuffer.Length > 1)
+        {
+            match = SelectionLogic.FindTypeAheadRow(rows, _typeAheadBuffer[^1..], 0);
+        }
+
+        if (match >= 0)
+        {
+            _typeAheadLastIndex = match;
+            model.SelectTypeAheadRow(rows, match);
+        }
+    }
+
+    private static bool AllSameChar(string text)
+    {
+        for (int i = 1; i < text.Length; i++)
+        {
+            if (text[i] != text[0])
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 }

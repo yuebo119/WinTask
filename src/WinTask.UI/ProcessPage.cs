@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using AwAUI.Platform;
 using AwAUI.UI;
 using WinTask.Domain;
 using WinTask.Engine;
@@ -34,10 +35,25 @@ public sealed class ProcessPage : Component
         List<ProcessColumnKey> columns = model.VisibleColumns();
         int rowHeight = model.Settings.Appearance.Density == RowDensity.Compact ? 28 : 32;
         double totalMemory = snapshot.System.Memory.TotalBytes.HasValue ? snapshot.System.Memory.TotalBytes.Value : 0d;
+        double totalDisk = 0d;
+        for (int i = 0; i < snapshot.System.Disks.Count; i++)
+        {
+            DiskDeviceMetrics disk = snapshot.System.Disks[i];
+            totalDisk += (disk.ReadBytesPerSecond.HasValue ? disk.ReadBytesPerSecond.Value : 0d)
+                + (disk.WriteBytesPerSecond.HasValue ? disk.WriteBytesPerSecond.Value : 0d);
+        }
 
-        Node header = ui.Selected.Count > 0
-            ? BuildSelectionBar(model, snapshot, viewRows, ui)
-            : BuildToolbar(model, snapshot, ui);
+        double totalNetwork = 0d;
+        for (int i = 0; i < snapshot.System.NetworkAdapters.Count; i++)
+        {
+            NetworkAdapterMetrics adapter = snapshot.System.NetworkAdapters[i];
+            totalNetwork += (adapter.SendMbps.HasValue ? adapter.SendMbps.Value : 0d)
+                + (adapter.ReceiveMbps.HasValue ? adapter.ReceiveMbps.Value : 0d);
+        }
+
+        // The toolbar (and its search box) always stays visible; multi-selection actions live in
+        // the right-click menu and keyboard shortcuts like Windows 11 Task Manager.
+        Node header = BuildToolbar(model, snapshot, ui);
 
         var table = new ProcessTable
         {
@@ -51,13 +67,16 @@ public sealed class ProcessPage : Component
             Dark = ShellPage.ResolveDark(model, ui),
             HighContrast = model.Settings.Appearance.HighContrast,
             TotalMemoryBytes = totalMemory,
+            ResourcePercentMode = ui.ResourceMode == ResourceDisplayMode.Percent,
+            TotalDiskBytesPerSecond = totalDisk,
+            TotalNetworkMbps = totalNetwork,
             Summary = TableSummary.FromSystem(snapshot.System),
             RowMenu = (row, x, y) => BuildRowMenu(model, snapshot, row, x, y),
             GroupMenu = (vr, x, y) => BuildGroupMenu(model, snapshot, vr, x, y),
             ColumnMenu = (key, x, y) => BuildColumnMenu(model, snapshot, key, x, y),
         };
 
-        return new Div
+        var page = new Div
         {
             Class = "wt-page wt-page-processes",
             AriaLabel = "进程",
@@ -71,6 +90,34 @@ public sealed class ProcessPage : Component
                 },
             ],
         };
+        page.OnDragOver = e =>
+        {
+            if (e.Data.Files.Count > 0 || (e.Data.Uris.Count > 0 && e.Data.Uris[0].IsFile))
+            {
+                e.Effect = DragDropEffects.Copy;
+                e.PreventDefault();
+            }
+        };
+        page.OnDrop = e =>
+        {
+            string? path = null;
+            if (e.Data.Files.Count > 0)
+            {
+                path = e.Data.Files[0].Path;
+            }
+            else if (e.Data.Uris.Count > 0 && e.Data.Uris[0].IsFile)
+            {
+                path = e.Data.Uris[0].LocalPath;
+            }
+
+            if (!string.IsNullOrWhiteSpace(path))
+            {
+                e.PreventDefault();
+                e.StopPropagation();
+                model.OpenFileOccupancy(path);
+            }
+        };
+        return page;
     }
 
     private Node BuildToolbar(AppModel model, SnapshotView snapshot, UiState ui)
@@ -117,7 +164,7 @@ public sealed class ProcessPage : Component
         columnsButton.OnClick = e =>
         {
             e.StopPropagation();
-            model.OpenContextMenu(new ContextMenuModel(BuildColumnPickerItems(model), e.Position.X, e.Position.Y, "显示列"));
+            model.OpenColumnDialog();
         };
 
         var pauseButton = new Div
@@ -143,22 +190,23 @@ public sealed class ProcessPage : Component
             AriaLabel = "刷新间隔",
             Children =
             [
-                new Text(string.Create(CultureInfo.InvariantCulture, $"{ui.IntervalSeconds} 秒")),
+                new Text(FormatInterval(ui.IntervalSeconds)),
                 UiKit.Icon(WtIcons.ChevronDown, 12),
             ],
         };
         intervalButton.OnClick = e =>
         {
             e.StopPropagation();
-            int next = ui.IntervalSeconds switch
+            double next = ui.IntervalSeconds switch
             {
+                0.5 => 1,
                 1 => 2,
                 2 => 5,
-                _ => 1,
+                _ => 0.5,
             };
             model.SetInterval(next);
         };
-        intervalButton.Attributes["title"] = "刷新间隔（1/2/5 秒）";
+        intervalButton.Attributes["title"] = "刷新间隔（0.5/1/2/5 秒）";
 
         var toolbar = new Div
         {
@@ -169,13 +217,18 @@ public sealed class ProcessPage : Component
                 search,
                 new Div { Class = "wt-toolbar-spacer" },
                 columnsButton,
+                UiKit.Button("文件占用", () => model.OpenFileOccupancy(), "ghost", ariaLabel: "文件占用", tooltip: "查询文件或文件夹被哪些进程占用（也可拖入文件）", icon: WtIcons.Folder),
                 UiKit.Button("运行新任务", model.OpenNewTask, "ghost", icon: WtIcons.Plus),
+                UiKit.IconButton(WtIcons.Search, () => _ = model.StartWindowPickerAsync(), "拾取窗口", tooltip: "拾取屏幕窗口定位进程"),
                 pauseButton,
                 intervalButton,
             ],
         };
         return toolbar;
     }
+
+    private static string FormatInterval(double seconds) =>
+        string.Create(CultureInfo.InvariantCulture, $"{seconds:0.#} 秒");
 
     private static void AddSegment(Div parent, string label, ProcessViewMode mode, ProcessViewMode current, AppModel model, AwAUI.Svg.SvgDocument icon)
     {
@@ -193,67 +246,6 @@ public sealed class ProcessPage : Component
             model.SetViewMode(mode);
         };
         parent.Children.Add(button);
-    }
-
-    private Node BuildSelectionBar(AppModel model, SnapshotView snapshot, ProcessViewRow[] viewRows, UiState ui)
-    {
-        List<ProcessRowView> selectedRows = SelectedRows(snapshot, ui.Selected);
-        bool anySuspended = false;
-        for (int i = 0; i < selectedRows.Count; i++)
-        {
-            if (selectedRows[i].IsSuspended)
-            {
-                anySuspended = true;
-                break;
-            }
-        }
-
-        var bar = new Div
-        {
-            Class = "wt-toolbar wt-selbar",
-            AriaLabel = "已选进程操作",
-            Children =
-            [
-                new Span(string.Create(CultureInfo.InvariantCulture, $"已选 {ui.Selected.Count} 项")) { Class = "wt-sel-count" },
-            ],
-        };
-        bar.Children.Add(UiKit.Button("结束任务", () => _ = model.RequestBatchCommandAsync(ProcessCommandKind.EndProcess, selectedRows), "danger-soft small", icon: WtIcons.Square));
-        bar.Children.Add(UiKit.Button("效率模式", () => _ = model.RequestSetEfficiencyAsync(selectedRows, true), "small", icon: WtIcons.Zap));
-        bar.Children.Add(UiKit.Button(anySuspended ? "恢复" : "暂停", () => _ = model.RequestSuspendResumeAsync(selectedRows, !anySuspended), "small", icon: anySuspended ? WtIcons.Play : WtIcons.Pause));
-        var priorityButton = new Div
-        {
-            Class = "wt-btn small",
-            Role = Role.Button,
-            TabIndex = 0,
-            AriaLabel = "设置优先级",
-            Children = [UiKit.Icon(WtIcons.Sliders, 13), new Text("优先级"), UiKit.Icon(WtIcons.ChevronDown, 11)],
-        };
-        priorityButton.OnClick = e =>
-        {
-            e.StopPropagation();
-            var items = new List<ContextMenuItem>();
-            foreach (ProcessPriorityLevel priority in new[]
-                     {
-                         ProcessPriorityLevel.Realtime, ProcessPriorityLevel.High, ProcessPriorityLevel.AboveNormal,
-                         ProcessPriorityLevel.Normal, ProcessPriorityLevel.BelowNormal, ProcessPriorityLevel.Idle,
-                     })
-            {
-                ProcessPriorityLevel captured = priority;
-                items.Add(new ContextMenuItem(
-                    PriorityName(captured),
-                    Disabled: selectedRows.Count > 0 && selectedRows.TrueForAll(r => ProcessProtectionPolicy.IsHardProtected(r, model.Runtime.SelfPid)),
-                    DisabledReason: "所选进程均受保护",
-                    Invoke: () => _ = model.RequestBatchCommandAsync(ProcessCommandKind.SetPriority, selectedRows, captured)));
-            }
-
-            model.OpenContextMenu(new ContextMenuModel(items, e.Position.X, e.Position.Y, "设置优先级"));
-        };
-        bar.Children.Add(priorityButton);
-        bar.Children.Add(UiKit.Button("复制", () => _ = model.CopySelectedAsync(viewRows), "ghost small", icon: WtIcons.Copy));
-        bar.Children.Add(new Div { Class = "wt-toolbar-spacer" });
-        bar.Children.Add(new Text("Esc 取消选择 · Enter 查看详情") { Class = "wt-sel-hint" });
-        bar.Children.Add(UiKit.Button("取消选择", model.ClearSelection, "ghost small", icon: WtIcons.X));
-        return bar;
     }
 
     private static List<ProcessRowView> SelectedRows(SnapshotView snapshot, HashSet<ProcessKey> selected)
@@ -300,6 +292,12 @@ public sealed class ProcessPage : Component
 
     private static ContextMenuModel BuildRowMenu(AppModel model, SnapshotView snapshot, ProcessRow row, double x, double y)
     {
+        UiState ui = model.Ui.Peek();
+        if (ui.Selected.Count > 1 && ui.Selected.Contains(row.Key))
+        {
+            return BuildSelectionMenu(model, snapshot, x, y);
+        }
+
         bool isProtected = ProcessProtectionPolicy.IsHardProtected(row, model.Runtime.SelfPid);
         bool isExplorer = ProcessProtectionPolicy.IsExplorer(row);
         string protectionReason = "受保护进程无法执行此操作";
@@ -330,6 +328,7 @@ public sealed class ProcessPage : Component
             items.Add(new ContextMenuItem("重新启动", Destructive: true, Invoke: () => _ = model.RequestRestartExplorerAsync()));
         }
 
+        items.Add(new ContextMenuItem(string.Empty, IsSeparator: true));
         items.Add(new ContextMenuItem(
             row.IsSuspended ? "恢复" : "暂停",
             Disabled: isProtected || row.Flags.HasFlag(ProcessFlags.Frozen),
@@ -364,11 +363,29 @@ public sealed class ProcessPage : Component
 
         items.Add(new ContextMenuItem("设置优先级", Children: priorityItems));
         items.Add(new ContextMenuItem(
+            "窗口操作",
+            Disabled: !row.HasVisibleWindow,
+            DisabledReason: row.HasVisibleWindow ? null : "该进程没有可见窗口",
+            Invoke: row.HasVisibleWindow ? () => _ = model.OpenWindowMenuAsync(row, x, y) : null));
+        items.Add(new ContextMenuItem(
             "诊断与高级",
             Children:
             [
-                new ContextMenuItem("设置亲和性（0.2.0）", Disabled: true, DisabledReason: "0.2.0 开放"),
-                new ContextMenuItem("资源值显示切换（0.2.0）", Disabled: true, DisabledReason: "0.2.0 开放"),
+                new ContextMenuItem("设置亲和性 / 高级操作…", Disabled: isProtected, DisabledReason: isProtected ? protectionReason : null, Invoke: isProtected ? null : () => model.OpenProcessAdvancedFromContext(row)),
+                new ContextMenuItem("I/O 优先级", Children:
+                [
+                    new ContextMenuItem("低", Invoke: () => model.RequestQuickIoPriority(row, IoPriorityLevel.Low)),
+                    new ContextMenuItem("正常", Invoke: () => model.RequestQuickIoPriority(row, IoPriorityLevel.Normal)),
+                    new ContextMenuItem("高", Invoke: () => model.RequestQuickIoPriority(row, IoPriorityLevel.High)),
+                ]),
+                new ContextMenuItem("内存优先级", Children:
+                [
+                    new ContextMenuItem("1 最低", Invoke: () => model.RequestQuickMemoryPriority(row, 1)),
+                    new ContextMenuItem("2 低", Invoke: () => model.RequestQuickMemoryPriority(row, 2)),
+                    new ContextMenuItem("3 中", Invoke: () => model.RequestQuickMemoryPriority(row, 3)),
+                    new ContextMenuItem("4 低于正常", Invoke: () => model.RequestQuickMemoryPriority(row, 4)),
+                    new ContextMenuItem("5 正常", Invoke: () => model.RequestQuickMemoryPriority(row, 5)),
+                ]),
                 new ContextMenuItem("分析等待链（0.3.0）", Disabled: true, DisabledReason: "0.3.0 开放"),
                 new ContextMenuItem("创建转储文件（0.3.0）", Disabled: true, DisabledReason: "0.3.0 开放"),
             ]));
@@ -382,7 +399,66 @@ public sealed class ProcessPage : Component
                 new ProcessCommand { Kind = ProcessCommandKind.OpenFileLocation, Target = row.Key, TargetName = row.Name, ExecutablePath = row.Path },
                 row)));
 
-        return new ContextMenuModel(items, x, y, row.Name);
+        return new ContextMenuModel(items, x, y);
+    }
+
+    private static ContextMenuModel BuildSelectionMenu(AppModel model, SnapshotView snapshot, double x, double y)
+    {
+        UiState ui = model.Ui.Peek();
+        List<ProcessRowView> selectedRows = SelectedRows(snapshot, ui.Selected);
+        bool anySuspended = false;
+        bool allEfficiency = selectedRows.Count > 0;
+        bool allProtected = selectedRows.Count > 0;
+        for (int i = 0; i < selectedRows.Count; i++)
+        {
+            ProcessRowView row = selectedRows[i];
+            anySuspended |= row.IsSuspended;
+            allEfficiency &= row.IsEfficiencyMode;
+            allProtected &= ProcessProtectionPolicy.IsHardProtected(row, model.Runtime.SelfPid);
+        }
+
+        string protectionReason = "所选进程均受保护";
+        var priorityItems = new List<ContextMenuItem>();
+        foreach (ProcessPriorityLevel priority in new[]
+                 {
+                     ProcessPriorityLevel.Realtime, ProcessPriorityLevel.High, ProcessPriorityLevel.AboveNormal,
+                     ProcessPriorityLevel.Normal, ProcessPriorityLevel.BelowNormal, ProcessPriorityLevel.Idle,
+                 })
+        {
+            ProcessPriorityLevel captured = priority;
+            priorityItems.Add(new ContextMenuItem(
+                PriorityName(captured),
+                Disabled: allProtected,
+                DisabledReason: allProtected ? protectionReason : null,
+                Invoke: () => _ = model.RequestBatchCommandAsync(ProcessCommandKind.SetPriority, selectedRows, captured)));
+        }
+
+        var items = new List<ContextMenuItem>
+        {
+            new(
+                "结束任务",
+                "Delete",
+                Destructive: true,
+                Disabled: allProtected,
+                DisabledReason: allProtected ? protectionReason : null,
+                Invoke: () => _ = model.RequestBatchCommandAsync(ProcessCommandKind.EndProcess, selectedRows)),
+            new(
+                allEfficiency ? "退出效率模式" : "效率模式",
+                Checked: allEfficiency,
+                Disabled: allProtected,
+                DisabledReason: allProtected ? protectionReason : null,
+                Invoke: () => _ = model.RequestSetEfficiencyAsync(selectedRows, !allEfficiency)),
+            new(
+                anySuspended ? "恢复" : "暂停",
+                Disabled: allProtected,
+                DisabledReason: allProtected ? protectionReason : null,
+                Invoke: () => _ = model.RequestSuspendResumeAsync(selectedRows, !anySuspended)),
+            new("设置优先级", Children: priorityItems),
+            new(string.Empty, IsSeparator: true),
+            new("复制", "Ctrl+C", Invoke: () => _ = model.CopySelectedAsync(model.BuildViewRows())),
+            new("取消选择", Invoke: model.ClearSelection),
+        };
+        return new ContextMenuModel(items, x, y);
     }
 
     private static ContextMenuModel BuildGroupMenu(AppModel model, SnapshotView snapshot, ProcessViewRow viewRow, double x, double y)
@@ -411,11 +487,6 @@ public sealed class ProcessPage : Component
         var items = new List<ContextMenuItem>
         {
             new(
-                "详情",
-                Disabled: members.Count != 1,
-                DisabledReason: members.Count != 1 ? "分组包含多个进程，请展开后选择具体进程" : null,
-                Invoke: members.Count == 1 ? () => model.OpenDetail(members[0]) : null),
-            new(
                 "切换到窗口",
                 Disabled: windowTarget is null,
                 DisabledReason: windowTarget is null ? "该分组没有可见窗口" : null,
@@ -427,7 +498,7 @@ public sealed class ProcessPage : Component
             new("复制分组（TSV）", Invoke: () => _ = model.CopyTextAndToastAsync(BuildGroupTsv(members), "已复制分组信息")),
             new(viewRow.IsExpanded ? "折叠分组" : "展开分组", Invoke: () => model.ToggleGroupCollapsed(viewRow.GroupKey)),
         };
-        return new ContextMenuModel(items, x, y, viewRow.GroupKey);
+        return new ContextMenuModel(items, x, y);
     }
 
     private static ContextMenuModel BuildColumnMenu(AppModel model, SnapshotView snapshot, ProcessColumnKey key, double x, double y)
@@ -453,27 +524,28 @@ public sealed class ProcessPage : Component
                 Disabled: key == ProcessColumnKey.Name || index < 0 || index >= lastIndex,
                 DisabledReason: key == ProcessColumnKey.Name ? "名称列固定在最前" : index >= lastIndex ? "已位于最右" : null,
                 Invoke: () => model.MoveColumn(key, 1)),
-            new("列显示…", Invoke: () => model.OpenContextMenu(new ContextMenuModel(BuildColumnPickerItems(model), x, y, "显示列"))),
+            new("列显示…", Invoke: model.OpenColumnDialog),
+            new(
+                "自动宽度",
+                Invoke: () => model.AutoFitColumn(key)),
             new(
                 "重置列宽",
                 Disabled: !ui.ColumnWidths.ContainsKey(key),
                 DisabledReason: ui.ColumnWidths.ContainsKey(key) ? null : "当前列宽为默认值",
                 Invoke: () => model.ResetColumnWidth(key)),
+            new(
+                "资源值显示",
+                Children:
+                [
+                    new ContextMenuItem("实际值", Checked: ui.ResourceMode == ResourceDisplayMode.Actual, Invoke: () => model.SetResourceDisplayMode(ResourceDisplayMode.Actual)),
+                    new ContextMenuItem("百分比", Checked: ui.ResourceMode == ResourceDisplayMode.Percent, Invoke: () => model.SetResourceDisplayMode(ResourceDisplayMode.Percent)),
+                ]),
             new("恢复默认列", Invoke: model.ResetColumns),
         };
-        return new ContextMenuModel(items, x, y, ProcessColumnLayout.Title(key));
+        return new ContextMenuModel(items, x, y);
     }
 
-    private static string PriorityName(ProcessPriorityLevel priority) => priority switch
-    {
-        ProcessPriorityLevel.Realtime => "实时",
-        ProcessPriorityLevel.High => "高",
-        ProcessPriorityLevel.AboveNormal => "高于正常",
-        ProcessPriorityLevel.Normal => "正常",
-        ProcessPriorityLevel.BelowNormal => "低于正常",
-        ProcessPriorityLevel.Idle => "低",
-        _ => "正常",
-    };
+    private static string PriorityName(ProcessPriorityLevel priority) => ProcessCellFormatter.PriorityText(priority);
 
     private static string BuildRowTsv(ProcessRow row) =>
         Loc.T("名称\tPID\t状态\tCPU\t内存\t磁盘\t网络\tGPU\t电源\n")
@@ -610,6 +682,13 @@ public sealed class ProcessPage : Component
                 tooltip: row.HasVisibleWindow ? null : "该进程没有可见窗口",
                 icon: WtIcons.External));
             actions.Children.Add(UiKit.Button(
+                "高级设置…",
+                () => model.OpenProcessAdvancedFromContext(row),
+                "ghost small",
+                disabled: isProtected,
+                tooltip: isProtected ? "受保护进程无法修改高级设置" : "CPU 亲和性、I/O 优先级、内存优先级与 CPU 集",
+                icon: WtIcons.Sliders));
+            actions.Children.Add(UiKit.Button(
                 "复制详情",
                 () => _ = model.CopyTextAndToastAsync(BuildDetailText(model, row, snapshot), "已复制详情"),
                 "ghost small",
@@ -629,11 +708,11 @@ public sealed class ProcessPage : Component
             resourceGrid.Children.Add(DetailStat(
                 "内存 · Private Working Set",
                 MetricFormatter.FormatProcessMemory(row.MemoryBytes),
-                "工作集 " + MetricFormatter.FormatBytes(row.WorkingSetBytes)));
+                "工作集 " + MetricFormatter.FormatBytes(row.WorkingSetBytes) + " · 提交 " + MetricFormatter.FormatBytes(row.CommitBytes)));
             resourceGrid.Children.Add(DetailStat(
                 "磁盘",
                 MetricFormatter.FormatBytesPerSecond(diskTotal),
-                "读取 + 写入合计"));
+                "读 " + MetricFormatter.FormatBytesPerSecond(row.ReadBytesPerSecond) + " · 写 " + MetricFormatter.FormatBytesPerSecond(row.WriteBytesPerSecond)));
             resourceGrid.Children.Add(DetailStat(
                 "网络",
                 MetricFormatter.FormatNetworkRate(row.NetworkMbps),
@@ -720,12 +799,22 @@ public sealed class ProcessPage : Component
                 ],
             });
             var detailsKv = new Div { Class = "wt-kv-list" };
+            detailsKv.Children.Add(UiKit.Kv("PID", row.Pid.ToString(CultureInfo.InvariantCulture)));
             detailsKv.Children.Add(UiKit.Kv("线程数", row.ThreadCount.ToString(CultureInfo.InvariantCulture)));
             detailsKv.Children.Add(UiKit.Kv("句柄数", row.HandleCount.ToString(CultureInfo.InvariantCulture)));
             detailsKv.Children.Add(UiKit.Kv("优先级", PriorityName(row.Priority)));
             detailsKv.Children.Add(UiKit.Kv("会话", row.SessionId.ToString(CultureInfo.InvariantCulture)));
             detailsKv.Children.Add(UiKit.Kv("分组", row.GroupName ?? ProcessViewLogic.GroupKeyOf(row)));
-            detailsKv.Children.Add(UiKit.Kv("提交 / 私有字节", MetricFormatter.FormatBytes(row.CommitBytes)));
+            detailsKv.Children.Add(UiKit.Kv("工作集（Private WS）", MetricFormatter.FormatBytes(row.WorkingSetBytes)));
+            detailsKv.Children.Add(UiKit.Kv("提交大小", MetricFormatter.FormatBytes(row.CommitBytes)));
+            double? sharedBytes = row.WorkingSetBytes is { } ws && row.MemoryBytes is { } pws ? Math.Max(0d, ws - pws) : null;
+            detailsKv.Children.Add(UiKit.Kv("共享（近似）", MetricFormatter.FormatBytes(sharedBytes)));
+            detailsKv.Children.Add(UiKit.Kv("磁盘读取", MetricFormatter.FormatBytesPerSecond(row.ReadBytesPerSecond)));
+            detailsKv.Children.Add(UiKit.Kv("磁盘写入", MetricFormatter.FormatBytesPerSecond(row.WriteBytesPerSecond)));
+            detailsKv.Children.Add(UiKit.Kv("网络发送", MetricFormatter.FormatBytesPerSecond(row.NetworkSendBytesPerSecond)));
+            detailsKv.Children.Add(UiKit.Kv("网络接收", MetricFormatter.FormatBytesPerSecond(row.NetworkReceiveBytesPerSecond)));
+            detailsKv.Children.Add(UiKit.Kv("GPU 引擎", row.GpuEngine));
+            detailsKv.Children.Add(UiKit.Kv("GPU 专用内存", MetricFormatter.FormatBytes(row.GpuDedicatedMemoryBytes)));
             detailsKv.Children.Add(UiKit.Kv("创建标识", row.Key.CreationTime100ns.ToString(CultureInfo.InvariantCulture)));
             if (row.UserSid is not null)
             {
@@ -735,28 +824,90 @@ public sealed class ProcessPage : Component
             detailsSection.Children.Add(detailsKv);
             body.Add(detailsSection);
 
-            return new Div
+            if (string.Equals(row.Name, "svchost.exe", StringComparison.OrdinalIgnoreCase))
             {
-                Class = "wt-sheet-panel",
-                AriaLabel = "进程详情",
+                var hostedCard = new Div { Class = "wt-sheet-card" };
+                hostedCard.Children.Add(new Div
+                {
+                    Class = "wt-detail-card-head",
+                    Children =
+                    [
+                        new Text("承载服务") { Class = "wt-detail-card-title" },
+                        new Text("按 PID 关联服务控制管理器") { Class = "wt-detail-card-sub" },
+                    ],
+                });
+                IReadOnlyList<ServiceInfo> hosted = model.DetailHostedServices.Value;
+                if (hosted.Count == 0)
+                {
+                    hostedCard.Children.Add(new Text("未发现承载服务或正在读取") { Class = "wt-field-desc" });
+                }
+                else
+                {
+                    var hostedKv = new Div { Class = "wt-kv-list" };
+                    for (int i = 0; i < hosted.Count; i++)
+                    {
+                        ServiceInfo service = hosted[i];
+                        hostedKv.Children.Add(UiKit.Kv(service.Name, service.DisplayName));
+                    }
+
+                    hostedCard.Children.Add(hostedKv);
+                }
+
+                body.Add(hostedCard);
+            }
+
+            // Windows owned by this process.
+            var windowsCard = new Div { Class = "wt-sheet-card" };
+            windowsCard.Children.Add(new Div
+            {
+                Class = "wt-detail-card-head",
                 Children =
                 [
-                    header,
-                    actions,
-                    new Div { Class = "wt-sheet-body", Children = body },
+                    new Text("窗口") { Class = "wt-detail-card-title" },
+                    new Text("仅任务栏窗口 · 校验窗口句柄与进程身份") { Class = "wt-detail-card-sub" },
                 ],
+            });
+            IReadOnlyList<WindowInfo> windows = model.DetailWindows.Value;
+            if (windows.Count == 0)
+            {
+                windowsCard.Children.Add(new Text(row.HasVisibleWindow ? "正在读取窗口或窗口已关闭" : "该进程没有可见窗口") { Class = "wt-field-desc" });
+            }
+            else
+            {
+                for (int i = 0; i < windows.Count; i++)
+                {
+                    WindowInfo window = windows[i];
+                    var windowRow = new Div { Class = "wt-window-row" };
+                    windowRow.Children.Add(new Text(window.Title) { Class = "wt-window-title" });
+                    var windowActions = new Div { Class = "wt-window-actions" };
+                    WindowInfo capturedWindow = window;
+                    windowActions.Children.Add(UiKit.Button("置前", () => model.RequestWindowAction(capturedWindow, WindowActionKind.BringToFront), "ghost small"));
+                    windowActions.Children.Add(UiKit.Button("最小化", () => model.RequestWindowAction(capturedWindow, WindowActionKind.Minimize), "ghost small"));
+                    windowActions.Children.Add(UiKit.Button("最大化", () => model.RequestWindowAction(capturedWindow, WindowActionKind.Maximize), "ghost small"));
+                    windowActions.Children.Add(UiKit.Button("关闭", () => model.RequestWindowAction(capturedWindow, WindowActionKind.Close), "danger-soft small"));
+                    windowRow.Children.Add(windowActions);
+                    windowsCard.Children.Add(windowRow);
+                }
+            }
+
+            body.Add(windowsCard);
+
+            return new DetailSheetPanel
+            {
+                Model = model,
+                AriaLabel = "进程详情",
+                Header = header,
+                Actions = actions,
+                Body = new Div { Class = "wt-sheet-body", Children = body },
             };
         }
 
-        return new Div
+        return new DetailSheetPanel
         {
-            Class = "wt-sheet-panel",
+            Model = model,
             AriaLabel = "进程详情",
-            Children =
-            [
-                header,
-                new Div { Class = "wt-sheet-body", Children = body },
-            ],
+            Header = header,
+            Body = new Div { Class = "wt-sheet-body", Children = body },
         };
     }
 
@@ -778,20 +929,25 @@ public sealed class ProcessPage : Component
     {
         _ = model;
         _ = snapshot;
+        double? shared = row.WorkingSetBytes is { } ws && row.MemoryBytes is { } pws ? Math.Max(0d, ws - pws) : null;
         return string.Join('\n',
             Loc.T("名称: ") + row.Name,
             "PID: " + row.Pid.ToString(CultureInfo.InvariantCulture),
             Loc.T("状态: ") + Loc.T(row.Status),
-            "CPU: " + MetricFormatter.FormatPercent(row.CpuPercent),
-            Loc.T("内存: ") + MetricFormatter.FormatProcessMemory(row.MemoryBytes),
-            Loc.T("磁盘: ") + MetricFormatter.FormatBytesPerSecond(row.DiskBytesPerSecond),
-            Loc.T("网络: ") + MetricFormatter.FormatNetworkRate(row.NetworkMbps),
-            "GPU: " + MetricFormatter.FormatPercent(row.GpuPercent),
+            "CPU: " + MetricFormatter.FormatPercent(row.CpuPercent) + " / CPU Utility " + MetricFormatter.FormatPercent(row.CpuUtilityPercent),
+            Loc.T("内存: ") + MetricFormatter.FormatProcessMemory(row.MemoryBytes) + " / 工作集 " + MetricFormatter.FormatBytes(row.WorkingSetBytes) + " / 提交 " + MetricFormatter.FormatBytes(row.CommitBytes) + " / 共享(近似) " + MetricFormatter.FormatBytes(shared),
+            Loc.T("磁盘: ") + MetricFormatter.FormatBytesPerSecond(row.DiskBytesPerSecond) + "（读 " + MetricFormatter.FormatBytesPerSecond(row.ReadBytesPerSecond) + " / 写 " + MetricFormatter.FormatBytesPerSecond(row.WriteBytesPerSecond) + "）",
+            Loc.T("网络: ") + MetricFormatter.FormatNetworkRate(row.NetworkMbps) + "（发送 " + MetricFormatter.FormatBytesPerSecond(row.NetworkSendBytesPerSecond) + " / 接收 " + MetricFormatter.FormatBytesPerSecond(row.NetworkReceiveBytesPerSecond) + "）",
+            "GPU: " + MetricFormatter.FormatPercent(row.GpuPercent) + " / 引擎 " + (row.GpuEngine ?? "—") + " / 专用内存 " + MetricFormatter.FormatBytes(row.GpuDedicatedMemoryBytes),
             Loc.T("电源: ") + Loc.T(MetricFormatter.FormatPowerLevel(row.Power)),
             Loc.T("路径: ") + (row.Path ?? "—"),
             Loc.T("命令行: ") + (row.CommandLine ?? "—"),
             Loc.T("用户: ") + (row.UserName ?? "—"),
-            Loc.T("线程/句柄: ") + row.ThreadCount.ToString(CultureInfo.InvariantCulture) + "/" + row.HandleCount.ToString(CultureInfo.InvariantCulture));
+            Loc.T("父进程 PID: ") + row.ParentPid.ToString(CultureInfo.InvariantCulture),
+            Loc.T("发布者/签名: ") + (row.Publisher ?? "—") + " / " + (row.Signature ?? "—"),
+            Loc.T("优先级: ") + PriorityName(row.Priority) + " · 会话 " + row.SessionId.ToString(CultureInfo.InvariantCulture),
+            Loc.T("线程/句柄: ") + row.ThreadCount.ToString(CultureInfo.InvariantCulture) + "/" + row.HandleCount.ToString(CultureInfo.InvariantCulture),
+            Loc.T("启动时间: ") + UiKit.FormatStartTime(row.StartTimeUtc));
     }
 
     private static Node DetailStat(string label, string value, string sub) => new Div

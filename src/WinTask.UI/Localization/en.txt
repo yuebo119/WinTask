@@ -30,6 +30,7 @@
 0.2.0 开放 || Available in 0.2.0
 0.2.0/0.3.0 开放 || Available in 0.2.0/0.3.0
 0.3.0 开放 || Available in 0.3.0
+0.5 秒 || 0.5 s
 1 秒 || 1 s
 10 秒 || 10 s
 120 秒 || 120 s
@@ -180,7 +181,9 @@ Windows NPU 性能计数器（能力探测） || Windows NPU performance counter
 制造商 / 型号 || Manufacturer / Model
 刷新 || Refresh
 刷新间隔 || Refresh interval
+刷新间隔（0.5/1/2/5 秒） || Refresh interval (0.5/1/2/5 s)
 刷新间隔（1/2/5 秒） || Refresh interval (1/2/5 s)
+刷新间隔：0.5 秒 || Refresh interval: 0.5 s
 刷新间隔：1 秒 || Refresh interval: 1 s
 刷新间隔：2 秒 || Refresh interval: 2 s
 刷新间隔：5 秒 || Refresh interval: 5 s
@@ -323,6 +326,8 @@ Windows NPU 性能计数器（能力探测） || Windows NPU performance counter
 序列号（脱敏） || Serial number (redacted)
 应用 || Apps
 应用菜单 || App menu
+后台进程 || Background processes
+Windows 进程 || Windows processes
 开源地址： || Source code:
 引擎 || Engine
 引擎利用率 || Engine utilization
@@ -883,3 +888,211 @@ GitHub Releases 页面地址无效 || GitHub Releases page URL is invalid
 无法确定当前程序目录 || Unable to determine the current executable directory
 当前程序目录不可写，无法自动更新；请将 WinTask.exe 放到可写目录或手动替换 || The current program directory is not writable; move WinTask.exe to a writable directory or replace it manually
 无法准备更新程序 || Unable to prepare the updater
+1 最低 || 1 Lowest
+2 低 || 2 Low
+3 中 || 3 Medium
+4 低于正常 || 4 Below normal
+5 正常 || 5 Normal
+CPU Utility（旧 TM 对照，近似） || CPU Utility (legacy TM reference, approximate)
+CPU 亲和性 || CPU affinity
+CPU 亲和性、I/O 优先级、内存优先级与 CPU 集 || CPU affinity, I/O priority, memory priority and CPU sets
+CPU 图表显示内核时间 || Show kernel time on CPU chart
+CPU 集 || CPU sets
+GPU 专用内存 || GPU dedicated memory
+GPU 引擎 || GPU engine
+I/O 优先级 || I/O priority
+上移 || Move up
+下移 || Move down
+仅任务栏窗口 · 校验窗口句柄与进程身份 || Taskbar windows only · validates window handle and process identity
+仅已停止的服务可以启动 || Only stopped services can be started
+仅已暂停的服务可以恢复 || Only paused services can be resumed
+任务栏监控 || Taskbar monitor
+会话 ID || Session ID
+位置 || Location
+位置/作用域 || Location / scope
+位置与命令 || Location and command
+位置详情 || Location details
+作用域 || Scope
+依赖 || Dependencies
+依赖的服务 || Dependent services
+保护 || Protection
+值名称 || Value name
+停止 || Stop
+全选 || Select all
+全部 || All
+全部位置 || All locations
+共享（近似） || Shared (approximate)
+关键 || Critical
+其他 || Other
+内存 · Private Working Set || Memory · Private Working Set
+内存/磁盘/网络列显示实际值或占系统容量百分比 || Show actual values or percentage of system capacity for memory/disk/network columns
+内存优先级 || Memory priority
+删除启动项 || Delete startup item
+删除服务 || Delete service
+刷新启动项 || Refresh startup items
+刷新服务列表 || Refresh services
+刷新连接 || Refresh connections
+刷新（10 秒自动刷新） || Refresh (auto every 10 s)
+刷新（2 秒自动刷新） || Refresh (auto every 2 s)
+勾选要显示的列；列顺序、宽度与显示状态会自动保存并在重启后保留 || Choose visible columns; order, widths and visibility are saved automatically and restored after restart
+包含子目录 || Include subdirectories
+协议 || Protocol
+受保护的系统服务不能删除 || Protected system services cannot be deleted
+受保护进程无法修改高级设置 || Protected processes cannot change advanced settings
+可执行文件 || Executable
+启动影响 || Startup impact
+启动影响将在 0.3.0 结合登录时间线评估 || Startup impact will be evaluated with the logon timeline in 0.3.0
+启动文件夹 || Startup folder
+启动文件夹（当前用户） || Startup folder (current user)
+启动文件夹（所有用户） || Startup folder (all users)
+启动类型 || Startup type
+启动项 || Startup item
+启动项列表 || Startup items
+启动项详情 || Startup item details
+启用 || Enable
+启用任务栏监控组件（设置持久化；使用偏高/严重阈值着色） || Enable taskbar monitor (persisted; colors use warning/critical thresholds)
+启用桌面监控组件（设置持久化；不安装服务/驱动，不改变进程表热图档位） || Enable desktop monitor (persisted; installs no service/driver and does not change process table heat levels)
+命令 || Command
+在 CPU 总利用率图表上叠加内核时间曲线（右键菜单可切换） || Overlay kernel time on the CPU total utilization chart (toggle in context menu)
+基本信息 || Basic
+复制命令 || Copy command
+复制结果 || Copy results
+实际值 || Actual value
+将文件或文件夹拖到此处 || Drop a file or folder here
+工作集 || Working set
+工作集（Private WS） || Working set (Private WS)
+已停止 || Stopped
+已失效 || Invalid
+已建立 || Established
+已禁用 || Disabled
+已启用 || Enabled
+常规 || General
+应用包 || App package
+很低 || Very low
+快捷方式/文件 || Shortcut / file
+所需权限 || Required permissions
+手动 || Manual
+打开服务 || Open Services
+打开服务管理器 || Open Services console
+托盘、桌面/任务栏监控与阈值着色；不安装常驻服务或驱动。 || Tray, desktop/taskbar monitors and threshold coloring; installs no resident service or driver.
+拖入文件或文件夹查询占用 || Drop a file or folder to query occupancy
+拾取屏幕窗口定位进程 || Pick a screen window to locate its process
+拾取窗口 || Pick window
+按应用 || By app
+提交大小 || Commit size
+搜索列 || Search columns
+搜索列名称 || Search column names
+搜索启动项、发布者或命令 || Search startup items, publisher or command
+搜索服务名称、描述或组 || Search service name, description or group
+搜索端口、PID、进程或地址 || Search port, PID, process or address
+支持 Restart Manager 与句柄扫描兜底；不修改文件 || Uses Restart Manager with handle-scan fallback; never modifies files
+文件占用 || File occupancy
+文件占用查询… || File occupancy…
+文件或文件夹路径 || File or folder path
+断开连接 || Disconnect
+时长 || Duration
+服务列表 || Services
+服务名称 || Service name
+服务详情 || Service details
+未评估 || Not evaluated
+未评估（0.3.0 提供登录时间线） || Not evaluated (0.3.0 adds logon timeline)
+本地地址 || Local address
+本地端口 || Local port
+查询 || Query
+查询哪些进程正在占用指定文件或文件夹；优先使用 Restart Manager，失败或目录场景使用辅助进程句柄扫描 || Find which processes are using a file or folder; uses Restart Manager first and a helper handle scan on failure or for directories
+查询文件夹时递归包含其后代文件（最多 256 个文件/2048 个句柄标识） || Recursively include descendant files for folders (up to 256 files / 2048 handle identities)
+查询文件或文件夹被哪些进程占用（也可拖入文件） || Find which processes use a file or folder (or drop a file)
+核心系统服务 || Core system service
+桌面监控 || Desktop monitor
+注册表 || Registry
+注册表路径 || Registry path
+注册表（当前用户） || Registry (current user)
+注册表（所有用户） || Registry (all users)
+流量 || Traffic
+流量与时长 || Traffic and duration
+清空 || Clear
+父进程 PID || Parent PID
+用户名 || User name
+登录身份 || Logon account
+百分比 || Percent
+监听 || Listening
+目标文件不存在 || Target file does not exist
+磁盘与 I/O || Disk & I/O
+磁盘写入 || Disk write
+磁盘读取 || Disk read
+禁用 || Disable
+窗口 || Windows
+端点 || Endpoints
+组 || Group
+结束进程 || End process
+网络发送 || Network send
+网络接收 || Network receive
+置前 || Bring to front
+自动 || Automatic
+自动宽度 || Auto width
+自动（延迟启动） || Automatic (delayed start)
+被依赖 || Dependents
+计划任务 || Scheduled task
+请先选择服务 || Select a service first
+请先选择连接 || Select a connection first
+请选择单条连接以转到进程 || Select a single connection to go to its process
+请选择已启用的启动项 || Select enabled startup items
+请选择已禁用的启动项 || Select disabled startup items
+调整详情面板宽度 || Resize detail panel width
+调整详情面板高度 || Resize detail panel height
+资源值显示 || Resource value display
+转到进程 || Go to process
+输入文件或文件夹路径 || Enter a file or folder path
+远端地址 || Remote address
+远端端口 || Remote port
+连接列表 || Connections
+连接详情 || Connection details
+选择列 || Choose columns
+选择文件 || Choose file
+选择文件夹 || Choose folder
+选择显示列… || Choose columns…
+重启 || Restart
+隐藏 PID 0/4 与系统进程的连接 || Hide connections of PID 0/4 and system processes
+隐藏系统 || Hide system
+需管理员 || Admin required
+需管理员权限 || Administrator required
+高级操作按进程身份校验；需要管理员权限时请以管理员身份重启 WinTask。高风险操作会要求确认。 || Advanced operations verify process identity; restart WinTask as administrator when elevation is required. High-risk actions ask for confirmation.
+高级设置… || Advanced settings…
+高级进程设置 || Advanced process settings
+上次 BIOS 所用时间: — || Last BIOS time: —
+—（需要每连接 ETW 观测） || — (requires per-connection ETW observation)
+—（需要连接建立观测） || — (requires connection establishment observation)
+{a}，{b}，{c} || {0}, {1}, {2}
+{a}（{b} 个连接） || {0} ({1} connections)
+{a} · {b} || {0} · {1}
+WinTask — {a} || WinTask — {0}
+{a} 个服务 · {b} 运行中 || {0} services · {1} running
+{a} 个启动项 · {b} 已启用 · {c} 已禁用 || {0} startup items · {1} enabled · {2} disabled
+上移列 {a} || Move column up: {0}
+下移列 {a} || Move column down: {0}
+显示列 {a} || Show column {0}
+列分类: {a} || Column category: {0}
+CPU 集 {a} || CPU set {0}
+启动项 · {a} · {b} || Startup item · {0} · {1}
+计划任务 · {a} || Scheduled task · {0}
+句柄扫描 · {a} || Handle scan · {0}
+启用 {a} || Enable {0}
+禁用 {a} || Disable {0}
+工作集 {a} · 提交 {b} || Working set {0} · Commit {1}
+读 {a} · 写 {b} || Read {0} · Write {1}
+引擎：{a} || Engine: {0}
+发现 {a} 个占用进程 || {0} occupying processes found
+监听 {a} · 已建立 {b} · UDP {c} || Listening {0} · Established {1} · UDP {2}
+标准口径 · 旧 TM 口径 {a} || Standard formula · Legacy TM formula {0}
+列分类：{a} || Column category: {0}
+上次 BIOS 所用时间：{a} || Last BIOS time: {0}
+显示名称 || Display name
+已启用（已失效） || Enabled (invalid)
+已禁用（已失效） || Disabled (invalid)
+列头移动 || Move column header
+列表字母定位 || List type-ahead
+列选择 / 自动宽度 || Column picker / auto width
+文件占用查询 || File occupancy query
+字母 / 数字键（连续输入前缀） || Letter / digit keys (type prefix)
+表头右键 / 双击列宽分隔条 || Header right-click / double-click column splitter
+拖入文件到进程页或工具栏“文件占用” || Drop a file onto Processes page or use "File occupancy" in toolbar

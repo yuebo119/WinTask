@@ -117,6 +117,12 @@ public static class Program
             TaskManagerReplacement = new WindowsTaskManagerReplacementService(),
             Autostart = new WindowsAutostartService(),
             Updates = new WindowsUpdateCoordinator(AppRuntime.DefaultGitHubUrl),
+            Services = windows.ServiceStore,
+            Startup = windows.StartupStore,
+            Connections = windows.ConnectionStore,
+            FileOccupancy = windows.FileOccupancyProbe,
+            Windows = windows.WindowService,
+            ProcessAdvanced = windows.AdvancedProcessService,
             TimeProvider = timeProvider,
             SelfPid = (uint)Environment.ProcessId,
             IsElevated = windows.IsElevated,
@@ -614,7 +620,7 @@ public sealed class WinTaskApp : Application
             iconChanged = forceIcon || _trayDynamicIcon is null || _trayIconCpu != roundedCpu!.Value || _trayIconDark != dark;
             if (iconChanged)
             {
-                nextDynamic = TrayIconRenderer.Render(32, roundedCpu, dark);
+                nextDynamic = TrayIconRenderer.Render(32, roundedCpu, dark, settings.Components.WarningThresholdPercent, settings.Components.CriticalThresholdPercent);
             }
         }
         else

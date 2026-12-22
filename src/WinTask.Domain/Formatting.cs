@@ -54,7 +54,7 @@ public static class MetricFormatter
         return value.ToString(format, provider ?? CultureInfo.CurrentCulture) + " " + s_byteUnits[unit];
     }
 
-    /// <summary>Process memory: MB with 1 decimal below 1024 MB, otherwise GB with 2 decimals.</summary>
+    /// <summary>Process memory: Task Manager style — always MB with 1 decimal and locale grouping (e.g. 1,546.2 MB).</summary>
     public static string FormatProcessMemory(double? bytes, IFormatProvider? provider = null)
     {
         if (bytes is null)
@@ -63,16 +63,11 @@ public static class MetricFormatter
         }
 
         IFormatProvider fmt = provider ?? CultureInfo.CurrentCulture;
-        double mb = bytes.Value / (1024d * 1024d);
-        if (mb < 1024d)
-        {
-            return mb.ToString("0.0", fmt) + " MB";
-        }
-
-        return (mb / 1024d).ToString("0.00", fmt) + " GB";
+        double mb = Math.Max(0d, bytes.Value) / (1024d * 1024d);
+        return mb.ToString("#,##0.0", fmt) + " MB";
     }
 
-    /// <summary>Process memory: MB with 1 decimal below 1024 MB, otherwise GB with 2 decimals.</summary>
+    /// <summary>Process memory: Task Manager style — always MB with 1 decimal and locale grouping (e.g. 1,546.2 MB).</summary>
     public static string FormatProcessMemory(long? bytes, IFormatProvider? provider = null)
     {
         if (bytes is null)
@@ -80,14 +75,7 @@ public static class MetricFormatter
             return NotAvailable;
         }
 
-        IFormatProvider fmt = provider ?? CultureInfo.CurrentCulture;
-        double mb = bytes.Value / (1024d * 1024d);
-        if (mb < 1024d)
-        {
-            return mb.ToString("0.0", fmt) + " MB";
-        }
-
-        return (mb / 1024d).ToString("0.00", fmt) + " GB";
+        return FormatProcessMemory((double)bytes.Value, provider);
     }
 
     public static string FormatBytesPerSecond(long? bytesPerSecond, IFormatProvider? provider = null) =>

@@ -18,9 +18,9 @@ public static class SourceNames
 
 public sealed record SamplingOptions
 {
-    public int ForegroundIntervalSeconds { get; init; } = 1;
+    public double ForegroundIntervalSeconds { get; init; } = 1;
 
-    public int BackgroundIntervalSeconds { get; init; } = 5;
+    public double BackgroundIntervalSeconds { get; init; } = 5;
 
     public double SourceBudgetMs { get; init; } = 2000;
 
@@ -41,7 +41,8 @@ public sealed record SamplingSources(
 /// </summary>
 public sealed class SamplingCoordinator : IDisposable
 {
-    private const int MaxIntervalSeconds = 60;
+    private const int MinIntervalMs = 250;
+    private const int MaxIntervalMs = 60_000;
     private readonly SamplingSources _sources;
     private readonly SnapshotStore _store;
     private readonly TimeProvider _timeProvider;
@@ -53,8 +54,8 @@ public sealed class SamplingCoordinator : IDisposable
     private readonly SnapshotPool _pool;
     private readonly SemaphoreSlim _gate = new(1, 1);
 
-    private int _foregroundIntervalSeconds;
-    private int _backgroundIntervalSeconds;
+    private int _foregroundIntervalMs;
+    private int _backgroundIntervalMs;
     private int _paused;
     private int _foreground = 1;
     private long _sequence;
@@ -82,17 +83,21 @@ public sealed class SamplingCoordinator : IDisposable
         _meters = meters ?? new PerformanceMeters();
         _metadata = metadata;
         _pool = new SnapshotPool(_options.PoolCapacity);
-        _foregroundIntervalSeconds = ClampInterval(_options.ForegroundIntervalSeconds);
-        _backgroundIntervalSeconds = ClampInterval(_options.BackgroundIntervalSeconds);
+        _foregroundIntervalMs = ClampIntervalMs(_options.ForegroundIntervalSeconds);
+        _backgroundIntervalMs = ClampIntervalMs(_options.BackgroundIntervalSeconds);
     }
 
-    public int ForegroundIntervalSeconds => Volatile.Read(ref _foregroundIntervalSeconds);
+    public double ForegroundIntervalSeconds => Volatile.Read(ref _foregroundIntervalMs) / 1000d;
 
-    public int BackgroundIntervalSeconds => Volatile.Read(ref _backgroundIntervalSeconds);
+    public double BackgroundIntervalSeconds => Volatile.Read(ref _backgroundIntervalMs) / 1000d;
 
-    public int IntervalSeconds => Volatile.Read(ref _foreground) == 1
-        ? Volatile.Read(ref _foregroundIntervalSeconds)
-        : Volatile.Read(ref _backgroundIntervalSeconds);
+    public double IntervalSeconds => Volatile.Read(ref _foreground) == 1
+        ? Volatile.Read(ref _foregroundIntervalMs) / 1000d
+        : Volatile.Read(ref _backgroundIntervalMs) / 1000d;
+
+    public int IntervalMilliseconds => Volatile.Read(ref _foreground) == 1
+        ? Volatile.Read(ref _foregroundIntervalMs)
+        : Volatile.Read(ref _backgroundIntervalMs);
 
     public bool IsPaused => Volatile.Read(ref _paused) == 1;
 
@@ -108,11 +113,11 @@ public sealed class SamplingCoordinator : IDisposable
 
     public void SetForeground(bool foreground) => Volatile.Write(ref _foreground, foreground ? 1 : 0);
 
-    public void SetForegroundInterval(int seconds) =>
-        Volatile.Write(ref _foregroundIntervalSeconds, ClampInterval(seconds));
+    public void SetForegroundInterval(double seconds) =>
+        Volatile.Write(ref _foregroundIntervalMs, ClampIntervalMs(seconds));
 
-    public void SetBackgroundInterval(int seconds) =>
-        Volatile.Write(ref _backgroundIntervalSeconds, ClampInterval(seconds));
+    public void SetBackgroundInterval(double seconds) =>
+        Volatile.Write(ref _backgroundIntervalMs, ClampIntervalMs(seconds));
 
     public IReadOnlyList<SourceHealth> GetSourceHealth() => _health.SnapshotAll();
 
@@ -137,7 +142,7 @@ public sealed class SamplingCoordinator : IDisposable
 
             try
             {
-                await Task.Delay(TimeSpan.FromSeconds(IntervalSeconds), _timeProvider, cancellationToken).ConfigureAwait(false);
+                await Task.Delay(TimeSpan.FromMilliseconds(IntervalMilliseconds), _timeProvider, cancellationToken).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
@@ -326,7 +331,8 @@ public sealed class SamplingCoordinator : IDisposable
         return sum;
     }
 
-    private static int ClampInterval(int seconds) => Math.Clamp(seconds, 1, MaxIntervalSeconds);
+    private static int ClampIntervalMs(double seconds) =>
+        (int)Math.Clamp(Math.Round(seconds * 1000d, MidpointRounding.AwayFromZero), MinIntervalMs, MaxIntervalMs);
 
     private readonly record struct SourceRead<T>(T? Value, bool Success);
 }

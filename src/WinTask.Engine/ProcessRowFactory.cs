@@ -69,9 +69,14 @@ public static class ProcessRowFactory
             columns.NetworkMbps[i] = network;
             columns.GpuPercents[i] = gpu;
             columns.Powers[i] = power;
-            columns.Paths[i] = $@"C:\Program Files\{app}\{app.Replace(" ", string.Empty, StringComparison.Ordinal)}.exe";
+            bool isWindowsGroup = string.Equals(group, "Windows", StringComparison.Ordinal);
+            bool isBackgroundGroup = string.Equals(group, "Background", StringComparison.Ordinal);
+            bool hasWindow = !isWindowsGroup && !isBackgroundGroup;
+            columns.Paths[i] = isWindowsGroup
+                ? $@"C:\Windows\System32\{app.Replace(" ", string.Empty, StringComparison.Ordinal)}.exe"
+                : $@"C:\Program Files\{app}\{app.Replace(" ", string.Empty, StringComparison.Ordinal)}.exe";
             columns.GroupNames[i] = group;
-            columns.Flags[i] = ProcessFlags.None;
+            columns.Flags[i] = hasWindow ? ProcessFlags.HasVisibleWindow : ProcessFlags.None;
         }
 
         columns.Count = count;

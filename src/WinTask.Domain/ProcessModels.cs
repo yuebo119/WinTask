@@ -14,6 +14,32 @@ public enum ProcessColumnKey
     Gpu = 6,
     Power = 7,
     CpuUtility = 8,
+    Pid = 9,
+    UserName = 10,
+    SessionId = 11,
+    Priority = 12,
+    Threads = 13,
+    Handles = 14,
+    WorkingSet = 15,
+    Commit = 16,
+    DiskRead = 17,
+    DiskWrite = 18,
+    NetworkSend = 19,
+    NetworkReceive = 20,
+    GpuEngine = 21,
+    GpuMemory = 22,
+    StartTime = 23,
+    CommandLine = 24,
+    Publisher = 25,
+    Path = 26,
+    ParentPid = 27,
+    Signature = 28,
+}
+
+public enum ResourceDisplayMode
+{
+    Actual = 0,
+    Percent = 1,
 }
 
 public enum ProcessPowerLevel
@@ -127,6 +153,26 @@ public sealed record ProcessRow(
         ProcessColumnKey.Network,
         ProcessColumnKey.Gpu,
         ProcessColumnKey.Power,
+        ProcessColumnKey.Pid,
+        ProcessColumnKey.UserName,
+        ProcessColumnKey.SessionId,
+        ProcessColumnKey.Priority,
+        ProcessColumnKey.Threads,
+        ProcessColumnKey.Handles,
+        ProcessColumnKey.WorkingSet,
+        ProcessColumnKey.Commit,
+        ProcessColumnKey.DiskRead,
+        ProcessColumnKey.DiskWrite,
+        ProcessColumnKey.NetworkSend,
+        ProcessColumnKey.NetworkReceive,
+        ProcessColumnKey.GpuEngine,
+        ProcessColumnKey.GpuMemory,
+        ProcessColumnKey.StartTime,
+        ProcessColumnKey.CommandLine,
+        ProcessColumnKey.Publisher,
+        ProcessColumnKey.Path,
+        ProcessColumnKey.ParentPid,
+        ProcessColumnKey.Signature,
     ];
 
     public uint Pid => Key.Pid;

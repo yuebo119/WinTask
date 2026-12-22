@@ -380,9 +380,9 @@ internal sealed class ProcessTablePainter
             ProcessRowView row = viewRow.Row;
             float y = (float)(rowIndex * (double)rowHeight - scrollY);
             float rowHeightF = rowHeight;
-            bool isSelected = !viewRow.IsGroup && selected.Contains(row.Key);
-            bool isHovered = rowIndex == hoverIndex;
-            Color rowBg = isSelected ? palette.Selected : isHovered ? palette.Hover : viewRow.IsGroup ? palette.GroupBg : palette.CardBg;
+            bool isSelected = viewRow.IsProcess && selected.Contains(row.Key);
+            bool isHovered = !viewRow.IsSection && rowIndex == hoverIndex;
+            Color rowBg = isSelected ? palette.Selected : isHovered ? palette.Hover : viewRow.IsGroup ? palette.GroupBg : viewRow.IsSection ? palette.Muted : palette.CardBg;
 
             if (!rowBg.Equals(palette.CardBg))
             {
@@ -390,7 +390,8 @@ internal sealed class ProcessTablePainter
             }
 
             // Non-name columns scroll horizontally and are clipped at the frozen name column.
-            if (columns.Count > 0)
+            // Section headers only carry a label, matching Task Manager's Apps / Background / Windows headings.
+            if (columns.Count > 0 && !viewRow.IsSection)
             {
                 dc.Save();
                 if (nameWidth > 0)
@@ -410,7 +411,7 @@ internal sealed class ProcessTablePainter
                         float visualX = (float)(contentX - scrollX);
                         if (visualX + columnWidth > nameWidth && visualX < viewportWidth)
                         {
-                            DrawDataCell(dc, engine, palette, key, row, visualX, y, (float)columnWidth, rowHeightF, totalMemory);
+                            DrawDataCell(dc, engine, palette, key, row, visualX, y, (float)columnWidth, rowHeightF, totalMemory, table);
                         }
                     }
 
@@ -474,6 +475,14 @@ internal sealed class ProcessTablePainter
     {
         ProcessRowView row = viewRow.Row;
         float centerY = y + rowHeight * 0.5f;
+        if (viewRow.IsSection)
+        {
+            string label = string.Create(CultureInfo.InvariantCulture, $"{Loc.T(row.Name)} ({viewRow.ChildCount})");
+            TextLayout sectionLayout = Layout(engine, label, StyleGroupName, Math.Max(8f, width - 20f));
+            dc.PaintLayout(sectionLayout, new Point(10f, centerY - sectionLayout.Height * 0.5f), palette.MutedFg);
+            return;
+        }
+
         float indent = 10f + (viewRow.Depth <= 0 ? 0f : 24f + (Math.Min(viewRow.Depth, 6) - 1) * 14f);
         float x = indent;
         if (viewRow.ChildCount > 0)
@@ -552,9 +561,11 @@ internal sealed class ProcessTablePainter
         float y,
         float width,
         float rowHeight,
-        double totalMemory)
+        double totalMemory,
+        ProcessTable table)
     {
         float centerY = y + rowHeight * 0.5f;
+        ResourceDisplayMode mode = table.ResourcePercentMode ? ResourceDisplayMode.Percent : ResourceDisplayMode.Actual;
         switch (key)
         {
             case ProcessColumnKey.Status:
@@ -570,18 +581,76 @@ internal sealed class ProcessTablePainter
                 DrawNumericCell(dc, engine, palette, FormatPercent(row.CpuUtilityPercent), row.CpuUtilityPercent, HeatMap.Classify(key, row.CpuUtilityPercent), x, centerY, width);
                 break;
             case ProcessColumnKey.Memory:
-                DrawNumericCell(dc, engine, palette, MetricFormatter.FormatProcessMemory(row.MemoryBytes), row.MemoryBytes, HeatMap.Classify(key, row.MemoryBytes, totalMemory), x, centerY, width);
+                if (table.ResourcePercentMode)
+                {
+                    double? percent = ProcessCellFormatter.Percent(row.MemoryBytes, totalMemory);
+                    DrawNumericCell(dc, engine, palette, MetricFormatter.FormatPercent(percent), percent, HeatMap.Classify(key, percent, 100), x, centerY, width);
+                }
+                else
+                {
+                    DrawNumericCell(dc, engine, palette, MetricFormatter.FormatProcessMemory(row.MemoryBytes), row.MemoryBytes, HeatMap.Classify(key, row.MemoryBytes, totalMemory), x, centerY, width);
+                }
+
                 break;
             case ProcessColumnKey.Disk:
-                DrawNumericCell(dc, engine, palette, MetricFormatter.FormatBytesPerSecond(row.DiskBytesPerSecond), row.DiskBytesPerSecond, HeatMap.Classify(key, row.DiskBytesPerSecond), x, centerY, width);
+                if (table.ResourcePercentMode)
+                {
+                    double? percent = ProcessCellFormatter.Percent(row.DiskBytesPerSecond, table.TotalDiskBytesPerSecond);
+                    DrawNumericCell(dc, engine, palette, MetricFormatter.FormatPercent(percent), percent, HeatMap.Classify(ProcessColumnKey.Cpu, percent), x, centerY, width);
+                }
+                else
+                {
+                    DrawNumericCell(dc, engine, palette, MetricFormatter.FormatBytesPerSecond(row.DiskBytesPerSecond), row.DiskBytesPerSecond, HeatMap.Classify(key, row.DiskBytesPerSecond), x, centerY, width);
+                }
+
                 break;
             case ProcessColumnKey.Network:
-                DrawNumericCell(dc, engine, palette, MetricFormatter.FormatNetworkRate(row.NetworkMbps), row.NetworkMbps, HeatMap.Classify(key, row.NetworkMbps), x, centerY, width);
+                if (table.ResourcePercentMode)
+                {
+                    double? percent = ProcessCellFormatter.Percent(row.NetworkMbps, table.TotalNetworkMbps);
+                    DrawNumericCell(dc, engine, palette, MetricFormatter.FormatPercent(percent), percent, HeatMap.Classify(ProcessColumnKey.Cpu, percent), x, centerY, width);
+                }
+                else
+                {
+                    DrawNumericCell(dc, engine, palette, MetricFormatter.FormatNetworkRate(row.NetworkMbps), row.NetworkMbps, HeatMap.Classify(key, row.NetworkMbps), x, centerY, width);
+                }
+
                 break;
             case ProcessColumnKey.Gpu:
                 DrawNumericCell(dc, engine, palette, FormatPercent(row.GpuPercent), row.GpuPercent, HeatMap.Classify(key, row.GpuPercent), x, centerY, width);
                 break;
+            default:
+                {
+                    string text = ProcessCellFormatter.Text(key, row, mode, totalMemory, table.TotalDiskBytesPerSecond, table.TotalNetworkMbps);
+                    if (key == ProcessColumnKey.Priority)
+                    {
+                        text = Loc.T(text);
+                    }
+
+                    bool right = key is ProcessColumnKey.Pid or ProcessColumnKey.SessionId or ProcessColumnKey.Threads or ProcessColumnKey.Handles or ProcessColumnKey.ParentPid;
+                    bool muted = key is ProcessColumnKey.CommandLine or ProcessColumnKey.Path or ProcessColumnKey.Publisher or ProcessColumnKey.Signature
+                        || text == MetricFormatter.NotAvailable;
+                    DrawTextCell(dc, engine, palette, text, x, centerY, width, right, muted);
+                    break;
+                }
         }
+    }
+
+    private void DrawTextCell(
+        DrawingContext dc,
+        TextEngine engine,
+        ProcessTablePalette palette,
+        string text,
+        float x,
+        float centerY,
+        float width,
+        bool rightAligned,
+        bool muted)
+    {
+        float maxText = Math.Max(8f, width - 20f);
+        TextLayout layout = Layout(engine, text, StyleBody, maxText);
+        float drawX = rightAligned ? x + width - 10f - layout.Width : x + 10f;
+        dc.PaintLayout(layout, new Point(drawX, centerY - layout.Height * 0.5f), muted ? palette.Muted2 : palette.Fg2);
     }
 
     private static string FormatPercent(double? value) => MetricFormatter.FormatPercent(value);

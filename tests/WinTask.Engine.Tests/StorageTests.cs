@@ -38,7 +38,7 @@ public sealed class StorageTests : IDisposable
         await Assert.That(store.LastLoadUsedCorruptFallback).IsFalse();
         await Assert.That(settings.SchemaVersion).IsEqualTo(AppSettings.CurrentSchemaVersion);
         await Assert.That(settings.Appearance.Theme).IsEqualTo(AppTheme.System);
-        await Assert.That(settings.Refresh.ForegroundIntervalSeconds).IsEqualTo(1);
+        await Assert.That(settings.Refresh.ForegroundIntervalSeconds).IsEqualTo(1d);
         await Assert.That(settings.Components.WarningThresholdPercent).IsEqualTo(70);
         await Assert.That(settings.ProcessTable.SortKey).IsEqualTo(ProcessColumnKey.Cpu);
         await Assert.That(settings.ProcessTable.SortDescending).IsTrue();
@@ -161,7 +161,7 @@ public sealed class StorageTests : IDisposable
         await Assert.That(store.LastLoadUsedCorruptFallback).IsFalse();
         await Assert.That(settings.SchemaVersion).IsEqualTo(AppSettings.CurrentSchemaVersion);
         await Assert.That(settings.Appearance.Theme).IsEqualTo(AppTheme.Light);
-        await Assert.That(settings.Refresh.ForegroundIntervalSeconds).IsEqualTo(2);
+        await Assert.That(settings.Refresh.ForegroundIntervalSeconds).IsEqualTo(2d);
         await Assert.That(settings.ProcessTable).IsNotNull();
     }
 
@@ -220,6 +220,50 @@ public sealed class StorageTests : IDisposable
         await Assert.That(line).Contains("invalid");
         await Assert.That(line).DoesNotContain("\r");
         await Assert.That(line).Contains("code=E_TEST");
+    }
+
+    [Test]
+    public async Task Settings_roundtrip_persists_020_preferences_and_normalizes_bounds()
+    {
+        string path = PathFor("settings.json");
+        var store = new SettingsStore(path);
+        var settings = new AppSettings();
+        settings.Refresh.ForegroundIntervalSeconds = 0.5;
+        settings.Refresh.ShowKernelTime = true;
+        settings.ProcessTable.ResourceDisplayMode = ResourceDisplayMode.Percent;
+        settings.ProcessTable.DetailSheetWidth = 520;
+        settings.ProcessTable.DetailSheetHeightPercent = 80;
+        settings.ProcessTable.Columns.Add(new ProcessColumnSettings { Key = ProcessColumnKey.Threads, Visible = true, Width = 140 });
+        settings.Components.DesktopMonitorEnabled = true;
+        settings.Components.TaskbarMonitorEnabled = true;
+        settings.Components.WarningThresholdPercent = 75;
+        settings.Components.CriticalThresholdPercent = 90;
+        settings.Connections.Grouped = true;
+        settings.Connections.HideSystem = true;
+        settings.Connections.CollapsedGroups.Add("C:\\app.exe");
+
+        Result<AppSettings> saved = await store.SaveAsync(settings);
+        await Assert.That(saved.IsSuccess).IsTrue();
+        AppSettings loaded = store.Load();
+        await Assert.That(loaded.Refresh.ForegroundIntervalSeconds).IsEqualTo(0.5d);
+        await Assert.That(loaded.Refresh.ShowKernelTime).IsTrue();
+        await Assert.That(loaded.ProcessTable.ResourceDisplayMode).IsEqualTo(ResourceDisplayMode.Percent);
+        await Assert.That(loaded.ProcessTable.DetailSheetWidth).IsEqualTo(520d);
+        await Assert.That(loaded.ProcessTable.DetailSheetHeightPercent).IsEqualTo(80d);
+        await Assert.That(loaded.ProcessTable.Columns[0].Width).IsEqualTo(140d);
+        await Assert.That(loaded.Components.DesktopMonitorEnabled).IsTrue();
+        await Assert.That(loaded.Components.TaskbarMonitorEnabled).IsTrue();
+        await Assert.That(loaded.Connections.Grouped).IsTrue();
+        await Assert.That(loaded.Connections.HideSystem).IsTrue();
+        await Assert.That(loaded.Connections.CollapsedGroups).Contains("C:\\app.exe");
+
+        settings.ProcessTable.DetailSheetWidth = 9999;
+        settings.ProcessTable.DetailSheetHeightPercent = 1;
+        settings.Refresh.ForegroundIntervalSeconds = 0.25;
+        settings.Normalize();
+        await Assert.That(settings.ProcessTable.DetailSheetWidth).IsEqualTo(640d);
+        await Assert.That(settings.ProcessTable.DetailSheetHeightPercent).IsEqualTo(40d);
+        await Assert.That(settings.Refresh.ForegroundIntervalSeconds).IsEqualTo(1d);
     }
 
     [Test]

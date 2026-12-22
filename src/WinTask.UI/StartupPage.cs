@@ -1,0 +1,355 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using AwAUI.Platform;
+using AwAUI.UI;
+using WinTask.Domain;
+using WinTask.Engine;
+
+namespace WinTask.UI;
+
+/// <summary>Startup page: Run keys, Startup folders, packaged startup tasks and scheduled tasks.</summary>
+public sealed class StartupPage : Component
+{
+    public AppModel? Model { get; set; }
+
+    public Ref<Element>? SearchRef { get; set; }
+
+    protected override Node Build()
+    {
+        Loc.Use(Model?.Settings.Language.Preference ?? LanguagePreference.SimplifiedChinese);
+        return Loc.Apply(BuildCore());
+    }
+
+    private Node BuildCore()
+    {
+        AppModel? model = Model;
+        if (model is null)
+        {
+            return new Div { Class = "wt-page" };
+        }
+
+        UiState ui = model.Ui.Value;
+        IReadOnlyList<StartupItem> all = model.StartupItems.Value;
+        bool loading = model.StartupLoading.Value;
+        string? error = model.StartupError.Value;
+        List<StartupItem> rows = StartupViewLogic.Filter(all, ui.StartupSearch, ui.StartupStatusFilter, ui.StartupLocationFilter);
+        double? lastBios = model.Runtime.Startup?.LastBiosSeconds;
+
+        var toolbar = new Div { Class = "wt-toolbar" };
+        toolbar.Children.Add(ManagementUi.SearchBox(ui.StartupSearch, "搜索启动项、发布者或命令", model.SetStartupSearch, SearchRef));
+        toolbar.Children.Add(ManagementUi.Segmented(
+            ("全部", ui.StartupStatusFilter == StartupStatusFilter.All, () => model.SetStartupStatusFilter(StartupStatusFilter.All)),
+            ("已启用", ui.StartupStatusFilter == StartupStatusFilter.Enabled, () => model.SetStartupStatusFilter(StartupStatusFilter.Enabled)),
+            ("已禁用", ui.StartupStatusFilter == StartupStatusFilter.Disabled, () => model.SetStartupStatusFilter(StartupStatusFilter.Disabled))));
+        toolbar.Children.Add(ManagementUi.Segmented(
+            ("全部位置", ui.StartupLocationFilter == StartupLocationFilter.All, () => model.SetStartupLocationFilter(StartupLocationFilter.All)),
+            ("注册表", ui.StartupLocationFilter == StartupLocationFilter.Registry, () => model.SetStartupLocationFilter(StartupLocationFilter.Registry)),
+            ("启动文件夹", ui.StartupLocationFilter == StartupLocationFilter.StartupFolder, () => model.SetStartupLocationFilter(StartupLocationFilter.StartupFolder)),
+            ("应用包", ui.StartupLocationFilter == StartupLocationFilter.AppPackage, () => model.SetStartupLocationFilter(StartupLocationFilter.AppPackage)),
+            ("计划任务", ui.StartupLocationFilter == StartupLocationFilter.ScheduledTask, () => model.SetStartupLocationFilter(StartupLocationFilter.ScheduledTask))));
+        toolbar.Children.Add(new Div { Class = "wt-toolbar-spacer" });
+
+        var selected = new List<StartupItem>();
+        for (int i = 0; i < all.Count; i++)
+        {
+            if (ui.SelectedStartup.Contains(all[i].Id))
+            {
+                selected.Add(all[i]);
+            }
+        }
+
+        bool canEnable = selected.Count > 0 && selected.Exists(item => !item.IsEnabled);
+        bool canDisable = selected.Count > 0 && selected.Exists(item => item.IsEnabled);
+        toolbar.Children.Add(UiKit.Button("启用", () => model.RequestStartupBatchToggle(true, selected), "small", disabled: !canEnable, tooltip: canEnable ? null : "请选择已禁用的启动项", icon: WtIcons.Play));
+        toolbar.Children.Add(UiKit.Button("禁用", () => model.RequestStartupBatchToggle(false, selected), "danger-soft small", disabled: !canDisable, tooltip: canDisable ? null : "请选择已启用的启动项", icon: WtIcons.Square));
+        toolbar.Children.Add(UiKit.IconButton(WtIcons.Refresh, () => _ = model.LoadStartupAsync(), "刷新启动项", tooltip: "刷新启动项", size: 14));
+        toolbar.Children.Add(new Text("上次 BIOS 所用时间：" + (lastBios is { } seconds ? seconds.ToString("0.0", CultureInfo.InvariantCulture) + " 秒" : "—")) { Class = "wt-mt-note" });
+
+        var table = BuildTable(model, ui, rows, loading, error);
+        return new Div
+        {
+            Class = "wt-page wt-page-startup",
+            AriaLabel = "启动",
+            Children = [toolbar, new Div { Class = "wt-card", Children = [table] }],
+        };
+    }
+
+    private static Node BuildTable(AppModel model, UiState ui, List<StartupItem> rows, bool loading, string? error)
+    {
+        const string cols = "minmax(220px, 1.3fr) 150px 190px 96px 176px minmax(220px, 1.4fr)";
+        var table = new Div { Class = "wt-mt", Role = Role.Grid, AriaLabel = "启动项列表", Style = "--wt-mcols: " + cols + ";" };
+        table.Attributes["role"] = "grid";
+        var header = new Div { Class = "wt-mt-head", Role = Role.Row };
+        header.Children.Add(ManagementUi.HeaderCell("名称", "name"));
+        header.Children.Add(ManagementUi.HeaderCell("发布者", ""));
+        header.Children.Add(ManagementUi.HeaderCell("状态", ""));
+        header.Children.Add(ManagementUi.HeaderCell("启动影响", ""));
+        header.Children.Add(ManagementUi.HeaderCell("位置/作用域", ""));
+        header.Children.Add(ManagementUi.HeaderCell("命令", ""));
+        table.Children.Add(header);
+
+        var scroll = new Div { Class = "wt-mt-scroll" };
+        if (loading && rows.Count == 0)
+        {
+            scroll.Children.Add(ManagementUi.EmptyState("正在读取启动项…", "枚举注册表 Run、启动文件夹、应用包与计划任务", "…"));
+        }
+        else if (!string.IsNullOrEmpty(error) && rows.Count == 0)
+        {
+            scroll.Children.Add(ManagementUi.EmptyState("无法读取启动项", error!, "!"));
+        }
+        else if (rows.Count == 0)
+        {
+            scroll.Children.Add(ManagementUi.EmptyState("没有匹配的启动项", "调整搜索关键词、状态或位置筛选。", "≡"));
+        }
+        else
+        {
+            var inner = new Div { Class = "wt-mt-inner" };
+            for (int i = 0; i < rows.Count; i++)
+            {
+                StartupItem item = rows[i];
+                bool selected = ui.SelectedStartup.Contains(item.Id);
+                var cells = new List<Node>
+                {
+                    BuildNameCell(item),
+                    ManagementUi.Cell(string.IsNullOrWhiteSpace(item.Publisher) ? "—" : item.Publisher!, "muted", item.Publisher),
+                    BuildStatusCell(model, item),
+                    ManagementUi.Cell("未评估", "muted", "启动影响将在 0.3.0 结合登录时间线评估"),
+                    BuildScopeCell(item),
+                    ManagementUi.Cell(string.IsNullOrWhiteSpace(item.Command) ? "—" : item.Command, "mono muted", item.Command),
+                };
+                StartupItem captured = item;
+                var row = ManagementUi.Row(
+                    string.Empty,
+                    selected,
+                    onClick: e =>
+                    {
+                        bool ctrl = (e.Modifiers & KeyModifiers.Control) != 0;
+                        if (ctrl)
+                        {
+                            model.ToggleStartupSelection(captured.Id, additive: true);
+                        }
+                        else
+                        {
+                            model.SelectOnlyStartup(captured.Id);
+                        }
+                    },
+                    onDoubleClick: e =>
+                    {
+                        e.StopPropagation();
+                        model.SelectOnlyStartup(captured.Id);
+                        model.OpenStartupDetail(captured);
+                    },
+                    onRightClick: e =>
+                    {
+                        if (!model.Ui.Peek().SelectedStartup.Contains(captured.Id))
+                        {
+                            model.SelectOnlyStartup(captured.Id);
+                        }
+
+                        model.OpenContextMenu(BuildRowMenu(model, captured, e.Position.X, e.Position.Y));
+                    },
+                    cells: cells,
+                    ariaLabel: item.Name + "，" + StartupViewLogic.StatusText(item) + "，" + StartupViewLogic.LocationScopeText(item));
+                inner.Children.Add(row);
+            }
+
+            scroll.Children.Add(inner);
+        }
+
+        table.Children.Add(scroll);
+        return table;
+    }
+
+    private static Node BuildNameCell(StartupItem item)
+    {
+        var cell = new Div { Class = "wt-mt-cell name" };
+        cell.Attributes["role"] = "gridcell";
+        cell.Children.Add(UiKit.AppGlyph(item.Name, item.Id));
+        var text = new Div { Class = "wt-mt-name-text" };
+        text.Children.Add(new Text(item.Name) { Class = "wt-mt-name" });
+        if (item.IsInvalid)
+        {
+            text.Children.Add(new Text("已失效") { Class = "wt-mt-sub wt-mt-invalid" });
+        }
+        else if (item.RequiresAdmin)
+        {
+            text.Children.Add(new Text("需管理员权限") { Class = "wt-mt-sub" });
+        }
+
+        cell.Children.Add(text);
+        return cell;
+    }
+
+    private static Node BuildStatusCell(AppModel model, StartupItem item)
+    {
+        var cell = new Div { Class = "wt-mt-cell wt-mt-status-cell" };
+        cell.Attributes["role"] = "gridcell";
+        var toggle = new Div
+        {
+            Class = "wt-switch" + (item.IsEnabled ? " on" : string.Empty),
+            Role = Role.Switch,
+            TabIndex = 0,
+            AriaLabel = (item.IsEnabled ? "禁用 " : "启用 ") + item.Name,
+            Children = [new Div { Class = "wt-switch-knob" }],
+        };
+        toggle.Attributes["aria-checked"] = item.IsEnabled ? "true" : "false";
+        StartupItem captured = item;
+        toggle.OnClick = e =>
+        {
+            e.StopPropagation();
+            model.RequestToggleStartup(captured);
+        };
+        cell.Children.Add(toggle);
+        cell.Children.Add(new Span(item.IsEnabled ? "已启用" : "已禁用") { Class = "wt-mt-switch-text" });
+        return cell;
+    }
+
+    private static Node BuildScopeCell(StartupItem item)
+    {
+        var cell = new Div { Class = "wt-mt-cell" };
+        cell.Attributes["role"] = "gridcell";
+        cell.Attributes["title"] = StartupViewLogic.LocationScopeText(item) + (string.IsNullOrEmpty(item.LocationDetail) ? string.Empty : " · " + item.LocationDetail);
+        cell.Children.Add(new Text(StartupViewLogic.LocationScopeText(item)) { Class = "wt-mt-scope" });
+        if (item.RequiresAdmin)
+        {
+            cell.Children.Add(new Span("需管理员") { Class = "wt-mini-badge" });
+        }
+
+        return cell;
+    }
+
+    public static ContextMenuModel BuildRowMenu(AppModel model, StartupItem item, double x, double y)
+    {
+        var items = new List<ContextMenuItem>
+        {
+            new("详情", Invoke: () => model.OpenStartupDetail(item)),
+            new(
+                item.IsEnabled ? "禁用" : "启用",
+                Destructive: item.IsEnabled,
+                Invoke: () => model.RequestToggleStartup(item)),
+            new(string.Empty, IsSeparator: true),
+            new(
+                "打开文件位置",
+                Disabled: string.IsNullOrWhiteSpace(item.TargetPath) || !System.IO.File.Exists(item.TargetPath),
+                DisabledReason: string.IsNullOrWhiteSpace(item.TargetPath) ? "缺少可执行文件路径" : !System.IO.File.Exists(item.TargetPath) ? "目标文件不存在" : null,
+                Invoke: item.TargetPath is { } path && System.IO.File.Exists(path) ? () => _ = model.OpenFileLocationAsync(path) : null),
+            new("复制命令", Invoke: () => _ = model.CopyTextAndToastAsync(item.Command, "已复制启动命令")),
+            new("复制名称", Invoke: () => _ = model.CopyTextAndToastAsync(item.Name, "已复制启动项名称")),
+            new(string.Empty, IsSeparator: true),
+            new(
+                "删除启动项",
+                Destructive: true,
+                Disabled: item.Location == StartupLocationKind.AppPackage,
+                DisabledReason: item.Location == StartupLocationKind.AppPackage ? "应用包启动项只能禁用" : null,
+                Invoke: item.Location == StartupLocationKind.AppPackage ? null : () => model.RequestDeleteStartup(item)),
+        };
+        return new ContextMenuModel(items, x, y);
+    }
+
+    public static Node? BuildDetailSheet(AppModel model, UiState ui, IReadOnlyList<StartupItem> items)
+    {
+        if (ui.StartupDetailId is not { } id)
+        {
+            return null;
+        }
+
+        StartupItem? found = null;
+        for (int i = 0; i < items.Count; i++)
+        {
+            if (string.Equals(items[i].Id, id, StringComparison.Ordinal))
+            {
+                found = items[i];
+                break;
+            }
+        }
+
+        if (found is null)
+        {
+            return null;
+        }
+
+        StartupItem item = found;
+        var badges = new NodeList
+        {
+            UiKit.Badge(item.IsEnabled ? "已启用" : "已禁用", item.IsEnabled ? "efficiency" : string.Empty),
+        };
+        if (item.IsInvalid)
+        {
+            badges.Add(UiKit.Badge("已失效", "hung"));
+        }
+
+        if (item.RequiresAdmin)
+        {
+            badges.Add(UiKit.Badge("需管理员权限", "suspended"));
+        }
+
+        Node icon = new Div
+        {
+            Class = "wt-app-glyph wt-app-c1 lg",
+            Children = [UiKit.Icon(WtIcons.Rocket, 18)],
+        };
+        Node header = ManagementUi.SheetHeader(
+            item.Name,
+            "启动项 · " + StartupViewLogic.LocationScopeText(item) + (string.IsNullOrWhiteSpace(item.Publisher) ? string.Empty : " · " + item.Publisher),
+            badges,
+            model.CloseStartupDetail,
+            icon);
+
+        var actions = new Div { Class = "wt-sheet-actions" };
+        actions.Children.Add(UiKit.Button(
+            item.IsEnabled ? "禁用" : "启用",
+            () => model.RequestToggleStartup(item),
+            item.IsEnabled ? "danger-soft small" : "small",
+            icon: item.IsEnabled ? WtIcons.Square : WtIcons.Play));
+        actions.Children.Add(UiKit.Button(
+            "打开文件位置",
+            () => _ = model.OpenFileLocationAsync(item.TargetPath),
+            "small",
+            disabled: string.IsNullOrWhiteSpace(item.TargetPath) || !System.IO.File.Exists(item.TargetPath),
+            tooltip: string.IsNullOrWhiteSpace(item.TargetPath) || !System.IO.File.Exists(item.TargetPath) ? "目标文件不存在" : null,
+            icon: WtIcons.Folder));
+        actions.Children.Add(UiKit.Button("复制命令", () => _ = model.CopyTextAndToastAsync(item.Command, "已复制启动命令"), "ghost small", icon: WtIcons.Copy));
+        actions.Children.Add(UiKit.Button("删除启动项", () => model.RequestDeleteStartup(item), "danger-soft small", disabled: item.Location == StartupLocationKind.AppPackage, tooltip: item.Location == StartupLocationKind.AppPackage ? "应用包启动项只能禁用" : null, icon: WtIcons.X));
+
+        var body = new NodeList();
+        if (item.IsInvalid)
+        {
+            body.Add(new Div
+            {
+                Class = "wt-notice-box wt-notice-warning",
+                Children = [new Text("目标文件不存在或快捷方式无法解析，此启动项可能已失效。")],
+            });
+        }
+
+        var identity = new Div { Class = "wt-sheet-card" };
+        identity.Children.Add(new Text("启动项") { Class = "wt-detail-card-title" });
+        var kv = new Div { Class = "wt-kv-list" };
+        kv.Children.Add(UiKit.Kv("名称", item.Name));
+        kv.Children.Add(UiKit.Kv("发布者", item.Publisher));
+        kv.Children.Add(UiKit.Kv("签名", item.Signature));
+        kv.Children.Add(UiKit.Kv("状态", item.IsEnabled ? "已启用" : "已禁用"));
+        kv.Children.Add(UiKit.Kv("位置", StartupViewLogic.LocationKindText(item.Location)));
+        kv.Children.Add(UiKit.Kv("作用域", StartupViewLogic.LocationScopeText(item)));
+        kv.Children.Add(UiKit.Kv("所需权限", item.RequiresAdmin ? "管理员（按次 UAC）" : "标准权限"));
+        kv.Children.Add(UiKit.Kv("启动影响", "未评估（0.3.0 提供登录时间线）"));
+        identity.Children.Add(kv);
+        body.Add(identity);
+
+        var commandCard = new Div { Class = "wt-sheet-card" };
+        commandCard.Children.Add(new Text("位置与命令") { Class = "wt-detail-card-title" });
+        var commandKv = new Div { Class = "wt-kv-list" };
+        commandKv.Children.Add(UiKit.Kv("位置详情", item.LocationDetail, "mono"));
+        commandKv.Children.Add(UiKit.Kv("注册表路径", item.RegistryPath is null ? null : item.RegistryHive + "\\" + item.RegistryPath, "mono"));
+        commandKv.Children.Add(UiKit.Kv("值名称", item.ValueName, "mono"));
+        commandKv.Children.Add(UiKit.Kv("快捷方式/文件", item.FilePath, "mono"));
+        commandKv.Children.Add(UiKit.Kv("计划任务", item.TaskPath, "mono"));
+        commandKv.Children.Add(UiKit.Kv("应用包", item.PackageFamilyName, "mono"));
+        commandKv.Children.Add(UiKit.Kv("命令", item.Command, "mono"));
+        commandKv.Children.Add(UiKit.Kv("可执行文件", item.TargetPath, "mono"));
+        commandCard.Children.Add(commandKv);
+        body.Add(commandCard);
+
+        return ManagementUi.Sheet(model, "启动项详情", header, actions, body);
+    }
+}

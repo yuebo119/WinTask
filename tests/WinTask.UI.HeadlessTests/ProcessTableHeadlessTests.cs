@@ -269,7 +269,15 @@ public sealed class ProcessTableHeadlessTests
         }
     }
 
-    private static AppRuntime CreateRuntime(IProcessIconSource? icons = null, IUpdateCoordinator? updates = null)
+    private static AppRuntime CreateRuntime(
+        IProcessIconSource? icons = null,
+        IUpdateCoordinator? updates = null,
+        IServiceStore? services = null,
+        IStartupStore? startup = null,
+        IConnectionStore? connections = null,
+        IFileOccupancyProbe? occupancy = null,
+        IWindowService? windows = null,
+        IProcessAdvancedService? advanced = null)
     {
         var store = new SnapshotStore();
         var processSource = new SimpleProcessSource();
@@ -292,6 +300,12 @@ public sealed class ProcessTableHeadlessTests
             Privilege = new SimplePrivilegeBroker(),
             Meters = new PerformanceMeters(),
             Updates = updates,
+            Services = services,
+            Startup = startup,
+            Connections = connections,
+            FileOccupancy = occupancy,
+            Windows = windows,
+            ProcessAdvanced = advanced,
             SelfPid = 999_999,
             IsElevated = false,
         };
@@ -318,7 +332,8 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(text).Contains("进程").WithComparison(StringComparison.Ordinal);
         await Assert.That(text).Contains("性能").WithComparison(StringComparison.Ordinal);
         await Assert.That(text).Contains("服务").WithComparison(StringComparison.Ordinal);
-        await Assert.That(text).Contains("0.2.0").WithComparison(StringComparison.Ordinal);
+        await Assert.That(text).Contains("启动").WithComparison(StringComparison.Ordinal);
+        await Assert.That(text).Contains("连接").WithComparison(StringComparison.Ordinal);
         await Assert.That(text).Contains("标准权限").WithComparison(StringComparison.Ordinal);
         await Assert.That(text).Contains("个进程").WithComparison(StringComparison.Ordinal);
 
@@ -333,8 +348,8 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(host.Root.RootElement.TextContent).Contains("硬件详情").WithComparison(StringComparison.Ordinal);
 
         model.SetPage(AppPage.Services);
-        host.RunFrames();
-        await Assert.That(host.Root.RootElement.TextContent).Contains("0.2.0 开放").WithComparison(StringComparison.Ordinal);
+        host.RunFrames(20);
+        await Assert.That(host.FindAll(e => e.GetAttribute("placeholder") == "搜索服务名称、描述或组").Count).IsEqualTo(1);
 
         model.SetPage(AppPage.History);
         host.RunFrames();
@@ -435,7 +450,7 @@ public sealed class ProcessTableHeadlessTests
         string about = host.Root.RootElement.TextContent;
         foreach (string expected in new[]
         {
-            "WinTask", "0.1.0", "正式版", "版本与更新", "未检查", "检查更新", "查看发行版",
+            "WinTask", "0.2.0", "正式版", "版本与更新", "未检查", "检查更新", "查看发行版",
             "复制脱敏诊断信息", "退出 WinTask",
             "GitHub 仓库", "github.com/yuebo119/WinTask", "QQ 交流群", "861701503",
             "许可证与版权声明", "版权", "查看许可证", "第三方组件与许可", "查看许可声明",
@@ -455,7 +470,7 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(license).Contains("MIT License").WithComparison(StringComparison.Ordinal);
         await Assert.That(license).Contains("Permission is hereby granted").WithComparison(StringComparison.Ordinal);
         string thirdParty = LegalDocuments.Get(LegalDocumentKind.ThirdParty);
-        await Assert.That(thirdParty).Contains("Third-Party Notices - WinTask 0.1.0").WithComparison(StringComparison.Ordinal);
+        await Assert.That(thirdParty).Contains("Third-Party Notices - WinTask 0.2.0").WithComparison(StringComparison.Ordinal);
         await Assert.That(thirdParty).Contains("AwAUI").WithComparison(StringComparison.Ordinal);
         await Assert.That(thirdParty).Contains("ISC License").WithComparison(StringComparison.Ordinal);
         await Assert.That(thirdParty).Contains("github.com/AwAUI/AwAUI").WithComparison(StringComparison.Ordinal);
@@ -490,7 +505,7 @@ public sealed class ProcessTableHeadlessTests
         model.UpdateSettings(s => s.Language.Preference = LanguagePreference.English);
         host.RunFrames();
         string englishAbout = host.Root.RootElement.TextContent;
-        await Assert.That(englishAbout).Contains("0.1.0Release").WithComparison(StringComparison.Ordinal);
+        await Assert.That(englishAbout).Contains("0.2.0Release").WithComparison(StringComparison.Ordinal);
         await Assert.That(englishAbout).Contains("View license").WithComparison(StringComparison.Ordinal);
         await Assert.That(englishAbout).Contains("View third-party notices").WithComparison(StringComparison.Ordinal);
         await Assert.That(englishAbout).Contains("Version & updates").WithComparison(StringComparison.Ordinal);
@@ -603,13 +618,52 @@ public sealed class ProcessTableHeadlessTests
         model.ResetColumns();
         await Assert.That(model.Ui.Peek().ColumnWidths).IsEmpty();
 
+        model.SetInterval(0.5);
+        await Assert.That(model.Ui.Peek().IntervalSeconds).IsEqualTo(0.5d);
+        await Assert.That(model.Settings.Refresh.ForegroundIntervalSeconds).IsEqualTo(0.5d);
+        await Assert.That(runtime.Sampler.ForegroundIntervalSeconds).IsEqualTo(0.5d);
         model.SetInterval(5);
-        await Assert.That(model.Ui.Peek().IntervalSeconds).IsEqualTo(5);
-        await Assert.That(model.Settings.Refresh.ForegroundIntervalSeconds).IsEqualTo(5);
+        await Assert.That(model.Ui.Peek().IntervalSeconds).IsEqualTo(5d);
+        await Assert.That(model.Settings.Refresh.ForegroundIntervalSeconds).IsEqualTo(5d);
         model.TogglePause();
         await Assert.That(model.Ui.Peek().Paused).IsTrue();
         model.TogglePause();
         await Assert.That(model.Ui.Peek().Paused).IsFalse();
+    }
+
+    [Test]
+    public async Task ProcessPage_keeps_search_visible_with_selection_and_type_ahead_selects_row()
+    {
+        AppRuntime runtime = CreateRuntime();
+        await runtime.Sampler.SampleOnceAsync();
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames();
+        AppModel model = page.Model!;
+
+        ProcessViewRow[] rows = model.BuildViewRows();
+        model.SelectAllVisible(rows);
+        host.RunFrames(20);
+
+        await Assert.That(host.FindAll(e => e.GetAttribute("class") == "wt-search").Count).IsEqualTo(1);
+        await Assert.That(host.FindAll(e => HasClass(e, "wt-selbar")).Count).IsEqualTo(0);
+        await Assert.That(host.Root.RootElement.TextContent).Contains("已选").WithComparison(StringComparison.Ordinal);
+
+        int pingIndex = -1;
+        for (int i = 0; i < rows.Length; i++)
+        {
+            if (rows[i].IsProcess && rows[i].Row.Name == "ping.exe")
+            {
+                pingIndex = i;
+                break;
+            }
+        }
+
+        await Assert.That(pingIndex).IsGreaterThanOrEqualTo(0);
+        model.SelectTypeAheadRow(rows, pingIndex);
+        await Assert.That(model.Ui.Peek().Selected).Contains(rows[pingIndex].Key);
+        await Assert.That(model.Ui.Peek().ScrollRevision).IsEqualTo(1);
     }
 
     [Test]
@@ -1246,6 +1300,445 @@ public sealed class ProcessTableHeadlessTests
             _settings = settings;
             return ValueTask.FromResult(Result<AppSettings>.Success(settings));
         }
+    }
+
+    private sealed class FakeServiceStore : IServiceStore
+    {
+        public List<ServiceInfo> Items { get; } = [];
+
+        public List<string> Calls { get; } = [];
+
+        public ValueTask<Result<IReadOnlyList<ServiceInfo>>> QueryAllAsync(CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(Result<IReadOnlyList<ServiceInfo>>.Success(Items.ToArray()));
+
+        public ValueTask<CommandOutcome> StartAsync(string name, CancellationToken cancellationToken = default) =>
+            Mutate(name, item => item with { Status = ServiceState.Running, Pid = 4321 }, "start");
+
+        public ValueTask<CommandOutcome> StopAsync(string name, CancellationToken cancellationToken = default) =>
+            Mutate(name, item => item with { Status = ServiceState.Stopped, Pid = null }, "stop");
+
+        public ValueTask<CommandOutcome> RestartAsync(string name, CancellationToken cancellationToken = default) =>
+            Mutate(name, item => item with { Status = ServiceState.Running, Pid = 4321 }, "restart");
+
+        public ValueTask<CommandOutcome> PauseAsync(string name, CancellationToken cancellationToken = default) =>
+            Mutate(name, item => item with { Status = ServiceState.Paused }, "pause");
+
+        public ValueTask<CommandOutcome> ResumeAsync(string name, CancellationToken cancellationToken = default) =>
+            Mutate(name, item => item with { Status = ServiceState.Running }, "resume");
+
+        public ValueTask<CommandOutcome> SetStartTypeAsync(string name, ServiceStartTypeOption option, CancellationToken cancellationToken = default) =>
+            Mutate(name, item => item with
+            {
+                StartType = option switch
+                {
+                    ServiceStartTypeOption.Automatic or ServiceStartTypeOption.AutomaticDelayed => ServiceStartType.Automatic,
+                    ServiceStartTypeOption.Disabled => ServiceStartType.Disabled,
+                    _ => ServiceStartType.Manual,
+                },
+                DelayedAutoStart = option == ServiceStartTypeOption.AutomaticDelayed,
+            }, "start-type");
+
+        public ValueTask<CommandOutcome> DeleteAsync(string name, CancellationToken cancellationToken = default)
+        {
+            Calls.Add("delete");
+            Items.RemoveAll(item => item.Name == name);
+            return ValueTask.FromResult(CommandOutcome.Ok("服务已删除"));
+        }
+
+        private ValueTask<CommandOutcome> Mutate(string name, Func<ServiceInfo, ServiceInfo> update, string call)
+        {
+            Calls.Add(call);
+            int index = Items.FindIndex(item => item.Name == name);
+            if (index >= 0)
+            {
+                Items[index] = update(Items[index]);
+            }
+
+            return ValueTask.FromResult(CommandOutcome.Ok());
+        }
+    }
+
+    private sealed class FakeStartupStore : IStartupStore
+    {
+        public List<StartupItem> Items { get; } = [];
+
+        public List<string> Calls { get; } = [];
+
+        public double? LastBiosSeconds => null;
+
+        public ValueTask<Result<IReadOnlyList<StartupItem>>> QueryAsync(CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(Result<IReadOnlyList<StartupItem>>.Success(Items.ToArray()));
+
+        public ValueTask<CommandOutcome> SetEnabledAsync(StartupItem item, bool enabled, CancellationToken cancellationToken = default)
+        {
+            Calls.Add((enabled ? "enable:" : "disable:") + item.Id);
+            int index = Items.FindIndex(candidate => candidate.Id == item.Id);
+            if (index >= 0)
+            {
+                Items[index] = Items[index] with { IsEnabled = enabled };
+            }
+
+            return ValueTask.FromResult(CommandOutcome.Ok());
+        }
+
+        public ValueTask<CommandOutcome> DeleteAsync(StartupItem item, CancellationToken cancellationToken = default)
+        {
+            Calls.Add("delete:" + item.Id);
+            Items.RemoveAll(candidate => candidate.Id == item.Id);
+            return ValueTask.FromResult(CommandOutcome.Ok("已删除启动项"));
+        }
+    }
+
+    private sealed class FakeConnectionStore : IConnectionStore
+    {
+        public List<ConnectionInfo> Items { get; } = [];
+
+        public List<string> Disconnected { get; } = [];
+
+        public ValueTask<Result<IReadOnlyList<ConnectionInfo>>> QueryAsync(CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(Result<IReadOnlyList<ConnectionInfo>>.Success(Items.ToArray()));
+
+        public ValueTask<CommandOutcome> DisconnectAsync(ConnectionInfo connection, CancellationToken cancellationToken = default)
+        {
+            Disconnected.Add(connection.Id);
+            Items.RemoveAll(item => item.Id == connection.Id);
+            return ValueTask.FromResult(CommandOutcome.Ok("已断开连接"));
+        }
+    }
+
+    private sealed class FakeOccupancyProbe : IFileOccupancyProbe
+    {
+        public FileOccupancyResult Result { get; set; } = new("C:\\temp\\a.txt", Array.Empty<FileOccupant>(), false, false, Array.Empty<string>(), null);
+
+        public ValueTask<Result<FileOccupancyResult>> QueryAsync(string path, bool includeChildren, bool allowHandleScan, IProgress<FileOccupancyProgress>? progress = null, CancellationToken cancellationToken = default)
+        {
+            progress?.Report(new FileOccupancyProgress("restart-manager", 20));
+            progress?.Report(new FileOccupancyProgress("done", 100));
+            return ValueTask.FromResult(Result<FileOccupancyResult>.Success(Result));
+        }
+    }
+
+    private sealed class FakeWindowService : IWindowService
+    {
+        public List<WindowInfo> Windows { get; } = [];
+
+        public WindowInfo? PickResult { get; set; }
+
+        public List<WindowActionKind> Actions { get; } = [];
+
+        public ValueTask<Result<IReadOnlyList<WindowInfo>>> QueryForProcessAsync(ProcessKey key, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(Result<IReadOnlyList<WindowInfo>>.Success(Windows.FindAll(window => window.OwnerKey.Equals(key))));
+
+        public ValueTask<Result<WindowInfo?>> PickWindowAsync(CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(Result<WindowInfo?>.Success(PickResult));
+
+        public ValueTask<CommandOutcome> ActAsync(WindowInfo window, WindowActionKind action, CancellationToken cancellationToken = default)
+        {
+            Actions.Add(action);
+            return ValueTask.FromResult(CommandOutcome.Ok("窗口操作完成"));
+        }
+    }
+
+    private sealed class FakeAdvancedService : IProcessAdvancedService
+    {
+        public ProcessAdvancedOptions Options { get; set; } = new(new ProcessKey(100, 1000), 0b1111, 4, IoPriorityLevel.Normal, 5, Array.Empty<int>(), Array.Empty<int>(), false);
+
+        public List<string> Calls { get; } = [];
+
+        public ulong? LastAffinity { get; private set; }
+
+        public ValueTask<Result<ProcessAdvancedOptions>> QueryAsync(ProcessKey key, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(Result<ProcessAdvancedOptions>.Success(Options with { Key = key }));
+
+        public ValueTask<CommandOutcome> SetAffinityAsync(ProcessKey key, ulong affinityMask, CancellationToken cancellationToken = default)
+        {
+            Calls.Add("affinity");
+            LastAffinity = affinityMask;
+            return ValueTask.FromResult(CommandOutcome.Ok());
+        }
+
+        public ValueTask<CommandOutcome> SetIoPriorityAsync(ProcessKey key, IoPriorityLevel level, CancellationToken cancellationToken = default)
+        {
+            Calls.Add("io");
+            return ValueTask.FromResult(CommandOutcome.Ok());
+        }
+
+        public ValueTask<CommandOutcome> SetMemoryPriorityAsync(ProcessKey key, int memoryPriority, CancellationToken cancellationToken = default)
+        {
+            Calls.Add("memory");
+            return ValueTask.FromResult(CommandOutcome.Ok());
+        }
+
+        public ValueTask<CommandOutcome> SetCpuSetsAsync(ProcessKey key, IReadOnlyList<int> cpuSets, CancellationToken cancellationToken = default)
+        {
+            Calls.Add("cpusets");
+            return ValueTask.FromResult(CommandOutcome.Ok());
+        }
+    }
+
+    [Test]
+    public async Task ServicesPage_loads_filters_runs_actions_and_opens_detail()
+    {
+        var store = new FakeServiceStore();
+        store.Items.Add(new ServiceInfo("Spooler", "Print Spooler", "打印后台处理服务", ServiceState.Running, ServiceStartType.Automatic, false, 120, "LocalSystem", @"C:\Windows\System32\spoolsv.exe", "打印", ["RpcSs"], ["TestSvc"], true, true));
+        store.Items.Add(new ServiceInfo("TestSvc", "测试服务", "测试描述", ServiceState.Stopped, ServiceStartType.Manual, false, null, "LocalSystem", @"C:\test.exe", "测试", [], [], true, false));
+        AppRuntime runtime = CreateRuntime(services: store);
+        await runtime.Sampler.SampleOnceAsync();
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        AppModel model = page.Model!;
+        model.SetPage(AppPage.Services);
+        await model.LoadServicesAsync();
+        host.RunFrames(20);
+
+        string text = host.Root.RootElement.TextContent;
+        await Assert.That(text).Contains("Print Spooler").WithComparison(StringComparison.Ordinal);
+        await Assert.That(text).Contains("测试服务").WithComparison(StringComparison.Ordinal);
+        await Assert.That(text).Contains("运行中").WithComparison(StringComparison.Ordinal);
+        await Assert.That(host.FindAll(e => e.GetAttribute("aria-label") == "服务").Count).IsGreaterThan(0);
+
+        model.SetServiceFilter(ServiceStatusFilter.Stopped);
+        host.RunFrames();
+        string filtered = host.Root.RootElement.TextContent;
+        await Assert.That(filtered).Contains("测试服务").WithComparison(StringComparison.Ordinal);
+        await Assert.That(filtered).DoesNotContain("Print Spooler").WithComparison(StringComparison.Ordinal);
+
+        ServiceInfo stopped = store.Items[1];
+        model.RequestServiceAction(stopped, ServiceActionKind.Start);
+        for (int i = 0; i < 40 && !store.Calls.Contains("start"); i++)
+        {
+            await Task.Delay(10);
+        }
+
+        await Assert.That(store.Calls).Contains("start");
+        await Assert.That(store.Items[1].Status).IsEqualTo(ServiceState.Running);
+
+        model.SetServiceFilter(ServiceStatusFilter.All);
+        ServiceInfo spooler = store.Items[0];
+        model.RequestServiceAction(spooler, ServiceActionKind.Stop);
+        await Assert.That(model.Ui.Peek().ActionConfirm).IsNotNull();
+        await Assert.That(model.Ui.Peek().ActionConfirm!.Message).Contains("受保护");
+        model.ConfirmActionPending();
+        for (int i = 0; i < 40 && !store.Calls.Contains("stop"); i++)
+        {
+            await Task.Delay(10);
+        }
+
+        await Assert.That(store.Calls).Contains("stop");
+
+        model.OpenServiceDetail(store.Items[1]);
+        host.RunFrames(10);
+        string sheet = host.Root.RootElement.TextContent;
+        await Assert.That(sheet).Contains("依赖的服务").WithComparison(StringComparison.Ordinal);
+        await Assert.That(sheet).Contains("登录身份").WithComparison(StringComparison.Ordinal);
+    }
+
+    [Test]
+    public async Task StartupPage_toggles_and_confirms_delete_rules()
+    {
+        var store = new FakeStartupStore();
+        store.Items.Add(new StartupItem("browser", "Browser", "Vendor", "有效", true, StartupLocationKind.RegistryCurrentUser, "\"C:\\browser.exe\"", @"C:\browser.exe", false, false, "HKCU\\Run"));
+        store.Items.Add(new StartupItem("pkg", "Packaged App", null, null, true, StartupLocationKind.AppPackage, "pkg!task", null, false, false, "PFN"));
+        AppRuntime runtime = CreateRuntime(startup: store);
+        await runtime.Sampler.SampleOnceAsync();
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        AppModel model = page.Model!;
+        model.SetPage(AppPage.Startup);
+        await model.LoadStartupAsync();
+        host.RunFrames(20);
+
+        string text = host.Root.RootElement.TextContent;
+        await Assert.That(text).Contains("Browser").WithComparison(StringComparison.Ordinal);
+        await Assert.That(text).Contains("未评估").WithComparison(StringComparison.Ordinal);
+        await Assert.That(text).Contains("上次 BIOS 所用时间").WithComparison(StringComparison.Ordinal);
+
+        model.RequestToggleStartup(store.Items[0]);
+        await Assert.That(model.Ui.Peek().ActionConfirm).IsNotNull();
+        model.ConfirmActionPending();
+        for (int i = 0; i < 40 && !store.Calls.Contains("disable:browser"); i++)
+        {
+            await Task.Delay(10);
+        }
+
+        await Assert.That(store.Calls).Contains("disable:browser");
+        await Assert.That(store.Items[0].IsEnabled).IsFalse();
+
+        model.RequestDeleteStartup(store.Items[1]);
+        await Assert.That(model.Ui.Peek().ActionConfirm).IsNull();
+        await Assert.That(model.Ui.Peek().Toast?.Message).Contains("只能禁用");
+
+        model.RequestDeleteStartup(store.Items[0]);
+        await Assert.That(model.Ui.Peek().ActionConfirm).IsNotNull();
+        model.ConfirmActionPending();
+        await Assert.That(model.Ui.Peek().ActionConfirm).IsNotNull(); // second confirmation
+        model.ConfirmActionPending();
+        for (int i = 0; i < 40 && !store.Calls.Contains("delete:browser"); i++)
+        {
+            await Task.Delay(10);
+        }
+
+        await Assert.That(store.Calls).Contains("delete:browser");
+    }
+
+    [Test]
+    public async Task ConnectionsPage_filters_groups_disconnects_and_navigates_to_process()
+    {
+        var store = new FakeConnectionStore();
+        store.Items.Add(new ConnectionInfo("tcp", ConnectionProtocol.Tcp, ConnectionAddressFamily.IPv4, "127.0.0.1", 5000, "127.0.0.1", 443, ConnectionState.Established, 100, "notepad.exe", @"C:\Windows\notepad.exe", new ProcessKey(100, 1000)));
+        store.Items.Add(new ConnectionInfo("udp", ConnectionProtocol.Udp, ConnectionAddressFamily.IPv6, "::1", 5353, "*", 0, ConnectionState.Unknown, 0, "未知"));
+        AppRuntime runtime = CreateRuntime(connections: store);
+        await runtime.Sampler.SampleOnceAsync();
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        AppModel model = page.Model!;
+        model.SetPage(AppPage.Connections);
+        await model.LoadConnectionsAsync();
+        host.RunFrames(20);
+
+        string text = host.Root.RootElement.TextContent;
+        await Assert.That(text).Contains("127.0.0.1").WithComparison(StringComparison.Ordinal);
+        await Assert.That(text).Contains("监听 0").WithComparison(StringComparison.Ordinal);
+        await Assert.That(text).Contains("已建立 1").WithComparison(StringComparison.Ordinal);
+        await Assert.That(text).Contains("UDP 1").WithComparison(StringComparison.Ordinal);
+
+        model.SetConnectionGrouped(true);
+        host.RunFrames();
+        await Assert.That(host.Root.RootElement.TextContent).Contains("notepad").WithComparison(StringComparison.Ordinal);
+        await Assert.That(host.Root.RootElement.TextContent).Contains("未知/无所属").WithComparison(StringComparison.Ordinal);
+
+        model.SetConnectionGrouped(false);
+        model.RequestDisconnectConnections([store.Items[1]]);
+        await Assert.That(model.Ui.Peek().ActionConfirm).IsNull();
+        await Assert.That(model.Ui.Peek().Toast?.Message).Contains("IPv6/UDP");
+
+        model.RequestDisconnectConnections([store.Items[0]]);
+        await Assert.That(model.Ui.Peek().ActionConfirm).IsNotNull();
+        model.ConfirmActionPending();
+        for (int i = 0; i < 40 && store.Disconnected.Count == 0; i++)
+        {
+            await Task.Delay(10);
+        }
+
+        await Assert.That(store.Disconnected).Contains("tcp");
+
+        model.NavigateToProcess(new ProcessKey(100, 1000), 100, "notepad.exe");
+        host.RunFrames();
+        await Assert.That(model.Ui.Peek().Page).IsEqualTo(AppPage.Processes);
+        await Assert.That(model.Ui.Peek().Selected).Contains(new ProcessKey(100, 1000));
+    }
+
+    [Test]
+    public async Task FileOccupancyDialog_shows_results_and_jumps_to_process()
+    {
+        var probe = new FakeOccupancyProbe
+        {
+            Result = new FileOccupancyResult("C:\\temp\\a.txt",
+            [
+                new FileOccupant(100, new ProcessKey(100, 1000), "notepad.exe", @"C:\Windows\notepad.exe", null, FileOccupancySource.RestartManager),
+            ], false, false, Array.Empty<string>(), null),
+        };
+        AppRuntime runtime = CreateRuntime(occupancy: probe);
+        await runtime.Sampler.SampleOnceAsync();
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        AppModel model = page.Model!;
+        model.OpenFileOccupancy("C:\\temp\\a.txt");
+        for (int i = 0; i < 40 && (model.Ui.Peek().FileOccupancyBusy || model.Ui.Peek().FileOccupancyResult is null); i++)
+        {
+            await Task.Delay(10);
+        }
+
+        host.RunFrames(20);
+        string text = host.Root.RootElement.TextContent;
+        await Assert.That(text).Contains("发现 1 个占用进程").WithComparison(StringComparison.Ordinal);
+        await Assert.That(text).Contains("notepad.exe").WithComparison(StringComparison.Ordinal);
+        await Assert.That(text).Contains("Restart Manager").WithComparison(StringComparison.Ordinal);
+
+        model.FileOccupancyGoToProcess(probe.Result.Occupants[0]);
+        host.RunFrames();
+        await Assert.That(model.Ui.Peek().Page).IsEqualTo(AppPage.Processes);
+        await Assert.That(model.Ui.Peek().Selected).Contains(new ProcessKey(100, 1000));
+    }
+
+    [Test]
+    public async Task ColumnDialog_advanced_dialog_and_window_picker_work()
+    {
+        var windows = new FakeWindowService
+        {
+            PickResult = new WindowInfo(123, new ProcessKey(100, 1000), 100, "Notepad", true, false, false, true),
+        };
+        var advanced = new FakeAdvancedService();
+        AppRuntime runtime = CreateRuntime(windows: windows, advanced: advanced);
+        await runtime.Sampler.SampleOnceAsync();
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames();
+        AppModel model = page.Model!;
+
+        model.OpenColumnDialog();
+        host.RunFrames();
+        await Assert.That(host.Root.RootElement.TextContent).Contains("选择列").WithComparison(StringComparison.Ordinal);
+        model.ToggleColumn(ProcessColumnKey.Pid);
+        await Assert.That(model.VisibleColumns()).Contains(ProcessColumnKey.Pid);
+        model.ClearOptionalColumns();
+        await Assert.That(model.VisibleColumns().Count).IsEqualTo(1);
+        await Assert.That(model.VisibleColumns()[0]).IsEqualTo(ProcessColumnKey.Name);
+        model.ShowAllColumns();
+        await Assert.That(model.VisibleColumns().Count).IsEqualTo(ProcessRow.AllColumns.Count);
+        model.ResetColumns();
+        model.CloseColumnDialog();
+
+        model.SetResourceDisplayMode(ResourceDisplayMode.Percent);
+        await Assert.That(model.Ui.Peek().ResourceMode).IsEqualTo(ResourceDisplayMode.Percent);
+        await Assert.That(model.Settings.ProcessTable.ResourceDisplayMode).IsEqualTo(ResourceDisplayMode.Percent);
+        model.SetDetailSheetWidth(999);
+        await Assert.That(model.Ui.Peek().DetailSheetWidth).IsEqualTo(640);
+        model.SetDetailSheetHeightPercent(10);
+        await Assert.That(model.Ui.Peek().DetailSheetHeightPercent).IsEqualTo(40);
+
+        ProcessRow row = model.Snapshot.Peek().Rows[0].ToRow();
+        await model.OpenAdvancedDialogAsync(row);
+        host.RunFrames(10);
+        await Assert.That(host.Root.RootElement.TextContent).Contains("CPU 亲和性").WithComparison(StringComparison.Ordinal);
+        model.ToggleAdvancedAffinity(0);
+        await model.ApplyAdvancedOptionsAsync();
+        await Assert.That(advanced.Calls).Contains("affinity");
+        await Assert.That(advanced.LastAffinity).IsEqualTo((ulong)(0b1111 ^ 1));
+
+        await model.StartWindowPickerAsync();
+        host.RunFrames();
+        await Assert.That(model.Ui.Peek().Page).IsEqualTo(AppPage.Processes);
+        await Assert.That(model.Ui.Peek().Selected).Contains(new ProcessKey(100, 1000));
+    }
+
+    [Test]
+    public async Task ProcessTable_supports_all_columns_and_resource_percent_mode()
+    {
+        ProcessRow[] data = ProcessRowFactory.CreateSynthetic(20);
+        ProcessColumnKey[] columns = [ProcessColumnKey.Name, ProcessColumnKey.Pid, ProcessColumnKey.Threads, ProcessColumnKey.Memory, ProcessColumnKey.Disk];
+        ProcessViewRow[] view = ProcessViewLogic.BuildView(data, null, ProcessSort.Default, ProcessViewMode.List);
+        var table = new ProcessTable
+        {
+            Rows = view,
+            Columns = columns,
+            Selected = new HashSet<ProcessKey>(),
+            RowHeight = 32,
+            ResourcePercentMode = true,
+            TotalMemoryBytes = 1024d * 1024 * 1024,
+            TotalDiskBytesPerSecond = 100d * 1024 * 1024,
+        };
+        var host = new UiHost(table);
+        List<Element> items = host.FindAll(e => e.GetAttribute("part") == "item");
+        string labels = string.Join('\n', items.Select(e => e.GetAttribute("aria-label") ?? string.Empty));
+        await Assert.That(labels).Contains("PID").WithComparison(StringComparison.Ordinal);
+        await Assert.That(labels).Contains("线程数").WithComparison(StringComparison.Ordinal);
+        await Assert.That(labels).Contains("%").WithComparison(StringComparison.Ordinal);
     }
 
     [Test]
