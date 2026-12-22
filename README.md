@@ -61,14 +61,16 @@ WinTask 是一个用 C# 写的 Windows 任务管理器替代品。它只有一�
 
 ## 技术栈
 
-- **语言与运行时**：C# 15 / .NET 11（`net11.0`），NativeAOT 单文件发布，x64 首发、ARM64 后续。
-- **UI 与渲染**：AwAUI 0.3.6 + Shadcn 组件体系 + Tailwind v4 + Lucide 图标；自研虚拟化 `ProcessTable`（DOM 表头 + 原生滚动 + `DrawingSurface` 自绘表体）与 SVG/`DrawingSurface` 轻量图表。
-- **Windows 采集与互操作**：NT API、ETW、PDH、DXGI、IP Helper、SCM、Restart Manager；通过 `LibraryImport` 与 `GeneratedComInterface` 源生成调用，不依赖 WMI / `System.Management`。
-- **架构与数据流**：`Domain → Engine → Windows/Storage → UI → Desktop` 单向分层；列式 SoA 快照 + 池化不可变快照租约；轻量 CQS；UI 不直接 P/Invoke。
-- **配置与存储**：`System.Text.Json` 源生成设置（原子写、版本迁移、损坏回退）；历史存储计划在 0.3.0 引入单 WAL SQLite。
-- **权限与安全**：默认标准权限 + 按次 UAC Helper（同一 `WinTask.exe` 子模式）；命名管道 ACL 与命令白名单；无常驻服务、无内核驱动、零遥测。
-- **测试与工具链**：TUnit 1.95.9（Microsoft.Testing.Platform）、AwAUI Headless、GoldenShots 离屏黄金截图、性能/启动探针、NativeAOT 冒烟测试。
-- **构建与发布**：.NET SDK 11.0.101（`global.json` 固定）、`packages.lock.json` 依赖锁定、GitHub Actions CI/Release、单文件 `WinTask.exe` + `SHA256SUMS.txt` + CycloneDX SBOM。
+| 类别 | 技术选型 |
+|---|---|
+| 语言与运行时 | C# 15 / .NET 11（`net11.0`），NativeAOT 单文件发布；x64 首发、ARM64 后续 |
+| UI 与渲染 | AwAUI 0.3.6 + Shadcn 组件体系 + Tailwind v4 + Lucide 图标；自研虚拟化 `ProcessTable`（DOM 表头 + 原生滚动 + `DrawingSurface` 自绘表体）与 SVG/`DrawingSurface` 轻量图表 |
+| Windows 采集与互操作 | NT API、ETW、PDH、DXGI、IP Helper、SCM、Restart Manager；通过 `LibraryImport` 与 `GeneratedComInterface` 源生成调用，不依赖 WMI / `System.Management` |
+| 架构与数据流 | `Domain → Engine → Windows/Storage → UI → Desktop` 单向分层；列式 SoA 快照 + 池化不可变快照租约；轻量 CQS；UI 不直接 P/Invoke |
+| 配置与存储 | `System.Text.Json` 源生成设置（原子写、版本迁移、损坏回退）；历史存储计划在 0.3.0 引入单 WAL SQLite |
+| 权限与安全 | 默认标准权限 + 按次 UAC Helper（同一 `WinTask.exe` 子模式）；命名管道 ACL 与命令白名单；无常驻服务、无内核驱动、零遥测 |
+| 测试与工具链 | TUnit 1.95.9（Microsoft.Testing.Platform）、AwAUI Headless、GoldenShots 离屏黄金截图、性能/启动探针、NativeAOT 冒烟测试 |
+| 构建与发布 | .NET SDK 11.0.101（`global.json` 固定）、`packages.lock.json` 依赖锁定、GitHub Actions CI/Release、单文件 `WinTask.exe` + `SHA256SUMS.txt` + CycloneDX SBOM |
 
 ## 下载与运行
 
