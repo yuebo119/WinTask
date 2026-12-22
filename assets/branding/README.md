@@ -4,6 +4,8 @@ WinTask 的原创图标：**Windows 11 风格扁平圆角方形蓝色底 + 纯�
 设计目标是现代、扁平、克制，在托盘小尺寸与窗口/安装器大尺寸下保持同一辨识度，并与 WinTask 的“实时性能监测 / 任务管理”语义一致；去除高光、斜纹、内描边、投影与多色渐变等立体装饰。
 
 > 原创资产：不包含任何第三方产品的图标、商标或素材；随 WinTask 项目以 MIT 许可发布（© 2026 WinTask contributors）。
+>
+> 例外：`awaui-badge.svg` 为 README 顶部 AwAUI 徽章，内嵌 AwAUI 官方 NuGet 包图标（归 AwAUI 所有，用于标识所用 UI 框架；不用于 WinTask 应用图标）。
 
 ## 设计说明
 
@@ -27,6 +29,7 @@ assets/branding/
 ├── wintask-icon-256.png        # 嵌入 exe：窗口/关于页；README Logo
 ├── wintask-icon-128.png        # 嵌入 UI：品牌图
 ├── wintask-tray-32.png         # 嵌入托盘图标（与主稿同一图形）
+├── awaui-badge.svg             # README 顶部 AwAUI 徽章（内嵌 AwAUI 官方图标）
 └── generate_icons.py           # 可复现生成脚本（Pillow + 本地 Chrome/Edge）
 ```
 
