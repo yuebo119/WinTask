@@ -80,16 +80,18 @@ public sealed class ProcessPage : Component
         {
             Class = "wt-page wt-page-processes",
             AriaLabel = "进程",
-            Children =
-            [
-                header,
-                new Div
-                {
-                    Class = "wt-card",
-                    Children = [table],
-                },
-            ],
         };
+        page.Children.Add(header);
+        if (DiagnosisUi.HasVisible(model))
+        {
+            page.Children.Add(DiagnosisUi.BuildStrip(model, maxCards: 3, compact: true));
+        }
+
+        page.Children.Add(new Div
+        {
+            Class = "wt-card",
+            Children = [table],
+        });
         page.OnDragOver = e =>
         {
             if (e.Data.Files.Count > 0 || (e.Data.Uris.Count > 0 && e.Data.Uris[0].IsFile))
@@ -785,6 +787,7 @@ public sealed class ProcessPage : Component
             identityKv.Children.Add(UiKit.Kv("启动时间", UiKit.FormatStartTime(row.StartTimeUtc)));
             identitySection.Children.Add(identityKv);
             body.Add(identitySection);
+            body.Add(BuildDiagnosticsCard(model, ui, row));
 
             // Details card.
             var detailsSection = new Div { Class = "wt-sheet-card" };
@@ -908,6 +911,219 @@ public sealed class ProcessPage : Component
             Header = header,
             Body = new Div { Class = "wt-sheet-body", Children = body },
         };
+    }
+
+    private static Node BuildDiagnosticsCard(AppModel model, UiState ui, ProcessRowView row)
+    {
+        var card = new Div { Class = "wt-sheet-card wt-diag-detail-card" };
+        card.Children.Add(new Div
+        {
+            Class = "wt-detail-card-head",
+            Children =
+            [
+                new Text("诊断与高级") { Class = "wt-detail-card-title" },
+                new Text("按需读取 · 不阻塞 UI") { Class = "wt-detail-card-sub" },
+            ],
+        });
+
+        // Signature / hash (0.3-040)
+        SignatureInfo? signature = model.DetailSignature.Value;
+        var signatureKv = new Div { Class = "wt-kv-list" };
+        if (model.DetailSignatureLoading.Value && signature is null)
+        {
+            signatureKv.Children.Add(UiKit.Kv("签名与哈希", "正在读取…"));
+        }
+        else if (signature is not null)
+        {
+            string signedText = signature.IsSigned switch
+            {
+                true => signature.IsValid ? "有效" : "无效",
+                false => "未签名",
+                _ => MetricFormatter.NotAvailable,
+            };
+            signatureKv.Children.Add(UiKit.Kv("签名状态", signedText));
+            signatureKv.Children.Add(UiKit.Kv("签名者", signature.Signer ?? MetricFormatter.NotAvailable));
+            signatureKv.Children.Add(UiKit.Kv("SHA-256", signature.HashSha256 ?? MetricFormatter.NotAvailable, "mono"));
+            if (!string.IsNullOrEmpty(signature.Reason))
+            {
+                signatureKv.Children.Add(UiKit.Kv("说明", signature.Reason));
+            }
+        }
+        else if (!string.IsNullOrEmpty(model.DetailSignatureError.Value))
+        {
+            signatureKv.Children.Add(UiKit.Kv("签名与哈希", model.DetailSignatureError.Value));
+        }
+
+        card.Children.Add(signatureKv);
+
+        // Wait chain (0.3-030/031)
+        var waitSection = new Div { Class = "wt-diag-section" };
+        var waitHead = new Div { Class = "wt-diag-section-head" };
+        waitHead.Children.Add(new Text("等待链（WCT）") { Class = "wt-diag-section-title" });
+        waitHead.Children.Add(UiKit.Button(
+            model.DetailWaitChainLoading.Value ? "分析中…" : "分析等待链",
+            () => _ = model.LoadDetailWaitChainAsync(row.Key),
+            "small",
+            disabled: model.DetailWaitChainLoading.Value || model.Runtime.WaitChain is null,
+            tooltip: model.Runtime.WaitChain is null ? "当前环境不支持 WCT" : "OpenThreadWaitChainSession / GetThreadWaitChain"));
+        waitSection.Children.Add(waitHead);
+        WaitChainResult? chain = model.DetailWaitChain.Value;
+        if (chain is not null)
+        {
+            if (!chain.IsComplete)
+            {
+                waitSection.Children.Add(new Text("部分结果（权限不足或链路超出上限）") { Class = "wt-diag-note" });
+            }
+
+            if (chain.Nodes.Count == 0)
+            {
+                waitSection.Children.Add(new Text("没有返回等待链节点") { Class = "wt-diag-note" });
+            }
+            else
+            {
+                for (int i = 0; i < chain.Nodes.Count; i++)
+                {
+                    WaitChainNode node = chain.Nodes[i];
+                    string kind = node.Kind switch
+                    {
+                        WaitChainNodeKind.Thread => "线程",
+                        WaitChainNodeKind.Process => "进程",
+                        WaitChainNodeKind.CriticalSection => "临界区",
+                        WaitChainNodeKind.Mutex => "互斥体",
+                        WaitChainNodeKind.Semaphore => "信号量",
+                        WaitChainNodeKind.Event => "事件",
+                        WaitChainNodeKind.Alpc => "ALPC",
+                        WaitChainNodeKind.Com => "COM",
+                        _ => "对象",
+                    };
+                    string text = "#" + (node.Index + 1).ToString(CultureInfo.InvariantCulture) + " " + kind + " · " + node.Name
+                        + (string.IsNullOrEmpty(node.ObjectName) ? string.Empty : " · " + node.ObjectName)
+                        + (string.IsNullOrEmpty(node.StatusText) ? string.Empty : " · " + node.StatusText)
+                        + (node.IsDeadlock ? " · 死锁" : string.Empty);
+                    bool canJump = node.Pid != 0;
+                    var nodeRow = new Div
+                    {
+                        Class = "wt-diag-chain-node" + (node.IsDeadlock ? " deadlock" : string.Empty) + (canJump ? " clickable" : string.Empty),
+                        Role = canJump ? Role.Button : Role.None,
+                        TabIndex = canJump ? 0 : -1,
+                        Children = [new Text(text)],
+                    };
+                    if (canJump)
+                    {
+                        WaitChainNode captured = node;
+                        nodeRow.OnClick = e =>
+                        {
+                            e.StopPropagation();
+                            model.NavigateToProcess(null, captured.Pid, captured.Name);
+                        };
+                    }
+
+                    waitSection.Children.Add(nodeRow);
+                }
+            }
+        }
+        else if (!string.IsNullOrEmpty(model.DetailWaitChainError.Value))
+        {
+            waitSection.Children.Add(new Text(model.DetailWaitChainError.Value!) { Class = "wt-diag-note" });
+        }
+        else if (!model.DetailWaitChainLoading.Value)
+        {
+            waitSection.Children.Add(new Text(row.IsSuspended ? "进程已挂起，可分析等待链定位阻塞对象。" : "点击“分析等待链”查询阻塞线程/对象；需要相应权限。") { Class = "wt-diag-note" });
+        }
+
+        card.Children.Add(waitSection);
+
+        // UAC virtualization + dump (0.3-044)
+        var advancedSection = new Div { Class = "wt-diag-section" };
+        advancedSection.Children.Add(new Text("高级诊断") { Class = "wt-diag-section-title" });
+        UacVirtualizationInfo? virtualization = model.DetailVirtualization.Value;
+        string virtualizationText;
+        if (model.DetailVirtualizationLoading.Value && virtualization is null)
+        {
+            virtualizationText = "正在查询 UAC 虚拟化…";
+        }
+        else if (virtualization is not null)
+        {
+            virtualizationText = !virtualization.Supported
+                ? "UAC 虚拟化：不支持（" + (virtualization.Error ?? "系统未提供") + "）"
+                : "UAC 文件虚拟化：" + (virtualization.Enabled == true ? "已启用" : "已关闭");
+        }
+        else
+        {
+            virtualizationText = model.DetailVirtualizationError.Value ?? "UAC 虚拟化：—";
+        }
+
+        var advancedRow = new Div { Class = "wt-diag-actions" };
+        advancedRow.Children.Add(new Text(virtualizationText) { Class = "wt-diag-note" });
+        if (virtualization is { Supported: true } && model.Runtime.ProcessDiagnostics is not null)
+        {
+            bool enabled = virtualization.Enabled == true;
+            advancedRow.Children.Add(UiKit.Button(
+                enabled ? "关闭虚拟化" : "启用虚拟化",
+                () => model.RequestSetVirtualization(row.Key, row.Name, !enabled),
+                "small",
+                tooltip: "需要权限确认；失败保持原状态"));
+        }
+
+        advancedRow.Children.Add(UiKit.Button(
+            "创建转储…",
+            () => model.RequestCreateDump(row.Key, row.Name),
+            "small",
+            disabled: model.Runtime.ProcessDiagnostics is null,
+            tooltip: "选择保存位置并确认后创建用户态转储；不自动重试"));
+        advancedSection.Children.Add(advancedRow);
+        card.Children.Add(advancedSection);
+
+        // Leak hints (0.3-042)
+        IReadOnlyList<LeakHint> leakHints = model.LeakHints.Value;
+        for (int i = 0; i < leakHints.Count; i++)
+        {
+            LeakHint hint = leakHints[i];
+            if (hint.Key != row.Key)
+            {
+                continue;
+            }
+
+            var leakRow = new Div { Class = "wt-diag-leak" };
+            leakRow.Children.Add(new Text("泄漏提示：" + hint.Explanation) { Class = "wt-diag-note" });
+            leakRow.Children.Add(UiKit.Button("忽略提示", () =>
+            {
+                if (!model.Settings.History.IgnoredLeakKeys.Contains(hint.Key.ToString()))
+                {
+                    model.Settings.History.IgnoredLeakKeys.Add(hint.Key.ToString());
+                }
+
+                _ = model.SaveSettingsAsync();
+                _ = model.LoadDiagnosisAsync(force: true);
+                model.ShowToast("已忽略该进程的泄漏提示（可在 设置 → 历史 中恢复）", NoticeKind.Info);
+            }, "ghost small"));
+            card.Children.Add(leakRow);
+        }
+
+        // Watch process in history (0.3-009)
+        bool watched = false;
+        if (model.Runtime.History is { } history)
+        {
+            IReadOnlyList<HistoryWatchEntry> entries = history.WatchedProcesses;
+            for (int i = 0; i < entries.Count; i++)
+            {
+                if (entries[i].Key == row.Key)
+                {
+                    watched = true;
+                    break;
+                }
+            }
+
+            var watchRow = new Div { Class = "wt-diag-actions" };
+            watchRow.Children.Add(UiKit.Button(
+                watched ? "取消观察" : "在历史中观察此进程",
+                () => _ = model.ToggleWatchProcessAsync(row.Key, row.Name),
+                "ghost small",
+                tooltip: "加入观察列表后跨启动保留样本（容量有界）"));
+            card.Children.Add(watchRow);
+        }
+
+        return card;
     }
 
     private static string FindParentText(SnapshotView snapshot, uint parentPid)

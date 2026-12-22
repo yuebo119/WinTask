@@ -359,7 +359,7 @@ public static partial class Overlays
         AddPage(items, model, ui, AppPage.Services, "服务", Matches);
         AddPage(items, model, ui, AppPage.Startup, "启动", Matches);
         AddPage(items, model, ui, AppPage.Connections, "连接", Matches);
-        AddPage(items, model, ui, AppPage.History, "历史（0.3.0）", Matches);
+        AddPage(items, model, ui, AppPage.History, "历史", Matches);
 
         if (Matches("运行新任务", "launch run"))
         {
@@ -639,6 +639,8 @@ public static partial class Overlays
             ("components", "组件", WtIcons.Cpu),
             ("refresh", "刷新", WtIcons.Refresh),
             ("permission", "权限", WtIcons.Shield),
+            ("history", "历史", WtIcons.History),
+            ("rules", "规则", WtIcons.Sliders),
             ("language", "语言", WtIcons.Info),
             ("about", "关于", WtIcons.Info),
         ];
@@ -814,6 +816,14 @@ public static partial class Overlays
                 nodes.Add(Notice("替换任务管理器：默认关闭，启用需 UAC 与自检（受保护目录 + 有效签名 + 非安全模式 + 无第三方 Debugger 冲突）；不删除 taskmgr.exe，不覆盖第三方配置，可一键恢复。部分安全软件可能将 IFEO 替换标记为可疑，请保留安装器/说明并使用全局热键 Ctrl+Alt+Esc 作为替代入口。"));
                 break;
 
+            case "history":
+                BuildHistorySettingsContent(nodes, model);
+                break;
+
+            case "rules":
+                BuildRulesSettingsContent(nodes, model, ui);
+                break;
+
             case "language":
                 AddSettingsTitle(nodes, "语言", "界面语言与数字/单位格式；切换后立即生效。");
                 nodes.Add(ChoiceRow("界面语言", "进程名、命令行与路径保留原文，不翻译", ["跟随系统", "简体中文", "English"],
@@ -850,6 +860,210 @@ public static partial class Overlays
 
         return nodes;
     }
+
+    private static void BuildHistorySettingsContent(NodeList nodes, AppModel model)
+    {
+        AppSettings settings = model.Settings;
+        AddSettingsTitle(nodes, "历史", "本地黑匣子（SQLite WAL）默认保留 7 天，可扩展至 30 天；数据只保存在本机，零遥测。");
+        HistoryStatus status = model.HistoryStatusState.Value;
+        var statusCard = new Div { Class = "wt-hist-settings-card" };
+        string statusText;
+        if (model.Runtime.History is null)
+        {
+            statusText = "历史存储未初始化（可能无法打开数据库或目录无权限）。";
+        }
+        else
+        {
+            string earliest = status.EarliestUnixMs is { } e ? AppModel.FormatHistoryTime(e) : "—";
+            string latest = status.LatestUnixMs is { } l ? AppModel.FormatHistoryTime(l) : "—";
+            statusText = "状态：" + (status.Enabled ? "已开启" : "已关闭")
+                + " · 占用 " + MetricFormatter.FormatBytes(status.SizeBytes)
+                + " · " + status.FrameCount.ToString(System.Globalization.CultureInfo.InvariantCulture) + " 帧 / "
+                + status.SampleCount.ToString(System.Globalization.CultureInfo.InvariantCulture) + " 进程样本 / "
+                + status.EventCount.ToString(System.Globalization.CultureInfo.InvariantCulture) + " 事件"
+                + " · 最早 " + earliest + " · 最新 " + latest
+                + (status.DroppedWrites > 0 ? " · 丢弃 " + status.DroppedWrites.ToString(System.Globalization.CultureInfo.InvariantCulture) + " 批（背压）" : string.Empty)
+                + (status.LastError is { Length: > 0 } error ? " · 最近错误：" + error : string.Empty);
+        }
+
+        statusCard.Children.Add(new Text(statusText) { Class = "wt-hist-settings-status" });
+        statusCard.Children.Add(new Text("数据库位置：" + (string.IsNullOrEmpty(status.DatabasePath) ? (settings.History.Directory ?? "%LOCALAPPDATA%\\WinTask\\history") : status.DatabasePath)) { Class = "wt-hist-muted" });
+        var actions = new Div { Class = "wt-diag-actions" };
+        actions.Children.Add(UiKit.Button("刷新状态", () => _ = model.LoadHistoryAsync(), "small"));
+        actions.Children.Add(UiKit.Button("立即清理与聚合", () => _ = model.RunHistoryRetentionAsync(), "small"));
+        actions.Children.Add(UiKit.Button("导出 .wtrace", () => _ = model.ExportHistoryAsync(), "small"));
+        actions.Children.Add(UiKit.Button("导入 .wtrace", () => _ = model.ImportHistoryAsync(), "small"));
+        actions.Children.Add(UiKit.Button("清除全部历史", model.RequestClearHistory, "danger-soft small"));
+        statusCard.Children.Add(actions);
+        nodes.Add(statusCard);
+
+        nodes.Add(SwitchRow("启用本地历史", "关闭后停止写入新样本；已有历史仍可查看与导出", settings.History.Enabled, on => model.UpdateSettings(s => s.History.Enabled = on)));
+        nodes.Add(ChoiceRow("保留天数", "默认 7 天；扩展超过 7 天时可对超出部分按分钟聚合", ["7 天", "14 天", "30 天"],
+            settings.History.RetentionDays switch { <= 7 => 0, <= 14 => 1, _ => 2 },
+            index => model.UpdateSettings(s => s.History.RetentionDays = index switch { 0 => 7, 1 => 14, _ => 30 })));
+        nodes.Add(ChoiceRow("温层 Top 进程", "每 5 秒帧记录的进程范围（热层始终保留最近 10 分钟）", ["Top 20", "Top 40", "全部"],
+            settings.History.TopProcessCount switch { 20 => 0, 40 => 1, _ => 2 },
+            index => model.UpdateSettings(s => s.History.TopProcessCount = index switch { 0 => 20, 1 => 40, _ => 0 })));
+        nodes.Add(SwitchRow("超过 7 天按分钟聚合", "超出 7 天的保留数据按 1 分钟均值/极值/占用最高进程聚合，查询精度标注", settings.History.MinuteAggregation, on => model.UpdateSettings(s => s.History.MinuteAggregation = on)));
+        nodes.Add(SwitchRow("记录系统事件", "CPU 高、内存压力、磁盘慢、GPU 高与采样空档事件（含冷却时间，避免抖动误报）", settings.History.EventsEnabled, on => model.UpdateSettings(s => s.History.EventsEnabled = on)));
+        nodes.Add(SwitchRow("泄漏提示", "按句柄/子进程/残留内存的样本窗口阈值提示，正常高峰不触发；可在进程详情忽略", settings.History.LeakHintsEnabled, on => model.UpdateSettings(s => s.History.LeakHintsEnabled = on)));
+        nodes.Add(SwitchRow("MCP 只读接口", "默认关闭；仅同用户命名管道、字段白名单、只读查询（不含命令行/账户/连接地址）", settings.Mcp.Enabled, on => model.UpdateSettings(s => s.Mcp.Enabled = on)));
+
+        IReadOnlyList<HistoryWatchEntry> watched = model.Runtime.History?.WatchedProcesses ?? Array.Empty<HistoryWatchEntry>();
+        if (watched.Count > 0)
+        {
+            nodes.Add(new Text("观察列表") { Class = "wt-settings-section-label" });
+            for (int i = 0; i < watched.Count; i++)
+            {
+                HistoryWatchEntry entry = watched[i];
+                var row = new Div { Class = "wt-rule-row" };
+                row.Children.Add(new Div
+                {
+                    Class = "wt-field-text",
+                    Children =
+                    [
+                        new Text(entry.Name) { Class = "wt-field-label" },
+                        new Text("PID " + entry.Key.Pid.ToString(System.Globalization.CultureInfo.InvariantCulture) + " · 跨启动保留样本") { Class = "wt-field-desc" },
+                    ],
+                });
+                row.Children.Add(UiKit.Button("取消观察", () => _ = model.ToggleWatchProcessAsync(entry.Key, entry.Name), "ghost small"));
+                nodes.Add(row);
+            }
+        }
+
+        if (settings.History.IgnoredLeakKeys.Count > 0)
+        {
+            var ignoredRow = new Div { Class = "wt-rule-row" };
+            ignoredRow.Children.Add(new Text("已忽略 " + settings.History.IgnoredLeakKeys.Count.ToString(System.Globalization.CultureInfo.InvariantCulture) + " 个进程的泄漏提示") { Class = "wt-field-desc" });
+            ignoredRow.Children.Add(UiKit.Button("恢复提示", () =>
+            {
+                model.UpdateSettings(s => s.History.IgnoredLeakKeys.Clear());
+                _ = model.LoadDiagnosisAsync(force: true);
+                model.ShowToast("已恢复泄漏提示", NoticeKind.Success);
+            }, "small"));
+            nodes.Add(ignoredRow);
+        }
+
+        nodes.Add(Notice("历史写入由单后台线程批量事务执行，不阻塞采样；磁盘满/权限失败会显示在状态中而不会崩溃。含命令行/路径/用户名的导出默认脱敏；清除与按进程删除需确认。"));
+    }
+
+    private static void BuildRulesSettingsContent(NodeList nodes, AppModel model, UiState ui)
+    {
+        AddSettingsTitle(nodes, "规则", "基础持久规则（0.3-041）：按进程名或完整路径匹配，设置优先级或效率模式；启动时自动应用并计数成功/权限不足/失败，可回滚。");
+        if (model.Runtime.Rules is null)
+        {
+            nodes.Add(Notice("当前环境不支持持久规则。"));
+            return;
+        }
+
+        var actions = new Div { Class = "wt-diag-actions" };
+        actions.Children.Add(UiKit.Button("新建规则", model.OpenRuleEditor, "small", icon: WtIcons.Plus));
+        actions.Children.Add(UiKit.Button("立即应用到当前进程", () => _ = model.ApplyRulesAsync(), "small", icon: WtIcons.Play));
+        actions.Children.Add(UiKit.Button("回滚上次应用", model.RequestRollbackRules, "small", icon: WtIcons.Restore));
+        actions.Children.Add(UiKit.Button("导入规则文件", () => _ = model.ImportRulesFromFileAsync(), "small", icon: WtIcons.Folder));
+        actions.Children.Add(UiKit.Button("导出规则 JSON", () => _ = model.ExportRulesAsync(), "small", icon: WtIcons.Copy));
+        nodes.Add(actions);
+
+        if (ui.RuleEditorOpen)
+        {
+            var editor = new Div { Class = "wt-rule-editor" };
+            editor.Children.Add(new Text("新建规则") { Class = "wt-settings-section-label" });
+            editor.Children.Add(new Input
+            {
+                Value = ui.RuleDraftName,
+                Placeholder = "规则名称（可选）",
+                AriaLabel = "规则名称",
+                Class = "wt-input",
+                OnInput = e => model.SetRuleDraftName(e.Value),
+            });
+            editor.Children.Add(new Input
+            {
+                Value = ui.RuleDraftPattern,
+                Placeholder = ui.RuleDraftMatchKind == RuleMatchKind.Name ? "进程名（如 code.exe 或 *.exe）" : "完整路径（如 C:\\Tools\\app.exe 或 C:\\Tools\\*）",
+                AriaLabel = "匹配模式",
+                Class = "wt-input",
+                OnInput = e => model.SetRuleDraftPattern(e.Value),
+            });
+            editor.Children.Add(ChoiceRow("匹配方式", "按名称匹配进程名，按路径匹配完整映像路径；支持 * 与 ? 通配", ["进程名", "完整路径"],
+                ui.RuleDraftMatchKind == RuleMatchKind.Path ? 1 : 0,
+                index => model.SetRuleDraftMatchKind(index == 1 ? RuleMatchKind.Path : RuleMatchKind.Name)));
+            editor.Children.Add(ChoiceRow("动作", "设置 CPU 优先级或切换效率模式", ["优先级", "效率模式"],
+                ui.RuleDraftActionKind == RuleActionKind.EfficiencyMode ? 1 : 0,
+                index => model.SetRuleDraftActionKind(index == 1 ? RuleActionKind.EfficiencyMode : RuleActionKind.Priority)));
+            if (ui.RuleDraftActionKind == RuleActionKind.Priority)
+            {
+                editor.Children.Add(ChoiceRow("优先级", "应用到匹配进程的优先级类", ["空闲", "低于正常", "正常", "高于正常", "高"],
+                    ui.RuleDraftPriority switch { ProcessPriorityLevel.Idle => 0, ProcessPriorityLevel.BelowNormal => 1, ProcessPriorityLevel.Normal => 2, ProcessPriorityLevel.AboveNormal => 3, _ => 4 },
+                    index => model.SetRuleDraftPriority(index switch { 0 => ProcessPriorityLevel.Idle, 1 => ProcessPriorityLevel.BelowNormal, 2 => ProcessPriorityLevel.Normal, 3 => ProcessPriorityLevel.AboveNormal, _ => ProcessPriorityLevel.High })));
+            }
+            else
+            {
+                editor.Children.Add(SwitchRow("启用效率模式", "降低匹配进程的调度优先级与功耗", ui.RuleDraftEfficiencyEnabled, model.SetRuleDraftEfficiencyEnabled));
+            }
+
+            var editorActions = new Div { Class = "wt-diag-actions" };
+            editorActions.Children.Add(UiKit.Button("保存规则", () => _ = model.SaveRuleDraftAsync(), "primary small"));
+            editorActions.Children.Add(UiKit.Button("取消", model.CloseRuleEditor, "ghost small"));
+            editor.Children.Add(editorActions);
+            nodes.Add(editor);
+        }
+
+        IReadOnlyList<ProcessRule> rules = model.Runtime.Rules.Rules;
+        if (rules.Count == 0)
+        {
+            nodes.Add(Notice("尚未配置规则。规则仅在点击“应用”或下次启动时生效，不会静默修改进程。"));
+        }
+        else
+        {
+            for (int i = 0; i < rules.Count; i++)
+            {
+                ProcessRule rule = rules[i];
+                var row = new Div { Class = "wt-rule-row" };
+                string matchText = (rule.MatchKind == RuleMatchKind.Path ? "路径" : "名称") + " · " + rule.Pattern;
+                string actionText = rule.ActionKind == RuleActionKind.Priority
+                    ? "优先级：" + PriorityText(rule.Priority)
+                    : (rule.EfficiencyEnabled ? "效率模式：开启" : "效率模式：关闭");
+                row.Children.Add(new Div
+                {
+                    Class = "wt-field-text",
+                    Children =
+                    [
+                        new Text(string.IsNullOrWhiteSpace(rule.DisplayName) ? rule.Pattern : rule.DisplayName) { Class = "wt-field-label" },
+                        new Text(matchText + " · " + actionText) { Class = "wt-field-desc" },
+                    ],
+                });
+                string id = rule.Id;
+                bool enabled = rule.Enabled;
+                row.Children.Add(UiKit.Button(enabled ? "已启用" : "已禁用", () => _ = model.ToggleRuleAsync(id, !enabled), "small" + (enabled ? " active" : " ghost")));
+                row.Children.Add(UiKit.Button("删除", () => _ = model.DeleteRuleAsync(id), "danger-soft small"));
+                nodes.Add(row);
+            }
+        }
+
+        RuleRunSummary? summary = model.RuleSummary.Value;
+        if (summary is not null)
+        {
+            nodes.Add(new Text("上次应用：" + AppModel.FormatHistoryTime(summary.TimestampUnixMs)
+                + " · 匹配 " + summary.Matched.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                + " · 成功 " + summary.Succeeded.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                + " · 权限不足 " + summary.AccessDenied.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                + " · 失败 " + summary.Failed.ToString(System.Globalization.CultureInfo.InvariantCulture))
+            { Class = "wt-hist-muted" });
+        }
+
+        nodes.Add(Notice("规则优先级上限为“高”（不提供实时优先级）；权限不足或失败会记录计数，不自动重试；回滚会把上次成功应用的进程恢复到之前的优先级/效率模式。"));
+    }
+
+    private static string PriorityText(ProcessPriorityLevel priority) => priority switch
+    {
+        ProcessPriorityLevel.Idle => "空闲",
+        ProcessPriorityLevel.BelowNormal => "低于正常",
+        ProcessPriorityLevel.Normal => "正常",
+        ProcessPriorityLevel.AboveNormal => "高于正常",
+        ProcessPriorityLevel.High => "高",
+        ProcessPriorityLevel.Realtime => "实时",
+        _ => "正常",
+    };
 
     private static AboutPane CreateAboutPane(AppModel model, AboutPane? aboutPane)
     {

@@ -137,7 +137,7 @@ public sealed class StartupPage : Component
                     BuildNameCell(model, item),
                     ManagementUi.Cell(string.IsNullOrWhiteSpace(item.Publisher) ? "—" : item.Publisher!, "muted", item.Publisher),
                     BuildStatusCell(model, item),
-                    ManagementUi.Cell("未评估", "muted", "启动影响将在 0.3.0 结合登录时间线评估"),
+                    ManagementUi.Cell(ImpactText(model, item.Id), ImpactClass(model, item.Id), ImpactTitle(model, item.Id)),
                     BuildScopeCell(item),
                     ManagementUi.Cell(string.IsNullOrWhiteSpace(item.Command) ? "—" : item.Command, "mono muted", item.Command),
                 };
@@ -360,7 +360,7 @@ public sealed class StartupPage : Component
         kv.Children.Add(UiKit.Kv("位置", StartupViewLogic.LocationKindText(item.Location)));
         kv.Children.Add(UiKit.Kv("作用域", StartupViewLogic.LocationScopeText(item)));
         kv.Children.Add(UiKit.Kv("所需权限", item.RequiresAdmin ? "管理员（按次 UAC）" : "标准权限"));
-        kv.Children.Add(UiKit.Kv("启动影响", "未评估（0.3.0 提供登录时间线）"));
+        kv.Children.Add(UiKit.Kv("启动影响", ImpactDetailText(model, item.Id)));
         identity.Children.Add(kv);
         body.Add(identity);
 
@@ -379,5 +379,72 @@ public sealed class StartupPage : Component
         body.Add(commandCard);
 
         return ManagementUi.Sheet(model, "启动项详情", header, actions, body);
+    }
+
+    internal static StartupImpact? FindImpact(AppModel model, string itemId)
+    {
+        IReadOnlyList<StartupImpact> impacts = model.StartupImpactState.Value;
+        for (int i = 0; i < impacts.Count; i++)
+        {
+            if (string.Equals(impacts[i].ItemId, itemId, StringComparison.Ordinal))
+            {
+                return impacts[i];
+            }
+        }
+
+        return null;
+    }
+
+    internal static string ImpactLevelText(StartupImpactLevel level) => level switch
+    {
+        StartupImpactLevel.High => "高",
+        StartupImpactLevel.Medium => "中",
+        StartupImpactLevel.Low => "低",
+        _ => MetricFormatter.NotAvailable,
+    };
+
+    private static string ImpactText(AppModel model, string itemId)
+    {
+        StartupImpact? impact = FindImpact(model, itemId);
+        if (impact is null)
+        {
+            return model.StartupImpactLoading.Value ? "评估中…" : MetricFormatter.NotAvailable;
+        }
+
+        return ImpactLevelText(impact.Level);
+    }
+
+    private static string ImpactClass(AppModel model, string itemId)
+    {
+        StartupImpact? impact = FindImpact(model, itemId);
+        return impact is { HasData: true } ? "impact-" + impact.Level.ToString().ToLowerInvariant() : "muted";
+    }
+
+    private static string ImpactTitle(AppModel model, string itemId)
+    {
+        StartupImpact? impact = FindImpact(model, itemId);
+        if (impact?.Evidence is { Length: > 0 } evidence)
+        {
+            return evidence;
+        }
+
+        return model.StartupImpactError.Value ?? "暂无登录后 0–120 秒历史样本，显示 —（不伪造等级）";
+    }
+
+    private static string ImpactDetailText(AppModel model, string itemId)
+    {
+        StartupImpact? impact = FindImpact(model, itemId);
+        if (impact is null)
+        {
+            return model.StartupImpactError.Value ?? (model.StartupImpactLoading.Value ? "正在评估登录时间线…" : MetricFormatter.NotAvailable);
+        }
+
+        string level = ImpactLevelText(impact.Level);
+        if (impact is { HasData: true, Evidence: { Length: > 0 } evidence })
+        {
+            return level + " · " + evidence;
+        }
+
+        return impact.Evidence ?? level;
     }
 }

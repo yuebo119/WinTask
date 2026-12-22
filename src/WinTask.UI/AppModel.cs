@@ -290,6 +290,37 @@ public sealed record UiState
     public bool ShowKernelTime { get; init; }
 
     public PendingActionConfirmation? ActionConfirm { get; init; }
+
+    // ---- 0.3.0 history / diagnosis / advanced diagnostics ----
+    public HistoryRangePreset HistoryRange { get; init; } = HistoryRangePreset.Hour24;
+
+    public HistoryMetricKind HistoryMetric { get; init; } = HistoryMetricKind.Cpu;
+
+    public bool HistoryCompare { get; init; }
+
+    public long? HistoryReplayAtUnixMs { get; init; }
+
+    public string HistorySearch { get; init; } = string.Empty;
+
+    public bool HistoryWatchedOnly { get; init; }
+
+    public HashSet<string> DismissedDiagnosisRules { get; init; } = new(StringComparer.Ordinal);
+
+    public string? AdvancedDiagnosticsKey { get; init; }
+
+    public bool RuleEditorOpen { get; init; }
+
+    public string RuleDraftName { get; init; } = string.Empty;
+
+    public string RuleDraftPattern { get; init; } = string.Empty;
+
+    public RuleMatchKind RuleDraftMatchKind { get; init; } = RuleMatchKind.Name;
+
+    public RuleActionKind RuleDraftActionKind { get; init; } = RuleActionKind.Priority;
+
+    public ProcessPriorityLevel RuleDraftPriority { get; init; } = ProcessPriorityLevel.BelowNormal;
+
+    public bool RuleDraftEfficiencyEnabled { get; init; } = true;
 }
 
 /// <summary>
@@ -428,6 +459,56 @@ public sealed partial class AppModel
     public Action<AppSettings>? SettingsChanged { get; set; }
 
     public int RefreshCount { get; private set; }
+
+    public State<HistoryStatus> HistoryStatusState { get; } = new(HistoryStatus.Empty());
+
+    public State<IReadOnlyList<HistoryFramePoint>> HistoryFrames { get; } = new(Array.Empty<HistoryFramePoint>());
+
+    public State<IReadOnlyList<HistoryFramePoint>> HistoryCompareFrames { get; } = new(Array.Empty<HistoryFramePoint>());
+
+    public State<IReadOnlyList<HistoryProcessAggregate>> HistoryTopProcesses { get; } = new(Array.Empty<HistoryProcessAggregate>());
+
+    public State<IReadOnlyDictionary<string, IReadOnlyList<double?>>> HistoryTopSparklines { get; } = new(new Dictionary<string, IReadOnlyList<double?>>());
+
+    public State<IReadOnlyList<HistoryEvent>> HistoryEvents { get; } = new(Array.Empty<HistoryEvent>());
+
+    public State<HistoryFramePoint?> HistoryReplayFrame { get; } = new((HistoryFramePoint?)null);
+
+    public State<IReadOnlyList<HistoryProcessAggregate>> HistoryReplayProcesses { get; } = new(Array.Empty<HistoryProcessAggregate>());
+
+    public State<bool> HistoryLoading { get; } = new(false);
+
+    public State<string?> HistoryError { get; } = new((string?)null);
+
+    public State<DiagnosisReport> DiagnosisState { get; } = new(DiagnosisReport.Empty());
+
+    public State<IReadOnlyList<LeakHint>> LeakHints { get; } = new(Array.Empty<LeakHint>());
+
+    public State<WaitChainResult?> DetailWaitChain { get; } = new((WaitChainResult?)null);
+
+    public State<bool> DetailWaitChainLoading { get; } = new(false);
+
+    public State<string?> DetailWaitChainError { get; } = new((string?)null);
+
+    public State<SignatureInfo?> DetailSignature { get; } = new((SignatureInfo?)null);
+
+    public State<bool> DetailSignatureLoading { get; } = new(false);
+
+    public State<string?> DetailSignatureError { get; } = new((string?)null);
+
+    public State<IReadOnlyList<StartupImpact>> StartupImpactState { get; } = new(Array.Empty<StartupImpact>());
+
+    public State<bool> StartupImpactLoading { get; } = new(false);
+
+    public State<string?> StartupImpactError { get; } = new((string?)null);
+
+    public State<RuleRunSummary?> RuleSummary { get; } = new((RuleRunSummary?)null);
+
+    public State<UacVirtualizationInfo?> DetailVirtualization { get; } = new((UacVirtualizationInfo?)null);
+
+    public State<bool> DetailVirtualizationLoading { get; } = new(false);
+
+    public State<string?> DetailVirtualizationError { get; } = new((string?)null);
 
     public long LastSnapshotSequence => Snapshot.Peek().Sequence;
 
@@ -936,9 +1017,21 @@ public sealed partial class AppModel
         }
 
         UpdateUi(s => s with { DetailOpen = true, DetailKey = row.Key, DetailMetadata = null, DetailMetadataError = null, ContextMenu = null });
+        DetailSignature.Value = null;
+        DetailSignatureError.Value = null;
+        DetailWaitChain.Value = null;
+        DetailWaitChainError.Value = null;
+        DetailVirtualization.Value = null;
+        DetailVirtualizationError.Value = null;
         _ = LoadMetadataAsync(row.Key);
         _ = LoadDetailWindowsAsync(row.Key);
         _ = LoadDetailServicesAsync(row.Key, row.Name);
+        _ = LoadDetailSignatureAsync(row.Key);
+        _ = LoadDetailVirtualizationAsync(row.Key);
+        if (row.IsSuspended || row.Flags.HasFlag(ProcessFlags.Frozen))
+        {
+            _ = LoadDetailWaitChainAsync(row.Key);
+        }
     }
 
     public void CloseDetail()
@@ -947,6 +1040,12 @@ public sealed partial class AppModel
         _detailServicesKey = null;
         DetailWindows.Value = Array.Empty<WindowInfo>();
         DetailHostedServices.Value = Array.Empty<ServiceInfo>();
+        DetailSignature.Value = null;
+        DetailSignatureError.Value = null;
+        DetailWaitChain.Value = null;
+        DetailWaitChainError.Value = null;
+        DetailVirtualization.Value = null;
+        DetailVirtualizationError.Value = null;
         UpdateUi(s => s with { DetailOpen = false, DetailKey = null, DetailMetadata = null, DetailMetadataError = null, ContextMenu = null });
     }
 

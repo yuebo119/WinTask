@@ -1,0 +1,344 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.IO.Pipes;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using WinTask.Domain;
+using WinTask.Storage;
+
+namespace WinTask.Engine.Tests;
+
+public sealed class RulesStartupMcpTests : IDisposable
+{
+    private readonly string _directory = Path.Combine(Path.GetTempPath(), "WinTaskRulesTests-" + Guid.NewGuid().ToString("N"));
+
+    public RulesStartupMcpTests() => Directory.CreateDirectory(_directory);
+
+    public void Dispose()
+    {
+        try
+        {
+            if (Directory.Exists(_directory))
+            {
+                Directory.Delete(_directory, recursive: true);
+            }
+        }
+        catch (IOException)
+        {
+            // Best-effort cleanup.
+        }
+    }
+
+    private sealed class RecordingActionService : IProcessActionService
+    {
+        public List<ProcessCommand> Commands { get; } = [];
+
+        public CommandOutcome Outcome { get; set; } = CommandOutcome.Ok("ok");
+
+        public ValueTask<CommandOutcome> ExecuteAsync(ProcessCommand command, CancellationToken cancellationToken = default)
+        {
+            Commands.Add(command);
+            return ValueTask.FromResult(Outcome);
+        }
+    }
+
+    private static async Task<SnapshotStore> BuildSnapshotStoreAsync(string processName, string path, uint pid = 123)
+    {
+        var source = new FakeProcessSource();
+        source.Processes.Add(new RawProcessSample(
+            new ProcessKey(pid, 50_000_000), 4, processName, path, 1000, 3, 10, 8, 1, 2048, 2048, 0, 0, 0, 0, 0, 0, 0, false, false, false, false, false, null, null));
+        var store = new SnapshotStore();
+        var sampler = new SamplingCoordinator(new SamplingSources(source), store, new ManualTimeProvider());
+        await sampler.SampleOnceAsync();
+        await sampler.SampleOnceAsync();
+        sampler.Dispose();
+        return store;
+    }
+
+    [Test]
+    public async Task Rule_service_persists_crud_applies_counts_and_rolls_back()
+    {
+        string path = Path.Combine(_directory, "rules.json");
+        var store = new JsonRuleStore(path);
+        var actions = new RecordingActionService();
+        SnapshotStore snapshots = await BuildSnapshotStoreAsync("demo.exe", @"C:\Tools\demo.exe");
+        var service = new RuleService(store, actions, snapshots);
+
+        Result<ProcessRule> added = await service.UpsertAsync(new ProcessRule("", "Demo lower", RuleMatchKind.Name, "demo.exe", RuleActionKind.Priority, ProcessPriorityLevel.BelowNormal));
+        await Assert.That(added.IsSuccess).IsTrue();
+        await Assert.That(File.Exists(path)).IsTrue();
+        await Assert.That(service.Rules).HasSingleItem();
+
+        var reloaded = new RuleService(store, actions, snapshots);
+        Result<IReadOnlyList<ProcessRule>> loaded = await reloaded.LoadAsync();
+        await Assert.That(loaded.IsSuccess).IsTrue();
+        await Assert.That(reloaded.Rules).HasSingleItem();
+        await Assert.That(reloaded.Rules[0].Pattern).IsEqualTo("demo.exe");
+
+        RuleRunSummary summary = await reloaded.ApplyToCurrentAsync();
+        await Assert.That(summary.Matched).IsEqualTo(1);
+        await Assert.That(summary.Succeeded).IsEqualTo(1);
+        await Assert.That(actions.Commands.Count).IsEqualTo(1);
+        await Assert.That(actions.Commands[0].Kind).IsEqualTo(ProcessCommandKind.SetPriority);
+        await Assert.That(actions.Commands[0].Priority).IsEqualTo(ProcessPriorityLevel.BelowNormal);
+
+        // Access denied is counted separately and does not crash.
+        actions.Outcome = CommandOutcome.Fail(WinTaskErrorCodes.NeedsElevation, "需要管理员权限", "test");
+        RuleRunSummary denied = await reloaded.ApplyToCurrentAsync();
+        await Assert.That(denied.AccessDenied).IsEqualTo(1);
+        await Assert.That(denied.Succeeded).IsEqualTo(0);
+
+        actions.Outcome = CommandOutcome.Ok("ok");
+        RuleRunSummary again = await reloaded.ApplyToCurrentAsync();
+        await Assert.That(again.Succeeded).IsEqualTo(1);
+        actions.Commands.Clear();
+        Result<int> rolledBack = await reloaded.RollbackLastAsync();
+        await Assert.That(rolledBack.IsSuccess).IsTrue();
+        await Assert.That(rolledBack.Value).IsEqualTo(1);
+        await Assert.That(actions.Commands.Exists(c => c.Kind == ProcessCommandKind.SetPriority && c.Priority == ProcessPriorityLevel.Normal)).IsTrue();
+
+        Result<bool> disabled = await reloaded.SetEnabledAsync(loaded.Value[0].Id, false);
+        await Assert.That(disabled.IsSuccess).IsTrue();
+        RuleRunSummary skipped = await reloaded.ApplyToCurrentAsync();
+        await Assert.That(skipped.Matched).IsEqualTo(0);
+
+        await Assert.That(await reloaded.DeleteAsync(loaded.Value[0].Id)).IsTrue();
+        await Assert.That(reloaded.Rules).IsEmpty();
+
+        Result<string> exported = await reloaded.ExportAsync();
+        await Assert.That(exported.IsSuccess).IsTrue();
+        Result<IReadOnlyList<ProcessRule>> imported = await reloaded.ImportAsync("[{\"id\":\"r1\",\"displayName\":\"Path rule\",\"matchKind\":\"path\",\"pattern\":\"C:\\\\Tools\\\\*\",\"actionKind\":\"efficiencyMode\",\"efficiencyEnabled\":true,\"enabled\":true}]");
+        await Assert.That(imported.IsSuccess).IsTrue();
+        await Assert.That(reloaded.Rules[0].MatchKind).IsEqualTo(RuleMatchKind.Path);
+        await Assert.That(RuleService.Matches(reloaded.Rules[0], "demo.exe", @"C:\Tools\demo.exe")).IsTrue();
+        Result<IReadOnlyList<ProcessRule>> badImport = await reloaded.ImportAsync("not json");
+        await Assert.That(badImport.IsSuccess).IsFalse();
+    }
+
+    private sealed class FakeStartupStore : IStartupStore
+    {
+        public List<StartupItem> Items { get; } = [];
+
+        public double? LastBiosSeconds => null;
+
+        public ValueTask<Result<IReadOnlyList<StartupItem>>> QueryAsync(CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(Result<IReadOnlyList<StartupItem>>.Success(Items));
+
+        public ValueTask<CommandOutcome> SetEnabledAsync(StartupItem item, bool enabled, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(CommandOutcome.Ok());
+
+        public ValueTask<CommandOutcome> DeleteAsync(StartupItem item, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(CommandOutcome.Ok());
+    }
+
+    [Test]
+    public async Task Startup_impact_service_classifies_login_timeline_or_returns_unknown()
+    {
+        long now = 1_800_000_000_000;
+        var time = new ManualTimeProvider();
+        // ManualTimeProvider starts at 2026-12-21; use its own now for realism.
+        now = time.GetUtcNow().ToUnixTimeMilliseconds();
+        string dbPath = Path.Combine(_directory, "impact.sqlite");
+        Result<SqliteHistoryStore> opened = SqliteHistoryStore.TryOpen(dbPath);
+        await using SqliteHistoryStore store = opened.Value;
+        var explorer = new ProcessKey(100, 1_000_000);
+        var heavy = new ProcessKey(200, 2_000_000);
+        var light = new ProcessKey(300, 3_000_000);
+        long anchor = now - 60_000;
+        await store.AppendAsync(new HistoryWriteBatch(
+            Frame: new HistoryFramePoint(anchor, 20, 40, 8000, 16000, 0, 0, 0, 0, 0, 0, 100),
+            ProcessSamples:
+            [
+                new HistoryProcessSample(anchor + 5000, heavy, "heavy.exe", 30, 600L * 1024 * 1024, 0, 0, 0, ProcessPowerLevel.High),
+                new HistoryProcessSample(anchor + 5000, light, "light.exe", 1, 10L * 1024 * 1024, 0, 0, 0, ProcessPowerLevel.Low),
+            ],
+            Lifecycle: [new HistoryProcessLifecycle(explorer, "explorer.exe", anchor, null, 4)]));
+
+        var startup = new FakeStartupStore();
+        startup.Items.Add(new StartupItem("heavy", "Heavy", null, null, true, StartupLocationKind.RegistryCurrentUser, "\"C:\\Apps\\heavy.exe\"", @"C:\Apps\heavy.exe", false, false));
+        startup.Items.Add(new StartupItem("light", "Light", null, null, true, StartupLocationKind.RegistryCurrentUser, "light.exe", @"C:\Apps\light.exe", false, false));
+        startup.Items.Add(new StartupItem("missing", "Missing", null, null, true, StartupLocationKind.RegistryCurrentUser, "missing.exe", @"C:\Apps\missing.exe", false, false));
+
+        await using var history = new HistoryService(store, null, new HistorySettings(), time, startMaintenance: false);
+        Result<IReadOnlyList<HistoryProcessLifecycle>> lifecycleCheck = await history.QueryLifecycleAsync(new HistoryLifecycleQuery(now - (24 * 60 * 60 * 1000L), now + 1000, 2000));
+        await Assert.That(lifecycleCheck.IsSuccess).IsTrue();
+        await Assert.That(lifecycleCheck.Value.Count).IsEqualTo(1);
+        await Assert.That(lifecycleCheck.Value[0].Name).IsEqualTo("explorer.exe");
+        await Assert.That(lifecycleCheck.Value[0].StartUnixMs).IsEqualTo(anchor);
+        Result<IReadOnlyList<HistoryProcessAggregate>> processCheck = await history.QueryProcessesAsync(new HistoryProcessQuery(anchor, anchor + 120_000, 10));
+        await Assert.That(processCheck.IsSuccess).IsTrue();
+        await Assert.That(processCheck.Value.Count).IsEqualTo(2);
+        var impactService = new StartupImpactService(startup, history, time);
+        Result<IReadOnlyList<StartupImpact>> result = await impactService.AnalyzeAsync();
+        await Assert.That(result.IsSuccess).IsTrue();
+        await Assert.That(result.Value.Count).IsEqualTo(3);
+        StartupImpact heavyImpact = FindImpact(result.Value, "heavy");
+        await Assert.That(heavyImpact.Level).IsEqualTo(StartupImpactLevel.High).Because(heavyImpact.Evidence ?? "no evidence");
+        await Assert.That(FindImpact(result.Value, "light").Level).IsEqualTo(StartupImpactLevel.Low);
+        await Assert.That(FindImpact(result.Value, "missing").Level).IsEqualTo(StartupImpactLevel.Unknown);
+        await Assert.That(FindImpact(result.Value, "missing").Evidence!).Contains("N/A");
+
+        var emptyStore = new FakeStartupStore();
+        emptyStore.Items.Add(startup.Items[0]);
+        var noHistoryService = new StartupImpactService(emptyStore, null, time);
+        Result<IReadOnlyList<StartupImpact>> noHistory = await noHistoryService.AnalyzeAsync();
+        await Assert.That(noHistory.IsSuccess).IsFalse();
+    }
+
+    private static StartupImpact FindImpact(IReadOnlyList<StartupImpact> impacts, string id)
+    {
+        for (int i = 0; i < impacts.Count; i++)
+        {
+            if (impacts[i].ItemId == id)
+            {
+                return impacts[i];
+            }
+        }
+
+        throw new InvalidOperationException("impact not found");
+    }
+
+    [Test]
+    public async Task Cli_parser_validates_commands_options_and_envelope()
+    {
+        Result<CliOptions> processes = CliParser.Parse(["processes", "--json", "--limit", "10"]);
+        await Assert.That(processes.IsSuccess).IsTrue();
+        await Assert.That(processes.Value.Command).IsEqualTo(CliCommand.Processes);
+        await Assert.That(processes.Value.Json).IsTrue();
+        await Assert.That(processes.Value.Limit).IsEqualTo(10);
+
+        Result<CliOptions> history = CliParser.Parse(["history", "--range", "7d"]);
+        await Assert.That(history.IsSuccess).IsTrue();
+        await Assert.That(history.Value.Range).IsEqualTo("7d");
+
+        Result<CliOptions> export = CliParser.Parse(["export", "history", "--format", "wtrace", "--output", "out.wtrace", "--overwrite", "--no-redact"]);
+        await Assert.That(export.IsSuccess).IsTrue();
+        await Assert.That(export.Value.ExportSource).IsEqualTo("history");
+        await Assert.That(export.Value.Format).IsEqualTo("wtrace");
+        await Assert.That(export.Value.Overwrite).IsTrue();
+        await Assert.That(export.Value.Redact).IsFalse();
+
+        await Assert.That(CliParser.Parse(["history", "--range", "30d"]).IsSuccess).IsFalse();
+        await Assert.That(CliParser.Parse(["export", "history"]).IsSuccess).IsFalse();
+        await Assert.That(CliParser.Parse(["unknown"]).IsSuccess).IsFalse();
+        await Assert.That(CliParser.Parse(["processes", "--bogus"]).IsSuccess).IsFalse();
+        await Assert.That(CliParser.Parse([]).Value.Command).IsEqualTo(CliCommand.Help);
+
+        string success = CliEnvelope.Success("processes", "[]", 123);
+        await Assert.That(success).Contains("\"schemaVersion\":1");
+        await Assert.That(success).Contains("\"ok\":true");
+        string failure = CliEnvelope.Failure("history", WinTaskErrorCodes.AccessDenied, "denied \"x\"", "test");
+        await Assert.That(failure).Contains("\"ok\":false");
+        await Assert.That(failure).Contains("E_ACCESS_DENIED");
+    }
+
+    private sealed class FakeMcpData : IMcpDataSource
+    {
+        public TimeSpan Delay { get; set; }
+
+        public ValueTask<IReadOnlyList<McpProcessInfo>> QueryProcessesAsync(int limit, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult<IReadOnlyList<McpProcessInfo>>(
+            [
+                new McpProcessInfo(42, 100, "demo.exe", 12.5, 4096, 0, 0, 0),
+            ]);
+
+        public async ValueTask<McpPerformanceInfo?> QueryPerformanceAsync(CancellationToken cancellationToken = default)
+        {
+            if (Delay > TimeSpan.Zero)
+            {
+                await Task.Delay(Delay, cancellationToken).ConfigureAwait(false);
+            }
+
+            return new McpPerformanceInfo(12.5, 40, 8000, 16000, 2, 10);
+        }
+
+        public ValueTask<IReadOnlyList<McpHistoryFrameInfo>> QueryHistoryAsync(long fromUnixMs, long toUnixMs, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult<IReadOnlyList<McpHistoryFrameInfo>>([new McpHistoryFrameInfo(fromUnixMs, 10, 40, 5, 1, 100, 2, 0)]);
+
+        public ValueTask<IReadOnlyList<McpDiagnosisInfo>> QueryDiagnosisAsync(CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult<IReadOnlyList<McpDiagnosisInfo>>([new McpDiagnosisInfo("cpu.saturation", "CPU 高负载", "summary", "Warning", 0.8, "Available")]);
+    }
+
+    [Test]
+    public async Task Mcp_protocol_is_read_only_whitelisted_and_rejects_explicitly()
+    {
+        var protocol = new McpProtocol(timeoutMs: 100);
+        var data = new FakeMcpData();
+
+        string? init = await protocol.HandleLineAsync("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{}}", data);
+        await Assert.That(init).Contains("protocolVersion");
+        await Assert.That(init).Contains("WinTask");
+        await Assert.That(await protocol.HandleLineAsync("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}", data)).IsNull();
+
+        string? tools = await protocol.HandleLineAsync("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}", data);
+        await Assert.That(tools).Contains("list_processes");
+        await Assert.That(tools).Contains("get_performance");
+        await Assert.That(tools).Contains("query_history");
+        await Assert.That(tools).Contains("get_diagnosis");
+        await Assert.That(tools!).DoesNotContain("kill").Because("MCP interface is read-only");
+
+        string? list = await protocol.HandleLineAsync("{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"list_processes\",\"arguments\":{\"limit\":5}}}", data);
+        await Assert.That(list).Contains("demo.exe");
+        await Assert.That(list!).DoesNotContain("commandLine");
+        await Assert.That(list!).DoesNotContain("userName");
+        await Assert.That(list!).DoesNotContain("path");
+
+        string? rejectedTool = await protocol.HandleLineAsync("{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/call\",\"params\":{\"name\":\"end_process\",\"arguments\":{}}}", data);
+        await Assert.That(rejectedTool).Contains("tool not allowed");
+        await Assert.That(rejectedTool).Contains("-32601");
+
+        string? rejectedMethod = await protocol.HandleLineAsync("{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"resources/write\"}", data);
+        await Assert.That(rejectedMethod).Contains("method not allowed");
+
+        string? invalidRange = await protocol.HandleLineAsync("{\"jsonrpc\":\"2.0\",\"id\":6,\"method\":\"tools/call\",\"params\":{\"name\":\"query_history\",\"arguments\":{\"fromUnixMs\":100,\"toUnixMs\":50}}}", data);
+        await Assert.That(invalidRange).Contains("invalid history range");
+
+        data.Delay = TimeSpan.FromMilliseconds(500);
+        string? timeout = await protocol.HandleLineAsync("{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"tools/call\",\"params\":{\"name\":\"get_performance\",\"arguments\":{}}}", data);
+        await Assert.That(timeout).Contains("timed out");
+        await Assert.That(timeout).Contains("-32000");
+
+        data.Delay = TimeSpan.Zero;
+        string oversized = new(' ', McpProtocol.MaxRequestBytes + 1);
+        string? tooLarge = await protocol.HandleLineAsync(oversized, data);
+        await Assert.That(tooLarge).Contains("request too large");
+
+        string? parseError = await protocol.HandleLineAsync("{bad json", data);
+        await Assert.That(parseError).Contains("-32700");
+    }
+
+    [Test]
+    public async Task Mcp_pipe_server_answers_same_user_client()
+    {
+        string pipeName = "WinTaskMcpTest-" + Guid.NewGuid().ToString("N");
+        await using var server = new McpPipeServer(pipeName, new FakeMcpData());
+        server.Start();
+        using var client = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
+        bool connected = false;
+        for (int attempt = 0; attempt < 50 && !connected; attempt++)
+        {
+            try
+            {
+                await client.ConnectAsync(100);
+                connected = true;
+            }
+            catch (TimeoutException)
+            {
+                await Task.Delay(20);
+            }
+        }
+
+        await Assert.That(connected).IsTrue();
+        using var writer = new StreamWriter(client, new UTF8Encoding(false), 1024, leaveOpen: true) { AutoFlush = true };
+        using var reader = new StreamReader(client, Encoding.UTF8, detectEncodingFromByteOrderMarks: false, 1024, leaveOpen: true);
+        await writer.WriteLineAsync("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{}}");
+        string? line = await reader.ReadLineAsync();
+        await Assert.That(line).IsNotNull();
+        await Assert.That(line!).Contains("protocolVersion");
+        await writer.WriteLineAsync("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"end_process\",\"arguments\":{}}}");
+        string? rejected = await reader.ReadLineAsync();
+        await Assert.That(rejected!).Contains("tool not allowed");
+    }
+}

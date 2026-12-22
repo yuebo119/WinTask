@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Threading;
+using System.Threading.Tasks;
 using AwAUI;
 using AwAUI.Desktop;
 using AwAUI.Graphics;
@@ -125,6 +126,34 @@ public static class Program
         var dispatcher = new CommandDispatcher(windows.ActionService, windows.PrivilegeBroker, audit, timeProvider);
         var hardware = new HardwareService(windows.HardwareInfoSource);
 
+        IHistoryStore? historyStore = null;
+        HistoryRecorder? historyRecorder = null;
+        HistoryService? historyService = null;
+        string historyDirectory = settings.History.Directory ?? StoragePaths.HistoryDirectory;
+        Result<SqliteHistoryStore> historyOpen = SqliteHistoryStore.TryOpen(Path.Combine(historyDirectory, "history.sqlite"));
+        if (historyOpen.IsSuccess)
+        {
+            historyStore = historyOpen.Value;
+            historyRecorder = new HistoryRecorder(historyStore, settings.History, windows.ProcessLifecycleSource);
+            historyRecorder.Attach(sampler);
+            historyService = new HistoryService(historyStore, historyRecorder, settings.History, timeProvider);
+        }
+        else
+        {
+            log.Warning("history", historyOpen.Error?.Message ?? "历史数据库打开失败", historyOpen.Error?.Code);
+        }
+
+        var ruleService = new RuleService(new JsonRuleStore(), windows.ActionService, store, timeProvider);
+        var diagnosisService = new DiagnosisService(store, historyService, windows.WaitChainProbe, settings.History, timeProvider);
+        var startupImpactService = new StartupImpactService(windows.StartupStore, historyService, timeProvider);
+        McpPipeServer? mcpServer = null;
+        if (settings.Mcp.Enabled)
+        {
+            mcpServer = new McpPipeServer(settings.Mcp.PipeName, new RuntimeMcpDataSource(store, historyService, diagnosisService));
+            mcpServer.Start();
+            log.Info("mcp", "MCP 只读接口已启动（同用户命名管道）");
+        }
+
         using var cts = new CancellationTokenSource();
         var runtime = new AppRuntime
         {
@@ -147,6 +176,13 @@ public static class Program
             FileOccupancy = windows.FileOccupancyProbe,
             Windows = windows.WindowService,
             ProcessAdvanced = windows.AdvancedProcessService,
+            History = historyService,
+            Diagnosis = diagnosisService,
+            WaitChain = windows.WaitChainProbe,
+            Signatures = windows.SignatureService,
+            Rules = ruleService,
+            StartupImpact = startupImpactService,
+            ProcessDiagnostics = windows.ProcessDiagnosticsService,
             TimeProvider = timeProvider,
             SelfPid = (uint)Environment.ProcessId,
             IsElevated = windows.IsElevated,
@@ -175,6 +211,24 @@ public static class Program
             Priority = ThreadPriority.BelowNormal,
         };
         samplerThread.Start();
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await ruleService.LoadAsync(cts.Token).ConfigureAwait(false);
+                await Task.Delay(2500, cts.Token).ConfigureAwait(false);
+                await ruleService.ApplyAtStartupAsync(cts.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                // Normal shutdown.
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                log.Warning("rules", "启动时应用规则失败", "E_RULES_STARTUP");
+            }
+        });
 
         string? probeOutput = ValueAfter(args, "--probe-output");
         int probeSeconds = 5;
@@ -228,6 +282,30 @@ public static class Program
         {
             cts.Cancel();
             sampler.Dispose();
+            historyRecorder?.Dispose();
+            if (mcpServer is not null)
+            {
+                try
+                {
+                    mcpServer.DisposeAsync().AsTask().GetAwaiter().GetResult();
+                }
+                catch (Exception ex) when (ex is not OutOfMemoryException)
+                {
+                    log.Warning("mcp", "关闭 MCP 接口失败", "E_MCP_CLOSE");
+                }
+            }
+            if (historyService is not null)
+            {
+                try
+                {
+                    historyService.DisposeAsync().AsTask().GetAwaiter().GetResult();
+                }
+                catch (Exception ex) when (ex is not OutOfMemoryException)
+                {
+                    log.Warning("history", "关闭历史存储失败", "E_HISTORY_CLOSE");
+                }
+            }
+
             windows.Dispose();
             log.Info("app", "WinTask 退出");
         }

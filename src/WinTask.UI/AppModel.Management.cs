@@ -33,13 +33,24 @@ public sealed partial class AppModel
         {
             _ = LoadConnectionsAsync();
         }
+
+        if (ui.Page == AppPage.History && nowMs - Volatile.Read(ref _lastHistoryRefreshMs) >= 10_000)
+        {
+            _ = LoadHistoryAsync();
+        }
+
+        if (ui.Page is AppPage.Processes or AppPage.History or AppPage.Performance)
+        {
+            _ = LoadDiagnosisAsync();
+        }
     }
 
     public Task OnPageActivatedAsync(AppPage page) => page switch
     {
         AppPage.Services => LoadServicesAsync(),
-        AppPage.Startup => LoadStartupAsync(),
+        AppPage.Startup => LoadStartupAndImpactAsync(),
         AppPage.Connections => LoadConnectionsAsync(),
+        AppPage.History => LoadHistoryAsync(),
         _ => Task.CompletedTask,
     };
 
@@ -48,8 +59,9 @@ public sealed partial class AppModel
         return Ui.Peek().Page switch
         {
             AppPage.Services => LoadServicesAsync(),
-            AppPage.Startup => LoadStartupAsync(),
+            AppPage.Startup => LoadStartupAndImpactAsync(),
             AppPage.Connections => LoadConnectionsAsync(),
+            AppPage.History => LoadHistoryAsync(),
             _ => Task.CompletedTask,
         };
     }

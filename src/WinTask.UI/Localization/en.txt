@@ -1135,3 +1135,16 @@ CPU 集 {a} || CPU set {0}
 内核时间 || Kernel time
 系列 1 || Series 1
 系列 2 || Series 2
+分析等待链 || Analyze wait chain
+创建转储… || Create dump…
+当前环境不支持 UAC 虚拟化查询 || UAC virtualization query is not supported in this environment
+当前环境不支持签名与哈希读取 || Signature and hash reading is not supported in this environment
+按需读取 · 不阻塞 UI || Read on demand · does not block UI
+点击“分析等待链”查询阻塞线程/对象；需要相应权限。 || Click "Analyze wait chain" to inspect blocking threads/objects; appropriate permissions are required.
+等待链（WCT） || Wait chain (WCT)
+签名与哈希 || Signature and hash
+高级诊断 || Advanced diagnostics
+当前环境不支持 WCT || WCT is not supported in this environment
+选择保存位置并确认后创建用户态转储；不自动重试 || Create a user-mode dump after confirming the save location; no automatic retry
+规则 || Rules
+暂无登录后 0–120 秒历史样本，显示 —（不伪造等级） || No history samples for 0–120 s after login; showing — (no fabricated level)

@@ -1,0 +1,107 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Text;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+using WinTask.Domain;
+
+namespace WinTask.Storage;
+
+/// <summary>Persists process rules to rules.json with source-generated JSON and atomic replace.</summary>
+public sealed class JsonRuleStore : IRuleStore
+{
+    public const long MaxRulesBytes = 512 * 1024;
+    private readonly string _filePath;
+    private readonly SemaphoreSlim _gate = new(1, 1);
+
+    public JsonRuleStore(string? filePath = null)
+    {
+        _filePath = filePath ?? Path.Combine(StoragePaths.RootDirectory, "rules.json");
+    }
+
+    public string FilePath => _filePath;
+
+    public async ValueTask<Result<IReadOnlyList<ProcessRule>>> LoadAsync(CancellationToken cancellationToken = default)
+    {
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (!File.Exists(_filePath))
+            {
+                return Result<IReadOnlyList<ProcessRule>>.Success(Array.Empty<ProcessRule>());
+            }
+
+            var info = new FileInfo(_filePath);
+            if (info.Length > MaxRulesBytes)
+            {
+                return Result<IReadOnlyList<ProcessRule>>.Failure(WinTaskErrorCodes.SettingsCorrupt, "规则文件超过大小限制", "rules-load");
+            }
+
+            string json = await File.ReadAllTextAsync(_filePath, Encoding.UTF8, cancellationToken).ConfigureAwait(false);
+            if (string.IsNullOrWhiteSpace(json))
+            {
+                return Result<IReadOnlyList<ProcessRule>>.Success(Array.Empty<ProcessRule>());
+            }
+
+            List<ProcessRule>? rules = JsonSerializer.Deserialize(json, DomainJsonContext.Default.ListProcessRule);
+            return Result<IReadOnlyList<ProcessRule>>.Success(rules ?? []);
+        }
+        catch (JsonException)
+        {
+            return Result<IReadOnlyList<ProcessRule>>.Failure(WinTaskErrorCodes.SettingsCorrupt, "规则文件损坏", "rules-load");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return Result<IReadOnlyList<ProcessRule>>.Failure(WinTaskErrorCodes.PermissionDenied, "无法读取规则文件", "rules-load");
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public async ValueTask<Result<bool>> SaveAsync(IReadOnlyList<ProcessRule> rules, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(rules);
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        string tempPath = _filePath + ".tmp-" + Guid.NewGuid().ToString("N");
+        try
+        {
+            string? directory = Path.GetDirectoryName(_filePath);
+            if (!string.IsNullOrEmpty(directory))
+            {
+                Directory.CreateDirectory(directory);
+            }
+
+            string json = JsonSerializer.Serialize(new List<ProcessRule>(rules), DomainJsonContext.Default.ListProcessRule);
+            await File.WriteAllTextAsync(tempPath, json, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false), cancellationToken).ConfigureAwait(false);
+            File.Move(tempPath, _filePath, overwrite: true);
+            return Result<bool>.Success(true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
+        {
+            try
+            {
+                if (File.Exists(tempPath))
+                {
+                    File.Delete(tempPath);
+                }
+            }
+            catch (Exception cleanupEx) when (cleanupEx is IOException or UnauthorizedAccessException)
+            {
+                // Best-effort temp cleanup.
+            }
+
+            return Result<bool>.Failure(
+                ex is UnauthorizedAccessException ? WinTaskErrorCodes.PermissionDenied : WinTaskErrorCodes.SourceFailed,
+                "无法写入规则文件",
+                "rules-save");
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+}

@@ -19,6 +19,12 @@ internal static class Program
 {
     private static int Main(string[] args)
     {
+        if (Array.IndexOf(args, "--history") >= 0)
+        {
+            Console.WriteLine(HistoryProbe.Run(ParseString(args, "--out")));
+            return 0;
+        }
+
         int rowCount = ParseInt(args, "--rows", 1000);
         int iterations = ParseInt(args, "--iterations", 30);
         string? outPath = ParseString(args, "--out");

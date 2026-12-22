@@ -1,0 +1,729 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Threading.Tasks;
+using AwAUI.Platform;
+using AwAUI.UI;
+using WinTask.Domain;
+
+namespace WinTask.UI;
+
+/// <summary>
+/// 7-day local history page (0.3-008): KPI cards, trend chart with compare, event timeline,
+/// Top processes, replay, diagnosis suggestions and .wtrace export/import.
+/// </summary>
+public sealed class HistoryPage : Component
+{
+    private static readonly (HistoryMetricKind Kind, string Label, string Short, string Color)[] s_metrics =
+    [
+        (HistoryMetricKind.Cpu, "CPU", "CPU", "#3b82f6"),
+        (HistoryMetricKind.Memory, "内存", "内存", "#8b5cf6"),
+        (HistoryMetricKind.Disk, "磁盘", "磁盘", "#10b981"),
+        (HistoryMetricKind.Network, "网络", "网络", "#f59e0b"),
+        (HistoryMetricKind.Gpu, "GPU", "GPU", "#06b6d4"),
+    ];
+
+    public AppModel? Model { get; set; }
+
+    protected override Node Build()
+    {
+        Loc.Use(Model?.Settings.Language.Preference ?? LanguagePreference.SimplifiedChinese);
+        return Loc.Apply(BuildCore());
+    }
+
+    private Node BuildCore()
+    {
+        AppModel? model = Model;
+        if (model is null)
+        {
+            return new Div { Class = "wt-page" };
+        }
+
+        UiState ui = model.Ui.Value;
+        HistoryStatus status = model.HistoryStatusState.Value;
+        IReadOnlyList<HistoryFramePoint> frames = model.HistoryFrames.Value;
+        IReadOnlyList<HistoryFramePoint> compareFrames = model.HistoryCompareFrames.Value;
+        IReadOnlyList<HistoryProcessAggregate> processes = model.HistoryTopProcesses.Value;
+        IReadOnlyList<HistoryEvent> events = model.HistoryEvents.Value;
+        bool loading = model.HistoryLoading.Value;
+        string? error = model.HistoryError.Value;
+
+        var page = new Div { Class = "wt-page wt-page-history", AriaLabel = "历史" };
+        page.Children.Add(BuildHeader(model, ui, status, loading));
+
+        if (model.Runtime.History is null)
+        {
+            page.Children.Add(Notice("本地历史不可用", "当前运行环境未启用 SQLite 历史存储；历史页不显示假数据。"));
+            return page;
+        }
+
+        if (!status.Enabled)
+        {
+            page.Children.Add(Notice("本地历史已关闭", "可在 设置 → 历史 中开启本地黑匣子（默认保留 7 天；数据仅保存在本机，零遥测）。"));
+        }
+
+        if (!string.IsNullOrEmpty(error))
+        {
+            page.Children.Add(Notice("读取历史失败", error!));
+        }
+
+        if (!loading && status.FrameCount == 0 && frames.Count == 0 && events.Count == 0 && status.Enabled)
+        {
+            page.Children.Add(Notice("暂无历史数据", "历史通常每 5 秒记录一次系统与 Top 进程样本；运行一段时间后这里会出现 KPI、趋势与事件。"));
+            return page;
+        }
+
+        if (ui.HistoryReplayAtUnixMs is { } replayAt)
+        {
+            page.Children.Add(BuildReplayCard(model, replayAt, model.HistoryReplayFrame.Value, model.HistoryReplayProcesses.Value));
+        }
+
+        var body = new Div { Class = "wt-hist-body" };
+        body.Children.Add(BuildKpiGrid(model, ui, frames));
+        body.Children.Add(BuildChartAndEvents(model, ui, frames, compareFrames, events));
+        body.Children.Add(BuildTopAndDiagnosis(model, ui, processes, events));
+        page.Children.Add(body);
+        return page;
+    }
+
+    private static Node BuildHeader(AppModel model, UiState ui, HistoryStatus status, bool loading)
+    {
+        string retention = status.RetentionDays > 0 ? status.RetentionDays.ToString(CultureInfo.InvariantCulture) : model.Settings.History.RetentionDays.ToString(CultureInfo.InvariantCulture);
+        string subtitle = "本机历史记录 · 保留 " + retention + " 天 · 通常每 5 秒记录一次 · 本地 SQLite（WAL）· 零遥测";
+        if (status.SizeBytes > 0)
+        {
+            subtitle += " · 已用 " + MetricFormatter.FormatBytes(status.SizeBytes);
+        }
+
+        if (status.PartialData)
+        {
+            subtitle += " · 部分数据可能缺失";
+        }
+
+        var head = new Div { Class = "wt-perf-head wt-hist-head" };
+        var text = new Div
+        {
+            Class = "wt-perf-head-text",
+            Children =
+            [
+                new Div
+                {
+                    Class = "wt-perf-title-line",
+                    Children =
+                    [
+                        new Text("历史") { Class = "wt-perf-title" },
+                        loading ? UiKit.Badge("读取中", "wt-hist-loading") : UiKit.Badge("本地只读", "wt-hist-badge"),
+                    ],
+                },
+                new Text(subtitle) { Class = "wt-perf-subtitle" },
+            ],
+        };
+        head.Children.Add(text);
+
+        var actions = new Div { Class = "wt-perf-actions wt-hist-actions" };
+        actions.Children.Add(ManagementUi.Segmented(
+            ("1 小时", ui.HistoryRange == HistoryRangePreset.Hour1, () => model.SetHistoryRange(HistoryRangePreset.Hour1)),
+            ("24 小时", ui.HistoryRange == HistoryRangePreset.Hour24, () => model.SetHistoryRange(HistoryRangePreset.Hour24)),
+            ("7 天", ui.HistoryRange == HistoryRangePreset.Day7, () => model.SetHistoryRange(HistoryRangePreset.Day7))));
+        actions.Children.Add(UiKit.Button(
+            ui.HistoryCompare ? "对比：开" : "对比上一时段",
+            model.ToggleHistoryCompare,
+            "small" + (ui.HistoryCompare ? " active" : string.Empty),
+            tooltip: "在同一图表中叠加上一时段的趋势"));
+        actions.Children.Add(UiKit.IconButton(WtIcons.Refresh, () => _ = model.LoadHistoryAsync(), "刷新历史", tooltip: "刷新历史", size: 16));
+        actions.Children.Add(UiKit.Button("导出 .wtrace", () => _ = ExportCurrentRangeAsync(model), "small", tooltip: "导出当前时段（默认脱敏命令行/路径/用户名）", icon: WtIcons.FileText));
+        actions.Children.Add(UiKit.Button("导入", () => _ = model.ImportHistoryAsync(), "small", tooltip: "导入 .wtrace 为只读副本", icon: WtIcons.Folder));
+
+        var wrapper = new Div { Class = "wt-hist-header" };
+        wrapper.Children.Add(head);
+        wrapper.Children.Add(actions);
+        return wrapper;
+    }
+
+    private static Task ExportCurrentRangeAsync(AppModel model)
+    {
+        (long from, long to) = ResolveRange(model.Ui.Peek().HistoryRange);
+        return model.ExportHistoryAsync(from, to);
+    }
+
+    private static (long From, long To) ResolveRange(HistoryRangePreset preset)
+    {
+        long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        return preset switch
+        {
+            HistoryRangePreset.Hour1 => (now - 3_600_000L, now + 1000),
+            HistoryRangePreset.Day7 => (now - (7 * 86_400_000L), now + 1000),
+            _ => (now - 86_400_000L, now + 1000),
+        };
+    }
+
+    private static Node BuildKpiGrid(AppModel model, UiState ui, IReadOnlyList<HistoryFramePoint> frames)
+    {
+        var grid = new Div { Class = "wt-kpi-grid", Role = Role.Group, AriaLabel = "历史 KPI" };
+        var values = new double?[frames.Count];
+        for (int m = 0; m < s_metrics.Length; m++)
+        {
+            (HistoryMetricKind kind, string label, string shortLabel, string color) = s_metrics[m];
+            FillSeries(frames, kind, values);
+            (double? avg, double? peak, double? min) = ComputeStats(values, kind);
+            string valueText = kind == HistoryMetricKind.Network ? MetricFormatter.FormatBytesPerSecond(avg) : MetricFormatter.FormatPercent(avg);
+            string sub = "峰值 " + FormatMetric(kind, peak) + " · 最低 " + FormatMetric(kind, min);
+            var spark = new Div
+            {
+                Class = "wt-kpi-spark",
+                Children = [Charts.Sparkline(Downsample(values, 60), color, 140f, 26f)],
+            };
+            var card = new Div
+            {
+                Class = "wt-kpi-card" + (ui.HistoryMetric == kind ? " active" : string.Empty),
+                Role = Role.Button,
+                TabIndex = 0,
+                AriaLabel = label + " 平均 " + valueText + "，" + sub,
+                Children =
+                [
+                    new Span(shortLabel) { Class = "wt-kpi-head" },
+                    new Span(valueText) { Class = "wt-kpi-val" },
+                    new Span(sub) { Class = "wt-kpi-sub" },
+                    spark,
+                ],
+            };
+            HistoryMetricKind captured = kind;
+            card.OnClick = e =>
+            {
+                e.StopPropagation();
+                model.SetHistoryMetric(captured);
+            };
+            card.OnKeyDown = e =>
+            {
+                if (e.Key is "Enter" or " ")
+                {
+                    e.PreventDefault();
+                    model.SetHistoryMetric(captured);
+                }
+            };
+            grid.Children.Add(card);
+        }
+
+        return grid;
+    }
+
+    private static Node BuildChartAndEvents(AppModel model, UiState ui, IReadOnlyList<HistoryFramePoint> frames, IReadOnlyList<HistoryFramePoint> compareFrames, IReadOnlyList<HistoryEvent> events)
+    {
+        var layout = new Div { Class = "wt-history-grid" };
+        (HistoryMetricKind kind, string label, _, string color) = MetricFor(ui.HistoryMetric);
+        var values = new double?[frames.Count];
+        FillSeries(frames, kind, values);
+        (double? avg, double? peak, double? min) = ComputeStats(values, kind);
+
+        var chartCard = new Div { Class = "wt-card wt-chart-card wt-hist-chart-card" };
+        var chartHead = new Div { Class = "wt-chart-head" };
+        chartHead.Children.Add(new Div
+        {
+            Class = "wt-metric-head-left",
+            Children =
+            [
+                new Text(label + " · 平均") { Class = "wt-metric-label" },
+                new Text(FormatMetric(kind, avg)) { Class = "wt-metric-big" },
+            ],
+        });
+        var right = new Div { Class = "wt-metric-head-right" };
+        var metricSeg = new Div { Class = "wt-seg wt-seg-small", Role = Role.Group, AriaLabel = "趋势指标" };
+        for (int i = 0; i < s_metrics.Length; i++)
+        {
+            HistoryMetricKind metricKind = s_metrics[i].Kind;
+            string metricShort = s_metrics[i].Short;
+            var button = new Div
+            {
+                Class = "wt-seg-btn" + (ui.HistoryMetric == metricKind ? " active" : string.Empty),
+                Role = Role.Button,
+                TabIndex = 0,
+                AriaLabel = metricShort,
+                Children = [new Text(metricShort)],
+            };
+            button.OnClick = e =>
+            {
+                e.StopPropagation();
+                model.SetHistoryMetric(metricKind);
+            };
+            metricSeg.Children.Add(button);
+        }
+
+        right.Children.Add(metricSeg);
+        right.Children.Add(new Text("峰值 " + FormatMetric(kind, peak) + " · 最低 " + FormatMetric(kind, min) + (ui.HistoryCompare ? " · 对比上一时段" : string.Empty)) { Class = "wt-hist-legend" });
+        chartHead.Children.Add(right);
+        chartCard.Children.Add(chartHead);
+
+        if (frames.Count == 0)
+        {
+            chartCard.Children.Add(new Div { Class = "wt-hist-chart-empty", Children = [new Text("所选时段暂无采样点（缺失数据不插值）")] });
+        }
+        else
+        {
+            double?[]? compareSeries = null;
+            if (ui.HistoryCompare && compareFrames.Count > 0)
+            {
+                compareSeries = new double?[compareFrames.Count];
+                FillSeries(compareFrames, kind, compareSeries);
+                // Resample the previous period onto the current point count for a same-width overlay.
+                compareSeries = ResampleToCount(compareSeries, Math.Max(2, frames.Count));
+            }
+
+            double max = ChartMax(kind, values, compareSeries);
+            double[]? alignedMain = null;
+            if (compareSeries is not null)
+            {
+                compareSeries = ResampleToCount(compareSeries, frames.Count);
+            }
+
+            var chartHost = new Div
+            {
+                Class = "wt-hist-chart-host",
+                Children =
+                [
+                    Charts.Area(values, compareSeries, max, color, compareSeries is null ? null : "#94a3b8", 720f, 190f),
+                ],
+            };
+            chartCard.Children.Add(chartHost);
+            (long from, long to) = ResolveRange(ui.HistoryRange);
+            chartCard.Children.Add(new Div
+            {
+                Class = "wt-chart-xaxis wt-hist-xaxis",
+                Children =
+                [
+                    new Text(FormatAxisTime(from, ui.HistoryRange)),
+                    new Text(FormatAxisTime((from + to) / 2, ui.HistoryRange)),
+                    new Text(FormatAxisTime(to, ui.HistoryRange)),
+                ],
+            });
+            if (alignedMain is not null)
+            {
+                chartCard.Children.Add(new Text(string.Join(",", alignedMain)) { Class = "wt-hidden" });
+            }
+        }
+
+        layout.Children.Add(chartCard);
+        layout.Children.Add(BuildTimeline(model, events));
+        return layout;
+    }
+
+    private static Node BuildTimeline(AppModel model, IReadOnlyList<HistoryEvent> events)
+    {
+        var card = new Div { Class = "wt-card wt-hist-timeline-card" };
+        var head = new Div { Class = "wt-hist-card-head" };
+        head.Children.Add(new Text("事件时间线") { Class = "wt-hist-card-title" });
+        head.Children.Add(new Text(events.Count.ToString(CultureInfo.InvariantCulture) + " 条") { Class = "wt-hist-muted" });
+        card.Children.Add(head);
+        var list = new Div { Class = "wt-hist-timeline" };
+        if (events.Count == 0)
+        {
+            list.Children.Add(new Text("暂无事件（CPU/内存/磁盘/GPU 持续高压与采样空档会记录在这里）") { Class = "wt-hist-empty-line" });
+        }
+        else
+        {
+            for (int i = 0; i < events.Count && i < 60; i++)
+            {
+                HistoryEvent ev = events[i];
+                string tone = ev.Severity switch
+                {
+                    HistoryEventSeverity.Critical => " danger",
+                    HistoryEventSeverity.Warning => " warn",
+                    _ => string.Empty,
+                };
+                var item = new Div
+                {
+                    Class = "wt-tl-item" + tone,
+                    Role = Role.Button,
+                    TabIndex = 0,
+                    AriaLabel = "事件 " + ev.Title + " " + ModelHistoryTime(ev.TimestampUnixMs),
+                    Children =
+                    [
+                        new Span { Class = "wt-tl-dot" },
+                        new Div
+                        {
+                            Class = "wt-tl-body",
+                            Children =
+                            [
+                                new Div
+                                {
+                                    Class = "wt-tl-top",
+                                    Children =
+                                    [
+                                        new Span(ev.Title) { Class = "wt-tl-title" },
+                                        new Span(ModelHistoryTime(ev.TimestampUnixMs)) { Class = "wt-tl-time" },
+                                    ],
+                                },
+                                new Text(ev.Detail) { Class = "wt-tl-desc" },
+                            ],
+                        },
+                    ],
+                };
+                item.OnClick = e =>
+                {
+                    e.StopPropagation();
+                    _ = model.ReplayHistoryAsync(ev.TimestampUnixMs);
+                };
+                item.OnPointerDown = e =>
+                {
+                    if (e.Button == PointerButtons.Right)
+                    {
+                        e.PreventDefault();
+                        e.StopPropagation();
+                        model.OpenContextMenu(new ContextMenuModel(
+                        [
+                            new ContextMenuItem("回放该时刻", Invoke: () => _ = model.ReplayHistoryAsync(ev.TimestampUnixMs)),
+                            new ContextMenuItem("复制事件摘要", Invoke: () => _ = model.CopyTextAndToastAsync(ev.Title + " · " + ModelHistoryTime(ev.TimestampUnixMs) + " · " + ev.Detail, "已复制事件摘要")),
+                            new ContextMenuItem("导出所选时段 .wtrace", Invoke: () => _ = ExportCurrentRangeAsync(model)),
+                        ], e.Position.X, e.Position.Y, "历史事件"));
+                    }
+                };
+                list.Children.Add(item);
+            }
+        }
+
+        card.Children.Add(list);
+        card.Children.Add(new Text("事件来自本地历史阈值规则；缺失数据留空不插值。") { Class = "wt-hist-foot" });
+        return card;
+    }
+
+    private static Node BuildTopAndDiagnosis(AppModel model, UiState ui, IReadOnlyList<HistoryProcessAggregate> processes, IReadOnlyList<HistoryEvent> events)
+    {
+        var layout = new Div { Class = "wt-history-bottom" };
+        var topCard = new Div { Class = "wt-card wt-hist-top-card" };
+        var head = new Div { Class = "wt-hist-card-head" };
+        head.Children.Add(new Text("Top 进程 · 按平均 CPU") { Class = "wt-hist-card-title" });
+        head.Children.Add(new Text(processes.Count.ToString(CultureInfo.InvariantCulture) + " 项") { Class = "wt-hist-muted" });
+        topCard.Children.Add(head);
+
+        var toolbar = new Div { Class = "wt-hist-top-toolbar" };
+        toolbar.Children.Add(ManagementUi.SearchBox(ui.HistorySearch, "搜索 Top 进程", model.SetHistorySearch));
+        toolbar.Children.Add(UiKit.Button(
+            ui.HistoryWatchedOnly ? "仅观察：开" : "仅观察",
+            model.ToggleHistoryWatchedOnly,
+            "small" + (ui.HistoryWatchedOnly ? " active" : string.Empty),
+            tooltip: "只显示观察列表中的进程"));
+        int watchedCount = model.Runtime.History?.WatchedProcesses.Count ?? 0;
+        toolbar.Children.Add(new Text("观察列表 " + watchedCount.ToString(CultureInfo.InvariantCulture) + " 项") { Class = "wt-hist-muted" });
+        topCard.Children.Add(toolbar);
+
+        IReadOnlyDictionary<string, IReadOnlyList<double?>> sparklines = model.HistoryTopSparklines.Value;
+        var table = new Div { Class = "wt-hist-table", Role = Role.Grid, AriaLabel = "历史 Top 进程" };
+        var header = new Div { Class = "wt-hist-row head", Role = Role.Row };
+        string[] columns = ["进程", "趋势", "平均 CPU", "变化", "峰值 CPU", "内存峰值", "网络", "样本"];
+        for (int i = 0; i < columns.Length; i++)
+        {
+            header.Children.Add(new Span(columns[i]) { Class = "wt-hist-cell" });
+        }
+
+        table.Children.Add(header);
+        int shown = 0;
+        for (int i = 0; i < processes.Count; i++)
+        {
+            HistoryProcessAggregate process = processes[i];
+            if (!string.IsNullOrWhiteSpace(ui.HistorySearch) && !process.Name.Contains(ui.HistorySearch, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            shown++;
+            string trendText;
+            string trendClass;
+            if (process.CpuTrendPercent is { } trend)
+            {
+                bool up = trend >= 0;
+                trendText = (up ? "↑ " : "↓ ") + Math.Abs(trend).ToString("0.0", CultureInfo.InvariantCulture) + "%";
+                trendClass = up ? " up" : " down";
+            }
+            else
+            {
+                trendText = "—";
+                trendClass = string.Empty;
+            }
+
+            string sparkKey = process.Key.ToString();
+            Node spark = sparklines.TryGetValue(sparkKey, out IReadOnlyList<double?>? series) && series.Count > 0
+                ? Charts.Sparkline(series, "#3b82f6", 74f, 20f)
+                : new Text("—") { Class = "wt-hist-muted" };
+            string networkText = process.NetworkBytes.HasValue ? MetricFormatter.FormatBytes(process.NetworkBytes.Value) : MetricFormatter.NotAvailable;
+            string networkTitle = process.NetworkBytes.HasValue
+                ? "ETW 按 PID 归属的累计网络流量"
+                : "逐进程网络无法归属，显示 —，不伪造 0";
+
+            var row = new Div
+            {
+                Class = "wt-hist-row",
+                Role = Role.Row,
+                TabIndex = 0,
+                AriaLabel = process.Name + " 平均 CPU " + MetricFormatter.FormatPercent(process.AverageCpuPercent),
+                Children =
+                [
+                    new Span { Class = "wt-hist-cell name", Children = [new Text(process.Name)] },
+                    new Div { Class = "wt-hist-cell spark", Children = [spark] },
+                    new Span(MetricFormatter.FormatPercent(process.AverageCpuPercent)) { Class = "wt-hist-cell num" },
+                    new Span(trendText) { Class = "wt-hist-cell num delta" + trendClass },
+                    new Span(MetricFormatter.FormatPercent(process.PeakCpuPercent)) { Class = "wt-hist-cell num" },
+                    new Span(MetricFormatter.FormatProcessMemory(process.PeakMemoryBytes)) { Class = "wt-hist-cell num" },
+                    new Span(networkText) { Class = "wt-hist-cell num" + (process.NetworkBytes.HasValue ? string.Empty : " muted") },
+                    new Span(process.SampleCount.ToString(CultureInfo.InvariantCulture)) { Class = "wt-hist-cell num" },
+                ],
+            };
+            row.Attributes["title"] = networkTitle;
+            ProcessKey key = process.Key;
+            string processName = process.Name;
+            row.OnClick = e =>
+            {
+                e.StopPropagation();
+                model.OpenHistoricalProcess(key, processName);
+            };
+            row.OnDoubleClick = e =>
+            {
+                e.StopPropagation();
+                model.OpenHistoricalProcess(key, processName);
+            };
+            row.OnPointerDown = e =>
+            {
+                if (e.Button == PointerButtons.Right)
+                {
+                    e.PreventDefault();
+                    e.StopPropagation();
+                    bool watched = model.Runtime.History?.WatchedProcesses.Any(w => w.Key == key) ?? false;
+                    model.OpenContextMenu(new ContextMenuModel(
+                    [
+                        new ContextMenuItem("查看进程详情", Invoke: () => model.OpenHistoricalProcess(key, processName)),
+                        new ContextMenuItem("复制进程名", Invoke: () => _ = model.CopyTextAndToastAsync(processName, "已复制进程名")),
+                        new ContextMenuItem(watched ? "取消观察该进程" : "观察该进程", Invoke: () => _ = model.ToggleWatchProcessAsync(key, processName)),
+                        new ContextMenuItem("导出所选时段 .wtrace", Invoke: () => _ = ExportCurrentRangeAsync(model)),
+                        new ContextMenuItem("删除该进程历史", Destructive: true, Invoke: () => model.RequestDeleteProcessHistory(key, processName)),
+                    ], e.Position.X, e.Position.Y, processName));
+                }
+            };
+            table.Children.Add(row);
+        }
+
+        if (shown == 0)
+        {
+            table.Children.Add(new Div { Class = "wt-hist-table-empty", Children = [new Text("所选时段没有匹配的进程样本")] });
+        }
+
+        topCard.Children.Add(table);
+        topCard.Children.Add(new Text("逐进程网络来自 ETW 按 PID 归属；标准权限下无法归属时显示 —。历史通常每 5 秒记录一次，超过 7 天的保留数据可按分钟聚合，查询精度会标注。") { Class = "wt-hist-foot" });
+        layout.Children.Add(topCard);
+
+        var diagStack = new Div { Class = "wt-hist-diag-stack" };
+        diagStack.Children.Add(DiagnosisUi.BuildStrip(model, maxCards: 3, compact: true, includeHistoryHint: true));
+        layout.Children.Add(diagStack);
+        return layout;
+    }
+
+    private static Node BuildReplayCard(AppModel model, long replayAt, HistoryFramePoint? frame, IReadOnlyList<HistoryProcessAggregate> processes)
+    {
+        var card = new Div { Class = "wt-card wt-hist-replay-card" };
+        var head = new Div { Class = "wt-hist-card-head" };
+        head.Children.Add(new Text("回放 · " + AppModel.FormatHistoryTime(replayAt)) { Class = "wt-hist-card-title" });
+        head.Children.Add(UiKit.Button("关闭回放", model.CloseHistoryReplay, "small ghost"));
+        card.Children.Add(head);
+        if (frame is null)
+        {
+            card.Children.Add(new Text("该时刻没有可用的历史帧（缺失数据不伪造）。") { Class = "wt-hist-muted" });
+        }
+        else
+        {
+            card.Children.Add(new Text(
+                "CPU " + MetricFormatter.FormatPercent(frame.CpuPercent)
+                + " · 内存 " + MetricFormatter.FormatPercent(frame.MemoryUsedPercent)
+                + " · 磁盘 " + MetricFormatter.FormatPercent(frame.DiskActivityPercent)
+                + " · 网络 " + MetricFormatter.FormatBytesPerSecond(frame.NetworkTotalBytesPerSecond)
+                + " · GPU " + MetricFormatter.FormatPercent(frame.GpuPercent)
+                + (frame.ResolutionMinutes > 0 ? " · 分钟聚合精度" : " · 原始 5 秒帧"))
+            {
+                Class = "wt-hist-replay-metrics",
+            });
+        }
+
+        var list = new Div { Class = "wt-hist-replay-list" };
+        for (int i = 0; i < processes.Count && i < 5; i++)
+        {
+            HistoryProcessAggregate process = processes[i];
+            var chip = new Div
+            {
+                Class = "wt-hist-replay-chip",
+                Role = Role.Button,
+                TabIndex = 0,
+                Children =
+                [
+                    new Span(process.Name),
+                    new Span("CPU " + MetricFormatter.FormatPercent(process.AverageCpuPercent)) { Class = "wt-hist-muted" },
+                ],
+            };
+            ProcessKey key = process.Key;
+            string name = process.Name;
+            chip.OnClick = e =>
+            {
+                e.StopPropagation();
+                model.OpenHistoricalProcess(key, name);
+            };
+            list.Children.Add(chip);
+        }
+
+        if (processes.Count > 0)
+        {
+            card.Children.Add(new Text("该时刻附近最忙进程") { Class = "wt-hist-muted" });
+            card.Children.Add(list);
+        }
+
+        return card;
+    }
+
+    private static Node Notice(string title, string message) => new Div
+    {
+        Class = "wt-notice-box wt-hist-notice",
+        Children =
+        [
+            new Text(title) { Class = "wt-hist-notice-title" },
+            new Text(message) { Class = "wt-hist-notice-text" },
+        ],
+    };
+
+    internal static (HistoryMetricKind Kind, string Label, string Short, string Color) MetricFor(HistoryMetricKind kind)
+    {
+        for (int i = 0; i < s_metrics.Length; i++)
+        {
+            if (s_metrics[i].Kind == kind)
+            {
+                return s_metrics[i];
+            }
+        }
+
+        return s_metrics[0];
+    }
+
+    internal static void FillSeries(IReadOnlyList<HistoryFramePoint> frames, HistoryMetricKind kind, double?[] target)
+    {
+        int count = Math.Min(frames.Count, target.Length);
+        for (int i = 0; i < count; i++)
+        {
+            HistoryFramePoint frame = frames[i];
+            target[i] = kind switch
+            {
+                HistoryMetricKind.Cpu => frame.CpuPercent,
+                HistoryMetricKind.Memory => frame.MemoryUsedPercent,
+                HistoryMetricKind.Disk => frame.DiskActivityPercent,
+                HistoryMetricKind.Network => frame.NetworkTotalBytesPerSecond,
+                HistoryMetricKind.Gpu => frame.GpuPercent,
+                _ => null,
+            };
+        }
+    }
+
+    internal static (double? Avg, double? Peak, double? Min) ComputeStats(IReadOnlyList<double?> values, HistoryMetricKind kind)
+    {
+        double sum = 0;
+        int count = 0;
+        double? peak = null;
+        double? min = null;
+        for (int i = 0; i < values.Count; i++)
+        {
+            if (values[i] is not { } value)
+            {
+                continue;
+            }
+
+            sum += value;
+            count++;
+            peak = peak is null ? value : Math.Max(peak.Value, value);
+            min = min is null ? value : Math.Min(min.Value, value);
+        }
+
+        return (count > 0 ? sum / count : null, peak, min);
+    }
+
+    internal static string FormatMetric(HistoryMetricKind kind, double? value) =>
+        kind == HistoryMetricKind.Network ? MetricFormatter.FormatBytesPerSecond(value) : MetricFormatter.FormatPercent(value);
+
+    internal static string ModelHistoryTime(long unixMs) => AppModel.FormatHistoryTime(unixMs);
+
+    private static string FormatAxisTime(long unixMs, HistoryRangePreset range)
+    {
+        DateTimeOffset local = DateTimeOffset.FromUnixTimeMilliseconds(unixMs).ToLocalTime();
+        return range == HistoryRangePreset.Day7
+            ? local.ToString("MM-dd", CultureInfo.InvariantCulture)
+            : local.ToString("HH:mm", CultureInfo.InvariantCulture);
+    }
+
+    private static double ChartMax(HistoryMetricKind kind, IReadOnlyList<double?> values, IReadOnlyList<double?>? compare)
+    {
+        if (kind != HistoryMetricKind.Network)
+        {
+            return 100;
+        }
+
+        double max = 1;
+        for (int i = 0; i < values.Count; i++)
+        {
+            if (values[i] is { } value && value > max)
+            {
+                max = value;
+            }
+        }
+
+        if (compare is not null)
+        {
+            for (int i = 0; i < compare.Count; i++)
+            {
+                if (compare[i] is { } value && value > max)
+                {
+                    max = value;
+                }
+            }
+        }
+
+        return max * 1.15;
+    }
+
+    private static double?[] Downsample(double?[] values, int maxPoints)
+    {
+        if (values.Length <= maxPoints)
+        {
+            return values;
+        }
+
+        int step = (int)Math.Ceiling(values.Length / (double)maxPoints);
+        var result = new double?[(values.Length + step - 1) / step];
+        for (int i = 0; i < result.Length; i++)
+        {
+            int start = i * step;
+            int end = Math.Min(values.Length, start + step);
+            double sum = 0;
+            int count = 0;
+            for (int j = start; j < end; j++)
+            {
+                if (values[j] is { } value)
+                {
+                    sum += value;
+                    count++;
+                }
+            }
+
+            result[i] = count > 0 ? sum / count : null;
+        }
+
+        return result;
+    }
+
+    private static double?[] ResampleToCount(double?[] source, int targetCount)
+    {
+        if (source.Length == targetCount || source.Length == 0)
+        {
+            return source;
+        }
+
+        var result = new double?[targetCount];
+        for (int i = 0; i < targetCount; i++)
+        {
+            int index = targetCount <= 1 ? 0 : (int)Math.Round(i * (source.Length - 1) / (double)(targetCount - 1));
+            result[i] = source[Math.Clamp(index, 0, source.Length - 1)];
+        }
+
+        return result;
+    }
+}

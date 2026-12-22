@@ -1,0 +1,935 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using WinTask.Domain;
+using WinTask.Engine;
+
+namespace WinTask.UI;
+
+public sealed partial class AppModel
+{
+    private int _historyLoadInFlight;
+    private int _diagnosisInFlight;
+    private long _lastHistoryRefreshMs;
+    private long _lastDiagnosisRefreshMs;
+    private int _startupImpactInFlight;
+
+    private static long NowUnixMs() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+
+    private static (long From, long To) ResolveHistoryRange(HistoryRangePreset preset, long now) => preset switch
+    {
+        HistoryRangePreset.Hour1 => (now - 3_600_000L, now + 1000),
+        HistoryRangePreset.Day7 => (now - (7 * 86_400_000L), now + 1000),
+        _ => (now - 86_400_000L, now + 1000),
+    };
+
+    public void SetHistoryRange(HistoryRangePreset preset)
+    {
+        UpdateUi(s => s with { HistoryRange = preset, HistoryReplayAtUnixMs = null });
+        _ = LoadHistoryAsync();
+    }
+
+    public void SetHistoryMetric(HistoryMetricKind metric) =>
+        UpdateUi(s => s with { HistoryMetric = metric });
+
+    public void SetHistorySearch(string search) => UpdateUi(s => s with { HistorySearch = search ?? string.Empty });
+
+    public void ToggleHistoryCompare()
+    {
+        UpdateUi(s => s with { HistoryCompare = !s.HistoryCompare });
+        _ = LoadHistoryAsync();
+    }
+
+    public void ToggleHistoryWatchedOnly()
+    {
+        UpdateUi(s => s with { HistoryWatchedOnly = !s.HistoryWatchedOnly });
+        _ = LoadHistoryAsync();
+    }
+
+    public void CloseHistoryReplay() =>
+        UpdateUi(s => s with { HistoryReplayAtUnixMs = null });
+
+    public async Task LoadHistoryAsync()
+    {
+        IHistoryService? history = Runtime.History;
+        if (history is null)
+        {
+            HistoryError.Value = "当前环境不支持本地历史";
+            return;
+        }
+
+        if (Interlocked.Exchange(ref _historyLoadInFlight, 1) == 1)
+        {
+            return;
+        }
+
+        Volatile.Write(ref _lastHistoryRefreshMs, Environment.TickCount64);
+        try
+        {
+            HistoryLoading.Value = true;
+            UiState ui = Ui.Peek();
+            long now = NowUnixMs();
+            (long from, long to) = ResolveHistoryRange(ui.HistoryRange, now);
+            HistoryStatus status = await history.GetStatusAsync().ConfigureAwait(false);
+            HistoryStatusState.Value = status;
+
+            Result<IReadOnlyList<HistoryFramePoint>> framesResult = await history.QueryFramesAsync(new HistoryFrameQuery(from, to, 240)).ConfigureAwait(false);
+            if (framesResult.IsSuccess)
+            {
+                HistoryFrames.Value = framesResult.Value;
+            }
+            else
+            {
+                HistoryFrames.Value = Array.Empty<HistoryFramePoint>();
+                HistoryError.Value = framesResult.Error?.Message ?? "读取历史帧失败";
+            }
+
+            Result<IReadOnlyList<HistoryProcessAggregate>> processesResult = await history.QueryProcessesAsync(new HistoryProcessQuery(from, to, 20)).ConfigureAwait(false);
+            IReadOnlyList<HistoryProcessAggregate> processes = processesResult.IsSuccess ? processesResult.Value : Array.Empty<HistoryProcessAggregate>();
+            if (ui.HistoryWatchedOnly)
+            {
+                var watchedKeys = new HashSet<ProcessKey>();
+                IReadOnlyList<HistoryWatchEntry> watched = history.WatchedProcesses;
+                for (int i = 0; i < watched.Count; i++)
+                {
+                    watchedKeys.Add(watched[i].Key);
+                }
+
+                processes = processes.Where(p => watchedKeys.Contains(p.Key)).ToList();
+            }
+
+            HistoryTopProcesses.Value = processes;
+            HistoryEvents.Value = (await history.QueryEventsAsync(new HistoryEventQuery(from, to, 200)).ConfigureAwait(false)) is { IsSuccess: true } eventsResult
+                ? eventsResult.Value
+                : Array.Empty<HistoryEvent>();
+
+            // Per-process sparklines (bounded to the first 12 rows so UI stays fast).
+            var sparklines = new Dictionary<string, IReadOnlyList<double?>>(StringComparer.Ordinal);
+            int sparkCount = Math.Min(processes.Count, 12);
+            var sparkTasks = new List<Task>(sparkCount);
+            for (int i = 0; i < sparkCount; i++)
+            {
+                HistoryProcessAggregate aggregate = processes[i];
+                sparkTasks.Add(LoadSparklineAsync(history, aggregate, from, to, ui.HistoryRange, sparklines));
+            }
+
+            if (sparkTasks.Count > 0)
+            {
+                await Task.WhenAll(sparkTasks).ConfigureAwait(false);
+            }
+
+            HistoryTopSparklines.Value = sparklines;
+
+            if (ui.HistoryCompare)
+            {
+                long span = to - from;
+                Result<IReadOnlyList<HistoryFramePoint>> compare = await history.QueryFramesAsync(new HistoryFrameQuery(from - span, from, 240)).ConfigureAwait(false);
+                HistoryCompareFrames.Value = compare.IsSuccess ? compare.Value : Array.Empty<HistoryFramePoint>();
+            }
+            else
+            {
+                HistoryCompareFrames.Value = Array.Empty<HistoryFramePoint>();
+            }
+
+            if (framesResult.IsSuccess)
+            {
+                HistoryError.Value = null;
+            }
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            HistoryError.Value = "读取历史失败";
+        }
+        finally
+        {
+            HistoryLoading.Value = false;
+            Interlocked.Exchange(ref _historyLoadInFlight, 0);
+        }
+    }
+
+    private static async Task LoadSparklineAsync(
+        IHistoryService history,
+        HistoryProcessAggregate aggregate,
+        long from,
+        long to,
+        HistoryRangePreset range,
+        Dictionary<string, IReadOnlyList<double?>> target)
+    {
+        try
+        {
+            // Querying a narrower recent window keeps sparkline requests bounded and fast.
+            long sparkFrom = range == HistoryRangePreset.Day7 ? to - (2 * 86_400_000L) : from;
+            Result<IReadOnlyList<HistoryProcessSample>> samples = await history.QueryProcessSamplesAsync(
+                new HistoryProcessSamplesQuery(aggregate.Key, sparkFrom, to, 120)).ConfigureAwait(false);
+            if (samples.IsSuccess && samples.Value.Count > 0)
+            {
+                IReadOnlyList<HistoryProcessSample> list = samples.Value;
+                var series = new double?[list.Count];
+                for (int i = 0; i < list.Count; i++)
+                {
+                    series[i] = list[i].CpuPercent;
+                }
+
+                lock (target)
+                {
+                    target[aggregate.Key.ToString()] = series;
+                }
+            }
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            // Sparklines are optional; the table still renders without them.
+        }
+    }
+
+    public async Task ReplayHistoryAsync(long timestampUnixMs)
+    {
+        IHistoryService? history = Runtime.History;
+        if (history is null)
+        {
+            return;
+        }
+
+        UpdateUi(s => s with { Page = AppPage.History, HistoryReplayAtUnixMs = timestampUnixMs });
+        Settings.ProcessTable.SelectedPage = AppPage.History;
+        Result<IReadOnlyList<HistoryFramePoint>> frames = await history.QueryFramesAsync(
+            new HistoryFrameQuery(timestampUnixMs - 60_000, timestampUnixMs + 60_000, 24)).ConfigureAwait(false);
+        HistoryFramePoint? nearest = null;
+        if (frames.IsSuccess)
+        {
+            for (int i = 0; i < frames.Value.Count; i++)
+            {
+                HistoryFramePoint frame = frames.Value[i];
+                if (nearest is null || Math.Abs(frame.TimestampUnixMs - timestampUnixMs) < Math.Abs(nearest.TimestampUnixMs - timestampUnixMs))
+                {
+                    nearest = frame;
+                }
+            }
+        }
+
+        HistoryReplayFrame.Value = nearest;
+        Result<IReadOnlyList<HistoryProcessAggregate>> processes = await history.QueryProcessesAsync(
+            new HistoryProcessQuery(timestampUnixMs - 60_000, timestampUnixMs + 60_000, 10)).ConfigureAwait(false);
+        HistoryReplayProcesses.Value = processes.IsSuccess ? processes.Value : Array.Empty<HistoryProcessAggregate>();
+        ShowToast("已回放到 " + FormatHistoryTime(timestampUnixMs), NoticeKind.Info);
+    }
+
+    public static string FormatHistoryTime(long unixMs)
+    {
+        DateTimeOffset local = DateTimeOffset.FromUnixTimeMilliseconds(unixMs).ToLocalTime();
+        long now = NowUnixMs();
+        bool sameYear = DateTimeOffset.Now.Year == local.Year;
+        return sameYear
+            ? local.ToString("MM-dd HH:mm:ss", CultureInfo.InvariantCulture)
+            : local.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
+    }
+
+    public async Task ExportHistoryAsync(long? fromUnixMs = null, long? toUnixMs = null)
+    {
+        IHistoryService? history = Runtime.History;
+        if (history is null)
+        {
+            ShowToast("本地历史未启用", NoticeKind.Warning);
+            return;
+        }
+
+        string? root = Environment.GetEnvironmentVariable("LOCALAPPDATA");
+        if (string.IsNullOrEmpty(root))
+        {
+            root = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        }
+
+        string directory = Path.Combine(root, "WinTask", "exports");
+        Directory.CreateDirectory(directory);
+        string fileName = "history-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + ".wtrace";
+        string path = Path.Combine(directory, fileName);
+        Result<HistoryExportResult> result = await history.ExportWtTraceAsync(new HistoryExportRequest(path, fromUnixMs, toUnixMs, RedactSensitive: true, Overwrite: false)).ConfigureAwait(false);
+        if (result.IsSuccess && result.Value.Success)
+        {
+            ShowToast("已导出 .wtrace（默认脱敏）：" + result.Value.OutputPath, NoticeKind.Success);
+        }
+        else
+        {
+            ShowToast(result.Error?.Message ?? result.Value?.Error ?? "导出历史失败", NoticeKind.Error);
+        }
+    }
+
+    public async Task ImportHistoryAsync()
+    {
+        IHistoryService? history = Runtime.History;
+        if (history is null)
+        {
+            ShowToast("本地历史未启用", NoticeKind.Warning);
+            return;
+        }
+
+        string? path = PickPathAsync is null ? null : await PickPathAsync(false).ConfigureAwait(false);
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return;
+        }
+
+        Result<HistoryImportResult> result = await history.ImportWtTraceAsync(new HistoryImportRequest(path)).ConfigureAwait(false);
+        if (result.IsSuccess && result.Value.Success)
+        {
+            ShowToast(
+                string.Create(CultureInfo.InvariantCulture, $"已导入只读副本（{result.Value.FramesImported} 帧，{result.Value.SamplesImported} 进程样本）：{result.Value.DatabasePath}"),
+                NoticeKind.Success);
+        }
+        else
+        {
+            ShowToast(result.Error?.Message ?? result.Value?.Error ?? "导入 .wtrace 失败", NoticeKind.Error);
+        }
+    }
+
+    public void RequestClearHistory()
+    {
+        if (Runtime.History is null)
+        {
+            ShowToast("本地历史未启用", NoticeKind.Warning);
+            return;
+        }
+
+        ConfirmAction(
+            "清除全部历史",
+            "将删除本机保存的所有历史帧、进程样本、进程生命周期和事件。此操作不可撤销。",
+            "清除",
+            true,
+            async () =>
+            {
+                Result<HistoryDeleteResult> result = await Runtime.History.DeleteAllAsync().ConfigureAwait(false);
+                if (result.IsSuccess)
+                {
+                    ShowToast("已清除本地历史", NoticeKind.Success);
+                    await LoadHistoryAsync().ConfigureAwait(false);
+                }
+                else
+                {
+                    ShowToast(result.Error?.Message ?? "清除历史失败", NoticeKind.Error);
+                }
+            });
+    }
+
+    public void RequestDeleteProcessHistory(ProcessKey key, string name)
+    {
+        if (Runtime.History is null)
+        {
+            ShowToast("本地历史未启用", NoticeKind.Warning);
+            return;
+        }
+
+        ConfirmAction(
+            "删除进程历史",
+            "将删除 " + name + " 的历史样本、生命周期记录与相关事件。此操作不可撤销。",
+            "删除",
+            true,
+            async () =>
+            {
+                Result<int> result = await Runtime.History.DeleteProcessAsync(key).ConfigureAwait(false);
+                if (result.IsSuccess)
+                {
+                    ShowToast("已删除 " + name + " 的历史（" + result.Value.ToString(CultureInfo.InvariantCulture) + " 条）", NoticeKind.Success);
+                    await LoadHistoryAsync().ConfigureAwait(false);
+                }
+                else
+                {
+                    ShowToast(result.Error?.Message ?? "删除进程历史失败", NoticeKind.Error);
+                }
+            });
+    }
+
+    public async Task RunHistoryRetentionAsync()
+    {
+        if (Runtime.History is null)
+        {
+            ShowToast("本地历史未启用", NoticeKind.Warning);
+            return;
+        }
+
+        Result<HistoryRetentionResult> result = await Runtime.History.RunRetentionAsync().ConfigureAwait(false);
+        if (result.IsSuccess)
+        {
+            ShowToast(
+                string.Create(CultureInfo.InvariantCulture, $"已执行清理与聚合：删除 {result.Value.DeletedFrames} 帧，聚合 {result.Value.AggregatedFrames} 分钟帧"),
+                NoticeKind.Success);
+            await LoadHistoryAsync().ConfigureAwait(false);
+        }
+        else
+        {
+            ShowToast(result.Error?.Message ?? "执行历史清理失败", NoticeKind.Error);
+        }
+    }
+
+    public async Task ToggleWatchProcessAsync(ProcessKey key, string name)
+    {
+        IHistoryService? history = Runtime.History;
+        if (history is null)
+        {
+            ShowToast("本地历史未启用", NoticeKind.Warning);
+            return;
+        }
+
+        bool watched = history.WatchedProcesses.Any(w => w.Key == key);
+        if (watched)
+        {
+            await history.UnwatchProcessAsync(key).ConfigureAwait(false);
+            ShowToast("已取消观察 " + name, NoticeKind.Info);
+        }
+        else
+        {
+            Result<bool> result = await history.WatchProcessAsync(key, name).ConfigureAwait(false);
+            if (!result.IsSuccess)
+            {
+                ShowToast(result.Error?.Message ?? "无法观察该进程", NoticeKind.Warning);
+                return;
+            }
+
+            ShowToast("已加入观察列表：" + name + "（跨启动持续记录，容量有界）", NoticeKind.Success);
+        }
+
+        _ = SaveSettingsAsync();
+        await LoadHistoryAsync().ConfigureAwait(false);
+    }
+
+    public void OpenHistoricalProcess(ProcessKey key, string? name = null)
+    {
+        ProcessRowCollection rows = Snapshot.Peek().Rows;
+        ProcessRowView? match = null;
+        for (int i = 0; i < rows.Length; i++)
+        {
+            if (rows[i].Key.Equals(key))
+            {
+                match = rows[i];
+                break;
+            }
+        }
+
+        if (match is null)
+        {
+            ShowToast("该进程已不在当前快照中，无法打开实时详情", NoticeKind.Info);
+            return;
+        }
+
+        ProcessRowView row = match.Value;
+        NavigateToProcess(key, key.Pid, name ?? row.Name);
+        OpenDetail(row);
+    }
+
+    // ---- Why Slow diagnosis ----
+
+    public async Task LoadDiagnosisAsync(bool force = false)
+    {
+        IDiagnosisService? diagnosis = Runtime.Diagnosis;
+        if (diagnosis is null)
+        {
+            return;
+        }
+
+        long now = Environment.TickCount64;
+        if (!force && now - Volatile.Read(ref _lastDiagnosisRefreshMs) < 5_000)
+        {
+            return;
+        }
+
+        if (Interlocked.Exchange(ref _diagnosisInFlight, 1) == 1)
+        {
+            return;
+        }
+
+        Volatile.Write(ref _lastDiagnosisRefreshMs, now);
+        try
+        {
+            DiagnosisReport report = await diagnosis.AnalyzeAsync().ConfigureAwait(false);
+            DiagnosisState.Value = report;
+            if (diagnosis is DiagnosisService concrete)
+            {
+                LeakHints.Value = concrete.LatestLeakHints;
+            }
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            // Diagnosis is best-effort; failures never break the UI.
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _diagnosisInFlight, 0);
+        }
+    }
+
+    public void DismissDiagnosis(string ruleId) =>
+        UpdateUi(s =>
+        {
+            var dismissed = new HashSet<string>(s.DismissedDiagnosisRules, StringComparer.Ordinal) { ruleId };
+            return s with { DismissedDiagnosisRules = dismissed };
+        });
+
+    public void ExecuteDiagnosisAction(SuggestedAction action)
+    {
+        switch (action.Kind)
+        {
+            case DiagnosisActionKind.OpenProcess:
+                if (action.ProcessKey is { } key)
+                {
+                    OpenHistoricalProcess(key);
+                }
+
+                break;
+            case DiagnosisActionKind.OpenHistoryMoment:
+                SetPage(AppPage.History);
+                if (action.TimestampUnixMs is { } timestamp)
+                {
+                    _ = ReplayHistoryAsync(timestamp);
+                }
+
+                break;
+            case DiagnosisActionKind.OpenPerformance:
+                SetPage(AppPage.Performance);
+                break;
+            case DiagnosisActionKind.OpenServices:
+                SetPage(AppPage.Services);
+                break;
+            case DiagnosisActionKind.OpenStartup:
+                SetPage(AppPage.Startup);
+                break;
+            case DiagnosisActionKind.ShowWaitChain:
+                if (action.ProcessKey is { } waitKey)
+                {
+                    OpenHistoricalProcess(waitKey);
+                }
+
+                break;
+            case DiagnosisActionKind.CopySummary:
+                if (action.Description is { Length: > 0 } text)
+                {
+                    _ = CopyTextAndToastAsync(text, "已复制诊断摘要");
+                }
+
+                break;
+        }
+    }
+
+    // ---- detail sheet diagnostics: signature, hash, WCT, UAC virtualization ----
+
+    public async Task LoadDetailSignatureAsync(ProcessKey key)
+    {
+        DetailSignature.Value = null;
+        DetailSignatureError.Value = null;
+        if (Runtime.Signatures is null)
+        {
+            DetailSignatureError.Value = "当前环境不支持签名与哈希读取";
+            return;
+        }
+
+        DetailSignatureLoading.Value = true;
+        try
+        {
+            Result<SignatureInfo> result = await Runtime.Signatures.GetAsync(key).ConfigureAwait(false);
+            if (Ui.Peek().DetailKey != key && Ui.Peek().AdvancedDiagnosticsKey != key.ToString())
+            {
+                return;
+            }
+
+            if (result.IsSuccess)
+            {
+                DetailSignature.Value = result.Value;
+            }
+            else
+            {
+                DetailSignatureError.Value = result.Error?.Message ?? "无法读取签名与哈希";
+            }
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            DetailSignatureError.Value = "无法读取签名与哈希";
+        }
+        finally
+        {
+            DetailSignatureLoading.Value = false;
+        }
+    }
+
+    public async Task LoadDetailWaitChainAsync(ProcessKey key)
+    {
+        DetailWaitChain.Value = null;
+        DetailWaitChainError.Value = null;
+        if (Runtime.WaitChain is null)
+        {
+            DetailWaitChainError.Value = "当前环境不支持等待链分析（WCT）";
+            return;
+        }
+
+        DetailWaitChainLoading.Value = true;
+        try
+        {
+            Result<WaitChainResult> result = await Runtime.WaitChain.QueryAsync(key).ConfigureAwait(false);
+            if (Ui.Peek().DetailKey != key)
+            {
+                return;
+            }
+
+            if (result.IsSuccess)
+            {
+                DetailWaitChain.Value = result.Value;
+            }
+            else
+            {
+                DetailWaitChainError.Value = result.Error?.Message ?? "等待链查询失败";
+            }
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            DetailWaitChainError.Value = "等待链查询失败";
+        }
+        finally
+        {
+            DetailWaitChainLoading.Value = false;
+        }
+    }
+
+    public async Task LoadDetailVirtualizationAsync(ProcessKey key)
+    {
+        DetailVirtualization.Value = null;
+        DetailVirtualizationError.Value = null;
+        if (Runtime.ProcessDiagnostics is null)
+        {
+            DetailVirtualizationError.Value = "当前环境不支持 UAC 虚拟化查询";
+            return;
+        }
+
+        DetailVirtualizationLoading.Value = true;
+        try
+        {
+            Result<UacVirtualizationInfo> result = await Runtime.ProcessDiagnostics.QueryVirtualizationAsync(key).ConfigureAwait(false);
+            if (Ui.Peek().DetailKey != key)
+            {
+                return;
+            }
+
+            if (result.IsSuccess)
+            {
+                DetailVirtualization.Value = result.Value;
+                DetailVirtualizationError.Value = result.Value.Supported ? null : result.Value.Error;
+            }
+            else
+            {
+                DetailVirtualizationError.Value = result.Error?.Message ?? "无法查询 UAC 虚拟化";
+            }
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            DetailVirtualizationError.Value = "无法查询 UAC 虚拟化";
+        }
+        finally
+        {
+            DetailVirtualizationLoading.Value = false;
+        }
+    }
+
+    public void RequestCreateDump(ProcessKey key, string name)
+    {
+        if (Runtime.ProcessDiagnostics is null)
+        {
+            ShowToast("当前环境不支持创建进程转储", NoticeKind.Warning);
+            return;
+        }
+
+        string documents = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+        if (string.IsNullOrEmpty(documents))
+        {
+            documents = Path.GetTempPath();
+        }
+
+        string directory = Path.Combine(documents, "WinTask", "dumps");
+        string safeName = string.Concat(name.Select(c => char.IsLetterOrDigit(c) || c is '-' or '_' ? c : '_'));
+        string path = Path.Combine(directory, safeName + "-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + ".dmp");
+        ConfirmAction(
+            "创建进程转储",
+            "将为 " + name + " 创建用户态转储文件：\n" + path + "\n转储可能包含进程内存中的敏感数据，请妥善保管；失败不会自动重试。",
+            "创建转储",
+            false,
+            async () =>
+            {
+                try
+                {
+                    Directory.CreateDirectory(directory);
+                    Result<ProcessDumpResult> result = await Runtime.ProcessDiagnostics.CreateDumpAsync(new ProcessDumpRequest(key, path)).ConfigureAwait(false);
+                    if (result.IsSuccess && result.Value.Success)
+                    {
+                        ShowToast("已创建转储：" + result.Value.OutputPath + "（" + MetricFormatter.FormatBytes(result.Value.SizeBytes) + "）", NoticeKind.Success);
+                    }
+                    else
+                    {
+                        ShowToast(result.Error?.Message ?? result.Value?.ErrorMessage ?? "创建转储失败", NoticeKind.Error);
+                    }
+                }
+                catch (Exception ex) when (ex is not OutOfMemoryException)
+                {
+                    ShowToast("创建转储失败", NoticeKind.Error);
+                }
+            });
+    }
+
+    public void RequestSetVirtualization(ProcessKey key, string name, bool enabled)
+    {
+        if (Runtime.ProcessDiagnostics is null)
+        {
+            ShowToast("当前环境不支持 UAC 虚拟化", NoticeKind.Warning);
+            return;
+        }
+
+        ConfirmAction(
+            enabled ? "启用 UAC 文件虚拟化" : "关闭 UAC 文件虚拟化",
+            "将修改 " + name + " 的令牌虚拟化设置；需要管理员权限，失败时保持原状态。",
+            enabled ? "启用" : "关闭",
+            false,
+            async () =>
+            {
+                CommandOutcome outcome = await Runtime.ProcessDiagnostics.SetVirtualizationAsync(key, enabled).ConfigureAwait(false);
+                ShowToast(outcome.Success ? outcome.Message ?? "已更新 UAC 虚拟化" : outcome.Message ?? "切换 UAC 虚拟化失败", outcome.Success ? NoticeKind.Success : NoticeKind.Warning);
+                await LoadDetailVirtualizationAsync(key).ConfigureAwait(false);
+            });
+    }
+
+    // ---- startup impact ----
+
+    private async Task LoadStartupAndImpactAsync()
+    {
+        await LoadStartupAsync().ConfigureAwait(false);
+        await LoadStartupImpactAsync().ConfigureAwait(false);
+    }
+
+    public async Task LoadStartupImpactAsync()
+    {
+        if (Runtime.StartupImpact is null)
+        {
+            return;
+        }
+
+        if (Interlocked.Exchange(ref _startupImpactInFlight, 1) == 1)
+        {
+            return;
+        }
+
+        StartupImpactLoading.Value = true;
+        try
+        {
+            Result<IReadOnlyList<StartupImpact>> result = await Runtime.StartupImpact.AnalyzeAsync().ConfigureAwait(false);
+            if (result.IsSuccess)
+            {
+                StartupImpactState.Value = result.Value;
+                StartupImpactError.Value = null;
+            }
+            else
+            {
+                StartupImpactError.Value = result.Error?.Message ?? "无法评估启动影响";
+            }
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            StartupImpactError.Value = "无法评估启动影响";
+        }
+        finally
+        {
+            StartupImpactLoading.Value = false;
+            Interlocked.Exchange(ref _startupImpactInFlight, 0);
+        }
+    }
+
+    // ---- basic rules ----
+
+    public async Task LoadRulesAsync()
+    {
+        if (Runtime.Rules is null)
+        {
+            return;
+        }
+
+        await Runtime.Rules.LoadAsync().ConfigureAwait(false);
+    }
+
+    public async Task ApplyRulesAsync()
+    {
+        if (Runtime.Rules is null)
+        {
+            ShowToast("当前环境不支持持久规则", NoticeKind.Warning);
+            return;
+        }
+
+        RuleRunSummary summary = await Runtime.Rules.ApplyToCurrentAsync().ConfigureAwait(false);
+        RuleSummary.Value = summary;
+        ShowToast(
+            string.Create(CultureInfo.InvariantCulture, $"规则已应用：匹配 {summary.Matched}，成功 {summary.Succeeded}，权限不足 {summary.AccessDenied}，失败 {summary.Failed}"),
+            summary.Failed > 0 || summary.AccessDenied > 0 ? NoticeKind.Warning : NoticeKind.Success);
+        if (summary.Succeeded > 0)
+        {
+            await LoadDiagnosisAsync(force: true).ConfigureAwait(false);
+        }
+    }
+
+    public void RequestRollbackRules()
+    {
+        if (Runtime.Rules is null)
+        {
+            ShowToast("当前环境不支持持久规则", NoticeKind.Warning);
+            return;
+        }
+
+        ConfirmAction("回滚上次规则应用", "将把上次成功应用过规则的进程恢复为应用前的优先级与效率模式状态。", "回滚", false, async () =>
+        {
+            Result<int> result = await Runtime.Rules.RollbackLastAsync().ConfigureAwait(false);
+            ShowToast(result.IsSuccess ? "已回滚 " + result.Value.ToString(CultureInfo.InvariantCulture) + " 个进程" : result.Error?.Message ?? "回滚失败", result.IsSuccess ? NoticeKind.Success : NoticeKind.Error);
+        });
+    }
+
+    public async Task SaveRuleAsync(ProcessRule rule)
+    {
+        if (Runtime.Rules is null)
+        {
+            ShowToast("当前环境不支持持久规则", NoticeKind.Warning);
+            return;
+        }
+
+        Result<ProcessRule> result = await Runtime.Rules.UpsertAsync(rule).ConfigureAwait(false);
+        ShowToast(result.IsSuccess ? "已保存规则" : result.Error?.Message ?? "保存规则失败", result.IsSuccess ? NoticeKind.Success : NoticeKind.Error);
+    }
+
+    public async Task DeleteRuleAsync(string id)
+    {
+        if (Runtime.Rules is null)
+        {
+            return;
+        }
+
+        if (await Runtime.Rules.DeleteAsync(id).ConfigureAwait(false))
+        {
+            ShowToast("已删除规则", NoticeKind.Info);
+        }
+    }
+
+    public async Task ToggleRuleAsync(string id, bool enabled)
+    {
+        if (Runtime.Rules is null)
+        {
+            return;
+        }
+
+        Result<bool> result = await Runtime.Rules.SetEnabledAsync(id, enabled).ConfigureAwait(false);
+        if (!result.IsSuccess)
+        {
+            ShowToast(result.Error?.Message ?? "更新规则失败", NoticeKind.Warning);
+        }
+    }
+
+    public async Task<string?> ExportRulesAsync()
+    {
+        if (Runtime.Rules is null)
+        {
+            return null;
+        }
+
+        Result<string> result = await Runtime.Rules.ExportAsync().ConfigureAwait(false);
+        if (!result.IsSuccess)
+        {
+            ShowToast(result.Error?.Message ?? "导出规则失败", NoticeKind.Error);
+            return null;
+        }
+
+        if (CopyTextAsync is not null)
+        {
+            await CopyTextAsync(result.Value).ConfigureAwait(false);
+            ShowToast("规则 JSON 已复制到剪贴板", NoticeKind.Success);
+        }
+
+        return result.Value;
+    }
+
+    public async Task ImportRulesAsync(string json)
+    {
+        if (Runtime.Rules is null)
+        {
+            ShowToast("当前环境不支持持久规则", NoticeKind.Warning);
+            return;
+        }
+
+        Result<IReadOnlyList<ProcessRule>> result = await Runtime.Rules.ImportAsync(json).ConfigureAwait(false);
+        ShowToast(result.IsSuccess ? "已导入 " + result.Value.Count.ToString(CultureInfo.InvariantCulture) + " 条规则" : result.Error?.Message ?? "导入规则失败", result.IsSuccess ? NoticeKind.Success : NoticeKind.Error);
+    }
+
+    public void OpenRuleEditor() => UpdateUi(s => s with
+    {
+        RuleEditorOpen = true,
+        RuleDraftName = string.Empty,
+        RuleDraftPattern = string.Empty,
+        RuleDraftMatchKind = RuleMatchKind.Name,
+        RuleDraftActionKind = RuleActionKind.Priority,
+        RuleDraftPriority = ProcessPriorityLevel.BelowNormal,
+        RuleDraftEfficiencyEnabled = true,
+    });
+
+    public void CloseRuleEditor() => UpdateUi(s => s with { RuleEditorOpen = false });
+
+    public void SetRuleDraftName(string value) => UpdateUi(s => s with { RuleDraftName = value ?? string.Empty });
+
+    public void SetRuleDraftPattern(string value) => UpdateUi(s => s with { RuleDraftPattern = value ?? string.Empty });
+
+    public void SetRuleDraftMatchKind(RuleMatchKind kind) => UpdateUi(s => s with { RuleDraftMatchKind = kind });
+
+    public void SetRuleDraftActionKind(RuleActionKind kind) => UpdateUi(s => s with { RuleDraftActionKind = kind });
+
+    public void SetRuleDraftPriority(ProcessPriorityLevel priority) => UpdateUi(s => s with { RuleDraftPriority = priority });
+
+    public void SetRuleDraftEfficiencyEnabled(bool enabled) => UpdateUi(s => s with { RuleDraftEfficiencyEnabled = enabled });
+
+    public async Task SaveRuleDraftAsync()
+    {
+        UiState ui = Ui.Peek();
+        string pattern = ui.RuleDraftPattern.Trim();
+        if (pattern.Length == 0)
+        {
+            ShowToast("请输入要匹配的进程名或路径", NoticeKind.Warning);
+            return;
+        }
+
+        var rule = new ProcessRule(
+            string.Empty,
+            ui.RuleDraftName.Trim(),
+            ui.RuleDraftMatchKind,
+            pattern,
+            ui.RuleDraftActionKind,
+            ui.RuleDraftPriority,
+            ui.RuleDraftEfficiencyEnabled,
+            Enabled: true,
+            CreatedUnixMs: 0);
+        await SaveRuleAsync(rule).ConfigureAwait(false);
+        CloseRuleEditor();
+    }
+
+    public async Task ImportRulesFromFileAsync()
+    {
+        if (Runtime.Rules is null)
+        {
+            ShowToast("当前环境不支持持久规则", NoticeKind.Warning);
+            return;
+        }
+
+        string? path = PickPathAsync is null ? null : await PickPathAsync(false).ConfigureAwait(false);
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return;
+        }
+
+        try
+        {
+            string json = await File.ReadAllTextAsync(path).ConfigureAwait(false);
+            await ImportRulesAsync(json).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
+        {
+            ShowToast("无法读取规则文件", NoticeKind.Error);
+        }
+    }
+}
