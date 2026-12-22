@@ -84,3 +84,4 @@ appsettings.*.local.json
 # 基准原始数据/截图产物（按需本地保留）
 tests/**/benchmark-results/
 tests/**/screenshots/actual/
+prototype/screenshots/
