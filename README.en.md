@@ -14,7 +14,7 @@
 
 WinTask is a Task Manager replacement for Windows written in C#. It ships as a single `WinTask.exe` of about 17 MB — no installer required, no administrator rights needed, offline by default, and zero telemetry.
 
-> **Status: 0.1.0 release.** Day-to-day process management and performance views are ready to use. Services, startup items, connections and history will arrive in later releases. This release is not EV code-signed, so Windows may warn about an unknown publisher; the About page can check GitHub Releases for updates (the published 0.1.0 build does not yet include the new update flow; see the changelog).
+> **Status: 0.1.0 release.** Day-to-day process management and performance views are ready to use. Services, startup items, connections and history will arrive in later releases. This release is not EV code-signed, so Windows may warn about an unknown publisher; the About page can check GitHub Releases for updates.
 
 ## Screenshots
 

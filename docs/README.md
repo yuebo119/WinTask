@@ -18,7 +18,7 @@
 | 文档 | 版本 | 内容 |
 |---|---|---|
 | [wintask-architecture-design.md](wintask-architecture-design.md) | v2.4 | 架构总纲、Q1–Q14、执行域、SoA/租约、元数据、存储、UI、命令/权限、错误/背压、性能、AOT、反模式 |
-| [wintask-task-list.md](wintask-task-list.md) | v3.2 | 全局门禁 G-01～G-08（含 ADR-0014 的 0.1.0 门禁调整）、0.1.0 正式发布/单文件发布模型/关于页重设计/GitHub Releases 更新流程状态、0.2.0/0.3.0 任务验收、SC-01～SC-14 |
+| [wintask-task-list.md](wintask-task-list.md) | v3.3 | 全局门禁 G-01～G-08（含 ADR-0014 的 0.1.0 门禁调整）、0.1.0 发布与重发（单文件发布模型/关于页重设计/GitHub Releases 更新流程）、0.2.0/0.3.0 任务验收、SC-01～SC-14 |
 | [wintask-technical-solution.md](wintask-technical-solution.md) | v1.4 | 完整技术栈、架构、采集、UI、历史、权限、性能、路线、风险 |
 | [awaui-dotnet11-technical-plan.md](awaui-dotnet11-technical-plan.md) | v2.0 | AwAUI 能力与约束、Shadcn 单一组件栈、CLI、ProcessTable、性能、路线 |
 | [wintask-ultimate-analysis.md](wintask-ultimate-analysis.md) | v2.0 | 产品与工程分析：问题定义、需求空间、产品原则、度量口径、架构与路线图 |
@@ -30,9 +30,9 @@
 | [wintask-security-ipc-design.md](wintask-security-ipc-design.md) | v1.2 | 威胁模型、权限模型、UAC Helper IPC/白名单、IFEO、GitHub Releases 更新安全（ADR-0020）、日志、0.2/0.3 预留 |
 | [wintask-implementation-readiness-audit.md](wintask-implementation-readiness-audit.md) | v1.0 | 实现就绪审计：原型→任务追溯矩阵、可实现性/降级、统一决策、Phase 0 缺口与开工结论 |
 | [wintask-phase0-verification.md](wintask-phase0-verification.md) | v1.0 | Phase 0 工程验证记录：脚手架/依赖锁/CI、AwAUI 0.3.0-preview.1/Shadcn Headless、ProcessTable 1000 行、AOT 发布与启动冒烟、性能基线与缺口 |
-| [wintask-0.1.0-verification.md](wintask-0.1.0-verification.md) | v1.11 | 0.1.0 正式发布验证记录：2026-12-22 收口 + 发布前界面修复 ADR-0017 + 扁平化图标 + 关于页与法律文档重设计 + 正式版关于页/发布文案 + 锁文件锁定还原修复 + 发布资产精简 ADR-0019 + 后续主分支单文件发布/GitHub Releases 更新流程/关于页重设计 ADR-0020/0021（历史基线 108/108 测试、AOT 17,852,416 字节、28 张截图、NSIS 安装卸载；当前主分支 109/109 测试、AOT 17,745,920 字节、29 张黄金截图含 `about-update-1240x800.png`、单文件 `WinTask.exe` + `SHA256SUMS.txt` 发布验证、更新流程集成/Headless 测试）、冷启动/热启动/UI tick、UAC/IFEO/ETW 管理员端到端、未签名发布与剩余外部项 |
-| [release-notes-0.1.0.md](release-notes-0.1.0.md) | v1.6 | WinTask 0.1.0 正式版发布说明：单文件下载与校验、功能、验证状态、已知限制（未签名/0.1.0 更新通道未配置）、校验与升级/卸载说明 |
-| [adr/README.md](adr/README.md) | v1.12 | ADR 索引与模板（0001–0013 + 0014 0.1.0 发布门禁调整、0015 0.1.0 收口、0016 窗口缩放与界面交互修复、0017 无边框窗口/资源列表/响应式排版/排序冻结修复、0018 0.1.0 未签名正式发布、0019 发布资产精简、0020 单文件发布与 GitHub Releases 更新流程、0021 关于页重设计与更新交互） |
+| [wintask-0.1.0-verification.md](wintask-0.1.0-verification.md) | v1.12 | 0.1.0 正式发布与重发验证记录：2026-12-22 收口 + 发布前界面修复 ADR-0017 + 扁平化图标 + 关于页与法律文档重设计 + 正式版关于页/发布文案 + 锁文件锁定还原修复 + 发布资产精简 ADR-0019 + 0.1.0 重发单文件发布/GitHub Releases 更新流程/关于页重设计 ADR-0020/0021（历史基线 108/108 测试、AOT 17,852,416 字节、28 张截图、NSIS 安装卸载；0.1.0 重发 109/109 测试、AOT 17,745,920 字节、29 张黄金截图含 `about-update-1240x800.png`、单文件 `WinTask.exe` + `SHA256SUMS.txt` 发布验证、更新流程集成/Headless 测试）、冷启动/热启动/UI tick、UAC/IFEO/ETW 管理员端到端、未签名发布与剩余外部项 |
+| [release-notes-0.1.0.md](release-notes-0.1.0.md) | v1.7 | WinTask 0.1.0 正式版（重发）发布说明：单文件下载与校验、功能（新版关于页与 GitHub Releases 更新流程）、验证状态、已知限制（未签名/单文件分发）、升级/回滚/卸载说明 |
+| [adr/README.md](adr/README.md) | v1.13 | ADR 索引与模板（0001–0013 + 0014 0.1.0 发布门禁调整、0015 0.1.0 收口、0016 窗口缩放与界面交互修复、0017 无边框窗口/资源列表/响应式排版/排序冻结修复、0018 0.1.0 未签名正式发布、0019 发布资产精简、0020 单文件发布与 GitHub Releases 更新流程、0021 关于页重设计与更新交互） |
 
 ## 版本规则
 
