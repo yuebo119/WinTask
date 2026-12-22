@@ -1,30 +1,56 @@
+# 持续集成：push/PR 到 main 时运行；release.yml 通过 workflow_call 复用同一套验证。
+# 唯一 required status check 名为 build-test（ruleset protect-main 绑定此 job）。
 name: CI
 
 on:
   push:
     branches: [main]
   pull_request:
+    branches: [main]
+  workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  DOTNET_NOLOGO: true
+
 jobs:
   build-test:
-    runs-on: windows-latest
-    timeout-minutes: 30
+    name: build-test
+    runs-on: windows-2022
+    timeout-minutes: 45
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
-      - name: Setup .NET 11
-        uses: actions/setup-dotnet@v4
+      - name: Secret scan (gitleaks)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = '8.30.1'
+          $zip = Join-Path $env:RUNNER_TEMP 'gitleaks.zip'
+          $dir = Join-Path $env:RUNNER_TEMP 'gitleaks'
+          Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/gitleaks/gitleaks/releases/download/v$version/gitleaks_${version}_windows_x64.zip" -OutFile $zip
+          Expand-Archive -Path $zip -DestinationPath $dir -Force
+          & (Join-Path $dir 'gitleaks.exe') detect --no-git --source . --redact --no-banner
+          if ($LASTEXITCODE -ne 0) { throw "gitleaks detected potential secrets (exit $LASTEXITCODE)" }
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: 11.0.x
+          global-json-file: global.json
 
       - name: Restore (locked)
         run: dotnet restore WinTask.slnx --locked-mode
 
-      - name: Build
+      - name: Build (Release)
         run: dotnet build WinTask.slnx -c Release --no-restore
 
       - name: Format check
@@ -33,26 +59,31 @@ jobs:
       - name: Unit and Headless tests
         run: dotnet test --solution WinTask.slnx -c Release --no-build --no-restore
 
+      - name: English UI scan
+        run: dotnet run --project tests/WinTask.GoldenShots -c Release --no-build -- --check-english
+
       - name: Dependency vulnerability audit
         run: dotnet list WinTask.slnx package --vulnerable --include-transitive
 
       - name: AOT smoke publish
-        run: dotnet publish tests/WinTask.AotSmoke -c Release -r win-x64 -p:PublishAot=true -o artifacts/aot-smoke
+        run: dotnet publish tests/WinTask.AotSmoke/WinTask.AotSmoke.csproj -c Release -r win-x64 -p:PublishAot=true -o artifacts/aot-smoke
 
       - name: AOT smoke run
         run: .\artifacts\aot-smoke\WinTask.AotSmoke.exe
 
       - name: Desktop NativeAOT publish
-        run: dotnet publish src/WinTask.Desktop -c Release -r win-x64 -p:PublishAot=true -o artifacts/publish/win-x64
+        run: dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 -p:PublishAot=true -o artifacts/publish/win-x64
 
       - name: Performance smoke
         run: dotnet run --project tests/WinTask.Performance -c Release --no-build -- --rows 1000 --iterations 10 --out artifacts/perf/ci.json
 
       - name: Upload validation artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
-          name: phase0-artifacts
+          name: ci-artifacts
           path: |
             artifacts/aot-smoke/WinTask.AotSmoke.exe
             artifacts/perf/ci.json
+            artifacts/publish/win-x64/WinTask.exe
           if-no-files-found: error
+          retention-days: 7

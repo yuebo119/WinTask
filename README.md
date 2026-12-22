@@ -1,5 +1,7 @@
 # WinTask
 
+[![CI](https://github.com/yuebo119/WinTask/actions/workflows/ci.yml/badge.svg)](https://github.com/yuebo119/WinTask/actions/workflows/ci.yml)
+
 **高性能、低延迟、低内存的 Windows 任务管理器替代品**  
 C# 15 / .NET 11 NativeAOT · AwAUI + Shadcn · 单文件 `WinTask.exe` · MIT
 
@@ -86,4 +88,4 @@ powershell -ExecutionPolicy Bypass -File scripts/release.ps1 -Publish -NsisPath 
 
 WinTask is a high-performance, low-latency Windows Task Manager replacement built with **C# 15 / .NET 11 NativeAOT + AwAUI (Shadcn)**. It targets Windows 10 22H2 x64 (19045) and Windows 11 23H2+, runs as a single `WinTask.exe` with standard privileges by default, uses per-action UAC elevation, no service or driver, offline by default, zero telemetry, and is MIT licensed.
 
-**Status:** 0.1.0 release candidate (2026-12-22): core features, 105 tests, NativeAOT single-file build, cold/warm start and UI-tick gates, admin end-to-end (UAC Helper / IFEO / ETW), UIA and native tray hover card, and NSIS install/uninstall smoke are complete locally. Per ADR-0014, the idle working-set gate (measured ~96 MB), 72 h soak and VM testing are skipped for 0.1.0. Public release awaits EV code signing and production update URL/public-key injection. See [docs/README.md](docs/README.md) for the full document index (Chinese).
+**Status:** 0.1.0 release candidate (2026-12-22): core features, 107 tests, NativeAOT single-file build, cold/warm start and UI-tick gates, admin end-to-end (UAC Helper / IFEO / ETW), UIA and native tray hover card, and NSIS install/uninstall smoke are complete locally. Per ADR-0014, the idle working-set gate (measured ~96 MB), 72 h soak and VM testing are skipped for 0.1.0. Public release awaits EV code signing and production update URL/public-key injection. See [docs/README.md](docs/README.md) for the full document index (Chinese).
