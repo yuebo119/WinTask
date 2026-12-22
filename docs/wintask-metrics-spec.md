@@ -4,7 +4,7 @@
 
 | 项目 | 内容 |
 |---|---|
-| 文档版本 | v1.1（2026-12-20，实现就绪审计对齐版） |
+| 文档版本 | v1.2（2026-12-22，0.2.0 对齐：0.5 s 采样、进程内存 MB 1 位小数/千位分隔、应用视图分区折叠与内存求和、内存优先级 1–5 与高级操作指标） |
 | 产品 | WinTask（开发期统一名称；对外公开品牌待商业化前再评估） |
 | 适用范围 | 0.1.0 全部指标；0.2.0/0.3.0 新增指标在本文件追加章节 |
 | 关联文档 | `docs/wintask-architecture-design.md`、`docs/wintask-ui-ux-spec.md`、`docs/wintask-task-list.md`、`docs/wintask-test-performance-plan.md` |

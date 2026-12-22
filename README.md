@@ -19,9 +19,9 @@
   <p><strong>简体中文</strong> · <a href="README.en.md">English</a></p>
 </div>
 
-WinTask 是一个用 C# 写的 Windows 任务管理器替代品。它只有一个 `WinTask.exe`，大约 17 MB，不用安装、不需要管理员权限，默认不联网，也不采集任何使用数据。
+WinTask 是一个用 C# 写的 Windows 任务管理器替代品。它只有一个 `WinTask.exe`，大约 20 MB，不用安装、不需要管理员权限，默认不联网，也不采集任何使用数据。
 
-> **当前状态：0.2.0 功能已实现（仓库开发版）；最新 GitHub Release 仍为 0.1.0。** 服务、启动项、连接、文件占用、完整列管理、窗口操作与高级进程操作已在主分支完成并通过本地验证；0.1.0 正式版未做 EV 代码签名，Windows 可能提示未知发布者；关于页支持手动检查 GitHub Releases 并校验更新。
+> **当前状态：0.2.0 已实现并通过本地发布前验证（仓库开发版，发布说明已准备，等待授权发布）；最新 GitHub Release 仍为 0.1.0。** 服务、启动项、连接、文件占用、完整列管理、窗口操作与高级进程操作已在主分支完成；0.2.0 与 0.1.0 均未做 EV 代码签名，Windows 可能提示未知发布者；关于页支持手动检查 GitHub Releases 并校验更新。
 
 ## 界面
 
@@ -68,7 +68,7 @@ WinTask 是一个用 C# 写的 Windows 任务管理器替代品。它只有一�
 - **直接运行**：下载 `WinTask.exe`（NativeAOT 单文件），双击即可使用；无需安装，也不需要管理员权限。
 - **校验**：对比 `SHA256SUMS.txt` 中 `WinTask.exe` 的 SHA-256；许可与第三方组件声明内嵌在应用“关于”页中。
 
-系统要求：Windows 10 22H2 x64（19045）或更高版本，也支持 Windows 11 23H2+。0.1.0 正式版未做 EV 代码签名，Windows 可能提示“未知发布者”。
+系统要求：Windows 10 22H2 x64（19045）或更高版本，也支持 Windows 11 23H2+。0.1.0 与 0.2.0 均未做 EV 代码签名，Windows 可能提示“未知发布者”。
 
 <details>
 <summary><strong>从源码构建（给开发者）</strong></summary>
@@ -86,15 +86,15 @@ dotnet publish src/WinTask.Desktop -c Release -r win-x64 -p:PublishAot=true -o a
 
 ## 质量与验证
 
-WinTask 不靠“感觉”判断快不快、准不准。每次发布前会运行 109 项自动化测试、29 张逐像素比对的界面截图，并检查 NativeAOT 单文件构建、依赖漏洞和隐藏密钥。
+WinTask 不靠“感觉”判断快不快、准不准。每次发布前会运行 144 项自动化测试、42 张逐像素比对的界面截图，并检查 NativeAOT 单文件构建、依赖漏洞和隐藏密钥。
 
-实际用起来也很轻：单文件约 17 MB，冷启动约 0.12 秒，热启动约 0.08 秒，打开上千行进程表排序也只要约 1 毫秒。关于页的“检查更新”仅在你手动点击时访问 GitHub Releases，先比对版本，再下载 `WinTask.exe` 并核对 `SHA256SUMS.txt` 与代码签名（如有）；未签名构建需要确认后才会安装，失败保留当前版本。按项目当前决定，0.1.0 暂不包含 72 小时稳定性测试和虚拟机安装测试；完整数据与未验证项见 [0.1.0 验证记录](docs/wintask-0.1.0-verification.md)。
+实际用起来也很轻：单文件约 20 MB，冷启动约 0.12 秒（0.1.0 实测），热启动约 0.10 秒（0.2.0 实测），打开上千行进程表排序也只要约 1 毫秒。关于页的“检查更新”仅在你手动点击时访问 GitHub Releases，先比对版本，再下载 `WinTask.exe` 并核对 `SHA256SUMS.txt` 与代码签名（如有）；未签名构建需要确认后才会安装，失败保留当前版本。0.2.0 已完成 144 项自动化测试、42 张黄金截图与 6.4 秒 soak 冒烟；完整 72 小时稳定性测试尚未执行，虚拟机矩阵按 ADR-0014 不做；完整数据与未验证项见 [0.2.0 验证记录](docs/wintask-0.2.0-verification.md)。
 
 ## 更多文档
 
 - [文档索引](docs/README.md)
 - [架构设计](docs/wintask-architecture-design.md) · [UI/UX 规范](docs/wintask-ui-ux-spec.md)
-- [0.1.0 验证记录](docs/wintask-0.1.0-verification.md) · [发布说明](docs/release-notes-0.1.0.md) · [更新日志](CHANGELOG.md)
+- [0.2.0 验证记录](docs/wintask-0.2.0-verification.md) · [0.2.0 发布说明](docs/release-notes-0.2.0.md) · [0.1.0 验证记录](docs/wintask-0.1.0-verification.md) · [更新日志](CHANGELOG.md)
 - [品牌资产](assets/branding/README.md) · [交互原型](prototype/README.md) · [架构决策记录](docs/adr/README.md)
 
 ## 社区与反馈

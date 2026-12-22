@@ -102,8 +102,16 @@
 - **真实窗口字体/图标清晰度与 D3D11 滚动条**：ClearType 子像素渲染、24/40 px 图标清晰度与暗色滚动条已通过离屏黄金截图/像素测试覆盖软件渲染路径；真实 D3D11 窗口与系统 DPI 下的目视效果建议在目标机人工复验。
 - **真实鼠标悬停/双击与窗口圆角手感**：图表悬停、表头悬停、标签/标题栏提示和列宽竖线已通过 Headless 事件/像素测试与黄金截图验证；标题栏单击/双击纯逻辑已有 Engine 边界测试，本机 Win10 真实窗口启动观察到外圆角；真实桌面 D3D11 下的悬停提示延迟/手感、双击最大化和 150%/200% DPI 圆角清晰度建议人工复验。
 
+### 2.9 发布前复验（2026-12-22）
+
+- 基于提交 `df90330` 重新运行：`dotnet build WinTask.slnx -c Release --no-restore` 0 警告 / 0 错误；`dotnet format WinTask.slnx --verify-no-changes --no-restore` 通过；`dotnet test --solution WinTask.slnx -c Release --no-build --no-restore` **144/144 通过**；`dotnet list package --vulnerable --include-transitive` 未发现已知漏洞。
+- 黄金截图 `--check` **42/42 逐像素一致**；`--check-english` 通过；性能探针（1000 行、30 次）排序 P95 **1.23 ms**、平滑滚动 P95 **2.26 ms**、远距跳转 P95 **10.96 ms**、实例化 24/25 行。
+- `scripts/release.ps1 -Publish` 成功生成 `artifacts/release/WinTask.exe`（**20,579,328 字节**，`--version` 输出 `WinTask 0.2.0`，`FileVersion=0.2.0.0`）、`SHA256SUMS.txt` 与 SBOM（**36 组件**）；产物未签名（与 0.1.0 相同）。
+- 启动探针（发布产物，1 次预热 + 5 次正式）：热启动 P95 **106.4 ms**（≤150）、UI tick P95 **≤3.43 ms**（≤4）、工作集 99.5–102.9 MB；清缓存冷启动需管理员权限，本次未复测（沿用 0.1.0 实测 118.06/125.86 ms）。
+- 发布说明 `docs/release-notes-0.2.0.md` 已准备；完整 72 h soak、推送、tag 与 GitHub Release 发布仍未执行，等待单独授权。
+
 ## 3. 版本与交付
 
-- 版本号：`0.2.0`（`AppRuntime.Version`、CLI `--version`、发布/SBOM 脚本默认值、第三方声明标题）；Release 发布与推送未执行。
-- 依赖：AwAUI 0.3.3 → 0.3.6；无新增运行时包；SBOM 34 组件。
+- 版本号：`0.2.0`（`AppRuntime.Version`、CLI `--version`、发布/SBOM 脚本默认值、第三方声明标题）；发布说明 `docs/release-notes-0.2.0.md` 已准备；Release 发布与推送未执行（等待单独授权）。
+- 依赖：AwAUI 0.3.3 → 0.3.6；无新增运行时包；SBOM 36 组件。
 - 文档同步：`wintask-task-list.md`、`wintask-metrics-spec.md`、`wintask-ui-ux-spec.md`、`wintask-context-menu-spec.md`、`wintask-layout-and-drag-spec.md`、`wintask-test-performance-plan.md`、`CHANGELOG.md`、`README.md`/`README.en.md`、`docs/screenshots/README.md`、ADR-0022/0023；收尾任务 0.2-052–0.2-063。

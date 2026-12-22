@@ -231,7 +231,7 @@ flowchart LR
 - **分层**：`Domain → Engine → Windows/Storage → UI → Desktop`；UI 不直接 P/Invoke、不引用 `Microsoft.Win32`。
 - **单向数据流**：全量快照为骨架 + ETW 事件增量 + 元数据按需；UI 只读快照，命令异步经过策略/权限管线。
 - **高性能数据路径**：列式 SoA 结构数组 + 池化不可变快照租约；专用采样线程，前台 1 s / 后台 5 s；有界队列丢旧；每源健康与降级状态。
-- **渲染**：AwAUI 0.3.3 + Shadcn + Tailwind v4 + Lucide；DOM 表头 + 原生滚动 + `DrawingSurface` 自绘表体；SVG 面积图/迷你图。
+- **渲染**：AwAUI 0.3.6 + Shadcn + Tailwind v4 + Lucide；DOM 表头 + 原生滚动 + `DrawingSurface` 自绘表体；SVG 面积图/迷你图。
 - **AOT 优先**：C# 15 / .NET 11 NativeAOT 单文件；禁止运行期反射、`dynamic`、`Type.GetType`、EF Core、Newtonsoft、WMI/System.Management；使用 `System.Text.Json` 源生成、`LibraryImport`、`GeneratedComInterface`。
 - **单 exe 多子模式**：`WinTask.exe` 同时承载 GUI、`--elevated-helper`、`--launcher`、`--cli` 与 `--updater`。
 

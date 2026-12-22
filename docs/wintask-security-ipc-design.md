@@ -4,7 +4,7 @@
 
 | 项目 | 内容 |
 |---|---|
-| 文档版本 | v1.1（2026-12-20，实现就绪审计对齐版） |
+| 文档版本 | v1.2（2026-12-22，更新流程改为 GitHub Releases 检查 + `SHA256SUMS.txt`/资产摘要/SHA-256/Authenticode 策略 + 临时更新器替换与 `.old` 回滚，ADR-0020） |
 | 产品 | WinTask（开发期统一名称；对外公开品牌待商业化前再评估） |
 | 适用范围 | 0.1.0 实现级威胁模型与设计；0.2.0/0.3.0 权限边界与接口安全预留；0.4+ 占位 |
 | 关联文档 | `docs/wintask-architecture-design.md`、`docs/wintask-task-list.md`、`docs/wintask-metrics-spec.md`、`docs/wintask-ui-ux-spec.md`、`docs/wintask-context-menu-spec.md`、`docs/wintask-layout-and-drag-spec.md`、`docs/wintask-test-performance-plan.md` |
