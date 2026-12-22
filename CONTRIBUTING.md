@@ -44,7 +44,13 @@ dotnet publish src/WinTask.Desktop -c Release -r win-x64 -p:PublishAot=true
 
 4. PR 必须通过 CI 门禁：格式、分析器、单测、Headless/黄金截图、AOT 分析、依赖审计；性能门禁在自托管物理基准机执行。
 5. 提交信息用简体中文，说明真实改动与目的；不提交无关文件。
-6. 不要提交 `docs/wintask-ultimate-analysis.md`（本地调研文档，已在 `.gitignore`）。
+6. 不要提交 `docs/wintask-ultimate-analysis.md`（本地调研文档，已在 `.gitignore`）；原型截图 `prototype/screenshots/` 仅本地保留。
+
+## GitHub 工作流
+
+- `.github/workflows/ci.yml`：push/PR 到 `main` 运行，唯一 required check 为 `build-test`（gitleaks、locked restore、构建、格式、测试、英文扫描、依赖漏洞审计、AOT 冒烟、桌面 AOT 发布、性能冒烟）。
+- `.github/workflows/release.yml`：推送 `vX.Y.Z` tag 或手动指定已有 tag 触发；复用 CI 全量验证后进入 `production` 环境审批，构建 NSIS/便携包/SBOM/SHA-256 并创建 GitHub Release。发布前需保证 `AppRuntime.Version`、`CHANGELOG.md` 版本段与 `docs/release-notes-X.Y.Z.md` 一致。
+- 可选发布配置：`production` 环境 secrets `WINTASK_SIGNING_CERT_BASE64` / `WINTASK_SIGNING_CERT_PASSWORD`（代码签名 PFX）、`WINTASK_UPDATE_CHANNEL_CONFIG_JSON`（更新清单配置），以及仓库 variable `WINTASK_TIMESTAMP_SERVER`；未配置时产物不签名且不注入更新通道。
 
 ## 文档与决策
 

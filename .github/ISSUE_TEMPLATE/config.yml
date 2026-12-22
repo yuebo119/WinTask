@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 安全漏洞（私下报告）
+    url: https://github.com/yuebo119/WinTask/security/advisories/new
+    about: 请勿在公开 issue 中报告安全问题，按 SECURITY.md 私下提交。
+  - name: 文档与构建说明
+    url: https://github.com/yuebo119/WinTask#readme
+    about: 先阅读 README 与 docs/README.md 了解版本范围、构建与测试方式。
