@@ -762,7 +762,7 @@ public sealed class ProcessTableHeadlessTests
     }
 
     [Test]
-    public async Task TrayIconRenderer_draws_cpu_gauge_with_distinct_levels()
+    public async Task TrayIconRenderer_renders_wpulse_icon_with_distinct_cpu_dots()
     {
         byte[] low = TrayIconRenderer.RenderPixels(32, 15, dark: false);
         byte[] mid = TrayIconRenderer.RenderPixels(32, 65, dark: false);
@@ -777,15 +777,59 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(low[3]).IsEqualTo((byte)0);
 
         int visible = 0;
-        for (int i = 3; i < low.Length; i += 4)
+        int white = 0;
+        int blue = 0;
+        for (int i = 0; i < low.Length; i += 4)
         {
-            if (low[i] > 0)
+            if (low[i + 3] > 0)
             {
                 visible++;
+            }
+
+            if (low[i + 3] == 255 && low[i] > 220 && low[i + 1] > 220 && low[i + 2] > 220)
+            {
+                white++;
+            }
+
+            if (low[i + 3] == 255 && low[i + 2] > 160 && low[i] is > 20 and < 100)
+            {
+                blue++;
             }
         }
 
         await Assert.That(visible).IsGreaterThan(100);
+        await Assert.That(white).IsGreaterThan(10);
+        await Assert.That(blue).IsGreaterThan(100);
+
+        // W-Pulse 活性点位于右上角；负载分档只改变该点颜色，图标主体保持一致。
+        int dot = ((8 * 32) + 24) * 4;
+        await Assert.That((low[dot], low[dot + 1], low[dot + 2])).IsEqualTo(((byte)52, (byte)211, (byte)153));
+        await Assert.That((mid[dot], mid[dot + 1], mid[dot + 2])).IsEqualTo(((byte)245, (byte)158, (byte)11));
+        await Assert.That((high[dot], high[dot + 1], high[dot + 2])).IsEqualTo(((byte)239, (byte)68, (byte)68));
+
+        // 除右上角活性点区域外，低/中/高档应共享同一 W-Pulse 底图。
+        int bodyDiffs = 0;
+        for (int y = 0; y < 32; y++)
+        {
+            for (int x = 0; x < 32; x++)
+            {
+                if (x is >= 21 and <= 27 && y is >= 5 and <= 11)
+                {
+                    continue;
+                }
+
+                int i = ((y * 32) + x) * 4;
+                if (low[i] != mid[i] || low[i] != high[i]
+                    || low[i + 1] != mid[i + 1] || low[i + 1] != high[i + 1]
+                    || low[i + 2] != mid[i + 2] || low[i + 2] != high[i + 2]
+                    || low[i + 3] != mid[i + 3] || low[i + 3] != high[i + 3])
+                {
+                    bodyDiffs++;
+                }
+            }
+        }
+
+        await Assert.That(bodyDiffs).IsEqualTo(0);
     }
 
     [Test]

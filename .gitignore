@@ -78,8 +78,7 @@ logs/
 secrets.json
 appsettings.*.local.json
 
-# 品牌图标按需生成产物（仓库只保留构建/打包/文档必需资源）
-assets/branding/wintask-icon-preview.png
+# 品牌图标旧版额外生成尺寸（本地保留；仓库跟踪原始底稿与必需资源）
 assets/branding/wintask-icon-16.png
 assets/branding/wintask-icon-20.png
 assets/branding/wintask-icon-24.png
@@ -87,7 +86,6 @@ assets/branding/wintask-icon-32.png
 assets/branding/wintask-icon-48.png
 assets/branding/wintask-icon-64.png
 assets/branding/wintask-icon-512.png
-assets/branding/wintask-icon-1024.png
 assets/branding/wintask-tray-light-16.png
 assets/branding/wintask-tray-light-20.png
 assets/branding/wintask-tray-light-24.png

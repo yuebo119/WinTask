@@ -111,7 +111,7 @@ index.html?classic=1
   - 刷新、权限（标准权限、管理员重启、IFEO 默认关闭说明、UAC Helper 管道说明）、语言。
   - **关于**：版本与更新、**复制诊断信息（已脱敏）**、开源地址（占位）、许可证（MIT，可查看）、第三方组件声明（AwAUI/Shadcn/Tailwind/Lucide/SQLite）、日志说明、首次启动引导（分步卡片）。
 - **快捷键面板 / 新任务 / 确认对话框 / Toast / 复制**：完整可用。
-- **品牌图标（v5）**：原创 W-Pulse 图标系统，位于 [`assets/branding/`](../assets/branding/README.md)。标题栏、关于页与 favicon 使用圆角渐变底 + 白色 W 波形 + 绿色活性点主稿；同时生成 16–1024 px PNG、多尺寸 `wintask.ico` 与托盘单色（light/dark）资源。生成脚本可复现（`python assets/branding/generate_icons.py`）。
+- **品牌图标（v5）**：原创 W-Pulse 图标系统，位于 [`assets/branding/`](../assets/branding/README.md)。标题栏、关于页与 favicon 使用圆角渐变底 + 白色 W 波形 + 绿色活性点主稿；同时生成 1024/256/128 PNG、多尺寸 `wintask.ico`、与主稿一致的托盘 PNG 与预览板；应用、安装器与托盘共用同一 W-Pulse 标识。生成脚本可复现（`python assets/branding/generate_icons.py`）。
 - **无障碍基础**：`role=grid/row/columnheader/gridcell`、`aria-selected`、`aria-sort`、`aria-modal`、`aria-checked`、`aria-label`、`:focus-visible`、对话框 `inert` 背景、`prefers-reduced-motion`。
 
 ## 与正式实现的差异（有意为之）

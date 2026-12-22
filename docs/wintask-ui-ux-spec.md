@@ -408,7 +408,7 @@
 |---|---|---|
 | 壳层 | AwAUI `WindowOptions`（`WindowDecorations.None` 无边框自绘标题栏；Win11 Mica / Win10 纯色回退，ADR-0015/0017）+ 本地 `ShellStyles` token / 命令/对话框/Sheet/菜单 | 只用公共 API；不修改 AwAUI 源码；经典菜单栏为可选开关；标题栏拖动/双击与透明边缘缩放层由应用处理 |
 | 进程表 | 自研 `ProcessTable`（DOM 表头 + 原生滚动 + `DrawingSurface` 自绘表体 + 64 槽语义镜像，ADR-0010） | 固定行高；仅绘制可见行约 20–30；不每行重型组件；列宽/列顺序/拖拽状态由视图逻辑管理 |
-| 品牌图标 | `assets/branding/wintask.ico` + 16–1024 PNG + 托盘单色 SVG/PNG | 嵌入 exe/窗口/任务栏/托盘/安装器/关于页；不替换 Lucide 图标语义 |
+| 品牌图标 | `assets/branding/wintask-icon.svg` / `-1024` / `-256` / `-128` PNG、`wintask.ico` 与统一 `wintask-tray-32.png` | 应用、窗口、任务栏、托盘、安装器与关于页共用同一 W-Pulse 标识；托盘实时 CPU 仅改变活性点颜色；不替换 Lucide 图标语义 |
 | 文本/数字 | `Text.BindFormatted<T>` + tabular-nums | 高频数值不重建字符串/不触发 Build |
 | 热图/迷你图 | `DrawingSurface` 局部 `InvalidatePaint(Rect)` | 分块缓存；不每帧 `ClipPath`/`PushLayer` |
 | 性能大图 | `AwAUI.Charts.StreamingLineChart` + `RingBufferSeries` | 60 s 窗口；不可见/最小化停止动画 |

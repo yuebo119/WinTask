@@ -209,8 +209,7 @@ public sealed class WinTaskApp : Application
     private WindowsTrayIcon? _tray;
     private GlobalHotKeyRegistration? _hotkey;
     private Bitmap? _icon;
-    private Bitmap? _trayLight;
-    private Bitmap? _trayDark;
+    private Bitmap? _trayIcon;
     private Bitmap? _trayDynamicIcon;
     private Timer? _trayTimer;
     private int _trayIconCpu = -1;
@@ -548,8 +547,7 @@ public sealed class WinTaskApp : Application
             return;
         }
 
-        _trayLight ??= LoadBitmap("WinTask.Desktop.tray-light.png");
-        _trayDark ??= LoadBitmap("WinTask.Desktop.tray-dark.png");
+        _trayIcon ??= LoadBitmap("WinTask.Desktop.tray.png");
         TrayMenuEntry[] menu = settings.Components.TrayContextMenu ? BuildTrayMenu(window, bootstrap) : [];
         if (_tray is not null)
         {
@@ -623,7 +621,7 @@ public sealed class WinTaskApp : Application
             iconChanged = forceIcon || _trayDynamicIcon is not null;
         }
 
-        Bitmap? staticIcon = dark ? _trayDark : _trayLight;
+        Bitmap? staticIcon = _trayIcon;
         void Apply()
         {
             WindowsTrayIcon? tray = _tray;
@@ -862,10 +860,8 @@ public sealed class WinTaskApp : Application
             _tray?.Dispose();
             _tray = null;
             DisposeTrayDynamicIcon();
-            _trayLight?.Dispose();
-            _trayLight = null;
-            _trayDark?.Dispose();
-            _trayDark = null;
+            _trayIcon?.Dispose();
+            _trayIcon = null;
             _icon?.Dispose();
             _icon = null;
         }

@@ -619,7 +619,7 @@ public static class Overlays
             case "components":
                 AddSettingsTitle(nodes, "组件", "托盘、阈值与 0.2.0+ 监控预览；不安装常驻服务或驱动。");
                 nodes.Add(SwitchRow("托盘图标", "在系统托盘显示 WinTask 图标", settings.Components.TrayIconEnabled, on => model.UpdateSettings(s => s.Components.TrayIconEnabled = on)));
-                nodes.Add(SwitchRow("托盘实时 CPU（提示与图标）", "悬停提示与托盘图标显示实时 CPU 占用（图标每秒刷新）", settings.Components.TrayShowCpu, on => model.UpdateSettings(s => s.Components.TrayShowCpu = on)));
+                nodes.Add(SwitchRow("托盘实时 CPU（提示与图标状态）", "悬停提示显示实时 CPU 占用；托盘图标保持 W-Pulse 标识，活性点颜色随负载变化（每秒刷新）", settings.Components.TrayShowCpu, on => model.UpdateSettings(s => s.Components.TrayShowCpu = on)));
                 nodes.Add(SwitchRow("托盘提示显示摘要", "在悬停提示中追加内存占用与进程数量摘要", settings.Components.TrayHoverCard, on => model.UpdateSettings(s => s.Components.TrayHoverCard = on)));
                 nodes.Add(SwitchRow("托盘右键菜单", "右键托盘图标显示快捷操作菜单", settings.Components.TrayContextMenu, on => model.UpdateSettings(s => s.Components.TrayContextMenu = on)));
                 nodes.Add(SwitchRow("关闭到托盘", "关闭按钮隐藏到托盘而不是退出（与“启动与后台 → 关闭窗口行为”同步）", settings.Startup.CloseBehavior == CloseBehavior.MinimizeToTray, on => model.UpdateSettings(s => s.Startup.CloseBehavior = on ? CloseBehavior.MinimizeToTray : CloseBehavior.Exit)));

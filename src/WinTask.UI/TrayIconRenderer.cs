@@ -5,23 +5,26 @@ using AwAUI.Graphics;
 namespace WinTask.UI;
 
 /// <summary>
-/// Renders the live CPU tray icon (ring gauge + integer percentage) into a 32-bit RGBA bitmap.
+/// Renders the live W-Pulse tray icon (same artwork as the application icon). The activity dot
+/// reflects CPU load; the blue tile keeps the mark legible and aligned on light and dark taskbars.
 /// Uses straight alpha RGBA; the Win32 tray adapter converts it to an HICON.
 /// </summary>
 public static class TrayIconRenderer
 {
-    private static readonly int[][] s_digits =
+    private const int SampleGrid = 4;
+    private const int SampleCount = SampleGrid * SampleGrid;
+    private const double HalfIcon = 512d;
+    private const double HalfBody = 448d;
+    private const double CornerRadius = 224d;
+    private const double WaveHalfWidth = 46d;
+
+    private static readonly (double X, double Y)[] s_wave =
     [
-        [0b111, 0b101, 0b101, 0b101, 0b111],
-        [0b010, 0b110, 0b010, 0b010, 0b111],
-        [0b111, 0b001, 0b111, 0b100, 0b111],
-        [0b111, 0b001, 0b111, 0b001, 0b111],
-        [0b101, 0b101, 0b111, 0b001, 0b001],
-        [0b111, 0b100, 0b111, 0b001, 0b111],
-        [0b111, 0b100, 0b111, 0b101, 0b111],
-        [0b111, 0b001, 0b010, 0b010, 0b010],
-        [0b111, 0b101, 0b111, 0b101, 0b111],
-        [0b111, 0b101, 0b111, 0b001, 0b111],
+        (236d, 362d),
+        (392d, 672d),
+        (512d, 452d),
+        (632d, 672d),
+        (788d, 362d),
     ];
 
     public static Bitmap Render(int size, double? cpuPercent, bool dark)
@@ -34,159 +37,134 @@ public static class TrayIconRenderer
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(size, 16);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(size, 64);
+        _ = dark; // The self-contained blue tile works on both light and dark taskbars.
 
         var pixels = new byte[size * size * 4];
         double cpu = Math.Clamp(cpuPercent ?? 0d, 0d, 100d);
-        bool hasValue = cpuPercent is not null;
-        double progress = hasValue ? cpu / 100d : 0d;
+        (byte R, byte G, byte B) dot = DotColor(cpuPercent is null ? double.NaN : cpu);
+        double scale = 1024d / size;
 
-        double center = size / 2d;
-        double outer = size * 0.47;
-        double thickness = Math.Max(2.0, size * 0.08);
-        double inner = outer - thickness;
-
-        byte progressR = 113, progressG = 113, progressB = 122;
-        if (hasValue)
-        {
-            if (cpu < 50d)
-            {
-                progressR = 34;
-                progressG = 197;
-                progressB = 94;
-            }
-            else if (cpu < 80d)
-            {
-                progressR = 245;
-                progressG = 158;
-                progressB = 11;
-            }
-            else
-            {
-                progressR = 239;
-                progressG = 68;
-                progressB = 68;
-            }
-        }
-
-        double trackAlpha = dark ? 0.34 : 0.26;
         for (int y = 0; y < size; y++)
         {
             for (int x = 0; x < size; x++)
             {
-                double dx = x + 0.5 - center;
-                double dy = y + 0.5 - center;
-                double distance = Math.Sqrt(dx * dx + dy * dy);
-                double coverage = Math.Clamp(Math.Min(outer - distance, distance - inner) + 0.5, 0d, 1d);
-                if (coverage <= 0d)
+                double sumR = 0d;
+                double sumG = 0d;
+                double sumB = 0d;
+                int covered = 0;
+
+                for (int sy = 0; sy < SampleGrid; sy++)
+                {
+                    double my = (y + ((sy + 0.5) / SampleGrid)) * scale;
+                    for (int sx = 0; sx < SampleGrid; sx++)
+                    {
+                        double mx = (x + ((sx + 0.5) / SampleGrid)) * scale;
+                        if (!InsideRoundedSquare(mx, my))
+                        {
+                            continue;
+                        }
+
+                        (byte R, byte G, byte B) sample = BackgroundColor(my);
+                        if (NearWave(mx, my))
+                        {
+                            sample = (255, 255, 255);
+                        }
+                        else if (InsideActivityDot(mx, my))
+                        {
+                            sample = dot;
+                        }
+
+                        sumR += sample.R;
+                        sumG += sample.G;
+                        sumB += sample.B;
+                        covered++;
+                    }
+                }
+
+                if (covered == 0)
                 {
                     continue;
                 }
 
-                double angle = Math.Atan2(dx, -dy);
-                if (angle < 0d)
-                {
-                    angle += Math.PI * 2d;
-                }
-
-                bool filled = hasValue && progress > 0d && angle / (Math.PI * 2d) <= progress;
                 int offset = (y * size + x) * 4;
-                if (filled)
-                {
-                    pixels[offset] = progressR;
-                    pixels[offset + 1] = progressG;
-                    pixels[offset + 2] = progressB;
-                    pixels[offset + 3] = (byte)Math.Round(coverage * 255d);
-                }
-                else if (dark)
-                {
-                    pixels[offset] = 244;
-                    pixels[offset + 1] = 244;
-                    pixels[offset + 2] = 245;
-                    pixels[offset + 3] = (byte)Math.Round(coverage * trackAlpha * 255d);
-                }
-                else
-                {
-                    pixels[offset] = 24;
-                    pixels[offset + 1] = 24;
-                    pixels[offset + 2] = 27;
-                    pixels[offset + 3] = (byte)Math.Round(coverage * trackAlpha * 255d);
-                }
+                pixels[offset] = (byte)Math.Round(sumR / covered);
+                pixels[offset + 1] = (byte)Math.Round(sumG / covered);
+                pixels[offset + 2] = (byte)Math.Round(sumB / covered);
+                pixels[offset + 3] = (byte)Math.Round(covered * 255d / SampleCount);
             }
-        }
-
-        if (hasValue)
-        {
-            DrawNumber(pixels, size, (int)Math.Round(cpu, MidpointRounding.AwayFromZero), inner, dark);
         }
 
         return pixels;
     }
 
-    private static void DrawNumber(byte[] pixels, int size, int value, double innerRadius, bool dark)
+    private static (byte R, byte G, byte B) DotColor(double cpu)
     {
-        string text = Math.Clamp(value, 0, 100).ToString(System.Globalization.CultureInfo.InvariantCulture);
-        int count = text.Length;
-        int scale = 2;
-        while (scale > 1)
+        if (double.IsNaN(cpu) || cpu < 50d)
         {
-            int width = count * 3 * scale + (count - 1) * scale;
-            if (width <= innerRadius * 2d * 0.92)
-            {
-                break;
-            }
-
-            scale--;
+            return (52, 211, 153); // #34D399
         }
 
-        int cell = 3 * scale;
-        int gap = scale;
-        int totalWidth = count * cell + (count - 1) * gap;
-        int totalHeight = 5 * scale;
-        int startX = (size - totalWidth) / 2;
-        int startY = (size - totalHeight) / 2;
-        byte textR = dark ? (byte)244 : (byte)24;
-        byte textG = dark ? (byte)244 : (byte)24;
-        byte textB = dark ? (byte)245 : (byte)27;
-
-        for (int i = 0; i < count; i++)
+        if (cpu < 80d)
         {
-            int[] glyph = s_digits[text[i] - '0'];
-            int originX = startX + i * (cell + gap);
-            for (int row = 0; row < 5; row++)
+            return (245, 158, 11); // #F59E0B
+        }
+
+        return (239, 68, 68); // #EF4444
+    }
+
+    private static (byte R, byte G, byte B) BackgroundColor(double y)
+    {
+        double t = Math.Clamp((y - 64d) / 896d, 0d, 1d);
+        return (
+            (byte)Math.Round(59d + (37d - 59d) * t),
+            (byte)Math.Round(142d + (99d - 142d) * t),
+            (byte)Math.Round(245d + (235d - 245d) * t));
+    }
+
+    private static bool InsideRoundedSquare(double x, double y)
+    {
+        double ax = Math.Abs(x - HalfIcon);
+        double ay = Math.Abs(y - HalfIcon);
+        if (ax > HalfBody || ay > HalfBody)
+        {
+            return false;
+        }
+
+        double dx = Math.Max(ax - (HalfBody - CornerRadius), 0d);
+        double dy = Math.Max(ay - (HalfBody - CornerRadius), 0d);
+        return (dx * dx) + (dy * dy) <= CornerRadius * CornerRadius;
+    }
+
+    private static bool InsideActivityDot(double x, double y)
+    {
+        double dx = x - 792d;
+        double dy = y - 258d;
+        return (dx * dx) + (dy * dy) <= 42d * 42d;
+    }
+
+    private static bool NearWave(double x, double y)
+    {
+        const double limit = WaveHalfWidth * WaveHalfWidth;
+        for (int i = 1; i < s_wave.Length; i++)
+        {
+            (double ax, double ay) = s_wave[i - 1];
+            (double bx, double by) = s_wave[i];
+            double vx = bx - ax;
+            double vy = by - ay;
+            double wx = x - ax;
+            double wy = y - ay;
+            double lengthSquared = (vx * vx) + (vy * vy);
+            double t = Math.Clamp(((wx * vx) + (wy * vy)) / lengthSquared, 0d, 1d);
+            double cx = ax + (vx * t);
+            double cy = ay + (vy * t);
+            double dx = x - cx;
+            double dy = y - cy;
+            if ((dx * dx) + (dy * dy) <= limit)
             {
-                int bits = glyph[row];
-                for (int col = 0; col < 3; col++)
-                {
-                    if (((bits >> (2 - col)) & 1) == 0)
-                    {
-                        continue;
-                    }
-
-                    for (int sy = 0; sy < scale; sy++)
-                    {
-                        int py = startY + row * scale + sy;
-                        if (py < 0 || py >= size)
-                        {
-                            continue;
-                        }
-
-                        for (int sx = 0; sx < scale; sx++)
-                        {
-                            int px = originX + col * scale + sx;
-                            if (px < 0 || px >= size)
-                            {
-                                continue;
-                            }
-
-                            int offset = (py * size + px) * 4;
-                            pixels[offset] = textR;
-                            pixels[offset + 1] = textG;
-                            pixels[offset + 2] = textB;
-                            pixels[offset + 3] = 255;
-                        }
-                    }
-                }
+                return true;
             }
         }
+
+        return false;
     }
 }
