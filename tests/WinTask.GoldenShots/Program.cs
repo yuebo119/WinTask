@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using AwAUI;
 using AwAUI.Graphics;
 using AwAUI.Imaging;
+using AwAUI.Platform;
 using AwAUI.Render;
 using AwAUI.Text;
 using AwAUI.UI;
@@ -90,6 +91,10 @@ internal static class Program
         perfModel.SetCpuChartMode(CpuChartMode.Overall);
         perfModel.SelectResource(1);
         perfHost.Capture(Path.Combine(outDir, "performance-memory-1240x800.png"));
+        perfHost.HoverClass("wt-chart-overlay", 0.72, 0.55);
+        perfHost.Capture(Path.Combine(outDir, "performance-memory-hover-1240x800.png"));
+        perfHost.MoveAway();
+        perfHost.RunStable();
         perfModel.SelectResource(2);
         perfHost.Capture(Path.Combine(outDir, "performance-disk-1240x800.png"));
         perfModel.SelectResource(3);
@@ -765,6 +770,74 @@ internal static class Program
             {
                 _root.RunFrame();
             }
+        }
+
+        public void HoverClass(string className, double fx, double fy)
+        {
+            Element? target = FindClass(RootElement, className);
+            if (target is null)
+            {
+                return;
+            }
+
+            Rect rect = target.GetBoundingClientRect();
+            if (rect.Width <= 0 || rect.Height <= 0)
+            {
+                return;
+            }
+
+            var raw = new RawPointerEvent(
+                RawPointerEventType.Move,
+                PointerType.Mouse,
+                1,
+                new Point((float)(rect.Left + rect.Width * fx), (float)(rect.Top + rect.Height * fy)),
+                PointerButtons.None,
+                PointerButtons.None,
+                KeyModifiers.None,
+                TimeSpan.Zero,
+                1f,
+                0f,
+                0f,
+                false);
+            _root.Input.DispatchPointer(in raw);
+            RunStable();
+        }
+
+        public void MoveAway()
+        {
+            var raw = new RawPointerEvent(
+                RawPointerEventType.Move,
+                PointerType.Mouse,
+                1,
+                new Point(-10f, -10f),
+                PointerButtons.None,
+                PointerButtons.None,
+                KeyModifiers.None,
+                TimeSpan.Zero,
+                1f,
+                0f,
+                0f,
+                false);
+            _root.Input.DispatchPointer(in raw);
+        }
+
+        private static Element? FindClass(Element root, string className)
+        {
+            if (root.HasClass(className))
+            {
+                return root;
+            }
+
+            for (int i = 0; i < root.Children.Count; i++)
+            {
+                Element? found = FindClass(root.Children[i], className);
+                if (found is not null)
+                {
+                    return found;
+                }
+            }
+
+            return null;
         }
 
         public void Capture(string path)

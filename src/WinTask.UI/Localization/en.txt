@@ -1122,3 +1122,16 @@ CPU 集 {a} || CPU set {0}
 {a} 个服务 · {b} 运行中 · 已选 {c} || {0} services · {1} running · {2} selected
 {a} 个启动项 · {b} 已启用 · {c} 已禁用 · 已选 {d} || {0} startup items · {1} enabled · {2} disabled · {3} selected
 监听 {a} · 已建立 {b} · UDP {c} · 已选 {d} || Listening {0} · Established {1} · UDP {2} · {3} selected
+{0} 秒前 || {0}s ago
+打开命令面板 (Ctrl+K) || Open command palette (Ctrl+K)
+进程 (Ctrl+1) || Processes (Ctrl+1)
+性能 (Ctrl+2) || Performance (Ctrl+2)
+服务 (Ctrl+3) || Services (Ctrl+3)
+启动 (Ctrl+4) || Start (Ctrl+4)
+连接 (Ctrl+5) || Connections (Ctrl+5)
+历史 (Ctrl+6) || History (Ctrl+6)
+进程 ID || Process ID
+总利用率 || Total utilization
+内核时间 || Kernel time
+系列 1 || Series 1
+系列 2 || Series 2

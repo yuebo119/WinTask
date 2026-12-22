@@ -1,0 +1,331 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using AwAUI;
+using AwAUI.Graphics;
+using AwAUI.Graphics.Text;
+using AwAUI.Text;
+using AwAUI.UI;
+using WinTask.Domain;
+
+namespace WinTask.UI;
+
+/// <summary>
+/// Interactive area chart: the SVG draws the series/grid, while a lightweight DrawingSurface
+/// overlay paints a vertical crosshair and actual values under the pointer (paint-only path).
+/// </summary>
+internal sealed class ChartAreaView : Component
+{
+    private static readonly ParagraphStyle s_tipStyle = new()
+    {
+        TextStyle = new TextStyle { FontSize = 11f, FontWeight = FontWeight.Normal, FontFamilies = TextEngineFactory.DefaultFontFamilies },
+        MaxLines = 1,
+        WhiteSpace = WhiteSpace.NoWrap,
+    };
+
+    private readonly Ref<Element> _overlayRef = new();
+    private readonly Action<DrawingSurfacePaintContext> _draw;
+    private readonly List<TipLine> _tipLines = [];
+    private int _hoverIndex = -1;
+    private int _layoutIndex = -1;
+    private float _tipWidth;
+    private float _tipHeight;
+
+    public ChartAreaView()
+    {
+        _draw = Draw;
+    }
+
+    public IReadOnlyList<double?> SeriesA { get; set; } = [];
+
+    public IReadOnlyList<double?>? SeriesB { get; set; }
+
+    public double Max { get; set; } = 1;
+
+    public string ColorA { get; set; } = "#3b82f6";
+
+    public string? ColorB { get; set; }
+
+    public int WindowSeconds { get; set; } = 60;
+
+    public bool Dark { get; set; }
+
+    public string? SeriesALabel { get; set; }
+
+    public string? SeriesBLabel { get; set; }
+
+    public Func<double?, string>? FormatA { get; set; }
+
+    public Func<double?, string>? FormatB { get; set; }
+
+    public float Width { get; set; } = 620;
+
+    public float Height { get; set; } = 180;
+
+    private int Count
+    {
+        get
+        {
+            int count = SeriesA.Count;
+            if (SeriesB is { Count: > 0 })
+            {
+                count = Math.Min(count, SeriesB.Count);
+            }
+
+            return count;
+        }
+    }
+
+    protected override Node Build()
+    {
+        return new Div
+        {
+            Class = "wt-chart-surface",
+            Children =
+            [
+                Charts.Area(SeriesA, SeriesB, Math.Max(1, Max), ColorA, ColorB, Width, Height),
+                new DrawingSurface
+                {
+                    Class = "wt-chart-overlay",
+                    Ref = _overlayRef,
+                    Draw = _draw,
+                    ClipToBounds = true,
+                    OnPointerMove = OnPointerMove,
+                    OnPointerLeave = OnPointerLeave,
+                },
+            ],
+        };
+    }
+
+    protected override bool PropsEqual(Component other)
+    {
+        if (other is not ChartAreaView chart)
+        {
+            return false;
+        }
+
+        return ReferenceEquals(SeriesA, chart.SeriesA)
+            && ReferenceEquals(SeriesB, chart.SeriesB)
+            && Max.Equals(chart.Max)
+            && ColorA == chart.ColorA
+            && ColorB == chart.ColorB
+            && WindowSeconds == chart.WindowSeconds
+            && Dark == chart.Dark
+            && SeriesALabel == chart.SeriesALabel
+            && SeriesBLabel == chart.SeriesBLabel
+            && ReferenceEquals(FormatA, chart.FormatA)
+            && ReferenceEquals(FormatB, chart.FormatB)
+            && Width.Equals(chart.Width)
+            && Height.Equals(chart.Height);
+    }
+
+    protected override void AdoptProps(Component other)
+    {
+        if (other is not ChartAreaView chart)
+        {
+            return;
+        }
+
+        SeriesA = chart.SeriesA;
+        SeriesB = chart.SeriesB;
+        Max = chart.Max;
+        ColorA = chart.ColorA;
+        ColorB = chart.ColorB;
+        WindowSeconds = chart.WindowSeconds;
+        Dark = chart.Dark;
+        SeriesALabel = chart.SeriesALabel;
+        SeriesBLabel = chart.SeriesBLabel;
+        FormatA = chart.FormatA;
+        FormatB = chart.FormatB;
+        Width = chart.Width;
+        Height = chart.Height;
+        _layoutIndex = -1;
+    }
+
+    private void OnPointerMove(PointerEvent e)
+    {
+        int count = Count;
+        if (count <= 0 || _overlayRef.Current is not { } overlay)
+        {
+            return;
+        }
+
+        Rect rect = overlay.GetBoundingClientRect();
+        if (rect.Width <= 0)
+        {
+            return;
+        }
+
+        double ratio = Math.Clamp((e.Position.X - rect.Left) / rect.Width, 0, 1);
+        int index = count <= 1 ? 0 : (int)Math.Round(ratio * (count - 1));
+        if (index == _hoverIndex)
+        {
+            return;
+        }
+
+        _hoverIndex = index;
+        InvalidateOverlay();
+    }
+
+    private void OnPointerLeave(PointerEvent e)
+    {
+        if (_hoverIndex < 0)
+        {
+            return;
+        }
+
+        _hoverIndex = -1;
+        InvalidateOverlay();
+    }
+
+    private void InvalidateOverlay()
+    {
+        if (_overlayRef.Current is DrawingSurfaceElement surface)
+        {
+            surface.InvalidatePaint();
+        }
+    }
+
+    private void Draw(DrawingSurfacePaintContext ctx)
+    {
+        int index = _hoverIndex;
+        int count = Count;
+        if (index < 0 || count <= 0)
+        {
+            return;
+        }
+
+        index = Math.Clamp(index, 0, count - 1);
+        Rect rect = ctx.ContentBox;
+        if (rect.Width <= 1f || rect.Height <= 1f)
+        {
+            return;
+        }
+
+        DrawingContext dc = ctx.DrawingContext;
+        double max = Math.Max(1, Max);
+        float plotTop = rect.Y + 2f;
+        float plotHeight = Math.Max(1f, rect.Height - 4f);
+        float x = rect.X + (count <= 1 ? 0f : rect.Width * index / (count - 1f));
+        Color lineColor = Dark ? Color.FromRgba(255, 255, 255, 72) : Color.FromRgba(15, 23, 42, 62);
+        dc.DrawLine(new Point(x, rect.Y), new Point(x, rect.Bottom), lineColor, new Stroke(1f));
+
+        EnsureTip(ctx, index, count);
+        for (int s = 0; s < _seriesCount; s++)
+        {
+            double? value = ValueAt(s, index);
+            if (value is null || double.IsNaN(value.Value) || double.IsInfinity(value.Value))
+            {
+                continue;
+            }
+
+            double clamped = Math.Clamp(value.Value / max, 0, 1);
+            float y = plotTop + plotHeight - (float)(clamped * plotHeight);
+            Color color = ParseColor(s == 0 ? ColorA : ColorB ?? "#f59e0b");
+            dc.FillCircle(new Point(x, y), 4.5f, color.WithAlpha(0.22f));
+            dc.FillCircle(new Point(x, y), 2.6f, color);
+        }
+
+        float tipX = x + 12f;
+        if (tipX + _tipWidth > rect.Right - 4f)
+        {
+            tipX = x - 12f - _tipWidth;
+        }
+
+        tipX = Math.Clamp(tipX, rect.X + 4f, Math.Max(rect.X + 4f, rect.Right - 4f - _tipWidth));
+        float tipY = rect.Y + 8f;
+        var box = new Rect(tipX, tipY, _tipWidth, _tipHeight);
+        Color tipBg = Dark ? Color.FromRgb(30, 35, 44) : Color.FromRgb(255, 255, 255);
+        Color tipBorder = Dark ? Color.FromRgb(59, 67, 82) : Color.FromRgb(216, 219, 226);
+        Color tipFg = Dark ? Color.FromRgb(243, 245, 249) : Color.FromRgb(21, 23, 28);
+        Color tipMuted = Dark ? Color.FromRgb(141, 150, 168) : Color.FromRgb(102, 109, 124);
+        dc.FillRoundRect(new RoundRect(box, 5f), tipBg);
+        dc.StrokeRoundRect(new RoundRect(box, 5f), tipBorder, new Stroke(1f));
+
+        float cursorY = tipY + 6f;
+        for (int i = 0; i < _tipLines.Count; i++)
+        {
+            TipLine line = _tipLines[i];
+            float textX = tipX + 8f;
+            if (line.DotColor is { } dotColor)
+            {
+                dc.FillCircle(new Point(textX + 3f, cursorY + line.Layout.Height * 0.5f), 3f, dotColor);
+                textX += 11f;
+            }
+
+            dc.PaintLayout(line.Layout, new Point(textX, cursorY), line.IsTime ? tipMuted : tipFg);
+            cursorY += line.Layout.Height + 2f;
+        }
+    }
+
+    private int _seriesCount;
+
+    private void EnsureTip(DrawingSurfacePaintContext ctx, int index, int count)
+    {
+        _seriesCount = SeriesB is { Count: > 0 } ? 2 : 1;
+        if (_layoutIndex == index && _tipLines.Count > 0)
+        {
+            return;
+        }
+
+        _layoutIndex = index;
+        _tipLines.Clear();
+        int secondsAgo = count <= 1 ? 0 : (int)Math.Round((count - 1 - index) * (double)WindowSeconds / (count - 1));
+        string timeText = secondsAgo <= 0
+            ? Loc.T("现在")
+            : Loc.T(secondsAgo.ToString(CultureInfo.InvariantCulture) + " 秒前");
+        _tipLines.Add(new TipLine(Layout(ctx, timeText), null, IsTime: true));
+
+        for (int s = 0; s < _seriesCount; s++)
+        {
+            double? value = ValueAt(s, index);
+            Func<double?, string>? format = s == 0 ? FormatA : FormatB;
+            string text = format?.Invoke(value) ?? MetricFormatter.NotAvailable;
+            if (_seriesCount > 1)
+            {
+                string label = Loc.T((s == 0 ? SeriesALabel : SeriesBLabel) ?? (s == 0 ? "系列 1" : "系列 2"));
+                text = label + "  " + text;
+            }
+
+            _tipLines.Add(new TipLine(Layout(ctx, text), ParseColor(s == 0 ? ColorA : ColorB ?? "#f59e0b"), IsTime: false));
+        }
+
+        float width = 0f;
+        float height = 0f;
+        for (int i = 0; i < _tipLines.Count; i++)
+        {
+            TipLine line = _tipLines[i];
+            width = Math.Max(width, line.Layout.Width + (line.DotColor is null ? 0f : 11f));
+            height += line.Layout.Height + (i == _tipLines.Count - 1 ? 0f : 2f);
+        }
+
+        _tipWidth = Math.Max(72f, width + 16f);
+        _tipHeight = height + 12f;
+    }
+
+    private TextLayout Layout(DrawingSurfacePaintContext ctx, string text) =>
+        ctx.TextEngine.CreateLayout(text, s_tipStyle, 512);
+
+    private double? ValueAt(int series, int index)
+    {
+        IReadOnlyList<double?> values = series == 0 ? SeriesA : SeriesB ?? [];
+        return index >= 0 && index < values.Count ? values[index] : null;
+    }
+
+    private static Color ParseColor(string value)
+    {
+        if (value.StartsWith('#') && value.Length >= 7)
+        {
+            if (byte.TryParse(value.AsSpan(1, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out byte r)
+                && byte.TryParse(value.AsSpan(3, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out byte g)
+                && byte.TryParse(value.AsSpan(5, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out byte b))
+            {
+                return Color.FromRgb(r, g, b);
+            }
+        }
+
+        return Color.FromRgb(59, 130, 246);
+    }
+
+    private readonly record struct TipLine(TextLayout Layout, Color? DotColor, bool IsTime);
+}

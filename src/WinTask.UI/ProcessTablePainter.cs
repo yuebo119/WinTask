@@ -542,7 +542,7 @@ internal sealed class ProcessTablePainter
             int colorIndex = WtIcons.AppColorIndex(row.Name, groupKey: viewRow.GroupKey);
             Color glyphBg = s_glyphColors[Math.Abs(colorIndex) % s_glyphColors.Length];
             var glyphRect = new Rect(x, iconY, iconSize, iconSize);
-            dc.FillRoundRect(new RoundRect(glyphRect, 6f), glyphBg);
+            dc.FillRoundRect(new RoundRect(glyphRect, 4f), glyphBg);
             string letter = WtIcons.FirstGlyph(row.Name);
             TextLayout glyph = Layout(engine, letter, StyleGlyph, iconSize);
             dc.PaintLayout(glyph, new Point(x + (iconSize - glyph.Width) * 0.5f, iconY + (iconSize - glyph.Height) * 0.5f), Color.White);
@@ -737,10 +737,10 @@ internal sealed class ProcessTablePainter
         TextLayout text = Layout(engine, Loc.T(display), StyleBadge, badgeMax);
         float pillWidth = Math.Min(width - 20f, text.Width + 14f);
         var pill = new Rect(left, centerY - 10f, Math.Max(12f, pillWidth), 20f);
-        dc.FillRoundRect(new RoundRect(pill, 6f), bg);
+        dc.FillRoundRect(new RoundRect(pill, 4f), bg);
         if (palette.HighContrast)
         {
-            dc.StrokeRoundRect(new RoundRect(pill, 6f), palette.Border, new Stroke(1.5f));
+            dc.StrokeRoundRect(new RoundRect(pill, 4f), palette.Border, new Stroke(1.5f));
         }
 
         dc.PaintLayout(text, new Point(left + 7f, centerY - text.Height * 0.5f), fg);

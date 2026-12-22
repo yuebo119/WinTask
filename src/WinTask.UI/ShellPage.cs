@@ -34,6 +34,14 @@ public sealed class ShellPage : Component
     private bool _subscribed;
     private bool _uiTickWarmed;
     private long _lastTitleClickTime;
+    private double _lastTitleClickX;
+    private double _lastTitleClickY;
+    private long _titlePointerId;
+    private double _titleDownX;
+    private double _titleDownY;
+    private bool _titlePointerDown;
+    private bool _titleDragStarted;
+    private Element? _titleDragTarget;
     private string _typeAheadBuffer = string.Empty;
     private long _typeAheadTimestamp;
     private int _typeAheadLastIndex = -1;
@@ -356,25 +364,13 @@ public sealed class ShellPage : Component
         var settingsButton = UiKit.IconButton(WtIcons.Settings, () => model.OpenSettings(), "设置", tooltip: "设置 (Ctrl+,)", size: 17);
         var menuButton = UiKit.IconButton(WtIcons.Ellipsis, model.ToggleAppMenu, "应用菜单", active: model.Ui.Peek().AppMenuOpen, tooltip: "应用菜单", size: 16);
 
-        var cmdTrigger = new Div
-        {
-            Class = "wt-cmd-trigger",
-            Role = Role.Button,
-            TabIndex = 0,
-            AriaLabel = "打开命令面板",
-            Children =
-            [
-                UiKit.Icon(WtIcons.Command, 16),
-                new Text("命令面板") { Class = "wt-cmd-placeholder" },
-                new Span("Ctrl K") { Class = "wt-kbd" },
-            ],
-        };
-        cmdTrigger.OnClick = e =>
-        {
-            e.StopPropagation();
-            model.OpenPalette();
-        };
-        cmdTrigger.Attributes["title"] = Loc.T("打开命令面板") + " (Ctrl+K)";
+        var cmdButton = UiKit.IconButton(
+            WtIcons.Command,
+            () => model.OpenPalette(),
+            "打开命令面板",
+            active: model.Ui.Peek().PaletteOpen,
+            tooltip: "打开命令面板 (Ctrl+K)",
+            size: 17);
 
         var titleLeft = new Div
         {
@@ -389,6 +385,9 @@ public sealed class ShellPage : Component
 
         var drag = new Div { Class = "wt-drag" };
         drag.OnPointerDown = OnTitleDragPointerDown;
+        drag.OnPointerMove = OnTitleDragPointerMove;
+        drag.OnPointerUp = OnTitleDragPointerUp;
+        drag.OnPointerCancel = OnTitleDragPointerCancel;
 
         Div minimize = WindowButton(WtIcons.Minimize, "最小化", "minimize", () => HostWindow?.Minimize(), close: false);
         Div maximize = WindowButton(
@@ -405,13 +404,13 @@ public sealed class ShellPage : Component
             Children =
             [
                 titleLeft,
-                cmdTrigger,
                 drag,
                 new Div
                 {
                     Class = "wt-title-right",
                     Children =
                     [
+                        cmdButton,
                         themeButton,
                         settingsButton,
                         menuButton,
@@ -435,8 +434,64 @@ public sealed class ShellPage : Component
 
         e.PreventDefault();
         e.StopPropagation();
+        _titlePointerId = e.PointerId;
+        _titleDownX = e.Position.X;
+        _titleDownY = e.Position.Y;
+        _titlePointerDown = true;
+        _titleDragStarted = false;
+        _titleDragTarget = e.CurrentTarget;
+        _titleDragTarget?.SetPointerCapture(e.PointerId);
+    }
+
+    private void OnTitleDragPointerMove(PointerEvent e)
+    {
+        if (!_titlePointerDown || e.PointerId != _titlePointerId || _titleDragStarted)
+        {
+            return;
+        }
+
+        double dx = e.Position.X - _titleDownX;
+        double dy = e.Position.Y - _titleDownY;
+        if (!TitleBarClickLogic.IsDragStart(dx, dy))
+        {
+            return;
+        }
+
+        e.PreventDefault();
+        _titleDragStarted = true;
+        _titlePointerDown = false;
+        _lastTitleClickTime = 0;
+        _titleDragTarget?.ReleasePointerCapture(e.PointerId);
+        HostWindow?.BeginDragMove();
+    }
+
+    private void OnTitleDragPointerUp(PointerEvent e)
+    {
+        if (!_titlePointerDown || e.PointerId != _titlePointerId)
+        {
+            return;
+        }
+
+        _titlePointerDown = false;
+        _titleDragTarget?.ReleasePointerCapture(e.PointerId);
+        if (_titleDragStarted)
+        {
+            _titleDragStarted = false;
+            return;
+        }
+
         long now = Environment.TickCount64;
-        if (now - _lastTitleClickTime <= 450)
+        double doubleClickMs = HostWindow?.PlatformSettings?.DoubleClickTime.TotalMilliseconds ?? 500;
+        double doubleClickDistance = HostWindow?.PlatformSettings?.DoubleClickDistance ?? 4;
+        if (TitleBarClickLogic.IsDoubleClick(
+            _lastTitleClickTime,
+            _lastTitleClickX,
+            _lastTitleClickY,
+            now,
+            e.Position.X,
+            e.Position.Y,
+            doubleClickMs,
+            doubleClickDistance))
         {
             _lastTitleClickTime = 0;
             HostWindow?.ToggleMaximize();
@@ -444,7 +499,20 @@ public sealed class ShellPage : Component
         }
 
         _lastTitleClickTime = now;
-        HostWindow?.BeginDragMove();
+        _lastTitleClickX = e.Position.X;
+        _lastTitleClickY = e.Position.Y;
+    }
+
+    private void OnTitleDragPointerCancel(PointerEvent e)
+    {
+        if (e.PointerId != _titlePointerId)
+        {
+            return;
+        }
+
+        _titlePointerDown = false;
+        _titleDragStarted = false;
+        _titleDragTarget?.ReleasePointerCapture(e.PointerId);
     }
 
     private static Div WindowButton(AwAUI.Svg.SvgDocument icon, string aria, string region, Action onClick, bool close)
@@ -455,7 +523,11 @@ public sealed class ShellPage : Component
             Role = Role.Button,
             TabIndex = 0,
             AriaLabel = aria,
-            Children = [UiKit.Icon(icon, 16)],
+            Children =
+            [
+                UiKit.Icon(icon, 16),
+                new Div { Class = "wt-tip wt-tip-end", Children = [new Text(aria)] },
+            ],
         };
         button.Attributes["data-window-region"] = region;
         button.Attributes["title"] = aria;
@@ -471,28 +543,35 @@ public sealed class ShellPage : Component
 
     private Node BuildTabs(AppModel model, UiState ui)
     {
-        (AppPage Page, string Label, string? Planned, AwAUI.Svg.SvgDocument Icon)[] tabs =
+        (AppPage Page, string Label, string? Planned, AwAUI.Svg.SvgDocument Icon, string Shortcut)[] tabs =
         [
-            (AppPage.Processes, "进程", null, WtIcons.Apps),
-            (AppPage.Performance, "性能", null, WtIcons.Cpu),
-            (AppPage.Services, "服务", null, WtIcons.Server),
-            (AppPage.Startup, "启动", null, WtIcons.Rocket),
-            (AppPage.Connections, "连接", null, WtIcons.Plug),
-            (AppPage.History, "历史", "0.3.0", WtIcons.History),
+            (AppPage.Processes, "进程", null, WtIcons.Apps, "Ctrl+1"),
+            (AppPage.Performance, "性能", null, WtIcons.Cpu, "Ctrl+2"),
+            (AppPage.Services, "服务", null, WtIcons.Server, "Ctrl+3"),
+            (AppPage.Startup, "启动", null, WtIcons.Rocket, "Ctrl+4"),
+            (AppPage.Connections, "连接", null, WtIcons.Plug, "Ctrl+5"),
+            (AppPage.History, "历史", "0.3.0", WtIcons.History, "Ctrl+6"),
         ];
 
         var bar = new Div { Class = "wt-tabs", Role = Role.TabList, AriaLabel = "页面" };
-        foreach ((AppPage page, string label, string? planned, AwAUI.Svg.SvgDocument icon) in tabs)
+        foreach ((AppPage page, string label, string? planned, AwAUI.Svg.SvgDocument icon, string shortcut) in tabs)
         {
             AppPage captured = page;
+            string tipText = label + " (" + shortcut + ")";
             var tab = new Div
             {
                 Class = "wt-tab" + (ui.Page == page ? " active" : string.Empty),
                 Role = Role.Tab,
                 TabIndex = 0,
                 AriaLabel = planned is null ? label : label + "（" + planned + " 开放）",
-                Children = [UiKit.Icon(icon, 16), new Text(label)],
+                Children =
+                [
+                    UiKit.Icon(icon, 16),
+                    new Text(label),
+                    new Div { Class = "wt-tip", Children = [new Text(tipText)] },
+                ],
             };
+            tab.Attributes["title"] = tipText;
             if (planned is not null)
             {
                 tab.Children.Add(new Span(planned) { Class = "wt-tab-badge" });

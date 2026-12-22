@@ -231,6 +231,11 @@ public sealed class ProcessTableHeadlessTests
     private static bool HasClass(Element element, string name) =>
         (element.GetAttribute("class") ?? string.Empty).Contains(name, StringComparison.Ordinal);
 
+    private static bool HasClassToken(Element element, string name) =>
+        (element.GetAttribute("class") ?? string.Empty)
+            .Split(' ', StringSplitOptions.RemoveEmptyEntries)
+            .Contains(name, StringComparer.Ordinal);
+
     private sealed class FakeUpdateCoordinator : IUpdateCoordinator
     {
         public UpdateCheckResult CheckResult { get; set; } = new(UpdateCheckState.UpToDate, "已是最新版本（当前 0.1.0）");
@@ -1057,6 +1062,31 @@ public sealed class ProcessTableHeadlessTests
         host.Root.Input.DispatchKey(in raw, text);
     }
 
+    private static byte[] RenderFrame(UiHost host, int width = 1240, int height = 800)
+    {
+        var backend = new SoftwareRenderBackend();
+        using RenderTarget target = backend.CreateOffscreenTarget(new PixelSize(width, height), 1f);
+        var options = new RenderOptions(Color.White, null, null, null, host.Pipeline.VisualSlots);
+        target.Render(host.Pipeline.Frame, in options);
+        byte[] pixels = new byte[width * height * 4];
+        target.ReadPixels(new PixelRect(0, 0, width, height), pixels, PixelFormat.Rgba8888);
+        return pixels;
+    }
+
+    private static int CountPixelDiffs(byte[] before, byte[] after)
+    {
+        int diff = 0;
+        for (int i = 0; i + 3 < before.Length; i += 4)
+        {
+            if (before[i] != after[i] || before[i + 1] != after[i + 1] || before[i + 2] != after[i + 2])
+            {
+                diff++;
+            }
+        }
+
+        return diff;
+    }
+
     private static void SendPointer(
         UiHost host,
         RawPointerEventType type,
@@ -1104,7 +1134,7 @@ public sealed class ProcessTableHeadlessTests
         double endY = second.Top + second.Height + 4f;
         SendPointer(host, RawPointerEventType.Down, x, startY, PointerButtons.Left, PointerButtons.Left);
         host.RunFrames(4);
-        SendPointer(host, RawPointerEventType.Move, x, startY + 12, PointerButtons.None, PointerButtons.Left);
+        SendPointer(host, RawPointerEventType.Move, x, startY + 4, PointerButtons.None, PointerButtons.Left);
         host.RunFrames(4);
         SendPointer(host, RawPointerEventType.Move, x, endY, PointerButtons.None, PointerButtons.Left);
         host.RunFrames(4);
@@ -1209,6 +1239,146 @@ public sealed class ProcessTableHeadlessTests
 
         await Assert.That(thumbMaxChannel).IsGreaterThan(50);
         await Assert.That(thumbMaxChannel).IsLessThan(180);
+    }
+
+    [Test]
+    public async Task Titlebar_uses_icon_command_trigger_and_tabs_show_shortcut_tooltips()
+    {
+        AppRuntime runtime = CreateRuntime();
+        await runtime.Sampler.SampleOnceAsync();
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames(20);
+
+        await Assert.That(host.FindAll(e => HasClass(e, "wt-cmd-trigger")).Count).IsEqualTo(0);
+        Element titleRight = await Assert.That(host.FindAll(e => HasClass(e, "wt-title-right"))).HasSingleItem();
+        List<Element> iconButtons = titleRight.Children.Where(e => HasClass(e, "wt-icon-btn")).ToList();
+        await Assert.That(iconButtons.Count).IsEqualTo(4);
+        Element command = iconButtons[0];
+        await Assert.That(command.GetAttribute("aria-label")).IsEqualTo("打开命令面板");
+        await Assert.That(command.Children.Any(e => HasClass(e, "wt-tip") && e.TextContent.Contains("Ctrl+K", StringComparison.Ordinal))).IsTrue();
+        await Assert.That(iconButtons[1].GetAttribute("aria-label")).IsEqualTo("切换浅色 / 深色主题");
+
+        Rect commandRect = command.GetBoundingClientRect();
+        SendPointer(host, RawPointerEventType.Move, commandRect.Left + commandRect.Width / 2, commandRect.Top + commandRect.Height / 2, PointerButtons.None, PointerButtons.None);
+        host.RunFrames(3);
+        Element commandTip = command.Children.First(e => HasClass(e, "wt-tip"));
+        await Assert.That(commandTip.ComputedStyle?.Display.ToString()).IsNotEqualTo("None");
+
+        List<Element> tabs = host.FindAll(e => HasClassToken(e, "wt-tab"));
+        string[] expected = ["进程 (Ctrl+1)", "性能 (Ctrl+2)", "服务 (Ctrl+3)", "启动 (Ctrl+4)", "连接 (Ctrl+5)", "历史 (Ctrl+6)"];
+        await Assert.That(tabs.Count).IsEqualTo(expected.Length);
+        for (int i = 0; i < tabs.Count; i++)
+        {
+            Element tip = await Assert.That(tabs[i].Children.Where(e => HasClassToken(e, "wt-tip"))).HasSingleItem();
+            await Assert.That(tip.TextContent).IsEqualTo(expected[i]);
+            await Assert.That(tabs[i].GetAttribute("title")).IsEqualTo(expected[i]);
+        }
+
+        Rect perfRect = tabs[1].GetBoundingClientRect();
+        SendPointer(host, RawPointerEventType.Move, perfRect.Left + perfRect.Width / 2, perfRect.Top + perfRect.Height / 2, PointerButtons.None, PointerButtons.None);
+        host.RunFrames(3);
+        Element perfTip = tabs[1].Children.First(e => HasClassToken(e, "wt-tip"));
+        await Assert.That(perfTip.ComputedStyle?.Display.ToString()).IsNotEqualTo("None");
+    }
+
+    [Test]
+    public async Task Process_header_hover_highlights_shows_tooltip_and_resize_draws_vertical_guide()
+    {
+        AppRuntime runtime = CreateRuntime();
+        await runtime.Sampler.SampleOnceAsync();
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames(20);
+        page.Model!.ToggleColumn(ProcessColumnKey.Pid);
+        host.RunFrames(20);
+
+        Element pidHeader = host.FindAll(e => HasClass(e, "wt-pt-head-cell")).First(e => e.TextContent.Contains("PID", StringComparison.Ordinal));
+        Rect headerRect = pidHeader.GetBoundingClientRect();
+        byte[] before = RenderFrame(host);
+        SendPointer(host, RawPointerEventType.Move, headerRect.Left + 10, headerRect.Top + headerRect.Height / 2, PointerButtons.None, PointerButtons.None);
+        host.RunFrames(4);
+        byte[] after = RenderFrame(host);
+        await Assert.That(CountPixelDiffs(before, after)).IsGreaterThan(100);
+
+        Element tip = await Assert.That(host.FindAll(e => HasClass(e, "wt-head-tip") && e.TextContent == "进程 ID")).HasSingleItem();
+        await Assert.That(tip.GetStyleOverride("display")).IsEqualTo("block");
+
+        Element resizer = await Assert.That(pidHeader.Children.Where(e => HasClass(e, "wt-col-resizer"))).HasSingleItem();
+        Rect resizerRect = resizer.GetBoundingClientRect();
+        double startX = resizerRect.Left + resizerRect.Width / 2;
+        double y = resizerRect.Top + resizerRect.Height / 2;
+        SendPointer(host, RawPointerEventType.Down, startX, y, PointerButtons.Left, PointerButtons.Left);
+        host.RunFrames(2);
+        SendPointer(host, RawPointerEventType.Move, startX + 20, y, PointerButtons.None, PointerButtons.Left);
+        host.RunFrames(3);
+        Element guide = await Assert.That(host.FindAll(e => HasClass(e, "wt-col-resize-guide"))).HasSingleItem();
+        await Assert.That(guide.GetStyleOverride("display")).IsEqualTo("block");
+        string? left = guide.GetStyleOverride("left");
+        await Assert.That(left).IsNotNull();
+
+        SendPointer(host, RawPointerEventType.Up, startX + 20, y, PointerButtons.Left, PointerButtons.None);
+        host.RunFrames(3);
+        guide = await Assert.That(host.FindAll(e => HasClass(e, "wt-col-resize-guide"))).HasSingleItem();
+        await Assert.That(guide.GetStyleOverride("display")).IsNotEqualTo("block");
+    }
+
+    [Test]
+    public async Task Performance_chart_hover_renders_crosshair_and_value_tooltip()
+    {
+        AppRuntime runtime = CreateRuntime();
+        await runtime.Sampler.SampleOnceAsync();
+        var settings = ChineseSettings();
+        settings.Startup.DefaultPage = AppPage.Performance;
+        var page = new ShellPage { Runtime = runtime, Settings = settings, AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames(20);
+        page.Model!.SelectResource(1);
+        host.RunFrames(20);
+
+        Element overlay = await Assert.That(host.FindAll(e => HasClass(e, "wt-chart-overlay"))).HasSingleItem();
+        Rect rect = overlay.GetBoundingClientRect();
+        byte[] before = RenderFrame(host);
+        SendPointer(host, RawPointerEventType.Move, rect.Left + rect.Width * 0.5, rect.Top + rect.Height * 0.5, PointerButtons.None, PointerButtons.None);
+        host.RunFrames(4);
+        byte[] after = RenderFrame(host);
+        await Assert.That(CountPixelDiffs(before, after)).IsGreaterThan(200);
+    }
+
+    [Test]
+    public async Task Performance_sidebar_cards_are_compact_and_keep_fixed_text_width_when_resized()
+    {
+        AppRuntime runtime = CreateRuntime();
+        await runtime.Sampler.SampleOnceAsync();
+        var settings = ChineseSettings();
+        settings.Startup.DefaultPage = AppPage.Performance;
+        var page = new ShellPage { Runtime = runtime, Settings = settings, AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames(20);
+
+        Element sidebar = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-perf-side"))).HasSingleItem();
+        Element item = host.FindAll(e => HasClassToken(e, "wt-res-item")).First();
+        Element chart = item.Children.First(e => HasClassToken(e, "wt-res-chart"));
+        Element text = item.Children.First(e => HasClassToken(e, "wt-res-text"));
+        Rect chartRect = chart.GetBoundingClientRect();
+        await Assert.That(chartRect.Width).IsCloseTo(88f, 0.6f);
+        await Assert.That(chartRect.Height).IsCloseTo(50f, 0.6f);
+        await Assert.That(text.GetBoundingClientRect().Width).IsCloseTo(196f, 0.6f);
+        await Assert.That(item.GetBoundingClientRect().Height).IsLessThan(80f);
+
+        page.Model!.SetPerformanceSidebarWidth(PerformanceSettings.MinSidebarWidth);
+        host.RunFrames(20);
+        sidebar = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-perf-side"))).HasSingleItem();
+        item = host.FindAll(e => HasClassToken(e, "wt-res-item")).First();
+        text = item.Children.First(e => HasClassToken(e, "wt-res-text"));
+        Rect sidebarRect = sidebar.GetBoundingClientRect();
+        await Assert.That(sidebarRect.Width).IsCloseTo((float)PerformanceSettings.MinSidebarWidth, 1.5f);
+        await Assert.That(text.GetBoundingClientRect().Width).IsCloseTo(196f, 0.6f);
+        await Assert.That(item.GetBoundingClientRect().Right).IsGreaterThan(sidebarRect.Right);
     }
 
     [Test]

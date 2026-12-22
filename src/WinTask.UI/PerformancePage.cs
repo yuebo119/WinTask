@@ -61,6 +61,7 @@ public sealed class PerformancePage : Component
     private Element? _dragPerfRoot;
     private long _lastSidebarDownTime;
     private readonly List<Ref<Element>> _resourceItemRefs = [];
+    private readonly List<Rect> _resourceRects = [];
     private int _dragResourceIndex = -1;
     private long _dragResourcePointerId;
     private double _dragResourceStartY;
@@ -69,6 +70,7 @@ public sealed class PerformancePage : Component
     private bool _suppressResourceClick;
     private Ref<Element>? _dragResourceSourceRef;
     private Ref<Element>? _dragResourceHighlightRef;
+    private Element? _dragResourceCaptureTarget;
 
     public AppModel? Model { get; set; }
 
@@ -424,7 +426,9 @@ public sealed class PerformancePage : Component
                                 seriesB,
                                 resource.ChartMax,
                                 network ? "#3b82f6" : color,
-                                network ? "#f59e0b" : null),
+                                network ? "#f59e0b" : null,
+                                88,
+                                50),
                         ],
                     },
                     new Div
@@ -484,7 +488,17 @@ public sealed class PerformancePage : Component
         _suppressResourceClick = false;
         _dragResourceSourceRef = index >= 0 && index < _resourceItemRefs.Count ? _resourceItemRefs[index] : null;
         _dragResourceHighlightRef = null;
-        e.Target?.SetPointerCapture(e.PointerId);
+        _resourceRects.Clear();
+        for (int i = 0; i < _resourceItemRefs.Count; i++)
+        {
+            if (_resourceItemRefs[i].Current is { } element)
+            {
+                _resourceRects.Add(element.GetBoundingClientRect());
+            }
+        }
+
+        _dragResourceCaptureTarget = e.CurrentTarget;
+        _dragResourceCaptureTarget?.SetPointerCapture(e.PointerId);
     }
 
     private void OnResourcePointerMove(PointerEvent e, List<PerformanceResource> resources)
@@ -497,26 +511,32 @@ public sealed class PerformancePage : Component
         double delta = e.Position.Y - _dragResourceStartY;
         if (!_dragResourceActive)
         {
-            if (Math.Abs(delta) < 6)
+            if (Math.Abs(delta) < 3)
             {
                 return;
             }
 
             _dragResourceActive = true;
             _suppressResourceClick = true;
-            _dragResourceSourceRef?.Current?.SetStyleOverride("opacity", "0.45");
+            if (_dragResourceSourceRef?.Current is { } source)
+            {
+                source.SetStyleOverride("opacity", "0.94");
+                source.SetStyleOverride("background", "var(--wt-card)");
+                source.SetStyleOverride("box-shadow", "0 8px 20px rgba(0, 0, 0, 0.18)");
+                source.SetStyleOverride("z-index", "20");
+                source.SetStyleOverride("position", "relative");
+            }
         }
 
         e.PreventDefault();
+        _dragResourceSourceRef?.Current?.SetStyleOverride(
+            "transform",
+            string.Create(CultureInfo.InvariantCulture, $"translateY({delta:0.#}px)"));
         int insert = resources.Count;
-        for (int i = 0; i < resources.Count && i < _resourceItemRefs.Count; i++)
+        int count = Math.Min(resources.Count, _resourceRects.Count);
+        for (int i = 0; i < count; i++)
         {
-            if (_resourceItemRefs[i].Current is not { } element)
-            {
-                continue;
-            }
-
-            Rect rect = element.GetBoundingClientRect();
+            Rect rect = _resourceRects[i];
             if (e.Position.Y < rect.Top + rect.Height / 2)
             {
                 insert = i;
@@ -553,7 +573,8 @@ public sealed class PerformancePage : Component
             return;
         }
 
-        e.Target?.ReleasePointerCapture(e.PointerId);
+        _dragResourceCaptureTarget?.ReleasePointerCapture(e.PointerId);
+        _dragResourceCaptureTarget = null;
         int from = _dragResourceIndex;
         int insert = _dragResourceInsertIndex;
         bool active = _dragResourceActive;
@@ -580,8 +601,18 @@ public sealed class PerformancePage : Component
     private void ClearResourceDragVisuals()
     {
         ClearResourceHighlight();
-        _dragResourceSourceRef?.Current?.SetStyleOverride("opacity", null);
+        if (_dragResourceSourceRef?.Current is { } source)
+        {
+            source.SetStyleOverride("opacity", null);
+            source.SetStyleOverride("background", null);
+            source.SetStyleOverride("box-shadow", null);
+            source.SetStyleOverride("z-index", null);
+            source.SetStyleOverride("position", null);
+            source.SetStyleOverride("transform", null);
+        }
+
         _dragResourceSourceRef = null;
+        _resourceRects.Clear();
     }
 
     private static void CommitResourceMove(AppModel model, List<PerformanceResource> resources, int activeIndex, int from, int newIndex)
@@ -1074,6 +1105,7 @@ public sealed class PerformancePage : Component
     private static Node BuildChartCard(AppModel model, SnapshotView snapshot, UiState ui, PerformanceResource resource)
     {
         int window = Math.Clamp(model.Settings.Refresh.ChartWindowSeconds, 60, 300);
+        bool dark = ShellPage.ResolveDark(model, ui);
         string color = ResourceColor(resource.Kind);
         string? colorB = resource.Kind == PerformanceResourceKind.Network ? "#f59e0b" : null;
         string label = resource.Kind switch
@@ -1146,30 +1178,59 @@ public sealed class PerformancePage : Component
         }
         else if (resource.Kind == PerformanceResourceKind.Cpu && ui.CpuChartMode == CpuChartMode.Numa)
         {
-            children.Add(BuildNumaGrid(model, snapshot, window));
+            children.Add(BuildNumaGrid(model, snapshot, window, dark));
         }
         else if (resource.Kind == PerformanceResourceKind.Battery)
         {
             BatteryMetrics battery = MergeBattery(snapshot.System.Battery, model.Hardware.Peek().Battery);
             string[] axis = BuildAxisLabels(100, network: false);
-            children.Add(BuildChartPlot(resource.SeriesA, null, 100, "#22c55e", null, window, Loc.ChartAria(resource.Title, window), axis));
-            children.Add(BuildBatteryExtras(model, battery, window));
+            children.Add(BuildChartPlot(resource.SeriesA, null, 100, "#22c55e", null, window, Loc.ChartAria(resource.Title, window), axis,
+                dark, "剩余电量", FormatPercentValue, null, null));
+            children.Add(BuildBatteryExtras(model, battery, window, dark));
         }
         else
         {
             string[] axis = BuildAxisLabels(resource.ChartMax, resource.Kind == PerformanceResourceKind.Network);
+            bool showKernel = resource.Kind == PerformanceResourceKind.Cpu && ui.ShowKernelTime && ui.CpuChartMode == CpuChartMode.Overall;
             IReadOnlyList<double?>? seriesB = resource.Kind == PerformanceResourceKind.Network
                 ? resource.SeriesB
-                : resource.Kind == PerformanceResourceKind.Cpu && ui.ShowKernelTime && ui.CpuChartMode == CpuChartMode.Overall
+                : showKernel
                     ? Windowed(model.History.Kernel, window)
                     : null;
             string? colorSecond = resource.Kind == PerformanceResourceKind.Network
                 ? colorB
-                : resource.Kind == PerformanceResourceKind.Cpu && ui.ShowKernelTime && ui.CpuChartMode == CpuChartMode.Overall
+                : showKernel
                     ? "#f59e0b"
                     : null;
+            string? labelB = resource.Kind == PerformanceResourceKind.Network
+                ? "发送"
+                : showKernel
+                    ? "内核时间"
+                    : null;
+            double? totalMemoryBytes = snapshot.System.Memory.TotalBytes.HasValue ? snapshot.System.Memory.TotalBytes.Value : null;
+            Func<double?, string> formatA = resource.Kind switch
+            {
+                PerformanceResourceKind.Memory => FormatMemoryValue(totalMemoryBytes),
+                PerformanceResourceKind.Network => FormatNetworkValue,
+                _ => FormatPercentValue,
+            };
+            Func<double?, string>? formatB = resource.Kind == PerformanceResourceKind.Network
+                ? FormatNetworkValue
+                : showKernel
+                    ? FormatPercentValue
+                    : null;
+            string labelA = resource.Kind switch
+            {
+                PerformanceResourceKind.Cpu => "总利用率",
+                PerformanceResourceKind.Memory => "使用中",
+                PerformanceResourceKind.Disk => "活动时间",
+                PerformanceResourceKind.Network => "接收",
+                PerformanceResourceKind.Gpu => "利用率",
+                _ => resource.Title,
+            };
             children.Add(BuildChartPlot(resource.SeriesA, seriesB,
-                resource.ChartMax, color, colorSecond, window, Loc.ChartAria(resource.Title, window), axis));
+                resource.ChartMax, color, colorSecond, window, Loc.ChartAria(resource.Title, window), axis,
+                dark, labelA, formatA, labelB, formatB));
 
             switch (resource.Kind)
             {
@@ -1182,7 +1243,7 @@ public sealed class PerformancePage : Component
                 case PerformanceResourceKind.Disk:
                     if (resource.SourceIndex >= 0 && resource.SourceIndex < snapshot.System.Disks.Count)
                     {
-                        children.Add(BuildDiskExtras(model, snapshot.System.Disks[resource.SourceIndex], resource.SourceIndex, window));
+                        children.Add(BuildDiskExtras(model, snapshot.System.Disks[resource.SourceIndex], resource.SourceIndex, window, dark));
                     }
 
                     break;
@@ -1221,6 +1282,16 @@ public sealed class PerformancePage : Component
         return result;
     }
 
+    private static readonly Func<double?, string> FormatPercentValue = static value => MetricFormatter.FormatPercent(value);
+    private static readonly Func<double?, string> FormatNetworkValue = static value => MetricFormatter.FormatNetworkRate(value);
+    private static readonly Func<double?, string> FormatByteRateValue = static value => MetricFormatter.FormatBytesPerSecond(value);
+    private static readonly Func<double?, string> FormatWattsValue = static value => MetricFormatter.FormatWatts(value);
+
+    private static Func<double?, string> FormatMemoryValue(double? totalBytes) => value =>
+        value is { } percent && totalBytes is > 0
+            ? MetricFormatter.FormatBytes(totalBytes.Value * Math.Clamp(percent, 0, 100) / 100.0)
+            : MetricFormatter.NotAvailable;
+
     private static Node BuildChartPlot(
         IReadOnlyList<double?> seriesA,
         IReadOnlyList<double?>? seriesB,
@@ -1229,7 +1300,12 @@ public sealed class PerformancePage : Component
         string? colorB,
         int window,
         string ariaLabel,
-        string[] axisLabels)
+        string[] axisLabels,
+        bool dark,
+        string? seriesALabel,
+        Func<double?, string>? formatA,
+        string? seriesBLabel,
+        Func<double?, string>? formatB)
     {
         var yaxis = new Div { Class = "wt-chart-yaxis" };
         for (int i = 0; i < axisLabels.Length; i++)
@@ -1241,7 +1317,23 @@ public sealed class PerformancePage : Component
         {
             Class = "wt-chart-host",
             AriaLabel = ariaLabel,
-            Children = [Charts.Area(seriesA, seriesB, Math.Max(1, max), colorA, colorB, 620, 180)],
+            Children =
+            [
+                new ChartAreaView
+                {
+                    SeriesA = seriesA,
+                    SeriesB = seriesB,
+                    Max = Math.Max(1, max),
+                    ColorA = colorA,
+                    ColorB = colorB,
+                    WindowSeconds = window,
+                    Dark = dark,
+                    SeriesALabel = seriesALabel,
+                    SeriesBLabel = seriesBLabel,
+                    FormatA = formatA,
+                    FormatB = formatB,
+                },
+            ],
         };
         var plot = new Div
         {
@@ -1324,7 +1416,7 @@ public sealed class PerformancePage : Component
         return block;
     }
 
-    private static Node BuildNumaGrid(AppModel model, SnapshotView snapshot, int window)
+    private static Node BuildNumaGrid(AppModel model, SnapshotView snapshot, int window, bool dark)
     {
         IReadOnlyList<CpuNumaNodeSample> nodes = snapshot.System.Cpu.NumaNodes;
         if (nodes.Count == 0)
@@ -1353,7 +1445,25 @@ public sealed class PerformancePage : Component
                         ],
                     },
                     new Text("处理器利用率聚合 · " + window.ToString(CultureInfo.InvariantCulture) + " 秒窗口") { Class = "wt-numa-sub" },
-                    new Div { Class = "wt-numa-host", Children = [Charts.Area(series, null, 100, "#3b82f6", null, 320, 110)] },
+                    new Div
+                    {
+                        Class = "wt-numa-host",
+                        Children =
+                        [
+                            new ChartAreaView
+                            {
+                                SeriesA = series,
+                                Max = 100,
+                                ColorA = "#3b82f6",
+                                WindowSeconds = window,
+                                Dark = dark,
+                                SeriesALabel = "利用率",
+                                FormatA = FormatPercentValue,
+                                Width = 320,
+                                Height = 110,
+                            },
+                        ],
+                    },
                 ],
             });
         }
@@ -1433,7 +1543,7 @@ public sealed class PerformancePage : Component
         });
     }
 
-    private static Node BuildDiskExtras(AppModel model, DiskDeviceMetrics disk, int index, int window)
+    private static Node BuildDiskExtras(AppModel model, DiskDeviceMetrics disk, int index, int window, bool dark)
     {
         IReadOnlyList<double?> read = Windowed(model.History.DiskRead(index), window);
         IReadOnlyList<double?> write = Windowed(model.History.DiskWrite(index), window);
@@ -1464,7 +1574,29 @@ public sealed class PerformancePage : Component
                     Class = "wt-extra-head",
                     Children = [new Text("磁盘传输速率"), legend],
                 },
-                new Div { Class = "wt-subchart-host", Children = [Charts.Area(read, write, NiceMax(max), "#10b981", "#f59e0b", 620, 92)] },
+                new Div
+                {
+                    Class = "wt-subchart-host",
+                    Children =
+                    [
+                        new ChartAreaView
+                        {
+                            SeriesA = read,
+                            SeriesB = write,
+                            Max = NiceMax(max),
+                            ColorA = "#10b981",
+                            ColorB = "#f59e0b",
+                            WindowSeconds = window,
+                            Dark = dark,
+                            SeriesALabel = "读取",
+                            SeriesBLabel = "写入",
+                            FormatA = FormatByteRateValue,
+                            FormatB = FormatByteRateValue,
+                            Width = 620,
+                            Height = 92,
+                        },
+                    ],
+                },
             ],
         };
     }
@@ -1590,7 +1722,7 @@ public sealed class PerformancePage : Component
         return battery.IsCharging == true ? "充电中" : "使用中（放电）";
     }
 
-    private static Node BuildBatteryExtras(AppModel model, BatteryMetrics battery, int window)
+    private static Node BuildBatteryExtras(AppModel model, BatteryMetrics battery, int window, bool dark)
     {
         string remaining = battery.EstimatedRemainingMinutes.HasValue ? FormatMinutes(battery.EstimatedRemainingMinutes.Value) : MetricFormatter.NotAvailable;
         string powerText = battery.DischargePowerWatts.HasValue ? MetricFormatter.FormatWatts(battery.DischargePowerWatts.Value) : MetricFormatter.NotAvailable;
@@ -1626,7 +1758,25 @@ public sealed class PerformancePage : Component
                     Class = "wt-extra-head",
                     Children = [new Text("放电功率趋势（估算）"), LegendItem("#f59e0b", "当前", powerText)],
                 },
-                new Div { Class = "wt-subchart-host", Children = [Charts.Area(power, null, NiceMax(max), "#f59e0b", null, 620, 92)] },
+                new Div
+                {
+                    Class = "wt-subchart-host",
+                    Children =
+                    [
+                        new ChartAreaView
+                        {
+                            SeriesA = power,
+                            Max = NiceMax(max),
+                            ColorA = "#f59e0b",
+                            WindowSeconds = window,
+                            Dark = dark,
+                            SeriesALabel = "放电功率",
+                            FormatA = FormatWattsValue,
+                            Width = 620,
+                            Height = 92,
+                        },
+                    ],
+                },
             ],
         };
         return new Div { Class = "wt-battery-extras", Children = [tiles, powerBlock] };
