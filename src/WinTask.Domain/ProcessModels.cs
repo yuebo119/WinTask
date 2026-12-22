@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text.Json.Serialization;
 
 namespace WinTask.Domain;
 
@@ -58,6 +59,7 @@ public enum ProcessViewMode
     List = 2,
 }
 
+[JsonConverter(typeof(JsonStringEnumConverter<ProcessPriorityLevel>))]
 public enum ProcessPriorityLevel
 {
     Idle = 0,

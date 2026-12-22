@@ -26,6 +26,9 @@ public sealed class WindowsPlatformServices : IDisposable
         WindowService = new WindowsWindowService();
         AdvancedProcessService = new WindowsProcessAdvancedService();
         ProcessLifecycleSource = new EtwProcessLifecycleSource();
+        WaitChainProbe = new WindowsWaitChainProbe();
+        SignatureService = new WindowsSignatureService();
+        ProcessDiagnosticsService = new WindowsProcessDiagnosticsService();
     }
 
     public TimeProvider TimeProvider { get; }
@@ -65,6 +68,12 @@ public sealed class WindowsPlatformServices : IDisposable
     public WindowsProcessAdvancedService AdvancedProcessService { get; }
 
     public EtwProcessLifecycleSource ProcessLifecycleSource { get; }
+
+    public WindowsWaitChainProbe WaitChainProbe { get; }
+
+    public WindowsSignatureService SignatureService { get; }
+
+    public WindowsProcessDiagnosticsService ProcessDiagnosticsService { get; }
 
     public bool IsElevated => WindowsNative.IsProcessElevated();
 

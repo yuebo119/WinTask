@@ -438,7 +438,7 @@ public sealed class SqliteHistoryStore : IHistoryStore
             using SqliteConnection connection = OpenReadOnly();
             using SqliteCommand command = connection.CreateCommand();
             command.CommandText = """
-                SELECT pid, start_utc, end_utc, parent_pid, name, path, command_line, user_name, redacted
+                SELECT pid, start_utc, key_creation, end_utc, parent_pid, name, path, command_line, user_name, redacted
                 FROM process_lifecycle
                 WHERE start_utc <= @to AND (end_utc IS NULL OR end_utc >= @from)
                 ORDER BY start_utc DESC
@@ -451,16 +451,23 @@ public sealed class SqliteHistoryStore : IHistoryStore
             using SqliteDataReader reader = command.ExecuteReader();
             while (reader.Read())
             {
+                long startUnixMs = reader.GetInt64(1);
+                long keyCreation = reader.IsDBNull(2) ? 0 : reader.GetInt64(2);
+                if (keyCreation == 0)
+                {
+                    keyCreation = (startUnixMs + 11_644_473_600_000L) * 10_000L;
+                }
+
                 result.Add(new HistoryProcessLifecycle(
-                    new ProcessKey((uint)reader.GetInt64(0), reader.GetInt64(1)),
-                    reader.IsDBNull(4) ? string.Empty : reader.GetString(4),
-                    reader.GetInt64(1),
-                    reader.IsDBNull(2) ? null : reader.GetInt64(2),
-                    (uint)reader.GetInt64(3),
-                    reader.IsDBNull(5) ? null : reader.GetString(5),
+                    new ProcessKey((uint)reader.GetInt64(0), keyCreation),
+                    reader.IsDBNull(5) ? string.Empty : reader.GetString(5),
+                    startUnixMs,
+                    reader.IsDBNull(3) ? null : reader.GetInt64(3),
+                    (uint)reader.GetInt64(4),
                     reader.IsDBNull(6) ? null : reader.GetString(6),
                     reader.IsDBNull(7) ? null : reader.GetString(7),
-                    !reader.IsDBNull(8) && reader.GetInt32(8) != 0));
+                    reader.IsDBNull(8) ? null : reader.GetString(8),
+                    !reader.IsDBNull(9) && reader.GetInt32(9) != 0));
             }
 
             return ValueTask.FromResult(Result<IReadOnlyList<HistoryProcessLifecycle>>.Success(result));
@@ -708,7 +715,7 @@ public sealed class SqliteHistoryStore : IHistoryStore
                 int deleted = 0;
                 deleted += ExecuteNonQuery(connection, "DELETE FROM process_samples WHERE pid = @pid AND start_utc = @start;", ("@pid", key.Pid), ("@start", key.CreationTime100ns));
                 deleted += ExecuteNonQuery(connection, "DELETE FROM process_samples_minute WHERE pid = @pid AND start_utc = @start;", ("@pid", key.Pid), ("@start", key.CreationTime100ns));
-                deleted += ExecuteNonQuery(connection, "DELETE FROM process_lifecycle WHERE pid = @pid AND start_utc = @start;", ("@pid", key.Pid), ("@start", key.CreationTime100ns));
+                deleted += ExecuteNonQuery(connection, "DELETE FROM process_lifecycle WHERE pid = @pid AND key_creation = @start;", ("@pid", key.Pid), ("@start", key.CreationTime100ns));
                 deleted += ExecuteNonQuery(connection, "DELETE FROM events WHERE top_pid = @pid AND top_start_utc = @start;", ("@pid", key.Pid), ("@start", key.CreationTime100ns));
                 ExecuteNonQuery(connection, "COMMIT;");
                 return ValueTask.FromResult(Result<int>.Success(deleted));
@@ -1194,9 +1201,10 @@ public sealed class SqliteHistoryStore : IHistoryStore
 
         _cmdLifecycle = connection.CreateCommand();
         _cmdLifecycle.CommandText = """
-            INSERT INTO process_lifecycle(pid, start_utc, end_utc, parent_pid, name, path, command_line, user_name, redacted)
-            VALUES (@pid, @start, @end, @parent, @name, @path, @cmd, @user, @redacted)
+            INSERT INTO process_lifecycle(pid, start_utc, key_creation, end_utc, parent_pid, name, path, command_line, user_name, redacted)
+            VALUES (@pid, @start, @key_creation, @end, @parent, @name, @path, @cmd, @user, @redacted)
             ON CONFLICT(pid, start_utc) DO UPDATE SET
+                key_creation = CASE WHEN excluded.key_creation <> 0 THEN excluded.key_creation ELSE process_lifecycle.key_creation END,
                 end_utc = COALESCE(excluded.end_utc, process_lifecycle.end_utc),
                 parent_pid = CASE WHEN excluded.parent_pid <> 0 THEN excluded.parent_pid ELSE process_lifecycle.parent_pid END,
                 name = CASE WHEN excluded.name <> '' THEN excluded.name ELSE process_lifecycle.name END,
@@ -1207,6 +1215,7 @@ public sealed class SqliteHistoryStore : IHistoryStore
             """;
         AddParameter(_cmdLifecycle, "@pid", SqliteType.Integer, 0);
         AddParameter(_cmdLifecycle, "@start", SqliteType.Integer, 0);
+        AddParameter(_cmdLifecycle, "@key_creation", SqliteType.Integer, 0);
         AddParameter(_cmdLifecycle, "@end", SqliteType.Integer, DBNull.Value);
         AddParameter(_cmdLifecycle, "@parent", SqliteType.Integer, 0);
         AddParameter(_cmdLifecycle, "@name", SqliteType.Text, string.Empty);
@@ -1270,7 +1279,8 @@ public sealed class SqliteHistoryStore : IHistoryStore
     private static void BindLifecycle(SqliteCommand command, HistoryProcessLifecycle lifecycle)
     {
         command.Parameters["@pid"].Value = lifecycle.Key.Pid;
-        command.Parameters["@start"].Value = lifecycle.Key.CreationTime100ns;
+        command.Parameters["@start"].Value = lifecycle.StartUnixMs;
+        command.Parameters["@key_creation"].Value = lifecycle.Key.CreationTime100ns;
         command.Parameters["@end"].Value = DbValue(lifecycle.EndUnixMs);
         command.Parameters["@parent"].Value = lifecycle.ParentPid;
         command.Parameters["@name"].Value = lifecycle.Name ?? string.Empty;
@@ -1478,6 +1488,7 @@ public sealed class SqliteHistoryStore : IHistoryStore
             CREATE TABLE IF NOT EXISTS process_lifecycle(
                 pid INTEGER NOT NULL,
                 start_utc INTEGER NOT NULL,
+                key_creation INTEGER NOT NULL DEFAULT 0,
                 end_utc INTEGER,
                 parent_pid INTEGER NOT NULL DEFAULT 0,
                 name TEXT NOT NULL DEFAULT '',

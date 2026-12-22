@@ -283,7 +283,10 @@ public sealed class ProcessTableHeadlessTests
         IConnectionStore? connections = null,
         IFileOccupancyProbe? occupancy = null,
         IWindowService? windows = null,
-        IProcessAdvancedService? advanced = null)
+        IProcessAdvancedService? advanced = null,
+        IHistoryService? history = null,
+        IDiagnosisService? diagnosis = null,
+        IRuleService? rules = null)
     {
         var store = new SnapshotStore();
         var processSource = new SimpleProcessSource();
@@ -312,6 +315,9 @@ public sealed class ProcessTableHeadlessTests
             FileOccupancy = occupancy,
             Windows = windows,
             ProcessAdvanced = advanced,
+            History = history,
+            Diagnosis = diagnosis,
+            Rules = rules,
             SelfPid = 999_999,
             IsElevated = false,
         };
@@ -456,7 +462,7 @@ public sealed class ProcessTableHeadlessTests
         string about = host.Root.RootElement.TextContent;
         foreach (string expected in new[]
         {
-            "WinTask", "0.2.0", "正式版", "版本与更新", "未检查", "检查更新", "查看发行版",
+            "WinTask", "0.3.0-dev", "正式版", "版本与更新", "未检查", "检查更新", "查看发行版",
             "复制脱敏诊断信息", "退出 WinTask",
             "GitHub 仓库", "github.com/yuebo119/WinTask", "QQ 交流群", "861701503",
             "许可证与版权声明", "版权", "查看许可证", "第三方组件与许可", "查看许可声明",
@@ -511,7 +517,7 @@ public sealed class ProcessTableHeadlessTests
         model.UpdateSettings(s => s.Language.Preference = LanguagePreference.English);
         host.RunFrames();
         string englishAbout = host.Root.RootElement.TextContent;
-        await Assert.That(englishAbout).Contains("0.2.0Release").WithComparison(StringComparison.Ordinal);
+        await Assert.That(englishAbout).Contains("0.3.0-devRelease").WithComparison(StringComparison.Ordinal);
         await Assert.That(englishAbout).Contains("View license").WithComparison(StringComparison.Ordinal);
         await Assert.That(englishAbout).Contains("View third-party notices").WithComparison(StringComparison.Ordinal);
         await Assert.That(englishAbout).Contains("Version & updates").WithComparison(StringComparison.Ordinal);
@@ -2133,7 +2139,8 @@ public sealed class ProcessTableHeadlessTests
 
         string text = host.Root.RootElement.TextContent;
         await Assert.That(text).Contains("Browser").WithComparison(StringComparison.Ordinal);
-        await Assert.That(text).Contains("未评估").WithComparison(StringComparison.Ordinal);
+        await Assert.That(text).Contains("启动影响").WithComparison(StringComparison.Ordinal);
+        await Assert.That(text).DoesNotContain("未评估").WithComparison(StringComparison.Ordinal);
         await Assert.That(text).Contains("上次 BIOS 所用时间").WithComparison(StringComparison.Ordinal);
 
         model.RequestToggleStartup(store.Items[0]);
@@ -2331,5 +2338,336 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(platform.Name).IsEqualTo("Headless");
         await Assert.That(window).IsNotNull();
         await Assert.That(platform.Windows).HasSingleItem();
+    }
+
+    private sealed class FakeHistoryService : IHistoryService
+    {
+        public bool IsEnabled => true;
+
+        public IHistoryStore? Store => null;
+
+        public List<HistoryFramePoint> Frames { get; } = [];
+
+        public List<HistoryProcessAggregate> Processes { get; } = [];
+
+        public List<HistoryEvent> Events { get; } = [];
+
+        public List<HistoryWatchEntry> Watched { get; } = [];
+
+        public int FrameQueries { get; private set; }
+
+        public int ExportCalls { get; private set; }
+
+        public int ImportCalls { get; private set; }
+
+        public int DeleteAllCalls { get; private set; }
+
+        public ProcessKey? DeletedProcess { get; private set; }
+
+        public HistoryStatus Status { get; set; } = new(true, @"C:\fake\history.sqlite", 2048, 1_700_000_000_000, 1_700_000_100_000, 7, 2L * 1024 * 1024 * 1024, 2, 2, 1, 1, 0, null, false, true);
+
+        public IReadOnlyList<HistoryWatchEntry> WatchedProcesses => Watched;
+
+        public ValueTask<HistoryStatus> GetStatusAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult(Status);
+
+        public ValueTask<Result<IReadOnlyList<HistoryFramePoint>>> QueryFramesAsync(HistoryFrameQuery query, CancellationToken cancellationToken = default)
+        {
+            FrameQueries++;
+            return ValueTask.FromResult(Result<IReadOnlyList<HistoryFramePoint>>.Success(Frames));
+        }
+
+        public ValueTask<Result<IReadOnlyList<HistoryProcessAggregate>>> QueryProcessesAsync(HistoryProcessQuery query, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(Result<IReadOnlyList<HistoryProcessAggregate>>.Success(Processes));
+
+        public ValueTask<Result<IReadOnlyList<HistoryProcessSample>>> QueryProcessSamplesAsync(HistoryProcessSamplesQuery query, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(Result<IReadOnlyList<HistoryProcessSample>>.Success(
+            [
+                new HistoryProcessSample(query.FromUnixMs, query.Key, "demo.exe", 10, 1000, 0, 0, 0, null),
+                new HistoryProcessSample(query.ToUnixMs - 1000, query.Key, "demo.exe", 30, 1200, 0, 0, 0, null),
+            ]));
+
+        public ValueTask<Result<IReadOnlyList<HistoryProcessLifecycle>>> QueryLifecycleAsync(HistoryLifecycleQuery query, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(Result<IReadOnlyList<HistoryProcessLifecycle>>.Success(Array.Empty<HistoryProcessLifecycle>()));
+
+        public ValueTask<Result<IReadOnlyList<HistoryEvent>>> QueryEventsAsync(HistoryEventQuery query, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(Result<IReadOnlyList<HistoryEvent>>.Success(Events));
+
+        public IReadOnlyList<HistoryFramePoint> QueryHotFrames(long fromUnixMs, long toUnixMs) => Frames;
+
+        public IReadOnlyList<HistoryProcessAggregate> QueryHotProcesses(long fromUnixMs, long toUnixMs, int limit) => Processes;
+
+        public ValueTask<Result<bool>> WatchProcessAsync(ProcessKey key, string name, CancellationToken cancellationToken = default)
+        {
+            if (!Watched.Any(w => w.Key == key))
+            {
+                Watched.Add(new HistoryWatchEntry(key, name, 1_700_000_000_000));
+            }
+
+            return ValueTask.FromResult(Result<bool>.Success(true));
+        }
+
+        public ValueTask<bool> UnwatchProcessAsync(ProcessKey key, CancellationToken cancellationToken = default)
+        {
+            int removed = Watched.RemoveAll(w => w.Key == key);
+            return ValueTask.FromResult(removed > 0);
+        }
+
+        public ValueTask<Result<HistoryRetentionResult>> RunRetentionAsync(CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(Result<HistoryRetentionResult>.Success(new HistoryRetentionResult(0, 0, 0, 0, 0, 0, 1024, 1_700_000_000_000)));
+
+        public ValueTask<Result<HistoryDeleteResult>> DeleteAllAsync(CancellationToken cancellationToken = default)
+        {
+            DeleteAllCalls++;
+            return ValueTask.FromResult(Result<HistoryDeleteResult>.Success(new HistoryDeleteResult(2, 2, 1, 1)));
+        }
+
+        public ValueTask<Result<int>> DeleteProcessAsync(ProcessKey key, CancellationToken cancellationToken = default)
+        {
+            DeletedProcess = key;
+            return ValueTask.FromResult(Result<int>.Success(3));
+        }
+
+        public ValueTask<Result<HistoryExportResult>> ExportWtTraceAsync(HistoryExportRequest request, CancellationToken cancellationToken = default)
+        {
+            ExportCalls++;
+            return ValueTask.FromResult(Result<HistoryExportResult>.Success(new HistoryExportResult(true, request.OutputPath, 1024, "abc", null)));
+        }
+
+        public ValueTask<Result<HistoryImportResult>> ImportWtTraceAsync(HistoryImportRequest request, CancellationToken cancellationToken = default)
+        {
+            ImportCalls++;
+            return ValueTask.FromResult(Result<HistoryImportResult>.Success(new HistoryImportResult(true, @"C:\fake\imports\imported.db", 2, 3, 1, "1", null)));
+        }
+    }
+
+    private sealed class FakeDiagnosisService : IDiagnosisService
+    {
+        public ValueTask<DiagnosisReport> AnalyzeAsync(ProcessKey? focusProcess = null, CancellationToken cancellationToken = default)
+        {
+            var diagnosis = new Diagnosis(
+                "cpu.saturation",
+                "1.0",
+                "CPU 高负载",
+                "CPU 持续处于高负载（96.0%）",
+                DiagnosisSeverity.Warning,
+                0.85,
+                DiagnosisStatus.Available,
+                [
+                    new DiagnosisEvidence("总 CPU 利用率", "96.0%", DiagnosisEvidenceKind.Metric, Metric: HistoryMetricKind.Cpu),
+                    new DiagnosisEvidence("Top CPU 进程", "demo.exe · 75.0%", DiagnosisEvidenceKind.Process, new ProcessKey(1, 1), "demo.exe"),
+                ],
+                [new SuggestedAction("查看性能页", DiagnosisActionKind.OpenPerformance, RequiresConfirmation: false)]);
+            return ValueTask.FromResult(new DiagnosisReport([diagnosis], false, 1.2, 1_700_000_000_000));
+        }
+    }
+
+    private static FakeHistoryService PopulatedHistory()
+    {
+        var history = new FakeHistoryService();
+        long ts = 1_700_000_000_000;
+        history.Frames.Add(new HistoryFramePoint(ts, 20, 40, 8000, 16000, 10, 2, 0, 1000, 500, 15, 80));
+        history.Frames.Add(new HistoryFramePoint(ts + 60_000, 80, 55, 7000, 16000, 30, 8, 1, 2000, 1500, 45, 79));
+        history.Processes.Add(new HistoryProcessAggregate(new ProcessKey(321, 1000), "demo.exe", 25, 60, 4096, 8192, 100, 5_000_000, 12, 10, ts, ts + 60_000, 10, 40));
+        history.Events.Add(new HistoryEvent(ts + 60_000, HistoryEventKind.CpuHigh, HistoryEventSeverity.Warning, "CPU 持续偏高", "CPU 连续 5 秒高于 85%", 88, new ProcessKey(321, 1000), "demo.exe", 1));
+        return history;
+    }
+
+    [Test]
+    public async Task HistoryPage_renders_kpis_timeline_top_processes_compare_and_replay()
+    {
+        FakeHistoryService history = PopulatedHistory();
+        AppRuntime runtime = CreateRuntime(history: history);
+        await runtime.Sampler.SampleOnceAsync();
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        AppModel model = page.Model!;
+        model.SetPage(AppPage.History);
+        await model.LoadHistoryAsync();
+        host.RunFrames(20);
+
+        string text = host.Root.RootElement.TextContent;
+        await Assert.That(text).Contains("事件时间线").WithComparison(StringComparison.Ordinal);
+        await Assert.That(text).Contains("CPU 持续偏高").WithComparison(StringComparison.Ordinal);
+        await Assert.That(text).Contains("demo.exe").WithComparison(StringComparison.Ordinal);
+        await Assert.That(text).Contains("平均 CPU").WithComparison(StringComparison.Ordinal);
+        await Assert.That(text).DoesNotContain("历史页将在 0.3.0 开放").WithComparison(StringComparison.Ordinal);
+        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-kpi-card")).Count).IsEqualTo(5);
+
+        model.SetHistoryMetric(HistoryMetricKind.Memory);
+        host.RunFrames(10);
+        await Assert.That(host.Root.RootElement.TextContent).Contains("内存 · 平均").WithComparison(StringComparison.Ordinal);
+
+        int before = history.FrameQueries;
+        model.ToggleHistoryCompare();
+        for (int i = 0; i < 50 && history.FrameQueries < before + 2; i++)
+        {
+            await Task.Delay(10);
+        }
+
+        host.RunFrames(10);
+        await Assert.That(model.Ui.Peek().HistoryCompare).IsTrue();
+        await Assert.That(host.Root.RootElement.TextContent).Contains("对比：开").WithComparison(StringComparison.Ordinal);
+
+        await model.ReplayHistoryAsync(1_700_000_060_000);
+        host.RunFrames(20);
+        string replayText = host.Root.RootElement.TextContent;
+        await Assert.That(replayText).Contains("回放 · ").WithComparison(StringComparison.Ordinal);
+        await Assert.That(replayText).Contains("该时刻附近最忙进程").WithComparison(StringComparison.Ordinal);
+        model.CloseHistoryReplay();
+        host.RunFrames(10);
+        await Assert.That(model.Ui.Peek().HistoryReplayAtUnixMs).IsNull();
+    }
+
+    [Test]
+    public async Task HistoryPage_watch_export_import_and_delete_actions_use_confirmation()
+    {
+        FakeHistoryService history = PopulatedHistory();
+        AppRuntime runtime = CreateRuntime(history: history);
+        await runtime.Sampler.SampleOnceAsync();
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        AppModel model = page.Model!;
+        model.SetPage(AppPage.History);
+        await model.LoadHistoryAsync();
+        host.RunFrames(20);
+
+        var key = new ProcessKey(321, 1000);
+        await model.ToggleWatchProcessAsync(key, "demo.exe");
+        await Assert.That(history.Watched.Count).IsEqualTo(1);
+        await model.ToggleWatchProcessAsync(key, "demo.exe");
+        await Assert.That(history.Watched.Count).IsEqualTo(0);
+
+        await model.ExportHistoryAsync(0, 1);
+        await Assert.That(history.ExportCalls).IsEqualTo(1);
+
+        model.PickPathAsync = _ => Task.FromResult<string?>(@"C:\fake\export.wtrace");
+        await model.ImportHistoryAsync();
+        await Assert.That(history.ImportCalls).IsEqualTo(1);
+
+        model.RequestDeleteProcessHistory(key, "demo.exe");
+        await Assert.That(model.Ui.Peek().ActionConfirm).IsNotNull();
+        model.ConfirmActionPending();
+        for (int i = 0; i < 50 && history.DeletedProcess is null; i++)
+        {
+            await Task.Delay(10);
+        }
+
+        await Assert.That(history.DeletedProcess).IsEqualTo(key);
+
+        model.RequestClearHistory();
+        await Assert.That(model.Ui.Peek().ActionConfirm).IsNotNull();
+        model.ConfirmActionPending();
+        for (int i = 0; i < 50 && history.DeleteAllCalls == 0; i++)
+        {
+            await Task.Delay(10);
+        }
+
+        await Assert.That(history.DeleteAllCalls).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Diagnosis_strip_shows_cards_and_dismisses()
+    {
+        var diagnosis = new FakeDiagnosisService();
+        AppRuntime runtime = CreateRuntime(history: PopulatedHistory(), diagnosis: diagnosis);
+        await runtime.Sampler.SampleOnceAsync();
+        await runtime.Sampler.SampleOnceAsync();
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        AppModel model = page.Model!;
+        await model.LoadDiagnosisAsync(force: true);
+        host.RunFrames(20);
+        string text = host.Root.RootElement.TextContent;
+        await Assert.That(text).Contains("CPU 高负载").WithComparison(StringComparison.Ordinal);
+        await Assert.That(host.FindAll(e => HasClass(e, "wt-diag-card")).Count).IsGreaterThanOrEqualTo(1);
+
+        model.DismissDiagnosis("cpu.saturation");
+        host.RunFrames(10);
+        await Assert.That(host.Root.RootElement.TextContent).DoesNotContain("CPU 高负载").WithComparison(StringComparison.Ordinal);
+    }
+
+    [Test]
+    public async Task Settings_history_and_rules_categories_render_controls()
+    {
+        var rules = new FakeRuleService();
+        AppRuntime runtime = CreateRuntime(history: PopulatedHistory(), rules: rules);
+        await runtime.Sampler.SampleOnceAsync();
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        AppModel model = page.Model!;
+        await model.LoadHistoryAsync();
+        model.OpenSettings("history");
+        host.RunFrames(20);
+        string historyText = host.Root.RootElement.TextContent;
+        await Assert.That(historyText).Contains("清除全部历史").WithComparison(StringComparison.Ordinal);
+        await Assert.That(historyText).Contains("导出 .wtrace").WithComparison(StringComparison.Ordinal);
+        await Assert.That(historyText).Contains("保留天数").WithComparison(StringComparison.Ordinal);
+        await Assert.That(historyText).Contains("MCP 只读接口").WithComparison(StringComparison.Ordinal);
+
+        model.OpenSettings("rules");
+        host.RunFrames(10);
+        string rulesText = host.Root.RootElement.TextContent;
+        await Assert.That(rulesText).Contains("新建规则").WithComparison(StringComparison.Ordinal);
+        await Assert.That(rulesText).Contains("立即应用到当前进程").WithComparison(StringComparison.Ordinal);
+
+        model.OpenRuleEditor();
+        host.RunFrames(10);
+        string editorText = host.Root.RootElement.TextContent;
+        await Assert.That(editorText).Contains("匹配方式").WithComparison(StringComparison.Ordinal);
+        await Assert.That(editorText).Contains("保存规则").WithComparison(StringComparison.Ordinal);
+    }
+
+    private sealed class FakeRuleService : IRuleService
+    {
+        private readonly List<ProcessRule> _rules = [];
+
+        public IReadOnlyList<ProcessRule> Rules => _rules;
+
+        public ValueTask<Result<IReadOnlyList<ProcessRule>>> LoadAsync(CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(Result<IReadOnlyList<ProcessRule>>.Success(_rules));
+
+        public ValueTask<Result<ProcessRule>> UpsertAsync(ProcessRule rule, CancellationToken cancellationToken = default)
+        {
+            ProcessRule normalized = string.IsNullOrWhiteSpace(rule.Id) ? rule with { Id = Guid.NewGuid().ToString("N") } : rule;
+            _rules.RemoveAll(r => r.Id == normalized.Id);
+            _rules.Add(normalized);
+            return ValueTask.FromResult(Result<ProcessRule>.Success(normalized));
+        }
+
+        public ValueTask<bool> DeleteAsync(string id, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(_rules.RemoveAll(r => r.Id == id) > 0);
+
+        public ValueTask<Result<bool>> SetEnabledAsync(string id, bool enabled, CancellationToken cancellationToken = default)
+        {
+            int index = _rules.FindIndex(r => r.Id == id);
+            if (index >= 0)
+            {
+                _rules[index] = _rules[index] with { Enabled = enabled };
+            }
+
+            return ValueTask.FromResult(Result<bool>.Success(index >= 0));
+        }
+
+        public ValueTask<Result<bool>> SaveAsync(CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(Result<bool>.Success(true));
+
+        public ValueTask<Result<string>> ExportAsync(CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(Result<string>.Success("[]"));
+
+        public ValueTask<Result<IReadOnlyList<ProcessRule>>> ImportAsync(string json, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(Result<IReadOnlyList<ProcessRule>>.Success(Array.Empty<ProcessRule>()));
+
+        public ValueTask<RuleRunSummary> ApplyToCurrentAsync(CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(RuleRunSummary.Empty(1_700_000_000_000));
+
+        public ValueTask<RuleRunSummary> ApplyAtStartupAsync(CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(RuleRunSummary.Empty(1_700_000_000_000));
+
+        public ValueTask<Result<int>> RollbackLastAsync(CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(Result<int>.Success(0));
     }
 }

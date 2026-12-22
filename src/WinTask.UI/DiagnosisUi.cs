@@ -1,0 +1,180 @@
+using System.Collections.Generic;
+using System.Globalization;
+using AwAUI.UI;
+using WinTask.Domain;
+
+namespace WinTask.UI;
+
+/// <summary>Why Slow DiagnosisStrip: max 3 cards sorted by severity with clickable evidence and dismiss.</summary>
+public static class DiagnosisUi
+{
+    public static bool HasVisible(AppModel model)
+    {
+        DiagnosisReport report = model.DiagnosisState.Value;
+        UiState ui = model.Ui.Value;
+        for (int i = 0; i < report.Diagnoses.Count; i++)
+        {
+            if (!ui.DismissedDiagnosisRules.Contains(report.Diagnoses[i].RuleId))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    public static Node BuildStrip(AppModel model, int maxCards = 3, bool compact = false, bool includeHistoryHint = false)
+    {
+        DiagnosisReport report = model.DiagnosisState.Value;
+        UiState ui = model.Ui.Value;
+        var visible = new List<Diagnosis>();
+        for (int i = 0; i < report.Diagnoses.Count && visible.Count < maxCards; i++)
+        {
+            Diagnosis diagnosis = report.Diagnoses[i];
+            if (!ui.DismissedDiagnosisRules.Contains(diagnosis.RuleId))
+            {
+                visible.Add(diagnosis);
+            }
+        }
+
+        var container = new Div { Class = "wt-diag-strip" + (compact ? " compact" : string.Empty), AriaLabel = "诊断建议" };
+        if (includeHistoryHint)
+        {
+            var head = new Div { Class = "wt-diag-head" };
+            head.Children.Add(new Text("诊断建议") { Class = "wt-hist-card-title" });
+            string meta = report.IsPartial
+                ? "部分结果 · " + report.ElapsedMs.ToString("0.0", CultureInfo.InvariantCulture) + " ms"
+                : "单轮 " + report.ElapsedMs.ToString("0.0", CultureInfo.InvariantCulture) + " ms · 本地确定性规则";
+            head.Children.Add(new Text(meta) { Class = "wt-hist-muted" });
+            container.Children.Add(head);
+        }
+
+        if (visible.Count == 0)
+        {
+            container.Children.Add(new Text("暂无诊断建议（规则每 5 秒在后台评估，单轮 ≤20 ms，无云/AI 依赖）") { Class = "wt-hist-empty-line" });
+            return container;
+        }
+
+        for (int i = 0; i < visible.Count; i++)
+        {
+            Diagnosis diagnosis = visible[i];
+            string severity = diagnosis.Severity switch
+            {
+                DiagnosisSeverity.Critical => "critical",
+                DiagnosisSeverity.Warning => "warning",
+                _ => "info",
+            };
+            var card = new Div { Class = "wt-diag-card " + severity, AriaLabel = diagnosis.Title };
+            var cardHead = new Div { Class = "wt-diag-card-head" };
+            cardHead.Children.Add(new Span(severity == "critical" ? "严重" : severity == "warning" ? "警告" : "提示")
+            {
+                Class = "wt-diag-sev " + severity,
+            });
+            cardHead.Children.Add(new Text(diagnosis.Title) { Class = "wt-diag-title" });
+            cardHead.Children.Add(new Text((diagnosis.Confidence * 100).ToString("0", CultureInfo.InvariantCulture) + "%")
+            {
+                Class = "wt-diag-confidence",
+            });
+            if (diagnosis.IsPartial)
+            {
+                cardHead.Children.Add(new Span("部分结果") { Class = "wt-mini-badge" });
+            }
+
+            cardHead.Children.Add(UiKit.IconButton(
+                WtIcons.X,
+                () => model.DismissDiagnosis(diagnosis.RuleId),
+                "关闭诊断 " + diagnosis.Title,
+                tooltip: "关闭此诊断建议",
+                size: 14));
+            card.Children.Add(cardHead);
+            card.Children.Add(new Div { Class = "wt-diag-summary", Children = [new Text(diagnosis.Summary)] });
+
+            if (diagnosis.Evidence is { Count: > 0 } evidence)
+            {
+                var evidenceList = new Div { Class = "wt-diag-evidence" };
+                for (int e = 0; e < evidence.Count && e < 3; e++)
+                {
+                    DiagnosisEvidence item = evidence[e];
+                    bool clickable = item.ProcessKey is not null || item.TimestampUnixMs is not null || item.TargetPage is not null || item.Metric is not null;
+                    var row = new Div
+                    {
+                        Class = "wt-diag-evidence-row" + (clickable ? " clickable" : string.Empty),
+                        Role = clickable ? Role.Button : Role.None,
+                        TabIndex = clickable ? 0 : -1,
+                        Children =
+                        [
+                            new Span(item.Label) { Class = "wt-diag-evidence-label" },
+                            new Span(item.Value) { Class = "wt-diag-evidence-value" },
+                        ],
+                    };
+                    if (clickable)
+                    {
+                        DiagnosisEvidence captured = item;
+                        row.OnClick = e2 =>
+                        {
+                            e2.StopPropagation();
+                            JumpToEvidence(model, captured);
+                        };
+                    }
+
+                    evidenceList.Children.Add(row);
+                }
+
+                card.Children.Add(evidenceList);
+            }
+
+            if (!string.IsNullOrEmpty(diagnosis.Explanation))
+            {
+                card.Children.Add(new Text(diagnosis.Explanation!) { Class = "wt-diag-explanation" });
+            }
+
+            if (diagnosis.Actions is { Count: > 0 } actions)
+            {
+                var actionRow = new Div { Class = "wt-diag-actions" };
+                for (int a = 0; a < actions.Count && a < 3; a++)
+                {
+                    SuggestedAction action = actions[a];
+                    SuggestedAction captured = action;
+                    string label = action.Label;
+                    if (action.Kind == DiagnosisActionKind.CopySummary && string.IsNullOrEmpty(action.Description))
+                    {
+                        continue;
+                    }
+
+                    actionRow.Children.Add(UiKit.Button(label, () => model.ExecuteDiagnosisAction(captured), "small"));
+                }
+
+                if (actionRow.Children.Count > 0)
+                {
+                    card.Children.Add(actionRow);
+                }
+            }
+
+            container.Children.Add(card);
+        }
+
+        return container;
+    }
+
+    public static void JumpToEvidence(AppModel model, DiagnosisEvidence evidence)
+    {
+        if (evidence.ProcessKey is { } key)
+        {
+            model.OpenHistoricalProcess(key, evidence.ProcessName);
+        }
+        else if (evidence.TimestampUnixMs is { } timestamp)
+        {
+            model.SetPage(AppPage.History);
+            _ = model.ReplayHistoryAsync(timestamp);
+        }
+        else if (evidence.Metric is { } metric)
+        {
+            model.SetHistoryMetric(metric);
+            model.SetPage(AppPage.Performance);
+        }
+        else if (evidence.TargetPage is { } page)
+        {
+            model.SetPage(page);
+        }
+    }
+}

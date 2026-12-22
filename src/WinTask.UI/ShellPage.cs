@@ -29,6 +29,7 @@ public sealed class ShellPage : Component
     private ServicesPage? _servicesPage;
     private StartupPage? _startupPage;
     private ConnectionsPage? _connectionsPage;
+    private HistoryPage? _historyPage;
     private AboutPane? _aboutPane;
     private Timer? _timer;
     private bool _subscribed;
@@ -550,7 +551,7 @@ public sealed class ShellPage : Component
             (AppPage.Services, "服务", null, WtIcons.Server, "Ctrl+3"),
             (AppPage.Startup, "启动", null, WtIcons.Rocket, "Ctrl+4"),
             (AppPage.Connections, "连接", null, WtIcons.Plug, "Ctrl+5"),
-            (AppPage.History, "历史", "0.3.0", WtIcons.History, "Ctrl+6"),
+            (AppPage.History, "历史", null, WtIcons.History, "Ctrl+6"),
         ];
 
         var bar = new Div { Class = "wt-tabs", Role = Role.TabList, AriaLabel = "页面" };
@@ -630,6 +631,11 @@ public sealed class ShellPage : Component
                 _connectionsPage.Model = model;
                 _connectionsPage.SearchRef = _searchRef;
                 content.Children.Add(_connectionsPage);
+                break;
+            case AppPage.History:
+                _historyPage ??= new HistoryPage { Model = model };
+                _historyPage.Model = model;
+                content.Children.Add(_historyPage);
                 break;
             default:
                 content.Children.Add(BuildPlaceholder(ui.Page));
