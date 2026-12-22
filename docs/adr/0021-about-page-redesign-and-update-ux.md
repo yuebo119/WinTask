@@ -25,7 +25,7 @@
 
 - `src/WinTask.UI/Overlays.cs`、`ShellStyles.cs`、`AppModel.cs`、`Localization/en.txt`、`docs/wintask-ui-ux-spec.md`、`README.md`/`README.en.md`、`CHANGELOG.md` 与验证记录同步。
 - 关于页状态保存在 `UiState`（`UpdatePhase/UpdateStatus/UpdateVersion/UpdateReleaseUrl/UpdateNotes/UpdateSizeBytes/UpdatePackagePath/UpdateSha256/UpdateIsSigned/UpdateProgressPercent`），由 `AppModel` 方法驱动，Headless 可注入 `IUpdateCoordinator` 测试。
-- 新关于页与更新流程进入当前主分支，随下一版本发布；已发布的 0.1.0 二进制不重发。
+- 新关于页与更新流程已随 2026-12-22 的 0.1.0 重发包含在 `v0.1.0` Release 的 `WinTask.exe` 中（用户要求以最新代码重新发布 0.1.0）。
 
 ## 备选与取舍
 

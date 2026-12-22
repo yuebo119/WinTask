@@ -242,7 +242,7 @@ Helper 收到命令前，主进程端/Helper 端共同校验：
 - 更新发现：关于页“检查更新”仅手动触发，请求官方仓库 `https://github.com/yuebo119/WinTask` 的 `releases/latest`（`https://api.github.com/repos/yuebo119/WinTask/releases/latest`）；固定 HTTPS 官方仓库，忽略 draft/prerelease，仅接受稳定版本且拒绝同版本/降级。
 - 资产约束：仅接受该 Release 中名为 `WinTask.exe` 与 `SHA256SUMS.txt` 的资产，且下载 URL 必须位于 `https://github.com/yuebo119/WinTask/releases/download/<tag>/`；`SHA256SUMS.txt` 必须包含且仅包含一条有效的 `WinTask.exe` SHA-256；若 GitHub API 提供资产 `digest`（`sha256:`）必须与之一致。
 - 完整性：下载后校验大小（≤256 MB）、PE 头、SHA-256；Authenticode 有效则接受，未签名则标记为未签名构建并要求用户在关于页明确确认后安装，签名无效直接拒绝。EV 签名普及后未签名更新将不再提供。
-- 旧版更新清单（ECDSA manifest/`UpdateChannelConfig`）及 `scripts/update-channel.ps1` 已移除；0.1.0 已发布构建不包含新的 GitHub Releases 更新流程。
+- 旧版更新清单（ECDSA manifest/`UpdateChannelConfig`）及 `scripts/update-channel.ps1` 已移除；0.1.0 重发构建已包含新的 GitHub Releases 更新流程（2026-12-22）。
 
 ### 5.2 校验与安装
 
