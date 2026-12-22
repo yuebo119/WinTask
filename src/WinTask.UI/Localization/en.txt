@@ -751,7 +751,7 @@ NUMA 节点 {0} || NUMA node {0}
 硬件 GPU || Hardware GPU
 版本、手动更新、许可证、第三方组件与支持信息。 || Version, manual updates, license, third-party components and support.
 项目与支持 || Project & support
-发布候选 || Release candidate
+正式版 || Release
 快速、原生、诚实的 Windows 任务管理器与诊断台。 || A fast, native, honest Windows task manager and diagnostics console.
 C# 15 / .NET 11 NativeAOT 单文件 · 无服务、无驱动 · 默认离线、零遥测 || C# 15 / .NET 11 NativeAOT single file · no service or driver · offline by default · zero telemetry
 当前以管理员权限运行。 || Running with administrator privileges.

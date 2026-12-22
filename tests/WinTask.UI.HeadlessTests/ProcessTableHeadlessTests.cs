@@ -395,7 +395,7 @@ public sealed class ProcessTableHeadlessTests
         string about = host.Root.RootElement.TextContent;
         foreach (string expected in new[]
         {
-            "WinTask", "0.1.0", "发布候选", "检查更新", "复制脱敏诊断信息", "退出 WinTask",
+            "WinTask", "0.1.0", "正式版", "检查更新", "复制脱敏诊断信息", "退出 WinTask",
             "GitHub 仓库", "github.com/yuebo119/WinTask", "QQ 交流群", "861701503",
             "许可证", "查看许可证", "第三方组件", "查看许可声明", "日志", "打开日志文件夹",
         })
@@ -442,7 +442,7 @@ public sealed class ProcessTableHeadlessTests
         model.UpdateSettings(s => s.Language.Preference = LanguagePreference.English);
         host.RunFrames();
         string englishAbout = host.Root.RootElement.TextContent;
-        await Assert.That(englishAbout).Contains("Release candidate").WithComparison(StringComparison.Ordinal);
+        await Assert.That(englishAbout).Contains("0.1.0Release").WithComparison(StringComparison.Ordinal);
         await Assert.That(englishAbout).Contains("View license").WithComparison(StringComparison.Ordinal);
         await Assert.That(englishAbout).Contains("View third-party notices").WithComparison(StringComparison.Ordinal);
     }

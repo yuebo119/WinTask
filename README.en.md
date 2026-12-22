@@ -5,7 +5,7 @@
   <p>See what is running, find out why your PC feels slow, and deal with it — in one small, responsive app.</p>
   <p>
     <a href="https://github.com/yuebo119/WinTask/actions/workflows/ci.yml"><img src="https://github.com/yuebo119/WinTask/actions/workflows/ci.yml/badge.svg?branch=main&style=flat-square" alt="CI" /></a>
-    <img src="https://img.shields.io/badge/release-0.1.0%20RC-2563EB?style=flat-square" alt="0.1.0 RC" />
+    <img src="https://img.shields.io/badge/release-0.1.0-2563EB?style=flat-square" alt="0.1.0" />
     <img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D4?style=flat-square" alt="Windows 10 | 11" />
     <img src="https://img.shields.io/badge/license-MIT-22C55E?style=flat-square" alt="MIT" />
   </p>
@@ -14,7 +14,7 @@
 
 WinTask is a Task Manager replacement for Windows written in C#. It ships as a single `WinTask.exe` of about 17 MB — no installer required, no administrator rights needed, offline by default, and zero telemetry.
 
-> **Status: 0.1.0 release candidate.** Day-to-day process management and performance views are ready to use. Services, startup items, connections and history will arrive in later releases. Public release awaits code signing and production update-channel configuration.
+> **Status: 0.1.0 release.** Day-to-day process management and performance views are ready to use. Services, startup items, connections and history will arrive in later releases. This release is not EV code-signed and ships without a configured update channel (“Check for updates” makes no network request), so Windows may warn about an unknown publisher.
 
 ## Screenshots
 
@@ -46,7 +46,7 @@ WinTask is a Task Manager replacement for Windows written in C#. It ships as a s
 
 ## What is in 0.1.0
 
-| Area | Current release candidate | Later |
+| Area | Current release | Later |
 |---|---|---|
 | Processes | Apps/tree/list views, 8 columns, search and sort, heatmaps, detail panel, multi-select batch actions, context menus | 0.2.0 full column management and drag reorder |
 | Performance | CPU/memory/disk/network/multiple GPUs/battery/NPU, overview/detail, hardware and battery details | Ongoing improvements |
@@ -61,7 +61,7 @@ Release builds are on the [Releases](https://github.com/yuebo119/WinTask/release
 - **Portable**: unzip `wintask-0.1.0-win-x64-portable.zip` and run `WinTask.exe`. No installation or administrator rights required.
 - **Installer**: run `WinTask-0.1.0-setup.exe`; it installs to `%ProgramFiles%\WinTask` and adds Start Menu shortcuts.
 
-Requirements: Windows 10 22H2 x64 (19045) or later, and Windows 11 23H2+. The current 0.1.0 build is a release candidate and is not signed yet; public release needs an EV code-signing certificate and production update-channel configuration.
+Requirements: Windows 10 22H2 x64 (19045) or later, and Windows 11 23H2+. The 0.1.0 release is not EV code-signed, so Windows may warn about an unknown publisher; no production update channel is configured (“Check for updates” makes no network request).
 
 <details>
 <summary><strong>Build from source (for developers)</strong></summary>
@@ -81,7 +81,7 @@ dotnet publish src/WinTask.Desktop -c Release -r win-x64 -p:PublishAot=true -o a
 
 WinTask does not rely on gut feeling for speed or accuracy. Every release runs 108 automated tests, 28 pixel-compared screenshots, and checks for NativeAOT single-file publishing, dependency vulnerabilities and leaked secrets.
 
-It also stays light in daily use: about 17 MB as a single file, a cold start around 0.12 s, a warm start around 0.08 s, and sorting a thousand process rows in about 1 ms. Per the project's current decision, the 0.1.0 release candidate skips 72-hour stability testing and virtual-machine installation testing. See [0.1.0 verification](docs/wintask-0.1.0-verification.md) for full data and open items.
+It also stays light in daily use: about 17 MB as a single file, a cold start around 0.12 s, a warm start around 0.08 s, and sorting a thousand process rows in about 1 ms. Per the project's current decision, the 0.1.0 release skips 72-hour stability testing and virtual-machine installation testing. See [0.1.0 verification](docs/wintask-0.1.0-verification.md) for full data and open items.
 
 ## More documentation
 

@@ -767,7 +767,7 @@ public static class Overlays
                     [
                         new Text("WinTask") { Class = "wt-about-name" },
                         UiKit.Badge(model.Runtime.Version, "wt-about-version"),
-                        UiKit.Badge("发布候选", "wt-about-channel"),
+                        UiKit.Badge("正式版", "wt-about-channel"),
                     ],
                 },
                 new Text("快速、原生、诚实的 Windows 任务管理器与诊断台。") { Class = "wt-about-tagline" },
