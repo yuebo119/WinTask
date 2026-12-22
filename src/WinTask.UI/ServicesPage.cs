@@ -15,6 +15,9 @@ public sealed class ServicesPage : Component
 
     public Ref<Element>? SearchRef { get; set; }
 
+    private readonly ScrollController _scrollController = new();
+    private int _lastScrollRevision = -1;
+
     protected override Node Build()
     {
         Loc.Use(Model?.Settings.Language.Preference ?? LanguagePreference.SimplifiedChinese);
@@ -36,7 +39,9 @@ public sealed class ServicesPage : Component
         List<ServiceInfo> rows = ServiceViewLogic.Filter(all, ui.ServiceSearch, ui.ServiceFilter, ui.ServiceSortKey, ui.ServiceSortDescending);
 
         var toolbar = BuildToolbar(model, ui, all);
-        var table = BuildTable(model, ui, rows, loading, error);
+        var rowRefs = new Dictionary<string, Ref<Element>>(StringComparer.OrdinalIgnoreCase);
+        var table = BuildTable(model, ui, rows, loading, error, rowRefs);
+        RequestScroll(ui, rowRefs);
         return new Div
         {
             Class = "wt-page wt-page-services",
@@ -93,7 +98,25 @@ public sealed class ServicesPage : Component
         return result;
     }
 
-    private static Node BuildTable(AppModel model, UiState ui, List<ServiceInfo> rows, bool loading, string? error)
+    private void RequestScroll(UiState ui, Dictionary<string, Ref<Element>> rowRefs)
+    {
+        if (string.IsNullOrEmpty(ui.ManagementScrollKey) || ui.ManagementScrollRevision == _lastScrollRevision)
+        {
+            return;
+        }
+
+        _lastScrollRevision = ui.ManagementScrollRevision;
+        string key = ui.ManagementScrollKey!;
+        Root?.RequestAfterLayout(() =>
+        {
+            if (rowRefs.TryGetValue(key, out Ref<Element>? rowRef) && rowRef.Current is { } element)
+            {
+                _ = _scrollController.ScrollIntoView(element, ScrollAlignment.Nearest);
+            }
+        });
+    }
+
+    private Node BuildTable(AppModel model, UiState ui, List<ServiceInfo> rows, bool loading, string? error, Dictionary<string, Ref<Element>> rowRefs)
     {
         const string cols = "minmax(220px, 1.4fr) 76px 108px 132px 72px minmax(180px, 1fr) 136px";
         var table = new Div { Class = "wt-mt", Role = Role.Grid, AriaLabel = "服务列表", Style = "--wt-mcols: " + cols + ";" };
@@ -109,7 +132,7 @@ public sealed class ServicesPage : Component
         header.Children.Add(ManagementUi.HeaderCell("组", "", () => model.SetServiceSort(ServiceSortKey.Group)));
         table.Children.Add(header);
 
-        var scroll = new Div { Class = "wt-mt-scroll" };
+        var scroll = new Div { Class = "wt-mt-scroll", ScrollController = _scrollController };
         if (loading && rows.Count == 0)
         {
             scroll.Children.Add(ManagementUi.EmptyState("正在读取服务…", "通过服务控制管理器枚举本地服务", "…"));
@@ -131,7 +154,7 @@ public sealed class ServicesPage : Component
                 bool selected = ui.SelectedServices.Contains(service.Name);
                 var cells = new List<Node>
                 {
-                    BuildNameCell(service),
+                    BuildNameCell(model, service),
                     ManagementUi.Cell(service.Pid?.ToString(CultureInfo.InvariantCulture) ?? "—", "num", service.Pid?.ToString(CultureInfo.InvariantCulture)),
                     BuildStatusCell(service),
                     ManagementUi.Cell(ServiceViewLogic.StartTypeText(service), "", ServiceViewLogic.StartTypeText(service)),
@@ -141,9 +164,12 @@ public sealed class ServicesPage : Component
                 };
 
                 ServiceInfo captured = service;
+                var rowRef = new Ref<Element>();
+                rowRefs[service.Name] = rowRef;
                 var row = ManagementUi.Row(
                     string.Empty,
                     selected,
+                    rowRef: rowRef,
                     onClick: e => OnRowClick(model, captured, e),
                     onDoubleClick: e =>
                     {
@@ -173,11 +199,27 @@ public sealed class ServicesPage : Component
         return table;
     }
 
-    private static Node BuildNameCell(ServiceInfo service)
+    internal static ImageSource? ResolveIcon(AppModel model, ServiceInfo service)
+    {
+        string? path = ManagementIconPath.FromCommandLine(service.ImagePath);
+        if (ManagementUi.IsIconPath(path))
+        {
+            return model.Icons.GetOrRequestByPath("service|" + service.Name, service.DisplayName, path);
+        }
+
+        if (service.Pid is uint pid && pid != 0)
+        {
+            return model.Icons.GetOrRequest(new ProcessKey(pid, 0), service.DisplayName, null);
+        }
+
+        return null;
+    }
+
+    private static Node BuildNameCell(AppModel model, ServiceInfo service)
     {
         var cell = new Div { Class = "wt-mt-cell name" };
         cell.Attributes["role"] = "gridcell";
-        cell.Children.Add(UiKit.AppGlyph(service.DisplayName, service.Name));
+        cell.Children.Add(UiKit.ProcessIcon(ResolveIcon(model, service), service.DisplayName, service.Name));
         cell.Children.Add(new Div
         {
             Class = "wt-mt-name-text",
@@ -215,62 +257,53 @@ public sealed class ServicesPage : Component
 
     public static ContextMenuModel BuildRowMenu(AppModel model, ServiceInfo service, double x, double y)
     {
-        bool isProtected = ManagementProtection.IsProtectedService(service);
         var items = new List<ContextMenuItem>
         {
             new("详情", Invoke: () => model.OpenServiceDetail(service)),
-            new(
-                "转到进程",
-                Disabled: service.Pid is null,
-                DisabledReason: service.Pid is null ? "服务未运行，没有对应进程" : null,
-                Invoke: service.Pid is { } pid ? () => model.NavigateToProcess(null, pid, service.DisplayName) : null),
-            new(string.Empty, IsSeparator: true),
-            new(
-                "启动",
-                Disabled: !ManagementProtection.CanStartService(service),
-                DisabledReason: ManagementProtection.CanStartService(service) ? null : "服务已在运行或已暂停",
-                Invoke: () => model.RequestServiceAction(service, ServiceActionKind.Start)),
-            new(
-                "停止",
-                Destructive: true,
-                Disabled: !ManagementProtection.CanStopService(service),
-                DisabledReason: ManagementProtection.CanStopService(service) ? null : "仅运行或已暂停的服务可停止",
-                Invoke: () => model.RequestServiceAction(service, ServiceActionKind.Stop)),
-            new(
-                "重启",
-                Disabled: !ManagementProtection.CanRestartService(service),
-                DisabledReason: ManagementProtection.CanRestartService(service) ? null : "仅运行中的服务可重启",
-                Invoke: () => model.RequestServiceAction(service, ServiceActionKind.Restart)),
-            new(
-                "暂停",
-                Disabled: !ManagementProtection.CanPauseService(service),
-                DisabledReason: ManagementProtection.CanPauseService(service) ? null : "当前服务不支持暂停",
-                Invoke: () => model.RequestServiceAction(service, ServiceActionKind.Pause)),
-            new(
-                "恢复",
-                Disabled: !ManagementProtection.CanResumeService(service),
-                DisabledReason: ManagementProtection.CanResumeService(service) ? null : "仅已暂停的服务可恢复",
-                Invoke: () => model.RequestServiceAction(service, ServiceActionKind.Resume)),
-            new(
-                "启动类型",
-                Children:
-                [
-                    StartTypeItem(model, service, ServiceStartTypeOption.Automatic),
-                    StartTypeItem(model, service, ServiceStartTypeOption.AutomaticDelayed),
-                    StartTypeItem(model, service, ServiceStartTypeOption.Manual),
-                    StartTypeItem(model, service, ServiceStartTypeOption.Disabled),
-                ]),
-            new(string.Empty, IsSeparator: true),
-            new("复制服务名称", Invoke: () => _ = model.CopyTextAndToastAsync(service.DisplayName, "已复制服务名称")),
-            new("复制服务信息", Invoke: () => _ = model.CopyTextAndToastAsync(BuildServiceTsv(service), "已复制服务信息")),
-            new("打开服务", Invoke: model.OpenServicesConsole),
-            new(
-                "删除服务（高级）",
-                Destructive: true,
-                Disabled: isProtected,
-                DisabledReason: isProtected ? "受保护的系统服务不能删除" : null,
-                Invoke: isProtected ? null : () => model.RequestServiceAction(service, ServiceActionKind.Delete)),
         };
+        if (service.Pid is uint pid)
+        {
+            items.Add(new ContextMenuItem("转到进程", Invoke: () => model.NavigateToProcess(null, pid, service.DisplayName)));
+        }
+
+        items.Add(new ContextMenuItem(string.Empty, IsSeparator: true));
+        if (ManagementProtection.CanStartService(service))
+        {
+            items.Add(new ContextMenuItem("启动", Invoke: () => model.RequestServiceAction(service, ServiceActionKind.Start)));
+        }
+
+        if (ManagementProtection.CanStopService(service))
+        {
+            items.Add(new ContextMenuItem("停止", Destructive: true, Invoke: () => model.RequestServiceAction(service, ServiceActionKind.Stop)));
+        }
+
+        if (ManagementProtection.CanRestartService(service))
+        {
+            items.Add(new ContextMenuItem("重启", Invoke: () => model.RequestServiceAction(service, ServiceActionKind.Restart)));
+        }
+
+        if (ManagementProtection.CanPauseService(service))
+        {
+            items.Add(new ContextMenuItem("暂停", Invoke: () => model.RequestServiceAction(service, ServiceActionKind.Pause)));
+        }
+
+        if (ManagementProtection.CanResumeService(service))
+        {
+            items.Add(new ContextMenuItem("恢复", Invoke: () => model.RequestServiceAction(service, ServiceActionKind.Resume)));
+        }
+
+        var startTypeItems = new List<ContextMenuItem>
+        {
+            StartTypeItem(model, service, ServiceStartTypeOption.Automatic),
+            StartTypeItem(model, service, ServiceStartTypeOption.AutomaticDelayed),
+            StartTypeItem(model, service, ServiceStartTypeOption.Manual),
+            StartTypeItem(model, service, ServiceStartTypeOption.Disabled),
+        };
+        items.Add(new ContextMenuItem(
+            "启动类型…",
+            Invoke: () => model.OpenContextMenu(new ContextMenuModel(startTypeItems, x, y, "启动类型"))));
+        items.Add(new ContextMenuItem(string.Empty, IsSeparator: true));
+        items.Add(new ContextMenuItem("复制服务信息", Invoke: () => _ = model.CopyTextAndToastAsync(BuildServiceTsv(service), "已复制服务信息")));
         return new ContextMenuModel(items, x, y);
     }
 
@@ -323,11 +356,7 @@ public sealed class ServicesPage : Component
             badges.Add(UiKit.Badge("受保护", "hung"));
         }
 
-        Node icon = new Div
-        {
-            Class = "wt-app-glyph wt-app-c0 lg",
-            Children = [UiKit.Icon(WtIcons.Server, 18)],
-        };
+        Node icon = UiKit.ProcessIcon(ResolveIcon(model, service), service.DisplayName, service.Name, large: true);
         Node header = ManagementUi.SheetHeader(
             service.DisplayName,
             service.Name + (service.Pid is { } pid ? string.Create(CultureInfo.InvariantCulture, $" · PID {pid}") : " · 未运行"),

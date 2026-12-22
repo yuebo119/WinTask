@@ -224,9 +224,9 @@ public sealed class EngineLogicTests
         await Assert.That(ProcessColumnLayout.BreakpointFor(959)).IsEqualTo(LayoutBreakpoint.S);
         await Assert.That(ProcessColumnLayout.IsCompactHeight(680)).IsTrue();
         await Assert.That(ProcessColumnLayout.IsCompactHeight(681)).IsFalse();
-        await Assert.That(ProcessColumnLayout.PerformanceSidebarWidth(LayoutBreakpoint.Xl)).IsEqualTo(252);
-        await Assert.That(ProcessColumnLayout.PerformanceSidebarWidth(LayoutBreakpoint.M)).IsEqualTo(200);
-        await Assert.That(ProcessColumnLayout.PerformanceSidebarWidth(LayoutBreakpoint.Xl, 999)).IsEqualTo(360);
+        await Assert.That(ProcessColumnLayout.PerformanceSidebarWidth(LayoutBreakpoint.Xl)).IsEqualTo(340);
+        await Assert.That(ProcessColumnLayout.PerformanceSidebarWidth(LayoutBreakpoint.M)).IsEqualTo(276);
+        await Assert.That(ProcessColumnLayout.PerformanceSidebarWidth(LayoutBreakpoint.Xl, 999)).IsEqualTo(460);
         await Assert.That(ProcessColumnLayout.DetailSheetWidth()).IsEqualTo(448);
         await Assert.That(ProcessColumnLayout.DetailSheetWidth(999)).IsEqualTo(640);
         await Assert.That(ProcessColumnLayout.KeyboardResizeStep(false)).IsEqualTo(16);
@@ -262,6 +262,30 @@ public sealed class EngineLogicTests
         int pruned = SelectionLogic.PruneStale(shrunk, selected);
         await Assert.That(pruned).IsEqualTo(1);
         await Assert.That(selected.Count).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task Type_ahead_index_matches_prefix_and_wraps_for_flat_lists()
+    {
+        string[] names = ["alpha", "Beta", "Alpine", "gamma"];
+        await Assert.That(SelectionLogic.FindTypeAheadIndex(names, "a", 0)).IsEqualTo(0);
+        await Assert.That(SelectionLogic.FindTypeAheadIndex(names, "a", 1)).IsEqualTo(2);
+        await Assert.That(SelectionLogic.FindTypeAheadIndex(names, "b", 3)).IsEqualTo(1);
+        await Assert.That(SelectionLogic.FindTypeAheadIndex(names, "al", 0)).IsEqualTo(0);
+        await Assert.That(SelectionLogic.FindTypeAheadIndex(names, "zzz", 0)).IsEqualTo(-1);
+        await Assert.That(SelectionLogic.FindTypeAheadIndex([], "a", 0)).IsEqualTo(-1);
+    }
+
+    [Test]
+    public async Task Management_icon_path_extracts_executables_from_service_and_startup_commands()
+    {
+        await Assert.That(ManagementIconPath.FromCommandLine("\"C:\\Program Files\\My App\\app.exe\" --service")).IsEqualTo(@"C:\Program Files\My App\app.exe");
+        await Assert.That(ManagementIconPath.FromCommandLine(@"C:\Program Files\My App\app.exe --startup")).IsEqualTo(@"C:\Program Files\My App\app.exe");
+        await Assert.That(ManagementIconPath.FromCommandLine(@"C:\Windows\System32\svchost.exe -k netsvcs -p")).IsEqualTo(@"C:\Windows\System32\svchost.exe");
+        await Assert.That(ManagementIconPath.FromCommandLine("svchost.exe -k netsvcs")).IsEqualTo(System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "svchost.exe"));
+        await Assert.That(ManagementIconPath.FromCommandLine("%SystemRoot%\\System32\\notepad.exe")).IsEqualTo(@"C:\Windows\System32\notepad.exe");
+        await Assert.That(ManagementIconPath.FromCommandLine("   ")).IsNull();
+        await Assert.That(ManagementIconPath.Resolve(@"C:\Tools\tool.exe", "ignored")).IsEqualTo(@"C:\Tools\tool.exe");
     }
 
     [Test]

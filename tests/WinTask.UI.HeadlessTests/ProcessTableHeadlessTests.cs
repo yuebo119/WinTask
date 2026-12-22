@@ -837,9 +837,9 @@ public sealed class ProcessTableHeadlessTests
 
         Element sideSplitter = await Assert.That(host.FindAll(e => e.GetAttribute("class") == "wt-perf-side-splitter")).HasSingleItem();
         await Assert.That(sideSplitter.GetAttribute("role")).IsEqualTo("separator");
-        await Assert.That(sideSplitter.GetAttribute("aria-valuemin")).IsEqualTo("188");
-        await Assert.That(sideSplitter.GetAttribute("aria-valuemax")).IsEqualTo("360");
-        await Assert.That(sideSplitter.GetAttribute("aria-valuenow")).IsEqualTo("252");
+        await Assert.That(sideSplitter.GetAttribute("aria-valuemin")).IsEqualTo("256");
+        await Assert.That(sideSplitter.GetAttribute("aria-valuemax")).IsEqualTo("460");
+        await Assert.That(sideSplitter.GetAttribute("aria-valuenow")).IsEqualTo("340");
         await Assert.That(model.Settings.Performance.SidebarWidth).IsNull();
 
         model.SetPerformanceSidebarWidth(320);
@@ -869,6 +869,252 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(resourceItems.Count).IsGreaterThanOrEqualTo(2);
         await Assert.That(host.FindAll(e => HasClass(e, "wt-res-chart")).Count).IsEqualTo(resourceItems.Count);
         await Assert.That(host.FindAll(e => HasClass(e, "wt-res-icon")).Count).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task PerformancePage_shows_gpu_model_and_persists_resource_order()
+    {
+        AppRuntime runtime = CreateRuntime();
+        await runtime.Sampler.SampleOnceAsync();
+        var settings = ChineseSettings();
+        settings.Startup.DefaultPage = AppPage.Performance;
+        var page = new ShellPage { Runtime = runtime, Settings = settings, AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames();
+        AppModel model = page.Model!;
+
+        SnapshotView snapshot = model.Snapshot.Peek();
+        var gpu = new GpuAdapterMetrics
+        {
+            Index = 0,
+            Name = "Test GeForce RTX 5070",
+            BusiestEngine = "3D",
+            UtilizationPercent = MetricValue<double>.Valid(35.7, MetricSource.Pdh),
+            DedicatedMemoryBytes = 12L * 1024 * 1024 * 1024,
+            DedicatedMemoryUsedBytes = MetricValue<double>.Valid(2L * 1024 * 1024 * 1024, MetricSource.Pdh),
+        };
+        model.Snapshot.Value = snapshot with { System = snapshot.System with { Gpus = [gpu] } };
+        model.UpdateUi(s => s with { SettingsRevision = s.SettingsRevision + 1 });
+        host.RunFrames(20);
+
+        List<PerformanceResource> resources = PerformancePage.BuildResources(model, model.Snapshot.Peek());
+        PerformanceResource? gpuResource = resources.Find(resource => resource.Kind == PerformanceResourceKind.Gpu);
+        await Assert.That(gpuResource).IsNotNull();
+        await Assert.That(gpuResource!.ModelName).IsEqualTo("Test GeForce RTX 5070");
+        await Assert.That(host.Root.RootElement.TextContent).Contains("Test GeForce RTX 5070").WithComparison(StringComparison.Ordinal);
+
+        model.SetPerformanceResourceOrder(["gpu-0", "cpu"], 0);
+        host.RunFrames(20);
+        resources = PerformancePage.BuildResources(model, model.Snapshot.Peek());
+        await Assert.That(resources[0].Id).IsEqualTo("gpu-0");
+        await Assert.That(resources[1].Id).IsEqualTo("cpu");
+        await Assert.That(model.Settings.Performance.ResourceOrder[0]).IsEqualTo("gpu-0");
+        await Assert.That(model.Ui.Peek().ResourceIndex).IsEqualTo(0);
+        List<Element> items = host.FindAll(e => HasClass(e, "wt-res-item"));
+        await Assert.That(items[0].GetAttribute("aria-label")).Contains("Test GeForce RTX 5070").WithComparison(StringComparison.Ordinal);
+
+        settings.Performance.ResourceOrder = [" gpu-0 ", "gpu-0", "", "cpu"];
+        string normalized = string.Join(',', settings.Normalize().Performance.ResourceOrder);
+        await Assert.That(normalized).IsEqualTo("gpu-0,cpu");
+    }
+
+    [Test]
+    public async Task PerformancePage_battery_uses_trend_chart_tiles_and_power_chart()
+    {
+        AppRuntime runtime = CreateRuntime();
+        await runtime.Sampler.SampleOnceAsync();
+        var settings = ChineseSettings();
+        settings.Startup.DefaultPage = AppPage.Performance;
+        var page = new ShellPage { Runtime = runtime, Settings = settings, AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames();
+        AppModel model = page.Model!;
+
+        var battery = new BatteryMetrics
+        {
+            IsPresent = true,
+            OnAcPower = false,
+            IsCharging = false,
+            ChargePercent = MetricValue<double>.Valid(72.4, MetricSource.Win32),
+            DischargePowerWatts = MetricValue<double>.Valid(10.3, MetricSource.Win32),
+            HealthPercent = MetricValue<double>.Valid(93.1, MetricSource.Win32),
+            CycleCount = MetricValue<int>.Valid(142, MetricSource.Win32),
+            EstimatedRemainingMinutes = MetricValue<int>.Valid(345, MetricSource.Win32),
+        };
+        SnapshotView snapshot = model.Snapshot.Peek();
+        SystemMetrics system = snapshot.System with { Battery = battery };
+        model.Snapshot.Value = snapshot with { System = system };
+        model.History.Append(system);
+        model.UpdateUi(s => s with { SettingsRevision = s.SettingsRevision + 1 });
+        host.RunFrames(10);
+        List<PerformanceResource> resources = PerformancePage.BuildResources(model, model.Snapshot.Peek());
+        int batteryIndex = resources.FindIndex(resource => resource.Kind == PerformanceResourceKind.Battery);
+        await Assert.That(batteryIndex).IsGreaterThanOrEqualTo(0);
+        model.SelectResource(batteryIndex);
+        host.RunFrames(20);
+
+        string text = host.Root.RootElement.TextContent;
+        await Assert.That(text).Contains("剩余电量").WithComparison(StringComparison.Ordinal);
+        await Assert.That(text).Contains("预计剩余时间").WithComparison(StringComparison.Ordinal);
+        await Assert.That(text).Contains("放电功率趋势（估算）").WithComparison(StringComparison.Ordinal);
+        await Assert.That(host.FindAll(e => e.GetAttribute("class") == "wt-quick-tile").Count).IsEqualTo(4);
+        await Assert.That(host.FindAll(e => HasClass(e, "wt-chart-plot")).Count).IsEqualTo(1);
+        await Assert.That(host.FindAll(e => HasClass(e, "wt-battery-visual")).Count).IsEqualTo(0);
+        await Assert.That(host.FindAll(e => HasClass(e, "wt-batt-shell")).Count).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task Context_menu_flips_inside_window_and_avoids_horizontal_scroll_content()
+    {
+        AppRuntime runtime = CreateRuntime();
+        await runtime.Sampler.SampleOnceAsync();
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames();
+        AppModel model = page.Model!;
+        model.OpenContextMenu(new ContextMenuModel(
+            [
+                new ContextMenuItem("详情"),
+                new ContextMenuItem("一个很长很长的菜单选项用于验证不会出现横向滚动条"),
+                new ContextMenuItem("禁用项", Disabled: true, DisabledReason: "这是一个很长的禁用原因说明"),
+            ],
+            1200,
+            760,
+            "测试菜单"));
+        host.RunFrames(20);
+
+        Element menu = await Assert.That(host.FindAll(e => e.GetAttribute("class") == "wt-menu")).HasSingleItem();
+        Rect rect = menu.GetBoundingClientRect();
+        await Assert.That(rect.Left).IsGreaterThanOrEqualTo(0f);
+        await Assert.That(rect.Top).IsGreaterThanOrEqualTo(0f);
+        await Assert.That(rect.Right).IsLessThanOrEqualTo(1240f + 0.5f);
+        await Assert.That(rect.Bottom).IsLessThanOrEqualTo(800f + 0.5f);
+        await Assert.That(menu.GetStyleOverride("left")).IsNotNull();
+        await Assert.That(menu.GetStyleOverride("top")).IsNotNull();
+        await Assert.That(host.FindAll(e => HasClass(e, "wt-menu-reason")).Count).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task Management_lists_type_ahead_selects_rows_and_resolves_app_icons()
+    {
+        var serviceStore = new FakeServiceStore();
+        serviceStore.Items.Add(new ServiceInfo("AlphaSvc", "Alpha Service", "A", ServiceState.Stopped, ServiceStartType.Manual, false, null, "LocalSystem", @"C:\Windows\System32\notepad.exe", "A", [], [], false, false));
+        serviceStore.Items.Add(new ServiceInfo("BetaSvc", "Beta Service", "B", ServiceState.Running, ServiceStartType.Automatic, false, 100, "LocalSystem", @"C:\Windows\System32\notepad.exe", "B", [], [], false, false));
+        serviceStore.Items.Add(new ServiceInfo("GammaSvc", "Gamma Service", "G", ServiceState.Stopped, ServiceStartType.Manual, false, null, "LocalSystem", @"C:\Windows\System32\notepad.exe", "G", [], [], false, false));
+        var startupStore = new FakeStartupStore();
+        startupStore.Items.Add(new StartupItem("alpha", "Alpha Startup", null, null, true, StartupLocationKind.RegistryCurrentUser, "\"C:\\Windows\\notepad.exe\"", @"C:\Windows\notepad.exe", false, false));
+        startupStore.Items.Add(new StartupItem("beta", "Beta Startup", null, null, true, StartupLocationKind.RegistryCurrentUser, "\"C:\\Windows\\notepad.exe\"", @"C:\Windows\notepad.exe", false, false));
+        var connectionStore = new FakeConnectionStore();
+        connectionStore.Items.Add(new ConnectionInfo("c1", ConnectionProtocol.Tcp, ConnectionAddressFamily.IPv4, "127.0.0.1", 5000, "127.0.0.1", 443, ConnectionState.Established, 100, "alpha.exe", @"C:\Windows\notepad.exe", new ProcessKey(100, 1000)));
+        connectionStore.Items.Add(new ConnectionInfo("c2", ConnectionProtocol.Tcp, ConnectionAddressFamily.IPv4, "127.0.0.1", 5001, "127.0.0.1", 443, ConnectionState.Established, 101, "beta.exe", @"C:\Windows\notepad.exe", new ProcessKey(101, 1000)));
+
+        AppRuntime runtime = CreateRuntime(icons: new StubIconSource(), services: serviceStore, startup: startupStore, connections: connectionStore);
+        await runtime.Sampler.SampleOnceAsync();
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames();
+        AppModel model = page.Model!;
+
+        model.SetPage(AppPage.Services);
+        await model.LoadServicesAsync();
+        host.RunFrames(20);
+        PressKey(host, PhysicalKey.KeyB, "b", "b");
+        host.RunFrames(20);
+        await Assert.That(model.Ui.Peek().SelectedServices).Contains("BetaSvc");
+        await Assert.That(model.Ui.Peek().ManagementScrollKey).IsEqualTo("BetaSvc");
+        await Assert.That(model.Ui.Peek().ManagementScrollRevision).IsGreaterThan(0);
+        for (int attempt = 0; attempt < 100 && model.Icons.CachedProcessCount < serviceStore.Items.Count; attempt++)
+        {
+            await Task.Delay(10);
+        }
+
+        host.RunFrames(20);
+        await Assert.That(host.FindAll(e => HasClass(e, "wt-app-icon")).Count).IsGreaterThan(0);
+
+        model.SetPage(AppPage.Startup);
+        await model.LoadStartupAsync();
+        host.RunFrames(20);
+        PressKey(host, PhysicalKey.KeyB, "b", "b");
+        host.RunFrames(20);
+        await Assert.That(model.Ui.Peek().SelectedStartup).Contains("beta");
+
+        model.SetPage(AppPage.Connections);
+        await model.LoadConnectionsAsync();
+        host.RunFrames(20);
+        PressKey(host, PhysicalKey.KeyB, "b", "b");
+        host.RunFrames(20);
+        await Assert.That(model.Ui.Peek().SelectedConnections).Contains("c2");
+    }
+
+    private static void PressKey(UiHost host, PhysicalKey key, string logical, string text, KeyModifiers modifiers = KeyModifiers.None)
+    {
+        var raw = new RawKeyEvent(RawKeyEventType.Down, key, modifiers, false, 0, TimeSpan.Zero, logical);
+        host.Root.Input.DispatchKey(in raw, text);
+    }
+
+    private static void SendPointer(
+        UiHost host,
+        RawPointerEventType type,
+        double x,
+        double y,
+        PointerButtons changedButton,
+        PointerButtons buttons)
+    {
+        var raw = new RawPointerEvent(
+            type,
+            PointerType.Mouse,
+            1,
+            new Point((float)x, (float)y),
+            changedButton,
+            buttons,
+            KeyModifiers.None,
+            TimeSpan.Zero,
+            1f,
+            0,
+            0,
+            false);
+        host.Root.Input.DispatchPointer(in raw);
+    }
+
+    [Test]
+    public async Task PerformancePage_resource_cards_can_be_dragged_to_reorder_and_keep_selection()
+    {
+        AppRuntime runtime = CreateRuntime();
+        await runtime.Sampler.SampleOnceAsync();
+        var settings = ChineseSettings();
+        settings.Startup.DefaultPage = AppPage.Performance;
+        var page = new ShellPage { Runtime = runtime, Settings = settings, AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames(20);
+        AppModel model = page.Model!;
+        await Assert.That(model.Ui.Peek().ResourceIndex).IsEqualTo(0);
+
+        List<Element> items = host.FindAll(e => HasClass(e, "wt-res-item"));
+        await Assert.That(items.Count).IsGreaterThanOrEqualTo(3);
+        Rect first = items[0].GetBoundingClientRect();
+        Rect second = items[1].GetBoundingClientRect();
+        double x = first.Left + Math.Min(40f, first.Width / 2f);
+        double startY = first.Top + first.Height / 2f;
+        double endY = second.Top + second.Height + 4f;
+        SendPointer(host, RawPointerEventType.Down, x, startY, PointerButtons.Left, PointerButtons.Left);
+        host.RunFrames(4);
+        SendPointer(host, RawPointerEventType.Move, x, startY + 12, PointerButtons.None, PointerButtons.Left);
+        host.RunFrames(4);
+        SendPointer(host, RawPointerEventType.Move, x, endY, PointerButtons.None, PointerButtons.Left);
+        host.RunFrames(4);
+        SendPointer(host, RawPointerEventType.Up, x, endY, PointerButtons.Left, PointerButtons.None);
+        host.RunFrames(20);
+
+        await Assert.That(model.Settings.Performance.ResourceOrder[0]).IsEqualTo("memory");
+        await Assert.That(model.Settings.Performance.ResourceOrder[1]).IsEqualTo("cpu");
+        await Assert.That(model.Ui.Peek().ResourceIndex).IsEqualTo(1);
+        List<Element> reordered = host.FindAll(e => HasClass(e, "wt-res-item"));
+        await Assert.That(reordered[0].GetAttribute("aria-label")).Contains("内存").WithComparison(StringComparison.Ordinal);
     }
 
     [Test]

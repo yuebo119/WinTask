@@ -98,12 +98,14 @@ internal static class ManagementUi
         Action<PointerEvent>? onDoubleClick = null,
         Action<PointerEvent>? onRightClick = null,
         IEnumerable<Node>? cells = null,
-        string? ariaLabel = null)
+        string? ariaLabel = null,
+        Ref<Element>? rowRef = null)
     {
         var row = new Div
         {
             Class = "wt-mt-row" + (selected ? " selected" : string.Empty) + (group ? " group" : string.Empty),
             Style = style,
+            Ref = rowRef,
             Role = Role.Row,
             OnClick = onClick,
             OnDoubleClick = onDoubleClick,
@@ -207,4 +209,11 @@ internal static class ManagementUi
         ConnectionState.TimeWait or ConnectionState.CloseWait or ConnectionState.FinWait1 or ConnectionState.FinWait2 or ConnectionState.LastAck or ConnectionState.Closing => "suspended",
         _ => string.Empty,
     };
+
+    internal static bool IsIconPath(string? path) =>
+        !string.IsNullOrWhiteSpace(path)
+        && (path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
+            || path.EndsWith(".dll", StringComparison.OrdinalIgnoreCase)
+            || path.EndsWith(".ico", StringComparison.OrdinalIgnoreCase)
+            || path.EndsWith(".cpl", StringComparison.OrdinalIgnoreCase));
 }

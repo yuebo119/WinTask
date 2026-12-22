@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
+using AwAUI;
 using AwAUI.Platform;
 using AwAUI.UI;
 using WinTask.Domain;
@@ -32,7 +33,8 @@ public sealed record PerformanceResource(
     IReadOnlyList<double?> SeriesB,
     string? SeriesBLabel,
     int Index,
-    int SourceIndex);
+    int SourceIndex,
+    string? ModelName = null);
 
 /// <summary>Performance page: resource sidebar, overview chart/stats and detail cards.</summary>
 public sealed class PerformancePage : Component
@@ -58,6 +60,15 @@ public sealed class PerformancePage : Component
     private Element? _dragSidebarSplitter;
     private Element? _dragPerfRoot;
     private long _lastSidebarDownTime;
+    private readonly List<Ref<Element>> _resourceItemRefs = [];
+    private int _dragResourceIndex = -1;
+    private long _dragResourcePointerId;
+    private double _dragResourceStartY;
+    private bool _dragResourceActive;
+    private int _dragResourceInsertIndex = -1;
+    private bool _suppressResourceClick;
+    private Ref<Element>? _dragResourceSourceRef;
+    private Ref<Element>? _dragResourceHighlightRef;
 
     public AppModel? Model { get; set; }
 
@@ -189,6 +200,7 @@ public sealed class PerformancePage : Component
                     }
                 }
 
+                max = NiceMax(max);
                 resources.Add(new PerformanceResource(
                     "net-" + i.ToString(CultureInfo.InvariantCulture),
                     PerformanceResourceKind.Network,
@@ -211,7 +223,8 @@ public sealed class PerformancePage : Component
             GpuAdapterMetrics gpu = system.Gpus[i];
             double? utilization = gpu.UtilizationPercent.HasValue ? gpu.UtilizationPercent.Value : null;
             string subtitle = (gpu.IsSoftware ? "软件渲染 · " : string.Empty)
-                + (gpu.BusiestEngine ?? "无引擎数据")
+                + "GPU " + i.ToString(CultureInfo.InvariantCulture)
+                + " · " + (gpu.BusiestEngine ?? "无引擎数据")
                 + " · 专用 " + (gpu.DedicatedMemoryUsedBytes.HasValue ? MetricFormatter.FormatBytes(gpu.DedicatedMemoryUsedBytes.Value) : "—")
                 + " / " + MetricFormatter.FormatBytes(gpu.DedicatedMemoryBytes);
             resources.Add(new PerformanceResource(
@@ -227,7 +240,8 @@ public sealed class PerformancePage : Component
                 [],
                 null,
                 resources.Count,
-                i));
+                i,
+                string.IsNullOrWhiteSpace(gpu.Name) ? null : gpu.Name));
         }
 
         BatteryMetrics battery = MergeBattery(system.Battery, hw.Battery);
@@ -271,7 +285,55 @@ public sealed class PerformancePage : Component
                 0));
         }
 
-        return resources;
+        return ApplyResourceOrder(resources, model.Settings.Performance.ResourceOrder);
+    }
+
+    private static List<PerformanceResource> ApplyResourceOrder(List<PerformanceResource> resources, IReadOnlyList<string> order)
+    {
+        if (order.Count == 0)
+        {
+            return resources;
+        }
+
+        var byId = new Dictionary<string, PerformanceResource>(resources.Count, StringComparer.Ordinal);
+        for (int i = 0; i < resources.Count; i++)
+        {
+            byId[resources[i].Id] = resources[i];
+        }
+
+        var ordered = new List<PerformanceResource>(resources.Count);
+        var used = new HashSet<string>(StringComparer.Ordinal);
+        for (int i = 0; i < order.Count; i++)
+        {
+            string id = order[i];
+            if (byId.TryGetValue(id, out PerformanceResource? resource) && used.Add(id))
+            {
+                ordered.Add(resource);
+            }
+        }
+
+        for (int i = 0; i < resources.Count; i++)
+        {
+            if (used.Add(resources[i].Id))
+            {
+                ordered.Add(resources[i]);
+            }
+        }
+
+        return ordered;
+    }
+
+    private static double NiceMax(double value)
+    {
+        if (value <= 0 || double.IsNaN(value) || double.IsInfinity(value))
+        {
+            return 1;
+        }
+
+        double exponent = Math.Floor(Math.Log10(value));
+        double fraction = value / Math.Pow(10, exponent);
+        double nice = fraction <= 1 ? 1 : fraction <= 2 ? 2 : fraction <= 2.5 ? 2.5 : fraction <= 5 ? 5 : 10;
+        return nice * Math.Pow(10, exponent);
     }
 
     private static IReadOnlyList<double?> Windowed(IReadOnlyList<double?> series, int seconds)
@@ -293,6 +355,7 @@ public sealed class PerformancePage : Component
 
     private Node BuildSidebar(AppModel model, List<PerformanceResource> resources, int activeIndex)
     {
+        _resourceItemRefs.Clear();
         var list = new Div { Class = "wt-res-list", AriaLabel = "资源列表" };
         for (int i = 0; i < resources.Count; i++)
         {
@@ -301,23 +364,52 @@ public sealed class PerformancePage : Component
             string color = ResourceColor(resource.Kind);
             bool network = resource.Kind == PerformanceResourceKind.Network;
             IReadOnlyList<double?>? seriesB = network && resource.SeriesB.Count > 0 ? resource.SeriesB : null;
+            string displayTitle = resource.Kind == PerformanceResourceKind.Gpu && !string.IsNullOrWhiteSpace(resource.ModelName)
+                ? resource.ModelName!
+                : resource.Title;
+            string localizedTitle = Loc.T(displayTitle);
+            string localizedValue = Loc.T(resource.ValueText);
+            var itemRef = new Ref<Element>();
+            _resourceItemRefs.Add(itemRef);
             var item = new Div
             {
-                Class = "wt-res-item " + ResourceClass(resource.Kind) + (i == activeIndex ? " active" : string.Empty),
+                Class = "wt-res-item " + ResourceClass(resource.Kind) + (i == activeIndex ? " active" : string.Empty) + (i == _dragResourceIndex && _dragResourceActive ? " dragging" : string.Empty),
+                Ref = itemRef,
                 Role = Role.Button,
                 TabIndex = 0,
-                AriaLabel = resource.Title + " " + resource.ValueText,
+                AriaLabel = localizedTitle + " " + localizedValue + "，" + Loc.T("可拖动调整顺序"),
                 OnClick = e =>
                 {
                     e.StopPropagation();
+                    if (_suppressResourceClick)
+                    {
+                        _suppressResourceClick = false;
+                        return;
+                    }
+
                     model.SelectResource(captured);
                 },
+                OnPointerDown = e => OnResourcePointerDown(e, captured),
+                OnPointerMove = e => OnResourcePointerMove(e, resources),
+                OnPointerUp = e => OnResourcePointerUp(e, resources, activeIndex, cancel: false),
+                OnPointerCancel = e => OnResourcePointerUp(e, resources, activeIndex, cancel: true),
                 OnKeyDown = e =>
                 {
                     if (e.Key is "Enter" or " ")
                     {
                         e.PreventDefault();
                         model.SelectResource(captured);
+                        return;
+                    }
+
+                    if ((e.Modifiers & KeyModifiers.Alt) != 0 && e.Key is "ArrowUp" or "ArrowDown")
+                    {
+                        int target = Math.Clamp(captured + (e.Key == "ArrowUp" ? -1 : 1), 0, resources.Count - 1);
+                        if (target != captured)
+                        {
+                            e.PreventDefault();
+                            CommitResourceMove(model, resources, activeIndex, captured, target);
+                        }
                     }
                 },
                 Children =
@@ -340,20 +432,21 @@ public sealed class PerformancePage : Component
                         Class = "wt-res-text",
                         Children =
                         [
-                            new Text(resource.Title) { Class = "wt-res-name" },
                             new Div
                             {
-                                Class = "wt-res-meta",
+                                Class = "wt-res-top",
                                 Children =
                                 [
+                                    new Text(displayTitle) { Class = "wt-res-name" },
                                     new Text(resource.ValueText) { Class = "wt-res-value" },
-                                    new Text(resource.Subtitle) { Class = "wt-res-sub" },
                                 ],
                             },
+                            new Text(resource.Subtitle) { Class = "wt-res-sub" },
                         ],
                     },
                 ],
             };
+            item.Attributes["title"] = localizedTitle + " · " + localizedValue + "\n" + Loc.T("拖动调整顺序");
             list.Children.Add(item);
         }
 
@@ -374,6 +467,148 @@ public sealed class PerformancePage : Component
                 list,
             ],
         };
+    }
+
+    private void OnResourcePointerDown(PointerEvent e, int index)
+    {
+        if (e.Button != PointerButtons.Left || Model is null)
+        {
+            return;
+        }
+
+        _dragResourceIndex = index;
+        _dragResourcePointerId = e.PointerId;
+        _dragResourceStartY = e.Position.Y;
+        _dragResourceActive = false;
+        _dragResourceInsertIndex = -1;
+        _suppressResourceClick = false;
+        _dragResourceSourceRef = index >= 0 && index < _resourceItemRefs.Count ? _resourceItemRefs[index] : null;
+        _dragResourceHighlightRef = null;
+        e.Target?.SetPointerCapture(e.PointerId);
+    }
+
+    private void OnResourcePointerMove(PointerEvent e, List<PerformanceResource> resources)
+    {
+        if (_dragResourceIndex < 0 || e.PointerId != _dragResourcePointerId)
+        {
+            return;
+        }
+
+        double delta = e.Position.Y - _dragResourceStartY;
+        if (!_dragResourceActive)
+        {
+            if (Math.Abs(delta) < 6)
+            {
+                return;
+            }
+
+            _dragResourceActive = true;
+            _suppressResourceClick = true;
+            _dragResourceSourceRef?.Current?.SetStyleOverride("opacity", "0.45");
+        }
+
+        e.PreventDefault();
+        int insert = resources.Count;
+        for (int i = 0; i < resources.Count && i < _resourceItemRefs.Count; i++)
+        {
+            if (_resourceItemRefs[i].Current is not { } element)
+            {
+                continue;
+            }
+
+            Rect rect = element.GetBoundingClientRect();
+            if (e.Position.Y < rect.Top + rect.Height / 2)
+            {
+                insert = i;
+                break;
+            }
+        }
+
+        if (insert == _dragResourceInsertIndex)
+        {
+            return;
+        }
+
+        _dragResourceInsertIndex = insert;
+        ClearResourceHighlight();
+        if (resources.Count == 0)
+        {
+            return;
+        }
+
+        int highlightIndex = insert < resources.Count ? insert : resources.Count - 1;
+        if (highlightIndex >= 0 && highlightIndex < _resourceItemRefs.Count)
+        {
+            Ref<Element> targetRef = _resourceItemRefs[highlightIndex];
+            string shadow = insert < resources.Count ? "inset 0 2px 0 var(--wt-primary)" : "inset 0 -2px 0 var(--wt-primary)";
+            targetRef.Current?.SetStyleOverride("box-shadow", shadow);
+            _dragResourceHighlightRef = targetRef;
+        }
+    }
+
+    private void OnResourcePointerUp(PointerEvent e, List<PerformanceResource> resources, int activeIndex, bool cancel)
+    {
+        if (_dragResourceIndex < 0 || e.PointerId != _dragResourcePointerId)
+        {
+            return;
+        }
+
+        e.Target?.ReleasePointerCapture(e.PointerId);
+        int from = _dragResourceIndex;
+        int insert = _dragResourceInsertIndex;
+        bool active = _dragResourceActive;
+        ClearResourceDragVisuals();
+        _dragResourceIndex = -1;
+        _dragResourcePointerId = 0;
+        _dragResourceActive = false;
+        _dragResourceInsertIndex = -1;
+        if (cancel || !active || insert < 0 || Model is null)
+        {
+            return;
+        }
+
+        int newIndex = insert > from ? insert - 1 : insert;
+        CommitResourceMove(Model, resources, activeIndex, from, newIndex);
+    }
+
+    private void ClearResourceHighlight()
+    {
+        _dragResourceHighlightRef?.Current?.SetStyleOverride("box-shadow", null);
+        _dragResourceHighlightRef = null;
+    }
+
+    private void ClearResourceDragVisuals()
+    {
+        ClearResourceHighlight();
+        _dragResourceSourceRef?.Current?.SetStyleOverride("opacity", null);
+        _dragResourceSourceRef = null;
+    }
+
+    private static void CommitResourceMove(AppModel model, List<PerformanceResource> resources, int activeIndex, int from, int newIndex)
+    {
+        if (from < 0 || from >= resources.Count)
+        {
+            return;
+        }
+
+        newIndex = Math.Clamp(newIndex, 0, resources.Count - 1);
+        if (newIndex == from)
+        {
+            return;
+        }
+
+        var order = new List<string>(resources.Count);
+        for (int i = 0; i < resources.Count; i++)
+        {
+            order.Add(resources[i].Id);
+        }
+
+        string moved = order[from];
+        order.RemoveAt(from);
+        order.Insert(newIndex, moved);
+        string activeId = resources[Math.Clamp(activeIndex, 0, resources.Count - 1)].Id;
+        int nextActive = order.IndexOf(activeId);
+        model.SetPerformanceResourceOrder(order, nextActive < 0 ? 0 : nextActive);
     }
 
     private static string ResourceClass(PerformanceResourceKind kind) => kind switch
@@ -887,6 +1122,14 @@ public sealed class PerformancePage : Component
             legend.Children.Add(LegendItem("#f59e0b", "发送", MetricFormatter.FormatNetworkRate(resource.SeriesB.Count > 0 ? resource.SeriesB[^1] : null)));
             headRight.Children.Add(legend);
         }
+        else if (resource.Kind == PerformanceResourceKind.Battery)
+        {
+            BatteryMetrics battery = MergeBattery(snapshot.System.Battery, model.Hardware.Peek().Battery);
+            var legend = new Div { Class = "wt-legend" };
+            legend.Children.Add(LegendItem("#22c55e", "剩余电量", resource.ValueText));
+            legend.Children.Add(LegendItem("#f59e0b", "放电功率", battery.DischargePowerWatts.HasValue ? MetricFormatter.FormatWatts(battery.DischargePowerWatts.Value) : MetricFormatter.NotAvailable));
+            headRight.Children.Add(legend);
+        }
 
         var children = new NodeList
         {
@@ -908,8 +1151,9 @@ public sealed class PerformancePage : Component
         else if (resource.Kind == PerformanceResourceKind.Battery)
         {
             BatteryMetrics battery = MergeBattery(snapshot.System.Battery, model.Hardware.Peek().Battery);
-            children.Add(BuildBatteryVisual(battery));
-            children.Add(BuildBatteryPowerExtras(model, battery, window));
+            string[] axis = BuildAxisLabels(100, network: false);
+            children.Add(BuildChartPlot(resource.SeriesA, null, 100, "#22c55e", null, window, Loc.ChartAria(resource.Title, window), axis));
+            children.Add(BuildBatteryExtras(model, battery, window));
         }
         else
         {
@@ -997,7 +1241,7 @@ public sealed class PerformancePage : Component
         {
             Class = "wt-chart-host",
             AriaLabel = ariaLabel,
-            Children = [Charts.Area(seriesA, seriesB, Math.Max(1, max), colorA, colorB, 620, 160)],
+            Children = [Charts.Area(seriesA, seriesB, Math.Max(1, max), colorA, colorB, 620, 180)],
         };
         var plot = new Div
         {
@@ -1220,7 +1464,7 @@ public sealed class PerformancePage : Component
                     Class = "wt-extra-head",
                     Children = [new Text("磁盘传输速率"), legend],
                 },
-                new Div { Class = "wt-subchart-host", Children = [Charts.Area(read, write, max, "#10b981", "#f59e0b", 620, 90)] },
+                new Div { Class = "wt-subchart-host", Children = [Charts.Area(read, write, NiceMax(max), "#10b981", "#f59e0b", 620, 92)] },
             ],
         };
     }
@@ -1346,35 +1590,46 @@ public sealed class PerformancePage : Component
         return battery.IsCharging == true ? "充电中" : "使用中（放电）";
     }
 
-    private static Node BuildBatteryVisual(BatteryMetrics battery)
+    private static Node BuildBatteryExtras(AppModel model, BatteryMetrics battery, int window)
     {
-        double charge = Math.Clamp(battery.ChargePercent.HasValue ? battery.ChargePercent.Value : 0, 0, 100);
-        var fill = new Div
+        string remaining = battery.EstimatedRemainingMinutes.HasValue ? FormatMinutes(battery.EstimatedRemainingMinutes.Value) : MetricFormatter.NotAvailable;
+        string powerText = battery.DischargePowerWatts.HasValue ? MetricFormatter.FormatWatts(battery.DischargePowerWatts.Value) : MetricFormatter.NotAvailable;
+        var tiles = new Div
         {
-            Class = "wt-batt-fill",
-            Style = "width:" + charge.ToString("0.#", CultureInfo.InvariantCulture) + "%;",
-            Children = [new Text(charge > 0 ? charge.ToString("0", CultureInfo.InvariantCulture) + "%" : MetricFormatter.NotAvailable)],
-        };
-        var visual = new Div
-        {
-            Class = "wt-battery-visual",
+            Class = "wt-battery-tiles",
             Children =
             [
-                new Div { Class = "wt-batt-shell", Children = [fill] },
-                new Text("使用中（放电）" + (battery.EstimatedRemainingMinutes.HasValue ? " · 预计剩余 " + FormatMinutes(battery.EstimatedRemainingMinutes.Value) : string.Empty)) { Class = "wt-batt-note" },
-                new Div
-                {
-                    Class = "wt-quick-tiles",
-                    Children =
-                    [
-                        QuickTile(battery.EstimatedRemainingMinutes.HasValue ? FormatMinutes(battery.EstimatedRemainingMinutes.Value) : "—", "剩余时间"),
-                        QuickTile(MetricFormatter.FormatPercent(battery.HealthPercent.HasValue ? battery.HealthPercent.Value : null), "健康度"),
-                        QuickTile(battery.CycleCount.HasValue ? battery.CycleCount.Value.ToString(CultureInfo.InvariantCulture) : "—", "循环次数"),
-                    ],
-                },
+                QuickTile(remaining, "预计剩余时间"),
+                QuickTile(powerText, "放电功率（估算）"),
+                QuickTile(MetricFormatter.FormatPercent(battery.HealthPercent.HasValue ? battery.HealthPercent.Value : null), "健康度"),
+                QuickTile(battery.CycleCount.HasValue ? battery.CycleCount.Value.ToString(CultureInfo.InvariantCulture) : MetricFormatter.NotAvailable, "循环次数"),
             ],
         };
-        return visual;
+
+        IReadOnlyList<double?> power = Windowed(model.History.BatteryPower, window);
+        double max = 1;
+        for (int i = 0; i < power.Count; i++)
+        {
+            if (power[i] is { } p && p > max)
+            {
+                max = p;
+            }
+        }
+
+        var powerBlock = new Div
+        {
+            Class = "wt-extra-block",
+            Children =
+            [
+                new Div
+                {
+                    Class = "wt-extra-head",
+                    Children = [new Text("放电功率趋势（估算）"), LegendItem("#f59e0b", "当前", powerText)],
+                },
+                new Div { Class = "wt-subchart-host", Children = [Charts.Area(power, null, NiceMax(max), "#f59e0b", null, 620, 92)] },
+            ],
+        };
+        return new Div { Class = "wt-battery-extras", Children = [tiles, powerBlock] };
     }
 
     private static Node QuickTile(string value, string label) => new Div
@@ -1395,47 +1650,11 @@ public sealed class PerformancePage : Component
         return hours > 0 ? string.Create(CultureInfo.InvariantCulture, $"{hours} 小时 {rest} 分") : string.Create(CultureInfo.InvariantCulture, $"{rest} 分钟");
     }
 
-    private static Node BuildBatteryPowerExtras(AppModel model, BatteryMetrics battery, int window)
-    {
-        IReadOnlyList<double?> power = Windowed(model.History.BatteryPower, window);
-        double max = 1;
-        for (int i = 0; i < power.Count; i++)
-        {
-            if (power[i] is { } p && p > max)
-            {
-                max = p;
-            }
-        }
-
-        string current = battery.DischargePowerWatts.HasValue ? MetricFormatter.FormatWatts(battery.DischargePowerWatts.Value) : MetricFormatter.NotAvailable;
-        return new Div
-        {
-            Class = "wt-extra-block",
-            Children =
-            [
-                new Div
-                {
-                    Class = "wt-extra-head",
-                    Children = [new Text("放电功率（估算）"), LegendItem("#f59e0b", "当前", current)],
-                },
-                new Div { Class = "wt-subchart-host", Children = [Charts.Area(power, null, max, "#f59e0b", null, 620, 80)] },
-            ],
-        };
-    }
-
     private static ContextMenuModel BuildChartMenu(AppModel model, UiState ui, PerformanceResource resource, double x, double y)
     {
         var items = new List<ContextMenuItem>();
         if (resource.Kind == PerformanceResourceKind.Cpu)
         {
-            items.Add(new ContextMenuItem(
-                "图形更改为",
-                Children:
-                [
-                    new ContextMenuItem("总体利用率", Checked: ui.CpuChartMode == CpuChartMode.Overall, Invoke: () => model.SetCpuChartMode(CpuChartMode.Overall)),
-                    new ContextMenuItem("逻辑处理器", Checked: ui.CpuChartMode == CpuChartMode.Logical, Invoke: () => model.SetCpuChartMode(CpuChartMode.Logical)),
-                    new ContextMenuItem("NUMA 节点", Checked: ui.CpuChartMode == CpuChartMode.Numa, Invoke: () => model.SetCpuChartMode(CpuChartMode.Numa)),
-                ]));
             items.Add(new ContextMenuItem("显示内核时间", Checked: ui.ShowKernelTime, Invoke: () => model.SetShowKernelTime(!ui.ShowKernelTime)));
             items.Add(new ContextMenuItem(string.Empty, IsSeparator: true));
         }

@@ -261,14 +261,14 @@ public static class ProcessColumnLayout
     {
         if (dragOverride is not null)
         {
-            return Math.Clamp(dragOverride.Value, 188, 360);
+            return Math.Clamp(dragOverride.Value, PerformanceSettings.MinSidebarWidth, PerformanceSettings.MaxSidebarWidth);
         }
 
         return breakpoint switch
         {
-            LayoutBreakpoint.Xl => 252,
-            LayoutBreakpoint.L => 224,
-            _ => 200,
+            LayoutBreakpoint.Xl => PerformanceSettings.DefaultSidebarWidth,
+            LayoutBreakpoint.L => 304,
+            _ => 276,
         };
     }
 

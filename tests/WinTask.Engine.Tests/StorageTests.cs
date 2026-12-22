@@ -58,6 +58,8 @@ public sealed class StorageTests : IDisposable
         settings.Components.TrayIconEnabled = true;
         settings.ProcessTable.ViewMode = ProcessViewMode.Tree;
         settings.ProcessTable.Columns.Add(new ProcessColumnSettings { Key = ProcessColumnKey.Name, Width = 320 });
+        settings.Performance.SidebarWidth = 360;
+        settings.Performance.ResourceOrder = ["memory", "cpu", "gpu-0"];
         settings.Window.Width = 1240;
         settings.Window.Height = 800;
 
@@ -76,6 +78,8 @@ public sealed class StorageTests : IDisposable
         await Assert.That(loaded.ProcessTable.ViewMode).IsEqualTo(ProcessViewMode.Tree);
         await Assert.That(loaded.ProcessTable.Columns).HasSingleItem();
         await Assert.That(loaded.ProcessTable.Columns[0].Width).IsEqualTo(320);
+        await Assert.That(loaded.Performance.SidebarWidth).IsEqualTo(360);
+        await Assert.That(string.Join(',', loaded.Performance.ResourceOrder)).IsEqualTo("memory,cpu,gpu-0");
         await Assert.That(loaded.Window.Width).IsEqualTo(1240);
 
         // Second save replaces the existing file without leaving temp files behind.

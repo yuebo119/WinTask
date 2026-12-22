@@ -15,6 +15,9 @@ public sealed class StartupPage : Component
 
     public Ref<Element>? SearchRef { get; set; }
 
+    private readonly ScrollController _scrollController = new();
+    private int _lastScrollRevision = -1;
+
     protected override Node Build()
     {
         Loc.Use(Model?.Settings.Language.Preference ?? LanguagePreference.SimplifiedChinese);
@@ -66,7 +69,9 @@ public sealed class StartupPage : Component
         toolbar.Children.Add(UiKit.IconButton(WtIcons.Refresh, () => _ = model.LoadStartupAsync(), "刷新启动项", tooltip: "刷新启动项", size: 14));
         toolbar.Children.Add(new Text("上次 BIOS 所用时间：" + (lastBios is { } seconds ? seconds.ToString("0.0", CultureInfo.InvariantCulture) + " 秒" : "—")) { Class = "wt-mt-note" });
 
-        var table = BuildTable(model, ui, rows, loading, error);
+        var rowRefs = new Dictionary<string, Ref<Element>>(StringComparer.Ordinal);
+        var table = BuildTable(model, ui, rows, loading, error, rowRefs);
+        RequestScroll(ui, rowRefs);
         return new Div
         {
             Class = "wt-page wt-page-startup",
@@ -75,7 +80,25 @@ public sealed class StartupPage : Component
         };
     }
 
-    private static Node BuildTable(AppModel model, UiState ui, List<StartupItem> rows, bool loading, string? error)
+    private void RequestScroll(UiState ui, Dictionary<string, Ref<Element>> rowRefs)
+    {
+        if (string.IsNullOrEmpty(ui.ManagementScrollKey) || ui.ManagementScrollRevision == _lastScrollRevision)
+        {
+            return;
+        }
+
+        _lastScrollRevision = ui.ManagementScrollRevision;
+        string key = ui.ManagementScrollKey!;
+        Root?.RequestAfterLayout(() =>
+        {
+            if (rowRefs.TryGetValue(key, out Ref<Element>? rowRef) && rowRef.Current is { } element)
+            {
+                _ = _scrollController.ScrollIntoView(element, ScrollAlignment.Nearest);
+            }
+        });
+    }
+
+    private Node BuildTable(AppModel model, UiState ui, List<StartupItem> rows, bool loading, string? error, Dictionary<string, Ref<Element>> rowRefs)
     {
         const string cols = "minmax(220px, 1.3fr) 150px 190px 96px 176px minmax(220px, 1.4fr)";
         var table = new Div { Class = "wt-mt", Role = Role.Grid, AriaLabel = "启动项列表", Style = "--wt-mcols: " + cols + ";" };
@@ -89,7 +112,7 @@ public sealed class StartupPage : Component
         header.Children.Add(ManagementUi.HeaderCell("命令", ""));
         table.Children.Add(header);
 
-        var scroll = new Div { Class = "wt-mt-scroll" };
+        var scroll = new Div { Class = "wt-mt-scroll", ScrollController = _scrollController };
         if (loading && rows.Count == 0)
         {
             scroll.Children.Add(ManagementUi.EmptyState("正在读取启动项…", "枚举注册表 Run、启动文件夹、应用包与计划任务", "…"));
@@ -111,7 +134,7 @@ public sealed class StartupPage : Component
                 bool selected = ui.SelectedStartup.Contains(item.Id);
                 var cells = new List<Node>
                 {
-                    BuildNameCell(item),
+                    BuildNameCell(model, item),
                     ManagementUi.Cell(string.IsNullOrWhiteSpace(item.Publisher) ? "—" : item.Publisher!, "muted", item.Publisher),
                     BuildStatusCell(model, item),
                     ManagementUi.Cell("未评估", "muted", "启动影响将在 0.3.0 结合登录时间线评估"),
@@ -119,9 +142,12 @@ public sealed class StartupPage : Component
                     ManagementUi.Cell(string.IsNullOrWhiteSpace(item.Command) ? "—" : item.Command, "mono muted", item.Command),
                 };
                 StartupItem captured = item;
+                var rowRef = new Ref<Element>();
+                rowRefs[item.Id] = rowRef;
                 var row = ManagementUi.Row(
                     string.Empty,
                     selected,
+                    rowRef: rowRef,
                     onClick: e =>
                     {
                         bool ctrl = (e.Modifiers & KeyModifiers.Control) != 0;
@@ -161,11 +187,19 @@ public sealed class StartupPage : Component
         return table;
     }
 
-    private static Node BuildNameCell(StartupItem item)
+    internal static ImageSource? ResolveIcon(AppModel model, StartupItem item)
+    {
+        string? path = ManagementIconPath.Resolve(item.TargetPath, item.Command);
+        return ManagementUi.IsIconPath(path)
+            ? model.Icons.GetOrRequestByPath("startup|" + item.Id, item.Name, path)
+            : null;
+    }
+
+    private static Node BuildNameCell(AppModel model, StartupItem item)
     {
         var cell = new Div { Class = "wt-mt-cell name" };
         cell.Attributes["role"] = "gridcell";
-        cell.Children.Add(UiKit.AppGlyph(item.Name, item.Id));
+        cell.Children.Add(UiKit.ProcessIcon(ResolveIcon(model, item), item.Name, item.Id));
         var text = new Div { Class = "wt-mt-name-text" };
         text.Children.Add(new Text(item.Name) { Class = "wt-mt-name" });
         if (item.IsInvalid)
@@ -229,21 +263,19 @@ public sealed class StartupPage : Component
                 Destructive: item.IsEnabled,
                 Invoke: () => model.RequestToggleStartup(item)),
             new(string.Empty, IsSeparator: true),
-            new(
-                "打开文件位置",
-                Disabled: string.IsNullOrWhiteSpace(item.TargetPath) || !System.IO.File.Exists(item.TargetPath),
-                DisabledReason: string.IsNullOrWhiteSpace(item.TargetPath) ? "缺少可执行文件路径" : !System.IO.File.Exists(item.TargetPath) ? "目标文件不存在" : null,
-                Invoke: item.TargetPath is { } path && System.IO.File.Exists(path) ? () => _ = model.OpenFileLocationAsync(path) : null),
-            new("复制命令", Invoke: () => _ = model.CopyTextAndToastAsync(item.Command, "已复制启动命令")),
-            new("复制名称", Invoke: () => _ = model.CopyTextAndToastAsync(item.Name, "已复制启动项名称")),
-            new(string.Empty, IsSeparator: true),
-            new(
-                "删除启动项",
-                Destructive: true,
-                Disabled: item.Location == StartupLocationKind.AppPackage,
-                DisabledReason: item.Location == StartupLocationKind.AppPackage ? "应用包启动项只能禁用" : null,
-                Invoke: item.Location == StartupLocationKind.AppPackage ? null : () => model.RequestDeleteStartup(item)),
         };
+        if (!string.IsNullOrWhiteSpace(item.TargetPath) && System.IO.File.Exists(item.TargetPath))
+        {
+            items.Add(new ContextMenuItem("打开文件位置", Invoke: () => _ = model.OpenFileLocationAsync(item.TargetPath!)));
+        }
+
+        items.Add(new ContextMenuItem("复制命令", Invoke: () => _ = model.CopyTextAndToastAsync(item.Command, "已复制启动命令")));
+        if (item.Location != StartupLocationKind.AppPackage)
+        {
+            items.Add(new ContextMenuItem(string.Empty, IsSeparator: true));
+            items.Add(new ContextMenuItem("删除启动项", Destructive: true, Invoke: () => model.RequestDeleteStartup(item)));
+        }
+
         return new ContextMenuModel(items, x, y);
     }
 
@@ -284,11 +316,7 @@ public sealed class StartupPage : Component
             badges.Add(UiKit.Badge("需管理员权限", "suspended"));
         }
 
-        Node icon = new Div
-        {
-            Class = "wt-app-glyph wt-app-c1 lg",
-            Children = [UiKit.Icon(WtIcons.Rocket, 18)],
-        };
+        Node icon = UiKit.ProcessIcon(ResolveIcon(model, item), item.Name, item.Id, large: true);
         Node header = ManagementUi.SheetHeader(
             item.Name,
             "启动项 · " + StartupViewLogic.LocationScopeText(item) + (string.IsNullOrWhiteSpace(item.Publisher) ? string.Empty : " · " + item.Publisher),

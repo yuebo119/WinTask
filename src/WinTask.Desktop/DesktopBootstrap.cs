@@ -1,4 +1,5 @@
 using System;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Threading.Tasks;
 using AwAUI.Graphics;
@@ -64,28 +65,43 @@ public sealed class DesktopBootstrap
     {
         Model = model;
         model.SettingsChanged = settings => SettingsChanged?.Invoke(settings);
-        model.RestartElevatedAsync = async () =>
+        model.RestartElevatedAsync = () =>
         {
             string exePath = Environment.ProcessPath ?? string.Empty;
             if (string.IsNullOrEmpty(exePath))
             {
-                return;
+                throw new InvalidOperationException("无法确定 WinTask 可执行文件路径");
             }
 
+            // Persist before the UAC prompt: the new instance must load the same settings even if
+            // the old window closes right after the elevated process is created. Save synchronously
+            // so the continuation and ForceExit stay on the UI thread.
+            model.SaveSettingsAsync().GetAwaiter().GetResult();
             var startInfo = new ProcessStartInfo
             {
                 FileName = exePath,
                 UseShellExecute = true,
                 Verb = "runas",
+                Arguments = "--elevated-restart",
             };
-            Process? process = Process.Start(startInfo);
-            if (process is null)
+            Process? process;
+            try
             {
-                return;
+                process = Process.Start(startInfo);
+            }
+            catch (Win32Exception ex) when (ex.NativeErrorCode == 1223)
+            {
+                throw new OperationCanceledException("已取消管理员权限请求", ex);
             }
 
-            await model.SaveSettingsAsync().ConfigureAwait(false);
+            if (process is null)
+            {
+                throw new InvalidOperationException("无法启动管理员权限实例");
+            }
+
+            process.Dispose();
             ForceExit?.Invoke();
+            return Task.CompletedTask;
         };
 
         model.OpenLogsFolderAction = () =>

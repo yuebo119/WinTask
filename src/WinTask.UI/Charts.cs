@@ -45,8 +45,8 @@ internal static class Charts
         double max,
         string colorA,
         string? colorB,
-        float width = 68,
-        float height = 38)
+        float width = 100,
+        float height = 58)
     {
         var sb = new StringBuilder(1024);
         AppendSvgHeader(sb, width, height);
@@ -67,10 +67,10 @@ internal static class Charts
         {
             if (seriesB is { Count: > 0 })
             {
-                AppendSeries(sb, seriesB, start, end, 1, 1, width, height, colorB ?? "#f59e0b", fill: true, strokeWidth: 1.4f, max: safeMax);
+                AppendSeries(sb, seriesB, start, end, 2, 2, width, height, colorB ?? "#f59e0b", fill: true, strokeWidth: 1.5f, max: safeMax);
             }
 
-            AppendSeries(sb, seriesA, start, end, 1, 1, width, height, colorA, fill: true, strokeWidth: 1.6f, max: safeMax);
+            AppendSeries(sb, seriesA, start, end, 2, 2, width, height, colorA, fill: true, strokeWidth: 1.8f, max: safeMax);
         }
 
         AppendSvgFooter(sb);
@@ -82,16 +82,23 @@ internal static class Charts
         };
     }
 
-    public static Node Area(IReadOnlyList<double?> seriesA, IReadOnlyList<double?>? seriesB, double max, string colorA, string? colorB, float width = 620, float height = 160)
+    public static Node Area(IReadOnlyList<double?> seriesA, IReadOnlyList<double?>? seriesB, double max, string colorA, string? colorB, float width = 620, float height = 180)
     {
         var sb = new StringBuilder(2048);
         AppendSvgHeader(sb, width, height);
-        // Horizontal gridlines at 0/25/50/75/100%.
+        // Adaptive neutral grid: readable on both light and dark cards without a per-theme chart redraw.
         for (int i = 0; i <= 4; i++)
         {
             double y = height * i / 4d;
             sb.Append("<line x1=\"0\" y1=\"").Append(F(y)).Append("\" x2=\"").Append(F(width)).Append("\" y2=\"").Append(F(y))
-                .Append("\" stroke=\"#e9e9ef\" stroke-width=\"1\" vector-effect=\"non-scaling-stroke\"/>");
+                .Append("\" stroke=\"#94a3b8\" stroke-opacity=\"0.22\" stroke-width=\"1\" vector-effect=\"non-scaling-stroke\"/>");
+        }
+
+        for (int i = 1; i <= 3; i++)
+        {
+            double x = width * i / 4d;
+            sb.Append("<line x1=\"").Append(F(x)).Append("\" y1=\"0\" x2=\"").Append(F(x)).Append("\" y2=\"").Append(F(height))
+                .Append("\" stroke=\"#94a3b8\" stroke-opacity=\"0.12\" stroke-width=\"1\" vector-effect=\"non-scaling-stroke\"/>");
         }
 
         double safeMax = max > 0 ? max : 1;
@@ -111,10 +118,10 @@ internal static class Charts
         {
             if (seriesB is { Count: > 0 })
             {
-                AppendSeries(sb, seriesB, start, end, 0, 0, width, height, colorB ?? "#f59e0b", fill: true, strokeWidth: 1.8f, max: safeMax);
+                AppendSeries(sb, seriesB, start, end, 0, 2, width, height, colorB ?? "#f59e0b", fill: true, strokeWidth: 1.8f, max: safeMax);
             }
 
-            AppendSeries(sb, seriesA, start, end, 0, 0, width, height, colorA, fill: true, strokeWidth: 2.1f, max: safeMax);
+            AppendSeries(sb, seriesA, start, end, 0, 2, width, height, colorA, fill: true, strokeWidth: 2.2f, max: safeMax);
         }
 
         AppendSvgFooter(sb);
@@ -212,6 +219,7 @@ internal static class Charts
             {
                 double clamped = Math.Clamp(last / max, 0, 1);
                 double y = padY + plotH - clamped * plotH;
+                sb.Append("<circle cx=\"").Append(F(lastX)).Append("\" cy=\"").Append(F(y)).Append("\" r=\"4\" fill=\"").Append(color).Append("\" fill-opacity=\"0.18\"/>");
                 sb.Append("<circle cx=\"").Append(F(lastX)).Append("\" cy=\"").Append(F(y)).Append("\" r=\"2\" fill=\"").Append(color).Append("\"/>");
                 break;
             }
@@ -233,7 +241,7 @@ internal static class Charts
                 sb.Append(' ').Append(F(points[i].X)).Append(',').Append(F(points[i].Y));
             }
 
-            sb.Append(' ').Append(F(points[^1].X)).Append(',').Append(F(bottom)).Append("\" fill=\"").Append(color).Append("\" fill-opacity=\"0.13\"/>");
+            sb.Append(' ').Append(F(points[^1].X)).Append(',').Append(F(bottom)).Append("\" fill=\"").Append(color).Append("\" fill-opacity=\"0.15\"/>");
         }
 
         if (points.Count == 1)

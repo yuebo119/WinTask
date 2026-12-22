@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 
 namespace WinTask.Domain;
@@ -183,16 +184,21 @@ public sealed class PerformanceSettings
 
     public const double MaxStatsWidth = 420;
 
-    public const double MinSidebarWidth = 188;
+    public const double MinSidebarWidth = 256;
 
-    public const double DefaultSidebarWidth = 252;
+    public const double DefaultSidebarWidth = 340;
 
-    public const double MaxSidebarWidth = 360;
+    public const double MaxSidebarWidth = 460;
+
+    public const int MaxResourceOrderEntries = 64;
 
     public double StatsWidth { get; set; } = DefaultStatsWidth;
 
-    /// <summary>Custom resource sidebar width; null keeps the responsive CSS default (252/224/200 px).</summary>
+    /// <summary>Custom resource sidebar width; null keeps the responsive CSS default (340/304/276 px).</summary>
     public double? SidebarWidth { get; set; }
+
+    /// <summary>Persisted sidebar resource order by stable resource id (cpu, memory, disk-0, net-0, gpu-0, battery, npu).</summary>
+    public List<string> ResourceOrder { get; set; } = [];
 }
 
 /// <summary>Process table category (columns, sort, view mode, selected page).</summary>
@@ -277,6 +283,8 @@ public sealed class AppSettings
             Performance.SidebarWidth = null;
         }
 
+        Performance.ResourceOrder = NormalizeResourceOrder(Performance.ResourceOrder);
+
         if (Startup.BackgroundIntervalSeconds is not (1 or 2 or 5 or 10))
         {
             Startup.BackgroundIntervalSeconds = 5;
@@ -319,5 +327,26 @@ public sealed class AppSettings
 
         SchemaVersion = CurrentSchemaVersion;
         return this;
+    }
+
+    private static List<string> NormalizeResourceOrder(List<string>? order)
+    {
+        if (order is null || order.Count == 0)
+        {
+            return [];
+        }
+
+        var result = new List<string>(System.Math.Min(order.Count, PerformanceSettings.MaxResourceOrderEntries));
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        for (int i = 0; i < order.Count && result.Count < PerformanceSettings.MaxResourceOrderEntries; i++)
+        {
+            string? id = order[i]?.Trim();
+            if (!string.IsNullOrEmpty(id) && seen.Add(id))
+            {
+                result.Add(id);
+            }
+        }
+
+        return result;
     }
 }

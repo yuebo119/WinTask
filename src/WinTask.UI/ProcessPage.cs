@@ -304,28 +304,30 @@ public sealed class ProcessPage : Component
         var items = new List<ContextMenuItem>
         {
             new("详情", Invoke: () => model.OpenDetail(row)),
-            new(
-                "切换到窗口",
-                Disabled: !row.HasVisibleWindow,
-                DisabledReason: row.HasVisibleWindow ? null : "该进程没有可见窗口",
-                Invoke: () => _ = model.RequestCommandAsync(new ProcessCommand { Kind = ProcessCommandKind.SwitchToWindow, Target = row.Key, TargetName = row.Name }, row)),
-            new(string.Empty, IsSeparator: true),
-            new(
-                "结束任务",
-                "Delete",
-                Destructive: true,
-                Disabled: isProtected,
-                DisabledReason: isProtected ? protectionReason : null,
-                Invoke: () => _ = model.RequestCommandAsync(AppModel.CreateCommand(ProcessCommandKind.EndProcess, row), row)),
-            new(
-                "结束进程树",
-                Disabled: isProtected,
-                DisabledReason: isProtected ? protectionReason : null,
-                Invoke: () => _ = model.RequestEndTreeAsync(row)),
         };
+        if (row.HasVisibleWindow)
+        {
+            items.Add(new ContextMenuItem(
+                "切换到窗口",
+                Invoke: () => _ = model.RequestCommandAsync(new ProcessCommand { Kind = ProcessCommandKind.SwitchToWindow, Target = row.Key, TargetName = row.Name }, row)));
+        }
+
+        items.Add(new ContextMenuItem(string.Empty, IsSeparator: true));
+        items.Add(new ContextMenuItem(
+            "结束任务",
+            "Delete",
+            Destructive: true,
+            Disabled: isProtected,
+            DisabledReason: isProtected ? protectionReason : null,
+            Invoke: () => _ = model.RequestCommandAsync(AppModel.CreateCommand(ProcessCommandKind.EndProcess, row), row)));
+        items.Add(new ContextMenuItem(
+            "结束进程树",
+            Disabled: isProtected,
+            DisabledReason: isProtected ? protectionReason : null,
+            Invoke: () => _ = model.RequestEndTreeAsync(row)));
         if (isExplorer)
         {
-            items.Add(new ContextMenuItem("重新启动", Destructive: true, Invoke: () => _ = model.RequestRestartExplorerAsync()));
+            items.Add(new ContextMenuItem("重新启动资源管理器", Destructive: true, Invoke: () => _ = model.RequestRestartExplorerAsync()));
         }
 
         items.Add(new ContextMenuItem(string.Empty, IsSeparator: true));
@@ -343,61 +345,33 @@ public sealed class ProcessPage : Component
             DisabledReason: isProtected ? protectionReason : null,
             Invoke: () => _ = model.RequestSetEfficiencyAsync([row], !row.IsEfficiencyMode)));
 
-        var priorityItems = new List<ContextMenuItem>();
-        foreach (ProcessPriorityLevel priority in new[]
-                 {
-                     ProcessPriorityLevel.Realtime, ProcessPriorityLevel.High, ProcessPriorityLevel.AboveNormal,
-                     ProcessPriorityLevel.Normal, ProcessPriorityLevel.BelowNormal, ProcessPriorityLevel.Idle,
-                 })
+        var singleRow = new List<ProcessRowView>(1) { row };
+        var priorityItems = BuildPriorityItems(model, singleRow, row.Priority, isProtected, protectionReason);
+        items.Add(new ContextMenuItem(
+            "设置优先级…",
+            Disabled: isProtected,
+            DisabledReason: isProtected ? protectionReason : null,
+            Invoke: isProtected ? null : () => model.OpenContextMenu(new ContextMenuModel(priorityItems, x, y, "设置优先级"))));
+        if (row.HasVisibleWindow)
         {
-            ProcessPriorityLevel captured = priority;
-            priorityItems.Add(new ContextMenuItem(
-                PriorityName(captured),
-                Checked: row.Priority == captured,
-                Disabled: isProtected,
-                DisabledReason: isProtected ? protectionReason : null,
-                Invoke: () => _ = model.RequestCommandAsync(
-                    new ProcessCommand { Kind = ProcessCommandKind.SetPriority, Target = row.Key, TargetName = row.Name, Priority = captured },
-                    row)));
+            items.Add(new ContextMenuItem("窗口操作…", Invoke: () => _ = model.OpenWindowMenuAsync(row, x, y)));
         }
 
-        items.Add(new ContextMenuItem("设置优先级", Children: priorityItems));
         items.Add(new ContextMenuItem(
-            "窗口操作",
-            Disabled: !row.HasVisibleWindow,
-            DisabledReason: row.HasVisibleWindow ? null : "该进程没有可见窗口",
-            Invoke: row.HasVisibleWindow ? () => _ = model.OpenWindowMenuAsync(row, x, y) : null));
-        items.Add(new ContextMenuItem(
-            "诊断与高级",
-            Children:
-            [
-                new ContextMenuItem("设置亲和性 / 高级操作…", Disabled: isProtected, DisabledReason: isProtected ? protectionReason : null, Invoke: isProtected ? null : () => model.OpenProcessAdvancedFromContext(row)),
-                new ContextMenuItem("I/O 优先级", Children:
-                [
-                    new ContextMenuItem("低", Invoke: () => model.RequestQuickIoPriority(row, IoPriorityLevel.Low)),
-                    new ContextMenuItem("正常", Invoke: () => model.RequestQuickIoPriority(row, IoPriorityLevel.Normal)),
-                    new ContextMenuItem("高", Invoke: () => model.RequestQuickIoPriority(row, IoPriorityLevel.High)),
-                ]),
-                new ContextMenuItem("内存优先级", Children:
-                [
-                    new ContextMenuItem("1 最低", Invoke: () => model.RequestQuickMemoryPriority(row, 1)),
-                    new ContextMenuItem("2 低", Invoke: () => model.RequestQuickMemoryPriority(row, 2)),
-                    new ContextMenuItem("3 中", Invoke: () => model.RequestQuickMemoryPriority(row, 3)),
-                    new ContextMenuItem("4 低于正常", Invoke: () => model.RequestQuickMemoryPriority(row, 4)),
-                    new ContextMenuItem("5 正常", Invoke: () => model.RequestQuickMemoryPriority(row, 5)),
-                ]),
-                new ContextMenuItem("分析等待链（0.3.0）", Disabled: true, DisabledReason: "0.3.0 开放"),
-                new ContextMenuItem("创建转储文件（0.3.0）", Disabled: true, DisabledReason: "0.3.0 开放"),
-            ]));
+            "高级操作…",
+            Disabled: isProtected,
+            DisabledReason: isProtected ? protectionReason : null,
+            Invoke: isProtected ? null : () => model.OpenProcessAdvancedFromContext(row)));
         items.Add(new ContextMenuItem(string.Empty, IsSeparator: true));
         items.Add(new ContextMenuItem("复制", "Ctrl+C", Invoke: () => _ = model.CopyTextAndToastAsync(BuildRowTsv(row), "已复制进程信息")));
-        items.Add(new ContextMenuItem(
-            "打开文件位置",
-            Disabled: string.IsNullOrWhiteSpace(row.Path),
-            DisabledReason: string.IsNullOrWhiteSpace(row.Path) ? "缺少可执行文件路径" : null,
-            Invoke: () => _ = model.RequestCommandAsync(
-                new ProcessCommand { Kind = ProcessCommandKind.OpenFileLocation, Target = row.Key, TargetName = row.Name, ExecutablePath = row.Path },
-                row)));
+        if (!string.IsNullOrWhiteSpace(row.Path))
+        {
+            items.Add(new ContextMenuItem(
+                "打开文件位置",
+                Invoke: () => _ = model.RequestCommandAsync(
+                    new ProcessCommand { Kind = ProcessCommandKind.OpenFileLocation, Target = row.Key, TargetName = row.Name, ExecutablePath = row.Path },
+                    row)));
+        }
 
         return new ContextMenuModel(items, x, y);
     }
@@ -418,21 +392,7 @@ public sealed class ProcessPage : Component
         }
 
         string protectionReason = "所选进程均受保护";
-        var priorityItems = new List<ContextMenuItem>();
-        foreach (ProcessPriorityLevel priority in new[]
-                 {
-                     ProcessPriorityLevel.Realtime, ProcessPriorityLevel.High, ProcessPriorityLevel.AboveNormal,
-                     ProcessPriorityLevel.Normal, ProcessPriorityLevel.BelowNormal, ProcessPriorityLevel.Idle,
-                 })
-        {
-            ProcessPriorityLevel captured = priority;
-            priorityItems.Add(new ContextMenuItem(
-                PriorityName(captured),
-                Disabled: allProtected,
-                DisabledReason: allProtected ? protectionReason : null,
-                Invoke: () => _ = model.RequestBatchCommandAsync(ProcessCommandKind.SetPriority, selectedRows, captured)));
-        }
-
+        var priorityItems = BuildPriorityItems(model, selectedRows, null, allProtected, protectionReason);
         var items = new List<ContextMenuItem>
         {
             new(
@@ -453,12 +413,55 @@ public sealed class ProcessPage : Component
                 Disabled: allProtected,
                 DisabledReason: allProtected ? protectionReason : null,
                 Invoke: () => _ = model.RequestSuspendResumeAsync(selectedRows, !anySuspended)),
-            new("设置优先级", Children: priorityItems),
+            new(
+                "设置优先级…",
+                Disabled: allProtected,
+                DisabledReason: allProtected ? protectionReason : null,
+                Invoke: allProtected ? null : () => model.OpenContextMenu(new ContextMenuModel(priorityItems, x, y, "设置优先级"))),
             new(string.Empty, IsSeparator: true),
             new("复制", "Ctrl+C", Invoke: () => _ = model.CopySelectedAsync(model.BuildViewRows())),
             new("取消选择", Invoke: model.ClearSelection),
         };
         return new ContextMenuModel(items, x, y);
+    }
+
+    private static List<ContextMenuItem> BuildPriorityItems(
+        AppModel model,
+        List<ProcessRowView> rows,
+        ProcessPriorityLevel? current,
+        bool allProtected,
+        string protectionReason)
+    {
+        var result = new List<ContextMenuItem>(6);
+        foreach (ProcessPriorityLevel priority in new[]
+                 {
+                     ProcessPriorityLevel.Realtime, ProcessPriorityLevel.High, ProcessPriorityLevel.AboveNormal,
+                     ProcessPriorityLevel.Normal, ProcessPriorityLevel.BelowNormal, ProcessPriorityLevel.Idle,
+                 })
+        {
+            ProcessPriorityLevel captured = priority;
+            result.Add(new ContextMenuItem(
+                PriorityName(captured),
+                Checked: current == captured,
+                Disabled: allProtected,
+                DisabledReason: allProtected ? protectionReason : null,
+                Invoke: () =>
+                {
+                    if (rows.Count == 1)
+                    {
+                        ProcessRowView only = rows[0];
+                        _ = model.RequestCommandAsync(
+                            new ProcessCommand { Kind = ProcessCommandKind.SetPriority, Target = only.Key, TargetName = only.Name, Priority = captured },
+                            only.ToRow());
+                    }
+                    else
+                    {
+                        _ = model.RequestBatchCommandAsync(ProcessCommandKind.SetPriority, rows, captured);
+                    }
+                }));
+        }
+
+        return result;
     }
 
     private static ContextMenuModel BuildGroupMenu(AppModel model, SnapshotView snapshot, ProcessViewRow viewRow, double x, double y)
@@ -484,20 +487,20 @@ public sealed class ProcessPage : Component
             }
         }
 
-        var items = new List<ContextMenuItem>
+        var items = new List<ContextMenuItem>();
+        if (windowTarget is not null)
         {
-            new(
+            items.Add(new ContextMenuItem(
                 "切换到窗口",
-                Disabled: windowTarget is null,
-                DisabledReason: windowTarget is null ? "该分组没有可见窗口" : null,
-                Invoke: windowTarget is not null ? () => _ = model.RequestCommandAsync(new ProcessCommand { Kind = ProcessCommandKind.SwitchToWindow, Target = windowTarget.Key, TargetName = windowTarget.Name }, windowTarget) : null),
-            new(string.Empty, IsSeparator: true),
-            new("结束任务", Destructive: true, Invoke: () => _ = model.RequestBatchCommandAsync(ProcessCommandKind.EndProcess, members)),
-            new("结束进程树", Destructive: true, Invoke: members.Count > 0 ? () => _ = model.RequestEndTreeAsync(members[0]) : null, Disabled: members.Count == 0),
-            new(string.Empty, IsSeparator: true),
-            new("复制分组（TSV）", Invoke: () => _ = model.CopyTextAndToastAsync(BuildGroupTsv(members), "已复制分组信息")),
-            new(viewRow.IsExpanded ? "折叠分组" : "展开分组", Invoke: () => model.ToggleGroupCollapsed(viewRow.GroupKey)),
-        };
+                Invoke: () => _ = model.RequestCommandAsync(new ProcessCommand { Kind = ProcessCommandKind.SwitchToWindow, Target = windowTarget.Key, TargetName = windowTarget.Name }, windowTarget)));
+            items.Add(new ContextMenuItem(string.Empty, IsSeparator: true));
+        }
+
+        items.Add(new ContextMenuItem("结束任务", Destructive: true, Invoke: () => _ = model.RequestBatchCommandAsync(ProcessCommandKind.EndProcess, members)));
+        items.Add(new ContextMenuItem("结束进程树", Destructive: true, Invoke: members.Count > 0 ? () => _ = model.RequestEndTreeAsync(members[0]) : null, Disabled: members.Count == 0));
+        items.Add(new ContextMenuItem(string.Empty, IsSeparator: true));
+        items.Add(new ContextMenuItem("复制分组信息", Invoke: () => _ = model.CopyTextAndToastAsync(BuildGroupTsv(members), "已复制分组信息")));
+        items.Add(new ContextMenuItem(viewRow.IsExpanded ? "折叠分组" : "展开分组", Invoke: () => model.ToggleGroupCollapsed(viewRow.GroupKey)));
         return new ContextMenuModel(items, x, y);
     }
 
@@ -534,12 +537,8 @@ public sealed class ProcessPage : Component
                 DisabledReason: ui.ColumnWidths.ContainsKey(key) ? null : "当前列宽为默认值",
                 Invoke: () => model.ResetColumnWidth(key)),
             new(
-                "资源值显示",
-                Children:
-                [
-                    new ContextMenuItem("实际值", Checked: ui.ResourceMode == ResourceDisplayMode.Actual, Invoke: () => model.SetResourceDisplayMode(ResourceDisplayMode.Actual)),
-                    new ContextMenuItem("百分比", Checked: ui.ResourceMode == ResourceDisplayMode.Percent, Invoke: () => model.SetResourceDisplayMode(ResourceDisplayMode.Percent)),
-                ]),
+                "资源值：" + (ui.ResourceMode == ResourceDisplayMode.Percent ? "百分比" : "实际值"),
+                Invoke: () => model.SetResourceDisplayMode(ui.ResourceMode == ResourceDisplayMode.Percent ? ResourceDisplayMode.Actual : ResourceDisplayMode.Percent)),
             new("恢复默认列", Invoke: model.ResetColumns),
         };
         return new ContextMenuModel(items, x, y);

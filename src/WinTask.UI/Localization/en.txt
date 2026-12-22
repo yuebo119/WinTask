@@ -1096,3 +1096,29 @@ CPU 集 {a} || CPU set {0}
 字母 / 数字键（连续输入前缀） || Letter / digit keys (type prefix)
 表头右键 / 双击列宽分隔条 || Header right-click / double-click column splitter
 拖入文件到进程页或工具栏“文件占用” || Drop a file onto Processes page or use "File occupancy" in toolbar
+已取消管理员权限请求 || Administrator elevation request canceled
+可拖动调整顺序 || Drag to reorder
+拖动调整顺序 || Drag to reorder
+放电功率趋势（估算） || Discharge power trend (estimated)
+显示内核时间 || Show kernel time
+资源值：百分比 || Resource values: Percent
+资源值：实际值 || Resource values: Actual
+设置优先级… || Set priority…
+窗口操作… || Window actions…
+高级操作… || Advanced actions…
+启动类型… || Startup type…
+重新启动资源管理器 || Restart Explorer
+复制分组信息 || Group information copied
+复制服务信息 || Service information copied
+复制连接信息 || Connection information copied
+在详情面板查看全部窗口 || View all windows in details
+切换到：{a} || Switch to: {0}
+最小化：{a} || Minimize: {0}
+最大化：{a} || Maximize: {0}
+还原：{a} || Restore: {0}
+关闭：{a} || Close: {0}
+窗口操作 || Window actions
+放电功率 || Discharge power
+{a} 个服务 · {b} 运行中 · 已选 {c} || {0} services · {1} running · {2} selected
+{a} 个启动项 · {b} 已启用 · {c} 已禁用 · 已选 {d} || {0} startup items · {1} enabled · {2} disabled · {3} selected
+监听 {a} · 已建立 {b} · UDP {c} · 已选 {d} || Listening {0} · Established {1} · UDP {2} · {3} selected
