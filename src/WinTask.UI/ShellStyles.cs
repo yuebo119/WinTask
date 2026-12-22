@@ -138,7 +138,7 @@ public static class ShellStyles
         .wt-app *, .wt-app *::before, .wt-app *::after { box-sizing: border-box; }
         .wt-app text, .wt-app span { white-space: nowrap; }
         .wt-app .wt-kv-value, .wt-app .wt-sheet-title, .wt-app .wt-dialog-desc, .wt-app .wt-field-desc,
-        .wt-app .wt-notice-box, .wt-app .wt-toast, .wt-app .wt-settings-content text, .wt-app .wt-hw-wrap {
+        .wt-app .wt-notice-box, .wt-app .wt-toast, .wt-app .wt-settings-content text, .wt-app .wt-about-scroll text, .wt-app .wt-legal-line, .wt-app .wt-hw-wrap {
             white-space: normal;
             overflow-wrap: anywhere;
         }
@@ -647,7 +647,7 @@ public static class ShellStyles
         .wt-settings-nav-item { height: 32px; padding: 0 10px; border-radius: 6px; display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--wt-muted-fg); cursor: pointer; }
         .wt-settings-nav-item:hover { background: var(--wt-hover); color: var(--wt-fg); }
         .wt-settings-nav-item.active { background: var(--wt-card); color: var(--wt-fg); font-weight: 550; border: 1px solid var(--wt-border); box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05); }
-        .wt-settings-content { flex: 1; min-width: 0; padding: 16px 20px 18px; overflow: auto; display: flex; flex-direction: column; gap: 4px; }
+        .wt-settings-content { flex: 1; min-width: 0; padding: 16px 20px 18px; overflow-y: auto; overflow-x: hidden; display: flex; flex-direction: column; gap: 4px; scrollbar-width: thin; scrollbar-color: var(--wt-border-strong) transparent; }
         .wt-settings-title { font-size: 15px; font-weight: 650; }
         .wt-settings-desc { font-size: 11.5px; color: var(--wt-muted-fg); margin-bottom: 4px; }
         .wt-settings-footer { height: 48px; flex: none; display: flex; align-items: center; justify-content: space-between; padding: 0 16px; border-top: 1px solid var(--wt-border-subtle); background: var(--wt-card); }
@@ -671,8 +671,11 @@ public static class ShellStyles
         .wt-brand-preview { width: 72px; height: 72px; border-radius: 16px; display: flex; align-items: center; justify-content: center; background: linear-gradient(135deg, #2563eb, #06b6d4); color: #ffffff; font-size: 34px; font-weight: 800; }
 
         /* ---------- about & legal documents ---------- */
-        .wt-settings.about { width: 860px; height: 720px; }
-        .wt-settings.about .wt-settings-content { padding: 12px 18px 12px; gap: 2px; }
+        .wt-about-pane { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: row; overflow: hidden; }
+        .wt-about-scroll { flex: 1; min-width: 0; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 16px 10px 18px 20px; display: flex; flex-direction: column; gap: 4px; scrollbar-width: none; }
+        .wt-about-scrollbar { position: relative; flex: none; width: 10px; margin: 14px 6px 14px 0; border-radius: 999px; background: var(--wt-muted); cursor: pointer; touch-action: none; }
+        .wt-about-thumb { position: absolute; left: 1px; right: 1px; top: 0; height: 40px; border-radius: 999px; background: var(--wt-border-strong); cursor: grab; transition: background 120ms ease; }
+        .wt-about-thumb:hover { background: var(--wt-muted-fg); }
         .wt-about-hero {
             display: flex; align-items: flex-start; gap: 14px; padding: 12px 14px;
             border: 1px solid var(--wt-border); border-radius: 12px;
@@ -717,7 +720,7 @@ public static class ShellStyles
         .wt-dialog.legal .wt-dialog-title { font-size: 17px; }
         .wt-dialog.legal .wt-dialog-body { flex: 1; min-height: 0; overflow: hidden; padding: 0 20px; display: flex; flex-direction: column; gap: 0; }
         .wt-dialog.legal .wt-dialog-footer { padding: 12px 20px; }
-        .wt-legal-scroll { flex: 1; min-height: 0; overflow: auto; border: 1px solid var(--wt-border); border-radius: 8px; background: var(--wt-muted); padding: 14px 16px; }
+        .wt-legal-scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; border: 1px solid var(--wt-border); border-radius: 8px; background: var(--wt-muted); padding: 14px 16px; scrollbar-width: thin; scrollbar-color: var(--wt-border-strong) transparent; }
         .wt-legal-text { display: flex; flex-direction: column; }
         .wt-legal-line { display: block; font-family: "Cascadia Mono", "Cascadia Code", Consolas, monospace; font-size: 11px; line-height: 1.55; color: var(--wt-fg2); white-space: normal; overflow-wrap: anywhere; }
         .wt-legal-gap { height: 7px; flex: none; }

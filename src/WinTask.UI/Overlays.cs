@@ -514,7 +514,7 @@ public static class Overlays
 
     // ---- settings ----
 
-    public static Node BuildSettings(AppModel model, UiState ui)
+    public static Node BuildSettings(AppModel model, UiState ui, AboutPane? aboutPane = null)
     {
         var nav = new Div { Class = "wt-settings-nav", AriaLabel = "设置分类" };
         (string Key, string Label, AwAUI.Svg.SvgDocument Icon)[] categories =
@@ -546,7 +546,9 @@ public static class Overlays
             nav.Children.Add(navItem);
         }
 
-        var content = new Div { Class = "wt-settings-content", Children = BuildSettingsContent(model, ui, ui.SettingsCategory) };
+        Node content = ui.SettingsCategory == "about"
+            ? CreateAboutPane(model, aboutPane)
+            : new Div { Class = "wt-settings-content", Children = BuildSettingsContent(model, ui, ui.SettingsCategory) };
         return new Div
         {
             Class = "wt-overlay",
@@ -559,7 +561,7 @@ public static class Overlays
             [
                 new Div
                 {
-                    Class = "wt-settings" + (ui.SettingsCategory == "about" ? " about" : string.Empty),
+                    Class = "wt-settings",
                     OnPointerDown = e => e.StopPropagation(),
                     Children =
                     [
@@ -705,11 +707,11 @@ public static class Overlays
                 break;
 
             case "about":
-                AddSettingsTitle(nodes, "关于 WinTask", "版本、手动更新、许可证、第三方组件与支持信息。");
-                nodes.Add(BuildAboutHero(model, ui));
-                nodes.Add(new Text("项目与支持") { Class = "wt-about-section-title" });
-                nodes.Add(BuildAboutLinks(model));
-                nodes.Add(BuildAboutSupport(model));
+                foreach (Node item in BuildAboutContent(model, ui))
+                {
+                    nodes.Add(item);
+                }
+
                 break;
 
             default:
@@ -730,6 +732,24 @@ public static class Overlays
                 break;
         }
 
+        return nodes;
+    }
+
+    private static AboutPane CreateAboutPane(AppModel model, AboutPane? aboutPane)
+    {
+        aboutPane ??= new AboutPane();
+        aboutPane.Model = model;
+        return aboutPane;
+    }
+
+    internal static NodeList BuildAboutContent(AppModel model, UiState ui)
+    {
+        var nodes = new NodeList();
+        AddSettingsTitle(nodes, "关于 WinTask", "版本、手动更新、许可证、第三方组件与支持信息。");
+        nodes.Add(BuildAboutHero(model, ui));
+        nodes.Add(new Text("项目与支持") { Class = "wt-about-section-title" });
+        nodes.Add(BuildAboutLinks(model));
+        nodes.Add(BuildAboutSupport(model));
         return nodes;
     }
 

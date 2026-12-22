@@ -231,6 +231,7 @@ public sealed class AppModel
 
     public PerformanceHistory History { get; } = new();
 
+
     public NullableRing DetailCpuHistory { get; } = new();
 
     public Func<string, Task>? CopyTextAsync { get; set; }

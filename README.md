@@ -99,7 +99,7 @@ powershell -ExecutionPolicy Bypass -File scripts/release.ps1 -Publish -NsisPath 
 | 视觉回归 | **28/28** 黄金截图逐像素一致（0 容差）+ 英文 UI 扫描通过 |
 | 启动 | 冷启动 P95 **118.06 ms**（软件）/ **125.86 ms**（D3D11）；热启动 P95 **75.2 ms** |
 | 交互 | UI tick P95 **3.22–3.48 ms**；1000 行排序 **1.16 ms**、平滑滚动 **2.39 ms**、远距跳转 **12.20 ms** |
-| 产物 | NativeAOT `WinTask.exe` **17,846,272 字节（17.02 MiB）**；NSIS 5,933,456 字节；便携 ZIP 7,689,086 字节 |
+| 产物 | NativeAOT `WinTask.exe` **17,852,416 字节（17.03 MiB）**；NSIS 5,933,498 字节；便携 ZIP 7,692,116 字节 |
 | 已知边界 | 0.1.0 按 ADR-0014 跳过空闲工作集/72 h soak/VM 测试；EV 签名与生产更新 URL/公钥待外部注入 |
 
 完整数据、历史基线与未验证项见 [0.1.0 验证记录](docs/wintask-0.1.0-verification.md)。
