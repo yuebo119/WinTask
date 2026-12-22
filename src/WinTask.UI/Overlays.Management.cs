@@ -143,8 +143,8 @@ public static partial class Overlays
             var actions = new Div { Class = "wt-col-row-actions" };
             if (!isName)
             {
-                actions.Children.Add(UiKit.IconButton(WtIcons.ArrowUp, () => model.MoveColumn(capturedKey, -1), "上移列 " + ProcessColumnLayout.Title(capturedKey), size: 12, tooltip: "上移"));
-                actions.Children.Add(UiKit.IconButton(WtIcons.ArrowDown, () => model.MoveColumn(capturedKey, 1), "下移列 " + ProcessColumnLayout.Title(capturedKey), size: 12, tooltip: "下移"));
+                actions.Children.Add(UiKit.IconButton(WtIcons.ArrowUp, () => model.MoveColumn(capturedKey, -1), "上移列 " + ProcessColumnLayout.Title(capturedKey), size: 14, tooltip: "上移"));
+                actions.Children.Add(UiKit.IconButton(WtIcons.ArrowDown, () => model.MoveColumn(capturedKey, 1), "下移列 " + ProcessColumnLayout.Title(capturedKey), size: 14, tooltip: "下移"));
             }
 
             var toggle = new Div
@@ -288,7 +288,7 @@ public static partial class Overlays
             AriaLabel = "拖入文件或文件夹查询占用",
             Children =
             [
-                UiKit.Icon(WtIcons.Folder, 20, "wt-dropzone-ico"),
+                UiKit.Icon(WtIcons.Folder, 24, "wt-dropzone-ico"),
                 new Text("将文件或文件夹拖到此处") { Class = "wt-dropzone-title" },
                 new Text("支持 Restart Manager 与句柄扫描兜底；不修改文件") { Class = "wt-dropzone-sub" },
             ],

@@ -17,11 +17,21 @@ public sealed class SingleInstanceGuard : IDisposable
 
     public bool IsPrimary { get; }
 
-    public static SingleInstanceGuard Acquire()
+    /// <param name="instanceName">Optional mutex name override, used by tests to isolate from a running instance.</param>
+    public static SingleInstanceGuard Acquire(string? instanceName = null)
     {
-        string sid = WindowsNative.GetCurrentUserSidString() ?? "default";
-        uint session = WindowsNative.GetCurrentSessionId();
-        string name = $"Local\\WinTask.SingleInstance.{session}.{sid}";
+        string name;
+        if (instanceName is null)
+        {
+            string sid = WindowsNative.GetCurrentUserSidString() ?? "default";
+            uint session = WindowsNative.GetCurrentSessionId();
+            name = $"Local\\WinTask.SingleInstance.{session}.{sid}";
+        }
+        else
+        {
+            name = instanceName;
+        }
+
         var mutex = new Mutex(false, name);
         bool owned;
         try

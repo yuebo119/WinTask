@@ -73,7 +73,7 @@ public sealed class ServicesPage : Component
         toolbar.Children.Add(UiKit.Button("重启", () => model.RequestServiceBatchAction(ServiceActionKind.Restart, selected), "small", disabled: !canStop, tooltip: canStop ? null : selected.Count == 0 ? noSelection : "仅运行中的服务可以重启", icon: WtIcons.Refresh));
         toolbar.Children.Add(UiKit.Button("暂停", () => model.RequestServiceBatchAction(ServiceActionKind.Pause, selected), "small", disabled: !canPause, tooltip: canPause ? null : selected.Count == 0 ? noSelection : "当前选择不支持暂停", icon: WtIcons.Pause));
         toolbar.Children.Add(UiKit.Button("恢复", () => model.RequestServiceBatchAction(ServiceActionKind.Resume, selected), "small", disabled: !allPaused, tooltip: allPaused ? null : selected.Count == 0 ? noSelection : "仅已暂停的服务可以恢复", icon: WtIcons.Play));
-        toolbar.Children.Add(UiKit.IconButton(WtIcons.Refresh, () => _ = model.LoadServicesAsync(), "刷新服务列表", tooltip: "刷新（10 秒自动刷新）", size: 14));
+        toolbar.Children.Add(UiKit.IconButton(WtIcons.Refresh, () => _ = model.LoadServicesAsync(), "刷新服务列表", tooltip: "刷新（10 秒自动刷新）", size: 16));
         toolbar.Children.Add(UiKit.Button("打开服务", model.OpenServicesConsole, "ghost small", icon: WtIcons.External));
         _ = allRunning;
         return toolbar;

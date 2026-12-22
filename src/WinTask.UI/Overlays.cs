@@ -514,7 +514,7 @@ public static partial class Overlays
                 },
                 Children =
                 [
-                    UiKit.Icon(PaletteIcon(item.Group), 14, "wt-palette-icon"),
+                    UiKit.Icon(PaletteIcon(item.Group), 16, "wt-palette-icon"),
                     new Text(item.Title),
                     new Text(item.Kind) { Class = "wt-palette-kind" },
                 ],
@@ -586,7 +586,7 @@ public static partial class Overlays
                             Class = "wt-palette-input-row",
                             Children =
                             [
-                                UiKit.Icon(WtIcons.Search, 17),
+                                UiKit.Icon(WtIcons.Search, 18),
                                 input,
                                 new Span("Esc") { Class = "wt-kbd" },
                             ],
@@ -651,7 +651,7 @@ public static partial class Overlays
                 Role = Role.Tab,
                 TabIndex = 0,
                 AriaLabel = label,
-                Children = [UiKit.Icon(icon, 14), new Text(label)],
+                Children = [UiKit.Icon(icon, 16), new Text(label)],
             };
             navItem.OnClick = e =>
             {
@@ -686,7 +686,7 @@ public static partial class Overlays
                             Children =
                             [
                                 new Text("设置") { Class = "wt-settings-heading" },
-                                UiKit.IconButton(WtIcons.X, model.CloseSettings, "关闭设置", size: 15),
+                                UiKit.IconButton(WtIcons.X, model.CloseSettings, "关闭设置", size: 17),
                             ],
                         },
                         new Div
@@ -908,7 +908,7 @@ public static partial class Overlays
     {
         var card = new Div { Class = "wt-about-card wt-about-update-card" };
         var header = new Div { Class = "wt-about-card-head" };
-        header.Children.Add(new Div { Class = "wt-about-card-icon", Children = [UiKit.Icon(WtIcons.Refresh, 15)] });
+        header.Children.Add(new Div { Class = "wt-about-card-icon", Children = [UiKit.Icon(WtIcons.Refresh, 17)] });
         header.Children.Add(new Text("GitHub Releases") { Class = "wt-about-card-title" });
         header.Children.Add(new Div { Class = "wt-about-card-spacer" });
         header.Children.Add(UiKit.Badge(UpdatePhaseLabel(ui.UpdatePhase), "wt-about-update-badge " + UpdatePhaseClass(ui.UpdatePhase)));
@@ -1024,7 +1024,7 @@ public static partial class Overlays
             .Replace("http://", string.Empty, StringComparison.OrdinalIgnoreCase);
         var card = new Div { Class = "wt-about-card" };
         var head = new Div { Class = "wt-about-card-head" };
-        head.Children.Add(new Div { Class = "wt-about-card-icon", Children = [UiKit.Icon(WtIcons.Globe, 15)] });
+        head.Children.Add(new Div { Class = "wt-about-card-icon", Children = [UiKit.Icon(WtIcons.Globe, 17)] });
         head.Children.Add(new Text("GitHub 仓库") { Class = "wt-about-card-title" });
         head.Children.Add(new Div { Class = "wt-about-card-spacer" });
         head.Children.Add(AboutLinkAnchor(model, repo, repoDisplay, "打开 GitHub 仓库"));
@@ -1144,7 +1144,7 @@ public static partial class Overlays
         }
 
         var children = new NodeList();
-        children.Add(new Div { Class = "wt-about-row-icon", Children = [UiKit.Icon(icon, 15)] });
+        children.Add(new Div { Class = "wt-about-row-icon", Children = [UiKit.Icon(icon, 17)] });
         children.Add(main);
         if (actions.Length > 0)
         {

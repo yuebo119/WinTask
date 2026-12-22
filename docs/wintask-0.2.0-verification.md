@@ -4,7 +4,7 @@
 |---|---|
 | 日期 | 2026-12-22 |
 | 环境 | Windows 10 22H2 x64（19045）；.NET SDK 11.0.101；运行时 11.0.1；32 逻辑处理器；AwAUI **0.3.6**（ADR-0022）；TUnit 1.95.9（ADR-0006）；标准权限会话 |
-| 结论 | **0.2.0 功能与收尾改进已全部实现并通过本地自动化验证**；AwAUI 升级到 0.3.6；服务/启动/连接/文件占用/完整进程表/窗口操作/高级进程操作/详情 Sheet/监控阈值/任务管理器式内存与分组折叠/0.5 s 采样/字母键定位/Win11 风格右键菜单，以及本轮的管理员重启修复、管理页 type-ahead 与真实应用图标、性能侧栏加宽/整卡拖动排序/GPU 型号/图表优化、电池页重设计、右键菜单精简与自动翻转、所有列表选中行统一样式均已完成。Release 发布、EV 签名与完整 72 h soak 需单独授权/长时执行，未在本会话执行。 |
+| 结论 | **0.2.0 功能与收尾改进已全部实现并通过本地自动化验证**；AwAUI 升级到 0.3.6；服务/启动/连接/文件占用/完整进程表/窗口操作/高级进程操作/详情 Sheet/监控阈值/任务管理器式内存与分组折叠/0.5 s 采样/字母键定位/Win11 风格右键菜单，以及两轮收尾改进（管理员重启修复、管理页 type-ahead 与真实应用图标、性能侧栏加宽/整卡拖动排序/GPU 型号/图表优化、电池页重设计、右键菜单精简与自动翻转、所有列表选中行统一样式；视觉重设计：高级暗色与分层灰底、去边框、整数像素字体与 ClearType、加大图标、统一细滚动条、排序热力列整列渐变）均已完成。Release 发布、EV 签名与完整 72 h soak 需单独授权/长时执行，未在本会话执行。 |
 
 ---
 
@@ -14,14 +14,14 @@
 |---|---|---|
 | `dotnet build WinTask.slnx -c Release --no-restore` | 成功；0 警告 / 0 错误 | 通过 |
 | `dotnet format WinTask.slnx --verify-no-changes --no-restore` | 通过（修复新增文件空白格式后） | 通过 |
-| `dotnet test --solution WinTask.slnx -c Release --no-build --no-restore` | **135/135 通过**（Domain 15、Engine/Storage 49、UI Headless 38、Windows 集成 33）；0 失败、0 跳过 | 通过 |
+| `dotnet test --solution WinTask.slnx -c Release --no-build --no-restore` | **137/137 通过**（Domain 15、Engine/Storage 49、UI Headless 40、Windows 集成 33）；0 失败、0 跳过 | 通过 |
 | `dotnet list WinTask.slnx package --vulnerable --include-transitive --no-restore` | 全部项目未发现已知漏洞 | 通过 |
-| NativeAOT `dotnet publish src/WinTask.Desktop -c Release -r win-x64 -p:PublishAot=true -p:Version=0.2.0` | 成功；`WinTask.exe` **20,545,536 字节（19.59 MiB）** | 通过 |
+| NativeAOT `dotnet publish src/WinTask.Desktop -c Release -r win-x64 -p:PublishAot=true -p:Version=0.2.0` | 成功；`WinTask.exe` **20,548,608 字节（19.60 MiB）** | 通过 |
 | `WinTask.exe --version` | `WinTask 0.2.0` | 通过 |
 | `WinTask.exe --file-handle-scan <temp file>` | 退出码 0（辅助子模式可运行） | 通过 |
-| GoldenShots `--check docs/screenshots` | **40/40 逐像素一致**（0 容差；含服务右键菜单自动翻转截图） | 通过 |
+| GoldenShots `--check docs/screenshots` | **41/41 逐像素一致**（0 容差；含服务右键菜单自动翻转与按内存排序渐变截图） | 通过 |
 | GoldenShots `--check-english` | 通过（新增覆盖服务/启动/连接右键菜单与选中状态汇总） | 通过 |
-| `WinTask.Performance`（1000 行，30 次） | 排序 P95 **1.55 ms**（≤100）；平滑滚动 P95 **2.76 ms**；远距跳转 P95 **14.85 ms**（≤16.7）；实例化 24/25 行；末行可达 | 通过 |
+| `WinTask.Performance`（1000 行，30 次） | 排序 P95 **1.18 ms**（≤100）；平滑滚动 P95 **2.10 ms**；远距跳转 P95 **11.00 ms**（≤16.7）；实例化 24/25 行；末行可达 | 通过 |
 | `scripts/soak.ps1` 短时冒烟 | 6.4 s 完成；启动预热期工作集 71.6→139.7 MB、私有 79.5→128.4 MB、句柄 508→929（启动阶段增长，不构成泄漏结论） | 冒烟通过；完整 72 h 未执行 |
 
 ## 2. 功能验证
@@ -52,9 +52,19 @@
 - **电池页重设计**：移除大号电池图形，改为 0–100% 剩余电量趋势主图 + 4 枚紧凑指标卡（预计剩余时间/放电功率（估算）/健康度/循环次数）+ 放电功率趋势图（估算），右侧统计卡保留完整字段；Headless 断言新结构与无旧电池图形，黄金截图覆盖 1240×800 与 960×600。
 - **右键菜单精简与自动翻转**：新增 `ContextMenuView` 在布局后测量并避让窗口边缘（下方/右侧空间不足时向上/向左翻转），菜单仅允许纵向滚动、禁止横向滚动、长标签换行；移除 0.3.0 占位项与重复分组，优先级/窗口操作/服务启动类型改为紧凑二级菜单，服务/启动/连接仅显示当前适用动作；Headless 验证右下角菜单翻转后仍在 1240×800 窗口内且不渲染行内原因文本。
 - **选中行样式统一**：修正管理页表格使用未定义的 `--wt-selected` 问题，统一为 `--wt-sel` 背景 + 2.5 px 主色左侧指示条；高对比度追加 2 px 主色外框；性能资源卡选中、命令面板选中项与设置导航选中项采用同一 token/指示条；进程表自绘 palette 与 CSS token 同值。
-- **测试与文档**：新增 Engine 测试（扁平列表 type-ahead、图标路径解析、设置存储 ResourceOrder 往返）与 Headless 测试（GPU 型号/资源排序持久化、电池页重设计、右键菜单翻转、管理页按键 type-ahead/图标、资源卡真实指针拖动）；测试总数 135，黄金截图 40 张（新增服务右键菜单翻转），`--check-english` 覆盖新增菜单/汇总文案。
+- **测试与文档（第一轮收尾）**：新增 Engine 测试（扁平列表 type-ahead、图标路径解析、设置存储 ResourceOrder 往返）与 Headless 测试（GPU 型号/资源排序持久化、电池页重设计、右键菜单翻转、管理页按键 type-ahead/图标、资源卡真实指针拖动）；该轮结束时测试总数 135、黄金截图 40 张（新增服务右键菜单翻转），`--check-english` 覆盖新增菜单/汇总文案；第二轮视觉重设计后为 137 项测试、41 张黄金截图（见 §2.4）。
 
-### 2.4 未验证/受限项
+### 2.4 视觉与体验重设计（0.2.0 收尾第二轮）
+
+- **暗色滚动条修复**：根因是 AwAUI 滚动条颜色来自 CSS `scrollbar-color`（不是 `::-webkit-scrollbar`），未设置时回退默认浅色 `(241,241,241)`/`(193,193,193)`；统一 `.wt-pt-scroll`/`.wt-mt-scroll`/性能/Sheet/设置/菜单/命令面板/对话框/关于页规则为 `scrollbar-width: thin` + `scrollbar-color: var(--wt-scroll-thumb) transparent`，浅色 `rgba(23,28,38,0.24)`、深色 `rgba(255,255,255,0.22)`；新增 Headless ComputedStyle 断言与暗色像素级测试（滚动后截取离屏帧，确认滑块通道值 50–180 而非纯白）。
+- **高级暗色与分层灰底**：重写浅/深色 token——浅色 `chrome #e7eaf0 / bg #eef0f4 / muted #e8ebf0 / card #fbfcfd / surface #f3f5f8 / elevated #ffffff`，深色 `chrome #0b0d11 / bg #111419 / muted #151920 / card #191d25 / surface #222731 / elevated #1e232c`；标题栏/菜单栏/标签栏/状态栏统一 `--wt-chrome`，内容区与卡片通过不同灰阶层级区分；同步进程表自绘 palette。
+- **去边框与层次**：主卡片、按钮、输入框、搜索框、分段控件、内嵌小卡、状态徽章默认移除边框，改用背景/阴影；仅菜单、对话框、设置、Sheet 等浮层保留低对比边框；表格行/键值行/统计行改用极淡 `--wt-line`；高对比模式保留 2 px 边框选择器。
+- **字体与 ClearType**：全局字体栈改为 `"Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif`，字号统一为整数 px（12.5→13、11.5→12、10.5→11、9.5→10、13.5→14、14.5→15），全局 `-webkit-font-smoothing: subpixel-antialiased`；新增 `TextEngineFactory` 用显式默认字体族创建 `DefaultTextEngine` 并接入 `Program`/`GoldenShots`；恢复软件渲染原生字形栅格化（`UseNativeGlyphRasterization` 默认开启，仅保留 `RasterThreads=1`）。
+- **图标加大**：进程表行图标 24 px（紧凑 22 px），列表/详情 `UiKit.ProcessIcon` 24/40 px，CSS `.wt-app-icon`/`.wt-app-glyph` 24/40 px；Lucide 图标整体 +2（默认 16、按钮 16、图标按钮 18，搜索/暂停/列/刷新/文件夹/排序箭头等同步上调）。
+- **排序热力列整列渐变**：`ProcessTablePainter` 读取当前排序键，仅对排序的 CPU/内存/磁盘/网络/GPU 列绘制整格琥珀渐变（非分区行最大值归一化、`t = ratio^0.78`、浅色 `rgba(245,166,35,18..200)`、深色 `8..56`、高对比 `20..110`）；未排序列只绘制数值文本，移除旧 4 档彩色胶囊；新增 `processes-sorted-memory-1240x800.png` 黄金截图。
+- **测试与文档**：Headless 新增滚动条主题/像素测试（39→40）；单实例集成测试改用独立互斥锁名避免运行中的 WinTask 干扰；黄金截图 40→41；同步 `docs/screenshots/README.md`、UI/UX v1.8、指标 §1.4、布局 §2.4/§3.1、任务清单 0.2-060、CHANGELOG 与本文档；验证结果：137/137 测试、41/41 黄金截图、`--check-english`、格式检查、性能探针、NativeAOT 20,548,608 字节均通过。
+
+### 2.5 未验证/受限项
 
 - **完整 72 h soak**：已提供 `scripts/soak.ps1` 并完成 6.4 s 冒烟；72 h 全量需在发布候选机长时运行。
 - **VM 矩阵 / 实机 200% DPI / 真实 IME 组合 / Narrator 实读**：沿用 ADR-0014，不做 VM 矩阵；既有 0.1.0 本机冒烟结论保留。
@@ -65,9 +75,10 @@
 - **管理员重启 UAC 交互**：已实现并编译/静态核对保存设置、`runas`、`--elevated-restart` 与单实例等待接管逻辑；真实 UAC 弹窗/取消/管理员实例启动需在桌面会话人工复验（自动化不触发 UAC）。
 - **服务/启动项真实图标显示**：`WindowsProcessIconSource` 的已知路径提取已有集成测试，Headless 验证了页面图标请求/回退路径；真实系统服务的具体图标显示建议在目标机目视复验。
 - **资源卡拖动**：Headless 已用真实指针事件验证排序与选中保持；真实桌面 DPI/触控板手感建议人工复验。
+- **真实窗口字体/图标清晰度与 D3D11 滚动条**：ClearType 子像素渲染、24/40 px 图标清晰度与暗色滚动条已通过离屏黄金截图/像素测试覆盖软件渲染路径；真实 D3D11 窗口与系统 DPI 下的目视效果建议在目标机人工复验。
 
 ## 3. 版本与交付
 
 - 版本号：`0.2.0`（`AppRuntime.Version`、CLI `--version`、发布/SBOM 脚本默认值、第三方声明标题）；Release 发布与推送未执行。
 - 依赖：AwAUI 0.3.3 → 0.3.6；无新增运行时包；SBOM 34 组件。
-- 文档同步：`wintask-task-list.md`、`wintask-metrics-spec.md`、`wintask-ui-ux-spec.md`、`wintask-context-menu-spec.md`、`wintask-layout-and-drag-spec.md`、`wintask-test-performance-plan.md`、`CHANGELOG.md`、`README.md`/`README.en.md`、`docs/screenshots/README.md`、ADR-0022/0023；收尾任务 0.2-052–0.2-059。
+- 文档同步：`wintask-task-list.md`、`wintask-metrics-spec.md`、`wintask-ui-ux-spec.md`、`wintask-context-menu-spec.md`、`wintask-layout-and-drag-spec.md`、`wintask-test-performance-plan.md`、`CHANGELOG.md`、`README.md`/`README.en.md`、`docs/screenshots/README.md`、ADR-0022/0023；收尾任务 0.2-052–0.2-060。

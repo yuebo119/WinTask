@@ -581,7 +581,7 @@ public sealed class ProcessTable : Component
         ProcessSort sort = Model?.Ui.Peek().Sort ?? ProcessSort.Default;
         if (sort.Key == key)
         {
-            children.Add(UiKit.Icon(sort.Descending ? WtIcons.ArrowDown : WtIcons.ArrowUp, 12, "wt-sort-arrow"));
+            children.Add(UiKit.Icon(sort.Descending ? WtIcons.ArrowDown : WtIcons.ArrowUp, 14, "wt-sort-arrow"));
         }
 
         bool rightAligned = key is not (ProcessColumnKey.Name or ProcessColumnKey.Status);
