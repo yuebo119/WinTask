@@ -8,6 +8,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- 发布打包精简（2026-12-22）：GitHub Release 顶层仅发布 `WinTask-<version>-setup.exe`、`wintask-<version>-win-x64-portable.zip` 与 `SHA256SUMS.txt`；`RELEASE-NOTES` 改由 Release 正文呈现，`THIRD-PARTY-NOTICES.md` 保留在安装目录与便携包内（关于页亦内嵌完整许可文本），CycloneDX SBOM 归档为 CI 产物且不再进入便携包/Release 顶层；同步 `scripts/release.ps1`、`.github/workflows/release.yml` 与发布文档。
+
 ## [0.1.0] - 2026-12-22
 
 ### Added（本地验证见 `docs/wintask-0.1.0-verification.md`）

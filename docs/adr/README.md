@@ -48,3 +48,4 @@
 | [0016](0016-window-chrome-interaction-and-splitter-fixes.md) | 窗口缩放与界面交互修复（ExtendClientArea、最大化/还原图标、性能分隔条与命令入口） | 已实施（窗口装饰部分由 0017 取代） |
 | [0017](0017-pre-release-ui-fixes-borderless-window-layout-and-sort.md) | 0.1.0 发布前界面修复（无边框窗口、资源列表、响应式排版与排序冻结） | 已实施 |
 | [0018](0018-unsigned-0.1.0-public-release.md) | 0.1.0 未签名正式发布（EV 签名与生产更新通道顺延） | 已接受（用户 2026-12-22 决定） |
+| [0019](0019-slim-release-assets.md) | 发布资产精简（Release 顶层只保留安装包、便携 ZIP 与校验和） | 已接受（用户 2026-12-22 决定） |

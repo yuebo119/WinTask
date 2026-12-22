@@ -49,7 +49,7 @@ dotnet publish src/WinTask.Desktop -c Release -r win-x64 -p:PublishAot=true
 ## GitHub 工作流
 
 - `.github/workflows/ci.yml`：push/PR 到 `main` 运行，唯一 required check 为 `build-test`（gitleaks、locked restore、构建、格式、测试、英文扫描、依赖漏洞审计、AOT 冒烟、桌面 AOT 发布、性能冒烟）。
-- `.github/workflows/release.yml`：推送 `vX.Y.Z` tag 或手动指定已有 tag 触发；复用 CI 全量验证后进入 `production` 环境审批，构建 NSIS/便携包/SBOM/SHA-256 并创建 GitHub Release。发布前需保证 `AppRuntime.Version`、`CHANGELOG.md` 版本段与 `docs/release-notes-X.Y.Z.md` 一致。
+- `.github/workflows/release.yml`：推送 `vX.Y.Z` tag 或手动指定已有 tag 触发；复用 CI 全量验证后进入 `production` 环境审批，构建 NSIS 安装包与便携 ZIP、生成 `SHA256SUMS.txt` 并创建 GitHub Release（Release 顶层仅发布安装包、便携 ZIP 与校验和；CycloneDX SBOM 归档为 CI 产物；安装包/便携包内保留 README、LICENSE、RELEASE-NOTES 与 THIRD-PARTY-NOTICES）。发布前需保证 `AppRuntime.Version`、`CHANGELOG.md` 版本段与 `docs/release-notes-X.Y.Z.md` 一致。
 - 可选发布配置：`production` 环境 secrets `WINTASK_SIGNING_CERT_BASE64` / `WINTASK_SIGNING_CERT_PASSWORD`（代码签名 PFX）、`WINTASK_UPDATE_CHANNEL_CONFIG_JSON`（更新清单配置），以及仓库 variable `WINTASK_TIMESTAMP_SERVER`；未配置时产物不签名且不注入更新通道。
 
 ## 文档与决策

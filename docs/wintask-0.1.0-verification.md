@@ -46,7 +46,7 @@
 
 ### 0.4 发布交付（G-07，2026-12-22）
 
-- 产物（正式版最新重建，含正式版文案、精简后的 README/CHANGELOG、关于页/法律文档与统一托盘图标）：`artifacts/release/` 下 `WinTask-0.1.0-setup.exe`（**5,938,508 字节**，NSIS 3.11 实编，FileVersion 0.1.0.0，含新图标）、`wintask-0.1.0-win-x64-portable.zip`（7,691,155 字节）、`wintask-0.1.0-sbom.cdx.json`（49,615 字节，36 组件）、`THIRD-PARTY-NOTICES.md`、`RELEASE-NOTES-0.1.0.md`、`SHA256SUMS.txt`（5 文件，`sha256sum -c` 全部 OK）；包内 README/CHANGELOG/LICENSE/RELEASE-NOTES 与仓库当前文件逐字节一致，`WinTask.exe`（17,852,416 字节）与 `setup.exe` 均未签名（待 EV 证书）。
+- 产物（正式版最新重建，含正式版文案、精简后的 README/CHANGELOG、关于页/法律文档与统一托盘图标；发布资产精简见 §0.8/ADR-0019）：`artifacts/release/` 顶层为 `WinTask-0.1.0-setup.exe`（**5,938,336 字节**，NSIS 3.11 实编，FileVersion 0.1.0.0，含新图标）、`wintask-0.1.0-win-x64-portable.zip`（7,689,779 字节）、`SHA256SUMS.txt`（2 文件，`sha256sum -c` 全部 OK）；SBOM `wintask-0.1.0-sbom.cdx.json`（49,615 字节，36 组件）归档于 `artifacts/release/sbom/`；`artifacts/release/wintask-0.1.0-win-x64/` 内含 `WinTask.exe`（17,852,416 字节）及 README/CHANGELOG/LICENSE/RELEASE-NOTES/THIRD-PARTY-NOTICES，包内文档与仓库当前文件逐字节一致；`WinTask.exe` 与 `setup.exe` 均未签名（待 EV 证书）。
 - 本机 NSIS 冒烟：静默安装 exit 0；安装目录文件（`WinTask.exe`/`README.md`/`LICENSE`/`RELEASE-NOTES.md`/`THIRD-PARTY-NOTICES.md`/`Uninstall.exe`）、64 位卸载注册表项（`DisplayVersion=0.1.0`）、全用户开始菜单快捷方式、`HKLM\Software\WinTask` 均存在；安装后的 `WinTask.exe` 以 `--software --probe-output` 运行成功（`mainToReadyMs=39.41`、`uiTickP95Ms=3.05`、`workingSetMb=101.2`、`backend=Software`）且哈希与发布文件一致；静默卸载后安装目录、卸载项、`HKLM\Software\WinTask` 与快捷方式全部清除（扁平化图标重建后复跑通过）。
 - 签名流程：`scripts/release.ps1 -SigningCertThumbprint` 用临时受信自签证书验证 `WinTask.exe` 与 `setup.exe` 的 `Get-AuthenticodeSignature` 均为 `Valid`（测试后清理证书）；**0.1.0 正式发布经用户决定未做 EV 代码签名（ADR-0018）**，当前产物未签名。
 - 更新通道：`UpdateChannelConfig` 默认空配置（无网络请求）；`-p:WinTaskUpdateChannelConfig=<json>` 嵌入验证通过；`scripts/update-channel.ps1` 生成 ECDSA P-256 密钥、配置与签名清单并自校验通过；**0.1.0 正式发布未注入生产更新通道（“检查更新”不联网）**，官方清单 URL 与生产公钥为后续外部项。
@@ -72,7 +72,13 @@
 
 - 关于页发布通道徽章由“发布候选”更新为“正式版”（英文 `Release`），Headless 中英文关于页断言同步；重新生成 28 张黄金截图（仅 `about-1240x800.png` 随徽章变化），`--check` 28/28 逐像素一致、`--check-english` 通过。
 - 锁文件修复：`dotnet restore WinTask.slnx --locked-mode` 通过（此前 AOT 发布把 `Microsoft.DotNet.ILCompiler` 与 `win-x64` RID 节点写入 7 个项目锁文件导致 NU1004）；Release 构建 0 警告、格式通过、**108/108 测试**（Domain 15、Engine/Storage 41、UI Headless 25、Windows 集成 27）、AOT 单文件 `WinTask.exe` 17,852,416 字节、AotSmoke 通过、依赖漏洞审计无漏洞、性能冒烟排序 P95 5.30 ms / 平滑 4.93 ms / 跳转 10.82 ms。
-- 发布包：`WinTask-0.1.0-setup.exe` 5,938,508 字节、便携 ZIP 7,691,155 字节、SBOM 49,615 字节（36 组件），`SHA256SUMS.txt` 5 文件校验通过，包内 README/CHANGELOG/LICENSE/RELEASE-NOTES 与仓库一致；`WinTask.exe` 与 `setup.exe` 均未签名（ADR-0018）。
+- 发布包：`WinTask-0.1.0-setup.exe` 5,938,336 字节、便携 ZIP 7,689,779 字节、SBOM 49,615 字节（36 组件，归档于 `artifacts/release/sbom/`），`SHA256SUMS.txt` 2 文件校验通过，安装目录/便携包内 README/CHANGELOG/LICENSE/RELEASE-NOTES/THIRD-PARTY-NOTICES 与仓库一致；`WinTask.exe` 与 `setup.exe` 均未签名（ADR-0018）。
+
+### 0.8 发布资产精简（ADR-0019，2026-12-22）
+
+- GitHub Release 顶层只保留 `WinTask-0.1.0-setup.exe`、`wintask-0.1.0-win-x64-portable.zip`、`SHA256SUMS.txt`；`RELEASE-NOTES-0.1.0.md` 改由 Release 正文渲染，`THIRD-PARTY-NOTICES.md` 保留在安装目录/便携包与关于页，CycloneDX SBOM 归档为 CI 产物（`artifacts/release/sbom/`）且不进入便携 ZIP/安装包/Release 顶层。
+- 本地重新打包验证：`SHA256SUMS.txt` 2 文件校验通过；便携 ZIP 仅含 `WinTask.exe`/`README.md`/`CHANGELOG.md`/`LICENSE`/`RELEASE-NOTES.md`/`THIRD-PARTY-NOTICES.md`（无 SBOM）；SBOM 36 组件位于 `artifacts/release/sbom/wintask-0.1.0-sbom.cdx.json`；`packaging/wintask.nsi` 安装文件清单不变（仍含 README/LICENSE/RELEASE-NOTES/THIRD-PARTY-NOTICES）。
+- `.github/workflows/release.yml` 同步校验顶层资产集合、便携包必需文档与不含 SBOM，`action-gh-release` 仅上传 3 个资产；已发布 `v0.1.0` 页面同步移除 3 个顶层附件并刷新 `SHA256SUMS.txt`（仅安装包与便携 ZIP）与 Release 正文。
 
 ---
 

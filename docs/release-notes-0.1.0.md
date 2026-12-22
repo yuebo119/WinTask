@@ -9,7 +9,7 @@
 
 - **便携版**：解压 `wintask-0.1.0-win-x64-portable.zip` 后直接运行 `WinTask.exe`，无需安装、无需管理员权限。
 - **安装包**：运行 `WinTask-0.1.0-setup.exe`（NSIS），默认安装到 `%ProgramFiles%\WinTask`，创建开始菜单快捷方式与卸载项；不安装服务或驱动。
-- **校验**：对比发布目录中的 `SHA256SUMS.txt`；`wintask-0.1.0-sbom.cdx.json` 与 `THIRD-PARTY-NOTICES.md` 提供依赖与许可清单。
+- **校验**：对比发布目录中的 `SHA256SUMS.txt`（仅包含安装包与便携 ZIP）；第三方组件与许可清单见安装目录/便携包内 `THIRD-PARTY-NOTICES.md` 与应用“关于”页；CycloneDX SBOM 作为 CI 构建产物归档。
 - 标准权限即可运行；需要管理员权限的进程操作按次通过 UAC Helper（同一 exe 的 `--elevated-helper` 子模式）执行，完成后立即退出。
 
 ## 主要功能

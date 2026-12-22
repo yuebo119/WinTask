@@ -18,7 +18,7 @@
 | 文档 | 版本 | 内容 |
 |---|---|---|
 | [wintask-architecture-design.md](wintask-architecture-design.md) | v2.4 | 架构总纲、Q1–Q14、执行域、SoA/租约、元数据、存储、UI、命令/权限、错误/背压、性能、AOT、反模式 |
-| [wintask-task-list.md](wintask-task-list.md) | v3.0 | 全局门禁 G-01～G-08（含 ADR-0014 的 0.1.0 门禁调整）、0.1.0 正式发布状态与 0.2.0/0.3.0 任务验收、SC-01～SC-14 |
+| [wintask-task-list.md](wintask-task-list.md) | v3.1 | 全局门禁 G-01～G-08（含 ADR-0014 的 0.1.0 门禁调整）、0.1.0 正式发布与发布资产精简状态、0.2.0/0.3.0 任务验收、SC-01～SC-14 |
 | [wintask-technical-solution.md](wintask-technical-solution.md) | v1.4 | 完整技术栈、架构、采集、UI、历史、权限、性能、路线、风险 |
 | [awaui-dotnet11-technical-plan.md](awaui-dotnet11-technical-plan.md) | v2.0 | AwAUI 能力与约束、Shadcn 单一组件栈、CLI、ProcessTable、性能、路线 |
 | [wintask-ultimate-analysis.md](wintask-ultimate-analysis.md) | v2.0 | 产品与工程分析：问题定义、需求空间、产品原则、度量口径、架构与路线图 |
@@ -30,9 +30,9 @@
 | [wintask-security-ipc-design.md](wintask-security-ipc-design.md) | v1.1 | 威胁模型、权限模型、UAC Helper IPC/白名单、IFEO、更新、日志、0.2/0.3 预留 |
 | [wintask-implementation-readiness-audit.md](wintask-implementation-readiness-audit.md) | v1.0 | 实现就绪审计：原型→任务追溯矩阵、可实现性/降级、统一决策、Phase 0 缺口与开工结论 |
 | [wintask-phase0-verification.md](wintask-phase0-verification.md) | v1.0 | Phase 0 工程验证记录：脚手架/依赖锁/CI、AwAUI 0.3.0-preview.1/Shadcn Headless、ProcessTable 1000 行、AOT 发布与启动冒烟、性能基线与缺口 |
-| [wintask-0.1.0-verification.md](wintask-0.1.0-verification.md) | v1.9 | 0.1.0 正式发布验证记录：2026-12-22 收口 + 发布前界面修复 ADR-0017 + 扁平化图标 + 关于页与法律文档重设计 + 正式版关于页/发布文案 + 锁文件锁定还原修复（108/108 测试、AOT 17,852,416 字节、冷启动/热启动/UI tick、UAC/IFEO/ETW 管理员端到端、无边框窗口拖动/透明边缘缩放/双击最大化还原、命令面板居中、资源列表迷你图在左、960×600 性能页无重叠、悬停后排序恢复、28 张黄金截图含关于页/第三方许可声明、UIA/托盘悬停、NSIS 安装卸载、未签名发布与更新通道状态）、历史基线、剩余外部项 |
-| [release-notes-0.1.0.md](release-notes-0.1.0.md) | v1.4 | WinTask 0.1.0 正式版发布说明：功能、验证状态、已知限制（未签名/更新通道未配置）、安装/卸载、校验与更新说明 |
-| [adr/README.md](adr/README.md) | v1.10 | ADR 索引与模板（0001–0013 + 0014 0.1.0 发布门禁调整、0015 0.1.0 收口、0016 窗口缩放与界面交互修复、0017 无边框窗口/资源列表/响应式排版/排序冻结修复、0018 0.1.0 未签名正式发布） |
+| [wintask-0.1.0-verification.md](wintask-0.1.0-verification.md) | v1.10 | 0.1.0 正式发布验证记录：2026-12-22 收口 + 发布前界面修复 ADR-0017 + 扁平化图标 + 关于页与法律文档重设计 + 正式版关于页/发布文案 + 锁文件锁定还原修复 + 发布资产精简 ADR-0019（108/108 测试、AOT 17,852,416 字节、冷启动/热启动/UI tick、UAC/IFEO/ETW 管理员端到端、无边框窗口拖动/透明边缘缩放/双击最大化还原、命令面板居中、资源列表迷你图在左、960×600 性能页无重叠、悬停后排序恢复、28 张黄金截图含关于页/第三方许可声明、UIA/托盘悬停、NSIS 安装卸载、Release 顶层 3 资产与 SBOM CI 产物、未签名发布与更新通道状态）、历史基线、剩余外部项 |
+| [release-notes-0.1.0.md](release-notes-0.1.0.md) | v1.5 | WinTask 0.1.0 正式版发布说明：功能、验证状态、已知限制（未签名/更新通道未配置）、安装/卸载、精简校验与更新说明 |
+| [adr/README.md](adr/README.md) | v1.11 | ADR 索引与模板（0001–0013 + 0014 0.1.0 发布门禁调整、0015 0.1.0 收口、0016 窗口缩放与界面交互修复、0017 无边框窗口/资源列表/响应式排版/排序冻结修复、0018 0.1.0 未签名正式发布、0019 发布资产精简） |
 
 ## 版本规则
 
