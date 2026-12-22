@@ -99,3 +99,6 @@ assets/branding/wintask-tray-dark-48.png
 tests/**/benchmark-results/
 tests/**/screenshots/actual/
 prototype/screenshots/
+
+# 截图目录（仅本地留档，不提交、不上传 GitHub）
+docs/screenshots/
