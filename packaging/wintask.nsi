@@ -13,6 +13,9 @@ Unicode true
 !ifndef OUT_FILE
   !define OUT_FILE "artifacts\release\WinTask-0.1.0-setup.exe"
 !endif
+!ifndef ICON_FILE
+  !define ICON_FILE "assets\branding\wintask.ico"
+!endif
 
 !define APP_NAME "WinTask"
 !define APP_PUBLISHER "WinTask contributors"
@@ -28,6 +31,8 @@ VIAddVersionKey /LANG=1033 "LegalCopyright" "MIT License"
 
 Name "${APP_NAME} ${VERSION}"
 Caption "${APP_NAME} ${VERSION} Setup"
+Icon "${ICON_FILE}"
+UninstallIcon "${ICON_FILE}"
 OutFile "${OUT_FILE}"
 InstallDir "$PROGRAMFILES64\${APP_NAME}"
 InstallDirRegKey HKLM "Software\${APP_NAME}" "InstallDir"

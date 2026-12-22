@@ -98,8 +98,8 @@ def build_preview(master: Image.Image, tray_light: Image.Image, tray_dark: Image
     img = Image.new("RGB", (W, H), "#F4F6FA")
     d = ImageDraw.Draw(img)
     d.rectangle([W // 2, 0, W, H], fill="#0B0C10")
-    d.rectangle([0, 0, W // 2, 8], fill="#22A7F0")
-    d.rectangle([W // 2, 0, W, 8], fill="#6D28D9")
+    d.rectangle([0, 0, W // 2, 8], fill="#3B8EF5")
+    d.rectangle([W // 2, 0, W, 8], fill="#2563EB")
 
     f_title = font("segoeuib.ttf", 42)
     f_cn = font("msyh.ttc", 17)
@@ -114,8 +114,8 @@ def build_preview(master: Image.Image, tray_light: Image.Image, tray_dark: Image
         sub_bg = "#FFFFFF" if not dark else "#161821"
 
         d.text((x0 + 54, 46), "WinTask", font=f_title, fill=fg)
-        d.text((x0 + 54, 102), "W-Pulse · 原创应用图标", font=f_cn, fill=muted)
-        d.text((x0 + 54, 132), "W 波形 + 实时活性点 · 圆角方形渐变 · 浅色 / 深色适配", font=f_cn_s, fill=muted)
+        d.text((x0 + 54, 102), "W-Pulse · Windows 11 扁平化应用图标", font=f_cn, fill=muted)
+        d.text((x0 + 54, 132), "纯白 W 波形 + 扁平活性点 · 扁平蓝色圆角方形 · 浅色 / 深色适配", font=f_cn_s, fill=muted)
 
         hero = resize(master, 270)
         img.paste(hero, (x0 + 54, 196), hero)
@@ -123,7 +123,7 @@ def build_preview(master: Image.Image, tray_light: Image.Image, tray_dark: Image
         # right column
         px = x0 + 356
         d.text((px, 206), "核心色板", font=f_cn_b, fill=fg)
-        swatches = [("#22A7F0", "Azure"), ("#2563EB", "Cobalt"), ("#6D28D9", "Violet"), ("#34D399", "Live"), ("#FFFFFF", "Ink")]
+        swatches = [("#3B8EF5", "Azure"), ("#2563EB", "Cobalt"), ("#34D399", "Live"), ("#FFFFFF", "Ink")]
         for j, (hexv, name) in enumerate(swatches):
             sx = px + j * 78
             d.rounded_rectangle([sx, 236, sx + 56, 292], radius=14, fill=hexv, outline=border)
@@ -160,10 +160,10 @@ def build_preview(master: Image.Image, tray_light: Image.Image, tray_dark: Image
         # usage note card
         d.rounded_rectangle([px, 836, x0 + 744, 902], radius=12, fill=sub_bg, outline=border)
         d.text((px + 16, 850), "SVG 主稿 · PNG 16–512 + 1024 · ICO 16–256 · 托盘 16–48", font=f_cn_s, fill=muted)
-        d.text((px + 16, 872), "小尺寸自动降采样 · 圆角透明背景 · 可直接用于 Win32 资源与安装器", font=f_cn_s, fill=muted)
+        d.text((px + 16, 872), "扁平圆角方形 · 纯白 W 波形 · 可直接用于 Win32 资源与安装器", font=f_cn_s, fill=muted)
 
     d.rectangle([0, H - 72, W, H], fill="#0F1117")
-    d.text((54, H - 46), "WinTask Icon System · W-Pulse", font=font("segoeuib.ttf", 15), fill="#F8FAFC")
+    d.text((54, H - 46), "WinTask Icon System · W-Pulse Flat", font=font("segoeuib.ttf", 15), fill="#F8FAFC")
     d.text((W - 470, H - 44), "Master: wintask-icon.svg · generate_icons.py", font=f_mono, fill="#94A3B8")
 
     img.save(ROOT / "wintask-icon-preview.png")

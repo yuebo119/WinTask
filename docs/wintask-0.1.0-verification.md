@@ -17,7 +17,7 @@
 | `dotnet build WinTask.slnx -c Release --no-restore` | 成功；0 警告 / 0 错误 | 通过 |
 | `dotnet format WinTask.slnx --verify-no-changes --no-restore` | 通过 | 通过 |
 | `dotnet test --solution WinTask.slnx -c Release --no-build --no-restore` | **107/107 通过**（Domain 15、Engine/Storage 41、UI Headless 24、Windows 集成 27）；0 失败、0 跳过；新增/更新悬停后显式排序与重建释放冻结、960×600 性能图表卡无重叠/裁切、资源迷你图在左、标题栏无 caption 区/8 个边缘命中层、资源列表分隔条持久化等测试 | 通过 |
-| `dotnet publish src/WinTask.Desktop -c Release -r win-x64 -p:PublishAot=true -o artifacts/publish/win-x64` | 成功；`WinTask.exe` **17,883,648 字节（17.06 MiB）**，0 警告/0 错误 | 通过 |
+| `dotnet publish src/WinTask.Desktop -c Release -r win-x64 -p:PublishAot=true -o artifacts/publish/win-x64` | 成功；`WinTask.exe` **17,800,192 字节（16.98 MiB）**，0 警告/0 错误 | 通过 |
 | `WinTask.AotSmoke` NativeAOT 发布与运行 | `WinTask AOT smoke passed: realized=24, rows=1000, theme-tokens=local` | 通过 |
 | GoldenShots `--check docs/screenshots` | 26/26 逐像素一致（0 容差；新增 CPU/GPU/电池 960×600） | 通过 |
 | GoldenShots `--check-english` | 通过（无未翻译中文） | 通过 |
@@ -46,8 +46,8 @@
 
 ### 0.4 发布交付（G-07，2026-12-22）
 
-- 产物（ADR-0017 修复后重建）：`artifacts/release/` 下 `WinTask-0.1.0-setup.exe`（**5,937,855 字节**，NSIS 3.11 实编，FileVersion 0.1.0.0）、`wintask-0.1.0-win-x64-portable.zip`（7,757,133 字节）、`wintask-0.1.0-sbom.cdx.json`（49,615 字节，36 组件）、`THIRD-PARTY-NOTICES.md`、`RELEASE-NOTES-0.1.0.md`、`SHA256SUMS.txt`（5 文件，`sha256sum -c` 全部 OK）。
-- 本机 NSIS 冒烟：静默安装 exit 0；安装目录文件（`WinTask.exe`/`README.md`/`LICENSE`/`RELEASE-NOTES.md`/`THIRD-PARTY-NOTICES.md`/`Uninstall.exe`）、64 位卸载注册表项（`DisplayVersion=0.1.0`）、全用户开始菜单快捷方式、`HKLM\Software\WinTask` 均存在；安装后的 `WinTask.exe` 以 `--software --probe-output` 运行成功（`mainToReadyMs=32.14`、`uiTickP95Ms=2.90`、`workingSetMb=99.9`、`backend=Software`）且哈希与发布文件一致；静默卸载后安装目录、卸载项、`HKLM\Software\WinTask` 与快捷方式全部清除（ADR-0017 重建后复跑通过）。
+- 产物（ADR-0017 + 扁平化图标后重建）：`artifacts/release/` 下 `WinTask-0.1.0-setup.exe`（**5,923,578 字节**，NSIS 3.11 实编，FileVersion 0.1.0.0，含新图标）、`wintask-0.1.0-win-x64-portable.zip`（7,672,836 字节）、`wintask-0.1.0-sbom.cdx.json`（49,615 字节，36 组件）、`THIRD-PARTY-NOTICES.md`、`RELEASE-NOTES-0.1.0.md`、`SHA256SUMS.txt`（5 文件，`sha256sum -c` 全部 OK）。
+- 本机 NSIS 冒烟：静默安装 exit 0；安装目录文件（`WinTask.exe`/`README.md`/`LICENSE`/`RELEASE-NOTES.md`/`THIRD-PARTY-NOTICES.md`/`Uninstall.exe`）、64 位卸载注册表项（`DisplayVersion=0.1.0`）、全用户开始菜单快捷方式、`HKLM\Software\WinTask` 均存在；安装后的 `WinTask.exe` 以 `--software --probe-output` 运行成功（`mainToReadyMs=39.41`、`uiTickP95Ms=3.05`、`workingSetMb=101.2`、`backend=Software`）且哈希与发布文件一致；静默卸载后安装目录、卸载项、`HKLM\Software\WinTask` 与快捷方式全部清除（扁平化图标重建后复跑通过）。
 - 签名流程：`scripts/release.ps1 -SigningCertThumbprint` 用临时受信自签证书验证 `WinTask.exe` 与 `setup.exe` 的 `Get-AuthenticodeSignature` 均为 `Valid`（测试后清理证书）；**正式发布仍需用户提供 EV 证书**，当前产物未签名。
 - 更新通道：`UpdateChannelConfig` 默认空配置（无网络请求）；`-p:WinTaskUpdateChannelConfig=<json>` 嵌入验证通过；`scripts/update-channel.ps1` 生成 ECDSA P-256 密钥、配置与签名清单并自校验通过；官方清单 URL 与生产公钥待发布时注入。
 
@@ -64,7 +64,8 @@
 - **命令面板居中**：真实窗口 UIA 测得命令面板按钮中心与窗口中心偏差 **0 px**（960×600）。
 - **资源列表与窄窗口排版**：性能资源行改为左侧 68×38 迷你面积图（`Charts.MiniChart`，网络双系列）+ 右侧名称/当前值/副标题；`.wt-chart-wrap`/`.wt-battery-visual`/`.wt-cores-block.expanded` 等改为 `flex: 1 0 auto`，概览 `flex: 1 0 auto`，≤1079 px 单列概览 `flex: none` + 统计卡 `flex: none` 且统计行不内部滚动（整页主区滚动）；图表/附加块标题与图例允许换行。960×600 离屏黄金截图（CPU/GPU/电池）与真实窗口截图无文字/图表重叠或裁切；Headless 新增 960×600 图表卡区块顺序/不越界与迷你图在文字左侧断言。
 - **进程页排序**：`AppModel` 悬停状态改为单个 `_hoveredKey` + `ClearRowHover()`，仅排序/搜索/视图/折叠条件未变化时冻结；`ProcessTable` 记录实际 `_hoverKey`，行 key 变化时先 leave 旧 key，指针离开表体调用 `ClearRowHover()`。真实 AOT 窗口实测悬停行 2.6 s 后点击 CPU 列头，`sortDescending` true→false 且 UIA 行序同步升序（Secure System 0.0% 在前），离开后再次点击恢复降序。
-- **自动化**：107/107 测试（UI Headless 24）、26/26 黄金截图 `--check`、`--check-english`、Release 构建 0 警告、`dotnet format --verify-no-changes`、AOT 17,883,648 字节、AotSmoke 均通过。
+- **自动化**：107/107 测试（UI Headless 24）、26/26 黄金截图 `--check`、`--check-english`、Release 构建 0 警告、`dotnet format --verify-no-changes`、AOT 17,800,192 字节（含扁平化图标更新）、AotSmoke 均通过。
+- **扁平化图标（2026-12-22 追加）**：W-Pulse 主稿改为 Windows 11 风格扁平圆角方形（`#3B8EF5` → `#2563EB`）+ 纯白 W 波形（92/1024）+ 扁平 `#34D399` 活性点，移除高光/斜纹/内描边/投影/紫色渐变；托盘深色标记 `#1A1A1A`；NSIS 安装器与卸载器使用新 `wintask.ico`；全部 PNG/ICO/预览图与 26 张黄金截图重新生成并通过 `--check`/`--check-english`；提取 exe 与 setup 关联图标确认均为新图标。
 
 ---
 
