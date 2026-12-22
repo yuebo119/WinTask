@@ -53,3 +53,4 @@
 | [0021](0021-about-page-redesign-and-update-ux.md) | 关于页重设计与更新交互 | 已接受（用户 2026-12-22 决定） |
 | [0022](0022-awaui-0.3.6-upgrade.md) | AwAUI 0.3.6 升级 | 已接受 |
 | [0023](0023-0.2.0-management-pages-and-process-table.md) | 0.2.0 管理页面、文件占用与完整进程表 | 已接受 |
+| [0024](0024-unsigned-0.2.0-release-and-soak-note.md) | 0.2.0 未签名发布与 72 h soak 记录 | 已接受（用户 2026-12-23 决定） |

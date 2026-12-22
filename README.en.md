@@ -6,7 +6,7 @@
   <p>
     <a href="https://github.com/yuebo119/WinTask/actions/workflows/ci.yml"><img src="https://github.com/yuebo119/WinTask/actions/workflows/ci.yml/badge.svg?branch=main&style=flat-square" alt="CI" /></a>
     <a href="https://awaui.com"><img src="assets/branding/awaui-badge.svg" alt="AwAUI 0.3.6" /></a>
-    <img src="https://img.shields.io/badge/release-0.1.0-2563EB?style=flat-square&logo=github&logoColor=white" alt="0.1.0" />
+    <img src="https://img.shields.io/badge/release-0.2.0-2563EB?style=flat-square&logo=github&logoColor=white" alt="0.2.0" />
     <img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D4?style=flat-square" alt="Windows 10 | 11" />
     <img src="https://img.shields.io/badge/license-MIT-22C55E?style=flat-square&logo=opensourceinitiative&logoColor=white" alt="MIT" />
   </p>
@@ -21,7 +21,7 @@
 
 WinTask is a Task Manager replacement for Windows written in C#. It ships as a single `WinTask.exe` of about 20 MB — no installer required, no administrator rights needed, offline by default, and zero telemetry.
 
-> **Status: 0.2.0 is implemented and has passed local pre-release verification (development build on main; release notes are ready, publication awaiting authorization); the latest GitHub Release is still 0.1.0.** Services, startup items, connections, file occupancy, full column management, window actions and advanced process operations are complete on main. Neither 0.1.0 nor 0.2.0 is EV code-signed, so Windows may warn about an unknown publisher; the About page can check GitHub Releases for updates.
+> **Current release: 0.2.0 (released 2026-12-23, not EV code-signed, ADR-0024).** Services, startup items, connections, file occupancy, full column management, window actions and advanced process operations are included. Neither 0.1.0 nor 0.2.0 is EV code-signed, so Windows may warn about an unknown publisher; the About page can check GitHub Releases for updates.
 
 ## Screenshots
 
@@ -86,7 +86,7 @@ dotnet publish src/WinTask.Desktop -c Release -r win-x64 -p:PublishAot=true -o a
 
 WinTask does not rely on gut feeling for speed or accuracy. Every release runs 144 automated tests, 42 pixel-compared screenshots, and checks for NativeAOT single-file publishing, dependency vulnerabilities and leaked secrets.
 
-It also stays light in daily use: about 20 MB as a single file, a cold start around 0.12 s (measured on 0.1.0), a warm start around 0.10 s (measured on 0.2.0), and sorting a thousand process rows in about 1 ms. The About page checks GitHub Releases only when you click it, compares versions, downloads `WinTask.exe`, and verifies `SHA256SUMS.txt` plus code signing when available; unsigned builds require confirmation and failures keep the current version. 0.2.0 has completed 144 automated tests, 42 golden screenshots and a 6.4 s soak smoke test; the full 72-hour stability test has not been run yet and the VM matrix is skipped per ADR-0014. See [0.2.0 verification](docs/wintask-0.2.0-verification.md) for full data and open items.
+It also stays light in daily use: about 20 MB as a single file, a cold start around 0.12 s (measured on 0.1.0), a warm start around 0.10 s (measured on 0.2.0), and sorting a thousand process rows in about 1 ms. The About page checks GitHub Releases only when you click it, compares versions, downloads `WinTask.exe`, and verifies `SHA256SUMS.txt` plus code signing when available; unsigned builds require confirmation and failures keep the current version. 0.2.0 has completed 144 automated tests, 42 golden screenshots and a 6.4 s soak smoke test; the full 72-hour stability test was not run before release (ADR-0024) and the VM matrix is skipped per ADR-0014. See [0.2.0 verification](docs/wintask-0.2.0-verification.md) for full data and open items.
 
 ## More documentation
 
