@@ -46,7 +46,7 @@ WinTask.slnx
 | `dotnet format WinTask.slnx --verify-no-changes --no-restore` | 通过 |
 | `dotnet list WinTask.slnx package --vulnerable --include-transitive` | 全部项目无已知漏洞包 |
 | Headless：`ProcessTable` 1000 行 | 仅实现 **28** 行（滚动最大 **33** 行）；总高度 32000 px；滚动到末尾可实现第 1000 行 |
-| Headless：搜索/排序 | `Blender #0001` 搜索仅 1 行；N/A 值升/降序均排最后；稳定排序通过 |
+| Headless：搜索/排序 | 名称搜索仅命中 1 行；N/A 值升/降序均排最后；稳定排序通过 |
 | Headless：`ShellPage.awaui` + Shadcn | `ShadcnTheme.Register()` 后正常渲染，包含虚拟化进程表与 Shadcn Badge/Button/Card/Input |
 | Headless：`HeadlessPlatform` | 可创建窗口，平台名 `Headless` |
 | AOT 冒烟 | `WinTask.AotSmoke.exe` **7.35 MiB（7.7 MB，7,705,600 字节）**；运行输出 `realized=28, rows=1000, shadcn=registered`，退出码 0 |

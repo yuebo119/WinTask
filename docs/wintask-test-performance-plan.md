@@ -63,10 +63,10 @@
 | 引擎测试 | 采样调度、节拍、超时/降级、有界队列、租约引用计数、快照发布、命令策略、诊断规则（0.3.0）、更新验签/回滚 | TUnit + `TimeProvider` + 端口替身 + 故障注入 | 全绿；不依赖真实系统调用 |
 | UI Headless | `ProcessTable` 虚拟化/选择/排序/列配置/列宽拖动/列换位、页面切换、命令面板、应用菜单/经典菜单、右键菜单矩阵、对话框/Sheet、7 分类设置、快捷键、UIA 语义、960–1440 响应式布局、黄金截图 | AwAUI.Headless；`RunFrame()`；`BuildCount` 断言；PNG diff | 全绿；截图差 ≤阈值 |
 | Windows 集成 | NT 快照、PDH、D3DKMT、ETW、IP Helper、SMBIOS、NVMe/ATA SMART、电池 IOCTL、SCM、Restart Manager、WCT、IFEO、UAC、托盘/热键/单实例 | 一次性 VM/物理机脚本 + UIA/IME 检查 | 快照与 `Get-Counter`/任务管理器容差内；动作正确；不可得字段 `—` |
-| 原型设计验证（非产品测试） | `prototype/` 的 HTML/CDP 回归（55/55、18/18、27/27、18/18、14/14、38/38 项；脚本见本地 `wt-cdp*.mjs`/`wt-reg.mjs`）仅验证设计原型交互；正式实现需在 Headless 中复现同等关键路径 | 无头 Chrome + CDP（本地评审用） | 设计变更后复跑；不得替代产品 Headless/黄金截图 |
-| 性能 | 冷启动、切页、1000 行滚动、排序、选中、结束反馈、UI tick、空闲 CPU/内存、单文件体积 | BenchmarkDotNet + 窗口探针 + PerfView/`dotnet-counters` | P95 达 G-01（见 5） |
+| 原型设计验证（非产品测试） | `prototype/` 的 HTML/CDP 回归（55/55、18/18、27/27、18/18、14/14、38/38 项；脚本见本地 `wt-cdp*.mjs`/`wt-reg.mjs`）仅验证设计原型交互；正式实现需在 Headless 中复现同等关键路径 | 无头浏览器 + CDP（本地评审用） | 设计变更后复跑；不得替代产品 Headless/黄金截图 |
+| 性能 | 冷启动、切页、1000 行滚动、排序、选中、结束反馈、UI tick、空闲 CPU/内存、单文件体积 | 自研性能探针 + 窗口探针 + 性能诊断工具 | P95 达 G-01（见 5） |
 | AOT 冒烟 | `dotnet publish -c Release -r win-x64 -p:PublishAot=true`；干净 VM 启动/页面/动作 | CI + VM 冒烟 | trim/AOT 警告清零；干净机器启动通过 |
-| 稳定性 | 72 h soak、句柄/内存增长、历史长写、休眠/唤醒、RDP/软件渲染 | 自动化脚本 + 日志 + PerfView | 无泄漏/崩溃；指标稳定 |
+| 稳定性 | 72 h soak、句柄/内存增长、历史长写、休眠/唤醒、RDP/软件渲染 | 自动化脚本 + 日志 + 性能诊断工具 | 无泄漏/崩溃；指标稳定 |
 | 无障碍 | Narrator/NVDA、键盘全路径、高对比、文本缩放 | UIA 自动化 + 手测 | 关键路径可读；键盘可达 |
 | 安装/替换 | 安装/升级/卸载、签名、IFEO 启用/恢复/回退、AV 提示 | VM 冒烟脚本 | 可恢复；不删 taskmgr.exe |
 
@@ -102,7 +102,7 @@
 | 结束进程反馈 | ≤100 ms | 点击到 UI 反馈（真正终止异步确认） | P95 ≤100 ms |
 | UI tick | ≤4 ms | 界面线程每拍耗时 | P95 ≤4 ms |
 | 空闲 CPU | ≤0.2% 单核（1 s 采样） | 自监控 + 外部计时（1 s 窗口） | 0.1.0 平均 ≤0.2% 单核；P95 允许 0.3% 噪声 |
-| 空闲工作集 | ≤80 MB（目标 60 MB） | `GetProcessMemoryInfo` + PerfView 交叉核对 | P95 ≤80 MB |
+| 空闲工作集 | ≤80 MB（目标 60 MB） | `GetProcessMemoryInfo` + 窗口探针交叉核对 | P95 ≤80 MB |
 | 单文件体积 | ≤40 MB（冲刺；可接受 50–60 MB） | 发布产物大小 | ≤60 MB；冲刺目标 ≤40 MB |
 | 快照采集 | 600 进程 ≤10 ms | NT 快照单次耗时 | P95 ≤10 ms |
 | 图表渲染 | 60 fps | 性能页大图 1 s 更新 | P95 ≤16.7 ms |
@@ -112,7 +112,7 @@
 - 每项：预热 1 次 + 正式 5 次，取 P95；同机同配置。
 - 绝对阈值 + 同机基线回归：相对基线回退 >10% 判失败。
 - 基线 JSON 按基准机型号/构建号入库（`tests/WinTask.Performance/baselines/*.json`）；发布时记录候选构建与原始数据。
-- 冷启动时间用 ETW 进程创建→窗口事件，不用计时器估算；内存用 `GetProcessMemoryInfo` + PerfView 交叉核对；CPU 用窗口探针/PerfView。0.1.0 实现采用 `scripts/measure-cold-start.ps1`：管理员以 `NtSetSystemInformation(SystemMemoryListInformation)` 执行 `FlushModifiedList + PurgeStandbyList`、等待 2.5 s 稳定，再通过 `explorer.exe`+`wscript` 以中完整性（标准用户）启动 `WinTask.StartupProbe`（1 次预热 + 5 次正式取 P95）；原始数据存 `artifacts/cold-start/`（示例结果：软件 P95 118.06 ms、默认 D3D11 P95 125.86 ms）。该口径为“文件缓存冷、OS 工作集保留”的模拟冷启动，不等同于干净基准机重启后的测量。
+- 冷启动时间用 ETW 进程创建→窗口事件，不用计时器估算；内存用 `GetProcessMemoryInfo` + 窗口探针交叉核对；CPU 用窗口探针。0.1.0 实现采用 `scripts/measure-cold-start.ps1`：管理员以 `NtSetSystemInformation(SystemMemoryListInformation)` 执行 `FlushModifiedList + PurgeStandbyList`、等待 2.5 s 稳定，再通过 `explorer.exe`+`wscript` 以中完整性（标准用户）启动 `WinTask.StartupProbe`（1 次预热 + 5 次正式取 P95）；原始数据存 `artifacts/cold-start/`（示例结果：软件 P95 118.06 ms、默认 D3D11 P95 125.86 ms）。该口径为“文件缓存冷、OS 工作集保留”的模拟冷启动，不等同于干净基准机重启后的测量。
 - 性能测量脚本固定：采样窗口、负载、冷/热定义、排序/选择操作序列；脚本与原始数据随版本归档。
 - **0.1.0 门禁调整（ADR-0014，用户 2026-12-22 决定）**：空闲工作集 ≤80 MB 与 72 h soak 在 0.1.0 跳过（测量/记录保留，工作集实测约 95.6–95.9 MB）；VM 测试不做；其余阈值与测试断言不变。
 
@@ -122,9 +122,9 @@
 
 | 工具 | 用途 | 约束 |
 |---|---|---|
-| BenchmarkDotNet | 快照、排序、租约、队列、口径换算等纯逻辑热路径 | 不测 UI；发布前后同配置 |
+| 自研性能探针 | 快照、排序、租约、队列、口径换算等纯逻辑热路径 | 不测 UI；发布前后同配置 |
 | 窗口探针 | UI 帧时间、冷启动首帧、页面切换、滚动、选中 | 物理基准机；P95 |
-| PerfView / `dotnet-counters` | CPU/内存/GC/句柄交叉核对 | 只本地分析，不上传 |
+| 性能诊断工具 | CPU/内存/GC/句柄交叉核对 | 只本地分析，不上传 |
 | `GetProcessMemoryInfo` / ETW | 工作集、进程创建时间戳 | 与窗口探针交叉核对 |
 | AwAUI.Headless | UI 逻辑性能断言（BuildCount/滚动模型） | 作为快速门禁，性能最终在物理机确认 |
 | 合成数据生成器 | 1000 行/10000 线程/长文本/中文/N/A 混合 | 确定性种子 |

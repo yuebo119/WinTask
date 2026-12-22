@@ -24,9 +24,9 @@
 
 ## 检查清单
 
-- [ ] 未提交 `docs/wintask-ultimate-analysis.md`（本地调研文档）
+- [ ] 文档/README/分析报告已同步，且不含本机路径、个人数据或非必要第三方描述
 - [ ] 未提交密钥/签名/个人数据/未脱敏日志
 - [ ] 未引入未登记的运行时依赖或反射/动态代码
-- [ ] 未修改 AwAUI 源码；未混用 Shadcn/Fluent/Arc
+- [ ] 未修改 AwAUI 源码；未混用其他组件栈或主题体系
 - [ ] 未删测试/弱化断言/压制警告
 - [ ] 涉及安全边界变更已按 `docs/wintask-security-ipc-design.md` 更新文档与测试

@@ -23,13 +23,13 @@
 7. `docs/wintask-security-ipc-design.md` — 权限/IPC/安全
 8. `docs/wintask-test-performance-plan.md` — 测试与性能门禁
 9. `docs/wintask-technical-solution.md` — 技术方案汇总
-10. `docs/awaui-dotnet11-technical-plan.md` — AwAUI/CLI/LLM 资源
+10. `docs/awaui-dotnet11-technical-plan.md` — AwAUI 技术方案与 CLI 说明
 
 完整索引见 `docs/README.md`；实现就绪审计与关键决策记录见 `docs/wintask-implementation-readiness-audit.md` 与 `docs/adr/`。
 
 ## 3. 仓库规则
 
-- **不入库**：`docs/wintask-ultimate-analysis.md`（本地调研，已在 `.gitignore` 排除）。
+- **版本管理**：`docs/wintask-ultimate-analysis.md` 已纳入 Git 仓库，内容更新需随任务一起审计与提交。
 - **不提交**：密钥、签名材料（`*.pfx`/`*.snk`/`*.key`）、个人数据、未脱敏日志、命令行/用户名/URL 参数。
 - 提交前检查 `git status`；只提交本任务文件；提交信息用简体中文，说明真实改动与目的。
 - 首次提交需用户明确授权；用户已在 2026-12-20 明确授权任务进行中的自动提交（见 3.1）；推送/发布仍需单独授权。
@@ -39,7 +39,7 @@
 
 - 在实现任务执行过程中，每完成一个可验证的逻辑单元（构建/测试/格式/文档链接等最小验证通过，且差异只属于该单元），直接执行 `git add <本任务相关文件>` 与 `git commit`，无需逐次询问；提交信息使用中文「类型(范围)：描述」，中文全角冒号，首行 ≤100 字符，说明真实改动与目的。
 - 逻辑单元按功能聚合，禁止一个文件一提交；相关文档、测试与代码可随对应功能同一提交。中间态或仍在迭代的设计草稿不提交，并在回复中说明。
-- 自动提交只暂存本任务文件；不得夹带用户未提交改动、密钥/签名材料、`docs/wintask-ultimate-analysis.md`、`bin/`、`obj/`、`artifacts/`、日志或临时脚本。发现工作区有无法区分的用户改动时，只暂存明确属于本任务的文件，并在回复中列出。
+- 自动提交只暂存本任务文件；不得夹带用户未提交改动、密钥/签名材料、`bin/`、`obj/`、`artifacts/`、日志或临时脚本。发现工作区有无法区分的用户改动时，只暂存明确属于本任务的文件，并在回复中列出。
 - 提交前运行可执行的最小验证（构建、测试、格式检查、文档链接检查等）；验证失败不提交，先修复或说明阻塞。
 - 推送、发布、部署、外部上传、合并 PR 仍需单独明确授权；强推、硬重置、批量删除等危险操作不自动执行。
 - 收口时工作区应保持干净（仅保留 .gitignore 排除的本地文件），并在最终回复中列出本次提交哈希、改动摘要与已验证结果。
@@ -61,11 +61,11 @@
 - 内建标签用小写 `class="..."`；C#/`.awaui` 组件用 PascalCase `Class="..."`。
 - 没有 `<LucideIcon>` 组件；用 `<Icon Document="@LucideIcons.X" Size="16px" />`。
 - 窗口用 `WindowOptions`（`DesktopApplicationLifetime`/`SingleViewApplicationLifetime`），不要 `new Window { Width = ... }`。
-- Shadcn 项目 csproj 设 `<AwAUIMarkupBuiltInNamespaces>none</AwAUIMarkupBuiltInNamespaces>`，避免 Shadcn/Fluent 标签冲突。
+- Shadcn 项目 csproj 设 `<AwAUIMarkupBuiltInNamespaces>none</AwAUIMarkupBuiltInNamespaces>`，避免组件标签冲突。
 - `@foreach` 必须 `@key`；`State<List<T>>` 用 `Update(...)` 替换引用，不原地 Add。
 - 16 ms 循环/`OnScroll`/`OnPointerMove` 内不改 `State<T>`；高频数值/滚动用 `BindVisual`、`SetStyleOverride`、`InvalidatePaint` 等零重建路径。
 - 列表 >100 项用虚拟化（`ItemsRepeater`/`Virtualizer`）；行高固定；保持 O(1) StyleSharing。
-- 只有 Shadcn 一个组件栈；不混用 Fluent/Arc。
+- 只使用 Shadcn 一套组件栈；不混用其他组件栈或主题体系。
 
 ## 6. UI 实现规则（对应 UI/UX 规范）
 
@@ -128,8 +128,8 @@ AwAUI CLI 是开发/CI 便利层，不是构建必需；正常 `dotnet build` �
 - 不引入 EF Core、反射 ORM、WMI、dynamic、运行期代码生成。
 - 不默认安装服务/驱动；不默认管理员；不默认替换任务管理器；不默认联网/遥测。
 - 不为 Linux/macOS 写兼容层或跨平台测试（0.1.0–0.3.0 只做 Windows）。
-- 不做 PawnIO/内核传感器（0.1.0–0.3.0）；不做 CPU/主板温度。
-- 不提交两份本地调研文档与任何密钥/签名材料。
+- 不做内核传感器/内核驱动（0.1.0–0.3.0）；不做 CPU/主板温度。
+- 不提交密钥、签名材料、个人数据与未脱敏日志；原型截图等本地产物按 `.gitignore` 排除。
 
 ## 13. 交付要求
 

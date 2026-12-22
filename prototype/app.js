@@ -40,19 +40,19 @@
   // 1. 应用图标（抽象化的应用标识，避免使用真实商标素材）
   // ------------------------------------------------------------------------
   const APP_GLYPHS = {
-    blender: { bg: 'linear-gradient(145deg,#fb923c,#ea580c)', glyph: '<circle cx="12" cy="12" r="6" fill="none" stroke="#fff" stroke-width="2"/><path d="M12 6h7" stroke="#fff" stroke-width="2" stroke-linecap="round"/>' },
-    edge: { bg: 'linear-gradient(145deg,#22d3ee,#2563eb)', glyph: '<text x="12" y="16.4" text-anchor="middle" font-size="13.5" font-weight="700" fill="#fff" font-family="Segoe UI, sans-serif">e</text>' },
-    vscode: { bg: 'linear-gradient(145deg,#38bdf8,#1d4ed8)', glyph: '<path d="m9 8-4 4 4 4M15 8l4 4-4 4" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>' },
+    studio3d: { bg: 'linear-gradient(145deg,#fb923c,#ea580c)', glyph: '<circle cx="12" cy="12" r="6" fill="none" stroke="#fff" stroke-width="2"/><path d="M12 6h7" stroke="#fff" stroke-width="2" stroke-linecap="round"/>' },
+    browser: { bg: 'linear-gradient(145deg,#22d3ee,#2563eb)', glyph: '<text x="12" y="16.4" text-anchor="middle" font-size="13.5" font-weight="700" fill="#fff" font-family="Segoe UI, sans-serif">e</text>' },
+    code: { bg: 'linear-gradient(145deg,#38bdf8,#1d4ed8)', glyph: '<path d="m9 8-4 4 4 4M15 8l4 4-4 4" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>' },
     explorer: { bg: 'linear-gradient(145deg,#fbbf24,#f59e0b)', glyph: '<path d="M3.5 7.5a2 2 0 0 1 2-2h3l2 2h8a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z" fill="#fff"/>' },
     terminal: { bg: 'linear-gradient(145deg,#475569,#1e293b)', glyph: '<path d="m5 8 4 4-4 4M11 16h8" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>' },
-    zcode: { bg: 'linear-gradient(145deg,#8b5cf6,#4f46e5)', glyph: '<path d="M7 6h10l-6.5 12H17" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="18.5" cy="6" r="1.4" fill="#fff"/>' },
-    spotify: { bg: 'linear-gradient(145deg,#1ed760,#15803d)', glyph: '<path d="M6.5 9.5c4-1.3 7.8-.9 11 1M7.3 13c3.2-1 6.2-.7 8.8.9M8.1 16.3c2.4-.7 4.6-.5 6.6.7" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round"/>' },
-    docker: { bg: 'linear-gradient(145deg,#38bdf8,#0284c7)', glyph: '<rect x="5" y="10.5" width="3" height="3" fill="#fff"/><rect x="9" y="10.5" width="3" height="3" fill="#fff"/><rect x="13" y="10.5" width="3" height="3" fill="#fff"/><rect x="9" y="6.8" width="3" height="3" fill="#fff"/><path d="M4 16.4c4.5 1.2 10.5 1 14-1.2 1-.6 1.7-1.5 2-2.6-2.6 0-4.4.8-5.6 1.8" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/>' },
+    editor: { bg: 'linear-gradient(145deg,#8b5cf6,#4f46e5)', glyph: '<path d="M7 6h10l-6.5 12H17" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="18.5" cy="6" r="1.4" fill="#fff"/>' },
+    music: { bg: 'linear-gradient(145deg,#1ed760,#15803d)', glyph: '<path d="M6.5 9.5c4-1.3 7.8-.9 11 1M7.3 13c3.2-1 6.2-.7 8.8.9M8.1 16.3c2.4-.7 4.6-.5 6.6.7" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round"/>' },
+    container: { bg: 'linear-gradient(145deg,#38bdf8,#0284c7)', glyph: '<rect x="5" y="10.5" width="3" height="3" fill="#fff"/><rect x="9" y="10.5" width="3" height="3" fill="#fff"/><rect x="13" y="10.5" width="3" height="3" fill="#fff"/><rect x="9" y="6.8" width="3" height="3" fill="#fff"/><path d="M4 16.4c4.5 1.2 10.5 1 14-1.2 1-.6 1.7-1.5 2-2.6-2.6 0-4.4.8-5.6 1.8" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/>' },
     windows: { bg: 'linear-gradient(145deg,#60a5fa,#2563eb)', glyph: '<rect x="5" y="5" width="6" height="6" rx=".8" fill="#fff"/><rect x="13" y="5" width="6" height="6" rx=".8" fill="#fff"/><rect x="5" y="13" width="6" height="6" rx=".8" fill="#fff"/><rect x="13" y="13" width="6" height="6" rx=".8" fill="#fff"/>' },
     dwm: { bg: 'linear-gradient(145deg,#0ea5e9,#0369a1)', glyph: '<rect x="4.5" y="6.5" width="10" height="8" rx="1.5" fill="none" stroke="#fff" stroke-width="1.8"/><rect x="9.5" y="9.5" width="10" height="8" rx="1.5" fill="#fff" opacity=".92"/>' },
     shield: { bg: 'linear-gradient(145deg,#3b82f6,#1e40af)', glyph: '<path d="M12 4.5 18.5 7v5c0 4.2-2.8 6.6-6.5 8-3.7-1.4-6.5-3.8-6.5-8V7L12 4.5Z" fill="none" stroke="#fff" stroke-width="1.9" stroke-linejoin="round"/><path d="m9 12 2.2 2.2L15.2 10" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>' },
-    onedrive: { bg: 'linear-gradient(145deg,#38bdf8,#1d4ed8)', glyph: '<path d="M8 17h8a3.5 3.5 0 0 0 .7-6.9A5 5 0 0 0 7.2 9.3 3.9 3.9 0 0 0 8 17Z" fill="#fff"/>' },
-    nvidia: { bg: 'linear-gradient(145deg,#84cc16,#4d7c0f)', glyph: '<path d="M4.5 12c2.5-3.2 5-4.8 7.5-4.8s5 1.6 7.5 4.8c-2.5 3.2-5 4.8-7.5 4.8S7 15.2 4.5 12Z" fill="none" stroke="#fff" stroke-width="1.8"/><circle cx="12" cy="12" r="2.2" fill="#fff"/>' },
+    cloud: { bg: 'linear-gradient(145deg,#38bdf8,#1d4ed8)', glyph: '<path d="M8 17h8a3.5 3.5 0 0 0 .7-6.9A5 5 0 0 0 7.2 9.3 3.9 3.9 0 0 0 8 17Z" fill="#fff"/>' },
+    graphics: { bg: 'linear-gradient(145deg,#84cc16,#4d7c0f)', glyph: '<path d="M4.5 12c2.5-3.2 5-4.8 7.5-4.8s5 1.6 7.5 4.8c-2.5 3.2-5 4.8-7.5 4.8S7 15.2 4.5 12Z" fill="none" stroke="#fff" stroke-width="1.8"/><circle cx="12" cy="12" r="2.2" fill="#fff"/>' },
     search: { bg: 'linear-gradient(145deg,#2dd4bf,#0f766e)', glyph: '<circle cx="10.5" cy="10.5" r="4.5" fill="none" stroke="#fff" stroke-width="2"/><path d="m14 14 4 4" stroke="#fff" stroke-width="2" stroke-linecap="round"/>' },
     update: { bg: 'linear-gradient(145deg,#60a5fa,#1d4ed8)', glyph: '<path d="M12 5v10M8 9l4-4 4 4M6 18h12" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>' },
     audio: { bg: 'linear-gradient(145deg,#f472b6,#be185d)', glyph: '<path d="M5 10v4h3l4 3V7l-4 3H5Z" fill="#fff"/><path d="M15 9.5a4 4 0 0 1 0 5M17.5 7a7 7 0 0 1 0 10" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/>' },
@@ -61,8 +61,8 @@
     service: { bg: 'linear-gradient(145deg,#818cf8,#4f46e5)', glyph: '<path d="M12 4.5 18.5 8v8L12 19.5 5.5 16V8L12 4.5Z" fill="none" stroke="#fff" stroke-width="1.8" stroke-linejoin="round"/><circle cx="12" cy="12" r="2.4" fill="#fff"/>' },
     interrupt: { bg: 'linear-gradient(145deg,#64748b,#334155)', glyph: '<path d="M13 4 6.5 13H11l-1 7 6.5-9H12l1-7Z" fill="#fff"/>' },
     setup: { bg: 'linear-gradient(145deg,#fb923c,#c2410c)', glyph: '<path d="M12 4.5 18.5 8v8L12 19.5 5.5 16V8L12 4.5Z" fill="none" stroke="#fff" stroke-width="1.8" stroke-linejoin="round"/><path d="M12 8v5M12 15.5h.01" stroke="#fff" stroke-width="2" stroke-linecap="round"/>' },
-    steam: { bg: 'linear-gradient(145deg,#38bdf8,#1e3a8a)', glyph: '<circle cx="12" cy="12" r="7" fill="none" stroke="#fff" stroke-width="1.8"/><circle cx="9.4" cy="9.6" r="2" fill="#fff"/><circle cx="14.6" cy="14.4" r="2" fill="#fff"/><path d="m10.8 10.7 2.4 2.3" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/>' },
-    figma: { bg: 'linear-gradient(145deg,#a855f7,#7c3aed)', glyph: '<circle cx="9.6" cy="6.6" r="2.5" fill="#fff"/><circle cx="14.4" cy="6.6" r="2.5" fill="#fff"/><circle cx="9.6" cy="12" r="2.5" fill="#fff"/><circle cx="14.4" cy="12" r="2.5" fill="#fff"/><circle cx="9.6" cy="17.4" r="2.5" fill="#fff"/>' },
+    gamehub: { bg: 'linear-gradient(145deg,#38bdf8,#1e3a8a)', glyph: '<circle cx="12" cy="12" r="7" fill="none" stroke="#fff" stroke-width="1.8"/><circle cx="9.4" cy="9.6" r="2" fill="#fff"/><circle cx="14.6" cy="14.4" r="2" fill="#fff"/><path d="m10.8 10.7 2.4 2.3" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/>' },
+    design: { bg: 'linear-gradient(145deg,#a855f7,#7c3aed)', glyph: '<circle cx="9.6" cy="6.6" r="2.5" fill="#fff"/><circle cx="14.4" cy="6.6" r="2.5" fill="#fff"/><circle cx="9.6" cy="12" r="2.5" fill="#fff"/><circle cx="14.4" cy="12" r="2.5" fill="#fff"/><circle cx="9.6" cy="17.4" r="2.5" fill="#fff"/>' },
     generic: { bg: 'linear-gradient(145deg,#64748b,#334155)', glyph: '<rect x="5" y="5.5" width="14" height="13" rx="2" fill="none" stroke="#fff" stroke-width="1.8"/><path d="M5 10h14" stroke="#fff" stroke-width="1.8"/>' },
     network: { bg: 'linear-gradient(145deg,#2dd4bf,#0f766e)', glyph: '<path d="M5 12.5a10 10 0 0 1 14 0M8.2 15.6a5.5 5.5 0 0 1 7.6 0M12 19h.01" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"/>' },
     clock: { bg: 'linear-gradient(145deg,#fbbf24,#b45309)', glyph: '<circle cx="12" cy="12" r="7" fill="none" stroke="#fff" stroke-width="1.9"/><path d="M12 8.5V12l2.4 1.5" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round"/>' },
@@ -79,86 +79,86 @@
   // ------------------------------------------------------------------------
   const GROUPS = [
     {
-      id: 'g-blender', name: 'Blender', icon: 'blender', extraCount: 1,
-      desc: '3D 创作与 Cycles 渲染', path: 'C:\\Program Files\\Blender Foundation\\Blender 4.2\\blender.exe',
-      cmd: '"blender.exe" "C:\\Users\\Demo\\Projects\\scene.blend"', pid: 28740, publisher: 'Blender Foundation',
+      id: 'g-studio3d', name: 'Lumen 3D', icon: 'studio3d', extraCount: 1,
+      desc: '3D 创作与光线追踪渲染', path: 'C:\\Program Files\\Lumen Labs\\Lumen 3D\\lumen3d.exe',
+      cmd: '"lumen3d.exe" "C:\\Users\\Demo\\Projects\\scene.l3d"', pid: 28740, publisher: 'Lumen Labs',
       parent: 'explorer.exe', threads: 56, handles: 3494, priority: '正常', start: '2026-12-20 16:42:10',
       overhead: { cpu: 0.2, mem: 68.4, disk: 0, net: 0, gpu: 0 },
       children: [
-        { id: 'c-blender-main', name: 'Blender', icon: 'blender', pid: 28740, cpu: 1.4, mem: 286.4, disk: 0.1, net: 0, gpu: 6.2, desc: '主窗口与交互视图', cmd: '"blender.exe" "C:\\Users\\Demo\\Projects\\scene.blend"', path: 'C:\\Program Files\\Blender Foundation\\Blender 4.2\\blender.exe', publisher: 'Blender Foundation', parent: 'explorer.exe', threads: 24, handles: 1284, priority: '正常', start: '2026-12-20 16:42:10', gpuEngine: '3D' },
-        { id: 'c-blender-render', name: 'blender.exe (Cycles 渲染)', icon: 'blender', pid: 31024, cpu: 12.8, mem: 896.2, disk: 12.3, net: 0, gpu: 58.2, desc: 'Cycles 渲染工作线程', cmd: 'blender.exe -b scene.blend -E CYCLES -f 120', path: 'C:\\Program Files\\Blender Foundation\\Blender 4.2\\blender.exe', publisher: 'Blender Foundation', parent: 'blender.exe (28740)', threads: 32, handles: 2210, priority: '低于正常', start: '2026-12-20 16:42:14', gpuEngine: 'Compute' },
+        { id: 'c-studio3d-main', name: 'Lumen 3D', icon: 'studio3d', pid: 28740, cpu: 1.4, mem: 286.4, disk: 0.1, net: 0, gpu: 6.2, desc: '主窗口与交互视图', cmd: '"lumen3d.exe" "C:\\Users\\Demo\\Projects\\scene.l3d"', path: 'C:\\Program Files\\Lumen Labs\\Lumen 3D\\lumen3d.exe', publisher: 'Lumen Labs', parent: 'explorer.exe', threads: 24, handles: 1284, priority: '正常', start: '2026-12-20 16:42:10', gpuEngine: '3D' },
+        { id: 'c-studio3d-render', name: 'lumen3d.exe (光线追踪渲染)', icon: 'studio3d', pid: 31024, cpu: 12.8, mem: 896.2, disk: 12.3, net: 0, gpu: 58.2, desc: '光线追踪渲染工作线程', cmd: 'lumen3d.exe -b scene.l3d -E RAYTRACE -f 120', path: 'C:\\Program Files\\Lumen Labs\\Lumen 3D\\lumen3d.exe', publisher: 'Lumen Labs', parent: 'lumen3d.exe (28740)', threads: 32, handles: 2210, priority: '低于正常', start: '2026-12-20 16:42:14', gpuEngine: 'Compute' },
       ],
     },
     {
-      id: 'g-edge', name: 'Microsoft Edge', icon: 'edge', extraCount: 3,
-      desc: '网页浏览器', path: 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
-      cmd: '"msedge.exe" --profile-directory=Default', pid: 14208, publisher: 'Microsoft Corporation', parent: 'explorer.exe',
+      id: 'g-browser', name: 'Nebula 浏览器', icon: 'browser', extraCount: 3,
+      desc: '网页浏览器', path: 'C:\\Program Files (x86)\\Nebula\\Browser\\nebula.exe',
+      cmd: '"nebula.exe" --profile-directory=Default', pid: 14208, publisher: 'Nebula Software', parent: 'explorer.exe',
       start: '2026-12-20 09:14:22',
       overhead: { cpu: 0.3, mem: 168.2, disk: 0, net: 0.1, gpu: 0 },
       children: [
-        { id: 'c-edge-browser', name: 'Microsoft Edge', icon: 'edge', pid: 14208, cpu: 3.0, mem: 612.4, disk: 0.1, net: 1.1, gpu: 1.2, desc: '浏览器主进程', cmd: '"msedge.exe" --profile-directory=Default', path: 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe', publisher: 'Microsoft Corporation', parent: 'explorer.exe', threads: 48, handles: 1640, gpuEngine: '3D' },
-        { id: 'c-edge-gpu', name: 'Microsoft Edge (GPU 进程)', icon: 'edge', pid: 11872, cpu: 0.7, mem: 168.8, disk: 0, net: 0, gpu: 2.2, desc: 'GPU 合成与光栅化', path: 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe', publisher: 'Microsoft Corporation', parent: 'msedge.exe (14208)', threads: 22, handles: 820, gpuEngine: '3D' },
-        { id: 'c-edge-renderer', name: 'Microsoft Edge (渲染器)', icon: 'edge', pid: 15620, cpu: 0.4, mem: 214.6, disk: 0.2, net: 0, gpu: 0.2, status: '效率模式', desc: '页面渲染与 JavaScript', cmd: '"msedge.exe" --type=renderer --renderer-process-limit=1', path: 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe', publisher: 'Microsoft Corporation', parent: 'msedge.exe (14208)', threads: 31, handles: 1320, gpuEngine: '3D' },
-        { id: 'c-edge-net', name: 'Microsoft Edge (网络服务)', icon: 'edge', pid: 13244, cpu: 0.1, mem: 42.2, disk: 0, net: 0.1, gpu: 0, desc: '网络请求代理', path: 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe', publisher: 'Microsoft Corporation', parent: 'msedge.exe (14208)', threads: 12, handles: 410, gpuEngine: '3D' },
-        { id: 'c-edge-util', name: 'Microsoft Edge (实用工具)', icon: 'edge', pid: 9048, cpu: 0.1, mem: 77.4, disk: 0, net: 0, gpu: 0, status: '效率模式', desc: '音频与后台服务', path: 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe', publisher: 'Microsoft Corporation', parent: 'msedge.exe (14208)', threads: 14, handles: 480, gpuEngine: '3D' },
+        { id: 'c-browser-browser', name: 'Nebula 浏览器', icon: 'browser', pid: 14208, cpu: 3.0, mem: 612.4, disk: 0.1, net: 1.1, gpu: 1.2, desc: '浏览器主进程', cmd: '"nebula.exe" --profile-directory=Default', path: 'C:\\Program Files (x86)\\Nebula\\Browser\\nebula.exe', publisher: 'Nebula Software', parent: 'explorer.exe', threads: 48, handles: 1640, gpuEngine: '3D' },
+        { id: 'c-browser-gpu', name: 'Nebula 浏览器 (GPU 进程)', icon: 'browser', pid: 11872, cpu: 0.7, mem: 168.8, disk: 0, net: 0, gpu: 2.2, desc: 'GPU 合成与光栅化', path: 'C:\\Program Files (x86)\\Nebula\\Browser\\nebula.exe', publisher: 'Nebula Software', parent: 'nebula.exe (14208)', threads: 22, handles: 820, gpuEngine: '3D' },
+        { id: 'c-browser-renderer', name: 'Nebula 浏览器 (渲染器)', icon: 'browser', pid: 15620, cpu: 0.4, mem: 214.6, disk: 0.2, net: 0, gpu: 0.2, status: '效率模式', desc: '页面渲染与 JavaScript', cmd: '"nebula.exe" --type=renderer --renderer-process-limit=1', path: 'C:\\Program Files (x86)\\Nebula\\Browser\\nebula.exe', publisher: 'Nebula Software', parent: 'nebula.exe (14208)', threads: 31, handles: 1320, gpuEngine: '3D' },
+        { id: 'c-browser-net', name: 'Nebula 浏览器 (网络服务)', icon: 'browser', pid: 13244, cpu: 0.1, mem: 42.2, disk: 0, net: 0.1, gpu: 0, desc: '网络请求代理', path: 'C:\\Program Files (x86)\\Nebula\\Browser\\nebula.exe', publisher: 'Nebula Software', parent: 'nebula.exe (14208)', threads: 12, handles: 410, gpuEngine: '3D' },
+        { id: 'c-browser-util', name: 'Nebula 浏览器 (实用工具)', icon: 'browser', pid: 9048, cpu: 0.1, mem: 77.4, disk: 0, net: 0, gpu: 0, status: '效率模式', desc: '音频与后台服务', path: 'C:\\Program Files (x86)\\Nebula\\Browser\\nebula.exe', publisher: 'Nebula Software', parent: 'nebula.exe (14208)', threads: 14, handles: 480, gpuEngine: '3D' },
       ],
     },
     {
-      id: 'g-zcode', name: 'ZCode', icon: 'zcode', extraCount: 0,
-      desc: 'AI 协作与代码编辑器', path: 'C:\\Users\\Demo\\AppData\\Local\\Programs\\ZCode\\ZCode.exe',
-      pid: 16384, publisher: 'ZCode', start: '2026-12-20 10:02:18',
+      id: 'g-editor', name: 'NovaDesk', icon: 'editor', extraCount: 0,
+      desc: 'AI 协作与代码编辑器', path: 'C:\\Users\\Demo\\AppData\\Local\\Programs\\NovaDesk\\NovaDesk.exe',
+      pid: 16384, publisher: 'NovaDesk', start: '2026-12-20 10:02:18',
       overhead: { cpu: 0.3, mem: 96.4, disk: 0.4, net: 0, gpu: 0 },
       children: [
-        { id: 'c-zcode-main', name: 'ZCode', icon: 'zcode', pid: 16384, cpu: 3.2, mem: 386.4, disk: 1.2, net: 0.6, gpu: 0.8, desc: '主窗口与编辑器界面', path: 'C:\\Users\\Demo\\AppData\\Local\\Programs\\ZCode\\ZCode.exe', publisher: 'ZCode', parent: 'explorer.exe', threads: 64, handles: 2840, gpuEngine: '3D' },
-        { id: 'c-zcode-renderer', name: 'ZCode (窗口渲染器)', icon: 'zcode', pid: 17320, cpu: 2.4, mem: 312.2, disk: 0, net: 0.2, gpu: 0.6, desc: '渲染进程', path: 'C:\\Users\\Demo\\AppData\\Local\\Programs\\ZCode\\ZCode.exe', publisher: 'ZCode', parent: 'ZCode.exe (16384)', threads: 38, handles: 1620, gpuEngine: '3D' },
-        { id: 'c-zcode-ext', name: 'ZCode (扩展宿主)', icon: 'zcode', pid: 18444, cpu: 1.4, mem: 214.6, disk: 0.2, net: 0, gpu: 0, desc: '扩展宿主进程', path: 'C:\\Users\\Demo\\AppData\\Local\\Programs\\ZCode\\ZCode.exe', publisher: 'ZCode', parent: 'ZCode.exe (16384)', threads: 26, handles: 980, gpuEngine: '3D' },
-        { id: 'c-zcode-node', name: 'node.exe (语言服务器)', icon: 'zcode', pid: 19208, cpu: 1.2, mem: 128.2, disk: 2.6, net: 0, gpu: 0, desc: 'TypeScript 语言服务器', cmd: 'node.exe tsserver.js --useInferredProjectPerProjectRoot', path: 'C:\\Program Files\\nodejs\\node.exe', publisher: 'OpenJS Foundation', parent: 'ZCode.exe (16384)', threads: 18, handles: 640, gpuEngine: '3D' },
-        { id: 'c-zcode-pwsh', name: 'pwsh.exe (集成终端)', icon: 'terminal', pid: 20112, cpu: 0.4, mem: 68.4, disk: 0, net: 0, gpu: 0, desc: '集成终端中的 PowerShell', cmd: 'pwsh.exe -NoLogo', path: 'C:\\Program Files\\PowerShell\\7\\pwsh.exe', publisher: 'Microsoft Corporation', parent: 'ZCode.exe (16384)', threads: 14, handles: 420, gpuEngine: '3D' },
-        { id: 'c-zcode-rg', name: 'rg.exe (工作区搜索)', icon: 'terminal', pid: 20988, cpu: 0.2, mem: 42.2, disk: 0, net: 0, gpu: 0, desc: '文本搜索索引', path: 'C:\\Users\\Demo\\AppData\\Local\\Programs\\ZCode\\resources\\rg.exe', publisher: '—', parent: 'ZCode.exe (16384)', threads: 6, handles: 110, gpuEngine: '3D' },
+        { id: 'c-editor-main', name: 'NovaDesk', icon: 'editor', pid: 16384, cpu: 3.2, mem: 386.4, disk: 1.2, net: 0.6, gpu: 0.8, desc: '主窗口与编辑器界面', path: 'C:\\Users\\Demo\\AppData\\Local\\Programs\\NovaDesk\\NovaDesk.exe', publisher: 'NovaDesk', parent: 'explorer.exe', threads: 64, handles: 2840, gpuEngine: '3D' },
+        { id: 'c-editor-renderer', name: 'NovaDesk (窗口渲染器)', icon: 'editor', pid: 17320, cpu: 2.4, mem: 312.2, disk: 0, net: 0.2, gpu: 0.6, desc: '渲染进程', path: 'C:\\Users\\Demo\\AppData\\Local\\Programs\\NovaDesk\\NovaDesk.exe', publisher: 'NovaDesk', parent: 'NovaDesk.exe (16384)', threads: 38, handles: 1620, gpuEngine: '3D' },
+        { id: 'c-editor-ext', name: 'NovaDesk (扩展宿主)', icon: 'editor', pid: 18444, cpu: 1.4, mem: 214.6, disk: 0.2, net: 0, gpu: 0, desc: '扩展宿主进程', path: 'C:\\Users\\Demo\\AppData\\Local\\Programs\\NovaDesk\\NovaDesk.exe', publisher: 'NovaDesk', parent: 'NovaDesk.exe (16384)', threads: 26, handles: 980, gpuEngine: '3D' },
+        { id: 'c-editor-node', name: 'runtime.exe (语言服务器)', icon: 'editor', pid: 19208, cpu: 1.2, mem: 128.2, disk: 2.6, net: 0, gpu: 0, desc: '脚本语言服务器', cmd: 'runtime.exe language-server.js --useInferredProjectPerProjectRoot', path: 'C:\\Program Files\\Runtime\\runtime.exe', publisher: 'Runtime Foundation', parent: 'NovaDesk.exe (16384)', threads: 18, handles: 640, gpuEngine: '3D' },
+        { id: 'c-editor-shell', name: 'shell.exe (集成终端)', icon: 'terminal', pid: 20112, cpu: 0.4, mem: 68.4, disk: 0, net: 0, gpu: 0, desc: '集成终端', cmd: 'shell.exe -NoLogo', path: 'C:\\Program Files\\Shell\\shell.exe', publisher: 'Shell Project', parent: 'NovaDesk.exe (16384)', threads: 14, handles: 420, gpuEngine: '3D' },
+        { id: 'c-editor-rg', name: 'search.exe (工作区搜索)', icon: 'terminal', pid: 20988, cpu: 0.2, mem: 42.2, disk: 0, net: 0, gpu: 0, desc: '文本搜索索引', path: 'C:\\Users\\Demo\\AppData\\Local\\Programs\\NovaDesk\\resources\\search.exe', publisher: '—', parent: 'NovaDesk.exe (16384)', threads: 6, handles: 110, gpuEngine: '3D' },
       ],
     },
     {
-      id: 'g-vscode', name: 'Visual Studio Code', icon: 'vscode', extraCount: 1,
-      desc: '代码编辑器（另一工作区）', path: 'C:\\Users\\Demo\\AppData\\Local\\Programs\\Microsoft VS Code\\Code.exe',
-      pid: 8312, publisher: 'Microsoft Corporation', start: '2026-12-20 08:58:40',
+      id: 'g-code', name: 'TextForge', icon: 'code', extraCount: 1,
+      desc: '代码编辑器（另一工作区）', path: 'C:\\Users\\Demo\\AppData\\Local\\Programs\\TextForge\\TextForge.exe',
+      pid: 8312, publisher: 'TextForge Project', start: '2026-12-20 08:58:40',
       overhead: { cpu: 0.1, mem: 96.4, disk: 0, net: 0, gpu: 0 },
       children: [
-        { id: 'c-vscode-main', name: 'Code', icon: 'vscode', pid: 8312, cpu: 1.6, mem: 246.2, disk: 0.2, net: 0.05, gpu: 0.6, desc: '主进程', path: 'C:\\Users\\Demo\\AppData\\Local\\Programs\\Microsoft VS Code\\Code.exe', publisher: 'Microsoft Corporation', parent: 'explorer.exe', threads: 42, handles: 1560, gpuEngine: '3D' },
-        { id: 'c-vscode-ext', name: 'Code (扩展宿主)', icon: 'vscode', pid: 9120, cpu: 0.4, mem: 182.4, disk: 0, net: 0, gpu: 0, desc: '扩展宿主进程', path: 'C:\\Users\\Demo\\AppData\\Local\\Programs\\Microsoft VS Code\\Code.exe', publisher: 'Microsoft Corporation', parent: 'Code.exe (8312)', threads: 24, handles: 820, gpuEngine: '3D' },
-        { id: 'c-vscode-ts', name: 'Code (TypeScript 服务器)', icon: 'vscode', pid: 9640, cpu: 0.3, mem: 164.4, disk: 0, net: 0, gpu: 0, desc: '语言服务', path: 'C:\\Users\\Demo\\AppData\\Local\\Programs\\Microsoft VS Code\\Code.exe', publisher: 'Microsoft Corporation', parent: 'Code.exe (8312)', threads: 16, handles: 610, gpuEngine: '3D' },
-        { id: 'c-vscode-win', name: 'Code (窗口渲染器)', icon: 'vscode', pid: 10244, cpu: 0.2, mem: 142.2, disk: 0, net: 0, gpu: 0, desc: '窗口渲染', path: 'C:\\Users\\Demo\\AppData\\Local\\Programs\\Microsoft VS Code\\Code.exe', publisher: 'Microsoft Corporation', parent: 'Code.exe (8312)', threads: 18, handles: 540, gpuEngine: '3D' },
+        { id: 'c-code-main', name: 'TextForge', icon: 'code', pid: 8312, cpu: 1.6, mem: 246.2, disk: 0.2, net: 0.05, gpu: 0.6, desc: '主进程', path: 'C:\\Users\\Demo\\AppData\\Local\\Programs\\TextForge\\TextForge.exe', publisher: 'TextForge Project', parent: 'explorer.exe', threads: 42, handles: 1560, gpuEngine: '3D' },
+        { id: 'c-code-ext', name: 'TextForge (扩展宿主)', icon: 'code', pid: 9120, cpu: 0.4, mem: 182.4, disk: 0, net: 0, gpu: 0, desc: '扩展宿主进程', path: 'C:\\Users\\Demo\\AppData\\Local\\Programs\\TextForge\\TextForge.exe', publisher: 'TextForge Project', parent: 'TextForge.exe (8312)', threads: 24, handles: 820, gpuEngine: '3D' },
+        { id: 'c-code-ts', name: 'TextForge (语言服务器)', icon: 'code', pid: 9640, cpu: 0.3, mem: 164.4, disk: 0, net: 0, gpu: 0, desc: '语言服务', path: 'C:\\Users\\Demo\\AppData\\Local\\Programs\\TextForge\\TextForge.exe', publisher: 'TextForge Project', parent: 'TextForge.exe (8312)', threads: 16, handles: 610, gpuEngine: '3D' },
+        { id: 'c-code-win', name: 'TextForge (窗口渲染器)', icon: 'code', pid: 10244, cpu: 0.2, mem: 142.2, disk: 0, net: 0, gpu: 0, desc: '窗口渲染', path: 'C:\\Users\\Demo\\AppData\\Local\\Programs\\TextForge\\TextForge.exe', publisher: 'TextForge Project', parent: 'TextForge.exe (8312)', threads: 18, handles: 540, gpuEngine: '3D' },
       ],
     },
     {
-      id: 'g-docker', name: 'Docker Desktop', icon: 'docker', extraCount: 4,
-      desc: '容器运行时与桌面管理', path: 'C:\\Program Files\\Docker\\Docker\\Docker Desktop.exe',
-      pid: 7420, publisher: 'Docker Inc.', start: '2026-12-20 08:55:12',
+      id: 'g-container', name: 'ContainerBox', icon: 'container', extraCount: 4,
+      desc: '容器运行时与桌面管理', path: 'C:\\Program Files\\ContainerBox\\ContainerBox\\ContainerBox.exe',
+      pid: 7420, publisher: 'ContainerBox Labs', start: '2026-12-20 08:55:12',
       overhead: { cpu: 0.2, mem: 98.4, disk: 1.4, net: 0, gpu: 0 },
       children: [
-        { id: 'c-docker-ui', name: 'Docker Desktop', icon: 'docker', pid: 7420, cpu: 0.6, mem: 248.4, disk: 0.2, net: 0, gpu: 0.2, desc: '桌面界面与托盘', path: 'C:\\Program Files\\Docker\\Docker\\Docker Desktop.exe', publisher: 'Docker Inc.', parent: 'explorer.exe', threads: 38, handles: 1440, gpuEngine: '3D' },
-        { id: 'c-docker-backend', name: 'com.docker.backend', icon: 'docker', pid: 8144, cpu: 1.2, mem: 286.2, disk: 1.2, net: 0, gpu: 0, desc: 'Docker 后端服务', path: 'C:\\Program Files\\Docker\\Docker\\resources\\com.docker.backend.exe', publisher: 'Docker Inc.', parent: 'Docker Desktop.exe (7420)', threads: 46, handles: 1880, gpuEngine: '3D' },
-        { id: 'c-docker-vpnkit', name: 'vpnkit.exe', icon: 'docker', pid: 7920, cpu: 0.2, mem: 84.4, disk: 0, net: 0.2, gpu: 0, desc: '容器网络转发', path: 'C:\\Program Files\\Docker\\Docker\\resources\\vpnkit.exe', publisher: 'Docker Inc.', parent: 'com.docker.backend.exe', threads: 12, handles: 360, gpuEngine: '3D' },
+        { id: 'c-container-ui', name: 'ContainerBox', icon: 'container', pid: 7420, cpu: 0.6, mem: 248.4, disk: 0.2, net: 0, gpu: 0.2, desc: '桌面界面与托盘', path: 'C:\\Program Files\\ContainerBox\\ContainerBox\\ContainerBox.exe', publisher: 'ContainerBox Labs', parent: 'explorer.exe', threads: 38, handles: 1440, gpuEngine: '3D' },
+        { id: 'c-container-backend', name: 'containerbox.backend', icon: 'container', pid: 8144, cpu: 1.2, mem: 286.2, disk: 1.2, net: 0, gpu: 0, desc: '容器后端服务', path: 'C:\\Program Files\\ContainerBox\\ContainerBox\\resources\\containerbox.backend.exe', publisher: 'ContainerBox Labs', parent: 'ContainerBox.exe (7420)', threads: 46, handles: 1880, gpuEngine: '3D' },
+        { id: 'c-container-vpnkit', name: 'netproxy.exe', icon: 'container', pid: 7920, cpu: 0.2, mem: 84.4, disk: 0, net: 0.2, gpu: 0, desc: '容器网络转发', path: 'C:\\Program Files\\ContainerBox\\ContainerBox\\resources\\netproxy.exe', publisher: 'ContainerBox Labs', parent: 'containerbox.backend.exe', threads: 12, handles: 360, gpuEngine: '3D' },
       ],
     },
     {
-      id: 'g-steam', name: 'Steam', icon: 'steam', extraCount: 1,
-      desc: '游戏平台客户端', path: 'C:\\Program Files (x86)\\Steam\\steam.exe', cmd: '"steam.exe" -silent',
-      pid: 5184, publisher: 'Valve Corporation', start: '2026-12-20 09:30:12',
+      id: 'g-gamehub', name: 'GameHub', icon: 'gamehub', extraCount: 1,
+      desc: '游戏平台客户端', path: 'C:\\Program Files (x86)\\GameHub\\gamehub.exe', cmd: '"gamehub.exe" -silent',
+      pid: 5184, publisher: 'GameHub Studios', start: '2026-12-20 09:30:12',
       overhead: { cpu: 0.1, mem: 36.4, disk: 0, net: 0, gpu: 0 },
       children: [
-        { id: 'c-steam-main', name: 'Steam', icon: 'steam', pid: 5184, cpu: 0.6, mem: 186.4, disk: 0.2, net: 0.1, gpu: 0.2, desc: '主进程与客户端', path: 'C:\\Program Files (x86)\\Steam\\steam.exe', publisher: 'Valve Corporation', parent: 'explorer.exe', threads: 44, handles: 1620, gpuEngine: '3D' },
-        { id: 'c-steam-renderer', name: 'steamwebhelper (渲染器)', icon: 'steam', pid: 6044, cpu: 0.5, mem: 142.2, disk: 0, net: 0, gpu: 0.3, status: '效率模式', desc: '商店与库页面渲染', path: 'C:\\Program Files (x86)\\Steam\\bin\\cef\\cef.win7x64\\steamwebhelper.exe', publisher: 'Valve Corporation', parent: 'steam.exe (5184)', threads: 28, handles: 980, gpuEngine: '3D' },
-        { id: 'c-steam-gpu', name: 'steamwebhelper (GPU 进程)', icon: 'steam', pid: 6428, cpu: 0.2, mem: 84.4, disk: 0, net: 0, gpu: 0.4, desc: '页面合成', path: 'C:\\Program Files (x86)\\Steam\\bin\\cef\\cef.win7x64\\steamwebhelper.exe', publisher: 'Valve Corporation', parent: 'steam.exe (5184)', threads: 16, handles: 420, gpuEngine: '3D' },
+        { id: 'c-gamehub-main', name: 'GameHub', icon: 'gamehub', pid: 5184, cpu: 0.6, mem: 186.4, disk: 0.2, net: 0.1, gpu: 0.2, desc: '主进程与客户端', path: 'C:\\Program Files (x86)\\GameHub\\gamehub.exe', publisher: 'GameHub Studios', parent: 'explorer.exe', threads: 44, handles: 1620, gpuEngine: '3D' },
+        { id: 'c-gamehub-renderer', name: 'gamehubwebhelper (渲染器)', icon: 'gamehub', pid: 6044, cpu: 0.5, mem: 142.2, disk: 0, net: 0, gpu: 0.3, status: '效率模式', desc: '商店与库页面渲染', path: 'C:\\Program Files (x86)\\GameHub\\bin\\webview\\gamehubwebhelper.exe', publisher: 'GameHub Studios', parent: 'gamehub.exe (5184)', threads: 28, handles: 980, gpuEngine: '3D' },
+        { id: 'c-gamehub-gpu', name: 'gamehubwebhelper (GPU 进程)', icon: 'gamehub', pid: 6428, cpu: 0.2, mem: 84.4, disk: 0, net: 0, gpu: 0.4, desc: '页面合成', path: 'C:\\Program Files (x86)\\GameHub\\bin\\webview\\gamehubwebhelper.exe', publisher: 'GameHub Studios', parent: 'gamehub.exe (5184)', threads: 16, handles: 420, gpuEngine: '3D' },
       ],
     },
     {
-      id: 'g-figma', name: 'Figma', icon: 'figma', extraCount: 1,
-      desc: '界面设计工具', path: 'C:\\Users\\Demo\\AppData\\Local\\Figma\\Figma.exe',
-      pid: 12980, publisher: 'Figma, Inc.', start: '2026-12-20 13:05:44',
+      id: 'g-design', name: 'Canvas Studio', icon: 'design', extraCount: 1,
+      desc: '界面设计工具', path: 'C:\\Users\\Demo\\AppData\\Local\\CanvasStudio\\CanvasStudio.exe',
+      pid: 12980, publisher: 'Canvas Labs, Inc.', start: '2026-12-20 13:05:44',
       overhead: { cpu: 0, mem: 42.4, disk: 0, net: 0, gpu: 0 },
       children: [
-        { id: 'c-figma-main', name: 'Figma', icon: 'figma', pid: 12980, cpu: 0.4, mem: 212.4, disk: 0, net: 0.1, gpu: 0.4, desc: '设计文件窗口', path: 'C:\\Users\\Demo\\AppData\\Local\\Figma\\Figma.exe', publisher: 'Figma, Inc.', parent: 'explorer.exe', threads: 34, handles: 1180, gpuEngine: '3D' },
-        { id: 'c-figma-helper', name: 'Figma (辅助进程)', icon: 'figma', pid: 13512, cpu: 0.1, mem: 78.2, disk: 0, net: 0, gpu: 0, desc: '字体与文件缓存', path: 'C:\\Users\\Demo\\AppData\\Local\\Figma\\Figma.exe', publisher: 'Figma, Inc.', parent: 'Figma.exe (12980)', threads: 14, handles: 460, gpuEngine: '3D' },
+        { id: 'c-design-main', name: 'Canvas Studio', icon: 'design', pid: 12980, cpu: 0.4, mem: 212.4, disk: 0, net: 0.1, gpu: 0.4, desc: '设计文件窗口', path: 'C:\\Users\\Demo\\AppData\\Local\\CanvasStudio\\CanvasStudio.exe', publisher: 'Canvas Labs, Inc.', parent: 'explorer.exe', threads: 34, handles: 1180, gpuEngine: '3D' },
+        { id: 'c-design-helper', name: 'Canvas Studio (辅助进程)', icon: 'design', pid: 13512, cpu: 0.1, mem: 78.2, disk: 0, net: 0, gpu: 0, desc: '字体与文件缓存', path: 'C:\\Users\\Demo\\AppData\\Local\\CanvasStudio\\CanvasStudio.exe', publisher: 'Canvas Labs, Inc.', parent: 'CanvasStudio.exe (12980)', threads: 14, handles: 460, gpuEngine: '3D' },
       ],
     },
     {
@@ -168,23 +168,23 @@
       overhead: { cpu: 1.2, mem: 186.4, disk: 0, net: 0, gpu: 0.1 }, children: [],
     },
     {
-      id: 'g-terminal', name: 'Windows 终端', icon: 'terminal', extraCount: 0,
-      desc: '命令行终端', path: 'C:\\Program Files\\WindowsApps\\Microsoft.WindowsTerminal\\wt.exe',
-      pid: 10208, publisher: 'Microsoft Corporation', start: '2026-12-20 10:15:36',
+      id: 'g-terminal', name: '终端', icon: 'terminal', extraCount: 0,
+      desc: '命令行终端', path: 'C:\\Program Files\\Terminal\\terminal.exe',
+      pid: 10208, publisher: 'Terminal Project', start: '2026-12-20 10:15:36',
       overhead: { cpu: 0, mem: 8.2, disk: 0, net: 0, gpu: 0 },
       children: [
-        { id: 'c-wt', name: 'Windows Terminal', icon: 'terminal', pid: 10208, cpu: 0.2, mem: 42.2, disk: 0, net: 0, gpu: 0, desc: '终端窗口', path: 'C:\\Program Files\\WindowsApps\\Microsoft.WindowsTerminal\\wt.exe', publisher: 'Microsoft Corporation', parent: 'explorer.exe', threads: 22, handles: 680, gpuEngine: '3D' },
-        { id: 'c-pwsh', name: 'pwsh.exe', icon: 'terminal', pid: 11960, cpu: 0.4, mem: 58.4, disk: 0.1, net: 0, gpu: 0, desc: 'PowerShell 7', cmd: 'pwsh.exe -NoLogo', path: 'C:\\Program Files\\PowerShell\\7\\pwsh.exe', publisher: 'Microsoft Corporation', parent: 'WindowsTerminal.exe (10208)', threads: 14, handles: 440, gpuEngine: '3D' },
+        { id: 'c-terminal', name: 'Terminal', icon: 'terminal', pid: 10208, cpu: 0.2, mem: 42.2, disk: 0, net: 0, gpu: 0, desc: '终端窗口', path: 'C:\\Program Files\\Terminal\\terminal.exe', publisher: 'Terminal Project', parent: 'explorer.exe', threads: 22, handles: 680, gpuEngine: '3D' },
+        { id: 'c-shell', name: 'shell.exe', icon: 'terminal', pid: 11960, cpu: 0.4, mem: 58.4, disk: 0.1, net: 0, gpu: 0, desc: '命令行终端', cmd: 'shell.exe -NoLogo', path: 'C:\\Program Files\\Shell\\shell.exe', publisher: 'Terminal Project', parent: 'terminal.exe (10208)', threads: 14, handles: 440, gpuEngine: '3D' },
       ],
     },
     {
-      id: 'g-spotify', name: 'Spotify', icon: 'spotify', extraCount: 2,
-      desc: '音乐流媒体', path: 'C:\\Users\\Demo\\AppData\\Roaming\\Spotify\\Spotify.exe',
-      pid: 6528, publisher: 'Spotify AB', start: '2026-12-20 11:20:04',
+      id: 'g-music', name: 'Melody', icon: 'music', extraCount: 2,
+      desc: '音乐流媒体', path: 'C:\\Users\\Demo\\AppData\\Roaming\\Melody\\Melody.exe',
+      pid: 6528, publisher: 'Melody Audio', start: '2026-12-20 11:20:04',
       overhead: { cpu: 0.1, mem: 48.4, disk: 0, net: 0, gpu: 0 },
       children: [
-        { id: 'c-spotify-main', name: 'Spotify', icon: 'spotify', pid: 6528, cpu: 0.8, mem: 312.4, disk: 0, net: 0.3, gpu: 0.2, status: '效率模式', desc: '主进程与播放', path: 'C:\\Users\\Demo\\AppData\\Roaming\\Spotify\\Spotify.exe', publisher: 'Spotify AB', parent: 'explorer.exe', threads: 58, handles: 1920, gpuEngine: '3D' },
-        { id: 'c-spotify-helper', name: 'Spotify (辅助进程)', icon: 'spotify', pid: 7012, cpu: 0.1, mem: 62.2, disk: 0, net: 0, gpu: 0, status: '效率模式', desc: '后台辅助', path: 'C:\\Users\\Demo\\AppData\\Roaming\\Spotify\\Spotify.exe', publisher: 'Spotify AB', parent: 'Spotify.exe (6528)', threads: 12, handles: 360, gpuEngine: '3D' },
+        { id: 'c-music-main', name: 'Melody', icon: 'music', pid: 6528, cpu: 0.8, mem: 312.4, disk: 0, net: 0.3, gpu: 0.2, status: '效率模式', desc: '主进程与播放', path: 'C:\\Users\\Demo\\AppData\\Roaming\\Melody\\Melody.exe', publisher: 'Melody Audio', parent: 'explorer.exe', threads: 58, handles: 1920, gpuEngine: '3D' },
+        { id: 'c-music-helper', name: 'Melody (辅助进程)', icon: 'music', pid: 7012, cpu: 0.1, mem: 62.2, disk: 0, net: 0, gpu: 0, status: '效率模式', desc: '后台辅助', path: 'C:\\Users\\Demo\\AppData\\Roaming\\Melody\\Melody.exe', publisher: 'Melody Audio', parent: 'Melody.exe (6528)', threads: 12, handles: 360, gpuEngine: '3D' },
       ],
     },
     {
@@ -201,7 +201,7 @@
         { id: 'c-dwm', name: '桌面窗口管理器', icon: 'dwm', pid: 1264, cpu: 1.1, mem: 148.6, disk: 0, net: 0, gpu: 3.2, critical: true, desc: '桌面窗口管理器 — 管理窗口显示与合成', cmd: 'dwm.exe', path: 'C:\\Windows\\System32\\dwm.exe', publisher: 'Microsoft Corporation', parent: 'wininit.exe', threads: 28, handles: 1102, priority: '正常', start: '2026-12-20 08:50:58', gpuEngine: '3D' },
         { id: 'c-system', name: '系统', icon: 'windows', pid: 4, cpu: 0.3, mem: 24.2, disk: null, net: null, gpu: null, critical: true, desc: 'NT Kernel & System', cmd: '—', path: 'C:\\Windows\\System32\\ntoskrnl.exe', publisher: 'Microsoft Corporation', parent: '—', threads: 198, handles: 2860, priority: '高', start: '2026-12-20 08:50:41' },
         { id: 'c-interrupt', name: '系统中断', icon: 'interrupt', pid: null, cpu: 0.4, mem: null, disk: null, net: null, gpu: null, critical: true, desc: '硬件中断处理', cmd: '—', path: '—', publisher: '—', parent: '—', threads: null, handles: null, priority: '—', start: '—' },
-        { id: 'c-defender', name: 'Antimalware Service Executable', icon: 'shield', pid: 3248, cpu: 10.4, mem: 312.4, disk: 5.8, net: 0, gpu: 0, desc: 'Microsoft Defender 防病毒服务', cmd: '"MsMpEng.exe"', path: 'C:\\ProgramData\\Microsoft\\Windows Defender\\Platform\\4.18.24110.7-0\\MsMpEng.exe', publisher: 'Microsoft Corporation', parent: 'services.exe', threads: 76, handles: 2860, priority: '正常', start: '2026-12-20 08:51:04' },
+        { id: 'c-securityscan', name: '系统安全扫描服务', icon: 'shield', pid: 3248, cpu: 10.4, mem: 312.4, disk: 5.8, net: 0, gpu: 0, desc: '系统安全扫描服务', cmd: '"SecurityScan.exe"', path: 'C:\\ProgramData\\System\\Security\\SecurityScan.exe', publisher: 'Security Labs', parent: 'services.exe', threads: 76, handles: 2860, priority: '正常', start: '2026-12-20 08:51:04' },
         { id: 'c-wsc', name: '安全中心服务', icon: 'shield', pid: 2488, cpu: 0.2, mem: 18.4, disk: 0, net: 0, gpu: 0, desc: 'Windows 安全中心', cmd: 'svchost.exe -k LocalServiceNetworkRestricted -p', path: 'C:\\Windows\\System32\\svchost.exe', publisher: 'Microsoft Corporation', parent: 'services.exe', threads: 12, handles: 320, priority: '正常', start: '2026-12-20 08:51:00' },
       ],
     },
@@ -210,11 +210,11 @@
       desc: '后台服务与托盘程序', path: '—', publisher: '—', pid: null,
       overhead: { cpu: 0.6, mem: 418.4, disk: 0.2, net: 0.1, gpu: 0.1 },
       children: [
-        { id: 'c-onedrive', name: 'OneDrive', icon: 'onedrive', pid: 6812, cpu: 0.2, mem: 112.4, disk: 0, net: 0.1, gpu: 0, status: '效率模式', desc: 'Microsoft OneDrive 同步', path: 'C:\\Users\\Demo\\AppData\\Local\\Microsoft\\OneDrive\\OneDrive.exe', publisher: 'Microsoft Corporation', parent: 'explorer.exe', threads: 32, handles: 1280, gpuEngine: '3D' },
-        { id: 'c-nvcontainer', name: 'NVIDIA Container', icon: 'nvidia', pid: 4120, cpu: 0.2, mem: 64.2, disk: 0, net: 0, gpu: 0.1, desc: 'NVIDIA 驱动容器服务', path: 'C:\\Windows\\System32\\nvcontainer.exe', publisher: 'NVIDIA Corporation', parent: 'services.exe', threads: 16, handles: 620, gpuEngine: '3D' },
+        { id: 'c-cloudsync', name: 'CloudSync', icon: 'cloud', pid: 6812, cpu: 0.2, mem: 112.4, disk: 0, net: 0.1, gpu: 0, status: '效率模式', desc: '云盘同步', path: 'C:\\Users\\Demo\\AppData\\Local\\CloudSync\\CloudSync.exe', publisher: 'CloudSync Labs', parent: 'explorer.exe', threads: 32, handles: 1280, gpuEngine: '3D' },
+        { id: 'c-nvcontainer', name: 'Graphics Container', icon: 'graphics', pid: 4120, cpu: 0.2, mem: 64.2, disk: 0, net: 0, gpu: 0.1, desc: '显卡驱动服务', path: 'C:\\Windows\\System32\\gfxcontainer.exe', publisher: 'GraphicsVendor', parent: 'services.exe', threads: 16, handles: 620, gpuEngine: '3D' },
         { id: 'c-search', name: 'Windows 搜索', icon: 'search', pid: 2864, cpu: 0.6, mem: 92.4, disk: 1.2, net: 0, gpu: 0, status: '效率模式', desc: '搜索索引器 (SearchIndexer)', path: 'C:\\Windows\\System32\\SearchIndexer.exe', publisher: 'Microsoft Corporation', parent: 'services.exe', threads: 26, handles: 920, gpuEngine: '3D' },
         { id: 'c-update', name: 'Windows 更新', icon: 'update', pid: 7316, cpu: 1.4, mem: 148.6, disk: 2.4, net: 0.2, gpu: 0, desc: 'Windows 更新工作进程 (TiWorker)', path: 'C:\\Windows\\WinSxS\\TiWorker.exe', publisher: 'Microsoft Corporation', parent: 'services.exe', threads: 22, handles: 880, gpuEngine: '3D' },
-        { id: 'c-audio', name: 'Realtek 音频服务', icon: 'audio', pid: 6032, cpu: 0, mem: 28.4, disk: 0, net: 0, gpu: 0, desc: 'Realtek 高清晰音频', path: 'C:\\Windows\\System32\\RAVBg64.exe', publisher: 'Realtek Semiconductor', parent: 'services.exe', threads: 8, handles: 280, gpuEngine: '3D' },
+        { id: 'c-audio', name: '音频设备服务', icon: 'audio', pid: 6032, cpu: 0, mem: 28.4, disk: 0, net: 0, gpu: 0, desc: '高清晰音频设备', path: 'C:\\Windows\\System32\\AudioSvc.exe', publisher: 'AudioTech', parent: 'services.exe', threads: 8, handles: 280, gpuEngine: '3D' },
         { id: 'c-ctfmon', name: 'ctfmon.exe (输入法)', icon: 'keyboard', pid: 5724, cpu: 0.1, mem: 18.2, disk: 0, net: 0, gpu: 0, desc: '输入法与文本服务', path: 'C:\\Windows\\System32\\ctfmon.exe', publisher: 'Microsoft Corporation', parent: 'explorer.exe', threads: 11, handles: 360, gpuEngine: '3D' },
         { id: 'c-spooler', name: 'Print Spooler', icon: 'printer', pid: 2116, cpu: 0, mem: 14.8, disk: 0, net: 0, gpu: 0, desc: '打印后台处理服务', path: 'C:\\Windows\\System32\\spoolsv.exe', publisher: 'Microsoft Corporation', parent: 'services.exe', threads: 9, handles: 260, gpuEngine: '3D' },
         { id: 'c-backup', name: '旧版备份工具', icon: 'service', pid: 9420, cpu: 0, mem: 12.6, disk: 0, net: 0, gpu: 0, status: '已挂起', desc: '已挂起的后台同步工具', path: 'C:\\Program Files (x86)\\LegacyBackup\\backup.exe', publisher: '—', parent: 'explorer.exe', threads: 3, handles: 64, priority: '低于正常', gpuEngine: '3D' },
@@ -225,7 +225,7 @@
   // ---- 服务（0.2.0 规划预览数据，模拟值） ----
   const SERVICES = [
     { id: 'svc-wuauserv', key: 'wuauserv', name: 'Windows Update', icon: 'update', pid: 3120, status: '运行中', startup: '手动', group: 'Windows 更新', desc: '启用检测、下载和安装 Windows 及其他软件的更新。', account: 'LocalSystem', path: 'C:\\Windows\\System32\\svchost.exe -k netsvcs -p', deps: 'rpcss', dependents: 'UsoSvc, WaaSMedicSvc', protected: false },
-    { id: 'svc-windefend', key: 'WinDefend', name: 'Microsoft Defender Antivirus Service', icon: 'shield', pid: 3248, status: '运行中', startup: '自动', group: '安全', desc: 'Microsoft Defender 防病毒的核心服务，提供实时保护与扫描。', account: 'LocalSystem', path: 'C:\\ProgramData\\Microsoft\\Windows Defender\\Platform\\MsMpEng.exe', deps: 'rpcss, wscsvc', dependents: '—', protected: true },
+    { id: 'svc-windefend', key: 'SecScan', name: '系统安全扫描服务', icon: 'shield', pid: 3248, status: '运行中', startup: '自动', group: '安全', desc: '提供实时保护与扫描的系统安全服务。', account: 'LocalSystem', path: 'C:\\ProgramData\\System\\Security\\SecurityScan.exe', deps: 'rpcss, wscsvc', dependents: '—', protected: true },
     { id: 'svc-wsearch', key: 'WSearch', name: 'Windows Search', icon: 'search', pid: 2864, status: '运行中', startup: '自动（延迟启动）', group: '搜索', desc: '为文件、电子邮件与其他内容提供内容索引与属性缓存。', account: 'LocalSystem', path: 'C:\\Windows\\System32\\SearchIndexer.exe -Embedding', deps: 'rpcss', dependents: '—', protected: false },
     { id: 'svc-spooler', key: 'Spooler', name: 'Print Spooler', icon: 'printer', pid: 2116, status: '运行中', startup: '自动', group: '打印', desc: '管理本地与网络打印队列及打印作业。', account: 'LocalSystem', path: 'C:\\Windows\\System32\\spoolsv.exe', deps: 'rpcss', dependents: '—', protected: true },
     { id: 'svc-dhcp', key: 'Dhcp', name: 'DHCP Client', icon: 'network', pid: 1840, status: '运行中', startup: '自动', group: '网络', desc: '注册并更新 IP 地址与 DNS 记录。', account: 'LocalServiceNetworkRestricted', path: 'C:\\Windows\\System32\\svchost.exe -k LocalServiceNetworkRestricted -p', deps: 'nsi, Afd', dependents: '—', protected: true },
@@ -233,10 +233,10 @@
     { id: 'svc-rpcss', key: 'RpcSs', name: 'Remote Procedure Call (RPC)', icon: 'service', pid: 1024, status: '运行中', startup: '自动', group: '系统核心', desc: '提供 COM 与 DCOM 服务器的基础服务。', account: 'NetworkService', path: 'C:\\Windows\\System32\\svchost.exe -k rpcss -p', deps: '—', dependents: '大量系统服务', protected: true },
     { id: 'svc-audio', key: 'Audiosrv', name: 'Windows Audio', icon: 'audio', pid: 2412, status: '运行中', startup: '自动', group: '音频', desc: '管理音频设备的音频会话与音量控制。', account: 'LocalServiceNetworkRestricted', path: 'C:\\Windows\\System32\\svchost.exe -k LocalServiceNetworkRestricted -p', deps: 'AudioEndpointBuilder, rpcss', dependents: '—', protected: true },
     { id: 'svc-cryptsvc', key: 'CryptSvc', name: 'Cryptographic Services', icon: 'shield', pid: 2044, status: '运行中', startup: '手动', group: '系统核心', desc: '提供目录数据库服务、证书管理与加密服务。', account: 'NetworkService', path: 'C:\\Windows\\System32\\svchost.exe -k NetworkService -p', deps: 'rpcss', dependents: '—', protected: false },
-    { id: 'svc-bits', key: 'BITS', name: 'Background Intelligent Transfer Service', icon: 'update', pid: null, status: '已停止', startup: '手动', group: '网络', desc: '使用空闲网络带宽在后台传输文件。', account: 'LocalSystem', path: 'C:\\Windows\\System32\\svchost.exe -k netsvcs -p', deps: 'rpcss', dependents: '—', protected: false },
+    { id: 'svc-bits', key: 'BITS', name: 'Background Vendorligent Transfer Service', icon: 'update', pid: null, status: '已停止', startup: '手动', group: '网络', desc: '使用空闲网络带宽在后台传输文件。', account: 'LocalSystem', path: 'C:\\Windows\\System32\\svchost.exe -k netsvcs -p', deps: 'rpcss', dependents: '—', protected: false },
     { id: 'svc-fax', key: 'Fax', name: 'Fax', icon: 'printer', pid: null, status: '已停止', startup: '手动', group: '打印', desc: '允许本机发送和接收传真。', account: 'LocalSystem', path: 'C:\\Windows\\System32\\fxssvc.exe', deps: 'rpcss, Spooler', dependents: '—', protected: false },
     { id: 'svc-msiserver', key: 'msiserver', name: 'Windows Installer', icon: 'setup', pid: null, status: '已停止', startup: '手动', group: '应用程序', desc: '根据 MSI 包安装、修复或移除软件。', account: 'LocalSystem', path: 'C:\\Windows\\System32\\msiexec.exe /V', deps: 'rpcss', dependents: '—', protected: false },
-    { id: 'svc-mpssvc', key: 'MpsSvc', name: 'Windows Defender Firewall', icon: 'shield', pid: 2288, status: '运行中', startup: '自动', group: '安全', desc: '提供基于主机的数据包筛选与防火墙策略。', account: 'LocalServiceNoNetworkFirewall', path: 'C:\\Windows\\System32\\svchost.exe -k LocalServiceNoNetworkFirewall -p', deps: 'mpsdrv, bfe', dependents: '—', protected: true },
+    { id: 'svc-mpssvc', key: 'MpsSvc', name: '系统防火墙', icon: 'shield', pid: 2288, status: '运行中', startup: '自动', group: '安全', desc: '提供基于主机的数据包筛选与防火墙策略。', account: 'LocalServiceNoNetworkFirewall', path: 'C:\\Windows\\System32\\svchost.exe -k LocalServiceNoNetworkFirewall -p', deps: 'mpsdrv, bfe', dependents: '—', protected: true },
     { id: 'svc-schedule', key: 'Schedule', name: 'Task Scheduler', icon: 'clock', pid: 1560, status: '运行中', startup: '自动', group: '系统核心', desc: '按计划自动运行任务并响应系统事件。', account: 'LocalSystem', path: 'C:\\Windows\\System32\\svchost.exe -k netsvcs -p', deps: 'rpcss', dependents: '—', protected: true },
     { id: 'svc-sysmain', key: 'SysMain', name: 'SysMain', icon: 'service', pid: 2680, status: '已暂停', startup: '自动', group: '性能', desc: '维护并改进系统性能（Superfetch）。', account: 'LocalSystem', path: 'C:\\Windows\\System32\\svchost.exe -k LocalSystemNetworkRestricted -p', deps: 'rpcss', dependents: '—', protected: false },
     { id: 'svc-wersvc', key: 'WerSvc', name: 'Windows Error Reporting Service', icon: 'alert', pid: null, status: '已停止', startup: '手动', group: '诊断', desc: '收集并报告应用程序崩溃与诊断信息。', account: 'LocalSystem', path: 'C:\\Windows\\System32\\svchost.exe -k WerSvcGroup', deps: 'rpcss', dependents: '—', protected: false },
@@ -249,48 +249,48 @@
 
   // ---- 启动项（0.2.0 规划预览数据） ----
   const STARTUP = [
-    { id: 'st-edge', name: 'Microsoft Edge', icon: 'edge', publisher: 'Microsoft Corporation', status: '已启用', impact: '中', level: 2, type: '注册表', location: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', cmd: '"C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe" --no-startup-window', path: 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe' },
-    { id: 'st-docker', name: 'Docker Desktop', icon: 'docker', publisher: 'Docker Inc.', status: '已启用', impact: '高', level: 3, type: '注册表', location: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', cmd: '"C:\\Program Files\\Docker\\Docker\\Docker Desktop.exe" -Autorun', path: 'C:\\Program Files\\Docker\\Docker\\Docker Desktop.exe' },
-    { id: 'st-steam', name: 'Steam', icon: 'steam', publisher: 'Valve Corporation', status: '已启用', impact: '高', level: 3, type: '注册表', location: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', cmd: '"C:\\Program Files (x86)\\Steam\\steam.exe" -silent', path: 'C:\\Program Files (x86)\\Steam\\steam.exe' },
-    { id: 'st-onedrive', name: 'OneDrive', icon: 'onedrive', publisher: 'Microsoft Corporation', status: '已启用', impact: '中', level: 2, type: '注册表', location: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', cmd: '"C:\\Users\\Demo\\AppData\\Local\\Microsoft\\OneDrive\\OneDrive.exe" /background', path: 'C:\\Users\\Demo\\AppData\\Local\\Microsoft\\OneDrive\\OneDrive.exe' },
-    { id: 'st-zcode', name: 'ZCode', icon: 'zcode', publisher: 'ZCode', status: '已启用', impact: '中', level: 2, type: '启动文件夹', location: '%APPDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\ZCode.lnk', cmd: '"C:\\Users\\Demo\\AppData\\Local\\Programs\\ZCode\\ZCode.exe" --autostart', path: 'C:\\Users\\Demo\\AppData\\Local\\Programs\\ZCode\\ZCode.exe' },
-    { id: 'st-figma', name: 'Figma', icon: 'figma', publisher: 'Figma, Inc.', status: '已启用', impact: '低', level: 1, type: '注册表', location: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', cmd: '"C:\\Users\\Demo\\AppData\\Local\\Figma\\Figma.exe" --background', path: 'C:\\Users\\Demo\\AppData\\Local\\Figma\\Figma.exe' },
-    { id: 'st-spotify', name: 'Spotify', icon: 'spotify', publisher: 'Spotify AB', status: '已启用', impact: '低', level: 1, type: '注册表', location: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', cmd: '"C:\\Users\\Demo\\AppData\\Roaming\\Spotify\\Spotify.exe" --minimized', path: 'C:\\Users\\Demo\\AppData\\Roaming\\Spotify\\Spotify.exe' },
-    { id: 'st-nvidia', name: 'NVIDIA App', icon: 'nvidia', publisher: 'NVIDIA Corporation', status: '已启用', impact: '低', level: 1, type: '注册表', location: 'HKLM\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', cmd: '"C:\\Program Files\\NVIDIA Corporation\\NVIDIA App\\CEF\\NVIDIA Overlay.exe" --autostart', path: 'C:\\Program Files\\NVIDIA Corporation\\NVIDIA App\\CEF\\NVIDIA Overlay.exe' },
-    { id: 'st-realtek', name: 'Realtek Audio Console', icon: 'audio', publisher: 'Realtek Semiconductor', status: '已禁用', impact: '低', level: 1, type: '注册表', location: 'HKLM\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', cmd: '"C:\\Program Files\\Realtek\\Audio\\RtkAudUService64.exe" -background', path: 'C:\\Program Files\\Realtek\\Audio\\RtkAudUService64.exe' },
+    { id: 'st-browser', name: 'Nebula 浏览器', icon: 'browser', publisher: 'Nebula Software', status: '已启用', impact: '中', level: 2, type: '注册表', location: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', cmd: '"C:\\Program Files (x86)\\Nebula\\Browser\\nebula.exe" --no-startup-window', path: 'C:\\Program Files (x86)\\Nebula\\Browser\\nebula.exe' },
+    { id: 'st-container', name: 'ContainerBox', icon: 'container', publisher: 'ContainerBox Labs', status: '已启用', impact: '高', level: 3, type: '注册表', location: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', cmd: '"C:\\Program Files\\ContainerBox\\ContainerBox\\ContainerBox.exe" -Autorun', path: 'C:\\Program Files\\ContainerBox\\ContainerBox\\ContainerBox.exe' },
+    { id: 'st-gamehub', name: 'GameHub', icon: 'gamehub', publisher: 'GameHub Studios', status: '已启用', impact: '高', level: 3, type: '注册表', location: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', cmd: '"C:\\Program Files (x86)\\GameHub\\gamehub.exe" -silent', path: 'C:\\Program Files (x86)\\GameHub\\gamehub.exe' },
+    { id: 'st-cloudsync', name: 'CloudSync', icon: 'cloud', publisher: 'CloudSync Labs', status: '已启用', impact: '中', level: 2, type: '注册表', location: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', cmd: '"C:\\Users\\Demo\\AppData\\Local\\CloudSync\\CloudSync.exe" /background', path: 'C:\\Users\\Demo\\AppData\\Local\\CloudSync\\CloudSync.exe' },
+    { id: 'st-editor', name: 'NovaDesk', icon: 'editor', publisher: 'NovaDesk', status: '已启用', impact: '中', level: 2, type: '启动文件夹', location: '%APPDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\NovaDesk.lnk', cmd: '"C:\\Users\\Demo\\AppData\\Local\\Programs\\NovaDesk\\NovaDesk.exe" --autostart', path: 'C:\\Users\\Demo\\AppData\\Local\\Programs\\NovaDesk\\NovaDesk.exe' },
+    { id: 'st-design', name: 'Canvas Studio', icon: 'design', publisher: 'Canvas Labs, Inc.', status: '已启用', impact: '低', level: 1, type: '注册表', location: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', cmd: '"C:\\Users\\Demo\\AppData\\Local\\CanvasStudio\\CanvasStudio.exe" --background', path: 'C:\\Users\\Demo\\AppData\\Local\\CanvasStudio\\CanvasStudio.exe' },
+    { id: 'st-music', name: 'Melody', icon: 'music', publisher: 'Melody Audio', status: '已启用', impact: '低', level: 1, type: '注册表', location: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', cmd: '"C:\\Users\\Demo\\AppData\\Roaming\\Melody\\Melody.exe" --minimized', path: 'C:\\Users\\Demo\\AppData\\Roaming\\Melody\\Melody.exe' },
+    { id: 'st-graphics', name: 'Graphics Control', icon: 'graphics', publisher: 'GraphicsVendor', status: '已启用', impact: '低', level: 1, type: '注册表', location: 'HKLM\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', cmd: '"C:\\Program Files\\GraphicsVendor\\Graphics Control\\GraphicsOverlay.exe" --autostart', path: 'C:\\Program Files\\GraphicsVendor\\Graphics Control\\GraphicsOverlay.exe' },
+    { id: 'st-audio', name: 'Audio Console', icon: 'audio', publisher: 'AudioTech', status: '已禁用', impact: '低', level: 1, type: '注册表', location: 'HKLM\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', cmd: '"C:\\Program Files\\AudioTech\\Audio Console\\AudioConsole.exe" -background', path: 'C:\\Program Files\\AudioTech\\Audio Console\\AudioConsole.exe' },
     { id: 'st-backup', name: '旧版备份工具', icon: 'service', publisher: 'Legacy Software', status: '已禁用', impact: '高', level: 3, type: '启动文件夹', location: '%APPDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\Backup.lnk', cmd: '"C:\\Program Files (x86)\\LegacyBackup\\backup.exe" --tray', path: 'C:\\Program Files (x86)\\LegacyBackup\\backup.exe' },
     { id: 'st-sec', name: 'Windows 安全中心通知', icon: 'shield', publisher: 'Microsoft Corporation', status: '已启用', impact: '无', level: 0, type: '计划任务', location: '\\Microsoft\\Windows\\Security Center\\Notification', cmd: 'SecurityCenterNotification', path: 'C:\\Windows\\System32\\SecurityHealthSystray.exe' },
-    { id: 'st-notion', name: 'Notion', icon: 'generic', publisher: 'Notion Labs, Inc.', status: '已启用', impact: '中', level: 2, type: '注册表', location: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', cmd: '"C:\\Users\\Demo\\AppData\\Local\\Programs\\Notion\\Notion.exe" --startup', path: 'C:\\Users\\Demo\\AppData\\Local\\Programs\\Notion\\Notion.exe' },
-    { id: 'st-slack', name: 'Slack', icon: 'generic', publisher: 'Slack Technologies', status: '已禁用', impact: '中', level: 2, type: '注册表', location: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', cmd: '"C:\\Users\\Demo\\AppData\\Local\\slack\\slack.exe" --startup', path: 'C:\\Users\\Demo\\AppData\\Local\\slack\\slack.exe' },
-    { id: 'st-everything', name: 'Everything', icon: 'search', publisher: 'voidtools', status: '已启用', impact: '低', level: 1, type: '注册表', location: 'HKLM\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', cmd: '"C:\\Program Files\\Everything\\Everything.exe" -startup', path: 'C:\\Program Files\\Everything\\Everything.exe' },
-    { id: 'st-teams', name: 'Microsoft Teams', icon: 'generic', publisher: 'Microsoft Corporation', status: '已启用', impact: '中', level: 2, type: '注册表', location: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', cmd: '"C:\\Users\\Demo\\AppData\\Local\\Microsoft\\Teams\\current\\Teams.exe" --system-initiated', path: 'C:\\Users\\Demo\\AppData\\Local\\Microsoft\\Teams\\current\\Teams.exe' },
-    { id: 'st-icloud', name: 'iCloud', icon: 'generic', publisher: 'Apple Inc.', status: '已禁用', impact: '低', level: 1, type: '注册表', location: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', cmd: '"C:\\Program Files\\Common Files\\Apple\\Internet Services\\iCloudServices.exe"', path: 'C:\\Program Files\\Common Files\\Apple\\Internet Services\\iCloudServices.exe' },
-    { id: 'st-adobe', name: 'Adobe Creative Cloud', icon: 'generic', publisher: 'Adobe Inc.', status: '已启用', impact: '高', level: 3, type: '注册表', location: 'HKLM\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', cmd: '"C:\\Program Files\\Adobe\\Adobe Creative Cloud\\ACC\\Creative Cloud.exe" --showwindow=false', path: 'C:\\Program Files\\Adobe\\Adobe Creative Cloud\\ACC\\Creative Cloud.exe' },
-    { id: 'st-wt', name: 'Windows Terminal', icon: 'terminal', publisher: 'Microsoft Corporation', status: '已禁用', impact: '低', level: 1, type: '启动文件夹', location: '%APPDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\Windows Terminal.lnk', cmd: '"C:\\Program Files\\WindowsApps\\Microsoft.WindowsTerminal\\wt.exe"', path: 'C:\\Program Files\\WindowsApps\\Microsoft.WindowsTerminal\\wt.exe' },
-    { id: 'st-qbit', name: 'qBittorrent', icon: 'generic', publisher: 'qBittorrent Project', status: '已禁用', impact: '低', level: 1, type: '注册表', location: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', cmd: '"C:\\Program Files\\qBittorrent\\qbittorrent.exe" --minimized', path: 'C:\\Program Files\\qBittorrent\\qbittorrent.exe' },
-    { id: 'st-xbox', name: 'Xbox Game Bar', icon: 'generic', publisher: 'Microsoft Corporation', status: '已启用', impact: '低', level: 1, type: '注册表', location: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', cmd: '"C:\\Program Files\\WindowsApps\\Microsoft.XboxGamingOverlay\\GameBar.exe"', path: 'C:\\Program Files\\WindowsApps\\Microsoft.XboxGamingOverlay\\GameBar.exe' },
+    { id: 'st-noteboard', name: 'NoteBoard', icon: 'generic', publisher: 'NoteBoard Labs', status: '已启用', impact: '中', level: 2, type: '注册表', location: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', cmd: '"C:\\Users\\Demo\\AppData\\Local\\Programs\\NoteBoard\\NoteBoard.exe" --startup', path: 'C:\\Users\\Demo\\AppData\\Local\\Programs\\NoteBoard\\NoteBoard.exe' },
+    { id: 'st-teamchat', name: 'TeamChat', icon: 'generic', publisher: 'TeamChat Inc.', status: '已禁用', impact: '中', level: 2, type: '注册表', location: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', cmd: '"C:\\Users\\Demo\\AppData\\Local\\TeamChat\\TeamChat.exe" --startup', path: 'C:\\Users\\Demo\\AppData\\Local\\TeamChat\\TeamChat.exe' },
+    { id: 'st-finder', name: 'FileFinder', icon: 'search', publisher: 'Finder Tools', status: '已启用', impact: '低', level: 1, type: '注册表', location: 'HKLM\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', cmd: '"C:\\Program Files\\FileFinder\\FileFinder.exe" -startup', path: 'C:\\Program Files\\FileFinder\\FileFinder.exe' },
+    { id: 'st-teamtalk', name: 'TeamTalk', icon: 'generic', publisher: 'TeamTalk Inc.', status: '已启用', impact: '中', level: 2, type: '注册表', location: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', cmd: '"C:\\Users\\Demo\\AppData\\Local\\TeamTalk\\TeamTalk.exe" --system-initiated', path: 'C:\\Users\\Demo\\AppData\\Local\\TeamTalk\\TeamTalk.exe' },
+    { id: 'st-clouddrive', name: 'CloudDrive', icon: 'generic', publisher: 'CloudDrive Inc.', status: '已禁用', impact: '低', level: 1, type: '注册表', location: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', cmd: '"C:\\Program Files\\Common Files\\CloudDrive\\CloudDrive.exe"', path: 'C:\\Program Files\\Common Files\\CloudDrive\\CloudDrive.exe' },
+    { id: 'st-creative', name: 'Creative Suite', icon: 'generic', publisher: 'Creative Labs', status: '已启用', impact: '高', level: 3, type: '注册表', location: 'HKLM\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', cmd: '"C:\\Program Files\\Creative Labs\\Creative Suite\\CreativeSuite.exe" --showwindow=false', path: 'C:\\Program Files\\Creative Labs\\Creative Suite\\CreativeSuite.exe' },
+    { id: 'st-terminal', name: 'Terminal', icon: 'terminal', publisher: 'Terminal Project', status: '已禁用', impact: '低', level: 1, type: '启动文件夹', location: '%APPDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\Terminal.lnk', cmd: '"C:\\Program Files\\Terminal\\terminal.exe"', path: 'C:\\Program Files\\Terminal\\terminal.exe' },
+    { id: 'st-torrent', name: 'TorrentClient', icon: 'generic', publisher: 'Torrent Tools', status: '已禁用', impact: '低', level: 1, type: '注册表', location: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', cmd: '"C:\\Program Files\\TorrentClient\\torrentclient.exe" --minimized', path: 'C:\\Program Files\\TorrentClient\\torrentclient.exe' },
+    { id: 'st-overlay', name: 'Game Overlay', icon: 'generic', publisher: 'Overlay Labs', status: '已启用', impact: '低', level: 1, type: '注册表', location: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', cmd: '"C:\\Program Files\\GameOverlay\\GameOverlay.exe"', path: 'C:\\Program Files\\GameOverlay\\GameOverlay.exe' },
   ];
 
   // ---- 网络连接（0.2.0 规划预览数据） ----
   const CONNECTIONS = [
-    { id: 'cn-edge-1', pid: 14208, process: 'Microsoft Edge', icon: 'edge', proto: 'TCP', ver: 'IPv4', local: '192.168.1.42:52344', remote: '142.250.72.14:443', state: '已建立', recv: '1.2 MB', sent: '184 KB', age: '12 分 42 秒', path: 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe' },
-    { id: 'cn-edge-2', pid: 14208, process: 'Microsoft Edge', icon: 'edge', proto: 'TCP', ver: 'IPv6', local: '[2408:8207:1c2::42]:52346', remote: '[2606:4700:4700::1111]:443', state: '已建立', recv: '412 KB', sent: '64 KB', age: '8 分 15 秒', path: 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe' },
-    { id: 'cn-edge-3', pid: 14208, process: 'Microsoft Edge', icon: 'edge', proto: 'TCP', ver: 'IPv4', local: '192.168.1.42:52350', remote: '20.190.151.7:443', state: '已建立', recv: '184 KB', sent: '42 KB', age: '3 分 10 秒', path: 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe' },
-    { id: 'cn-zcode-1', pid: 16384, process: 'ZCode', icon: 'zcode', proto: 'TCP', ver: 'IPv4', local: '127.0.0.1:55120', remote: '127.0.0.1:8080', state: '已建立', recv: '248 KB', sent: '96 KB', age: '28 分 04 秒', path: 'C:\\Users\\Demo\\AppData\\Local\\Programs\\ZCode\\ZCode.exe' },
-    { id: 'cn-node-listen', pid: 19208, process: 'node.exe (语言服务器)', icon: 'zcode', proto: 'TCP', ver: 'IPv4', local: '0.0.0.0:5173', remote: '*:*', state: '监听', recv: '0 B', sent: '0 B', age: '26 分 18 秒', path: 'C:\\Program Files\\nodejs\\node.exe' },
-    { id: 'cn-zcode-2', pid: 18444, process: 'ZCode (扩展宿主)', icon: 'zcode', proto: 'TCP', ver: 'IPv4', local: '192.168.1.42:52360', remote: '104.18.32.47:443', state: '已建立', recv: '88 KB', sent: '36 KB', age: '6 分 02 秒', path: 'C:\\Users\\Demo\\AppData\\Local\\Programs\\ZCode\\ZCode.exe' },
-    { id: 'cn-docker-listen', pid: 8144, process: 'com.docker.backend', icon: 'docker', proto: 'TCP', ver: 'IPv4', local: '127.0.0.1:2375', remote: '*:*', state: '监听', recv: '0 B', sent: '0 B', age: '1 小时 04 分', path: 'C:\\Program Files\\Docker\\Docker\\resources\\com.docker.backend.exe' },
-    { id: 'cn-docker-udp', pid: 7920, process: 'vpnkit.exe', icon: 'docker', proto: 'UDP', ver: 'IPv4', local: '0.0.0.0:5353', remote: '*:*', state: '—', recv: '0 B', sent: '0 B', age: '1 小时 04 分', path: 'C:\\Program Files\\Docker\\Docker\\resources\\vpnkit.exe' },
-    { id: 'cn-docker-1', pid: 8144, process: 'com.docker.backend', icon: 'docker', proto: 'TCP', ver: 'IPv4', local: '192.168.1.42:52380', remote: '34.117.188.166:443', state: '已建立', recv: '420 KB', sent: '112 KB', age: '1 分 22 秒', path: 'C:\\Program Files\\Docker\\Docker\\resources\\com.docker.backend.exe' },
-    { id: 'cn-steam-1', pid: 5184, process: 'Steam', icon: 'steam', proto: 'TCP', ver: 'IPv4', local: '192.168.1.42:52390', remote: '23.62.99.180:443', state: '已建立', recv: '1.8 MB', sent: '210 KB', age: '15 分 08 秒', path: 'C:\\Program Files (x86)\\Steam\\steam.exe' },
-    { id: 'cn-steam-2', pid: 6044, process: 'steamwebhelper (渲染器)', icon: 'steam', proto: 'TCP', ver: 'IPv4', local: '192.168.1.42:52394', remote: '23.62.99.181:443', state: '时间等待', recv: '64 KB', sent: '12 KB', age: '42 秒', path: 'C:\\Program Files (x86)\\Steam\\bin\\cef\\cef.win7x64\\steamwebhelper.exe' },
-    { id: 'cn-spotify-1', pid: 6528, process: 'Spotify', icon: 'spotify', proto: 'TCP', ver: 'IPv4', local: '192.168.1.42:52402', remote: '35.186.224.25:443', state: '已建立', recv: '512 KB', sent: '128 KB', age: '8 分 30 秒', path: 'C:\\Users\\Demo\\AppData\\Roaming\\Spotify\\Spotify.exe' },
-    { id: 'cn-spotify-udp', pid: 6528, process: 'Spotify', icon: 'spotify', proto: 'UDP', ver: 'IPv4', local: '0.0.0.0:5353', remote: '*:*', state: '—', recv: '0 B', sent: '0 B', age: '8 分 30 秒', path: 'C:\\Users\\Demo\\AppData\\Roaming\\Spotify\\Spotify.exe' },
-    { id: 'cn-onedrive-1', pid: 6812, process: 'OneDrive', icon: 'onedrive', proto: 'TCP', ver: 'IPv4', local: '192.168.1.42:52410', remote: '13.107.42.12:443', state: '已建立', recv: '256 KB', sent: '64 KB', age: '4 分 12 秒', path: 'C:\\Users\\Demo\\AppData\\Local\\Microsoft\\OneDrive\\OneDrive.exe' },
-    { id: 'cn-onedrive-2', pid: 6812, process: 'OneDrive', icon: 'onedrive', proto: 'TCP', ver: 'IPv6', local: '[fe80::a1b2:c3d4:e5f6:7a8b]:52426', remote: '[2606:4700:4700::1111]:443', state: '已建立', recv: '128 KB', sent: '32 KB', age: '1 分 05 秒', path: 'C:\\Users\\Demo\\AppData\\Local\\Microsoft\\OneDrive\\OneDrive.exe' },
+    { id: 'cn-browser-1', pid: 14208, process: 'Nebula 浏览器', icon: 'browser', proto: 'TCP', ver: 'IPv4', local: '192.168.1.42:52344', remote: '142.250.72.14:443', state: '已建立', recv: '1.2 MB', sent: '184 KB', age: '12 分 42 秒', path: 'C:\\Program Files (x86)\\Nebula\\Browser\\nebula.exe' },
+    { id: 'cn-browser-2', pid: 14208, process: 'Nebula 浏览器', icon: 'browser', proto: 'TCP', ver: 'IPv6', local: '[2408:8207:1c2::42]:52346', remote: '[2606:4700:4700::1111]:443', state: '已建立', recv: '412 KB', sent: '64 KB', age: '8 分 15 秒', path: 'C:\\Program Files (x86)\\Nebula\\Browser\\nebula.exe' },
+    { id: 'cn-browser-3', pid: 14208, process: 'Nebula 浏览器', icon: 'browser', proto: 'TCP', ver: 'IPv4', local: '192.168.1.42:52350', remote: '20.190.151.7:443', state: '已建立', recv: '184 KB', sent: '42 KB', age: '3 分 10 秒', path: 'C:\\Program Files (x86)\\Nebula\\Browser\\nebula.exe' },
+    { id: 'cn-editor-1', pid: 16384, process: 'NovaDesk', icon: 'editor', proto: 'TCP', ver: 'IPv4', local: '127.0.0.1:55120', remote: '127.0.0.1:8080', state: '已建立', recv: '248 KB', sent: '96 KB', age: '28 分 04 秒', path: 'C:\\Users\\Demo\\AppData\\Local\\Programs\\NovaDesk\\NovaDesk.exe' },
+    { id: 'cn-node-listen', pid: 19208, process: 'runtime.exe (语言服务器)', icon: 'editor', proto: 'TCP', ver: 'IPv4', local: '0.0.0.0:5173', remote: '*:*', state: '监听', recv: '0 B', sent: '0 B', age: '26 分 18 秒', path: 'C:\\Program Files\\Runtime\\runtime.exe' },
+    { id: 'cn-editor-2', pid: 18444, process: 'NovaDesk (扩展宿主)', icon: 'editor', proto: 'TCP', ver: 'IPv4', local: '192.168.1.42:52360', remote: '104.18.32.47:443', state: '已建立', recv: '88 KB', sent: '36 KB', age: '6 分 02 秒', path: 'C:\\Users\\Demo\\AppData\\Local\\Programs\\NovaDesk\\NovaDesk.exe' },
+    { id: 'cn-container-listen', pid: 8144, process: 'containerbox.backend', icon: 'container', proto: 'TCP', ver: 'IPv4', local: '127.0.0.1:2375', remote: '*:*', state: '监听', recv: '0 B', sent: '0 B', age: '1 小时 04 分', path: 'C:\\Program Files\\ContainerBox\\ContainerBox\\resources\\containerbox.backend.exe' },
+    { id: 'cn-container-udp', pid: 7920, process: 'netproxy.exe', icon: 'container', proto: 'UDP', ver: 'IPv4', local: '0.0.0.0:5353', remote: '*:*', state: '—', recv: '0 B', sent: '0 B', age: '1 小时 04 分', path: 'C:\\Program Files\\ContainerBox\\ContainerBox\\resources\\netproxy.exe' },
+    { id: 'cn-container-1', pid: 8144, process: 'containerbox.backend', icon: 'container', proto: 'TCP', ver: 'IPv4', local: '192.168.1.42:52380', remote: '34.117.188.166:443', state: '已建立', recv: '420 KB', sent: '112 KB', age: '1 分 22 秒', path: 'C:\\Program Files\\ContainerBox\\ContainerBox\\resources\\containerbox.backend.exe' },
+    { id: 'cn-gamehub-1', pid: 5184, process: 'GameHub', icon: 'gamehub', proto: 'TCP', ver: 'IPv4', local: '192.168.1.42:52390', remote: '23.62.99.180:443', state: '已建立', recv: '1.8 MB', sent: '210 KB', age: '15 分 08 秒', path: 'C:\\Program Files (x86)\\GameHub\\gamehub.exe' },
+    { id: 'cn-gamehub-2', pid: 6044, process: 'gamehubwebhelper (渲染器)', icon: 'gamehub', proto: 'TCP', ver: 'IPv4', local: '192.168.1.42:52394', remote: '23.62.99.181:443', state: '时间等待', recv: '64 KB', sent: '12 KB', age: '42 秒', path: 'C:\\Program Files (x86)\\GameHub\\bin\\webview\\gamehubwebhelper.exe' },
+    { id: 'cn-music-1', pid: 6528, process: 'Melody', icon: 'music', proto: 'TCP', ver: 'IPv4', local: '192.168.1.42:52402', remote: '35.186.224.25:443', state: '已建立', recv: '512 KB', sent: '128 KB', age: '8 分 30 秒', path: 'C:\\Users\\Demo\\AppData\\Roaming\\Melody\\Melody.exe' },
+    { id: 'cn-music-udp', pid: 6528, process: 'Melody', icon: 'music', proto: 'UDP', ver: 'IPv4', local: '0.0.0.0:5353', remote: '*:*', state: '—', recv: '0 B', sent: '0 B', age: '8 分 30 秒', path: 'C:\\Users\\Demo\\AppData\\Roaming\\Melody\\Melody.exe' },
+    { id: 'cn-cloudsync-1', pid: 6812, process: 'CloudSync', icon: 'cloud', proto: 'TCP', ver: 'IPv4', local: '192.168.1.42:52410', remote: '13.107.42.12:443', state: '已建立', recv: '256 KB', sent: '64 KB', age: '4 分 12 秒', path: 'C:\\Users\\Demo\\AppData\\Local\\CloudSync\\CloudSync.exe' },
+    { id: 'cn-cloudsync-2', pid: 6812, process: 'CloudSync', icon: 'cloud', proto: 'TCP', ver: 'IPv6', local: '[fe80::a1b2:c3d4:e5f6:7a8b]:52426', remote: '[2606:4700:4700::1111]:443', state: '已建立', recv: '128 KB', sent: '32 KB', age: '1 分 05 秒', path: 'C:\\Users\\Demo\\AppData\\Local\\CloudSync\\CloudSync.exe' },
     { id: 'cn-update-1', pid: 7316, process: 'Windows 更新', icon: 'update', proto: 'TCP', ver: 'IPv4', local: '192.168.1.42:52418', remote: '13.107.4.50:443', state: '已建立', recv: '3.4 MB', sent: '420 KB', age: '2 分 40 秒', path: 'C:\\Windows\\WinSxS\\TiWorker.exe' },
-    { id: 'cn-figma-1', pid: 12980, process: 'Figma', icon: 'figma', proto: 'TCP', ver: 'IPv4', local: '192.168.1.42:52422', remote: '104.18.33.45:443', state: '已建立', recv: '412 KB', sent: '88 KB', age: '9 分 18 秒', path: 'C:\\Users\\Demo\\AppData\\Local\\Figma\\Figma.exe' },
-    { id: 'cn-pwsh-1', pid: 11960, process: 'pwsh.exe', icon: 'terminal', proto: 'TCP', ver: 'IPv4', local: '127.0.0.1:55124', remote: '127.0.0.1:5173', state: '已建立', recv: '24 KB', sent: '12 KB', age: '2 分 02 秒', path: 'C:\\Program Files\\PowerShell\\7\\pwsh.exe' },
+    { id: 'cn-design-1', pid: 12980, process: 'Canvas Studio', icon: 'design', proto: 'TCP', ver: 'IPv4', local: '192.168.1.42:52422', remote: '104.18.33.45:443', state: '已建立', recv: '412 KB', sent: '88 KB', age: '9 分 18 秒', path: 'C:\\Users\\Demo\\AppData\\Local\\CanvasStudio\\CanvasStudio.exe' },
+    { id: 'cn-shell-1', pid: 11960, process: 'shell.exe', icon: 'terminal', proto: 'TCP', ver: 'IPv4', local: '127.0.0.1:55124', remote: '127.0.0.1:5173', state: '已建立', recv: '24 KB', sent: '12 KB', age: '2 分 02 秒', path: 'C:\\Program Files\\Shell\\shell.exe' },
     { id: 'cn-system-udp', pid: 4, process: '系统', icon: 'windows', proto: 'UDP', ver: 'IPv4', local: '0.0.0.0:67', remote: '*:*', state: '—', recv: '0 B', sent: '0 B', age: '2 小时 14 分', path: 'C:\\Windows\\System32\\ntoskrnl.exe' },
   ];
 
@@ -341,7 +341,7 @@
     sort: { key: null, dir: 'desc' },
     selected: new Set(),
     anchorId: null,
-    expanded: new Set(['g-blender', 'g-edge']),
+    expanded: new Set(['g-studio3d', 'g-browser']),
     search: '',
     detailId: null,
     sheet: null,
@@ -1137,7 +1137,7 @@
       <div class="sheet-body">
         <div class="hw-group">
           <div class="hw-group-title">${icon('cpu', 14)}处理器<span class="src">SMBIOS / CPUID</span></div>
-          ${hwRow('型号', 'AMD Ryzen 7 7840HS w/ Radeon 780M')}
+          ${hwRow('型号', 'GraphicsVendor Ryzen 7 7840HS w/ Radeon 780M')}
           ${hwRow('内核 / 逻辑处理器', '8 / 16')}
           ${hwRow('基准速度', '3.80 GHz')}
           ${hwRow('当前速度', '3.84 GHz')}
@@ -1162,8 +1162,8 @@
         </div>
         <div class="hw-group">
           <div class="hw-group-title">${icon('gpu', 14)}GPU<span class="src">D3DKMT / PDH</span></div>
-          ${hwRow('GPU 0', 'NVIDIA GeForce RTX 4060 Laptop GPU (8 GB)')}
-          ${hwRow('GPU 1', 'AMD Radeon 780M Graphics (共享)')}
+          ${hwRow('GPU 0', '示例独显 GPU (8 GB)')}
+          ${hwRow('GPU 1', '示例核显 GPU (共享)')}
           ${hwRow('驱动程序版本', '560.94')}
           ${hwRow('当前利用率 / 温度', `${totals.gpu.toFixed(1)}% / 52 °C`)}
           ${hwRow('DirectX', '12 (FL 12.1)')}
@@ -1182,7 +1182,7 @@
           ${hwRow('健康度 / 循环次数', '93.7% / 142')}
           ${hwRow('状态', '使用中（放电）')}
         </div>
-        <div class="sheet-footnote">${icon('info', 12)}<span>缺失字段显示为 —；CPU 与主板温度不在 0.1.0 范围（不做 PawnIO / 内核传感器）。数据来源标注为设计约定，原型使用模拟值。</span></div>
+        <div class="sheet-footnote">${icon('info', 12)}<span>缺失字段显示为 —；CPU 与主板温度不在 0.1.0 范围（不做内核驱动 / 内核传感器）。数据来源标注为设计约定，原型使用模拟值。</span></div>
       </div>`;
   }
 
@@ -1491,7 +1491,7 @@
   function netStats() {
     const io = netIO();
     return [
-      ['接收', formatRate(io.recv)], ['发送', formatRate(io.send)], ['适配器', 'Intel Wi-Fi 6E AX211'],
+      ['接收', formatRate(io.recv)], ['发送', formatRate(io.send)], ['适配器', '示例 Wi-Fi 6E 网卡'],
       ['连接类型', 'Wi-Fi 6E (802.11ax)'], ['链路速度', '2.4 Gbps'], ['IPv4', '192.168.1.42'],
       ['IPv6', 'fe80::a1b2:c3d4:e5f6:7a8b'], ['物理地址', '00-1A-2B-3C-4D-5E'], ['DNS 名称', 'DESKTOP-DEMO01'], ['MTU', '1500'],
     ];
@@ -1620,13 +1620,13 @@
   function cpuDetailHtml() {
     const inst = ['SSE', 'SSE2', 'SSE3', 'SSSE3', 'SSE4.1', 'SSE4.2', 'AVX', 'AVX2', 'FMA3', 'AES', 'F16C', 'BMI1', 'BMI2', 'MOVBE', 'POPCNT', 'SHA', 'AVX-512F', 'AVX-512DQ', 'AVX-512CD', 'AVX-512BW', 'AVX-512VL', 'AVX-512VNNI', 'AVX-512BF16', 'VAES', 'VPCLMULQDQ'];
     const card1 = detailCard('处理器信息', 'CPUID / 系统固件 · 模拟数据', `<div class="detail-kv">
-      ${detailKv('厂商', 'AuthenticAMD')}${detailKv('家族 / 型号 / 步进', '0x19 / 0x74 / 1')}
+      ${detailKv('厂商', 'AuthenticGraphicsVendor')}${detailKv('家族 / 型号 / 步进', '0x19 / 0x74 / 1')}
       ${detailKv('架构', 'Zen 4 (Phoenix)')}${detailKv('核心 / 逻辑处理器', '8 / 16')}
       ${detailKv('基准 / 当前速度', '3.80 GHz / 3.84 GHz')}${detailKv('插槽', '1')}
       ${detailKv('虚拟化', '已启用')}${detailKv('NUMA 节点', '2')}
       ${detailKv('L1 / L2 / L3 缓存', '512 KB / 8 MB / 16 MB')}${detailKv('温度来源', '不可用（不启用内核传感器）')}
       </div><div class="inst-chips"><span class="inst-label">指令集</span>${inst.map((x) => `<span class="inst-chip">${x}</span>`).join('')}</div>`);
-    const card2 = detailCard('空闲状态', 'Windows 处理器空闲状态 · C1 2.1% · C2 88.4% · C3 0.0%', `<div class="detail-grid cols-3">${[['C1', '2.1%', '浅度空闲'], ['C2', '88.4%', '核心停钟'], ['C3', '0.0%', '深度睡眠']].map(([n, v, d]) => `<div class="detail-stat"><span class="ds-label">${n}</span><span class="ds-val">${v}</span><span class="ds-sub">${d}</span></div>`).join('')}</div><div class="detail-note" style="margin-top:10px">${icon('info', 13)}<span>CPU 温度与封装功耗需要内核传感器（PawnIO / 驱动）。WinTask 0.1.0–0.3.0 明确不启用内核传感器，因此温度显示为“不可用”，不伪造读数。</span></div>`);
+    const card2 = detailCard('空闲状态', 'Windows 处理器空闲状态 · C1 2.1% · C2 88.4% · C3 0.0%', `<div class="detail-grid cols-3">${[['C1', '2.1%', '浅度空闲'], ['C2', '88.4%', '核心停钟'], ['C3', '0.0%', '深度睡眠']].map(([n, v, d]) => `<div class="detail-stat"><span class="ds-label">${n}</span><span class="ds-val">${v}</span><span class="ds-sub">${d}</span></div>`).join('')}</div><div class="detail-note" style="margin-top:10px">${icon('info', 13)}<span>CPU 温度与封装功耗需要内核传感器（内核驱动）。WinTask 0.1.0–0.3.0 明确不启用内核传感器，因此温度显示为“不可用”，不伪造读数。</span></div>`);
     return card1 + card2;
   }
   function memDetailHtml() {
@@ -1676,14 +1676,14 @@
   }
   function netDetailHtml() {
     const io = netIO();
-    const info = `<div class="detail-kv">${detailKv('名称', 'Intel Wi-Fi 6E AX211')}${detailKv('连接类型', 'Wi-Fi 6E (802.11ax)')}${detailKv('链路速度', '2.4 Gbps (2,400 Mbps)')}${detailKv('IPv4 地址', '192.168.1.42', { copy: true, mono: true })}${detailKv('IPv6 地址', 'fe80::a1b2:c3d4:e5f6:7a8b', { copy: true, mono: true })}${detailKv('物理地址', '00-1A-2B-3C-4D-5E', { mono: true })}${detailKv('DNS 名称', 'DESKTOP-DEMO01')}${detailKv('MTU', '1500')}${detailKv('驱动版本', '22.250.1.2')}${detailKv('驱动日期', '2024-07-16')}</div>`;
+    const info = `<div class="detail-kv">${detailKv('名称', '示例 Wi-Fi 6E 网卡')}${detailKv('连接类型', 'Wi-Fi 6E (802.11ax)')}${detailKv('链路速度', '2.4 Gbps (2,400 Mbps)')}${detailKv('IPv4 地址', '192.168.1.42', { copy: true, mono: true })}${detailKv('IPv6 地址', 'fe80::a1b2:c3d4:e5f6:7a8b', { copy: true, mono: true })}${detailKv('物理地址', '00-1A-2B-3C-4D-5E', { mono: true })}${detailKv('DNS 名称', 'DESKTOP-DEMO01')}${detailKv('MTU', '1500')}${detailKv('驱动版本', '22.250.1.2')}${detailKv('驱动日期', '2024-07-16')}</div>`;
     const stats = `<div class="detail-grid cols-3">${[['当前接收', formatRate(io.recv), '↓ 实时'], ['当前发送', formatRate(io.send), '↑ 实时'], ['链路利用率', `${(totals.net / 2400 * 100).toFixed(2)}%`, '相对 2.4 Gbps'], ['接收峰值', '5.7 Mbps', '最近 24 小时'], ['发送峰值', '2.4 Mbps', '最近 24 小时'], ['本次会话', '收 1.84 GB · 发 412 MB', '累计流量']].map(([l, v, s]) => `<div class="detail-stat"><span class="ds-label">${l}</span><span class="ds-val">${v}</span><span class="ds-sub">${s}</span></div>`).join('')}</div><div class="detail-note" style="margin-top:10px">${icon('info', 13)}<span>每进程网络来自 ETW 按 PID 归属；无法归属或权限不足时显示 —，不伪造 0。</span></div>`;
     return detailCard('适配器信息', 'GetAdaptersAddresses / IP Helper · 模拟数据', info) + detailCard('流量统计', '当前值来自 60 秒实时采样，累计值为本次会话（模拟）', stats);
   }
   function gpuDetailHtml(r) {
     const is1 = r === 'gpu1';
-    const model = is1 ? 'AMD Radeon 780M Graphics' : 'NVIDIA GeForce RTX 4060 Laptop GPU';
-    const vendor = is1 ? 'AMD' : 'NVIDIA';
+    const model = is1 ? '示例核显 GPU' : '示例独显 GPU';
+    const vendor = is1 ? 'GraphicsVendor' : 'GraphicsVendor';
     const arch = is1 ? 'RDNA 3 (Phoenix)' : 'Ada Lovelace';
     const vram = is1 ? '共享系统内存（UMA）' : '8 GB GDDR6';
     const engines = is1 ? [['3D', 0.8, '图形渲染'], ['Video Decode', 0.2, '硬件解码'], ['Copy', 0.1, '显存拷贝']] : [['3D', 71.2, '图形渲染'], ['Compute', 69.8, '计算 / CUDA'], ['Copy', 2.4, '显存拷贝'], ['Video Decode', 0.6, '硬件解码']];
@@ -1694,7 +1694,7 @@
       ${detailKv('核心 / 显存频率', is1 ? '800 MHz / 1,200 MHz' : '1,207 MHz / 9,001 MHz')}${detailKv('功耗来源', '不集成厂商 SDK · 不读取实测瓦数')}
       ${detailKv('功耗上限', is1 ? '—（共享）' : '94 W')}${detailKv('最高温度 / 峰值频率', is1 ? '— / 2,200 MHz' : '89 °C / 2,460 MHz')}${detailKv('硬件保留', '128 MB')}
       </div>`;
-    const engineTable = `<div class="info-table"><div class="it-row head"><span>引擎</span><span>利用率</span><span>说明</span></div>${engines.map(([n, v, d]) => `<div class="it-row"><span class="it-k">${n}</span><span class="it-v">${v.toFixed(1)}%</span><span class="it-v">${d}</span></div>`).join('')}</div><div class="detail-note" style="margin-top:10px">${icon('info', 13)}<span>GPU 温度来自标准图形 API；实测功耗需要厂商 SDK（NVML / ADLX），不在 WinTask 0.1.0–0.3.0 依赖白名单内，因此显示为不可用，不伪造瓦数。</span></div>`;
+    const engineTable = `<div class="info-table"><div class="it-row head"><span>引擎</span><span>利用率</span><span>说明</span></div>${engines.map(([n, v, d]) => `<div class="it-row"><span class="it-k">${n}</span><span class="it-v">${v.toFixed(1)}%</span><span class="it-v">${d}</span></div>`).join('')}</div><div class="detail-note" style="margin-top:10px">${icon('info', 13)}<span>GPU 温度来自标准图形 API；实测功耗需要 GPU 厂商私有 SDK，不在 WinTask 0.1.0–0.3.0 依赖白名单内，因此显示为不可用，不伪造瓦数。</span></div>`;
     return `<div class="detail-grid-2">${detailCard('GPU 信息', 'D3DKMT / PDH · 模拟数据', info)}${detailCard('引擎利用率', '当前采样 · 1 秒刷新', engineTable)}</div>`;
   }
   function batteryDetailHtml() {
@@ -1719,7 +1719,7 @@
     const r = perfState.resource;
     let title, sub, cardInner, label;
     if (r === 'cpu') {
-      title = 'CPU'; sub = 'AMD Ryzen 7 7840HS @ 3.80 GHz · 8 核 16 线程'; label = '% 利用率';
+      title = 'CPU'; sub = 'GraphicsVendor Ryzen 7 7840HS @ 3.80 GHz · 8 核 16 线程'; label = '% 利用率';
       const seg = cpuModeSegHtml();
       if (perfState.cpuMode === 'overall') {
         cardInner = `${chartHeadHtml(label, bigInnerFor(r), seg)}<div class="chart-host" id="mainChart"></div>
@@ -1736,14 +1736,14 @@
       title = '磁盘 0 (C: D:)'; sub = 'SK hynix PC801 NVMe 1 TB · 系统磁盘 · 44 °C'; label = '活动时间';
       cardInner = `${chartHeadHtml(label, bigInnerFor(r))}<div class="chart-host" id="mainChart"></div><div class="extra-block" id="chartExtras">${diskExtrasHtml()}</div>`;
     } else if (r === 'net') {
-      title = '网络'; sub = 'Wi-Fi · Intel Wi-Fi 6E AX211 · 2.4 Gbps'; label = '吞吐量 · 接收 + 发送';
+      title = '网络'; sub = 'Wi-Fi · 示例 Wi-Fi 6E 网卡 · 2.4 Gbps'; label = '吞吐量 · 接收 + 发送';
       const legend = `<div class="legend"><span class="legend-item"><span class="legend-dot" style="background:${CHART.netRx}"></span>接收</span><span class="legend-item"><span class="legend-dot" style="background:${CHART.netTx}"></span>发送</span></div>`;
       cardInner = `${chartHeadHtml(label, bigInnerFor(r), legend)}<div class="chart-host" id="mainChart"></div>`;
     } else if (r === 'gpu') {
-      title = 'GPU 0'; sub = 'NVIDIA GeForce RTX 4060 Laptop GPU · 8 GB'; label = '利用率';
+      title = 'GPU 0'; sub = '示例独显 GPU · 8 GB'; label = '利用率';
       cardInner = `${chartHeadHtml(label, bigInnerFor(r))}<div class="chart-host" id="mainChart"></div><div class="extra-block" id="chartExtras">${gpuExtrasHtml()}</div>`;
     } else if (r === 'gpu1') {
-      title = 'GPU 1'; sub = 'AMD Radeon 780M Graphics · 共享系统内存'; label = '利用率';
+      title = 'GPU 1'; sub = '示例核显 GPU · 共享系统内存'; label = '利用率';
       cardInner = `${chartHeadHtml(label, bigInnerFor(r))}<div class="chart-host" id="mainChart"></div><div class="extra-block" id="chartExtras">${gpu1ExtrasHtml()}</div>`;
     } else {
       title = '电池'; sub = 'SMP L23M4PG1 · 4 芯锂聚合物电池 · 60 Wh 设计容量'; label = '剩余电量 · 使用中（放电）';
@@ -2358,51 +2358,51 @@
     const stats = {};
     for (const k of Object.keys(series)) stats[k] = histStats(series[k]);
     const topBase = [
-      { name: 'blender.exe (Cycles 渲染)', icon: 'blender', procId: 'c-blender-render', min: 42.3, avg: 46.2, peak: 88.4, mem: '1.2 GB', delta: 12.4, net: '—', trend: histSeries(24, 48, 18, 7101, { spikes: { 7: 18, 15: 12 }, min: 4, max: 96 }) },
-      { name: 'ZCode', icon: 'zcode', procId: 'g-zcode', min: 18.6, avg: 12.4, peak: 38.6, mem: '1.3 GB', delta: -3.2, net: '0.8 Mbps', trend: histSeries(24, 24, 10, 7102, { spikes: { 10: 12 }, min: 2, max: 80 }) },
-      { name: 'Blender', icon: 'blender', procId: 'g-blender', min: 6.4, avg: 4.1, peak: 22.8, mem: '286 MB', delta: 1.8, net: '—', trend: histSeries(24, 10, 5, 7103, { spikes: { 12: 8 }, min: 1, max: 60 }) },
-      { name: 'Antimalware Service Executable', icon: 'shield', procId: 'c-defender', min: 5.8, avg: 6.3, peak: 18.2, mem: '312 MB', delta: -8.6, net: '—', trend: histSeries(24, 12, 6, 7104, { spikes: { 5: 6 }, min: 1, max: 50 }) },
-      { name: 'Docker Desktop', icon: 'docker', procId: 'g-docker', min: 4.2, avg: 3.2, peak: 12.4, mem: '717 MB', delta: 0.6, net: '0.2 Mbps', trend: histSeries(24, 8, 4, 7105, { spikes: { 16: 5 }, min: 0.5, max: 40 }) },
-      { name: 'Microsoft Edge', icon: 'edge', procId: 'g-edge', min: 3.8, avg: 3.6, peak: 14.8, mem: '1.3 GB', delta: -1.2, net: '1.3 Mbps', trend: histSeries(24, 9, 4, 7106, { spikes: { 9: 5, 18: 4 }, min: 0.5, max: 40 }) },
+      { name: 'lumen3d.exe (光线追踪渲染)', icon: 'studio3d', procId: 'c-studio3d-render', min: 42.3, avg: 46.2, peak: 88.4, mem: '1.2 GB', delta: 12.4, net: '—', trend: histSeries(24, 48, 18, 7101, { spikes: { 7: 18, 15: 12 }, min: 4, max: 96 }) },
+      { name: 'NovaDesk', icon: 'editor', procId: 'g-editor', min: 18.6, avg: 12.4, peak: 38.6, mem: '1.3 GB', delta: -3.2, net: '0.8 Mbps', trend: histSeries(24, 24, 10, 7102, { spikes: { 10: 12 }, min: 2, max: 80 }) },
+      { name: 'Lumen 3D', icon: 'studio3d', procId: 'g-studio3d', min: 6.4, avg: 4.1, peak: 22.8, mem: '286 MB', delta: 1.8, net: '—', trend: histSeries(24, 10, 5, 7103, { spikes: { 12: 8 }, min: 1, max: 60 }) },
+      { name: '系统安全扫描服务', icon: 'shield', procId: 'c-securityscan', min: 5.8, avg: 6.3, peak: 18.2, mem: '312 MB', delta: -8.6, net: '—', trend: histSeries(24, 12, 6, 7104, { spikes: { 5: 6 }, min: 1, max: 50 }) },
+      { name: 'ContainerBox', icon: 'container', procId: 'g-container', min: 4.2, avg: 3.2, peak: 12.4, mem: '717 MB', delta: 0.6, net: '0.2 Mbps', trend: histSeries(24, 8, 4, 7105, { spikes: { 16: 5 }, min: 0.5, max: 40 }) },
+      { name: 'Nebula 浏览器', icon: 'browser', procId: 'g-browser', min: 3.8, avg: 3.6, peak: 14.8, mem: '1.3 GB', delta: -1.2, net: '1.3 Mbps', trend: histSeries(24, 9, 4, 7106, { spikes: { 9: 5, 18: 4 }, min: 0.5, max: 40 }) },
     ];
     const top = topBase.map((t, i) => ({ ...t, time: fmtCpuTime(t.min * d.factor), avg: round1(t.avg * (id === '1h' ? 1 : id === '24h' ? 0.8 : 0.75)), trend: t.trend.map((v) => round2(clamp(v * (i === 0 ? (id === '1h' ? 1 : 0.85) : 1), 0, 100))) }));
     const timelines = {
       '1h': [
-        { time: '14:32', title: 'Blender Cycles 渲染开始', desc: 'GPU 利用率升至 86%，并持续约 38 分钟。', tone: 'warn' },
-        { time: '13:05', title: 'Figma 启动', desc: '冷启动耗时 2.4 秒。', tone: '' },
-        { time: '12:58', title: 'Defender 快速扫描完成', desc: 'CPU 峰值 42%，随后恢复正常。', tone: 'ok' },
-        { time: '11:20', title: 'Spotify 启动', desc: '应用自动进入效率模式。', tone: '' },
+        { time: '14:32', title: 'Lumen 3D 光线追踪渲染开始', desc: 'GPU 利用率升至 86%，并持续约 38 分钟。', tone: 'warn' },
+        { time: '13:05', title: 'Canvas Studio 启动', desc: '冷启动耗时 2.4 秒。', tone: '' },
+        { time: '12:58', title: '安全扫描完成', desc: 'CPU 峰值 42%，随后恢复正常。', tone: 'ok' },
+        { time: '11:20', title: 'Melody 启动', desc: '应用自动进入效率模式。', tone: '' },
       ],
       '24h': [
         { time: '17:58', title: 'setup.exe 无响应', desc: '旧版安装程序进入无响应状态，等待用户处理。', tone: 'danger' },
-        { time: '14:32', title: 'Blender Cycles 渲染开始', desc: 'GPU 利用率升至 86%，持续 38 分钟。', tone: 'warn' },
-        { time: '11:20', title: 'Spotify 启动', desc: '应用自动进入效率模式。', tone: '' },
-        { time: '10:02', title: 'ZCode 打开项目', desc: '语言服务器与扩展宿主启动，内存增加约 1.1 GB。', tone: '' },
-        { time: '09:14', title: 'Microsoft Edge 启动', desc: '加载 8 个进程，网络接收 1.2 Mbps。', tone: '' },
+        { time: '14:32', title: 'Lumen 3D 光线追踪渲染开始', desc: 'GPU 利用率升至 86%，持续 38 分钟。', tone: 'warn' },
+        { time: '11:20', title: 'Melody 启动', desc: '应用自动进入效率模式。', tone: '' },
+        { time: '10:02', title: 'NovaDesk 打开项目', desc: '语言服务器与扩展宿主启动，内存增加约 1.1 GB。', tone: '' },
+        { time: '09:14', title: 'Nebula 浏览器 启动', desc: '加载 8 个进程，网络接收 1.2 Mbps。', tone: '' },
         { time: '08:55', title: '系统启动完成', desc: '上次 BIOS 所用时间 4.8 秒；启动项 9 个已启用。', tone: 'ok' },
       ],
       '7d': [
-        { time: '12-20 14:32', title: 'Blender Cycles 渲染开始', desc: 'GPU 利用率峰值 88%，持续约 38 分钟。', tone: 'warn' },
+        { time: '12-20 14:32', title: 'Lumen 3D 光线追踪渲染开始', desc: 'GPU 利用率峰值 88%，持续约 38 分钟。', tone: 'warn' },
         { time: '12-19 22:10', title: '内存使用峰值 9.6 GB', desc: '多应用并行，未触发页面文件压力。', tone: '' },
         { time: '12-18 09:30', title: 'Windows 更新安装完成', desc: '更新期间磁盘活动峰值 46%，耗时 4 分 12 秒。', tone: 'ok' },
         { time: '12-16 16:05', title: '系统启动耗时 4.6 秒', desc: '较前一次启动缩短 0.4 秒。', tone: 'ok' },
-        { time: '12-14 21:40', title: 'GPU 利用率峰值 94%', desc: '来自 Blender 渲染任务。', tone: 'warn' },
+        { time: '12-14 21:40', title: 'GPU 利用率峰值 94%', desc: '来自 Lumen 3D 渲染任务。', tone: 'warn' },
       ],
     };
     const diags = {
       '1h': [
-        { tone: 'warn', icon: 'gpu', title: 'GPU 持续高负载', desc: '过去 1 小时 GPU 平均 52.4%，峰值 88%；主要来自 blender.exe（Cycles 渲染）。', action: 'gpu', link: '查看 GPU' },
-        { tone: 'info', icon: 'rocket', title: '启动项影响', desc: 'Docker Desktop 与 Steam 为高影响启动项，禁用后可缩短开机时间约 1.8 秒。', action: 'startup', link: '查看启动项' },
+        { tone: 'warn', icon: 'gpu', title: 'GPU 持续高负载', desc: '过去 1 小时 GPU 平均 52.4%，峰值 88%；主要来自 lumen3d.exe（光线追踪渲染）。', action: 'gpu', link: '查看 GPU' },
+        { tone: 'info', icon: 'rocket', title: '启动项影响', desc: 'ContainerBox 与 GameHub 为高影响启动项，禁用后可缩短开机时间约 1.8 秒。', action: 'startup', link: '查看启动项' },
         { tone: 'ok', icon: 'memory', title: '内存压力正常', desc: '内存峰值 8.5 GB / 16.0 GB，可用内存充足。', action: 'mem', link: '查看内存' },
       ],
       '24h': [
-        { tone: 'warn', icon: 'gpu', title: 'GPU 持续高负载', desc: '24 小时内 GPU 峰值 90%，集中在 14:30–15:10 的 Blender Cycles 渲染。', action: 'gpu', link: '查看 GPU' },
-        { tone: 'info', icon: 'rocket', title: '启动项影响', desc: '9 个启动项已启用，其中 2 个为高影响；建议检查 Steam 与 Docker Desktop。', action: 'startup', link: '查看启动项' },
+        { tone: 'warn', icon: 'gpu', title: 'GPU 持续高负载', desc: '24 小时内 GPU 峰值 90%，集中在 14:30–15:10 的 Lumen 3D 光线追踪渲染。', action: 'gpu', link: '查看 GPU' },
+        { tone: 'info', icon: 'rocket', title: '启动项影响', desc: '9 个启动项已启用，其中 2 个为高影响；建议检查 GameHub 与 ContainerBox。', action: 'startup', link: '查看启动项' },
         { tone: 'ok', icon: 'memory', title: '内存压力正常', desc: '24 小时内存峰值 9.6 GB / 16.0 GB，未触发页面文件压力。', action: 'mem', link: '查看内存' },
       ],
       '7d': [
-        { tone: 'warn', icon: 'gpu', title: 'GPU 峰值 94%', desc: '7 天内 GPU 多次高于 80%，均由 Blender 渲染任务触发。', action: 'gpu', link: '查看 GPU' },
-        { tone: 'info', icon: 'rocket', title: '启动项影响', desc: 'Docker Desktop 与 Steam 每次开机自动启动，可禁用后观察启动时间变化。', action: 'startup', link: '查看启动项' },
+        { tone: 'warn', icon: 'gpu', title: 'GPU 峰值 94%', desc: '7 天内 GPU 多次高于 80%，均由 Lumen 3D 渲染任务触发。', action: 'gpu', link: '查看 GPU' },
+        { tone: 'info', icon: 'rocket', title: '启动项影响', desc: 'ContainerBox 与 GameHub 每次开机自动启动，可禁用后观察启动时间变化。', action: 'startup', link: '查看启动项' },
         { tone: 'ok', icon: 'memory', title: '内存压力正常', desc: '7 天内存峰值 9.6 GB / 16.0 GB，未出现持续高压。', action: 'mem', link: '查看内存' },
       ],
     };
@@ -3038,7 +3038,7 @@
     state.ctxActions = new Map();
   }
 
-  const WINDOW_NAMES = new Set(['Blender', 'Microsoft Edge', 'ZCode', 'Code', 'Docker Desktop', 'Windows 资源管理器', 'Windows 终端', 'Spotify', 'Steam', 'Figma', 'setup.exe']);
+  const WINDOW_NAMES = new Set(['Lumen 3D', 'Nebula 浏览器', 'NovaDesk', 'Code', 'ContainerBox', 'Windows 资源管理器', '终端', 'Melody', 'GameHub', 'Canvas Studio', 'setup.exe']);
   function hasWindow(ref) {
     const r = ref.row;
     if (r.windowTitle) return true;

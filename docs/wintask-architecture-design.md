@@ -297,7 +297,7 @@ public sealed record ProcessSample(
 |---|---|---|---|
 | CPU | 型号、厂商、物理核/逻辑核、P/E 核、缓存、基准/当前频率、虚拟化状态、架构、指令集、C1/C2/C3 空闲状态 | `GetLogicalProcessorInformationEx`、CPUID、注册表、PDH/处理器电源信息 | 标准权限；指令集按 CPUID 实际位；C-State 不可得 `—`；温度/功耗不读（需内核传感器，后续） |
 | 内存 | 总容量、已用/可用、组合条、安装插槽/已用插槽、类型/速度/制造商/型号/序列号脱敏、Rank/位宽/电压 | `GlobalMemoryStatusEx`、`GetPerformanceInfo`、`GetSystemFirmwareTable(RawSMBIOS)` | 标准权限；缺失字段显示 `—`；时序/温度不做 |
-| GPU | 适配器型号、专用/共享显存、驱动版本/日期、当前引擎/引擎表、频率、温度（标准 API 可得时） | DXGI/D3DKMT/PDH | 标准权限；实测功耗瓦数不做（需 NVML/ADLX，不在依赖白名单） |
+| GPU | 适配器型号、专用/共享显存、驱动版本/日期、当前引擎/引擎表、频率、温度（标准 API 可得时） | DXGI/D3DKMT/PDH | 标准权限；实测功耗瓦数不做（需 GPU 厂商私有 SDK，不在依赖白名单） |
 | 磁盘 | 型号、容量、类型（SSD/HDD/NVMe/SATA）、卷、接口、设备信息、健康状态、SMART 属性 | SetupAPI/IOCTL/注册表；NVMe Health Log / ATA SMART 标准 IOCTL（可得时） | 标准权限可读时显示；设备/权限不支持显示 `—` 与原因；不安装驱动/服务、不自动提权 |
 | 网络 | 适配器链路速度、IPv4/IPv6、MAC、MTU、驱动版本、流量统计 | IP Helper、`GetIfTable2`、注册表 | 标准权限；多适配器列出；缺失 `—` |
 | 电池 | 是否接电源、充电状态、电量%、设计容量/满充容量/当前容量、健康度%、循环次数、电压、放电功率（估算）、化学/制造商/型号/序列号/剩余时间 | `GetSystemPowerStatus`、电池 IOCTL | 台式机显示“未检测到电池”；标准权限；不可得 `—` |
@@ -399,7 +399,7 @@ UI 发起 ProcessCommand(ProcessKey, Kind, Options)
 ### 8.2 权限与安全
 
 - 默认中等完整性；不默认管理员；按次 UAC Helper；可选管理员重启；
-- v1 无服务、无驱动；0.2/0.3 不引入常驻 LocalSystem 服务；PawnIO/内核传感器后续再说，不纳入 0.1.0/0.2.0/0.3.0；
+- v1 无服务、无驱动；0.2/0.3 不引入常驻 LocalSystem 服务；内核传感器/内核驱动后续再说，不纳入 0.1.0/0.2.0/0.3.0；
 - 替换 TM：默认关闭；设置里一键启用/恢复；IFEO `Debugger` → `WinTask.exe --launcher --task-manager`；安全模式回退原生 `taskmgr.exe`；不删除 `taskmgr.exe`；不覆盖第三方 Debugger/策略；AV 误报说明 + 热键替代；
 - 更新：用户手动触发；官方 HTTPS；强制验签；不启用第三方代理；零遥测；日志脱敏。
 
@@ -439,7 +439,7 @@ UI 发起 ProcessCommand(ProcessKey, Kind, Options)
 | 结束进程反馈 | ≤100 ms（真正终止异步确认） | 点击到反馈 |
 | UI tick | ≤4 ms | 界面线程时间 |
 | 空闲 CPU | ≤0.2% 单核（1 s 采样） | 自监控 + 外部计时 |
-| 空闲工作集 | ≤80 MB（目标 60 MB） | `GetProcessMemoryInfo`/PerfView |
+| 空闲工作集 | ≤80 MB（目标 60 MB） | `GetProcessMemoryInfo` + 窗口探针 |
 | 单文件体积 | ≤40 MB（冲刺；可接受 50–60 MB） | 发布产物 |
 
 - 计量器：帧时间、UI tick、快照耗时、各源耗时、队列深度/丢弃、租约数/池命中、GC 分配；本地环形诊断，默认不上传；
@@ -477,8 +477,8 @@ UI 发起 ProcessCommand(ProcessKey, Kind, Options)
 - `Domain/Engine/UI/ViewLogic` 平台无关；`WinTask.Windows` 只做 Windows 适配；
 - 0.1.0/0.2.0/0.3.0 不写 Linux/macOS 适配器，不做跨平台测试，不为抽象牺牲 Windows 热路径；
 - 未来 Linux/macOS 新增 `WinTask.Linux`/`WinTask.macOS` 适配器（`/proc`、libproc、mach、权限模型），替换组合根，复用 UI/Engine/Domain；
-- 插件/远程/服务/驱动后置（v1.5+）；PawnIO/内核传感器先不做，后续再说；
-- 0.3.0 不做 PawnIO；硬件页只读标准 API（温度/功耗/驱动型传感器后续）。
+- 插件/远程/服务/驱动后置（v1.5+）；内核传感器/内核驱动先不做，后续再说；
+- 0.3.0 不做内核驱动；硬件页只读标准 API（温度/功耗/驱动型传感器后续）。
 
 ---
 
@@ -488,7 +488,7 @@ UI 发起 ProcessCommand(ProcessKey, Kind, Options)
 - **Engine**：端口测试替身；可控 `TimeProvider`；故障注入（超时、缺数据、权限拒绝、租约泄漏）；
 - **UI**：AwAUI.Headless；`RunFrame()`；`BuildCount`；UIA 语义；黄金截图（浅/深/高对比/200% DPI/中文长文本）；
 - **Windows**：一次 VM 集成；NT/ETW/PDH/SCM/Restart Manager/WCT/IFEO/UAC；
-- **性能**：BenchmarkDotNet + 窗口探针 + PerfView/dotnet-counters；CI 门禁；
+- **性能**：自研性能探针 + 窗口探针 + 性能诊断工具；CI 门禁；
 - **AOT**：发布候选干净 VM 启动、各页、关键操作；
 - **架构测试**：依赖方向、UI 禁止 Win32/P/Invoke、禁止未登记 `unsafe`/`DllImport`、禁止反射；
 - **稳定性**：72 h soak、句柄/内存增长、休眠/唤醒、RDP/软件渲染、历史长写。

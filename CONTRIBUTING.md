@@ -22,7 +22,7 @@
 - **单一数据流**：快照为骨架 + ETW 增量 + 元数据按需；查询只读快照；命令走策略/权限管线。
 - **不伪造数据**：不可用显示 `—`/N/A，不显示假 0；估算必须标注。
 - **AOT/裁剪友好**：禁止运行期反射、`dynamic`、`Type.GetType`、EF Core、Newtonsoft、WMI；使用源生成（System.Text.Json、CsWin32、`GeneratedComInterface`、`LibraryImport`）。
-- **AwAUI 只用公共 API**：不修改 AwAUI 源码；不混用 Shadcn/Fluent/Arc 组件栈。
+- **AwAUI 只用公共 API**：不修改 AwAUI 源码；不混用其他组件栈或主题体系。
 - **默认安全**：标准权限；按次 UAC；无服务/驱动；默认离线；零遥测；日志脱敏。
 - **不复制 AGPL 代码**：竞品仅用于行为/设计研究，代码必须 clean-room。
 
@@ -44,7 +44,7 @@ dotnet publish src/WinTask.Desktop -c Release -r win-x64 -p:PublishAot=true
 
 4. PR 必须通过 CI 门禁：格式、分析器、单测、Headless/黄金截图、AOT 分析、依赖审计；性能门禁在自托管物理基准机执行。
 5. 提交信息用简体中文，说明真实改动与目的；不提交无关文件。
-6. 不要提交 `docs/wintask-ultimate-analysis.md`（本地调研文档，已在 `.gitignore`）；原型截图 `prototype/screenshots/` 仅本地保留。
+6. `docs/wintask-ultimate-analysis.md` 已纳入版本管理，内容更新需与实现/规格同步并保持脱敏；原型截图 `prototype/screenshots/` 仅本地保留。
 
 ## GitHub 工作流
 

@@ -4,7 +4,7 @@
 
 | 项目 | 内容 |
 |---|---|
-| 文档版本 | v1.3（2026-12-21，同步列式 SoA + 自绘 ProcessTable 与渲染/内存基线 ADR-0010/0011） |
+| 文档版本 | v1.4（2026-12-22，清理第三方项目名称与外部评价，保持技术方案不变） |
 | 产品定位 | Windows 任务管理器替代品 + 系统诊断台；先做好 Windows，再扩展 Linux/macOS |
 | 技术主线 | C# 15 / .NET 11 NativeAOT + AwAUI + Shadcn + 自研 ProcessTable + SQLite 历史 |
 | 目标平台 | Windows 10 22H2 x64（19045）最低，Windows 11 23H2+；ARM64 后续 |
@@ -24,7 +24,7 @@
 |---|---|
 | 优先级 | **性能优先，功能分层延迟**：核心交互必须低延迟；诊断、历史、硬件传感器异步或按需，不阻塞主路径 |
 | 运行时 | **C# 15 / .NET 11**，发布用 **NativeAOT 单文件** |
-| UI 框架 | **AwAUI**，风格选 **Shadcn**，不选 Arc、不混 Fluent |
+| UI 框架 | **AwAUI**，风格仅使用 **Shadcn** 一套组件栈 |
 | 进程表 | **自研 `ProcessTable`**，不直接用 DataGrid/Shadcn DataTable |
 | 系统基线 | **Windows 10 22H2 x64（19045）**；Windows 10 LTSC 2021 做 .NET 11 官方支持验证；Windows 11 23H2+ 主力；ARM64 后续 |
 | 性能目标 | **0.1.0 全部满足**：高把握项与高风险项都作为硬门禁；Phase 0 实测，确实做不到带证据交由用户确认后移版本，不悄悄降级 |
@@ -51,12 +51,12 @@
 
 | 层/用途 | 选型 | 必须? | 同类型替代 | 性能/延迟/内存 | 自研建议 |
 |---|---|---:|---|---|---|
-| 语言/运行时 | **C# 15 / .NET 11** | M0 | .NET 10 LTS 更稳；Rust/C++ 绝对延迟/内存更低 | **B**（C# 内最优，非全语言极限） | 不能自研运行时/GC；AOT 是 C# 最优发布方式 |
-| 发布 | **NativeAOT 单文件** | M0 | JIT 启动/内存更差；C++/Rust 原生壳绝对极限 | **A**（C# 内最优启动/体积） | 不自研编译器；锁定 AOT 配置 |
-| UI 框架 | **AwAUI** | M0 | Avalonia/WinUI/WPF 更成熟但更重；C++/Rust 自绘理论上限更高 | **B**（C# 自绘第一梯队，0.x 需验证） | 若 Phase 0 不达标，可自研轻量 C# Direct2D/D3D11 壳 |
-| UI 风格/组件 | **AwAUI.Shadcn + AwAUI.Tailwind + AwAUI.Icons.Lucide** | M0 | Fluent/Arc/纯静态 CSS | **B**（非性能核心；热路径用静态 class/token） | 不重写组件库；热路径避免 Tailwind 运行时拼接 |
+| 语言/运行时 | **C# 15 / .NET 11** | M0 | 其他 LTS 运行时更稳；原生语言绝对延迟/内存更低 | **B**（C# 内最优，非全语言极限） | 不能自研运行时/GC；AOT 是 C# 最优发布方式 |
+| 发布 | **NativeAOT 单文件** | M0 | JIT 启动/内存更高；原生壳为绝对极限 | **A**（C# 内最优启动/体积） | 不自研编译器；锁定 AOT 配置 |
+| UI 框架 | **AwAUI** | M0 | 其他桌面 UI 框架更成熟但更重；原生自绘理论上限更高 | **B**（C# 自绘第一梯队，0.x 需验证） | 若 Phase 0 不达标，可评估更轻的 C# Direct2D/D3D11 渲染壳 |
+| UI 风格/组件 | **AwAUI.Shadcn + AwAUI.Tailwind + AwAUI.Icons.Lucide** | M0 | 其他主题/组件方案/纯静态 CSS | **B**（非性能核心；热路径用静态 class/token） | 不重写组件库；热路径避免 Tailwind 运行时拼接 |
 | 核心进程表 | **自研 `ProcessTable`** | M0 | AwAUI DataGrid/Shadcn DataTable 不足 | **A**（自研虚拟化是唯一能达 1000 行 60fps 的路径） | **必须自研**：DOM 表头 + 原生滚动 + DrawingSurface 自绘表体 + UIA 语义镜像（ADR-0010） |
-| 图表/自绘 | **AwAUI.Charts（StreamingLineChart）+ DrawingSurface** | M0 | 自研 C# DrawingSurface；SkiaSharp 更重；ScottPlot 不同生态 | **B**；自研 DrawingSurface 可达 **A** | 大图先用 Charts；迷你曲线/热图自研 DrawingSurface；不达标再自研 TimeSeries |
+| 图表/自绘 | **AwAUI.Charts（StreamingLineChart）+ DrawingSurface** | M0 | 自研 C# DrawingSurface；其他图形库更重或生态不同 | **B**；自研 DrawingSurface 可达 **A** | 大图先用 Charts；迷你曲线/热图自研 DrawingSurface；不达标再自研 TimeSeries |
 
 ### 1.2 Windows 系统接口与采集
 
@@ -64,11 +64,11 @@
 |---|---|---:|---|---|---|
 | Windows 互操作 | **CsWin32 + `LibraryImport` + `GeneratedComInterface`** | M0 | `DllImport`（AOT/性能差）；手写 COM 反射 | **A**（源生成、薄封装、零反射） | 不自研；热调用可用函数指针进一步降开销 |
 | 进程快照/CPU/内存 | **NT API**：`NtQuerySystemInformation`、周期/空闲计数、`GetProcessTimes` 等 | M0 | WMI、`Process` 类更慢且信息不全 | **A**（内核直接数据） | 只写薄 P/Invoke；不自研替代 API |
-| GPU/NPU/磁盘 | **PDH + D3DKMT + `IOCTL_DISK_PERFORMANCE`** | M0 | 厂商 NVML/ADL/IGCL 对 GPU 更细；WMI 更慢 | **A/B** | 只封装；不自研 GPU 驱动；GPU 详情可混合厂商库 |
+| GPU/NPU/磁盘 | **PDH + D3DKMT + `IOCTL_DISK_PERFORMANCE`** | M0 | GPU 厂商私有 SDK 指标更细；WMI 更慢 | **A/B** | 只封装；不自研 GPU 驱动；GPU 详情可混合厂商库 |
 | 每进程网络 | **ETW `Microsoft-Windows-Kernel-Network`** | M0（网络列） | `TraceEvent` 开发快、开销较高；原生 ETW 更轻但复杂 | **B**（TraceEvent）/ **A**（最小原生 ETW） | 先 TraceEvent 测；超预算则 C# 自研最小 ETW 消费者 |
 | 进程生命周期 | **ETW `Microsoft-Windows-Kernel-Process`** | M3 | 快照 ParentProcessId 可用；ETW 更准确 | **A**（低频事件） | 只封装；不阻塞主路径 |
 | 连接 | `GetExtendedTcpTable` / `GetExtendedUdpTable` | M3 | 无更好通用替代 | **A** | 只封装；IPv4 TCP 断开用 `SetTcpEntry` |
-| 文件占用/句柄 | **Restart Manager + 句柄枚举** | M3 | Sysinternals Handle 是外部工具 | **A**（按需、辅助进程、超时） | 只封装；隔离执行，避免阻塞 |
+| 文件占用/句柄 | **Restart Manager + 句柄枚举** | M3 | 外部句柄工具功能更强，但不作为默认依赖 | **A**（按需、辅助进程、超时） | 只封装；隔离执行，避免阻塞 |
 | WCT/挂起 | **`OpenThreadWaitChainSession` / `GetThreadWaitChain`** | M3 | 无同等标准替代 | **A** | 只封装；Why Slow/挂起证据用 |
 | 服务/启动项/会话 | **SCM + 注册表 + Task Scheduler COM + WTS** | M3 | WMI 更慢、更重 | **A** | COM 用 `GeneratedComInterface`；不自研 |
 | 进程身份 | **`(PID, CreationTime100ns)`** | M0 | 无 | **A**（防 PID 复用误杀/误归因） | 全链路统一复合身份，不可协商 |
@@ -79,12 +79,12 @@
 
 | 层/用途 | 选型 | 必须? | 同类型替代 | 性能/延迟/内存 | 自研建议 |
 |---|---|---:|---|---|---|
-| 设置/导出序列化 | **System.Text.Json 源生成** | M0 | MessagePack/MemoryPack 更快更小；Utf8Json 已停维护 | **B**（JSON 场景足够，非热路径瓶颈） | 保持 JSON 源生成；历史内部格式需要时再考虑 MessagePack |
-| 历史存储 | **SQLite WAL**（`Microsoft.Data.Sqlite` + `SQLitePCLRaw.bundle_e_sqlite3`） | M3 | DuckDB（分析更强但更重）；LiteDB（纯 C# 但查询/AOT 弱）；JSONL（简单但查询/保留差）；自研二进制（版本与恢复成本高） | **A**（嵌入式事务/索引/保留/单文件最优平衡） | **不自研存储引擎**；WAL + 预编译语句 + 按天保留 + 分钟聚合 |
-| ORM | **PalORM**（可选） | O | 原生 ADO.NET 更快更简；Dapper.AOT/EF Core 各有取舍 | **C/B**（多一层，批写场景非必须） | 默认不用；0.3.0 做 AOT/性能 spike 后决定 |
+| 设置/导出序列化 | **System.Text.Json 源生成** | M0 | 二进制序列化方案更快更小；部分第三方 JSON 库维护不足 | **B**（JSON 场景足够，非热路径瓶颈） | 保持 JSON 源生成；历史内部格式需要时再考虑 MessagePack |
+| 历史存储 | **SQLite WAL**（`Microsoft.Data.Sqlite` + `SQLitePCLRaw.bundle_e_sqlite3`） | M3 | 专用分析库更重；纯托管库查询/AOT 较弱；JSONL 查询/保留差；自研二进制版本与恢复成本高 | **A**（嵌入式事务/索引/保留/单文件最优平衡） | **不自研存储引擎**；WAL + 预编译语句 + 按天保留 + 分钟聚合 |
+| ORM | **原生 ADO.NET（默认）** | M3 | 轻量 ORM 可选，但多一层依赖且批写场景非必须 | **A**（直接、AOT 友好） | 默认不用 ORM；0.3.0 按需评估 |
 | 并发/调度 | **`Channel<T>` + 不可变快照 + 专用采样线程 + `PeriodicTimer`/`TimeProvider`** | M0 | 自研 SPSC 无锁环可再省一点 | **A/B**（1 s 采样下足够） | 先 Channel；实测瓶颈才自研 SPSC ring |
 | 内存/缓冲 | **`ArrayPool<T>`、`Span<T>`、`FrozenDictionary`、`SearchValues`** | M0 | 无 | 支撑性能目标 | 继续用 BCL；避免 LINQ/闭包/字符串拼接热路径 |
-| 日志 | **自研轻量结构化日志（脱敏）** | M0 | Serilog/NLog 更丰富但依赖/分配更大 | **B** | 自研极简 sink；不写命令行/账户/URL 参数 |
+| 日志 | **自研轻量结构化日志（脱敏）** | M0 | 第三方日志库更丰富但依赖/分配更大 | **B** | 自研极简 sink；不写命令行/账户/URL 参数 |
 | 本地历史热层 | **内存环形数组（10 min，1 s）** | M3 | 无 | **A** | 自研 struct 数组 + 时间戳，零分配更新 |
 
 ### 1.4 安全、签名与分发
@@ -93,20 +93,20 @@
 |---|---|---:|---|---|
 | 签名 | **EV Authenticode** | M0 | OV 证书/临时签名；无签名不可信任 | 主程序、Helper、Launcher、安装器、卸载器全部签名 |
 | 更新 | **用户手动触发 + 官方 HTTPS + 签名清单** | M0 | 默认自动更新（隐私/合规风险）；默认联网代理 | 不默认联网；失败即拒；不启用第三方代理 |
-| 安装/分发 | **单个 `WinTask.exe`**；可选 NSIS 安装器/便携 ZIP | M0/O | WiX/MSIX | Helper/Launcher/Updater 用同一 exe 子模式 |
+| 安装/分发 | **单个 `WinTask.exe`**；可选 NSIS 安装器/便携 ZIP | M0/O | 其他安装器/打包格式 | Helper/Launcher/Updater 用同一 exe 子模式 |
 | 隐私 | **默认离线、零遥测** | M0 | 远程日志/崩溃上报 | 崩溃转储本地保存、预览后手动导出 |
-| 密码学 | **.NET / OS CNG** | M0 | BouncyCastle（纯 C# 更慢）；自研不安全 | 签名/更新验签用 OS 硬件加速 |
-| 内核驱动/传感器 | **PawnIO 官方驱动 + 签名模块（可选）** | O（v1.5+） | 自研 C/C++/Rust 只读驱动；厂商 SDK；Windows 标准 API | v1 不装；GPL/LGPL 合规；默认不捆绑 |
+| 密码学 | **.NET / OS CNG** | M0 | 第三方密码学库更慢且增加依赖；自研不安全 | 签名/更新验签用 OS 硬件加速 |
+| 内核驱动/传感器 | **可选签名内核驱动/传感器模块（v1.5+，单独评估）** | O（v1.5+） | 原生只读驱动；厂商 SDK；Windows 标准 API | v1 不装；默认不捆绑 |
 
 ### 1.5 开发、测试与质量
 
 | 层/用途 | 选型 | 必须? | 同类型替代 | 说明 |
 |---|---|---:|---|---|
-| 单元测试 | **TUnit**（Microsoft.Testing.Platform） | D | NUnit/MSTest | Domain/Engine/历史/规则/口径 |
+| 单元测试 | **TUnit**（Microsoft.Testing.Platform） | D | 其他测试框架 | Domain/Engine/历史/规则/口径 |
 | UI 测试 | **AwAUI.Headless** | D | 无等价跨端确定性测试 | `RunFrame()`、`BuildCount`、语义断言、黄金截图 |
-| 性能测试 | **BenchmarkDotNet + 自研窗口探针 + PerfView/`dotnet-counters`** | D | 自写 harness 不如 BenchmarkDotNet | 启动、快照、UI tick、滚动、内存、历史写入 |
+| 性能测试 | **自研性能探针 + 窗口探针 + 性能诊断工具** | D | 基准 harness 自研、可控且无额外依赖 | 启动、快照、UI tick、滚动、内存、历史写入 |
 | AOT 冒烟 | **`dotnet publish -p:PublishAot=true` + 干净 VM** | D | 无 | 发布前必跑，确认无 trim/反射缺失 |
-| CI | **GitHub Actions + 依赖审计 + SBOM + 锁定版本** | R | Azure Pipelines | 版本锁、许可、漏洞、AOT、性能回归 |
+| CI | **GitHub Actions + 依赖审计 + SBOM + 锁定版本** | R | 其他 CI 服务 | 版本锁、许可、漏洞、AOT、性能回归 |
 
 ---
 
@@ -154,7 +154,7 @@ WinTask.slnx
 │  ├─ WinTask.Engine.Tests/
 │  ├─ WinTask.Windows.IntegrationTests/
 │  ├─ WinTask.UI.HeadlessTests/  # AwAUI.Headless
-│  ├─ WinTask.Performance/       # BenchmarkDotNet + 窗口探针
+│  ├─ WinTask.Performance/       # 自研性能探针 + 窗口探针
 │  └─ WinTask.AotSmoke/          # publish AOT + 干净 VM
 ├─ Directory.Build.props
 ├─ Directory.Packages.props      # central versions + lock
@@ -225,14 +225,14 @@ public sealed class WinTaskApp : Application
 | 连接 | `GetExtendedTcpTable` / `GetExtendedUdpTable` | 2 s/按需 | 本用户标准；全量管理员 | IPv4/IPv6 TCP/UDP 列表；断开 IPv4 TCP 用 `SetTcpEntry` |
 | 进程生命周期 | ETW `Microsoft-Windows-Kernel-Process`（Start/Stop/ImageLoad） | 实时 | 管理员/NT_USER/SYSTEM | 短命进程、父子关系、启动时间线 |
 | 命令行/路径/用户/完整性 | `NtQueryInformationProcess(ProcessCommandLineInformation)`、`QueryFullProcessImageNameW`、`OpenProcessToken` + `GetTokenInformation` | 按需/首次 | 跨用户需管理员 | 按 `ProcessKey` 缓存 |
-| 签名/哈希 | `WinVerifyTrust` + CNG SHA-256 | 按需 | 标准用户 | 本地完成；VirusTotal 仅可选哈希 |
+| 签名/哈希 | `WinVerifyTrust` + CNG SHA-256 | 按需 | 标准用户 | 本地完成；外部哈希信誉查询仅可选（默认关闭） |
 | 句柄/文件锁 | `SystemExtendedHandleInformation` + `DuplicateHandle` + `NtQueryObject`；Restart Manager `RmGetList` | 按需 | 管理员（跨用户） | 辅助进程 + 超时 + 部分结果；转储路径不查会阻塞的句柄名 |
 | 模块/DLL | `EnumProcessModulesEx` / PEB 读取 | 按需 | 管理员（跨用户/跨位数） | 只读；不做卸载/注入 |
 | 线程/等待链 | 快照线程 + `OpenThreadWaitChainSession` / `GetThreadWaitChain`（WCT） | 按需 | 管理员 | 挂起/死锁分析 |
 | 服务/启动项 | SCM（`EnumServicesStatusExW` 等）；注册表 Run；Startup 文件夹；Task Scheduler COM（`ITaskService`）；Packaged 启动任务 | 按需/10 s | 标准/管理员按目标 | 计划任务用 `GeneratedComInterface` 源生成 COM |
 | 会话 | `WTSEnumerateSessionsExW` | 2 s/按需 | 标准用户 | 注销其他会话需管理员 |
 | 内存转储 | `PssCaptureSnapshot` + `MiniDumpWriteDump` | 按需 | 管理员（跨用户） | 先快照再写，进程只暂停拍摄瞬间 |
-| 硬件详情（标准 API） | CPUID/`GetLogicalProcessorInformationEx`/SMBIOS；PDH/D3DKMT GPU 温度；NVMe Health Log / ATA SMART 标准 IOCTL；IP Helper 适配器；电池 IOCTL | 按需/刷新 | 标准权限，设备/权限不支持则 `—` | 0.1.0 纳入 SMART/健康（可得时）；v1 不做 PawnIO/内核驱动、CPU/主板温度、内存时序、GPU 实测瓦数、厂商存储驱动查询 |
+| 硬件详情（标准 API） | CPUID/`GetLogicalProcessorInformationEx`/SMBIOS；PDH/D3DKMT GPU 温度；NVMe Health Log / ATA SMART 标准 IOCTL；IP Helper 适配器；电池 IOCTL | 按需/刷新 | 标准权限，设备/权限不支持则 `—` | 0.1.0 纳入 SMART/健康（可得时）；v1 不做内核驱动/内核传感器、CPU/主板温度、内存时序、GPU 实测瓦数、厂商存储驱动查询 |
 
 ### 3.2 采集管线
 
@@ -403,7 +403,7 @@ public interface IDiagnosisRule
 | 提权 | 同 exe `--elevated-helper <command>` 按次 UAC；校验调用者、命令白名单、`ProcessKey`、参数；执行完退出；无常驻、不监听网络、不装服务 |
 | 可选管理员运行 | 设置里用户主动“以管理员身份运行”；重启后以管理员实例；不默认 |
 | 可选服务 | v1.5 再考虑：只做持续历史/规则/告警，窄权限；动作类仍需提权；ACL/SID/完整性校验；可一键卸载 |
-| 驱动 | v1 不做；v2 可选 C/C++/Rust 只读驱动或 PawnIO 官方模块；不默认装；不承诺 C# 写内核驱动 |
+| 驱动 | v1 不做；v2 可选原生只读驱动或厂商签名内核模块；不默认装；不承诺 C# 写内核驱动 |
 | 进程操作 | `ProcessKey` 核验（`GetProcessTimes`）；关键进程/`dwm`/自身硬保护；冻结进程拒绝暂停/恢复；Realtime 需确认；结束前影响预览 |
 | 替换 TM | IFEO `Debugger` → `WinTask.exe --launcher --task-manager`；Launcher 设 `HIGH_PRIORITY_CLASS`、安全模式回退原生 `taskmgr.exe`、自检、冲突检测；不删除 `taskmgr.exe`；默认不替换；一键恢复；AV 误报说明与热键替代 |
 | 更新 | 用户确认/手动；只连官方 HTTPS；清单/安装包强制验签；失败即拒；不启用第三方代理 |
@@ -427,7 +427,7 @@ public interface IDiagnosisRule
 | 结束进程反馈 | ≤100 ms（真正终止异步确认） | 点击到反馈 |
 | UI tick（1 s 数据更新） | ≤4 ms | 界面线程时间 |
 | 空闲 CPU（1 s 采样） | ≤0.2% 单核 | 自监控 + 外部计时 |
-| 空闲工作集（无历史） | ≤80 MB（目标 60 MB） | `GetProcessMemoryInfo`/PerfView |
+| 空闲工作集（无历史） | ≤80 MB（目标 60 MB） | `GetProcessMemoryInfo` + 窗口探针 |
 | 单文件体积 | ≤40 MB（冲刺目标，可接受 50–60 MB） | 发布产物 |
 | 历史 30 天（0.3.0） | ≤1 GB（Top-20，5 s 帧） | SQLite 文件大小 |
 
@@ -436,8 +436,8 @@ public interface IDiagnosisRule
 ### 7.2 测量方法
 
 - 窗口探针 + `perf-ab` 式 A/B；固定窗口尺寸/DPI/刷新率/曲线模式；
-- `BenchmarkDotNet` 测快照、UI tick、历史写入；
-- `dotnet-counters`/PerfView 测 CPU/内存/GC/分配；
+- 自研性能探针测快照、UI tick、历史写入；
+- 窗口探针与性能诊断工具测 CPU/内存/GC/分配；
 - AOT 冒烟在干净 Win10 22H2 VM；
 - 发布可复现脚本和原始数据，避免营销数字。
 
@@ -451,7 +451,7 @@ public interface IDiagnosisRule
 | Headless UI | 组件交互、键盘、焦点、选择、排序、弹层、UIA 语义 | `AwAUI.Headless`；`RunFrame()`；`BuildCount` 断言 |
 | 视觉回归 | 浅/深/高对比/200% DPI/中文长文本/空状态 | Headless 截图 + 黄金图 |
 | Windows 集成 | 真实 NT/ETW/PDH/SCM/Task Scheduler/Restart Manager/WCT | VM（Win10 22H2 / Win10 LTSC 2021 / Win11 24H2/25H2 + 最新正式版，x64） |
-| 性能 | 启动、快照、UI tick、滚动、图表、内存、历史写入 | BenchmarkDotNet + 窗口探针 + PerfView |
+| 性能 | 启动、快照、UI tick、滚动、图表、内存、历史写入 | 自研性能探针 + 窗口探针 + 性能诊断工具 |
 | AOT | `dotnet publish -p:PublishAot=true`；干净机器启动；无反射缺失 | CI + VM 冒烟 |
 | 稳定性 | 72 h soak、句柄/内存增长、长时间历史写入、休眠/唤醒、RDP/软件渲染 | 自动化脚本 + 日志 |
 | 无障碍 | Narrator/NVDA、键盘全路径、高对比、文本缩放 | 手动 + UIA 自动化 |
@@ -484,7 +484,7 @@ public interface IDiagnosisRule
 
 - 0.1.0 不做：服务、启动项、连接、文件占用、历史、Why Slow、WCT、内核/硬件传感器（CPU/主板温度、内存时序、GPU 实测瓦数）、规则自动化、桌面/任务栏监控、MCP/CLI、远程/插件、14 语言；
 - v1 不做：杀毒、清理、超频、内存编辑/注入、默认服务/驱动、云账户、遥测、跨平台；
-- 可选专家包（v1.5+）：PawnIO/内核传感器、只读驱动、远程/Agent、企业功能。
+- 可选专家包（v1.5+）：内核传感器/内核驱动、只读驱动、远程/Agent、企业功能。
 
 ---
 
@@ -502,7 +502,7 @@ public interface IDiagnosisRule
 | 范围蔓延 | 高 | 中 | 非目标清单；P0 门禁；硬件/远程后置 |
 | .NET 11 是 STS 非 LTS | 中 | 中 | 规划 .NET 12 LTS 或明确升级节奏 |
 | Windows 10 22H2 不在 .NET 11 官方支持表 | 确定 | 中 | 实际最低目标 + 自测；LTSC 2021 验证官方支持；发布说明如实声明 |
-| C# 不能自研内核驱动（生产级） | 确定 | 低（v1 无驱动） | v1 不装驱动；v2 需要时用 C/C++/Rust 或 PawnIO 官方模块 |
+| C# 不能自研内核驱动（生产级） | 确定 | 低（v1 无驱动） | v1 不装驱动；v2 需要时用原生只读驱动或厂商签名内核模块 |
 
 ---
 
@@ -533,14 +533,14 @@ public interface IDiagnosisRule
 | 并发 | `Channel<T>` + 不可变快照 + 采样线程 + `TimeProvider` | M0 | UI 不阻塞、低延迟、可测 |
 | 序列化 | System.Text.Json 源生成 | M0 | AOT/trim；设置/导出/MCP |
 | 历史 | SQLite WAL + 手写 SQL | M3 | 0.3.0 历史最合适；不自研存储引擎 |
-| ORM | PalORM（可选） | O | 可用但非必须；默认原生 ADO.NET |
+| ORM | 原生 ADO.NET（默认） | M3 | 轻量 ORM 非必须；默认原生 ADO.NET |
 | 日志 | 自研轻量脱敏日志 | M0 | 排障、零遥测 |
 | 密码学 | OS CNG / .NET | M0 | 验签、更新；不自研密码学 |
 | 签名/更新 | EV Authenticode + 手动离线更新 | M0 | 信任与发布 |
 | 分发 | 单 `WinTask.exe`；NSIS 可选 | M0/O | 用户要求单文件；Helper 同 exe 子模式 |
 | 权限 | 默认标准 + 按次 UAC Helper | M0 | 默认安全；不装服务/驱动 |
-| 测试 | TUnit + AwAUI.Headless + BenchmarkDotNet | D | 逻辑/UI/性能/AOT 门禁 |
-| 内核驱动 | 不自研 C#；v2 可选 C/C++/Rust 或 PawnIO | O | v1 无驱动；C# 生产级内核驱动不可行 |
+| 测试 | TUnit + AwAUI.Headless + 自研性能探针 | D | 逻辑/UI/性能/AOT 门禁 |
+| 内核驱动 | 不自研 C#；v2 可选原生只读驱动或厂商签名内核模块 | O | v1 无驱动；C# 生产级内核驱动不可行 |
 | 许可 | MIT | M0 | 完全免费开源 |
 
 **文档完。**

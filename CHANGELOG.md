@@ -15,11 +15,12 @@
 - 协作规则：`AGENTS.md` §3.1 任务进行中的自动提交规则（用户 2026-12-20 授权；推送/发布仍需单独授权）。
 - 规划文档：架构设计 v2.4、任务清单 v1.4、技术方案 v1.2、AwAUI + .NET 11 技术方案 v1.2、UI/UX 规范 v1.1、右键菜单规范 v1.0、窗口适配与拖拽规范 v1.0、指标口径规格 v1.1、测试与性能验证计划 v1.1、安全与权限/IPC 设计 v1.1、实现就绪审计报告 v1.0、ADR 0001–0004。
 - 全功能高保真 HTML 原型（v6）：现代壳层、命令面板、六页签（后四为 0.2.0/0.3.0 规划预览）、性能概览/详情、服务/启动/连接/历史预览、设置 7 分类、响应式窗口、列宽/列换位/Sheet/侧栏拖拽、右键菜单矩阵、W-Pulse 品牌图标。
-- 品牌资产：`assets/branding/`（SVG 主稿、16–1024 PNG、多尺寸 ICO、托盘单色资源、预览与生成脚本）。
+- 品牌资产：`assets/branding/`（SVG 主稿、构建必需 PNG/ICO/托盘资源与生成脚本；其余尺寸与预览图由 `.gitignore` 排除，按需本地生成）。
 - 仓库基础文件：README、MIT LICENSE、CONTRIBUTING、SECURITY、docs 索引、issue/PR 模板、`.editorconfig`、`.gitattributes`、`AGENTS.md`。
 
 ### Changed
 
+- 仓库内容治理（2026-12-22）：将 `docs/wintask-ultimate-analysis.md` 纳入版本管理并重写为脱敏产品分析（对齐 C# 15 / .NET 11 NativeAOT + AwAUI 架构与 0.1.0 范围）；清理文档、界面文案与原型演示数据中的第三方项目名称、外部来源与本机路径；非必要品牌生成 PNG（图标尺寸阶梯、托盘尺寸阶梯、预览图）改为忽略并由 `.gitignore` 排除；保留 README 截图与 26 张黄金截图基线、交付必需图标与中文 README 群二维码。
 - 依赖升级（2026-12-21）：AwAUI 家族 `0.3.0-preview.1` → **0.3.0-preview.2**（ADR-0007；新增首帧前宿主配置、软件渲染 clip-path 遮罩跨帧复用、`OnDoubleClick`/IME 组合/剪贴板/选区事件等；不改变 Windows 托盘 `TrayIcon`、虚拟化与 GC 能力）；复验 88/88 测试、格式通过、AOT 16.93 MiB、平滑滚动 P95 11.58–12.86 ms、跳转 55.34–57.71 ms、黄金截图 23 张与升级前 SHA-256 全部一致；风险：预览版 API 仍可能调整，升级须重跑验证。
 - 依赖升级（2026-12-20）：AwAUI 家族升级并锁定到最新预览版 **0.3.0-preview.1**（ADR-0005；风险：预览 API 仍可能变动，升级须重跑构建/测试/AOT/性能复验）；`WinTask.Desktop` 改用 `AwAUI.Desktop.App` + `AwAUI.Shadcn` 入口组合，启动迁移到零配置 `AwAppBuilder` + `UseShadcnTheme()` + `Application.CreateMainView()/ConfigureMainWindow()`。
 - 测试栈迁移（2026-12-20）：三个测试项目从 xUnit + Microsoft.NET.Test.Sdk 迁移到 **TUnit 1.95.9** + Microsoft.Testing.Platform（ADR-0006）；移除 `xunit`、`xunit.runner.visualstudio`、`Microsoft.NET.Test.Sdk`，测试改用 `[Test]` 与 `await Assert.That(...)` 流式断言，保持全部 15 个用例与同等断言判据；`global.json` 启用 `test.runner = Microsoft.Testing.Platform`，CI 使用 `dotnet test --solution WinTask.slnx`。
@@ -28,7 +29,7 @@
 ### Notes
 
 - 0.1.0 处于发布候选（2026-12-22）：按 ADR-0014 用户决定跳过空闲工作集门禁（实测约 95.6–95.9 MB）与 72 h soak、不做 VM 测试；其余本地验证与发布交付已完成，正式对外发布待 EV 证书签名与生产更新 URL/公钥注入。
-- 本地调研文档 `docs/wintask-ultimate-analysis.md` 不进入 Git 仓库。
+- 产品与工程分析文档 `docs/wintask-ultimate-analysis.md` 已纳入版本管理（v2.0 已去除第三方项目与外部来源描述）。
 - 原型/CDP 断言是设计验证，不替代 AwAUI.Headless/产品测试。
 - 历史 Phase 0 缺口记录：Desktop 工作集 98.7 MB、远距跳转滚动 P95 28.57 ms、GPU 渲染路径/冷启动未测；后续由 0.1.0 各轮实现与验证记录替代，详见 `docs/wintask-0.1.0-verification.md`。
 

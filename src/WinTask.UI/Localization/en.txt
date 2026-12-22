@@ -270,7 +270,7 @@ Windows NPU 性能计数器（能力探测） || Windows NPU performance counter
 完成 || Done
 实时 || Live
 实时采样 · {ui.IntervalSeconds} 秒 || Live sampling · {0} s
-实测 GPU 功耗需要 NVML/ADLX 等厂商 SDK，不在依赖白名单内；WinTask 不伪造瓦数。GPU 温度/频率标准 API 不可得时显示 —。 || Measured GPU power requires vendor SDKs such as NVML/ADLX, which are not on the dependency whitelist; WinTask does not fabricate wattage. GPU temperature/clock shows — when unavailable through standard APIs.
+实测 GPU 功耗需要 GPU 厂商私有 SDK，不在依赖白名单内；WinTask 不伪造瓦数。GPU 温度/频率标准 API 不可得时显示 —。 || Measured GPU power requires GPU vendor SDKs, which are not on the dependency whitelist; WinTask does not fabricate wattage. GPU temperature/clock shows — when unavailable through standard APIs.
 家族 / 型号 / 步进 || Family / Model / Stepping
 容量 || Capacity
 容量 / 可用 || Capacity / Free
