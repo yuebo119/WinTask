@@ -84,6 +84,12 @@ jobs:
           if (-not (Test-Path "docs/release-notes-$version.md")) {
             throw "缺少 docs/release-notes-$version.md"
           }
+          foreach ($readme in @('README.md', 'README.en.md')) {
+            $text = Get-Content -Raw -Encoding UTF8 $readme
+            if ($text -notmatch ('alt="WinTask ' + [regex]::Escape($version) + '"')) {
+              throw "$readme 顶部 WinTask 徽章 alt 版本与发布版本不一致：$version"
+            }
+          }
           $head = (git rev-parse HEAD).Trim()
           git fetch origin main --no-tags
           git merge-base --is-ancestor $head origin/main

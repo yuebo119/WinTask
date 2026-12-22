@@ -200,6 +200,7 @@
 
 - 每个发布候选归档：构建号、Git commit、依赖清单/SBOM、签名摘要（EV + 清单 ECDSA）、性能原始数据、黄金截图、soak 报告、VM 冒烟记录、安全验证记录。
 - 发布前 checklist：G-01～G-08 全通过；0.1.0 全部 P0 验收通过；P1 未通过需记录原因和计划；1.0.0 必须用户人工确认。
+- 发布前同步 README（中英文）顶部徽章版本号：shields.io `release-<version>` 与 WinTask 徽章 `alt="WinTask <version>"` 必须与发布版本一致（`release.yml` 会校验 WinTask 徽章 alt，不一致则拒绝发布）。
 - 版本规则：0.1.0 首发；0.2.0/0.3.0/0.4.0 逐项叠加；`0.x.y` 只修缺陷/安全/小体验；1.0.0 需人工确认。
 - 验收场景库（SC-01～SC-12）见 `docs/wintask-task-list.md`，每个版本回归。
 

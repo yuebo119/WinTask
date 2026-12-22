@@ -4,17 +4,17 @@
   <p><strong>A faster, clearer, more honest Windows Task Manager.</strong></p>
   <p>See what is running, find out why your PC feels slow, and deal with it — in one small, responsive app.</p>
   <p>
+    <a href="https://github.com/yuebo119/WinTask"><img src="assets/branding/wintask-badge.svg" alt="WinTask 0.2.0" /></a>
     <a href="https://github.com/yuebo119/WinTask/actions/workflows/ci.yml"><img src="https://github.com/yuebo119/WinTask/actions/workflows/ci.yml/badge.svg?branch=main&style=flat-square" alt="CI" /></a>
     <a href="https://awaui.com"><img src="assets/branding/awaui-badge.svg" alt="AwAUI 0.3.6" /></a>
-    <img src="https://img.shields.io/badge/release-0.2.0-2563EB?style=flat-square&logo=github&logoColor=white" alt="0.2.0" />
-    <img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D4?style=flat-square" alt="Windows 10 | 11" />
-    <img src="https://img.shields.io/badge/license-MIT-22C55E?style=flat-square&logo=opensourceinitiative&logoColor=white" alt="MIT" />
+    <a href="https://github.com/yuebo119/WinTask/releases"><img src="https://img.shields.io/badge/release-0.2.0-2563EB?style=flat-square&logo=github&logoColor=white" alt="0.2.0" /></a>
+    <a href="#download-and-run"><img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D4?style=flat-square" alt="Windows 10 | 11" /></a>
   </p>
   <p>
-    <img src="https://img.shields.io/badge/.NET-11-512BD4?style=flat-square&logo=dotnet&logoColor=white" alt=".NET 11" />
-    <img src="https://img.shields.io/badge/C%23-15-239120?style=flat-square" alt="C# 15" />
-    <img src="https://img.shields.io/badge/NativeAOT-single%20file-334155?style=flat-square" alt="NativeAOT single file" />
-    <img src="https://img.shields.io/badge/zero-telemetry-0F766E?style=flat-square" alt="Zero telemetry" />
+    <a href="https://dotnet.microsoft.com/download/dotnet/11.0"><img src="https://img.shields.io/badge/.NET-11-512BD4?style=flat-square&logo=dotnet&logoColor=white" alt=".NET 11" /></a>
+    <a href="https://learn.microsoft.com/dotnet/csharp/whats-new/csharp-15"><img src="https://img.shields.io/badge/C%23-15-239120?style=flat-square" alt="C# 15" /></a>
+    <a href="https://learn.microsoft.com/dotnet/core/deploying/native-aot/"><img src="https://img.shields.io/badge/NativeAOT-single%20file-334155?style=flat-square" alt="NativeAOT single file" /></a>
+    <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-22C55E?style=flat-square&logo=opensourceinitiative&logoColor=white" alt="MIT" /></a>
   </p>
   <p><a href="README.md">简体中文</a> · <strong>English</strong></p>
 </div>
