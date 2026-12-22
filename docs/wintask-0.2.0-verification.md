@@ -4,7 +4,7 @@
 |---|---|
 | 日期 | 2026-12-22 |
 | 环境 | Windows 10 22H2 x64（19045）；.NET SDK 11.0.101；运行时 11.0.1；32 逻辑处理器；AwAUI **0.3.6**（ADR-0022）；TUnit 1.95.9（ADR-0006）；标准权限会话 |
-| 结论 | **0.2.0 功能与收尾改进已全部实现并通过本地自动化验证**；AwAUI 升级到 0.3.6；服务/启动/连接/文件占用/完整进程表/窗口操作/高级进程操作/详情 Sheet/监控阈值/任务管理器式内存与分组折叠/0.5 s 采样/字母键定位/Win11 风格右键菜单，以及三轮收尾改进（管理员重启修复、管理页 type-ahead 与真实应用图标、性能侧栏加宽/整卡拖动排序/GPU 型号/图表优化、电池页重设计、右键菜单精简与自动翻转、所有列表选中行统一样式；视觉重设计：高级暗色与分层灰底、去边框、整数像素字体与 ClearType、加大图标、统一细滚动条、排序热力列整列渐变；交互细节：更利落的资源卡拖动与紧凑卡片、固定文字侧栏宽度、统一更小圆角与克制窗口外圆角、标题栏命令图标与提示、标签/表头提示与悬停高亮、全部性能图表竖线悬停值、列宽拖动竖线、标题栏单击/双击防误触）均已完成。Release 发布、EV 签名与完整 72 h soak 需单独授权/长时执行，未在本会话执行。 |
+| 结论 | **0.2.0 功能与收尾改进已全部实现并通过本地自动化验证**；AwAUI 升级到 0.3.6；服务/启动/连接/文件占用/完整进程表/窗口操作/高级进程操作/详情 Sheet/监控阈值/任务管理器式内存与分组折叠/0.5 s 采样/字母键定位/Win11 风格右键菜单，以及三轮收尾改进（管理员重启修复、管理页 type-ahead 与真实应用图标、性能侧栏加宽/整卡拖动排序/GPU 型号/图表优化、电池页重设计、右键菜单精简与自动翻转、所有列表选中行统一样式；视觉重设计：高级暗色与分层灰底、去边框、整数像素字体与 ClearType、加大图标、统一细滚动条、排序热力列整列渐变；交互细节：更利落的资源卡拖动与紧凑卡片、固定文字侧栏宽度、统一更小圆角与克制窗口外圆角、标题栏命令图标与提示、标签/表头提示与悬停高亮、全部性能图表竖线悬停值、列宽拖动竖线、标题栏单击/双击防误触；配色校准：参考 Argus 中性灰白与暖色热图，去除浅色背景/行线的蓝调并柔化蓝色选中与主色）均已完成。Release 发布、EV 签名与完整 72 h soak 需单独授权/长时执行，未在本会话执行。 |
 
 ---
 
@@ -21,7 +21,7 @@
 | `WinTask.exe --file-handle-scan <temp file>` | 退出码 0（辅助子模式可运行） | 通过 |
 | GoldenShots `--check docs/screenshots` | **42/42 逐像素一致**（0 容差；含服务右键菜单自动翻转、按内存排序渐变与内存图表悬停截图） | 通过 |
 | GoldenShots `--check-english` | 通过（新增覆盖服务/启动/连接右键菜单与选中状态汇总） | 通过 |
-| `WinTask.Performance`（1000 行，30 次） | 排序 P95 **1.19 ms**（≤100）；平滑滚动 P95 **2.22 ms**；远距跳转 P95 **10.87 ms**（≤16.7）；实例化 24/25 行；末行可达 | 通过 |
+| `WinTask.Performance`（1000 行，30 次） | 排序 P95 **1.20 ms**（≤100）；平滑滚动 P95 **2.22 ms**；远距跳转 P95 **11.07 ms**（≤16.7）；实例化 24/25 行；末行可达 | 通过 |
 | `scripts/soak.ps1` 短时冒烟 | 6.4 s 完成；启动预热期工作集 71.6→139.7 MB、私有 79.5→128.4 MB、句柄 508→929（启动阶段增长，不构成泄漏结论） | 冒烟通过；完整 72 h 未执行 |
 
 ## 2. 功能验证
@@ -75,7 +75,14 @@
 - **标题栏单击/双击防误触**：移除按下即 `BeginDragMove()` 与 450 ms 私有计时；新增纯逻辑 `TitleBarClickLogic`（4 px 拖动阈值 + 系统 `PlatformSettings.DoubleClickTime/DoubleClickDistance` 时间/距离双判据），指针移动超过阈值才进入窗口拖动，未拖动时在指针抬起后才计为点击；命中双击才 `ToggleMaximize()` 并清零，避免 Modal move loop 中的第二次点击被系统 caption 当双击而误最大化；Engine 新增阈值/时间/距离边界测试。
 - **验证与文档**：测试 137→143（Engine 49→51、Headless 40→44），黄金截图 41→42（新增内存图表悬停）；`--check` 42/42、`--check-english`、格式、漏洞审计、AOT 20,580,864 字节与性能探针通过；同步 `docs/screenshots/README.md`、UI/UX v1.9、布局 §2.4/§3.1、指标 §1.4、任务清单 v3.7（0.2-061）、CHANGELOG 与本文档。
 
-### 2.6 未验证/受限项
+### 2.6 中性配色校准（参考 Argus 截图配色）
+
+- **行分隔线去色**：浅色 `--wt-line` 由 `rgba(15,23,42,0.055)` 改为 `rgba(0,0,0,0.055)`，进程表自绘 `BorderSubtle` 由蓝灰 `rgba(15,23,42,14)` 改为中性 `rgba(0,0,0,14)`；行/键值行/统计行分隔线不再带蓝调。
+- **背景去蓝提亮**：参考 Argus 截图的 `#F9F9F9` 主背景、`#F3F3F3` 次级面板与 `#E6E6E6`/`#EAEAEA` 中性分隔线，浅色 token 调整为 `bg #f4f4f5`、`chrome #f0f0f1`、`muted #eeeeef`、`card #fafafa`、`surface #f3f3f4`、`elevated #ffffff`、文字 `#1b1c22/#3b3c42/#6a6b72`、边框 `#dcdcde/#e7e7e9`；同步进程表自绘 palette，去除背景、表头、悬停、分组底色的偏蓝。
+- **蓝色更淡**：选中 `--wt-sel` 由 `#e3edff` 改为 `#edf2fb`（进程表 `Selected` 同步），主色 `--wt-primary` 由 `#2563eb` 改为更柔和的 `#3b82f6`（悬停 `#2563eb`、柔和底 `rgba(59,130,246,0.10)`）；列宽手柄悬停蓝由 0.35 降至 0.26，阴影改中性黑 alpha；热图暖琥珀与 Argus 暖色热图一致保留。
+- **验证**：143/143 测试、42/42 黄金截图 `--check`（浅色全部重建）、`--check-english`、格式检查、性能探针（排序 P95 1.20 ms / 平滑 2.22 ms / 跳转 11.07 ms）与 NativeAOT 20,580,864 字节发布通过；实际启动新 AOT 窗口确认浅色界面。
+
+### 2.7 未验证/受限项
 
 - **完整 72 h soak**：已提供 `scripts/soak.ps1` 并完成 6.4 s 冒烟；72 h 全量需在发布候选机长时运行。
 - **VM 矩阵 / 实机 200% DPI / 真实 IME 组合 / Narrator 实读**：沿用 ADR-0014，不做 VM 矩阵；既有 0.1.0 本机冒烟结论保留。
@@ -93,4 +100,4 @@
 
 - 版本号：`0.2.0`（`AppRuntime.Version`、CLI `--version`、发布/SBOM 脚本默认值、第三方声明标题）；Release 发布与推送未执行。
 - 依赖：AwAUI 0.3.3 → 0.3.6；无新增运行时包；SBOM 34 组件。
-- 文档同步：`wintask-task-list.md`、`wintask-metrics-spec.md`、`wintask-ui-ux-spec.md`、`wintask-context-menu-spec.md`、`wintask-layout-and-drag-spec.md`、`wintask-test-performance-plan.md`、`CHANGELOG.md`、`README.md`/`README.en.md`、`docs/screenshots/README.md`、ADR-0022/0023；收尾任务 0.2-052–0.2-061。
+- 文档同步：`wintask-task-list.md`、`wintask-metrics-spec.md`、`wintask-ui-ux-spec.md`、`wintask-context-menu-spec.md`、`wintask-layout-and-drag-spec.md`、`wintask-test-performance-plan.md`、`CHANGELOG.md`、`README.md`/`README.en.md`、`docs/screenshots/README.md`、ADR-0022/0023；收尾任务 0.2-052–0.2-062。

@@ -5,36 +5,36 @@ public static class ShellStyles
 {
     public const string Css = """
         .wt-app {
-            --wt-bg: #eef0f4;
-            --wt-chrome: #e7eaf0;
-            --wt-muted: #e8ebf0;
-            --wt-card: #fbfcfd;
-            --wt-surface: #f3f5f8;
+            --wt-bg: #f4f4f5;
+            --wt-chrome: #f0f0f1;
+            --wt-muted: #eeeeef;
+            --wt-card: #fafafa;
+            --wt-surface: #f3f3f4;
             --wt-elevated: #ffffff;
             --wt-control: #ffffff;
-            --wt-fg: #15171c;
-            --wt-fg2: #353a44;
-            --wt-muted-fg: #666d7c;
-            --wt-muted-2: #969dab;
-            --wt-border: #d8dbe2;
-            --wt-border-subtle: #e4e7ed;
-            --wt-border-strong: #c4c9d2;
-            --wt-line: rgba(15, 23, 42, 0.055);
-            --wt-card-fg: #15171c;
-            --wt-primary: #2563eb;
-            --wt-primary-hover: #1d4ed8;
+            --wt-fg: #1b1c22;
+            --wt-fg2: #3b3c42;
+            --wt-muted-fg: #6a6b72;
+            --wt-muted-2: #9a9aa1;
+            --wt-border: #dcdcde;
+            --wt-border-subtle: #e7e7e9;
+            --wt-border-strong: #c9c9cc;
+            --wt-line: rgba(0, 0, 0, 0.055);
+            --wt-card-fg: #1b1c22;
+            --wt-primary: #3b82f6;
+            --wt-primary-hover: #2563eb;
             --wt-primary-fg: #ffffff;
-            --wt-primary-soft: rgba(37, 99, 235, 0.09);
+            --wt-primary-soft: rgba(59, 130, 246, 0.1);
             --wt-destructive: #dc2626;
-            --wt-accent: #eef0f4;
+            --wt-accent: #f4f4f5;
             --wt-input: #ffffff;
-            --wt-secondary: #f1f3f6;
-            --wt-ring: #2563eb;
-            --wt-hover: #e9ecf1;
-            --wt-sel: #e3edff;
-            --wt-head-hover: rgba(15, 23, 42, 0.055);
-            --wt-group-bg: rgba(15, 23, 42, 0.028);
-            --wt-success: #15803d;
+            --wt-secondary: #f1f1f2;
+            --wt-ring: #3b82f6;
+            --wt-hover: #ededee;
+            --wt-sel: #edf2fb;
+            --wt-head-hover: rgba(0, 0, 0, 0.045);
+            --wt-group-bg: rgba(0, 0, 0, 0.028);
+            --wt-success: #16a34a;
             --wt-success-soft: rgba(22, 163, 74, 0.1);
             --wt-success-border: rgba(22, 163, 74, 0.22);
             --wt-warning: #b45309;
@@ -44,19 +44,19 @@ public static class ShellStyles
             --wt-danger-soft: rgba(220, 38, 38, 0.09);
             --wt-danger-border: rgba(220, 38, 38, 0.22);
             --wt-heat-low-bg: rgba(250, 204, 21, 0.14);
-            --wt-heat-low-fg: #353a44;
+            --wt-heat-low-fg: #3b3c42;
             --wt-heat-mid-bg: rgba(250, 204, 21, 0.24);
-            --wt-heat-mid-fg: #353a44;
+            --wt-heat-mid-fg: #3b3c42;
             --wt-heat-high-bg: rgba(249, 115, 22, 0.2);
-            --wt-heat-high-fg: #353a44;
+            --wt-heat-high-fg: #3b3c42;
             --wt-heat-critical-bg: rgba(239, 68, 68, 0.22);
-            --wt-heat-critical-fg: #353a44;
-            --wt-scroll-thumb: rgba(23, 28, 38, 0.24);
-            --wt-scroll-thumb-hover: rgba(23, 28, 38, 0.4);
+            --wt-heat-critical-fg: #3b3c42;
+            --wt-scroll-thumb: rgba(0, 0, 0, 0.22);
+            --wt-scroll-thumb-hover: rgba(0, 0, 0, 0.36);
             --wt-scroll-track: transparent;
-            --wt-shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04), 0 10px 28px -22px rgba(15, 23, 42, 0.26);
-            --wt-shadow-pop: 0 20px 50px -16px rgba(15, 23, 42, 0.28), 0 4px 12px rgba(15, 23, 42, 0.08);
-            --wt-shadow-tip: 0 4px 14px rgba(15, 23, 42, 0.16), 0 1px 3px rgba(15, 23, 42, 0.08);
+            --wt-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.04), 0 10px 28px -22px rgba(0, 0, 0, 0.22);
+            --wt-shadow-pop: 0 20px 50px -16px rgba(0, 0, 0, 0.24), 0 4px 12px rgba(0, 0, 0, 0.08);
+            --wt-shadow-tip: 0 4px 14px rgba(0, 0, 0, 0.14), 0 1px 3px rgba(0, 0, 0, 0.07);
             position: relative;
             display: flex;
             flex-direction: column;
@@ -350,7 +350,7 @@ public static class ShellStyles
         .wt-seg { display: inline-flex; align-items: center; gap: 2px; padding: 2px; border-radius: 6px; border: 1px solid transparent; background: var(--wt-muted); flex: none; }
         .wt-seg-btn { height: 25px; padding: 0 9px; border-radius: 4px; display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--wt-muted-fg); cursor: pointer; white-space: nowrap; }
         .wt-seg-btn:hover { color: var(--wt-fg); }
-        .wt-seg-btn.active { background: var(--wt-control); color: var(--wt-fg); font-weight: 550; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.12); }
+        .wt-seg-btn.active { background: var(--wt-control); color: var(--wt-fg); font-weight: 550; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1); }
         .wt-seg.small .wt-seg-btn { height: 23px; padding: 0 8px; font-size: 12px; }
         .wt-search {
             display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 7px 0 9px;
@@ -403,7 +403,7 @@ public static class ShellStyles
             position: absolute; top: 0; right: -4px; width: 9px; height: 100%;
             cursor: col-resize; z-index: 4; background: transparent;
         }
-        .wt-col-resizer:hover, .wt-col-resizer:focus-visible { background: rgba(37, 99, 235, 0.35); outline: none; }
+        .wt-col-resizer:hover, .wt-col-resizer:focus-visible { background: rgba(59, 130, 246, 0.26); outline: none; }
         .wt-col-resize-guide {
             position: absolute; top: 0; bottom: 0; width: 1px; display: none;
             background: var(--wt-primary); z-index: 80; pointer-events: none;
@@ -533,7 +533,7 @@ public static class ShellStyles
         }
         .wt-res-item:hover { background: var(--wt-hover); }
         .wt-res-item.dragging { opacity: 0.45; }
-        .wt-res-item.active { background: var(--wt-sel); border-color: transparent; box-shadow: inset 2.5px 0 0 var(--wt-primary), 0 1px 2px rgba(15, 23, 42, 0.06); }
+        .wt-res-item.active { background: var(--wt-sel); border-color: transparent; box-shadow: inset 2.5px 0 0 var(--wt-primary), 0 1px 2px rgba(0, 0, 0, 0.05); }
         .wt-app[data-wt-contrast="high"] .wt-res-item.active { outline: 2px solid var(--wt-primary); outline-offset: -2px; }
         .res-cpu { --res-color: #3b82f6; --res-soft: rgba(59, 130, 246, 0.12); }
         .res-mem { --res-color: #8b5cf6; --res-soft: rgba(139, 92, 246, 0.12); }
@@ -736,7 +736,7 @@ public static class ShellStyles
         .wt-choice-row { display: inline-flex; align-items: center; gap: 2px; padding: 2px; border-radius: 6px; border: 1px solid transparent; background: var(--wt-muted); flex: none; }
         .wt-choice { height: 25px; padding: 0 9px; border-radius: 4px; font-size: 12px; color: var(--wt-muted-fg); cursor: pointer; display: inline-flex; align-items: center; white-space: nowrap; }
         .wt-choice:hover { color: var(--wt-fg); }
-        .wt-choice.active { background: var(--wt-control); color: var(--wt-fg); font-weight: 550; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.12); }
+        .wt-choice.active { background: var(--wt-control); color: var(--wt-fg); font-weight: 550; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1); }
         .wt-shortcut-table { width: 100%; border-collapse: collapse; font-size: 12px; }
         .wt-shortcut-table td { padding: 4px 0; border-bottom: 1px solid var(--wt-line); }
         .wt-shortcut-table td:last-child { text-align: right; color: var(--wt-muted-fg); font-family: "Cascadia Mono", Consolas, monospace; font-size: 11px; }
@@ -753,7 +753,7 @@ public static class ShellStyles
             border: none; border-radius: 10px;
             background: linear-gradient(135deg, var(--wt-primary-soft), transparent 58%), var(--wt-surface);
         }
-        .wt-about-hero-icon { border-radius: 10px; flex: none; box-shadow: 0 4px 14px rgba(37, 99, 235, 0.16); }
+        .wt-about-hero-icon { border-radius: 10px; flex: none; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.1); }
         .wt-about-hero-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
         .wt-about-title-row { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
         .wt-about-name { font-size: 22px; font-weight: 700; letter-spacing: -0.025em; line-height: 1.15; }
@@ -874,7 +874,7 @@ public static class ShellStyles
         .wt-col-ghost {
             position: absolute; z-index: 50; pointer-events: none; padding: 4px 9px; border-radius: 4px;
             background: var(--wt-primary); color: #ffffff; font-size: 12px; font-weight: 600;
-            box-shadow: 0 6px 18px rgba(15, 23, 42, 0.22); white-space: nowrap;
+            box-shadow: 0 6px 18px rgba(0, 0, 0, 0.2); white-space: nowrap;
         }
         .wt-col-insert { position: absolute; top: 0; width: 2px; height: 36px; background: var(--wt-primary); z-index: 60; pointer-events: none; }
         .wt-window-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--wt-line); }
