@@ -46,7 +46,7 @@
 
 ### 0.4 发布交付（G-07，2026-12-22）
 
-- 产物（含关于页/法律文档与统一托盘图标后重建）：`artifacts/release/` 下 `WinTask-0.1.0-setup.exe`（**5,933,498 字节**，NSIS 3.11 实编，FileVersion 0.1.0.0，含新图标）、`wintask-0.1.0-win-x64-portable.zip`（7,692,116 字节）、`wintask-0.1.0-sbom.cdx.json`（49,615 字节，36 组件）、`THIRD-PARTY-NOTICES.md`、`RELEASE-NOTES-0.1.0.md`、`SHA256SUMS.txt`（5 文件，`sha256sum -c` 全部 OK）。
+- 产物（发布候选最新重建，含精简后的 README/CHANGELOG、关于页/法律文档与统一托盘图标）：`artifacts/release/` 下 `WinTask-0.1.0-setup.exe`（**5,932,533 字节**，NSIS 3.11 实编，FileVersion 0.1.0.0，含新图标）、`wintask-0.1.0-win-x64-portable.zip`（7,691,346 字节）、`wintask-0.1.0-sbom.cdx.json`（49,615 字节，36 组件）、`THIRD-PARTY-NOTICES.md`、`RELEASE-NOTES-0.1.0.md`、`SHA256SUMS.txt`（5 文件，`sha256sum -c` 全部 OK）；包内 README/CHANGELOG/LICENSE/RELEASE-NOTES 与仓库当前文件逐字节一致，`WinTask.exe`（17,852,416 字节）与 `setup.exe` 均未签名（待 EV 证书）。
 - 本机 NSIS 冒烟：静默安装 exit 0；安装目录文件（`WinTask.exe`/`README.md`/`LICENSE`/`RELEASE-NOTES.md`/`THIRD-PARTY-NOTICES.md`/`Uninstall.exe`）、64 位卸载注册表项（`DisplayVersion=0.1.0`）、全用户开始菜单快捷方式、`HKLM\Software\WinTask` 均存在；安装后的 `WinTask.exe` 以 `--software --probe-output` 运行成功（`mainToReadyMs=39.41`、`uiTickP95Ms=3.05`、`workingSetMb=101.2`、`backend=Software`）且哈希与发布文件一致；静默卸载后安装目录、卸载项、`HKLM\Software\WinTask` 与快捷方式全部清除（扁平化图标重建后复跑通过）。
 - 签名流程：`scripts/release.ps1 -SigningCertThumbprint` 用临时受信自签证书验证 `WinTask.exe` 与 `setup.exe` 的 `Get-AuthenticodeSignature` 均为 `Valid`（测试后清理证书）；**正式发布仍需用户提供 EV 证书**，当前产物未签名。
 - 更新通道：`UpdateChannelConfig` 默认空配置（无网络请求）；`-p:WinTaskUpdateChannelConfig=<json>` 嵌入验证通过；`scripts/update-channel.ps1` 生成 ECDSA P-256 密钥、配置与签名清单并自校验通过；官方清单 URL 与生产公钥待发布时注入。
