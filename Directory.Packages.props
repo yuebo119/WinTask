@@ -1,7 +1,7 @@
 <Project>
   <PropertyGroup>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
-    <AwAuiVersion>0.3.3</AwAuiVersion>
+    <AwAuiVersion>0.3.5</AwAuiVersion>
   </PropertyGroup>
 
   <ItemGroup>
@@ -15,6 +15,6 @@
     <PackageVersion Include="AwAUI.Headless" Version="$(AwAuiVersion)" />
 
     <!-- Test stack: TUnit on Microsoft.Testing.Platform -->
-    <PackageVersion Include="TUnit" Version="1.95.9" />
+    <PackageVersion Include="TUnit" Version="1.95.10" />
   </ItemGroup>
 </Project>
