@@ -6,7 +6,7 @@
   <p>
     <a href="https://github.com/yuebo119/WinTask/actions/workflows/ci.yml"><img src="https://github.com/yuebo119/WinTask/actions/workflows/ci.yml/badge.svg?branch=main&style=flat-square" alt="CI" /></a>
     <a href="https://awaui.com"><img src="assets/branding/awaui-badge.svg" alt="AwAUI 0.3.6" /></a>
-    <img src="https://img.shields.io/badge/release-0.1.0-2563EB?style=flat-square&logo=github&logoColor=white" alt="0.1.0" />
+    <img src="https://img.shields.io/badge/release-0.2.0-2563EB?style=flat-square&logo=github&logoColor=white" alt="0.2.0" />
     <img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D4?style=flat-square" alt="Windows 10 | 11" />
     <img src="https://img.shields.io/badge/license-MIT-22C55E?style=flat-square&logo=opensourceinitiative&logoColor=white" alt="MIT" />
   </p>
@@ -21,7 +21,7 @@
 
 WinTask 是一个用 C# 写的 Windows 任务管理器替代品。它只有一个 `WinTask.exe`，大约 20 MB，不用安装、不需要管理员权限，默认不联网，也不采集任何使用数据。
 
-> **当前状态：0.2.0 已实现并通过本地发布前验证（仓库开发版，发布说明已准备，等待授权发布）；最新 GitHub Release 仍为 0.1.0。** 服务、启动项、连接、文件占用、完整列管理、窗口操作与高级进程操作已在主分支完成；0.2.0 与 0.1.0 均未做 EV 代码签名，Windows 可能提示未知发布者；关于页支持手动检查 GitHub Releases 并校验更新。
+> **当前版本：0.2.0（2026-12-23 正式发布，未做 EV 代码签名，ADR-0024）。** 服务、启动项、连接、文件占用、完整列管理、窗口操作与高级进程操作均已包含；0.2.0 与 0.1.0 均未做 EV 代码签名，Windows 可能提示未知发布者；关于页支持手动检查 GitHub Releases 并校验更新。
 
 ## 界面
 
@@ -99,7 +99,7 @@ dotnet publish src/WinTask.Desktop -c Release -r win-x64 -p:PublishAot=true -o a
 
 WinTask 不靠“感觉”判断快不快、准不准。每次发布前会运行 144 项自动化测试、42 张逐像素比对的界面截图，并检查 NativeAOT 单文件构建、依赖漏洞和隐藏密钥。
 
-实际用起来也很轻：单文件约 20 MB，冷启动约 0.12 秒（0.1.0 实测），热启动约 0.10 秒（0.2.0 实测），打开上千行进程表排序也只要约 1 毫秒。关于页的“检查更新”仅在你手动点击时访问 GitHub Releases，先比对版本，再下载 `WinTask.exe` 并核对 `SHA256SUMS.txt` 与代码签名（如有）；未签名构建需要确认后才会安装，失败保留当前版本。0.2.0 已完成 144 项自动化测试、42 张黄金截图与 6.4 秒 soak 冒烟；完整 72 小时稳定性测试尚未执行，虚拟机矩阵按 ADR-0014 不做；完整数据与未验证项见 [0.2.0 验证记录](docs/wintask-0.2.0-verification.md)。
+实际用起来也很轻：单文件约 20 MB，冷启动约 0.12 秒（0.1.0 实测），热启动约 0.10 秒（0.2.0 实测），打开上千行进程表排序也只要约 1 毫秒。关于页的“检查更新”仅在你手动点击时访问 GitHub Releases，先比对版本，再下载 `WinTask.exe` 并核对 `SHA256SUMS.txt` 与代码签名（如有）；未签名构建需要确认后才会安装，失败保留当前版本。0.2.0 已完成 144 项自动化测试、42 张黄金截图与 6.4 秒 soak 冒烟；完整 72 小时稳定性测试未在发布前执行（ADR-0024），虚拟机矩阵按 ADR-0014 不做；完整数据与未验证项见 [0.2.0 验证记录](docs/wintask-0.2.0-verification.md)。
 
 ## 更多文档
 
