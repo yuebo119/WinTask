@@ -8,6 +8,15 @@
 
 ## [Unreleased]
 
+### Added（0.3.0 开发中，尚未正式发布）
+
+- **历史黑匣子**：`Microsoft.Data.Sqlite` 11.0.1（ADR-0025）单库 WAL（`frames`/`process_samples`/`process_samples_minute`/`process_lifecycle`/`events`/`meta`），单写线程 + 有界队列 + 预编译批量事务；10 分钟 1 秒热层内存环（600 帧 × Top 40）与 5 秒温层（Top 20/40/全部，可加观察名单）；默认保留 7 天、可配 14/30 天与 2 GB 上限，超过 7 天按分钟聚合（CPU/GPU 均值与极值、内存/磁盘/网络/电池、每分钟 Top 20 进程）；生命周期采用 ETW Kernel-Process（管理员可用时）与快照差分合并，命令行脱敏；阈值事件（CPU 高/内存压力/磁盘慢/GPU 高/采样空档）带持续时间和冷却去抖。
+- **历史页与 `.wtrace`**：1 小时/24 小时/7 天范围、5 张 KPI 卡（平均/峰值/最低 + sparkline）、指标切换与上一时段对比、事件时间线、Top 进程（趋势 sparkline、CPU 变化箭头、峰值/内存/网络缺失 `—` 说明）、诊断建议卡、回放与关闭、右键菜单（查看详情/复制/观察/导出/删除进程历史），`.wtrace` ZIP（manifest + SQLite + 版本 + SHA-256，默认脱敏）导出与只读导入；历史设置分类（启用、保留、Top 范围、聚合、事件、泄漏提示、MCP、观察列表、立即清理、清除全部）。
+- **Why Slow 诊断**：确定性本地规则引擎（单轮 20 ms 预算、超时标部分结果）覆盖 CPU 饱和（区分短时/持续）、内存压力、磁盘慢（延迟/队列/吞吐与 System 元数据 I/O 说明）、GPU/NPU 瓶颈（最忙引擎与类型）、等待链挂起、泄漏提示、网络带宽；`DiagnosisStrip` 最多 3 卡、证据可点击跳转、可关闭，进程页与历史页展示。
+- **WCT / 签名 / 高级诊断**：`OpenThreadWaitChainSession`/`GetThreadWaitChain` 结构化节点与超时/权限错误，进程详情展示等待链树并可点击节点跳转；WinVerifyTrust 签名状态/签名者与 SHA-256 哈希按需读取；进程转储（MiniDumpWriteDump，确认路径、不自动重试）与 UAC 文件虚拟化查询/切换（确认与回退）；泄漏提示忽略/恢复；基础持久规则（按名称/路径通配设置优先级/效率模式，CRUD/启停/导入导出/启动应用/计数/回滚）；启动页登录后 0–120 秒启动影响（高/中/低/— 与证据）。
+- **只读 CLI / 导出 / MCP**：`WinTask.exe --cli processes|performance|services|startup|history|diagnosis|export`，稳定 `schemaVersion=1` JSON 信封与退出码，默认脱敏；CSV/JSON/`.wtrace` 流式导出与覆盖确认；MCP 只读同用户命名管道（默认关闭，白名单工具，请求大小/超时/范围上限与显式拒绝）。
+- **界面调整**：性能页侧栏资源卡拖拽增加跟手抬升/缩放、相邻卡片让位与落位 FLIP 过渡（尊重减少动效）；资源卡悬停底色加深、选中浅蓝变浅；历史页启用并移除 0.3.0 占位标记。
+
 ## [0.2.0] - 2026-12-23（未签名正式发布，ADR-0024）
 
 ### Added
