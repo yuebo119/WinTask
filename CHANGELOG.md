@@ -31,13 +31,14 @@
 - **视觉与体验重设计（0.2.0 收尾第二轮）**：修复夜间模式列表滚动条仍为纯白——全局统一 6 px overlay 细滚动条并设置 `scrollbar-color: var(--wt-scroll-thumb) transparent`（浅色 `rgba(23,28,38,0.24)`、深色 `rgba(255,255,255,0.22)`）；重写浅/深色主题为分层灰底（浅色 `chrome #e7eaf0 / bg #eef0f4 / muted #e8ebf0 / card #fbfcfd / surface #f3f5f8 / elevated #ffffff`；深色 `chrome #0b0d11 / bg #111419 / muted #151920 / card #191d25 / surface #222731 / elevated #1e232c`），标题栏/菜单栏/标签栏/状态栏统一 `--wt-chrome`；主卡片/按钮/输入框/内嵌小卡/状态徽章去边框改背景层次与阴影，仅浮层保留低对比边框，表格行使用极淡 `--wt-line`；全局字体栈改为 `"Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif`，字号统一整数 px + `-webkit-font-smoothing: subpixel-antialiased`，新增 `TextEngineFactory` 显式字体族并恢复软件渲染原生字形栅格化以适配 ClearType；进程表行图标加大至 24 px（紧凑 22 px）、列表/详情 24/40 px、Lucide 图标整体 +2；按 CPU/内存/磁盘/网络/GPU 排序时仅对排序列绘制整格琥珀渐变（非分区行最大值归一化、`t = ratio^0.78`；浅色 `rgba(245,166,35,18..200)`、深色 `8..56`、高对比 `20..110`），未排序列只显示数值文本；新增 `processes-sorted-memory-1240x800.png` 黄金截图。
 - **交互与细节优化（0.2.0 收尾第三轮）**：性能资源卡缩小至 68 px/迷你图 88×50/内边距 9×10，拖动阈值 6→3 px、按下缓存卡片矩形、源卡跟随指针并抬升、指针捕获绑定卡片，排序更利落；侧栏宽度拖动时 `.wt-res-text` 固定 196 px、卡片最小 312 px，文字不缩放不重排，窄于卡片时由右侧主区裁切覆盖；全局圆角统一调小（12→8、14→10、10→7、9→6、8→6、7→5、6→4、5→4、4→3），`WindowOptions.CornerPreference=RoundSmall`（Win11）并新增 `WindowsWindowCorners` 在 Win10 通过 `SetWindowSubclass`+DPI 感知 `SetWindowRgn` 保持 6 px 克制外圆角；标题栏命令面板长条改为主题按钮左侧的图标按钮并带提示，移除旧 `.wt-cmd-trigger`；新增 `.wt-tip` 悬停/焦点提示覆盖标题栏图标、窗口按钮与标签页（标签提示 `进程 (Ctrl+1)`…`历史 (Ctrl+6)`），补充英文翻译；新增 `ChartAreaView` 为全部性能主图表、NUMA 卡片、磁盘传输与电池放电功率子图提供悬停竖线、数据点与时间/实际值圆角浮层（零重建 paint-only），修复图表宿主 flex 宽度溢出；进程表头新增悬停高亮、完整列标题浮层（PID 显示“进程 ID”）与列宽拖动全高竖线；标题栏单击/双击改用 4 px 拖动阈值 + 系统双击时间/距离双判据，移动后才进入 `BeginDragMove`，避免误最大化；新增 `performance-memory-hover-1240x800.png` 黄金截图。
 - **中性配色校准（0.2.0 收尾第四轮）**：参考 Argus 截图的 `#F9F9F9` 主背景、`#F3F3F3` 次级面板与中性灰分隔线，浅色主题改为 `bg #f4f4f5` / `chrome #f0f0f1` / `muted #eeeeef` / `card #fafafa` / `surface #f3f3f4`，文字 `#1b1c22/#3b3c42/#6a6b72`，边框 `#dcdcde/#e7e7e9`；行分隔 `--wt-line` 与进程表 `BorderSubtle` 改为纯中性黑 alpha（去掉蓝调）；选中 `--wt-sel` 由 `#e3edff` 淡化为 `#edf2fb`，主色 `#2563eb` 柔和为 `#3b82f6`，悬停/列宽手柄/阴影同步去蓝；热图暖琥珀保留与 Argus 暖色热图一致；同步进程表自绘 palette 与全部浅色黄金截图。
+- **表格内部行去边框（0.2.0 收尾第五轮）**：进程表自绘移除每行底部 1 px 分隔线与分组行顶部线（普通/高对比均不绘制内部行边框）；管理页 `.wt-mt-row` 与详情/统计/键值/信息/快捷键/窗口/设置字段行移除 `border-bottom`，详情卡标题下边线移除；表格内部行不再显示边框或分隔颜色，仅用背景/悬停/选中态区分。
 - **依赖与文档**：AwAUI 0.3.3 → **0.3.6**（ADR-0022）；新增 0.2.0 架构 ADR-0023；任务清单/指标/UIUX/右键菜单/布局/测试计划/README/第三方声明与 SBOM 同步；黄金截图新增服务右键菜单、按内存排序渐变与内存图表悬停并更新至 42 张；`scripts/soak.ps1`。
 
 ### Changed
 
 - 0.2.0 版本号（`AppRuntime.Version`/CLI `--version`/发布脚本默认值/第三方声明）；NativeAOT 单文件发布验证通过。
-- `dotnet test`：143 项测试通过（Domain 15、Engine/Storage 51、UI Headless 44、Windows 集成 33；新增管理页 type-ahead/图标、性能资源拖动排序、电池重设计、右键菜单翻转、设置 ResourceOrder 往返、滚动条主题与暗色像素渲染、标题栏命令图标/标签提示、表头悬停/列宽竖线、图表悬停、侧栏固定文字宽度、标题栏拖动/双击纯逻辑等测试）。
-- 黄金截图 42/42 逐像素一致；`--check-english` 通过；性能探针排序 P95 1.20 ms、平滑 2.22 ms、跳转 11.07 ms（预算内）；NativeAOT `WinTask.exe` 20,580,864 字节（19.63 MiB）。
+- `dotnet test`：144 项测试通过（Domain 15、Engine/Storage 51、UI Headless 45、Windows 集成 33；新增管理页 type-ahead/图标、性能资源拖动排序、电池重设计、右键菜单翻转、设置 ResourceOrder 往返、滚动条主题与暗色像素渲染、标题栏命令图标/标签提示、表头悬停/列宽竖线、图表悬停、侧栏固定文字宽度、标题栏拖动/双击纯逻辑、表格行无边框断言等测试）。
+- 黄金截图 42/42 逐像素一致；`--check-english` 通过；性能探针排序 P95 1.34 ms、平滑 2.28 ms、跳转 10.83 ms（预算内）；NativeAOT `WinTask.exe` 20,579,328 字节（19.63 MiB）。
 
 ### Notes
 
