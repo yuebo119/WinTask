@@ -1,7 +1,7 @@
 # WinTask 0.1.0 发布说明
 
 - 发布日期：2026-12-22
-- 版本：`0.1.0`（首个公开版本）
+- 版本：`0.1.0`（首个正式版本；未做 EV 代码签名）
 - 平台：Windows 10 22H2 x64（19045）最低；Windows 11 23H2+ 主力；x64 单文件 `WinTask.exe`
 - 许可：MIT；完全免费开源、默认离线、零遥测
 
@@ -31,10 +31,10 @@
 - 无障碍/输入：UIA 读取 20 个虚拟化行（完整行名称/列/位置）、8 列表头与汇总、`Ctrl+K` 命令面板、中文文本输入过滤，Narrator 进程可启动并共存；中文 IME 组合输入、Narrator 实际朗读与 200% DPI 实机未人工验证（200% DPI 由离屏黄金截图覆盖）。
 - 门禁说明（见 ADR-0014）：按用户 2026-12-22 决定，0.1.0 跳过 G-01 空闲工作集 ≤80 MB（实测约 95.6–95.9 MB，测量保留）与 G-03 72 h soak；VM 矩阵按用户决定不做；真实冷启动与外部验证范围以 `docs/wintask-0.1.0-verification.md` 为准。
 
-## 已知限制与发布前外部依赖
+## 已知限制与未完成项
 
-- **EV Authenticode 签名**：当前仓库环境无 EV 证书，发布脚本已支持 `-SigningCertThumbprint` 签名并校验签名状态；未提供证书时生成的二进制未签名。正式对外发布前需用 EV 证书签名 `WinTask.exe` 与 `setup.exe`。
-- **更新通道**：公开构建默认不嵌入更新 URL/公钥（“检查更新”提示未配置且不联网）；发布时通过 `scripts/update-channel.ps1` 生成密钥/配置/签名清单，并以 `-p:WinTaskUpdateChannelConfig=<file>`（或 `scripts/release.ps1 -UpdateChannelConfig`）注入官方 HTTPS 清单地址与 ECDSA P-256 公钥。
+- **未做代码签名**：0.1.0 正式版产物未使用 EV 代码签名证书签名，Windows 可能提示“未知发布者”或 SmartScreen 警告。发布脚本已支持 `-SigningCertThumbprint` 签名并校验签名状态，后续版本可提供签名包。
+- **更新通道未配置**：0.1.0 公开构建未嵌入生产更新 URL/公钥（“检查更新”提示未配置且不发起网络请求）；后续发布可通过 `scripts/update-channel.ps1` 生成密钥/配置/签名清单，并以 `-p:WinTaskUpdateChannelConfig=<file>`（或 `scripts/release.ps1 -UpdateChannelConfig`）注入官方 HTTPS 清单地址与 ECDSA P-256 公钥。
 - **Win11 Mica**：已按系统版本在 Win11 启用 Mica、Win10 保持纯色回退；当前实机仅验证 Win10 22H2 回退路径，Win11 实机外观未验证。
 - **安装/卸载验证**：NSIS 安装包已在本机完成静默安装/运行/卸载冒烟，未在干净 Win10 22H2 VM 中复验。
 - **未执行项**：G-01 空闲工作集与 72 h soak 按 ADR-0014 跳过；VM 矩阵（Win10 LTSC 2021、Win11 24H2/25H2）、中文 IME 组合输入、Narrator 实机朗读、200% DPI 实机待后续环境验证。

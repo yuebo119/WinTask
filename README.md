@@ -5,7 +5,7 @@
   <p>看进程、找卡顿、查资源占用——一个打开就顺手的小工具。</p>
   <p>
     <a href="https://github.com/yuebo119/WinTask/actions/workflows/ci.yml"><img src="https://github.com/yuebo119/WinTask/actions/workflows/ci.yml/badge.svg?branch=main&style=flat-square" alt="CI" /></a>
-    <img src="https://img.shields.io/badge/release-0.1.0%20RC-2563EB?style=flat-square" alt="0.1.0 RC" />
+    <img src="https://img.shields.io/badge/release-0.1.0-2563EB?style=flat-square" alt="0.1.0" />
     <img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D4?style=flat-square" alt="Windows 10 | 11" />
     <img src="https://img.shields.io/badge/license-MIT-22C55E?style=flat-square" alt="MIT" />
   </p>
@@ -14,7 +14,7 @@
 
 WinTask 是一个用 C# 写的 Windows 任务管理器替代品。它只有一个 `WinTask.exe`，大约 17 MB，不用安装、不需要管理员权限，默认不联网，也不采集任何使用数据。
 
-> **当前状态：0.1.0 发布候选。** 日常查看和管理进程、查看性能已经可以完整使用；服务、启动项、连接和历史页面会在后续版本补齐。正式发布包还需要完成代码签名和更新通道配置。
+> **当前状态：0.1.0 正式版。** 日常查看和管理进程、查看性能已经可以完整使用；服务、启动项、连接和历史页面会在后续版本补齐。本版本未做 EV 代码签名，更新通道默认未配置（“检查更新”不联网），Windows 可能提示未知发布者。
 
 ## 界面
 
@@ -61,7 +61,7 @@ WinTask 是一个用 C# 写的 Windows 任务管理器替代品。它只有一�
 - **便携版**：解压 `wintask-0.1.0-win-x64-portable.zip`，双击 `WinTask.exe`。无需安装，也不需要管理员权限。
 - **安装包**：运行 `WinTask-0.1.0-setup.exe`，默认安装到 `%ProgramFiles%\WinTask`，并在开始菜单创建快捷方式。
 
-系统要求：Windows 10 22H2 x64（19045）或更高版本，也支持 Windows 11 23H2+。当前 0.1.0 是发布候选，产物尚未签名；正式发布需要 EV 代码签名证书和生产更新通道配置。
+系统要求：Windows 10 22H2 x64（19045）或更高版本，也支持 Windows 11 23H2+。0.1.0 正式版未做 EV 代码签名，Windows 可能提示“未知发布者”；更新通道默认未配置（“检查更新”不联网）。
 
 <details>
 <summary><strong>从源码构建（给开发者）</strong></summary>

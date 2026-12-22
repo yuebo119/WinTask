@@ -8,7 +8,9 @@
 
 ## [Unreleased]
 
-### Added
+## [0.1.0] - 2026-12-22
+
+### Added（本地验证见 `docs/wintask-0.1.0-verification.md`）
 
 - 工程脚手架：`WinTask.slnx`、6 个 `src` 项目、5 个 `tests` 项目、`global.json`、`Directory.Build.props`、`Directory.Packages.props`、全部 `packages.lock.json`、`.github/workflows/ci.yml`。
 - Phase 0 验证（AwAUI 0.3.0-preview.1 预览版）：Shadcn/Tailwind/Markup 最小壳与 Headless 测试；虚拟化 `ProcessTable`（1000 行仅实现 28–33 行）；NativeAOT 冒烟 `WinTask.AotSmoke.exe`（7.35 MiB）与 Desktop `WinTask.exe`（12.0 MiB）发布/启动；性能探针 `WinTask.Performance`；记录见 `docs/wintask-phase0-verification.md`。
@@ -17,35 +19,11 @@
 - 全功能高保真 HTML 原型（v6）：现代壳层、命令面板、六页签（后四为 0.2.0/0.3.0 规划预览）、性能概览/详情、服务/启动/连接/历史预览、设置 7 分类、响应式窗口、列宽/列换位/Sheet/侧栏拖拽、右键菜单矩阵、W-Pulse 品牌图标。
 - 品牌资产：`assets/branding/`（SVG 主稿、构建必需 PNG/ICO/托盘资源与生成脚本；其余尺寸与预览图由 `.gitignore` 排除，按需本地生成）。
 - 仓库基础文件：README、MIT LICENSE、CONTRIBUTING、SECURITY、docs 索引、issue/PR 模板、`.editorconfig`、`.gitattributes`、`AGENTS.md`。
-
-### Changed
-
-- 文档体验（2026-12-22）：中英文 README 重新精简设计——减少表格和术语堆叠，改为“它能帮你做什么 / 用起来顺手的细节 / 现在能做什么 / 下载与运行 / 质量与验证”的清晰叙事；源码构建折叠展示；保留核心截图、验证要点、文档入口与中文版 QQ 群二维码（英文版不含）。
-- 关于页与法律文档（2026-12-22）：关于页重设计为专业化卡片布局（保持标准设置弹窗尺寸，内容区使用独立可见滚动条并支持滚轮/拖动/点击轨道滚动；品牌/版本/发布候选/权限/版权、检查更新/复制脱敏诊断信息/退出、GitHub 与文档入口、QQ 交流群、许可证、第三方组件、日志目录）；将 `LICENSE` 与根目录 `THIRD-PARTY-NOTICES.md` 嵌入 UI 资源，离线弹窗展示完整 MIT 许可证、第三方组件清单与 MIT/ISC 许可文本并支持复制全文；`generate-sbom.ps1` 同步输出含许可全文的第三方声明；新增 `about-1240x800.png` 与 `about-third-party-1240x800.png` 黄金截图，测试 108/108、黄金截图 28/28。
-- 界面与文档打磨（2026-12-22）：托盘图标与应用/安装器图标统一为同一 W-Pulse 图形（移除独立单色托盘标记；实时 CPU 改为活性点绿/琥珀/红分档，保留百分比提示）；README 中英文同步重设计，截图统一使用 1240×800 等比例双栏排版并设置 `width="49%"` 防变形；图标原始底稿恢复跟踪（SVG、1024 底稿、预览板、ICO、256/128、统一托盘 32 px），其余实验尺寸继续忽略。
-- 仓库内容治理（2026-12-22）：将 `docs/wintask-ultimate-analysis.md` 纳入版本管理并重写为脱敏产品分析（对齐 C# 15 / .NET 11 NativeAOT + AwAUI 架构与 0.1.0 范围）；清理文档、界面文案与原型演示数据中的第三方项目名称、外部来源与本机路径；非必要品牌生成 PNG（图标尺寸阶梯、托盘尺寸阶梯、预览图）改为忽略并由 `.gitignore` 排除；保留 README 截图与 26 张黄金截图基线、交付必需图标与中文 README 群二维码。
-- 依赖升级（2026-12-21）：AwAUI 家族 `0.3.0-preview.1` → **0.3.0-preview.2**（ADR-0007；新增首帧前宿主配置、软件渲染 clip-path 遮罩跨帧复用、`OnDoubleClick`/IME 组合/剪贴板/选区事件等；不改变 Windows 托盘 `TrayIcon`、虚拟化与 GC 能力）；复验 88/88 测试、格式通过、AOT 16.93 MiB、平滑滚动 P95 11.58–12.86 ms、跳转 55.34–57.71 ms、黄金截图 23 张与升级前 SHA-256 全部一致；风险：预览版 API 仍可能调整，升级须重跑验证。
-- 依赖升级（2026-12-20）：AwAUI 家族升级并锁定到最新预览版 **0.3.0-preview.1**（ADR-0005；风险：预览 API 仍可能变动，升级须重跑构建/测试/AOT/性能复验）；`WinTask.Desktop` 改用 `AwAUI.Desktop.App` + `AwAUI.Shadcn` 入口组合，启动迁移到零配置 `AwAppBuilder` + `UseShadcnTheme()` + `Application.CreateMainView()/ConfigureMainWindow()`。
-- 测试栈迁移（2026-12-20）：三个测试项目从 xUnit + Microsoft.NET.Test.Sdk 迁移到 **TUnit 1.95.9** + Microsoft.Testing.Platform（ADR-0006）；移除 `xunit`、`xunit.runner.visualstudio`、`Microsoft.NET.Test.Sdk`，测试改用 `[Test]` 与 `await Assert.That(...)` 流式断言，保持全部 15 个用例与同等断言判据；`global.json` 启用 `test.runner = Microsoft.Testing.Platform`，CI 使用 `dotnet test --solution WinTask.slnx`。
-- 依赖升级复验：Release 构建 0 警告 / 0 错误、15/15 测试（TUnit/MTP）、格式检查、漏洞审计通过；AOT 冒烟与 Desktop NativeAOT 发布/启动通过；性能探针复测（排序 P95 0.99 ms、平滑滚动 P95 5.31 ms、跳转滚动 P95 28.57 ms、Desktop 工作集 98.7 MB）。
-
-### Notes
-
-- 0.1.0 处于发布候选（2026-12-22）：按 ADR-0014 用户决定跳过空闲工作集门禁（实测约 95.6–95.9 MB）与 72 h soak、不做 VM 测试；其余本地验证与发布交付已完成，正式对外发布待 EV 证书签名与生产更新 URL/公钥注入。
-- 产品与工程分析文档 `docs/wintask-ultimate-analysis.md` 已纳入版本管理（v2.0 已去除第三方项目与外部来源描述）。
-- 原型/CDP 断言是设计验证，不替代 AwAUI.Headless/产品测试。
-- 历史 Phase 0 缺口记录：Desktop 工作集 98.7 MB、远距跳转滚动 P95 28.57 ms、GPU 渲染路径/冷启动未测；后续由 0.1.0 各轮实现与验证记录替代，详见 `docs/wintask-0.1.0-verification.md`。
-
-## [0.1.0] - 2026-12-22（发布候选，待 EV 签名与外部发布）
-
-### Added（已实现，本地验证见 `docs/wintask-0.1.0-verification.md`）
-
 - 0.1.0 收口（2026-12-22，ADR-0015）：**原生托盘宿主 `WindowsTrayIcon`**——自建隐藏宿主窗口 + `Shell_NotifyIconW` 托盘图标 + 原生右键菜单 + GDI 双缓冲悬停卡片（显示 CPU/内存/进程数，跟随深浅主题与 DPI，悬停显示/移出隐藏，`WM_TASKBARCREATED` 重建）；修复 AwAUI `TrayIcon` 无悬停事件/自定义弹窗限制（G-02/0.1-018）；**Win11 Mica 恢复**（`OperatingSystem.IsWindowsVersionAtLeast(10,0,22000)` 使用 `WindowBackdrop.Mica`，Win10 保持纯色回退；0.1-002）；**ETW 网络源改用专用实时会话 `WinTask-Network` + `Microsoft-Windows-Kernel-Network` 提供程序**（不再依赖共享 NT Kernel Logger；修正 `PROCESS_TRACE_MODE_EVENT_RECORD=0x10000000`、事件分类 10/42 发送、11/43 接收、属性填充与残留会话清理）；**网络适配器硬件优先排序修复**（物理在虚拟之前）；**更新通道配置注入**（`UpdateChannelConfig` 读取可选嵌入 `WinTask.Windows.UpdateChannel.json`，`-p:WinTaskUpdateChannelConfig` 发布时注入；`scripts/update-channel.ps1` 生成 ECDSA P-256 密钥/配置/签名清单）；**发布脚本增强**（`release.ps1 -Publish/-UpdateChannelConfig/-SigningCertThumbprint/-TimestampServer/-NsisPath`、Authenticode 签名校验、NSIS 实编、顶层发布资产与 `SHA256SUMS.txt`；NSIS 64 位注册表视图/全用户快捷方式/RELEASE-NOTES/版本资源）；新增 `tests/WinTask.ElevationProbe`、`scripts/measure-cold-start.ps1`；发布说明 `docs/release-notes-0.1.0.md`。
 - 界面交互修复（2026-12-22，ADR-0016）：主窗口改用 `WindowDecorations.ExtendClientArea` + `Resizable=true`，标题栏根 `data-window-region="caption"`、窗口按钮 `minimize/maximize/close` 命中区，恢复系统原生标题栏拖动、双击最大化/还原、系统菜单、边缘/四角缩放与 Snap Layouts 命中；`ShellPage` 订阅 `Window.StateChanged`，最大化时图标由单方框切换为重叠窗口 `WtIcons.Restore` 并同步“最大化/还原”aria 与提示；标题栏入口改为独立“命令面板”按钮（Command 图标 + Ctrl K），进程页搜索框成为唯一搜索输入；性能页新增左侧资源列表分隔条（188–360 px，默认 XL 252/L 224/M 200，`PerformanceSettings.SidebarWidth` 持久化，双击/Home/Enter 复位），统计栏分隔条补齐双击复位并统一键盘步长 ±16/48 px；`ShellPage` 复用 `ProcessPage`/`PerformancePage` 实例使拖动状态跨每秒快照刷新存活；响应式断点对齐原型（≤1079 概览单列+工具栏换行、≤860 横向资源条）；新增 `WtIcons.Command/Restore` 与英文翻译，重新生成 23 张黄金截图。
 - 0.1.0 收口验证（2026-12-22）：Release 构建 0 警告、格式通过、**106/106 测试**（Domain 15、Engine/Storage 41、UI Headless 23、Windows 集成 27）、NativeAOT 单文件 `WinTask.exe` **17,875,456 字节（17.05 MiB）**、AotSmoke、23/23 黄金截图 `--check` 与 `--check-english`；性能：排序 P95 1.16 ms、平滑 2.39 ms、跳转 12.20 ms；**冷启动（清文件缓存 + 中完整性直启，1 预热 + 5 次）软件 P95 118.06 ms / D3D11 P95 125.86 ms**（≤400 ms）、热启动 P95 75.2 ms（≤150 ms）、UI tick P95 3.22–3.48 ms（≤4 ms）；管理员端到端：UAC Helper 提权结束目标进程、IFEO 启用→接管 taskmgr→恢复、ETW 管理员采集流量均通过；真实窗口验证窗口缩放/双击最大化/还原图标、托盘悬停卡片、性能页双分隔条长拖动、UIA（20 行/8 表头/Ctrl+K/中文文本输入）、Narrator 进程启动；NSIS 安装包实编（本机静默安装/运行/卸载冒烟通过）；SBOM 36 组件、校验和验证通过、自签证书验证签名流程 Valid。按 ADR-0014 跳过工作集/72 h soak/VM 测试；EV 证书与生产更新 URL/公钥待外部资源。
 - 发布前界面修复（2026-12-22，ADR-0017）：主窗口改回无边框 `WindowDecorations.None`（`WS_POPUP`）+ `Resizable=true`，结构上消除用户反馈的顶部原生黑色标题栏；标题栏空白区应用内调用 `BeginDragMove`、450 ms 内二次按下切换最大化，8 个透明边缘/四角命中层调用 `BeginDragResize`，窗口按钮保留 `minimize/maximize/close` 命中区与 Snap Layouts 语义；标题栏“命令面板”按钮绝对居中（204/176/148 px）；性能页资源行改为左侧 68×38 迷你面积图（新增 `Charts.MiniChart`，固定量程/缺失断线/网络双系列）+ 右侧完整名称/当前值/副标题；图表/电池/核心/概览块改 `flex: 1 0 auto` 禁止压缩、≤1079 px 单列概览 `flex: none` + 统计卡按内容高度（整页主区滚动），图表头/图例/快捷瓦片允许换行，960×600 GPU/电池/CPU 页无重叠裁切；进程排序修复：`AppModel` 悬停状态改为单 `_hoveredKey` + `ClearRowHover()`，仅排序/搜索/视图/折叠条件未变时冻结，显式列头排序始终生效；`ProcessTable` 记录实际 `_hoverKey` 并处理行 key 变化；验证：**107/107 测试**（UI Headless 24）、NativeAOT `WinTask.exe` **17,883,648 字节（17.06 MiB）**、26/26 黄金截图（新增 CPU/GPU/电池 960×600）`--check` 与 `--check-english`、真实窗口拖动/各边与角缩放/双击最大化/还原/最小化/关闭/命令面板居中/悬停后排序/960×600 GPU 与电池页全部通过。
 - 图标优化（2026-12-22）：W-Pulse 品牌图标改为 Windows 11 风格扁平化设计——圆角方形蓝色底（Azure `#3B8EF5` → Cobalt `#2563EB` 轻微同色系渐变）+ 纯白 W 波形（92/1024 等宽圆头描边）+ 右上角扁平翡翠绿 `#34D399` 活性点，移除高光、斜纹、内描边、投影、多色紫渐变与活性点外圈；NSIS 安装器/卸载器通过 `Icon`/`UninstallIcon` 使用新 `wintask.ico`（`release.ps1` 传入绝对路径）；重新生成全部 PNG/ICO/预览图与 26 张黄金截图；NativeAOT `WinTask.exe` **17,799,168 字节（16.97 MiB）**，107/107 测试、`--check`、`--check-english`、格式与 Release 构建通过；发布包重新构建。
-
 - 依赖升级（2026-12-21，ADR-0012）：AwAUI 家族 `0.3.0` → `0.3.1` → **`0.3.3`**（最终锁定最新可用 NuGet 版本）；过程中 0.3.2 未上 NuGet、0.3.3 初次检查仅部分子包可下载；待 0.3.3 全部子包发布后，因 NuGet 客户端 HTTP 缓存中的旧 `index.json` 仍报 `NU1102`，使用 `dotnet restore WinTask.slnx --force-evaluate --no-cache` 成功还原并同步 6 个锁文件。0.3.1 含只读文本选区/高亮、`Popup` 锚点修复、Win32 `BeginDragMove/BeginDragResize` 物理屏幕坐标修复；0.3.2 含无反射 `@inject`/`[Inject]` DI、组件观察者/服务提供者优化（本项目保留显式组合根，不采用 DI 重构）；0.3.3 含 Android FrameClock 修复与 `UIRoot` 跨线程 dispatch 加固；无破坏性变更，无业务代码改动。
 - 内存二次优化（2026-12-21，ADR-0013）：**低分配采样**——`PdhGpuSource` 改用可复用原生 scratch + UTF-16 span 无分配实例名解析/常量引擎类型/复用字典，单次读取分配从约 1.2–1.5 MB 降至约 5–8 KB；`NativeProcessSnapshotSource` 精确数组两遍构建、持久化进程/CPU/频率缓冲、PID 名称缓存、可见 PID 集合复用，稳态分配约 61–65 KB/采样；`DiskMetricsSource`/`PdhUtil` 复用 PDH 缓冲并缓存磁盘拓扑 5 秒；**空闲内存收缩**——启动后约 2 s 与失活/最小化后（仅非活动）执行 `Host.TrimMemory(aggressive:true)` + 紧凑激进 GC（约 13.7 ms），csproj 声明 `System.GC.ConserveMemory=5`/`RetainVM=false`；`StoragePaths` 优先 `LOCALAPPDATA` 环境变量；文本/图标/视图缓存上限收敛（文本 256、整形 1024、图标 96/128/1024、视图 512）；`PerformanceMeters` 新增 UI/表构建/表绘制/刷新/采样分域分配计数与探针输出。
 - 架构专项（2026-12-21，ADR-0010）：**列式 SoA 快照与视图**——新增 `ProcessColumns`/`ProcessRowView`/`ProcessRowCollection`，快照直接写列缓冲，`ProcessViewLogic`/`SelectionLogic`/`Protection`/`CommandPolicy` 列式路径，UI 双缓冲列视图刷新边界零 `ProcessRow[]` 分配（命令/详情/菜单边界单行物化）；**自绘 `ProcessTable`**——DOM 表头 + 原生滚动容器 + 视口 `DrawingSurface` 绘制可见行 + 64 槽语义镜像，`ProcessTablePainter` 提供热图/状态/电源条/真实图标绘制与文本缓存（本轮由 512 收敛为 256）；滚动/悬停只 `InvalidatePaint` 不重建元素树。
@@ -63,12 +41,21 @@
 - 验证（2026-12-21 内存二次优化与 AwAUI 0.3.3 后）：Release 构建 0 警告、格式通过、**100/100 测试**（Domain 15、Engine/Storage 41、UI Headless 21、Windows 实机集成 23，含 4 项 GPU 实例名解析测试）；NativeAOT 单文件 `WinTask.exe` **17,799,168 字节（16.97 MiB）**；排序 P95 **1.08–1.25 ms**；Headless 平滑滚动 P95 **2.26–2.96 ms**、跳转滚动 P95 **11.43–12.52 ms**（最大 11.99–12.91 ms）、实例化/绘制 24–25 行；StartupProbe（`--software` AOT，AwAUI 0.3.3 两轮各 5 次，刷新未暂停）热启动窗口就绪平均 **83.25–85.10 ms** / P95 **102.61–107.50 ms**、UI tick P95 **2.92–3.95 ms**、工作集 **93.7–99.5 MB**（稳定轮次 96.3–99.5 MB）/ 私有 65.3–68.1 MB；活动窗口轮询软件 2 s 94.2 → 5 s 95.5 → 8 s 96.8 MB（12 s 探针 99.5 MB / 私有 68.5 MB）；默认 D3D11 活动窗口 2 s 117.6 → 5 s 119.3 → 8 s 121.3 MB（12 s 探针 125.4 MB / 私有 119.3 MB）；GC 存活 9.4–9.6 MB、空闲收缩约 13.7–16.3 ms；黄金截图 23/23 逐像素一致、`--check-english` 通过；真实窗口验证 150% DPI 下真实应用图标、列表/图标正常刷新、性能页 7 资源、统计栏分隔条拖动 294→354 px 并持久化。
 - 已知缺口（2026-12-21 基线；2026-12-22 收口状态见上方条目）：空闲工作集未达 ≤80 MB（软件 93.7–99.5 MB、D3D11 117.6–125.4 MB），按 ADR-0014 在 0.1.0 跳过并保留数据；真正冷启动、管理员端到端（UAC/IFEO/ETW）、托盘悬停卡片、NSIS 实编与安装卸载、UIA/中文文本/Narrator 启动已于 2026-12-22 补齐；剩余外部项为 EV 证书签名、生产更新 URL/公钥、干净 VM/实机 200% DPI/IME 组合/Narrator 实读，以及 72 h soak（移至 0.2.0）。
 
-### Planned
+### Changed
 
-- 单 `WinTask.exe`（NativeAOT）壳、单实例、托盘/热键可选、关窗默认退出。
-- 现代壳层（默认隐藏经典菜单栏，标题栏命令面板 `Ctrl+K` + `⋯` 应用菜单 + 经典菜单开关）+ 设置 7 分类 + 响应式窗口（最小 960×600）。
-- 进程页三视图（应用/树/列表）、默认 8 列（含电源估算）、详情 Sheet、多选批量动作、右键菜单矩阵、核心列宽拖动/复位。
-- 性能页（CPU/内存/磁盘/网络/GPU 多卡含核显/电池/NPU 条件显示）+ 概览/详情 + 硬件/电池详情（含标准 IOCTL 可得 SMART/健康）。
-- 六页签（进程/性能可用；服务/启动/连接/历史为占位）+ 底部状态栏。
-- W-Pulse 品牌图标；标准权限 + 按次 UAC Helper；替换任务管理器默认关闭；手动更新验签；EV 签名；默认离线；zh/en。
-- 全部性能门禁 G-01～G-08。
+- 文档体验（2026-12-22）：中英文 README 重新精简设计——减少表格和术语堆叠，改为“它能帮你做什么 / 用起来顺手的细节 / 现在能做什么 / 下载与运行 / 质量与验证”的清晰叙事；源码构建折叠展示；保留核心截图、验证要点、文档入口与中文版 QQ 群二维码（英文版不含）。
+- 关于页与法律文档（2026-12-22）：关于页重设计为专业化卡片布局（保持标准设置弹窗尺寸，内容区使用独立可见滚动条并支持滚轮/拖动/点击轨道滚动；品牌/版本/发布通道/权限/版权、检查更新/复制脱敏诊断信息/退出、GitHub 与文档入口、QQ 交流群、许可证、第三方组件、日志目录）；将 `LICENSE` 与根目录 `THIRD-PARTY-NOTICES.md` 嵌入 UI 资源，离线弹窗展示完整 MIT 许可证、第三方组件清单与 MIT/ISC 许可文本并支持复制全文；`generate-sbom.ps1` 同步输出含许可全文的第三方声明；新增 `about-1240x800.png` 与 `about-third-party-1240x800.png` 黄金截图，测试 108/108、黄金截图 28/28。
+- 界面与文档打磨（2026-12-22）：托盘图标与应用/安装器图标统一为同一 W-Pulse 图形（移除独立单色托盘标记；实时 CPU 改为活性点绿/琥珀/红分档，保留百分比提示）；README 中英文同步重设计，截图统一使用 1240×800 等比例双栏排版并设置 `width="49%"` 防变形；图标原始底稿恢复跟踪（SVG、1024 底稿、预览板、ICO、256/128、统一托盘 32 px），其余实验尺寸继续忽略。
+- 仓库内容治理（2026-12-22）：将 `docs/wintask-ultimate-analysis.md` 纳入版本管理并重写为脱敏产品分析（对齐 C# 15 / .NET 11 NativeAOT + AwAUI 架构与 0.1.0 范围）；清理文档、界面文案与原型演示数据中的第三方项目名称、外部来源与本机路径；非必要品牌生成 PNG（图标尺寸阶梯、托盘尺寸阶梯、预览图）改为忽略并由 `.gitignore` 排除；保留 README 截图与 26 张黄金截图基线、交付必需图标与中文 README 群二维码。
+- 依赖升级（2026-12-21）：AwAUI 家族 `0.3.0-preview.1` → **0.3.0-preview.2**（ADR-0007；新增首帧前宿主配置、软件渲染 clip-path 遮罩跨帧复用、`OnDoubleClick`/IME 组合/剪贴板/选区事件等；不改变 Windows 托盘 `TrayIcon`、虚拟化与 GC 能力）；复验 88/88 测试、格式通过、AOT 16.93 MiB、平滑滚动 P95 11.58–12.86 ms、跳转 55.34–57.71 ms、黄金截图 23 张与升级前 SHA-256 全部一致；风险：预览版 API 仍可能调整，升级须重跑验证。
+- 依赖升级（2026-12-20）：AwAUI 家族升级并锁定到最新预览版 **0.3.0-preview.1**（ADR-0005；风险：预览 API 仍可能变动，升级须重跑构建/测试/AOT/性能复验）；`WinTask.Desktop` 改用 `AwAUI.Desktop.App` + `AwAUI.Shadcn` 入口组合，启动迁移到零配置 `AwAppBuilder` + `UseShadcnTheme()` + `Application.CreateMainView()/ConfigureMainWindow()`。
+- 测试栈迁移（2026-12-20）：三个测试项目从 xUnit + Microsoft.NET.Test.Sdk 迁移到 **TUnit 1.95.9** + Microsoft.Testing.Platform（ADR-0006）；移除 `xunit`、`xunit.runner.visualstudio`、`Microsoft.NET.Test.Sdk`，测试改用 `[Test]` 与 `await Assert.That(...)` 流式断言，保持全部 15 个用例与同等断言判据；`global.json` 启用 `test.runner = Microsoft.Testing.Platform`，CI 使用 `dotnet test --solution WinTask.slnx`。
+- 依赖升级复验：Release 构建 0 警告 / 0 错误、15/15 测试（TUnit/MTP）、格式检查、漏洞审计通过；AOT 冒烟与 Desktop NativeAOT 发布/启动通过；性能探针复测（排序 P95 0.99 ms、平滑滚动 P95 5.31 ms、跳转滚动 P95 28.57 ms、Desktop 工作集 98.7 MB）。
+- 构建修复（2026-12-22）：修复 AOT 发布把 `Microsoft.DotNet.ILCompiler` 与 RID 节点写入 `packages.lock.json`、导致 `dotnet restore --locked-mode` 报 NU1004 的问题；修复后锁定还原、Release 构建、108 项测试与 28 张黄金截图复验通过。
+
+### Notes
+
+- 0.1.0 正式发布（2026-12-22）：按 ADR-0014 用户决定跳过空闲工作集门禁（实测约 95.6–95.9 MB）与 72 h soak、不做 VM 测试；正式发布包未做 EV 代码签名、未注入生产更新通道（“检查更新”不联网，Windows 可能提示未知发布者）；其余本地验证与发布交付见 `docs/wintask-0.1.0-verification.md`。
+- 产品与工程分析文档 `docs/wintask-ultimate-analysis.md` 已纳入版本管理（v2.0 已去除第三方项目与外部来源描述）。
+- 原型/CDP 断言是设计验证，不替代 AwAUI.Headless/产品测试。
+- 历史 Phase 0 缺口记录：Desktop 工作集 98.7 MB、远距跳转滚动 P95 28.57 ms、GPU 渲染路径/冷启动未测；后续由 0.1.0 各轮实现与验证记录替代，详见 `docs/wintask-0.1.0-verification.md`。

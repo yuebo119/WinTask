@@ -4,11 +4,11 @@
 |---|---|
 | 日期 | 2026-12-22（最终收口复验 + 发布前界面修复 ADR-0017；历史基线见 §2） |
 | 环境 | Windows 10 22H2 x64（19045）；.NET SDK 11.0.101；运行时 11.0.1；32 逻辑处理器；150% DPI；AwAUI **0.3.3**（ADR-0012）；TUnit 1.95.9（ADR-0006）；非管理员标准权限会话（管理员端到端以按需 UAC 提权执行） |
-| 结论 | **0.1.0 本地可执行的收口项已完成并通过验证，可作为发布候选（待 EV 证书正式签名与生产更新公钥/URL 注入后对外发布）**：在 2026-12-21 基线（列式 SoA + 自绘 ProcessTable、AwAUI 0.3.3、低分配采样与内存收缩）之上，2026-12-22 完成原生托盘悬停卡片、Win11 Mica 恢复、ETW 独立会话与事件分类修复、网络适配器硬件优先排序修复、UAC Helper/IFEO/ETW 管理员端到端、冷启动/热启动/UI tick 复测、UIA/中文输入/Narrator 启动冒烟与发布交付（NSIS 实编、本机安装/卸载、SBOM、校验和、发布说明、更新通道注入机制）；发布前按用户反馈完成 ADR-0017 界面修复（无边框 WS_POPUP 消除顶部黑条、标题栏拖动/双击与透明边缘缩放、命令面板居中、资源列表迷你图在左/文字在右、性能页窄窗口不重叠、悬停后排序恢复）。按用户 2026-12-22 决定（ADR-0014）：**0.1.0 跳过空闲工作集 ≤80 MB（实测 95.6–95.9 MB）与 72 h soak，VM 测试不做**；EV 证书、干净 VM 与生产更新地址/公钥仍是外部项；未弱化任何测试断言或保留门禁阈值。 |
+| 结论 | **0.1.0 已于 2026-12-22 正式发布（未做 EV 代码签名、未注入生产更新通道，ADR-0018）**：本地可执行的收口项已完成并通过验证；在 2026-12-21 基线（列式 SoA + 自绘 ProcessTable、AwAUI 0.3.3、低分配采样与内存收缩）之上，2026-12-22 完成原生托盘悬停卡片、Win11 Mica 恢复、ETW 独立会话与事件分类修复、网络适配器硬件优先排序修复、UAC Helper/IFEO/ETW 管理员端到端、冷启动/热启动/UI tick 复测、UIA/中文输入/Narrator 启动冒烟与发布交付（NSIS 实编、本机安装/卸载、SBOM、校验和、发布说明、更新通道注入机制）；发布前按用户反馈完成 ADR-0017 界面修复（无边框 WS_POPUP 消除顶部黑条、标题栏拖动/双击与透明边缘缩放、命令面板居中、资源列表迷你图在左/文字在右、性能页窄窗口不重叠、悬停后排序恢复）。按用户 2026-12-22 决定（ADR-0014）：**0.1.0 跳过空闲工作集 ≤80 MB（实测 95.6–95.9 MB）与 72 h soak，VM 测试不做**；EV 证书、干净 VM 与生产更新地址/公钥为后续外部项；未弱化任何测试断言或保留门禁阈值。 |
 
 ---
 
-## 0. 2026-12-22 最终收口验证（当前发布候选状态）
+## 0. 2026-12-22 最终收口验证（0.1.0 正式发布状态）
 
 ### 0.1 构建、测试与门禁
 
@@ -46,10 +46,10 @@
 
 ### 0.4 发布交付（G-07，2026-12-22）
 
-- 产物（发布候选最新重建，含精简后的 README/CHANGELOG、关于页/法律文档与统一托盘图标）：`artifacts/release/` 下 `WinTask-0.1.0-setup.exe`（**5,932,533 字节**，NSIS 3.11 实编，FileVersion 0.1.0.0，含新图标）、`wintask-0.1.0-win-x64-portable.zip`（7,691,346 字节）、`wintask-0.1.0-sbom.cdx.json`（49,615 字节，36 组件）、`THIRD-PARTY-NOTICES.md`、`RELEASE-NOTES-0.1.0.md`、`SHA256SUMS.txt`（5 文件，`sha256sum -c` 全部 OK）；包内 README/CHANGELOG/LICENSE/RELEASE-NOTES 与仓库当前文件逐字节一致，`WinTask.exe`（17,852,416 字节）与 `setup.exe` 均未签名（待 EV 证书）。
+- 产物（正式版最新重建，含正式版文案、精简后的 README/CHANGELOG、关于页/法律文档与统一托盘图标）：`artifacts/release/` 下 `WinTask-0.1.0-setup.exe`（**5,938,508 字节**，NSIS 3.11 实编，FileVersion 0.1.0.0，含新图标）、`wintask-0.1.0-win-x64-portable.zip`（7,691,155 字节）、`wintask-0.1.0-sbom.cdx.json`（49,615 字节，36 组件）、`THIRD-PARTY-NOTICES.md`、`RELEASE-NOTES-0.1.0.md`、`SHA256SUMS.txt`（5 文件，`sha256sum -c` 全部 OK）；包内 README/CHANGELOG/LICENSE/RELEASE-NOTES 与仓库当前文件逐字节一致，`WinTask.exe`（17,852,416 字节）与 `setup.exe` 均未签名（待 EV 证书）。
 - 本机 NSIS 冒烟：静默安装 exit 0；安装目录文件（`WinTask.exe`/`README.md`/`LICENSE`/`RELEASE-NOTES.md`/`THIRD-PARTY-NOTICES.md`/`Uninstall.exe`）、64 位卸载注册表项（`DisplayVersion=0.1.0`）、全用户开始菜单快捷方式、`HKLM\Software\WinTask` 均存在；安装后的 `WinTask.exe` 以 `--software --probe-output` 运行成功（`mainToReadyMs=39.41`、`uiTickP95Ms=3.05`、`workingSetMb=101.2`、`backend=Software`）且哈希与发布文件一致；静默卸载后安装目录、卸载项、`HKLM\Software\WinTask` 与快捷方式全部清除（扁平化图标重建后复跑通过）。
-- 签名流程：`scripts/release.ps1 -SigningCertThumbprint` 用临时受信自签证书验证 `WinTask.exe` 与 `setup.exe` 的 `Get-AuthenticodeSignature` 均为 `Valid`（测试后清理证书）；**正式发布仍需用户提供 EV 证书**，当前产物未签名。
-- 更新通道：`UpdateChannelConfig` 默认空配置（无网络请求）；`-p:WinTaskUpdateChannelConfig=<json>` 嵌入验证通过；`scripts/update-channel.ps1` 生成 ECDSA P-256 密钥、配置与签名清单并自校验通过；官方清单 URL 与生产公钥待发布时注入。
+- 签名流程：`scripts/release.ps1 -SigningCertThumbprint` 用临时受信自签证书验证 `WinTask.exe` 与 `setup.exe` 的 `Get-AuthenticodeSignature` 均为 `Valid`（测试后清理证书）；**0.1.0 正式发布经用户决定未做 EV 代码签名（ADR-0018）**，当前产物未签名。
+- 更新通道：`UpdateChannelConfig` 默认空配置（无网络请求）；`-p:WinTaskUpdateChannelConfig=<json>` 嵌入验证通过；`scripts/update-channel.ps1` 生成 ECDSA P-256 密钥、配置与签名清单并自校验通过；**0.1.0 正式发布未注入生产更新通道（“检查更新”不联网）**，官方清单 URL 与生产公钥为后续外部项。
 
 ### 0.5 窗口与界面交互修复（ADR-0016，2026-12-22）
 
@@ -66,7 +66,13 @@
 - **进程页排序**：`AppModel` 悬停状态改为单个 `_hoveredKey` + `ClearRowHover()`，仅排序/搜索/视图/折叠条件未变化时冻结；`ProcessTable` 记录实际 `_hoverKey`，行 key 变化时先 leave 旧 key，指针离开表体调用 `ClearRowHover()`。真实 AOT 窗口实测悬停行 2.6 s 后点击 CPU 列头，`sortDescending` true→false 且 UIA 行序同步升序（Secure System 0.0% 在前），离开后再次点击恢复降序。
 - **自动化**：108/108 测试（UI Headless 25）、28/28 黄金截图 `--check`、`--check-english`、Release 构建 0 警告、`dotnet format --verify-no-changes`、AOT 17,852,416 字节（含扁平化图标更新）、AotSmoke 均通过。
 - **扁平化图标与统一托盘图标（2026-12-22 修订）**：W-Pulse 主稿为 Windows 11 风格扁平圆角方形（`#3B8EF5` → `#2563EB`）+ 纯白 W 波形（92/1024）+ 扁平 `#34D399` 活性点，移除高光/斜纹/内描边/投影/紫色渐变；应用、安装器、窗口与托盘统一使用同一 W-Pulse 图形（不再维护独立单色托盘标记；托盘实时 CPU 仅改变活性点颜色：<50% 绿 / 50–79% 琥珀 / ≥80% 红，图标主体保持一致）；NSIS 安装器与卸载器使用新 `wintask.ico`；全部 PNG/ICO/预览图与 28 张黄金截图重新生成并通过 `--check`/`--check-english`；提取 exe 与 setup 关联图标确认均为新图标。
-- **关于页与法律文档（2026-12-22 重设计）**：关于页改为专业化卡片布局（保持标准设置弹窗尺寸，内容区使用独立可见滚动条并支持滚轮/拖动/点击轨道滚动；品牌/版本/发布候选/权限/版权、检查更新/复制脱敏诊断信息/退出、GitHub 与文档快捷入口、QQ 交流群、许可证、第三方组件、日志目录）；许可证与第三方许可声明从仓库根的 `LICENSE` 与 `THIRD-PARTY-NOTICES.md` 嵌入 UI 资源，弹窗内离线展示并可复制全文；第三方清单包含 36 个组件与 MIT/ISC 许可文本；新增 2 张黄金截图（`about-1240x800.png`、`about-third-party-1240x800.png`），Headless 新增关于页/法律弹窗断言（108 项测试）。
+- **关于页与法律文档（2026-12-22 重设计）**：关于页改为专业化卡片布局（保持标准设置弹窗尺寸，内容区使用独立可见滚动条并支持滚轮/拖动/点击轨道滚动；品牌/版本/发布通道/权限/版权、检查更新/复制脱敏诊断信息/退出、GitHub 与文档快捷入口、QQ 交流群、许可证、第三方组件、日志目录）；许可证与第三方许可声明从仓库根的 `LICENSE` 与 `THIRD-PARTY-NOTICES.md` 嵌入 UI 资源，弹窗内离线展示并可复制全文；第三方清单包含 36 个组件与 MIT/ISC 许可文本；新增 2 张黄金截图（`about-1240x800.png`、`about-third-party-1240x800.png`），Headless 新增关于页/法律弹窗断言（108 项测试）。
+
+### 0.7 正式发布文案与锁文件修复（2026-12-22，ADR-0018）
+
+- 关于页发布通道徽章由“发布候选”更新为“正式版”（英文 `Release`），Headless 中英文关于页断言同步；重新生成 28 张黄金截图（仅 `about-1240x800.png` 随徽章变化），`--check` 28/28 逐像素一致、`--check-english` 通过。
+- 锁文件修复：`dotnet restore WinTask.slnx --locked-mode` 通过（此前 AOT 发布把 `Microsoft.DotNet.ILCompiler` 与 `win-x64` RID 节点写入 7 个项目锁文件导致 NU1004）；Release 构建 0 警告、格式通过、**108/108 测试**（Domain 15、Engine/Storage 41、UI Headless 25、Windows 集成 27）、AOT 单文件 `WinTask.exe` 17,852,416 字节、AotSmoke 通过、依赖漏洞审计无漏洞、性能冒烟排序 P95 5.30 ms / 平滑 4.93 ms / 跳转 10.82 ms。
+- 发布包：`WinTask-0.1.0-setup.exe` 5,938,508 字节、便携 ZIP 7,691,155 字节、SBOM 49,615 字节（36 组件），`SHA256SUMS.txt` 5 文件校验通过，包内 README/CHANGELOG/LICENSE/RELEASE-NOTES 与仓库一致；`WinTask.exe` 与 `setup.exe` 均未签名（ADR-0018）。
 
 ---
 
@@ -97,7 +103,7 @@
 
 ## 2. 自动化验证结果（2026-12-21 历史基线）
 
-> 以下为 2026-12-21 基线数据（100 项测试等历史指标）；当前发布候选的最新复验结果（108 项测试、28 张黄金截图、17,852,416 字节、冷启动/热启动/UI tick、管理员端到端、ADR-0017 界面交互修复与关于页/法律文档重设计）见 §0。
+> 以下为 2026-12-21 基线数据（100 项测试等历史指标）；当前正式版的最新复验结果（108 项测试、28 张黄金截图、17,852,416 字节、冷启动/热启动/UI tick、管理员端到端、ADR-0017 界面交互修复与关于页/法律文档重设计）见 §0。
 
 | 项目 | 结果 |
 |---|---|
@@ -157,8 +163,8 @@
 | VM/兼容矩阵 | **按用户 2026-12-22 决定不做 VM 测试**：干净 Win10 22H2 VM、Win10 LTSC 2021、Win11 24H2/25H2、200% DPI 实机、RDP/多显示器未验证 | 本机 Win10 22H2 软件/默认渲染、真实窗口交互与 UIA 已验证；200% DPI 由离屏黄金截图覆盖；Win11 Mica 已按版本启用但实机外观未验证 |
 | 输入/无障碍/本地化 | 英文 UI、UIA 读取（20 行/8 表头/命令面板/中文文本输入）、Narrator 进程启动通过；**中文 IME 组合输入（微软拼音/搜狗）、Narrator 实机朗读、高对比实机未验证** | 需人工交互或后续实机验证 |
 | 权限/安全 | **UAC Helper、IFEO enable/接管/恢复、ETW 管理员采集端到端已通过**（本机，临时自签证书与清理）；UAC 交互取消、安全模式分支、第三方 Debugger 冲突、AV 拦截等策略分支由单测覆盖，未做交互/破坏性实测 | 管理员端到端详见 §0.2；IFEO 正式启用仍要求有效 Authenticode 签名 |
-| 发布交付 | **NSIS 3.11 实编、本机静默安装/运行/卸载、SBOM/许可清单/发布说明/SHA256SUMS 与签名流程（临时自签验证）已通过**；**EV Authenticode 证书未提供，当前产物未签名**；干净 VM 安装/卸载按 ADR-0014 不做 | 正式发布前需 EV 证书签名 `WinTask.exe` 与 `setup.exe`（`release.ps1 -SigningCertThumbprint <thumb> -TimestampServer <url>`） |
-| 更新通道 | 机制完成（`UpdateChannelConfig` 嵌入、`scripts/update-channel.ps1` 生成密钥/配置/签名清单、`release.ps1 -UpdateChannelConfig`）；**生产 manifest URL 与 ECDSA 公钥未注入**，公开构建返回“未配置”且不联网 | 发布时由用户提供官方 HTTPS 地址并保管私钥（本地 `local/keys/` 已生成测试密钥，未入库） |
+| 发布交付 | **NSIS 3.11 实编、本机静默安装/运行/卸载、SBOM/许可清单/发布说明/SHA256SUMS 与签名流程（临时自签验证）已通过**；**0.1.0 正式发布于 2026-12-22 按用户决定未做 EV 签名（ADR-0018）**；干净 VM 安装/卸载按 ADR-0014 不做 | 后续版本可提供 EV 证书签名 `WinTask.exe` 与 `setup.exe`（`release.ps1 -SigningCertThumbprint <thumb> -TimestampServer <url>`） |
+| 更新通道 | 机制完成（`UpdateChannelConfig` 嵌入、`scripts/update-channel.ps1` 生成密钥/配置/签名清单、`release.ps1 -UpdateChannelConfig`）；**0.1.0 正式发布未注入生产 manifest URL 与 ECDSA 公钥**，公开构建返回“未配置”且不联网 | 后续发布由用户提供官方 HTTPS 地址并保管私钥（本地 `local/keys/` 已生成测试密钥，未入库） |
 | 真实窗口/渲染 | 软件路径真实窗口、托盘悬停卡片、UIA、安装包内 exe 启动已验证；默认 D3D11 仅做冷启动计时与探针，未做视觉/帧率对照 | 需后续实机/VM 视觉对比 |
 | 原型 v6 断言差异 | 未做树视图父子真实进程树可视化拖拽/列换位拖拽（列换位右键/菜单已实现，拖拽属 0.2.0）；`≤860 px` 底部抽屉/横向资源条为原型降级（正式最小窗口 960×600）；28 张黄金截图已入库并接入 `--check` | 属版本边界或后续任务 |
 | UI 细节 | 自定义托盘悬停卡片已实现（原生宿主窗口 + GDI 卡片，真实窗口验证）；桌面/任务栏监控（0.2.0+ 规划预览）未实现；高对比样式为 token 回退级 | 其余按 0.2.0/后续回归清单处理 |
@@ -167,6 +173,6 @@
 
 ## 5. 下一步
 
-1. **对外发布前（外部资源）**：提供 EV 代码签名证书，使用 `scripts/release.ps1 -NsisPath <path> -SigningCertThumbprint <thumb> -TimestampServer <url>` 重新生成并签名发布产物；提供官方 HTTPS 更新清单地址与 ECDSA P-256 公钥（`scripts/update-channel.ps1` → `release.ps1 -UpdateChannelConfig`）；如项目启用 GitHub/官网，更新 README 与发布说明中的发布地址。
+1. **后续发布（外部资源）**：0.1.0 已按 ADR-0018 以未签名、无生产更新通道状态正式发布；如后续提供 EV 代码签名证书，使用 `scripts/release.ps1 -NsisPath <path> -SigningCertThumbprint <thumb> -TimestampServer <url>` 重新生成并签名发布产物；提供官方 HTTPS 更新清单地址与 ECDSA P-256 公钥（`scripts/update-channel.ps1` → `release.ps1 -UpdateChannelConfig`）；GitHub 发布地址为 `https://github.com/yuebo119/WinTask`。
 2. **0.1.x / 0.2.0 后续**：在干净物理基准机（4C/8GB 集显）与 VM 矩阵补做真冷启动、工作集（目标 ≤80 MB/60 MB）、72 h soak、Win11 Mica 实机、200% DPI/IME/Narrator 实机与 D3D11 视觉/帧率对照。
 3. 0.2.0 起按任务清单叠加服务/启动/连接/文件占用/完整列管理/Sheet 与侧栏拖拽/窗口操作；0.3.0 叠加 SQLite 历史、Why Slow、WCT、CLI/JSON 与 `.wtrace`。
