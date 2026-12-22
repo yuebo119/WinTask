@@ -19,9 +19,9 @@
   <p><a href="README.md">简体中文</a> · <strong>English</strong></p>
 </div>
 
-WinTask is a Task Manager replacement for Windows written in C#. It ships as a single `WinTask.exe` of about 17 MB — no installer required, no administrator rights needed, offline by default, and zero telemetry.
+WinTask is a Task Manager replacement for Windows written in C#. It ships as a single `WinTask.exe` of about 20 MB — no installer required, no administrator rights needed, offline by default, and zero telemetry.
 
-> **Status: 0.2.0 features implemented on main (not yet released); latest GitHub Release is 0.1.0.** Services, startup items, connections, file occupancy, full column management, window actions and advanced process operations are complete and locally verified. The 0.1.0 release is not EV code-signed, so Windows may warn about an unknown publisher; the About page can check GitHub Releases for updates.
+> **Status: 0.2.0 is implemented and has passed local pre-release verification (development build on main; release notes are ready, publication awaiting authorization); the latest GitHub Release is still 0.1.0.** Services, startup items, connections, file occupancy, full column management, window actions and advanced process operations are complete on main. Neither 0.1.0 nor 0.2.0 is EV code-signed, so Windows may warn about an unknown publisher; the About page can check GitHub Releases for updates.
 
 ## Screenshots
 
@@ -68,7 +68,7 @@ Release builds are on the [Releases](https://github.com/yuebo119/WinTask/release
 - **Run directly**: download `WinTask.exe` (NativeAOT single file) and run it. No installation or administrator rights required.
 - **Verify**: compare the SHA-256 of `WinTask.exe` with `SHA256SUMS.txt`; license and third-party notices are embedded in the About page.
 
-Requirements: Windows 10 22H2 x64 (19045) or later, and Windows 11 23H2+. The 0.1.0 release is not EV code-signed, so Windows may warn about an unknown publisher.
+Requirements: Windows 10 22H2 x64 (19045) or later, and Windows 11 23H2+. Neither the 0.1.0 nor the 0.2.0 release is EV code-signed, so Windows may warn about an unknown publisher.
 
 <details>
 <summary><strong>Build from source (for developers)</strong></summary>
@@ -86,15 +86,15 @@ dotnet publish src/WinTask.Desktop -c Release -r win-x64 -p:PublishAot=true -o a
 
 ## Quality and verification
 
-WinTask does not rely on gut feeling for speed or accuracy. Every release runs 109 automated tests, 29 pixel-compared screenshots, and checks for NativeAOT single-file publishing, dependency vulnerabilities and leaked secrets.
+WinTask does not rely on gut feeling for speed or accuracy. Every release runs 144 automated tests, 42 pixel-compared screenshots, and checks for NativeAOT single-file publishing, dependency vulnerabilities and leaked secrets.
 
-It also stays light in daily use: about 17 MB as a single file, a cold start around 0.12 s, a warm start around 0.08 s, and sorting a thousand process rows in about 1 ms. The About page checks GitHub Releases only when you click it, compares versions, downloads `WinTask.exe`, and verifies `SHA256SUMS.txt` plus code signing when available; unsigned builds require confirmation and failures keep the current version. Per the project's current decision, the 0.1.0 release skips 72-hour stability testing and virtual-machine installation testing. See [0.1.0 verification](docs/wintask-0.1.0-verification.md) for full data and open items.
+It also stays light in daily use: about 20 MB as a single file, a cold start around 0.12 s (measured on 0.1.0), a warm start around 0.10 s (measured on 0.2.0), and sorting a thousand process rows in about 1 ms. The About page checks GitHub Releases only when you click it, compares versions, downloads `WinTask.exe`, and verifies `SHA256SUMS.txt` plus code signing when available; unsigned builds require confirmation and failures keep the current version. 0.2.0 has completed 144 automated tests, 42 golden screenshots and a 6.4 s soak smoke test; the full 72-hour stability test has not been run yet and the VM matrix is skipped per ADR-0014. See [0.2.0 verification](docs/wintask-0.2.0-verification.md) for full data and open items.
 
 ## More documentation
 
 - [Documentation index](docs/README.md)
 - [Architecture](docs/wintask-architecture-design.md) · [UI/UX spec](docs/wintask-ui-ux-spec.md)
-- [0.1.0 verification](docs/wintask-0.1.0-verification.md) · [Release notes](docs/release-notes-0.1.0.md) · [Changelog](CHANGELOG.md)
+- [0.2.0 verification](docs/wintask-0.2.0-verification.md) · [0.2.0 release notes](docs/release-notes-0.2.0.md) · [0.1.0 verification](docs/wintask-0.1.0-verification.md) · [Changelog](CHANGELOG.md)
 - [Brand assets](assets/branding/README.md) · [Interactive prototype](prototype/README.md) · [ADR index](docs/adr/README.md)
 
 ## Community and feedback
