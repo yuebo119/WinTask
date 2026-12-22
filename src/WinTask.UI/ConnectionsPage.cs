@@ -1,0 +1,443 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using AwAUI.Platform;
+using AwAUI.UI;
+using WinTask.Domain;
+using WinTask.Engine;
+
+namespace WinTask.UI;
+
+/// <summary>Connections page: TCP/UDP endpoints, filters, grouping, disconnect and details.</summary>
+public sealed class ConnectionsPage : Component
+{
+    public AppModel? Model { get; set; }
+
+    public Ref<Element>? SearchRef { get; set; }
+
+    protected override Node Build()
+    {
+        Loc.Use(Model?.Settings.Language.Preference ?? LanguagePreference.SimplifiedChinese);
+        return Loc.Apply(BuildCore());
+    }
+
+    private Node BuildCore()
+    {
+        AppModel? model = Model;
+        if (model is null)
+        {
+            return new Div { Class = "wt-page" };
+        }
+
+        UiState ui = model.Ui.Value;
+        IReadOnlyList<ConnectionInfo> all = model.Connections.Value;
+        bool loading = model.ConnectionsLoading.Value;
+        string? error = model.ConnectionsError.Value;
+        List<ConnectionInfo> rows = ConnectionViewLogic.Filter(all, ui.ConnectionSearch, ui.ConnectionFilter);
+        if (ui.ConnectionHideSystem)
+        {
+            rows.RemoveAll(IsSystemConnection);
+        }
+
+        var toolbar = BuildToolbar(model, ui, all);
+        var table = BuildTable(model, ui, rows, loading, error);
+        return new Div
+        {
+            Class = "wt-page wt-page-connections",
+            AriaLabel = "连接",
+            Children = [toolbar, new Div { Class = "wt-card", Children = [table] }],
+        };
+    }
+
+    private static bool IsSystemConnection(ConnectionInfo item) =>
+        item.Pid is 0 or 4
+        || item.ProcessName is "System" or "System Idle Process" or "Registry" or "Memory Compression" or "Secure System" or "System Interrupts" or "未知";
+
+    private Node BuildToolbar(AppModel model, UiState ui, IReadOnlyList<ConnectionInfo> all)
+    {
+        List<ConnectionInfo> selected = SelectedConnections(all, ui.SelectedConnections);
+        bool single = selected.Count == 1;
+        bool canDisconnect = selected.Count > 0 && selected.TrueForAll(c => c.CanDisconnect);
+
+        var toolbar = new Div { Class = "wt-toolbar" };
+        toolbar.Children.Add(ManagementUi.SearchBox(ui.ConnectionSearch, "搜索端口、PID、进程或地址", model.SetConnectionSearch, SearchRef));
+        toolbar.Children.Add(ManagementUi.Segmented(
+            ("全部", ui.ConnectionFilter == ConnectionFilter.All, () => model.SetConnectionFilter(ConnectionFilter.All)),
+            ("TCP", ui.ConnectionFilter == ConnectionFilter.Tcp, () => model.SetConnectionFilter(ConnectionFilter.Tcp)),
+            ("UDP", ui.ConnectionFilter == ConnectionFilter.Udp, () => model.SetConnectionFilter(ConnectionFilter.Udp)),
+            ("监听", ui.ConnectionFilter == ConnectionFilter.Listen, () => model.SetConnectionFilter(ConnectionFilter.Listen)),
+            ("已建立", ui.ConnectionFilter == ConnectionFilter.Established, () => model.SetConnectionFilter(ConnectionFilter.Established))));
+        toolbar.Children.Add(new Div { Class = "wt-toolbar-spacer" });
+        toolbar.Children.Add(ManagementUi.Segmented(
+            ("列表", !ui.ConnectionGrouped, () => model.SetConnectionGrouped(false)),
+            ("按应用", ui.ConnectionGrouped, () => model.SetConnectionGrouped(true))));
+        toolbar.Children.Add(UiKit.Button(
+            ui.ConnectionHideSystem ? "显示系统" : "隐藏系统",
+            () => model.SetConnectionHideSystem(!ui.ConnectionHideSystem),
+            "ghost small",
+            tooltip: ui.ConnectionHideSystem ? "显示系统进程的连接" : "隐藏 PID 0/4 与系统进程的连接"));
+        toolbar.Children.Add(UiKit.Button(
+            "转到进程",
+            () =>
+            {
+                if (selected.Count == 1)
+                {
+                    model.NavigateToProcess(selected[0].OwnerKey, selected[0].Pid, selected[0].ProcessName);
+                }
+            },
+            "small",
+            disabled: !single,
+            tooltip: single ? null : "请选择单条连接以转到进程",
+            icon: WtIcons.Apps));
+        toolbar.Children.Add(UiKit.Button(
+            "断开连接",
+            () => model.RequestDisconnectConnections(selected),
+            "danger-soft small",
+            disabled: !canDisconnect,
+            tooltip: selected.Count == 0 ? "请先选择连接" : canDisconnect ? "断开选中连接" : "仅支持断开 IPv4 TCP 连接；IPv6/UDP 不提供强制断开",
+            icon: WtIcons.X));
+        toolbar.Children.Add(UiKit.IconButton(WtIcons.Refresh, () => _ = model.LoadConnectionsAsync(), "刷新连接", tooltip: "刷新（2 秒自动刷新）", size: 14));
+        return toolbar;
+    }
+
+    private static List<ConnectionInfo> SelectedConnections(IReadOnlyList<ConnectionInfo> all, HashSet<string> selected)
+    {
+        var result = new List<ConnectionInfo>();
+        if (selected.Count == 0)
+        {
+            return result;
+        }
+
+        for (int i = 0; i < all.Count; i++)
+        {
+            if (selected.Contains(all[i].Id))
+            {
+                result.Add(all[i]);
+            }
+        }
+
+        return result;
+    }
+
+    private static Node BuildTable(AppModel model, UiState ui, List<ConnectionInfo> rows, bool loading, string? error)
+    {
+        const string cols = "minmax(180px, 1.2fr) 72px 104px minmax(140px, 1fr) 76px minmax(140px, 1fr) 76px 116px";
+        var table = new Div { Class = "wt-mt", Role = Role.Grid, AriaLabel = "连接列表", Style = "--wt-mcols: " + cols + ";" };
+        table.Attributes["role"] = "grid";
+        var header = new Div { Class = "wt-mt-head", Role = Role.Row };
+        header.Children.Add(ManagementUi.HeaderCell("进程", "name"));
+        header.Children.Add(ManagementUi.HeaderCell("PID", "num"));
+        header.Children.Add(ManagementUi.HeaderCell("协议", ""));
+        header.Children.Add(ManagementUi.HeaderCell("本地地址", ""));
+        header.Children.Add(ManagementUi.HeaderCell("本地端口", "num"));
+        header.Children.Add(ManagementUi.HeaderCell("远端地址", ""));
+        header.Children.Add(ManagementUi.HeaderCell("远端端口", "num"));
+        header.Children.Add(ManagementUi.HeaderCell("状态", ""));
+        table.Children.Add(header);
+
+        var scroll = new Div { Class = "wt-mt-scroll" };
+        if (loading && rows.Count == 0)
+        {
+            scroll.Children.Add(ManagementUi.EmptyState("正在读取连接…", "通过 IP Helper 枚举 TCP/UDP 端点", "…"));
+        }
+        else if (!string.IsNullOrEmpty(error) && rows.Count == 0)
+        {
+            scroll.Children.Add(ManagementUi.EmptyState("无法读取连接", error!, "!"));
+        }
+        else if (rows.Count == 0)
+        {
+            scroll.Children.Add(ManagementUi.EmptyState("没有匹配的连接", "调整搜索关键词或协议/状态筛选。", "≡"));
+        }
+        else
+        {
+            var inner = new Div { Class = "wt-mt-inner" };
+            if (ui.ConnectionGrouped)
+            {
+                List<ConnectionGroup> groups = ConnectionViewLogic.GroupByApp(rows);
+                for (int g = 0; g < groups.Count; g++)
+                {
+                    ConnectionGroup group = groups[g];
+                    bool expanded = !ui.CollapsedConnectionGroups.Contains(group.Key);
+                    var headerCells = new List<Node>
+                    {
+                        BuildGroupCell(group, expanded, ui.ConnectionGrouped),
+                        ManagementUi.Cell(string.Empty),
+                        ManagementUi.Cell(string.Empty),
+                        ManagementUi.Cell(string.Empty),
+                        ManagementUi.Cell(string.Empty),
+                        ManagementUi.Cell(string.Empty),
+                        ManagementUi.Cell(string.Empty),
+                        ManagementUi.Cell(string.Empty),
+                    };
+                    string groupKey = group.Key;
+                    inner.Children.Add(ManagementUi.Row(
+                        string.Empty,
+                        selected: false,
+                        group: true,
+                        onClick: e =>
+                        {
+                            e.StopPropagation();
+                            model.ToggleConnectionGroupCollapsed(groupKey);
+                        },
+                        cells: headerCells,
+                        ariaLabel: group.Title + "（" + group.Items.Count.ToString(CultureInfo.InvariantCulture) + " 个连接）"));
+                    if (!expanded)
+                    {
+                        continue;
+                    }
+
+                    for (int i = 0; i < group.Items.Count; i++)
+                    {
+                        inner.Children.Add(BuildConnectionRow(model, ui, group.Items[i], indented: true));
+                    }
+                }
+            }
+            else
+            {
+                for (int i = 0; i < rows.Count; i++)
+                {
+                    inner.Children.Add(BuildConnectionRow(model, ui, rows[i], indented: false));
+                }
+            }
+
+            scroll.Children.Add(inner);
+        }
+
+        table.Children.Add(scroll);
+        return table;
+    }
+
+    private static Node BuildGroupCell(ConnectionGroup group, bool expanded, bool grouped)
+    {
+        var cell = new Div { Class = "wt-mt-cell name wt-mt-group-cell" };
+        cell.Attributes["role"] = "gridcell";
+        cell.Children.Add(new Span(expanded ? "▾" : "▸") { Class = "wt-mt-chevron" });
+        cell.Children.Add(new Text(group.Title) { Class = "wt-mt-name" });
+        cell.Children.Add(new Span("(" + group.Items.Count.ToString(CultureInfo.InvariantCulture) + ")") { Class = "wt-mt-sub-inline" });
+        if (group.IsUnknown)
+        {
+            cell.Children.Add(new Span("未知/无所属") { Class = "wt-mini-badge" });
+        }
+
+        _ = grouped;
+        return cell;
+    }
+
+    private static Node BuildConnectionRow(AppModel model, UiState ui, ConnectionInfo connection, bool indented)
+    {
+        bool selected = ui.SelectedConnections.Contains(connection.Id);
+        string remoteAddress = connection.RemotePort == 0 || connection.RemoteAddress == "*" ? "—" : connection.RemoteAddress;
+        string remotePort = connection.RemotePort == 0 ? "—" : connection.RemotePort.ToString(CultureInfo.InvariantCulture);
+        var cells = new List<Node>
+        {
+            BuildNameCell(connection, indented),
+            ManagementUi.Cell(connection.Pid.ToString(CultureInfo.InvariantCulture), "num"),
+            BuildProtocolCell(connection),
+            ManagementUi.Cell(connection.LocalAddress, "mono", connection.LocalAddress),
+            ManagementUi.Cell(connection.LocalPort.ToString(CultureInfo.InvariantCulture), "num"),
+            ManagementUi.Cell(remoteAddress, "mono " + (remotePort == "—" ? "muted" : string.Empty), remoteAddress),
+            ManagementUi.Cell(remotePort, "num " + (remotePort == "—" ? "muted" : string.Empty)),
+            BuildStateCell(connection),
+        };
+
+        ConnectionInfo captured = connection;
+        return ManagementUi.Row(
+            string.Empty,
+            selected,
+            onClick: e =>
+            {
+                bool ctrl = (e.Modifiers & KeyModifiers.Control) != 0;
+                if (ctrl)
+                {
+                    model.ToggleConnectionSelection(captured.Id, additive: true);
+                }
+                else
+                {
+                    model.SelectOnlyConnection(captured.Id);
+                }
+            },
+            onDoubleClick: e =>
+            {
+                e.StopPropagation();
+                model.SelectOnlyConnection(captured.Id);
+                model.OpenConnectionDetail(captured);
+            },
+            onRightClick: e =>
+            {
+                if (!model.Ui.Peek().SelectedConnections.Contains(captured.Id))
+                {
+                    model.SelectOnlyConnection(captured.Id);
+                }
+
+                model.OpenContextMenu(BuildRowMenu(model, captured, e.Position.X, e.Position.Y));
+            },
+            cells: cells,
+            ariaLabel: connection.ProcessName + "，PID " + connection.Pid.ToString(CultureInfo.InvariantCulture) + "，" + ConnectionViewLogic.ProtocolText(connection) + "，" + connection.LocalAddress + ":" + connection.LocalPort.ToString(CultureInfo.InvariantCulture));
+    }
+
+    private static Node BuildNameCell(ConnectionInfo connection, bool indented)
+    {
+        var cell = new Div { Class = "wt-mt-cell name" + (indented ? " wt-mt-indent" : string.Empty) };
+        cell.Attributes["role"] = "gridcell";
+        cell.Children.Add(UiKit.AppGlyph(connection.ProcessName, connection.ProcessName));
+        var text = new Div { Class = "wt-mt-name-text" };
+        text.Children.Add(new Text(connection.ProcessName) { Class = "wt-mt-name" });
+        if (!string.IsNullOrWhiteSpace(connection.ProcessPath))
+        {
+            text.Children.Add(new Text(connection.ProcessPath!) { Class = "wt-mt-sub" });
+        }
+
+        cell.Children.Add(text);
+        return cell;
+    }
+
+    private static Node BuildProtocolCell(ConnectionInfo connection)
+    {
+        var cell = new Div { Class = "wt-mt-cell" };
+        cell.Attributes["role"] = "gridcell";
+        cell.Children.Add(UiKit.Badge(ConnectionViewLogic.ProtocolText(connection), connection.Protocol == ConnectionProtocol.Tcp ? "efficiency" : "suspended"));
+        if (connection.Family == ConnectionAddressFamily.IPv6)
+        {
+            cell.Children.Add(new Span("v6") { Class = "wt-mini-badge" });
+        }
+
+        return cell;
+    }
+
+    private static Node BuildStateCell(ConnectionInfo connection)
+    {
+        var cell = new Div { Class = "wt-mt-cell" };
+        cell.Attributes["role"] = "gridcell";
+        cell.Children.Add(UiKit.Badge(ConnectionViewLogic.StateText(connection), ManagementUi.ConnectionStateClass(connection.State)));
+        return cell;
+    }
+
+    public static ContextMenuModel BuildRowMenu(AppModel model, ConnectionInfo connection, double x, double y)
+    {
+        bool hasProcess = connection.Pid != 0;
+        var items = new List<ContextMenuItem>
+        {
+            new("详情", Invoke: () => model.OpenConnectionDetail(connection)),
+            new(
+                "转到进程",
+                Disabled: !hasProcess,
+                DisabledReason: hasProcess ? null : "PID 0 没有对应的用户态进程",
+                Invoke: hasProcess ? () => model.NavigateToProcess(connection.OwnerKey, connection.Pid, connection.ProcessName) : null),
+            new(
+                "结束进程",
+                Destructive: true,
+                Disabled: !hasProcess,
+                DisabledReason: hasProcess ? null : "PID 0 没有对应的用户态进程",
+                Invoke: hasProcess ? () => model.RequestEndConnectionProcess(connection) : null),
+            new(
+                "断开连接",
+                Destructive: true,
+                Disabled: !connection.CanDisconnect,
+                DisabledReason: connection.CanDisconnect ? null : "仅支持断开 IPv4 TCP 连接；IPv6/UDP 不提供强制断开",
+                Invoke: connection.CanDisconnect ? () => model.RequestDisconnectConnections([connection]) : null),
+            new(string.Empty, IsSeparator: true),
+            new("复制本地地址", Invoke: () => _ = model.CopyTextAndToastAsync(connection.LocalAddress + ":" + connection.LocalPort.ToString(CultureInfo.InvariantCulture), "已复制本地地址")),
+            new(
+                "复制远端地址",
+                Disabled: connection.RemoteAddress == "*" || connection.RemotePort == 0,
+                DisabledReason: connection.RemoteAddress == "*" || connection.RemotePort == 0 ? "该连接没有远端地址" : null,
+                Invoke: connection.RemoteAddress == "*" || connection.RemotePort == 0 ? null : () => _ = model.CopyTextAndToastAsync(connection.RemoteAddress + ":" + connection.RemotePort.ToString(CultureInfo.InvariantCulture), "已复制远端地址")),
+            new("复制连接信息", Invoke: () => _ = model.CopyTextAndToastAsync(BuildConnectionTsv(connection), "已复制连接信息")),
+        };
+        return new ContextMenuModel(items, x, y);
+    }
+
+    public static Node? BuildDetailSheet(AppModel model, UiState ui, IReadOnlyList<ConnectionInfo> connections)
+    {
+        if (ui.ConnectionDetailId is not { } id)
+        {
+            return null;
+        }
+
+        ConnectionInfo? found = null;
+        for (int i = 0; i < connections.Count; i++)
+        {
+            if (string.Equals(connections[i].Id, id, StringComparison.Ordinal))
+            {
+                found = connections[i];
+                break;
+            }
+        }
+
+        if (found is null)
+        {
+            return null;
+        }
+
+        ConnectionInfo connection = found;
+        var badges = new NodeList
+        {
+            UiKit.Badge(ConnectionViewLogic.ProtocolText(connection), connection.Protocol == ConnectionProtocol.Tcp ? "efficiency" : "suspended"),
+            UiKit.Badge(connection.Family == ConnectionAddressFamily.IPv6 ? "IPv6" : "IPv4", "group"),
+            UiKit.Badge(ConnectionViewLogic.StateText(connection), ManagementUi.ConnectionStateClass(connection.State)),
+        };
+        Node icon = new Div
+        {
+            Class = "wt-app-glyph wt-app-c3 lg",
+            Children = [UiKit.Icon(WtIcons.Plug, 18)],
+        };
+        Node header = ManagementUi.SheetHeader(
+            connection.ProcessName,
+            string.Create(CultureInfo.InvariantCulture, $"PID {connection.Pid} · {connection.LocalAddress}:{connection.LocalPort}"),
+            badges,
+            model.CloseConnectionDetail,
+            icon);
+
+        var actions = new Div { Class = "wt-sheet-actions" };
+        actions.Children.Add(UiKit.Button("转到进程", () => model.NavigateToProcess(connection.OwnerKey, connection.Pid, connection.ProcessName), "small", disabled: connection.Pid == 0, tooltip: connection.Pid == 0 ? "PID 0 没有对应的用户态进程" : null, icon: WtIcons.Apps));
+        actions.Children.Add(UiKit.Button("结束进程", () => model.RequestEndConnectionProcess(connection), "danger-soft small", disabled: connection.Pid == 0, tooltip: connection.Pid == 0 ? "PID 0 没有对应的用户态进程" : null, icon: WtIcons.Square));
+        actions.Children.Add(UiKit.Button("断开连接", () => model.RequestDisconnectConnections([connection]), "danger-soft small", disabled: !connection.CanDisconnect, tooltip: connection.CanDisconnect ? null : "仅支持断开 IPv4 TCP 连接；IPv6/UDP 不提供强制断开", icon: WtIcons.X));
+        actions.Children.Add(UiKit.Button("复制详情", () => _ = model.CopyTextAndToastAsync(BuildConnectionDetailText(connection), "已复制连接详情"), "ghost small", icon: WtIcons.Copy));
+
+        var body = new NodeList();
+        var endpoint = new Div { Class = "wt-sheet-card" };
+        endpoint.Children.Add(new Text("端点") { Class = "wt-detail-card-title" });
+        var kv = new Div { Class = "wt-kv-list" };
+        kv.Children.Add(UiKit.Kv("协议", ConnectionViewLogic.ProtocolText(connection) + (connection.Family == ConnectionAddressFamily.IPv6 ? " · IPv6" : " · IPv4")));
+        kv.Children.Add(UiKit.Kv("本地地址", connection.LocalAddress, "mono"));
+        kv.Children.Add(UiKit.Kv("本地端口", connection.LocalPort.ToString(CultureInfo.InvariantCulture)));
+        kv.Children.Add(UiKit.Kv("远端地址", connection.RemoteAddress == "*" || connection.RemotePort == 0 ? null : connection.RemoteAddress, "mono"));
+        kv.Children.Add(UiKit.Kv("远端端口", connection.RemotePort == 0 ? null : connection.RemotePort.ToString(CultureInfo.InvariantCulture)));
+        kv.Children.Add(UiKit.Kv("状态", ConnectionViewLogic.StateText(connection)));
+        endpoint.Children.Add(kv);
+        body.Add(endpoint);
+
+        var process = new Div { Class = "wt-sheet-card" };
+        process.Children.Add(new Text("进程") { Class = "wt-detail-card-title" });
+        var pKv = new Div { Class = "wt-kv-list" };
+        pKv.Children.Add(UiKit.Kv("进程", connection.ProcessName));
+        pKv.Children.Add(UiKit.Kv("PID", connection.Pid.ToString(CultureInfo.InvariantCulture)));
+        pKv.Children.Add(UiKit.Kv("路径", connection.ProcessPath, "mono"));
+        process.Children.Add(pKv);
+        body.Add(process);
+
+        var flow = new Div { Class = "wt-sheet-card" };
+        flow.Children.Add(new Text("流量与时长") { Class = "wt-detail-card-title" });
+        var fKv = new Div { Class = "wt-kv-list" };
+        fKv.Children.Add(UiKit.Kv("流量", connection.SentBytes is null && connection.ReceivedBytes is null ? "—（需要每连接 ETW 观测）" : MetricFormatter.FormatBytes((connection.SentBytes ?? 0) + (connection.ReceivedBytes ?? 0))));
+        fKv.Children.Add(UiKit.Kv("时长", connection.Duration is null ? "—（需要连接建立观测）" : connection.Duration.Value.ToString(@"hh\:mm\:ss", CultureInfo.InvariantCulture)));
+        flow.Children.Add(fKv);
+        body.Add(flow);
+
+        return ManagementUi.Sheet(model, "连接详情", header, actions, body);
+    }
+
+    private static string BuildConnectionTsv(ConnectionInfo c) =>
+        c.ProcessName + "\t" + c.Pid.ToString(CultureInfo.InvariantCulture) + "\t" + ConnectionViewLogic.ProtocolText(c) + "\t"
+        + c.LocalAddress + "\t" + c.LocalPort.ToString(CultureInfo.InvariantCulture) + "\t"
+        + (c.RemotePort == 0 ? "*" : c.RemoteAddress) + "\t" + (c.RemotePort == 0 ? "*" : c.RemotePort.ToString(CultureInfo.InvariantCulture)) + "\t" + ConnectionViewLogic.StateText(c);
+
+    private static string BuildConnectionDetailText(ConnectionInfo c) => string.Join('\n',
+        "进程: " + c.ProcessName,
+        "PID: " + c.Pid.ToString(CultureInfo.InvariantCulture),
+        "协议: " + ConnectionViewLogic.ProtocolText(c) + " / " + (c.Family == ConnectionAddressFamily.IPv6 ? "IPv6" : "IPv4"),
+        "本地地址: " + c.LocalAddress + ":" + c.LocalPort.ToString(CultureInfo.InvariantCulture),
+        "远端地址: " + (c.RemotePort == 0 ? "—" : c.RemoteAddress + ":" + c.RemotePort.ToString(CultureInfo.InvariantCulture)),
+        "状态: " + ConnectionViewLogic.StateText(c),
+        "路径: " + (c.ProcessPath ?? "—"));
+}

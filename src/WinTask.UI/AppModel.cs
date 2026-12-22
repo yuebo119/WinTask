@@ -50,6 +50,13 @@ public sealed record PendingConfirmation(
     IReadOnlyList<PendingCommand> Commands,
     CommandPolicyContext Context);
 
+public sealed record PendingActionConfirmation(
+    string Title,
+    string Message,
+    string ConfirmLabel,
+    bool Destructive,
+    Func<Task> Action);
+
 public sealed record ContextMenuItem(
     string Label,
     string? Shortcut = null,
@@ -93,7 +100,7 @@ public sealed record UiState
 
     public bool Paused { get; init; }
 
-    public int IntervalSeconds { get; init; } = 1;
+    public double IntervalSeconds { get; init; } = 1;
 
     public HashSet<ProcessKey> Selected { get; init; } = [];
 
@@ -186,13 +193,105 @@ public sealed record UiState
     public double PerfStatsWidth { get; init; } = PerformanceSettings.DefaultStatsWidth;
 
     public double? PerfSidebarWidth { get; init; }
+
+    /// <summary>Row index the table should bring into view; paired with ScrollRevision to re-trigger.</summary>
+    public int ScrollToIndex { get; init; } = -1;
+
+    public int ScrollRevision { get; init; }
+
+    // ---- 0.2.0 services / startup / connections ----
+    public string ServiceSearch { get; init; } = string.Empty;
+
+    public ServiceStatusFilter ServiceFilter { get; init; } = ServiceStatusFilter.All;
+
+    public ServiceSortKey ServiceSortKey { get; init; } = ServiceSortKey.Name;
+
+    public bool ServiceSortDescending { get; init; }
+
+    public HashSet<string> SelectedServices { get; init; } = new(StringComparer.OrdinalIgnoreCase);
+
+    public string? ServiceDetailName { get; init; }
+
+    public string StartupSearch { get; init; } = string.Empty;
+
+    public StartupStatusFilter StartupStatusFilter { get; init; } = StartupStatusFilter.All;
+
+    public StartupLocationFilter StartupLocationFilter { get; init; } = StartupLocationFilter.All;
+
+    public HashSet<string> SelectedStartup { get; init; } = new(StringComparer.Ordinal);
+
+    public string? StartupDetailId { get; init; }
+
+    public string ConnectionSearch { get; init; } = string.Empty;
+
+    public ConnectionFilter ConnectionFilter { get; init; } = ConnectionFilter.All;
+
+    public bool ConnectionGrouped { get; init; }
+
+    public HashSet<string> CollapsedConnectionGroups { get; init; } = new(StringComparer.OrdinalIgnoreCase);
+
+    public bool ConnectionHideSystem { get; init; }
+
+    public HashSet<string> SelectedConnections { get; init; } = new(StringComparer.Ordinal);
+
+    public string? ConnectionDetailId { get; init; }
+
+    // ---- 0.2.0 file occupancy ----
+    public bool FileOccupancyOpen { get; init; }
+
+    public string FileOccupancyPath { get; init; } = string.Empty;
+
+    public bool FileOccupancyRecursive { get; init; } = true;
+
+    public bool FileOccupancyBusy { get; init; }
+
+    public int FileOccupancyPercent { get; init; }
+
+    public string FileOccupancyStage { get; init; } = string.Empty;
+
+    public FileOccupancyResult? FileOccupancyResult { get; init; }
+
+    public string? FileOccupancyError { get; init; }
+
+    // ---- 0.2.0 columns / resource display / sheet / advanced ops ----
+    public bool ColumnDialogOpen { get; init; }
+
+    public string ColumnDialogSearch { get; init; } = string.Empty;
+
+    public string ColumnDialogCategory { get; init; } = "all";
+
+    public ResourceDisplayMode ResourceMode { get; init; } = ResourceDisplayMode.Actual;
+
+    public double DetailSheetWidth { get; init; } = 448;
+
+    public double DetailSheetHeightPercent { get; init; } = 72;
+
+    public ProcessKey? AdvancedKey { get; init; }
+
+    public ProcessAdvancedOptions? AdvancedOptions { get; init; }
+
+    public string? AdvancedError { get; init; }
+
+    public ulong AdvancedAffinityMask { get; init; }
+
+    public IoPriorityLevel AdvancedIoPriority { get; init; } = IoPriorityLevel.Normal;
+
+    public int AdvancedMemoryPriority { get; init; } = 5;
+
+    public HashSet<int> AdvancedCpuSets { get; init; } = [];
+
+    public bool WindowPickerActive { get; init; }
+
+    public bool ShowKernelTime { get; init; }
+
+    public PendingActionConfirmation? ActionConfirm { get; init; }
 }
 
 /// <summary>
 /// UI state container and command facade. All mutations go through state updates so the AwAUI
 /// reconciler refreshes only the affected components.
 /// </summary>
-public sealed class AppModel
+public sealed partial class AppModel
 {
     private readonly SemaphoreSlim _saveGate = new(1, 1);
     private readonly ProcessColumns[] _viewBuffers = [new ProcessColumns(512), new ProcessColumns(512)];
@@ -211,6 +310,14 @@ public sealed class AppModel
     private ProcessViewMode _freezeViewMode;
     private HashSet<string>? _freezeCollapsedGroups;
     private HashSet<ProcessKey>? _freezeCollapsedProcesses;
+    private long _lastServicesRefreshMs;
+    private long _lastConnectionsRefreshMs;
+    private int _servicesLoadInFlight;
+    private int _startupLoadInFlight;
+    private int _connectionsLoadInFlight;
+    private long _occupancyQueryId;
+    private ProcessKey? _detailWindowsKey;
+    private ProcessKey? _detailServicesKey;
 
     public AppModel(AppRuntime runtime, AppSettings settings)
     {
@@ -233,6 +340,13 @@ public sealed class AppModel
             PerfStatsWidth = Settings.Performance.StatsWidth,
             PerfSidebarWidth = Settings.Performance.SidebarWidth,
             ReplacementStatus = runtime.TaskManagerReplacement?.GetStatus() ?? TaskManagerReplacementStatus.Disabled,
+            ResourceMode = Settings.ProcessTable.ResourceDisplayMode,
+            DetailSheetWidth = Settings.ProcessTable.DetailSheetWidth,
+            DetailSheetHeightPercent = Settings.ProcessTable.DetailSheetHeightPercent,
+            ShowKernelTime = Settings.Refresh.ShowKernelTime,
+            ConnectionGrouped = Settings.Connections.Grouped,
+            ConnectionHideSystem = Settings.Connections.HideSystem,
+            CollapsedConnectionGroups = new HashSet<string>(Settings.Connections.CollapsedGroups, StringComparer.OrdinalIgnoreCase),
         };
         Ui = new State<UiState>(initial);
         Icons = new ProcessIconCache(runtime.Icons);
@@ -261,6 +375,28 @@ public sealed class AppModel
 
     public State<bool> HardwareLoading { get; } = new(false);
 
+    public State<IReadOnlyList<ServiceInfo>> Services { get; } = new(Array.Empty<ServiceInfo>());
+
+    public State<bool> ServicesLoading { get; } = new(false);
+
+    public State<string?> ServicesError { get; } = new((string?)null);
+
+    public State<IReadOnlyList<StartupItem>> StartupItems { get; } = new(Array.Empty<StartupItem>());
+
+    public State<bool> StartupLoading { get; } = new(false);
+
+    public State<string?> StartupError { get; } = new((string?)null);
+
+    public State<IReadOnlyList<ConnectionInfo>> Connections { get; } = new(Array.Empty<ConnectionInfo>());
+
+    public State<bool> ConnectionsLoading { get; } = new(false);
+
+    public State<string?> ConnectionsError { get; } = new((string?)null);
+
+    public State<IReadOnlyList<WindowInfo>> DetailWindows { get; } = new(Array.Empty<WindowInfo>());
+
+    public State<IReadOnlyList<ServiceInfo>> DetailHostedServices { get; } = new(Array.Empty<ServiceInfo>());
+
     public ProcessIconCache Icons { get; }
 
     public PerformanceHistory History { get; } = new();
@@ -278,6 +414,10 @@ public sealed class AppModel
 
     public Func<Task>? RestartElevatedAsync { get; set; }
 
+    public Func<Task>? OpenServicesConsoleAsync { get; set; }
+
+    public Func<bool, Task<string?>>? PickPathAsync { get; set; }
+
     public Action? RequestExit { get; set; }
 
     public Action<AppSettings>? SettingsChanged { get; set; }
@@ -291,14 +431,19 @@ public sealed class AppModel
     public static ColumnConfig ReadColumns(ProcessTableSettings table)
     {
         var order = new List<ProcessColumnKey>();
-        var hidden = table.Columns is { Count: > 0 } ? new HashSet<ProcessColumnKey>() : DefaultHiddenColumns();
+        // Columns introduced after a saved settings file was written stay hidden until the user enables them.
+        var hidden = DefaultHiddenColumns();
         var widths = new Dictionary<ProcessColumnKey, double>();
         if (table.Columns is { Count: > 0 })
         {
             foreach (ProcessColumnSettings column in table.Columns)
             {
                 order.Add(column.Key);
-                if (!column.Visible && column.Key != ProcessColumnKey.Name)
+                if (column.Visible)
+                {
+                    hidden.Remove(column.Key);
+                }
+                else if (column.Key != ProcessColumnKey.Name)
                 {
                     hidden.Add(column.Key);
                 }
@@ -484,9 +629,9 @@ public sealed class AppModel
         _ = SaveSettingsAsync();
     }
 
-    public void SetInterval(int seconds)
+    public void SetInterval(double seconds)
     {
-        if (seconds is not (1 or 2 or 5))
+        if (seconds is not (0.5 or 1 or 2 or 5))
         {
             seconds = 1;
         }
@@ -516,6 +661,7 @@ public sealed class AppModel
     {
         RequestSamplingRefresh();
         RefreshFromSnapshot(force: true);
+        _ = RefreshCurrentPageAsync();
     }
 
     // ---- discrete navigation & table state ----
@@ -531,6 +677,7 @@ public sealed class AppModel
             _ = EnsureHardwareAsync(forceRefresh: false);
         }
 
+        _ = OnPageActivatedAsync(page);
         _ = SaveSettingsAsync();
     }
 
@@ -649,6 +796,11 @@ public sealed class AppModel
 
     public void HandleRowClick(ProcessViewRow[] viewRows, ProcessViewRow clicked, bool ctrl, bool shift)
     {
+        if (clicked.IsSection)
+        {
+            return;
+        }
+
         UiState ui = Ui.Peek();
         ProcessRowCollection all = Snapshot.Peek().Rows;
         if (clicked.IsGroup)
@@ -662,7 +814,7 @@ public sealed class AppModel
         var rows = new List<ProcessRowView>(viewRows.Length);
         for (int i = 0; i < viewRows.Length; i++)
         {
-            if (!viewRows[i].IsGroup)
+            if (viewRows[i].IsProcess)
             {
                 rows.Add(viewRows[i].Row);
             }
@@ -679,13 +831,66 @@ public sealed class AppModel
         var keys = new HashSet<ProcessKey>();
         for (int i = 0; i < viewRows.Length; i++)
         {
-            if (!viewRows[i].IsGroup)
+            if (viewRows[i].IsProcess)
             {
                 keys.Add(viewRows[i].Key);
             }
         }
 
         UpdateUi(s => s with { Selected = keys });
+    }
+
+    /// <summary>Selects the row under a right-click; keeps an existing multi-selection when it already includes the row.</summary>
+    public void SelectRowForContext(ProcessViewRow clicked)
+    {
+        if (clicked.IsSection)
+        {
+            return;
+        }
+
+        UiState ui = Ui.Peek();
+        if (clicked.IsGroup)
+        {
+            var selected = new HashSet<ProcessKey>();
+            SelectionLogic.SelectGroup(Snapshot.Peek().Rows, selected, clicked.GroupKey, additive: false);
+            if (!selected.SetEquals(ui.Selected))
+            {
+                UpdateUi(s => s with { Selected = selected, Anchor = null, ContextMenu = null });
+            }
+
+            return;
+        }
+
+        if (!ui.Selected.Contains(clicked.Key))
+        {
+            UpdateUi(s => s with { Selected = [clicked.Key], Anchor = clicked.Key, ContextMenu = null });
+        }
+    }
+
+    /// <summary>Applies a type-ahead match (process row or app group) and requests the table to scroll it into view.</summary>
+    public void SelectTypeAheadRow(ProcessViewRow[] viewRows, int index)
+    {
+        if (index < 0 || index >= viewRows.Length)
+        {
+            return;
+        }
+
+        ProcessViewRow row = viewRows[index];
+        if (row.IsSection)
+        {
+            return;
+        }
+
+        if (row.IsGroup)
+        {
+            var selected = new HashSet<ProcessKey>();
+            SelectionLogic.SelectGroup(Snapshot.Peek().Rows, selected, row.GroupKey, additive: false);
+            UpdateUi(s => s with { Selected = selected, Anchor = null, ScrollToIndex = index, ScrollRevision = s.ScrollRevision + 1, ContextMenu = null });
+            return;
+        }
+
+        ProcessKey key = row.Key;
+        UpdateUi(s => s with { Selected = [key], Anchor = key, ScrollToIndex = index, ScrollRevision = s.ScrollRevision + 1, ContextMenu = null });
     }
 
     public void ClearSelection() => UpdateUi(s => s with { Selected = [], Anchor = null });
@@ -727,9 +932,18 @@ public sealed class AppModel
 
         UpdateUi(s => s with { DetailOpen = true, DetailKey = row.Key, DetailMetadata = null, DetailMetadataError = null, ContextMenu = null });
         _ = LoadMetadataAsync(row.Key);
+        _ = LoadDetailWindowsAsync(row.Key);
+        _ = LoadDetailServicesAsync(row.Key, row.Name);
     }
 
-    public void CloseDetail() => UpdateUi(s => s with { DetailOpen = false, DetailKey = null, DetailMetadata = null, DetailMetadataError = null, ContextMenu = null });
+    public void CloseDetail()
+    {
+        _detailWindowsKey = null;
+        _detailServicesKey = null;
+        DetailWindows.Value = Array.Empty<WindowInfo>();
+        DetailHostedServices.Value = Array.Empty<ServiceInfo>();
+        UpdateUi(s => s with { DetailOpen = false, DetailKey = null, DetailMetadata = null, DetailMetadataError = null, ContextMenu = null });
+    }
 
     public async Task LoadMetadataAsync(ProcessKey key)
     {
@@ -887,7 +1101,14 @@ public sealed class AppModel
         Settings.Normalize();
         Runtime.Sampler.SetForegroundInterval(Settings.Refresh.ForegroundIntervalSeconds);
         Runtime.Sampler.SetBackgroundInterval(Settings.Startup.BackgroundIntervalSeconds);
-        UpdateUi(s => s with { SettingsRevision = s.SettingsRevision + 1 });
+        UpdateUi(s => s with
+        {
+            SettingsRevision = s.SettingsRevision + 1,
+            IntervalSeconds = Settings.Refresh.ForegroundIntervalSeconds,
+            ResourceMode = Settings.ProcessTable.ResourceDisplayMode,
+            DetailSheetWidth = Settings.ProcessTable.DetailSheetWidth,
+            DetailSheetHeightPercent = Settings.ProcessTable.DetailSheetHeightPercent,
+        });
         SettingsChanged?.Invoke(Settings);
         _ = SaveSettingsAsync();
     }
@@ -1484,6 +1705,13 @@ public sealed class AppModel
 
     public void SetCpuChartMode(CpuChartMode mode) => UpdateUi(s => s with { CpuChartMode = mode, ContextMenu = null });
 
+    public void SetShowKernelTime(bool show)
+    {
+        UpdateUi(s => s with { ShowKernelTime = show, ContextMenu = null });
+        Settings.Refresh.ShowKernelTime = show;
+        _ = SaveSettingsAsync();
+    }
+
     public void SetPerformanceStatsWidth(double width)
     {
         double clamped = double.IsFinite(width)
@@ -1602,7 +1830,11 @@ public sealed class AppModel
     }
 
     private static string ViewOrderKey(ProcessViewRow row) =>
-        row.IsGroup ? "g|" + row.GroupKey : "r|" + row.Key.Pid.ToString(CultureInfo.InvariantCulture) + "|" + row.Key.CreationTime100ns.ToString(CultureInfo.InvariantCulture);
+        row.IsSection
+            ? "s|" + row.GroupKey
+            : row.IsGroup
+                ? "g|" + row.GroupKey
+                : "r|" + row.Key.Pid.ToString(CultureInfo.InvariantCulture) + "|" + row.Key.CreationTime100ns.ToString(CultureInfo.InvariantCulture);
 
     public void SetSmartHex(bool hex) => UpdateUi(s => s with { SmartHex = hex });
 

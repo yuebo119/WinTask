@@ -1,46 +1,44 @@
-# Third-Party Notices - WinTask 0.1.0
+# Third-Party Notices - WinTask 0.2.0
 
 WinTask is licensed under the MIT License (see LICENSE). It builds on the following third-party components:
 
 | Component | Version | License | Project |
 |---|---|---|---|
 | .NET Runtime / NativeAOT (Microsoft) | 11.0.x | MIT | https://github.com/dotnet/runtime |
-| AwAUI | 0.3.3 | MIT | https://github.com/AwAUI/AwAUI |
-| AwAUI.Controls | 0.3.3 | MIT | https://github.com/AwAUI/AwAUI |
-| AwAUI.Css | 0.3.3 | MIT | https://github.com/AwAUI/AwAUI |
-| AwAUI.Desktop | 0.3.3 | MIT | https://github.com/AwAUI/AwAUI |
-| AwAUI.Desktop.App | 0.3.3 | MIT | https://github.com/AwAUI/AwAUI |
-| AwAUI.Desktop.Linux | 0.3.3 | MIT | https://github.com/AwAUI/AwAUI |
-| AwAUI.Desktop.macOS | 0.3.3 | MIT | https://github.com/AwAUI/AwAUI |
-| AwAUI.Desktop.Windows | 0.3.3 | MIT | https://github.com/AwAUI/AwAUI |
-| AwAUI.Diagnostics | 0.3.3 | MIT | https://github.com/AwAUI/AwAUI |
-| AwAUI.Foundation | 0.3.3 | MIT | https://github.com/AwAUI/AwAUI |
-| AwAUI.Graphics | 0.3.3 | MIT | https://github.com/AwAUI/AwAUI |
-| AwAUI.Hosting | 0.3.3 | MIT | https://github.com/AwAUI/AwAUI |
-| AwAUI.Icons.Lucide | 0.3.3 | MIT | https://github.com/AwAUI/AwAUI |
-| AwAUI.Imaging | 0.3.3 | MIT | https://github.com/AwAUI/AwAUI |
-| AwAUI.Layout | 0.3.3 | MIT | https://github.com/AwAUI/AwAUI |
-| AwAUI.MacOS | 0.3.3 | MIT | https://github.com/AwAUI/AwAUI |
-| AwAUI.Markup | 0.3.3 | MIT | https://github.com/AwAUI/AwAUI |
-| AwAUI.Platform | 0.3.3 | MIT | https://github.com/AwAUI/AwAUI |
-| AwAUI.Render | 0.3.3 | MIT | https://github.com/AwAUI/AwAUI |
-| AwAUI.Rhi.D3D11 | 0.3.3 | MIT | https://github.com/AwAUI/AwAUI |
-| AwAUI.Rhi.Gles | 0.3.3 | MIT | https://github.com/AwAUI/AwAUI |
-| AwAUI.Rhi.Metal | 0.3.3 | MIT | https://github.com/AwAUI/AwAUI |
-| AwAUI.Rhi.Vulkan | 0.3.3 | MIT | https://github.com/AwAUI/AwAUI |
-| AwAUI.Scene | 0.3.3 | MIT | https://github.com/AwAUI/AwAUI |
-| AwAUI.Shadcn | 0.3.3 | MIT | https://github.com/AwAUI/AwAUI |
-| AwAUI.Svg | 0.3.3 | MIT | https://github.com/AwAUI/AwAUI |
-| AwAUI.Tailwind | 0.3.3 | MIT | https://github.com/AwAUI/AwAUI |
-| AwAUI.Text | 0.3.3 | MIT | https://github.com/AwAUI/AwAUI |
-| AwAUI.Themes.Fluent | 0.3.3 | MIT | https://github.com/AwAUI/AwAUI |
-| AwAUI.UI | 0.3.3 | MIT | https://github.com/AwAUI/AwAUI |
-| AwAUI.Unicode | 0.3.3 | MIT | https://github.com/AwAUI/AwAUI |
-| AwAUI.Wayland | 0.3.3 | MIT | https://github.com/AwAUI/AwAUI |
-| AwAUI.Win32 | 0.3.3 | MIT | https://github.com/AwAUI/AwAUI |
-| AwAUI.X11 | 0.3.3 | MIT | https://github.com/AwAUI/AwAUI |
-| Microsoft.DotNet.ILCompiler | 11.0.1 | MIT | https://dot.net/ |
-| Microsoft.NET.ILLink.Tasks | 11.0.1 | MIT | https://dot.net/ |
+| AwAUI | 0.3.6 | MIT | https://github.com/AwAUI/AwAUI |
+| AwAUI.Controls | 0.3.6 | MIT | https://github.com/AwAUI/AwAUI |
+| AwAUI.Css | 0.3.6 | MIT | https://github.com/AwAUI/AwAUI |
+| AwAUI.Desktop | 0.3.6 | MIT | https://github.com/AwAUI/AwAUI |
+| AwAUI.Desktop.App | 0.3.6 | MIT | https://github.com/AwAUI/AwAUI |
+| AwAUI.Desktop.Linux | 0.3.6 | MIT | https://github.com/AwAUI/AwAUI |
+| AwAUI.Desktop.macOS | 0.3.6 | MIT | https://github.com/AwAUI/AwAUI |
+| AwAUI.Desktop.Windows | 0.3.6 | MIT | https://github.com/AwAUI/AwAUI |
+| AwAUI.Diagnostics | 0.3.6 | MIT | https://github.com/AwAUI/AwAUI |
+| AwAUI.Foundation | 0.3.6 | MIT | https://github.com/AwAUI/AwAUI |
+| AwAUI.Graphics | 0.3.6 | MIT | https://github.com/AwAUI/AwAUI |
+| AwAUI.Hosting | 0.3.6 | MIT | https://github.com/AwAUI/AwAUI |
+| AwAUI.Icons.Lucide | 0.3.6 | MIT | https://github.com/AwAUI/AwAUI |
+| AwAUI.Imaging | 0.3.6 | MIT | https://github.com/AwAUI/AwAUI |
+| AwAUI.Layout | 0.3.6 | MIT | https://github.com/AwAUI/AwAUI |
+| AwAUI.MacOS | 0.3.6 | MIT | https://github.com/AwAUI/AwAUI |
+| AwAUI.Markup | 0.3.6 | MIT | https://github.com/AwAUI/AwAUI |
+| AwAUI.Platform | 0.3.6 | MIT | https://github.com/AwAUI/AwAUI |
+| AwAUI.Render | 0.3.6 | MIT | https://github.com/AwAUI/AwAUI |
+| AwAUI.Rhi.D3D11 | 0.3.6 | MIT | https://github.com/AwAUI/AwAUI |
+| AwAUI.Rhi.Gles | 0.3.6 | MIT | https://github.com/AwAUI/AwAUI |
+| AwAUI.Rhi.Metal | 0.3.6 | MIT | https://github.com/AwAUI/AwAUI |
+| AwAUI.Rhi.Vulkan | 0.3.6 | MIT | https://github.com/AwAUI/AwAUI |
+| AwAUI.Scene | 0.3.6 | MIT | https://github.com/AwAUI/AwAUI |
+| AwAUI.Shadcn | 0.3.6 | MIT | https://github.com/AwAUI/AwAUI |
+| AwAUI.Svg | 0.3.6 | MIT | https://github.com/AwAUI/AwAUI |
+| AwAUI.Tailwind | 0.3.6 | MIT | https://github.com/AwAUI/AwAUI |
+| AwAUI.Text | 0.3.6 | MIT | https://github.com/AwAUI/AwAUI |
+| AwAUI.Themes.Fluent | 0.3.6 | MIT | https://github.com/AwAUI/AwAUI |
+| AwAUI.UI | 0.3.6 | MIT | https://github.com/AwAUI/AwAUI |
+| AwAUI.Unicode | 0.3.6 | MIT | https://github.com/AwAUI/AwAUI |
+| AwAUI.Wayland | 0.3.6 | MIT | https://github.com/AwAUI/AwAUI |
+| AwAUI.Win32 | 0.3.6 | MIT | https://github.com/AwAUI/AwAUI |
+| AwAUI.X11 | 0.3.6 | MIT | https://github.com/AwAUI/AwAUI |
 
 ## Additional notices
 

@@ -27,13 +27,13 @@ public static class TrayIconRenderer
         (788d, 362d),
     ];
 
-    public static Bitmap Render(int size, double? cpuPercent, bool dark)
+    public static Bitmap Render(int size, double? cpuPercent, bool dark, int warningThresholdPercent = 50, int criticalThresholdPercent = 80)
     {
-        byte[] pixels = RenderPixels(size, cpuPercent, dark);
+        byte[] pixels = RenderPixels(size, cpuPercent, dark, warningThresholdPercent, criticalThresholdPercent);
         return Bitmap.FromRgbaUnpremultiplied(pixels, new PixelSize(size, size), PixelFormat.Rgba8888);
     }
 
-    public static byte[] RenderPixels(int size, double? cpuPercent, bool dark)
+    public static byte[] RenderPixels(int size, double? cpuPercent, bool dark, int warningThresholdPercent = 50, int criticalThresholdPercent = 80)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(size, 16);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(size, 64);
@@ -41,7 +41,7 @@ public static class TrayIconRenderer
 
         var pixels = new byte[size * size * 4];
         double cpu = Math.Clamp(cpuPercent ?? 0d, 0d, 100d);
-        (byte R, byte G, byte B) dot = DotColor(cpuPercent is null ? double.NaN : cpu);
+        (byte R, byte G, byte B) dot = DotColor(cpuPercent is null ? double.NaN : cpu, warningThresholdPercent, criticalThresholdPercent);
         double scale = 1024d / size;
 
         for (int y = 0; y < size; y++)
@@ -97,14 +97,14 @@ public static class TrayIconRenderer
         return pixels;
     }
 
-    private static (byte R, byte G, byte B) DotColor(double cpu)
+    private static (byte R, byte G, byte B) DotColor(double cpu, int warningThresholdPercent, int criticalThresholdPercent)
     {
-        if (double.IsNaN(cpu) || cpu < 50d)
+        if (double.IsNaN(cpu) || cpu < warningThresholdPercent)
         {
             return (52, 211, 153); // #34D399
         }
 
-        if (cpu < 80d)
+        if (cpu < criticalThresholdPercent)
         {
             return (245, 158, 11); // #F59E0B
         }

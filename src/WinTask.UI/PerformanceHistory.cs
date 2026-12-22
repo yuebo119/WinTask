@@ -84,6 +84,7 @@ public sealed class PerformanceHistory
     public const int Capacity = 300;
 
     private readonly NullableRing _cpu = new();
+    private readonly NullableRing _kernel = new();
     private readonly NullableRing _memory = new();
     private readonly Dictionary<int, NullableRing> _cpuCores = new();
     private readonly Dictionary<int, NullableRing> _numaNodes = new();
@@ -95,6 +96,8 @@ public sealed class PerformanceHistory
     private readonly NullableRing _batteryPower = new();
 
     public IReadOnlyList<double?> Cpu => _cpu.ToOrderedArray();
+
+    public IReadOnlyList<double?> Kernel => _kernel.ToOrderedArray();
 
     public IReadOnlyList<double?> Memory => _memory.ToOrderedArray();
 
@@ -123,6 +126,7 @@ public sealed class PerformanceHistory
         if (system is null)
         {
             _cpu.Add(null);
+            _kernel.Add(null);
             _memory.Add(null);
             _batteryCharge.Add(null);
             _batteryPower.Add(null);
@@ -130,6 +134,7 @@ public sealed class PerformanceHistory
         }
 
         _cpu.Add(system.Cpu.TotalPercent.HasValue ? system.Cpu.TotalPercent.Value : null);
+        _kernel.Add(system.Cpu.KernelPercent.HasValue ? system.Cpu.KernelPercent.Value : null);
         _memory.Add(system.Memory.UsedPercent);
 
         for (int i = 0; i < system.Cpu.Cores.Count; i++)

@@ -41,6 +41,15 @@ public sealed class ProcessTable : Component
     private ProcessKey? _hoverKey;
     private double _lastViewportHeight;
     private int _buildCount;
+    private int _lastScrollRevision = -1;
+    private readonly Ref<Element>[] _ghostRefs = new Ref<Element>[64];
+    private readonly Ref<Element> _insertRef = new();
+    private ProcessColumnKey? _dragColumnKey;
+    private long _dragPointerId;
+    private double _dragStartX;
+    private int _dragTargetIndex = -1;
+    private bool _columnDragActive;
+    private bool _suppressHeaderClick;
 
     public ProcessTable()
     {
@@ -49,6 +58,40 @@ public sealed class ProcessTable : Component
         {
             _a11yRefs[i] = new Ref<Element>();
             _semanticSlots[i] = -1;
+        }
+
+        for (int i = 0; i < _ghostRefs.Length; i++)
+        {
+            _ghostRefs[i] = new Ref<Element>();
+        }
+    }
+
+    protected override void OnMount()
+    {
+        base.OnMount();
+        if (Root is { } root)
+        {
+            root.Input.PreviewKeyDown += OnPreviewKeyDown;
+        }
+    }
+
+    protected override void OnUnmount()
+    {
+        if (Root is { } root)
+        {
+            root.Input.PreviewKeyDown -= OnPreviewKeyDown;
+        }
+
+        base.OnUnmount();
+    }
+
+    private void OnPreviewKeyDown(KeyEvent e)
+    {
+        if (_dragColumnKey is not null && e.Key == "Escape")
+        {
+            CancelColumnDrag();
+            e.PreventDefault();
+            e.StopPropagation();
         }
     }
 
@@ -61,6 +104,12 @@ public sealed class ProcessTable : Component
     public Dictionary<ProcessColumnKey, double> Widths { get; set; } = [];
 
     public double TotalMemoryBytes { get; set; }
+
+    public bool ResourcePercentMode { get; set; }
+
+    public double TotalDiskBytesPerSecond { get; set; }
+
+    public double TotalNetworkMbps { get; set; }
 
     public TableSummary Summary { get; set; } = TableSummary.Empty;
 
@@ -108,6 +157,14 @@ public sealed class ProcessTable : Component
     private Node BuildCore()
     {
         _buildCount++;
+        if (Model?.Ui.Peek() is { ScrollRevision: var scrollRevision, ScrollToIndex: >= 0 } scrollState
+            && scrollRevision != _lastScrollRevision)
+        {
+            _lastScrollRevision = scrollRevision;
+            int index = scrollState.ScrollToIndex;
+            Root?.RequestAfterLayout(() => ScrollToRow(index));
+        }
+
         string tracks = BuildTracks(Columns, Widths, out double minWidth);
         string style = $"--wt-cols: {tracks}; --wt-minw: {minWidth.ToString("0", CultureInfo.InvariantCulture)}px; --wt-row-h: {RowHeight.ToString("0", CultureInfo.InvariantCulture)}px;";
         Node header = BuildHeader();
@@ -134,6 +191,19 @@ public sealed class ProcessTable : Component
                 body,
             ],
         };
+        for (int i = 0; i < ProcessRow.AllColumns.Count; i++)
+        {
+            ProcessColumnKey key = ProcessRow.AllColumns[i];
+            table.Children.Add(new Div
+            {
+                Class = "wt-col-ghost",
+                Ref = _ghostRefs[(int)key],
+                Style = "display:none;",
+                Children = [new Text(ProcessColumnLayout.ShortTitle(key))],
+            });
+        }
+
+        table.Children.Add(new Div { Class = "wt-col-insert", Ref = _insertRef, Style = "display:none;" });
         table.Attributes["aria-rowcount"] = (Rows.Length + 1).ToString(CultureInfo.InvariantCulture);
         table.Attributes["aria-colcount"] = Columns.Count.ToString(CultureInfo.InvariantCulture);
         return table;
@@ -206,7 +276,7 @@ public sealed class ProcessTable : Component
             if (rowIndex >= first && rowIndex <= last)
             {
                 ProcessViewRow viewRow = Rows[rowIndex];
-                bool selected = !viewRow.IsGroup && Selected.Contains(viewRow.Key);
+                bool selected = viewRow.IsProcess && Selected.Contains(viewRow.Key);
                 var rowNode = new Div
                 {
                     Class = "wt-pt-a11y-row",
@@ -253,6 +323,46 @@ public sealed class ProcessTable : Component
         _rootRef.Current?.SetStyleOverride("--wt-pt-scrollx", x.ToString("0.##", CultureInfo.InvariantCulture) + "px");
         InvalidateSurface();
         UpdateSemanticRows();
+    }
+
+    private void ScrollToRow(int index)
+    {
+        if (index < 0 || index >= Rows.Length)
+        {
+            return;
+        }
+
+        double viewportHeight = _lastViewportHeight;
+        if (viewportHeight <= 0 && _scrollRef.Current is { } scroll)
+        {
+            viewportHeight = scroll.GetBoundingClientRect().Height;
+        }
+
+        if (viewportHeight <= 0)
+        {
+            viewportHeight = DefaultViewportHeight;
+        }
+
+        double rowHeight = Math.Max(1, RowHeight);
+        double rowTop = index * rowHeight;
+        double rowBottom = rowTop + rowHeight;
+        double offsetY = Math.Max(0, ScrollController.OffsetY);
+        double target = offsetY;
+        if (rowTop < offsetY)
+        {
+            target = rowTop;
+        }
+        else if (rowBottom > offsetY + viewportHeight)
+        {
+            target = rowBottom - viewportHeight;
+        }
+
+        double maxOffset = Math.Max(0, Rows.Length * rowHeight - viewportHeight);
+        target = Math.Clamp(target, 0, maxOffset);
+        if (Math.Abs(target - offsetY) > 0.5)
+        {
+            ScrollController.JumpTo(ScrollController.OffsetX, target);
+        }
     }
 
     private void InvalidateSurface()
@@ -322,7 +432,7 @@ public sealed class ProcessTable : Component
             }
 
             ProcessViewRow viewRow = rows[rowIndex];
-            bool selected = !viewRow.IsGroup && Selected.Contains(viewRow.Key);
+            bool selected = viewRow.IsProcess && Selected.Contains(viewRow.Key);
             element.SetAttributeOverride("part", "item");
             element.SetAttributeOverride("aria-posinset", (rowIndex + 1).ToString(CultureInfo.InvariantCulture));
             element.SetAttributeOverride("aria-setsize", setSize);
@@ -337,6 +447,13 @@ public sealed class ProcessTable : Component
     private string BuildRowAccessibleLabel(ProcessViewRow viewRow)
     {
         ProcessRowView row = viewRow.Row;
+        if (viewRow.IsSection)
+        {
+            return Loc.IsEnglish
+                ? string.Create(CultureInfo.InvariantCulture, $"{Loc.T(row.Name)} ({viewRow.ChildCount})")
+                : string.Create(CultureInfo.InvariantCulture, $"{row.Name}（{viewRow.ChildCount}）");
+        }
+
         if (viewRow.IsGroup)
         {
             string cpu = MetricFormatter.FormatPercent(row.CpuPercent);
@@ -359,18 +476,14 @@ public sealed class ProcessTable : Component
             }
 
             string title = Loc.T(ProcessColumnLayout.ShortTitle(key));
-            string value = key switch
+            string value = key == ProcessColumnKey.Status
+                ? Loc.T(DisplayStatus(row.Status))
+                : ProcessCellFormatter.Text(key, row, ResourcePercentMode ? ResourceDisplayMode.Percent : ResourceDisplayMode.Actual, TotalMemoryBytes, TotalDiskBytesPerSecond, TotalNetworkMbps);
+            if (key == ProcessColumnKey.Power)
             {
-                ProcessColumnKey.Status => Loc.T(DisplayStatus(row.Status)),
-                ProcessColumnKey.Cpu => MetricFormatter.FormatPercent(row.CpuPercent),
-                ProcessColumnKey.CpuUtility => MetricFormatter.FormatPercent(row.CpuUtilityPercent),
-                ProcessColumnKey.Memory => MetricFormatter.FormatProcessMemory(row.MemoryBytes),
-                ProcessColumnKey.Disk => MetricFormatter.FormatBytesPerSecond(row.DiskBytesPerSecond),
-                ProcessColumnKey.Network => MetricFormatter.FormatNetworkRate(row.NetworkMbps),
-                ProcessColumnKey.Gpu => MetricFormatter.FormatPercent(row.GpuPercent),
-                ProcessColumnKey.Power => Loc.T(MetricFormatter.FormatPowerLevel(row.Power)),
-                _ => MetricFormatter.NotAvailable,
-            };
+                value = Loc.T(value);
+            }
+
             builder.Append(separator).Append(title).Append(' ').Append(value);
         }
 
@@ -397,6 +510,9 @@ public sealed class ProcessTable : Component
             && IconRevision == table.IconRevision
             && Dark == table.Dark
             && HighContrast == table.HighContrast
+            && ResourcePercentMode == table.ResourcePercentMode
+            && TotalDiskBytesPerSecond.Equals(table.TotalDiskBytesPerSecond)
+            && TotalNetworkMbps.Equals(table.TotalNetworkMbps)
             && TotalMemoryBytes.Equals(table.TotalMemoryBytes);
     }
 
@@ -413,6 +529,9 @@ public sealed class ProcessTable : Component
         Columns = table.Columns;
         Widths = table.Widths;
         TotalMemoryBytes = table.TotalMemoryBytes;
+        ResourcePercentMode = table.ResourcePercentMode;
+        TotalDiskBytesPerSecond = table.TotalDiskBytesPerSecond;
+        TotalNetworkMbps = table.TotalNetworkMbps;
         Summary = table.Summary;
         Selected = table.Selected;
         RowHeight = table.RowHeight;
@@ -494,7 +613,17 @@ public sealed class ProcessTable : Component
         {
             Class = cls,
             Role = Role.None,
-            OnClick = _ => Model?.ToggleSort(key),
+            TabIndex = 0,
+            OnClick = _ =>
+            {
+                if (_suppressHeaderClick)
+                {
+                    _suppressHeaderClick = false;
+                    return;
+                }
+
+                Model?.ToggleSort(key);
+            },
             OnPointerDown = e =>
             {
                 if (e.Button == PointerButtons.Right)
@@ -506,8 +635,19 @@ public sealed class ProcessTable : Component
                     {
                         Model?.OpenContextMenu(menu);
                     }
+
+                    return;
+                }
+
+                if (e.Button == PointerButtons.Left)
+                {
+                    BeginColumnDrag(key, e);
                 }
             },
+            OnPointerMove = e => UpdateColumnDrag(key, e),
+            OnPointerUp = e => EndColumnDrag(key, e, cancel: false),
+            OnPointerCancel = e => EndColumnDrag(key, e, cancel: true),
+            OnKeyDown = e => OnHeaderKeyDown(key, e),
             Children =
             [
                 new Div { Class = "wt-head-content", Children = children },
@@ -585,8 +725,9 @@ public sealed class ProcessTable : Component
             e.PreventDefault();
             e.StopPropagation();
             int rowIndex = RowIndexAt(e.Position);
-            if (rowIndex >= 0)
+            if (rowIndex >= 0 && !Rows[rowIndex].IsSection)
             {
+                Model.SelectRowForContext(Rows[rowIndex]);
                 OpenContextFor(Rows[rowIndex], e.Position.X, e.Position.Y);
             }
 
@@ -605,6 +746,11 @@ public sealed class ProcessTable : Component
         }
 
         ProcessViewRow viewRow = Rows[index];
+        if (viewRow.IsSection)
+        {
+            return;
+        }
+
         float localX = LocalX(e.Position);
         float nameWidth = (float)CurrentNameWidth();
         float indent = 10f + (viewRow.Depth <= 0 ? 0f : 24f + (Math.Min(viewRow.Depth, 6) - 1) * 14f);
@@ -652,7 +798,11 @@ public sealed class ProcessTable : Component
     private void OnBodyPointerMove(PointerEvent e)
     {
         int rowIndex = RowIndexAt(e.Position);
-        ProcessKey? nextKey = rowIndex >= 0 && rowIndex < Rows.Length ? HoverKey(Rows[rowIndex]) : null;
+        ProcessKey? nextKey = rowIndex >= 0 && rowIndex < Rows.Length && !Rows[rowIndex].IsSection ? HoverKey(Rows[rowIndex]) : null;
+        if (rowIndex >= 0 && rowIndex < Rows.Length && Rows[rowIndex].IsSection)
+        {
+            rowIndex = -1;
+        }
         if (rowIndex == _hoverRowIndex && Nullable.Equals(nextKey, _hoverKey))
         {
             return;
@@ -729,15 +879,190 @@ public sealed class ProcessTable : Component
 
     private void OpenContextFor(ProcessViewRow viewRow, double x, double y)
     {
+        AppModel? model = Model;
+        if (model is null)
+        {
+            return;
+        }
+
+        model.SelectRowForContext(viewRow);
+        ContextMenuModel? menu = viewRow.IsGroup ? GroupMenu?.Invoke(viewRow, x, y) : RowMenu?.Invoke(viewRow.Row.ToRow(), x, y);
+        if (menu is not null)
+        {
+            model.OpenContextMenu(menu);
+        }
+    }
+
+    private void BeginColumnDrag(ProcessColumnKey key, PointerEvent e)
+    {
+        _dragColumnKey = key;
+        _dragPointerId = e.PointerId;
+        _dragStartX = e.Position.X;
+        _dragTargetIndex = -1;
+        _columnDragActive = false;
+        _suppressHeaderClick = false;
+        e.Target?.SetPointerCapture(e.PointerId);
+    }
+
+    private void UpdateColumnDrag(ProcessColumnKey key, PointerEvent e)
+    {
+        if (_dragColumnKey != key || _dragPointerId != e.PointerId)
+        {
+            return;
+        }
+
+        double delta = e.Position.X - _dragStartX;
+        if (!_columnDragActive)
+        {
+            if (Math.Abs(delta) < 6)
+            {
+                return;
+            }
+
+            if (key == ProcessColumnKey.Name)
+            {
+                CancelColumnDrag();
+                return;
+            }
+
+            _columnDragActive = true;
+            if (_ghostRefs[(int)key].Current is { } ghost)
+            {
+                ghost.SetStyleOverride("display", "block");
+            }
+
+            if (_insertRef.Current is { } line)
+            {
+                line.SetStyleOverride("display", "block");
+            }
+        }
+
+        e.PreventDefault();
+        e.StopPropagation();
+        double rootLeft = _rootRef.Current?.GetBoundingClientRect().Left ?? 0;
+        if (_ghostRefs[(int)key].Current is { } ghostElement)
+        {
+            ghostElement.SetStyleOverride("left", (e.Position.X - rootLeft + 12).ToString("0.#", CultureInfo.InvariantCulture) + "px");
+            ghostElement.SetStyleOverride("top", "40px");
+        }
+
+        double scrollX = ScrollController.OffsetX;
+        double nameWidth = CurrentNameWidth();
+        double localX = e.Position.X - rootLeft + scrollX;
+        double cursor = nameWidth;
+        int gap = Columns.Count;
+        for (int i = 1; i < Columns.Count; i++)
+        {
+            double width = ProcessTableLayout.ColumnWidth(Columns[i], Widths);
+            if (localX < cursor + width * 0.5)
+            {
+                gap = i;
+                break;
+            }
+
+            cursor += width;
+        }
+
+        int current = -1;
+        for (int i = 0; i < Columns.Count; i++)
+        {
+            if (Columns[i] == key)
+            {
+                current = i;
+                break;
+            }
+        }
+
+        if (current < 0 || Columns.Count <= 1)
+        {
+            return;
+        }
+
+        int target = current < gap ? gap - 1 : gap;
+        target = Math.Clamp(target, 1, Columns.Count - 1);
+        _dragTargetIndex = target;
+
+        double lineCursor = nameWidth;
+        int lineGap = current < gap ? gap : Math.Max(1, gap);
+        for (int i = 1; i < Columns.Count && i < lineGap; i++)
+        {
+            lineCursor += ProcessTableLayout.ColumnWidth(Columns[i], Widths);
+        }
+
+        if (_insertRef.Current is { } lineElement)
+        {
+            lineElement.SetStyleOverride("left", (lineCursor - scrollX).ToString("0.#", CultureInfo.InvariantCulture) + "px");
+        }
+    }
+
+    private void EndColumnDrag(ProcessColumnKey key, PointerEvent e, bool cancel)
+    {
+        if (_dragColumnKey != key || _dragPointerId != e.PointerId)
+        {
+            return;
+        }
+
+        e.Target?.ReleasePointerCapture(e.PointerId);
+        bool wasActive = _columnDragActive;
+        int target = _dragTargetIndex;
+        ClearColumnDragVisuals();
+        _dragColumnKey = null;
+        _dragPointerId = 0;
+        _columnDragActive = false;
+        _dragTargetIndex = -1;
+        if (cancel || !wasActive)
+        {
+            return;
+        }
+
+        _suppressHeaderClick = true;
+        if (target >= 0)
+        {
+            Model?.MoveColumnTo(key, target);
+        }
+    }
+
+    private void CancelColumnDrag()
+    {
+        ClearColumnDragVisuals();
+        _dragColumnKey = null;
+        _dragPointerId = 0;
+        _columnDragActive = false;
+        _dragTargetIndex = -1;
+    }
+
+    private void ClearColumnDragVisuals()
+    {
+        for (int i = 0; i < _ghostRefs.Length; i++)
+        {
+            _ghostRefs[i].Current?.SetStyleOverride("display", "none");
+        }
+
+        _insertRef.Current?.SetStyleOverride("display", "none");
+    }
+
+    private void OnHeaderKeyDown(ProcessColumnKey key, KeyEvent e)
+    {
         if (Model is null)
         {
             return;
         }
 
-        ContextMenuModel? menu = viewRow.IsGroup ? GroupMenu?.Invoke(viewRow, x, y) : RowMenu?.Invoke(viewRow.Row.ToRow(), x, y);
-        if (menu is not null)
+        bool altShift = (e.Modifiers & KeyModifiers.Alt) != 0 && (e.Modifiers & KeyModifiers.Shift) != 0;
+        if (!altShift)
         {
-            Model.OpenContextMenu(menu);
+            return;
+        }
+
+        if (e.Key == "ArrowLeft")
+        {
+            Model.MoveColumn(key, -1);
+            e.PreventDefault();
+        }
+        else if (e.Key == "ArrowRight")
+        {
+            Model.MoveColumn(key, 1);
+            e.PreventDefault();
         }
     }
 
@@ -755,7 +1080,7 @@ public sealed class ProcessTable : Component
         if (_lastBoundaryKey == key && now - _lastBoundaryTime <= 400)
         {
             _lastBoundaryKey = null;
-            Model.ResetColumnWidth(key);
+            Model.AutoFitColumn(key);
             return;
         }
 

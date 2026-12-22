@@ -1,0 +1,410 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using AwAUI.Platform;
+using AwAUI.UI;
+using WinTask.Domain;
+using WinTask.Engine;
+
+namespace WinTask.UI;
+
+/// <summary>Services page: SCM-backed list, filters, lifecycle actions, context menu and detail sheet.</summary>
+public sealed class ServicesPage : Component
+{
+    public AppModel? Model { get; set; }
+
+    public Ref<Element>? SearchRef { get; set; }
+
+    protected override Node Build()
+    {
+        Loc.Use(Model?.Settings.Language.Preference ?? LanguagePreference.SimplifiedChinese);
+        return Loc.Apply(BuildCore());
+    }
+
+    private Node BuildCore()
+    {
+        AppModel? model = Model;
+        if (model is null)
+        {
+            return new Div { Class = "wt-page" };
+        }
+
+        UiState ui = model.Ui.Value;
+        IReadOnlyList<ServiceInfo> all = model.Services.Value;
+        bool loading = model.ServicesLoading.Value;
+        string? error = model.ServicesError.Value;
+        List<ServiceInfo> rows = ServiceViewLogic.Filter(all, ui.ServiceSearch, ui.ServiceFilter, ui.ServiceSortKey, ui.ServiceSortDescending);
+
+        var toolbar = BuildToolbar(model, ui, all);
+        var table = BuildTable(model, ui, rows, loading, error);
+        return new Div
+        {
+            Class = "wt-page wt-page-services",
+            AriaLabel = "服务",
+            Children = [toolbar, new Div { Class = "wt-card", Children = [table] }],
+        };
+    }
+
+    private Node BuildToolbar(AppModel model, UiState ui, IReadOnlyList<ServiceInfo> all)
+    {
+        List<ServiceInfo> selected = SelectedServices(all, ui.SelectedServices);
+        bool allStopped = selected.Count > 0 && selected.TrueForAll(ManagementProtection.CanStartService);
+        bool allRunning = selected.Count > 0 && selected.TrueForAll(s => s.Status == ServiceState.Running);
+        bool allPaused = selected.Count > 0 && selected.TrueForAll(ManagementProtection.CanResumeService);
+        bool canPause = selected.Count > 0 && selected.TrueForAll(ManagementProtection.CanPauseService);
+        bool canStop = selected.Count > 0 && selected.TrueForAll(ManagementProtection.CanStopService);
+        const string noSelection = "请先选择服务";
+
+        var toolbar = new Div { Class = "wt-toolbar" };
+        toolbar.Children.Add(ManagementUi.SearchBox(ui.ServiceSearch, "搜索服务名称、描述或组", model.SetServiceSearch, SearchRef));
+        toolbar.Children.Add(ManagementUi.Segmented(
+            ("全部", ui.ServiceFilter == ServiceStatusFilter.All, () => model.SetServiceFilter(ServiceStatusFilter.All)),
+            ("运行中", ui.ServiceFilter == ServiceStatusFilter.Running, () => model.SetServiceFilter(ServiceStatusFilter.Running)),
+            ("已停止", ui.ServiceFilter == ServiceStatusFilter.Stopped, () => model.SetServiceFilter(ServiceStatusFilter.Stopped)),
+            ("已暂停", ui.ServiceFilter == ServiceStatusFilter.Paused, () => model.SetServiceFilter(ServiceStatusFilter.Paused))));
+        toolbar.Children.Add(new Div { Class = "wt-toolbar-spacer" });
+        toolbar.Children.Add(UiKit.Button("启动", () => model.RequestServiceBatchAction(ServiceActionKind.Start, selected), "small", disabled: !allStopped, tooltip: allStopped ? null : selected.Count == 0 ? noSelection : "仅已停止的服务可以启动", icon: WtIcons.Play));
+        toolbar.Children.Add(UiKit.Button("停止", () => model.RequestServiceBatchAction(ServiceActionKind.Stop, selected), "danger-soft small", disabled: !canStop, tooltip: canStop ? null : selected.Count == 0 ? noSelection : "仅运行或已暂停的服务可以停止", icon: WtIcons.Square));
+        toolbar.Children.Add(UiKit.Button("重启", () => model.RequestServiceBatchAction(ServiceActionKind.Restart, selected), "small", disabled: !canStop, tooltip: canStop ? null : selected.Count == 0 ? noSelection : "仅运行中的服务可以重启", icon: WtIcons.Refresh));
+        toolbar.Children.Add(UiKit.Button("暂停", () => model.RequestServiceBatchAction(ServiceActionKind.Pause, selected), "small", disabled: !canPause, tooltip: canPause ? null : selected.Count == 0 ? noSelection : "当前选择不支持暂停", icon: WtIcons.Pause));
+        toolbar.Children.Add(UiKit.Button("恢复", () => model.RequestServiceBatchAction(ServiceActionKind.Resume, selected), "small", disabled: !allPaused, tooltip: allPaused ? null : selected.Count == 0 ? noSelection : "仅已暂停的服务可以恢复", icon: WtIcons.Play));
+        toolbar.Children.Add(UiKit.IconButton(WtIcons.Refresh, () => _ = model.LoadServicesAsync(), "刷新服务列表", tooltip: "刷新（10 秒自动刷新）", size: 14));
+        toolbar.Children.Add(UiKit.Button("打开服务", model.OpenServicesConsole, "ghost small", icon: WtIcons.External));
+        _ = allRunning;
+        return toolbar;
+    }
+
+    private static List<ServiceInfo> SelectedServices(IReadOnlyList<ServiceInfo> all, HashSet<string> selected)
+    {
+        var result = new List<ServiceInfo>();
+        if (selected.Count == 0)
+        {
+            return result;
+        }
+
+        for (int i = 0; i < all.Count; i++)
+        {
+            if (selected.Contains(all[i].Name))
+            {
+                result.Add(all[i]);
+            }
+        }
+
+        return result;
+    }
+
+    private static Node BuildTable(AppModel model, UiState ui, List<ServiceInfo> rows, bool loading, string? error)
+    {
+        const string cols = "minmax(220px, 1.4fr) 76px 108px 132px 72px minmax(180px, 1fr) 136px";
+        var table = new Div { Class = "wt-mt", Role = Role.Grid, AriaLabel = "服务列表", Style = "--wt-mcols: " + cols + ";" };
+        table.Attributes["role"] = "grid";
+
+        var header = new Div { Class = "wt-mt-head", Role = Role.Row };
+        header.Children.Add(ManagementUi.HeaderCell("名称", "name", () => model.SetServiceSort(ServiceSortKey.Name)));
+        header.Children.Add(ManagementUi.HeaderCell("PID", "num", () => model.SetServiceSort(ServiceSortKey.Pid)));
+        header.Children.Add(ManagementUi.HeaderCell("状态", "", () => model.SetServiceSort(ServiceSortKey.Status)));
+        header.Children.Add(ManagementUi.HeaderCell("启动类型", "", () => model.SetServiceSort(ServiceSortKey.Startup)));
+        header.Children.Add(ManagementUi.HeaderCell("保护", ""));
+        header.Children.Add(ManagementUi.HeaderCell("描述", "", null));
+        header.Children.Add(ManagementUi.HeaderCell("组", "", () => model.SetServiceSort(ServiceSortKey.Group)));
+        table.Children.Add(header);
+
+        var scroll = new Div { Class = "wt-mt-scroll" };
+        if (loading && rows.Count == 0)
+        {
+            scroll.Children.Add(ManagementUi.EmptyState("正在读取服务…", "通过服务控制管理器枚举本地服务", "…"));
+        }
+        else if (!string.IsNullOrEmpty(error) && rows.Count == 0)
+        {
+            scroll.Children.Add(ManagementUi.EmptyState("无法读取服务", error!, "!"));
+        }
+        else if (rows.Count == 0)
+        {
+            scroll.Children.Add(ManagementUi.EmptyState("没有匹配的服务", "调整搜索关键词或状态筛选。", "≡"));
+        }
+        else
+        {
+            var inner = new Div { Class = "wt-mt-inner" };
+            for (int i = 0; i < rows.Count; i++)
+            {
+                ServiceInfo service = rows[i];
+                bool selected = ui.SelectedServices.Contains(service.Name);
+                var cells = new List<Node>
+                {
+                    BuildNameCell(service),
+                    ManagementUi.Cell(service.Pid?.ToString(CultureInfo.InvariantCulture) ?? "—", "num", service.Pid?.ToString(CultureInfo.InvariantCulture)),
+                    BuildStatusCell(service),
+                    ManagementUi.Cell(ServiceViewLogic.StartTypeText(service), "", ServiceViewLogic.StartTypeText(service)),
+                    ManagementUi.Cell(service.IsProtected ? "受保护" : "—", "", service.IsProtected ? "核心系统服务" : null),
+                    ManagementUi.Cell(string.IsNullOrWhiteSpace(service.Description) ? "—" : service.Description!, "muted", service.Description),
+                    ManagementUi.Cell(string.IsNullOrWhiteSpace(service.Group) ? "—" : service.Group!, "muted", service.Group),
+                };
+
+                ServiceInfo captured = service;
+                var row = ManagementUi.Row(
+                    string.Empty,
+                    selected,
+                    onClick: e => OnRowClick(model, captured, e),
+                    onDoubleClick: e =>
+                    {
+                        e.StopPropagation();
+                        model.SelectOnlyService(captured.Name);
+                        model.OpenServiceDetail(captured);
+                    },
+                    onRightClick: e =>
+                    {
+                        if (!model.Ui.Peek().SelectedServices.Contains(captured.Name))
+                        {
+                            model.SelectOnlyService(captured.Name);
+                        }
+
+                        model.OpenContextMenu(BuildRowMenu(model, captured, e.Position.X, e.Position.Y));
+                    },
+                    cells: cells,
+                    ariaLabel: service.DisplayName + "，" + ServiceViewLogic.StateText(service.Status) + "，" + ServiceViewLogic.StartTypeText(service));
+                inner.Children.Add(row);
+            }
+
+            scroll.Children.Add(inner);
+        }
+
+        table.Children.Add(scroll);
+        _ = ui;
+        return table;
+    }
+
+    private static Node BuildNameCell(ServiceInfo service)
+    {
+        var cell = new Div { Class = "wt-mt-cell name" };
+        cell.Attributes["role"] = "gridcell";
+        cell.Children.Add(UiKit.AppGlyph(service.DisplayName, service.Name));
+        cell.Children.Add(new Div
+        {
+            Class = "wt-mt-name-text",
+            Children =
+            [
+                new Text(service.DisplayName) { Class = "wt-mt-name" },
+                new Text(service.Name) { Class = "wt-mt-sub" },
+            ],
+        });
+        return cell;
+    }
+
+    private static Node BuildStatusCell(ServiceInfo service)
+    {
+        var cell = new Div { Class = "wt-mt-cell" };
+        cell.Attributes["role"] = "gridcell";
+        var badge = UiKit.Badge(ServiceViewLogic.StateText(service.Status), ManagementUi.ServiceStateClass(service.Status));
+        badge.Class = "wt-status-badge " + ManagementUi.ServiceStateClass(service.Status);
+        cell.Children.Add(badge);
+        return cell;
+    }
+
+    private static void OnRowClick(AppModel model, ServiceInfo service, PointerEvent e)
+    {
+        bool ctrl = (e.Modifiers & KeyModifiers.Control) != 0;
+        if (ctrl)
+        {
+            model.ToggleServiceSelection(service.Name, additive: true);
+        }
+        else
+        {
+            model.SelectOnlyService(service.Name);
+        }
+    }
+
+    public static ContextMenuModel BuildRowMenu(AppModel model, ServiceInfo service, double x, double y)
+    {
+        bool isProtected = ManagementProtection.IsProtectedService(service);
+        var items = new List<ContextMenuItem>
+        {
+            new("详情", Invoke: () => model.OpenServiceDetail(service)),
+            new(
+                "转到进程",
+                Disabled: service.Pid is null,
+                DisabledReason: service.Pid is null ? "服务未运行，没有对应进程" : null,
+                Invoke: service.Pid is { } pid ? () => model.NavigateToProcess(null, pid, service.DisplayName) : null),
+            new(string.Empty, IsSeparator: true),
+            new(
+                "启动",
+                Disabled: !ManagementProtection.CanStartService(service),
+                DisabledReason: ManagementProtection.CanStartService(service) ? null : "服务已在运行或已暂停",
+                Invoke: () => model.RequestServiceAction(service, ServiceActionKind.Start)),
+            new(
+                "停止",
+                Destructive: true,
+                Disabled: !ManagementProtection.CanStopService(service),
+                DisabledReason: ManagementProtection.CanStopService(service) ? null : "仅运行或已暂停的服务可停止",
+                Invoke: () => model.RequestServiceAction(service, ServiceActionKind.Stop)),
+            new(
+                "重启",
+                Disabled: !ManagementProtection.CanRestartService(service),
+                DisabledReason: ManagementProtection.CanRestartService(service) ? null : "仅运行中的服务可重启",
+                Invoke: () => model.RequestServiceAction(service, ServiceActionKind.Restart)),
+            new(
+                "暂停",
+                Disabled: !ManagementProtection.CanPauseService(service),
+                DisabledReason: ManagementProtection.CanPauseService(service) ? null : "当前服务不支持暂停",
+                Invoke: () => model.RequestServiceAction(service, ServiceActionKind.Pause)),
+            new(
+                "恢复",
+                Disabled: !ManagementProtection.CanResumeService(service),
+                DisabledReason: ManagementProtection.CanResumeService(service) ? null : "仅已暂停的服务可恢复",
+                Invoke: () => model.RequestServiceAction(service, ServiceActionKind.Resume)),
+            new(
+                "启动类型",
+                Children:
+                [
+                    StartTypeItem(model, service, ServiceStartTypeOption.Automatic),
+                    StartTypeItem(model, service, ServiceStartTypeOption.AutomaticDelayed),
+                    StartTypeItem(model, service, ServiceStartTypeOption.Manual),
+                    StartTypeItem(model, service, ServiceStartTypeOption.Disabled),
+                ]),
+            new(string.Empty, IsSeparator: true),
+            new("复制服务名称", Invoke: () => _ = model.CopyTextAndToastAsync(service.DisplayName, "已复制服务名称")),
+            new("复制服务信息", Invoke: () => _ = model.CopyTextAndToastAsync(BuildServiceTsv(service), "已复制服务信息")),
+            new("打开服务", Invoke: model.OpenServicesConsole),
+            new(
+                "删除服务（高级）",
+                Destructive: true,
+                Disabled: isProtected,
+                DisabledReason: isProtected ? "受保护的系统服务不能删除" : null,
+                Invoke: isProtected ? null : () => model.RequestServiceAction(service, ServiceActionKind.Delete)),
+        };
+        return new ContextMenuModel(items, x, y);
+    }
+
+    private static ContextMenuItem StartTypeItem(AppModel model, ServiceInfo service, ServiceStartTypeOption option)
+    {
+        bool current = option switch
+        {
+            ServiceStartTypeOption.Automatic => service.StartType == ServiceStartType.Automatic && !service.DelayedAutoStart,
+            ServiceStartTypeOption.AutomaticDelayed => service.StartType == ServiceStartType.Automatic && service.DelayedAutoStart,
+            ServiceStartTypeOption.Manual => service.StartType == ServiceStartType.Manual,
+            ServiceStartTypeOption.Disabled => service.StartType == ServiceStartType.Disabled,
+            _ => false,
+        };
+        return new ContextMenuItem(
+            ManagementProtection.StartTypeOptionText(option),
+            Checked: current,
+            Invoke: () => model.RequestServiceStartType(service, option));
+    }
+
+    public static Node? BuildDetailSheet(AppModel model, UiState ui, IReadOnlyList<ServiceInfo> services)
+    {
+        if (ui.ServiceDetailName is not { } name)
+        {
+            return null;
+        }
+
+        ServiceInfo? found = null;
+        for (int i = 0; i < services.Count; i++)
+        {
+            if (string.Equals(services[i].Name, name, StringComparison.OrdinalIgnoreCase))
+            {
+                found = services[i];
+                break;
+            }
+        }
+
+        if (found is null)
+        {
+            return null;
+        }
+
+        ServiceInfo service = found;
+        var badges = new NodeList
+        {
+            UiKit.Badge(ServiceViewLogic.StateText(service.Status), ManagementUi.ServiceStateClass(service.Status)),
+            UiKit.Badge(ServiceViewLogic.StartTypeText(service), "group"),
+        };
+        if (service.IsProtected)
+        {
+            badges.Add(UiKit.Badge("受保护", "hung"));
+        }
+
+        Node icon = new Div
+        {
+            Class = "wt-app-glyph wt-app-c0 lg",
+            Children = [UiKit.Icon(WtIcons.Server, 18)],
+        };
+        Node header = ManagementUi.SheetHeader(
+            service.DisplayName,
+            service.Name + (service.Pid is { } pid ? string.Create(CultureInfo.InvariantCulture, $" · PID {pid}") : " · 未运行"),
+            badges,
+            model.CloseServiceDetail,
+            icon);
+
+        var actions = new Div { Class = "wt-sheet-actions" };
+        actions.Children.Add(UiKit.Button("启动", () => model.RequestServiceAction(service, ServiceActionKind.Start), "small", disabled: !ManagementProtection.CanStartService(service), tooltip: ManagementProtection.CanStartService(service) ? null : "仅已停止的服务可以启动", icon: WtIcons.Play));
+        actions.Children.Add(UiKit.Button("停止", () => model.RequestServiceAction(service, ServiceActionKind.Stop), "danger-soft small", disabled: !ManagementProtection.CanStopService(service), tooltip: ManagementProtection.CanStopService(service) ? null : "仅运行或已暂停的服务可以停止", icon: WtIcons.Square));
+        actions.Children.Add(UiKit.Button("重启", () => model.RequestServiceAction(service, ServiceActionKind.Restart), "small", disabled: !ManagementProtection.CanRestartService(service), tooltip: ManagementProtection.CanRestartService(service) ? null : "仅运行中的服务可以重启", icon: WtIcons.Refresh));
+        actions.Children.Add(UiKit.Button("暂停", () => model.RequestServiceAction(service, ServiceActionKind.Pause), "small", disabled: !ManagementProtection.CanPauseService(service), tooltip: ManagementProtection.CanPauseService(service) ? null : "当前服务不支持暂停", icon: WtIcons.Pause));
+        actions.Children.Add(UiKit.Button("恢复", () => model.RequestServiceAction(service, ServiceActionKind.Resume), "small", disabled: !ManagementProtection.CanResumeService(service), tooltip: ManagementProtection.CanResumeService(service) ? null : "仅已暂停的服务可以恢复", icon: WtIcons.Play));
+        actions.Children.Add(UiKit.Button("复制详情", () => _ = model.CopyTextAndToastAsync(BuildDetailText(service), "已复制服务详情"), "ghost small", icon: WtIcons.Copy));
+        actions.Children.Add(UiKit.Button(
+            "删除服务",
+            () => model.RequestServiceAction(service, ServiceActionKind.Delete),
+            "danger-soft small",
+            disabled: service.IsProtected,
+            tooltip: service.IsProtected ? "受保护的系统服务不能删除" : "删除服务（需二次确认）",
+            icon: WtIcons.X));
+
+        var body = new NodeList();
+        var statusCard = new Div { Class = "wt-sheet-card" };
+        statusCard.Children.Add(new Text("常规") { Class = "wt-detail-card-title" });
+        var kv = new Div { Class = "wt-kv-list" };
+        kv.Children.Add(UiKit.Kv("服务名称", service.Name));
+        kv.Children.Add(UiKit.Kv("显示名称", service.DisplayName));
+        kv.Children.Add(UiKit.Kv("描述", service.Description));
+        kv.Children.Add(UiKit.Kv("状态", ServiceViewLogic.StateText(service.Status)));
+        kv.Children.Add(UiKit.Kv("启动类型", ServiceViewLogic.StartTypeText(service)));
+        kv.Children.Add(UiKit.Kv("登录身份", service.Account));
+        kv.Children.Add(UiKit.Kv("路径", service.ImagePath, "mono"));
+        kv.Children.Add(UiKit.Kv("组", service.Group));
+        kv.Children.Add(UiKit.Kv("PID", service.Pid?.ToString(CultureInfo.InvariantCulture)));
+        statusCard.Children.Add(kv);
+        body.Add(statusCard);
+
+        var startupCard = new Div { Class = "wt-sheet-card" };
+        startupCard.Children.Add(new Text("启动类型") { Class = "wt-detail-card-title" });
+        var startupButtons = new Div { Class = "wt-sheet-actions-inline" };
+        foreach (ServiceStartTypeOption option in new[]
+                 {
+                     ServiceStartTypeOption.Automatic, ServiceStartTypeOption.AutomaticDelayed, ServiceStartTypeOption.Manual, ServiceStartTypeOption.Disabled,
+                 })
+        {
+            ServiceStartTypeOption captured = option;
+            startupButtons.Children.Add(UiKit.Button(ManagementProtection.StartTypeOptionText(captured), () => model.RequestServiceStartType(service, captured), "small"));
+        }
+
+        startupCard.Children.Add(startupButtons);
+        body.Add(startupCard);
+
+        var depsCard = new Div { Class = "wt-sheet-card" };
+        depsCard.Children.Add(new Text("依赖") { Class = "wt-detail-card-title" });
+        var depsKv = new Div { Class = "wt-kv-list" };
+        depsKv.Children.Add(UiKit.Kv("依赖的服务", service.Dependencies.Count == 0 ? "—" : string.Join(", ", service.Dependencies), "mono"));
+        depsKv.Children.Add(UiKit.Kv("被依赖", service.Dependents.Count == 0 ? "—" : string.Join(", ", service.Dependents), "mono"));
+        depsCard.Children.Add(depsKv);
+        body.Add(depsCard);
+
+        return ManagementUi.Sheet(model, "服务详情", header, actions, body);
+    }
+
+    private static string BuildServiceTsv(ServiceInfo service) =>
+        service.DisplayName + "\t" + service.Name + "\t" + ServiceViewLogic.StateText(service.Status) + "\t" + ServiceViewLogic.StartTypeText(service) + "\t"
+        + (service.Pid?.ToString(CultureInfo.InvariantCulture) ?? "—") + "\t" + (service.Group ?? "—") + "\t" + (service.Description ?? "—");
+
+    private static string BuildDetailText(ServiceInfo service) => string.Join('\n',
+        "服务名称: " + service.Name,
+        "显示名称: " + service.DisplayName,
+        "状态: " + ServiceViewLogic.StateText(service.Status),
+        "启动类型: " + ServiceViewLogic.StartTypeText(service),
+        "PID: " + (service.Pid?.ToString(CultureInfo.InvariantCulture) ?? "—"),
+        "登录身份: " + (service.Account ?? "—"),
+        "路径: " + (service.ImagePath ?? "—"),
+        "描述: " + (service.Description ?? "—"),
+        "依赖: " + (service.Dependencies.Count == 0 ? "—" : string.Join(", ", service.Dependencies)),
+        "被依赖: " + (service.Dependents.Count == 0 ? "—" : string.Join(", ", service.Dependents)));
+}

@@ -161,6 +161,56 @@ internal static class Program
             model.OpenLegalDocument(LegalDocumentKind.ThirdParty);
         });
         Shot(outDir, textEngine, runtime, "palette-1240x800.png", setup: model => model.OpenPalette());
+        Shot(outDir, textEngine, runtime, "services-1240x800.png", setup: model =>
+        {
+            model.SetPage(AppPage.Services);
+            model.LoadServicesAsync().GetAwaiter().GetResult();
+        });
+        Shot(outDir, textEngine, runtime, "service-detail-1240x800.png", setup: model =>
+        {
+            model.SetPage(AppPage.Services);
+            model.LoadServicesAsync().GetAwaiter().GetResult();
+            model.OpenServiceDetail(model.Services.Peek()[0]);
+        });
+        Shot(outDir, textEngine, runtime, "startup-1240x800.png", setup: model =>
+        {
+            model.SetPage(AppPage.Startup);
+            model.LoadStartupAsync().GetAwaiter().GetResult();
+        });
+        Shot(outDir, textEngine, runtime, "startup-detail-1240x800.png", setup: model =>
+        {
+            model.SetPage(AppPage.Startup);
+            model.LoadStartupAsync().GetAwaiter().GetResult();
+            model.OpenStartupDetail(model.StartupItems.Peek()[0]);
+        });
+        Shot(outDir, textEngine, runtime, "connections-1240x800.png", setup: model =>
+        {
+            model.SetPage(AppPage.Connections);
+            model.LoadConnectionsAsync().GetAwaiter().GetResult();
+        });
+        Shot(outDir, textEngine, runtime, "connections-grouped-1240x800.png", setup: model =>
+        {
+            model.SetPage(AppPage.Connections);
+            model.LoadConnectionsAsync().GetAwaiter().GetResult();
+            model.SetConnectionGrouped(true);
+        });
+        Shot(outDir, textEngine, runtime, "connection-detail-1240x800.png", setup: model =>
+        {
+            model.SetPage(AppPage.Connections);
+            model.LoadConnectionsAsync().GetAwaiter().GetResult();
+            model.OpenConnectionDetail(model.Connections.Peek()[0]);
+        });
+        Shot(outDir, textEngine, runtime, "file-occupancy-1240x800.png", setup: model =>
+        {
+            model.OpenFileOccupancy("C:\\temp\\demo.txt");
+            model.QueryFileOccupancyAsync("C:\\temp\\demo.txt").GetAwaiter().GetResult();
+        });
+        Shot(outDir, textEngine, runtime, "column-dialog-1240x800.png", setup: model => model.OpenColumnDialog());
+        Shot(outDir, textEngine, runtime, "advanced-dialog-1240x800.png", setup: model =>
+        {
+            ProcessRowView first = model.Snapshot.Peek().Rows[0];
+            model.OpenAdvancedDialogAsync(first.ToRow()).GetAwaiter().GetResult();
+        });
 
         if (checkMode)
         {
@@ -269,6 +319,38 @@ internal static class Program
         model.LoadMetadataAsync(first.Key).GetAwaiter().GetResult();
         Scan("detail-sheet");
         model.CloseDetail();
+
+        model.SetPage(AppPage.Services);
+        model.LoadServicesAsync().GetAwaiter().GetResult();
+        Scan("services");
+        model.OpenServiceDetail(model.Services.Peek()[0]);
+        Scan("service-detail");
+        model.CloseServiceDetail();
+        model.SetPage(AppPage.Startup);
+        model.LoadStartupAsync().GetAwaiter().GetResult();
+        Scan("startup");
+        model.OpenStartupDetail(model.StartupItems.Peek()[0]);
+        Scan("startup-detail");
+        model.CloseStartupDetail();
+        model.SetPage(AppPage.Connections);
+        model.LoadConnectionsAsync().GetAwaiter().GetResult();
+        Scan("connections");
+        model.SetConnectionGrouped(true);
+        Scan("connections-grouped");
+        model.OpenConnectionDetail(model.Connections.Peek()[0]);
+        Scan("connection-detail");
+        model.CloseConnectionDetail();
+        model.SetPage(AppPage.Processes);
+        model.OpenColumnDialog();
+        Scan("column-dialog");
+        model.CloseColumnDialog();
+        model.OpenFileOccupancy("C:\\temp\\demo.txt");
+        model.QueryFileOccupancyAsync("C:\\temp\\demo.txt").GetAwaiter().GetResult();
+        Scan("file-occupancy");
+        model.CloseFileOccupancyDialog();
+        model.OpenAdvancedDialogAsync(first.ToRow()).GetAwaiter().GetResult();
+        Scan("advanced-dialog");
+        model.CloseAdvancedDialog();
         string[] categories = ["appearance", "startup", "components", "refresh", "permission", "language", "about"];
         model.OpenSettings(categories[0]);
         foreach (string category in categories)
@@ -483,9 +565,114 @@ internal static class Program
             Privilege = new StubPrivilegeBroker(),
             Meters = new PerformanceMeters(),
             Updates = new GoldenUpdateCoordinator(),
+            Services = new GoldenServiceStore(),
+            Startup = new GoldenStartupStore(),
+            Connections = new GoldenConnectionStore(),
+            FileOccupancy = new GoldenOccupancyProbe(),
+            Windows = new GoldenWindowService(),
+            ProcessAdvanced = new GoldenAdvancedService(),
             SelfPid = 999_999,
             IsElevated = false,
         };
+    }
+
+    private sealed class GoldenServiceStore : IServiceStore
+    {
+        private readonly List<ServiceInfo> _items =
+        [
+            new("Spooler", "Print Spooler", "Print queue and spooler service", ServiceState.Running, ServiceStartType.Automatic, false, 2116, "LocalSystem", @"C:\Windows\System32\spoolsv.exe", "Print", ["RpcSs"], ["Fax"], true, true),
+            new("WSearch", "Windows Search", "Indexes files for fast search", ServiceState.Running, ServiceStartType.Automatic, true, 2864, "LocalSystem", @"C:\Windows\System32\SearchIndexer.exe", "Search", ["RpcSs"], [], true, false),
+            new("wuauserv", "Windows Update", "Detects and installs Windows updates", ServiceState.Stopped, ServiceStartType.Manual, false, null, "LocalSystem", @"C:\Windows\System32\svchost.exe -k netsvcs", "Windows Update", ["RpcSs"], [], true, true),
+            new("Dhcp", "DHCP Client", "Registers and updates IP addresses", ServiceState.Running, ServiceStartType.Automatic, false, 1840, "LocalServiceNetworkRestricted", @"C:\Windows\System32\svchost.exe -k LocalServiceNetworkRestricted", "Network", ["NSI", "Afd"], ["WlanSvc"], true, true),
+        ];
+
+        public ValueTask<Result<IReadOnlyList<ServiceInfo>>> QueryAllAsync(CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(Result<IReadOnlyList<ServiceInfo>>.Success(_items.ToArray()));
+
+        public ValueTask<CommandOutcome> StartAsync(string name, CancellationToken cancellationToken = default) => ValueTask.FromResult(CommandOutcome.Ok());
+        public ValueTask<CommandOutcome> StopAsync(string name, CancellationToken cancellationToken = default) => ValueTask.FromResult(CommandOutcome.Ok());
+        public ValueTask<CommandOutcome> RestartAsync(string name, CancellationToken cancellationToken = default) => ValueTask.FromResult(CommandOutcome.Ok());
+        public ValueTask<CommandOutcome> PauseAsync(string name, CancellationToken cancellationToken = default) => ValueTask.FromResult(CommandOutcome.Ok());
+        public ValueTask<CommandOutcome> ResumeAsync(string name, CancellationToken cancellationToken = default) => ValueTask.FromResult(CommandOutcome.Ok());
+        public ValueTask<CommandOutcome> SetStartTypeAsync(string name, ServiceStartTypeOption option, CancellationToken cancellationToken = default) => ValueTask.FromResult(CommandOutcome.Ok());
+        public ValueTask<CommandOutcome> DeleteAsync(string name, CancellationToken cancellationToken = default) => ValueTask.FromResult(CommandOutcome.Ok());
+    }
+
+    private sealed class GoldenStartupStore : IStartupStore
+    {
+        private readonly List<StartupItem> _items =
+        [
+            new("1", "Browser", "Nebula Software", "有效", true, StartupLocationKind.RegistryCurrentUser, "\"C:\\Program Files\\Browser\\browser.exe\" --startup", @"C:\Program Files\Browser\browser.exe", false, false, "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run"),
+            new("2", "CloudSync", "CloudSync Labs", "有效", true, StartupLocationKind.RegistryLocalMachine, "\"C:\\Program Files\\CloudSync\\CloudSync.exe\" /background", @"C:\Program Files\CloudSync\CloudSync.exe", true, false, "HKLM\\Software\\Microsoft\\Windows\\CurrentVersion\\Run"),
+            new("3", "NoteBoard", "NoteBoard Labs", "有效", false, StartupLocationKind.StartupFolderUser, "\"C:\\Program Files\\NoteBoard\\NoteBoard.exe\" --startup", @"C:\Program Files\NoteBoard\NoteBoard.exe", false, false, @"C:\Users\Demo\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup"),
+            new("4", "TaskRunner", "Contoso", "有效", true, StartupLocationKind.ScheduledTask, @"C:\Program Files\Contoso\TaskRunner.exe /logon", @"C:\Program Files\Contoso\TaskRunner.exe", true, false, @"\Contoso\TaskRunner"),
+            new("5", "MissingApp", null, null, true, StartupLocationKind.RegistryCurrentUser, "\"C:\\Program Files\\Missing\\missing.exe\"", @"C:\Program Files\Missing\missing.exe", false, true, "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run"),
+        ];
+
+        public double? LastBiosSeconds => null;
+
+        public ValueTask<Result<IReadOnlyList<StartupItem>>> QueryAsync(CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(Result<IReadOnlyList<StartupItem>>.Success(_items.ToArray()));
+
+        public ValueTask<CommandOutcome> SetEnabledAsync(StartupItem item, bool enabled, CancellationToken cancellationToken = default) => ValueTask.FromResult(CommandOutcome.Ok());
+        public ValueTask<CommandOutcome> DeleteAsync(StartupItem item, CancellationToken cancellationToken = default) => ValueTask.FromResult(CommandOutcome.Ok());
+    }
+
+    private sealed class GoldenConnectionStore : IConnectionStore
+    {
+        private readonly List<ConnectionInfo> _items =
+        [
+            new("1", ConnectionProtocol.Tcp, ConnectionAddressFamily.IPv4, "192.168.1.20", 50123, "142.250.72.14", 443, ConnectionState.Established, 1000, "ZCode.exe", @"C:\Program Files\ZCode\ZCode.exe"),
+            new("2", ConnectionProtocol.Tcp, ConnectionAddressFamily.IPv4, "0.0.0.0", 135, "*", 0, ConnectionState.Listen, 4, "System", @"C:\Windows\System32\svchost.exe"),
+            new("3", ConnectionProtocol.Tcp, ConnectionAddressFamily.IPv6, "::", 445, "*", 0, ConnectionState.Listen, 4, "System"),
+            new("4", ConnectionProtocol.Udp, ConnectionAddressFamily.IPv4, "192.168.1.20", 5353, "*", 0, ConnectionState.Unknown, 1000, "ZCode.exe", @"C:\Program Files\ZCode\ZCode.exe"),
+            new("5", ConnectionProtocol.Tcp, ConnectionAddressFamily.IPv4, "127.0.0.1", 63342, "127.0.0.1", 51234, ConnectionState.Established, 1001, "Code.exe", @"C:\Program Files\Microsoft VS Code\Code.exe"),
+        ];
+
+        public ValueTask<Result<IReadOnlyList<ConnectionInfo>>> QueryAsync(CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(Result<IReadOnlyList<ConnectionInfo>>.Success(_items.ToArray()));
+
+        public ValueTask<CommandOutcome> DisconnectAsync(ConnectionInfo connection, CancellationToken cancellationToken = default) => ValueTask.FromResult(CommandOutcome.Ok());
+    }
+
+    private sealed class GoldenOccupancyProbe : IFileOccupancyProbe
+    {
+        public ValueTask<Result<FileOccupancyResult>> QueryAsync(string path, bool includeChildren, bool allowHandleScan, IProgress<FileOccupancyProgress>? progress = null, CancellationToken cancellationToken = default)
+        {
+            progress?.Report(new FileOccupancyProgress("restart-manager", 30));
+            var occupants = new List<FileOccupant>
+            {
+                new(1000, new ProcessKey(1000, 133_000_000_000_000_000L), "ZCode.exe", @"C:\Program Files\ZCode\ZCode.exe", null, FileOccupancySource.RestartManager),
+                new(1001, new ProcessKey(1001, 133_000_000_000_000_100L), "Code.exe", @"C:\Program Files\Microsoft VS Code\Code.exe", null, FileOccupancySource.HandleScan),
+            };
+            progress?.Report(new FileOccupancyProgress("done", 100));
+            return ValueTask.FromResult(Result<FileOccupancyResult>.Success(new FileOccupancyResult(path, occupants, false, false, Array.Empty<string>(), null)));
+        }
+    }
+
+    private sealed class GoldenWindowService : IWindowService
+    {
+        public ValueTask<Result<IReadOnlyList<WindowInfo>>> QueryForProcessAsync(ProcessKey key, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(Result<IReadOnlyList<WindowInfo>>.Success(new List<WindowInfo>
+            {
+                new(1, key, key.Pid, "WinTask — 进程", true, false, false, true),
+            }));
+
+        public ValueTask<Result<WindowInfo?>> PickWindowAsync(CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(Result<WindowInfo?>.Success(null));
+
+        public ValueTask<CommandOutcome> ActAsync(WindowInfo window, WindowActionKind action, CancellationToken cancellationToken = default) => ValueTask.FromResult(CommandOutcome.Ok());
+    }
+
+    private sealed class GoldenAdvancedService : IProcessAdvancedService
+    {
+        public ValueTask<Result<ProcessAdvancedOptions>> QueryAsync(ProcessKey key, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(Result<ProcessAdvancedOptions>.Success(new ProcessAdvancedOptions(key, 0b1111, 4, IoPriorityLevel.Normal, 5, [0, 1], [0, 1, 2, 3], true)));
+
+        public ValueTask<CommandOutcome> SetAffinityAsync(ProcessKey key, ulong affinityMask, CancellationToken cancellationToken = default) => ValueTask.FromResult(CommandOutcome.Ok());
+        public ValueTask<CommandOutcome> SetIoPriorityAsync(ProcessKey key, IoPriorityLevel level, CancellationToken cancellationToken = default) => ValueTask.FromResult(CommandOutcome.Ok());
+        public ValueTask<CommandOutcome> SetMemoryPriorityAsync(ProcessKey key, int memoryPriority, CancellationToken cancellationToken = default) => ValueTask.FromResult(CommandOutcome.Ok());
+        public ValueTask<CommandOutcome> SetCpuSetsAsync(ProcessKey key, IReadOnlyList<int> cpuSets, CancellationToken cancellationToken = default) => ValueTask.FromResult(CommandOutcome.Ok());
     }
 
     private sealed class GoldenUpdateCoordinator : IUpdateCoordinator

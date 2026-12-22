@@ -870,6 +870,14 @@ public sealed class PerformancePage : Component
         var headRight = new Div { Class = "wt-metric-head-right" };
         if (resource.Kind == PerformanceResourceKind.Cpu)
         {
+            if (ui.ShowKernelTime && ui.CpuChartMode == CpuChartMode.Overall)
+            {
+                var cpuLegend = new Div { Class = "wt-legend" };
+                cpuLegend.Children.Add(LegendItem("#3b82f6", "总利用率", MetricFormatter.FormatPercent(snapshot.System.Cpu.TotalPercent.HasValue ? snapshot.System.Cpu.TotalPercent.Value : null)));
+                cpuLegend.Children.Add(LegendItem("#f59e0b", "内核时间", MetricFormatter.FormatPercent(snapshot.System.Cpu.KernelPercent.HasValue ? snapshot.System.Cpu.KernelPercent.Value : null)));
+                headRight.Children.Add(cpuLegend);
+            }
+
             headRight.Children.Add(BuildCpuModeSeg(model, ui.CpuChartMode));
         }
         else if (resource.Kind == PerformanceResourceKind.Network)
@@ -906,8 +914,18 @@ public sealed class PerformancePage : Component
         else
         {
             string[] axis = BuildAxisLabels(resource.ChartMax, resource.Kind == PerformanceResourceKind.Network);
-            children.Add(BuildChartPlot(resource.SeriesA, resource.Kind == PerformanceResourceKind.Network ? resource.SeriesB : null,
-                resource.ChartMax, color, colorB, window, Loc.ChartAria(resource.Title, window), axis));
+            IReadOnlyList<double?>? seriesB = resource.Kind == PerformanceResourceKind.Network
+                ? resource.SeriesB
+                : resource.Kind == PerformanceResourceKind.Cpu && ui.ShowKernelTime && ui.CpuChartMode == CpuChartMode.Overall
+                    ? Windowed(model.History.Kernel, window)
+                    : null;
+            string? colorSecond = resource.Kind == PerformanceResourceKind.Network
+                ? colorB
+                : resource.Kind == PerformanceResourceKind.Cpu && ui.ShowKernelTime && ui.CpuChartMode == CpuChartMode.Overall
+                    ? "#f59e0b"
+                    : null;
+            children.Add(BuildChartPlot(resource.SeriesA, seriesB,
+                resource.ChartMax, color, colorSecond, window, Loc.ChartAria(resource.Title, window), axis));
 
             switch (resource.Kind)
             {
@@ -1418,7 +1436,7 @@ public sealed class PerformancePage : Component
                     new ContextMenuItem("逻辑处理器", Checked: ui.CpuChartMode == CpuChartMode.Logical, Invoke: () => model.SetCpuChartMode(CpuChartMode.Logical)),
                     new ContextMenuItem("NUMA 节点", Checked: ui.CpuChartMode == CpuChartMode.Numa, Invoke: () => model.SetCpuChartMode(CpuChartMode.Numa)),
                 ]));
-            items.Add(new ContextMenuItem("显示内核时间（0.2.0）", Disabled: true, DisabledReason: "0.2.0 开放"));
+            items.Add(new ContextMenuItem("显示内核时间", Checked: ui.ShowKernelTime, Invoke: () => model.SetShowKernelTime(!ui.ShowKernelTime)));
             items.Add(new ContextMenuItem(string.Empty, IsSeparator: true));
         }
 

@@ -20,7 +20,7 @@ internal static class SubModes
 
         if (Has(args, "--version"))
         {
-            Console.WriteLine("WinTask 0.1.0");
+            Console.WriteLine("WinTask 0.2.0");
             return true;
         }
 
@@ -34,6 +34,13 @@ internal static class SubModes
         {
             Console.WriteLine("WinTask CLI 将在 0.3.0 开放（只读查询与 JSON 输出）。");
             exitCode = 2;
+            return true;
+        }
+
+        if (Has(args, "--file-handle-scan"))
+        {
+            string? target = ValueAfter(args, "--file-handle-scan");
+            exitCode = string.IsNullOrWhiteSpace(target) ? 2 : WindowsFileHandleScanner.RunCli(target, Has(args, "--recursive"));
             return true;
         }
 
@@ -153,7 +160,7 @@ internal static class SubModes
 
     private static void PrintHelp()
     {
-        Console.WriteLine("WinTask 0.1.0");
+        Console.WriteLine("WinTask 0.2.0");
         Console.WriteLine("  用法: WinTask [--software] [--background]");
         Console.WriteLine("        WinTask --elevated-helper --pipe <name> --nonce <nonce> --request <id>");
         Console.WriteLine("        WinTask --elevated-helper --ifeo enable|disable");

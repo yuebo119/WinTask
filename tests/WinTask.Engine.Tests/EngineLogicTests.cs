@@ -46,26 +46,32 @@ public sealed class EngineLogicTests
     {
         ProcessRow[] rows =
         [
-            Row(1, "msedge.exe", group: "Microsoft Edge", cpu: 10),
-            Row(2, "msedge.exe", group: "Microsoft Edge", cpu: 30),
-            Row(3, "notepad.exe", group: "Notepad", cpu: 50),
-            Row(4, "explorer.exe", group: "explorer", cpu: null),
+            Row(1, "msedge.exe", group: "Microsoft Edge", cpu: 10, memory: 100 * 1024 * 1024, hasWindow: true),
+            Row(2, "msedge.exe", group: "Microsoft Edge", cpu: 30, memory: 200 * 1024 * 1024),
+            Row(3, "notepad.exe", group: "Notepad", cpu: 50, hasWindow: true),
+            Row(4, "explorer.exe", group: "explorer", cpu: null, hasWindow: true),
         ];
 
         ProcessViewRow[] view = ProcessViewLogic.BuildView(rows, null, ProcessSort.Default, ProcessViewMode.Apps);
-        await Assert.That(view[0].Kind).IsEqualTo(ProcessViewRowKind.GroupHeader);
-        await Assert.That(view[0].Row.Name).IsEqualTo("Notepad");
-        await Assert.That(view[0].ChildCount).IsEqualTo(1);
-        await Assert.That(view[0].Row.CpuPercent).IsEqualTo(50);
-        await Assert.That(view[0].Row.Status).IsEqualTo("1 个进程");
-        await Assert.That(view[1].Kind).IsEqualTo(ProcessViewRowKind.Process);
-        await Assert.That(view[1].Depth).IsEqualTo(1);
 
-        // Edge group aggregates CPU to 40 and sorts second; explorer (N/A) is always last.
+        // Task Manager pattern: section header first, single-process app is a plain row (no group header).
+        await Assert.That(view[0].Kind).IsEqualTo(ProcessViewRowKind.SectionHeader);
+        await Assert.That(view[0].Row.Name).IsEqualTo("应用");
+        await Assert.That(view[0].ChildCount).IsEqualTo(3);
+        await Assert.That(view[1].Kind).IsEqualTo(ProcessViewRowKind.Process);
+        await Assert.That(view[1].Row.Name).IsEqualTo("Notepad");
+        await Assert.That(view[1].Depth).IsEqualTo(0);
+        await Assert.That(view[1].Row.CpuPercent).IsEqualTo(50);
+
+        // Edge group aggregates CPU/memory to 40 / 300 MB and sorts second; explorer (N/A) is always last.
         ProcessViewRow edgeHeader = view.First(r => r.IsGroup && r.GroupKey == "Microsoft Edge");
         await Assert.That(edgeHeader.Row.CpuPercent).IsEqualTo(40);
+        await Assert.That(edgeHeader.Row.MemoryBytes).IsEqualTo(300d * 1024 * 1024);
+        await Assert.That(edgeHeader.Row.Status).IsEqualTo("正在运行");
         await Assert.That(edgeHeader.ChildCount).IsEqualTo(2);
-        await Assert.That(view.Last(r => r.IsGroup).GroupKey).IsEqualTo("explorer");
+        ProcessViewRow explorer = view.Last(r => r.IsProcess && r.GroupKey == "explorer");
+        await Assert.That(explorer.Row.Name).IsEqualTo("explorer");
+        await Assert.That(explorer.Row.CpuPercent).IsNull();
 
         ProcessViewRow[] collapsed = ProcessViewLogic.BuildView(
             rows,
@@ -75,12 +81,69 @@ public sealed class EngineLogicTests
             collapsedGroups: new HashSet<string> { "Microsoft Edge" });
         ProcessViewRow collapsedEdge = collapsed.First(r => r.IsGroup && r.GroupKey == "Microsoft Edge");
         await Assert.That(collapsedEdge.IsExpanded).IsFalse();
-        await Assert.That(collapsed.Count(r => r.IsGroup && r.GroupKey == "Microsoft Edge" && !r.IsGroup)).IsEqualTo(0);
-        await Assert.That(collapsed.Any(r => !r.IsGroup && r.GroupKey == "Microsoft Edge")).IsFalse();
+        await Assert.That(collapsed.Any(r => r.IsProcess && r.GroupKey == "Microsoft Edge")).IsFalse();
 
-        ProcessViewRow[] filtered = ProcessViewLogic.BuildView(rows, "notepad", ProcessSort.Default, ProcessViewMode.Apps);
-        await Assert.That(filtered.Count(r => r.IsGroup)).IsEqualTo(1);
-        await Assert.That(filtered.Any(r => r.IsGroup && r.GroupKey == "Notepad")).IsTrue();
+        // Searching expands matches even when the group is collapsed (Task Manager behavior).
+        ProcessViewRow[] filtered = ProcessViewLogic.BuildView(
+            rows,
+            "msedge",
+            ProcessSort.Default,
+            ProcessViewMode.Apps,
+            collapsedGroups: new HashSet<string> { "Microsoft Edge" });
+        ProcessViewRow filteredEdge = filtered.First(r => r.IsGroup && r.GroupKey == "Microsoft Edge");
+        await Assert.That(filteredEdge.IsExpanded).IsTrue();
+        await Assert.That(filtered.Count(r => r.IsProcess && r.GroupKey == "Microsoft Edge")).IsEqualTo(2);
+
+        ProcessViewRow[] notepadFiltered = ProcessViewLogic.BuildView(rows, "notepad", ProcessSort.Default, ProcessViewMode.Apps);
+        await Assert.That(notepadFiltered.Count(r => r.IsProcess)).IsEqualTo(1);
+        await Assert.That(notepadFiltered.Any(r => r.IsProcess && r.Row.Name == "Notepad")).IsTrue();
+    }
+
+    [Test]
+    public async Task Apps_view_separates_background_and_windows_processes_without_grouping_them()
+    {
+        ProcessRow[] rows =
+        [
+            Row(10, "python.exe", group: "python", path: @"C:\Tools\python.exe"),
+            Row(11, "python.exe", group: "python", path: @"C:\Tools\python.exe"),
+            Row(12, "svchost.exe", group: "svchost", path: @"C:\Windows\System32\svchost.exe"),
+            Row(13, "svchost.exe", group: "svchost", path: @"C:\Windows\System32\svchost.exe"),
+            Row(14, "Code.exe", group: "Code", hasWindow: true, path: @"C:\Program Files\VSCode\Code.exe"),
+        ];
+
+        ProcessViewRow[] view = ProcessViewLogic.BuildView(rows, null, ProcessSort.Default, ProcessViewMode.Apps);
+        string[] sectionNames = view.Where(r => r.IsSection).Select(r => r.Row.Name).ToArray();
+        await Assert.That(sectionNames.Length).IsEqualTo(3);
+        await Assert.That(sectionNames[0]).IsEqualTo("应用");
+        await Assert.That(sectionNames[1]).IsEqualTo("后台进程");
+        await Assert.That(sectionNames[2]).IsEqualTo("Windows 进程");
+        await Assert.That(view.Any(r => r.IsGroup)).IsFalse();
+        await Assert.That(view.Count(r => r.IsProcess && r.GroupKey == "python")).IsEqualTo(2);
+        await Assert.That(view.Count(r => r.IsProcess && r.Row.Name == "svchost.exe")).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task Type_ahead_finds_visible_rows_by_prefix_skips_sections_and_wraps()
+    {
+        ProcessRow[] rows =
+        [
+            Row(1, "msedge.exe", group: "Microsoft Edge", hasWindow: true),
+            Row(2, "msedge.exe", group: "Microsoft Edge", hasWindow: true),
+            Row(3, "alpha.exe", group: "alpha", hasWindow: true),
+            Row(4, "apex.exe", group: "apex", path: @"C:\Tools\apex.exe"),
+        ];
+
+        ProcessViewRow[] view = ProcessViewLogic.BuildView(rows, null, ProcessSort.Default, ProcessViewMode.Apps);
+        await Assert.That(view[0].IsSection).IsTrue();
+        int firstA = SelectionLogic.FindTypeAheadRow(view, "a", 0);
+        await Assert.That(view[firstA].Row.Name).IsEqualTo("alpha");
+        int nextA = SelectionLogic.FindTypeAheadRow(view, "a", firstA + 1);
+        await Assert.That(view[nextA].Row.Name).IsEqualTo("apex.exe");
+        await Assert.That(SelectionLogic.FindTypeAheadRow(view, "ape", 0)).IsEqualTo(nextA);
+        // Wraps around after the last match.
+        int wrap = SelectionLogic.FindTypeAheadRow(view, "a", view.Length);
+        await Assert.That(wrap).IsEqualTo(firstA);
+        await Assert.That(SelectionLogic.FindTypeAheadRow(view, "zzz", 0)).IsEqualTo(-1);
     }
 
     [Test]

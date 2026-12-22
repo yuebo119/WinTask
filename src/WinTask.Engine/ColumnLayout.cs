@@ -34,7 +34,64 @@ public static class ProcessColumnLayout
         ProcessColumnKey.Network => "网络",
         ProcessColumnKey.Gpu => "GPU",
         ProcessColumnKey.Power => "电源使用情况（估算）",
+        ProcessColumnKey.Pid => "PID",
+        ProcessColumnKey.UserName => "用户名",
+        ProcessColumnKey.SessionId => "会话 ID",
+        ProcessColumnKey.Priority => "优先级",
+        ProcessColumnKey.Threads => "线程数",
+        ProcessColumnKey.Handles => "句柄数",
+        ProcessColumnKey.WorkingSet => "工作集",
+        ProcessColumnKey.Commit => "提交大小",
+        ProcessColumnKey.DiskRead => "磁盘读取",
+        ProcessColumnKey.DiskWrite => "磁盘写入",
+        ProcessColumnKey.NetworkSend => "网络发送",
+        ProcessColumnKey.NetworkReceive => "网络接收",
+        ProcessColumnKey.GpuEngine => "GPU 引擎",
+        ProcessColumnKey.GpuMemory => "GPU 专用内存",
+        ProcessColumnKey.StartTime => "启动时间",
+        ProcessColumnKey.CommandLine => "命令行",
+        ProcessColumnKey.Publisher => "发布者",
+        ProcessColumnKey.Path => "路径",
+        ProcessColumnKey.ParentPid => "父进程 PID",
+        ProcessColumnKey.Signature => "签名",
         _ => key.ToString(),
+    };
+
+    public enum ColumnCategory
+    {
+        Basic = 0,
+        Cpu = 1,
+        Memory = 2,
+        Disk = 3,
+        Network = 4,
+        Gpu = 5,
+        Other = 6,
+    }
+
+    public static ColumnCategory CategoryOf(ProcessColumnKey key) => key switch
+    {
+        ProcessColumnKey.Name or ProcessColumnKey.Status or ProcessColumnKey.Pid or ProcessColumnKey.UserName
+            or ProcessColumnKey.SessionId or ProcessColumnKey.Priority or ProcessColumnKey.Threads
+            or ProcessColumnKey.Handles or ProcessColumnKey.StartTime or ProcessColumnKey.CommandLine
+            or ProcessColumnKey.Publisher or ProcessColumnKey.Path or ProcessColumnKey.ParentPid
+            or ProcessColumnKey.Signature => ColumnCategory.Basic,
+        ProcessColumnKey.Cpu or ProcessColumnKey.CpuUtility => ColumnCategory.Cpu,
+        ProcessColumnKey.Memory or ProcessColumnKey.WorkingSet or ProcessColumnKey.Commit => ColumnCategory.Memory,
+        ProcessColumnKey.Disk or ProcessColumnKey.DiskRead or ProcessColumnKey.DiskWrite => ColumnCategory.Disk,
+        ProcessColumnKey.Network or ProcessColumnKey.NetworkSend or ProcessColumnKey.NetworkReceive => ColumnCategory.Network,
+        ProcessColumnKey.Gpu or ProcessColumnKey.GpuEngine or ProcessColumnKey.GpuMemory => ColumnCategory.Gpu,
+        _ => ColumnCategory.Other,
+    };
+
+    public static string CategoryTitle(ColumnCategory category) => category switch
+    {
+        ColumnCategory.Basic => "基本信息",
+        ColumnCategory.Cpu => "CPU",
+        ColumnCategory.Memory => "内存",
+        ColumnCategory.Disk => "磁盘与 I/O",
+        ColumnCategory.Network => "网络",
+        ColumnCategory.Gpu => "GPU",
+        _ => "其他",
     };
 
     public static string ShortTitle(ProcessColumnKey key) => key switch
@@ -54,6 +111,26 @@ public static class ProcessColumnLayout
         ProcessColumnKey.Network => 122,
         ProcessColumnKey.Gpu => 94,
         ProcessColumnKey.Power => 150,
+        ProcessColumnKey.Pid => 74,
+        ProcessColumnKey.UserName => 140,
+        ProcessColumnKey.SessionId => 78,
+        ProcessColumnKey.Priority => 88,
+        ProcessColumnKey.Threads => 78,
+        ProcessColumnKey.Handles => 78,
+        ProcessColumnKey.WorkingSet => 120,
+        ProcessColumnKey.Commit => 120,
+        ProcessColumnKey.DiskRead => 116,
+        ProcessColumnKey.DiskWrite => 116,
+        ProcessColumnKey.NetworkSend => 116,
+        ProcessColumnKey.NetworkReceive => 116,
+        ProcessColumnKey.GpuEngine => 110,
+        ProcessColumnKey.GpuMemory => 124,
+        ProcessColumnKey.StartTime => 156,
+        ProcessColumnKey.CommandLine => 260,
+        ProcessColumnKey.Publisher => 160,
+        ProcessColumnKey.Path => 260,
+        ProcessColumnKey.ParentPid => 92,
+        ProcessColumnKey.Signature => 100,
         _ => 100,
     };
 
@@ -68,6 +145,9 @@ public static class ProcessColumnLayout
         ProcessColumnKey.Network => 76,
         ProcessColumnKey.Gpu => 68,
         ProcessColumnKey.Power => 112,
+        ProcessColumnKey.Pid => 56,
+        ProcessColumnKey.CommandLine => 140,
+        ProcessColumnKey.Path => 140,
         _ => 64,
     };
 
@@ -82,7 +162,9 @@ public static class ProcessColumnLayout
         ProcessColumnKey.Network => 200,
         ProcessColumnKey.Gpu => 160,
         ProcessColumnKey.Power => 230,
-        _ => 230,
+        ProcessColumnKey.CommandLine => 480,
+        ProcessColumnKey.Path => 480,
+        _ => 280,
     };
 
     public static double ClampWidth(ProcessColumnKey key, double width)

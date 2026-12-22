@@ -19,6 +19,12 @@ public sealed class WindowsPlatformServices : IDisposable
         MetadataResolver = new WindowsProcessMetadataResolver();
         IconSource = new WindowsProcessIconSource();
         PrivilegeBroker = new ElevatedPrivilegeBroker(ActionService, TimeProvider);
+        ServiceStore = new WindowsServiceStore();
+        StartupStore = new WindowsStartupStore();
+        ConnectionStore = new WindowsConnectionStore(SnapshotSource);
+        FileOccupancyProbe = new WindowsFileOccupancyProbe(Environment.ProcessPath);
+        WindowService = new WindowsWindowService();
+        AdvancedProcessService = new WindowsProcessAdvancedService();
     }
 
     public TimeProvider TimeProvider { get; }
@@ -44,6 +50,18 @@ public sealed class WindowsPlatformServices : IDisposable
     public WindowsProcessIconSource IconSource { get; }
 
     public ElevatedPrivilegeBroker PrivilegeBroker { get; }
+
+    public WindowsServiceStore ServiceStore { get; }
+
+    public WindowsStartupStore StartupStore { get; }
+
+    public WindowsConnectionStore ConnectionStore { get; }
+
+    public WindowsFileOccupancyProbe FileOccupancyProbe { get; }
+
+    public WindowsWindowService WindowService { get; }
+
+    public WindowsProcessAdvancedService AdvancedProcessService { get; }
 
     public bool IsElevated => WindowsNative.IsProcessElevated();
 

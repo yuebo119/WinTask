@@ -13,7 +13,7 @@ namespace WinTask.UI;
 public sealed record PaletteItem(string Group, string Title, string Kind, Action Invoke);
 
 /// <summary>Menus, command palette, settings dialog, dialogs, sheet overlays and toast rendering.</summary>
-public static class Overlays
+public static partial class Overlays
 {
     public static List<ContextMenuItem> BuildColumnPickerItems(AppModel model)
     {
@@ -128,14 +128,19 @@ public static class Overlays
         {
             new("命令面板", "Ctrl+K", Invoke: model.OpenPalette),
             new("运行新任务…", Invoke: model.OpenNewTask),
+            new("文件占用查询…", Invoke: () => model.OpenFileOccupancy()),
+            new("拾取屏幕窗口…", Invoke: () => _ = model.StartWindowPickerAsync()),
             new(string.Empty, IsSeparator: true),
             new("视图：应用", Checked: ui.ViewMode == ProcessViewMode.Apps, Invoke: () => model.SetViewMode(ProcessViewMode.Apps)),
             new("视图：树", Checked: ui.ViewMode == ProcessViewMode.Tree, Invoke: () => model.SetViewMode(ProcessViewMode.Tree)),
             new("视图：列表", Checked: ui.ViewMode == ProcessViewMode.List, Invoke: () => model.SetViewMode(ProcessViewMode.List)),
             new("行密度：舒适 (32)", Checked: settings.Appearance.Density == RowDensity.Comfortable, Invoke: () => model.UpdateSettings(s => s.Appearance.Density = RowDensity.Comfortable)),
             new("行密度：紧凑 (28)", Checked: settings.Appearance.Density == RowDensity.Compact, Invoke: () => model.UpdateSettings(s => s.Appearance.Density = RowDensity.Compact)),
-            new("列显示…", Invoke: () => model.OpenContextMenu(new ContextMenuModel(BuildColumnPickerItems(model), 0, 0, "显示列"))),
+            new("列显示…", Invoke: model.OpenColumnDialog),
+            new("自动宽度", Invoke: model.AutoFitAllColumns),
+            new("资源值：" + (ui.ResourceMode == ResourceDisplayMode.Percent ? "百分比" : "实际值"), Invoke: () => model.SetResourceDisplayMode(ui.ResourceMode == ResourceDisplayMode.Percent ? ResourceDisplayMode.Actual : ResourceDisplayMode.Percent)),
             new(string.Empty, IsSeparator: true),
+            new("刷新间隔：0.5 秒", Checked: ui.IntervalSeconds == 0.5, Invoke: () => model.SetInterval(0.5)),
             new("刷新间隔：1 秒", Checked: ui.IntervalSeconds == 1, Invoke: () => model.SetInterval(1)),
             new("刷新间隔：2 秒", Checked: ui.IntervalSeconds == 2, Invoke: () => model.SetInterval(2)),
             new("刷新间隔：5 秒", Checked: ui.IntervalSeconds == 5, Invoke: () => model.SetInterval(5)),
@@ -212,12 +217,14 @@ public static class Overlays
             "file" =>
             [
                 new ContextMenuItem("运行新任务…", Invoke: model.OpenNewTask),
+                new ContextMenuItem("文件占用查询…", Invoke: () => model.OpenFileOccupancy()),
                 new ContextMenuItem(string.Empty, IsSeparator: true),
                 new ContextMenuItem("退出", Invoke: () => model.RequestExit?.Invoke()),
             ],
             "options" =>
             [
                 new ContextMenuItem("始终置顶", Checked: settings.Startup.AlwaysOnTop, Invoke: () => model.UpdateSettings(s => s.Startup.AlwaysOnTop = !s.Startup.AlwaysOnTop)),
+                new ContextMenuItem("刷新间隔：0.5 秒", Checked: ui.IntervalSeconds == 0.5, Invoke: () => model.SetInterval(0.5)),
                 new ContextMenuItem("刷新间隔：1 秒", Checked: ui.IntervalSeconds == 1, Invoke: () => model.SetInterval(1)),
                 new ContextMenuItem("刷新间隔：2 秒", Checked: ui.IntervalSeconds == 2, Invoke: () => model.SetInterval(2)),
                 new ContextMenuItem("刷新间隔：5 秒", Checked: ui.IntervalSeconds == 5, Invoke: () => model.SetInterval(5)),
@@ -230,7 +237,8 @@ public static class Overlays
                 new ContextMenuItem("进程视图：应用", Checked: ui.ViewMode == ProcessViewMode.Apps, Invoke: () => model.SetViewMode(ProcessViewMode.Apps)),
                 new ContextMenuItem("进程视图：树", Checked: ui.ViewMode == ProcessViewMode.Tree, Invoke: () => model.SetViewMode(ProcessViewMode.Tree)),
                 new ContextMenuItem("进程视图：列表", Checked: ui.ViewMode == ProcessViewMode.List, Invoke: () => model.SetViewMode(ProcessViewMode.List)),
-                new ContextMenuItem("显示列…", Invoke: () => model.OpenContextMenu(new ContextMenuModel(BuildColumnPickerItems(model), 0, 0, "显示列"))),
+                new ContextMenuItem("显示列…", Invoke: model.OpenColumnDialog),
+                new ContextMenuItem("自动宽度", Invoke: model.AutoFitAllColumns),
                 new ContextMenuItem("恢复默认列", Invoke: model.ResetColumns),
                 new ContextMenuItem(string.Empty, IsSeparator: true),
                 new ContextMenuItem("状态栏显示", Checked: settings.Appearance.ShowStatusBar, Invoke: () => model.UpdateSettings(s => s.Appearance.ShowStatusBar = !s.Appearance.ShowStatusBar)),
@@ -261,14 +269,34 @@ public static class Overlays
         var items = new List<PaletteItem>();
         AddPage(items, model, ui, AppPage.Processes, "进程", Matches);
         AddPage(items, model, ui, AppPage.Performance, "性能", Matches);
-        AddPage(items, model, ui, AppPage.Services, "服务（0.2.0）", Matches);
-        AddPage(items, model, ui, AppPage.Startup, "启动（0.2.0）", Matches);
-        AddPage(items, model, ui, AppPage.Connections, "连接（0.2.0）", Matches);
+        AddPage(items, model, ui, AppPage.Services, "服务", Matches);
+        AddPage(items, model, ui, AppPage.Startup, "启动", Matches);
+        AddPage(items, model, ui, AppPage.Connections, "连接", Matches);
         AddPage(items, model, ui, AppPage.History, "历史（0.3.0）", Matches);
 
         if (Matches("运行新任务", "launch run"))
         {
             items.Add(new PaletteItem("操作", "运行新任务…", "操作", model.OpenNewTask));
+        }
+
+        if (Matches("文件占用", "handle occupancy lock"))
+        {
+            items.Add(new PaletteItem("操作", "文件占用查询…", "操作", () => model.OpenFileOccupancy()));
+        }
+
+        if (Matches("拾取窗口", "pick window crosshair"))
+        {
+            items.Add(new PaletteItem("操作", "拾取屏幕窗口定位进程", "操作", () => _ = model.StartWindowPickerAsync()));
+        }
+
+        if (Matches("列显示", "columns"))
+        {
+            items.Add(new PaletteItem("操作", "选择显示列…", "操作", model.OpenColumnDialog));
+        }
+
+        if (Matches("打开服务", "services.msc"))
+        {
+            items.Add(new PaletteItem("操作", "打开服务管理器", "操作", model.OpenServicesConsole));
         }
 
         if (Matches(ui.Paused ? "继续刷新" : "暂停刷新", "pause"))
@@ -620,7 +648,7 @@ public static class Overlays
                 break;
 
             case "components":
-                AddSettingsTitle(nodes, "组件", "托盘、阈值与 0.2.0+ 监控预览；不安装常驻服务或驱动。");
+                AddSettingsTitle(nodes, "组件", "托盘、桌面/任务栏监控与阈值着色；不安装常驻服务或驱动。");
                 nodes.Add(SwitchRow("托盘图标", "在系统托盘显示 WinTask 图标", settings.Components.TrayIconEnabled, on => model.UpdateSettings(s => s.Components.TrayIconEnabled = on)));
                 nodes.Add(SwitchRow("托盘实时 CPU（提示与图标状态）", "悬停提示显示实时 CPU 占用；托盘图标保持 W-Pulse 标识，活性点颜色随负载变化（每秒刷新）", settings.Components.TrayShowCpu, on => model.UpdateSettings(s => s.Components.TrayShowCpu = on)));
                 nodes.Add(SwitchRow("托盘提示显示摘要", "在悬停提示中追加内存占用与进程数量摘要", settings.Components.TrayHoverCard, on => model.UpdateSettings(s => s.Components.TrayHoverCard = on)));
@@ -631,20 +659,21 @@ public static class Overlays
                     index => model.UpdateSettings(s => s.Components.WarningThresholdPercent = index switch { 0 => 60, 1 => 70, _ => 80 })));
                 nodes.Add(ChoiceRow("严重阈值", "必须高于偏高阈值（80% / 90% / 95%）", ["80%", "90%", "95%"], settings.Components.CriticalThresholdPercent switch { 80 => 0, 90 => 1, _ => 2 },
                     index => model.UpdateSettings(s => s.Components.CriticalThresholdPercent = index switch { 0 => 80, 1 => 90, _ => 95 })));
-                nodes.Add(SwitchRow("桌面监控（0.2.0+ 规划预览）", "桌面监控组件不在 0.1.0 范围", false, _ => { }, disabled: true));
-                nodes.Add(SwitchRow("任务栏监控（0.2.0+ 规划预览）", "任务栏监控组件不在 0.1.0 范围", false, _ => { }, disabled: true));
+                nodes.Add(SwitchRow("桌面监控", "启用桌面监控组件（设置持久化；不安装服务/驱动，不改变进程表热图档位）", settings.Components.DesktopMonitorEnabled, on => model.UpdateSettings(s => s.Components.DesktopMonitorEnabled = on)));
+                nodes.Add(SwitchRow("任务栏监控", "启用任务栏监控组件（设置持久化；使用偏高/严重阈值着色）", settings.Components.TaskbarMonitorEnabled, on => model.UpdateSettings(s => s.Components.TaskbarMonitorEnabled = on)));
                 nodes.Add(Notice("WinTask 不安装常驻特权服务或驱动；需要管理员权限的操作按次通过 UAC Helper 执行，执行后立即退出。"));
                 break;
 
             case "refresh":
                 AddSettingsTitle(nodes, "刷新", "前台采样节拍、图表时间窗口与暂停状态。");
-                nodes.Add(ChoiceRow("前台刷新间隔", "进程/性能采样节拍（后台最小化后使用后台间隔）", ["1 秒", "2 秒", "5 秒"],
-                    settings.Refresh.ForegroundIntervalSeconds switch { 1 => 0, 2 => 1, _ => 2 },
-                    index => model.SetInterval(index switch { 0 => 1, 1 => 2, _ => 5 })));
+                nodes.Add(ChoiceRow("前台刷新间隔", "进程/性能采样节拍（后台最小化后使用后台间隔）", ["0.5 秒", "1 秒", "2 秒", "5 秒"],
+                    settings.Refresh.ForegroundIntervalSeconds switch { 0.5 => 0, 1 => 1, 2 => 2, _ => 3 },
+                    index => model.SetInterval(index switch { 0 => 0.5, 1 => 1, 2 => 2, _ => 5 })));
                 nodes.Add(ChoiceRow("图表时间窗口", "性能图表横轴窗口", ["60 秒", "120 秒", "300 秒"],
                     settings.Refresh.ChartWindowSeconds switch { 60 => 0, 120 => 1, _ => 2 },
                     index => model.UpdateSettings(s => s.Refresh.ChartWindowSeconds = index switch { 0 => 60, 1 => 120, _ => 300 })));
                 nodes.Add(SwitchRow("暂停刷新", "保留最后一帧并标记为已暂停", model.Ui.Peek().Paused, _ => model.TogglePause()));
+                nodes.Add(SwitchRow("CPU 图表显示内核时间", "在 CPU 总利用率图表上叠加内核时间曲线（右键菜单可切换）", settings.Refresh.ShowKernelTime, on => model.SetShowKernelTime(on)));
                 nodes.Add(Notice("采样线程使用 BelowNormal 优先级；数据源失败会降级并显示 — / 旧值，不伪造 0。"));
                 break;
 
@@ -1255,6 +1284,10 @@ public static class Overlays
             ("显示 / 隐藏 WinTask", "Ctrl+Alt+Esc（全局）"),
             ("经典菜单栏", "Alt+F / O / V / H"),
             ("调整列宽分隔条", "← → (Shift ±48) / Home 复位"),
+            ("列头移动", "Alt+Shift+← / →"),
+            ("列表字母定位", "字母 / 数字键（连续输入前缀）"),
+            ("列选择 / 自动宽度", "表头右键 / 双击列宽分隔条"),
+            ("文件占用查询", "拖入文件到进程页或工具栏“文件占用”"),
         ];
 
         var table = new Div { Class = "wt-kv" };

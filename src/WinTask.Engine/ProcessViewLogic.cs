@@ -9,9 +9,10 @@ public enum ProcessViewRowKind
 {
     Process = 0,
     GroupHeader = 1,
+    SectionHeader = 2,
 }
 
-/// <summary>One flattened row in the current view (process row view or synthesized group header).</summary>
+/// <summary>One flattened row in the current view (process row, group header or Task Manager style section header).</summary>
 public readonly record struct ProcessViewRow(
     ProcessViewRowKind Kind,
     ProcessRowView Row,
@@ -22,6 +23,10 @@ public readonly record struct ProcessViewRow(
     ProcessKey IconSourceKey = default)
 {
     public bool IsGroup => Kind == ProcessViewRowKind.GroupHeader;
+
+    public bool IsSection => Kind == ProcessViewRowKind.SectionHeader;
+
+    public bool IsProcess => Kind == ProcessViewRowKind.Process;
 
     public ProcessKey Key => Row.Key;
 
@@ -79,7 +84,7 @@ public static class ProcessViewLogic
 
         return mode switch
         {
-            ProcessViewMode.Apps => BuildAppsView(filtered, sort, collapsedGroups),
+            ProcessViewMode.Apps => BuildAppsView(filtered, sort, collapsedGroups, string.IsNullOrWhiteSpace(search) ? false : true),
             ProcessViewMode.Tree => BuildTreeView(filtered, sort, collapsedProcesses),
             _ => BuildListView(filtered, sort),
         };
@@ -122,56 +127,187 @@ public static class ProcessViewLogic
         return result;
     }
 
+    private static readonly HashSet<string> s_windowsProcessNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "System", "System Idle Process", "Registry", "Memory Compression", "Secure System", "System Interrupts",
+        "smss.exe", "csrss.exe", "wininit.exe", "services.exe", "lsass.exe", "winlogon.exe", "fontdrvhost.exe",
+        "dwm.exe", "svchost.exe", "WUDFHost.exe", "LsaIso.exe",
+    };
+
+    /// <summary>Task Manager style classification: Windows core processes are not grouped with apps.</summary>
+    public static bool IsWindowsProcess(ProcessRowView row)
+    {
+        if (row.HasVisibleWindow)
+        {
+            return false;
+        }
+
+        if (row.Pid is 0 or 4 || s_windowsProcessNames.Contains(row.Name))
+        {
+            return true;
+        }
+
+        string? path = row.Path;
+        if (string.IsNullOrEmpty(path))
+        {
+            return false;
+        }
+
+        return path.Contains(@"\Windows\System32\", StringComparison.OrdinalIgnoreCase)
+            || path.Contains(@"\Windows\SysWOW64\", StringComparison.OrdinalIgnoreCase)
+            || path.Contains(@"\Windows\WinSxS\", StringComparison.OrdinalIgnoreCase);
+    }
+
     private static ProcessViewRow[] BuildAppsView(
         List<ProcessRowView> rows,
         ProcessSort sort,
-        IReadOnlySet<string>? collapsedGroups)
+        IReadOnlySet<string>? collapsedGroups,
+        bool searching)
     {
-        var groups = new Dictionary<string, List<ProcessRowView>>(StringComparer.OrdinalIgnoreCase);
-        var order = new List<string>();
+        // First pass: determine which executable groups own a visible top-level window.
+        var groupHasWindow = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
         for (int i = 0; i < rows.Count; i++)
         {
             ProcessRowView row = rows[i];
             string key = GroupKeyOf(row);
-            if (!groups.TryGetValue(key, out List<ProcessRowView>? members))
+            if (!groupHasWindow.TryGetValue(key, out bool hasWindow))
             {
-                members = [];
-                groups.Add(key, members);
-                order.Add(key);
+                hasWindow = false;
             }
 
-            members.Add(row);
+            if (row.HasVisibleWindow)
+            {
+                hasWindow = true;
+            }
+
+            groupHasWindow[key] = hasWindow;
         }
 
-        var entries = new List<(ProcessRow Aggregate, List<ProcessRowView> Members, int FirstIndex)>(order.Count);
-        for (int i = 0; i < order.Count; i++)
+        var appGroups = new Dictionary<string, List<ProcessRowView>>(StringComparer.OrdinalIgnoreCase);
+        var appOrder = new List<string>();
+        var background = new List<ProcessRowView>();
+        var windows = new List<ProcessRowView>();
+        for (int i = 0; i < rows.Count; i++)
         {
-            string key = order[i];
-            List<ProcessRowView> members = groups[key];
+            ProcessRowView row = rows[i];
+            string key = GroupKeyOf(row);
+            bool isWindows = IsWindowsProcess(row);
+            bool isApp = !isWindows && (row.HasVisibleWindow || (groupHasWindow.TryGetValue(key, out bool hasWindow) && hasWindow));
+            if (isWindows)
+            {
+                windows.Add(row);
+            }
+            else if (isApp)
+            {
+                if (!appGroups.TryGetValue(key, out List<ProcessRowView>? members))
+                {
+                    members = [];
+                    appGroups.Add(key, members);
+                    appOrder.Add(key);
+                }
+
+                members.Add(row);
+            }
+            else
+            {
+                background.Add(row);
+            }
+        }
+
+        var result = new List<ProcessViewRow>(rows.Count + appOrder.Count + 3);
+
+        // Apps: multi-process apps collapse as groups; single-process apps stay a plain row like Task Manager.
+        var appEntries = new List<AppEntry>(appOrder.Count);
+        for (int i = 0; i < appOrder.Count; i++)
+        {
+            string key = appOrder[i];
+            List<ProcessRowView> members = appGroups[key];
             SortRows(members, sort);
-            entries.Add((Aggregate(key, members), members, i));
+            if (members.Count == 1)
+            {
+                ProcessRowView member = members[0];
+                ProcessRow display = member.ToRow() with { Name = key, GroupName = key };
+                var displayView = new ProcessRowView(display);
+                appEntries.Add(new AppEntry(display, displayView, members, IsGroup: false, i));
+            }
+            else
+            {
+                appEntries.Add(new AppEntry(Aggregate(key, members), default, members, IsGroup: true, i));
+            }
         }
 
-        SortAggregates(entries, sort);
-        var result = new List<ProcessViewRow>(rows.Count + entries.Count);
-        foreach ((ProcessRow aggregate, List<ProcessRowView> members, _) in entries)
+        SortAppEntries(appEntries, sort);
+        if (appEntries.Count > 0)
         {
-            string key = aggregate.GroupName ?? aggregate.Name;
-            bool expanded = collapsedGroups is null || !collapsedGroups.Contains(key);
-            result.Add(new ProcessViewRow(ProcessViewRowKind.GroupHeader, aggregate, 0, members.Count, expanded, key, members[0].Key));
-            if (!expanded)
+            result.Add(SectionHeader("应用", "section:apps", appEntries.Count));
+            for (int i = 0; i < appEntries.Count; i++)
             {
-                continue;
-            }
+                AppEntry entry = appEntries[i];
+                if (!entry.IsGroup)
+                {
+                    result.Add(new ProcessViewRow(ProcessViewRowKind.Process, entry.Single, 0, 0, true, entry.Aggregate.GroupName ?? entry.Aggregate.Name));
+                    continue;
+                }
 
-            for (int i = 0; i < members.Count; i++)
+                string key = entry.Aggregate.GroupName ?? entry.Aggregate.Name;
+                bool expanded = searching || collapsedGroups is null || !collapsedGroups.Contains(key);
+                result.Add(new ProcessViewRow(ProcessViewRowKind.GroupHeader, entry.Aggregate, 0, entry.Members.Count, expanded, key, entry.Members[0].Key));
+                if (!expanded)
+                {
+                    continue;
+                }
+
+                for (int m = 0; m < entry.Members.Count; m++)
+                {
+                    result.Add(new ProcessViewRow(ProcessViewRowKind.Process, entry.Members[m], 1, 0, true, key));
+                }
+            }
+        }
+
+        SortRows(background, sort);
+        if (background.Count > 0)
+        {
+            result.Add(SectionHeader("后台进程", "section:background", background.Count));
+            for (int i = 0; i < background.Count; i++)
             {
-                ProcessRowView member = members[i];
-                result.Add(new ProcessViewRow(ProcessViewRowKind.Process, member, 1, 0, true, key));
+                result.Add(new ProcessViewRow(ProcessViewRowKind.Process, background[i], 0, 0, true, GroupKeyOf(background[i])));
+            }
+        }
+
+        SortRows(windows, sort);
+        if (windows.Count > 0)
+        {
+            result.Add(SectionHeader("Windows 进程", "section:windows", windows.Count));
+            for (int i = 0; i < windows.Count; i++)
+            {
+                result.Add(new ProcessViewRow(ProcessViewRowKind.Process, windows[i], 0, 0, true, GroupKeyOf(windows[i])));
             }
         }
 
         return result.ToArray();
+    }
+
+    private readonly record struct AppEntry(
+        ProcessRow Aggregate,
+        ProcessRowView Single,
+        List<ProcessRowView> Members,
+        bool IsGroup,
+        int FirstIndex);
+
+    private static ProcessViewRow SectionHeader(string label, string key, int count)
+    {
+        var row = new ProcessRow(
+            new ProcessKey(0, key.GetHashCode(StringComparison.Ordinal)),
+            label,
+            string.Empty,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            GroupName: label);
+        return new ProcessViewRow(ProcessViewRowKind.SectionHeader, row, 0, count, true, key);
     }
 
     private static ProcessViewRow[] BuildTreeView(
@@ -338,10 +474,13 @@ public static class ProcessViewLogic
             }
         }
 
+        // Task Manager shows the primary window process status on the group row; the (N)
+        // suffix already carries the member count next to the name.
+        string status = members.Count > 0 ? members[0].Status : "正在运行";
         return new ProcessRow(
             new ProcessKey(0, 0),
             groupName,
-            string.Create(CultureInfo.InvariantCulture, $"{members.Count} 个进程"),
+            status,
             cpu,
             memory,
             disk,
@@ -361,7 +500,7 @@ public static class ProcessViewLogic
         return (sum ?? 0d) + value.Value;
     }
 
-    private static void SortAggregates(List<(ProcessRow Aggregate, List<ProcessRowView> Members, int FirstIndex)> entries, ProcessSort sort)
+    private static void SortAppEntries(List<AppEntry> entries, ProcessSort sort)
     {
         if (entries.Count < 2)
         {
@@ -376,7 +515,7 @@ public static class ProcessViewLogic
 
         Array.Sort(indices, (a, b) => Compare(entries[a].Aggregate, entries[b].Aggregate, sort, entries[a].FirstIndex, entries[b].FirstIndex));
 
-        var copy = new (ProcessRow, List<ProcessRowView>, int)[entries.Count];
+        var copy = new AppEntry[entries.Count];
         for (int i = 0; i < indices.Length; i++)
         {
             copy[i] = entries[indices[i]];
@@ -415,7 +554,10 @@ public static class ProcessViewLogic
         || row.Pid.ToString(CultureInfo.InvariantCulture).Contains(query, StringComparison.OrdinalIgnoreCase)
         || (row.Path is not null && row.Path.Contains(query, StringComparison.OrdinalIgnoreCase))
         || (row.CommandLine is not null && row.CommandLine.Contains(query, StringComparison.OrdinalIgnoreCase))
-        || (row.GroupName is not null && row.GroupName.Contains(query, StringComparison.OrdinalIgnoreCase));
+        || (row.GroupName is not null && row.GroupName.Contains(query, StringComparison.OrdinalIgnoreCase))
+        || (row.UserName is not null && row.UserName.Contains(query, StringComparison.OrdinalIgnoreCase))
+        || (row.Publisher is not null && row.Publisher.Contains(query, StringComparison.OrdinalIgnoreCase))
+        || (row.GpuEngine is not null && row.GpuEngine.Contains(query, StringComparison.OrdinalIgnoreCase));
 
     private static int Compare(ProcessRowView a, ProcessRowView b, ProcessSort sort, int ai, int bi)
     {
@@ -430,6 +572,26 @@ public static class ProcessViewLogic
             ProcessColumnKey.Network => CompareNumber(a.NetworkMbps, b.NetworkMbps, sort.Descending, ai, bi),
             ProcessColumnKey.Gpu => CompareNumber(a.GpuPercent, b.GpuPercent, sort.Descending, ai, bi),
             ProcessColumnKey.Power => CompareNumber(a.Power is { } ap ? (int)ap : null, b.Power is { } bp ? (int)bp : null, sort.Descending, ai, bi),
+            ProcessColumnKey.Pid => CompareNumber(a.Pid, b.Pid, sort.Descending, ai, bi),
+            ProcessColumnKey.UserName => CompareText(a.UserName ?? string.Empty, b.UserName ?? string.Empty, sort.Descending, ai, bi),
+            ProcessColumnKey.SessionId => CompareNumber(a.SessionId, b.SessionId, sort.Descending, ai, bi),
+            ProcessColumnKey.Priority => CompareNumber((int?)a.PriorityClass, (int?)b.PriorityClass, sort.Descending, ai, bi),
+            ProcessColumnKey.Threads => CompareNumber(a.ThreadCount, b.ThreadCount, sort.Descending, ai, bi),
+            ProcessColumnKey.Handles => CompareNumber(a.HandleCount, b.HandleCount, sort.Descending, ai, bi),
+            ProcessColumnKey.WorkingSet => CompareNumber(a.WorkingSetBytes, b.WorkingSetBytes, sort.Descending, ai, bi),
+            ProcessColumnKey.Commit => CompareNumber(a.CommitBytes, b.CommitBytes, sort.Descending, ai, bi),
+            ProcessColumnKey.DiskRead => CompareNumber(a.ReadBytesPerSecond, b.ReadBytesPerSecond, sort.Descending, ai, bi),
+            ProcessColumnKey.DiskWrite => CompareNumber(a.WriteBytesPerSecond, b.WriteBytesPerSecond, sort.Descending, ai, bi),
+            ProcessColumnKey.NetworkSend => CompareNumber(a.NetworkSendBytesPerSecond, b.NetworkSendBytesPerSecond, sort.Descending, ai, bi),
+            ProcessColumnKey.NetworkReceive => CompareNumber(a.NetworkReceiveBytesPerSecond, b.NetworkReceiveBytesPerSecond, sort.Descending, ai, bi),
+            ProcessColumnKey.GpuEngine => CompareText(a.GpuEngine ?? string.Empty, b.GpuEngine ?? string.Empty, sort.Descending, ai, bi),
+            ProcessColumnKey.GpuMemory => CompareNumber(a.GpuDedicatedMemoryBytes, b.GpuDedicatedMemoryBytes, sort.Descending, ai, bi),
+            ProcessColumnKey.StartTime => CompareNumber(a.StartTimeUtc?.ToUnixTimeMilliseconds(), b.StartTimeUtc?.ToUnixTimeMilliseconds(), sort.Descending, ai, bi),
+            ProcessColumnKey.CommandLine => CompareText(a.CommandLine ?? string.Empty, b.CommandLine ?? string.Empty, sort.Descending, ai, bi),
+            ProcessColumnKey.Publisher => CompareText(a.Publisher ?? string.Empty, b.Publisher ?? string.Empty, sort.Descending, ai, bi),
+            ProcessColumnKey.Path => CompareText(a.Path ?? string.Empty, b.Path ?? string.Empty, sort.Descending, ai, bi),
+            ProcessColumnKey.ParentPid => CompareNumber(a.ParentPid, b.ParentPid, sort.Descending, ai, bi),
+            ProcessColumnKey.Signature => CompareText(a.Signature ?? string.Empty, b.Signature ?? string.Empty, sort.Descending, ai, bi),
             _ => ai - bi,
         };
     }
@@ -447,6 +609,26 @@ public static class ProcessViewLogic
             ProcessColumnKey.Network => CompareNumber(a.NetworkMbps, b.NetworkMbps, sort.Descending, ai, bi),
             ProcessColumnKey.Gpu => CompareNumber(a.GpuPercent, b.GpuPercent, sort.Descending, ai, bi),
             ProcessColumnKey.Power => CompareNumber(a.Power is { } ap ? (int)ap : null, b.Power is { } bp ? (int)bp : null, sort.Descending, ai, bi),
+            ProcessColumnKey.Pid => CompareNumber(a.Pid, b.Pid, sort.Descending, ai, bi),
+            ProcessColumnKey.UserName => CompareText(a.UserName ?? string.Empty, b.UserName ?? string.Empty, sort.Descending, ai, bi),
+            ProcessColumnKey.SessionId => CompareNumber(a.SessionId, b.SessionId, sort.Descending, ai, bi),
+            ProcessColumnKey.Priority => CompareNumber((int?)a.PriorityClass, (int?)b.PriorityClass, sort.Descending, ai, bi),
+            ProcessColumnKey.Threads => CompareNumber(a.ThreadCount, b.ThreadCount, sort.Descending, ai, bi),
+            ProcessColumnKey.Handles => CompareNumber(a.HandleCount, b.HandleCount, sort.Descending, ai, bi),
+            ProcessColumnKey.WorkingSet => CompareNumber(a.WorkingSetBytes, b.WorkingSetBytes, sort.Descending, ai, bi),
+            ProcessColumnKey.Commit => CompareNumber(a.CommitBytes, b.CommitBytes, sort.Descending, ai, bi),
+            ProcessColumnKey.DiskRead => CompareNumber(a.ReadBytesPerSecond, b.ReadBytesPerSecond, sort.Descending, ai, bi),
+            ProcessColumnKey.DiskWrite => CompareNumber(a.WriteBytesPerSecond, b.WriteBytesPerSecond, sort.Descending, ai, bi),
+            ProcessColumnKey.NetworkSend => CompareNumber(a.NetworkSendBytesPerSecond, b.NetworkSendBytesPerSecond, sort.Descending, ai, bi),
+            ProcessColumnKey.NetworkReceive => CompareNumber(a.NetworkReceiveBytesPerSecond, b.NetworkReceiveBytesPerSecond, sort.Descending, ai, bi),
+            ProcessColumnKey.GpuEngine => CompareText(a.GpuEngine ?? string.Empty, b.GpuEngine ?? string.Empty, sort.Descending, ai, bi),
+            ProcessColumnKey.GpuMemory => CompareNumber(a.GpuDedicatedMemoryBytes, b.GpuDedicatedMemoryBytes, sort.Descending, ai, bi),
+            ProcessColumnKey.StartTime => CompareNumber(a.StartTimeUtc?.ToUnixTimeMilliseconds(), b.StartTimeUtc?.ToUnixTimeMilliseconds(), sort.Descending, ai, bi),
+            ProcessColumnKey.CommandLine => CompareText(a.CommandLine ?? string.Empty, b.CommandLine ?? string.Empty, sort.Descending, ai, bi),
+            ProcessColumnKey.Publisher => CompareText(a.Publisher ?? string.Empty, b.Publisher ?? string.Empty, sort.Descending, ai, bi),
+            ProcessColumnKey.Path => CompareText(a.Path ?? string.Empty, b.Path ?? string.Empty, sort.Descending, ai, bi),
+            ProcessColumnKey.ParentPid => CompareNumber(a.ParentPid, b.ParentPid, sort.Descending, ai, bi),
+            ProcessColumnKey.Signature => CompareText(a.Signature ?? string.Empty, b.Signature ?? string.Empty, sort.Descending, ai, bi),
             _ => ai - bi,
         };
     }

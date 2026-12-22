@@ -106,6 +106,35 @@ public static class SelectionLogic
         }
     }
 
+    /// <summary>Task Manager style type-ahead: finds the next selectable row whose display name starts with prefix, wrapping around.</summary>
+    public static int FindTypeAheadRow(IReadOnlyList<ProcessViewRow> rows, string prefix, int startIndex)
+    {
+        ArgumentNullException.ThrowIfNull(rows);
+        if (rows.Count == 0 || string.IsNullOrEmpty(prefix))
+        {
+            return -1;
+        }
+
+        int count = rows.Count;
+        int start = ((startIndex % count) + count) % count;
+        for (int step = 0; step < count; step++)
+        {
+            int index = (start + step) % count;
+            ProcessViewRow row = rows[index];
+            if (row.IsSection)
+            {
+                continue;
+            }
+
+            if (row.Row.Name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            {
+                return index;
+            }
+        }
+
+        return -1;
+    }
+
     public static void SelectAll(IReadOnlyList<ProcessRowView> rows, HashSet<ProcessKey> selected)
     {
         ArgumentNullException.ThrowIfNull(rows);
