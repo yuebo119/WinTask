@@ -1,0 +1,432 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Text.Json;
+using System.Threading.Tasks;
+using WinTask.Domain;
+using WinTask.Storage;
+
+namespace WinTask.Engine.Tests;
+
+public sealed class HistoryStoreTests : IDisposable
+{
+    private readonly string _directory = Path.Combine(Path.GetTempPath(), "WinTaskHistoryTests-" + Guid.NewGuid().ToString("N"));
+
+    public HistoryStoreTests() => Directory.CreateDirectory(_directory);
+
+    public void Dispose()
+    {
+        try
+        {
+            if (Directory.Exists(_directory))
+            {
+                foreach (string file in Directory.GetFiles(_directory, "*", SearchOption.AllDirectories))
+                {
+                    File.SetAttributes(file, FileAttributes.Normal);
+                }
+
+                Directory.Delete(_directory, recursive: true);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Best-effort temp cleanup.
+        }
+    }
+
+    private string DbPath => Path.Combine(_directory, "history.sqlite");
+
+    private static ProcessKey Key(uint pid, long start = 10_000) => new(pid, start);
+
+    private static HistoryWriteBatch Batch(long ts, uint pid, string name, double? cpu, long? memory, double? net = null)
+    {
+        HistoryFramePoint frame = new(ts, cpu ?? null, 40, 8_000, 16_000, 12, 4, 0.5, 1000, 2000, 5, 80);
+        HistoryProcessSample sample = new(ts, Key(pid), name, cpu, memory, 100, net, 1, ProcessPowerLevel.Medium);
+        return new HistoryWriteBatch(frame, [sample]);
+    }
+
+    [Test]
+    public async Task Store_writes_and_queries_frames_samples_lifecycle_and_events()
+    {
+        Result<SqliteHistoryStore> opened = SqliteHistoryStore.TryOpen(DbPath);
+        await Assert.That(opened.IsSuccess).IsTrue();
+        await using SqliteHistoryStore store = opened.Value;
+        long baseTs = 1_800_000_000_000;
+        for (int i = 0; i < 6; i++)
+        {
+            long ts = baseTs + i * 5_000;
+            var frame = new HistoryFramePoint(ts, i * 10, 50 + i, 8_000, 16_000, 20, 3, 1, 100, 200, 10, 90 - i);
+            var sample = new HistoryProcessSample(ts, Key(1), "alpha", i * 5, 1000 + i, 10, 1.5, 2, ProcessPowerLevel.Low);
+            var sample2 = new HistoryProcessSample(ts, Key(2), "beta", null, 500, null, null, null, null);
+            await store.AppendAsync(new HistoryWriteBatch(frame, [sample, sample2]));
+        }
+
+        await store.AppendAsync(new HistoryWriteBatch(
+            Lifecycle:
+            [
+                new HistoryProcessLifecycle(Key(1), "alpha", baseTs, baseTs + 20_000, 4, @"C:\alpha.exe", "alpha --password=secret", "USER", IsRedacted: true),
+            ],
+            Events: [new HistoryEvent(baseTs + 10_000, HistoryEventKind.CpuHigh, HistoryEventSeverity.Warning, "CPU 高", "持续高负载", 92.5, Key(1), "alpha")]));
+
+        Result<IReadOnlyList<HistoryFramePoint>> frames = await store.QueryFramesAsync(new HistoryFrameQuery(baseTs, baseTs + 30_000, MaxPoints: 600));
+        await Assert.That(frames.IsSuccess).IsTrue();
+        await Assert.That(frames.Value.Count).IsEqualTo(6);
+        await Assert.That(frames.Value[0].CpuPercent).IsEqualTo(0d);
+        await Assert.That(frames.Value[0].CpuMin).IsEqualTo(0d);
+        await Assert.That(frames.Value[5].CpuMax).IsEqualTo(50d);
+        await Assert.That(frames.Value[0].ResolutionMinutes).IsEqualTo(0);
+
+        Result<IReadOnlyList<HistoryProcessAggregate>> processes = await store.QueryProcessesAsync(new HistoryProcessQuery(baseTs, baseTs + 30_000, 10));
+        await Assert.That(processes.IsSuccess).IsTrue();
+        await Assert.That(processes.Value.Count).IsEqualTo(2);
+        await Assert.That(processes.Value[0].Name).IsEqualTo("alpha");
+        await Assert.That(processes.Value[0].AverageCpuPercent).IsEqualTo(12.5d);
+        await Assert.That(processes.Value[0].PeakCpuPercent).IsEqualTo(25d);
+        await Assert.That(processes.Value[0].SampleCount).IsEqualTo(6);
+        await Assert.That(processes.Value[0].CpuTrendPercent!.Value).IsGreaterThan(0);
+        await Assert.That(processes.Value[1].AverageCpuPercent).IsNull();
+
+        Result<IReadOnlyList<HistoryProcessSample>> samples = await store.QueryProcessSamplesAsync(new HistoryProcessSamplesQuery(Key(1), baseTs, baseTs + 30_000));
+        await Assert.That(samples.IsSuccess).IsTrue();
+        await Assert.That(samples.Value.Count).IsEqualTo(6);
+        await Assert.That(samples.Value[0].TimestampUnixMs).IsEqualTo(baseTs);
+
+        Result<IReadOnlyList<HistoryProcessLifecycle>> lifecycle = await store.QueryLifecycleAsync(new HistoryLifecycleQuery(baseTs - 1000, baseTs + 30_000));
+        await Assert.That(lifecycle.IsSuccess).IsTrue();
+        await Assert.That(lifecycle.Value.Count).IsEqualTo(1);
+        await Assert.That(lifecycle.Value[0].EndUnixMs).IsEqualTo(baseTs + 20_000);
+
+        Result<IReadOnlyList<HistoryEvent>> events = await store.QueryEventsAsync(new HistoryEventQuery(baseTs, baseTs + 30_000));
+        await Assert.That(events.IsSuccess).IsTrue();
+        await Assert.That(events.Value.Count).IsEqualTo(1);
+        await Assert.That(events.Value[0].TopProcessKey).IsEqualTo(Key(1));
+
+        Result<HistoryStatus> status = await store.GetStatusAsync();
+        await Assert.That(status.IsSuccess).IsTrue();
+        await Assert.That(status.Value.FrameCount).IsEqualTo(6);
+        await Assert.That(status.Value.EventCount).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Store_downsamples_wide_ranges_and_marks_resolution()
+    {
+        Result<SqliteHistoryStore> opened = SqliteHistoryStore.TryOpen(DbPath);
+        await using SqliteHistoryStore store = opened.Value;
+        long baseTs = 1_800_000_000_000;
+        var frames = new List<HistoryFramePoint>();
+        for (int i = 0; i < 120; i++)
+        {
+            frames.Add(new HistoryFramePoint(baseTs + i * 60_000L, i % 2 == 0 ? 10 : 30, 50, 8000, 16000, 10, 2, 0, 0, 0, 0, 100));
+        }
+
+        await store.AppendAsync(new HistoryWriteBatch(ProcessSamples: [], Frame: null));
+        foreach (HistoryFramePoint frame in frames)
+        {
+            await store.AppendAsync(new HistoryWriteBatch(Frame: frame));
+        }
+
+        Result<IReadOnlyList<HistoryFramePoint>> points = await store.QueryFramesAsync(new HistoryFrameQuery(baseTs, baseTs + 120 * 60_000L, MaxPoints: 60));
+        await Assert.That(points.IsSuccess).IsTrue();
+        await Assert.That(points.Value.Count).IsLessThanOrEqualTo(60);
+        await Assert.That(points.Value.Count).IsGreaterThan(0);
+        await Assert.That(points.Value[0].TimestampUnixMs % 60_000).IsEqualTo(0);
+        await Assert.That(points.Value[0].CpuMax!.Value).IsGreaterThanOrEqualTo(30d);
+    }
+
+    [Test]
+    public async Task Store_recovers_wal_after_reopen_and_rejects_corrupt_database()
+    {
+        Result<SqliteHistoryStore> opened = SqliteHistoryStore.TryOpen(DbPath);
+        await Assert.That(opened.IsSuccess).IsTrue();
+        SqliteHistoryStore store = opened.Value;
+        long ts = 1_800_000_000_000;
+        await store.AppendAsync(Batch(ts, 7, "wal-proc", 42, 2048));
+        await store.DisposeAsync();
+
+        Result<SqliteHistoryStore> reopened = SqliteHistoryStore.TryOpen(DbPath);
+        await Assert.That(reopened.IsSuccess).IsTrue();
+        await using SqliteHistoryStore second = reopened.Value;
+        Result<IReadOnlyList<HistoryFramePoint>> frames = await second.QueryFramesAsync(new HistoryFrameQuery(ts - 1000, ts + 1000));
+        await Assert.That(frames.IsSuccess).IsTrue();
+        await Assert.That(frames.Value.Count).IsEqualTo(1);
+        await Assert.That(frames.Value[0].CpuPercent).IsEqualTo(42d);
+        await Assert.That(frames.Value[0].CpuMax).IsEqualTo(42d);
+
+        string corruptPath = Path.Combine(_directory, "corrupt.sqlite");
+        await File.WriteAllBytesAsync(corruptPath, "not a sqlite database"u8.ToArray());
+        Result<SqliteHistoryStore> corrupt = SqliteHistoryStore.TryOpen(corruptPath);
+        await Assert.That(corrupt.IsSuccess).IsFalse();
+        await Assert.That(corrupt.Error!.Code).IsEqualTo(WinTaskErrorCodes.HistoryCorrupt);
+    }
+
+    [Test]
+    public async Task Retention_deletes_old_rows_and_aggregates_beyond_seven_days()
+    {
+        Result<SqliteHistoryStore> opened = SqliteHistoryStore.TryOpen(DbPath);
+        await using SqliteHistoryStore store = opened.Value;
+        long now = 1_800_000_000_000;
+        long oldTs = now - 10 * 86_400_000L;
+        for (int i = 0; i < 5; i++)
+        {
+            long ts = oldTs + i * 5_000;
+            await store.AppendAsync(new HistoryWriteBatch(
+                new HistoryFramePoint(ts, 20 + i, 50, 8000, 16000, 10, 2, 0, 0, 0, 0, 100),
+                [new HistoryProcessSample(ts, Key(1), "oldproc", 25 + i, 1000, 0, 0, 0, null)]));
+        }
+
+        long recentTs = now - 3600_000;
+        await store.AppendAsync(new HistoryWriteBatch(new HistoryFramePoint(recentTs, 10, 40, 9000, 16000, 5, 1, 0, 0, 0, 0, 100)));
+
+        Result<HistoryRetentionResult> retention = await store.ApplyRetentionAsync(new HistoryRetentionRequest(now, RetentionDays: 30, MaxSizeBytes: HistorySettings.DefaultMaxSizeBytes, AggregateMinutes: true));
+        await Assert.That(retention.IsSuccess).IsTrue();
+        await Assert.That(retention.Value.AggregatedFrames).IsGreaterThanOrEqualTo(1);
+        await Assert.That(retention.Value.AggregatedProcesses).IsGreaterThanOrEqualTo(1);
+
+        Result<IReadOnlyList<HistoryFramePoint>> all = await store.QueryFramesAsync(new HistoryFrameQuery(now - 30 * 86_400_000L, now + 1000, MaxPoints: 5000));
+        await Assert.That(all.IsSuccess).IsTrue();
+        await Assert.That(all.Value.Any(p => p.ResolutionMinutes >= 1)).IsTrue();
+        await Assert.That(all.Value.Any(p => p.TimestampUnixMs == recentTs)).IsTrue();
+        Result<IReadOnlyList<HistoryProcessAggregate>> procs = await store.QueryProcessesAsync(new HistoryProcessQuery(oldTs - 1000, oldTs + 86_400_000L, 10));
+        await Assert.That(procs.IsSuccess).IsTrue();
+        await Assert.That(procs.Value.Count).IsEqualTo(1);
+        await Assert.That(procs.Value[0].Name).IsEqualTo("oldproc");
+
+        // Retention of 7 days prunes older raw + minute rows.
+        await store.AppendAsync(new HistoryWriteBatch(new HistoryFramePoint(now - 20 * 86_400_000L, 99, 50, 8000, 16000, 0, 0, 0, 0, 0, 0, 100)));
+        Result<HistoryRetentionResult> shortRetention = await store.ApplyRetentionAsync(new HistoryRetentionRequest(now, 7, HistorySettings.DefaultMaxSizeBytes, true));
+        await Assert.That(shortRetention.IsSuccess).IsTrue();
+        Result<IReadOnlyList<HistoryFramePoint>> after = await store.QueryFramesAsync(new HistoryFrameQuery(now - 30 * 86_400_000L, now + 1000, MaxPoints: 5000));
+        await Assert.That(after.Value.Any(p => p.CpuPercent == 99d)).IsFalse();
+    }
+
+    [Test]
+    public async Task Export_and_import_wtrace_validates_manifest_hash_and_redaction()
+    {
+        Result<SqliteHistoryStore> opened = SqliteHistoryStore.TryOpen(DbPath);
+        await using SqliteHistoryStore store = opened.Value;
+        long ts = 1_800_000_000_000;
+        await store.AppendAsync(new HistoryWriteBatch(
+            new HistoryFramePoint(ts, 10, 40, 8000, 16000, 0, 0, 0, 0, 0, 0, 100),
+            [new HistoryProcessSample(ts, Key(1), "alpha", 10, 1000, 0, 0, 0, null)],
+            [new HistoryProcessLifecycle(Key(1), "alpha", ts, null, 1, @"C:\secret\path.exe", "alpha --token=abc", "DOMAIN\\User", IsRedacted: false)]));
+
+        string exportPath = Path.Combine(_directory, "export.wtrace");
+        Result<HistoryExportResult> exported = await store.ExportWtTraceAsync(new HistoryExportRequest(exportPath, null, null, RedactSensitive: true));
+        await Assert.That(exported.IsSuccess).IsTrue();
+        await Assert.That(exported.Value.Success).IsTrue();
+        await Assert.That(File.Exists(exportPath)).IsTrue();
+        await Assert.That(exported.Value.Sha256!.Length).IsEqualTo(64);
+
+        Result<HistoryExportResult> duplicate = await store.ExportWtTraceAsync(new HistoryExportRequest(exportPath, null, null, true, Overwrite: false));
+        await Assert.That(duplicate.IsSuccess).IsFalse();
+        await Assert.That(duplicate.Error!.Code).IsEqualTo(WinTaskErrorCodes.FileExists);
+
+        using (ZipArchive archive = ZipFile.OpenRead(exportPath))
+        {
+            ZipArchiveEntry? manifestEntry = archive.GetEntry("manifest.json");
+            await Assert.That(manifestEntry).IsNotNull();
+            using Stream stream = manifestEntry!.Open();
+            using JsonDocument document = await JsonDocument.ParseAsync(stream);
+            await Assert.That(document.RootElement.GetProperty("formatVersion").GetInt32()).IsEqualTo(1);
+            await Assert.That(document.RootElement.GetProperty("redacted").GetBoolean()).IsTrue();
+            ZipArchiveEntry? dbEntry = archive.GetEntry("history.db");
+            await Assert.That(dbEntry).IsNotNull();
+            string extracted = Path.Combine(_directory, "extracted.db");
+            dbEntry!.ExtractToFile(extracted, overwrite: true);
+            Result<SqliteHistoryStore> importedStoreResult = SqliteHistoryStore.TryOpen(extracted);
+            await using SqliteHistoryStore importedStore = importedStoreResult.Value;
+            Result<IReadOnlyList<HistoryProcessLifecycle>> lifecycle = await importedStore.QueryLifecycleAsync(new HistoryLifecycleQuery(ts - 1000, ts + 1000));
+            await Assert.That(lifecycle.Value[0].Path).IsNull();
+            await Assert.That(lifecycle.Value[0].CommandLine).IsNull();
+            await Assert.That(lifecycle.Value[0].UserName).IsNull();
+            await Assert.That(lifecycle.Value[0].IsRedacted).IsTrue();
+        }
+
+        Result<HistoryImportResult> imported = await store.ImportWtTraceAsync(new HistoryImportRequest(exportPath));
+        await Assert.That(imported.IsSuccess).IsTrue();
+        await Assert.That(imported.Value.Success).IsTrue();
+        await Assert.That(imported.Value.FramesImported).IsEqualTo(1);
+        await Assert.That(imported.Value.SamplesImported).IsEqualTo(1);
+        await Assert.That(File.Exists(imported.Value.DatabasePath!)).IsTrue();
+
+        // Tamper with the database hash → must fail explicitly.
+        string tampered = Path.Combine(_directory, "tampered.wtrace");
+        File.Copy(exportPath, tampered, overwrite: true);
+        using (ZipArchive archive = ZipFile.Open(tampered, ZipArchiveMode.Update))
+        {
+            ZipArchiveEntry entry = archive.GetEntry("manifest.json")!;
+            string json;
+            using (StreamReader reader = new(entry.Open()))
+            {
+                json = await reader.ReadToEndAsync();
+            }
+
+            entry.Delete();
+            ZipArchiveEntry replacement = archive.CreateEntry("manifest.json");
+            await using StreamWriter writer = new(replacement.Open());
+            await writer.WriteAsync(json.Replace("formatVersion\": 1", "formatVersion\": 2", StringComparison.Ordinal));
+        }
+
+        Result<HistoryImportResult> incompatible = await store.ImportWtTraceAsync(new HistoryImportRequest(tampered));
+        await Assert.That(incompatible.IsSuccess).IsFalse();
+        await Assert.That(incompatible.Error!.Code).IsEqualTo(WinTaskErrorCodes.HistoryIncompatible);
+    }
+
+    [Test]
+    public async Task Hot_ring_keeps_ten_minutes_and_aggregates_processes()
+    {
+        var ring = new HotHistoryRing();
+        long baseTs = 1_800_000_000_000;
+        for (int i = 0; i < 650; i++)
+        {
+            long ts = baseTs + i * 1000L;
+            HistoryProcessSample sample = new(ts, Key(5), "hotproc", i % 100, 1000 + i, 0, 0, 0, null);
+            ring.Record(new HistoryFramePoint(ts, i % 100, 50, 8000, 16000, 0, 0, 0, 0, 0, 0, 100), [sample]);
+        }
+
+        await Assert.That(ring.Count).IsEqualTo(HotHistoryRing.CapacitySeconds);
+        await Assert.That(ring.OldestTimestampUnixMs).IsEqualTo(baseTs + 50_000L);
+        IReadOnlyList<HistoryFramePoint> frames = ring.QueryFrames(baseTs + 50_000L, baseTs + 650_000L);
+        await Assert.That(frames.Count).IsEqualTo(600);
+        await Assert.That(frames[0].TimestampUnixMs).IsEqualTo(baseTs + 50_000L);
+
+        IReadOnlyList<HistoryProcessAggregate> processes = ring.QueryProcesses(baseTs + 50_000L, baseTs + 650_000L, 5);
+        await Assert.That(processes.Count).IsEqualTo(1);
+        await Assert.That(processes[0].Name).IsEqualTo("hotproc");
+        await Assert.That(processes[0].SampleCount).IsEqualTo(600);
+    }
+
+    [Test]
+    public async Task Event_detector_requires_sustained_condition_and_applies_cooldown()
+    {
+        var detector = new HistoryEventDetector();
+        long baseTs = 1_800_000_000_000;
+        var top = new HistoryProcessSample(baseTs, Key(3), "busy", 98, 1000, 0, 0, 0, null);
+
+        // A single spike must not trigger.
+        List<HistoryEvent>? spike = detector.Observe(new HistoryFramePoint(baseTs, 99, 40, 8000, 16000, 0, 0, 0, 0, 0, 0, 100), top, baseTs);
+        await Assert.That(spike).IsNull();
+        detector.Reset();
+
+        List<HistoryEvent>? triggered = null;
+        for (int i = 0; i <= 6; i++)
+        {
+            long ts = baseTs + i * 1000L;
+            List<HistoryEvent>? events = detector.Observe(new HistoryFramePoint(ts, 99, 40, 8000, 16000, 0, 0, 0, 0, 0, 0, 100), top, ts);
+            if (events is not null && events.Count > 0)
+            {
+                triggered = events;
+                break;
+            }
+        }
+
+        await Assert.That(triggered).IsNotNull();
+        await Assert.That(triggered!.Any(e => e.Kind == HistoryEventKind.CpuHigh && e.Severity == HistoryEventSeverity.Critical)).IsTrue();
+        await Assert.That(triggered[0].TopProcessName).IsEqualTo("busy");
+        await Assert.That(triggered[0].TopProcess).IsEqualTo(Key(3));
+
+        // Cooldown suppresses immediate re-trigger.
+        List<HistoryEvent>? second = null;
+        for (int i = 7; i <= 20; i++)
+        {
+            long ts = baseTs + i * 1000L;
+            List<HistoryEvent>? events = detector.Observe(new HistoryFramePoint(ts, 99, 40, 8000, 16000, 0, 0, 0, 0, 0, 0, 100), top, ts);
+            if (events is not null && events.Any(e => e.Kind == HistoryEventKind.CpuHigh))
+            {
+                second = events;
+            }
+        }
+
+        await Assert.That(second).IsNull();
+    }
+
+    [Test]
+    public async Task Event_detector_emits_memory_disk_gpu_and_nodata_events()
+    {
+        var detector = new HistoryEventDetector();
+        long baseTs = 1_800_000_000_000;
+        var events = new List<HistoryEvent>();
+        for (int i = 0; i <= 12; i++)
+        {
+            long ts = baseTs + i * 1000L;
+            var frame = new HistoryFramePoint(ts, 20, 95, 500, 16000, 95, 40, 5, 0, 0, 95, 50);
+            List<HistoryEvent>? found = detector.Observe(frame, null, ts);
+            if (found is not null)
+            {
+                events.AddRange(found);
+            }
+        }
+
+        await Assert.That(events.Any(e => e.Kind == HistoryEventKind.MemoryPressure)).IsTrue();
+        await Assert.That(events.Any(e => e.Kind == HistoryEventKind.DiskSlow)).IsTrue();
+        await Assert.That(events.Any(e => e.Kind == HistoryEventKind.GpuHigh)).IsTrue();
+
+        List<HistoryEvent>? noData = detector.Observe(new HistoryFramePoint(baseTs + 100_000L, 10, 40, 8000, 16000, 0, 0, 0, 0, 0, 0, 100), null, baseTs + 100_000L);
+        await Assert.That(noData is not null && noData.Any(e => e.Kind == HistoryEventKind.NoData)).IsTrue();
+    }
+
+    [Test]
+    public async Task Recorder_captures_hot_ring_and_warm_frames_with_lifecycle()
+    {
+        Result<SqliteHistoryStore> opened = SqliteHistoryStore.TryOpen(DbPath);
+        await Assert.That(opened.IsSuccess).IsTrue();
+        await using SqliteHistoryStore store = opened.Value;
+        var settings = new HistorySettings();
+        var time = new ManualTimeProvider();
+        var source = new FakeProcessSource
+        {
+            Cpu = new CpuSystemMetrics { TotalPercent = MetricValue<double>.Valid(25), LogicalProcessorCount = 4 },
+            Memory = new MemorySystemMetrics
+            {
+                TotalBytes = MetricValue<long>.Valid(16_000),
+                AvailableBytes = MetricValue<long>.Valid(8_000),
+                UsedBytes = MetricValue<long>.Valid(8_000),
+            },
+        };
+        source.Processes.Add(new RawProcessSample(
+            Key(100), 4, "demo", @"C:\demo.exe", 1000, 3, 10, 8, 1, 2048, 2048, 0, 0, 0, 0, 0, 0, 0, false, false, false, false, false, null, null));
+        var sampler = new SamplingCoordinator(
+            new SamplingSources(source),
+            new SnapshotStore(),
+            time,
+            new SamplingOptions { ForegroundIntervalSeconds = 1 });
+        using var recorder = new HistoryRecorder(store, settings);
+        recorder.Attach(sampler);
+        await using var service = new HistoryService(store, recorder, settings, time, startMaintenance: false);
+
+        long baseTs = time.GetUtcNow().ToUnixTimeMilliseconds();
+        await sampler.SampleOnceAsync();
+        time.Advance(TimeSpan.FromSeconds(1));
+        await sampler.SampleOnceAsync();
+        time.Advance(TimeSpan.FromSeconds(4));
+        await sampler.SampleOnceAsync();
+        await store.FlushAsync();
+
+        await Assert.That(recorder.Hot.Count).IsEqualTo(3);
+        await Assert.That(service.QueryHotFrames(baseTs - 1000, baseTs + 10_000).Count).IsEqualTo(3);
+        Result<IReadOnlyList<HistoryFramePoint>> frames = await service.QueryFramesAsync(new HistoryFrameQuery(baseTs - 1000, baseTs + 10_000, 600));
+        await Assert.That(frames.IsSuccess).IsTrue();
+        await Assert.That(frames.Value.Count).IsEqualTo(2);
+
+        Result<IReadOnlyList<HistoryProcessLifecycle>> lifecycle = await service.QueryLifecycleAsync(new HistoryLifecycleQuery(baseTs - 1000, baseTs + 10_000));
+        await Assert.That(lifecycle.IsSuccess).IsTrue();
+        await Assert.That(lifecycle.Value.Count).IsEqualTo(1);
+        await Assert.That(lifecycle.Value[0].Name).IsEqualTo("demo");
+        await Assert.That(lifecycle.Value[0].Path).IsEqualTo(@"C:\demo.exe");
+
+        Result<IReadOnlyList<HistoryProcessAggregate>> processes = await service.QueryProcessesAsync(new HistoryProcessQuery(baseTs - 1000, baseTs + 10_000, 10));
+        await Assert.That(processes.IsSuccess).IsTrue();
+        await Assert.That(processes.Value.Count).IsEqualTo(1);
+        await Assert.That(processes.Value[0].Name).IsEqualTo("demo");
+    }
+
+    [Test]
+    public async Task Redactor_removes_command_line_secrets()
+    {
+        await Assert.That(SensitiveDataRedactor.RedactCommandLine(@"app.exe --password=secret --token abc --url https://user:pw@host/path?api_key=k&x=1"))
+            .IsEqualTo("app.exe --password=*** --token *** --url https://user:***@host/path?api_key=***&x=1");
+        await Assert.That(SensitiveDataRedactor.RedactCommandLine("tool --mode=fast")).IsEqualTo("tool --mode=fast");
+    }
+}

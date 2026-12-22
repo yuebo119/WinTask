@@ -111,6 +111,12 @@ public sealed class SamplingCoordinator : IDisposable
 
     public void SetPaused(bool paused) => Volatile.Write(ref _paused, paused ? 1 : 0);
 
+    /// <summary>
+    /// Raised right after a snapshot is published. Handlers must return quickly and must not
+    /// block or acquire leases; history/observer work is enqueued to background threads.
+    /// </summary>
+    public event Action<ProcessSnapshot>? SnapshotPublished;
+
     public void SetForeground(bool foreground) => Volatile.Write(ref _foreground, foreground ? 1 : 0);
 
     public void SetForegroundInterval(double seconds) =>
@@ -236,6 +242,14 @@ public sealed class SamplingCoordinator : IDisposable
                 snapshot.System = system;
                 snapshot.Sources = _health.SnapshotAll();
                 _store.Publish(snapshot);
+                try
+                {
+                    SnapshotPublished?.Invoke(snapshot);
+                }
+                catch (Exception ex) when (ex is not OutOfMemoryException)
+                {
+                    // Observers (history, diagnosis) must never break the sampling loop.
+                }
             }
             catch
             {

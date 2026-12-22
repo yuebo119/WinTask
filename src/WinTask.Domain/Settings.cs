@@ -221,6 +221,48 @@ public sealed class ProcessTableSettings
     public double DetailSheetHeightPercent { get; set; } = 72;
 }
 
+/// <summary>Local history black box (0.3.0): 7-day default retention, optional 30-day minute aggregates.</summary>
+public sealed class HistorySettings
+{
+    public const int MinRetentionDays = 7;
+    public const int MaxRetentionDays = 30;
+    public const long MinMaxSizeBytes = 100L * 1024 * 1024;
+    public const long DefaultMaxSizeBytes = 2L * 1024 * 1024 * 1024;
+    public const int MaxWatchedProcesses = 50;
+    public const int MaxIgnoredLeakKeys = 200;
+
+    public bool Enabled { get; set; } = true;
+
+    public int RetentionDays { get; set; } = MinRetentionDays;
+
+    public long MaxSizeBytes { get; set; } = DefaultMaxSizeBytes;
+
+    /// <summary>20 (default), 40 or 0 for all processes in the 5-second warm layer.</summary>
+    public int TopProcessCount { get; set; } = 20;
+
+    public bool MinuteAggregation { get; set; } = true;
+
+    public bool EventsEnabled { get; set; } = true;
+
+    public bool LeakHintsEnabled { get; set; } = true;
+
+    /// <summary>Optional custom history directory; null uses %LOCALAPPDATA%\WinTask\history.</summary>
+    public string? Directory { get; set; }
+
+    public List<HistoryWatchEntry> WatchedProcesses { get; set; } = [];
+
+    /// <summary>Process keys (Pid@CreationTime100ns) whose leak hints were dismissed.</summary>
+    public List<string> IgnoredLeakKeys { get; set; } = [];
+}
+
+/// <summary>Read-only MCP interface (0.3-052): disabled by default, same-user named pipe, whitelisted fields.</summary>
+public sealed class McpSettings
+{
+    public bool Enabled { get; set; }
+
+    public string PipeName { get; set; } = "WinTask-Mcp";
+}
+
 /// <summary>Root settings document persisted to %LOCALAPPDATA%\WinTask\settings.json.</summary>
 public sealed class AppSettings
 {
@@ -250,6 +292,10 @@ public sealed class AppSettings
 
     public ConnectionSettings Connections { get; set; } = new();
 
+    public HistorySettings History { get; set; } = new();
+
+    public McpSettings Mcp { get; set; } = new();
+
     /// <summary>Normalizes out-of-range or null nested objects after deserialization.</summary>
     public AppSettings Normalize()
     {
@@ -264,6 +310,8 @@ public sealed class AppSettings
         ProcessTable ??= new ProcessTableSettings();
         Performance ??= new PerformanceSettings();
         Connections ??= new ConnectionSettings();
+        History ??= new HistorySettings();
+        Mcp ??= new McpSettings();
         Connections.CollapsedGroups ??= [];
         if (Connections.CollapsedGroups.Count > 200)
         {
@@ -324,6 +372,32 @@ public sealed class AppSettings
         ProcessTable.DetailSheetHeightPercent = double.IsFinite(ProcessTable.DetailSheetHeightPercent)
             ? System.Math.Clamp(ProcessTable.DetailSheetHeightPercent, 40, 90)
             : 72;
+
+        History.RetentionDays = System.Math.Clamp(History.RetentionDays, HistorySettings.MinRetentionDays, HistorySettings.MaxRetentionDays);
+        if (History.MaxSizeBytes < HistorySettings.MinMaxSizeBytes || History.MaxSizeBytes > HistorySettings.DefaultMaxSizeBytes)
+        {
+            History.MaxSizeBytes = HistorySettings.DefaultMaxSizeBytes;
+        }
+
+        if (History.TopProcessCount is not (0 or 20 or 40))
+        {
+            History.TopProcessCount = 20;
+        }
+
+        History.Directory = string.IsNullOrWhiteSpace(History.Directory) ? null : History.Directory.Trim();
+        History.WatchedProcesses ??= [];
+        if (History.WatchedProcesses.Count > HistorySettings.MaxWatchedProcesses)
+        {
+            History.WatchedProcesses = History.WatchedProcesses.GetRange(0, HistorySettings.MaxWatchedProcesses);
+        }
+
+        History.IgnoredLeakKeys ??= [];
+        if (History.IgnoredLeakKeys.Count > HistorySettings.MaxIgnoredLeakKeys)
+        {
+            History.IgnoredLeakKeys = History.IgnoredLeakKeys.GetRange(0, HistorySettings.MaxIgnoredLeakKeys);
+        }
+
+        Mcp.PipeName = string.IsNullOrWhiteSpace(Mcp.PipeName) ? "WinTask-Mcp" : Mcp.PipeName.Trim();
 
         SchemaVersion = CurrentSchemaVersion;
         return this;
