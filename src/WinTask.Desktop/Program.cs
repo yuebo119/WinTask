@@ -284,9 +284,10 @@ public sealed class WinTaskApp : Application
             ? WindowBackdrop.Mica
             : WindowBackdrop.None;
         // Borderless WS_POPUP window: native caption buttons can never appear above our
-        // self-drawn title bar. Title-bar regions provide native drag/double-click/menu and
-        // the shell's edge hit zones drive BeginDragResize for borderless resizing.
+        // self-drawn title bar. The shell drives custom title drag/double-click handling and
+        // the edge hit zones drive BeginDragResize for borderless resizing.
         options.Decorations = WindowDecorations.None;
+        options.CornerPreference = WindowCornerPreference.RoundSmall;
         options.Resizable = true;
         options.Icon = _icon;
         options.Topmost = bootstrap.Settings.Startup.AlwaysOnTop;
@@ -332,6 +333,13 @@ public sealed class WinTaskApp : Application
                 return true;
             };
             window.Closed += OnWindowClosed;
+            window.Opened += _ =>
+            {
+                if (window.TryGetPlatformHandle() is { IsValid: true } handle)
+                {
+                    WindowsWindowCorners.Apply(handle.Handle);
+                }
+            };
             window.StateChanged += _ =>
             {
                 UpdateSamplingForeground(window, bootstrap);

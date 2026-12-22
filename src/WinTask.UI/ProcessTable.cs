@@ -43,7 +43,10 @@ public sealed class ProcessTable : Component
     private int _buildCount;
     private int _lastScrollRevision = -1;
     private readonly Ref<Element>[] _ghostRefs = new Ref<Element>[64];
+    private readonly Ref<Element>[] _headTipRefs = new Ref<Element>[64];
     private readonly Ref<Element> _insertRef = new();
+    private readonly Ref<Element> _resizeGuideRef = new();
+    private ProcessColumnKey? _headTipKey;
     private ProcessColumnKey? _dragColumnKey;
     private long _dragPointerId;
     private double _dragStartX;
@@ -63,6 +66,7 @@ public sealed class ProcessTable : Component
         for (int i = 0; i < _ghostRefs.Length; i++)
         {
             _ghostRefs[i] = new Ref<Element>();
+            _headTipRefs[i] = new Ref<Element>();
         }
     }
 
@@ -204,6 +208,19 @@ public sealed class ProcessTable : Component
         }
 
         table.Children.Add(new Div { Class = "wt-col-insert", Ref = _insertRef, Style = "display:none;" });
+        table.Children.Add(new Div { Class = "wt-col-resize-guide", Ref = _resizeGuideRef, Style = "display:none;" });
+        for (int i = 0; i < ProcessRow.AllColumns.Count; i++)
+        {
+            ProcessColumnKey key = ProcessRow.AllColumns[i];
+            table.Children.Add(new Div
+            {
+                Class = "wt-head-tip",
+                Ref = _headTipRefs[(int)key],
+                Style = "display:none;",
+                Children = [new Text(HeaderTooltip(key))],
+            });
+        }
+
         table.Attributes["aria-rowcount"] = (Rows.Length + 1).ToString(CultureInfo.InvariantCulture);
         table.Attributes["aria-colcount"] = Columns.Count.ToString(CultureInfo.InvariantCulture);
         return table;
@@ -626,6 +643,7 @@ public sealed class ProcessTable : Component
             },
             OnPointerDown = e =>
             {
+                HideHeaderTip();
                 if (e.Button == PointerButtons.Right)
                 {
                     e.PreventDefault();
@@ -644,6 +662,8 @@ public sealed class ProcessTable : Component
                     BeginColumnDrag(key, e);
                 }
             },
+            OnPointerEnter = e => ShowHeaderTip(key, e),
+            OnPointerLeave = _ => HideHeaderTip(key),
             OnPointerMove = e => UpdateColumnDrag(key, e),
             OnPointerUp = e => EndColumnDrag(key, e, cancel: false),
             OnPointerCancel = e => EndColumnDrag(key, e, cancel: true),
@@ -661,6 +681,56 @@ public sealed class ProcessTable : Component
         }
 
         return headerCell;
+    }
+
+    private static string HeaderTooltip(ProcessColumnKey key) => key == ProcessColumnKey.Pid
+        ? "进程 ID"
+        : ProcessColumnLayout.Title(key);
+
+    private void ShowHeaderTip(ProcessColumnKey key, PointerEvent e)
+    {
+        if (_resizeKey is not null || key < 0 || (int)key >= _headTipRefs.Length)
+        {
+            return;
+        }
+
+        if (_headTipKey is { } previous && previous != key)
+        {
+            HideHeaderTip(previous);
+        }
+
+        Element? tip = _headTipRefs[(int)key].Current;
+        Element? root = _rootRef.Current;
+        if (tip is null || root is null)
+        {
+            return;
+        }
+
+        Rect cell = e.CurrentTarget?.GetBoundingClientRect() ?? default;
+        Rect rootRect = root.GetBoundingClientRect();
+        double left = cell.Width > 0 ? cell.Left - rootRect.Left + 8 : 8;
+        tip.SetStyleOverride("left", left.ToString("0.#", CultureInfo.InvariantCulture) + "px");
+        tip.SetStyleOverride("top", "38px");
+        tip.SetStyleOverride("display", "block");
+        _headTipKey = key;
+    }
+
+    private void HideHeaderTip(ProcessColumnKey key)
+    {
+        if (_headTipKey == key)
+        {
+            HideHeaderTip();
+        }
+    }
+
+    private void HideHeaderTip()
+    {
+        if (_headTipKey is { } key && (int)key < _headTipRefs.Length)
+        {
+            _headTipRefs[(int)key].Current?.SetStyleOverride("display", "none");
+        }
+
+        _headTipKey = null;
     }
 
     private string? SummaryText(ProcessColumnKey key) => key switch
@@ -1075,6 +1145,7 @@ public sealed class ProcessTable : Component
 
         e.PreventDefault();
         e.StopPropagation();
+        HideHeaderTip();
 
         long now = Environment.TickCount64;
         if (_lastBoundaryKey == key && now - _lastBoundaryTime <= 400)
@@ -1087,15 +1158,14 @@ public sealed class ProcessTable : Component
         _lastBoundaryKey = key;
         _lastBoundaryTime = now;
 
-        double currentWidth = Widths.TryGetValue(key, out double custom)
-            ? custom
-            : ProcessColumnLayout.DefaultWidth(key);
+        double currentWidth = WidthFor(key);
         _resizeKey = key;
         _resizeStartX = e.Position.X;
         _resizeStartWidth = currentWidth;
         _resizeOriginalWidth = currentWidth;
         _resizeRequestId = e.PointerId;
         e.Target?.SetPointerCapture(e.PointerId);
+        UpdateResizeGuide(key, currentWidth);
     }
 
     private void OnResizePointerMove(ProcessColumnKey key, PointerEvent e)
@@ -1113,6 +1183,7 @@ public sealed class ProcessTable : Component
         }
 
         Model.SetColumnWidth(key, next, persist: false);
+        UpdateResizeGuide(key, next);
     }
 
     private void OnResizePointerUp(ProcessColumnKey key, PointerEvent e)
@@ -1125,6 +1196,7 @@ public sealed class ProcessTable : Component
         e.Target?.ReleasePointerCapture(e.PointerId);
         _resizeKey = null;
         _resizeRequestId = 0;
+        HideResizeGuide();
         Model?.CommitColumnWidths();
     }
 
@@ -1137,9 +1209,43 @@ public sealed class ProcessTable : Component
 
         _resizeKey = null;
         _resizeRequestId = 0;
+        HideResizeGuide();
         Model?.SetColumnWidth(key, _resizeOriginalWidth, persist: false);
         Model?.CommitColumnWidths();
     }
+
+    private double WidthFor(ProcessColumnKey key) => Widths.TryGetValue(key, out double custom)
+        ? custom
+        : ProcessColumnLayout.DefaultWidth(key);
+
+    private void UpdateResizeGuide(ProcessColumnKey key, double width)
+    {
+        if (_resizeGuideRef.Current is not { } guide)
+        {
+            return;
+        }
+
+        double x = 0;
+        for (int i = 0; i < Columns.Count; i++)
+        {
+            ProcessColumnKey column = Columns[i];
+            x += column == key ? width : WidthFor(column);
+            if (column == key)
+            {
+                break;
+            }
+        }
+
+        if (key != ProcessColumnKey.Name)
+        {
+            x -= Math.Max(0, ScrollController.OffsetX);
+        }
+
+        guide.SetStyleOverride("left", x.ToString("0.#", CultureInfo.InvariantCulture) + "px");
+        guide.SetStyleOverride("display", "block");
+    }
+
+    private void HideResizeGuide() => _resizeGuideRef.Current?.SetStyleOverride("display", "none");
 
     private void OnResizeKeyDown(ProcessColumnKey key, KeyEvent e)
     {

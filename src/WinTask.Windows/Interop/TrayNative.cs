@@ -164,6 +164,22 @@ internal static unsafe partial class TrayNative
     [LibraryImport("user32.dll")]
     internal static partial int SetWindowRgn(nint window, nint region, int redraw);
 
+    [LibraryImport("comctl32.dll", SetLastError = true)]
+    internal static partial int SetWindowSubclass(
+        nint window,
+        delegate* unmanaged[Stdcall]<nint, uint, nuint, nint, nuint, nuint, nint> subclassProc,
+        nuint subclassId,
+        nuint refData);
+
+    [LibraryImport("comctl32.dll")]
+    internal static partial int RemoveWindowSubclass(
+        nint window,
+        delegate* unmanaged[Stdcall]<nint, uint, nuint, nint, nuint, nuint, nint> subclassProc,
+        nuint subclassId);
+
+    [LibraryImport("comctl32.dll")]
+    internal static partial nint DefSubclassProc(nint window, uint message, nuint wParam, nint lParam);
+
     [LibraryImport("user32.dll")]
     internal static partial nint MonitorFromPoint(TrayPoint point, uint flags);
 

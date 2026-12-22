@@ -188,6 +188,7 @@ internal static class UiKit
         if (!string.IsNullOrEmpty(tooltip))
         {
             button.Attributes["title"] = tooltip;
+            button.Children.Add(new Div { Class = "wt-tip", Children = [new Text(tooltip)] });
         }
 
         return button;

@@ -4,7 +4,7 @@
 |---|---|
 | 日期 | 2026-12-22 |
 | 环境 | Windows 10 22H2 x64（19045）；.NET SDK 11.0.101；运行时 11.0.1；32 逻辑处理器；AwAUI **0.3.6**（ADR-0022）；TUnit 1.95.9（ADR-0006）；标准权限会话 |
-| 结论 | **0.2.0 功能与收尾改进已全部实现并通过本地自动化验证**；AwAUI 升级到 0.3.6；服务/启动/连接/文件占用/完整进程表/窗口操作/高级进程操作/详情 Sheet/监控阈值/任务管理器式内存与分组折叠/0.5 s 采样/字母键定位/Win11 风格右键菜单，以及两轮收尾改进（管理员重启修复、管理页 type-ahead 与真实应用图标、性能侧栏加宽/整卡拖动排序/GPU 型号/图表优化、电池页重设计、右键菜单精简与自动翻转、所有列表选中行统一样式；视觉重设计：高级暗色与分层灰底、去边框、整数像素字体与 ClearType、加大图标、统一细滚动条、排序热力列整列渐变）均已完成。Release 发布、EV 签名与完整 72 h soak 需单独授权/长时执行，未在本会话执行。 |
+| 结论 | **0.2.0 功能与收尾改进已全部实现并通过本地自动化验证**；AwAUI 升级到 0.3.6；服务/启动/连接/文件占用/完整进程表/窗口操作/高级进程操作/详情 Sheet/监控阈值/任务管理器式内存与分组折叠/0.5 s 采样/字母键定位/Win11 风格右键菜单，以及三轮收尾改进（管理员重启修复、管理页 type-ahead 与真实应用图标、性能侧栏加宽/整卡拖动排序/GPU 型号/图表优化、电池页重设计、右键菜单精简与自动翻转、所有列表选中行统一样式；视觉重设计：高级暗色与分层灰底、去边框、整数像素字体与 ClearType、加大图标、统一细滚动条、排序热力列整列渐变；交互细节：更利落的资源卡拖动与紧凑卡片、固定文字侧栏宽度、统一更小圆角与克制窗口外圆角、标题栏命令图标与提示、标签/表头提示与悬停高亮、全部性能图表竖线悬停值、列宽拖动竖线、标题栏单击/双击防误触）均已完成。Release 发布、EV 签名与完整 72 h soak 需单独授权/长时执行，未在本会话执行。 |
 
 ---
 
@@ -14,14 +14,14 @@
 |---|---|---|
 | `dotnet build WinTask.slnx -c Release --no-restore` | 成功；0 警告 / 0 错误 | 通过 |
 | `dotnet format WinTask.slnx --verify-no-changes --no-restore` | 通过（修复新增文件空白格式后） | 通过 |
-| `dotnet test --solution WinTask.slnx -c Release --no-build --no-restore` | **137/137 通过**（Domain 15、Engine/Storage 49、UI Headless 40、Windows 集成 33）；0 失败、0 跳过 | 通过 |
+| `dotnet test --solution WinTask.slnx -c Release --no-build --no-restore` | **143/143 通过**（Domain 15、Engine/Storage 51、UI Headless 44、Windows 集成 33）；0 失败、0 跳过 | 通过 |
 | `dotnet list WinTask.slnx package --vulnerable --include-transitive --no-restore` | 全部项目未发现已知漏洞 | 通过 |
-| NativeAOT `dotnet publish src/WinTask.Desktop -c Release -r win-x64 -p:PublishAot=true -p:Version=0.2.0` | 成功；`WinTask.exe` **20,548,608 字节（19.60 MiB）** | 通过 |
+| NativeAOT `dotnet publish src/WinTask.Desktop -c Release -r win-x64 -p:PublishAot=true -p:Version=0.2.0` | 成功；`WinTask.exe` **20,580,864 字节（19.63 MiB）** | 通过 |
 | `WinTask.exe --version` | `WinTask 0.2.0` | 通过 |
 | `WinTask.exe --file-handle-scan <temp file>` | 退出码 0（辅助子模式可运行） | 通过 |
-| GoldenShots `--check docs/screenshots` | **41/41 逐像素一致**（0 容差；含服务右键菜单自动翻转与按内存排序渐变截图） | 通过 |
+| GoldenShots `--check docs/screenshots` | **42/42 逐像素一致**（0 容差；含服务右键菜单自动翻转、按内存排序渐变与内存图表悬停截图） | 通过 |
 | GoldenShots `--check-english` | 通过（新增覆盖服务/启动/连接右键菜单与选中状态汇总） | 通过 |
-| `WinTask.Performance`（1000 行，30 次） | 排序 P95 **1.18 ms**（≤100）；平滑滚动 P95 **2.10 ms**；远距跳转 P95 **11.00 ms**（≤16.7）；实例化 24/25 行；末行可达 | 通过 |
+| `WinTask.Performance`（1000 行，30 次） | 排序 P95 **1.19 ms**（≤100）；平滑滚动 P95 **2.22 ms**；远距跳转 P95 **10.87 ms**（≤16.7）；实例化 24/25 行；末行可达 | 通过 |
 | `scripts/soak.ps1` 短时冒烟 | 6.4 s 完成；启动预热期工作集 71.6→139.7 MB、私有 79.5→128.4 MB、句柄 508→929（启动阶段增长，不构成泄漏结论） | 冒烟通过；完整 72 h 未执行 |
 
 ## 2. 功能验证
@@ -64,7 +64,18 @@
 - **排序热力列整列渐变**：`ProcessTablePainter` 读取当前排序键，仅对排序的 CPU/内存/磁盘/网络/GPU 列绘制整格琥珀渐变（非分区行最大值归一化、`t = ratio^0.78`、浅色 `rgba(245,166,35,18..200)`、深色 `8..56`、高对比 `20..110`）；未排序列只绘制数值文本，移除旧 4 档彩色胶囊；新增 `processes-sorted-memory-1240x800.png` 黄金截图。
 - **测试与文档**：Headless 新增滚动条主题/像素测试（39→40）；单实例集成测试改用独立互斥锁名避免运行中的 WinTask 干扰；黄金截图 40→41；同步 `docs/screenshots/README.md`、UI/UX v1.8、指标 §1.4、布局 §2.4/§3.1、任务清单 0.2-060、CHANGELOG 与本文档；验证结果：137/137 测试、41/41 黄金截图、`--check-english`、格式检查、性能探针、NativeAOT 20,548,608 字节均通过。
 
-### 2.5 未验证/受限项
+### 2.5 交互与细节优化（0.2.0 收尾第三轮）
+
+- **性能资源卡更利落、更紧凑**：资源卡内边距 11/12 → 9/10 px、卡片最小高度 84 → 68 px、迷你图 100×58 → 88×50 px、间距 12 → 10 px；拖动阈值 6 → 3 px，按下时缓存所有卡片矩形，拖动开始后源卡跟随指针（`SetStyleOverride("transform", translateY)` + 抬升背景/阴影/层级），指针捕获绑定到卡片本身，松开时提交顺序并清理全部覆盖；保留插入位置 2 px 主色线；Headless 拖动测试改为 4 px 起始移动验证。
+- **侧栏宽度拖动固定文字**：`.wt-res-text` 固定 196 px 宽、卡片最小宽度 312 px、名称固定宽度换行且副标题单行省略；侧栏在 256–460 px 拖动时文字不再缩放/重排，窄于卡片最小宽度时由 `overflow-x:hidden` 裁切（右侧主区背景覆盖/截断文字，效果见用户参考图），主区提升 `z-index`；Headless 断言最小宽度下文字宽度仍为 196 px、卡片右缘超出侧栏并被裁切。
+- **统一更小圆角与窗口外圆角**：全局 CSS 圆角映射下调（12→8、14→10、10→7、9→6、8→6、7→5、6→4、5→4、4→3、16→11；999 px 胶囊/圆形保留）；进程表自绘图标与状态徽章圆角 6→4 px；`WindowOptions.CornerPreference = WindowCornerPreference.RoundSmall`（Win11 DWM 小圆角），新增 `WindowsWindowCorners` 在 Win10 上通过 `SetWindowSubclass` 监听 `WM_SIZE`/`WM_DPICHANGED`，以 DPI 感知的 6 px 逻辑圆角 `SetWindowRgn` 同步窗口区域（最大化时清除）；本机 Win10 22H2 实际启动新 AOT 窗口观察到外角圆角正常。
+- **标题栏命令入口改图标 + 悬停提示**：移除居中长条 `.wt-cmd-trigger`，在标题栏右侧图标组（主题按钮左侧）增加命令面板图标按钮（`Ctrl+K` 提示、打开态高亮），并删除对应响应式宽度规则；新增 CSS-only `.wt-tip` 提示（挂于 `UiKit.IconButton`、窗口按钮与标签页，`display:none` → 悬停/键盘焦点显示），含 `title` 属性回退；标签页悬停提示显示快捷键 `进程 (Ctrl+1)`…`历史 (Ctrl+6)`；英文表补全相关条目。
+- **性能图表悬停竖线与实际值**：新增 `ChartAreaView` 组件（SVG 曲线 + 透明 `DrawingSurface` overlay），overlay 的 `OnPointerMove` 仅更新悬停索引并 `InvalidatePaint`（零重建、零 State 写入），绘制竖线、各系列数据点、圆角提示框（时间 `{n} 秒前/现在` + 每系列色点/标签/实际格式化值，内存显示实际 GB、网络/磁盘/功率显示对应单位，多系列同时显示）；接入主图表（CPU/内存/磁盘/网络/GPU/电池）、CPU NUMA 卡片、磁盘传输/电池放电功率子图；修复 `.wt-chart-host` flex-basis 导致图表宽度溢出为 620 px 的布局问题（改为 `flex:1 1 0; width:0`），overlay 尺寸与宿主严格一致；新增 `performance-memory-hover-1240x800.png` 黄金截图验证 17 秒前 7.1 GB 竖线/浮层；Headless 断言悬停前后像素差异。
+- **进程表表头悬停与列宽拖动竖线**：`.wt-pt-head-cell:hover`（含冻结名称列）使用新 `--wt-head-hover` token 高亮；表头进入显示 `wt-head-tip` 完整列标题浮层（PID 显示“进程 ID”），离开/按下/拖动时隐藏，位置由当前单元格矩形计算；列宽拖动时新增 `wt-col-resize-guide` 全高 1 px 主色竖线（考虑名称冻结与横向滚动偏移，随宽度实时移动，松开/取消隐藏）；Headless 断言悬停产生像素差异、提示 `display:block`、拖动竖线显示/隐藏与 left 值。
+- **标题栏单击/双击防误触**：移除按下即 `BeginDragMove()` 与 450 ms 私有计时；新增纯逻辑 `TitleBarClickLogic`（4 px 拖动阈值 + 系统 `PlatformSettings.DoubleClickTime/DoubleClickDistance` 时间/距离双判据），指针移动超过阈值才进入窗口拖动，未拖动时在指针抬起后才计为点击；命中双击才 `ToggleMaximize()` 并清零，避免 Modal move loop 中的第二次点击被系统 caption 当双击而误最大化；Engine 新增阈值/时间/距离边界测试。
+- **验证与文档**：测试 137→143（Engine 49→51、Headless 40→44），黄金截图 41→42（新增内存图表悬停）；`--check` 42/42、`--check-english`、格式、漏洞审计、AOT 20,580,864 字节与性能探针通过；同步 `docs/screenshots/README.md`、UI/UX v1.9、布局 §2.4/§3.1、指标 §1.4、任务清单 v3.7（0.2-061）、CHANGELOG 与本文档。
+
+### 2.6 未验证/受限项
 
 - **完整 72 h soak**：已提供 `scripts/soak.ps1` 并完成 6.4 s 冒烟；72 h 全量需在发布候选机长时运行。
 - **VM 矩阵 / 实机 200% DPI / 真实 IME 组合 / Narrator 实读**：沿用 ADR-0014，不做 VM 矩阵；既有 0.1.0 本机冒烟结论保留。
@@ -76,9 +87,10 @@
 - **服务/启动项真实图标显示**：`WindowsProcessIconSource` 的已知路径提取已有集成测试，Headless 验证了页面图标请求/回退路径；真实系统服务的具体图标显示建议在目标机目视复验。
 - **资源卡拖动**：Headless 已用真实指针事件验证排序与选中保持；真实桌面 DPI/触控板手感建议人工复验。
 - **真实窗口字体/图标清晰度与 D3D11 滚动条**：ClearType 子像素渲染、24/40 px 图标清晰度与暗色滚动条已通过离屏黄金截图/像素测试覆盖软件渲染路径；真实 D3D11 窗口与系统 DPI 下的目视效果建议在目标机人工复验。
+- **真实鼠标悬停/双击与窗口圆角手感**：图表悬停、表头悬停、标签/标题栏提示和列宽竖线已通过 Headless 事件/像素测试与黄金截图验证；标题栏单击/双击纯逻辑已有 Engine 边界测试，本机 Win10 真实窗口启动观察到外圆角；真实桌面 D3D11 下的悬停提示延迟/手感、双击最大化和 150%/200% DPI 圆角清晰度建议人工复验。
 
 ## 3. 版本与交付
 
 - 版本号：`0.2.0`（`AppRuntime.Version`、CLI `--version`、发布/SBOM 脚本默认值、第三方声明标题）；Release 发布与推送未执行。
 - 依赖：AwAUI 0.3.3 → 0.3.6；无新增运行时包；SBOM 34 组件。
-- 文档同步：`wintask-task-list.md`、`wintask-metrics-spec.md`、`wintask-ui-ux-spec.md`、`wintask-context-menu-spec.md`、`wintask-layout-and-drag-spec.md`、`wintask-test-performance-plan.md`、`CHANGELOG.md`、`README.md`/`README.en.md`、`docs/screenshots/README.md`、ADR-0022/0023；收尾任务 0.2-052–0.2-060。
+- 文档同步：`wintask-task-list.md`、`wintask-metrics-spec.md`、`wintask-ui-ux-spec.md`、`wintask-context-menu-spec.md`、`wintask-layout-and-drag-spec.md`、`wintask-test-performance-plan.md`、`CHANGELOG.md`、`README.md`/`README.en.md`、`docs/screenshots/README.md`、ADR-0022/0023；收尾任务 0.2-052–0.2-061。
