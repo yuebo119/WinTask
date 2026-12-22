@@ -1382,6 +1382,33 @@ public sealed class ProcessTableHeadlessTests
     }
 
     [Test]
+    public async Task Management_table_rows_have_no_internal_border_lines()
+    {
+        var store = new FakeServiceStore();
+        store.Items.Add(new ServiceInfo("Spooler", "Print Spooler", "打印后台处理服务", ServiceState.Running, ServiceStartType.Automatic, false, 120, "LocalSystem", @"C:\Windows\System32\spoolsv.exe", "打印", [], [], true, true));
+        store.Items.Add(new ServiceInfo("TestSvc", "测试服务", "测试描述", ServiceState.Stopped, ServiceStartType.Manual, false, null, "LocalSystem", @"C:\test.exe", "测试", [], [], true, false));
+        AppRuntime runtime = CreateRuntime(services: store);
+        await runtime.Sampler.SampleOnceAsync();
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames(20);
+        AppModel model = page.Model!;
+        model.SetPage(AppPage.Services);
+        await model.LoadServicesAsync();
+        host.RunFrames(20);
+
+        List<Element> rows = host.FindAll(e => HasClassToken(e, "wt-mt-row"));
+        await Assert.That(rows.Count).IsGreaterThanOrEqualTo(2);
+        foreach (Element row in rows)
+        {
+            await Assert.That(row.ComputedStyle).IsNotNull();
+            await Assert.That(row.ComputedStyle!.BorderTopWidth).IsEqualTo(0f);
+            await Assert.That(row.ComputedStyle!.BorderBottomWidth).IsEqualTo(0f);
+        }
+    }
+
+    [Test]
     public async Task Shell_titlebar_uses_window_regions_and_single_process_search()
     {
         AppRuntime runtime = CreateRuntime();

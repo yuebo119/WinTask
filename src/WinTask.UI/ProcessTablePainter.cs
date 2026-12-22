@@ -455,13 +455,6 @@ internal sealed class ProcessTablePainter
                 DrawNameCell(dc, engine, palette, table, viewRow, y, nameWidthFloat, rowHeightF, isSelected, isHovered);
             }
 
-            Color separator = palette.HighContrast ? palette.Border : palette.BorderSubtle;
-            dc.FillRect(new Rect(0, y + rowHeightF - 1f, viewportWidthF, 1f), separator);
-            if (viewRow.IsGroup)
-            {
-                dc.FillRect(new Rect(0, y, viewportWidthF, 1f), palette.BorderSubtle);
-            }
-
             if (isSelected)
             {
                 dc.FillRect(new Rect(0, y, 2.5f, rowHeightF), palette.Primary);
