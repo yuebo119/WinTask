@@ -44,6 +44,8 @@ public sealed class ProcessTable : Component
     private int _lastScrollRevision = -1;
     private readonly Ref<Element>[] _ghostRefs = new Ref<Element>[64];
     private readonly Ref<Element>[] _headTipRefs = new Ref<Element>[64];
+    private readonly Ref<Element>[] _headCellRefs = new Ref<Element>[64];
+    private List<ProcessColumnKey>? _dragPreviewColumns;
     private readonly Ref<Element> _insertRef = new();
     private readonly Ref<Element> _resizeGuideRef = new();
     private ProcessColumnKey? _headTipKey;
@@ -67,6 +69,7 @@ public sealed class ProcessTable : Component
         {
             _ghostRefs[i] = new Ref<Element>();
             _headTipRefs[i] = new Ref<Element>();
+            _headCellRefs[i] = new Ref<Element>();
         }
     }
 
@@ -104,6 +107,10 @@ public sealed class ProcessTable : Component
     public ProcessViewRow[] Rows { get; set; } = [];
 
     public IReadOnlyList<ProcessColumnKey> Columns { get; set; } = [];
+
+    /// <summary>Live preview order while dragging a header (not persisted until drop).</summary>
+    internal IReadOnlyList<ProcessColumnKey> ActiveColumns =>
+        _dragPreviewColumns is { Count: > 0 } preview ? preview : Columns;
 
     public Dictionary<ProcessColumnKey, double> Widths { get; set; } = [];
 
@@ -169,7 +176,7 @@ public sealed class ProcessTable : Component
             Root?.RequestAfterLayout(() => ScrollToRow(index));
         }
 
-        string tracks = BuildTracks(Columns, Widths, out double minWidth);
+        string tracks = BuildTracks(ActiveColumns, Widths, out double minWidth);
         string style = $"--wt-cols: {tracks}; --wt-minw: {minWidth.ToString("0", CultureInfo.InvariantCulture)}px; --wt-row-h: {RowHeight.ToString("0", CultureInfo.InvariantCulture)}px;";
         Node header = BuildHeader();
         Node body = Rows.Length == 0 ? BuildEmpty() : BuildBody(minWidth);
@@ -222,7 +229,7 @@ public sealed class ProcessTable : Component
         }
 
         table.Attributes["aria-rowcount"] = (Rows.Length + 1).ToString(CultureInfo.InvariantCulture);
-        table.Attributes["aria-colcount"] = Columns.Count.ToString(CultureInfo.InvariantCulture);
+        table.Attributes["aria-colcount"] = ActiveColumns.Count.ToString(CultureInfo.InvariantCulture);
         return table;
     }
 
@@ -569,9 +576,10 @@ public sealed class ProcessTable : Component
     private Node BuildHeader()
     {
         var cells = new NodeList();
-        for (int i = 0; i < Columns.Count; i++)
+        IReadOnlyList<ProcessColumnKey> columns = ActiveColumns;
+        for (int i = 0; i < columns.Count; i++)
         {
-            cells.Add(BuildHeaderCell(Columns[i]));
+            cells.Add(BuildHeaderCell(columns[i]));
         }
 
         return new Div
@@ -629,6 +637,7 @@ public sealed class ProcessTable : Component
         var headerCell = new Div
         {
             Class = cls,
+            Ref = _headCellRefs[(int)key],
             Role = Role.None,
             TabIndex = 0,
             OnClick = _ =>
@@ -996,26 +1005,27 @@ public sealed class ProcessTable : Component
             }
 
             _columnDragActive = true;
-            if (_ghostRefs[(int)key].Current is { } ghost)
+            _dragPreviewColumns = new List<ProcessColumnKey>(Columns);
+            if (_headCellRefs[(int)key].Current is { } headerCell)
             {
-                ghost.SetStyleOverride("display", "block");
-            }
-
-            if (_insertRef.Current is { } line)
-            {
-                line.SetStyleOverride("display", "block");
+                headerCell.SetStyleOverride("z-index", "6");
+                headerCell.SetStyleOverride("background", "var(--wt-card)");
+                headerCell.SetStyleOverride("box-shadow", "0 4px 12px rgba(0, 0, 0, 0.16)");
+                headerCell.SetStyleOverride("transition", "none");
+                headerCell.SetStyleOverride("cursor", "grabbing");
             }
         }
 
         e.PreventDefault();
         e.StopPropagation();
-        double rootLeft = _rootRef.Current?.GetBoundingClientRect().Left ?? 0;
-        if (_ghostRefs[(int)key].Current is { } ghostElement)
+        if (_headCellRefs[(int)key].Current is { } draggedCell)
         {
-            ghostElement.SetStyleOverride("left", (e.Position.X - rootLeft + 12).ToString("0.#", CultureInfo.InvariantCulture) + "px");
-            ghostElement.SetStyleOverride("top", "40px");
+            draggedCell.SetStyleOverride(
+                "transform",
+                string.Create(CultureInfo.InvariantCulture, $"translateX({delta:0.##}px)"));
         }
 
+        double rootLeft = _rootRef.Current?.GetBoundingClientRect().Left ?? 0;
         double scrollX = ScrollController.OffsetX;
         double nameWidth = CurrentNameWidth();
         double localX = e.Position.X - rootLeft + scrollX;
@@ -1052,16 +1062,80 @@ public sealed class ProcessTable : Component
         target = Math.Clamp(target, 1, Columns.Count - 1);
         _dragTargetIndex = target;
 
-        double lineCursor = nameWidth;
-        int lineGap = current < gap ? gap : Math.Max(1, gap);
-        for (int i = 1; i < Columns.Count && i < lineGap; i++)
+        if (_dragPreviewColumns is null || _dragPreviewColumns.Count != Columns.Count)
         {
-            lineCursor += ProcessTableLayout.ColumnWidth(Columns[i], Widths);
+            _dragPreviewColumns = new List<ProcessColumnKey>(Columns);
         }
 
-        if (_insertRef.Current is { } lineElement)
+        bool orderChanged = false;
+        if (_dragPreviewColumns.IndexOf(key) != target)
         {
-            lineElement.SetStyleOverride("left", (lineCursor - scrollX).ToString("0.#", CultureInfo.InvariantCulture) + "px");
+            _dragPreviewColumns.Remove(key);
+            _dragPreviewColumns.Insert(Math.Clamp(target, 0, _dragPreviewColumns.Count), key);
+            orderChanged = true;
+        }
+
+        if (orderChanged)
+        {
+            ApplyHeaderPreviewOffsets(key, nameWidth);
+            InvalidateSurface();
+        }
+    }
+
+    private void ApplyHeaderPreviewOffsets(ProcessColumnKey draggedKey, double nameWidth)
+    {
+        if (_dragPreviewColumns is null || _dragPreviewColumns.Count != Columns.Count)
+        {
+            return;
+        }
+
+        double originalCursor = nameWidth;
+        double previewCursor = nameWidth;
+        var original = new Dictionary<ProcessColumnKey, double>(Columns.Count);
+        var preview = new Dictionary<ProcessColumnKey, double>(_dragPreviewColumns.Count);
+        for (int i = 0; i < Columns.Count; i++)
+        {
+            ProcessColumnKey column = Columns[i];
+            if (column == ProcessColumnKey.Name)
+            {
+                continue;
+            }
+
+            original[column] = originalCursor;
+            originalCursor += ProcessTableLayout.ColumnWidth(column, Widths);
+        }
+
+        for (int i = 0; i < _dragPreviewColumns.Count; i++)
+        {
+            ProcessColumnKey column = _dragPreviewColumns[i];
+            if (column == ProcessColumnKey.Name)
+            {
+                continue;
+            }
+
+            preview[column] = previewCursor;
+            previewCursor += ProcessTableLayout.ColumnWidth(column, Widths);
+        }
+
+        for (int i = 0; i < Columns.Count; i++)
+        {
+            ProcessColumnKey column = Columns[i];
+            if (column == ProcessColumnKey.Name || column == draggedKey)
+            {
+                continue;
+            }
+
+            double offset = preview.TryGetValue(column, out double nextX) && original.TryGetValue(column, out double currentX)
+                ? nextX - currentX
+                : 0d;
+            if (_headCellRefs[(int)column].Current is { } cell)
+            {
+                cell.SetStyleOverride(
+                    "transform",
+                    Math.Abs(offset) < 0.5
+                        ? null
+                        : string.Create(CultureInfo.InvariantCulture, $"translateX({offset:0.##}px)"));
+            }
         }
     }
 
@@ -1108,7 +1182,25 @@ public sealed class ProcessTable : Component
             _ghostRefs[i].Current?.SetStyleOverride("display", "none");
         }
 
+        for (int i = 0; i < _headCellRefs.Length; i++)
+        {
+            if (_headCellRefs[i].Current is { } cell)
+            {
+                cell.SetStyleOverride("transform", null);
+                cell.SetStyleOverride("z-index", null);
+                cell.SetStyleOverride("background", null);
+                cell.SetStyleOverride("box-shadow", null);
+                cell.SetStyleOverride("transition", null);
+                cell.SetStyleOverride("cursor", null);
+            }
+        }
+
         _insertRef.Current?.SetStyleOverride("display", "none");
+        if (_dragPreviewColumns is not null)
+        {
+            _dragPreviewColumns = null;
+            InvalidateSurface();
+        }
     }
 
     private void OnHeaderKeyDown(ProcessColumnKey key, KeyEvent e)

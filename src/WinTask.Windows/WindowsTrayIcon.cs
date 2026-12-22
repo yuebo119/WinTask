@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Threading;
+using WinTask.Domain;
 using WinTask.Windows.Interop;
 
 namespace WinTask.Windows;
@@ -14,9 +15,6 @@ public sealed record TrayMenuEntry(string? Label, Action? Invoke = null)
 
     public bool IsSeparator => Label is null;
 }
-
-/// <summary>Content rendered by the native tray hover card.</summary>
-public sealed record TrayHoverCard(string Title, IReadOnlyList<string> Lines, string? Hint = null);
 
 /// <summary>
 /// Win32 tray icon host with live tooltip, native context menu and a custom hover card
@@ -75,13 +73,14 @@ public sealed unsafe class WindowsTrayIcon : IDisposable
     private bool _added;
     private bool _visible;
     private bool _disposed;
-    private string _toolTip = "WinTask";
+    private string _toolTip = string.Empty;
     private TrayMenuEntry[] _menu = [];
-    private TrayHoverCard? _hoverContent;
+    private TrayCard? _hoverContent;
     private bool _hoverVisible;
     private bool _hoverDark;
     private uint _hoverDpi = 96;
     private nint _titleFont;
+    private nint _valueFont;
     private nint _bodyFont;
     private nint _hintFont;
 
@@ -105,7 +104,7 @@ public sealed unsafe class WindowsTrayIcon : IDisposable
 
     public event Action? DoubleClicked;
 
-    public Func<TrayHoverCard?>? HoverContentProvider { get; set; }
+    public Func<TrayCard?>? HoverContentProvider { get; set; }
 
     public Func<bool>? ThemeDarkProvider { get; set; }
 
@@ -193,7 +192,7 @@ public sealed unsafe class WindowsTrayIcon : IDisposable
             return;
         }
 
-        TrayHoverCard? content = HoverContentProvider?.Invoke();
+        TrayCard? content = HoverContentProvider?.Invoke();
         if (content is null)
         {
             HideHover();
@@ -241,6 +240,7 @@ public sealed unsafe class WindowsTrayIcon : IDisposable
         }
 
         DeleteFont(ref _titleFont);
+        DeleteFont(ref _valueFont);
         DeleteFont(ref _bodyFont);
         DeleteFont(ref _hintFont);
     }
@@ -251,7 +251,7 @@ public sealed unsafe class WindowsTrayIcon : IDisposable
 
     internal const uint CallbackMessageForTest = CallbackMessage;
 
-    internal void ShowHoverForTest(TrayHoverCard content) => ShowHover(content);
+    internal void ShowHoverForTest(TrayCard content) => ShowHover(content);
 
     internal void HideHoverForTest() => HideHover();
 
@@ -455,7 +455,7 @@ public sealed unsafe class WindowsTrayIcon : IDisposable
                 }
             }
 
-            TrayHoverCard? content = HoverContentProvider();
+            TrayCard? content = HoverContentProvider();
             if (content is not null)
             {
                 ShowHover(content);
@@ -483,7 +483,7 @@ public sealed unsafe class WindowsTrayIcon : IDisposable
         }
     }
 
-    private void ShowHover(TrayHoverCard content)
+    private void ShowHover(TrayCard content)
     {
         _hoverContent = content;
         _hoverDark = ThemeDarkProvider?.Invoke() ?? false;
@@ -563,29 +563,46 @@ public sealed unsafe class WindowsTrayIcon : IDisposable
         }
 
         double scale = _hoverDpi / 96d;
-        _titleFont = TrayNative.CreateFontW(-(int)Math.Round(14 * scale), 0, 0, 0, 600, 0, 0, 0, 1, 0, 0, 5, 0, "Segoe UI");
-        _bodyFont = TrayNative.CreateFontW(-(int)Math.Round(12.5 * scale), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, "Segoe UI");
+        _titleFont = TrayNative.CreateFontW(-(int)Math.Round(14 * scale), 0, 0, 0, 650, 0, 0, 0, 1, 0, 0, 5, 0, "Segoe UI");
+        _valueFont = TrayNative.CreateFontW(-(int)Math.Round(16 * scale), 0, 0, 0, 700, 0, 0, 0, 1, 0, 0, 5, 0, "Segoe UI");
+        _bodyFont = TrayNative.CreateFontW(-(int)Math.Round(12 * scale), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, "Segoe UI");
         _hintFont = TrayNative.CreateFontW(-(int)Math.Round(11 * scale), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, "Segoe UI");
     }
 
-    private void MeasureHover(TrayHoverCard content, out int width, out int height)
+    private void MeasureHover(TrayCard content, out int width, out int height)
     {
         double scale = _hoverDpi / 96d;
-        int padding = (int)Math.Round(12 * scale);
-        int titleHeight = (int)Math.Round(20 * scale);
-        int lineHeight = (int)Math.Round(17 * scale);
-        int hintHeight = content.Hint is { Length: > 0 } ? (int)Math.Round(16 * scale) : 0;
-        int maxText = (int)Math.Round(150 * scale);
+        int padding = (int)Math.Round(14 * scale);
+        int headerHeight = (int)Math.Round(32 * scale);
+        int hintHeight = content.Hint is { Length: > 0 } ? (int)Math.Round(26 * scale) : 0;
+        int metricsHeight = 0;
+        for (int i = 0; i < content.Metrics.Count; i++)
+        {
+            metricsHeight += MetricRowHeight(content.Metrics[i], scale);
+        }
 
+        int maxText = (int)Math.Round(236 * scale);
         nint dc = TrayNative.GetDC(_window);
         if (dc != 0)
         {
             nint previous = TrayNative.SelectObject(dc, _titleFont);
             maxText = Math.Max(maxText, MeasureText(dc, content.Title));
-            TrayNative.SelectObject(dc, _bodyFont);
-            for (int i = 0; i < content.Lines.Count; i++)
+            if (content.StatusText is { Length: > 0 } statusText)
             {
-                maxText = Math.Max(maxText, MeasureText(dc, content.Lines[i]));
+                maxText = Math.Max(maxText, (int)Math.Round(78 * scale) + MeasureText(dc, statusText));
+            }
+
+            for (int i = 0; i < content.Metrics.Count; i++)
+            {
+                TrayMetric metric = content.Metrics[i];
+                TrayNative.SelectObject(dc, _valueFont);
+                int valueWidth = MeasureText(dc, metric.Value);
+                TrayNative.SelectObject(dc, _bodyFont);
+                int labelWidth = MeasureText(dc, metric.Label);
+                TrayNative.SelectObject(dc, _hintFont);
+                int detailWidth = metric.Detail is { Length: > 0 } detail ? MeasureText(dc, detail) : 0;
+                int rowText = Math.Max(labelWidth + valueWidth + (int)Math.Round(18 * scale), detailWidth);
+                maxText = Math.Max(maxText, rowText);
             }
 
             if (content.Hint is { Length: > 0 } hint)
@@ -598,15 +615,18 @@ public sealed unsafe class WindowsTrayIcon : IDisposable
             TrayNative.ReleaseDC(_window, dc);
         }
 
-        int maxWidth = (int)Math.Round(380 * scale);
-        width = Math.Clamp(maxText + (padding * 2), (int)Math.Round(196 * scale), maxWidth);
-        height = (padding * 2) + titleHeight + (content.Lines.Count * lineHeight) + hintHeight;
+        int maxWidth = (int)Math.Round(360 * scale);
+        width = Math.Clamp(maxText + (padding * 2), (int)Math.Round(260 * scale), maxWidth);
+        height = (padding * 2) + headerHeight + metricsHeight + hintHeight + (int)Math.Round(4 * scale);
         if (_hoverWindow != 0)
         {
-            nint region = TrayNative.CreateRoundRectRgn(0, 0, width + 1, height + 1, (int)Math.Round(10 * scale), (int)Math.Round(10 * scale));
+            nint region = TrayNative.CreateRoundRectRgn(0, 0, width + 1, height + 1, (int)Math.Round(12 * scale), (int)Math.Round(12 * scale));
             TrayNative.SetWindowRgn(_hoverWindow, region, 1);
         }
     }
+
+    private static int MetricRowHeight(TrayMetric metric, double scale) =>
+        (int)Math.Round((metric.Ratio.HasValue ? 48 : 38) * scale);
 
     private void PositionHover(int width, int height)
     {
@@ -674,11 +694,13 @@ public sealed unsafe class WindowsTrayIcon : IDisposable
         nint bitmap = TrayNative.CreateCompatibleBitmap(dc, width, height);
         nint previousBitmap = TrayNative.SelectObject(memoryDc, bitmap);
 
-        uint background = _hoverDark ? Rgb(31, 31, 35) : Rgb(250, 250, 252);
+        uint background = _hoverDark ? Rgb(31, 31, 36) : Rgb(250, 250, 252);
         uint border = _hoverDark ? Rgb(63, 63, 70) : Rgb(228, 228, 231);
+        uint divider = _hoverDark ? Rgb(50, 50, 57) : Rgb(238, 238, 241);
         uint titleColor = _hoverDark ? Rgb(244, 244, 245) : Rgb(24, 24, 27);
         uint bodyColor = _hoverDark ? Rgb(212, 212, 216) : Rgb(63, 63, 70);
-        uint hintColor = _hoverDark ? Rgb(161, 161, 170) : Rgb(113, 113, 122);
+        uint mutedColor = _hoverDark ? Rgb(161, 161, 170) : Rgb(113, 113, 122);
+        uint trackColor = _hoverDark ? Rgb(52, 52, 60) : Rgb(232, 232, 236);
 
         var full = new TrayRect { Left = 0, Top = 0, Right = width, Bottom = height };
         nint backgroundBrush = TrayNative.CreateSolidBrush(background);
@@ -699,40 +721,154 @@ public sealed unsafe class WindowsTrayIcon : IDisposable
 
         TrayNative.SetBkMode(memoryDc, Transparent);
         double scale = _hoverDpi / 96d;
-        int padding = (int)Math.Round(12 * scale);
-        int titleHeight = (int)Math.Round(20 * scale);
-        int lineHeight = (int)Math.Round(17 * scale);
+        int padding = (int)Math.Round(14 * scale);
+        int headerHeight = (int)Math.Round(32 * scale);
         int y = padding;
 
-        nint previousFont = TrayNative.SelectObject(memoryDc, _titleFont);
+        int tile = (int)Math.Round(22 * scale);
+        DrawRoundedRect(memoryDc, padding, y + (int)Math.Round(1 * scale), tile, tile, ParseColor("#3b82f6", Rgb(59, 130, 246)));
+        TrayNative.SelectObject(memoryDc, _titleFont);
+        TrayNative.SetTextColor(memoryDc, Rgb(255, 255, 255));
+        var tileText = new TrayRect { Left = padding, Top = y + (int)Math.Round(2 * scale), Right = padding + tile, Bottom = y + tile + (int)Math.Round(2 * scale) };
+        TrayNative.DrawTextW(memoryDc, "W", 1, &tileText, 0x00000001 | 0x00000004 | 0x00000020);
         TrayNative.SetTextColor(memoryDc, titleColor);
-        var textRect = new TrayRect { Left = padding, Top = y, Right = width - padding, Bottom = y + titleHeight };
-        TrayNative.DrawTextW(memoryDc, content.Title, content.Title.Length, &textRect, DrawLeft | DrawTop | DrawSingleLine | DrawNoPrefix);
-        y += titleHeight;
+        var titleRect = new TrayRect { Left = padding + tile + (int)Math.Round(9 * scale), Top = y, Right = width - padding, Bottom = y + headerHeight };
+        TrayNative.DrawTextW(memoryDc, content.Title, content.Title.Length, &titleRect, DrawLeft | 0x00000004 | DrawSingleLine | DrawNoPrefix);
 
-        TrayNative.SelectObject(memoryDc, _bodyFont);
-        TrayNative.SetTextColor(memoryDc, bodyColor);
-        for (int i = 0; i < content.Lines.Count; i++)
+        if (content.StatusText is { Length: > 0 } statusText)
         {
-            textRect = new TrayRect { Left = padding, Top = y, Right = width - padding, Bottom = y + lineHeight };
-            TrayNative.DrawTextW(memoryDc, content.Lines[i], content.Lines[i].Length, &textRect, DrawLeft | DrawTop | DrawSingleLine | DrawNoPrefix);
-            y += lineHeight;
+            uint statusColor = content.Status switch
+            {
+                TrayCardStatus.Paused => Rgb(245, 158, 11),
+                TrayCardStatus.Stale => Rgb(239, 68, 68),
+                _ => Rgb(34, 197, 94),
+            };
+            int dotSize = (int)Math.Round(7 * scale);
+            int statusTextWidth = 0;
+            TrayNative.SelectObject(memoryDc, _hintFont);
+            if (TrayNative.GetTextExtentPoint32W(memoryDc, statusText, statusText.Length, out TraySize statusSize) != 0)
+            {
+                statusTextWidth = statusSize.Width;
+            }
+
+            int statusTotal = dotSize + (int)Math.Round(5 * scale) + statusTextWidth;
+            int statusLeft = Math.Max(padding + tile + (int)Math.Round(9 * scale) + 40, width - padding - statusTotal);
+            DrawRoundedRect(memoryDc, statusLeft, y + (int)Math.Round((headerHeight - dotSize) / 2d), dotSize, dotSize, statusColor);
+            TrayNative.SetTextColor(memoryDc, statusColor);
+            var statusRect = new TrayRect { Left = statusLeft + dotSize + (int)Math.Round(5 * scale), Top = y, Right = width - padding, Bottom = y + headerHeight };
+            TrayNative.DrawTextW(memoryDc, statusText, statusText.Length, &statusRect, DrawLeft | 0x00000004 | DrawSingleLine | DrawNoPrefix);
+        }
+
+        y += headerHeight;
+
+        nint dividerBrush = TrayNative.CreateSolidBrush(divider);
+        var dividerRect = new TrayRect { Left = padding, Top = y, Right = width - padding, Bottom = y + 1 };
+        TrayNative.FillRect(memoryDc, &dividerRect, dividerBrush);
+        TrayNative.DeleteObject(dividerBrush);
+        y += (int)Math.Round(8 * scale);
+
+        for (int i = 0; i < content.Metrics.Count; i++)
+        {
+            TrayMetric metric = content.Metrics[i];
+            int rowHeight = MetricRowHeight(metric, scale);
+            uint accent = ParseColor(metric.AccentColor, _hoverDark ? Rgb(106, 166, 255) : Rgb(59, 130, 246));
+
+            TrayNative.SelectObject(memoryDc, _bodyFont);
+            TrayNative.SetTextColor(memoryDc, bodyColor);
+            var labelRect = new TrayRect { Left = padding, Top = y, Right = width - padding, Bottom = y + (int)Math.Round(22 * scale) };
+            TrayNative.DrawTextW(memoryDc, metric.Label, metric.Label.Length, &labelRect, DrawLeft | DrawTop | DrawSingleLine | DrawNoPrefix);
+
+            TrayNative.SelectObject(memoryDc, _valueFont);
+            TrayNative.SetTextColor(memoryDc, titleColor);
+            var valueRect = new TrayRect { Left = padding, Top = y - (int)Math.Round(1 * scale), Right = width - padding, Bottom = y + (int)Math.Round(24 * scale) };
+            TrayNative.DrawTextW(memoryDc, metric.Value, metric.Value.Length, &valueRect, 0x00000002 | DrawTop | DrawSingleLine | DrawNoPrefix);
+            y += (int)Math.Round(22 * scale);
+
+            if (metric.Detail is { Length: > 0 } detail)
+            {
+                TrayNative.SelectObject(memoryDc, _hintFont);
+                TrayNative.SetTextColor(memoryDc, mutedColor);
+                var detailRect = new TrayRect { Left = padding, Top = y, Right = width - padding, Bottom = y + (int)Math.Round(16 * scale) };
+                TrayNative.DrawTextW(memoryDc, detail, detail.Length, &detailRect, DrawLeft | DrawTop | DrawSingleLine | DrawNoPrefix);
+            }
+
+            if (metric.Ratio is { } ratio)
+            {
+                int barTop = y + (int)Math.Round(18 * scale);
+                int barHeight = (int)Math.Round(4 * scale);
+                int trackWidth = width - (padding * 2);
+                DrawRoundedRect(memoryDc, padding, barTop, trackWidth, barHeight, trackColor);
+                double clamped = Math.Clamp(ratio, 0d, 1d);
+                if (clamped > 0)
+                {
+                    int fillWidth = Math.Max(barHeight, (int)Math.Round(trackWidth * clamped));
+                    DrawRoundedRect(memoryDc, padding, barTop, fillWidth, barHeight, accent);
+                }
+            }
+
+            int consumed = (int)Math.Round(22 * scale);
+            int remaining = rowHeight - consumed;
+            if (remaining > 0)
+            {
+                y += remaining;
+            }
         }
 
         if (content.Hint is { Length: > 0 } hint)
         {
+            nint hintDivider = TrayNative.CreateSolidBrush(divider);
+            var hintLine = new TrayRect { Left = padding, Top = y, Right = width - padding, Bottom = y + 1 };
+            TrayNative.FillRect(memoryDc, &hintLine, hintDivider);
+            TrayNative.DeleteObject(hintDivider);
+            y += (int)Math.Round(7 * scale);
             TrayNative.SelectObject(memoryDc, _hintFont);
-            TrayNative.SetTextColor(memoryDc, hintColor);
-            textRect = new TrayRect { Left = padding, Top = y, Right = width - padding, Bottom = y + (int)Math.Round(16 * scale) };
-            TrayNative.DrawTextW(memoryDc, hint, hint.Length, &textRect, DrawLeft | DrawTop | DrawSingleLine | DrawNoPrefix);
+            TrayNative.SetTextColor(memoryDc, mutedColor);
+            var hintRect = new TrayRect { Left = padding, Top = y, Right = width - padding, Bottom = height - padding };
+            TrayNative.DrawTextW(memoryDc, hint, hint.Length, &hintRect, DrawLeft | DrawTop | DrawSingleLine | DrawNoPrefix);
         }
 
-        TrayNative.SelectObject(memoryDc, previousFont);
         TrayNative.BitBlt(dc, 0, 0, width, height, memoryDc, 0, 0, BitBltSourceCopy);
         TrayNative.SelectObject(memoryDc, previousBitmap);
         TrayNative.DeleteObject(bitmap);
         TrayNative.DeleteDC(memoryDc);
         TrayNative.EndPaint(_hoverWindow, &paint);
+    }
+
+    private static void DrawRoundedRect(nint dc, int x, int y, int width, int height, uint color)
+    {
+        if (width <= 0 || height <= 0)
+        {
+            return;
+        }
+
+        nint brush = TrayNative.CreateSolidBrush(color);
+        int radius = Math.Min(width, height);
+        nint region = TrayNative.CreateRoundRectRgn(x, y, x + width + 1, y + height + 1, radius, radius);
+        if (region != 0)
+        {
+            TrayNative.FillRgn(dc, region, brush);
+            TrayNative.DeleteObject(region);
+        }
+
+        TrayNative.DeleteObject(brush);
+    }
+
+    private static uint ParseColor(string? hex, uint fallback)
+    {
+        if (string.IsNullOrEmpty(hex) || hex.Length != 7 || hex[0] != '#')
+        {
+            return fallback;
+        }
+
+        if (uint.TryParse(hex.AsSpan(1), System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out uint rgb))
+        {
+            byte red = (byte)((rgb >> 16) & 0xFF);
+            byte green = (byte)((rgb >> 8) & 0xFF);
+            byte blue = (byte)(rgb & 0xFF);
+            return Rgb(red, green, blue);
+        }
+
+        return fallback;
     }
 
     private void ShowMenu()
@@ -807,16 +943,21 @@ public sealed unsafe class WindowsTrayIcon : IDisposable
 
     private TrayNotifyIconData CreateIconData()
     {
+        uint flags = NotifyMessage | NotifyIcon | (string.IsNullOrEmpty(_toolTip) ? 0u : NotifyTip);
         var data = new TrayNotifyIconData
         {
             Size = (uint)Marshal.SizeOf<TrayNotifyIconData>(),
             Window = _window,
             Id = 1,
-            Flags = NotifyMessage | NotifyIcon | NotifyTip,
+            Flags = flags,
             CallbackMessage = CallbackMessage,
             Icon = _icon,
         };
-        CopyFixed(_toolTip, data.Tip, 128);
+        if ((flags & NotifyTip) != 0)
+        {
+            CopyFixed(_toolTip, data.Tip, 128);
+        }
+
         return data;
     }
 

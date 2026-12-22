@@ -708,15 +708,6 @@ public sealed class WinTaskApp : Application
         AppSettings settings = bootstrap.Settings;
         using SnapshotLease? lease = bootstrap.Runtime.Snapshots.AcquireLatest();
         ProcessSnapshot? snapshot = lease?.Snapshot;
-        string tooltip = (!settings.Components.TrayShowCpu && !settings.Components.TrayHoverCard) || snapshot is null
-            ? "WinTask"
-            : TrayStatusText.Build(
-                settings.Components.TrayShowCpu,
-                settings.Components.TrayHoverCard,
-                snapshot.System,
-                snapshot.Count,
-                settings.Language.Preference);
-
         bool dark = settings.Appearance.Theme == AppTheme.Dark;
         double? cpu = settings.Components.TrayShowCpu && snapshot is not null && snapshot.System.Cpu.TotalPercent.HasValue
             ? Math.Clamp(snapshot.System.Cpu.TotalPercent.Value, 0d, 100d)
@@ -777,7 +768,6 @@ public sealed class WinTaskApp : Application
                     }
                 }
 
-                tray.ToolTip = tooltip;
                 tray.RefreshHover();
             }
             catch (Exception)
@@ -824,7 +814,7 @@ public sealed class WinTaskApp : Application
         ];
     }
 
-    private static TrayHoverCard? BuildTrayHoverCard(DesktopBootstrap bootstrap)
+    private static TrayCard? BuildTrayHoverCard(DesktopBootstrap bootstrap)
     {
         AppSettings settings = bootstrap.Settings;
         if (!settings.Components.TrayHoverCard)
@@ -839,13 +829,12 @@ public sealed class WinTaskApp : Application
             return null;
         }
 
-        string[] lines = TrayStatusText.BuildCardLines(
-            settings.Components.TrayShowCpu,
-            true,
-            snapshot.System,
-            snapshot.Count,
-            settings.Language.Preference);
-        return new TrayHoverCard("WinTask", lines);
+        TrayCardStatus status = bootstrap.Runtime.Sampler.IsPaused
+            ? TrayCardStatus.Paused
+            : DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - snapshot.TimestampUnixMs > 5000
+                ? TrayCardStatus.Stale
+                : TrayCardStatus.Live;
+        return TrayStatusText.BuildCard(snapshot.System, snapshot.Count, settings.Language.Preference, status);
     }
 
     private static void ApplyTrayBitmap(WindowsTrayIcon tray, Bitmap bitmap)

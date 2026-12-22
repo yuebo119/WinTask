@@ -396,6 +396,10 @@ public static class ShellStyles
             position: relative; display: flex; align-items: center; height: 100%;
             padding: 0 8px; overflow: hidden; white-space: nowrap; cursor: pointer; user-select: none;
         }
+        .wt-pt-head-cell:not(.name) {
+            transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), background-color 120ms ease, box-shadow 160ms ease;
+            will-change: transform;
+        }
         .wt-pt-head-cell:hover { background: var(--wt-head-hover); }
         .wt-pt-head-cell:not(.num) { padding: 0 10px; }
         .wt-pt-head-cell.num { justify-content: flex-end; }

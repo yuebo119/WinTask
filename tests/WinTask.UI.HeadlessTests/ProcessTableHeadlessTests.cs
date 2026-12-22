@@ -1526,57 +1526,63 @@ public sealed class ProcessTableHeadlessTests
     }
 
     [Test]
-    public async Task TrayStatusText_formats_cpu_memory_and_process_summary()
+    public async Task TrayStatusText_builds_unified_hover_card()
     {
         var system = new SystemMetrics
         {
-            Cpu = new CpuSystemMetrics { TotalPercent = MetricValue<double>.Valid(12.5) },
+            Cpu = new CpuSystemMetrics
+            {
+                TotalPercent = MetricValue<double>.Valid(12.5),
+                KernelPercent = MetricValue<double>.Valid(4.5),
+                UserPercent = MetricValue<double>.Valid(8.0),
+                ThreadCount = 1234,
+                HandleCount = 56789,
+            },
             Memory = new MemorySystemMetrics
             {
-                TotalBytes = MetricValue<long>.Valid(100),
-                AvailableBytes = MetricValue<long>.Valid(50),
+                TotalBytes = MetricValue<long>.Valid(31_302_240_256),
+                AvailableBytes = MetricValue<long>.Valid(19_515_228_160),
+                UsedBytes = MetricValue<long>.Valid(11_787_012_096),
             },
         };
 
-        await Assert.That(TrayStatusText.Build(true, true, system, 324)).IsEqualTo("WinTask · CPU 12.5% · 内存 50.0% · 进程 324");
-        await Assert.That(TrayStatusText.Build(true, false, system, 324)).IsEqualTo("WinTask · CPU 12.5%");
-        await Assert.That(TrayStatusText.Build(false, true, system, 7)).IsEqualTo("WinTask · 内存 50.0% · 进程 7");
-        await Assert.That(TrayStatusText.Build(false, false, system, 324)).IsEqualTo("WinTask");
-        await Assert.That(TrayStatusText.Build(true, false, SystemMetrics.Unavailable, 0)).IsEqualTo("WinTask · CPU —");
-        await Assert.That(TrayStatusText.Build(true, true, system, 324, LanguagePreference.English)).IsEqualTo("WinTask · CPU 12.5% · Memory 50.0% · Processes 324");
-    }
+        TrayCard card = TrayStatusText.BuildCard(system, 324);
+        await Assert.That(card.Title).IsEqualTo("WinTask");
+        await Assert.That(card.Status).IsEqualTo(TrayCardStatus.Live);
+        await Assert.That(card.StatusText).IsEqualTo("实时");
+        await Assert.That(card.Metrics.Count).IsEqualTo(3);
+        await Assert.That(card.Metrics[0].Label).IsEqualTo("CPU");
+        await Assert.That(card.Metrics[0].Value).IsEqualTo("12.5%");
+        await Assert.That(card.Metrics[0].Detail).Contains("内核 4.5%").And.Contains("用户 8.0%");
+        await Assert.That(card.Metrics[0].Ratio!.Value).IsCloseTo(0.125, 0.0001);
+        await Assert.That(card.Metrics[1].Label).IsEqualTo("内存");
+        await Assert.That(card.Metrics[1].Value).IsEqualTo("37.7%");
+        await Assert.That(card.Metrics[1].Detail).Contains("已用");
+        await Assert.That(card.Metrics[1].Ratio).IsNotNull();
+        await Assert.That(card.Metrics[2].Label).IsEqualTo("进程");
+        await Assert.That(card.Metrics[2].Value).IsEqualTo("324");
+        await Assert.That(card.Metrics[2].Detail).Contains("线程 1234").And.Contains("句柄 56789");
+        await Assert.That(card.Metrics[2].Ratio).IsNull();
+        await Assert.That(card.Hint).Contains("单击打开 WinTask");
 
-    [Test]
-    public async Task TrayStatusText_builds_hover_card_lines()
-    {
-        var system = new SystemMetrics
-        {
-            Cpu = new CpuSystemMetrics { TotalPercent = MetricValue<double>.Valid(12.5) },
-            Memory = new MemorySystemMetrics
-            {
-                TotalBytes = MetricValue<long>.Valid(100),
-                AvailableBytes = MetricValue<long>.Valid(50),
-            },
-        };
+        TrayCard paused = TrayStatusText.BuildCard(system, 324, LanguagePreference.SimplifiedChinese, TrayCardStatus.Paused);
+        await Assert.That(paused.StatusText).IsEqualTo("已暂停");
+        TrayCard stale = TrayStatusText.BuildCard(system, 324, LanguagePreference.SimplifiedChinese, TrayCardStatus.Stale);
+        await Assert.That(stale.StatusText).IsEqualTo("数据过期");
 
-        string[] chinese = TrayStatusText.BuildCardLines(true, true, system, 324);
-        await Assert.That(chinese.Length).IsEqualTo(2);
-        await Assert.That(chinese[0]).IsEqualTo("CPU 12.5%");
-        await Assert.That(chinese[1]).IsEqualTo("内存 50.0% · 进程 324");
+        TrayCard english = TrayStatusText.BuildCard(system, 324, LanguagePreference.English);
+        await Assert.That(english.StatusText).IsEqualTo("Live");
+        await Assert.That(english.Metrics[0].Detail).Contains("Kernel 4.5%").And.Contains("User 8.0%");
+        await Assert.That(english.Metrics[1].Label).IsEqualTo("Memory");
+        await Assert.That(english.Metrics[2].Label).IsEqualTo("Processes");
+        await Assert.That(english.Hint).Contains("Click to open WinTask");
 
-        string[] english = TrayStatusText.BuildCardLines(true, true, system, 324, LanguagePreference.English);
-        await Assert.That(english.Length).IsEqualTo(2);
-        await Assert.That(english[1]).IsEqualTo("Memory 50.0% · Processes 324");
-
-        string[] cpuOnly = TrayStatusText.BuildCardLines(true, false, system, 324);
-        await Assert.That(cpuOnly.Length).IsEqualTo(1);
-        string[] summaryOnly = TrayStatusText.BuildCardLines(false, true, system, 7);
-        await Assert.That(summaryOnly.Length).IsEqualTo(1);
-        await Assert.That(summaryOnly[0]).IsEqualTo("内存 50.0% · 进程 7");
-
-        string[] unavailable = TrayStatusText.BuildCardLines(true, false, SystemMetrics.Unavailable, 0);
-        await Assert.That(unavailable[0]).IsEqualTo("CPU —");
-        await Assert.That(TrayStatusText.BuildCardLines(false, false, system, 324).Length).IsEqualTo(0);
+        TrayCard unavailable = TrayStatusText.BuildCard(SystemMetrics.Unavailable, 0);
+        await Assert.That(unavailable.Metrics[0].Value).IsEqualTo("—");
+        await Assert.That(unavailable.Metrics[0].Ratio).IsNull();
+        await Assert.That(unavailable.Metrics[1].Value).IsEqualTo("—");
+        await Assert.That(unavailable.Metrics[2].Value).IsEqualTo("0");
+        await Assert.That(unavailable.Metrics[2].Detail).IsEqualTo("—");
     }
 
     [Test]
@@ -2327,6 +2333,83 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(labels).Contains("PID").WithComparison(StringComparison.Ordinal);
         await Assert.That(labels).Contains("线程数").WithComparison(StringComparison.Ordinal);
         await Assert.That(labels).Contains("%").WithComparison(StringComparison.Ordinal);
+    }
+
+    [Test]
+    public async Task ProcessTable_header_drag_previews_column_and_content_order_live()
+    {
+        AppRuntime runtime = CreateRuntime();
+        await runtime.Sampler.SampleOnceAsync();
+        await runtime.Sampler.SampleOnceAsync();
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames(20);
+        AppModel model = page.Model!;
+        ProcessColumnKey[] originalOrder = [.. model.Ui.Peek().ColumnOrder];
+
+        Element cpuHeader = host.FindAll(e => HasClass(e, "wt-pt-head-cell")).First(e => e.TextContent.StartsWith("CPU", StringComparison.Ordinal));
+        Element memoryHeader = host.FindAll(e => HasClass(e, "wt-pt-head-cell")).First(e => e.TextContent.StartsWith("内存", StringComparison.Ordinal));
+        Rect cpuRect = cpuHeader.GetBoundingClientRect();
+        Rect memoryRect = memoryHeader.GetBoundingClientRect();
+        byte[] before = RenderFrame(host);
+
+        double startX = cpuRect.Left + cpuRect.Width / 2;
+        double startY = cpuRect.Top + cpuRect.Height / 2;
+        double endX = memoryRect.Right + 12;
+        SendPointer(host, RawPointerEventType.Down, startX, startY, PointerButtons.Left, PointerButtons.Left);
+        host.RunFrames(4);
+        SendPointer(host, RawPointerEventType.Move, startX + 8, startY, PointerButtons.None, PointerButtons.Left);
+        host.RunFrames(4);
+        SendPointer(host, RawPointerEventType.Move, endX, startY, PointerButtons.None, PointerButtons.Left);
+        host.RunFrames(30);
+
+        Rect movedCpu = host.FindAll(e => HasClass(e, "wt-pt-head-cell")).First(e => e.TextContent.StartsWith("CPU", StringComparison.Ordinal)).GetBoundingClientRect();
+        Rect movedMemory = host.FindAll(e => HasClass(e, "wt-pt-head-cell")).First(e => e.TextContent.StartsWith("内存", StringComparison.Ordinal)).GetBoundingClientRect();
+        await Assert.That(movedCpu.Left).IsGreaterThan(cpuRect.Left + 20f).Because("dragged header follows the pointer");
+        await Assert.That(movedMemory.Left).IsLessThan(memoryRect.Left - 20f).Because("sibling headers shift to preview slots");
+        byte[] during = RenderFrame(host);
+        await Assert.That(CountPixelDiffs(before, during)).IsGreaterThan(100).Because("row content columns reorder live while dragging");
+        await Assert.That(model.Ui.Peek().ColumnOrder.SequenceEqual(originalOrder)).IsTrue().Because("column order is only committed on drop");
+
+        SendPointer(host, RawPointerEventType.Up, endX, startY, PointerButtons.Left, PointerButtons.None);
+        host.RunFrames(20);
+        await Assert.That(model.Ui.Peek().ColumnOrder.IndexOf(ProcessColumnKey.Cpu)).IsGreaterThan(model.Ui.Peek().ColumnOrder.IndexOf(ProcessColumnKey.Memory));
+    }
+
+    [Test]
+    public async Task ProcessTable_header_drag_cancel_restores_order_and_visuals()
+    {
+        AppRuntime runtime = CreateRuntime();
+        await runtime.Sampler.SampleOnceAsync();
+        await runtime.Sampler.SampleOnceAsync();
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames(20);
+        AppModel model = page.Model!;
+        ProcessColumnKey[] originalOrder = [.. model.Ui.Peek().ColumnOrder];
+
+        Element cpuHeader = host.FindAll(e => HasClass(e, "wt-pt-head-cell")).First(e => e.TextContent.StartsWith("CPU", StringComparison.Ordinal));
+        Element memoryHeader = host.FindAll(e => HasClass(e, "wt-pt-head-cell")).First(e => e.TextContent.StartsWith("内存", StringComparison.Ordinal));
+        Rect cpuRect = cpuHeader.GetBoundingClientRect();
+        Rect memoryRect = memoryHeader.GetBoundingClientRect();
+        double startX = cpuRect.Left + cpuRect.Width / 2;
+        double startY = cpuRect.Top + cpuRect.Height / 2;
+        SendPointer(host, RawPointerEventType.Down, startX, startY, PointerButtons.Left, PointerButtons.Left);
+        host.RunFrames(4);
+        SendPointer(host, RawPointerEventType.Move, startX + 8, startY, PointerButtons.None, PointerButtons.Left);
+        host.RunFrames(4);
+        SendPointer(host, RawPointerEventType.Move, memoryRect.Right + 12, startY, PointerButtons.None, PointerButtons.Left);
+        host.RunFrames(10);
+        PressKey(host, PhysicalKey.Escape, "Escape", string.Empty);
+        host.RunFrames(20);
+        SendPointer(host, RawPointerEventType.Up, memoryRect.Right + 12, startY, PointerButtons.Left, PointerButtons.None);
+        host.RunFrames(10);
+
+        await Assert.That(model.Ui.Peek().ColumnOrder.SequenceEqual(originalOrder)).IsTrue();
+        Rect restored = host.FindAll(e => HasClass(e, "wt-pt-head-cell")).First(e => e.TextContent.StartsWith("CPU", StringComparison.Ordinal)).GetBoundingClientRect();
+        await Assert.That((double)restored.Left).IsCloseTo(cpuRect.Left, 1.5);
     }
 
     [Test]

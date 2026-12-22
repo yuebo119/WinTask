@@ -375,8 +375,8 @@ Windows 进程 || Windows processes
 托盘、阈值与 0.2.0+ 监控预览；不安装常驻服务或驱动。 || Tray, thresholds and 0.2.0+ monitor previews; no resident services or drivers.
 托盘右键菜单 || Tray context menu
 托盘图标 || Tray icon
-托盘实时 CPU（提示与图标状态） || Tray live CPU (tooltip and icon state)
-托盘提示显示摘要 || Show summary in tray tooltip
+托盘图标显示实时 CPU 状态 || Live CPU state on the tray icon
+托盘悬停状态卡片 || Tray hover status card
 执行 || Execute
 折叠 || Collapse
 折叠分组 || Collapse group
@@ -1148,3 +1148,8 @@ CPU 集 {a} || CPU set {0}
 选择保存位置并确认后创建用户态转储；不自动重试 || Create a user-mode dump after confirming the save location; no automatic retry
 规则 || Rules
 暂无登录后 0–120 秒历史样本，显示 —（不伪造等级） || No history samples for 0–120 s after login; showing — (no fabricated level)
+托盘图标保持 W-Pulse 标识，活性点颜色随 CPU 负载变化（每秒刷新）；悬停卡片始终显示 CPU/内存/进程 || Tray icon keeps the W-Pulse mark with activity dot color reflecting CPU load (refreshed every second); the hover card always shows CPU/memory/processes
+悬停托盘图标时只显示一张统一状态卡片（CPU/内存/进程与进度条、实时/暂停状态）；不再叠加系统原生提示 || Shows a single unified status card on tray hover (CPU/memory/processes with progress bars and live/paused state); no native tooltip is stacked on top
+数据过期 || Stale
+已用 || Used
+单击打开 WinTask · 右键菜单 || Click to open WinTask · Right-click for menu

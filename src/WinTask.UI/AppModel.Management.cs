@@ -1271,7 +1271,8 @@ public sealed partial class AppModel
         _ = SaveSettingsAsync();
     }
 
-    public void MoveColumnTo(ProcessColumnKey key, int targetIndex)
+    /// <summary>Moves a visible column to a visible index (header drag); hidden columns keep their full-order slots.</summary>
+    public void MoveColumnTo(ProcessColumnKey key, int targetVisibleIndex)
     {
         if (key == ProcessColumnKey.Name)
         {
@@ -1280,20 +1281,38 @@ public sealed partial class AppModel
 
         UiState ui = Ui.Peek();
         List<ProcessColumnKey> order = ProcessColumnLayout.NormalizeOrder(ui.ColumnOrder);
-        int current = order.IndexOf(key);
-        if (current < 0)
+        var visible = new List<ProcessColumnKey>(order.Count);
+        for (int i = 0; i < order.Count; i++)
+        {
+            if (!ui.HiddenColumns.Contains(order[i]))
+            {
+                visible.Add(order[i]);
+            }
+        }
+
+        int current = visible.IndexOf(key);
+        if (current < 0 || visible.Count <= 1)
         {
             return;
         }
 
-        int target = Math.Clamp(targetIndex, 1, order.Count - 1);
+        int target = Math.Clamp(targetVisibleIndex, 1, visible.Count - 1);
         if (target == current)
         {
             return;
         }
 
-        order.RemoveAt(current);
-        order.Insert(target, key);
+        visible.RemoveAt(current);
+        visible.Insert(target, key);
+        int visibleIndex = 0;
+        for (int i = 0; i < order.Count; i++)
+        {
+            if (!ui.HiddenColumns.Contains(order[i]))
+            {
+                order[i] = visible[visibleIndex++];
+            }
+        }
+
         UpdateUi(s => s with { ColumnOrder = order, ContextMenu = null });
         PersistColumns(order, ui.HiddenColumns, ui.ColumnWidths);
     }
