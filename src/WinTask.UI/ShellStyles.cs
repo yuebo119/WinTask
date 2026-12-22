@@ -32,6 +32,8 @@ public static class ShellStyles
             --wt-ring: #3b82f6;
             --wt-hover: #ededee;
             --wt-sel: #edf2fb;
+            --wt-res-hover: #e1e2e5;
+            --wt-res-sel: #f4f8fe;
             --wt-head-hover: rgba(0, 0, 0, 0.045);
             --wt-group-bg: rgba(0, 0, 0, 0.028);
             --wt-success: #16a34a;
@@ -103,6 +105,8 @@ public static class ShellStyles
             --wt-ring: #6aa6ff;
             --wt-hover: #222832;
             --wt-sel: #1e304f;
+            --wt-res-hover: #2b3340;
+            --wt-res-sel: #24385a;
             --wt-head-hover: rgba(255, 255, 255, 0.06);
             --wt-group-bg: rgba(255, 255, 255, 0.028);
             --wt-success: #5cd68d;
@@ -137,6 +141,8 @@ public static class ShellStyles
             --wt-muted-fg: #27272a;
             --wt-hover: rgba(0, 0, 0, 0.08);
             --wt-sel: rgba(0, 0, 255, 0.16);
+            --wt-res-hover: rgba(0, 0, 0, 0.08);
+            --wt-res-sel: rgba(0, 0, 255, 0.16);
             --wt-head-hover: rgba(0, 0, 0, 0.1);
             --wt-scroll-thumb: #000000;
             --wt-scroll-thumb-hover: #000000;
@@ -149,6 +155,8 @@ public static class ShellStyles
             --wt-muted-fg: #f4f4f5;
             --wt-hover: rgba(255, 255, 255, 0.12);
             --wt-sel: rgba(147, 197, 253, 0.28);
+            --wt-res-hover: rgba(255, 255, 255, 0.12);
+            --wt-res-sel: rgba(147, 197, 253, 0.28);
             --wt-head-hover: rgba(255, 255, 255, 0.16);
             --wt-scroll-thumb: #ffffff;
             --wt-scroll-thumb-hover: #ffffff;
@@ -528,11 +536,13 @@ public static class ShellStyles
         .wt-res-item {
             display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 7px;
             border: none; cursor: pointer; width: 100%; min-width: 312px; min-height: 68px; box-sizing: border-box;
-            user-select: none; touch-action: none;
+            user-select: none; touch-action: none; transform-origin: center;
+            transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), background-color 140ms ease, box-shadow 160ms ease;
+            will-change: transform;
         }
-        .wt-res-item:hover { background: var(--wt-hover); }
-        .wt-res-item.dragging { opacity: 0.45; }
-        .wt-res-item.active { background: var(--wt-sel); border-color: transparent; box-shadow: inset 2.5px 0 0 var(--wt-primary), 0 1px 2px rgba(0, 0, 0, 0.05); }
+        .wt-res-item:hover { background: var(--wt-res-hover); }
+        .wt-res-item.dragging { transition: none; }
+        .wt-res-item.active { background: var(--wt-res-sel); border-color: transparent; box-shadow: inset 2.5px 0 0 var(--wt-primary), 0 1px 2px rgba(0, 0, 0, 0.05); }
         .wt-app[data-wt-contrast="high"] .wt-res-item.active { outline: 2px solid var(--wt-primary); outline-offset: -2px; }
         .res-cpu { --res-color: #3b82f6; --res-soft: rgba(59, 130, 246, 0.12); }
         .res-mem { --res-color: #8b5cf6; --res-soft: rgba(139, 92, 246, 0.12); }
