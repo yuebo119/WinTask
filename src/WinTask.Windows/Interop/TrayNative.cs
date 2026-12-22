@@ -292,6 +292,9 @@ internal static unsafe partial class TrayNative
     [LibraryImport("gdi32.dll", StringMarshalling = StringMarshalling.Utf16)]
     internal static partial int GetTextExtentPoint32W(nint dc, string text, int length, out TraySize size);
 
+    [LibraryImport("gdi32.dll")]
+    internal static partial int FillRgn(nint dc, nint region, nint brush);
+
     [LibraryImport("user32.dll", SetLastError = true)]
     internal static partial nint CreateIconIndirect(TrayIconInfo* info);
 

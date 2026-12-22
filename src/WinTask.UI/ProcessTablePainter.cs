@@ -360,7 +360,7 @@ internal sealed class ProcessTablePainter
             return;
         }
 
-        IReadOnlyList<ProcessColumnKey> columns = table.Columns;
+        IReadOnlyList<ProcessColumnKey> columns = table.ActiveColumns;
         double nameWidth = ProcessTableLayout.NameWidth(columns, table.Widths, viewportWidth);
         double fixedWidth = ProcessTableLayout.FixedWidth(columns, table.Widths);
         double contentWidth = Math.Max(viewportWidth, fixedWidth + (ProcessTableLayout.HasName(columns) ? ProcessColumnLayout.MinNameWidth : 0));

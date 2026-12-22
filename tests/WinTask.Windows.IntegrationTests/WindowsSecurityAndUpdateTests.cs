@@ -381,11 +381,15 @@ public sealed class WindowsSecurityAndUpdateTests
 
                 using var tray = new WindowsTrayIcon
                 {
-                    HoverContentProvider = () => new TrayHoverCard("WinTask", ["CPU 12.5%", "内存 50.0% · 进程 324"]),
+                    HoverContentProvider = () => new TrayCard("WinTask", [
+                    new TrayMetric("CPU", "12.5%", "内核 4.5% · 用户 8.0%", 0.125, "#3b82f6"),
+                    new TrayMetric("内存", "50.0%", "已用 8.0 GB / 16.0 GB", 0.5, "#8b5cf6"),
+                    new TrayMetric("进程", "324", "线程 1234 · 句柄 56789", null, "#10b981"),
+                ], TrayCardStatus.Live, "实时", "单击打开 WinTask · 右键菜单"),
                     ThemeDarkProvider = () => false,
                 };
                 tray.SetMenu([new TrayMenuEntry("打开 WinTask", () => { }), TrayMenuEntry.Separator, new TrayMenuEntry("退出", () => { })]);
-                tray.ShowHoverForTest(new TrayHoverCard("WinTask", ["CPU 12.5%"]));
+                tray.ShowHoverForTest(new TrayCard("WinTask", [new TrayMetric("CPU", "12.5%", "内核 4.5% · 用户 8.0%", 0.125, "#3b82f6")], TrayCardStatus.Live, "实时", "单击打开 WinTask · 右键菜单"));
                 hoverShown = tray.HoverVisibleForTest;
                 nint hoverWindow = WinTask.Windows.Interop.NativeMethods.FindWindowW("WinTaskTrayHostWindow", "WinTaskTrayHover");
                 bool hoverWindowVisible = hoverWindow != 0 && WinTask.Windows.Interop.NativeMethods.IsWindowVisible(hoverWindow) != 0;
@@ -446,7 +450,7 @@ public sealed class WindowsSecurityAndUpdateTests
             {
                 using var tray = new WindowsTrayIcon
                 {
-                    HoverContentProvider = () => new TrayHoverCard("WinTask", ["CPU 1%"]),
+                    HoverContentProvider = () => new TrayCard("WinTask", [new TrayMetric("CPU", "1.0%", null, 0.01, "#3b82f6")], TrayCardStatus.Live, "实时", "单击打开 WinTask · 右键菜单"),
                 };
                 posted = WinTask.Windows.Interop.TrayNative.PostMessageW(
                     tray.WindowHandleForTest,
