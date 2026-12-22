@@ -1,11 +1,11 @@
 <Project>
   <PropertyGroup>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
-    <AwAuiVersion>0.3.3</AwAuiVersion>
+    <AwAuiVersion>0.3.6</AwAuiVersion>
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- AwAUI: 0.3.3 latest published patch baseline (2026-12-21; 0.3.0 per ADR-0009, 0.3.1 interim per ADR-0012). -->
+    <!-- AwAUI: 0.3.6 latest published patch baseline (2026-12-22; 0.3.3 per ADR-0012, 0.3.6 per ADR-0022). -->
     <PackageVersion Include="AwAUI" Version="$(AwAuiVersion)" />
     <PackageVersion Include="AwAUI.Desktop.App" Version="$(AwAuiVersion)" />
     <PackageVersion Include="AwAUI.Markup" Version="$(AwAuiVersion)" />
