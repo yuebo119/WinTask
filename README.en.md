@@ -15,7 +15,7 @@
 </div>
 
 > **0.1.0 release candidate**
-> Local features, 107 tests, the NativeAOT single-file build, performance gates and installer validation are complete. Public release awaits EV code signing and production update-channel configuration. Per ADR-0014, 0.1.0 skips the idle working-set gate, 72 h soak and VM testing.
+> Local features, 108 tests, the NativeAOT single-file build, performance gates and installer validation are complete. Public release awaits EV code signing and production update-channel configuration. Per ADR-0014, 0.1.0 skips the idle working-set gate, 72 h soak and VM testing.
 
 WinTask rebuilds Windows Task Manager with **C# 15 / .NET 11 NativeAOT + AwAUI**: one `WinTask.exe` of about **17.8 MB** that starts fast, scrolls smoothly, reports honest numbers and stays out of the system's way by default.
 
@@ -27,7 +27,7 @@ WinTask rebuilds Windows Task Manager with **C# 15 / .NET 11 NativeAOT + AwAUI**
 | **Native Windows feel** | Borderless custom title bar with transparent resize hit zones, Win11 Mica (solid fallback on Win10), Snap Layouts hit regions, responsive 960×600–1600×900 layouts; the app, installer and tray share one W-Pulse icon. |
 | **Complete process and performance views** | Apps / tree / list views, 8 columns, frozen name column, header summaries, semantic heatmaps, detail sheet, multi-select batch actions and context menus; CPU, memory, disk, network, multiple GPUs, battery and NPU with per-core, NUMA, SMART, hardware details and draggable splitters. |
 | **Secure and private by default** | Standard privileges with a per-action UAC Helper; no service or driver; offline by default with zero telemetry; IFEO off by default with one-click restore; update manifests verified with ECDSA P-256, SHA-256 and Authenticode. |
-| **Honest and verifiable** | 0, N/A, estimated and stale values stay distinct; charts break on missing samples instead of interpolating; 107/107 tests, 26/26 golden screenshots, gitleaks, dependency vulnerability audit, AOT smoke and NSIS install/uninstall validation. |
+| **Honest and verifiable** | 0, N/A, estimated and stale values stay distinct; charts break on missing samples instead of interpolating; 108/108 tests, 28/28 golden screenshots, gitleaks, dependency vulnerability audit, AOT smoke and NSIS install/uninstall validation. |
 
 ## Screenshots
 
@@ -53,7 +53,7 @@ WinTask rebuilds Windows Task Manager with **C# 15 / .NET 11 NativeAOT + AwAUI**
 | **Performance views** | CPU, memory, disk, network, multiple GPUs, battery and NPU; 60/120/300 s charts; logical processors and NUMA; GPU engines and VRAM; disk SMART; battery dual charts; mini chart on the left and text on the right of each resource row, single-column scrolling without overlap on narrow windows. |
 | **Shell and personalization** | Centered command palette (`Ctrl+K`), app menu / classic menu, 7 settings categories, tray icon and hover card, global hotkey `Ctrl+Alt+Esc`, Chinese/English UI, light/dark/high-contrast themes and two draggable splitters. |
 | **Secure by default** | Standard privileges; per-action `--elevated-helper` (named pipe + multi-factor caller validation + command allowlist + one-time nonce); no service or driver; offline by default with zero telemetry; reversible IFEO; manual update verification. |
-| **Engineering quality** | C# 15 / .NET 11 NativeAOT single file; no runtime reflection, `dynamic`, EF Core or WMI; locked restore, zero AOT/trim warnings; SBOM, SHA-256 and reproducible packaging scripts. |
+| **Engineering quality** | C# 15 / .NET 11 NativeAOT single file; no runtime reflection, `dynamic`, EF Core or WMI; locked restore, zero AOT/trim warnings; SBOM, SHA-256 and reproducible packaging scripts; the in-app About page embeds the full MIT license and third-party notices. |
 
 ## Scope
 
@@ -95,11 +95,11 @@ powershell -ExecutionPolicy Bypass -File scripts/release.ps1 -Publish -NsisPath 
 
 | Item | Result |
 |---|---|
-| Tests | **107/107 passed** (Domain 15 · Engine/Storage 41 · UI Headless 24 · Windows integration 27) |
-| Visual regression | **26/26** golden screenshots pixel-exact (0 tolerance) + English UI scan passed |
+| Tests | **108/108 passed** (Domain 15 · Engine/Storage 41 · UI Headless 25 · Windows integration 27) |
+| Visual regression | **28/28** golden screenshots pixel-exact (0 tolerance) + English UI scan passed |
 | Startup | Cold start P95 **118.06 ms** (software) / **125.86 ms** (D3D11); warm start P95 **75.2 ms** |
 | Interaction | UI tick P95 **3.22–3.48 ms**; 1000-row sort **1.16 ms**, smooth scroll **2.39 ms**, long jump **12.20 ms** |
-| Artifacts | NativeAOT `WinTask.exe` **17,799,168 bytes (16.97 MiB)**; NSIS 5,921,698 bytes; portable ZIP 7,672,633 bytes |
+| Artifacts | NativeAOT `WinTask.exe` **17,846,272 bytes (17.02 MiB)**; NSIS 5,933,456 bytes; portable ZIP 7,689,086 bytes |
 | Known boundaries | 0.1.0 skips idle working set / 72 h soak / VM testing per ADR-0014; EV signing and production update URL/public key await external resources |
 
 Full data, historical baselines and open items: [0.1.0 verification](docs/wintask-0.1.0-verification.md).
@@ -133,3 +133,5 @@ Full data, historical baselines and open items: [0.1.0 verification](docs/wintas
 ## License
 
 [MIT](LICENSE) © 2026 WinTask contributors
+
+Third-party component notices: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)

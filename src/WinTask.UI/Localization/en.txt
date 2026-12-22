@@ -749,3 +749,48 @@ NUMA 节点 {0} || NUMA node {0}
 虚拟适配器 || Virtual adapter
 软件渲染（WARP） || Software renderer (WARP)
 硬件 GPU || Hardware GPU
+版本、手动更新、许可证、第三方组件与支持信息。 || Version, manual updates, license, third-party components and support.
+项目与支持 || Project & support
+发布候选 || Release candidate
+快速、原生、诚实的 Windows 任务管理器与诊断台。 || A fast, native, honest Windows task manager and diagnostics console.
+C# 15 / .NET 11 NativeAOT 单文件 · 无服务、无驱动 · 默认离线、零遥测 || C# 15 / .NET 11 NativeAOT single file · no service or driver · offline by default · zero telemetry
+当前以管理员权限运行。 || Running with administrator privileges.
+当前以标准权限运行；部分系统进程信息与操作受限。 || Running with standard privileges; some system process details and actions are restricted.
+更新仅手动触发；清单 ECDSA P-256 + SHA-256 与安装包 Authenticode 验签；失败保留旧版。 || Updates are manual only; ECDSA P-256 + SHA-256 manifest and Authenticode package verification; failures keep the installed version.
+退出 WinTask || Exit WinTask
+GitHub 仓库 || GitHub repository
+源代码、版本发布与问题反馈 || Source code, releases and issue tracking
+打开仓库 || Open repository
+问题反馈 || Report an issue
+发行版 || Releases
+文档与帮助 || Documentation & help
+README · 架构设计 · 验证记录 || README · Architecture · Verification
+离线文档与完整的工程记录 || Offline documentation and engineering records
+文档索引 || Documentation index
+快速开始 || Quick start
+更新日志 || Changelog
+QQ 交流群 || QQ community group
+中文社区；问题反馈与使用交流 || Chinese community for questions and feedback
+复制群号 || Copy group number
+已复制 QQ 群号 || QQ group number copied
+许可证 || License
+WinTask 依据 MIT License 发布；可自由使用、修改与分发，需保留版权与许可声明。 || WinTask is released under the MIT License; use, modification and redistribution are permitted with copyright and license notices retained.
+查看许可证 || View license
+第三方组件 || Third-party components
+列出发布版本包含的第三方组件、版本、许可标识与完整许可文本。 || Lists third-party components, versions, license identifiers and full license texts included in this release.
+查看许可声明 || View third-party notices
+仅保存于本机，不记录命令行、凭据或文件内容；公开日志前请检查路径中的用户名。 || Stored locally only; command lines, credentials and file contents are not logged. Check paths for user names before sharing logs.
+打开日志文件夹 || Open logs folder
+在资源管理器中打开日志目录 || Open the logs directory in File Explorer
+第三方组件许可声明 || Third-Party Component Notices
+WinTask 依据 MIT License 发布；以下为随应用嵌入的完整许可文本。 || WinTask is released under the MIT License; the full license text embedded with the application follows.
+发布版本包含的第三方组件、版本、许可标识与许可文本；随应用离线提供。 || Third-party components, versions, license identifiers and license texts included in this release; available offline with the application.
+已复制许可证文本 || License text copied
+已复制第三方许可声明 || Third-party notices copied
+复制全文 || Copy full text
+链接无效 || Invalid link
+当前环境无法打开链接 || Links cannot be opened in this environment
+无法打开链接 || Unable to open link
+当前环境无法打开日志目录 || Logs folder cannot be opened in this environment
+无法打开日志目录 || Unable to open logs folder
+日志 || Logs

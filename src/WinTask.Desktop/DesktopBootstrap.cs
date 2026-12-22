@@ -88,6 +88,22 @@ public sealed class DesktopBootstrap
             ForceExit?.Invoke();
         };
 
+        model.OpenLogsFolderAction = () =>
+        {
+            StoragePaths.EnsureLogsDirectory();
+            using Process? process = Process.Start(new ProcessStartInfo
+            {
+                FileName = StoragePaths.LogsDirectory,
+                UseShellExecute = true,
+            });
+            if (process is null)
+            {
+                throw new InvalidOperationException("Unable to open the logs folder");
+            }
+
+            return Task.CompletedTask;
+        };
+
         model.OpenResourceMonitorAsync = () =>
         {
             using Process? process = Process.Start(new ProcessStartInfo

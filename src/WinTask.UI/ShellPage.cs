@@ -54,6 +54,14 @@ public sealed class ShellPage : Component
             {
                 await Platform.Clipboard.SetTextAsync(text).ConfigureAwait(false);
             };
+            _model.OpenUriAsync = async uri =>
+            {
+                bool launched = await Platform.Launcher.LaunchUriAsync(new Uri(uri)).ConfigureAwait(false);
+                if (!launched)
+                {
+                    _model?.ShowToast("无法打开链接", NoticeKind.Warning);
+                }
+            };
             _model.OpenResourceMonitorAsync = async () =>
             {
                 bool launched = await Platform.Launcher.LaunchUriAsync(new Uri("resmon.exe")).ConfigureAwait(false);
@@ -672,6 +680,11 @@ public sealed class ShellPage : Component
             layer.Children.Add(Overlays.BuildSettings(model, ui));
         }
 
+        if (ui.LegalDocument is { } legalDocument)
+        {
+            layer.Children.Add(Overlays.BuildLegalDocument(model, legalDocument));
+        }
+
         if (ui.ShortcutsOpen)
         {
             layer.Children.Add(Overlays.BuildShortcuts(model));
@@ -720,7 +733,7 @@ public sealed class ShellPage : Component
             return;
         }
 
-        if (ui.PaletteOpen || ui.SettingsOpen || ui.ShortcutsOpen || ui.NewTaskOpen || ui.Confirm is not null)
+        if (ui.PaletteOpen || ui.SettingsOpen || ui.LegalDocument is not null || ui.ShortcutsOpen || ui.NewTaskOpen || ui.Confirm is not null)
         {
             return;
         }
@@ -881,6 +894,10 @@ public sealed class ShellPage : Component
         if (ui.Confirm is not null)
         {
             model.CancelConfirm();
+        }
+        else if (ui.LegalDocument is not null)
+        {
+            model.CloseLegalDocument();
         }
         else if (ui.PaletteOpen)
         {

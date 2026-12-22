@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Threading.Tasks;
+using AwAUI.Svg;
 using AwAUI.UI;
 using WinTask.Domain;
 using WinTask.Engine;
@@ -558,7 +559,7 @@ public static class Overlays
             [
                 new Div
                 {
-                    Class = "wt-settings",
+                    Class = "wt-settings" + (ui.SettingsCategory == "about" ? " about" : string.Empty),
                     OnPointerDown = e => e.StopPropagation(),
                     Children =
                     [
@@ -704,60 +705,11 @@ public static class Overlays
                 break;
 
             case "about":
-                AddSettingsTitle(nodes, "关于 WinTask", "版本、手动更新、许可证与脱敏诊断信息。");
-                nodes.Add(new Div
-                {
-                    Class = "wt-field-row",
-                    Children =
-                    [
-                        UiKit.BrandIcon(56, "wt-about-icon"),
-                        new Div
-                        {
-                            Class = "wt-field-text",
-                            Children =
-                            [
-                                new Text("WinTask " + model.Runtime.Version) { Class = "wt-field-label" },
-                                new Text("高性能 Windows 任务管理器替代品 · MIT License · 单文件 · 默认离线 · 零遥测") { Class = "wt-field-desc" },
-                            ],
-                        },
-                    ],
-                });
-                nodes.Add(new Div
-                {
-                    Class = "wt-field-row",
-                    Children =
-                    [
-                        new Div
-                        {
-                            Class = "wt-field-text",
-                            Children =
-                            [
-                                new Text("版本与更新") { Class = "wt-field-label" },
-                                new Text(string.IsNullOrEmpty(ui.UpdateStatus) ? "仅手动触发 HTTPS 检查；清单 ECDSA P-256 + SHA-256 与安装包 Authenticode 验签；失败保留旧版" : ui.UpdateStatus) { Class = "wt-field-desc" },
-                            ],
-                        },
-                        UiKit.Button("检查更新", () => _ = model.CheckForUpdatesAsync(), "small"),
-                    ],
-                });
-                nodes.Add(new Div
-                {
-                    Class = "wt-field-row",
-                    Children =
-                    [
-                        new Div
-                        {
-                            Class = "wt-field-text",
-                            Children =
-                            [
-                                new Text("诊断信息") { Class = "wt-field-label" },
-                                new Text("仅包含版本、性能计数与设置摘要；已脱敏，不含命令行、用户名、路径或 URL 参数") { Class = "wt-field-desc" },
-                            ],
-                        },
-                        UiKit.Button("复制脱敏诊断信息", () => _ = CopyDiagnosticsAsync(model), "small"),
-                    ],
-                });
-                nodes.Add(Notice(Loc.T("开源地址：") + model.Runtime.GitHubUrl + Loc.T("；许可证：MIT；第三方组件：AwAUI、Shadcn、Tailwind CSS、Lucide 图标（SQLite 历史在 0.3.0 引入）。日志目录：%LOCALAPPDATA%\\WinTask\\logs。")));
-                nodes.Add(Notice("首次启动引导：1) 进程页查看/搜索/结束进程；2) 性能页查看资源与硬件详情；3) 设置中可切换主题、经典菜单栏、行密度与刷新间隔。"));
+                AddSettingsTitle(nodes, "关于 WinTask", "版本、手动更新、许可证、第三方组件与支持信息。");
+                nodes.Add(BuildAboutHero(model, ui));
+                nodes.Add(new Text("项目与支持") { Class = "wt-about-section-title" });
+                nodes.Add(BuildAboutLinks(model));
+                nodes.Add(BuildAboutSupport(model));
                 break;
 
             default:
@@ -779,6 +731,267 @@ public static class Overlays
         }
 
         return nodes;
+    }
+
+    private static Node BuildAboutHero(AppModel model, UiState ui)
+    {
+        var main = new Div
+        {
+            Class = "wt-about-hero-main",
+            Children =
+            [
+                new Div
+                {
+                    Class = "wt-about-title-row",
+                    Children =
+                    [
+                        new Text("WinTask") { Class = "wt-about-name" },
+                        UiKit.Badge(model.Runtime.Version, "wt-about-version"),
+                        UiKit.Badge("发布候选", "wt-about-channel"),
+                    ],
+                },
+                new Text("快速、原生、诚实的 Windows 任务管理器与诊断台。") { Class = "wt-about-tagline" },
+                new Text("C# 15 / .NET 11 NativeAOT 单文件 · 无服务、无驱动 · 默认离线、零遥测") { Class = "wt-about-meta" },
+                new Text(model.Runtime.IsElevated ? "当前以管理员权限运行。" : "当前以标准权限运行；部分系统进程信息与操作受限。") { Class = "wt-about-meta" },
+                new Text("© 2026 WinTask contributors · MIT License") { Class = "wt-about-meta" },
+            ],
+        };
+        main.Children.Add(string.IsNullOrEmpty(ui.UpdateStatus)
+            ? new Text("更新仅手动触发；清单 ECDSA P-256 + SHA-256 与安装包 Authenticode 验签；失败保留旧版。") { Class = "wt-about-update-note" }
+            : new Text(ui.UpdateStatus) { Class = "wt-about-update-status" });
+
+        var actions = new Div
+        {
+            Class = "wt-about-actions",
+            Children =
+            [
+                UiKit.Button("检查更新", () => _ = model.CheckForUpdatesAsync(), "primary small", icon: WtIcons.Refresh),
+                UiKit.Button("复制脱敏诊断信息", () => _ = CopyDiagnosticsAsync(model), "small", icon: WtIcons.Copy),
+                UiKit.Button("退出 WinTask", () => model.RequestExit?.Invoke(), "small", icon: WtIcons.Power),
+            ],
+        };
+
+        return new Div
+        {
+            Class = "wt-about-hero",
+            Children = [UiKit.BrandIcon(72, "wt-about-hero-icon"), main, actions],
+        };
+    }
+
+    private static Node BuildAboutLinks(AppModel model)
+    {
+        string repo = model.Runtime.GitHubUrl.TrimEnd('/');
+        string repoDisplay = repo
+            .Replace("https://", string.Empty, StringComparison.OrdinalIgnoreCase)
+            .Replace("http://", string.Empty, StringComparison.OrdinalIgnoreCase);
+        var grid = new Div { Class = "wt-about-links" };
+        grid.Children.Add(AboutLinkCard(
+            model,
+            WtIcons.Globe,
+            "GitHub 仓库",
+            repoDisplay,
+            "源代码、版本发布与问题反馈",
+            ("打开仓库", repo, WtIcons.External),
+            ("问题反馈", repo + "/issues", WtIcons.MessageCircle),
+            ("发行版", repo + "/releases", WtIcons.Package)));
+        grid.Children.Add(AboutLinkCard(
+            model,
+            WtIcons.BookOpen,
+            "文档与帮助",
+            "README · 架构设计 · 验证记录",
+            "离线文档与完整的工程记录",
+            ("文档索引", repo + "/blob/main/docs/README.md", WtIcons.BookOpen),
+            ("快速开始", repo + "/blob/main/README.md", WtIcons.FileText),
+            ("更新日志", repo + "/blob/main/CHANGELOG.md", WtIcons.History)));
+        return grid;
+    }
+
+    private static Node AboutLinkCard(
+        AppModel model,
+        SvgDocument icon,
+        string title,
+        string subtitle,
+        string description,
+        params (string Label, string Url, SvgDocument Icon)[] actions)
+    {
+        var card = new Div
+        {
+            Class = "wt-about-link-card",
+            Children =
+            [
+                new Div
+                {
+                    Class = "wt-about-link-head",
+                    Children =
+                    [
+                        new Div { Class = "wt-about-link-icon", Children = [UiKit.Icon(icon, 18)] },
+                        new Div
+                        {
+                            Class = "wt-about-link-text",
+                            Children =
+                            [
+                                new Text(title) { Class = "wt-about-link-title" },
+                                new Text(subtitle) { Class = "wt-about-link-sub" },
+                            ],
+                        },
+                    ],
+                },
+                new Text(description) { Class = "wt-about-link-desc" },
+            ],
+        };
+        var actionRow = new Div { Class = "wt-about-link-actions" };
+        foreach ((string label, string url, SvgDocument actionIcon) in actions)
+        {
+            string captured = url;
+            actionRow.Children.Add(UiKit.Button(label, () => _ = model.OpenExternalUrlAsync(captured), "ghost small", icon: actionIcon));
+        }
+
+        card.Children.Add(actionRow);
+        return card;
+    }
+
+    private static Node BuildAboutSupport(AppModel model)
+    {
+        var list = new Div { Class = "wt-about-list" };
+        list.Children.Add(AboutRow(
+            WtIcons.MessageCircle,
+            "QQ 交流群",
+            "中文社区；问题反馈与使用交流",
+            "861701503",
+            UiKit.Button("复制群号", () => _ = model.CopyTextAndToastAsync("861701503", "已复制 QQ 群号"), "small", icon: WtIcons.Copy)));
+        list.Children.Add(AboutRow(
+            WtIcons.Scale,
+            "许可证",
+            "WinTask 依据 MIT License 发布；可自由使用、修改与分发，需保留版权与许可声明。",
+            null,
+            UiKit.Button("查看许可证", () => model.OpenLegalDocument(LegalDocumentKind.License), "small", icon: WtIcons.FileText)));
+        list.Children.Add(AboutRow(
+            WtIcons.Package,
+            "第三方组件",
+            "列出发布版本包含的第三方组件、版本、许可标识与完整许可文本。",
+            null,
+            UiKit.Button("查看许可声明", () => model.OpenLegalDocument(LegalDocumentKind.ThirdParty), "small", icon: WtIcons.FileText)));
+        list.Children.Add(AboutRow(
+            WtIcons.Folder,
+            "日志",
+            "仅保存于本机，不记录命令行、凭据或文件内容；公开日志前请检查路径中的用户名。",
+            "%LOCALAPPDATA%\\WinTask\\logs",
+            UiKit.Button(
+                "打开日志文件夹",
+                () => _ = model.OpenLogsFolderAsync(),
+                "small",
+                icon: WtIcons.Folder,
+                tooltip: "在资源管理器中打开日志目录")));
+        return list;
+    }
+
+    private static Node AboutRow(SvgDocument icon, string title, string description, string? value, params Node[] actions)
+    {
+        var main = new Div
+        {
+            Class = "wt-about-row-main",
+            Children =
+            [
+                new Text(title) { Class = "wt-about-row-title" },
+                new Text(description) { Class = "wt-about-row-desc" },
+            ],
+        };
+        if (!string.IsNullOrEmpty(value))
+        {
+            main.Children.Add(new Text(value!) { Class = "wt-about-row-value" });
+        }
+
+        return new Div
+        {
+            Class = "wt-about-row",
+            Children =
+            [
+                new Div { Class = "wt-about-row-icon", Children = [UiKit.Icon(icon, 15)] },
+                main,
+                new Div { Class = "wt-about-row-actions", Children = [.. actions] },
+            ],
+        };
+    }
+
+    public static Node BuildLegalDocument(AppModel model, LegalDocumentKind document)
+    {
+        bool isLicense = document == LegalDocumentKind.License;
+        string title = isLicense ? "许可证" : "第三方组件许可声明";
+        string description = isLicense
+            ? "WinTask 依据 MIT License 发布；以下为随应用嵌入的完整许可文本。"
+            : "发布版本包含的第三方组件、版本、许可标识与许可文本；随应用离线提供。";
+        string text = LegalDocuments.Get(document);
+        string copyMessage = isLicense ? "已复制许可证文本" : "已复制第三方许可声明";
+
+        return new Div
+        {
+            Class = "wt-overlay legal",
+            OnPointerDown = e =>
+            {
+                e.StopPropagation();
+                model.CloseLegalDocument();
+            },
+            Children =
+            [
+                new Div
+                {
+                    Class = "wt-dialog legal",
+                    OnPointerDown = e => e.StopPropagation(),
+                    Children =
+                    [
+                        new Div
+                        {
+                            Class = "wt-dialog-header",
+                            Children =
+                            [
+                                new Text(title) { Class = "wt-dialog-title" },
+                                new Text(description) { Class = "wt-dialog-desc" },
+                            ],
+                        },
+                        new Div
+                        {
+                            Class = "wt-dialog-body",
+                            Children =
+                            [
+                                new Div
+                                {
+                                    Class = "wt-legal-scroll",
+                                    Role = Role.None,
+                                    Children = [BuildLegalText(text)],
+                                },
+                            ],
+                        },
+                        new Div
+                        {
+                            Class = "wt-dialog-footer",
+                            Children =
+                            [
+                                UiKit.Button("复制全文", () => _ = model.CopyTextAndToastAsync(text, copyMessage), "small", icon: WtIcons.Copy),
+                                UiKit.Button("关闭", model.CloseLegalDocument, "primary small"),
+                            ],
+                        },
+                    ],
+                },
+            ],
+        };
+    }
+
+    private static Div BuildLegalText(string text)
+    {
+        var body = new Div { Class = "wt-legal-text" };
+        foreach (string line in text.Split('\n'))
+        {
+            if (line.Length == 0)
+            {
+                body.Children.Add(new Div { Class = "wt-legal-gap" });
+            }
+            else
+            {
+                body.Children.Add(new Text(line) { Class = "wt-legal-line" });
+            }
+        }
+
+        return body;
     }
 
     private static async Task RestartElevatedAsync(AppModel model)

@@ -41,7 +41,7 @@ public sealed class AppRuntime
 
     public string Version { get; init; } = "0.1.0";
 
-    public string GitHubUrl { get; init; } = "https://github.com/placeholder/wintask";
+    public string GitHubUrl { get; init; } = "https://github.com/yuebo119/WinTask";
 
     public CancellationToken StoppingToken { get; set; }
 }
