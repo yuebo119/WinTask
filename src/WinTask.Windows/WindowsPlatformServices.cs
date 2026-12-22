@@ -25,6 +25,7 @@ public sealed class WindowsPlatformServices : IDisposable
         FileOccupancyProbe = new WindowsFileOccupancyProbe(Environment.ProcessPath);
         WindowService = new WindowsWindowService();
         AdvancedProcessService = new WindowsProcessAdvancedService();
+        ProcessLifecycleSource = new EtwProcessLifecycleSource();
     }
 
     public TimeProvider TimeProvider { get; }
@@ -63,6 +64,8 @@ public sealed class WindowsPlatformServices : IDisposable
 
     public WindowsProcessAdvancedService AdvancedProcessService { get; }
 
+    public EtwProcessLifecycleSource ProcessLifecycleSource { get; }
+
     public bool IsElevated => WindowsNative.IsProcessElevated();
 
     public void Dispose()
@@ -70,5 +73,6 @@ public sealed class WindowsPlatformServices : IDisposable
         GpuSource.Dispose();
         DiskSource.Dispose();
         EtwNetworkSource.Dispose();
+        ProcessLifecycleSource.Dispose();
     }
 }

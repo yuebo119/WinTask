@@ -103,4 +103,15 @@ public static class WinTaskErrorCodes
     public const string SourceFailed = "E_SOURCE_FAILED";
     public const string SettingsCorrupt = "E_SETTINGS_CORRUPT";
     public const string HelperRejected = "E_HELPER_REJECTED";
+    public const string HistoryCorrupt = "E_HISTORY_CORRUPT";
+    public const string HistoryDiskFull = "E_HISTORY_DISK_FULL";
+    public const string HistoryUnavailable = "E_HISTORY_UNAVAILABLE";
+    public const string HistoryIncompatible = "E_HISTORY_INCOMPATIBLE";
+    public const string FileExists = "E_FILE_EXISTS";
+    public const string PermissionDenied = "E_PERMISSION_DENIED";
+    public const string NotAvailable = "E_NOT_AVAILABLE";
+    public const string WaitChainTimeout = "E_WCT_TIMEOUT";
+    public const string WaitChainAccessDenied = "E_WCT_ACCESS_DENIED";
+    public const string McpRejected = "E_MCP_REJECTED";
+    public const string ReadOnly = "E_READ_ONLY";
 }
