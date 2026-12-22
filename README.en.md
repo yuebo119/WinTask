@@ -5,7 +5,7 @@
   <p>See what is running, find out why your PC feels slow, and deal with it — in one small, responsive app.</p>
   <p>
     <a href="https://github.com/yuebo119/WinTask/actions/workflows/ci.yml"><img src="https://github.com/yuebo119/WinTask/actions/workflows/ci.yml/badge.svg?branch=main&style=flat-square" alt="CI" /></a>
-    <a href="https://awaui.com"><img src="assets/branding/awaui-badge.svg" alt="AwAUI 0.3.3" /></a>
+    <a href="https://awaui.com"><img src="assets/branding/awaui-badge.svg" alt="AwAUI 0.3.6" /></a>
     <img src="https://img.shields.io/badge/release-0.1.0-2563EB?style=flat-square&logo=github&logoColor=white" alt="0.1.0" />
     <img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D4?style=flat-square" alt="Windows 10 | 11" />
     <img src="https://img.shields.io/badge/license-MIT-22C55E?style=flat-square&logo=opensourceinitiative&logoColor=white" alt="MIT" />
@@ -21,7 +21,7 @@
 
 WinTask is a Task Manager replacement for Windows written in C#. It ships as a single `WinTask.exe` of about 17 MB — no installer required, no administrator rights needed, offline by default, and zero telemetry.
 
-> **Status: 0.1.0 release.** Day-to-day process management and performance views are ready to use. Services, startup items, connections and history will arrive in later releases. This release is not EV code-signed, so Windows may warn about an unknown publisher; the About page can check GitHub Releases for updates.
+> **Status: 0.2.0 features implemented on main (not yet released); latest GitHub Release is 0.1.0.** Services, startup items, connections, file occupancy, full column management, window actions and advanced process operations are complete and locally verified. The 0.1.0 release is not EV code-signed, so Windows may warn about an unknown publisher; the About page can check GitHub Releases for updates.
 
 ## Screenshots
 
@@ -51,15 +51,15 @@ WinTask is a Task Manager replacement for Windows written in C#. It ships as a s
 - **One consistent icon**: the app and tray use the same W-Pulse icon. With tray CPU status enabled, only the small activity dot changes colour, not the mark itself.
 - **Easy on the eyes**: Chinese and English UI, light/dark/high-contrast themes, and charts that break on missing samples instead of inventing data.
 
-## What is in 0.1.0
+## What is implemented in 0.2.0
 
-| Area | Current release | Later |
+| Area | Implemented | Later |
 |---|---|---|
-| Processes | Apps/tree/list views, 8 columns, search and sort, heatmaps, detail panel, multi-select batch actions, context menus | 0.2.0 full column management and drag reorder |
-| Performance | CPU/memory/disk/network/multiple GPUs/battery/NPU, overview/detail, hardware and battery details | Ongoing improvements |
-| Settings and tray | Command palette, 7 settings categories, tray hover card and hotkey, Chinese/English, three themes | 0.2.0 desktop/taskbar monitors |
-| Services / Startup / Connections | Placeholder pages (planned for 0.2.0) | 0.2.0 |
-| History | Placeholder page (planned for 0.3.0) | 0.3.0 |
+| Processes | Task Manager style sections/collapse, type-ahead, 29-column chooser and drag reorder, details/window actions, window picker, advanced operations, file occupancy | Ongoing improvements |
+| Performance | CPU/memory/disk/network/multiple GPUs/battery/NPU, kernel time overlay, overview/detail, hardware and battery details | Ongoing improvements |
+| Settings and tray | Command palette, 7 settings categories, tray hover card and hotkey, Chinese/English, three themes, 0.5 s sampling, desktop/taskbar monitor switches and threshold coloring | Ongoing improvements |
+| Services / Startup / Connections | Service control/start type/delete/go to process; startup enumeration with enable/disable/delete; TCP/UDP connections with grouping and IPv4 TCP disconnect | Ongoing improvements |
+| History | Placeholder (planned for 0.3.0) | 0.3.0 |
 
 ## Download and run
 
