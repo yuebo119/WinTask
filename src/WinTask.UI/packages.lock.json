@@ -58,12 +58,6 @@
         "resolved": "0.3.6",
         "contentHash": "++1phj+PlL5lrqzeQzjjIT72Mg3HgVD1IFDiBX4ijUJyB8ddf6wR7PO3zYPQWLKeBfIL8gsT4N5+7AyT2OKGqg=="
       },
-      "Microsoft.DotNet.ILCompiler": {
-        "type": "Direct",
-        "requested": "[11.0.1, )",
-        "resolved": "11.0.1",
-        "contentHash": "rIyzZA4XJPjKHNyqiSlPKlXWwPPqIpM0qOON5XhclXLeLZgqGU526xpc+ec3SqaREO/iarU1nig7hO21YdTteA=="
-      },
       "Microsoft.NET.ILLink.Tasks": {
         "type": "Direct",
         "requested": "[11.0.1, )",
@@ -221,24 +215,8 @@
       "wintask.engine": {
         "type": "Project",
         "dependencies": {
-          "WinTask.Domain": "[0.2.0, )"
+          "WinTask.Domain": "[1.0.0, )"
         }
-      }
-    },
-    "net11.0/win-x64": {
-      "Microsoft.DotNet.ILCompiler": {
-        "type": "Direct",
-        "requested": "[11.0.1, )",
-        "resolved": "11.0.1",
-        "contentHash": "rIyzZA4XJPjKHNyqiSlPKlXWwPPqIpM0qOON5XhclXLeLZgqGU526xpc+ec3SqaREO/iarU1nig7hO21YdTteA==",
-        "dependencies": {
-          "runtime.win-x64.Microsoft.DotNet.ILCompiler": "11.0.1"
-        }
-      },
-      "runtime.win-x64.Microsoft.DotNet.ILCompiler": {
-        "type": "Transitive",
-        "resolved": "11.0.1",
-        "contentHash": "Rwnx0TfONRo+cz2zf9nmOXmcvFZou3afjG0gDxD30SDF6SRHIm33Xiw/lT5TA/3PEBarFW+wQA3rYqN/yyzy9A=="
       }
     }
   }
