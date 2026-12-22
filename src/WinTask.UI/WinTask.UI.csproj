@@ -28,6 +28,12 @@
     <EmbeddedResource Include="..\..\assets\branding\wintask-icon-128.png"
                       Link="Assets\wintask-brand.png"
                       LogicalName="WinTask.UI.brand-icon.png" />
+    <EmbeddedResource Include="..\..\LICENSE"
+                      Link="Legal\LICENSE.txt"
+                      LogicalName="WinTask.UI.license.txt" />
+    <EmbeddedResource Include="..\..\THIRD-PARTY-NOTICES.md"
+                      Link="Legal\THIRD-PARTY-NOTICES.txt"
+                      LogicalName="WinTask.UI.third-party-notices.txt" />
     <EmbeddedResource Include="Localization\en.txt"
                       LogicalName="WinTask.UI.en.txt" />
   </ItemGroup>

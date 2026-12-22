@@ -148,6 +148,12 @@ internal static class Program
 
         Shot(outDir, textEngine, runtime, "settings-appearance-1240x800.png", setup: model => model.OpenSettings("appearance"));
         Shot(outDir, textEngine, runtime, "settings-components-1240x800.png", setup: model => model.OpenSettings("components"));
+        Shot(outDir, textEngine, runtime, "about-1240x800.png", setup: model => model.OpenSettings("about"));
+        Shot(outDir, textEngine, runtime, "about-third-party-1240x800.png", setup: model =>
+        {
+            model.OpenSettings("about");
+            model.OpenLegalDocument(LegalDocumentKind.ThirdParty);
+        });
         Shot(outDir, textEngine, runtime, "palette-1240x800.png", setup: model => model.OpenPalette());
 
         if (checkMode)
@@ -265,6 +271,12 @@ internal static class Program
             Scan("settings-" + category);
         }
 
+        model.OpenLegalDocument(LegalDocumentKind.License);
+        Scan("legal-license");
+        model.CloseLegalDocument();
+        model.OpenLegalDocument(LegalDocumentKind.ThirdParty);
+        Scan("legal-third-party");
+        model.CloseLegalDocument();
         model.CloseSettings();
         model.OpenShortcuts();
         Scan("shortcuts");

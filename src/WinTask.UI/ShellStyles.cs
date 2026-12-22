@@ -670,6 +670,58 @@ public static class ShellStyles
         .wt-shortcut-table td:last-child { text-align: right; color: var(--wt-muted-fg); font-family: "Cascadia Mono", Consolas, monospace; font-size: 11px; }
         .wt-brand-preview { width: 72px; height: 72px; border-radius: 16px; display: flex; align-items: center; justify-content: center; background: linear-gradient(135deg, #2563eb, #06b6d4); color: #ffffff; font-size: 34px; font-weight: 800; }
 
+        /* ---------- about & legal documents ---------- */
+        .wt-settings.about { width: 860px; height: 720px; }
+        .wt-settings.about .wt-settings-content { padding: 12px 18px 12px; gap: 2px; }
+        .wt-about-hero {
+            display: flex; align-items: flex-start; gap: 14px; padding: 12px 14px;
+            border: 1px solid var(--wt-border); border-radius: 12px;
+            background: linear-gradient(135deg, var(--wt-primary-soft), transparent 58%), var(--wt-card);
+        }
+        .wt-about-hero-icon { border-radius: 16px; flex: none; box-shadow: 0 4px 14px rgba(37, 99, 235, 0.16); }
+        .wt-about-hero-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+        .wt-about-title-row { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+        .wt-about-name { font-size: 24px; font-weight: 700; letter-spacing: -0.025em; line-height: 1.15; }
+        .wt-status-badge.wt-about-version { font-family: "Cascadia Mono", Consolas, monospace; font-size: 10.5px; }
+        .wt-status-badge.wt-about-channel { color: var(--wt-primary); background: var(--wt-primary-soft); border-color: transparent; }
+        .wt-about-tagline { font-size: 12.5px; font-weight: 550; color: var(--wt-fg2); line-height: 1.4; white-space: normal; margin-top: 1px; }
+        .wt-about-meta { font-size: 11px; color: var(--wt-muted-fg); line-height: 1.45; white-space: normal; }
+        .wt-about-update-note { font-size: 10.5px; color: var(--wt-muted-fg); line-height: 1.45; white-space: normal; margin-top: 3px; }
+        .wt-about-update-status { font-size: 10.5px; color: var(--wt-primary); line-height: 1.45; white-space: normal; margin-top: 3px; }
+        .wt-about-actions { flex: none; width: 154px; display: flex; flex-direction: column; gap: 6px; }
+        .wt-about-actions .wt-btn { width: 100%; justify-content: flex-start; }
+        .wt-about-section-title { margin-top: 8px; font-size: 11px; font-weight: 650; color: var(--wt-muted-fg); letter-spacing: 0.03em; }
+        .wt-about-links { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+        .wt-about-link-card { border: 1px solid var(--wt-border); border-radius: 10px; background: var(--wt-card); padding: 10px 11px 8px; display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+        .wt-about-link-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
+        .wt-about-link-icon { width: 34px; height: 34px; border-radius: 8px; background: var(--wt-muted); color: var(--wt-fg2); display: flex; align-items: center; justify-content: center; flex: none; }
+        .wt-about-link-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+        .wt-about-link-title { font-size: 12.5px; font-weight: 600; color: var(--wt-fg); }
+        .wt-about-link-sub { font-size: 10.5px; color: var(--wt-muted-fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .wt-about-link-desc { font-size: 11px; color: var(--wt-muted-fg); line-height: 1.35; white-space: normal; }
+        .wt-about-link-actions { display: flex; flex-wrap: wrap; gap: 4px; padding-top: 6px; border-top: 1px solid var(--wt-border-subtle); }
+        .wt-about-link-actions .wt-btn { height: 24px; padding: 0 7px; font-size: 10.5px; gap: 4px; }
+        .wt-about-list { border: 1px solid var(--wt-border); border-radius: 10px; background: var(--wt-card); overflow: hidden; }
+        .wt-about-row { display: flex; align-items: center; gap: 11px; padding: 8px 12px; border-bottom: 1px solid var(--wt-border-subtle); }
+        .wt-about-row:last-child { border-bottom: none; }
+        .wt-about-row-icon { width: 28px; height: 28px; border-radius: 7px; background: var(--wt-muted); color: var(--wt-muted-fg); display: flex; align-items: center; justify-content: center; flex: none; }
+        .wt-about-row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+        .wt-about-row-title { font-size: 12.5px; font-weight: 550; color: var(--wt-fg); }
+        .wt-about-row-desc { font-size: 11px; color: var(--wt-muted-fg); line-height: 1.35; white-space: normal; }
+        .wt-about-row-value { font-size: 10.5px; color: var(--wt-muted-fg); font-family: "Cascadia Mono", Consolas, monospace; margin-top: 1px; }
+        .wt-about-row-actions { flex: none; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+        .wt-about-row-actions .wt-btn { height: 25px; font-size: 11px; }
+        .wt-overlay.legal { z-index: 58; background: rgba(0, 0, 0, 0.5); }
+        .wt-dialog.legal { width: min(800px, 94%); height: min(680px, 90%); border-radius: 12px; }
+        .wt-dialog.legal .wt-dialog-header { padding: 18px 20px 10px; gap: 5px; }
+        .wt-dialog.legal .wt-dialog-title { font-size: 17px; }
+        .wt-dialog.legal .wt-dialog-body { flex: 1; min-height: 0; overflow: hidden; padding: 0 20px; display: flex; flex-direction: column; gap: 0; }
+        .wt-dialog.legal .wt-dialog-footer { padding: 12px 20px; }
+        .wt-legal-scroll { flex: 1; min-height: 0; overflow: auto; border: 1px solid var(--wt-border); border-radius: 8px; background: var(--wt-muted); padding: 14px 16px; }
+        .wt-legal-text { display: flex; flex-direction: column; }
+        .wt-legal-line { display: block; font-family: "Cascadia Mono", "Cascadia Code", Consolas, monospace; font-size: 11px; line-height: 1.55; color: var(--wt-fg2); white-space: normal; overflow-wrap: anywhere; }
+        .wt-legal-gap { height: 7px; flex: none; }
+
         /* ---------- responsive container queries ---------- */
         @container app (max-width: 1279px) {
             .wt-version-pill { display: none; }

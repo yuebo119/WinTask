@@ -15,7 +15,7 @@
 </div>
 
 > **0.1.0 发布候选**
-> 本地功能、107 项测试、NativeAOT 单文件、性能门禁与安装包验证已完成；正式发布待 EV 代码签名与生产更新通道注入。按 ADR-0014，0.1.0 跳过空闲工作集、72 h soak 与 VM 测试。
+> 本地功能、108 项测试、NativeAOT 单文件、性能门禁与安装包验证已完成；正式发布待 EV 代码签名与生产更新通道注入。按 ADR-0014，0.1.0 跳过空闲工作集、72 h soak 与 VM 测试。
 
 WinTask 用 **C# 15 / .NET 11 NativeAOT + AwAUI** 重做 Windows 任务管理器：单个 `WinTask.exe`，约 **17.8 MB**，打开快、滚动稳、数字诚实，默认不打扰系统。
 
@@ -27,7 +27,7 @@ WinTask 用 **C# 15 / .NET 11 NativeAOT + AwAUI** 重做 Windows 任务管理器
 | **原生 Windows 体验** | 无边框自绘标题栏与透明边缘缩放，Win11 Mica（Win10 纯色回退），Snap Layouts 命中区，960×600–1600×900 响应式布局；应用、安装器与托盘共用同一 W-Pulse 图标。 |
 | **完整的进程与性能视图** | 应用/树/列表三视图、8 列、名称冻结、列头汇总、语义热图、详情 Sheet、多选批量与右键菜单；CPU/内存/磁盘/网络/多 GPU/电池/NPU，逻辑核、NUMA、SMART、硬件详情与可拖分隔条。 |
 | **默认安全与隐私** | 标准权限运行，按次 UAC Helper；无服务、无驱动；默认离线、零遥测；IFEO 默认关闭且一键恢复；更新清单 ECDSA P-256 + SHA-256 + Authenticode 验签。 |
-| **诚实且可验证** | 0、N/A、估算与过期严格区分，缺样图表断开不插值；107/107 测试、26/26 黄金截图、gitleaks、依赖漏洞审计、AOT 冒烟与 NSIS 安装/卸载验证。 |
+| **诚实且可验证** | 0、N/A、估算与过期严格区分，缺样图表断开不插值；108/108 测试、28/28 黄金截图、gitleaks、依赖漏洞审计、AOT 冒烟与 NSIS 安装/卸载验证。 |
 
 ## 界面
 
@@ -53,7 +53,7 @@ WinTask 用 **C# 15 / .NET 11 NativeAOT + AwAUI** 重做 Windows 任务管理器
 | **性能视图** | CPU、内存、磁盘、网络、多 GPU、电池、NPU；60/120/300 秒图表；逻辑处理器与 NUMA；GPU 引擎/显存；磁盘 SMART；电池双图；资源列表左图右字，窄窗口自动单列滚动不重叠。 |
 | **壳层与个性化** | 居中命令面板（`Ctrl+K`）、应用菜单/经典菜单、7 分类设置、托盘图标与悬停卡片、全局热键 `Ctrl+Alt+Esc`、中英文界面、浅/深/高对比主题、双可拖分隔条。 |
 | **默认安全** | 标准权限；按次 `--elevated-helper`（命名管道 + 多重调用者校验 + 命令白名单 + 一次性 nonce）；无服务/无驱动；默认离线、零遥测；IFEO 可逆；手动更新验签。 |
-| **工程品质** | C# 15 / .NET 11 NativeAOT 单文件；无运行期反射、`dynamic`、EF Core 或 WMI；锁文件还原、AOT/裁剪警告清零；SBOM、SHA-256 与可复现打包脚本。 |
+| **工程品质** | C# 15 / .NET 11 NativeAOT 单文件；无运行期反射、`dynamic`、EF Core 或 WMI；锁文件还原、AOT/裁剪警告清零；SBOM、SHA-256 与可复现打包脚本；应用内关于页内嵌完整 MIT 许可证与第三方许可声明。 |
 
 ## 版本范围
 
@@ -95,11 +95,11 @@ powershell -ExecutionPolicy Bypass -File scripts/release.ps1 -Publish -NsisPath 
 
 | 项目 | 结果 |
 |---|---|
-| 测试 | **107/107 通过**（Domain 15 · Engine/Storage 41 · UI Headless 24 · Windows 集成 27） |
-| 视觉回归 | **26/26** 黄金截图逐像素一致（0 容差）+ 英文 UI 扫描通过 |
+| 测试 | **108/108 通过**（Domain 15 · Engine/Storage 41 · UI Headless 25 · Windows 集成 27） |
+| 视觉回归 | **28/28** 黄金截图逐像素一致（0 容差）+ 英文 UI 扫描通过 |
 | 启动 | 冷启动 P95 **118.06 ms**（软件）/ **125.86 ms**（D3D11）；热启动 P95 **75.2 ms** |
 | 交互 | UI tick P95 **3.22–3.48 ms**；1000 行排序 **1.16 ms**、平滑滚动 **2.39 ms**、远距跳转 **12.20 ms** |
-| 产物 | NativeAOT `WinTask.exe` **17,799,168 字节（16.97 MiB）**；NSIS 5,921,698 字节；便携 ZIP 7,672,633 字节 |
+| 产物 | NativeAOT `WinTask.exe` **17,846,272 字节（17.02 MiB）**；NSIS 5,933,456 字节；便携 ZIP 7,689,086 字节 |
 | 已知边界 | 0.1.0 按 ADR-0014 跳过空闲工作集/72 h soak/VM 测试；EV 签名与生产更新 URL/公钥待外部注入 |
 
 完整数据、历史基线与未验证项见 [0.1.0 验证记录](docs/wintask-0.1.0-verification.md)。
@@ -139,3 +139,5 @@ QQ 群号：**861701503**
 ## 许可
 
 [MIT](LICENSE) © 2026 WinTask contributors
+
+第三方组件许可声明：[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)

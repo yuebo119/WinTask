@@ -355,6 +355,92 @@ public sealed class ProcessTableHeadlessTests
     }
 
     [Test]
+    public async Task About_page_exposes_actions_and_embedded_legal_documents()
+    {
+        AppRuntime runtime = CreateRuntime();
+        await runtime.Sampler.SampleOnceAsync();
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames();
+        AppModel model = page.Model!;
+        string? copied = null;
+        string? openedUri = null;
+        bool logsOpened = false;
+        model.CopyTextAsync = text =>
+        {
+            copied = text;
+            return Task.CompletedTask;
+        };
+        model.OpenUriAsync = uri =>
+        {
+            openedUri = uri;
+            return Task.CompletedTask;
+        };
+        model.OpenLogsFolderAction = () =>
+        {
+            logsOpened = true;
+            return Task.CompletedTask;
+        };
+
+        model.OpenSettings("about");
+        host.RunFrames();
+        string about = host.Root.RootElement.TextContent;
+        foreach (string expected in new[]
+        {
+            "WinTask", "0.1.0", "发布候选", "检查更新", "复制脱敏诊断信息", "退出 WinTask",
+            "GitHub 仓库", "github.com/yuebo119/WinTask", "QQ 交流群", "861701503",
+            "许可证", "查看许可证", "第三方组件", "查看许可声明", "日志", "打开日志文件夹",
+        })
+        {
+            await Assert.That(about).Contains(expected).WithComparison(StringComparison.Ordinal);
+        }
+
+        string license = LegalDocuments.Get(LegalDocumentKind.License);
+        await Assert.That(license).Contains("MIT License").WithComparison(StringComparison.Ordinal);
+        await Assert.That(license).Contains("Permission is hereby granted").WithComparison(StringComparison.Ordinal);
+        string thirdParty = LegalDocuments.Get(LegalDocumentKind.ThirdParty);
+        await Assert.That(thirdParty).Contains("Third-Party Notices - WinTask 0.1.0").WithComparison(StringComparison.Ordinal);
+        await Assert.That(thirdParty).Contains("AwAUI").WithComparison(StringComparison.Ordinal);
+        await Assert.That(thirdParty).Contains("ISC License").WithComparison(StringComparison.Ordinal);
+        await Assert.That(thirdParty).Contains("github.com/AwAUI/AwAUI").WithComparison(StringComparison.Ordinal);
+
+        model.OpenLegalDocument(LegalDocumentKind.License);
+        host.RunFrames();
+        string licenseModal = host.Root.RootElement.TextContent;
+        await Assert.That(licenseModal).Contains("许可证").WithComparison(StringComparison.Ordinal);
+        await Assert.That(licenseModal).Contains("MIT License").WithComparison(StringComparison.Ordinal);
+        await Assert.That(licenseModal).Contains("复制全文").WithComparison(StringComparison.Ordinal);
+        model.CloseLegalDocument();
+        model.OpenLegalDocument(LegalDocumentKind.ThirdParty);
+        host.RunFrames();
+        string thirdPartyModal = host.Root.RootElement.TextContent;
+        await Assert.That(thirdPartyModal).Contains("第三方组件许可声明").WithComparison(StringComparison.Ordinal);
+        await Assert.That(thirdPartyModal).Contains("ISC License").WithComparison(StringComparison.Ordinal);
+        model.CloseLegalDocument();
+        host.RunFrames();
+        await Assert.That(model.Ui.Peek().LegalDocument).IsNull();
+
+        await model.OpenExternalUrlAsync("https://github.com/yuebo119/WinTask/issues");
+        await Assert.That(openedUri).IsEqualTo("https://github.com/yuebo119/WinTask/issues");
+        openedUri = null;
+        await model.OpenExternalUrlAsync("file:///C:/Windows/System32/cmd.exe");
+        await Assert.That(openedUri).IsNull();
+        await model.OpenLogsFolderAsync();
+        await Assert.That(logsOpened).IsTrue();
+        await model.CopyTextAndToastAsync("861701503", "已复制 QQ 群号");
+        await Assert.That(copied).IsEqualTo("861701503");
+        await Assert.That(model.Ui.Peek().Toast?.Message).IsEqualTo("已复制 QQ 群号");
+
+        model.UpdateSettings(s => s.Language.Preference = LanguagePreference.English);
+        host.RunFrames();
+        string englishAbout = host.Root.RootElement.TextContent;
+        await Assert.That(englishAbout).Contains("Release candidate").WithComparison(StringComparison.Ordinal);
+        await Assert.That(englishAbout).Contains("View license").WithComparison(StringComparison.Ordinal);
+        await Assert.That(englishAbout).Contains("View third-party notices").WithComparison(StringComparison.Ordinal);
+    }
+
+    [Test]
     public async Task AppModel_selection_sorting_and_column_state_roundtrip()
     {
         AppRuntime runtime = CreateRuntime();

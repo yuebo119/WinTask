@@ -96,6 +96,30 @@ internal static class WtIcons
     public static readonly SvgDocument External = Parse(
         "<path d=\"M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6\"/>");
 
+    public static readonly SvgDocument Globe = Parse(
+        "<circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"M2 12h20\"/>" +
+        "<path d=\"M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10\"/>");
+
+    public static readonly SvgDocument BookOpen = Parse(
+        "<path d=\"M12 7v14\"/><path d=\"M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z\"/>");
+
+    public static readonly SvgDocument Scale = Parse(
+        "<path d=\"m16 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z\"/>" +
+        "<path d=\"m2 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z\"/>" +
+        "<path d=\"M7 21h10M12 3v18M3 7h2c2 0 5-1 7-2 2 1 5 2 7 2h2\"/>");
+
+    public static readonly SvgDocument Package = Parse(
+        "<path d=\"m7.5 4.27 9 5.15\"/>" +
+        "<path d=\"M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z\"/>" +
+        "<path d=\"m3.3 7 8.7 5 8.7-5M12 22V12\"/>");
+
+    public static readonly SvgDocument MessageCircle = Parse(
+        "<path d=\"M7.9 20A9 9 0 1 0 4 16.1L2 22Z\"/>");
+
+    public static readonly SvgDocument FileText = Parse(
+        "<path d=\"M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z\"/>" +
+        "<path d=\"M14 2v4a2 2 0 0 0 2 2h4M10 9H8M16 13H8M16 17H8\"/>");
+
     public static readonly SvgDocument Clock = Parse("<circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M12 7v5l3 2\"/>");
 
     public static readonly SvgDocument Square = Parse("<rect x=\"5\" y=\"5\" width=\"14\" height=\"14\" rx=\"1.5\"/>");

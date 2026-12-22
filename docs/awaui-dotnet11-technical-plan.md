@@ -432,7 +432,7 @@ public sealed class WinTaskApp : Application
 - **键盘**：方向键/PageUp/PageDown/Home/End；Enter 详情；Ctrl+F 搜索；Ctrl+K 命令面板；Delete 结束；Ctrl+C 复制；空格暂停刷新；F5 刷新。
 - **无障碍**：表头 `role="columnheader"`/`aria-sort`；可见行镜像 `role="row"` + `part=item` + `aria-posinset/setsize/aria-selected` + 完整 `aria-label`；UIA 树可读；屏幕阅读器实机朗读待验证。
 - **性能细节**：高频滚动/悬停路径不写 `State<T>`、不在 `OnScroll` 里 `Build()`；表格放进有界容器（`flex:1;min-height:0`）；Headless 跳转 P95 12.29 ms、平滑 P95 2.39 ms；UI tick P95 2.97–3.76 ms（ADR-0010）。
-- **测试**：Headless 断言 1000 行只绘制/实例化约 24–25 行、滚动 `BuildCount` 不变、末行语义行可见、重建后语义行不重复、水平滚动名称冻结、图标位图/字形回退、960×600 性能卡片不重叠与资源迷你图在左；黄金截图 26 张覆盖浅/深/高对比/200% DPI/960×600 性能页并通过 `--check`。
+- **测试**：Headless 断言 1000 行只绘制/实例化约 24–25 行、滚动 `BuildCount` 不变、末行语义行可见、重建后语义行不重复、水平滚动名称冻结、图标位图/字形回退、960×600 性能卡片不重叠与资源迷你图在左；黄金截图 28 张覆盖浅/深/高对比/200% DPI/960×600 性能页、关于页与第三方许可声明并通过 `--check`。
 
 ### 7.4 图表
 

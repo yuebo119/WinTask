@@ -281,7 +281,7 @@ flowchart LR
 
 - 性能门禁与实现状态见 `docs/wintask-0.1.0-verification.md` 与 `docs/wintask-test-performance-plan.md`；
 - 0.1.0 实测：冷启动 P95 118.06/125.86 ms、热启动 P95 75.2 ms、UI tick P95 3.22–3.48 ms、1000 行排序 1.16 ms、平滑滚动 2.39 ms；
-- NativeAOT 单文件 17,799,168 字节；107 项测试；26 张黄金截图；AOT 冒烟与 NSIS 安装/卸载冒烟通过；
+- NativeAOT 单文件 17,846,272 字节；108 项测试；28 张黄金截图；AOT 冒烟与 NSIS 安装/卸载冒烟通过；
 - 0.1.0 按 ADR-0014 跳过空闲工作集 ≤80 MB、72 h soak 与 VM 测试；这些仍作为后续版本验证项；
 - 正确性测试：与系统性能计数器和任务管理器同刻快照做容差对比；PID 复用、父进程先退出、短命进程、无 GPU/无 NPU、权限不足等不变量测试；
 - 发布门禁：`dotnet format --verify-no-changes`、SDK 分析器 warnings-as-errors、AOT/trim 警告清零、`dotnet list package --vulnerable`、测试全过、gitleaks 无泄漏。
@@ -326,7 +326,7 @@ HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\t
 
 | 阶段 | 版本 | 交付 | 退出标准 |
 |---|---|---|---|
-| 已交付 | 0.1.0 发布候选 | 进程/性能核心、现代壳层、响应式、托盘/热键、更新验签、替换向导、测试与安装验证 | 107/107 测试、26/26 黄金截图、性能门禁、AOT 与 NSIS 冒烟通过；待 EV 签名与生产更新通道 |
+| 已交付 | 0.1.0 发布候选 | 进程/性能核心、现代壳层、响应式、托盘/热键、更新验签、替换向导、测试与安装验证 | 108/108 测试、28/28 黄金截图、性能门禁、AOT 与 NSIS 冒烟通过；待 EV 签名与生产更新通道 |
 | 下一阶段 | 0.2.0 | 服务、启动项、连接、文件占用；完整列管理/换位；桌面/任务栏监控；窗口操作 | 0.2.0 P0 验收通过；性能不回退；无新增服务/驱动 |
 | 下一阶段 | 0.3.0 | 历史 7 天/30 天、Why Slow、WCT、签名/哈希、转储/UAC 虚拟化、CLI/JSON、`.wtrace` | 0.3.0 P0 验收通过；8 个典型场景根因命中 ≥80%；7 天 soak；AOT 发布通过 |
 | 下一阶段 | 0.4.0 | 稳定性/性能、MCP 完善、可选外部哈希信誉查询、更多语言、无障碍全面验收 | 0.4.0 验收通过 |

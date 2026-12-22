@@ -112,6 +112,8 @@ public sealed record UiState
 
     public string SettingsCategory { get; init; } = "appearance";
 
+    public LegalDocumentKind? LegalDocument { get; init; }
+
     public bool ShortcutsOpen { get; init; }
 
     public bool NewTaskOpen { get; init; }
@@ -232,6 +234,10 @@ public sealed class AppModel
     public NullableRing DetailCpuHistory { get; } = new();
 
     public Func<string, Task>? CopyTextAsync { get; set; }
+
+    public Func<string, Task>? OpenUriAsync { get; set; }
+
+    public Func<Task>? OpenLogsFolderAction { get; set; }
 
     public Func<Task>? OpenResourceMonitorAsync { get; set; }
 
@@ -758,11 +764,59 @@ public sealed class AppModel
     }
 
     public void OpenSettings(string category = "appearance") =>
-        Ui.Update(s => s with { SettingsOpen = true, SettingsCategory = category, ContextMenu = null, AppMenuOpen = false, ClassicMenu = null });
+        Ui.Update(s => s with { SettingsOpen = true, SettingsCategory = category, LegalDocument = null, ContextMenu = null, AppMenuOpen = false, ClassicMenu = null });
 
-    public void CloseSettings() => Ui.Update(s => s with { SettingsOpen = false });
+    public void CloseSettings() => Ui.Update(s => s with { SettingsOpen = false, LegalDocument = null });
 
-    public void SetSettingsCategory(string category) => UpdateUi(s => s with { SettingsCategory = category });
+    public void SetSettingsCategory(string category) => UpdateUi(s => s with { SettingsCategory = category, LegalDocument = null });
+
+    public void OpenLegalDocument(LegalDocumentKind document) =>
+        Ui.Update(s => s with { LegalDocument = document, ContextMenu = null, AppMenuOpen = false, ClassicMenu = null });
+
+    public void CloseLegalDocument() => UpdateUi(s => s with { LegalDocument = null });
+
+    public async Task OpenExternalUrlAsync(string url)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out Uri? uri)
+            || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+        {
+            ShowToast("链接无效", NoticeKind.Warning);
+            return;
+        }
+
+        if (OpenUriAsync is null)
+        {
+            ShowToast("当前环境无法打开链接", NoticeKind.Warning);
+            return;
+        }
+
+        try
+        {
+            await OpenUriAsync(uri.AbsoluteUri).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            ShowToast("无法打开链接", NoticeKind.Warning);
+        }
+    }
+
+    public async Task OpenLogsFolderAsync()
+    {
+        if (OpenLogsFolderAction is null)
+        {
+            ShowToast("当前环境无法打开日志目录", NoticeKind.Warning);
+            return;
+        }
+
+        try
+        {
+            await OpenLogsFolderAction().ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            ShowToast("无法打开日志目录", NoticeKind.Warning);
+        }
+    }
 
     public void OpenShortcuts() =>
         Ui.Update(s => s with { ShortcutsOpen = true, ContextMenu = null, AppMenuOpen = false, ClassicMenu = null });

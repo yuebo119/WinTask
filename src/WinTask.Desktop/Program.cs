@@ -120,6 +120,7 @@ public static class Program
             TimeProvider = timeProvider,
             SelfPid = (uint)Environment.ProcessId,
             IsElevated = windows.IsElevated,
+            GitHubUrl = "https://github.com/yuebo119/WinTask",
             StoppingToken = cts.Token,
         };
 
