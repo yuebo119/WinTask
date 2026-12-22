@@ -39,9 +39,11 @@ public sealed class AppRuntime
 
     public bool IsElevated { get; set; }
 
+    public const string DefaultGitHubUrl = "https://github.com/yuebo119/WinTask";
+
     public string Version { get; init; } = "0.1.0";
 
-    public string GitHubUrl { get; init; } = "https://github.com/yuebo119/WinTask";
+    public string GitHubUrl { get; init; } = DefaultGitHubUrl;
 
     public CancellationToken StoppingToken { get; set; }
 }

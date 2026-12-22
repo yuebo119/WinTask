@@ -293,7 +293,7 @@ public static class Overlays
 
         if (Matches("检查更新", "update"))
         {
-            items.Add(new PaletteItem("操作", "检查更新（手动 HTTPS）", "操作", () => _ = model.CheckForUpdatesAsync()));
+            items.Add(new PaletteItem("操作", "检查更新（GitHub Releases）", "操作", () => _ = model.CheckForUpdatesAsync()));
         }
 
         if (Matches("打开资源监视器", "resmon"))
@@ -745,15 +745,20 @@ public static class Overlays
     internal static NodeList BuildAboutContent(AppModel model, UiState ui)
     {
         var nodes = new NodeList();
-        AddSettingsTitle(nodes, "关于 WinTask", "版本、手动更新、许可证、第三方组件与支持信息。");
-        nodes.Add(BuildAboutHero(model, ui));
+        AddSettingsTitle(nodes, "关于 WinTask", "版本、更新、许可证、版权声明与支持信息。");
+        nodes.Add(BuildAboutHero(model));
+        nodes.Add(new Text("版本与更新") { Class = "wt-about-section-title" });
+        nodes.Add(BuildAboutUpdateCard(model, ui));
         nodes.Add(new Text("项目与支持") { Class = "wt-about-section-title" });
-        nodes.Add(BuildAboutLinks(model));
-        nodes.Add(BuildAboutSupport(model));
+        nodes.Add(BuildAboutProjectCard(model));
+        nodes.Add(new Text("法律与声明") { Class = "wt-about-section-title" });
+        nodes.Add(BuildAboutLegalCard(model));
+        nodes.Add(new Text("诊断与日志") { Class = "wt-about-section-title" });
+        nodes.Add(BuildAboutDiagnosticsCard(model));
         return nodes;
     }
 
-    private static Node BuildAboutHero(AppModel model, UiState ui)
+    private static Node BuildAboutHero(AppModel model)
     {
         var main = new Div
         {
@@ -771,127 +776,194 @@ public static class Overlays
                     ],
                 },
                 new Text("快速、原生、诚实的 Windows 任务管理器与诊断台。") { Class = "wt-about-tagline" },
-                new Text("C# 15 / .NET 11 NativeAOT 单文件 · 无服务、无驱动 · 默认离线、零遥测") { Class = "wt-about-meta" },
+                new Text("C# 15 / .NET 11 NativeAOT 单文件 · 无服务 · 无驱动 · 默认离线 · 零遥测") { Class = "wt-about-meta" },
                 new Text(model.Runtime.IsElevated ? "当前以管理员权限运行。" : "当前以标准权限运行；部分系统进程信息与操作受限。") { Class = "wt-about-meta" },
-                new Text("© 2026 WinTask contributors · MIT License") { Class = "wt-about-meta" },
+                new Text("© 2026 WinTask contributors · MIT License") { Class = "wt-about-copyright" },
             ],
         };
-        main.Children.Add(string.IsNullOrEmpty(ui.UpdateStatus)
-            ? new Text("更新仅手动触发；清单 ECDSA P-256 + SHA-256 与安装包 Authenticode 验签；失败保留旧版。") { Class = "wt-about-update-note" }
-            : new Text(ui.UpdateStatus) { Class = "wt-about-update-status" });
-
-        var actions = new Div
-        {
-            Class = "wt-about-actions",
-            Children =
-            [
-                UiKit.Button("检查更新", () => _ = model.CheckForUpdatesAsync(), "primary small", icon: WtIcons.Refresh),
-                UiKit.Button("复制脱敏诊断信息", () => _ = CopyDiagnosticsAsync(model), "small", icon: WtIcons.Copy),
-                UiKit.Button("退出 WinTask", () => model.RequestExit?.Invoke(), "small", icon: WtIcons.Power),
-            ],
-        };
-
         return new Div
         {
             Class = "wt-about-hero",
-            Children = [UiKit.BrandIcon(72, "wt-about-hero-icon"), main, actions],
+            Children = [UiKit.BrandIcon(64, "wt-about-hero-icon"), main],
         };
     }
 
-    private static Node BuildAboutLinks(AppModel model)
+    private static Node BuildAboutUpdateCard(AppModel model, UiState ui)
+    {
+        var card = new Div { Class = "wt-about-card wt-about-update-card" };
+        var header = new Div { Class = "wt-about-card-head" };
+        header.Children.Add(new Div { Class = "wt-about-card-icon", Children = [UiKit.Icon(WtIcons.Refresh, 15)] });
+        header.Children.Add(new Text("GitHub Releases") { Class = "wt-about-card-title" });
+        header.Children.Add(new Div { Class = "wt-about-card-spacer" });
+        header.Children.Add(UiKit.Badge(UpdatePhaseLabel(ui.UpdatePhase), "wt-about-update-badge " + UpdatePhaseClass(ui.UpdatePhase)));
+        card.Children.Add(header);
+
+        string status = string.IsNullOrEmpty(ui.UpdateStatus)
+            ? "更新仅手动触发：从 GitHub Releases 检查最新正式版本，下载后校验 SHA-256 与代码签名（如有）；未签名构建需确认安装，失败保留当前版本。"
+            : ui.UpdateStatus;
+        card.Children.Add(new Text(status) { Class = "wt-about-update-status" });
+
+        if (ui.UpdatePhase == UpdateUiPhase.Available && !string.IsNullOrEmpty(ui.UpdateVersion))
+        {
+            var box = new Div { Class = "wt-about-release-box" };
+            var releaseHead = new Div { Class = "wt-about-release-head" };
+            releaseHead.Children.Add(new Text($"新版本 v{ui.UpdateVersion}") { Class = "wt-about-release-title" });
+            if (ui.UpdateSizeBytes > 0)
+            {
+                double megabytes = ui.UpdateSizeBytes / (1024.0 * 1024.0);
+                releaseHead.Children.Add(new Text(string.Create(CultureInfo.InvariantCulture, $"{megabytes:0.0} MB")) { Class = "wt-about-release-size" });
+            }
+
+            box.Children.Add(releaseHead);
+            if (!string.IsNullOrWhiteSpace(ui.UpdateNotes))
+            {
+                box.Children.Add(new Text(ui.UpdateNotes!) { Class = "wt-about-release-notes" });
+            }
+
+            var actions = new Div { Class = "wt-about-card-actions" };
+            actions.Children.Add(UiKit.Button("下载并更新", () => _ = model.DownloadUpdateAsync(), "primary small", icon: WtIcons.ArrowDown));
+            if (!string.IsNullOrEmpty(ui.UpdateReleaseUrl))
+            {
+                string url = ui.UpdateReleaseUrl!;
+                actions.Children.Add(UiKit.Button("发布说明", () => _ = model.OpenExternalUrlAsync(url), "ghost small", icon: WtIcons.External));
+            }
+
+            box.Children.Add(actions);
+            card.Children.Add(box);
+        }
+        else if (ui.UpdatePhase == UpdateUiPhase.Downloading)
+        {
+            var progress = new Div { Class = "wt-about-progress" };
+            progress.Children.Add(new Div
+            {
+                Class = "wt-about-progress-fill",
+                Style = string.Create(CultureInfo.InvariantCulture, $"width:{Math.Clamp(ui.UpdateProgressPercent, 0, 100)}%;"),
+            });
+            card.Children.Add(progress);
+            var actions = new Div { Class = "wt-about-card-actions" };
+            actions.Children.Add(UiKit.Button("取消下载", model.CancelUpdateAsync, "ghost small", icon: WtIcons.X));
+            card.Children.Add(actions);
+        }
+        else if (ui.UpdatePhase == UpdateUiPhase.Ready && !string.IsNullOrEmpty(ui.UpdateVersion))
+        {
+            var box = new Div { Class = "wt-about-release-box" };
+            var releaseHead = new Div { Class = "wt-about-release-head" };
+            releaseHead.Children.Add(new Text($"更新包 v{ui.UpdateVersion} 已就绪") { Class = "wt-about-release-title" });
+            box.Children.Add(releaseHead);
+            box.Children.Add(new Text(ui.UpdateIsSigned
+                ? "已通过 Authenticode 签名校验，可重启并安装更新。"
+                : "未签名构建：该更新包未做代码签名，仅通过 GitHub Release 的 SHA-256 校验；点击“重启并更新”即表示确认安装。")
+            {
+                Class = ui.UpdateIsSigned ? "wt-about-verify-ok" : "wt-about-verify-warn",
+            });
+            var actions = new Div { Class = "wt-about-card-actions" };
+            actions.Children.Add(UiKit.Button("重启并更新", () => _ = model.InstallPreparedUpdateAsync(), "primary small", icon: WtIcons.Refresh));
+            if (!string.IsNullOrEmpty(ui.UpdateReleaseUrl))
+            {
+                string url = ui.UpdateReleaseUrl!;
+                actions.Children.Add(UiKit.Button("发布说明", () => _ = model.OpenExternalUrlAsync(url), "ghost small", icon: WtIcons.External));
+            }
+
+            box.Children.Add(actions);
+            card.Children.Add(box);
+        }
+
+        bool busy = ui.UpdatePhase is UpdateUiPhase.Checking or UpdateUiPhase.Downloading or UpdateUiPhase.Installing;
+        string checkClass = ui.UpdatePhase is UpdateUiPhase.Idle or UpdateUiPhase.UpToDate or UpdateUiPhase.Failed or UpdateUiPhase.Unsupported
+            ? "primary small"
+            : "small";
+        var footer = new Div { Class = "wt-about-card-actions" };
+        footer.Children.Add(UiKit.Button("检查更新", () => _ = model.CheckForUpdatesAsync(), checkClass, icon: WtIcons.Refresh, disabled: busy));
+        footer.Children.Add(UiKit.Button("查看发行版", () => _ = model.OpenExternalUrlAsync(model.Runtime.GitHubUrl.TrimEnd('/') + "/releases"), "ghost small", icon: WtIcons.External));
+        card.Children.Add(footer);
+        return card;
+    }
+
+    private static string UpdatePhaseLabel(UpdateUiPhase phase) => phase switch
+    {
+        UpdateUiPhase.Checking => "检查中",
+        UpdateUiPhase.UpToDate => "已是最新",
+        UpdateUiPhase.Available => "发现新版本",
+        UpdateUiPhase.Downloading => "下载中",
+        UpdateUiPhase.Ready => "可安装",
+        UpdateUiPhase.Installing => "安装中",
+        UpdateUiPhase.Failed => "检查失败",
+        UpdateUiPhase.Unsupported => "不可用",
+        _ => "未检查",
+    };
+
+    private static string UpdatePhaseClass(UpdateUiPhase phase) => phase switch
+    {
+        UpdateUiPhase.UpToDate or UpdateUiPhase.Ready => "ok",
+        UpdateUiPhase.Available or UpdateUiPhase.Downloading or UpdateUiPhase.Checking or UpdateUiPhase.Installing => "busy",
+        UpdateUiPhase.Failed or UpdateUiPhase.Unsupported => "warn",
+        _ => "idle",
+    };
+
+    private static Node BuildAboutProjectCard(AppModel model)
     {
         string repo = model.Runtime.GitHubUrl.TrimEnd('/');
         string repoDisplay = repo
             .Replace("https://", string.Empty, StringComparison.OrdinalIgnoreCase)
             .Replace("http://", string.Empty, StringComparison.OrdinalIgnoreCase);
-        var grid = new Div { Class = "wt-about-links" };
-        grid.Children.Add(AboutLinkCard(
-            model,
-            WtIcons.Globe,
-            "GitHub 仓库",
-            repoDisplay,
-            "源代码、版本发布与问题反馈",
-            ("打开仓库", repo, WtIcons.External),
-            ("问题反馈", repo + "/issues", WtIcons.MessageCircle),
-            ("发行版", repo + "/releases", WtIcons.Package)));
-        grid.Children.Add(AboutLinkCard(
-            model,
-            WtIcons.BookOpen,
-            "文档与帮助",
-            "README · 架构设计 · 验证记录",
-            "离线文档与完整的工程记录",
-            ("文档索引", repo + "/blob/main/docs/README.md", WtIcons.BookOpen),
-            ("快速开始", repo + "/blob/main/README.md", WtIcons.FileText),
-            ("更新日志", repo + "/blob/main/CHANGELOG.md", WtIcons.History)));
-        return grid;
-    }
-
-    private static Node AboutLinkCard(
-        AppModel model,
-        SvgDocument icon,
-        string title,
-        string subtitle,
-        string description,
-        params (string Label, string Url, SvgDocument Icon)[] actions)
-    {
-        var card = new Div
-        {
-            Class = "wt-about-link-card",
-            Children =
-            [
-                new Div
-                {
-                    Class = "wt-about-link-head",
-                    Children =
-                    [
-                        new Div { Class = "wt-about-link-icon", Children = [UiKit.Icon(icon, 18)] },
-                        new Div
-                        {
-                            Class = "wt-about-link-text",
-                            Children =
-                            [
-                                new Text(title) { Class = "wt-about-link-title" },
-                                new Text(subtitle) { Class = "wt-about-link-sub" },
-                            ],
-                        },
-                    ],
-                },
-                new Text(description) { Class = "wt-about-link-desc" },
-            ],
-        };
-        var actionRow = new Div { Class = "wt-about-link-actions" };
-        foreach ((string label, string url, SvgDocument actionIcon) in actions)
-        {
-            string captured = url;
-            actionRow.Children.Add(UiKit.Button(label, () => _ = model.OpenExternalUrlAsync(captured), "ghost small", icon: actionIcon));
-        }
-
-        card.Children.Add(actionRow);
-        return card;
-    }
-
-    private static Node BuildAboutSupport(AppModel model)
-    {
-        var list = new Div { Class = "wt-about-list" };
-        list.Children.Add(AboutRow(
+        var card = new Div { Class = "wt-about-card" };
+        var head = new Div { Class = "wt-about-card-head" };
+        head.Children.Add(new Div { Class = "wt-about-card-icon", Children = [UiKit.Icon(WtIcons.Globe, 15)] });
+        head.Children.Add(new Text("GitHub 仓库") { Class = "wt-about-card-title" });
+        head.Children.Add(new Div { Class = "wt-about-card-spacer" });
+        head.Children.Add(AboutLinkAnchor(model, repo, repoDisplay, "打开 GitHub 仓库"));
+        card.Children.Add(head);
+        card.Children.Add(new Text("源代码、正式版本发布、问题反馈与更新日志；点击上方链接可直接打开 GitHub 仓库。") { Class = "wt-about-card-desc" });
+        var actions = new Div { Class = "wt-about-card-actions" };
+        actions.Children.Add(UiKit.Button("打开仓库", () => _ = model.OpenExternalUrlAsync(repo), "ghost small", icon: WtIcons.External));
+        actions.Children.Add(UiKit.Button("问题反馈", () => _ = model.OpenExternalUrlAsync(repo + "/issues"), "ghost small", icon: WtIcons.MessageCircle));
+        actions.Children.Add(UiKit.Button("发行版", () => _ = model.OpenExternalUrlAsync(repo + "/releases"), "ghost small", icon: WtIcons.Package));
+        actions.Children.Add(UiKit.Button("文档索引", () => _ = model.OpenExternalUrlAsync(repo + "/blob/main/docs/README.md"), "ghost small", icon: WtIcons.BookOpen));
+        actions.Children.Add(UiKit.Button("快速开始", () => _ = model.OpenExternalUrlAsync(repo + "/blob/main/README.md"), "ghost small", icon: WtIcons.FileText));
+        actions.Children.Add(UiKit.Button("更新日志", () => _ = model.OpenExternalUrlAsync(repo + "/blob/main/CHANGELOG.md"), "ghost small", icon: WtIcons.History));
+        card.Children.Add(actions);
+        card.Children.Add(AboutRow(
             WtIcons.MessageCircle,
             "QQ 交流群",
             "中文社区；问题反馈与使用交流",
             "861701503",
             UiKit.Button("复制群号", () => _ = model.CopyTextAndToastAsync("861701503", "已复制 QQ 群号"), "small", icon: WtIcons.Copy)));
-        list.Children.Add(AboutRow(
+        return card;
+    }
+
+    private static Node BuildAboutLegalCard(AppModel model)
+    {
+        var card = new Div { Class = "wt-about-card" };
+        card.Children.Add(AboutRow(
             WtIcons.Scale,
-            "许可证",
-            "WinTask 依据 MIT License 发布；可自由使用、修改与分发，需保留版权与许可声明。",
+            "许可证与版权声明",
+            "WinTask 依据 MIT License 发布；版权 © 2026 WinTask contributors。使用、修改与再分发需保留版权与许可声明。",
             null,
             UiKit.Button("查看许可证", () => model.OpenLegalDocument(LegalDocumentKind.License), "small", icon: WtIcons.FileText)));
-        list.Children.Add(AboutRow(
+        card.Children.Add(AboutRow(
             WtIcons.Package,
-            "第三方组件",
-            "列出发布版本包含的第三方组件、版本、许可标识与完整许可文本。",
+            "第三方组件与许可",
+            "发布版本包含的第三方组件、版本、许可标识与完整许可文本（MIT / ISC），随应用离线提供。",
             null,
             UiKit.Button("查看许可声明", () => model.OpenLegalDocument(LegalDocumentKind.ThirdParty), "small", icon: WtIcons.FileText)));
-        list.Children.Add(AboutRow(
+        card.Children.Add(AboutRow(
+            WtIcons.Shield,
+            "隐私与安全声明",
+            "默认离线、零遥测、无后台服务、无内核驱动；仅在你手动点击“检查更新”或下载更新时访问 GitHub Releases，不发送使用数据。",
+            null));
+        return card;
+    }
+
+    private static Node BuildAboutDiagnosticsCard(AppModel model)
+    {
+        var card = new Div { Class = "wt-about-card" };
+        card.Children.Add(AboutRow(
+            WtIcons.Copy,
+            "脱敏诊断信息",
+            "复制版本、权限、数据源健康、性能计数与设置摘要；不包含用户名、路径、命令行或 URL。",
+            null,
+            UiKit.Button("复制脱敏诊断信息", () => _ = CopyDiagnosticsAsync(model), "small", icon: WtIcons.Copy)));
+        card.Children.Add(AboutRow(
             WtIcons.Folder,
             "日志",
             "仅保存于本机，不记录命令行、凭据或文件内容；公开日志前请检查路径中的用户名。",
@@ -902,7 +974,41 @@ public static class Overlays
                 "small",
                 icon: WtIcons.Folder,
                 tooltip: "在资源管理器中打开日志目录")));
-        return list;
+        card.Children.Add(AboutRow(
+            WtIcons.Power,
+            "退出应用",
+            "关闭 WinTask；默认不驻留后台，除非在设置中启用托盘。",
+            null,
+            UiKit.Button("退出 WinTask", () => model.RequestExit?.Invoke(), "small", icon: WtIcons.Power)));
+        return card;
+    }
+
+    private static Div AboutLinkAnchor(AppModel model, string url, string label, string ariaLabel)
+    {
+        string captured = url;
+        var anchor = new Div
+        {
+            Class = "wt-about-anchor",
+            Role = Role.Button,
+            TabIndex = 0,
+            AriaLabel = ariaLabel,
+            Children = [new Text(label)],
+        };
+        anchor.OnClick = e =>
+        {
+            e.StopPropagation();
+            _ = model.OpenExternalUrlAsync(captured);
+        };
+        anchor.OnKeyDown = e =>
+        {
+            if (e.Key is "Enter" or " ")
+            {
+                e.PreventDefault();
+                _ = model.OpenExternalUrlAsync(captured);
+            }
+        };
+        anchor.Attributes["title"] = url;
+        return anchor;
     }
 
     private static Node AboutRow(SvgDocument icon, string title, string description, string? value, params Node[] actions)
@@ -921,15 +1027,18 @@ public static class Overlays
             main.Children.Add(new Text(value!) { Class = "wt-about-row-value" });
         }
 
+        var children = new NodeList();
+        children.Add(new Div { Class = "wt-about-row-icon", Children = [UiKit.Icon(icon, 15)] });
+        children.Add(main);
+        if (actions.Length > 0)
+        {
+            children.Add(new Div { Class = "wt-about-row-actions", Children = [.. actions] });
+        }
+
         return new Div
         {
             Class = "wt-about-row",
-            Children =
-            [
-                new Div { Class = "wt-about-row-icon", Children = [UiKit.Icon(icon, 15)] },
-                main,
-                new Div { Class = "wt-about-row-actions", Children = [.. actions] },
-            ],
+            Children = children,
         };
     }
 

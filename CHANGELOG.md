@@ -8,9 +8,15 @@
 
 ## [Unreleased]
 
+### Added
+
+- 关于页重设计（2026-12-22，ADR-0021）：专业化分区卡片（品牌/版本/发布通道/权限/版权、GitHub Releases 更新、项目与支持、法律与声明、诊断与日志）；GitHub 仓库地址与 Release/文档链接可直接点击跳转；完整版权声明、MIT 许可证与第三方组件许可（MIT/ISC 全文）弹窗、隐私与安全声明（默认离线/零遥测/仅手动检查更新访问 GitHub Releases）；更新卡片显示检查状态、版本/大小/发布说明摘要、下载进度、未签名确认与“重启并更新”。
+- GitHub Releases 手动更新流程（2026-12-22，ADR-0020）：`WindowsUpdateCoordinator` 固定官方仓库 `yuebo119/WinTask`，请求 `releases/latest` 并校验 HTTPS/仓库/资产 URL；仅接受正式稳定版本且拒绝降级；要求 `WinTask.exe` 与 `SHA256SUMS.txt` 资产并解析 SHA-256、与 GitHub 资产 `digest`（如有）交叉校验；下载限定 256 MB、校验大小/PE 头/SHA-256/Authenticode（已签名须有效，未签名标记并需用户确认）；更新器由当前 exe 的临时副本运行，等待旧进程退出后替换 `WinTask.exe` 并保留 `.old` 备份，启动失败自动回滚；移除旧 manifest 更新通道配置与 `scripts/update-channel.ps1`；新增 4 项集成测试与 Headless 更新流程测试（总计 109 项）。
+
 ### Changed
 
-- 发布打包精简（2026-12-22）：GitHub Release 顶层仅发布 `WinTask-<version>-setup.exe`、`wintask-<version>-win-x64-portable.zip` 与 `SHA256SUMS.txt`；`RELEASE-NOTES` 改由 Release 正文呈现，`THIRD-PARTY-NOTICES.md` 保留在安装目录与便携包内（关于页亦内嵌完整许可文本），CycloneDX SBOM 归档为 CI 产物且不再进入便携包/Release 顶层；同步 `scripts/release.ps1`、`.github/workflows/release.yml` 与发布文档。
+- 单文件发布模型（2026-12-22，ADR-0020）：GitHub Release 顶层仅发布 NativeAOT 单文件 `WinTask.exe` 与 `SHA256SUMS.txt`（1 条校验和）；不再发布 NSIS 安装包与便携 ZIP；移除 `packaging/wintask.nsi`；CycloneDX SBOM（36 组件）与第三方许可声明归档为 CI 构建产物（`artifacts/release/sbom/`）；`release.ps1` 显式注入 `-p:Version` 以保证文件/产品版本与发布版本一致；已发布 `v0.1.0` 页面同步精简为 `WinTask.exe` 与 `SHA256SUMS.txt`（保留原 0.1.0 二进制）。
+- 关于页与本地化：新增/更新全部关于页与更新状态中英文文案，`--check-english` 通过；新增 `about-update-1240x800.png` 黄金截图（29 张）。
 
 ## [0.1.0] - 2026-12-22
 

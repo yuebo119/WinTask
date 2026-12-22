@@ -677,40 +677,50 @@ public static class ShellStyles
         .wt-about-thumb { position: absolute; left: 1px; right: 1px; top: 0; height: 40px; border-radius: 999px; background: var(--wt-border-strong); cursor: grab; transition: background 120ms ease; }
         .wt-about-thumb:hover { background: var(--wt-muted-fg); }
         .wt-about-hero {
-            display: flex; align-items: flex-start; gap: 14px; padding: 12px 14px;
+            display: flex; align-items: flex-start; gap: 13px; padding: 13px 14px;
             border: 1px solid var(--wt-border); border-radius: 12px;
             background: linear-gradient(135deg, var(--wt-primary-soft), transparent 58%), var(--wt-card);
         }
-        .wt-about-hero-icon { border-radius: 16px; flex: none; box-shadow: 0 4px 14px rgba(37, 99, 235, 0.16); }
+        .wt-about-hero-icon { border-radius: 15px; flex: none; box-shadow: 0 4px 14px rgba(37, 99, 235, 0.16); }
         .wt-about-hero-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
         .wt-about-title-row { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
-        .wt-about-name { font-size: 24px; font-weight: 700; letter-spacing: -0.025em; line-height: 1.15; }
+        .wt-about-name { font-size: 22px; font-weight: 700; letter-spacing: -0.025em; line-height: 1.15; }
         .wt-status-badge.wt-about-version { font-family: "Cascadia Mono", Consolas, monospace; font-size: 10.5px; }
         .wt-status-badge.wt-about-channel { color: var(--wt-primary); background: var(--wt-primary-soft); border-color: transparent; }
         .wt-about-tagline { font-size: 12.5px; font-weight: 550; color: var(--wt-fg2); line-height: 1.4; white-space: normal; margin-top: 1px; }
         .wt-about-meta { font-size: 11px; color: var(--wt-muted-fg); line-height: 1.45; white-space: normal; }
-        .wt-about-update-note { font-size: 10.5px; color: var(--wt-muted-fg); line-height: 1.45; white-space: normal; margin-top: 3px; }
-        .wt-about-update-status { font-size: 10.5px; color: var(--wt-primary); line-height: 1.45; white-space: normal; margin-top: 3px; }
-        .wt-about-actions { flex: none; width: 154px; display: flex; flex-direction: column; gap: 6px; }
-        .wt-about-actions .wt-btn { width: 100%; justify-content: flex-start; }
-        .wt-about-section-title { margin-top: 8px; font-size: 11px; font-weight: 650; color: var(--wt-muted-fg); letter-spacing: 0.03em; }
-        .wt-about-links { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-        .wt-about-link-card { border: 1px solid var(--wt-border); border-radius: 10px; background: var(--wt-card); padding: 10px 11px 8px; display: flex; flex-direction: column; gap: 5px; min-width: 0; }
-        .wt-about-link-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
-        .wt-about-link-icon { width: 34px; height: 34px; border-radius: 8px; background: var(--wt-muted); color: var(--wt-fg2); display: flex; align-items: center; justify-content: center; flex: none; }
-        .wt-about-link-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-        .wt-about-link-title { font-size: 12.5px; font-weight: 600; color: var(--wt-fg); }
-        .wt-about-link-sub { font-size: 10.5px; color: var(--wt-muted-fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-        .wt-about-link-desc { font-size: 11px; color: var(--wt-muted-fg); line-height: 1.35; white-space: normal; }
-        .wt-about-link-actions { display: flex; flex-wrap: wrap; gap: 4px; padding-top: 6px; border-top: 1px solid var(--wt-border-subtle); }
-        .wt-about-link-actions .wt-btn { height: 24px; padding: 0 7px; font-size: 10.5px; gap: 4px; }
-        .wt-about-list { border: 1px solid var(--wt-border); border-radius: 10px; background: var(--wt-card); overflow: hidden; }
-        .wt-about-row { display: flex; align-items: center; gap: 11px; padding: 8px 12px; border-bottom: 1px solid var(--wt-border-subtle); }
-        .wt-about-row:last-child { border-bottom: none; }
+        .wt-about-copyright { font-size: 10.5px; color: var(--wt-muted-fg); line-height: 1.45; white-space: normal; margin-top: 2px; }
+        .wt-about-section-title { margin-top: 9px; font-size: 11px; font-weight: 650; color: var(--wt-muted-fg); letter-spacing: 0.03em; }
+        .wt-about-card { border: 1px solid var(--wt-border); border-radius: 12px; background: var(--wt-card); padding: 11px 13px; display: flex; flex-direction: column; gap: 7px; min-width: 0; }
+        .wt-about-card-head { display: flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: wrap; }
+        .wt-about-card-icon { width: 26px; height: 26px; border-radius: 7px; background: var(--wt-muted); color: var(--wt-fg2); display: flex; align-items: center; justify-content: center; flex: none; }
+        .wt-about-card-title { font-size: 12.5px; font-weight: 650; color: var(--wt-fg); }
+        .wt-about-card-spacer { flex: 1; min-width: 4px; }
+        .wt-about-card-desc { font-size: 11px; color: var(--wt-muted-fg); line-height: 1.45; white-space: normal; }
+        .wt-about-card-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+        .wt-about-card-actions .wt-btn { height: 26px; font-size: 11px; }
+        .wt-about-update-status { font-size: 11px; color: var(--wt-fg2); line-height: 1.45; white-space: normal; }
+        .wt-status-badge.wt-about-update-badge { font-size: 10px; }
+        .wt-status-badge.wt-about-update-badge.ok { color: var(--wt-success); background: var(--wt-success-soft); border-color: var(--wt-success-border); }
+        .wt-status-badge.wt-about-update-badge.busy { color: var(--wt-primary); background: var(--wt-primary-soft); border-color: transparent; }
+        .wt-status-badge.wt-about-update-badge.warn { color: var(--wt-warning); background: var(--wt-warning-soft); border-color: var(--wt-warning-border); }
+        .wt-about-release-box { border: 1px solid var(--wt-border-subtle); border-radius: 10px; background: var(--wt-muted); padding: 9px 10px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+        .wt-about-release-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+        .wt-about-release-title { font-size: 12px; font-weight: 650; color: var(--wt-fg); }
+        .wt-about-release-size { font-size: 10.5px; color: var(--wt-muted-fg); font-family: "Cascadia Mono", Consolas, monospace; }
+        .wt-about-release-notes { font-size: 10.5px; color: var(--wt-muted-fg); line-height: 1.45; white-space: normal; }
+        .wt-about-verify-warn { font-size: 11px; color: var(--wt-warning); line-height: 1.45; white-space: normal; }
+        .wt-about-verify-ok { font-size: 11px; color: var(--wt-success); line-height: 1.45; white-space: normal; }
+        .wt-about-progress { height: 6px; border-radius: 999px; background: var(--wt-muted); overflow: hidden; }
+        .wt-about-progress-fill { height: 100%; border-radius: 999px; background: var(--wt-primary); }
+        .wt-about-anchor { color: var(--wt-primary); font-size: 11px; font-family: "Cascadia Mono", Consolas, monospace; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; white-space: normal; overflow-wrap: anywhere; border-radius: 4px; padding: 1px 2px; }
+        .wt-about-anchor:hover { background: var(--wt-primary-soft); }
+        .wt-about-row { display: flex; align-items: center; gap: 11px; padding: 9px 0 0; border-top: 1px solid var(--wt-border-subtle); }
+        .wt-about-card > .wt-about-row:first-child { border-top: none; padding-top: 0; }
         .wt-about-row-icon { width: 28px; height: 28px; border-radius: 7px; background: var(--wt-muted); color: var(--wt-muted-fg); display: flex; align-items: center; justify-content: center; flex: none; }
         .wt-about-row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
         .wt-about-row-title { font-size: 12.5px; font-weight: 550; color: var(--wt-fg); }
-        .wt-about-row-desc { font-size: 11px; color: var(--wt-muted-fg); line-height: 1.35; white-space: normal; }
+        .wt-about-row-desc { font-size: 11px; color: var(--wt-muted-fg); line-height: 1.4; white-space: normal; }
         .wt-about-row-value { font-size: 10.5px; color: var(--wt-muted-fg); font-family: "Cascadia Mono", Consolas, monospace; margin-top: 1px; }
         .wt-about-row-actions { flex: none; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
         .wt-about-row-actions .wt-btn { height: 25px; font-size: 11px; }

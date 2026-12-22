@@ -794,3 +794,92 @@ WinTask 依据 MIT License 发布；以下为随应用嵌入的完整许可文�
 当前环境无法打开日志目录 || Logs folder cannot be opened in this environment
 无法打开日志目录 || Unable to open logs folder
 日志 || Logs
+法律与声明 || Legal & declarations
+诊断与日志 || Diagnostics & logs
+版本、更新、许可证、版权声明与支持信息。 || Version, updates, license, copyright notices and support information.
+C# 15 / .NET 11 NativeAOT 单文件 · 无服务 · 无驱动 · 默认离线 · 零遥测 || C# 15 / .NET 11 NativeAOT single file · no service or driver · offline by default · zero telemetry
+版本与更新 || Version & updates
+未检查 || Not checked
+检查中 || Checking
+已是最新 || Up to date
+发现新版本 || Update available
+下载中 || Downloading
+可安装 || Ready to install
+安装中 || Installing
+检查失败 || Check failed
+不可用 || Unavailable
+更新仅手动触发：从 GitHub Releases 检查最新正式版本，下载后校验 SHA-256 与代码签名（如有）；未签名构建需确认安装，失败保留当前版本。 || Updates are manual only: check the latest stable release on GitHub Releases, verify SHA-256 and code signing (when available) after download, confirm unsigned builds, and keep the current version on failure.
+新版本 v{0} || New version v{0}
+下载并更新 || Download and update
+发布说明 || Release notes
+取消下载 || Cancel download
+更新包 v{0} 已就绪 || Update package v{0} is ready
+已通过 Authenticode 签名校验，可重启并安装更新。 || Authenticode signature verified; restart to install the update.
+未签名构建：该更新包未做代码签名，仅通过 GitHub Release 的 SHA-256 校验；点击“重启并更新”即表示确认安装。 || Unsigned build: this package is not code-signed and is verified only by the GitHub Release SHA-256 checksum; clicking “Restart and update” confirms installation.
+重启并更新 || Restart and update
+检查更新 || Check for updates
+查看发行版 || View releases
+源代码、正式版本发布、问题反馈与更新日志；点击上方链接可直接打开 GitHub 仓库。 || Source code, stable releases, issue tracking and changelog; click the link above to open the GitHub repository.
+打开 GitHub 仓库 || Open GitHub repository
+许可证与版权声明 || License and copyright
+WinTask 依据 MIT License 发布；版权 © 2026 WinTask contributors。使用、修改与再分发需保留版权与许可声明。 || WinTask is released under the MIT License; copyright © 2026 WinTask contributors. Use, modification and redistribution require retaining the copyright and license notices.
+第三方组件与许可 || Third-party components and licenses
+发布版本包含的第三方组件、版本、许可标识与完整许可文本（MIT / ISC），随应用离线提供。 || Third-party components, versions, license identifiers and full license texts (MIT / ISC) included in this release; available offline with the application.
+隐私与安全声明 || Privacy and security statement
+默认离线、零遥测、无后台服务、无内核驱动；仅在你手动点击“检查更新”或下载更新时访问 GitHub Releases，不发送使用数据。 || Offline by default, zero telemetry, no background service and no kernel driver; GitHub Releases is contacted only when you manually check for or download updates, and no usage data is sent.
+脱敏诊断信息 || Redacted diagnostics
+复制版本、权限、数据源健康、性能计数与设置摘要；不包含用户名、路径、命令行或 URL。 || Copies version, privileges, data-source health, performance counters and settings summary; excludes user names, paths, command lines and URLs.
+退出应用 || Exit application
+关闭 WinTask；默认不驻留后台，除非在设置中启用托盘。 || Closes WinTask; it does not stay in the background unless the tray is enabled in settings.
+检查更新（GitHub Releases） || Check for updates (GitHub Releases)
+正在检查 GitHub Releases… || Checking GitHub Releases…
+当前环境不支持更新检查 || Update checking is not supported in this environment
+检查更新失败，请稍后重试 || Update check failed; please try again later
+发现新版本 v{0} || New version v{0} available
+已是最新版本（当前 {0}） || You are up to date (current {0})
+当前没有可用的正式版本 || No stable release is available
+正在下载更新 {0}% || Downloading update {0}%
+更新包 v{0} 已下载并通过 SHA-256 校验 || Update package v{0} downloaded and SHA-256 verified
+更新已下载并校验完成 || Update downloaded and verified
+已取消下载 || Download cancelled
+更新下载失败 || Update download failed
+更新下载失败，请稍后重试 || Update download failed; please try again later
+正在准备重启并安装更新… || Preparing to restart and install the update…
+正在退出并安装更新… || Exiting to install the update…
+无法启动更新程序 || Unable to start the updater
+官方更新仓库地址无效 || Official update repository URL is invalid
+当前版本号无效 || Current version is invalid
+GitHub API 请求受限（可能触发速率限制），请稍后重试 || GitHub API request was limited (possibly rate limited); please try again later
+未找到正式版本发布 || No stable release was found
+GitHub Releases 返回 HTTP {0} || GitHub Releases returned HTTP {0}
+GitHub Releases 响应过大 || GitHub Releases response is too large
+GitHub Releases 响应格式无效 || GitHub Releases response is invalid
+GitHub Releases 版本号无效 || GitHub Releases version is invalid
+GitHub Releases 页面地址无效 || GitHub Releases page URL is invalid
+发布资产不完整（需要 WinTask.exe 与 SHA256SUMS.txt） || Release assets are incomplete (WinTask.exe and SHA256SUMS.txt are required)
+发布资产地址无效 || Release asset URL is invalid
+发布资产大小无效 || Release asset size is invalid
+无法获取 {0}（HTTP {1}） || Unable to fetch {0} (HTTP {1})
+{0} 超出大小上限 || {0} exceeds the size limit
+{0} 格式无效或缺少 {1} 校验和 || {0} is invalid or missing the {1} checksum
+{0} 与 GitHub 资产摘要不一致 || {0} does not match the GitHub asset digest
+检查更新超时，请稍后重试 || Update check timed out; please try again later
+检查更新已取消 || Update check cancelled
+无法连接 GitHub Releases，请检查网络 || Unable to reach GitHub Releases; check your network connection
+读取 GitHub Releases 响应失败 || Failed to read the GitHub Releases response
+更新信息无效 || Update information is invalid
+下载更新失败（HTTP {0}） || Update download failed (HTTP {0})
+更新包大小与发布记录不一致 || Update package size does not match the release record
+更新包超过大小上限 || Update package exceeds the size limit
+更新包不是有效的可执行文件 || Update package is not a valid executable
+更新包 SHA-256 校验失败 || Update package SHA-256 verification failed
+更新包 Authenticode 签名无效（{0}） || Update package Authenticode signature is invalid ({0})
+下载更新超时，请稍后重试 || Update download timed out; please try again later
+更新下载已取消 || Update download cancelled
+无法下载更新，请检查网络 || Unable to download the update; check your network connection
+无法保存更新包 || Unable to save the update package
+更新包不存在或校验失败，请重新下载 || Update package is missing or failed verification; please download it again
+无法确定当前程序路径 || Unable to determine the current executable path
+无法确定当前程序目录 || Unable to determine the current executable directory
+当前程序目录不可写，无法自动更新；请将 WinTask.exe 放到可写目录或手动替换 || The current program directory is not writable; move WinTask.exe to a writable directory or replace it manually
+无法准备更新程序 || Unable to prepare the updater

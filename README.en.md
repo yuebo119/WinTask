@@ -14,7 +14,7 @@
 
 WinTask is a Task Manager replacement for Windows written in C#. It ships as a single `WinTask.exe` of about 17 MB — no installer required, no administrator rights needed, offline by default, and zero telemetry.
 
-> **Status: 0.1.0 release.** Day-to-day process management and performance views are ready to use. Services, startup items, connections and history will arrive in later releases. This release is not EV code-signed and ships without a configured update channel (“Check for updates” makes no network request), so Windows may warn about an unknown publisher.
+> **Status: 0.1.0 release.** Day-to-day process management and performance views are ready to use. Services, startup items, connections and history will arrive in later releases. This release is not EV code-signed, so Windows may warn about an unknown publisher; the About page can check GitHub Releases for updates (the published 0.1.0 build does not yet include the new update flow; see the changelog).
 
 ## Screenshots
 
@@ -41,7 +41,7 @@ WinTask is a Task Manager replacement for Windows written in C#. It ships as a s
 - **Keyboard friendly**: press `Ctrl+K` to jump to Performance, Settings or any process by typing; `Ctrl+F` searches directly on the Processes page.
 - **Native window behaviour**: drag the title bar, double-click to maximize, or resize from any edge and corner. Windows 11 gets Mica; Windows 10 falls back to a solid surface.
 - **Works at small sizes**: the minimum window is 960×600; the Performance resource list puts mini charts on the left and text on the right.
-- **One consistent icon**: the app, installer and tray use the same W-Pulse icon. With tray CPU status enabled, only the small activity dot changes colour, not the mark itself.
+- **One consistent icon**: the app and tray use the same W-Pulse icon. With tray CPU status enabled, only the small activity dot changes colour, not the mark itself.
 - **Easy on the eyes**: Chinese and English UI, light/dark/high-contrast themes, and charts that break on missing samples instead of inventing data.
 
 ## What is in 0.1.0
@@ -58,15 +58,15 @@ WinTask is a Task Manager replacement for Windows written in C#. It ships as a s
 
 Release builds are on the [Releases](https://github.com/yuebo119/WinTask/releases) page:
 
-- **Portable**: unzip `wintask-0.1.0-win-x64-portable.zip` and run `WinTask.exe`. No installation or administrator rights required.
-- **Installer**: run `WinTask-0.1.0-setup.exe`; it installs to `%ProgramFiles%\WinTask` and adds Start Menu shortcuts.
+- **Run directly**: download `WinTask.exe` (NativeAOT single file) and run it. No installation or administrator rights required.
+- **Verify**: compare the SHA-256 of `WinTask.exe` with `SHA256SUMS.txt`; license and third-party notices are embedded in the About page.
 
-Requirements: Windows 10 22H2 x64 (19045) or later, and Windows 11 23H2+. The 0.1.0 release is not EV code-signed, so Windows may warn about an unknown publisher; no production update channel is configured (“Check for updates” makes no network request).
+Requirements: Windows 10 22H2 x64 (19045) or later, and Windows 11 23H2+. The 0.1.0 release is not EV code-signed, so Windows may warn about an unknown publisher.
 
 <details>
 <summary><strong>Build from source (for developers)</strong></summary>
 
-Requires .NET SDK 11.0.101 (pinned in `global.json`); building the installer also needs NSIS 3.11.
+Requires .NET SDK 11.0.101 (pinned in `global.json`).
 
 ```powershell
 dotnet restore WinTask.slnx --locked-mode
@@ -79,9 +79,9 @@ dotnet publish src/WinTask.Desktop -c Release -r win-x64 -p:PublishAot=true -o a
 
 ## Quality and verification
 
-WinTask does not rely on gut feeling for speed or accuracy. Every release runs 108 automated tests, 28 pixel-compared screenshots, and checks for NativeAOT single-file publishing, dependency vulnerabilities and leaked secrets.
+WinTask does not rely on gut feeling for speed or accuracy. Every release runs 109 automated tests, 29 pixel-compared screenshots, and checks for NativeAOT single-file publishing, dependency vulnerabilities and leaked secrets.
 
-It also stays light in daily use: about 17 MB as a single file, a cold start around 0.12 s, a warm start around 0.08 s, and sorting a thousand process rows in about 1 ms. Per the project's current decision, the 0.1.0 release skips 72-hour stability testing and virtual-machine installation testing. See [0.1.0 verification](docs/wintask-0.1.0-verification.md) for full data and open items.
+It also stays light in daily use: about 17 MB as a single file, a cold start around 0.12 s, a warm start around 0.08 s, and sorting a thousand process rows in about 1 ms. The About page checks GitHub Releases only when you click it, compares versions, downloads `WinTask.exe`, and verifies `SHA256SUMS.txt` plus code signing when available; unsigned builds require confirmation and failures keep the current version. Per the project's current decision, the 0.1.0 release skips 72-hour stability testing and virtual-machine installation testing. See [0.1.0 verification](docs/wintask-0.1.0-verification.md) for full data and open items.
 
 ## More documentation
 

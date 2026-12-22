@@ -116,11 +116,11 @@ public static class Program
             Meters = meters,
             TaskManagerReplacement = new WindowsTaskManagerReplacementService(),
             Autostart = new WindowsAutostartService(),
-            Updates = new WindowsUpdateCoordinator(),
+            Updates = new WindowsUpdateCoordinator(AppRuntime.DefaultGitHubUrl),
             TimeProvider = timeProvider,
             SelfPid = (uint)Environment.ProcessId,
             IsElevated = windows.IsElevated,
-            GitHubUrl = "https://github.com/yuebo119/WinTask",
+            GitHubUrl = AppRuntime.DefaultGitHubUrl,
             StoppingToken = cts.Token,
         };
 

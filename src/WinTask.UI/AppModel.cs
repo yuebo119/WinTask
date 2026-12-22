@@ -67,6 +67,19 @@ public sealed record ContextMenuModel(
     double Y = 0,
     string? Title = null);
 
+public enum UpdateUiPhase
+{
+    Idle,
+    Checking,
+    UpToDate,
+    Available,
+    Downloading,
+    Ready,
+    Installing,
+    Failed,
+    Unsupported,
+}
+
 /// <summary>Discrete UI state. Snapshot numbers are kept separately in <see cref="AppModel.Snapshot"/>.</summary>
 public sealed record UiState
 {
@@ -144,6 +157,24 @@ public sealed record UiState
 
     public string UpdateStatus { get; init; } = string.Empty;
 
+    public UpdateUiPhase UpdatePhase { get; init; } = UpdateUiPhase.Idle;
+
+    public string? UpdateVersion { get; init; }
+
+    public string? UpdateReleaseUrl { get; init; }
+
+    public string? UpdateNotes { get; init; }
+
+    public long UpdateSizeBytes { get; init; }
+
+    public string? UpdatePackagePath { get; init; }
+
+    public string? UpdateSha256 { get; init; }
+
+    public bool UpdateIsSigned { get; init; }
+
+    public int UpdateProgressPercent { get; init; }
+
     public bool SmartHex { get; init; }
 
     public int PaletteIndex { get; init; }
@@ -167,6 +198,9 @@ public sealed class AppModel
     private readonly ProcessColumns[] _viewBuffers = [new ProcessColumns(512), new ProcessColumns(512)];
     private int _viewBufferIndex;
     private long _noticeSequence;
+    private CancellationTokenSource? _updateCancellation;
+    private UpdateRelease? _pendingRelease;
+    private PreparedUpdate? _preparedUpdate;
     private ProcessKey? _detailHistoryKey;
     private ProcessKey? _hoveredKey;
     private Dictionary<string, int>? _frozenOrder;
@@ -941,24 +975,189 @@ public sealed class AppModel
 
     public async Task CheckForUpdatesAsync()
     {
-        UpdateUi(s => s with { UpdateStatus = "正在检查更新…" });
+        if (Ui.Peek().UpdatePhase is UpdateUiPhase.Checking or UpdateUiPhase.Downloading or UpdateUiPhase.Installing)
+        {
+            return;
+        }
+
+        _updateCancellation?.Dispose();
+        _updateCancellation = null;
+        _pendingRelease = null;
+        _preparedUpdate = null;
+        UpdateUi(s => s with
+        {
+            UpdatePhase = UpdateUiPhase.Checking,
+            UpdateStatus = "正在检查 GitHub Releases…",
+            UpdateVersion = null,
+            UpdateReleaseUrl = null,
+            UpdateNotes = null,
+            UpdateSizeBytes = 0,
+            UpdateProgressPercent = 0,
+            UpdatePackagePath = null,
+            UpdateSha256 = null,
+            UpdateIsSigned = false,
+        });
+
         if (Runtime.Updates is null)
         {
-            UpdateUi(s => s with { UpdateStatus = "当前构建未配置更新通道" });
+            UpdateUi(s => s with { UpdatePhase = UpdateUiPhase.Unsupported, UpdateStatus = "当前环境不支持更新检查" });
             return;
         }
 
         try
         {
             UpdateCheckResult result = await Runtime.Updates.CheckForUpdatesAsync(Runtime.Version).ConfigureAwait(false);
-            string message = result.Message ?? (result.HasUpdate ? $"发现新版本 {result.NewVersion}" : "已是最新版本");
-            UpdateUi(s => s with { UpdateStatus = message });
-            ShowToast(message, result.HasUpdate ? NoticeKind.Success : NoticeKind.Info);
+            if (result.State == UpdateCheckState.UpdateAvailable && result.Release is not null)
+            {
+                _pendingRelease = result.Release;
+                UpdateUi(s => s with
+                {
+                    UpdatePhase = UpdateUiPhase.Available,
+                    UpdateStatus = result.Message,
+                    UpdateVersion = result.NewVersion ?? result.Release.Version,
+                    UpdateReleaseUrl = result.Release.ReleaseUrl,
+                    UpdateNotes = result.Release.Notes,
+                    UpdateSizeBytes = result.Release.SizeBytes,
+                    UpdateProgressPercent = 0,
+                });
+                ShowToast(result.Message, NoticeKind.Success);
+            }
+            else if (result.State == UpdateCheckState.UpToDate)
+            {
+                UpdateUi(s => s with { UpdatePhase = UpdateUiPhase.UpToDate, UpdateStatus = result.Message });
+                ShowToast(result.Message, NoticeKind.Info);
+            }
+            else if (result.State == UpdateCheckState.Unsupported)
+            {
+                UpdateUi(s => s with { UpdatePhase = UpdateUiPhase.Unsupported, UpdateStatus = result.Message });
+            }
+            else
+            {
+                UpdateUi(s => s with { UpdatePhase = UpdateUiPhase.Failed, UpdateStatus = result.Message });
+                ShowToast(result.Message, NoticeKind.Warning);
+            }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            UpdateUi(s => s with { UpdateStatus = "检查更新失败" });
+            UpdateUi(s => s with { UpdatePhase = UpdateUiPhase.Failed, UpdateStatus = "检查更新失败，请稍后重试" });
+            ShowToast("检查更新失败，请稍后重试", NoticeKind.Warning);
         }
+    }
+
+    public async Task DownloadUpdateAsync()
+    {
+        UpdateRelease? release = _pendingRelease;
+        if (release is null || Runtime.Updates is null || Ui.Peek().UpdatePhase != UpdateUiPhase.Available)
+        {
+            return;
+        }
+
+        _updateCancellation?.Dispose();
+        _updateCancellation = new CancellationTokenSource();
+        CancellationToken token = _updateCancellation.Token;
+        UpdateUi(s => s with { UpdatePhase = UpdateUiPhase.Downloading, UpdateProgressPercent = 0, UpdateStatus = "正在下载更新 0%" });
+        int lastPercent = -1;
+        var progress = new InlineProgress(percent =>
+        {
+            int clamped = Math.Clamp(percent, 0, 100);
+            if (clamped == lastPercent)
+            {
+                return;
+            }
+
+            lastPercent = clamped;
+            UpdateUi(s => s with
+            {
+                UpdatePhase = UpdateUiPhase.Downloading,
+                UpdateProgressPercent = clamped,
+                UpdateStatus = $"正在下载更新 {clamped}%",
+            });
+        });
+
+        try
+        {
+            Result<PreparedUpdate> result = await Runtime.Updates.DownloadUpdateAsync(release, progress, token).ConfigureAwait(false);
+            if (result.IsSuccess)
+            {
+                _preparedUpdate = result.Value;
+                UpdateUi(s => s with
+                {
+                    UpdatePhase = UpdateUiPhase.Ready,
+                    UpdateProgressPercent = 100,
+                    UpdateStatus = $"更新包 v{result.Value.Version} 已下载并通过 SHA-256 校验",
+                    UpdateVersion = result.Value.Version,
+                    UpdatePackagePath = result.Value.PackagePath,
+                    UpdateSha256 = result.Value.Sha256,
+                    UpdateIsSigned = result.Value.IsSigned,
+                });
+                ShowToast("更新已下载并校验完成", NoticeKind.Success);
+            }
+            else if (result.Error?.Code == WinTaskErrorCodes.Cancelled)
+            {
+                UpdateUi(s => s with { UpdatePhase = UpdateUiPhase.Available, UpdateProgressPercent = 0, UpdateStatus = "已取消下载" });
+            }
+            else
+            {
+                string message = result.Error?.Message ?? "更新下载失败";
+                UpdateUi(s => s with { UpdatePhase = UpdateUiPhase.Failed, UpdateStatus = message });
+                ShowToast(message, NoticeKind.Warning);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            UpdateUi(s => s with { UpdatePhase = UpdateUiPhase.Available, UpdateProgressPercent = 0, UpdateStatus = "已取消下载" });
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            UpdateUi(s => s with { UpdatePhase = UpdateUiPhase.Failed, UpdateStatus = "更新下载失败，请稍后重试" });
+            ShowToast("更新下载失败，请稍后重试", NoticeKind.Warning);
+        }
+        finally
+        {
+            _updateCancellation?.Dispose();
+            _updateCancellation = null;
+        }
+    }
+
+    public void CancelUpdateAsync()
+    {
+        _updateCancellation?.Cancel();
+    }
+
+    public async Task InstallPreparedUpdateAsync()
+    {
+        PreparedUpdate? prepared = _preparedUpdate;
+        if (prepared is null || Runtime.Updates is null || Ui.Peek().UpdatePhase != UpdateUiPhase.Ready)
+        {
+            return;
+        }
+
+        UpdateUi(s => s with { UpdatePhase = UpdateUiPhase.Installing, UpdateStatus = "正在准备重启并安装更新…" });
+        try
+        {
+            Result<bool> result = await Runtime.Updates.LaunchUpdaterAsync(prepared).ConfigureAwait(false);
+            if (result.IsSuccess)
+            {
+                UpdateUi(s => s with { UpdatePhase = UpdateUiPhase.Installing, UpdateStatus = "正在退出并安装更新…" });
+                RequestExit?.Invoke();
+            }
+            else
+            {
+                string message = result.Error?.Message ?? "无法启动更新程序";
+                UpdateUi(s => s with { UpdatePhase = UpdateUiPhase.Ready, UpdateStatus = message });
+                ShowToast(message, NoticeKind.Warning);
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            UpdateUi(s => s with { UpdatePhase = UpdateUiPhase.Ready, UpdateStatus = "无法启动更新程序" });
+            ShowToast("无法启动更新程序", NoticeKind.Warning);
+        }
+    }
+
+    private sealed class InlineProgress(Action<int> report) : IProgress<int>
+    {
+        public void Report(int value) => report(value);
     }
 
     // ---- command policy & execution ----

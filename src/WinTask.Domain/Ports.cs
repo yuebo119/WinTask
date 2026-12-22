@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
@@ -123,15 +124,47 @@ public interface IAutostartService
     ValueTask<Result<bool>> SetEnabledAsync(bool enabled, CancellationToken cancellationToken = default);
 }
 
-public sealed record UpdateCheckResult(
-    bool Supported,
-    bool HasUpdate,
-    string? NewVersion = null,
-    string? Message = null,
-    string? PackagePath = null);
+public sealed record UpdateRelease(
+    string Version,
+    string TagName,
+    string ReleaseUrl,
+    string DownloadUrl,
+    string Sha256,
+    long SizeBytes,
+    string Notes);
 
-/// <summary>Manual update check (HTTPS + ECDSA manifest + Authenticode). Never called automatically.</summary>
+public enum UpdateCheckState
+{
+    Unsupported,
+    UpToDate,
+    UpdateAvailable,
+    Failed,
+}
+
+public sealed record UpdateCheckResult(
+    UpdateCheckState State,
+    string Message,
+    string? NewVersion = null,
+    UpdateRelease? Release = null)
+{
+    public bool Supported => State != UpdateCheckState.Unsupported;
+
+    public bool HasUpdate => State == UpdateCheckState.UpdateAvailable;
+}
+
+public sealed record PreparedUpdate(
+    string Version,
+    string PackagePath,
+    string Sha256,
+    bool IsSigned,
+    string ReleaseUrl);
+
+/// <summary>Manual GitHub Releases update check, download and updater launch. Never called automatically.</summary>
 public interface IUpdateCoordinator
 {
     ValueTask<UpdateCheckResult> CheckForUpdatesAsync(string currentVersion, CancellationToken cancellationToken = default);
+
+    ValueTask<Result<PreparedUpdate>> DownloadUpdateAsync(UpdateRelease release, IProgress<int>? progress = null, CancellationToken cancellationToken = default);
+
+    ValueTask<Result<bool>> LaunchUpdaterAsync(PreparedUpdate update, CancellationToken cancellationToken = default);
 }
