@@ -137,22 +137,12 @@ prototype/
 ├── styles.css            # 语义 token、组件样式、数据表/历史/命令面板/响应式
 ├── app.js                # 模拟数据、渲染、图表、交互、实时节拍
 ├── README.md
-└── screenshots/          # 自动截图（v2/v3/v4 已用新图标刷新；v5 菜单与图标；v6 窗口适配与拖拽）
+└── screenshots/          # 历史原型截图（本地保留，已在 .gitignore 排除，不入库）
 ```
 
-## 截图（v2）
+## 截图
 
-- 进程：`v2-processes-light.png`、`v2-processes-dark.png`、`v2-selection-bar.png`、`v2-row-menu.png`、`v2-columns-pop.png`、`v2-app-menu.png`、`v2-palette.png`、`v2-classic-menu.png`
-- 性能：`v2-performance-light.png`、`v2-performance-dark.png`、`v2-chart-menu.png`
-- 服务：`v2-services.png`、`v2-service-sheet.png`、`v2-service-sheet-live.png`
-- 启动：`v2-startup.png`、`v2-startup-sheet.png`
-- 连接：`v2-connections.png`、`v2-connection-sheet.png`
-- 历史：`v2-history-24h.png`、`v2-history-7d-gpu.png`、`v2-history-dark.png`
-- 设置：`v2-settings-classic.png`
-- 性能 v3：`v3-cpu-overview.png`、`v3-cpu-detail.png`、`v3-cpu-detail-dark.png`、`v3-mem-detail.png`、`v3-disk-overview.png`、`v3-disk-detail.png`、`v3-disk-smart.png`、`v3-disk-smart-hex.png`、`v3-gpu1-overview.png`、`v3-gpu-detail.png`、`v3-net-overview.png`、`v3-net-detail.png`、`v3-battery-overview.png`、`v3-battery-detail.png`
-- v4（启动/连接/历史/组件/设置/关于增强）：`v4-startup.png`、`v4-startup-detail.png`、`v4-connections.png`、`v4-connection-detail.png`、`v4-history.png`、`v4-history-7d.png`、`v4-settings-startup.png`、`v4-settings-components.png`、`v4-settings-components-bottom.png`、`v4-settings-about.png`、`v4-license.png`、`v4-guide.png`
-- v5（右键菜单细化与品牌图标）：`v5-process-group-menu.png`、`v5-chart-menu.png`、`v5-about-icon.png`；图标预览见 `../assets/branding/wintask-icon-preview.png`
-- v6（窗口尺寸适配与拖拽）：`v6-processes-1280.png`、`v6-processes-1024.png`、`v6-processes-960.png`、`v6-processes-720.png`、`v6-performance-1024.png`、`v6-performance-960.png`、`v6-performance-860.png`、`v6-history-960.png`、`v6-history-720.png`、`v6-col-resize.png`、`v6-col-reorder.png`、`v6-sheet-resize.png`、`v6-sheet-bottom-860.png`、`v6-sheet-bottom-resize.png`、`v6-settings-860.png`
+历史原型截图（v2–v6）仅在本机保留用于设计对照，不纳入 Git 仓库；产品界面基线以 `docs/screenshots/` 中的黄金截图为准。
 
 ## 验证记录
 

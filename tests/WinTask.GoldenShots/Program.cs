@@ -551,7 +551,7 @@ internal static class Program
             public bool Efficiency;
             public bool VisibleWindow;
             public int Threads;
-            public string User = "Andy";
+            public string User = "Demo";
         }
 
         private static readonly ProcDef[] s_defs =
@@ -869,7 +869,7 @@ internal static class Program
     private sealed class StubMetadataResolver : IProcessMetadataResolver
     {
         public ValueTask<Result<ProcessMetadata>> ResolveAsync(ProcessKey key, CancellationToken cancellationToken = default) =>
-            ValueTask.FromResult(Result<ProcessMetadata>.Success(new ProcessMetadata(key, @"C:\Program Files\ZCode\ZCode.exe", "ZCode.exe", "Andy", "S-1-5-21-1", "WinTask Labs", "有效", false, true)));
+            ValueTask.FromResult(Result<ProcessMetadata>.Success(new ProcessMetadata(key, @"C:\Program Files\ZCode\ZCode.exe", "ZCode.exe", "Demo", "S-1-5-21-1", "WinTask Labs", "有效", false, true)));
     }
 
     private sealed class StubHardwareSource : IHardwareInfoSource

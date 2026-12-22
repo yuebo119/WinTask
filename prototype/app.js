@@ -81,11 +81,11 @@
     {
       id: 'g-blender', name: 'Blender', icon: 'blender', extraCount: 1,
       desc: '3D 创作与 Cycles 渲染', path: 'C:\\Program Files\\Blender Foundation\\Blender 4.2\\blender.exe',
-      cmd: '"blender.exe" "C:\\Users\\Andy\\Projects\\scene.blend"', pid: 28740, publisher: 'Blender Foundation',
+      cmd: '"blender.exe" "C:\\Users\\Demo\\Projects\\scene.blend"', pid: 28740, publisher: 'Blender Foundation',
       parent: 'explorer.exe', threads: 56, handles: 3494, priority: '正常', start: '2026-12-20 16:42:10',
       overhead: { cpu: 0.2, mem: 68.4, disk: 0, net: 0, gpu: 0 },
       children: [
-        { id: 'c-blender-main', name: 'Blender', icon: 'blender', pid: 28740, cpu: 1.4, mem: 286.4, disk: 0.1, net: 0, gpu: 6.2, desc: '主窗口与交互视图', cmd: '"blender.exe" "C:\\Users\\Andy\\Projects\\scene.blend"', path: 'C:\\Program Files\\Blender Foundation\\Blender 4.2\\blender.exe', publisher: 'Blender Foundation', parent: 'explorer.exe', threads: 24, handles: 1284, priority: '正常', start: '2026-12-20 16:42:10', gpuEngine: '3D' },
+        { id: 'c-blender-main', name: 'Blender', icon: 'blender', pid: 28740, cpu: 1.4, mem: 286.4, disk: 0.1, net: 0, gpu: 6.2, desc: '主窗口与交互视图', cmd: '"blender.exe" "C:\\Users\\Demo\\Projects\\scene.blend"', path: 'C:\\Program Files\\Blender Foundation\\Blender 4.2\\blender.exe', publisher: 'Blender Foundation', parent: 'explorer.exe', threads: 24, handles: 1284, priority: '正常', start: '2026-12-20 16:42:10', gpuEngine: '3D' },
         { id: 'c-blender-render', name: 'blender.exe (Cycles 渲染)', icon: 'blender', pid: 31024, cpu: 12.8, mem: 896.2, disk: 12.3, net: 0, gpu: 58.2, desc: 'Cycles 渲染工作线程', cmd: 'blender.exe -b scene.blend -E CYCLES -f 120', path: 'C:\\Program Files\\Blender Foundation\\Blender 4.2\\blender.exe', publisher: 'Blender Foundation', parent: 'blender.exe (28740)', threads: 32, handles: 2210, priority: '低于正常', start: '2026-12-20 16:42:14', gpuEngine: 'Compute' },
       ],
     },
@@ -105,28 +105,28 @@
     },
     {
       id: 'g-zcode', name: 'ZCode', icon: 'zcode', extraCount: 0,
-      desc: 'AI 协作与代码编辑器', path: 'C:\\Users\\Andy\\AppData\\Local\\Programs\\ZCode\\ZCode.exe',
+      desc: 'AI 协作与代码编辑器', path: 'C:\\Users\\Demo\\AppData\\Local\\Programs\\ZCode\\ZCode.exe',
       pid: 16384, publisher: 'ZCode', start: '2026-12-20 10:02:18',
       overhead: { cpu: 0.3, mem: 96.4, disk: 0.4, net: 0, gpu: 0 },
       children: [
-        { id: 'c-zcode-main', name: 'ZCode', icon: 'zcode', pid: 16384, cpu: 3.2, mem: 386.4, disk: 1.2, net: 0.6, gpu: 0.8, desc: '主窗口与编辑器界面', path: 'C:\\Users\\Andy\\AppData\\Local\\Programs\\ZCode\\ZCode.exe', publisher: 'ZCode', parent: 'explorer.exe', threads: 64, handles: 2840, gpuEngine: '3D' },
-        { id: 'c-zcode-renderer', name: 'ZCode (窗口渲染器)', icon: 'zcode', pid: 17320, cpu: 2.4, mem: 312.2, disk: 0, net: 0.2, gpu: 0.6, desc: '渲染进程', path: 'C:\\Users\\Andy\\AppData\\Local\\Programs\\ZCode\\ZCode.exe', publisher: 'ZCode', parent: 'ZCode.exe (16384)', threads: 38, handles: 1620, gpuEngine: '3D' },
-        { id: 'c-zcode-ext', name: 'ZCode (扩展宿主)', icon: 'zcode', pid: 18444, cpu: 1.4, mem: 214.6, disk: 0.2, net: 0, gpu: 0, desc: '扩展宿主进程', path: 'C:\\Users\\Andy\\AppData\\Local\\Programs\\ZCode\\ZCode.exe', publisher: 'ZCode', parent: 'ZCode.exe (16384)', threads: 26, handles: 980, gpuEngine: '3D' },
+        { id: 'c-zcode-main', name: 'ZCode', icon: 'zcode', pid: 16384, cpu: 3.2, mem: 386.4, disk: 1.2, net: 0.6, gpu: 0.8, desc: '主窗口与编辑器界面', path: 'C:\\Users\\Demo\\AppData\\Local\\Programs\\ZCode\\ZCode.exe', publisher: 'ZCode', parent: 'explorer.exe', threads: 64, handles: 2840, gpuEngine: '3D' },
+        { id: 'c-zcode-renderer', name: 'ZCode (窗口渲染器)', icon: 'zcode', pid: 17320, cpu: 2.4, mem: 312.2, disk: 0, net: 0.2, gpu: 0.6, desc: '渲染进程', path: 'C:\\Users\\Demo\\AppData\\Local\\Programs\\ZCode\\ZCode.exe', publisher: 'ZCode', parent: 'ZCode.exe (16384)', threads: 38, handles: 1620, gpuEngine: '3D' },
+        { id: 'c-zcode-ext', name: 'ZCode (扩展宿主)', icon: 'zcode', pid: 18444, cpu: 1.4, mem: 214.6, disk: 0.2, net: 0, gpu: 0, desc: '扩展宿主进程', path: 'C:\\Users\\Demo\\AppData\\Local\\Programs\\ZCode\\ZCode.exe', publisher: 'ZCode', parent: 'ZCode.exe (16384)', threads: 26, handles: 980, gpuEngine: '3D' },
         { id: 'c-zcode-node', name: 'node.exe (语言服务器)', icon: 'zcode', pid: 19208, cpu: 1.2, mem: 128.2, disk: 2.6, net: 0, gpu: 0, desc: 'TypeScript 语言服务器', cmd: 'node.exe tsserver.js --useInferredProjectPerProjectRoot', path: 'C:\\Program Files\\nodejs\\node.exe', publisher: 'OpenJS Foundation', parent: 'ZCode.exe (16384)', threads: 18, handles: 640, gpuEngine: '3D' },
         { id: 'c-zcode-pwsh', name: 'pwsh.exe (集成终端)', icon: 'terminal', pid: 20112, cpu: 0.4, mem: 68.4, disk: 0, net: 0, gpu: 0, desc: '集成终端中的 PowerShell', cmd: 'pwsh.exe -NoLogo', path: 'C:\\Program Files\\PowerShell\\7\\pwsh.exe', publisher: 'Microsoft Corporation', parent: 'ZCode.exe (16384)', threads: 14, handles: 420, gpuEngine: '3D' },
-        { id: 'c-zcode-rg', name: 'rg.exe (工作区搜索)', icon: 'terminal', pid: 20988, cpu: 0.2, mem: 42.2, disk: 0, net: 0, gpu: 0, desc: '文本搜索索引', path: 'C:\\Users\\Andy\\AppData\\Local\\Programs\\ZCode\\resources\\rg.exe', publisher: '—', parent: 'ZCode.exe (16384)', threads: 6, handles: 110, gpuEngine: '3D' },
+        { id: 'c-zcode-rg', name: 'rg.exe (工作区搜索)', icon: 'terminal', pid: 20988, cpu: 0.2, mem: 42.2, disk: 0, net: 0, gpu: 0, desc: '文本搜索索引', path: 'C:\\Users\\Demo\\AppData\\Local\\Programs\\ZCode\\resources\\rg.exe', publisher: '—', parent: 'ZCode.exe (16384)', threads: 6, handles: 110, gpuEngine: '3D' },
       ],
     },
     {
       id: 'g-vscode', name: 'Visual Studio Code', icon: 'vscode', extraCount: 1,
-      desc: '代码编辑器（另一工作区）', path: 'C:\\Users\\Andy\\AppData\\Local\\Programs\\Microsoft VS Code\\Code.exe',
+      desc: '代码编辑器（另一工作区）', path: 'C:\\Users\\Demo\\AppData\\Local\\Programs\\Microsoft VS Code\\Code.exe',
       pid: 8312, publisher: 'Microsoft Corporation', start: '2026-12-20 08:58:40',
       overhead: { cpu: 0.1, mem: 96.4, disk: 0, net: 0, gpu: 0 },
       children: [
-        { id: 'c-vscode-main', name: 'Code', icon: 'vscode', pid: 8312, cpu: 1.6, mem: 246.2, disk: 0.2, net: 0.05, gpu: 0.6, desc: '主进程', path: 'C:\\Users\\Andy\\AppData\\Local\\Programs\\Microsoft VS Code\\Code.exe', publisher: 'Microsoft Corporation', parent: 'explorer.exe', threads: 42, handles: 1560, gpuEngine: '3D' },
-        { id: 'c-vscode-ext', name: 'Code (扩展宿主)', icon: 'vscode', pid: 9120, cpu: 0.4, mem: 182.4, disk: 0, net: 0, gpu: 0, desc: '扩展宿主进程', path: 'C:\\Users\\Andy\\AppData\\Local\\Programs\\Microsoft VS Code\\Code.exe', publisher: 'Microsoft Corporation', parent: 'Code.exe (8312)', threads: 24, handles: 820, gpuEngine: '3D' },
-        { id: 'c-vscode-ts', name: 'Code (TypeScript 服务器)', icon: 'vscode', pid: 9640, cpu: 0.3, mem: 164.4, disk: 0, net: 0, gpu: 0, desc: '语言服务', path: 'C:\\Users\\Andy\\AppData\\Local\\Programs\\Microsoft VS Code\\Code.exe', publisher: 'Microsoft Corporation', parent: 'Code.exe (8312)', threads: 16, handles: 610, gpuEngine: '3D' },
-        { id: 'c-vscode-win', name: 'Code (窗口渲染器)', icon: 'vscode', pid: 10244, cpu: 0.2, mem: 142.2, disk: 0, net: 0, gpu: 0, desc: '窗口渲染', path: 'C:\\Users\\Andy\\AppData\\Local\\Programs\\Microsoft VS Code\\Code.exe', publisher: 'Microsoft Corporation', parent: 'Code.exe (8312)', threads: 18, handles: 540, gpuEngine: '3D' },
+        { id: 'c-vscode-main', name: 'Code', icon: 'vscode', pid: 8312, cpu: 1.6, mem: 246.2, disk: 0.2, net: 0.05, gpu: 0.6, desc: '主进程', path: 'C:\\Users\\Demo\\AppData\\Local\\Programs\\Microsoft VS Code\\Code.exe', publisher: 'Microsoft Corporation', parent: 'explorer.exe', threads: 42, handles: 1560, gpuEngine: '3D' },
+        { id: 'c-vscode-ext', name: 'Code (扩展宿主)', icon: 'vscode', pid: 9120, cpu: 0.4, mem: 182.4, disk: 0, net: 0, gpu: 0, desc: '扩展宿主进程', path: 'C:\\Users\\Demo\\AppData\\Local\\Programs\\Microsoft VS Code\\Code.exe', publisher: 'Microsoft Corporation', parent: 'Code.exe (8312)', threads: 24, handles: 820, gpuEngine: '3D' },
+        { id: 'c-vscode-ts', name: 'Code (TypeScript 服务器)', icon: 'vscode', pid: 9640, cpu: 0.3, mem: 164.4, disk: 0, net: 0, gpu: 0, desc: '语言服务', path: 'C:\\Users\\Demo\\AppData\\Local\\Programs\\Microsoft VS Code\\Code.exe', publisher: 'Microsoft Corporation', parent: 'Code.exe (8312)', threads: 16, handles: 610, gpuEngine: '3D' },
+        { id: 'c-vscode-win', name: 'Code (窗口渲染器)', icon: 'vscode', pid: 10244, cpu: 0.2, mem: 142.2, disk: 0, net: 0, gpu: 0, desc: '窗口渲染', path: 'C:\\Users\\Demo\\AppData\\Local\\Programs\\Microsoft VS Code\\Code.exe', publisher: 'Microsoft Corporation', parent: 'Code.exe (8312)', threads: 18, handles: 540, gpuEngine: '3D' },
       ],
     },
     {
@@ -153,12 +153,12 @@
     },
     {
       id: 'g-figma', name: 'Figma', icon: 'figma', extraCount: 1,
-      desc: '界面设计工具', path: 'C:\\Users\\Andy\\AppData\\Local\\Figma\\Figma.exe',
+      desc: '界面设计工具', path: 'C:\\Users\\Demo\\AppData\\Local\\Figma\\Figma.exe',
       pid: 12980, publisher: 'Figma, Inc.', start: '2026-12-20 13:05:44',
       overhead: { cpu: 0, mem: 42.4, disk: 0, net: 0, gpu: 0 },
       children: [
-        { id: 'c-figma-main', name: 'Figma', icon: 'figma', pid: 12980, cpu: 0.4, mem: 212.4, disk: 0, net: 0.1, gpu: 0.4, desc: '设计文件窗口', path: 'C:\\Users\\Andy\\AppData\\Local\\Figma\\Figma.exe', publisher: 'Figma, Inc.', parent: 'explorer.exe', threads: 34, handles: 1180, gpuEngine: '3D' },
-        { id: 'c-figma-helper', name: 'Figma (辅助进程)', icon: 'figma', pid: 13512, cpu: 0.1, mem: 78.2, disk: 0, net: 0, gpu: 0, desc: '字体与文件缓存', path: 'C:\\Users\\Andy\\AppData\\Local\\Figma\\Figma.exe', publisher: 'Figma, Inc.', parent: 'Figma.exe (12980)', threads: 14, handles: 460, gpuEngine: '3D' },
+        { id: 'c-figma-main', name: 'Figma', icon: 'figma', pid: 12980, cpu: 0.4, mem: 212.4, disk: 0, net: 0.1, gpu: 0.4, desc: '设计文件窗口', path: 'C:\\Users\\Demo\\AppData\\Local\\Figma\\Figma.exe', publisher: 'Figma, Inc.', parent: 'explorer.exe', threads: 34, handles: 1180, gpuEngine: '3D' },
+        { id: 'c-figma-helper', name: 'Figma (辅助进程)', icon: 'figma', pid: 13512, cpu: 0.1, mem: 78.2, disk: 0, net: 0, gpu: 0, desc: '字体与文件缓存', path: 'C:\\Users\\Demo\\AppData\\Local\\Figma\\Figma.exe', publisher: 'Figma, Inc.', parent: 'Figma.exe (12980)', threads: 14, handles: 460, gpuEngine: '3D' },
       ],
     },
     {
@@ -179,17 +179,17 @@
     },
     {
       id: 'g-spotify', name: 'Spotify', icon: 'spotify', extraCount: 2,
-      desc: '音乐流媒体', path: 'C:\\Users\\Andy\\AppData\\Roaming\\Spotify\\Spotify.exe',
+      desc: '音乐流媒体', path: 'C:\\Users\\Demo\\AppData\\Roaming\\Spotify\\Spotify.exe',
       pid: 6528, publisher: 'Spotify AB', start: '2026-12-20 11:20:04',
       overhead: { cpu: 0.1, mem: 48.4, disk: 0, net: 0, gpu: 0 },
       children: [
-        { id: 'c-spotify-main', name: 'Spotify', icon: 'spotify', pid: 6528, cpu: 0.8, mem: 312.4, disk: 0, net: 0.3, gpu: 0.2, status: '效率模式', desc: '主进程与播放', path: 'C:\\Users\\Andy\\AppData\\Roaming\\Spotify\\Spotify.exe', publisher: 'Spotify AB', parent: 'explorer.exe', threads: 58, handles: 1920, gpuEngine: '3D' },
-        { id: 'c-spotify-helper', name: 'Spotify (辅助进程)', icon: 'spotify', pid: 7012, cpu: 0.1, mem: 62.2, disk: 0, net: 0, gpu: 0, status: '效率模式', desc: '后台辅助', path: 'C:\\Users\\Andy\\AppData\\Roaming\\Spotify\\Spotify.exe', publisher: 'Spotify AB', parent: 'Spotify.exe (6528)', threads: 12, handles: 360, gpuEngine: '3D' },
+        { id: 'c-spotify-main', name: 'Spotify', icon: 'spotify', pid: 6528, cpu: 0.8, mem: 312.4, disk: 0, net: 0.3, gpu: 0.2, status: '效率模式', desc: '主进程与播放', path: 'C:\\Users\\Demo\\AppData\\Roaming\\Spotify\\Spotify.exe', publisher: 'Spotify AB', parent: 'explorer.exe', threads: 58, handles: 1920, gpuEngine: '3D' },
+        { id: 'c-spotify-helper', name: 'Spotify (辅助进程)', icon: 'spotify', pid: 7012, cpu: 0.1, mem: 62.2, disk: 0, net: 0, gpu: 0, status: '效率模式', desc: '后台辅助', path: 'C:\\Users\\Demo\\AppData\\Roaming\\Spotify\\Spotify.exe', publisher: 'Spotify AB', parent: 'Spotify.exe (6528)', threads: 12, handles: 360, gpuEngine: '3D' },
       ],
     },
     {
       id: 'g-setup', name: 'setup.exe', icon: 'setup', extraCount: 1,
-      desc: '旧版安装程序（无响应）', path: 'C:\\Users\\Andy\\Downloads\\setup.exe', cmd: '"setup.exe" /S', pid: 11248,
+      desc: '旧版安装程序（无响应）', path: 'C:\\Users\\Demo\\Downloads\\setup.exe', cmd: '"setup.exe" /S', pid: 11248,
       publisher: '—', parent: 'explorer.exe', threads: 4, handles: 86, priority: '正常', start: '2026-12-20 17:58:41',
       status: '无响应', overhead: { cpu: 0, mem: 22.4, disk: 0, net: 0, gpu: 0 }, children: [],
     },
@@ -210,7 +210,7 @@
       desc: '后台服务与托盘程序', path: '—', publisher: '—', pid: null,
       overhead: { cpu: 0.6, mem: 418.4, disk: 0.2, net: 0.1, gpu: 0.1 },
       children: [
-        { id: 'c-onedrive', name: 'OneDrive', icon: 'onedrive', pid: 6812, cpu: 0.2, mem: 112.4, disk: 0, net: 0.1, gpu: 0, status: '效率模式', desc: 'Microsoft OneDrive 同步', path: 'C:\\Users\\Andy\\AppData\\Local\\Microsoft\\OneDrive\\OneDrive.exe', publisher: 'Microsoft Corporation', parent: 'explorer.exe', threads: 32, handles: 1280, gpuEngine: '3D' },
+        { id: 'c-onedrive', name: 'OneDrive', icon: 'onedrive', pid: 6812, cpu: 0.2, mem: 112.4, disk: 0, net: 0.1, gpu: 0, status: '效率模式', desc: 'Microsoft OneDrive 同步', path: 'C:\\Users\\Demo\\AppData\\Local\\Microsoft\\OneDrive\\OneDrive.exe', publisher: 'Microsoft Corporation', parent: 'explorer.exe', threads: 32, handles: 1280, gpuEngine: '3D' },
         { id: 'c-nvcontainer', name: 'NVIDIA Container', icon: 'nvidia', pid: 4120, cpu: 0.2, mem: 64.2, disk: 0, net: 0, gpu: 0.1, desc: 'NVIDIA 驱动容器服务', path: 'C:\\Windows\\System32\\nvcontainer.exe', publisher: 'NVIDIA Corporation', parent: 'services.exe', threads: 16, handles: 620, gpuEngine: '3D' },
         { id: 'c-search', name: 'Windows 搜索', icon: 'search', pid: 2864, cpu: 0.6, mem: 92.4, disk: 1.2, net: 0, gpu: 0, status: '效率模式', desc: '搜索索引器 (SearchIndexer)', path: 'C:\\Windows\\System32\\SearchIndexer.exe', publisher: 'Microsoft Corporation', parent: 'services.exe', threads: 26, handles: 920, gpuEngine: '3D' },
         { id: 'c-update', name: 'Windows 更新', icon: 'update', pid: 7316, cpu: 1.4, mem: 148.6, disk: 2.4, net: 0.2, gpu: 0, desc: 'Windows 更新工作进程 (TiWorker)', path: 'C:\\Windows\\WinSxS\\TiWorker.exe', publisher: 'Microsoft Corporation', parent: 'services.exe', threads: 22, handles: 880, gpuEngine: '3D' },
@@ -252,18 +252,18 @@
     { id: 'st-edge', name: 'Microsoft Edge', icon: 'edge', publisher: 'Microsoft Corporation', status: '已启用', impact: '中', level: 2, type: '注册表', location: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', cmd: '"C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe" --no-startup-window', path: 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe' },
     { id: 'st-docker', name: 'Docker Desktop', icon: 'docker', publisher: 'Docker Inc.', status: '已启用', impact: '高', level: 3, type: '注册表', location: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', cmd: '"C:\\Program Files\\Docker\\Docker\\Docker Desktop.exe" -Autorun', path: 'C:\\Program Files\\Docker\\Docker\\Docker Desktop.exe' },
     { id: 'st-steam', name: 'Steam', icon: 'steam', publisher: 'Valve Corporation', status: '已启用', impact: '高', level: 3, type: '注册表', location: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', cmd: '"C:\\Program Files (x86)\\Steam\\steam.exe" -silent', path: 'C:\\Program Files (x86)\\Steam\\steam.exe' },
-    { id: 'st-onedrive', name: 'OneDrive', icon: 'onedrive', publisher: 'Microsoft Corporation', status: '已启用', impact: '中', level: 2, type: '注册表', location: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', cmd: '"C:\\Users\\Andy\\AppData\\Local\\Microsoft\\OneDrive\\OneDrive.exe" /background', path: 'C:\\Users\\Andy\\AppData\\Local\\Microsoft\\OneDrive\\OneDrive.exe' },
-    { id: 'st-zcode', name: 'ZCode', icon: 'zcode', publisher: 'ZCode', status: '已启用', impact: '中', level: 2, type: '启动文件夹', location: '%APPDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\ZCode.lnk', cmd: '"C:\\Users\\Andy\\AppData\\Local\\Programs\\ZCode\\ZCode.exe" --autostart', path: 'C:\\Users\\Andy\\AppData\\Local\\Programs\\ZCode\\ZCode.exe' },
-    { id: 'st-figma', name: 'Figma', icon: 'figma', publisher: 'Figma, Inc.', status: '已启用', impact: '低', level: 1, type: '注册表', location: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', cmd: '"C:\\Users\\Andy\\AppData\\Local\\Figma\\Figma.exe" --background', path: 'C:\\Users\\Andy\\AppData\\Local\\Figma\\Figma.exe' },
-    { id: 'st-spotify', name: 'Spotify', icon: 'spotify', publisher: 'Spotify AB', status: '已启用', impact: '低', level: 1, type: '注册表', location: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', cmd: '"C:\\Users\\Andy\\AppData\\Roaming\\Spotify\\Spotify.exe" --minimized', path: 'C:\\Users\\Andy\\AppData\\Roaming\\Spotify\\Spotify.exe' },
+    { id: 'st-onedrive', name: 'OneDrive', icon: 'onedrive', publisher: 'Microsoft Corporation', status: '已启用', impact: '中', level: 2, type: '注册表', location: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', cmd: '"C:\\Users\\Demo\\AppData\\Local\\Microsoft\\OneDrive\\OneDrive.exe" /background', path: 'C:\\Users\\Demo\\AppData\\Local\\Microsoft\\OneDrive\\OneDrive.exe' },
+    { id: 'st-zcode', name: 'ZCode', icon: 'zcode', publisher: 'ZCode', status: '已启用', impact: '中', level: 2, type: '启动文件夹', location: '%APPDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\ZCode.lnk', cmd: '"C:\\Users\\Demo\\AppData\\Local\\Programs\\ZCode\\ZCode.exe" --autostart', path: 'C:\\Users\\Demo\\AppData\\Local\\Programs\\ZCode\\ZCode.exe' },
+    { id: 'st-figma', name: 'Figma', icon: 'figma', publisher: 'Figma, Inc.', status: '已启用', impact: '低', level: 1, type: '注册表', location: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', cmd: '"C:\\Users\\Demo\\AppData\\Local\\Figma\\Figma.exe" --background', path: 'C:\\Users\\Demo\\AppData\\Local\\Figma\\Figma.exe' },
+    { id: 'st-spotify', name: 'Spotify', icon: 'spotify', publisher: 'Spotify AB', status: '已启用', impact: '低', level: 1, type: '注册表', location: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', cmd: '"C:\\Users\\Demo\\AppData\\Roaming\\Spotify\\Spotify.exe" --minimized', path: 'C:\\Users\\Demo\\AppData\\Roaming\\Spotify\\Spotify.exe' },
     { id: 'st-nvidia', name: 'NVIDIA App', icon: 'nvidia', publisher: 'NVIDIA Corporation', status: '已启用', impact: '低', level: 1, type: '注册表', location: 'HKLM\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', cmd: '"C:\\Program Files\\NVIDIA Corporation\\NVIDIA App\\CEF\\NVIDIA Overlay.exe" --autostart', path: 'C:\\Program Files\\NVIDIA Corporation\\NVIDIA App\\CEF\\NVIDIA Overlay.exe' },
     { id: 'st-realtek', name: 'Realtek Audio Console', icon: 'audio', publisher: 'Realtek Semiconductor', status: '已禁用', impact: '低', level: 1, type: '注册表', location: 'HKLM\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', cmd: '"C:\\Program Files\\Realtek\\Audio\\RtkAudUService64.exe" -background', path: 'C:\\Program Files\\Realtek\\Audio\\RtkAudUService64.exe' },
     { id: 'st-backup', name: '旧版备份工具', icon: 'service', publisher: 'Legacy Software', status: '已禁用', impact: '高', level: 3, type: '启动文件夹', location: '%APPDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\Backup.lnk', cmd: '"C:\\Program Files (x86)\\LegacyBackup\\backup.exe" --tray', path: 'C:\\Program Files (x86)\\LegacyBackup\\backup.exe' },
     { id: 'st-sec', name: 'Windows 安全中心通知', icon: 'shield', publisher: 'Microsoft Corporation', status: '已启用', impact: '无', level: 0, type: '计划任务', location: '\\Microsoft\\Windows\\Security Center\\Notification', cmd: 'SecurityCenterNotification', path: 'C:\\Windows\\System32\\SecurityHealthSystray.exe' },
-    { id: 'st-notion', name: 'Notion', icon: 'generic', publisher: 'Notion Labs, Inc.', status: '已启用', impact: '中', level: 2, type: '注册表', location: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', cmd: '"C:\\Users\\Andy\\AppData\\Local\\Programs\\Notion\\Notion.exe" --startup', path: 'C:\\Users\\Andy\\AppData\\Local\\Programs\\Notion\\Notion.exe' },
-    { id: 'st-slack', name: 'Slack', icon: 'generic', publisher: 'Slack Technologies', status: '已禁用', impact: '中', level: 2, type: '注册表', location: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', cmd: '"C:\\Users\\Andy\\AppData\\Local\\slack\\slack.exe" --startup', path: 'C:\\Users\\Andy\\AppData\\Local\\slack\\slack.exe' },
+    { id: 'st-notion', name: 'Notion', icon: 'generic', publisher: 'Notion Labs, Inc.', status: '已启用', impact: '中', level: 2, type: '注册表', location: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', cmd: '"C:\\Users\\Demo\\AppData\\Local\\Programs\\Notion\\Notion.exe" --startup', path: 'C:\\Users\\Demo\\AppData\\Local\\Programs\\Notion\\Notion.exe' },
+    { id: 'st-slack', name: 'Slack', icon: 'generic', publisher: 'Slack Technologies', status: '已禁用', impact: '中', level: 2, type: '注册表', location: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', cmd: '"C:\\Users\\Demo\\AppData\\Local\\slack\\slack.exe" --startup', path: 'C:\\Users\\Demo\\AppData\\Local\\slack\\slack.exe' },
     { id: 'st-everything', name: 'Everything', icon: 'search', publisher: 'voidtools', status: '已启用', impact: '低', level: 1, type: '注册表', location: 'HKLM\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', cmd: '"C:\\Program Files\\Everything\\Everything.exe" -startup', path: 'C:\\Program Files\\Everything\\Everything.exe' },
-    { id: 'st-teams', name: 'Microsoft Teams', icon: 'generic', publisher: 'Microsoft Corporation', status: '已启用', impact: '中', level: 2, type: '注册表', location: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', cmd: '"C:\\Users\\Andy\\AppData\\Local\\Microsoft\\Teams\\current\\Teams.exe" --system-initiated', path: 'C:\\Users\\Andy\\AppData\\Local\\Microsoft\\Teams\\current\\Teams.exe' },
+    { id: 'st-teams', name: 'Microsoft Teams', icon: 'generic', publisher: 'Microsoft Corporation', status: '已启用', impact: '中', level: 2, type: '注册表', location: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', cmd: '"C:\\Users\\Demo\\AppData\\Local\\Microsoft\\Teams\\current\\Teams.exe" --system-initiated', path: 'C:\\Users\\Demo\\AppData\\Local\\Microsoft\\Teams\\current\\Teams.exe' },
     { id: 'st-icloud', name: 'iCloud', icon: 'generic', publisher: 'Apple Inc.', status: '已禁用', impact: '低', level: 1, type: '注册表', location: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', cmd: '"C:\\Program Files\\Common Files\\Apple\\Internet Services\\iCloudServices.exe"', path: 'C:\\Program Files\\Common Files\\Apple\\Internet Services\\iCloudServices.exe' },
     { id: 'st-adobe', name: 'Adobe Creative Cloud', icon: 'generic', publisher: 'Adobe Inc.', status: '已启用', impact: '高', level: 3, type: '注册表', location: 'HKLM\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', cmd: '"C:\\Program Files\\Adobe\\Adobe Creative Cloud\\ACC\\Creative Cloud.exe" --showwindow=false', path: 'C:\\Program Files\\Adobe\\Adobe Creative Cloud\\ACC\\Creative Cloud.exe' },
     { id: 'st-wt', name: 'Windows Terminal', icon: 'terminal', publisher: 'Microsoft Corporation', status: '已禁用', impact: '低', level: 1, type: '启动文件夹', location: '%APPDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\Windows Terminal.lnk', cmd: '"C:\\Program Files\\WindowsApps\\Microsoft.WindowsTerminal\\wt.exe"', path: 'C:\\Program Files\\WindowsApps\\Microsoft.WindowsTerminal\\wt.exe' },
@@ -276,20 +276,20 @@
     { id: 'cn-edge-1', pid: 14208, process: 'Microsoft Edge', icon: 'edge', proto: 'TCP', ver: 'IPv4', local: '192.168.1.42:52344', remote: '142.250.72.14:443', state: '已建立', recv: '1.2 MB', sent: '184 KB', age: '12 分 42 秒', path: 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe' },
     { id: 'cn-edge-2', pid: 14208, process: 'Microsoft Edge', icon: 'edge', proto: 'TCP', ver: 'IPv6', local: '[2408:8207:1c2::42]:52346', remote: '[2606:4700:4700::1111]:443', state: '已建立', recv: '412 KB', sent: '64 KB', age: '8 分 15 秒', path: 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe' },
     { id: 'cn-edge-3', pid: 14208, process: 'Microsoft Edge', icon: 'edge', proto: 'TCP', ver: 'IPv4', local: '192.168.1.42:52350', remote: '20.190.151.7:443', state: '已建立', recv: '184 KB', sent: '42 KB', age: '3 分 10 秒', path: 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe' },
-    { id: 'cn-zcode-1', pid: 16384, process: 'ZCode', icon: 'zcode', proto: 'TCP', ver: 'IPv4', local: '127.0.0.1:55120', remote: '127.0.0.1:8080', state: '已建立', recv: '248 KB', sent: '96 KB', age: '28 分 04 秒', path: 'C:\\Users\\Andy\\AppData\\Local\\Programs\\ZCode\\ZCode.exe' },
+    { id: 'cn-zcode-1', pid: 16384, process: 'ZCode', icon: 'zcode', proto: 'TCP', ver: 'IPv4', local: '127.0.0.1:55120', remote: '127.0.0.1:8080', state: '已建立', recv: '248 KB', sent: '96 KB', age: '28 分 04 秒', path: 'C:\\Users\\Demo\\AppData\\Local\\Programs\\ZCode\\ZCode.exe' },
     { id: 'cn-node-listen', pid: 19208, process: 'node.exe (语言服务器)', icon: 'zcode', proto: 'TCP', ver: 'IPv4', local: '0.0.0.0:5173', remote: '*:*', state: '监听', recv: '0 B', sent: '0 B', age: '26 分 18 秒', path: 'C:\\Program Files\\nodejs\\node.exe' },
-    { id: 'cn-zcode-2', pid: 18444, process: 'ZCode (扩展宿主)', icon: 'zcode', proto: 'TCP', ver: 'IPv4', local: '192.168.1.42:52360', remote: '104.18.32.47:443', state: '已建立', recv: '88 KB', sent: '36 KB', age: '6 分 02 秒', path: 'C:\\Users\\Andy\\AppData\\Local\\Programs\\ZCode\\ZCode.exe' },
+    { id: 'cn-zcode-2', pid: 18444, process: 'ZCode (扩展宿主)', icon: 'zcode', proto: 'TCP', ver: 'IPv4', local: '192.168.1.42:52360', remote: '104.18.32.47:443', state: '已建立', recv: '88 KB', sent: '36 KB', age: '6 分 02 秒', path: 'C:\\Users\\Demo\\AppData\\Local\\Programs\\ZCode\\ZCode.exe' },
     { id: 'cn-docker-listen', pid: 8144, process: 'com.docker.backend', icon: 'docker', proto: 'TCP', ver: 'IPv4', local: '127.0.0.1:2375', remote: '*:*', state: '监听', recv: '0 B', sent: '0 B', age: '1 小时 04 分', path: 'C:\\Program Files\\Docker\\Docker\\resources\\com.docker.backend.exe' },
     { id: 'cn-docker-udp', pid: 7920, process: 'vpnkit.exe', icon: 'docker', proto: 'UDP', ver: 'IPv4', local: '0.0.0.0:5353', remote: '*:*', state: '—', recv: '0 B', sent: '0 B', age: '1 小时 04 分', path: 'C:\\Program Files\\Docker\\Docker\\resources\\vpnkit.exe' },
     { id: 'cn-docker-1', pid: 8144, process: 'com.docker.backend', icon: 'docker', proto: 'TCP', ver: 'IPv4', local: '192.168.1.42:52380', remote: '34.117.188.166:443', state: '已建立', recv: '420 KB', sent: '112 KB', age: '1 分 22 秒', path: 'C:\\Program Files\\Docker\\Docker\\resources\\com.docker.backend.exe' },
     { id: 'cn-steam-1', pid: 5184, process: 'Steam', icon: 'steam', proto: 'TCP', ver: 'IPv4', local: '192.168.1.42:52390', remote: '23.62.99.180:443', state: '已建立', recv: '1.8 MB', sent: '210 KB', age: '15 分 08 秒', path: 'C:\\Program Files (x86)\\Steam\\steam.exe' },
     { id: 'cn-steam-2', pid: 6044, process: 'steamwebhelper (渲染器)', icon: 'steam', proto: 'TCP', ver: 'IPv4', local: '192.168.1.42:52394', remote: '23.62.99.181:443', state: '时间等待', recv: '64 KB', sent: '12 KB', age: '42 秒', path: 'C:\\Program Files (x86)\\Steam\\bin\\cef\\cef.win7x64\\steamwebhelper.exe' },
-    { id: 'cn-spotify-1', pid: 6528, process: 'Spotify', icon: 'spotify', proto: 'TCP', ver: 'IPv4', local: '192.168.1.42:52402', remote: '35.186.224.25:443', state: '已建立', recv: '512 KB', sent: '128 KB', age: '8 分 30 秒', path: 'C:\\Users\\Andy\\AppData\\Roaming\\Spotify\\Spotify.exe' },
-    { id: 'cn-spotify-udp', pid: 6528, process: 'Spotify', icon: 'spotify', proto: 'UDP', ver: 'IPv4', local: '0.0.0.0:5353', remote: '*:*', state: '—', recv: '0 B', sent: '0 B', age: '8 分 30 秒', path: 'C:\\Users\\Andy\\AppData\\Roaming\\Spotify\\Spotify.exe' },
-    { id: 'cn-onedrive-1', pid: 6812, process: 'OneDrive', icon: 'onedrive', proto: 'TCP', ver: 'IPv4', local: '192.168.1.42:52410', remote: '13.107.42.12:443', state: '已建立', recv: '256 KB', sent: '64 KB', age: '4 分 12 秒', path: 'C:\\Users\\Andy\\AppData\\Local\\Microsoft\\OneDrive\\OneDrive.exe' },
-    { id: 'cn-onedrive-2', pid: 6812, process: 'OneDrive', icon: 'onedrive', proto: 'TCP', ver: 'IPv6', local: '[fe80::a1b2:c3d4:e5f6:7a8b]:52426', remote: '[2606:4700:4700::1111]:443', state: '已建立', recv: '128 KB', sent: '32 KB', age: '1 分 05 秒', path: 'C:\\Users\\Andy\\AppData\\Local\\Microsoft\\OneDrive\\OneDrive.exe' },
+    { id: 'cn-spotify-1', pid: 6528, process: 'Spotify', icon: 'spotify', proto: 'TCP', ver: 'IPv4', local: '192.168.1.42:52402', remote: '35.186.224.25:443', state: '已建立', recv: '512 KB', sent: '128 KB', age: '8 分 30 秒', path: 'C:\\Users\\Demo\\AppData\\Roaming\\Spotify\\Spotify.exe' },
+    { id: 'cn-spotify-udp', pid: 6528, process: 'Spotify', icon: 'spotify', proto: 'UDP', ver: 'IPv4', local: '0.0.0.0:5353', remote: '*:*', state: '—', recv: '0 B', sent: '0 B', age: '8 分 30 秒', path: 'C:\\Users\\Demo\\AppData\\Roaming\\Spotify\\Spotify.exe' },
+    { id: 'cn-onedrive-1', pid: 6812, process: 'OneDrive', icon: 'onedrive', proto: 'TCP', ver: 'IPv4', local: '192.168.1.42:52410', remote: '13.107.42.12:443', state: '已建立', recv: '256 KB', sent: '64 KB', age: '4 分 12 秒', path: 'C:\\Users\\Demo\\AppData\\Local\\Microsoft\\OneDrive\\OneDrive.exe' },
+    { id: 'cn-onedrive-2', pid: 6812, process: 'OneDrive', icon: 'onedrive', proto: 'TCP', ver: 'IPv6', local: '[fe80::a1b2:c3d4:e5f6:7a8b]:52426', remote: '[2606:4700:4700::1111]:443', state: '已建立', recv: '128 KB', sent: '32 KB', age: '1 分 05 秒', path: 'C:\\Users\\Demo\\AppData\\Local\\Microsoft\\OneDrive\\OneDrive.exe' },
     { id: 'cn-update-1', pid: 7316, process: 'Windows 更新', icon: 'update', proto: 'TCP', ver: 'IPv4', local: '192.168.1.42:52418', remote: '13.107.4.50:443', state: '已建立', recv: '3.4 MB', sent: '420 KB', age: '2 分 40 秒', path: 'C:\\Windows\\WinSxS\\TiWorker.exe' },
-    { id: 'cn-figma-1', pid: 12980, process: 'Figma', icon: 'figma', proto: 'TCP', ver: 'IPv4', local: '192.168.1.42:52422', remote: '104.18.33.45:443', state: '已建立', recv: '412 KB', sent: '88 KB', age: '9 分 18 秒', path: 'C:\\Users\\Andy\\AppData\\Local\\Figma\\Figma.exe' },
+    { id: 'cn-figma-1', pid: 12980, process: 'Figma', icon: 'figma', proto: 'TCP', ver: 'IPv4', local: '192.168.1.42:52422', remote: '104.18.33.45:443', state: '已建立', recv: '412 KB', sent: '88 KB', age: '9 分 18 秒', path: 'C:\\Users\\Demo\\AppData\\Local\\Figma\\Figma.exe' },
     { id: 'cn-pwsh-1', pid: 11960, process: 'pwsh.exe', icon: 'terminal', proto: 'TCP', ver: 'IPv4', local: '127.0.0.1:55124', remote: '127.0.0.1:5173', state: '已建立', recv: '24 KB', sent: '12 KB', age: '2 分 02 秒', path: 'C:\\Program Files\\PowerShell\\7\\pwsh.exe' },
     { id: 'cn-system-udp', pid: 4, process: '系统', icon: 'windows', proto: 'UDP', ver: 'IPv4', local: '0.0.0.0:67', remote: '*:*', state: '—', recv: '0 B', sent: '0 B', age: '2 小时 14 分', path: 'C:\\Windows\\System32\\ntoskrnl.exe' },
   ];
@@ -308,7 +308,7 @@
   const CORE_WEIGHTS = [0.72, 0.7, 0.68, 0.66, 0.64, 0.62, 0.58, 0.54, 0.46, 0.38, 0.3, 0.24, 0.2, 0.16, 0.13, 0.1];
   const CORE_MEAN_W = CORE_WEIGHTS.reduce((a, b) => a + b, 0) / CORE_WEIGHTS.length;
   const PRIORITIES = ['实时', '高', '高于正常', '正常', '低于正常', '低'];
-  const PROJECT_DEFAULT_USER = 'DESKTOP-8F3K2L\\Andy';
+  const PROJECT_DEFAULT_USER = 'DESKTOP-DEMO01\\Demo';
   const PROC_COLS = [
     { key: 'name', label: '名称', width: null, min: 296, sortable: true, locked: true },
     { key: 'status', label: '状态', width: 88, sortable: false },
@@ -1129,7 +1129,7 @@
           <span class="ph-ico" style="width:40px;height:40px;border-radius:11px;margin:0">${icon('cpu', 20)}</span>
           <div class="sheet-title">
             <div class="sheet-name">硬件详情</div>
-            <div class="sheet-meta">DESKTOP-8F3K2L · 数据来源：SMBIOS / PDH / D3DKMT</div>
+            <div class="sheet-meta">DESKTOP-DEMO01 · 数据来源：SMBIOS / PDH / D3DKMT</div>
           </div>
         </div>
         <button class="icon-btn sheet-close" data-sheet-close="hardware" aria-label="关闭硬件详情">${icon('x')}</button>
@@ -1493,7 +1493,7 @@
     return [
       ['接收', formatRate(io.recv)], ['发送', formatRate(io.send)], ['适配器', 'Intel Wi-Fi 6E AX211'],
       ['连接类型', 'Wi-Fi 6E (802.11ax)'], ['链路速度', '2.4 Gbps'], ['IPv4', '192.168.1.42'],
-      ['IPv6', 'fe80::a1b2:c3d4:e5f6:7a8b'], ['物理地址', '00-1A-2B-3C-4D-5E'], ['DNS 名称', 'DESKTOP-8F3K2L'], ['MTU', '1500'],
+      ['IPv6', 'fe80::a1b2:c3d4:e5f6:7a8b'], ['物理地址', '00-1A-2B-3C-4D-5E'], ['DNS 名称', 'DESKTOP-DEMO01'], ['MTU', '1500'],
     ];
   }
   function gpuStats() {
@@ -1676,7 +1676,7 @@
   }
   function netDetailHtml() {
     const io = netIO();
-    const info = `<div class="detail-kv">${detailKv('名称', 'Intel Wi-Fi 6E AX211')}${detailKv('连接类型', 'Wi-Fi 6E (802.11ax)')}${detailKv('链路速度', '2.4 Gbps (2,400 Mbps)')}${detailKv('IPv4 地址', '192.168.1.42', { copy: true, mono: true })}${detailKv('IPv6 地址', 'fe80::a1b2:c3d4:e5f6:7a8b', { copy: true, mono: true })}${detailKv('物理地址', '00-1A-2B-3C-4D-5E', { mono: true })}${detailKv('DNS 名称', 'DESKTOP-8F3K2L')}${detailKv('MTU', '1500')}${detailKv('驱动版本', '22.250.1.2')}${detailKv('驱动日期', '2024-07-16')}</div>`;
+    const info = `<div class="detail-kv">${detailKv('名称', 'Intel Wi-Fi 6E AX211')}${detailKv('连接类型', 'Wi-Fi 6E (802.11ax)')}${detailKv('链路速度', '2.4 Gbps (2,400 Mbps)')}${detailKv('IPv4 地址', '192.168.1.42', { copy: true, mono: true })}${detailKv('IPv6 地址', 'fe80::a1b2:c3d4:e5f6:7a8b', { copy: true, mono: true })}${detailKv('物理地址', '00-1A-2B-3C-4D-5E', { mono: true })}${detailKv('DNS 名称', 'DESKTOP-DEMO01')}${detailKv('MTU', '1500')}${detailKv('驱动版本', '22.250.1.2')}${detailKv('驱动日期', '2024-07-16')}</div>`;
     const stats = `<div class="detail-grid cols-3">${[['当前接收', formatRate(io.recv), '↓ 实时'], ['当前发送', formatRate(io.send), '↑ 实时'], ['链路利用率', `${(totals.net / 2400 * 100).toFixed(2)}%`, '相对 2.4 Gbps'], ['接收峰值', '5.7 Mbps', '最近 24 小时'], ['发送峰值', '2.4 Mbps', '最近 24 小时'], ['本次会话', '收 1.84 GB · 发 412 MB', '累计流量']].map(([l, v, s]) => `<div class="detail-stat"><span class="ds-label">${l}</span><span class="ds-val">${v}</span><span class="ds-sub">${s}</span></div>`).join('')}</div><div class="detail-note" style="margin-top:10px">${icon('info', 13)}<span>每进程网络来自 ETW 按 PID 归属；无法归属或权限不足时显示 —，不伪造 0。</span></div>`;
     return detailCard('适配器信息', 'GetAdaptersAddresses / IP Helper · 模拟数据', info) + detailCard('流量统计', '当前值来自 60 秒实时采样，累计值为本次会话（模拟）', stats);
   }

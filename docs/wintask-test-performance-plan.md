@@ -85,7 +85,7 @@
 - 基线：小范围 PNG 入库（`tests/WinTask.UI.HeadlessTests/golden/*.png`）；像素容差：默认 0.1% 彩色差异 + 固定行位置；高 DPI/字体差异按场景设置容差。
 - 更新流程：视觉变更先跑 `--verify-no-changes`，确认是预期变化后人工审阅并更新基线；禁止用“永远更新基线”方式绕过回归。
 - 截图/日志可能含隐私数据，只在本机/CI 产物中，不上传外部。
-- 原型截图（`prototype/screenshots/v6-*`）是设计评审基线，不是产品黄金图；产品基线需在 Phase 0 由 AwAUI.Headless 重新采集。
+- 原型截图（`prototype/screenshots/`，仅本地保留、不入库）是设计评审参考，不是产品黄金图；产品基线由 `tests/WinTask.GoldenShots` 生成到 `docs/screenshots/` 并接入 `--check`。
 
 ---
 

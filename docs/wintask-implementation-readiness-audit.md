@@ -110,7 +110,7 @@
 | Win10 22H2 / LTSC 2021 / Win11 VM 矩阵与物理性能基准机 | 验证资源 | 0.1-021 前准备；不阻塞文档开工 |
 | GitHub `owner/name` 真实地址、品牌/商标/域名检索、商店信息 | 发布决策 | 商业化/发布前替换占位；不阻塞本地实现 |
 | 文档/原型/图标/工程改动 | Git | 基线已按逻辑单元提交（`0201919`…`6c78c7d`）；AwAUI 0.3.0-preview.1 升级复验见 `docs/wintask-phase0-verification.md`；推送/发布仍需单独授权 |
-| 原型 CDP 脚本目前位于临时目录（`C:/Users/Andy/AppData/Local/Temp/wt-*.mjs`） | 验证可复现性 | 可选：0.1-000 纳入 `prototype/tests/`（非产品测试）；不阻塞实现 |
+| 原型 CDP 脚本目前位于本机临时目录（`wt-*.mjs`，不入库） | 验证可复现性 | 可选：0.1-000 纳入 `prototype/tests/`（非产品测试）；不阻塞实现 |
 
 ---
 
