@@ -102,12 +102,12 @@
 - **真实窗口字体/图标清晰度与 D3D11 滚动条**：ClearType 子像素渲染、24/40 px 图标清晰度与暗色滚动条已通过离屏黄金截图/像素测试覆盖软件渲染路径；真实 D3D11 窗口与系统 DPI 下的目视效果建议在目标机人工复验。
 - **真实鼠标悬停/双击与窗口圆角手感**：图表悬停、表头悬停、标签/标题栏提示和列宽竖线已通过 Headless 事件/像素测试与黄金截图验证；标题栏单击/双击纯逻辑已有 Engine 边界测试，本机 Win10 真实窗口启动观察到外圆角；真实桌面 D3D11 下的悬停提示延迟/手感、双击最大化和 150%/200% DPI 圆角清晰度建议人工复验。
 
-### 2.9 发布前复验（2026-12-22，截图历史重写后）
+### 2.9 发布前复验（2026-12-23，截图历史重写后）
 
-- 基于重写截图历史后的本地 HEAD `7754569`（`v0.1.0` 与已推送的 `origin/main` 未改写）重新运行：`dotnet build WinTask.slnx -c Release --no-restore --no-incremental` 0 警告 / 0 错误；`dotnet format WinTask.slnx --verify-no-changes --no-restore` 通过；`dotnet test --solution WinTask.slnx -c Release --no-build --no-restore` **144/144 通过**；`dotnet list package --vulnerable --include-transitive` 未发现已知漏洞。
-- `docs/screenshots/` 已通过 `.gitignore` 忽略且不再随仓库跟踪（本地保留 43 个文件用于验证）；本地黄金截图 `--check` **42/42 逐像素一致**；`--check-english` 通过；性能探针（1000 行、30 次）排序 P95 **1.39 ms**、平滑滚动 P95 **2.64 ms**、远距跳转 P95 **11.85 ms**、实例化 24/25 行。
-- `scripts/release.ps1 -Publish` 成功生成 `artifacts/release/WinTask.exe`（**20,579,328 字节**，`--version` 输出 `WinTask 0.2.0`，`FileVersion=0.2.0.0`，`ProductVersion=0.2.0+7754569`，SHA-256 `7b8737d1…f69e12`）、`SHA256SUMS.txt` 与 SBOM（**36 组件**）；产物未签名（与 0.1.0 相同）；正式发布由 tag 重新构建，校验和会随 tag 提交变化。
-- 启动探针（发布产物，1 次预热 + 5 次正式）：热启动平均 **110.1 ms**、P95 **127.6 ms**（≤150）、UI tick P95 **≤3.63 ms**（≤4）、工作集 101.6–103.6 MB；清缓存冷启动需管理员权限，本次未复测（沿用 0.1.0 实测 118.06/125.86 ms）。
+- 基于当前本地 HEAD `9ef9253`（含 README 截图区/技术栈文档与品牌图标调整，代码与 `7754569` 一致；`v0.1.0` 与已推送的 `origin/main` 未改写）重新运行：`dotnet build WinTask.slnx -c Release --no-restore --no-incremental` 0 警告 / 0 错误；`dotnet format WinTask.slnx --verify-no-changes --no-restore` 通过；`dotnet test --solution WinTask.slnx -c Release --no-build --no-restore` **144/144 通过**；`dotnet list package --vulnerable --include-transitive` 未发现已知漏洞。
+- `docs/screenshots/` 已通过 `.gitignore` 忽略且不再随仓库跟踪（本地保留 43 个文件用于验证）；本地黄金截图 `--check` **42/42 逐像素一致**；`--check-english` 通过；性能探针（1000 行、30 次）排序 P95 **1.56 ms**、平滑滚动 P95 **2.49 ms**、远距跳转 P95 **11.88 ms**、实例化 24/25 行。
+- `scripts/release.ps1 -Publish` 成功生成 `artifacts/release/WinTask.exe`（**20,579,328 字节**，`--version` 输出 `WinTask 0.2.0`，`FileVersion=0.2.0.0`，`ProductVersion=0.2.0+9ef9253`，SHA-256 `099012f4…1cbe15d`）、`SHA256SUMS.txt` 与 SBOM（**36 组件**）；产物未签名（与 0.1.0 相同）；正式发布由 tag 重新构建，校验和会随 tag 提交变化。
+- 启动探针（发布产物，1 次预热 + 5 次正式）：复测热启动平均 **110.5 ms**、P95 **118.1 ms**（≤150）、UI tick P95 **≤3.98 ms**（≤4）、工作集 102.6–102.8 MB；首轮在系统负载抖动下出现一次 `mainToReady` 87.9 ms 离群点（该轮 P95 164.9 ms），检查无残留 WinTask 进程后复测通过；清缓存冷启动需管理员权限，本次未复测（沿用 0.1.0 实测 118.06/125.86 ms）。
 - 发布说明 `docs/release-notes-0.2.0.md` 已准备；完整 72 h soak、推送、tag 与 GitHub Release 发布仍未执行，等待单独授权。
 
 ## 3. 版本与交付
