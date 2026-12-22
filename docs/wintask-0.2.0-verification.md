@@ -1,0 +1,59 @@
+# WinTask 0.2.0 实现验证记录
+
+| 项目 | 内容 |
+|---|---|
+| 日期 | 2026-12-22 |
+| 环境 | Windows 10 22H2 x64（19045）；.NET SDK 11.0.101；运行时 11.0.1；32 逻辑处理器；AwAUI **0.3.6**（ADR-0022）；TUnit 1.95.9（ADR-0006）；标准权限会话 |
+| 结论 | **0.2.0 功能已全部实现并通过本地自动化验证**；AwAUI 升级到 0.3.6；服务/启动/连接/文件占用/完整进程表/窗口操作/高级进程操作/详情 Sheet/监控阈值/任务管理器式内存与分组折叠/0.5 s 采样/字母键定位/Win11 风格右键菜单已完成。Release 发布、EV 签名与完整 72 h soak 需单独授权/长时执行，未在本会话执行。 |
+
+---
+
+## 1. 构建与质量门禁
+
+| 项目 | 结果 | 判定 |
+|---|---|---|
+| `dotnet build WinTask.slnx -c Release --no-restore` | 成功；0 警告 / 0 错误 | 通过 |
+| `dotnet format WinTask.slnx --verify-no-changes --no-restore` | 通过（修复新增文件空白格式后） | 通过 |
+| `dotnet test --solution WinTask.slnx -c Release --no-build --no-restore` | **128/128 通过**（Domain 15、Engine/Storage 47、UI Headless 33、Windows 集成 33）；0 失败、0 跳过 | 通过 |
+| `dotnet list WinTask.slnx package --vulnerable --include-transitive --no-restore` | 全部项目未发现已知漏洞 | 通过 |
+| NativeAOT `dotnet publish src/WinTask.Desktop -c Release -r win-x64 -p:PublishAot=true -p:Version=0.2.0` | 成功；`WinTask.exe` **20,518,400 字节（19.57 MiB）** | 通过 |
+| `WinTask.exe --version` | `WinTask 0.2.0` | 通过 |
+| `WinTask.exe --file-handle-scan <temp file>` | 退出码 0（辅助子模式可运行） | 通过 |
+| GoldenShots `--check docs/screenshots` | **39/39 逐像素一致**（0 容差；新增服务/启动/连接/文件占用/列选择/高级设置 10 张） | 通过 |
+| GoldenShots `--check-english` | 通过（覆盖进程/性能/服务/启动/连接/详情/文件占用/列选择/高级设置/设置/关于等状态） | 通过 |
+| `WinTask.Performance`（1000 行，30 次） | 排序 P95 **1.57 ms**（≤100）；平滑滚动 P95 **2.66 ms**；远距跳转 P95 **15.05 ms**（≤16.7）；实例化 24/25 行；末行可达 | 通过 |
+| `scripts/soak.ps1` 短时冒烟 | 6.4 s 完成；启动预热期工作集 71.6→139.7 MB、私有 79.5→128.4 MB、句柄 508→929（启动阶段增长，不构成泄漏结论） | 冒烟通过；完整 72 h 未执行 |
+
+## 2. 功能验证
+
+### 2.1 用户本轮要求
+
+- **0.5 s 采样**：`RefreshSettings.ForegroundIntervalSeconds` 支持 0.5/1/2/5；采样调度改为毫秒精度（`IntervalMilliseconds`）；设置/应用菜单/经典菜单/工具条循环与状态栏显示均支持 0.5 秒；设置持久化测试通过。
+- **Windows 任务管理器对齐**：进程内存改用 Private Working Set 并以 MB 1 位小数 + 千位分隔显示；应用视图按“应用 / 后台进程 / Windows 进程”分区，多进程应用折叠、单进程应用平铺、搜索自动展开匹配分组、分组内存求和；分组状态取主进程状态；纯逻辑与 Headless 测试覆盖。
+- **字母键定位**：`SelectionLogic.FindTypeAheadRow` + ShellPage type-ahead（前缀累积、重复字母循环、1 s 窗口、跳过分区行、自动滚动到可见区）；纯逻辑与 Headless 测试覆盖。
+- **移除选中操作条**：工具栏/搜索框始终可见；多选批量动作进入 Win11 风格右键菜单；进程右键菜单无标题头、圆角分组、窗口操作/高级操作子菜单；Headless 验证选择后搜索框仍存在。
+- **AwAUI 0.3.6**：依赖、锁文件、构建、128 测试、黄金截图、英文扫描与 AOT 发布全部通过（ADR-0022）。
+
+### 2.2 0.2.0 页面与适配器
+
+- **服务**：SCM 枚举/启动/停止/重启/暂停/恢复/启动类型/删除（受保护与自身硬拒绝、二次确认）；10 s 刷新；搜索/状态筛选；详情 Sheet 依赖与被依赖；svchost 承载服务；复制服务名称/信息/详情。Windows 集成测试验证本机服务枚举；Headless 用假存储验证加载/筛选/确认/操作/详情。
+- **启动项**：HKCU/HKLM Run（32/64 位）、用户/所有用户启动文件夹（`.lnk` 解析）、应用包启动任务、非 Microsoft 计划任务；6 列/位置与状态筛选/行内开关/批量启停/删除（应用包仅禁用）/失效与管理员标注/发布者与签名/详情 Sheet；Windows 集成测试验证枚举不抛错；Headless 验证开关确认、删除二次确认与应用包拒绝删除。
+- **连接**：TCP/UDP IPv4/IPv6 端点枚举与 PID 归属（集成测试以本机回环监听端口验证解码与归属）；2 s 刷新；搜索/协议与状态筛选/隐藏系统连接；列表与按应用分组（分组/折叠持久化）；IPv4 TCP 断开（`SetTcpEntry` + 确认，IPv6/UDP 拒绝并说明）；转到进程/结束进程/详情 Sheet（流量/时长 `—` 与原因）；复制。Headless 验证筛选、分组、断开确认与跳转进程。
+- **文件占用**：Restart Manager（`RmRegisterResources`/`RmGetList`）+ 批量失败二分隔离；`--file-handle-scan` 辅助进程按卷序列号+文件 ID 扫描并过滤非磁盘对象（避免命名管道等阻塞），15 s 超时终止与流式部分结果；对话框支持拖放/选择文件/文件夹/递归/进度/结果操作/复制；集成测试验证存在/不存在路径；AOT 子模式退出码 0；Headless 验证结果展示与转到进程。
+- **完整进程表**：29 列选择对话框（分类/搜索/全选/清空/自动宽度/恢复默认/上下移动）；资源值百分比/实际值；列显示/顺序/宽度与资源模式持久化（旧配置新列默认隐藏）；表头 6 px 拖拽换位/幽灵标签/2 px 插入线/Esc 取消/抑制误排序；右键左右移动/重置列宽/自动宽度；`Alt+Shift+←/→`；双击分隔条自适应；详情 Sheet 可拖拽 360–640 px / 窄屏底部抽屉 40–90%（持久化、双击/键盘/aria），详情字段完整、窗口列表与操作、svchost 承载服务、复制详情。
+- **窗口与高级操作**：任务栏窗口枚举/操作前句柄+PID+创建时间校验；关闭确认；置顶准星覆盖层拾取窗口定位进程；CPU 亲和性/I/O 优先级/内存优先级/CPU 集（`ProcessKey` 校验、受保护置灰、权限提示）；CPU 内核时间叠加与持久化；设置组件桌面/任务栏监控开关与托盘阈值着色。
+
+### 2.3 未验证/受限项
+
+- **完整 72 h soak**：已提供 `scripts/soak.ps1` 并完成 6.4 s 冒烟；72 h 全量需在发布候选机长时运行。
+- **VM 矩阵 / 实机 200% DPI / 真实 IME 组合 / Narrator 实读**：沿用 ADR-0014，不做 VM 矩阵；既有 0.1.0 本机冒烟结论保留。
+- **EV 代码签名与 0.2.0 GitHub Release 发布**：需证书与单独授权，未执行。
+- **窗口拾取覆盖层**：已通过编译与模型/伪服务 Headless 测试；真实桌面交互建议在目标机人工复验。
+- **服务/启动项写操作**：受保护拒绝与不存在服务路径有测试；真实修改系统服务/启动项未在自动化中执行（避免影响本机状态），错误路径已返回结构化结果。
+- **连接断开**：已通过本机监听端点验证枚举与 IPv6/UDP 拒绝；真实断开 IPv4 TCP 的 `SetTcpEntry` 成功路径需管理员/目标连接复验。
+
+## 3. 版本与交付
+
+- 版本号：`0.2.0`（`AppRuntime.Version`、CLI `--version`、发布/SBOM 脚本默认值、第三方声明标题）；Release 发布与推送未执行。
+- 依赖：AwAUI 0.3.3 → 0.3.6；无新增运行时包；SBOM 34 组件。
+- 文档同步：`wintask-task-list.md`、`wintask-metrics-spec.md`、`wintask-ui-ux-spec.md`、`wintask-context-menu-spec.md`、`wintask-layout-and-drag-spec.md`、`wintask-test-performance-plan.md`、`CHANGELOG.md`、`README.md`/`README.en.md`、`docs/screenshots/README.md`、ADR-0022/0023。

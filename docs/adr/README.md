@@ -51,3 +51,5 @@
 | [0019](0019-slim-release-assets.md) | 发布资产精简（Release 顶层只保留安装包、便携 ZIP 与校验和） | 已接受（发布资产清单由 0020 更新为单文件 WinTask.exe + SHA256SUMS.txt） |
 | [0020](0020-single-file-release-and-github-updates.md) | 单文件发布模型与 GitHub Releases 更新流程 | 已接受（用户 2026-12-22 决定） |
 | [0021](0021-about-page-redesign-and-update-ux.md) | 关于页重设计与更新交互 | 已接受（用户 2026-12-22 决定） |
+| [0022](0022-awaui-0.3.6-upgrade.md) | AwAUI 0.3.6 升级 | 已接受 |
+| [0023](0023-0.2.0-management-pages-and-process-table.md) | 0.2.0 管理页面、文件占用与完整进程表 | 已接受 |

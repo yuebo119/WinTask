@@ -5,7 +5,7 @@
   <p>看进程、找卡顿、查资源占用——一个打开就顺手的小工具。</p>
   <p>
     <a href="https://github.com/yuebo119/WinTask/actions/workflows/ci.yml"><img src="https://github.com/yuebo119/WinTask/actions/workflows/ci.yml/badge.svg?branch=main&style=flat-square" alt="CI" /></a>
-    <a href="https://awaui.com"><img src="assets/branding/awaui-badge.svg" alt="AwAUI 0.3.3" /></a>
+    <a href="https://awaui.com"><img src="assets/branding/awaui-badge.svg" alt="AwAUI 0.3.6" /></a>
     <img src="https://img.shields.io/badge/release-0.1.0-2563EB?style=flat-square&logo=github&logoColor=white" alt="0.1.0" />
     <img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D4?style=flat-square" alt="Windows 10 | 11" />
     <img src="https://img.shields.io/badge/license-MIT-22C55E?style=flat-square&logo=opensourceinitiative&logoColor=white" alt="MIT" />
@@ -21,7 +21,7 @@
 
 WinTask 是一个用 C# 写的 Windows 任务管理器替代品。它只有一个 `WinTask.exe`，大约 17 MB，不用安装、不需要管理员权限，默认不联网，也不采集任何使用数据。
 
-> **当前状态：0.1.0 正式版。** 日常查看和管理进程、查看性能已经可以完整使用；服务、启动项、连接和历史页面会在后续版本补齐。本版本未做 EV 代码签名，Windows 可能提示未知发布者；关于页支持手动检查 GitHub Releases 并校验更新。
+> **当前状态：0.2.0 功能已实现（仓库开发版）；最新 GitHub Release 仍为 0.1.0。** 服务、启动项、连接、文件占用、完整列管理、窗口操作与高级进程操作已在主分支完成并通过本地验证；0.1.0 正式版未做 EV 代码签名，Windows 可能提示未知发布者；关于页支持手动检查 GitHub Releases 并校验更新。
 
 ## 界面
 
@@ -53,12 +53,12 @@ WinTask 是一个用 C# 写的 Windows 任务管理器替代品。它只有一�
 
 ## 现在能做什么
 
-| 页面 | 0.1.0 当前版本 | 后续版本 |
+| 页面 | 0.2.0 已实现 | 后续版本 |
 |---|---|---|
-| 进程 | 应用/树/列表视图、8 列、搜索排序、热图、详情面板、多选批量、右键菜单 | 0.2.0 完整列管理与拖拽换位 |
-| 性能 | CPU/内存/磁盘/网络/多 GPU/电池/NPU，概览/详情，硬件与电池详情 | 持续改进 |
-| 设置与托盘 | 命令面板、7 类设置、托盘悬停卡片与热键、中英文、三套主题 | 0.2.0 桌面/任务栏监控 |
-| 服务 / 启动 / 连接 | 占位页（计划 0.2.0） | 0.2.0 |
+| 进程 | 任务管理器式分区/折叠、字母键定位、29 列完整列管理与拖拽换位、详情/窗口操作、窗口拾取、高级操作、文件占用 | 持续改进 |
+| 性能 | CPU/内存/磁盘/网络/多 GPU/电池/NPU，内核时间叠加、概览/详情、硬件与电池详情 | 持续改进 |
+| 设置与托盘 | 命令面板、7 类设置、托盘悬停卡片与热键、中英文、三套主题、0.5 s 采样、桌面/任务栏监控开关与阈值着色 | 持续改进 |
+| 服务 / 启动 / 连接 | 服务启停/启动类型/删除/转到进程；启动项枚举与启停/删除；TCP/UDP 连接分组与断开 IPv4 TCP | 持续改进 |
 | 历史 | 占位页（计划 0.3.0） | 0.3.0 |
 
 ## 下载与运行

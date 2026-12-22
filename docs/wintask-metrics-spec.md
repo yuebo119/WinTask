@@ -17,7 +17,7 @@
 ### 0.1 时间与采样
 
 - 单调时钟（`QueryPerformanceCounter`/`QueryUnbiasedInterruptTime` 校验）；墙上时钟仅用于展示/历史索引。
-- 前台采样间隔 1 s（可配 1/2/5 s）；后台/最小化 5 s；暂停刷新时保留最后快照并标记 `Stale`。
+- 前台采样间隔 1 s（0.2.0 起可配 **0.5/1/2/5 s**，默认 1 s）；后台/最小化 5 s；暂停刷新时保留最后快照并标记 `Stale`。
 - 首个样本无前值：速率/百分比类显示 `—`（N/A），不显示 0。
 - 过期阈值：`now - sampleTimestamp > max(2 × interval, 2.5 s)` 标 `Stale`；UI 显示旧值 + 状态标记，不伪造新值。
 - 图表窗口默认 60 s；横轴右端为当前；缺测留空，不插值。
@@ -37,7 +37,8 @@
 - 容量：1024 进制（KB/MB/GB/TB），与 Windows 一致；显示单位按当前区域格式。
 - 网络速率：1000 进制（bps/Kbps/Mbps/Gbps）。
 - 百分比：1 位小数；内存/磁盘速率自适应单位；延迟 ms（1 位小数）；温度 °C（整数）。
-- 进程内存自适应：<1024 MB 显示 MB（1 位小数），≥1024 MB 显示 GB（2 位小数）；系统内存 1 位小数 GB。
+- 进程内存（0.2.0 起与 Windows 任务管理器一致）：始终以 **MB** 显示，1 位小数并按当前区域加千位分隔（如 `1,546.2 MB`）；系统内存 1 位小数 GB。
+- 进程分组/分区（0.2.0）：应用视图按“应用 / 后台进程 / Windows 进程”分区；多进程应用折叠显示合计，单进程应用平铺；搜索时自动展开匹配分组；折叠状态在会话内保留；分组内存为成员 Private Working Set 求和。
 - **N/A/`—` 永远排在最后**（升序降序一致）；真实 0 与 N/A 严格区分。
 - 排序稳定；每 1 s 重排；悬停/菜单打开冻结顺序。
 
@@ -135,7 +136,7 @@ cpuUtilityFallback = standardCpuPercent × (currentFrequencyHz / baseFrequencyHz
 | Commit（提交） | 进程已提交虚拟内存（`PagefileUsage`/Private Bytes） | 快照 `PagefileUsage`/`PrivatePageCount` | 详情/可选列 |
 | Private Bytes | 私有提交字节 | `GetProcessMemoryInfo`/快照 | 详情/可选列 |
 | Shared | 共享工作集（工作集 − 私有工作集，近似） | 计算 | 详情，标注近似 |
-| 内存优先级 | 进程内存优先级（0–5） | `GetProcessInformation`/快照 | 详情/操作 |
+| 内存优先级 | 进程内存优先级（1–5，1 最低、5 正常；Windows `MEMORY_PRIORITY_INFORMATION`） | `GetProcessInformation`/`SetProcessInformation`（0.2.0 高级操作） | 详情/操作 |
 
 - 共享页不重复计入进程默认值；系统总量与进程 Private Working Set 求和不要求相等（正常）。
 - 缺失：`Unavailable` → `—`。
@@ -344,6 +345,14 @@ score = 0.50 * C + 0.35 * G + 0.15 * D                 // 0–100
 | 适配器信息 | 系统网络设置/`Get-Adapters` | 链路速度/MAC/MTU/IP 与系统一致；缺失 `—` |
 | 缺失语义 | 故障注入 | 断源/无权限/超时后必须 `—`/Stale，不出现假 0 |
 
+### 8.1 0.2.0 新增数据口径
+
+- **服务**：状态/启动类型/PID/登录身份/路径/依赖与被依赖来自 SCM（`QueryServiceConfig`/`QueryServiceConfig2`/`EnumDependentServices`）；缺失字段 `—`；受保护服务不伪造删除成功。
+- **启动项**：注册表 Run、启动文件夹、应用包与计划任务合并展示；启用状态来自 `StartupApproved` / 应用包 State；启动影响固定显示“未评估”，0.3.0 再提供登录时间线。
+- **连接**：`GetExtendedTcpTable`/`GetExtendedUdpTable` 枚举端点；无归属 PID 显示“未知”；每连接流量与时长未启用每连接 ETW 观测时显示 `—` 与原因，不伪造 0。
+- **文件占用**：Restart Manager 与句柄扫描（卷序列号 + 文件 ID）合并去重；部分结果/超时/不可查路径明确标注，不伪造完整结果。
+- **高级进程操作**：CPU 亲和性掩码、I/O 优先级（很低/低/正常/高/关键）、内存优先级（1–5）、CPU 集；按 `ProcessKey`（PID+创建时间）校验，权限不足返回结构化 `NeedsElevation`。
+
 - 所有验证脚本、原始数据、对照截图随版本归档（见测试计划）。
 - 每个指标测试用例必须覆盖：首样本、正常、零值、缺失、过期、权限不足、进程退出、PID 复用（`ProcessKey`）。
 
@@ -355,3 +364,4 @@ score = 0.50 * C + 0.35 * G + 0.15 * D                 // 0–100
 |---|---|---|
 | v1.0 | 2026-12-20 | 首版：CPU 标准/旧 TM 近似、内存全字段、磁盘/网络/GPU/NPU、电源估算、电池/硬件、单位/排序/验证 |
 | v1.1 | 2026-12-20 | 实现就绪审计对齐：补 CPU 指令集/C-State/NUMA、内存组合条/插槽字段、磁盘健康/SMART、适配器信息、GPU 多卡/频率/引擎表/功耗不可用、电池扩展字段与 Wh 换算、启动影响/历史指标、验证容差与权限口径 |
+| v1.2 | 2026-12-22 | 0.2.0 对齐：前台采样增加 0.5 s 选项；进程内存改为任务管理器一致的 MB 1 位小数/千位分隔；补充应用视图分区/折叠与内存求和口径、内存优先级 1–5 语义、高级操作指标说明 |
