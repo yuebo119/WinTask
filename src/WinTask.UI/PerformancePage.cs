@@ -2152,7 +2152,7 @@ public sealed class PerformancePage : Component
                     engineCard.Children.Add(new Div
                     {
                         Class = "wt-notice-box",
-                        Children = [new Text("实测 GPU 功耗需要 NVML/ADLX 等厂商 SDK，不在依赖白名单内；WinTask 不伪造瓦数。GPU 温度/频率标准 API 不可得时显示 —。")],
+                        Children = [new Text("实测 GPU 功耗需要 GPU 厂商私有 SDK，不在依赖白名单内；WinTask 不伪造瓦数。GPU 温度/频率标准 API 不可得时显示 —。")],
                     });
                     grid.Children.Add(engineCard);
                     break;

@@ -1,7 +1,6 @@
 # 文档索引
 
-> 本目录包含 WinTask 的产品、架构、设计与验证文档。  
-> **不入 Git 库的本地调研文档**：`docs/wintask-ultimate-analysis.md`（已在 `.gitignore` 排除，本地保留）。
+> 本目录包含 WinTask 的产品、架构、设计与验证文档，全部随仓库跟踪。
 
 ## 权威顺序
 
@@ -9,10 +8,10 @@
 2. `wintask-task-list.md` — 版本范围与验收表
 3. 专项规格：`wintask-ui-ux-spec.md`、`wintask-context-menu-spec.md`、`wintask-layout-and-drag-spec.md`、`wintask-metrics-spec.md`、`wintask-test-performance-plan.md`、`wintask-security-ipc-design.md`
 4. `wintask-technical-solution.md` — 完整技术方案汇总
-5. `awaui-dotnet11-technical-plan.md` — AwAUI + C#/.NET 11 技术方案（含 CLI/LLM 资源）
+5. `awaui-dotnet11-technical-plan.md` — AwAUI + C#/.NET 11 技术方案与 CLI 说明
 6. `wintask-implementation-readiness-audit.md` — 实现就绪审计（原型→任务追溯、可行性、开工缺口）
 7. `adr/` — 架构决策记录（AwAUI/运行时、单 exe、历史/SQLite、发布门禁）
-8. 本地调研（不入库）：`wintask-ultimate-analysis.md`
+8. `wintask-ultimate-analysis.md` — 产品与工程分析（已去除第三方项目与外部来源描述）
 
 ## 文档列表
 
@@ -20,8 +19,9 @@
 |---|---|---|
 | [wintask-architecture-design.md](wintask-architecture-design.md) | v2.4 | 架构总纲、Q1–Q14、执行域、SoA/租约、元数据、存储、UI、命令/权限、错误/背压、性能、AOT、反模式 |
 | [wintask-task-list.md](wintask-task-list.md) | v2.8 | 全局门禁 G-01～G-08（含 ADR-0014 的 0.1.0 门禁调整）、0.1.0/0.2.0/0.3.0 任务与验收、SC-01～SC-14 |
-| [wintask-technical-solution.md](wintask-technical-solution.md) | v1.3 | 完整技术栈、架构、采集、UI、历史、权限、性能、路线、风险 |
-| [awaui-dotnet11-technical-plan.md](awaui-dotnet11-technical-plan.md) | v1.3 | AwAUI 评估、Shadcn 选型、CLI/LLM 资源、ProcessTable、性能、路线 |
+| [wintask-technical-solution.md](wintask-technical-solution.md) | v1.4 | 完整技术栈、架构、采集、UI、历史、权限、性能、路线、风险 |
+| [awaui-dotnet11-technical-plan.md](awaui-dotnet11-technical-plan.md) | v2.0 | AwAUI 能力与约束、Shadcn 单一组件栈、CLI、ProcessTable、性能、路线 |
+| [wintask-ultimate-analysis.md](wintask-ultimate-analysis.md) | v2.0 | 产品与工程分析：问题定义、需求空间、产品原则、度量口径、架构与路线图 |
 | [wintask-ui-ux-spec.md](wintask-ui-ux-spec.md) | v1.3 | 0.1.0 可施工级 UI/UX：无边框壳层、居中命令面板、token、进程页、性能页资源列表与双分隔条、窄窗口重排、设置、交互、无障碍 |
 | [wintask-context-menu-spec.md](wintask-context-menu-spec.md) | v1.0 | Windows 任务管理器逐页右键菜单对照、WinTask 各页菜单矩阵、平铺入口与版本归属 |
 | [wintask-layout-and-drag-spec.md](wintask-layout-and-drag-spec.md) | v1.2 | 窗口模型（无边框 WS_POPUP + 应用拖动/双击 + 透明边缘缩放层）、960–1280+ 断点重排、列宽/列换位/Sheet/侧栏拖拽、键盘替代与验收 |

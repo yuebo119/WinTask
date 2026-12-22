@@ -13,7 +13,7 @@ WinTask 的原创应用图标：**Windows 11 风格扁平圆角方形蓝色底 +
 | 背景 | 扁平双色蓝垂直渐变：Azure `#3B8EF5` → Cobalt `#2563EB`；无高光、斜纹、内描边或外部阴影 |
 | 主标记 | 纯白 `#FFFFFF` 连续 **W** 波形，等宽圆头描边（92/1024），同时表达 “WinTask” 与性能脉冲 |
 | 活性点 | 右上角扁平翡翠绿 `#34D399` 圆点，表达“实时 / 在线采样”；无高光/外圈，不依赖颜色也能通过位置识别 |
-| 深度 | 仅保留圆角方形与轻微同色系蓝色渐变，整体扁平，贴近 Windows 11 Fluent 图标风格 |
+| 深度 | 仅保留圆角方形与轻微同色系蓝色渐变，整体扁平，贴近 Windows 11 原生图标风格 |
 | 小尺寸 | 由 1024 主稿 LANCZOS 降采样；16–24 px 仍保留 W 轮廓，活性点缩小为提示点 |
 
 ## 文件清单
@@ -21,17 +21,18 @@ WinTask 的原创应用图标：**Windows 11 风格扁平圆角方形蓝色底 +
 ```text
 assets/branding/
 ├── wintask-icon.svg            # 主稿（1024 viewBox，透明圆角外）
-├── wintask-icon-1024.png       # 1024 透明 PNG
-├── wintask-icon-{512,256,128,64,48,32,24,20,16}.png
 ├── wintask.ico                 # Windows 多尺寸 ICO（16,20,24,32,40,48,64,128,256）
-├── wintask-icon-preview.png    # 浅色/深色预览与尺寸阶梯
+├── wintask-icon-256.png        # 嵌入 exe：窗口/关于页
+├── wintask-icon-128.png        # 嵌入 UI：品牌图
 ├── svg/
 │   ├── wintask-tray-light.svg  # 托盘单色标记：白色（用于深色任务栏）
 │   └── wintask-tray-dark.svg   # 托盘单色标记：深色（用于浅色任务栏）
-├── wintask-tray-light-{48,32,24,20,16}.png
-├── wintask-tray-dark-{48,32,24,20,16}.png
+├── wintask-tray-light-32.png   # 嵌入托盘图标
+├── wintask-tray-dark-32.png
 └── generate_icons.py           # 可复现生成脚本（Pillow + 本地 Chrome/Edge）
 ```
+
+> 其余尺寸 PNG（图标 16/20/24/32/48/64/512/1024、托盘 16/20/24/48）与 `wintask-icon-preview.png` 为按需生成产物，已由 `.gitignore` 排除；运行脚本可在本地重建，仓库只保留构建、打包与文档必需的资源。
 
 ## 使用规范
 

@@ -78,7 +78,7 @@ dotnet publish src/WinTask.Desktop -c Release -r win-x64 -p:PublishAot=true -o a
 Full release packaging (portable ZIP, NSIS, SBOM, notices, SHA-256; optional EV signing and update-channel injection):
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts/release.ps1 -Publish -NsisPath "C:\tools\nsis-3.11\makensis.exe"
+powershell -ExecutionPolicy Bypass -File scripts/release.ps1 -Publish -NsisPath "C:\Program Files (x86)\NSIS\makensis.exe"
 ```
 
 ## Architecture
