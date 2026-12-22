@@ -242,6 +242,7 @@ public sealed class WindowsSecurityAndUpdateTests
     }
 
     [Test]
+    [NotInParallel("EtwSession")]
     public async Task Etw_network_source_degrades_honestly_without_elevation()
     {
         using var source = new EtwNetworkSource();
@@ -259,6 +260,7 @@ public sealed class WindowsSecurityAndUpdateTests
     }
 
     [Test]
+    [NotInParallel("EtwSession")]
     public async Task Etw_network_source_collects_traffic_when_elevated()
     {
         if (!WindowsNative.IsProcessElevated())
@@ -273,20 +275,27 @@ public sealed class WindowsSecurityAndUpdateTests
         using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
         using HttpResponseMessage response = await client.GetAsync(new Uri("https://api.nuget.org/v3/index.json"));
         response.EnsureSuccessStatusCode();
-        await Task.Delay(700);
 
-        Result<PerProcessNetworkBatch> sample = await source.ReadAsync();
-        await Assert.That(sample.IsSuccess).IsTrue().Because($"sample failed: {sample.Error?.Code} {sample.Error?.Stage} {sample.Error?.Message}");
         uint self = (uint)Environment.ProcessId;
-        bool selfCaptured = sample.Value.Processes.TryGetValue(self, out NetworkRateSample rate)
-            && (rate.SendBytesPerSecond > 0 || rate.ReceiveBytesPerSecond > 0);
+        bool captured = false;
         long totalBytesPerSecond = 0;
-        foreach (KeyValuePair<uint, NetworkRateSample> pair in sample.Value.Processes)
+        for (int attempt = 0; attempt < 20 && !captured; attempt++)
         {
-            totalBytesPerSecond += pair.Value.SendBytesPerSecond + pair.Value.ReceiveBytesPerSecond;
+            await Task.Delay(250);
+            Result<PerProcessNetworkBatch> sample = await source.ReadAsync();
+            await Assert.That(sample.IsSuccess).IsTrue().Because($"sample failed: {sample.Error?.Code} {sample.Error?.Stage} {sample.Error?.Message}");
+            bool selfCaptured = sample.Value.Processes.TryGetValue(self, out NetworkRateSample rate)
+                && (rate.SendBytesPerSecond > 0 || rate.ReceiveBytesPerSecond > 0);
+            totalBytesPerSecond = 0;
+            foreach (KeyValuePair<uint, NetworkRateSample> pair in sample.Value.Processes)
+            {
+                totalBytesPerSecond += pair.Value.SendBytesPerSecond + pair.Value.ReceiveBytesPerSecond;
+            }
+
+            captured = selfCaptured || totalBytesPerSecond > 0;
         }
 
-        await Assert.That(selfCaptured || totalBytesPerSecond > 0).IsTrue();
+        await Assert.That(captured).IsTrue().Because($"ETW captured no traffic within 5 s (pid={self}, totalBps={totalBytesPerSecond})");
     }
 
     [Test]
