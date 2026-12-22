@@ -249,6 +249,7 @@
 - 依赖：0.1.0 + 0.2.0 完成；0.2.0 的权限 Helper、进程/服务/启动适配器；
 - 新增端口/适配器：`IHistoryStore`、`IDiagnosisRule`、`IWaitChainProbe`、`ISignatureService`、`IRuleStore`、`ICliQuery`；高级诊断（转储/UAC 虚拟化）走 `IPrivilegeBroker` 与 Windows 适配器；
 - 退出标准：0.3.0 P0 全部通过；7 天历史/诊断/WCT/CLI 可用；性能 G-01 不回退；不引入服务/驱动/内核传感器；单文件签名发布；用户确认后 0.3.0 发布。
+- **实现与验证状态（2026-12-23）**：0.3.0 全部功能项已落地：SQLite WAL 历史黑匣子（热层/温层/保留清理/30 天分钟聚合/生命周期/事件/观察/.wtrace/设置）、Why Slow 诊断引擎与 7 条规则 + `DiagnosisStrip`、WCT 封装与详情集成、签名/SHA-256 详情、基础持久规则、泄漏提示、启动影响、进程转储与 UAC 虚拟化、`--cli` 只读查询与 CSV/JSON/.wtrace 导出、MCP 只读同用户命名管道（默认关闭）。详见 `docs/wintask-0.3.0-verification.md`；未验证项：7 天实际时长 soak、VM 内标准/管理员/受保护/跨用户 WCT 实机矩阵、EV 签名与 0.3.0 正式发布（需用户确认）。
 
 ---
 

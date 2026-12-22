@@ -1,0 +1,85 @@
+# WinTask 0.3.0 实现验证记录
+
+| 项目 | 内容 |
+|---|---|
+| 日期 | 2026-12-23 |
+| 环境 | Windows 10 22H2 x64（19045）；.NET SDK 11.0.101；运行时 11.0.1；AwAUI 0.3.6；TUnit 1.95.9；Microsoft.Data.Sqlite 11.0.1（ADR-0025）；标准权限会话 |
+| 范围 | 0.3.0 全部功能项：历史黑匣子、历史页、Why Slow 诊断、WCT、签名/哈希、基础规则、泄漏提示、启动影响、转储/UAC 虚拟化、只读 CLI/导出、MCP；以及性能页侧栏拖拽动画与配色调整 |
+| 结论 | **0.3.0 功能已全部落地并通过本地自动化验证**（177 项测试、格式/英文检查、漏洞审计、NativeAOT 发布、CLI 手动验证、历史/既有性能探针、15.4 s soak 冒烟）。0.3.0 正式发布与 EV 签名未执行（需用户确认）；7 天真实时长 soak、VM 内管理/标准/受保护/跨用户 WCT 实机矩阵未执行，列为未验证项。 |
+
+---
+
+## 1. 构建与质量门禁
+
+| 检查 | 结果 | 判定 |
+|---|---|---|
+| `dotnet build WinTask.slnx -c Release` | 成功；0 警告 / 0 错误 | 通过 |
+| `dotnet format WinTask.slnx --verify-no-changes` | 通过（无输出） | 通过 |
+| `dotnet test --solution WinTask.slnx -c Release --no-build` | **177/177 通过**（Domain 15、Engine 75、Windows 集成 37、UI Headless 50）；0 失败、0 跳过 | 通过 |
+| `dotnet list WinTask.slnx package --vulnerable --include-transitive --no-restore` | 全部项目未发现已知漏洞 | 通过 |
+| `dotnet run --project tests/WinTask.GoldenShots -c Release --no-build -- --check-english` | `English UI scan passed`（新增 34 条英文翻译） | 通过 |
+| `dotnet publish src/WinTask.Desktop -c Release -r win-x64 -p:PublishAot=true -p:Version=0.3.0-dev -o artifacts/publish/win-x64` | 成功；`WinTask.exe` **23,664,128 字节** | 通过 |
+| `WinTask.exe --version` | `WinTask 0.3.0-dev` | 通过 |
+| AOT `WinTask.exe --cli processes --json --limit 1` / `performance --json` | 输出 `schemaVersion=1` JSON 与真实数据 | 通过 |
+
+## 2. 0.3.0 功能验证对照
+
+| 任务 | 验证结果 |
+|---|---|
+| 0.3-001 SQLite WAL Schema | `SqliteHistoryStore.TryOpen` 建表（`frames`/`process_samples`/`process_samples_minute`/`process_lifecycle`/`events`/`meta`）、`PRAGMA user_version=1`、WAL + `synchronous=NORMAL`；测试覆盖写入/查询、关闭重开 WAL 恢复、损坏文件返回 `E_HISTORY_CORRUPT` 不崩溃 |
+| 0.3-002 热层内存环 | `HotHistoryRing` 固定 600 帧 × 40 样本；测试验证 650 帧后丢弃最旧 50 帧；探针平均查询 0.015 ms（帧）/ 2.15 ms（Top 进程聚合），均 ≤10 ms（单次最大 284.8 ms 为首次 JIT/GC 抖动） |
+| 0.3-003 温层 5 秒写 | `HistoryRecorder` 每 5 秒入队帧 + Top-N/观察进程；单写线程批量事务、缓存预编译语句；探针 7 天 120,960 帧 + 24 h Top-20 样本写入耗时 594 ms，采样线程仅非阻塞入队 |
+| 0.3-004 保留与清理 | `ApplyRetentionAsync` 默认 7 天、14/30 天、2 GB 上限按天裁剪；测试验证旧行删除、超过 7 天聚合、7 天策略清除 20 天前数据；`HistoryStatus.LastError`/`DroppedWrites` 暴露失败与背压 |
+| 0.3-005 分钟聚合 | 超过 7 天保留时按 1 分钟聚合 `frames(resolution=1)` 与每分钟 Top 20 `process_samples_minute`；查询返回 `ResolutionMinutes` 并在 UI 回放卡与历史页脚标注精度 |
+| 0.3-006 生命周期 | `EtwProcessLifecycleSource`（Kernel-Process 启动/停止事件，管理员可用时）与快照差分合并；`process_lifecycle` 分离 Unix ms 与 `ProcessKey` FILETIME；命令行经 `SensitiveDataRedactor` 脱敏；测试覆盖记录、结束时间、按进程删除 |
+| 0.3-007 查询 API | `IHistoryStore` 异步只读查询（帧分桶 ≤ `MaxPoints`、进程聚合 Top、样本序列、生命周期、事件、状态）；支持 `CancellationToken`；缺测返回 null 不插值；探针 7 天帧查询 11 ms、24 h 进程查询 19 ms（≤100 ms） |
+| 0.3-008 历史页 UI | KPI 5 卡（平均/峰值/最低 + sparkline）、指标切换、范围 1h/24h/7d、上一时段对比、趋势图、事件时间线、Top 进程（趋势 sparkline、CPU 变化箭头、峰值/内存/网络 `—` 说明）、诊断建议卡、回放与关闭、右键菜单（查看详情/复制/观察/导出/删除）、导出/导入；Headless 测试验证渲染与交互 |
+| 0.3-009 进程观察 | `WatchProcessAsync`/`UnwatchProcessAsync` 写入 `HistorySettings.WatchedProcesses`（上限 50）、Recorder 保证观察进程进入温层样本；历史页“仅观察”筛选与详情 Sheet 观察按钮；Headless 测试覆盖 |
+| 0.3-010 历史事件 | `HistoryEventDetector` 集中阈值与持续时间（CPU 85%/5 s、内存 90%/10 s、磁盘 25 ms+80% 活动/5 s、GPU 90%/10 s、空档 30 s）、120 s 冷却；测试覆盖单点抖动不误报、冷却抑制、四类事件与空档事件 |
+| 0.3-011 `.wtrace` | ZIP 内 `manifest.json`（format/schema 版本、时间、脱敏标志、SHA-256、计数）+ `history.db`；默认脱敏命令行/路径/用户名；测试覆盖导出→导入、哈希校验、版本不兼容拒绝（`E_HISTORY_INCOMPATIBLE`）、不覆盖已存在文件 |
+| 0.3-012 历史设置 | 设置新增“历史”分类：启用/关闭、保留 7/14/30 天、Top 20/40/全部、超过 7 天聚合、事件、泄漏提示、MCP、观察列表取消、恢复忽略泄漏提示、状态/占用/最早/最新、刷新、立即清理与聚合、导出/导入、清除全部（确认）；Headless 测试覆盖 |
+| 0.3-013 历史性能/内存 | 见第 3 节探针；7 天典型库（帧 + 24 h Top-20）6,086,928 字节；`PrivateBytesDelta` 探针显示 0（写入完成并 GC 后）；不阻塞采样由异步单写线程与非阻塞队列保证 |
+| 0.3-020..029 Why Slow | `DiagnosisEngine` 纯本地确定性；规则 ID/版本/阈值集中；7 条规则 + 20 ms 预算（超时跳过并标记部分）；`DiagnosisUi` 最多 3 卡、严重度排序、证据跳转、可关闭；测试覆盖 8 类场景（CPU 持续/短时、内存压力、磁盘慢/高活动低延迟、GPU 引擎与软件适配器忽略、等待链死锁、泄漏/网络归属未知、确定性/预算、泄漏检测窗口） |
+| 0.3-030..032 WCT | `WindowsWaitChainProbe` 调用 `OpenThreadWaitChainSession`/`GetThreadWaitChain`（修正真实签名仅 ThreadId、状态枚举 0–9）；结构化节点与 `E_WCT_ACCESS_DENIED`/`E_WCT_TIMEOUT`/`E_PROCESS_GONE`；进程详情展示等待链并可点击节点跳转 PID；集成测试覆盖当前进程成功、PID 4 受保护拒绝、缺失 PID、取消 |
+| 0.3-040 签名/哈希 | `WindowsSignatureService`：WinVerifyTrust + `WTHelperProvDataFromStateData` 签名者名称 + SHA-256 流式哈希；无路径/不可读返回结构化说明显示 `—`；集成测试验证哈希长度 64、有效签名签名者非空 |
+| 0.3-041 基础规则 | `JsonRuleStore`（原子写 `rules.json`、源生成 JSON、字符串枚举）+ `RuleService`（CRUD/启停/导入导出、通配匹配、应用到当前进程/启动时、成功/权限不足/失败计数、回滚上次成功改动、上限 100）；设置新增“规则”分类编辑器；Engine 测试覆盖持久化/应用/权限计数/回滚/导入 |
+| 0.3-042 泄漏提示 | `LeakDetector` 有界窗口（默认 60 样本、上限 2000 进程）按首尾四分之一均值增长与持续性判定句柄 ≥500、子进程 ≥10、残留内存 ≥256 MB；测试覆盖单点高峰不误报、持续增长触发、忽略键过滤；详情 Sheet 展示提示与忽略按钮，设置可恢复 |
+| 0.3-043 启动影响 | `StartupImpactService` 用历史中最近 `explorer.exe` 启动作为登录锚点，查询 0–120 s 进程聚合，按 CPU/内存/磁盘阈值分 High/Medium/Low，无样本 N/A；Engine 测试覆盖 High/Low/Unknown 与无历史失败；启动页影响列与详情 Sheet 显示等级与证据 |
+| 0.3-044 转储/UAC 虚拟化 | `WindowsProcessDiagnosticsService`：MiniDumpWriteDump（校验身份/路径/不覆盖/失败清理/不重试）与令牌 `TokenVirtualizationEnabled` 查询/设置（权限不足结构化）；集成测试覆盖当前进程转储成功且文件非空、重复路径 `E_FILE_EXISTS`、缺失目录、PID 4 拒绝、虚拟化查询；详情 Sheet 操作带确认 |
+| 0.3-050 只读 CLI | `WinTask.exe --cli processes|performance|services|startup|history|diagnosis`，`--json` 输出固定 `schemaVersion=1` 信封与退出码；手动验证 processes/performance/services/diagnosis/history JSON 与错误参数；无 UI 启动 |
+| 0.3-051 导出 CLI | `--cli export history --format csv|json|wtrace --output ... [--overwrite] [--no-redact]` 与 `export diagnosis --format csv|json`；默认脱敏、存在文件未传 `--overwrite` 返回 `E_FILE_EXISTS`；手动验证 CSV 行、JSON/`.wtrace` 生成与 SHA-256 返回；输出按行写入临时文件后原子替换 |
+| 0.3-052 MCP 只读 | `McpProtocol`（JSON-RPC 2.0：initialize/ping/tools/list/tools/call；白名单 `list_processes`/`get_performance`/`query_history`/`get_diagnosis`；未知工具/方法、非法范围、超时、超大请求显式拒绝）+ `McpPipeServer`（`PipeOptions.CurrentUserOnly`，1 客户端，64 KB 行上限）；默认关闭，设置开启后下次启动监听；测试覆盖协议白名单与同进程管道端到端 |
+| 0.3-053 门禁 | 本记录第 1–3 节；未引入服务/驱动/内核传感器；性能门禁既有探针不回退（排序 P95 1.37 ms、平滑 P95 2.28 ms、跳转 P95 13.92 ms） |
+
+## 3. 性能探针
+
+### 3.1 历史探针（`dotnet run --project tests/WinTask.Performance -c Release -- --history`）
+
+| 指标 | 实测 | 目标 |
+|---|---|---|
+| 热层帧查询平均 / 最大 | 0.015 ms / 0.051 ms | ≤10 ms |
+| 热层 Top 进程聚合平均 / 最大 | 2.15 ms / 284.77 ms（首次抖动） | ≤10 ms |
+| 7 天（120,960 帧 + 24 h Top-20 进程）写入 | 594 ms（后台批量） | 不阻塞采样 |
+| 7 天帧查询（分桶 600 点） | 11 ms | ≤100 ms |
+| 24 h Top 进程查询 | 19 ms | ≤100 ms |
+| 7 天事件查询 | 1 ms | — |
+| 典型库大小 | 6,086,928 字节 | 7 天典型 ≤1 GB |
+| 写入完成并 GC 后私有字节增量 | 0 字节（探针测量值） | writer 内存 ≤10 MB（未单独隔离测量，见未验证项） |
+
+### 3.2 既有探针（`dotnet run --project tests/WinTask.Performance -c Release`）
+
+1000 行：排序平均 0.89 ms / P95 1.37 ms；表格跳转 P95 13.92 ms / 最大 18.97 ms；平滑 P95 2.28 ms / 最大 5.34 ms；初始实现 24 行、最大 25 行。与 0.2.0 基线一致（G-01 未回退）。
+
+### 3.3 短时 soak
+
+`scripts/soak.ps1 -DurationSeconds 15 -IntervalSeconds 3`（AOT `WinTask.exe --background`）：15.4 s 完成；工作集 68,718,592 → 70,918,144 字节，私有字节 74,100,736 → 76,947,456 字节，句柄 521 → 528；无崩溃/退出。
+
+## 4. 未验证项与说明
+
+1. **7 天实际时长 soak 未执行**：仅完成 15.4 s 冒烟与探针；7 天连续运行、睡眠唤醒、RDP/软件渲染与磁盘写满场景待后续在真实环境验证。
+2. **WCT 权限矩阵**：集成测试覆盖当前进程成功、PID 4 受保护拒绝、缺失 PID 与取消；管理员/标准用户/受保护进程/跨用户与超时部分结果未在 VM 实机逐项验证。
+3. **ETW Kernel-Process**：标准权限下按设计退回快照差分（`UnavailableReason` 说明）；管理员会话下的真实短命进程事件未在 VM 中逐项核对。
+4. **MCP 跨进程真实客户端**：已完成协议单测与同进程命名管道端到端测试；尚未用外部 MCP 客户端实机联调。
+5. **EV 代码签名与 0.3.0 正式发布**：按项目规则需用户确认后执行；当前产物为未签名 `0.3.0-dev`。README/发布说明/版本徽章未在本次改动中更新为 0.3.0，待发布确认。
+6. **历史 writer 内存 ≤10 MB**：探针通过进程私有字节与 GC 增量近似观察，未做独立 writer 线程/进程级精确计量；热层固定预算约 600×40 样本（<2 MB）。
+7. **`.wtrace` 导入查看**：UI 导入生成只读副本并显示路径与计数；跨机查看可用 `--cli history --db <解压或只读副本路径>` 查询，未提供专用导入查看器页面。
