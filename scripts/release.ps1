@@ -134,7 +134,8 @@ if (-not $SkipInstaller) {
         $nsi = Join-Path $root 'packaging\wintask.nsi'
         $stageFull = [IO.Path]::GetFullPath($stage)
         $setupFull = [IO.Path]::GetFullPath($setup)
-        & $makensis "/DVERSION=$Version" "/DPUBLISH_DIR=$stageFull" "/DOUT_FILE=$setupFull" $nsi
+        $iconFull = [IO.Path]::GetFullPath((Join-Path $root 'assets\branding\wintask.ico'))
+        & $makensis "/DVERSION=$Version" "/DPUBLISH_DIR=$stageFull" "/DOUT_FILE=$setupFull" "/DICON_FILE=$iconFull" $nsi
         if ($LASTEXITCODE -ne 0) {
             throw "NSIS build failed with exit code $LASTEXITCODE"
         }
