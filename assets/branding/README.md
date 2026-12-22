@@ -24,16 +24,31 @@ WinTask 的原创图标：**Windows 11 风格扁平圆角方形蓝色底 + 纯�
 assets/branding/
 ├── wintask-icon.svg            # 原始矢量主稿（1024 viewBox，透明圆角外）
 ├── wintask-icon-1024.png       # 原始高分辨率底稿 PNG
-├── wintask-icon-preview.png    # 设计预览板（色板/尺寸阶梯/托盘示意）
-├── wintask.ico                 # Windows 多尺寸 ICO（16,20,24,32,40,48,64,128,256）
+├── wintask-icon-512.png        # 512 px 图标
 ├── wintask-icon-256.png        # 嵌入 exe：窗口/关于页；README Logo
 ├── wintask-icon-128.png        # 嵌入 UI：品牌图
+├── wintask-icon-64.png         # 64 px 图标
+├── wintask-icon-48.png         # 48 px 图标
+├── wintask-icon-32.png         # 32 px 图标
+├── wintask-icon-24.png         # 24 px 图标
+├── wintask-icon-20.png         # 20 px 图标
+├── wintask-icon-16.png         # 16 px 图标
+├── wintask-icon-preview.png    # 设计预览板（色板/尺寸阶梯/托盘示意）
+├── wintask.ico                 # Windows 多尺寸 ICO（16,20,24,32,40,48,64,128,256）
 ├── wintask-tray-32.png         # 嵌入托盘图标（与主稿同一图形）
+├── wintask-tray-light-16.png   # 浅色任务栏托盘图标（16/20/24/48 px）
+├── wintask-tray-light-20.png
+├── wintask-tray-light-24.png
+├── wintask-tray-light-48.png
+├── wintask-tray-dark-16.png    # 深色任务栏托盘图标（16/20/24/48 px）
+├── wintask-tray-dark-20.png
+├── wintask-tray-dark-24.png
+├── wintask-tray-dark-48.png
 ├── awaui-badge.svg             # README 顶部 AwAUI 徽章（内嵌 AwAUI 官方图标）
 └── generate_icons.py           # 可复现生成脚本（Pillow + 本地 Chrome/Edge）
 ```
 
-> 以上为仓库跟踪的图标原始底稿与必需运行资源；其他实验性/额外尺寸不再跟踪。修改主稿后运行生成脚本即可重建全部跟踪资源。
+> 以上为仓库跟踪的全部品牌图标资产（含原始底稿、各尺寸 PNG、托盘浅/深色变体、ICO、预览板与生成脚本）。修改主稿后运行生成脚本即可重建全部资源。
 
 ## 使用规范
 
