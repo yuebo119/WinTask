@@ -167,13 +167,27 @@ jobs:
           $files = @(
             "artifacts/release/WinTask-$env:VERSION-setup.exe",
             "artifacts/release/wintask-$env:VERSION-win-x64-portable.zip",
-            "artifacts/release/wintask-$env:VERSION-sbom.cdx.json",
-            "artifacts/release/THIRD-PARTY-NOTICES.md",
-            "artifacts/release/RELEASE-NOTES-$env:VERSION.md",
             "artifacts/release/SHA256SUMS.txt",
-            "artifacts/release/wintask-$env:VERSION-win-x64/WinTask.exe"
+            "artifacts/release/wintask-$env:VERSION-win-x64/WinTask.exe",
+            "artifacts/release/wintask-$env:VERSION-win-x64/RELEASE-NOTES.md",
+            "artifacts/release/wintask-$env:VERSION-win-x64/THIRD-PARTY-NOTICES.md",
+            "artifacts/release/sbom/wintask-$env:VERSION-sbom.cdx.json"
           )
           foreach ($f in $files) { if (-not (Test-Path $f)) { throw "缺少发布产物：$f" } }
+          $unexpected = @(
+            "artifacts/release/wintask-$env:VERSION-sbom.cdx.json",
+            "artifacts/release/THIRD-PARTY-NOTICES.md",
+            "artifacts/release/RELEASE-NOTES-$env:VERSION.md"
+          )
+          foreach ($f in $unexpected) { if (Test-Path $f) { throw "不应发布的顶层产物：$f" } }
+          $zipPath = Join-Path (Get-Location) "artifacts/release/wintask-$env:VERSION-win-x64-portable.zip"
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $archive = [IO.Compression.ZipFile]::OpenRead($zipPath)
+          try { $entryNames = @($archive.Entries | ForEach-Object { $_.FullName }) } finally { $archive.Dispose() }
+          foreach ($required in @('WinTask.exe', 'README.md', 'LICENSE', 'CHANGELOG.md', 'RELEASE-NOTES.md', 'THIRD-PARTY-NOTICES.md')) {
+            if ($entryNames -notcontains $required) { throw "便携包缺少：$required" }
+          }
+          if ($entryNames | Where-Object { $_ -like '*sbom*' }) { throw '便携包不应包含 SBOM' }
           Push-Location 'artifacts/release'
           try {
             foreach ($line in Get-Content 'SHA256SUMS.txt') {
@@ -193,9 +207,7 @@ jobs:
           path: |
             artifacts/release/WinTask-${{ steps.ver.outputs.version }}-setup.exe
             artifacts/release/wintask-${{ steps.ver.outputs.version }}-win-x64-portable.zip
-            artifacts/release/wintask-${{ steps.ver.outputs.version }}-sbom.cdx.json
-            artifacts/release/THIRD-PARTY-NOTICES.md
-            artifacts/release/RELEASE-NOTES-${{ steps.ver.outputs.version }}.md
+            artifacts/release/sbom/wintask-${{ steps.ver.outputs.version }}-sbom.cdx.json
             artifacts/release/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 14
@@ -211,9 +223,6 @@ jobs:
           files: |
             artifacts/release/WinTask-${{ steps.ver.outputs.version }}-setup.exe
             artifacts/release/wintask-${{ steps.ver.outputs.version }}-win-x64-portable.zip
-            artifacts/release/wintask-${{ steps.ver.outputs.version }}-sbom.cdx.json
-            artifacts/release/THIRD-PARTY-NOTICES.md
-            artifacts/release/RELEASE-NOTES-${{ steps.ver.outputs.version }}.md
             artifacts/release/SHA256SUMS.txt
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

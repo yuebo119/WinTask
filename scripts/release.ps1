@@ -43,6 +43,14 @@ if (Test-Path $stage) {
 }
 New-Item -ItemType Directory -Path $stage | Out-Null
 
+# Release top-level assets: installer, portable ZIP, SHA256SUMS; remove legacy top-level attachments.
+foreach ($legacy in @(("RELEASE-NOTES-{0}.md" -f $Version), 'THIRD-PARTY-NOTICES.md', ("wintask-{0}-sbom.cdx.json" -f $Version))) {
+    $legacyPath = Join-Path $OutDir $legacy
+    if (Test-Path $legacyPath) {
+        Remove-Item -LiteralPath $legacyPath -Force
+    }
+}
+
 $signingCertificate = $null
 if (-not [string]::IsNullOrWhiteSpace($SigningCertThumbprint)) {
     $thumb = ($SigningCertThumbprint -replace '\s', '').ToUpperInvariant()
@@ -97,6 +105,18 @@ Sign-ReleaseFile -Path (Join-Path $stage 'WinTask.exe')
 
 & (Join-Path $PSScriptRoot 'generate-sbom.ps1') -Version $Version -OutDir $stage
 
+# Archive the SBOM as a CI artifact (artifacts/release/sbom/); keep it out of the portable ZIP, installer, and Release assets.
+$sbomName = "wintask-{0}-sbom.cdx.json" -f $Version
+$stageSbom = Join-Path $stage $sbomName
+if (-not (Test-Path $stageSbom)) {
+    throw "SBOM not found: $stageSbom"
+}
+$sbomDir = Join-Path $OutDir 'sbom'
+if (-not (Test-Path $sbomDir)) {
+    New-Item -ItemType Directory -Path $sbomDir | Out-Null
+}
+Move-Item -Path $stageSbom -Destination (Join-Path $sbomDir $sbomName) -Force
+
 $zip = Join-Path $OutDir ("wintask-{0}-win-x64-portable.zip" -f $Version)
 $zipped = $false
 for ($attempt = 1; $attempt -le 5 -and -not $zipped; $attempt++) {
@@ -110,11 +130,6 @@ for ($attempt = 1; $attempt -le 5 -and -not $zipped; $attempt++) {
     }
 }
 Write-Output ("Portable ZIP written: {0}" -f $zip)
-
-foreach ($asset in @(("wintask-{0}-sbom.cdx.json" -f $Version), 'THIRD-PARTY-NOTICES.md')) {
-    Copy-Item -Path (Join-Path $stage $asset) -Destination (Join-Path $OutDir $asset) -Force
-}
-Copy-Item -Path $releaseNotes -Destination (Join-Path $OutDir ("RELEASE-NOTES-{0}.md" -f $Version)) -Force
 
 if (-not $SkipInstaller) {
     $makensis = $null
