@@ -24,7 +24,7 @@
 
 ## 0.1.0 验证状态
 
-- 自动化：Release 构建 0 警告/0 错误；`dotnet format --verify-no-changes` 通过；**108/108 测试**（Domain 15、Engine/Storage 41、UI Headless 25、Windows 实机集成 27）；NativeAOT 单文件 `WinTask.exe` **17,846,272 字节（17.02 MiB）**；AotSmoke 通过；28 张黄金截图逐像素 `--check` 与 `--check-english` 通过。
+- 自动化：Release 构建 0 警告/0 错误；`dotnet format --verify-no-changes` 通过；**108/108 测试**（Domain 15、Engine/Storage 41、UI Headless 25、Windows 实机集成 27）；NativeAOT 单文件 `WinTask.exe` **17,852,416 字节（17.03 MiB）**；AotSmoke 通过；28 张黄金截图逐像素 `--check` 与 `--check-english` 通过。
 - 界面交互（真实窗口 150% DPI 实测，最终 AOT 产物）：无边框 `WS_POPUP` 客户区与窗口矩形一致、顶部偏移 0，无原生黑条；命令面板按钮中心与窗口中心偏差 0 px；标题栏拖动移动窗口，右/底/左/上/右下角缩放分别验证（+72、+40、+60/-60、+40/-40、+40/+40 物理像素）；双击标题栏最大化（客户区 2560×1540），最大化按钮图标/名称切换为“还原”，真实点击还原恢复 1440×940；最小化/恢复/关闭按钮通过；悬停进程行 2.6 s 后点击 CPU 列头，排序状态与 UIA 行顺序同步变为升序，离开后再点恢复降序；资源列表分隔条长拖动（跨 1.4 s 快照刷新）252→319 px 并持久化、统计栏 294→337 px；960×600/1240×800/1600×900 布局无溢出，960×600 GPU/电池页无重叠裁切。
 - 性能：1000 行排序 P95 1.16 ms、平滑滚动 P95 2.39 ms、远距跳转 P95 12.20 ms；冷启动（清空文件缓存后中完整性直启，1 次预热 + 5 次正式）软件路径 P95 **118.06 ms**、默认 D3D11 P95 **125.86 ms**（门禁 ≤400 ms）；热启动 P95 **75.2 ms**（≤150 ms）；UI tick P95 **3.22–3.48 ms**（≤4 ms）。
 - 管理员端到端：UAC Helper 提权结束受保护目标进程通过；IFEO 启用（自签测试证书受信）→ `taskmgr.exe` 由 WinTask 接管 → 一键恢复通过；ETW `Microsoft-Windows-Kernel-Network` 专用会话管理员采集到自身收发流量通过。

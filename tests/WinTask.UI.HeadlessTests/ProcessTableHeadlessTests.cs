@@ -385,6 +385,13 @@ public sealed class ProcessTableHeadlessTests
 
         model.OpenSettings("about");
         host.RunFrames();
+        Element settingsDialog = await Assert.That(host.FindAll(e => e.GetAttribute("class") == "wt-settings")).HasSingleItem();
+        await Assert.That(settingsDialog.GetAttribute("class")).IsEqualTo("wt-settings");
+        await Assert.That(host.FindAll(e => e.GetAttribute("class") == "wt-about-scroll").Count).IsEqualTo(1);
+        Element aboutScrollbar = await Assert.That(host.FindAll(e => e.GetAttribute("class") == "wt-about-scrollbar")).HasSingleItem();
+        Element aboutThumb = await Assert.That(host.FindAll(e => e.GetAttribute("class") == "wt-about-thumb")).HasSingleItem();
+        await Assert.That(aboutScrollbar.GetBoundingClientRect().Height).IsGreaterThan(0f);
+        await Assert.That(aboutThumb.GetBoundingClientRect().Height).IsGreaterThan(0f);
         string about = host.Root.RootElement.TextContent;
         foreach (string expected in new[]
         {

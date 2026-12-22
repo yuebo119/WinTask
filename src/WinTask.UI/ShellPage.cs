@@ -25,6 +25,7 @@ public sealed class ShellPage : Component
     private Window? _stateWindow;
     private ProcessPage? _processPage;
     private PerformancePage? _performancePage;
+    private AboutPane? _aboutPane;
     private Timer? _timer;
     private bool _subscribed;
     private bool _uiTickWarmed;
@@ -677,7 +678,9 @@ public sealed class ShellPage : Component
 
         if (ui.SettingsOpen)
         {
-            layer.Children.Add(Overlays.BuildSettings(model, ui));
+            _aboutPane ??= new AboutPane();
+            _aboutPane.Model = model;
+            layer.Children.Add(Overlays.BuildSettings(model, ui, _aboutPane));
         }
 
         if (ui.LegalDocument is { } legalDocument)

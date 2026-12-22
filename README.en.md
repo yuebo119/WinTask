@@ -99,7 +99,7 @@ powershell -ExecutionPolicy Bypass -File scripts/release.ps1 -Publish -NsisPath 
 | Visual regression | **28/28** golden screenshots pixel-exact (0 tolerance) + English UI scan passed |
 | Startup | Cold start P95 **118.06 ms** (software) / **125.86 ms** (D3D11); warm start P95 **75.2 ms** |
 | Interaction | UI tick P95 **3.22–3.48 ms**; 1000-row sort **1.16 ms**, smooth scroll **2.39 ms**, long jump **12.20 ms** |
-| Artifacts | NativeAOT `WinTask.exe` **17,846,272 bytes (17.02 MiB)**; NSIS 5,933,456 bytes; portable ZIP 7,689,086 bytes |
+| Artifacts | NativeAOT `WinTask.exe` **17,852,416 bytes (17.03 MiB)**; NSIS 5,933,498 bytes; portable ZIP 7,692,116 bytes |
 | Known boundaries | 0.1.0 skips idle working set / 72 h soak / VM testing per ADR-0014; EV signing and production update URL/public key await external resources |
 
 Full data, historical baselines and open items: [0.1.0 verification](docs/wintask-0.1.0-verification.md).
