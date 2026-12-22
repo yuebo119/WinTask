@@ -57,7 +57,7 @@ jobs:
         run: dotnet format WinTask.slnx --verify-no-changes --no-restore
 
       - name: Unit and Headless tests
-        run: dotnet test --solution WinTask.slnx -c Release --no-build --no-restore
+        run: dotnet test --solution WinTask.slnx -c Release --no-build --no-restore --max-parallel-test-modules 1
 
       - name: English UI scan
         run: dotnet run --project tests/WinTask.GoldenShots -c Release --no-build -- --check-english

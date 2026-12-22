@@ -59,6 +59,7 @@ public sealed unsafe class WindowsAdapterIntegrationTests
     }
 
     [Test]
+    [NotInParallel]
     public async Task Nt_snapshot_latency_stays_within_ten_millisecond_budget()
     {
         var source = new NativeProcessSnapshotSource();
