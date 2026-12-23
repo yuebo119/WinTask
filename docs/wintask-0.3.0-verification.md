@@ -18,7 +18,7 @@
 | `dotnet test --solution WinTask.slnx -c Release --no-build --max-parallel-test-modules 1` | **203/203 通过**（Domain 15、Engine 80、Windows 集成 40、UI Headless 68）；0 失败、0 跳过（默认跨模块并行时既有自转储集成测试偶发失败/挂起，见 §3.16 与 §4） | 通过 |
 | `dotnet list WinTask.slnx package --vulnerable --include-transitive --no-restore` | 全部项目未发现已知漏洞 | 通过 |
 | `dotnet run --project tests/WinTask.GoldenShots -c Release -- --check-english` | `English UI scan passed`（扫描范围扩展到历史页/导入只读副本/回放/诊断横幅与历史警告/确认对话框/规则/详情诊断/右键菜单/设置全部分类/经典菜单；词条 2,065 条） | 通过 |
-| `dotnet publish src/WinTask.Desktop -c Release -r win-x64 -p:PublishAot=true -p:Version=0.3.0-dev -o artifacts/publish/win-x64` | 成功；`WinTask.exe` **26,631,680 字节**，发布目录无旁置 `e_sqlite3.dll`（ADR-0029） | 通过 |
+| `dotnet publish src/WinTask.Desktop -c Release -r win-x64 -p:PublishAot=true -p:Version=0.3.0-dev -o artifacts/publish/win-x64` | 成功；`WinTask.exe` **26,633,728 字节**，发布目录无旁置 `e_sqlite3.dll`（ADR-0029） | 通过 |
 | `WinTask.exe --version` | `WinTask 0.3.0-dev` | 通过 |
 | `dotnet run --project tests/WinTask.GoldenShots -c Release --no-build -- --check` | 42/42 黄金截图逐像素一致（AwAUI 0.3.11 + 本轮视觉基线已更新） | 通过 |
 | AOT `WinTask.exe --cli processes --json --limit 1` / `performance --json` / `help --lang en` | 输出 `schemaVersion=1` JSON 与真实数据；中英文帮助与错误消息正常 | 通过 |
@@ -195,12 +195,12 @@
 
 - **问题**：0.3.0 引入 SQLite 后 NativeAOT 发布目录出现旁置 `e_sqlite3.dll`；仅复制 `WinTask.exe` 打开历史库会因找不到原生库报 `TypeInitializationException`，破坏单文件交付承诺。NativeAOT 不支持 CoreCLR 单文件打包器的 `IncludeNativeLibrariesForSelfExtract`（.NET 团队明确未为 AOT 实现），SQLite 包也未提供 Windows 静态库。
 - **实现**：`WinTask.Storage.csproj` 通过 `SQLite` 包的 `GeneratePathProperty` 内嵌对应 RID 的 `e_sqlite3.dll`（`win-x64`，预留 `win-arm64`）为 `WinTask.Storage.Native.e_sqlite3.dll`；新增 `SqliteNativeLoader`：开发/测试输出优先加载旁置或 `runtimes/<rid>/native` 原生库；单文件运行时计算内嵌资源 SHA-256，释放到 `%LOCALAPPDATA%\WinTask\native\<sha256>\e_sqlite3.dll`（临时文件写入 + 校验 + 原子替换，复用同哈希文件，损坏自动重写），再 `NativeLibrary.Load` 预加载，使 SQLitePCLRaw 的 `DllImport("e_sqlite3")` 命中已加载模块；加载失败返回结构化失败并降级历史功能。`WinTask.Desktop` 的 AOT 发布目标从 `ResolvedFileToPublish` 移除旁置 `e_sqlite3.dll`。
-- **启动清理**：新增 `LocalDataCleanup.RunOnStartup()`，在 GUI 启动时清理根目录超过 1 小时的 `*.tmp-*`（设置/规则原子写入残留）与 `native` 当前哈希目录超过 1 小时的 `*.tmp`（在途写入保留），并删除 `native` 下不同于当前内嵌哈希的 64 位十六进制旧版本目录（跳过重解析点；占用/无权限时忽略并下次重试）；清理数量写入启动日志，失败不阻塞启动。新增 Engine 测试 `Startup_cleanup_removes_stale_temp_files_and_obsolete_native_versions`。
-- **验证（最终 AOT `WinTask.exe` 26,631,680 字节）**：
+- **启动清理（严格白名单）**：新增 `LocalDataCleanup.RunOnStartup()`，在 GUI 启动时仅清理 WinTask 自有精确命名：根目录超过 1 小时的 `settings.json.tmp-<32 位小写十六进制 GUID>` / `rules.json.tmp-<32 位小写十六进制 GUID>`；`native` 各哈希目录内超过 1 小时的 `e_sqlite3.dll.<32 位小写十六进制 GUID>.tmp`；以及 `native` 下 64 位小写十六进制旧哈希目录（仅当为普通目录、不含子目录/重解析点且只含 `e_sqlite3.dll` 或上述临时文件时逐个删除文件再删空目录，遇到意外内容整体跳过）。`native` 根或子目录为重解析点时跳过；占用/无权限时忽略并下次重试；清理数量写入启动日志，失败不阻塞启动。新增 Engine 测试覆盖 1 小时阈值、旧哈希目录删除、当前/非哈希/含额外文件或子目录的目录保留，以及近似文件名（非 GUID、非目标前缀、大写、非法 native 临时名）全部保留。
+- **验证（最终 AOT `WinTask.exe` 26,633,728 字节）**：
   - 发布目录无 `e_sqlite3.dll`；exe 较此前 24,573,952 字节增加约 2.0 MB（对应 `e_sqlite3.dll` 2,048,512 字节、资源对齐与清理代码）。
   - 仅复制 `WinTask.exe` 到临时目录、全新 `%LOCALAPPDATA%`：`--cli history --db <历史库> --json --range 1h` 返回 `ok:true`，释放 `native/5b003f2b.../e_sqlite3.dll`，SHA-256 与 NuGet `SQLite` 3.55.0 原生库一致；人为破坏释放文件后再次运行自动恢复正确哈希并查询成功，无 `.tmp` 残留。
   - 同条件 `--software --probe-output ... --probe-seconds 4` GUI 启动探针退出码 0，`mainToReadyMs=40.78–78.00 ms`，生成 `history.sqlite`、释放原生库，日志无历史库错误；`StartupProbe --exe artifacts/publish/win-x64/WinTask.exe --runs 2 --probe-seconds 3 --app-args "--software"` 预热轮工作集 63.9 MB / 私有 34.6 MB、热启动 104.7–109.1 ms（首轮含首次释放/建库为 114.0 MB），与 ADR-0028 基线一致。
-  - 启动清理实测（独立 exe + 全新 `%LOCALAPPDATA%` 预置 2 小时前 `settings.json.tmp-old`、10 分钟前 `settings.json.tmp-recent`、旧哈希目录 `native/aaa…/e_sqlite3.dll`、当前哈希目录内过期/最近 `.tmp`）：启动后旧根临时文件与过期 native `.tmp` 被删（日志 `已清理过期临时文件 2 个、旧原生库目录 1 个`），旧哈希目录与 `settings.json` 保留/删除结果符合预期，10 分钟内临时文件保留，当前哈希目录与 `e_sqlite3.dll` 保留并重新释放。
+  - 启动清理实测（独立 exe + 全新 `%LOCALAPPDATA%`）：预置 2 小时前合法 `settings.json.tmp-<guid>` / `rules.json.tmp-<guid>`、10 分钟前合法临时文件、旧哈希目录 `native/aaa…/e_sqlite3.dll`、含 `user-note.txt` 的旧哈希目录 `native/bbb…`、当前哈希目录内过期/最近/非法 native 临时文件与 `user-note.txt`、以及 `settings.json.tmp-not-a-guid` / `notes.tmp-<guid>` / 大写 GUID 近似文件。启动后日志 `已清理过期临时文件 3 个、旧原生库目录 1 个`：仅 2 个合法根目录临时文件、1 个过期 native 临时文件与 `aaa…` 目录被删除；近期文件、含额外文件的 `bbb…` 目录、当前目录内 `e_sqlite3.dll`/用户文件与所有近似文件名均保留，`settings.json` 无影响，当前 `e_sqlite3.dll` 重新释放成功。
 - **门禁**：Release 构建 0 警告/0 错误；`dotnet format --verify-no-changes` 通过；**203/203 测试通过**（Domain 15、Engine 80 含 `Storage_embeds_sqlite_native_library_for_single_file_release` 与 `Startup_cleanup_removes_stale_temp_files_and_obsolete_native_versions`、Windows 集成 40、UI Headless 68；使用 `--max-parallel-test-modules 1`）；`GoldenShots --check-english` 通过；42/42 黄金截图逐像素一致；AotSmoke 与 CLI 冒烟通过。默认跨模块并行运行时既有自转储集成测试 `Process_diagnostics_queries_virtualization_and_creates_validated_dump` 出现一次 `MiniDumpWriteDump` 失败/挂起，单独运行与顺序模块运行稳定通过；该测试与本改动无关、未修改。
 
 ### 3.4 短时 soak
