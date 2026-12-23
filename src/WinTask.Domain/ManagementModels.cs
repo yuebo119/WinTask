@@ -140,7 +140,9 @@ public sealed record ConnectionInfo(
     ProcessKey? OwnerKey = null,
     long? SentBytes = null,
     long? ReceivedBytes = null,
-    TimeSpan? Duration = null)
+    TimeSpan? Duration = null,
+    string? ProcessDisplayName = null,
+    string? ProcessApplicationName = null)
 {
     public bool CanDisconnect => Protocol == ConnectionProtocol.Tcp
         && Family == ConnectionAddressFamily.IPv4

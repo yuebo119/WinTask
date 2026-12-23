@@ -259,6 +259,9 @@ public static class ConnectionViewLogic
 
             if (query is null
                 || item.ProcessName.Contains(query, StringComparison.OrdinalIgnoreCase)
+                || (item.ProcessDisplayName is not null && item.ProcessDisplayName.Contains(query, StringComparison.OrdinalIgnoreCase))
+                || (item.ProcessApplicationName is not null && item.ProcessApplicationName.Contains(query, StringComparison.OrdinalIgnoreCase))
+                || (item.ProcessPath is not null && item.ProcessPath.Contains(query, StringComparison.OrdinalIgnoreCase))
                 || item.Pid.ToString(System.Globalization.CultureInfo.InvariantCulture).Contains(query, StringComparison.OrdinalIgnoreCase)
                 || item.LocalAddress.Contains(query, StringComparison.OrdinalIgnoreCase)
                 || item.RemoteAddress.Contains(query, StringComparison.OrdinalIgnoreCase)
@@ -273,7 +276,11 @@ public static class ConnectionViewLogic
 
         result.Sort(static (a, b) =>
         {
-            int cmp = string.Compare(a.ProcessName, b.ProcessName, StringComparison.OrdinalIgnoreCase);
+            int cmp = string.Compare(ApplicationTitle(a), ApplicationTitle(b), StringComparison.OrdinalIgnoreCase);
+            if (cmp == 0)
+            {
+                cmp = string.Compare(a.ProcessName, b.ProcessName, StringComparison.OrdinalIgnoreCase);
+            }
             if (cmp != 0)
             {
                 return cmp;
@@ -300,9 +307,11 @@ public static class ConnectionViewLogic
         {
             ConnectionInfo item = connections[i];
             bool unknown = item.Pid == 0 || item.ProcessName is "未知" or "";
+            string baseKey = !string.IsNullOrWhiteSpace(item.ProcessPath) ? item.ProcessPath! : item.ProcessName;
+            string appTitle = ApplicationTitle(item);
             string key = unknown
                 ? "unknown"
-                : !string.IsNullOrWhiteSpace(item.ProcessPath) ? item.ProcessPath! : item.ProcessName;
+                : string.IsNullOrWhiteSpace(item.ProcessApplicationName) ? baseKey : baseKey + "|" + item.ProcessApplicationName;
             if (!groups.TryGetValue(key, out List<ConnectionInfo>? list))
             {
                 list = [];
@@ -310,7 +319,7 @@ public static class ConnectionViewLogic
                 order.Add(key);
                 metadata.Add(key, unknown
                     ? ("未知/无所属", null, true)
-                    : (!string.IsNullOrWhiteSpace(item.ProcessPath) ? item.ProcessPath! : item.ProcessName, item.ProcessPath, false));
+                    : (!string.IsNullOrWhiteSpace(item.ProcessApplicationName) ? appTitle : baseKey, item.ProcessPath, false));
             }
 
             list.Add(item);
@@ -327,10 +336,14 @@ public static class ConnectionViewLogic
             }
             else
             {
-                string display = System.IO.Path.GetFileNameWithoutExtension(title);
-                if (string.IsNullOrWhiteSpace(display))
+                string display = title;
+                if (string.IsNullOrWhiteSpace(groups[key][0].ProcessApplicationName))
                 {
-                    display = title;
+                    display = System.IO.Path.GetFileNameWithoutExtension(title);
+                    if (string.IsNullOrWhiteSpace(display))
+                    {
+                        display = title;
+                    }
                 }
 
                 result.Add(new ConnectionGroup(key, display, path, false, groups[key]));
@@ -339,6 +352,13 @@ public static class ConnectionViewLogic
 
         return result;
     }
+
+    public static string ApplicationTitle(ConnectionInfo item) =>
+        !string.IsNullOrWhiteSpace(item.ProcessApplicationName)
+            ? item.ProcessApplicationName!
+            : !string.IsNullOrWhiteSpace(item.ProcessDisplayName)
+                ? item.ProcessDisplayName!
+                : item.ProcessName;
 
     public static string ProtocolText(ConnectionInfo item) => item.Protocol == ConnectionProtocol.Tcp ? "TCP" : "UDP";
 

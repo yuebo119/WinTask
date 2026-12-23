@@ -19,17 +19,17 @@ public sealed class ProcessIconCache
 {
     private readonly IProcessIconSource? _source;
     private readonly Lock _gate = new();
-    private readonly Dictionary<ProcessKey, ImageSource?> _byProcess = [];
-    private readonly Queue<ProcessKey> _processOrder = new();
+    private readonly Dictionary<ProcessKey, ProcessIconEntry> _byProcess = [];
+    private readonly Queue<ProcessKey> _processOrder = [];
     private readonly HashSet<ProcessKey> _pending = [];
-    private readonly Queue<IconRequest> _requests = new();
+    private readonly Queue<IconRequest> _requests = [];
     private readonly Dictionary<string, ImageSource> _byPath = new(StringComparer.OrdinalIgnoreCase);
-    private readonly Queue<string> _pathOrder = new();
+    private readonly Queue<string> _pathOrder = [];
     private readonly int _maxProcessEntries;
     private readonly int _maxPathEntries;
     private bool _workerRunning;
 
-    public ProcessIconCache(IProcessIconSource? source, int maxProcessEntries = 1024, int maxPathEntries = 128)
+    public ProcessIconCache(IProcessIconSource? source, int maxProcessEntries = 1024, int maxPathEntries = 160)
     {
         _source = source;
         _maxProcessEntries = maxProcessEntries;
@@ -70,11 +70,22 @@ public sealed class ProcessIconCache
             return null;
         }
 
+        knownPath = string.IsNullOrWhiteSpace(knownPath) ? null : knownPath;
         lock (_gate)
         {
-            if (_byProcess.TryGetValue(key, out ImageSource? cached))
+            if (_byProcess.TryGetValue(key, out ProcessIconEntry cached))
             {
-                return cached;
+                if (cached.Icon is not null)
+                {
+                    return cached.Icon;
+                }
+
+                // Retry a previous miss once metadata/prefetch supplies a concrete executable path
+                // (a failed OpenProcess lookup must not permanently suppress the real icon).
+                if (string.Equals(cached.AttemptedPath, knownPath, StringComparison.OrdinalIgnoreCase))
+                {
+                    return null;
+                }
             }
 
             if (_pending.Add(key))
@@ -156,7 +167,7 @@ public sealed class ProcessIconCache
             lock (_gate)
             {
                 _pending.Remove(request.Key);
-                StoreProcess(request.Key, icon);
+                StoreProcess(request.Key, icon, request.Path);
                 shouldNotify = _requests.Count == 0;
             }
 
@@ -214,7 +225,7 @@ public sealed class ProcessIconCache
         }
     }
 
-    private void StoreProcess(ProcessKey key, ImageSource? icon)
+    private void StoreProcess(ProcessKey key, ImageSource? icon, string? attemptedPath)
     {
         if (!_byProcess.ContainsKey(key))
         {
@@ -226,8 +237,10 @@ public sealed class ProcessIconCache
             _processOrder.Enqueue(key);
         }
 
-        _byProcess[key] = icon;
+        _byProcess[key] = new ProcessIconEntry(icon, attemptedPath);
     }
+
+    private readonly record struct ProcessIconEntry(ImageSource? Icon, string? AttemptedPath);
 
     private readonly record struct IconRequest(ProcessKey Key, string DisplayName, string? Path);
 }

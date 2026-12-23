@@ -256,7 +256,7 @@ public static class ProcessViewLogic
             if (members.Count == 1)
             {
                 ProcessRowView member = members[0];
-                ProcessRow display = member.ToRow() with { Name = key, GroupName = key };
+                ProcessRow display = member.ToRow() with { Name = key, GroupName = key, DisplayName = member.DisplayName };
                 var displayView = new ProcessRowView(display);
                 appItems.Add(new ViewItem
                 {
@@ -478,6 +478,26 @@ public static class ProcessViewLogic
         // Task Manager shows the primary window process status on the group row; the (N)
         // suffix already carries the member count next to the name.
         string status = members.Count > 0 ? members[0].Status : "正在运行";
+        string? displayName = null;
+        string? path = null;
+        for (int i = 0; i < members.Count; i++)
+        {
+            if (string.IsNullOrEmpty(displayName) && !string.IsNullOrWhiteSpace(members[i].DisplayName))
+            {
+                displayName = members[i].DisplayName;
+            }
+
+            if (string.IsNullOrEmpty(path) && !string.IsNullOrWhiteSpace(members[i].Path))
+            {
+                path = members[i].Path;
+            }
+
+            if (!string.IsNullOrEmpty(displayName) && !string.IsNullOrEmpty(path))
+            {
+                break;
+            }
+        }
+
         return new ProcessRow(
             new ProcessKey(0, 0),
             groupName,
@@ -488,7 +508,9 @@ public static class ProcessViewLogic
             network,
             gpu,
             power,
-            GroupName: groupName);
+            Path: path,
+            GroupName: groupName,
+            DisplayName: displayName);
     }
 
     private static double? AddNullable(double? sum, double? value)
@@ -753,7 +775,7 @@ public static class ProcessViewLogic
             if (group.IsWindowApp && group.Members.Count == 1)
             {
                 TreeMember only = members[0];
-                ProcessRow display = only.Row.ToRow() with { Name = group.Key, GroupName = group.Key };
+                ProcessRow display = only.Row.ToRow() with { Name = group.Key, GroupName = group.Key, DisplayName = only.Row.DisplayName };
                 var singleView = new ProcessRowView(display);
                 appItems.Add(new ViewItem
                 {
@@ -913,6 +935,30 @@ public static class ProcessViewLogic
             }
         }
 
+        string? displayName = statusRow.DisplayName;
+        string? path = statusRow.Path;
+        if (string.IsNullOrEmpty(displayName) || string.IsNullOrEmpty(path))
+        {
+            for (int i = 0; i < members.Count; i++)
+            {
+                ProcessRowView m = members[i].Row;
+                if (string.IsNullOrEmpty(displayName) && !string.IsNullOrWhiteSpace(m.DisplayName))
+                {
+                    displayName = m.DisplayName;
+                }
+
+                if (string.IsNullOrEmpty(path) && !string.IsNullOrWhiteSpace(m.Path))
+                {
+                    path = m.Path;
+                }
+
+                if (!string.IsNullOrEmpty(displayName) && !string.IsNullOrEmpty(path))
+                {
+                    break;
+                }
+            }
+        }
+
         return new ProcessRow(
             new ProcessKey(0, 0),
             groupName,
@@ -923,7 +969,9 @@ public static class ProcessViewLogic
             network,
             gpu,
             power,
-            GroupName: groupName);
+            Path: path,
+            GroupName: groupName,
+            DisplayName: displayName);
     }
 
     private static ViewItem SingleViewItem(ProcessRowView row, int index, bool isWindows) => new()
@@ -1418,6 +1466,7 @@ public static class ProcessViewLogic
         || (row.Path is not null && row.Path.Contains(query, StringComparison.OrdinalIgnoreCase))
         || (row.CommandLine is not null && row.CommandLine.Contains(query, StringComparison.OrdinalIgnoreCase))
         || (row.GroupName is not null && row.GroupName.Contains(query, StringComparison.OrdinalIgnoreCase))
+        || (row.DisplayName is not null && row.DisplayName.Contains(query, StringComparison.OrdinalIgnoreCase))
         || (row.UserName is not null && row.UserName.Contains(query, StringComparison.OrdinalIgnoreCase))
         || (row.Publisher is not null && row.Publisher.Contains(query, StringComparison.OrdinalIgnoreCase))
         || (row.GpuEngine is not null && row.GpuEngine.Contains(query, StringComparison.OrdinalIgnoreCase));
@@ -1426,7 +1475,7 @@ public static class ProcessViewLogic
     {
         return sort.Key switch
         {
-            ProcessColumnKey.Name => CompareText(a.Name, b.Name, sort.Descending, ai, bi),
+            ProcessColumnKey.Name => CompareText(a.DisplayName ?? a.Name, b.DisplayName ?? b.Name, sort.Descending, ai, bi),
             ProcessColumnKey.Status => CompareText(a.Status, b.Status, sort.Descending, ai, bi),
             ProcessColumnKey.Cpu => CompareNumber(a.CpuPercent, b.CpuPercent, sort.Descending, ai, bi),
             ProcessColumnKey.CpuUtility => CompareNumber(a.CpuUtilityPercent, b.CpuUtilityPercent, sort.Descending, ai, bi),
@@ -1463,7 +1512,7 @@ public static class ProcessViewLogic
     {
         return sort.Key switch
         {
-            ProcessColumnKey.Name => CompareText(a.Name, b.Name, sort.Descending, ai, bi),
+            ProcessColumnKey.Name => CompareText(a.DisplayName ?? a.Name, b.DisplayName ?? b.Name, sort.Descending, ai, bi),
             ProcessColumnKey.Status => CompareText(a.Status, b.Status, sort.Descending, ai, bi),
             ProcessColumnKey.Cpu => CompareNumber(a.CpuPercent, b.CpuPercent, sort.Descending, ai, bi),
             ProcessColumnKey.CpuUtility => CompareNumber(a.CpuUtilityPercent, b.CpuUtilityPercent, sort.Descending, ai, bi),

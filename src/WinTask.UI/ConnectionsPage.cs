@@ -292,7 +292,7 @@ public sealed class ConnectionsPage : Component
     {
         var headerCells = new List<Node>
         {
-            BuildGroupCell(group, expanded, ui.ConnectionGrouped),
+            BuildGroupCell(model, group, expanded, ui.ConnectionGrouped),
             ManagementUi.Cell(string.Empty),
             ManagementUi.Cell(string.Empty),
             ManagementUi.Cell(string.Empty),
@@ -410,12 +410,15 @@ public sealed class ConnectionsPage : Component
         return table;
     }
 
-    private static Node BuildGroupCell(ConnectionGroup group, bool expanded, bool grouped)
+    private static Node BuildGroupCell(AppModel model, ConnectionGroup group, bool expanded, bool grouped)
     {
         var cell = new Div { Class = "wt-mt-cell name wt-mt-group-cell" };
         cell.Attributes["role"] = "gridcell";
         cell.Children.Add(new Span(expanded ? "▾" : "▸") { Class = "wt-mt-chevron" });
-        cell.Children.Add(new Text(group.Title) { Class = "wt-mt-name" });
+        ConnectionInfo? first = group.Items.Count > 0 ? group.Items[0] : null;
+        ImageSource? icon = first is null ? null : ResolveIcon(model, first);
+        cell.Children.Add(UiKit.ProcessIcon(icon, group.Title, group.Key));
+        cell.Children.Add(new Span(group.Title) { Class = "wt-mt-name wt-mt-scope" });
         cell.Children.Add(new Span("(" + group.Items.Count.ToString(CultureInfo.InvariantCulture) + ")") { Class = "wt-mt-sub-inline" });
         if (group.IsUnknown)
         {
@@ -478,7 +481,7 @@ public sealed class ConnectionsPage : Component
                 model.OpenContextMenu(BuildRowMenu(model, captured, e.Position.X, e.Position.Y));
             },
             cells: cells,
-            ariaLabel: connection.ProcessName + (Loc.IsEnglish ? ", PID " : "，PID ") + connection.Pid.ToString(CultureInfo.InvariantCulture) + (Loc.IsEnglish ? ", " : "，") + ConnectionViewLogic.ProtocolText(connection) + (Loc.IsEnglish ? ", " : "，") + connection.LocalAddress + ":" + connection.LocalPort.ToString(CultureInfo.InvariantCulture));
+            ariaLabel: ProcessNameUi.ConnectionTitle(connection) + (Loc.IsEnglish ? ", PID " : "，PID ") + connection.Pid.ToString(CultureInfo.InvariantCulture) + (Loc.IsEnglish ? ", " : "，") + ConnectionViewLogic.ProtocolText(connection) + (Loc.IsEnglish ? ", " : "，") + connection.LocalAddress + ":" + connection.LocalPort.ToString(CultureInfo.InvariantCulture));
     }
 
     internal static ImageSource? ResolveIcon(AppModel model, ConnectionInfo connection)
@@ -495,14 +498,16 @@ public sealed class ConnectionsPage : Component
 
     private static Node BuildNameCell(AppModel model, ConnectionInfo connection, bool indented)
     {
+        string title = ProcessNameUi.ConnectionTitle(connection);
         var cell = new Div { Class = "wt-mt-cell name" + (indented ? " wt-mt-indent" : string.Empty) };
         cell.Attributes["role"] = "gridcell";
-        cell.Children.Add(UiKit.ProcessIcon(ResolveIcon(model, connection), connection.ProcessName, connection.ProcessName));
+        cell.Children.Add(UiKit.ProcessIcon(ResolveIcon(model, connection), title, connection.ProcessName));
         var text = new Div { Class = "wt-mt-name-text" };
-        text.Children.Add(new Text(connection.ProcessName) { Class = "wt-mt-name" });
-        if (!string.IsNullOrWhiteSpace(connection.ProcessPath))
+        text.Children.Add(new Text(title) { Class = "wt-mt-name" });
+        string? subtitle = ProcessNameUi.ConnectionSubtitle(connection);
+        if (!string.IsNullOrWhiteSpace(subtitle))
         {
-            text.Children.Add(new Text(connection.ProcessPath!) { Class = "wt-mt-sub" });
+            text.Children.Add(new Text(subtitle!) { Class = "wt-mt-sub" });
         }
 
         cell.Children.Add(text);
@@ -586,9 +591,10 @@ public sealed class ConnectionsPage : Component
             UiKit.Badge(connection.Family == ConnectionAddressFamily.IPv6 ? "IPv6" : "IPv4", "group"),
             UiKit.Badge(ConnectionViewLogic.StateText(connection), ManagementUi.ConnectionStateClass(connection.State)),
         };
-        Node icon = UiKit.ProcessIcon(ResolveIcon(model, connection), connection.ProcessName, connection.ProcessName, large: true);
+        string connectionTitle = ProcessNameUi.ConnectionTitle(connection);
+        Node icon = UiKit.ProcessIcon(ResolveIcon(model, connection), connectionTitle, connection.ProcessName, large: true);
         Node header = ManagementUi.SheetHeader(
-            connection.ProcessName,
+            connectionTitle,
             string.Create(CultureInfo.InvariantCulture, $"PID {connection.Pid} · {connection.LocalAddress}:{connection.LocalPort}"),
             badges,
             model.CloseConnectionDetail,
@@ -616,7 +622,18 @@ public sealed class ConnectionsPage : Component
         var process = new Div { Class = "wt-sheet-card" };
         process.Children.Add(new Text(Loc.T("进程", "card")) { Class = "wt-detail-card-title" });
         var pKv = new Div { Class = "wt-kv-list" };
-        pKv.Children.Add(UiKit.Kv(Loc.T("进程", "card"), connection.ProcessName));
+        pKv.Children.Add(UiKit.Kv(Loc.T("进程", "card"), connectionTitle));
+        if (!string.IsNullOrWhiteSpace(connection.ProcessDisplayName)
+            && !string.Equals(connection.ProcessDisplayName, connectionTitle, StringComparison.OrdinalIgnoreCase))
+        {
+            pKv.Children.Add(UiKit.Kv("进程角色", connection.ProcessDisplayName));
+        }
+
+        if (!string.Equals(connectionTitle, connection.ProcessName, StringComparison.OrdinalIgnoreCase))
+        {
+            pKv.Children.Add(UiKit.Kv("可执行文件", connection.ProcessName));
+        }
+
         pKv.Children.Add(UiKit.Kv("PID", connection.Pid.ToString(CultureInfo.InvariantCulture)));
         pKv.Children.Add(UiKit.Kv("路径", connection.ProcessPath, "mono"));
         process.Children.Add(pKv);
@@ -635,7 +652,7 @@ public sealed class ConnectionsPage : Component
 
     private static string BuildConnectionTsv(ConnectionInfo c) =>
         string.Join('	',
-            c.ProcessName,
+            ProcessNameUi.ConnectionTitle(c),
             c.Pid.ToString(CultureInfo.InvariantCulture),
             ConnectionViewLogic.ProtocolText(c),
             c.LocalAddress,
@@ -645,7 +662,8 @@ public sealed class ConnectionsPage : Component
             Loc.T(ConnectionViewLogic.StateText(c)));
 
     private static string BuildConnectionDetailText(ConnectionInfo c) => string.Join('\n',
-        Loc.T(string.Create(CultureInfo.InvariantCulture, $"进程: {c.ProcessName}")),
+        Loc.T(string.Create(CultureInfo.InvariantCulture, $"进程: {ProcessNameUi.ConnectionTitle(c)}")),
+        Loc.T(string.Create(CultureInfo.InvariantCulture, $"可执行文件: {c.ProcessName}")),
         Loc.T(string.Create(CultureInfo.InvariantCulture, $"PID: {c.Pid}")),
         Loc.T(string.Create(CultureInfo.InvariantCulture, $"协议: {ConnectionViewLogic.ProtocolText(c)} / {(c.Family == ConnectionAddressFamily.IPv6 ? "IPv6" : "IPv4")}")),
         Loc.T(string.Create(CultureInfo.InvariantCulture, $"本地地址: {c.LocalAddress}:{c.LocalPort}")),

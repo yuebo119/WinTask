@@ -335,16 +335,19 @@ public sealed class ProcessTableHeadlessTests
         Func<string, ValueTask<Result<IHistoryService>>>? historyCopy = null,
         Func<CleanupSettings, LocalDataCleanupResult>? cleanup = null,
         IProcessSnapshotSource? snapshotSource = null,
-        TimeProvider? timeProvider = null)
+        TimeProvider? timeProvider = null,
+        IProcessMetadataResolver? metadataResolver = null)
     {
         var store = new SnapshotStore();
         TimeProvider time = timeProvider ?? TimeProvider.System;
         IProcessSnapshotSource processSource = snapshotSource ?? new SimpleProcessSource();
+        ProcessMetadataService metadata = new(metadataResolver ?? new SimpleMetadataResolver(), timeProvider: time);
         var sampler = new SamplingCoordinator(
             new SamplingSources(processSource),
             store,
             time,
-            new SamplingOptions { SourceBudgetMs = 500 });
+            new SamplingOptions { SourceBudgetMs = 500 },
+            metadata: metadataResolver is null ? null : metadata);
         actions ??= new SimpleActionService();
         return new AppRuntime
         {
@@ -352,10 +355,10 @@ public sealed class ProcessTableHeadlessTests
             Snapshots = store,
             Sampler = sampler,
             Commands = new CommandDispatcher(actions),
-            Metadata = new ProcessMetadataService(new SimpleMetadataResolver()),
             Icons = icons,
             Hardware = new HardwareService(new SimpleHardwareSource()),
             SettingsStore = new MemorySettingsStore(),
+            Metadata = metadata,
             Actions = actions,
             Privilege = new SimplePrivilegeBroker(),
             Meters = new PerformanceMeters(),
@@ -2083,14 +2086,155 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(fallbackTable.LastPaintedGlyphs).IsGreaterThan(0);
     }
 
+    [Test]
+    public async Task ProcessIconCache_retries_missing_icon_when_executable_path_arrives()
+    {
+        var source = new PathAwareIconSource();
+        var cache = new ProcessIconCache(source);
+        var key = new ProcessKey(100, 1);
+        await Assert.That(cache.GetBitmap(key, "app.exe", null)).IsNull();
+        for (int i = 0; i < 50 && source.Calls < 1; i++)
+        {
+            await Task.Delay(10);
+        }
+
+        await Task.Delay(40);
+        await Assert.That(cache.GetBitmap(key, "app.exe", null)).IsNull();
+        await Task.Delay(40);
+        await Assert.That(source.Calls).IsEqualTo(1).Because("a miss without a concrete path must not retry on every frame");
+
+        Bitmap? resolved = cache.GetBitmap(key, "app.exe", @"C:\Windows\notepad.exe");
+        for (int i = 0; i < 100 && resolved is null; i++)
+        {
+            await Task.Delay(10);
+            resolved = cache.GetBitmap(key, "app.exe", @"C:\Windows\notepad.exe");
+        }
+
+        await Assert.That(resolved).IsNotNull();
+        await Assert.That(source.Calls).IsGreaterThanOrEqualTo(2);
+        await Assert.That(source.Paths).Contains(@"C:\Windows\notepad.exe");
+    }
+
+    [Test]
+    public async Task Friendly_names_roles_icons_and_connection_enrichment_work_end_to_end()
+    {
+        var source = new NamingProcessSource();
+        var icons = new StubIconSource();
+        var connections = new FakeConnectionStore();
+        connections.Items.Add(new ConnectionInfo("edge", ConnectionProtocol.Tcp, ConnectionAddressFamily.IPv4, "127.0.0.1", 5000, "127.0.0.1", 443, ConnectionState.Established, 201, "msedge.exe", null, new ProcessKey(201, 50_201)));
+        connections.Items.Add(new ConnectionInfo("svc", ConnectionProtocol.Tcp, ConnectionAddressFamily.IPv4, "0.0.0.0", 135, "*", 0, ConnectionState.Listen, 300, "svchost.exe", null, new ProcessKey(300, 50_300)));
+        connections.Items.Add(new ConnectionInfo("qq", ConnectionProtocol.Udp, ConnectionAddressFamily.IPv4, "127.0.0.1", 5353, "*", 0, ConnectionState.Unknown, 400, "QQPCTray.exe", null, new ProcessKey(400, 50_400)));
+        AppRuntime runtime = CreateRuntime(icons: icons, connections: connections, snapshotSource: source, metadataResolver: new NamingMetadataResolver());
+        await runtime.Sampler.SampleOnceAsync();
+        for (int i = 0; i < 150 && runtime.Metadata.Count < 5; i++)
+        {
+            await Task.Delay(15);
+        }
+
+        await Assert.That(runtime.Metadata.Count).IsEqualTo(5);
+        await runtime.Sampler.SampleOnceAsync();
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames(20);
+        AppModel model = page.Model!;
+
+        ProcessRowView explorer = model.Snapshot.Peek().Rows.First(r => r.Pid == 100);
+        await Assert.That(explorer.DisplayName).IsEqualTo("Windows 资源管理器");
+        await Assert.That(explorer.Path).IsEqualTo(@"C:\Windows\explorer.exe");
+        ProcessRowView gpu = model.Snapshot.Peek().Rows.First(r => r.Pid == 201);
+        await Assert.That(gpu.DisplayName).IsEqualTo("GPU 进程");
+        ProcessRowView serviceHost = model.Snapshot.Peek().Rows.First(r => r.Pid == 300);
+        await Assert.That(serviceHost.DisplayName).IsEqualTo("服务主机: Diagnostic Policy Service");
+
+        ProcessViewRow[] viewRows = model.BuildViewRows();
+        ProcessViewRow edgeGroup = viewRows.First(r => r.IsGroup && r.GroupKey == "msedge");
+        await Assert.That(edgeGroup.Row.DisplayName).IsEqualTo("Microsoft Edge");
+        await Assert.That(edgeGroup.Row.Path).IsEqualTo(@"C:\Edge\msedge.exe");
+        await Assert.That(viewRows.First(r => r.IsProcess && r.Row.Pid == 100).Row.DisplayName).IsEqualTo("Windows 资源管理器");
+
+        List<Element> items = host.FindAll(e => e.GetAttribute("part") == "item");
+        string labels = string.Join('\n', items.Select(e => e.GetAttribute("aria-label") ?? string.Empty));
+        await Assert.That(labels).Contains("Windows 资源管理器 (explorer.exe)").WithComparison(StringComparison.Ordinal);
+        await Assert.That(labels).Contains("GPU 进程 (msedge.exe)").WithComparison(StringComparison.Ordinal);
+
+        for (int attempt = 0; attempt < 100 && model.Icons.CachedProcessCount < 5; attempt++)
+        {
+            await Task.Delay(15);
+        }
+
+        await Assert.That(icons.Paths).Contains(@"C:\Windows\explorer.exe");
+        await Assert.That(icons.Paths).Contains(@"C:\Edge\msedge.exe");
+        await Assert.That(icons.Paths).Contains(@"C:\Windows\System32\svchost.exe");
+
+        model.OpenDetail(explorer);
+        host.RunFrames(20);
+        string detailText = host.Root.RootElement.TextContent;
+        await Assert.That(detailText).Contains("Windows 资源管理器").WithComparison(StringComparison.Ordinal);
+        await Assert.That(detailText).Contains("可执行文件").WithComparison(StringComparison.Ordinal);
+        await Assert.That(detailText).Contains("explorer.exe").WithComparison(StringComparison.Ordinal);
+        model.CloseDetail();
+
+        model.SetPage(AppPage.Connections);
+        await model.LoadConnectionsAsync();
+        host.RunFrames(20);
+        IReadOnlyList<ConnectionInfo> enriched = model.Connections.Peek();
+        ConnectionInfo edgeConnection = enriched.First(c => c.Id == "edge");
+        await Assert.That(edgeConnection.ProcessPath).IsEqualTo(@"C:\Edge\msedge.exe");
+        await Assert.That(edgeConnection.ProcessDisplayName).IsEqualTo("GPU 进程");
+        await Assert.That(edgeConnection.ProcessApplicationName).IsEqualTo("Microsoft Edge");
+        ConnectionInfo serviceConnection = enriched.First(c => c.Id == "svc");
+        await Assert.That(serviceConnection.ProcessPath).IsEqualTo(@"C:\Windows\System32\svchost.exe");
+        await Assert.That(serviceConnection.ProcessApplicationName).IsEqualTo("服务主机: Diagnostic Policy Service");
+        ConnectionInfo qqConnection = enriched.First(c => c.Id == "qq");
+        await Assert.That(qqConnection.ProcessApplicationName).IsEqualTo("腾讯电脑管家");
+
+        model.SetConnectionGrouped(true);
+        host.RunFrames(20);
+        string connectionsText = host.Root.RootElement.TextContent;
+        await Assert.That(connectionsText).Contains("Microsoft Edge").WithComparison(StringComparison.Ordinal);
+        await Assert.That(connectionsText).Contains("服务主机: Diagnostic Policy Service").WithComparison(StringComparison.Ordinal);
+        await Assert.That(connectionsText).Contains("腾讯电脑管家").WithComparison(StringComparison.Ordinal);
+        await Assert.That(connectionsText).Contains("msedge.exe · C:\\Edge\\msedge.exe").WithComparison(StringComparison.Ordinal);
+        for (int attempt = 0; attempt < 100 && model.Icons.CachedProcessCount < 8; attempt++)
+        {
+            await Task.Delay(15);
+        }
+
+        host.RunFrames(20);
+        await Assert.That(host.FindAll(e => HasClass(e, "wt-mt-group-cell") && e.Children.Count > 0).Any(cell => cell.TextContent.Contains("Microsoft Edge", StringComparison.Ordinal))).IsTrue();
+        await Assert.That(host.FindAll(e => HasClass(e, "wt-app-icon")).Count).IsGreaterThan(0);
+
+        model.OpenConnectionDetail(edgeConnection);
+        host.RunFrames(20);
+        string connectionDetail = host.Root.RootElement.TextContent;
+        await Assert.That(connectionDetail).Contains("Microsoft Edge").WithComparison(StringComparison.Ordinal);
+        await Assert.That(connectionDetail).Contains("进程角色").WithComparison(StringComparison.Ordinal);
+        await Assert.That(connectionDetail).Contains("GPU 进程").WithComparison(StringComparison.Ordinal);
+        await Assert.That(connectionDetail).Contains("msedge.exe").WithComparison(StringComparison.Ordinal);
+        model.CloseConnectionDetail();
+    }
+
     private sealed class StubIconSource : IProcessIconSource
     {
         private readonly bool _returnNull;
         private int _calls;
+        private readonly List<string?> _paths = [];
 
         public StubIconSource(bool returnNull = false) => _returnNull = returnNull;
 
         public int Calls => Volatile.Read(ref _calls);
+
+        public IReadOnlyList<string?> Paths
+        {
+            get
+            {
+                lock (_paths)
+                {
+                    return _paths.ToArray();
+                }
+            }
+        }
 
         public ValueTask<Result<ProcessIconData?>> ResolveAsync(
             ProcessKey key,
@@ -2099,6 +2243,11 @@ public sealed class ProcessTableHeadlessTests
             CancellationToken cancellationToken = default)
         {
             Interlocked.Increment(ref _calls);
+            lock (_paths)
+            {
+                _paths.Add(knownPath);
+            }
+
             if (_returnNull)
             {
                 return ValueTask.FromResult(Result<ProcessIconData?>.Success(null));
@@ -2114,6 +2263,101 @@ public sealed class ProcessTableHeadlessTests
             }
 
             return ValueTask.FromResult(Result<ProcessIconData?>.Success(new ProcessIconData(rgba, 4, 4, "stub-app-icon")));
+        }
+    }
+
+    private sealed class PathAwareIconSource : IProcessIconSource
+    {
+        private int _calls;
+        private readonly List<string?> _paths = [];
+
+        public int Calls => Volatile.Read(ref _calls);
+
+        public IReadOnlyList<string?> Paths
+        {
+            get
+            {
+                lock (_paths)
+                {
+                    return _paths.ToArray();
+                }
+            }
+        }
+
+        public ValueTask<Result<ProcessIconData?>> ResolveAsync(
+            ProcessKey key,
+            string processName,
+            string? knownPath = null,
+            CancellationToken cancellationToken = default)
+        {
+            Interlocked.Increment(ref _calls);
+            lock (_paths)
+            {
+                _paths.Add(knownPath);
+            }
+
+            if (string.IsNullOrWhiteSpace(knownPath))
+            {
+                return ValueTask.FromResult(Result<ProcessIconData?>.Success(null));
+            }
+
+            byte[] rgba = new byte[4 * 4 * 4];
+            for (int i = 0; i < rgba.Length; i += 4)
+            {
+                rgba[i] = 37;
+                rgba[i + 1] = 99;
+                rgba[i + 2] = 235;
+                rgba[i + 3] = 255;
+            }
+
+            return ValueTask.FromResult(Result<ProcessIconData?>.Success(new ProcessIconData(rgba, 4, 4, knownPath)));
+        }
+    }
+
+    private sealed class NamingProcessSource : IProcessSnapshotSource
+    {
+        private int _calls;
+
+        public ValueTask<Result<RawProcessBatch>> ReadAsync(CancellationToken cancellationToken = default)
+        {
+            _calls++;
+            long tick = _calls * 1_000_000L;
+            RawProcessSample[] processes =
+            [
+                new(new ProcessKey(100, 50_100), 0, "explorer.exe", null, tick * 8, 10, 100, 8, 1, 20L * 1024 * 1024, 30L * 1024 * 1024, 40L * 1024 * 1024, 0, 0, 0, 0, 0, 0, false, false, false, true),
+                new(new ProcessKey(200, 50_200), 0, "msedge.exe", null, tick * 6, 12, 100, 8, 1, 30L * 1024 * 1024, 40L * 1024 * 1024, 50L * 1024 * 1024, 0, 0, 0, 0, 0, 0, false, false, false, true),
+                new(new ProcessKey(201, 50_201), 200, "msedge.exe", null, tick * 3, 8, 100, 8, 1, 10L * 1024 * 1024, 14L * 1024 * 1024, 18L * 1024 * 1024, 0, 0, 0, 0, 0, 0, false, false, false, false),
+                new(new ProcessKey(300, 50_300), 0, "svchost.exe", null, tick * 2, 6, 100, 8, 1, 8L * 1024 * 1024, 12L * 1024 * 1024, 16L * 1024 * 1024, 0, 0, 0, 0, 0, 0, false, false, false, false),
+                new(new ProcessKey(400, 50_400), 0, "QQPCTray.exe", null, tick, 4, 100, 8, 1, 5L * 1024 * 1024, 7L * 1024 * 1024, 9L * 1024 * 1024, 0, 0, 0, 0, 0, 0, false, false, false, false),
+            ];
+            return ValueTask.FromResult(Result<RawProcessBatch>.Success(new RawProcessBatch(
+                processes,
+                CpuSystemMetrics.Unavailable,
+                MemorySystemMetrics.Unavailable,
+                DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                _calls)));
+        }
+    }
+
+    private sealed class NamingMetadataResolver : IProcessMetadataResolver
+    {
+        public ValueTask<Result<ProcessMetadata>> ResolveAsync(ProcessKey key, CancellationToken cancellationToken = default) =>
+            ResolveAsync(key, null, cancellationToken);
+
+        public ValueTask<Result<ProcessMetadata>> ResolveAsync(ProcessKey key, string? processName, CancellationToken cancellationToken = default)
+        {
+            ProcessMetadata? metadata = key.Pid switch
+            {
+                100 => new ProcessMetadata(key, @"C:\Windows\explorer.exe", "explorer.exe", "User", "S-1-5-21-1", "Microsoft", "有效", false, null, "Windows 资源管理器", "Microsoft Windows Operating System", "Windows 资源管理器", "Windows 资源管理器"),
+                200 => new ProcessMetadata(key, @"C:\Edge\msedge.exe", "msedge.exe", "User", "S-1-5-21-1", "Microsoft", "有效", false, null, "Microsoft Edge", "Microsoft Edge", "Microsoft Edge", "Microsoft Edge"),
+                201 => new ProcessMetadata(key, @"C:\Edge\msedge.exe", "msedge.exe --type=gpu-process --field-trial-handle=1", "User", "S-1-5-21-1", "Microsoft", "有效", false, null, "Microsoft Edge", "Microsoft Edge", "GPU 进程", "Microsoft Edge"),
+                300 => new ProcessMetadata(key, @"C:\Windows\System32\svchost.exe", "svchost.exe", "SYSTEM", "S-1-5-18", "Microsoft", "有效", true, null, "Windows 服务主进程", "Microsoft Windows Operating System", "服务主机: Diagnostic Policy Service", "服务主机: Diagnostic Policy Service"),
+                400 => new ProcessMetadata(key, @"C:\Tencent\QQPCTray.exe", "QQPCTray.exe", "User", "S-1-5-21-1", "Tencent", "有效", false, null, "腾讯电脑管家", "腾讯电脑管家", "腾讯电脑管家", "腾讯电脑管家"),
+                _ => null,
+            };
+            return ValueTask.FromResult(metadata is null
+                ? Result<ProcessMetadata>.Failure(WinTaskErrorCodes.ProcessGone, "gone", "metadata")
+                : Result<ProcessMetadata>.Success(metadata));
         }
     }
 

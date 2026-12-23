@@ -5,7 +5,7 @@
 | 日期 | 2026-12-23 |
 | 环境 | Windows 10 22H2 x64（19045）；.NET SDK 11.0.101；运行时 11.0.1；AwAUI 0.3.11（ADR-0027）；TUnit 1.95.10；Microsoft.Data.Sqlite 11.0.1 + SQLite 3.55.0（ADR-0025/ADR-0027）；标准权限会话 |
 | 范围 | 0.3.0 全部功能项：历史黑匣子、历史页、Why Slow 诊断、WCT、签名/哈希、基础规则、泄漏提示、启动影响、转储/UAC 虚拟化、只读 CLI/导出、MCP；性能页侧栏拖拽（纯合成纵向跟手与刷新韧性）；进程表/管理页列宽与表头换位拖拽（纯合成跟手、跨快照刷新、落位动画与样式清理）、无横向滚动、Toast 长条提示与路径动作、诊断横幅/开关/历史警告中心、开关默认圆角、详情 Sheet 异步刷新；去卡片阴影与背景层次融合；服务图标 shell 回退/非字母兜底；进程行更多按钮重绘；历史页卡片网格对齐；AwAUI 0.3.11 升级与全局性能优化适配 |
-| 结论 | **0.3.0 功能已全部落地并通过本地自动化验证**（分项目 221 项测试通过、格式/英文检查、漏洞审计、NativeAOT 单文件发布与独立运行验证、清理策略与更新流程验证、应用分组与分区策略验证、数据可靠性加固验证、CLI 中英文手动验证、历史/既有性能探针、15.4 s soak 冒烟；AwAUI 0.3.11 构建与测试无破坏性适配）。0.3.0 正式发布与 EV 签名未执行（需用户确认）；7 天真实时长 soak、VM 内管理/标准/受保护/跨用户 WCT 实机矩阵未执行，列为未验证项。 |
+| 结论 | **0.3.0 功能已全部落地并通过本地自动化验证**（分项目 231 项测试通过、格式/英文检查、漏洞审计、NativeAOT 单文件发布与独立运行验证、清理策略与更新流程验证、应用分组与分区策略验证、数据可靠性加固验证、友好名称/浏览器子进程角色/连接页应用图标验证、CLI 中英文手动验证、历史/既有性能探针、15.4 s soak 冒烟；AwAUI 0.3.11 构建与测试无破坏性适配）。0.3.0 正式发布与 EV 签名未执行（需用户确认）；7 天真实时长 soak、VM 内管理/标准/受保护/跨用户 WCT 实机矩阵未执行，列为未验证项。 |
 
 ---
 
@@ -15,10 +15,10 @@
 |---|---|---|
 | `dotnet build WinTask.slnx -c Release` | 成功；0 警告 / 0 错误 | 通过 |
 | `dotnet format WinTask.slnx --verify-no-changes` | 通过（无输出） | 通过 |
-| `dotnet test --solution WinTask.slnx -c Release --no-build --max-parallel-test-modules 1` | 分项目运行 **221/221 通过**（Domain 15、Engine 92、Windows 集成 41、UI Headless 73）；`--solution` 顺序运行历史曾出现既有自转储集成测试 `Process_diagnostics_queries_virtualization_and_creates_validated_dump` 偶发 `dump.IsSuccess=false`/挂起（见 §3.16、§3.18、§3.19 与 §4），单项目重跑 41/41 通过 | 分项目通过（已知既有测试波动） |
+| `dotnet test --solution WinTask.slnx -c Release --no-build --max-parallel-test-modules 1` | 分项目运行 **231/231 通过**（Domain 19、Engine 94、Windows 集成 43、UI Headless 75）；`--solution` 顺序运行历史曾出现既有自转储集成测试 `Process_diagnostics_queries_virtualization_and_creates_validated_dump` 偶发 `dump.IsSuccess=false`/挂起（见 §3.16、§3.18、§3.19 与 §4），单项目重跑 43/43 通过 | 分项目通过（已知既有测试波动） |
 | `dotnet list WinTask.slnx package --vulnerable --include-transitive --no-restore` | 全部项目未发现已知漏洞 | 通过 |
-| `dotnet run --project tests/WinTask.GoldenShots -c Release -- --check-english` | `English UI scan passed`（扫描范围扩展到历史页/导入只读副本/回放/诊断横幅与历史警告/确认对话框/规则/详情诊断/右键菜单/设置全部分类/经典菜单；词条 2,143 条） | 通过 |
-| `dotnet publish src/WinTask.Desktop -c Release -r win-x64 -p:PublishAot=true -p:Version=0.3.0-dev -o artifacts/publish/win-x64` | 成功；`WinTask.exe` **26,961,920 字节**，发布目录无旁置 `e_sqlite3.dll`（ADR-0029） | 通过 |
+| `dotnet run --project tests/WinTask.GoldenShots -c Release -- --check-english` | `English UI scan passed`（扫描范围扩展到历史页/导入只读副本/回放/诊断横幅与历史警告/确认对话框/规则/详情诊断/右键菜单/设置全部分类/经典菜单；词条 2,145 条） | 通过 |
+| `dotnet publish src/WinTask.Desktop -c Release -r win-x64 -p:PublishAot=true -p:Version=0.3.0-dev -o artifacts/publish/win-x64` | 成功；`WinTask.exe` **27,018,240 字节**，发布目录无旁置 `e_sqlite3.dll`（ADR-0029） | 通过 |
 | `WinTask.exe --version` | `WinTask 0.3.0-dev` | 通过 |
 | `dotnet run --project tests/WinTask.GoldenShots -c Release --no-build -- --check` | 42/42 黄金截图逐像素一致（本地视觉基线已按新增“进程”设置分类、成员归属后缀与详情 I/O/IOPS 字段更新） | 通过 |
 | AOT `WinTask.exe --cli processes --json --limit 1` / `performance --json` / `help --lang en` | 输出 `schemaVersion=1` JSON 与真实数据；中英文帮助与错误消息正常 | 通过 |
@@ -263,6 +263,22 @@
   - 实测：Engine 新增 `Metrics_tracker_reports_other_io_iops_and_hung_efficiency_status` 验证首拍 N/A、第二拍其他字节/三项 IOPS/总速率与真实状态标志；Headless 详情断言包含其他 I/O、总 I/O 与读取 IOPS；`GoldenShots --check-english` 与 42/42 黄金截图通过。
 - **门禁**：Release 构建 0 警告/0 错误；`dotnet format --verify-no-changes` 退出码 0；**分项目 221/221 测试通过**（Domain 15、Engine 92、Windows 集成 41、UI Headless 73）；再次尝试 `dotnet test --solution ... --max-parallel-test-modules 1` 仍触发既有自转储集成测试挂起（180 s 超时后清理测试宿主；未修改该测试）；`GoldenShots --check-english`（2,143 条）通过；本地黄金基线重建后 `--check docs/screenshots` **42/42 逐像素一致**；`dotnet list package --vulnerable --include-transitive` 全部项目无已知漏洞；AOT 发布 `WinTask.exe` **26,961,920 字节**（发布目录无旁置 `e_sqlite3.dll`，较上版 26,914,816 +47,104 字节）；`WinTask.AotSmoke` 通过；AOT CLI `performance --json`、`processes --json --limit 400`、`version --json` 均返回 `ok:true` 真实数据；发布后 `dotnet restore --force-evaluate --no-cache` 还原锁文件。
 
+### 3.20 进程友好名称、浏览器子进程角色与连接页应用图标（2026-12-24，ADR-0034）
+
+- **背景与根因**：WinTask 进程表一直使用 NT 快照原始映像名（`explorer.exe`/`powershell.exe`/`dwm.exe`/`svchost.exe`/`msedge.exe`），没有使用 PE 版本资源的本地化 `FileDescription`/`ProductName`；命令行虽已预取但未解析 Chromium/Electron 的 `--type` 角色；连接页只显示 `ProcessName`，原始快照路径为 null；图标缓存首次无路径解析失败后永久缓存空结果，连接分组行无图标。Argus 截图中的“文件资源管理器 / 桌面窗口管理器 / 截图工具 / 腾讯电脑管家-实时防护服务 / 页面渲染器 / GPU 进程 / 网络服务 / 存储服务”等即对应本地化版本资源与命令行角色。
+- **实现**：
+  - 新增 Domain `ProcessFriendlyName` 纯函数：`FileDescription` 优先、`ProductName` 回退（过滤空/等于 exe 名/泛化 “Operating System”），`svchost.exe` 显示“服务主机: 服务显示名”（多服务带数量），Chromium/Electron 子进程按 `--type` / `--extension-process` / `--service-worker` / `--utility-sub-type` 输出中英文角色（页面渲染器/GPU 进程/网络服务/存储服务/音频服务/数据解码服务/跟踪服务/代理解析服务/打印服务/证书验证服务/媒体服务/扩展进程/服务工作进程/崩溃处理程序/沙箱进程/插件进程/Broker 进程/子进程），主浏览器进程保留应用名；语言跟随 Windows 安装 UI 语言，与 OS 资源一致。
+  - `ProcessMetadata` 追加 `FileDescription`/`ProductName`/`DisplayName`/`ApplicationName`；`WindowsProcessMetadataResolver` 版本资源按路径缓存（上限 256），`ServicePidNameIndex` 单次 `EnumServicesStatusExW` 构建 15 s TTL 的 PID→服务显示名映射；`IProcessMetadataResolver` 增加带 `processName` 重载，预取队列携带进程名；标准权限 `OpenProcess` 被拒绝时对服务主机/系统目录同名可执行文件做版本资源与路径回退（不做任意路径猜测）。
+  - `ProcessRow`/`ProcessColumns` 追加可选 `DisplayName`；Tracker 写入预取结果；`ProcessViewLogic` 分组聚合/单应用平铺行继承 `DisplayName`/`Path`（保留 `Name`/`GroupName`/`GroupKey` 原始身份），搜索/名称排序/type-ahead 匹配友好名；`ProcessNameUi` 统一主标题 + muted exe 提示规则；进程表画布、`aria-label`、详情 Sheet（标题/副标题/“可执行文件”行）、复制 TSV 与详情文本、连接列表/详情/分组均显示友好名与真实图标；连接按“路径+应用名”分组（带图标），`None` 兼容旧分组键。
+  - 图标：`ProcessIconCache` 记录尝试路径，无路径失败在元数据回填路径后自动重试（相同路径不重复），路径缓存与源缓存扩至 160；分组聚合携带根成员 `Path`；连接页用元数据路径/OwnerKey 解析图标；保留 `PrivateExtractIconsW → ExtractIconExW → SHGetFileInfoW` 回退与字形兜底。
+- **实测与验证**：
+  - Domain 新增 `DisplayNameTests` 4 项（FileDescription/ProductName/泛化拒绝、服务主机中英文、全部浏览器角色与主进程/非 Chromium 不误判、开关解析）；Domain 19/19。
+  - Engine 新增 DisplayName 预取列断言、分组标题/排序/搜索测试、连接应用名标题/过滤/分组测试；Engine 94/94。
+  - Windows 集成新增 `Process_metadata_resolves_localized_descriptions_and_service_host_names` 与 `Service_pid_name_index_and_metadata_fallback_resolve_svchost_service_host_names`，真实 `explorer.exe`/`svchost.exe` 在标准权限下解析到本地化描述或“服务主机: ...”名称与路径；集成 43/43。
+  - Headless 新增 `ProcessIconCache_retries_missing_icon_when_executable_path_arrives` 与 `Friendly_names_roles_icons_and_connection_enrichment_work_end_to_end`（进程语义标签含 `Windows 资源管理器 (explorer.exe)`、`GPU 进程 (msedge.exe)`；详情含可执行文件；连接列表/详情显示 Microsoft Edge、进程角色、服务主机名、腾讯电脑管家与 exe/路径副标题；分组图标与路径请求验证）；Headless 75/75。
+  - 真实系统版本资源核对：`explorer.exe` FileDescription “Windows 资源管理器”、`powershell.exe` “Windows PowerShell”、`dwm.exe` “桌面窗口管理器”、`SnippingTool.exe` “截图工具”、`QQPCRTP.exe` “腾讯电脑管家-实时防护服务”、`msedge.exe` “Microsoft Edge”、`WinTask.exe` “WinTask”。
+- **门禁**：Release 构建 0 警告/0 错误；`dotnet format --verify-no-changes` 通过；**分项目 231/231 通过**；`GoldenShots --check-english` 2,145 条通过；本地黄金基线按详情“可执行文件”行与连接分组图标重建后 `--check docs/screenshots` **42/42 逐像素一致**；AOT 发布 `WinTask.exe` **27,018,240 字节**（无旁置 `e_sqlite3.dll`，较上版 26,961,920 +56,320 字节）；`WinTask.AotSmoke` 与 AOT CLI `version/performance` 冒烟通过；发布后 `dotnet restore --force-evaluate --no-cache` 还原锁文件。
+
 ### 3.4 短时 soak
 
 `scripts/soak.ps1 -DurationSeconds 15 -IntervalSeconds 3`（AOT `WinTask.exe --background`）：15.4 s 完成；工作集 68,718,592 → 70,918,144 字节，私有字节 74,100,736 → 76,947,456 字节，句柄 521 → 528；无崩溃/退出。
@@ -279,7 +295,8 @@
 8. **空闲工作集门禁**：ADR-0028 后软件渲染启动 62.7–68.3 MB、空闲 40 s 76.1 MB、D3D11 启动 90.6–91.6 MB；空闲已低于 80 MB，但全标签巡检峰值 91.3 MB 仍高于 80 MB，需要进一步压缩渲染器/进程表常驻缓冲。
 9. **测试传递依赖未跨主版本升级**：`Microsoft.ApplicationInsights` 2.23.0、`Microsoft.DiaSymReader` 2.2.10、`Microsoft.Extensions.DependencyModel` 10.0.10 由 TUnit 1.95.10 / Microsoft.Testing.Platform 2.5.3 约束；不随 WinTask.exe 分发，已在 ADR-0027 记录。
 10. **SQLite 原生库释放边界**：已验证全新/已存在/被破坏的释放文件恢复与独立运行；`%LOCALAPPDATA%` 不可写、多版本并发释放、旧哈希目录被其他进程占用（延迟重试）与杀毒软件拦截场景未实机验证，释放失败时历史功能按设计降级并记录日志。释放文件未随 exe 签名，但加载前校验内嵌 SHA-256。
-11. **测试并行稳定性**：`dotnet test --solution` 默认跨模块并行时，既有自转储集成测试（`MiniDumpWriteDump`）出现失败/挂起；本轮分项目运行 Domain 15/15、Engine 92/92、Windows 集成 41/41、UI Headless 73/73 全部通过（合计 221/221）。该问题与本轮改动无关，未调整测试。
+11. **测试并行稳定性**：`dotnet test --solution` 默认跨模块并行时，既有自转储集成测试（`MiniDumpWriteDump`）出现失败/挂起；本轮分项目运行 Domain 19/19、Engine 94/94、Windows 集成 43/43、UI Headless 75/75 全部通过（合计 231/231）。该问题与本轮改动无关，未调整测试。
 12. **更新生产路径边界**：真实 GitHub Releases 跨版本发布（tag/资产上传、网络代理/限流）与 EV 签名更新未在当前未签名开发构建上端到端验证；启动定时检查在真实 GUI 中的自动触发由代码与 Headless 测试覆盖（probe 模式按设计跳过网络检查）；更新器失败自动重启旧版的诊断路径由代码审查/集成断言覆盖，尚未用损坏包在真实 GUI 上演练。真实 `--updater` 自替换与哈希校验已端到端通过。
 13. **清理定时策略**：`Periodic` 策略的 1 小时级真实等待未实机运行；启动/手动/退出策略与后台执行已实测，清理统计仅计数。
 14. **数据可靠性边界**：真实窗口无响应（`IsHungAppWindow`）未在自动化测试中制造冻结窗口；极端 PPL 进程无法打开句柄时 `IsProtected` 保持 false（硬保护名单与动作前校验兜底）；元数据预取在后台异步完成，启动最初 1–数秒内可选列仍可能显示 `—`（随后自动填充，无数据不伪造）；内存/CPU 开销未做独立长期 soak 测量，预取队列/标志缓存有界（512/1024 项，TTL 与失败退避）。
+15. **名称/图标边界**：`FileDescription`/浏览器子进程角色语言跟随 Windows 安装语言（非应用 UI 语言），与 OS 资源/任务管理器一致；浏览器/Electron 子进程角色依赖可读命令行，无版本资源且非浏览器子进程的程序回退原始 exe 名；无句柄权限且不在系统目录的受保护/跨权限进程保留原 exe 名与字形图标；UWP/MSIX 应用图标仍通过 exe/shell 图标提取，未解析 Appx 清单资源；服务主机映射仅用于 `svchost.exe`，其他服务进程优先使用自身版本资源；`System Idle Process` 等无路径伪进程保持原始名与字形图标。

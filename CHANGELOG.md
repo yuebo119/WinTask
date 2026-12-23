@@ -8,6 +8,15 @@
 
 ## [Unreleased]
 
+### Added / 优化（进程友好名称、浏览器子进程角色与连接页应用图标，2026-12-24，ADR-0034）
+
+- **友好名称（ADR-0034）**：新增 `ProcessFriendlyName` 纯解析器，优先显示本地化 `FileDescription` / `ProductName`（如 `Windows 资源管理器`、`Windows PowerShell`、`桌面窗口管理器`、`截图工具`、`腾讯电脑管家-实时防护服务`）；`svchost.exe` 通过 15 s TTL 的 SCM PID→服务显示名轻量索引显示 `服务主机: <服务名>`；Chromium/Electron 子进程按 `--type`、`--extension-process`、`--service-worker`、`--utility-sub-type` 显示中文/英文角色（页面渲染器、GPU 进程、网络服务、存储服务、音频服务、数据解码服务、扩展进程、服务工作进程等）；浏览器主进程保留应用名；原始 exe 名保留在数据/规则/命令中。
+- **元数据与标准权限回退**：`ProcessMetadata` 增加 `FileDescription`/`ProductName`/`DisplayName`/`ApplicationName`；版本资源按路径缓存；`IProcessMetadataResolver` 增加带 `processName` 重载，`OpenProcess` 被拒绝时对服务主机/系统目录同名系统 exe 回退版本资源与路径，标准权限下 svchost/dwm 等也可显示友好名与真实图标路径。
+- **进程表/详情/搜索**：`ProcessRow`/`ProcessColumns` 追加可选 `DisplayName`；分组标题/聚合/单应用平铺行继承友好名与路径（exe 身份/GroupKey 不变）；名称单元格显示“友好名 + muted exe + 归属原因”，分组标题显示“友好名 (N) exe”；无障碍标签、详情 Sheet（含 `可执行文件` 行）、复制 TSV/详情文本、名称排序与 type-ahead 同步支持友好名。
+- **连接页**：`ConnectionInfo` 追加 `ProcessDisplayName`/`ProcessApplicationName`，`LoadConnectionsAsync` 用预取元数据丰富路径/名称；进程列显示应用名 + `exe · 路径` 副标题，详情显示应用名/进程角色/可执行文件；按“路径 + 应用名”分组并显示分组图标，避免同一 svchost 不同服务混组。
+- **图标链路**：`ProcessIconCache` 记录尝试路径，无路径失败在元数据回填路径后自动重试；分组聚合携带根路径，连接列表/分组/详情均解析真实应用图标；图标路径缓存扩至 160；保留 PE 图标提取与 shell 图标回退、字形兜底。
+- **验证**：AOT `WinTask.exe` **27,018,240 字节**（无旁置 `e_sqlite3.dll`）；分项目 **231/231 测试通过**（Domain 19、Engine 94、Windows 集成 43、UI Headless 75）；新增 Domain 名称解析测试、Engine 分组/连接名称测试、集成真实 explorer/svchost 本地化描述与服务主机测试、Headless 图标路径重试与端到端名称/连接测试；`--check-english` 2,145 条通过；42/42 黄金截图逐像素一致；Release 0 警告、格式与漏洞审计通过；AotSmoke 与 AOT CLI 冒烟通过。
+
 ### Fixed / 优化（数据可靠性加固：P0–P2 审计缺陷完整修复，2026-12-23，ADR-0033）
 
 - **P0 GPU 预热伪 0% / PDH 就绪**：`PdhGpuSource` 要求至少两次成功 PDH 收集且 Engine 计数器读到有效样本（`CStatus == 0` 有限值）才置 `IsReady=true`；预热/计数器缺失返回 `IsReady=false` 与空进程映射，`ProcessMetricsTracker` 保持 GPU 利用率为 N/A（不把空映射写成 0%）；CLI `performance` 两拍后最多等待 3 秒直到磁盘活动率与 GPU 利用率就绪，超时保留 N/A。实测 AOT CLI 返回真实 GPU 利用率/磁盘活动率，首拍集成断言 `IsReady=false`。

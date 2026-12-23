@@ -294,6 +294,31 @@ public sealed class ProcessGroupingTests
     }
 
     [Test]
+    public async Task Friendly_display_names_drive_group_titles_sorting_and_search()
+    {
+        ProcessRow explorer = TreeRow(700, "explorer.exe", group: "explorer", cpu: 1, memory: 40, window: true, path: @"C:\Windows\explorer.exe") with { DisplayName = "Windows 资源管理器" };
+        ProcessRow edge = TreeRow(701, "msedge.exe", group: "msedge", cpu: 2, memory: 50, window: true, path: @"C:\Edge\msedge.exe") with { DisplayName = "Microsoft Edge" };
+        ProcessRow gpu = TreeRow(702, "msedge.exe", group: "msedge", parent: 701, cpu: 1, memory: 10, path: @"C:\Edge\msedge.exe") with { DisplayName = "GPU 进程" };
+        ProcessRow[] rows = [explorer, edge, gpu];
+
+        ProcessViewRow[] view = ProcessViewLogic.BuildView(rows, null, ProcessSort.Default, ProcessViewMode.Apps);
+        ProcessViewRow edgeGroup = view.First(r => r.IsGroup && r.GroupKey == "msedge");
+        await Assert.That(edgeGroup.Row.DisplayName).IsEqualTo("Microsoft Edge");
+        await Assert.That(edgeGroup.Row.Path).IsEqualTo(@"C:\Edge\msedge.exe");
+        ProcessViewRow explorerRow = view.First(r => r.IsProcess && r.Row.Pid == 700);
+        await Assert.That(explorerRow.Row.Name).IsEqualTo("explorer");
+        await Assert.That(explorerRow.Row.DisplayName).IsEqualTo("Windows 资源管理器");
+        await Assert.That(explorerRow.Row.Path).IsEqualTo(@"C:\Windows\explorer.exe");
+
+        await Assert.That(ProcessViewLogic.FilterAndSort(rows, "资源管理器", new ProcessSort(ProcessColumnKey.Name, Descending: false)).Select(r => r.Name).ToArray())
+            .IsEquivalentTo(["explorer.exe"]);
+        await Assert.That(ProcessViewLogic.FilterAndSort(rows, "GPU 进程", new ProcessSort(ProcessColumnKey.Name, Descending: false)).Select(r => r.Pid).ToArray())
+            .IsEquivalentTo([702u]);
+        ProcessRow[] byName = ProcessViewLogic.FilterAndSort(rows, null, new ProcessSort(ProcessColumnKey.Name, Descending: false));
+        await Assert.That(byName.Select(r => r.Name).ToArray()).IsEquivalentTo(["msedge.exe", "msedge.exe", "explorer.exe"]);
+    }
+
+    [Test]
     public async Task Grouping_membership_is_independent_of_snapshot_row_order()
     {
         ProcessRow[] rows = ApplicationTreeRows();
