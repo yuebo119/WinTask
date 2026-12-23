@@ -275,6 +275,39 @@ public sealed class HistoryStoreTests : IDisposable
     }
 
     [Test]
+    public async Task Read_only_imported_copy_queries_without_writing_wal_or_schema()
+    {
+        Result<SqliteHistoryStore> opened = SqliteHistoryStore.TryOpen(DbPath);
+        await using SqliteHistoryStore store = opened.Value;
+        long ts = 1_800_000_000_000;
+        await store.AppendAsync(new HistoryWriteBatch(new HistoryFramePoint(ts, 22, 45, 8000, 16000, 1, 2, 0, 0, 0, 0, 100)));
+
+        string exportPath = Path.Combine(_directory, "readonly-source.wtrace");
+        Result<HistoryExportResult> exported = await store.ExportWtTraceAsync(new HistoryExportRequest(exportPath, null, null, true));
+        await Assert.That(exported.IsSuccess).IsTrue();
+        Result<HistoryImportResult> imported = await store.ImportWtTraceAsync(new HistoryImportRequest(exportPath));
+        await Assert.That(imported.IsSuccess).IsTrue();
+        string copyPath = imported.Value.DatabasePath!;
+        string walBefore = copyPath + "-wal";
+        await Assert.That(File.Exists(walBefore)).IsFalse();
+
+        Result<SqliteHistoryStore> readOnlyResult = SqliteHistoryStore.TryOpenReadOnly(copyPath);
+        await Assert.That(readOnlyResult.IsSuccess).IsTrue().Because(readOnlyResult.Error?.Message ?? "open failed");
+        await using SqliteHistoryStore readOnly = readOnlyResult.Value;
+        Result<IReadOnlyList<HistoryFramePoint>> frames = await readOnly.QueryFramesAsync(new HistoryFrameQuery(ts - 1000, ts + 1000, 10));
+        await Assert.That(frames.IsSuccess).IsTrue();
+        await Assert.That(frames.Value.Count).IsEqualTo(1);
+        await Assert.That(frames.Value[0].CpuPercent).IsEqualTo(22d);
+        Result<HistoryStatus> status = await readOnly.GetStatusAsync();
+        await Assert.That(status.Value.FrameCount).IsEqualTo(1);
+        await Assert.That(readOnly.TryEnqueue(new HistoryWriteBatch(new HistoryFramePoint(ts + 5000, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0)))).IsFalse();
+        await Assert.That(File.Exists(walBefore)).IsFalse().Because("read-only viewing must not create WAL side files");
+
+        Result<SqliteHistoryStore> missing = SqliteHistoryStore.TryOpenReadOnly(Path.Combine(_directory, "missing.db"));
+        await Assert.That(missing.IsSuccess).IsFalse();
+    }
+
+    [Test]
     public async Task Hot_ring_keeps_ten_minutes_and_aggregates_processes()
     {
         var ring = new HotHistoryRing();

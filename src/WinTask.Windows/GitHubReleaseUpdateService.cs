@@ -112,7 +112,7 @@ public sealed class WindowsUpdateCoordinator : IUpdateCoordinator
             return new UpdateCheckResult(UpdateCheckState.Unsupported, _configurationError);
         }
 
-        if (!UpdateVerifier.TryParseStableVersion(currentVersion, out Version current))
+        if (!UpdateVerifier.TryParseCurrentVersion(currentVersion, out Version current, out bool currentPrerelease))
         {
             return new UpdateCheckResult(UpdateCheckState.Failed, "当前版本号无效");
         }
@@ -165,7 +165,8 @@ public sealed class WindowsUpdateCoordinator : IUpdateCoordinator
                 return new UpdateCheckResult(UpdateCheckState.Failed, "GitHub Releases 版本号无效");
             }
 
-            if (candidate <= current)
+            bool isNewer = currentPrerelease ? candidate >= current : candidate > current;
+            if (!isNewer)
             {
                 return new UpdateCheckResult(UpdateCheckState.UpToDate, $"已是最新版本（当前 {currentVersion}）");
             }
@@ -316,7 +317,7 @@ public sealed class WindowsUpdateCoordinator : IUpdateCoordinator
 
                     await target.WriteAsync(buffer.AsMemory(0, read), timeout.Token).ConfigureAwait(false);
                     int percent = (int)Math.Clamp(total * 100 / release.SizeBytes, 0, 99);
-                    if (percent >= lastReported + 5)
+                    if (percent > lastReported)
                     {
                         lastReported = percent;
                         progress?.Report(percent);

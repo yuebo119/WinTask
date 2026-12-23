@@ -31,7 +31,8 @@ public sealed class SqliteHistoryStore : IHistoryStore
     private readonly Queue<HistoryWriteBatch> _queue = new();
     private readonly List<TaskCompletionSource<bool>> _flushWaiters = [];
     private readonly AutoResetEvent _signal = new(false);
-    private readonly Thread _writerThread;
+    private readonly Thread? _writerThread;
+    private readonly bool _readOnly;
 
     private SqliteConnection? _writer;
     private SqliteCommand? _cmdFrame;
@@ -44,18 +45,22 @@ public sealed class SqliteHistoryStore : IHistoryStore
     private volatile bool _stop;
     private volatile bool _disposed;
 
-    private SqliteHistoryStore(string dbPath, int queueCapacity, SqliteConnection writer)
+    private SqliteHistoryStore(string dbPath, int queueCapacity, SqliteConnection writer, bool readOnly = false)
     {
         _dbPath = dbPath;
         _queueCapacity = queueCapacity;
         _writer = writer;
-        PrepareWriterCommands(writer);
-        _writerThread = new Thread(WriterLoop)
+        _readOnly = readOnly;
+        if (!readOnly)
         {
-            IsBackground = true,
-            Name = "WinTask-HistoryWriter",
-        };
-        _writerThread.Start();
+            PrepareWriterCommands(writer);
+            _writerThread = new Thread(WriterLoop)
+            {
+                IsBackground = true,
+                Name = "WinTask-HistoryWriter",
+            };
+            _writerThread.Start();
+        }
     }
 
     public string DatabasePath => _dbPath;
@@ -127,6 +132,68 @@ public sealed class SqliteHistoryStore : IHistoryStore
         }
     }
 
+    /// <summary>Opens an imported/read-only history database without creating WAL/schema state.</summary>
+    public static Result<SqliteHistoryStore> TryOpenReadOnly(string dbPath, int queueCapacity = 4)
+    {
+        if (string.IsNullOrWhiteSpace(dbPath))
+        {
+            return Result<SqliteHistoryStore>.Failure(WinTaskErrorCodes.InvalidArgument, "历史数据库路径为空", "history-open-readonly");
+        }
+
+        if (!File.Exists(dbPath))
+        {
+            return Result<SqliteHistoryStore>.Failure(WinTaskErrorCodes.InvalidArgument, "找不到历史数据库", "history-open-readonly");
+        }
+
+        try
+        {
+            var builder = new SqliteConnectionStringBuilder
+            {
+                DataSource = dbPath,
+                Mode = SqliteOpenMode.ReadOnly,
+                Pooling = false,
+            };
+            var connection = new SqliteConnection(builder.ToString());
+            connection.Open();
+            try
+            {
+                ExecuteNonQuery(connection, "PRAGMA busy_timeout=5000;");
+                ExecuteNonQuery(connection, "PRAGMA temp_store=MEMORY;");
+                ExecuteNonQuery(connection, "PRAGMA query_only=ON;");
+                int version = ReadUserVersion(connection);
+                if (version > SchemaVersion || version < 1)
+                {
+                    connection.Dispose();
+                    return Result<SqliteHistoryStore>.Failure(
+                        WinTaskErrorCodes.HistoryIncompatible,
+                        $"历史数据库版本 {version} 不受支持",
+                        "history-open-readonly");
+                }
+
+                if (ScalarLong(connection, "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='frames';") == 0)
+                {
+                    connection.Dispose();
+                    return Result<SqliteHistoryStore>.Failure(WinTaskErrorCodes.HistoryCorrupt, "历史数据库结构无效", "history-open-readonly");
+                }
+            }
+            catch
+            {
+                connection.Dispose();
+                throw;
+            }
+
+            return Result<SqliteHistoryStore>.Success(new SqliteHistoryStore(dbPath, Math.Max(4, queueCapacity), connection, readOnly: true));
+        }
+        catch (SqliteException ex)
+        {
+            return Result<SqliteHistoryStore>.Failure(TranslateException(ex, "history-open-readonly"));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return Result<SqliteHistoryStore>.Failure(TranslateException(ex, "history-open-readonly"));
+        }
+    }
+
     public bool TryEnqueue(HistoryWriteBatch batch)
     {
         ArgumentNullException.ThrowIfNull(batch);
@@ -135,7 +202,7 @@ public sealed class SqliteHistoryStore : IHistoryStore
             return true;
         }
 
-        if (_disposed)
+        if (_disposed || _readOnly)
         {
             return false;
         }
@@ -162,7 +229,7 @@ public sealed class SqliteHistoryStore : IHistoryStore
 
     public async ValueTask<Result<bool>> FlushAsync(CancellationToken cancellationToken = default)
     {
-        if (_disposed)
+        if (_disposed || _readOnly)
         {
             return Result<bool>.Success(true);
         }
@@ -921,6 +988,19 @@ public sealed class SqliteHistoryStore : IHistoryStore
                 return ValueTask.FromResult(Result<HistoryImportResult>.Failure(WinTaskErrorCodes.HistoryCorrupt, ".wtrace SHA-256 校验失败", "history-import"));
             }
 
+            // .wtrace packages may carry a WAL-mode header; normalize the extracted copy to
+            // rollback-journal mode so opening it read-only never needs -wal/-shm side files.
+            using (var normalize = new SqliteConnection(new SqliteConnectionStringBuilder
+            {
+                DataSource = tempDb,
+                Mode = SqliteOpenMode.ReadWrite,
+                Pooling = false,
+            }.ToString()))
+            {
+                normalize.Open();
+                ExecuteNonQuery(normalize, "PRAGMA journal_mode=DELETE;");
+            }
+
             int frames;
             int samples;
             int events;
@@ -999,7 +1079,7 @@ public sealed class SqliteHistoryStore : IHistoryStore
             _signal.Set();
         }
 
-        if (Thread.CurrentThread != _writerThread)
+        if (_writerThread is not null && Thread.CurrentThread != _writerThread)
         {
             await Task.Run(() => _writerThread.Join(TimeSpan.FromSeconds(5))).ConfigureAwait(false);
         }

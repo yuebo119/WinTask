@@ -133,6 +133,12 @@ public static class ShellStyles
             --wt-shadow-pop: 0 24px 60px -16px rgba(0, 0, 0, 0.68), 0 6px 16px rgba(0, 0, 0, 0.42);
             --wt-shadow-tip: 0 6px 18px rgba(0, 0, 0, 0.5), 0 1px 3px rgba(0, 0, 0, 0.4);
         }
+        .wt-app[data-wt-accent="violet"] { --wt-primary: #6366f1; --wt-primary-hover: #4f46e5; --wt-primary-soft: rgba(99, 102, 241, 0.12); --wt-ring: #6366f1; }
+        .wt-app[data-wt-accent="green"] { --wt-primary: #0d9488; --wt-primary-hover: #0f766e; --wt-primary-soft: rgba(13, 148, 136, 0.12); --wt-ring: #0d9488; }
+        .wt-app[data-wt-accent="rose"] { --wt-primary: #e11d48; --wt-primary-hover: #be123c; --wt-primary-soft: rgba(225, 29, 72, 0.12); --wt-ring: #e11d48; }
+        .wt-app[data-wt-dark="true"][data-wt-accent="violet"] { --wt-primary: #a5b4fc; --wt-primary-hover: #c7d2fe; --wt-primary-fg: #111827; --wt-primary-soft: rgba(165, 180, 252, 0.16); --wt-ring: #a5b4fc; }
+        .wt-app[data-wt-dark="true"][data-wt-accent="green"] { --wt-primary: #5eead4; --wt-primary-hover: #99f6e4; --wt-primary-fg: #042f2e; --wt-primary-soft: rgba(94, 234, 212, 0.14); --wt-ring: #5eead4; }
+        .wt-app[data-wt-dark="true"][data-wt-accent="rose"] { --wt-primary: #fb7185; --wt-primary-hover: #fda4af; --wt-primary-fg: #260812; --wt-primary-soft: rgba(251, 113, 133, 0.16); --wt-ring: #fb7185; }
         .wt-app[data-wt-contrast="high"] {
             --wt-border: #000000;
             --wt-border-subtle: #000000;
@@ -273,8 +279,9 @@ public static class ShellStyles
         .wt-menubar {
             display: flex; align-items: center; height: 30px; flex: none; gap: 2px;
             padding: 0 8px; border-bottom: none;
-            background: var(--wt-chrome); font-size: 12px; position: relative;
+            background: var(--wt-chrome); font-size: 12px; position: relative; overflow: visible;
         }
+        .wt-app[data-wt-classic-open="true"] .wt-menubar { z-index: 70; }
         .wt-menu-trigger { padding: 3px 8px; border-radius: 3px; cursor: pointer; color: var(--wt-fg2); }
         .wt-menu-trigger:hover, .wt-menu-trigger.open { background: var(--wt-hover); color: var(--wt-fg); }
 
@@ -727,7 +734,7 @@ public static class ShellStyles
         .wt-toast.warning { background: #b45309; color: #ffffff; }
         .wt-toast.success { background: #15803d; color: #ffffff; }
         .wt-appmenu { position: absolute; top: 44px; right: 8px; width: 280px; max-height: 82%; }
-        .wt-classic-menu { position: absolute; top: 30px; left: 8px; width: 240px; }
+        .wt-classic-menu { position: absolute; top: 30px; left: 8px; width: 240px; max-height: calc(100vh - 48px); }
         .wt-settings { position: relative; width: 740px; height: 572px; max-width: 94%; max-height: 94%; display: flex; flex-direction: column; overflow: hidden; border-radius: 10px; border: 1px solid var(--wt-border-subtle); background: var(--wt-elevated); color: var(--wt-card-fg); box-shadow: var(--wt-shadow-pop); }
         .wt-settings-header { height: 48px; flex: none; display: flex; align-items: center; justify-content: space-between; padding: 0 12px 0 18px; border-bottom: 1px solid var(--wt-line); }
         .wt-settings-heading { font-size: 15px; font-weight: 650; }
@@ -800,8 +807,11 @@ public static class ShellStyles
         .wt-about-release-notes { font-size: 11px; color: var(--wt-muted-fg); line-height: 1.45; white-space: normal; }
         .wt-about-verify-warn { font-size: 11px; color: var(--wt-warning); line-height: 1.45; white-space: normal; }
         .wt-about-verify-ok { font-size: 11px; color: var(--wt-success); line-height: 1.45; white-space: normal; }
+        .wt-about-progress-row { display: flex; align-items: center; gap: 8px; }
+        .wt-about-progress-row .wt-about-progress { flex: 1; min-width: 0; }
         .wt-about-progress { height: 6px; border-radius: 999px; background: var(--wt-muted); overflow: hidden; }
         .wt-about-progress-fill { height: 100%; border-radius: 999px; background: var(--wt-primary); }
+        .wt-about-progress-pct { flex: none; min-width: 38px; text-align: right; font-size: 11px; font-weight: 600; color: var(--wt-fg2); font-variant-numeric: tabular-nums; }
         .wt-about-anchor { color: var(--wt-primary); font-size: 11px; font-family: "Cascadia Mono", Consolas, monospace; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; white-space: normal; overflow-wrap: anywhere; border-radius: 3px; padding: 1px 2px; }
         .wt-about-anchor:hover { background: var(--wt-primary-soft); }
         .wt-about-row { display: flex; align-items: center; gap: 11px; padding: 9px 0 0; border-top: 1px solid var(--wt-line); }
@@ -979,6 +989,9 @@ public static class ShellStyles
             .wt-dialog { max-height: 92%; }
             .wt-palette-list { max-height: min(300px, 46vh); }
         }
+        .wt-app[data-wt-reduce-motion="true"] *,
+        .wt-app[data-wt-reduce-motion="true"] *::before,
+        .wt-app[data-wt-reduce-motion="true"] *::after { transition: none !important; animation: none !important; }
         @media (prefers-reduced-motion: reduce) {
             .wt-app * { transition: none !important; animation: none !important; }
         }
@@ -986,6 +999,7 @@ public static class ShellStyles
         /* ---------- 0.3.0 history / diagnosis ---------- */
         .wt-page-history { --wt-hist-side-w: 340px; --wt-hist-chart-h: 320px; --wt-hist-bottom-h: 460px; padding: 14px 18px 16px; gap: 12px; overflow: auto; }
         .wt-hist-header { flex: none; display: flex; flex-direction: column; gap: 8px; }
+        .wt-hist-badge.imported { color: var(--wt-primary); background: var(--wt-primary-soft); }
         .wt-hist-actions { flex-wrap: wrap; gap: 6px; padding-bottom: 0; }
         .wt-hist-head { align-items: flex-start; }
         .wt-hist-body { flex: none; display: flex; flex-direction: column; gap: 12px; }

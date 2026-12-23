@@ -325,8 +325,9 @@ internal static class ProcessTableLayout
     }
 }
 
-internal sealed class ProcessTablePalette
+internal sealed record ProcessTablePalette
 {
+    public AccentColor Accent { get; init; } = AccentColor.System;
     public Color CardBg { get; init; }
 
     public Color Fg { get; init; }
@@ -377,13 +378,45 @@ internal sealed class ProcessTablePalette
 
     public bool IsDark { get; init; }
 
-    public static ProcessTablePalette Resolve(bool dark, bool highContrast) => (dark, highContrast) switch
+    public static ProcessTablePalette Resolve(bool dark, bool highContrast) => Resolve(dark, highContrast, AccentColor.System);
+
+    public static ProcessTablePalette Resolve(bool dark, bool highContrast, AccentColor accent)
     {
-        (false, false) => Light,
-        (true, false) => Dark,
-        (false, true) => LightHighContrast,
-        (true, true) => DarkHighContrast,
-    };
+        ProcessTablePalette palette = (dark, highContrast) switch
+        {
+            (false, false) => Light,
+            (true, false) => Dark,
+            (false, true) => LightHighContrast,
+            (true, true) => DarkHighContrast,
+        };
+        if (highContrast || accent is AccentColor.System or AccentColor.Blue)
+        {
+            return palette;
+        }
+
+        return accent switch
+        {
+            AccentColor.Indigo => palette with
+            {
+                Accent = accent,
+                Primary = dark ? Color.FromRgb(165, 180, 252) : Color.FromRgb(99, 102, 241),
+                Selected = dark ? Color.FromRgb(35, 42, 82) : Color.FromRgb(238, 240, 255),
+            },
+            AccentColor.Teal => palette with
+            {
+                Accent = accent,
+                Primary = dark ? Color.FromRgb(94, 234, 212) : Color.FromRgb(13, 148, 136),
+                Selected = dark ? Color.FromRgb(22, 59, 58) : Color.FromRgb(230, 247, 245),
+            },
+            AccentColor.Rose => palette with
+            {
+                Accent = accent,
+                Primary = dark ? Color.FromRgb(251, 113, 133) : Color.FromRgb(225, 29, 72),
+                Selected = dark ? Color.FromRgb(63, 29, 43) : Color.FromRgb(253, 238, 241),
+            },
+            _ => palette,
+        };
+    }
 
     private static readonly ProcessTablePalette Light = new()
     {
@@ -598,7 +631,7 @@ internal sealed class ProcessTablePainter
             return;
         }
 
-        ProcessTablePalette palette = ProcessTablePalette.Resolve(table.Dark, table.HighContrast);
+        ProcessTablePalette palette = ProcessTablePalette.Resolve(table.Dark, table.HighContrast, table.Accent);
         DrawingContext dc = ctx.DrawingContext;
         dc.FillRect(box, palette.CardBg);
         _paintedRows = 0;

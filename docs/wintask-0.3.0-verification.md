@@ -5,7 +5,7 @@
 | 日期 | 2026-12-23 |
 | 环境 | Windows 10 22H2 x64（19045）；.NET SDK 11.0.101；运行时 11.0.1；AwAUI 0.3.8（ADR-0026）；TUnit 1.95.9；Microsoft.Data.Sqlite 11.0.1（ADR-0025）；标准权限会话 |
 | 范围 | 0.3.0 全部功能项：历史黑匣子、历史页、Why Slow 诊断、WCT、签名/哈希、基础规则、泄漏提示、启动影响、转储/UAC 虚拟化、只读 CLI/导出、MCP；性能页侧栏拖拽（纯合成纵向跟手与刷新韧性）；进程表/管理页列宽与表头换位拖拽（纯合成跟手、跨快照刷新、落位动画与样式清理）、无横向滚动、Toast 长条提示与路径动作、诊断横幅/开关/历史警告中心、开关默认圆角、详情 Sheet 异步刷新；去卡片阴影与背景层次融合；服务图标 shell 回退/非字母兜底；进程行更多按钮重绘；历史页卡片网格对齐；AwAUI 0.3.8 升级适配 |
-| 结论 | **0.3.0 功能已全部落地并通过本地自动化验证**（188 项测试、格式/英文检查、漏洞审计、NativeAOT 发布、CLI 手动验证、历史/既有性能探针、15.4 s soak 冒烟；AwAUI 0.3.8 构建与测试无破坏性适配）。0.3.0 正式发布与 EV 签名未执行（需用户确认）；7 天真实时长 soak、VM 内管理/标准/受保护/跨用户 WCT 实机矩阵未执行，列为未验证项。 |
+| 结论 | **0.3.0 功能已全部落地并通过本地自动化验证**（192 项测试、格式/英文检查、漏洞审计、NativeAOT 发布、CLI 手动验证、历史/既有性能探针、15.4 s soak 冒烟；AwAUI 0.3.8 构建与测试无破坏性适配）。0.3.0 正式发布与 EV 签名未执行（需用户确认）；7 天真实时长 soak、VM 内管理/标准/受保护/跨用户 WCT 实机矩阵未执行，列为未验证项。 |
 
 ---
 
@@ -15,10 +15,10 @@
 |---|---|---|
 | `dotnet build WinTask.slnx -c Release` | 成功；0 警告 / 0 错误 | 通过 |
 | `dotnet format WinTask.slnx --verify-no-changes` | 通过（无输出） | 通过 |
-| `dotnet test --solution WinTask.slnx -c Release --no-build` | **188/188 通过**（Domain 15、Engine 76、Windows 集成 38、UI Headless 59）；0 失败、0 跳过 | 通过 |
+| `dotnet test --solution WinTask.slnx -c Release --no-build` | **192/192 通过**（Domain 15、Engine 77、Windows 集成 39、UI Headless 61）；0 失败、0 跳过 | 通过 |
 | `dotnet list WinTask.slnx package --vulnerable --include-transitive --no-restore` | 全部项目未发现已知漏洞 | 通过 |
 | `dotnet run --project tests/WinTask.GoldenShots -c Release -- --check-english` | `English UI scan passed`（扫描范围扩展到历史/提醒/规则设置分类，补齐新增 70+ 条英文翻译） | 通过 |
-| `dotnet publish src/WinTask.Desktop -c Release -r win-x64 -p:PublishAot=true -p:Version=0.3.0-dev -o artifacts/publish/win-x64` | 成功；`WinTask.exe` **24,133,632 字节** | 通过 |
+| `dotnet publish src/WinTask.Desktop -c Release -r win-x64 -p:PublishAot=true -p:Version=0.3.0-dev -o artifacts/publish/win-x64` | 成功；`WinTask.exe` **24,200,192 字节** | 通过 |
 | `WinTask.exe --version` | `WinTask 0.3.0-dev` | 通过 |
 | `dotnet run --project tests/WinTask.GoldenShots -c Release --no-build -- --check` | 42/42 黄金截图逐像素一致（AwAUI 0.3.8 + 本轮视觉基线已更新） | 通过 |
 | AOT `WinTask.exe --cli processes --json --limit 1` / `performance --json` | 输出 `schemaVersion=1` JSON 与真实数据 | 通过 |
@@ -71,7 +71,7 @@
 
 1000 行（本轮干净复测，32 逻辑处理器环境）：排序平均 0.90 ms / P95 1.31 ms；表格跳转 P95 13.00 ms / 最大 15.87 ms；平滑 P95 1.74 ms / 最大 2.55 ms；初始实现 24 行、最大 25 行；滚动相位样式元素 48.1（移除无横向滚动时的多余样式覆写后较此前 54.03 降低）。连续复测存在机器负载抖动（异常值跳转 P95 达 18.80–29.52 ms、排序 P95 10.14 ms），正常负载下与 0.2.0 基线一致（G-01 未回退）。
 
-### 3.3 UI 交互本轮验证（Headless，59 项；另含 Windows 集成图标回退与 Engine 设置存储测试）
+### 3.3 UI 交互本轮验证（Headless，61 项；另含 Windows 集成图标回退、托盘自绘菜单/监控组件与 Engine 设置存储测试）
 
 - **列宽拖拽与无横向滚动**：进程表 960×800 断言 `ScrollController.MaxOffset.X == 0`；拖拽 CPU 列宽 +46 px 实时跟手（列宽变化与指针位移误差 ≤4 px），松手才写入 `ColumnWidths`，拖拽名称列同理；启动页发布者列 +40 px 实时跟手且 `Settings.Tables.Startup` 松手后才提交、行单元格与表头同宽；服务/连接页复用 `ManagementColumnResize` 与 `TableColumnLayout`（格线 0.5 px 舍入余量吸收子像素溢出，MaxOffset.X 为 0）。
 - **性能页资源卡拖拽**：源卡使用 `Element.SetVisualOverride(VisualProps.Identity { TranslateY })` 纯合成跟手，仅纵向位移、不做横向移动；模拟 1 秒快照刷新期间透传拖拽状态、重捕获指针并重建刷卡样式，卡片继续跟手；松手后断言 `HasVisualOverride == false`、无 `transform`/`background`/`box-shadow` 内联覆盖、无 `dragging` 类，卡片位置不重叠且顺序持久化。
@@ -85,6 +85,14 @@
 - **进程页诊断横幅与提醒中心**：`DiagnosisUi.BuildStrip(..., banner: true)` 为全宽横幅，严重度色条/徽章、标题/置信度/摘要、证据胶囊与说明行、横向平铺操作按钮行与关闭按钮；头部提供“显示横幅”开关与“历史警告”跳转。诊断提醒与警告/错误 Toast 记入持久化有界历史（50 条，`AppSettings.Diagnosis.History`），`设置 → 提醒` 可查看/跳转/清空并分别关闭横幅或警告 Toast；Headless 测试覆盖开关、横幅隐藏、历史保留、跳转目标、Toast 开关与静默记录；Engine 测试覆盖历史往返与归一化上限。
 - **历史页统一网格**：KPI 5 卡等高；趋势图卡与事件时间线卡同高且同底；Top 进程卡与历史警告卡统一 460 px 高、同宽（右列 340 px）、同底且内部滚动；Headless 断言左右列边缘、卡片宽度与行底对齐误差 ≤1.5 px、卡片高度 >420 px。Top 进程卡显示更多行；诊断侧栏改为持久化“历史警告”列表（无数据时给出说明），每行悬停 `title` 提供完整报警内容；事件时间线点击回放后 Headless 断言图表回放标记、当前事件高亮、Top 进程切换为回放时刻数据，回放卡 `flex:none` 不再被压缩错位；暗色历史滚动容器纳入统一细滚动条规则。
 - **进程页诊断横幅分级与关闭同步**：≤3 条显示单行精简全宽横幅（严重度徽章/标题/单行摘要/关键跳转按钮/关闭）；>3 条切换为最多 10 个单行标题紧凑块与 `⋯` 更多块，点击紧凑块或更多块打开提醒中心查看全部报警（Headless 用 12 条诊断验证 10 块 + 1 更多、历史 12 条与提醒中心打开）。关闭诊断横幅会关闭 `ShowBanners` 并同步 `设置 → 提醒`；关闭警告/错误 Toast 会关闭 `ShowToastWarnings`，重新开启即恢复横幅显示（Headless 验证关闭、静默记录与重新开启）。
+
+### 3.5 体验补强第四轮（2026-12-23）
+
+- **历史导入与来源切换**：新增 `SqliteHistoryStore.TryOpenReadOnly` 与 `AppRuntime.OpenHistoryCopy`，导入 `.wtrace` 时把数据库副本规范为 DELETE 日志模式，只读打开不生成 `-wal`/`-shm`（Engine 测试 `Read_only_imported_copy_queries_without_writing_wal_or_schema` 断言语义与零侧文件）；导入成功后自动打开只读副本并切换到历史页，显示“导入副本 · 只读”徽章、文件名与最早/最新数据时间，按跨度选择 1h/24h/7d 范围；新增“返回实时历史/追踪最新”按钮并替换“本机历史 · 实时/回放中”徽章；导入副本下清空、按进程删除与立即清理给出只读提示而不误操作本机历史。Headless `History_import_switches_to_imported_copy_and_can_return_to_live` 覆盖导入副本展示、来源标签、只读阻断与返回本机实时数据。
+- **软件更新链路**：`UpdateVerifier.TryParseCurrentVersion` 接受 `0.3.0-dev` 等预发布当前版本（同主版本稳定版可升级）；`WindowsUpdateCoordinator` 下载进度 1% 粒度回报，关于页“下载中”渲染进度条与 `NN%` 文本；下载完成后校验大小、PE 头、SHA-256 与 Authenticode 策略，状态转 `Ready` 并显示“重启并更新”；`UpdaterRunner` 等待旧进程退出后替换目标 exe、启动新版并等待 1.5 s，新版存活即删除 `.old`，启动失败则回滚并启动旧版；正常启动时兜底清理遗留 `.old`。集成测试覆盖 `0.3.0-dev` → `0.3.0` 更新判断与哈希/篡改拒绝；Headless 覆盖下载中 50% 进度、Ready 与重启动作。
+- **设置页逐项核查**：修复经典菜单栏下拉层 `max-height: calc(100vh - 48px)` 与打开时 `.wt-menubar` 的 `z-index: 70`，避免菜单被内容区/遮罩裁切；`ShellPage` 根节点输出 `data-wt-accent`、`data-wt-reduce-motion`、`data-wt-classic-open`，`ShellStyles` 为靛蓝/青/玫红提供浅色与深色强调色 token，`ProcessTablePalette` 同步选中/主色，`ProcessTable` 拖拽落位与 `PerformancePage` 资源落位在减少动效时跳过，CSS 全局禁用过渡/动画；桌面监控与任务栏监控由 `WindowsMonitorOverlay` 实际渲染置顶 GDI 卡片/紧凑监控条并按阈值着色，`Program` 动态创建/销毁；MCP 只读接口设置改为即时启停；托盘与监控的深色判断支持“跟随系统”。Headless `Appearance_settings_apply_accent_motion_and_classic_menu_layer` 与 Windows 集成 `Monitor_overlay_creates_desktop_and_taskbar_windows` 覆盖。
+- **托盘统一设计**：右键菜单替换为自绘 GDI 卡片窗口（`WinTaskTrayMenu`），与悬停卡片共用浅/深背景、细边框、圆角、品牌 W 图块与字体层次；条目 34 px 高、悬停高亮、危险项（退出）红色态、分隔线、Esc/上下方向键/Enter 键盘操作与失焦自动关闭；点击托盘“打开/退出”与最小化窗口恢复路径补全 `WindowState.Normal`；`Tray_icon_host_creates_icon_and_hover_window` 集成断言自绘菜单窗口可见、点击调用与关闭。
+- **门禁**：Release 构建 0 警告 0 错误；`dotnet format --verify-no-changes` 通过；192/192 测试通过；`GoldenShots --check-english` 通过；42/42 黄金截图逐像素一致。
 
 ### 3.4 短时 soak
 

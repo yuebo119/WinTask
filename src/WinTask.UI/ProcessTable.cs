@@ -200,6 +200,8 @@ public sealed class ProcessTable : Component
 
     public bool HighContrast { get; set; }
 
+    public AccentColor Accent { get; set; } = AccentColor.System;
+
     public Func<ProcessRow, double, double, ContextMenuModel>? RowMenu { get; set; }
 
     public Func<ProcessViewRow, double, double, ContextMenuModel>? GroupMenu { get; set; }
@@ -617,6 +619,7 @@ public sealed class ProcessTable : Component
             && IconRevision == table.IconRevision
             && Dark == table.Dark
             && HighContrast == table.HighContrast
+            && Accent == table.Accent
             && ResourcePercentMode == table.ResourcePercentMode
             && TotalDiskBytesPerSecond.Equals(table.TotalDiskBytesPerSecond)
             && TotalNetworkMbps.Equals(table.TotalNetworkMbps)
@@ -645,6 +648,7 @@ public sealed class ProcessTable : Component
         IconRevision = table.IconRevision;
         Dark = table.Dark;
         HighContrast = table.HighContrast;
+        Accent = table.Accent;
         RowMenu = table.RowMenu;
         GroupMenu = table.GroupMenu;
         ColumnMenu = table.ColumnMenu;
@@ -1313,7 +1317,7 @@ public sealed class ProcessTable : Component
             }
         }
 
-        if (oldLefts is not null)
+        if (oldLefts is not null && Model?.Settings.Appearance.ReduceMotion != true)
         {
             Root?.RequestAfterLayout(() => PlayHeaderSettle(oldLefts));
         }
@@ -1329,7 +1333,7 @@ public sealed class ProcessTable : Component
         _dragCaptureTarget = null;
         _columnDragActive = false;
         _dragTargetIndex = -1;
-        if (oldLefts is not null)
+        if (oldLefts is not null && Model?.Settings.Appearance.ReduceMotion != true)
         {
             Root?.RequestAfterLayout(() => PlayHeaderSettle(oldLefts));
         }

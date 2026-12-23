@@ -1,5 +1,6 @@
 using System;
 using System.Threading;
+using System.Threading.Tasks;
 using WinTask.Domain;
 
 namespace WinTask.Engine;
@@ -46,6 +47,9 @@ public sealed class AppRuntime
     public IProcessAdvancedService? ProcessAdvanced { get; init; }
 
     public IHistoryService? History { get; init; }
+
+    /// <summary>Opens a read-only history copy (imported .wtrace database) for viewing; composed by Desktop.</summary>
+    public Func<string, ValueTask<Result<IHistoryService>>>? OpenHistoryCopy { get; init; }
 
     public IDiagnosisService? Diagnosis { get; init; }
 

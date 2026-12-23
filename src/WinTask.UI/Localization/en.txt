@@ -1224,3 +1224,26 @@ Top 进程 · 回放时刻附近 || Top processes · near replay moment
 关闭并停用警告/错误提示横幅 || Close and disable warning/error notice banners
 关闭全部诊断提醒 || Close all diagnosis alerts
 关闭全部诊断提醒（可在 设置 → 提醒 重新开启） || Close all diagnosis alerts (re-enable in Settings → Alerts)
+在桌面右上角显示始终置顶的 CPU/内存监控卡片（按偏高/严重阈值着色；不安装服务/驱动，不改变进程表热图） || Show an always-on-top CPU/memory card in the top-right of the desktop (colored by warning/critical thresholds; installs no service/driver and does not change process table heat levels)
+在工作区右下角显示紧凑的 CPU/内存监控条（按偏高/严重阈值着色；不安装服务/驱动） || Show a compact CPU/memory strip in the bottom-right of the work area (colored by warning/critical thresholds; installs no service/driver)
+返回实时历史 || Back to live history
+追踪最新 || Track latest
+关闭导入副本并返回本机实时历史 || Close the imported copy and return to local live history
+清除回放并刷新到最新历史 || Clear replay and refresh to the latest history
+刷新当前历史数据源 || Refresh current history source
+导入 .wtrace 为只读副本并切换查看 || Import .wtrace as a read-only copy and switch to it
+导入副本 · 只读 || Imported copy · read-only
+本机历史 · 实时 || Local history · live
+本机历史 · 回放中 || Local history · replay
+导入副本暂无数据 || No data in the imported copy
+该 .wtrace 副本中没有可显示的历史帧或事件。 || This .wtrace copy contains no displayable history frames or events.
+已导入并切换到只读副本 || Imported and switched to read-only copy
+已导入只读副本 || Imported read-only copy
+当前环境不支持查看导入的历史副本 || This environment cannot open imported history copies
+无法打开导入的历史副本 || Unable to open the imported history copy
+已恢复追踪本机实时历史 || Returned to local live history
+已追踪最新历史 || Tracking latest history
+导入副本为只读；请先点击“返回实时历史”再管理本机历史 || The imported copy is read-only; click “Back to live history” before managing local history
+导入副本为只读；请先点击“返回实时历史”再执行清理 || The imported copy is read-only; click “Back to live history” before cleaning up
+导入副本（只读）· {0} · 数据时间 {1} – {2} · 不影响本机历史 || Imported copy (read-only) · {0} · data time {1} – {2} · does not affect local history
+未知文件 || Unknown file
