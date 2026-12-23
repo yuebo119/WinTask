@@ -67,3 +67,4 @@
 | [0035](0035-statusbar-only-stale-and-32bit-badge.md) | 过期提示仅保留状态栏与 32 位进程标识 | 已接受（2026-12-24） |
 | [0036](0036-main-program-application-names.md) | 应用组标题以主程序应用名为准 | 已接受（2026-12-24；显示来源由 0037 扩展） |
 | [0037](0037-process-tree-grouping-and-main-process-display.md) | 按进程树分组与主程序显示选择 | 已接受（2026-12-24） |
+| [0038](0038-unsigned-0.3.0-release-and-soak-note.md) | 0.3.0 未签名发布与 7 天 soak 记录 | 已接受（用户 2026-12-24 决定） |
