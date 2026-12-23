@@ -13,7 +13,8 @@ namespace WinTask.UI;
 /// </summary>
 internal sealed class ManagementColumnResize
 {
-    private const double ContentPadding = 28d;
+    // 0.5 px slack absorbs sub-pixel grid track rounding so the list never reports horizontal overflow.
+    private const double ContentPadding = 28.5;
     private readonly IReadOnlyList<TableColumnSpec> _specs;
     private readonly Func<IReadOnlyDictionary<string, double>> _getPreferred;
     private readonly Action<IReadOnlyDictionary<string, double>> _commit;

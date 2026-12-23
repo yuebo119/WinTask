@@ -469,6 +469,7 @@ public sealed partial class AppModel
         try
         {
             DiagnosisReport report = await diagnosis.AnalyzeAsync().ConfigureAwait(false);
+            RecordDiagnosisReport(report);
             DiagnosisState.Value = report;
             if (diagnosis is DiagnosisService concrete)
             {
@@ -491,6 +492,220 @@ public sealed partial class AppModel
             var dismissed = new HashSet<string>(s.DismissedDiagnosisRules, StringComparer.Ordinal) { ruleId };
             return s with { DismissedDiagnosisRules = dismissed };
         });
+
+    public void SetDiagnosisBannersEnabled(bool enabled) =>
+        UpdateSettings(s => s.Diagnosis.ShowBanners = enabled);
+
+    public void OpenWarningCenter() => OpenSettings("alerts");
+
+    public void ClearWarningHistory()
+    {
+        lock (_warningHistoryGate)
+        {
+            Settings.Diagnosis.History.Clear();
+            WarningHistory.Value = Array.Empty<WarningHistoryEntry>();
+        }
+
+        _ = SaveSettingsAsync();
+    }
+
+    public void OpenWarningHistoryEntry(WarningHistoryEntry entry)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+        CloseSettings();
+        if (entry.ProcessKey is { } key && !key.IsEmpty)
+        {
+            OpenHistoricalProcess(key, entry.ProcessName);
+            return;
+        }
+
+        if (entry.ReplayUnixMs is { } replay)
+        {
+            SetPage(AppPage.History);
+            _ = ReplayHistoryAsync(replay);
+            return;
+        }
+
+        if (entry.Metric is { } metric)
+        {
+            SetHistoryMetric(metric);
+            SetPage(AppPage.Performance);
+            return;
+        }
+
+        switch (entry.TargetPage)
+        {
+            case "performance":
+                SetPage(AppPage.Performance);
+                break;
+            case "services":
+                SetPage(AppPage.Services);
+                break;
+            case "startup":
+                SetPage(AppPage.Startup);
+                break;
+            case "history":
+                SetPage(AppPage.History);
+                break;
+        }
+    }
+
+    private void RecordDiagnosisReport(DiagnosisReport report)
+    {
+        var added = new List<WarningHistoryEntry>();
+        lock (_warningHistoryGate)
+        {
+            var current = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < report.Diagnoses.Count; i++)
+            {
+                Diagnosis diagnosis = report.Diagnoses[i];
+                if (string.IsNullOrWhiteSpace(diagnosis.RuleId))
+                {
+                    continue;
+                }
+
+                current.Add(diagnosis.RuleId);
+                if (!_activeDiagnosisRules.Contains(diagnosis.RuleId))
+                {
+                    added.Add(CreateDiagnosisWarning(diagnosis, report.TimestampUnixMs));
+                }
+            }
+
+            _activeDiagnosisRules.Clear();
+            foreach (string ruleId in current)
+            {
+                _activeDiagnosisRules.Add(ruleId);
+            }
+
+            if (added.Count > 0)
+            {
+                List<WarningHistoryEntry> history = Settings.Diagnosis.History;
+                history.InsertRange(0, added);
+                if (history.Count > DiagnosisSettings.MaxHistoryEntries)
+                {
+                    history.RemoveRange(DiagnosisSettings.MaxHistoryEntries, history.Count - DiagnosisSettings.MaxHistoryEntries);
+                }
+
+                WarningHistory.Value = history.ToArray();
+            }
+        }
+
+        if (added.Count > 0)
+        {
+            _ = SaveSettingsAsync();
+        }
+    }
+
+    private static WarningHistoryEntry CreateDiagnosisWarning(Diagnosis diagnosis, long timestampUnixMs)
+    {
+        ProcessKey? processKey = null;
+        string? processName = null;
+        long? replayUnixMs = null;
+        HistoryMetricKind? metric = null;
+        string? targetPage = null;
+        if (diagnosis.Evidence is { Count: > 0 } evidence)
+        {
+            for (int i = 0; i < evidence.Count; i++)
+            {
+                DiagnosisEvidence item = evidence[i];
+                if (processKey is null && item.ProcessKey is { } key && !key.IsEmpty)
+                {
+                    processKey = key;
+                    processName = item.ProcessName;
+                }
+
+                if (replayUnixMs is null && item.TimestampUnixMs is { } ts && ts > 0)
+                {
+                    replayUnixMs = ts;
+                }
+
+                if (metric is null && item.Metric is { } evidenceMetric)
+                {
+                    metric = evidenceMetric;
+                }
+            }
+        }
+
+        if (diagnosis.Actions is { Count: > 0 } actions)
+        {
+            for (int i = 0; i < actions.Count; i++)
+            {
+                SuggestedAction action = actions[i];
+                switch (action.Kind)
+                {
+                    case DiagnosisActionKind.OpenProcess:
+                    case DiagnosisActionKind.ShowWaitChain:
+                        if (processKey is null && action.ProcessKey is { } actionKey && !actionKey.IsEmpty)
+                        {
+                            processKey = actionKey;
+                        }
+
+                        break;
+                    case DiagnosisActionKind.OpenHistoryMoment:
+                        if (replayUnixMs is null && action.TimestampUnixMs is { } actionTs && actionTs > 0)
+                        {
+                            replayUnixMs = actionTs;
+                        }
+
+                        break;
+                    case DiagnosisActionKind.OpenPerformance:
+                        targetPage ??= "performance";
+                        break;
+                    case DiagnosisActionKind.OpenServices:
+                        targetPage ??= "services";
+                        break;
+                    case DiagnosisActionKind.OpenStartup:
+                        targetPage ??= "startup";
+                        break;
+                }
+            }
+        }
+
+        string severity = diagnosis.Severity switch
+        {
+            DiagnosisSeverity.Critical => "critical",
+            DiagnosisSeverity.Warning => "warning",
+            _ => "info",
+        };
+        return new WarningHistoryEntry(
+            timestampUnixMs > 0 ? timestampUnixMs : DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+            "diagnosis",
+            severity,
+            diagnosis.Title,
+            diagnosis.Summary,
+            diagnosis.RuleId,
+            processKey,
+            processName,
+            replayUnixMs,
+            metric,
+            targetPage);
+    }
+
+    private void AppendWarningHistory(WarningHistoryEntry entry)
+    {
+        lock (_warningHistoryGate)
+        {
+            List<WarningHistoryEntry> history = Settings.Diagnosis.History;
+            if (history.Count > 0
+                && history[0].Source == "toast"
+                && history[0].Title == entry.Title
+                && history[0].Summary == entry.Summary
+                && entry.TimestampUnixMs - history[0].TimestampUnixMs < 2000)
+            {
+                return;
+            }
+
+            history.Insert(0, entry);
+            if (history.Count > DiagnosisSettings.MaxHistoryEntries)
+            {
+                history.RemoveRange(DiagnosisSettings.MaxHistoryEntries, history.Count - DiagnosisSettings.MaxHistoryEntries);
+            }
+
+            WarningHistory.Value = history.ToArray();
+        }
+
+        _ = SaveSettingsAsync();
+    }
 
     public void ExecuteDiagnosisAction(SuggestedAction action)
     {

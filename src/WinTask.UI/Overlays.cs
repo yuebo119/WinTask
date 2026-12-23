@@ -640,6 +640,7 @@ public static partial class Overlays
             ("refresh", "刷新", WtIcons.Refresh),
             ("permission", "权限", WtIcons.Shield),
             ("history", "历史", WtIcons.History),
+            ("alerts", "提醒", WtIcons.Alert),
             ("rules", "规则", WtIcons.Sliders),
             ("language", "语言", WtIcons.Info),
             ("about", "关于", WtIcons.Info),
@@ -820,6 +821,10 @@ public static partial class Overlays
                 BuildHistorySettingsContent(nodes, model);
                 break;
 
+            case "alerts":
+                BuildAlertsSettingsContent(nodes, model);
+                break;
+
             case "rules":
                 BuildRulesSettingsContent(nodes, model, ui);
                 break;
@@ -945,6 +950,91 @@ public static partial class Overlays
         }
 
         nodes.Add(Notice("历史写入由单后台线程批量事务执行，不阻塞采样；磁盘满/权限失败会显示在状态中而不会崩溃。含命令行/路径/用户名的导出默认脱敏；清除与按进程删除需确认。"));
+    }
+
+    private static void BuildAlertsSettingsContent(NodeList nodes, AppModel model)
+    {
+        AddSettingsTitle(nodes, "提醒", "控制进程页诊断警告横幅，并保留最近警告以便横幅消失后回看；历史仅保存在本机。");
+        nodes.Add(SwitchRow(
+            "显示进程页诊断警告横幅",
+            "关闭后不在进程页显示严重/警告横幅，减少打扰；诊断仍会在后台评估并记录历史。",
+            model.Settings.Diagnosis.ShowBanners,
+            on => model.SetDiagnosisBannersEnabled(on)));
+        nodes.Add(SwitchRow(
+            "显示警告/错误提示横幅",
+            "关闭后不弹出警告/错误 Toast，仍会记录到历史警告，避免错过需要回看的信息。",
+            model.Settings.Diagnosis.ShowToastWarnings,
+            on => model.UpdateSettings(s => s.Diagnosis.ShowToastWarnings = on)));
+        IReadOnlyList<WarningHistoryEntry> history = model.WarningHistory.Value;
+        var actions = new Div { Class = "wt-diag-actions" };
+        actions.Children.Add(UiKit.Button("刷新诊断", () => _ = model.LoadDiagnosisAsync(force: true), "small", icon: WtIcons.Refresh));
+        actions.Children.Add(UiKit.Button("清空历史警告", model.ClearWarningHistory, "small", disabled: history.Count == 0, icon: WtIcons.X));
+        nodes.Add(actions);
+        nodes.Add(new Text("历史警告（最近 " + DiagnosisSettings.MaxHistoryEntries.ToString(System.Globalization.CultureInfo.InvariantCulture) + " 条，新警告在最前）")
+        {
+            Class = "wt-settings-section-label",
+        });
+        if (history.Count == 0)
+        {
+            nodes.Add(Notice("暂无历史警告。诊断横幅和警告/错误提示出现后会记录在这里。"));
+            return;
+        }
+
+        var list = new Div { Class = "wt-warn-history-list" };
+        for (int i = 0; i < history.Count; i++)
+        {
+            WarningHistoryEntry entry = history[i];
+            bool jumpable = (entry.ProcessKey is { } key && !key.IsEmpty)
+                || entry.ReplayUnixMs is not null
+                || entry.Metric is not null
+                || entry.TargetPage is not null;
+            string severity = entry.Severity is "critical" or "error" ? "critical" : entry.Severity == "info" ? "info" : "warning";
+            string severityLabel = severity == "critical" ? "严重" : severity == "info" ? "提示" : "警告";
+            var row = new Div
+            {
+                Class = "wt-warn-history-row" + (jumpable ? " clickable" : string.Empty),
+                Role = jumpable ? Role.Button : Role.None,
+                TabIndex = jumpable ? 0 : -1,
+                AriaLabel = (jumpable ? "查看警告：" : "警告：") + entry.Title + " " + AppModel.FormatHistoryTime(entry.TimestampUnixMs),
+                Children =
+                [
+                    new Div
+                    {
+                        Class = "wt-warn-history-head",
+                        Children =
+                        [
+                            new Span(severityLabel) { Class = "wt-diag-sev " + severity },
+                            new Span(entry.Source == "toast" ? "提示" : "诊断") { Class = "wt-mini-badge" },
+                            new Span(entry.Title) { Class = "wt-warn-history-title" },
+                            new Span(AppModel.FormatHistoryTime(entry.TimestampUnixMs)) { Class = "wt-warn-history-meta" },
+                        ],
+                    },
+                    new Text(entry.Summary) { Class = "wt-warn-history-summary" },
+                ],
+            };
+            if (jumpable)
+            {
+                WarningHistoryEntry captured = entry;
+                row.OnClick = e =>
+                {
+                    e.StopPropagation();
+                    model.OpenWarningHistoryEntry(captured);
+                };
+                row.OnKeyDown = e =>
+                {
+                    if (e.Key is "Enter" or " ")
+                    {
+                        e.PreventDefault();
+                        model.OpenWarningHistoryEntry(captured);
+                    }
+                };
+            }
+
+            list.Children.Add(row);
+        }
+
+        nodes.Add(list);
+        nodes.Add(Notice("诊断警告横幅在当前条件解除、手动关闭或关闭“显示进程页诊断警告横幅”后消失；警告/错误 Toast 会自动隐藏。两种情况都会保留在上面的历史中。"));
     }
 
     private static void BuildRulesSettingsContent(NodeList nodes, AppModel model, UiState ui)

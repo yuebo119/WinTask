@@ -505,6 +505,16 @@ internal unsafe struct NvmeHealthInfoLog
     public fixed byte ErrorInfoLogEntries[16];
 }
 
+[StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+internal unsafe struct ShFileInfo
+{
+    public nint Icon;
+    public int IconIndex;
+    public uint Attributes;
+    public fixed char DisplayName[260];
+    public fixed char TypeName[80];
+}
+
 [StructLayout(LayoutKind.Sequential)]
 internal struct IconInfo
 {

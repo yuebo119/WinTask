@@ -356,6 +356,8 @@ public sealed partial class AppModel
     private long _occupancyQueryId;
     private ProcessKey? _detailWindowsKey;
     private ProcessKey? _detailServicesKey;
+    private readonly Lock _warningHistoryGate = new();
+    private readonly HashSet<string> _activeDiagnosisRules = new(StringComparer.Ordinal);
 
     public AppModel(AppRuntime runtime, AppSettings settings)
     {
@@ -387,6 +389,7 @@ public sealed partial class AppModel
             CollapsedConnectionGroups = new HashSet<string>(Settings.Connections.CollapsedGroups, StringComparer.OrdinalIgnoreCase),
         };
         Ui = new State<UiState>(initial);
+        WarningHistory.Value = Settings.Diagnosis.History.ToArray();
         Icons = new ProcessIconCache(runtime.Icons);
         Icons.IconsUpdated += () => Ui.Update(state => state with { IconRevision = state.IconRevision + 1 });
 
@@ -483,6 +486,8 @@ public sealed partial class AppModel
     public State<string?> HistoryError { get; } = new((string?)null);
 
     public State<DiagnosisReport> DiagnosisState { get; } = new(DiagnosisReport.Empty());
+
+    public State<IReadOnlyList<WarningHistoryEntry>> WarningHistory { get; } = new(Array.Empty<WarningHistoryEntry>());
 
     public State<IReadOnlyList<LeakHint>> LeakHints { get; } = new(Array.Empty<LeakHint>());
 
@@ -1204,6 +1209,20 @@ public sealed partial class AppModel
 
     public void ShowToast(string message, NoticeKind kind = NoticeKind.Info, NoticeAction? action = null)
     {
+        if (kind is NoticeKind.Warning or NoticeKind.Error)
+        {
+            AppendWarningHistory(new WarningHistoryEntry(
+                DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                "toast",
+                kind == NoticeKind.Error ? "error" : "warning",
+                kind == NoticeKind.Error ? "错误" : "警告",
+                message));
+            if (!Settings.Diagnosis.ShowToastWarnings)
+            {
+                return;
+            }
+        }
+
         long id = Interlocked.Increment(ref _noticeSequence);
         NoticeAction? wrapped = action is null
             ? null

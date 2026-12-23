@@ -55,3 +55,4 @@
 | [0023](0023-0.2.0-management-pages-and-process-table.md) | 0.2.0 管理页面、文件占用与完整进程表 | 已接受 |
 | [0024](0024-unsigned-0.2.0-release-and-soak-note.md) | 0.2.0 未签名发布与 72 h soak 记录 | 已接受（用户 2026-12-23 决定） |
 | [0025](0025-0.3.0-sqlite-history-and-diagnostics.md) | 0.3.0 历史黑匣子、诊断引擎与只读接口 | 已接受（2026-12-23） |
+| [0026](0026-awaui-0.3.8-upgrade.md) | AwAUI 0.3.8 升级与全局 UI 收口 | 已接受（2026-12-23） |

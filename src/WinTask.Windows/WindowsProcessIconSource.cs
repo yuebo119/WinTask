@@ -149,6 +149,17 @@ public sealed class WindowsProcessIconSource : IProcessIconSource
                 }
             }
 
+            if (hIcon == 0)
+            {
+                // Some system binaries and service hosts have no embedded icon; fall back to the
+                // shell's file-type icon so lists show a real icon instead of a generated letter.
+                var info = default(ShFileInfo);
+                if (NativeMethods.SHGetFileInfoW(path, 0, ref info, (uint)sizeof(ShFileInfo), 0x100) != 0 && info.Icon != 0)
+                {
+                    hIcon = info.Icon;
+                }
+            }
+
             return hIcon == 0 ? null : DecodeIcon(hIcon, path);
         }
         finally

@@ -271,6 +271,55 @@ public sealed class StorageTests : IDisposable
     }
 
     [Test]
+    public async Task Settings_roundtrip_persists_bounded_warning_history()
+    {
+        string path = PathFor("settings-alerts.json");
+        var store = new SettingsStore(path);
+        var settings = new AppSettings();
+        settings.Diagnosis.ShowBanners = false;
+        settings.Diagnosis.History.Add(new WarningHistoryEntry(
+            1_700_000_000_000,
+            "diagnosis",
+            "warning",
+            "CPU 高负载",
+            "CPU 持续处于高负载",
+            "cpu.saturation",
+            new ProcessKey(42, 100),
+            "demo.exe",
+            1_700_000_000_123,
+            HistoryMetricKind.Cpu,
+            "performance"));
+        for (int i = 0; i < 60; i++)
+        {
+            settings.Diagnosis.History.Add(new WarningHistoryEntry(
+                1_700_000_000_000 + i,
+                "toast",
+                "warning",
+                "警告",
+                "提示 " + i));
+        }
+
+        Result<AppSettings> saved = await store.SaveAsync(settings);
+        await Assert.That(saved.IsSuccess).IsTrue();
+        AppSettings loaded = store.Load();
+        await Assert.That(loaded.Diagnosis.ShowBanners).IsFalse();
+        await Assert.That(loaded.Diagnosis.History.Count).IsEqualTo(DiagnosisSettings.MaxHistoryEntries);
+        WarningHistoryEntry first = loaded.Diagnosis.History[0];
+        await Assert.That(first.RuleId).IsEqualTo("cpu.saturation");
+        await Assert.That(first.ProcessKey).IsEqualTo(new ProcessKey(42, 100));
+        await Assert.That(first.Metric).IsEqualTo(HistoryMetricKind.Cpu);
+        await Assert.That(first.TargetPage).IsEqualTo("performance");
+
+        loaded.Diagnosis.History.Clear();
+        loaded.Diagnosis.History.Add(new WarningHistoryEntry(1, "unknown", "bogus", "标题", " ", " "));
+        AppSettings normalized = loaded.Normalize();
+        await Assert.That(normalized.Diagnosis.History.Count).IsEqualTo(1);
+        await Assert.That(normalized.Diagnosis.History[0].Severity).IsEqualTo("warning");
+        await Assert.That(normalized.Diagnosis.History[0].Source).IsEqualTo("diagnosis");
+        await Assert.That(normalized.Diagnosis.History[0].RuleId).IsEqualTo(string.Empty);
+    }
+
+    [Test]
     public async Task Storage_paths_point_to_local_appdata_wintask()
     {
         string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);

@@ -44,4 +44,17 @@ public sealed class ProcessIconTests
         await Assert.That(unavailable.IsSuccess).IsTrue();
         await Assert.That(unavailable.Value).IsNull();
     }
+
+    [Test]
+    public async Task Process_icon_source_uses_shell_icon_for_system_service_host()
+    {
+        string svchost = Path.Combine(Environment.SystemDirectory, "svchost.exe");
+        await Assert.That(File.Exists(svchost)).IsTrue();
+        var source = new WindowsProcessIconSource();
+        Result<ProcessIconData?> result = await source.ResolveAsync(new ProcessKey(0, 0), "svchost", svchost);
+        await Assert.That(result.IsSuccess).IsTrue();
+        await Assert.That(result.Value).IsNotNull().Because("iconless service hosts fall back to a shell icon instead of a letter glyph");
+        await Assert.That(result.Value!.Width).IsGreaterThan(0);
+        await Assert.That(result.Value.Rgba.Length).IsEqualTo(result.Value.Width * result.Value.Height * 4);
+    }
 }

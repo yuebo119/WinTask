@@ -568,7 +568,7 @@ public sealed class PerformancePage : Component
     {
         source.SetStyleOverride("opacity", "1");
         source.SetStyleOverride("background", "var(--wt-card)");
-        source.SetStyleOverride("box-shadow", "0 14px 30px rgba(0, 0, 0, 0.18), 0 2px 6px rgba(0, 0, 0, 0.08)");
+        source.SetStyleOverride("box-shadow", "0 10px 22px rgba(0, 0, 0, 0.14), 0 2px 6px rgba(0, 0, 0, 0.06)");
         source.SetStyleOverride("z-index", "20");
         source.SetStyleOverride("position", "relative");
         source.SetStyleOverride("transition", "none");

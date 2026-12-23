@@ -4,11 +4,11 @@
     "net11.0": {
       "AwAUI.Headless": {
         "type": "Direct",
-        "requested": "[0.3.6, )",
-        "resolved": "0.3.6",
-        "contentHash": "feFmP2UWehS5z3Dxa0pYS8f1nfVTDyKuPEe6VnTU+H+vllQjggtQiEUaiXN5Si93scduepjcg6JBhZQijNLTag==",
+        "requested": "[0.3.8, )",
+        "resolved": "0.3.8",
+        "contentHash": "w03NE/CqL8z4aLkWMkbXkoqX62v+pE3ahwji3N3/U38ipCSFFaRbeuLqnnMYc9DSNCkTYsWf8m4s7wwGsJVt+A==",
         "dependencies": {
-          "AwAUI.Platform": "0.3.6"
+          "AwAUI.Platform": "0.3.8"
         }
       },
       "TUnit": {
@@ -26,148 +26,148 @@
       },
       "AwAUI.Controls": {
         "type": "Transitive",
-        "resolved": "0.3.6",
-        "contentHash": "rQGnANVd/AzUE2kKNMdIcubeWDsNihZ1NtngXsa3hKA09yKaT2OZ2KbtQtkvQ/7vWzlPGIz1IDC9UwHVK4167A==",
+        "resolved": "0.3.8",
+        "contentHash": "+0z4BMH5oIL6mYVqihKHmX7JRSaUADKp12QZzQB4aNY1nEWIBWDm6FdUpq26Jzo9KY9vcENurNL/ZVdVI9Wguw==",
         "dependencies": {
-          "AwAUI.Foundation": "0.3.6",
-          "AwAUI.Layout": "0.3.6",
-          "AwAUI.Platform": "0.3.6",
-          "AwAUI.UI": "0.3.6"
+          "AwAUI.Foundation": "0.3.8",
+          "AwAUI.Layout": "0.3.8",
+          "AwAUI.Platform": "0.3.8",
+          "AwAUI.UI": "0.3.8"
         }
       },
       "AwAUI.Css": {
         "type": "Transitive",
-        "resolved": "0.3.6",
-        "contentHash": "PTgwb+1IMKcbSTyWFMKLhv8bJOIdC9hH9yeHLbf/U6vlGkxbuApqCrlFokjo0K2BR1OZ4cdolhK0qLBnYl9E6Q==",
+        "resolved": "0.3.8",
+        "contentHash": "wm6Z5hYKkxtKNvx3rHNSaMkg8jNxk+lsg3I/UrTgg6IO3Aew/t9wYfnQbuvgXCESm+LZGliVSmrODMFSe2HqVw==",
         "dependencies": {
-          "AwAUI.Foundation": "0.3.6"
+          "AwAUI.Foundation": "0.3.8"
         }
       },
       "AwAUI.Diagnostics": {
         "type": "Transitive",
-        "resolved": "0.3.6",
-        "contentHash": "ckA0fDAT7VdyLwvVya2djPbGlF+nul4XngERsGK5Dh89Rhy5a8b2+p8CmWCoSSf4XOvjd2TNZg9szDKiSe89NA==",
+        "resolved": "0.3.8",
+        "contentHash": "BHNwZ1m0qKvv5yyvedmzLOikTRTgI1aMeGMjl6veKKJoybkTUXsM6dL5W3ViC+9qEXiKSz1rngX4mWiYxnH0/g==",
         "dependencies": {
-          "AwAUI.Foundation": "0.3.6"
+          "AwAUI.Foundation": "0.3.8"
         }
       },
       "AwAUI.Foundation": {
         "type": "Transitive",
-        "resolved": "0.3.6",
-        "contentHash": "y2KnEY3R7rPWzTACkneXqionKKX6xEOVYEARiIImixJ0D69X7JwYwzq0u+sk3vLR//6348wQ7faHoDAJCQVMpQ=="
+        "resolved": "0.3.8",
+        "contentHash": "7XqUL96rrDm1Dy22/xrXt+L/aQL1WUK/oR+7n1+t9NOd7CrHUaxZ9nU9BZuWW4XWa6DOs2L9HB/UDzWbk59OcQ=="
       },
       "AwAUI.Graphics": {
         "type": "Transitive",
-        "resolved": "0.3.6",
-        "contentHash": "FzA0Ox9bY3OkGXjkpF6NS9icv/Y1F7A3HSoYjwmFnc08Io7DN8ijyJiwsYGNbTagm9Dx3GDa5d0uhCqP0gUdpg==",
+        "resolved": "0.3.8",
+        "contentHash": "JS37E0UTRQRH1SOMrRg0cGgKT1zeCyk9VtTwenGUD4lc7c35wI/mzoqhxIKVwA8KXnjE0ypoTylE0E7ARpXLJA==",
         "dependencies": {
-          "AwAUI.Foundation": "0.3.6"
+          "AwAUI.Foundation": "0.3.8"
         }
       },
       "AwAUI.Hosting": {
         "type": "Transitive",
-        "resolved": "0.3.6",
-        "contentHash": "JbMEkH/W7fXpNEJ3EpeTsYGO90jeuB0/BDxVpVCDdQr30xiivHPaXSadgjjnGX8T9xVGlv/eE0HNrQCNYgEyJw==",
+        "resolved": "0.3.8",
+        "contentHash": "n8QnC5wQcUScQjkPzmc3pXWeKeU6cLBZEBgklyErlVbm9N7VLKWanmjIBD8l8izLcp38+aM1eXK2mc7N0tvjLQ==",
         "dependencies": {
-          "AwAUI.Css": "0.3.6",
-          "AwAUI.Foundation": "0.3.6",
-          "AwAUI.Graphics": "0.3.6",
-          "AwAUI.Platform": "0.3.6",
-          "AwAUI.Text": "0.3.6",
-          "AwAUI.Themes.Fluent": "0.3.6",
-          "AwAUI.UI": "0.3.6"
+          "AwAUI.Css": "0.3.8",
+          "AwAUI.Foundation": "0.3.8",
+          "AwAUI.Graphics": "0.3.8",
+          "AwAUI.Platform": "0.3.8",
+          "AwAUI.Text": "0.3.8",
+          "AwAUI.Themes.Fluent": "0.3.8",
+          "AwAUI.UI": "0.3.8"
         }
       },
       "AwAUI.Imaging": {
         "type": "Transitive",
-        "resolved": "0.3.6",
-        "contentHash": "MzAq/lDVViX8V3XNu2IzpQAKZ5RfbDlRi1w5sX+Il3Z4ZLka5hWs5IzmcbeDCv3YuLr/4eIAbdhpTN6sGT5iiw==",
+        "resolved": "0.3.8",
+        "contentHash": "RVh1QwfZaZuA9/ijXcjpiHKronJy7gd/MIbG0xRWg3lAbu69DZlZx12NNOmPGgAI4k1ijwUHLc06fEpPeMoN1w==",
         "dependencies": {
-          "AwAUI.Graphics": "0.3.6"
+          "AwAUI.Graphics": "0.3.8"
         }
       },
       "AwAUI.Layout": {
         "type": "Transitive",
-        "resolved": "0.3.6",
-        "contentHash": "UfO2DQHgQZnyyiUEBnKS++w+/VE8hPSh8s5qJlPqNxC5UQ/lPtYY1XZCqWU75EcpS35xeiV9ltDHvzJyJr0CJw==",
+        "resolved": "0.3.8",
+        "contentHash": "YIw9ySEW2pE0y1OyImkM82m6HuDcRFiBvhH65z8pxU3JtPD39YnrFMNrDU9O3B4V6Vw4H671dEy3n67AS/MaUA==",
         "dependencies": {
-          "AwAUI.Foundation": "0.3.6"
+          "AwAUI.Foundation": "0.3.8"
         }
       },
       "AwAUI.Platform": {
         "type": "Transitive",
-        "resolved": "0.3.6",
-        "contentHash": "h9qOVJUts0PDA7y96/LJ/XkDsAwzS5ZS+pFZtssuRhhWShw97S4APsKFrcR+m42PwYACQONN4cQhbIWT7FKUHQ==",
+        "resolved": "0.3.8",
+        "contentHash": "lqHULKc9mMKMs+8YwdBjq2UP/t5yCGLVrcXI5/h87JBGpT6pEbmcAoAKvYyWz+iwXr8m/vd5vtKYrWjyzcVI1Q==",
         "dependencies": {
-          "AwAUI.Graphics": "0.3.6"
+          "AwAUI.Graphics": "0.3.8"
         }
       },
       "AwAUI.Render": {
         "type": "Transitive",
-        "resolved": "0.3.6",
-        "contentHash": "L8pvosvgZtZrL9vSWCCoViFN6S2Gi5aIP00HFox977pJjOqwYDy3y7J+RpcEkM4dFx8ZxePOcpomTak9D7HsRQ==",
+        "resolved": "0.3.8",
+        "contentHash": "+LMIGxsSyr7zfIHnqhElaYfYME+6svGcEBoU5mGYgAVN0HXs2w+SoiqgQGj6nVvbnKqv+W+tEwlcm7GW055n4w==",
         "dependencies": {
-          "AwAUI.Graphics": "0.3.6",
-          "AwAUI.Scene": "0.3.6"
+          "AwAUI.Graphics": "0.3.8",
+          "AwAUI.Scene": "0.3.8"
         }
       },
       "AwAUI.Scene": {
         "type": "Transitive",
-        "resolved": "0.3.6",
-        "contentHash": "FBWP2Drr4h465YGnFTczn3vuur8wO+yCGAj9sdDiMR7Tj9j1ltHLUVOjEkO2JAftSUy1W3668k1ikCiuQjCNdA==",
+        "resolved": "0.3.8",
+        "contentHash": "t3AVwAanevi1izIji4LRhKwDlJVNKbwML37uq3n3LvmF4xIoYYZEefgroAYqvIoJWYUGU5nDHubcFSPmLdP/Rg==",
         "dependencies": {
-          "AwAUI.Foundation": "0.3.6",
-          "AwAUI.Graphics": "0.3.6"
+          "AwAUI.Foundation": "0.3.8",
+          "AwAUI.Graphics": "0.3.8"
         }
       },
       "AwAUI.Svg": {
         "type": "Transitive",
-        "resolved": "0.3.6",
-        "contentHash": "zP0IRNGoPoz2KV+/1IfqGrcufNCJGo9tKRcd7kxYdsyfSawkwzgpkEKQnsb8eK2CSJDRPw2JVZqnVcBEXcUhCQ==",
+        "resolved": "0.3.8",
+        "contentHash": "24yEECbfdMFMS/rgpilX0XzI73L711ZVBnqbdsOebjWKjRPOUt8Z1LF/JhYnH8W7w6UYMmyUVpk/GhfL4NuDqw==",
         "dependencies": {
-          "AwAUI.Foundation": "0.3.6",
-          "AwAUI.Graphics": "0.3.6"
+          "AwAUI.Foundation": "0.3.8",
+          "AwAUI.Graphics": "0.3.8"
         }
       },
       "AwAUI.Text": {
         "type": "Transitive",
-        "resolved": "0.3.6",
-        "contentHash": "+OPfdK6vUc3hTG/1nAFflowKJmtyHdBgt+okbKaJRYSpSlYjgBpX0Dych/AzTMGJ9qK6OcDhV0zMAPGgTZiNeg==",
+        "resolved": "0.3.8",
+        "contentHash": "YG8kr/8E9pFpRvO7qPz+QbGUUTDhukmFp0BksZoM/hkQEBXbRo0nbtboByGVUzN3HtsurPju4H3HeraaNxcVpQ==",
         "dependencies": {
-          "AwAUI.Graphics": "0.3.6",
-          "AwAUI.Unicode": "0.3.6"
+          "AwAUI.Graphics": "0.3.8",
+          "AwAUI.Unicode": "0.3.8"
         }
       },
       "AwAUI.Themes.Fluent": {
         "type": "Transitive",
-        "resolved": "0.3.6",
-        "contentHash": "aO/H445jwPMidkN97jZVDRSHO2WkiKnfBNrxfZCXSFZFgbGRtEI/+06mh+/wo2LSlAyC0ldhRyLGF3G/TPQ4/w==",
+        "resolved": "0.3.8",
+        "contentHash": "EWlWrbxumTUL0kqIYkz1eN0HKIHEz6bS7Cy1tAV+1kYq0jei6ufSR/QjtwjRzO57eFC+tntZypHfj2DOTAs41Q==",
         "dependencies": {
-          "AwAUI.Css": "0.3.6",
-          "AwAUI.UI": "0.3.6"
+          "AwAUI.Css": "0.3.8",
+          "AwAUI.UI": "0.3.8"
         }
       },
       "AwAUI.UI": {
         "type": "Transitive",
-        "resolved": "0.3.6",
-        "contentHash": "0aC7J5goxfk3LZlaQzxsFeHPO7rT9NZbITSnpncGmGjjXX1hmob1gE3ozC0Tq5F1J7hx7IqFCWwftDN13a1QgQ==",
+        "resolved": "0.3.8",
+        "contentHash": "ssHARUICn4kxOzL5WKecMF54h15GAWslbr3LcIrcaB3t7lTlt7/w8LKU90hShUssqmgjjniL0uy9u9aTDVtf0w==",
         "dependencies": {
-          "AwAUI.Css": "0.3.6",
-          "AwAUI.Diagnostics": "0.3.6",
-          "AwAUI.Foundation": "0.3.6",
-          "AwAUI.Graphics": "0.3.6",
-          "AwAUI.Imaging": "0.3.6",
-          "AwAUI.Layout": "0.3.6",
-          "AwAUI.Platform": "0.3.6",
-          "AwAUI.Scene": "0.3.6",
-          "AwAUI.Svg": "0.3.6",
-          "AwAUI.Text": "0.3.6"
+          "AwAUI.Css": "0.3.8",
+          "AwAUI.Diagnostics": "0.3.8",
+          "AwAUI.Foundation": "0.3.8",
+          "AwAUI.Graphics": "0.3.8",
+          "AwAUI.Imaging": "0.3.8",
+          "AwAUI.Layout": "0.3.8",
+          "AwAUI.Platform": "0.3.8",
+          "AwAUI.Scene": "0.3.8",
+          "AwAUI.Svg": "0.3.8",
+          "AwAUI.Text": "0.3.8"
         }
       },
       "AwAUI.Unicode": {
         "type": "Transitive",
-        "resolved": "0.3.6",
-        "contentHash": "HjFa5bgM4+3QhmTKtTrQz3s2Wss273Ro3DmmkwZC3PhVTxjt6NUPFNNSScPta1MSSarcrRXQXlO4YsYKTqPS1w=="
+        "resolved": "0.3.8",
+        "contentHash": "xe2AqhtovISSn9kxeTXUDVn14n8JzIaQLlMkrxngS4Jp836/0oURcrUC6O8CEOg5mAXw3e7sa08vzfgQfOyweQ=="
       },
       "Microsoft.ApplicationInsights": {
         "type": "Transitive",
@@ -272,70 +272,70 @@
       "wintask.ui": {
         "type": "Project",
         "dependencies": {
-          "AwAUI": "[0.3.6, )",
-          "AwAUI.Icons.Lucide": "[0.3.6, )",
-          "AwAUI.Markup": "[0.3.6, )",
-          "AwAUI.Shadcn": "[0.3.6, )",
-          "AwAUI.Tailwind": "[0.3.6, )",
+          "AwAUI": "[0.3.8, )",
+          "AwAUI.Icons.Lucide": "[0.3.8, )",
+          "AwAUI.Markup": "[0.3.8, )",
+          "AwAUI.Shadcn": "[0.3.8, )",
+          "AwAUI.Tailwind": "[0.3.8, )",
           "WinTask.Domain": "[1.0.0, )",
           "WinTask.Engine": "[1.0.0, )"
         }
       },
       "AwAUI": {
         "type": "CentralTransitive",
-        "requested": "[0.3.6, )",
-        "resolved": "0.3.6",
-        "contentHash": "INIxBegFsixH1dhaK2DfaqMidEOAJFqL/XB5RgSuz/0AdzMxURrWOdLOF1TPNNFosZUnSFFQCFBaVdvwBFS//g==",
+        "requested": "[0.3.8, )",
+        "resolved": "0.3.8",
+        "contentHash": "lmWkf5UpepsSKrF8lamrqFswEKdgXJrnzYgEf9tiWnpxKtntY0THOOrfBv7H6rXnEiH1q7q+H49N8Jp9SW6/5A==",
         "dependencies": {
-          "AwAUI.Controls": "0.3.6",
-          "AwAUI.Css": "0.3.6",
-          "AwAUI.Foundation": "0.3.6",
-          "AwAUI.Graphics": "0.3.6",
-          "AwAUI.Hosting": "0.3.6",
-          "AwAUI.Imaging": "0.3.6",
-          "AwAUI.Layout": "0.3.6",
-          "AwAUI.Platform": "0.3.6",
-          "AwAUI.Render": "0.3.6",
-          "AwAUI.Svg": "0.3.6",
-          "AwAUI.Text": "0.3.6",
-          "AwAUI.Themes.Fluent": "0.3.6",
-          "AwAUI.UI": "0.3.6",
-          "AwAUI.Unicode": "0.3.6"
+          "AwAUI.Controls": "0.3.8",
+          "AwAUI.Css": "0.3.8",
+          "AwAUI.Foundation": "0.3.8",
+          "AwAUI.Graphics": "0.3.8",
+          "AwAUI.Hosting": "0.3.8",
+          "AwAUI.Imaging": "0.3.8",
+          "AwAUI.Layout": "0.3.8",
+          "AwAUI.Platform": "0.3.8",
+          "AwAUI.Render": "0.3.8",
+          "AwAUI.Svg": "0.3.8",
+          "AwAUI.Text": "0.3.8",
+          "AwAUI.Themes.Fluent": "0.3.8",
+          "AwAUI.UI": "0.3.8",
+          "AwAUI.Unicode": "0.3.8"
         }
       },
       "AwAUI.Icons.Lucide": {
         "type": "CentralTransitive",
-        "requested": "[0.3.6, )",
-        "resolved": "0.3.6",
-        "contentHash": "au+wWzJuNqo/cjbJUL8E4bdjqaUZrbyFReO1UMGS+KEX+g2kkNr8UWIcB8GXl/ocmjeVOQU73gM+OTXcGHMzbA==",
+        "requested": "[0.3.8, )",
+        "resolved": "0.3.8",
+        "contentHash": "OF0NqZe1F5X3VT8qzb+X/4XMjoi1mEtRaiKD1Fdn+ghj1ZkEt/6fVtnrqm27yzSmFEexdMumogHKQQ9bHmvJOw==",
         "dependencies": {
-          "AwAUI.UI": "0.3.6"
+          "AwAUI.UI": "0.3.8"
         }
       },
       "AwAUI.Markup": {
         "type": "CentralTransitive",
-        "requested": "[0.3.6, )",
-        "resolved": "0.3.6",
-        "contentHash": "ojWBZKTEfNfAvGCCjRlaff0ceE6TRF04rbcN/eUbcjPGJ29KLj5BIvKjxtlB0jMN1UbeCRfGG+9dDbVopIFt5Q=="
+        "requested": "[0.3.8, )",
+        "resolved": "0.3.8",
+        "contentHash": "3oJ8qe9OlNnuTXYdM+w3IATZeupXbp4Z/oyN97l/JvXml3tMOuUeOtyLW6WF07oHTd/jkOKZr+XggVRguZRjcw=="
       },
       "AwAUI.Shadcn": {
         "type": "CentralTransitive",
-        "requested": "[0.3.6, )",
-        "resolved": "0.3.6",
-        "contentHash": "xY8l/+Vg7nBKW3m6//ROSJHUVXdTaSK2nYG5a53KdaLbxVO51yKMQ9aavGp9MCX8DqC0D2+DVpUEBe3lAvnFYQ==",
+        "requested": "[0.3.8, )",
+        "resolved": "0.3.8",
+        "contentHash": "nGIH+W45HzFhTY6g8z8/afERTMsCjf1iEGRvYIxzYMCNG+SrmZr1/KLzjiH0OfhVbnkmlrxHGNBK2sE+mOgFAg==",
         "dependencies": {
-          "AwAUI.Controls": "0.3.6",
-          "AwAUI.Hosting": "0.3.6",
-          "AwAUI.Icons.Lucide": "0.3.6",
-          "AwAUI.Tailwind": "0.3.6",
-          "AwAUI.UI": "0.3.6"
+          "AwAUI.Controls": "0.3.8",
+          "AwAUI.Hosting": "0.3.8",
+          "AwAUI.Icons.Lucide": "0.3.8",
+          "AwAUI.Tailwind": "0.3.8",
+          "AwAUI.UI": "0.3.8"
         }
       },
       "AwAUI.Tailwind": {
         "type": "CentralTransitive",
-        "requested": "[0.3.6, )",
-        "resolved": "0.3.6",
-        "contentHash": "++1phj+PlL5lrqzeQzjjIT72Mg3HgVD1IFDiBX4ijUJyB8ddf6wR7PO3zYPQWLKeBfIL8gsT4N5+7AyT2OKGqg=="
+        "requested": "[0.3.8, )",
+        "resolved": "0.3.8",
+        "contentHash": "aszVRUoT+7sl2Rd2DJJazWO/XSTidq/vXXl1mkABMIJsiu8q9LpNG609eOIjIqrYZT8AvDbY+5qmpE3z1yZ97A=="
       }
     }
   }
