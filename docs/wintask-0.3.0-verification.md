@@ -4,8 +4,8 @@
 |---|---|
 | 日期 | 2026-12-23 |
 | 环境 | Windows 10 22H2 x64（19045）；.NET SDK 11.0.101；运行时 11.0.1；AwAUI 0.3.6；TUnit 1.95.9；Microsoft.Data.Sqlite 11.0.1（ADR-0025）；标准权限会话 |
-| 范围 | 0.3.0 全部功能项：历史黑匣子、历史页、Why Slow 诊断、WCT、签名/哈希、基础规则、泄漏提示、启动影响、转储/UAC 虚拟化、只读 CLI/导出、MCP；性能页侧栏拖拽动画与配色；进程表/管理页列宽拖拽与无横向滚动、Toast 长条提示、开关默认圆角与详情 Sheet 异步刷新 |
-| 结论 | **0.3.0 功能已全部落地并通过本地自动化验证**（181 项测试、格式/英文检查、漏洞审计、NativeAOT 发布、CLI 手动验证、历史/既有性能探针、15.4 s soak 冒烟）。0.3.0 正式发布与 EV 签名未执行（需用户确认）；7 天真实时长 soak、VM 内管理/标准/受保护/跨用户 WCT 实机矩阵未执行，列为未验证项。 |
+| 范围 | 0.3.0 全部功能项：历史黑匣子、历史页、Why Slow 诊断、WCT、签名/哈希、基础规则、泄漏提示、启动影响、转储/UAC 虚拟化、只读 CLI/导出、MCP；性能页侧栏拖拽（纯合成纵向跟手与刷新韧性）；进程表/管理页列宽拖拽与无横向滚动、Toast 长条提示与路径动作、诊断横幅、开关默认圆角、详情 Sheet 异步刷新；历史页卡片网格对齐 |
+| 结论 | **0.3.0 功能已全部落地并通过本地自动化验证**（183 项测试、格式/英文检查、漏洞审计、NativeAOT 发布、CLI 手动验证、历史/既有性能探针、15.4 s soak 冒烟）。0.3.0 正式发布与 EV 签名未执行（需用户确认）；7 天真实时长 soak、VM 内管理/标准/受保护/跨用户 WCT 实机矩阵未执行，列为未验证项。 |
 
 ---
 
@@ -15,10 +15,10 @@
 |---|---|---|
 | `dotnet build WinTask.slnx -c Release` | 成功；0 警告 / 0 错误 | 通过 |
 | `dotnet format WinTask.slnx --verify-no-changes` | 通过（无输出） | 通过 |
-| `dotnet test --solution WinTask.slnx -c Release --no-build` | **181/181 通过**（Domain 15、Engine 75、Windows 集成 37、UI Headless 54）；0 失败、0 跳过 | 通过 |
+| `dotnet test --solution WinTask.slnx -c Release --no-build` | **183/183 通过**（Domain 15、Engine 75、Windows 集成 37、UI Headless 56）；0 失败、0 跳过 | 通过 |
 | `dotnet list WinTask.slnx package --vulnerable --include-transitive --no-restore` | 全部项目未发现已知漏洞 | 通过 |
 | `dotnet run --project tests/WinTask.GoldenShots -c Release --no-build -- --check-english` | `English UI scan passed`（新增 34 条英文翻译） | 通过 |
-| `dotnet publish src/WinTask.Desktop -c Release -r win-x64 -p:PublishAot=true -p:Version=0.3.0-dev -o artifacts/publish/win-x64` | 成功；`WinTask.exe` **23,886,336 字节** | 通过 |
+| `dotnet publish src/WinTask.Desktop -c Release -r win-x64 -p:PublishAot=true -p:Version=0.3.0-dev -o artifacts/publish/win-x64` | 成功；`WinTask.exe` **23,898,624 字节** | 通过 |
 | `WinTask.exe --version` | `WinTask 0.3.0-dev` | 通过 |
 | AOT `WinTask.exe --cli processes --json --limit 1` / `performance --json` | 输出 `schemaVersion=1` JSON 与真实数据 | 通过 |
 
@@ -70,13 +70,15 @@
 
 1000 行（本轮干净复测，32 逻辑处理器环境）：排序平均 0.92 ms / P95 1.35 ms；表格跳转 P95 14.45 ms / 最大 16.86 ms；平滑 P95 1.84 ms / 最大 2.86 ms；初始实现 24 行、最大 25 行；滚动相位样式元素 48.1（移除无横向滚动时的多余样式覆写后较此前 54.03 降低）。连续复测存在机器负载抖动（异常值跳转 P95 达 18.80–29.52 ms、排序 P95 10.14 ms），正常负载下与 0.2.0 基线一致（G-01 未回退）。
 
-### 3.3 UI 交互本轮验证（Headless，54 项）
+### 3.3 UI 交互本轮验证（Headless，56 项）
 
 - **列宽拖拽与无横向滚动**：进程表 960×800 断言 `ScrollController.MaxOffset.X == 0`；拖拽 CPU 列宽 +46 px 实时跟手（列宽变化与指针位移误差 ≤4 px），松手才写入 `ColumnWidths`，拖拽名称列同理；启动页发布者列 +40 px 实时跟手且 `Settings.Tables.Startup` 松手后才提交、行单元格与表头同宽；服务/连接页复用 `ManagementColumnResize` 与 `TableColumnLayout`。
-- **Toast 长条横幅**：警告提示渲染为 `wt-toast warning`，含前置 `.wt-ico` 图标，宽度大于 600 px（横向长条而非小方块），`ShowToast` 按 Info/Success 3600 ms、Warning/Error 6000 ms 自动清除。
+- **性能页资源卡拖拽**：源卡使用 `Element.SetVisualOverride(VisualProps.Identity { TranslateY })` 纯合成跟手，仅纵向位移、不做横向移动；模拟 1 秒快照刷新期间透传拖拽状态、重捕获指针并重建刷卡样式，卡片继续跟手；松手后断言 `HasVisualOverride == false`、无 `transform`/`background`/`box-shadow` 内联覆盖、无 `dragging` 类，卡片位置不重叠且顺序持久化。
+- **Toast 长条横幅与路径动作**：警告提示渲染为 `wt-toast warning`，含前置 `.wt-ico` 图标，宽度大于 600 px（横向长条而非小方块），`ShowToast` 按 Info/Success 3600 ms、Warning/Error 6000 ms、带动作 9000 ms 自动清除；历史导出/导入 .wtrace 的横幅包含 `wt-toast-action`“打开所在文件夹”按钮，点击后通过 `OpenFileLocation` 定位实际文件并关闭横幅（Headless 以临时文件验证导出/导入两条路径）。
 - **开关默认圆角**：全项目 `.wt-switch` 统一为 Shadcn 默认 36×20 px 胶囊（`border-radius: 999px`），滑块 16 px（`left: 2px` / 展开 `18px`），覆盖设置、规则编辑器、列选择、启动页、文件占用与启动管理页。
 - **详情 Sheet 异步刷新**：`DetailSheetPanel` 实现 `PropsEqual`/`AdoptProps`，签名者/SHA-256/UAC 虚拟化/等待链在后台加载完成后无需关闭重开即可刷新；Headless 测试覆盖等待链节点、转储与虚拟化确认流程。
 - **进程页诊断横幅**：`DiagnosisUi.BuildStrip(..., banner: true)` 将诊断卡改为全宽横幅，支持多条纵向堆叠；Headless 测试以严重+警告两条诊断断言横幅宽度 >1000 px、高度 <110 px、上下排列不并排，关闭一条后另一条保留。
+- **历史页统一网格**：KPI 5 卡等高；趋势图卡与事件时间线卡同高且同底；Top 进程卡与诊断侧栏卡同宽（右列 340 px）、同底；Headless 断言左右列边缘、卡片宽度与行底对齐误差 ≤1.5 px，卡片内部滚动。
 
 ### 3.4 短时 soak
 

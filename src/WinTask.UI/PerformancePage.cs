@@ -70,7 +70,6 @@ public sealed class PerformancePage : Component
     private double _dragResourceLastDelta;
     private double _dragResourceSlotStep;
     private bool _suppressResourceClick;
-    private Ref<Element>? _dragResourceSourceRef;
     private Element? _dragResourceCaptureTarget;
 
     public AppModel? Model { get; set; }
@@ -78,7 +77,13 @@ public sealed class PerformancePage : Component
     protected override Node Build()
     {
         Loc.Use(Model?.Settings.Language.Preference ?? LanguagePreference.SimplifiedChinese);
-        return Loc.Apply(BuildCore());
+        Node node = Loc.Apply(BuildCore());
+        if (_dragResourceIndex >= 0 && _dragResourcePointerId != 0)
+        {
+            Root?.RequestAfterLayout(ReapplyResourceDragVisuals);
+        }
+
+        return node;
     }
 
     private Node BuildCore()
@@ -488,7 +493,6 @@ public sealed class PerformancePage : Component
         _dragResourceInsertIndex = -1;
         _dragResourceLastDelta = 0;
         _suppressResourceClick = false;
-        _dragResourceSourceRef = index >= 0 && index < _resourceItemRefs.Count ? _resourceItemRefs[index] : null;
         _resourceRects.Clear();
         for (int i = 0; i < _resourceItemRefs.Count; i++)
         {
@@ -521,23 +525,21 @@ public sealed class PerformancePage : Component
 
             _dragResourceActive = true;
             _suppressResourceClick = true;
-            if (_dragResourceSourceRef?.Current is { } source)
+            if (CurrentResourceItem(_dragResourceIndex) is { } source)
             {
-                source.SetStyleOverride("opacity", "1");
-                source.SetStyleOverride("background", "var(--wt-card)");
-                source.SetStyleOverride("box-shadow", "0 14px 30px rgba(0, 0, 0, 0.18), 0 2px 6px rgba(0, 0, 0, 0.08)");
-                source.SetStyleOverride("z-index", "20");
-                source.SetStyleOverride("position", "relative");
-                source.SetStyleOverride("transition", "none");
-                source.SetStyleOverride("cursor", "grabbing");
+                ApplyResourceDragLift(source);
             }
         }
 
         e.PreventDefault();
         _dragResourceLastDelta = delta;
-        _dragResourceSourceRef?.Current?.SetStyleOverride(
-            "transform",
-            string.Create(CultureInfo.InvariantCulture, $"translateY({delta:0.##}px) scale(1.02)"));
+        if (CurrentResourceItem(_dragResourceIndex) is { } dragged)
+        {
+            VisualProps props = VisualProps.Identity;
+            props.TranslateY = (float)delta;
+            dragged.SetVisualOverride(in props);
+        }
+
         int insert = resources.Count;
         int count = Math.Min(resources.Count, _resourceRects.Count);
         for (int i = 0; i < count; i++)
@@ -559,7 +561,46 @@ public sealed class PerformancePage : Component
         ApplyResourceSiblingOffsets(_dragResourceIndex, insert, _dragResourceSlotStep);
     }
 
-    private void ApplyResourceSiblingOffsets(int from, int insert, double slotStep)
+    private Element? CurrentResourceItem(int index) =>
+        index >= 0 && index < _resourceItemRefs.Count ? _resourceItemRefs[index].Current : null;
+
+    private static void ApplyResourceDragLift(Element source)
+    {
+        source.SetStyleOverride("opacity", "1");
+        source.SetStyleOverride("background", "var(--wt-card)");
+        source.SetStyleOverride("box-shadow", "0 14px 30px rgba(0, 0, 0, 0.18), 0 2px 6px rgba(0, 0, 0, 0.08)");
+        source.SetStyleOverride("z-index", "20");
+        source.SetStyleOverride("position", "relative");
+        source.SetStyleOverride("transition", "none");
+        source.SetStyleOverride("cursor", "grabbing");
+    }
+
+    private void ReapplyResourceDragVisuals()
+    {
+        if (_dragResourceIndex < 0 || CurrentResourceItem(_dragResourceIndex) is not { } source)
+        {
+            return;
+        }
+
+        if (_dragResourcePointerId != 0 && !ReferenceEquals(_dragResourceCaptureTarget, source))
+        {
+            _dragResourceCaptureTarget = source;
+            source.SetPointerCapture(_dragResourcePointerId);
+        }
+
+        if (!_dragResourceActive)
+        {
+            return;
+        }
+
+        ApplyResourceDragLift(source);
+        VisualProps props = VisualProps.Identity;
+        props.TranslateY = (float)_dragResourceLastDelta;
+        source.SetVisualOverride(in props);
+        ApplyResourceSiblingOffsets(_dragResourceIndex, _dragResourceInsertIndex, _dragResourceSlotStep, animate: false);
+    }
+
+    private void ApplyResourceSiblingOffsets(int from, int insert, double slotStep, bool animate = true)
     {
         if (slotStep <= 0)
         {
@@ -568,7 +609,7 @@ public sealed class PerformancePage : Component
 
         for (int i = 0; i < _resourceItemRefs.Count; i++)
         {
-            if (i == from || _resourceItemRefs[i].Current is not { } element)
+            if (i == from || CurrentResourceItem(i) is not { } element)
             {
                 continue;
             }
@@ -583,6 +624,7 @@ public sealed class PerformancePage : Component
                 offset = slotStep;
             }
 
+            element.SetStyleOverride("transition", animate ? null : "none");
             element.SetStyleOverride(
                 "transform",
                 Math.Abs(offset) < 0.01
@@ -609,9 +651,15 @@ public sealed class PerformancePage : Component
         if (!cancel && active && insert >= 0 && Model is not null)
         {
             oldTops = new Dictionary<string, double>(resources.Count);
-            for (int i = 0; i < resources.Count && i < _resourceRects.Count; i++)
+            for (int i = 0; i < resources.Count; i++)
             {
-                double top = _resourceRects[i].Top;
+                if (CurrentResourceItem(i) is { IsAttached: true } element)
+                {
+                    oldTops[resources[i].Id] = element.GetBoundingClientRect().Top;
+                    continue;
+                }
+
+                double top = i < _resourceRects.Count ? _resourceRects[i].Top : 0;
                 if (i == from)
                 {
                     top += delta;
@@ -701,22 +749,18 @@ public sealed class PerformancePage : Component
         {
             if (_resourceItemRefs[i].Current is { } element)
             {
+                element.ClearVisualOverride();
                 element.SetStyleOverride("transform", null);
                 element.SetStyleOverride("transition", null);
+                element.SetStyleOverride("opacity", null);
+                element.SetStyleOverride("background", null);
+                element.SetStyleOverride("box-shadow", null);
+                element.SetStyleOverride("z-index", null);
+                element.SetStyleOverride("position", null);
+                element.SetStyleOverride("cursor", null);
             }
         }
 
-        if (_dragResourceSourceRef?.Current is { } source)
-        {
-            source.SetStyleOverride("opacity", null);
-            source.SetStyleOverride("background", null);
-            source.SetStyleOverride("box-shadow", null);
-            source.SetStyleOverride("z-index", null);
-            source.SetStyleOverride("position", null);
-            source.SetStyleOverride("cursor", null);
-        }
-
-        _dragResourceSourceRef = null;
         _resourceRects.Clear();
         _dragResourceLastDelta = 0;
         _dragResourceSlotStep = 0;
