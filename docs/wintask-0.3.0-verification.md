@@ -18,7 +18,7 @@
 | `dotnet test --solution WinTask.slnx -c Release --no-build` | **188/188 通过**（Domain 15、Engine 76、Windows 集成 38、UI Headless 59）；0 失败、0 跳过 | 通过 |
 | `dotnet list WinTask.slnx package --vulnerable --include-transitive --no-restore` | 全部项目未发现已知漏洞 | 通过 |
 | `dotnet run --project tests/WinTask.GoldenShots -c Release -- --check-english` | `English UI scan passed`（扫描范围扩展到历史/提醒/规则设置分类，补齐新增 70+ 条英文翻译） | 通过 |
-| `dotnet publish src/WinTask.Desktop -c Release -r win-x64 -p:PublishAot=true -p:Version=0.3.0-dev -o artifacts/publish/win-x64` | 成功；`WinTask.exe` **24,134,144 字节** | 通过 |
+| `dotnet publish src/WinTask.Desktop -c Release -r win-x64 -p:PublishAot=true -p:Version=0.3.0-dev -o artifacts/publish/win-x64` | 成功；`WinTask.exe` **24,133,632 字节** | 通过 |
 | `WinTask.exe --version` | `WinTask 0.3.0-dev` | 通过 |
 | `dotnet run --project tests/WinTask.GoldenShots -c Release --no-build -- --check` | 42/42 黄金截图逐像素一致（AwAUI 0.3.8 + 本轮视觉基线已更新） | 通过 |
 | AOT `WinTask.exe --cli processes --json --limit 1` / `performance --json` | 输出 `schemaVersion=1` JSON 与真实数据 | 通过 |
@@ -83,8 +83,8 @@
 - **进程行更多按钮**：应用名单元格悬停/选中时绘制 24×24 圆角图标按钮（`palette.CardBg` + 细边框 + 3 个 3.5 px 圆点），与项目图标按钮风格一致；点击命中区调整为 `width-32..width-4`。
 - **详情 Sheet 异步刷新**：`DetailSheetPanel` 实现 `PropsEqual`/`AdoptProps`，签名者/SHA-256/UAC 虚拟化/等待链在后台加载完成后无需关闭重开即可刷新；Headless 测试覆盖等待链节点、转储与虚拟化确认流程。
 - **进程页诊断横幅与提醒中心**：`DiagnosisUi.BuildStrip(..., banner: true)` 为全宽横幅，严重度色条/徽章、标题/置信度/摘要、证据胶囊与说明行、横向平铺操作按钮行与关闭按钮；头部提供“显示横幅”开关与“历史警告”跳转。诊断提醒与警告/错误 Toast 记入持久化有界历史（50 条，`AppSettings.Diagnosis.History`），`设置 → 提醒` 可查看/跳转/清空并分别关闭横幅或警告 Toast；Headless 测试覆盖开关、横幅隐藏、历史保留、跳转目标、Toast 开关与静默记录；Engine 测试覆盖历史往返与归一化上限。
-- **历史页统一网格**：KPI 5 卡等高；趋势图卡与事件时间线卡同高且同底；Top 进程卡与诊断侧栏卡同宽（右列 340 px）、同底；Headless 断言左右列边缘、卡片宽度与行底对齐误差 ≤1.5 px，卡片内部滚动。Top 进程卡恢复自适应高度以显示更多行；诊断侧栏改为持久化“历史警告”列表（无数据时给出说明）；事件时间线点击回放后 Headless 断言图表回放标记、当前事件高亮、Top 进程切换为回放时刻数据，回放卡 `flex:none` 不再被压缩错位；暗色历史滚动容器纳入统一细滚动条规则。
-- **进程页诊断横幅分级**：≤3 条显示精简全宽横幅（移除证据/说明块，仅保留徽章/标题/置信度/摘要/横向操作按钮/关闭）；>3 条切换为最多 10 个横向紧凑块（标题+摘要截断）与 `⋯` 更多块，点击紧凑块或更多块打开提醒中心查看全部报警（Headless 用 12 条诊断验证 10 块 + 1 更多、历史 12 条与提醒中心打开）。
+- **历史页统一网格**：KPI 5 卡等高；趋势图卡与事件时间线卡同高且同底；Top 进程卡与历史警告卡统一 460 px 高、同宽（右列 340 px）、同底且内部滚动；Headless 断言左右列边缘、卡片宽度与行底对齐误差 ≤1.5 px、卡片高度 >420 px。Top 进程卡显示更多行；诊断侧栏改为持久化“历史警告”列表（无数据时给出说明），每行悬停 `title` 提供完整报警内容；事件时间线点击回放后 Headless 断言图表回放标记、当前事件高亮、Top 进程切换为回放时刻数据，回放卡 `flex:none` 不再被压缩错位；暗色历史滚动容器纳入统一细滚动条规则。
+- **进程页诊断横幅分级与关闭同步**：≤3 条显示单行精简全宽横幅（严重度徽章/标题/单行摘要/关键跳转按钮/关闭）；>3 条切换为最多 10 个单行标题紧凑块与 `⋯` 更多块，点击紧凑块或更多块打开提醒中心查看全部报警（Headless 用 12 条诊断验证 10 块 + 1 更多、历史 12 条与提醒中心打开）。关闭诊断横幅会关闭 `ShowBanners` 并同步 `设置 → 提醒`；关闭警告/错误 Toast 会关闭 `ShowToastWarnings`，重新开启即恢复横幅显示（Headless 验证关闭、静默记录与重新开启）。
 
 ### 3.4 短时 soak
 
@@ -99,3 +99,4 @@
 5. **EV 代码签名与 0.3.0 正式发布**：按项目规则需用户确认后执行；当前产物为未签名 `0.3.0-dev`。README/发布说明/版本徽章未在本次改动中更新为 0.3.0，待发布确认。
 6. **历史 writer 内存 ≤10 MB**：探针通过进程私有字节与 GC 增量近似观察，未做独立 writer 线程/进程级精确计量；热层固定预算约 600×40 样本（<2 MB）。
 7. **`.wtrace` 导入查看**：UI 导入生成只读副本并显示路径与计数；跨机查看可用 `--cli history --db <解压或只读副本路径>` 查询，未提供专用导入查看器页面。
+8. **AwAUI 0.3.9 升级阻塞**：2026-12-23 检查 NuGet `AwAUI` 及子包索引最新版本为 **0.3.8**；GitHub 已有 `v0.3.9` tag/Release，但 `awaui.0.3.9.nupkg` 在 NuGet 返回 404，尚未发布包。项目保持已锁定且通过全部门禁的 **0.3.8**（ADR-0026），待 0.3.9 包发布后再执行升级适配。

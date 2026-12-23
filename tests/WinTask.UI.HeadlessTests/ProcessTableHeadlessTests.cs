@@ -2913,7 +2913,8 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That((double)chartRect.Right).IsCloseTo(topRect.Right, 1.5).Because("left card edges align across rows");
         await Assert.That((double)timelineRect.Left).IsCloseTo(diagRect.Left, 1.5);
         await Assert.That((double)chartRect.Bottom).IsCloseTo(timelineRect.Bottom, 1.5).Because("chart and timeline card bottoms align");
-        await Assert.That((double)topRect.Bottom).IsCloseTo(diagRect.Bottom, 1.5).Because("top-process and diagnosis card bottoms align");
+        await Assert.That((double)topRect.Bottom).IsCloseTo(diagRect.Bottom, 1.5).Because("top-process and warning card bottoms align");
+        await Assert.That((double)topRect.Height).IsGreaterThan(420d).Because("bottom cards are taller to hold more rows and warnings");
 
         model.SetHistoryMetric(HistoryMetricKind.Memory);
         host.RunFrames(10);
@@ -3111,7 +3112,9 @@ public sealed class ProcessTableHeadlessTests
         host.RunFrames(20);
         await Assert.That(model.Ui.Peek().SettingsOpen).IsTrue();
         await Assert.That(model.Ui.Peek().SettingsCategory).IsEqualTo("alerts");
-        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-warn-history-row")).Count).IsEqualTo(12);
+        List<Element> warningRows = host.FindAll(e => HasClassToken(e, "wt-warn-history-row"));
+        await Assert.That(warningRows.Count).IsEqualTo(12);
+        await Assert.That(warningRows[0].GetAttribute("title")).Contains("疑似资源泄漏").WithComparison(StringComparison.Ordinal).Because("hover tooltip exposes the full warning content");
     }
 
     [Test]
@@ -3168,23 +3171,45 @@ public sealed class ProcessTableHeadlessTests
         model.SetPage(AppPage.Processes);
         host.RunFrames(20);
         await Assert.That(host.FindAll(e => HasClassToken(e, "wt-diag-banner")).Count).IsEqualTo(2);
+        Element bannerClose = host.FindAll(e => HasClassToken(e, "wt-icon-btn") && (e.GetAttribute("aria-label") ?? string.Empty).Contains("关闭全部诊断提醒", StringComparison.Ordinal)).First();
+        Rect closeRect = bannerClose.GetBoundingClientRect();
+        double cx = closeRect.Left + closeRect.Width / 2;
+        double cy = closeRect.Top + closeRect.Height / 2;
+        SendPointer(host, RawPointerEventType.Down, cx, cy, PointerButtons.Left, PointerButtons.Left);
+        host.RunFrames(2);
+        SendPointer(host, RawPointerEventType.Up, cx, cy, PointerButtons.Left, PointerButtons.None);
+        host.RunFrames(20);
+        await Assert.That(model.Settings.Diagnosis.ShowBanners).IsFalse().Because("closing a banner disables diagnosis banners globally and stays in sync with Settings");
+        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-diag-banner")).Count).IsEqualTo(0);
+        model.SetDiagnosisBannersEnabled(true);
+        host.RunFrames(10);
 
         int beforeToast = model.WarningHistory.Value.Count;
         model.ShowToast("测试警告提示", NoticeKind.Warning);
         host.RunFrames(10);
         await Assert.That(model.WarningHistory.Value.Count).IsEqualTo(beforeToast + 1);
         await Assert.That(model.WarningHistory.Value[0].Source).IsEqualTo("toast");
+        Element toast = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-toast"))).HasSingleItem();
+        Element toastClose = toast.Children.First(child => HasClassToken(child, "wt-icon-btn"));
+        Rect toastCloseRect = toastClose.GetBoundingClientRect();
+        double tx2 = toastCloseRect.Left + toastCloseRect.Width / 2;
+        double ty2 = toastCloseRect.Top + toastCloseRect.Height / 2;
+        SendPointer(host, RawPointerEventType.Down, tx2, ty2, PointerButtons.Left, PointerButtons.Left);
+        host.RunFrames(2);
+        SendPointer(host, RawPointerEventType.Up, tx2, ty2, PointerButtons.Left, PointerButtons.None);
+        host.RunFrames(20);
+        await Assert.That(model.Ui.Peek().Toast).IsNull();
+        await Assert.That(model.Settings.Diagnosis.ShowToastWarnings).IsFalse().Because("closing a warning/error toast turns off the matching Settings switch");
 
-        if (model.Ui.Peek().Toast is { } currentToast)
-        {
-            model.DismissToast(currentToast.Id);
-        }
-
-        model.UpdateSettings(s => s.Diagnosis.ShowToastWarnings = false);
         model.ShowToast("静默记录警告", NoticeKind.Warning);
         host.RunFrames(10);
         await Assert.That(model.WarningHistory.Value.Count).IsEqualTo(beforeToast + 2).Because("hidden warning toasts still enter history");
         await Assert.That(model.Ui.Peek().Toast).IsNull().Because("warning/error toast display can be switched off");
+
+        model.UpdateSettings(s => s.Diagnosis.ShowToastWarnings = true);
+        model.ShowToast("恢复显示警告", NoticeKind.Warning);
+        host.RunFrames(10);
+        await Assert.That(model.Ui.Peek().Toast).IsNotNull().Because("turning the Settings switch back on restores warning/error toast banners");
     }
 
     [Test]

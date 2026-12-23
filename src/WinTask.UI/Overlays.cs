@@ -1791,7 +1791,7 @@ public static partial class Overlays
         };
     }
 
-    public static Node? BuildToast(Notice? toast)
+    public static Node? BuildToast(Notice? toast, AppModel? model = null)
     {
         if (toast is null)
         {
@@ -1822,6 +1822,18 @@ public static partial class Overlays
             children.Add(UiKit.Button(action.Label, () => _ = action.Run(), "small wt-toast-action", icon: WtIcons.Folder));
         }
 
+        children.Add(UiKit.IconButton(
+            WtIcons.X,
+            () =>
+            {
+                if (model is not null)
+                {
+                    model.CloseToast(toast);
+                }
+            },
+            "关闭提示",
+            tooltip: toast.Kind is NoticeKind.Warning or NoticeKind.Error ? "关闭并停用警告/错误提示横幅" : "关闭提示",
+            size: 14));
         return new Div
         {
             Class = "wt-toast-region",
