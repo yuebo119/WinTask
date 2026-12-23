@@ -65,6 +65,7 @@ public sealed class ProcessTable : Component
     private bool _columnDragActive;
     private bool _suppressHeaderClick;
     private Element? _dragCaptureTarget;
+    private Element? _resizeCaptureTarget;
 
     public ProcessTable()
     {
@@ -121,6 +122,12 @@ public sealed class ProcessTable : Component
     /// <summary>Live preview order while dragging a header (not persisted until drop).</summary>
     internal IReadOnlyList<ProcessColumnKey> ActiveColumns =>
         _dragPreviewColumns is { Count: > 0 } preview ? preview : Columns;
+
+    /// <summary>Column currently lifted during header drag, if any.</summary>
+    internal ProcessColumnKey? DragColumnKey => _columnDragActive ? _dragColumnKey : null;
+
+    /// <summary>Horizontal offset of the dragged column body relative to its preview slot.</summary>
+    internal double DragColumnOffsetX { get; private set; }
 
     internal ProcessTableColumnsLayout GetActiveLayout(double viewportWidth)
     {
@@ -265,6 +272,45 @@ public sealed class ProcessTable : Component
             Ref = _rootRef,
             Role = Role.Grid,
             AriaLabel = "进程表",
+            OnPointerMove = e =>
+            {
+                if (_resizeKey is { } resizeKey)
+                {
+                    OnResizePointerMove(resizeKey, e);
+                    return;
+                }
+
+                if (_dragColumnKey is { } dragKey)
+                {
+                    UpdateColumnDrag(dragKey, e);
+                }
+            },
+            OnPointerUp = e =>
+            {
+                if (_resizeKey is { } resizeKey)
+                {
+                    OnResizePointerUp(resizeKey, e);
+                    return;
+                }
+
+                if (_dragColumnKey is { } dragKey)
+                {
+                    EndColumnDrag(dragKey, e, cancel: false);
+                }
+            },
+            OnPointerCancel = e =>
+            {
+                if (_resizeKey is { } resizeKey)
+                {
+                    OnResizePointerCancel(resizeKey);
+                    return;
+                }
+
+                if (_dragColumnKey is { } dragKey)
+                {
+                    EndColumnDrag(dragKey, e, cancel: true);
+                }
+            },
             Children =
             [
                 new Div
@@ -1034,10 +1080,9 @@ public sealed class ProcessTable : Component
             return;
         }
 
-        if (_dragPointerId != 0 && !ReferenceEquals(_dragCaptureTarget, source))
+        if (_dragPointerId != 0 && _dragCaptureTarget is { } capture)
         {
-            _dragCaptureTarget = source;
-            source.SetPointerCapture(_dragPointerId);
+            capture.SetPointerCapture(_dragPointerId);
         }
 
         if (!_columnDragActive)
@@ -1064,7 +1109,7 @@ public sealed class ProcessTable : Component
         _dragTargetIndex = -1;
         _columnDragActive = false;
         _suppressHeaderClick = false;
-        _dragCaptureTarget = e.CurrentTarget ?? e.Target;
+        _dragCaptureTarget = _rootRef.Current ?? e.CurrentTarget ?? e.Target;
         _dragCaptureTarget?.SetPointerCapture(e.PointerId);
     }
 
@@ -1161,8 +1206,38 @@ public sealed class ProcessTable : Component
         {
             _activeLayout = null;
             ApplyHeaderPreviewOffsets(key, baseLayout);
-            InvalidateSurface();
         }
+
+        UpdateDragColumnOffset(key, baseLayout, delta);
+        InvalidateSurface();
+    }
+
+    private void UpdateDragColumnOffset(ProcessColumnKey key, ProcessTableColumnsLayout baseLayout, double delta)
+    {
+        double originalX = 0d;
+        for (int i = 0; i < baseLayout.Columns.Length; i++)
+        {
+            if (baseLayout.Columns[i] == key)
+            {
+                break;
+            }
+
+            originalX += i < baseLayout.Widths.Length ? baseLayout.Widths[i] : 0d;
+        }
+
+        ProcessTableColumnsLayout previewLayout = GetActiveLayout(CurrentViewportWidth());
+        double previewX = 0d;
+        for (int i = 0; i < previewLayout.Columns.Length; i++)
+        {
+            if (previewLayout.Columns[i] == key)
+            {
+                break;
+            }
+
+            previewX += i < previewLayout.Widths.Length ? previewLayout.Widths[i] : 0d;
+        }
+
+        DragColumnOffsetX = originalX + delta - previewX;
     }
 
     private void ApplyHeaderPreviewOffsets(ProcessColumnKey draggedKey, ProcessTableColumnsLayout baseLayout, bool animate = true)
@@ -1219,7 +1294,8 @@ public sealed class ProcessTable : Component
                 : 0d;
             if (HeaderCell(column) is { } cell)
             {
-                cell.SetStyleOverride("transition", animate ? null : "none");
+                bool allowAnimate = animate && Model?.Settings.Appearance.ReduceMotion != true;
+                cell.SetStyleOverride("transition", allowAnimate ? null : "none");
                 cell.SetStyleOverride(
                     "transform",
                     Math.Abs(offset) < 0.5
@@ -1333,6 +1409,7 @@ public sealed class ProcessTable : Component
         _dragCaptureTarget = null;
         _columnDragActive = false;
         _dragTargetIndex = -1;
+        ApplyLayoutOverride(CurrentViewportWidth());
         if (oldLefts is not null && Model?.Settings.Appearance.ReduceMotion != true)
         {
             Root?.RequestAfterLayout(() => PlayHeaderSettle(oldLefts));
@@ -1361,6 +1438,7 @@ public sealed class ProcessTable : Component
         }
 
         _insertRef.Current?.SetStyleOverride("display", "none");
+        DragColumnOffsetX = 0d;
         if (_dragPreviewColumns is not null)
         {
             _dragPreviewColumns = null;
@@ -1368,8 +1446,9 @@ public sealed class ProcessTable : Component
             _headerLayout = null;
             _rootRef.Current?.SetStyleOverride("--wt-cols", null);
             _rootRef.Current?.SetStyleOverride("--wt-minw", null);
-            InvalidateSurface();
         }
+
+        InvalidateSurface();
     }
 
     private void OnHeaderKeyDown(ProcessColumnKey key, KeyEvent e)
@@ -1430,7 +1509,8 @@ public sealed class ProcessTable : Component
         _resizePreviewKey = key;
         _resizePreviewWidth = currentWidth;
         _resizeMoved = false;
-        e.Target?.SetPointerCapture(e.PointerId);
+        _resizeCaptureTarget = _rootRef.Current ?? e.Target;
+        _resizeCaptureTarget?.SetPointerCapture(e.PointerId);
         UpdateResizeGuide(key, currentWidth);
     }
 
@@ -1465,12 +1545,18 @@ public sealed class ProcessTable : Component
             return;
         }
 
-        e.Target?.ReleasePointerCapture(e.PointerId);
+        _resizeCaptureTarget?.ReleasePointerCapture(e.PointerId);
+        _resizeCaptureTarget = null;
         double viewportWidth = CurrentViewportWidth();
         ProcessTableColumnsLayout layout = GetActiveLayout(viewportWidth);
         int index = IndexOfColumn(ActiveColumns, key);
         double effective = index >= 0 && index < layout.Widths.Length ? layout.Widths[index] : _resizePreviewWidth;
         bool moved = _resizeMoved;
+        if (moved)
+        {
+            _lastBoundaryKey = null;
+        }
+
         _resizeKey = null;
         _resizeRequestId = 0;
         _resizePreviewKey = null;
@@ -1511,6 +1597,9 @@ public sealed class ProcessTable : Component
             return;
         }
 
+        _resizeCaptureTarget?.ReleasePointerCapture(_resizeRequestId);
+        _resizeCaptureTarget = null;
+        _lastBoundaryKey = null;
         _resizeKey = null;
         _resizeRequestId = 0;
         _resizePreviewKey = null;

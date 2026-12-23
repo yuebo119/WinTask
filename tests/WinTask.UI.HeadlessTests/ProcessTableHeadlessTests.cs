@@ -3361,7 +3361,9 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(ShellStyles.Css).Contains("data-wt-reduce-motion=\"true\"").WithComparison(StringComparison.Ordinal);
         await Assert.That(ShellStyles.Css).Contains(".wt-classic-menu { position: absolute; top: 30px; left: 8px; width: 240px; max-height: calc(100vh - 48px); }").WithComparison(StringComparison.Ordinal);
         await Assert.That(ShellStyles.Css).Contains(".wt-settings-nav { width: 170px; flex: none; padding: 10px 8px; display: flex; flex-direction: column; gap: 2px; border-right: 1px solid var(--wt-line); background: var(--wt-card); overflow: auto; }").WithComparison(StringComparison.Ordinal);
-        await Assert.That(ShellStyles.Css).Contains(".wt-pt-head-clip { flex: none; height: 43px; overflow: hidden; display: flex; background: var(--wt-table-head); border-bottom: 1px solid var(--wt-border); }").WithComparison(StringComparison.Ordinal);
+        await Assert.That(ShellStyles.Css).Contains(".wt-pt-head-clip { position: relative; z-index: 5; flex: none; height: 43px; overflow: visible; display: flex; background: var(--wt-table-head); border-bottom: 1px solid var(--wt-border); }").WithComparison(StringComparison.Ordinal);
+        await Assert.That(ShellStyles.Css).Contains(".wt-app[data-wt-reduce-motion=\"true\"] {").WithComparison(StringComparison.Ordinal);
+        await Assert.That(ShellStyles.Css).Contains("--wt-motion-layout: 0ms;").WithComparison(StringComparison.Ordinal);
     }
 
     [Test]
@@ -3443,6 +3445,111 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(tipText).DoesNotContain("查看").WithComparison(StringComparison.Ordinal);
         await Assert.That(tipText).DoesNotContain("跳转").WithComparison(StringComparison.Ordinal);
         await Assert.That(visibleTip.GetStyleOverride("top")).IsNotNull();
+        Element warningCard = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-hist-diag-stack"))).HasSingleItem();
+        Rect tipRect = visibleTip.GetBoundingClientRect();
+        Rect warningRect = warningCard.GetBoundingClientRect();
+        await Assert.That(tipRect.Right).IsLessThanOrEqualTo(warningRect.Left).Because("warning bubble floats to the left of the warning list instead of covering rows");
+    }
+
+    [Test]
+    public async Task ProcessTable_column_resize_follows_drag_direction_without_collapsing_name()
+    {
+        AppRuntime runtime = CreateRuntime();
+        await runtime.Sampler.SampleOnceAsync();
+        await runtime.Sampler.SampleOnceAsync();
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames(20);
+        AppModel model = page.Model!;
+
+        Element nameHeader = host.FindAll(e => HasClass(e, "wt-pt-head-cell") && HasClass(e, "name")).First();
+        Element cpuHeader = host.FindAll(e => HasClass(e, "wt-pt-head-cell")).First(e => e.TextContent.StartsWith("CPU", StringComparison.Ordinal));
+        Element statusHeader = host.FindAll(e => HasClass(e, "wt-pt-head-cell")).First(e => e.TextContent.StartsWith("状态", StringComparison.Ordinal));
+        double nameBefore = nameHeader.GetBoundingClientRect().Width;
+        double cpuBefore = cpuHeader.GetBoundingClientRect().Width;
+        double statusBefore = statusHeader.GetBoundingClientRect().Width;
+        await Assert.That(nameBefore).IsGreaterThan(260d).Because("viewport has spare name width before resizing");
+
+        Element cpuResizer = cpuHeader.Children.First(e => HasClass(e, "wt-col-resizer"));
+        Rect cpuHandle = cpuResizer.GetBoundingClientRect();
+        double y = cpuHandle.Top + cpuHandle.Height / 2;
+        double x = cpuHandle.Left + cpuHandle.Width / 2;
+        SendPointer(host, RawPointerEventType.Down, x, y, PointerButtons.Left, PointerButtons.Left);
+        host.RunFrames(4);
+        SendPointer(host, RawPointerEventType.Move, x + 40, y, PointerButtons.None, PointerButtons.Left);
+        host.RunFrames(8);
+        double cpuDuring = host.FindAll(e => HasClass(e, "wt-pt-head-cell")).First(e => e.TextContent.StartsWith("CPU", StringComparison.Ordinal)).GetBoundingClientRect().Width;
+        double nameDuring = host.FindAll(e => HasClass(e, "wt-pt-head-cell") && HasClass(e, "name")).First().GetBoundingClientRect().Width;
+        await Assert.That(cpuDuring).IsCloseTo(cpuBefore + 40d, 5d).Because("dragging the right boundary right widens the column");
+        await Assert.That(nameDuring).IsCloseTo(nameBefore - 40d, 5d).Because("name absorbs growth first instead of collapsing to minimum");
+        SendPointer(host, RawPointerEventType.Up, x + 40, y, PointerButtons.Left, PointerButtons.None);
+        host.RunFrames(12);
+        double cpuAfterRight = host.FindAll(e => HasClass(e, "wt-pt-head-cell")).First(e => e.TextContent.StartsWith("CPU", StringComparison.Ordinal)).GetBoundingClientRect().Width;
+        await Assert.That(cpuAfterRight).IsCloseTo(cpuBefore + 40d, 5d);
+        await Assert.That(model.Ui.Peek().ColumnWidths[ProcessColumnKey.Cpu]).IsCloseTo(cpuAfterRight, 5d);
+
+        cpuHeader = host.FindAll(e => HasClass(e, "wt-pt-head-cell")).First(e => e.TextContent.StartsWith("CPU", StringComparison.Ordinal));
+        cpuResizer = cpuHeader.Children.First(e => HasClass(e, "wt-col-resizer"));
+        Rect leftHandle = cpuResizer.GetBoundingClientRect();
+        double lx = leftHandle.Left + leftHandle.Width / 2;
+        double ly = leftHandle.Top + leftHandle.Height / 2;
+        SendPointer(host, RawPointerEventType.Down, lx, ly, PointerButtons.Left, PointerButtons.Left);
+        host.RunFrames(4);
+        SendPointer(host, RawPointerEventType.Move, lx - 30, ly, PointerButtons.None, PointerButtons.Left);
+        host.RunFrames(8);
+        SendPointer(host, RawPointerEventType.Up, lx - 30, ly, PointerButtons.Left, PointerButtons.None);
+        host.RunFrames(12);
+        double cpuAfterLeft = host.FindAll(e => HasClass(e, "wt-pt-head-cell")).First(e => e.TextContent.StartsWith("CPU", StringComparison.Ordinal)).GetBoundingClientRect().Width;
+        double nameAfterLeft = host.FindAll(e => HasClass(e, "wt-pt-head-cell") && HasClass(e, "name")).First().GetBoundingClientRect().Width;
+        await Assert.That(cpuAfterLeft).IsCloseTo(cpuAfterRight - 30d, 6d).Because("dragging the boundary left narrows the column");
+        await Assert.That(nameAfterLeft).IsCloseTo(nameBefore - 10d, 7d).Because("freed space returns to the name column");
+
+        statusHeader = host.FindAll(e => HasClass(e, "wt-pt-head-cell")).First(e => e.TextContent.StartsWith("状态", StringComparison.Ordinal));
+        Element statusResizer = statusHeader.Children.First(e => HasClass(e, "wt-col-resizer"));
+        Rect statusHandle = statusResizer.GetBoundingClientRect();
+        double sx = statusHandle.Left + statusHandle.Width / 2;
+        double sy = statusHandle.Top + statusHandle.Height / 2;
+        SendPointer(host, RawPointerEventType.Down, sx, sy, PointerButtons.Left, PointerButtons.Left);
+        host.RunFrames(4);
+        SendPointer(host, RawPointerEventType.Move, sx - 16, sy, PointerButtons.None, PointerButtons.Left);
+        host.RunFrames(6);
+        SendPointer(host, RawPointerEventType.Up, sx - 16, sy, PointerButtons.Left, PointerButtons.None);
+        host.RunFrames(12);
+        double statusAfter = host.FindAll(e => HasClass(e, "wt-pt-head-cell")).First(e => e.TextContent.StartsWith("状态", StringComparison.Ordinal)).GetBoundingClientRect().Width;
+        await Assert.That(statusAfter).IsCloseTo(statusBefore - 16d, 6d).Because("every data column boundary resizes in the pointer direction");
+    }
+
+    [Test]
+    public async Task ProcessTable_header_drag_tracks_pointer_outside_header_and_commits_on_release()
+    {
+        AppRuntime runtime = CreateRuntime();
+        await runtime.Sampler.SampleOnceAsync();
+        await runtime.Sampler.SampleOnceAsync();
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames(20);
+        AppModel model = page.Model!;
+
+        Element cpuHeader = host.FindAll(e => HasClass(e, "wt-pt-head-cell")).First(e => e.TextContent.StartsWith("CPU", StringComparison.Ordinal));
+        Element memoryHeader = host.FindAll(e => HasClass(e, "wt-pt-head-cell")).First(e => e.TextContent.StartsWith("内存", StringComparison.Ordinal));
+        Rect cpuRect = cpuHeader.GetBoundingClientRect();
+        Rect memoryRect = memoryHeader.GetBoundingClientRect();
+        double startX = cpuRect.Left + cpuRect.Width / 2;
+        double startY = cpuRect.Top + cpuRect.Height / 2;
+        double endX = memoryRect.Right + 12;
+        double bodyY = memoryRect.Top + memoryRect.Height + 60;
+        SendPointer(host, RawPointerEventType.Down, startX, startY, PointerButtons.Left, PointerButtons.Left);
+        host.RunFrames(4);
+        SendPointer(host, RawPointerEventType.Move, startX + 8, startY, PointerButtons.None, PointerButtons.Left);
+        host.RunFrames(4);
+        SendPointer(host, RawPointerEventType.Move, endX, bodyY, PointerButtons.None, PointerButtons.Left);
+        host.RunFrames(12);
+        SendPointer(host, RawPointerEventType.Up, endX, bodyY, PointerButtons.Left, PointerButtons.None);
+        host.RunFrames(20);
+
+        await Assert.That(model.Ui.Peek().ColumnOrder.IndexOf(ProcessColumnKey.Cpu)).IsGreaterThan(model.Ui.Peek().ColumnOrder.IndexOf(ProcessColumnKey.Memory));
     }
 
     private sealed class FakeWaitChainProbe : IWaitChainProbe

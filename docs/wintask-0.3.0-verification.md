@@ -5,7 +5,7 @@
 | 日期 | 2026-12-23 |
 | 环境 | Windows 10 22H2 x64（19045）；.NET SDK 11.0.101；运行时 11.0.1；AwAUI 0.3.8（ADR-0026）；TUnit 1.95.9；Microsoft.Data.Sqlite 11.0.1（ADR-0025）；标准权限会话 |
 | 范围 | 0.3.0 全部功能项：历史黑匣子、历史页、Why Slow 诊断、WCT、签名/哈希、基础规则、泄漏提示、启动影响、转储/UAC 虚拟化、只读 CLI/导出、MCP；性能页侧栏拖拽（纯合成纵向跟手与刷新韧性）；进程表/管理页列宽与表头换位拖拽（纯合成跟手、跨快照刷新、落位动画与样式清理）、无横向滚动、Toast 长条提示与路径动作、诊断横幅/开关/历史警告中心、开关默认圆角、详情 Sheet 异步刷新；去卡片阴影与背景层次融合；服务图标 shell 回退/非字母兜底；进程行更多按钮重绘；历史页卡片网格对齐；AwAUI 0.3.8 升级适配 |
-| 结论 | **0.3.0 功能已全部落地并通过本地自动化验证**（194 项测试、格式/英文检查、漏洞审计、NativeAOT 发布、CLI 手动验证、历史/既有性能探针、15.4 s soak 冒烟；AwAUI 0.3.8 构建与测试无破坏性适配）。0.3.0 正式发布与 EV 签名未执行（需用户确认）；7 天真实时长 soak、VM 内管理/标准/受保护/跨用户 WCT 实机矩阵未执行，列为未验证项。 |
+| 结论 | **0.3.0 功能已全部落地并通过本地自动化验证**（196 项测试、格式/英文检查、漏洞审计、NativeAOT 发布、CLI 手动验证、历史/既有性能探针、15.4 s soak 冒烟；AwAUI 0.3.8 构建与测试无破坏性适配）。0.3.0 正式发布与 EV 签名未执行（需用户确认）；7 天真实时长 soak、VM 内管理/标准/受保护/跨用户 WCT 实机矩阵未执行，列为未验证项。 |
 
 ---
 
@@ -15,10 +15,10 @@
 |---|---|---|
 | `dotnet build WinTask.slnx -c Release` | 成功；0 警告 / 0 错误 | 通过 |
 | `dotnet format WinTask.slnx --verify-no-changes` | 通过（无输出） | 通过 |
-| `dotnet test --solution WinTask.slnx -c Release --no-build` | **194/194 通过**（Domain 15、Engine 77、Windows 集成 39、UI Headless 63）；0 失败、0 跳过 | 通过 |
+| `dotnet test --solution WinTask.slnx -c Release --no-build` | **196/196 通过**（Domain 15、Engine 77、Windows 集成 39、UI Headless 65）；0 失败、0 跳过 | 通过 |
 | `dotnet list WinTask.slnx package --vulnerable --include-transitive --no-restore` | 全部项目未发现已知漏洞 | 通过 |
 | `dotnet run --project tests/WinTask.GoldenShots -c Release -- --check-english` | `English UI scan passed`（扫描范围扩展到历史/提醒/规则设置分类，补齐新增 70+ 条英文翻译） | 通过 |
-| `dotnet publish src/WinTask.Desktop -c Release -r win-x64 -p:PublishAot=true -p:Version=0.3.0-dev -o artifacts/publish/win-x64` | 成功；`WinTask.exe` **24,206,336 字节** | 通过 |
+| `dotnet publish src/WinTask.Desktop -c Release -r win-x64 -p:PublishAot=true -p:Version=0.3.0-dev -o artifacts/publish/win-x64` | 成功；`WinTask.exe` **24,212,992 字节** | 通过 |
 | `WinTask.exe --version` | `WinTask 0.3.0-dev` | 通过 |
 | `dotnet run --project tests/WinTask.GoldenShots -c Release --no-build -- --check` | 42/42 黄金截图逐像素一致（AwAUI 0.3.8 + 本轮视觉基线已更新） | 通过 |
 | AOT `WinTask.exe --cli processes --json --limit 1` / `performance --json` | 输出 `schemaVersion=1` JSON 与真实数据 | 通过 |
@@ -71,7 +71,7 @@
 
 1000 行（本轮干净复测，32 逻辑处理器环境）：排序平均 0.90 ms / P95 1.31 ms；表格跳转 P95 13.00 ms / 最大 15.87 ms；平滑 P95 1.74 ms / 最大 2.55 ms；初始实现 24 行、最大 25 行；滚动相位样式元素 48.1（移除无横向滚动时的多余样式覆写后较此前 54.03 降低）。连续复测存在机器负载抖动（异常值跳转 P95 达 18.80–29.52 ms、排序 P95 10.14 ms），正常负载下与 0.2.0 基线一致（G-01 未回退）。
 
-### 3.3 UI 交互本轮验证（Headless，63 项；另含 Windows 集成图标回退、托盘自绘菜单/监控组件与 Engine 设置存储测试）
+### 3.3 UI 交互本轮验证（Headless，65 项；另含 Windows 集成图标回退、托盘自绘菜单/监控组件与 Engine 设置存储测试）
 
 - **列宽拖拽与无横向滚动**：进程表 960×800 断言 `ScrollController.MaxOffset.X == 0`；拖拽 CPU 列宽 +46 px 实时跟手（列宽变化与指针位移误差 ≤4 px），松手才写入 `ColumnWidths`，拖拽名称列同理；启动页发布者列 +40 px 实时跟手且 `Settings.Tables.Startup` 松手后才提交、行单元格与表头同宽；服务/连接页复用 `ManagementColumnResize` 与 `TableColumnLayout`（格线 0.5 px 舍入余量吸收子像素溢出，MaxOffset.X 为 0）。
 - **性能页资源卡拖拽**：源卡使用 `Element.SetVisualOverride(VisualProps.Identity { TranslateY })` 纯合成跟手，仅纵向位移、不做横向移动；模拟 1 秒快照刷新期间透传拖拽状态、重捕获指针并重建刷卡样式，卡片继续跟手；松手后断言 `HasVisualOverride == false`、无 `transform`/`background`/`box-shadow` 内联覆盖、无 `dragging` 类，卡片位置不重叠且顺序持久化。
@@ -102,6 +102,15 @@
 - **设置页导航配色统一**：`.wt-settings-nav` 背景由 `--wt-muted` 改为 `--wt-card` 并增加 1 px `--wt-line` 右侧分隔；激活项使用 `--wt-primary-soft` 与加粗文字，浅/深色下与内容区保持同色系、低反差区分。
 - **进程列表表头**：表头高度 36→42 px（含底部 1 px 边框共 43 px），字号 12→13 px、字重 550/600，`--wt-table-head` 浅灰 `#f3f3f4`/深色 `#1c212a` 与 `--wt-table-head-hover` 悬停态，底部边框 `1px solid var(--wt-border)` 分隔内容；拖拽插入标记高度与表头提示位置同步更新，无横向滚动与拖拽测试保持通过。
 - **门禁**：Release 构建 0 警告 0 错误；`dotnet format --verify-no-changes` 通过；194/194 测试通过；`GoldenShots --check-english` 通过；42/42 黄金截图重建并逐像素一致。
+
+### 3.7 交互与动效统一（2026-12-23）
+
+- **历史警告气泡提醒**：历史页右侧警告的悬浮提示改为位于警告卡片左侧的纯文字气泡（`right: calc(100% + 10px)`、296 px 宽、右侧小三角指向行、圆角/边框/浅阴影），仅显示标题与完整摘要文本，无按钮/跳转信息，不遮挡右侧警告列表；卡片改为 `overflow: visible` 允许气泡浮在 Top 进程区域上方，位置按行中心自动夹取。Headless 断言气泡在卡片左侧显示且文本完整。
+- **进程列表列拖动**：表头拖动改为在表根元素捕获指针并提供表根 `OnPointerMove/Up/Cancel` 兜底，鼠标移出表头区域仍持续跟踪；拖动期间除表头跟手外，`ProcessTablePainter` 将被拖动列的全部可见单元格以 `DragColumnOffsetX` 跟随指针绘制在最上层（含不透明行背景与左右边框），其他列实时让位到落位槽，松手提交 `MoveColumnTo`；取消 `Esc` 后强制重算当前视口布局恢复列宽位置。新增当前快照刷新与越界拖动/取消测试。
+- **列宽拖动重写**：`ProcessTableLayout.Compute` 新增 `ApplyDrag` 算法：从当前有效列宽基线出发，向右拖动即增加、向左即减少，拖动列严格跟随指针增量；非 Name 列变宽优先吸收 Name 列弹性宽度，Name 达最小后按比例收缩其余数据列；Name 列边界拖动对称收缩/扩展其余列；所有可见列（含 Name/状态/CPU/内存/磁盘/网络/GPU/电源等）均可拖动；拖动后重置双击自适应计时，避免连续拖动被误判为双击自适应。Headless 新增方向/Name 不塌缩/多列与根指针越界测试。
+- **应用/后台分组行**：`ProcessTablePalette` 新增 `SectionBg = CardBg`，分组标题行不再填充深色 `Muted` 横行；改为无填充（与行背景一致）+ 顶部内缩 1 px `BorderSubtle` 分隔线 + `Fg2` 标签，保留应用组行的极浅 `GroupBg` 层级，视觉接近 Windows 任务管理器的轻量分组标题。
+- **统一动效与减少动效**：新增全局动效 token `--wt-motion-fast: 120ms`、`--wt-motion-base: 160ms`、`--wt-motion-layout: 180ms`、`--wt-ease-standard: cubic-bezier(0.2,0,0,1)`、`--wt-ease-out: cubic-bezier(0.22,1,0.36,1)`；表头/资源卡重排统一 180 ms ease-out，开关/滚动条/卡片与通用交互控件统一 120–160 ms；菜单、Toast、页面切换、图表刷新、行悬停绘制保持即时。`data-wt-reduce-motion="true"` 与 `prefers-reduced-motion` 将三段时长归零并保留全局 `transition/animation: none`，代码侧表头/资源拖动让位与落位 FLIP 在减少动效下直接跳过，拖动仍跟手且位置即时生效。
+- **门禁**：Release 构建 0 警告 0 错误；`dotnet format --verify-no-changes` 通过；196/196 测试通过；`GoldenShots --check-english` 通过；42/42 黄金截图重建并逐像素一致。
 
 ### 3.4 短时 soak
 
