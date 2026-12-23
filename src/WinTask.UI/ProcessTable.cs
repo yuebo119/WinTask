@@ -937,9 +937,11 @@ public sealed class ProcessTable : Component
         }
 
         float localX = LocalX(e.Position);
-        float nameWidth = (float)CurrentNameWidth();
+        (double nameLeft, double nameWidthValue) = CurrentNameBounds();
+        float nameWidth = (float)nameWidthValue;
+        float nameLocalX = localX - (float)nameLeft;
         float indent = 10f + (viewRow.Depth <= 0 ? 0f : 24f + (Math.Min(viewRow.Depth, 6) - 1) * 14f);
-        if (viewRow.ChildCount > 0 && localX >= indent && localX <= indent + 18f)
+        if (viewRow.ChildCount > 0 && nameLocalX >= indent && nameLocalX <= indent + 18f)
         {
             e.PreventDefault();
             if (viewRow.IsGroup)
@@ -954,7 +956,7 @@ public sealed class ProcessTable : Component
             return;
         }
 
-        if (!viewRow.IsGroup && localX >= nameWidth - 32f && localX <= nameWidth - 4f)
+        if (!viewRow.IsGroup && nameLocalX >= nameWidth - 32f && nameLocalX <= nameWidth - 4f)
         {
             e.PreventDefault();
             OpenContextFor(viewRow, e.Position.X, e.Position.Y);
@@ -1051,7 +1053,23 @@ public sealed class ProcessTable : Component
         return (float)(position.X - scroll.GetBoundingClientRect().Left);
     }
 
-    private double CurrentNameWidth() => GetActiveLayout(CurrentViewportWidth()).NameWidth;
+    private (double Left, double Width) CurrentNameBounds()
+    {
+        ProcessTableColumnsLayout layout = GetActiveLayout(CurrentViewportWidth());
+        double left = 0d;
+        for (int i = 0; i < layout.Columns.Length; i++)
+        {
+            if (layout.Columns[i] == ProcessColumnKey.Name)
+            {
+                double width = i < layout.Widths.Length ? layout.Widths[i] : layout.NameWidth;
+                return (left, width);
+            }
+
+            left += i < layout.Widths.Length ? layout.Widths[i] : 0d;
+        }
+
+        return (0d, layout.NameWidth);
+    }
 
     private void OpenContextFor(ProcessViewRow viewRow, double x, double y)
     {
@@ -1135,12 +1153,6 @@ public sealed class ProcessTable : Component
                 return;
             }
 
-            if (key == ProcessColumnKey.Name)
-            {
-                CancelColumnDrag();
-                return;
-            }
-
             _columnDragActive = true;
             _dragPreviewColumns = new List<ProcessColumnKey>(Columns);
             if (HeaderCell(key) is { } headerCell)
@@ -1163,9 +1175,9 @@ public sealed class ProcessTable : Component
         double viewportWidth = CurrentViewportWidth();
         ProcessTableColumnsLayout baseLayout = GetHeaderLayout(viewportWidth);
         double localX = e.Position.X - rootLeft;
-        double cursor = baseLayout.NameWidth;
+        double cursor = 0d;
         int gap = Columns.Count;
-        for (int i = 1; i < Columns.Count; i++)
+        for (int i = 0; i < Columns.Count; i++)
         {
             double width = i < baseLayout.Widths.Length ? baseLayout.Widths[i] : 0d;
             if (localX < cursor + width * 0.5)
@@ -1193,7 +1205,7 @@ public sealed class ProcessTable : Component
         }
 
         int target = current < gap ? gap - 1 : gap;
-        target = Math.Clamp(target, 1, Columns.Count - 1);
+        target = Math.Clamp(target, 0, Columns.Count - 1);
         _dragTargetIndex = target;
 
         if (_dragPreviewColumns is null || _dragPreviewColumns.Count != Columns.Count)
@@ -1260,18 +1272,13 @@ public sealed class ProcessTable : Component
             widthByKey[Columns[i]] = baseLayout.Widths[i];
         }
 
-        double originalCursor = baseLayout.NameWidth;
-        double previewCursor = baseLayout.NameWidth;
+        double originalCursor = 0d;
+        double previewCursor = 0d;
         var original = new Dictionary<ProcessColumnKey, double>(Columns.Count);
         var preview = new Dictionary<ProcessColumnKey, double>(_dragPreviewColumns.Count);
         for (int i = 0; i < Columns.Count; i++)
         {
             ProcessColumnKey column = Columns[i];
-            if (column == ProcessColumnKey.Name)
-            {
-                continue;
-            }
-
             original[column] = originalCursor;
             originalCursor += widthByKey.TryGetValue(column, out double w) ? w : 0d;
         }
@@ -1279,11 +1286,6 @@ public sealed class ProcessTable : Component
         for (int i = 0; i < _dragPreviewColumns.Count; i++)
         {
             ProcessColumnKey column = _dragPreviewColumns[i];
-            if (column == ProcessColumnKey.Name)
-            {
-                continue;
-            }
-
             preview[column] = previewCursor;
             previewCursor += widthByKey.TryGetValue(column, out double w) ? w : 0d;
         }
@@ -1291,7 +1293,7 @@ public sealed class ProcessTable : Component
         for (int i = 0; i < Columns.Count; i++)
         {
             ProcessColumnKey column = Columns[i];
-            if (column == ProcessColumnKey.Name || column == draggedKey)
+            if (column == draggedKey)
             {
                 continue;
             }
@@ -1391,15 +1393,19 @@ public sealed class ProcessTable : Component
         _dragLastDelta = 0;
         _columnDragActive = false;
         _dragTargetIndex = -1;
-        if (wasActive)
+        if (!cancel && !wasActive)
+        {
+            // Click on the column header (no horizontal drag): sort explicitly so click sorting
+            // does not depend on pointer-capture click synthesis.
+            _suppressHeaderClick = true;
+            Root?.RequestAfterLayout(() => _suppressHeaderClick = false);
+            Model?.ToggleSort(key);
+        }
+        else if (wasActive)
         {
             _suppressHeaderClick = true;
             Root?.RequestAfterLayout(() => _suppressHeaderClick = false);
-        }
-
-        if (!cancel && wasActive)
-        {
-            if (target >= 0)
+            if (!cancel && target >= 0)
             {
                 Model?.MoveColumnTo(key, target);
             }

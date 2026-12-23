@@ -64,13 +64,18 @@ public sealed class SingleInstanceGuard : IDisposable
         if (NativeMethods.IsIconic(window) != 0)
         {
             NativeMethods.ShowWindow(window, 9);
+            NativeMethods.SetForegroundWindow(window);
+        }
+        else if (NativeMethods.GetForegroundWindow() == window)
+        {
+            NativeMethods.ShowWindow(window, 6);
         }
         else
         {
             NativeMethods.ShowWindow(window, 5);
+            NativeMethods.SetForegroundWindow(window);
         }
 
-        NativeMethods.SetForegroundWindow(window);
         return true;
     }
 

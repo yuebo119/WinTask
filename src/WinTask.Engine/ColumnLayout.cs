@@ -177,17 +177,17 @@ public static class ProcessColumnLayout
         return Math.Clamp(width, MinWidth(key), MaxWidth(key));
     }
 
-    /// <summary>Ensures every column appears once, Name stays first and missing columns are appended in default order.</summary>
+    /// <summary>Ensures every column appears once in the supplied order and missing columns are appended in default order.</summary>
     public static List<ProcessColumnKey> NormalizeOrder(IReadOnlyList<ProcessColumnKey>? order)
     {
-        var result = new List<ProcessColumnKey>(ProcessRow.AllColumns.Count) { ProcessColumnKey.Name };
-        var seen = new HashSet<ProcessColumnKey> { ProcessColumnKey.Name };
+        var result = new List<ProcessColumnKey>(ProcessRow.AllColumns.Count);
+        var seen = new HashSet<ProcessColumnKey>();
         if (order is not null)
         {
             for (int i = 0; i < order.Count; i++)
             {
                 ProcessColumnKey key = order[i];
-                if (seen.Add(key))
+                if (key >= ProcessColumnKey.Name && key <= ProcessColumnKey.Signature && seen.Add(key))
                 {
                     result.Add(key);
                 }
@@ -206,11 +206,11 @@ public static class ProcessColumnLayout
         return result;
     }
 
-    /// <summary>Moves a non-Name column one position left (-1) or right (+1). Name is locked first.</summary>
+    /// <summary>Moves any column (including Name) one position left (-1) or right (+1).</summary>
     public static List<ProcessColumnKey> MoveColumn(IReadOnlyList<ProcessColumnKey> order, ProcessColumnKey key, int direction)
     {
         List<ProcessColumnKey> normalized = NormalizeOrder(order);
-        if (key == ProcessColumnKey.Name || direction == 0)
+        if (direction == 0)
         {
             return normalized;
         }
@@ -221,7 +221,7 @@ public static class ProcessColumnLayout
             return normalized;
         }
 
-        int target = Math.Clamp(index + direction, 1, normalized.Count - 1);
+        int target = Math.Clamp(index + direction, 0, normalized.Count - 1);
         if (target == index)
         {
             return normalized;

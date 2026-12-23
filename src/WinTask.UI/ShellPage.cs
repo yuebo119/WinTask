@@ -50,6 +50,10 @@ public sealed class ShellPage : Component
     private long _mgmtTypeAheadTimestamp;
     private int _mgmtTypeAheadLastIndex = -1;
     private AppPage _mgmtTypeAheadPage = AppPage.History;
+    private readonly HashSet<string> _openOverlays = [];
+    private readonly Dictionary<string, long> _overlayOpenedAt = [];
+    private AppPage? _lastMotionPage;
+    private long _pageMotionStart;
 
     public AppRuntime? Runtime { get; set; }
 
@@ -259,7 +263,7 @@ public sealed class ShellPage : Component
                 BuildTitleBar(model),
                 BuildClassicMenuBar(model, ui),
                 BuildTabs(model, ui),
-                BuildContent(model, ui, snapshot),
+                BuildContent(model, ui, snapshot, ShouldAnimatePage(model, ui)),
             ],
         };
         app.Attributes["data-wt-dark"] = dark ? "true" : null;
@@ -601,9 +605,22 @@ public sealed class ShellPage : Component
         return bar;
     }
 
-    private Node BuildContent(AppModel model, UiState ui, SnapshotView snapshot)
+    private bool ShouldAnimatePage(AppModel model, UiState ui)
     {
-        var content = new Div { Class = "wt-content" };
+        bool allowed = AutoRefresh && !model.Settings.Appearance.ReduceMotion;
+        long now = Environment.TickCount64;
+        if (allowed && _lastMotionPage is { } previous && previous != ui.Page)
+        {
+            _pageMotionStart = now;
+        }
+
+        _lastMotionPage = ui.Page;
+        return allowed && _pageMotionStart > 0 && now - _pageMotionStart < 220;
+    }
+
+    private Node BuildContent(AppModel model, UiState ui, SnapshotView snapshot, bool animateIn)
+    {
+        var content = new Div { Class = "wt-content" + (animateIn ? " wt-motion-page" : string.Empty) };
         switch (ui.Page)
         {
             case AppPage.Processes:
@@ -848,9 +865,38 @@ public sealed class ShellPage : Component
         _ => sourceName,
     };
 
+    private bool OverlayEnterMotion(string key, bool open, bool allowMotion)
+    {
+        if (!open)
+        {
+            _openOverlays.Remove(key);
+            _overlayOpenedAt.Remove(key);
+            return false;
+        }
+
+        long now = Environment.TickCount64;
+        if (_openOverlays.Add(key))
+        {
+            _overlayOpenedAt[key] = now;
+        }
+
+        return allowMotion && _overlayOpenedAt.TryGetValue(key, out long openedAt) && now - openedAt < 240;
+    }
+
     private Node BuildOverlays(AppModel model, UiState ui, SnapshotView snapshot)
     {
         var layer = new Div { Class = "wt-overlay-layer" };
+        bool allowMotion = AutoRefresh && !model.Settings.Appearance.ReduceMotion;
+        bool paletteIn = OverlayEnterMotion("palette", ui.PaletteOpen, allowMotion);
+        bool settingsIn = OverlayEnterMotion("settings", ui.SettingsOpen, allowMotion);
+        bool legalIn = OverlayEnterMotion("legal", ui.LegalDocument is not null, allowMotion);
+        bool shortcutsIn = OverlayEnterMotion("shortcuts", ui.ShortcutsOpen, allowMotion);
+        bool newTaskIn = OverlayEnterMotion("new-task", ui.NewTaskOpen, allowMotion);
+        bool confirmIn = OverlayEnterMotion("confirm", ui.Confirm is not null, allowMotion);
+        bool actionConfirmIn = OverlayEnterMotion("action-confirm", ui.ActionConfirm is not null, allowMotion);
+        bool columnsIn = OverlayEnterMotion("columns", ui.ColumnDialogOpen, allowMotion);
+        bool occupancyIn = OverlayEnterMotion("occupancy", ui.FileOccupancyOpen, allowMotion);
+        bool advancedIn = OverlayEnterMotion("advanced", ui.AdvancedKey is not null, allowMotion);
         bool menuOpen = ui.ContextMenu is not null || ui.AppMenuOpen || ui.ClassicMenu is not null;
         if (menuOpen)
         {
@@ -878,54 +924,54 @@ public sealed class ShellPage : Component
 
         if (ui.PaletteOpen)
         {
-            layer.Children.Add(Overlays.BuildPalette(model, ui, snapshot, _paletteRef));
+            layer.Children.Add(Overlays.BuildPalette(model, ui, snapshot, _paletteRef, paletteIn));
         }
 
         if (ui.SettingsOpen)
         {
             _aboutPane ??= new AboutPane();
             _aboutPane.Model = model;
-            layer.Children.Add(Overlays.BuildSettings(model, ui, _aboutPane));
+            layer.Children.Add(Overlays.BuildSettings(model, ui, _aboutPane, settingsIn));
         }
 
         if (ui.LegalDocument is { } legalDocument)
         {
-            layer.Children.Add(Overlays.BuildLegalDocument(model, legalDocument));
+            layer.Children.Add(Overlays.BuildLegalDocument(model, legalDocument, legalIn));
         }
 
         if (ui.ShortcutsOpen)
         {
-            layer.Children.Add(Overlays.BuildShortcuts(model));
+            layer.Children.Add(Overlays.BuildShortcuts(model, shortcutsIn));
         }
 
         if (ui.NewTaskOpen)
         {
-            layer.Children.Add(Overlays.BuildNewTask(model, ui));
+            layer.Children.Add(Overlays.BuildNewTask(model, ui, newTaskIn));
         }
 
         if (ui.Confirm is { } confirm)
         {
-            layer.Children.Add(Overlays.BuildConfirm(model, confirm));
+            layer.Children.Add(Overlays.BuildConfirm(model, confirm, confirmIn));
         }
 
         if (ui.ActionConfirm is { } actionConfirm)
         {
-            layer.Children.Add(Overlays.BuildActionConfirm(model, actionConfirm));
+            layer.Children.Add(Overlays.BuildActionConfirm(model, actionConfirm, actionConfirmIn));
         }
 
         if (ui.ColumnDialogOpen)
         {
-            layer.Children.Add(Overlays.BuildColumnDialog(model, ui));
+            layer.Children.Add(Overlays.BuildColumnDialog(model, ui, columnsIn));
         }
 
         if (ui.FileOccupancyOpen)
         {
-            layer.Children.Add(Overlays.BuildFileOccupancyDialog(model, ui));
+            layer.Children.Add(Overlays.BuildFileOccupancyDialog(model, ui, occupancyIn));
         }
 
         if (ui.AdvancedKey is not null)
         {
-            layer.Children.Add(Overlays.BuildAdvancedDialog(model, ui));
+            layer.Children.Add(Overlays.BuildAdvancedDialog(model, ui, advancedIn));
         }
 
         Node? toast = Overlays.BuildToast(ui.Toast, _model);

@@ -10,11 +10,11 @@ namespace WinTask.UI;
 
 public static partial class Overlays
 {
-    public static Node BuildActionConfirm(AppModel model, PendingActionConfirmation pending)
+    public static Node BuildActionConfirm(AppModel model, PendingActionConfirmation pending, bool animateIn = false)
     {
         return new Div
         {
-            Class = "wt-overlay",
+            Class = "wt-overlay" + (animateIn ? " wt-motion-in" : string.Empty),
             OnPointerDown = e =>
             {
                 e.StopPropagation();
@@ -52,7 +52,7 @@ public static partial class Overlays
         };
     }
 
-    public static Node BuildColumnDialog(AppModel model, UiState ui)
+    public static Node BuildColumnDialog(AppModel model, UiState ui, bool animateIn = false)
     {
         var body = new Div { Class = "wt-dialog-body" };
         var search = new Input
@@ -141,11 +141,8 @@ public static partial class Overlays
             });
             ProcessColumnKey capturedKey = key;
             var actions = new Div { Class = "wt-col-row-actions" };
-            if (!isName)
-            {
-                actions.Children.Add(UiKit.IconButton(WtIcons.ArrowUp, () => model.MoveColumn(capturedKey, -1), "上移列 " + ProcessColumnLayout.Title(capturedKey), size: 14, tooltip: "上移"));
-                actions.Children.Add(UiKit.IconButton(WtIcons.ArrowDown, () => model.MoveColumn(capturedKey, 1), "下移列 " + ProcessColumnLayout.Title(capturedKey), size: 14, tooltip: "下移"));
-            }
+            actions.Children.Add(UiKit.IconButton(WtIcons.ArrowUp, () => model.MoveColumn(capturedKey, -1), "上移列 " + ProcessColumnLayout.Title(capturedKey), size: 14, tooltip: "上移"));
+            actions.Children.Add(UiKit.IconButton(WtIcons.ArrowDown, () => model.MoveColumn(capturedKey, 1), "下移列 " + ProcessColumnLayout.Title(capturedKey), size: 14, tooltip: "下移"));
 
             var toggle = new Div
             {
@@ -187,7 +184,7 @@ public static partial class Overlays
 
         return new Div
         {
-            Class = "wt-overlay",
+            Class = "wt-overlay" + (animateIn ? " wt-motion-in" : string.Empty),
             OnPointerDown = e =>
             {
                 e.StopPropagation();
@@ -277,7 +274,7 @@ public static partial class Overlays
         return choices;
     }
 
-    public static Node BuildFileOccupancyDialog(AppModel model, UiState ui)
+    public static Node BuildFileOccupancyDialog(AppModel model, UiState ui, bool animateIn = false)
     {
         var body = new Div { Class = "wt-dialog-body" };
         var dropZone = new Div
@@ -441,7 +438,7 @@ public static partial class Overlays
 
         return new Div
         {
-            Class = "wt-overlay",
+            Class = "wt-overlay" + (animateIn ? " wt-motion-in" : string.Empty),
             OnPointerDown = e =>
             {
                 e.StopPropagation();
@@ -498,7 +495,7 @@ public static partial class Overlays
         return builder.ToString();
     }
 
-    public static Node BuildAdvancedDialog(AppModel model, UiState ui)
+    public static Node BuildAdvancedDialog(AppModel model, UiState ui, bool animateIn = false)
     {
         ProcessAdvancedOptions? options = ui.AdvancedOptions;
         var body = new Div { Class = "wt-dialog-body" };
@@ -585,7 +582,7 @@ public static partial class Overlays
 
         return new Div
         {
-            Class = "wt-overlay",
+            Class = "wt-overlay" + (animateIn ? " wt-motion-in" : string.Empty),
             OnPointerDown = e =>
             {
                 e.StopPropagation();

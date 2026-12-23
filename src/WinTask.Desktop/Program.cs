@@ -440,6 +440,7 @@ public sealed class WinTaskApp : Application
                 if (window.TryGetPlatformHandle() is { IsValid: true } handle)
                 {
                     WindowsWindowCorners.Apply(handle.Handle);
+                    WindowsWindowBehavior.Apply(handle.Handle);
                 }
             };
             window.StateChanged += _ =>

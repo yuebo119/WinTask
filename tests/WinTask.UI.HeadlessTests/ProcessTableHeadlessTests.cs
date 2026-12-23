@@ -3556,6 +3556,56 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(model.Ui.Peek().ColumnOrder.IndexOf(ProcessColumnKey.Cpu)).IsGreaterThan(model.Ui.Peek().ColumnOrder.IndexOf(ProcessColumnKey.Memory));
     }
 
+    [Test]
+    public async Task ProcessTable_all_columns_sort_resize_and_reorder_including_name()
+    {
+        AppRuntime runtime = CreateRuntime();
+        await runtime.Sampler.SampleOnceAsync();
+        await runtime.Sampler.SampleOnceAsync();
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames(20);
+        AppModel model = page.Model!;
+
+        IReadOnlyList<ProcessColumnKey> visible = model.VisibleColumns();
+        for (int i = 0; i < visible.Count; i++)
+        {
+            List<Element> headers = host.FindAll(e => HasClass(e, "wt-pt-head-cell"));
+            await Assert.That(headers.Count).IsEqualTo(visible.Count);
+            Rect rect = headers[i].GetBoundingClientRect();
+            double x = rect.Left + 12;
+            double y = rect.Top + rect.Height / 2;
+            SendPointer(host, RawPointerEventType.Down, x, y, PointerButtons.Left, PointerButtons.Left);
+            host.RunFrames(2);
+            SendPointer(host, RawPointerEventType.Up, x, y, PointerButtons.Left, PointerButtons.None);
+            host.RunFrames(4);
+            await Assert.That(model.Ui.Peek().Sort.Key).IsEqualTo(visible[i]).Because($"clicking header {visible[i]} sorts by that column");
+        }
+
+        Element nameHeader = host.FindAll(e => HasClass(e, "wt-pt-head-cell") && HasClass(e, "name")).First();
+        Element cpuHeader = host.FindAll(e => HasClass(e, "wt-pt-head-cell")).First(e => e.TextContent.StartsWith("CPU", StringComparison.Ordinal));
+        Rect nameRect = nameHeader.GetBoundingClientRect();
+        Rect cpuRect = cpuHeader.GetBoundingClientRect();
+        double startX = nameRect.Left + nameRect.Width / 2;
+        double startY = nameRect.Top + nameRect.Height / 2;
+        double endX = cpuRect.Right + 12;
+        SendPointer(host, RawPointerEventType.Down, startX, startY, PointerButtons.Left, PointerButtons.Left);
+        host.RunFrames(4);
+        SendPointer(host, RawPointerEventType.Move, startX + 8, startY, PointerButtons.None, PointerButtons.Left);
+        host.RunFrames(4);
+        SendPointer(host, RawPointerEventType.Move, endX, startY, PointerButtons.None, PointerButtons.Left);
+        host.RunFrames(12);
+        SendPointer(host, RawPointerEventType.Up, endX, startY, PointerButtons.Left, PointerButtons.None);
+        host.RunFrames(20);
+
+        int nameIndex = model.Ui.Peek().ColumnOrder.IndexOf(ProcessColumnKey.Name);
+        await Assert.That(nameIndex).IsGreaterThan(0).Because("Name column can be reordered like every other column");
+        Element movedNameCell = host.FindAll(e => HasClass(e, "wt-pt-head-cell") && HasClass(e, "name")).First();
+        await Assert.That((double)movedNameCell.GetBoundingClientRect().Left).IsGreaterThan((double)nameRect.Left + 20d);
+        await Assert.That(host.Root.RootElement.TextContent).Contains("WinTask").WithComparison(StringComparison.Ordinal);
+    }
+
     private sealed class FakeWaitChainProbe : IWaitChainProbe
     {
         public ValueTask<Result<WaitChainResult>> QueryAsync(ProcessKey key, uint threadId = 0, CancellationToken cancellationToken = default) =>

@@ -152,7 +152,7 @@ Windows NPU 性能计数器（能力探测） || Windows NPU performance counter
 关闭窗口行为 || Close behavior
 关闭设置 || Close settings
 关闭详情 || Close details
-关闭非必要过渡与动画 || Disable unnecessary transitions and animations
+统一动效总开关：关闭页面切换、弹层入场、列表重排与控件过渡动画，数据刷新保持即时 || Unified motion master switch: turns off page switches, overlay entrances, list reorder and control transitions; data updates stay instant
 内存 || Memory
 内存 · Private Working Set || Memory · Private Working Set
 内存:  || Memory: 
