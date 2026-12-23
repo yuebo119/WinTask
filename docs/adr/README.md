@@ -62,3 +62,4 @@
 | [0030](0030-cleanup-policy-configuration.md) | 本地数据清理策略配置与后台调度 | 已接受（2026-12-23） |
 | [0031](0031-startup-update-check-and-updater-hardening.md) | 启动更新检查与更新流程加固 | 已接受（2026-12-23） |
 | [0032](0032-app-grouping-and-partition-strategies.md) | 应用视图分组口径与分区策略可配置 | 已接受（2026-12-23） |
+| [0033](0033-data-reliability-hardening.md) | 数据可靠性加固（PDH 就绪、真实进程标志、元数据预取、过期标记与 I/O 口径） | 已接受（2026-12-23） |

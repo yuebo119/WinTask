@@ -742,7 +742,7 @@ internal static class Program
         IStartupImpactService? startupImpact = null)
     {
         var store = new SnapshotStore();
-        var source = new SyntheticProcessSource();
+        var source = new SyntheticProcessSource(time);
         var sampler = new SamplingCoordinator(
             new SamplingSources(
                 source,
@@ -1423,6 +1423,10 @@ internal static class Program
 
     private sealed class SyntheticProcessSource : IProcessSnapshotSource
     {
+        private readonly TimeProvider _time;
+
+        public SyntheticProcessSource(TimeProvider time) => _time = time;
+
         private sealed class ProcDef
         {
             public string Name = string.Empty;
@@ -1489,7 +1493,7 @@ internal static class Program
             const int logical = 8;
             const double baseMhz = 3200;
             const double baseCyclesPerSecond = 3_200_000_000d;
-            long ts = 1_764_000_000_000L + _sample * 1000L;
+            long ts = _time.GetUtcNow().ToUnixTimeMilliseconds();
             var processes = new RawProcessSample[s_defs.Length];
 
             for (int i = 0; i < s_defs.Length; i++)

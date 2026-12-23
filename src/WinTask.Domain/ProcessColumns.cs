@@ -77,6 +77,14 @@ public sealed class ProcessColumns
 
     public long?[] WriteBytesPerSecond { get; private set; } = [];
 
+    public long?[] OtherBytesPerSecond { get; private set; } = [];
+
+    public double?[] ReadOperationsPerSecond { get; private set; } = [];
+
+    public double?[] WriteOperationsPerSecond { get; private set; } = [];
+
+    public double?[] OtherOperationsPerSecond { get; private set; } = [];
+
     public long?[] NetworkSendBytesPerSecond { get; private set; } = [];
 
     public long?[] NetworkReceiveBytesPerSecond { get; private set; } = [];
@@ -129,6 +137,10 @@ public sealed class ProcessColumns
         CommitBytes = Grow(CommitBytes, next, count);
         ReadBytesPerSecond = Grow(ReadBytesPerSecond, next, count);
         WriteBytesPerSecond = Grow(WriteBytesPerSecond, next, count);
+        OtherBytesPerSecond = Grow(OtherBytesPerSecond, next, count);
+        ReadOperationsPerSecond = Grow(ReadOperationsPerSecond, next, count);
+        WriteOperationsPerSecond = Grow(WriteOperationsPerSecond, next, count);
+        OtherOperationsPerSecond = Grow(OtherOperationsPerSecond, next, count);
         NetworkSendBytesPerSecond = Grow(NetworkSendBytesPerSecond, next, count);
         NetworkReceiveBytesPerSecond = Grow(NetworkReceiveBytesPerSecond, next, count);
         GpuDedicatedMemoryBytes = Grow(GpuDedicatedMemoryBytes, next, count);
@@ -175,6 +187,10 @@ public sealed class ProcessColumns
             Array.Copy(source.CommitBytes, CommitBytes, count);
             Array.Copy(source.ReadBytesPerSecond, ReadBytesPerSecond, count);
             Array.Copy(source.WriteBytesPerSecond, WriteBytesPerSecond, count);
+            Array.Copy(source.OtherBytesPerSecond, OtherBytesPerSecond, count);
+            Array.Copy(source.ReadOperationsPerSecond, ReadOperationsPerSecond, count);
+            Array.Copy(source.WriteOperationsPerSecond, WriteOperationsPerSecond, count);
+            Array.Copy(source.OtherOperationsPerSecond, OtherOperationsPerSecond, count);
             Array.Copy(source.NetworkSendBytesPerSecond, NetworkSendBytesPerSecond, count);
             Array.Copy(source.NetworkReceiveBytesPerSecond, NetworkReceiveBytesPerSecond, count);
             Array.Copy(source.GpuDedicatedMemoryBytes, GpuDedicatedMemoryBytes, count);
@@ -298,6 +314,14 @@ public readonly struct ProcessRowView
 
     public long? WriteBytesPerSecond => _row is not null ? _row.WriteBytesPerSecond : _columns!.WriteBytesPerSecond[_index];
 
+    public long? OtherBytesPerSecond => _row is not null ? _row.OtherBytesPerSecond : _columns!.OtherBytesPerSecond[_index];
+
+    public double? ReadOperationsPerSecond => _row is not null ? _row.ReadOperationsPerSecond : _columns!.ReadOperationsPerSecond[_index];
+
+    public double? WriteOperationsPerSecond => _row is not null ? _row.WriteOperationsPerSecond : _columns!.WriteOperationsPerSecond[_index];
+
+    public double? OtherOperationsPerSecond => _row is not null ? _row.OtherOperationsPerSecond : _columns!.OtherOperationsPerSecond[_index];
+
     public long? NetworkSendBytesPerSecond => _row is not null ? _row.NetworkSendBytesPerSecond : _columns!.NetworkSendBytesPerSecond[_index];
 
     public long? NetworkReceiveBytesPerSecond => _row is not null ? _row.NetworkReceiveBytesPerSecond : _columns!.NetworkReceiveBytesPerSecond[_index];
@@ -374,7 +398,11 @@ public readonly struct ProcessRowView
         HasVisibleWindow,
         IsElevated,
         Flags,
-        UserSid);
+        UserSid,
+        OtherBytesPerSecond,
+        ReadOperationsPerSecond,
+        WriteOperationsPerSecond,
+        OtherOperationsPerSecond);
 
     public static implicit operator ProcessRowView(ProcessRow row) => new(row);
 }

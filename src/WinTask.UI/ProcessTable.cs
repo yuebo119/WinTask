@@ -197,6 +197,9 @@ public sealed class ProcessTable : Component
 
     public TableSummary Summary { get; set; } = TableSummary.Empty;
 
+    /// <summary>Dims row text when the displayed snapshot is stale (kept visible for inspection).</summary>
+    public bool DataStale { get; set; }
+
     public HashSet<ProcessKey> Selected { get; set; } = [];
 
     public int RowHeight { get; set; } = 32;
@@ -672,6 +675,7 @@ public sealed class ProcessTable : Component
             && Summary == table.Summary
             && RowHeight == table.RowHeight
             && IconRevision == table.IconRevision
+            && DataStale == table.DataStale
             && Dark == table.Dark
             && HighContrast == table.HighContrast
             && Accent == table.Accent
@@ -701,6 +705,7 @@ public sealed class ProcessTable : Component
         Selected = table.Selected;
         RowHeight = table.RowHeight;
         IconRevision = table.IconRevision;
+        DataStale = table.DataStale;
         Dark = table.Dark;
         HighContrast = table.HighContrast;
         Accent = table.Accent;

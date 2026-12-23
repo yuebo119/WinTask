@@ -76,7 +76,17 @@ public static class ProcessRowFactory
                 ? $@"C:\Windows\System32\{app.Replace(" ", string.Empty, StringComparison.Ordinal)}.exe"
                 : $@"C:\Program Files\{app}\{app.Replace(" ", string.Empty, StringComparison.Ordinal)}.exe";
             columns.GroupNames[i] = group;
-            columns.Flags[i] = hasWindow ? ProcessFlags.HasVisibleWindow : ProcessFlags.None;
+            ProcessFlags flags = hasWindow ? ProcessFlags.HasVisibleWindow : ProcessFlags.None;
+            if (status == "效率模式")
+            {
+                flags |= ProcessFlags.EfficiencyMode;
+            }
+            else if (status == "无响应")
+            {
+                flags |= ProcessFlags.Hung;
+            }
+
+            columns.Flags[i] = flags;
         }
 
         columns.Count = count;

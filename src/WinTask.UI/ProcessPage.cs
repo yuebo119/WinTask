@@ -76,6 +76,7 @@ public sealed class ProcessPage : Component
             ResourcePercentMode = ui.ResourceMode == ResourceDisplayMode.Percent,
             TotalDiskBytesPerSecond = totalDisk,
             TotalNetworkMbps = totalNetwork,
+            DataStale = ui.DataStale,
             Summary = TableSummary.FromSystem(snapshot.System),
             RowMenu = (row, x, y) => BuildRowMenu(model, snapshot, row, x, y),
             GroupMenu = (vr, x, y) => BuildGroupMenu(model, snapshot, vr, x, y),
@@ -88,6 +89,20 @@ public sealed class ProcessPage : Component
             AriaLabel = "进程",
         };
         page.Children.Add(header);
+        if (ui.DataStale)
+        {
+            page.Children.Add(new Div
+            {
+                Class = "wt-stale-banner",
+                Role = Role.Status,
+                Children =
+                [
+                    UiKit.Icon(WtIcons.Alert, 16),
+                    new Text("数据已过期 · 显示上次成功采样，等待采样恢复"),
+                ],
+            });
+        }
+
         if (DiagnosisUi.HasVisible(model))
         {
             page.Children.Add(DiagnosisUi.BuildStrip(model, maxCards: 3, compact: true, banner: true));
@@ -735,6 +750,8 @@ public sealed class ProcessPage : Component
             double? diskTotal = row.ReadBytesPerSecond is null && row.WriteBytesPerSecond is null
                 ? null
                 : (row.ReadBytesPerSecond ?? 0) + (row.WriteBytesPerSecond ?? 0);
+            double? otherIo = row.OtherBytesPerSecond;
+            double? allIo = diskTotal is null && otherIo is null ? null : (diskTotal ?? 0) + (otherIo ?? 0);
             resourceGrid.Children.Add(DetailStat(
                 "CPU",
                 MetricFormatter.FormatPercent(row.CpuPercent),
@@ -744,9 +761,12 @@ public sealed class ProcessPage : Component
                 MetricFormatter.FormatProcessMemory(row.MemoryBytes),
                 "工作集 " + MetricFormatter.FormatBytes(row.WorkingSetBytes) + " · 提交 " + MetricFormatter.FormatBytes(row.CommitBytes)));
             resourceGrid.Children.Add(DetailStat(
-                "磁盘",
+                "磁盘（读 + 写）",
                 MetricFormatter.FormatBytesPerSecond(diskTotal),
-                "读 " + MetricFormatter.FormatBytesPerSecond(row.ReadBytesPerSecond) + " · 写 " + MetricFormatter.FormatBytesPerSecond(row.WriteBytesPerSecond)));
+                "读 " + MetricFormatter.FormatBytesPerSecond(row.ReadBytesPerSecond)
+                    + " · 写 " + MetricFormatter.FormatBytesPerSecond(row.WriteBytesPerSecond)
+                    + " · 其他 " + MetricFormatter.FormatBytesPerSecond(otherIo)
+                    + " · 总计 " + MetricFormatter.FormatBytesPerSecond(allIo)));
             resourceGrid.Children.Add(DetailStat(
                 "网络",
                 MetricFormatter.FormatNetworkRate(row.NetworkMbps),
@@ -860,6 +880,14 @@ public sealed class ProcessPage : Component
             detailsKv.Children.Add(UiKit.Kv("共享（近似）", MetricFormatter.FormatBytes(sharedBytes)));
             detailsKv.Children.Add(UiKit.Kv("磁盘读取", MetricFormatter.FormatBytesPerSecond(row.ReadBytesPerSecond)));
             detailsKv.Children.Add(UiKit.Kv("磁盘写入", MetricFormatter.FormatBytesPerSecond(row.WriteBytesPerSecond)));
+            detailsKv.Children.Add(UiKit.Kv("其他 I/O", MetricFormatter.FormatBytesPerSecond(row.OtherBytesPerSecond)));
+            double? totalIo = row.ReadBytesPerSecond is null && row.WriteBytesPerSecond is null && row.OtherBytesPerSecond is null
+                ? null
+                : (row.ReadBytesPerSecond ?? 0) + (row.WriteBytesPerSecond ?? 0) + (row.OtherBytesPerSecond ?? 0);
+            detailsKv.Children.Add(UiKit.Kv("总 I/O（读 + 写 + 其他）", MetricFormatter.FormatBytesPerSecond(totalIo)));
+            detailsKv.Children.Add(UiKit.Kv("读取 IOPS", MetricFormatter.FormatIops(row.ReadOperationsPerSecond)));
+            detailsKv.Children.Add(UiKit.Kv("写入 IOPS", MetricFormatter.FormatIops(row.WriteOperationsPerSecond)));
+            detailsKv.Children.Add(UiKit.Kv("其他 IOPS", MetricFormatter.FormatIops(row.OtherOperationsPerSecond)));
             detailsKv.Children.Add(UiKit.Kv("网络发送", MetricFormatter.FormatBytesPerSecond(row.NetworkSendBytesPerSecond)));
             detailsKv.Children.Add(UiKit.Kv("网络接收", MetricFormatter.FormatBytesPerSecond(row.NetworkReceiveBytesPerSecond)));
             detailsKv.Children.Add(UiKit.Kv("GPU 引擎", row.GpuEngine));
@@ -1192,13 +1220,16 @@ public sealed class ProcessPage : Component
         _ = model;
         _ = snapshot;
         double? shared = row.WorkingSetBytes is { } ws && row.MemoryBytes is { } pws ? Math.Max(0d, ws - pws) : null;
+        double? detailTotalIo = row.ReadBytesPerSecond is null && row.WriteBytesPerSecond is null && row.OtherBytesPerSecond is null
+            ? null
+            : (row.ReadBytesPerSecond ?? 0) + (row.WriteBytesPerSecond ?? 0) + (row.OtherBytesPerSecond ?? 0);
         return string.Join('\n',
             Loc.T(string.Create(CultureInfo.InvariantCulture, $"名称: {row.Name}")),
             Loc.T(string.Create(CultureInfo.InvariantCulture, $"PID: {row.Pid}")),
             Loc.T(string.Create(CultureInfo.InvariantCulture, $"状态: {row.Status}")),
             Loc.T(string.Create(CultureInfo.InvariantCulture, $"CPU: {MetricFormatter.FormatPercent(row.CpuPercent)} / CPU Utility {MetricFormatter.FormatPercent(row.CpuUtilityPercent)}")),
             Loc.T(string.Create(CultureInfo.InvariantCulture, $"内存: {MetricFormatter.FormatProcessMemory(row.MemoryBytes)} / 工作集 {MetricFormatter.FormatBytes(row.WorkingSetBytes)} / 提交 {MetricFormatter.FormatBytes(row.CommitBytes)} / 共享(近似) {MetricFormatter.FormatBytes(shared)}")),
-            Loc.T(string.Create(CultureInfo.InvariantCulture, $"磁盘: {MetricFormatter.FormatBytesPerSecond(row.DiskBytesPerSecond)}（读 {MetricFormatter.FormatBytesPerSecond(row.ReadBytesPerSecond)} / 写 {MetricFormatter.FormatBytesPerSecond(row.WriteBytesPerSecond)}）")),
+            Loc.T(string.Create(CultureInfo.InvariantCulture, $"磁盘: {MetricFormatter.FormatBytesPerSecond(row.DiskBytesPerSecond)}（读 {MetricFormatter.FormatBytesPerSecond(row.ReadBytesPerSecond)} / 写 {MetricFormatter.FormatBytesPerSecond(row.WriteBytesPerSecond)} / 其他 {MetricFormatter.FormatBytesPerSecond(row.OtherBytesPerSecond)} / 总 {MetricFormatter.FormatBytesPerSecond(detailTotalIo)} / IOPS 读 {MetricFormatter.FormatIops(row.ReadOperationsPerSecond)} 写 {MetricFormatter.FormatIops(row.WriteOperationsPerSecond)} 其他 {MetricFormatter.FormatIops(row.OtherOperationsPerSecond)}）")),
             Loc.T(string.Create(CultureInfo.InvariantCulture, $"网络: {MetricFormatter.FormatNetworkRate(row.NetworkMbps)}（发送 {MetricFormatter.FormatBytesPerSecond(row.NetworkSendBytesPerSecond)} / 接收 {MetricFormatter.FormatBytesPerSecond(row.NetworkReceiveBytesPerSecond)}）")),
             Loc.T(string.Create(CultureInfo.InvariantCulture, $"GPU: {MetricFormatter.FormatPercent(row.GpuPercent)} / 引擎 {row.GpuEngine ?? "—"} / 专用内存 {MetricFormatter.FormatBytes(row.GpuDedicatedMemoryBytes)}")),
             Loc.T(string.Create(CultureInfo.InvariantCulture, $"电源: {MetricFormatter.FormatPowerLevel(row.Power)}")),

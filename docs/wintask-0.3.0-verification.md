@@ -5,7 +5,7 @@
 | 日期 | 2026-12-23 |
 | 环境 | Windows 10 22H2 x64（19045）；.NET SDK 11.0.101；运行时 11.0.1；AwAUI 0.3.11（ADR-0027）；TUnit 1.95.10；Microsoft.Data.Sqlite 11.0.1 + SQLite 3.55.0（ADR-0025/ADR-0027）；标准权限会话 |
 | 范围 | 0.3.0 全部功能项：历史黑匣子、历史页、Why Slow 诊断、WCT、签名/哈希、基础规则、泄漏提示、启动影响、转储/UAC 虚拟化、只读 CLI/导出、MCP；性能页侧栏拖拽（纯合成纵向跟手与刷新韧性）；进程表/管理页列宽与表头换位拖拽（纯合成跟手、跨快照刷新、落位动画与样式清理）、无横向滚动、Toast 长条提示与路径动作、诊断横幅/开关/历史警告中心、开关默认圆角、详情 Sheet 异步刷新；去卡片阴影与背景层次融合；服务图标 shell 回退/非字母兜底；进程行更多按钮重绘；历史页卡片网格对齐；AwAUI 0.3.11 升级与全局性能优化适配 |
-| 结论 | **0.3.0 功能已全部落地并通过本地自动化验证**（分项目 216 项测试通过、格式/英文检查、漏洞审计、NativeAOT 单文件发布与独立运行验证、清理策略与更新流程验证、应用分组与分区策略验证、CLI 中英文手动验证、历史/既有性能探针、15.4 s soak 冒烟；AwAUI 0.3.11 构建与测试无破坏性适配）。0.3.0 正式发布与 EV 签名未执行（需用户确认）；7 天真实时长 soak、VM 内管理/标准/受保护/跨用户 WCT 实机矩阵未执行，列为未验证项。 |
+| 结论 | **0.3.0 功能已全部落地并通过本地自动化验证**（分项目 221 项测试通过、格式/英文检查、漏洞审计、NativeAOT 单文件发布与独立运行验证、清理策略与更新流程验证、应用分组与分区策略验证、数据可靠性加固验证、CLI 中英文手动验证、历史/既有性能探针、15.4 s soak 冒烟；AwAUI 0.3.11 构建与测试无破坏性适配）。0.3.0 正式发布与 EV 签名未执行（需用户确认）；7 天真实时长 soak、VM 内管理/标准/受保护/跨用户 WCT 实机矩阵未执行，列为未验证项。 |
 
 ---
 
@@ -15,12 +15,12 @@
 |---|---|---|
 | `dotnet build WinTask.slnx -c Release` | 成功；0 警告 / 0 错误 | 通过 |
 | `dotnet format WinTask.slnx --verify-no-changes` | 通过（无输出） | 通过 |
-| `dotnet test --solution WinTask.slnx -c Release --no-build --max-parallel-test-modules 1` | 分项目运行 **216/216 通过**（Domain 15、Engine 89、Windows 集成 40、UI Headless 72）；`--solution` 顺序运行 215/216：既有自转储集成测试 `Process_diagnostics_queries_virtualization_and_creates_validated_dump` 偶发 `dump.IsSuccess=false`/挂起（见 §3.16、§3.18 与 §4），单项目重跑 40/40 通过 | 分项目通过（已知既有测试波动） |
+| `dotnet test --solution WinTask.slnx -c Release --no-build --max-parallel-test-modules 1` | 分项目运行 **221/221 通过**（Domain 15、Engine 92、Windows 集成 41、UI Headless 73）；`--solution` 顺序运行历史曾出现既有自转储集成测试 `Process_diagnostics_queries_virtualization_and_creates_validated_dump` 偶发 `dump.IsSuccess=false`/挂起（见 §3.16、§3.18、§3.19 与 §4），单项目重跑 41/41 通过 | 分项目通过（已知既有测试波动） |
 | `dotnet list WinTask.slnx package --vulnerable --include-transitive --no-restore` | 全部项目未发现已知漏洞 | 通过 |
-| `dotnet run --project tests/WinTask.GoldenShots -c Release -- --check-english` | `English UI scan passed`（扫描范围扩展到历史页/导入只读副本/回放/诊断横幅与历史警告/确认对话框/规则/详情诊断/右键菜单/设置全部分类/经典菜单；词条 2,065 条） | 通过 |
-| `dotnet publish src/WinTask.Desktop -c Release -r win-x64 -p:PublishAot=true -p:Version=0.3.0-dev -o artifacts/publish/win-x64` | 成功；`WinTask.exe` **26,914,816 字节**，发布目录无旁置 `e_sqlite3.dll`（ADR-0029） | 通过 |
+| `dotnet run --project tests/WinTask.GoldenShots -c Release -- --check-english` | `English UI scan passed`（扫描范围扩展到历史页/导入只读副本/回放/诊断横幅与历史警告/确认对话框/规则/详情诊断/右键菜单/设置全部分类/经典菜单；词条 2,143 条） | 通过 |
+| `dotnet publish src/WinTask.Desktop -c Release -r win-x64 -p:PublishAot=true -p:Version=0.3.0-dev -o artifacts/publish/win-x64` | 成功；`WinTask.exe` **26,961,920 字节**，发布目录无旁置 `e_sqlite3.dll`（ADR-0029） | 通过 |
 | `WinTask.exe --version` | `WinTask 0.3.0-dev` | 通过 |
-| `dotnet run --project tests/WinTask.GoldenShots -c Release --no-build -- --check` | 42/42 黄金截图逐像素一致（AwAUI 0.3.11 + 本地视觉基线已按新增“进程”设置分类与成员归属后缀更新） | 通过 |
+| `dotnet run --project tests/WinTask.GoldenShots -c Release --no-build -- --check` | 42/42 黄金截图逐像素一致（本地视觉基线已按新增“进程”设置分类、成员归属后缀与详情 I/O/IOPS 字段更新） | 通过 |
 | AOT `WinTask.exe --cli processes --json --limit 1` / `performance --json` / `help --lang en` | 输出 `schemaVersion=1` JSON 与真实数据；中英文帮助与错误消息正常 | 通过 |
 
 ## 2. 0.3.0 功能验证对照
@@ -241,6 +241,28 @@
   - Release 构建 0 警告/0 错误；`dotnet format --verify-no-changes` 退出码 0；`dotnet list package --vulnerable --include-transitive` 全部项目无已知漏洞；`GoldenShots --check-english` 通过；本地黄金基线重建后 `--check docs/screenshots` **42/42 逐像素一致**（0 容差）。
   - AOT 发布 `WinTask.exe` **26,914,816 字节**（较 26,742,784 增加 172,032 字节；发布目录无旁置 `e_sqlite3.dll`）；AotSmoke 通过（realized=24, rows=1000）；AOT CLI `processes --json --limit 3`、`performance --json`、`version --json` 均 `ok:true` 真实数据；完成后 `dotnet restore --force-evaluate --no-cache` 还原锁文件。
 
+### 3.19 数据可靠性加固：P0–P2 审计缺陷完整修复（2026-12-23，ADR-0033）
+
+- **P0 GPU 预热伪 0% / PDH 就绪**：
+  - 根因：`PdhGpuSource` 会话初始化后第一次 `PdhCollectQueryData` 缺少有效 Engine 样本仍返回 `IsReady=true` 与空进程映射，`ProcessMetricsTracker` 把空映射解释为所有进程 0；CLI 单次 performance 仅等待两次固定采样，PDH 未完成两拍时 GPU/磁盘活动率为 null。
+  - 修复：`PdhGpuSource` 记录成功收集次数，要求 `_collectCount >= 2` 且 `ReadEngineCounter` 读到至少一个 `CStatus == 0` 的有限值时 `IsReady=true`；预热/计数器缺失返回 `IsReady=false` 与空进程样本（适配器有效显存仍可显示），`ProcessMetricsTracker` 保持 GPU 利用率为 N/A，不在未就绪时写 0；`CliRunner` 两拍后最多等待 3 秒（200 ms 间隔）直到磁盘活动率与 GPU 利用率就绪，超时保留 N/A。
+  - 实测：集成测试 `PdhGpuSource` 首拍 `IsReady=false` 且 `Processes` 为空；非 AOT 与 AOT CLI `performance --json` 均返回真实 GPU 利用率（如 1.05% / 0.45%，引擎 3D）与磁盘活动率（如 2.13%）、响应时间、队列与读写速率；`processes --json` 全量 370/335 进程 GPU 字段为合法数值（引擎就绪后的真实 0/非 0）。
+- **P1 真实进程标志（效率模式/受保护/无响应）**：
+  - 新增 `ProcessFlagCache` + `ProcessFlagProbe`：NT 快照热路径读缓存（有界 1024 队列去重、后台单任务、可见进程 TTL 2.5 s / 普通 8 s、失败 15 s 退避、缓存上限 2048）；查询校验创建时间防 PID 复用，`IsHandleProtected`（class 7）读取 PPL 保护，效率模式优先 `GetProcessInformation(ProcessPowerThrottling=4)`，Windows 10 上该查询返回 `ERROR_INVALID_PARAMETER` 时回退 `NtQueryInformationProcess(ProcessPowerThrottlingState=77)`（同一状态结构，`StateMask & 1`）；`WindowsProcessActionService.SetEfficiencyMode` 成功后乐观缓存回读，TTL 到期由后台校正（实测内核状态有短暂异步生效延迟，立即回查可能仍旧值）。
+  - 无响应在既有 `EnumWindows` 遍历中对可见窗口调用 `IsHungAppWindow` 获取 hung PID；新增 `RawProcessSample.IsHung`、`ProcessFlags.Hung`，状态优先级 `已挂起 > 无响应 > 效率模式 > 正在运行`；`ProcessMetricsTracker` 写入真实 `IsProtected`/`IsEfficiencyMode`/`IsHung` 与 `ProcessFlags`，状态列/详情/右键勾选读取真实标志。
+  - 实测：集成测试 `Process_flags_reflect_efficiency_mode_and_protection_on_a_spawned_child` 在 ping 子进程上执行效率模式开关，直接查询（class 77 回退）与下一次 `NativeProcessSnapshotSource` 快照均读到 `IsEfficiencyMode=true/false`、`IsProtected=false`；AOT CLI `processes --json` 实测 370 个进程中识别到 2 个真实效率模式进程、3 个已挂起进程（此前全部显示正在运行）。
+  - 未验证：真实 GUI 进程被冻结窗口触发“无响应”的端到端场景未自动化制造（`IsHungAppWindow` 在窗口枚举中同步调用，状态映射由 Engine 测试覆盖）；无法以 `PROCESS_QUERY_LIMITED_INFORMATION` 打开的极端 PPL 进程保持未知 false，依赖硬保护名单与动作前实时校验。
+- **P1 元数据有界后台预取**：
+  - `ProcessMetadataService.RequestPrefetch(ProcessColumns,count)` 在每拍列构建后调用（上限 512、去重、可见窗口/CPU≥1% 热行优先、失败 30 s 退避）；`SamplingCoordinator` 传入 `ProcessColumns`；后台单任务调用解析器，写入缓存后下一拍快照填充 Path/CommandLine/UserName/UserSid/Publisher/Signature，`Grouping.NameFor` 与 `IsWindowsProcess` 随之获得真实路径；`WindowsProcessMetadataResolver` 按路径缓存发布者/签名（上限 256），并移除每进程 `EnumWindows`（`HasVisibleWindow` 保留 null 由 NT 快照提供）。
+  - 实测：Engine 新增 `Metadata_prefetch_fills_columns_without_detail_and_prioritizes_visible_and_hot_rows` 与 `Sampling_coordinator_prefetches_metadata_for_grouping_and_columns`，验证无需 `OpenDetail` 即可在下一拍快照得到路径/命令行/用户/发布者/签名并正确分类 System32 进程为 Windows 进程；Windows 集成 `Process_metadata_resolves_self_identity_path_and_user` 仍通过（路径/用户/SID/签名/身份校验）。
+- **P2 Stale 状态接入**：
+  - `UiState.DataStale` 由 `AppModel` 用 `MetricFormulas.IsStale(now, snapshot.TimestampUnixMs, sampler.IntervalMilliseconds)` 计算；`ShellPage` 200 ms 定时器调用 `TickFreshness`（无新快照时也能标记），暂停不计过期；状态栏显示警示色 `数据过期` 并保留 `最后更新`，进程页显示“数据已过期 · 显示上次成功采样，等待采样恢复”横幅，`ProcessTable.DataStale` 使文本切换 muted 调色板（行置灰）；新快照到达自动清除。
+  - 实测：Headless 新增 `Stale_snapshot_marks_status_bar_and_process_page_and_clears_on_recovery`（手动推进时间 6 秒触发过期 → 状态栏/横幅/DataStale → 新采样后清除并恢复“实时”）；黄金截图基线已同步时间戳来源以反映真实新鲜状态。
+- **P2 每进程 I/O 口径补齐**：
+  - `ProcessMetricsTracker` 新增其他 I/O 与读/写/其他 IOPS 速率（`PreviousCounters` 记录读/写/其他操作计数），`ProcessRow`/`ProcessColumns` 追加 `OtherBytesPerSecond`、`ReadOperationsPerSecond`、`WriteOperationsPerSecond`、`OtherOperationsPerSecond`（可选尾部参数/数组，兼容旧调用与历史）；默认“磁盘”列/热图/电源保持读+写吞吐（文档说明 Windows 任务管理器未公开该列精确公式，WinTask 不宣称逐字节一致）；详情 Sheet 与复制详情显示读/写/其他、总 I/O（读 + 写 + 其他）与三项 IOPS。
+  - 实测：Engine 新增 `Metrics_tracker_reports_other_io_iops_and_hung_efficiency_status` 验证首拍 N/A、第二拍其他字节/三项 IOPS/总速率与真实状态标志；Headless 详情断言包含其他 I/O、总 I/O 与读取 IOPS；`GoldenShots --check-english` 与 42/42 黄金截图通过。
+- **门禁**：Release 构建 0 警告/0 错误；`dotnet format --verify-no-changes` 退出码 0；**分项目 221/221 测试通过**（Domain 15、Engine 92、Windows 集成 41、UI Headless 73）；再次尝试 `dotnet test --solution ... --max-parallel-test-modules 1` 仍触发既有自转储集成测试挂起（180 s 超时后清理测试宿主；未修改该测试）；`GoldenShots --check-english`（2,143 条）通过；本地黄金基线重建后 `--check docs/screenshots` **42/42 逐像素一致**；`dotnet list package --vulnerable --include-transitive` 全部项目无已知漏洞；AOT 发布 `WinTask.exe` **26,961,920 字节**（发布目录无旁置 `e_sqlite3.dll`，较上版 26,914,816 +47,104 字节）；`WinTask.AotSmoke` 通过；AOT CLI `performance --json`、`processes --json --limit 400`、`version --json` 均返回 `ok:true` 真实数据；发布后 `dotnet restore --force-evaluate --no-cache` 还原锁文件。
+
 ### 3.4 短时 soak
 
 `scripts/soak.ps1 -DurationSeconds 15 -IntervalSeconds 3`（AOT `WinTask.exe --background`）：15.4 s 完成；工作集 68,718,592 → 70,918,144 字节，私有字节 74,100,736 → 76,947,456 字节，句柄 521 → 528；无崩溃/退出。
@@ -257,6 +279,7 @@
 8. **空闲工作集门禁**：ADR-0028 后软件渲染启动 62.7–68.3 MB、空闲 40 s 76.1 MB、D3D11 启动 90.6–91.6 MB；空闲已低于 80 MB，但全标签巡检峰值 91.3 MB 仍高于 80 MB，需要进一步压缩渲染器/进程表常驻缓冲。
 9. **测试传递依赖未跨主版本升级**：`Microsoft.ApplicationInsights` 2.23.0、`Microsoft.DiaSymReader` 2.2.10、`Microsoft.Extensions.DependencyModel` 10.0.10 由 TUnit 1.95.10 / Microsoft.Testing.Platform 2.5.3 约束；不随 WinTask.exe 分发，已在 ADR-0027 记录。
 10. **SQLite 原生库释放边界**：已验证全新/已存在/被破坏的释放文件恢复与独立运行；`%LOCALAPPDATA%` 不可写、多版本并发释放、旧哈希目录被其他进程占用（延迟重试）与杀毒软件拦截场景未实机验证，释放失败时历史功能按设计降级并记录日志。释放文件未随 exe 签名，但加载前校验内嵌 SHA-256。
-11. **测试并行稳定性**：`dotnet test --solution` 默认跨模块并行时，既有自转储集成测试（`MiniDumpWriteDump`）出现失败/挂起；本轮 `--max-parallel-test-modules 1` 汇总 215/216（同一自转储断言偶发失败），分项目/单独运行集成测试 40/40 通过，分项目合计 216/216。该问题与本轮改动无关，未调整测试。
+11. **测试并行稳定性**：`dotnet test --solution` 默认跨模块并行时，既有自转储集成测试（`MiniDumpWriteDump`）出现失败/挂起；本轮分项目运行 Domain 15/15、Engine 92/92、Windows 集成 41/41、UI Headless 73/73 全部通过（合计 221/221）。该问题与本轮改动无关，未调整测试。
 12. **更新生产路径边界**：真实 GitHub Releases 跨版本发布（tag/资产上传、网络代理/限流）与 EV 签名更新未在当前未签名开发构建上端到端验证；启动定时检查在真实 GUI 中的自动触发由代码与 Headless 测试覆盖（probe 模式按设计跳过网络检查）；更新器失败自动重启旧版的诊断路径由代码审查/集成断言覆盖，尚未用损坏包在真实 GUI 上演练。真实 `--updater` 自替换与哈希校验已端到端通过。
 13. **清理定时策略**：`Periodic` 策略的 1 小时级真实等待未实机运行；启动/手动/退出策略与后台执行已实测，清理统计仅计数。
+14. **数据可靠性边界**：真实窗口无响应（`IsHungAppWindow`）未在自动化测试中制造冻结窗口；极端 PPL 进程无法打开句柄时 `IsProtected` 保持 false（硬保护名单与动作前校验兜底）；元数据预取在后台异步完成，启动最初 1–数秒内可选列仍可能显示 `—`（随后自动填充，无数据不伪造）；内存/CPU 开销未做独立长期 soak 测量，预取队列/标志缓存有界（512/1024 项，TTL 与失败退避）。

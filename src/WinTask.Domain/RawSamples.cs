@@ -29,7 +29,8 @@ public readonly record struct RawProcessSample(
     bool IsElevated = false,
     string? UserName = null,
     string? UserSid = null,
-    long CycleTime = 0);
+    long CycleTime = 0,
+    bool IsHung = false);
 
 /// <summary>Result of one NT snapshot read: raw processes plus system CPU and memory counters.</summary>
 public sealed record RawProcessBatch(

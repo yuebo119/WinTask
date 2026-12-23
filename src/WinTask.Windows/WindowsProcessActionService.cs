@@ -208,7 +208,7 @@ public sealed unsafe class WindowsProcessActionService : IProcessActionService
         }
     }
 
-    private static CommandOutcome SetEfficiencyMode(ProcessCommand command)
+    private CommandOutcome SetEfficiencyMode(ProcessCommand command)
     {
         (nint handle, CommandOutcome? error) = OpenVerified(command, ProcessSetInformation);
         if (error is not null)
@@ -229,6 +229,11 @@ public sealed unsafe class WindowsProcessActionService : IProcessActionService
                 int native = Marshal.GetLastWin32Error();
                 string code = native is 5 ? WinTaskErrorCodes.AccessDenied : native is 87 or 50 ? WinTaskErrorCodes.NotSupported : WinTaskErrorCodes.SourceFailed;
                 return CommandOutcome.Fail(code, native is 87 or 50 ? "当前系统不支持效率模式" : "切换效率模式失败", "efficiency", native);
+            }
+
+            if (command.Target is { } target)
+            {
+                _snapshotSource.NotifyEfficiencyModeChanged(target, command.EnableEfficiencyMode);
             }
 
             return CommandOutcome.Ok(command.EnableEfficiencyMode ? "已启用效率模式" : "已退出效率模式");
@@ -525,13 +530,6 @@ public sealed unsafe class WindowsProcessActionService : IProcessActionService
         return (handle, null);
     }
 
-    [StructLayout(LayoutKind.Sequential)]
-    private struct ProcessPowerThrottlingState
-    {
-        public uint Version;
-        public uint ControlMask;
-        public uint StateMask;
-    }
 }
 
 /// <summary>Error codes shared with Engine's command policy; duplicated here because Windows does not reference Engine.</summary>

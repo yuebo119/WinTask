@@ -116,7 +116,7 @@ public static class Program
         TimeProvider timeProvider = TimeProvider.System;
         var store = new SnapshotStore();
         var meters = new PerformanceMeters();
-        var metadata = new ProcessMetadataService(windows.MetadataResolver);
+        var metadata = new ProcessMetadataService(windows.MetadataResolver, timeProvider: timeProvider);
         var sampler = new SamplingCoordinator(
             new SamplingSources(
                 windows.SnapshotSource,

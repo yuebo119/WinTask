@@ -334,18 +334,21 @@ public sealed class ProcessTableHeadlessTests
         SimpleActionService? actions = null,
         Func<string, ValueTask<Result<IHistoryService>>>? historyCopy = null,
         Func<CleanupSettings, LocalDataCleanupResult>? cleanup = null,
-        IProcessSnapshotSource? snapshotSource = null)
+        IProcessSnapshotSource? snapshotSource = null,
+        TimeProvider? timeProvider = null)
     {
         var store = new SnapshotStore();
+        TimeProvider time = timeProvider ?? TimeProvider.System;
         IProcessSnapshotSource processSource = snapshotSource ?? new SimpleProcessSource();
         var sampler = new SamplingCoordinator(
             new SamplingSources(processSource),
             store,
-            TimeProvider.System,
+            time,
             new SamplingOptions { SourceBudgetMs = 500 });
         actions ??= new SimpleActionService();
         return new AppRuntime
         {
+            TimeProvider = time,
             Snapshots = store,
             Sampler = sampler,
             Commands = new CommandDispatcher(actions),
@@ -463,6 +466,9 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(host.Root.RootElement.TextContent).Contains(first.Name).WithComparison(StringComparison.Ordinal);
         await Assert.That(host.Root.RootElement.TextContent).Contains("资源").WithComparison(StringComparison.Ordinal);
         await Assert.That(host.Root.RootElement.TextContent).Contains("身份").WithComparison(StringComparison.Ordinal);
+        await Assert.That(host.Root.RootElement.TextContent).Contains("其他 I/O").WithComparison(StringComparison.Ordinal);
+        await Assert.That(host.Root.RootElement.TextContent).Contains("总 I/O（读 + 写 + 其他）").WithComparison(StringComparison.Ordinal);
+        await Assert.That(host.Root.RootElement.TextContent).Contains("读取 IOPS").WithComparison(StringComparison.Ordinal);
         model.CloseDetail();
         host.RunFrames();
 
@@ -2173,7 +2179,24 @@ public sealed class ProcessTableHeadlessTests
                 CompressedBytes = MetricValue<long>.Valid(512L * 1024 * 1024, MetricSource.Win32),
                 HardwareReservedBytes = MetricValue<long>.Valid(256L * 1024 * 1024, MetricSource.Win32),
             };
-            return ValueTask.FromResult(Result<RawProcessBatch>.Success(new RawProcessBatch(processes.ToArray(), cpu, memory, 1_700_000_000_000 + _calls * 1000, _calls)));
+            return ValueTask.FromResult(Result<RawProcessBatch>.Success(new RawProcessBatch(processes.ToArray(), cpu, memory, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), _calls)));
+        }
+    }
+
+    private sealed class StaleProcessSource : IProcessSnapshotSource
+    {
+        public long TimestampUnixMs { get; set; } = DateTimeOffset.UtcNow.AddSeconds(-10).ToUnixTimeMilliseconds();
+
+        private int _calls;
+
+        public ValueTask<Result<RawProcessBatch>> ReadAsync(CancellationToken cancellationToken = default)
+        {
+            _calls++;
+            var processes = new List<RawProcessSample>
+            {
+                new(new ProcessKey(100, 1000), 0, "notepad.exe", @"C:\Windows\notepad.exe", _calls * 10_000_000L, 4, 100, 8, 1, 64L * 1024 * 1024, 70L * 1024 * 1024, 80L * 1024 * 1024, _calls * 1000, 0, 0, 0, 0, 0, false, false, false, true),
+            };
+            return ValueTask.FromResult(Result<RawProcessBatch>.Success(new RawProcessBatch(processes.ToArray(), CpuSystemMetrics.Unavailable, MemorySystemMetrics.Unavailable, TimestampUnixMs, _calls)));
         }
     }
 
@@ -2206,7 +2229,7 @@ public sealed class ProcessTableHeadlessTests
                 CompressedBytes = MetricValue<long>.Valid(512L * 1024 * 1024, MetricSource.Win32),
                 HardwareReservedBytes = MetricValue<long>.Valid(256L * 1024 * 1024, MetricSource.Win32),
             };
-            return ValueTask.FromResult(Result<RawProcessBatch>.Success(new RawProcessBatch(processes.ToArray(), cpu, memory, 1_700_000_000_000 + _calls * 1000, _calls)));
+            return ValueTask.FromResult(Result<RawProcessBatch>.Success(new RawProcessBatch(processes.ToArray(), cpu, memory, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), _calls)));
         }
     }
 
@@ -3675,6 +3698,58 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(legacyRows.Any(r => r.IsGroup)).IsFalse().Because("legacy grouping by executable name does not aggregate process trees");
         await Assert.That(legacyRows.Any(r => r.IsSection)).IsFalse().Because("unified partition setting stays active");
         await Assert.That(legacyRows.Count(r => r.IsProcess)).IsEqualTo(10);
+    }
+
+    [Test]
+    public async Task Stale_snapshot_marks_status_bar_and_process_page_and_clears_on_recovery()
+    {
+        var source = new StaleProcessSource();
+        var time = new HeadlessTimeProvider();
+        AppRuntime runtime = CreateRuntime(snapshotSource: source, timeProvider: time);
+        await runtime.Sampler.SampleOnceAsync();
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames(20);
+        AppModel model = page.Model!;
+        await Assert.That(model.Ui.Peek().DataStale).IsFalse();
+
+        // Sampling stops publishing; after max(2 x interval, 2.5 s) the UI must mark the snapshot stale.
+        time.Advance(TimeSpan.FromSeconds(6));
+        model.TickFreshness();
+        host.RunFrames(20);
+        await Assert.That(model.Ui.Peek().DataStale).IsTrue();
+        Element live = await Assert.That(host.FindAll(e => HasClass(e, "wt-live-ind") && HasClass(e, "stale"))).HasSingleItem();
+        await Assert.That(live.TextContent).Contains("数据过期").WithComparison(StringComparison.Ordinal);
+        await Assert.That(host.Root.RootElement.TextContent).Contains("最后更新").WithComparison(StringComparison.Ordinal);
+        Element banner = await Assert.That(host.FindAll(e => HasClass(e, "wt-stale-banner"))).HasSingleItem();
+        await Assert.That(banner.TextContent).Contains("数据已过期 · 显示上次成功采样，等待采样恢复").WithComparison(StringComparison.Ordinal);
+
+        await runtime.Sampler.SampleOnceAsync();
+        page.RefreshNow();
+        host.RunFrames(20);
+        await Assert.That(model.Ui.Peek().DataStale).IsFalse();
+        await Assert.That(host.FindAll(e => HasClass(e, "wt-stale-banner"))).IsEmpty();
+        Element liveNow = await Assert.That(host.FindAll(e => HasClass(e, "wt-live-ind"))).HasSingleItem();
+        await Assert.That(liveNow.TextContent).Contains("实时").WithComparison(StringComparison.Ordinal);
+    }
+
+    private sealed class HeadlessTimeProvider : TimeProvider
+    {
+        private DateTimeOffset _now = new(2026, 12, 21, 0, 0, 0, TimeSpan.Zero);
+        private long _timestamp = 1_000_000;
+
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+
+        public override DateTimeOffset GetUtcNow() => _now;
+
+        public override long GetTimestamp() => _timestamp;
+
+        public void Advance(TimeSpan delta)
+        {
+            _now += delta;
+            _timestamp += delta.Ticks;
+        }
     }
 
     [Test]

@@ -204,6 +204,61 @@ public sealed unsafe class WindowsAdapterIntegrationTests
     }
 
     [Test]
+    public async Task Process_flags_reflect_efficiency_mode_and_protection_on_a_spawned_child()
+    {
+        var source = new NativeProcessSnapshotSource();
+        var actions = new WindowsProcessActionService(source);
+        using Process child = Process.Start(new ProcessStartInfo
+        {
+            FileName = "ping.exe",
+            Arguments = "127.0.0.1 -n 30",
+            UseShellExecute = false,
+            CreateNoWindow = true,
+        })!;
+        try
+        {
+            await Task.Delay(250);
+            Result<RawProcessBatch> before = await source.ReadAsync();
+            RawProcessSample raw = before.Value.Processes.First(p => p.Key.Pid == (uint)child.Id);
+            await Assert.That(raw.IsProtected).IsFalse();
+
+            CommandOutcome enable = await actions.ExecuteAsync(new ProcessCommand
+            {
+                Kind = ProcessCommandKind.SetEfficiencyMode,
+                Target = raw.Key,
+                TargetName = raw.Name,
+                EnableEfficiencyMode = true,
+            });
+            await Assert.That(enable.Success).IsTrue().Because($"efficiency enable: {enable.ErrorCode} {enable.Message} {enable.NativeCode}");
+
+            Result<RawProcessBatch> after = await source.ReadAsync();
+            RawProcessSample rawAfter = after.Value.Processes.First(p => p.Key.Pid == (uint)child.Id);
+            await Assert.That(rawAfter.IsEfficiencyMode).IsTrue();
+            await Assert.That(ProcessFlagProbe.TryQuery(raw.Key, out ProcessFlagState direct)).IsTrue();
+            await Assert.That(direct.IsEfficiencyMode).IsTrue();
+            await Assert.That(direct.IsProtected).IsFalse();
+
+            CommandOutcome disable = await actions.ExecuteAsync(new ProcessCommand
+            {
+                Kind = ProcessCommandKind.SetEfficiencyMode,
+                Target = raw.Key,
+                TargetName = raw.Name,
+                EnableEfficiencyMode = false,
+            });
+            await Assert.That(disable.Success).IsTrue();
+            Result<RawProcessBatch> disabled = await source.ReadAsync();
+            await Assert.That(disabled.Value.Processes.First(p => p.Key.Pid == (uint)child.Id).IsEfficiencyMode).IsFalse();
+        }
+        finally
+        {
+            if (!child.HasExited)
+            {
+                child.Kill();
+            }
+        }
+    }
+
+    [Test]
     public async Task Process_actions_reject_protected_and_invalid_targets()
     {
         var actions = new WindowsProcessActionService();
@@ -303,10 +358,16 @@ public sealed unsafe class WindowsAdapterIntegrationTests
 
         using var gpuSource = new PdhGpuSource();
         Result<GpuBatch> firstGpu = await gpuSource.ReadAsync();
+        await Assert.That(firstGpu.IsSuccess).IsTrue();
+        await Assert.That(firstGpu.Value.IsReady).IsFalse().Because("PDH GPU counters need the second collection before per-process utilization is valid");
+        await Assert.That(firstGpu.Value.Processes).IsEmpty();
         await Task.Delay(300);
         Result<GpuBatch> secondGpu = await gpuSource.ReadAsync();
-        await Assert.That(firstGpu.IsSuccess).IsTrue();
         await Assert.That(secondGpu.IsSuccess).IsTrue();
+        if (!secondGpu.Value.IsReady)
+        {
+            await Assert.That(secondGpu.Value.Processes).IsEmpty();
+        }
         bool hasHardwareGpu = secondGpu.Value.Adapters.Any(a => !a.IsSoftware);
         foreach (GpuAdapterMetrics adapter in secondGpu.Value.Adapters)
         {

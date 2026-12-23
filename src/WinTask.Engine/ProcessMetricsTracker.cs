@@ -64,6 +64,10 @@ public sealed class ProcessMetricsTracker
         long?[] commitBytes = columns.CommitBytes;
         long?[] readRates = columns.ReadBytesPerSecond;
         long?[] writeRates = columns.WriteBytesPerSecond;
+        long?[] otherRates = columns.OtherBytesPerSecond;
+        double?[] readIops = columns.ReadOperationsPerSecond;
+        double?[] writeIops = columns.WriteOperationsPerSecond;
+        double?[] otherIops = columns.OtherOperationsPerSecond;
         long?[] netSendRates = columns.NetworkSendBytesPerSecond;
         long?[] netReceiveRates = columns.NetworkReceiveBytesPerSecond;
         long?[] gpuDedicatedBytes = columns.GpuDedicatedMemoryBytes;
@@ -95,11 +99,21 @@ public sealed class ProcessMetricsTracker
             long? diskBytes = null;
             long? readBytes = null;
             long? writeBytes = null;
+            long? otherBytes = null;
+            double? readOps = null;
+            double? writeOps = null;
+            double? otherOps = null;
             if (hasPrevious)
             {
                 readBytes = Math.Max(0, (long)((raw.ReadTransferBytes - prev.ReadBytes) / deltaSeconds));
                 writeBytes = Math.Max(0, (long)((raw.WriteTransferBytes - prev.WriteBytes) / deltaSeconds));
+                otherBytes = Math.Max(0, (long)((raw.OtherTransferBytes - prev.OtherBytes) / deltaSeconds));
+                // Default "Disk" column keeps the Task Manager-comparable read+write throughput;
+                // other I/O and IOPS are exposed separately in details (docs/wintask-metrics-spec.md §3.1).
                 diskBytes = readBytes + writeBytes;
+                readOps = Math.Max(0d, (raw.ReadOperationCount - prev.ReadOps) / deltaSeconds);
+                writeOps = Math.Max(0d, (raw.WriteOperationCount - prev.WriteOps) / deltaSeconds);
+                otherOps = Math.Max(0d, (raw.OtherOperationCount - prev.OtherOps) / deltaSeconds);
             }
 
             double? netMbps = null;
@@ -168,6 +182,11 @@ public sealed class ProcessMetricsTracker
                 flags |= ProcessFlags.Protected;
             }
 
+            if (raw.IsHung)
+            {
+                flags |= ProcessFlags.Hung;
+            }
+
             if (isElevated)
             {
                 flags |= ProcessFlags.Elevated;
@@ -175,7 +194,7 @@ public sealed class ProcessMetricsTracker
 
             keys[i] = raw.Key;
             names[i] = raw.Name;
-            statuses[i] = raw.IsSuspended ? "已挂起" : raw.IsEfficiencyMode ? "效率模式" : "正在运行";
+            statuses[i] = raw.IsSuspended ? "已挂起" : raw.IsHung ? "无响应" : raw.IsEfficiencyMode ? "效率模式" : "正在运行";
             paths[i] = path;
             groupNames[i] = Grouping.NameFor(raw.Name, path);
             gpuEngines[i] = gpuEngine;
@@ -199,6 +218,10 @@ public sealed class ProcessMetricsTracker
             commitBytes[i] = raw.PagefileBytes;
             readRates[i] = readBytes;
             writeRates[i] = writeBytes;
+            otherRates[i] = otherBytes;
+            readIops[i] = readOps;
+            writeIops[i] = writeOps;
+            otherIops[i] = otherOps;
             netSendRates[i] = netSendBps;
             netReceiveRates[i] = netReceiveBps;
             gpuDedicatedBytes[i] = gpuDedicated;
@@ -210,6 +233,9 @@ public sealed class ProcessMetricsTracker
                 raw.ReadTransferBytes,
                 raw.WriteTransferBytes,
                 raw.OtherTransferBytes,
+                raw.ReadOperationCount,
+                raw.WriteOperationCount,
+                raw.OtherOperationCount,
                 raw.CycleTime);
         }
 
@@ -263,6 +289,9 @@ public sealed class ProcessMetricsTracker
         long ReadBytes,
         long WriteBytes,
         long OtherBytes,
+        long ReadOps,
+        long WriteOps,
+        long OtherOps,
         long CycleTime);
 }
 
