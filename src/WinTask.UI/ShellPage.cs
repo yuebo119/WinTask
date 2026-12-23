@@ -33,6 +33,8 @@ public sealed class ShellPage : Component
     private ConnectionsPage? _connectionsPage;
     private HistoryPage? _historyPage;
     private AboutPane? _aboutPane;
+    private StatusBarView? _statusBar;
+    private DetailSheetHost? _detailHost;
     private Timer? _timer;
     private bool _subscribed;
     private bool _uiTickWarmed;
@@ -247,7 +249,6 @@ public sealed class ShellPage : Component
         }
 
         UiState ui = model.Ui.Value;
-        SnapshotView snapshot = model.Snapshot.Value;
         AppSettings settings = model.Settings;
 
         bool dark = ResolveDark(model, ui);
@@ -286,7 +287,7 @@ public sealed class ShellPage : Component
                 BuildTitleBar(model),
                 BuildClassicMenuBar(model, ui),
                 BuildTabs(model, ui),
-                BuildContent(model, ui, snapshot, ShouldAnimatePage(model, ui)),
+                BuildContent(model, ui, ShouldAnimatePage(model, ui)),
             ],
         };
         app.Attributes["data-wt-dark"] = dark ? "true" : null;
@@ -296,10 +297,12 @@ public sealed class ShellPage : Component
         app.Attributes["data-wt-classic-open"] = ui.ClassicMenu is not null ? "true" : null;
         if (settings.Appearance.ShowStatusBar)
         {
-            app.Children.Add(BuildStatusBar(model, ui, snapshot));
+            _statusBar ??= new StatusBarView();
+            _statusBar.Model = model;
+            app.Children.Add(_statusBar);
         }
 
-        Node andScope = BuildOverlays(model, ui, snapshot);
+        Node andScope = BuildOverlays(model, ui);
         app.Children.Add(andScope);
         foreach (Div edge in BuildResizeEdges())
         {
@@ -643,7 +646,7 @@ public sealed class ShellPage : Component
         return allowed && _pageMotionStart > 0 && now - _pageMotionStart < 220;
     }
 
-    private Node BuildContent(AppModel model, UiState ui, SnapshotView snapshot, bool animateIn)
+    private Node BuildContent(AppModel model, UiState ui, bool animateIn)
     {
         var content = new Div { Class = "wt-content" + (animateIn ? " wt-motion-page" : string.Empty) };
         switch (ui.Page)
@@ -687,25 +690,9 @@ public sealed class ShellPage : Component
                 break;
         }
 
-        Node? detail = ui.Page switch
-        {
-            AppPage.Processes => ProcessPage.BuildDetailSheet(model, ui, snapshot),
-            AppPage.Services => ServicesPage.BuildDetailSheet(model, ui, model.Services.Value),
-            AppPage.Startup => StartupPage.BuildDetailSheet(model, ui, model.StartupItems.Value),
-            AppPage.Connections => ConnectionsPage.BuildDetailSheet(model, ui, model.Connections.Value),
-            _ => null,
-        };
-        if (detail is not null)
-        {
-            content.Children.Add(detail);
-        }
-
-        Node? hardware = PerformancePage.BuildHardwareSheet(model, ui, model.Hardware.Peek(), model.HardwareLoading.Peek());
-        if (hardware is not null)
-        {
-            content.Children.Add(hardware);
-        }
-
+        _detailHost ??= new DetailSheetHost();
+        _detailHost.Model = model;
+        content.Children.Add(_detailHost);
         return content;
     }
 
@@ -736,7 +723,7 @@ public sealed class ShellPage : Component
         };
     }
 
-    private static Node BuildStatusBar(AppModel model, UiState ui, SnapshotView snapshot)
+    internal static Node BuildStatusBar(AppModel model, UiState ui, SnapshotView snapshot)
     {
         var left = new Div { Class = "wt-status-group" };
         left.Children.Add(new Div
@@ -908,7 +895,7 @@ public sealed class ShellPage : Component
         return allowMotion && _overlayOpenedAt.TryGetValue(key, out long openedAt) && now - openedAt < 240;
     }
 
-    private Node BuildOverlays(AppModel model, UiState ui, SnapshotView snapshot)
+    private Node BuildOverlays(AppModel model, UiState ui)
     {
         var layer = new Div { Class = "wt-overlay-layer" };
         bool allowMotion = AutoRefresh && !model.Settings.Appearance.ReduceMotion;
@@ -949,7 +936,7 @@ public sealed class ShellPage : Component
 
         if (ui.PaletteOpen)
         {
-            layer.Children.Add(Overlays.BuildPalette(model, ui, snapshot, _paletteRef, paletteIn));
+            layer.Children.Add(Overlays.BuildPalette(model, ui, model.Snapshot.Value, _paletteRef, paletteIn));
         }
 
         if (ui.SettingsOpen)

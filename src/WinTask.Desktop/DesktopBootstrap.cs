@@ -45,6 +45,8 @@ public sealed class DesktopBootstrap
 
     public int ProbeSeconds { get; init; } = 5;
 
+    public bool ProbeTour { get; init; }
+
     public double MainToReadyMs { get; set; }
 
     public int MemoryTrimCount { get; set; }
@@ -61,10 +63,13 @@ public sealed class DesktopBootstrap
 
     public Action<AppSettings>? SettingsChanged { get; set; }
 
+    public Action? PageChanged { get; set; }
+
     public void OnModelCreated(AppModel model)
     {
         Model = model;
         model.SettingsChanged = settings => SettingsChanged?.Invoke(settings);
+        model.PageChanged = _ => PageChanged?.Invoke();
         model.RestartElevatedAsync = () =>
         {
             string exePath = Environment.ProcessPath ?? string.Empty;

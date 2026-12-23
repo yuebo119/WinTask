@@ -15,7 +15,10 @@ public sealed class AboutPane : Component
 {
     private const double MinThumbHeight = 28d;
 
-    private readonly ScrollController _controller = new();
+    private ScrollController _controller = new();
+    private double _savedScrollX;
+    private double _savedScrollY;
+    private bool _restoreScroll;
     private readonly Ref<Element> _viewportRef = new();
     private readonly Ref<Element> _trackRef = new();
     private readonly Ref<Element> _thumbRef = new();
@@ -25,6 +28,30 @@ public sealed class AboutPane : Component
     private double _dragStartOffset;
 
     public AppModel? Model { get; set; }
+
+    protected override void OnUnmount()
+    {
+        _savedScrollX = _controller.OffsetX;
+        _savedScrollY = _controller.OffsetY;
+        _restoreScroll = _savedScrollX > 0.5 || _savedScrollY > 0.5;
+        // Drop the unmounted scroll element reference held by the controller.
+        _controller = new ScrollController();
+        _dragging = false;
+        base.OnUnmount();
+    }
+
+    private void ScheduleScrollRestore()
+    {
+        if (!_restoreScroll)
+        {
+            return;
+        }
+
+        _restoreScroll = false;
+        double x = _savedScrollX;
+        double y = _savedScrollY;
+        Root?.RequestAfterLayout(() => _controller.JumpTo(x, y));
+    }
 
     protected override Node Build()
     {
@@ -62,6 +89,7 @@ public sealed class AboutPane : Component
         };
         track.Attributes["aria-hidden"] = "true";
         Root?.RequestAfterLayout(UpdateScrollbar);
+        ScheduleScrollRestore();
         return Loc.Apply(new Div { Class = "wt-about-pane", Children = [viewport, track] });
     }
 

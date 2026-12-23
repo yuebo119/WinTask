@@ -15,6 +15,8 @@ public sealed class ProcessPage : Component
 
     public Ref<Element>? SearchRef { get; set; }
 
+    private ProcessToolbarView? _toolbar;
+
     protected override Node Build()
     {
         Loc.Use(Model?.Settings.Language.Preference ?? LanguagePreference.SimplifiedChinese);
@@ -53,7 +55,10 @@ public sealed class ProcessPage : Component
 
         // The toolbar (and its search box) always stays visible; multi-selection actions live in
         // the right-click menu and keyboard shortcuts like Windows 11 Task Manager.
-        Node header = BuildToolbar(model, snapshot, ui);
+        _toolbar ??= new ProcessToolbarView();
+        _toolbar.Model = model;
+        _toolbar.SearchRef = SearchRef;
+        Node header = _toolbar;
 
         var table = new ProcessTable
         {
@@ -123,7 +128,7 @@ public sealed class ProcessPage : Component
         return page;
     }
 
-    private Node BuildToolbar(AppModel model, SnapshotView snapshot, UiState ui)
+    internal static Node BuildToolbar(AppModel model, UiState ui, Ref<Element>? searchRef)
     {
         var viewSegment = new Div { Class = "wt-seg", Role = Role.Group, AriaLabel = "进程视图" };
         AddSegment(viewSegment, "应用", ProcessViewMode.Apps, ui.ViewMode, model, WtIcons.Apps);
@@ -135,7 +140,7 @@ public sealed class ProcessPage : Component
             Value = ui.Search,
             Placeholder = "搜索名称、PID 或命令行",
             AriaLabel = "搜索进程",
-            Ref = SearchRef,
+            Ref = searchRef,
             OnInput = e => model.SetSearch(e.Value),
             OnSubmit = e =>
             {

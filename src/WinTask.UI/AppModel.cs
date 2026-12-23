@@ -785,8 +785,11 @@ public sealed partial class AppModel
 
     public void UpdateUi(Func<UiState, UiState> updater) => Ui.Update(updater);
 
+    public Action<AppPage>? PageChanged { get; set; }
+
     public void SetPage(AppPage page)
     {
+        AppPage previousPage = Ui.Peek().Page;
         UpdateUi(s => s with { Page = page, ContextMenu = null, AppMenuOpen = false, ClassicMenu = null, PaletteOpen = false });
         Settings.ProcessTable.SelectedPage = page;
         if (page == AppPage.Performance)
@@ -796,6 +799,10 @@ public sealed partial class AppModel
 
         _ = OnPageActivatedAsync(page);
         _ = SaveSettingsAsync();
+        if (previousPage != page)
+        {
+            PageChanged?.Invoke(page);
+        }
     }
 
     public void SetViewMode(ProcessViewMode mode)

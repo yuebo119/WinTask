@@ -28,14 +28,83 @@ public sealed class ConnectionsPage : Component
     ];
 
     private static readonly Dictionary<string, double> s_emptyWidths = [];
-    private readonly ScrollController _scrollController = new();
+    private readonly ManagementVirtualizer _virtual = new();
+    private ScrollController _scrollController;
+    private double _savedScrollX;
+    private double _savedScrollY;
+    private bool _restoreScroll;
+    private int _virtualRowCount;
+    private int _renderedFirst = -1;
+    private int _renderedLast = -1;
     private ManagementColumnResize? _columnResize;
     private int _lastScrollRevision = -1;
+
+    public ConnectionsPage() => _scrollController = CreateScrollController();
+
+    private ScrollController CreateScrollController()
+    {
+        var controller = new ScrollController();
+        controller.Scrolled += OnVirtualScrolled;
+        return controller;
+    }
+
+    private void OnVirtualScrolled(ScrollEvent e)
+    {
+        _virtual.OnScrolled(e);
+        UpdateVirtualWindow();
+    }
+
+    private void UpdateVirtualWindow()
+    {
+        (int first, int last) = _virtual.Compute(_virtualRowCount, _scrollController.ViewportSize.Height);
+        if (first == _renderedFirst && last == _renderedLast)
+        {
+            return;
+        }
+
+        _renderedFirst = first;
+        _renderedLast = last;
+        Invalidate();
+    }
 
     private ManagementColumnResize EnsureColumns() => _columnResize ??= new ManagementColumnResize(
         s_columns,
         () => Model?.Settings.Tables.Connections ?? s_emptyWidths,
         widths => Model?.UpdateSettings(s => s.Tables.Connections = new Dictionary<string, double>(widths)));
+
+    protected override void OnUnmount()
+    {
+        ReleaseScrollController();
+        base.OnUnmount();
+    }
+
+    private void ReleaseScrollController()
+    {
+        _savedScrollX = _scrollController.OffsetX;
+        _savedScrollY = _scrollController.OffsetY;
+        _restoreScroll = _savedScrollX > 0.5 || _savedScrollY > 0.5;
+        // AwAUI's ScrollController keeps a reference to its last scroll Element after the
+        // element is unmounted. Drop our reference so the old page element tree can be collected.
+        _scrollController.Scrolled -= OnVirtualScrolled;
+        _scrollController = CreateScrollController();
+        _virtual.SetOffset(0);
+        _renderedFirst = -1;
+        _renderedLast = -1;
+    }
+
+    private void ScheduleScrollRestore()
+    {
+        if (!_restoreScroll)
+        {
+            return;
+        }
+
+        _restoreScroll = false;
+        _virtual.SetOffset(_savedScrollY);
+        double x = _savedScrollX;
+        double y = _savedScrollY;
+        Root?.RequestAfterLayout(() => _scrollController.JumpTo(x, y));
+    }
 
     protected override Node Build()
     {
@@ -61,10 +130,14 @@ public sealed class ConnectionsPage : Component
             rows.RemoveAll(IsSystemConnection);
         }
 
+        ScheduleScrollRestore();
         var toolbar = BuildToolbar(model, ui, all);
         var rowRefs = new Dictionary<string, Ref<Element>>(StringComparer.Ordinal);
         ManagementColumnResize columns = EnsureColumns();
-        var table = BuildTable(model, ui, rows, loading, error, rowRefs, columns);
+        string? scrollKey = !string.IsNullOrEmpty(ui.ManagementScrollKey) && ui.ManagementScrollRevision != _lastScrollRevision
+            ? ui.ManagementScrollKey
+            : null;
+        var table = BuildTable(model, ui, rows, loading, error, rowRefs, columns, scrollKey);
         Root?.RequestAfterLayout(columns.ApplyToRoot);
         RequestScroll(ui, rowRefs);
         return new Div
@@ -190,7 +263,59 @@ public sealed class ConnectionsPage : Component
         });
     }
 
-    private Node BuildTable(AppModel model, UiState ui, List<ConnectionInfo> rows, bool loading, string? error, Dictionary<string, Ref<Element>> rowRefs, ManagementColumnResize columns)
+    private readonly record struct ConnectionDisplayRow(ConnectionInfo? Item, ConnectionGroup? Group, bool Expanded, bool Indented);
+
+    private static int FindDisplayIndex(List<ConnectionDisplayRow> displayRows, string key)
+    {
+        for (int i = 0; i < displayRows.Count; i++)
+        {
+            ConnectionDisplayRow entry = displayRows[i];
+            if (entry.Item is { } item && string.Equals(item.Id, key, StringComparison.Ordinal))
+            {
+                return i;
+            }
+        }
+
+        for (int i = 0; i < displayRows.Count; i++)
+        {
+            ConnectionDisplayRow entry = displayRows[i];
+            if (entry.Group is { } group && string.Equals(group.Key, key, StringComparison.Ordinal))
+            {
+                return i;
+            }
+        }
+
+        return -1;
+    }
+
+    private static Node BuildGroupRow(AppModel model, UiState ui, ConnectionGroup group, bool expanded)
+    {
+        var headerCells = new List<Node>
+        {
+            BuildGroupCell(group, expanded, ui.ConnectionGrouped),
+            ManagementUi.Cell(string.Empty),
+            ManagementUi.Cell(string.Empty),
+            ManagementUi.Cell(string.Empty),
+            ManagementUi.Cell(string.Empty),
+            ManagementUi.Cell(string.Empty),
+            ManagementUi.Cell(string.Empty),
+            ManagementUi.Cell(string.Empty),
+        };
+        string groupKey = group.Key;
+        return ManagementUi.Row(
+            string.Empty,
+            selected: false,
+            group: true,
+            onClick: e =>
+            {
+                e.StopPropagation();
+                model.ToggleConnectionGroupCollapsed(groupKey);
+            },
+            cells: headerCells,
+            ariaLabel: Loc.T(group.Title) + (Loc.IsEnglish ? " (" : "（") + group.Items.Count.ToString(CultureInfo.InvariantCulture) + (Loc.IsEnglish ? " connections)" : " 个连接）"));
+    }
+
+    private Node BuildTable(AppModel model, UiState ui, List<ConnectionInfo> rows, bool loading, string? error, Dictionary<string, Ref<Element>> rowRefs, ManagementColumnResize columns, string? scrollKey)
     {
         var table = new Div { Class = "wt-mt", Role = Role.Grid, AriaLabel = "连接列表", Style = columns.BuildStyle(), Ref = columns.TableRef };
         table.Attributes["role"] = "grid";
@@ -220,7 +345,7 @@ public sealed class ConnectionsPage : Component
         }
         else
         {
-            var inner = new Div { Class = "wt-mt-inner" };
+            var displayRows = new List<ConnectionDisplayRow>(rows.Count + 16);
             if (ui.ConnectionGrouped)
             {
                 List<ConnectionGroup> groups = ConnectionViewLogic.GroupByApp(rows);
@@ -228,29 +353,7 @@ public sealed class ConnectionsPage : Component
                 {
                     ConnectionGroup group = groups[g];
                     bool expanded = !ui.CollapsedConnectionGroups.Contains(group.Key);
-                    var headerCells = new List<Node>
-                    {
-                        BuildGroupCell(group, expanded, ui.ConnectionGrouped),
-                        ManagementUi.Cell(string.Empty),
-                        ManagementUi.Cell(string.Empty),
-                        ManagementUi.Cell(string.Empty),
-                        ManagementUi.Cell(string.Empty),
-                        ManagementUi.Cell(string.Empty),
-                        ManagementUi.Cell(string.Empty),
-                        ManagementUi.Cell(string.Empty),
-                    };
-                    string groupKey = group.Key;
-                    inner.Children.Add(ManagementUi.Row(
-                        string.Empty,
-                        selected: false,
-                        group: true,
-                        onClick: e =>
-                        {
-                            e.StopPropagation();
-                            model.ToggleConnectionGroupCollapsed(groupKey);
-                        },
-                        cells: headerCells,
-                        ariaLabel: Loc.T(group.Title) + (Loc.IsEnglish ? " (" : "（") + group.Items.Count.ToString(CultureInfo.InvariantCulture) + (Loc.IsEnglish ? " connections)" : " 个连接）")));
+                    displayRows.Add(new ConnectionDisplayRow(null, group, expanded, false));
                     if (!expanded)
                     {
                         continue;
@@ -258,7 +361,7 @@ public sealed class ConnectionsPage : Component
 
                     for (int i = 0; i < group.Items.Count; i++)
                     {
-                        inner.Children.Add(BuildConnectionRow(model, ui, group.Items[i], indented: true, rowRefs));
+                        displayRows.Add(new ConnectionDisplayRow(group.Items[i], null, true, true));
                     }
                 }
             }
@@ -266,8 +369,38 @@ public sealed class ConnectionsPage : Component
             {
                 for (int i = 0; i < rows.Count; i++)
                 {
-                    inner.Children.Add(BuildConnectionRow(model, ui, rows[i], indented: false, rowRefs));
+                    displayRows.Add(new ConnectionDisplayRow(rows[i], null, true, false));
                 }
+            }
+
+            _virtualRowCount = displayRows.Count;
+            int includeIndex = scrollKey is null ? -1 : FindDisplayIndex(displayRows, scrollKey);
+            (int first, int last) = _virtual.Compute(displayRows.Count, _scrollController.ViewportSize.Height, includeIndex);
+            _renderedFirst = first;
+            _renderedLast = last;
+            var inner = new Div { Class = "wt-mt-inner" };
+            if (first > 0)
+            {
+                inner.Children.Add(ServicesPage.VirtualSpacer(first * ManagementVirtualizer.RowHeight));
+            }
+
+            for (int index = first; index <= last; index++)
+            {
+                ConnectionDisplayRow entry = displayRows[index];
+                if (entry.Group is { } group)
+                {
+                    inner.Children.Add(BuildGroupRow(model, ui, group, entry.Expanded));
+                }
+                else if (entry.Item is { } connection)
+                {
+                    inner.Children.Add(BuildConnectionRow(model, ui, connection, entry.Indented, rowRefs));
+                }
+            }
+
+            int trailing = displayRows.Count - 1 - last;
+            if (trailing > 0)
+            {
+                inner.Children.Add(ServicesPage.VirtualSpacer(trailing * ManagementVirtualizer.RowHeight));
             }
 
             scroll.Children.Add(inner);

@@ -27,14 +27,83 @@ public sealed class ServicesPage : Component
     ];
 
     private static readonly Dictionary<string, double> s_emptyWidths = [];
-    private readonly ScrollController _scrollController = new();
+    private readonly ManagementVirtualizer _virtual = new();
+    private ScrollController _scrollController;
+    private double _savedScrollX;
+    private double _savedScrollY;
+    private bool _restoreScroll;
+    private int _virtualRowCount;
+    private int _renderedFirst = -1;
+    private int _renderedLast = -1;
     private ManagementColumnResize? _columnResize;
     private int _lastScrollRevision = -1;
+
+    public ServicesPage() => _scrollController = CreateScrollController();
+
+    private ScrollController CreateScrollController()
+    {
+        var controller = new ScrollController();
+        controller.Scrolled += OnVirtualScrolled;
+        return controller;
+    }
+
+    private void OnVirtualScrolled(ScrollEvent e)
+    {
+        _virtual.OnScrolled(e);
+        UpdateVirtualWindow();
+    }
+
+    private void UpdateVirtualWindow()
+    {
+        (int first, int last) = _virtual.Compute(_virtualRowCount, _scrollController.ViewportSize.Height);
+        if (first == _renderedFirst && last == _renderedLast)
+        {
+            return;
+        }
+
+        _renderedFirst = first;
+        _renderedLast = last;
+        Invalidate();
+    }
 
     private ManagementColumnResize EnsureColumns() => _columnResize ??= new ManagementColumnResize(
         s_columns,
         () => Model?.Settings.Tables.Services ?? s_emptyWidths,
         widths => Model?.UpdateSettings(s => s.Tables.Services = new Dictionary<string, double>(widths)));
+
+    protected override void OnUnmount()
+    {
+        ReleaseScrollController();
+        base.OnUnmount();
+    }
+
+    private void ReleaseScrollController()
+    {
+        _savedScrollX = _scrollController.OffsetX;
+        _savedScrollY = _scrollController.OffsetY;
+        _restoreScroll = _savedScrollX > 0.5 || _savedScrollY > 0.5;
+        // AwAUI's ScrollController keeps a reference to its last scroll Element after the
+        // element is unmounted. Drop our reference so the old page element tree can be collected.
+        _scrollController.Scrolled -= OnVirtualScrolled;
+        _scrollController = CreateScrollController();
+        _virtual.SetOffset(0);
+        _renderedFirst = -1;
+        _renderedLast = -1;
+    }
+
+    private void ScheduleScrollRestore()
+    {
+        if (!_restoreScroll)
+        {
+            return;
+        }
+
+        _restoreScroll = false;
+        _virtual.SetOffset(_savedScrollY);
+        double x = _savedScrollX;
+        double y = _savedScrollY;
+        Root?.RequestAfterLayout(() => _scrollController.JumpTo(x, y));
+    }
 
     protected override Node Build()
     {
@@ -56,10 +125,14 @@ public sealed class ServicesPage : Component
         string? error = model.ServicesError.Value;
         List<ServiceInfo> rows = ServiceViewLogic.Filter(all, ui.ServiceSearch, ui.ServiceFilter, ui.ServiceSortKey, ui.ServiceSortDescending);
 
+        ScheduleScrollRestore();
         var toolbar = BuildToolbar(model, ui, all);
         var rowRefs = new Dictionary<string, Ref<Element>>(StringComparer.OrdinalIgnoreCase);
         ManagementColumnResize columns = EnsureColumns();
-        var table = BuildTable(model, ui, rows, loading, error, rowRefs, columns);
+        string? scrollKey = !string.IsNullOrEmpty(ui.ManagementScrollKey) && ui.ManagementScrollRevision != _lastScrollRevision
+            ? ui.ManagementScrollKey
+            : null;
+        var table = BuildTable(model, ui, rows, loading, error, rowRefs, columns, scrollKey);
         Root?.RequestAfterLayout(columns.ApplyToRoot);
         RequestScroll(ui, rowRefs);
         return new Div
@@ -136,7 +209,7 @@ public sealed class ServicesPage : Component
         });
     }
 
-    private Node BuildTable(AppModel model, UiState ui, List<ServiceInfo> rows, bool loading, string? error, Dictionary<string, Ref<Element>> rowRefs, ManagementColumnResize columns)
+    private Node BuildTable(AppModel model, UiState ui, List<ServiceInfo> rows, bool loading, string? error, Dictionary<string, Ref<Element>> rowRefs, ManagementColumnResize columns, string? scrollKey)
     {
         var table = new Div { Class = "wt-mt", Role = Role.Grid, AriaLabel = "服务列表", Style = columns.BuildStyle(), Ref = columns.TableRef };
         table.Attributes["role"] = "grid";
@@ -166,8 +239,30 @@ public sealed class ServicesPage : Component
         }
         else
         {
+            _virtualRowCount = rows.Count;
+            int includeIndex = -1;
+            if (scrollKey is not null)
+            {
+                for (int i = 0; i < rows.Count; i++)
+                {
+                    if (string.Equals(rows[i].Name, scrollKey, StringComparison.OrdinalIgnoreCase))
+                    {
+                        includeIndex = i;
+                        break;
+                    }
+                }
+            }
+
+            (int first, int last) = _virtual.Compute(rows.Count, _scrollController.ViewportSize.Height, includeIndex);
+            _renderedFirst = first;
+            _renderedLast = last;
             var inner = new Div { Class = "wt-mt-inner" };
-            for (int i = 0; i < rows.Count; i++)
+            if (first > 0)
+            {
+                inner.Children.Add(VirtualSpacer(first * ManagementVirtualizer.RowHeight));
+            }
+
+            for (int i = first; i <= last; i++)
             {
                 ServiceInfo service = rows[i];
                 bool selected = ui.SelectedServices.Contains(service.Name);
@@ -210,12 +305,25 @@ public sealed class ServicesPage : Component
                 inner.Children.Add(row);
             }
 
+            int trailing = rows.Count - 1 - last;
+            if (trailing > 0)
+            {
+                inner.Children.Add(VirtualSpacer(trailing * ManagementVirtualizer.RowHeight));
+            }
+
             scroll.Children.Add(inner);
         }
 
         table.Children.Add(scroll);
         _ = ui;
         return table;
+    }
+
+    internal static Div VirtualSpacer(int height)
+    {
+        var spacer = new Div { Class = "wt-mt-spacer", Style = "height:" + height.ToString(CultureInfo.InvariantCulture) + "px;" };
+        spacer.Attributes["aria-hidden"] = "true";
+        return spacer;
     }
 
     internal static ImageSource? ResolveIcon(AppModel model, ServiceInfo service)

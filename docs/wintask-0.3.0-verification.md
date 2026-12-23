@@ -15,10 +15,10 @@
 |---|---|---|
 | `dotnet build WinTask.slnx -c Release` | 成功；0 警告 / 0 错误 | 通过 |
 | `dotnet format WinTask.slnx --verify-no-changes` | 通过（无输出） | 通过 |
-| `dotnet test --solution WinTask.slnx -c Release --no-build` | **200/200 通过**（Domain 15、Engine 78、Windows 集成 40、UI Headless 67）；0 失败、0 跳过 | 通过 |
+| `dotnet test --solution WinTask.slnx -c Release --no-build` | **201/201 通过**（Domain 15、Engine 78、Windows 集成 40、UI Headless 68）；0 失败、0 跳过 | 通过 |
 | `dotnet list WinTask.slnx package --vulnerable --include-transitive --no-restore` | 全部项目未发现已知漏洞 | 通过 |
 | `dotnet run --project tests/WinTask.GoldenShots -c Release -- --check-english` | `English UI scan passed`（扫描范围扩展到历史页/导入只读副本/回放/诊断横幅与历史警告/确认对话框/规则/详情诊断/右键菜单/设置全部分类/经典菜单；词条 2,065 条） | 通过 |
-| `dotnet publish src/WinTask.Desktop -c Release -r win-x64 -p:PublishAot=true -p:Version=0.3.0-dev -o artifacts/publish/win-x64` | 成功；`WinTask.exe` **24,548,864 字节** | 通过 |
+| `dotnet publish src/WinTask.Desktop -c Release -r win-x64 -p:PublishAot=true -p:Version=0.3.0-dev -o artifacts/publish/win-x64` | 成功；`WinTask.exe` **24,573,952 字节** | 通过 |
 | `WinTask.exe --version` | `WinTask 0.3.0-dev` | 通过 |
 | `dotnet run --project tests/WinTask.GoldenShots -c Release --no-build -- --check` | 42/42 黄金截图逐像素一致（AwAUI 0.3.11 + 本轮视觉基线已更新） | 通过 |
 | AOT `WinTask.exe --cli processes --json --limit 1` / `performance --json` / `help --lang en` | 输出 `schemaVersion=1` JSON 与真实数据；中英文帮助与错误消息正常 | 通过 |
@@ -167,7 +167,29 @@
   - 默认 D3D11 3 次：热启动平均 **103.3 ms** / P95 **103.6 ms**；工作集 129.4–130.4 MB；UI tick P95 0.05–0.06 ms（单轮出现 3.62 ms 抖动）。
   - 对比 0.3.11 优化前基线：快照 P95 约 550 ms → 约 17 ms；首采样约 595 ms → 约 39 ms；稳态采样约 9 ms → 约 4.4 ms；热启动 P95 在 103.6–140.5 ms 区间波动（基线 102.9–112.0 ms，均在 ≤150 ms 门禁内）；工作集与基线 105.3–105.6 MB / 128.3–128.6 MB 持平略增 1–2 MB（未降低，见未验证项 8）。
 - **性能探针（`tests/WinTask.Performance`，1000 行/30 次）**：排序平均 0.891 ms / P95 1.316 ms / 最大 5.989 ms；表格挂载 398.8 ms；跳转帧 P95 **13.067 ms** / 最大 17.77 ms（基线 P95 14.041 ms）；平滑帧 P95 2.372 ms / 最大 2.525 ms；`JumpPhases` Style 1.497 ms / Layout 0.368 ms / Paint 2.612 ms / Commands 39；跳转帧与绘制阶段较基线（14.041 ms / 3.125 ms）改善，排序/平滑/挂载在噪声范围内。
-- **门禁**：Release 构建 0 警告/0 错误；`dotnet format --verify-no-changes` 通过；**200/200 测试通过**（Domain 15、Engine 78、Windows 集成 40、UI Headless 67）；`GoldenShots --check-english` 通过；42/42 黄金截图逐像素一致；`dotnet list package --vulnerable --include-transitive` 无已知漏洞；NativeAOT 发布 `WinTask.exe` **24,548,864 字节**；`WinTask.AotSmoke` 通过；AOT CLI `processes --json --limit 5`、`performance --json` 退出码 0 且输出 `schemaVersion=1` 真实数据。
+- **门禁**：Release 构建 0 警告/0 错误；`dotnet format --verify-no-changes` 通过；**201/201 测试通过**（Domain 15、Engine 78、Windows 集成 40、UI Headless 68）；`GoldenShots --check-english` 通过；42/42 黄金截图逐像素一致；`dotnet list package --vulnerable --include-transitive` 无已知漏洞；NativeAOT 发布 `WinTask.exe` **24,573,952 字节**；`WinTask.AotSmoke` 通过；AOT CLI `processes --json --limit 5`、`performance --json` 退出码 0 且输出 `schemaVersion=1` 真实数据。
+
+### 3.15 标签切换与管理表内存优化（2026-12-23，ADR-0028）
+
+- **现象复现**：用户预览进程切换标签后工作集 **225.7 MB** / 私有 **218.1 MB**（初始约 105–107 MB）；脚本化全标签 AOT 巡检 `gcLive` 47.4 MB、`Element` 10,730、`Fiber` 9,304、`ScrollController` 7,760、`shapeCache` 1024、`iconProcessCount` 356。
+- **根因定位（CoreCLR 转储 + `gcroot`）**：
+  1. `ServicesPage`/`StartupPage`/`ConnectionsPage`/`AboutPane` 的持久 `ScrollController` 在页面卸载后仍持有旧滚动元素；AwAUI `ScrollController._element` 保留整棵旧 Element/RenderBox/LayoutNode/TextLayout/行闭包树（服务/连接约 300/850 行），是切页后内存不回落的主因。
+  2. 管理表把全部行渲染为完整 DOM，并在每秒快照 tick / 连接 2 秒刷新时整表重建；图标请求覆盖全部服务/连接路径。
+  3. `ShellPage.BuildCore` 顶层读取 `Snapshot.Value`，每个快照 tick 重建整个壳层、状态栏、工具栏、详情宿主与页面载体；即使存活对象不大，持续约 1 MB/s 分配使 GC 提交堆抬升（空闲 40 s 工作集 112.8→129.8 MB）。
+  4. `LeakDetector` 每进程立即分配 60 个样本数组并在每轮诊断新建字典/集合。
+- **修复**：
+  - 页面卸载时替换 `ScrollController`、解除事件订阅并在重新挂载时恢复滚动偏移；清理 `PerformancePage`/`HistoryPage` 的临时元素引用。
+  - 新增 `ManagementVirtualizer`：服务/启动/连接页只挂载可见行 + 6 行 overscan（固定 32 px 行高 + 上下 spacer 保持滚动范围），连接页按分组/折叠结果扁平化；`ManagementScrollKey` 先纳入窗口再 `ScrollIntoView`；新增 Headless 测试 `ServicesPage_virtualizes_large_lists_and_recycles_rows_on_scroll`（240 行）。
+  - `ShellPage` 顶层不再读取快照；拆出 `StatusBarView`、`DetailSheetHost`（详情关闭时不读取快照）、`ProcessToolbarView`（仅在 UI/诊断变化时重建）；调色板打开时才读取快照。
+  - 页面切换后 2.2 s 去抖收缩 + 每 15 s 检查、自上次收缩累计分配 ≥28 MB 时触发 `TrimMemory + aggressive GC`。
+  - `LeakDetector` 样本数组 8→60 按需增长、复用字典/集合、每轮清理退出进程窗口。
+- **实测（最终 AOT `WinTask.exe` 24,573,952 字节）**：
+  - `StartupProbe --software` 5 次：工作集 **62.7–68.3 MB**（原 105–107 MB），热启动平均 111.5 ms / P95 118.8 ms，UI 壳层 tick P95 0.04 ms。
+  - `StartupProbe` 默认 D3D11 3 次：工作集 **90.6–91.6 MB**（原 128–130 MB），热启动平均 116.9 ms / P95 127.3 ms，UI 壳层 tick P95 0.05 ms。
+  - 全标签巡检（`--probe-tour`，42 s，外部 300 ms 采样）：峰值 **91.3 MB 工作集 / 56.1 MB 私有**（原 225.7 MB / 218.1 MB）；结束时 86.0 MB / 50.5 MB；`gcLive` **14.9 MB**（原 47.4 MB）、`shapeCache` 24（原 1024）、`iconProcessCount` 72（原 356）、`memoryTrimCount` 7。
+  - 空闲进程页 40 s：工作集 62.9→76.1 MB（峰值 75.0 MB；优化前同场景 112.8→129.8 MB）；收缩后 80.6 MB / 44.9 MB 私有（最小化测试）。
+  - CoreCLR 转储：`ScrollController` 7,760→108、`Element` 10,730→196；旧页面元素树已释放。
+- **门禁**：Release 构建 0 警告/0 错误；`dotnet format --verify-no-changes` 通过；**201/201 测试通过**（Domain 15、Engine 78、Windows 集成 40、UI Headless 68）；`GoldenShots --check-english` 通过；42/42 黄金截图逐像素一致；NativeAOT 发布 24,573,952 字节；AotSmoke 与 CLI 冒烟通过。
 
 ### 3.4 短时 soak
 
@@ -182,5 +204,5 @@
 5. **EV 代码签名与 0.3.0 正式发布**：按项目规则需用户确认后执行；当前产物为未签名 `0.3.0-dev`。README/发布说明/版本徽章未在本次改动中更新为 0.3.0，待发布确认。
 6. **历史 writer 内存 ≤10 MB**：探针通过进程私有字节与 GC 增量近似观察，未做独立 writer 线程/进程级精确计量；热层固定预算约 600×40 样本（<2 MB）。
 7. **`.wtrace` 导入查看**：UI 导入生成只读副本并显示路径与计数；跨机查看可用 `--cli history --db <解压或只读副本路径>` 查询，未提供专用导入查看器页面。
-8. **空闲工作集门禁**：软件渲染约 106–107 MB、D3D11 约 129–130 MB，未达 80 MB 目标；本轮降低分配与首采样/刷新延迟，但工作集绝对值持平（+1–2 MB 波动），主要受 AwAUI 文本/字体栈与运行时私有提交约束（ADR-0027）。
+8. **空闲工作集门禁**：ADR-0028 后软件渲染启动 62.7–68.3 MB、空闲 40 s 76.1 MB、D3D11 启动 90.6–91.6 MB；空闲已低于 80 MB，但全标签巡检峰值 91.3 MB 仍高于 80 MB，需要进一步压缩渲染器/进程表常驻缓冲。
 9. **测试传递依赖未跨主版本升级**：`Microsoft.ApplicationInsights` 2.23.0、`Microsoft.DiaSymReader` 2.2.10、`Microsoft.Extensions.DependencyModel` 10.0.10 由 TUnit 1.95.10 / Microsoft.Testing.Platform 2.5.3 约束；不随 WinTask.exe 分发，已在 ADR-0027 记录。
