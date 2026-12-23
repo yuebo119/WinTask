@@ -728,11 +728,10 @@ public static class ShellStyles
         .wt-menu-item.disabled { opacity: 0.5; cursor: default; }
         .wt-menu-item.disabled:hover { background: transparent; }
         .wt-menu-item.destructive { color: var(--wt-destructive); }
-        .wt-menu-item.checked::before { content: "✓"; color: var(--wt-primary); }
         .wt-menu-shortcut { margin-left: auto; font-size: 11px; color: var(--wt-muted-fg); flex: none; }
         .wt-menu-reason { font-size: 10px; color: var(--wt-muted-fg); margin-left: 4px; }
-        .wt-menu-check { width: 12px; color: var(--wt-primary); font-size: 11px; flex: none; }
-        .wt-menu-check-space { width: 12px; flex: none; }
+        .wt-menu-check { color: var(--wt-primary); flex: none; }
+        .wt-menu-check-space { width: 14px; height: 14px; flex: none; }
         .wt-menu-group { display: flex; flex-direction: column; gap: 1px; padding-left: 10px; }
         .wt-menu-sep { height: 1px; background: var(--wt-line); margin: 4px 8px; }
         .wt-menu-title { font-size: 11px; color: var(--wt-muted-fg); padding: 4px 10px 2px; }
@@ -817,7 +816,7 @@ public static class ShellStyles
         .wt-about-copyright { font-size: 11px; color: var(--wt-muted-fg); line-height: 1.45; white-space: normal; margin-top: 2px; }
         .wt-about-section-title { margin-top: 9px; font-size: 11px; font-weight: 650; color: var(--wt-muted-fg); letter-spacing: 0.03em; }
         .wt-about-card { border: none; border-radius: 8px; background: var(--wt-surface); padding: 12px 14px; display: flex; flex-direction: column; gap: 7px; min-width: 0; }
-        .wt-about-card-head { display: flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: wrap; }
+        .wt-about-card-head { display: flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: nowrap; }
         .wt-about-card-icon { width: 28px; height: 28px; border-radius: 6px; background: var(--wt-card); color: var(--wt-fg2); display: flex; align-items: center; justify-content: center; flex: none; }
         .wt-about-card-title { font-size: 13px; font-weight: 650; color: var(--wt-fg); }
         .wt-about-card-spacer { flex: 1; min-width: 4px; }
@@ -841,8 +840,9 @@ public static class ShellStyles
         .wt-about-progress { height: 6px; border-radius: 999px; background: var(--wt-muted); overflow: hidden; }
         .wt-about-progress-fill { height: 100%; border-radius: 999px; background: var(--wt-primary); }
         .wt-about-progress-pct { flex: none; min-width: 38px; text-align: right; font-size: 11px; font-weight: 600; color: var(--wt-fg2); font-variant-numeric: tabular-nums; }
-        .wt-about-anchor { color: var(--wt-primary); font-size: 11px; font-family: "Cascadia Mono", Consolas, monospace; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; white-space: normal; overflow-wrap: anywhere; border-radius: 3px; padding: 1px 2px; }
-        .wt-about-anchor:hover { background: var(--wt-primary-soft); }
+        .wt-about-anchor { margin-left: auto; flex: 0 1 auto; min-width: 0; max-width: 62%; display: flex; align-items: center; height: 24px; padding: 0 8px; border-radius: 5px; border: 1px solid var(--wt-border-subtle); background: var(--wt-card); color: var(--wt-primary); font-size: 11px; line-height: 1; font-family: "Cascadia Mono", Consolas, monospace; cursor: pointer; text-decoration: none; white-space: nowrap; overflow: hidden; box-sizing: border-box; }
+        .wt-about-anchor text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .wt-about-anchor:hover { background: var(--wt-primary-soft); border-color: transparent; }
         .wt-about-row { display: flex; align-items: center; gap: 11px; padding: 9px 0 0; border-top: 1px solid var(--wt-line); }
         .wt-about-card > .wt-about-row:first-child { border-top: none; padding-top: 0; }
         .wt-about-row-icon { width: 28px; height: 28px; border-radius: 6px; background: var(--wt-card); color: var(--wt-muted-fg); display: flex; align-items: center; justify-content: center; flex: none; }
