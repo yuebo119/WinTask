@@ -15,8 +15,25 @@ public sealed class StartupPage : Component
 
     public Ref<Element>? SearchRef { get; set; }
 
+    private static readonly TableColumnSpec[] s_columns =
+    [
+        new("name", "名称", 220, 170, 420, Elastic: true),
+        new("publisher", "发布者", 140, 90, 260),
+        new("status", "状态", 120, 90, 220),
+        new("impact", "启动影响", 96, 76, 140),
+        new("location", "位置/作用域", 170, 100, 300),
+        new("command", "命令", 240, 140, 480),
+    ];
+
+    private static readonly Dictionary<string, double> s_emptyWidths = [];
     private readonly ScrollController _scrollController = new();
+    private ManagementColumnResize? _columnResize;
     private int _lastScrollRevision = -1;
+
+    private ManagementColumnResize EnsureColumns() => _columnResize ??= new ManagementColumnResize(
+        s_columns,
+        () => Model?.Settings.Tables.Startup ?? s_emptyWidths,
+        widths => Model?.UpdateSettings(s => s.Tables.Startup = new Dictionary<string, double>(widths)));
 
     protected override Node Build()
     {
@@ -70,7 +87,9 @@ public sealed class StartupPage : Component
         toolbar.Children.Add(new Text("上次 BIOS 所用时间：" + (lastBios is { } seconds ? seconds.ToString("0.0", CultureInfo.InvariantCulture) + " 秒" : "—")) { Class = "wt-mt-note" });
 
         var rowRefs = new Dictionary<string, Ref<Element>>(StringComparer.Ordinal);
-        var table = BuildTable(model, ui, rows, loading, error, rowRefs);
+        ManagementColumnResize columns = EnsureColumns();
+        var table = BuildTable(model, ui, rows, loading, error, rowRefs, columns);
+        Root?.RequestAfterLayout(columns.ApplyToRoot);
         RequestScroll(ui, rowRefs);
         return new Div
         {
@@ -98,18 +117,17 @@ public sealed class StartupPage : Component
         });
     }
 
-    private Node BuildTable(AppModel model, UiState ui, List<StartupItem> rows, bool loading, string? error, Dictionary<string, Ref<Element>> rowRefs)
+    private Node BuildTable(AppModel model, UiState ui, List<StartupItem> rows, bool loading, string? error, Dictionary<string, Ref<Element>> rowRefs, ManagementColumnResize columns)
     {
-        const string cols = "minmax(220px, 1.3fr) 150px 190px 96px 176px minmax(220px, 1.4fr)";
-        var table = new Div { Class = "wt-mt", Role = Role.Grid, AriaLabel = "启动项列表", Style = "--wt-mcols: " + cols + ";" };
+        var table = new Div { Class = "wt-mt", Role = Role.Grid, AriaLabel = "启动项列表", Style = columns.BuildStyle(), Ref = columns.TableRef };
         table.Attributes["role"] = "grid";
         var header = new Div { Class = "wt-mt-head", Role = Role.Row };
-        header.Children.Add(ManagementUi.HeaderCell("名称", "name"));
-        header.Children.Add(ManagementUi.HeaderCell("发布者", ""));
-        header.Children.Add(ManagementUi.HeaderCell("状态", ""));
-        header.Children.Add(ManagementUi.HeaderCell("启动影响", ""));
-        header.Children.Add(ManagementUi.HeaderCell("位置/作用域", ""));
-        header.Children.Add(ManagementUi.HeaderCell("命令", ""));
+        header.Children.Add(ManagementUi.ResizableHeaderCell(columns, "name", "名称", "name"));
+        header.Children.Add(ManagementUi.ResizableHeaderCell(columns, "publisher", "发布者", ""));
+        header.Children.Add(ManagementUi.ResizableHeaderCell(columns, "status", "状态", ""));
+        header.Children.Add(ManagementUi.ResizableHeaderCell(columns, "impact", "启动影响", ""));
+        header.Children.Add(ManagementUi.ResizableHeaderCell(columns, "location", "位置/作用域", ""));
+        header.Children.Add(ManagementUi.ResizableHeaderCell(columns, "command", "命令", ""));
         table.Children.Add(header);
 
         var scroll = new Div { Class = "wt-mt-scroll", ScrollController = _scrollController };

@@ -378,7 +378,7 @@ public static class ShellStyles
         .wt-pt-head-clip { flex: none; height: 36px; overflow: hidden; display: flex; background: var(--wt-muted); border-bottom: none; }
         .wt-pt-body { position: relative; flex: 1; min-height: 0; min-width: 0; overflow: hidden; }
         .wt-pt-surface { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; }
-        .wt-pt-scroll { position: absolute; left: 0; top: 0; right: 0; bottom: 0; overflow: auto; background: transparent; }
+        .wt-pt-scroll { position: absolute; left: 0; top: 0; right: 0; bottom: 0; overflow-x: hidden; overflow-y: auto; background: transparent; }
         .wt-pt-spacer { position: relative; background: transparent; }
         .wt-pt-a11y-row { position: absolute; left: 0; width: 100%; height: var(--wt-row-h, 32px); pointer-events: none; overflow: hidden; }
         .wt-pt-row {
@@ -387,7 +387,7 @@ public static class ShellStyles
             background: transparent;
         }
         .wt-pt-head {
-            flex: 1; min-width: var(--wt-minw, 700px); height: 36px;
+            flex: 1; min-width: 0; height: 36px;
             background: var(--wt-muted); color: var(--wt-muted-fg);
             font-size: 12px; font-weight: 550;
             transform: translateX(calc(-1 * var(--wt-pt-scrollx, 0px)));
@@ -715,8 +715,10 @@ public static class ShellStyles
         .wt-palette-foot { height: 34px; flex: none; display: flex; align-items: center; gap: 5px; padding: 0 12px; border-top: 1px solid var(--wt-line); background: var(--wt-muted); font-size: 11px; color: var(--wt-muted-fg); }
         .wt-palette-foot .wt-kbd { height: 17px; padding: 0 4px; font-size: 10px; }
         .wt-palette-foot text { margin-right: 6px; }
-        .wt-toast-region { position: absolute; right: 16px; bottom: 42px; z-index: 80; display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
-        .wt-toast { padding: 8px 14px; border-radius: 6px; background: var(--wt-fg); color: var(--wt-bg); font-size: 12px; box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28); max-width: 380px; white-space: normal; }
+        .wt-toast-region { position: absolute; left: 16px; right: 16px; bottom: 44px; z-index: 80; display: flex; justify-content: center; pointer-events: none; }
+        .wt-toast { display: flex; align-items: center; gap: 9px; width: min(920px, 100%); box-sizing: border-box; min-height: 40px; padding: 9px 16px; border-radius: 8px; background: var(--wt-fg); color: var(--wt-bg); font-size: 12.5px; line-height: 1.5; box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28); white-space: normal; }
+        .wt-toast .wt-ico { flex: none; }
+        .wt-toast text { flex: 1; min-width: 0; }
         .wt-toast.error { background: #b91c1c; color: #ffffff; }
         .wt-toast.warning { background: #b45309; color: #ffffff; }
         .wt-toast.success { background: #15803d; color: #ffffff; }
@@ -739,11 +741,11 @@ public static class ShellStyles
         .wt-field-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
         .wt-field-label { font-size: 13px; color: var(--wt-fg); }
         .wt-field-desc { font-size: 11px; color: var(--wt-muted-fg); white-space: normal; line-height: 1.45; }
-        .wt-switch { width: 34px; height: 20px; border-radius: 7px; border: none; background: var(--wt-muted); position: relative; cursor: pointer; flex: none; }
+        .wt-switch { width: 36px; height: 20px; border-radius: 999px; border: none; background: var(--wt-muted); position: relative; cursor: pointer; flex: none; box-sizing: border-box; transition: background-color 140ms ease; }
         .wt-switch.on { background: var(--wt-primary); border-color: transparent; }
         .wt-switch.disabled { opacity: 0.45; cursor: default; }
-        .wt-switch-knob { width: 14px; height: 14px; border-radius: 999px; background: #ffffff; position: absolute; top: 2px; left: 2px; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.22); }
-        .wt-switch.on .wt-switch-knob { left: 16px; }
+        .wt-switch-knob { width: 16px; height: 16px; border-radius: 999px; background: #ffffff; position: absolute; top: 2px; left: 2px; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.22); transition: left 160ms cubic-bezier(0.22, 1, 0.36, 1); }
+        .wt-switch.on .wt-switch-knob { left: 18px; }
         .wt-choice-row { display: inline-flex; align-items: center; gap: 2px; padding: 2px; border-radius: 6px; border: 1px solid transparent; background: var(--wt-muted); flex: none; }
         .wt-choice { height: 25px; padding: 0 9px; border-radius: 4px; font-size: 12px; color: var(--wt-muted-fg); cursor: pointer; display: inline-flex; align-items: center; white-space: nowrap; }
         .wt-choice:hover { color: var(--wt-fg); }
@@ -831,8 +833,10 @@ public static class ShellStyles
             background: var(--wt-muted); border-bottom: none; flex: none;
             font-size: 12px; color: var(--wt-muted-fg); font-weight: 550;
         }
-        .wt-mt-scroll { flex: 1; min-height: 0; overflow: auto; }
-        .wt-mt-inner { min-width: 860px; }
+        .wt-mt-scroll { flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; }
+        .wt-mt-inner { min-width: 0; }
+        .wt-mt-head .wt-mt-cell { position: relative; }
+        .wt-mt-head .wt-mt-resizer { right: -4px; }
         .wt-mt-row {
             display: grid; grid-template-columns: var(--wt-mcols); align-items: center; min-height: 32px; padding: 0 14px;
             font-size: 12px; color: var(--wt-fg2); cursor: default;

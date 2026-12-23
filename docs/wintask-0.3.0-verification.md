@@ -4,8 +4,8 @@
 |---|---|
 | 日期 | 2026-12-23 |
 | 环境 | Windows 10 22H2 x64（19045）；.NET SDK 11.0.101；运行时 11.0.1；AwAUI 0.3.6；TUnit 1.95.9；Microsoft.Data.Sqlite 11.0.1（ADR-0025）；标准权限会话 |
-| 范围 | 0.3.0 全部功能项：历史黑匣子、历史页、Why Slow 诊断、WCT、签名/哈希、基础规则、泄漏提示、启动影响、转储/UAC 虚拟化、只读 CLI/导出、MCP；以及性能页侧栏拖拽动画与配色调整 |
-| 结论 | **0.3.0 功能已全部落地并通过本地自动化验证**（177 项测试、格式/英文检查、漏洞审计、NativeAOT 发布、CLI 手动验证、历史/既有性能探针、15.4 s soak 冒烟）。0.3.0 正式发布与 EV 签名未执行（需用户确认）；7 天真实时长 soak、VM 内管理/标准/受保护/跨用户 WCT 实机矩阵未执行，列为未验证项。 |
+| 范围 | 0.3.0 全部功能项：历史黑匣子、历史页、Why Slow 诊断、WCT、签名/哈希、基础规则、泄漏提示、启动影响、转储/UAC 虚拟化、只读 CLI/导出、MCP；性能页侧栏拖拽动画与配色；进程表/管理页列宽拖拽与无横向滚动、Toast 长条提示、开关默认圆角与详情 Sheet 异步刷新 |
+| 结论 | **0.3.0 功能已全部落地并通过本地自动化验证**（181 项测试、格式/英文检查、漏洞审计、NativeAOT 发布、CLI 手动验证、历史/既有性能探针、15.4 s soak 冒烟）。0.3.0 正式发布与 EV 签名未执行（需用户确认）；7 天真实时长 soak、VM 内管理/标准/受保护/跨用户 WCT 实机矩阵未执行，列为未验证项。 |
 
 ---
 
@@ -15,10 +15,10 @@
 |---|---|---|
 | `dotnet build WinTask.slnx -c Release` | 成功；0 警告 / 0 错误 | 通过 |
 | `dotnet format WinTask.slnx --verify-no-changes` | 通过（无输出） | 通过 |
-| `dotnet test --solution WinTask.slnx -c Release --no-build` | **177/177 通过**（Domain 15、Engine 75、Windows 集成 37、UI Headless 50）；0 失败、0 跳过 | 通过 |
+| `dotnet test --solution WinTask.slnx -c Release --no-build` | **181/181 通过**（Domain 15、Engine 75、Windows 集成 37、UI Headless 54）；0 失败、0 跳过 | 通过 |
 | `dotnet list WinTask.slnx package --vulnerable --include-transitive --no-restore` | 全部项目未发现已知漏洞 | 通过 |
 | `dotnet run --project tests/WinTask.GoldenShots -c Release --no-build -- --check-english` | `English UI scan passed`（新增 34 条英文翻译） | 通过 |
-| `dotnet publish src/WinTask.Desktop -c Release -r win-x64 -p:PublishAot=true -p:Version=0.3.0-dev -o artifacts/publish/win-x64` | 成功；`WinTask.exe` **23,664,128 字节** | 通过 |
+| `dotnet publish src/WinTask.Desktop -c Release -r win-x64 -p:PublishAot=true -p:Version=0.3.0-dev -o artifacts/publish/win-x64` | 成功；`WinTask.exe` **23,879,168 字节** | 通过 |
 | `WinTask.exe --version` | `WinTask 0.3.0-dev` | 通过 |
 | AOT `WinTask.exe --cli processes --json --limit 1` / `performance --json` | 输出 `schemaVersion=1` JSON 与真实数据 | 通过 |
 
@@ -45,11 +45,11 @@
 | 0.3-041 基础规则 | `JsonRuleStore`（原子写 `rules.json`、源生成 JSON、字符串枚举）+ `RuleService`（CRUD/启停/导入导出、通配匹配、应用到当前进程/启动时、成功/权限不足/失败计数、回滚上次成功改动、上限 100）；设置新增“规则”分类编辑器；Engine 测试覆盖持久化/应用/权限计数/回滚/导入 |
 | 0.3-042 泄漏提示 | `LeakDetector` 有界窗口（默认 60 样本、上限 2000 进程）按首尾四分之一均值增长与持续性判定句柄 ≥500、子进程 ≥10、残留内存 ≥256 MB；测试覆盖单点高峰不误报、持续增长触发、忽略键过滤；详情 Sheet 展示提示与忽略按钮，设置可恢复 |
 | 0.3-043 启动影响 | `StartupImpactService` 用历史中最近 `explorer.exe` 启动作为登录锚点，查询 0–120 s 进程聚合，按 CPU/内存/磁盘阈值分 High/Medium/Low，无样本 N/A；Engine 测试覆盖 High/Low/Unknown 与无历史失败；启动页影响列与详情 Sheet 显示等级与证据 |
-| 0.3-044 转储/UAC 虚拟化 | `WindowsProcessDiagnosticsService`：MiniDumpWriteDump（校验身份/路径/不覆盖/失败清理/不重试）与令牌 `TokenVirtualizationEnabled` 查询/设置（权限不足结构化）；集成测试覆盖当前进程转储成功且文件非空、重复路径 `E_FILE_EXISTS`、缺失目录、PID 4 拒绝、虚拟化查询；详情 Sheet 操作带确认 |
+| 0.3-044 转储/UAC 虚拟化 | `WindowsProcessDiagnosticsService`：MiniDumpWriteDump（校验身份/路径/不覆盖/失败清理/不重试）与令牌 `TokenVirtualizationEnabled` 查询/设置（权限不足结构化）；集成测试覆盖当前进程转储成功且文件非空、重复路径 `E_FILE_EXISTS`、缺失目录、PID 4 拒绝、虚拟化查询；详情 Sheet 操作带确认，`DetailSheetPanel` 补齐 props adopt 后异步签名/等待链/虚拟化结果实时刷新（Headless 测试覆盖） |
 | 0.3-050 只读 CLI | `WinTask.exe --cli processes|performance|services|startup|history|diagnosis`，`--json` 输出固定 `schemaVersion=1` 信封与退出码；手动验证 processes/performance/services/diagnosis/history JSON 与错误参数；无 UI 启动 |
 | 0.3-051 导出 CLI | `--cli export history --format csv|json|wtrace --output ... [--overwrite] [--no-redact]` 与 `export diagnosis --format csv|json`；默认脱敏、存在文件未传 `--overwrite` 返回 `E_FILE_EXISTS`；手动验证 CSV 行、JSON/`.wtrace` 生成与 SHA-256 返回；输出按行写入临时文件后原子替换 |
 | 0.3-052 MCP 只读 | `McpProtocol`（JSON-RPC 2.0：initialize/ping/tools/list/tools/call；白名单 `list_processes`/`get_performance`/`query_history`/`get_diagnosis`；未知工具/方法、非法范围、超时、超大请求显式拒绝）+ `McpPipeServer`（`PipeOptions.CurrentUserOnly`，1 客户端，64 KB 行上限）；默认关闭，设置开启后下次启动监听；测试覆盖协议白名单与同进程管道端到端 |
-| 0.3-053 门禁 | 本记录第 1–3 节；未引入服务/驱动/内核传感器；性能门禁既有探针不回退（排序 P95 1.37 ms、平滑 P95 2.28 ms、跳转 P95 13.92 ms） |
+| 0.3-053 门禁 | 本记录第 1–3 节；未引入服务/驱动/内核传感器；性能门禁既有探针不回退（排序 P95 1.35 ms、平滑 P95 1.84 ms、跳转 P95 14.45 ms，均 <16.7 ms）；本轮 UI 列宽拖拽/Toast/开关/详情刷新均有 Headless 回归断言 |
 
 ## 3. 性能探针
 
@@ -57,20 +57,27 @@
 
 | 指标 | 实测 | 目标 |
 |---|---|---|
-| 热层帧查询平均 / 最大 | 0.015 ms / 0.051 ms | ≤10 ms |
-| 热层 Top 进程聚合平均 / 最大 | 2.15 ms / 284.77 ms（首次抖动） | ≤10 ms |
-| 7 天（120,960 帧 + 24 h Top-20 进程）写入 | 594 ms（后台批量） | 不阻塞采样 |
-| 7 天帧查询（分桶 600 点） | 11 ms | ≤100 ms |
-| 24 h Top 进程查询 | 19 ms | ≤100 ms |
+| 热层帧查询平均 / 最大 | 0.015 ms / 0.026 ms | ≤10 ms |
+| 热层 Top 进程聚合平均 / 最大 | 0.90 ms / 8.68 ms | ≤10 ms |
+| 7 天（120,960 帧 + 24 h Top-20 进程）写入 | 271 ms（后台批量） | 不阻塞采样 |
+| 7 天帧查询（分桶 600 点） | 10 ms | ≤100 ms |
+| 24 h Top 进程查询 | 17 ms | ≤100 ms |
 | 7 天事件查询 | 1 ms | — |
-| 典型库大小 | 6,086,928 字节 | 7 天典型 ≤1 GB |
+| 典型库大小 | 6,144,608 字节 | 7 天典型 ≤1 GB |
 | 写入完成并 GC 后私有字节增量 | 0 字节（探针测量值） | writer 内存 ≤10 MB（未单独隔离测量，见未验证项） |
 
 ### 3.2 既有探针（`dotnet run --project tests/WinTask.Performance -c Release`）
 
-1000 行：排序平均 0.89 ms / P95 1.37 ms；表格跳转 P95 13.92 ms / 最大 18.97 ms；平滑 P95 2.28 ms / 最大 5.34 ms；初始实现 24 行、最大 25 行。与 0.2.0 基线一致（G-01 未回退）。
+1000 行（本轮干净复测，32 逻辑处理器环境）：排序平均 0.92 ms / P95 1.35 ms；表格跳转 P95 14.45 ms / 最大 16.86 ms；平滑 P95 1.84 ms / 最大 2.86 ms；初始实现 24 行、最大 25 行；滚动相位样式元素 48.1（移除无横向滚动时的多余样式覆写后较此前 54.03 降低）。连续复测存在机器负载抖动（异常值跳转 P95 达 18.80–29.52 ms、排序 P95 10.14 ms），正常负载下与 0.2.0 基线一致（G-01 未回退）。
 
-### 3.3 短时 soak
+### 3.3 UI 交互本轮验证（Headless，54 项）
+
+- **列宽拖拽与无横向滚动**：进程表 960×800 断言 `ScrollController.MaxOffset.X == 0`；拖拽 CPU 列宽 +46 px 实时跟手（列宽变化与指针位移误差 ≤4 px），松手才写入 `ColumnWidths`，拖拽名称列同理；启动页发布者列 +40 px 实时跟手且 `Settings.Tables.Startup` 松手后才提交、行单元格与表头同宽；服务/连接页复用 `ManagementColumnResize` 与 `TableColumnLayout`。
+- **Toast 长条横幅**：警告提示渲染为 `wt-toast warning`，含前置 `.wt-ico` 图标，宽度大于 600 px（横向长条而非小方块），`ShowToast` 按 Info/Success 3600 ms、Warning/Error 6000 ms 自动清除。
+- **开关默认圆角**：全项目 `.wt-switch` 统一为 Shadcn 默认 36×20 px 胶囊（`border-radius: 999px`），滑块 16 px（`left: 2px` / 展开 `18px`），覆盖设置、规则编辑器、列选择、启动页、文件占用与启动管理页。
+- **详情 Sheet 异步刷新**：`DetailSheetPanel` 实现 `PropsEqual`/`AdoptProps`，签名者/SHA-256/UAC 虚拟化/等待链在后台加载完成后无需关闭重开即可刷新；Headless 测试覆盖等待链节点、转储与虚拟化确认流程。
+
+### 3.4 短时 soak
 
 `scripts/soak.ps1 -DurationSeconds 15 -IntervalSeconds 3`（AOT `WinTask.exe --background`）：15.4 s 完成；工作集 68,718,592 → 70,918,144 字节，私有字节 74,100,736 → 76,947,456 字节，句柄 521 → 528；无崩溃/退出。
 

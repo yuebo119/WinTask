@@ -97,6 +97,34 @@ public sealed class DetailSheetPanel : Component
         return Loc.Apply(panel);
     }
 
+    protected override bool PropsEqual(Component other)
+    {
+        if (other is not DetailSheetPanel panel)
+        {
+            return false;
+        }
+
+        return ReferenceEquals(Model, panel.Model)
+            && AriaLabel == panel.AriaLabel
+            && ReferenceEquals(Header, panel.Header)
+            && ReferenceEquals(Actions, panel.Actions)
+            && ReferenceEquals(Body, panel.Body);
+    }
+
+    protected override void AdoptProps(Component other)
+    {
+        if (other is not DetailSheetPanel panel)
+        {
+            return;
+        }
+
+        Model = panel.Model;
+        AriaLabel = panel.AriaLabel;
+        Header = panel.Header;
+        Actions = panel.Actions;
+        Body = panel.Body;
+    }
+
     private void OnResizeDown(PointerEvent e, bool vertical)
     {
         if (e.Button != PointerButtons.Left || Model is null)

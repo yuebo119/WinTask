@@ -1153,3 +1153,4 @@ CPU 集 {a} || CPU set {0}
 数据过期 || Stale
 已用 || Used
 单击打开 WinTask · 右键菜单 || Click to open WinTask · Right-click for menu
+调整{0}列宽 || Resize {0} column

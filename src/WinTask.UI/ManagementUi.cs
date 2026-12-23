@@ -90,6 +90,44 @@ internal static class ManagementUi
         return cell;
     }
 
+    public static Div ResizableHeaderCell(ManagementColumnResize resize, string key, string text, string extraClass = "", Action? onClick = null)
+    {
+        var resizer = new Div
+        {
+            Class = "wt-col-resizer wt-mt-resizer",
+            Role = Role.Separator,
+            TabIndex = 0,
+        };
+        resizer.Attributes["aria-label"] = "调整" + text + "列宽";
+        resizer.OnPointerDown = e => resize.Begin(key, e);
+        resizer.OnPointerMove = e => resize.Move(key, e);
+        resizer.OnPointerUp = e => resize.End(key, e, cancel: false);
+        resizer.OnPointerCancel = e => resize.End(key, e, cancel: true);
+        resizer.OnDoubleClick = e =>
+        {
+            e.PreventDefault();
+            e.StopPropagation();
+            resize.Reset(key);
+        };
+        resizer.OnClick = e => e.StopPropagation();
+        var cell = new Div
+        {
+            Class = "wt-mt-cell wt-mt-hcell" + (string.IsNullOrEmpty(extraClass) ? string.Empty : " " + extraClass),
+            Children = [new Text(text), resizer],
+        };
+        cell.Attributes["role"] = "columnheader";
+        if (onClick is not null)
+        {
+            cell.OnClick = e =>
+            {
+                e.StopPropagation();
+                onClick();
+            };
+        }
+
+        return cell;
+    }
+
     public static Div Row(
         string style,
         bool selected,

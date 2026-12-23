@@ -15,8 +15,27 @@ public sealed class ConnectionsPage : Component
 
     public Ref<Element>? SearchRef { get; set; }
 
+    private static readonly TableColumnSpec[] s_columns =
+    [
+        new("process", "进程", 220, 160, 420, Elastic: true),
+        new("pid", "PID", 70, 56, 120),
+        new("protocol", "协议", 64, 54, 100),
+        new("local", "本地地址", 170, 110, 340),
+        new("localPort", "本地端口", 86, 64, 120),
+        new("remote", "远端地址", 170, 110, 340),
+        new("remotePort", "远端端口", 86, 64, 120),
+        new("state", "状态", 110, 80, 180),
+    ];
+
+    private static readonly Dictionary<string, double> s_emptyWidths = [];
     private readonly ScrollController _scrollController = new();
+    private ManagementColumnResize? _columnResize;
     private int _lastScrollRevision = -1;
+
+    private ManagementColumnResize EnsureColumns() => _columnResize ??= new ManagementColumnResize(
+        s_columns,
+        () => Model?.Settings.Tables.Connections ?? s_emptyWidths,
+        widths => Model?.UpdateSettings(s => s.Tables.Connections = new Dictionary<string, double>(widths)));
 
     protected override Node Build()
     {
@@ -44,7 +63,9 @@ public sealed class ConnectionsPage : Component
 
         var toolbar = BuildToolbar(model, ui, all);
         var rowRefs = new Dictionary<string, Ref<Element>>(StringComparer.Ordinal);
-        var table = BuildTable(model, ui, rows, loading, error, rowRefs);
+        ManagementColumnResize columns = EnsureColumns();
+        var table = BuildTable(model, ui, rows, loading, error, rowRefs, columns);
+        Root?.RequestAfterLayout(columns.ApplyToRoot);
         RequestScroll(ui, rowRefs);
         return new Div
         {
@@ -169,20 +190,19 @@ public sealed class ConnectionsPage : Component
         });
     }
 
-    private Node BuildTable(AppModel model, UiState ui, List<ConnectionInfo> rows, bool loading, string? error, Dictionary<string, Ref<Element>> rowRefs)
+    private Node BuildTable(AppModel model, UiState ui, List<ConnectionInfo> rows, bool loading, string? error, Dictionary<string, Ref<Element>> rowRefs, ManagementColumnResize columns)
     {
-        const string cols = "minmax(180px, 1.2fr) 72px 104px minmax(140px, 1fr) 76px minmax(140px, 1fr) 76px 116px";
-        var table = new Div { Class = "wt-mt", Role = Role.Grid, AriaLabel = "连接列表", Style = "--wt-mcols: " + cols + ";" };
+        var table = new Div { Class = "wt-mt", Role = Role.Grid, AriaLabel = "连接列表", Style = columns.BuildStyle(), Ref = columns.TableRef };
         table.Attributes["role"] = "grid";
         var header = new Div { Class = "wt-mt-head", Role = Role.Row };
-        header.Children.Add(ManagementUi.HeaderCell("进程", "name"));
-        header.Children.Add(ManagementUi.HeaderCell("PID", "num"));
-        header.Children.Add(ManagementUi.HeaderCell("协议", ""));
-        header.Children.Add(ManagementUi.HeaderCell("本地地址", ""));
-        header.Children.Add(ManagementUi.HeaderCell("本地端口", "num"));
-        header.Children.Add(ManagementUi.HeaderCell("远端地址", ""));
-        header.Children.Add(ManagementUi.HeaderCell("远端端口", "num"));
-        header.Children.Add(ManagementUi.HeaderCell("状态", ""));
+        header.Children.Add(ManagementUi.ResizableHeaderCell(columns, "process", "进程", "name"));
+        header.Children.Add(ManagementUi.ResizableHeaderCell(columns, "pid", "PID", "num"));
+        header.Children.Add(ManagementUi.ResizableHeaderCell(columns, "protocol", "协议", ""));
+        header.Children.Add(ManagementUi.ResizableHeaderCell(columns, "local", "本地地址", ""));
+        header.Children.Add(ManagementUi.ResizableHeaderCell(columns, "localPort", "本地端口", "num"));
+        header.Children.Add(ManagementUi.ResizableHeaderCell(columns, "remote", "远端地址", ""));
+        header.Children.Add(ManagementUi.ResizableHeaderCell(columns, "remotePort", "远端端口", "num"));
+        header.Children.Add(ManagementUi.ResizableHeaderCell(columns, "state", "状态", ""));
         table.Children.Add(header);
 
         var scroll = new Div { Class = "wt-mt-scroll", ScrollController = _scrollController };

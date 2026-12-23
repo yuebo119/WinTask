@@ -263,6 +263,16 @@ public sealed class McpSettings
     public string PipeName { get; set; } = "WinTask-Mcp";
 }
 
+/// <summary>Persisted column width overrides (DIP) for the Services / Startup / Connections tables.</summary>
+public sealed class ManagementTableSettings
+{
+    public Dictionary<string, double> Services { get; set; } = [];
+
+    public Dictionary<string, double> Startup { get; set; } = [];
+
+    public Dictionary<string, double> Connections { get; set; } = [];
+}
+
 /// <summary>Root settings document persisted to %LOCALAPPDATA%\WinTask\settings.json.</summary>
 public sealed class AppSettings
 {
@@ -296,6 +306,8 @@ public sealed class AppSettings
 
     public McpSettings Mcp { get; set; } = new();
 
+    public ManagementTableSettings Tables { get; set; } = new();
+
     /// <summary>Normalizes out-of-range or null nested objects after deserialization.</summary>
     public AppSettings Normalize()
     {
@@ -312,6 +324,10 @@ public sealed class AppSettings
         Connections ??= new ConnectionSettings();
         History ??= new HistorySettings();
         Mcp ??= new McpSettings();
+        Tables ??= new ManagementTableSettings();
+        Tables.Services = NormalizeTableWidths(Tables.Services);
+        Tables.Startup = NormalizeTableWidths(Tables.Startup);
+        Tables.Connections = NormalizeTableWidths(Tables.Connections);
         Connections.CollapsedGroups ??= [];
         if (Connections.CollapsedGroups.Count > 200)
         {
@@ -401,6 +417,33 @@ public sealed class AppSettings
 
         SchemaVersion = CurrentSchemaVersion;
         return this;
+    }
+
+    private static Dictionary<string, double> NormalizeTableWidths(Dictionary<string, double>? widths)
+    {
+        var result = new Dictionary<string, double>(StringComparer.Ordinal);
+        if (widths is null)
+        {
+            return result;
+        }
+
+        foreach (KeyValuePair<string, double> pair in widths)
+        {
+            if (result.Count >= 32)
+            {
+                break;
+            }
+
+            string key = pair.Key?.Trim() ?? string.Empty;
+            if (key.Length == 0 || key.Length > 64 || !double.IsFinite(pair.Value) || pair.Value <= 0)
+            {
+                continue;
+            }
+
+            result[key] = System.Math.Clamp(pair.Value, 32d, 640d);
+        }
+
+        return result;
     }
 
     private static List<string> NormalizeResourceOrder(List<string>? order)
