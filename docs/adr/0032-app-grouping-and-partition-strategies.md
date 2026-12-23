@@ -1,6 +1,6 @@
 # ADR-0032：应用视图分组口径与分区策略可配置
 
-- 状态：已接受
+- 状态：已接受（“排除拥有独立窗口的子进程”规则由 ADR-0037 修订为按进程树分组）
 - 日期：2026-12-23
 - 关联：`src/WinTask.Domain/ProcessModels.cs`、`src/WinTask.Domain/Settings.cs`、`src/WinTask.Engine/ProcessViewLogic.cs`、`src/WinTask.UI/AppModel.cs`、`src/WinTask.UI/ProcessPage.cs`、`src/WinTask.UI/ProcessTablePainter.cs`、`src/WinTask.UI/ProcessTable.cs`、`src/WinTask.UI/Overlays.cs`、`tests/WinTask.Engine.Tests/ProcessGroupingTests.cs`
 
