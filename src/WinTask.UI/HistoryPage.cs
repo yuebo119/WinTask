@@ -34,6 +34,13 @@ public sealed class HistoryPage : Component
 
     public AppModel? Model { get; set; }
 
+    protected override void OnUnmount()
+    {
+        _warnTipRefs.Clear();
+        _activeWarnTip = -1;
+        base.OnUnmount();
+    }
+
     protected override Node Build()
     {
         Loc.Use(Model?.Settings.Language.Preference ?? LanguagePreference.SimplifiedChinese);

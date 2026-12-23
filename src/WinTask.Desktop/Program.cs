@@ -273,6 +273,7 @@ public static class Program
             StartMinimized = startMinimized,
             ProbeOutput = string.IsNullOrWhiteSpace(probeOutput) ? null : probeOutput,
             ProbeSeconds = probeSeconds,
+            ProbeTour = Array.Exists(args, a => string.Equals(a, "--probe-tour", StringComparison.OrdinalIgnoreCase)),
         };
 
         try
@@ -349,7 +350,9 @@ public sealed class WinTaskApp : Application
     private bool _trayIconDark;
     private bool _forceExit;
     private Timer? _memoryTrimTimer;
+    private Timer? _activeTrimTimer;
     private int _memoryTrimPending;
+    private long _lastTrimAllocatedBytes;
     private volatile bool _windowClosed;
 
     public static DesktopBootstrap? Bootstrap { get; set; }
@@ -462,16 +465,43 @@ public sealed class WinTaskApp : Application
             SyncMcp(bootstrap, bootstrap.Settings);
             SyncHotKey(window, bootstrap, bootstrap.Settings);
             bootstrap.SettingsChanged = settings => ApplyRuntimeSettings(window, bootstrap, settings);
+            bootstrap.PageChanged = () => ScheduleIdleTrim(window, bootstrap, 2200, onlyWhenInactive: false);
             UpdateSamplingForeground(window, bootstrap);
             ScheduleIdleTrim(window, bootstrap, 2000, onlyWhenInactive: false);
+            StartActiveTrimMonitor(window, bootstrap);
             bootstrap.MainToReadyMs = Program.StartupElapsedMs();
             if (!string.IsNullOrEmpty(bootstrap.ProbeOutput))
             {
                 window.Activate();
                 bootstrap.Runtime.Sampler.SetForeground(true);
+                if (bootstrap.ProbeTour)
+                {
+                    StartProbeTour(bootstrap);
+                }
+
                 StartProbeExit(bootstrap);
             }
         }
+    }
+
+    private void StartActiveTrimMonitor(Window window, DesktopBootstrap bootstrap)
+    {
+        _lastTrimAllocatedBytes = GC.GetTotalAllocatedBytes(precise: false);
+        _activeTrimTimer?.Dispose();
+        _activeTrimTimer = new Timer(_ =>
+        {
+            if (_windowClosed || Volatile.Read(ref _memoryTrimPending) == 1)
+            {
+                return;
+            }
+
+            long allocated = GC.GetTotalAllocatedBytes(precise: false);
+            long sinceTrim = allocated - Volatile.Read(ref _lastTrimAllocatedBytes);
+            if (sinceTrim >= 28L * 1024 * 1024)
+            {
+                ScheduleIdleTrim(window, bootstrap, 0, onlyWhenInactive: false);
+            }
+        }, null, 15000, 15000);
     }
 
     private void ScheduleIdleTrim(Window window, DesktopBootstrap bootstrap, int delayMs, bool onlyWhenInactive)
@@ -523,15 +553,59 @@ public sealed class WinTaskApp : Application
         }, null, delayMs, Timeout.Infinite);
     }
 
-    private static void ApplyIdleTrim(UIHost host, DesktopBootstrap bootstrap)
+    private void ApplyIdleTrim(UIHost host, DesktopBootstrap bootstrap)
     {
         long started = Stopwatch.GetTimestamp();
         host.TrimMemory(aggressive: true);
         GC.Collect(2, GCCollectionMode.Aggressive, blocking: true, compacting: true);
         GC.WaitForPendingFinalizers();
         GC.Collect(2, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+        _lastTrimAllocatedBytes = GC.GetTotalAllocatedBytes(precise: false);
         bootstrap.LastMemoryTrimMs = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
         bootstrap.MemoryTrimCount++;
+    }
+
+    private void StartProbeTour(DesktopBootstrap bootstrap)
+    {
+        _ = System.Threading.Tasks.Task.Run(async () =>
+        {
+            for (int i = 0; i < 100 && bootstrap.Model is null; i++)
+            {
+                await System.Threading.Tasks.Task.Delay(100).ConfigureAwait(false);
+            }
+
+            if (bootstrap.Model is not { } model)
+            {
+                return;
+            }
+
+            model.AutoSave = false;
+            await System.Threading.Tasks.Task.Delay(2500).ConfigureAwait(false);
+            (AppPage Page, int WaitMs)[] steps =
+            [
+                (AppPage.Performance, 5000),
+                (AppPage.Services, 4500),
+                (AppPage.Startup, 3500),
+                (AppPage.Connections, 4500),
+                (AppPage.History, 4500),
+                (AppPage.Processes, 3000),
+            ];
+            foreach ((AppPage page, int waitMs) in steps)
+            {
+                void Apply() => model.SetPage(page);
+                var dispatcher = Reactive.CurrentThreadDispatcher;
+                if (dispatcher is null || dispatcher.CheckAccess())
+                {
+                    Apply();
+                }
+                else
+                {
+                    dispatcher.Post(Apply);
+                }
+
+                await System.Threading.Tasks.Task.Delay(waitMs).ConfigureAwait(false);
+            }
+        });
     }
 
     private void StartProbeExit(DesktopBootstrap bootstrap)
@@ -1132,6 +1206,8 @@ public sealed class WinTaskApp : Application
         _windowClosed = true;
         _memoryTrimTimer?.Dispose();
         _memoryTrimTimer = null;
+        _activeTrimTimer?.Dispose();
+        _activeTrimTimer = null;
         DesktopBootstrap? bootstrap = Bootstrap;
         if (bootstrap is not null)
         {

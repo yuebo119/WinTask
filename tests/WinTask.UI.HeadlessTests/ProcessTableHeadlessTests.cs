@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -2252,6 +2253,57 @@ public sealed class ProcessTableHeadlessTests
         string sheet = host.Root.RootElement.TextContent;
         await Assert.That(sheet).Contains("依赖的服务").WithComparison(StringComparison.Ordinal);
         await Assert.That(sheet).Contains("登录身份").WithComparison(StringComparison.Ordinal);
+    }
+
+    [Test]
+    public async Task ServicesPage_virtualizes_large_lists_and_recycles_rows_on_scroll()
+    {
+        var store = new FakeServiceStore();
+        for (int i = 0; i < 240; i++)
+        {
+            store.Items.Add(new ServiceInfo(
+                string.Create(CultureInfo.InvariantCulture, $"Svc{i:000}"),
+                string.Create(CultureInfo.InvariantCulture, $"Service {i:000}"),
+                "desc",
+                ServiceState.Running,
+                ServiceStartType.Automatic,
+                false,
+                (uint)(1000 + i),
+                "LocalSystem",
+                @"C:\Windows\System32\svchost.exe",
+                "Group",
+                [],
+                [],
+                false,
+                true));
+        }
+
+        AppRuntime runtime = CreateRuntime(services: store);
+        await runtime.Sampler.SampleOnceAsync();
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        AppModel model = page.Model!;
+        model.SetPage(AppPage.Services);
+        await model.LoadServicesAsync();
+        host.RunFrames(20);
+
+        List<Element> rows = host.FindAll(e => HasClassToken(e, "wt-mt-row"));
+        await Assert.That(rows.Count).IsBetween(1, 80).Because("only visible rows plus overscan are mounted");
+        await Assert.That(rows.Count).IsLessThan(240);
+
+        Element scroll = host.FindAll(e => HasClassToken(e, "wt-mt-scroll")).First();
+        scroll.ScrollController.JumpTo(0, 32d * 200);
+        host.RunFrames(20);
+        string visible = host.Root.RootElement.TextContent;
+        await Assert.That(visible).Contains("Service 200").WithComparison(StringComparison.Ordinal);
+        await Assert.That(visible).DoesNotContain("Service 000").WithComparison(StringComparison.Ordinal);
+        rows = host.FindAll(e => HasClassToken(e, "wt-mt-row"));
+        await Assert.That(rows.Count).IsBetween(1, 80);
+
+        model.SelectOnlyService("Svc239", ensureVisible: true);
+        host.RunFrames(30);
+        await Assert.That(host.Root.RootElement.TextContent).Contains("Service 239").WithComparison(StringComparison.Ordinal);
     }
 
     [Test]

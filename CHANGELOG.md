@@ -8,6 +8,13 @@
 
 ## [Unreleased]
 
+### Fixed / 性能（标签切换与管理表内存优化，2026-12-23）
+
+- **根因**：页面卸载后 `ScrollController._element` 仍持有旧滚动元素，`ShellPage` 字段又长期持有页面组件，导致服务/启动/连接/关于页的整棵元素树无法回收；管理表全量 DOM 渲染且每秒随快照重建；`ShellPage` 顶层读取快照导致壳层/工具栏每拍重建；GC 提交堆高水位持续抬升。
+- **优化**：页面卸载释放滚动控制器引用并恢复滚动偏移；新增 `ManagementVirtualizer` 虚拟化服务/启动/连接表（可见行 + 6 行 overscan + spacer，保持滚动范围）；拆分 `StatusBarView`/`DetailSheetHost`/`ProcessToolbarView` 避免壳层每拍重建；页面切换后 2.2 s 去抖收缩 + 活跃期每累计 28 MB 分配触发 `TrimMemory + aggressive GC`；`LeakDetector` 样本窗口按需增长并复用集合。新增 Headless 虚拟化滚动回归测试（ADR-0028）。
+- **实测**：启动工作集软件 62.7–68.3 MB（原 105–107 MB）、D3D11 90.6–91.6 MB（原 128–130 MB）；全标签巡检峰值 91.3 MB 工作集 / 56.1 MB 私有（原 225.7 MB / 218.1 MB），`gcLive` 47.4→14.9 MB，`shapeCache` 1024→24，图标条目 356→72；空闲 40 s 62.9→76.1 MB（原 112.8→129.8 MB）。热启动平均 111.5 ms（软件）/116.9 ms（D3D11），均 ≤150 ms 门禁。
+- **验证**：Release 0 警告、201/201 测试通过（Headless 68）、格式/英文扫描/漏洞审计通过、42/42 黄金截图逐像素一致、NativeAOT 24,573,952 字节、AotSmoke 与 CLI 冒烟通过。
+
 ### Changed（依赖升级与全局性能优化，2026-12-23）
 
 - **依赖升级**：AwAUI 0.3.8 → **0.3.11**（ADR-0027，全子包与锁文件同步）、TUnit 1.95.9 → **1.95.10**、原生 SQLite 3.53.4 → **3.55.0**（`WinTask.Storage` 显式引用）；`Microsoft.Data.Sqlite` 11.0.1 与 `SQLitePCLRaw` 3.0.5 保持最新；漏洞审计无已知漏洞。测试期传递包 ApplicationInsights/DiaSymReader 受 TUnit/Microsoft.Testing.Platform 2.5.3 约束未跨主版本覆盖，已在 ADR-0027 记录。

@@ -74,6 +74,19 @@ public sealed class PerformancePage : Component
 
     public AppModel? Model { get; set; }
 
+    protected override void OnUnmount()
+    {
+        // Drop any transient element references so the unmounted page tree can be collected.
+        _dragSplitter = null;
+        _dragOverview = null;
+        _dragSidebarSplitter = null;
+        _dragPerfRoot = null;
+        _dragResourceCaptureTarget = null;
+        _resourceItemRefs.Clear();
+        _resourceRects.Clear();
+        base.OnUnmount();
+    }
+
     protected override Node Build()
     {
         Loc.Use(Model?.Settings.Language.Preference ?? LanguagePreference.SimplifiedChinese);

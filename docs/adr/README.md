@@ -57,3 +57,4 @@
 | [0025](0025-0.3.0-sqlite-history-and-diagnostics.md) | 0.3.0 历史黑匣子、诊断引擎与只读接口 | 已接受（2026-12-23） |
 | [0026](0026-awaui-0.3.8-upgrade.md) | AwAUI 0.3.8 升级与全局 UI 收口 | 已接受（2026-12-23） |
 | [0027](0027-awaui-0.3.11-upgrade-and-performance.md) | AwAUI 0.3.11 升级、依赖更新与性能优化 | 已接受（2026-12-23） |
+| [0028](0028-tab-switching-memory-optimization.md) | 标签切换与管理表内存优化 | 已接受（2026-12-23） |

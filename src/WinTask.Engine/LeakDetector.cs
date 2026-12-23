@@ -17,6 +17,9 @@ public sealed class LeakDetector
     private readonly Lock _gate = new();
     private readonly int _windowSamples;
     private readonly Dictionary<ProcessKey, Window> _windows = new();
+    private readonly Dictionary<uint, int> _childCounts = new();
+    private readonly HashSet<ProcessKey> _seen = new();
+    private readonly List<ProcessKey> _stale = new();
     private List<LeakHint> _latest = [];
 
     public LeakDetector(int windowSamples = DefaultWindowSamples)
@@ -43,7 +46,8 @@ public sealed class LeakDetector
         {
             ProcessColumns columns = snapshot.Columns;
             int count = snapshot.Count;
-            var childCounts = new Dictionary<uint, int>(Math.Min(count, 512));
+            Dictionary<uint, int> childCounts = _childCounts;
+            childCounts.Clear();
             for (int i = 0; i < count; i++)
             {
                 ProcessRowView row = columns.Row(i);
@@ -55,7 +59,8 @@ public sealed class LeakDetector
                 }
             }
 
-            var seen = new HashSet<ProcessKey>(count);
+            HashSet<ProcessKey> seen = _seen;
+            seen.Clear();
             var hints = new List<LeakHint>();
             for (int i = 0; i < count; i++)
             {
@@ -87,9 +92,10 @@ public sealed class LeakDetector
                 Evaluate(window, key, row.Name, timestampUnixMs, hints);
             }
 
-            if (_windows.Count > seen.Count + 64)
+            if (_windows.Count > seen.Count)
             {
-                var stale = new List<ProcessKey>();
+                List<ProcessKey> stale = _stale;
+                stale.Clear();
                 foreach (ProcessKey key in _windows.Keys)
                 {
                     if (!seen.Contains(key))
@@ -199,23 +205,45 @@ public sealed class LeakDetector
 
     private sealed class Window
     {
-        private readonly Sample[] _samples;
-        private int _next;
+        private readonly int _capacity;
+        private Sample[] _samples;
+        private int _start;
         private int _count;
 
-        public Window(int capacity) => _samples = new Sample[capacity];
+        public Window(int capacity)
+        {
+            _capacity = capacity;
+            _samples = new Sample[Math.Min(8, capacity)];
+        }
 
         public int Count => _count;
 
-        public Sample Latest => _count == 0 ? default : _samples[(_next - 1 + _samples.Length) % _samples.Length];
+        public Sample Latest => _count == 0 ? default : Get(_count - 1);
 
         public void Add(long ts, int handles, long memoryBytes, int children)
         {
-            _samples[_next] = new Sample(ts, handles, memoryBytes, children);
-            _next = (_next + 1) % _samples.Length;
+            if (_count == _samples.Length && _count < _capacity)
+            {
+                var grown = new Sample[Math.Min(_capacity, _samples.Length * 2)];
+                for (int i = 0; i < _count; i++)
+                {
+                    grown[i] = Get(i);
+                }
+
+                _samples = grown;
+                _start = 0;
+            }
+
+            var sample = new Sample(ts, handles, memoryBytes, children);
             if (_count < _samples.Length)
             {
+                _samples[(_start + _count) % _samples.Length] = sample;
                 _count++;
+            }
+            else
+            {
+                _samples[_start] = sample;
+                _start = (_start + 1) % _samples.Length;
             }
         }
 
@@ -257,10 +285,7 @@ public sealed class LeakDetector
             return sum / quarter;
         }
 
-        private Sample Get(int chronologicalIndex)
-        {
-            int start = (_next - _count + _samples.Length) % _samples.Length;
-            return _samples[(start + chronologicalIndex) % _samples.Length];
-        }
+        private Sample Get(int chronologicalIndex) =>
+            _samples[(_start + chronologicalIndex) % _samples.Length];
     }
 }
