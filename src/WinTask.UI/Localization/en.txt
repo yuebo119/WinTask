@@ -1220,3 +1220,7 @@ Top 进程 · 回放时刻附近 || Top processes · near replay moment
 已回放到 {time}：图表标记与 Top 进程已同步 || Replayed {0}: chart marker and top processes updated
 查看全部报警（{count} 条） || View all alerts ({0})
 诊断提醒（{count} 条） || Diagnosis alerts ({0})
+关闭提示 || Close notice
+关闭并停用警告/错误提示横幅 || Close and disable warning/error notice banners
+关闭全部诊断提醒 || Close all diagnosis alerts
+关闭全部诊断提醒（可在 设置 → 提醒 重新开启） || Close all diagnosis alerts (re-enable in Settings → Alerts)

@@ -255,24 +255,7 @@ public static class DiagnosisUi
             Class = "wt-diag-sev " + severity,
         });
         head.Children.Add(new Text(diagnosis.Title) { Class = "wt-diag-title" });
-        head.Children.Add(new Text((diagnosis.Confidence * 100).ToString("0", CultureInfo.InvariantCulture) + "%")
-        {
-            Class = "wt-diag-confidence",
-        });
-        if (diagnosis.IsPartial)
-        {
-            head.Children.Add(new Span("部分结果") { Class = "wt-mini-badge" });
-        }
-
         head.Children.Add(new Div { Class = "wt-diag-summary wt-diag-banner-summary", Children = [new Text(diagnosis.Summary)] });
-        head.Children.Add(UiKit.IconButton(
-            WtIcons.X,
-            () => model.DismissDiagnosis(diagnosis.RuleId),
-            "关闭诊断 " + diagnosis.Title,
-            tooltip: "关闭此诊断建议",
-            size: 16));
-        card.Children.Add(head);
-
         if (diagnosis.Actions is { Count: > 0 } actions)
         {
             var actionRow = new Div { Class = "wt-diag-actions wt-diag-banner-actions" };
@@ -290,10 +273,17 @@ public static class DiagnosisUi
 
             if (actionRow.Children.Count > 0)
             {
-                card.Children.Add(actionRow);
+                head.Children.Add(actionRow);
             }
         }
 
+        head.Children.Add(UiKit.IconButton(
+            WtIcons.X,
+            () => model.SetDiagnosisBannersEnabled(false),
+            "关闭全部诊断提醒",
+            tooltip: "关闭全部诊断提醒（可在 设置 → 提醒 重新开启）",
+            size: 14));
+        card.Children.Add(head);
         return card;
     }
 
@@ -320,11 +310,7 @@ public static class DiagnosisUi
                 Role = Role.Button,
                 TabIndex = 0,
                 AriaLabel = diagnosis.Title + "，" + diagnosis.Summary,
-                Children =
-                [
-                    new Text(diagnosis.Title) { Class = "wt-diag-compact-title" },
-                    new Text(diagnosis.Summary) { Class = "wt-diag-compact-summary" },
-                ],
+                Children = [new Text(diagnosis.Title) { Class = "wt-diag-compact-title" }],
             };
             block.Attributes["title"] = diagnosis.Title + " · " + diagnosis.Summary;
             block.OnClick = e =>
@@ -403,6 +389,9 @@ public static class DiagnosisUi
                 new Text(entry.Summary) { Class = "wt-warn-history-summary" },
             ],
         };
+        row.Attributes["title"] = (entry.Source == "toast" ? "提示" : "诊断")
+            + " · " + AppModel.FormatHistoryTime(entry.TimestampUnixMs)
+            + "\n" + entry.Title + "\n" + entry.Summary;
         if (jumpable)
         {
             WarningHistoryEntry captured = entry;

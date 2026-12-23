@@ -1245,6 +1245,17 @@ public sealed partial class AppModel
 
     public void DismissToast(long id) => Ui.Update(s => s.Toast?.Id == id ? s with { Toast = null } : s);
 
+    public void CloseToast(Notice toast)
+    {
+        ArgumentNullException.ThrowIfNull(toast);
+        if (toast.Kind is NoticeKind.Warning or NoticeKind.Error)
+        {
+            UpdateSettings(s => s.Diagnosis.ShowToastWarnings = false);
+        }
+
+        DismissToast(toast.Id);
+    }
+
     private async Task ClearToastAsync(long id, int durationMs)
     {
         await Task.Delay(durationMs).ConfigureAwait(false);

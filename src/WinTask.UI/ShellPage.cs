@@ -925,7 +925,7 @@ public sealed class ShellPage : Component
             layer.Children.Add(Overlays.BuildAdvancedDialog(model, ui));
         }
 
-        Node? toast = Overlays.BuildToast(ui.Toast);
+        Node? toast = Overlays.BuildToast(ui.Toast, _model);
         if (toast is not null)
         {
             layer.Children.Add(toast);
