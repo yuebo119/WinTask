@@ -18,7 +18,7 @@
 | `dotnet test --solution WinTask.slnx -c Release --no-build` | **198/198 通过**（Domain 15、Engine 77、Windows 集成 40、UI Headless 66）；0 失败、0 跳过 | 通过 |
 | `dotnet list WinTask.slnx package --vulnerable --include-transitive --no-restore` | 全部项目未发现已知漏洞 | 通过 |
 | `dotnet run --project tests/WinTask.GoldenShots -c Release -- --check-english` | `English UI scan passed`（扫描范围扩展到历史/提醒/规则设置分类，补齐新增 70+ 条英文翻译） | 通过 |
-| `dotnet publish src/WinTask.Desktop -c Release -r win-x64 -p:PublishAot=true -p:Version=0.3.0-dev -o artifacts/publish/win-x64` | 成功；`WinTask.exe` **24,227,840 字节** | 通过 |
+| `dotnet publish src/WinTask.Desktop -c Release -r win-x64 -p:PublishAot=true -p:Version=0.3.0-dev -o artifacts/publish/win-x64` | 成功；`WinTask.exe` **24,230,912 字节** | 通过 |
 | `WinTask.exe --version` | `WinTask 0.3.0-dev` | 通过 |
 | `dotnet run --project tests/WinTask.GoldenShots -c Release --no-build -- --check` | 42/42 黄金截图逐像素一致（AwAUI 0.3.8 + 本轮视觉基线已更新） | 通过 |
 | AOT `WinTask.exe --cli processes --json --limit 1` / `performance --json` | 输出 `schemaVersion=1` JSON 与真实数据 | 通过 |
@@ -137,6 +137,15 @@
 
 - **关于页 GitHub 地址对齐**：项目卡片头部改为不换行 flex，`.wt-about-anchor` 改为右侧对齐的轻量链接胶囊（`margin-left:auto`、最大宽度 62%、24 px 高、圆角 5 px、卡片底/细边框、单行省略），链接边缘与卡片内容右边界对齐，不再越出内边距或基线错位。
 - **经典菜单勾选图标**：`BuildMenuItems` 的勾选项由 Unicode `✓` 文本改为 `WtIcons.Check` 矢量图标（14 px，Lucide 几何），占位宽度同步 14 px；移除未使用的 `.wt-menu-item.checked::before` 文本伪元素，修复菜单勾选标记渲染变形/过小问题。Headless 断言视图菜单勾选项均为 `.wt-ico.wt-menu-check` 且不含 `✓` 文本。
+- **门禁**：Release 构建 0 警告 0 错误；`dotnet format --verify-no-changes` 通过；198/198 测试通过（Headless 66、Windows 集成 40）；`GoldenShots --check-english` 通过；42/42 黄金截图重建并逐像素一致。
+
+### 3.12 全局视觉设计系统统一审查（2026-12-23）
+
+- **审查范围**：基于重新生成的 42 张黄金截图做全局对照（进程/性能/服务/启动/连接/历史配色、详情 Sheet、硬件 Sheet、设置/关于/法律、命令面板、列选择/高级设置、右键菜单、960×600/1024×768/1280×800/1600×900/200% DPI/暗色/高对比）。确认主色、语义色/热图、深浅/高对比、动效 token 与基础卡片语言已统一；发现并修复管理页表头、半径、浮层阴影、按钮尺寸、字重分级、焦点态六处不一致。
+- **表格体系统一**：服务/启动/连接 `.wt-mt-head` 由白底 36 px 改为与进程表一致的浅灰表头带 `--wt-table-head`、38 px 高、1 px `--wt-border-subtle` 底部边框、12 px/500 `--wt-table-head-fg`、列间内缩竖向细分隔线与悬停色；历史页表头同步为浅灰表头带 + 细分隔线 + 12 px/500；卡片标题统一 13 px/600、统计卡标题 12→13 px。
+- **圆角/阴影/遮罩规范**：定义 `--wt-shadow-control`、`--wt-shadow-lift`、`--wt-shadow-sheet`、`--wt-shadow-sheet-bottom`、`--wt-scrim`、`--wt-scrim-soft`、`--wt-focus-ring`（浅/深色各一套）；对话框/设置/命令面板/法律文档统一 10 px 圆角与 `--wt-shadow-pop`，卡片 8 px，内层磁贴/列表块 6 px，按钮/输入/搜索/下拉/图标按钮 6 px，菜单/命令项 5 px；Sheet、Toast、列幽灵、开关/分段控件与资源卡抬升阴影全部接入 token，遮罩统一 `--wt-scrim`（命令面板用 soft）。
+- **控件与字体层级**：主按钮/小按钮统一 24 px 高、12 px 字（移除关于页 25/26 px 特例）；按钮字重 500，分段/选项激活字重 600；关于卡片/发布标题、行标题统一 600 字重；`wt-kv-value` 数字统一等宽数字；法律文档标题统一 15 px/650；列管理列表增加底部留白。
+- **交互反馈统一**：按钮/图标按钮/标签/菜单项/导航/命令项/分段/选项/管理行/历史行/输入搜索补齐统一 `:focus-visible` 2 px 主色内描边与颜色过渡；输入框/下拉框 focus 统一主色边框 + 3 px 主色柔环；关于页仓库链接胶囊圆角统一 6 px。
 - **门禁**：Release 构建 0 警告 0 错误；`dotnet format --verify-no-changes` 通过；198/198 测试通过（Headless 66、Windows 集成 40）；`GoldenShots --check-english` 通过；42/42 黄金截图重建并逐像素一致。
 
 ### 3.4 短时 soak
