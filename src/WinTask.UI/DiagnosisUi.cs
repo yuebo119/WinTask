@@ -23,7 +23,7 @@ public static class DiagnosisUi
         return false;
     }
 
-    public static Node BuildStrip(AppModel model, int maxCards = 3, bool compact = false, bool includeHistoryHint = false)
+    public static Node BuildStrip(AppModel model, int maxCards = 3, bool compact = false, bool includeHistoryHint = false, bool banner = false)
     {
         DiagnosisReport report = model.DiagnosisState.Value;
         UiState ui = model.Ui.Value;
@@ -64,6 +64,12 @@ public static class DiagnosisUi
                 DiagnosisSeverity.Warning => "warning",
                 _ => "info",
             };
+            if (banner)
+            {
+                container.Children.Add(BuildBanner(model, diagnosis, severity));
+                continue;
+            }
+
             var card = new Div { Class = "wt-diag-card " + severity, AriaLabel = diagnosis.Title };
             var cardHead = new Div { Class = "wt-diag-card-head" };
             cardHead.Children.Add(new Span(severity == "critical" ? "严重" : severity == "warning" ? "警告" : "提示")
@@ -154,6 +160,117 @@ public static class DiagnosisUi
         }
 
         return container;
+    }
+
+    private static Node BuildBanner(AppModel model, Diagnosis diagnosis, string severity)
+    {
+        var card = new Div { Class = "wt-diag-card wt-diag-banner " + severity, AriaLabel = diagnosis.Title };
+        var head = new Div { Class = "wt-diag-card-head wt-diag-banner-head" };
+        head.Children.Add(new Span(severity == "critical" ? "严重" : severity == "warning" ? "警告" : "提示")
+        {
+            Class = "wt-diag-sev " + severity,
+        });
+        head.Children.Add(new Text(diagnosis.Title) { Class = "wt-diag-title" });
+        head.Children.Add(new Text((diagnosis.Confidence * 100).ToString("0", CultureInfo.InvariantCulture) + "%")
+        {
+            Class = "wt-diag-confidence",
+        });
+        if (diagnosis.IsPartial)
+        {
+            head.Children.Add(new Span("部分结果") { Class = "wt-mini-badge" });
+        }
+
+        head.Children.Add(new Div { Class = "wt-diag-summary wt-diag-banner-summary", Children = [new Text(diagnosis.Summary)] });
+
+        if (diagnosis.Actions is { Count: > 0 } actions)
+        {
+            var actionRow = new Div { Class = "wt-diag-actions wt-diag-banner-actions" };
+            for (int a = 0; a < actions.Count && a < 3; a++)
+            {
+                SuggestedAction action = actions[a];
+                if (action.Kind == DiagnosisActionKind.CopySummary && string.IsNullOrEmpty(action.Description))
+                {
+                    continue;
+                }
+
+                SuggestedAction captured = action;
+                actionRow.Children.Add(UiKit.Button(action.Label, () => model.ExecuteDiagnosisAction(captured), "small"));
+            }
+
+            if (actionRow.Children.Count > 0)
+            {
+                head.Children.Add(actionRow);
+            }
+        }
+
+        head.Children.Add(UiKit.IconButton(
+            WtIcons.X,
+            () => model.DismissDiagnosis(diagnosis.RuleId),
+            "关闭诊断 " + diagnosis.Title,
+            tooltip: "关闭此诊断建议",
+            size: 14));
+        card.Children.Add(head);
+
+        if (diagnosis.Evidence is { Count: > 0 } || !string.IsNullOrEmpty(diagnosis.Explanation))
+        {
+            var detail = new Div { Class = "wt-diag-banner-detail" };
+            if (diagnosis.Evidence is { Count: > 0 } evidenceItems)
+            {
+                var evidenceList = new Div { Class = "wt-diag-evidence wt-diag-banner-evidence" };
+                for (int e = 0; e < evidenceItems.Count && e < 3; e++)
+                {
+                    DiagnosisEvidence item = evidenceItems[e];
+                    bool clickable = item.ProcessKey is not null || item.TimestampUnixMs is not null || item.TargetPage is not null || item.Metric is not null;
+                    var row = new Div
+                    {
+                        Class = "wt-diag-evidence-row" + (clickable ? " clickable" : string.Empty),
+                        Role = clickable ? Role.Button : Role.None,
+                        TabIndex = clickable ? 0 : -1,
+                        Children =
+                        [
+                            new Span(item.Label) { Class = "wt-diag-evidence-label" },
+                            new Span(item.Value) { Class = "wt-diag-evidence-value" },
+                        ],
+                    };
+                    if (clickable)
+                    {
+                        DiagnosisEvidence captured = item;
+                        row.OnClick = e2 =>
+                        {
+                            e2.StopPropagation();
+                            JumpToEvidence(model, captured);
+                        };
+                        row.OnKeyDown = e2 =>
+                        {
+                            if (e2.Key is "Enter" or " ")
+                            {
+                                e2.PreventDefault();
+                                JumpToEvidence(model, captured);
+                            }
+                        };
+                    }
+
+                    evidenceList.Children.Add(row);
+                }
+
+                detail.Children.Add(evidenceList);
+            }
+
+            if (!string.IsNullOrEmpty(diagnosis.Explanation))
+            {
+                var explanation = new Div
+                {
+                    Class = "wt-diag-banner-explanation",
+                    Children = [new Text(diagnosis.Explanation!)],
+                };
+                explanation.Attributes["title"] = diagnosis.Explanation!;
+                detail.Children.Add(explanation);
+            }
+
+            card.Children.Add(detail);
+        }
+
+        return card;
     }
 
     public static void JumpToEvidence(AppModel model, DiagnosisEvidence evidence)

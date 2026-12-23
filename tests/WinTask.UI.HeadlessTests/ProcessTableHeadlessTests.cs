@@ -2689,6 +2689,20 @@ public sealed class ProcessTableHeadlessTests
     {
         public ValueTask<DiagnosisReport> AnalyzeAsync(ProcessKey? focusProcess = null, CancellationToken cancellationToken = default)
         {
+            var leak = new Diagnosis(
+                "leak.handles",
+                "1.0",
+                "疑似资源泄漏：句柄持续增长",
+                "demo.exe 在样本窗口内持续增长，超过阈值；正常高峰也可能触发提示，可忽略或观察。",
+                DiagnosisSeverity.Critical,
+                0.65,
+                DiagnosisStatus.Available,
+                [
+                    new DiagnosisEvidence("句柄数", "在 30 个采样内增长 2722，当前 3319", DiagnosisEvidenceKind.Metric),
+                    new DiagnosisEvidence("增长 / 阈值", "2721.6 / 500", DiagnosisEvidenceKind.Metric),
+                ],
+                [new SuggestedAction("查看 demo.exe", DiagnosisActionKind.OpenProcess, RequiresConfirmation: false)],
+                "泄漏提示基于有界样本窗口的相对增长，不是结论；可在历史设置中关闭。");
             var diagnosis = new Diagnosis(
                 "cpu.saturation",
                 "1.0",
@@ -2701,8 +2715,9 @@ public sealed class ProcessTableHeadlessTests
                     new DiagnosisEvidence("总 CPU 利用率", "96.0%", DiagnosisEvidenceKind.Metric, Metric: HistoryMetricKind.Cpu),
                     new DiagnosisEvidence("Top CPU 进程", "demo.exe · 75.0%", DiagnosisEvidenceKind.Process, new ProcessKey(1, 1), "demo.exe"),
                 ],
-                [new SuggestedAction("查看性能页", DiagnosisActionKind.OpenPerformance, RequiresConfirmation: false)]);
-            return ValueTask.FromResult(new DiagnosisReport([diagnosis], false, 1.2, 1_700_000_000_000));
+                [new SuggestedAction("查看性能页", DiagnosisActionKind.OpenPerformance, RequiresConfirmation: false)],
+                "demo.exe 占当前进程 CPU 合计的 75%，是主要贡献者。");
+            return ValueTask.FromResult(new DiagnosisReport([leak, diagnosis], false, 1.2, 1_700_000_000_000));
         }
     }
 
@@ -2827,11 +2842,20 @@ public sealed class ProcessTableHeadlessTests
         host.RunFrames(20);
         string text = host.Root.RootElement.TextContent;
         await Assert.That(text).Contains("CPU 高负载").WithComparison(StringComparison.Ordinal);
-        await Assert.That(host.FindAll(e => HasClass(e, "wt-diag-card")).Count).IsGreaterThanOrEqualTo(1);
+        await Assert.That(text).Contains("疑似资源泄漏").WithComparison(StringComparison.Ordinal);
+        List<Element> banners = host.FindAll(e => HasClassToken(e, "wt-diag-banner"));
+        await Assert.That(banners.Count).IsEqualTo(2);
+        Rect first = banners[0].GetBoundingClientRect();
+        Rect second = banners[1].GetBoundingClientRect();
+        await Assert.That((double)first.Width).IsGreaterThan(1000d).Because("diagnosis alerts render as full-width banners");
+        await Assert.That((double)second.Width).IsGreaterThan(1000d);
+        await Assert.That((double)first.Height).IsLessThan(110d).Because("banner is compact rather than a tall card");
+        await Assert.That(second.Top).IsGreaterThan(first.Bottom - 1f).Because("multiple alerts stack vertically instead of sitting side by side");
 
         model.DismissDiagnosis("cpu.saturation");
         host.RunFrames(10);
         await Assert.That(host.Root.RootElement.TextContent).DoesNotContain("CPU 高负载").WithComparison(StringComparison.Ordinal);
+        await Assert.That(host.Root.RootElement.TextContent).Contains("疑似资源泄漏").WithComparison(StringComparison.Ordinal);
     }
 
     [Test]

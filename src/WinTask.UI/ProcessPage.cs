@@ -84,7 +84,7 @@ public sealed class ProcessPage : Component
         page.Children.Add(header);
         if (DiagnosisUi.HasVisible(model))
         {
-            page.Children.Add(DiagnosisUi.BuildStrip(model, maxCards: 3, compact: true));
+            page.Children.Add(DiagnosisUi.BuildStrip(model, maxCards: 3, compact: true, banner: true));
         }
 
         page.Children.Add(new Div

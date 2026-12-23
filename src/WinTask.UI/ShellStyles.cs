@@ -1034,8 +1034,17 @@ public static class ShellStyles
         .wt-hist-diag-stack { min-width: 0; }
         .wt-diag-strip { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
         .wt-diag-strip.compact { margin: 0; }
-        .wt-page-processes > .wt-diag-strip { flex: none; margin: 0 14px 8px; flex-direction: row; flex-wrap: wrap; }
-        .wt-page-processes > .wt-diag-strip .wt-diag-card { flex: 1 1 280px; max-width: 420px; }
+        .wt-page-processes > .wt-diag-strip { flex: none; margin: 0 14px 8px; flex-direction: column; gap: 6px; }
+        .wt-diag-banner { padding: 7px 9px 7px 12px; gap: 5px; }
+        .wt-diag-banner-head { gap: 8px; min-width: 0; flex-wrap: nowrap; }
+        .wt-diag-banner-head .wt-diag-title { flex: 0 1 auto; max-width: 46%; }
+        .wt-diag-banner .wt-diag-banner-summary { flex: 1; min-width: 60px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--wt-fg2); line-height: 1.5; }
+        .wt-diag-banner-actions { flex: none; flex-wrap: nowrap; gap: 5px; }
+        .wt-diag-banner-detail { display: flex; align-items: center; gap: 6px; min-width: 0; flex-wrap: wrap; }
+        .wt-diag-banner-evidence { flex-direction: row; flex-wrap: wrap; gap: 4px; flex: 0 1 auto; }
+        .wt-diag-banner-evidence .wt-diag-evidence-row { justify-content: flex-start; gap: 5px; padding: 2px 7px; border-radius: 4px; background: var(--wt-surface); }
+        .wt-diag-banner-evidence .wt-diag-evidence-value { text-align: left; }
+        .wt-diag-banner-explanation { flex: 1 1 180px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10px; color: var(--wt-muted-fg); line-height: 1.45; }
         .wt-diag-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
         .wt-diag-card { display: flex; flex-direction: column; gap: 5px; padding: 10px 11px; border-radius: 7px; background: var(--wt-card); border-left: 3px solid var(--wt-primary); min-width: 0; }
         .wt-diag-card.warning { border-left-color: var(--wt-warning); }
