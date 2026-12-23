@@ -124,11 +124,11 @@ internal static class CliRunner
     {
         if (options.Json)
         {
-            Console.WriteLine(CliEnvelope.Success("version", "{\"version\":\"0.3.0-dev\",\"schemaVersion\":" + CliParser.SchemaVersion + "}", NowMs()));
+            Console.WriteLine(CliEnvelope.Success("version", "{\"version\":\"" + AppRuntime.DefaultVersion + "\",\"schemaVersion\":" + CliParser.SchemaVersion + "}", NowMs()));
         }
         else
         {
-            Console.WriteLine("WinTask 0.3.0-dev");
+            Console.WriteLine("WinTask " + AppRuntime.DefaultVersion);
         }
 
         return ExitOk;

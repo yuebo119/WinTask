@@ -524,7 +524,7 @@ public sealed class ProcessTableHeadlessTests
         string about = host.Root.RootElement.TextContent;
         foreach (string expected in new[]
         {
-            "WinTask", "0.3.0-dev", "正式版", "版本与更新", "未检查", "检查更新", "查看发行版",
+            "WinTask", "0.3.0", "正式版", "版本与更新", "未检查", "检查更新", "查看发行版",
             "复制脱敏诊断信息", "退出 WinTask",
             "GitHub 仓库", "github.com/yuebo119/WinTask", "QQ 交流群", "861701503",
             "许可证与版权声明", "版权", "查看许可证", "第三方组件与许可", "查看许可声明",
@@ -544,7 +544,7 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(license).Contains("MIT License").WithComparison(StringComparison.Ordinal);
         await Assert.That(license).Contains("Permission is hereby granted").WithComparison(StringComparison.Ordinal);
         string thirdParty = LegalDocuments.Get(LegalDocumentKind.ThirdParty);
-        await Assert.That(thirdParty).Contains("Third-Party Notices - WinTask 0.2.0").WithComparison(StringComparison.Ordinal);
+        await Assert.That(thirdParty).Contains("Third-Party Notices - WinTask 0.3.0").WithComparison(StringComparison.Ordinal);
         await Assert.That(thirdParty).Contains("AwAUI").WithComparison(StringComparison.Ordinal);
         await Assert.That(thirdParty).Contains("ISC License").WithComparison(StringComparison.Ordinal);
         await Assert.That(thirdParty).Contains("github.com/AwAUI/AwAUI").WithComparison(StringComparison.Ordinal);
@@ -579,7 +579,7 @@ public sealed class ProcessTableHeadlessTests
         model.UpdateSettings(s => s.Language.Preference = LanguagePreference.English);
         host.RunFrames();
         string englishAbout = host.Root.RootElement.TextContent;
-        await Assert.That(englishAbout).Contains("0.3.0-devRelease").WithComparison(StringComparison.Ordinal);
+        await Assert.That(englishAbout).Contains("0.3.0Release").WithComparison(StringComparison.Ordinal);
         await Assert.That(englishAbout).Contains("View license").WithComparison(StringComparison.Ordinal);
         await Assert.That(englishAbout).Contains("View third-party notices").WithComparison(StringComparison.Ordinal);
         await Assert.That(englishAbout).Contains("Version & updates").WithComparison(StringComparison.Ordinal);

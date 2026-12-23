@@ -1,4 +1,4 @@
-# Third-Party Notices - WinTask 0.2.0
+# Third-Party Notices - WinTask 0.3.0
 
 WinTask is licensed under the MIT License (see LICENSE). It builds on the following third-party components:
 
@@ -16,6 +16,7 @@ WinTask is licensed under the MIT License (see LICENSE). It builds on the follow
 | AwAUI.Diagnostics | 0.3.11 | MIT | https://github.com/AwAUI/AwAUI |
 | AwAUI.Foundation | 0.3.11 | MIT | https://github.com/AwAUI/AwAUI |
 | AwAUI.Graphics | 0.3.11 | MIT | https://github.com/AwAUI/AwAUI |
+| AwAUI.Headless | 0.3.11 | MIT | https://github.com/AwAUI/AwAUI |
 | AwAUI.Hosting | 0.3.11 | MIT | https://github.com/AwAUI/AwAUI |
 | AwAUI.Icons.Lucide | 0.3.11 | MIT | https://github.com/AwAUI/AwAUI |
 | AwAUI.Imaging | 0.3.11 | MIT | https://github.com/AwAUI/AwAUI |
@@ -40,8 +41,14 @@ WinTask is licensed under the MIT License (see LICENSE). It builds on the follow
 | AwAUI.Win32 | 0.3.11 | MIT | https://github.com/AwAUI/AwAUI |
 | AwAUI.X11 | 0.3.11 | MIT | https://github.com/AwAUI/AwAUI |
 | Microsoft.Data.Sqlite | 11.0.1 | MIT | https://github.com/dotnet/efcore |
+| Microsoft.Data.Sqlite.Core | 11.0.1 | MIT | https://github.com/dotnet/efcore |
+| Microsoft.DotNet.ILCompiler | 11.0.1 | MIT | https://github.com/dotnet/runtime |
+| Microsoft.NET.ILLink.Tasks | 11.0.1 | MIT | https://github.com/dotnet/runtime |
 | SQLite | 3.55.0 | Public Domain | https://sqlite.org/copyright.html |
-| SQLitePCLRaw | 3.0.5 | Apache-2.0 | https://github.com/ericsink/SQLitePCL.raw |
+| SQLitePCLRaw.bundle_e_sqlite3 | 3.0.5 | Apache-2.0 | https://github.com/ericsink/SQLitePCL.raw |
+| SQLitePCLRaw.config.e_sqlite3 | 3.0.5 | Apache-2.0 | https://github.com/ericsink/SQLitePCL.raw |
+| SQLitePCLRaw.core | 3.0.5 | Apache-2.0 | https://github.com/ericsink/SQLitePCL.raw |
+| SQLitePCLRaw.provider.e_sqlite3 | 3.0.5 | Apache-2.0 | https://github.com/ericsink/SQLitePCL.raw |
 
 ## Additional notices
 

@@ -74,8 +74,8 @@ jobs:
             throw "版本号不符合 SemVer：$version"
           }
           $appRuntime = Get-Content -Raw -Encoding UTF8 'src/WinTask.Engine/AppRuntime.cs'
-          if ($appRuntime -notmatch ('Version \{ get; init; \} = "' + [regex]::Escape($version) + '"')) {
-            throw "AppRuntime.Version 与发布版本不一致：$version"
+          if ($appRuntime -notmatch ('DefaultVersion = "' + [regex]::Escape($version) + '"')) {
+            throw "AppRuntime.DefaultVersion 与发布版本不一致：$version"
           }
           $changelog = Get-Content -Raw -Encoding UTF8 'CHANGELOG.md'
           if ($changelog -notmatch ('(?m)^## \[?' + [regex]::Escape($version) + '\]?(\s|$)')) {

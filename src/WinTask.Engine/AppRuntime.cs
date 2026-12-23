@@ -74,7 +74,9 @@ public sealed class AppRuntime
 
     public const string DefaultGitHubUrl = "https://github.com/yuebo119/WinTask";
 
-    public string Version { get; init; } = "0.3.0-dev";
+    public const string DefaultVersion = "0.3.0";
+
+    public string Version { get; init; } = DefaultVersion;
 
     public string GitHubUrl { get; init; } = DefaultGitHubUrl;
 

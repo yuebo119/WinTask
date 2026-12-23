@@ -2,6 +2,7 @@ using System;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
+using WinTask.Engine;
 using WinTask.Windows;
 
 namespace WinTask.Desktop;
@@ -20,7 +21,7 @@ internal static class SubModes
 
         if (Has(args, "--version"))
         {
-            Console.WriteLine("WinTask 0.3.0-dev");
+            Console.WriteLine("WinTask " + AppRuntime.DefaultVersion);
             return true;
         }
 
@@ -159,7 +160,7 @@ internal static class SubModes
 
     private static void PrintHelp()
     {
-        Console.WriteLine("WinTask 0.3.0-dev");
+        Console.WriteLine("WinTask " + AppRuntime.DefaultVersion);
         Console.WriteLine("  用法: WinTask [--software] [--background]");
         Console.WriteLine("        WinTask --elevated-helper --pipe <name> --nonce <nonce> --request <id>");
         Console.WriteLine("        WinTask --elevated-helper --ifeo enable|disable");
