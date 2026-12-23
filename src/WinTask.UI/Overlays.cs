@@ -421,8 +421,8 @@ public static partial class Overlays
             items.Add(new PaletteItem("操作", "打开硬件详情", "操作", () => _ = model.OpenHardwareSheetAsync()));
         }
 
-        string[] categories = ["外观", "启动与后台", "组件", "刷新", "权限", "语言", "关于"];
-        string[] categoryKeys = ["appearance", "startup", "components", "refresh", "permission", "language", "about"];
+        string[] categories = ["外观", "进程", "启动与后台", "组件", "刷新", "权限", "语言", "关于"];
+        string[] categoryKeys = ["appearance", "process", "startup", "components", "refresh", "permission", "language", "about"];
         for (int i = 0; i < categories.Length; i++)
         {
             string key = categoryKeys[i];
@@ -635,6 +635,7 @@ public static partial class Overlays
         (string Key, string Label, AwAUI.Svg.SvgDocument Icon)[] categories =
         [
             ("appearance", "外观", WtIcons.Sun),
+            ("process", "进程", WtIcons.Apps),
             ("startup", "启动与后台", WtIcons.Rocket),
             ("components", "组件", WtIcons.Cpu),
             ("refresh", "刷新", WtIcons.Refresh),
@@ -726,6 +727,24 @@ public static partial class Overlays
         var nodes = new NodeList();
         switch (category)
         {
+            case "process":
+                AddSettingsTitle(nodes, "进程", "应用视图的分组口径与分区方式；更改即时生效，仅影响应用视图，树/列表视图仍逐进程显示。");
+                nodes.Add(ChoiceRow(
+                    "应用分组口径",
+                    "应用身份 + 进程树会沿父进程树汇总同一应用的子进程，并排除系统宿主与拥有独立可见窗口的其他应用；按可执行文件名保留传统逐名归组",
+                    ["应用身份 + 进程树（推荐）", "按可执行文件名"],
+                    settings.ProcessTable.GroupingMode == ProcessGroupingMode.ExecutableName ? 1 : 0,
+                    index => model.UpdateSettings(s => s.ProcessTable.GroupingMode = index == 1 ? ProcessGroupingMode.ExecutableName : ProcessGroupingMode.AppIdentityTree)));
+                nodes.Add(ChoiceRow(
+                    "进程页分区",
+                    "按应用 / 后台进程 / Windows 进程分区显示，或取消分区在统一列表中按同一口径排序统计",
+                    ["应用 / 后台 / Windows 分区", "统一列表（不分区）"],
+                    settings.ProcessTable.PartitionMode == ProcessPartitionMode.Unified ? 1 : 0,
+                    index => model.UpdateSettings(s => s.ProcessTable.PartitionMode = index == 1 ? ProcessPartitionMode.Unified : ProcessPartitionMode.Sections)));
+                nodes.Add(Notice("归属规则：有可见窗口的进程作为应用入口；同一应用身份且位于其进程树内的进程按“同一可执行文件”或“子进程树”归入，并在展开行的名称后显示归属原因。拥有独立可见窗口的其他应用、系统宿主（如 conhost、RuntimeBroker、svchost）与 Explorer 启动边界不会被合并。"));
+                nodes.Add(Notice("统一列表只去掉“应用 / 后台进程 / Windows 进程”分区标题，不会强行合并不相关进程；系统宿主与独立后台进程仍保留独立行。每个进程在任一模式下只出现一次；组汇总仅累加有效数值，缺失值不按 0 计，电源使用情况取组内最高档。"));
+                break;
+
             case "startup":
                 AddSettingsTitle(nodes, "启动与后台", "登录启动、默认页面、关闭行为与后台采样节拍。");
                 nodes.Add(SwitchRow("登录 Windows 时启动", "仅写入当前用户 HKCU Run 启动项，可随时关闭", settings.Startup.LaunchOnLogin, on => _ = model.SetAutostartAsync(on)));

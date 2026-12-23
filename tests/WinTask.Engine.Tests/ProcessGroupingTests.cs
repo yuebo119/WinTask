@@ -1,0 +1,317 @@
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+using WinTask.Domain;
+
+namespace WinTask.Engine.Tests;
+
+public sealed class ProcessGroupingTests
+{
+    private static ProcessRow TreeRow(
+        uint pid,
+        string name,
+        string? group = null,
+        uint parent = 0,
+        double? cpu = 0,
+        double? memory = 0,
+        bool window = false,
+        string? path = null,
+        ProcessPowerLevel? power = null,
+        string status = "运行中",
+        long? creation = null)
+    {
+        string groupName = string.IsNullOrEmpty(group) ? name : group;
+        return new ProcessRow(
+            new ProcessKey(pid, creation ?? 10_000 + pid),
+            name,
+            status,
+            cpu,
+            memory,
+            0,
+            0,
+            0,
+            power,
+            path,
+            groupName,
+            ParentPid: parent,
+            HasVisibleWindow: window,
+            Flags: window ? ProcessFlags.HasVisibleWindow : ProcessFlags.None);
+    }
+
+    private static ProcessRow[] ApplicationTreeRows() =>
+    [
+        TreeRow(100, "ZCode.exe", group: "ZCode", cpu: 5, memory: 100, window: true, power: ProcessPowerLevel.VeryLow),
+        TreeRow(101, "node.exe", group: "node", parent: 100, cpu: 2, memory: 50, power: ProcessPowerLevel.Medium),
+        TreeRow(102, "conhost.exe", group: "conhost", parent: 101, cpu: 0, memory: 5),
+        TreeRow(103, "python.exe", group: "python", parent: 100, cpu: 1, memory: 20, power: ProcessPowerLevel.Low),
+        TreeRow(200, "magpie.exe", group: "magpie", cpu: 10, memory: 80, window: true, power: ProcessPowerLevel.High),
+        TreeRow(201, "magpie-bun.exe", group: "magpie-bun", parent: 200, cpu: 3, memory: 30),
+        TreeRow(300, "childapp.exe", group: "ChildApp", parent: 100, cpu: 7, memory: 70, window: true),
+        TreeRow(400, "explorer.exe", group: "explorer", cpu: 1, memory: 40, window: true),
+        TreeRow(401, "startupapp.exe", group: "StartupApp", parent: 400, cpu: 2, memory: 10),
+        TreeRow(500, "svchost.exe", group: "svchost", path: @"C:\Windows\System32\svchost.exe", memory: 12),
+    ];
+
+    [Test]
+    public async Task App_identity_tree_groups_application_tree_and_excludes_hosts_and_windowed_children()
+    {
+        ProcessRow[] rows = ApplicationTreeRows();
+
+        ProcessViewRow[] view = ProcessViewLogic.BuildView(rows, null, ProcessSort.Default, ProcessViewMode.Apps);
+
+        string[] sections = view.Where(r => r.IsSection).Select(r => r.Row.Name).ToArray();
+        await Assert.That(sections).IsEquivalentTo(["应用", "后台进程", "Windows 进程"]);
+        await Assert.That(view.First(r => r.IsSection && r.Row.Name == "应用").ChildCount).IsEqualTo(4);
+        await Assert.That(view.First(r => r.IsSection && r.Row.Name == "后台进程").ChildCount).IsEqualTo(1);
+        await Assert.That(view.First(r => r.IsSection && r.Row.Name == "Windows 进程").ChildCount).IsEqualTo(2);
+
+        ProcessViewRow zcode = view.First(r => r.IsGroup && r.GroupKey == "ZCode");
+        await Assert.That(zcode.ChildCount).IsEqualTo(3);
+        await Assert.That(zcode.Row.CpuPercent).IsEqualTo(8);
+        await Assert.That(zcode.Row.MemoryBytes).IsEqualTo(170);
+        await Assert.That(zcode.Row.Power).IsEqualTo(ProcessPowerLevel.Medium);
+        await Assert.That(zcode.GroupReason).IsEqualTo(ProcessGroupReason.None);
+
+        ProcessViewRow[] zcodeMembers = view.Where(r => r.IsProcess && r.GroupKey == "ZCode").ToArray();
+        await Assert.That(zcodeMembers.Select(r => (int)r.Row.Pid)).IsEquivalentTo([100, 101, 103]);
+        await Assert.That(zcodeMembers.First(r => r.Row.Pid == 100).GroupReason).IsEqualTo(ProcessGroupReason.MainWindow);
+        await Assert.That(zcodeMembers.First(r => r.Row.Pid == 101).GroupReason).IsEqualTo(ProcessGroupReason.ChildProcess);
+        await Assert.That(zcodeMembers.First(r => r.Row.Pid == 103).GroupReason).IsEqualTo(ProcessGroupReason.ChildProcess);
+
+        ProcessViewRow magpie = view.First(r => r.IsGroup && r.GroupKey == "magpie");
+        await Assert.That(magpie.ChildCount).IsEqualTo(2);
+        await Assert.That(magpie.Row.CpuPercent).IsEqualTo(13);
+        await Assert.That(magpie.Row.MemoryBytes).IsEqualTo(110);
+        await Assert.That(view.Count(r => r.IsProcess && r.GroupKey == "magpie")).IsEqualTo(2);
+
+        // A child that owns its own visible window is a separate app group, not part of ZCode.
+        await Assert.That(view.Any(r => r.IsGroup && r.GroupKey == "ChildApp")).IsFalse();
+        ProcessViewRow childApp = view.First(r => r.IsProcess && r.Row.Pid == 300);
+        await Assert.That(childApp.Row.Name).IsEqualTo("ChildApp");
+        await Assert.That(childApp.GroupKey).IsEqualTo("ChildApp");
+
+        // Explorer is a boundary: processes launched by the shell are not swallowed into explorer's group.
+        ProcessViewRow explorer = view.First(r => r.IsProcess && r.Row.Pid == 400);
+        await Assert.That(explorer.GroupKey).IsEqualTo("explorer");
+        ProcessViewRow startup = view.First(r => r.IsProcess && r.Row.Pid == 401);
+        await Assert.That(startup.GroupKey).IsEqualTo("StartupApp");
+        await Assert.That(view.Count(r => r.IsProcess && r.Row.Pid == 401)).IsEqualTo(1);
+        ProcessViewRow svchost = view.First(r => r.IsProcess && r.Row.Pid == 500);
+        await Assert.That(svchost.Row.Name).IsEqualTo("svchost.exe");
+
+        // System hosts never join an application group: conhost is a standalone Windows process row.
+        ProcessViewRow conhost = view.First(r => r.IsProcess && r.Row.Pid == 102);
+        await Assert.That(conhost.Row.Name).IsEqualTo("conhost.exe");
+        await Assert.That(view.Any(r => r.IsGroup && r.GroupKey == "conhost")).IsFalse();
+
+        // Every snapshot row appears exactly once across the view (no duplicates, no losses).
+        int[] pids = view.Where(r => r.IsProcess && r.Row.Pid != 0).Select(r => (int)r.Row.Pid).OrderBy(pid => pid).ToArray();
+        await Assert.That(pids).IsEquivalentTo([100, 101, 102, 103, 200, 201, 300, 400, 401, 500]);
+
+        ProcessViewLogic.ProcessGroupMembership? nodeMembership = ProcessViewLogic.FindGroupMembership(rows, ProcessGroupingMode.AppIdentityTree, new ProcessKey(101, 10_101));
+        await Assert.That(nodeMembership).IsNotNull();
+        await Assert.That(nodeMembership!.Value.GroupName).IsEqualTo("ZCode");
+        await Assert.That(nodeMembership.Value.Reason).IsEqualTo(ProcessGroupReason.ChildProcess);
+        await Assert.That(nodeMembership.Value.RootPid).IsEqualTo(100);
+
+        ProcessViewLogic.ProcessGroupMembership? conhostMembership = ProcessViewLogic.FindGroupMembership(rows, ProcessGroupingMode.AppIdentityTree, new ProcessKey(102, 10_102));
+        await Assert.That(conhostMembership).IsNull();
+
+        IReadOnlyList<ProcessViewLogic.ProcessGroupMember> members = ProcessViewLogic.GetGroupMembers(rows, ProcessGroupingMode.AppIdentityTree, "ZCode");
+        await Assert.That(members.Select(m => (int)m.Row.Pid)).IsEquivalentTo([100, 101, 103]);
+        await Assert.That(members.First(m => m.Row.Pid == 100).Reason).IsEqualTo(ProcessGroupReason.MainWindow);
+        await Assert.That(members.First(m => m.Row.Pid == 101).Reason).IsEqualTo(ProcessGroupReason.ChildProcess);
+    }
+
+    [Test]
+    public async Task Unified_partition_removes_sections_but_keeps_grouping_and_single_membership()
+    {
+        ProcessRow[] rows = ApplicationTreeRows();
+
+        ProcessViewRow[] unified = ProcessViewLogic.BuildView(
+            rows,
+            null,
+            ProcessSort.Default,
+            ProcessViewMode.Apps,
+            partitionMode: ProcessPartitionMode.Unified);
+
+        await Assert.That(unified.Any(r => r.IsSection)).IsFalse();
+        await Assert.That(unified.Any(r => r.IsGroup && r.GroupKey == "ZCode" && r.ChildCount == 3)).IsTrue();
+        await Assert.That(unified.Any(r => r.IsGroup && r.GroupKey == "magpie" && r.ChildCount == 2)).IsTrue();
+        int[] pids = unified.Where(r => r.IsProcess && r.Row.Pid != 0).Select(r => (int)r.Row.Pid).OrderBy(pid => pid).ToArray();
+        await Assert.That(pids).IsEquivalentTo([100, 101, 102, 103, 200, 201, 300, 400, 401, 500]);
+        await Assert.That(unified.First(r => r.IsProcess && r.Row.Pid == 500).Row.Name).IsEqualTo("svchost.exe");
+        await Assert.That(unified.First(r => r.IsGroup && r.GroupKey == "ZCode").Row.CpuPercent).IsEqualTo(8);
+        await Assert.That(unified.First(r => r.IsGroup && r.GroupKey == "magpie").Row.CpuPercent).IsEqualTo(13);
+    }
+
+    [Test]
+    public async Task Tree_grouping_respects_collapse_and_search_filters_members()
+    {
+        ProcessRow[] rows = ApplicationTreeRows();
+
+        ProcessViewRow[] collapsed = ProcessViewLogic.BuildView(
+            rows,
+            null,
+            ProcessSort.Default,
+            ProcessViewMode.Apps,
+            collapsedGroups: new HashSet<string> { "ZCode" });
+        ProcessViewRow collapsedHeader = collapsed.First(r => r.IsGroup && r.GroupKey == "ZCode");
+        await Assert.That(collapsedHeader.IsExpanded).IsFalse();
+        await Assert.That(collapsed.Any(r => r.IsProcess && r.GroupKey == "ZCode")).IsFalse();
+
+        ProcessViewRow[] filteredMember = ProcessViewLogic.BuildView(
+            rows,
+            "node",
+            ProcessSort.Default,
+            ProcessViewMode.Apps,
+            collapsedGroups: new HashSet<string> { "ZCode" });
+        ProcessViewRow filteredHeader = filteredMember.First(r => r.IsGroup && r.GroupKey == "ZCode");
+        await Assert.That(filteredHeader.IsExpanded).IsTrue();
+        await Assert.That(filteredHeader.ChildCount).IsEqualTo(1);
+        await Assert.That(filteredMember.Count(r => r.IsProcess && r.GroupKey == "ZCode")).IsEqualTo(1);
+        await Assert.That(filteredMember.First(r => r.IsProcess && r.GroupKey == "ZCode").Row.Pid).IsEqualTo(101);
+        await Assert.That(filteredMember.Any(r => r.Row.Pid == 102)).IsFalse();
+
+        ProcessViewRow[] filteredGroup = ProcessViewLogic.BuildView(
+            rows,
+            "zcode",
+            ProcessSort.Default,
+            ProcessViewMode.Apps,
+            collapsedGroups: new HashSet<string> { "ZCode" });
+        await Assert.That(filteredGroup.Count(r => r.IsProcess && r.GroupKey == "ZCode")).IsEqualTo(3);
+        await Assert.That(filteredGroup.Any(r => r.IsProcess && r.Row.Pid == 500)).IsFalse();
+
+        ProcessViewRow[] filteredHost = ProcessViewLogic.BuildView(rows, "conhost", ProcessSort.Default, ProcessViewMode.Apps);
+        await Assert.That(filteredHost.Count(r => r.IsProcess)).IsEqualTo(1);
+        await Assert.That(filteredHost.First(r => r.IsProcess).Row.Name).IsEqualTo("conhost.exe");
+    }
+
+    [Test]
+    public async Task Executable_name_grouping_keeps_legacy_flat_name_groups()
+    {
+        ProcessRow[] rows = ApplicationTreeRows();
+
+        ProcessViewRow[] legacy = ProcessViewLogic.BuildView(
+            rows,
+            null,
+            ProcessSort.Default,
+            ProcessViewMode.Apps,
+            groupingMode: ProcessGroupingMode.ExecutableName);
+
+        string[] sections = legacy.Where(r => r.IsSection).Select(r => r.Row.Name).ToArray();
+        await Assert.That(sections).IsEquivalentTo(["应用", "后台进程", "Windows 进程"]);
+        await Assert.That(legacy.Any(r => r.IsGroup)).IsFalse();
+        int[] pids = legacy.Where(r => r.IsProcess && r.Row.Pid != 0).Select(r => (int)r.Row.Pid).OrderBy(pid => pid).ToArray();
+        await Assert.That(pids).IsEquivalentTo([100, 101, 102, 103, 200, 201, 300, 400, 401, 500]);
+
+        // Legacy grouping only counts same executable names; ZCode no longer absorbs node.exe/python.exe.
+        ProcessViewRow zcode = legacy.First(r => r.IsProcess && r.Row.Pid == 100);
+        await Assert.That(zcode.Row.CpuPercent).IsEqualTo(5);
+        ProcessViewRow magpie = legacy.First(r => r.IsProcess && r.Row.Pid == 200);
+        await Assert.That(magpie.Row.CpuPercent).IsEqualTo(10);
+        await Assert.That(legacy.Count(r => r.IsProcess && r.GroupKey == "node")).IsEqualTo(1);
+
+        ProcessViewLogic.ProcessGroupMembership? nodeLegacy = ProcessViewLogic.FindGroupMembership(rows, ProcessGroupingMode.ExecutableName, new ProcessKey(101, 10_101));
+        await Assert.That(nodeLegacy).IsNull();
+        ProcessViewLogic.ProcessGroupMembership? zcodeLegacy = ProcessViewLogic.FindGroupMembership(rows, ProcessGroupingMode.ExecutableName, new ProcessKey(100, 10_100));
+        await Assert.That(zcodeLegacy).IsNotNull();
+        await Assert.That(zcodeLegacy!.Value.GroupName).IsEqualTo("ZCode");
+        await Assert.That(zcodeLegacy.Value.Reason).IsEqualTo(ProcessGroupReason.MainWindow);
+        IReadOnlyList<ProcessViewLogic.ProcessGroupMember> zcodeMembers = ProcessViewLogic.GetGroupMembers(rows, ProcessGroupingMode.ExecutableName, "ZCode");
+        await Assert.That(zcodeMembers.Select(m => (int)m.Row.Pid)).IsEquivalentTo([100]);
+
+        ProcessViewRow[] legacyUnified = ProcessViewLogic.BuildView(
+            rows,
+            null,
+            ProcessSort.Default,
+            ProcessViewMode.Apps,
+            groupingMode: ProcessGroupingMode.ExecutableName,
+            partitionMode: ProcessPartitionMode.Unified);
+        await Assert.That(legacyUnified.Any(r => r.IsSection)).IsFalse();
+        await Assert.That(legacyUnified.Count(r => r.IsProcess)).IsEqualTo(10);
+    }
+
+    [Test]
+    public async Task Background_process_trees_group_with_root_and_child_reasons()
+    {
+        ProcessRow[] rows =
+        [
+            TreeRow(500, "python.exe", group: "python", cpu: null, memory: 10, power: ProcessPowerLevel.Low),
+            TreeRow(501, "python.exe", group: "python", parent: 500, cpu: 5, memory: null, power: ProcessPowerLevel.High),
+            TreeRow(502, "python.exe", group: "python", cpu: 1, memory: 20),
+            TreeRow(600, "launcher.exe", group: "launcher", cpu: 2, memory: 30),
+            TreeRow(601, "worker.exe", group: "worker", parent: 600, cpu: 4, memory: 40),
+        ];
+
+        ProcessViewRow[] view = ProcessViewLogic.BuildView(rows, null, ProcessSort.Default, ProcessViewMode.Apps);
+
+        await Assert.That(view.Where(r => r.IsSection).Select(r => r.Row.Name)).IsEquivalentTo(["后台进程"]);
+        ProcessViewRow python = view.First(r => r.IsGroup && r.GroupKey == "python");
+        await Assert.That(python.ChildCount).IsEqualTo(2);
+        await Assert.That(python.Row.CpuPercent).IsEqualTo(5);
+        await Assert.That(python.Row.MemoryBytes).IsEqualTo(10);
+        await Assert.That(python.Row.Power).IsEqualTo(ProcessPowerLevel.High);
+        await Assert.That(view.Any(r => r.IsProcess && r.Row.Pid == 502)).IsTrue();
+
+        ProcessViewRow launcher = view.First(r => r.IsGroup && r.GroupKey == "launcher");
+        await Assert.That(launcher.ChildCount).IsEqualTo(2);
+
+        ProcessViewLogic.ProcessGroupMembership? root = ProcessViewLogic.FindGroupMembership(rows, ProcessGroupingMode.AppIdentityTree, new ProcessKey(500, 10_500));
+        await Assert.That(root).IsNotNull();
+        await Assert.That(root!.Value.GroupName).IsEqualTo("python");
+        await Assert.That(root.Value.Reason).IsEqualTo(ProcessGroupReason.GroupRoot);
+        await Assert.That(root.Value.RootPid).IsEqualTo(500);
+
+        ProcessViewLogic.ProcessGroupMembership? worker = ProcessViewLogic.FindGroupMembership(rows, ProcessGroupingMode.AppIdentityTree, new ProcessKey(601, 10_601));
+        await Assert.That(worker).IsNotNull();
+        await Assert.That(worker!.Value.GroupName).IsEqualTo("launcher");
+        await Assert.That(worker.Value.Reason).IsEqualTo(ProcessGroupReason.ChildProcess);
+        await Assert.That(worker.Value.RootPid).IsEqualTo(600);
+
+        ProcessViewLogic.ProcessGroupMembership? single = ProcessViewLogic.FindGroupMembership(rows, ProcessGroupingMode.AppIdentityTree, new ProcessKey(502, 10_502));
+        await Assert.That(single).IsNull();
+        await Assert.That(view.Where(r => r.IsProcess).Select(r => (int)r.Row.Pid).OrderBy(pid => pid).ToArray())
+            .IsEquivalentTo([500, 501, 502, 600, 601]);
+    }
+
+    [Test]
+    public async Task Invalid_parent_creation_order_is_not_used_for_grouping()
+    {
+        ProcessRow[] rows =
+        [
+            TreeRow(700, "app.exe", group: "app", cpu: 1, window: true, creation: 900_000),
+            TreeRow(701, "stale-child.exe", group: "stale-child", parent: 700, cpu: 2, creation: 100_000),
+            TreeRow(702, "child.exe", group: "child", parent: 700, cpu: 3, creation: 950_000),
+        ];
+
+        ProcessViewRow[] view = ProcessViewLogic.BuildView(rows, null, ProcessSort.Default, ProcessViewMode.Apps);
+        await Assert.That(view.Count(r => r.IsProcess && r.GroupKey == "app")).IsEqualTo(2);
+        await Assert.That(view.Any(r => r.IsProcess && r.Row.Pid == 702 && r.GroupReason == ProcessGroupReason.ChildProcess)).IsTrue();
+        ProcessViewRow stale = view.First(r => r.IsProcess && r.Row.Pid == 701);
+        await Assert.That(stale.GroupKey).IsEqualTo("stale-child");
+        await Assert.That(ProcessViewLogic.FindGroupMembership(rows, ProcessGroupingMode.AppIdentityTree, new ProcessKey(701, 100_000))).IsNull();
+    }
+
+    [Test]
+    public async Task Grouping_membership_is_independent_of_snapshot_row_order()
+    {
+        ProcessRow[] rows = ApplicationTreeRows();
+        ProcessRow[] reversed = rows.Reverse().ToArray();
+
+        (string Group, ProcessGroupReason Reason, uint RootPid)[] forwardMemberships = rows
+            .Select(row => ProcessViewLogic.FindGroupMembership(rows, ProcessGroupingMode.AppIdentityTree, row.Key))
+            .Select(m => m is null ? (string.Empty, ProcessGroupReason.None, 0u) : (m.Value.GroupName, m.Value.Reason, m.Value.RootPid))
+            .ToArray();
+        (string Group, ProcessGroupReason Reason, uint RootPid)[] reverseMemberships = rows
+            .Select(row => ProcessViewLogic.FindGroupMembership(reversed, ProcessGroupingMode.AppIdentityTree, row.Key))
+            .Select(m => m is null ? (string.Empty, ProcessGroupReason.None, 0u) : (m.Value.GroupName, m.Value.Reason, m.Value.RootPid))
+            .ToArray();
+        await Assert.That(reverseMemberships).IsEquivalentTo(forwardMemberships);
+
+        ProcessViewRow[] reversedView = ProcessViewLogic.BuildView(reversed, null, ProcessSort.Default, ProcessViewMode.Apps);
+        int[] pids = reversedView.Where(r => r.IsProcess && r.Row.Pid != 0).Select(r => (int)r.Row.Pid).OrderBy(pid => pid).ToArray();
+        await Assert.That(pids).IsEquivalentTo([100, 101, 102, 103, 200, 201, 300, 400, 401, 500]);
+        await Assert.That(reversedView.First(r => r.IsGroup && r.GroupKey == "ZCode").Row.CpuPercent).IsEqualTo(8);
+    }
+}

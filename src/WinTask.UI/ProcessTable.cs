@@ -643,6 +643,14 @@ public sealed class ProcessTable : Component
             builder.Append(separator).Append(title).Append(' ').Append(value);
         }
 
+        if (viewRow.Depth > 0 && viewRow.GroupReason != ProcessGroupReason.None)
+        {
+            builder.Append(separator)
+                .Append(Loc.T("归属原因"))
+                .Append(' ')
+                .Append(Loc.T(ProcessPage.GroupReasonFull(viewRow.GroupReason)));
+        }
+
         return builder.ToString();
     }
 

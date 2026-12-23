@@ -129,6 +129,32 @@ public sealed class StorageTests : IDisposable
     }
 
     [Test]
+    public async Task Process_grouping_and_partition_settings_roundtrip_and_normalize()
+    {
+        var defaults = new AppSettings();
+        await Assert.That(defaults.ProcessTable.GroupingMode).IsEqualTo(ProcessGroupingMode.AppIdentityTree);
+        await Assert.That(defaults.ProcessTable.PartitionMode).IsEqualTo(ProcessPartitionMode.Sections);
+
+        string path = PathFor("settings.json");
+        var store = new SettingsStore(path);
+        var settings = new AppSettings();
+        settings.ProcessTable.GroupingMode = ProcessGroupingMode.ExecutableName;
+        settings.ProcessTable.PartitionMode = ProcessPartitionMode.Unified;
+        await Assert.That((await store.SaveAsync(settings)).IsSuccess).IsTrue();
+
+        AppSettings loaded = store.Load();
+        await Assert.That(loaded.ProcessTable.GroupingMode).IsEqualTo(ProcessGroupingMode.ExecutableName);
+        await Assert.That(loaded.ProcessTable.PartitionMode).IsEqualTo(ProcessPartitionMode.Unified);
+
+        var normalized = new AppSettings();
+        normalized.ProcessTable.GroupingMode = (ProcessGroupingMode)42;
+        normalized.ProcessTable.PartitionMode = (ProcessPartitionMode)42;
+        normalized.Normalize();
+        await Assert.That(normalized.ProcessTable.GroupingMode).IsEqualTo(ProcessGroupingMode.AppIdentityTree);
+        await Assert.That(normalized.ProcessTable.PartitionMode).IsEqualTo(ProcessPartitionMode.Sections);
+    }
+
+    [Test]
     public async Task Out_of_range_values_are_normalized_on_load_and_save()
     {
         string path = PathFor("settings.json");

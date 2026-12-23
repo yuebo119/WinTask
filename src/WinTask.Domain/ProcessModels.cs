@@ -59,6 +59,34 @@ public enum ProcessViewMode
     List = 2,
 }
 
+/// <summary>How the Apps view groups processes into application entries.</summary>
+public enum ProcessGroupingMode
+{
+    /// <summary>App identity + process tree; system hosts and window-owning child apps are excluded.</summary>
+    AppIdentityTree = 0,
+
+    /// <summary>Legacy grouping by executable base name only.</summary>
+    ExecutableName = 1,
+}
+
+/// <summary>Whether the Apps view keeps the Apps / Background / Windows sections.</summary>
+public enum ProcessPartitionMode
+{
+    Sections = 0,
+    Unified = 1,
+}
+
+/// <summary>Why a process row belongs to its expanded application group.</summary>
+public enum ProcessGroupReason
+{
+    None = 0,
+    MainWindow = 1,
+    GroupRoot = 2,
+    SameExecutable = 3,
+    ChildProcess = 4,
+    SameIdentity = 5,
+}
+
 [JsonConverter(typeof(JsonStringEnumConverter<ProcessPriorityLevel>))]
 public enum ProcessPriorityLevel
 {
