@@ -590,7 +590,7 @@ public sealed class EngineLogicTests
         var store = new SnapshotStore();
         var service = new ProcessMetadataService(new FakeMetadataResolver
         {
-            Resolve = key => new ProcessMetadata(key, @"C:\Windows\System32\worker.exe", "worker.exe --bg", "Alice", "S-1-5-21-1", "Contoso", "有效", false),
+            Resolve = key => new ProcessMetadata(key, @"C:\Windows\System32\worker.exe", "worker.exe --bg", "Alice", "S-1-5-21-1", "Contoso", "有效", false, FileDescription: "Worker Service", DisplayName: "Worker Service", ApplicationName: "Worker Service"),
         });
         var sampler = new SamplingCoordinator(new SamplingSources(source), store, time, metadata: service);
         try
@@ -609,6 +609,7 @@ public sealed class EngineLogicTests
             await Assert.That(row.UserName).IsEqualTo("Alice");
             await Assert.That(row.Publisher).IsEqualTo("Contoso");
             await Assert.That(row.Signature).IsEqualTo("有效");
+            await Assert.That(row.DisplayName).IsEqualTo("Worker Service");
             await Assert.That(ProcessViewLogic.IsWindowsProcess(row)).IsTrue();
         }
         finally

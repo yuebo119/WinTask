@@ -22,6 +22,7 @@ public sealed class ProcessMetadataService
     private readonly Queue<ProcessKey> _prefetchPriority = new();
     private readonly Queue<ProcessKey> _prefetchNormal = new();
     private readonly HashSet<ProcessKey> _prefetchQueued = new();
+    private readonly Dictionary<ProcessKey, string?> _prefetchNames = new();
     private readonly Dictionary<ProcessKey, long> _retryAfterMs = new();
     private Task? _prefetchDrain;
     private const int PrefetchQueueCapacity = 512;
@@ -67,7 +68,10 @@ public sealed class ProcessMetadataService
         }
     }
 
-    public async ValueTask<Result<ProcessMetadata>> GetOrResolveAsync(ProcessKey key, CancellationToken cancellationToken = default)
+    public ValueTask<Result<ProcessMetadata>> GetOrResolveAsync(ProcessKey key, CancellationToken cancellationToken = default) =>
+        GetOrResolveAsync(key, null, cancellationToken);
+
+    public async ValueTask<Result<ProcessMetadata>> GetOrResolveAsync(ProcessKey key, string? processName, CancellationToken cancellationToken = default)
     {
         Task<Result<ProcessMetadata>> task;
         lock (_gate)
@@ -79,7 +83,7 @@ public sealed class ProcessMetadataService
 
             if (!_inFlight.TryGetValue(key, out task!))
             {
-                task = ResolveCoreAsync(key);
+                task = ResolveCoreAsync(key, processName);
                 _inFlight[key] = task;
             }
         }
@@ -128,6 +132,7 @@ public sealed class ProcessMetadataService
                     }
 
                     _prefetchQueued.Add(key);
+                    _prefetchNames[key] = columns.Names[i];
                     if (priority)
                     {
                         _prefetchPriority.Enqueue(key);
@@ -184,10 +189,16 @@ public sealed class ProcessMetadataService
                 }
             }
 
+            string? processName;
+            lock (_gate)
+            {
+                _prefetchNames.TryGetValue(key, out processName);
+            }
+
             Result<ProcessMetadata> result;
             try
             {
-                result = await GetOrResolveAsync(key).ConfigureAwait(false);
+                result = await GetOrResolveAsync(key, processName).ConfigureAwait(false);
             }
             catch (Exception)
             {
@@ -198,6 +209,7 @@ public sealed class ProcessMetadataService
             lock (_gate)
             {
                 _prefetchQueued.Remove(key);
+                _prefetchNames.Remove(key);
                 if (result.IsSuccess)
                 {
                     _retryAfterMs.Remove(key);
@@ -210,11 +222,11 @@ public sealed class ProcessMetadataService
         }
     }
 
-    private async Task<Result<ProcessMetadata>> ResolveCoreAsync(ProcessKey key)
+    private async Task<Result<ProcessMetadata>> ResolveCoreAsync(ProcessKey key, string? processName)
     {
         try
         {
-            Result<ProcessMetadata> result = await _resolver.ResolveAsync(key, CancellationToken.None).ConfigureAwait(false);
+            Result<ProcessMetadata> result = await _resolver.ResolveAsync(key, processName, CancellationToken.None).ConfigureAwait(false);
             if (result.IsSuccess)
             {
                 Store(key, result.Value);

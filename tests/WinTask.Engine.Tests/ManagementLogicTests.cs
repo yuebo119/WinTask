@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using WinTask.Domain;
 
@@ -93,5 +94,29 @@ public sealed class ManagementLogicTests
         await Assert.That(groups[1].IsUnknown).IsTrue();
         await Assert.That(ConnectionViewLogic.StateText(connections[0])).IsEqualTo("已建立");
         await Assert.That(ConnectionViewLogic.ProtocolText(connections[2])).IsEqualTo("UDP");
+    }
+
+    [Test]
+    public async Task Connection_view_uses_friendly_application_names_for_title_search_and_grouping()
+    {
+        ConnectionInfo[] connections =
+        [
+            new("1", ConnectionProtocol.Tcp, ConnectionAddressFamily.IPv4, "127.0.0.1", 5000, "127.0.0.1", 443, ConnectionState.Established, 10, "msedge.exe", @"C:\Edge\msedge.exe", ProcessDisplayName: "GPU 进程", ProcessApplicationName: "Microsoft Edge"),
+            new("2", ConnectionProtocol.Tcp, ConnectionAddressFamily.IPv4, "127.0.0.1", 5001, "127.0.0.1", 443, ConnectionState.Established, 11, "msedge.exe", @"C:\Edge\msedge.exe", ProcessDisplayName: "网络服务", ProcessApplicationName: "Microsoft Edge"),
+            new("3", ConnectionProtocol.Udp, ConnectionAddressFamily.IPv4, "127.0.0.1", 5002, "*", 0, ConnectionState.Unknown, 12, "QQPCRTP.exe", @"C:\Tencent\QQPCRTP.exe", ProcessDisplayName: "腾讯电脑管家-实时防护服务", ProcessApplicationName: "腾讯电脑管家-实时防护服务"),
+            new("4", ConnectionProtocol.Tcp, ConnectionAddressFamily.IPv4, "127.0.0.1", 5003, "127.0.0.1", 443, ConnectionState.Established, 13, "explorer.exe", @"C:\Windows\explorer.exe", ProcessDisplayName: "Windows 资源管理器", ProcessApplicationName: "Windows 资源管理器"),
+        ];
+
+        await Assert.That(ConnectionViewLogic.ApplicationTitle(connections[0])).IsEqualTo("Microsoft Edge");
+        await Assert.That(ConnectionViewLogic.Filter(connections, "edge", ConnectionFilter.All).Count).IsEqualTo(2);
+        await Assert.That(ConnectionViewLogic.Filter(connections, "资源管理器", ConnectionFilter.All)).HasSingleItem();
+        await Assert.That(ConnectionViewLogic.Filter(connections, "实时防护", ConnectionFilter.All)).HasSingleItem();
+
+        List<ConnectionGroup> groups = ConnectionViewLogic.GroupByApp(connections);
+        await Assert.That(groups.Count).IsEqualTo(3);
+        ConnectionGroup edge = groups.First(g => g.Title == "Microsoft Edge");
+        await Assert.That(edge.Items.Count).IsEqualTo(2);
+        await Assert.That(groups.Any(g => g.Title == "腾讯电脑管家-实时防护服务")).IsTrue();
+        await Assert.That(groups.Any(g => g.Title == "Windows 资源管理器")).IsTrue();
     }
 }

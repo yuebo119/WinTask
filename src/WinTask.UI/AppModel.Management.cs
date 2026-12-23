@@ -724,9 +724,10 @@ public sealed partial class AppModel
             Result<IReadOnlyList<ConnectionInfo>> result = await Runtime.Connections.QueryAsync().ConfigureAwait(false);
             if (result.IsSuccess)
             {
-                Connections.Value = result.Value;
+                IReadOnlyList<ConnectionInfo> enriched = EnrichConnections(result.Value);
+                Connections.Value = enriched;
                 ConnectionsError.Value = null;
-                PruneConnectionSelection(result.Value);
+                PruneConnectionSelection(enriched);
             }
             else
             {
@@ -742,6 +743,47 @@ public sealed partial class AppModel
             ConnectionsLoading.Value = false;
             Interlocked.Exchange(ref _connectionsLoadInFlight, 0);
         }
+    }
+
+    private IReadOnlyList<ConnectionInfo> EnrichConnections(IReadOnlyList<ConnectionInfo> connections)
+    {
+        if (connections.Count == 0)
+        {
+            return connections;
+        }
+
+        IReadOnlyDictionary<ProcessKey, ProcessMetadata> metadata = Runtime.Metadata.Snapshot();
+        var result = new ConnectionInfo[connections.Count];
+        for (int i = 0; i < connections.Count; i++)
+        {
+            ConnectionInfo item = connections[i];
+            ProcessMetadata? meta = null;
+            if (item.OwnerKey is { } key)
+            {
+                metadata.TryGetValue(key, out meta);
+            }
+
+            string? path = !string.IsNullOrWhiteSpace(item.ProcessPath) ? item.ProcessPath : meta?.Path;
+            string? displayName = !string.IsNullOrWhiteSpace(item.ProcessDisplayName) ? item.ProcessDisplayName : meta?.DisplayName;
+            string? applicationName = !string.IsNullOrWhiteSpace(item.ProcessApplicationName)
+                ? item.ProcessApplicationName
+                : meta?.ApplicationName ?? displayName;
+            if (path == item.ProcessPath && displayName == item.ProcessDisplayName && applicationName == item.ProcessApplicationName)
+            {
+                result[i] = item;
+            }
+            else
+            {
+                result[i] = item with
+                {
+                    ProcessPath = path,
+                    ProcessDisplayName = displayName,
+                    ProcessApplicationName = applicationName,
+                };
+            }
+        }
+
+        return result;
     }
 
     private void PruneConnectionSelection(IReadOnlyList<ConnectionInfo> connections)

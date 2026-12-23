@@ -133,6 +133,84 @@ public sealed unsafe class WindowsAdapterIntegrationTests
     }
 
     [Test]
+    public async Task Process_metadata_resolves_localized_descriptions_and_service_host_names()
+    {
+        var source = new NativeProcessSnapshotSource();
+        Result<RawProcessBatch> snapshot = await source.ReadAsync();
+        RawProcessSample explorer = snapshot.Value.Processes.FirstOrDefault(p => p.Name.Equals("explorer.exe", StringComparison.OrdinalIgnoreCase));
+        RawProcessSample svchost = snapshot.Value.Processes.FirstOrDefault(p => p.Name.Equals("svchost.exe", StringComparison.OrdinalIgnoreCase));
+        await Assert.That(explorer.Key.Pid != 0 || svchost.Key.Pid != 0).IsTrue();
+
+        var resolver = new WindowsProcessMetadataResolver();
+        bool verified = false;
+        string? diagnostic = null;
+        foreach (RawProcessSample raw in new[] { explorer, svchost })
+        {
+            if (raw.Key.Pid == 0)
+            {
+                continue;
+            }
+
+            Result<ProcessMetadata> result = await resolver.ResolveAsync(raw.Key, raw.Name);
+            if (!result.IsSuccess)
+            {
+                diagnostic ??= $"{raw.Name}: {result.Error?.Code} {result.Error?.Message}";
+                continue;
+            }
+
+            ProcessMetadata metadata = result.Value;
+            await Assert.That(metadata.Path).IsNotNull();
+            await Assert.That(metadata.DisplayName).IsNotNull();
+            bool localized = metadata.DisplayName!.StartsWith("服务主机:", StringComparison.Ordinal)
+                || metadata.DisplayName.StartsWith("Service Host:", StringComparison.Ordinal)
+                || string.Equals(metadata.DisplayName, metadata.FileDescription, StringComparison.Ordinal)
+                || (metadata.FileDescription is null && metadata.DisplayName.Equals(metadata.ProductName, StringComparison.Ordinal));
+            await Assert.That(localized).IsTrue().Because($"unexpected display name for {raw.Name}: {metadata.DisplayName}");
+            await Assert.That(metadata.ApplicationName).IsNotNull();
+            verified = true;
+            break;
+        }
+
+        await Assert.That(verified).IsTrue().Because(diagnostic ?? "explorer or svchost should resolve localized metadata");
+    }
+
+    [Test]
+    public async Task Service_pid_name_index_and_metadata_fallback_resolve_svchost_service_host_names()
+    {
+        var source = new NativeProcessSnapshotSource();
+        Result<RawProcessBatch> snapshot = await source.ReadAsync();
+        var index = new ServicePidNameIndex();
+        var resolver = new WindowsProcessMetadataResolver();
+        bool verified = false;
+        foreach (RawProcessSample raw in snapshot.Value.Processes.Where(p => p.Name.Equals("svchost.exe", StringComparison.OrdinalIgnoreCase)).Take(24))
+        {
+            (string? name, int count) = index.Lookup(raw.Key.Pid);
+            if (string.IsNullOrEmpty(name))
+            {
+                continue;
+            }
+
+            await Assert.That(count).IsGreaterThanOrEqualTo(1);
+            Result<ProcessMetadata> result = await resolver.ResolveAsync(raw.Key, raw.Name);
+            if (!result.IsSuccess)
+            {
+                continue;
+            }
+
+            ProcessMetadata metadata = result.Value;
+            await Assert.That(metadata.Path).IsNotNull();
+            await Assert.That(metadata.DisplayName).IsNotNull();
+            bool serviceHost = metadata.DisplayName!.StartsWith("服务主机:", StringComparison.Ordinal)
+                || metadata.DisplayName.StartsWith("Service Host:", StringComparison.Ordinal);
+            await Assert.That(serviceHost).IsTrue().Because($"svchost display name was: {metadata.DisplayName}");
+            verified = true;
+            break;
+        }
+
+        await Assert.That(verified).IsTrue().Because("at least one svchost PID should map to a hosted service name");
+    }
+
+    [Test]
     public async Task Process_actions_verify_identity_and_control_a_spawned_child()
     {
         var source = new NativeProcessSnapshotSource();

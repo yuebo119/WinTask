@@ -578,7 +578,7 @@ public sealed class ProcessPage : Component
     private static string BuildRowTsv(ProcessRow row) =>
         Loc.T("名称\tPID\t状态\tCPU\t内存\t磁盘\t网络\tGPU\t电源\n")
         + string.Join('\t',
-            row.Name,
+            ProcessNameUi.Title(row),
             row.Pid.ToString(CultureInfo.InvariantCulture),
             Loc.T(row.Status),
             MetricFormatter.FormatPercent(row.CpuPercent),
@@ -594,7 +594,7 @@ public sealed class ProcessPage : Component
         for (int i = 0; i < members.Count; i++)
         {
             ProcessRowView row = members[i].Row;
-            builder.Append(row.Name).Append('\t')
+            builder.Append(ProcessNameUi.Title(row)).Append('\t')
                 .Append(row.Pid.ToString(CultureInfo.InvariantCulture)).Append('\t')
                 .Append(Loc.T(row.Status)).Append('\t')
                 .Append(MetricFormatter.FormatPercent(row.CpuPercent)).Append('\t')
@@ -647,21 +647,28 @@ public sealed class ProcessPage : Component
         ProcessRow? displayRow = baseRow is null ? null : UiKit.MergeMetadata(baseRow, ui.DetailMetadata);
         var body = new NodeList();
         var badges = new Div { Class = "wt-sheet-badges" };
+        string? displayTitle = displayRow is null ? null : ProcessNameUi.Title(displayRow);
+        string? displayExe = displayRow is null ? null : ProcessNameUi.ExeHint(displayRow);
+        string subText = baseRow is null
+            ? "该进程已不在当前快照中"
+            : displayExe is null
+                ? string.Create(CultureInfo.InvariantCulture, $"PID {baseRow.Pid} · {DisplayStatus(baseRow.Status)}")
+                : string.Create(CultureInfo.InvariantCulture, $"PID {baseRow.Pid} · {displayExe} · {DisplayStatus(baseRow.Status)}");
         var titleBlock = new Div
         {
             Class = "wt-sheet-title-block",
             Children =
             [
-                new Text(displayRow?.Name ?? "进程已退出") { Class = "wt-sheet-title" },
-                new Text(baseRow is null ? "该进程已不在当前快照中" : string.Create(CultureInfo.InvariantCulture, $"PID {baseRow.Pid} · {DisplayStatus(baseRow.Status)}")) { Class = "wt-sheet-sub" },
+                new Text(displayTitle ?? "进程已退出") { Class = "wt-sheet-title" },
+                new Text(subText) { Class = "wt-sheet-sub" },
                 badges,
             ],
         };
         var headerMain = new Div { Class = "wt-sheet-head-main" };
         if (displayRow is not null)
         {
-            ImageSource? detailIcon = model.Icons.GetOrRequest(displayRow.Key, displayRow.Name, displayRow.Path);
-            headerMain.Children.Add(UiKit.ProcessIcon(detailIcon, displayRow.Name, ProcessViewLogic.GroupKeyOf(displayRow), large: true));
+            ImageSource? detailIcon = model.Icons.GetOrRequest(displayRow.Key, displayTitle ?? displayRow.Name, displayRow.Path);
+            headerMain.Children.Add(UiKit.ProcessIcon(detailIcon, displayTitle ?? displayRow.Name, ProcessViewLogic.GroupKeyOf(displayRow), large: true));
         }
 
         headerMain.Children.Add(titleBlock);
@@ -855,6 +862,7 @@ public sealed class ProcessPage : Component
             });
             var detailsKv = new Div { Class = "wt-kv-list" };
             detailsKv.Children.Add(UiKit.Kv("PID", row.Pid.ToString(CultureInfo.InvariantCulture)));
+            detailsKv.Children.Add(UiKit.Kv("可执行文件", row.Name));
             detailsKv.Children.Add(UiKit.Kv("线程数", row.ThreadCount.ToString(CultureInfo.InvariantCulture)));
             detailsKv.Children.Add(UiKit.Kv("句柄数", row.HandleCount.ToString(CultureInfo.InvariantCulture)));
             detailsKv.Children.Add(UiKit.Kv("优先级", PriorityName(row.Priority)));
@@ -1208,7 +1216,7 @@ public sealed class ProcessPage : Component
         {
             if (rows[i].Pid == parentPid)
             {
-                return rows[i].Name + string.Create(CultureInfo.InvariantCulture, $"（PID {parentPid}）");
+                return ProcessNameUi.AccessibleName(rows[i]) + string.Create(CultureInfo.InvariantCulture, $"（PID {parentPid}）");
             }
         }
 
@@ -1223,8 +1231,19 @@ public sealed class ProcessPage : Component
         double? detailTotalIo = row.ReadBytesPerSecond is null && row.WriteBytesPerSecond is null && row.OtherBytesPerSecond is null
             ? null
             : (row.ReadBytesPerSecond ?? 0) + (row.WriteBytesPerSecond ?? 0) + (row.OtherBytesPerSecond ?? 0);
-        return string.Join('\n',
-            Loc.T(string.Create(CultureInfo.InvariantCulture, $"名称: {row.Name}")),
+        string friendlyTitle = ProcessNameUi.Title(row);
+        var lines = new System.Collections.Generic.List<string>
+        {
+            Loc.T(string.Create(CultureInfo.InvariantCulture, $"名称: {friendlyTitle}")),
+        };
+        if (!string.Equals(friendlyTitle, row.Name, StringComparison.OrdinalIgnoreCase))
+        {
+            lines.Add(Loc.T(string.Create(CultureInfo.InvariantCulture, $"可执行文件: {row.Name}")));
+        }
+
+        lines.AddRange(
+        [
+            Loc.T(string.Create(CultureInfo.InvariantCulture, $"PID: {row.Pid}")),
             Loc.T(string.Create(CultureInfo.InvariantCulture, $"PID: {row.Pid}")),
             Loc.T(string.Create(CultureInfo.InvariantCulture, $"状态: {row.Status}")),
             Loc.T(string.Create(CultureInfo.InvariantCulture, $"CPU: {MetricFormatter.FormatPercent(row.CpuPercent)} / CPU Utility {MetricFormatter.FormatPercent(row.CpuUtilityPercent)}")),
@@ -1240,7 +1259,9 @@ public sealed class ProcessPage : Component
             Loc.T(string.Create(CultureInfo.InvariantCulture, $"发布者/签名: {row.Publisher ?? "—"} / {row.Signature ?? "—"}")),
             Loc.T(string.Create(CultureInfo.InvariantCulture, $"优先级: {PriorityName(row.Priority)} · 会话 {row.SessionId}")),
             Loc.T(string.Create(CultureInfo.InvariantCulture, $"线程/句柄: {row.ThreadCount}/{row.HandleCount}")),
-            Loc.T(string.Create(CultureInfo.InvariantCulture, $"启动时间: {UiKit.FormatStartTime(row.StartTimeUtc)}")));
+            Loc.T(string.Create(CultureInfo.InvariantCulture, $"启动时间: {UiKit.FormatStartTime(row.StartTimeUtc)}")),
+        ]);
+        return string.Join('\n', lines);
     }
 
     private static Node DetailStat(string label, string value, string sub) => new Div

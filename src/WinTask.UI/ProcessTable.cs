@@ -617,15 +617,16 @@ public sealed class ProcessTable : Component
         {
             string cpu = MetricFormatter.FormatPercent(row.CpuPercent);
             string memory = MetricFormatter.FormatProcessMemory(row.MemoryBytes);
+            string title = ProcessNameUi.AccessibleName(row);
             return Loc.IsEnglish
-                ? string.Create(CultureInfo.InvariantCulture, $"{row.Name} group, {viewRow.ChildCount} processes, CPU {cpu}, Memory {memory}")
-                : string.Create(CultureInfo.InvariantCulture, $"{row.Name} 分组，{viewRow.ChildCount} 个进程，CPU {cpu}，内存 {memory}");
+                ? string.Create(CultureInfo.InvariantCulture, $"{title} group, {viewRow.ChildCount} processes, CPU {cpu}, Memory {memory}")
+                : string.Create(CultureInfo.InvariantCulture, $"{title} 分组，{viewRow.ChildCount} 个进程，CPU {cpu}，内存 {memory}");
         }
 
         bool english = Loc.IsEnglish;
         string separator = english ? ", " : "，";
         var builder = new StringBuilder(96);
-        builder.Append(row.Name).Append(separator).Append("PID ").Append(row.Pid.ToString(CultureInfo.InvariantCulture));
+        builder.Append(ProcessNameUi.AccessibleName(row)).Append(separator).Append("PID ").Append(row.Pid.ToString(CultureInfo.InvariantCulture));
         for (int i = 0; i < Columns.Count; i++)
         {
             ProcessColumnKey key = Columns[i];

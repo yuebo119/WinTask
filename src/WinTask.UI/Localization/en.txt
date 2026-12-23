@@ -2141,3 +2141,5 @@ C# 15 / .NET 11 NativeAOT 单文件 · 无服务 · 无驱动 · 零遥测 · �
 其他 IOPS || Other IOPS
 磁盘: {0}（读 {1} / 写 {2} / 其他 {3} / 总 {4} / IOPS 读 {5} 写 {6} 其他 {7}） || Disk: {0} (read {1} / write {2} / other {3} / total {4} / IOPS read {5} write {6} other {7})
 读 {0} · 写 {1} · 其他 {2} · 总计 {3} || Read {0} · Write {1} · Other {2} · Total {3}
+可执行文件: {0} || Executable: {0}
+进程角色 || Process role

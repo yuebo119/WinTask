@@ -862,7 +862,8 @@ internal sealed class ProcessTablePainter
 
         float iconSize = rowHeight >= 32f ? 24f : 22f;
         float iconY = centerY - iconSize * 0.5f;
-        Bitmap? bitmap = table.Model?.Icons.GetBitmap(viewRow.IconKey, row.Name, row.Path);
+        string title = ProcessNameUi.Title(row);
+        Bitmap? bitmap = table.Model?.Icons.GetBitmap(viewRow.IconKey, title, row.Path);
         if (bitmap is not null && !bitmap.IsDisposed)
         {
             _paintedImages++;
@@ -875,7 +876,7 @@ internal sealed class ProcessTablePainter
             Color glyphBg = s_glyphColors[Math.Abs(colorIndex) % s_glyphColors.Length];
             var glyphRect = new Rect(cellX + x, iconY, iconSize, iconSize);
             dc.FillRoundRect(new RoundRect(glyphRect, 4f), glyphBg);
-            string letter = WtIcons.FirstGlyph(row.Name);
+            string letter = WtIcons.FirstGlyph(title);
             TextLayout glyph = Layout(engine, letter, StyleGlyph, iconSize);
             dc.PaintLayout(glyph, new Point(cellX + x + (iconSize - glyph.Width) * 0.5f, iconY + (iconSize - glyph.Height) * 0.5f), Color.White);
         }
@@ -883,32 +884,42 @@ internal sealed class ProcessTablePainter
         x += iconSize + 8f;
         float rightReserve = viewRow.IsGroup ? 8f : 34f;
         float available = Math.Max(8f, width - x - rightReserve);
-        string name = row.Name;
         Color nameColor = viewRow.IsGroup ? palette.Fg : palette.Fg2;
-        TextLayout nameLayout = Layout(engine, name, viewRow.IsGroup ? StyleGroupName : StyleBody, available);
+        TextLayout nameLayout = Layout(engine, title, viewRow.IsGroup ? StyleGroupName : StyleBody, available);
         dc.PaintLayout(nameLayout, new Point(cellX + x, centerY - nameLayout.Height * 0.5f), nameColor);
+        float cursorX = x + Math.Min(nameLayout.Width, available) + 5f;
+        string? exeHint = ProcessNameUi.ExeHint(row);
 
         if (viewRow.IsGroup)
         {
             string countText = string.Create(CultureInfo.InvariantCulture, $"({viewRow.ChildCount})");
-            float countX = x + Math.Min(nameLayout.Width, available) + 5f;
-            if (countX < width - 10f)
+            if (cursorX < width - 10f)
             {
-                TextLayout countLayout = Layout(engine, countText, StyleStatus, Math.Max(8f, width - countX - 6f));
-                dc.PaintLayout(countLayout, new Point(cellX + countX, centerY - countLayout.Height * 0.5f), palette.MutedFg);
+                TextLayout countLayout = Layout(engine, countText, StyleStatus, Math.Max(8f, width - cursorX - 6f));
+                dc.PaintLayout(countLayout, new Point(cellX + cursorX, centerY - countLayout.Height * 0.5f), palette.MutedFg);
+                cursorX += Math.Min(countLayout.Width, Math.Max(8f, width - cursorX)) + 5f;
+            }
+
+            if (!string.IsNullOrEmpty(exeHint) && cursorX < width - 12f)
+            {
+                TextLayout exeLayout = Layout(engine, exeHint!, StyleStatus, Math.Max(8f, width - cursorX - 8f));
+                dc.PaintLayout(exeLayout, new Point(cellX + cursorX, centerY - exeLayout.Height * 0.5f), palette.MutedFg);
             }
         }
         else
         {
-            if (viewRow.Depth > 0 && viewRow.GroupReason != ProcessGroupReason.None)
+            string? reason = viewRow.Depth > 0 && viewRow.GroupReason != ProcessGroupReason.None
+                ? Loc.T(ProcessPage.GroupReasonShort(viewRow.GroupReason))
+                : null;
+            string secondary = string.IsNullOrEmpty(exeHint)
+                ? reason ?? string.Empty
+                : string.IsNullOrEmpty(reason)
+                    ? exeHint!
+                    : exeHint + " · " + reason;
+            if (secondary.Length > 0 && cursorX < width - 12f)
             {
-                string reasonText = "· " + Loc.T(ProcessPage.GroupReasonShort(viewRow.GroupReason));
-                float reasonX = x + Math.Min(nameLayout.Width, available) + 6f;
-                if (reasonX < width - 12f)
-                {
-                    TextLayout reasonLayout = Layout(engine, reasonText, StyleStatus, Math.Max(8f, width - reasonX - 38f));
-                    dc.PaintLayout(reasonLayout, new Point(cellX + reasonX, centerY - reasonLayout.Height * 0.5f), palette.MutedFg);
-                }
+                TextLayout secondaryLayout = Layout(engine, secondary, StyleStatus, Math.Max(8f, width - cursorX - 38f));
+                dc.PaintLayout(secondaryLayout, new Point(cellX + cursorX, centerY - secondaryLayout.Height * 0.5f), palette.MutedFg);
             }
 
             if (isHovered || isSelected)

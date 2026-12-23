@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
@@ -9,20 +10,28 @@ using WinTask.Windows.Interop;
 
 namespace WinTask.Windows;
 
-/// <summary>On-demand process metadata: image path, command line, user/SID/elevation, window, publisher and signature.</summary>
+/// <summary>
+/// On-demand and background-prefetched process metadata: image path, command line, user/SID/elevation,
+/// publisher/signature, localized file description and friendly display name.
+/// </summary>
 public sealed unsafe class WindowsProcessMetadataResolver : IProcessMetadataResolver
 {
     private const int ProcessCommandLineInformationClass = 60;
     private const int StatusInfoLengthMismatch = unchecked((int)0xC0000004);
+    private static readonly bool s_chineseOs = CultureInfo.InstalledUICulture.TwoLetterISOLanguageName.Equals("zh", StringComparison.OrdinalIgnoreCase);
     private readonly Lock _fileMetadataGate = new();
-    private readonly Dictionary<string, (string? Publisher, string Signature)> _fileMetadataCache = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, FileResourceMetadata> _fileMetadataCache = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ServicePidNameIndex _serviceNames = new();
 
-    public ValueTask<Result<ProcessMetadata>> ResolveAsync(ProcessKey key, CancellationToken cancellationToken = default)
+    public ValueTask<Result<ProcessMetadata>> ResolveAsync(ProcessKey key, CancellationToken cancellationToken = default) =>
+        ResolveAsync(key, null, cancellationToken);
+
+    public ValueTask<Result<ProcessMetadata>> ResolveAsync(ProcessKey key, string? processName, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
         try
         {
-            return ValueTask.FromResult(ResolveCore(key));
+            return ValueTask.FromResult(ResolveCore(key, processName));
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -30,7 +39,7 @@ public sealed unsafe class WindowsProcessMetadataResolver : IProcessMetadataReso
         }
     }
 
-    private Result<ProcessMetadata> ResolveCore(ProcessKey key)
+    private Result<ProcessMetadata> ResolveCore(ProcessKey key, string? processName)
     {
         if (key.Pid is 0 or 4)
         {
@@ -46,6 +55,12 @@ public sealed unsafe class WindowsProcessMetadataResolver : IProcessMetadataReso
         if (handle == 0)
         {
             int error = System.Runtime.InteropServices.Marshal.GetLastWin32Error();
+            Result<ProcessMetadata>? fallback = TryResolveAccessDeniedFallback(key, processName);
+            if (fallback is { IsSuccess: true } resolved)
+            {
+                return resolved;
+            }
+
             return Result<ProcessMetadata>.Failure(
                 error == WindowsNative.ErrorAccessDenied ? WinTaskErrorCodes.AccessDenied : WinTaskErrorCodes.ProcessGone,
                 "无法打开目标进程",
@@ -79,7 +94,31 @@ public sealed unsafe class WindowsProcessMetadataResolver : IProcessMetadataReso
                 }
             }
 
-            (string? publisher, string signature) = GetFileMetadata(path);
+            FileResourceMetadata fileMetadata = GetFileMetadata(path);
+            string? exeName = string.IsNullOrWhiteSpace(path) ? null : Path.GetFileName(path);
+            string? serviceName = null;
+            int serviceCount = 0;
+            if (exeName is not null && ProcessFriendlyName.IsServiceHost(exeName))
+            {
+                (serviceName, serviceCount) = _serviceNames.Lookup(key.Pid);
+            }
+
+            string? applicationName = ProcessFriendlyName.Resolve(
+                exeName ?? string.Empty,
+                fileMetadata.FileDescription,
+                fileMetadata.ProductName,
+                commandLine: null,
+                serviceName,
+                serviceCount,
+                s_chineseOs);
+            string? displayName = ProcessFriendlyName.Resolve(
+                exeName ?? string.Empty,
+                fileMetadata.FileDescription,
+                fileMetadata.ProductName,
+                commandLine,
+                serviceName,
+                serviceCount,
+                s_chineseOs);
             // Visible-window status comes from the NT snapshot's EnumWindows pass; do not run a
             // per-process window enumeration during background metadata prefetch.
             return Result<ProcessMetadata>.Success(new ProcessMetadata(
@@ -88,10 +127,14 @@ public sealed unsafe class WindowsProcessMetadataResolver : IProcessMetadataReso
                 commandLine,
                 userName,
                 userSid,
-                publisher,
-                signature,
+                fileMetadata.Publisher,
+                fileMetadata.Signature,
                 isElevated,
-                HasVisibleWindow: null));
+                HasVisibleWindow: null,
+                FileDescription: fileMetadata.FileDescription,
+                ProductName: fileMetadata.ProductName,
+                DisplayName: displayName,
+                ApplicationName: applicationName));
         }
         finally
         {
@@ -99,40 +142,111 @@ public sealed unsafe class WindowsProcessMetadataResolver : IProcessMetadataReso
         }
     }
 
-    private (string? Publisher, string Signature) GetFileMetadata(string? path)
+    private Result<ProcessMetadata>? TryResolveAccessDeniedFallback(ProcessKey key, string? processName)
+    {
+        if (string.IsNullOrWhiteSpace(processName))
+        {
+            return null;
+        }
+
+        string? path = ResolveFallbackSystemPath(processName);
+        FileResourceMetadata fileMetadata = path is null
+            ? new FileResourceMetadata(null, null, null, null)
+            : GetFileMetadata(path);
+        string? serviceName = null;
+        int serviceCount = 0;
+        if (ProcessFriendlyName.IsServiceHost(processName))
+        {
+            (serviceName, serviceCount) = _serviceNames.Lookup(key.Pid);
+        }
+
+        string? applicationName = ProcessFriendlyName.Resolve(
+            processName,
+            fileMetadata.FileDescription,
+            fileMetadata.ProductName,
+            commandLine: null,
+            serviceName,
+            serviceCount,
+            s_chineseOs);
+        string? displayName = applicationName;
+        if (string.IsNullOrEmpty(displayName) && path is null)
+        {
+            return null;
+        }
+
+        return Result<ProcessMetadata>.Success(new ProcessMetadata(
+            key,
+            Path: path,
+            Signature: fileMetadata.Signature,
+            FileDescription: fileMetadata.FileDescription,
+            ProductName: fileMetadata.ProductName,
+            DisplayName: displayName,
+            ApplicationName: applicationName));
+    }
+
+    private static string? ResolveFallbackSystemPath(string processName)
+    {
+        if (processName.IndexOf('\\') >= 0 || processName.IndexOf('/') >= 0 || processName.IndexOf(':') >= 0)
+        {
+            return null;
+        }
+
+        string systemDirectory = Environment.SystemDirectory;
+        string candidate = Path.Combine(systemDirectory, processName);
+        if (File.Exists(candidate))
+        {
+            return candidate;
+        }
+
+        string windowsDirectory = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+        if (!string.IsNullOrEmpty(windowsDirectory) && !string.Equals(windowsDirectory, systemDirectory, StringComparison.OrdinalIgnoreCase))
+        {
+            candidate = Path.Combine(windowsDirectory, processName);
+            if (File.Exists(candidate))
+            {
+                return candidate;
+            }
+        }
+
+        return null;
+    }
+
+    private FileResourceMetadata GetFileMetadata(string? path)
     {
         if (string.IsNullOrWhiteSpace(path))
         {
-            return (null, WindowsNative.GetSignatureStatus(path));
+            return new FileResourceMetadata(null, WindowsNative.GetSignatureStatus(path), null, null);
         }
 
         lock (_fileMetadataGate)
         {
-            if (_fileMetadataCache.TryGetValue(path, out (string? Publisher, string Signature) cached))
+            if (_fileMetadataCache.TryGetValue(path, out FileResourceMetadata cached))
             {
                 return cached;
             }
         }
 
         string? publisher = null;
+        string? fileDescription = null;
+        string? productName = null;
         if (File.Exists(path))
         {
             try
             {
-                publisher = FileVersionInfo.GetVersionInfo(path).CompanyName;
-                if (string.IsNullOrWhiteSpace(publisher))
-                {
-                    publisher = null;
-                }
+                FileVersionInfo info = FileVersionInfo.GetVersionInfo(path);
+                publisher = Clean(info.CompanyName);
+                fileDescription = Clean(info.FileDescription);
+                productName = Clean(info.ProductName);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
             {
                 publisher = null;
+                fileDescription = null;
+                productName = null;
             }
         }
 
-        string signature = WindowsNative.GetSignatureStatus(path);
-        var result = (publisher, signature);
+        var result = new FileResourceMetadata(publisher, WindowsNative.GetSignatureStatus(path), fileDescription, productName);
         lock (_fileMetadataGate)
         {
             if (_fileMetadataCache.Count >= 256 && !_fileMetadataCache.ContainsKey(path))
@@ -145,6 +259,10 @@ public sealed unsafe class WindowsProcessMetadataResolver : IProcessMetadataReso
 
         return result;
     }
+
+    private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    private readonly record struct FileResourceMetadata(string? Publisher, string? Signature, string? FileDescription, string? ProductName);
 
     private static string? ReadCommandLine(nint processHandle)
     {

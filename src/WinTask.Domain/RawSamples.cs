@@ -77,7 +77,11 @@ public sealed record ProcessMetadata(
     string? Publisher = null,
     string? Signature = null,
     bool? IsElevated = null,
-    bool? HasVisibleWindow = null);
+    bool? HasVisibleWindow = null,
+    string? FileDescription = null,
+    string? ProductName = null,
+    string? DisplayName = null,
+    string? ApplicationName = null);
 
 /// <summary>Request sent to the elevated helper sub-mode; only whitelisted fields are allowed.</summary>
 public sealed record ElevatedCommandRequest(

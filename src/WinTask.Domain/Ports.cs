@@ -71,6 +71,10 @@ public interface IPrivilegeBroker
 public interface IProcessMetadataResolver
 {
     ValueTask<Result<ProcessMetadata>> ResolveAsync(ProcessKey key, CancellationToken cancellationToken = default);
+
+    /// <summary>Overload that supplies the snapshot process name for access-denied fallbacks.</summary>
+    ValueTask<Result<ProcessMetadata>> ResolveAsync(ProcessKey key, string? processName, CancellationToken cancellationToken = default) =>
+        ResolveAsync(key, cancellationToken);
 }
 
 /// <summary>Decoded process icon bitmap in straight-alpha RGBA order.</summary>

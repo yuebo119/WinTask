@@ -245,6 +245,7 @@ internal static class UiKit
             Signature = metadata.Signature ?? row.Signature,
             IsElevated = metadata.IsElevated ?? row.IsElevated,
             HasVisibleWindow = metadata.HasVisibleWindow ?? row.HasVisibleWindow,
+            DisplayName = metadata.DisplayName ?? row.DisplayName,
         };
 
     public static string FormatCount(int? value, IFormatProvider? provider = null) =>

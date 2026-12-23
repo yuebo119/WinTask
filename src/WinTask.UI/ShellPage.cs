@@ -1702,7 +1702,7 @@ public sealed class ShellPage : Component
             connections = ConnectionsPage.VisibleRows(model.Connections.Peek(), ui);
             for (int i = 0; i < connections.Count; i++)
             {
-                names.Add(connections[i].ProcessName);
+                names.Add(ProcessNameUi.ConnectionTitle(connections[i]));
             }
         }
 
