@@ -624,7 +624,8 @@ public sealed class PerformancePage : Component
                 offset = slotStep;
             }
 
-            element.SetStyleOverride("transition", animate ? null : "none");
+            bool allowAnimate = animate && Model?.Settings.Appearance.ReduceMotion != true;
+            element.SetStyleOverride("transition", allowAnimate ? null : "none");
             element.SetStyleOverride(
                 "transform",
                 Math.Abs(offset) < 0.01

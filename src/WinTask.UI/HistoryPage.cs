@@ -600,6 +600,7 @@ public sealed class HistoryPage : Component
                 [
                     new Text(entry.Title) { Class = "wt-warn-history-tip-title" },
                     new Text(entry.Summary) { Class = "wt-warn-history-tip-summary" },
+                    new Div { Class = "wt-warn-history-tip-arrow" },
                 ],
             });
         }
@@ -627,9 +628,7 @@ public sealed class HistoryPage : Component
         _warnTipRowTop = rowRect.Height > 0 ? rowRect.Top - cardRect.Top : 8;
         _warnTipRowBottom = rowRect.Height > 0 ? rowRect.Bottom - cardRect.Top : 48;
         _activeWarnTip = index;
-        tip.SetStyleOverride("left", "12px");
-        tip.SetStyleOverride("right", "12px");
-        tip.SetStyleOverride("top", (_warnTipRowBottom + 4).ToString("0.#", CultureInfo.InvariantCulture) + "px");
+        tip.SetStyleOverride("top", Math.Max(8, _warnTipRowTop).ToString("0.#", CultureInfo.InvariantCulture) + "px");
         tip.SetStyleOverride("display", "block");
         Root?.RequestAfterLayout(AdjustWarningTipPosition);
     }
@@ -668,13 +667,8 @@ public sealed class HistoryPage : Component
         }
 
         double maxTop = Math.Max(8, cardHeight - tipHeight - 8);
-        double top = _warnTipRowBottom + 4;
-        if (top > maxTop)
-        {
-            top = _warnTipRowTop - tipHeight - 4;
-        }
-
-        top = Math.Clamp(top, 8, maxTop);
+        double rowCenter = (_warnTipRowTop + _warnTipRowBottom) * 0.5;
+        double top = Math.Clamp(rowCenter - 18, 8, maxTop);
         tip.SetStyleOverride("top", top.ToString("0.#", CultureInfo.InvariantCulture) + "px");
     }
 
