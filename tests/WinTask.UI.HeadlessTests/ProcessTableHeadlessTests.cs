@@ -1465,6 +1465,9 @@ public sealed class ProcessTableHeadlessTests
 
         Element pidHeader = host.FindAll(e => HasClass(e, "wt-pt-head-cell")).First(e => e.TextContent.Contains("PID", StringComparison.Ordinal));
         Rect headerRect = pidHeader.GetBoundingClientRect();
+        await Assert.That((double)headerRect.Height).IsGreaterThanOrEqualTo(42d).Because("process header is raised for clearer titles");
+        Element headClip = await Assert.That(host.FindAll(e => HasClass(e, "wt-pt-head-clip"))).HasSingleItem();
+        await Assert.That((double)headClip.GetBoundingClientRect().Height).IsGreaterThanOrEqualTo(42d);
         byte[] before = RenderFrame(host);
         SendPointer(host, RawPointerEventType.Move, headerRect.Left + 10, headerRect.Top + headerRect.Height / 2, PointerButtons.None, PointerButtons.None);
         host.RunFrames(4);
@@ -3357,6 +3360,89 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(app.GetAttribute("data-wt-reduce-motion")).IsNull();
         await Assert.That(ShellStyles.Css).Contains("data-wt-reduce-motion=\"true\"").WithComparison(StringComparison.Ordinal);
         await Assert.That(ShellStyles.Css).Contains(".wt-classic-menu { position: absolute; top: 30px; left: 8px; width: 240px; max-height: calc(100vh - 48px); }").WithComparison(StringComparison.Ordinal);
+        await Assert.That(ShellStyles.Css).Contains(".wt-settings-nav { width: 170px; flex: none; padding: 10px 8px; display: flex; flex-direction: column; gap: 2px; border-right: 1px solid var(--wt-line); background: var(--wt-card); overflow: auto; }").WithComparison(StringComparison.Ordinal);
+        await Assert.That(ShellStyles.Css).Contains(".wt-pt-head-clip { flex: none; height: 43px; overflow: hidden; display: flex; background: var(--wt-table-head); border-bottom: 1px solid var(--wt-border); }").WithComparison(StringComparison.Ordinal);
+    }
+
+    [Test]
+    public async Task HistoryPage_default_bottom_fits_twenty_top_processes_and_matches_warning_height()
+    {
+        FakeHistoryService history = PopulatedHistory();
+        long ts = 1_700_000_000_000;
+        for (int i = 1; i < 20; i++)
+        {
+            history.Processes.Add(new HistoryProcessAggregate(
+                new ProcessKey((uint)(1000 + i), 2000 + i),
+                "proc" + i.ToString("00", System.Globalization.CultureInfo.InvariantCulture) + ".exe",
+                20 - i,
+                40 - i,
+                4096,
+                8192,
+                0,
+                5_000_000,
+                1,
+                10,
+                ts,
+                ts + 60_000,
+                10,
+                20));
+        }
+
+        AppRuntime runtime = CreateRuntime(history: history);
+        await runtime.Sampler.SampleOnceAsync();
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        AppModel model = page.Model!;
+        model.SetPage(AppPage.History);
+        await model.LoadHistoryAsync();
+        host.RunFrames(20);
+
+        Element topCard = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-hist-top-card"))).HasSingleItem();
+        Element warningCard = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-hist-diag-stack"))).HasSingleItem();
+        Rect topRect = topCard.GetBoundingClientRect();
+        Rect warningRect = warningCard.GetBoundingClientRect();
+        await Assert.That((double)topRect.Height).IsGreaterThanOrEqualTo(800d).Because("default bottom height is raised for 20 rows");
+        await Assert.That((double)warningRect.Height).IsCloseTo(topRect.Height, 1.5).Because("right warning module matches top processes height");
+        List<Element> rows = host.FindAll(e => HasClassToken(e, "wt-hist-row") && !HasClassToken(e, "head"));
+        await Assert.That(rows.Count).IsEqualTo(20);
+        Element table = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-hist-table"))).HasSingleItem();
+        Rect tableRect = table.GetBoundingClientRect();
+        Rect lastRow = rows[^1].GetBoundingClientRect();
+        await Assert.That(lastRow.Bottom).IsLessThanOrEqualTo(tableRect.Bottom + 1.5f).Because("all 20 top-process rows are visible by default");
+    }
+
+    [Test]
+    public async Task HistoryPage_warning_row_hover_shows_floating_text_tip_without_actions()
+    {
+        var diagnosis = new FakeDiagnosisService();
+        AppRuntime runtime = CreateRuntime(history: PopulatedHistory(), diagnosis: diagnosis);
+        await runtime.Sampler.SampleOnceAsync();
+        await runtime.Sampler.SampleOnceAsync();
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames(20);
+        AppModel model = page.Model!;
+        await model.LoadDiagnosisAsync(force: true);
+        model.SetPage(AppPage.History);
+        await model.LoadHistoryAsync();
+        host.RunFrames(20);
+
+        List<Element> rows = host.FindAll(e => HasClassToken(e, "wt-warn-history-row"));
+        await Assert.That(rows.Count).IsEqualTo(2);
+        await Assert.That(rows[0].GetAttribute("title")).IsNull().Because("history rows use the floating tip instead of the native title tooltip");
+        Rect rowRect = rows[0].GetBoundingClientRect();
+        SendPointer(host, RawPointerEventType.Move, rowRect.Left + rowRect.Width / 2, rowRect.Top + rowRect.Height / 2, PointerButtons.None, PointerButtons.None);
+        host.RunFrames(12);
+        List<Element> tips = host.FindAll(e => HasClassToken(e, "wt-warn-history-tip"));
+        Element visibleTip = await Assert.That(tips.Where(e => e.GetStyleOverride("display") == "block")).HasSingleItem();
+        string tipText = visibleTip.TextContent;
+        await Assert.That(tipText).Contains("疑似资源泄漏").WithComparison(StringComparison.Ordinal);
+        await Assert.That(tipText).Contains("demo.exe 在样本窗口内持续增长").WithComparison(StringComparison.Ordinal);
+        await Assert.That(tipText).DoesNotContain("查看").WithComparison(StringComparison.Ordinal);
+        await Assert.That(tipText).DoesNotContain("跳转").WithComparison(StringComparison.Ordinal);
+        await Assert.That(visibleTip.GetStyleOverride("top")).IsNotNull();
     }
 
     private sealed class FakeWaitChainProbe : IWaitChainProbe

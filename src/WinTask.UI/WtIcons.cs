@@ -199,6 +199,12 @@ internal static class WtIcons
         return docs;
     }
 
+    public static readonly SvgDocument BrandMark = SvgDocument.Parse(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"64\" height=\"64\" viewBox=\"0 0 1024 1024\">" +
+        "<rect x=\"64\" y=\"64\" width=\"896\" height=\"896\" rx=\"224\" fill=\"#3485F2\"/>" +
+        "<path d=\"M236 362 392 672 512 452 632 672 788 362\" fill=\"none\" stroke=\"#FFFFFF\" stroke-width=\"92\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>" +
+        "<circle cx=\"792\" cy=\"258\" r=\"42\" fill=\"#34D399\"/></svg>", null);
+
     private static SvgDocument Parse(string body) => SvgDocument.Parse(
         "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" " +
         "stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\">" + body + "</svg>", null);
