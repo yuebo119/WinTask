@@ -5,7 +5,7 @@
 | 日期 | 2026-12-23 |
 | 环境 | Windows 10 22H2 x64（19045）；.NET SDK 11.0.101；运行时 11.0.1；AwAUI 0.3.8（ADR-0026）；TUnit 1.95.9；Microsoft.Data.Sqlite 11.0.1（ADR-0025）；标准权限会话 |
 | 范围 | 0.3.0 全部功能项：历史黑匣子、历史页、Why Slow 诊断、WCT、签名/哈希、基础规则、泄漏提示、启动影响、转储/UAC 虚拟化、只读 CLI/导出、MCP；性能页侧栏拖拽（纯合成纵向跟手与刷新韧性）；进程表/管理页列宽与表头换位拖拽（纯合成跟手、跨快照刷新、落位动画与样式清理）、无横向滚动、Toast 长条提示与路径动作、诊断横幅/开关/历史警告中心、开关默认圆角、详情 Sheet 异步刷新；去卡片阴影与背景层次融合；服务图标 shell 回退/非字母兜底；进程行更多按钮重绘；历史页卡片网格对齐；AwAUI 0.3.8 升级适配 |
-| 结论 | **0.3.0 功能已全部落地并通过本地自动化验证**（198 项测试、格式/英文检查、漏洞审计、NativeAOT 发布、CLI 手动验证、历史/既有性能探针、15.4 s soak 冒烟；AwAUI 0.3.8 构建与测试无破坏性适配）。0.3.0 正式发布与 EV 签名未执行（需用户确认）；7 天真实时长 soak、VM 内管理/标准/受保护/跨用户 WCT 实机矩阵未执行，列为未验证项。 |
+| 结论 | **0.3.0 功能已全部落地并通过本地自动化验证**（199 项测试、格式/英文检查、漏洞审计、NativeAOT 发布、CLI 中英文手动验证、历史/既有性能探针、15.4 s soak 冒烟；AwAUI 0.3.8 构建与测试无破坏性适配）。0.3.0 正式发布与 EV 签名未执行（需用户确认）；7 天真实时长 soak、VM 内管理/标准/受保护/跨用户 WCT 实机矩阵未执行，列为未验证项。 |
 
 ---
 
@@ -15,13 +15,13 @@
 |---|---|---|
 | `dotnet build WinTask.slnx -c Release` | 成功；0 警告 / 0 错误 | 通过 |
 | `dotnet format WinTask.slnx --verify-no-changes` | 通过（无输出） | 通过 |
-| `dotnet test --solution WinTask.slnx -c Release --no-build` | **198/198 通过**（Domain 15、Engine 77、Windows 集成 40、UI Headless 66）；0 失败、0 跳过 | 通过 |
+| `dotnet test --solution WinTask.slnx -c Release --no-build` | **199/199 通过**（Domain 15、Engine 77、Windows 集成 40、UI Headless 67）；0 失败、0 跳过 | 通过 |
 | `dotnet list WinTask.slnx package --vulnerable --include-transitive --no-restore` | 全部项目未发现已知漏洞 | 通过 |
-| `dotnet run --project tests/WinTask.GoldenShots -c Release -- --check-english` | `English UI scan passed`（扫描范围扩展到历史/提醒/规则设置分类，补齐新增 70+ 条英文翻译） | 通过 |
-| `dotnet publish src/WinTask.Desktop -c Release -r win-x64 -p:PublishAot=true -p:Version=0.3.0-dev -o artifacts/publish/win-x64` | 成功；`WinTask.exe` **24,230,912 字节** | 通过 |
+| `dotnet run --project tests/WinTask.GoldenShots -c Release -- --check-english` | `English UI scan passed`（扫描范围扩展到历史页/导入只读副本/回放/诊断横幅与历史警告/确认对话框/规则/详情诊断/右键菜单/设置全部分类/经典菜单；词条 2,065 条） | 通过 |
+| `dotnet publish src/WinTask.Desktop -c Release -r win-x64 -p:PublishAot=true -p:Version=0.3.0-dev -o artifacts/publish/win-x64` | 成功；`WinTask.exe` **24,325,120 字节** | 通过 |
 | `WinTask.exe --version` | `WinTask 0.3.0-dev` | 通过 |
 | `dotnet run --project tests/WinTask.GoldenShots -c Release --no-build -- --check` | 42/42 黄金截图逐像素一致（AwAUI 0.3.8 + 本轮视觉基线已更新） | 通过 |
-| AOT `WinTask.exe --cli processes --json --limit 1` / `performance --json` | 输出 `schemaVersion=1` JSON 与真实数据 | 通过 |
+| AOT `WinTask.exe --cli processes --json --limit 1` / `performance --json` / `help --lang en` | 输出 `schemaVersion=1` JSON 与真实数据；中英文帮助与错误消息正常 | 通过 |
 
 ## 2. 0.3.0 功能验证对照
 
@@ -147,6 +147,14 @@
 - **控件与字体层级**：主按钮/小按钮统一 24 px 高、12 px 字（移除关于页 25/26 px 特例）；按钮字重 500，分段/选项激活字重 600；关于卡片/发布标题、行标题统一 600 字重；`wt-kv-value` 数字统一等宽数字；法律文档标题统一 15 px/650；列管理列表增加底部留白。
 - **交互反馈统一**：按钮/图标按钮/标签/菜单项/导航/命令项/分段/选项/管理行/历史行/输入搜索补齐统一 `:focus-visible` 2 px 主色内描边与颜色过渡；输入框/下拉框 focus 统一主色边框 + 3 px 主色柔环；关于页仓库链接胶囊圆角统一 6 px。
 - **门禁**：Release 构建 0 警告 0 错误；`dotnet format --verify-no-changes` 通过；198/198 测试通过（Headless 66、Windows 集成 40）；`GoldenShots --check-english` 通过；42/42 黄金截图重建并逐像素一致。
+
+### 3.13 全项目中英文界面审计与专业翻译（2026-12-23）
+
+- **审计范围**：逐项扫描 `WinTask.UI` / `WinTask.Engine` / `WinTask.Windows` / `WinTask.Storage` / `WinTask.Desktop` 中用户可见中文字符串，覆盖六页签与全部弹层/Sheet/菜单、设置全部分类、关于/法律/快捷键/新任务、历史页实时/导入只读副本/回放/观察、诊断横幅与历史警告、确认对话框、规则编辑与回滚、服务/启动/连接/文件占用、进程详情诊断（签名/哈希/等待链/UAC 虚拟化/窗口/承载服务/泄漏提示）、剪贴板 TSV/详情、托盘与桌面/任务栏监控、更新状态、CLI 输出与 MCP 工具描述。
+- **翻译体系完善**：`en.txt` 从 1,248 条扩充至 2,065 条，清理重复与过时条目，统一“cancelled→canceled”等拼写与术语；修复同词多语境误译（`启动` 导航 Startup vs 动作 Start、`应用` Apply vs Apps、`进程` 单复数、服务启动类型 Disabled vs 按钮 Disable），新增 `Loc.T(text, context)` 语境限定翻译；移除会误拆长句的泛化模板，改为按片段翻译组合文本（诊断标题/摘要 aria、历史事件、行 aria、规则摘要等）；剪贴板 TSV/详情逐字段本地化；补充引擎诊断/历史事件/规则/启动影响、Windows 操作结果与错误、Storage 历史错误等英文。
+- **英文布局适配**：设置对话框加宽至 780 px、导航 194 px 以完整显示 “Startup & background”；服务/启动/连接列默认宽度按英文标签调整并保留用户拖拽/持久化；管理表单元格文本增加省略号容器，修复 “Automatic (Delayed Start)”、描述与组列文字溢出/碰撞；详情统计副文本允许换行；英文模式 42 张黄金截图核对无截断错位。
+- **CLI 与 MCP**：`--cli` 新增 `--lang zh|en|system`（默认跟随系统），帮助、查询表格、错误、诊断/历史文本与 JSON 可读字段按语言输出；MCP 工具描述改为专业英文。
+- **门禁**：Release 构建 0 警告 0 错误；`dotnet format --verify-no-changes` 通过；199/199 测试通过（Headless 67，新增 `English_mode_localizes_clipboard_exports_and_context_labels` 与 CLI `--lang` 解析断言）；扩展 `GoldenShots --check-english` 通过；42/42 黄金截图重建并逐像素一致；NativeAOT 发布与冒烟、CLI 中英文命令验证通过。
 
 ### 3.4 短时 soak
 

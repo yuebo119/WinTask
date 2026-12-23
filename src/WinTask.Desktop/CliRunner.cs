@@ -2,12 +2,14 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Text.Json;
 using System.Threading.Tasks;
 using WinTask.Domain;
 using WinTask.Engine;
 using WinTask.Storage;
+using WinTask.UI;
 using WinTask.Windows;
 
 namespace WinTask.Desktop;
@@ -23,9 +25,33 @@ internal static class CliRunner
     private const int ExitUsage = 2;
     private const int ExitAccessDenied = 3;
     private const int ExitUnavailable = 4;
+    private static LanguagePreference s_language = LanguagePreference.System;
+
+    private static string T(string text) => Loc.TranslateFor(s_language, text);
+
+    private static LanguagePreference ResolveLanguageHint(IReadOnlyList<string> args)
+    {
+        for (int i = 0; i + 1 < args.Count; i++)
+        {
+            if (!string.Equals(args[i], "--lang", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            return (args[i + 1] ?? string.Empty).Trim().ToLowerInvariant() switch
+            {
+                "zh" or "zh-cn" or "zh-hans" => LanguagePreference.SimplifiedChinese,
+                "en" or "en-us" => LanguagePreference.English,
+                _ => LanguagePreference.System,
+            };
+        }
+
+        return LanguagePreference.System;
+    }
 
     public static int Run(string[] rawArgs)
     {
+        s_language = ResolveLanguageHint(rawArgs);
         var args = new List<string>();
         for (int i = 0; i < rawArgs.Length; i++)
         {
@@ -45,6 +71,7 @@ internal static class CliRunner
         }
 
         CliOptions options = parsed.Value;
+        s_language = options.Language;
         try
         {
             return options.Command switch
@@ -69,26 +96,27 @@ internal static class CliRunner
 
     private static int PrintHelp()
     {
-        Console.WriteLine("WinTask CLI（只读，不弹 UI）");
-        Console.WriteLine("  用法: WinTask --cli <command> [options] [--json]");
-        Console.WriteLine("  命令:");
-        Console.WriteLine("    processes              当前进程快照（名称/PID/CPU/内存/磁盘/网络/GPU/电源，无命令行）");
-        Console.WriteLine("    performance            系统 CPU/内存/磁盘/网络/GPU/电池");
-        Console.WriteLine("    services               服务列表");
-        Console.WriteLine("    startup                启动项（含登录时间线影响，如有历史）");
-        Console.WriteLine("    history                本地历史（--range 1h|24h|7d 或 --from/--to Unix ms）");
-        Console.WriteLine("    diagnosis              Why Slow 本地诊断");
+        Console.WriteLine(T("WinTask CLI（只读，不弹 UI）"));
+        Console.WriteLine(T("  用法: WinTask --cli <command> [options] [--json]"));
+        Console.WriteLine(T("  命令:"));
+        Console.WriteLine(T("    processes              当前进程快照（名称/PID/CPU/内存/磁盘/网络/GPU/电源，无命令行）"));
+        Console.WriteLine(T("    performance            系统 CPU/内存/磁盘/网络/GPU/电池"));
+        Console.WriteLine(T("    services               服务列表"));
+        Console.WriteLine(T("    startup                启动项（含登录时间线影响，如有历史）"));
+        Console.WriteLine(T("    history                本地历史（--range 1h|24h|7d 或 --from/--to Unix ms）"));
+        Console.WriteLine(T("    diagnosis              Why Slow 本地诊断"));
         Console.WriteLine("    export <history|diagnosis> --output <path> [--format csv|json|wtrace]");
-        Console.WriteLine("  选项:");
-        Console.WriteLine("    --json                 稳定 schemaVersion=1 的 JSON 输出");
-        Console.WriteLine("    --range 1h|24h|7d      历史时间范围（默认 24h）");
-        Console.WriteLine("    --from/--to <unix ms>  自定义时间范围");
-        Console.WriteLine("    --limit <1-500>        Top 进程数量上限（默认 50）");
-        Console.WriteLine("    --db <path>            指定历史数据库路径");
-        Console.WriteLine("    --format csv|json|wtrace 导出格式（默认 json）");
-        Console.WriteLine("    --overwrite            允许覆盖已存在的导出文件");
-        Console.WriteLine("    --redact / --no-redact 导出脱敏（默认脱敏）");
-        Console.WriteLine("  退出码: 0 成功；2 参数/文件冲突；3 权限不足；4 不可用/未找到；1 其他失败");
+        Console.WriteLine(T("  选项:"));
+        Console.WriteLine(T("    --json                 稳定 schemaVersion=1 的 JSON 输出"));
+        Console.WriteLine(T("    --lang zh|en|system    输出语言（默认跟随系统）"));
+        Console.WriteLine(T("    --range 1h|24h|7d      历史时间范围（默认 24h）"));
+        Console.WriteLine(T("    --from/--to <unix ms>  自定义时间范围"));
+        Console.WriteLine(T("    --limit <1-500>        Top 进程数量上限（默认 50）"));
+        Console.WriteLine(T("    --db <path>            指定历史数据库路径"));
+        Console.WriteLine(T("    --format csv|json|wtrace 导出格式（默认 json）"));
+        Console.WriteLine(T("    --overwrite            允许覆盖已存在的导出文件"));
+        Console.WriteLine(T("    --redact / --no-redact 导出脱敏（默认脱敏）"));
+        Console.WriteLine(T("  退出码: 0 成功；2 参数/文件冲突；3 权限不足；4 不可用/未找到；1 其他失败"));
         return ExitOk;
     }
 
@@ -124,7 +152,7 @@ internal static class CliRunner
             }
             else
             {
-                Console.WriteLine("PID\t名称\tCPU%\t内存\t磁盘B/s\t网络Mbps\tGPU%\t电源");
+                Console.WriteLine(T("PID\t名称\tCPU%\t内存\t磁盘B/s\t网络Mbps\tGPU%\t电源"));
                 foreach (CliProcessInfo p in processes)
                 {
                     Console.WriteLine(string.Create(
@@ -155,10 +183,10 @@ internal static class CliRunner
             }
             else
             {
-                Console.WriteLine("CPU: " + MetricFormatter.FormatPercent(performance.CpuPercent) + "（内核 " + MetricFormatter.FormatPercent(performance.KernelPercent) + " / 用户 " + MetricFormatter.FormatPercent(performance.UserPercent) + "）");
-                Console.WriteLine("内存: " + MetricFormatter.FormatPercent(performance.MemoryUsedPercent) + "，可用 " + MetricFormatter.FormatBytes(performance.MemoryAvailableBytes) + " / " + MetricFormatter.FormatBytes(performance.MemoryTotalBytes));
-                Console.WriteLine("磁盘: " + performance.Disks.Count.ToString(CultureInfo.InvariantCulture) + " 个；网络: " + performance.Networks.Count.ToString(CultureInfo.InvariantCulture) + " 个；GPU: " + performance.Gpus.Count.ToString(CultureInfo.InvariantCulture) + " 个");
-                Console.WriteLine("电池: " + MetricFormatter.FormatPercent(performance.BatteryPercent) + "；NPU: " + MetricFormatter.FormatPercent(performance.NpuPercent));
+                Console.WriteLine(T(string.Create(CultureInfo.InvariantCulture, $"CPU: {MetricFormatter.FormatPercent(performance.CpuPercent)}（内核 {MetricFormatter.FormatPercent(performance.KernelPercent)} / 用户 {MetricFormatter.FormatPercent(performance.UserPercent)}）")));
+                Console.WriteLine(T(string.Create(CultureInfo.InvariantCulture, $"内存: {MetricFormatter.FormatPercent(performance.MemoryUsedPercent)}，可用 {MetricFormatter.FormatBytes(performance.MemoryAvailableBytes)} / {MetricFormatter.FormatBytes(performance.MemoryTotalBytes)}")));
+                Console.WriteLine(T(string.Create(CultureInfo.InvariantCulture, $"磁盘: {performance.Disks.Count} 个；网络: {performance.Networks.Count} 个；GPU: {performance.Gpus.Count} 个")));
+                Console.WriteLine(T(string.Create(CultureInfo.InvariantCulture, $"电池: {MetricFormatter.FormatPercent(performance.BatteryPercent)}；NPU: {MetricFormatter.FormatPercent(performance.NpuPercent)}")));
             }
 
             return ExitOk;
@@ -192,10 +220,10 @@ internal static class CliRunner
         }
         else
         {
-            Console.WriteLine("名称\t显示名\t状态\t启动类型\t受保护");
+            Console.WriteLine(T("名称\t显示名\t状态\t启动类型\t受保护"));
             foreach (CliServiceInfo service in services)
             {
-                Console.WriteLine($"{service.Name}\t{service.DisplayName}\t{service.Status}\t{service.StartType}\t{(service.IsProtected ? "是" : "否")}");
+                Console.WriteLine($"{service.Name}\t{service.DisplayName}\t{service.Status}\t{service.StartType}\t{T(service.IsProtected ? "是" : "否")}");
             }
         }
 
@@ -263,10 +291,10 @@ internal static class CliRunner
         }
         else
         {
-            Console.WriteLine("名称\t状态\t位置\t影响\t发布者");
+            Console.WriteLine(T("名称\t状态\t位置\t影响\t发布者"));
             foreach (CliStartupInfo item in items)
             {
-                Console.WriteLine($"{item.Name}\t{(item.IsEnabled ? "已启用" : "已禁用")}\t{item.Location}\t{item.Impact ?? "—"}\t{item.Publisher ?? "—"}");
+                Console.WriteLine($"{item.Name}\t{T(item.IsEnabled ? "已启用" : "已禁用")}\t{item.Location}\t{item.Impact ?? "—"}\t{item.Publisher ?? "—"}");
             }
         }
 
@@ -302,8 +330,8 @@ internal static class CliRunner
         }
         else
         {
-            Console.WriteLine($"历史 {AppModel_FormatTime(from)} – {AppModel_FormatTime(to)}：{data.Frames.Count} 帧，{data.TopProcesses.Count} 个 Top 进程，{data.Events.Count} 个事件");
-            Console.WriteLine("时间\tCPU%\t内存%\t磁盘%\t磁盘延迟ms\t网络B/s\tGPU%");
+            Console.WriteLine(T(string.Create(CultureInfo.InvariantCulture, $"历史 {AppModel_FormatTime(from)} – {AppModel_FormatTime(to)}：{data.Frames.Count} 帧，{data.TopProcesses.Count} 个 Top 进程，{data.Events.Count} 个事件")));
+            Console.WriteLine(T("时间\tCPU%\t内存%\t磁盘%\t磁盘延迟ms\t网络B/s\tGPU%"));
             foreach (HistoryFramePoint frame in data.Frames)
             {
                 Console.WriteLine(string.Create(
@@ -311,10 +339,10 @@ internal static class CliRunner
                     $"{AppModel_FormatTime(frame.TimestampUnixMs)}\t{Fmt(frame.CpuPercent, "0.0")}\t{Fmt(frame.MemoryUsedPercent, "0.0")}\t{Fmt(frame.DiskActivityPercent, "0.0")}\t{Fmt(frame.DiskLatencyMs, "0.0")}\t{Fmt(frame.NetworkTotalBytesPerSecond, "0")}\t{Fmt(frame.GpuPercent, "0.0")}"));
             }
 
-            Console.WriteLine("Top 进程:");
+            Console.WriteLine(T("Top 进程:"));
             foreach (CliHistoryProcessInfo process in data.TopProcesses)
             {
-                Console.WriteLine($"  {process.Name} (PID {process.Pid}) 平均 CPU {Fmt(process.AverageCpuPercent, "0.0")}% 峰值 {Fmt(process.PeakCpuPercent, "0.0")}% 样本 {process.SampleCount}");
+                Console.WriteLine(T(string.Create(CultureInfo.InvariantCulture, $"  {process.Name} (PID {process.Pid}) 平均 CPU {Fmt(process.AverageCpuPercent, "0.0")}% 峰值 {Fmt(process.PeakCpuPercent, "0.0")}% 样本 {process.SampleCount}")));
             }
         }
 
@@ -362,11 +390,11 @@ internal static class CliRunner
                             for (int e = 0; e < d.Evidence.Count; e++)
                             {
                                 DiagnosisEvidence ev = d.Evidence[e];
-                                evidence.Add(new CliDiagnosisEvidenceInfo(ev.Label, ev.Value, ev.ProcessKey?.Pid, ev.ProcessName));
+                                evidence.Add(new CliDiagnosisEvidenceInfo(T(ev.Label), T(ev.Value), ev.ProcessKey?.Pid, ev.ProcessName));
                             }
                         }
 
-                        items.Add(new CliDiagnosisInfo(d.RuleId, d.RuleVersion, d.Title, d.Summary, d.Severity.ToString(), d.Confidence, d.Status.ToString(), d.Explanation, evidence));
+                        items.Add(new CliDiagnosisInfo(d.RuleId, d.RuleVersion, T(d.Title), T(d.Summary), d.Severity.ToString(), d.Confidence, d.Status.ToString(), d.Explanation is null ? null : T(d.Explanation), evidence));
                     }
 
                     var result = new CliDiagnosisResult(report.IsPartial, report.ElapsedMs, report.TimestampUnixMs, items);
@@ -377,13 +405,13 @@ internal static class CliRunner
                     }
                     else if (items.Count == 0)
                     {
-                        Console.WriteLine("没有诊断建议（" + report.ElapsedMs.ToString("0.0", CultureInfo.InvariantCulture) + " ms）");
+                        Console.WriteLine(T(string.Create(CultureInfo.InvariantCulture, $"没有诊断建议（{report.ElapsedMs:0.0} ms）")));
                     }
                     else
                     {
                         foreach (CliDiagnosisInfo item in items)
                         {
-                            Console.WriteLine($"[{item.Severity}] {item.Title}：{item.Summary}（置信度 {item.Confidence * 100:0}%）");
+                            Console.WriteLine(T(string.Create(CultureInfo.InvariantCulture, $"[{item.Severity}] {item.Title}：{item.Summary}（置信度 {item.Confidence * 100:0}%）")));
                         }
                     }
 
@@ -586,7 +614,7 @@ internal static class CliRunner
         }
         else
         {
-            Console.WriteLine($"已导出 {result.Rows} 行到 {result.OutputPath}（{result.BytesWritten} 字节，脱敏：{(result.Redacted ? "是" : "否")}）");
+            Console.WriteLine(T(string.Create(CultureInfo.InvariantCulture, $"已导出 {result.Rows} 行到 {result.OutputPath}（{result.BytesWritten} 字节，脱敏：{(result.Redacted ? "是" : "否")}）")));
         }
     }
 
@@ -615,7 +643,16 @@ internal static class CliRunner
             to,
             framesResult.Value,
             processes,
-            eventsResult.Value);
+            eventsResult.Value.Select(ev => new HistoryEvent(
+                ev.TimestampUnixMs,
+                ev.Kind,
+                ev.Severity,
+                T(ev.Title),
+                T(ev.Detail),
+                ev.PeakValue,
+                ev.TopProcess,
+                ev.TopProcessName,
+                ev.Id)).ToArray());
     }
 
     private static int WriteHistoryCsv(string path, CliHistoryResult data, bool redacted)
@@ -714,7 +751,7 @@ internal static class CliRunner
         writer.WriteLine("ruleId,ruleVersion,severity,confidence,status,title,summary");
         foreach (Diagnosis d in report.Diagnoses)
         {
-            writer.WriteLine(string.Join(',', Csv(d.RuleId), Csv(d.RuleVersion), Csv(d.Severity.ToString()), d.Confidence.ToString("0.###", CultureInfo.InvariantCulture), Csv(d.Status.ToString()), Csv(d.Title), Csv(d.Summary)));
+            writer.WriteLine(string.Join(',', Csv(d.RuleId), Csv(d.RuleVersion), Csv(d.Severity.ToString()), d.Confidence.ToString("0.###", CultureInfo.InvariantCulture), Csv(d.Status.ToString()), Csv(T(d.Title)), Csv(T(d.Summary))));
         }
 
         return report.Diagnoses.Count;
@@ -738,11 +775,11 @@ internal static class CliRunner
             writer.WriteString("severity", d.Severity.ToString());
             writer.WriteNumber("confidence", d.Confidence);
             writer.WriteString("status", d.Status.ToString());
-            writer.WriteString("title", d.Title);
-            writer.WriteString("summary", d.Summary);
+            writer.WriteString("title", T(d.Title));
+            writer.WriteString("summary", T(d.Summary));
             if (d.Explanation is { Length: > 0 } explanation)
             {
-                writer.WriteString("explanation", explanation);
+                writer.WriteString("explanation", T(explanation));
             }
 
             writer.WriteEndObject();
@@ -804,7 +841,7 @@ internal static class CliRunner
                 row.Pid,
                 row.Key.CreationTime100ns,
                 row.Name,
-                row.Status,
+                T(row.Status),
                 row.CpuPercent,
                 row.MemoryBytes.HasValue ? (long)row.MemoryBytes.Value : null,
                 row.DiskBytesPerSecond,
@@ -933,13 +970,14 @@ internal static class CliRunner
 
     private static int Fail(string command, string code, string message, string? stage, int exitCode, bool json)
     {
+        string localized = T(message);
         if (json)
         {
-            Console.WriteLine(CliEnvelope.Failure(command, code, message, stage));
+            Console.WriteLine(CliEnvelope.Failure(command, code, localized, stage));
         }
         else
         {
-            Console.WriteLine("错误 [" + code + "]：" + message);
+            Console.WriteLine(T(string.Create(CultureInfo.InvariantCulture, $"错误 [{code}]：{localized}")));
         }
 
         return exitCode;

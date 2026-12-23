@@ -225,10 +225,10 @@ public sealed class McpProtocol
             if (string.Equals(method, "tools/list", StringComparison.Ordinal))
             {
                 string result = "{\"tools\":["
-                    + "{\"name\":\"list_processes\",\"description\":\"只读进程快照（PID/名称/CPU/内存/磁盘/网络/GPU，不含命令行/账户/路径）\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"limit\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":200}}}}"
-                    + ",{\"name\":\"get_performance\",\"description\":\"只读系统 CPU/内存摘要\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}}"
-                    + ",{\"name\":\"query_history\",\"description\":\"只读本地历史帧（默认最近 1 小时，范围不超过 30 天）\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"range\":{\"type\":\"string\",\"enum\":[\"1h\",\"24h\",\"7d\"]},\"fromUnixMs\":{\"type\":\"integer\"},\"toUnixMs\":{\"type\":\"integer\"}}}}"
-                    + ",{\"name\":\"get_diagnosis\",\"description\":\"只读 Why Slow 本地诊断摘要\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}}"
+                    + "{\"name\":\"list_processes\",\"description\":\"Read-only process snapshot (PID/name/CPU/memory/disk/network/GPU; no command line/account/path)\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"limit\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":200}}}}"
+                    + ",{\"name\":\"get_performance\",\"description\":\"Read-only system CPU/memory summary\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}}"
+                    + ",{\"name\":\"query_history\",\"description\":\"Read-only local history frames (last hour by default, range up to 30 days)\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"range\":{\"type\":\"string\",\"enum\":[\"1h\",\"24h\",\"7d\"]},\"fromUnixMs\":{\"type\":\"integer\"},\"toUnixMs\":{\"type\":\"integer\"}}}}"
+                    + ",{\"name\":\"get_diagnosis\",\"description\":\"Read-only local Why Slow diagnosis summary\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}}"
                     + "]}";
                 return SuccessResponse(idToken, result);
             }

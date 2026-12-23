@@ -985,7 +985,7 @@ public sealed class ProcessPage : Component
                 for (int i = 0; i < chain.Nodes.Count; i++)
                 {
                     WaitChainNode node = chain.Nodes[i];
-                    string kind = node.Kind switch
+                    string kind = Loc.T(node.Kind switch
                     {
                         WaitChainNodeKind.Thread => "线程",
                         WaitChainNodeKind.Process => "进程",
@@ -996,11 +996,11 @@ public sealed class ProcessPage : Component
                         WaitChainNodeKind.Alpc => "ALPC",
                         WaitChainNodeKind.Com => "COM",
                         _ => "对象",
-                    };
+                    }, "waitchain");
                     string text = "#" + (node.Index + 1).ToString(CultureInfo.InvariantCulture) + " " + kind + " · " + node.Name
                         + (string.IsNullOrEmpty(node.ObjectName) ? string.Empty : " · " + node.ObjectName)
-                        + (string.IsNullOrEmpty(node.StatusText) ? string.Empty : " · " + node.StatusText)
-                        + (node.IsDeadlock ? " · 死锁" : string.Empty);
+                        + (string.IsNullOrEmpty(node.StatusText) ? string.Empty : " · " + Loc.T(node.StatusText))
+                        + (node.IsDeadlock ? " · " + Loc.T("死锁") : string.Empty);
                     bool canJump = node.Pid != 0;
                     var nodeRow = new Div
                     {
@@ -1046,8 +1046,8 @@ public sealed class ProcessPage : Component
         else if (virtualization is not null)
         {
             virtualizationText = !virtualization.Supported
-                ? "UAC 虚拟化：不支持（" + (virtualization.Error ?? "系统未提供") + "）"
-                : "UAC 文件虚拟化：" + (virtualization.Enabled == true ? "已启用" : "已关闭");
+                ? Loc.T(string.Create(CultureInfo.InvariantCulture, $"UAC 虚拟化：不支持（{virtualization.Error ?? "系统未提供"}）"))
+                : Loc.T(string.Create(CultureInfo.InvariantCulture, $"UAC 文件虚拟化：{(virtualization.Enabled == true ? Loc.T("已启用") : Loc.T("已关闭", "toggle"))}"));
         }
         else
         {
@@ -1147,23 +1147,23 @@ public sealed class ProcessPage : Component
         _ = snapshot;
         double? shared = row.WorkingSetBytes is { } ws && row.MemoryBytes is { } pws ? Math.Max(0d, ws - pws) : null;
         return string.Join('\n',
-            Loc.T("名称: ") + row.Name,
-            "PID: " + row.Pid.ToString(CultureInfo.InvariantCulture),
-            Loc.T("状态: ") + Loc.T(row.Status),
-            "CPU: " + MetricFormatter.FormatPercent(row.CpuPercent) + " / CPU Utility " + MetricFormatter.FormatPercent(row.CpuUtilityPercent),
-            Loc.T("内存: ") + MetricFormatter.FormatProcessMemory(row.MemoryBytes) + " / 工作集 " + MetricFormatter.FormatBytes(row.WorkingSetBytes) + " / 提交 " + MetricFormatter.FormatBytes(row.CommitBytes) + " / 共享(近似) " + MetricFormatter.FormatBytes(shared),
-            Loc.T("磁盘: ") + MetricFormatter.FormatBytesPerSecond(row.DiskBytesPerSecond) + "（读 " + MetricFormatter.FormatBytesPerSecond(row.ReadBytesPerSecond) + " / 写 " + MetricFormatter.FormatBytesPerSecond(row.WriteBytesPerSecond) + "）",
-            Loc.T("网络: ") + MetricFormatter.FormatNetworkRate(row.NetworkMbps) + "（发送 " + MetricFormatter.FormatBytesPerSecond(row.NetworkSendBytesPerSecond) + " / 接收 " + MetricFormatter.FormatBytesPerSecond(row.NetworkReceiveBytesPerSecond) + "）",
-            "GPU: " + MetricFormatter.FormatPercent(row.GpuPercent) + " / 引擎 " + (row.GpuEngine ?? "—") + " / 专用内存 " + MetricFormatter.FormatBytes(row.GpuDedicatedMemoryBytes),
-            Loc.T("电源: ") + Loc.T(MetricFormatter.FormatPowerLevel(row.Power)),
-            Loc.T("路径: ") + (row.Path ?? "—"),
-            Loc.T("命令行: ") + (row.CommandLine ?? "—"),
-            Loc.T("用户: ") + (row.UserName ?? "—"),
-            Loc.T("父进程 PID: ") + row.ParentPid.ToString(CultureInfo.InvariantCulture),
-            Loc.T("发布者/签名: ") + (row.Publisher ?? "—") + " / " + (row.Signature ?? "—"),
-            Loc.T("优先级: ") + PriorityName(row.Priority) + " · 会话 " + row.SessionId.ToString(CultureInfo.InvariantCulture),
-            Loc.T("线程/句柄: ") + row.ThreadCount.ToString(CultureInfo.InvariantCulture) + "/" + row.HandleCount.ToString(CultureInfo.InvariantCulture),
-            Loc.T("启动时间: ") + UiKit.FormatStartTime(row.StartTimeUtc));
+            Loc.T(string.Create(CultureInfo.InvariantCulture, $"名称: {row.Name}")),
+            Loc.T(string.Create(CultureInfo.InvariantCulture, $"PID: {row.Pid}")),
+            Loc.T(string.Create(CultureInfo.InvariantCulture, $"状态: {row.Status}")),
+            Loc.T(string.Create(CultureInfo.InvariantCulture, $"CPU: {MetricFormatter.FormatPercent(row.CpuPercent)} / CPU Utility {MetricFormatter.FormatPercent(row.CpuUtilityPercent)}")),
+            Loc.T(string.Create(CultureInfo.InvariantCulture, $"内存: {MetricFormatter.FormatProcessMemory(row.MemoryBytes)} / 工作集 {MetricFormatter.FormatBytes(row.WorkingSetBytes)} / 提交 {MetricFormatter.FormatBytes(row.CommitBytes)} / 共享(近似) {MetricFormatter.FormatBytes(shared)}")),
+            Loc.T(string.Create(CultureInfo.InvariantCulture, $"磁盘: {MetricFormatter.FormatBytesPerSecond(row.DiskBytesPerSecond)}（读 {MetricFormatter.FormatBytesPerSecond(row.ReadBytesPerSecond)} / 写 {MetricFormatter.FormatBytesPerSecond(row.WriteBytesPerSecond)}）")),
+            Loc.T(string.Create(CultureInfo.InvariantCulture, $"网络: {MetricFormatter.FormatNetworkRate(row.NetworkMbps)}（发送 {MetricFormatter.FormatBytesPerSecond(row.NetworkSendBytesPerSecond)} / 接收 {MetricFormatter.FormatBytesPerSecond(row.NetworkReceiveBytesPerSecond)}）")),
+            Loc.T(string.Create(CultureInfo.InvariantCulture, $"GPU: {MetricFormatter.FormatPercent(row.GpuPercent)} / 引擎 {row.GpuEngine ?? "—"} / 专用内存 {MetricFormatter.FormatBytes(row.GpuDedicatedMemoryBytes)}")),
+            Loc.T(string.Create(CultureInfo.InvariantCulture, $"电源: {MetricFormatter.FormatPowerLevel(row.Power)}")),
+            Loc.T(string.Create(CultureInfo.InvariantCulture, $"路径: {row.Path ?? "—"}")),
+            Loc.T(string.Create(CultureInfo.InvariantCulture, $"命令行: {row.CommandLine ?? "—"}")),
+            Loc.T(string.Create(CultureInfo.InvariantCulture, $"用户: {row.UserName ?? "—"}")),
+            Loc.T(string.Create(CultureInfo.InvariantCulture, $"父进程 PID: {row.ParentPid}")),
+            Loc.T(string.Create(CultureInfo.InvariantCulture, $"发布者/签名: {row.Publisher ?? "—"} / {row.Signature ?? "—"}")),
+            Loc.T(string.Create(CultureInfo.InvariantCulture, $"优先级: {PriorityName(row.Priority)} · 会话 {row.SessionId}")),
+            Loc.T(string.Create(CultureInfo.InvariantCulture, $"线程/句柄: {row.ThreadCount}/{row.HandleCount}")),
+            Loc.T(string.Create(CultureInfo.InvariantCulture, $"启动时间: {UiKit.FormatStartTime(row.StartTimeUtc)}")));
     }
 
     private static Node DetailStat(string label, string value, string sub) => new Div

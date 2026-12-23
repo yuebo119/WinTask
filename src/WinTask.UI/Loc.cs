@@ -51,11 +51,20 @@ public static class Loc
             : title + " " + seconds.ToString(CultureInfo.InvariantCulture) + " 秒图表";
     }
 
-    public static string T(string text)
+    public static string T(string text, string? context = null)
     {
         if (!_english || string.IsNullOrEmpty(text))
         {
             return text;
+        }
+
+        if (!string.IsNullOrEmpty(context))
+        {
+            string scoped = TranslateInternal("[" + context + "] " + text, 0);
+            if (!string.Equals(scoped, "[" + context + "] " + text, StringComparison.Ordinal))
+            {
+                return scoped;
+            }
         }
 
         return Translate(text);
@@ -286,6 +295,7 @@ public static class Loc
                     't' => '\t',
                     'n' => '\n',
                     'r' => '\r',
+                    's' => ' ',
                     '\\' => '\\',
                     _ => next,
                 });

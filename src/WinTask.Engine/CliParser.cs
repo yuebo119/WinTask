@@ -30,7 +30,8 @@ public sealed record CliOptions(
     bool Overwrite = false,
     bool Redact = true,
     string? DatabasePath = null,
-    int Limit = 50);
+    int Limit = 50,
+    LanguagePreference Language = LanguagePreference.System);
 
 /// <summary>Strict argument parser for the single-exe read-only CLI (`WinTask.exe --cli ...`).</summary>
 public static class CliParser
@@ -51,6 +52,7 @@ public static class CliParser
         bool redact = true;
         string? db = null;
         int limit = 50;
+        LanguagePreference language = LanguagePreference.System;
         for (int i = 0; i < args.Count; i++)
         {
             string arg = args[i];
@@ -70,13 +72,28 @@ public static class CliParser
             {
                 redact = true;
             }
+            else if (TryReadValue(args, ref i, arg, "--lang", out string? langValue))
+            {
+                bool valid = true;
+                language = (langValue ?? string.Empty).Trim().ToLowerInvariant() switch
+                {
+                    "zh" or "zh-cn" or "zh-hans" => LanguagePreference.SimplifiedChinese,
+                    "en" or "en-us" => LanguagePreference.English,
+                    "system" or "auto" => LanguagePreference.System,
+                    _ => SetInvalidLanguage(out valid),
+                };
+                if (!valid)
+                {
+                    return Result<CliOptions>.Failure(WinTaskErrorCodes.InvalidArgument, "--lang 只支持 zh / en / system", "cli-parse");
+                }
+            }
             else if (string.Equals(arg, "--help", StringComparison.OrdinalIgnoreCase) || string.Equals(arg, "-h", StringComparison.OrdinalIgnoreCase))
             {
-                return Result<CliOptions>.Success(new CliOptions(CliCommand.Help));
+                return Result<CliOptions>.Success(new CliOptions(CliCommand.Help, Language: language));
             }
             else if (string.Equals(arg, "--version", StringComparison.OrdinalIgnoreCase))
             {
-                return Result<CliOptions>.Success(new CliOptions(CliCommand.Version, Json: json));
+                return Result<CliOptions>.Success(new CliOptions(CliCommand.Version, Json: json, Language: language));
             }
             else if (TryReadValue(args, ref i, arg, "--range", out string? rangeValue))
             {
@@ -172,7 +189,7 @@ public static class CliParser
 
         if (command is null)
         {
-            return Result<CliOptions>.Success(new CliOptions(CliCommand.Help));
+            return Result<CliOptions>.Success(new CliOptions(CliCommand.Help, Language: language));
         }
 
         if (command == CliCommand.Export)
@@ -215,7 +232,14 @@ public static class CliParser
             overwrite,
             redact,
             db,
-            limit));
+            limit,
+            language));
+    }
+
+    private static LanguagePreference SetInvalidLanguage(out bool valid)
+    {
+        valid = false;
+        return LanguagePreference.System;
     }
 
     private static bool TryReadValue(IReadOnlyList<string> args, ref int index, string arg, string flag, out string? value)

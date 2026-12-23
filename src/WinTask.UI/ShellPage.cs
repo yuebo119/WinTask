@@ -108,11 +108,11 @@ public sealed class ShellPage : Component
                 StorageProvider provider = Platform.Files;
                 if (folder)
                 {
-                    PickerResult<StorageFolder> result = await provider.PickFolderAsync(new FilePickerOptions { Title = "选择要查询占用的文件夹" }).ConfigureAwait(false);
+                    PickerResult<StorageFolder> result = await provider.PickFolderAsync(new FilePickerOptions { Title = Loc.T("选择要查询占用的文件夹") }).ConfigureAwait(false);
                     return result.IsOk && result.Value is not null ? result.Value.Path : null;
                 }
 
-                PickerResult<IReadOnlyList<StorageFile>> files = await provider.PickFilesAsync(new FilePickerOptions { Title = "选择要查询占用的文件", AllowMultiple = false }).ConfigureAwait(false);
+                PickerResult<IReadOnlyList<StorageFile>> files = await provider.PickFilesAsync(new FilePickerOptions { Title = Loc.T("选择要查询占用的文件"), AllowMultiple = false }).ConfigureAwait(false);
                 return files.IsOk && files.Value is { Count: > 0 } ? files.Value[0].Path : null;
             };
             _model.RequestExit = ExitHandler ?? (() => HostWindow?.Close());
@@ -565,17 +565,19 @@ public sealed class ShellPage : Component
         foreach ((AppPage page, string label, string? planned, AwAUI.Svg.SvgDocument icon, string shortcut) in tabs)
         {
             AppPage captured = page;
-            string tipText = label + " (" + shortcut + ")";
+            string tabContext = page == AppPage.Startup ? "nav" : string.Empty;
+            string tabLabel = Loc.T(label, tabContext);
+            string tipText = Loc.T(label + " (" + shortcut + ")", tabContext);
             var tab = new Div
             {
                 Class = "wt-tab" + (ui.Page == page ? " active" : string.Empty),
                 Role = Role.Tab,
                 TabIndex = 0,
-                AriaLabel = planned is null ? label : label + "（" + planned + " 开放）",
+                AriaLabel = planned is null ? tabLabel : label + "（" + planned + " 开放）",
                 Children =
                 [
                     UiKit.Icon(icon, 16),
-                    new Text(label),
+                    new Text(tabLabel),
                     new Div { Class = "wt-tip", Children = [new Text(tipText)] },
                 ],
             };
@@ -1484,7 +1486,7 @@ public sealed class ShellPage : Component
         {
             foreach (ServiceInfo service in SelectedServices(model, ui.SelectedServices))
             {
-                builder.AppendLine(service.DisplayName + "\t" + service.Name + "\t" + ServiceViewLogic.StateText(service.Status) + "\t" + ServiceViewLogic.StartTypeText(service) + "\t" + (service.Pid?.ToString(CultureInfo.InvariantCulture) ?? "—"));
+                builder.AppendLine(service.DisplayName + "\t" + service.Name + "\t" + ServiceViewLogic.StateText(service.Status) + "\t" + ManagementUi.StartTypeText(service) + "\t" + (service.Pid?.ToString(CultureInfo.InvariantCulture) ?? "—"));
             }
         }
         else if (ui.Page == AppPage.Startup)

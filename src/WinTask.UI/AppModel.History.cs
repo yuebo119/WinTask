@@ -1067,7 +1067,7 @@ public sealed partial class AppModel
         ConfirmAction(
             enabled ? "启用 UAC 文件虚拟化" : "关闭 UAC 文件虚拟化",
             "将修改 " + name + " 的令牌虚拟化设置；需要管理员权限，失败时保持原状态。",
-            enabled ? "启用" : "关闭",
+            enabled ? Loc.T("启用") : Loc.T("关闭", "toggle"),
             false,
             async () =>
             {

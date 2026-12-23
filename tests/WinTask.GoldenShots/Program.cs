@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using AwAUI;
@@ -238,7 +239,18 @@ internal static class Program
     private static int CheckEnglish()
     {
         var time = new ManualTimeProvider(new DateTimeOffset(2026, 12, 21, 14, 30, 0, TimeSpan.FromHours(8)));
-        AppRuntime runtime = CreateRuntime(time);
+        GoldenHistoryService history = BuildGoldenHistory(time);
+        GoldenHistoryService importedHistory = BuildGoldenHistory(time, imported: true);
+        AppRuntime runtime = CreateRuntime(
+            time,
+            history,
+            _ => ValueTask.FromResult(Result<IHistoryService>.Success(importedHistory)),
+            new GoldenRuleService(),
+            new GoldenDiagnosisService(),
+            new GoldenSignatureService(),
+            new GoldenWaitChainProbe(),
+            new GoldenProcessDiagnosticsService(),
+            new GoldenStartupImpactService());
         TextEngine textEngine = TextEngineFactory.Create();
         var settings = new AppSettings();
         settings.Language.Preference = LanguagePreference.English;
@@ -304,8 +316,12 @@ internal static class Program
         Scan("processes-list");
         model.OpenPalette();
         Scan("palette");
-        model.SetPaletteQuery("settings");
-        Scan("palette-search-settings");
+        foreach (string query in new[] { "settings", "startup", "rules", "history", "diagnosis", "占用" })
+        {
+            model.SetPaletteQuery(query);
+            Scan("palette-search-" + query);
+        }
+
         model.ClosePalette();
         model.SetPage(AppPage.Performance);
         Scan("performance-cpu");
@@ -328,53 +344,165 @@ internal static class Program
         model.CloseHardwareSheet();
         model.SetPage(AppPage.Processes);
         Scan("processes-return");
+
+        // Diagnosis banners, compact strip, history diagnosis stack and warning history.
+        model.LoadDiagnosisAsync(force: true).GetAwaiter().GetResult();
+        Scan("processes-diagnosis-banners");
+        model.LeakHints.Value = new List<LeakHint>
+        {
+            new(new ProcessKey(1000, 133_000_000_000_000_000L), "ZCode.exe", LeakKind.Handles, 1200, 500, "句柄数在 30 个采样内增长 1200，当前 3319", 1_700_000_000_000),
+        };
         ProcessRowView first = model.Snapshot.Peek().Rows[0];
         model.OpenDetail(first);
         model.LoadMetadataAsync(first.Key).GetAwaiter().GetResult();
         Scan("detail-sheet");
         model.CloseDetail();
+        model.SetDiagnosisBannersEnabled(false);
+        Scan("processes-diagnosis-hidden");
+        model.SetDiagnosisBannersEnabled(true);
+
+        // Rich process detail: signature, hash, wait chain, UAC virtualization, windows, services, leak hint.
+        model.OpenDetail(first);
+        model.LoadDetailSignatureAsync(first.Key).GetAwaiter().GetResult();
+        model.LoadDetailWaitChainAsync(first.Key).GetAwaiter().GetResult();
+        model.LoadDetailVirtualizationAsync(first.Key).GetAwaiter().GetResult();
+        model.LoadDetailServicesAsync(first.Key, first.Name).GetAwaiter().GetResult();
+        model.LoadDetailWindowsAsync(first.Key).GetAwaiter().GetResult();
+        Scan("detail-sheet-rich");
+        model.CloseDetail();
 
         model.SetPage(AppPage.Services);
         model.LoadServicesAsync().GetAwaiter().GetResult();
-        model.SelectOnlyService(model.Services.Peek()[0].Name);
+        ServiceInfo service = model.Services.Peek()[0];
+        model.SelectOnlyService(service.Name);
         Scan("services");
-        model.OpenContextMenu(ServicesPage.BuildRowMenu(model, model.Services.Peek()[0], 1150, 720));
+        model.OpenContextMenu(ServicesPage.BuildRowMenu(model, service, 1150, 720));
         Scan("services-context-menu");
         model.CloseMenus();
-        model.OpenServiceDetail(model.Services.Peek()[0]);
+        model.OpenServiceDetail(service);
         Scan("service-detail");
         model.CloseServiceDetail();
+        model.RequestServiceAction(service, ServiceActionKind.Stop);
+        Scan("confirm-service-stop");
+        model.CancelActionConfirm();
+        model.RequestServiceAction(service, ServiceActionKind.Delete);
+        Scan("confirm-service-delete");
+        model.ConfirmActionPending();
+        Scan("confirm-service-delete-again");
+        model.CancelActionConfirm();
+
         model.SetPage(AppPage.Startup);
         model.LoadStartupAsync().GetAwaiter().GetResult();
+        StartupItem startupItem = model.StartupItems.Peek()[0];
         Scan("startup");
-        model.OpenContextMenu(StartupPage.BuildRowMenu(model, model.StartupItems.Peek()[0], 600, 400));
+        model.OpenContextMenu(StartupPage.BuildRowMenu(model, startupItem, 600, 400));
         Scan("startup-context-menu");
         model.CloseMenus();
-        model.OpenStartupDetail(model.StartupItems.Peek()[0]);
+        model.OpenStartupDetail(startupItem);
+        model.LoadStartupImpactAsync().GetAwaiter().GetResult();
         Scan("startup-detail");
         model.CloseStartupDetail();
+        model.RequestToggleStartup(startupItem);
+        Scan("confirm-startup-disable");
+        model.CancelActionConfirm();
+        model.RequestDeleteStartup(startupItem);
+        Scan("confirm-startup-delete");
+        model.CancelActionConfirm();
+
         model.SetPage(AppPage.Connections);
         model.LoadConnectionsAsync().GetAwaiter().GetResult();
+        ConnectionInfo connection = model.Connections.Peek()[0];
         Scan("connections");
-        model.OpenContextMenu(ConnectionsPage.BuildRowMenu(model, model.Connections.Peek()[0], 600, 400));
+        model.OpenContextMenu(ConnectionsPage.BuildRowMenu(model, connection, 600, 400));
         Scan("connections-context-menu");
         model.CloseMenus();
         model.SetConnectionGrouped(true);
         Scan("connections-grouped");
-        model.OpenConnectionDetail(model.Connections.Peek()[0]);
+        model.OpenConnectionDetail(connection);
         Scan("connection-detail");
         model.CloseConnectionDetail();
-        model.SetPage(AppPage.Processes);
-        model.OpenColumnDialog();
-        Scan("column-dialog");
-        model.CloseColumnDialog();
-        model.OpenFileOccupancy("C:\\temp\\demo.txt");
-        model.QueryFileOccupancyAsync("C:\\temp\\demo.txt").GetAwaiter().GetResult();
-        Scan("file-occupancy");
-        model.CloseFileOccupancyDialog();
-        model.OpenAdvancedDialogAsync(first.ToRow()).GetAwaiter().GetResult();
-        Scan("advanced-dialog");
-        model.CloseAdvancedDialog();
+        model.RequestDisconnectConnections([connection]);
+        Scan("confirm-disconnect");
+        model.CancelActionConfirm();
+
+        // History page, imported copy, replay and read-only source.
+        model.SetPage(AppPage.History);
+        model.LoadHistoryAsync().GetAwaiter().GetResult();
+        Scan("history");
+        foreach (HistoryMetricKind metric in new[] { HistoryMetricKind.Memory, HistoryMetricKind.Disk, HistoryMetricKind.Network, HistoryMetricKind.Gpu })
+        {
+            model.SetHistoryMetric(metric);
+            Scan("history-metric-" + metric);
+        }
+
+        model.SetHistoryMetric(HistoryMetricKind.Cpu);
+        model.ToggleHistoryCompare();
+        Scan("history-compare");
+        model.ToggleHistoryCompare();
+        model.ToggleHistoryWatchedOnly();
+        Scan("history-watched");
+        model.ToggleHistoryWatchedOnly();
+        model.SetHistorySearch("ZCode");
+        Scan("history-search");
+        model.SetHistorySearch(string.Empty);
+        model.SetHistoryRange(HistoryRangePreset.Hour1);
+        Scan("history-1h");
+        model.SetHistoryRange(HistoryRangePreset.Day7);
+        Scan("history-7d");
+        model.SetHistoryRange(HistoryRangePreset.Hour24);
+        if (model.HistoryFrames.Value.Count > 0)
+        {
+            model.ReplayHistoryAsync(model.HistoryFrames.Value[^1].TimestampUnixMs).GetAwaiter().GetResult();
+            Scan("history-replay");
+            model.CloseHistoryReplay();
+            Scan("history-replay-closed");
+        }
+
+        model.PickPathAsync = _ => Task.FromResult<string?>(@"C:\Users\Demo\imported.wtrace");
+        model.ImportHistoryAsync().GetAwaiter().GetResult();
+        Scan("history-imported");
+        model.ReturnToLiveHistoryAsync().GetAwaiter().GetResult();
+        Scan("history-live-returned");
+        model.RequestClearHistory();
+        Scan("confirm-clear-history");
+        model.CancelActionConfirm();
+        model.RequestDeleteProcessHistory(first.Key, first.Name);
+        Scan("confirm-delete-process-history");
+        model.CancelActionConfirm();
+
+        // Toasts with actions and warning/error history.
+        model.ShowToast(
+            @"已导出 .wtrace（默认脱敏）：C:\Users\Demo\AppData\Local\WinTask\exports\history.wtrace",
+            NoticeKind.Success,
+            new NoticeAction("打开所在文件夹", () => Task.CompletedTask));
+        Scan("toast-export");
+        model.DismissToast(model.Ui.Peek().Toast!.Id);
+        model.ShowToast("规则已应用：匹配 3，成功 2，权限不足 1，失败 0", NoticeKind.Warning);
+        Scan("toast-rules-warning");
+        model.ShowToast("操作失败", NoticeKind.Error);
+        Scan("toast-error");
+        model.DismissToast(model.Ui.Peek().Toast!.Id);
+        model.ShowToast("已加入观察列表：ZCode.exe（跨启动持续记录，容量有界）", NoticeKind.Success);
+        Scan("toast-watch");
+        model.DismissToast(model.Ui.Peek().Toast!.Id);
+
+        // Rules settings: populated list, editor, save, apply, rollback confirm.
+        model.OpenSettings("rules");
+        Scan("settings-rules-populated");
+        model.OpenRuleEditor();
+        Scan("settings-rules-editor");
+        model.SetRuleDraftName("Demo rule");
+        model.SetRuleDraftPattern("demo.exe");
+        model.SaveRuleDraftAsync().GetAwaiter().GetResult();
+        Scan("settings-rules-saved");
+        model.ApplyRulesAsync().GetAwaiter().GetResult();
+        Scan("toast-rules-applied");
+        model.DismissToast(model.Ui.Peek().Toast!.Id);
+        model.RequestRollbackRules();
+        Scan("confirm-rule-rollback");
+        model.CancelActionConfirm();
+
+        // Settings, legal, shortcuts, new task, classic menus.
         string[] categories = ["appearance", "startup", "components", "refresh", "permission", "history", "alerts", "rules", "language", "about"];
         model.OpenSettings(categories[0]);
         foreach (string category in categories)
@@ -390,15 +518,36 @@ internal static class Program
         Scan("legal-third-party");
         model.CloseLegalDocument();
         model.CloseSettings();
+
+        model.SetPage(AppPage.Processes);
+        model.OpenColumnDialog();
+        Scan("column-dialog");
+        model.CloseColumnDialog();
+        model.OpenFileOccupancy("C:\\temp\\demo.txt");
+        model.QueryFileOccupancyAsync("C:\\temp\\demo.txt").GetAwaiter().GetResult();
+        Scan("file-occupancy");
+        model.CloseFileOccupancyDialog();
+        model.OpenAdvancedDialogAsync(first.ToRow()).GetAwaiter().GetResult();
+        Scan("advanced-dialog");
+        model.CloseAdvancedDialog();
+
         model.OpenShortcuts();
         Scan("shortcuts");
         model.CloseShortcuts();
         model.OpenNewTask();
         Scan("new-task");
         model.CloseNewTask();
-        model.OpenClassicMenu("file");
-        Scan("classic-menu");
-        model.CloseMenus();
+        foreach (string menu in new[] { "file", "options", "view", "help" })
+        {
+            model.OpenClassicMenu(menu);
+            Scan("classic-menu-" + menu);
+            model.CloseMenus();
+        }
+
+        model.OpenSettings("about");
+        model.CheckForUpdatesAsync().GetAwaiter().GetResult();
+        Scan("about-update-available");
+        model.CloseSettings();
 
         if (misses.Count > 0)
         {
@@ -417,7 +566,8 @@ internal static class Program
 
     private static bool IsDataText(string text, HashSet<string> dataTexts)
     {
-        if (text.Contains("企业微信会议助手", StringComparison.Ordinal))
+        if (text.Contains("企业微信会议助手", StringComparison.Ordinal)
+            || text.Contains("修复高 DPI 缩放与排序问题", StringComparison.Ordinal))
         {
             return true;
         }
@@ -561,7 +711,16 @@ internal static class Program
         Console.WriteLine("Captured " + fileName);
     }
 
-    private static AppRuntime CreateRuntime(ManualTimeProvider time)
+    private static AppRuntime CreateRuntime(
+        ManualTimeProvider time,
+        IHistoryService? history = null,
+        Func<string, ValueTask<Result<IHistoryService>>>? openHistoryCopy = null,
+        IRuleService? rules = null,
+        IDiagnosisService? diagnosis = null,
+        ISignatureService? signatures = null,
+        IWaitChainProbe? waitChain = null,
+        IProcessDiagnosticsService? processDiagnostics = null,
+        IStartupImpactService? startupImpact = null)
     {
         var store = new SnapshotStore();
         var source = new SyntheticProcessSource();
@@ -595,6 +754,14 @@ internal static class Program
             FileOccupancy = new GoldenOccupancyProbe(),
             Windows = new GoldenWindowService(),
             ProcessAdvanced = new GoldenAdvancedService(),
+            History = history,
+            OpenHistoryCopy = openHistoryCopy,
+            Rules = rules,
+            Diagnosis = diagnosis,
+            Signatures = signatures,
+            WaitChain = waitChain,
+            ProcessDiagnostics = processDiagnostics,
+            StartupImpact = startupImpact,
             SelfPid = 999_999,
             IsElevated = false,
         };
@@ -720,6 +887,383 @@ internal static class Program
 
         public ValueTask<Result<bool>> LaunchUpdaterAsync(PreparedUpdate update, CancellationToken cancellationToken = default) =>
             ValueTask.FromResult(Result<bool>.Failure(WinTaskErrorCodes.InvalidState, "golden stub"));
+    }
+
+    private static GoldenHistoryService BuildGoldenHistory(ManualTimeProvider time, bool imported = false)
+    {
+        long now = time.GetUtcNow().ToUnixTimeMilliseconds();
+        var history = new GoldenHistoryService();
+        int frames = imported ? 24 : 60;
+        for (int i = 0; i < frames; i++)
+        {
+            long ts = now - (frames - 1 - i) * 5000L;
+            double wave = Math.Sin(i / 6.0);
+            double cpu = Math.Clamp(42 + 16 * wave + (i == frames - 12 ? 34 : 0), 2, 98);
+            double memory = Math.Clamp(58 + 8 * Math.Sin(i / 11.0), 10, 96);
+            double disk = Math.Clamp(22 + 14 * Math.Cos(i / 7.0), 0, 100);
+            double gpu = Math.Clamp(30 + 18 * Math.Sin(i / 5.0), 0, 100);
+            history.Frames.Add(new HistoryFramePoint(
+                ts,
+                cpu,
+                memory,
+                6L * 1024 * 1024 * 1024,
+                16L * 1024 * 1024 * 1024,
+                disk,
+                12.5,
+                0.8,
+                1_200_000 + i * 1000,
+                800_000 + i * 700,
+                gpu,
+                78 - i * 0.02,
+                i == 0 ? 1 : 0));
+        }
+
+        var keyA = new ProcessKey(1000, 133_000_000_000_000_000L);
+        var keyB = new ProcessKey(1004, 133_000_000_000_000_000L);
+        var keyC = new ProcessKey(1008, 133_000_000_000_000_000L);
+        history.Processes.Add(new HistoryProcessAggregate(keyA, "ZCode.exe", 24.6, 62.1, 420_000_000, 860_000_000, 2_400_000, 5_200_000, 4.2, 120, now - 300_000, now, 12.0, 34.0));
+        history.Processes.Add(new HistoryProcessAggregate(keyB, "Code.exe", 8.4, 24.3, 180_000_000, 240_000_000, 640_000, 1_300_000, 1.1, 96, now - 300_000, now, 7.0, 10.0));
+        history.Processes.Add(new HistoryProcessAggregate(keyC, "msedge.exe", 4.8, 18.7, 260_000_000, 512_000_000, 320_000, 900_000, 0.6, 88, now - 300_000, now, 5.0, 4.0));
+        history.Events.Add(new HistoryEvent(now - 60_000, HistoryEventKind.CpuHigh, HistoryEventSeverity.Warning, "CPU 持续偏高", "CPU 连续 5 秒高于 85%，峰值 92.0%", 92.0, keyA, "ZCode.exe", 1));
+        history.Events.Add(new HistoryEvent(now - 120_000, HistoryEventKind.MemoryPressure, HistoryEventSeverity.Critical, "内存压力持续偏高", "内存使用率持续 10 秒高于 90%，峰值 94.0%", 94.0, keyB, "Code.exe", 2));
+        history.Watched.Add(new HistoryWatchEntry(keyA, "ZCode.exe", now - 3_600_000));
+        history.Status = new HistoryStatus(
+            true,
+            imported ? @"C:\Users\Demo\imported.wtrace\history.sqlite" : @"C:\Users\Demo\AppData\Local\WinTask\history\history.sqlite",
+            imported ? 4_800_000 : 25_600_000,
+            history.Frames[0].TimestampUnixMs,
+            history.Frames[^1].TimestampUnixMs,
+            7,
+            2L * 1024 * 1024 * 1024,
+            history.Frames.Count,
+            480,
+            history.Events.Count,
+            12,
+            imported ? 0 : 2,
+            null,
+            PartialData: !imported,
+            MinuteAggregation: true);
+        return history;
+    }
+
+    private sealed class GoldenHistoryService : IHistoryService
+    {
+        public bool IsEnabled => true;
+
+        public IHistoryStore? Store => null;
+
+        public List<HistoryFramePoint> Frames { get; } = [];
+
+        public List<HistoryProcessAggregate> Processes { get; } = [];
+
+        public List<HistoryEvent> Events { get; } = [];
+
+        public List<HistoryWatchEntry> Watched { get; } = [];
+
+        public HistoryStatus Status { get; set; } = HistoryStatus.Empty(true);
+
+        public IReadOnlyList<HistoryWatchEntry> WatchedProcesses => Watched;
+
+        public ValueTask<HistoryStatus> GetStatusAsync(CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(Status);
+
+        public ValueTask<Result<IReadOnlyList<HistoryFramePoint>>> QueryFramesAsync(HistoryFrameQuery query, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(Result<IReadOnlyList<HistoryFramePoint>>.Success(Frames.ToArray()));
+
+        public ValueTask<Result<IReadOnlyList<HistoryProcessAggregate>>> QueryProcessesAsync(HistoryProcessQuery query, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(Result<IReadOnlyList<HistoryProcessAggregate>>.Success(Processes.Take(query.Limit).ToArray()));
+
+        public ValueTask<Result<IReadOnlyList<HistoryProcessSample>>> QueryProcessSamplesAsync(HistoryProcessSamplesQuery query, CancellationToken cancellationToken = default)
+        {
+            string name = Processes.FirstOrDefault(p => p.Key == query.Key)?.Name ?? "ZCode.exe";
+            return ValueTask.FromResult(Result<IReadOnlyList<HistoryProcessSample>>.Success(
+            [
+                new HistoryProcessSample(query.FromUnixMs, query.Key, name, 12.5, 420_000_000, 2_000_000, 4.0, 3.0, ProcessPowerLevel.Medium),
+                new HistoryProcessSample(query.ToUnixMs - 1000, query.Key, name, 24.8, 460_000_000, 2_600_000, 5.0, 4.0, ProcessPowerLevel.Medium),
+            ]));
+        }
+
+        public ValueTask<Result<IReadOnlyList<HistoryProcessLifecycle>>> QueryLifecycleAsync(HistoryLifecycleQuery query, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(Result<IReadOnlyList<HistoryProcessLifecycle>>.Success(Array.Empty<HistoryProcessLifecycle>()));
+
+        public ValueTask<Result<IReadOnlyList<HistoryEvent>>> QueryEventsAsync(HistoryEventQuery query, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(Result<IReadOnlyList<HistoryEvent>>.Success(Events.ToArray()));
+
+        public IReadOnlyList<HistoryFramePoint> QueryHotFrames(long fromUnixMs, long toUnixMs) => Frames;
+
+        public IReadOnlyList<HistoryProcessAggregate> QueryHotProcesses(long fromUnixMs, long toUnixMs, int limit) => Processes.Take(limit).ToArray();
+
+        public ValueTask<Result<bool>> WatchProcessAsync(ProcessKey key, string name, CancellationToken cancellationToken = default)
+        {
+            if (!Watched.Any(w => w.Key == key))
+            {
+                Watched.Add(new HistoryWatchEntry(key, name, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()));
+            }
+
+            return ValueTask.FromResult(Result<bool>.Success(true));
+        }
+
+        public ValueTask<bool> UnwatchProcessAsync(ProcessKey key, CancellationToken cancellationToken = default)
+        {
+            int removed = Watched.RemoveAll(w => w.Key == key);
+            return ValueTask.FromResult(removed > 0);
+        }
+
+        public ValueTask<Result<HistoryRetentionResult>> RunRetentionAsync(CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(Result<HistoryRetentionResult>.Success(new HistoryRetentionResult(1, 2, 0, 0, 0, 0, 1024, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds())));
+
+        public ValueTask<Result<HistoryDeleteResult>> DeleteAllAsync(CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(Result<HistoryDeleteResult>.Success(new HistoryDeleteResult(2, 2, 1, 1)));
+
+        public ValueTask<Result<int>> DeleteProcessAsync(ProcessKey key, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(Result<int>.Success(3));
+
+        public ValueTask<Result<HistoryExportResult>> ExportWtTraceAsync(HistoryExportRequest request, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(Result<HistoryExportResult>.Success(new HistoryExportResult(true, request.OutputPath, 1024, "abc", null)));
+
+        public ValueTask<Result<HistoryImportResult>> ImportWtTraceAsync(HistoryImportRequest request, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(Result<HistoryImportResult>.Success(new HistoryImportResult(true, @"C:\Users\Demo\imported.wtrace", 2, 3, 1, "1", null)));
+    }
+
+    private sealed class GoldenDiagnosisService : IDiagnosisService
+    {
+        public ValueTask<DiagnosisReport> AnalyzeAsync(ProcessKey? focusProcess = null, CancellationToken cancellationToken = default)
+        {
+            var key = new ProcessKey(1000, 133_000_000_000_000_000L);
+            long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            var diagnoses = new List<Diagnosis>
+            {
+                new(
+                    "cpu.saturation",
+                    "1.0",
+                    "CPU 高负载",
+                    "CPU 持续处于高负载（96.0%），最近历史中有 5 个采样高于 85%。",
+                    DiagnosisSeverity.Critical,
+                    0.92,
+                    DiagnosisStatus.Available,
+                    [
+                        new DiagnosisEvidence("总 CPU 利用率", "96.0%", DiagnosisEvidenceKind.Metric, Metric: HistoryMetricKind.Cpu),
+                        new DiagnosisEvidence("满载逻辑处理器", "6 个", DiagnosisEvidenceKind.Metric, Metric: HistoryMetricKind.Cpu),
+                        new DiagnosisEvidence("Top CPU 进程", "ZCode.exe · 75.0%", DiagnosisEvidenceKind.Process, key, "ZCode.exe"),
+                    ],
+                    [
+                        new SuggestedAction("查看 ZCode.exe", DiagnosisActionKind.OpenProcess, key, Description: "跳转到进程页并打开详情", RequiresConfirmation: false),
+                        new SuggestedAction("查看性能页", DiagnosisActionKind.OpenPerformance, Description: "核对每个逻辑处理器的负载", RequiresConfirmation: false),
+                        new SuggestedAction("回放该时刻", DiagnosisActionKind.OpenHistoryMoment, TimestampUnixMs: now, Description: "在历史页回放当前时刻", RequiresConfirmation: false),
+                    ],
+                    "ZCode.exe 占当前进程 CPU 合计的 75%，是主要贡献者。"),
+                new(
+                    "memory.pressure",
+                    "1.0",
+                    "内存压力",
+                    "物理内存压力偏高，可用内存或提交空间紧张；系统可能开始压缩内存或使用页面文件。",
+                    DiagnosisSeverity.Warning,
+                    0.8,
+                    DiagnosisStatus.Available,
+                    [
+                        new DiagnosisEvidence("物理内存使用率", "94.0%", DiagnosisEvidenceKind.Metric, Metric: HistoryMetricKind.Memory),
+                        new DiagnosisEvidence("可用物理内存", "1.0 GB", DiagnosisEvidenceKind.Metric, Metric: HistoryMetricKind.Memory),
+                        new DiagnosisEvidence("Top 私有工作集进程", "ZCode.exe · 860.0 MB", DiagnosisEvidenceKind.Process, key, "ZCode.exe"),
+                    ],
+                    [
+                        new SuggestedAction("查看 ZCode.exe", DiagnosisActionKind.OpenProcess, key, Description: "检查该进程的内存占用", RequiresConfirmation: false),
+                        new SuggestedAction("查看性能页", DiagnosisActionKind.OpenPerformance, Description: "确认可用内存与提交内存", RequiresConfirmation: false),
+                    ],
+                    "内存使用率按“物理总量 − 可用”计算，不把缓存当作已用；如需确认是否出现硬缺页或频繁换页，请结合内存详情判断。"),
+                new(
+                    "disk.slow",
+                    "1.0",
+                    "磁盘响应慢",
+                    "磁盘 磁盘 0 响应变慢：平均响应 58.0 ms，活动时间 96.0%，队列 4.2。活动时间高不等于已跑满接口带宽。",
+                    DiagnosisSeverity.Warning,
+                    0.78,
+                    DiagnosisStatus.Available,
+                    [
+                        new DiagnosisEvidence("平均响应", "58.0 ms", DiagnosisEvidenceKind.Metric, Metric: HistoryMetricKind.Disk),
+                        new DiagnosisEvidence("活动时间 / 队列", "96.0% / 4.2", DiagnosisEvidenceKind.Metric, Metric: HistoryMetricKind.Disk),
+                        new DiagnosisEvidence("吞吐", "12.0 MB/s", DiagnosisEvidenceKind.Metric, Metric: HistoryMetricKind.Disk),
+                    ],
+                    [
+                        new SuggestedAction("查看性能页", DiagnosisActionKind.OpenPerformance, Description: "核对磁盘延迟与吞吐", RequiresConfirmation: false),
+                    ],
+                    "延迟升高且队列积压通常意味着磁盘或存储路径繁忙；请结合吞吐判断，而不是只把 100% 活动时间当作满速。 当前 Top 为 System，可能主要是文件系统元数据 I/O 或分页，应单独核查。"),
+                new(
+                    "gpu.bottleneck",
+                    "1.0",
+                    "GPU 瓶颈",
+                    "GPU 持续繁忙（96.0%），最忙引擎为 3D（计算）。",
+                    DiagnosisSeverity.Critical,
+                    0.75,
+                    DiagnosisStatus.Available,
+                    [
+                        new DiagnosisEvidence("GPU 适配器", "GPU", DiagnosisEvidenceKind.Metric, Metric: HistoryMetricKind.Gpu),
+                        new DiagnosisEvidence("GPU 利用率 / 最忙引擎", "96.0% · 3D（计算）", DiagnosisEvidenceKind.Metric, Metric: HistoryMetricKind.Gpu),
+                        new DiagnosisEvidence("专用显存", "6.0 GB / 8.0 GB", DiagnosisEvidenceKind.Metric, Metric: HistoryMetricKind.Gpu),
+                    ],
+                    [
+                        new SuggestedAction("查看性能页", DiagnosisActionKind.OpenPerformance, Description: "核对 GPU 引擎表与显存", RequiresConfirmation: false),
+                    ],
+                    "GPU 利用率取最忙引擎并显示引擎名；NPU 不支持或系统未提供时显示 N/A，不伪造利用率。"),
+                new(
+                    "app.hang",
+                    "1.0",
+                    "应用挂起或等待链阻塞",
+                    "ZCode.exe 的等待链被阻塞：ZCode.exe → ZCode.exe",
+                    DiagnosisSeverity.Warning,
+                    0.82,
+                    DiagnosisStatus.Partial,
+                    [
+                        new DiagnosisEvidence("等待链 #1 线程", "ZCode.exe", DiagnosisEvidenceKind.WaitChain),
+                        new DiagnosisEvidence("等待链 #2 互斥体", "ZCode.exe · Mutex（死锁）", DiagnosisEvidenceKind.WaitChain),
+                    ],
+                    [
+                        new SuggestedAction("查看等待链", DiagnosisActionKind.ShowWaitChain, key, Description: "在进程详情中展开等待链", RequiresConfirmation: false),
+                    ],
+                    "等待链遍历只返回了部分结果（权限不足或超时），请以详情中的提示为准。"),
+                new(
+                    "leak.detector",
+                    "1.0",
+                    "疑似资源泄漏：句柄持续增长",
+                    "ZCode.exe 在样本窗口内持续增长，超过阈值；正常高峰也可能触发提示，可忽略或恢复。",
+                    DiagnosisSeverity.Warning,
+                    0.65,
+                    DiagnosisStatus.Available,
+                    [
+                        new DiagnosisEvidence("泄漏提示", "句柄数在 30 个采样内增长 1200，当前 3319", DiagnosisEvidenceKind.Process, key, "ZCode.exe"),
+                        new DiagnosisEvidence("增长 / 阈值", "1200 / 500", DiagnosisEvidenceKind.Metric),
+                    ],
+                    [
+                        new SuggestedAction("查看 ZCode.exe", DiagnosisActionKind.OpenProcess, key, RequiresConfirmation: false),
+                    ],
+                    "泄漏提示基于有界样本窗口的相对增长，不是结论；可在历史设置中关闭。"),
+                new(
+                    "network.bandwidth",
+                    "1.0",
+                    "网络带宽接近上限",
+                    "适配器 Ethernet 吞吐约为链路速率的 88%。",
+                    DiagnosisSeverity.Warning,
+                    0.7,
+                    DiagnosisStatus.Available,
+                    [
+                        new DiagnosisEvidence("网络适配器", "Ethernet · 链路 125.0 MB/s", DiagnosisEvidenceKind.Metric, Metric: HistoryMetricKind.Network),
+                        new DiagnosisEvidence("当前吞吐", "880.00 Mbps", DiagnosisEvidenceKind.Metric, Metric: HistoryMetricKind.Network),
+                        new DiagnosisEvidence("Top 网络进程", "ZCode.exe · 5.20 Mbps", DiagnosisEvidenceKind.Process, key, "ZCode.exe"),
+                    ],
+                    [
+                        new SuggestedAction("查看性能页", DiagnosisActionKind.OpenPerformance, RequiresConfirmation: false),
+                        new SuggestedAction("查看 ZCode.exe", DiagnosisActionKind.OpenProcess, key, RequiresConfirmation: false),
+                    ],
+                    "逐进程网络来自 ETW 按 PID 归属；无法归属的流量不会伪造为某个进程。"),
+            };
+            return ValueTask.FromResult(new DiagnosisReport(diagnoses, true, 4.2, now));
+        }
+    }
+
+    private sealed class GoldenRuleService : IRuleService
+    {
+        private readonly List<ProcessRule> _rules =
+        [
+            new("rule-1", "Developer priority", RuleMatchKind.Name, "ZCode.exe", RuleActionKind.Priority, ProcessPriorityLevel.BelowNormal, true, true, 1_700_000_000_000),
+            new("rule-2", "Tool efficiency", RuleMatchKind.Path, @"C:\Program Files\ZCode\*", RuleActionKind.EfficiencyMode, ProcessPriorityLevel.Normal, true, true, 1_700_000_000_000),
+        ];
+
+        public IReadOnlyList<ProcessRule> Rules => _rules;
+
+        public ValueTask<Result<IReadOnlyList<ProcessRule>>> LoadAsync(CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(Result<IReadOnlyList<ProcessRule>>.Success(_rules.ToArray()));
+
+        public ValueTask<Result<ProcessRule>> UpsertAsync(ProcessRule rule, CancellationToken cancellationToken = default)
+        {
+            int index = _rules.FindIndex(r => r.Id == rule.Id);
+            if (index >= 0)
+            {
+                _rules[index] = rule;
+            }
+            else
+            {
+                _rules.Add(rule);
+            }
+
+            return ValueTask.FromResult(Result<ProcessRule>.Success(rule));
+        }
+
+        public ValueTask<bool> DeleteAsync(string id, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(_rules.RemoveAll(r => r.Id == id) > 0);
+
+        public ValueTask<Result<bool>> SetEnabledAsync(string id, bool enabled, CancellationToken cancellationToken = default)
+        {
+            int index = _rules.FindIndex(r => r.Id == id);
+            if (index >= 0)
+            {
+                _rules[index] = _rules[index] with { Enabled = enabled };
+            }
+
+            return ValueTask.FromResult(Result<bool>.Success(index >= 0));
+        }
+
+        public ValueTask<Result<bool>> SaveAsync(CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(Result<bool>.Success(true));
+
+        public ValueTask<Result<string>> ExportAsync(CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(Result<string>.Success("[]"));
+
+        public ValueTask<Result<IReadOnlyList<ProcessRule>>> ImportAsync(string json, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(Result<IReadOnlyList<ProcessRule>>.Success(_rules.ToArray()));
+
+        public ValueTask<RuleRunSummary> ApplyToCurrentAsync(CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(new RuleRunSummary(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), 3, 2, 1, 0, null));
+
+        public ValueTask<RuleRunSummary> ApplyAtStartupAsync(CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(new RuleRunSummary(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), 2, 1, 1, 0, null));
+
+        public ValueTask<Result<int>> RollbackLastAsync(CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(Result<int>.Success(2));
+    }
+
+    private sealed class GoldenSignatureService : ISignatureService
+    {
+        public ValueTask<Result<SignatureInfo>> GetAsync(ProcessKey key, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(Result<SignatureInfo>.Success(new SignatureInfo(key, @"C:\Program Files\ZCode\ZCode.exe", true, true, "Contoso Ltd.", new string('a', 64), null, true, "Trusted signature")));
+    }
+
+    private sealed class GoldenWaitChainProbe : IWaitChainProbe
+    {
+        public ValueTask<Result<WaitChainResult>> QueryAsync(ProcessKey key, uint threadId = 0, CancellationToken cancellationToken = default)
+        {
+            var nodes = new List<WaitChainNode>
+            {
+                new(0, WaitChainNodeKind.Thread, key.Pid, 42, "ZCode.exe"),
+                new(1, WaitChainNodeKind.Process, key.Pid, 0, "ZCode.exe"),
+                new(2, WaitChainNodeKind.Mutex, key.Pid, 0, "ZCode.exe", "DemoMutex", IsDeadlock: true, IsBlocked: true, StatusText: "阻塞"),
+                new(3, WaitChainNodeKind.CriticalSection, key.Pid, 0, "ZCode.exe", null, IsDeadlock: false, IsBlocked: true, StatusText: "已拥有"),
+                new(4, WaitChainNodeKind.Event, key.Pid, 0, "ZCode.exe"),
+                new(5, WaitChainNodeKind.Semaphore, key.Pid, 0, "ZCode.exe"),
+                new(6, WaitChainNodeKind.Unknown, key.Pid, 0, "ZCode.exe"),
+            };
+            return ValueTask.FromResult(Result<WaitChainResult>.Success(new WaitChainResult(key, 42, nodes, false, true)));
+        }
+    }
+
+    private sealed class GoldenProcessDiagnosticsService : IProcessDiagnosticsService
+    {
+        public ValueTask<Result<ProcessDumpResult>> CreateDumpAsync(ProcessDumpRequest request, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(Result<ProcessDumpResult>.Success(new ProcessDumpResult(true, request.OutputPath, 4096, null, null)));
+
+        public ValueTask<Result<UacVirtualizationInfo>> QueryVirtualizationAsync(ProcessKey key, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(Result<UacVirtualizationInfo>.Success(new UacVirtualizationInfo(key, true, true)));
+
+        public ValueTask<CommandOutcome> SetVirtualizationAsync(ProcessKey key, bool enabled, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(CommandOutcome.Ok(enabled ? "已启用 UAC 文件虚拟化" : "已关闭 UAC 文件虚拟化"));
+    }
+
+    private sealed class GoldenStartupImpactService : IStartupImpactService
+    {
+        public ValueTask<Result<IReadOnlyList<StartupImpact>>> AnalyzeAsync(CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(Result<IReadOnlyList<StartupImpact>>.Success(new List<StartupImpact>
+            {
+                new("1", StartupImpactLevel.High, 24.0, 55.0, null, 620_000_000, 18, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), "登录后 0–120 秒：平均 CPU 24.0%，峰值 55.0%，内存峰值 620.0 MB，18 个样本"),
+                new("2", StartupImpactLevel.Unknown, Evidence: "暂无登录时间线数据，显示 N/A"),
+            }));
     }
 
     private sealed class ManualTimeProvider : TimeProvider

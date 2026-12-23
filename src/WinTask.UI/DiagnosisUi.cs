@@ -90,7 +90,7 @@ public static class DiagnosisUi
                 continue;
             }
 
-            var card = new Div { Class = "wt-diag-card " + severity, AriaLabel = diagnosis.Title };
+            var card = new Div { Class = "wt-diag-card " + severity, AriaLabel = Loc.T(diagnosis.Title) };
             var cardHead = new Div { Class = "wt-diag-card-head" };
             cardHead.Children.Add(new Span(severity == "critical" ? "严重" : severity == "warning" ? "警告" : "提示")
             {
@@ -248,7 +248,7 @@ public static class DiagnosisUi
 
     private static Node BuildBanner(AppModel model, Diagnosis diagnosis, string severity)
     {
-        var card = new Div { Class = "wt-diag-card wt-diag-banner " + severity, AriaLabel = diagnosis.Title };
+        var card = new Div { Class = "wt-diag-card wt-diag-banner " + severity, AriaLabel = Loc.T(diagnosis.Title) };
         var head = new Div { Class = "wt-diag-card-head wt-diag-banner-head" };
         head.Children.Add(new Span(severity == "critical" ? "严重" : severity == "warning" ? "警告" : "提示")
         {
@@ -309,10 +309,10 @@ public static class DiagnosisUi
                 Class = "wt-diag-compact " + severity,
                 Role = Role.Button,
                 TabIndex = 0,
-                AriaLabel = diagnosis.Title + "，" + diagnosis.Summary,
+                AriaLabel = Loc.T(diagnosis.Title) + (Loc.IsEnglish ? ", " : "，") + Loc.T(diagnosis.Summary),
                 Children = [new Text(diagnosis.Title) { Class = "wt-diag-compact-title" }],
             };
-            block.Attributes["title"] = diagnosis.Title + " · " + diagnosis.Summary;
+            block.Attributes["title"] = Loc.T(diagnosis.Title) + " · " + Loc.T(diagnosis.Summary);
             block.OnClick = e =>
             {
                 e.StopPropagation();
@@ -372,7 +372,7 @@ public static class DiagnosisUi
             Class = "wt-warn-history-row" + (jumpable ? " clickable" : string.Empty),
             Role = jumpable ? Role.Button : Role.None,
             TabIndex = jumpable ? 0 : -1,
-            AriaLabel = (jumpable ? "查看警告：" : "警告：") + entry.Title + " " + AppModel.FormatHistoryTime(entry.TimestampUnixMs),
+            AriaLabel = Loc.T(jumpable ? "查看警告：" : "警告：") + Loc.T(entry.Title) + " " + AppModel.FormatHistoryTime(entry.TimestampUnixMs),
             Children =
             [
                 new Div
@@ -391,9 +391,9 @@ public static class DiagnosisUi
         };
         if (includeTitleAttribute)
         {
-            row.Attributes["title"] = (entry.Source == "toast" ? "提示" : "诊断")
+            row.Attributes["title"] = Loc.T(entry.Source == "toast" ? "提示" : "诊断")
                 + " · " + AppModel.FormatHistoryTime(entry.TimestampUnixMs)
-                + "\n" + entry.Title + "\n" + entry.Summary;
+                + "\n" + Loc.T(entry.Title) + "\n" + Loc.T(entry.Summary);
         }
         if (jumpable)
         {
