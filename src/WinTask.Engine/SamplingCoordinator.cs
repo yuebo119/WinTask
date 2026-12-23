@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
@@ -53,6 +54,7 @@ public sealed class SamplingCoordinator : IDisposable
     private readonly ProcessMetadataService? _metadata;
     private readonly SnapshotPool _pool;
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly ConcurrentDictionary<string, byte> _synchronousSources = new(StringComparer.Ordinal);
 
     private int _foregroundIntervalMs;
     private int _backgroundIntervalMs;
@@ -277,7 +279,7 @@ public sealed class SamplingCoordinator : IDisposable
         _gate.Dispose();
     }
 
-    private async Task<SourceRead<T>> ReadAsync<T>(
+    private Task<SourceRead<T>> ReadAsync<T>(
         string sourceName,
         Func<CancellationToken, ValueTask<Result<T>>> read,
         long nowUnixMs,
@@ -285,15 +287,59 @@ public sealed class SamplingCoordinator : IDisposable
     {
         if (!_health.ShouldAttempt(sourceName, nowUnixMs))
         {
-            return new SourceRead<T>(default, false);
+            return Task.FromResult(new SourceRead<T>(default, false));
         }
 
-        using var timeoutCts = new CancellationTokenSource(TimeSpan.FromMilliseconds(_options.SourceBudgetMs), _timeProvider);
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutCts.Token);
+        // Sources are independent and several of the Windows adapters do synchronous
+        // kernel/PDH work inside ReadAsync. Fan them out so one slow source does not add
+        // serially to the first-sample latency (process snapshot ~25 ms, network ~17 ms, disk ~14 ms).
+        return Task.Run(() => ReadCoreAsync(sourceName, read, nowUnixMs, cancellationToken));
+    }
+
+    private async Task<SourceRead<T>> ReadCoreAsync<T>(
+        string sourceName,
+        Func<CancellationToken, ValueTask<Result<T>>> read,
+        long nowUnixMs,
+        CancellationToken cancellationToken)
+    {
         long sourceStart = _timeProvider.GetTimestamp();
+        CancellationTokenSource? budgetCts = null;
+        CancellationTokenSource? linkedCts = null;
         try
         {
-            Result<T> result = await read(linked.Token).ConfigureAwait(false);
+            CancellationToken readToken = cancellationToken;
+            if (!_synchronousSources.ContainsKey(sourceName))
+            {
+                // Most Windows adapters complete synchronously. Allocate the budget link only until
+                // a source proves synchronous; async sources keep a cancellable budget token.
+                budgetCts = new CancellationTokenSource();
+                linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, budgetCts.Token);
+                readToken = linkedCts.Token;
+            }
+
+            ValueTask<Result<T>> pending = read(readToken);
+            Result<T> result;
+            if (pending.IsCompletedSuccessfully)
+            {
+                _synchronousSources.TryAdd(sourceName, 0);
+                result = pending.Result;
+            }
+            else
+            {
+                _synchronousSources.TryRemove(sourceName, out _);
+                try
+                {
+                    result = await pending.AsTask()
+                        .WaitAsync(TimeSpan.FromMilliseconds(_options.SourceBudgetMs), _timeProvider, cancellationToken)
+                        .ConfigureAwait(false);
+                }
+                catch (TimeoutException)
+                {
+                    budgetCts?.Cancel();
+                    throw;
+                }
+            }
+
             _meters.SourceMs.Add(ElapsedMs(sourceStart));
             if (result.IsSuccess)
             {
@@ -304,7 +350,7 @@ public sealed class SamplingCoordinator : IDisposable
             _health.RecordFailure(sourceName, nowUnixMs, result.Error?.Message);
             return new SourceRead<T>(default, false);
         }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        catch (Exception ex) when ((ex is TimeoutException or OperationCanceledException) && !cancellationToken.IsCancellationRequested)
         {
             _meters.SourceMs.Add(ElapsedMs(sourceStart));
             _health.RecordFailure(sourceName, nowUnixMs, "timeout");
@@ -315,6 +361,11 @@ public sealed class SamplingCoordinator : IDisposable
             _meters.SourceMs.Add(ElapsedMs(sourceStart));
             _health.RecordFailure(sourceName, nowUnixMs, ex.GetType().Name);
             return new SourceRead<T>(default, false);
+        }
+        finally
+        {
+            linkedCts?.Dispose();
+            budgetCts?.Dispose();
         }
     }
 

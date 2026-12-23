@@ -8,6 +8,13 @@
 
 ## [Unreleased]
 
+### Changed（依赖升级与全局性能优化，2026-12-23）
+
+- **依赖升级**：AwAUI 0.3.8 → **0.3.11**（ADR-0027，全子包与锁文件同步）、TUnit 1.95.9 → **1.95.10**、原生 SQLite 3.53.4 → **3.55.0**（`WinTask.Storage` 显式引用）；`Microsoft.Data.Sqlite` 11.0.1 与 `SQLitePCLRaw` 3.0.5 保持最新；漏洞审计无已知漏洞。测试期传递包 ApplicationInsights/DiaSymReader 受 TUnit/Microsoft.Testing.Platform 2.5.3 约束未跨主版本覆盖，已在 ADR-0027 记录。
+- **采样与启动延迟**：GPU/磁盘 PDH 首次注册异步化（首拍不阻塞，N/A 不伪造 0，后台就绪后自动恢复）；独立源并行读取与同步快路径；进程快照查询/解析统一固定在同一个 `fixed` 作用域修复潜在 GC 指针悬空；快照事件驱动 UI 刷新替代最多 200 ms 轮询。首采样从约 595 ms/62–71 ms 降至约 39 ms，稳态约 4.4 ms，快照 P95 从约 550 ms 降至约 17 ms；UI tick P95 约 0.05–0.07 ms。
+- **UI/绘制/分配优化**：视图行与可见列缓存、顺序映射惰性化与值类型键；隐藏列幽灵/提示节点精简；热列最大值与单元格文本缓存；元数据快照缓存；跟踪器/网络/性能历史集合复用；`MetricFormatter` 改用 `string.Create` 单次格式化；源健康快照固定规范顺序消除并行采样顺序抖动；新增 GPU 未就绪不伪造 0 的 Engine 回归测试。
+- **验证**：Release 构建 0 警告、200/200 测试通过（Domain 15、Engine 78、Windows 集成 40、UI Headless 67）、格式检查通过、`--check-english` 通过、42/42 黄金截图逐像素一致、NativeAOT 24,548,864 字节、AotSmoke 与 CLI 进程/性能冒烟通过；软件渲染热启动平均约 108.0 ms（P95 113.0 ms）、D3D11 约 103.3 ms（P95 103.6 ms），空闲工作集约 106–107 MB（软件）/129–130 MB（D3D11）。空闲工作集绝对值未降低（+1–2 MB 波动），仍主要受 AwAUI/字体栈与运行时私有提交约束。
+
 ### Added（0.3.0 开发中，尚未正式发布）
 
 - **历史黑匣子**：`Microsoft.Data.Sqlite` 11.0.1（ADR-0025）单库 WAL（`frames`/`process_samples`/`process_samples_minute`/`process_lifecycle`/`events`/`meta`），单写线程 + 有界队列 + 预编译批量事务；10 分钟 1 秒热层内存环（600 帧 × Top 40）与 5 秒温层（Top 20/40/全部，可加观察名单）；默认保留 7 天、可配 14/30 天与 2 GB 上限，超过 7 天按分钟聚合（CPU/GPU 均值与极值、内存/磁盘/网络/电池、每分钟 Top 20 进程）；生命周期采用 ETW Kernel-Process（管理员可用时）与快照差分合并，命令行脱敏；阈值事件（CPU 高/内存压力/磁盘慢/GPU 高/采样空档）带持续时间和冷却去抖。

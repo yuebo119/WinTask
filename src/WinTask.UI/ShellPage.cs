@@ -19,6 +19,8 @@ public sealed class ShellPage : Component
 {
     private const double TitleBarHeight = 44;
     private readonly State<int> _revision = new(0);
+    private Action? _refreshFromSampler;
+    private Action<ProcessSnapshot>? _samplerHandler;
     private readonly Ref<Element> _searchRef = new();
     private readonly Ref<Element> _paletteRef = new();
     private readonly State<bool> _maximized = new(false);
@@ -120,6 +122,19 @@ public sealed class ShellPage : Component
             _model.RefreshFromSnapshot(force: true);
             if (AutoRefresh)
             {
+                var dispatcher = Reactive.CurrentThreadDispatcher;
+                _refreshFromSampler = RefreshFromSampler;
+                _samplerHandler = _ =>
+                {
+                    if (dispatcher is null || dispatcher.CheckAccess())
+                    {
+                        RefreshFromSampler();
+                        return;
+                    }
+
+                    dispatcher.Post(_refreshFromSampler);
+                };
+                Runtime.Sampler.SnapshotPublished += _samplerHandler;
                 _timer = new Timer(_ =>
                 {
                     _model?.RefreshFromSnapshot();
@@ -157,6 +172,12 @@ public sealed class ShellPage : Component
             _stateWindow = null;
         }
 
+        if (_samplerHandler is not null && Runtime is not null)
+        {
+            Runtime.Sampler.SnapshotPublished -= _samplerHandler;
+            _samplerHandler = null;
+        }
+
         _timer?.Dispose();
         _timer = null;
         base.OnUnmount();
@@ -183,6 +204,8 @@ public sealed class ShellPage : Component
     }
 
     private void OnHostWindowStateChanged(Window window) => _maximized.Value = window.IsMaximized;
+
+    private void RefreshFromSampler() => _model?.RefreshFromSnapshot();
 
     /// <summary>Refreshes the UI from the latest published snapshot (used by tests and timer).</summary>
     public void RefreshNow() => _model?.RefreshFromSnapshot();

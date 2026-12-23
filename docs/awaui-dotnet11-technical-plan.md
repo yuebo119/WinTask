@@ -4,8 +4,8 @@
 
 | 项目 | 内容 |
 |---|---|
-| 文档版本 | v2.1（2026-12-23，升级并锁定 AwAUI 0.3.8，同步全局 UI 收口） |
-| 技术栈 | C# 15 / .NET 11 / AwAUI 0.3.8 / NativeAOT / Windows 10 22H2+ & Windows 11 23H2+ / x64 首发、ARM64 后续 |
+| 文档版本 | v2.2（2026-12-23，升级并锁定 AwAUI 0.3.11，同步依赖更新与性能优化） |
+| 技术栈 | C# 15 / .NET 11 / AwAUI 0.3.11 / NativeAOT / Windows 10 22H2+ & Windows 11 23H2+ / x64 首发、ARM64 后续 |
 | 关联文档 | `docs/wintask-ultimate-analysis.md`、`docs/wintask-ui-ux-spec.md`、`docs/wintask-context-menu-spec.md`、`docs/wintask-layout-and-drag-spec.md`、`docs/wintask-implementation-readiness-audit.md` |
 | 结论摘要 | **AwAUI 可用且适合做 WinTask；UI 只使用 Shadcn 一套组件栈。** 用 AwAUI 的 Shadcn 组件 + 自研虚拟化 `ProcessTable` + AwAUI Charts/DrawingSurface，以原生级的数据正确性标准用 C# 实现，NativeAOT 发布。 |
 
@@ -16,7 +16,7 @@
 ### 0.1 五个判断
 
 1. **AwAUI 适合作为 WinTask 的 UI 层**：纯 C# 自绘、D3D11 + 软件回退、CSS/Tailwind v4、NativeAOT、Shadcn 组件、Charts、UIA/IME/Mica/托盘/全局热键。`.awaui` 在构建期编译成 C#，不依赖嵌入网页引擎或运行期标记/反射加载，对裁剪和 AOT 友好。
-2. **AwAUI 仍是 0.x，按可替换 UI 层治理**：当前锁定 **0.3.8**（ADR-0026，此前 0.3.6 见 ADR-0022），**不能把领域逻辑、数据采集、历史格式绑死在 AwAUI 上**；升级必须重跑构建、测试、AOT、性能与视觉验证。
+2. **AwAUI 仍是 0.x，按可替换 UI 层治理**：当前锁定 **0.3.11**（ADR-0027，此前 0.3.8 见 ADR-0026、0.3.6 见 ADR-0022），**不能把领域逻辑、数据采集、历史格式绑死在 AwAUI 上**；升级必须重跑构建、测试、AOT、性能与视觉验证。
 3. **UI 风格采用 Shadcn 单一组件栈**：任务管理器是长时间盯盘的数据密集型专业工具，需要中性、克制、高对比、可预测的界面；Shadcn New York v4 的语义 token + Tailwind v4 + 组件更合适。**不混用其他组件栈或主题体系**，视觉细节通过自有 token 收敛。
 4. **AwAUI DataGrid / Shadcn DataTable 不直接当核心进程表**：DataGrid 是扁平表、单列排序、无分组/筛选/列重排、统一行高，字符串绑定依赖运行期反射；Shadcn DataTable 是轻量声明式表格。**必须自研一个一等公民 `ProcessTable` 组件**（最终采用 DOM 表头 + 原生滚动 + `DrawingSurface` 自绘表体 + 语义镜像，见 ADR-0010），一次做对，不修改 DataGrid。
 5. **性能目标要用 NativeAOT + 自研表格 + 零重建渲染来兑现**：Phase 0 先验证冷启动 ≤ 500 ms（目标 300 ms）、空闲工作集 ≤ 100 MB（目标 60 MB）、1000 行 60 fps、快照 ≤ 10 ms/600 进程；不达标就砍功能或调整渲染策略，不靠后期打补丁。
@@ -26,7 +26,7 @@
 | 层 | 选型 | 说明 |
 |---|---|---|
 | 语言/运行时 | **C# 15 / .NET 11**（`net11.0`，`runtime-async=on`） | SDK 11.0.101 由 `global.json` 固定 |
-| UI 框架 | **AwAUI 0.3.8**（ADR-0026） | `Directory.Packages.props` + `packages.lock.json` 锁定；升级须重跑验证 |
+| UI 框架 | **AwAUI 0.3.11**（ADR-0027） | `Directory.Packages.props` + `packages.lock.json` 锁定；升级须重跑验证 |
 | UI 风格/组件 | **AwAUI.Shadcn + AwAUI.Tailwind + AwAUI.Icons.Lucide** | New York v4 语义 token、Tailwind v4、Lucide 图标 |
 | 自绘/图表 | **AwAUI.DrawingSurface + AwAUI.Charts（StreamingLineChart）** | 进程表热区/迷你曲线用 DrawingSurface；大图用 Charts 或自绘 |
 | 进程表 | **自研 `ProcessTable`（DOM 表头 + 原生滚动 + `DrawingSurface` 自绘可见行，ADR-0010）** | 不用 DataGrid / Shadcn DataTable 做核心表 |
@@ -51,7 +51,7 @@
 |---|---|
 | 项目 | `AwAUI/AwAUI` |
 | 许可 | MIT |
-| 当前版本 | 0.3.8（项目按 ADR-0026 锁定） |
+| 当前版本 | 0.3.11（项目按 ADR-0027 锁定） |
 | 目标框架 | `net10.0;net11.0`，`IsAotCompatible=true`，`IsTrimmable=true`；C# 15 / runtime-async（net11） |
 | 代码结构 | 核心分层：Foundation / Graphics / UI / Render / Platform / Hosting / CSS / Layout / Text / Charts / Controls / Shadcn / Win32 / RHI |
 | 渲染 | 纯 C# 自绘；Windows 首选 D3D11，失败回退软件光栅；DXGI SwapChain；文字 CPU 栅格 + 图集 |
@@ -75,7 +75,7 @@
 
 | 风险 | 证据 | 影响 | 应对 |
 |---|---|---|---|
-| **0.x API 变动** | 0.3 迁移已废弃若干旧入口 | 升级可能改代码；发布稳定性 | 当前按 ADR-0026 锁定 0.3.8（此前 ADR-0022 锁定 0.3.6、ADR-0012 锁定 0.3.3）；升级须重跑构建/测试/AOT/性能/黄金截图/英文扫描复验；`Directory.Packages.props` + `packages.lock.json` 锁死 |
+| **0.x API 变动** | 0.3 迁移已废弃若干旧入口 | 升级可能改代码；发布稳定性 | 当前按 ADR-0027 锁定 0.3.11（此前 ADR-0026 锁定 0.3.8、ADR-0022 锁定 0.3.6、ADR-0012 锁定 0.3.3）；升级须重跑构建/测试/AOT/性能/黄金截图/英文扫描复验；`Directory.Packages.props` + `packages.lock.json` 锁死 |
 | **Windows 生产验证仍不完整** | 平台文档要求真实硬件验证缩放/IME/无障碍/多显示器 | 任务管理器必须覆盖 Win10/11、x64/ARM64、高 DPI、RDP、多屏 | 真机/VM 矩阵；软件回退；每个版本跑 UIA/IME/DPI 回归 |
 | **DataGrid 不适合核心进程表** | 扁平、单列排序、无分组/筛选/列重排、统一行高、字符串绑定反射 | 性能/AOT/交互受限 | 自研 `ProcessTable`；只借鉴其 `Virtualizer`/`SelectionModel` 思路 |
 | **自绘 UI 无障碍需验证** | Win32 UIA 桥存在，但需真实屏幕阅读器/高对比验证 | 政企/无障碍采购门槛 | 进程表用语义行/单元格 + UIA 属性；自动化测试 + 屏幕阅读器手测 |
@@ -276,7 +276,7 @@ public sealed class WinTaskApp : Application
 }
 ```
 
-> 说明：当前按 ADR-0026 锁定 **AwAUI 0.3.8**；组合根使用 `AwAppBuilder.Create()` + `UseRenderer`（`--software`）/`UseRenderCacheOptions`/`UseTextEngine`（整形缓存 1024）+ `ConfigureHost` + `Run<WinTaskApp>(args)`，`Application.CreateMainView()/ConfigureMainWindow()` 提供主视图；生产不调用 `UseShadcnTheme()`（本地 `ShellStyles` + 根节点语义属性，ADR-0011），`WindowBackdrop.None`。版本差异封装在组合根，不散落到页面；升级须重跑验证并更新验证记录。
+> 说明：当前按 ADR-0027 锁定 **AwAUI 0.3.11**；组合根使用 `AwAppBuilder.Create()` + `UseRenderer`（`--software`）/`UseRenderCacheOptions`/`UseTextEngine`（整形缓存 1024）+ `ConfigureHost` + `Run<WinTaskApp>(args)`，`Application.CreateMainView()/ConfigureMainWindow()` 提供主视图；生产不调用 `UseShadcnTheme()`（本地 `ShellStyles` + 根节点语义属性，ADR-0011），`WindowBackdrop.None`。版本差异封装在组合根，不散落到页面；升级须重跑验证并更新验证记录。
 
 ---
 

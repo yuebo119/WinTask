@@ -111,6 +111,30 @@ public sealed class EngineCoreTests
     }
 
     [Test]
+    public async Task Metrics_tracker_keeps_gpu_na_until_source_is_ready_then_reports_ready_zero()
+    {
+        var tracker = new ProcessMetricsTracker();
+        var batch = new RawProcessBatch([Raw(10, "idle.exe")], CpuMetrics(logical: 4), MemorySystemMetrics.Unavailable, 1, 1);
+        var warmingUp = new GpuBatch(
+            [new GpuAdapterMetrics { Index = 0, Name = "GPU 0" }],
+            new Dictionary<uint, ProcessGpuSample>(),
+            NpuMetrics.Unavailable,
+            IsReady: false);
+        ProcessRow[] first = tracker.BuildRows(batch, warmingUp, null, null, 1);
+        await Assert.That(first[0].GpuPercent).IsNull();
+        await Assert.That(first[0].GpuDedicatedMemoryBytes).IsNull();
+
+        var ready = new GpuBatch(
+            [new GpuAdapterMetrics { Index = 0, Name = "GPU 0" }],
+            new Dictionary<uint, ProcessGpuSample>(),
+            NpuMetrics.Unavailable,
+            IsReady: true);
+        ProcessRow[] second = tracker.BuildRows(batch, ready, null, null, 1);
+        await Assert.That(second[0].GpuPercent).IsEqualTo(0d);
+        await Assert.That(second[0].GpuDedicatedMemoryBytes).IsEqualTo(0L);
+    }
+
+    [Test]
     public async Task Metrics_tracker_merges_metadata_and_prunes_exited_processes()
     {
         var tracker = new ProcessMetricsTracker();

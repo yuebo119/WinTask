@@ -3,9 +3,9 @@
 | 项目 | 内容 |
 |---|---|
 | 日期 | 2026-12-23 |
-| 环境 | Windows 10 22H2 x64（19045）；.NET SDK 11.0.101；运行时 11.0.1；AwAUI 0.3.8（ADR-0026）；TUnit 1.95.9；Microsoft.Data.Sqlite 11.0.1（ADR-0025）；标准权限会话 |
-| 范围 | 0.3.0 全部功能项：历史黑匣子、历史页、Why Slow 诊断、WCT、签名/哈希、基础规则、泄漏提示、启动影响、转储/UAC 虚拟化、只读 CLI/导出、MCP；性能页侧栏拖拽（纯合成纵向跟手与刷新韧性）；进程表/管理页列宽与表头换位拖拽（纯合成跟手、跨快照刷新、落位动画与样式清理）、无横向滚动、Toast 长条提示与路径动作、诊断横幅/开关/历史警告中心、开关默认圆角、详情 Sheet 异步刷新；去卡片阴影与背景层次融合；服务图标 shell 回退/非字母兜底；进程行更多按钮重绘；历史页卡片网格对齐；AwAUI 0.3.8 升级适配 |
-| 结论 | **0.3.0 功能已全部落地并通过本地自动化验证**（199 项测试、格式/英文检查、漏洞审计、NativeAOT 发布、CLI 中英文手动验证、历史/既有性能探针、15.4 s soak 冒烟；AwAUI 0.3.8 构建与测试无破坏性适配）。0.3.0 正式发布与 EV 签名未执行（需用户确认）；7 天真实时长 soak、VM 内管理/标准/受保护/跨用户 WCT 实机矩阵未执行，列为未验证项。 |
+| 环境 | Windows 10 22H2 x64（19045）；.NET SDK 11.0.101；运行时 11.0.1；AwAUI 0.3.11（ADR-0027）；TUnit 1.95.10；Microsoft.Data.Sqlite 11.0.1 + SQLite 3.55.0（ADR-0025/ADR-0027）；标准权限会话 |
+| 范围 | 0.3.0 全部功能项：历史黑匣子、历史页、Why Slow 诊断、WCT、签名/哈希、基础规则、泄漏提示、启动影响、转储/UAC 虚拟化、只读 CLI/导出、MCP；性能页侧栏拖拽（纯合成纵向跟手与刷新韧性）；进程表/管理页列宽与表头换位拖拽（纯合成跟手、跨快照刷新、落位动画与样式清理）、无横向滚动、Toast 长条提示与路径动作、诊断横幅/开关/历史警告中心、开关默认圆角、详情 Sheet 异步刷新；去卡片阴影与背景层次融合；服务图标 shell 回退/非字母兜底；进程行更多按钮重绘；历史页卡片网格对齐；AwAUI 0.3.11 升级与全局性能优化适配 |
+| 结论 | **0.3.0 功能已全部落地并通过本地自动化验证**（200 项测试、格式/英文检查、漏洞审计、NativeAOT 发布、CLI 中英文手动验证、历史/既有性能探针、15.4 s soak 冒烟；AwAUI 0.3.11 构建与测试无破坏性适配）。0.3.0 正式发布与 EV 签名未执行（需用户确认）；7 天真实时长 soak、VM 内管理/标准/受保护/跨用户 WCT 实机矩阵未执行，列为未验证项。 |
 
 ---
 
@@ -15,12 +15,12 @@
 |---|---|---|
 | `dotnet build WinTask.slnx -c Release` | 成功；0 警告 / 0 错误 | 通过 |
 | `dotnet format WinTask.slnx --verify-no-changes` | 通过（无输出） | 通过 |
-| `dotnet test --solution WinTask.slnx -c Release --no-build` | **199/199 通过**（Domain 15、Engine 77、Windows 集成 40、UI Headless 67）；0 失败、0 跳过 | 通过 |
+| `dotnet test --solution WinTask.slnx -c Release --no-build` | **200/200 通过**（Domain 15、Engine 78、Windows 集成 40、UI Headless 67）；0 失败、0 跳过 | 通过 |
 | `dotnet list WinTask.slnx package --vulnerable --include-transitive --no-restore` | 全部项目未发现已知漏洞 | 通过 |
 | `dotnet run --project tests/WinTask.GoldenShots -c Release -- --check-english` | `English UI scan passed`（扫描范围扩展到历史页/导入只读副本/回放/诊断横幅与历史警告/确认对话框/规则/详情诊断/右键菜单/设置全部分类/经典菜单；词条 2,065 条） | 通过 |
-| `dotnet publish src/WinTask.Desktop -c Release -r win-x64 -p:PublishAot=true -p:Version=0.3.0-dev -o artifacts/publish/win-x64` | 成功；`WinTask.exe` **24,325,120 字节** | 通过 |
+| `dotnet publish src/WinTask.Desktop -c Release -r win-x64 -p:PublishAot=true -p:Version=0.3.0-dev -o artifacts/publish/win-x64` | 成功；`WinTask.exe` **24,548,864 字节** | 通过 |
 | `WinTask.exe --version` | `WinTask 0.3.0-dev` | 通过 |
-| `dotnet run --project tests/WinTask.GoldenShots -c Release --no-build -- --check` | 42/42 黄金截图逐像素一致（AwAUI 0.3.8 + 本轮视觉基线已更新） | 通过 |
+| `dotnet run --project tests/WinTask.GoldenShots -c Release --no-build -- --check` | 42/42 黄金截图逐像素一致（AwAUI 0.3.11 + 本轮视觉基线已更新） | 通过 |
 | AOT `WinTask.exe --cli processes --json --limit 1` / `performance --json` / `help --lang en` | 输出 `schemaVersion=1` JSON 与真实数据；中英文帮助与错误消息正常 | 通过 |
 
 ## 2. 0.3.0 功能验证对照
@@ -156,6 +156,19 @@
 - **CLI 与 MCP**：`--cli` 新增 `--lang zh|en|system`（默认跟随系统），帮助、查询表格、错误、诊断/历史文本与 JSON 可读字段按语言输出；MCP 工具描述改为专业英文。
 - **门禁**：Release 构建 0 警告 0 错误；`dotnet format --verify-no-changes` 通过；199/199 测试通过（Headless 67，新增 `English_mode_localizes_clipboard_exports_and_context_labels` 与 CLI `--lang` 解析断言）；扩展 `GoldenShots --check-english` 通过；42/42 黄金截图重建并逐像素一致；NativeAOT 发布与冒烟、CLI 中英文命令验证通过。
 
+### 3.14 依赖升级与全局性能优化（2026-12-23）
+
+- **依赖升级**：AwAUI 0.3.8 → **0.3.11**（全部子包与锁文件同步）、TUnit 1.95.9 → **1.95.10**、`WinTask.Storage` 显式引用原生 `SQLite` **3.55.0**（传递自 `Microsoft.Data.Sqlite` 11.0.1 的 3.53.4 → 3.55.0）；`SQLitePCLRaw` 3.0.5、`Microsoft.Data.Sqlite` 11.0.1 为当前最新；`dotnet list package --vulnerable --include-transitive` 全项目无已知漏洞；测试期传递包约束见 ADR-0027 §未验证项。
+- **采样首拍与稳态**：`PdhGpuSource`/`DiskMetricsSource` 首次 PDH 会话注册改为后台初始化，首拍返回拓扑/适配器并保持 N/A（GPU `IsReady=false` 时进程 GPU 指标不伪造 0），后台就绪后自动恢复；`SamplingCoordinator` 独立源并行读取与同步快路径。临时源探针：进程首拍 25.1 ms/稳态约 4 ms、网络首拍 17 ms/稳态约 4–5 ms、磁盘首拍 14.2 ms/稳态 0.1 ms、GPU 首拍 7.4 ms/稳态 0 ms；完整采样首拍 62–71 ms → **约 39 ms**（改造前含磁盘 PDH 阻塞为约 595 ms），稳态 8–10 ms → **约 4.4 ms**；AOT 探针 `snapshotP95Ms` 从约 550 ms 降至 **16.7–18.2 ms**。
+- **内存安全修复**：`NativeProcessSnapshotSource` 查询与解析合并到同一 `fixed` 作用域，避免并行采样引起 GC 移动缓冲区后内核写入的 `UNICODE_STRING` 指针悬空；修复前 AOT 启动探针 5 次中 3 次间歇性 Access Violation，修复后连续多轮启动/探针无崩溃。
+- **UI 与刷新**：`ShellPage` 订阅采样发布事件并投递到 UI 调度器（去除最多 200 ms 轮询延迟）；`AppModel` 缓存视图行/可见列、顺序映射惰性化与值类型键；`ProcessTable` 仅构建可见列幽灵/提示节点；`ProcessTablePainter` 热列最大值与单元格文本缓存；`ProcessMetadataService.Snapshot()` 复用版本化字典；`SourceHealthTracker.SnapshotAll()` 按规范源顺序排序以消除并行读取导致的健康顺序抖动；`PerformanceHistory`/`NetworkMetricsSource`/`ProcessMetricsTracker` 复用集合；`MetricFormatter` 改用 `string.Create`。新增 Engine 测试 `Metrics_tracker_keeps_gpu_na_until_source_is_ready_then_reports_ready_zero`。
+- **AOT 启动探针（最终产物，`tests/WinTask.StartupProbe`，3 s）**：
+  - `--software` 5 次：热启动平均 **108.0 ms** / P95 **113.0 ms**（新产物首次启动受系统扫描影响约 1.67 s，随后预热轮次 102.7–113.0 ms；最终产物复测 106.5–140.5 ms，受系统负载波动但均 ≤150 ms 门禁）；`mainToReady` 约 47.7–69.0 ms；UI tick P95 **0.05–0.07 ms**；工作集 106.3–107.3 MB、私有约 69–71 MB（详细探针 106.9 MB / 70.8 MB；`gcLive` 10.3 MB）。
+  - 默认 D3D11 3 次：热启动平均 **103.3 ms** / P95 **103.6 ms**；工作集 129.4–130.4 MB；UI tick P95 0.05–0.06 ms（单轮出现 3.62 ms 抖动）。
+  - 对比 0.3.11 优化前基线：快照 P95 约 550 ms → 约 17 ms；首采样约 595 ms → 约 39 ms；稳态采样约 9 ms → 约 4.4 ms；热启动 P95 在 103.6–140.5 ms 区间波动（基线 102.9–112.0 ms，均在 ≤150 ms 门禁内）；工作集与基线 105.3–105.6 MB / 128.3–128.6 MB 持平略增 1–2 MB（未降低，见未验证项 8）。
+- **性能探针（`tests/WinTask.Performance`，1000 行/30 次）**：排序平均 0.891 ms / P95 1.316 ms / 最大 5.989 ms；表格挂载 398.8 ms；跳转帧 P95 **13.067 ms** / 最大 17.77 ms（基线 P95 14.041 ms）；平滑帧 P95 2.372 ms / 最大 2.525 ms；`JumpPhases` Style 1.497 ms / Layout 0.368 ms / Paint 2.612 ms / Commands 39；跳转帧与绘制阶段较基线（14.041 ms / 3.125 ms）改善，排序/平滑/挂载在噪声范围内。
+- **门禁**：Release 构建 0 警告/0 错误；`dotnet format --verify-no-changes` 通过；**200/200 测试通过**（Domain 15、Engine 78、Windows 集成 40、UI Headless 67）；`GoldenShots --check-english` 通过；42/42 黄金截图逐像素一致；`dotnet list package --vulnerable --include-transitive` 无已知漏洞；NativeAOT 发布 `WinTask.exe` **24,548,864 字节**；`WinTask.AotSmoke` 通过；AOT CLI `processes --json --limit 5`、`performance --json` 退出码 0 且输出 `schemaVersion=1` 真实数据。
+
 ### 3.4 短时 soak
 
 `scripts/soak.ps1 -DurationSeconds 15 -IntervalSeconds 3`（AOT `WinTask.exe --background`）：15.4 s 完成；工作集 68,718,592 → 70,918,144 字节，私有字节 74,100,736 → 76,947,456 字节，句柄 521 → 528；无崩溃/退出。
@@ -169,4 +182,5 @@
 5. **EV 代码签名与 0.3.0 正式发布**：按项目规则需用户确认后执行；当前产物为未签名 `0.3.0-dev`。README/发布说明/版本徽章未在本次改动中更新为 0.3.0，待发布确认。
 6. **历史 writer 内存 ≤10 MB**：探针通过进程私有字节与 GC 增量近似观察，未做独立 writer 线程/进程级精确计量；热层固定预算约 600×40 样本（<2 MB）。
 7. **`.wtrace` 导入查看**：UI 导入生成只读副本并显示路径与计数；跨机查看可用 `--cli history --db <解压或只读副本路径>` 查询，未提供专用导入查看器页面。
-8. **AwAUI 0.3.9 升级阻塞**：2026-12-23 检查 NuGet `AwAUI` 及子包索引最新版本为 **0.3.8**；GitHub 已有 `v0.3.9` tag/Release，但 `awaui.0.3.9.nupkg` 在 NuGet 返回 404，尚未发布包。项目保持已锁定且通过全部门禁的 **0.3.8**（ADR-0026），待 0.3.9 包发布后再执行升级适配。
+8. **空闲工作集门禁**：软件渲染约 106–107 MB、D3D11 约 129–130 MB，未达 80 MB 目标；本轮降低分配与首采样/刷新延迟，但工作集绝对值持平（+1–2 MB 波动），主要受 AwAUI 文本/字体栈与运行时私有提交约束（ADR-0027）。
+9. **测试传递依赖未跨主版本升级**：`Microsoft.ApplicationInsights` 2.23.0、`Microsoft.DiaSymReader` 2.2.10、`Microsoft.Extensions.DependencyModel` 10.0.10 由 TUnit 1.95.10 / Microsoft.Testing.Platform 2.5.3 约束；不随 WinTask.exe 分发，已在 ADR-0027 记录。

@@ -38,15 +38,13 @@ public sealed class PdhGpuSource : IGpuSource, IDisposable
     private readonly Dictionary<(uint High, uint Low), int> _adapterIndexByLuid = new();
     private readonly HashSet<(uint High, uint Low)> _activeLuids = new();
     private readonly List<string> _extraEngineTypes = [];
-    private bool _openAttempted;
+    private static readonly IReadOnlyDictionary<uint, ProcessGpuSample> s_emptyProcessSamples =
+        new Dictionary<uint, ProcessGpuSample>();
+    private bool _initStarted;
+    private bool _pdhInitialized;
+    private bool _adaptersLoaded;
     private bool _disposed;
-    private nint _query;
-    private nint _engineCounter;
-    private nint _processDedicatedCounter;
-    private nint _processSharedCounter;
-    private nint _adapterDedicatedCounter;
-    private nint _adapterSharedCounter;
-    private nint _npuCounter;
+    private PdhSession? _session;
     private nint _scratch;
     private nuint _scratchSize;
     private IReadOnlyList<GpuAdapterDescriptor> _adapters = [];
@@ -66,6 +64,16 @@ public sealed class PdhGpuSource : IGpuSource, IDisposable
                 return ValueTask.FromResult(Result<GpuBatch>.Failure(WinTaskErrorCodes.InvalidState, "GPU source disposed", "pdh-gpu"));
             }
 
+            if (!_initStarted)
+            {
+                _initStarted = true;
+                // The first PdhAddEnglishCounterW("\\GPU Engine(*)\\...") call can take ~500 ms while
+                // PDH enumerates GPU engine instances. Keep it off the sampling/UI critical path:
+                // the first sample reports adapters with unavailable GPU counters, and later samples
+                // pick up the initialized session without blocking startup.
+                _ = Task.Run(InitializePdh);
+            }
+
             try
             {
                 return ValueTask.FromResult(ReadCore());
@@ -80,16 +88,22 @@ public sealed class PdhGpuSource : IGpuSource, IDisposable
     private unsafe Result<GpuBatch> ReadCore()
     {
         long nowUnixMs = _timeProvider.GetUtcNow().ToUnixTimeMilliseconds();
-        if (!_openAttempted)
+        if (!_adaptersLoaded)
         {
-            OpenCore();
-            _openAttempted = true;
+            _adapters = DxgiAdapters.SelectForDisplay(DxgiAdapters.Enumerate());
+            _adaptersLoaded = true;
         }
 
-        bool pdhAvailable = _query != 0;
-        if (pdhAvailable && NativeMethods.PdhCollectQueryData(_query) != 0)
+        PdhSession? session = _session;
+        bool pdhInitialized = _pdhInitialized;
+        bool pdhAvailable = pdhInitialized
+            && session is not null
+            && session.Query != 0
+            && NativeMethods.PdhCollectQueryData(session.Query) == 0;
+
+        if (!pdhInitialized || !pdhAvailable)
         {
-            pdhAvailable = false;
+            return Result<GpuBatch>.Success(BuildUnavailableBatch(nowUnixMs, ready: pdhAvailable));
         }
 
         _enginesByLuid.Clear();
@@ -109,14 +123,11 @@ public sealed class PdhGpuSource : IGpuSource, IDisposable
             _adapterIndexByLuid[key] = adapter.Index;
         }
 
-        if (pdhAvailable)
-        {
-            ReadEngineCounter();
-            ReadProcessMemoryCounter(_processDedicatedCounter, _processDedicatedBytes);
-            ReadProcessMemoryCounter(_processSharedCounter, _processSharedBytes);
-            ReadAdapterMemoryCounter(_adapterDedicatedCounter, _adapterDedicatedBytes);
-            ReadAdapterMemoryCounter(_adapterSharedCounter, _adapterSharedBytes);
-        }
+        ReadEngineCounter(session!.Engine);
+        ReadProcessMemoryCounter(session.ProcessDedicated, _processDedicatedBytes);
+        ReadProcessMemoryCounter(session.ProcessShared, _processSharedBytes);
+        ReadAdapterMemoryCounter(session.AdapterDedicated, _adapterDedicatedBytes);
+        ReadAdapterMemoryCounter(session.AdapterShared, _adapterSharedBytes);
 
         var adapterMetrics = new List<GpuAdapterMetrics>(_adapters.Count);
         for (int i = 0; i < _adapters.Count; i++)
@@ -181,17 +192,40 @@ public sealed class PdhGpuSource : IGpuSource, IDisposable
                 _processSharedBytes.GetValueOrDefault(pid));
         }
 
-        NpuMetrics npu = ReadNpu(pdhAvailable, nowUnixMs);
-        return Result<GpuBatch>.Success(new GpuBatch(adapterMetrics, processSamples, npu));
+        NpuMetrics npu = ReadNpu(session.Npu, pdhAvailable, nowUnixMs);
+        return Result<GpuBatch>.Success(new GpuBatch(adapterMetrics, processSamples, npu, IsReady: true));
     }
 
-    private unsafe void ReadEngineCounter()
+    private GpuBatch BuildUnavailableBatch(long nowUnixMs, bool ready)
     {
-        if (!TryReadCounterArray(_engineCounter, out PdhFmtCounterValueItem* items, out uint count))
+        var adapterMetrics = new List<GpuAdapterMetrics>(_adapters.Count);
+        for (int i = 0; i < _adapters.Count; i++)
+        {
+            GpuAdapterDescriptor descriptor = _adapters[i];
+            adapterMetrics.Add(new GpuAdapterMetrics
+            {
+                Index = descriptor.Index,
+                Name = descriptor.Name,
+                IsSoftware = descriptor.IsSoftware,
+                DedicatedMemoryBytes = descriptor.DedicatedMemoryBytes,
+                SharedMemoryBytes = descriptor.SharedMemoryBytes,
+                UtilizationPercent = MetricValue<double>.Unavailable(MetricSource.Pdh),
+                Engines = Array.Empty<GpuEngineSample>(),
+                DedicatedMemoryUsedBytes = MetricValue<double>.Unavailable(MetricSource.Pdh),
+                SharedMemoryUsedBytes = MetricValue<double>.Unavailable(MetricSource.Pdh),
+            });
+        }
+
+        _ = nowUnixMs;
+        return new GpuBatch(adapterMetrics, s_emptyProcessSamples, NpuMetrics.Unavailable, IsReady: ready);
+    }
+
+    private unsafe void ReadEngineCounter(nint engineCounter)
+    {
+        if (!TryReadCounterArray(engineCounter, out PdhFmtCounterValueItem* items, out uint count))
         {
             return;
         }
-
         for (uint i = 0; i < count; i++)
         {
             ref readonly PdhFmtCounterValueItem item = ref items[i];
@@ -269,14 +303,14 @@ public sealed class PdhGpuSource : IGpuSource, IDisposable
         }
     }
 
-    private unsafe NpuMetrics ReadNpu(bool pdhAvailable, long nowUnixMs)
+    private unsafe NpuMetrics ReadNpu(nint npuCounter, bool pdhAvailable, long nowUnixMs)
     {
-        if (!pdhAvailable || _npuCounter == 0)
+        if (!pdhAvailable || npuCounter == 0)
         {
             return NpuMetrics.Unavailable;
         }
 
-        if (!TryReadCounterArray(_npuCounter, out PdhFmtCounterValueItem* items, out uint count) || count == 0)
+        if (!TryReadCounterArray(npuCounter, out PdhFmtCounterValueItem* items, out uint count) || count == 0)
         {
             return new NpuMetrics { IsPresent = true, Name = "NPU" };
         }
@@ -315,31 +349,87 @@ public sealed class PdhGpuSource : IGpuSource, IDisposable
         };
     }
 
-    private void OpenCore()
+    private void InitializePdh()
     {
-        _adapters = DxgiAdapters.SelectForDisplay(DxgiAdapters.Enumerate());
-        if (NativeMethods.PdhOpenQueryW(null, 0, out _query) != 0)
+        PdhSession? session = null;
+        try
         {
-            _query = 0;
-            return;
+            session = CreateSession();
+        }
+        catch (Exception)
+        {
+            session?.Dispose();
+            session = null;
         }
 
-        _engineCounter = AddCounter(EngineCounterPath);
-        _processDedicatedCounter = AddCounter(ProcessDedicatedPath);
-        _processSharedCounter = AddCounter(ProcessSharedPath);
-        _adapterDedicatedCounter = AddCounter(AdapterDedicatedPath);
-        _adapterSharedCounter = AddCounter(AdapterSharedPath);
-        _npuCounter = AddCounter(NpuCounterPath);
+        lock (_gate)
+        {
+            if (_disposed)
+            {
+                session?.Dispose();
+                return;
+            }
+
+            _session = session;
+            _pdhInitialized = true;
+        }
     }
 
-    private nint AddCounter(string path)
+    private PdhSession? CreateSession()
     {
-        if (_query == 0)
+        if (NativeMethods.PdhOpenQueryW(null, 0, out nint query) != 0 || query == 0)
+        {
+            return null;
+        }
+
+        var session = new PdhSession(query)
+        {
+            Engine = AddCounter(query, EngineCounterPath),
+            ProcessDedicated = AddCounter(query, ProcessDedicatedPath),
+            ProcessShared = AddCounter(query, ProcessSharedPath),
+            AdapterDedicated = AddCounter(query, AdapterDedicatedPath),
+            AdapterShared = AddCounter(query, AdapterSharedPath),
+            Npu = AddCounter(query, NpuCounterPath),
+        };
+        return session;
+    }
+
+    private static nint AddCounter(nint query, string path)
+    {
+        if (query == 0)
         {
             return 0;
         }
 
-        return NativeMethods.PdhAddEnglishCounterW(_query, path, 0, out nint counter) == 0 ? counter : 0;
+        return NativeMethods.PdhAddEnglishCounterW(query, path, 0, out nint counter) == 0 ? counter : 0;
+    }
+
+    private sealed class PdhSession : IDisposable
+    {
+        public PdhSession(nint query) => Query = query;
+
+        public nint Query { get; private set; }
+
+        public nint Engine { get; init; }
+
+        public nint ProcessDedicated { get; init; }
+
+        public nint ProcessShared { get; init; }
+
+        public nint AdapterDedicated { get; init; }
+
+        public nint AdapterShared { get; init; }
+
+        public nint Npu { get; init; }
+
+        public void Dispose()
+        {
+            if (Query != 0)
+            {
+                NativeMethods.PdhCloseQuery(Query);
+                Query = 0;
+            }
+        }
     }
 
     private unsafe bool TryReadCounterArray(nint counter, out PdhFmtCounterValueItem* items, out uint itemCount)
@@ -654,11 +744,9 @@ public sealed class PdhGpuSource : IGpuSource, IDisposable
             }
 
             _disposed = true;
-            if (_query != 0)
-            {
-                NativeMethods.PdhCloseQuery(_query);
-                _query = 0;
-            }
+            PdhSession? session = _session;
+            _session = null;
+            session?.Dispose();
 
             if (_scratch != 0)
             {

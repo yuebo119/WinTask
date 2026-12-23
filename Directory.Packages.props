@@ -1,10 +1,10 @@
 <Project>
   <PropertyGroup>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
-    <AwAuiVersion>0.3.8</AwAuiVersion>
+    <AwAuiVersion>0.3.11</AwAuiVersion>
   </PropertyGroup>
   <ItemGroup>
-    <!-- AwAUI: 0.3.8 latest published patch baseline (2026-12-23; 0.3.3 per ADR-0012, 0.3.6 per ADR-0022, 0.3.8 per ADR-0026). -->
+    <!-- AwAUI: 0.3.11 latest published patch baseline (2026-12-23; 0.3.3 per ADR-0012, 0.3.6 per ADR-0022, 0.3.8 per ADR-0026, 0.3.11 per ADR-0027). -->
     <PackageVersion Include="AwAUI" Version="$(AwAuiVersion)" />
     <PackageVersion Include="AwAUI.Desktop.App" Version="$(AwAuiVersion)" />
     <PackageVersion Include="AwAUI.Markup" Version="$(AwAuiVersion)" />
@@ -14,6 +14,7 @@
     <PackageVersion Include="AwAUI.Headless" Version="$(AwAuiVersion)" />
     <!-- Test stack: TUnit on Microsoft.Testing.Platform -->
     <PackageVersion Include="Microsoft.Data.Sqlite" Version="11.0.1" />
-    <PackageVersion Include="TUnit" Version="1.95.9" />
+    <PackageVersion Include="SQLite" Version="3.55.0" />
+    <PackageVersion Include="TUnit" Version="1.95.10" />
   </ItemGroup>
 </Project>

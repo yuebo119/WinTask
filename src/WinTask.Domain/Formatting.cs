@@ -21,11 +21,11 @@ public static class MetricFormatter
             return NotAvailable;
         }
 
-        return percent.Value.ToString("0.0", provider ?? CultureInfo.CurrentCulture) + "%";
+        return string.Create(provider ?? CultureInfo.CurrentCulture, $"{percent.Value:0.0}%");
     }
 
     public static string FormatPercentHeader(double? percent, IFormatProvider? provider = null) =>
-        percent is null ? NotAvailable : Math.Round(percent.Value, 0, MidpointRounding.AwayFromZero).ToString("0", provider ?? CultureInfo.CurrentCulture) + "%";
+        percent is null ? NotAvailable : string.Create(provider ?? CultureInfo.CurrentCulture, $"{Math.Round(percent.Value, 0, MidpointRounding.AwayFromZero):0}%");
 
     public static string FormatBytes(long? bytes, IFormatProvider? provider = null) =>
         FormatBytes(bytes is null ? null : (double)bytes.Value, provider);
@@ -50,8 +50,10 @@ public static class MetricFormatter
             unit++;
         }
 
-        string format = unit == 0 ? "0" : "0.0";
-        return value.ToString(format, provider ?? CultureInfo.CurrentCulture) + " " + s_byteUnits[unit];
+        IFormatProvider fmt = provider ?? CultureInfo.CurrentCulture;
+        return unit == 0
+            ? string.Create(fmt, $"{value:0} {s_byteUnits[0]}")
+            : string.Create(fmt, $"{value:0.0} {s_byteUnits[unit]}");
     }
 
     /// <summary>Process memory: Task Manager style — always MB with 1 decimal and locale grouping (e.g. 1,546.2 MB).</summary>
@@ -64,7 +66,7 @@ public static class MetricFormatter
 
         IFormatProvider fmt = provider ?? CultureInfo.CurrentCulture;
         double mb = Math.Max(0d, bytes.Value) / (1024d * 1024d);
-        return mb.ToString("#,##0.0", fmt) + " MB";
+        return string.Create(fmt, $"{mb:#,##0.0} MB");
     }
 
     /// <summary>Process memory: Task Manager style — always MB with 1 decimal and locale grouping (e.g. 1,546.2 MB).</summary>
@@ -96,8 +98,10 @@ public static class MetricFormatter
             unit++;
         }
 
-        string format = unit == 0 ? "0" : "0.0";
-        return value.ToString(format, provider ?? CultureInfo.CurrentCulture) + " " + s_rateUnits[unit];
+        IFormatProvider fmt = provider ?? CultureInfo.CurrentCulture;
+        return unit == 0
+            ? string.Create(fmt, $"{value:0} {s_rateUnits[0]}")
+            : string.Create(fmt, $"{value:0.0} {s_rateUnits[unit]}");
     }
 
     public static string FormatNetworkRate(double? mbps, IFormatProvider? provider = null)
@@ -110,8 +114,8 @@ public static class MetricFormatter
         IFormatProvider fmt = provider ?? CultureInfo.CurrentCulture;
         double value = mbps.Value;
         return value < 1d
-            ? (value * 1000d).ToString("0.0", fmt) + " Kbps"
-            : value.ToString("0.00", fmt) + " Mbps";
+            ? string.Create(fmt, $"{value * 1000d:0.0} Kbps")
+            : string.Create(fmt, $"{value:0.00} Mbps");
     }
 
     /// <summary>KB/s derived from Mbps using 1000-base bytes (1 Mbps = 125 KB/s).</summary>
@@ -122,7 +126,7 @@ public static class MetricFormatter
             return NotAvailable;
         }
 
-        return (mbps.Value * 125d).ToString("0.0", provider ?? CultureInfo.CurrentCulture) + " KB/s";
+        return string.Create(provider ?? CultureInfo.CurrentCulture, $"{mbps.Value * 125d:0.0} KB/s");
     }
 
     public static string FormatPowerLevel(ProcessPowerLevel? level) => level switch
@@ -144,24 +148,24 @@ public static class MetricFormatter
 
         IFormatProvider fmt = provider ?? CultureInfo.CurrentCulture;
         return megahertz.Value >= 1000d
-            ? (megahertz.Value / 1000d).ToString("0.00", fmt) + " GHz"
-            : megahertz.Value.ToString("0", fmt) + " MHz";
+            ? string.Create(fmt, $"{megahertz.Value / 1000d:0.00} GHz")
+            : string.Create(fmt, $"{megahertz.Value:0} MHz");
     }
 
     public static string FormatTemperature(double? celsius, IFormatProvider? provider = null) =>
-        celsius is null ? NotAvailable : celsius.Value.ToString("0", provider ?? CultureInfo.CurrentCulture) + " °C";
+        celsius is null ? NotAvailable : string.Create(provider ?? CultureInfo.CurrentCulture, $"{celsius.Value:0} °C");
 
     public static string FormatLatencyMs(double? milliseconds, IFormatProvider? provider = null) =>
-        milliseconds is null ? NotAvailable : milliseconds.Value.ToString("0.0", provider ?? CultureInfo.CurrentCulture) + " ms";
+        milliseconds is null ? NotAvailable : string.Create(provider ?? CultureInfo.CurrentCulture, $"{milliseconds.Value:0.0} ms");
 
     public static string FormatCount(double? count, IFormatProvider? provider = null) =>
-        count is null ? NotAvailable : count.Value.ToString("0", provider ?? CultureInfo.CurrentCulture);
+        count is null ? NotAvailable : string.Create(provider ?? CultureInfo.CurrentCulture, $"{count.Value:0}");
 
     public static string FormatWh(double? milliwattHours, IFormatProvider? provider = null) =>
-        milliwattHours is null ? NotAvailable : (milliwattHours.Value / 1000d).ToString("0.0", provider ?? CultureInfo.CurrentCulture) + " Wh";
+        milliwattHours is null ? NotAvailable : string.Create(provider ?? CultureInfo.CurrentCulture, $"{milliwattHours.Value / 1000d:0.0} Wh");
 
     public static string FormatWatts(double? watts, IFormatProvider? provider = null) =>
-        watts is null ? NotAvailable : watts.Value.ToString("0.0", provider ?? CultureInfo.CurrentCulture) + " W";
+        watts is null ? NotAvailable : string.Create(provider ?? CultureInfo.CurrentCulture, $"{watts.Value:0.0} W");
 
     public static string FormatBytesWithUnit(long bytes, IFormatProvider? provider = null) =>
         FormatBytes(bytes, provider);

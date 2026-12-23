@@ -50,7 +50,8 @@ public readonly record struct ProcessGpuSample(
 public sealed record GpuBatch(
     IReadOnlyList<GpuAdapterMetrics> Adapters,
     IReadOnlyDictionary<uint, ProcessGpuSample> Processes,
-    NpuMetrics Npu);
+    NpuMetrics Npu,
+    bool IsReady = true);
 
 /// <summary>Per-process network rates in Mbps and bytes/second (1000-base network units).</summary>
 public readonly record struct NetworkRateSample(

@@ -94,6 +94,7 @@ public sealed class PerformanceHistory
     private readonly Dictionary<string, (NullableRing Send, NullableRing Receive)> _network = new(StringComparer.Ordinal);
     private readonly NullableRing _batteryCharge = new();
     private readonly NullableRing _batteryPower = new();
+    private readonly HashSet<string> _seenAdapters = new(StringComparer.Ordinal);
 
     public IReadOnlyList<double?> Cpu => _cpu.ToOrderedArray();
 
@@ -166,7 +167,8 @@ public sealed class PerformanceHistory
             ring.Add(gpu.UtilizationPercent.HasValue ? gpu.UtilizationPercent.Value : null);
         }
 
-        var seenAdapters = new HashSet<string>(StringComparer.Ordinal);
+        HashSet<string> seenAdapters = _seenAdapters;
+        seenAdapters.Clear();
         for (int i = 0; i < system.NetworkAdapters.Count; i++)
         {
             NetworkAdapterMetrics adapter = system.NetworkAdapters[i];

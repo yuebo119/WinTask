@@ -41,7 +41,7 @@
 
 | ID | 功能/任务 | 优先级 | 验收标准 | 依赖 | 状态 |
 |---|---|---|---|---|---|
-| 0.1-000 | Phase 0 工程脚手架、依赖锁定与 CI 基线 | P0 | `WinTask.slnx` + Domain/Engine/Windows/Storage/UI/Desktop/测试项目骨架；`Directory.Build.props/targets`、`Directory.Packages.props`、`global.json`（SDK 11.0.101；`test.runner=Microsoft.Testing.Platform`）、`packages.lock.json`；AwAUI 使用最新可用版本并锁定（当时 **0.3.3**，ADR-0012；后续升级见 ADR-0022（0.3.6）；经 0.3.1 过渡，0.3.0 见 ADR-0009，此前预览版见 ADR-0007/0005）；测试栈 TUnit 1.95.9（Microsoft.Testing.Platform，ADR-0006）；CI workflow（format/分析器/build/test/漏洞与许可/AOT 分析）；首条最小 AOT 冒烟通过。验证记录见 `docs/wintask-phase0-verification.md` | - | 完成 |
+| 0.1-000 | Phase 0 工程脚手架、依赖锁定与 CI 基线 | P0 | `WinTask.slnx` + Domain/Engine/Windows/Storage/UI/Desktop/测试项目骨架；`Directory.Build.props/targets`、`Directory.Packages.props`、`global.json`（SDK 11.0.101；`test.runner=Microsoft.Testing.Platform`）、`packages.lock.json`；AwAUI 使用最新可用版本并锁定（当时 **0.3.3**，ADR-0012；后续升级见 ADR-0022（0.3.6）；经 0.3.1 过渡，0.3.0 见 ADR-0009，此前预览版见 ADR-0007/0005）；测试栈 TUnit 1.95.10（Microsoft.Testing.Platform，ADR-0006）；CI workflow（format/分析器/build/test/漏洞与许可/AOT 分析）；首条最小 AOT 冒烟通过。验证记录见 `docs/wintask-phase0-verification.md` | - | 完成 |
 | 0.1-001 | NativeAOT 单文件壳 + 组合根 + 单实例 | P0 | 单 `WinTask.exe` 可启动；二次启动唤醒已有窗口；冷启动≤400 ms、热启动≤150 ms；`WindowOptions` 配置窗口；组合根封装 AwAUI 初始化 | 0.1-000 | 完成 |
 | 0.1-002 | 现代壳层 + AwAUI + Shadcn 设计系统/主题/DPI/Mica | P0 | 默认无常驻菜单栏（标题栏整合品牌 + 命令入口 + 主题/设置/应用菜单 + 系统窗口按钮）；六页签（后四占位标注 0.2.0/0.3.0）+ 底部状态栏；经典菜单栏开关；浅/深/高对比/跟随系统；强调色；Win11 Mica、Win10 纯色回退；200% DPI 无错位；中文/英文；行高 32/紧凑 28 可切；W-Pulse 图标（窗口/任务栏/Alt-Tab/托盘/安装器/关于） | 0.1-001 | 完成（英文 UI 中/英切换 + 685 条翻译表 + `--check-english`；Mica 按系统版本恢复：Win11 `Mica`、Win10 纯色回退（ADR-0015）；200% DPI 离屏黄金截图 2480×1600 与 Headless 断言通过，实机缩放未验证） |
 | 0.1-003 | 领域模型：`ProcessKey`/`MetricValue`/`MetricStatus`/`Snapshot`/`SourceHealth` | P0 | 单测覆盖身份、状态、时间、缺失语义；全链路无 PID-only 关键路径 | - | 完成 |
@@ -249,7 +249,7 @@
 - 依赖：0.1.0 + 0.2.0 完成；0.2.0 的权限 Helper、进程/服务/启动适配器；
 - 新增端口/适配器：`IHistoryStore`、`IDiagnosisRule`、`IWaitChainProbe`、`ISignatureService`、`IRuleStore`、`ICliQuery`；高级诊断（转储/UAC 虚拟化）走 `IPrivilegeBroker` 与 Windows 适配器；
 - 退出标准：0.3.0 P0 全部通过；7 天历史/诊断/WCT/CLI 可用；性能 G-01 不回退；不引入服务/驱动/内核传感器；单文件签名发布；用户确认后 0.3.0 发布。
-- **实现与验证状态（2026-12-23）**：0.3.0 全部功能项已落地：SQLite WAL 历史黑匣子（热层/温层/保留清理/30 天分钟聚合/生命周期/事件/观察/.wtrace/设置）、Why Slow 诊断引擎与 7 条规则 + `DiagnosisStrip`、WCT 封装与详情集成、签名/SHA-256 详情、基础持久规则、泄漏提示、启动影响、进程转储与 UAC 虚拟化、`--cli` 只读查询与 CSV/JSON/.wtrace 导出、MCP 只读同用户命名管道（默认关闭）。本轮全局收口：AwAUI 0.3.8（ADR-0026）、卡片去阴影与背景层次融合、性能资源卡与进程表头 `VisualProps` 纯合成纵向/横向跟手拖拽（跨快照刷新保持并在松手后清理样式）、服务图标 shell 回退与非字母兜底、进程行更多按钮重绘、诊断横幅全宽堆叠与横向按钮、提醒开关与有界本地历史警告中心（横幅/Toast 关闭同步设置开关）、历史页 460 px 对齐卡片与内部滚动+历史警告 tip、回放同步图表标记/事件高亮/Top 进程、诊断横幅精简单行与超 3 条单行紧凑块+更多、暗色历史滚动条统一；188 项测试通过。详见 `docs/wintask-0.3.0-verification.md`；未验证项：7 天实际时长 soak、VM 内标准/管理员/受保护/跨用户 WCT 实机矩阵、EV 签名与 0.3.0 正式发布（需用户确认）。
+- **实现与验证状态（2026-12-23）**：0.3.0 全部功能项已落地：SQLite WAL 历史黑匣子（热层/温层/保留清理/30 天分钟聚合/生命周期/事件/观察/.wtrace/设置）、Why Slow 诊断引擎与 7 条规则 + `DiagnosisStrip`、WCT 封装与详情集成、签名/SHA-256 详情、基础持久规则、泄漏提示、启动影响、进程转储与 UAC 虚拟化、`--cli` 只读查询与 CSV/JSON/.wtrace 导出、MCP 只读同用户命名管道（默认关闭）。本轮全局收口：AwAUI 0.3.11（ADR-0027，此前 0.3.8 见 ADR-0026）、卡片去阴影与背景层次融合、性能资源卡与进程表头 `VisualProps` 纯合成纵向/横向跟手拖拽（跨快照刷新保持并在松手后清理样式）、服务图标 shell 回退与非字母兜底、进程行更多按钮重绘、诊断横幅全宽堆叠与横向按钮、提醒开关与有界本地历史警告中心（横幅/Toast 关闭同步设置开关）、历史页 460 px 对齐卡片与内部滚动+历史警告 tip、回放同步图表标记/事件高亮/Top 进程、诊断横幅精简单行与超 3 条单行紧凑块+更多、暗色历史滚动条统一；200 项测试通过。详见 `docs/wintask-0.3.0-verification.md`；未验证项：7 天实际时长 soak、VM 内标准/管理员/受保护/跨用户 WCT 实机矩阵、EV 签名与 0.3.0 正式发布（需用户确认）。
 
 ---
 
@@ -292,7 +292,7 @@
 - 0.2.0 服务/启动项/连接/文件占用/完整列与窗口操作/Sheet 与侧栏拖拽；0.3.0 历史/Why Slow/WCT/基础规则/CLI/高级诊断；
 - 0.2.0 本地验证（2026-12-22，含收尾、视觉重设计、交互细节、配色校准与行去边框）：144 项测试、Release 0 警告、格式/漏洞审计、42/42 黄金截图、`--check-english`、NativeAOT `WinTask.exe`（20,579,328 字节）发布、性能探针（排序 P95 1.34 ms / 平滑 2.28 ms / 跳转 10.83 ms）通过；新增 `scripts/soak.ps1` 并完成 6.4 s 冒烟；0.2.0 已于 2026-12-23 未签名正式发布（ADR-0024）；完整 72 h soak 未在发布前执行，作为未验证项记录；
 - 0.1.0 性能门禁：2026-12-21 用户选择 ADR-0008 方案 A（继续自研渲染，批准自绘 ProcessTable + 列式 SoA 专项）；2026-12-22 用户按 ADR-0014 决定 **0.1.0 跳过空闲工作集 ≤80 MB（实测 95.6–95.9 MB，记录保留）与 72 h soak，VM 测试不做**，其余门禁保留；跳转/平滑/排序/UI tick/冷启动/热启动实测通过；管理员 UAC/IFEO/ETW、UIA/托盘悬停、NSIS 安装/卸载通过（0.1.0 历史）；0.1.0 于 2026-12-22 正式发布并重发（未签名，ADR-0018；重发为单文件发布与 GitHub Releases 更新流程，ADR-0020/0021）；EV 证书为后续外部项；
-- `AwAUI` 按 `AGENTS.md` §4 使用最新可用版本，当前锁定 **0.3.8**（ADR-0026；此前 0.3.6 见 ADR-0022、经 ADR-0012 锁定 0.3.3、经 0.3.1 过渡并用 `--no-cache` 绕过旧 NuGet HTTP 索引缓存；0.3.0 见 ADR-0009）；测试栈为 **TUnit 1.95.9 + Microsoft.Testing.Platform**（ADR-0006）；CLI 为可选开发/CI 便利层，不是构建硬依赖。
+- `AwAUI` 按 `AGENTS.md` §4 使用最新可用版本，当前锁定 **0.3.11**（ADR-0027；此前 0.3.8 见 ADR-0026、0.3.6 见 ADR-0022、经 ADR-0012 锁定 0.3.3、经 0.3.1 过渡并用 `--no-cache` 绕过旧 NuGet HTTP 索引缓存；0.3.0 见 ADR-0009）；测试栈为 **TUnit 1.95.10 + Microsoft.Testing.Platform**（ADR-0006）；CLI 为可选开发/CI 便利层，不是构建硬依赖。
 
 **未决/后续（不阻塞 0.1.0 文档开工）：**
 - 对外公开品牌与商标/域名/商店清关（商业化前再评估）；GitHub 仓库为 `yuebo119/WinTask`（2026-12-22 已推送 0.1.0）；

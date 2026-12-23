@@ -67,20 +67,90 @@ public sealed unsafe class NativeProcessSnapshotSource : IProcessSnapshotSource
         long nowUnixMs = _timeProvider.GetUtcNow().ToUnixTimeMilliseconds();
         long monotonicMs = (long)(_timeProvider.GetTimestamp() / (double)_timeProvider.TimestampFrequency * 1000d);
 
-        int status;
         byte[] buffer = _processBuffer.Length > 0 ? _processBuffer : new byte[256 * 1024];
         try
         {
             while (true)
             {
-                fixed (byte* ptr = buffer)
+                int status;
+                RawProcessSample[]? processes = null;
+                int processCount = 0;
+                int processIndex = 0;
+                fixed (byte* basePtr = buffer)
                 {
-                    status = NativeMethods.NtQuerySystemInformation(SystemProcessInformationClass, ptr, buffer.Length, out _);
+                    // Keep the buffer pinned from the kernel query through parsing: SYSTEM_PROCESS_INFORMATION
+                    // entries contain absolute pointers into this buffer, so a GC move between the query and
+                    // parse would leave dangling pointers (especially when sampling runs alongside other sources).
+                    status = NativeMethods.NtQuerySystemInformation(SystemProcessInformationClass, basePtr, buffer.Length, out _);
+                    if (status == 0)
+                    {
+                        WindowsNative.FillVisibleWindowPids(_visibleWindowPids);
+                        int limit = buffer.Length;
+                        processCount = CountProcessEntries(basePtr, limit);
+                        processes = new RawProcessSample[processCount];
+                        int offset = 0;
+                        while (offset + sizeof(SystemProcessInformation) <= limit)
+                        {
+                            var entry = (SystemProcessInformation*)(basePtr + offset);
+                            uint pid = (uint)entry->UniqueProcessId;
+                            string name = ReadImageName(entry, pid);
+                            bool suspended = IsProcessSuspended(entry, basePtr + offset, limit - offset);
+                            long createTime = entry->CreateTime;
+                            long cpuTime = entry->UserTime + entry->KernelTime;
+
+                            processes[processIndex++] = new RawProcessSample(
+                                new ProcessKey(pid, createTime),
+                                (uint)entry->InheritedFromUniqueProcessId,
+                                name,
+                                null,
+                                cpuTime,
+                                (int)entry->NumberOfThreads,
+                                (int)entry->HandleCount,
+                                entry->BasePriority,
+                                (int)entry->SessionId,
+                                entry->WorkingSetPrivateSize,
+                                (long)entry->WorkingSetSize,
+                                (long)entry->PagefileUsage,
+                                entry->ReadTransferCount,
+                                entry->WriteTransferCount,
+                                entry->OtherTransferCount,
+                                entry->ReadOperationCount,
+                                entry->WriteOperationCount,
+                                entry->OtherOperationCount,
+                                false,
+                                suspended,
+                                false,
+                                _visibleWindowPids.Contains(pid),
+                                CycleTime: (long)Math.Min(entry->CycleTime, long.MaxValue));
+
+                            if (entry->NextEntryOffset == 0)
+                            {
+                                break;
+                            }
+
+                            offset += (int)entry->NextEntryOffset;
+                            if (entry->NextEntryOffset < sizeof(SystemProcessInformation))
+                            {
+                                break;
+                            }
+                        }
+                    }
+                }
+
+                if (status == 0 && processes is not null)
+                {
+                    if (processIndex != processCount)
+                    {
+                        Array.Resize(ref processes, processIndex);
+                    }
+
+                    (CpuSystemMetrics cpu, MemorySystemMetrics memory) = ReadSystemCounters(nowUnixMs, processCount);
+                    return Result<RawProcessBatch>.Success(new RawProcessBatch(processes, cpu, memory, nowUnixMs, monotonicMs));
                 }
 
                 if (status != StatusInfoLengthMismatch)
                 {
-                    break;
+                    return Result<RawProcessBatch>.Failure(WinTaskErrorCodes.SourceFailed, $"NtQuerySystemInformation 0x{status:X8}", "nt-snapshot");
                 }
 
                 if (buffer.Length >= 64 * 1024 * 1024)
@@ -90,79 +160,6 @@ public sealed unsafe class NativeProcessSnapshotSource : IProcessSnapshotSource
 
                 buffer = new byte[buffer.Length * 2];
             }
-
-            if (status != 0)
-            {
-                return Result<RawProcessBatch>.Failure(WinTaskErrorCodes.SourceFailed, $"NtQuerySystemInformation 0x{status:X8}", "nt-snapshot");
-            }
-
-            WindowsNative.FillVisibleWindowPids(_visibleWindowPids);
-            int limit = buffer.Length;
-            int processCount;
-            fixed (byte* basePtr = buffer)
-            {
-                processCount = CountProcessEntries(basePtr, limit);
-            }
-
-            var processes = new RawProcessSample[processCount];
-            int processIndex = 0;
-            fixed (byte* basePtr = buffer)
-            {
-                int offset = 0;
-                while (offset + sizeof(SystemProcessInformation) <= limit)
-                {
-                    var entry = (SystemProcessInformation*)(basePtr + offset);
-                    uint pid = (uint)entry->UniqueProcessId;
-                    string name = ReadImageName(entry, pid);
-                    bool suspended = IsProcessSuspended(entry, basePtr + offset, limit - offset);
-                    long createTime = entry->CreateTime;
-                    long cpuTime = entry->UserTime + entry->KernelTime;
-
-                    processes[processIndex++] = new RawProcessSample(
-                        new ProcessKey(pid, createTime),
-                        (uint)entry->InheritedFromUniqueProcessId,
-                        name,
-                        null,
-                        cpuTime,
-                        (int)entry->NumberOfThreads,
-                        (int)entry->HandleCount,
-                        entry->BasePriority,
-                        (int)entry->SessionId,
-                        entry->WorkingSetPrivateSize,
-                        (long)entry->WorkingSetSize,
-                        (long)entry->PagefileUsage,
-                        entry->ReadTransferCount,
-                        entry->WriteTransferCount,
-                        entry->OtherTransferCount,
-                        entry->ReadOperationCount,
-                        entry->WriteOperationCount,
-                        entry->OtherOperationCount,
-                        false,
-                        suspended,
-                        false,
-                        _visibleWindowPids.Contains(pid),
-                        CycleTime: (long)Math.Min(entry->CycleTime, long.MaxValue));
-
-                    if (entry->NextEntryOffset == 0)
-                    {
-                        break;
-                    }
-
-                    offset += (int)entry->NextEntryOffset;
-                    if (entry->NextEntryOffset < sizeof(SystemProcessInformation))
-                    {
-                        break;
-                    }
-                }
-            }
-
-            if (processIndex != processCount)
-            {
-                Array.Resize(ref processes, processIndex);
-            }
-
-            (CpuSystemMetrics cpu, MemorySystemMetrics memory) = ReadSystemCounters(nowUnixMs, processCount);
-            return Result<RawProcessBatch>.Success(new RawProcessBatch(processes, cpu, memory, nowUnixMs, monotonicMs));
         }
         finally
         {
