@@ -18,11 +18,11 @@ public sealed class StartupPage : Component
     private static readonly TableColumnSpec[] s_columns =
     [
         new("name", "名称", 220, 170, 420, Elastic: true),
-        new("publisher", "发布者", 140, 90, 260),
-        new("status", "状态", 120, 90, 220),
-        new("impact", "启动影响", 96, 76, 140),
-        new("location", "位置/作用域", 170, 100, 300),
-        new("command", "命令", 240, 140, 480),
+        new("publisher", "发布者", 150, 90, 260),
+        new("status", "状态", 130, 90, 220),
+        new("impact", "启动影响", 112, 80, 150),
+        new("location", "位置/作用域", 216, 120, 320),
+        new("command", "命令", 280, 150, 480),
     ];
 
     private static readonly Dictionary<string, double> s_emptyWidths = [];
@@ -94,7 +94,7 @@ public sealed class StartupPage : Component
         return new Div
         {
             Class = "wt-page wt-page-startup",
-            AriaLabel = "启动",
+            AriaLabel = Loc.T("启动", "nav"),
             Children = [toolbar, new Div { Class = "wt-card", Children = [table] }],
         };
     }
@@ -194,7 +194,7 @@ public sealed class StartupPage : Component
                         model.OpenContextMenu(BuildRowMenu(model, captured, e.Position.X, e.Position.Y));
                     },
                     cells: cells,
-                    ariaLabel: item.Name + "，" + StartupViewLogic.StatusText(item) + "，" + StartupViewLogic.LocationScopeText(item));
+                    ariaLabel: item.Name + (Loc.IsEnglish ? ", " : "，") + Loc.T(StartupViewLogic.StatusText(item)) + (Loc.IsEnglish ? ", " : "，") + Loc.T(StartupViewLogic.LocationScopeText(item)));
                 inner.Children.Add(row);
             }
 

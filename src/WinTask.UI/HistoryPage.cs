@@ -124,15 +124,15 @@ public sealed class HistoryPage : Component
         }
         else
         {
-            subtitle = "本机历史记录 · 保留 " + retention + " 天 · 通常每 5 秒记录一次 · 本地 SQLite（WAL）· 零遥测";
+            subtitle = Loc.T(string.Create(CultureInfo.InvariantCulture, $"本机历史记录 · 保留 {retention} 天 · 通常每 5 秒记录一次 · 本地 SQLite（WAL）· 零遥测"));
             if (status.SizeBytes > 0)
             {
-                subtitle += " · 已用 " + MetricFormatter.FormatBytes(status.SizeBytes);
+                subtitle += Loc.T(string.Create(CultureInfo.InvariantCulture, $" · 已用 {MetricFormatter.FormatBytes(status.SizeBytes)}"));
             }
 
             if (status.PartialData)
             {
-                subtitle += " · 部分数据可能缺失";
+                subtitle += Loc.T(" · 部分数据可能缺失");
             }
         }
 
@@ -215,7 +215,7 @@ public sealed class HistoryPage : Component
                 Class = "wt-kpi-card" + (ui.HistoryMetric == kind ? " active" : string.Empty),
                 Role = Role.Button,
                 TabIndex = 0,
-                AriaLabel = label + " 平均 " + valueText + "，" + sub,
+                AriaLabel = Loc.T(label) + " " + Loc.T("平均") + " " + valueText + (Loc.IsEnglish ? ", " : "，") + Loc.T(sub),
                 Children =
                 [
                     new Span(shortLabel) { Class = "wt-kpi-head" },
@@ -391,7 +391,7 @@ public sealed class HistoryPage : Component
                     Class = "wt-tl-item" + tone + (activeReplay ? " active" : string.Empty),
                     Role = Role.Button,
                     TabIndex = 0,
-                    AriaLabel = "事件 " + ev.Title + " " + ModelHistoryTime(ev.TimestampUnixMs),
+                    AriaLabel = Loc.T("事件") + " " + Loc.T(ev.Title) + " " + ModelHistoryTime(ev.TimestampUnixMs),
                     Children =
                     [
                         new Span { Class = "wt-tl-dot" },
@@ -428,7 +428,7 @@ public sealed class HistoryPage : Component
                         model.OpenContextMenu(new ContextMenuModel(
                         [
                             new ContextMenuItem("回放该时刻", Invoke: () => _ = model.ReplayHistoryAsync(ev.TimestampUnixMs)),
-                            new ContextMenuItem("复制事件摘要", Invoke: () => _ = model.CopyTextAndToastAsync(ev.Title + " · " + ModelHistoryTime(ev.TimestampUnixMs) + " · " + ev.Detail, "已复制事件摘要")),
+                            new ContextMenuItem("复制事件摘要", Invoke: () => _ = model.CopyTextAndToastAsync(Loc.T(ev.Title) + " · " + ModelHistoryTime(ev.TimestampUnixMs) + " · " + Loc.T(ev.Detail), "已复制事件摘要")),
                             new ContextMenuItem("导出所选时段 .wtrace", Invoke: () => _ = ExportCurrentRangeAsync(model)),
                         ], e.Position.X, e.Position.Y, "历史事件"));
                     }
@@ -467,7 +467,7 @@ public sealed class HistoryPage : Component
         IReadOnlyDictionary<string, IReadOnlyList<double?>> sparklines = model.HistoryTopSparklines.Value;
         var table = new Div { Class = "wt-hist-table", Role = Role.Grid, AriaLabel = "历史 Top 进程" };
         var header = new Div { Class = "wt-hist-row head", Role = Role.Row };
-        string[] columns = ["进程", "趋势", "平均 CPU", "变化", "峰值 CPU", "内存峰值", "网络", "样本"];
+        string[] columns = [Loc.T("进程", "col"), "趋势", "平均 CPU", "变化", "峰值 CPU", "内存峰值", "网络", "样本"];
         for (int i = 0; i < columns.Length; i++)
         {
             header.Children.Add(new Span(columns[i]) { Class = "wt-hist-cell" });
@@ -512,7 +512,7 @@ public sealed class HistoryPage : Component
                 Class = "wt-hist-row",
                 Role = Role.Row,
                 TabIndex = 0,
-                AriaLabel = process.Name + " 平均 CPU " + MetricFormatter.FormatPercent(process.AverageCpuPercent),
+                AriaLabel = process.Name + " " + Loc.T("平均 CPU") + " " + MetricFormatter.FormatPercent(process.AverageCpuPercent),
                 Children =
                 [
                     new Span { Class = "wt-hist-cell name", Children = [new Text(process.Name)] },
@@ -715,12 +715,10 @@ public sealed class HistoryPage : Component
         else
         {
             card.Children.Add(new Text(
-                "CPU " + MetricFormatter.FormatPercent(frame.CpuPercent)
-                + " · 内存 " + MetricFormatter.FormatPercent(frame.MemoryUsedPercent)
-                + " · 磁盘 " + MetricFormatter.FormatPercent(frame.DiskActivityPercent)
-                + " · 网络 " + MetricFormatter.FormatBytesPerSecond(frame.NetworkTotalBytesPerSecond)
-                + " · GPU " + MetricFormatter.FormatPercent(frame.GpuPercent)
-                + (frame.ResolutionMinutes > 0 ? " · 分钟聚合精度" : " · 原始 5 秒帧"))
+                Loc.T(string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"CPU {MetricFormatter.FormatPercent(frame.CpuPercent)} · 内存 {MetricFormatter.FormatPercent(frame.MemoryUsedPercent)} · 磁盘 {MetricFormatter.FormatPercent(frame.DiskActivityPercent)} · 网络 {MetricFormatter.FormatBytesPerSecond(frame.NetworkTotalBytesPerSecond)} · GPU {MetricFormatter.FormatPercent(frame.GpuPercent)}"))
+                + (frame.ResolutionMinutes > 0 ? Loc.T(" · 分钟聚合精度") : Loc.T(" · 原始 5 秒帧")))
             {
                 Class = "wt-hist-replay-metrics",
             });

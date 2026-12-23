@@ -19,12 +19,12 @@ public sealed class ConnectionsPage : Component
     [
         new("process", "进程", 220, 160, 420, Elastic: true),
         new("pid", "PID", 70, 56, 120),
-        new("protocol", "协议", 64, 54, 100),
-        new("local", "本地地址", 170, 110, 340),
-        new("localPort", "本地端口", 86, 64, 120),
-        new("remote", "远端地址", 170, 110, 340),
-        new("remotePort", "远端端口", 86, 64, 120),
-        new("state", "状态", 110, 80, 180),
+        new("protocol", "协议", 82, 60, 110),
+        new("local", "本地地址", 180, 110, 340),
+        new("localPort", "本地端口", 90, 64, 120),
+        new("remote", "远端地址", 180, 110, 340),
+        new("remotePort", "远端端口", 90, 64, 120),
+        new("state", "状态", 120, 84, 180),
     ];
 
     private static readonly Dictionary<string, double> s_emptyWidths = [];
@@ -195,7 +195,7 @@ public sealed class ConnectionsPage : Component
         var table = new Div { Class = "wt-mt", Role = Role.Grid, AriaLabel = "连接列表", Style = columns.BuildStyle(), Ref = columns.TableRef };
         table.Attributes["role"] = "grid";
         var header = new Div { Class = "wt-mt-head", Role = Role.Row };
-        header.Children.Add(ManagementUi.ResizableHeaderCell(columns, "process", "进程", "name"));
+        header.Children.Add(ManagementUi.ResizableHeaderCell(columns, "process", Loc.T("进程", "col"), "name"));
         header.Children.Add(ManagementUi.ResizableHeaderCell(columns, "pid", "PID", "num"));
         header.Children.Add(ManagementUi.ResizableHeaderCell(columns, "protocol", "协议", ""));
         header.Children.Add(ManagementUi.ResizableHeaderCell(columns, "local", "本地地址", ""));
@@ -250,7 +250,7 @@ public sealed class ConnectionsPage : Component
                             model.ToggleConnectionGroupCollapsed(groupKey);
                         },
                         cells: headerCells,
-                        ariaLabel: group.Title + "（" + group.Items.Count.ToString(CultureInfo.InvariantCulture) + " 个连接）"));
+                        ariaLabel: Loc.T(group.Title) + (Loc.IsEnglish ? " (" : "（") + group.Items.Count.ToString(CultureInfo.InvariantCulture) + (Loc.IsEnglish ? " connections)" : " 个连接）")));
                     if (!expanded)
                     {
                         continue;
@@ -345,7 +345,7 @@ public sealed class ConnectionsPage : Component
                 model.OpenContextMenu(BuildRowMenu(model, captured, e.Position.X, e.Position.Y));
             },
             cells: cells,
-            ariaLabel: connection.ProcessName + "，PID " + connection.Pid.ToString(CultureInfo.InvariantCulture) + "，" + ConnectionViewLogic.ProtocolText(connection) + "，" + connection.LocalAddress + ":" + connection.LocalPort.ToString(CultureInfo.InvariantCulture));
+            ariaLabel: connection.ProcessName + (Loc.IsEnglish ? ", PID " : "，PID ") + connection.Pid.ToString(CultureInfo.InvariantCulture) + (Loc.IsEnglish ? ", " : "，") + ConnectionViewLogic.ProtocolText(connection) + (Loc.IsEnglish ? ", " : "，") + connection.LocalAddress + ":" + connection.LocalPort.ToString(CultureInfo.InvariantCulture));
     }
 
     internal static ImageSource? ResolveIcon(AppModel model, ConnectionInfo connection)
@@ -481,9 +481,9 @@ public sealed class ConnectionsPage : Component
         body.Add(endpoint);
 
         var process = new Div { Class = "wt-sheet-card" };
-        process.Children.Add(new Text("进程") { Class = "wt-detail-card-title" });
+        process.Children.Add(new Text(Loc.T("进程", "card")) { Class = "wt-detail-card-title" });
         var pKv = new Div { Class = "wt-kv-list" };
-        pKv.Children.Add(UiKit.Kv("进程", connection.ProcessName));
+        pKv.Children.Add(UiKit.Kv(Loc.T("进程", "card"), connection.ProcessName));
         pKv.Children.Add(UiKit.Kv("PID", connection.Pid.ToString(CultureInfo.InvariantCulture)));
         pKv.Children.Add(UiKit.Kv("路径", connection.ProcessPath, "mono"));
         process.Children.Add(pKv);
@@ -501,16 +501,22 @@ public sealed class ConnectionsPage : Component
     }
 
     private static string BuildConnectionTsv(ConnectionInfo c) =>
-        c.ProcessName + "\t" + c.Pid.ToString(CultureInfo.InvariantCulture) + "\t" + ConnectionViewLogic.ProtocolText(c) + "\t"
-        + c.LocalAddress + "\t" + c.LocalPort.ToString(CultureInfo.InvariantCulture) + "\t"
-        + (c.RemotePort == 0 ? "*" : c.RemoteAddress) + "\t" + (c.RemotePort == 0 ? "*" : c.RemotePort.ToString(CultureInfo.InvariantCulture)) + "\t" + ConnectionViewLogic.StateText(c);
+        string.Join('	',
+            c.ProcessName,
+            c.Pid.ToString(CultureInfo.InvariantCulture),
+            ConnectionViewLogic.ProtocolText(c),
+            c.LocalAddress,
+            c.LocalPort.ToString(CultureInfo.InvariantCulture),
+            c.RemotePort == 0 ? "*" : c.RemoteAddress,
+            c.RemotePort == 0 ? "*" : c.RemotePort.ToString(CultureInfo.InvariantCulture),
+            Loc.T(ConnectionViewLogic.StateText(c)));
 
     private static string BuildConnectionDetailText(ConnectionInfo c) => string.Join('\n',
-        "进程: " + c.ProcessName,
-        "PID: " + c.Pid.ToString(CultureInfo.InvariantCulture),
-        "协议: " + ConnectionViewLogic.ProtocolText(c) + " / " + (c.Family == ConnectionAddressFamily.IPv6 ? "IPv6" : "IPv4"),
-        "本地地址: " + c.LocalAddress + ":" + c.LocalPort.ToString(CultureInfo.InvariantCulture),
-        "远端地址: " + (c.RemotePort == 0 ? "—" : c.RemoteAddress + ":" + c.RemotePort.ToString(CultureInfo.InvariantCulture)),
-        "状态: " + ConnectionViewLogic.StateText(c),
-        "路径: " + (c.ProcessPath ?? "—"));
+        Loc.T(string.Create(CultureInfo.InvariantCulture, $"进程: {c.ProcessName}")),
+        Loc.T(string.Create(CultureInfo.InvariantCulture, $"PID: {c.Pid}")),
+        Loc.T(string.Create(CultureInfo.InvariantCulture, $"协议: {ConnectionViewLogic.ProtocolText(c)} / {(c.Family == ConnectionAddressFamily.IPv6 ? "IPv6" : "IPv4")}")),
+        Loc.T(string.Create(CultureInfo.InvariantCulture, $"本地地址: {c.LocalAddress}:{c.LocalPort}")),
+        Loc.T(string.Create(CultureInfo.InvariantCulture, $"远端地址: {(c.RemotePort == 0 ? "—" : c.RemoteAddress + ":" + c.RemotePort.ToString(CultureInfo.InvariantCulture))}")),
+        Loc.T(string.Create(CultureInfo.InvariantCulture, $"状态: {ConnectionViewLogic.StateText(c)}")),
+        Loc.T(string.Create(CultureInfo.InvariantCulture, $"路径: {c.ProcessPath ?? "—"}")));
 }

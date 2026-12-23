@@ -3,12 +3,16 @@ using System.Collections.Generic;
 using AwAUI.Platform;
 using AwAUI.UI;
 using WinTask.Domain;
+using WinTask.Engine;
 
 namespace WinTask.UI;
 
 /// <summary>Shared small DOM helpers for the 0.2.0 Services / Startup / Connections pages.</summary>
 internal static class ManagementUi
 {
+    public static string StartTypeText(ServiceInfo service) =>
+        Loc.T(ServiceViewLogic.StartTypeText(service), "starttype");
+
     public static Div SearchBox(string value, string placeholder, Action<string> onInput, Ref<Element>? searchRef = null)
     {
         var input = new Input
@@ -59,7 +63,7 @@ internal static class ManagementUi
         var cell = new Div
         {
             Class = "wt-mt-cell" + (string.IsNullOrEmpty(extraClass) ? string.Empty : " " + extraClass),
-            Children = [new Text(text)],
+            Children = [new Span(text) { Class = "wt-mt-cell-text" }],
         };
         cell.Attributes["role"] = "gridcell";
         if (!string.IsNullOrEmpty(title))
@@ -75,7 +79,7 @@ internal static class ManagementUi
         var cell = new Div
         {
             Class = "wt-mt-cell wt-mt-hcell" + (string.IsNullOrEmpty(extraClass) ? string.Empty : " " + extraClass),
-            Children = [new Text(text)],
+            Children = [new Span(text) { Class = "wt-mt-cell-text" }],
         };
         cell.Attributes["role"] = "columnheader";
         if (onClick is not null)
@@ -113,7 +117,7 @@ internal static class ManagementUi
         var cell = new Div
         {
             Class = "wt-mt-cell wt-mt-hcell" + (string.IsNullOrEmpty(extraClass) ? string.Empty : " " + extraClass),
-            Children = [new Text(text), resizer],
+            Children = [new Span(text) { Class = "wt-mt-cell-text" }, resizer],
         };
         cell.Attributes["role"] = "columnheader";
         if (onClick is not null)

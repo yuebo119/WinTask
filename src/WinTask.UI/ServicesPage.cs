@@ -20,10 +20,10 @@ public sealed class ServicesPage : Component
         new("name", "名称", 240, 180, 460, Elastic: true),
         new("pid", "PID", 70, 56, 120),
         new("status", "状态", 110, 80, 180),
-        new("startup", "启动类型", 110, 86, 180),
-        new("protect", "保护", 70, 56, 110),
-        new("description", "描述", 200, 120, 420),
-        new("group", "组", 140, 90, 260),
+        new("startup", "启动类型", 156, 100, 230),
+        new("protect", "保护", 86, 64, 120),
+        new("description", "描述", 230, 130, 420),
+        new("group", "组", 150, 96, 260),
     ];
 
     private static readonly Dictionary<string, double> s_emptyWidths = [];
@@ -176,7 +176,7 @@ public sealed class ServicesPage : Component
                     BuildNameCell(model, service),
                     ManagementUi.Cell(service.Pid?.ToString(CultureInfo.InvariantCulture) ?? "—", "num", service.Pid?.ToString(CultureInfo.InvariantCulture)),
                     BuildStatusCell(service),
-                    ManagementUi.Cell(ServiceViewLogic.StartTypeText(service), "", ServiceViewLogic.StartTypeText(service)),
+                    ManagementUi.Cell(ManagementUi.StartTypeText(service), "", ManagementUi.StartTypeText(service)),
                     ManagementUi.Cell(service.IsProtected ? "受保护" : "—", "", service.IsProtected ? "核心系统服务" : null),
                     ManagementUi.Cell(string.IsNullOrWhiteSpace(service.Description) ? "—" : service.Description!, "muted", service.Description),
                     ManagementUi.Cell(string.IsNullOrWhiteSpace(service.Group) ? "—" : service.Group!, "muted", service.Group),
@@ -206,7 +206,7 @@ public sealed class ServicesPage : Component
                         model.OpenContextMenu(BuildRowMenu(model, captured, e.Position.X, e.Position.Y));
                     },
                     cells: cells,
-                    ariaLabel: service.DisplayName + "，" + ServiceViewLogic.StateText(service.Status) + "，" + ServiceViewLogic.StartTypeText(service));
+                    ariaLabel: service.DisplayName + (Loc.IsEnglish ? ", " : "，") + Loc.T(ServiceViewLogic.StateText(service.Status)) + (Loc.IsEnglish ? ", " : "，") + ManagementUi.StartTypeText(service));
                 inner.Children.Add(row);
             }
 
@@ -344,7 +344,7 @@ public sealed class ServicesPage : Component
             _ => false,
         };
         return new ContextMenuItem(
-            ManagementProtection.StartTypeOptionText(option),
+            Loc.T(ManagementProtection.StartTypeOptionText(option), "starttype"),
             Checked: current,
             Invoke: () => model.RequestServiceStartType(service, option));
     }
@@ -375,7 +375,7 @@ public sealed class ServicesPage : Component
         var badges = new NodeList
         {
             UiKit.Badge(ServiceViewLogic.StateText(service.Status), ManagementUi.ServiceStateClass(service.Status)),
-            UiKit.Badge(ServiceViewLogic.StartTypeText(service), "group"),
+            UiKit.Badge(ManagementUi.StartTypeText(service), "group"),
         };
         if (service.IsProtected)
         {
@@ -413,7 +413,7 @@ public sealed class ServicesPage : Component
         kv.Children.Add(UiKit.Kv("显示名称", service.DisplayName));
         kv.Children.Add(UiKit.Kv("描述", service.Description));
         kv.Children.Add(UiKit.Kv("状态", ServiceViewLogic.StateText(service.Status)));
-        kv.Children.Add(UiKit.Kv("启动类型", ServiceViewLogic.StartTypeText(service)));
+        kv.Children.Add(UiKit.Kv("启动类型", ManagementUi.StartTypeText(service)));
         kv.Children.Add(UiKit.Kv("登录身份", service.Account));
         kv.Children.Add(UiKit.Kv("路径", service.ImagePath, "mono"));
         kv.Children.Add(UiKit.Kv("组", service.Group));
@@ -430,7 +430,7 @@ public sealed class ServicesPage : Component
                  })
         {
             ServiceStartTypeOption captured = option;
-            startupButtons.Children.Add(UiKit.Button(ManagementProtection.StartTypeOptionText(captured), () => model.RequestServiceStartType(service, captured), "small"));
+            startupButtons.Children.Add(UiKit.Button(Loc.T(ManagementProtection.StartTypeOptionText(captured), "starttype"), () => model.RequestServiceStartType(service, captured), "small"));
         }
 
         startupCard.Children.Add(startupButtons);
@@ -448,18 +448,24 @@ public sealed class ServicesPage : Component
     }
 
     private static string BuildServiceTsv(ServiceInfo service) =>
-        service.DisplayName + "\t" + service.Name + "\t" + ServiceViewLogic.StateText(service.Status) + "\t" + ServiceViewLogic.StartTypeText(service) + "\t"
-        + (service.Pid?.ToString(CultureInfo.InvariantCulture) ?? "—") + "\t" + (service.Group ?? "—") + "\t" + (service.Description ?? "—");
+        string.Join('	',
+            service.DisplayName.Length == 0 ? "—" : service.DisplayName,
+            service.Name,
+            Loc.T(ServiceViewLogic.StateText(service.Status)),
+            ManagementUi.StartTypeText(service),
+            service.Pid?.ToString(CultureInfo.InvariantCulture) ?? "—",
+            service.Group ?? "—",
+            service.Description ?? "—");
 
     private static string BuildDetailText(ServiceInfo service) => string.Join('\n',
-        "服务名称: " + service.Name,
-        "显示名称: " + service.DisplayName,
-        "状态: " + ServiceViewLogic.StateText(service.Status),
-        "启动类型: " + ServiceViewLogic.StartTypeText(service),
-        "PID: " + (service.Pid?.ToString(CultureInfo.InvariantCulture) ?? "—"),
-        "登录身份: " + (service.Account ?? "—"),
-        "路径: " + (service.ImagePath ?? "—"),
-        "描述: " + (service.Description ?? "—"),
-        "依赖: " + (service.Dependencies.Count == 0 ? "—" : string.Join(", ", service.Dependencies)),
-        "被依赖: " + (service.Dependents.Count == 0 ? "—" : string.Join(", ", service.Dependents)));
+        Loc.T(string.Create(CultureInfo.InvariantCulture, $"服务名称: {service.Name}")),
+        Loc.T(string.Create(CultureInfo.InvariantCulture, $"显示名称: {service.DisplayName}")),
+        Loc.T(string.Create(CultureInfo.InvariantCulture, $"状态: {ServiceViewLogic.StateText(service.Status)}")),
+        Loc.T(string.Create(CultureInfo.InvariantCulture, $"启动类型: {ManagementUi.StartTypeText(service)}")),
+        Loc.T(string.Create(CultureInfo.InvariantCulture, $"PID: {service.Pid?.ToString(CultureInfo.InvariantCulture) ?? "—"}")),
+        Loc.T(string.Create(CultureInfo.InvariantCulture, $"登录身份: {service.Account ?? "—"}")),
+        Loc.T(string.Create(CultureInfo.InvariantCulture, $"路径: {service.ImagePath ?? "—"}")),
+        Loc.T(string.Create(CultureInfo.InvariantCulture, $"描述: {service.Description ?? "—"}")),
+        Loc.T(string.Create(CultureInfo.InvariantCulture, $"依赖: {(service.Dependencies.Count == 0 ? "—" : string.Join(", ", service.Dependencies))}")),
+        Loc.T(string.Create(CultureInfo.InvariantCulture, $"被依赖: {(service.Dependents.Count == 0 ? "—" : string.Join(", ", service.Dependents))}")));
 }

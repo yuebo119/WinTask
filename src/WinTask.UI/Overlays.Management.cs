@@ -365,7 +365,7 @@ public static partial class Overlays
             var progress = new Div { Class = "wt-progress" };
             progress.Children.Add(new Div { Class = "wt-progress-fill", Style = string.Create(CultureInfo.InvariantCulture, $"width:{percent}%") });
             body.Children.Add(progress);
-            body.Children.Add(new Text("正在查询占用… " + percent.ToString(CultureInfo.InvariantCulture) + "% · " + StageText(ui.FileOccupancyStage)) { Class = "wt-field-desc" });
+            body.Children.Add(new Text(Loc.T(string.Create(CultureInfo.InvariantCulture, $"正在查询占用… {percent}% · {StageText(ui.FileOccupancyStage)}"))) { Class = "wt-field-desc" });
         }
 
         if (!string.IsNullOrEmpty(ui.FileOccupancyError))
@@ -380,7 +380,7 @@ public static partial class Overlays
         if (ui.FileOccupancyResult is { } result)
         {
             var summary = new Div { Class = "wt-occ-summary" };
-            summary.Children.Add(new Text(result.Occupants.Count == 0 ? "未发现占用该路径的进程" : "发现 " + result.Occupants.Count.ToString(CultureInfo.InvariantCulture) + " 个占用进程") { Class = "wt-detail-card-title" });
+            summary.Children.Add(new Text(result.Occupants.Count == 0 ? "未发现占用该路径的进程" : Loc.T(string.Create(CultureInfo.InvariantCulture, $"发现 {result.Occupants.Count} 个占用进程"))) { Class = "wt-detail-card-title" });
             if (result.IsPartial)
             {
                 summary.Children.Add(new Span("部分结果") { Class = "wt-mini-badge" });
@@ -411,8 +411,8 @@ public static partial class Overlays
                         Class = "wt-occ-text",
                         Children =
                         [
-                            new Text(occupant.Name + "（PID " + occupant.Pid.ToString(CultureInfo.InvariantCulture) + "）") { Class = "wt-mt-name" },
-                            new Text((occupant.Source == FileOccupancySource.RestartManager ? "Restart Manager" : "句柄扫描") + (string.IsNullOrWhiteSpace(occupant.Path) ? string.Empty : " · " + occupant.Path)) { Class = "wt-mt-sub" },
+                            new Text(Loc.T(string.Create(CultureInfo.InvariantCulture, $"{occupant.Name}（PID {occupant.Pid}）"))) { Class = "wt-mt-name" },
+                            new Text((occupant.Source == FileOccupancySource.RestartManager ? "Restart Manager" : Loc.T("句柄扫描")) + (string.IsNullOrWhiteSpace(occupant.Path) ? string.Empty : " · " + occupant.Path)) { Class = "wt-mt-sub" },
                         ],
                     };
                     row.Children.Add(text);
@@ -426,7 +426,7 @@ public static partial class Overlays
 
             if (result.Unqueryable.Count > 0)
             {
-                body.Children.Add(new Text("无法查询的路径（" + result.Unqueryable.Count.ToString(CultureInfo.InvariantCulture) + "）：" + string.Join("、", result.Unqueryable)) { Class = "wt-field-desc" });
+                body.Children.Add(new Text(Loc.T(string.Create(CultureInfo.InvariantCulture, $"无法查询的路径（{result.Unqueryable.Count}）：{string.Join(Loc.IsEnglish ? ", " : "、", result.Unqueryable)}"))) { Class = "wt-field-desc" });
             }
 
             body.Children.Add(new Div
@@ -484,12 +484,13 @@ public static partial class Overlays
     private static string BuildOccupancyText(FileOccupancyResult result)
     {
         var builder = new StringBuilder();
-        builder.AppendLine("路径: " + result.Path);
-        builder.AppendLine("占用进程: " + result.Occupants.Count.ToString(CultureInfo.InvariantCulture) + (result.IsPartial ? "（部分结果）" : string.Empty));
+        builder.AppendLine(Loc.T(string.Create(CultureInfo.InvariantCulture, $"路径: {result.Path}")));
+        builder.AppendLine(result.IsPartial
+            ? Loc.T(string.Create(CultureInfo.InvariantCulture, $"占用进程: {result.Occupants.Count}（部分结果）"))
+            : Loc.T(string.Create(CultureInfo.InvariantCulture, $"占用进程: {result.Occupants.Count}")));
         foreach (FileOccupant occupant in result.Occupants)
         {
-            builder.AppendLine(occupant.Name + "\tPID " + occupant.Pid.ToString(CultureInfo.InvariantCulture) + "\t"
-                + (occupant.Source == FileOccupancySource.RestartManager ? "Restart Manager" : "句柄扫描") + "\t" + (occupant.Path ?? "—"));
+            builder.AppendLine(occupant.Name + "	PID " + occupant.Pid.ToString(CultureInfo.InvariantCulture) + "	" + (occupant.Source == FileOccupancySource.RestartManager ? "Restart Manager" : Loc.T("句柄扫描")) + "	" + (occupant.Path ?? "—"));
         }
 
         return builder.ToString();
@@ -612,7 +613,7 @@ public static partial class Overlays
                             Children =
                             [
                                 UiKit.Button("取消", model.CloseAdvancedDialog, "ghost"),
-                                UiKit.Button("应用", () => _ = model.ApplyAdvancedOptionsAsync(), "primary", disabled: options is null),
+                                UiKit.Button(Loc.T("应用", "action"), () => _ = model.ApplyAdvancedOptionsAsync(), "primary", disabled: options is null),
                             ],
                         },
                     ],

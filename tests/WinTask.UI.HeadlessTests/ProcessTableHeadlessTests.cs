@@ -3366,7 +3366,7 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(app.GetAttribute("data-wt-reduce-motion")).IsNull();
         await Assert.That(ShellStyles.Css).Contains("data-wt-reduce-motion=\"true\"").WithComparison(StringComparison.Ordinal);
         await Assert.That(ShellStyles.Css).Contains(".wt-classic-menu { position: absolute; top: 30px; left: 8px; width: 240px; max-height: calc(100vh - 48px); }").WithComparison(StringComparison.Ordinal);
-        await Assert.That(ShellStyles.Css).Contains(".wt-settings-nav { width: 170px; flex: none; padding: 10px 8px; display: flex; flex-direction: column; gap: 2px; border-right: 1px solid var(--wt-line); background: var(--wt-card); overflow: auto; }").WithComparison(StringComparison.Ordinal);
+        await Assert.That(ShellStyles.Css).Contains(".wt-settings-nav { width: 194px; flex: none; padding: 10px 8px; display: flex; flex-direction: column; gap: 2px; border-right: 1px solid var(--wt-line); background: var(--wt-card); overflow: auto; }").WithComparison(StringComparison.Ordinal);
         await Assert.That(ShellStyles.Css).Contains(".wt-pt-head-clip { position: relative; z-index: 5; flex: none; height: 55px; overflow: visible; display: flex; background: var(--wt-table-head); border-bottom: 1px solid var(--wt-border-subtle); }").WithComparison(StringComparison.Ordinal);
         await Assert.That(ShellStyles.Css).Contains(".wt-app[data-wt-reduce-motion=\"true\"] {").WithComparison(StringComparison.Ordinal);
         await Assert.That(ShellStyles.Css).Contains("--wt-motion-layout: 0ms;").WithComparison(StringComparison.Ordinal);
@@ -3614,6 +3614,157 @@ public sealed class ProcessTableHeadlessTests
         Element movedNameCell = host.FindAll(e => HasClass(e, "wt-pt-head-cell") && HasClass(e, "name")).First();
         await Assert.That((double)movedNameCell.GetBoundingClientRect().Left).IsGreaterThan((double)nameRect.Left + 20d);
         await Assert.That(host.Root.RootElement.TextContent).Contains("WinTask").WithComparison(StringComparison.Ordinal);
+    }
+
+    [Test]
+    public async Task English_mode_localizes_clipboard_exports_and_context_labels()
+    {
+        var services = new FakeServiceStore();
+        services.Items.Add(new ServiceInfo("Spooler", "Print Spooler", "Print queue", ServiceState.Running, ServiceStartType.Automatic, false, 120, "LocalSystem", @"C:\Windows\System32\spoolsv.exe", "Print", ["RpcSs"], ["Fax"], true, true));
+        services.Items.Add(new ServiceInfo("TestSvc", "Test Service", "Test description", ServiceState.Paused, ServiceStartType.Disabled, false, null, "LocalSystem", @"C:\test.exe", "Test", [], [], true, false));
+        var startup = new FakeStartupStore();
+        startup.Items.Add(new StartupItem("browser", "Browser", "Vendor", "有效", true, StartupLocationKind.RegistryCurrentUser, "\"C:\\browser.exe\"", @"C:\browser.exe", false, false, "HKCU\\Run"));
+        var connections = new FakeConnectionStore();
+        connections.Items.Add(new ConnectionInfo("tcp", ConnectionProtocol.Tcp, ConnectionAddressFamily.IPv4, "127.0.0.1", 5000, "127.0.0.1", 443, ConnectionState.Established, 100, "notepad.exe", @"C:\Windows\notepad.exe", new ProcessKey(100, 1000)));
+        var occupancy = new FakeOccupancyProbe
+        {
+            Result = new FileOccupancyResult(
+                @"C:\temp\a.txt",
+                [
+                    new FileOccupant(100, new ProcessKey(100, 1000), "notepad.exe", @"C:\Windows\notepad.exe", null, FileOccupancySource.RestartManager),
+                    new FileOccupant(101, new ProcessKey(101, 1000), "code.exe", @"C:\code.exe", null, FileOccupancySource.HandleScan),
+                ],
+                true,
+                true,
+                ["C:\\temp\\locked.txt"],
+                "Restart Manager 查询失败，已改用句柄扫描；句柄扫描不可用"),
+        };
+        FakeHistoryService history = PopulatedHistory();
+        AppRuntime runtime = CreateRuntime(services: services, startup: startup, connections: connections, occupancy: occupancy, history: history);
+        await runtime.Sampler.SampleOnceAsync();
+        await runtime.Sampler.SampleOnceAsync();
+        var settings = ChineseSettings();
+        settings.Language.Preference = LanguagePreference.English;
+        var page = new ShellPage { Runtime = runtime, Settings = settings, AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames(20);
+        AppModel model = page.Model!;
+        string? copied = null;
+        model.CopyTextAsync = text =>
+        {
+            copied = text;
+            return Task.CompletedTask;
+        };
+
+        await Assert.That(Loc.T("启动", "nav")).IsEqualTo("Startup");
+        await Assert.That(Loc.T("启动")).IsEqualTo("Start");
+        await Assert.That(Loc.T("应用", "action")).IsEqualTo("Apply");
+        await Assert.That(Loc.T("进程", "col")).IsEqualTo("Process");
+        await Assert.That(Loc.T("禁用", "starttype")).IsEqualTo("Disabled");
+        await Assert.That(Loc.TranslateFor(LanguagePreference.English, "桌面监控")).IsEqualTo("Desktop monitor");
+
+        ProcessViewRow[] viewRows = ProcessViewLogic.BuildView(model.Snapshot.Peek().Rows, string.Empty, ProcessSort.Default, ProcessViewMode.List);
+        model.SelectAllVisible(viewRows);
+        await model.CopySelectedAsync(viewRows);
+        AssertEnglishText(copied, "Name\tStatus\tCPU\tMemory\tDisk\tNetwork\tGPU\tPower");
+        await Assert.That(copied).Contains("Running");
+
+        ProcessRowView first = model.Snapshot.Peek().Rows[0];
+        model.OpenDetail(first);
+        host.RunFrames(10);
+        await ClickButtonAsync(host, "Copy details");
+        AssertEnglishText(copied, "Memory:");
+        await Assert.That(copied).Contains("Working set");
+        await Assert.That(copied).Contains("Power:");
+        await Assert.That(copied).Contains("Publisher / signature:");
+        model.CloseDetail();
+
+        model.SetPage(AppPage.Services);
+        await model.LoadServicesAsync();
+        host.RunFrames(10);
+        ContextMenuModel serviceMenu = ServicesPage.BuildRowMenu(model, services.Items[0], 0, 0);
+        serviceMenu.Items.First(item => item.Label == "复制服务信息").Invoke!.Invoke();
+        await Task.Delay(30);
+        AssertEnglishText(copied, "Running");
+        await Assert.That(copied).Contains("Automatic");
+        model.SelectOnlyService("TestSvc");
+        model.OpenServiceDetail(services.Items[1]);
+        host.RunFrames(10);
+        await ClickButtonAsync(host, "Copy details");
+        AssertEnglishText(copied, "Service name: TestSvc");
+        await Assert.That(copied).Contains("Startup type: Disabled");
+
+        model.SetPage(AppPage.Connections);
+        await model.LoadConnectionsAsync();
+        host.RunFrames(10);
+        ContextMenuModel connectionMenu = ConnectionsPage.BuildRowMenu(model, connections.Items[0], 0, 0);
+        connectionMenu.Items.First(item => item.Label == "复制连接信息").Invoke!.Invoke();
+        await Task.Delay(30);
+        AssertEnglishText(copied, "Established");
+        model.OpenConnectionDetail(connections.Items[0]);
+        host.RunFrames(10);
+        await ClickButtonAsync(host, "Copy details");
+        AssertEnglishText(copied, "Process: notepad.exe");
+        await Assert.That(copied).Contains("Protocol: TCP");
+        await Assert.That(copied).Contains("Status: Established");
+
+        model.OpenFileOccupancy(@"C:\temp\a.txt");
+        await model.QueryFileOccupancyAsync(@"C:\temp\a.txt");
+        host.RunFrames(10);
+        string occupancyUi = host.Root.RootElement.TextContent;
+        AssertNoCjk(occupancyUi);
+        await Assert.That(occupancyUi).Contains("Found 2 occupying processes");
+        await Assert.That(occupancyUi).Contains("Handle scan");
+        await ClickButtonAsync(host, "Copy results");
+        AssertEnglishText(copied, "Path: C:\\temp\\a.txt");
+        await Assert.That(copied).Contains("Occupying processes: 2 (partial results)");
+        await Assert.That(copied).Contains("Handle scan");
+    }
+
+    private static void AssertEnglishText(string? text, string expected)
+    {
+        AssertNoCjk(text);
+        if (string.IsNullOrEmpty(text) || !text.Contains(expected, StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException($"Expected English text containing '{expected}' but got: {text}");
+        }
+    }
+
+    private static void AssertNoCjk(string? text)
+    {
+        if (string.IsNullOrEmpty(text))
+        {
+            return;
+        }
+
+        for (int i = 0; i < text.Length; i++)
+        {
+            char c = text[i];
+            if (c is >= '㐀' and <= '鿿' or >= '豈' and <= '﫿')
+            {
+                throw new InvalidOperationException($"English UI and clipboard text must not contain CJK characters: {text}");
+            }
+        }
+    }
+
+    private static async Task ClickButtonAsync(UiHost host, string label)
+    {
+        List<Element> buttons = host.FindAll(e => HasClassToken(e, "wt-btn") && string.Equals(e.TextContent.Trim(), label, StringComparison.Ordinal));
+        if (buttons.Count != 1)
+        {
+            throw new InvalidOperationException($"Expected one button '{label}' but found {buttons.Count}");
+        }
+
+        Element button = buttons[0];
+        Rect rect = button.GetBoundingClientRect();
+        double x = rect.Left + rect.Width / 2;
+        double y = rect.Top + rect.Height / 2;
+        SendPointer(host, RawPointerEventType.Down, x, y, PointerButtons.Left, PointerButtons.Left);
+        host.RunFrames(2);
+        SendPointer(host, RawPointerEventType.Up, x, y, PointerButtons.Left, PointerButtons.None);
+        host.RunFrames(6);
+        await Task.Delay(30);
     }
 
     private sealed class FakeWaitChainProbe : IWaitChainProbe

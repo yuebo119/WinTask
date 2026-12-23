@@ -213,6 +213,14 @@ public sealed class RulesStartupMcpTests : IDisposable
         await Assert.That(history.IsSuccess).IsTrue();
         await Assert.That(history.Value.Range).IsEqualTo("7d");
 
+        Result<CliOptions> english = CliParser.Parse(["processes", "--lang", "en"]);
+        await Assert.That(english.IsSuccess).IsTrue();
+        await Assert.That(english.Value.Language).IsEqualTo(LanguagePreference.English);
+        Result<CliOptions> chinese = CliParser.Parse(["processes", "--lang", "zh-cn"]);
+        await Assert.That(chinese.IsSuccess).IsTrue();
+        await Assert.That(chinese.Value.Language).IsEqualTo(LanguagePreference.SimplifiedChinese);
+        await Assert.That(CliParser.Parse(["processes", "--lang", "fr"]).IsSuccess).IsFalse();
+
         Result<CliOptions> export = CliParser.Parse(["export", "history", "--format", "wtrace", "--output", "out.wtrace", "--overwrite", "--no-redact"]);
         await Assert.That(export.IsSuccess).IsTrue();
         await Assert.That(export.Value.ExportSource).IsEqualTo("history");

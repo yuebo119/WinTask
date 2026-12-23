@@ -385,7 +385,7 @@ public sealed class PerformancePage : Component
                 Ref = itemRef,
                 Role = Role.Button,
                 TabIndex = 0,
-                AriaLabel = localizedTitle + " " + localizedValue + "，" + Loc.T("可拖动调整顺序"),
+                AriaLabel = localizedTitle + " " + localizedValue + (Loc.IsEnglish ? ", " : "，") + Loc.T("可拖动调整顺序"),
                 OnClick = e =>
                 {
                     e.StopPropagation();

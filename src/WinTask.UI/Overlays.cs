@@ -881,14 +881,12 @@ public static partial class Overlays
         {
             string earliest = status.EarliestUnixMs is { } e ? AppModel.FormatHistoryTime(e) : "—";
             string latest = status.LatestUnixMs is { } l ? AppModel.FormatHistoryTime(l) : "—";
-            statusText = "状态：" + (status.Enabled ? "已开启" : "已关闭")
-                + " · 占用 " + MetricFormatter.FormatBytes(status.SizeBytes)
-                + " · " + status.FrameCount.ToString(System.Globalization.CultureInfo.InvariantCulture) + " 帧 / "
-                + status.SampleCount.ToString(System.Globalization.CultureInfo.InvariantCulture) + " 进程样本 / "
-                + status.EventCount.ToString(System.Globalization.CultureInfo.InvariantCulture) + " 事件"
-                + " · 最早 " + earliest + " · 最新 " + latest
-                + (status.DroppedWrites > 0 ? " · 丢弃 " + status.DroppedWrites.ToString(System.Globalization.CultureInfo.InvariantCulture) + " 批（背压）" : string.Empty)
-                + (status.LastError is { Length: > 0 } error ? " · 最近错误：" + error : string.Empty);
+            string enabledText = status.Enabled ? Loc.T("已开启", "toggle") : Loc.T("已关闭", "toggle");
+            statusText = Loc.T(string.Create(
+                System.Globalization.CultureInfo.InvariantCulture,
+                $"状态：{enabledText} · 占用 {MetricFormatter.FormatBytes(status.SizeBytes)} · {status.FrameCount} 帧 / {status.SampleCount} 进程样本 / {status.EventCount} 事件 · 最早 {earliest} · 最新 {latest}"))
+                + (status.DroppedWrites > 0 ? Loc.T(string.Create(System.Globalization.CultureInfo.InvariantCulture, $" · 丢弃 {status.DroppedWrites} 批（背压）")) : string.Empty)
+                + (status.LastError is { Length: > 0 } error ? Loc.T(string.Create(System.Globalization.CultureInfo.InvariantCulture, $" · 最近错误：{error}")) : string.Empty);
         }
 
         statusCard.Children.Add(new Text(statusText) { Class = "wt-hist-settings-status" });
@@ -1062,10 +1060,10 @@ public static partial class Overlays
             {
                 ProcessRule rule = rules[i];
                 var row = new Div { Class = "wt-rule-row" };
-                string matchText = (rule.MatchKind == RuleMatchKind.Path ? "路径" : "名称") + " · " + rule.Pattern;
+                string matchText = Loc.T(rule.MatchKind == RuleMatchKind.Path ? "路径" : "名称") + " · " + rule.Pattern;
                 string actionText = rule.ActionKind == RuleActionKind.Priority
-                    ? "优先级：" + PriorityText(rule.Priority)
-                    : (rule.EfficiencyEnabled ? "效率模式：开启" : "效率模式：关闭");
+                    ? Loc.T("优先级：") + Loc.T(PriorityText(rule.Priority))
+                    : Loc.T(rule.EfficiencyEnabled ? "效率模式：开启" : "效率模式：关闭");
                 row.Children.Add(new Div
                 {
                     Class = "wt-field-text",
@@ -1086,11 +1084,9 @@ public static partial class Overlays
         RuleRunSummary? summary = model.RuleSummary.Value;
         if (summary is not null)
         {
-            nodes.Add(new Text("上次应用：" + AppModel.FormatHistoryTime(summary.TimestampUnixMs)
-                + " · 匹配 " + summary.Matched.ToString(System.Globalization.CultureInfo.InvariantCulture)
-                + " · 成功 " + summary.Succeeded.ToString(System.Globalization.CultureInfo.InvariantCulture)
-                + " · 权限不足 " + summary.AccessDenied.ToString(System.Globalization.CultureInfo.InvariantCulture)
-                + " · 失败 " + summary.Failed.ToString(System.Globalization.CultureInfo.InvariantCulture))
+            nodes.Add(new Text(Loc.T(string.Create(
+                System.Globalization.CultureInfo.InvariantCulture,
+                $"上次应用：{AppModel.FormatHistoryTime(summary.TimestampUnixMs)} · 匹配 {summary.Matched} · 成功 {summary.Succeeded} · 权限不足 {summary.AccessDenied} · 失败 {summary.Failed}")))
             { Class = "wt-hist-muted" });
         }
 

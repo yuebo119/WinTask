@@ -88,7 +88,7 @@ Windows NPU 性能计数器（能力探测） || Windows NPU performance counter
 — 当前设备未提供 SMART 属性 || — This device does not provide SMART attributes
 — 无法读取 SMBIOS 内存插槽信息 || — Unable to read SMBIOS memory slot information
 ← → (Shift ±48) / Home 复位 || ← → (Shift ±48) / Home to reset
-■ 使用中  || ■ Used 
+■ 使用中  || ■ In use\s
 ■ 可用  || ■ Available 
 ■ 已压缩  || ■ Compressed 
 ■ 硬件保留  || ■ Hardware reserved 
@@ -118,8 +118,8 @@ Windows NPU 性能计数器（能力探测） || Windows NPU performance counter
 任务栏监控（0.2.0+ 规划预览） || Taskbar monitor (planned for 0.2.0+)
 优先级 || Priority
 会话 || Session
-会话累计发送 || Total sent
-会话累计接收 || Total received
+会话累计发送 || Session total sent
+会话累计接收 || Session total received
 低 || Low
 低于正常 || Below normal
 使用中 || In use
@@ -206,7 +206,7 @@ Windows NPU 性能计数器（能力探测） || Windows NPU performance counter
 参数 || Arguments
 参数（可选，直接传给 CreateProcess，不经过 shell） || Arguments (optional, passed directly to CreateProcess, not through a shell)
 发布者 || Publisher
-发现新版本 {result.NewVersion} || New version available: {0}
+发现新版本 {result.NewVersion} || New version {0} available
 发送 || Send
 发送速率 || Send rate
 取消 || Cancel
@@ -225,8 +225,7 @@ Windows NPU 性能计数器（能力探测） || Windows NPU performance counter
 名称\tPID\t状态\tCPU\t内存\n || Name\tPID\tStatus\tCPU\tMemory\n
 名称\tPID\t状态\tCPU\t内存\t磁盘\t网络\tGPU\t电源\n || Name\tPID\tStatus\tCPU\tMemory\tDisk\tNetwork\tGPU\tPower\n
 名称\t状态\tCPU\t内存\t磁盘\t网络\tGPU\t电源 || Name\tStatus\tCPU\tMemory\tDisk\tNetwork\tGPU\tPower
-名称列固定在最前 || Name column fixed first
-名称列固定显示 || Name column fixed visible
+名称列固定显示 || Name column is always shown
 后台刷新间隔 || Background refresh interval
 向右移动 || Move right
 向左移动 || Move left
@@ -247,7 +246,6 @@ Windows NPU 性能计数器（能力探测） || Windows NPU performance counter
 命令面板搜索 || Command palette search
 固件 || Firmware
 固件 / Secure Boot || Firmware / Secure Boot
-图形更改为 || Graph type
 图表时间窗口 || Chart time window
 在悬停提示中追加内存占用与进程数量摘要 || Append memory usage and process count summary to the hover tooltip
 在系统托盘显示 WinTask 图标 || Show WinTask icon in the system tray
@@ -337,7 +335,7 @@ Windows 进程 || Windows processes
 当前 || Current
 当前 / 基准频率 || Current / Base frequency
 当前 / 完全充电 / 设计容量 || Current / Full charge / Design capacity
-当前列宽为默认值 || Column width is at default
+当前列宽为默认值 || Column width is already default
 当前容量 || Current capacity
 当前权限、按次 UAC Helper 与替换任务管理器（IFEO）。 || Current privileges, per-action UAC Helper and Task Manager replacement (IFEO).
 当前权限： || Current privileges: 
@@ -464,7 +462,7 @@ Windows 进程 || Windows processes
 查看(V) || View(V)
 查看快捷键 || View shortcuts
 标准 CPU 利用率：Δ进程 CPU 时间 ÷ (ΔWall × 逻辑处理器数) × 100 || Standard CPU utilization: Δ process CPU time ÷ (ΔWall × logical processors) × 100
-标准口径 · 旧 TM 口径  || Standard / Legacy TM metric
+标准口径 · 旧 TM 口径  || Standard metric · Legacy TM metric\s
 标准权限 || Standard privileges
 标准权限读取；不安装驱动或服务 || Read with standard privileges; no drivers or services installed
 树 || Tree
@@ -546,7 +544,7 @@ Windows 进程 || Windows processes
 空闲状态（C-State） || Idle states (C-State)
 立即刷新 || Refresh now
 立即刷新快照 || Refresh snapshot now
-立即可用 DirectX || DirectX available immediately
+立即可用 DirectX || DirectX version
 签名 || Signature
 简体中文 || Simplified Chinese
 管理员 || Administrator
@@ -732,7 +730,6 @@ NUMA 节点 {0} || NUMA node {0}
 使用电池 · 放电功率 {0}（估算） || On battery · Discharge power {0} (estimated)
 已接通电源 · 放电功率 {0}（估算） || On AC · Discharge power {0} (estimated)
 正在充电 · 放电功率 {0}（估算） || Charging · Discharge power {0} (estimated)
-{0}：{1} || {0}: {1}
 处理器利用率聚合 · {0} || Processor utilization aggregate · {0}
 {0} 物理内存 || {0} physical memory
 使用中 / {0} || In use / {0}
@@ -757,7 +754,7 @@ NUMA 节点 {0} || NUMA node {0}
 版本、手动更新、许可证、第三方组件与支持信息。 || Version, manual updates, license, third-party components and support.
 项目与支持 || Project & support
 正式版 || Release
-快速、原生、诚实的 Windows 任务管理器与诊断台。 || A fast, native, honest Windows task manager and diagnostics console.
+快速、原生、诚实的 Windows 任务管理器与诊断台。 || A fast, native, trustworthy Windows task manager and diagnostics console.
 C# 15 / .NET 11 NativeAOT 单文件 · 无服务、无驱动 · 默认离线、零遥测 || C# 15 / .NET 11 NativeAOT single file · no service or driver · offline by default · zero telemetry
 当前以管理员权限运行。 || Running with administrator privileges.
 当前以标准权限运行；部分系统进程信息与操作受限。 || Running with standard privileges; some system process details and actions are restricted.
@@ -803,7 +800,6 @@ WinTask 依据 MIT License 发布；以下为随应用嵌入的完整许可文�
 诊断与日志 || Diagnostics & logs
 版本、更新、许可证、版权声明与支持信息。 || Version, updates, license, copyright notices and support information.
 C# 15 / .NET 11 NativeAOT 单文件 · 无服务 · 无驱动 · 默认离线 · 零遥测 || C# 15 / .NET 11 NativeAOT single file · no service or driver · offline by default · zero telemetry
-版本与更新 || Version & updates
 未检查 || Not checked
 检查中 || Checking
 已是最新 || Up to date
@@ -820,9 +816,8 @@ C# 15 / .NET 11 NativeAOT 单文件 · 无服务 · 无驱动 · 默认离线 ·
 取消下载 || Cancel download
 更新包 v{0} 已就绪 || Update package v{0} is ready
 已通过 Authenticode 签名校验，可重启并安装更新。 || Authenticode signature verified; restart to install the update.
-未签名构建：该更新包未做代码签名，仅通过 GitHub Release 的 SHA-256 校验；点击“重启并更新”即表示确认安装。 || Unsigned build: this package is not code-signed and is verified only by the GitHub Release SHA-256 checksum; clicking “Restart and update” confirms installation.
+未签名构建：该更新包未做代码签名，仅通过 GitHub Release 的 SHA-256 校验；点击“重启并更新”即表示确认安装。 || Unsigned build: this package is not code-signed and is verified only by the GitHub Release SHA-256 checksum; clicking "Restart and update" confirms installation.
 重启并更新 || Restart and update
-检查更新 || Check for updates
 查看发行版 || View releases
 源代码、正式版本发布、问题反馈与更新日志；点击上方链接可直接打开 GitHub 仓库。 || Source code, stable releases, issue tracking and changelog; click the link above to open the GitHub repository.
 打开 GitHub 仓库 || Open GitHub repository
@@ -846,7 +841,7 @@ WinTask 依据 MIT License 发布；版权 © 2026 WinTask contributors。使用
 正在下载更新 {0}% || Downloading update {0}%
 更新包 v{0} 已下载并通过 SHA-256 校验 || Update package v{0} downloaded and SHA-256 verified
 更新已下载并校验完成 || Update downloaded and verified
-已取消下载 || Download cancelled
+已取消下载 || Download canceled
 更新下载失败 || Update download failed
 更新下载失败，请稍后重试 || Update download failed; please try again later
 正在准备重启并安装更新… || Preparing to restart and install the update…
@@ -869,7 +864,7 @@ GitHub Releases 页面地址无效 || GitHub Releases page URL is invalid
 {0} 格式无效或缺少 {1} 校验和 || {0} is invalid or missing the {1} checksum
 {0} 与 GitHub 资产摘要不一致 || {0} does not match the GitHub asset digest
 检查更新超时，请稍后重试 || Update check timed out; please try again later
-检查更新已取消 || Update check cancelled
+检查更新已取消 || Update check canceled
 无法连接 GitHub Releases，请检查网络 || Unable to reach GitHub Releases; check your network connection
 读取 GitHub Releases 响应失败 || Failed to read the GitHub Releases response
 更新信息无效 || Update information is invalid
@@ -880,7 +875,7 @@ GitHub Releases 页面地址无效 || GitHub Releases page URL is invalid
 更新包 SHA-256 校验失败 || Update package SHA-256 verification failed
 更新包 Authenticode 签名无效（{0}） || Update package Authenticode signature is invalid ({0})
 下载更新超时，请稍后重试 || Update download timed out; please try again later
-更新下载已取消 || Update download cancelled
+更新下载已取消 || Update download canceled
 无法下载更新，请检查网络 || Unable to download the update; check your network connection
 无法保存更新包 || Unable to save the update package
 更新包不存在或校验失败，请重新下载 || Update package is missing or failed verification; please download it again
@@ -924,7 +919,6 @@ I/O 优先级 || I/O priority
 共享（近似） || Shared (approximate)
 关键 || Critical
 其他 || Other
-内存 · Private Working Set || Memory · Private Working Set
 内存/磁盘/网络列显示实际值或占系统容量百分比 || Show actual values or percentage of system capacity for memory/disk/network columns
 内存优先级 || Memory priority
 删除启动项 || Delete startup item
@@ -965,7 +959,6 @@ I/O 优先级 || I/O priority
 已失效 || Invalid
 已建立 || Established
 已禁用 || Disabled
-已启用 || Enabled
 常规 || General
 应用包 || App package
 很低 || Very low
@@ -1030,7 +1023,7 @@ I/O 优先级 || I/O priority
 置前 || Bring to front
 自动 || Automatic
 自动宽度 || Auto width
-自动（延迟启动） || Automatic (delayed start)
+自动（延迟启动） || Automatic (Delayed Start)
 被依赖 || Dependents
 计划任务 || Scheduled task
 请先选择服务 || Select a service first
@@ -1062,9 +1055,7 @@ I/O 优先级 || I/O priority
 上次 BIOS 所用时间: — || Last BIOS time: —
 —（需要每连接 ETW 观测） || — (requires per-connection ETW observation)
 —（需要连接建立观测） || — (requires connection establishment observation)
-{a}，{b}，{c} || {0}, {1}, {2}
 {a}（{b} 个连接） || {0} ({1} connections)
-{a} · {b} || {0} · {1}
 WinTask — {a} || WinTask — {0}
 {a} 个服务 · {b} 运行中 || {0} services · {1} running
 {a} 个启动项 · {b} 已启用 · {c} 已禁用 || {0} startup items · {1} enabled · {2} disabled
@@ -1081,9 +1072,9 @@ CPU 集 {a} || CPU set {0}
 工作集 {a} · 提交 {b} || Working set {0} · Commit {1}
 读 {a} · 写 {b} || Read {0} · Write {1}
 引擎：{a} || Engine: {0}
-发现 {a} 个占用进程 || {0} occupying processes found
+发现 {a} 个占用进程 || Found {0} occupying processes
 监听 {a} · 已建立 {b} · UDP {c} || Listening {0} · Established {1} · UDP {2}
-标准口径 · 旧 TM 口径 {a} || Standard formula · Legacy TM formula {0}
+标准口径 · 旧 TM 口径 {a} || Standard · Legacy TM {0}
 列分类：{a} || Column category: {0}
 上次 BIOS 所用时间：{a} || Last BIOS time: {0}
 显示名称 || Display name
@@ -1108,9 +1099,9 @@ CPU 集 {a} || CPU set {0}
 高级操作… || Advanced actions…
 启动类型… || Startup type…
 重新启动资源管理器 || Restart Explorer
-复制分组信息 || Group information copied
-复制服务信息 || Service information copied
-复制连接信息 || Connection information copied
+复制分组信息 || Copy group info
+复制服务信息 || Copy service info
+复制连接信息 || Copy connection info
 在详情面板查看全部窗口 || View all windows in details
 切换到：{a} || Switch to: {0}
 最小化：{a} || Minimize: {0}
@@ -1154,7 +1145,6 @@ CPU 集 {a} || CPU set {0}
 已用 || Used
 单击打开 WinTask · 右键菜单 || Click to open WinTask · Right-click for menu
 调整{0}列宽 || Resize {0} column
-
 打开所在文件夹 || Open folder
 找不到文件 || File not found
 无法打开所在文件夹 || Unable to open containing folder
@@ -1172,7 +1162,7 @@ CPU 集 {a} || CPU set {0}
 关闭后不在进程页显示严重/警告横幅，减少打扰；诊断仍会在后台评估并记录历史。 || Hide critical/warning banners on the Processes page to reduce interruptions; diagnosis still runs in the background and records history.
 刷新诊断 || Refresh diagnosis
 清空历史警告 || Clear warning history
-本地黑匣子（SQLite WAL）默认保留 7 天，可扩展至 30 天；数据只保存在本机，零遥测。 || The local black box (SQLite WAL) keeps 7 days by default and can extend to 30 days; data stays on this machine with zero telemetry.
+本地黑匣子（SQLite WAL）默认保留 7 天，可扩展至 30 天；数据只保存在本机，零遥测。 || The local black-box recorder (SQLite WAL) keeps 7 days by default and can extend to 30 days; data stays on this machine with zero telemetry.
 历史存储未初始化（可能无法打开数据库或目录无权限）。 || History storage is not initialized (database cannot be opened or the directory is not accessible).
 数据库位置：{path} || Database location: {0}
 刷新状态 || Refresh status
@@ -1190,11 +1180,11 @@ CPU 集 {a} || CPU set {0}
 保留天数：7 天 || Retention days: 7 days
 保留天数：14 天 || Retention days: 14 days
 保留天数：30 天 || Retention days: 30 days
-温层 Top 进程 || Warm-layer top processes
-每 5 秒帧记录的进程范围（热层始终保留最近 10 分钟） || Processes recorded in 5-second frames (the hot ring always keeps the last 10 minutes)
-温层 Top 进程：Top 20 || Warm-layer top processes: Top 20
-温层 Top 进程：Top 40 || Warm-layer top processes: Top 40
-温层 Top 进程：全部 || Warm-layer top processes: All
+温层 Top 进程 || Warm-tier top processes
+每 5 秒帧记录的进程范围（热层始终保留最近 10 分钟） || Processes recorded in 5-second frames (the hot tier always keeps the last 10 minutes)
+温层 Top 进程：Top 20 || Warm-tier top processes: Top 20
+温层 Top 进程：Top 40 || Warm-tier top processes: Top 40
+温层 Top 进程：全部 || Warm-tier top processes: All
 超过 7 天按分钟聚合 || Aggregate per minute beyond 7 days
 超出 7 天的保留数据按 1 分钟均值/极值/占用最高进程聚合，查询精度标注 || Retained data older than 7 days is aggregated per minute (avg/min/max and busiest process); query precision is labeled
 记录系统事件 || Record system events
@@ -1205,7 +1195,7 @@ MCP 只读接口 || MCP read-only interface
 默认关闭；仅同用户命名管道、字段白名单、只读查询（不含命令行/账户/连接地址） || Off by default; same-user named pipe only, field allowlist, read-only queries (no command line/account/remote address)
 观察列表 || Watch list
 历史写入由单后台线程批量事务执行，不阻塞采样；磁盘满/权限失败会显示在状态中而不会崩溃。含命令行/路径/用户名的导出默认脱敏；清除与按进程删除需确认。 || History writes use a single background thread with batched transactions and never block sampling; disk-full/permission failures appear in status instead of crashing. Exports redact command lines/paths/usernames by default; clearing and per-process deletion require confirmation.
-历史警告（最近 {count} 条，新警告在最前） || Warning history (latest {0}, newest first)
+历史警告（最近 {count} 条，新警告在最前） || Warning history (most recent {0}, newest first)
 暂无历史警告。诊断横幅和警告/错误提示出现后会记录在这里。 || No warning history yet. Diagnosis banners and warning/error notices are recorded here when they appear.
 严重 || Critical
 提示 || Info
@@ -1243,7 +1233,833 @@ Top 进程 · 回放时刻附近 || Top processes · near replay moment
 无法打开导入的历史副本 || Unable to open the imported history copy
 已恢复追踪本机实时历史 || Returned to local live history
 已追踪最新历史 || Tracking latest history
-导入副本为只读；请先点击“返回实时历史”再管理本机历史 || The imported copy is read-only; click “Back to live history” before managing local history
-导入副本为只读；请先点击“返回实时历史”再执行清理 || The imported copy is read-only; click “Back to live history” before cleaning up
-导入副本（只读）· {0} · 数据时间 {1} – {2} · 不影响本机历史 || Imported copy (read-only) · {0} · data time {1} – {2} · does not affect local history
+导入副本为只读；请先点击“返回实时历史”再管理本机历史 || The imported copy is read-only; click "Back to live history" before managing local history
+导入副本为只读；请先点击“返回实时历史”再执行清理 || The imported copy is read-only; click "Back to live history" before cleaning up
+导入副本（只读）· {0} · 数据时间 {1} – {2} · 不影响本机历史 || Imported copy (read-only) · {0} · data range {1} – {2} · does not affect local history
 未知文件 || Unknown file
+[nav] 启动 || Startup
+[nav] 启动 (Ctrl+4) || Startup (Ctrl+4)
+[col] 进程 || Process
+[card] 进程 || Process
+[waitchain] 进程 || Process
+[action] 应用 || Apply
+[toggle] 已开启 || On
+[toggle] 已关闭 || Off
+[toggle] 启用 || Enable
+[toggle] 关闭 || Disable
+切换到启动 || Switch to Startup
+当前环境不支持本地历史 || Local history is not supported in this environment
+读取历史帧失败 || Failed to load history frames
+读取历史失败 || Failed to load history
+本地历史未启用 || Local history is disabled
+导出历史失败 || Failed to export history
+导入 .wtrace 失败 || Failed to import .wtrace
+将删除本机保存的所有历史帧、进程样本、进程生命周期和事件。此操作不可撤销。 || Delete all locally stored history frames, process samples, process lifecycles and events? This cannot be undone.
+清除 || Clear
+已清除本地历史 || Local history cleared
+清除历史失败 || Failed to clear history
+删除进程历史 || Delete process history
+将删除 {0} 的历史样本、生命周期记录与相关事件。此操作不可撤销。 || Delete history samples, lifecycle records and related events for {0}? This cannot be undone.
+删除 || Delete
+已删除 {0} 的历史（{1} 条） || Deleted history for {0} ({1} entries)
+删除进程历史失败 || Failed to delete process history
+执行历史清理失败 || Failed to run history cleanup
+已取消观察 {0} || Stopped watching {0}
+无法观察该进程 || Unable to watch this process
+已加入观察列表：{0}（跨启动持续记录，容量有界） || Added to watch list: {0} (persisted across sessions, bounded capacity)
+该进程已不在当前快照中，无法打开实时详情 || This process is no longer in the current snapshot; live details cannot be opened
+已复制诊断摘要 || Diagnostic summary copied
+无法读取签名与哈希 || Unable to read signature and hash
+当前环境不支持等待链分析（WCT） || Wait chain analysis (WCT) is not supported in this environment
+等待链查询失败 || Wait chain query failed
+无法查询 UAC 虚拟化 || Unable to query UAC virtualization
+当前环境不支持创建进程转储 || Process dump creation is not supported in this environment
+创建进程转储 || Create process dump
+将为 {0} 创建用户态转储文件：\n{1}\n转储可能包含进程内存中的敏感数据，请妥善保管；失败不会自动重试。 || Create a user-mode dump for {0} at:\n{1}\nDumps may contain sensitive data from process memory; handle them securely. Failed attempts are not retried automatically.
+创建转储 || Create dump
+创建转储失败 || Failed to create dump
+已创建转储：{0}（{1}） || Dump created: {0} ({1})
+当前环境不支持 UAC 虚拟化 || UAC virtualization is not supported in this environment
+启用 UAC 文件虚拟化 || Enable UAC file virtualization
+关闭 UAC 文件虚拟化 || Disable UAC file virtualization
+将修改 {0} 的令牌虚拟化设置；需要管理员权限，失败时保持原状态。 || Change token virtualization for {0}? Administrator privileges are required; the current state is kept on failure.
+已更新 UAC 虚拟化 || UAC virtualization updated
+切换 UAC 虚拟化失败 || Failed to change UAC virtualization
+无法评估启动影响 || Unable to evaluate startup impact
+当前环境不支持持久规则 || Persistent rules are not supported in this environment
+回滚上次规则应用 || Roll back last rule application
+将把上次成功应用过规则的进程恢复为应用前的优先级与效率模式状态。 || Restore processes from the last successful rule application to their previous priority and efficiency mode state.
+回滚 || Roll back
+已回滚 {0} 个进程 || Rolled back {0} processes
+回滚失败 || Rollback failed
+已保存规则 || Rule saved
+保存规则失败 || Failed to save rule
+已删除规则 || Rule deleted
+更新规则失败 || Failed to update rule
+导出规则失败 || Failed to export rules
+规则 JSON 已复制到剪贴板 || Rule JSON copied to clipboard
+已导入 {0} 条规则 || Imported {0} rules
+导入规则失败 || Failed to import rules
+请输入要匹配的进程名或路径 || Enter a process name or path to match
+无法读取规则文件 || Unable to read the rules file
+当前环境不支持服务枚举 || Service enumeration is not supported in this environment
+读取服务失败 || Failed to load services
+当前环境不支持服务操作 || Service actions are not supported in this environment
+已发送启动请求 || Start request sent
+已发送暂停请求 || Pause request sent
+已发送恢复请求 || Resume request sent
+已发送停止请求 || Stop request sent
+已发送重启请求 || Restart request sent
+停止服务 || Stop service
+重启服务 || Restart service
+服务操作 || Service action
+将停止服务“{0}”。该服务属于受保护的系统服务，停止后可能影响系统网络、音频或安全功能。 || Stop service "{0}"? This is a protected system service; stopping it may affect system networking, audio or security.
+将停止服务“{0}”。依赖此服务的其他服务可能一并受影响。 || Stop service "{0}"? Other services that depend on it may also be affected.
+将重启服务“{0}”。该服务属于受保护的系统服务，重启期间相关系统功能会短暂不可用。 || Restart service "{0}"? This is a protected system service; related system functions may be briefly unavailable during restart.
+将重启服务“{0}”。 || Restart service "{0}"?
+将删除服务“{0}”（{1}）。删除后需要重新安装对应软件才能恢复，不会删除程序文件。 || Delete service "{0}" ({1})? The associated software must be reinstalled to restore it; program files will not be deleted.
+继续 || Continue
+再次确认删除服务 || Confirm service deletion again
+请再次确认删除“{0}”。此操作不可撤销。 || Please confirm deleting "{0}" again. This action cannot be undone.
+服务已删除 || Service deleted
+将对 {0} 个服务执行“{1}”，其中包含受保护的系统服务，可能影响系统功能。 || Run "{1}" on {0} services? This selection includes protected system services and may affect system functions.
+将对 {0} 个服务执行“{1}”。 || Run "{1}" on {0} services?
+已完成 {0} 个服务操作 || Completed {0} service actions
+缺少文件路径 || Missing file path
+已在资源管理器中定位文件 || Opened the file location in File Explorer
+已更新启动类型 || Startup type updated
+服务操作失败 || Service action failed
+当前环境无法打开服务管理器 || The Services console cannot be opened in this environment
+正在读取服务… || Loading services…
+通过服务控制管理器枚举本地服务 || Enumerating local services via Service Control Manager
+无法读取服务 || Unable to load services
+没有匹配的服务 || No matching services
+调整搜索关键词或状态筛选。 || Adjust the search query or status filter.
+已复制服务信息 || Service information copied
+当前服务不支持暂停 || This service does not support pausing
+已复制服务详情 || Service details copied
+删除服务（需二次确认） || Delete service (requires second confirmation)
+仅运行或已暂停的服务可以停止 || Only running or paused services can be stopped
+仅运行中的服务可以重启 || Only running services can be restarted
+当前选择不支持暂停 || The current selection does not support pausing
+服务名称: {0} || Service name: {0}
+显示名称: {0} || Display name: {0}
+启动类型: {0} || Startup type: {0}
+登录身份: {0} || Logon account: {0}
+描述: {0} || Description: {0}
+依赖: {0} || Dependencies: {0}
+被依赖: {0} || Dependents: {0}
+状态: {0} || Status: {0}
+当前环境不支持启动项枚举 || Startup item enumeration is not supported in this environment
+读取启动项失败 || Failed to load startup items
+当前环境不支持启动项操作 || Startup item actions are not supported in this environment
+禁用启动项 || Disable startup item
+将禁用启动项“{0}”。禁用后下次登录 Windows 时不会自动运行，可随时重新启用。 || Disable startup item "{0}"? It will not run automatically at the next Windows sign-in and can be re-enabled at any time.
+已启用启动项 || Startup item enabled
+已禁用启动项 || Startup item disabled
+启动项操作失败 || Startup item action failed
+请先选择启动项 || Select a startup item first
+将禁用 {0} 个启动项。禁用后下次登录 Windows 时不会自动运行，可随时重新启用。 || Disable {0} startup items? They will not run automatically at the next Windows sign-in and can be re-enabled at any time.
+已启用 {0} 个启动项 || Enabled {0} startup items
+已禁用 {0} 个启动项 || Disabled {0} startup items
+应用包启动项只能禁用，不能删除 || App package startup items can only be disabled, not deleted
+将删除启动项“{0}”。快捷方式会移至回收站，不会删除程序文件。 || Delete startup item "{0}"? The shortcut will be moved to the Recycle Bin; program files will not be deleted.
+将删除启动项“{0}”。不会删除程序文件。 || Delete startup item "{0}"? Program files will not be deleted.
+再次确认删除启动项 || Confirm startup item deletion again
+请再次确认删除“{0}”。 || Please confirm deleting "{0}" again.
+已删除启动项 || Startup item deleted
+删除启动项失败 || Failed to delete startup item
+正在读取启动项… || Loading startup items…
+枚举注册表 Run、启动文件夹、应用包与计划任务 || Enumerating registry Run entries, startup folders, app packages and scheduled tasks
+无法读取启动项 || Unable to load startup items
+没有匹配的启动项 || No matching startup items
+调整搜索关键词、状态或位置筛选。 || Adjust the search query, status or location filter.
+已复制启动命令 || Startup command copied
+应用包启动项只能禁用 || App package startup items can only be disabled
+目标文件不存在或快捷方式无法解析，此启动项可能已失效。 || The target file does not exist or the shortcut cannot be resolved; this startup item may be invalid.
+管理员（按次 UAC） || Administrator (per-action UAC)
+评估中… || Evaluating…
+正在评估登录时间线… || Evaluating sign-in timeline…
+当前环境不支持连接枚举 || Connection enumeration is not supported in this environment
+读取连接失败 || Failed to load connections
+仅支持断开 IPv4 TCP 连接；IPv6/UDP 不提供强制断开 || Only IPv4 TCP connections can be disconnected; forced disconnect is not available for IPv6/UDP
+当前环境不支持断开连接 || Disconnecting is not supported in this environment
+将断开 {0} 个 IPv4 TCP 连接，相关应用可能会自动重连。 || Disconnect {0} IPv4 TCP connections? Associated applications may reconnect automatically.
+断开 {0} 个连接 || Disconnect {0} connections
+断开连接失败 || Failed to disconnect
+已断开 {0} 个连接 || Disconnected {0} connections
+进程已退出或不在当前快照中 || The process has exited or is no longer in the current snapshot
+已定位到进程 || Process located
+已定位到进程：{0} || Located process: {0}
+当前环境不支持文件选择，请直接输入或拖入路径 || File selection is not supported in this environment; enter or drop a path instead
+选择文件失败 || Failed to select a file
+未知 || Unknown
+显示系统 || Show system
+显示系统进程的连接 || Show connections from system processes
+断开选中连接 || Disconnect selected connections
+正在读取连接… || Loading connections…
+通过 IP Helper 枚举 TCP/UDP 端点 || Enumerating TCP/UDP endpoints via IP Helper
+无法读取连接 || Unable to load connections
+没有匹配的连接 || No matching connections
+调整搜索关键词或协议/状态筛选。 || Adjust the search query or protocol/state filters.
+未知/无所属 || Unknown / unattributed
+已复制连接信息 || Connection information copied
+已复制连接详情 || Connection details copied
+PID 0 没有对应的用户态进程 || PID 0 has no corresponding user-mode process
+进程: {0} || Process: {0}
+协议: {0} / {1} || Protocol: {0} / {1}
+本地地址: {0} || Local address: {0}
+远端地址: {0} || Remote address: {0}
+诊断建议 || Diagnostic suggestions
+单轮 {0} ms · 本地确定性规则 || {0} ms single pass · local deterministic rules
+部分结果 · {0} ms || Partial results · {0} ms
+查看历史警告 || View warning history
+部分结果 || Partial results
+关闭诊断 {0} || Close diagnosis: {0}
+关闭此诊断建议 || Dismiss this diagnosis
+显示诊断警告横幅 || Show diagnosis warning banners
+历史警告 ({0}) || Warning history ({0})
+诊断提醒（{0} 条） || Diagnosis alerts ({0})
+查看全部 {0} 条报警 || View all {0} alerts
+诊断 || Diagnosis
+查看警告：{0} {1} || View warning: {0} {1}
+警告：{0} {1} || Warning: {0} {1}
+提示 · {0}\n{1}\n{2} || Info · {0}\n{1}\n{2}
+诊断 · {0}\n{1}\n{2} || Diagnosis · {0}\n{1}\n{2}
+本地历史不可用 || Local history unavailable
+当前运行环境未启用 SQLite 历史存储；历史页不显示假数据。 || SQLite history storage is not enabled in this environment; the History page does not show fake data.
+本地历史已关闭 || Local history is off
+可在 设置 → 历史 中开启本地黑匣子（默认保留 7 天；数据仅保存在本机，零遥测）。 || Enable the local black-box recorder in Settings → History (7 days retained by default; data stays on this machine with zero telemetry).
+暂无历史数据 || No history data yet
+历史通常每 5 秒记录一次系统与 Top 进程样本；运行一段时间后这里会出现 KPI、趋势与事件。 || History records system and top-process samples about every 5 seconds; KPIs, trends and events will appear here after it runs for a while.
+读取中 || Loading
+1 小时 || 1 hour
+24 小时 || 24 hours
+对比上一时段 || Compare previous period
+对比：开 || Compare: on
+对比：关 || Compare: off
+在同一图表中叠加上一时段的趋势 || Overlay the previous period's trend on the same chart
+刷新历史 || Refresh history
+导出当前时段（默认脱敏命令行/路径/用户名） || Export current range (command lines, paths and user names redacted by default)
+导入 || Import
+历史 KPI || History KPIs
+峰值 {0} · 最低 {1} || Peak {0} · Min {1}
+峰值 {0} · 最低 {1} · 对比上一时段 || Peak {0} · Min {1} · compared with previous period
+{0} 平均 {1}，{2} || {0} average {1}, {2}
+趋势指标 || Trend metric
+所选时段暂无采样点（缺失数据不插值） || No samples in the selected range (missing data is not interpolated)
+事件时间线 || Event timeline
+{0} 条 || {0} entries
+暂无事件（CPU/内存/磁盘/GPU 持续高压与采样空档会记录在这里） || No events yet (sustained CPU/memory/disk/GPU pressure and sampling gaps are recorded here)
+事件 {0} {1} || Event {0} {1}
+回放该时刻 || Replay this moment
+复制事件摘要 || Copy event summary
+已复制事件摘要 || Event summary copied
+导出所选时段 .wtrace || Export selected range as .wtrace
+历史事件 || History events
+搜索 Top 进程 || Search top processes
+仅观察 || Watched only
+仅观察：开 || Watched only: on
+仅观察：关 || Watched only: off
+只显示观察列表中的进程 || Show only processes in the watch list
+观察列表 {0} 项 || Watch list: {0} items
+历史 Top 进程 || History top processes
+趋势 || Trend
+平均 CPU || Avg CPU
+变化 || Change
+峰值 CPU || Peak CPU
+内存峰值 || Peak memory
+样本 || Samples
+ETW 按 PID 归属的累计网络流量 || Cumulative network traffic attributed by PID via ETW
+{0} 平均 CPU {1} || {0} average CPU {1}
+查看进程详情 || View process details
+复制进程名 || Copy process name
+已复制进程名 || Process name copied
+取消观察该进程 || Stop watching this process
+观察该进程 || Watch this process
+删除该进程历史 || Delete this process's history
+所选时段没有匹配的进程样本 || No matching process samples in the selected range
+打开提醒中心查看全部历史警告 || Open Alert Center to view all warning history
+关闭回放 || Exit replay
+该时刻没有可用的历史帧（缺失数据不伪造）。 || No history frame is available for this moment (missing data is not fabricated).
+该时刻附近最忙进程 || Busiest processes near this moment
+没有匹配的列 || No matching columns
+正在查询占用… {0}% · {1} || Checking occupancy… {0}% · {1}
+未发现占用该路径的进程 || No processes are using this path
+句柄扫描超时 || Handle scan timed out
+句柄扫描 || Handle scan
+无法查询的路径（{0}）：{1} || Paths that could not be queried ({0}): {1}
+已复制文件占用结果 || File occupancy results copied
+Restart Manager 查询 || Restart Manager query
+准备中 || Preparing
+路径: {0} || Path: {0}
+占用进程: {0} || Occupying processes: {0}
+占用进程: {0}（部分结果） || Occupying processes: {0} (partial results)
+{0}（PID {1}） || {0} (PID {1})
+（部分结果） || (partial results)
+正在读取进程高级设置… || Loading advanced process settings…
+当前系统不支持 CPU 集，或未返回可用 CPU 集。 || CPU sets are not supported on this system, or no CPU sets were returned.
+拾取屏幕窗口… || Pick screen window…
+列显示 || Show columns
+状态：{0} · 占用 {1} · {2} 帧 / {3} 进程样本 / {4} 事件 · 最早 {5} · 最新 {6} || Status: {0} · {1} used · {2} frames / {3} process samples / {4} events · Earliest {5} · Latest {6}
+ · 丢弃 {0} 批（背压） ||  · {0} batches dropped (backpressure)
+ · 最近错误：{0} ||  · Last error: {0}
+PID {0} · 跨启动保留样本 || PID {0} · samples kept across sessions
+已忽略 {0} 个进程的泄漏提示 || Leak hints ignored for {0} processes
+恢复提示 || Restore hints
+已恢复泄漏提示 || Leak hints restored
+诊断警告横幅在当前条件解除、手动关闭或关闭“显示进程页诊断警告横幅”后消失；警告/错误 Toast 会自动隐藏。两种情况都会保留在上面的历史中。 || Diagnosis warning banners disappear when the condition clears, when dismissed manually, or when "Show diagnosis warning banners on Processes" is turned off; warning/error toasts hide automatically. Both remain in the history above.
+新建规则 || New rule
+立即应用到当前进程 || Apply to current processes now
+回滚上次应用 || Roll back last application
+导入规则文件 || Import rules file
+导出规则 JSON || Export rules JSON
+规则名称（可选） || Rule name (optional)
+规则名称 || Rule name
+进程名（如 code.exe 或 *.exe） || Process name (e.g. code.exe or *.exe)
+完整路径（如 C:\\Tools\\app.exe 或 C:\\Tools\\*） || Full path (e.g. C:\\Tools\\app.exe or C:\\Tools\\*)
+匹配模式 || Match pattern
+匹配方式 || Match by
+按名称匹配进程名，按路径匹配完整映像路径；支持 * 与 ? 通配 || Match the process name by name or the full image path by path; supports * and ? wildcards
+进程名 || Process name
+完整路径 || Full path
+动作 || Action
+设置 CPU 优先级或切换效率模式 || Set CPU priority or toggle efficiency mode
+应用到匹配进程的优先级类 || Priority class applied to matching processes
+空闲 || Idle
+启用效率模式 || Enable efficiency mode
+降低匹配进程的调度优先级与功耗 || Lower scheduling priority and power usage for matching processes
+保存规则 || Save rule
+尚未配置规则。规则仅在点击“应用”或下次启动时生效，不会静默修改进程。 || No rules configured yet. Rules apply only when you click "Apply" or at the next startup and never modify processes silently.
+规则优先级上限为“高”（不提供实时优先级）；权限不足或失败会记录计数，不自动重试；回滚会把上次成功应用的进程恢复到之前的优先级/效率模式。 || Rule priority is capped at High (Real-time is not offered); access-denied and failed attempts are counted without automatic retry; rollback restores processes from the last successful application to their previous priority/efficiency mode.
+名称 · 优先级：{0} || Name · Priority: {0}
+路径 · 优先级：{0} || Path · Priority: {0}
+名称 · 效率模式：开启 || Name · Efficiency mode: On
+名称 · 效率模式：关闭 || Name · Efficiency mode: Off
+路径 · 效率模式：开启 || Path · Efficiency mode: On
+路径 · 效率模式：关闭 || Path · Efficiency mode: Off
+上次应用：{0} · 匹配 {1} · 成功 {2} · 权限不足 {3} · 失败 {4} || Last applied: {0} · Matched {1} · Succeeded {2} · Access denied {3} · Failed {4}
+（虚拟适配器） ||  (virtual adapter)
+选择要查询占用的文件夹 || Choose a folder to check for occupancy
+选择要查询占用的文件 || Choose a file to check for occupancy
+占位页不显示假数据、不提供禁用按钮，可键盘访问并可被屏幕阅读器读出。 || Placeholder pages show no fake data and no disabled buttons, and remain keyboard-accessible and screen-reader readable.
+已复制选中项 || Selected items copied
+名称: {0} || Name: {0}
+内存: {0} / 工作集 {1} / 提交 {2} / 共享(近似) {3} || Memory: {0} / Working set {1} / Commit {2} / Shared (approximate) {3}
+磁盘: {0}（读 {1} / 写 {2}） || Disk: {0} (read {1} / write {2})
+网络: {0}（发送 {1} / 接收 {2}） || Network: {0} (send {1} / receive {2})
+GPU: {0} / 引擎 {1} / 专用内存 {2} || GPU: {0} / Engine {1} / Dedicated memory {2}
+电源: {0} || Power: {0}
+命令行: {0} || Command line: {0}
+用户: {0} || User: {0}
+父进程 PID: {0} || Parent PID: {0}
+发布者/签名: {0} / {1} || Publisher / signature: {0} / {1}
+优先级: {0} · 会话 {1} || Priority: {0} · Session {1}
+线程/句柄: {0}/{1} || Threads/Handles: {0}/{1}
+启动时间: {0} || Start time: {0}
+承载服务 || Hosted services
+按 PID 关联服务控制管理器 || Matched to Service Control Manager by PID
+未发现承载服务或正在读取 || No hosted services found, or still loading
+正在读取窗口或窗口已关闭 || Loading windows, or the window has closed
+无效 || Invalid
+未签名 || Unsigned
+签名状态 || Signature status
+签名者 || Signer
+说明 || Details
+分析中… || Analyzing…
+部分结果（权限不足或链路超出上限） || Partial results (insufficient permissions or chain limit reached)
+没有返回等待链节点 || No wait chain nodes returned
+临界区 || Critical section
+互斥体 || Mutex
+信号量 || Semaphore
+事件 || Event
+对象 || Object
+进程已挂起，可分析等待链定位阻塞对象。 || The process is suspended; analyze the wait chain to locate the blocking object.
+正在查询 UAC 虚拟化… || Querying UAC virtualization…
+系统未提供 || Not provided by the system
+关闭虚拟化 || Disable virtualization
+启用虚拟化 || Enable virtualization
+需要权限确认；失败保持原状态 || Requires privilege confirmation; the current state is kept on failure
+忽略提示 || Ignore hint
+已忽略该进程的泄漏提示（可在 设置 → 历史 中恢复） || Leak hint ignored for this process (restore in Settings → History)
+在历史中观察此进程 || Watch this process in history
+取消观察 || Stop watching
+加入观察列表后跨启动保留样本（容量有界） || Samples are kept across sessions with bounded capacity after adding to the watch list
+UAC 虚拟化：不支持（{0}） || UAC virtualization: not supported ({0})
+UAC 文件虚拟化：{0} || UAC file virtualization: {0}
+UAC 虚拟化：— || UAC virtualization: —
+[starttype] 禁用 || Disabled
+命令被策略拒绝 || Command denied by policy
+该操作需要先确认 || This action requires confirmation
+该操作需要管理员权限 || This action requires administrator privileges
+操作已取消 || Operation canceled
+请输入要运行的程序 || Enter a program to run
+仅资源管理器支持重新启动 || Only Windows Explorer can be restarted
+目标进程已退出 || The target process has exited
+进程树包含受保护进程，无法结束 || The process tree contains a protected process and cannot be ended
+受保护进程，无法结束 || Protected process cannot be ended
+受保护进程，无法修改优先级 || Priority cannot be changed for a protected process
+缺少优先级参数 || Missing priority parameter
+受保护进程，无法切换效率模式 || Efficiency mode cannot be changed for a protected process
+受保护进程，无法暂停或恢复 || A protected process cannot be suspended or resumed
+不支持的命令 || Unsupported command
+CPU 持续处于高负载（{0}%），最近历史中有 {1} 个采样高于 {2}%。 || CPU has been under sustained heavy load ({0}%); {1} recent samples exceeded {2}%.
+CPU 短时升高到 {0}%，可能是编译、扫描或安装等短时任务；若持续存在请查看 Top 进程。 || CPU briefly rose to {0}%, possibly due to a short task such as compilation, scanning or installation; if it persists, check the top processes.
+总 CPU 利用率 || Total CPU utilization
+满载逻辑处理器 || Saturated logical processors
+{0} 个 || {0}
+Top CPU 进程 || Top CPU process
+查看 {0} || View {0}
+跳转到进程页并打开详情 || Open the process on the Processes page with details
+查看性能页 || View Performance page
+核对每个逻辑处理器的负载 || Check the load on each logical processor
+在历史页回放当前时刻 || Replay this moment in History
+{0} 占当前进程 CPU 合计的 {1}%，是主要贡献者。 || {0} accounts for {1}% of total process CPU and is the main contributor.
+没有单个进程占据绝对多数，可能是多进程并发负载。 || No single process dominates; this may be concurrent load from multiple processes.
+CPU 高负载 || High CPU load
+物理内存使用率 || Physical memory usage
+可用物理内存 || Available physical memory
+提交内存 || Commit memory
+Top 私有工作集进程 || Top private working set process
+检查该进程的内存占用 || Inspect this process's memory usage
+确认可用内存与提交内存 || Check available and commit memory
+物理内存压力偏高，可用内存或提交空间紧张；系统可能开始压缩内存或使用页面文件。 || Physical memory pressure is high and available or commit memory is tight; the system may start compressing memory or using the page file.
+内存压力 || Memory pressure
+磁盘 {0} 响应变慢：平均响应 {1} ms，活动时间 {2}%，队列 {3}。活动时间高不等于已跑满接口带宽。 || Disk {0} response is slow: average response {1} ms, active time {2}%, queue {3}. High active time does not mean the interface bandwidth is saturated.
+活动时间 / 队列 || Active time / Queue
+吞吐 || Throughput
+延迟升高且队列积压通常意味着磁盘或存储路径繁忙；请结合吞吐判断，而不是只把 100% 活动时间当作满速。 || Rising latency with a growing queue usually indicates a busy disk or storage path; consider throughput rather than treating 100% active time as full speed.
+Top I/O 进程 || Top I/O process
+核对磁盘延迟与吞吐 || Check disk latency and throughput
+磁盘响应慢 || Slow disk response
+未知引擎 || Unknown engine
+GPU 适配器 || GPU adapter
+GPU 利用率 / 最忙引擎 || GPU utilization / busiest engine
+Top GPU 进程 || Top GPU process
+GPU 专用显存接近上限，可能出现分配失败或性能下降。 || GPU dedicated memory is close to its limit; allocations may fail or performance may drop.
+GPU 持续繁忙（{0}%），最忙引擎为 {1}（{2}）。 || GPU has been busy ({0}%); the busiest engine is {1} ({2}).
+核对 GPU 引擎表与显存 || Check GPU engines and dedicated memory
+GPU 利用率取最忙引擎并显示引擎名；NPU 不支持或系统未提供时显示 N/A，不伪造利用率。 || GPU utilization uses the busiest engine and shows its name; NPU shows N/A when unsupported or unavailable, never a fabricated value.
+GPU 瓶颈 || GPU bottleneck
+计算 || Compute
+视频 || Video
+等待链 #{0} {1} || Wait chain #{0} {1}
+（死锁） ||  (deadlock)
+查看等待链 || View wait chain
+在进程详情中展开等待链 || Expand the wait chain in process details
+等待链遍历完整；可点击节点跳转到对应进程/线程。 || Wait chain traversal is complete; click a node to jump to the corresponding process or thread.
+等待链遍历只返回了部分结果（权限不足或超时），请以详情中的提示为准。 || Wait chain traversal returned partial results only (insufficient permissions or timeout); refer to the notice in details.
+应用挂起或等待链阻塞 || Application hang or blocked wait chain
+{0} 的等待链被阻塞：{1} || Wait chain for {0} is blocked: {1}
+句柄持续增长 || Handles keep growing
+子进程数量持续增长 || Child process count keeps growing
+残留内存持续增长 || Residual memory keeps growing
+疑似资源泄漏：{0} || Suspected resource leak: {0}
+{0} 在样本窗口内持续增长，超过阈值；正常高峰也可能触发提示，可忽略或恢复。 || {0} keeps growing within the sample window and exceeds the threshold; normal peaks can also trigger this hint, which can be ignored or restored.
+增长 / 阈值 || Growth / threshold
+泄漏提示基于有界样本窗口的相对增长，不是结论；可在历史设置中关闭。 || Leak hints are based on relative growth in a bounded sample window and are not conclusive; they can be disabled in History settings.
+网络适配器 || Network adapter
+当前吞吐 || Current throughput
+Top 网络进程 || Top network process
+逐进程网络来自 ETW 按 PID 归属；无法归属的流量不会伪造为某个进程。 || Per-process network data is attributed by PID via ETW; unattributed traffic is never assigned to a process.
+逐进程网络无法归属时显示 —，本诊断只说明适配器吞吐接近链路速率，不误报到具体进程。 || Per-process network data shows — when attribution is unavailable; this diagnosis only indicates that adapter throughput is near link speed and does not blame a specific process.
+网络带宽接近上限 || Network bandwidth near limit
+适配器 {0} 吞吐约为链路速率的 {1}%。 || Adapter {0} throughput is about {1}% of link speed.
+CPU 持续接近满载 || CPU near saturation
+CPU 持续偏高 || Sustained high CPU
+CPU 连续 {0} 秒高于 {1}%，峰值 {2}% || CPU exceeded {1}% for {0} consecutive seconds (peak {2}%)
+内存压力持续偏高 || Sustained memory pressure
+内存使用率持续 {0} 秒高于 {1}%，峰值 {2}% || Memory usage exceeded {1}% for {0} consecutive seconds (peak {2}%)
+磁盘平均响应连续 {0} 秒高于 {1} ms，峰值 {2} ms || Average disk response exceeded {1} ms for {0} consecutive seconds (peak {2} ms)
+GPU 持续高负载 || Sustained high GPU load
+GPU 连续 {0} 秒高于 {1}%，峰值 {2}% || GPU exceeded {1}% for {0} consecutive seconds (peak {2}%)
+历史采样出现空档 || History sampling gap
+距上一次采样已过去 {0} 秒，期间数据留空不插值 || {0} seconds have passed since the last sample; data stays blank without interpolation
+历史状态不可用 || History status unavailable
+无法观察无效进程 || Cannot watch an invalid process
+观察列表已满 || Watch list is full
+句柄数在 {0} 个采样内增长 {1}，当前 {2} || Handles grew by {1} over {0} samples; current {2}
+子进程数量增长 {0}，当前 {1} 个 || Child process count grew by {0}; current {1}
+私有工作集持续增长 {0}，当前 {1} || Private working set grew by {0}; current {1}
+正在启动 || Starting
+正在停止 || Stopping
+正在暂停 || Pausing
+正在恢复 || Resuming
+引导 || Boot
+已关闭 || Closed
+已绑定 || Bound
+规则名称或匹配模式无效 || Rule name or match pattern is invalid
+规则数量已达上限（100） || Rule limit reached (100)
+找不到规则 || Rule not found
+规则导出失败 || Failed to export rules
+规则内容为空 || Rules content is empty
+规则文件无法解析 || Unable to parse the rules file
+规则 JSON 格式无效 || Invalid rules JSON
+优先级 {0} || Priority {0}
+效率模式开启 || Efficiency mode on
+效率模式关闭 || Efficiency mode off
+效率 || Efficiency
+普通 || Normal
+本地历史未启用，无法评估启动影响 || Local history is disabled; startup impact cannot be evaluated
+登录后 0–120 秒无该启动项的进程样本，显示 N/A || No process samples for this startup item in the first 0–120 seconds after sign-in; showing N/A
+登录后 0–120 秒：平均 CPU {0}%，峰值 {1}%，内存峰值 {2}，{3} 个样本 || 0–120 s after sign-in: avg CPU {0}%, peak {1}%, peak memory {2}, {3} samples
+暂无登录时间线数据，显示 N/A || No sign-in timeline data available; showing N/A
+无法确定程序路径 || Unable to determine the program path
+无法写入当前用户启动项 || Unable to write the current-user startup entry
+锂离子 (Li-Ion) || Lithium-ion (Li-Ion)
+锂聚合物 (Li-Po) || Lithium polymer (Li-Po)
+镍氢 (NiMH) || Nickel-metal hydride (NiMH)
+镍镉 (NiCd) || Nickel-cadmium (NiCd)
+铅酸 (Pb) || Lead-acid (Pb)
+未检测到可访问的物理磁盘 || No accessible physical disk detected
+磁盘 {0} ({1}) || Disk {0} ({1})
+偏低 || Low
+超出设计寿命 || Exceeded design life
+发现介质错误 || Media errors detected
+偏高 || High
+以太网 || Ethernet
+隧道 || Tunnel
+移动宽带 || Mobile broadband
+回环 || Loopback
+类型 {0} || Type {0}
+NVMe Health Log 查询失败或设备未返回 512 字节健康日志 || NVMe Health Log query failed or the device did not return a 512-byte health log
+仅 NVMe Health Log 通过标准 IOCTL 可读；ATA SMART 需设备专用工具 || Only NVMe Health Log is readable via standard IOCTL; ATA SMART requires device-specific tools
+无法确定当前用户 SID || Unable to determine the current user SID
+无法设置目录 ACL || Unable to set directory ACL
+文件不存在 || File does not exist
+无法设置文件 ACL || Unable to set file ACL
+协议版本不匹配 || Protocol version mismatch
+请求标识或一次性 nonce 不匹配 || Request ID or one-time nonce mismatch
+缺少命令参数 || Missing command arguments
+参数字段超出上限 || Argument field exceeds limit
+命令不在白名单内 || Command is not on the allowlist
+缺少有效的 ProcessKey || Missing valid ProcessKey
+优先级参数无效 || Invalid priority parameter
+破坏性命令缺少确认 nonce || Destructive command is missing a confirmation nonce
+无法读取客户端 PID || Unable to read client PID
+无法读取服务端 PID || Unable to read server PID
+无法打开对端进程 || Unable to open the peer process
+对端映像路径不匹配 || Peer image path mismatch
+对端会话不匹配 || Peer session mismatch
+无法读取对端令牌 || Unable to read the peer token
+对端用户 SID 不匹配 || Peer user SID mismatch
+对端进程不是高完整性 || Peer process is not high integrity
+对端可执行文件签名无效 || Peer executable signature is invalid
+请求校验失败 || Request validation failed
+命令不在提权白名单内 || Command is not on the elevation allowlist
+无法确定当前程序路径或用户身份 || Unable to determine the current program path or user identity
+无法创建提权通信管道 || Unable to create the elevation pipe
+无法启动提权助手 || Unable to start the elevation helper
+用户取消了 UAC 提权 || User canceled UAC elevation
+无法以管理员身份启动提权助手 || Unable to start the elevation helper as administrator
+等待提权助手连接超时 || Timed out waiting for the elevation helper to connect
+调用者校验失败 || Caller validation failed
+提权助手未返回结果 || Elevation helper returned no result
+提权助手响应不匹配 || Elevation helper response mismatch
+提权助手响应超时 || Elevation helper response timed out
+提权通信中断 || Elevation communication interrupted
+ETW 每进程网络采集需要管理员权限 || Per-process ETW network capture requires administrator privileges
+ETW 每进程网络采集需要管理员权限；标准权限下显示 — 与源健康提示 || Per-process ETW network capture requires administrator privileges; under standard privileges it shows — with a source health notice
+ETW 会话需要管理员权限 || ETW sessions require administrator privileges
+无法启动 ETW 会话（Win32 {0}） || Unable to start ETW session (Win32 {0})
+无法启用 Kernel-Network 提供程序（Win32 {0}） || Unable to enable the Kernel-Network provider (Win32 {0})
+无法打开 ETW 实时跟踪 || Unable to open the ETW real-time session
+ETW 进程生命周期采集需要管理员权限；标准权限下退回快照差分 || ETW process lifecycle capture requires administrator privileges; under standard privileges it falls back to snapshot diffing
+无法启动进程 ETW 会话（Win32 {0}） || Unable to start the process ETW session (Win32 {0})
+无法启用 Kernel-Process 提供程序（Win32 {0}） || Unable to enable the Kernel-Process provider (Win32 {0})
+无法打开进程 ETW 实时跟踪 || Unable to open the process ETW real-time session
+安全模式下不启用任务管理器替换 || Task Manager replacement is not enabled in Safe Mode
+检测到第三方或系统已有的 taskmgr.exe Debugger 值，拒绝覆盖 || An existing third-party or system Debugger value for taskmgr.exe was detected; refusing to overwrite
+WinTask 需安装到 Program Files 等受保护目录后才能替换任务管理器 || WinTask must be installed in a protected directory such as Program Files before replacing Task Manager
+WinTask.exe 必须具有有效的 Authenticode 签名 || WinTask.exe must have a valid Authenticode signature
+允许启用替换 || Replacement allowed
+启用替换任务管理器需要管理员权限 || Administrator privileges are required to enable Task Manager replacement
+写入 IFEO 注册表失败 || Failed to write the IFEO registry value
+恢复任务管理器需要管理员权限 || Administrator privileges are required to restore Task Manager
+当前 Debugger 值不属于 WinTask，拒绝修改 || The current Debugger value does not belong to WinTask; refusing to modify
+恢复 IFEO 注册表失败 || Failed to restore the IFEO registry value
+检测到第三方 Debugger 冲突，拒绝覆盖 || Third-party Debugger conflict detected; refusing to overwrite
+WinTask 需安装到受保护目录且具有有效签名 || WinTask must be installed in a protected directory and have a valid signature
+任务管理器替换操作失败 || Task Manager replacement failed
+无法执行提权操作 || Unable to perform the elevated operation
+更新包或目标路径无效 || Invalid update package or target path
+应用更新失败，已保留旧版本 || Failed to apply the update; the previous version was kept
+没有可回滚的旧版本备份 || No previous-version backup is available for rollback
+回滚旧版本失败 || Failed to roll back to the previous version
+连接地址无效 || Invalid connection address
+已断开连接 || Connection disconnected
+需要管理员权限才能断开该连接 || Administrator privileges are required to disconnect this connection
+断开连接失败（{0}） || Failed to disconnect ({0})
+缺少文件或目录路径 || Missing file or directory path
+路径无效 || Invalid path
+文件或目录不存在 || File or directory does not exist
+目录中没有可查询的文件 || No queryable files in the directory
+Restart Manager 查询失败，已改用句柄扫描 || Restart Manager query failed; fell back to handle scanning
+句柄扫描不可用 || Handle scanning is unavailable
+{0}；句柄扫描不可用 || {0}; handle scanning is unavailable
+无法启动句柄扫描辅助进程 || Unable to start the handle-scan helper process
+句柄扫描超时，已终止辅助进程并返回部分结果 || Handle scan timed out; the helper process was terminated and partial results were returned
+结束进程失败 || Failed to end the process
+已结束进程 || Process ended
+缺少目标进程 || Missing target process
+无法读取进程树 || Unable to read the process tree
+设置优先级失败 || Failed to set priority
+已设置优先级 || Priority updated
+当前系统不支持效率模式 || Efficiency mode is not supported on this system
+切换效率模式失败 || Failed to change efficiency mode
+已启用效率模式 || Efficiency mode enabled
+已退出效率模式 || Efficiency mode disabled
+暂停进程失败 || Failed to suspend the process
+恢复进程失败 || Failed to resume the process
+已暂停进程 || Process suspended
+已恢复进程 || Process resumed
+无法读取进程列表 || Unable to read the process list
+已重新启动资源管理器（结束 {0} 个旧进程） || Restarted Windows Explorer ({0} old processes ended)
+已启动资源管理器 || Windows Explorer started
+目标进程已退出或不可访问 || The target process has exited or is inaccessible
+PID 已被复用，目标身份不匹配 || PID was reused; target identity does not match
+已切换到窗口 || Switched to the window
+无法打开资源管理器 || Unable to open File Explorer
+启动进程失败 || Failed to start the process
+已启动新任务 || New task started
+受保护进程，无法执行此操作 || A protected process cannot perform this action
+不能对 WinTask 自身执行此操作 || This action cannot be performed on WinTask itself
+需要管理员权限才能操作目标进程 || Administrator privileges are required to operate on the target process
+无法打开进程 || Unable to open the process
+CPU 亲和性掩码不能为空 || CPU affinity mask cannot be empty
+CPU 亲和性包含当前系统不可用的处理器 || CPU affinity includes processors unavailable on this system
+已更新 CPU 亲和性 || CPU affinity updated
+已更新 I/O 优先级 || I/O priority updated
+内存优先级必须在 1–5 之间 || Memory priority must be between 1 and 5
+已更新内存优先级 || Memory priority updated
+当前系统不支持 CPU 集 || CPU sets are not supported on this system
+已更新 CPU 集 || CPU sets updated
+需要管理员权限 || Administrator privileges required
+进程已退出或无法访问 || The process has exited or is inaccessible
+进程身份已变化 || Process identity changed
+参数无效 || Invalid parameter
+当前系统不支持该操作 || This operation is not supported on this system
+操作失败（{0}） || Operation failed ({0})
+操作失败（0x{0}） || Operation failed (0x{0})
+转储保存路径为空 || Dump save path is empty
+目标转储文件已存在，请选择新文件名 || The target dump file already exists; choose a new file name
+目标转储目录不存在 || The target dump directory does not exist
+创建转储需要更高权限（管理员） || Creating a dump requires higher privileges (administrator)
+无法打开目标进程 || Unable to open the target process
+创建转储失败（Win32 {0}） || Failed to create dump (Win32 {0})
+无法写入转储文件 || Unable to write the dump file
+无法打开进程令牌 || Unable to open the process token
+当前系统不支持查询 UAC 文件虚拟化 || Querying UAC file virtualization is not supported on this system
+无法查询 UAC 文件虚拟化（Win32 {0}） || Unable to query UAC file virtualization (Win32 {0})
+切换 UAC 虚拟化需要管理员权限 || Administrator privileges are required to change UAC virtualization
+切换 UAC 虚拟化需要更高权限（SeTcbPrivilege） || Changing UAC virtualization requires higher privileges (SeTcbPrivilege)
+当前系统不支持切换 UAC 虚拟化 || Changing UAC virtualization is not supported on this system
+切换 UAC 虚拟化失败（Win32 {0}） || Failed to change UAC virtualization (Win32 {0})
+已启用 UAC 文件虚拟化 || UAC file virtualization enabled
+已关闭 UAC 文件虚拟化 || UAC file virtualization disabled
+无法打开服务控制管理器 || Unable to open Service Control Manager
+枚举服务失败（{0}） || Failed to enumerate services ({0})
+服务列表超出缓冲上限 || Service list exceeds the buffer limit
+缺少服务名称 || Missing service name
+已停止服务 || Service stopped
+已暂停服务 || Service paused
+已恢复服务 || Service resumed
+不支持的服务操作 || Unsupported service action
+服务已在运行 || Service is already running
+服务当前状态不允许该操作 || The service's current state does not allow this action
+服务未在超时内完成状态切换 || The service did not complete the state change before the timeout
+等待服务停止超时 || Timed out waiting for the service to stop
+不能删除 WinTask 自身 || WinTask cannot delete itself
+服务已被标记为删除 || Service is marked for deletion
+服务不存在 || Service does not exist
+服务已标记为删除（运行中的服务将在停止后移除） || Service marked for deletion (a running service will be removed after it stops)
+需要管理员权限才能操作该服务 || Administrator privileges are required to operate on this service
+服务当前不接受该控制请求 || The service does not accept this control request in its current state
+有其他服务依赖此服务，无法停止 || Other services depend on this service; it cannot be stopped
+服务操作失败（{0}） || Service action failed ({0})
+无法打开目标进程以读取签名信息 || Unable to open the target process to read signature information
+无文件路径或文件不可访问，签名/哈希显示 — || No file path or file is inaccessible; signature/hash shows —
+无法读取文件哈希 || Unable to read the file hash
+签名无效或不受信任（0x{0}） || Signature is invalid or untrusted (0x{0})
+缺少应用包启动任务标识 || Missing app package startup task identifier
+应用包启动任务已不存在 || App package startup task no longer exists
+不支持修改该启动项 || Modifying this startup item is not supported
+需要管理员权限才能修改该启动项 || Administrator privileges are required to modify this startup item
+启动项已不存在 || Startup item no longer exists
+启动文件夹项已不存在 || Startup folder item no longer exists
+不支持删除该启动项 || Deleting this startup item is not supported
+需要管理员权限才能删除该启动项 || Administrator privileges are required to delete this startup item
+移入回收站失败 || Failed to move to the Recycle Bin
+已删除启动项（移至回收站） || Startup item deleted (moved to the Recycle Bin)
+无法启动任务计划程序命令 || Unable to start the Task Scheduler command
+计划任务操作超时 || Scheduled task operation timed out
+已更新计划任务启动项 || Scheduled task startup item updated
+计划任务操作失败 || Scheduled task operation failed
+需要管理员权限才能修改计划任务 || Administrator privileges are required to modify the scheduled task
+系统进程不支持等待链分析 || Wait chain analysis is not supported for system processes
+等待链查询超时 || Wait chain query timed out
+等待链查询已取消 || Wait chain query canceled
+无法找到目标进程的活动线程 || Unable to find an active thread in the target process
+无法打开等待链会话 || Unable to open a wait chain session
+权限不足或参数无效，无法读取等待链 || Insufficient permissions or invalid parameters; unable to read the wait chain
+进程已退出或线程不存在 || The process has exited or the thread does not exist
+当前系统未提供等待链服务 || Wait chain services are not available on this system
+等待链查询失败（Win32 {0}） || Wait chain query failed (Win32 {0})
+无访问权限 || Access denied
+阻塞 || Blocked
+仅 PID || PID only
+仅 PID（RPCSS） || PID only (RPCSS)
+已拥有 || Owned
+未拥有 || Not owned
+已放弃 || Abandoned
+已取消拾取窗口 || Window picker canceled
+拾取窗口失败 || Window picker failed
+窗口已关闭 || Window has closed
+窗口所属进程已变化，拒绝操作 || The window's owning process has changed; refusing the action
+已将窗口置于前台 || Window brought to the foreground
+已还原窗口 || Window restored
+已最小化窗口 || Window minimized
+已最大化窗口 || Window maximized
+需要管理员权限才能关闭该窗口 || Administrator privileges are required to close this window
+关闭窗口失败 || Failed to close the window
+已请求关闭窗口 || Close request sent to the window
+不支持的窗口操作 || Unsupported window action
+规则文件超过大小限制 || Rules file exceeds the size limit
+规则文件损坏 || Rules file is corrupted
+无法写入规则文件 || Unable to write the rules file
+历史数据库路径为空 || History database path is empty
+历史数据库版本 {0} 高于当前支持的 {1} || History database version {0} is newer than supported version {1}
+找不到历史数据库 || History database not found
+历史数据库版本 {0} 不受支持 || History database version {0} is not supported
+历史数据库结构无效 || History database schema is invalid
+刷新历史写入已取消 || History flush was canceled
+历史存储已关闭 || History storage is closed
+导出路径为空 || Export path is empty
+目标文件已存在，需要确认覆盖 || Target file already exists; confirmation is required to overwrite
+找不到 .wtrace 文件 || .wtrace file not found
+.wtrace 缺少 manifest.json 或 history.db || .wtrace is missing manifest.json or history.db
+manifest.json 过大 || manifest.json is too large
+manifest.json 无法解析 || manifest.json cannot be parsed
+不支持的 .wtrace 版本（格式 {0}，Schema {1}） || Unsupported .wtrace version (format {0}, schema {1})
+.wtrace SHA-256 校验失败 || .wtrace SHA-256 verification failed
+.wtrace 内的数据库结构无效 || Database schema inside .wtrace is invalid
+历史数据库忙，请稍后重试 || History database is busy; try again later
+历史数据库为只读，无法写入 || History database is read-only and cannot be written
+历史数据库 I/O 失败 || History database I/O failed
+历史数据库损坏 || History database is corrupted
+磁盘空间不足，无法写入历史 || Insufficient disk space to write history
+无法打开历史数据库 || Unable to open the history database
+历史数据库错误（SQLite {0}） || History database error (SQLite {0})
+没有权限访问历史文件 || No permission to access history files
+历史文件读写失败 || Failed to read or write history files
+.wtrace 文件损坏或格式无效 || .wtrace file is corrupted or has an invalid format
+历史操作失败 || History operation failed
+已导出 .wtrace（默认脱敏）：{0} || Exported .wtrace (redacted by default): {0}
+已导入并切换到只读副本（{0} 帧，{1} 进程样本）：{2} || Imported and switched to read-only copy ({0} frames, {1} process samples): {2}
+已导入只读副本（{0} 帧，{1} 进程样本）：{2} || Imported read-only copy ({0} frames, {1} process samples): {2}
+已执行清理与聚合：删除 {0} 帧，聚合 {1} 分钟帧 || Cleanup and aggregation complete: deleted {0} frames, aggregated {1} minute-frames
+规则已应用：匹配 {0}，成功 {1}，权限不足 {2}，失败 {3} || Rules applied: matched {0}, succeeded {1}, access denied {2}, failed {3}
+暂无诊断建议（规则每 5 秒在后台评估，单轮 ≤20 ms，无云/AI 依赖） || No diagnostic suggestions yet (rules run in the background every 5 seconds, ≤20 ms per pass, with no cloud/AI dependency)
+本机历史记录 · 保留 {0} 天 · 通常每 5 秒记录一次 · 本地 SQLite（WAL）· 零遥测 || Local history · retained for {0} days · recorded about every 5 seconds · local SQLite (WAL) · zero telemetry
+ · 已用 {0} ||  · {0} used
+ · 部分数据可能缺失 ||  · some data may be missing
+回放 · {0} || Replay · {0}
+CPU {0} · 内存 {1} · 磁盘 {2} · 网络 {3} · GPU {4} || CPU {0} · Memory {1} · Disk {2} · Network {3} · GPU {4}
+ · 分钟聚合精度 ||  · minute-aggregated precision
+ · 原始 5 秒帧 ||  · raw 5-second frames
+Top 进程 · 按平均 CPU || Top processes · by average CPU
+逐进程网络无法归属，显示 —，不伪造 0 || Per-process network data cannot be attributed; showing —, never a fabricated 0
+逐进程网络来自 ETW 按 PID 归属；标准权限下无法归属时显示 —。历史通常每 5 秒记录一次，超过 7 天的保留数据可按分钟聚合，查询精度会标注。 || Per-process network data is attributed by PID via ETW; under standard privileges, unattributed traffic shows —. History is recorded about every 5 seconds, data older than 7 days can be aggregated per minute, and the query precision is labeled.
+工作集 {0} · 提交 {1} || Working set {0} · Commit {1}
+读 {0} · 写 {1} || Read {0} · Write {1}
+泄漏提示：{0} || Leak hint: {0}
+ · 未运行 ||  · not running
+{0} · 未运行 || {0} · not running
+启动项 · {0} || Startup item · {0}
+启动项 · {0} · {1} || Startup item · {0} · {1}
+{0}（死锁） || {0} (deadlock)
+无法打开服务管理器 || Unable to open Services console
+已开启 || On
+优先级：{0} || Priority: {0}
+效率模式：开启 || Efficiency mode: On
+效率模式：关闭 || Efficiency mode: Off
+内存使用率按“物理总量 − 可用”计算，不把缓存当作已用；如需确认是否出现硬缺页或频繁换页，请结合内存详情判断。 || Memory usage is calculated as "total physical − available" and does not treat cache as used; check memory details to determine whether hard faults or heavy paging are occurring.
+磁盘响应变慢 || Slow disk response
+{0} 当前 Top 为 System，可能主要是文件系统元数据 I/O 或分页，应单独核查。 || {0} The current top process is System, which may mainly be file-system metadata I/O or paging and should be checked separately.
+{0} · 链路 {1} || {0} · link {1}
+{0} · 线程 {1} || {0} · Thread {1}
+--range 只支持 1h / 24h / 7d || --range supports only 1h / 24h / 7d
+--from 需要 Unix 毫秒时间戳 || --from requires a Unix timestamp in milliseconds
+--to 需要 Unix 毫秒时间戳 || --to requires a Unix timestamp in milliseconds
+--format 只支持 csv / json / wtrace || --format supports only csv / json / wtrace
+--limit 范围为 1–500 || --limit must be between 1 and 500
+未知参数：{0} || Unknown argument: {0}
+未知子命令：{0} || Unknown subcommand: {0}
+export 仅支持 history / diagnosis || export supports only history / diagnosis
+多余参数：{0} || Unexpected argument: {0}
+export 需要来源：history 或 diagnosis || export requires a source: history or diagnosis
+export 需要 --output <path> || export requires --output <path>
+{0} 导出仅支持 {1} || {0} export supports only {1}
+{0}：{1} || {0}: {1}
+{a} · {b} || {0} · {1}
+当前权限：标准权限 || Current privilege level: Standard
+当前权限：管理员 || Current privilege level: Administrator
+{0} · 平均 || {0} · Average
+{0} · 死锁 || {0} · deadlock
+电池 IOCTL 不可用 || Battery IOCTL unavailable
+CPU 集 ID 无效 || Invalid CPU set ID
+[waitchain] 线程 || Thread
+[waitchain] 临界区 || Critical section
+[waitchain] 互斥体 || Mutex
+[waitchain] 信号量 || Semaphore
+[waitchain] 事件 || Event
+[waitchain] 对象 || Object
+死锁 || Deadlock
+等待链 #{0} 进程 || Wait chain #{0} Process
+查看警告： || View warning:\s
+警告： || Warning:\s
+平均 || average
+优先级： || Priority:\s
+磁盘 {0} || Disk {0}
+WinTask CLI（只读，不弹 UI） || WinTask CLI (read-only, no UI)
+  用法: WinTask --cli <command> [options] [--json] ||   Usage: WinTask --cli <command> [options] [--json]
+  命令: ||   Commands:
+    processes              当前进程快照（名称/PID/CPU/内存/磁盘/网络/GPU/电源，无命令行） ||     processes              Current process snapshot (name/PID/CPU/memory/disk/network/GPU/power; no command line)
+    performance            系统 CPU/内存/磁盘/网络/GPU/电池 ||     performance            System CPU/memory/disk/network/GPU/battery
+    services               服务列表 ||     services               Service list
+    startup                启动项（含登录时间线影响，如有历史） ||     startup                Startup items (with logon timeline impact when history exists)
+    history                本地历史（--range 1h|24h|7d 或 --from/--to Unix ms） ||     history                Local history (--range 1h|24h|7d or --from/--to Unix ms)
+    diagnosis              Why Slow 本地诊断 ||     diagnosis              Local Why Slow diagnosis
+  选项: ||   Options:
+    --json                 稳定 schemaVersion=1 的 JSON 输出 ||     --json                 Stable schemaVersion=1 JSON output
+    --lang zh|en|system    输出语言（默认跟随系统） ||     --lang zh|en|system    Output language (default: follow system)
+    --range 1h|24h|7d      历史时间范围（默认 24h） ||     --range 1h|24h|7d      History time range (default 24h)
+    --from/--to <unix ms>  自定义时间范围 ||     --from/--to <unix ms>  Custom time range
+    --limit <1-500>        Top 进程数量上限（默认 50） ||     --limit <1-500>        Maximum number of top processes (default 50)
+    --db <path>            指定历史数据库路径 ||     --db <path>            History database path
+    --format csv|json|wtrace 导出格式（默认 json） ||     --format csv|json|wtrace Export format (default json)
+    --overwrite            允许覆盖已存在的导出文件 ||     --overwrite            Allow overwriting an existing export file
+    --redact / --no-redact 导出脱敏（默认脱敏） ||     --redact / --no-redact Redact exports (default: redact)
+  退出码: 0 成功；2 参数/文件冲突；3 权限不足；4 不可用/未找到；1 其他失败 ||   Exit codes: 0 success; 2 argument/file conflict; 3 access denied; 4 unavailable/not found; 1 other failure
+PID\t名称\tCPU%\t内存\t磁盘B/s\t网络Mbps\tGPU%\t电源 || PID\tName\tCPU%\tMemory\tDisk B/s\tNetwork Mbps\tGPU%\tPower
+CPU: {0}（内核 {1} / 用户 {2}） || CPU: {0} (kernel {1} / user {2})
+内存: {0}，可用 {1} / {2} || Memory: {0}, available {1} / {2}
+磁盘: {0} 个；网络: {1} 个；GPU: {2} 个 || Disks: {0}; networks: {1}; GPUs: {2}
+电池: {0}；NPU: {1} || Battery: {0}; NPU: {1}
+名称\t显示名\t状态\t启动类型\t受保护 || Name\tDisplay name\tStatus\tStartup type\tProtected
+名称\t状态\t位置\t影响\t发布者 || Name\tStatus\tLocation\tImpact\tPublisher
+找不到历史数据库（可能尚未启用本地历史） || History database not found (local history may not be enabled)
+历史查询失败 || History query failed
+历史 {0} – {1}：{2} 帧，{3} 个 Top 进程，{4} 个事件 || History {0} – {1}: {2} frames, {3} top processes, {4} events
+时间\tCPU%\t内存%\t磁盘%\t磁盘延迟ms\t网络B/s\tGPU% || Time\tCPU%\tMemory%\tDisk%\tDisk latency ms\tNetwork B/s\tGPU%
+Top 进程: || Top processes:
+  {0} (PID {1}) 平均 CPU {2}% 峰值 {3}% 样本 {4} ||   {0} (PID {1}) avg CPU {2}% peak {3}% samples {4}
+没有诊断建议（{0} ms） || No diagnostic suggestions ({0} ms)
+[{0}] {1}：{2}（置信度 {3}%） || [{0}] {1}: {2} (confidence {3}%)
+已导出 {0} 行到 {1}（{2} 字节，脱敏：{3}） || Exported {0} rows to {1} ({2} bytes, redacted: {3})
+错误 [{0}]：{1} || Error [{0}]: {1}
+CLI 执行失败：{0} || CLI execution failed: {0}
+输出文件已存在；需要 --overwrite 明确覆盖 || Output file already exists; use --overwrite to overwrite it
+导出 .wtrace 失败 || Failed to export .wtrace
+无法写入导出文件 || Unable to write the export file
+--lang 只支持 zh / en / system || --lang supports only zh / en / system
