@@ -5,7 +5,7 @@
 | 日期 | 2026-12-23 |
 | 环境 | Windows 10 22H2 x64（19045）；.NET SDK 11.0.101；运行时 11.0.1；AwAUI 0.3.11（ADR-0027）；TUnit 1.95.10；Microsoft.Data.Sqlite 11.0.1 + SQLite 3.55.0（ADR-0025/ADR-0027）；标准权限会话 |
 | 范围 | 0.3.0 全部功能项：历史黑匣子、历史页、Why Slow 诊断、WCT、签名/哈希、基础规则、泄漏提示、启动影响、转储/UAC 虚拟化、只读 CLI/导出、MCP；性能页侧栏拖拽（纯合成纵向跟手与刷新韧性）；进程表/管理页列宽与表头换位拖拽（纯合成跟手、跨快照刷新、落位动画与样式清理）、无横向滚动、Toast 长条提示与路径动作、诊断横幅/开关/历史警告中心、开关默认圆角、详情 Sheet 异步刷新；去卡片阴影与背景层次融合；服务图标 shell 回退/非字母兜底；进程行更多按钮重绘；历史页卡片网格对齐；AwAUI 0.3.11 升级与全局性能优化适配 |
-| 结论 | **0.3.0 功能已全部落地并通过本地自动化验证**（203 项测试、格式/英文检查、漏洞审计、NativeAOT 单文件发布与独立运行验证、启动清理验证、CLI 中英文手动验证、历史/既有性能探针、15.4 s soak 冒烟；AwAUI 0.3.11 构建与测试无破坏性适配）。0.3.0 正式发布与 EV 签名未执行（需用户确认）；7 天真实时长 soak、VM 内管理/标准/受保护/跨用户 WCT 实机矩阵未执行，列为未验证项。 |
+| 结论 | **0.3.0 功能已全部落地并通过本地自动化验证**（207 项测试、格式/英文检查、漏洞审计、NativeAOT 单文件发布与独立运行验证、清理策略与更新流程验证、CLI 中英文手动验证、历史/既有性能探针、15.4 s soak 冒烟；AwAUI 0.3.11 构建与测试无破坏性适配）。0.3.0 正式发布与 EV 签名未执行（需用户确认）；7 天真实时长 soak、VM 内管理/标准/受保护/跨用户 WCT 实机矩阵未执行，列为未验证项。 |
 
 ---
 
@@ -15,10 +15,10 @@
 |---|---|---|
 | `dotnet build WinTask.slnx -c Release` | 成功；0 警告 / 0 错误 | 通过 |
 | `dotnet format WinTask.slnx --verify-no-changes` | 通过（无输出） | 通过 |
-| `dotnet test --solution WinTask.slnx -c Release --no-build --max-parallel-test-modules 1` | **203/203 通过**（Domain 15、Engine 80、Windows 集成 40、UI Headless 68）；0 失败、0 跳过（默认跨模块并行时既有自转储集成测试偶发失败/挂起，见 §3.16 与 §4） | 通过 |
+| `dotnet test --solution WinTask.slnx -c Release --no-build --max-parallel-test-modules 1` | **207/207 通过**（Domain 15、Engine 81、Windows 集成 40、UI Headless 71）；0 失败、0 跳过（默认跨模块并行时既有自转储集成测试偶发失败/挂起，见 §3.16 与 §4） | 通过 |
 | `dotnet list WinTask.slnx package --vulnerable --include-transitive --no-restore` | 全部项目未发现已知漏洞 | 通过 |
 | `dotnet run --project tests/WinTask.GoldenShots -c Release -- --check-english` | `English UI scan passed`（扫描范围扩展到历史页/导入只读副本/回放/诊断横幅与历史警告/确认对话框/规则/详情诊断/右键菜单/设置全部分类/经典菜单；词条 2,065 条） | 通过 |
-| `dotnet publish src/WinTask.Desktop -c Release -r win-x64 -p:PublishAot=true -p:Version=0.3.0-dev -o artifacts/publish/win-x64` | 成功；`WinTask.exe` **26,633,728 字节**，发布目录无旁置 `e_sqlite3.dll`（ADR-0029） | 通过 |
+| `dotnet publish src/WinTask.Desktop -c Release -r win-x64 -p:PublishAot=true -p:Version=0.3.0-dev -o artifacts/publish/win-x64` | 成功；`WinTask.exe` **26,742,784 字节**，发布目录无旁置 `e_sqlite3.dll`（ADR-0029） | 通过 |
 | `WinTask.exe --version` | `WinTask 0.3.0-dev` | 通过 |
 | `dotnet run --project tests/WinTask.GoldenShots -c Release --no-build -- --check` | 42/42 黄金截图逐像素一致（AwAUI 0.3.11 + 本轮视觉基线已更新） | 通过 |
 | AOT `WinTask.exe --cli processes --json --limit 1` / `performance --json` / `help --lang en` | 输出 `schemaVersion=1` JSON 与真实数据；中英文帮助与错误消息正常 | 通过 |
@@ -203,6 +203,28 @@
   - 启动清理实测（独立 exe + 全新 `%LOCALAPPDATA%`）：预置 2 小时前合法 `settings.json.tmp-<guid>` / `rules.json.tmp-<guid>`、10 分钟前合法临时文件、旧哈希目录 `native/aaa…/e_sqlite3.dll`、含 `user-note.txt` 的旧哈希目录 `native/bbb…`、当前哈希目录内过期/最近/非法 native 临时文件与 `user-note.txt`、以及 `settings.json.tmp-not-a-guid` / `notes.tmp-<guid>` / 大写 GUID 近似文件。启动后日志 `已清理过期临时文件 3 个、旧原生库目录 1 个`：仅 2 个合法根目录临时文件、1 个过期 native 临时文件与 `aaa…` 目录被删除；近期文件、含额外文件的 `bbb…` 目录、当前目录内 `e_sqlite3.dll`/用户文件与所有近似文件名均保留，`settings.json` 无影响，当前 `e_sqlite3.dll` 重新释放成功。
 - **门禁**：Release 构建 0 警告/0 错误；`dotnet format --verify-no-changes` 通过；**203/203 测试通过**（Domain 15、Engine 80 含 `Storage_embeds_sqlite_native_library_for_single_file_release` 与 `Startup_cleanup_removes_stale_temp_files_and_obsolete_native_versions`、Windows 集成 40、UI Headless 68；使用 `--max-parallel-test-modules 1`）；`GoldenShots --check-english` 通过；42/42 黄金截图逐像素一致；AotSmoke 与 CLI 冒烟通过。默认跨模块并行运行时既有自转储集成测试 `Process_diagnostics_queries_virtualization_and_creates_validated_dump` 出现一次 `MiniDumpWriteDump` 失败/挂起，单独运行与顺序模块运行稳定通过；该测试与本改动无关、未修改。
 
+### 3.17 清理策略配置、启动更新检查与更新流程加固（2026-12-23，ADR-0030/ADR-0031）
+
+- **清理策略（ADR-0030）**：
+  - 设置页新增“清理”分类：清理时机（启动时（推荐）/退出时/启动与退出时/定时清理/仅手动）、残留判定时间（10 分钟/1 小时/24 小时/7 天）、定时清理间隔（1/6/24 小时，仅定时显示）、清理旧版 SQLite 原生库开关、立即清理按钮；说明严格白名单（仅 `settings.json.tmp-<GUID>`、`rules.json.tmp-<GUID>`、`e_sqlite3.dll.<GUID>.tmp` 与仅含自有文件的旧哈希目录）、不触碰历史/导出/导入/设置/日志/其他用户文件、后台执行与失败跳过，并提示策略/阈值修改在下一次对应时机生效。
+  - 调度：启动清理改为窗口就绪后 1.5 s 在后台线程执行（不再位于启动关键路径）；退出清理在 `RunGui` finally；定时清理由每 15 s 检查的定时器在达到间隔后后台执行；手动清理通过 `AppRuntime.LocalDataCleanup` 后台执行并 Toast 提示数量；`LocalDataCleanup` 内部加锁串行化，非法/非正阈值回退 1 小时。
+  - 实测（AOT 独立 exe + 全新 `%LOCALAPPDATA%` 预置 2 小时前合法 `settings.json.tmp-<guid>`）：
+    - 默认启动（`OnStartup`）：文件被清理，日志 `cleanup: 已清理过期临时文件 1 个、旧原生库目录 0 个`（在窗口就绪后约 1.6 s 的后台任务中完成），`mainToReadyMs=89.79 ms`；
+    - 仅手动（`trigger=4`）：文件保持 `KEPT`、无自动清理日志，`mainToReadyMs=50.62 ms`；
+    - 退出时（`trigger=1`）：运行期间保持，进程退出前清理并写日志，`mainToReadyMs=50.22 ms`。
+  - 结论：启动清理在后台执行且不在窗口就绪路径中，不会造成启动卡顿；实际清理毫秒级完成。
+- **启动更新检查与提醒（ADR-0031）**：
+  - 新增设置 → 更新：启动后检查更新（默认开启）、启动检查延迟（5/15/30/60 秒，默认 15 秒）、关闭后仍可手动检查；明确仅访问 GitHub Releases、不发送遥测/设备标识。
+  - 窗口就绪后按延迟启动一次性定时器（probe 模式跳过），到点且设置开启时调用 `CheckForUpdatesOnStartupAsync()`；发现新版本打开更新提醒浮层：Available（下载并更新/取消，取消记住 `DismissedVersion`，同版本下次启动不再自动提醒）、Downloading（进度条与百分比/取消下载）、Ready（签名/未签名说明、重启并更新/稍后）、Failed（重试下载/关闭）、Installing；Esc 可关闭；Taken/手动检查不弹提醒。
+  - Headless 测试新增 `Startup_update_check_prompts_download_progress_and_restart`、`Startup_update_cancel_remembers_dismissed_version_and_manual_check_has_no_prompt`，覆盖提醒、50% 进度、取消下载、重启/稍后、取消记住版本与手动检查。
+- **更新流程审查与加固（ADR-0031）**：
+  - 移除 `Program.Main` 启动时提前删除 `WinTask.exe.old`；`.old` 只在更新器健康检查通过后删除，保障新版本启动早期失败时可回滚。
+  - `UpdaterRunner.Apply`：等待父进程 15 s → 校验哈希与签名策略 → 替换；任何早期/替换失败在 `launchTarget` 时重启旧版本；成功后等待新版本 5 s：存活或正常退出（ExitCode 0）视为成功并清理 `.old`，否则回滚并重启旧版。
+  - `WindowsUpdateCoordinator.DownloadUpdateAsync` 增加 `Version`/`TagName` 稳定 SemVer 一致性与资产 URL tag 归属校验；既有 SHA256SUMS/资产 digest/大小/PE/SHA-256/Authenticode 策略保持不变。
+  - 真实 AOT 更新器自替换端到端（临时目录复制当前 `WinTask.exe` 为目标与包，运行 `WinTask.exe --updater <pkg> --target <target> --sha256 <hash> --wait-pid 0`）：`updater_exit=0`，目标 exe 哈希与包一致（`0e948f98…`），`.old` 与包均已清理，替换后 WinTask 窗口响应正常（随后测试关闭进程）。
+  - 测试：Windows 集成新增版本/tag 不一致拒绝与早期校验失败不改目标断言；Headless/Engine 覆盖见上；English scan 扩展 cleanup/update 设置、定时清理选项与更新提醒各状态（Available/Downloading/Ready/Failed）均无未翻译中文。
+- **门禁**：Release 构建 0 警告/0 错误；`dotnet format --verify-no-changes` 通过；**207/207 测试通过**（Domain 15、Engine 81、Windows 集成 40、UI Headless 71；使用 `--max-parallel-test-modules 1`）；`GoldenShots --check-english` 通过；42/42 黄金截图逐像素一致（本地基线已更新新增设置导航与 About 文案）；AotSmoke 与 CLI 冒烟通过。
+
 ### 3.4 短时 soak
 
 `scripts/soak.ps1 -DurationSeconds 15 -IntervalSeconds 3`（AOT `WinTask.exe --background`）：15.4 s 完成；工作集 68,718,592 → 70,918,144 字节，私有字节 74,100,736 → 76,947,456 字节，句柄 521 → 528；无崩溃/退出。
@@ -219,4 +241,6 @@
 8. **空闲工作集门禁**：ADR-0028 后软件渲染启动 62.7–68.3 MB、空闲 40 s 76.1 MB、D3D11 启动 90.6–91.6 MB；空闲已低于 80 MB，但全标签巡检峰值 91.3 MB 仍高于 80 MB，需要进一步压缩渲染器/进程表常驻缓冲。
 9. **测试传递依赖未跨主版本升级**：`Microsoft.ApplicationInsights` 2.23.0、`Microsoft.DiaSymReader` 2.2.10、`Microsoft.Extensions.DependencyModel` 10.0.10 由 TUnit 1.95.10 / Microsoft.Testing.Platform 2.5.3 约束；不随 WinTask.exe 分发，已在 ADR-0027 记录。
 10. **SQLite 原生库释放边界**：已验证全新/已存在/被破坏的释放文件恢复与独立运行；`%LOCALAPPDATA%` 不可写、多版本并发释放、旧哈希目录被其他进程占用（延迟重试）与杀毒软件拦截场景未实机验证，释放失败时历史功能按设计降级并记录日志。释放文件未随 exe 签名，但加载前校验内嵌 SHA-256。
-11. **测试并行稳定性**：`dotnet test --solution` 默认跨模块并行时，既有自转储集成测试（`MiniDumpWriteDump`）出现失败/挂起；使用 `--max-parallel-test-modules 1` 顺序模块运行 202/202 通过，单独运行集成测试 40/40 通过。该问题与本轮 SQLite 原生库内嵌改动无关，未在本轮调整测试。
+11. **测试并行稳定性**：`dotnet test --solution` 默认跨模块并行时，既有自转储集成测试（`MiniDumpWriteDump`）出现失败/挂起；使用 `--max-parallel-test-modules 1` 顺序模块运行 207/207 通过，单独运行集成测试 40/40 通过。该问题与本轮改动无关，未调整测试。
+12. **更新生产路径边界**：真实 GitHub Releases 跨版本发布（tag/资产上传、网络代理/限流）与 EV 签名更新未在当前未签名开发构建上端到端验证；启动定时检查在真实 GUI 中的自动触发由代码与 Headless 测试覆盖（probe 模式按设计跳过网络检查）；更新器失败自动重启旧版的诊断路径由代码审查/集成断言覆盖，尚未用损坏包在真实 GUI 上演练。真实 `--updater` 自替换与哈希校验已端到端通过。
+13. **清理定时策略**：`Periodic` 策略的 1 小时级真实等待未实机运行；启动/手动/退出策略与后台执行已实测，清理统计仅计数。

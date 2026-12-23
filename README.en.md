@@ -19,9 +19,9 @@
   <p><a href="README.md">简体中文</a> · <strong>English</strong></p>
 </div>
 
-WinTask is a Task Manager replacement for Windows written in C#. It ships as a single `WinTask.exe` of about 20 MB — no installer required, no administrator rights needed, offline by default, and zero telemetry.
+WinTask is a Task Manager replacement for Windows written in C#. It ships as a single `WinTask.exe` of about 20 MB — no installer required, no administrator rights needed, zero telemetry, and no usage data collected; startup update checks can be configured in Settings.
 
-> **Current release: 0.2.0 (released 2026-12-23, not EV code-signed, ADR-0024).** Services, startup items, connections, file occupancy, full column management, window actions and advanced process operations are included. Neither 0.1.0 nor 0.2.0 is EV code-signed, so Windows may warn about an unknown publisher; the About page can check GitHub Releases for updates.
+> **Current release: 0.2.0 (released 2026-12-23, not EV code-signed, ADR-0024).** Services, startup items, connections, file occupancy, full column management, window actions and advanced process operations are included. Neither 0.1.0 nor 0.2.0 is EV code-signed, so Windows may warn about an unknown publisher; the About page and Settings → Updates can check GitHub Releases for updates (startup checks are configurable).
 
 ## Screenshots
 
@@ -86,7 +86,7 @@ dotnet publish src/WinTask.Desktop -c Release -r win-x64 -p:PublishAot=true -o a
 
 WinTask does not rely on gut feeling for speed or accuracy. Every release runs 144 automated tests, 42 pixel-compared screenshots, and checks for NativeAOT single-file publishing, dependency vulnerabilities and leaked secrets.
 
-It also stays light in daily use: about 20 MB as a single file, a cold start around 0.12 s (measured on 0.1.0), a warm start around 0.10 s (measured on 0.2.0), and sorting a thousand process rows in about 1 ms. The About page checks GitHub Releases only when you click it, compares versions, downloads `WinTask.exe`, and verifies `SHA256SUMS.txt` plus code signing when available; unsigned builds require confirmation and failures keep the current version. 0.2.0 has completed 144 automated tests, 42 golden screenshots and a 6.4 s soak smoke test; the full 72-hour stability test was not run before release (ADR-0024) and the VM matrix is skipped per ADR-0014. See [0.2.0 verification](docs/wintask-0.2.0-verification.md) for full data and open items.
+It also stays light in daily use: about 20 MB as a single file, a cold start around 0.12 s (measured on 0.1.0), a warm start around 0.10 s (measured on 0.2.0), and sorting a thousand process rows in about 1 ms. You can configure delayed startup update checks in Settings → Updates (enabled by default and can be disabled), or check manually on the About page at any time; checks contact GitHub Releases only for version metadata and `SHA256SUMS.txt`, and when a new version is found you can download or cancel. After download `WinTask.exe` and code signing (when available) are verified; unsigned builds require confirmation before restarting to install, and failures keep the current version with rollback support. 0.2.0 has completed 144 automated tests, 42 golden screenshots and a 6.4 s soak smoke test; the full 72-hour stability test was not run before release (ADR-0024) and the VM matrix is skipped per ADR-0014. See [0.2.0 verification](docs/wintask-0.2.0-verification.md) for full data and open items.
 
 ## More documentation
 

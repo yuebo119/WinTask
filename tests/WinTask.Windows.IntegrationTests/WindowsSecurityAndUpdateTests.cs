@@ -183,6 +183,8 @@ public sealed class WindowsSecurityAndUpdateTests
             await File.WriteAllTextAsync(current2, "old-version");
             await File.WriteAllBytesAsync(next2, package);
             await Assert.That(UpdaterRunner.Apply(next2, current2, new string('0', 64), 0, launchTarget: false)).IsEqualTo(4);
+            await Assert.That(await File.ReadAllTextAsync(current2)).IsEqualTo("old-version");
+            await Assert.That(File.Exists(current2 + ".old")).IsFalse();
             await Assert.That(UpdaterRunner.Apply(next2, current2, packageHash, 0, launchTarget: false)).IsEqualTo(0);
             await Assert.That(UpdateVerifier.VerifyFileHash(current2, packageHash)).IsTrue();
             await Assert.That(File.Exists(current2 + ".old")).IsTrue();
@@ -244,6 +246,10 @@ public sealed class WindowsSecurityAndUpdateTests
             Result<PreparedUpdate> invalid = await coordinator.DownloadUpdateAsync(check.Release! with { DownloadUrl = "https://example.com/WinTask.exe" });
             await Assert.That(invalid.IsSuccess).IsFalse();
             await Assert.That(invalid.Error!.Code).IsEqualTo(WinTaskErrorCodes.InvalidArgument);
+            Result<PreparedUpdate> versionMismatch = await coordinator.DownloadUpdateAsync(check.Release! with { Version = "0.3.0" });
+            await Assert.That(versionMismatch.IsSuccess).IsFalse();
+            Result<PreparedUpdate> tagMismatch = await coordinator.DownloadUpdateAsync(check.Release! with { Version = "0.3.0", TagName = "v0.3.0" });
+            await Assert.That(tagMismatch.IsSuccess).IsFalse();
         }
         finally
         {

@@ -34,6 +34,9 @@ public sealed class AppRuntime
 
     public IUpdateCoordinator? Updates { get; init; }
 
+    /// <summary>Composed local cleanup entry point (Storage adapter); null disables manual/automatic cleanup.</summary>
+    public Func<CleanupSettings, LocalDataCleanupResult>? LocalDataCleanup { get; init; }
+
     public IServiceStore? Services { get; init; }
 
     public IStartupStore? Startup { get; init; }

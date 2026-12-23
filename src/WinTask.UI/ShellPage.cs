@@ -909,6 +909,7 @@ public sealed class ShellPage : Component
         bool columnsIn = OverlayEnterMotion("columns", ui.ColumnDialogOpen, allowMotion);
         bool occupancyIn = OverlayEnterMotion("occupancy", ui.FileOccupancyOpen, allowMotion);
         bool advancedIn = OverlayEnterMotion("advanced", ui.AdvancedKey is not null, allowMotion);
+        bool updatePromptIn = OverlayEnterMotion("update-prompt", ui.UpdatePromptOpen, allowMotion);
         bool menuOpen = ui.ContextMenu is not null || ui.AppMenuOpen || ui.ClassicMenu is not null;
         if (menuOpen)
         {
@@ -986,6 +987,11 @@ public sealed class ShellPage : Component
             layer.Children.Add(Overlays.BuildAdvancedDialog(model, ui, advancedIn));
         }
 
+        if (ui.UpdatePromptOpen)
+        {
+            layer.Children.Add(Overlays.BuildUpdatePrompt(model, ui, updatePromptIn));
+        }
+
         Node? toast = Overlays.BuildToast(ui.Toast, _model);
         if (toast is not null)
         {
@@ -1020,7 +1026,8 @@ public sealed class ShellPage : Component
         }
 
         if (ui.PaletteOpen || ui.SettingsOpen || ui.LegalDocument is not null || ui.ShortcutsOpen || ui.NewTaskOpen || ui.Confirm is not null
-            || ui.ActionConfirm is not null || ui.ColumnDialogOpen || ui.FileOccupancyOpen || ui.AdvancedKey is not null || ui.WindowPickerActive)
+            || ui.ActionConfirm is not null || ui.ColumnDialogOpen || ui.FileOccupancyOpen || ui.AdvancedKey is not null
+            || ui.UpdatePromptOpen || ui.WindowPickerActive)
         {
             return;
         }
@@ -1190,7 +1197,11 @@ public sealed class ShellPage : Component
 
     private void HandleEscape(AppModel model, UiState ui)
     {
-        if (ui.ActionConfirm is not null)
+        if (ui.UpdatePromptOpen)
+        {
+            model.HandleUpdatePromptEscape();
+        }
+        else if (ui.ActionConfirm is not null)
         {
             model.CancelActionConfirm();
         }

@@ -229,45 +229,36 @@ public static class UpdateInstaller
 /// </summary>
 public static class UpdaterRunner
 {
+    private const int ParentWaitMs = 15000;
+    private const int LaunchHealthCheckMs = 5000;
+
     public static int Run(string packagePath, string targetPath, string expectedSha256, int waitPid) =>
         Apply(packagePath, targetPath, expectedSha256, waitPid, launchTarget: true);
 
     public static int Apply(string packagePath, string targetPath, string expectedSha256, int waitPid, bool launchTarget)
     {
+        if (waitPid > 0 && !WaitForProcessExit(waitPid, ParentWaitMs))
+        {
+            return 5;
+        }
+
         if (!UpdateVerifier.IsValidSha256(expectedSha256) || !UpdateVerifier.VerifyFileHash(packagePath, expectedSha256))
         {
+            RestartTarget(targetPath, launchTarget);
             return 4;
         }
 
         string signature = WindowsNative.GetSignatureStatus(packagePath);
         if (signature is not ("有效" or "未签名"))
         {
+            RestartTarget(targetPath, launchTarget);
             return 3;
-        }
-
-        if (waitPid > 0)
-        {
-            try
-            {
-                using Process parent = Process.GetProcessById(waitPid);
-                if (!parent.HasExited && !parent.WaitForExit(15000))
-                {
-                    return 5;
-                }
-            }
-            catch (ArgumentException)
-            {
-                // Parent already exited.
-            }
-            catch (InvalidOperationException)
-            {
-                // Parent exited between lookup and wait.
-            }
         }
 
         Result<bool> applied = UpdateInstaller.Apply(packagePath, targetPath);
         if (!applied.IsSuccess)
         {
+            RestartTarget(targetPath, launchTarget);
             return 1;
         }
 
@@ -278,9 +269,16 @@ public static class UpdaterRunner
         }
 
         using Process? started = TryStartProcess(targetPath);
-        if (started is not null && !started.WaitForExit(1500))
+        if (started is null)
         {
-            // New version stayed alive long enough to be considered launched; remove the old build.
+            UpdateInstaller.Rollback(targetPath);
+            using Process? failedFallback = TryStartProcess(targetPath);
+            return 1;
+        }
+
+        if (!started.WaitForExit(LaunchHealthCheckMs) || started.ExitCode == 0)
+        {
+            // New version stayed alive for the health window or exited cleanly; keep it and drop the backup.
             UpdateInstaller.TryDelete(targetPath + ".old");
             return 0;
         }
@@ -288,6 +286,35 @@ public static class UpdaterRunner
         UpdateInstaller.Rollback(targetPath);
         using Process? fallback = TryStartProcess(targetPath);
         return 1;
+    }
+
+    private static bool WaitForProcessExit(int pid, int timeoutMs)
+    {
+        try
+        {
+            using Process parent = Process.GetProcessById(pid);
+            return parent.HasExited || parent.WaitForExit(timeoutMs);
+        }
+        catch (ArgumentException)
+        {
+            // Parent already exited.
+            return true;
+        }
+        catch (InvalidOperationException)
+        {
+            // Parent exited between lookup and wait.
+            return true;
+        }
+    }
+
+    private static void RestartTarget(string targetPath, bool launchTarget)
+    {
+        if (!launchTarget || !File.Exists(targetPath))
+        {
+            return;
+        }
+
+        using Process? restarted = TryStartProcess(targetPath);
     }
 
     private static Process? TryStartProcess(string path)

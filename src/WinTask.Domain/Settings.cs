@@ -48,6 +48,15 @@ public enum AppPage
     History = 5,
 }
 
+public enum CleanupTrigger
+{
+    OnStartup = 0,
+    OnExit = 1,
+    OnStartupAndExit = 2,
+    Periodic = 3,
+    Manual = 4,
+}
+
 /// <summary>Appearance category (设置 → 外观).</summary>
 public sealed class AppearanceSettings
 {
@@ -138,6 +147,38 @@ public sealed class AboutSettings
     public bool FirstRunGuideCompleted { get; set; }
 
     public string UpdateChannel { get; set; } = "stable";
+}
+
+/// <summary>Local temp/native cleanup policy (设置 → 清理).</summary>
+public sealed class CleanupSettings
+{
+    public CleanupTrigger Trigger { get; set; } = CleanupTrigger.OnStartup;
+
+    /// <summary>Stale temp file threshold; supported values: 10, 60, 1440 or 10080 minutes.</summary>
+    public int StaleTempMinutes { get; set; } = 60;
+
+    /// <summary>Periodic cleanup interval; supported values: 1, 6 or 24 hours.</summary>
+    public int PeriodicIntervalHours { get; set; } = 24;
+
+    public bool RemoveOldNativeVersions { get; set; } = true;
+}
+
+/// <summary>Result of one local cleanup pass (counts only).</summary>
+public readonly record struct LocalDataCleanupResult(int TempFilesRemoved, int NativeVersionsRemoved)
+{
+    public int TotalRemoved => TempFilesRemoved + NativeVersionsRemoved;
+}
+
+/// <summary>Update discovery policy (设置 → 更新).</summary>
+public sealed class UpdateSettings
+{
+    public bool CheckOnStartup { get; set; } = true;
+
+    /// <summary>Seconds after window ready before the background update check; supported values: 5, 15, 30 or 60.</summary>
+    public int StartupCheckDelaySeconds { get; set; } = 15;
+
+    /// <summary>Version the user skipped from startup prompts; manual checks remain available.</summary>
+    public string? DismissedVersion { get; set; }
 }
 
 /// <summary>Persisted window placement; all values are optional so first launch centers the window.</summary>
@@ -320,6 +361,10 @@ public sealed class AppSettings
 
     public AboutSettings About { get; set; } = new();
 
+    public CleanupSettings Cleanup { get; set; } = new();
+
+    public UpdateSettings Update { get; set; } = new();
+
     public WindowSettings Window { get; set; } = new();
 
     public ProcessTableSettings ProcessTable { get; set; } = new();
@@ -346,6 +391,31 @@ public sealed class AppSettings
         Permissions ??= new PermissionSettings();
         Language ??= new LanguageSettings();
         About ??= new AboutSettings();
+        Cleanup ??= new CleanupSettings();
+        Update ??= new UpdateSettings();
+        if (Cleanup.Trigger is not (CleanupTrigger.OnStartup or CleanupTrigger.OnExit or CleanupTrigger.OnStartupAndExit or CleanupTrigger.Periodic or CleanupTrigger.Manual))
+        {
+            Cleanup.Trigger = CleanupTrigger.OnStartup;
+        }
+
+        if (Cleanup.StaleTempMinutes is not (10 or 60 or 1440 or 10080))
+        {
+            Cleanup.StaleTempMinutes = 60;
+        }
+
+        if (Cleanup.PeriodicIntervalHours is not (1 or 6 or 24))
+        {
+            Cleanup.PeriodicIntervalHours = 24;
+        }
+
+        if (Update.StartupCheckDelaySeconds is not (5 or 15 or 30 or 60))
+        {
+            Update.StartupCheckDelaySeconds = 15;
+        }
+
+        Update.DismissedVersion = string.IsNullOrWhiteSpace(Update.DismissedVersion)
+            ? null
+            : Truncate(Update.DismissedVersion.Trim(), 32);
         Window ??= new WindowSettings();
         ProcessTable ??= new ProcessTableSettings();
         Performance ??= new PerformanceSettings();

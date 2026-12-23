@@ -54,30 +54,7 @@ public static class Program
         }
 
         bool startMinimized = Array.Exists(args, a => string.Equals(a, "--background", StringComparison.OrdinalIgnoreCase));
-        CleanupUpdateBackup();
         return RunGui(args, startMinimized);
-    }
-
-    private static void CleanupUpdateBackup()
-    {
-        string? executable = Environment.ProcessPath;
-        if (string.IsNullOrWhiteSpace(executable))
-        {
-            return;
-        }
-
-        try
-        {
-            string backup = executable + ".old";
-            if (File.Exists(backup))
-            {
-                File.Delete(backup);
-            }
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            // The updater may still be cleaning up; a leftover .old is harmless.
-        }
     }
 
     private static WinTask.Windows.SingleInstanceGuard? AcquireElevatedRestartGuard()
@@ -112,13 +89,18 @@ public static class Program
         LocalDataSecurity.EnsureUserOnlyDirectory(StoragePaths.LogsDirectory);
 
         var log = new RollingLog();
-        (int tempFilesRemoved, int nativeVersionsRemoved) = LocalDataCleanup.RunOnStartup();
-        if (tempFilesRemoved > 0 || nativeVersionsRemoved > 0)
+        LocalDataCleanupResult RunCleanup(CleanupSettings cleanupSettings)
         {
-            log.Info(
-                "app",
-                "已清理过期临时文件 " + tempFilesRemoved.ToString(CultureInfo.InvariantCulture)
-                + " 个、旧原生库目录 " + nativeVersionsRemoved.ToString(CultureInfo.InvariantCulture) + " 个");
+            LocalDataCleanupResult result = LocalDataCleanup.Run(cleanupSettings);
+            if (result.TempFilesRemoved > 0 || result.NativeVersionsRemoved > 0)
+            {
+                log.Info(
+                    "cleanup",
+                    "已清理过期临时文件 " + result.TempFilesRemoved.ToString(CultureInfo.InvariantCulture)
+                    + " 个、旧原生库目录 " + result.NativeVersionsRemoved.ToString(CultureInfo.InvariantCulture) + " 个");
+            }
+
+            return result;
         }
 
         var settingsStore = new SettingsStore();
@@ -195,6 +177,7 @@ public static class Program
             TaskManagerReplacement = new WindowsTaskManagerReplacementService(),
             Autostart = new WindowsAutostartService(),
             Updates = new WindowsUpdateCoordinator(AppRuntime.DefaultGitHubUrl),
+            LocalDataCleanup = RunCleanup,
             Services = windows.ServiceStore,
             Startup = windows.StartupStore,
             Connections = windows.ConnectionStore,
@@ -321,6 +304,18 @@ public static class Program
         finally
         {
             cts.Cancel();
+            try
+            {
+                if (settings.Cleanup.Trigger is CleanupTrigger.OnExit or CleanupTrigger.OnStartupAndExit)
+                {
+                    RunCleanup(settings.Cleanup);
+                }
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                log.Warning("cleanup", "退出清理失败", "E_CLEANUP");
+            }
+
             sampler.Dispose();
             historyRecorder?.Dispose();
             if (historyService is not null)
@@ -362,6 +357,11 @@ public sealed class WinTaskApp : Application
     private Timer? _activeTrimTimer;
     private int _memoryTrimPending;
     private long _lastTrimAllocatedBytes;
+    private Timer? _startupCleanupTimer;
+    private Timer? _periodicCleanupTimer;
+    private Timer? _updateCheckTimer;
+    private int _cleanupRunning;
+    private long _lastPeriodicCleanupUtcTicks;
     private volatile bool _windowClosed;
 
     public static DesktopBootstrap? Bootstrap { get; set; }
@@ -478,6 +478,8 @@ public sealed class WinTaskApp : Application
             UpdateSamplingForeground(window, bootstrap);
             ScheduleIdleTrim(window, bootstrap, 2000, onlyWhenInactive: false);
             StartActiveTrimMonitor(window, bootstrap);
+            StartCleanupScheduler(bootstrap);
+            ScheduleStartupUpdateCheck(bootstrap);
             bootstrap.MainToReadyMs = Program.StartupElapsedMs();
             if (!string.IsNullOrEmpty(bootstrap.ProbeOutput))
             {
@@ -511,6 +513,125 @@ public sealed class WinTaskApp : Application
                 ScheduleIdleTrim(window, bootstrap, 0, onlyWhenInactive: false);
             }
         }, null, 15000, 15000);
+    }
+
+    private void StartCleanupScheduler(DesktopBootstrap bootstrap)
+    {
+        _lastPeriodicCleanupUtcTicks = DateTime.UtcNow.Ticks;
+        CleanupSettings initial = bootstrap.Settings.Cleanup;
+        if (initial.Trigger is CleanupTrigger.OnStartup or CleanupTrigger.OnStartupAndExit)
+        {
+            _startupCleanupTimer?.Dispose();
+            _startupCleanupTimer = new Timer(_ =>
+            {
+                _startupCleanupTimer?.Dispose();
+                _startupCleanupTimer = null;
+                if (_windowClosed)
+                {
+                    return;
+                }
+
+                CleanupSettings current = bootstrap.Settings.Cleanup;
+                if (current.Trigger is CleanupTrigger.OnStartup or CleanupTrigger.OnStartupAndExit)
+                {
+                    RunCleanupInBackground(bootstrap, current);
+                }
+            }, null, 1500, Timeout.Infinite);
+        }
+
+        _periodicCleanupTimer?.Dispose();
+        _periodicCleanupTimer = new Timer(_ =>
+        {
+            if (_windowClosed || Volatile.Read(ref _cleanupRunning) == 1)
+            {
+                return;
+            }
+
+            CleanupSettings current = bootstrap.Settings.Cleanup;
+            if (current.Trigger != CleanupTrigger.Periodic)
+            {
+                return;
+            }
+
+            DateTime now = DateTime.UtcNow;
+            if (now.Ticks - Volatile.Read(ref _lastPeriodicCleanupUtcTicks) < TimeSpan.FromHours(current.PeriodicIntervalHours).Ticks)
+            {
+                return;
+            }
+
+            Volatile.Write(ref _lastPeriodicCleanupUtcTicks, now.Ticks);
+            RunCleanupInBackground(bootstrap, current);
+        }, null, 15000, 15000);
+    }
+
+    private void RunCleanupInBackground(DesktopBootstrap bootstrap, CleanupSettings cleanup)
+    {
+        if (Interlocked.Exchange(ref _cleanupRunning, 1) == 1)
+        {
+            return;
+        }
+
+        var snapshot = new CleanupSettings
+        {
+            Trigger = cleanup.Trigger,
+            StaleTempMinutes = cleanup.StaleTempMinutes,
+            PeriodicIntervalHours = cleanup.PeriodicIntervalHours,
+            RemoveOldNativeVersions = cleanup.RemoveOldNativeVersions,
+        };
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                bootstrap.Runtime.LocalDataCleanup?.Invoke(snapshot);
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                bootstrap.Log.Warning("cleanup", "后台清理失败", "E_CLEANUP");
+            }
+            finally
+            {
+                Interlocked.Exchange(ref _cleanupRunning, 0);
+            }
+        });
+    }
+
+    private void ScheduleStartupUpdateCheck(DesktopBootstrap bootstrap)
+    {
+        _updateCheckTimer?.Dispose();
+        _updateCheckTimer = null;
+        if (bootstrap.ProbeOutput is not null || !bootstrap.Settings.Update.CheckOnStartup)
+        {
+            return;
+        }
+
+        int delaySeconds = Math.Clamp(bootstrap.Settings.Update.StartupCheckDelaySeconds, 5, 60);
+        _updateCheckTimer = new Timer(_ =>
+        {
+            _updateCheckTimer?.Dispose();
+            _updateCheckTimer = null;
+            if (_windowClosed || !bootstrap.Settings.Update.CheckOnStartup)
+            {
+                return;
+            }
+
+            void Start()
+            {
+                if (!_windowClosed && bootstrap.Settings.Update.CheckOnStartup && bootstrap.Model is { } model)
+                {
+                    _ = model.CheckForUpdatesOnStartupAsync();
+                }
+            }
+
+            var dispatcher = Reactive.CurrentThreadDispatcher;
+            if (dispatcher is null || dispatcher.CheckAccess())
+            {
+                Start();
+            }
+            else
+            {
+                dispatcher.Post(Start);
+            }
+        }, null, delaySeconds * 1000, Timeout.Infinite);
     }
 
     private void ScheduleIdleTrim(Window window, DesktopBootstrap bootstrap, int delayMs, bool onlyWhenInactive)
@@ -1217,6 +1338,12 @@ public sealed class WinTaskApp : Application
         _memoryTrimTimer = null;
         _activeTrimTimer?.Dispose();
         _activeTrimTimer = null;
+        _startupCleanupTimer?.Dispose();
+        _startupCleanupTimer = null;
+        _periodicCleanupTimer?.Dispose();
+        _periodicCleanupTimer = null;
+        _updateCheckTimer?.Dispose();
+        _updateCheckTimer = null;
         DesktopBootstrap? bootstrap = Bootstrap;
         if (bootstrap is not null)
         {
