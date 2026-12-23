@@ -2259,6 +2259,40 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(labels).Contains("magpie (magpie.exe) 分组").WithComparison(StringComparison.Ordinal);
     }
 
+    [Test]
+    public async Task Service_tree_group_shows_friendly_main_process_name_and_includes_windowed_children()
+    {
+        const string QqDir = @"C:\Program Files (x86)\Tencent\QQPCMgr\18.3.31342.208\";
+        AppRuntime runtime = CreateRuntime(snapshotSource: new QqProcessSource(), metadataResolver: new QqMetadataResolver());
+        await runtime.Sampler.SampleOnceAsync();
+        for (int i = 0; i < 150 && runtime.Metadata.Count < 4; i++)
+        {
+            await Task.Delay(15);
+        }
+
+        await runtime.Sampler.SampleOnceAsync();
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames(20);
+        AppModel model = page.Model!;
+
+        ProcessViewRow[] rows = model.BuildViewRows();
+        ProcessViewRow group = rows.First(r => r.IsGroup && r.GroupKey == "QQPCRTP");
+        await Assert.That(group.ChildCount).IsEqualTo(5);
+        await Assert.That(group.Row.DisplayName).IsEqualTo("腾讯电脑管家");
+        await Assert.That(group.Row.Path).IsEqualTo(QqDir + "QQPCTray.exe");
+        await Assert.That(rows.Count(r => r.IsProcess && r.GroupKey == "QQPCRTP")).IsEqualTo(5);
+        ProcessViewRow windowedChild = rows.First(r => r.IsProcess && r.Row.Pid == 702);
+        await Assert.That(windowedChild.Row.HasVisibleWindow).IsTrue();
+        await Assert.That(windowedChild.GroupKey).IsEqualTo("QQPCRTP");
+        await Assert.That(rows.Any(r => r.IsProcess && r.GroupKey == "MiniHomePagePro")).IsFalse();
+
+        List<Element> items = host.FindAll(e => e.GetAttribute("part") == "item");
+        string labels = string.Join('\n', items.Select(e => e.GetAttribute("aria-label") ?? string.Empty));
+        await Assert.That(labels).Contains("腾讯电脑管家 (QQPCTray.exe) 分组，5 个进程").WithComparison(StringComparison.Ordinal);
+    }
+
     private sealed class StubIconSource : IProcessIconSource
     {
         private readonly bool _returnNull;
@@ -2421,6 +2455,73 @@ public sealed class ProcessTableHeadlessTests
             };
             return ValueTask.FromResult(metadata is null
                 ? Result<ProcessMetadata>.Failure(WinTaskErrorCodes.ProcessGone, "gone", "metadata")
+                : Result<ProcessMetadata>.Success(metadata));
+        }
+    }
+
+    private sealed class QqProcessSource : IProcessSnapshotSource
+    {
+        private int _calls;
+
+        private static RawProcessSample Sample(uint pid, uint parent, string name, string path, bool visible, long cpuTicks, int session = 1) =>
+            new(
+                new ProcessKey(pid, 50_000 + pid),
+                parent,
+                name,
+                path,
+                cpuTicks,
+                4,
+                100,
+                8,
+                session,
+                16L * 1024 * 1024,
+                20L * 1024 * 1024,
+                24L * 1024 * 1024,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                false,
+                false,
+                false,
+                visible);
+
+        public ValueTask<Result<RawProcessBatch>> ReadAsync(CancellationToken cancellationToken = default)
+        {
+            _calls++;
+            long tick = _calls * 1_000_000L;
+            RawProcessSample[] processes =
+            [
+                Sample(700, 1352, "QQPCRTP.exe", "", false, tick, session: 0),
+                Sample(701, 700, "QQPCTray.exe", @"C:\Program Files (x86)\Tencent\QQPCMgr\18.3.31342.208\QQPCTray.exe", false, tick * 2),
+                Sample(702, 701, "MiniHomePagePro.exe", @"C:\Program Files (x86)\Tencent\QQPCMgr\18.3.31342.208\MiniHomePagePro.exe", true, tick * 3),
+                Sample(703, 701, "lmg.exe", @"C:\Program Files (x86)\Tencent\QQPCMgr\18.3.31342.208\lmg.exe", false, tick * 4),
+                Sample(704, 701, "WeChatOCR.exe", @"C:\Program Files (x86)\Tencent\QQPCMgr\18.3.31342.208\WeChatOCR.exe", false, tick * 5),
+            ];
+            return ValueTask.FromResult(Result<RawProcessBatch>.Success(new RawProcessBatch(processes, CpuSystemMetrics.Unavailable, MemorySystemMetrics.Unavailable, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), _calls)));
+        }
+    }
+
+    private sealed class QqMetadataResolver : IProcessMetadataResolver
+    {
+        public ValueTask<Result<ProcessMetadata>> ResolveAsync(ProcessKey key, CancellationToken cancellationToken = default) =>
+            ResolveAsync(key, null, cancellationToken);
+
+        public ValueTask<Result<ProcessMetadata>> ResolveAsync(ProcessKey key, string? processName, CancellationToken cancellationToken = default)
+        {
+            const string QqDir = @"C:\Program Files (x86)\Tencent\QQPCMgr\18.3.31342.208\";
+            ProcessMetadata? metadata = key.Pid switch
+            {
+                701 => new ProcessMetadata(key, QqDir + "QQPCTray.exe", "QQPCTray.exe", "User", "S-1-5-21-1", "Tencent", "有效", false, null, "腾讯电脑管家", "腾讯电脑管家", "腾讯电脑管家", "腾讯电脑管家"),
+                702 => new ProcessMetadata(key, QqDir + "MiniHomePagePro.exe", "MiniHomePagePro.exe", "User", "S-1-5-21-1", "Tencent", "有效", false, null, "腾讯电脑管家-电脑实时状态", "腾讯电脑管家-电脑实时状态", "腾讯电脑管家-电脑实时状态", "腾讯电脑管家-电脑实时状态"),
+                703 => new ProcessMetadata(key, QqDir + "lmg.exe", "lmg.exe", "User", "S-1-5-21-1", "Tencent", "有效", false, null, "腾讯电脑管家-本地模型工具", "腾讯电脑管家-本地模型工具", "腾讯电脑管家-本地模型工具", "腾讯电脑管家-本地模型工具"),
+                704 => new ProcessMetadata(key, QqDir + "WeChatOCR.exe", "WeChatOCR.exe", "User", "S-1-5-21-1", "Tencent", "有效", false, null, "TencentOCR", "TencentOCR", "TencentOCR", "TencentOCR"),
+                _ => null,
+            };
+            return ValueTask.FromResult(metadata is null
+                ? Result<ProcessMetadata>.Failure(WinTaskErrorCodes.AccessDenied, "denied", "metadata")
                 : Result<ProcessMetadata>.Success(metadata));
         }
     }

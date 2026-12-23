@@ -10,6 +10,12 @@
 
 > 状态：0.3.0 发布准备完成，等待授权发布；产物未做 EV 代码签名（沿用 ADR-0018/0024 未签名发布先例）。
 
+### Fixed / 修复（按进程树分组与主程序显示，2026-12-24，ADR-0037）
+
+- **按进程树分组**：默认应用身份树改为按有效父链确定应用树根；系统宿主与 Explorer shell 仍为边界，但树内拥有独立可见窗口的不同 exe 子进程不再拆出（如腾讯电脑管家 `MiniHomePagePro.exe`、ZCode 树内带窗口子进程）；组内存在可见窗口成员即归入“应用”分区；前台同身份树合并、后台树/独立行与折叠键语义保持不变。
+- **主程序显示选择**：`TreeGroup.Primary` 在普通用户会话树取树根；Session 0 服务树（如 `QQPCRTP.exe`，标准权限无法读取路径/版本资源）含用户会话成员时按“非空标题 → 距根深度最小 → 与树根 exe 名最长公共前缀 → 标题更短 → PID 更小”选主程序（`QQPCTray.exe → 腾讯电脑管家`）；组标题/路径/图标/状态使用 `Primary`，搜索命中主程序显示整组；腾讯电脑管家组显示 `腾讯电脑管家 (5) QQPCTray.exe`，子进程行保持自身角色。原始树根/组键/规则与命令语义不变。
+- **验证**：Domain 20/20、Engine 96/96、Windows 集成 44/44、UI Headless 77/77（合计 **237/237**）；更新 `App_identity_tree_groups_application_tree_and_excludes_only_system_and_shell_hosts`（`childapp.exe` 并入 ZCode，4 成员/CPU 15/内存 240），新增 `Service_tree_includes_windowed_child_and_uses_user_facing_main_process_name` 与 Headless `Service_tree_group_shows_friendly_main_process_name_and_includes_windowed_children`（断言 `腾讯电脑管家 (QQPCTray.exe) 分组，5 个进程`、`MiniHomePagePro` 归属 QQ 组）；`--check-english` 2,145 条、42/42 黄金截图逐像素一致、格式/漏洞审计通过；AOT `WinTask.exe` **27,035,136 字节**（无旁置 `e_sqlite3.dll`），AotSmoke 与 AOT CLI 冒烟通过。
+
 ### Fixed / 修复（主程序应用名与分组标题，2026-12-24，ADR-0036）
 
 - **主程序应用名**：`ProcessFriendlyName.Clean` 不再丢弃与可执行文件 stem 同名的 `FileDescription`/`ProductName`（`ZCode.exe → ZCode`、`magpie.exe → magpie`），无版本资源程序仍回退原始 exe 名。

@@ -1,6 +1,6 @@
 # ADR-0036：应用组标题以主程序应用名为准
 
-- 状态：已接受
+- 状态：已接受（主程序显示来源与进程树成员规则由 ADR-0037 扩展）
 - 日期：2026-12-24
 - 关联：ADR-0034（修订其同 stem 资源描述与分组标题聚合规则）、`src/WinTask.Domain/DisplayNames.cs`、`src/WinTask.Domain/ProcessModels.cs`、`src/WinTask.Domain/ProcessColumns.cs`、`src/WinTask.Engine/ProcessMetricsTracker.cs`、`src/WinTask.Engine/ProcessViewLogic.cs`、`src/WinTask.Engine/SelectionLogic.cs`、`src/WinTask.UI/UiKit.cs`
 
