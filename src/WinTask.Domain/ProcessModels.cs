@@ -164,7 +164,8 @@ public sealed record ProcessRow(
     double? ReadOperationsPerSecond = null,
     double? WriteOperationsPerSecond = null,
     double? OtherOperationsPerSecond = null,
-    string? DisplayName = null)
+    string? DisplayName = null,
+    string? ApplicationName = null)
 {
     public static IReadOnlyList<ProcessColumnKey> DefaultColumns { get; } =
     [

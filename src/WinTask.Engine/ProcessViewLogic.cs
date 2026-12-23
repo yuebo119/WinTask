@@ -256,7 +256,7 @@ public static class ProcessViewLogic
             if (members.Count == 1)
             {
                 ProcessRowView member = members[0];
-                ProcessRow display = member.ToRow() with { Name = key, GroupName = key, DisplayName = member.DisplayName };
+                ProcessRow display = WithApplicationTitle(member, key);
                 var displayView = new ProcessRowView(display);
                 appItems.Add(new ViewItem
                 {
@@ -480,26 +480,7 @@ public static class ProcessViewLogic
         // Task Manager shows the primary window process status on the group row; the (N)
         // suffix already carries the member count next to the name.
         string status = members.Count > 0 ? members[0].Status : "正在运行";
-        string? displayName = null;
-        string? path = null;
-        for (int i = 0; i < members.Count; i++)
-        {
-            if (string.IsNullOrEmpty(displayName) && !string.IsNullOrWhiteSpace(members[i].DisplayName))
-            {
-                displayName = members[i].DisplayName;
-            }
-
-            if (string.IsNullOrEmpty(path) && !string.IsNullOrWhiteSpace(members[i].Path))
-            {
-                path = members[i].Path;
-            }
-
-            if (!string.IsNullOrEmpty(displayName) && !string.IsNullOrEmpty(path))
-            {
-                break;
-            }
-        }
-
+        (string displayName, string? path) = ResolveFlatGroupIdentity(groupName, members);
         return new ProcessRow(
             new ProcessKey(0, 0),
             groupName,
@@ -513,7 +494,136 @@ public static class ProcessViewLogic
             Path: path,
             GroupName: groupName,
             Flags: all32Bit ? ProcessFlags.Is32Bit : ProcessFlags.None,
-            DisplayName: displayName);
+            DisplayName: displayName,
+            ApplicationName: displayName);
+    }
+
+    private static string? PickApplicationName(ProcessRowView row)
+    {
+        if (!string.IsNullOrWhiteSpace(row.ApplicationName))
+        {
+            return row.ApplicationName;
+        }
+
+        return string.IsNullOrWhiteSpace(row.DisplayName) ? null : row.DisplayName;
+    }
+
+    private static string FallbackGroupTitle(ProcessRowView primary, string groupName)
+    {
+        string fallback = Grouping.NameFor(primary.Name, primary.Path);
+        return string.IsNullOrWhiteSpace(fallback) ? groupName : fallback;
+    }
+
+    private static ProcessRow WithApplicationTitle(ProcessRowView row, string groupName)
+    {
+        string title = PickApplicationName(row) ?? FallbackGroupTitle(row, groupName);
+        return row.ToRow() with
+        {
+            Name = groupName,
+            GroupName = groupName,
+            DisplayName = title,
+            ApplicationName = title,
+        };
+    }
+
+    private static bool SameExecutableIdentity(ProcessRowView left, ProcessRowView right) =>
+        string.Equals(GroupKeyOf(left), GroupKeyOf(right), StringComparison.OrdinalIgnoreCase);
+
+    private static (string DisplayName, string? Path) ResolveTreeGroupIdentity(TreeGroup group, List<TreeMember> members)
+    {
+        ProcessRowView primary = group.Root;
+        string? displayName = PickApplicationName(primary);
+        string? path = string.IsNullOrWhiteSpace(primary.Path) ? null : primary.Path;
+
+        // Main-process metadata can arrive a tick after helper processes. Fill only from members
+        // that share the root executable identity and never adopt a role from another helper exe
+        // (for example magpie-bun.exe's "Bun" or a renderer's "页面渲染器").
+        if (string.IsNullOrEmpty(displayName))
+        {
+            for (int i = 0; i < members.Count; i++)
+            {
+                ProcessRowView candidate = members[i].Row;
+                if (SameExecutableIdentity(primary, candidate) && !string.IsNullOrWhiteSpace(candidate.ApplicationName))
+                {
+                    displayName = candidate.ApplicationName;
+                    break;
+                }
+            }
+        }
+
+        if (string.IsNullOrEmpty(path))
+        {
+            for (int i = 0; i < members.Count; i++)
+            {
+                ProcessRowView candidate = members[i].Row;
+                if (SameExecutableIdentity(primary, candidate) && !string.IsNullOrWhiteSpace(candidate.Path))
+                {
+                    path = candidate.Path;
+                    break;
+                }
+            }
+        }
+
+        if (string.IsNullOrEmpty(displayName))
+        {
+            for (int i = 0; i < members.Count; i++)
+            {
+                TreeMember candidate = members[i];
+                if (SameExecutableIdentity(primary, candidate.Row)
+                    && candidate.Reason is ProcessGroupReason.MainWindow or ProcessGroupReason.GroupRoot
+                    && !string.IsNullOrWhiteSpace(candidate.Row.DisplayName))
+                {
+                    displayName = candidate.Row.DisplayName;
+                    break;
+                }
+            }
+        }
+
+        return (displayName ?? FallbackGroupTitle(primary, group.Key), path);
+    }
+
+    private static (string DisplayName, string? Path) ResolveFlatGroupIdentity(string groupName, List<ProcessRowView> members)
+    {
+        ProcessRowView primary = members[0];
+        for (int i = 0; i < members.Count; i++)
+        {
+            if (members[i].HasVisibleWindow)
+            {
+                primary = members[i];
+                break;
+            }
+        }
+
+        string? displayName = PickApplicationName(primary);
+        string? path = string.IsNullOrWhiteSpace(primary.Path) ? null : primary.Path;
+
+        if (string.IsNullOrEmpty(displayName))
+        {
+            for (int i = 0; i < members.Count; i++)
+            {
+                ProcessRowView candidate = members[i];
+                if (SameExecutableIdentity(primary, candidate) && !string.IsNullOrWhiteSpace(candidate.ApplicationName))
+                {
+                    displayName = candidate.ApplicationName;
+                    break;
+                }
+            }
+        }
+
+        if (string.IsNullOrEmpty(path))
+        {
+            for (int i = 0; i < members.Count; i++)
+            {
+                ProcessRowView candidate = members[i];
+                if (SameExecutableIdentity(primary, candidate) && !string.IsNullOrWhiteSpace(candidate.Path))
+                {
+                    path = candidate.Path;
+                    break;
+                }
+            }
+        }
+
+        return (displayName ?? FallbackGroupTitle(primary, groupName), path);
     }
 
     private static double? AddNullable(double? sum, double? value)
@@ -778,7 +888,7 @@ public static class ProcessViewLogic
             if (group.IsWindowApp && group.Members.Count == 1)
             {
                 TreeMember only = members[0];
-                ProcessRow display = only.Row.ToRow() with { Name = group.Key, GroupName = group.Key, DisplayName = only.Row.DisplayName };
+                ProcessRow display = WithApplicationTitle(only.Row, group.Key);
                 var singleView = new ProcessRowView(display);
                 appItems.Add(new ViewItem
                 {
@@ -794,7 +904,7 @@ public static class ProcessViewLogic
             }
 
             ProcessRowView statusRow = PickStatusRow(group, members);
-            ProcessRow aggregate = AggregateTree(group.Key, members, statusRow);
+            ProcessRow aggregate = AggregateTree(group, members, statusRow);
             int firstIndex = int.MaxValue;
             for (int m = 0; m < members.Count; m++)
             {
@@ -916,7 +1026,7 @@ public static class ProcessViewLogic
         return members.Count > 0 ? members[0].Row.Key : group.Root.Key;
     }
 
-    private static ProcessRow AggregateTree(string groupName, List<TreeMember> members, ProcessRowView statusRow)
+    private static ProcessRow AggregateTree(TreeGroup group, List<TreeMember> members, ProcessRowView statusRow)
     {
         double? cpu = null;
         double? memory = null;
@@ -940,30 +1050,8 @@ public static class ProcessViewLogic
             }
         }
 
-        string? displayName = statusRow.DisplayName;
-        string? path = statusRow.Path;
-        if (string.IsNullOrEmpty(displayName) || string.IsNullOrEmpty(path))
-        {
-            for (int i = 0; i < members.Count; i++)
-            {
-                ProcessRowView m = members[i].Row;
-                if (string.IsNullOrEmpty(displayName) && !string.IsNullOrWhiteSpace(m.DisplayName))
-                {
-                    displayName = m.DisplayName;
-                }
-
-                if (string.IsNullOrEmpty(path) && !string.IsNullOrWhiteSpace(m.Path))
-                {
-                    path = m.Path;
-                }
-
-                if (!string.IsNullOrEmpty(displayName) && !string.IsNullOrEmpty(path))
-                {
-                    break;
-                }
-            }
-        }
-
+        string groupName = group.Key;
+        (string displayName, string? path) = ResolveTreeGroupIdentity(group, members);
         return new ProcessRow(
             new ProcessKey(0, 0),
             groupName,
@@ -977,7 +1065,8 @@ public static class ProcessViewLogic
             Path: path,
             GroupName: groupName,
             Flags: all32Bit ? ProcessFlags.Is32Bit : ProcessFlags.None,
-            DisplayName: displayName);
+            DisplayName: displayName,
+            ApplicationName: displayName);
     }
 
     private static ViewItem SingleViewItem(ProcessRowView row, int index, bool isWindows) => new()
@@ -1473,6 +1562,7 @@ public static class ProcessViewLogic
         || (row.CommandLine is not null && row.CommandLine.Contains(query, StringComparison.OrdinalIgnoreCase))
         || (row.GroupName is not null && row.GroupName.Contains(query, StringComparison.OrdinalIgnoreCase))
         || (row.DisplayName is not null && row.DisplayName.Contains(query, StringComparison.OrdinalIgnoreCase))
+        || (row.ApplicationName is not null && row.ApplicationName.Contains(query, StringComparison.OrdinalIgnoreCase))
         || (row.UserName is not null && row.UserName.Contains(query, StringComparison.OrdinalIgnoreCase))
         || (row.Publisher is not null && row.Publisher.Contains(query, StringComparison.OrdinalIgnoreCase))
         || (row.GpuEngine is not null && row.GpuEngine.Contains(query, StringComparison.OrdinalIgnoreCase));

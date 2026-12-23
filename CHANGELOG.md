@@ -10,6 +10,12 @@
 
 > 状态：0.3.0 发布准备完成，等待授权发布；产物未做 EV 代码签名（沿用 ADR-0018/0024 未签名发布先例）。
 
+### Fixed / 修复（主程序应用名与分组标题，2026-12-24，ADR-0036）
+
+- **主程序应用名**：`ProcessFriendlyName.Clean` 不再丢弃与可执行文件 stem 同名的 `FileDescription`/`ProductName`（`ZCode.exe → ZCode`、`magpie.exe → magpie`），无版本资源程序仍回退原始 exe 名。
+- **组标题取主程序**：`ProcessRow`/`ProcessColumns` 追加尾部可选 `ApplicationName`（不含子进程角色）并接入指标列、元数据合并、搜索与 type-ahead；应用身份树与旧 `ExecutableName` 分组标题/路径优先取根/主进程 `ApplicationName > DisplayName`，根元数据暂缺时仅从同可执行文件身份成员补全，最终回退主程序文件基名（`ZCode`、`magpie`），不再采用 `页面渲染器`、`Bun` 等子进程角色或子 exe 描述；搜索仅命中子进程时标题仍取根身份；子进程行保留各自角色显示。原始 `Name`/`GroupName`/`GroupKey`、规则、命令与连接页逻辑不变。
+- **验证**：Domain 20/20、Engine 95/95、Windows 集成 44/44、UI Headless 76/76（合计 **235/235**）；新增 `File_description_matching_executable_stem_keeps_main_application_name`、`Group_titles_use_main_application_name_not_child_roles`、`Group_headers_use_main_program_name_instead_of_child_descriptions`；真实解析器探测 `ZCode.exe → ZCode`、`magpie.exe → magpie`、`magpie-bun.exe → Bun`；`--check-english` 2,145 条、42/42 黄金截图逐像素一致、Release 0 警告、格式/漏洞审计通过；AOT `WinTask.exe` **27,023,360 字节**（无旁置 `e_sqlite3.dll`），AotSmoke 与 AOT CLI 冒烟通过。
+
 ### Changed / 优化（仅状态栏过期提示与 32 位进程标识，2026-12-24，ADR-0035）
 
 - **过期提示收敛**：按用户要求移除进程页“数据已过期 · 显示上次成功采样，等待采样恢复”横幅、`ProcessTable.DataStale` 属性/比较/传递与行文本置灰，移除 `.wt-stale-banner` 样式与未使用翻译词条；保留 `AppModel.DataStale` 与 `ShellPage` 定时刷新，仅在底部状态栏未暂停且超过 `max(2×interval, 2.5 s)` 时显示警示色 `数据过期` 与 `最后更新`，新快照/暂停自动恢复 `实时`/`已暂停`。

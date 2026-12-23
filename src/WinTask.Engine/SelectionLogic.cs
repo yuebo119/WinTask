@@ -127,7 +127,8 @@ public static class SelectionLogic
             }
 
             if (row.Row.Name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
-                || (row.Row.DisplayName is not null && row.Row.DisplayName.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)))
+                || (row.Row.DisplayName is not null && row.Row.DisplayName.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                || (row.Row.ApplicationName is not null && row.Row.ApplicationName.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)))
             {
                 return index;
             }

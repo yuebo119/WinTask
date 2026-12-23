@@ -610,6 +610,7 @@ public sealed class EngineLogicTests
             await Assert.That(row.Publisher).IsEqualTo("Contoso");
             await Assert.That(row.Signature).IsEqualTo("有效");
             await Assert.That(row.DisplayName).IsEqualTo("Worker Service");
+            await Assert.That(row.ApplicationName).IsEqualTo("Worker Service");
             await Assert.That(ProcessViewLogic.IsWindowsProcess(row)).IsTrue();
         }
         finally

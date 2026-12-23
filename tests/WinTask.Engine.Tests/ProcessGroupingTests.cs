@@ -319,6 +319,72 @@ public sealed class ProcessGroupingTests
     }
 
     [Test]
+    public async Task Group_titles_use_main_application_name_not_child_roles()
+    {
+        // Reproduces the ZCode/magpie case: main metadata can arrive after helper metadata, and the
+        // renderer/Bun child must never become the application group title.
+        ProcessRow zcodeMain = TreeRow(100, "ZCode.exe", group: "ZCode", cpu: 1, memory: 80, window: true, path: @"C:\Apps\ZCode.exe");
+        ProcessRow zcodeRenderer = TreeRow(101, "ZCode.exe", group: "ZCode", parent: 100, cpu: 30, memory: 20, path: @"C:\Apps\ZCode.exe")
+        with
+        {
+            DisplayName = "页面渲染器",
+            ApplicationName = "ZCode",
+        };
+        ProcessRow magpieMain = TreeRow(200, "magpie.exe", group: "magpie", cpu: 1, memory: 60, window: true, path: @"C:\Apps\magpie.exe");
+        ProcessRow bunChild = TreeRow(201, "magpie-bun.exe", group: "magpie-bun", parent: 200, cpu: 25, memory: 15, path: @"C:\Apps\magpie-bun.exe")
+        with
+        {
+            DisplayName = "Bun",
+            ApplicationName = "Bun",
+        };
+        ProcessRow[] pending = [zcodeMain, zcodeRenderer, magpieMain, bunChild];
+
+        ProcessViewRow[] view = ProcessViewLogic.BuildView(pending, null, ProcessSort.Default, ProcessViewMode.Apps);
+        ProcessViewRow zcodeGroup = view.First(r => r.IsGroup && r.GroupKey == "ZCode");
+        await Assert.That(zcodeGroup.Row.DisplayName).IsEqualTo("ZCode");
+        await Assert.That(zcodeGroup.Row.ApplicationName).IsEqualTo("ZCode");
+        await Assert.That(zcodeGroup.Row.Path).IsEqualTo(@"C:\Apps\ZCode.exe");
+        ProcessViewRow magpieGroup = view.First(r => r.IsGroup && r.GroupKey == "magpie");
+        await Assert.That(magpieGroup.Row.DisplayName).IsEqualTo("magpie");
+        await Assert.That(magpieGroup.Row.Path).IsEqualTo(@"C:\Apps\magpie.exe");
+        await Assert.That(view.First(r => r.IsProcess && r.Row.Pid == 101).Row.DisplayName).IsEqualTo("页面渲染器");
+        await Assert.That(view.First(r => r.IsProcess && r.Row.Pid == 201).Row.DisplayName).IsEqualTo("Bun");
+
+        // A role-only child (no ApplicationName) must still not leak into the group title.
+        ProcessRow rendererOnly = TreeRow(102, "ZCode.exe", group: "ZCode", parent: 100, cpu: 5, path: @"C:\Apps\ZCode.exe")
+        with
+        {
+            DisplayName = "页面渲染器",
+        };
+        ProcessViewRow[] roleOnly = ProcessViewLogic.BuildView([zcodeMain, rendererOnly], null, ProcessSort.Default, ProcessViewMode.Apps);
+        await Assert.That(roleOnly.First(r => r.IsGroup && r.GroupKey == "ZCode").Row.DisplayName).IsEqualTo("ZCode");
+
+        // Search that matches only a child keeps the group title tied to the main application.
+        ProcessViewRow[] filtered = ProcessViewLogic.BuildView(pending, "页面渲染器", ProcessSort.Default, ProcessViewMode.Apps);
+        await Assert.That(filtered.First(r => r.IsGroup && r.GroupKey == "ZCode").Row.DisplayName).IsEqualTo("ZCode");
+        await Assert.That(filtered.Count(r => r.IsProcess && r.GroupKey == "ZCode")).IsEqualTo(1);
+
+        // Resolved main metadata and a role-free ApplicationName take over the title.
+        ProcessRow resolvedMain = zcodeMain with { DisplayName = "ZCode", ApplicationName = "ZCode" };
+        ProcessRow roleOnRoot = magpieMain with { DisplayName = "页面渲染器", ApplicationName = "magpie" };
+        ProcessViewRow[] resolved = ProcessViewLogic.BuildView([resolvedMain, zcodeRenderer, roleOnRoot, bunChild], null, ProcessSort.Default, ProcessViewMode.Apps);
+        await Assert.That(resolved.First(r => r.IsGroup && r.GroupKey == "ZCode").Row.DisplayName).IsEqualTo("ZCode");
+        await Assert.That(resolved.First(r => r.IsGroup && r.GroupKey == "magpie").Row.DisplayName).IsEqualTo("magpie");
+        await Assert.That(resolved.First(r => r.IsProcess && r.Row.Pid == 201).Row.DisplayName).IsEqualTo("Bun");
+
+        // Legacy ExecutableName grouping follows the same main-process rule.
+        ProcessViewRow[] legacy = ProcessViewLogic.BuildView(
+            pending,
+            null,
+            ProcessSort.Default,
+            ProcessViewMode.Apps,
+            groupingMode: ProcessGroupingMode.ExecutableName);
+        ProcessViewRow legacyZcode = legacy.First(r => r.IsGroup && r.GroupKey == "ZCode");
+        await Assert.That(legacyZcode.Row.DisplayName).IsEqualTo("ZCode");
+        await Assert.That(legacyZcode.Row.Path).IsEqualTo(@"C:\Apps\ZCode.exe");
+    }
+
+    [Test]
     public async Task Grouping_membership_is_independent_of_snapshot_row_order()
     {
         ProcessRow[] rows = ApplicationTreeRows();

@@ -49,6 +49,8 @@ public sealed class ProcessColumns
 
     public string?[] DisplayNames { get; private set; } = [];
 
+    public string?[] ApplicationNames { get; private set; } = [];
+
     public double?[] CpuPercents { get; private set; } = [];
 
     public double?[] MemoryBytes { get; private set; } = [];
@@ -125,6 +127,7 @@ public sealed class ProcessColumns
         Signatures = Grow(Signatures, next, count);
         UserSids = Grow(UserSids, next, count);
         DisplayNames = Grow(DisplayNames, next, count);
+        ApplicationNames = Grow(ApplicationNames, next, count);
         CpuPercents = Grow(CpuPercents, next, count);
         MemoryBytes = Grow(MemoryBytes, next, count);
         DiskBytesPerSecond = Grow(DiskBytesPerSecond, next, count);
@@ -176,6 +179,7 @@ public sealed class ProcessColumns
             Array.Copy(source.Signatures, Signatures, count);
             Array.Copy(source.UserSids, UserSids, count);
             Array.Copy(source.DisplayNames, DisplayNames, count);
+            Array.Copy(source.ApplicationNames, ApplicationNames, count);
             Array.Copy(source.CpuPercents, CpuPercents, count);
             Array.Copy(source.MemoryBytes, MemoryBytes, count);
             Array.Copy(source.DiskBytesPerSecond, DiskBytesPerSecond, count);
@@ -225,6 +229,7 @@ public sealed class ProcessColumns
         Array.Clear(Signatures, 0, count);
         Array.Clear(UserSids, 0, count);
         Array.Clear(DisplayNames, 0, count);
+        Array.Clear(ApplicationNames, 0, count);
     }
 
     public void Clear()
@@ -355,6 +360,8 @@ public readonly struct ProcessRowView
 
     public string? DisplayName => _row is not null ? _row.DisplayName : _columns!.DisplayNames[_index];
 
+    public string? ApplicationName => _row is not null ? _row.ApplicationName : _columns!.ApplicationNames[_index];
+
     public uint Pid => Key.Pid;
 
     public DateTimeOffset? StartTimeUtc => Key.CreationTimeUtc;
@@ -412,7 +419,8 @@ public readonly struct ProcessRowView
         ReadOperationsPerSecond,
         WriteOperationsPerSecond,
         OtherOperationsPerSecond,
-        DisplayName);
+        DisplayName,
+        ApplicationName);
 
     public static implicit operator ProcessRowView(ProcessRow row) => new(row);
 }

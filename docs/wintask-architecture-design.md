@@ -4,7 +4,7 @@
 
 | 项目 | 内容 |
 |---|---|
-| 文档版本 | v2.8（2026-12-24，同步 ADR-0034 友好名称/图标与 ADR-0035 仅状态栏过期提示及 32 位进程标识） |
+| 文档版本 | v2.9（2026-12-24，同步 ADR-0034 友好名称/图标、ADR-0035 仅状态栏过期提示及 32 位进程标识、ADR-0036 主程序应用名与分组标题） |
 | 产品名称 | **WinTask（开发期统一名称；对外公开品牌待商业化前再评估）** |
 | 技术主线 | C# 15 / .NET 11 NativeAOT + AwAUI + Shadcn + 自研 ProcessTable + SQLite 历史 + 单 `WinTask.exe` |
 | 目标平台 | Windows 10 22H2 x64（19045）最低；Windows 10 LTSC 2021 做 .NET 11 官方支持验证；Windows 11 23H2+ 主力；ARM64 后续 |
@@ -283,7 +283,7 @@ public sealed record ProcessSample(
 
 - 分层：
   - 立即层：进程名/PID/关键身份来自快照，先显示；
-  - 元数据层：路径/命令行/用户/发布者/签名/FileDescription/ProductName/DisplayName/ApplicationName；按需（详情）解析 + 有界后台预取（ADR-0033，队列上限 512，可见窗口/热行优先，失败 30 s 退避），缓存写入后下一拍快照填充可选列并改善路径分组；发布者/签名/版本资源按路径缓存；`svchost.exe` 通过 15 s TTL 的 SCM PID→服务显示名轻量索引生成“服务主机: 服务名”；Chromium/Electron 子进程按命令行 `--type`/`--utility-sub-type` 生成中英文本地化角色（ADR-0034）；
+  - 元数据层：路径/命令行/用户/发布者/签名/FileDescription/ProductName/DisplayName/ApplicationName；按需（详情）解析 + 有界后台预取（ADR-0033，队列上限 512，可见窗口/热行优先，失败 30 s 退避），缓存写入后下一拍快照填充可选列并改善路径分组；发布者/签名/版本资源按路径缓存；`svchost.exe` 通过 15 s TTL 的 SCM PID→服务显示名轻量索引生成“服务主机: 服务名”；Chromium/Electron 子进程按命令行 `--type`/`--utility-sub-type` 生成中英文本地化角色（ADR-0034）；分组标题/路径取主程序角色无关的 `ApplicationName` 并回退主程序文件基名，不从其他 exe 子进程取角色（ADR-0036）；
   - 图标层：独立低优先级线程，按路径/修改时间/大小缓存，按内容哈希去重；
 - 有界队列 + 批量合并 + 超时；同一路径并发只解析一次（in-flight dedupe）；
 - 外壳扩展/磁盘慢最多等待有界时间，失败回退进程名/通用图标；

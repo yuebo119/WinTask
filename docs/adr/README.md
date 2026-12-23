@@ -65,3 +65,4 @@
 | [0033](0033-data-reliability-hardening.md) | 数据可靠性加固（PDH 就绪、真实进程标志、元数据预取、过期标记与 I/O 口径） | 已接受（2026-12-23） |
 | [0034](0034-friendly-process-names-and-app-icons.md) | 进程友好名称、浏览器子进程角色与连接页应用图标 | 已接受（2026-12-24） |
 | [0035](0035-statusbar-only-stale-and-32bit-badge.md) | 过期提示仅保留状态栏与 32 位进程标识 | 已接受（2026-12-24） |
+| [0036](0036-main-program-application-names.md) | 应用组标题以主程序应用名为准 | 已接受（2026-12-24） |
