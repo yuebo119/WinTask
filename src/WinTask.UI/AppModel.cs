@@ -833,6 +833,23 @@ public sealed partial class AppModel
         }
     }
 
+    /// <summary>Replaces all persisted column width overrides (used after resizing the elastic name column).</summary>
+    public void ApplyColumnWidths(IReadOnlyDictionary<ProcessColumnKey, double> widths)
+    {
+        UiState ui = Ui.Peek();
+        var normalized = new Dictionary<ProcessColumnKey, double>();
+        foreach (KeyValuePair<ProcessColumnKey, double> pair in widths)
+        {
+            if (pair.Key != ProcessColumnKey.Name && double.IsFinite(pair.Value))
+            {
+                normalized[pair.Key] = ProcessColumnLayout.ClampWidth(pair.Key, pair.Value);
+            }
+        }
+
+        Ui.Value = ui with { ColumnWidths = normalized };
+        PersistColumns(ui.ColumnOrder, ui.HiddenColumns, normalized);
+    }
+
     public void ResetColumnWidth(ProcessColumnKey key)
     {
         UiState ui = Ui.Peek();
@@ -1187,12 +1204,12 @@ public sealed partial class AppModel
     {
         long id = Interlocked.Increment(ref _noticeSequence);
         Ui.Update(s => s with { Toast = new Notice(message, kind, id) });
-        _ = ClearToastAsync(id);
+        _ = ClearToastAsync(id, kind is NoticeKind.Warning or NoticeKind.Error ? 6000 : 3600);
     }
 
-    private async Task ClearToastAsync(long id)
+    private async Task ClearToastAsync(long id, int durationMs)
     {
-        await Task.Delay(3600).ConfigureAwait(false);
+        await Task.Delay(durationMs).ConfigureAwait(false);
         Ui.Update(s => s.Toast?.Id == id ? s with { Toast = null } : s);
     }
 

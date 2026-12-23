@@ -206,26 +206,58 @@ public sealed class ProcessTableHeadlessTests
     }
 
     [Test]
-    public async Task ProcessTable_freezes_name_column_by_translating_with_horizontal_scroll()
+    public async Task ProcessTable_fits_width_without_horizontal_scroll_and_resizes_live()
     {
-        var table = CreateTable([], ProcessViewMode.List);
-        var host = new UiHost(table, 960, 600);
-        Element scroll = await Assert.That(host.FindAll(e => HasClass(e, "wt-pt-scroll"))).HasSingleItem();
-        double maxX = scroll.ScrollController.MaxOffset.X;
-        await Assert.That(maxX).IsGreaterThan(0);
-        int buildsBefore = table.BuildCount;
-        scroll.ScrollController.JumpTo(maxX, 0);
-        host.RunFrames(8);
+        AppRuntime runtime = CreateRuntime();
+        await runtime.Sampler.SampleOnceAsync();
+        await runtime.Sampler.SampleOnceAsync();
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var host = new UiHost(page, 960, 800);
+        page.RefreshNow();
+        host.RunFrames(20);
+        AppModel model = page.Model!;
 
-        string expected = maxX.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + "px";
-        Element root = host.FindAll(e => e.GetAttribute("class") == "wt-pt").First();
-        await Assert.That(root.GetStyleOverride("--wt-pt-scrollx")).IsEqualTo(expected);
-        await Assert.That(table.BuildCount).IsEqualTo(buildsBefore);
+        Element scroll = await Assert.That(host.FindAll(e => HasClass(e, "wt-pt-scroll"))).HasSingleItem();
+        await Assert.That(scroll.ScrollController.MaxOffset.X).IsEqualTo(0d).Because("process table has no horizontal scrollbar");
+
+        Element cpuHeader = host.FindAll(e => HasClass(e, "wt-pt-head-cell")).First(e => e.TextContent.StartsWith("CPU", StringComparison.Ordinal));
+        Element resizer = cpuHeader.Children.First(e => HasClass(e, "wt-col-resizer"));
+        Rect headerBefore = cpuHeader.GetBoundingClientRect();
+        Rect handle = resizer.GetBoundingClientRect();
+        double y = handle.Top + handle.Height / 2;
+        double x = handle.Left + handle.Width / 2;
+        SendPointer(host, RawPointerEventType.Down, x, y, PointerButtons.Left, PointerButtons.Left);
+        host.RunFrames(4);
+        SendPointer(host, RawPointerEventType.Move, x + 46, y, PointerButtons.None, PointerButtons.Left);
+        host.RunFrames(20);
+
+        Rect headerDuring = host.FindAll(e => HasClass(e, "wt-pt-head-cell")).First(e => e.TextContent.StartsWith("CPU", StringComparison.Ordinal)).GetBoundingClientRect();
+        await Assert.That((double)headerDuring.Width).IsCloseTo(headerBefore.Width + 46f, 4f).Because("the dragged column follows the pointer width while siblings shrink");
+        await Assert.That(model.Ui.Peek().ColumnWidths.ContainsKey(ProcessColumnKey.Cpu)).IsFalse().Because("width is only committed on release");
+        await Assert.That(scroll.ScrollController.MaxOffset.X).IsEqualTo(0d);
+
+        SendPointer(host, RawPointerEventType.Up, x + 46, y, PointerButtons.Left, PointerButtons.None);
+        host.RunFrames(20);
+        Rect headerAfter = host.FindAll(e => HasClass(e, "wt-pt-head-cell")).First(e => e.TextContent.StartsWith("CPU", StringComparison.Ordinal)).GetBoundingClientRect();
+        await Assert.That(headerAfter.Width).IsGreaterThan(headerBefore.Width + 20f);
+        await Assert.That(model.Ui.Peek().ColumnWidths.ContainsKey(ProcessColumnKey.Cpu)).IsTrue();
+        await Assert.That(scroll.ScrollController.MaxOffset.X).IsEqualTo(0d);
+
         Element nameHeader = host.FindAll(e => HasClass(e, "wt-pt-head-cell") && HasClass(e, "name")).First();
-        var transform = nameHeader.ComputedStyle?.Transform;
-        await Assert.That(transform).IsNotNull();
-        await Assert.That(transform!.IsNone).IsFalse();
-        await Assert.That(transform.Functions[0].Kind.ToString()).IsEqualTo("TranslateX");
+        Element nameResizer = nameHeader.Children.First(e => HasClass(e, "wt-col-resizer"));
+        Rect nameBefore = nameHeader.GetBoundingClientRect();
+        Rect nameHandle = nameResizer.GetBoundingClientRect();
+        double ny = nameHandle.Top + nameHandle.Height / 2;
+        double nx = nameHandle.Left + nameHandle.Width / 2;
+        SendPointer(host, RawPointerEventType.Down, nx, ny, PointerButtons.Left, PointerButtons.Left);
+        host.RunFrames(4);
+        SendPointer(host, RawPointerEventType.Move, nx + 40, ny, PointerButtons.None, PointerButtons.Left);
+        host.RunFrames(10);
+        SendPointer(host, RawPointerEventType.Up, nx + 40, ny, PointerButtons.Left, PointerButtons.None);
+        host.RunFrames(20);
+        Rect nameAfter = host.FindAll(e => HasClass(e, "wt-pt-head-cell") && HasClass(e, "name")).First().GetBoundingClientRect();
+        await Assert.That(nameAfter.Width).IsGreaterThan(nameBefore.Width + 15f);
+        await Assert.That(scroll.ScrollController.MaxOffset.X).IsEqualTo(0d);
     }
 
     private static bool HasClass(Element element, string name) =>
@@ -286,7 +318,10 @@ public sealed class ProcessTableHeadlessTests
         IProcessAdvancedService? advanced = null,
         IHistoryService? history = null,
         IDiagnosisService? diagnosis = null,
-        IRuleService? rules = null)
+        IRuleService? rules = null,
+        IWaitChainProbe? waitChain = null,
+        ISignatureService? signatures = null,
+        IProcessDiagnosticsService? processDiagnostics = null)
     {
         var store = new SnapshotStore();
         var processSource = new SimpleProcessSource();
@@ -318,6 +353,9 @@ public sealed class ProcessTableHeadlessTests
             History = history,
             Diagnosis = diagnosis,
             Rules = rules,
+            WaitChain = waitChain,
+            Signatures = signatures,
+            ProcessDiagnostics = processDiagnostics,
             SelfPid = 999_999,
             IsElevated = false,
         };
@@ -2128,6 +2166,52 @@ public sealed class ProcessTableHeadlessTests
     }
 
     [Test]
+    public async Task StartupPage_header_resizer_resizes_live_and_persists_without_horizontal_scroll()
+    {
+        var store = new FakeStartupStore();
+        store.Items.Add(new StartupItem("browser", "Browser", "Vendor", "有效", true, StartupLocationKind.RegistryCurrentUser, "\"C:\\browser.exe\"", @"C:\browser.exe", false, false, "HKCU\\Run"));
+        store.Items.Add(new StartupItem("pkg", "Packaged App", null, null, true, StartupLocationKind.AppPackage, "pkg!task", null, false, false, "PFN"));
+        AppRuntime runtime = CreateRuntime(startup: store);
+        await runtime.Sampler.SampleOnceAsync();
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var host = new UiHost(page, 960, 800);
+        page.RefreshNow();
+        AppModel model = page.Model!;
+        model.SetPage(AppPage.Startup);
+        await model.LoadStartupAsync();
+        host.RunFrames(20);
+
+        Element scroll = await Assert.That(host.FindAll(e => HasClass(e, "wt-mt-scroll"))).HasSingleItem();
+        await Assert.That(scroll.ScrollController.MaxOffset.X).IsEqualTo(0d);
+
+        Element publisherHeader = host.FindAll(e => HasClass(e, "wt-mt-hcell")).First(e => e.TextContent.StartsWith("发布者", StringComparison.Ordinal));
+        Element resizer = publisherHeader.Children.First(e => HasClass(e, "wt-mt-resizer"));
+        Rect before = publisherHeader.GetBoundingClientRect();
+        Rect handle = resizer.GetBoundingClientRect();
+        double x = handle.Left + handle.Width / 2;
+        double y = handle.Top + handle.Height / 2;
+        SendPointer(host, RawPointerEventType.Down, x, y, PointerButtons.Left, PointerButtons.Left);
+        host.RunFrames(4);
+        SendPointer(host, RawPointerEventType.Move, x + 40, y, PointerButtons.None, PointerButtons.Left);
+        host.RunFrames(20);
+        Rect during = host.FindAll(e => HasClass(e, "wt-mt-hcell")).First(e => e.TextContent.StartsWith("发布者", StringComparison.Ordinal)).GetBoundingClientRect();
+        await Assert.That((double)during.Width).IsCloseTo(before.Width + 40f, 4f).Because("management column follows pointer width while the elastic column absorbs the change");
+        await Assert.That(model.Settings.Tables.Startup.ContainsKey("publisher")).IsFalse().Because("width commits only on release");
+
+        SendPointer(host, RawPointerEventType.Up, x + 40, y, PointerButtons.Left, PointerButtons.None);
+        host.RunFrames(20);
+        Rect after = host.FindAll(e => HasClass(e, "wt-mt-hcell")).First(e => e.TextContent.StartsWith("发布者", StringComparison.Ordinal)).GetBoundingClientRect();
+        await Assert.That(after.Width).IsGreaterThan(before.Width + 15f);
+        await Assert.That(model.Settings.Tables.Startup.ContainsKey("publisher")).IsTrue();
+        await Assert.That(scroll.ScrollController.MaxOffset.X).IsEqualTo(0d);
+
+        // Rows share the same --wt-mcols template as the header.
+        Element row = host.FindAll(e => HasClass(e, "wt-mt-row")).First(e => e.TextContent.Contains("Browser", StringComparison.Ordinal));
+        Element publisherCell = row.Children[1];
+        await Assert.That((double)publisherCell.GetBoundingClientRect().Width).IsCloseTo(after.Width, 1.5);
+    }
+
+    [Test]
     public async Task StartupPage_toggles_and_confirms_delete_rules()
     {
         var store = new FakeStartupStore();
@@ -2410,6 +2494,84 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(model.Ui.Peek().ColumnOrder.SequenceEqual(originalOrder)).IsTrue();
         Rect restored = host.FindAll(e => HasClass(e, "wt-pt-head-cell")).First(e => e.TextContent.StartsWith("CPU", StringComparison.Ordinal)).GetBoundingClientRect();
         await Assert.That((double)restored.Left).IsCloseTo(cpuRect.Left, 1.5);
+    }
+
+    [Test]
+    public async Task DetailSheet_shows_signature_hash_wait_chain_virtualization_and_dump_actions()
+    {
+        var waitChain = new FakeWaitChainProbe();
+        var signatures = new FakeSignatureService();
+        var diagnostics = new FakeProcessDiagnosticsService();
+        AppRuntime runtime = CreateRuntime(waitChain: waitChain, signatures: signatures, processDiagnostics: diagnostics);
+        await runtime.Sampler.SampleOnceAsync();
+        await runtime.Sampler.SampleOnceAsync();
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames(20);
+        AppModel model = page.Model!;
+        model.RefreshFromSnapshot(force: true);
+        ProcessRowView row = model.Snapshot.Peek().Rows[0];
+        model.OpenDetail(row);
+        for (int i = 0; i < 80 && (model.DetailSignature.Value is null || model.DetailVirtualization.Value is null); i++)
+        {
+            await Task.Delay(10);
+        }
+
+        host.RunFrames(20);
+        string text = host.Root.RootElement.TextContent;
+        await Assert.That(text).Contains("Microsoft Windows").WithComparison(StringComparison.Ordinal);
+        await Assert.That(text).Contains("0123456789abcdef").WithComparison(StringComparison.Ordinal);
+        await Assert.That(text).Contains("UAC 文件虚拟化：已关闭").WithComparison(StringComparison.Ordinal);
+        await Assert.That(text).Contains("等待链（WCT）").WithComparison(StringComparison.Ordinal);
+
+        await model.LoadDetailWaitChainAsync(row.Key);
+        await Assert.That(model.DetailWaitChain.Value).IsNotNull().Because(model.DetailWaitChainError.Value ?? "no error");
+        host.RunFrames(20);
+        string chainText = host.Root.RootElement.TextContent;
+        await Assert.That(chainText).Contains("死锁").WithComparison(StringComparison.Ordinal);
+        await Assert.That(chainText).Contains("demo").WithComparison(StringComparison.Ordinal);
+
+        model.RequestSetVirtualization(row.Key, row.Name, true);
+        await Assert.That(model.Ui.Peek().ActionConfirm).IsNotNull();
+        model.ConfirmActionPending();
+        for (int i = 0; i < 80 && diagnostics.SetVirtualizationCalls == 0; i++)
+        {
+            await Task.Delay(10);
+        }
+
+        await Assert.That(diagnostics.SetVirtualizationCalls).IsEqualTo(1);
+        await Assert.That(diagnostics.LastVirtualizationEnabled).IsTrue();
+
+        model.RequestCreateDump(row.Key, row.Name);
+        await Assert.That(model.Ui.Peek().ActionConfirm).IsNotNull();
+        model.ConfirmActionPending();
+        for (int i = 0; i < 80 && diagnostics.DumpCalls == 0; i++)
+        {
+            await Task.Delay(10);
+        }
+
+        await Assert.That(diagnostics.DumpCalls).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task ShellPage_toast_renders_long_banner_with_warning_tone_and_icon()
+    {
+        AppRuntime runtime = CreateRuntime();
+        await runtime.Sampler.SampleOnceAsync();
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames(20);
+        AppModel model = page.Model!;
+        model.ShowToast("无法创建进程转储：权限不足或目标进程已退出，请检查保存位置后重试。", NoticeKind.Warning);
+        host.RunFrames(20);
+
+        Element toast = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-toast"))).HasSingleItem();
+        await Assert.That(HasClass(toast, "warning")).IsTrue();
+        await Assert.That(toast.TextContent).Contains("权限不足").WithComparison(StringComparison.Ordinal);
+        await Assert.That(toast.Children.Any(c => HasClass(c, "wt-ico"))).IsTrue().Because("banner includes a leading status icon");
+        await Assert.That((double)toast.GetBoundingClientRect().Width).IsGreaterThan(600f).Because("warning toast is a wide banner rather than a small box");
     }
 
     [Test]
@@ -2702,6 +2864,58 @@ public sealed class ProcessTableHeadlessTests
         string editorText = host.Root.RootElement.TextContent;
         await Assert.That(editorText).Contains("匹配方式").WithComparison(StringComparison.Ordinal);
         await Assert.That(editorText).Contains("保存规则").WithComparison(StringComparison.Ordinal);
+    }
+
+    private sealed class FakeWaitChainProbe : IWaitChainProbe
+    {
+        public ValueTask<Result<WaitChainResult>> QueryAsync(ProcessKey key, uint threadId = 0, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(Result<WaitChainResult>.Success(new WaitChainResult(
+                key,
+                threadId == 0 ? 77u : threadId,
+                [
+                    new WaitChainNode(0, WaitChainNodeKind.Thread, key.Pid, 77, "notepad.exe · 线程 77", null, false, true, "阻塞"),
+                    new WaitChainNode(1, WaitChainNodeKind.Mutex, 0, 0, "互斥体", "\\BaseNamedObjects\\demo", true, true, "阻塞"),
+                ],
+                IsComplete: true,
+                TimedOut: false)));
+    }
+
+    private sealed class FakeSignatureService : ISignatureService
+    {
+        public ValueTask<Result<SignatureInfo>> GetAsync(ProcessKey key, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(Result<SignatureInfo>.Success(new SignatureInfo(
+                key,
+                @"C:\Windows\notepad.exe",
+                IsSigned: true,
+                IsValid: true,
+                Signer: "Microsoft Windows",
+                HashSha256: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+                HashComputed: true)));
+    }
+
+    private sealed class FakeProcessDiagnosticsService : IProcessDiagnosticsService
+    {
+        public int DumpCalls { get; private set; }
+
+        public int SetVirtualizationCalls { get; private set; }
+
+        public bool LastVirtualizationEnabled { get; private set; }
+
+        public ValueTask<Result<ProcessDumpResult>> CreateDumpAsync(ProcessDumpRequest request, CancellationToken cancellationToken = default)
+        {
+            DumpCalls++;
+            return ValueTask.FromResult(Result<ProcessDumpResult>.Success(new ProcessDumpResult(true, request.OutputPath, 4096, null, null)));
+        }
+
+        public ValueTask<Result<UacVirtualizationInfo>> QueryVirtualizationAsync(ProcessKey key, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(Result<UacVirtualizationInfo>.Success(new UacVirtualizationInfo(key, Supported: true, Enabled: false)));
+
+        public ValueTask<CommandOutcome> SetVirtualizationAsync(ProcessKey key, bool enabled, CancellationToken cancellationToken = default)
+        {
+            SetVirtualizationCalls++;
+            LastVirtualizationEnabled = enabled;
+            return ValueTask.FromResult(CommandOutcome.Ok("已更新"));
+        }
     }
 
     private sealed class FakeRuleService : IRuleService

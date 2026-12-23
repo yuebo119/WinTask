@@ -15,8 +15,26 @@ public sealed class ServicesPage : Component
 
     public Ref<Element>? SearchRef { get; set; }
 
+    private static readonly TableColumnSpec[] s_columns =
+    [
+        new("name", "名称", 240, 180, 460, Elastic: true),
+        new("pid", "PID", 70, 56, 120),
+        new("status", "状态", 110, 80, 180),
+        new("startup", "启动类型", 110, 86, 180),
+        new("protect", "保护", 70, 56, 110),
+        new("description", "描述", 200, 120, 420),
+        new("group", "组", 140, 90, 260),
+    ];
+
+    private static readonly Dictionary<string, double> s_emptyWidths = [];
     private readonly ScrollController _scrollController = new();
+    private ManagementColumnResize? _columnResize;
     private int _lastScrollRevision = -1;
+
+    private ManagementColumnResize EnsureColumns() => _columnResize ??= new ManagementColumnResize(
+        s_columns,
+        () => Model?.Settings.Tables.Services ?? s_emptyWidths,
+        widths => Model?.UpdateSettings(s => s.Tables.Services = new Dictionary<string, double>(widths)));
 
     protected override Node Build()
     {
@@ -40,7 +58,9 @@ public sealed class ServicesPage : Component
 
         var toolbar = BuildToolbar(model, ui, all);
         var rowRefs = new Dictionary<string, Ref<Element>>(StringComparer.OrdinalIgnoreCase);
-        var table = BuildTable(model, ui, rows, loading, error, rowRefs);
+        ManagementColumnResize columns = EnsureColumns();
+        var table = BuildTable(model, ui, rows, loading, error, rowRefs, columns);
+        Root?.RequestAfterLayout(columns.ApplyToRoot);
         RequestScroll(ui, rowRefs);
         return new Div
         {
@@ -116,20 +136,19 @@ public sealed class ServicesPage : Component
         });
     }
 
-    private Node BuildTable(AppModel model, UiState ui, List<ServiceInfo> rows, bool loading, string? error, Dictionary<string, Ref<Element>> rowRefs)
+    private Node BuildTable(AppModel model, UiState ui, List<ServiceInfo> rows, bool loading, string? error, Dictionary<string, Ref<Element>> rowRefs, ManagementColumnResize columns)
     {
-        const string cols = "minmax(220px, 1.4fr) 76px 108px 132px 72px minmax(180px, 1fr) 136px";
-        var table = new Div { Class = "wt-mt", Role = Role.Grid, AriaLabel = "服务列表", Style = "--wt-mcols: " + cols + ";" };
+        var table = new Div { Class = "wt-mt", Role = Role.Grid, AriaLabel = "服务列表", Style = columns.BuildStyle(), Ref = columns.TableRef };
         table.Attributes["role"] = "grid";
 
         var header = new Div { Class = "wt-mt-head", Role = Role.Row };
-        header.Children.Add(ManagementUi.HeaderCell("名称", "name", () => model.SetServiceSort(ServiceSortKey.Name)));
-        header.Children.Add(ManagementUi.HeaderCell("PID", "num", () => model.SetServiceSort(ServiceSortKey.Pid)));
-        header.Children.Add(ManagementUi.HeaderCell("状态", "", () => model.SetServiceSort(ServiceSortKey.Status)));
-        header.Children.Add(ManagementUi.HeaderCell("启动类型", "", () => model.SetServiceSort(ServiceSortKey.Startup)));
-        header.Children.Add(ManagementUi.HeaderCell("保护", ""));
-        header.Children.Add(ManagementUi.HeaderCell("描述", "", null));
-        header.Children.Add(ManagementUi.HeaderCell("组", "", () => model.SetServiceSort(ServiceSortKey.Group)));
+        header.Children.Add(ManagementUi.ResizableHeaderCell(columns, "name", "名称", "name", () => model.SetServiceSort(ServiceSortKey.Name)));
+        header.Children.Add(ManagementUi.ResizableHeaderCell(columns, "pid", "PID", "num", () => model.SetServiceSort(ServiceSortKey.Pid)));
+        header.Children.Add(ManagementUi.ResizableHeaderCell(columns, "status", "状态", "", () => model.SetServiceSort(ServiceSortKey.Status)));
+        header.Children.Add(ManagementUi.ResizableHeaderCell(columns, "startup", "启动类型", "", () => model.SetServiceSort(ServiceSortKey.Startup)));
+        header.Children.Add(ManagementUi.ResizableHeaderCell(columns, "protect", "保护", ""));
+        header.Children.Add(ManagementUi.ResizableHeaderCell(columns, "description", "描述", "", null));
+        header.Children.Add(ManagementUi.ResizableHeaderCell(columns, "group", "组", "", () => model.SetServiceSort(ServiceSortKey.Group)));
         table.Children.Add(header);
 
         var scroll = new Div { Class = "wt-mt-scroll", ScrollController = _scrollController };

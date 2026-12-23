@@ -11,64 +11,317 @@ using WinTask.Engine;
 
 namespace WinTask.UI;
 
+internal sealed record ProcessTableColumnsLayout(
+    ProcessColumnKey[] Columns,
+    double[] Widths,
+    double NameWidth,
+    double TotalWidth,
+    string Tracks);
+
 internal static class ProcessTableLayout
 {
-    public static double ColumnWidth(ProcessColumnKey key, IReadOnlyDictionary<ProcessColumnKey, double>? widths)
+    public static ProcessTableColumnsLayout Compute(
+        IReadOnlyList<ProcessColumnKey> columns,
+        IReadOnlyDictionary<ProcessColumnKey, double>? preferred,
+        double viewportWidth,
+        ProcessColumnKey? dragKey = null,
+        double dragWidth = 0)
     {
-        if (key == ProcessColumnKey.Name)
-        {
-            return ProcessColumnLayout.DefaultWidth(key);
-        }
-
-        return widths is not null && widths.TryGetValue(key, out double custom)
-            ? ProcessColumnLayout.ClampWidth(key, custom)
-            : ProcessColumnLayout.DefaultWidth(key);
-    }
-
-    public static double FixedWidth(IReadOnlyList<ProcessColumnKey> columns, IReadOnlyDictionary<ProcessColumnKey, double>? widths)
-    {
-        double total = 0;
-        for (int i = 0; i < columns.Count; i++)
+        int count = columns.Count;
+        var keys = new ProcessColumnKey[count];
+        var pref = new double[count];
+        var min = new double[count];
+        var max = new double[count];
+        var eff = new double[count];
+        int nameIndex = -1;
+        double fixedPrefSum = 0;
+        double fixedMinSum = 0;
+        double fixedMaxSum = 0;
+        for (int i = 0; i < count; i++)
         {
             ProcessColumnKey key = columns[i];
-            if (key != ProcessColumnKey.Name)
+            keys[i] = key;
+            if (key == ProcessColumnKey.Name)
             {
-                total += ColumnWidth(key, widths);
+                nameIndex = i;
+                min[i] = ProcessColumnLayout.MinNameWidth;
+                max[i] = double.PositiveInfinity;
+                continue;
+            }
+
+            double width = preferred is not null && preferred.TryGetValue(key, out double custom)
+                ? ProcessColumnLayout.ClampWidth(key, custom)
+                : ProcessColumnLayout.DefaultWidth(key);
+            pref[i] = width;
+            min[i] = ProcessColumnLayout.MinWidth(key);
+            max[i] = ProcessColumnLayout.MaxWidth(key);
+            fixedPrefSum += width;
+            fixedMinSum += min[i];
+            fixedMaxSum += max[i];
+        }
+
+        double viewport = Math.Max(1d, viewportWidth);
+        if (nameIndex >= 0)
+        {
+            if (dragKey == ProcessColumnKey.Name && dragWidth > 0)
+            {
+                double minName = Math.Max(min[nameIndex], Math.Max(0d, viewport - fixedMaxSum));
+                double maxName = Math.Max(minName, viewport - fixedMinSum);
+                double requestedName = Math.Clamp(dragWidth, minName, maxName);
+                double remaining = Math.Max(0d, viewport - requestedName);
+                DistributeFixed(remaining, pref, min, max, eff, nameIndex, fixedPrefSum, fixedMinSum, fixedMaxSum);
+            }
+            else
+            {
+                double[] requested = new double[count];
+                Array.Copy(pref, requested, count);
+                int dragIndex = -1;
+                if (dragKey is { } dragged && dragged != ProcessColumnKey.Name)
+                {
+                    for (int i = 0; i < count; i++)
+                    {
+                        if (keys[i] == dragged)
+                        {
+                            requested[i] = ProcessColumnLayout.ClampWidth(dragged, dragWidth);
+                            dragIndex = i;
+                            break;
+                        }
+                    }
+                }
+
+                double available = Math.Max(0d, viewport - min[nameIndex]);
+                if (dragIndex >= 0)
+                {
+                    ApplyFixedDrag(dragIndex, requested[dragIndex], available, pref, min, max, eff, nameIndex, fixedMinSum, fixedPrefSum);
+                }
+                else if (fixedPrefSum <= available)
+                {
+                    for (int i = 0; i < count; i++)
+                    {
+                        if (i != nameIndex)
+                        {
+                            eff[i] = pref[i];
+                        }
+                    }
+                }
+                else if (available >= fixedMinSum && fixedPrefSum > fixedMinSum)
+                {
+                    double factor = (available - fixedMinSum) / (fixedPrefSum - fixedMinSum);
+                    for (int i = 0; i < count; i++)
+                    {
+                        if (i != nameIndex)
+                        {
+                            eff[i] = min[i] + ((pref[i] - min[i]) * factor);
+                        }
+                    }
+                }
+                else if (fixedMinSum > 0)
+                {
+                    double factor = available / fixedMinSum;
+                    for (int i = 0; i < count; i++)
+                    {
+                        if (i != nameIndex)
+                        {
+                            eff[i] = min[i] * factor;
+                        }
+                    }
+                }
+            }
+
+            double fixedSum = 0;
+            for (int i = 0; i < count; i++)
+            {
+                if (i != nameIndex)
+                {
+                    fixedSum += eff[i];
+                }
+            }
+
+            double nameWidth = Math.Max(min[nameIndex], viewport - fixedSum);
+            if (nameWidth > viewport)
+            {
+                nameWidth = viewport;
+            }
+
+            eff[nameIndex] = nameWidth;
+        }
+        else
+        {
+            double[] requested = new double[count];
+            Array.Copy(pref, requested, count);
+            int dragIndex = -1;
+            if (dragKey is { } dragged)
+            {
+                for (int i = 0; i < count; i++)
+                {
+                    if (keys[i] == dragged)
+                    {
+                        requested[i] = ProcessColumnLayout.ClampWidth(dragged, dragWidth);
+                        dragIndex = i;
+                        break;
+                    }
+                }
+            }
+
+            if (dragIndex >= 0)
+            {
+                ApplyFixedDrag(dragIndex, requested[dragIndex], viewport, pref, min, max, eff, -1, fixedMinSum, fixedPrefSum);
+            }
+            else if (fixedPrefSum <= viewport)
+            {
+                Array.Copy(pref, eff, count);
+            }
+            else if (viewport >= fixedMinSum && fixedPrefSum > fixedMinSum)
+            {
+                double factor = (viewport - fixedMinSum) / (fixedPrefSum - fixedMinSum);
+                for (int i = 0; i < count; i++)
+                {
+                    eff[i] = min[i] + ((pref[i] - min[i]) * factor);
+                }
+            }
+            else if (fixedMinSum > 0)
+            {
+                double factor = viewport / fixedMinSum;
+                for (int i = 0; i < count; i++)
+                {
+                    eff[i] = min[i] * factor;
+                }
             }
         }
 
-        return total;
+        var tracks = new System.Text.StringBuilder(count * 10);
+        double total = 0;
+        for (int i = 0; i < count; i++)
+        {
+            if (eff[i] < 0 || double.IsNaN(eff[i]))
+            {
+                eff[i] = 0;
+            }
+
+            if (i > 0)
+            {
+                tracks.Append(' ');
+            }
+
+            tracks.Append(eff[i].ToString("0.##", CultureInfo.InvariantCulture)).Append("px");
+            total += eff[i];
+        }
+
+        return new ProcessTableColumnsLayout(keys, eff, nameIndex >= 0 ? eff[nameIndex] : 0, total, tracks.ToString());
     }
 
-    public static bool HasName(IReadOnlyList<ProcessColumnKey> columns)
+    private static void ApplyFixedDrag(
+        int dragIndex,
+        double target,
+        double available,
+        double[] pref,
+        double[] min,
+        double[] max,
+        double[] eff,
+        int excludedIndex,
+        double fixedMinSum,
+        double fixedPrefSum)
     {
-        for (int i = 0; i < columns.Count; i++)
+        double otherMinSum = fixedMinSum - min[dragIndex];
+        double otherPrefSum = fixedPrefSum - pref[dragIndex];
+        if (available < fixedMinSum)
         {
-            if (columns[i] == ProcessColumnKey.Name)
+            double tightFactor = fixedMinSum > 0 ? available / fixedMinSum : 0d;
+            for (int i = 0; i < eff.Length; i++)
             {
-                return true;
+                if (i != excludedIndex)
+                {
+                    eff[i] = min[i] * tightFactor;
+                }
+            }
+
+            return;
+        }
+
+        double maxTarget = Math.Max(min[dragIndex], Math.Min(max[dragIndex], available - otherMinSum));
+        target = Math.Clamp(target, min[dragIndex], maxTarget);
+        eff[dragIndex] = target;
+        double budget = Math.Max(0d, available - target);
+        double factor = 1d;
+        if (budget <= otherMinSum || otherPrefSum <= otherMinSum)
+        {
+            factor = 0d;
+        }
+        else if (budget < otherPrefSum)
+        {
+            factor = (budget - otherMinSum) / (otherPrefSum - otherMinSum);
+        }
+
+        for (int i = 0; i < eff.Length; i++)
+        {
+            if (i != excludedIndex && i != dragIndex)
+            {
+                eff[i] = min[i] + ((pref[i] - min[i]) * factor);
             }
         }
-
-        return false;
     }
 
-    public static double MinWidth(IReadOnlyList<ProcessColumnKey> columns, IReadOnlyDictionary<ProcessColumnKey, double>? widths)
+    private static void DistributeFixed(
+        double budget,
+        double[] pref,
+        double[] min,
+        double[] max,
+        double[] eff,
+        int nameIndex,
+        double prefSum,
+        double minSum,
+        double maxSum)
     {
-        double fixedWidth = FixedWidth(columns, widths);
-        return fixedWidth + (HasName(columns) ? ProcessColumnLayout.MinNameWidth : 0);
-    }
-
-    public static double NameWidth(IReadOnlyList<ProcessColumnKey> columns, IReadOnlyDictionary<ProcessColumnKey, double>? widths, double viewportWidth)
-    {
-        if (!HasName(columns))
+        if (budget <= minSum)
         {
-            return 0;
+            double factor = minSum > 0 ? budget / minSum : 0;
+            for (int i = 0; i < eff.Length; i++)
+            {
+                if (i != nameIndex)
+                {
+                    eff[i] = min[i] * factor;
+                }
+            }
+
+            return;
         }
 
-        double fixedWidth = FixedWidth(columns, widths);
-        double contentWidth = Math.Max(viewportWidth, fixedWidth + ProcessColumnLayout.MinNameWidth);
-        return contentWidth - fixedWidth;
+        if (budget <= prefSum && prefSum > minSum)
+        {
+            double factor = (budget - minSum) / (prefSum - minSum);
+            for (int i = 0; i < eff.Length; i++)
+            {
+                if (i != nameIndex)
+                {
+                    eff[i] = min[i] + ((pref[i] - min[i]) * factor);
+                }
+            }
+
+            return;
+        }
+
+        if (budget <= prefSum)
+        {
+            for (int i = 0; i < eff.Length; i++)
+            {
+                if (i != nameIndex)
+                {
+                    eff[i] = pref[i];
+                }
+            }
+
+            return;
+        }
+
+        double grow = maxSum > prefSum ? Math.Min(1d, (budget - prefSum) / (maxSum - prefSum)) : 1d;
+        for (int i = 0; i < eff.Length; i++)
+        {
+            if (i != nameIndex)
+            {
+                double limit = double.IsInfinity(max[i]) ? pref[i] : max[i];
+                eff[i] = pref[i] + ((limit - pref[i]) * grow);
+            }
+        }
     }
 }
 
@@ -361,10 +614,9 @@ internal sealed class ProcessTablePainter
         }
 
         IReadOnlyList<ProcessColumnKey> columns = table.ActiveColumns;
-        double nameWidth = ProcessTableLayout.NameWidth(columns, table.Widths, viewportWidth);
-        double fixedWidth = ProcessTableLayout.FixedWidth(columns, table.Widths);
-        double contentWidth = Math.Max(viewportWidth, fixedWidth + (ProcessTableLayout.HasName(columns) ? ProcessColumnLayout.MinNameWidth : 0));
-        double scrollX = Math.Clamp(table.ScrollController.OffsetX, 0, Math.Max(0, contentWidth - viewportWidth));
+        ProcessTableColumnsLayout layout = table.GetActiveLayout(viewportWidth);
+        double nameWidth = layout.NameWidth;
+        double scrollX = 0d;
         int rowHeight = Math.Max(1, table.RowHeight);
         double totalHeight = rows.Length * (double)rowHeight;
         double scrollY = Math.Clamp(table.ScrollController.OffsetY, 0, Math.Max(0, totalHeight - viewportHeight));
@@ -425,9 +677,7 @@ internal sealed class ProcessTablePainter
                 for (int c = 0; c < columns.Count; c++)
                 {
                     ProcessColumnKey key = columns[c];
-                    double columnWidth = key == ProcessColumnKey.Name
-                        ? nameWidth
-                        : ProcessTableLayout.ColumnWidth(key, table.Widths);
+                    double columnWidth = c < layout.Widths.Length ? layout.Widths[c] : 0d;
                     if (key != ProcessColumnKey.Name && columnWidth > 0)
                     {
                         float visualX = (float)(contentX - scrollX);

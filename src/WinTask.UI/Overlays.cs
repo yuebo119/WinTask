@@ -1762,10 +1762,17 @@ public static partial class Overlays
             NoticeKind.Error => "wt-toast error",
             _ => "wt-toast",
         };
+        AwAUI.Svg.SvgDocument icon = toast.Kind switch
+        {
+            NoticeKind.Success => WtIcons.Check,
+            NoticeKind.Warning => WtIcons.Alert,
+            NoticeKind.Error => WtIcons.Alert,
+            _ => WtIcons.Info,
+        };
         return new Div
         {
             Class = "wt-toast-region",
-            Children = [new Div { Class = cls, AriaLabel = "通知", Children = [new Text(toast.Message)] }],
+            Children = [new Div { Class = cls, AriaLabel = "通知", Children = [UiKit.Icon(icon, 16), new Text(toast.Message)] }],
         };
     }
 }
