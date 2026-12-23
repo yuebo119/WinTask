@@ -2,10 +2,10 @@
 
 | 项目 | 内容 |
 |---|---|
-| 日期 | 2026-12-23 |
+| 日期 | 2026-12-23（发布准备复验 2026-12-24） |
 | 环境 | Windows 10 22H2 x64（19045）；.NET SDK 11.0.101；运行时 11.0.1；AwAUI 0.3.11（ADR-0027）；TUnit 1.95.10；Microsoft.Data.Sqlite 11.0.1 + SQLite 3.55.0（ADR-0025/ADR-0027）；标准权限会话 |
 | 范围 | 0.3.0 全部功能项：历史黑匣子、历史页、Why Slow 诊断、WCT、签名/哈希、基础规则、泄漏提示、启动影响、转储/UAC 虚拟化、只读 CLI/导出、MCP；性能页侧栏拖拽（纯合成纵向跟手与刷新韧性）；进程表/管理页列宽与表头换位拖拽（纯合成跟手、跨快照刷新、落位动画与样式清理）、无横向滚动、Toast 长条提示与路径动作、诊断横幅/开关/历史警告中心、开关默认圆角、详情 Sheet 异步刷新；去卡片阴影与背景层次融合；服务图标 shell 回退/非字母兜底；进程行更多按钮重绘；历史页卡片网格对齐；AwAUI 0.3.11 升级与全局性能优化适配 |
-| 结论 | **0.3.0 功能已全部落地并通过本地自动化验证**（分项目 232 项测试通过、格式/英文检查、漏洞审计、NativeAOT 单文件发布与独立运行验证、清理策略与更新流程验证、应用分组与分区策略验证、数据可靠性加固验证、友好名称/浏览器子进程角色/连接页应用图标验证、仅状态栏过期提示与 32 位进程标识验证、CLI 中英文手动验证、历史/既有性能探针、15.4 s soak 冒烟；AwAUI 0.3.11 构建与测试无破坏性适配）。0.3.0 正式发布与 EV 签名未执行（需用户确认）；7 天真实时长 soak、VM 内管理/标准/受保护/跨用户 WCT 实机矩阵未执行，列为未验证项。 |
+| 结论 | **0.3.0 功能已全部落地并通过本地自动化验证，2026-12-24 完成发布准备**（版本号定版 `0.3.0` 单一来源、发布说明与 README/安全/文档索引同步、全量门禁复跑、NativeAOT 候选 `WinTask.exe` 27,020,800 字节 / SHA-256 `448f7b1b2d7ccd2ee6e5981a84c64636d3c42245af8389018dab8bf3503bd391` / SBOM 44 组件；分项目 232 项测试通过、42/42 黄金截图、英文扫描 2,145 条、漏洞审计无已知漏洞、AotSmoke 与隔离目录单文件运行通过、性能探针与 15.4 s soak 完成）。0.3.0 正式发布（tag/推送/GitHub Release）与 EV 签名未执行（需用户单独授权）；7 天真实时长 soak、VM 内管理/标准/受保护/跨用户 WCT 实机矩阵未执行；发布候选启动探针工作集 119.1–119.7 MB / 私有 75.7–76.3 MB，较 ADR-0028 基线回退且高于 80 MB 空闲工作集门禁，列为已知未达标项。 |
 
 ---
 
@@ -292,6 +292,17 @@
   - `GoldenShots` 补正 `AppRuntime.TimeProvider = time`，修正本地黄金基线的状态栏新鲜度显示；重建后 `--check docs/screenshots` **42/42 逐像素一致**（0 容差）；`--check-english` 2,145 条通过。
 - **门禁**：Release 构建 0 警告/0 错误；`dotnet format --verify-no-changes` 通过；分项目 **232/232 测试通过**（Domain 19、Engine 94、Windows 集成 44、UI Headless 75）；漏洞审计无已知漏洞；AOT 发布 `WinTask.exe` **27,019,776 字节**（无旁置 `e_sqlite3.dll`，较上版 27,018,240 +1,536 字节）；`WinTask.AotSmoke` 与 AOT CLI `version` 冒烟通过；发布后 `dotnet restore --force-evaluate --no-cache` 还原锁文件。
 
+### 3.22 发布准备复验（2026-12-24）
+
+- **版本定版与单一来源**：`AppRuntime.DefaultVersion = "0.3.0"`（`AppRuntime.Version` 默认取该值）；`CliRunner`（`version --json`/文本）、`SubModes`（`--version`/帮助）与 `scripts/release.ps1`、`scripts/generate-sbom.ps1` 统一引用/默认 0.3.0；`.github/workflows/release.yml` 版本校验改为检查 `DefaultVersion`。`THIRD-PARTY-NOTICES.md` 标题更新为 0.3.0 并补齐与 SBOM 一致的组件清单（含 `AwAUI.Headless`、`Microsoft.Data.Sqlite.Core`、`Microsoft.DotNet.ILCompiler`、`Microsoft.NET.ILLink.Tasks` 与 4 个 `SQLitePCLRaw.*` 子包）。
+- **发布文档**：新增 `docs/release-notes-0.3.0.md`；`CHANGELOG.md` 立 `[0.3.0] - 2026-12-24（发布准备，未签名待授权）` 段；`README.md`/`README.en.md` 徽章与功能表、`SECURITY.md`、`docs/README.md`、`docs/wintask-task-list.md` 同步为 0.3.0 发布准备状态。
+- **门禁复跑**：`dotnet build WinTask.slnx -c Release --no-restore --no-incremental` 成功，0 警告 / 0 错误；`dotnet format WinTask.slnx --verify-no-changes --no-restore` 通过；分项目测试 **232/232 通过**（Domain 19、Engine 94、Windows 集成 44、UI Headless 75；0 失败、0 跳过；集成测试首次运行命中既有自测 `Process_diagnostics_queries_virtualization_and_creates_validated_dump` 的已知偶发 `dump.IsSuccess=false`，单项目重跑 44/44 通过）；`GoldenShots --check-english` 通过；本地黄金基线按标题栏/关于页 0.3.0 与第三方声明更新重建后 `--check docs/screenshots` **42/42 逐像素一致**（0 容差）；`dotnet list package --vulnerable --include-transitive` 全部项目无已知漏洞；`WinTask.AotSmoke` 通过（`realized=24, rows=1000, theme-tokens=local`）。
+- **NativeAOT 发布候选**：`scripts/release.ps1 -Version 0.3.0 -Publish` 成功；`WinTask.exe` **27,020,800 字节（25.77 MiB）**，SHA-256 `448f7b1b2d7ccd2ee6e5981a84c64636d3c42245af8389018dab8bf3503bd391`（候选构建，正式发布由 tag 重新构建，校验和会随提交变化）；`FileVersion=0.3.0.0`、`ProductVersion=0.3.0+0fec522`；`--version` 输出 `WinTask 0.3.0`；`--cli version --json` 输出 `version=0.3.0`；`--cli processes --json --limit 1` 返回 `schemaVersion=1` 真实数据；发布目录/发布包均无旁置 `e_sqlite3.dll`；仅复制 exe 到临时目录 + 全新 `%LOCALAPPDATA%` 运行 2 s 软件探针，成功释放 `native/5b003f2b.../e_sqlite3.dll`、创建 `history.sqlite`/`settings.json`/日志；SBOM 44 组件；发布后 `dotnet restore WinTask.slnx --force-evaluate --no-cache` 还原被 AOT 发布改写的锁文件。
+- **性能探针（1000 行、30 次）**：排序平均 0.949 ms / P95 **1.358 ms** / 最大 6.278 ms；表格挂载 418.9 ms；远距跳转 P95 **15.263 ms** / 最大 17.293 ms（P95 ≤16.7 达标）；平滑帧 P95 2.376 ms / 最大 2.628 ms；实例化 24/25 行、末行可达；跳转阶段 Style 1.512 ms / Layout 0.382 ms / Paint 2.818 ms / Commands 39。
+- **启动探针（发布候选，5 次 `--software`）**：首轮 `windowReady` 182.5 ms；预热 4 次 114.6 / 134.4 / 107.0 / 108.1 ms，平均 **116.0 ms**、P95 **134.4 ms**（≤150）；`mainToReady` 54.2–63.4 ms；UI tick P95 **0.04–0.05 ms**（≤4）；工作集 **119.1–119.7 MB**、私有 **75.7–76.3 MB**（8 s 软件探针 122.5 MB；5 s 默认 D3D11 120.5 MB）。**与 ADR-0028 基线（软件启动 62.7–68.3 MB）相比回退约 50 MB 且高于 80 MB 空闲工作集门禁**，诊断为已知未达标项（待后续定位预取/缓存/UI 常驻开销），不声称已通过。
+- **soak 冒烟**：`scripts/soak.ps1 -DurationSeconds 15 -IntervalSeconds 3`（发布候选 `--background`）15.4 s 完成；工作集 77,901,824 → 80,781,312 字节，私有 77,058,048 → 78,778,368 字节，句柄 659 → 717；无崩溃/退出。
+- **说明**：复验期间工作区出现与本任务无关的未提交源码改动（应用分组标题相关），未纳入本任务候选构建与提交；正式打 tag 前须确保工作区干净并在最终提交上重跑门禁。推送、tag、GitHub Release 与 EV 签名等待用户单独授权。
+
 ### 3.4 短时 soak
 
 `scripts/soak.ps1 -DurationSeconds 15 -IntervalSeconds 3`（AOT `WinTask.exe --background`）：15.4 s 完成；工作集 68,718,592 → 70,918,144 字节，私有字节 74,100,736 → 76,947,456 字节，句柄 521 → 528；无崩溃/退出。
@@ -302,10 +313,10 @@
 2. **WCT 权限矩阵**：集成测试覆盖当前进程成功、PID 4 受保护拒绝、缺失 PID 与取消；管理员/标准用户/受保护进程/跨用户与超时部分结果未在 VM 实机逐项验证。
 3. **ETW Kernel-Process**：标准权限下按设计退回快照差分（`UnavailableReason` 说明）；管理员会话下的真实短命进程事件未在 VM 中逐项核对。
 4. **MCP 跨进程真实客户端**：已完成协议单测与同进程命名管道端到端测试；尚未用外部 MCP 客户端实机联调。
-5. **EV 代码签名与 0.3.0 正式发布**：按项目规则需用户确认后执行；当前产物为未签名 `0.3.0-dev`。README/发布说明/版本徽章未在本次改动中更新为 0.3.0，待发布确认。
+5. **EV 代码签名与 0.3.0 正式发布**：按项目规则需用户单独授权后执行。2026-12-24 已完成发布准备：版本号定版 `0.3.0`、发布说明与 README/发布说明/版本徽章/SECURITY/文档索引同步、全量门禁复跑、NativeAOT 候选 `WinTask.exe` 27,020,800 字节（SHA-256 `448f7b1b…`、SBOM 44 组件）；候选未做 EV 代码签名。推送、annotated tag `v0.3.0` 与 GitHub Release 仍未执行，等待用户确认（若获 EV 证书则可改为签名发布）。
 6. **历史 writer 内存 ≤10 MB**：探针通过进程私有字节与 GC 增量近似观察，未做独立 writer 线程/进程级精确计量；热层固定预算约 600×40 样本（<2 MB）。
 7. **`.wtrace` 导入查看**：UI 导入生成只读副本并显示路径与计数；跨机查看可用 `--cli history --db <解压或只读副本路径>` 查询，未提供专用导入查看器页面。
-8. **空闲工作集门禁**：ADR-0028 后软件渲染启动 62.7–68.3 MB、空闲 40 s 76.1 MB、D3D11 启动 90.6–91.6 MB；空闲已低于 80 MB，但全标签巡检峰值 91.3 MB 仍高于 80 MB，需要进一步压缩渲染器/进程表常驻缓冲。
+8. **空闲工作集门禁**：ADR-0028 后软件渲染启动 62.7–68.3 MB、空闲 40 s 76.1 MB、D3D11 启动 90.6–91.6 MB；空闲已低于 80 MB，但全标签巡检峰值 91.3 MB 仍高于 80 MB。**2026-12-24 发布候选复测**：3 s 启动探针工作集 119.1–119.7 MB / 私有 75.7–76.3 MB（8 s 软件 122.5 MB、5 s D3D11 120.5 MB），较 ADR-0028 基线回退约 50 MB，高于 80 MB 门禁；15.4 s soak 结束工作集 80.8 MB / 私有 78.8 MB。需在后续版本定位元数据预取/缓存/UI 常驻开销，不声称该门禁已通过。
 9. **测试传递依赖未跨主版本升级**：`Microsoft.ApplicationInsights` 2.23.0、`Microsoft.DiaSymReader` 2.2.10、`Microsoft.Extensions.DependencyModel` 10.0.10 由 TUnit 1.95.10 / Microsoft.Testing.Platform 2.5.3 约束；不随 WinTask.exe 分发，已在 ADR-0027 记录。
 10. **SQLite 原生库释放边界**：已验证全新/已存在/被破坏的释放文件恢复与独立运行；`%LOCALAPPDATA%` 不可写、多版本并发释放、旧哈希目录被其他进程占用（延迟重试）与杀毒软件拦截场景未实机验证，释放失败时历史功能按设计降级并记录日志。释放文件未随 exe 签名，但加载前校验内嵌 SHA-256。
 11. **测试并行稳定性**：`dotnet test --solution` 默认跨模块并行时，既有自转储集成测试（`MiniDumpWriteDump`）出现失败/挂起；本轮分项目运行 Domain 19/19、Engine 94/94、Windows 集成 44/44、UI Headless 75/75 全部通过（合计 232/232）。该问题与本轮改动无关，未调整测试。

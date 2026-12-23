@@ -4,10 +4,10 @@
   <p><strong>更快、更清楚、更诚实的 Windows 任务管理器。</strong></p>
   <p>看进程、找卡顿、查资源占用——一个打开就顺手的小工具。</p>
   <p>
-    <a href="https://github.com/yuebo119/WinTask"><img src="assets/branding/wintask-badge.svg" alt="WinTask 0.2.0" /></a>
+    <a href="https://github.com/yuebo119/WinTask"><img src="assets/branding/wintask-badge.svg" alt="WinTask 0.3.0" /></a>
     <a href="https://github.com/yuebo119/WinTask/actions/workflows/ci.yml"><img src="https://github.com/yuebo119/WinTask/actions/workflows/ci.yml/badge.svg?branch=main&style=flat-square" alt="CI" /></a>
     <a href="https://awaui.com"><img src="assets/branding/awaui-badge.svg" alt="AwAUI 0.3.11" /></a>
-    <a href="https://github.com/yuebo119/WinTask/releases"><img src="https://img.shields.io/badge/release-0.2.0-2563EB?style=flat-square&logo=github&logoColor=white" alt="0.2.0" /></a>
+    <a href="https://github.com/yuebo119/WinTask/releases"><img src="https://img.shields.io/badge/release-0.3.0-2563EB?style=flat-square&logo=github&logoColor=white" alt="0.3.0" /></a>
     <a href="#下载与运行"><img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D4?style=flat-square" alt="Windows 10 | 11" /></a>
   </p>
   <p>
@@ -19,9 +19,9 @@
   <p><strong>简体中文</strong> · <a href="README.en.md">English</a></p>
 </div>
 
-WinTask 是一个用 C# 写的 Windows 任务管理器替代品。它只有一个 `WinTask.exe`，大约 20 MB，不用安装、不需要管理员权限，零遥测、不采集任何使用数据，可在设置中配置启动时检查更新。
+WinTask 是一个用 C# 写的 Windows 任务管理器替代品。它只有一个 `WinTask.exe`，大约 27 MB，不用安装、不需要管理员权限，零遥测、不采集任何使用数据，可在设置中配置启动时检查更新。
 
-> **当前版本：0.2.0（2026-12-23 正式发布，未做 EV 代码签名，ADR-0024）。** 服务、启动项、连接、文件占用、完整列管理、窗口操作与高级进程操作均已包含；0.2.0 与 0.1.0 均未做 EV 代码签名，Windows 可能提示未知发布者；关于页与设置 → 更新支持检查 GitHub Releases 并校验更新（启动检查可配置）。
+> **当前状态：0.3.0 已实现并通过本地发布前验证（发布说明已准备，等待授权发布）；最新 GitHub Release 仍为 0.2.0。** 历史黑匣子与历史页、Why Slow 诊断、等待链、签名/哈希、规则、泄漏提示、启动影响、只读 CLI/MCP、单文件内嵌 SQLite 与更新检查均已包含；0.3.0 与 0.1.0/0.2.0 均未做 EV 代码签名，Windows 可能提示未知发布者；关于页与设置 → 更新支持检查 GitHub Releases 并校验更新（启动检查可配置）。
 
 ## 界面
 
@@ -51,13 +51,14 @@ WinTask 是一个用 C# 写的 Windows 任务管理器替代品。它只有一�
 
 ## 现在能做什么
 
-| 页面 | 0.2.0 已实现 | 后续版本 |
+| 页面 | 0.3.0 已实现 | 后续版本 |
 |---|---|---|
-| 进程 | 任务管理器式分区/折叠、字母键定位、29 列完整列管理与拖拽换位、详情/窗口操作、窗口拾取、高级操作、文件占用 | 持续改进 |
-| 性能 | CPU/内存/磁盘/网络/多 GPU/电池/NPU，内核时间叠加、概览/详情、硬件与电池详情 | 持续改进 |
-| 设置与托盘 | 命令面板、7 类设置、托盘悬停卡片与热键、中英文、三套主题、0.5 s 采样、桌面/任务栏监控开关与阈值着色 | 持续改进 |
-| 服务 / 启动 / 连接 | 服务启停/启动类型/删除/转到进程；启动项枚举与启停/删除；TCP/UDP 连接分组与断开 IPv4 TCP | 持续改进 |
-| 历史 | 占位页（计划 0.3.0） | 0.3.0 |
+| 进程 | 友好名称与真实应用图标、应用身份/进程树分组与可配置分区、32 位徽章、29 列完整列管理与拖拽换位、详情/窗口操作、窗口拾取、高级操作、文件占用 | 持续改进 |
+| 性能 | CPU/内存/磁盘/网络/多 GPU/电池/NPU，内核时间叠加、概览/详情、硬件与电池详情、图表悬停竖线与实际值 | 持续改进 |
+| 设置与托盘 | 命令面板、13 类设置、托盘统一状态卡片与热键、中英文、三套主题、0.5 s 采样、桌面/任务栏监控、更新与清理策略 | 持续改进 |
+| 服务 / 启动 / 连接 | 服务启停/启动类型/删除/转到进程；启动项枚举与启停/删除、启动影响；TCP/UDP 连接分组、应用图标与断开 IPv4 TCP | 持续改进 |
+| 历史 | 7 天本地历史黑匣子（SQLite WAL，可配 14/30 天与 2 GB）、趋势/事件时间线/Top 进程/诊断、回放、观察列表、`.wtrace` 导出与只读导入 | 持续改进 |
+| 诊断与自动化 | Why Slow 诊断、等待链、签名/哈希、进程转储、UAC 虚拟化、规则、泄漏提示、只读 CLI 与导出、MCP 只读接口（默认关闭） | 持续改进 |
 
 ## 技术栈
 
@@ -67,7 +68,7 @@ WinTask 是一个用 C# 写的 Windows 任务管理器替代品。它只有一�
 | UI 与渲染 | AwAUI 0.3.11 + Shadcn 组件体系 + Tailwind v4 + Lucide 图标；自研虚拟化 `ProcessTable`（DOM 表头 + 原生滚动 + `DrawingSurface` 自绘表体）与 SVG/`DrawingSurface` 轻量图表 |
 | Windows 采集与互操作 | NT API、ETW、PDH、DXGI、IP Helper、SCM、Restart Manager；通过 `LibraryImport` 与 `GeneratedComInterface` 源生成调用，不依赖 WMI / `System.Management` |
 | 架构与数据流 | `Domain → Engine → Windows/Storage → UI → Desktop` 单向分层；列式 SoA 快照 + 池化不可变快照租约；轻量 CQS；UI 不直接 P/Invoke |
-| 配置与存储 | `System.Text.Json` 源生成设置（原子写、版本迁移、损坏回退）；历史存储使用单 WAL SQLite（Microsoft.Data.Sqlite 11.0.1 + SQLite 3.55.0） |
+| 配置与存储 | `System.Text.Json` 源生成设置（原子写、版本迁移、损坏回退）；历史存储使用单 WAL SQLite（Microsoft.Data.Sqlite 11.0.1 + SQLite 3.55.0），NativeAOT 单文件内嵌原生库并按 SHA-256 校验释放 |
 | 权限与安全 | 默认标准权限 + 按次 UAC Helper（同一 `WinTask.exe` 子模式）；命名管道 ACL 与命令白名单；无常驻服务、无内核驱动、零遥测 |
 | 测试与工具链 | TUnit 1.95.10（Microsoft.Testing.Platform）、AwAUI Headless、GoldenShots 离屏黄金截图、性能/启动探针、NativeAOT 冒烟测试 |
 | 构建与发布 | .NET SDK 11.0.101（`global.json` 固定）、`packages.lock.json` 依赖锁定、GitHub Actions CI/Release、单文件 `WinTask.exe` + `SHA256SUMS.txt` + CycloneDX SBOM |
@@ -79,7 +80,7 @@ WinTask 是一个用 C# 写的 Windows 任务管理器替代品。它只有一�
 - **直接运行**：下载 `WinTask.exe`（NativeAOT 单文件），双击即可使用；无需安装，也不需要管理员权限。
 - **校验**：对比 `SHA256SUMS.txt` 中 `WinTask.exe` 的 SHA-256；许可与第三方组件声明内嵌在应用“关于”页中。
 
-系统要求：Windows 10 22H2 x64（19045）或更高版本，也支持 Windows 11 23H2+。0.1.0 与 0.2.0 均未做 EV 代码签名，Windows 可能提示“未知发布者”。
+系统要求：Windows 10 22H2 x64（19045）或更高版本，也支持 Windows 11 23H2+。0.1.0、0.2.0 与 0.3.0 均未做 EV 代码签名，Windows 可能提示“未知发布者”。
 
 <details>
 <summary><strong>从源码构建（给开发者）</strong></summary>
@@ -97,15 +98,15 @@ dotnet publish src/WinTask.Desktop -c Release -r win-x64 -p:PublishAot=true -o a
 
 ## 质量与验证
 
-WinTask 不靠“感觉”判断快不快、准不准。每次发布前会运行 144 项自动化测试、42 张逐像素比对的界面截图，并检查 NativeAOT 单文件构建、依赖漏洞和隐藏密钥。
+WinTask 不靠“感觉”判断快不快、准不准。每次发布前会运行 232 项自动化测试、42 张逐像素比对的界面截图，并检查 NativeAOT 单文件构建、依赖漏洞和隐藏密钥。
 
-实际用起来也很轻：单文件约 20 MB，冷启动约 0.12 秒（0.1.0 实测），热启动约 0.10 秒（0.2.0 实测），打开上千行进程表排序也只要约 1 毫秒。你可以在设置 → 更新配置启动后延迟检查（默认开启，可关闭），也可在关于页随时手动检查；检查仅访问 GitHub Releases 获取版本与 `SHA256SUMS.txt`，发现新版本可下载或取消，下载后校验 `WinTask.exe` 与代码签名（如有）；未签名构建需要确认后才会重启并安装，失败保留当前版本并支持回滚。0.2.0 已完成 144 项自动化测试、42 张黄金截图与 6.4 秒 soak 冒烟；完整 72 小时稳定性测试未在发布前执行（ADR-0024），虚拟机矩阵按 ADR-0014 不做；完整数据与未验证项见 [0.2.0 验证记录](docs/wintask-0.2.0-verification.md)。
+实际用起来也很轻：单文件约 27 MB，冷启动约 0.12 秒（0.1.0 实测），热启动约 0.10–0.14 秒（0.3.0 实测），打开上千行进程表排序也只要约 1 毫秒。你可以在设置 → 更新配置启动后延迟检查（默认开启，可关闭），也可在关于页随时手动检查；检查仅访问 GitHub Releases 获取版本与 `SHA256SUMS.txt`，发现新版本可下载或取消，下载后校验 `WinTask.exe` 与代码签名（如有）；未签名构建需要确认后才会重启并安装，失败保留当前版本并支持回滚。0.3.0 已完成 232 项自动化测试、42 张黄金截图与 15.4 秒 soak 冒烟；完整 7 天稳定性测试未在发布前执行；虚拟机矩阵按 ADR-0014 不做；完整数据与未验证项见 [0.3.0 验证记录](docs/wintask-0.3.0-verification.md)。
 
 ## 更多文档
 
 - [文档索引](docs/README.md)
 - [架构设计](docs/wintask-architecture-design.md) · [UI/UX 规范](docs/wintask-ui-ux-spec.md)
-- [0.2.0 验证记录](docs/wintask-0.2.0-verification.md) · [0.2.0 发布说明](docs/release-notes-0.2.0.md) · [0.1.0 验证记录](docs/wintask-0.1.0-verification.md) · [更新日志](CHANGELOG.md)
+- [0.3.0 验证记录](docs/wintask-0.3.0-verification.md) · [0.3.0 发布说明](docs/release-notes-0.3.0.md) · [0.2.0 验证记录](docs/wintask-0.2.0-verification.md) · [0.1.0 验证记录](docs/wintask-0.1.0-verification.md) · [更新日志](CHANGELOG.md)
 - [品牌资产](assets/branding/README.md) · [交互原型](prototype/README.md) · [架构决策记录](docs/adr/README.md)
 
 ## 社区与反馈
