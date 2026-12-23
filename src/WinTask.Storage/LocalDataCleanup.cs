@@ -1,16 +1,22 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 
 namespace WinTask.Storage;
 
 /// <summary>
 /// Startup housekeeping for bounded local data: removes stale atomic-write temp files and obsolete
-/// extracted SQLite native library directories. Best effort; failures never block startup.
+/// extracted SQLite native library directories. Only exact WinTask-owned names are touched; failures
+/// never block startup.
 /// </summary>
 public static class LocalDataCleanup
 {
     /// <summary>Temp files younger than this may belong to an in-flight write and are kept.</summary>
     public static readonly TimeSpan StaleTempFileAge = TimeSpan.FromHours(1);
+
+    private const int GuidHexLength = 32;
+    private const int Sha256HexLength = 64;
+    private static readonly string[] s_atomicWriteTargets = ["settings.json", "rules.json"];
 
     public static (int TempFilesRemoved, int NativeVersionsRemoved) RunOnStartup() =>
         RunOnStartup(StoragePaths.RootDirectory, DateTime.UtcNow);
@@ -33,9 +39,9 @@ public static class LocalDataCleanup
         int removed = 0;
         try
         {
-            foreach (string path in Directory.EnumerateFiles(rootDirectory, "*.tmp-*", SearchOption.TopDirectoryOnly))
+            foreach (string path in Directory.EnumerateFiles(rootDirectory, "*", SearchOption.TopDirectoryOnly))
             {
-                if (TryDeleteIfOlder(path, cutoff))
+                if (IsAtomicWriteTempFile(Path.GetFileName(path)) && !IsReparsePoint(path) && TryDeleteIfOlder(path, cutoff))
                 {
                     removed++;
                 }
@@ -47,23 +53,23 @@ public static class LocalDataCleanup
         }
 
         string nativeRoot = Path.Combine(rootDirectory, "native");
+        if (!IsRealDirectory(nativeRoot))
+        {
+            return removed;
+        }
+
         try
         {
-            if (!Directory.Exists(nativeRoot))
-            {
-                return removed;
-            }
-
-            foreach (string directory in Directory.EnumerateDirectories(nativeRoot))
+            foreach (string directory in Directory.EnumerateDirectories(nativeRoot, "*", SearchOption.TopDirectoryOnly))
             {
                 if (IsReparsePoint(directory))
                 {
                     continue;
                 }
 
-                foreach (string path in Directory.EnumerateFiles(directory, "*.tmp", SearchOption.TopDirectoryOnly))
+                foreach (string path in Directory.EnumerateFiles(directory, "*", SearchOption.TopDirectoryOnly))
                 {
-                    if (TryDeleteIfOlder(path, cutoff))
+                    if (IsNativeTempFile(Path.GetFileName(path)) && !IsReparsePoint(path) && TryDeleteIfOlder(path, cutoff))
                     {
                         removed++;
                     }
@@ -81,7 +87,7 @@ public static class LocalDataCleanup
     private static int CleanupObsoleteNativeVersions(string rootDirectory)
     {
         string nativeRoot = Path.Combine(rootDirectory, "native");
-        if (!Directory.Exists(nativeRoot))
+        if (!IsRealDirectory(nativeRoot))
         {
             return 0;
         }
@@ -99,27 +105,17 @@ public static class LocalDataCleanup
         int removed = 0;
         try
         {
-            foreach (string directory in Directory.EnumerateDirectories(nativeRoot))
+            foreach (string directory in Directory.EnumerateDirectories(nativeRoot, "*", SearchOption.TopDirectoryOnly))
             {
                 string name = Path.GetFileName(directory);
-                if (name.Length != 64 || !IsHex(name) || string.Equals(name, currentHash, StringComparison.OrdinalIgnoreCase))
+                if (name.Length != Sha256HexLength || !IsLowerHex(name) || string.Equals(name, currentHash, StringComparison.Ordinal) || IsReparsePoint(directory))
                 {
                     continue;
                 }
 
-                if (IsReparsePoint(directory))
+                if (TryDeleteNativeVersionDirectory(directory))
                 {
-                    continue;
-                }
-
-                try
-                {
-                    Directory.Delete(directory, recursive: true);
                     removed++;
-                }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-                {
-                    // Another process may still have the old native library loaded; retry on a later startup.
                 }
             }
         }
@@ -129,6 +125,67 @@ public static class LocalDataCleanup
         }
 
         return removed;
+    }
+
+    private static bool TryDeleteNativeVersionDirectory(string directory)
+    {
+        try
+        {
+            var files = new List<string>();
+            foreach (string entry in Directory.EnumerateFileSystemEntries(directory, "*", SearchOption.TopDirectoryOnly))
+            {
+                if (Directory.Exists(entry) || IsReparsePoint(entry))
+                {
+                    return false;
+                }
+
+                string fileName = Path.GetFileName(entry);
+                if (!string.Equals(fileName, SqliteNativeLoader.NativeFileName, StringComparison.Ordinal) && !IsNativeTempFile(fileName))
+                {
+                    return false;
+                }
+
+                files.Add(entry);
+            }
+
+            foreach (string file in files)
+            {
+                File.Delete(file);
+            }
+
+            Directory.Delete(directory, recursive: false);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    private static bool IsAtomicWriteTempFile(string fileName)
+    {
+        for (int i = 0; i < s_atomicWriteTargets.Length; i++)
+        {
+            string prefix = s_atomicWriteTargets[i] + ".tmp-";
+            if (fileName.Length == prefix.Length + GuidHexLength
+                && fileName.StartsWith(prefix, StringComparison.Ordinal)
+                && IsLowerHex(fileName.AsSpan(prefix.Length)))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool IsNativeTempFile(string fileName)
+    {
+        string prefix = SqliteNativeLoader.NativeFileName + ".";
+        const string suffix = ".tmp";
+        return fileName.Length == prefix.Length + GuidHexLength + suffix.Length
+            && fileName.StartsWith(prefix, StringComparison.Ordinal)
+            && fileName.EndsWith(suffix, StringComparison.Ordinal)
+            && IsLowerHex(fileName.AsSpan(prefix.Length, GuidHexLength));
     }
 
     private static bool TryDeleteIfOlder(string path, DateTime cutoff)
@@ -149,11 +206,23 @@ public static class LocalDataCleanup
         }
     }
 
-    private static bool IsReparsePoint(string directory)
+    private static bool IsRealDirectory(string path)
     {
         try
         {
-            return (File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0;
+            return Directory.Exists(path) && (File.GetAttributes(path) & FileAttributes.ReparsePoint) == 0;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    private static bool IsReparsePoint(string path)
+    {
+        try
+        {
+            return (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -161,12 +230,17 @@ public static class LocalDataCleanup
         }
     }
 
-    private static bool IsHex(string value)
+    private static bool IsLowerHex(ReadOnlySpan<char> value)
     {
+        if (value.Length == 0)
+        {
+            return false;
+        }
+
         for (int i = 0; i < value.Length; i++)
         {
             char c = value[i];
-            if (c is not ((>= '0' and <= '9') or (>= 'a' and <= 'f') or (>= 'A' and <= 'F')))
+            if (c is not ((>= '0' and <= '9') or (>= 'a' and <= 'f')))
             {
                 return false;
             }

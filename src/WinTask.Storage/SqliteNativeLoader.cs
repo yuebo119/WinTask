@@ -14,7 +14,7 @@ namespace WinTask.Storage;
 internal static class SqliteNativeLoader
 {
     internal const string ResourceName = "WinTask.Storage.Native.e_sqlite3.dll";
-    private const string NativeFileName = "e_sqlite3.dll";
+    internal const string NativeFileName = "e_sqlite3.dll";
     private static readonly object s_gate = new();
     private static nint s_libraryHandle;
     private static bool s_loaded;
