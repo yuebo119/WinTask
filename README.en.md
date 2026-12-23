@@ -21,7 +21,7 @@
 
 WinTask is a Task Manager replacement for Windows written in C#. It ships as a single `WinTask.exe` of about 27 MB — no installer required, no administrator rights needed, zero telemetry, and no usage data collected; startup update checks can be configured in Settings.
 
-> **Current status: 0.3.0 is implemented and locally verified (release notes prepared, awaiting authorization to publish); the latest GitHub Release is still 0.2.0.** The history black box and History page, Why Slow diagnosis, wait chain, signature/hash, rules, leak hints, startup impact, read-only CLI/MCP, single-file embedded SQLite and update checks are included. None of 0.3.0, 0.2.0 or 0.1.0 is EV code-signed, so Windows may warn about an unknown publisher; the About page and Settings → Updates can check GitHub Releases for updates (startup checks are configurable).
+> **Current release: 0.3.0 (released 2026-12-24, not EV code-signed, ADR-0038).** The history black box and History page, Why Slow diagnosis, wait chain, signature/hash, rules, leak hints, startup impact, read-only CLI/MCP, single-file embedded SQLite and update checks are included. None of 0.3.0, 0.2.0 or 0.1.0 is EV code-signed, so Windows may warn about an unknown publisher; the About page and Settings → Updates can check GitHub Releases for updates (startup checks are configurable).
 
 ## Screenshots
 
@@ -85,9 +85,9 @@ dotnet publish src/WinTask.Desktop -c Release -r win-x64 -p:PublishAot=true -o a
 
 ## Quality and verification
 
-WinTask does not rely on gut feeling for speed or accuracy. Every release runs 232 automated tests, 42 pixel-compared screenshots, and checks for NativeAOT single-file publishing, dependency vulnerabilities and leaked secrets.
+WinTask does not rely on gut feeling for speed or accuracy. Every release runs 237 automated tests, 42 pixel-compared screenshots, and checks for NativeAOT single-file publishing, dependency vulnerabilities and leaked secrets.
 
-It also stays light in daily use: about 27 MB as a single file, a cold start around 0.12 s (measured on 0.1.0), a warm start around 0.10–0.14 s (measured on 0.3.0), and sorting a thousand process rows in about 1 ms. You can configure delayed startup update checks in Settings → Updates (enabled by default and can be disabled), or check manually on the About page at any time; checks contact GitHub Releases only for version metadata and `SHA256SUMS.txt`, and when a new version is found you can download or cancel. After download `WinTask.exe` and code signing (when available) are verified; unsigned builds require confirmation before restarting to install, and failures keep the current version with rollback support. 0.3.0 has completed 232 automated tests, 42 golden screenshots and a 15.4 s soak smoke test; the full 7-day stability test was not run before release and the VM matrix is skipped per ADR-0014. See [0.3.0 verification](docs/wintask-0.3.0-verification.md) for full data and open items.
+It also stays light in daily use: about 27 MB as a single file, a cold start around 0.12 s (measured on 0.1.0), a warm start around 0.10–0.15 s (measured on 0.3.0), and sorting a thousand process rows in about 1 ms. You can configure delayed startup update checks in Settings → Updates (enabled by default and can be disabled), or check manually on the About page at any time; checks contact GitHub Releases only for version metadata and `SHA256SUMS.txt`, and when a new version is found you can download or cancel. After download `WinTask.exe` and code signing (when available) are verified; unsigned builds require confirmation before restarting to install, and failures keep the current version with rollback support. 0.3.0 has completed 237 automated tests, 42 golden screenshots and a 15.3 s soak smoke test; the full 7-day stability test was not run before release (ADR-0038) and the VM matrix is skipped per ADR-0014. See [0.3.0 verification](docs/wintask-0.3.0-verification.md) for full data and open items.
 
 ## More documentation
 
