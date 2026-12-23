@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
+using AwAUI;
 using AwAUI.Platform;
 using AwAUI.UI;
 using WinTask.Domain;
@@ -23,6 +24,12 @@ public sealed class HistoryPage : Component
         (HistoryMetricKind.Network, "网络", "网络", "#f59e0b"),
         (HistoryMetricKind.Gpu, "GPU", "GPU", "#06b6d4"),
     ];
+
+    private readonly Ref<Element> _warnCardRef = new();
+    private readonly List<Ref<Element>> _warnTipRefs = [];
+    private int _activeWarnTip = -1;
+    private double _warnTipRowTop;
+    private double _warnTipRowBottom;
 
     public AppModel? Model { get; set; }
 
@@ -422,7 +429,7 @@ public sealed class HistoryPage : Component
         return card;
     }
 
-    private static Node BuildTopAndDiagnosis(AppModel model, UiState ui, IReadOnlyList<HistoryProcessAggregate> processes)
+    private Node BuildTopAndDiagnosis(AppModel model, UiState ui, IReadOnlyList<HistoryProcessAggregate> processes)
     {
         var layout = new Div { Class = "wt-history-bottom" };
         var topCard = new Div { Class = "wt-card wt-hist-top-card" };
@@ -550,10 +557,12 @@ public sealed class HistoryPage : Component
         return layout;
     }
 
-    private static Node BuildHistoryWarnings(AppModel model)
+    private Node BuildHistoryWarnings(AppModel model)
     {
         IReadOnlyList<WarningHistoryEntry> history = model.WarningHistory.Value;
-        var card = new Div { Class = "wt-hist-diag-stack" };
+        _warnTipRefs.Clear();
+        _activeWarnTip = -1;
+        var card = new Div { Class = "wt-hist-diag-stack", Ref = _warnCardRef };
         var head = new Div { Class = "wt-hist-card-head" };
         head.Children.Add(new Text("历史警告") { Class = "wt-hist-card-title" });
         var actions = new Div { Class = "wt-hist-card-actions" };
@@ -567,14 +576,106 @@ public sealed class HistoryPage : Component
             return card;
         }
 
-        var list = new Div { Class = "wt-hist-warn-list" };
+        var list = new Div { Class = "wt-hist-warn-list", OnPointerLeave = _ => HideWarningTip() };
         for (int i = 0; i < history.Count; i++)
         {
-            list.Children.Add(DiagnosisUi.BuildWarningHistoryRow(model, history[i]));
+            WarningHistoryEntry entry = history[i];
+            Node rowNode = DiagnosisUi.BuildWarningHistoryRow(model, entry, includeTitleAttribute: false);
+            if (rowNode is Div row)
+            {
+                int index = i;
+                row.OnPointerEnter = e => ShowWarningTip(index, e);
+                row.OnPointerLeave = _ => HideWarningTip(index);
+            }
+
+            list.Children.Add(rowNode);
+            var tipRef = new Ref<Element>();
+            _warnTipRefs.Add(tipRef);
+            card.Children.Add(new Div
+            {
+                Class = "wt-warn-history-tip",
+                Ref = tipRef,
+                Style = "display:none;",
+                Children =
+                [
+                    new Text(entry.Title) { Class = "wt-warn-history-tip-title" },
+                    new Text(entry.Summary) { Class = "wt-warn-history-tip-summary" },
+                ],
+            });
         }
 
         card.Children.Add(list);
         return card;
+    }
+
+    private void ShowWarningTip(int index, PointerEvent e)
+    {
+        if (index < 0 || index >= _warnTipRefs.Count || _warnCardRef.Current is not { } card)
+        {
+            return;
+        }
+
+        HideWarningTip();
+        Element? tip = _warnTipRefs[index].Current;
+        if (tip is null)
+        {
+            return;
+        }
+
+        Rect cardRect = card.GetBoundingClientRect();
+        Rect rowRect = e.CurrentTarget?.GetBoundingClientRect() ?? default;
+        _warnTipRowTop = rowRect.Height > 0 ? rowRect.Top - cardRect.Top : 8;
+        _warnTipRowBottom = rowRect.Height > 0 ? rowRect.Bottom - cardRect.Top : 48;
+        _activeWarnTip = index;
+        tip.SetStyleOverride("left", "12px");
+        tip.SetStyleOverride("right", "12px");
+        tip.SetStyleOverride("top", (_warnTipRowBottom + 4).ToString("0.#", CultureInfo.InvariantCulture) + "px");
+        tip.SetStyleOverride("display", "block");
+        Root?.RequestAfterLayout(AdjustWarningTipPosition);
+    }
+
+    private void HideWarningTip(int index)
+    {
+        if (_activeWarnTip == index)
+        {
+            HideWarningTip();
+        }
+    }
+
+    private void HideWarningTip()
+    {
+        if (_activeWarnTip >= 0 && _activeWarnTip < _warnTipRefs.Count)
+        {
+            _warnTipRefs[_activeWarnTip].Current?.SetStyleOverride("display", "none");
+        }
+
+        _activeWarnTip = -1;
+    }
+
+    private void AdjustWarningTipPosition()
+    {
+        if (_activeWarnTip < 0 || _activeWarnTip >= _warnTipRefs.Count
+            || _warnCardRef.Current is not { } card || _warnTipRefs[_activeWarnTip].Current is not { } tip)
+        {
+            return;
+        }
+
+        double cardHeight = card.GetBoundingClientRect().Height;
+        double tipHeight = tip.GetBoundingClientRect().Height;
+        if (cardHeight <= 0 || tipHeight <= 0)
+        {
+            return;
+        }
+
+        double maxTop = Math.Max(8, cardHeight - tipHeight - 8);
+        double top = _warnTipRowBottom + 4;
+        if (top > maxTop)
+        {
+            top = _warnTipRowTop - tipHeight - 4;
+        }
+
+        top = Math.Clamp(top, 8, maxTop);
+        tip.SetStyleOverride("top", top.ToString("0.#", CultureInfo.InvariantCulture) + "px");
     }
 
     private static Node BuildReplayCard(AppModel model, long replayAt, HistoryFramePoint? frame, IReadOnlyList<HistoryProcessAggregate> processes)

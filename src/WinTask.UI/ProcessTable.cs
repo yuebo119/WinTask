@@ -807,7 +807,7 @@ public sealed class ProcessTable : Component
         Rect rootRect = root.GetBoundingClientRect();
         double left = cell.Width > 0 ? cell.Left - rootRect.Left + 8 : 8;
         tip.SetStyleOverride("left", left.ToString("0.#", CultureInfo.InvariantCulture) + "px");
-        tip.SetStyleOverride("top", "38px");
+        tip.SetStyleOverride("top", "46px");
         tip.SetStyleOverride("display", "block");
         _headTipKey = key;
     }

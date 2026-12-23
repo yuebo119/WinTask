@@ -1157,7 +1157,7 @@ public static partial class Overlays
         return new Div
         {
             Class = "wt-about-hero",
-            Children = [UiKit.BrandIcon(64, "wt-about-hero-icon"), main],
+            Children = [UiKit.BrandMark(64, "wt-about-hero-icon"), main],
         };
     }
 

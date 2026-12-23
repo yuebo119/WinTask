@@ -359,7 +359,7 @@ public static class DiagnosisUi
         return row;
     }
 
-    internal static Node BuildWarningHistoryRow(AppModel model, WarningHistoryEntry entry)
+    internal static Node BuildWarningHistoryRow(AppModel model, WarningHistoryEntry entry, bool includeTitleAttribute = true)
     {
         bool jumpable = (entry.ProcessKey is { } key && !key.IsEmpty)
             || entry.ReplayUnixMs is not null
@@ -389,9 +389,12 @@ public static class DiagnosisUi
                 new Text(entry.Summary) { Class = "wt-warn-history-summary" },
             ],
         };
-        row.Attributes["title"] = (entry.Source == "toast" ? "提示" : "诊断")
-            + " · " + AppModel.FormatHistoryTime(entry.TimestampUnixMs)
-            + "\n" + entry.Title + "\n" + entry.Summary;
+        if (includeTitleAttribute)
+        {
+            row.Attributes["title"] = (entry.Source == "toast" ? "提示" : "诊断")
+                + " · " + AppModel.FormatHistoryTime(entry.TimestampUnixMs)
+                + "\n" + entry.Title + "\n" + entry.Summary;
+        }
         if (jumpable)
         {
             WarningHistoryEntry captured = entry;

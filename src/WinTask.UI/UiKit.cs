@@ -78,6 +78,19 @@ internal static class UiKit
         };
     }
 
+    public static Svg BrandMark(float size, string extraClass = "")
+    {
+        string dim = size.ToString("0.#", CultureInfo.InvariantCulture) + "px";
+        var svg = new Svg(WtIcons.BrandMark)
+        {
+            Class = string.IsNullOrEmpty(extraClass) ? "wt-brand-mark" : "wt-brand-mark " + extraClass,
+            Style = "width:" + dim + ";height:" + dim + ";",
+            Role = Role.None,
+        };
+        svg.Attributes["aria-hidden"] = "true";
+        return svg;
+    }
+
     public static Node BrandIcon(float size, string extraClass = "")
     {
         byte[]? bytes = LoadBrandIcon();
