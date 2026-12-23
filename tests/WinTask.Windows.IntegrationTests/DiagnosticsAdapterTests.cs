@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Threading.Tasks;
 using WinTask.Domain;
@@ -9,18 +10,20 @@ namespace WinTask.Windows.IntegrationTests;
 
 public sealed class DiagnosticsAdapterTests
 {
-    private static ProcessKey CurrentProcessKey()
+    private static ProcessKey CurrentProcessKey() => KeyForPid(Environment.ProcessId);
+
+    private static ProcessKey KeyForPid(int pid)
     {
-        uint pid = (uint)Environment.ProcessId;
-        nint handle = NativeMethods.OpenProcess(0x1000, 0, pid);
+        uint processId = (uint)pid;
+        nint handle = NativeMethods.OpenProcess(0x1000, 0, processId);
         if (handle == 0)
         {
-            return new ProcessKey(pid, 0);
+            return new ProcessKey(processId, 0);
         }
 
         try
         {
-            return new ProcessKey(pid, NativeMethods.GetProcessTimes(handle, out long creation, out _, out _, out _) != 0 ? creation : 0);
+            return new ProcessKey(processId, NativeMethods.GetProcessTimes(handle, out long creation, out _, out _, out _) != 0 ? creation : 0);
         }
         finally
         {
@@ -76,20 +79,31 @@ public sealed class DiagnosticsAdapterTests
     public async Task Process_diagnostics_queries_virtualization_and_creates_validated_dump()
     {
         var service = new WindowsProcessDiagnosticsService();
-        ProcessKey key = CurrentProcessKey();
-        Result<UacVirtualizationInfo> virtualization = await service.QueryVirtualizationAsync(key);
+        ProcessKey selfKey = CurrentProcessKey();
+        Result<UacVirtualizationInfo> virtualization = await service.QueryVirtualizationAsync(selfKey);
         await Assert.That(virtualization.IsSuccess).IsTrue();
-        await Assert.That(virtualization.Value.Key).IsEqualTo(key);
+        await Assert.That(virtualization.Value.Key).IsEqualTo(selfKey);
         if (virtualization.Value.Supported)
         {
             await Assert.That(virtualization.Value.Enabled).IsNotNull();
         }
 
+        // Dump a spawned target instead of the test host itself: MiniDumpWriteDump of the current
+        // process can deadlock under dotnet test on CI runners. The product dumps other processes.
+        using Process child = Process.Start(new ProcessStartInfo
+        {
+            FileName = Path.Combine(Environment.SystemDirectory, "ping.exe"),
+            Arguments = "127.0.0.1 -n 30",
+            UseShellExecute = false,
+            CreateNoWindow = true,
+        })!;
+        ProcessKey key = KeyForPid(child.Id);
         string directory = Path.Combine(Path.GetTempPath(), "WinTaskDumpTests-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
-        string dumpPath = Path.Combine(directory, "self.dmp");
+        string dumpPath = Path.Combine(directory, "target.dmp");
         try
         {
+            await Task.Delay(250);
             Result<ProcessDumpResult> dump = await service.CreateDumpAsync(new ProcessDumpRequest(key, dumpPath));
             await Assert.That(dump.IsSuccess).IsTrue();
             await Assert.That(dump.Value.Success).IsTrue();
@@ -108,6 +122,17 @@ public sealed class DiagnosticsAdapterTests
         }
         finally
         {
+            try
+            {
+                if (!child.HasExited)
+                {
+                    child.Kill();
+                }
+            }
+            catch (InvalidOperationException)
+            {
+            }
+
             try
             {
                 if (Directory.Exists(directory))
