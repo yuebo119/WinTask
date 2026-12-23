@@ -18,6 +18,7 @@ internal static unsafe class WindowsNative
     internal const int TokenUserClass = 1;
     internal const int TokenElevationClass = 20;
     internal const int ProcessPowerThrottlingClass = 4;
+    internal const int ProcessPowerThrottlingStateClass = 77;
     internal const int ProcessProtectionLevelClass = 7;
     internal const int StatusSuccess = 0;
     internal const int ErrorAccessDenied = 5;
@@ -216,11 +217,18 @@ internal static unsafe class WindowsNative
 
     internal static void FillVisibleWindowPids(HashSet<uint> pids)
     {
-        pids.Clear();
-        GCHandle handle = GCHandle.Alloc(pids);
+        FillWindowStates(pids, new HashSet<uint>());
+    }
+
+    internal static void FillWindowStates(HashSet<uint> visiblePids, HashSet<uint> hungPids)
+    {
+        visiblePids.Clear();
+        hungPids.Clear();
+        var state = new WindowScanState(visiblePids, hungPids);
+        GCHandle handle = GCHandle.Alloc(state);
         try
         {
-            NativeMethods.EnumWindows(&EnumVisibleWindowCallback, GCHandle.ToIntPtr(handle));
+            NativeMethods.EnumWindows(&EnumWindowStateCallback, GCHandle.ToIntPtr(handle));
         }
         finally
         {
@@ -247,18 +255,29 @@ internal static unsafe class WindowsNative
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static int EnumVisibleWindowCallback(nint hwnd, nint lParam)
+    private static int EnumWindowStateCallback(nint hwnd, nint lParam)
     {
         if (NativeMethods.IsWindowVisible(hwnd) != 0)
         {
             NativeMethods.GetWindowThreadProcessId(hwnd, out uint pid);
-            if (pid != 0 && GCHandle.FromIntPtr(lParam).Target is HashSet<uint> set)
+            if (pid != 0 && GCHandle.FromIntPtr(lParam).Target is WindowScanState state)
             {
-                set.Add(pid);
+                state.VisiblePids.Add(pid);
+                if (NativeMethods.IsHungAppWindow(hwnd) != 0)
+                {
+                    state.HungPids.Add(pid);
+                }
             }
         }
 
         return 1;
+    }
+
+    private sealed class WindowScanState(HashSet<uint> visiblePids, HashSet<uint> hungPids)
+    {
+        public HashSet<uint> VisiblePids { get; } = visiblePids;
+
+        public HashSet<uint> HungPids { get; } = hungPids;
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]

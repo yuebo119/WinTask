@@ -8,6 +8,15 @@
 
 ## [Unreleased]
 
+### Fixed / 优化（数据可靠性加固：P0–P2 审计缺陷完整修复，2026-12-23，ADR-0033）
+
+- **P0 GPU 预热伪 0% / PDH 就绪**：`PdhGpuSource` 要求至少两次成功 PDH 收集且 Engine 计数器读到有效样本（`CStatus == 0` 有限值）才置 `IsReady=true`；预热/计数器缺失返回 `IsReady=false` 与空进程映射，`ProcessMetricsTracker` 保持 GPU 利用率为 N/A（不把空映射写成 0%）；CLI `performance` 两拍后最多等待 3 秒直到磁盘活动率与 GPU 利用率就绪，超时保留 N/A。实测 AOT CLI 返回真实 GPU 利用率/磁盘活动率，首拍集成断言 `IsReady=false`。
+- **P1 真实进程标志**：新增 `ProcessFlagCache`/`ProcessFlagProbe`（有界队列 1024、后台单任务、可见 TTL 2.5 s / 普通 8 s、失败 15 s 退避、缓存上限 2048），NT 快照热路径只读缓存；校验创建时间防 PID 复用；受保护经 `ProcessProtectionLevelInfo(7)`，效率模式经 `GetProcessInformation(ProcessPowerThrottling=4)` 并在 Windows 10 回退 `NtQueryInformationProcess(ProcessPowerThrottlingState=77)`；命令成功后乐观回读、TTL 后后台校正；无响应在既有 `EnumWindows` 中调用 `IsHungAppWindow`；状态优先级 `已挂起 > 无响应 > 效率模式 > 正在运行`，状态列/详情/右键勾选同步真实标志。实测 AOT CLI 识别到真实效率模式进程，集成测试验证 ping 子进程效率模式开关回读。
+- **P1 元数据有界后台预取**：`ProcessMetadataService.RequestPrefetch` 在每拍列构建后入队（上限 512、去重、可见窗口/CPU≥1% 热行优先、失败 30 s 退避），后台解析后下一拍快照填充 Path/CommandLine/UserName/UserSid/Publisher/Signature；`Grouping.NameFor`/`IsWindowsProcess` 使用真实路径，修正 Windows 进程分组偏差；`WindowsProcessMetadataResolver` 按路径缓存发布者/签名（上限 256）并移除每进程 `EnumWindows`（窗口状态由 NT 快照提供）。
+- **P2 Stale 状态接入**：`AppModel` 用 `MetricFormulas.IsStale(now, timestamp, interval)` 驱动 `UiState.DataStale`，`ShellPage` 定时器调用 `TickFreshness`（无新快照也能标记，暂停不计过期）；状态栏警示色 `数据过期` + `最后更新`，进程页“数据已过期 · 显示上次成功采样，等待采样恢复”横幅，`ProcessTable.DataStale` 行文本置灰；新快照到达自动清除。
+- **P2 每进程 I/O 口径补齐**：新增其他 I/O 与读/写/其他 IOPS 计算及 `ProcessRow`/`ProcessColumns` 可选字段；默认“磁盘”列/热图/电源保持读+写吞吐（与任务管理器常见对照口径一致，文档说明其未公开精确公式）；详情 Sheet 与复制详情显示读/写/其他、总 I/O（读 + 写 + 其他）与三项 IOPS；同步 `docs/wintask-metrics-spec.md` §3.1。
+- **验证**：AOT `WinTask.exe` **26,961,920 字节**（无旁置 `e_sqlite3.dll`）；分项目 **221/221 测试通过**（Domain 15、Engine 92、Windows 集成 41、UI Headless 73），新增覆盖 PDH 首拍不就绪、真实效率模式/保护标志、元数据预取、Stale 状态栏/横幅/恢复、其他 I/O/IOPS/无响应状态；`--check-english` 2,143 条通过；42/42 黄金截图逐像素一致；Release 0 警告、格式与漏洞审计通过；AotSmoke 与 AOT CLI 冒烟通过。
+
 ### Added / 优化（应用视图分组口径与分区策略，2026-12-23）
 
 - **应用分组（ADR-0032）**：默认改为“应用身份 + 进程树”聚合（可见窗口非系统宿主作为应用入口并按身份合并；沿有效父子链归入同身份/异身份后代；系统宿主、拥有独立可见窗口的其他应用、Explorer 启动边界不合并；剩余非系统进程树 ≥2 成员形成后台应用组）；保留“按可执行文件名”可选口径；组汇总仅累加有效数值、电源取组内最高档、成员按当前排序稳定排列；展开成员显示归属原因（主窗口/后台主进程/同一可执行文件/子进程树），详情 Sheet、无障碍标签、分组右键复制 TSV（新增“归属原因”列）同步，折叠组仍可获取完整成员执行操作。

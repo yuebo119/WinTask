@@ -551,6 +551,73 @@ public sealed class EngineLogicTests
     }
 
     [Test]
+    public async Task Metadata_prefetch_fills_columns_without_detail_and_prioritizes_visible_and_hot_rows()
+    {
+        var resolver = new FakeMetadataResolver
+        {
+            Resolve = key => new ProcessMetadata(key, $@"C:\Windows\System32\p{key.Pid}.exe", "cmd.exe --flag", "User", "S-1-5-21-1", "Microsoft", "有效", IsElevated: false),
+        };
+        var service = new ProcessMetadataService(resolver, maxEntries: 64);
+        var columns = new ProcessColumns(3);
+        columns.Keys[0] = new ProcessKey(10, 10_010);
+        columns.Keys[1] = new ProcessKey(11, 10_011);
+        columns.Keys[2] = new ProcessKey(12, 10_012);
+        columns.Flags[0] = ProcessFlags.HasVisibleWindow;
+        columns.CpuPercents[2] = 5;
+        columns.Count = 3;
+
+        service.RequestPrefetch(columns, 3);
+        for (int i = 0; i < 100 && service.Count < 3; i++)
+        {
+            await Task.Delay(20);
+        }
+
+        await Assert.That(service.Count).IsEqualTo(3);
+        await Assert.That(service.TryGet(new ProcessKey(11, 10_011))?.Path).IsEqualTo(@"C:\Windows\System32\p11.exe");
+        int calls = resolver.Calls;
+        service.RequestPrefetch(columns, 3);
+        await Task.Delay(50);
+        await Assert.That(resolver.Calls).IsEqualTo(calls);
+    }
+
+    [Test]
+    public async Task Sampling_coordinator_prefetches_metadata_for_grouping_and_columns()
+    {
+        var time = new ManualTimeProvider();
+        var source = new FakeProcessSource();
+        source.Processes.Add(new RawProcessSample(
+            new ProcessKey(20, 20_020), 0, "worker.exe", null, 1_000, 1, 10, 8, 1, 1024, 2048, 4096, 0, 0, 0, 0, 0, 0, false, false, false, false));
+        var store = new SnapshotStore();
+        var service = new ProcessMetadataService(new FakeMetadataResolver
+        {
+            Resolve = key => new ProcessMetadata(key, @"C:\Windows\System32\worker.exe", "worker.exe --bg", "Alice", "S-1-5-21-1", "Contoso", "有效", false),
+        });
+        var sampler = new SamplingCoordinator(new SamplingSources(source), store, time, metadata: service);
+        try
+        {
+            await sampler.SampleOnceAsync();
+            for (int i = 0; i < 100 && service.Count < 1; i++)
+            {
+                await Task.Delay(20);
+            }
+
+            await sampler.SampleOnceAsync();
+            using SnapshotLease lease = store.AcquireLatest()!;
+            ProcessRowView row = lease.Snapshot.Columns.Row(0);
+            await Assert.That(row.Path).IsEqualTo(@"C:\Windows\System32\worker.exe");
+            await Assert.That(row.CommandLine).IsEqualTo("worker.exe --bg");
+            await Assert.That(row.UserName).IsEqualTo("Alice");
+            await Assert.That(row.Publisher).IsEqualTo("Contoso");
+            await Assert.That(row.Signature).IsEqualTo("有效");
+            await Assert.That(ProcessViewLogic.IsWindowsProcess(row)).IsTrue();
+        }
+        finally
+        {
+            sampler.Dispose();
+        }
+    }
+
+    [Test]
     public async Task Hardware_service_returns_cache_and_refreshes_in_background()
     {
         var source = new FakeHardwareSource

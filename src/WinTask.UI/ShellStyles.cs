@@ -341,6 +341,14 @@ public static class ShellStyles
         .wt-status-group { display: flex; align-items: center; gap: 9px; min-width: 0; overflow: hidden; }
         .wt-live-ind { display: inline-flex; align-items: center; gap: 6px; color: var(--wt-fg2); font-weight: 550; }
         .wt-live-ind.paused { color: var(--wt-warning); }
+        .wt-live-ind.stale { color: var(--wt-warning); }
+        .wt-live-dot.stale { background: var(--wt-warning); }
+        .wt-stale-banner {
+            display: flex; align-items: center; gap: 8px; flex: none;
+            margin: 0 0 8px; padding: 7px 12px; border-radius: 6px;
+            border: 1px solid var(--wt-warning-border); background: var(--wt-warning-soft);
+            color: var(--wt-warning); font-size: 12px; font-weight: 500;
+        }
         .wt-status-sep { width: 1px; height: 13px; background: var(--wt-line); flex: none; }
         .wt-status-badge { display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 7px; border-radius: 4px; border: 1px solid transparent; background: var(--wt-surface); color: var(--wt-fg2); font-size: 11px; font-weight: 500; }
         .wt-status-health { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--wt-muted-fg); }

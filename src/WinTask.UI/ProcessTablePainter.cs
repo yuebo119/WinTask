@@ -643,6 +643,9 @@ internal sealed class ProcessTablePainter
         }
 
         ProcessTablePalette palette = ProcessTablePalette.Resolve(table.Dark, table.HighContrast, table.Accent);
+        ProcessTablePalette contentPalette = table.DataStale
+            ? palette with { Fg = palette.MutedFg, Fg2 = palette.MutedFg }
+            : palette;
         DrawingContext dc = ctx.DrawingContext;
         dc.FillRect(box, palette.CardBg);
         _paintedRows = 0;
@@ -724,7 +727,7 @@ internal sealed class ProcessTablePainter
                     {
                         if (columnWidth > 0)
                         {
-                            DrawNameCell(dc, engine, palette, table, viewRow, (float)sectionX, y, (float)columnWidth, rowHeightF, isSelected, isHovered);
+                            DrawNameCell(dc, engine, contentPalette, table, viewRow, (float)sectionX, y, (float)columnWidth, rowHeightF, isSelected, isHovered);
                         }
 
                         break;
@@ -753,11 +756,11 @@ internal sealed class ProcessTablePainter
                     float visualX = (float)contentX;
                     if (key == ProcessColumnKey.Name)
                     {
-                        DrawNameCell(dc, engine, palette, table, viewRow, visualX, y, (float)columnWidth, rowHeightF, isSelected, isHovered);
+                        DrawNameCell(dc, engine, contentPalette, table, viewRow, visualX, y, (float)columnWidth, rowHeightF, isSelected, isHovered);
                     }
                     else
                     {
-                        DrawDataCell(dc, engine, palette, key, row, visualX, y, (float)columnWidth, rowHeightF, totalMemory, sortedKey, maxHeatValue, table);
+                        DrawDataCell(dc, engine, contentPalette, key, row, visualX, y, (float)columnWidth, rowHeightF, totalMemory, sortedKey, maxHeatValue, table);
                     }
                 }
 
@@ -778,11 +781,11 @@ internal sealed class ProcessTablePainter
 
                     if (activeDrag == ProcessColumnKey.Name)
                     {
-                        DrawNameCell(dc, engine, palette, table, viewRow, dragX, y, (float)dragWidth, rowHeightF, isSelected, isHovered);
+                        DrawNameCell(dc, engine, contentPalette, table, viewRow, dragX, y, (float)dragWidth, rowHeightF, isSelected, isHovered);
                     }
                     else
                     {
-                        DrawDataCell(dc, engine, palette, activeDrag, row, dragX, y, (float)dragWidth, rowHeightF, totalMemory, sortedKey, maxHeatValue, table);
+                        DrawDataCell(dc, engine, contentPalette, activeDrag, row, dragX, y, (float)dragWidth, rowHeightF, totalMemory, sortedKey, maxHeatValue, table);
                     }
 
                     dc.FillRect(new Rect(dragX, y, 1f, rowHeightF), palette.Border);

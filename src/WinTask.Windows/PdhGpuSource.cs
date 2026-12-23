@@ -44,6 +44,7 @@ public sealed class PdhGpuSource : IGpuSource, IDisposable
     private bool _pdhInitialized;
     private bool _adaptersLoaded;
     private bool _disposed;
+    private int _collectCount;
     private PdhSession? _session;
     private nint _scratch;
     private nuint _scratchSize;
@@ -96,16 +97,17 @@ public sealed class PdhGpuSource : IGpuSource, IDisposable
 
         PdhSession? session = _session;
         bool pdhInitialized = _pdhInitialized;
-        bool pdhAvailable = pdhInitialized
+        bool pdhCollected = pdhInitialized
             && session is not null
             && session.Query != 0
             && NativeMethods.PdhCollectQueryData(session.Query) == 0;
 
-        if (!pdhInitialized || !pdhAvailable)
+        if (!pdhCollected)
         {
-            return Result<GpuBatch>.Success(BuildUnavailableBatch(nowUnixMs, ready: pdhAvailable));
+            return Result<GpuBatch>.Success(BuildUnavailableBatch(nowUnixMs));
         }
 
+        _collectCount++;
         _enginesByLuid.Clear();
         _processUtil.Clear();
         _processUtilLuid.Clear();
@@ -123,11 +125,15 @@ public sealed class PdhGpuSource : IGpuSource, IDisposable
             _adapterIndexByLuid[key] = adapter.Index;
         }
 
-        ReadEngineCounter(session!.Engine);
-        ReadProcessMemoryCounter(session.ProcessDedicated, _processDedicatedBytes);
-        ReadProcessMemoryCounter(session.ProcessShared, _processSharedBytes);
-        ReadAdapterMemoryCounter(session.AdapterDedicated, _adapterDedicatedBytes);
-        ReadAdapterMemoryCounter(session.AdapterShared, _adapterSharedBytes);
+        // PDH rate counters require a baseline collection; the first formatted sample is invalid even
+        // when the session itself initialized. Only report IsReady once the engine counter produced a
+        // valid sample, otherwise ProcessMetricsTracker would turn an empty process map into fake 0%.
+        PdhSession activeSession = session!;
+        bool engineReady = _collectCount >= 2 && ReadEngineCounter(activeSession.Engine);
+        ReadProcessMemoryCounter(activeSession.ProcessDedicated, _processDedicatedBytes);
+        ReadProcessMemoryCounter(activeSession.ProcessShared, _processSharedBytes);
+        ReadAdapterMemoryCounter(activeSession.AdapterDedicated, _adapterDedicatedBytes);
+        ReadAdapterMemoryCounter(activeSession.AdapterShared, _adapterSharedBytes);
 
         var adapterMetrics = new List<GpuAdapterMetrics>(_adapters.Count);
         for (int i = 0; i < _adapters.Count; i++)
@@ -138,7 +144,7 @@ public sealed class PdhGpuSource : IGpuSource, IDisposable
             var engineSamples = new List<GpuEngineSample>();
             double? maxUtilization = null;
             string? busiestEngine = null;
-            if (_enginesByLuid.TryGetValue(key, out Dictionary<string, double>? engineMap))
+            if (engineReady && _enginesByLuid.TryGetValue(key, out Dictionary<string, double>? engineMap))
             {
                 foreach ((string engineType, double utilization) in engineMap)
                 {
@@ -175,28 +181,34 @@ public sealed class PdhGpuSource : IGpuSource, IDisposable
             });
         }
 
-        var processSamples = new Dictionary<uint, ProcessGpuSample>(_processUtil.Count);
-        foreach ((uint pid, (double utilization, string engine)) in _processUtil)
+        IReadOnlyDictionary<uint, ProcessGpuSample> processSamples = s_emptyProcessSamples;
+        if (engineReady)
         {
-            string engineLabel = engine;
-            if (_adapters.Count > 1 && _processUtilLuid.TryGetValue(pid, out (uint High, uint Low) luid)
-                && _adapterIndexByLuid.TryGetValue(luid, out int adapterIndex))
+            var samples = new Dictionary<uint, ProcessGpuSample>(_processUtil.Count);
+            foreach ((uint pid, (double utilization, string engine)) in _processUtil)
             {
-                engineLabel = string.Create(CultureInfo.InvariantCulture, $"{engine} (GPU {adapterIndex})");
+                string engineLabel = engine;
+                if (_adapters.Count > 1 && _processUtilLuid.TryGetValue(pid, out (uint High, uint Low) luid)
+                    && _adapterIndexByLuid.TryGetValue(luid, out int adapterIndex))
+                {
+                    engineLabel = string.Create(CultureInfo.InvariantCulture, $"{engine} (GPU {adapterIndex})");
+                }
+
+                samples[pid] = new ProcessGpuSample(
+                    Math.Clamp(utilization, 0d, 100d),
+                    engineLabel,
+                    _processDedicatedBytes.GetValueOrDefault(pid),
+                    _processSharedBytes.GetValueOrDefault(pid));
             }
 
-            processSamples[pid] = new ProcessGpuSample(
-                Math.Clamp(utilization, 0d, 100d),
-                engineLabel,
-                _processDedicatedBytes.GetValueOrDefault(pid),
-                _processSharedBytes.GetValueOrDefault(pid));
+            processSamples = samples;
         }
 
-        NpuMetrics npu = ReadNpu(session.Npu, pdhAvailable, nowUnixMs);
-        return Result<GpuBatch>.Success(new GpuBatch(adapterMetrics, processSamples, npu, IsReady: true));
+        NpuMetrics npu = ReadNpu(activeSession.Npu, _collectCount >= 2, nowUnixMs);
+        return Result<GpuBatch>.Success(new GpuBatch(adapterMetrics, processSamples, npu, IsReady: engineReady));
     }
 
-    private GpuBatch BuildUnavailableBatch(long nowUnixMs, bool ready)
+    private GpuBatch BuildUnavailableBatch(long nowUnixMs)
     {
         var adapterMetrics = new List<GpuAdapterMetrics>(_adapters.Count);
         for (int i = 0; i < _adapters.Count; i++)
@@ -217,15 +229,17 @@ public sealed class PdhGpuSource : IGpuSource, IDisposable
         }
 
         _ = nowUnixMs;
-        return new GpuBatch(adapterMetrics, s_emptyProcessSamples, NpuMetrics.Unavailable, IsReady: ready);
+        return new GpuBatch(adapterMetrics, s_emptyProcessSamples, NpuMetrics.Unavailable, IsReady: false);
     }
 
-    private unsafe void ReadEngineCounter(nint engineCounter)
+    private unsafe bool ReadEngineCounter(nint engineCounter)
     {
         if (!TryReadCounterArray(engineCounter, out PdhFmtCounterValueItem* items, out uint count))
         {
-            return;
+            return false;
         }
+
+        bool validSample = false;
         for (uint i = 0; i < count; i++)
         {
             ref readonly PdhFmtCounterValueItem item = ref items[i];
@@ -234,6 +248,7 @@ public sealed class PdhGpuSource : IGpuSource, IDisposable
                 continue;
             }
 
+            validSample = true;
             ReadOnlySpan<char> name = NameSpan(item.Name);
             if (!TryParseEngineInstance(name, out uint pid, out uint high, out uint low, out int engineStart, out int engineLength)
                 || !_activeLuids.Contains((high, low)))
@@ -257,6 +272,8 @@ public sealed class PdhGpuSource : IGpuSource, IDisposable
                 _processUtilLuid[pid] = (high, low);
             }
         }
+
+        return validSample;
     }
 
     private unsafe void ReadProcessMemoryCounter(nint counter, Dictionary<uint, long> target)

@@ -243,6 +243,7 @@ public sealed class SamplingCoordinator : IDisposable
 
                 snapshot.System = system;
                 snapshot.Sources = _health.SnapshotAll();
+                _metadata?.RequestPrefetch(snapshot.Columns, rowCount);
                 _store.Publish(snapshot);
                 try
                 {

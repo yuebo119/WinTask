@@ -102,6 +102,9 @@ public sealed record UiState
 
     public bool Paused { get; init; }
 
+    /// <summary>True when the latest snapshot is older than max(2×interval, 2.5 s) while not paused.</summary>
+    public bool DataStale { get; init; }
+
     public double IntervalSeconds { get; init; } = 1;
 
     public HashSet<ProcessKey> Selected { get; init; } = [];
@@ -664,10 +667,44 @@ public sealed partial class AppModel
         History.Append(snapshot.System, Runtime.Hardware.Cached.Battery);
         var view = new SnapshotView(new ProcessRowCollection(buffer, count), snapshot.System, snapshot.Sequence, snapshot.TimestampUnixMs, health, received);
         Snapshot.Value = view;
+        bool stale = !ui.Paused
+            && view.HasData
+            && MetricFormulas.IsStale(Runtime.TimeProvider.GetUtcNow().ToUnixTimeMilliseconds(), view.TimestampUnixMs, Runtime.Sampler.IntervalMilliseconds);
+        if (ui.DataStale != stale)
+        {
+            UpdateUi(s => s with { DataStale = stale });
+        }
+
         RefreshCount++;
         AppendDetailHistory(buffer, count, ui);
         PruneSelection(buffer, count);
         Runtime.Meters.AddRefreshAllocated((long)GC.GetAllocatedBytesForCurrentThread() - allocatedBefore);
+    }
+
+    /// <summary>Evaluates snapshot freshness using the documented max(2×interval, 2.5 s) threshold.</summary>
+    public bool IsSnapshotStale()
+    {
+        SnapshotView snapshot = Snapshot.Peek();
+        UiState ui = Ui.Peek();
+        if (!snapshot.HasData || ui.Paused)
+        {
+            return false;
+        }
+
+        return MetricFormulas.IsStale(
+            Runtime.TimeProvider.GetUtcNow().ToUnixTimeMilliseconds(),
+            snapshot.TimestampUnixMs,
+            Runtime.Sampler.IntervalMilliseconds);
+    }
+
+    /// <summary>Called by the shell timer so stale state appears even when sampling stops publishing snapshots.</summary>
+    public void TickFreshness()
+    {
+        bool stale = IsSnapshotStale();
+        if (Ui.Peek().DataStale != stale)
+        {
+            UpdateUi(s => s with { DataStale = stale });
+        }
     }
 
     private void AppendDetailHistory(ProcessColumns columns, int count, UiState ui)
@@ -742,8 +779,9 @@ public sealed partial class AppModel
     {
         bool paused = !Ui.Peek().Paused;
         Runtime.Sampler.SetPaused(paused);
-        UpdateUi(s => s with { Paused = paused });
+        UpdateUi(s => s with { Paused = paused, DataStale = paused ? false : s.DataStale });
         Settings.Refresh.Paused = paused ? 1 : 0;
+        TickFreshness();
         if (!paused)
         {
             RequestSamplingRefresh();

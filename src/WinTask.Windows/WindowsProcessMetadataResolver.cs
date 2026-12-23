@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Threading;
@@ -13,6 +14,8 @@ public sealed unsafe class WindowsProcessMetadataResolver : IProcessMetadataReso
 {
     private const int ProcessCommandLineInformationClass = 60;
     private const int StatusInfoLengthMismatch = unchecked((int)0xC0000004);
+    private readonly Lock _fileMetadataGate = new();
+    private readonly Dictionary<string, (string? Publisher, string Signature)> _fileMetadataCache = new(StringComparer.OrdinalIgnoreCase);
 
     public ValueTask<Result<ProcessMetadata>> ResolveAsync(ProcessKey key, CancellationToken cancellationToken = default)
     {
@@ -27,7 +30,7 @@ public sealed unsafe class WindowsProcessMetadataResolver : IProcessMetadataReso
         }
     }
 
-    private static Result<ProcessMetadata> ResolveCore(ProcessKey key)
+    private Result<ProcessMetadata> ResolveCore(ProcessKey key)
     {
         if (key.Pid is 0 or 4)
         {
@@ -76,25 +79,9 @@ public sealed unsafe class WindowsProcessMetadataResolver : IProcessMetadataReso
                 }
             }
 
-            string? publisher = null;
-            if (!string.IsNullOrWhiteSpace(path) && File.Exists(path))
-            {
-                try
-                {
-                    publisher = FileVersionInfo.GetVersionInfo(path).CompanyName;
-                    if (string.IsNullOrWhiteSpace(publisher))
-                    {
-                        publisher = null;
-                    }
-                }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
-                {
-                    publisher = null;
-                }
-            }
-
-            string signature = WindowsNative.GetSignatureStatus(path);
-            bool hasWindow = WindowsNative.FindVisibleWindowForProcess(key.Pid) != 0;
+            (string? publisher, string signature) = GetFileMetadata(path);
+            // Visible-window status comes from the NT snapshot's EnumWindows pass; do not run a
+            // per-process window enumeration during background metadata prefetch.
             return Result<ProcessMetadata>.Success(new ProcessMetadata(
                 key,
                 path,
@@ -104,12 +91,59 @@ public sealed unsafe class WindowsProcessMetadataResolver : IProcessMetadataReso
                 publisher,
                 signature,
                 isElevated,
-                hasWindow));
+                HasVisibleWindow: null));
         }
         finally
         {
             NativeMethods.CloseHandle(handle);
         }
+    }
+
+    private (string? Publisher, string Signature) GetFileMetadata(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return (null, WindowsNative.GetSignatureStatus(path));
+        }
+
+        lock (_fileMetadataGate)
+        {
+            if (_fileMetadataCache.TryGetValue(path, out (string? Publisher, string Signature) cached))
+            {
+                return cached;
+            }
+        }
+
+        string? publisher = null;
+        if (File.Exists(path))
+        {
+            try
+            {
+                publisher = FileVersionInfo.GetVersionInfo(path).CompanyName;
+                if (string.IsNullOrWhiteSpace(publisher))
+                {
+                    publisher = null;
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+            {
+                publisher = null;
+            }
+        }
+
+        string signature = WindowsNative.GetSignatureStatus(path);
+        var result = (publisher, signature);
+        lock (_fileMetadataGate)
+        {
+            if (_fileMetadataCache.Count >= 256 && !_fileMetadataCache.ContainsKey(path))
+            {
+                _fileMetadataCache.Clear();
+            }
+
+            _fileMetadataCache[path] = result;
+        }
+
+        return result;
     }
 
     private static string? ReadCommandLine(nint processHandle)

@@ -19,7 +19,13 @@ public sealed class EngineCoreTests
         bool isProtected = false,
         int threads = 4,
         int handles = 100,
-        long cycleTime = 0)
+        long cycleTime = 0,
+        long other = 0,
+        long readOps = 0,
+        long writeOps = 0,
+        long otherOps = 0,
+        bool efficiency = false,
+        bool hung = false)
     {
         return new RawProcessSample(
             new ProcessKey(pid, 10_000 + pid),
@@ -36,15 +42,16 @@ public sealed class EngineCoreTests
             150L * 1024 * 1024,
             read,
             write,
-            0,
-            0,
-            0,
-            0,
+            other,
+            readOps,
+            writeOps,
+            otherOps,
             isProtected,
             false,
+            efficiency,
             false,
-            false,
-            CycleTime: cycleTime);
+            CycleTime: cycleTime,
+            IsHung: hung);
     }
 
     [Test]
@@ -132,6 +139,51 @@ public sealed class EngineCoreTests
         ProcessRow[] second = tracker.BuildRows(batch, ready, null, null, 1);
         await Assert.That(second[0].GpuPercent).IsEqualTo(0d);
         await Assert.That(second[0].GpuDedicatedMemoryBytes).IsEqualTo(0L);
+    }
+
+    [Test]
+    public async Task Metrics_tracker_reports_other_io_iops_and_hung_efficiency_status()
+    {
+        var tracker = new ProcessMetricsTracker();
+        var firstBatch = new RawProcessBatch(
+            [Raw(10, "io.exe", read: 1_000, write: 2_000, other: 3_000, readOps: 10, writeOps: 20, otherOps: 30), Raw(11, "eff.exe", efficiency: true), Raw(12, "hung.exe", hung: true), Raw(13, "ppl.exe", isProtected: true)],
+            CpuMetrics(logical: 4),
+            MemorySystemMetrics.Unavailable,
+            1,
+            1);
+        ProcessRow[] first = tracker.BuildRows(firstBatch, null, null, null, deltaSeconds: 0);
+        await Assert.That(first[0].OtherBytesPerSecond).IsNull();
+        await Assert.That(first[0].ReadOperationsPerSecond).IsNull();
+        await Assert.That(first[0].WriteOperationsPerSecond).IsNull();
+        await Assert.That(first[0].OtherOperationsPerSecond).IsNull();
+
+        var secondBatch = new RawProcessBatch(
+            [
+                Raw(10, "io.exe", read: 4_001_000, write: 2_002_000, other: 503_000, readOps: 30, writeOps: 60, otherOps: 90),
+                Raw(11, "eff.exe", efficiency: true),
+                Raw(12, "hung.exe", hung: true),
+                Raw(13, "ppl.exe", isProtected: true),
+            ],
+            CpuMetrics(logical: 4),
+            MemorySystemMetrics.Unavailable,
+            2,
+            2);
+        ProcessRow[] second = tracker.BuildRows(secondBatch, null, null, null, deltaSeconds: 2.0);
+        await Assert.That(second[0].ReadBytesPerSecond).IsEqualTo(2_000_000);
+        await Assert.That(second[0].WriteBytesPerSecond).IsEqualTo(1_000_000);
+        await Assert.That(second[0].OtherBytesPerSecond).IsEqualTo(250_000);
+        await Assert.That(second[0].DiskBytesPerSecond).IsEqualTo(3_000_000);
+        await Assert.That(second[0].ReadOperationsPerSecond!.Value).IsCloseTo(10.0, 0.001);
+        await Assert.That(second[0].WriteOperationsPerSecond!.Value).IsCloseTo(20.0, 0.001);
+        await Assert.That(second[0].OtherOperationsPerSecond!.Value).IsCloseTo(30.0, 0.001);
+
+        await Assert.That(second[1].Status).IsEqualTo("效率模式");
+        await Assert.That(second[1].IsEfficiencyMode).IsTrue();
+        await Assert.That(second[2].Status).IsEqualTo("无响应");
+        await Assert.That(second[2].Flags.HasFlag(ProcessFlags.Hung)).IsTrue();
+        await Assert.That(second[3].IsProtected).IsTrue();
+        await Assert.That(second[3].Flags.HasFlag(ProcessFlags.Protected)).IsTrue();
+        await Assert.That(ProcessProtectionPolicy.IsHardProtected(second[3].Key, second[3].Name, second[3].IsProtected, 0)).IsTrue();
     }
 
     [Test]

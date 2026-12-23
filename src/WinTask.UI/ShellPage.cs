@@ -140,6 +140,7 @@ public sealed class ShellPage : Component
                 _timer = new Timer(_ =>
                 {
                     _model?.RefreshFromSnapshot();
+                    _model?.TickFreshness();
                     _model?.TickPages(Environment.TickCount64);
                 }, null, 150, 200);
             }
@@ -726,13 +727,14 @@ public sealed class ShellPage : Component
     internal static Node BuildStatusBar(AppModel model, UiState ui, SnapshotView snapshot)
     {
         var left = new Div { Class = "wt-status-group" };
+        string liveClass = ui.Paused ? " paused" : ui.DataStale ? " stale" : string.Empty;
         left.Children.Add(new Div
         {
-            Class = "wt-live-ind" + (ui.Paused ? " paused" : string.Empty),
+            Class = "wt-live-ind" + liveClass,
             Children =
             [
-                new Span { Class = "wt-live-dot" + (ui.Paused ? " paused" : string.Empty) },
-                new Text(ui.Paused ? "已暂停" : "实时"),
+                new Span { Class = "wt-live-dot" + liveClass },
+                new Text(ui.Paused ? "已暂停" : ui.DataStale ? "数据过期" : "实时"),
             ],
         });
 

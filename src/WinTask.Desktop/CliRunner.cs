@@ -807,8 +807,14 @@ internal static class CliRunner
         try
         {
             await sampler.SampleOnceAsync().ConfigureAwait(false);
-            await Task.Delay(700).ConfigureAwait(false);
+            await Task.Delay(250).ConfigureAwait(false);
             await sampler.SampleOnceAsync().ConfigureAwait(false);
+            long waitStart = time.GetTimestamp();
+            while (!HasPdhSamples(store) && time.GetElapsedTime(waitStart).TotalSeconds < 3.0)
+            {
+                await Task.Delay(200).ConfigureAwait(false);
+                await sampler.SampleOnceAsync().ConfigureAwait(false);
+            }
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
@@ -828,6 +834,38 @@ internal static class CliRunner
         }
 
         return new CliSample(store, sampler, gpu, disk, lease);
+    }
+
+    private static bool HasPdhSamples(SnapshotStore store)
+    {
+        using SnapshotLease? lease = store.AcquireLatest();
+        if (lease is null)
+        {
+            return false;
+        }
+
+        SystemMetrics system = lease.Snapshot.System;
+        bool disksReady = system.Disks.Count == 0;
+        for (int i = 0; i < system.Disks.Count; i++)
+        {
+            if (system.Disks[i].ActivityPercent.HasValue)
+            {
+                disksReady = true;
+                break;
+            }
+        }
+
+        bool gpusReady = system.Gpus.Count == 0;
+        for (int i = 0; i < system.Gpus.Count; i++)
+        {
+            if (system.Gpus[i].UtilizationPercent.HasValue)
+            {
+                gpusReady = true;
+                break;
+            }
+        }
+
+        return disksReady && gpusReady;
     }
 
     private static List<CliProcessInfo> MapProcesses(ProcessSnapshot snapshot)

@@ -161,6 +161,11 @@ public static class MetricFormatter
     public static string FormatCount(double? count, IFormatProvider? provider = null) =>
         count is null ? NotAvailable : string.Create(provider ?? CultureInfo.CurrentCulture, $"{count.Value:0}");
 
+    public static string FormatIops(double? operationsPerSecond, IFormatProvider? provider = null) =>
+        operationsPerSecond is null
+            ? NotAvailable
+            : string.Create(provider ?? CultureInfo.CurrentCulture, $"{Math.Max(0d, operationsPerSecond.Value):0.0} /s");
+
     public static string FormatWh(double? milliwattHours, IFormatProvider? provider = null) =>
         milliwattHours is null ? NotAvailable : string.Create(provider ?? CultureInfo.CurrentCulture, $"{milliwattHours.Value / 1000d:0.0} Wh");
 

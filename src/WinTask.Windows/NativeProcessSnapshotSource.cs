@@ -37,6 +37,8 @@ public sealed unsafe class NativeProcessSnapshotSource : IProcessSnapshotSource
     private long? _installedMemoryBytes;
     private bool _installedMemoryLoaded;
     private readonly HashSet<uint> _visibleWindowPids = new();
+    private readonly HashSet<uint> _hungWindowPids = new();
+    private readonly ProcessFlagCache _flagCache;
     private readonly Dictionary<uint, string> _nameCache = new();
     private byte[] _processBuffer = [];
     private byte[] _cpuBuffer = [];
@@ -45,6 +47,7 @@ public sealed unsafe class NativeProcessSnapshotSource : IProcessSnapshotSource
     public NativeProcessSnapshotSource(TimeProvider? timeProvider = null)
     {
         _timeProvider = timeProvider ?? TimeProvider.System;
+        _flagCache = new ProcessFlagCache(_timeProvider);
         CpuTopology topology = CpuTopologyProbe.Get();
         _logicalProcessors = Math.Max(topology.LogicalProcessors, Environment.ProcessorCount);
     }
@@ -84,7 +87,7 @@ public sealed unsafe class NativeProcessSnapshotSource : IProcessSnapshotSource
                     status = NativeMethods.NtQuerySystemInformation(SystemProcessInformationClass, basePtr, buffer.Length, out _);
                     if (status == 0)
                     {
-                        WindowsNative.FillVisibleWindowPids(_visibleWindowPids);
+                        WindowsNative.FillWindowStates(_visibleWindowPids, _hungWindowPids);
                         int limit = buffer.Length;
                         processCount = CountProcessEntries(basePtr, limit);
                         processes = new RawProcessSample[processCount];
@@ -97,9 +100,15 @@ public sealed unsafe class NativeProcessSnapshotSource : IProcessSnapshotSource
                             bool suspended = IsProcessSuspended(entry, basePtr + offset, limit - offset);
                             long createTime = entry->CreateTime;
                             long cpuTime = entry->UserTime + entry->KernelTime;
+                            var key = new ProcessKey(pid, createTime);
+                            bool visibleWindow = _visibleWindowPids.Contains(pid);
+                            bool hungWindow = _hungWindowPids.Contains(pid);
+                            ProcessFlagState flagState = pid is 0 or 4
+                                ? new ProcessFlagState(IsProtected: true, IsEfficiencyMode: false)
+                                : _flagCache.Get(key, visibleWindow, nowUnixMs);
 
                             processes[processIndex++] = new RawProcessSample(
-                                new ProcessKey(pid, createTime),
+                                key,
                                 (uint)entry->InheritedFromUniqueProcessId,
                                 name,
                                 null,
@@ -117,11 +126,12 @@ public sealed unsafe class NativeProcessSnapshotSource : IProcessSnapshotSource
                                 entry->ReadOperationCount,
                                 entry->WriteOperationCount,
                                 entry->OtherOperationCount,
-                                false,
+                                flagState.IsProtected,
                                 suspended,
-                                false,
-                                _visibleWindowPids.Contains(pid),
-                                CycleTime: (long)Math.Min(entry->CycleTime, long.MaxValue));
+                                flagState.IsEfficiencyMode,
+                                visibleWindow,
+                                CycleTime: (long)Math.Min(entry->CycleTime, long.MaxValue),
+                                IsHung: hungWindow);
 
                             if (entry->NextEntryOffset == 0)
                             {
@@ -166,6 +176,8 @@ public sealed unsafe class NativeProcessSnapshotSource : IProcessSnapshotSource
             _processBuffer = buffer;
         }
     }
+
+    internal void NotifyEfficiencyModeChanged(ProcessKey key, bool enabled) => _flagCache.SetEfficiencyMode(key, enabled);
 
     private static int CountProcessEntries(byte* basePtr, int limit)
     {

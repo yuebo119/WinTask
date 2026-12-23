@@ -115,6 +115,7 @@ public enum ProcessFlags
     Elevated = 1 << 4,
     Frozen = 1 << 5,
     NewProcess = 1 << 6,
+    Hung = 1 << 7,
 }
 
 /// <summary>
@@ -157,7 +158,11 @@ public sealed record ProcessRow(
     bool HasVisibleWindow = false,
     bool IsElevated = false,
     ProcessFlags Flags = ProcessFlags.None,
-    string? UserSid = null)
+    string? UserSid = null,
+    long? OtherBytesPerSecond = null,
+    double? ReadOperationsPerSecond = null,
+    double? WriteOperationsPerSecond = null,
+    double? OtherOperationsPerSecond = null)
 {
     public static IReadOnlyList<ProcessColumnKey> DefaultColumns { get; } =
     [
