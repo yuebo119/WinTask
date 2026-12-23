@@ -10,9 +10,22 @@ using WinTask.Engine;
 
 namespace WinTask.UI;
 
+/// <summary>Identifies whether the history page is reading local live history or a read-only imported copy.</summary>
+public sealed record HistoryViewSource(
+    bool IsImported,
+    string? FileName,
+    string? DatabasePath,
+    long? EarliestUnixMs,
+    long? LatestUnixMs)
+{
+    public static HistoryViewSource Live { get; } = new(false, null, null, null, null);
+}
+
 public sealed partial class AppModel
 {
     private int _historyLoadInFlight;
+    private int _historyReloadPending;
+    private IHistoryService? _importedHistory;
     private int _diagnosisInFlight;
     private long _lastHistoryRefreshMs;
     private long _lastDiagnosisRefreshMs;
@@ -20,12 +33,22 @@ public sealed partial class AppModel
 
     private static long NowUnixMs() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
-    private static (long From, long To) ResolveHistoryRange(HistoryRangePreset preset, long now) => preset switch
+    private static (long From, long To) ResolveHistoryRange(HistoryRangePreset preset, long anchor) => preset switch
     {
-        HistoryRangePreset.Hour1 => (now - 3_600_000L, now + 1000),
-        HistoryRangePreset.Day7 => (now - (7 * 86_400_000L), now + 1000),
-        _ => (now - 86_400_000L, now + 1000),
+        HistoryRangePreset.Hour1 => (anchor - 3_600_000L, anchor + 1000),
+        HistoryRangePreset.Day7 => (anchor - (7 * 86_400_000L), anchor + 1000),
+        _ => (anchor - 86_400_000L, anchor + 1000),
     };
+
+    private IHistoryService? ActiveHistory => _importedHistory ?? Runtime.History;
+
+    private long ResolveHistoryAnchor(long now) =>
+        HistorySourceState.Value.IsImported && HistorySourceState.Value.LatestUnixMs is { } latest && latest > 0
+            ? latest
+            : now;
+
+    public (long From, long To) GetHistoryRangeBounds(HistoryRangePreset preset) =>
+        ResolveHistoryRange(preset, ResolveHistoryAnchor(NowUnixMs()));
 
     public void SetHistoryRange(HistoryRangePreset preset)
     {
@@ -55,7 +78,7 @@ public sealed partial class AppModel
 
     public async Task LoadHistoryAsync()
     {
-        IHistoryService? history = Runtime.History;
+        IHistoryService? history = ActiveHistory;
         if (history is null)
         {
             HistoryError.Value = "当前环境不支持本地历史";
@@ -64,6 +87,7 @@ public sealed partial class AppModel
 
         if (Interlocked.Exchange(ref _historyLoadInFlight, 1) == 1)
         {
+            Interlocked.Exchange(ref _historyReloadPending, 1);
             return;
         }
 
@@ -73,9 +97,19 @@ public sealed partial class AppModel
             HistoryLoading.Value = true;
             UiState ui = Ui.Peek();
             long now = NowUnixMs();
-            (long from, long to) = ResolveHistoryRange(ui.HistoryRange, now);
+            (long from, long to) = ResolveHistoryRange(ui.HistoryRange, ResolveHistoryAnchor(now));
             HistoryStatus status = await history.GetStatusAsync().ConfigureAwait(false);
             HistoryStatusState.Value = status;
+            HistoryViewSource currentSource = HistorySourceState.Value;
+            if (currentSource.IsImported
+                && (currentSource.EarliestUnixMs != status.EarliestUnixMs || currentSource.LatestUnixMs != status.LatestUnixMs))
+            {
+                HistorySourceState.Value = currentSource with
+                {
+                    EarliestUnixMs = status.EarliestUnixMs,
+                    LatestUnixMs = status.LatestUnixMs,
+                };
+            }
 
             Result<IReadOnlyList<HistoryFramePoint>> framesResult = await history.QueryFramesAsync(new HistoryFrameQuery(from, to, 240)).ConfigureAwait(false);
             if (framesResult.IsSuccess)
@@ -148,6 +182,10 @@ public sealed partial class AppModel
         {
             HistoryLoading.Value = false;
             Interlocked.Exchange(ref _historyLoadInFlight, 0);
+            if (Interlocked.Exchange(ref _historyReloadPending, 0) == 1)
+            {
+                _ = LoadHistoryAsync();
+            }
         }
     }
 
@@ -188,7 +226,7 @@ public sealed partial class AppModel
 
     public async Task ReplayHistoryAsync(long timestampUnixMs)
     {
-        IHistoryService? history = Runtime.History;
+        IHistoryService? history = ActiveHistory;
         if (history is null)
         {
             return;
@@ -230,7 +268,7 @@ public sealed partial class AppModel
 
     public async Task ExportHistoryAsync(long? fromUnixMs = null, long? toUnixMs = null)
     {
-        IHistoryService? history = Runtime.History;
+        IHistoryService? history = ActiveHistory;
         if (history is null)
         {
             ShowToast("本地历史未启用", NoticeKind.Warning);
@@ -281,15 +319,102 @@ public sealed partial class AppModel
         string? importedPath = result.IsSuccess ? result.Value.DatabasePath : null;
         if (result.IsSuccess && result.Value.Success && !string.IsNullOrWhiteSpace(importedPath))
         {
+            bool switched = await SwitchToImportedHistoryAsync(importedPath).ConfigureAwait(false);
             ShowToast(
-                string.Create(CultureInfo.InvariantCulture, $"已导入只读副本（{result.Value.FramesImported} 帧，{result.Value.SamplesImported} 进程样本）：{importedPath}"),
-                NoticeKind.Success,
+                string.Create(CultureInfo.InvariantCulture, $"{(switched ? "已导入并切换到只读副本" : "已导入只读副本")}（{result.Value.FramesImported} 帧，{result.Value.SamplesImported} 进程样本）：{importedPath}"),
+                switched ? NoticeKind.Success : NoticeKind.Warning,
                 new NoticeAction("打开所在文件夹", () => RevealHistoryFileAsync(importedPath)));
         }
         else
         {
             ShowToast(result.Error?.Message ?? result.Value?.Error ?? "导入 .wtrace 失败", NoticeKind.Error);
         }
+    }
+
+    private async Task<bool> SwitchToImportedHistoryAsync(string dbPath)
+    {
+        if (Runtime.OpenHistoryCopy is null)
+        {
+            ShowToast("当前环境不支持查看导入的历史副本", NoticeKind.Warning);
+            return false;
+        }
+
+        Result<IHistoryService> opened = await Runtime.OpenHistoryCopy(dbPath).ConfigureAwait(false);
+        if (!opened.IsSuccess)
+        {
+            ShowToast(opened.Error?.Message ?? "无法打开导入的历史副本", NoticeKind.Error);
+            return false;
+        }
+
+        IHistoryService? previous = _importedHistory;
+        _importedHistory = opened.Value;
+        HistoryStatus status = await opened.Value.GetStatusAsync().ConfigureAwait(false);
+        long? earliest = status.EarliestUnixMs;
+        long? latest = status.LatestUnixMs;
+        HistorySourceState.Value = new HistoryViewSource(true, Path.GetFileName(dbPath), dbPath, earliest, latest);
+        HistoryRangePreset range = earliest is { } from && latest is { } to && to > from
+            ? (to - from <= 3_600_000L ? HistoryRangePreset.Hour1 : to - from <= 86_400_000L ? HistoryRangePreset.Hour24 : HistoryRangePreset.Day7)
+            : HistoryRangePreset.Hour24;
+        CloseSettings();
+        UpdateUi(s => s with { Page = AppPage.History, HistoryRange = range, HistoryReplayAtUnixMs = null, HistorySearch = string.Empty });
+        Settings.ProcessTable.SelectedPage = AppPage.History;
+        await LoadHistoryAsync().ConfigureAwait(false);
+        if (previous is IAsyncDisposable disposable)
+        {
+            try
+            {
+                await disposable.DisposeAsync().ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                // Disposing the previous read-only copy is best-effort.
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>Closes the imported copy and returns to local live history at the current time.</summary>
+    public async Task ReturnToLiveHistoryAsync()
+    {
+        IHistoryService? previous = _importedHistory;
+        if (previous is null)
+        {
+            UpdateUi(s => s with { HistoryReplayAtUnixMs = null });
+            await LoadHistoryAsync().ConfigureAwait(false);
+            return;
+        }
+
+        _importedHistory = null;
+        HistorySourceState.Value = HistoryViewSource.Live;
+        UpdateUi(s => s with { HistoryReplayAtUnixMs = null });
+        await LoadHistoryAsync().ConfigureAwait(false);
+        if (previous is IAsyncDisposable disposable)
+        {
+            try
+            {
+                await disposable.DisposeAsync().ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                // Best-effort cleanup.
+            }
+        }
+    }
+
+    /// <summary>Clears replay/import view, then refreshes local history anchored to the latest data.</summary>
+    public async Task TrackLatestHistoryAsync()
+    {
+        if (_importedHistory is not null)
+        {
+            await ReturnToLiveHistoryAsync().ConfigureAwait(false);
+            ShowToast("已恢复追踪本机实时历史", NoticeKind.Info);
+            return;
+        }
+
+        UpdateUi(s => s with { HistoryReplayAtUnixMs = null });
+        await LoadHistoryAsync().ConfigureAwait(false);
+        ShowToast("已追踪最新历史", NoticeKind.Info);
     }
 
     private async Task RevealHistoryFileAsync(string path)
@@ -313,6 +438,12 @@ public sealed partial class AppModel
 
     public void RequestClearHistory()
     {
+        if (_importedHistory is not null)
+        {
+            ShowToast("导入副本为只读；请先点击“返回实时历史”再管理本机历史", NoticeKind.Warning);
+            return;
+        }
+
         if (Runtime.History is null)
         {
             ShowToast("本地历史未启用", NoticeKind.Warning);
@@ -341,6 +472,12 @@ public sealed partial class AppModel
 
     public void RequestDeleteProcessHistory(ProcessKey key, string name)
     {
+        if (_importedHistory is not null)
+        {
+            ShowToast("导入副本为只读；请先点击“返回实时历史”再管理本机历史", NoticeKind.Warning);
+            return;
+        }
+
         if (Runtime.History is null)
         {
             ShowToast("本地历史未启用", NoticeKind.Warning);
@@ -369,6 +506,12 @@ public sealed partial class AppModel
 
     public async Task RunHistoryRetentionAsync()
     {
+        if (_importedHistory is not null)
+        {
+            ShowToast("导入副本为只读；请先点击“返回实时历史”再执行清理", NoticeKind.Warning);
+            return;
+        }
+
         if (Runtime.History is null)
         {
             ShowToast("本地历史未启用", NoticeKind.Warning);

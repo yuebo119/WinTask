@@ -285,18 +285,25 @@ public sealed class ProcessTableHeadlessTests
 
         public UpdateRelease? LastRelease { get; private set; }
 
+        public TaskCompletionSource? DownloadGate { get; set; }
+
         public ValueTask<UpdateCheckResult> CheckForUpdatesAsync(string currentVersion, CancellationToken cancellationToken = default)
         {
             CheckCalls++;
             return ValueTask.FromResult(CheckResult);
         }
 
-        public ValueTask<Result<PreparedUpdate>> DownloadUpdateAsync(UpdateRelease release, IProgress<int>? progress = null, CancellationToken cancellationToken = default)
+        public async ValueTask<Result<PreparedUpdate>> DownloadUpdateAsync(UpdateRelease release, IProgress<int>? progress = null, CancellationToken cancellationToken = default)
         {
             DownloadCalls++;
             LastRelease = release;
             progress?.Report(50);
-            return ValueTask.FromResult(DownloadResult);
+            if (DownloadGate is { } gate)
+            {
+                await gate.Task.ConfigureAwait(false);
+            }
+
+            return DownloadResult;
         }
 
         public ValueTask<Result<bool>> LaunchUpdaterAsync(PreparedUpdate update, CancellationToken cancellationToken = default)
@@ -323,7 +330,8 @@ public sealed class ProcessTableHeadlessTests
         IWaitChainProbe? waitChain = null,
         ISignatureService? signatures = null,
         IProcessDiagnosticsService? processDiagnostics = null,
-        SimpleActionService? actions = null)
+        SimpleActionService? actions = null,
+        Func<string, ValueTask<Result<IHistoryService>>>? historyCopy = null)
     {
         var store = new SnapshotStore();
         var processSource = new SimpleProcessSource();
@@ -353,6 +361,7 @@ public sealed class ProcessTableHeadlessTests
             Windows = windows,
             ProcessAdvanced = advanced,
             History = history,
+            OpenHistoryCopy = historyCopy,
             Diagnosis = diagnosis,
             Rules = rules,
             WaitChain = waitChain,
@@ -614,11 +623,22 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(available).Contains("faster startup").WithComparison(StringComparison.Ordinal);
 
         fake.DownloadResult = Result<PreparedUpdate>.Success(new PreparedUpdate("0.2.0", "C:\\Temp\\WinTask.exe", new string('a', 64), false, releaseUrl));
-        await model.DownloadUpdateAsync();
+        fake.DownloadGate = new TaskCompletionSource();
+        Task downloadTask = model.DownloadUpdateAsync();
         host.RunFrames();
         await Assert.That(fake.DownloadCalls).IsEqualTo(1);
         await Assert.That(fake.LastRelease).IsNotNull();
+        await Assert.That(model.Ui.Peek().UpdatePhase).IsEqualTo(UpdateUiPhase.Downloading);
+        await Assert.That(model.Ui.Peek().UpdateProgressPercent).IsEqualTo(50);
+        string downloading = host.Root.RootElement.TextContent;
+        await Assert.That(downloading).Contains("正在下载更新 50%").WithComparison(StringComparison.Ordinal);
+        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-about-progress-pct")).First().TextContent).Contains("50%").WithComparison(StringComparison.Ordinal);
+        fake.DownloadGate.SetResult();
+        await downloadTask;
+        fake.DownloadGate = null;
+        host.RunFrames();
         await Assert.That(model.Ui.Peek().UpdatePhase).IsEqualTo(UpdateUiPhase.Ready);
+        await Assert.That(model.Ui.Peek().UpdateProgressPercent).IsEqualTo(100);
         string ready = host.Root.RootElement.TextContent;
         await Assert.That(ready).Contains("未签名构建").WithComparison(StringComparison.Ordinal);
         await Assert.That(ready).Contains("重启并更新").WithComparison(StringComparison.Ordinal);
@@ -3085,6 +3105,61 @@ public sealed class ProcessTableHeadlessTests
     }
 
     [Test]
+    public async Task History_import_switches_to_imported_copy_and_can_return_to_live()
+    {
+        FakeHistoryService local = PopulatedHistory();
+        local.ImportPathOverride = @"C:\fake\imports\imported-copy.db";
+        long oldTs = 1_700_000_000_000;
+        var imported = new FakeHistoryService
+        {
+            Status = new HistoryStatus(true, @"C:\fake\imports\imported-copy.db", 4096, oldTs, oldTs + 100_000, 7, 2L * 1024 * 1024 * 1024, 2, 2, 1, 0, 0, null, false, true),
+        };
+        imported.Frames.Add(new HistoryFramePoint(oldTs, 88, 66, 8000, 16000, 10, 2, 0, 1000, 500, 15, 80));
+        imported.Frames.Add(new HistoryFramePoint(oldTs + 60_000, 12, 44, 8000, 16000, 20, 3, 0, 1000, 500, 10, 80));
+        imported.Events.Add(new HistoryEvent(oldTs + 60_000, HistoryEventKind.CpuHigh, HistoryEventSeverity.Warning, "导入事件", "导入副本中的事件", 88, null, null, 1));
+        imported.Processes.Add(new HistoryProcessAggregate(new ProcessKey(777, 1234), "imported.exe", 45, 66, 4096, 8192, 0, null, 0, 4, oldTs, oldTs + 60_000, 20, 60));
+        AppRuntime runtime = CreateRuntime(
+            history: local,
+            historyCopy: _ => ValueTask.FromResult(Result<IHistoryService>.Success(imported)));
+        await runtime.Sampler.SampleOnceAsync();
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        AppModel model = page.Model!;
+        model.SetPage(AppPage.History);
+        await model.LoadHistoryAsync();
+        host.RunFrames(20);
+        model.PickPathAsync = _ => Task.FromResult<string?>(@"C:\fake\export.wtrace");
+        await model.ImportHistoryAsync();
+        host.RunFrames(30);
+
+        await Assert.That(model.HistorySourceState.Value.IsImported).IsTrue();
+        await Assert.That(model.HistorySourceState.Value.FileName).IsEqualTo("imported-copy.db");
+        await Assert.That(model.HistorySourceState.Value.LatestUnixMs).IsEqualTo(oldTs + 100_000);
+        await Assert.That(model.HistoryFrames.Value.Any(frame => frame.CpuPercent == 88d)).IsTrue();
+        await Assert.That(model.HistoryTopProcesses.Value.Any(process => process.Name == "imported.exe")).IsTrue();
+        string importedText = host.Root.RootElement.TextContent;
+        await Assert.That(importedText).Contains("导入副本").WithComparison(StringComparison.Ordinal);
+        await Assert.That(importedText).Contains("imported-copy.db").WithComparison(StringComparison.Ordinal);
+        await Assert.That(importedText).Contains("返回实时历史").WithComparison(StringComparison.Ordinal);
+        await Assert.That(importedText).Contains("导入事件").WithComparison(StringComparison.Ordinal);
+
+        model.RequestClearHistory();
+        await Assert.That(model.Ui.Peek().ActionConfirm).IsNull().Because("imported copy is read-only; destructive local actions are blocked");
+
+        await model.ReturnToLiveHistoryAsync();
+        host.RunFrames(30);
+        await Assert.That(model.HistorySourceState.Value.IsImported).IsFalse();
+        await Assert.That(model.HistoryFrames.Value.Any(frame => frame.CpuPercent == 80d)).IsTrue();
+        string liveText = host.Root.RootElement.TextContent;
+        await Assert.That(liveText).Contains("本机历史 · 实时").WithComparison(StringComparison.Ordinal);
+        await Assert.That(liveText).Contains("追踪最新").WithComparison(StringComparison.Ordinal);
+        await Assert.That(liveText).Contains("CPU 持续偏高").WithComparison(StringComparison.Ordinal);
+        await Assert.That(liveText).DoesNotContain("imported-copy.db").WithComparison(StringComparison.Ordinal);
+        await Assert.That(liveText).DoesNotContain("导入事件").WithComparison(StringComparison.Ordinal);
+    }
+
+    [Test]
     public async Task Diagnosis_over_three_switches_to_compact_blocks_and_more_opens_center()
     {
         var diagnosis = new FakeDiagnosisService { ExtraCount = 10 };
@@ -3242,6 +3317,46 @@ public sealed class ProcessTableHeadlessTests
         string editorText = host.Root.RootElement.TextContent;
         await Assert.That(editorText).Contains("匹配方式").WithComparison(StringComparison.Ordinal);
         await Assert.That(editorText).Contains("保存规则").WithComparison(StringComparison.Ordinal);
+    }
+
+    [Test]
+    public async Task Appearance_settings_apply_accent_motion_and_classic_menu_layer()
+    {
+        AppRuntime runtime = CreateRuntime();
+        await runtime.Sampler.SampleOnceAsync();
+        var settings = ChineseSettings();
+        settings.Appearance.Accent = AccentColor.Indigo;
+        settings.Appearance.ReduceMotion = true;
+        settings.Appearance.ShowClassicMenuBar = true;
+        var page = new ShellPage { Runtime = runtime, Settings = settings, AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames();
+        AppModel model = page.Model!;
+
+        Element app = await Assert.That(host.FindAll(e => HasClass(e, "wt-app"))).HasSingleItem();
+        await Assert.That(app.GetAttribute("data-wt-accent")).IsEqualTo("violet");
+        await Assert.That(app.GetAttribute("data-wt-reduce-motion")).IsEqualTo("true");
+
+        model.OpenClassicMenu("file");
+        host.RunFrames(6);
+        app = await Assert.That(host.FindAll(e => HasClass(e, "wt-app"))).HasSingleItem();
+        await Assert.That(app.GetAttribute("data-wt-classic-open")).IsEqualTo("true");
+        Element menu = await Assert.That(host.FindAll(e => HasClass(e, "wt-classic-menu"))).HasSingleItem();
+        await Assert.That(menu.GetBoundingClientRect().Height).IsGreaterThan(80f);
+        await Assert.That(host.Root.RootElement.TextContent).Contains("运行新任务").WithComparison(StringComparison.Ordinal);
+
+        model.UpdateSettings(s =>
+        {
+            s.Appearance.Accent = AccentColor.Rose;
+            s.Appearance.ReduceMotion = false;
+        });
+        host.RunFrames(6);
+        app = await Assert.That(host.FindAll(e => HasClass(e, "wt-app"))).HasSingleItem();
+        await Assert.That(app.GetAttribute("data-wt-accent")).IsEqualTo("rose");
+        await Assert.That(app.GetAttribute("data-wt-reduce-motion")).IsNull();
+        await Assert.That(ShellStyles.Css).Contains("data-wt-reduce-motion=\"true\"").WithComparison(StringComparison.Ordinal);
+        await Assert.That(ShellStyles.Css).Contains(".wt-classic-menu { position: absolute; top: 30px; left: 8px; width: 240px; max-height: calc(100vh - 48px); }").WithComparison(StringComparison.Ordinal);
     }
 
     private sealed class FakeWaitChainProbe : IWaitChainProbe

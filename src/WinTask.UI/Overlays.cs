@@ -749,8 +749,8 @@ public static partial class Overlays
                     index => model.UpdateSettings(s => s.Components.WarningThresholdPercent = index switch { 0 => 60, 1 => 70, _ => 80 })));
                 nodes.Add(ChoiceRow("严重阈值", "必须高于偏高阈值（80% / 90% / 95%）", ["80%", "90%", "95%"], settings.Components.CriticalThresholdPercent switch { 80 => 0, 90 => 1, _ => 2 },
                     index => model.UpdateSettings(s => s.Components.CriticalThresholdPercent = index switch { 0 => 80, 1 => 90, _ => 95 })));
-                nodes.Add(SwitchRow("桌面监控", "启用桌面监控组件（设置持久化；不安装服务/驱动，不改变进程表热图档位）", settings.Components.DesktopMonitorEnabled, on => model.UpdateSettings(s => s.Components.DesktopMonitorEnabled = on)));
-                nodes.Add(SwitchRow("任务栏监控", "启用任务栏监控组件（设置持久化；使用偏高/严重阈值着色）", settings.Components.TaskbarMonitorEnabled, on => model.UpdateSettings(s => s.Components.TaskbarMonitorEnabled = on)));
+                nodes.Add(SwitchRow("桌面监控", "在桌面右上角显示始终置顶的 CPU/内存监控卡片（按偏高/严重阈值着色；不安装服务/驱动，不改变进程表热图）", settings.Components.DesktopMonitorEnabled, on => model.UpdateSettings(s => s.Components.DesktopMonitorEnabled = on)));
+                nodes.Add(SwitchRow("任务栏监控", "在工作区右下角显示紧凑的 CPU/内存监控条（按偏高/严重阈值着色；不安装服务/驱动）", settings.Components.TaskbarMonitorEnabled, on => model.UpdateSettings(s => s.Components.TaskbarMonitorEnabled = on)));
                 nodes.Add(Notice("WinTask 不安装常驻特权服务或驱动；需要管理员权限的操作按次通过 UAC Helper 执行，执行后立即退出。"));
                 break;
 
@@ -1206,13 +1206,17 @@ public static partial class Overlays
         }
         else if (ui.UpdatePhase == UpdateUiPhase.Downloading)
         {
+            int percent = Math.Clamp(ui.UpdateProgressPercent, 0, 100);
+            var progressRow = new Div { Class = "wt-about-progress-row" };
             var progress = new Div { Class = "wt-about-progress" };
             progress.Children.Add(new Div
             {
                 Class = "wt-about-progress-fill",
-                Style = string.Create(CultureInfo.InvariantCulture, $"width:{Math.Clamp(ui.UpdateProgressPercent, 0, 100)}%;"),
+                Style = string.Create(CultureInfo.InvariantCulture, $"width:{percent}%;"),
             });
-            card.Children.Add(progress);
+            progressRow.Children.Add(progress);
+            progressRow.Children.Add(new Text(string.Create(CultureInfo.InvariantCulture, $"{percent}%")) { Class = "wt-about-progress-pct" });
+            card.Children.Add(progressRow);
             var actions = new Div { Class = "wt-about-card-actions" };
             actions.Children.Add(UiKit.Button("取消下载", model.CancelUpdateAsync, "ghost small", icon: WtIcons.X));
             card.Children.Add(actions);

@@ -66,6 +66,7 @@ public sealed class ProcessPage : Component
             IconRevision = ui.IconRevision,
             Dark = ShellPage.ResolveDark(model, ui),
             HighContrast = model.Settings.Appearance.HighContrast,
+            Accent = model.Settings.Appearance.Accent,
             TotalMemoryBytes = totalMemory,
             ResourcePercentMode = ui.ResourceMode == ResourceDisplayMode.Percent,
             TotalDiskBytesPerSecond = totalDisk,

@@ -85,6 +85,59 @@ public static class UpdateVerifier
             return false;
         }
 
+        return TryParseNumericVersion(value, out version);
+    }
+
+    /// <summary>
+    /// Parses the running application version. Prerelease labels such as "-dev" are accepted for
+    /// the current build (a matching stable release is considered newer), while update candidates
+    /// must still be stable versions parsed by <see cref="TryParseStableVersion"/>.
+    /// </summary>
+    public static bool TryParseCurrentVersion(string? text, out Version version, out bool isPrerelease)
+    {
+        version = new Version(0, 0, 0);
+        isPrerelease = false;
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return false;
+        }
+
+        string value = text.Trim();
+        if (value.StartsWith('v') || value.StartsWith('V'))
+        {
+            value = value[1..];
+        }
+
+        int plus = value.IndexOf('+');
+        if (plus >= 0)
+        {
+            value = value[..plus];
+        }
+
+        int dash = value.IndexOf('-');
+        if (dash >= 0)
+        {
+            isPrerelease = true;
+            value = value[..dash];
+        }
+
+        return TryParseNumericVersion(value, out version);
+    }
+
+    public static bool IsAllowedUpgrade(string currentVersion, string? candidateVersion)
+    {
+        if (!TryParseCurrentVersion(currentVersion, out Version? current, out bool currentPrerelease)
+            || !TryParseStableVersion(candidateVersion, out Version? candidate))
+        {
+            return false;
+        }
+
+        return currentPrerelease ? candidate >= current : candidate > current;
+    }
+
+    private static bool TryParseNumericVersion(string value, out Version version)
+    {
+        version = new Version(0, 0, 0);
         string[] parts = value.Split('.');
         if (parts.Length != 3
             || !int.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out int major)
@@ -96,17 +149,6 @@ public static class UpdateVerifier
 
         version = new Version(major, minor, patch);
         return true;
-    }
-
-    public static bool IsAllowedUpgrade(string currentVersion, string? candidateVersion)
-    {
-        if (!TryParseStableVersion(currentVersion, out Version? current)
-            || !TryParseStableVersion(candidateVersion, out Version? candidate))
-        {
-            return false;
-        }
-
-        return candidate > current;
     }
 }
 
@@ -235,30 +277,32 @@ public static class UpdaterRunner
             return 0;
         }
 
-        if (TryStart(targetPath))
+        using Process? started = TryStartProcess(targetPath);
+        if (started is not null && !started.WaitForExit(1500))
         {
+            // New version stayed alive long enough to be considered launched; remove the old build.
+            UpdateInstaller.TryDelete(targetPath + ".old");
             return 0;
         }
 
         UpdateInstaller.Rollback(targetPath);
-        TryStart(targetPath);
+        using Process? fallback = TryStartProcess(targetPath);
         return 1;
     }
 
-    private static bool TryStart(string path)
+    private static Process? TryStartProcess(string path)
     {
         try
         {
-            using Process? process = Process.Start(new ProcessStartInfo
+            return Process.Start(new ProcessStartInfo
             {
                 FileName = path,
                 UseShellExecute = true,
             });
-            return process is not null;
         }
         catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or IOException)
         {
-            return false;
+            return null;
         }
     }
 }

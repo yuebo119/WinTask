@@ -689,7 +689,7 @@ public sealed class PerformancePage : Component
 
         int newIndex = insert > from ? insert - 1 : insert;
         List<string>? order = CommitResourceMove(Model, resources, activeIndex, from, newIndex);
-        if (order is not null && oldTops is not null)
+        if (order is not null && oldTops is not null && Model.Settings.Appearance.ReduceMotion is false)
         {
             Root?.RequestAfterLayout(() => PlayResourceSettle(oldTops, order));
         }

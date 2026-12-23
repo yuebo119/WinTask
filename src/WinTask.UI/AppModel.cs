@@ -467,6 +467,8 @@ public sealed partial class AppModel
 
     public State<HistoryStatus> HistoryStatusState { get; } = new(HistoryStatus.Empty());
 
+    public State<HistoryViewSource> HistorySourceState { get; } = new(HistoryViewSource.Live);
+
     public State<IReadOnlyList<HistoryFramePoint>> HistoryFrames { get; } = new(Array.Empty<HistoryFramePoint>());
 
     public State<IReadOnlyList<HistoryFramePoint>> HistoryCompareFrames { get; } = new(Array.Empty<HistoryFramePoint>());

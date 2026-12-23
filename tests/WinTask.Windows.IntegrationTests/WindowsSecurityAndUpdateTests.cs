@@ -220,6 +220,15 @@ public sealed class WindowsSecurityAndUpdateTests
             await Assert.That(prepared.Value.IsSigned).IsFalse();
             await Assert.That(lastProgress).IsEqualTo(100);
 
+            string devExeUrl = $"{RepoUrl}/releases/download/v0.3.0/WinTask.exe";
+            string devSumsUrl = $"{RepoUrl}/releases/download/v0.3.0/SHA256SUMS.txt";
+            string devApi = ReleaseJson("v0.3.0", devExeUrl, devSumsUrl, package.Length, "sha256:" + hash);
+            UpdateCheckResult devAvailable = await CheckUpdateAsync(devApi, $"{hash}  WinTask.exe\n", package, "0.3.0-dev");
+            await Assert.That(devAvailable.State).IsEqualTo(UpdateCheckState.UpdateAvailable).Because(devAvailable.Message);
+            await Assert.That(devAvailable.NewVersion).IsEqualTo("0.3.0");
+            UpdateCheckResult devCurrent = await CheckUpdateAsync(devApi, $"{hash}  WinTask.exe\n", package, "0.3.0");
+            await Assert.That(devCurrent.State).IsEqualTo(UpdateCheckState.UpToDate);
+
             string wrongHash = new('0', 64);
             string badApi = ReleaseJson("v0.2.0", exeUrl, sumsUrl, package.Length, "sha256:" + wrongHash);
             using var badHandler = new GitHubStubHandler(badApi, $"{wrongHash}  WinTask.exe\n", package);
@@ -251,6 +260,12 @@ public sealed class WindowsSecurityAndUpdateTests
         await Assert.That(UpdateVerifier.TryParseStableVersion("v0.2.0+abc", out _)).IsTrue();
         await Assert.That(UpdateVerifier.TryParseStableVersion("0.2.0-beta.1", out _)).IsFalse();
         await Assert.That(UpdateVerifier.TryParseStableVersion("bad", out _)).IsFalse();
+        await Assert.That(UpdateVerifier.TryParseCurrentVersion("0.3.0-dev", out Version? devVersion, out bool devPrerelease)).IsTrue();
+        await Assert.That(devVersion).IsEqualTo(new Version(0, 3, 0));
+        await Assert.That(devPrerelease).IsTrue();
+        await Assert.That(UpdateVerifier.IsAllowedUpgrade("0.3.0-dev", "0.3.0")).IsTrue();
+        await Assert.That(UpdateVerifier.IsAllowedUpgrade("0.3.0-dev", "0.2.9")).IsFalse();
+        await Assert.That(UpdateVerifier.IsAllowedUpgrade("0.3.0", "0.3.0")).IsFalse();
         await Assert.That(UpdateVerifier.IsAllowedUpgrade("0.1.0", "0.2.0")).IsTrue();
         await Assert.That(UpdateVerifier.IsAllowedUpgrade("0.2.0", "0.2.0")).IsFalse();
         await Assert.That(UpdateVerifier.IsAllowedUpgrade("0.2.0", "0.1.0")).IsFalse();
@@ -357,6 +372,10 @@ public sealed class WindowsSecurityAndUpdateTests
         bool iconCreated = false;
         bool hoverShown = false;
         bool hoverHidden = false;
+        bool menuShown = false;
+        bool menuWindowVisible = false;
+        bool menuHidden = false;
+        int invoked = 0;
         Exception? failure = null;
         var done = new ManualResetEventSlim();
         var thread = new Thread(() =>
@@ -388,7 +407,7 @@ public sealed class WindowsSecurityAndUpdateTests
                 ], TrayCardStatus.Live, "实时", "单击打开 WinTask · 右键菜单"),
                     ThemeDarkProvider = () => false,
                 };
-                tray.SetMenu([new TrayMenuEntry("打开 WinTask", () => { }), TrayMenuEntry.Separator, new TrayMenuEntry("退出", () => { })]);
+                tray.SetMenu([new TrayMenuEntry("打开 WinTask", () => invoked++), TrayMenuEntry.Separator, new TrayMenuEntry("退出", () => invoked += 10, Danger: true)]);
                 tray.ShowHoverForTest(new TrayCard("WinTask", [new TrayMetric("CPU", "12.5%", "内核 4.5% · 用户 8.0%", 0.125, "#3b82f6")], TrayCardStatus.Live, "实时", "单击打开 WinTask · 右键菜单"));
                 hoverShown = tray.HoverVisibleForTest;
                 nint hoverWindow = WinTask.Windows.Interop.NativeMethods.FindWindowW("WinTaskTrayHostWindow", "WinTaskTrayHover");
@@ -396,6 +415,15 @@ public sealed class WindowsSecurityAndUpdateTests
                 Console.WriteLine($"hoverWindow=0x{hoverWindow:X} visible={hoverWindowVisible}");
                 tray.HideHoverForTest();
                 hoverHidden = !tray.HoverVisibleForTest;
+
+                tray.ShowMenuForTest();
+                menuShown = tray.MenuVisibleForTest;
+                nint menuWindow = WinTask.Windows.Interop.NativeMethods.FindWindowW("WinTaskTrayHostWindow", "WinTaskTrayMenu");
+                menuWindowVisible = menuWindow != 0 && WinTask.Windows.Interop.NativeMethods.IsWindowVisible(menuWindow) != 0;
+                tray.ClickMenuForTest(0);
+                menuHidden = !tray.MenuVisibleForTest;
+                tray.ShowMenuForTest();
+                tray.ClickMenuForTest(2);
             }
             catch (Exception ex)
             {
@@ -413,6 +441,55 @@ public sealed class WindowsSecurityAndUpdateTests
         await Assert.That(iconCreated).IsTrue();
         await Assert.That(hoverShown).IsTrue();
         await Assert.That(hoverHidden).IsTrue();
+        await Assert.That(menuShown).IsTrue();
+        await Assert.That(menuWindowVisible).IsTrue();
+        await Assert.That(menuHidden).IsTrue();
+        await Assert.That(invoked).IsEqualTo(11);
+    }
+
+    [Test]
+    public async Task Monitor_overlay_creates_desktop_and_taskbar_windows()
+    {
+        bool desktopVisible = false;
+        bool desktopHidden = false;
+        bool taskbarVisible = false;
+        Exception? failure = null;
+        var done = new ManualResetEventSlim();
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                var model = new WinTask.Windows.MonitorOverlayModel("桌面监控", "CPU", "内存", 42d, 63d, 70, 90, Dark: false);
+                using var desktop = new WinTask.Windows.WindowsMonitorOverlay(WinTask.Windows.MonitorOverlayKind.Desktop);
+                desktop.UpdateForTest(model);
+                desktopVisible = desktop.IsVisibleForTest
+                    && WinTask.Windows.Interop.NativeMethods.FindWindowW("WinTaskMonitorOverlayWindow", "WinTaskDesktopMonitor") is var dw && dw != 0
+                    && WinTask.Windows.Interop.NativeMethods.IsWindowVisible(dw) != 0;
+                desktop.HideForTest();
+                desktopHidden = !desktop.IsVisibleForTest;
+
+                using var taskbar = new WinTask.Windows.WindowsMonitorOverlay(WinTask.Windows.MonitorOverlayKind.Taskbar);
+                taskbar.UpdateForTest(model);
+                taskbarVisible = taskbar.IsVisibleForTest
+                    && WinTask.Windows.Interop.NativeMethods.FindWindowW("WinTaskMonitorOverlayWindow", "WinTaskTaskbarMonitor") is var tw && tw != 0
+                    && WinTask.Windows.Interop.NativeMethods.IsWindowVisible(tw) != 0;
+            }
+            catch (Exception ex)
+            {
+                failure = ex;
+            }
+            finally
+            {
+                done.Set();
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        await Assert.That(done.Wait(TimeSpan.FromSeconds(5))).IsTrue();
+        await Assert.That(failure).IsNull();
+        await Assert.That(desktopVisible).IsTrue();
+        await Assert.That(desktopHidden).IsTrue();
+        await Assert.That(taskbarVisible).IsTrue();
     }
 
     [StructLayout(LayoutKind.Sequential)]

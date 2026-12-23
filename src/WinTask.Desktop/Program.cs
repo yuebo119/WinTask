@@ -54,7 +54,30 @@ public static class Program
         }
 
         bool startMinimized = Array.Exists(args, a => string.Equals(a, "--background", StringComparison.OrdinalIgnoreCase));
+        CleanupUpdateBackup();
         return RunGui(args, startMinimized);
+    }
+
+    private static void CleanupUpdateBackup()
+    {
+        string? executable = Environment.ProcessPath;
+        if (string.IsNullOrWhiteSpace(executable))
+        {
+            return;
+        }
+
+        try
+        {
+            string backup = executable + ".old";
+            if (File.Exists(backup))
+            {
+                File.Delete(backup);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // The updater may still be cleaning up; a leftover .old is harmless.
+        }
     }
 
     private static WinTask.Windows.SingleInstanceGuard? AcquireElevatedRestartGuard()
@@ -146,13 +169,6 @@ public static class Program
         var ruleService = new RuleService(new JsonRuleStore(), windows.ActionService, store, timeProvider);
         var diagnosisService = new DiagnosisService(store, historyService, windows.WaitChainProbe, settings.History, timeProvider);
         var startupImpactService = new StartupImpactService(windows.StartupStore, historyService, timeProvider);
-        McpPipeServer? mcpServer = null;
-        if (settings.Mcp.Enabled)
-        {
-            mcpServer = new McpPipeServer(settings.Mcp.PipeName, new RuntimeMcpDataSource(store, historyService, diagnosisService));
-            mcpServer.Start();
-            log.Info("mcp", "MCP 只读接口已启动（同用户命名管道）");
-        }
 
         using var cts = new CancellationTokenSource();
         var runtime = new AppRuntime
@@ -177,6 +193,20 @@ public static class Program
             Windows = windows.WindowService,
             ProcessAdvanced = windows.AdvancedProcessService,
             History = historyService,
+            OpenHistoryCopy = dbPath =>
+            {
+                Result<SqliteHistoryStore> opened = SqliteHistoryStore.TryOpenReadOnly(dbPath);
+                if (!opened.IsSuccess)
+                {
+                    return ValueTask.FromResult(Result<IHistoryService>.Failure(
+                        opened.Error?.Code ?? WinTaskErrorCodes.HistoryUnavailable,
+                        opened.Error?.Message ?? "无法打开导入的历史副本",
+                        "history-copy"));
+                }
+
+                IHistoryService copy = new HistoryService(opened.Value, null, settings.History, timeProvider, startMaintenance: false);
+                return ValueTask.FromResult(Result<IHistoryService>.Success(copy));
+            },
             Diagnosis = diagnosisService,
             WaitChain = windows.WaitChainProbe,
             Signatures = windows.SignatureService,
@@ -283,17 +313,6 @@ public static class Program
             cts.Cancel();
             sampler.Dispose();
             historyRecorder?.Dispose();
-            if (mcpServer is not null)
-            {
-                try
-                {
-                    mcpServer.DisposeAsync().AsTask().GetAwaiter().GetResult();
-                }
-                catch (Exception ex) when (ex is not OutOfMemoryException)
-                {
-                    log.Warning("mcp", "关闭 MCP 接口失败", "E_MCP_CLOSE");
-                }
-            }
             if (historyService is not null)
             {
                 try
@@ -321,6 +340,11 @@ public sealed class WinTaskApp : Application
     private Bitmap? _trayIcon;
     private Bitmap? _trayDynamicIcon;
     private Timer? _trayTimer;
+    private Timer? _monitorTimer;
+    private WindowsMonitorOverlay? _desktopMonitor;
+    private WindowsMonitorOverlay? _taskbarMonitor;
+    private McpPipeServer? _mcpServer;
+    private string? _mcpPipeName;
     private int _trayIconCpu = -1;
     private bool _trayIconDark;
     private bool _forceExit;
@@ -433,6 +457,8 @@ public sealed class WinTaskApp : Application
                 ScheduleIdleTrim(window, bootstrap, 1500, onlyWhenInactive: true);
             };
             SyncTray(window, bootstrap, bootstrap.Settings);
+            SyncMonitors(bootstrap, bootstrap.Settings);
+            SyncMcp(bootstrap, bootstrap.Settings);
             SyncHotKey(window, bootstrap, bootstrap.Settings);
             bootstrap.SettingsChanged = settings => ApplyRuntimeSettings(window, bootstrap, settings);
             UpdateSamplingForeground(window, bootstrap);
@@ -649,7 +675,161 @@ public sealed class WinTaskApp : Application
     {
         window.Topmost = settings.Startup.AlwaysOnTop;
         SyncTray(window, bootstrap, settings);
+        SyncMonitors(bootstrap, settings);
+        SyncMcp(bootstrap, settings);
         SyncHotKey(window, bootstrap, settings);
+    }
+
+    private void SyncMonitors(DesktopBootstrap bootstrap, AppSettings settings)
+    {
+        if (settings.Components.DesktopMonitorEnabled)
+        {
+            if (_desktopMonitor is null)
+            {
+                try
+                {
+                    _desktopMonitor = new WindowsMonitorOverlay(MonitorOverlayKind.Desktop);
+                }
+                catch (Exception ex)
+                {
+                    bootstrap.Log.Warning("monitor", "桌面监控创建失败: " + ex.GetType().Name);
+                }
+            }
+        }
+        else if (_desktopMonitor is not null)
+        {
+            _desktopMonitor.Dispose();
+            _desktopMonitor = null;
+        }
+
+        if (settings.Components.TaskbarMonitorEnabled)
+        {
+            if (_taskbarMonitor is null)
+            {
+                try
+                {
+                    _taskbarMonitor = new WindowsMonitorOverlay(MonitorOverlayKind.Taskbar);
+                }
+                catch (Exception ex)
+                {
+                    bootstrap.Log.Warning("monitor", "任务栏监控创建失败: " + ex.GetType().Name);
+                }
+            }
+        }
+        else if (_taskbarMonitor is not null)
+        {
+            _taskbarMonitor.Dispose();
+            _taskbarMonitor = null;
+        }
+
+        if (_desktopMonitor is null && _taskbarMonitor is null)
+        {
+            _monitorTimer?.Dispose();
+            _monitorTimer = null;
+            return;
+        }
+
+        _monitorTimer ??= new Timer(_ => RefreshMonitors(bootstrap), null, 1000, 1000);
+        RefreshMonitors(bootstrap);
+    }
+
+    private void RefreshMonitors(DesktopBootstrap bootstrap)
+    {
+        if (_desktopMonitor is null && _taskbarMonitor is null)
+        {
+            return;
+        }
+
+        AppSettings settings = bootstrap.Settings;
+        using SnapshotLease? lease = bootstrap.Runtime.Snapshots.AcquireLatest();
+        ProcessSnapshot? snapshot = lease?.Snapshot;
+        double? cpu = snapshot is not null && snapshot.System.Cpu.TotalPercent.HasValue
+            ? snapshot.System.Cpu.TotalPercent.Value
+            : null;
+        double? memory = snapshot?.System.Memory.UsedPercent;
+        var model = new MonitorOverlayModel(
+            Loc.TranslateFor(settings.Language.Preference, "桌面监控"),
+            Loc.TranslateFor(settings.Language.Preference, "CPU"),
+            Loc.TranslateFor(settings.Language.Preference, "内存"),
+            cpu,
+            memory,
+            settings.Components.WarningThresholdPercent,
+            settings.Components.CriticalThresholdPercent,
+            ResolveTrayDark(settings));
+        void Apply()
+        {
+            try
+            {
+                _desktopMonitor?.Update(model);
+                _taskbarMonitor?.Update(model);
+            }
+            catch (Exception ex)
+            {
+                bootstrap.Log.Warning("monitor", "监控组件更新失败: " + ex.GetType().Name);
+            }
+        }
+
+        var dispatcher = Reactive.CurrentThreadDispatcher;
+        if (dispatcher is null || dispatcher.CheckAccess())
+        {
+            Apply();
+        }
+        else
+        {
+            dispatcher.Post(Apply);
+        }
+    }
+
+    private void SyncMcp(DesktopBootstrap bootstrap, AppSettings settings)
+    {
+        if (!settings.Mcp.Enabled)
+        {
+            DisposeMcp(bootstrap);
+            return;
+        }
+
+        string pipeName = settings.Mcp.PipeName;
+        if (_mcpServer is not null && string.Equals(_mcpPipeName, pipeName, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        DisposeMcp(bootstrap);
+        try
+        {
+            _mcpServer = new McpPipeServer(
+                pipeName,
+                new RuntimeMcpDataSource(bootstrap.Runtime.Snapshots, bootstrap.Runtime.History, bootstrap.Runtime.Diagnosis));
+            _mcpServer.Start();
+            _mcpPipeName = pipeName;
+            bootstrap.Log.Info("mcp", "MCP 只读接口已启动（同用户命名管道）");
+        }
+        catch (Exception ex)
+        {
+            _mcpServer = null;
+            _mcpPipeName = null;
+            bootstrap.Log.Warning("mcp", "MCP 接口启动失败: " + ex.GetType().Name);
+        }
+    }
+
+    private void DisposeMcp(DesktopBootstrap? bootstrap)
+    {
+        McpPipeServer? server = _mcpServer;
+        _mcpServer = null;
+        _mcpPipeName = null;
+        if (server is null)
+        {
+            return;
+        }
+
+        try
+        {
+            server.DisposeAsync().AsTask().GetAwaiter().GetResult();
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            bootstrap?.Log.Warning("mcp", "关闭 MCP 接口失败", "E_MCP_CLOSE");
+        }
     }
 
     private void SyncTray(Window window, DesktopBootstrap bootstrap, AppSettings settings)
@@ -678,7 +858,7 @@ public sealed class WinTaskApp : Application
             _tray = new WindowsTrayIcon
             {
                 HoverContentProvider = () => BuildTrayHoverCard(bootstrap),
-                ThemeDarkProvider = () => bootstrap.Settings.Appearance.Theme == AppTheme.Dark,
+                ThemeDarkProvider = () => ResolveTrayDark(bootstrap.Settings),
             };
             _tray.SetMenu(menu);
             _tray.Clicked += () => ShowFromTray(window, bootstrap);
@@ -708,7 +888,7 @@ public sealed class WinTaskApp : Application
         AppSettings settings = bootstrap.Settings;
         using SnapshotLease? lease = bootstrap.Runtime.Snapshots.AcquireLatest();
         ProcessSnapshot? snapshot = lease?.Snapshot;
-        bool dark = settings.Appearance.Theme == AppTheme.Dark;
+        bool dark = ResolveTrayDark(settings);
         double? cpu = settings.Components.TrayShowCpu && snapshot is not null && snapshot.System.Cpu.TotalPercent.HasValue
             ? Math.Clamp(snapshot.System.Cpu.TotalPercent.Value, 0d, 100d)
             : null;
@@ -792,6 +972,28 @@ public sealed class WinTaskApp : Application
         }
     }
 
+    private static bool ResolveTrayDark(AppSettings settings)
+    {
+        if (settings.Appearance.Theme == AppTheme.Dark)
+        {
+            return true;
+        }
+
+        if (settings.Appearance.Theme == AppTheme.Light)
+        {
+            return false;
+        }
+
+        try
+        {
+            return Application.Current?.Platform.Get<IAppearancePreference>()?.PrefersDark ?? false;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
     private void DisposeTrayDynamicIcon()
     {
         _trayDynamicIcon?.Dispose();
@@ -810,7 +1012,7 @@ public sealed class WinTaskApp : Application
             {
                 _forceExit = true;
                 window.Close();
-            }),
+            }, Danger: true),
         ];
     }
 
@@ -881,7 +1083,7 @@ public sealed class WinTaskApp : Application
                 new GlobalHotKeyGesture(PhysicalKey.Escape, KeyModifiers.Control | KeyModifiers.Alt),
                 () =>
                 {
-                    if (window.IsVisible)
+                    if (window.IsVisible && window.WindowState != WindowState.Minimized)
                     {
                         window.Hide();
                     }
@@ -911,14 +1113,17 @@ public sealed class WinTaskApp : Application
 
     private static void ShowWindow(Window window)
     {
+        if (window.WindowState == WindowState.Minimized)
+        {
+            window.WindowState = WindowState.Normal;
+        }
+
         if (!window.IsVisible)
         {
             window.Show();
         }
-        else
-        {
-            window.Activate();
-        }
+
+        window.Activate();
     }
 
     private void OnWindowClosed(Window window)
@@ -961,6 +1166,13 @@ public sealed class WinTaskApp : Application
         {
             _trayTimer?.Dispose();
             _trayTimer = null;
+            _monitorTimer?.Dispose();
+            _monitorTimer = null;
+            _desktopMonitor?.Dispose();
+            _desktopMonitor = null;
+            _taskbarMonitor?.Dispose();
+            _taskbarMonitor = null;
+            DisposeMcp(Bootstrap);
             _hotkey?.Dispose();
             _hotkey = null;
             _tray?.Dispose();

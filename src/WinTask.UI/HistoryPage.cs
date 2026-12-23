@@ -48,17 +48,18 @@ public sealed class HistoryPage : Component
         IReadOnlyList<HistoryEvent> events = model.HistoryEvents.Value;
         bool loading = model.HistoryLoading.Value;
         string? error = model.HistoryError.Value;
+        bool imported = model.HistorySourceState.Value.IsImported;
 
         var page = new Div { Class = "wt-page wt-page-history", AriaLabel = "历史" };
         page.Children.Add(BuildHeader(model, ui, status, loading));
 
-        if (model.Runtime.History is null)
+        if (!imported && model.Runtime.History is null)
         {
             page.Children.Add(Notice("本地历史不可用", "当前运行环境未启用 SQLite 历史存储；历史页不显示假数据。"));
             return page;
         }
 
-        if (!status.Enabled)
+        if (!imported && !status.Enabled)
         {
             page.Children.Add(Notice("本地历史已关闭", "可在 设置 → 历史 中开启本地黑匣子（默认保留 7 天；数据仅保存在本机，零遥测）。"));
         }
@@ -68,9 +69,11 @@ public sealed class HistoryPage : Component
             page.Children.Add(Notice("读取历史失败", error!));
         }
 
-        if (!loading && status.FrameCount == 0 && frames.Count == 0 && events.Count == 0 && status.Enabled)
+        if (!loading && status.FrameCount == 0 && frames.Count == 0 && events.Count == 0 && (imported || status.Enabled))
         {
-            page.Children.Add(Notice("暂无历史数据", "历史通常每 5 秒记录一次系统与 Top 进程样本；运行一段时间后这里会出现 KPI、趋势与事件。"));
+            page.Children.Add(imported
+                ? Notice("导入副本暂无数据", "该 .wtrace 副本中没有可显示的历史帧或事件。")
+                : Notice("暂无历史数据", "历史通常每 5 秒记录一次系统与 Top 进程样本；运行一段时间后这里会出现 KPI、趋势与事件。"));
             return page;
         }
 
@@ -89,18 +92,36 @@ public sealed class HistoryPage : Component
 
     private static Node BuildHeader(AppModel model, UiState ui, HistoryStatus status, bool loading)
     {
+        HistoryViewSource source = model.HistorySourceState.Value;
+        bool imported = source.IsImported;
         string retention = status.RetentionDays > 0 ? status.RetentionDays.ToString(CultureInfo.InvariantCulture) : model.Settings.History.RetentionDays.ToString(CultureInfo.InvariantCulture);
-        string subtitle = "本机历史记录 · 保留 " + retention + " 天 · 通常每 5 秒记录一次 · 本地 SQLite（WAL）· 零遥测";
-        if (status.SizeBytes > 0)
+        string subtitle;
+        if (imported)
         {
-            subtitle += " · 已用 " + MetricFormatter.FormatBytes(status.SizeBytes);
+            string earliest = source.EarliestUnixMs is { } e ? AppModel.FormatHistoryTime(e) : "—";
+            string latest = source.LatestUnixMs is { } l ? AppModel.FormatHistoryTime(l) : "—";
+            subtitle = "导入副本（只读）· " + (source.FileName ?? "未知文件") + " · 数据时间 " + earliest + " – " + latest + " · 不影响本机历史";
+        }
+        else
+        {
+            subtitle = "本机历史记录 · 保留 " + retention + " 天 · 通常每 5 秒记录一次 · 本地 SQLite（WAL）· 零遥测";
+            if (status.SizeBytes > 0)
+            {
+                subtitle += " · 已用 " + MetricFormatter.FormatBytes(status.SizeBytes);
+            }
+
+            if (status.PartialData)
+            {
+                subtitle += " · 部分数据可能缺失";
+            }
         }
 
-        if (status.PartialData)
-        {
-            subtitle += " · 部分数据可能缺失";
-        }
-
+        string badgeText = loading
+            ? "读取中"
+            : imported
+                ? "导入副本 · 只读"
+                : ui.HistoryReplayAtUnixMs is not null ? "本机历史 · 回放中" : "本机历史 · 实时";
+        string badgeClass = imported ? "wt-hist-badge imported" : "wt-hist-badge";
         var head = new Div { Class = "wt-perf-head wt-hist-head" };
         var text = new Div
         {
@@ -113,7 +134,7 @@ public sealed class HistoryPage : Component
                     Children =
                     [
                         new Text("历史") { Class = "wt-perf-title" },
-                        loading ? UiKit.Badge("读取中", "wt-hist-loading") : UiKit.Badge("本地只读", "wt-hist-badge"),
+                        loading ? UiKit.Badge("读取中", "wt-hist-loading") : UiKit.Badge(badgeText, badgeClass),
                     ],
                 },
                 new Text(subtitle) { Class = "wt-perf-subtitle" },
@@ -131,9 +152,15 @@ public sealed class HistoryPage : Component
             model.ToggleHistoryCompare,
             "small" + (ui.HistoryCompare ? " active" : string.Empty),
             tooltip: "在同一图表中叠加上一时段的趋势"));
-        actions.Children.Add(UiKit.IconButton(WtIcons.Refresh, () => _ = model.LoadHistoryAsync(), "刷新历史", tooltip: "刷新历史", size: 16));
+        actions.Children.Add(UiKit.Button(
+            imported ? "返回实时历史" : "追踪最新",
+            () => _ = (imported ? model.ReturnToLiveHistoryAsync() : model.TrackLatestHistoryAsync()),
+            "small" + (!imported && ui.HistoryReplayAtUnixMs is not null ? " active" : string.Empty),
+            tooltip: imported ? "关闭导入副本并返回本机实时历史" : "清除回放并刷新到最新历史",
+            icon: imported ? WtIcons.Restore : WtIcons.Refresh));
+        actions.Children.Add(UiKit.IconButton(WtIcons.Refresh, () => _ = model.LoadHistoryAsync(), "刷新历史", tooltip: "刷新当前历史数据源", size: 16));
         actions.Children.Add(UiKit.Button("导出 .wtrace", () => _ = ExportCurrentRangeAsync(model), "small", tooltip: "导出当前时段（默认脱敏命令行/路径/用户名）", icon: WtIcons.FileText));
-        actions.Children.Add(UiKit.Button("导入", () => _ = model.ImportHistoryAsync(), "small", tooltip: "导入 .wtrace 为只读副本", icon: WtIcons.Folder));
+        actions.Children.Add(UiKit.Button("导入", () => _ = model.ImportHistoryAsync(), "small", tooltip: "导入 .wtrace 为只读副本并切换查看", icon: WtIcons.Folder));
 
         var wrapper = new Div { Class = "wt-hist-header" };
         wrapper.Children.Add(head);
@@ -143,19 +170,8 @@ public sealed class HistoryPage : Component
 
     private static Task ExportCurrentRangeAsync(AppModel model)
     {
-        (long from, long to) = ResolveRange(model.Ui.Peek().HistoryRange);
+        (long from, long to) = model.GetHistoryRangeBounds(model.Ui.Peek().HistoryRange);
         return model.ExportHistoryAsync(from, to);
-    }
-
-    private static (long From, long To) ResolveRange(HistoryRangePreset preset)
-    {
-        long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        return preset switch
-        {
-            HistoryRangePreset.Hour1 => (now - 3_600_000L, now + 1000),
-            HistoryRangePreset.Day7 => (now - (7 * 86_400_000L), now + 1000),
-            _ => (now - 86_400_000L, now + 1000),
-        };
     }
 
     private static Node BuildKpiGrid(AppModel model, UiState ui, IReadOnlyList<HistoryFramePoint> frames)
@@ -284,7 +300,7 @@ public sealed class HistoryPage : Component
                     Charts.Area(values, compareSeries, max, color, compareSeries is null ? null : "#94a3b8", 720f, 190f),
                 ],
             };
-            (long from, long to) = ResolveRange(ui.HistoryRange);
+            (long from, long to) = model.GetHistoryRangeBounds(ui.HistoryRange);
             if (ui.HistoryReplayAtUnixMs is { } replayAt && replayAt >= from && replayAt <= to && to > from)
             {
                 double fraction = Math.Clamp((replayAt - from) / (double)(to - from), 0d, 1d);

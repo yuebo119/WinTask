@@ -264,6 +264,9 @@ public sealed class ShellPage : Component
         };
         app.Attributes["data-wt-dark"] = dark ? "true" : null;
         app.Attributes["data-wt-contrast"] = highContrast ? "high" : null;
+        app.Attributes["data-wt-accent"] = AccentName(settings.Appearance.Accent);
+        app.Attributes["data-wt-reduce-motion"] = settings.Appearance.ReduceMotion ? "true" : null;
+        app.Attributes["data-wt-classic-open"] = ui.ClassicMenu is not null ? "true" : null;
         if (settings.Appearance.ShowStatusBar)
         {
             app.Children.Add(BuildStatusBar(model, ui, snapshot));
