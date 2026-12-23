@@ -116,6 +116,7 @@ public enum ProcessFlags
     Frozen = 1 << 5,
     NewProcess = 1 << 6,
     Hung = 1 << 7,
+    Is32Bit = 1 << 8,
 }
 
 /// <summary>
@@ -214,6 +215,8 @@ public sealed record ProcessRow(
     public uint Pid => Key.Pid;
 
     public DateTimeOffset? StartTimeUtc => Key.CreationTimeUtc;
+
+    public bool Is32Bit => Flags.HasFlag(ProcessFlags.Is32Bit);
 
     public ProcessPriorityLevel Priority => PriorityClass switch
     {

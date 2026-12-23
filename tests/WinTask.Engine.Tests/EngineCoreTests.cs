@@ -25,7 +25,8 @@ public sealed class EngineCoreTests
         long writeOps = 0,
         long otherOps = 0,
         bool efficiency = false,
-        bool hung = false)
+        bool hung = false,
+        bool is32Bit = false)
     {
         return new RawProcessSample(
             new ProcessKey(pid, 10_000 + pid),
@@ -51,7 +52,8 @@ public sealed class EngineCoreTests
             efficiency,
             false,
             CycleTime: cycleTime,
-            IsHung: hung);
+            IsHung: hung,
+            Is32Bit: is32Bit);
     }
 
     [Test]
@@ -146,7 +148,7 @@ public sealed class EngineCoreTests
     {
         var tracker = new ProcessMetricsTracker();
         var firstBatch = new RawProcessBatch(
-            [Raw(10, "io.exe", read: 1_000, write: 2_000, other: 3_000, readOps: 10, writeOps: 20, otherOps: 30), Raw(11, "eff.exe", efficiency: true), Raw(12, "hung.exe", hung: true), Raw(13, "ppl.exe", isProtected: true)],
+            [Raw(10, "io.exe", read: 1_000, write: 2_000, other: 3_000, readOps: 10, writeOps: 20, otherOps: 30), Raw(11, "eff.exe", efficiency: true), Raw(12, "hung.exe", hung: true), Raw(13, "ppl.exe", isProtected: true, is32Bit: true)],
             CpuMetrics(logical: 4),
             MemorySystemMetrics.Unavailable,
             1,
@@ -162,7 +164,7 @@ public sealed class EngineCoreTests
                 Raw(10, "io.exe", read: 4_001_000, write: 2_002_000, other: 503_000, readOps: 30, writeOps: 60, otherOps: 90),
                 Raw(11, "eff.exe", efficiency: true),
                 Raw(12, "hung.exe", hung: true),
-                Raw(13, "ppl.exe", isProtected: true),
+                Raw(13, "ppl.exe", isProtected: true, is32Bit: true),
             ],
             CpuMetrics(logical: 4),
             MemorySystemMetrics.Unavailable,
@@ -183,6 +185,8 @@ public sealed class EngineCoreTests
         await Assert.That(second[2].Flags.HasFlag(ProcessFlags.Hung)).IsTrue();
         await Assert.That(second[3].IsProtected).IsTrue();
         await Assert.That(second[3].Flags.HasFlag(ProcessFlags.Protected)).IsTrue();
+        await Assert.That(second[3].Is32Bit).IsTrue();
+        await Assert.That(second[2].Is32Bit).IsFalse();
         await Assert.That(ProcessProtectionPolicy.IsHardProtected(second[3].Key, second[3].Name, second[3].IsProtected, 0)).IsTrue();
     }
 

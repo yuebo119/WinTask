@@ -643,9 +643,6 @@ internal sealed class ProcessTablePainter
         }
 
         ProcessTablePalette palette = ProcessTablePalette.Resolve(table.Dark, table.HighContrast, table.Accent);
-        ProcessTablePalette contentPalette = table.DataStale
-            ? palette with { Fg = palette.MutedFg, Fg2 = palette.MutedFg }
-            : palette;
         DrawingContext dc = ctx.DrawingContext;
         dc.FillRect(box, palette.CardBg);
         _paintedRows = 0;
@@ -727,7 +724,7 @@ internal sealed class ProcessTablePainter
                     {
                         if (columnWidth > 0)
                         {
-                            DrawNameCell(dc, engine, contentPalette, table, viewRow, (float)sectionX, y, (float)columnWidth, rowHeightF, isSelected, isHovered);
+                            DrawNameCell(dc, engine, palette, table, viewRow, (float)sectionX, y, (float)columnWidth, rowHeightF, isSelected, isHovered);
                         }
 
                         break;
@@ -756,11 +753,11 @@ internal sealed class ProcessTablePainter
                     float visualX = (float)contentX;
                     if (key == ProcessColumnKey.Name)
                     {
-                        DrawNameCell(dc, engine, contentPalette, table, viewRow, visualX, y, (float)columnWidth, rowHeightF, isSelected, isHovered);
+                        DrawNameCell(dc, engine, palette, table, viewRow, visualX, y, (float)columnWidth, rowHeightF, isSelected, isHovered);
                     }
                     else
                     {
-                        DrawDataCell(dc, engine, contentPalette, key, row, visualX, y, (float)columnWidth, rowHeightF, totalMemory, sortedKey, maxHeatValue, table);
+                        DrawDataCell(dc, engine, palette, key, row, visualX, y, (float)columnWidth, rowHeightF, totalMemory, sortedKey, maxHeatValue, table);
                     }
                 }
 
@@ -781,11 +778,11 @@ internal sealed class ProcessTablePainter
 
                     if (activeDrag == ProcessColumnKey.Name)
                     {
-                        DrawNameCell(dc, engine, contentPalette, table, viewRow, dragX, y, (float)dragWidth, rowHeightF, isSelected, isHovered);
+                        DrawNameCell(dc, engine, palette, table, viewRow, dragX, y, (float)dragWidth, rowHeightF, isSelected, isHovered);
                     }
                     else
                     {
-                        DrawDataCell(dc, engine, contentPalette, activeDrag, row, dragX, y, (float)dragWidth, rowHeightF, totalMemory, sortedKey, maxHeatValue, table);
+                        DrawDataCell(dc, engine, palette, activeDrag, row, dragX, y, (float)dragWidth, rowHeightF, totalMemory, sortedKey, maxHeatValue, table);
                     }
 
                     dc.FillRect(new Rect(dragX, y, 1f, rowHeightF), palette.Border);
@@ -884,10 +881,17 @@ internal sealed class ProcessTablePainter
         x += iconSize + 8f;
         float rightReserve = viewRow.IsGroup ? 8f : 34f;
         float available = Math.Max(8f, width - x - rightReserve);
+        bool show32Bit = row.Is32Bit;
+        float primaryAvailable = show32Bit ? Math.Max(8f, available - 46f) : available;
         Color nameColor = viewRow.IsGroup ? palette.Fg : palette.Fg2;
-        TextLayout nameLayout = Layout(engine, title, viewRow.IsGroup ? StyleGroupName : StyleBody, available);
+        TextLayout nameLayout = Layout(engine, title, viewRow.IsGroup ? StyleGroupName : StyleBody, primaryAvailable);
         dc.PaintLayout(nameLayout, new Point(cellX + x, centerY - nameLayout.Height * 0.5f), nameColor);
-        float cursorX = x + Math.Min(nameLayout.Width, available) + 5f;
+        float cursorX = x + Math.Min(nameLayout.Width, primaryAvailable) + 5f;
+        if (show32Bit)
+        {
+            cursorX = DrawBitnessBadge(dc, engine, palette, cellX, cursorX, centerY, width, rightReserve);
+        }
+
         string? exeHint = ProcessNameUi.ExeHint(row);
 
         if (viewRow.IsGroup)
@@ -927,6 +931,31 @@ internal sealed class ProcessTablePainter
                 DrawMoreButton(dc, palette, cellX, width, centerY);
             }
         }
+    }
+
+    private float DrawBitnessBadge(
+        DrawingContext dc,
+        TextEngine engine,
+        ProcessTablePalette palette,
+        float cellX,
+        float cursorX,
+        float centerY,
+        float width,
+        float rightReserve)
+    {
+        string text = Loc.T("32 位");
+        TextLayout textLayout = Layout(engine, text, StyleStatus, 48f);
+        float badgeWidth = Math.Min(textLayout.Width + 10f, 56f);
+        const float badgeHeight = 16f;
+        if (cursorX + badgeWidth > width - rightReserve)
+        {
+            return cursorX;
+        }
+
+        var rect = new Rect(cellX + cursorX, centerY - badgeHeight * 0.5f, badgeWidth, badgeHeight);
+        dc.FillRoundRect(new RoundRect(rect, 4f), palette.Muted);
+        dc.PaintLayout(textLayout, new Point(cellX + cursorX + 5f, centerY - textLayout.Height * 0.5f), palette.MutedFg);
+        return cursorX + badgeWidth + 5f;
     }
 
     private static void DrawMoreButton(DrawingContext dc, ProcessTablePalette palette, float cellX, float nameWidth, float centerY)

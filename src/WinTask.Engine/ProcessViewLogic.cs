@@ -461,6 +461,7 @@ public static class ProcessViewLogic
         double? network = null;
         double? gpu = null;
         ProcessPowerLevel? power = null;
+        bool all32Bit = members.Count > 0;
         for (int i = 0; i < members.Count; i++)
         {
             ProcessRowView m = members[i];
@@ -469,6 +470,7 @@ public static class ProcessViewLogic
             disk = AddNullable(disk, m.DiskBytesPerSecond);
             network = AddNullable(network, m.NetworkMbps);
             gpu = AddNullable(gpu, m.GpuPercent);
+            all32Bit &= m.Is32Bit;
             if (m.Power is { } level && (power is null || level > power.Value))
             {
                 power = level;
@@ -510,6 +512,7 @@ public static class ProcessViewLogic
             power,
             Path: path,
             GroupName: groupName,
+            Flags: all32Bit ? ProcessFlags.Is32Bit : ProcessFlags.None,
             DisplayName: displayName);
     }
 
@@ -921,6 +924,7 @@ public static class ProcessViewLogic
         double? network = null;
         double? gpu = null;
         ProcessPowerLevel? power = null;
+        bool all32Bit = members.Count > 0;
         for (int i = 0; i < members.Count; i++)
         {
             ProcessRowView m = members[i].Row;
@@ -929,6 +933,7 @@ public static class ProcessViewLogic
             disk = AddNullable(disk, m.DiskBytesPerSecond);
             network = AddNullable(network, m.NetworkMbps);
             gpu = AddNullable(gpu, m.GpuPercent);
+            all32Bit &= m.Is32Bit;
             if (m.Power is { } level && (power is null || level > power.Value))
             {
                 power = level;
@@ -971,6 +976,7 @@ public static class ProcessViewLogic
             power,
             Path: path,
             GroupName: groupName,
+            Flags: all32Bit ? ProcessFlags.Is32Bit : ProcessFlags.None,
             DisplayName: displayName);
     }
 

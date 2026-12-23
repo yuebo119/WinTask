@@ -349,6 +349,8 @@ public readonly struct ProcessRowView
 
     public bool IsElevated => _row is not null ? _row.IsElevated : Flags.HasFlag(ProcessFlags.Elevated);
 
+    public bool Is32Bit => _row is not null ? _row.Is32Bit : Flags.HasFlag(ProcessFlags.Is32Bit);
+
     public string? UserSid => _row is not null ? _row.UserSid : _columns!.UserSids[_index];
 
     public string? DisplayName => _row is not null ? _row.DisplayName : _columns!.DisplayNames[_index];

@@ -197,9 +197,6 @@ public sealed class ProcessTable : Component
 
     public TableSummary Summary { get; set; } = TableSummary.Empty;
 
-    /// <summary>Dims row text when the displayed snapshot is stale (kept visible for inspection).</summary>
-    public bool DataStale { get; set; }
-
     public HashSet<ProcessKey> Selected { get; set; } = [];
 
     public int RowHeight { get; set; } = 32;
@@ -618,15 +615,22 @@ public sealed class ProcessTable : Component
             string cpu = MetricFormatter.FormatPercent(row.CpuPercent);
             string memory = MetricFormatter.FormatProcessMemory(row.MemoryBytes);
             string title = ProcessNameUi.AccessibleName(row);
+            string bits = row.Is32Bit ? (Loc.IsEnglish ? ", 32-bit" : "，32 位") : string.Empty;
             return Loc.IsEnglish
-                ? string.Create(CultureInfo.InvariantCulture, $"{title} group, {viewRow.ChildCount} processes, CPU {cpu}, Memory {memory}")
-                : string.Create(CultureInfo.InvariantCulture, $"{title} 分组，{viewRow.ChildCount} 个进程，CPU {cpu}，内存 {memory}");
+                ? string.Create(CultureInfo.InvariantCulture, $"{title} group{bits}, {viewRow.ChildCount} processes, CPU {cpu}, Memory {memory}")
+                : string.Create(CultureInfo.InvariantCulture, $"{title} 分组{bits}，{viewRow.ChildCount} 个进程，CPU {cpu}，内存 {memory}");
         }
 
         bool english = Loc.IsEnglish;
         string separator = english ? ", " : "，";
         var builder = new StringBuilder(96);
-        builder.Append(ProcessNameUi.AccessibleName(row)).Append(separator).Append("PID ").Append(row.Pid.ToString(CultureInfo.InvariantCulture));
+        builder.Append(ProcessNameUi.AccessibleName(row));
+        if (row.Is32Bit)
+        {
+            builder.Append(separator).Append(Loc.T("32 位"));
+        }
+
+        builder.Append(separator).Append("PID ").Append(row.Pid.ToString(CultureInfo.InvariantCulture));
         for (int i = 0; i < Columns.Count; i++)
         {
             ProcessColumnKey key = Columns[i];
@@ -676,7 +680,6 @@ public sealed class ProcessTable : Component
             && Summary == table.Summary
             && RowHeight == table.RowHeight
             && IconRevision == table.IconRevision
-            && DataStale == table.DataStale
             && Dark == table.Dark
             && HighContrast == table.HighContrast
             && Accent == table.Accent
@@ -706,7 +709,6 @@ public sealed class ProcessTable : Component
         Selected = table.Selected;
         RowHeight = table.RowHeight;
         IconRevision = table.IconRevision;
-        DataStale = table.DataStale;
         Dark = table.Dark;
         HighContrast = table.HighContrast;
         Accent = table.Accent;

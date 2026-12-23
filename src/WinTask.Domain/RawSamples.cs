@@ -30,7 +30,8 @@ public readonly record struct RawProcessSample(
     string? UserName = null,
     string? UserSid = null,
     long CycleTime = 0,
-    bool IsHung = false);
+    bool IsHung = false,
+    bool Is32Bit = false);
 
 /// <summary>Result of one NT snapshot read: raw processes plus system CPU and memory counters.</summary>
 public sealed record RawProcessBatch(

@@ -29,7 +29,7 @@
    - `WindowsProcessMetadataResolver` 增加按路径缓存发布者/签名（上限 256，重复 exe 共享一次 `WinVerifyTrust`/版本查询），并不再为每个进程执行 `EnumWindows`（`HasVisibleWindow` 由 NT 快照提供，元数据字段保留 null 让快照值生效）。解析结果进入缓存后下一拍快照填充 Path/CommandLine/UserName/UserSid/Publisher/Signature，并让 `Grouping.NameFor`/`IsWindowsProcess` 使用真实路径。
 4. **过期（Stale）状态接入**
    - `UiState.DataStale` 由 `AppModel` 用 `MetricFormulas.IsStale(now, snapshot.TimestampUnixMs, sampler.IntervalMilliseconds)` 计算；`ShellPage` 200 ms 定时器调用 `TickFreshness`（采样停止发布时也能标记），暂停状态不显示过期；新快照到达后自动清除。
-   - 状态栏显示 `数据过期`（警示色）+ 保留 `最后更新`；进程页显示 `数据已过期 · 显示上次成功采样，等待采样恢复` 横幅；`ProcessTable.DataStale` 使文本切换为 muted 调色板（行置灰），仍可查看旧值；快照值不被修改。
+   - 状态栏显示 `数据过期`（警示色）+ 保留 `最后更新`，仍可查看旧值、快照值不被修改；2026-12-24 按用户要求移除进程页过期横幅与 `ProcessTable.DataStale` 行置灰，详见 ADR-0035。
 5. **每进程磁盘口径统一**
    - `ProcessMetricsTracker` 用 `OtherTransferCount` 与读/写/其他操作计数差值计算 `OtherBytesPerSecond`、`ReadOperationsPerSecond`、`WriteOperationsPerSecond`、`OtherOperationsPerSecond`；新增 `ProcessRow`/`ProcessColumns` 数组字段（可选尾部参数，历史/CLI/存储兼容）。
    - 默认“磁盘”列与热图/Power 估算保持 `读 + 写` 吞吐（Windows 任务管理器未公开该列精确公式，不宣称逐字节一致；与任务管理器常见读写吞吐对照口径一致）；详情 Sheet 与复制详情显示读/写/其他、总 I/O（读 + 写 + 其他）与三项 IOPS，`docs/wintask-metrics-spec.md` §3.1 同步更新。

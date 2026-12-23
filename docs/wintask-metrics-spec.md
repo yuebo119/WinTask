@@ -4,7 +4,7 @@
 
 | 项目 | 内容 |
 |---|---|
-| 文档版本 | v1.4（2026-12-23，数据可靠性加固 ADR-0033：GPU/PDH 就绪语义、真实进程状态标志、元数据预取、Stale 页面/状态栏/行置灰、其他 I/O/总 I/O/IOPS 口径） |
+| 文档版本 | v1.5（2026-12-24，ADR-0033/0035：GPU/PDH 就绪语义、真实进程状态标志、Stale 仅状态栏提示、32 位进程标识、元数据预取、其他 I/O/总 I/O/IOPS 口径） |
 | 产品 | WinTask（开发期统一名称；对外公开品牌待商业化前再评估） |
 | 适用范围 | 0.1.0 全部指标；0.2.0/0.3.0 新增指标在本文件追加章节 |
 | 关联文档 | `docs/wintask-architecture-design.md`、`docs/wintask-ui-ux-spec.md`、`docs/wintask-task-list.md`、`docs/wintask-test-performance-plan.md` |
@@ -19,7 +19,7 @@
 - 单调时钟（`QueryPerformanceCounter`/`QueryUnbiasedInterruptTime` 校验）；墙上时钟仅用于展示/历史索引。
 - 前台采样间隔 1 s（0.2.0 起可配 **0.5/1/2/5 s**，默认 1 s）；后台/最小化 5 s；暂停刷新时保留最后快照并标记 `Stale`。
 - 首个样本无前值：速率/百分比类显示 `—`（N/A），不显示 0。
-- 过期阈值：`now - sampleTimestamp > max(2 × interval, 2.5 s)` 标 `Stale`；UI 状态栏显示 `数据过期` 并保留最后更新时间，进程页显示“数据已过期 · 显示上次成功采样，等待采样恢复”横幅，进程表文本切换为 muted 调色板（行置灰）；暂停状态不计为 Stale；新快照到达自动清除；旧值只读展示、不伪造新值。
+- 过期阈值：`now - sampleTimestamp > max(2 × interval, 2.5 s)` 标 `Stale`；仅在底部状态栏显示警示色 `数据过期` 并保留最后更新时间，不显示进程页横幅、不改变旧值/行样式；暂停状态不计为 Stale；新快照到达自动清除；旧值只读展示、不伪造新值。
 - 图表窗口默认 60 s；横轴右端为当前；缺测留空，不插值。
 
 ### 0.2 指标状态
@@ -39,7 +39,7 @@
 - 百分比：1 位小数；内存/磁盘速率自适应单位；延迟 ms（1 位小数）；温度 °C（整数）。
 - 进程内存（0.2.0 起与 Windows 任务管理器一致）：始终以 **MB** 显示，1 位小数并按当前区域加千位分隔（如 `1,546.2 MB`）；系统内存 1 位小数 GB。
 - GPU/PDH 就绪语义（ADR-0033）：PDH `GPU Engine` 必须在至少两次 `PdhCollectQueryData` 后读到有效样本（`CStatus == 0` 且有限值）才置 `GpuBatch.IsReady=true`；预热期或计数器不可用返回 `IsReady=false` 与空进程样本，进程 GPU 利用率/引擎/显存显示 `—`（不写 0）；就绪后映射中缺失的进程才是合法 0。CLI `performance` 在两拍后最多等待 3 秒直到磁盘活动率与 GPU 利用率就绪，超时仍保留 N/A。
-- 进程状态标志（ADR-0033）：`状态` 列优先级 `已挂起 > 无响应 > 效率模式 > 正在运行`；`已挂起` 来自 NT 线程状态，`无响应` 来自 `IsHungAppWindow`（拥有可见顶层窗口的进程），`效率模式` 来自 `GetProcessInformation(ProcessPowerThrottling)`（Windows 10 回退 `NtQueryInformationProcess(ProcessPowerThrottlingState=77)`），`受保护` 来自 `GetProcessInformation(ProcessProtectionLevelInfo=7)`；后台有界缓存刷新，命令成功后乐观回读并在 TTL 后由系统状态校正；无权限/未知不伪造为真。
+- 进程状态标志（ADR-0033/0035）：`状态` 列优先级 `已挂起 > 无响应 > 效率模式 > 正在运行`；`已挂起` 来自 NT 线程状态，`无响应` 来自 `IsHungAppWindow`（拥有可见顶层窗口的进程），`效率模式` 来自 `GetProcessInformation(ProcessPowerThrottling)`（Windows 10 回退 `NtQueryInformationProcess(ProcessPowerThrottlingState=77)`），`受保护` 来自 `GetProcessInformation(ProcessProtectionLevelInfo=7)`，`32 位` 来自 `IsWow64Process2`（`processMachine` 为 `IMAGE_FILE_MACHINE_I386=0x014c` 或 `ARMNT=0x01c4`，句柄不可用/失败视为未知不标）；后台有界缓存刷新，命令成功后乐观回读并在 TTL 后由系统状态校正；无权限/未知不伪造为真。32 位标识在进程表名称列以紧凑 `32 位` 徽章显示、无障碍标签/详情同步；分组仅当全部成员为 32 位时标记。
 - 进程分组/分区（0.2.0 起，ADR-0032 更新）：
   - 默认“应用身份 + 进程树”：拥有可见窗口且非系统宿主的进程作为应用入口，按可执行文件组名合并；沿有效父子链（父创建时间不晚于子）遍历后代并归入（同一 exe → `SameExecutable`，其他 exe → `ChildProcess`）；系统宿主（`conhost`、`RuntimeBroker`、`svchost` 等名单）与拥有独立可见窗口且身份不同的子进程不并入，Explorer 仅作 shell 边界不吞并由其启动的其他应用/进程；前台组遍历完成后再补挂剩余同身份进程，结果不依赖快照行顺序；剩余非系统进程树（≥2 成员）形成后台组（根 `GroupRoot`），否则保留独立行。每个进程在任一模式下只出现一次。可选“按可执行文件名”保留旧口径。
   - 分区：默认“应用 / 后台进程 / Windows 进程”；可选统一列表只去掉分区标题，不合并系统宿主或互不相关的同名后台进程；Windows 分区按宿主名单与 System32/SysWOW64/WinSxS 路径判定，缺失路径元数据时仅名单命中归入。
@@ -378,3 +378,4 @@ score = 0.50 * C + 0.35 * G + 0.15 * D                 // 0–100
 | v1.2 | 2026-12-22 | 0.2.0 对齐：前台采样增加 0.5 s 选项；进程内存改为任务管理器一致的 MB 1 位小数/千位分隔；补充应用视图分区/折叠与内存求和口径、内存优先级 1–5 语义、高级操作指标说明 |
 | v1.3 | 2026-12-23 | 应用视图分组口径与分区策略（ADR-0032）：默认应用身份 + 进程树，按 exe 名可选；分区/统一列表；系统宿主与独立窗口子进程排除、Explorer 边界、归属原因、N/A 与电源最高档汇总口径 |
 | v1.4 | 2026-12-23 | 数据可靠性加固（ADR-0033）：GPU/PDH 两拍就绪语义与无数据不写 0；真实效率模式/受保护/无响应标志；Stale 状态栏/页面横幅/行置灰；每进程其他 I/O、总 I/O 与读/写/其他 IOPS；默认磁盘列读+写口径与任务管理器对照说明 |
+| v1.5 | 2026-12-24 | ADR-0035：Stale 收敛为仅状态栏 `数据过期`（移除页面横幅与行置灰）；新增 32 位 WOW64 进程标志（`IsWow64Process2`）与进程表/详情徽章口径 |

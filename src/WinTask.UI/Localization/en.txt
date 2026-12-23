@@ -2132,7 +2132,6 @@ C# 15 / .NET 11 NativeAOT 单文件 · 无服务 · 无驱动 · 零遥测 · �
 统一列表（不分区） || Unified list (no sections)
 归属规则：有可见窗口的进程作为应用入口；同一应用身份且位于其进程树内的进程按“同一可执行文件”或“子进程树”归入，并在展开行的名称后显示归属原因。拥有独立可见窗口的其他应用、系统宿主（如 conhost、RuntimeBroker、svchost）与 Explorer 启动边界不会被合并。 || Attribution rules: processes with a visible window anchor an app; processes with the same app identity inside its process tree join as "same executable" or "child process tree", and the reason is shown after the name on expanded rows. Other apps owning independent visible windows, system hosts (such as conhost, RuntimeBroker and svchost) and the Explorer launch boundary are never merged.
 统一列表只去掉“应用 / 后台进程 / Windows 进程”分区标题，不会强行合并不相关进程；系统宿主与独立后台进程仍保留独立行。每个进程在任一模式下只出现一次；组汇总仅累加有效数值，缺失值不按 0 计，电源使用情况取组内最高档。 || The unified list only removes the Apps / Background / Windows section headers and never forces unrelated processes together; system hosts and independent background processes keep their own rows. Every process appears exactly once in either mode; group aggregates add only valid values, missing values are not counted as 0, and power usage takes the highest level in the group.
-数据已过期 · 显示上次成功采样，等待采样恢复 || Data stale · showing the last successful sample; waiting for sampling to recover
 磁盘（读 + 写） || Disk (read + write)
 其他 I/O || Other I/O
 总 I/O（读 + 写 + 其他） || Total I/O (read + write + other)
@@ -2143,3 +2142,4 @@ C# 15 / .NET 11 NativeAOT 单文件 · 无服务 · 无驱动 · 零遥测 · �
 读 {0} · 写 {1} · 其他 {2} · 总计 {3} || Read {0} · Write {1} · Other {2} · Total {3}
 可执行文件: {0} || Executable: {0}
 进程角色 || Process role
+32 位 || 32-bit

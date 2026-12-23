@@ -16,7 +16,7 @@ internal struct ProcessPowerThrottlingState
     public uint StateMask;
 }
 
-internal readonly record struct ProcessFlagState(bool IsProtected, bool IsEfficiencyMode);
+internal readonly record struct ProcessFlagState(bool IsProtected, bool IsEfficiencyMode, bool Is32Bit = false);
 
 /// <summary>
 /// Reads real per-process protection and efficiency-mode flags off the sampling hot path.
@@ -213,7 +213,14 @@ internal static unsafe class ProcessFlagProbe
             }
 
             isEfficiencyMode = (throttling.StateMask & 1u) != 0;
-            state = new ProcessFlagState(isProtected, isEfficiencyMode);
+            bool is32Bit = false;
+            if (NativeMethods.IsWow64Process2(handle, out ushort processMachine, out _) != 0)
+            {
+                // IMAGE_FILE_MACHINE_I386 (0x014c) / ARMNT (0x01c4): 32-bit WOW64 guest process.
+                is32Bit = processMachine is 0x014c or 0x01c4;
+            }
+
+            state = new ProcessFlagState(isProtected, isEfficiencyMode, is32Bit);
             return true;
         }
         finally
