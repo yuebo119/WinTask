@@ -340,4 +340,69 @@ public sealed class StorageTests : IDisposable
         await Assert.That(header[0]).IsEqualTo((byte)'M');
         await Assert.That(header[1]).IsEqualTo((byte)'Z');
     }
+
+    [Test]
+    public async Task Startup_cleanup_removes_stale_temp_files_and_obsolete_native_versions()
+    {
+        string root = Path.Combine(_directory, "WinTask-root");
+        string nativeRoot = Path.Combine(root, "native");
+        string currentHash = SqliteNativeLoader.GetEmbeddedHashHex();
+        string obsoleteHash = new('a', 64);
+        string obsoleteDirectory = Path.Combine(nativeRoot, obsoleteHash);
+        string currentDirectory = Path.Combine(nativeRoot, currentHash);
+        Directory.CreateDirectory(obsoleteDirectory);
+        Directory.CreateDirectory(currentDirectory);
+
+        string obsoleteNativeDll = Path.Combine(obsoleteDirectory, "e_sqlite3.dll");
+        string currentNativeDll = Path.Combine(currentDirectory, "e_sqlite3.dll");
+        string staleNativeTemp = Path.Combine(currentDirectory, "e_sqlite3.dll.0123456789abcdef0123456789abcdef.tmp");
+        string recentNativeTemp = Path.Combine(currentDirectory, "e_sqlite3.dll.abcdef0123456789abcdef0123456789.tmp");
+        File.WriteAllText(obsoleteNativeDll, "old");
+        File.WriteAllText(currentNativeDll, "current");
+        File.WriteAllText(staleNativeTemp, "tmp");
+        File.WriteAllText(recentNativeTemp, "tmp");
+
+        string staleSettingsTemp = Path.Combine(root, "settings.json.tmp-" + new string('1', 32));
+        string staleRulesTemp = Path.Combine(root, "rules.json.tmp-" + new string('2', 32));
+        string recentSettingsTemp = Path.Combine(root, "settings.json.tmp-" + new string('3', 32));
+        string settingsFile = Path.Combine(root, "settings.json");
+        File.WriteAllText(staleSettingsTemp, "tmp");
+        File.WriteAllText(staleRulesTemp, "tmp");
+        File.WriteAllText(recentSettingsTemp, "tmp");
+        File.WriteAllText(settingsFile, "settings");
+
+        string unrelatedDirectory = Path.Combine(nativeRoot, "keep-me");
+        Directory.CreateDirectory(unrelatedDirectory);
+        string unrelatedFile = Path.Combine(unrelatedDirectory, "note.txt");
+        File.WriteAllText(unrelatedFile, "keep");
+
+        DateTime utcNow = new(2026, 12, 23, 12, 0, 0, DateTimeKind.Utc);
+        DateTime staleTime = utcNow - TimeSpan.FromHours(25);
+        DateTime recentTime = utcNow - TimeSpan.FromMinutes(30);
+        File.SetLastWriteTimeUtc(obsoleteNativeDll, staleTime);
+        File.SetLastWriteTimeUtc(staleNativeTemp, staleTime);
+        File.SetLastWriteTimeUtc(staleSettingsTemp, staleTime);
+        File.SetLastWriteTimeUtc(staleRulesTemp, staleTime);
+        File.SetLastWriteTimeUtc(settingsFile, staleTime);
+        File.SetLastWriteTimeUtc(currentNativeDll, recentTime);
+        File.SetLastWriteTimeUtc(recentNativeTemp, recentTime);
+        File.SetLastWriteTimeUtc(recentSettingsTemp, recentTime);
+
+        (int tempFilesRemoved, int nativeVersionsRemoved) = LocalDataCleanup.RunOnStartup(root, utcNow);
+
+        await Assert.That(tempFilesRemoved).IsEqualTo(3);
+        await Assert.That(nativeVersionsRemoved).IsEqualTo(1);
+        await Assert.That(Directory.Exists(obsoleteDirectory)).IsFalse();
+        await Assert.That(File.Exists(obsoleteNativeDll)).IsFalse();
+        await Assert.That(Directory.Exists(currentDirectory)).IsTrue();
+        await Assert.That(File.Exists(currentNativeDll)).IsTrue();
+        await Assert.That(File.Exists(staleNativeTemp)).IsFalse();
+        await Assert.That(File.Exists(recentNativeTemp)).IsTrue();
+        await Assert.That(File.Exists(staleSettingsTemp)).IsFalse();
+        await Assert.That(File.Exists(staleRulesTemp)).IsFalse();
+        await Assert.That(File.Exists(recentSettingsTemp)).IsTrue();
+        await Assert.That(File.Exists(settingsFile)).IsTrue();
+        await Assert.That(Directory.Exists(unrelatedDirectory)).IsTrue();
+        await Assert.That(File.Exists(unrelatedFile)).IsTrue();
+    }
 }

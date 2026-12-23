@@ -19,7 +19,29 @@ internal static class SqliteNativeLoader
     private static nint s_libraryHandle;
     private static bool s_loaded;
 
+    private static byte[]? s_embeddedHash;
+
     internal static nint LibraryHandle => Volatile.Read(ref s_libraryHandle);
+
+    internal static string GetEmbeddedHashHex() => Convert.ToHexStringLower(GetEmbeddedHash());
+
+    private static byte[] GetEmbeddedHash()
+    {
+        byte[]? cached = Volatile.Read(ref s_embeddedHash);
+        if (cached is not null)
+        {
+            return cached;
+        }
+
+        using Stream? resource = typeof(SqliteNativeLoader).Assembly.GetManifestResourceStream(ResourceName);
+        if (resource is null)
+        {
+            throw new InvalidOperationException("未找到内嵌的 SQLite 原生库");
+        }
+
+        byte[] hash = SHA256.HashData(resource);
+        return Interlocked.CompareExchange(ref s_embeddedHash, hash, null) ?? hash;
+    }
 
     public static void EnsureLoaded()
     {
@@ -59,17 +81,7 @@ internal static class SqliteNativeLoader
     private static string ExtractEmbedded()
     {
         Assembly assembly = typeof(SqliteNativeLoader).Assembly;
-        byte[] expectedHash;
-        using (Stream? resource = assembly.GetManifestResourceStream(ResourceName))
-        {
-            if (resource is null)
-            {
-                throw new InvalidOperationException("未找到内嵌的 SQLite 原生库");
-            }
-
-            expectedHash = SHA256.HashData(resource);
-        }
-
+        byte[] expectedHash = GetEmbeddedHash();
         string directory = Path.Combine(StoragePaths.RootDirectory, "native", Convert.ToHexStringLower(expectedHash));
         string target = Path.Combine(directory, NativeFileName);
         if (HashMatches(target, expectedHash))
