@@ -790,11 +790,6 @@ internal sealed class ProcessTablePainter
                 dc.FillRect(new Rect(0, y, viewportWidthF, rowHeightF), rowBg);
             }
 
-            if (viewRow.IsSection)
-            {
-                dc.FillRect(new Rect(10f, y, Math.Max(0f, viewportWidthF - 20f), 1f), palette.BorderSubtle);
-            }
-
             // Non-name columns scroll horizontally and are clipped at the frozen name column.
             // Section headers only carry a label, matching Task Manager's Apps / Background / Windows headings.
             if (columns.Count > 0 && !viewRow.IsSection)

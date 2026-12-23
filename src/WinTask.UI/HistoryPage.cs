@@ -30,6 +30,7 @@ public sealed class HistoryPage : Component
     private int _activeWarnTip = -1;
     private double _warnTipRowTop;
     private double _warnTipRowBottom;
+    private Rect _warnTipRowScreenRect;
 
     public AppModel? Model { get; set; }
 
@@ -57,7 +58,19 @@ public sealed class HistoryPage : Component
         string? error = model.HistoryError.Value;
         bool imported = model.HistorySourceState.Value.IsImported;
 
-        var page = new Div { Class = "wt-page wt-page-history", AriaLabel = "历史" };
+        var page = new Div
+        {
+            Class = "wt-page wt-page-history",
+            AriaLabel = "历史",
+            OnPointerMove = e =>
+            {
+                if (_activeWarnTip >= 0 && !ContainsWarningRow(e.Position))
+                {
+                    HideWarningTip();
+                }
+            },
+            OnPointerLeave = _ => HideWarningTip(),
+        };
         page.Children.Add(BuildHeader(model, ui, status, loading));
 
         if (!imported && model.Runtime.History is null)
@@ -627,6 +640,7 @@ public sealed class HistoryPage : Component
         Rect rowRect = e.CurrentTarget?.GetBoundingClientRect() ?? default;
         _warnTipRowTop = rowRect.Height > 0 ? rowRect.Top - cardRect.Top : 8;
         _warnTipRowBottom = rowRect.Height > 0 ? rowRect.Bottom - cardRect.Top : 48;
+        _warnTipRowScreenRect = rowRect;
         _activeWarnTip = index;
         tip.SetStyleOverride("top", Math.Max(8, _warnTipRowTop).ToString("0.#", CultureInfo.InvariantCulture) + "px");
         tip.SetStyleOverride("display", "block");
@@ -641,6 +655,20 @@ public sealed class HistoryPage : Component
         }
     }
 
+    private bool ContainsWarningRow(Point point)
+    {
+        if (_warnTipRowScreenRect.Width <= 0 || _warnTipRowScreenRect.Height <= 0)
+        {
+            return false;
+        }
+
+        const double pad = 6d;
+        return point.X >= _warnTipRowScreenRect.Left - pad
+            && point.X <= _warnTipRowScreenRect.Right + pad
+            && point.Y >= _warnTipRowScreenRect.Top - pad
+            && point.Y <= _warnTipRowScreenRect.Bottom + pad;
+    }
+
     private void HideWarningTip()
     {
         if (_activeWarnTip >= 0 && _activeWarnTip < _warnTipRefs.Count)
@@ -649,6 +677,7 @@ public sealed class HistoryPage : Component
         }
 
         _activeWarnTip = -1;
+        _warnTipRowScreenRect = default;
     }
 
     private void AdjustWarningTipPosition()

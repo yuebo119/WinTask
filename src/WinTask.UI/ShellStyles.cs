@@ -391,7 +391,7 @@ public static class ShellStyles
         .wt-sel-hint { font-size: 12px; color: var(--wt-muted-fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
         .wt-pt { flex: 1; height: 100%; min-height: 0; min-width: 0; display: flex; flex-direction: column; font-size: 13px; }
-        .wt-pt-head-clip { position: relative; z-index: 5; flex: none; height: 43px; overflow: visible; display: flex; background: var(--wt-table-head); border-bottom: 1px solid var(--wt-border); }
+        .wt-pt-head-clip { position: relative; z-index: 5; flex: none; height: 55px; overflow: visible; display: flex; background: var(--wt-table-head); border-bottom: 1px solid var(--wt-border-subtle); }
         .wt-pt-body { position: relative; flex: 1; min-height: 0; min-width: 0; overflow: hidden; }
         .wt-pt-surface { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; }
         .wt-pt-scroll { position: absolute; left: 0; top: 0; right: 0; bottom: 0; overflow-x: hidden; overflow-y: auto; background: transparent; }
@@ -403,14 +403,18 @@ public static class ShellStyles
             background: transparent;
         }
         .wt-pt-head {
-            flex: 1; min-width: 0; height: 42px;
+            flex: 1; min-width: 0; height: 54px;
             background: var(--wt-table-head); color: var(--wt-fg2);
             font-size: 13px; font-weight: 600;
             transform: translateX(calc(-1 * var(--wt-pt-scrollx, 0px)));
         }
         .wt-pt-head-cell {
-            position: relative; display: flex; align-items: center; height: 42px;
-            padding: 0 8px; overflow: hidden; white-space: nowrap; cursor: pointer; user-select: none;
+            position: relative; display: flex; align-items: center; height: 54px;
+            padding: 0 10px; overflow: hidden; white-space: nowrap; cursor: pointer; user-select: none;
+        }
+        .wt-pt-head-cell:not(.name)::before {
+            content: ""; position: absolute; left: 0; top: 13px; bottom: 13px; width: 1px;
+            background: var(--wt-border-subtle); pointer-events: none;
         }
         .wt-pt-head-cell:not(.name) {
             transition: transform var(--wt-motion-layout) var(--wt-ease-out), background-color var(--wt-motion-fast) var(--wt-ease-standard), box-shadow var(--wt-motion-base) var(--wt-ease-standard);
@@ -425,11 +429,19 @@ public static class ShellStyles
         .wt-pt-head-cell.power-col .wt-head-title { font-size: 12px; }
         .wt-pt-head-cell.name { position: relative; z-index: 3; background: var(--wt-table-head); padding-left: 12px; transform: translateX(var(--wt-pt-scrollx, 0px)); }
         .wt-pt-head-cell.name:hover { background: var(--wt-table-head-hover); }
-        .wt-head-content { display: flex; align-items: center; gap: 5px; width: 100%; overflow: hidden; text-overflow: ellipsis; }
+        .wt-head-content { display: flex; align-items: center; gap: 5px; width: 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
         .wt-pt-head-cell.num .wt-head-content { justify-content: flex-end; }
-        .wt-head-title { overflow: hidden; text-overflow: ellipsis; font-weight: 550; }
-        .wt-head-summary { color: var(--wt-fg); font-weight: 650; font-variant-numeric: tabular-nums; letter-spacing: 0; }
-        .wt-sort-arrow { color: var(--wt-primary); }
+        .wt-head-content.has-summary {
+            display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto auto;
+            align-items: center; justify-items: end; align-content: center;
+            row-gap: 1px; column-gap: 4px; width: 100%; height: 100%;
+        }
+        .wt-head-content.has-summary .wt-head-summary { grid-column: 1 / span 2; grid-row: 1; justify-self: end; }
+        .wt-head-content.has-summary .wt-head-title { grid-column: 1; grid-row: 2; justify-self: end; }
+        .wt-head-content.has-summary .wt-sort-arrow { grid-column: 2; grid-row: 2; }
+        .wt-head-title { overflow: hidden; text-overflow: ellipsis; font-size: 13px; font-weight: 550; line-height: 1.2; }
+        .wt-head-summary { color: var(--wt-fg); font-size: 16px; font-weight: 650; line-height: 1.1; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; white-space: nowrap; }
+        .wt-sort-arrow { color: var(--wt-primary); flex: none; }
         .wt-col-resizer {
             position: absolute; top: 0; right: -4px; width: 9px; height: 100%;
             cursor: col-resize; z-index: 4; background: transparent;
@@ -919,7 +931,7 @@ public static class ShellStyles
             background: var(--wt-primary); color: #ffffff; font-size: 12px; font-weight: 600;
             box-shadow: 0 6px 18px rgba(0, 0, 0, 0.2); white-space: nowrap;
         }
-        .wt-col-insert { position: absolute; top: 0; width: 2px; height: 42px; background: var(--wt-primary); z-index: 60; pointer-events: none; }
+        .wt-col-insert { position: absolute; top: 0; width: 2px; height: 54px; background: var(--wt-primary); z-index: 60; pointer-events: none; }
         .wt-window-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 0; }
         .wt-window-row:last-child { padding-bottom: 10px; }
         .wt-window-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--wt-fg2); }
@@ -1134,9 +1146,9 @@ public static class ShellStyles
         .wt-card.wt-hist-replay-card { flex: none; min-height: auto; display: flex; flex-direction: column; gap: 7px; padding: 12px 14px; border-left: 3px solid var(--wt-primary); }
         .wt-hist-warn-list { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 5px; }
         .wt-hist-warn-list .wt-warn-history-summary { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-        .wt-warn-history-tip { position: absolute; z-index: 40; right: calc(100% + 10px); left: auto; width: 296px; max-width: 62vw; display: none; flex-direction: column; gap: 2px; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--wt-border-subtle); background: var(--wt-elevated); color: var(--wt-card-fg); box-shadow: var(--wt-shadow-tip); pointer-events: none; box-sizing: border-box; }
-        .wt-warn-history-tip-title { font-size: 12px; font-weight: 600; line-height: 1.4; white-space: normal; overflow-wrap: anywhere; }
-        .wt-warn-history-tip-summary { font-size: 11px; color: var(--wt-fg2); line-height: 1.5; white-space: normal; overflow-wrap: anywhere; }
+        .wt-warn-history-tip { position: absolute; z-index: 40; right: calc(100% + 10px); left: auto; width: 320px; max-width: 60vw; display: none; flex-direction: column; gap: 3px; padding: 9px 11px; border-radius: 8px; border: 1px solid var(--wt-border-subtle); background: var(--wt-elevated); color: var(--wt-card-fg); box-shadow: var(--wt-shadow-tip); pointer-events: none; box-sizing: border-box; }
+        .wt-app .wt-warn-history-tip .wt-warn-history-tip-title { display: block; width: 100%; font-size: 12px; font-weight: 650; line-height: 1.4; white-space: normal; overflow-wrap: anywhere; word-break: break-word; }
+        .wt-app .wt-warn-history-tip .wt-warn-history-tip-summary { display: block; width: 100%; font-size: 11.5px; color: var(--wt-fg2); line-height: 1.55; white-space: normal; overflow-wrap: anywhere; word-break: break-word; }
         .wt-warn-history-tip-arrow { position: absolute; right: -6px; top: 14px; width: 0; height: 0; border-top: 5px solid transparent; border-bottom: 5px solid transparent; border-left: 6px solid var(--wt-elevated); }
         .wt-hist-replay-metrics { font-size: 12px; color: var(--wt-fg2); font-variant-numeric: tabular-nums; white-space: normal; }
         .wt-hist-replay-list { display: flex; flex-wrap: wrap; gap: 6px; }

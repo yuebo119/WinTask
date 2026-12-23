@@ -1465,9 +1465,9 @@ public sealed class ProcessTableHeadlessTests
 
         Element pidHeader = host.FindAll(e => HasClass(e, "wt-pt-head-cell")).First(e => e.TextContent.Contains("PID", StringComparison.Ordinal));
         Rect headerRect = pidHeader.GetBoundingClientRect();
-        await Assert.That((double)headerRect.Height).IsGreaterThanOrEqualTo(42d).Because("process header is raised for clearer titles");
+        await Assert.That((double)headerRect.Height).IsGreaterThanOrEqualTo(54d).Because("process header matches Task Manager two-line column headers");
         Element headClip = await Assert.That(host.FindAll(e => HasClass(e, "wt-pt-head-clip"))).HasSingleItem();
-        await Assert.That((double)headClip.GetBoundingClientRect().Height).IsGreaterThanOrEqualTo(42d);
+        await Assert.That((double)headClip.GetBoundingClientRect().Height).IsGreaterThanOrEqualTo(54d);
         byte[] before = RenderFrame(host);
         SendPointer(host, RawPointerEventType.Move, headerRect.Left + 10, headerRect.Top + headerRect.Height / 2, PointerButtons.None, PointerButtons.None);
         host.RunFrames(4);
@@ -3361,7 +3361,7 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(ShellStyles.Css).Contains("data-wt-reduce-motion=\"true\"").WithComparison(StringComparison.Ordinal);
         await Assert.That(ShellStyles.Css).Contains(".wt-classic-menu { position: absolute; top: 30px; left: 8px; width: 240px; max-height: calc(100vh - 48px); }").WithComparison(StringComparison.Ordinal);
         await Assert.That(ShellStyles.Css).Contains(".wt-settings-nav { width: 170px; flex: none; padding: 10px 8px; display: flex; flex-direction: column; gap: 2px; border-right: 1px solid var(--wt-line); background: var(--wt-card); overflow: auto; }").WithComparison(StringComparison.Ordinal);
-        await Assert.That(ShellStyles.Css).Contains(".wt-pt-head-clip { position: relative; z-index: 5; flex: none; height: 43px; overflow: visible; display: flex; background: var(--wt-table-head); border-bottom: 1px solid var(--wt-border); }").WithComparison(StringComparison.Ordinal);
+        await Assert.That(ShellStyles.Css).Contains(".wt-pt-head-clip { position: relative; z-index: 5; flex: none; height: 55px; overflow: visible; display: flex; background: var(--wt-table-head); border-bottom: 1px solid var(--wt-border-subtle); }").WithComparison(StringComparison.Ordinal);
         await Assert.That(ShellStyles.Css).Contains(".wt-app[data-wt-reduce-motion=\"true\"] {").WithComparison(StringComparison.Ordinal);
         await Assert.That(ShellStyles.Css).Contains("--wt-motion-layout: 0ms;").WithComparison(StringComparison.Ordinal);
     }
@@ -3449,6 +3449,10 @@ public sealed class ProcessTableHeadlessTests
         Rect tipRect = visibleTip.GetBoundingClientRect();
         Rect warningRect = warningCard.GetBoundingClientRect();
         await Assert.That(tipRect.Right).IsLessThanOrEqualTo(warningRect.Left).Because("warning bubble floats to the left of the warning list instead of covering rows");
+        await Assert.That(ShellStyles.Css).Contains(".wt-app .wt-warn-history-tip .wt-warn-history-tip-summary { display: block; width: 100%; font-size: 11.5px; color: var(--wt-fg2); line-height: 1.55; white-space: normal; overflow-wrap: anywhere; word-break: break-word; }").WithComparison(StringComparison.Ordinal);
+        SendPointer(host, RawPointerEventType.Move, warningRect.Left - 120, warningRect.Top + 10, PointerButtons.None, PointerButtons.None);
+        host.RunFrames(6);
+        await Assert.That(tips.Where(e => e.GetStyleOverride("display") == "block").Count).IsEqualTo(0).Because("moving the pointer away hides the hover bubble");
     }
 
     [Test]
