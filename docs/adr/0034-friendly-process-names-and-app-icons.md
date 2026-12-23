@@ -1,6 +1,6 @@
 # ADR-0034：进程友好名称、浏览器子进程角色与连接页应用图标
 
-- 状态：已接受
+- 状态：已接受（同 stem 资源描述与分组标题聚合规则由 ADR-0036 修订）
 - 日期：2026-12-24
 - 关联：`src/WinTask.Domain/DisplayNames.cs`、`src/WinTask.Domain/RawSamples.cs`、`src/WinTask.Domain/ProcessModels.cs`、`src/WinTask.Domain/ManagementModels.cs`、`src/WinTask.Windows/WindowsProcessMetadataResolver.cs`、`src/WinTask.Windows/ServicePidNameIndex.cs`、`src/WinTask.Engine/ProcessMetricsTracker.cs`、`src/WinTask.Engine/ProcessViewLogic.cs`、`src/WinTask.Engine/ManagementViewLogic.cs`、`src/WinTask.UI/ProcessNameUi.cs`、`src/WinTask.UI/ProcessTablePainter.cs`、`src/WinTask.UI/ProcessTable.cs`、`src/WinTask.UI/ProcessPage.cs`、`src/WinTask.UI/ConnectionsPage.cs`、`src/WinTask.UI/ProcessIconCache.cs`、`src/WinTask.UI/AppModel.Management.cs`
 

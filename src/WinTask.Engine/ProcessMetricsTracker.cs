@@ -50,6 +50,7 @@ public sealed class ProcessMetricsTracker
         string?[] signatures = columns.Signatures;
         string?[] userSids = columns.UserSids;
         string?[] displayNames = columns.DisplayNames;
+        string?[] applicationNames = columns.ApplicationNames;
         double?[] cpuPercents = columns.CpuPercents;
         double?[] memoryBytes = columns.MemoryBytes;
         double?[] diskBytesPerSecond = columns.DiskBytesPerSecond;
@@ -210,6 +211,7 @@ public sealed class ProcessMetricsTracker
             signatures[i] = meta?.Signature;
             userSids[i] = meta?.UserSid ?? raw.UserSid;
             displayNames[i] = meta?.DisplayName;
+            applicationNames[i] = meta?.ApplicationName;
             cpuPercents[i] = cpuPercent;
             memoryBytes[i] = raw.PrivateWorkingSetBytes;
             diskBytesPerSecond[i] = diskBytes;

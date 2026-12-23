@@ -86,10 +86,8 @@ public static class ProcessFriendlyName
         }
 
         string trimmed = value.Trim();
-        string stem = StripExe(processName);
         if (trimmed.Length == 0
             || trimmed.Equals(processName, StringComparison.OrdinalIgnoreCase)
-            || trimmed.Equals(stem, StringComparison.OrdinalIgnoreCase)
             || trimmed.Equals("Application", StringComparison.OrdinalIgnoreCase))
         {
             return null;
@@ -101,9 +99,6 @@ public static class ProcessFriendlyName
     private static bool IsGenericProductName(string productName) =>
         productName.Contains("Operating System", StringComparison.OrdinalIgnoreCase)
         || productName.Equals("Microsoft Windows", StringComparison.OrdinalIgnoreCase);
-
-    private static string StripExe(string name) =>
-        name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? name[..^4] : name;
 
     private static bool TryResolveBrowserChildRole(string processName, string commandLine, bool chinese, out string? role)
     {

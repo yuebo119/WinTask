@@ -18,6 +18,21 @@ public sealed class DisplayNameTests
     }
 
     [Test]
+    public async Task File_description_matching_executable_stem_keeps_main_application_name()
+    {
+        // ZCode.exe and magpie.exe ship a FileDescription equal to their executable stem (case-insensitive);
+        // dropping it made the main process fall back to an arbitrary child role in group headers.
+        await Assert.That(ProcessFriendlyName.Resolve("ZCode.exe", "ZCode", "ZCode", @"C:\Apps\ZCode.exe", chinese: true))
+            .IsEqualTo("ZCode");
+        await Assert.That(ProcessFriendlyName.Resolve("magpie.exe", "magpie", "magpie", @"C:\Apps\magpie.exe", chinese: true))
+            .IsEqualTo("magpie");
+        await Assert.That(ProcessFriendlyName.Resolve("ZCode.exe", "ZCode", "ZCode", @"C:\Apps\ZCode.exe --type=renderer --renderer-client-id=1", chinese: true))
+            .IsEqualTo("页面渲染器");
+        await Assert.That(ProcessFriendlyName.Resolve("magpie-bun.exe", "Bun", "Bun", "magpie-bun.exe run --preload app.js", chinese: true))
+            .IsEqualTo("Bun");
+    }
+
+    [Test]
     public async Task Service_host_uses_hosted_service_display_name()
     {
         await Assert.That(ProcessFriendlyName.Resolve("svchost.exe", "Windows 服务主进程", null, null, "Diagnostic Policy Service", 1, chinese: true))

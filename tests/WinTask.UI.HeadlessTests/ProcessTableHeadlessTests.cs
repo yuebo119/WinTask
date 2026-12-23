@@ -2227,6 +2227,38 @@ public sealed class ProcessTableHeadlessTests
         model.CloseConnectionDetail();
     }
 
+    [Test]
+    public async Task Group_headers_use_main_program_name_instead_of_child_descriptions()
+    {
+        AppRuntime runtime = CreateRuntime(snapshotSource: new TreeProcessSource(), metadataResolver: new MainProgramMetadataResolver());
+        await runtime.Sampler.SampleOnceAsync();
+        for (int i = 0; i < 150 && runtime.Metadata.Count < 3; i++)
+        {
+            await Task.Delay(15);
+        }
+
+        await runtime.Sampler.SampleOnceAsync();
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames(20);
+        AppModel model = page.Model!;
+
+        ProcessViewRow[] rows = model.BuildViewRows();
+        ProcessViewRow zcode = rows.First(r => r.IsGroup && r.GroupKey == "ZCode");
+        await Assert.That(zcode.Row.DisplayName).IsEqualTo("ZCode");
+        await Assert.That(zcode.Row.Path).IsEqualTo(@"C:\Apps\ZCode.exe");
+        ProcessViewRow magpie = rows.First(r => r.IsGroup && r.GroupKey == "magpie");
+        await Assert.That(magpie.Row.DisplayName).IsEqualTo("magpie");
+        await Assert.That(magpie.Row.Path).IsEqualTo(@"C:\Apps\magpie.exe");
+        await Assert.That(rows.First(r => r.IsProcess && r.Row.Pid == 201).Row.DisplayName).IsEqualTo("Bun");
+
+        List<Element> items = host.FindAll(e => e.GetAttribute("part") == "item");
+        string labels = string.Join('\n', items.Select(e => e.GetAttribute("aria-label") ?? string.Empty));
+        await Assert.That(labels).Contains("ZCode (ZCode.exe) 分组").WithComparison(StringComparison.Ordinal);
+        await Assert.That(labels).Contains("magpie (magpie.exe) 分组").WithComparison(StringComparison.Ordinal);
+    }
+
     private sealed class StubIconSource : IProcessIconSource
     {
         private readonly bool _returnNull;
@@ -2365,6 +2397,26 @@ public sealed class ProcessTableHeadlessTests
                 201 => new ProcessMetadata(key, @"C:\Edge\msedge.exe", "msedge.exe --type=gpu-process --field-trial-handle=1", "User", "S-1-5-21-1", "Microsoft", "有效", false, null, "Microsoft Edge", "Microsoft Edge", "GPU 进程", "Microsoft Edge"),
                 300 => new ProcessMetadata(key, @"C:\Windows\System32\svchost.exe", "svchost.exe", "SYSTEM", "S-1-5-18", "Microsoft", "有效", true, null, "Windows 服务主进程", "Microsoft Windows Operating System", "服务主机: Diagnostic Policy Service", "服务主机: Diagnostic Policy Service"),
                 400 => new ProcessMetadata(key, @"C:\Tencent\QQPCTray.exe", "QQPCTray.exe", "User", "S-1-5-21-1", "Tencent", "有效", false, null, "腾讯电脑管家", "腾讯电脑管家", "腾讯电脑管家", "腾讯电脑管家"),
+                _ => null,
+            };
+            return ValueTask.FromResult(metadata is null
+                ? Result<ProcessMetadata>.Failure(WinTaskErrorCodes.ProcessGone, "gone", "metadata")
+                : Result<ProcessMetadata>.Success(metadata));
+        }
+    }
+
+    private sealed class MainProgramMetadataResolver : IProcessMetadataResolver
+    {
+        public ValueTask<Result<ProcessMetadata>> ResolveAsync(ProcessKey key, CancellationToken cancellationToken = default) =>
+            ResolveAsync(key, null, cancellationToken);
+
+        public ValueTask<Result<ProcessMetadata>> ResolveAsync(ProcessKey key, string? processName, CancellationToken cancellationToken = default)
+        {
+            ProcessMetadata? metadata = key.Pid switch
+            {
+                100 => new ProcessMetadata(key, @"C:\Apps\ZCode.exe", "ZCode.exe", "User", "S-1-5-21-1", "ZCode", "有效", false, null, "ZCode", "ZCode", "ZCode", "ZCode"),
+                200 => new ProcessMetadata(key, @"C:\Apps\magpie.exe", "magpie.exe", "User", "S-1-5-21-1", "Oven", "有效", false, null, "magpie", "magpie", "magpie", "magpie"),
+                201 => new ProcessMetadata(key, @"C:\Apps\magpie-bun.exe", "magpie-bun.exe run --preload app.js", "User", "S-1-5-21-1", "Oven", "有效", false, null, "Bun", "Bun", "Bun", "Bun"),
                 _ => null,
             };
             return ValueTask.FromResult(metadata is null
