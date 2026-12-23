@@ -18,7 +18,7 @@
 | `dotnet test --solution WinTask.slnx -c Release --no-build` | **181/181 通过**（Domain 15、Engine 75、Windows 集成 37、UI Headless 54）；0 失败、0 跳过 | 通过 |
 | `dotnet list WinTask.slnx package --vulnerable --include-transitive --no-restore` | 全部项目未发现已知漏洞 | 通过 |
 | `dotnet run --project tests/WinTask.GoldenShots -c Release --no-build -- --check-english` | `English UI scan passed`（新增 34 条英文翻译） | 通过 |
-| `dotnet publish src/WinTask.Desktop -c Release -r win-x64 -p:PublishAot=true -p:Version=0.3.0-dev -o artifacts/publish/win-x64` | 成功；`WinTask.exe` **23,879,168 字节** | 通过 |
+| `dotnet publish src/WinTask.Desktop -c Release -r win-x64 -p:PublishAot=true -p:Version=0.3.0-dev -o artifacts/publish/win-x64` | 成功；`WinTask.exe` **23,886,336 字节** | 通过 |
 | `WinTask.exe --version` | `WinTask 0.3.0-dev` | 通过 |
 | AOT `WinTask.exe --cli processes --json --limit 1` / `performance --json` | 输出 `schemaVersion=1` JSON 与真实数据 | 通过 |
 
@@ -76,6 +76,7 @@
 - **Toast 长条横幅**：警告提示渲染为 `wt-toast warning`，含前置 `.wt-ico` 图标，宽度大于 600 px（横向长条而非小方块），`ShowToast` 按 Info/Success 3600 ms、Warning/Error 6000 ms 自动清除。
 - **开关默认圆角**：全项目 `.wt-switch` 统一为 Shadcn 默认 36×20 px 胶囊（`border-radius: 999px`），滑块 16 px（`left: 2px` / 展开 `18px`），覆盖设置、规则编辑器、列选择、启动页、文件占用与启动管理页。
 - **详情 Sheet 异步刷新**：`DetailSheetPanel` 实现 `PropsEqual`/`AdoptProps`，签名者/SHA-256/UAC 虚拟化/等待链在后台加载完成后无需关闭重开即可刷新；Headless 测试覆盖等待链节点、转储与虚拟化确认流程。
+- **进程页诊断横幅**：`DiagnosisUi.BuildStrip(..., banner: true)` 将诊断卡改为全宽横幅，支持多条纵向堆叠；Headless 测试以严重+警告两条诊断断言横幅宽度 >1000 px、高度 <110 px、上下排列不并排，关闭一条后另一条保留。
 
 ### 3.4 短时 soak
 
