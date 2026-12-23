@@ -8,6 +8,13 @@
 
 ## [Unreleased]
 
+### Changed / 优化（仅状态栏过期提示与 32 位进程标识，2026-12-24，ADR-0035）
+
+- **过期提示收敛**：按用户要求移除进程页“数据已过期 · 显示上次成功采样，等待采样恢复”横幅、`ProcessTable.DataStale` 属性/比较/传递与行文本置灰，移除 `.wt-stale-banner` 样式与未使用翻译词条；保留 `AppModel.DataStale` 与 `ShellPage` 定时刷新，仅在底部状态栏未暂停且超过 `max(2×interval, 2.5 s)` 时显示警示色 `数据过期` 与 `最后更新`，新快照/暂停自动恢复 `实时`/`已暂停`。
+- **32 位进程标识**：后台 `ProcessFlagProbe` 复用已校验创建时间的进程句柄调用 `IsWow64Process2`（`IMAGE_FILE_MACHINE_I386=0x014c` / `ARMNT=0x01c4` 视为 32 位），经 `ProcessFlagState`/`RawProcessSample.Is32Bit`/`ProcessFlags.Is32Bit`/`ProcessRow.Is32Bit` 贯通；进程表名称列在主标题后绘制紧凑 `32 位`（英文 `32-bit`）圆角徽章并预留宽度，分组仅当全部成员为 32 位时标记，无障碍标签与详情头部徽章同步；不可打开句柄/查询失败视为未知不标，不冒充 64 位。
+- **黄金截图测试修正**：`GoldenShots` 为 `AppRuntime` 设置与采样器一致的 `TimeProvider`，修正状态栏新鲜度显示；本地基线重建后 42/42 逐像素一致。
+- **验证**：AOT `WinTask.exe` **27,019,776 字节**（无旁置 `e_sqlite3.dll`）；分项目 **232/232 测试通过**（Domain 19、Engine 94、Windows 集成 44、UI Headless 75；新增 `SysWOW64\ping.exe`/`System32\ping.exe` 32 位检测集成测试、Headless 仅状态栏过期测试与详情 32 位徽章断言）；`--check-english` 2,145 条通过；Release 0 警告、格式与漏洞审计通过；`WinTask.AotSmoke` 与 AOT CLI 冒烟通过。
+
 ### Added / 优化（进程友好名称、浏览器子进程角色与连接页应用图标，2026-12-24，ADR-0034）
 
 - **友好名称（ADR-0034）**：新增 `ProcessFriendlyName` 纯解析器，优先显示本地化 `FileDescription` / `ProductName`（如 `Windows 资源管理器`、`Windows PowerShell`、`桌面窗口管理器`、`截图工具`、`腾讯电脑管家-实时防护服务`）；`svchost.exe` 通过 15 s TTL 的 SCM PID→服务显示名轻量索引显示 `服务主机: <服务名>`；Chromium/Electron 子进程按 `--type`、`--extension-process`、`--service-worker`、`--utility-sub-type` 显示中文/英文角色（页面渲染器、GPU 进程、网络服务、存储服务、音频服务、数据解码服务、扩展进程、服务工作进程等）；浏览器主进程保留应用名；原始 exe 名保留在数据/规则/命令中。

@@ -757,6 +757,7 @@ internal static class Program
         var actions = new StubActionService();
         return new AppRuntime
         {
+            TimeProvider = time,
             Snapshots = store,
             Sampler = sampler,
             Commands = new CommandDispatcher(actions),

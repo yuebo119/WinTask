@@ -76,7 +76,6 @@ public sealed class ProcessPage : Component
             ResourcePercentMode = ui.ResourceMode == ResourceDisplayMode.Percent,
             TotalDiskBytesPerSecond = totalDisk,
             TotalNetworkMbps = totalNetwork,
-            DataStale = ui.DataStale,
             Summary = TableSummary.FromSystem(snapshot.System),
             RowMenu = (row, x, y) => BuildRowMenu(model, snapshot, row, x, y),
             GroupMenu = (vr, x, y) => BuildGroupMenu(model, snapshot, vr, x, y),
@@ -89,20 +88,6 @@ public sealed class ProcessPage : Component
             AriaLabel = "进程",
         };
         page.Children.Add(header);
-        if (ui.DataStale)
-        {
-            page.Children.Add(new Div
-            {
-                Class = "wt-stale-banner",
-                Role = Role.Status,
-                Children =
-                [
-                    UiKit.Icon(WtIcons.Alert, 16),
-                    new Text("数据已过期 · 显示上次成功采样，等待采样恢复"),
-                ],
-            });
-        }
-
         if (DiagnosisUi.HasVisible(model))
         {
             page.Children.Add(DiagnosisUi.BuildStrip(model, maxCards: 3, compact: true, banner: true));
@@ -687,6 +672,11 @@ public sealed class ProcessPage : Component
             ProcessRow row = displayRow;
             bool isProtected = ProcessProtectionPolicy.IsHardProtected(row, model.Runtime.SelfPid);
             badges.Children.Add(BuildStatusDisplay(row.Status));
+            if (row.Is32Bit)
+            {
+                badges.Children.Add(UiKit.Badge("32 位", "group"));
+            }
+
             if (isProtected)
             {
                 badges.Children.Add(UiKit.Badge("受保护", "hung"));

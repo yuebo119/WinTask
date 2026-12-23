@@ -2146,6 +2146,9 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(gpu.DisplayName).IsEqualTo("GPU 进程");
         ProcessRowView serviceHost = model.Snapshot.Peek().Rows.First(r => r.Pid == 300);
         await Assert.That(serviceHost.DisplayName).IsEqualTo("服务主机: Diagnostic Policy Service");
+        ProcessRowView qqProcess = model.Snapshot.Peek().Rows.First(r => r.Pid == 400);
+        await Assert.That(qqProcess.Is32Bit).IsTrue();
+        await Assert.That(model.Snapshot.Peek().Rows.First(r => r.Pid == 100).Is32Bit).IsFalse();
 
         ProcessViewRow[] viewRows = model.BuildViewRows();
         ProcessViewRow edgeGroup = viewRows.First(r => r.IsGroup && r.GroupKey == "msedge");
@@ -2157,6 +2160,7 @@ public sealed class ProcessTableHeadlessTests
         string labels = string.Join('\n', items.Select(e => e.GetAttribute("aria-label") ?? string.Empty));
         await Assert.That(labels).Contains("Windows 资源管理器 (explorer.exe)").WithComparison(StringComparison.Ordinal);
         await Assert.That(labels).Contains("GPU 进程 (msedge.exe)").WithComparison(StringComparison.Ordinal);
+        await Assert.That(labels).Contains("腾讯电脑管家 (QQPCTray.exe)，32 位").WithComparison(StringComparison.Ordinal);
 
         for (int attempt = 0; attempt < 100 && model.Icons.CachedProcessCount < 5; attempt++)
         {
@@ -2205,6 +2209,14 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(host.FindAll(e => HasClass(e, "wt-mt-group-cell") && e.Children.Count > 0).Any(cell => cell.TextContent.Contains("Microsoft Edge", StringComparison.Ordinal))).IsTrue();
         await Assert.That(host.FindAll(e => HasClass(e, "wt-app-icon")).Count).IsGreaterThan(0);
 
+        model.SetPage(AppPage.Processes);
+        host.RunFrames(20);
+        model.OpenDetail(qqProcess);
+        host.RunFrames(20);
+        await Assert.That(host.Root.RootElement.TextContent).Contains("32 位").WithComparison(StringComparison.Ordinal);
+        model.CloseDetail();
+        model.SetPage(AppPage.Connections);
+        host.RunFrames(20);
         model.OpenConnectionDetail(edgeConnection);
         host.RunFrames(20);
         string connectionDetail = host.Root.RootElement.TextContent;
@@ -2328,7 +2340,7 @@ public sealed class ProcessTableHeadlessTests
                 new(new ProcessKey(200, 50_200), 0, "msedge.exe", null, tick * 6, 12, 100, 8, 1, 30L * 1024 * 1024, 40L * 1024 * 1024, 50L * 1024 * 1024, 0, 0, 0, 0, 0, 0, false, false, false, true),
                 new(new ProcessKey(201, 50_201), 200, "msedge.exe", null, tick * 3, 8, 100, 8, 1, 10L * 1024 * 1024, 14L * 1024 * 1024, 18L * 1024 * 1024, 0, 0, 0, 0, 0, 0, false, false, false, false),
                 new(new ProcessKey(300, 50_300), 0, "svchost.exe", null, tick * 2, 6, 100, 8, 1, 8L * 1024 * 1024, 12L * 1024 * 1024, 16L * 1024 * 1024, 0, 0, 0, 0, 0, 0, false, false, false, false),
-                new(new ProcessKey(400, 50_400), 0, "QQPCTray.exe", null, tick, 4, 100, 8, 1, 5L * 1024 * 1024, 7L * 1024 * 1024, 9L * 1024 * 1024, 0, 0, 0, 0, 0, 0, false, false, false, false),
+                new(new ProcessKey(400, 50_400), 0, "QQPCTray.exe", null, tick, 4, 100, 8, 1, 5L * 1024 * 1024, 7L * 1024 * 1024, 9L * 1024 * 1024, 0, 0, 0, 0, 0, 0, false, false, false, false, Is32Bit: true),
             ];
             return ValueTask.FromResult(Result<RawProcessBatch>.Success(new RawProcessBatch(
                 processes,
@@ -3945,7 +3957,7 @@ public sealed class ProcessTableHeadlessTests
     }
 
     [Test]
-    public async Task Stale_snapshot_marks_status_bar_and_process_page_and_clears_on_recovery()
+    public async Task Stale_snapshot_marks_status_bar_only_and_clears_on_recovery()
     {
         var source = new StaleProcessSource();
         var time = new HeadlessTimeProvider();
@@ -3958,7 +3970,7 @@ public sealed class ProcessTableHeadlessTests
         AppModel model = page.Model!;
         await Assert.That(model.Ui.Peek().DataStale).IsFalse();
 
-        // Sampling stops publishing; after max(2 x interval, 2.5 s) the UI must mark the snapshot stale.
+        // Sampling stops publishing; after max(2 x interval, 2.5 s) only the status bar marks the snapshot stale.
         time.Advance(TimeSpan.FromSeconds(6));
         model.TickFreshness();
         host.RunFrames(20);
@@ -3966,14 +3978,13 @@ public sealed class ProcessTableHeadlessTests
         Element live = await Assert.That(host.FindAll(e => HasClass(e, "wt-live-ind") && HasClass(e, "stale"))).HasSingleItem();
         await Assert.That(live.TextContent).Contains("数据过期").WithComparison(StringComparison.Ordinal);
         await Assert.That(host.Root.RootElement.TextContent).Contains("最后更新").WithComparison(StringComparison.Ordinal);
-        Element banner = await Assert.That(host.FindAll(e => HasClass(e, "wt-stale-banner"))).HasSingleItem();
-        await Assert.That(banner.TextContent).Contains("数据已过期 · 显示上次成功采样，等待采样恢复").WithComparison(StringComparison.Ordinal);
+        await Assert.That(host.FindAll(e => HasClass(e, "wt-stale-banner"))).IsEmpty().Because("process page stale banner was removed by request");
+        await Assert.That(host.Root.RootElement.TextContent).DoesNotContain("数据已过期 · 显示上次成功采样").WithComparison(StringComparison.Ordinal);
 
         await runtime.Sampler.SampleOnceAsync();
         page.RefreshNow();
         host.RunFrames(20);
         await Assert.That(model.Ui.Peek().DataStale).IsFalse();
-        await Assert.That(host.FindAll(e => HasClass(e, "wt-stale-banner"))).IsEmpty();
         Element liveNow = await Assert.That(host.FindAll(e => HasClass(e, "wt-live-ind"))).HasSingleItem();
         await Assert.That(liveNow.TextContent).Contains("实时").WithComparison(StringComparison.Ordinal);
     }

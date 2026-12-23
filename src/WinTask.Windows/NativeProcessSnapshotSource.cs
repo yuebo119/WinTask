@@ -131,7 +131,8 @@ public sealed unsafe class NativeProcessSnapshotSource : IProcessSnapshotSource
                                 flagState.IsEfficiencyMode,
                                 visibleWindow,
                                 CycleTime: (long)Math.Min(entry->CycleTime, long.MaxValue),
-                                IsHung: hungWindow);
+                                IsHung: hungWindow,
+                                Is32Bit: flagState.Is32Bit);
 
                             if (entry->NextEntryOffset == 0)
                             {

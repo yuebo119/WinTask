@@ -188,6 +188,11 @@ public sealed class ProcessMetricsTracker
                 flags |= ProcessFlags.Hung;
             }
 
+            if (raw.Is32Bit)
+            {
+                flags |= ProcessFlags.Is32Bit;
+            }
+
             if (isElevated)
             {
                 flags |= ProcessFlags.Elevated;

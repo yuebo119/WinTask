@@ -175,6 +175,43 @@ public sealed unsafe class WindowsAdapterIntegrationTests
     }
 
     [Test]
+    public async Task Process_flag_probe_detects_32_bit_wow64_and_64_bit_processes()
+    {
+        string system32 = Environment.SystemDirectory;
+        string sysWow64 = Environment.GetFolderPath(Environment.SpecialFolder.SystemX86);
+        string ping32 = Path.Combine(sysWow64, "ping.exe");
+        string ping64 = Path.Combine(system32, "ping.exe");
+        await Assert.That(File.Exists(ping32)).IsTrue();
+        await Assert.That(File.Exists(ping64)).IsTrue();
+        using Process child32 = Process.Start(new ProcessStartInfo { FileName = ping32, Arguments = "127.0.0.1 -n 20", UseShellExecute = false, CreateNoWindow = true })!;
+        using Process child64 = Process.Start(new ProcessStartInfo { FileName = ping64, Arguments = "127.0.0.1 -n 20", UseShellExecute = false, CreateNoWindow = true })!;
+        try
+        {
+            await Task.Delay(250);
+            var source = new NativeProcessSnapshotSource();
+            Result<RawProcessBatch> snapshot = await source.ReadAsync();
+            RawProcessSample raw32 = snapshot.Value.Processes.First(p => p.Key.Pid == (uint)child32.Id);
+            RawProcessSample raw64 = snapshot.Value.Processes.First(p => p.Key.Pid == (uint)child64.Id);
+            await Assert.That(ProcessFlagProbe.TryQuery(raw32.Key, out ProcessFlagState state32)).IsTrue();
+            await Assert.That(state32.Is32Bit).IsTrue();
+            await Assert.That(ProcessFlagProbe.TryQuery(raw64.Key, out ProcessFlagState state64)).IsTrue();
+            await Assert.That(state64.Is32Bit).IsFalse();
+        }
+        finally
+        {
+            if (!child32.HasExited)
+            {
+                child32.Kill();
+            }
+
+            if (!child64.HasExited)
+            {
+                child64.Kill();
+            }
+        }
+    }
+
+    [Test]
     public async Task Service_pid_name_index_and_metadata_fallback_resolve_svchost_service_host_names()
     {
         var source = new NativeProcessSnapshotSource();
