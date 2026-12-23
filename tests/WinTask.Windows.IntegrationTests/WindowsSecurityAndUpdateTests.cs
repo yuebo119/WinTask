@@ -373,6 +373,7 @@ public sealed class WindowsSecurityAndUpdateTests
     }
 
     [Test]
+    [NotInParallel]
     public async Task Tray_icon_host_creates_icon_and_hover_window()
     {
         bool iconCreated = false;
@@ -454,6 +455,7 @@ public sealed class WindowsSecurityAndUpdateTests
     }
 
     [Test]
+    [NotInParallel]
     public async Task Monitor_overlay_creates_desktop_and_taskbar_windows()
     {
         bool desktopVisible = false;
@@ -499,6 +501,7 @@ public sealed class WindowsSecurityAndUpdateTests
     }
 
     [Test]
+    [NotInParallel]
     public async Task Borderless_window_handles_syscommand_minimize_and_restore()
     {
         bool minimized = false;
@@ -615,6 +618,7 @@ public sealed class WindowsSecurityAndUpdateTests
     private static extern nint DispatchMessage(ref TestMessage message);
 
     [Test]
+    [NotInParallel]
     public async Task Tray_icon_callback_message_shows_hover_through_message_loop()
     {
         bool posted = false;
