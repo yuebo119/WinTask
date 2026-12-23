@@ -261,6 +261,9 @@ internal static unsafe partial class NativeMethods
     [LibraryImport("shell32.dll", StringMarshalling = StringMarshalling.Utf16)]
     internal static partial uint ExtractIconExW(string file, int iconIndex, out nint iconLarge, out nint iconSmall, uint icons);
 
+    [LibraryImport("shell32.dll", StringMarshalling = StringMarshalling.Utf16, SetLastError = true)]
+    internal static partial nint SHGetFileInfoW(string path, uint fileAttributes, ref ShFileInfo info, uint cbFileInfo, uint flags);
+
     [LibraryImport("user32.dll", SetLastError = true)]
     internal static partial int GetIconInfo(nint icon, out IconInfo info);
 

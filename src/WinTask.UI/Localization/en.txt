@@ -1158,3 +1158,58 @@ CPU 集 {a} || CPU set {0}
 打开所在文件夹 || Open folder
 找不到文件 || File not found
 无法打开所在文件夹 || Unable to open containing folder
+警告 || Warning
+错误 || Error
+提醒 || Alerts
+诊断提醒 || Diagnosis alerts
+显示横幅 || Show banners
+历史警告 || Warning history
+查看历史警告（横幅消失后仍可回看） || View warning history (available after banners disappear)
+诊断提醒与历史警告 || Diagnosis alerts and warning history
+诊断提醒 / 历史警告 || Diagnosis alerts / Warning history
+控制进程页诊断警告横幅，并保留最近警告以便横幅消失后回看；历史仅保存在本机。 || Control diagnosis warning banners on the Processes page and keep recent warnings for review after banners disappear; history stays local.
+显示进程页诊断警告横幅 || Show diagnosis warning banners on Processes
+关闭后不在进程页显示严重/警告横幅，减少打扰；诊断仍会在后台评估并记录历史。 || Hide critical/warning banners on the Processes page to reduce interruptions; diagnosis still runs in the background and records history.
+刷新诊断 || Refresh diagnosis
+清空历史警告 || Clear warning history
+本地黑匣子（SQLite WAL）默认保留 7 天，可扩展至 30 天；数据只保存在本机，零遥测。 || The local black box (SQLite WAL) keeps 7 days by default and can extend to 30 days; data stays on this machine with zero telemetry.
+历史存储未初始化（可能无法打开数据库或目录无权限）。 || History storage is not initialized (database cannot be opened or the directory is not accessible).
+数据库位置：{path} || Database location: {0}
+刷新状态 || Refresh status
+立即清理与聚合 || Run cleanup & aggregation now
+导出 .wtrace || Export .wtrace
+导入 .wtrace || Import .wtrace
+清除全部历史 || Clear all history
+启用本地历史 || Enable local history
+关闭后停止写入新样本；已有历史仍可查看与导出 || Stop writing new samples when off; existing history remains viewable and exportable
+保留天数 || Retention days
+默认 7 天；扩展超过 7 天时可对超出部分按分钟聚合 || Default 7 days; when extended beyond 7 days, older data can be aggregated per minute
+7 天 || 7 days
+14 天 || 14 days
+30 天 || 30 days
+保留天数：7 天 || Retention days: 7 days
+保留天数：14 天 || Retention days: 14 days
+保留天数：30 天 || Retention days: 30 days
+温层 Top 进程 || Warm-layer top processes
+每 5 秒帧记录的进程范围（热层始终保留最近 10 分钟） || Processes recorded in 5-second frames (the hot ring always keeps the last 10 minutes)
+温层 Top 进程：Top 20 || Warm-layer top processes: Top 20
+温层 Top 进程：Top 40 || Warm-layer top processes: Top 40
+温层 Top 进程：全部 || Warm-layer top processes: All
+超过 7 天按分钟聚合 || Aggregate per minute beyond 7 days
+超出 7 天的保留数据按 1 分钟均值/极值/占用最高进程聚合，查询精度标注 || Retained data older than 7 days is aggregated per minute (avg/min/max and busiest process); query precision is labeled
+记录系统事件 || Record system events
+CPU 高、内存压力、磁盘慢、GPU 高与采样空档事件（含冷却时间，避免抖动误报） || CPU high, memory pressure, slow disk, GPU high and sampling-gap events (with cooldowns to avoid jitter false positives)
+泄漏提示 || Leak hints
+按句柄/子进程/残留内存的样本窗口阈值提示，正常高峰不触发；可在进程详情忽略 || Sample-window threshold hints for handles/child processes/residual memory; normal peaks do not trigger them and they can be ignored in process details
+MCP 只读接口 || MCP read-only interface
+默认关闭；仅同用户命名管道、字段白名单、只读查询（不含命令行/账户/连接地址） || Off by default; same-user named pipe only, field allowlist, read-only queries (no command line/account/remote address)
+观察列表 || Watch list
+历史写入由单后台线程批量事务执行，不阻塞采样；磁盘满/权限失败会显示在状态中而不会崩溃。含命令行/路径/用户名的导出默认脱敏；清除与按进程删除需确认。 || History writes use a single background thread with batched transactions and never block sampling; disk-full/permission failures appear in status instead of crashing. Exports redact command lines/paths/usernames by default; clearing and per-process deletion require confirmation.
+历史警告（最近 {count} 条，新警告在最前） || Warning history (latest {0}, newest first)
+暂无历史警告。诊断横幅和警告/错误提示出现后会记录在这里。 || No warning history yet. Diagnosis banners and warning/error notices are recorded here when they appear.
+严重 || Critical
+提示 || Info
+基础持久规则（0.3-041）：按进程名或完整路径匹配，设置优先级或效率模式；启动时自动应用并计数成功/权限不足/失败，可回滚。 || Basic persistent rules (0.3-041): match by process name or full path, set priority or efficiency mode, apply at startup and track success/access-denied/failure counts, with rollback.
+当前环境不支持持久规则。 || Persistent rules are not supported in this environment.
+显示警告/错误提示横幅 || Show warning/error notice banners
+关闭后不弹出警告/错误 Toast，仍会记录到历史警告，避免错过需要回看的信息。 || Hide warning/error toasts while still recording them in warning history so nothing is missed.

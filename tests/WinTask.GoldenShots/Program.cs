@@ -375,7 +375,7 @@ internal static class Program
         model.OpenAdvancedDialogAsync(first.ToRow()).GetAwaiter().GetResult();
         Scan("advanced-dialog");
         model.CloseAdvancedDialog();
-        string[] categories = ["appearance", "startup", "components", "refresh", "permission", "language", "about"];
+        string[] categories = ["appearance", "startup", "components", "refresh", "permission", "history", "alerts", "rules", "language", "about"];
         model.OpenSettings(categories[0]);
         foreach (string category in categories)
         {

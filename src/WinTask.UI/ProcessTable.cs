@@ -43,6 +43,8 @@ public sealed class ProcessTable : Component
     private double _lastViewportWidth;
     private ProcessTableColumnsLayout? _activeLayout;
     private double _activeLayoutViewportWidth;
+    private ProcessTableColumnsLayout? _headerLayout;
+    private double _headerLayoutViewportWidth;
     private ProcessColumnKey? _resizePreviewKey;
     private double _resizePreviewWidth;
     private bool _resizeMoved;
@@ -58,9 +60,11 @@ public sealed class ProcessTable : Component
     private ProcessColumnKey? _dragColumnKey;
     private long _dragPointerId;
     private double _dragStartX;
+    private double _dragLastDelta;
     private int _dragTargetIndex = -1;
     private bool _columnDragActive;
     private bool _suppressHeaderClick;
+    private Element? _dragCaptureTarget;
 
     public ProcessTable()
     {
@@ -130,6 +134,19 @@ public sealed class ProcessTable : Component
         }
 
         return _activeLayout;
+    }
+
+    /// <summary>Header DOM always keeps the persisted column order while dragging; preview order is applied through visual offsets.</summary>
+    private ProcessTableColumnsLayout GetHeaderLayout(double viewportWidth)
+    {
+        double width = Math.Max(1d, viewportWidth);
+        if (_headerLayout is null || Math.Abs(_headerLayoutViewportWidth - width) > 0.5)
+        {
+            _headerLayout = ProcessTableLayout.Compute(Columns, Widths, width, _resizePreviewKey, _resizePreviewWidth);
+            _headerLayoutViewportWidth = width;
+        }
+
+        return _headerLayout;
     }
 
     private static bool ColumnsMatch(ProcessColumnKey[] layoutColumns, IReadOnlyList<ProcessColumnKey> columns)
@@ -210,6 +227,11 @@ public sealed class ProcessTable : Component
         long allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
         Loc.Use(Model?.Settings.Language.Preference ?? LanguagePreference.SimplifiedChinese);
         Node node = Loc.Apply(BuildCore());
+        if (_dragColumnKey is not null && _dragPointerId != 0)
+        {
+            Root?.RequestAfterLayout(ReapplyColumnDragVisuals);
+        }
+
         Model?.Runtime.Meters.AddTableBuildAllocated((long)GC.GetAllocatedBytesForCurrentThread() - allocatedBefore);
         return node;
     }
@@ -225,8 +247,8 @@ public sealed class ProcessTable : Component
             Root?.RequestAfterLayout(() => ScrollToRow(index));
         }
 
-        ProcessTableColumnsLayout layout = GetActiveLayout(CurrentViewportWidth());
-        string style = $"--wt-cols: {layout.Tracks}; --wt-minw: 0px; --wt-row-h: {RowHeight.ToString("0", CultureInfo.InvariantCulture)}px;";
+        ProcessTableColumnsLayout headerLayout = GetHeaderLayout(CurrentViewportWidth());
+        string style = $"--wt-cols: {headerLayout.Tracks}; --wt-minw: 0px; --wt-row-h: {RowHeight.ToString("0", CultureInfo.InvariantCulture)}px;";
         Node header = BuildHeader();
         Node body = Rows.Length == 0 ? BuildEmpty() : BuildBody();
         if (Rows.Length > 0)
@@ -394,10 +416,10 @@ public sealed class ProcessTable : Component
 
     private void ApplyLayoutOverride(double viewportWidth)
     {
-        ProcessTableColumnsLayout layout = GetActiveLayout(viewportWidth);
+        ProcessTableColumnsLayout headerLayout = GetHeaderLayout(viewportWidth);
         if (_rootRef.Current is { } root)
         {
-            root.SetStyleOverride("--wt-cols", layout.Tracks);
+            root.SetStyleOverride("--wt-cols", headerLayout.Tracks);
             root.SetStyleOverride("--wt-minw", "0px");
         }
 
@@ -632,16 +654,16 @@ public sealed class ProcessTable : Component
         }
 
         _activeLayout = null;
+        _headerLayout = null;
         _paintVersion++;
     }
 
     private Node BuildHeader()
     {
         var cells = new NodeList();
-        IReadOnlyList<ProcessColumnKey> columns = ActiveColumns;
-        for (int i = 0; i < columns.Count; i++)
+        for (int i = 0; i < Columns.Count; i++)
         {
-            cells.Add(BuildHeaderCell(columns[i]));
+            cells.Add(BuildHeaderCell(Columns[i]));
         }
 
         return new Div
@@ -875,7 +897,7 @@ public sealed class ProcessTable : Component
             return;
         }
 
-        if (!viewRow.IsGroup && localX >= nameWidth - 28f && localX <= nameWidth)
+        if (!viewRow.IsGroup && localX >= nameWidth - 32f && localX <= nameWidth - 4f)
         {
             e.PreventDefault();
             OpenContextFor(viewRow, e.Position.X, e.Position.Y);
@@ -990,15 +1012,56 @@ public sealed class ProcessTable : Component
         }
     }
 
+    private Element? HeaderCell(ProcessColumnKey key) => _headCellRefs[(int)key].Current;
+
+    private static void ApplyColumnDragLift(Element cell)
+    {
+        cell.SetStyleOverride("z-index", "6");
+        cell.SetStyleOverride("background", "var(--wt-card)");
+        cell.SetStyleOverride("box-shadow", "inset 0 0 0 1px var(--wt-border-subtle)");
+        cell.SetStyleOverride("transition", "none");
+        cell.SetStyleOverride("cursor", "grabbing");
+    }
+
+    private void ReapplyColumnDragVisuals()
+    {
+        if (_dragColumnKey is not { } key || HeaderCell(key) is not { } source)
+        {
+            return;
+        }
+
+        if (_dragPointerId != 0 && !ReferenceEquals(_dragCaptureTarget, source))
+        {
+            _dragCaptureTarget = source;
+            source.SetPointerCapture(_dragPointerId);
+        }
+
+        if (!_columnDragActive)
+        {
+            return;
+        }
+
+        ApplyColumnDragLift(source);
+        VisualProps props = VisualProps.Identity;
+        props.TranslateX = (float)_dragLastDelta;
+        source.SetVisualOverride(in props);
+        if (_dragPreviewColumns is not null)
+        {
+            ApplyHeaderPreviewOffsets(key, GetHeaderLayout(CurrentViewportWidth()), animate: false);
+        }
+    }
+
     private void BeginColumnDrag(ProcessColumnKey key, PointerEvent e)
     {
         _dragColumnKey = key;
         _dragPointerId = e.PointerId;
         _dragStartX = e.Position.X;
+        _dragLastDelta = 0;
         _dragTargetIndex = -1;
         _columnDragActive = false;
         _suppressHeaderClick = false;
-        e.Target?.SetPointerCapture(e.PointerId);
+        _dragCaptureTarget = e.CurrentTarget ?? e.Target;
+        _dragCaptureTarget?.SetPointerCapture(e.PointerId);
     }
 
     private void UpdateColumnDrag(ProcessColumnKey key, PointerEvent e)
@@ -1024,28 +1087,25 @@ public sealed class ProcessTable : Component
 
             _columnDragActive = true;
             _dragPreviewColumns = new List<ProcessColumnKey>(Columns);
-            if (_headCellRefs[(int)key].Current is { } headerCell)
+            if (HeaderCell(key) is { } headerCell)
             {
-                headerCell.SetStyleOverride("z-index", "6");
-                headerCell.SetStyleOverride("background", "var(--wt-card)");
-                headerCell.SetStyleOverride("box-shadow", "0 4px 12px rgba(0, 0, 0, 0.16)");
-                headerCell.SetStyleOverride("transition", "none");
-                headerCell.SetStyleOverride("cursor", "grabbing");
+                ApplyColumnDragLift(headerCell);
             }
         }
 
         e.PreventDefault();
         e.StopPropagation();
-        if (_headCellRefs[(int)key].Current is { } draggedCell)
+        _dragLastDelta = delta;
+        if (HeaderCell(key) is { } draggedCell)
         {
-            draggedCell.SetStyleOverride(
-                "transform",
-                string.Create(CultureInfo.InvariantCulture, $"translateX({delta:0.##}px)"));
+            VisualProps props = VisualProps.Identity;
+            props.TranslateX = (float)delta;
+            draggedCell.SetVisualOverride(in props);
         }
 
         double rootLeft = _rootRef.Current?.GetBoundingClientRect().Left ?? 0;
         double viewportWidth = CurrentViewportWidth();
-        ProcessTableColumnsLayout baseLayout = ProcessTableLayout.Compute(Columns, Widths, viewportWidth);
+        ProcessTableColumnsLayout baseLayout = GetHeaderLayout(viewportWidth);
         double localX = e.Position.X - rootLeft;
         double cursor = baseLayout.NameWidth;
         int gap = Columns.Count;
@@ -1101,7 +1161,7 @@ public sealed class ProcessTable : Component
         }
     }
 
-    private void ApplyHeaderPreviewOffsets(ProcessColumnKey draggedKey, ProcessTableColumnsLayout baseLayout)
+    private void ApplyHeaderPreviewOffsets(ProcessColumnKey draggedKey, ProcessTableColumnsLayout baseLayout, bool animate = true)
     {
         if (_dragPreviewColumns is null || _dragPreviewColumns.Count != Columns.Count)
         {
@@ -1153,8 +1213,9 @@ public sealed class ProcessTable : Component
             double offset = preview.TryGetValue(column, out double nextX) && original.TryGetValue(column, out double currentX)
                 ? nextX - currentX
                 : 0d;
-            if (_headCellRefs[(int)column].Current is { } cell)
+            if (HeaderCell(column) is { } cell)
             {
+                cell.SetStyleOverride("transition", animate ? null : "none");
                 cell.SetStyleOverride(
                     "transform",
                     Math.Abs(offset) < 0.5
@@ -1164,6 +1225,67 @@ public sealed class ProcessTable : Component
         }
     }
 
+    private Dictionary<ProcessColumnKey, double> CaptureHeaderLefts()
+    {
+        var lefts = new Dictionary<ProcessColumnKey, double>(Columns.Count);
+        for (int i = 0; i < Columns.Count; i++)
+        {
+            ProcessColumnKey key = Columns[i];
+            if (HeaderCell(key) is { IsAttached: true } cell)
+            {
+                lefts[key] = cell.GetBoundingClientRect().Left;
+            }
+        }
+
+        return lefts;
+    }
+
+    private void PlayHeaderSettle(Dictionary<ProcessColumnKey, double> oldLefts)
+    {
+        if (!IsMounted)
+        {
+            return;
+        }
+
+        var pending = new List<Element>(Columns.Count);
+        foreach (ProcessColumnKey key in Columns)
+        {
+            if (!oldLefts.TryGetValue(key, out double oldLeft) || HeaderCell(key) is not { IsAttached: true } cell)
+            {
+                continue;
+            }
+
+            double dx = oldLeft - cell.GetBoundingClientRect().Left;
+            if (Math.Abs(dx) < 0.5)
+            {
+                continue;
+            }
+
+            cell.SetStyleOverride("transition", "none");
+            cell.SetStyleOverride("transform", string.Create(CultureInfo.InvariantCulture, $"translateX({dx:0.##}px)"));
+            pending.Add(cell);
+        }
+
+        if (pending.Count == 0)
+        {
+            return;
+        }
+
+        Root?.RequestAfterLayout(() =>
+        {
+            if (!IsMounted)
+            {
+                return;
+            }
+
+            foreach (Element cell in pending)
+            {
+                cell.SetStyleOverride("transition", null);
+                cell.SetStyleOverride("transform", null);
+            }
+        });
+    }
+
     private void EndColumnDrag(ProcessColumnKey key, PointerEvent e, bool cancel)
     {
         if (_dragColumnKey != key || _dragPointerId != e.PointerId)
@@ -1171,33 +1293,46 @@ public sealed class ProcessTable : Component
             return;
         }
 
-        e.Target?.ReleasePointerCapture(e.PointerId);
+        _dragCaptureTarget?.ReleasePointerCapture(e.PointerId);
+        _dragCaptureTarget = null;
         bool wasActive = _columnDragActive;
         int target = _dragTargetIndex;
+        Dictionary<ProcessColumnKey, double>? oldLefts = wasActive ? CaptureHeaderLefts() : null;
         ClearColumnDragVisuals();
         _dragColumnKey = null;
         _dragPointerId = 0;
+        _dragLastDelta = 0;
         _columnDragActive = false;
         _dragTargetIndex = -1;
-        if (cancel || !wasActive)
+        if (!cancel && wasActive)
         {
-            return;
+            _suppressHeaderClick = true;
+            if (target >= 0)
+            {
+                Model?.MoveColumnTo(key, target);
+            }
         }
 
-        _suppressHeaderClick = true;
-        if (target >= 0)
+        if (oldLefts is not null)
         {
-            Model?.MoveColumnTo(key, target);
+            Root?.RequestAfterLayout(() => PlayHeaderSettle(oldLefts));
         }
     }
 
     private void CancelColumnDrag()
     {
+        Dictionary<ProcessColumnKey, double>? oldLefts = _columnDragActive ? CaptureHeaderLefts() : null;
         ClearColumnDragVisuals();
         _dragColumnKey = null;
         _dragPointerId = 0;
+        _dragLastDelta = 0;
+        _dragCaptureTarget = null;
         _columnDragActive = false;
         _dragTargetIndex = -1;
+        if (oldLefts is not null)
+        {
+            Root?.RequestAfterLayout(() => PlayHeaderSettle(oldLefts));
+        }
     }
 
     private void ClearColumnDragVisuals()
@@ -1211,6 +1346,7 @@ public sealed class ProcessTable : Component
         {
             if (_headCellRefs[i].Current is { } cell)
             {
+                cell.ClearVisualOverride();
                 cell.SetStyleOverride("transform", null);
                 cell.SetStyleOverride("z-index", null);
                 cell.SetStyleOverride("background", null);
@@ -1225,6 +1361,7 @@ public sealed class ProcessTable : Component
         {
             _dragPreviewColumns = null;
             _activeLayout = null;
+            _headerLayout = null;
             _rootRef.Current?.SetStyleOverride("--wt-cols", null);
             _rootRef.Current?.SetStyleOverride("--wt-minw", null);
             InvalidateSurface();
@@ -1308,6 +1445,7 @@ public sealed class ProcessTable : Component
         _resizePreviewWidth = requested;
         _resizeMoved = true;
         _activeLayout = null;
+        _headerLayout = null;
         double viewportWidth = CurrentViewportWidth();
         ProcessTableColumnsLayout layout = GetActiveLayout(viewportWidth);
         ApplyLayoutOverride(viewportWidth);
@@ -1338,6 +1476,7 @@ public sealed class ProcessTable : Component
         _rootRef.Current?.SetStyleOverride("--wt-cols", null);
         _rootRef.Current?.SetStyleOverride("--wt-minw", null);
         _activeLayout = null;
+        _headerLayout = null;
         if (Model is null || !moved)
         {
             InvalidateSurface();
@@ -1376,6 +1515,7 @@ public sealed class ProcessTable : Component
         _rootRef.Current?.SetStyleOverride("--wt-cols", null);
         _rootRef.Current?.SetStyleOverride("--wt-minw", null);
         _activeLayout = null;
+        _headerLayout = null;
         ApplyLayoutOverride(CurrentViewportWidth());
     }
 

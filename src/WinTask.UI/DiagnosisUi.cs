@@ -10,6 +10,11 @@ public static class DiagnosisUi
 {
     public static bool HasVisible(AppModel model)
     {
+        if (!model.Settings.Diagnosis.ShowBanners)
+        {
+            return false;
+        }
+
         DiagnosisReport report = model.DiagnosisState.Value;
         UiState ui = model.Ui.Value;
         for (int i = 0; i < report.Diagnoses.Count; i++)
@@ -38,14 +43,22 @@ public static class DiagnosisUi
         }
 
         var container = new Div { Class = "wt-diag-strip" + (compact ? " compact" : string.Empty), AriaLabel = "诊断建议" };
+        if (banner)
+        {
+            container.Children.Add(BuildBannerStripHead(model, visible.Count));
+        }
+
         if (includeHistoryHint)
         {
             var head = new Div { Class = "wt-diag-head" };
             head.Children.Add(new Text("诊断建议") { Class = "wt-hist-card-title" });
+            var headRight = new Div { Class = "wt-diag-head-actions" };
             string meta = report.IsPartial
                 ? "部分结果 · " + report.ElapsedMs.ToString("0.0", CultureInfo.InvariantCulture) + " ms"
                 : "单轮 " + report.ElapsedMs.ToString("0.0", CultureInfo.InvariantCulture) + " ms · 本地确定性规则";
-            head.Children.Add(new Text(meta) { Class = "wt-hist-muted" });
+            headRight.Children.Add(new Text(meta) { Class = "wt-hist-muted" });
+            headRight.Children.Add(UiKit.Button("历史警告", model.OpenWarningCenter, "small ghost", tooltip: "查看历史警告", icon: WtIcons.History));
+            head.Children.Add(headRight);
             container.Children.Add(head);
         }
 
@@ -162,6 +175,70 @@ public static class DiagnosisUi
         return container;
     }
 
+    private static Node BuildBannerStripHead(AppModel model, int visibleCount)
+    {
+        var head = new Div { Class = "wt-diag-strip-head" };
+        var title = new Div
+        {
+            Class = "wt-diag-strip-title",
+            Children =
+            [
+                UiKit.Icon(WtIcons.Alert, 14),
+                new Text("诊断提醒"),
+                new Span(visibleCount.ToString(CultureInfo.InvariantCulture)) { Class = "wt-mini-badge" },
+            ],
+        };
+        head.Children.Add(title);
+
+        var controls = new Div { Class = "wt-diag-strip-controls" };
+        bool enabled = model.Settings.Diagnosis.ShowBanners;
+        var toggle = new Div
+        {
+            Class = "wt-switch" + (enabled ? " on" : string.Empty),
+            Role = Role.Switch,
+            TabIndex = 0,
+            AriaLabel = "显示诊断警告横幅",
+            Children = [new Div { Class = "wt-switch-knob" }],
+        };
+        toggle.Attributes["aria-checked"] = enabled ? "true" : "false";
+        toggle.OnClick = e =>
+        {
+            e.StopPropagation();
+            model.SetDiagnosisBannersEnabled(!enabled);
+        };
+        toggle.OnKeyDown = e =>
+        {
+            if (e.Key is "Enter" or " ")
+            {
+                e.PreventDefault();
+                model.SetDiagnosisBannersEnabled(!enabled);
+            }
+        };
+        var switchLabel = new Div
+        {
+            Class = "wt-diag-switch-label",
+            Role = Role.Button,
+            TabIndex = -1,
+            Children = [new Text("显示横幅"), toggle],
+        };
+        switchLabel.OnClick = e =>
+        {
+            e.StopPropagation();
+            model.SetDiagnosisBannersEnabled(!enabled);
+        };
+        controls.Children.Add(switchLabel);
+
+        int historyCount = model.WarningHistory.Value.Count;
+        controls.Children.Add(UiKit.Button(
+            historyCount > 0 ? "历史警告 (" + historyCount.ToString(CultureInfo.InvariantCulture) + ")" : "历史警告",
+            model.OpenWarningCenter,
+            "small ghost",
+            tooltip: "查看历史警告（横幅消失后仍可回看）",
+            icon: WtIcons.History));
+        head.Children.Add(controls);
+        return head;
+    }
+
     private static Node BuildBanner(AppModel model, Diagnosis diagnosis, string severity)
     {
         var card = new Div { Class = "wt-diag-card wt-diag-banner " + severity, AriaLabel = diagnosis.Title };
@@ -181,34 +258,12 @@ public static class DiagnosisUi
         }
 
         head.Children.Add(new Div { Class = "wt-diag-summary wt-diag-banner-summary", Children = [new Text(diagnosis.Summary)] });
-
-        if (diagnosis.Actions is { Count: > 0 } actions)
-        {
-            var actionRow = new Div { Class = "wt-diag-actions wt-diag-banner-actions" };
-            for (int a = 0; a < actions.Count && a < 3; a++)
-            {
-                SuggestedAction action = actions[a];
-                if (action.Kind == DiagnosisActionKind.CopySummary && string.IsNullOrEmpty(action.Description))
-                {
-                    continue;
-                }
-
-                SuggestedAction captured = action;
-                actionRow.Children.Add(UiKit.Button(action.Label, () => model.ExecuteDiagnosisAction(captured), "small"));
-            }
-
-            if (actionRow.Children.Count > 0)
-            {
-                head.Children.Add(actionRow);
-            }
-        }
-
         head.Children.Add(UiKit.IconButton(
             WtIcons.X,
             () => model.DismissDiagnosis(diagnosis.RuleId),
             "关闭诊断 " + diagnosis.Title,
             tooltip: "关闭此诊断建议",
-            size: 14));
+            size: 16));
         card.Children.Add(head);
 
         if (diagnosis.Evidence is { Count: > 0 } || !string.IsNullOrEmpty(diagnosis.Explanation))
@@ -268,6 +323,27 @@ public static class DiagnosisUi
             }
 
             card.Children.Add(detail);
+        }
+
+        if (diagnosis.Actions is { Count: > 0 } actions)
+        {
+            var actionRow = new Div { Class = "wt-diag-actions wt-diag-banner-actions" };
+            for (int a = 0; a < actions.Count && a < 3; a++)
+            {
+                SuggestedAction action = actions[a];
+                if (action.Kind == DiagnosisActionKind.CopySummary && string.IsNullOrEmpty(action.Description))
+                {
+                    continue;
+                }
+
+                SuggestedAction captured = action;
+                actionRow.Children.Add(UiKit.Button(action.Label, () => model.ExecuteDiagnosisAction(captured), "small"));
+            }
+
+            if (actionRow.Children.Count > 0)
+            {
+                card.Children.Add(actionRow);
+            }
         }
 
         return card;

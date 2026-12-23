@@ -238,7 +238,14 @@ public sealed class ServicesPage : Component
     {
         var cell = new Div { Class = "wt-mt-cell name" };
         cell.Attributes["role"] = "gridcell";
-        cell.Children.Add(UiKit.ProcessIcon(ResolveIcon(model, service), service.DisplayName, service.Name));
+        ImageSource? icon = ResolveIcon(model, service);
+        cell.Children.Add(icon is not null
+            ? UiKit.ProcessIcon(icon, service.DisplayName, service.Name)
+            : new Div
+            {
+                Class = "wt-svc-icon-fallback",
+                Children = [UiKit.Icon(WtIcons.Server, 16)],
+            });
         cell.Children.Add(new Div
         {
             Class = "wt-mt-name-text",

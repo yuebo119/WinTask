@@ -6,7 +6,7 @@
   <p>
     <a href="https://github.com/yuebo119/WinTask"><img src="assets/branding/wintask-badge.svg" alt="WinTask 0.2.0" /></a>
     <a href="https://github.com/yuebo119/WinTask/actions/workflows/ci.yml"><img src="https://github.com/yuebo119/WinTask/actions/workflows/ci.yml/badge.svg?branch=main&style=flat-square" alt="CI" /></a>
-    <a href="https://awaui.com"><img src="assets/branding/awaui-badge.svg" alt="AwAUI 0.3.6" /></a>
+    <a href="https://awaui.com"><img src="assets/branding/awaui-badge.svg" alt="AwAUI 0.3.8" /></a>
     <a href="https://github.com/yuebo119/WinTask/releases"><img src="https://img.shields.io/badge/release-0.2.0-2563EB?style=flat-square&logo=github&logoColor=white" alt="0.2.0" /></a>
     <a href="#download-and-run"><img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D4?style=flat-square" alt="Windows 10 | 11" /></a>
   </p>

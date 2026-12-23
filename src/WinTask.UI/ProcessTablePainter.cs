@@ -792,7 +792,7 @@ internal sealed class ProcessTablePainter
         }
 
         x += iconSize + 8f;
-        float rightReserve = viewRow.IsGroup ? 8f : 28f;
+        float rightReserve = viewRow.IsGroup ? 8f : 34f;
         float available = Math.Max(8f, width - x - rightReserve);
         string name = row.Name;
         Color nameColor = viewRow.IsGroup ? palette.Fg : palette.Fg2;
@@ -811,8 +811,25 @@ internal sealed class ProcessTablePainter
         }
         else if (isHovered || isSelected)
         {
-            TextLayout more = Layout(engine, "⋯", StyleStatus, 20f);
-            dc.PaintLayout(more, new Point(width - 22f - more.Width, centerY - more.Height * 0.5f), palette.MutedFg);
+            DrawMoreButton(dc, palette, width, centerY);
+        }
+    }
+
+    private static void DrawMoreButton(DrawingContext dc, ProcessTablePalette palette, float nameWidth, float centerY)
+    {
+        const float buttonSize = 24f;
+        const float margin = 6f;
+        float buttonX = Math.Max(4f, nameWidth - margin - buttonSize);
+        float buttonY = centerY - (buttonSize * 0.5f);
+        var button = new Rect(buttonX, buttonY, buttonSize, buttonSize);
+        dc.FillRoundRect(new RoundRect(button, 5f), palette.CardBg);
+        dc.StrokeRoundRect(new RoundRect(button, 5f), palette.BorderSubtle, new Stroke(1f));
+        float centerX = buttonX + (buttonSize * 0.5f);
+        for (int i = -1; i <= 1; i++)
+        {
+            float dotX = centerX + (i * 5.5f) - 1.75f;
+            var dot = new Rect(dotX, centerY - 1.75f, 3.5f, 3.5f);
+            dc.FillRoundRect(new RoundRect(dot, 1.75f), palette.Fg2);
         }
     }
 

@@ -263,6 +263,32 @@ public sealed class McpSettings
     public string PipeName { get; set; } = "WinTask-Mcp";
 }
 
+/// <summary>One bounded local warning record (diagnosis banner or warning/error toast) for the warning center.</summary>
+public sealed record WarningHistoryEntry(
+    long TimestampUnixMs,
+    string Source,
+    string Severity,
+    string Title,
+    string Summary,
+    string? RuleId = null,
+    ProcessKey? ProcessKey = null,
+    string? ProcessName = null,
+    long? ReplayUnixMs = null,
+    HistoryMetricKind? Metric = null,
+    string? TargetPage = null);
+
+/// <summary>Diagnosis banner visibility and recent warning history (bounded, local, zero telemetry).</summary>
+public sealed class DiagnosisSettings
+{
+    public const int MaxHistoryEntries = 50;
+
+    public bool ShowBanners { get; set; } = true;
+
+    public bool ShowToastWarnings { get; set; } = true;
+
+    public List<WarningHistoryEntry> History { get; set; } = [];
+}
+
 /// <summary>Persisted column width overrides (DIP) for the Services / Startup / Connections tables.</summary>
 public sealed class ManagementTableSettings
 {
@@ -306,6 +332,8 @@ public sealed class AppSettings
 
     public McpSettings Mcp { get; set; } = new();
 
+    public DiagnosisSettings Diagnosis { get; set; } = new();
+
     public ManagementTableSettings Tables { get; set; } = new();
 
     /// <summary>Normalizes out-of-range or null nested objects after deserialization.</summary>
@@ -324,6 +352,8 @@ public sealed class AppSettings
         Connections ??= new ConnectionSettings();
         History ??= new HistorySettings();
         Mcp ??= new McpSettings();
+        Diagnosis ??= new DiagnosisSettings();
+        Diagnosis.History = NormalizeWarningHistory(Diagnosis.History);
         Tables ??= new ManagementTableSettings();
         Tables.Services = NormalizeTableWidths(Tables.Services);
         Tables.Startup = NormalizeTableWidths(Tables.Startup);
@@ -417,6 +447,61 @@ public sealed class AppSettings
 
         SchemaVersion = CurrentSchemaVersion;
         return this;
+    }
+
+    private static List<WarningHistoryEntry> NormalizeWarningHistory(List<WarningHistoryEntry>? entries)
+    {
+        var result = new List<WarningHistoryEntry>(DiagnosisSettings.MaxHistoryEntries);
+        if (entries is null)
+        {
+            return result;
+        }
+
+        for (int i = 0; i < entries.Count && result.Count < DiagnosisSettings.MaxHistoryEntries; i++)
+        {
+            WarningHistoryEntry? entry = entries[i];
+            if (entry is null)
+            {
+                continue;
+            }
+
+            string source = entry.Source == "toast" ? "toast" : "diagnosis";
+            string severity = entry.Severity switch
+            {
+                "critical" or "error" or "warning" or "info" => entry.Severity,
+                _ => "warning",
+            };
+            string title = Truncate(entry.Title, 160);
+            string summary = Truncate(entry.Summary, 600);
+            if (title.Length == 0 && summary.Length == 0)
+            {
+                continue;
+            }
+
+            result.Add(entry with
+            {
+                Source = source,
+                Severity = severity,
+                Title = title,
+                Summary = summary,
+                RuleId = entry.RuleId is null ? null : Truncate(entry.RuleId, 64),
+                ProcessName = entry.ProcessName is null ? null : Truncate(entry.ProcessName, 120),
+                TargetPage = entry.TargetPage is null ? null : Truncate(entry.TargetPage, 32),
+            });
+        }
+
+        return result;
+    }
+
+    private static string Truncate(string? value, int maxLength)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return string.Empty;
+        }
+
+        string trimmed = value.Trim();
+        return trimmed.Length <= maxLength ? trimmed : trimmed[..maxLength];
     }
 
     private static Dictionary<string, double> NormalizeTableWidths(Dictionary<string, double>? widths)

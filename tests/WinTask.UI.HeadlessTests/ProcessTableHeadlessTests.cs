@@ -2193,6 +2193,7 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(text).Contains("测试服务").WithComparison(StringComparison.Ordinal);
         await Assert.That(text).Contains("运行中").WithComparison(StringComparison.Ordinal);
         await Assert.That(host.FindAll(e => e.GetAttribute("aria-label") == "服务").Count).IsGreaterThan(0);
+        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-svc-icon-fallback")).Count).IsEqualTo(2).Because("services without a resolved icon use the neutral server icon instead of a generated letter");
 
         model.SetServiceFilter(ServiceStatusFilter.Stopped);
         host.RunFrames();
@@ -2559,6 +2560,56 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(model.Ui.Peek().ColumnOrder.SequenceEqual(originalOrder)).IsTrue();
         Rect restored = host.FindAll(e => HasClass(e, "wt-pt-head-cell")).First(e => e.TextContent.StartsWith("CPU", StringComparison.Ordinal)).GetBoundingClientRect();
         await Assert.That((double)restored.Left).IsCloseTo(cpuRect.Left, 1.5);
+    }
+
+    [Test]
+    public async Task ProcessTable_header_drag_survives_snapshot_refresh_and_settles_without_leftover_styles()
+    {
+        AppRuntime runtime = CreateRuntime();
+        await runtime.Sampler.SampleOnceAsync();
+        await runtime.Sampler.SampleOnceAsync();
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames(20);
+        AppModel model = page.Model!;
+
+        Element cpuHeader = host.FindAll(e => HasClass(e, "wt-pt-head-cell")).First(e => e.TextContent.StartsWith("CPU", StringComparison.Ordinal));
+        Element memoryHeader = host.FindAll(e => HasClass(e, "wt-pt-head-cell")).First(e => e.TextContent.StartsWith("内存", StringComparison.Ordinal));
+        Rect cpuRect = cpuHeader.GetBoundingClientRect();
+        Rect memoryRect = memoryHeader.GetBoundingClientRect();
+        double startX = cpuRect.Left + cpuRect.Width / 2;
+        double startY = cpuRect.Top + cpuRect.Height / 2;
+        double endX = memoryRect.Right + 12;
+        SendPointer(host, RawPointerEventType.Down, startX, startY, PointerButtons.Left, PointerButtons.Left);
+        host.RunFrames(4);
+        SendPointer(host, RawPointerEventType.Move, startX + 10, startY, PointerButtons.None, PointerButtons.Left);
+        host.RunFrames(4);
+
+        // Simulate the periodic snapshot refresh while the header drag is active.
+        await runtime.Sampler.SampleOnceAsync();
+        model.RefreshFromSnapshot(force: true);
+        host.RunFrames(20);
+        SendPointer(host, RawPointerEventType.Move, endX, startY, PointerButtons.None, PointerButtons.Left);
+        host.RunFrames(20);
+
+        Element duringCpu = host.FindAll(e => HasClass(e, "wt-pt-head-cell")).First(e => e.TextContent.StartsWith("CPU", StringComparison.Ordinal));
+        Element duringMemory = host.FindAll(e => HasClass(e, "wt-pt-head-cell")).First(e => e.TextContent.StartsWith("内存", StringComparison.Ordinal));
+        await Assert.That(duringCpu.HasVisualOverride).IsTrue().Because("dragged header keeps its visual offset after a snapshot refresh");
+        await Assert.That((double)duringCpu.GetBoundingClientRect().Left).IsGreaterThan(cpuRect.Left + 20d);
+        await Assert.That((double)duringMemory.GetBoundingClientRect().Left).IsLessThan(memoryRect.Left - 20d);
+
+        SendPointer(host, RawPointerEventType.Up, endX, startY, PointerButtons.Left, PointerButtons.None);
+        host.RunFrames(40);
+        await Assert.That(model.Ui.Peek().ColumnOrder.IndexOf(ProcessColumnKey.Cpu)).IsGreaterThan(model.Ui.Peek().ColumnOrder.IndexOf(ProcessColumnKey.Memory));
+        List<Element> cells = host.FindAll(e => HasClass(e, "wt-pt-head-cell"));
+        foreach (Element cell in cells)
+        {
+            await Assert.That(cell.HasVisualOverride).IsFalse().Because("drag offset is cleared after settle");
+            await Assert.That(cell.GetStyleOverride("transform")).IsNull();
+            await Assert.That(cell.GetStyleOverride("background")).IsNull();
+            await Assert.That(cell.GetStyleOverride("box-shadow")).IsNull();
+        }
     }
 
     [Test]
@@ -3006,6 +3057,79 @@ public sealed class ProcessTableHeadlessTests
         host.RunFrames(10);
         await Assert.That(host.Root.RootElement.TextContent).DoesNotContain("CPU 高负载").WithComparison(StringComparison.Ordinal);
         await Assert.That(host.Root.RootElement.TextContent).Contains("疑似资源泄漏").WithComparison(StringComparison.Ordinal);
+    }
+
+    [Test]
+    public async Task Diagnosis_banner_toggle_and_warning_history_center_work()
+    {
+        var diagnosis = new FakeDiagnosisService();
+        AppRuntime runtime = CreateRuntime(history: PopulatedHistory(), diagnosis: diagnosis);
+        await runtime.Sampler.SampleOnceAsync();
+        await runtime.Sampler.SampleOnceAsync();
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames(20);
+        AppModel model = page.Model!;
+        await model.LoadDiagnosisAsync(force: true);
+        host.RunFrames(20);
+
+        await Assert.That(model.WarningHistory.Value.Count).IsEqualTo(2);
+        Element stripHead = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-diag-strip-head"))).HasSingleItem();
+        await Assert.That(stripHead.TextContent).Contains("诊断提醒").WithComparison(StringComparison.Ordinal);
+        Element toggle = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-switch"))).HasSingleItem();
+        Rect toggleRect = toggle.GetBoundingClientRect();
+        double tx = toggleRect.Left + toggleRect.Width / 2;
+        double ty = toggleRect.Top + toggleRect.Height / 2;
+        SendPointer(host, RawPointerEventType.Down, tx, ty, PointerButtons.Left, PointerButtons.Left);
+        host.RunFrames(2);
+        SendPointer(host, RawPointerEventType.Up, tx, ty, PointerButtons.Left, PointerButtons.None);
+        host.RunFrames(20);
+        await Assert.That(model.Settings.Diagnosis.ShowBanners).IsFalse().Because("the inline switch turns diagnosis banners off");
+        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-diag-banner")).Count).IsEqualTo(0);
+        await Assert.That(model.WarningHistory.Value.Count).IsEqualTo(2).Because("history survives hiding the banners");
+
+        model.OpenWarningCenter();
+        host.RunFrames(20);
+        string centerText = host.Root.RootElement.TextContent;
+        await Assert.That(centerText).Contains("历史警告").WithComparison(StringComparison.Ordinal);
+        await Assert.That(centerText).Contains("疑似资源泄漏").WithComparison(StringComparison.Ordinal);
+        List<Element> historyRows = host.FindAll(e => HasClassToken(e, "wt-warn-history-row"));
+        await Assert.That(historyRows.Count).IsEqualTo(2);
+        WarningHistoryEntry cpuEntry = model.WarningHistory.Value.First(e => e.Title == "CPU 高负载");
+        await Assert.That(cpuEntry.ProcessKey).IsNotNull().Because("diagnosis evidence captures a jump target");
+        model.OpenWarningHistoryEntry(new WarningHistoryEntry(
+            1_700_000_000_000,
+            "diagnosis",
+            "warning",
+            "CPU 指标跳转",
+            "CPU 指标",
+            Metric: HistoryMetricKind.Cpu));
+        host.RunFrames(20);
+        await Assert.That(model.Ui.Peek().SettingsOpen).IsFalse();
+        await Assert.That(model.Ui.Peek().Page).IsEqualTo(AppPage.Performance).Because("history entry jumps to its evidence target");
+
+        model.SetDiagnosisBannersEnabled(true);
+        model.SetPage(AppPage.Processes);
+        host.RunFrames(20);
+        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-diag-banner")).Count).IsEqualTo(2);
+
+        int beforeToast = model.WarningHistory.Value.Count;
+        model.ShowToast("测试警告提示", NoticeKind.Warning);
+        host.RunFrames(10);
+        await Assert.That(model.WarningHistory.Value.Count).IsEqualTo(beforeToast + 1);
+        await Assert.That(model.WarningHistory.Value[0].Source).IsEqualTo("toast");
+
+        if (model.Ui.Peek().Toast is { } currentToast)
+        {
+            model.DismissToast(currentToast.Id);
+        }
+
+        model.UpdateSettings(s => s.Diagnosis.ShowToastWarnings = false);
+        model.ShowToast("静默记录警告", NoticeKind.Warning);
+        host.RunFrames(10);
+        await Assert.That(model.WarningHistory.Value.Count).IsEqualTo(beforeToast + 2).Because("hidden warning toasts still enter history");
+        await Assert.That(model.Ui.Peek().Toast).IsNull().Because("warning/error toast display can be switched off");
     }
 
     [Test]
