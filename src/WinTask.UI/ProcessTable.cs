@@ -743,6 +743,8 @@ public sealed class ProcessTable : Component
             children.Add(UiKit.Icon(sort.Descending ? WtIcons.ArrowDown : WtIcons.ArrowUp, 14, "wt-sort-arrow"));
         }
 
+        string contentClass = string.IsNullOrEmpty(summary) ? "wt-head-content" : "wt-head-content has-summary";
+
         bool rightAligned = key is not (ProcessColumnKey.Name or ProcessColumnKey.Status);
         string cls = "wt-pt-head-cell" + (rightAligned ? " num" : string.Empty)
             + (key == ProcessColumnKey.Name ? " name" : string.Empty)
@@ -767,6 +769,11 @@ public sealed class ProcessTable : Component
         resizer.Attributes["aria-valuenow"] = width.ToString("0", CultureInfo.InvariantCulture);
         resizer.Attributes["aria-valuemin"] = ProcessColumnLayout.MinWidth(key).ToString("0", CultureInfo.InvariantCulture);
         resizer.Attributes["aria-valuemax"] = ProcessColumnLayout.MaxWidth(key).ToString("0", CultureInfo.InvariantCulture);
+        resizer.OnClick = e =>
+        {
+            e.PreventDefault();
+            e.StopPropagation();
+        };
 
         var headerCell = new Div
         {
@@ -813,7 +820,7 @@ public sealed class ProcessTable : Component
             OnKeyDown = e => OnHeaderKeyDown(key, e),
             Children =
             [
-                new Div { Class = "wt-head-content", Children = children },
+                new Div { Class = contentClass, Children = children },
                 resizer,
             ],
         };
@@ -853,7 +860,7 @@ public sealed class ProcessTable : Component
         Rect rootRect = root.GetBoundingClientRect();
         double left = cell.Width > 0 ? cell.Left - rootRect.Left + 8 : 8;
         tip.SetStyleOverride("left", left.ToString("0.#", CultureInfo.InvariantCulture) + "px");
-        tip.SetStyleOverride("top", "46px");
+        tip.SetStyleOverride("top", "58px");
         tip.SetStyleOverride("display", "block");
         _headTipKey = key;
     }
@@ -1384,9 +1391,14 @@ public sealed class ProcessTable : Component
         _dragLastDelta = 0;
         _columnDragActive = false;
         _dragTargetIndex = -1;
-        if (!cancel && wasActive)
+        if (wasActive)
         {
             _suppressHeaderClick = true;
+            Root?.RequestAfterLayout(() => _suppressHeaderClick = false);
+        }
+
+        if (!cancel && wasActive)
+        {
             if (target >= 0)
             {
                 Model?.MoveColumnTo(key, target);
@@ -1409,6 +1421,8 @@ public sealed class ProcessTable : Component
         _dragCaptureTarget = null;
         _columnDragActive = false;
         _dragTargetIndex = -1;
+        _suppressHeaderClick = true;
+        Root?.RequestAfterLayout(() => _suppressHeaderClick = false);
         ApplyLayoutOverride(CurrentViewportWidth());
         if (oldLefts is not null && Model?.Settings.Appearance.ReduceMotion != true)
         {

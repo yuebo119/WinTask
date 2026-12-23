@@ -18,7 +18,7 @@
 | `dotnet test --solution WinTask.slnx -c Release --no-build` | **196/196 通过**（Domain 15、Engine 77、Windows 集成 39、UI Headless 65）；0 失败、0 跳过 | 通过 |
 | `dotnet list WinTask.slnx package --vulnerable --include-transitive --no-restore` | 全部项目未发现已知漏洞 | 通过 |
 | `dotnet run --project tests/WinTask.GoldenShots -c Release -- --check-english` | `English UI scan passed`（扫描范围扩展到历史/提醒/规则设置分类，补齐新增 70+ 条英文翻译） | 通过 |
-| `dotnet publish src/WinTask.Desktop -c Release -r win-x64 -p:PublishAot=true -p:Version=0.3.0-dev -o artifacts/publish/win-x64` | 成功；`WinTask.exe` **24,212,992 字节** | 通过 |
+| `dotnet publish src/WinTask.Desktop -c Release -r win-x64 -p:PublishAot=true -p:Version=0.3.0-dev -o artifacts/publish/win-x64` | 成功；`WinTask.exe` **24,216,576 字节** | 通过 |
 | `WinTask.exe --version` | `WinTask 0.3.0-dev` | 通过 |
 | `dotnet run --project tests/WinTask.GoldenShots -c Release --no-build -- --check` | 42/42 黄金截图逐像素一致（AwAUI 0.3.8 + 本轮视觉基线已更新） | 通过 |
 | AOT `WinTask.exe --cli processes --json --limit 1` / `performance --json` | 输出 `schemaVersion=1` JSON 与真实数据 | 通过 |
@@ -111,6 +111,13 @@
 - **应用/后台分组行**：`ProcessTablePalette` 新增 `SectionBg = CardBg`，分组标题行不再填充深色 `Muted` 横行；改为无填充（与行背景一致）+ 顶部内缩 1 px `BorderSubtle` 分隔线 + `Fg2` 标签，保留应用组行的极浅 `GroupBg` 层级，视觉接近 Windows 任务管理器的轻量分组标题。
 - **统一动效与减少动效**：新增全局动效 token `--wt-motion-fast: 120ms`、`--wt-motion-base: 160ms`、`--wt-motion-layout: 180ms`、`--wt-ease-standard: cubic-bezier(0.2,0,0,1)`、`--wt-ease-out: cubic-bezier(0.22,1,0.36,1)`；表头/资源卡重排统一 180 ms ease-out，开关/滚动条/卡片与通用交互控件统一 120–160 ms；菜单、Toast、页面切换、图表刷新、行悬停绘制保持即时。`data-wt-reduce-motion="true"` 与 `prefers-reduced-motion` 将三段时长归零并保留全局 `transition/animation: none`，代码侧表头/资源拖动让位与落位 FLIP 在减少动效下直接跳过，拖动仍跟手且位置即时生效。
 - **门禁**：Release 构建 0 警告 0 错误；`dotnet format --verify-no-changes` 通过；196/196 测试通过；`GoldenShots --check-english` 通过；42/42 黄金截图重建并逐像素一致。
+
+### 3.8 表头任务管理器风格与警告气泡收口（2026-12-23）
+
+- **表头重做**：进程表头高度提升到 54 px（含 1 px 底部边框共 55 px），改为 Windows 任务管理器式两行布局：带系统汇总的列上方 16 px 粗体汇总值、下方 13 px 列标题与排序箭头（DOM 顺序仍为标题在前以保持既有可访问性与测试语义）；列间加入 13 px 内缩的 1 px 竖向分隔线；表头底部只保留一条 `--wt-border-subtle` 细线并移除分组标题行顶部分隔线，避免表头/内容边框重叠加深。
+- **拖动/排序/列宽交互**：表头拖动、排序与列宽边界分工明确：拖动表头整列跟随指针、点击表头排序、拖动边界调整列宽；列宽边界增加点击阻止避免拖动后误触排序；拖动/取消后的点击抑制在布局帧后自动释放，避免下一次表头点击被吞；列宽继续按指针左右方向自然增减（上一节算法）。
+- **历史警告气泡**：提示框宽度调整为 320 px 独立气泡（不再与原卡片同尺寸），标题/摘要使用更高优先级规则覆盖全局 `white-space: nowrap`，长文本按宽度完整换行不溢出；页面级指针移动/离开与列表/行离开共同驱动隐藏，鼠标移出当前警告行即关闭提示，不再常驻。
+- **门禁**：Release 构建 0 警告 0 错误；`dotnet format --verify-no-changes` 通过；196/196 测试通过（Headless 65）；`GoldenShots --check-english` 通过；42/42 黄金截图重建并逐像素一致。
 
 ### 3.4 短时 soak
 
