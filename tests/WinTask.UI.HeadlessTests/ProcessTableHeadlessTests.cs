@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -321,7 +322,8 @@ public sealed class ProcessTableHeadlessTests
         IRuleService? rules = null,
         IWaitChainProbe? waitChain = null,
         ISignatureService? signatures = null,
-        IProcessDiagnosticsService? processDiagnostics = null)
+        IProcessDiagnosticsService? processDiagnostics = null,
+        SimpleActionService? actions = null)
     {
         var store = new SnapshotStore();
         var processSource = new SimpleProcessSource();
@@ -330,7 +332,7 @@ public sealed class ProcessTableHeadlessTests
             store,
             TimeProvider.System,
             new SamplingOptions { SourceBudgetMs = 500 });
-        var actions = new SimpleActionService();
+        actions ??= new SimpleActionService();
         return new AppRuntime
         {
             Snapshots = store,
@@ -1237,6 +1239,64 @@ public sealed class ProcessTableHeadlessTests
     }
 
     [Test]
+    public async Task PerformancePage_resource_drag_survives_snapshot_refresh_and_restores_card_style()
+    {
+        AppRuntime runtime = CreateRuntime();
+        await runtime.Sampler.SampleOnceAsync();
+        var settings = ChineseSettings();
+        settings.Startup.DefaultPage = AppPage.Performance;
+        var page = new ShellPage { Runtime = runtime, Settings = settings, AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames(20);
+        AppModel model = page.Model!;
+
+        List<Element> items = host.FindAll(e => HasClass(e, "wt-res-item"));
+        Rect first = items[0].GetBoundingClientRect();
+        Rect second = items[1].GetBoundingClientRect();
+        double x = first.Left + Math.Min(40f, first.Width / 2f);
+        double startY = first.Top + first.Height / 2f;
+        double endY = second.Top + second.Height + 4f;
+        SendPointer(host, RawPointerEventType.Down, x, startY, PointerButtons.Left, PointerButtons.Left);
+        host.RunFrames(4);
+        SendPointer(host, RawPointerEventType.Move, x, startY + 6, PointerButtons.None, PointerButtons.Left);
+        host.RunFrames(4);
+
+        // Simulate the 1-second snapshot refresh that rebuilds the page mid-drag.
+        await runtime.Sampler.SampleOnceAsync();
+        model.RefreshFromSnapshot(force: true);
+        host.RunFrames(20);
+        SendPointer(host, RawPointerEventType.Move, x, endY, PointerButtons.None, PointerButtons.Left);
+        host.RunFrames(20);
+
+        List<Element> duringRefresh = host.FindAll(e => HasClass(e, "wt-res-item"));
+        await Assert.That((double)duringRefresh[0].GetBoundingClientRect().Top).IsGreaterThan(first.Top + 20d)
+            .Because("dragged card still follows the pointer after a snapshot refresh");
+        await Assert.That((double)duringRefresh[0].GetBoundingClientRect().Left).IsCloseTo(first.Left, 1.5)
+            .Because("dragging only moves vertically and never shifts horizontally");
+        await Assert.That((double)duringRefresh[1].GetBoundingClientRect().Top).IsLessThan(second.Top - 20d)
+            .Because("sibling card keeps its shifted slot after a snapshot refresh");
+
+        SendPointer(host, RawPointerEventType.Up, x, endY, PointerButtons.Left, PointerButtons.None);
+        host.RunFrames(40);
+        await Assert.That(model.Settings.Performance.ResourceOrder[0]).IsEqualTo("memory");
+        List<Element> settled = host.FindAll(e => HasClass(e, "wt-res-item"));
+        foreach (Element element in settled)
+        {
+            await Assert.That(HasClass(element, "dragging")).IsFalse().Because("drag class and lifted style reset after drop");
+            await Assert.That(element.HasVisualOverride).IsFalse().Because("drag transform override is cleared after drop");
+            await Assert.That(element.GetStyleOverride("transform")).IsNull();
+            await Assert.That(element.GetStyleOverride("background")).IsNull().Because("lifted drag background returns to normal");
+            await Assert.That(element.GetStyleOverride("box-shadow")).IsNull().Because("lifted drag shadow returns to normal");
+        }
+
+        for (int i = 0; i + 1 < settled.Count; i++)
+        {
+            await Assert.That(settled[i].GetBoundingClientRect().Bottom).IsLessThanOrEqualTo(settled[i + 1].GetBoundingClientRect().Top + 1f);
+        }
+    }
+
+    [Test]
     public async Task Theme_applies_thin_scrollbars_and_switches_thumb_color_in_dark_mode()
     {
         AppRuntime runtime = CreateRuntime();
@@ -1891,8 +1951,13 @@ public sealed class ProcessTableHeadlessTests
 
     private sealed class SimpleActionService : IProcessActionService
     {
-        public ValueTask<CommandOutcome> ExecuteAsync(ProcessCommand command, CancellationToken cancellationToken = default) =>
-            ValueTask.FromResult(CommandOutcome.Ok("done"));
+        public List<ProcessCommand> Commands { get; } = [];
+
+        public ValueTask<CommandOutcome> ExecuteAsync(ProcessCommand command, CancellationToken cancellationToken = default)
+        {
+            Commands.Add(command);
+            return ValueTask.FromResult(CommandOutcome.Ok("done"));
+        }
     }
 
     private sealed class SimplePrivilegeBroker : IPrivilegeBroker
@@ -2605,6 +2670,10 @@ public sealed class ProcessTableHeadlessTests
 
         public int ImportCalls { get; private set; }
 
+        public string? ExportPathOverride { get; set; }
+
+        public string? ImportPathOverride { get; set; }
+
         public int DeleteAllCalls { get; private set; }
 
         public ProcessKey? DeletedProcess { get; private set; }
@@ -2675,13 +2744,13 @@ public sealed class ProcessTableHeadlessTests
         public ValueTask<Result<HistoryExportResult>> ExportWtTraceAsync(HistoryExportRequest request, CancellationToken cancellationToken = default)
         {
             ExportCalls++;
-            return ValueTask.FromResult(Result<HistoryExportResult>.Success(new HistoryExportResult(true, request.OutputPath, 1024, "abc", null)));
+            return ValueTask.FromResult(Result<HistoryExportResult>.Success(new HistoryExportResult(true, ExportPathOverride ?? request.OutputPath, 1024, "abc", null)));
         }
 
         public ValueTask<Result<HistoryImportResult>> ImportWtTraceAsync(HistoryImportRequest request, CancellationToken cancellationToken = default)
         {
             ImportCalls++;
-            return ValueTask.FromResult(Result<HistoryImportResult>.Success(new HistoryImportResult(true, @"C:\fake\imports\imported.db", 2, 3, 1, "1", null)));
+            return ValueTask.FromResult(Result<HistoryImportResult>.Success(new HistoryImportResult(true, ImportPathOverride ?? @"C:\fake\imports\imported.db", 2, 3, 1, "1", null)));
         }
     }
 
@@ -2752,7 +2821,28 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(text).Contains("demo.exe").WithComparison(StringComparison.Ordinal);
         await Assert.That(text).Contains("平均 CPU").WithComparison(StringComparison.Ordinal);
         await Assert.That(text).DoesNotContain("历史页将在 0.3.0 开放").WithComparison(StringComparison.Ordinal);
-        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-kpi-card")).Count).IsEqualTo(5);
+        List<Element> kpiCards = host.FindAll(e => HasClassToken(e, "wt-kpi-card"));
+        await Assert.That(kpiCards.Count).IsEqualTo(5);
+        Rect firstKpi = kpiCards[0].GetBoundingClientRect();
+        foreach (Element kpi in kpiCards)
+        {
+            Rect kpiRect = kpi.GetBoundingClientRect();
+            await Assert.That((double)kpiRect.Height).IsCloseTo(firstKpi.Height, 1.5).Because("KPI cards share one row height");
+        }
+
+        Element chartCard = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-hist-chart-card"))).HasSingleItem();
+        Element timelineCard = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-hist-timeline-card"))).HasSingleItem();
+        Element topCard = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-hist-top-card"))).HasSingleItem();
+        Element diagCard = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-hist-diag-stack"))).HasSingleItem();
+        Rect chartRect = chartCard.GetBoundingClientRect();
+        Rect timelineRect = timelineCard.GetBoundingClientRect();
+        Rect topRect = topCard.GetBoundingClientRect();
+        Rect diagRect = diagCard.GetBoundingClientRect();
+        await Assert.That((double)timelineRect.Width).IsCloseTo(diagRect.Width, 1.5).Because("right-side cards share one column width");
+        await Assert.That((double)chartRect.Right).IsCloseTo(topRect.Right, 1.5).Because("left card edges align across rows");
+        await Assert.That((double)timelineRect.Left).IsCloseTo(diagRect.Left, 1.5);
+        await Assert.That((double)chartRect.Bottom).IsCloseTo(timelineRect.Bottom, 1.5).Because("chart and timeline card bottoms align");
+        await Assert.That((double)topRect.Bottom).IsCloseTo(diagRect.Bottom, 1.5).Because("top-process and diagnosis card bottoms align");
 
         model.SetHistoryMetric(HistoryMetricKind.Memory);
         host.RunFrames(10);
@@ -2825,6 +2915,66 @@ public sealed class ProcessTableHeadlessTests
         }
 
         await Assert.That(history.DeleteAllCalls).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task History_export_and_import_toasts_offer_open_folder_action()
+    {
+        string exportFile = Path.Combine(Path.GetTempPath(), "wintask-export-" + Guid.NewGuid().ToString("N") + ".wtrace");
+        string importFile = Path.Combine(Path.GetTempPath(), "wintask-import-" + Guid.NewGuid().ToString("N") + ".db");
+        File.WriteAllText(exportFile, "wtrace");
+        File.WriteAllText(importFile, "db");
+        try
+        {
+            FakeHistoryService history = PopulatedHistory();
+            history.ExportPathOverride = exportFile;
+            history.ImportPathOverride = importFile;
+            var actions = new SimpleActionService();
+            AppRuntime runtime = CreateRuntime(history: history, actions: actions);
+            await runtime.Sampler.SampleOnceAsync();
+            var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+            var host = new UiHost(page, 1240, 800);
+            page.RefreshNow();
+            host.RunFrames(20);
+            AppModel model = page.Model!;
+
+            await model.ExportHistoryAsync(0, 1);
+            host.RunFrames(20);
+            Element exportAction = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-toast-action"))).HasSingleItem();
+            await Assert.That(exportAction.TextContent).Contains("打开所在文件夹").WithComparison(StringComparison.Ordinal);
+            Rect exportRect = exportAction.GetBoundingClientRect();
+            double ex = exportRect.Left + exportRect.Width / 2;
+            double ey = exportRect.Top + exportRect.Height / 2;
+            SendPointer(host, RawPointerEventType.Down, ex, ey, PointerButtons.Left, PointerButtons.Left);
+            host.RunFrames(2);
+            SendPointer(host, RawPointerEventType.Up, ex, ey, PointerButtons.Left, PointerButtons.None);
+            host.RunFrames(20);
+            await Assert.That(actions.Commands.Count).IsEqualTo(1);
+            await Assert.That(actions.Commands[0].Kind).IsEqualTo(ProcessCommandKind.OpenFileLocation);
+            await Assert.That(actions.Commands[0].ExecutablePath).IsEqualTo(exportFile);
+            await Assert.That(model.Ui.Peek().Toast).IsNull();
+
+            model.PickPathAsync = _ => Task.FromResult<string?>(importFile);
+            await model.ImportHistoryAsync();
+            host.RunFrames(20);
+            Element importAction = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-toast-action"))).HasSingleItem();
+            Rect importRect = importAction.GetBoundingClientRect();
+            double ix = importRect.Left + importRect.Width / 2;
+            double iy = importRect.Top + importRect.Height / 2;
+            SendPointer(host, RawPointerEventType.Down, ix, iy, PointerButtons.Left, PointerButtons.Left);
+            host.RunFrames(2);
+            SendPointer(host, RawPointerEventType.Up, ix, iy, PointerButtons.Left, PointerButtons.None);
+            host.RunFrames(20);
+            await Assert.That(actions.Commands.Count).IsEqualTo(2);
+            await Assert.That(actions.Commands[1].Kind).IsEqualTo(ProcessCommandKind.OpenFileLocation);
+            await Assert.That(actions.Commands[1].ExecutablePath).IsEqualTo(importFile);
+            await Assert.That(model.Ui.Peek().Toast).IsNull();
+        }
+        finally
+        {
+            File.Delete(exportFile);
+            File.Delete(importFile);
+        }
     }
 
     [Test]

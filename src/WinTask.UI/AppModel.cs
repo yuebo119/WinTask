@@ -25,7 +25,9 @@ public enum CpuChartMode
     Numa = 2,
 }
 
-public sealed record Notice(string Message, NoticeKind Kind, long Id);
+public sealed record NoticeAction(string Label, Func<Task> Run);
+
+public sealed record Notice(string Message, NoticeKind Kind, long Id, NoticeAction? Action = null);
 
 public sealed record SnapshotView(
     ProcessRowCollection Rows,
@@ -1200,12 +1202,29 @@ public sealed partial class AppModel
 
     public void SetNewTaskInput(string path, string args) => UpdateUi(s => s with { NewTaskPath = path, NewTaskArgs = args });
 
-    public void ShowToast(string message, NoticeKind kind = NoticeKind.Info)
+    public void ShowToast(string message, NoticeKind kind = NoticeKind.Info, NoticeAction? action = null)
     {
         long id = Interlocked.Increment(ref _noticeSequence);
-        Ui.Update(s => s with { Toast = new Notice(message, kind, id) });
-        _ = ClearToastAsync(id, kind is NoticeKind.Warning or NoticeKind.Error ? 6000 : 3600);
+        NoticeAction? wrapped = action is null
+            ? null
+            : new NoticeAction(action.Label, async () =>
+            {
+                DismissToast(id);
+                try
+                {
+                    await action.Run().ConfigureAwait(false);
+                }
+                catch (Exception ex) when (ex is not OutOfMemoryException)
+                {
+                    ShowToast("操作失败", NoticeKind.Error);
+                }
+            });
+        Ui.Update(s => s with { Toast = new Notice(message, kind, id, wrapped) });
+        int durationMs = action is not null ? 9000 : kind is NoticeKind.Warning or NoticeKind.Error ? 6000 : 3600;
+        _ = ClearToastAsync(id, durationMs);
     }
+
+    public void DismissToast(long id) => Ui.Update(s => s.Toast?.Id == id ? s with { Toast = null } : s);
 
     private async Task ClearToastAsync(long id, int durationMs)
     {

@@ -1769,10 +1769,20 @@ public static partial class Overlays
             NoticeKind.Error => WtIcons.Alert,
             _ => WtIcons.Info,
         };
+        var children = new NodeList
+        {
+            UiKit.Icon(icon, 16),
+            new Text(toast.Message),
+        };
+        if (toast.Action is { } action)
+        {
+            children.Add(UiKit.Button(action.Label, () => _ = action.Run(), "small wt-toast-action", icon: WtIcons.Folder));
+        }
+
         return new Div
         {
             Class = "wt-toast-region",
-            Children = [new Div { Class = cls, AriaLabel = "通知", Children = [UiKit.Icon(icon, 16), new Text(toast.Message)] }],
+            Children = [new Div { Class = cls, AriaLabel = "通知", Children = children }],
         };
     }
 }

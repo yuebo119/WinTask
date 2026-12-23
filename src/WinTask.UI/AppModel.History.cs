@@ -248,9 +248,13 @@ public sealed partial class AppModel
         string fileName = "history-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + ".wtrace";
         string path = Path.Combine(directory, fileName);
         Result<HistoryExportResult> result = await history.ExportWtTraceAsync(new HistoryExportRequest(path, fromUnixMs, toUnixMs, RedactSensitive: true, Overwrite: false)).ConfigureAwait(false);
-        if (result.IsSuccess && result.Value.Success)
+        string? exportedPath = result.IsSuccess ? result.Value.OutputPath : null;
+        if (result.IsSuccess && result.Value.Success && !string.IsNullOrWhiteSpace(exportedPath))
         {
-            ShowToast("已导出 .wtrace（默认脱敏）：" + result.Value.OutputPath, NoticeKind.Success);
+            ShowToast(
+                "已导出 .wtrace（默认脱敏）：" + exportedPath,
+                NoticeKind.Success,
+                new NoticeAction("打开所在文件夹", () => RevealHistoryFileAsync(exportedPath)));
         }
         else
         {
@@ -274,15 +278,36 @@ public sealed partial class AppModel
         }
 
         Result<HistoryImportResult> result = await history.ImportWtTraceAsync(new HistoryImportRequest(path)).ConfigureAwait(false);
-        if (result.IsSuccess && result.Value.Success)
+        string? importedPath = result.IsSuccess ? result.Value.DatabasePath : null;
+        if (result.IsSuccess && result.Value.Success && !string.IsNullOrWhiteSpace(importedPath))
         {
             ShowToast(
-                string.Create(CultureInfo.InvariantCulture, $"已导入只读副本（{result.Value.FramesImported} 帧，{result.Value.SamplesImported} 进程样本）：{result.Value.DatabasePath}"),
-                NoticeKind.Success);
+                string.Create(CultureInfo.InvariantCulture, $"已导入只读副本（{result.Value.FramesImported} 帧，{result.Value.SamplesImported} 进程样本）：{importedPath}"),
+                NoticeKind.Success,
+                new NoticeAction("打开所在文件夹", () => RevealHistoryFileAsync(importedPath)));
         }
         else
         {
             ShowToast(result.Error?.Message ?? result.Value?.Error ?? "导入 .wtrace 失败", NoticeKind.Error);
+        }
+    }
+
+    private async Task RevealHistoryFileAsync(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+        {
+            ShowToast("找不到文件", NoticeKind.Warning);
+            return;
+        }
+
+        CommandOutcome outcome = await Runtime.Actions.ExecuteAsync(new ProcessCommand
+        {
+            Kind = ProcessCommandKind.OpenFileLocation,
+            ExecutablePath = path,
+        }).ConfigureAwait(false);
+        if (!outcome.Success)
+        {
+            ShowToast(outcome.Message ?? "无法打开所在文件夹", NoticeKind.Warning);
         }
     }
 
