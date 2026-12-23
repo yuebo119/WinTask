@@ -475,24 +475,26 @@ public sealed class ProcessPage : Component
 
     private static ContextMenuModel BuildGroupMenu(AppModel model, SnapshotView snapshot, ProcessViewRow viewRow, double x, double y)
     {
-        var members = new List<ProcessRowView>();
-        ProcessRowCollection rows = snapshot.Rows;
-        for (int i = 0; i < rows.Length; i++)
-        {
-            ProcessRowView candidate = rows[i];
-            if (string.Equals(ProcessViewLogic.GroupKeyOf(candidate), viewRow.GroupKey, StringComparison.OrdinalIgnoreCase))
-            {
-                members.Add(candidate);
-            }
-        }
-
+        IReadOnlyList<ProcessViewLogic.ProcessGroupMember> groupMembers = ProcessViewLogic.GetGroupMembers(
+            snapshot.Rows,
+            model.Settings.ProcessTable.GroupingMode,
+            viewRow.GroupKey);
+        var members = new List<ProcessRowView>(groupMembers.Count);
+        ProcessRowView? rootMember = null;
         ProcessRow? windowTarget = null;
-        for (int i = 0; i < members.Count; i++)
+        for (int i = 0; i < groupMembers.Count; i++)
         {
-            if (members[i].HasVisibleWindow)
+            ProcessViewLogic.ProcessGroupMember member = groupMembers[i];
+            ProcessRowView candidate = member.Row;
+            members.Add(candidate);
+            if (windowTarget is null && candidate.HasVisibleWindow)
             {
-                windowTarget = members[i].ToRow();
-                break;
+                windowTarget = candidate.ToRow();
+            }
+
+            if (rootMember is null && member.Reason is ProcessGroupReason.MainWindow or ProcessGroupReason.GroupRoot)
+            {
+                rootMember = candidate;
             }
         }
 
@@ -506,9 +508,13 @@ public sealed class ProcessPage : Component
         }
 
         items.Add(new ContextMenuItem("结束任务", Destructive: true, Invoke: () => _ = model.RequestBatchCommandAsync(ProcessCommandKind.EndProcess, members)));
-        items.Add(new ContextMenuItem("结束进程树", Destructive: true, Invoke: members.Count > 0 ? () => _ = model.RequestEndTreeAsync(members[0]) : null, Disabled: members.Count == 0));
+        items.Add(new ContextMenuItem(
+            "结束进程树",
+            Destructive: true,
+            Invoke: members.Count > 0 ? () => _ = model.RequestEndTreeAsync(rootMember ?? members[0]) : null,
+            Disabled: members.Count == 0));
         items.Add(new ContextMenuItem(string.Empty, IsSeparator: true));
-        items.Add(new ContextMenuItem("复制分组信息", Invoke: () => _ = model.CopyTextAndToastAsync(BuildGroupTsv(members), "已复制分组信息")));
+        items.Add(new ContextMenuItem("复制分组信息", Invoke: () => _ = model.CopyTextAndToastAsync(BuildGroupTsv(groupMembers), "已复制分组信息")));
         items.Add(new ContextMenuItem(viewRow.IsExpanded ? "折叠分组" : "展开分组", Invoke: () => model.ToggleGroupCollapsed(viewRow.GroupKey)));
         return new ContextMenuModel(items, x, y);
     }
@@ -567,21 +573,42 @@ public sealed class ProcessPage : Component
             MetricFormatter.FormatPercent(row.GpuPercent),
             Loc.T(MetricFormatter.FormatPowerLevel(row.Power)));
 
-    private static string BuildGroupTsv(IReadOnlyList<ProcessRowView> members)
+    private static string BuildGroupTsv(IReadOnlyList<ProcessViewLogic.ProcessGroupMember> members)
     {
-        var builder = new System.Text.StringBuilder(Loc.T("名称\tPID\t状态\tCPU\t内存\n"));
+        var builder = new System.Text.StringBuilder(Loc.T("名称\tPID\t状态\tCPU\t内存\t归属原因\n"));
         for (int i = 0; i < members.Count; i++)
         {
-            ProcessRowView row = members[i];
+            ProcessRowView row = members[i].Row;
             builder.Append(row.Name).Append('\t')
                 .Append(row.Pid.ToString(CultureInfo.InvariantCulture)).Append('\t')
                 .Append(Loc.T(row.Status)).Append('\t')
                 .Append(MetricFormatter.FormatPercent(row.CpuPercent)).Append('\t')
-                .AppendLine(MetricFormatter.FormatProcessMemory(row.MemoryBytes));
+                .Append(MetricFormatter.FormatProcessMemory(row.MemoryBytes)).Append('\t')
+                .AppendLine(Loc.T(GroupReasonFull(members[i].Reason)));
         }
 
         return builder.ToString();
     }
+
+    internal static string GroupReasonShort(ProcessGroupReason reason) => reason switch
+    {
+        ProcessGroupReason.MainWindow => "主窗口",
+        ProcessGroupReason.GroupRoot => "后台主进程",
+        ProcessGroupReason.SameExecutable => "同一程序",
+        ProcessGroupReason.ChildProcess => "子进程",
+        ProcessGroupReason.SameIdentity => "应用身份",
+        _ => string.Empty,
+    };
+
+    internal static string GroupReasonFull(ProcessGroupReason reason) => reason switch
+    {
+        ProcessGroupReason.MainWindow => "主窗口进程",
+        ProcessGroupReason.GroupRoot => "后台应用主进程",
+        ProcessGroupReason.SameExecutable => "同一可执行文件",
+        ProcessGroupReason.ChildProcess => "子进程树",
+        ProcessGroupReason.SameIdentity => "同一应用身份",
+        _ => string.Empty,
+    };
 
     /// <summary>Builds the non-modal right-side detail sheet (448 px) for the selected process.</summary>
     public static Node? BuildDetailSheet(AppModel model, UiState ui, SnapshotView snapshot)
@@ -812,7 +839,21 @@ public sealed class ProcessPage : Component
             detailsKv.Children.Add(UiKit.Kv("句柄数", row.HandleCount.ToString(CultureInfo.InvariantCulture)));
             detailsKv.Children.Add(UiKit.Kv("优先级", PriorityName(row.Priority)));
             detailsKv.Children.Add(UiKit.Kv("会话", row.SessionId.ToString(CultureInfo.InvariantCulture)));
-            detailsKv.Children.Add(UiKit.Kv("分组", row.GroupName ?? ProcessViewLogic.GroupKeyOf(row)));
+            ProcessViewLogic.ProcessGroupMembership? membership = ProcessViewLogic.FindGroupMembership(
+                snapshot.Rows,
+                model.Settings.ProcessTable.GroupingMode,
+                row.Key);
+            detailsKv.Children.Add(UiKit.Kv("分组", membership?.GroupName ?? row.GroupName ?? ProcessViewLogic.GroupKeyOf(row)));
+            if (membership is { } groupInfo && groupInfo.Reason != ProcessGroupReason.None)
+            {
+                string reasonText = Loc.T(GroupReasonFull(groupInfo.Reason));
+                if (groupInfo.Reason == ProcessGroupReason.ChildProcess && row.ParentPid != 0)
+                {
+                    reasonText += string.Create(CultureInfo.InvariantCulture, $" · PID {row.ParentPid}");
+                }
+
+                detailsKv.Children.Add(UiKit.Kv("归属原因", reasonText));
+            }
             detailsKv.Children.Add(UiKit.Kv("工作集（Private WS）", MetricFormatter.FormatBytes(row.WorkingSetBytes)));
             detailsKv.Children.Add(UiKit.Kv("提交大小", MetricFormatter.FormatBytes(row.CommitBytes)));
             double? sharedBytes = row.WorkingSetBytes is { } ws && row.MemoryBytes is { } pws ? Math.Max(0d, ws - pws) : null;

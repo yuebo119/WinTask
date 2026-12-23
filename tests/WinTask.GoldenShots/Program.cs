@@ -503,7 +503,7 @@ internal static class Program
         model.CancelActionConfirm();
 
         // Settings, legal, shortcuts, new task, classic menus.
-        string[] categories = ["appearance", "startup", "components", "refresh", "permission", "history", "cleanup", "alerts", "rules", "language", "update", "about"];
+        string[] categories = ["appearance", "process", "startup", "components", "refresh", "permission", "history", "cleanup", "alerts", "rules", "language", "update", "about"];
         model.OpenSettings(categories[0]);
         foreach (string category in categories)
         {

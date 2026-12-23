@@ -895,9 +895,23 @@ internal sealed class ProcessTablePainter
                 dc.PaintLayout(countLayout, new Point(cellX + countX, centerY - countLayout.Height * 0.5f), palette.MutedFg);
             }
         }
-        else if (isHovered || isSelected)
+        else
         {
-            DrawMoreButton(dc, palette, cellX, width, centerY);
+            if (viewRow.Depth > 0 && viewRow.GroupReason != ProcessGroupReason.None)
+            {
+                string reasonText = "· " + Loc.T(ProcessPage.GroupReasonShort(viewRow.GroupReason));
+                float reasonX = x + Math.Min(nameLayout.Width, available) + 6f;
+                if (reasonX < width - 12f)
+                {
+                    TextLayout reasonLayout = Layout(engine, reasonText, StyleStatus, Math.Max(8f, width - reasonX - 38f));
+                    dc.PaintLayout(reasonLayout, new Point(cellX + reasonX, centerY - reasonLayout.Height * 0.5f), palette.MutedFg);
+                }
+            }
+
+            if (isHovered || isSelected)
+            {
+                DrawMoreButton(dc, palette, cellX, width, centerY);
+            }
         }
     }
 

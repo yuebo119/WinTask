@@ -333,10 +333,11 @@ public sealed class ProcessTableHeadlessTests
         IProcessDiagnosticsService? processDiagnostics = null,
         SimpleActionService? actions = null,
         Func<string, ValueTask<Result<IHistoryService>>>? historyCopy = null,
-        Func<CleanupSettings, LocalDataCleanupResult>? cleanup = null)
+        Func<CleanupSettings, LocalDataCleanupResult>? cleanup = null,
+        IProcessSnapshotSource? snapshotSource = null)
     {
         var store = new SnapshotStore();
-        var processSource = new SimpleProcessSource();
+        IProcessSnapshotSource processSource = snapshotSource ?? new SimpleProcessSource();
         var sampler = new SamplingCoordinator(
             new SamplingSources(processSource),
             store,
@@ -2110,6 +2111,72 @@ public sealed class ProcessTableHeadlessTests
         }
     }
 
+    private sealed class TreeProcessSource : IProcessSnapshotSource
+    {
+        private int _calls;
+
+        private static RawProcessSample Sample(uint pid, uint parent, string name, string path, bool visible, long cpuTicks) =>
+            new(
+                new ProcessKey(pid, 50_000 + pid),
+                parent,
+                name,
+                path,
+                cpuTicks,
+                4,
+                100,
+                8,
+                1,
+                16L * 1024 * 1024,
+                20L * 1024 * 1024,
+                24L * 1024 * 1024,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                false,
+                false,
+                false,
+                visible);
+
+        public ValueTask<Result<RawProcessBatch>> ReadAsync(CancellationToken cancellationToken = default)
+        {
+            _calls++;
+            long tick = _calls * 1_000_000L;
+            var processes = new List<RawProcessSample>
+            {
+                Sample(100, 0, "ZCode.exe", @"C:\Apps\ZCode.exe", true, tick * 10),
+                Sample(101, 100, "node.exe", @"C:\Apps\node.exe", false, tick * 6),
+                Sample(102, 101, "conhost.exe", @"C:\Windows\System32\conhost.exe", false, tick),
+                Sample(200, 0, "magpie.exe", @"C:\Apps\magpie.exe", true, tick * 12),
+                Sample(201, 200, "magpie-bun.exe", @"C:\Apps\magpie-bun.exe", false, tick * 4),
+                Sample(300, 0, "explorer.exe", @"C:\Windows\explorer.exe", true, tick * 3),
+                Sample(301, 300, "childapp.exe", @"C:\Apps\childapp.exe", true, tick * 5),
+                Sample(302, 300, "startupapp.exe", @"C:\Apps\startupapp.exe", false, tick * 2),
+                Sample(400, 0, "svchost.exe", @"C:\Windows\System32\svchost.exe", false, tick),
+                Sample(500, 0, "ping.exe", @"C:\Windows\System32\ping.exe", false, tick),
+            };
+            var cpu = new CpuSystemMetrics
+            {
+                LogicalProcessorCount = 4,
+                PhysicalCoreCount = 4,
+                TotalPercent = MetricValue<double>.Valid(12.5, MetricSource.NtSnapshot),
+                Cores = [new CpuCoreSample(0, 25), new CpuCoreSample(1, 75), new CpuCoreSample(2, 50), new CpuCoreSample(3, 0)],
+                NumaNodes = [new CpuNumaNodeSample(0, 50)],
+            };
+            var memory = new MemorySystemMetrics
+            {
+                TotalBytes = MetricValue<long>.Valid(8L * 1024 * 1024 * 1024, MetricSource.Win32),
+                AvailableBytes = MetricValue<long>.Valid(5L * 1024 * 1024 * 1024, MetricSource.Win32),
+                UsedBytes = MetricValue<long>.Valid(3L * 1024 * 1024 * 1024, MetricSource.Win32),
+                CompressedBytes = MetricValue<long>.Valid(512L * 1024 * 1024, MetricSource.Win32),
+                HardwareReservedBytes = MetricValue<long>.Valid(256L * 1024 * 1024, MetricSource.Win32),
+            };
+            return ValueTask.FromResult(Result<RawProcessBatch>.Success(new RawProcessBatch(processes.ToArray(), cpu, memory, 1_700_000_000_000 + _calls * 1000, _calls)));
+        }
+    }
+
     private sealed class SimpleProcessSource : IProcessSnapshotSource
     {
         private int _calls;
@@ -3542,6 +3609,72 @@ public sealed class ProcessTableHeadlessTests
         string editorText = host.Root.RootElement.TextContent;
         await Assert.That(editorText).Contains("匹配方式").WithComparison(StringComparison.Ordinal);
         await Assert.That(editorText).Contains("保存规则").WithComparison(StringComparison.Ordinal);
+    }
+
+    [Test]
+    public async Task Settings_process_grouping_and_partition_choices_update_apps_view_and_reasons()
+    {
+        AppRuntime runtime = CreateRuntime(snapshotSource: new TreeProcessSource());
+        await runtime.Sampler.SampleOnceAsync();
+        await runtime.Sampler.SampleOnceAsync();
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames(20);
+        AppModel model = page.Model!;
+        model.AutoSave = false;
+
+        ProcessViewRow[] treeRows = model.BuildViewRows();
+        await Assert.That(treeRows.Any(r => r.IsSection)).IsTrue().Because("default partition mode keeps Apps/Background/Windows sections");
+        ProcessViewRow zcode = treeRows.First(r => r.IsGroup && r.GroupKey == "ZCode");
+        await Assert.That(zcode.ChildCount).IsEqualTo(2);
+        await Assert.That(treeRows.Any(r => r.IsProcess && r.Row.Pid == 101 && r.GroupReason == ProcessGroupReason.ChildProcess)).IsTrue();
+        await Assert.That(treeRows.Any(r => r.IsProcess && r.Row.Pid == 102 && r.GroupKey == "conhost")).IsTrue().Because("system hosts stay outside app groups");
+        await Assert.That(treeRows.Any(r => r.IsProcess && r.Row.Pid == 301 && r.GroupKey == "childapp")).IsTrue().Because("a windowed child app is not swallowed by explorer or ZCode");
+        await Assert.That(treeRows.Any(r => r.IsProcess && r.Row.Pid == 302 && r.GroupKey == "startupapp")).IsTrue();
+
+        List<Element> items = host.FindAll(e => e.GetAttribute("part") == "item");
+        Element nodeItem = items.First(e => (e.GetAttribute("aria-label") ?? string.Empty).Contains("node.exe", StringComparison.Ordinal));
+        await Assert.That(nodeItem.GetAttribute("aria-label") ?? string.Empty).Contains("归属原因 子进程树").WithComparison(StringComparison.Ordinal);
+
+        model.OpenSettings("process");
+        host.RunFrames(20);
+        string settingsText = host.Root.RootElement.TextContent;
+        await Assert.That(settingsText).Contains("应用分组口径").WithComparison(StringComparison.Ordinal);
+        await Assert.That(settingsText).Contains("应用身份 + 进程树（推荐）").WithComparison(StringComparison.Ordinal);
+        await Assert.That(settingsText).Contains("进程页分区").WithComparison(StringComparison.Ordinal);
+        await Assert.That(settingsText).Contains("统一列表（不分区）").WithComparison(StringComparison.Ordinal);
+        await Assert.That(settingsText).Contains("归属规则").WithComparison(StringComparison.Ordinal);
+
+        Element unifiedChoice = host.FindAll(e => HasClass(e, "wt-choice") && e.GetAttribute("aria-label") == "进程页分区：统一列表（不分区）").First();
+        Rect choiceRect = unifiedChoice.GetBoundingClientRect();
+        double cx = choiceRect.Left + choiceRect.Width / 2;
+        double cy = choiceRect.Top + choiceRect.Height / 2;
+        SendPointer(host, RawPointerEventType.Down, cx, cy, PointerButtons.Left, PointerButtons.Left);
+        host.RunFrames(2);
+        SendPointer(host, RawPointerEventType.Up, cx, cy, PointerButtons.Left, PointerButtons.None);
+        host.RunFrames(20);
+        await Assert.That(model.Settings.ProcessTable.PartitionMode).IsEqualTo(ProcessPartitionMode.Unified);
+
+        ProcessViewRow[] unifiedRows = model.BuildViewRows();
+        await Assert.That(unifiedRows.Any(r => r.IsSection)).IsFalse().Because("unified mode removes section headers");
+        await Assert.That(unifiedRows.Any(r => r.IsGroup && r.GroupKey == "ZCode" && r.ChildCount == 2)).IsTrue();
+        await Assert.That(unifiedRows.Count(r => r.IsProcess)).IsEqualTo(10);
+
+        Element legacyChoice = host.FindAll(e => HasClass(e, "wt-choice") && e.GetAttribute("aria-label") == "应用分组口径：按可执行文件名").First();
+        Rect legacyRect = legacyChoice.GetBoundingClientRect();
+        double lx = legacyRect.Left + legacyRect.Width / 2;
+        double ly = legacyRect.Top + legacyRect.Height / 2;
+        SendPointer(host, RawPointerEventType.Down, lx, ly, PointerButtons.Left, PointerButtons.Left);
+        host.RunFrames(2);
+        SendPointer(host, RawPointerEventType.Up, lx, ly, PointerButtons.Left, PointerButtons.None);
+        host.RunFrames(20);
+        await Assert.That(model.Settings.ProcessTable.GroupingMode).IsEqualTo(ProcessGroupingMode.ExecutableName);
+
+        ProcessViewRow[] legacyRows = model.BuildViewRows();
+        await Assert.That(legacyRows.Any(r => r.IsGroup)).IsFalse().Because("legacy grouping by executable name does not aggregate process trees");
+        await Assert.That(legacyRows.Any(r => r.IsSection)).IsFalse().Because("unified partition setting stays active");
+        await Assert.That(legacyRows.Count(r => r.IsProcess)).IsEqualTo(10);
     }
 
     [Test]

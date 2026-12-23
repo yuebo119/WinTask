@@ -61,3 +61,4 @@
 | [0029](0029-single-file-sqlite-native-embedding.md) | NativeAOT 单文件内嵌 SQLite 原生库 | 已接受（2026-12-23） |
 | [0030](0030-cleanup-policy-configuration.md) | 本地数据清理策略配置与后台调度 | 已接受（2026-12-23） |
 | [0031](0031-startup-update-check-and-updater-hardening.md) | 启动更新检查与更新流程加固 | 已接受（2026-12-23） |
+| [0032](0032-app-grouping-and-partition-strategies.md) | 应用视图分组口径与分区策略可配置 | 已接受（2026-12-23） |

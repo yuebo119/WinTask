@@ -247,6 +247,12 @@ public sealed class ProcessTableSettings
 {
     public ProcessViewMode ViewMode { get; set; } = ProcessViewMode.Apps;
 
+    /// <summary>Apps-view grouping rule; defaults to app identity + process tree.</summary>
+    public ProcessGroupingMode GroupingMode { get; set; } = ProcessGroupingMode.AppIdentityTree;
+
+    /// <summary>Apps-view partition rule; defaults to Apps / Background / Windows sections.</summary>
+    public ProcessPartitionMode PartitionMode { get; set; } = ProcessPartitionMode.Sections;
+
     public ProcessColumnKey SortKey { get; set; } = ProcessColumnKey.Cpu;
 
     public bool SortDescending { get; set; } = true;
@@ -418,6 +424,16 @@ public sealed class AppSettings
             : Truncate(Update.DismissedVersion.Trim(), 32);
         Window ??= new WindowSettings();
         ProcessTable ??= new ProcessTableSettings();
+        if (ProcessTable.GroupingMode is not (ProcessGroupingMode.AppIdentityTree or ProcessGroupingMode.ExecutableName))
+        {
+            ProcessTable.GroupingMode = ProcessGroupingMode.AppIdentityTree;
+        }
+
+        if (ProcessTable.PartitionMode is not (ProcessPartitionMode.Sections or ProcessPartitionMode.Unified))
+        {
+            ProcessTable.PartitionMode = ProcessPartitionMode.Sections;
+        }
+
         Performance ??= new PerformanceSettings();
         Connections ??= new ConnectionSettings();
         History ??= new HistorySettings();

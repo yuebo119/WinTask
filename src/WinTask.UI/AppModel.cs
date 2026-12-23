@@ -350,6 +350,8 @@ public sealed partial class AppModel
     private string? _viewSearch;
     private ProcessSort _viewSort;
     private ProcessViewMode _viewViewMode;
+    private ProcessGroupingMode _viewGroupingMode;
+    private ProcessPartitionMode _viewPartitionMode;
     private IReadOnlySet<string>? _viewCollapsedGroups;
     private IReadOnlySet<ProcessKey>? _viewCollapsedProcesses;
     private bool _viewEnglish;
@@ -360,6 +362,8 @@ public sealed partial class AppModel
     private ProcessSort _freezeSort;
     private string _freezeSearch = string.Empty;
     private ProcessViewMode _freezeViewMode;
+    private ProcessGroupingMode _freezeGroupingMode;
+    private ProcessPartitionMode _freezePartitionMode;
     private HashSet<string>? _freezeCollapsedGroups;
     private HashSet<ProcessKey>? _freezeCollapsedProcesses;
     private long _lastServicesRefreshMs;
@@ -2068,20 +2072,34 @@ public sealed partial class AppModel
         SnapshotView snapshot = Snapshot.Value;
         UiState ui = Ui.Value;
         bool english = Loc.IsEnglish;
+        ProcessGroupingMode groupingMode = Settings.ProcessTable.GroupingMode;
+        ProcessPartitionMode partitionMode = Settings.ProcessTable.PartitionMode;
         if (_viewFresh is null
             || !ReferenceEquals(_viewSnapshot, snapshot)
             || !string.Equals(_viewSearch, ui.Search, StringComparison.Ordinal)
             || _viewSort != ui.Sort
             || _viewViewMode != ui.ViewMode
+            || _viewGroupingMode != groupingMode
+            || _viewPartitionMode != partitionMode
             || !ReferenceEquals(_viewCollapsedGroups, ui.CollapsedGroups)
             || !ReferenceEquals(_viewCollapsedProcesses, ui.CollapsedProcesses)
             || _viewEnglish != english)
         {
-            _viewFresh = ProcessViewLogic.BuildView(snapshot.Rows, ui.Search, ui.Sort, ui.ViewMode, ui.CollapsedGroups, ui.CollapsedProcesses);
+            _viewFresh = ProcessViewLogic.BuildView(
+                snapshot.Rows,
+                ui.Search,
+                ui.Sort,
+                ui.ViewMode,
+                ui.CollapsedGroups,
+                ui.CollapsedProcesses,
+                groupingMode,
+                partitionMode);
             _viewSnapshot = snapshot;
             _viewSearch = ui.Search;
             _viewSort = ui.Sort;
             _viewViewMode = ui.ViewMode;
+            _viewGroupingMode = groupingMode;
+            _viewPartitionMode = partitionMode;
             _viewCollapsedGroups = ui.CollapsedGroups;
             _viewCollapsedProcesses = ui.CollapsedProcesses;
             _viewEnglish = english;
@@ -2156,6 +2174,8 @@ public sealed partial class AppModel
         _freezeSort = ui.Sort;
         _freezeSearch = ui.Search;
         _freezeViewMode = ui.ViewMode;
+        _freezeGroupingMode = Settings.ProcessTable.GroupingMode;
+        _freezePartitionMode = Settings.ProcessTable.PartitionMode;
         _freezeCollapsedGroups = ui.CollapsedGroups;
         _freezeCollapsedProcesses = ui.CollapsedProcesses;
         _freezeCriteriaSet = true;
@@ -2166,6 +2186,8 @@ public sealed partial class AppModel
         || (ui.Sort == _freezeSort
             && string.Equals(ui.Search, _freezeSearch, StringComparison.Ordinal)
             && ui.ViewMode == _freezeViewMode
+            && _freezeGroupingMode == Settings.ProcessTable.GroupingMode
+            && _freezePartitionMode == Settings.ProcessTable.PartitionMode
             && ReferenceEquals(ui.CollapsedGroups, _freezeCollapsedGroups)
             && ReferenceEquals(ui.CollapsedProcesses, _freezeCollapsedProcesses));
 
