@@ -133,6 +133,12 @@
 - **表头字体收敛**：新增 `--wt-table-head-fg`/`--wt-table-head-strong` token（浅色 `#5b5c65`/`#3f4048`，深色 `#98a1b2`/`#c7cedb`），列标题 13 px/500、汇总值 15 px/600，降低过粗过黑与整体不协调感；表头浅灰底保持 `#f4f4f5`。
 - **门禁**：Release 构建 0 警告 0 错误；`dotnet format --verify-no-changes` 通过；198/198 测试通过（Headless 66、Windows 集成 40）；`GoldenShots --check-english` 通过；42/42 黄金截图重建并逐像素一致。
 
+### 3.11 关于页仓库链接与经典菜单勾选图标（2026-12-23）
+
+- **关于页 GitHub 地址对齐**：项目卡片头部改为不换行 flex，`.wt-about-anchor` 改为右侧对齐的轻量链接胶囊（`margin-left:auto`、最大宽度 62%、24 px 高、圆角 5 px、卡片底/细边框、单行省略），链接边缘与卡片内容右边界对齐，不再越出内边距或基线错位。
+- **经典菜单勾选图标**：`BuildMenuItems` 的勾选项由 Unicode `✓` 文本改为 `WtIcons.Check` 矢量图标（14 px，Lucide 几何），占位宽度同步 14 px；移除未使用的 `.wt-menu-item.checked::before` 文本伪元素，修复菜单勾选标记渲染变形/过小问题。Headless 断言视图菜单勾选项均为 `.wt-ico.wt-menu-check` 且不含 `✓` 文本。
+- **门禁**：Release 构建 0 警告 0 错误；`dotnet format --verify-no-changes` 通过；198/198 测试通过（Headless 66、Windows 集成 40）；`GoldenShots --check-english` 通过；42/42 黄金截图重建并逐像素一致。
+
 ### 3.4 短时 soak
 
 `scripts/soak.ps1 -DurationSeconds 15 -IntervalSeconds 3`（AOT `WinTask.exe --background`）：15.4 s 完成；工作集 68,718,592 → 70,918,144 字节，私有字节 74,100,736 → 76,947,456 字节，句柄 521 → 528；无崩溃/退出。

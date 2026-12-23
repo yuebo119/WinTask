@@ -170,7 +170,7 @@ public static partial class Overlays
             };
             if (item.Checked)
             {
-                row.Children.Add(new Text("✓") { Class = "wt-menu-check" });
+                row.Children.Add(UiKit.Icon(WtIcons.Check, 14, "wt-menu-check"));
             }
             else
             {

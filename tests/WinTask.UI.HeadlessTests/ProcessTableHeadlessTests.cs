@@ -3348,6 +3348,12 @@ public sealed class ProcessTableHeadlessTests
         Element menu = await Assert.That(host.FindAll(e => HasClass(e, "wt-classic-menu"))).HasSingleItem();
         await Assert.That(menu.GetBoundingClientRect().Height).IsGreaterThan(80f);
         await Assert.That(host.Root.RootElement.TextContent).Contains("运行新任务").WithComparison(StringComparison.Ordinal);
+        model.OpenClassicMenu("view");
+        host.RunFrames(6);
+        List<Element> menuChecks = host.FindAll(e => HasClassToken(e, "wt-menu-check") && HasClassToken(e, "wt-ico"));
+        await Assert.That(menuChecks.Count).IsGreaterThanOrEqualTo(3).Because("checked classic menu items use the vector check icon");
+        await Assert.That(menuChecks.All(e => string.IsNullOrEmpty(e.TextContent))).IsTrue();
+        await Assert.That(host.Root.RootElement.TextContent).DoesNotContain("✓").WithComparison(StringComparison.Ordinal);
 
         model.UpdateSettings(s =>
         {
