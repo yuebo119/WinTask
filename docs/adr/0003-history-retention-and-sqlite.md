@@ -19,7 +19,7 @@
   - 磁盘满/权限失败提示且不崩溃，清理不影响当前写入。
 - 分层：Hot 10 分钟内存全采样（1 s）；Warm 5 s 帧（系统指标 + Top-20，可配 40/全部）；Cold 1 分钟聚合；Events 随保留策略。
 - 数据包：`frames`、`process_samples`、`process_lifecycle`、`events`、`meta`（含 `schemaVersion`）、分钟聚合表；迁移按版本脚本执行，失败保留原库并提示。
-- SQLite 依赖：`Microsoft.Data.Sqlite` + `SQLitePCLRaw.bundle_e_sqlite3`；精确版本在 `0.1-000` 依赖锁定阶段确定并写入 `Directory.Packages.props`/`packages.lock.json`；Phase 0 验证 AOT、单文件/原生库部署、`Batteries_V2.Init` 与裁剪兼容。
+- SQLite 依赖：`Microsoft.Data.Sqlite` + `SQLitePCLRaw.bundle_e_sqlite3`；精确版本在 `0.1-000` 依赖锁定阶段确定并写入 `Directory.Packages.props`/`packages.lock.json`；Phase 0 验证 AOT、单文件/原生库部署、`Batteries_V2.Init` 与裁剪兼容。单文件原生库部署由 ADR-0029 落地（内嵌 `e_sqlite3.dll` + 运行时校验释放加载），不改变单 exe 承诺。
 - 路径与权限：`%LOCALAPPDATA%\WinTask\history\`，仅当前用户 ACL；导出 `.wtrace`（ZIP：manifest + SQLite + schema 版本 + SHA-256），导入只读并校验路径穿越/解压上限/恶意 SQLite；默认脱敏命令行/用户/路径/序列号/MAC/IP。
 
 ## 影响

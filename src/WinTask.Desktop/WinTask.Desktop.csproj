@@ -34,4 +34,14 @@
                       Link="Assets\wintask-tray.png"
                       LogicalName="WinTask.Desktop.tray.png" />
   </ItemGroup>
+
+  <!-- NativeAOT cannot bundle native libraries; WinTask.Storage embeds e_sqlite3.dll and extracts it at runtime. -->
+  <Target Name="ExcludeEmbeddedSqliteNativeFromPublish"
+          AfterTargets="ComputeResolvedFilesToPublishList"
+          Condition="'$(PublishAot)' == 'true'">
+    <ItemGroup>
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)"
+                             Condition="'%(ResolvedFileToPublish.Filename)%(ResolvedFileToPublish.Extension)' == 'e_sqlite3.dll'" />
+    </ItemGroup>
+  </Target>
 </Project>
