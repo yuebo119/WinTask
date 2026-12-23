@@ -82,7 +82,7 @@ public sealed class HistoryPage : Component
         var body = new Div { Class = "wt-hist-body" };
         body.Children.Add(BuildKpiGrid(model, ui, frames));
         body.Children.Add(BuildChartAndEvents(model, ui, frames, compareFrames, events));
-        body.Children.Add(BuildTopAndDiagnosis(model, ui, processes, events));
+        body.Children.Add(BuildTopAndDiagnosis(model, ui, processes));
         page.Children.Add(body);
         return page;
     }
@@ -284,8 +284,27 @@ public sealed class HistoryPage : Component
                     Charts.Area(values, compareSeries, max, color, compareSeries is null ? null : "#94a3b8", 720f, 190f),
                 ],
             };
-            chartCard.Children.Add(chartHost);
             (long from, long to) = ResolveRange(ui.HistoryRange);
+            if (ui.HistoryReplayAtUnixMs is { } replayAt && replayAt >= from && replayAt <= to && to > from)
+            {
+                double fraction = Math.Clamp((replayAt - from) / (double)(to - from), 0d, 1d);
+                var marker = new Div
+                {
+                    Class = "wt-hist-replay-marker",
+                    Style = string.Create(CultureInfo.InvariantCulture, $"left:{fraction * 100:0.##}%;"),
+                    Children =
+                    [
+                        new Div
+                        {
+                            Class = "wt-hist-replay-marker-label",
+                            Children = [new Text("回放 " + AppModel.FormatHistoryTime(replayAt))],
+                        },
+                    ],
+                };
+                chartHost.Children.Add(marker);
+            }
+
+            chartCard.Children.Add(chartHost);
             chartCard.Children.Add(new Div
             {
                 Class = "wt-chart-xaxis wt-hist-xaxis",
@@ -303,11 +322,11 @@ public sealed class HistoryPage : Component
         }
 
         layout.Children.Add(chartCard);
-        layout.Children.Add(BuildTimeline(model, events));
+        layout.Children.Add(BuildTimeline(model, ui, events));
         return layout;
     }
 
-    private static Node BuildTimeline(AppModel model, IReadOnlyList<HistoryEvent> events)
+    private static Node BuildTimeline(AppModel model, UiState ui, IReadOnlyList<HistoryEvent> events)
     {
         var card = new Div { Class = "wt-card wt-hist-timeline-card" };
         var head = new Div { Class = "wt-hist-card-head" };
@@ -330,9 +349,10 @@ public sealed class HistoryPage : Component
                     HistoryEventSeverity.Warning => " warn",
                     _ => string.Empty,
                 };
+                bool activeReplay = ui.HistoryReplayAtUnixMs is { } replayAt && Math.Abs(ev.TimestampUnixMs - replayAt) <= 1000;
                 var item = new Div
                 {
-                    Class = "wt-tl-item" + tone,
+                    Class = "wt-tl-item" + tone + (activeReplay ? " active" : string.Empty),
                     Role = Role.Button,
                     TabIndex = 0,
                     AriaLabel = "事件 " + ev.Title + " " + ModelHistoryTime(ev.TimestampUnixMs),
@@ -382,17 +402,19 @@ public sealed class HistoryPage : Component
         }
 
         card.Children.Add(list);
-        card.Children.Add(new Text("事件来自本地历史阈值规则；缺失数据留空不插值。") { Class = "wt-hist-foot" });
+        card.Children.Add(new Text("事件来自本地历史阈值规则；点击事件回放到该时刻，图表标记与 Top 进程会同步更新；缺失数据留空不插值。") { Class = "wt-hist-foot" });
         return card;
     }
 
-    private static Node BuildTopAndDiagnosis(AppModel model, UiState ui, IReadOnlyList<HistoryProcessAggregate> processes, IReadOnlyList<HistoryEvent> events)
+    private static Node BuildTopAndDiagnosis(AppModel model, UiState ui, IReadOnlyList<HistoryProcessAggregate> processes)
     {
         var layout = new Div { Class = "wt-history-bottom" };
         var topCard = new Div { Class = "wt-card wt-hist-top-card" };
+        bool replayActive = ui.HistoryReplayAtUnixMs is not null;
+        IReadOnlyList<HistoryProcessAggregate> displayProcesses = replayActive ? model.HistoryReplayProcesses.Value : processes;
         var head = new Div { Class = "wt-hist-card-head" };
-        head.Children.Add(new Text("Top 进程 · 按平均 CPU") { Class = "wt-hist-card-title" });
-        head.Children.Add(new Text(processes.Count.ToString(CultureInfo.InvariantCulture) + " 项") { Class = "wt-hist-muted" });
+        head.Children.Add(new Text(replayActive ? "Top 进程 · 回放时刻附近" : "Top 进程 · 按平均 CPU") { Class = "wt-hist-card-title" });
+        head.Children.Add(new Text(displayProcesses.Count.ToString(CultureInfo.InvariantCulture) + " 项") { Class = "wt-hist-muted" });
         topCard.Children.Add(head);
 
         var toolbar = new Div { Class = "wt-hist-top-toolbar" };
@@ -417,9 +439,9 @@ public sealed class HistoryPage : Component
 
         table.Children.Add(header);
         int shown = 0;
-        for (int i = 0; i < processes.Count; i++)
+        for (int i = 0; i < displayProcesses.Count; i++)
         {
-            HistoryProcessAggregate process = processes[i];
+            HistoryProcessAggregate process = displayProcesses[i];
             if (!string.IsNullOrWhiteSpace(ui.HistorySearch) && !process.Name.Contains(ui.HistorySearch, StringComparison.OrdinalIgnoreCase))
             {
                 continue;
@@ -508,11 +530,35 @@ public sealed class HistoryPage : Component
         topCard.Children.Add(table);
         topCard.Children.Add(new Text("逐进程网络来自 ETW 按 PID 归属；标准权限下无法归属时显示 —。历史通常每 5 秒记录一次，超过 7 天的保留数据可按分钟聚合，查询精度会标注。") { Class = "wt-hist-foot" });
         layout.Children.Add(topCard);
-
-        var diagStack = new Div { Class = "wt-hist-diag-stack" };
-        diagStack.Children.Add(DiagnosisUi.BuildStrip(model, maxCards: 3, compact: true, includeHistoryHint: true));
-        layout.Children.Add(diagStack);
+        layout.Children.Add(BuildHistoryWarnings(model));
         return layout;
+    }
+
+    private static Node BuildHistoryWarnings(AppModel model)
+    {
+        IReadOnlyList<WarningHistoryEntry> history = model.WarningHistory.Value;
+        var card = new Div { Class = "wt-hist-diag-stack" };
+        var head = new Div { Class = "wt-hist-card-head" };
+        head.Children.Add(new Text("历史警告") { Class = "wt-hist-card-title" });
+        var actions = new Div { Class = "wt-hist-card-actions" };
+        actions.Children.Add(new Text(history.Count.ToString(CultureInfo.InvariantCulture) + " 条") { Class = "wt-hist-muted" });
+        actions.Children.Add(UiKit.Button("全部", model.OpenWarningCenter, "small ghost", tooltip: "打开提醒中心查看全部历史警告"));
+        head.Children.Add(actions);
+        card.Children.Add(head);
+        if (history.Count == 0)
+        {
+            card.Children.Add(new Text("暂无历史警告。诊断提醒与警告提示会保留在这里，横幅消失后仍可回看。") { Class = "wt-hist-empty-line" });
+            return card;
+        }
+
+        var list = new Div { Class = "wt-hist-warn-list" };
+        for (int i = 0; i < history.Count; i++)
+        {
+            list.Children.Add(DiagnosisUi.BuildWarningHistoryRow(model, history[i]));
+        }
+
+        card.Children.Add(list);
+        return card;
     }
 
     private static Node BuildReplayCard(AppModel model, long replayAt, HistoryFramePoint? frame, IReadOnlyList<HistoryProcessAggregate> processes)

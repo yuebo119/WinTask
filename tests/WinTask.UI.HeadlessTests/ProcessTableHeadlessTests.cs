@@ -2807,6 +2807,8 @@ public sealed class ProcessTableHeadlessTests
 
     private sealed class FakeDiagnosisService : IDiagnosisService
     {
+        public int ExtraCount { get; set; }
+
         public ValueTask<DiagnosisReport> AnalyzeAsync(ProcessKey? focusProcess = null, CancellationToken cancellationToken = default)
         {
             var leak = new Diagnosis(
@@ -2837,7 +2839,22 @@ public sealed class ProcessTableHeadlessTests
                 ],
                 [new SuggestedAction("查看性能页", DiagnosisActionKind.OpenPerformance, RequiresConfirmation: false)],
                 "demo.exe 占当前进程 CPU 合计的 75%，是主要贡献者。");
-            return ValueTask.FromResult(new DiagnosisReport([leak, diagnosis], false, 1.2, 1_700_000_000_000));
+            var all = new List<Diagnosis> { leak, diagnosis };
+            for (int i = 0; i < ExtraCount; i++)
+            {
+                all.Add(new Diagnosis(
+                    "extra." + i.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    "1.0",
+                    "额外提醒 " + (i + 1).ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    "额外提醒摘要 " + (i + 1).ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    i % 2 == 0 ? DiagnosisSeverity.Critical : DiagnosisSeverity.Warning,
+                    0.7,
+                    DiagnosisStatus.Available,
+                    [new DiagnosisEvidence("总 CPU 利用率", "90.0%", DiagnosisEvidenceKind.Metric, Metric: HistoryMetricKind.Cpu)],
+                    [new SuggestedAction("查看性能页", DiagnosisActionKind.OpenPerformance, RequiresConfirmation: false)]));
+            }
+
+            return ValueTask.FromResult(new DiagnosisReport(all, false, 1.2, 1_700_000_000_000));
         }
     }
 
@@ -2856,6 +2873,9 @@ public sealed class ProcessTableHeadlessTests
     public async Task HistoryPage_renders_kpis_timeline_top_processes_compare_and_replay()
     {
         FakeHistoryService history = PopulatedHistory();
+        long replayNow = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        history.Frames.Add(new HistoryFramePoint(replayNow, 10, 20, 30, 40, 1, 1, 0, 100, 100, 1, 0));
+        history.Events.Add(new HistoryEvent(replayNow, HistoryEventKind.CpuHigh, HistoryEventSeverity.Warning, "回放测试事件", "回放测试", 90, null, null, 1));
         AppRuntime runtime = CreateRuntime(history: history);
         await runtime.Sampler.SampleOnceAsync();
         var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
@@ -2910,11 +2930,15 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(model.Ui.Peek().HistoryCompare).IsTrue();
         await Assert.That(host.Root.RootElement.TextContent).Contains("对比：开").WithComparison(StringComparison.Ordinal);
 
-        await model.ReplayHistoryAsync(1_700_000_060_000);
+        await Assert.That(host.Root.RootElement.TextContent).Contains("历史警告").WithComparison(StringComparison.Ordinal);
+        await model.ReplayHistoryAsync(replayNow);
         host.RunFrames(20);
         string replayText = host.Root.RootElement.TextContent;
         await Assert.That(replayText).Contains("回放 · ").WithComparison(StringComparison.Ordinal);
         await Assert.That(replayText).Contains("该时刻附近最忙进程").WithComparison(StringComparison.Ordinal);
+        await Assert.That(replayText).Contains("Top 进程 · 回放时刻附近").WithComparison(StringComparison.Ordinal);
+        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-hist-replay-marker")).Count).IsEqualTo(1).Because("chart marks the replay timestamp");
+        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-tl-item") && HasClassToken(e, "active")).Count).IsEqualTo(1).Because("timeline highlights the replayed event");
         model.CloseHistoryReplay();
         host.RunFrames(10);
         await Assert.That(model.Ui.Peek().HistoryReplayAtUnixMs).IsNull();
@@ -3057,6 +3081,37 @@ public sealed class ProcessTableHeadlessTests
         host.RunFrames(10);
         await Assert.That(host.Root.RootElement.TextContent).DoesNotContain("CPU 高负载").WithComparison(StringComparison.Ordinal);
         await Assert.That(host.Root.RootElement.TextContent).Contains("疑似资源泄漏").WithComparison(StringComparison.Ordinal);
+    }
+
+    [Test]
+    public async Task Diagnosis_over_three_switches_to_compact_blocks_and_more_opens_center()
+    {
+        var diagnosis = new FakeDiagnosisService { ExtraCount = 10 };
+        AppRuntime runtime = CreateRuntime(history: PopulatedHistory(), diagnosis: diagnosis);
+        await runtime.Sampler.SampleOnceAsync();
+        await runtime.Sampler.SampleOnceAsync();
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames(20);
+        AppModel model = page.Model!;
+        await model.LoadDiagnosisAsync(force: true);
+        host.RunFrames(20);
+
+        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-diag-banner")).Count).IsEqualTo(0);
+        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-diag-compact")).Count).IsEqualTo(10);
+        Element more = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-diag-compact-more"))).HasSingleItem();
+        await Assert.That(model.WarningHistory.Value.Count).IsEqualTo(12);
+        Rect rect = more.GetBoundingClientRect();
+        double x = rect.Left + rect.Width / 2;
+        double y = rect.Top + rect.Height / 2;
+        SendPointer(host, RawPointerEventType.Down, x, y, PointerButtons.Left, PointerButtons.Left);
+        host.RunFrames(2);
+        SendPointer(host, RawPointerEventType.Up, x, y, PointerButtons.Left, PointerButtons.None);
+        host.RunFrames(20);
+        await Assert.That(model.Ui.Peek().SettingsOpen).IsTrue();
+        await Assert.That(model.Ui.Peek().SettingsCategory).IsEqualTo("alerts");
+        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-warn-history-row")).Count).IsEqualTo(12);
     }
 
     [Test]

@@ -1213,3 +1213,10 @@ MCP 只读接口 || MCP read-only interface
 当前环境不支持持久规则。 || Persistent rules are not supported in this environment.
 显示警告/错误提示横幅 || Show warning/error notice banners
 关闭后不弹出警告/错误 Toast，仍会记录到历史警告，避免错过需要回看的信息。 || Hide warning/error toasts while still recording them in warning history so nothing is missed.
+暂无历史警告。诊断提醒与警告提示会保留在这里，横幅消失后仍可回看。 || No warning history yet. Diagnosis alerts and warning notices stay here for review after banners disappear.
+事件来自本地历史阈值规则；点击事件回放到该时刻，图表标记与 Top 进程会同步更新；缺失数据留空不插值。 || Events come from local history threshold rules; click an event to replay that moment and update the chart marker and top processes; missing data stays blank.
+Top 进程 · 回放时刻附近 || Top processes · near replay moment
+回放 {time} || Replay {0}
+已回放到 {time}：图表标记与 Top 进程已同步 || Replayed {0}: chart marker and top processes updated
+查看全部报警（{count} 条） || View all alerts ({0})
+诊断提醒（{count} 条） || Diagnosis alerts ({0})

@@ -983,54 +983,7 @@ public static partial class Overlays
         var list = new Div { Class = "wt-warn-history-list" };
         for (int i = 0; i < history.Count; i++)
         {
-            WarningHistoryEntry entry = history[i];
-            bool jumpable = (entry.ProcessKey is { } key && !key.IsEmpty)
-                || entry.ReplayUnixMs is not null
-                || entry.Metric is not null
-                || entry.TargetPage is not null;
-            string severity = entry.Severity is "critical" or "error" ? "critical" : entry.Severity == "info" ? "info" : "warning";
-            string severityLabel = severity == "critical" ? "严重" : severity == "info" ? "提示" : "警告";
-            var row = new Div
-            {
-                Class = "wt-warn-history-row" + (jumpable ? " clickable" : string.Empty),
-                Role = jumpable ? Role.Button : Role.None,
-                TabIndex = jumpable ? 0 : -1,
-                AriaLabel = (jumpable ? "查看警告：" : "警告：") + entry.Title + " " + AppModel.FormatHistoryTime(entry.TimestampUnixMs),
-                Children =
-                [
-                    new Div
-                    {
-                        Class = "wt-warn-history-head",
-                        Children =
-                        [
-                            new Span(severityLabel) { Class = "wt-diag-sev " + severity },
-                            new Span(entry.Source == "toast" ? "提示" : "诊断") { Class = "wt-mini-badge" },
-                            new Span(entry.Title) { Class = "wt-warn-history-title" },
-                            new Span(AppModel.FormatHistoryTime(entry.TimestampUnixMs)) { Class = "wt-warn-history-meta" },
-                        ],
-                    },
-                    new Text(entry.Summary) { Class = "wt-warn-history-summary" },
-                ],
-            };
-            if (jumpable)
-            {
-                WarningHistoryEntry captured = entry;
-                row.OnClick = e =>
-                {
-                    e.StopPropagation();
-                    model.OpenWarningHistoryEntry(captured);
-                };
-                row.OnKeyDown = e =>
-                {
-                    if (e.Key is "Enter" or " ")
-                    {
-                        e.PreventDefault();
-                        model.OpenWarningHistoryEntry(captured);
-                    }
-                };
-            }
-
-            list.Children.Add(row);
+            list.Children.Add(DiagnosisUi.BuildWarningHistoryRow(model, history[i]));
         }
 
         nodes.Add(list);
