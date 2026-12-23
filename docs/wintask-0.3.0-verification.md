@@ -347,6 +347,7 @@
 - **启动探针（发布候选，5 次 `--software`）**：首轮 `windowReady` 172.4 ms；预热 4 次 142.3 / 115.9 / 146.9 / 116.3 ms，平均 **130.3 ms**、P95 **146.9 ms**（≤150）；`mainToReady` 54.0–59.1 ms；UI tick P95 **0.04–0.07 ms**（≤4）；工作集 **114.2–119.9 MB**、私有 **73.2–76.1 MB**。与 ADR-0028 基线（62.7–68.3 MB）相比仍回退约 50 MB，且高于 80 MB 空闲工作集门禁，继续列为已知未达标项。
 - **soak 冒烟**：`scripts/soak.ps1 -DurationSeconds 15 -IntervalSeconds 3`（发布候选 `--background`）15.3 s 完成；工作集 77,357,056 → 80,998,400 字节，私有 78,491,648 → 80,314,368 字节，句柄 658 → 716；无崩溃/退出。
 - **发布执行**：按 ADR-0038 同步正式发布状态（`CHANGELOG.md`、`README.md`/`README.en.md`、`SECURITY.md`、任务清单、文档索引、ADR-0038），提交 `main` 并推送 annotated tag `v0.3.0`（消息 `0.3.0`），由 `.github/workflows/release.yml` 复用 CI 验证、`production` 审批后重新构建并创建 GitHub Release（正文 `docs/release-notes-0.3.0.md`，资产 `WinTask.exe` + `SHA256SUMS.txt`）。正式发布产物由 tag 重新构建，校验和以 Release 的 `SHA256SUMS.txt` 为准。
+- **CI 适配修复**：首次 tag 触发的 CI 在 `WinTask.Windows.IntegrationTests` 挂起；定位到 `Process_diagnostics_queries_virtualization_and_creates_validated_dump` 自转储在 GitHub windows-2022 Runner 上死锁，改为转储派生 `ping.exe` 子进程（断言不变，更贴近产品转储其他进程的用法）；随后串行运行后暴露 `Tray_icon_callback_message_shows_hover_through_message_loop` 在并行窗口/托盘测试间互相干扰，为 4 个窗口/托盘集成测试加 `[NotInParallel]`。修复提交 `8d30b87`、`77af48d` 后 main CI 通过（237/237、英文扫描、漏洞审计、AotSmoke、Desktop NativeAOT、性能冒烟），再更新 tag `v0.3.0` 指向包含修复的最终提交并重新触发 Release 工作流。上述改动仅涉及集成测试，不改变发布候选产品二进制。
 
 ### 3.4 短时 soak
 
