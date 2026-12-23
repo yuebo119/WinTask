@@ -16,6 +16,7 @@ public sealed class ProcessMetadataService
     private readonly Lock _gate = new();
     private readonly Dictionary<ProcessKey, ProcessMetadata> _cache = new();
     private readonly Queue<ProcessKey> _insertionOrder = new();
+    private Dictionary<ProcessKey, ProcessMetadata>? _snapshot;
     private readonly Dictionary<ProcessKey, Task<Result<ProcessMetadata>>> _inFlight = new();
 
     public ProcessMetadataService(IProcessMetadataResolver resolver, int maxEntries = 1000)
@@ -43,7 +44,8 @@ public sealed class ProcessMetadataService
     {
         lock (_gate)
         {
-            return new Dictionary<ProcessKey, ProcessMetadata>(_cache);
+            // Sampling calls Snapshot every tick; reuse the last immutable copy until metadata changes.
+            return _snapshot ??= new Dictionary<ProcessKey, ProcessMetadata>(_cache);
         }
     }
 
@@ -110,11 +112,13 @@ public sealed class ProcessMetadataService
             }
 
             _cache[key] = metadata;
+            _snapshot = null;
             while (_cache.Count > MaxEntries && _insertionOrder.TryDequeue(out ProcessKey oldest))
             {
                 if (!oldest.Equals(key))
                 {
                     _cache.Remove(oldest);
+                    _snapshot = null;
                 }
             }
         }

@@ -340,8 +340,20 @@ public sealed partial class AppModel
     private PreparedUpdate? _preparedUpdate;
     private ProcessKey? _detailHistoryKey;
     private ProcessKey? _hoveredKey;
-    private Dictionary<string, int>? _frozenOrder;
-    private Dictionary<string, int>? _lastOrder;
+    private Dictionary<ViewOrderKey, int>? _frozenOrder;
+    private Dictionary<ViewOrderKey, int>? _lastOrder;
+    private ProcessViewRow[]? _lastRows;
+    private ProcessViewRow[]? _viewFresh;
+    private SnapshotView? _viewSnapshot;
+    private string? _viewSearch;
+    private ProcessSort _viewSort;
+    private ProcessViewMode _viewViewMode;
+    private IReadOnlySet<string>? _viewCollapsedGroups;
+    private IReadOnlySet<ProcessKey>? _viewCollapsedProcesses;
+    private bool _viewEnglish;
+    private List<ProcessColumnKey>? _visibleColumns;
+    private List<ProcessColumnKey>? _visibleColumnsOrder;
+    private HashSet<ProcessColumnKey>? _visibleColumnsHidden;
     private bool _freezeCriteriaSet;
     private ProcessSort _freezeSort;
     private string _freezeSearch = string.Empty;
@@ -587,6 +599,13 @@ public sealed partial class AppModel
     public List<ProcessColumnKey> VisibleColumns()
     {
         UiState state = Ui.Peek();
+        if (_visibleColumns is not null
+            && ReferenceEquals(_visibleColumnsOrder, state.ColumnOrder)
+            && ReferenceEquals(_visibleColumnsHidden, state.HiddenColumns))
+        {
+            return _visibleColumns;
+        }
+
         var visible = new List<ProcessColumnKey>(state.ColumnOrder.Count);
         foreach (ProcessColumnKey key in state.ColumnOrder)
         {
@@ -596,6 +615,9 @@ public sealed partial class AppModel
             }
         }
 
+        _visibleColumns = visible;
+        _visibleColumnsOrder = state.ColumnOrder;
+        _visibleColumnsHidden = state.HiddenColumns;
         return visible;
     }
 
@@ -1932,7 +1954,28 @@ public sealed partial class AppModel
     {
         SnapshotView snapshot = Snapshot.Value;
         UiState ui = Ui.Value;
-        ProcessViewRow[] fresh = ProcessViewLogic.BuildView(snapshot.Rows, ui.Search, ui.Sort, ui.ViewMode, ui.CollapsedGroups, ui.CollapsedProcesses);
+        bool english = Loc.IsEnglish;
+        if (_viewFresh is null
+            || !ReferenceEquals(_viewSnapshot, snapshot)
+            || !string.Equals(_viewSearch, ui.Search, StringComparison.Ordinal)
+            || _viewSort != ui.Sort
+            || _viewViewMode != ui.ViewMode
+            || !ReferenceEquals(_viewCollapsedGroups, ui.CollapsedGroups)
+            || !ReferenceEquals(_viewCollapsedProcesses, ui.CollapsedProcesses)
+            || _viewEnglish != english)
+        {
+            _viewFresh = ProcessViewLogic.BuildView(snapshot.Rows, ui.Search, ui.Sort, ui.ViewMode, ui.CollapsedGroups, ui.CollapsedProcesses);
+            _viewSnapshot = snapshot;
+            _viewSearch = ui.Search;
+            _viewSort = ui.Sort;
+            _viewViewMode = ui.ViewMode;
+            _viewCollapsedGroups = ui.CollapsedGroups;
+            _viewCollapsedProcesses = ui.CollapsedProcesses;
+            _viewEnglish = english;
+            _lastOrder = null;
+        }
+
+        ProcessViewRow[] fresh = _viewFresh;
         bool menuFrozen = ui.ContextMenu is not null || ui.AppMenuOpen || ui.ClassicMenu is not null;
         // Row-hover freezing only protects the current sort/filter/view. An explicit sort,
         // search or view change always wins, otherwise a click on a column header could be
@@ -1942,26 +1985,29 @@ public sealed partial class AppModel
         {
             _frozenOrder = null;
             _freezeCriteriaSet = false;
-            _lastOrder = BuildOrderMap(fresh);
+            _lastRows = fresh;
+            _lastOrder = null;
             return fresh;
         }
 
         if (_frozenOrder is null)
         {
-            _frozenOrder = _lastOrder ?? BuildOrderMap(fresh);
+            _frozenOrder = _lastOrder ?? BuildOrderMap(_lastRows ?? fresh);
+            _lastOrder = null;
             CaptureFreezeCriteria(ui);
         }
 
-        Dictionary<string, int> order = _frozenOrder;
+        Dictionary<ViewOrderKey, int> order = _frozenOrder;
         ProcessViewRow[] result = new ProcessViewRow[fresh.Length];
         Array.Copy(fresh, result, fresh.Length);
         Array.Sort(result, (a, b) =>
         {
-            int ia = order.TryGetValue(ViewOrderKey(a), out int va) ? va : int.MaxValue;
-            int ib = order.TryGetValue(ViewOrderKey(b), out int vb) ? vb : int.MaxValue;
+            int ia = order.TryGetValue(ViewOrderKeyOf(a), out int va) ? va : int.MaxValue;
+            int ib = order.TryGetValue(ViewOrderKeyOf(b), out int vb) ? vb : int.MaxValue;
             return ia != ib ? ia.CompareTo(ib) : 0;
         });
-        _lastOrder = BuildOrderMap(result);
+        _lastRows = result;
+        _lastOrder = null;
         return result;
     }
 
@@ -1970,7 +2016,8 @@ public sealed partial class AppModel
         _hoveredKey = key;
         if (_frozenOrder is null)
         {
-            _frozenOrder = _lastOrder;
+            _frozenOrder = _lastOrder ?? (_lastRows is { } rows ? BuildOrderMap(rows) : null);
+            _lastOrder = null;
             CaptureFreezeCriteria(Ui.Peek());
         }
     }
@@ -2009,23 +2056,25 @@ public sealed partial class AppModel
             && ReferenceEquals(ui.CollapsedGroups, _freezeCollapsedGroups)
             && ReferenceEquals(ui.CollapsedProcesses, _freezeCollapsedProcesses));
 
-    private static Dictionary<string, int> BuildOrderMap(ProcessViewRow[] rows)
+    private static Dictionary<ViewOrderKey, int> BuildOrderMap(ProcessViewRow[] rows)
     {
-        var map = new Dictionary<string, int>(rows.Length, StringComparer.Ordinal);
+        var map = new Dictionary<ViewOrderKey, int>(rows.Length);
         for (int i = 0; i < rows.Length; i++)
         {
-            map[ViewOrderKey(rows[i])] = i;
+            map[ViewOrderKeyOf(rows[i])] = i;
         }
 
         return map;
     }
 
-    private static string ViewOrderKey(ProcessViewRow row) =>
+    private static ViewOrderKey ViewOrderKeyOf(ProcessViewRow row) =>
         row.IsSection
-            ? "s|" + row.GroupKey
+            ? new ViewOrderKey(2, row.GroupKey, 0, 0)
             : row.IsGroup
-                ? "g|" + row.GroupKey
-                : "r|" + row.Key.Pid.ToString(CultureInfo.InvariantCulture) + "|" + row.Key.CreationTime100ns.ToString(CultureInfo.InvariantCulture);
+                ? new ViewOrderKey(1, row.GroupKey, 0, 0)
+                : new ViewOrderKey(0, string.Empty, row.Key.Pid, row.Key.CreationTime100ns);
+
+    private readonly record struct ViewOrderKey(byte Kind, string GroupKey, uint Pid, long CreationTime100ns);
 
     public void SetSmartHex(bool hex) => UpdateUi(s => s with { SmartHex = hex });
 

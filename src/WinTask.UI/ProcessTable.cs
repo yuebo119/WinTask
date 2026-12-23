@@ -321,9 +321,10 @@ public sealed class ProcessTable : Component
                 body,
             ],
         };
-        for (int i = 0; i < ProcessRow.AllColumns.Count; i++)
+        IReadOnlyList<ProcessColumnKey> activeColumns = ActiveColumns;
+        for (int i = 0; i < activeColumns.Count; i++)
         {
-            ProcessColumnKey key = ProcessRow.AllColumns[i];
+            ProcessColumnKey key = activeColumns[i];
             table.Children.Add(new Div
             {
                 Class = "wt-col-ghost",
@@ -335,9 +336,9 @@ public sealed class ProcessTable : Component
 
         table.Children.Add(new Div { Class = "wt-col-insert", Ref = _insertRef, Style = "display:none;" });
         table.Children.Add(new Div { Class = "wt-col-resize-guide", Ref = _resizeGuideRef, Style = "display:none;" });
-        for (int i = 0; i < ProcessRow.AllColumns.Count; i++)
+        for (int i = 0; i < activeColumns.Count; i++)
         {
-            ProcessColumnKey key = ProcessRow.AllColumns[i];
+            ProcessColumnKey key = activeColumns[i];
             table.Children.Add(new Div
             {
                 Class = "wt-head-tip",

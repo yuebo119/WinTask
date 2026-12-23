@@ -23,14 +23,10 @@ public sealed class DiskMetricsSource : IDiskSource, IDisposable
 
     private readonly Lock _gate = new();
     private readonly TimeProvider _timeProvider;
-    private nint _query;
-    private nint _diskTimeCounter;
-    private nint _readCounter;
-    private nint _writeCounter;
-    private nint _latencyCounter;
-    private nint _queueCounter;
-    private bool _openAttempted;
+    private bool _initStarted;
+    private bool _pdhInitialized;
     private bool _disposed;
+    private PdhSession? _session;
     private byte[]? _pdhScratch;
     private List<DiskTopologyEntry>? _topology;
     private long _topologyRefreshAtMs;
@@ -52,6 +48,15 @@ public sealed class DiskMetricsSource : IDiskSource, IDisposable
                 return ValueTask.FromResult(Result<IReadOnlyList<DiskDeviceMetrics>>.Failure(WinTaskErrorCodes.InvalidState, "disk source disposed", "disk"));
             }
 
+            if (!_initStarted)
+            {
+                _initStarted = true;
+                // The first PhysicalDisk(*) PDH counter add can block for ~500 ms while PDH
+                // enumerates disk instances. Initialize off the sampling/UI critical path; the
+                // first sample keeps topology/mount metadata and reports PDH rates as unavailable.
+                _ = Task.Run(InitializePdh);
+            }
+
             try
             {
                 return ValueTask.FromResult(ReadCore());
@@ -66,24 +71,24 @@ public sealed class DiskMetricsSource : IDiskSource, IDisposable
     private Result<IReadOnlyList<DiskDeviceMetrics>> ReadCore()
     {
         long nowUnixMs = _timeProvider.GetUtcNow().ToUnixTimeMilliseconds();
-        if (!_openAttempted)
-        {
-            OpenCore();
-            _openAttempted = true;
-        }
-
-        bool pdhAvailable = _query != 0 && NativeMethods.PdhCollectQueryData(_query) == 0;
-        Dictionary<int, double> activity = pdhAvailable ? ReadByDisk(_diskTimeCounter) : [];
-        Dictionary<int, double> readBytes = pdhAvailable ? ReadByDisk(_readCounter) : [];
-        Dictionary<int, double> writeBytes = pdhAvailable ? ReadByDisk(_writeCounter) : [];
-        Dictionary<int, double> latencySec = pdhAvailable ? ReadByDisk(_latencyCounter) : [];
-        Dictionary<int, double> queue = pdhAvailable ? ReadByDisk(_queueCounter) : [];
+        PdhSession? session = _session;
+        bool pdhAvailable = _pdhInitialized
+            && session is not null
+            && session.Query != 0
+            && NativeMethods.PdhCollectQueryData(session.Query) == 0;
+        Dictionary<int, double> activity = pdhAvailable ? ReadByDisk(session!.DiskTime) : [];
+        Dictionary<int, double> readBytes = pdhAvailable ? ReadByDisk(session!.Read) : [];
+        Dictionary<int, double> writeBytes = pdhAvailable ? ReadByDisk(session!.Write) : [];
+        Dictionary<int, double> latencySec = pdhAvailable ? ReadByDisk(session!.Latency) : [];
+        Dictionary<int, double> queue = pdhAvailable ? ReadByDisk(session!.Queue) : [];
 
         EnsureTopology(nowUnixMs, activity);
         List<DiskTopologyEntry> validDisks = _topology!;
         if (validDisks.Count == 0)
         {
-            return Result<IReadOnlyList<DiskDeviceMetrics>>.Failure(WinTaskErrorCodes.NotSupported, "未检测到可访问的物理磁盘", "disk");
+            return _pdhInitialized
+                ? Result<IReadOnlyList<DiskDeviceMetrics>>.Failure(WinTaskErrorCodes.NotSupported, "未检测到可访问的物理磁盘", "disk")
+                : Result<IReadOnlyList<DiskDeviceMetrics>>.Success(Array.Empty<DiskDeviceMetrics>());
         }
 
         var metrics = new List<DiskDeviceMetrics>(validDisks.Count);
@@ -205,23 +210,70 @@ public sealed class DiskMetricsSource : IDiskSource, IDisposable
         return result;
     }
 
-    private void OpenCore()
+    private void InitializePdh()
     {
-        if (NativeMethods.PdhOpenQueryW(null, 0, out _query) != 0)
+        PdhSession? session = null;
+        try
         {
-            _query = 0;
-            return;
+            if (NativeMethods.PdhOpenQueryW(null, 0, out nint query) == 0 && query != 0)
+            {
+                session = new PdhSession(query)
+                {
+                    DiskTime = Add(query, DiskTimePath),
+                    Read = Add(query, ReadBytesPath),
+                    Write = Add(query, WriteBytesPath),
+                    Latency = Add(query, LatencyPath),
+                    Queue = Add(query, QueuePath),
+                };
+            }
+        }
+        catch (Exception)
+        {
+            session?.Dispose();
+            session = null;
         }
 
-        _diskTimeCounter = Add(DiskTimePath);
-        _readCounter = Add(ReadBytesPath);
-        _writeCounter = Add(WriteBytesPath);
-        _latencyCounter = Add(LatencyPath);
-        _queueCounter = Add(QueuePath);
+        lock (_gate)
+        {
+            if (_disposed)
+            {
+                session?.Dispose();
+                return;
+            }
+
+            _session = session;
+            _pdhInitialized = true;
+        }
     }
 
-    private nint Add(string path) =>
-        _query != 0 && NativeMethods.PdhAddEnglishCounterW(_query, path, 0, out nint counter) == 0 ? counter : 0;
+    private static nint Add(nint query, string path) =>
+        query != 0 && NativeMethods.PdhAddEnglishCounterW(query, path, 0, out nint counter) == 0 ? counter : 0;
+
+    private sealed class PdhSession : IDisposable
+    {
+        public PdhSession(nint query) => Query = query;
+
+        public nint Query { get; private set; }
+
+        public nint DiskTime { get; init; }
+
+        public nint Read { get; init; }
+
+        public nint Write { get; init; }
+
+        public nint Latency { get; init; }
+
+        public nint Queue { get; init; }
+
+        public void Dispose()
+        {
+            if (Query != 0)
+            {
+                NativeMethods.PdhCloseQuery(Query);
+                Query = 0;
+            }
+        }
+    }
 
     public void Dispose()
     {
@@ -233,11 +285,9 @@ public sealed class DiskMetricsSource : IDiskSource, IDisposable
             }
 
             _disposed = true;
-            if (_query != 0)
-            {
-                NativeMethods.PdhCloseQuery(_query);
-                _query = 0;
-            }
+            PdhSession? session = _session;
+            _session = null;
+            session?.Dispose();
         }
     }
 }

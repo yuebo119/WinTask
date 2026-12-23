@@ -93,9 +93,27 @@ public sealed class SourceHealthTracker
                     entry.NextRetryUnixMs));
             }
 
+            // Sources are read concurrently, so completion order is nondeterministic.
+            // Publish health in the canonical source order to keep UI/status output stable.
+            result.Sort(static (a, b) =>
+            {
+                int rank = SourceRank(a.SourceName).CompareTo(SourceRank(b.SourceName));
+                return rank != 0 ? rank : string.CompareOrdinal(a.SourceName, b.SourceName);
+            });
             return result;
         }
     }
+
+    private static int SourceRank(string name) => name switch
+    {
+        SourceNames.NtSnapshot => 0,
+        SourceNames.Gpu => 1,
+        SourceNames.Disk => 2,
+        SourceNames.Network => 3,
+        SourceNames.EtwNetwork => 4,
+        SourceNames.Battery => 5,
+        _ => 100,
+    };
 
     private sealed record Entry(int ConsecutiveFailures, long LastSuccessUnixMs, long NextRetryUnixMs, string? LastError);
 }

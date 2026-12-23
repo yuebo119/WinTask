@@ -11,6 +11,7 @@ public sealed class NetworkMetricsSource : INetworkSource
 {
     private readonly TimeProvider _timeProvider;
     private readonly Dictionary<ulong, PreviousOctets> _previous = new();
+    private readonly HashSet<ulong> _seen = new();
     private long _lastTimestamp;
 
     public NetworkMetricsSource(TimeProvider? timeProvider = null)
@@ -40,7 +41,8 @@ public sealed class NetworkMetricsSource : INetworkSource
 
         List<AdapterSnapshot> adapters = NetworkProbe.Enumerate();
         var metrics = new List<NetworkAdapterMetrics>(adapters.Count);
-        var seen = new HashSet<ulong>();
+        HashSet<ulong> seen = _seen;
+        seen.Clear();
 
         foreach (AdapterSnapshot adapter in adapters)
         {

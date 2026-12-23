@@ -12,6 +12,8 @@ namespace WinTask.Engine;
 public sealed class ProcessMetricsTracker
 {
     private readonly Dictionary<ProcessKey, PreviousCounters> _previous = new();
+    private readonly HashSet<ProcessKey> _seen = new();
+    private readonly List<ProcessKey> _stale = new();
 
     public int TrackedCount => _previous.Count;
 
@@ -33,7 +35,8 @@ public sealed class ProcessMetricsTracker
         RawProcessSample[] processes = batch.Processes;
         int count = processes.Length;
         columns.EnsureCapacity(count);
-        var seen = new HashSet<ProcessKey>(count);
+        HashSet<ProcessKey> seen = _seen;
+        seen.Clear();
 
         ProcessKey[] keys = columns.Keys;
         string[] names = columns.Names;
@@ -121,7 +124,7 @@ public sealed class ProcessMetricsTracker
             double? gpuPercent = null;
             string? gpuEngine = null;
             long? gpuDedicated = null;
-            if (gpu is not null)
+            if (gpu is { IsReady: true })
             {
                 if (gpu.Processes.TryGetValue(raw.Key.Pid, out ProcessGpuSample gpuSample))
                 {
@@ -213,7 +216,8 @@ public sealed class ProcessMetricsTracker
         columns.Count = count;
         if (_previous.Count > seen.Count)
         {
-            var stale = new List<ProcessKey>();
+            List<ProcessKey> stale = _stale;
+            stale.Clear();
             foreach (ProcessKey key in _previous.Keys)
             {
                 if (!seen.Contains(key))

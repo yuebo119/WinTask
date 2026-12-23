@@ -202,7 +202,7 @@ public sealed class WinTaskApp : Application
 }
 ```
 
-> 当前基线为 AwAUI **0.3.8**（ADR-0026；此前 0.3.6 见 ADR-0022、经 ADR-0012 锁定 0.3.3、经 0.3.1 过渡并用 `--no-cache` 还原完整 0.3.3 包）：组合根 `AwAppBuilder.Create()` + `UseRenderer`（软件回退）/`UseRenderCacheOptions`/`UseTextEngine`/`ConfigureHost` + `Run<WinTaskApp>(args)`；生产不调用 `UseShadcnTheme()`（本地 `ShellStyles` + 根语义属性，ADR-0011），`WindowBackdrop.None`；保留显式组合根，不采用 0.3.2 的 `@inject`/`[Inject]`。`Application.CreateMainView()/ConfigureMainWindow()` 替代旧版按 `Lifetime` 分支创建窗口。组合根封装版本差异，不散落到页面；升级后必须重跑验证。
+> 当前基线为 AwAUI **0.3.11**（ADR-0027；此前 0.3.8 见 ADR-0026、0.3.6 见 ADR-0022、经 ADR-0012 锁定 0.3.3、经 0.3.1 过渡并用 `--no-cache` 还原完整 0.3.3 包）：组合根 `AwAppBuilder.Create()` + `UseRenderer`（软件回退）/`UseRenderCacheOptions`/`UseTextEngine`/`ConfigureHost` + `Run<WinTaskApp>(args)`；生产不调用 `UseShadcnTheme()`（本地 `ShellStyles` + 根语义属性，ADR-0011），`WindowBackdrop.None`；保留显式组合根，不采用 0.3.2 的 `@inject`/`[Inject]`。`Application.CreateMainView()/ConfigureMainWindow()` 替代旧版按 `Lifetime` 分支创建窗口。组合根封装版本差异，不散落到页面；升级后必须重跑验证。
 
 ---
 
@@ -492,7 +492,7 @@ public interface IDiagnosisRule
 
 | 风险 | 概率 | 影响 | 应对 |
 |---|---|---|---|
-| AwAUI 0.x API 变动/缺陷 | 高 | 中 | 按 `AGENTS.md` §4 采用最新版，当前锁定 **0.3.8**（ADR-0026；升级须重跑构建/测试/AOT/性能/黄金截图/英文扫描复验）；`Directory.Packages.props` + `packages.lock.json` 锁死；不补丁框架；公共 API 组合；上游 issue/PR |
+| AwAUI 0.x API 变动/缺陷 | 高 | 中 | 按 `AGENTS.md` §4 采用最新版，当前锁定 **0.3.11**（ADR-0027；升级须重跑构建/测试/AOT/性能/黄金截图/英文扫描复验）；`Directory.Packages.props` + `packages.lock.json` 锁死；不补丁框架；公共 API 组合；上游 issue/PR |
 | AwAUI Windows 后端异常 | 中 | 高 | VM/真机矩阵；软件回退；不依赖私有 API；UI 层隔离 |
 | NativeAOT 与 ETW/Task Scheduler COM/SQLite 不兼容 | 中 | 高 | Phase 0 逐项 spike；`LibraryImport`/`GeneratedComInterface`；必要时原生 ETW/TDH；不反射 |
 | 自研 ProcessTable 工作量大/无障碍难 | 中 | 中 | 先最小列/排序/选择/虚拟化；复用 AwAUI 原语；Headless 测试；UIA 早期验证 |
