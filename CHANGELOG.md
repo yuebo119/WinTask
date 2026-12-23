@@ -11,9 +11,9 @@
 ### Fixed（NativeAOT 单文件内嵌 SQLite 原生库，2026-12-23）
 
 - **问题修复**：0.3.0 引入 SQLite 后，NativeAOT 发布目录额外生成 `e_sqlite3.dll`，仅复制 `WinTask.exe` 运行历史功能报 `TypeInitializationException`，破坏单文件交付承诺；NativeAOT 不支持 `IncludeNativeLibrariesForSelfExtract`（仅 CoreCLR 单文件打包器支持）。
-- **改动**：`WinTask.Storage` 构建时内嵌当前 RID 的 `e_sqlite3.dll` 资源；新增 `SqliteNativeLoader` 在打开历史库前优先使用开发/测试旁置原生库，单文件运行时校验 SHA-256 后释放到 `%LOCALAPPDATA%\WinTask\native\<sha256>\e_sqlite3.dll` 并用 `NativeLibrary.Load` 预加载，损坏文件自动重写，加载失败返回结构化错误并降级；`WinTask.Desktop` 的 AOT 发布目标移除旁置 `e_sqlite3.dll`（ADR-0029）。新增 Storage 回归测试断言内嵌 PE 原生库资源。
-- **实测**：仅复制 `WinTask.exe` 到临时目录、全新 `%LOCALAPPDATA%`，`--cli history` 返回 `ok:true` 且释放 DLL 哈希与 SQLite 3.55.0 一致；破坏释放文件后可自动恢复；`--software` 启动探针可正常创建 `history.sqlite`。AOT `WinTask.exe` **26,627,072 字节**（原 24,573,952，+约 2.0 MB）；预热轮启动工作集 63.9 MB / 私有 34.6 MB、热启动约 105–109 ms，与 ADR-0028 基线一致。
-- **验证**：Release 0 警告、202/202 测试通过（Engine 79，含新增测试；使用 `--max-parallel-test-modules 1`）、格式/英文扫描/漏洞审计通过、42/42 黄金截图逐像素一致、AotSmoke 与 CLI 冒烟通过。
+- **改动**：`WinTask.Storage` 构建时内嵌当前 RID 的 `e_sqlite3.dll` 资源；新增 `SqliteNativeLoader` 在打开历史库前优先使用开发/测试旁置原生库，单文件运行时校验 SHA-256 后释放到 `%LOCALAPPDATA%\WinTask\native\<sha256>\e_sqlite3.dll` 并用 `NativeLibrary.Load` 预加载，损坏文件自动重写，加载失败返回结构化错误并降级；`WinTask.Desktop` 的 AOT 发布目标移除旁置 `e_sqlite3.dll`；新增 `LocalDataCleanup` 启动清理：删除超过 1 小时的 `*.tmp-*` / `native` 内过期 `.tmp` 残留与 `native` 下旧哈希目录（跳过重解析点，占用/失败忽略，清理计数仅写入本地日志）（ADR-0029）。新增 Storage 回归测试断言内嵌 PE 原生库资源与启动清理行为。
+- **实测**：仅复制 `WinTask.exe` 到临时目录、全新 `%LOCALAPPDATA%`，`--cli history` 返回 `ok:true` 且释放 DLL 哈希与 SQLite 3.55.0 一致；破坏释放文件后可自动恢复；`--software` 启动探针可正常创建 `history.sqlite`；预置旧临时文件/旧哈希目录后启动清理计数正确且保留近期临时文件与当前原生库。AOT `WinTask.exe` **26,631,680 字节**（原 24,573,952，+约 2.0 MB）；预热轮启动工作集 63.9 MB / 私有 34.6 MB、热启动约 105–109 ms，与 ADR-0028 基线一致。
+- **验证**：Release 0 警告、203/203 测试通过（Engine 80，含新增测试；使用 `--max-parallel-test-modules 1`）、格式/英文扫描/漏洞审计通过、42/42 黄金截图逐像素一致、AotSmoke 与 CLI 冒烟通过。
 
 ### Fixed / 性能（标签切换与管理表内存优化，2026-12-23）
 

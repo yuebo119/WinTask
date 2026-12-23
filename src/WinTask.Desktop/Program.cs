@@ -112,6 +112,15 @@ public static class Program
         LocalDataSecurity.EnsureUserOnlyDirectory(StoragePaths.LogsDirectory);
 
         var log = new RollingLog();
+        (int tempFilesRemoved, int nativeVersionsRemoved) = LocalDataCleanup.RunOnStartup();
+        if (tempFilesRemoved > 0 || nativeVersionsRemoved > 0)
+        {
+            log.Info(
+                "app",
+                "已清理过期临时文件 " + tempFilesRemoved.ToString(CultureInfo.InvariantCulture)
+                + " 个、旧原生库目录 " + nativeVersionsRemoved.ToString(CultureInfo.InvariantCulture) + " 个");
+        }
+
         var settingsStore = new SettingsStore();
         AppSettings settings = settingsStore.Load();
         if (settingsStore.LastLoadUsedCorruptFallback)

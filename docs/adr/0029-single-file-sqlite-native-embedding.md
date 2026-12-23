@@ -18,13 +18,18 @@ NativeAOT 不支持 CoreCLR 单文件发布器的 `IncludeNativeLibrariesForSelf
    - 否则计算内嵌资源 SHA-256，释放到 `%LOCALAPPDATA%\WinTask\native\<sha256>\e_sqlite3.dll`：临时文件写入、哈希校验后原子替换；已有同哈希文件直接复用；损坏文件会被重写；
    - 使用 `NativeLibrary.Load` 预加载后，SQLitePCLRaw provider 的 `DllImport("e_sqlite3")` 绑定到已加载模块；
    - 加载或释放失败返回结构化 `Result` 失败（历史功能降级并记录日志，不崩溃）。
-3. **发布输出排除旁置 DLL**：`WinTask.Desktop` 在 `PublishAot=true` 时从 `ResolvedFileToPublish` 移除 `e_sqlite3.dll`；Release 交付仍为单 `WinTask.exe` + `SHA256SUMS.txt`。
-4. 新增回归测试 `Storage_embeds_sqlite_native_library_for_single_file_release`，断言 Storage 程序集内嵌的 `e_sqlite3.dll` 资源存在、大小合理且为 PE（`MZ`）头。
+3. **启动清理**：`LocalDataCleanup.RunOnStartup()` 在 GUI 启动时清理：
+   - 根目录中超过 1 小时的 `*.tmp-*` 残留（`SettingsStore` / `JsonRuleStore` 原子写入临时文件）以及 `native` 当前哈希目录中超过 1 小时的 `*.tmp` 残留（保留 1 小时内的在途写入）；
+   - `native` 下名称匹配 64 位十六进制且不同于当前内嵌哈希的旧版本目录（跳过重解析点；被其他进程占用或无权限时忽略并留待下次启动重试）；
+   - 清理数量在启动日志中记录（仅计数，不含路径）；清理失败绝不阻塞启动。
+4. **发布输出排除旁置 DLL**：`WinTask.Desktop` 在 `PublishAot=true` 时从 `ResolvedFileToPublish` 移除 `e_sqlite3.dll`；Release 交付仍为单 `WinTask.exe` + `SHA256SUMS.txt`。
+5. 新增回归测试 `Storage_embeds_sqlite_native_library_for_single_file_release`（内嵌 PE 原生库资源）与 `Startup_cleanup_removes_stale_temp_files_and_obsolete_native_versions`（1 小时阈值、当前哈希目录/非哈希目录保留、旧哈希目录删除）。
 
 ## 影响
 
-- AOT `WinTask.exe` 体积 **24,573,952 → 26,627,072 字节**（约 +2.0 MB，对应 `e_sqlite3.dll` 2,048,512 字节及资源对齐）。
-- 首次使用历史库时在 `%LOCALAPPDATA%\WinTask\native\<sha256>\` 释放官方 SQLite 3.55.0 原生库（约 2.05 MB）；后续启动复用并校验哈希；SQLite 升级后使用新哈希目录。释放目录位于当前用户配置目录，写入失败时历史功能降级。
+- AOT `WinTask.exe` 体积 **24,573,952 → 26,631,680 字节**（约 +2.0 MB，对应 `e_sqlite3.dll` 2,048,512 字节、资源对齐与启动清理代码）。
+- 首次使用历史库时在 `%LOCALAPPDATA%\WinTask\native\<sha256>\` 释放官方 SQLite 3.55.0 原生库（约 2.05 MB）；后续启动复用并校验哈希；SQLite 升级后使用新哈希目录，旧哈希目录由下次 GUI 启动清理。释放目录位于当前用户配置目录，写入失败时历史功能降级。
+- 启动清理使 `%LOCALAPPDATA%\WinTask\` 中的异常退出临时文件与旧原生库目录不再无限累积。
 - 提取文件不随 exe 签名，但每次加载前校验内嵌 SHA-256（`CryptographicOperations.FixedTimeEquals`），降低被替换/损坏的风险。
 - 验证：发布目录不再包含 `e_sqlite3.dll`；仅复制 `WinTask.exe` 到临时目录并在全新 `%LOCALAPPDATA%` 运行，`--cli history --json --range 1h` 返回 `ok:true`，`--software` 启动探针可创建 `history.sqlite` 且日志无历史库错误；破坏已释放 DLL 后再次运行会自动重写为正确哈希并查询成功。
 
