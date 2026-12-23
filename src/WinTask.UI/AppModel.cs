@@ -849,7 +849,7 @@ public sealed partial class AppModel
         var normalized = new Dictionary<ProcessColumnKey, double>();
         foreach (KeyValuePair<ProcessColumnKey, double> pair in widths)
         {
-            if (pair.Key != ProcessColumnKey.Name && double.IsFinite(pair.Value))
+            if (double.IsFinite(pair.Value))
             {
                 normalized[pair.Key] = ProcessColumnLayout.ClampWidth(pair.Key, pair.Value);
             }

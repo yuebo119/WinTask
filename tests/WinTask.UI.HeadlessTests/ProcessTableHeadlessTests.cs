@@ -3483,13 +3483,15 @@ public sealed class ProcessTableHeadlessTests
         host.RunFrames(4);
         SendPointer(host, RawPointerEventType.Move, x + 40, y, PointerButtons.None, PointerButtons.Left);
         host.RunFrames(8);
-        double cpuDuring = host.FindAll(e => HasClass(e, "wt-pt-head-cell")).First(e => e.TextContent.StartsWith("CPU", StringComparison.Ordinal)).GetBoundingClientRect().Width;
-        double nameDuring = host.FindAll(e => HasClass(e, "wt-pt-head-cell") && HasClass(e, "name")).First().GetBoundingClientRect().Width;
-        await Assert.That(cpuDuring).IsCloseTo(cpuBefore + 40d, 5d).Because("dragging the right boundary right widens the column");
-        await Assert.That(nameDuring).IsCloseTo(nameBefore - 40d, 5d).Because("name absorbs growth first instead of collapsing to minimum");
+        Rect cpuDuringRect = host.FindAll(e => HasClass(e, "wt-pt-head-cell")).First(e => e.TextContent.StartsWith("CPU", StringComparison.Ordinal)).GetBoundingClientRect();
+        Rect nameDuringRect = host.FindAll(e => HasClass(e, "wt-pt-head-cell") && HasClass(e, "name")).First().GetBoundingClientRect();
+        await Assert.That((double)cpuDuringRect.Width).IsCloseTo(cpuBefore + 40d, 5d).Because("dragging the right boundary right widens the column");
+        await Assert.That((double)cpuDuringRect.Left).IsCloseTo(cpuHeader.GetBoundingClientRect().Left, 2d).Because("the column left edge stays fixed while the right boundary follows the pointer");
+        await Assert.That((double)nameDuringRect.Width).IsCloseTo(nameBefore, 2d).Because("columns to the left of the dragged boundary keep their widths");
         SendPointer(host, RawPointerEventType.Up, x + 40, y, PointerButtons.Left, PointerButtons.None);
         host.RunFrames(12);
-        double cpuAfterRight = host.FindAll(e => HasClass(e, "wt-pt-head-cell")).First(e => e.TextContent.StartsWith("CPU", StringComparison.Ordinal)).GetBoundingClientRect().Width;
+        Rect cpuAfterRightRect = host.FindAll(e => HasClass(e, "wt-pt-head-cell")).First(e => e.TextContent.StartsWith("CPU", StringComparison.Ordinal)).GetBoundingClientRect();
+        double cpuAfterRight = cpuAfterRightRect.Width;
         await Assert.That(cpuAfterRight).IsCloseTo(cpuBefore + 40d, 5d);
         await Assert.That(model.Ui.Peek().ColumnWidths[ProcessColumnKey.Cpu]).IsCloseTo(cpuAfterRight, 5d);
 
@@ -3504,10 +3506,12 @@ public sealed class ProcessTableHeadlessTests
         host.RunFrames(8);
         SendPointer(host, RawPointerEventType.Up, lx - 30, ly, PointerButtons.Left, PointerButtons.None);
         host.RunFrames(12);
-        double cpuAfterLeft = host.FindAll(e => HasClass(e, "wt-pt-head-cell")).First(e => e.TextContent.StartsWith("CPU", StringComparison.Ordinal)).GetBoundingClientRect().Width;
+        Rect cpuAfterLeftRect = host.FindAll(e => HasClass(e, "wt-pt-head-cell")).First(e => e.TextContent.StartsWith("CPU", StringComparison.Ordinal)).GetBoundingClientRect();
+        double cpuAfterLeft = cpuAfterLeftRect.Width;
         double nameAfterLeft = host.FindAll(e => HasClass(e, "wt-pt-head-cell") && HasClass(e, "name")).First().GetBoundingClientRect().Width;
         await Assert.That(cpuAfterLeft).IsCloseTo(cpuAfterRight - 30d, 6d).Because("dragging the boundary left narrows the column");
-        await Assert.That(nameAfterLeft).IsCloseTo(nameBefore - 10d, 7d).Because("freed space returns to the name column");
+        await Assert.That((double)cpuAfterLeftRect.Left).IsCloseTo((double)cpuAfterRightRect.Left, 2d).Because("the left edge remains anchored while dragging left");
+        await Assert.That(nameAfterLeft).IsCloseTo(nameBefore, 2d).Because("the name column stays unchanged");
 
         statusHeader = host.FindAll(e => HasClass(e, "wt-pt-head-cell")).First(e => e.TextContent.StartsWith("状态", StringComparison.Ordinal));
         Element statusResizer = statusHeader.Children.First(e => HasClass(e, "wt-col-resizer"));

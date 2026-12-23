@@ -33,6 +33,11 @@ internal static class ProcessTableLayout
             return ApplyDrag(columns, baseline, viewportWidth, dragging, dragWidth);
         }
 
+        if (preferred is not null && preferred.Count > 0 && HasAllWidths(columns, preferred))
+        {
+            return ComputeExplicit(columns, preferred, viewportWidth);
+        }
+
         int count = columns.Count;
         var keys = new ProcessColumnKey[count];
         var pref = new double[count];
@@ -142,6 +147,65 @@ internal static class ProcessTableLayout
         return BuildLayout(keys, eff);
     }
 
+    private static bool HasAllWidths(IReadOnlyList<ProcessColumnKey> columns, IReadOnlyDictionary<ProcessColumnKey, double> preferred)
+    {
+        for (int i = 0; i < columns.Count; i++)
+        {
+            if (!preferred.ContainsKey(columns[i]))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static ProcessTableColumnsLayout ComputeExplicit(
+        IReadOnlyList<ProcessColumnKey> columns,
+        IReadOnlyDictionary<ProcessColumnKey, double> preferred,
+        double viewportWidth)
+    {
+        int count = columns.Count;
+        var keys = new ProcessColumnKey[count];
+        var eff = new double[count];
+        var min = new double[count];
+        double sum = 0d;
+        double minSum = 0d;
+        for (int i = 0; i < count; i++)
+        {
+            ProcessColumnKey key = columns[i];
+            keys[i] = key;
+            double width = ProcessColumnLayout.ClampWidth(key, preferred.TryGetValue(key, out double custom) ? custom : ProcessColumnLayout.DefaultWidth(key));
+            eff[i] = width;
+            min[i] = ProcessColumnLayout.MinWidth(key);
+            sum += width;
+            minSum += min[i];
+        }
+
+        double viewport = Math.Max(1d, viewportWidth);
+        if (sum > viewport)
+        {
+            if (viewport >= minSum && sum > minSum)
+            {
+                double factor = (viewport - minSum) / (sum - minSum);
+                for (int i = 0; i < count; i++)
+                {
+                    eff[i] = min[i] + ((eff[i] - min[i]) * factor);
+                }
+            }
+            else if (minSum > 0d)
+            {
+                double factor = viewport / minSum;
+                for (int i = 0; i < count; i++)
+                {
+                    eff[i] = min[i] * factor;
+                }
+            }
+        }
+
+        return BuildLayout(keys, eff);
+    }
+
     private static ProcessTableColumnsLayout ApplyDrag(
         IReadOnlyList<ProcessColumnKey> columns,
         ProcessTableColumnsLayout baseline,
@@ -156,25 +220,14 @@ internal static class ProcessTableLayout
         var max = new double[count];
         var eff = new double[count];
         int dragIndex = -1;
-        int nameIndex = -1;
         for (int i = 0; i < count; i++)
         {
             ProcessColumnKey key = columns[i];
             keys[i] = key;
             current[i] = i < baseline.Widths.Length ? baseline.Widths[i] : ProcessColumnLayout.DefaultWidth(key);
             eff[i] = current[i];
-            if (key == ProcessColumnKey.Name)
-            {
-                nameIndex = i;
-                min[i] = ProcessColumnLayout.MinNameWidth;
-                max[i] = double.PositiveInfinity;
-            }
-            else
-            {
-                min[i] = ProcessColumnLayout.MinWidth(key);
-                max[i] = ProcessColumnLayout.MaxWidth(key);
-            }
-
+            min[i] = ProcessColumnLayout.MinWidth(key);
+            max[i] = ProcessColumnLayout.MaxWidth(key);
             if (key == dragKey)
             {
                 dragIndex = i;
@@ -187,197 +240,50 @@ internal static class ProcessTableLayout
         }
 
         double viewport = Math.Max(1d, viewportWidth);
-        if (dragIndex == nameIndex)
+        double leftSum = 0d;
+        for (int i = 0; i < dragIndex; i++)
         {
-            double otherMin = 0d;
-            for (int i = 0; i < count; i++)
-            {
-                if (i != nameIndex)
-                {
-                    otherMin += min[i];
-                }
-            }
-
-            double target = Math.Clamp(dragWidth, min[nameIndex], Math.Max(min[nameIndex], viewport - otherMin));
-            eff[nameIndex] = target;
-            DistributeOthers(eff, current, min, max, nameIndex, viewport - target);
-            double otherSum = 0d;
-            for (int i = 0; i < count; i++)
-            {
-                if (i != nameIndex)
-                {
-                    otherSum += eff[i];
-                }
-            }
-
-            eff[nameIndex] = Math.Clamp(viewport - otherSum, min[nameIndex], viewport);
-            return BuildLayout(keys, eff);
+            leftSum += current[i];
         }
 
-        double minName = nameIndex >= 0 ? min[nameIndex] : 0d;
-        double otherFixedMin = 0d;
-        for (int i = 0; i < count; i++)
+        double rightMinSum = 0d;
+        double rightCurrentSum = 0d;
+        for (int i = dragIndex + 1; i < count; i++)
         {
-            if (i != nameIndex && i != dragIndex)
-            {
-                otherFixedMin += min[i];
-            }
+            rightMinSum += min[i];
+            rightCurrentSum += current[i];
         }
 
-        double maxAvailable = Math.Max(min[dragIndex], viewport - minName - otherFixedMin);
-        double targetWidth = Math.Clamp(dragWidth, min[dragIndex], Math.Max(min[dragIndex], Math.Min(max[dragIndex], maxAvailable)));
-        eff[dragIndex] = targetWidth;
-        double remaining = viewport - targetWidth;
-        double currentOthers = 0d;
-        for (int i = 0; i < count; i++)
+        double maxFeasible = Math.Max(min[dragIndex], viewport - leftSum - rightMinSum);
+        double target = Math.Clamp(dragWidth, min[dragIndex], Math.Max(min[dragIndex], Math.Min(max[dragIndex], maxFeasible)));
+        eff[dragIndex] = target;
+
+        double rightBudget = Math.Max(0d, viewport - leftSum - target);
+        if (rightBudget >= rightCurrentSum)
         {
-            if (i != dragIndex)
-            {
-                currentOthers += current[i];
-            }
-        }
-
-        if (nameIndex >= 0)
-        {
-            double nameBase = current[nameIndex];
-            if (remaining < currentOthers)
-            {
-                double deficit = currentOthers - remaining;
-                double shrinkName = Math.Min(deficit, Math.Max(0d, nameBase - min[nameIndex]));
-                eff[nameIndex] = nameBase - shrinkName;
-                deficit -= shrinkName;
-                if (deficit > 0.001d)
-                {
-                    ShrinkFixed(eff, current, min, deficit, nameIndex, dragIndex);
-                }
-            }
-            else if (remaining > currentOthers)
-            {
-                eff[nameIndex] = nameBase + (remaining - currentOthers);
-            }
-        }
-        else
-        {
-            DistributeOthers(eff, current, min, max, dragIndex, remaining);
-        }
-
-        return BuildLayout(keys, eff);
-    }
-
-    private static void ShrinkFixed(
-        double[] eff,
-        double[] current,
-        double[] min,
-        double deficit,
-        int nameIndex,
-        int dragIndex)
-    {
-        double reducible = 0d;
-        for (int i = 0; i < eff.Length; i++)
-        {
-            if (i != nameIndex && i != dragIndex)
-            {
-                reducible += Math.Max(0d, current[i] - min[i]);
-            }
-        }
-
-        double factor = reducible > 0d ? Math.Clamp(1d - (deficit / reducible), 0d, 1d) : 1d;
-        for (int i = 0; i < eff.Length; i++)
-        {
-            if (i != nameIndex && i != dragIndex)
-            {
-                eff[i] = min[i] + (Math.Max(0d, current[i] - min[i]) * factor);
-            }
-        }
-    }
-
-    private static void DistributeOthers(
-        double[] eff,
-        double[] current,
-        double[] min,
-        double[] max,
-        int excludedIndex,
-        double budget)
-    {
-        double currentSum = 0d;
-        double minSum = 0d;
-        double maxSum = 0d;
-        for (int i = 0; i < eff.Length; i++)
-        {
-            if (i == excludedIndex)
-            {
-                continue;
-            }
-
-            currentSum += current[i];
-            minSum += min[i];
-            maxSum += double.IsInfinity(max[i]) ? current[i] : max[i];
-        }
-
-        if (budget <= minSum)
-        {
-            double tight = minSum > 0d ? budget / minSum : 0d;
-            for (int i = 0; i < eff.Length; i++)
-            {
-                if (i != excludedIndex)
-                {
-                    eff[i] = min[i] * tight;
-                }
-            }
-
-            return;
-        }
-
-        if (budget < currentSum && currentSum > minSum)
-        {
-            double factor = (budget - minSum) / (currentSum - minSum);
-            for (int i = 0; i < eff.Length; i++)
-            {
-                if (i != excludedIndex)
-                {
-                    eff[i] = min[i] + (Math.Max(0d, current[i] - min[i]) * factor);
-                }
-            }
-
-            return;
-        }
-
-        if (budget > currentSum)
-        {
-            if (budget >= maxSum)
-            {
-                for (int i = 0; i < eff.Length; i++)
-                {
-                    if (i != excludedIndex)
-                    {
-                        eff[i] = double.IsInfinity(max[i]) ? current[i] : max[i];
-                    }
-                }
-
-                return;
-            }
-
-            double room = maxSum - currentSum;
-            double grow = room > 0d ? (budget - currentSum) / room : 0d;
-            for (int i = 0; i < eff.Length; i++)
-            {
-                if (i != excludedIndex)
-                {
-                    double upper = double.IsInfinity(max[i]) ? current[i] : max[i];
-                    eff[i] = current[i] + ((upper - current[i]) * Math.Clamp(grow, 0d, 1d));
-                }
-            }
-
-            return;
-        }
-
-        for (int i = 0; i < eff.Length; i++)
-        {
-            if (i != excludedIndex)
+            for (int i = dragIndex + 1; i < count; i++)
             {
                 eff[i] = current[i];
             }
         }
+        else if (rightBudget <= rightMinSum)
+        {
+            double tight = rightMinSum > 0d ? rightBudget / rightMinSum : 0d;
+            for (int i = dragIndex + 1; i < count; i++)
+            {
+                eff[i] = min[i] * tight;
+            }
+        }
+        else
+        {
+            double factor = (rightBudget - rightMinSum) / (rightCurrentSum - rightMinSum);
+            for (int i = dragIndex + 1; i < count; i++)
+            {
+                eff[i] = min[i] + (Math.Max(0d, current[i] - min[i]) * factor);
+            }
+        }
+
+        return BuildLayout(keys, eff);
     }
 
     private static ProcessTableColumnsLayout BuildLayout(ProcessColumnKey[] keys, double[] eff)

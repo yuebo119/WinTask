@@ -120,7 +120,7 @@ public static partial class Overlays
 
         string query = ui.ColumnDialogSearch.Trim();
         var list = new Div { Class = "wt-col-dialog-list" };
-        foreach (ProcessColumnKey key in ProcessRow.AllColumns)
+        foreach (ProcessColumnKey key in ProcessColumnLayout.NormalizeOrder(model.Ui.Peek().ColumnOrder))
         {
             if (!ColumnMatches(key, ui.ColumnDialogCategory, query))
             {

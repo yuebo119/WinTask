@@ -1134,7 +1134,7 @@ public sealed class ProcessTable : Component
         _dragTargetIndex = -1;
         _columnDragActive = false;
         _suppressHeaderClick = false;
-        _dragCaptureTarget = _rootRef.Current ?? e.CurrentTarget ?? e.Target;
+        _dragCaptureTarget = e.CurrentTarget ?? e.Target ?? _rootRef.Current;
         _dragCaptureTarget?.SetPointerCapture(e.PointerId);
     }
 
@@ -1529,7 +1529,7 @@ public sealed class ProcessTable : Component
         _resizePreviewKey = key;
         _resizePreviewWidth = currentWidth;
         _resizeMoved = false;
-        _resizeCaptureTarget = _rootRef.Current ?? e.Target;
+        _resizeCaptureTarget = e.Target ?? e.CurrentTarget;
         _resizeCaptureTarget?.SetPointerCapture(e.PointerId);
         UpdateResizeGuide(key, currentWidth);
     }
@@ -1598,10 +1598,7 @@ public sealed class ProcessTable : Component
         var widths = new Dictionary<ProcessColumnKey, double>();
         for (int i = 0; i < layout.Columns.Length && i < layout.Widths.Length; i++)
         {
-            if (layout.Columns[i] != ProcessColumnKey.Name)
-            {
-                widths[layout.Columns[i]] = layout.Widths[i];
-            }
+            widths[layout.Columns[i]] = layout.Widths[i];
         }
 
         _ = effective;
