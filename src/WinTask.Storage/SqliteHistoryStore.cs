@@ -85,6 +85,7 @@ public sealed class SqliteHistoryStore : IHistoryStore
                 Directory.CreateDirectory(directory);
             }
 
+            SqliteNativeLoader.EnsureLoaded();
             var builder = new SqliteConnectionStringBuilder
             {
                 DataSource = dbPath,
@@ -130,6 +131,10 @@ public sealed class SqliteHistoryStore : IHistoryStore
         {
             return Result<SqliteHistoryStore>.Failure(TranslateException(ex, "history-open"));
         }
+        catch (Exception ex) when (ex is DllNotFoundException or BadImageFormatException or InvalidOperationException)
+        {
+            return Result<SqliteHistoryStore>.Failure(WinTaskErrorCodes.SourceFailed, "无法加载 SQLite 原生库", "history-open");
+        }
     }
 
     /// <summary>Opens an imported/read-only history database without creating WAL/schema state.</summary>
@@ -147,6 +152,7 @@ public sealed class SqliteHistoryStore : IHistoryStore
 
         try
         {
+            SqliteNativeLoader.EnsureLoaded();
             var builder = new SqliteConnectionStringBuilder
             {
                 DataSource = dbPath,
@@ -191,6 +197,10 @@ public sealed class SqliteHistoryStore : IHistoryStore
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         {
             return Result<SqliteHistoryStore>.Failure(TranslateException(ex, "history-open-readonly"));
+        }
+        catch (Exception ex) when (ex is DllNotFoundException or BadImageFormatException or InvalidOperationException)
+        {
+            return Result<SqliteHistoryStore>.Failure(WinTaskErrorCodes.SourceFailed, "无法加载 SQLite 原生库", "history-open-readonly");
         }
     }
 

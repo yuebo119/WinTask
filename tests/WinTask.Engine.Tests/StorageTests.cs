@@ -328,4 +328,16 @@ public sealed class StorageTests : IDisposable
         await Assert.That(StoragePaths.LogsDirectory).IsEqualTo(Path.Combine(local, "WinTask", "logs"));
         await Assert.That(StoragePaths.HistoryDatabaseFile).Contains("history.sqlite");
     }
+
+    [Test]
+    public async Task Storage_embeds_sqlite_native_library_for_single_file_release()
+    {
+        using Stream? resource = typeof(SqliteHistoryStore).Assembly.GetManifestResourceStream("WinTask.Storage.Native.e_sqlite3.dll");
+        await Assert.That(resource).IsNotNull();
+        await Assert.That(resource!.Length).IsGreaterThan(1_000_000);
+        byte[] header = new byte[2];
+        await Assert.That(resource.Read(header, 0, 2)).IsEqualTo(2);
+        await Assert.That(header[0]).IsEqualTo((byte)'M');
+        await Assert.That(header[1]).IsEqualTo((byte)'Z');
+    }
 }

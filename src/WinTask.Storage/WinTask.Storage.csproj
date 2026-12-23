@@ -4,12 +4,22 @@
     <RootNamespace>WinTask.Storage</RootNamespace>
     <IsAotCompatible>true</IsAotCompatible>
     <IsTrimmable>true</IsTrimmable>
+    <_SqliteNativeRid Condition="'$(RuntimeIdentifier)' != ''">$(RuntimeIdentifier)</_SqliteNativeRid>
+    <_SqliteNativeRid Condition="'$(_SqliteNativeRid)' == ''">$(NETCoreSdkRuntimeIdentifier)</_SqliteNativeRid>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\WinTask.Domain\WinTask.Domain.csproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.Data.Sqlite" />
-    <PackageReference Include="SQLite" />
+    <PackageReference Include="SQLite" GeneratePathProperty="true" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(_SqliteNativeRid)' == 'win-x64'">
+    <EmbeddedResource Include="$(PkgSQLite)\runtimes\win-x64\native\e_sqlite3.dll"
+                      LogicalName="WinTask.Storage.Native.e_sqlite3.dll" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(_SqliteNativeRid)' == 'win-arm64'">
+    <EmbeddedResource Include="$(PkgSQLite)\runtimes\win-arm64\native\e_sqlite3.dll"
+                      LogicalName="WinTask.Storage.Native.e_sqlite3.dll" />
   </ItemGroup>
 </Project>
