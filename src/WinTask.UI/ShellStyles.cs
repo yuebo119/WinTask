@@ -859,7 +859,7 @@ public static class ShellStyles
         .wt-about-progress { height: 6px; border-radius: 999px; background: var(--wt-muted); overflow: hidden; }
         .wt-about-progress-fill { height: 100%; border-radius: 999px; background: var(--wt-primary); }
         .wt-about-progress-pct { flex: none; min-width: 38px; text-align: right; font-size: 11px; font-weight: 600; color: var(--wt-fg2); font-variant-numeric: tabular-nums; }
-        .wt-about-anchor { margin-left: auto; flex: 0 1 auto; min-width: 0; max-width: 62%; display: flex; align-items: center; height: 24px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--wt-border-subtle); background: var(--wt-card); color: var(--wt-primary); font-size: 11px; line-height: 1; font-family: "Cascadia Mono", Consolas, monospace; cursor: pointer; text-decoration: none; white-space: nowrap; overflow: hidden; box-sizing: border-box; }
+        .wt-about-anchor { margin-left: auto; flex: 0 1 auto; min-width: 0; max-width: 62%; display: flex; align-items: center; height: 24px; padding: 0 8px; border-radius: 6px; border: 1px solid transparent; background: var(--wt-surface); color: var(--wt-primary); font-size: 11px; line-height: 1; font-family: "Cascadia Mono", Consolas, monospace; cursor: pointer; text-decoration: none; white-space: nowrap; overflow: hidden; box-sizing: border-box; }
         .wt-about-anchor text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .wt-about-anchor:hover { background: var(--wt-primary-soft); border-color: transparent; }
         .wt-about-row { display: flex; align-items: center; gap: 11px; padding: 9px 0 0; border-top: 1px solid var(--wt-line); }
