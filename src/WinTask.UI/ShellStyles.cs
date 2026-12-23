@@ -905,6 +905,11 @@ public static class ShellStyles
         .wt-app .wt-perf-side,
         .wt-app .wt-res-list,
         .wt-app .wt-perf-main,
+        .wt-app .wt-page-history,
+        .wt-app .wt-hist-timeline,
+        .wt-app .wt-hist-table,
+        .wt-app .wt-hist-warn-list,
+        .wt-app .wt-hist-diag-stack .wt-diag-strip,
         .wt-app .wt-cores-block.expanded,
         .wt-app .wt-stat-rows,
         .wt-app .wt-sheet-body,
@@ -996,17 +1001,21 @@ public static class ShellStyles
         .wt-history-grid { display: grid; grid-template-columns: minmax(0, 1fr) var(--wt-hist-side-w); grid-auto-rows: var(--wt-hist-chart-h); gap: 12px; align-items: stretch; }
         .wt-hist-chart-card { height: 100%; min-height: 0; }
         .wt-hist-legend { font-size: 11px; color: var(--wt-muted-fg); }
-        .wt-hist-chart-host { flex: 1; min-height: 0; display: flex; }
+        .wt-hist-chart-host { flex: 1; min-height: 0; display: flex; position: relative; }
         .wt-hist-chart-host .wt-chart-svg { width: 100%; height: 100%; }
+        .wt-hist-replay-marker { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--wt-primary); opacity: 0.9; pointer-events: none; }
+        .wt-hist-replay-marker-label { position: absolute; top: 2px; left: 4px; padding: 1px 5px; border-radius: 3px; background: var(--wt-primary); color: var(--wt-primary-fg); font-size: 10px; white-space: nowrap; }
         .wt-hist-chart-empty { flex: 1; min-height: 150px; display: flex; align-items: center; justify-content: center; color: var(--wt-muted-fg); font-size: 12px; background: var(--wt-surface); border-radius: 6px; }
         .wt-hist-xaxis { padding-left: 4px; }
         .wt-hist-timeline-card { padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; height: 100%; min-height: 0; overflow: hidden; }
         .wt-hist-card-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+        .wt-hist-card-actions { display: flex; align-items: center; gap: 6px; flex: none; }
         .wt-hist-card-title { font-size: 13px; font-weight: 600; }
         .wt-hist-muted { font-size: 11px; color: var(--wt-muted-fg); }
         .wt-hist-timeline { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; }
         .wt-tl-item { display: flex; gap: 9px; padding: 7px 4px; border-radius: 5px; cursor: pointer; }
         .wt-tl-item:hover { background: var(--wt-res-hover); }
+        .wt-tl-item.active { background: var(--wt-res-sel); box-shadow: inset 2.5px 0 0 var(--wt-primary); }
         .wt-tl-dot { flex: none; width: 7px; height: 7px; margin-top: 5px; border-radius: 999px; background: var(--wt-primary); }
         .wt-tl-item.warn .wt-tl-dot { background: var(--wt-warning); }
         .wt-tl-item.danger .wt-tl-dot { background: var(--wt-danger); }
@@ -1017,11 +1026,11 @@ public static class ShellStyles
         .wt-tl-desc { font-size: 11px; color: var(--wt-muted-fg); white-space: normal; line-height: 1.45; }
         .wt-hist-foot { flex: none; font-size: 11px; color: var(--wt-muted-fg); line-height: 1.45; white-space: normal; }
         .wt-hist-empty-line { font-size: 12px; color: var(--wt-muted-fg); line-height: 1.5; padding: 6px 2px; white-space: normal; }
-        .wt-history-bottom { display: grid; grid-template-columns: minmax(0, 1fr) var(--wt-hist-side-w); grid-auto-rows: var(--wt-hist-bottom-h); gap: 12px; align-items: stretch; }
-        .wt-hist-top-card { padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; min-width: 0; height: 100%; min-height: 0; overflow: hidden; }
+        .wt-history-bottom { display: grid; grid-template-columns: minmax(0, 1fr) var(--wt-hist-side-w); grid-auto-rows: auto; gap: 12px; align-items: stretch; }
+        .wt-hist-top-card { padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; min-width: 0; min-height: 0; overflow: hidden; }
         .wt-hist-top-toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
         .wt-hist-top-toolbar .wt-search { flex: 1 1 220px; min-width: 160px; }
-        .wt-hist-table { flex: 1; min-height: 0; display: flex; flex-direction: column; min-width: 0; overflow: auto; }
+        .wt-hist-table { flex: 0 0 auto; display: flex; flex-direction: column; min-width: 0; overflow-x: auto; }
         .wt-hist-row { display: grid; grid-template-columns: minmax(140px, 1.4fr) 84px 78px 78px 78px 96px 86px 56px; gap: 8px; align-items: center; padding: 6px 6px; border-radius: 5px; font-size: 12px; cursor: pointer; min-width: 720px; }
         .wt-hist-row:not(.head):hover { background: var(--wt-res-hover); }
         .wt-hist-row.head { cursor: default; color: var(--wt-muted-fg); font-size: 11px; font-weight: 550; padding-bottom: 7px; }
@@ -1063,6 +1072,15 @@ public static class ShellStyles
         .wt-diag-banner .wt-diag-banner-evidence .wt-diag-evidence-row { justify-content: flex-start; gap: 5px; padding: 2px 7px; border-radius: 4px; background: var(--wt-surface); }
         .wt-diag-banner .wt-diag-banner-evidence .wt-diag-evidence-value { text-align: left; }
         .wt-diag-banner .wt-diag-banner-explanation { flex: 1 1 180px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10px; color: var(--wt-muted-fg); line-height: 1.45; }
+        .wt-diag-compact-row { display: flex; align-items: stretch; gap: 6px; min-width: 0; }
+        .wt-diag-compact { flex: 1 1 0; min-width: 0; height: 48px; padding: 5px 8px 5px 10px; border-radius: 6px; background: var(--wt-card); border: 1px solid var(--wt-border-subtle); border-left: 3px solid var(--wt-primary); display: flex; flex-direction: column; justify-content: center; gap: 1px; cursor: pointer; box-sizing: border-box; }
+        .wt-diag-compact:hover { background: var(--wt-res-hover); }
+        .wt-diag-compact.warning { border-left-color: var(--wt-warning); }
+        .wt-diag-compact.critical { border-left-color: var(--wt-danger); background: var(--wt-danger-soft); border-color: var(--wt-danger-border); }
+        .wt-diag-compact-title { font-size: 11px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .wt-diag-compact-summary { font-size: 10px; color: var(--wt-muted-fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .wt-diag-compact-more { flex: none; width: 42px; height: 48px; border-radius: 6px; background: var(--wt-card); border: 1px solid var(--wt-border-subtle); color: var(--wt-fg2); display: flex; align-items: center; justify-content: center; cursor: pointer; font-size: 16px; font-weight: 600; box-sizing: border-box; }
+        .wt-diag-compact-more:hover { background: var(--wt-res-hover); }
         .wt-diag-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
         .wt-diag-head-actions { display: flex; align-items: center; gap: 6px; min-width: 0; flex-wrap: wrap; justify-content: flex-end; }
         .wt-diag-card { display: flex; flex-direction: column; gap: 5px; padding: 10px 11px; border-radius: 7px; background: var(--wt-card); border-left: 3px solid var(--wt-primary); min-width: 0; }
@@ -1084,7 +1102,8 @@ public static class ShellStyles
         .wt-diag-evidence-value { text-align: right; min-width: 0; overflow-wrap: anywhere; }
         .wt-diag-explanation { font-size: 10px; color: var(--wt-muted-fg); line-height: 1.45; white-space: normal; }
         .wt-diag-actions { display: flex; flex-wrap: wrap; gap: 5px; }
-        .wt-hist-replay-card { display: flex; flex-direction: column; gap: 7px; padding: 12px 14px; border-left: 3px solid var(--wt-primary); }
+        .wt-card.wt-hist-replay-card { flex: none; min-height: auto; display: flex; flex-direction: column; gap: 7px; padding: 12px 14px; border-left: 3px solid var(--wt-primary); }
+        .wt-hist-warn-list { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 5px; }
         .wt-hist-replay-metrics { font-size: 12px; color: var(--wt-fg2); font-variant-numeric: tabular-nums; white-space: normal; }
         .wt-hist-replay-list { display: flex; flex-wrap: wrap; gap: 6px; }
         .wt-hist-replay-chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 8px; border-radius: 5px; background: var(--wt-surface); font-size: 11px; cursor: pointer; }

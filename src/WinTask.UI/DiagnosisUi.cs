@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 using AwAUI.UI;
@@ -33,7 +34,7 @@ public static class DiagnosisUi
         DiagnosisReport report = model.DiagnosisState.Value;
         UiState ui = model.Ui.Value;
         var visible = new List<Diagnosis>();
-        for (int i = 0; i < report.Diagnoses.Count && visible.Count < maxCards; i++)
+        for (int i = 0; i < report.Diagnoses.Count && visible.Count < 32; i++)
         {
             Diagnosis diagnosis = report.Diagnoses[i];
             if (!ui.DismissedDiagnosisRules.Contains(diagnosis.RuleId))
@@ -46,6 +47,11 @@ public static class DiagnosisUi
         if (banner)
         {
             container.Children.Add(BuildBannerStripHead(model, visible.Count));
+            if (visible.Count > maxCards)
+            {
+                container.Children.Add(BuildCompactStrip(model, visible));
+                return container;
+            }
         }
 
         if (includeHistoryHint)
@@ -68,7 +74,8 @@ public static class DiagnosisUi
             return container;
         }
 
-        for (int i = 0; i < visible.Count; i++)
+        int shownCards = Math.Min(visible.Count, maxCards);
+        for (int i = 0; i < shownCards; i++)
         {
             Diagnosis diagnosis = visible[i];
             string severity = diagnosis.Severity switch
@@ -266,65 +273,6 @@ public static class DiagnosisUi
             size: 16));
         card.Children.Add(head);
 
-        if (diagnosis.Evidence is { Count: > 0 } || !string.IsNullOrEmpty(diagnosis.Explanation))
-        {
-            var detail = new Div { Class = "wt-diag-banner-detail" };
-            if (diagnosis.Evidence is { Count: > 0 } evidenceItems)
-            {
-                var evidenceList = new Div { Class = "wt-diag-evidence wt-diag-banner-evidence" };
-                for (int e = 0; e < evidenceItems.Count && e < 3; e++)
-                {
-                    DiagnosisEvidence item = evidenceItems[e];
-                    bool clickable = item.ProcessKey is not null || item.TimestampUnixMs is not null || item.TargetPage is not null || item.Metric is not null;
-                    var row = new Div
-                    {
-                        Class = "wt-diag-evidence-row" + (clickable ? " clickable" : string.Empty),
-                        Role = clickable ? Role.Button : Role.None,
-                        TabIndex = clickable ? 0 : -1,
-                        Children =
-                        [
-                            new Span(item.Label) { Class = "wt-diag-evidence-label" },
-                            new Span(item.Value) { Class = "wt-diag-evidence-value" },
-                        ],
-                    };
-                    if (clickable)
-                    {
-                        DiagnosisEvidence captured = item;
-                        row.OnClick = e2 =>
-                        {
-                            e2.StopPropagation();
-                            JumpToEvidence(model, captured);
-                        };
-                        row.OnKeyDown = e2 =>
-                        {
-                            if (e2.Key is "Enter" or " ")
-                            {
-                                e2.PreventDefault();
-                                JumpToEvidence(model, captured);
-                            }
-                        };
-                    }
-
-                    evidenceList.Children.Add(row);
-                }
-
-                detail.Children.Add(evidenceList);
-            }
-
-            if (!string.IsNullOrEmpty(diagnosis.Explanation))
-            {
-                var explanation = new Div
-                {
-                    Class = "wt-diag-banner-explanation",
-                    Children = [new Text(diagnosis.Explanation!)],
-                };
-                explanation.Attributes["title"] = diagnosis.Explanation!;
-                detail.Children.Add(explanation);
-            }
-
-            card.Children.Add(detail);
-        }
-
         if (diagnosis.Actions is { Count: > 0 } actions)
         {
             var actionRow = new Div { Class = "wt-diag-actions wt-diag-banner-actions" };
@@ -347,6 +295,133 @@ public static class DiagnosisUi
         }
 
         return card;
+    }
+
+    private static Node BuildCompactStrip(AppModel model, List<Diagnosis> diagnoses)
+    {
+        var row = new Div
+        {
+            Class = "wt-diag-compact-row",
+            AriaLabel = "诊断提醒（" + diagnoses.Count.ToString(CultureInfo.InvariantCulture) + " 条）",
+        };
+        int shown = Math.Min(diagnoses.Count, 10);
+        for (int i = 0; i < shown; i++)
+        {
+            Diagnosis diagnosis = diagnoses[i];
+            string severity = diagnosis.Severity switch
+            {
+                DiagnosisSeverity.Critical => "critical",
+                DiagnosisSeverity.Warning => "warning",
+                _ => "info",
+            };
+            var block = new Div
+            {
+                Class = "wt-diag-compact " + severity,
+                Role = Role.Button,
+                TabIndex = 0,
+                AriaLabel = diagnosis.Title + "，" + diagnosis.Summary,
+                Children =
+                [
+                    new Text(diagnosis.Title) { Class = "wt-diag-compact-title" },
+                    new Text(diagnosis.Summary) { Class = "wt-diag-compact-summary" },
+                ],
+            };
+            block.Attributes["title"] = diagnosis.Title + " · " + diagnosis.Summary;
+            block.OnClick = e =>
+            {
+                e.StopPropagation();
+                model.OpenWarningCenter();
+            };
+            block.OnKeyDown = e =>
+            {
+                if (e.Key is "Enter" or " ")
+                {
+                    e.PreventDefault();
+                    model.OpenWarningCenter();
+                }
+            };
+            row.Children.Add(block);
+        }
+
+        if (diagnoses.Count > shown)
+        {
+            var more = new Div
+            {
+                Class = "wt-diag-compact-more",
+                Role = Role.Button,
+                TabIndex = 0,
+                AriaLabel = "查看全部 " + diagnoses.Count.ToString(CultureInfo.InvariantCulture) + " 条报警",
+                Children = [new Text("⋯")],
+            };
+            more.Attributes["title"] = "查看全部报警（" + diagnoses.Count.ToString(CultureInfo.InvariantCulture) + " 条）";
+            more.OnClick = e =>
+            {
+                e.StopPropagation();
+                model.OpenWarningCenter();
+            };
+            more.OnKeyDown = e =>
+            {
+                if (e.Key is "Enter" or " ")
+                {
+                    e.PreventDefault();
+                    model.OpenWarningCenter();
+                }
+            };
+            row.Children.Add(more);
+        }
+
+        return row;
+    }
+
+    internal static Node BuildWarningHistoryRow(AppModel model, WarningHistoryEntry entry)
+    {
+        bool jumpable = (entry.ProcessKey is { } key && !key.IsEmpty)
+            || entry.ReplayUnixMs is not null
+            || entry.Metric is not null
+            || entry.TargetPage is not null;
+        string severity = entry.Severity is "critical" or "error" ? "critical" : entry.Severity == "info" ? "info" : "warning";
+        string severityLabel = severity == "critical" ? "严重" : severity == "info" ? "提示" : "警告";
+        var row = new Div
+        {
+            Class = "wt-warn-history-row" + (jumpable ? " clickable" : string.Empty),
+            Role = jumpable ? Role.Button : Role.None,
+            TabIndex = jumpable ? 0 : -1,
+            AriaLabel = (jumpable ? "查看警告：" : "警告：") + entry.Title + " " + AppModel.FormatHistoryTime(entry.TimestampUnixMs),
+            Children =
+            [
+                new Div
+                {
+                    Class = "wt-warn-history-head",
+                    Children =
+                    [
+                        new Span(severityLabel) { Class = "wt-diag-sev " + severity },
+                        new Span(entry.Source == "toast" ? "提示" : "诊断") { Class = "wt-mini-badge" },
+                        new Span(entry.Title) { Class = "wt-warn-history-title" },
+                        new Span(AppModel.FormatHistoryTime(entry.TimestampUnixMs)) { Class = "wt-warn-history-meta" },
+                    ],
+                },
+                new Text(entry.Summary) { Class = "wt-warn-history-summary" },
+            ],
+        };
+        if (jumpable)
+        {
+            WarningHistoryEntry captured = entry;
+            row.OnClick = e =>
+            {
+                e.StopPropagation();
+                model.OpenWarningHistoryEntry(captured);
+            };
+            row.OnKeyDown = e =>
+            {
+                if (e.Key is "Enter" or " ")
+                {
+                    e.PreventDefault();
+                    model.OpenWarningHistoryEntry(captured);
+                }
+            };
+        }
+
+        return row;
     }
 
     public static void JumpToEvidence(AppModel model, DiagnosisEvidence evidence)

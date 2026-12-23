@@ -215,7 +215,7 @@ public sealed partial class AppModel
         Result<IReadOnlyList<HistoryProcessAggregate>> processes = await history.QueryProcessesAsync(
             new HistoryProcessQuery(timestampUnixMs - 60_000, timestampUnixMs + 60_000, 10)).ConfigureAwait(false);
         HistoryReplayProcesses.Value = processes.IsSuccess ? processes.Value : Array.Empty<HistoryProcessAggregate>();
-        ShowToast("已回放到 " + FormatHistoryTime(timestampUnixMs), NoticeKind.Info);
+        ShowToast("已回放到 " + FormatHistoryTime(timestampUnixMs) + "：图表标记与 Top 进程已同步", NoticeKind.Info);
     }
 
     public static string FormatHistoryTime(long unixMs)
