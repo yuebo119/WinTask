@@ -135,7 +135,7 @@
 
 ### 3.11 关于页仓库链接与经典菜单勾选图标（2026-12-23）
 
-- **关于页 GitHub 地址对齐**：项目卡片头部改为不换行 flex，`.wt-about-anchor` 改为右侧对齐的轻量链接胶囊（`margin-left:auto`、最大宽度 62%、24 px 高、圆角 5 px、卡片底/细边框、单行省略），链接边缘与卡片内容右边界对齐，不再越出内边距或基线错位。
+- **关于页 GitHub 地址对齐**：项目卡片头部改为不换行 flex，`.wt-about-anchor` 改为右侧对齐的轻量链接胶囊（`margin-left:auto`、最大宽度 62%、24 px 高、圆角 6 px、默认背景与卡片同为 `--wt-surface` 且无可见边框，仅悬停显示主色浅底、单行省略），链接边缘与卡片内容右边界对齐，不再越出内边距或基线错位。
 - **经典菜单勾选图标**：`BuildMenuItems` 的勾选项由 Unicode `✓` 文本改为 `WtIcons.Check` 矢量图标（14 px，Lucide 几何），占位宽度同步 14 px；移除未使用的 `.wt-menu-item.checked::before` 文本伪元素，修复菜单勾选标记渲染变形/过小问题。Headless 断言视图菜单勾选项均为 `.wt-ico.wt-menu-check` 且不含 `✓` 文本。
 - **门禁**：Release 构建 0 警告 0 错误；`dotnet format --verify-no-changes` 通过；198/198 测试通过（Headless 66、Windows 集成 40）；`GoldenShots --check-english` 通过；42/42 黄金截图重建并逐像素一致。
 
