@@ -503,13 +503,21 @@ internal static class Program
         model.CancelActionConfirm();
 
         // Settings, legal, shortcuts, new task, classic menus.
-        string[] categories = ["appearance", "startup", "components", "refresh", "permission", "history", "alerts", "rules", "language", "about"];
+        string[] categories = ["appearance", "startup", "components", "refresh", "permission", "history", "cleanup", "alerts", "rules", "language", "update", "about"];
         model.OpenSettings(categories[0]);
         foreach (string category in categories)
         {
             model.SetSettingsCategory(category);
             Scan("settings-" + category);
         }
+
+        model.SetSettingsCategory("cleanup");
+        model.UpdateSettings(s => s.Cleanup.Trigger = CleanupTrigger.Periodic);
+        Scan("settings-cleanup-periodic");
+        model.UpdateSettings(s => s.Cleanup.Trigger = CleanupTrigger.OnStartup);
+        model.RunCleanupNowAsync().GetAwaiter().GetResult();
+        Scan("toast-cleanup");
+        model.DismissToast(model.Ui.Peek().Toast!.Id);
 
         model.OpenLegalDocument(LegalDocumentKind.License);
         Scan("legal-license");
@@ -548,6 +556,17 @@ internal static class Program
         model.CheckForUpdatesAsync().GetAwaiter().GetResult();
         Scan("about-update-available");
         model.CloseSettings();
+
+        model.CheckForUpdatesOnStartupAsync().GetAwaiter().GetResult();
+        host.RunStable();
+        Scan("update-prompt-available");
+        model.UpdateUi(s => s with { UpdatePhase = UpdateUiPhase.Downloading, UpdateProgressPercent = 50, UpdateStatus = "正在下载更新 50%" });
+        Scan("update-prompt-downloading");
+        model.UpdateUi(s => s with { UpdatePhase = UpdateUiPhase.Ready, UpdateProgressPercent = 100, UpdateStatus = "更新包 v0.2.0 已下载并通过 SHA-256 校验", UpdateIsSigned = false });
+        Scan("update-prompt-ready");
+        model.UpdateUi(s => s with { UpdatePhase = UpdateUiPhase.Failed, UpdateStatus = "更新下载失败，请稍后重试" });
+        Scan("update-prompt-failed");
+        model.CloseUpdatePrompt();
 
         if (misses.Count > 0)
         {

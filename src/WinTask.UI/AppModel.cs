@@ -184,6 +184,8 @@ public sealed record UiState
 
     public int UpdateProgressPercent { get; init; }
 
+    public bool UpdatePromptOpen { get; init; }
+
     public bool SmartHex { get; init; }
 
     public int PaletteIndex { get; init; }
@@ -1178,6 +1180,41 @@ public sealed partial class AppModel
 
     public void SetSettingsCategory(string category) => UpdateUi(s => s with { SettingsCategory = category, LegalDocument = null });
 
+    public async Task RunCleanupNowAsync()
+    {
+        if (Runtime.LocalDataCleanup is null)
+        {
+            ShowToast("当前环境不支持本地清理", NoticeKind.Warning);
+            return;
+        }
+
+        var snapshot = new CleanupSettings
+        {
+            Trigger = Settings.Cleanup.Trigger,
+            StaleTempMinutes = Settings.Cleanup.StaleTempMinutes,
+            PeriodicIntervalHours = Settings.Cleanup.PeriodicIntervalHours,
+            RemoveOldNativeVersions = Settings.Cleanup.RemoveOldNativeVersions,
+        };
+        try
+        {
+            LocalDataCleanupResult result = await Task.Run(() => Runtime.LocalDataCleanup(snapshot)).ConfigureAwait(false);
+            if (result.TotalRemoved == 0)
+            {
+                ShowToast("没有需要清理的残留文件", NoticeKind.Info);
+            }
+            else
+            {
+                ShowToast(
+                    $"已清理过期临时文件 {result.TempFilesRemoved} 个、旧原生库目录 {result.NativeVersionsRemoved} 个",
+                    NoticeKind.Success);
+            }
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            ShowToast("本地清理失败，请检查目录权限", NoticeKind.Warning);
+        }
+    }
+
     public void OpenLegalDocument(LegalDocumentKind document) =>
         Ui.Update(s => s with { LegalDocument = document, ContextMenu = null, AppMenuOpen = false, ClassicMenu = null });
 
@@ -1395,9 +1432,19 @@ public sealed partial class AppModel
         UpdateUi(s => s with { ReplacementStatus = status });
     }
 
-    public async Task CheckForUpdatesAsync()
+    public Task CheckForUpdatesAsync() => CheckForUpdatesAsync(fromStartup: false);
+
+    public Task CheckForUpdatesOnStartupAsync() => CheckForUpdatesAsync(fromStartup: true);
+
+    private async Task CheckForUpdatesAsync(bool fromStartup)
     {
-        if (Ui.Peek().UpdatePhase is UpdateUiPhase.Checking or UpdateUiPhase.Downloading or UpdateUiPhase.Installing)
+        UpdateUiPhase currentPhase = Ui.Peek().UpdatePhase;
+        if (currentPhase is UpdateUiPhase.Checking or UpdateUiPhase.Downloading or UpdateUiPhase.Installing)
+        {
+            return;
+        }
+
+        if (fromStartup && (Runtime.Updates is null || !Settings.Update.CheckOnStartup || currentPhase is UpdateUiPhase.Available or UpdateUiPhase.Ready))
         {
             return;
         }
@@ -1418,6 +1465,7 @@ public sealed partial class AppModel
             UpdatePackagePath = null,
             UpdateSha256 = null,
             UpdateIsSigned = false,
+            UpdatePromptOpen = false,
         });
 
         if (Runtime.Updates is null)
@@ -1432,22 +1480,32 @@ public sealed partial class AppModel
             if (result.State == UpdateCheckState.UpdateAvailable && result.Release is not null)
             {
                 _pendingRelease = result.Release;
+                string version = result.NewVersion ?? result.Release.Version;
+                bool openPrompt = fromStartup
+                    && !string.Equals(version, Settings.Update.DismissedVersion, StringComparison.OrdinalIgnoreCase);
                 UpdateUi(s => s with
                 {
                     UpdatePhase = UpdateUiPhase.Available,
                     UpdateStatus = result.Message,
-                    UpdateVersion = result.NewVersion ?? result.Release.Version,
+                    UpdateVersion = version,
                     UpdateReleaseUrl = result.Release.ReleaseUrl,
                     UpdateNotes = result.Release.Notes,
                     UpdateSizeBytes = result.Release.SizeBytes,
                     UpdateProgressPercent = 0,
+                    UpdatePromptOpen = s.UpdatePromptOpen || openPrompt,
                 });
-                ShowToast(result.Message, NoticeKind.Success);
+                if (!fromStartup)
+                {
+                    ShowToast(result.Message, NoticeKind.Success);
+                }
             }
             else if (result.State == UpdateCheckState.UpToDate)
             {
                 UpdateUi(s => s with { UpdatePhase = UpdateUiPhase.UpToDate, UpdateStatus = result.Message });
-                ShowToast(result.Message, NoticeKind.Info);
+                if (!fromStartup)
+                {
+                    ShowToast(result.Message, NoticeKind.Info);
+                }
             }
             else if (result.State == UpdateCheckState.Unsupported)
             {
@@ -1456,20 +1514,28 @@ public sealed partial class AppModel
             else
             {
                 UpdateUi(s => s with { UpdatePhase = UpdateUiPhase.Failed, UpdateStatus = result.Message });
-                ShowToast(result.Message, NoticeKind.Warning);
+                if (!fromStartup)
+                {
+                    ShowToast(result.Message, NoticeKind.Warning);
+                }
             }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            UpdateUi(s => s with { UpdatePhase = UpdateUiPhase.Failed, UpdateStatus = "检查更新失败，请稍后重试" });
-            ShowToast("检查更新失败，请稍后重试", NoticeKind.Warning);
+            string message = fromStartup ? "启动检查更新失败，可在关于页手动重试" : "检查更新失败，请稍后重试";
+            UpdateUi(s => s with { UpdatePhase = UpdateUiPhase.Failed, UpdateStatus = message });
+            if (!fromStartup)
+            {
+                ShowToast(message, NoticeKind.Warning);
+            }
         }
     }
 
     public async Task DownloadUpdateAsync()
     {
         UpdateRelease? release = _pendingRelease;
-        if (release is null || Runtime.Updates is null || Ui.Peek().UpdatePhase != UpdateUiPhase.Available)
+        UpdateUiPhase phase = Ui.Peek().UpdatePhase;
+        if (release is null || Runtime.Updates is null || phase is not (UpdateUiPhase.Available or UpdateUiPhase.Failed))
         {
             return;
         }
@@ -1544,6 +1610,46 @@ public sealed partial class AppModel
     public void CancelUpdateAsync()
     {
         _updateCancellation?.Cancel();
+    }
+
+    public async Task RetryUpdateDownloadAsync()
+    {
+        if (_pendingRelease is null)
+        {
+            return;
+        }
+
+        UpdateUi(s => s with { UpdatePhase = UpdateUiPhase.Available, UpdateProgressPercent = 0 });
+        await DownloadUpdateAsync().ConfigureAwait(false);
+    }
+
+    public void DismissUpdatePrompt(bool rememberVersion)
+    {
+        UiState state = Ui.Peek();
+        if (rememberVersion && state.UpdatePhase == UpdateUiPhase.Available && !string.IsNullOrEmpty(state.UpdateVersion))
+        {
+            string version = state.UpdateVersion!;
+            UpdateSettings(s => s.Update.DismissedVersion = version);
+        }
+
+        UpdateUi(s => s with { UpdatePromptOpen = false });
+    }
+
+    public void CancelUpdatePrompt() => DismissUpdatePrompt(rememberVersion: true);
+
+    public void CloseUpdatePrompt() => DismissUpdatePrompt(rememberVersion: false);
+
+    public void HandleUpdatePromptEscape()
+    {
+        UiState state = Ui.Peek();
+        if (state.UpdatePhase == UpdateUiPhase.Available)
+        {
+            CancelUpdatePrompt();
+        }
+        else if (state.UpdatePhase is UpdateUiPhase.Ready or UpdateUiPhase.Failed or UpdateUiPhase.Unsupported or UpdateUiPhase.UpToDate or UpdateUiPhase.Idle)
+        {
+            CloseUpdatePrompt();
+        }
     }
 
     public async Task InstallPreparedUpdateAsync()

@@ -809,7 +809,7 @@ C# 15 / .NET 11 NativeAOT 单文件 · 无服务 · 无驱动 · 默认离线 ·
 安装中 || Installing
 检查失败 || Check failed
 不可用 || Unavailable
-更新仅手动触发：从 GitHub Releases 检查最新正式版本，下载后校验 SHA-256 与代码签名（如有）；未签名构建需确认安装，失败保留当前版本。 || Updates are manual only: check the latest stable release on GitHub Releases, verify SHA-256 and code signing (when available) after download, confirm unsigned builds, and keep the current version on failure.
+从 GitHub Releases 检查最新正式版本；可在设置 → 更新配置启动后自动检查，也可随时手动检查。下载后校验 SHA-256 与代码签名（如有）；未签名构建需确认安装，失败保留当前版本。 || Check the latest stable release on GitHub Releases; configure automatic checks on startup in Settings → Updates, or check manually at any time. Verifies SHA-256 and code signing (when available) after download, requires confirmation for unsigned builds, and keeps the current version on failure.
 新版本 v{0} || New version v{0}
 下载并更新 || Download and update
 发布说明 || Release notes
@@ -826,7 +826,7 @@ WinTask 依据 MIT License 发布；版权 © 2026 WinTask contributors。使用
 第三方组件与许可 || Third-party components and licenses
 发布版本包含的第三方组件、版本、许可标识与完整许可文本（MIT / ISC），随应用离线提供。 || Third-party components, versions, license identifiers and full license texts (MIT / ISC) included in this release; available offline with the application.
 隐私与安全声明 || Privacy and security statement
-默认离线、零遥测、无后台服务、无内核驱动；仅在你手动点击“检查更新”或下载更新时访问 GitHub Releases，不发送使用数据。 || Offline by default, zero telemetry, no background service and no kernel driver; GitHub Releases is contacted only when you manually check for or download updates, and no usage data is sent.
+零遥测、无后台服务、无内核驱动；启动后可按设置延迟检查 GitHub Releases 正式版本（可在“更新”设置关闭），仅在检查或下载更新时访问 GitHub Releases，不发送使用数据或设备标识。 || Zero telemetry, no background service and no kernel driver; stable releases on GitHub Releases may be checked after a delay when configured in Settings → Updates, and GitHub Releases is contacted only for update checks or downloads with no usage data or device identifiers sent.
 脱敏诊断信息 || Redacted diagnostics
 复制版本、权限、数据源健康、性能计数与设置摘要；不包含用户名、路径、命令行或 URL。 || Copies version, privileges, data-source health, performance counters and settings summary; excludes user names, paths, command lines and URLs.
 退出应用 || Exit application
@@ -2063,3 +2063,49 @@ CLI 执行失败：{0} || CLI execution failed: {0}
 导出 .wtrace 失败 || Failed to export .wtrace
 无法写入导出文件 || Unable to write the export file
 --lang 只支持 zh / en / system || --lang supports only zh / en / system
+C# 15 / .NET 11 NativeAOT 单文件 · 无服务 · 无驱动 · 零遥测 · 启动可按设置检查更新 || C# 15 / .NET 11 NativeAOT single file · no service or driver · zero telemetry · configurable startup update check
+清理 || Cleanup
+更新 || Update
+管理 WinTask 自己产生的过期临时文件与旧版 SQLite 原生库；不会触碰历史数据库、导出/导入、设置、日志或其他用户文件。 || Manage stale temp files and obsolete SQLite native libraries created by WinTask; history databases, exports/imports, settings, logs and other user files are never touched.
+清理时机 || Cleanup timing
+自动清理的触发时机；启动清理在窗口就绪后于后台线程执行，不阻塞界面 || When automatic cleanup runs; startup cleanup runs on a background thread after the window is ready so the UI never blocks
+启动时（推荐） || On startup (recommended)
+退出时 || On exit
+启动与退出时 || On startup and exit
+定时清理 || Periodic
+仅手动 || Manual only
+残留判定时间 || Stale file threshold
+只有最后修改时间早于该阈值的临时文件才会被清理；阈值内的在途写入保留 || Only temp files last modified earlier than this threshold are removed; files within the threshold are kept for in-flight writes
+10 分钟 || 10 min
+1 小时 || 1 hour
+24 小时 || 24 hours
+7 天 || 7 days
+6 小时 || 6 hours
+定时清理间隔 || Periodic interval
+应用运行期间按该间隔在后台扫描一次；不会阻塞采样与界面 || Scans once per interval in the background while WinTask is running; never blocks sampling or the UI
+清理旧版 SQLite 原生库 || Remove obsolete SQLite native libraries
+删除 native 下不属于当前版本的旧哈希目录；仅当目录为普通目录且只包含自有文件时才删除 || Delete obsolete hash directories under native; only a regular directory containing WinTask-owned files only is removed
+立即清理 || Clean up now
+按当前“残留判定时间”和选项立即扫描清理；结果显示在提示中 || Scan and clean immediately using the current threshold and options; the result is shown in a toast
+清理只匹配 WinTask 自有精确命名：settings.json.tmp-<GUID>、rules.json.tmp-<GUID>、e_sqlite3.dll.<GUID>.tmp 与 native 下旧哈希目录；不匹配用户其他文件。启动清理在窗口就绪后延迟于后台线程执行，避免启动卡顿；手动清理与定时清理同样在后台线程运行。 || Cleanup matches only exact WinTask-owned names: settings.json.tmp-<GUID>, rules.json.tmp-<GUID>, e_sqlite3.dll.<GUID>.tmp and obsolete hash directories under native; other user files never match. Startup cleanup runs on a background thread after the window is ready to avoid startup lag; manual and periodic cleanup also run on background threads.
+清理失败（例如文件被占用或目录无权限）会直接跳过，不影响应用启动与使用；清理数量仅写入本地日志与界面提示，不含路径。策略或阈值修改在下次对应时机生效。 || Cleanup failures (for example locked files or inaccessible directories) are skipped without affecting startup or use; counts are written only to the local log and UI notice, without paths. Policy or threshold changes take effect at the next matching cleanup trigger.
+启动后择机检查 GitHub Releases 正式版本；发现新版本可下载或取消，下载完成并通过校验后提示重启并更新。 || Check GitHub Releases for stable versions opportunistically after startup; when a new version is found, you can download or cancel, and after download and verification you are prompted to restart and update.
+启动后检查更新 || Check for updates on startup
+窗口就绪后延迟在后台查询 GitHub Releases 最新正式版本；只访问 GitHub Releases，不发送遥测或设备标识；关闭后仍可在关于页手动检查 || Query the latest stable GitHub Releases version in the background after a delay when the window is ready; contacts GitHub Releases only with no telemetry or device identifiers; manual checks on the About page still work when disabled
+启动检查延迟 || Startup check delay
+延迟查询避免与启动采样和界面初始化争用资源 || Delays the request to avoid competing with startup sampling and UI initialization
+15 秒 || 15 s
+30 秒 || 30 s
+更新检查只读取 GitHub Releases 元数据与 SHA256SUMS.txt，不发送使用数据或设备标识。下载限制 256 MB 并校验 SHA-256、PE 头与 Authenticode 策略（未签名构建需明确确认）；下载完成后提示“重启并更新”。取消启动提醒后同一版本不会重复提醒，仍可手动检查。 || Update checks read only GitHub Releases metadata and SHA256SUMS.txt, sending no usage data or device identifiers. Downloads are capped at 256 MB and verified for SHA-256, PE header and Authenticode policy (unsigned builds require explicit confirmation); after download you are prompted to "Restart and update". Canceling a startup prompt does not repeat it for the same version, while manual checks remain available.
+更新失败、网络不可用或取消下载不会改动当前版本；若更新后新版本无法正常启动，临时更新器会自动回滚并重新启动旧版本。 || Update failures, network errors or canceled downloads leave the current version untouched; if the new version fails to start, the temporary updater rolls back and restarts the previous version automatically.
+正在下载更新 || Downloading update
+更新包已就绪 || Update package ready
+正在安装更新 || Installing update
+更新失败 || Update failed
+稍后 || Later
+重试下载 || Retry download
+当前环境不支持本地清理 || Local cleanup is not supported in this environment
+没有需要清理的残留文件 || No stale files need cleanup
+已清理过期临时文件 {0} 个、旧原生库目录 {1} 个 || Removed {0} stale temp files and {1} obsolete native library folders
+本地清理失败，请检查目录权限 || Local cleanup failed; check folder permissions
+启动检查更新失败，可在关于页手动重试 || Startup update check failed; retry manually on the About page

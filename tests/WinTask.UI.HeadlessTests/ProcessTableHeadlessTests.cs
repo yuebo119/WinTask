@@ -332,7 +332,8 @@ public sealed class ProcessTableHeadlessTests
         ISignatureService? signatures = null,
         IProcessDiagnosticsService? processDiagnostics = null,
         SimpleActionService? actions = null,
-        Func<string, ValueTask<Result<IHistoryService>>>? historyCopy = null)
+        Func<string, ValueTask<Result<IHistoryService>>>? historyCopy = null,
+        Func<CleanupSettings, LocalDataCleanupResult>? cleanup = null)
     {
         var store = new SnapshotStore();
         var processSource = new SimpleProcessSource();
@@ -355,6 +356,7 @@ public sealed class ProcessTableHeadlessTests
             Privilege = new SimplePrivilegeBroker(),
             Meters = new PerformanceMeters(),
             Updates = updates,
+            LocalDataCleanup = cleanup,
             Services = services,
             Startup = startup,
             Connections = connections,
@@ -649,6 +651,174 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(fake.LaunchCalls).IsEqualTo(1);
         await Assert.That(exited).IsTrue();
         await Assert.That(model.Ui.Peek().UpdatePhase).IsEqualTo(UpdateUiPhase.Installing);
+    }
+
+    [Test]
+    public async Task Startup_update_check_prompts_download_progress_and_restart()
+    {
+        const string releaseUrl = "https://github.com/yuebo119/WinTask/releases/tag/v0.2.0";
+        var fake = new FakeUpdateCoordinator
+        {
+            CheckResult = new UpdateCheckResult(
+                UpdateCheckState.UpdateAvailable,
+                "发现新版本 v0.2.0",
+                "0.2.0",
+                new UpdateRelease(
+                    "0.2.0",
+                    "v0.2.0",
+                    releaseUrl,
+                    "https://github.com/yuebo119/WinTask/releases/download/v0.2.0/WinTask.exe",
+                    new string('a', 64),
+                    17_800_000,
+                    "Bug fixes\n- faster startup")),
+            DownloadResult = Result<PreparedUpdate>.Success(new PreparedUpdate("0.2.0", "C:\\Temp\\WinTask.exe", new string('a', 64), false, releaseUrl)),
+        };
+        AppRuntime runtime = CreateRuntime(updates: fake);
+        await runtime.Sampler.SampleOnceAsync();
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames();
+        AppModel model = page.Model!;
+        bool exited = false;
+        model.RequestExit = () => exited = true;
+
+        await model.CheckForUpdatesOnStartupAsync();
+        host.RunFrames();
+        await Assert.That(model.Ui.Peek().UpdatePromptOpen).IsTrue();
+        await Assert.That(model.Ui.Peek().UpdatePhase).IsEqualTo(UpdateUiPhase.Available);
+        string available = host.Root.RootElement.TextContent;
+        await Assert.That(available).Contains("发现新版本").WithComparison(StringComparison.Ordinal);
+        await Assert.That(available).Contains("下载并更新").WithComparison(StringComparison.Ordinal);
+        await Assert.That(available).Contains("取消").WithComparison(StringComparison.Ordinal);
+
+        fake.DownloadGate = new TaskCompletionSource();
+        Task downloadTask = model.DownloadUpdateAsync();
+        host.RunFrames();
+        await Assert.That(model.Ui.Peek().UpdatePhase).IsEqualTo(UpdateUiPhase.Downloading);
+        await Assert.That(model.Ui.Peek().UpdateProgressPercent).IsEqualTo(50);
+        string downloading = host.Root.RootElement.TextContent;
+        await Assert.That(downloading).Contains("50%").WithComparison(StringComparison.Ordinal);
+        await Assert.That(downloading).Contains("取消下载").WithComparison(StringComparison.Ordinal);
+        fake.DownloadGate.SetResult();
+        await downloadTask;
+        fake.DownloadGate = null;
+        host.RunFrames();
+        await Assert.That(model.Ui.Peek().UpdatePhase).IsEqualTo(UpdateUiPhase.Ready);
+        string ready = host.Root.RootElement.TextContent;
+        await Assert.That(ready).Contains("更新包已就绪").WithComparison(StringComparison.Ordinal);
+        await Assert.That(ready).Contains("重启并更新").WithComparison(StringComparison.Ordinal);
+        await Assert.That(ready).Contains("稍后").WithComparison(StringComparison.Ordinal);
+        model.CloseUpdatePrompt();
+        host.RunFrames();
+        await Assert.That(model.Ui.Peek().UpdatePromptOpen).IsFalse();
+        await Assert.That(model.Ui.Peek().UpdatePhase).IsEqualTo(UpdateUiPhase.Ready);
+
+        await model.InstallPreparedUpdateAsync();
+        await Assert.That(fake.LaunchCalls).IsEqualTo(1);
+        await Assert.That(exited).IsTrue();
+        await Assert.That(model.Ui.Peek().UpdatePhase).IsEqualTo(UpdateUiPhase.Installing);
+    }
+
+    [Test]
+    public async Task Startup_update_cancel_remembers_dismissed_version_and_manual_check_has_no_prompt()
+    {
+        var fake = new FakeUpdateCoordinator
+        {
+            CheckResult = new UpdateCheckResult(
+                UpdateCheckState.UpdateAvailable,
+                "发现新版本 v0.2.0",
+                "0.2.0",
+                new UpdateRelease(
+                    "0.2.0",
+                    "v0.2.0",
+                    "https://github.com/yuebo119/WinTask/releases/tag/v0.2.0",
+                    "https://github.com/yuebo119/WinTask/releases/download/v0.2.0/WinTask.exe",
+                    new string('a', 64),
+                    17_800_000,
+                    "notes")),
+        };
+        AppRuntime runtime = CreateRuntime(updates: fake);
+        await runtime.Sampler.SampleOnceAsync();
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames();
+        AppModel model = page.Model!;
+        model.AutoSave = false;
+
+        await model.CheckForUpdatesOnStartupAsync();
+        host.RunFrames();
+        await Assert.That(model.Ui.Peek().UpdatePromptOpen).IsTrue();
+        model.CancelUpdatePrompt();
+        host.RunFrames();
+        await Assert.That(model.Ui.Peek().UpdatePromptOpen).IsFalse();
+        await Assert.That(model.Settings.Update.DismissedVersion).IsEqualTo("0.2.0");
+
+        // Simulate the next startup: the dismissed version stays available in About but does not prompt again.
+        model.UpdateUi(s => s with { UpdatePhase = UpdateUiPhase.Idle, UpdateVersion = null, UpdateStatus = string.Empty });
+        await model.CheckForUpdatesOnStartupAsync();
+        host.RunFrames();
+        await Assert.That(model.Ui.Peek().UpdatePhase).IsEqualTo(UpdateUiPhase.Available);
+        await Assert.That(model.Ui.Peek().UpdatePromptOpen).IsFalse();
+
+        await model.CheckForUpdatesAsync();
+        host.RunFrames();
+        await Assert.That(model.Ui.Peek().UpdatePromptOpen).IsFalse();
+        await Assert.That(model.Ui.Peek().UpdatePhase).IsEqualTo(UpdateUiPhase.Available);
+        await Assert.That(model.Ui.Peek().Toast?.Message).IsEqualTo("发现新版本 v0.2.0");
+    }
+
+    [Test]
+    public async Task Settings_cleanup_and_update_pages_configure_and_manual_cleanup_works()
+    {
+        int cleanupCalls = 0;
+        CleanupSettings? received = null;
+        AppRuntime runtime = CreateRuntime(cleanup: settings =>
+        {
+            cleanupCalls++;
+            received = settings;
+            return new LocalDataCleanupResult(2, 1);
+        });
+        await runtime.Sampler.SampleOnceAsync();
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames();
+        AppModel model = page.Model!;
+        model.AutoSave = false;
+        model.OpenSettings("cleanup");
+        host.RunFrames();
+        string cleanupText = host.Root.RootElement.TextContent;
+        await Assert.That(cleanupText).Contains("清理时机").WithComparison(StringComparison.Ordinal);
+        await Assert.That(cleanupText).Contains("残留判定时间").WithComparison(StringComparison.Ordinal);
+        await Assert.That(cleanupText).Contains("立即清理").WithComparison(StringComparison.Ordinal);
+        await Assert.That(cleanupText).Contains("不匹配用户其他文件").WithComparison(StringComparison.Ordinal);
+
+        model.UpdateSettings(s =>
+        {
+            s.Cleanup.Trigger = CleanupTrigger.Periodic;
+            s.Cleanup.StaleTempMinutes = 1440;
+            s.Cleanup.PeriodicIntervalHours = 6;
+            s.Cleanup.RemoveOldNativeVersions = false;
+        });
+        host.RunFrames();
+        await Assert.That(host.Root.RootElement.TextContent).Contains("定时清理间隔").WithComparison(StringComparison.Ordinal);
+        await model.RunCleanupNowAsync();
+        host.RunFrames();
+        await Assert.That(cleanupCalls).IsEqualTo(1);
+        await Assert.That(received).IsNotNull();
+        await Assert.That(received!.StaleTempMinutes).IsEqualTo(1440);
+        await Assert.That(received.RemoveOldNativeVersions).IsFalse();
+        await Assert.That(model.Ui.Peek().Toast?.Message).IsEqualTo("已清理过期临时文件 2 个、旧原生库目录 1 个");
+
+        model.OpenSettings("update");
+        host.RunFrames();
+        string updateText = host.Root.RootElement.TextContent;
+        await Assert.That(updateText).Contains("启动后检查更新").WithComparison(StringComparison.Ordinal);
+        await Assert.That(updateText).Contains("启动检查延迟").WithComparison(StringComparison.Ordinal);
+        model.UpdateSettings(s => s.Update.CheckOnStartup = false);
+        await Assert.That(model.Settings.Update.CheckOnStartup).IsFalse();
     }
 
     [Test]

@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Threading;
+using WinTask.Domain;
 
 namespace WinTask.Storage;
 
@@ -17,21 +19,41 @@ public static class LocalDataCleanup
     private const int GuidHexLength = 32;
     private const int Sha256HexLength = 64;
     private static readonly string[] s_atomicWriteTargets = ["settings.json", "rules.json"];
+    private static readonly Lock s_gate = new();
 
-    public static (int TempFilesRemoved, int NativeVersionsRemoved) RunOnStartup() =>
-        RunOnStartup(StoragePaths.RootDirectory, DateTime.UtcNow);
+    public static LocalDataCleanupResult Run(CleanupSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        TimeSpan staleAge = settings.StaleTempMinutes switch
+        {
+            10 or 60 or 1440 or 10080 => TimeSpan.FromMinutes(settings.StaleTempMinutes),
+            _ => StaleTempFileAge,
+        };
+        return Run(StoragePaths.RootDirectory, DateTime.UtcNow, staleAge, settings.RemoveOldNativeVersions);
+    }
 
-    internal static (int TempFilesRemoved, int NativeVersionsRemoved) RunOnStartup(string rootDirectory, DateTime utcNow)
+    public static LocalDataCleanupResult RunOnStartup() =>
+        Run(StoragePaths.RootDirectory, DateTime.UtcNow, StaleTempFileAge, removeOldNativeVersions: true);
+
+    internal static LocalDataCleanupResult Run(string rootDirectory, DateTime utcNow, TimeSpan staleTempAge, bool removeOldNativeVersions)
     {
         if (string.IsNullOrWhiteSpace(rootDirectory) || !Directory.Exists(rootDirectory))
         {
-            return (0, 0);
+            return new LocalDataCleanupResult(0, 0);
         }
 
-        DateTime cutoff = utcNow - StaleTempFileAge;
-        int tempFiles = CleanupStaleTempFiles(rootDirectory, cutoff);
-        int nativeVersions = CleanupObsoleteNativeVersions(rootDirectory);
-        return (tempFiles, nativeVersions);
+        if (staleTempAge <= TimeSpan.Zero)
+        {
+            staleTempAge = StaleTempFileAge;
+        }
+
+        lock (s_gate)
+        {
+            DateTime cutoff = utcNow - staleTempAge;
+            int tempFiles = CleanupStaleTempFiles(rootDirectory, cutoff);
+            int nativeVersions = removeOldNativeVersions ? CleanupObsoleteNativeVersions(rootDirectory) : 0;
+            return new LocalDataCleanupResult(tempFiles, nativeVersions);
+        }
     }
 
     private static int CleanupStaleTempFiles(string rootDirectory, DateTime cutoff)

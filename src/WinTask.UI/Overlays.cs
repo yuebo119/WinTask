@@ -640,9 +640,11 @@ public static partial class Overlays
             ("refresh", "刷新", WtIcons.Refresh),
             ("permission", "权限", WtIcons.Shield),
             ("history", "历史", WtIcons.History),
+            ("cleanup", "清理", WtIcons.Folder),
             ("alerts", "提醒", WtIcons.Alert),
             ("rules", "规则", WtIcons.Sliders),
             ("language", "语言", WtIcons.Info),
+            ("update", "更新", WtIcons.ArrowDown),
             ("about", "关于", WtIcons.Info),
         ];
         foreach ((string key, string label, AwAUI.Svg.SvgDocument icon) in categories)
@@ -821,6 +823,10 @@ public static partial class Overlays
                 BuildHistorySettingsContent(nodes, model);
                 break;
 
+            case "cleanup":
+                BuildCleanupSettingsContent(nodes, model);
+                break;
+
             case "alerts":
                 BuildAlertsSettingsContent(nodes, model);
                 break;
@@ -835,6 +841,16 @@ public static partial class Overlays
                     settings.Language.Preference switch { LanguagePreference.SimplifiedChinese => 1, LanguagePreference.English => 2, _ => 0 },
                     index => model.UpdateSettings(s => s.Language.Preference = index switch { 1 => LanguagePreference.SimplifiedChinese, 2 => LanguagePreference.English, _ => LanguagePreference.System })));
                 nodes.Add(Notice("数字与单位按当前区域格式显示；容量使用 1024 进制，网络速率使用 1000 进制；N/A 统一显示 — 并永远排在最后。"));
+                break;
+
+            case "update":
+                AddSettingsTitle(nodes, "更新", "启动后择机检查 GitHub Releases 正式版本；发现新版本可下载或取消，下载完成并通过校验后提示重启并更新。");
+                nodes.Add(SwitchRow("启动后检查更新", "窗口就绪后延迟在后台查询 GitHub Releases 最新正式版本；只访问 GitHub Releases，不发送遥测或设备标识；关闭后仍可在关于页手动检查", settings.Update.CheckOnStartup, on => model.UpdateSettings(s => s.Update.CheckOnStartup = on)));
+                nodes.Add(ChoiceRow("启动检查延迟", "延迟查询避免与启动采样和界面初始化争用资源", ["5 秒", "15 秒", "30 秒", "60 秒"],
+                    settings.Update.StartupCheckDelaySeconds switch { 5 => 0, 15 => 1, 30 => 2, _ => 3 },
+                    index => model.UpdateSettings(s => s.Update.StartupCheckDelaySeconds = index switch { 0 => 5, 1 => 15, 2 => 30, _ => 60 })));
+                nodes.Add(Notice("更新检查只读取 GitHub Releases 元数据与 SHA256SUMS.txt，不发送使用数据或设备标识。下载限制 256 MB 并校验 SHA-256、PE 头与 Authenticode 策略（未签名构建需明确确认）；下载完成后提示“重启并更新”。取消启动提醒后同一版本不会重复提醒，仍可手动检查。"));
+                nodes.Add(Notice("更新失败、网络不可用或取消下载不会改动当前版本；若更新后新版本无法正常启动，临时更新器会自动回滚并重新启动旧版本。"));
                 break;
 
             case "about":
@@ -864,6 +880,59 @@ public static partial class Overlays
         }
 
         return nodes;
+    }
+
+    private static void BuildCleanupSettingsContent(NodeList nodes, AppModel model)
+    {
+        AppSettings settings = model.Settings;
+        AddSettingsTitle(nodes, "清理", "管理 WinTask 自己产生的过期临时文件与旧版 SQLite 原生库；不会触碰历史数据库、导出/导入、设置、日志或其他用户文件。");
+        nodes.Add(ChoiceRow("清理时机", "自动清理的触发时机；启动清理在窗口就绪后于后台线程执行，不阻塞界面", ["启动时（推荐）", "退出时", "启动与退出时", "定时清理", "仅手动"],
+            settings.Cleanup.Trigger switch
+            {
+                CleanupTrigger.OnStartup => 0,
+                CleanupTrigger.OnExit => 1,
+                CleanupTrigger.OnStartupAndExit => 2,
+                CleanupTrigger.Periodic => 3,
+                _ => 4,
+            },
+            index => model.UpdateSettings(s => s.Cleanup.Trigger = index switch
+            {
+                0 => CleanupTrigger.OnStartup,
+                1 => CleanupTrigger.OnExit,
+                2 => CleanupTrigger.OnStartupAndExit,
+                3 => CleanupTrigger.Periodic,
+                _ => CleanupTrigger.Manual,
+            })));
+        nodes.Add(ChoiceRow("残留判定时间", "只有最后修改时间早于该阈值的临时文件才会被清理；阈值内的在途写入保留", ["10 分钟", "1 小时", "24 小时", "7 天"],
+            settings.Cleanup.StaleTempMinutes switch { 10 => 0, 60 => 1, 1440 => 2, _ => 3 },
+            index => model.UpdateSettings(s => s.Cleanup.StaleTempMinutes = index switch { 0 => 10, 1 => 60, 2 => 1440, _ => 10080 })));
+        if (settings.Cleanup.Trigger == CleanupTrigger.Periodic)
+        {
+            nodes.Add(ChoiceRow("定时清理间隔", "应用运行期间按该间隔在后台扫描一次；不会阻塞采样与界面", ["1 小时", "6 小时", "24 小时"],
+                settings.Cleanup.PeriodicIntervalHours switch { 1 => 0, 6 => 1, _ => 2 },
+                index => model.UpdateSettings(s => s.Cleanup.PeriodicIntervalHours = index switch { 0 => 1, 1 => 6, _ => 24 })));
+        }
+
+        nodes.Add(SwitchRow("清理旧版 SQLite 原生库", "删除 native 下不属于当前版本的旧哈希目录；仅当目录为普通目录且只包含自有文件时才删除", settings.Cleanup.RemoveOldNativeVersions, on => model.UpdateSettings(s => s.Cleanup.RemoveOldNativeVersions = on)));
+        nodes.Add(new Div
+        {
+            Class = "wt-field-row",
+            Children =
+            [
+                new Div
+                {
+                    Class = "wt-field-text",
+                    Children =
+                    [
+                        new Text("立即清理") { Class = "wt-field-label" },
+                        new Text("按当前“残留判定时间”和选项立即扫描清理；结果显示在提示中") { Class = "wt-field-desc" },
+                    ],
+                },
+                UiKit.Button("立即清理", () => _ = model.RunCleanupNowAsync(), "small", icon: WtIcons.Refresh),
+            ],
+        });
+        nodes.Add(Notice("清理只匹配 WinTask 自有精确命名：settings.json.tmp-<GUID>、rules.json.tmp-<GUID>、e_sqlite3.dll.<GUID>.tmp 与 native 下旧哈希目录；不匹配用户其他文件。启动清理在窗口就绪后延迟于后台线程执行，避免启动卡顿；手动清理与定时清理同样在后台线程运行。"));
+        nodes.Add(Notice("清理失败（例如文件被占用或目录无权限）会直接跳过，不影响应用启动与使用；清理数量仅写入本地日志与界面提示，不含路径。策略或阈值修改在下次对应时机生效。"));
     }
 
     private static void BuildHistorySettingsContent(NodeList nodes, AppModel model)
@@ -1145,7 +1214,7 @@ public static partial class Overlays
                     ],
                 },
                 new Text("快速、原生、诚实的 Windows 任务管理器与诊断台。") { Class = "wt-about-tagline" },
-                new Text("C# 15 / .NET 11 NativeAOT 单文件 · 无服务 · 无驱动 · 默认离线 · 零遥测") { Class = "wt-about-meta" },
+                new Text("C# 15 / .NET 11 NativeAOT 单文件 · 无服务 · 无驱动 · 零遥测 · 启动可按设置检查更新") { Class = "wt-about-meta" },
                 new Text(model.Runtime.IsElevated ? "当前以管理员权限运行。" : "当前以标准权限运行；部分系统进程信息与操作受限。") { Class = "wt-about-meta" },
                 new Text("© 2026 WinTask contributors · MIT License") { Class = "wt-about-copyright" },
             ],
@@ -1168,7 +1237,7 @@ public static partial class Overlays
         card.Children.Add(header);
 
         string status = string.IsNullOrEmpty(ui.UpdateStatus)
-            ? "更新仅手动触发：从 GitHub Releases 检查最新正式版本，下载后校验 SHA-256 与代码签名（如有）；未签名构建需确认安装，失败保留当前版本。"
+            ? "从 GitHub Releases 检查最新正式版本；可在设置 → 更新配置启动后自动检查，也可随时手动检查。下载后校验 SHA-256 与代码签名（如有）；未签名构建需确认安装，失败保留当前版本。"
             : ui.UpdateStatus;
         card.Children.Add(new Text(status) { Class = "wt-about-update-status" });
 
@@ -1322,7 +1391,7 @@ public static partial class Overlays
         card.Children.Add(AboutRow(
             WtIcons.Shield,
             "隐私与安全声明",
-            "默认离线、零遥测、无后台服务、无内核驱动；仅在你手动点击“检查更新”或下载更新时访问 GitHub Releases，不发送使用数据。",
+            "零遥测、无后台服务、无内核驱动；启动后可按设置延迟检查 GitHub Releases 正式版本（可在“更新”设置关闭），仅在检查或下载更新时访问 GitHub Releases，不发送使用数据或设备标识。",
             null));
         return card;
     }
@@ -1744,6 +1813,127 @@ public static partial class Overlays
                             ],
                         },
                     ],
+                },
+            ],
+        };
+    }
+
+    public static Node BuildUpdatePrompt(AppModel model, UiState ui, bool animateIn = false)
+    {
+        string title = ui.UpdatePhase switch
+        {
+            UpdateUiPhase.Downloading => "正在下载更新",
+            UpdateUiPhase.Ready => "更新包已就绪",
+            UpdateUiPhase.Installing => "正在安装更新",
+            UpdateUiPhase.Failed => "更新失败",
+            _ => "发现新版本",
+        };
+        var body = new Div { Class = "wt-dialog-body" };
+        if (!string.IsNullOrEmpty(ui.UpdateStatus))
+        {
+            body.Children.Add(new Text(ui.UpdateStatus) { Class = "wt-dialog-desc" });
+        }
+
+        if (!string.IsNullOrEmpty(ui.UpdateVersion)
+            && ui.UpdatePhase is UpdateUiPhase.Available or UpdateUiPhase.Downloading or UpdateUiPhase.Ready or UpdateUiPhase.Failed)
+        {
+            var box = new Div { Class = "wt-about-release-box" };
+            var head = new Div { Class = "wt-about-release-head" };
+            head.Children.Add(new Text($"新版本 v{ui.UpdateVersion}") { Class = "wt-about-release-title" });
+            if (ui.UpdateSizeBytes > 0)
+            {
+                double megabytes = ui.UpdateSizeBytes / (1024.0 * 1024.0);
+                head.Children.Add(new Text(string.Create(CultureInfo.InvariantCulture, $"{megabytes:0.0} MB")) { Class = "wt-about-release-size" });
+            }
+
+            box.Children.Add(head);
+            if (!string.IsNullOrWhiteSpace(ui.UpdateNotes))
+            {
+                box.Children.Add(new Text(ui.UpdateNotes!) { Class = "wt-about-release-notes" });
+            }
+
+            if (ui.UpdatePhase == UpdateUiPhase.Ready)
+            {
+                box.Children.Add(new Text(ui.UpdateIsSigned
+                    ? "已通过 Authenticode 签名校验，可重启并安装更新。"
+                    : "未签名构建：该更新包未做代码签名，仅通过 GitHub Release 的 SHA-256 校验；点击“重启并更新”即表示确认安装。")
+                {
+                    Class = ui.UpdateIsSigned ? "wt-about-verify-ok" : "wt-about-verify-warn",
+                });
+            }
+
+            body.Children.Add(box);
+        }
+
+        if (ui.UpdatePhase == UpdateUiPhase.Downloading)
+        {
+            int percent = Math.Clamp(ui.UpdateProgressPercent, 0, 100);
+            var progressRow = new Div { Class = "wt-about-progress-row" };
+            var progress = new Div { Class = "wt-about-progress" };
+            progress.Children.Add(new Div
+            {
+                Class = "wt-about-progress-fill",
+                Style = string.Create(CultureInfo.InvariantCulture, $"width:{percent}%;"),
+            });
+            progressRow.Children.Add(progress);
+            progressRow.Children.Add(new Text(string.Create(CultureInfo.InvariantCulture, $"{percent}%")) { Class = "wt-about-progress-pct" });
+            body.Children.Add(progressRow);
+        }
+
+        var footer = new Div { Class = "wt-dialog-footer" };
+        switch (ui.UpdatePhase)
+        {
+            case UpdateUiPhase.Available:
+                footer.Children.Add(UiKit.Button("取消", model.CancelUpdatePrompt, "ghost"));
+                footer.Children.Add(UiKit.Button("下载并更新", () => _ = model.DownloadUpdateAsync(), "primary", icon: WtIcons.ArrowDown));
+                break;
+            case UpdateUiPhase.Downloading:
+                footer.Children.Add(UiKit.Button("取消下载", model.CancelUpdateAsync, "ghost", icon: WtIcons.X));
+                break;
+            case UpdateUiPhase.Ready:
+                footer.Children.Add(UiKit.Button("稍后", model.CloseUpdatePrompt, "ghost"));
+                footer.Children.Add(UiKit.Button("重启并更新", () => _ = model.InstallPreparedUpdateAsync(), "primary", icon: WtIcons.Refresh));
+                break;
+            case UpdateUiPhase.Failed:
+                if (!string.IsNullOrEmpty(ui.UpdateVersion))
+                {
+                    footer.Children.Add(UiKit.Button("重试下载", () => _ = model.RetryUpdateDownloadAsync(), "primary", icon: WtIcons.Refresh));
+                }
+
+                footer.Children.Add(UiKit.Button("关闭", model.CloseUpdatePrompt, "ghost"));
+                break;
+            case UpdateUiPhase.Installing:
+                break;
+            default:
+                footer.Children.Add(UiKit.Button("关闭", model.CloseUpdatePrompt, "ghost"));
+                break;
+        }
+
+        var children = new NodeList
+        {
+            new Div
+            {
+                Class = "wt-dialog-header",
+                Children = [new Text(title) { Class = "wt-dialog-title" }],
+            },
+            body,
+        };
+        if (footer.Children.Count > 0)
+        {
+            children.Add(footer);
+        }
+
+        return new Div
+        {
+            Class = "wt-overlay" + (animateIn ? " wt-motion-in" : string.Empty),
+            OnPointerDown = e => e.StopPropagation(),
+            Children =
+            [
+                new Div
+                {
+                    Class = "wt-dialog",
+                    OnPointerDown = e => e.StopPropagation(),
+                    Children = children,
                 },
             ],
         };

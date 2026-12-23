@@ -183,8 +183,8 @@ public sealed class WindowsUpdateCoordinator : IUpdateCoordinator
                 return new UpdateCheckResult(UpdateCheckState.Failed, "发布资产不完整（需要 WinTask.exe 与 SHA256SUMS.txt）");
             }
 
-            if (!IsAllowedAssetUrl(executable.BrowserDownloadUrl, ExecutableAssetName)
-                || !IsAllowedAssetUrl(checksums.BrowserDownloadUrl, ChecksumsAssetName))
+            if (!IsAllowedAssetUrl(executable.BrowserDownloadUrl, ExecutableAssetName, release.TagName)
+                || !IsAllowedAssetUrl(checksums.BrowserDownloadUrl, ChecksumsAssetName, release.TagName))
             {
                 return new UpdateCheckResult(UpdateCheckState.Failed, "发布资产地址无效");
             }
@@ -265,7 +265,10 @@ public sealed class WindowsUpdateCoordinator : IUpdateCoordinator
         CancellationToken cancellationToken = default)
     {
         if (release is null
-            || !IsAllowedAssetUrl(release.DownloadUrl, ExecutableAssetName)
+            || !UpdateVerifier.TryParseStableVersion(release.Version, out Version releaseVersion)
+            || !UpdateVerifier.TryParseStableVersion(release.TagName, out Version tagVersion)
+            || releaseVersion.CompareTo(tagVersion) != 0
+            || !IsAllowedAssetUrl(release.DownloadUrl, ExecutableAssetName, release.TagName)
             || !UpdateVerifier.IsValidSha256(release.Sha256)
             || release.SizeBytes <= 0
             || release.SizeBytes > MaxPackageBytes)
@@ -567,7 +570,7 @@ public sealed class WindowsUpdateCoordinator : IUpdateCoordinator
                 || string.Equals(tag, Uri.EscapeDataString(tagName), StringComparison.Ordinal));
     }
 
-    private bool IsAllowedAssetUrl(string? url, string expectedName)
+    private bool IsAllowedAssetUrl(string? url, string expectedName, string expectedTag)
     {
         if (_downloadPrefix is null
             || !Uri.TryCreate(url, UriKind.Absolute, out Uri? uri)
@@ -590,6 +593,8 @@ public sealed class WindowsUpdateCoordinator : IUpdateCoordinator
         string[] segments = path[_downloadPrefix.Length..].Split('/');
         return segments.Length == 2
             && segments[0].Length > 0
+            && (string.Equals(segments[0], expectedTag, StringComparison.Ordinal)
+                || string.Equals(segments[0], Uri.EscapeDataString(expectedTag), StringComparison.Ordinal))
             && string.Equals(segments[1], expectedName, StringComparison.Ordinal);
     }
 

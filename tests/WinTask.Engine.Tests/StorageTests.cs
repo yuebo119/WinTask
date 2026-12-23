@@ -90,6 +90,45 @@ public sealed class StorageTests : IDisposable
     }
 
     [Test]
+    public async Task Settings_cleanup_and_update_policy_roundtrip_and_normalize()
+    {
+        string path = PathFor("settings.json");
+        var store = new SettingsStore(path);
+        var settings = new AppSettings();
+        settings.Cleanup.Trigger = CleanupTrigger.Periodic;
+        settings.Cleanup.StaleTempMinutes = 1440;
+        settings.Cleanup.PeriodicIntervalHours = 6;
+        settings.Cleanup.RemoveOldNativeVersions = false;
+        settings.Update.CheckOnStartup = false;
+        settings.Update.StartupCheckDelaySeconds = 30;
+        settings.Update.DismissedVersion = "0.2.0";
+
+        Result<AppSettings> saved = await store.SaveAsync(settings);
+        await Assert.That(saved.IsSuccess).IsTrue();
+        AppSettings loaded = store.Load();
+        await Assert.That(loaded.Cleanup.Trigger).IsEqualTo(CleanupTrigger.Periodic);
+        await Assert.That(loaded.Cleanup.StaleTempMinutes).IsEqualTo(1440);
+        await Assert.That(loaded.Cleanup.PeriodicIntervalHours).IsEqualTo(6);
+        await Assert.That(loaded.Cleanup.RemoveOldNativeVersions).IsFalse();
+        await Assert.That(loaded.Update.CheckOnStartup).IsFalse();
+        await Assert.That(loaded.Update.StartupCheckDelaySeconds).IsEqualTo(30);
+        await Assert.That(loaded.Update.DismissedVersion).IsEqualTo("0.2.0");
+
+        var normalized = new AppSettings();
+        normalized.Cleanup.Trigger = (CleanupTrigger)99;
+        normalized.Cleanup.StaleTempMinutes = 5;
+        normalized.Cleanup.PeriodicIntervalHours = 12;
+        normalized.Update.StartupCheckDelaySeconds = 7;
+        normalized.Update.DismissedVersion = "   ";
+        normalized.Normalize();
+        await Assert.That(normalized.Cleanup.Trigger).IsEqualTo(CleanupTrigger.OnStartup);
+        await Assert.That(normalized.Cleanup.StaleTempMinutes).IsEqualTo(60);
+        await Assert.That(normalized.Cleanup.PeriodicIntervalHours).IsEqualTo(24);
+        await Assert.That(normalized.Update.StartupCheckDelaySeconds).IsEqualTo(15);
+        await Assert.That(normalized.Update.DismissedVersion).IsNull();
+    }
+
+    [Test]
     public async Task Out_of_range_values_are_normalized_on_load_and_save()
     {
         string path = PathFor("settings.json");
@@ -417,10 +456,10 @@ public sealed class StorageTests : IDisposable
         File.SetLastWriteTimeUtc(recentNativeTemp, recentTime);
         File.SetLastWriteTimeUtc(recentSettingsTemp, recentTime);
 
-        (int tempFilesRemoved, int nativeVersionsRemoved) = LocalDataCleanup.RunOnStartup(root, utcNow);
+        LocalDataCleanupResult cleaned = LocalDataCleanup.Run(root, utcNow, TimeSpan.FromHours(1), removeOldNativeVersions: true);
 
-        await Assert.That(tempFilesRemoved).IsEqualTo(3);
-        await Assert.That(nativeVersionsRemoved).IsEqualTo(1);
+        await Assert.That(cleaned.TempFilesRemoved).IsEqualTo(3);
+        await Assert.That(cleaned.NativeVersionsRemoved).IsEqualTo(1);
         await Assert.That(Directory.Exists(obsoleteDirectory)).IsFalse();
         await Assert.That(File.Exists(obsoleteNativeDll)).IsFalse();
         await Assert.That(Directory.Exists(currentDirectory)).IsTrue();

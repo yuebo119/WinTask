@@ -59,3 +59,5 @@
 | [0027](0027-awaui-0.3.11-upgrade-and-performance.md) | AwAUI 0.3.11 升级、依赖更新与性能优化 | 已接受（2026-12-23） |
 | [0028](0028-tab-switching-memory-optimization.md) | 标签切换与管理表内存优化 | 已接受（2026-12-23） |
 | [0029](0029-single-file-sqlite-native-embedding.md) | NativeAOT 单文件内嵌 SQLite 原生库 | 已接受（2026-12-23） |
+| [0030](0030-cleanup-policy-configuration.md) | 本地数据清理策略配置与后台调度 | 已接受（2026-12-23） |
+| [0031](0031-startup-update-check-and-updater-hardening.md) | 启动更新检查与更新流程加固 | 已接受（2026-12-23） |
