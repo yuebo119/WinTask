@@ -40,8 +40,10 @@ public static class ShellStyles
             --wt-motion-layout: 180ms;
             --wt-ease-standard: cubic-bezier(0.2, 0, 0, 1);
             --wt-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
-            --wt-table-head: #f3f3f4;
-            --wt-table-head-hover: #ebebed;
+            --wt-table-head: #f4f4f5;
+            --wt-table-head-hover: #ececee;
+            --wt-table-head-fg: #5b5c65;
+            --wt-table-head-strong: #3f4048;
             --wt-group-bg: rgba(0, 0, 0, 0.028);
             --wt-success: #16a34a;
             --wt-success-soft: rgba(22, 163, 74, 0.1);
@@ -116,7 +118,9 @@ public static class ShellStyles
             --wt-res-sel: #24385a;
             --wt-head-hover: rgba(255, 255, 255, 0.06);
             --wt-table-head: #1c212a;
-            --wt-table-head-hover: #262c37;
+            --wt-table-head-hover: #252b35;
+            --wt-table-head-fg: #98a1b2;
+            --wt-table-head-strong: #c7cedb;
             --wt-group-bg: rgba(255, 255, 255, 0.028);
             --wt-success: #5cd68d;
             --wt-success-soft: rgba(92, 214, 141, 0.12);
@@ -404,8 +408,8 @@ public static class ShellStyles
         }
         .wt-pt-head {
             flex: 1; min-width: 0; height: 54px;
-            background: var(--wt-table-head); color: var(--wt-fg2);
-            font-size: 13px; font-weight: 600;
+            background: var(--wt-table-head); color: var(--wt-table-head-fg);
+            font-size: 13px; font-weight: 500;
             transform: translateX(calc(-1 * var(--wt-pt-scrollx, 0px)));
         }
         .wt-pt-head-cell {
@@ -439,8 +443,8 @@ public static class ShellStyles
         .wt-head-content.has-summary .wt-head-summary { grid-column: 1 / span 2; grid-row: 1; justify-self: end; }
         .wt-head-content.has-summary .wt-head-title { grid-column: 1; grid-row: 2; justify-self: end; }
         .wt-head-content.has-summary .wt-sort-arrow { grid-column: 2; grid-row: 2; }
-        .wt-head-title { overflow: hidden; text-overflow: ellipsis; font-size: 13px; font-weight: 550; line-height: 1.2; }
-        .wt-head-summary { color: var(--wt-fg); font-size: 16px; font-weight: 650; line-height: 1.1; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; white-space: nowrap; }
+        .wt-head-title { overflow: hidden; text-overflow: ellipsis; font-size: 13px; font-weight: 500; line-height: 1.2; color: var(--wt-table-head-fg); }
+        .wt-head-summary { color: var(--wt-table-head-strong); font-size: 15px; font-weight: 600; line-height: 1.1; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; white-space: nowrap; }
         .wt-sort-arrow { color: var(--wt-primary); flex: none; }
         .wt-col-resizer {
             position: absolute; top: 0; right: -4px; width: 9px; height: 100%;

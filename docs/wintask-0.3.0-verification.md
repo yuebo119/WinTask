@@ -18,7 +18,7 @@
 | `dotnet test --solution WinTask.slnx -c Release --no-build` | **198/198 通过**（Domain 15、Engine 77、Windows 集成 40、UI Headless 66）；0 失败、0 跳过 | 通过 |
 | `dotnet list WinTask.slnx package --vulnerable --include-transitive --no-restore` | 全部项目未发现已知漏洞 | 通过 |
 | `dotnet run --project tests/WinTask.GoldenShots -c Release -- --check-english` | `English UI scan passed`（扫描范围扩展到历史/提醒/规则设置分类，补齐新增 70+ 条英文翻译） | 通过 |
-| `dotnet publish src/WinTask.Desktop -c Release -r win-x64 -p:PublishAot=true -p:Version=0.3.0-dev -o artifacts/publish/win-x64` | 成功；`WinTask.exe` **24,229,376 字节** | 通过 |
+| `dotnet publish src/WinTask.Desktop -c Release -r win-x64 -p:PublishAot=true -p:Version=0.3.0-dev -o artifacts/publish/win-x64` | 成功；`WinTask.exe` **24,227,840 字节** | 通过 |
 | `WinTask.exe --version` | `WinTask 0.3.0-dev` | 通过 |
 | `dotnet run --project tests/WinTask.GoldenShots -c Release --no-build -- --check` | 42/42 黄金截图逐像素一致（AwAUI 0.3.8 + 本轮视觉基线已更新） | 通过 |
 | AOT `WinTask.exe --cli processes --json --limit 1` / `performance --json` | 输出 `schemaVersion=1` JSON 与真实数据 | 通过 |
@@ -125,6 +125,13 @@
 - **任务栏点击切换**：新增 `WindowsWindowBehavior` 子类化主窗口处理 `WM_SYSCOMMAND`：`SC_MINIMIZE` 显式 `ShowWindow(SW_MINIMIZE)`、`SC_RESTORE` 恢复最小化窗口，补齐无 `WS_MINIMIZEBOX` 的无边框窗口“点击活动任务栏图标最小化、再次点击恢复”的行为；`SingleInstanceGuard.ActivateExistingWindow` 同步实现前台点击最小化/最小化恢复/后台激活三态，保持常规窗口切换逻辑。集成测试创建真实 Win32 窗口验证 `SC_MINIMIZE`→Iconic 与 `SC_RESTORE`→恢复。
 - **统一动效与总开关**：新增页面切换入场（淡入 + 3 px 上移 160 ms）、弹层入场（遮罩淡入 120 ms + 对话框 6 px/0.985 缩放淡入 160 ms）；仅在真实自动刷新会话且未开启“减少动效”时触发，首开识别避免每次数据刷新重复播放；菜单/Toast/数据刷新/行绘制保持即时。`减少动效` 开关作为统一总开关：CSS token 归零 + keyframes 禁用 + 代码侧列表重排/落位动画跳过；设置说明与英文翻译同步更新。
 - **门禁**：Release 构建 0 警告 0 错误；`dotnet format --verify-no-changes` 通过；198/198 测试通过（Headless 66、Windows 集成 40）；`GoldenShots --check-english` 通过；42/42 黄金截图逐像素一致。
+
+### 3.10 列宽方向修正与表头视觉收敛（2026-12-23）
+
+- **列宽拖动方向修正**：重写 `ProcessTableLayout.ApplyDrag`，拖动列右边界时左侧所有列（含名称列）位置与宽度固定、被拖列右边界严格跟随指针，空间由右侧列按比例吸收/让位；列收缩后右侧列保持宽度、末尾留白，不再反向推动被拖列左边界。新增显式列宽布局模式（所有可见列都持久化宽度后精确恢复，含名称列），松开后不因名称列自动填充导致列位回弹；`ApplyColumnWidths`/`OnResizePointerUp` 同步持久化名称列宽度。Headless 断言拖动时左边界固定、名称列不变、宽度随指针方向变化。
+- **指针捕获恢复**：表头拖动捕获目标恢复为表头单元格、列宽拖动恢复为边界手柄，表根级 `OnPointerMove/Up/Cancel` 仍保留为表内兜底，解决真实窗口中根节点捕获与点击/拖动事件不一致的问题；表头点击排序在无拖动的抬起路径显式触发并保留列管理对话框按当前列顺序展示。
+- **表头字体收敛**：新增 `--wt-table-head-fg`/`--wt-table-head-strong` token（浅色 `#5b5c65`/`#3f4048`，深色 `#98a1b2`/`#c7cedb`），列标题 13 px/500、汇总值 15 px/600，降低过粗过黑与整体不协调感；表头浅灰底保持 `#f4f4f5`。
+- **门禁**：Release 构建 0 警告 0 错误；`dotnet format --verify-no-changes` 通过；198/198 测试通过（Headless 66、Windows 集成 40）；`GoldenShots --check-english` 通过；42/42 黄金截图重建并逐像素一致。
 
 ### 3.4 短时 soak
 
