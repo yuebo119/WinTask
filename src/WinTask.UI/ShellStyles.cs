@@ -1014,6 +1014,23 @@ public static class ShellStyles
             .wt-dialog { max-height: 92%; }
             .wt-palette-list { max-height: min(300px, 46vh); }
         }
+        @keyframes wt-page-in {
+            from { opacity: 0; transform: translateY(3px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        @keyframes wt-overlay-in {
+            from { opacity: 0; }
+            to { opacity: 1; }
+        }
+        @keyframes wt-dialog-in {
+            from { opacity: 0; transform: translateY(6px) scale(0.985); }
+            to { opacity: 1; transform: none; }
+        }
+        .wt-content.wt-motion-page { animation: wt-page-in var(--wt-motion-base) var(--wt-ease-out) both; }
+        .wt-overlay.wt-motion-in { animation: wt-overlay-in var(--wt-motion-fast) var(--wt-ease-out) both; }
+        .wt-overlay.wt-motion-in > .wt-dialog,
+        .wt-overlay.wt-motion-in > .wt-settings,
+        .wt-overlay.wt-motion-in > .wt-palette { animation: wt-dialog-in var(--wt-motion-base) var(--wt-ease-out) both; }
         .wt-app[data-wt-reduce-motion="true"] {
             --wt-motion-fast: 0ms;
             --wt-motion-base: 0ms;

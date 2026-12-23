@@ -513,7 +513,6 @@ public sealed class ProcessPage : Component
         UiState ui = model.Ui.Peek();
         List<ProcessColumnKey> order = ui.ColumnOrder;
         int index = order.IndexOf(key);
-        int firstMovable = 1;
         int lastIndex = order.Count - 1;
         var items = new List<ContextMenuItem>
         {
@@ -523,13 +522,13 @@ public sealed class ProcessPage : Component
             new(string.Empty, IsSeparator: true),
             new(
                 "向左移动",
-                Disabled: key == ProcessColumnKey.Name || index <= firstMovable,
-                DisabledReason: key == ProcessColumnKey.Name ? "名称列固定在最前" : index <= firstMovable ? "已位于最左" : null,
+                Disabled: index <= 0,
+                DisabledReason: index <= 0 ? "已位于最左" : null,
                 Invoke: () => model.MoveColumn(key, -1)),
             new(
                 "向右移动",
-                Disabled: key == ProcessColumnKey.Name || index < 0 || index >= lastIndex,
-                DisabledReason: key == ProcessColumnKey.Name ? "名称列固定在最前" : index >= lastIndex ? "已位于最右" : null,
+                Disabled: index < 0 || index >= lastIndex,
+                DisabledReason: index >= lastIndex ? "已位于最右" : null,
                 Invoke: () => model.MoveColumn(key, 1)),
             new("列显示…", Invoke: model.OpenColumnDialog),
             new(

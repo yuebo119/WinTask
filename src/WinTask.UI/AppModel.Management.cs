@@ -1274,11 +1274,6 @@ public sealed partial class AppModel
     /// <summary>Moves a visible column to a visible index (header drag); hidden columns keep their full-order slots.</summary>
     public void MoveColumnTo(ProcessColumnKey key, int targetVisibleIndex)
     {
-        if (key == ProcessColumnKey.Name)
-        {
-            return;
-        }
-
         UiState ui = Ui.Peek();
         List<ProcessColumnKey> order = ProcessColumnLayout.NormalizeOrder(ui.ColumnOrder);
         var visible = new List<ProcessColumnKey>(order.Count);
@@ -1296,7 +1291,7 @@ public sealed partial class AppModel
             return;
         }
 
-        int target = Math.Clamp(targetVisibleIndex, 1, visible.Count - 1);
+        int target = Math.Clamp(targetVisibleIndex, 0, visible.Count - 1);
         if (target == current)
         {
             return;

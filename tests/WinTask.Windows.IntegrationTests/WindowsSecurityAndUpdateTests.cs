@@ -492,6 +492,101 @@ public sealed class WindowsSecurityAndUpdateTests
         await Assert.That(taskbarVisible).IsTrue();
     }
 
+    [Test]
+    public async Task Borderless_window_handles_syscommand_minimize_and_restore()
+    {
+        bool minimized = false;
+        bool restored = false;
+        Exception? failure = null;
+        var done = new ManualResetEventSlim();
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                nint hwnd = WinTask.Windows.Interop.TrayNative.CreateWindowExW(
+                    0,
+                    "STATIC",
+                    "WinTaskTaskbarBehaviorTest",
+                    0x00CF0000,
+                    0,
+                    0,
+                    200,
+                    120,
+                    0,
+                    0,
+                    0,
+                    0);
+                if (hwnd == 0)
+                {
+                    throw new InvalidOperationException("test window creation failed");
+                }
+
+                try
+                {
+                    WinTask.Windows.WindowsWindowBehavior.Apply(hwnd);
+                    WinTask.Windows.Interop.TrayNative.ShowWindow(hwnd, 5);
+                    var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+                    while (stopwatch.ElapsedMilliseconds < 1500)
+                    {
+                        while (PeekMessage(out TestMessage message, 0, 0, 0, 1) != 0)
+                        {
+                            TranslateMessage(ref message);
+                            DispatchMessage(ref message);
+                        }
+
+                        Thread.Sleep(5);
+                    }
+
+                    WinTask.Windows.Interop.TrayNative.PostMessageW(hwnd, 0x0112, 0xF020, 0);
+                    stopwatch.Restart();
+                    while (stopwatch.ElapsedMilliseconds < 1500 && !minimized)
+                    {
+                        while (PeekMessage(out TestMessage message, 0, 0, 0, 1) != 0)
+                        {
+                            TranslateMessage(ref message);
+                            DispatchMessage(ref message);
+                        }
+
+                        minimized = WinTask.Windows.Interop.NativeMethods.IsIconic(hwnd) != 0;
+                        Thread.Sleep(5);
+                    }
+
+                    WinTask.Windows.Interop.TrayNative.PostMessageW(hwnd, 0x0112, 0xF120, 0);
+                    stopwatch.Restart();
+                    while (stopwatch.ElapsedMilliseconds < 1500 && !restored)
+                    {
+                        while (PeekMessage(out TestMessage message, 0, 0, 0, 1) != 0)
+                        {
+                            TranslateMessage(ref message);
+                            DispatchMessage(ref message);
+                        }
+
+                        restored = WinTask.Windows.Interop.NativeMethods.IsIconic(hwnd) == 0;
+                        Thread.Sleep(5);
+                    }
+                }
+                finally
+                {
+                    WinTask.Windows.Interop.TrayNative.DestroyWindow(hwnd);
+                }
+            }
+            catch (Exception ex)
+            {
+                failure = ex;
+            }
+            finally
+            {
+                done.Set();
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        await Assert.That(done.Wait(TimeSpan.FromSeconds(6))).IsTrue();
+        await Assert.That(failure).IsNull();
+        await Assert.That(minimized).IsTrue();
+        await Assert.That(restored).IsTrue();
+    }
+
     [StructLayout(LayoutKind.Sequential)]
     private struct TestMessage
     {

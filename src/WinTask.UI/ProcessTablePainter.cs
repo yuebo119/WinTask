@@ -740,8 +740,6 @@ internal sealed class ProcessTablePainter
 
         IReadOnlyList<ProcessColumnKey> columns = table.ActiveColumns;
         ProcessTableColumnsLayout layout = table.GetActiveLayout(viewportWidth);
-        double nameWidth = layout.NameWidth;
-        double scrollX = 0d;
         int rowHeight = Math.Max(1, table.RowHeight);
         double totalHeight = rows.Length * (double)rowHeight;
         double scrollY = Math.Clamp(table.ScrollController.OffsetY, 0, Math.Max(0, totalHeight - viewportHeight));
@@ -751,7 +749,6 @@ internal sealed class ProcessTablePainter
         int hoverIndex = table.HoverRowIndex;
         HashSet<ProcessKey> selected = table.Selected;
         double totalMemory = table.TotalMemoryBytes;
-        float nameWidthF = (float)nameWidth;
         float viewportWidthF = viewportWidth;
         ProcessColumnKey sortedKey = table.Model?.Ui.Peek().Sort.Key ?? ProcessColumnKey.Cpu;
         ProcessColumnKey? dragKey = table.DragColumnKey;
@@ -790,71 +787,80 @@ internal sealed class ProcessTablePainter
                 dc.FillRect(new Rect(0, y, viewportWidthF, rowHeightF), rowBg);
             }
 
-            // Non-name columns scroll horizontally and are clipped at the frozen name column.
-            // Section headers only carry a label, matching Task Manager's Apps / Background / Windows headings.
-            if (columns.Count > 0 && !viewRow.IsSection)
+            if (viewRow.IsSection)
             {
-                dc.Save();
-                if (nameWidth > 0)
-                {
-                    dc.ClipRect(new Rect(nameWidthF, 0, Math.Max(0, viewportWidthF - nameWidthF), viewportHeight), antiAlias: false);
-                }
-
-                double contentX = 0;
-                double dragPreviewX = 0;
-                double dragWidth = 0;
+                double sectionX = 0d;
                 for (int c = 0; c < columns.Count; c++)
                 {
-                    ProcessColumnKey key = columns[c];
                     double columnWidth = c < layout.Widths.Length ? layout.Widths[c] : 0d;
-                    if (dragKey is { } dragged && key == dragged)
+                    if (columns[c] == ProcessColumnKey.Name)
                     {
-                        dragPreviewX = contentX;
-                        dragWidth = columnWidth;
-                    }
-                    else if (key != ProcessColumnKey.Name && columnWidth > 0)
-                    {
-                        float visualX = (float)(contentX - scrollX);
-                        if (visualX + columnWidth > nameWidth && visualX < viewportWidth)
+                        if (columnWidth > 0)
                         {
-                            DrawDataCell(dc, engine, palette, key, row, visualX, y, (float)columnWidth, rowHeightF, totalMemory, sortedKey, maxHeatValue, table);
-                        }
-                    }
-
-                    contentX += columnWidth;
-                }
-
-                if (dragKey is { } activeDrag && dragWidth > 0)
-                {
-                    float dragX = (float)(dragPreviewX + dragOffsetX - scrollX);
-                    if (dragX + dragWidth > nameWidth && dragX < viewportWidth)
-                    {
-                        var dragRect = new Rect(dragX, y, (float)dragWidth, rowHeightF);
-                        dc.FillRect(dragRect, palette.CardBg);
-                        if (!rowBg.Equals(palette.CardBg))
-                        {
-                            dc.FillRect(dragRect, rowBg);
+                            DrawNameCell(dc, engine, palette, table, viewRow, (float)sectionX, y, (float)columnWidth, rowHeightF, isSelected, isHovered);
                         }
 
-                        DrawDataCell(dc, engine, palette, activeDrag, row, dragX, y, (float)dragWidth, rowHeightF, totalMemory, sortedKey, maxHeatValue, table);
-                        dc.FillRect(new Rect(dragX, y, 1f, rowHeightF), palette.Border);
-                        dc.FillRect(new Rect(dragX + (float)dragWidth - 1f, y, 1f, rowHeightF), palette.Border);
+                        break;
                     }
+
+                    sectionX += columnWidth;
                 }
 
-                dc.Restore();
+                continue;
             }
 
-            // Frozen name column is painted last with an opaque background.
-            if (nameWidth > 0)
+            double contentX = 0d;
+            double dragPreviewX = 0d;
+            double dragWidth = 0d;
+            for (int c = 0; c < columns.Count; c++)
             {
-                float nameWidthFloat = nameWidthF;
-                if (!rowBg.Equals(palette.CardBg))
+                ProcessColumnKey key = columns[c];
+                double columnWidth = c < layout.Widths.Length ? layout.Widths[c] : 0d;
+                if (dragKey is { } dragged && key == dragged)
                 {
-                    dc.FillRect(new Rect(0, y, nameWidthFloat, rowHeightF), rowBg);
+                    dragPreviewX = contentX;
+                    dragWidth = columnWidth;
+                }
+                else if (columnWidth > 0 && contentX < viewportWidth)
+                {
+                    float visualX = (float)contentX;
+                    if (key == ProcessColumnKey.Name)
+                    {
+                        DrawNameCell(dc, engine, palette, table, viewRow, visualX, y, (float)columnWidth, rowHeightF, isSelected, isHovered);
+                    }
+                    else
+                    {
+                        DrawDataCell(dc, engine, palette, key, row, visualX, y, (float)columnWidth, rowHeightF, totalMemory, sortedKey, maxHeatValue, table);
+                    }
                 }
 
-                DrawNameCell(dc, engine, palette, table, viewRow, y, nameWidthFloat, rowHeightF, isSelected, isHovered);
+                contentX += columnWidth;
+            }
+
+            if (dragKey is { } activeDrag && dragWidth > 0)
+            {
+                float dragX = (float)(dragPreviewX + dragOffsetX);
+                if (dragX < viewportWidth)
+                {
+                    var dragRect = new Rect(dragX, y, (float)dragWidth, rowHeightF);
+                    dc.FillRect(dragRect, palette.CardBg);
+                    if (!rowBg.Equals(palette.CardBg))
+                    {
+                        dc.FillRect(dragRect, rowBg);
+                    }
+
+                    if (activeDrag == ProcessColumnKey.Name)
+                    {
+                        DrawNameCell(dc, engine, palette, table, viewRow, dragX, y, (float)dragWidth, rowHeightF, isSelected, isHovered);
+                    }
+                    else
+                    {
+                        DrawDataCell(dc, engine, palette, activeDrag, row, dragX, y, (float)dragWidth, rowHeightF, totalMemory, sortedKey, maxHeatValue, table);
+                    }
+
+                    dc.FillRect(new Rect(dragX, y, 1f, rowHeightF), palette.Border);
+                    dc.FillRect(new Rect(dragX + (float)dragWidth - 1f, y, 1f, rowHeightF), palette.Border);
+                }
             }
 
             if (isSelected)
@@ -884,6 +890,7 @@ internal sealed class ProcessTablePainter
         ProcessTablePalette palette,
         ProcessTable table,
         ProcessViewRow viewRow,
+        float cellX,
         float y,
         float width,
         float rowHeight,
@@ -896,7 +903,7 @@ internal sealed class ProcessTablePainter
         {
             string label = string.Create(CultureInfo.InvariantCulture, $"{Loc.T(row.Name)} ({viewRow.ChildCount})");
             TextLayout sectionLayout = Layout(engine, label, StyleGroupName, Math.Max(8f, width - 20f));
-            dc.PaintLayout(sectionLayout, new Point(10f, centerY - sectionLayout.Height * 0.5f), palette.Fg2);
+            dc.PaintLayout(sectionLayout, new Point(cellX + 10f, centerY - sectionLayout.Height * 0.5f), palette.Fg2);
             return;
         }
 
@@ -904,7 +911,7 @@ internal sealed class ProcessTablePainter
         float x = indent;
         if (viewRow.ChildCount > 0)
         {
-            float cx = x + 6f;
+            float cx = cellX + x + 6f;
             if (viewRow.IsExpanded)
             {
                 dc.DrawLine(new Point(cx, centerY - 2.5f), new Point(cx + 4f, centerY + 1.5f), palette.MutedFg, new Stroke(1.5f));
@@ -929,18 +936,18 @@ internal sealed class ProcessTablePainter
         if (bitmap is not null && !bitmap.IsDisposed)
         {
             _paintedImages++;
-            dc.DrawImage(bitmap, new Rect(x, iconY, iconSize, iconSize), ImageSampling.Linear);
+            dc.DrawImage(bitmap, new Rect(cellX + x, iconY, iconSize, iconSize), ImageSampling.Linear);
         }
         else
         {
             _paintedGlyphs++;
             int colorIndex = WtIcons.AppColorIndex(row.Name, groupKey: viewRow.GroupKey);
             Color glyphBg = s_glyphColors[Math.Abs(colorIndex) % s_glyphColors.Length];
-            var glyphRect = new Rect(x, iconY, iconSize, iconSize);
+            var glyphRect = new Rect(cellX + x, iconY, iconSize, iconSize);
             dc.FillRoundRect(new RoundRect(glyphRect, 4f), glyphBg);
             string letter = WtIcons.FirstGlyph(row.Name);
             TextLayout glyph = Layout(engine, letter, StyleGlyph, iconSize);
-            dc.PaintLayout(glyph, new Point(x + (iconSize - glyph.Width) * 0.5f, iconY + (iconSize - glyph.Height) * 0.5f), Color.White);
+            dc.PaintLayout(glyph, new Point(cellX + x + (iconSize - glyph.Width) * 0.5f, iconY + (iconSize - glyph.Height) * 0.5f), Color.White);
         }
 
         x += iconSize + 8f;
@@ -949,7 +956,7 @@ internal sealed class ProcessTablePainter
         string name = row.Name;
         Color nameColor = viewRow.IsGroup ? palette.Fg : palette.Fg2;
         TextLayout nameLayout = Layout(engine, name, viewRow.IsGroup ? StyleGroupName : StyleBody, available);
-        dc.PaintLayout(nameLayout, new Point(x, centerY - nameLayout.Height * 0.5f), nameColor);
+        dc.PaintLayout(nameLayout, new Point(cellX + x, centerY - nameLayout.Height * 0.5f), nameColor);
 
         if (viewRow.IsGroup)
         {
@@ -958,20 +965,20 @@ internal sealed class ProcessTablePainter
             if (countX < width - 10f)
             {
                 TextLayout countLayout = Layout(engine, countText, StyleStatus, Math.Max(8f, width - countX - 6f));
-                dc.PaintLayout(countLayout, new Point(countX, centerY - countLayout.Height * 0.5f), palette.MutedFg);
+                dc.PaintLayout(countLayout, new Point(cellX + countX, centerY - countLayout.Height * 0.5f), palette.MutedFg);
             }
         }
         else if (isHovered || isSelected)
         {
-            DrawMoreButton(dc, palette, width, centerY);
+            DrawMoreButton(dc, palette, cellX, width, centerY);
         }
     }
 
-    private static void DrawMoreButton(DrawingContext dc, ProcessTablePalette palette, float nameWidth, float centerY)
+    private static void DrawMoreButton(DrawingContext dc, ProcessTablePalette palette, float cellX, float nameWidth, float centerY)
     {
         const float buttonSize = 24f;
         const float margin = 6f;
-        float buttonX = Math.Max(4f, nameWidth - margin - buttonSize);
+        float buttonX = Math.Max(cellX + 4f, cellX + nameWidth - margin - buttonSize);
         float buttonY = centerY - (buttonSize * 0.5f);
         var button = new Rect(buttonX, buttonY, buttonSize, buttonSize);
         dc.FillRoundRect(new RoundRect(button, 5f), palette.CardBg);

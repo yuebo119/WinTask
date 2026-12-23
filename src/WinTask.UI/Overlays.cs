@@ -484,7 +484,7 @@ public static partial class Overlays
         }
     }
 
-    public static Node BuildPalette(AppModel model, UiState ui, SnapshotView snapshot, Ref<Element>? inputRef)
+    public static Node BuildPalette(AppModel model, UiState ui, SnapshotView snapshot, Ref<Element>? inputRef, bool animateIn = false)
     {
         List<PaletteItem> items = BuildPaletteItems(model, snapshot, ui);
         int activeIndex = items.Count == 0 ? 0 : Math.Clamp(ui.PaletteIndex, 0, items.Count - 1);
@@ -567,7 +567,7 @@ public static partial class Overlays
 
         return new Div
         {
-            Class = "wt-overlay palette",
+            Class = "wt-overlay palette" + (animateIn ? " wt-motion-in" : string.Empty),
             OnPointerDown = e =>
             {
                 e.StopPropagation();
@@ -629,7 +629,7 @@ public static partial class Overlays
 
     // ---- settings ----
 
-    public static Node BuildSettings(AppModel model, UiState ui, AboutPane? aboutPane = null)
+    public static Node BuildSettings(AppModel model, UiState ui, AboutPane? aboutPane = null, bool animateIn = false)
     {
         var nav = new Div { Class = "wt-settings-nav", AriaLabel = "设置分类" };
         (string Key, string Label, AwAUI.Svg.SvgDocument Icon)[] categories =
@@ -669,7 +669,7 @@ public static partial class Overlays
             : new Div { Class = "wt-settings-content", Children = BuildSettingsContent(model, ui, ui.SettingsCategory) };
         return new Div
         {
-            Class = "wt-overlay",
+            Class = "wt-overlay" + (animateIn ? " wt-motion-in" : string.Empty),
             OnPointerDown = e =>
             {
                 e.StopPropagation();
@@ -858,7 +858,7 @@ public static partial class Overlays
                     index => model.UpdateSettings(s => s.Appearance.Accent = index switch { 1 => AccentColor.Blue, 2 => AccentColor.Indigo, 3 => AccentColor.Teal, 4 => AccentColor.Rose, _ => AccentColor.System })));
                 nodes.Add(SwitchRow("状态栏显示", "显示底部状态栏", settings.Appearance.ShowStatusBar, on => model.UpdateSettings(s => s.Appearance.ShowStatusBar = on)));
                 nodes.Add(SwitchRow("经典菜单栏", "显示 文件/选项/查看/帮助 菜单栏（默认隐藏，使用命令面板与 ⋯ 菜单）", settings.Appearance.ShowClassicMenuBar, on => model.UpdateSettings(s => s.Appearance.ShowClassicMenuBar = on)));
-                nodes.Add(SwitchRow("减少动效", "关闭非必要过渡与动画", settings.Appearance.ReduceMotion, on => model.UpdateSettings(s => s.Appearance.ReduceMotion = on)));
+                nodes.Add(SwitchRow("减少动效", "统一动效总开关：关闭页面切换、弹层入场、列表重排与控件过渡动画，数据刷新保持即时", settings.Appearance.ReduceMotion, on => model.UpdateSettings(s => s.Appearance.ReduceMotion = on)));
                 nodes.Add(SwitchRow("高对比度", "增强边框与文字对比；同时跟随系统高对比设置", settings.Appearance.HighContrast, on => model.UpdateSettings(s => s.Appearance.HighContrast = on)));
                 break;
         }
@@ -1419,7 +1419,7 @@ public static partial class Overlays
         };
     }
 
-    public static Node BuildLegalDocument(AppModel model, LegalDocumentKind document)
+    public static Node BuildLegalDocument(AppModel model, LegalDocumentKind document, bool animateIn = false)
     {
         bool isLicense = document == LegalDocumentKind.License;
         string title = isLicense ? "许可证" : "第三方组件许可声明";
@@ -1431,7 +1431,7 @@ public static partial class Overlays
 
         return new Div
         {
-            Class = "wt-overlay legal",
+            Class = "wt-overlay legal" + (animateIn ? " wt-motion-in" : string.Empty),
             OnPointerDown = e =>
             {
                 e.StopPropagation();
@@ -1614,7 +1614,7 @@ public static partial class Overlays
 
     // ---- shortcuts / new task / confirm ----
 
-    public static Node BuildShortcuts(AppModel model)
+    public static Node BuildShortcuts(AppModel model, bool animateIn = false)
     {
         (string Action, string Keys)[] rows =
         [
@@ -1650,7 +1650,7 @@ public static partial class Overlays
 
         return new Div
         {
-            Class = "wt-overlay",
+            Class = "wt-overlay" + (animateIn ? " wt-motion-in" : string.Empty),
             OnPointerDown = e =>
             {
                 e.StopPropagation();
@@ -1681,7 +1681,7 @@ public static partial class Overlays
         };
     }
 
-    public static Node BuildNewTask(AppModel model, UiState ui)
+    public static Node BuildNewTask(AppModel model, UiState ui, bool animateIn = false)
     {
         var pathInput = new Input
         {
@@ -1704,7 +1704,7 @@ public static partial class Overlays
 
         return new Div
         {
-            Class = "wt-overlay",
+            Class = "wt-overlay" + (animateIn ? " wt-motion-in" : string.Empty),
             OnPointerDown = e =>
             {
                 e.StopPropagation();
@@ -1753,11 +1753,11 @@ public static partial class Overlays
         };
     }
 
-    public static Node BuildConfirm(AppModel model, PendingConfirmation pending)
+    public static Node BuildConfirm(AppModel model, PendingConfirmation pending, bool animateIn = false)
     {
         return new Div
         {
-            Class = "wt-overlay",
+            Class = "wt-overlay" + (animateIn ? " wt-motion-in" : string.Empty),
             OnPointerDown = e =>
             {
                 e.StopPropagation();

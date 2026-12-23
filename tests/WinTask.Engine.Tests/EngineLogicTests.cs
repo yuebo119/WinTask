@@ -208,14 +208,15 @@ public sealed class EngineLogicTests
         await Assert.That(ProcessColumnLayout.ClampWidth(ProcessColumnKey.Power, 10)).IsEqualTo(112);
 
         List<ProcessColumnKey> order = ProcessColumnLayout.NormalizeOrder([ProcessColumnKey.Cpu, ProcessColumnKey.Memory, ProcessColumnKey.Cpu]);
-        await Assert.That(order[0]).IsEqualTo(ProcessColumnKey.Name);
-        await Assert.That(order[1]).IsEqualTo(ProcessColumnKey.Cpu);
+        await Assert.That(order[0]).IsEqualTo(ProcessColumnKey.Cpu);
+        await Assert.That(order[1]).IsEqualTo(ProcessColumnKey.Memory);
+        await Assert.That(order[2]).IsEqualTo(ProcessColumnKey.Name);
         await Assert.That(order.Count).IsEqualTo(ProcessRow.AllColumns.Count);
 
         List<ProcessColumnKey> moved = ProcessColumnLayout.MoveColumn(order, ProcessColumnKey.Memory, -1);
-        await Assert.That(moved[1]).IsEqualTo(ProcessColumnKey.Memory);
-        await Assert.That(ProcessColumnLayout.MoveColumn(order, ProcessColumnKey.Name, 1)[0]).IsEqualTo(ProcessColumnKey.Name);
-        await Assert.That(ProcessColumnLayout.MoveColumn(order, ProcessColumnKey.Cpu, -1)[1]).IsEqualTo(ProcessColumnKey.Cpu);
+        await Assert.That(moved[0]).IsEqualTo(ProcessColumnKey.Memory);
+        await Assert.That(ProcessColumnLayout.MoveColumn(order, ProcessColumnKey.Name, -1)[1]).IsEqualTo(ProcessColumnKey.Name);
+        await Assert.That(ProcessColumnLayout.MoveColumn(order, ProcessColumnKey.Cpu, 1)[1]).IsEqualTo(ProcessColumnKey.Cpu);
 
         await Assert.That(ProcessColumnLayout.BreakpointFor(1280)).IsEqualTo(LayoutBreakpoint.Xl);
         await Assert.That(ProcessColumnLayout.BreakpointFor(1279)).IsEqualTo(LayoutBreakpoint.L);
