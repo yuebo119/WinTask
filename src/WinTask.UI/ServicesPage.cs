@@ -227,13 +227,14 @@ public sealed class ServicesPage : Component
         table.Attributes["role"] = "grid";
 
         var header = new Div { Class = "wt-mt-head", Role = Role.Row };
-        header.Children.Add(ManagementUi.ResizableHeaderCell(columns, "name", "名称", "name", () => model.SetServiceSort(ServiceSortKey.Name)));
-        header.Children.Add(ManagementUi.ResizableHeaderCell(columns, "pid", "PID", "num", () => model.SetServiceSort(ServiceSortKey.Pid)));
-        header.Children.Add(ManagementUi.ResizableHeaderCell(columns, "status", "状态", "", () => model.SetServiceSort(ServiceSortKey.Status)));
-        header.Children.Add(ManagementUi.ResizableHeaderCell(columns, "startup", "启动类型", "", () => model.SetServiceSort(ServiceSortKey.Startup)));
-        header.Children.Add(ManagementUi.ResizableHeaderCell(columns, "protect", "保护", ""));
-        header.Children.Add(ManagementUi.ResizableHeaderCell(columns, "description", "描述", "", null));
-        header.Children.Add(ManagementUi.ResizableHeaderCell(columns, "group", "组", "", () => model.SetServiceSort(ServiceSortKey.Group)));
+        bool desc = ui.ServiceSortDescending;
+        header.Children.Add(ManagementUi.ResizableHeaderCell(columns, "name", "名称", "name", () => model.SetServiceSort(ServiceSortKey.Name), ui.ServiceSortKey == ServiceSortKey.Name, desc));
+        header.Children.Add(ManagementUi.ResizableHeaderCell(columns, "pid", "PID", "num", () => model.SetServiceSort(ServiceSortKey.Pid), ui.ServiceSortKey == ServiceSortKey.Pid, desc));
+        header.Children.Add(ManagementUi.ResizableHeaderCell(columns, "status", "状态", "", () => model.SetServiceSort(ServiceSortKey.Status), ui.ServiceSortKey == ServiceSortKey.Status, desc));
+        header.Children.Add(ManagementUi.ResizableHeaderCell(columns, "startup", "启动类型", "", () => model.SetServiceSort(ServiceSortKey.Startup), ui.ServiceSortKey == ServiceSortKey.Startup, desc));
+        header.Children.Add(ManagementUi.ResizableHeaderCell(columns, "protect", "保护", "", () => model.SetServiceSort(ServiceSortKey.Protected), ui.ServiceSortKey == ServiceSortKey.Protected, desc));
+        header.Children.Add(ManagementUi.ResizableHeaderCell(columns, "description", "描述", "", () => model.SetServiceSort(ServiceSortKey.Description), ui.ServiceSortKey == ServiceSortKey.Description, desc));
+        header.Children.Add(ManagementUi.ResizableHeaderCell(columns, "group", "组", "", () => model.SetServiceSort(ServiceSortKey.Group), ui.ServiceSortKey == ServiceSortKey.Group, desc));
         table.Children.Add(header);
 
         var scroll = new Div { Class = "wt-mt-scroll", ScrollController = _scrollController };

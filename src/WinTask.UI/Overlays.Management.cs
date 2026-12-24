@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
 using AwAUI.Platform;
@@ -12,60 +13,58 @@ public static partial class Overlays
 {
     public static Node BuildActionConfirm(AppModel model, PendingActionConfirmation pending, bool animateIn = false)
     {
-        return new Div
+        var dialog = new Div
         {
-            Class = "wt-overlay" + (animateIn ? " wt-motion-in" : string.Empty),
-            OnPointerDown = e =>
-            {
-                e.StopPropagation();
-                model.CancelActionConfirm();
-            },
+            Class = "wt-dialog wt-dialog-confirm",
             Children =
             [
-                new Div
-                {
-                    Class = "wt-dialog",
-                    OnPointerDown = e => e.StopPropagation(),
-                    Children =
-                    [
-                        new Div
-                        {
-                            Class = "wt-dialog-header",
-                            Children =
-                            [
-                                new Text(pending.Title) { Class = "wt-dialog-title" },
-                                new Text(pending.Message) { Class = "wt-dialog-desc" },
-                            ],
-                        },
-                        new Div
-                        {
-                            Class = "wt-dialog-footer",
-                            Children =
-                            [
-                                UiKit.Button("取消", model.CancelActionConfirm, "ghost"),
-                                UiKit.Button(pending.ConfirmLabel, model.ConfirmActionPending, pending.Destructive ? "danger" : "primary"),
-                            ],
-                        },
-                    ],
-                },
+                DialogHeader(WtIcons.Alert, pending.Title, pending.Message, model.CancelActionConfirm, danger: pending.Destructive),
+                DialogFooter(
+                    null,
+                    UiKit.Button("取消", model.CancelActionConfirm, "ghost"),
+                    UiKit.Button(pending.ConfirmLabel, model.ConfirmActionPending, pending.Destructive ? "danger" : "primary")),
             ],
         };
+        return ModalOverlay(animateIn, model.CancelActionConfirm, dialog);
     }
 
     public static Node BuildColumnDialog(AppModel model, UiState ui, bool animateIn = false)
     {
-        var body = new Div { Class = "wt-dialog-body" };
-        var search = new Input
+        List<ProcessColumnKey> ordered = ProcessColumnLayout.NormalizeOrder(model.Ui.Peek().ColumnOrder);
+        int visibleCount = 0;
+        for (int i = 0; i < ordered.Count; i++)
+        {
+            if (ordered[i] == ProcessColumnKey.Name || !ui.HiddenColumns.Contains(ordered[i]))
+            {
+                visibleCount++;
+            }
+        }
+
+        var body = new Div { Class = "wt-dialog-body wt-col-dialog-body" };
+
+        var searchRow = new Div { Class = "wt-col-search-row" };
+        var searchInput = new Input
         {
             Value = ui.ColumnDialogSearch,
-            Placeholder = "搜索列名称",
+            Placeholder = "搜索列名称或类别",
             AriaLabel = "搜索列",
-            Class = "wt-input",
             OnInput = e => model.SetColumnDialogSearch(e.Value),
         };
-        body.Children.Add(search);
+        searchRow.Children.Add(new Div
+        {
+            Class = "wt-search wt-col-search",
+            Children =
+            [
+                UiKit.Icon(WtIcons.Search, 16, "wt-search-icon"),
+                searchInput,
+            ],
+        });
+        var meta = new Div { Class = "wt-col-options-meta" };
+        meta.Children.Add(new Text($"已显示 {visibleCount} / {ordered.Count} 列") { Class = "wt-col-count" });
+        searchRow.Children.Add(meta);
+        body.Children.Add(searchRow);
 
-        var categories = new Div { Class = "wt-choice-row wt-choice-wrap" };
+        var filterRow = new Div { Class = "wt-col-filter-row" };
         (string Key, string Label)[] categoryDefs =
         [
             ("all", "全部"),
@@ -76,16 +75,30 @@ public static partial class Overlays
             ("network", "网络"),
             ("gpu", "GPU"),
         ];
+        var categories = new Div { Class = "wt-col-categories", Role = Role.Group, AriaLabel = "列分类" };
         foreach ((string key, string label) in categoryDefs)
         {
+            int count = 0;
+            for (int i = 0; i < ordered.Count; i++)
+            {
+                if (ColumnMatches(ordered[i], key, string.Empty))
+                {
+                    count++;
+                }
+            }
+
             string captured = key;
             var choice = new Div
             {
-                Class = "wt-choice" + (ui.ColumnDialogCategory == key ? " active" : string.Empty),
+                Class = "wt-col-category" + (ui.ColumnDialogCategory == key ? " active" : string.Empty),
                 Role = Role.Radio,
                 TabIndex = 0,
                 AriaLabel = "列分类：" + label,
-                Children = [new Text(label)],
+                Children =
+                [
+                    new Text(label),
+                    new Span(count.ToString(CultureInfo.InvariantCulture)) { Class = "wt-col-category-count" },
+                ],
             };
             choice.OnClick = e =>
             {
@@ -95,32 +108,28 @@ public static partial class Overlays
             categories.Children.Add(choice);
         }
 
-        body.Children.Add(categories);
+        filterRow.Children.Add(categories);
+        body.Children.Add(filterRow);
 
-        body.Children.Add(new Div
+        var optionsCard = new Div { Class = "wt-col-options-card" };
+        optionsCard.Children.Add(new Div
         {
-            Class = "wt-field-row",
+            Class = "wt-col-option-text",
             Children =
             [
-                new Div
-                {
-                    Class = "wt-field-text",
-                    Children =
-                    [
-                        new Text("资源值显示") { Class = "wt-field-label" },
-                        new Text("内存/磁盘/网络列显示实际值或占系统容量百分比") { Class = "wt-field-desc" },
-                    ],
-                },
-                BuildChoiceInline(
-                    ["实际值", "百分比"],
-                    ui.ResourceMode == ResourceDisplayMode.Percent ? 1 : 0,
-                    index => model.SetResourceDisplayMode(index == 1 ? ResourceDisplayMode.Percent : ResourceDisplayMode.Actual)),
+                new Text("资源值显示") { Class = "wt-field-label" },
+                new Text("内存、磁盘与网络列可选择显示实际值或占系统总量百分比") { Class = "wt-field-desc" },
             ],
         });
+        optionsCard.Children.Add(BuildChoiceInline(
+            ["实际值", "百分比"],
+            ui.ResourceMode == ResourceDisplayMode.Percent ? 1 : 0,
+            index => model.SetResourceDisplayMode(index == 1 ? ResourceDisplayMode.Percent : ResourceDisplayMode.Actual)));
+        body.Children.Add(optionsCard);
 
         string query = ui.ColumnDialogSearch.Trim();
         var list = new Div { Class = "wt-col-dialog-list" };
-        foreach (ProcessColumnKey key in ProcessColumnLayout.NormalizeOrder(model.Ui.Peek().ColumnOrder))
+        foreach (ProcessColumnKey key in ordered)
         {
             if (!ColumnMatches(key, ui.ColumnDialogCategory, query))
             {
@@ -129,20 +138,25 @@ public static partial class Overlays
 
             bool isName = key == ProcessColumnKey.Name;
             bool visible = isName || !ui.HiddenColumns.Contains(key);
-            var row = new Div { Class = "wt-field-row wt-col-row" };
+            ProcessColumnKey capturedKey = key;
+            var row = new Div
+            {
+                Class = "wt-col-row" + (visible ? string.Empty : " is-hidden") + (isName ? " is-fixed" : string.Empty),
+            };
             row.Children.Add(new Div
             {
-                Class = "wt-field-text",
-                Children =
-                [
-                    new Text(ProcessColumnLayout.Title(key)) { Class = "wt-field-label" },
-                    new Text(ProcessColumnLayout.CategoryTitle(ProcessColumnLayout.CategoryOf(key))) { Class = "wt-field-desc" },
-                ],
+                Class = "wt-col-row-icon",
+                Children = [UiKit.Icon(ColumnCategoryIcon(key), 16)],
             });
-            ProcessColumnKey capturedKey = key;
-            var actions = new Div { Class = "wt-col-row-actions" };
-            actions.Children.Add(UiKit.IconButton(WtIcons.ArrowUp, () => model.MoveColumn(capturedKey, -1), "上移列 " + ProcessColumnLayout.Title(capturedKey), size: 14, tooltip: "上移"));
-            actions.Children.Add(UiKit.IconButton(WtIcons.ArrowDown, () => model.MoveColumn(capturedKey, 1), "下移列 " + ProcessColumnLayout.Title(capturedKey), size: 14, tooltip: "下移"));
+            var text = new Div { Class = "wt-col-row-text" };
+            text.Children.Add(new Text(ProcessColumnLayout.Title(key)) { Class = "wt-col-row-title" });
+            text.Children.Add(new Text(ProcessColumnLayout.CategoryTitle(ProcessColumnLayout.CategoryOf(key)) + (isName ? " · 固定显示" : string.Empty)) { Class = "wt-col-row-desc" });
+            row.Children.Add(text);
+
+            var orderActions = new Div { Class = "wt-col-order" };
+            orderActions.Children.Add(UiKit.IconButton(WtIcons.ArrowUp, () => model.MoveColumn(capturedKey, -1), "上移列 " + ProcessColumnLayout.Title(capturedKey), size: 13, tooltip: "上移"));
+            orderActions.Children.Add(UiKit.IconButton(WtIcons.ArrowDown, () => model.MoveColumn(capturedKey, 1), "下移列 " + ProcessColumnLayout.Title(capturedKey), size: 13, tooltip: "下移"));
+            row.Children.Add(orderActions);
 
             var toggle = new Div
             {
@@ -166,8 +180,7 @@ public static partial class Overlays
                 };
             }
 
-            actions.Children.Add(toggle);
-            row.Children.Add(actions);
+            row.Children.Add(toggle);
             list.Children.Add(row);
         }
 
@@ -175,57 +188,47 @@ public static partial class Overlays
         {
             list.Children.Add(new Div
             {
-                Class = "wt-notice-box",
-                Children = [new Text("没有匹配的列")],
+                Class = "wt-col-empty",
+                Children =
+                [
+                    UiKit.Icon(WtIcons.Search, 22, "wt-col-empty-icon"),
+                    new Text("没有匹配的列") { Class = "wt-empty-title" },
+                    new Text("尝试更换关键词或选择其他分类") { Class = "wt-empty-sub" },
+                ],
             });
         }
 
         body.Children.Add(list);
 
-        return new Div
+        var dialog = new Div
         {
-            Class = "wt-overlay" + (animateIn ? " wt-motion-in" : string.Empty),
-            OnPointerDown = e =>
-            {
-                e.StopPropagation();
-                model.CloseColumnDialog();
-            },
+            Class = "wt-dialog wide wt-columns-dialog",
             Children =
             [
-                new Div
-                {
-                    Class = "wt-dialog wide wt-columns-dialog",
-                    OnPointerDown = e => e.StopPropagation(),
-                    Children =
+                DialogHeader(WtIcons.Columns, "选择列", "自定义进程表显示的列与排列顺序；勾选立即生效，并自动保存到本机。", model.CloseColumnDialog),
+                body,
+                DialogFooter(
                     [
-                        new Div
-                        {
-                            Class = "wt-dialog-header",
-                            Children =
-                            [
-                                new Text("选择列") { Class = "wt-dialog-title" },
-                                new Text("勾选要显示的列；列顺序、宽度与显示状态会自动保存并在重启后保留") { Class = "wt-dialog-desc" },
-                            ],
-                        },
-                        body,
-                        new Div
-                        {
-                            Class = "wt-dialog-footer",
-                            Children =
-                            [
-                                UiKit.Button("全选", model.ShowAllColumns, "ghost small"),
-                                UiKit.Button("清空", model.ClearOptionalColumns, "ghost small"),
-                                UiKit.Button("自动宽度", model.AutoFitAllColumns, "ghost small"),
-                                UiKit.Button("恢复默认", model.ResetColumns, "ghost small"),
-                                new Div { Class = "wt-toolbar-spacer" },
-                                UiKit.Button("完成", model.CloseColumnDialog, "primary small"),
-                            ],
-                        },
+                        UiKit.Button("全选", model.ShowAllColumns, "ghost", icon: WtIcons.Check),
+                        UiKit.Button("仅保留名称", model.ClearOptionalColumns, "ghost", icon: WtIcons.X),
+                        UiKit.Button("自动宽度", model.AutoFitAllColumns, "ghost", icon: WtIcons.Columns),
+                        UiKit.Button("恢复默认", model.ResetColumns, "ghost", icon: WtIcons.Restore),
                     ],
-                },
+                    UiKit.Button("完成", model.CloseColumnDialog, "primary")),
             ],
         };
+        return ModalOverlay(animateIn, model.CloseColumnDialog, dialog);
     }
+
+    private static AwAUI.Svg.SvgDocument ColumnCategoryIcon(ProcessColumnKey key) => ProcessColumnLayout.CategoryOf(key) switch
+    {
+        ProcessColumnLayout.ColumnCategory.Cpu => WtIcons.Cpu,
+        ProcessColumnLayout.ColumnCategory.Memory => WtIcons.Memory,
+        ProcessColumnLayout.ColumnCategory.Disk => WtIcons.Disk,
+        ProcessColumnLayout.ColumnCategory.Network => WtIcons.Network,
+        ProcessColumnLayout.ColumnCategory.Gpu => WtIcons.Gpu,
+        _ => WtIcons.List,
+    };
 
     private static bool ColumnMatches(ProcessColumnKey key, string category, string query)
     {
@@ -245,8 +248,9 @@ public static partial class Overlays
         }
 
         return query.Length == 0
-            || ProcessColumnLayout.Title(key).Contains(query, StringComparison.OrdinalIgnoreCase)
-            || ProcessColumnLayout.ShortTitle(key).Contains(query, StringComparison.OrdinalIgnoreCase);
+            || Loc.T(ProcessColumnLayout.Title(key)).Contains(query, StringComparison.OrdinalIgnoreCase)
+            || Loc.T(ProcessColumnLayout.ShortTitle(key)).Contains(query, StringComparison.OrdinalIgnoreCase)
+            || Loc.T(ProcessColumnLayout.CategoryTitle(ProcessColumnLayout.CategoryOf(key))).Contains(query, StringComparison.OrdinalIgnoreCase);
     }
 
     private static Div BuildChoiceInline(string[] options, int selected, Action<int> onSelect)
@@ -436,41 +440,17 @@ public static partial class Overlays
             });
         }
 
-        return new Div
+        var dialog = new Div
         {
-            Class = "wt-overlay" + (animateIn ? " wt-motion-in" : string.Empty),
-            OnPointerDown = e =>
-            {
-                e.StopPropagation();
-                model.CloseFileOccupancyDialog();
-            },
+            Class = "wt-dialog wide wt-occupancy-dialog",
             Children =
             [
-                new Div
-                {
-                    Class = "wt-dialog wide wt-occupancy-dialog",
-                    OnPointerDown = e => e.StopPropagation(),
-                    Children =
-                    [
-                        new Div
-                        {
-                            Class = "wt-dialog-header",
-                            Children =
-                            [
-                                new Text("文件占用") { Class = "wt-dialog-title" },
-                                new Text("查询哪些进程正在占用指定文件或文件夹；优先使用 Restart Manager，失败或目录场景使用辅助进程句柄扫描") { Class = "wt-dialog-desc" },
-                            ],
-                        },
-                        body,
-                        new Div
-                        {
-                            Class = "wt-dialog-footer",
-                            Children = [UiKit.Button("关闭", model.CloseFileOccupancyDialog, "primary small")],
-                        },
-                    ],
-                },
+                DialogHeader(WtIcons.Folder, "文件占用", "查询占用指定文件或文件夹的进程；优先使用 Restart Manager，失败或目录场景使用句柄扫描。", model.CloseFileOccupancyDialog),
+                body,
+                DialogFooter(null, UiKit.Button("关闭", model.CloseFileOccupancyDialog, "primary")),
             ],
         };
+        return ModalOverlay(animateIn, model.CloseFileOccupancyDialog, dialog);
     }
 
     private static string StageText(string stage) => stage switch
@@ -581,44 +561,19 @@ public static partial class Overlays
             body.Children.Add(new Text("高级操作按进程身份校验；需要管理员权限时请以管理员身份重启 WinTask。高风险操作会要求确认。") { Class = "wt-field-desc" });
         }
 
-        return new Div
+        var dialog = new Div
         {
-            Class = "wt-overlay" + (animateIn ? " wt-motion-in" : string.Empty),
-            OnPointerDown = e =>
-            {
-                e.StopPropagation();
-                model.CloseAdvancedDialog();
-            },
+            Class = "wt-dialog wide wt-advanced-dialog",
             Children =
             [
-                new Div
-                {
-                    Class = "wt-dialog wide",
-                    OnPointerDown = e => e.StopPropagation(),
-                    Children =
-                    [
-                        new Div
-                        {
-                            Class = "wt-dialog-header",
-                            Children =
-                            [
-                                new Text("高级进程设置") { Class = "wt-dialog-title" },
-                                new Text("CPU 亲和性、I/O 优先级、内存优先级与 CPU 集") { Class = "wt-dialog-desc" },
-                            ],
-                        },
-                        body,
-                        new Div
-                        {
-                            Class = "wt-dialog-footer",
-                            Children =
-                            [
-                                UiKit.Button("取消", model.CloseAdvancedDialog, "ghost"),
-                                UiKit.Button(Loc.T("应用", "action"), () => _ = model.ApplyAdvancedOptionsAsync(), "primary", disabled: options is null),
-                            ],
-                        },
-                    ],
-                },
+                DialogHeader(WtIcons.Sliders, "高级进程设置", "CPU 亲和性、I/O 优先级、内存优先级与 CPU 集", model.CloseAdvancedDialog),
+                body,
+                DialogFooter(
+                    null,
+                    UiKit.Button("取消", model.CloseAdvancedDialog, "ghost"),
+                    UiKit.Button(Loc.T("应用", "action"), () => _ = model.ApplyAdvancedOptionsAsync(), "primary", disabled: options is null)),
             ],
         };
+        return ModalOverlay(animateIn, model.CloseAdvancedDialog, dialog);
     }
 }

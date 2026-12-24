@@ -1180,7 +1180,7 @@ internal static class Program
                     [
                         new SuggestedAction("查看 ZCode.exe", DiagnosisActionKind.OpenProcess, key, RequiresConfirmation: false),
                     ],
-                    "泄漏提示基于有界样本窗口的相对增长，不是结论；可在历史设置中关闭。"),
+                    "泄漏提示基于有界样本窗口的相对增长，不是结论；可在提醒设置中关闭。"),
                 new(
                     "network.bandwidth",
                     "1.0",

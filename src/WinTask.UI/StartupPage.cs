@@ -125,7 +125,7 @@ public sealed class StartupPage : Component
         IReadOnlyList<StartupItem> all = model.StartupItems.Value;
         bool loading = model.StartupLoading.Value;
         string? error = model.StartupError.Value;
-        List<StartupItem> rows = StartupViewLogic.Filter(all, ui.StartupSearch, ui.StartupStatusFilter, ui.StartupLocationFilter);
+        List<StartupItem> rows = VisibleRows(model, ui);
         double? lastBios = model.Runtime.Startup?.LastBiosSeconds;
 
         var toolbar = new Div { Class = "wt-toolbar" };
@@ -207,12 +207,13 @@ public sealed class StartupPage : Component
         var table = new Div { Class = "wt-mt", Role = Role.Grid, AriaLabel = "启动项列表", Style = columns.BuildStyle(), Ref = columns.TableRef };
         table.Attributes["role"] = "grid";
         var header = new Div { Class = "wt-mt-head", Role = Role.Row };
-        header.Children.Add(ManagementUi.ResizableHeaderCell(columns, "name", "名称", "name"));
-        header.Children.Add(ManagementUi.ResizableHeaderCell(columns, "publisher", "发布者", ""));
-        header.Children.Add(ManagementUi.ResizableHeaderCell(columns, "status", "状态", ""));
-        header.Children.Add(ManagementUi.ResizableHeaderCell(columns, "impact", "启动影响", ""));
-        header.Children.Add(ManagementUi.ResizableHeaderCell(columns, "location", "位置/作用域", ""));
-        header.Children.Add(ManagementUi.ResizableHeaderCell(columns, "command", "命令", ""));
+        bool desc = ui.StartupSortDescending;
+        header.Children.Add(ManagementUi.ResizableHeaderCell(columns, "name", "名称", "name", () => model.SetStartupSort(StartupSortKey.Name), ui.StartupSortKey == StartupSortKey.Name, desc));
+        header.Children.Add(ManagementUi.ResizableHeaderCell(columns, "publisher", "发布者", "", () => model.SetStartupSort(StartupSortKey.Publisher), ui.StartupSortKey == StartupSortKey.Publisher, desc));
+        header.Children.Add(ManagementUi.ResizableHeaderCell(columns, "status", "状态", "", () => model.SetStartupSort(StartupSortKey.Status), ui.StartupSortKey == StartupSortKey.Status, desc));
+        header.Children.Add(ManagementUi.ResizableHeaderCell(columns, "impact", "启动影响", "", () => model.SetStartupSort(StartupSortKey.Impact), ui.StartupSortKey == StartupSortKey.Impact, desc));
+        header.Children.Add(ManagementUi.ResizableHeaderCell(columns, "location", "位置/作用域", "", () => model.SetStartupSort(StartupSortKey.Location), ui.StartupSortKey == StartupSortKey.Location, desc));
+        header.Children.Add(ManagementUi.ResizableHeaderCell(columns, "command", "命令", "", () => model.SetStartupSort(StartupSortKey.Command), ui.StartupSortKey == StartupSortKey.Command, desc));
         table.Children.Add(header);
 
         var scroll = new Div { Class = "wt-mt-scroll", ScrollController = _scrollController };
@@ -541,6 +542,16 @@ public sealed class StartupPage : Component
 
         return ManagementUi.Sheet(model, "启动项详情", header, actions, body);
     }
+
+    internal static List<StartupItem> VisibleRows(AppModel model, UiState ui) =>
+        StartupViewLogic.Filter(
+            model.StartupItems.Peek(),
+            ui.StartupSearch,
+            ui.StartupStatusFilter,
+            ui.StartupLocationFilter,
+            ui.StartupSortKey,
+            ui.StartupSortDescending,
+            id => FindImpact(model, id)?.Level ?? StartupImpactLevel.Unknown);
 
     internal static StartupImpact? FindImpact(AppModel model, string itemId)
     {

@@ -1664,7 +1664,7 @@ GPU 瓶颈 || GPU bottleneck
 疑似资源泄漏：{0} || Suspected resource leak: {0}
 {0} 在样本窗口内持续增长，超过阈值；正常高峰也可能触发提示，可忽略或恢复。 || {0} keeps growing within the sample window and exceeds the threshold; normal peaks can also trigger this hint, which can be ignored or restored.
 增长 / 阈值 || Growth / threshold
-泄漏提示基于有界样本窗口的相对增长，不是结论；可在历史设置中关闭。 || Leak hints are based on relative growth in a bounded sample window and are not conclusive; they can be disabled in History settings.
+泄漏提示基于有界样本窗口的相对增长，不是结论；可在提醒设置中关闭。 || Leak hints are based on relative growth in a bounded sample window and are not conclusive; they can be disabled in Alerts settings.
 网络适配器 || Network adapter
 当前吞吐 || Current throughput
 Top 网络进程 || Top network process
@@ -2154,3 +2154,93 @@ C# 15 / .NET 11 NativeAOT 单文件 · 无服务 · 无驱动 · 零遥测 · �
 个进程 || processes
 个连接 || connections
 搜索命中： || Search hit: 
+查询占用指定文件或文件夹的进程；优先使用 Restart Manager，失败或目录场景使用句柄扫描。 || Find processes using a file or folder; uses Restart Manager first and a handle scan for fallback or directories.
+{category} · 固定显示 || {0} · Always shown
+GitHub Releases 版本检查、下载校验与失败回滚。 || GitHub Releases version checks, download verification and failure rollback.
+主题、强调色、界面密度与动效偏好；所有更改即时生效并自动保存。 || Theme, accent color, interface density and motion preferences; changes apply immediately and are saved automatically.
+仅保留名称 || Keep name only
+仅清理最后修改时间早于该阈值的临时文件，避免影响在途写入 || Only clean temporary files older than this threshold to avoid affecting in-flight writes
+从托盘菜单或点击托盘图标恢复窗口时自动切换到进程页 || Switch to the Processes page when restoring the window from the tray icon or menu
+以标准权限启动程序；不自动提权、不通过 shell 拼接命令。 || Launch with standard privileges; no automatic elevation and no shell command concatenation.
+使用全局快捷键快速显示或隐藏主窗口 || Use a global hotkey to show or hide the main window
+关闭主窗口时直接退出，或隐藏到系统托盘继续在后台运行 || Exit when closing the main window, or hide to the system tray and keep running in the background
+关闭对话框 || Close dialog
+关闭页面切换、弹层与列表重排动画，仅保留必要的状态反馈 || Turn off page transitions, overlay and list reorder animations while keeping essential state feedback
+内存、磁盘与网络列可选择显示实际值或占系统总量百分比 || Memory, disk and network columns can show actual values or percentages of system capacity
+写入当前用户启动项，登录后自动启动 WinTask；可随时关闭 || Write a per-user startup entry to launch WinTask at sign-in; can be disabled at any time
+列分类 || Column categories
+删除 native 目录下不属于当前版本的旧哈希目录；仅当目录为普通目录且只包含 WinTask 自有文件时删除 || Delete old hash directories in the native folder that are not the current version; only when the directory is regular and contains only WinTask files
+前台与后台采样节拍、图表时间范围与刷新状态。 || Foreground and background sampling intervals, chart time range and refresh state.
+前台运行时进程与性能数据的采样间隔（后台最小化后使用后台间隔） || Sampling interval for process and performance data in the foreground (background interval applies when minimized)
+历史与接口 || History & interfaces
+历史数据保留时长；超过 7 天可按分钟聚合以节省空间 || History retention period; data older than 7 days can be aggregated by minute to save space
+右键托盘图标时显示快捷操作菜单 || Show the quick actions menu when right-clicking the tray icon
+启动与窗口 || Startup & window
+在 CPU 总利用率图表上叠加内核时间曲线（也可在图表右键菜单切换） || Overlay the kernel time curve on the total CPU chart (also toggleable from the chart context menu)
+在任务栏通知区域显示紧凑的 CPU 与内存监控条；按偏高与严重阈值着色 || Show a compact CPU and memory monitor in the notification area, colored by warning and critical thresholds
+在底部显示警告与错误提示通知；关闭后仅记录到历史警告，避免遗漏需要回看的信息 || Show warning and error notifications at the bottom; when off, they are still recorded in warning history for later review
+在桌面右上角显示置顶的 CPU 与内存监控卡片；不安装服务或驱动，不改变进程表热力图 || Show a topmost CPU and memory monitor card in the top-right corner of the desktop; no service or driver is installed and the process heat map is unchanged
+在窗口底部显示采样状态、权限与数据源健康信息 || Show sampling status, privileges and data source health in the status bar
+在系统托盘显示 WinTask 状态图标 || Show the WinTask status icon in the system tray
+在进程详情中提示句柄、子进程或残留内存持续增长；正常高峰不触发，可逐个忽略或恢复 || Show hints in process details for sustained growth in handles, child processes or residual memory; normal peaks are ignored and each hint can be dismissed or restored
+在进程页顶部显示严重与警告提示横幅；关闭后诊断仍在后台评估并记录历史 || Show critical and warning banners at the top of the Processes page; diagnostics continue in the background and remain in history when disabled
+外观与主题 || Appearance & theme
+存储与清理 || Storage & cleanup
+对超过 7 天的数据按分钟聚合均值、极值与占用最高进程，并在查询结果中标注精度 || Aggregate data older than 7 days by minute (mean, peak and top process) and mark the resolution in query results
+已显示 {shown} / {total} 列 || {0} of {1} columns shown
+应用分组口径与进程页分区方式，仅影响“应用”视图。 || Application grouping and process page partitioning; affects the Apps view only.
+应用启动后默认打开的页面 || Page opened by default after launch
+应用运行期间按该间隔在后台执行一次清理，不影响采样与界面响应 || Run cleanup in the background at this interval while the app is running without affecting sampling or UI responsiveness
+延迟检查以避免与启动采样和界面初始化争用资源 || Delay the check to avoid competing with startup sampling and UI initialization
+开启后按节拍记录本地历史；关闭后停止写入新样本，已有历史仍可查看与导出 || Record local history on schedule when enabled; when disabled, new samples stop but existing history remains viewable and exportable
+强化文字与边框对比，同时遵循系统的高对比度设置 || Increase text and border contrast; also follows the system high-contrast setting
+当前权限、按次 UAC 提权与任务管理器替换（IFEO）。 || Current privileges, per-action UAC elevation and Task Manager replacement (IFEO).
+必须高于偏高阈值；用于监控的高负载提醒着色 || Must be higher than the warning threshold; colors the monitor for high load
+性能图表默认显示的时间范围 || Default time range shown in performance charts
+悬停托盘图标时显示统一状态卡片，包含 CPU、内存、进程数与实时/暂停状态 || Show a unified status card on tray hover with CPU, memory, process count and live/paused state
+所有核心操作均可键盘完成；分隔条可 Tab 聚焦并用方向键调整。 || All core operations are keyboard-accessible; splitters can be focused with Tab and adjusted with arrow keys.
+托盘与监控 || Tray & monitoring
+托盘图标、悬停卡片、桌面与任务栏监控及告警阈值。 || Tray icon, hover card, desktop and taskbar monitors and alert thresholds.
+按应用、后台进程与 Windows 进程分区展示，或合并为统一列表按同一口径排序 || Group by Apps, Background processes and Windows processes, or merge into a unified list sorted with the same rules
+按应用身份与进程树聚合子进程，排除系统宿主与独立窗口应用；也可改为按可执行文件名传统归组 || Aggregate child processes by app identity and process tree, excluding system hosts and windowed apps; or group by executable name instead
+按当前残留判定时间与选项立即执行一次清理，结果通过通知反馈 || Run cleanup now using the current stale threshold and options; the result is reported via notification
+按进程名或路径匹配并设置优先级或效率模式，支持回滚。 || Match by process name or path to set priority or efficiency mode, with rollback support.
+控制列表行高：舒适 32 px 或紧凑 28 px || Control row height: comfortable 32 px or compact 28 px
+提醒与诊断 || Alerts & diagnostics
+搜索列名称或类别 || Search column name or category
+显示文件、选项、查看与帮助菜单；默认隐藏，推荐使用命令面板（Ctrl+K） || Show File, Options, View and Help menus; hidden by default, command palette (Ctrl+K) recommended
+暂停采样并保留最后一帧，恢复后继续刷新 || Pause sampling and keep the last frame; resume to continue refreshing
+更新与版本 || Updates & version
+更新失败、网络不可用或取消下载不会改动当前版本；若更新后新版本无法正常启动，更新器会自动回滚并重新启动旧版本。 || Update failures, network issues or cancellation never modify the current version; if the new version fails to start, the updater rolls back and restarts the previous version.
+本地历史、保留策略与只读 MCP 接口；数据仅保存在本机。 || Local history, retention policy and read-only MCP interface; data stays on this device.
+权限与系统 || Security & system
+查询哪些进程正在占用指定文件或文件夹；优先使用 Restart Manager，失败或目录场景使用辅助进程句柄扫描。 || Find which processes are using a file or folder; uses Restart Manager first and a helper handle scan for fallback or directories.
+每 5 秒采样记录的进程范围；最近 10 分钟热层始终保留 || Process range recorded every 5 seconds; the recent 10-minute hot layer is always kept
+清理临时文件与旧版原生库；不会触碰用户数据或其他文件。 || Clean temporary files and old native libraries; user data and other files are never touched.
+点击按{text}排序 || Click to sort by {0}
+版本信息、项目支持、开源许可与诊断工具。 || Version info, project support, open-source licenses and diagnostic tools.
+用于托盘与桌面/任务栏监控着色，不影响进程表热力图 || Colors the tray and desktop/taskbar monitors; does not affect the process heat map
+用于焦点、选中与主操作，热力图保持独立语义色 || Used for focus, selection and primary actions; heat maps keep their semantic colors
+界面语言与数字、单位格式；切换后立即生效。 || Interface language and number/unit formats; applies immediately.
+登录启动、默认页面、窗口关闭行为与全局热键。 || Sign-in launch, default page, window close behavior and global hotkey.
+窗口始终置顶 || Always on top
+窗口就绪后延迟在后台查询 GitHub Releases 最新正式版本；只访问 GitHub Releases，不发送遥测或设备标识；关闭后仍可在本页手动检查 || Check GitHub Releases for the latest stable version in the background after the window is ready; only GitHub Releases is contacted, with no telemetry or device identifiers; manual checks remain available when disabled
+窗口最小化或隐藏到托盘后的采样间隔，降低空闲资源占用 || Sampling interval when minimized or hidden to the tray, reducing idle resource use
+统一列表只移除分区标题，不会合并无关进程；每个进程在任一模式下只出现一次；组汇总仅累加有效数值，缺失值不按 0 计，电源使用情况取组内最高档。 || Unified list only removes section headers and never merges unrelated processes; each process appears once in any mode; group totals sum valid values only, treat missing values as unavailable, and take the highest power level in the group.
+统一管理外观、行为、数据与系统集成；所有更改即时生效并自动保存。 || Manage appearance, behavior, data and system integration in one place; all changes apply immediately and are saved automatically.
+自动清理过期临时文件与旧版原生库的时机；启动清理在后台线程执行，不阻塞界面 || When to clean stale temporary files and old native libraries; startup cleanup runs on a background thread without blocking the UI
+规则与自动化 || Rules & automation
+让主窗口保持在其他窗口之上，便于持续监控 || Keep the main window above other windows for continuous monitoring
+记录 CPU、内存、磁盘、GPU 异常与采样空档事件（带冷却，避免抖动误报） || Record CPU, memory, disk and GPU anomalies plus sampling gaps (with cooldown to avoid false alarms)
+诊断横幅、通知提示、历史警告与泄漏提示。 || Diagnostic banners, notifications, warning history and leak hints.
+语言与区域 || Language & region
+进程与视图 || Processes & views
+选择浅色、深色或跟随系统外观 || Choose light, dark or follow system appearance
+选择界面显示语言；进程名、命令行与路径保持原文显示 || Choose the interface language; process names, command lines and paths stay in their original form
+通过托盘图标活性点颜色反映 CPU 负载（每秒刷新）；悬停卡片始终显示 CPU、内存与进程摘要 || Reflect CPU load through the tray icon activity dot color (refreshes every second); the hover card always shows CPU, memory and process summary
+采样与刷新 || Sampling & refresh
+采样线程使用较低优先级；数据源失败时自动降级并显示 — 或旧值，不伪造 0。 || The sampling thread uses below-normal priority; failed sources degrade to — or previous values and never fabricate 0.
+默认以标准权限运行；需要管理员权限的操作按次通过 UAC 提权，不常驻提权进程 || Runs with standard privileges by default; privileged operations elevate via UAC per action without a resident elevated process
+默认关闭；通过同用户命名管道提供只读查询，字段白名单过滤敏感信息（不含命令行、账户、路径与连接地址） || Off by default; exposes read-only queries over a same-user named pipe with a field whitelist that excludes command lines, accounts, paths and connection addresses
+自定义进程表显示的列与排列顺序；勾选立即生效，并自动保存到本机。 || Customize process table columns and order; changes apply immediately and are saved locally.
+应用名称 || Application name

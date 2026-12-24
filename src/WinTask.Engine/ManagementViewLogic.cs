@@ -4,6 +4,54 @@ using WinTask.Domain;
 
 namespace WinTask.Engine;
 
+internal static class ManagementSortHelpers
+{
+    public static int CompareTextLast(string? a, string? b, bool descending)
+    {
+        bool aMissing = string.IsNullOrWhiteSpace(a);
+        bool bMissing = string.IsNullOrWhiteSpace(b);
+        if (aMissing && bMissing)
+        {
+            return 0;
+        }
+
+        if (aMissing)
+        {
+            return 1;
+        }
+
+        if (bMissing)
+        {
+            return -1;
+        }
+
+        int cmp = string.Compare(a, b, StringComparison.OrdinalIgnoreCase);
+        return descending ? -cmp : cmp;
+    }
+
+    /// <summary>Compares enum-like ranks while keeping the unknown sentinel last in both directions.</summary>
+    public static int CompareRankLast(int a, int b, int unknown, bool descending)
+    {
+        if (a == unknown && b == unknown)
+        {
+            return 0;
+        }
+
+        if (a == unknown)
+        {
+            return 1;
+        }
+
+        if (b == unknown)
+        {
+            return -1;
+        }
+
+        int cmp = a.CompareTo(b);
+        return descending ? -cmp : cmp;
+    }
+}
+
 public enum ServiceStatusFilter
 {
     All = 0,
@@ -48,22 +96,35 @@ public static class ServiceViewLogic
             if (sortKey == ServiceSortKey.Pid)
             {
                 int pidCmp = CompareNullableLast(a.Pid, b.Pid, descending);
-                return pidCmp != 0 ? pidCmp : string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase);
+                if (pidCmp != 0)
+                {
+                    return pidCmp;
+                }
+            }
+            else
+            {
+                int cmp = sortKey switch
+                {
+                    ServiceSortKey.Status => ManagementSortHelpers.CompareRankLast((int)a.Status, (int)b.Status, (int)ServiceState.Unknown, descending),
+                    ServiceSortKey.Startup => ManagementSortHelpers.CompareRankLast((int)a.StartType, (int)b.StartType, (int)ServiceStartType.Unknown, descending),
+                    ServiceSortKey.Protected => a.IsProtected.CompareTo(b.IsProtected),
+                    ServiceSortKey.Description => ManagementSortHelpers.CompareTextLast(a.Description, b.Description, descending),
+                    ServiceSortKey.Group => ManagementSortHelpers.CompareTextLast(a.Group, b.Group, descending),
+                    _ => string.Compare(a.DisplayName, b.DisplayName, StringComparison.OrdinalIgnoreCase),
+                };
+                if (cmp != 0)
+                {
+                    if (sortKey is ServiceSortKey.Description or ServiceSortKey.Group or ServiceSortKey.Status or ServiceSortKey.Startup)
+                    {
+                        return cmp;
+                    }
+
+                    return descending ? -cmp : cmp;
+                }
             }
 
-            int cmp = sortKey switch
-            {
-                ServiceSortKey.Status => ((int)a.Status).CompareTo((int)b.Status),
-                ServiceSortKey.Startup => ((int)a.StartType).CompareTo((int)b.StartType),
-                ServiceSortKey.Group => string.Compare(a.Group ?? string.Empty, b.Group ?? string.Empty, StringComparison.OrdinalIgnoreCase),
-                _ => string.Compare(a.DisplayName, b.DisplayName, StringComparison.OrdinalIgnoreCase),
-            };
-            if (descending)
-            {
-                cmp = -cmp;
-            }
-
-            return cmp != 0 ? cmp : string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase);
+            int tie = string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase);
+            return tie != 0 ? tie : string.Compare(a.DisplayName, b.DisplayName, StringComparison.OrdinalIgnoreCase);
         });
         return result;
     }
@@ -121,6 +182,18 @@ public enum ServiceSortKey
     Status = 2,
     Startup = 3,
     Group = 4,
+    Protected = 5,
+    Description = 6,
+}
+
+public enum StartupSortKey
+{
+    Name = 0,
+    Publisher = 1,
+    Status = 2,
+    Impact = 3,
+    Location = 4,
+    Command = 5,
 }
 
 public enum StartupStatusFilter
@@ -145,7 +218,10 @@ public static class StartupViewLogic
         IReadOnlyList<StartupItem> items,
         string? search,
         StartupStatusFilter status,
-        StartupLocationFilter location)
+        StartupLocationFilter location,
+        StartupSortKey sortKey = StartupSortKey.Name,
+        bool descending = false,
+        Func<string, StartupImpactLevel>? impactLookup = null)
     {
         string? query = string.IsNullOrWhiteSpace(search) ? null : search.Trim();
         var result = new List<StartupItem>(items.Count);
@@ -185,12 +261,88 @@ public static class StartupViewLogic
             }
         }
 
+        Dictionary<string, StartupImpactLevel>? impacts = null;
+        if (sortKey == StartupSortKey.Impact)
+        {
+            impacts = new Dictionary<string, StartupImpactLevel>(StringComparer.Ordinal);
+            for (int i = 0; i < result.Count; i++)
+            {
+                impacts[result[i].Id] = impactLookup?.Invoke(result[i].Id) ?? StartupImpactLevel.Unknown;
+            }
+        }
+
         result.Sort((a, b) =>
         {
-            int cmp = string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase);
-            return cmp != 0 ? cmp : string.Compare(a.Id, b.Id, StringComparison.Ordinal);
+            int cmp;
+            switch (sortKey)
+            {
+                case StartupSortKey.Publisher:
+                    cmp = ManagementSortHelpers.CompareTextLast(a.Publisher, b.Publisher, descending);
+                    break;
+                case StartupSortKey.Status:
+                    cmp = CompareStatusRank(a, b);
+                    if (cmp != 0)
+                    {
+                        cmp = descending ? -cmp : cmp;
+                    }
+
+                    break;
+                case StartupSortKey.Impact:
+                    cmp = CompareImpactLast(impacts![a.Id], impacts[b.Id], descending);
+                    break;
+                case StartupSortKey.Location:
+                    cmp = ManagementSortHelpers.CompareRankLast((int)a.Location, (int)b.Location, -1, descending);
+                    break;
+                case StartupSortKey.Command:
+                    cmp = ManagementSortHelpers.CompareTextLast(a.Command, b.Command, descending);
+                    break;
+                default:
+                    cmp = string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase);
+                    if (cmp != 0)
+                    {
+                        cmp = descending ? -cmp : cmp;
+                    }
+
+                    break;
+            }
+
+            if (cmp != 0)
+            {
+                return cmp;
+            }
+
+            int tie = string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase);
+            return tie != 0 ? tie : string.Compare(a.Id, b.Id, StringComparison.Ordinal);
         });
         return result;
+    }
+
+    private static int CompareStatusRank(StartupItem a, StartupItem b)
+    {
+        int rankA = (a.IsEnabled ? 2 : 0) + (a.IsInvalid ? 1 : 0);
+        int rankB = (b.IsEnabled ? 2 : 0) + (b.IsInvalid ? 1 : 0);
+        return rankA.CompareTo(rankB);
+    }
+
+    private static int CompareImpactLast(StartupImpactLevel a, StartupImpactLevel b, bool descending)
+    {
+        if (a == StartupImpactLevel.Unknown && b == StartupImpactLevel.Unknown)
+        {
+            return 0;
+        }
+
+        if (a == StartupImpactLevel.Unknown)
+        {
+            return 1;
+        }
+
+        if (b == StartupImpactLevel.Unknown)
+        {
+            return -1;
+        }
+
+        int cmp = a.CompareTo(b);
+        return descending ? -cmp : cmp;
     }
 
     public static string LocationScopeText(StartupItem item) => item.Location switch
@@ -231,6 +383,18 @@ public enum ConnectionFilter
     Udp = 2,
     Listen = 3,
     Established = 4,
+}
+
+public enum ConnectionSortKey
+{
+    Process = 0,
+    Pid = 1,
+    Protocol = 2,
+    LocalAddress = 3,
+    LocalPort = 4,
+    RemoteAddress = 5,
+    RemotePort = 6,
+    State = 7,
 }
 
 public sealed record ConnectionGroup(string Key, string Title, string? ProcessPath, bool IsUnknown, IReadOnlyList<ConnectionInfo> Items);
@@ -298,7 +462,127 @@ public static class ConnectionViewLogic
         return result;
     }
 
-    public static List<ConnectionGroup> GroupByApp(IReadOnlyList<ConnectionInfo> connections)
+    public static void Sort(List<ConnectionInfo> rows, ConnectionSortKey sortKey, bool descending)
+    {
+        ArgumentNullException.ThrowIfNull(rows);
+        rows.Sort((a, b) =>
+        {
+            int cmp = sortKey switch
+            {
+                ConnectionSortKey.Pid => ComparePidLast(a.Pid, b.Pid, descending),
+                ConnectionSortKey.Protocol => a.Protocol.CompareTo(b.Protocol),
+                ConnectionSortKey.LocalAddress => ManagementSortHelpers.CompareTextLast(a.LocalAddress, b.LocalAddress, descending),
+                ConnectionSortKey.LocalPort => a.LocalPort.CompareTo(b.LocalPort),
+                ConnectionSortKey.RemoteAddress => CompareRemoteTextLast(a, b, descending),
+                ConnectionSortKey.RemotePort => CompareRemotePortLast(a, b, descending),
+                ConnectionSortKey.State => ManagementSortHelpers.CompareRankLast((int)a.State, (int)b.State, (int)ConnectionState.Unknown, descending),
+                _ => ManagementSortHelpers.CompareTextLast(ApplicationTitle(a), ApplicationTitle(b), descending),
+            };
+            if (cmp != 0 && sortKey is ConnectionSortKey.Protocol or ConnectionSortKey.LocalPort)
+            {
+                cmp = descending ? -cmp : cmp;
+            }
+
+            if (cmp != 0)
+            {
+                return cmp;
+            }
+
+            int tie = string.Compare(ApplicationTitle(a), ApplicationTitle(b), StringComparison.OrdinalIgnoreCase);
+            if (tie == 0)
+            {
+                tie = string.Compare(a.ProcessName, b.ProcessName, StringComparison.OrdinalIgnoreCase);
+            }
+
+            if (tie == 0)
+            {
+                tie = a.Protocol.CompareTo(b.Protocol);
+            }
+
+            if (tie == 0)
+            {
+                tie = a.LocalPort.CompareTo(b.LocalPort);
+            }
+
+            if (tie == 0)
+            {
+                tie = a.RemotePort.CompareTo(b.RemotePort);
+            }
+
+            return tie != 0 ? tie : string.Compare(a.Id, b.Id, StringComparison.Ordinal);
+        });
+    }
+
+    private static int ComparePidLast(uint a, uint b, bool descending)
+    {
+        bool aMissing = a == 0;
+        bool bMissing = b == 0;
+        if (aMissing && bMissing)
+        {
+            return 0;
+        }
+
+        if (aMissing)
+        {
+            return 1;
+        }
+
+        if (bMissing)
+        {
+            return -1;
+        }
+
+        int cmp = a.CompareTo(b);
+        return descending ? -cmp : cmp;
+    }
+
+    private static int CompareRemoteTextLast(ConnectionInfo a, ConnectionInfo b, bool descending)
+    {
+        bool aMissing = a.RemotePort == 0 || a.RemoteAddress == "*";
+        bool bMissing = b.RemotePort == 0 || b.RemoteAddress == "*";
+        if (aMissing && bMissing)
+        {
+            return 0;
+        }
+
+        if (aMissing)
+        {
+            return 1;
+        }
+
+        if (bMissing)
+        {
+            return -1;
+        }
+
+        int cmp = string.Compare(a.RemoteAddress, b.RemoteAddress, StringComparison.OrdinalIgnoreCase);
+        return descending ? -cmp : cmp;
+    }
+
+    private static int CompareRemotePortLast(ConnectionInfo a, ConnectionInfo b, bool descending)
+    {
+        bool aMissing = a.RemotePort == 0;
+        bool bMissing = b.RemotePort == 0;
+        if (aMissing && bMissing)
+        {
+            return 0;
+        }
+
+        if (aMissing)
+        {
+            return 1;
+        }
+
+        if (bMissing)
+        {
+            return -1;
+        }
+
+        int cmp = a.RemotePort.CompareTo(b.RemotePort);
+        return descending ? -cmp : cmp;
+    }
+
+    public static List<ConnectionGroup> GroupByApp(IReadOnlyList<ConnectionInfo> connections, bool preserveOrder = false)
     {
         var groups = new Dictionary<string, List<ConnectionInfo>>(StringComparer.OrdinalIgnoreCase);
         var order = new List<string>();
@@ -326,7 +610,10 @@ public static class ConnectionViewLogic
         }
 
         var result = new List<ConnectionGroup>(order.Count);
-        order.Sort(static (a, b) => string.Compare(a, b, StringComparison.OrdinalIgnoreCase));
+        if (!preserveOrder)
+        {
+            order.Sort(static (a, b) => string.Compare(a, b, StringComparison.OrdinalIgnoreCase));
+        }
         foreach (string key in order)
         {
             (string title, string? path, bool unknown) = metadata[key];

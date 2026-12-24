@@ -127,11 +127,7 @@ public sealed class ConnectionsPage : Component
         IReadOnlyList<ConnectionInfo> all = model.Connections.Value;
         bool loading = model.ConnectionsLoading.Value;
         string? error = model.ConnectionsError.Value;
-        List<ConnectionInfo> rows = ConnectionViewLogic.Filter(all, ui.ConnectionSearch, ui.ConnectionFilter);
-        if (ui.ConnectionHideSystem)
-        {
-            rows.RemoveAll(IsSystemConnection);
-        }
+        List<ConnectionInfo> rows = SortedRows(all, ui);
 
         ScheduleScrollRestore();
         var toolbar = BuildToolbar(model, ui, all);
@@ -164,8 +160,7 @@ public sealed class ConnectionsPage : Component
         item.Pid is 0 or 4
         || item.ProcessName is "System" or "System Idle Process" or "Registry" or "Memory Compression" or "Secure System" or "System Interrupts" or "未知";
 
-    /// <summary>Rows currently visible on the page, respecting filters, hidden system entries and collapsed groups.</summary>
-    internal static List<ConnectionInfo> VisibleRows(IReadOnlyList<ConnectionInfo> all, UiState ui)
+    internal static List<ConnectionInfo> SortedRows(IReadOnlyList<ConnectionInfo> all, UiState ui)
     {
         List<ConnectionInfo> rows = ConnectionViewLogic.Filter(all, ui.ConnectionSearch, ui.ConnectionFilter);
         if (ui.ConnectionHideSystem)
@@ -173,13 +168,21 @@ public sealed class ConnectionsPage : Component
             rows.RemoveAll(IsSystemConnection);
         }
 
+        ConnectionViewLogic.Sort(rows, ui.ConnectionSortKey, ui.ConnectionSortDescending);
+        return rows;
+    }
+
+    /// <summary>Rows currently visible on the page, respecting filters, hidden system entries and collapsed groups.</summary>
+    internal static List<ConnectionInfo> VisibleRows(IReadOnlyList<ConnectionInfo> all, UiState ui)
+    {
+        List<ConnectionInfo> rows = SortedRows(all, ui);
         if (!ui.ConnectionGrouped || ui.CollapsedConnectionGroups.Count == 0)
         {
             return rows;
         }
 
         var visible = new List<ConnectionInfo>(rows.Count);
-        List<ConnectionGroup> groups = ConnectionViewLogic.GroupByApp(rows);
+        List<ConnectionGroup> groups = ConnectionViewLogic.GroupByApp(rows, preserveOrder: true);
         for (int i = 0; i < groups.Count; i++)
         {
             if (!ui.CollapsedConnectionGroups.Contains(groups[i].Key))
@@ -338,14 +341,15 @@ public sealed class ConnectionsPage : Component
         var table = new Div { Class = "wt-mt", Role = Role.Grid, AriaLabel = "连接列表", Style = columns.BuildStyle(), Ref = columns.TableRef };
         table.Attributes["role"] = "grid";
         var header = new Div { Class = "wt-mt-head", Role = Role.Row };
-        header.Children.Add(ManagementUi.ResizableHeaderCell(columns, "process", Loc.T("进程", "col"), "name"));
-        header.Children.Add(ManagementUi.ResizableHeaderCell(columns, "pid", "PID", "num"));
-        header.Children.Add(ManagementUi.ResizableHeaderCell(columns, "protocol", "协议", ""));
-        header.Children.Add(ManagementUi.ResizableHeaderCell(columns, "local", "本地地址", ""));
-        header.Children.Add(ManagementUi.ResizableHeaderCell(columns, "localPort", "本地端口", "num"));
-        header.Children.Add(ManagementUi.ResizableHeaderCell(columns, "remote", "远端地址", ""));
-        header.Children.Add(ManagementUi.ResizableHeaderCell(columns, "remotePort", "远端端口", "num"));
-        header.Children.Add(ManagementUi.ResizableHeaderCell(columns, "state", "状态", ""));
+        bool desc = ui.ConnectionSortDescending;
+        header.Children.Add(ManagementUi.ResizableHeaderCell(columns, "process", Loc.T("进程", "col"), "name", () => model.SetConnectionSort(ConnectionSortKey.Process), ui.ConnectionSortKey == ConnectionSortKey.Process, desc));
+        header.Children.Add(ManagementUi.ResizableHeaderCell(columns, "pid", "PID", "num", () => model.SetConnectionSort(ConnectionSortKey.Pid), ui.ConnectionSortKey == ConnectionSortKey.Pid, desc));
+        header.Children.Add(ManagementUi.ResizableHeaderCell(columns, "protocol", "协议", "", () => model.SetConnectionSort(ConnectionSortKey.Protocol), ui.ConnectionSortKey == ConnectionSortKey.Protocol, desc));
+        header.Children.Add(ManagementUi.ResizableHeaderCell(columns, "local", "本地地址", "", () => model.SetConnectionSort(ConnectionSortKey.LocalAddress), ui.ConnectionSortKey == ConnectionSortKey.LocalAddress, desc));
+        header.Children.Add(ManagementUi.ResizableHeaderCell(columns, "localPort", "本地端口", "num", () => model.SetConnectionSort(ConnectionSortKey.LocalPort), ui.ConnectionSortKey == ConnectionSortKey.LocalPort, desc));
+        header.Children.Add(ManagementUi.ResizableHeaderCell(columns, "remote", "远端地址", "", () => model.SetConnectionSort(ConnectionSortKey.RemoteAddress), ui.ConnectionSortKey == ConnectionSortKey.RemoteAddress, desc));
+        header.Children.Add(ManagementUi.ResizableHeaderCell(columns, "remotePort", "远端端口", "num", () => model.SetConnectionSort(ConnectionSortKey.RemotePort), ui.ConnectionSortKey == ConnectionSortKey.RemotePort, desc));
+        header.Children.Add(ManagementUi.ResizableHeaderCell(columns, "state", "状态", "", () => model.SetConnectionSort(ConnectionSortKey.State), ui.ConnectionSortKey == ConnectionSortKey.State, desc));
         table.Children.Add(header);
 
         var scroll = new Div { Class = "wt-mt-scroll", ScrollController = _scrollController };
@@ -366,7 +370,7 @@ public sealed class ConnectionsPage : Component
             var displayRows = new List<ConnectionDisplayRow>(rows.Count + 16);
             if (ui.ConnectionGrouped)
             {
-                List<ConnectionGroup> groups = ConnectionViewLogic.GroupByApp(rows);
+                List<ConnectionGroup> groups = ConnectionViewLogic.GroupByApp(rows, preserveOrder: true);
                 for (int g = 0; g < groups.Count; g++)
                 {
                     ConnectionGroup group = groups[g];

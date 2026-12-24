@@ -12,6 +12,7 @@ using AwAUI.Platform;
 using AwAUI.Render;
 using AwAUI.Text.Testing;
 using AwAUI.UI;
+using TUnit.Assertions.Enums;
 using WinTask.Domain;
 using WinTask.Engine;
 
@@ -564,11 +565,15 @@ public sealed class ProcessTableHeadlessTests
         model.OpenSettings("appearance");
         host.RunFrames();
         string settingsText = host.Root.RootElement.TextContent;
-        await Assert.That(settingsText).Contains("外观").WithComparison(StringComparison.Ordinal);
-        await Assert.That(settingsText).Contains("启动与后台").WithComparison(StringComparison.Ordinal);
-        await Assert.That(settingsText).Contains("组件").WithComparison(StringComparison.Ordinal);
-        await Assert.That(settingsText).Contains("权限").WithComparison(StringComparison.Ordinal);
+        await Assert.That(settingsText).Contains("外观与主题").WithComparison(StringComparison.Ordinal);
+        await Assert.That(settingsText).Contains("启动与窗口").WithComparison(StringComparison.Ordinal);
+        await Assert.That(settingsText).Contains("托盘与监控").WithComparison(StringComparison.Ordinal);
+        await Assert.That(settingsText).Contains("权限与系统").WithComparison(StringComparison.Ordinal);
         await Assert.That(settingsText).Contains("关于").WithComparison(StringComparison.Ordinal);
+        await Assert.That(settingsText).Contains("更新与版本").WithComparison(StringComparison.Ordinal);
+        List<Element> navActive = host.FindAll(e => HasClassToken(e, "wt-settings-nav-item") && e.GetStyleOverride("background") is not null);
+        await Assert.That(navActive.Count).IsEqualTo(1).Because("the scroll-spy navigation highlights the active section");
+        await Assert.That(navActive[0].GetAttribute("aria-label")).IsEqualTo("外观与主题");
 
         model.SetSettingsCategory("about");
         host.RunFrames();
@@ -629,15 +634,13 @@ public sealed class ProcessTableHeadlessTests
         host.RunFrames();
         Element settingsDialog = await Assert.That(host.FindAll(e => e.GetAttribute("class") == "wt-settings")).HasSingleItem();
         await Assert.That(settingsDialog.GetAttribute("class")).IsEqualTo("wt-settings");
-        await Assert.That(host.FindAll(e => e.GetAttribute("class") == "wt-about-scroll").Count).IsEqualTo(1);
-        Element aboutScrollbar = await Assert.That(host.FindAll(e => e.GetAttribute("class") == "wt-about-scrollbar")).HasSingleItem();
-        Element aboutThumb = await Assert.That(host.FindAll(e => e.GetAttribute("class") == "wt-about-thumb")).HasSingleItem();
-        await Assert.That(aboutScrollbar.GetBoundingClientRect().Height).IsGreaterThan(0f);
-        await Assert.That(aboutThumb.GetBoundingClientRect().Height).IsGreaterThan(0f);
+        await Assert.That(host.FindAll(e => e.GetAttribute("class") == "wt-settings-scroll").Count).IsEqualTo(1);
+        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-settings-section")).Count).IsEqualTo(13).Because("all settings sections render inside one continuous scroll page");
+        await Assert.That(host.FindAll(e => e.GetAttribute("class") == "wt-about-scroll").Count).IsEqualTo(0).Because("the unified settings page replaces the separate About scroll pane");
         string about = host.Root.RootElement.TextContent;
         foreach (string expected in new[]
         {
-            "WinTask", "0.3.0", "正式版", "版本与更新", "未检查", "检查更新", "查看发行版",
+            "WinTask", "0.3.0", "正式版", "未检查", "检查更新", "查看发行版",
             "复制脱敏诊断信息", "退出 WinTask",
             "GitHub 仓库", "github.com/yuebo119/WinTask", "QQ 交流群", "861701503",
             "许可证与版权声明", "版权", "查看许可证", "第三方组件与许可", "查看许可声明",
@@ -695,7 +698,7 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(englishAbout).Contains("0.3.0Release").WithComparison(StringComparison.Ordinal);
         await Assert.That(englishAbout).Contains("View license").WithComparison(StringComparison.Ordinal);
         await Assert.That(englishAbout).Contains("View third-party notices").WithComparison(StringComparison.Ordinal);
-        await Assert.That(englishAbout).Contains("Version & updates").WithComparison(StringComparison.Ordinal);
+        await Assert.That(englishAbout).Contains("Updates & version").WithComparison(StringComparison.Ordinal);
         await Assert.That(englishAbout).Contains("License and copyright").WithComparison(StringComparison.Ordinal);
     }
 
@@ -3595,7 +3598,26 @@ public sealed class ProcessTableHeadlessTests
 
         model.OpenColumnDialog();
         host.RunFrames();
-        await Assert.That(host.Root.RootElement.TextContent).Contains("选择列").WithComparison(StringComparison.Ordinal);
+        Element columnDialog = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-columns-dialog"))).HasSingleItem();
+        string columnText = columnDialog.TextContent;
+        await Assert.That(columnText).Contains("选择列").WithComparison(StringComparison.Ordinal);
+        await Assert.That(columnText).Contains("已显示").WithComparison(StringComparison.Ordinal);
+        await Assert.That(columnText).Contains("仅保留名称").WithComparison(StringComparison.Ordinal);
+        await Assert.That(columnText).Contains("自动宽度").WithComparison(StringComparison.Ordinal);
+        await Assert.That(columnText).Contains("恢复默认").WithComparison(StringComparison.Ordinal);
+        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-col-category")).Count).IsEqualTo(7);
+        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-dialog-header")).Count).IsGreaterThan(0);
+        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-dialog-footer")).Count).IsEqualTo(1);
+        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-dialog-footer-left")).Count).IsEqualTo(1);
+        model.SetColumnDialogSearch("基本信息");
+        host.RunFrames(6);
+        List<Element> basicRows = host.FindAll(e => HasClassToken(e, "wt-col-row"));
+        await Assert.That(basicRows.Count).IsGreaterThan(0);
+        await Assert.That(basicRows.Any(r => r.TextContent.Contains("PID", StringComparison.Ordinal))).IsTrue();
+        await Assert.That(basicRows.Any(r => r.TextContent.Contains("GPU", StringComparison.Ordinal))).IsFalse();
+        model.SetColumnDialogSearch(string.Empty);
+        model.SetColumnDialogCategory("all");
+        host.RunFrames(6);
         model.ToggleColumn(ProcessColumnKey.Pid);
         await Assert.That(model.VisibleColumns()).Contains(ProcessColumnKey.Pid);
         model.ClearOptionalColumns();
@@ -3992,7 +4014,7 @@ public sealed class ProcessTableHeadlessTests
                     new DiagnosisEvidence("增长 / 阈值", "2721.6 / 500", DiagnosisEvidenceKind.Metric),
                 ],
                 [new SuggestedAction("查看 demo.exe", DiagnosisActionKind.OpenProcess, RequiresConfirmation: false)],
-                "泄漏提示基于有界样本窗口的相对增长，不是结论；可在历史设置中关闭。");
+                "泄漏提示基于有界样本窗口的相对增长，不是结论；可在提醒设置中关闭。");
             var diagnosis = new Diagnosis(
                 "cpu.saturation",
                 "1.0",
@@ -4436,6 +4458,165 @@ public sealed class ProcessTableHeadlessTests
     }
 
     [Test]
+    public async Task Management_pages_share_clickable_column_sorting_with_aria_state()
+    {
+        var services = new FakeServiceStore();
+        services.Items.Add(new ServiceInfo("GammaSvc", "Gamma Service", "Gamma", ServiceState.Stopped, ServiceStartType.Disabled, false, null, "LocalSystem", @"C:\gamma.exe", "Zeta", [], [], true, false));
+        services.Items.Add(new ServiceInfo("AlphaSvc", "Alpha Service", "Alpha", ServiceState.Running, ServiceStartType.Manual, false, 10, "LocalSystem", @"C:\alpha.exe", "Alpha", [], [], true, false));
+        services.Items.Add(new ServiceInfo("BetaSvc", "Beta Service", "Beta", ServiceState.Paused, ServiceStartType.Automatic, false, 30, "LocalSystem", @"C:\beta.exe", "Beta", [], [], true, true));
+        var startup = new FakeStartupStore();
+        startup.Items.Add(new StartupItem("alpha", "Alpha Startup", "Zeta", "有效", true, StartupLocationKind.RegistryCurrentUser, "\"C:\\alpha.exe\"", @"C:\alpha.exe", false, false, "HKCU\\Run"));
+        startup.Items.Add(new StartupItem("beta", "Beta Startup", null, null, true, StartupLocationKind.AppPackage, "pkg!task", null, false, false, "PFN"));
+        startup.Items.Add(new StartupItem("gamma", "Gamma Startup", "Alpha Publisher", "有效", true, StartupLocationKind.StartupFolderUser, "\"C:\\gamma.exe\"", @"C:\gamma.exe", false, false, "Startup"));
+        var connections = new FakeConnectionStore();
+        connections.Items.Add(new ConnectionInfo("c1", ConnectionProtocol.Tcp, ConnectionAddressFamily.IPv4, "127.0.0.1", 5000, "9.9.9.9", 443, ConnectionState.Established, 100, "alpha.exe", @"C:\alpha.exe", new ProcessKey(100, 1000)));
+        connections.Items.Add(new ConnectionInfo("c2", ConnectionProtocol.Udp, ConnectionAddressFamily.IPv6, "::1", 5353, "*", 0, ConnectionState.Unknown, 0, "未知"));
+        connections.Items.Add(new ConnectionInfo("c3", ConnectionProtocol.Tcp, ConnectionAddressFamily.IPv4, "0.0.0.0", 8080, "*", 0, ConnectionState.Listen, 200, "beta.exe", @"C:\beta.exe", new ProcessKey(200, 1000)));
+
+        AppRuntime runtime = CreateRuntime(services: services, startup: startup, connections: connections);
+        await runtime.Sampler.SampleOnceAsync();
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        AppModel model = page.Model!;
+
+        Element FindHeader(string label) => host.FindAll(e =>
+            HasClassToken(e, "wt-mt-hcell")
+            && (e.GetAttribute("class") ?? string.Empty).Contains("sortable", StringComparison.Ordinal)
+            && e.TextContent.StartsWith(label, StringComparison.Ordinal)).First();
+
+        void ClickHeader(string label)
+        {
+            Element header = FindHeader(label);
+            Rect rect = header.GetBoundingClientRect();
+            double x = rect.Left + (rect.Width * 0.35);
+            double y = rect.Top + (rect.Height / 2);
+            SendPointer(host, RawPointerEventType.Down, x, y, PointerButtons.Left, PointerButtons.Left);
+            host.RunFrames(2);
+            SendPointer(host, RawPointerEventType.Up, x, y, PointerButtons.Left, PointerButtons.None);
+            host.RunFrames(12);
+        }
+
+        string[] RowTitles() => host.FindAll(e => HasClassToken(e, "wt-mt-row") && e.GetAttribute("aria-label") is not null)
+            .Select(e => e.GetAttribute("aria-label")!.Split(',', '，')[0])
+            .ToArray();
+
+        model.SetPage(AppPage.Services);
+        await model.LoadServicesAsync();
+        host.RunFrames(20);
+        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-mt-hcell") && HasClassToken(e, "sortable")).Count).IsEqualTo(7);
+        ClickHeader("PID");
+        await Assert.That(model.Ui.Peek().ServiceSortKey).IsEqualTo(ServiceSortKey.Pid);
+        await Assert.That(model.Ui.Peek().ServiceSortDescending).IsFalse();
+        Element pidHeader = FindHeader("PID");
+        await Assert.That(pidHeader.GetAttribute("aria-sort")).IsEqualTo("ascending");
+        await Assert.That(pidHeader.Children.Any(c => HasClassToken(c, "wt-sort-arrow") && !HasClassToken(c, "wt-sort-idle"))).IsTrue();
+        await Assert.That(RowTitles()).IsEquivalentTo(["Alpha Service", "Beta Service", "Gamma Service"], CollectionOrdering.Matching);
+        ClickHeader("PID");
+        await Assert.That(model.Ui.Peek().ServiceSortDescending).IsTrue();
+        await Assert.That(FindHeader("PID").GetAttribute("aria-sort")).IsEqualTo("descending");
+        await Assert.That(RowTitles()).IsEquivalentTo(["Beta Service", "Alpha Service", "Gamma Service"], CollectionOrdering.Matching);
+        ClickHeader("状态");
+        await Assert.That(model.Ui.Peek().ServiceSortKey).IsEqualTo(ServiceSortKey.Status);
+        await Assert.That(model.Ui.Peek().ServiceSortDescending).IsFalse();
+        await Assert.That(RowTitles()[0]).IsEqualTo("Gamma Service");
+
+        model.SetPage(AppPage.Startup);
+        await model.LoadStartupAsync();
+        host.RunFrames(20);
+        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-mt-hcell") && HasClassToken(e, "sortable")).Count).IsEqualTo(6);
+        ClickHeader("发布者");
+        await Assert.That(model.Ui.Peek().StartupSortKey).IsEqualTo(StartupSortKey.Publisher);
+        await Assert.That(FindHeader("发布者").GetAttribute("aria-sort")).IsEqualTo("ascending");
+        await Assert.That(RowTitles()).IsEquivalentTo(["Gamma Startup", "Alpha Startup", "Beta Startup"], CollectionOrdering.Matching);
+        ClickHeader("发布者");
+        await Assert.That(model.Ui.Peek().StartupSortDescending).IsTrue();
+        await Assert.That(FindHeader("发布者").GetAttribute("aria-sort")).IsEqualTo("descending");
+        await Assert.That(RowTitles()).IsEquivalentTo(["Alpha Startup", "Gamma Startup", "Beta Startup"], CollectionOrdering.Matching);
+        ClickHeader("启动影响");
+        await Assert.That(model.Ui.Peek().StartupSortKey).IsEqualTo(StartupSortKey.Impact);
+        await Assert.That(FindHeader("启动影响").GetAttribute("aria-sort")).IsEqualTo("ascending");
+
+        model.SetPage(AppPage.Connections);
+        model.SetConnectionGrouped(false);
+        model.SetConnectionHideSystem(false);
+        await model.LoadConnectionsAsync();
+        host.RunFrames(20);
+        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-mt-hcell") && HasClassToken(e, "sortable")).Count).IsEqualTo(8);
+        ClickHeader("协议");
+        await Assert.That(model.Ui.Peek().ConnectionSortKey).IsEqualTo(ConnectionSortKey.Protocol);
+        await Assert.That(FindHeader("协议").GetAttribute("aria-sort")).IsEqualTo("ascending");
+        string connectedLabels = string.Join('\n', host.FindAll(e => HasClassToken(e, "wt-mt-row") && e.GetAttribute("aria-label") is not null).Select(e => e.GetAttribute("aria-label")!));
+        await Assert.That(connectedLabels.IndexOf("PID 100", StringComparison.Ordinal)).IsLessThan(connectedLabels.IndexOf("PID 200", StringComparison.Ordinal));
+        await Assert.That(connectedLabels.IndexOf("PID 200", StringComparison.Ordinal)).IsLessThan(connectedLabels.IndexOf("PID 0", StringComparison.Ordinal));
+        ClickHeader("协议");
+        await Assert.That(model.Ui.Peek().ConnectionSortDescending).IsTrue();
+        await Assert.That(FindHeader("协议").GetAttribute("aria-sort")).IsEqualTo("descending");
+        connectedLabels = string.Join('\n', host.FindAll(e => HasClassToken(e, "wt-mt-row") && e.GetAttribute("aria-label") is not null).Select(e => e.GetAttribute("aria-label")!));
+        await Assert.That(connectedLabels.IndexOf("PID 0", StringComparison.Ordinal)).IsLessThan(connectedLabels.IndexOf("PID 100", StringComparison.Ordinal));
+    }
+
+    [Test]
+    public async Task Settings_page_scroll_spy_and_nav_clicks_track_continuous_sections()
+    {
+        AppRuntime runtime = CreateRuntime();
+        await runtime.Sampler.SampleOnceAsync();
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames(20);
+        AppModel model = page.Model!;
+
+        model.OpenSettings("appearance");
+        host.RunFrames(20);
+        Element scroll = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-settings-scroll"))).HasSingleItem();
+        await Assert.That(scroll.ScrollController.MaxOffset.Y).IsGreaterThan(400);
+        ScrollController controller = scroll.ScrollController;
+
+        string[] Active()
+        {
+            return host.FindAll(e => HasClassToken(e, "wt-settings-nav-item") && e.GetStyleOverride("background") is not null)
+                .Select(e => e.GetAttribute("aria-label") ?? string.Empty)
+                .ToArray();
+        }
+
+        await Assert.That(Active()).IsEquivalentTo(["外观与主题"], CollectionOrdering.Matching);
+
+        controller.JumpTo(0, controller.MaxOffset.Y);
+        host.RunFrames(12);
+        await Assert.That(Active()).IsEquivalentTo(["关于"], CollectionOrdering.Matching);
+
+        Element rulesNav = host.FindAll(e => HasClassToken(e, "wt-settings-nav-item") && e.GetAttribute("aria-label") == "规则与自动化").First();
+        Rect navRect = rulesNav.GetBoundingClientRect();
+        double navX = navRect.Left + (navRect.Width / 2);
+        double navY = navRect.Top + (navRect.Height / 2);
+        SendPointer(host, RawPointerEventType.Down, navX, navY, PointerButtons.Left, PointerButtons.Left);
+        host.RunFrames(2);
+        SendPointer(host, RawPointerEventType.Up, navX, navY, PointerButtons.Left, PointerButtons.None);
+        host.RunFrames(20);
+        await Assert.That(model.Ui.Peek().SettingsCategory).IsEqualTo("rules");
+        Element rulesSection = host.FindAll(e => HasClassToken(e, "wt-settings-section") && e.TextContent.StartsWith("规则与自动化", StringComparison.Ordinal)).First();
+        Rect scrollRect = host.FindAll(e => HasClassToken(e, "wt-settings-scroll")).First().GetBoundingClientRect();
+        Rect rulesRect = rulesSection.GetBoundingClientRect();
+        await Assert.That((double)(rulesRect.Top - scrollRect.Top)).IsBetween(-40f, 40f);
+        await Assert.That(Active()).IsEquivalentTo(["规则与自动化"], CollectionOrdering.Matching);
+
+        controller.JumpTo(0, controller.MaxOffset.Y);
+        host.RunFrames(12);
+        await Assert.That(Active()).IsEquivalentTo(["关于"], CollectionOrdering.Matching);
+        rulesNav = host.FindAll(e => HasClassToken(e, "wt-settings-nav-item") && e.GetAttribute("aria-label") == "规则与自动化").First();
+        navRect = rulesNav.GetBoundingClientRect();
+        navX = navRect.Left + (navRect.Width / 2);
+        navY = navRect.Top + (navRect.Height / 2);
+        SendPointer(host, RawPointerEventType.Down, navX, navY, PointerButtons.Left, PointerButtons.Left);
+        host.RunFrames(2);
+        SendPointer(host, RawPointerEventType.Up, navX, navY, PointerButtons.Left, PointerButtons.None);
+        host.RunFrames(20);
+        await Assert.That(Active()).IsEquivalentTo(["规则与自动化"], CollectionOrdering.Matching);
+        await Assert.That(controller.OffsetY).IsLessThan(controller.MaxOffset.Y - 100);
+    }
+
+    [Test]
     public async Task Settings_history_and_rules_categories_render_controls()
     {
         var rules = new FakeRuleService();
@@ -4628,7 +4809,8 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(app.GetAttribute("data-wt-reduce-motion")).IsNull();
         await Assert.That(ShellStyles.Css).Contains("data-wt-reduce-motion=\"true\"").WithComparison(StringComparison.Ordinal);
         await Assert.That(ShellStyles.Css).Contains(".wt-classic-menu { position: absolute; top: 30px; left: 8px; width: 240px; max-height: calc(100vh - 48px); }").WithComparison(StringComparison.Ordinal);
-        await Assert.That(ShellStyles.Css).Contains(".wt-settings-nav { width: 194px; flex: none; padding: 10px 8px; display: flex; flex-direction: column; gap: 2px; border-right: 1px solid var(--wt-line); background: var(--wt-card); overflow: auto; }").WithComparison(StringComparison.Ordinal);
+        await Assert.That(ShellStyles.Css).Contains(".wt-settings-nav { width: 224px; flex: none; padding: 14px 10px; display: flex; flex-direction: column; gap: 2px; border-right: 1px solid var(--wt-line); background: var(--wt-card); overflow-y: auto; overflow-x: hidden; }").WithComparison(StringComparison.Ordinal);
+        await Assert.That(ShellStyles.Css).Contains(".wt-settings-scroll { flex: 1; min-width: 0; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 26px 28px 44px; scroll-behavior: smooth; }").WithComparison(StringComparison.Ordinal);
         await Assert.That(ShellStyles.Css).Contains(".wt-pt-head-clip { position: relative; z-index: 5; flex: none; height: 55px; overflow: visible; display: flex; background: var(--wt-table-head); border-bottom: 1px solid var(--wt-border-subtle); }").WithComparison(StringComparison.Ordinal);
         await Assert.That(ShellStyles.Css).Contains(".wt-app[data-wt-reduce-motion=\"true\"] {").WithComparison(StringComparison.Ordinal);
         await Assert.That(ShellStyles.Css).Contains("--wt-motion-layout: 0ms;").WithComparison(StringComparison.Ordinal);

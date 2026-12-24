@@ -490,6 +490,13 @@ public sealed partial class AppModel
 
     public void SetStartupLocationFilter(StartupLocationFilter filter) => UpdateUi(s => s with { StartupLocationFilter = filter, ContextMenu = null });
 
+    public void SetStartupSort(StartupSortKey key)
+    {
+        UiState ui = Ui.Peek();
+        bool descending = ui.StartupSortKey == key && !ui.StartupSortDescending;
+        UpdateUi(s => s with { StartupSortKey = key, StartupSortDescending = descending });
+    }
+
     public void ToggleStartupSelection(string id, bool additive)
     {
         UiState ui = Ui.Peek();
@@ -828,6 +835,13 @@ public sealed partial class AppModel
     public void SetConnectionSearch(string search) => UpdateUi(s => s with { ConnectionSearch = search ?? string.Empty });
 
     public void SetConnectionFilter(ConnectionFilter filter) => UpdateUi(s => s with { ConnectionFilter = filter, ContextMenu = null });
+
+    public void SetConnectionSort(ConnectionSortKey key)
+    {
+        UiState ui = Ui.Peek();
+        bool descending = ui.ConnectionSortKey == key && !ui.ConnectionSortDescending;
+        UpdateUi(s => s with { ConnectionSortKey = key, ConnectionSortDescending = descending });
+    }
 
     public void SetConnectionGrouped(bool grouped)
     {

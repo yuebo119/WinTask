@@ -230,6 +230,10 @@ public sealed record UiState
 
     public StartupLocationFilter StartupLocationFilter { get; init; } = StartupLocationFilter.All;
 
+    public StartupSortKey StartupSortKey { get; init; } = StartupSortKey.Name;
+
+    public bool StartupSortDescending { get; init; }
+
     public HashSet<string> SelectedStartup { get; init; } = new(StringComparer.Ordinal);
 
     public string? StartupDetailId { get; init; }
@@ -237,6 +241,10 @@ public sealed record UiState
     public string ConnectionSearch { get; init; } = string.Empty;
 
     public ConnectionFilter ConnectionFilter { get; init; } = ConnectionFilter.All;
+
+    public ConnectionSortKey ConnectionSortKey { get; init; } = ConnectionSortKey.Process;
+
+    public bool ConnectionSortDescending { get; init; }
 
     public bool ConnectionGrouped { get; init; }
 

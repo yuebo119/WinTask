@@ -573,7 +573,7 @@ internal sealed class LeakDiagnosisRule : IDiagnosisRule
         {
             new SuggestedAction("查看 " + top.Name, DiagnosisActionKind.OpenProcess, top.Key, RequiresConfirmation: false),
         };
-        return new Diagnosis(Id, Version, "疑似资源泄漏：" + kindLabel, top.Name + " 在样本窗口内持续增长，超过阈值；正常高峰也可能触发提示，可忽略或恢复。", top.Severity, 0.65, DiagnosisStatus.Available, evidence, actions, "泄漏提示基于有界样本窗口的相对增长，不是结论；可在历史设置中关闭。");
+        return new Diagnosis(Id, Version, "疑似资源泄漏：" + kindLabel, top.Name + " 在样本窗口内持续增长，超过阈值；正常高峰也可能触发提示，可忽略或恢复。", top.Severity, 0.65, DiagnosisStatus.Available, evidence, actions, "泄漏提示基于有界样本窗口的相对增长，不是结论；可在提醒设置中关闭。");
     }
 }
 

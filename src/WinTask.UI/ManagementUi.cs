@@ -75,27 +75,26 @@ internal static class ManagementUi
         return cell;
     }
 
-    public static Div HeaderCell(string text, string extraClass = "", Action? onClick = null)
+    public static Div HeaderCell(string text, string extraClass = "", Action? onClick = null, bool sorted = false, bool descending = false)
     {
         var cell = new Div
         {
             Class = "wt-mt-cell wt-mt-hcell" + (string.IsNullOrEmpty(extraClass) ? string.Empty : " " + extraClass),
-            Children = [new Span(text) { Class = "wt-mt-cell-text" }],
+            Children = HeaderChildren(text, onClick is not null, sorted, descending),
         };
         cell.Attributes["role"] = "columnheader";
-        if (onClick is not null)
-        {
-            cell.OnClick = e =>
-            {
-                e.StopPropagation();
-                onClick();
-            };
-        }
-
+        WireSortableHeader(cell, text, onClick, sorted, descending);
         return cell;
     }
 
-    public static Div ResizableHeaderCell(ManagementColumnResize resize, string key, string text, string extraClass = "", Action? onClick = null)
+    public static Div ResizableHeaderCell(
+        ManagementColumnResize resize,
+        string key,
+        string text,
+        string extraClass = "",
+        Action? onClick = null,
+        bool sorted = false,
+        bool descending = false)
     {
         var resizer = new Div
         {
@@ -115,22 +114,63 @@ internal static class ManagementUi
             resize.Reset(key);
         };
         resizer.OnClick = e => e.StopPropagation();
+        NodeList children = HeaderChildren(text, onClick is not null, sorted, descending);
+        children.Add(resizer);
         var cell = new Div
         {
             Class = "wt-mt-cell wt-mt-hcell" + (string.IsNullOrEmpty(extraClass) ? string.Empty : " " + extraClass),
-            Children = [new Span(text) { Class = "wt-mt-cell-text" }, resizer],
+            Children = children,
         };
         cell.Attributes["role"] = "columnheader";
-        if (onClick is not null)
+        WireSortableHeader(cell, text, onClick, sorted, descending);
+        return cell;
+    }
+
+    private static NodeList HeaderChildren(string text, bool sortable, bool sorted, bool descending)
+    {
+        var children = new NodeList
         {
-            cell.OnClick = e =>
-            {
-                e.StopPropagation();
-                onClick();
-            };
+            new Span(text) { Class = "wt-mt-cell-text" },
+        };
+        if (sortable)
+        {
+            AwAUI.Svg.SvgDocument icon = sorted && descending ? WtIcons.ArrowDown : WtIcons.ArrowUp;
+            string iconClass = sorted ? "wt-sort-arrow" : "wt-sort-arrow wt-sort-idle";
+            children.Add(UiKit.Icon(icon, 12, iconClass));
         }
 
-        return cell;
+        return children;
+    }
+
+    private static void WireSortableHeader(Div cell, string text, Action? onClick, bool sorted, bool descending)
+    {
+        if (onClick is null)
+        {
+            return;
+        }
+
+        cell.Class += " sortable" + (sorted ? " sorted" : string.Empty);
+        cell.TabIndex = 0;
+        cell.OnClick = e =>
+        {
+            e.StopPropagation();
+            onClick();
+        };
+        cell.OnKeyDown = e =>
+        {
+            if (e.Key is "Enter" or " ")
+            {
+                e.PreventDefault();
+                e.StopPropagation();
+                onClick();
+            }
+        };
+        if (sorted)
+        {
+            cell.Attributes["aria-sort"] = descending ? "descending" : "ascending";
+        }
+
+        cell.Attributes["title"] = "点击按" + text + "排序";
     }
 
     public static Div Row(

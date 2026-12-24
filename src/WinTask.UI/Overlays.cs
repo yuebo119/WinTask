@@ -421,8 +421,8 @@ public static partial class Overlays
             items.Add(new PaletteItem("操作", "打开硬件详情", "操作", () => _ = model.OpenHardwareSheetAsync()));
         }
 
-        string[] categories = ["外观", "进程", "启动与后台", "组件", "刷新", "权限", "语言", "关于"];
-        string[] categoryKeys = ["appearance", "process", "startup", "components", "refresh", "permission", "language", "about"];
+        string[] categories = ["外观与主题", "进程与视图", "启动与窗口", "采样与刷新", "托盘与监控", "历史与接口", "提醒与诊断", "规则与自动化", "权限与系统", "存储与清理", "语言与区域", "更新与版本", "关于"];
+        string[] categoryKeys = ["appearance", "process", "startup", "refresh", "components", "history", "alerts", "rules", "permission", "cleanup", "language", "update", "about"];
         for (int i = 0; i < categories.Length; i++)
         {
             string key = categoryKeys[i];
@@ -482,6 +482,74 @@ public static partial class Overlays
             AppPage captured = page;
             items.Add(new PaletteItem("页面", "切换到" + title, "页面", () => model.SetPage(captured)));
         }
+    }
+
+    internal static Div ModalOverlay(bool animateIn, Action onBackdrop, Div dialog)
+    {
+        dialog.OnPointerDown = e => e.StopPropagation();
+        return new Div
+        {
+            Class = "wt-overlay" + (animateIn ? " wt-motion-in" : string.Empty),
+            OnPointerDown = e =>
+            {
+                e.StopPropagation();
+                onBackdrop();
+            },
+            Children = [dialog],
+        };
+    }
+
+    internal static Div DialogHeader(SvgDocument? icon, string title, string? description, Action? onClose, bool danger = false)
+    {
+        var heading = new Div { Class = "wt-dialog-heading" };
+        heading.Children.Add(new Text(title) { Class = "wt-dialog-title" });
+        if (!string.IsNullOrWhiteSpace(description))
+        {
+            heading.Children.Add(new Text(description!) { Class = "wt-dialog-desc" });
+        }
+
+        var main = new Div { Class = "wt-dialog-head-main" };
+        if (icon is not null)
+        {
+            main.Children.Add(new Div
+            {
+                Class = "wt-dialog-icon" + (danger ? " danger" : string.Empty),
+                Children = [UiKit.Icon(icon, 18)],
+            });
+        }
+
+        main.Children.Add(heading);
+        var children = new NodeList { main };
+        if (onClose is not null)
+        {
+            children.Add(UiKit.IconButton(WtIcons.X, onClose, "关闭对话框", size: 16));
+        }
+
+        return new Div { Class = "wt-dialog-header", Children = children };
+    }
+
+    internal static Div DialogFooter(Node[]? left, params Node[] right)
+    {
+        var children = new NodeList();
+        if (left is { Length: > 0 })
+        {
+            var leftGroup = new Div { Class = "wt-dialog-footer-left" };
+            for (int i = 0; i < left.Length; i++)
+            {
+                leftGroup.Children.Add(left[i]);
+            }
+
+            children.Add(leftGroup);
+        }
+
+        var rightGroup = new Div { Class = "wt-dialog-footer-right" };
+        for (int i = 0; i < right.Length; i++)
+        {
+            rightGroup.Children.Add(right[i]);
+        }
+
+        children.Add(rightGroup);
+        return new Div { Class = "wt-dialog-footer", Children = children };
     }
 
     public static Node BuildPalette(AppModel model, UiState ui, SnapshotView snapshot, Ref<Element>? inputRef, bool animateIn = false)
@@ -629,167 +697,70 @@ public static partial class Overlays
 
     // ---- settings ----
 
-    public static Node BuildSettings(AppModel model, UiState ui, AboutPane? aboutPane = null, bool animateIn = false)
-    {
-        var nav = new Div { Class = "wt-settings-nav", AriaLabel = "设置分类" };
-        (string Key, string Label, AwAUI.Svg.SvgDocument Icon)[] categories =
-        [
-            ("appearance", "外观", WtIcons.Sun),
-            ("process", "进程", WtIcons.Apps),
-            ("startup", "启动与后台", WtIcons.Rocket),
-            ("components", "组件", WtIcons.Cpu),
-            ("refresh", "刷新", WtIcons.Refresh),
-            ("permission", "权限", WtIcons.Shield),
-            ("history", "历史", WtIcons.History),
-            ("cleanup", "清理", WtIcons.Folder),
-            ("alerts", "提醒", WtIcons.Alert),
-            ("rules", "规则", WtIcons.Sliders),
-            ("language", "语言", WtIcons.Info),
-            ("update", "更新", WtIcons.ArrowDown),
-            ("about", "关于", WtIcons.Info),
-        ];
-        foreach ((string key, string label, AwAUI.Svg.SvgDocument icon) in categories)
-        {
-            string captured = key;
-            var navItem = new Div
-            {
-                Class = "wt-settings-nav-item" + (ui.SettingsCategory == key ? " active" : string.Empty),
-                Role = Role.Tab,
-                TabIndex = 0,
-                AriaLabel = label,
-                Children = [UiKit.Icon(icon, 16), new Text(label)],
-            };
-            navItem.OnClick = e =>
-            {
-                e.StopPropagation();
-                model.SetSettingsCategory(captured);
-            };
-            nav.Children.Add(navItem);
-        }
-
-        Node content = ui.SettingsCategory == "about"
-            ? CreateAboutPane(model, aboutPane)
-            : new Div { Class = "wt-settings-content", Children = BuildSettingsContent(model, ui, ui.SettingsCategory) };
-        return new Div
-        {
-            Class = "wt-overlay" + (animateIn ? " wt-motion-in" : string.Empty),
-            OnPointerDown = e =>
-            {
-                e.StopPropagation();
-                model.CloseSettings();
-            },
-            Children =
-            [
-                new Div
-                {
-                    Class = "wt-settings",
-                    OnPointerDown = e => e.StopPropagation(),
-                    Children =
-                    [
-                        new Div
-                        {
-                            Class = "wt-settings-header",
-                            Children =
-                            [
-                                new Text("设置") { Class = "wt-settings-heading" },
-                                UiKit.IconButton(WtIcons.X, model.CloseSettings, "关闭设置", size: 17),
-                            ],
-                        },
-                        new Div
-                        {
-                            Class = "wt-settings-body",
-                            Children = [nav, content],
-                        },
-                        new Div
-                        {
-                            Class = "wt-settings-footer",
-                            Children =
-                            [
-                                new Text("更改即时生效并自动持久化到本地") { Class = "wt-settings-footnote" },
-                                UiKit.Button("完成", model.CloseSettings, "primary small"),
-                            ],
-                        },
-                    ],
-                },
-            ],
-        };
-    }
-
-    private static void AddSettingsTitle(NodeList nodes, string title, string description)
-    {
-        nodes.Add(new Text(title) { Class = "wt-settings-title" });
-        nodes.Add(new Text(description) { Class = "wt-settings-desc" });
-    }
-
-    private static NodeList BuildSettingsContent(AppModel model, UiState ui, string category)
+    internal static NodeList BuildSettingsCategoryBody(AppModel model, UiState ui, string category)
     {
         AppSettings settings = model.Settings;
         var nodes = new NodeList();
         switch (category)
         {
             case "process":
-                AddSettingsTitle(nodes, "进程", "应用视图的分组口径与分区方式；更改即时生效，仅影响应用视图，树/列表视图仍逐进程显示。");
                 nodes.Add(ChoiceRow(
                     "应用分组口径",
-                    "应用身份 + 进程树会沿父进程树汇总同一应用的子进程，并排除系统宿主与拥有独立可见窗口的其他应用；按可执行文件名保留传统逐名归组",
+                    "按应用身份与进程树聚合子进程，排除系统宿主与独立窗口应用；也可改为按可执行文件名传统归组",
                     ["应用身份 + 进程树（推荐）", "按可执行文件名"],
                     settings.ProcessTable.GroupingMode == ProcessGroupingMode.ExecutableName ? 1 : 0,
                     index => model.UpdateSettings(s => s.ProcessTable.GroupingMode = index == 1 ? ProcessGroupingMode.ExecutableName : ProcessGroupingMode.AppIdentityTree)));
                 nodes.Add(ChoiceRow(
                     "进程页分区",
-                    "按应用 / 后台进程 / Windows 进程分区显示，或取消分区在统一列表中按同一口径排序统计",
+                    "按应用、后台进程与 Windows 进程分区展示，或合并为统一列表按同一口径排序",
                     ["应用 / 后台 / Windows 分区", "统一列表（不分区）"],
                     settings.ProcessTable.PartitionMode == ProcessPartitionMode.Unified ? 1 : 0,
                     index => model.UpdateSettings(s => s.ProcessTable.PartitionMode = index == 1 ? ProcessPartitionMode.Unified : ProcessPartitionMode.Sections)));
                 nodes.Add(Notice("归属规则：有可见窗口的进程作为应用入口；同一应用身份且位于其进程树内的进程按“同一可执行文件”或“子进程树”归入，并在展开行的名称后显示归属原因。拥有独立可见窗口的其他应用、系统宿主（如 conhost、RuntimeBroker、svchost）与 Explorer 启动边界不会被合并。"));
-                nodes.Add(Notice("统一列表只去掉“应用 / 后台进程 / Windows 进程”分区标题，不会强行合并不相关进程；系统宿主与独立后台进程仍保留独立行。每个进程在任一模式下只出现一次；组汇总仅累加有效数值，缺失值不按 0 计，电源使用情况取组内最高档。"));
+                nodes.Add(Notice("统一列表只移除分区标题，不会合并无关进程；每个进程在任一模式下只出现一次；组汇总仅累加有效数值，缺失值不按 0 计，电源使用情况取组内最高档。"));
                 break;
 
             case "startup":
-                AddSettingsTitle(nodes, "启动与后台", "登录启动、默认页面、关闭行为与后台采样节拍。");
-                nodes.Add(SwitchRow("登录 Windows 时启动", "仅写入当前用户 HKCU Run 启动项，可随时关闭", settings.Startup.LaunchOnLogin, on => _ = model.SetAutostartAsync(on)));
-                nodes.Add(ChoiceRow("默认页面", "启动时默认显示的页面", ["进程", "性能"], settings.Startup.DefaultPage == AppPage.Performance ? 1 : 0,
+                nodes.Add(SwitchRow("登录 Windows 时启动", "写入当前用户启动项，登录后自动启动 WinTask；可随时关闭", settings.Startup.LaunchOnLogin, on => _ = model.SetAutostartAsync(on)));
+                nodes.Add(ChoiceRow("默认页面", "应用启动后默认打开的页面", ["进程", "性能"], settings.Startup.DefaultPage == AppPage.Performance ? 1 : 0,
                     index => model.UpdateSettings(s => s.Startup.DefaultPage = index == 1 ? AppPage.Performance : AppPage.Processes)));
-                nodes.Add(ChoiceRow("关闭窗口行为", "关闭主窗口时退出或保留在托盘（托盘需启用）", ["退出", "保留在托盘"], settings.Startup.CloseBehavior == CloseBehavior.MinimizeToTray ? 1 : 0,
+                nodes.Add(ChoiceRow("关闭窗口行为", "关闭主窗口时直接退出，或隐藏到系统托盘继续在后台运行", ["退出", "保留在托盘"], settings.Startup.CloseBehavior == CloseBehavior.MinimizeToTray ? 1 : 0,
                     index => model.UpdateSettings(s => s.Startup.CloseBehavior = index == 1 ? CloseBehavior.MinimizeToTray : CloseBehavior.Exit)));
-                nodes.Add(ChoiceRow("后台刷新间隔", "最小化/隐藏到托盘后的采样间隔", ["1 秒", "2 秒", "5 秒", "10 秒"],
-                    settings.Startup.BackgroundIntervalSeconds switch { 1 => 0, 2 => 1, 5 => 2, _ => 3 },
-                    index => model.UpdateSettings(s => s.Startup.BackgroundIntervalSeconds = index switch { 0 => 1, 1 => 2, 2 => 5, _ => 10 })));
-                nodes.Add(SwitchRow("全局热键 Ctrl+Alt+Esc", "显示/隐藏 WinTask 主窗口（可关闭）", settings.Startup.GlobalHotKeyEnabled, on => model.UpdateSettings(s => s.Startup.GlobalHotKeyEnabled = on)));
+                nodes.Add(SwitchRow("全局热键 Ctrl+Alt+Esc", "使用全局快捷键快速显示或隐藏主窗口", settings.Startup.GlobalHotKeyEnabled, on => model.UpdateSettings(s => s.Startup.GlobalHotKeyEnabled = on)));
+                nodes.Add(SwitchRow("窗口始终置顶", "让主窗口保持在其他窗口之上，便于持续监控", settings.Startup.AlwaysOnTop, on => model.UpdateSettings(s => s.Startup.AlwaysOnTop = on)));
                 break;
 
             case "components":
-                AddSettingsTitle(nodes, "组件", "托盘、桌面/任务栏监控与阈值着色；不安装常驻服务或驱动。");
-                nodes.Add(SwitchRow("托盘图标", "在系统托盘显示 WinTask 图标", settings.Components.TrayIconEnabled, on => model.UpdateSettings(s => s.Components.TrayIconEnabled = on)));
-                nodes.Add(SwitchRow("托盘图标显示实时 CPU 状态", "托盘图标保持 W-Pulse 标识，活性点颜色随 CPU 负载变化（每秒刷新）；悬停卡片始终显示 CPU/内存/进程", settings.Components.TrayShowCpu, on => model.UpdateSettings(s => s.Components.TrayShowCpu = on)));
-                nodes.Add(SwitchRow("托盘悬停状态卡片", "悬停托盘图标时只显示一张统一状态卡片（CPU/内存/进程与进度条、实时/暂停状态）；不再叠加系统原生提示", settings.Components.TrayHoverCard, on => model.UpdateSettings(s => s.Components.TrayHoverCard = on)));
-                nodes.Add(SwitchRow("托盘右键菜单", "右键托盘图标显示快捷操作菜单", settings.Components.TrayContextMenu, on => model.UpdateSettings(s => s.Components.TrayContextMenu = on)));
-                nodes.Add(SwitchRow("关闭到托盘", "关闭按钮隐藏到托盘而不是退出（与“启动与后台 → 关闭窗口行为”同步）", settings.Startup.CloseBehavior == CloseBehavior.MinimizeToTray, on => model.UpdateSettings(s => s.Startup.CloseBehavior = on ? CloseBehavior.MinimizeToTray : CloseBehavior.Exit)));
-                nodes.Add(SwitchRow("从托盘打开时切到进程页", "从托盘菜单或点击托盘图标恢复窗口时切回进程页", settings.Components.OpenFromTrayToProcesses, on => model.UpdateSettings(s => s.Components.OpenFromTrayToProcesses = on)));
-                nodes.Add(ChoiceRow("偏高阈值", "用于托盘/监控着色（不影响进程表热图）", ["60%", "70%", "80%"], settings.Components.WarningThresholdPercent switch { 60 => 0, 70 => 1, _ => 2 },
+                nodes.Add(SwitchRow("托盘图标", "在系统托盘显示 WinTask 状态图标", settings.Components.TrayIconEnabled, on => model.UpdateSettings(s => s.Components.TrayIconEnabled = on)));
+                nodes.Add(SwitchRow("托盘图标显示实时 CPU 状态", "通过托盘图标活性点颜色反映 CPU 负载（每秒刷新）；悬停卡片始终显示 CPU、内存与进程摘要", settings.Components.TrayShowCpu, on => model.UpdateSettings(s => s.Components.TrayShowCpu = on)));
+                nodes.Add(SwitchRow("托盘悬停状态卡片", "悬停托盘图标时显示统一状态卡片，包含 CPU、内存、进程数与实时/暂停状态", settings.Components.TrayHoverCard, on => model.UpdateSettings(s => s.Components.TrayHoverCard = on)));
+                nodes.Add(SwitchRow("托盘右键菜单", "右键托盘图标时显示快捷操作菜单", settings.Components.TrayContextMenu, on => model.UpdateSettings(s => s.Components.TrayContextMenu = on)));
+                nodes.Add(SwitchRow("从托盘打开时切到进程页", "从托盘菜单或点击托盘图标恢复窗口时自动切换到进程页", settings.Components.OpenFromTrayToProcesses, on => model.UpdateSettings(s => s.Components.OpenFromTrayToProcesses = on)));
+                nodes.Add(ChoiceRow("偏高阈值", "用于托盘与桌面/任务栏监控着色，不影响进程表热力图", ["60%", "70%", "80%"], settings.Components.WarningThresholdPercent switch { 60 => 0, 70 => 1, _ => 2 },
                     index => model.UpdateSettings(s => s.Components.WarningThresholdPercent = index switch { 0 => 60, 1 => 70, _ => 80 })));
-                nodes.Add(ChoiceRow("严重阈值", "必须高于偏高阈值（80% / 90% / 95%）", ["80%", "90%", "95%"], settings.Components.CriticalThresholdPercent switch { 80 => 0, 90 => 1, _ => 2 },
+                nodes.Add(ChoiceRow("严重阈值", "必须高于偏高阈值；用于监控的高负载提醒着色", ["80%", "90%", "95%"], settings.Components.CriticalThresholdPercent switch { 80 => 0, 90 => 1, _ => 2 },
                     index => model.UpdateSettings(s => s.Components.CriticalThresholdPercent = index switch { 0 => 80, 1 => 90, _ => 95 })));
-                nodes.Add(SwitchRow("桌面监控", "在桌面右上角显示始终置顶的 CPU/内存监控卡片（按偏高/严重阈值着色；不安装服务/驱动，不改变进程表热图）", settings.Components.DesktopMonitorEnabled, on => model.UpdateSettings(s => s.Components.DesktopMonitorEnabled = on)));
-                nodes.Add(SwitchRow("任务栏监控", "在工作区右下角显示紧凑的 CPU/内存监控条（按偏高/严重阈值着色；不安装服务/驱动）", settings.Components.TaskbarMonitorEnabled, on => model.UpdateSettings(s => s.Components.TaskbarMonitorEnabled = on)));
+                nodes.Add(SwitchRow("桌面监控", "在桌面右上角显示置顶的 CPU 与内存监控卡片；不安装服务或驱动，不改变进程表热力图", settings.Components.DesktopMonitorEnabled, on => model.UpdateSettings(s => s.Components.DesktopMonitorEnabled = on)));
+                nodes.Add(SwitchRow("任务栏监控", "在任务栏通知区域显示紧凑的 CPU 与内存监控条；按偏高与严重阈值着色", settings.Components.TaskbarMonitorEnabled, on => model.UpdateSettings(s => s.Components.TaskbarMonitorEnabled = on)));
                 nodes.Add(Notice("WinTask 不安装常驻特权服务或驱动；需要管理员权限的操作按次通过 UAC Helper 执行，执行后立即退出。"));
                 break;
 
             case "refresh":
-                AddSettingsTitle(nodes, "刷新", "前台采样节拍、图表时间窗口与暂停状态。");
-                nodes.Add(ChoiceRow("前台刷新间隔", "进程/性能采样节拍（后台最小化后使用后台间隔）", ["0.5 秒", "1 秒", "2 秒", "5 秒"],
+                nodes.Add(ChoiceRow("前台刷新间隔", "前台运行时进程与性能数据的采样间隔（后台最小化后使用后台间隔）", ["0.5 秒", "1 秒", "2 秒", "5 秒"],
                     settings.Refresh.ForegroundIntervalSeconds switch { 0.5 => 0, 1 => 1, 2 => 2, _ => 3 },
                     index => model.SetInterval(index switch { 0 => 0.5, 1 => 1, 2 => 2, _ => 5 })));
-                nodes.Add(ChoiceRow("图表时间窗口", "性能图表横轴窗口", ["60 秒", "120 秒", "300 秒"],
+                nodes.Add(ChoiceRow("后台刷新间隔", "窗口最小化或隐藏到托盘后的采样间隔，降低空闲资源占用", ["1 秒", "2 秒", "5 秒", "10 秒"],
+                    settings.Startup.BackgroundIntervalSeconds switch { 1 => 0, 2 => 1, 5 => 2, _ => 3 },
+                    index => model.UpdateSettings(s => s.Startup.BackgroundIntervalSeconds = index switch { 0 => 1, 1 => 2, 2 => 5, _ => 10 })));
+                nodes.Add(ChoiceRow("图表时间窗口", "性能图表默认显示的时间范围", ["60 秒", "120 秒", "300 秒"],
                     settings.Refresh.ChartWindowSeconds switch { 60 => 0, 120 => 1, _ => 2 },
                     index => model.UpdateSettings(s => s.Refresh.ChartWindowSeconds = index switch { 0 => 60, 1 => 120, _ => 300 })));
-                nodes.Add(SwitchRow("暂停刷新", "保留最后一帧并标记为已暂停", model.Ui.Peek().Paused, _ => model.TogglePause()));
-                nodes.Add(SwitchRow("CPU 图表显示内核时间", "在 CPU 总利用率图表上叠加内核时间曲线（右键菜单可切换）", settings.Refresh.ShowKernelTime, on => model.SetShowKernelTime(on)));
-                nodes.Add(Notice("采样线程使用 BelowNormal 优先级；数据源失败会降级并显示 — / 旧值，不伪造 0。"));
+                nodes.Add(SwitchRow("暂停刷新", "暂停采样并保留最后一帧，恢复后继续刷新", model.Ui.Peek().Paused, _ => model.TogglePause()));
+                nodes.Add(SwitchRow("CPU 图表显示内核时间", "在 CPU 总利用率图表上叠加内核时间曲线（也可在图表右键菜单切换）", settings.Refresh.ShowKernelTime, on => model.SetShowKernelTime(on)));
+                nodes.Add(Notice("采样线程使用较低优先级；数据源失败时自动降级并显示 — 或旧值，不伪造 0。"));
                 break;
 
             case "permission":
-                AddSettingsTitle(nodes, "权限", "当前权限、按次 UAC Helper 与替换任务管理器（IFEO）。");
                 nodes.Add(new Div
                 {
                     Class = "wt-field-row",
@@ -801,7 +772,7 @@ public static partial class Overlays
                             Children =
                             [
                                 new Text("当前权限：" + (model.Runtime.IsElevated ? "管理员" : "标准权限")) { Class = "wt-field-label" },
-                                new Text("默认以标准权限运行；需要管理员权限的操作按次请求 UAC") { Class = "wt-field-desc" },
+                                new Text("默认以标准权限运行；需要管理员权限的操作按次通过 UAC 提权，不常驻提权进程") { Class = "wt-field-desc" },
                             ],
                         },
                         UiKit.Button("以管理员身份重启", () => _ = RestartElevatedAsync(model), "small", disabled: model.RestartElevatedAsync is null, tooltip: model.RestartElevatedAsync is null ? "当前环境不支持" : null),
@@ -855,21 +826,20 @@ public static partial class Overlays
                 break;
 
             case "language":
-                AddSettingsTitle(nodes, "语言", "界面语言与数字/单位格式；切换后立即生效。");
-                nodes.Add(ChoiceRow("界面语言", "进程名、命令行与路径保留原文，不翻译", ["跟随系统", "简体中文", "English"],
+                nodes.Add(ChoiceRow("界面语言", "选择界面显示语言；进程名、命令行与路径保持原文显示", ["跟随系统", "简体中文", "English"],
                     settings.Language.Preference switch { LanguagePreference.SimplifiedChinese => 1, LanguagePreference.English => 2, _ => 0 },
                     index => model.UpdateSettings(s => s.Language.Preference = index switch { 1 => LanguagePreference.SimplifiedChinese, 2 => LanguagePreference.English, _ => LanguagePreference.System })));
                 nodes.Add(Notice("数字与单位按当前区域格式显示；容量使用 1024 进制，网络速率使用 1000 进制；N/A 统一显示 — 并永远排在最后。"));
                 break;
 
             case "update":
-                AddSettingsTitle(nodes, "更新", "启动后择机检查 GitHub Releases 正式版本；发现新版本可下载或取消，下载完成并通过校验后提示重启并更新。");
-                nodes.Add(SwitchRow("启动后检查更新", "窗口就绪后延迟在后台查询 GitHub Releases 最新正式版本；只访问 GitHub Releases，不发送遥测或设备标识；关闭后仍可在关于页手动检查", settings.Update.CheckOnStartup, on => model.UpdateSettings(s => s.Update.CheckOnStartup = on)));
-                nodes.Add(ChoiceRow("启动检查延迟", "延迟查询避免与启动采样和界面初始化争用资源", ["5 秒", "15 秒", "30 秒", "60 秒"],
+                nodes.Add(BuildAboutUpdateCard(model, ui));
+                nodes.Add(SwitchRow("启动后检查更新", "窗口就绪后延迟在后台查询 GitHub Releases 最新正式版本；只访问 GitHub Releases，不发送遥测或设备标识；关闭后仍可在本页手动检查", settings.Update.CheckOnStartup, on => model.UpdateSettings(s => s.Update.CheckOnStartup = on)));
+                nodes.Add(ChoiceRow("启动检查延迟", "延迟检查以避免与启动采样和界面初始化争用资源", ["5 秒", "15 秒", "30 秒", "60 秒"],
                     settings.Update.StartupCheckDelaySeconds switch { 5 => 0, 15 => 1, 30 => 2, _ => 3 },
                     index => model.UpdateSettings(s => s.Update.StartupCheckDelaySeconds = index switch { 0 => 5, 1 => 15, 2 => 30, _ => 60 })));
                 nodes.Add(Notice("更新检查只读取 GitHub Releases 元数据与 SHA256SUMS.txt，不发送使用数据或设备标识。下载限制 256 MB 并校验 SHA-256、PE 头与 Authenticode 策略（未签名构建需明确确认）；下载完成后提示“重启并更新”。取消启动提醒后同一版本不会重复提醒，仍可手动检查。"));
-                nodes.Add(Notice("更新失败、网络不可用或取消下载不会改动当前版本；若更新后新版本无法正常启动，临时更新器会自动回滚并重新启动旧版本。"));
+                nodes.Add(Notice("更新失败、网络不可用或取消下载不会改动当前版本；若更新后新版本无法正常启动，更新器会自动回滚并重新启动旧版本。"));
                 break;
 
             case "about":
@@ -881,20 +851,19 @@ public static partial class Overlays
                 break;
 
             default:
-                AddSettingsTitle(nodes, "外观", "主题、密度与强调色即时生效；高对比度可手动开启或跟随系统。");
-                nodes.Add(ChoiceRow("主题", "浅色 / 深色 / 跟随系统", ["浅色", "深色", "跟随系统"],
+                nodes.Add(ChoiceRow("主题", "选择浅色、深色或跟随系统外观", ["浅色", "深色", "跟随系统"],
                     settings.Appearance.Theme switch { AppTheme.Light => 0, AppTheme.Dark => 1, _ => 2 },
                     index => model.UpdateSettings(s => s.Appearance.Theme = index switch { 0 => AppTheme.Light, 1 => AppTheme.Dark, _ => AppTheme.System })));
-                nodes.Add(ChoiceRow("行密度", "舒适 32 px / 紧凑 28 px", ["舒适 32", "紧凑 28"],
+                nodes.Add(ChoiceRow("行密度", "控制列表行高：舒适 32 px 或紧凑 28 px", ["舒适 32", "紧凑 28"],
                     settings.Appearance.Density == RowDensity.Compact ? 1 : 0,
                     index => model.UpdateSettings(s => s.Appearance.Density = index == 0 ? RowDensity.Comfortable : RowDensity.Compact)));
-                nodes.Add(ChoiceRow("强调色", "用于焦点、选中与主按钮，不用于热图", ["跟随系统", "蓝", "靛蓝", "青", "玫红"],
+                nodes.Add(ChoiceRow("强调色", "用于焦点、选中与主操作，热力图保持独立语义色", ["跟随系统", "蓝", "靛蓝", "青", "玫红"],
                     settings.Appearance.Accent switch { AccentColor.Blue => 1, AccentColor.Indigo => 2, AccentColor.Teal => 3, AccentColor.Rose => 4, _ => 0 },
                     index => model.UpdateSettings(s => s.Appearance.Accent = index switch { 1 => AccentColor.Blue, 2 => AccentColor.Indigo, 3 => AccentColor.Teal, 4 => AccentColor.Rose, _ => AccentColor.System })));
-                nodes.Add(SwitchRow("状态栏显示", "显示底部状态栏", settings.Appearance.ShowStatusBar, on => model.UpdateSettings(s => s.Appearance.ShowStatusBar = on)));
-                nodes.Add(SwitchRow("经典菜单栏", "显示 文件/选项/查看/帮助 菜单栏（默认隐藏，使用命令面板与 ⋯ 菜单）", settings.Appearance.ShowClassicMenuBar, on => model.UpdateSettings(s => s.Appearance.ShowClassicMenuBar = on)));
-                nodes.Add(SwitchRow("减少动效", "统一动效总开关：关闭页面切换、弹层入场、列表重排与控件过渡动画，数据刷新保持即时", settings.Appearance.ReduceMotion, on => model.UpdateSettings(s => s.Appearance.ReduceMotion = on)));
-                nodes.Add(SwitchRow("高对比度", "增强边框与文字对比；同时跟随系统高对比设置", settings.Appearance.HighContrast, on => model.UpdateSettings(s => s.Appearance.HighContrast = on)));
+                nodes.Add(SwitchRow("状态栏显示", "在窗口底部显示采样状态、权限与数据源健康信息", settings.Appearance.ShowStatusBar, on => model.UpdateSettings(s => s.Appearance.ShowStatusBar = on)));
+                nodes.Add(SwitchRow("经典菜单栏", "显示文件、选项、查看与帮助菜单；默认隐藏，推荐使用命令面板（Ctrl+K）", settings.Appearance.ShowClassicMenuBar, on => model.UpdateSettings(s => s.Appearance.ShowClassicMenuBar = on)));
+                nodes.Add(SwitchRow("减少动效", "关闭页面切换、弹层与列表重排动画，仅保留必要的状态反馈", settings.Appearance.ReduceMotion, on => model.UpdateSettings(s => s.Appearance.ReduceMotion = on)));
+                nodes.Add(SwitchRow("高对比度", "强化文字与边框对比，同时遵循系统的高对比度设置", settings.Appearance.HighContrast, on => model.UpdateSettings(s => s.Appearance.HighContrast = on)));
                 break;
         }
 
@@ -904,8 +873,7 @@ public static partial class Overlays
     private static void BuildCleanupSettingsContent(NodeList nodes, AppModel model)
     {
         AppSettings settings = model.Settings;
-        AddSettingsTitle(nodes, "清理", "管理 WinTask 自己产生的过期临时文件与旧版 SQLite 原生库；不会触碰历史数据库、导出/导入、设置、日志或其他用户文件。");
-        nodes.Add(ChoiceRow("清理时机", "自动清理的触发时机；启动清理在窗口就绪后于后台线程执行，不阻塞界面", ["启动时（推荐）", "退出时", "启动与退出时", "定时清理", "仅手动"],
+        nodes.Add(ChoiceRow("清理时机", "自动清理过期临时文件与旧版原生库的时机；启动清理在后台线程执行，不阻塞界面", ["启动时（推荐）", "退出时", "启动与退出时", "定时清理", "仅手动"],
             settings.Cleanup.Trigger switch
             {
                 CleanupTrigger.OnStartup => 0,
@@ -922,17 +890,17 @@ public static partial class Overlays
                 3 => CleanupTrigger.Periodic,
                 _ => CleanupTrigger.Manual,
             })));
-        nodes.Add(ChoiceRow("残留判定时间", "只有最后修改时间早于该阈值的临时文件才会被清理；阈值内的在途写入保留", ["10 分钟", "1 小时", "24 小时", "7 天"],
+        nodes.Add(ChoiceRow("残留判定时间", "仅清理最后修改时间早于该阈值的临时文件，避免影响在途写入", ["10 分钟", "1 小时", "24 小时", "7 天"],
             settings.Cleanup.StaleTempMinutes switch { 10 => 0, 60 => 1, 1440 => 2, _ => 3 },
             index => model.UpdateSettings(s => s.Cleanup.StaleTempMinutes = index switch { 0 => 10, 1 => 60, 2 => 1440, _ => 10080 })));
         if (settings.Cleanup.Trigger == CleanupTrigger.Periodic)
         {
-            nodes.Add(ChoiceRow("定时清理间隔", "应用运行期间按该间隔在后台扫描一次；不会阻塞采样与界面", ["1 小时", "6 小时", "24 小时"],
+            nodes.Add(ChoiceRow("定时清理间隔", "应用运行期间按该间隔在后台执行一次清理，不影响采样与界面响应", ["1 小时", "6 小时", "24 小时"],
                 settings.Cleanup.PeriodicIntervalHours switch { 1 => 0, 6 => 1, _ => 2 },
                 index => model.UpdateSettings(s => s.Cleanup.PeriodicIntervalHours = index switch { 0 => 1, 1 => 6, _ => 24 })));
         }
 
-        nodes.Add(SwitchRow("清理旧版 SQLite 原生库", "删除 native 下不属于当前版本的旧哈希目录；仅当目录为普通目录且只包含自有文件时才删除", settings.Cleanup.RemoveOldNativeVersions, on => model.UpdateSettings(s => s.Cleanup.RemoveOldNativeVersions = on)));
+        nodes.Add(SwitchRow("清理旧版 SQLite 原生库", "删除 native 目录下不属于当前版本的旧哈希目录；仅当目录为普通目录且只包含 WinTask 自有文件时删除", settings.Cleanup.RemoveOldNativeVersions, on => model.UpdateSettings(s => s.Cleanup.RemoveOldNativeVersions = on)));
         nodes.Add(new Div
         {
             Class = "wt-field-row",
@@ -944,7 +912,7 @@ public static partial class Overlays
                     Children =
                     [
                         new Text("立即清理") { Class = "wt-field-label" },
-                        new Text("按当前“残留判定时间”和选项立即扫描清理；结果显示在提示中") { Class = "wt-field-desc" },
+                        new Text("按当前残留判定时间与选项立即执行一次清理，结果通过通知反馈") { Class = "wt-field-desc" },
                     ],
                 },
                 UiKit.Button("立即清理", () => _ = model.RunCleanupNowAsync(), "small", icon: WtIcons.Refresh),
@@ -957,7 +925,6 @@ public static partial class Overlays
     private static void BuildHistorySettingsContent(NodeList nodes, AppModel model)
     {
         AppSettings settings = model.Settings;
-        AddSettingsTitle(nodes, "历史", "本地黑匣子（SQLite WAL）默认保留 7 天，可扩展至 30 天；数据只保存在本机，零遥测。");
         HistoryStatus status = model.HistoryStatusState.Value;
         var statusCard = new Div { Class = "wt-hist-settings-card" };
         string statusText;
@@ -988,17 +955,16 @@ public static partial class Overlays
         statusCard.Children.Add(actions);
         nodes.Add(statusCard);
 
-        nodes.Add(SwitchRow("启用本地历史", "关闭后停止写入新样本；已有历史仍可查看与导出", settings.History.Enabled, on => model.UpdateSettings(s => s.History.Enabled = on)));
-        nodes.Add(ChoiceRow("保留天数", "默认 7 天；扩展超过 7 天时可对超出部分按分钟聚合", ["7 天", "14 天", "30 天"],
+        nodes.Add(SwitchRow("启用本地历史", "开启后按节拍记录本地历史；关闭后停止写入新样本，已有历史仍可查看与导出", settings.History.Enabled, on => model.UpdateSettings(s => s.History.Enabled = on)));
+        nodes.Add(ChoiceRow("保留天数", "历史数据保留时长；超过 7 天可按分钟聚合以节省空间", ["7 天", "14 天", "30 天"],
             settings.History.RetentionDays switch { <= 7 => 0, <= 14 => 1, _ => 2 },
             index => model.UpdateSettings(s => s.History.RetentionDays = index switch { 0 => 7, 1 => 14, _ => 30 })));
-        nodes.Add(ChoiceRow("温层 Top 进程", "每 5 秒帧记录的进程范围（热层始终保留最近 10 分钟）", ["Top 20", "Top 40", "全部"],
+        nodes.Add(ChoiceRow("温层 Top 进程", "每 5 秒采样记录的进程范围；最近 10 分钟热层始终保留", ["Top 20", "Top 40", "全部"],
             settings.History.TopProcessCount switch { 20 => 0, 40 => 1, _ => 2 },
             index => model.UpdateSettings(s => s.History.TopProcessCount = index switch { 0 => 20, 1 => 40, _ => 0 })));
-        nodes.Add(SwitchRow("超过 7 天按分钟聚合", "超出 7 天的保留数据按 1 分钟均值/极值/占用最高进程聚合，查询精度标注", settings.History.MinuteAggregation, on => model.UpdateSettings(s => s.History.MinuteAggregation = on)));
-        nodes.Add(SwitchRow("记录系统事件", "CPU 高、内存压力、磁盘慢、GPU 高与采样空档事件（含冷却时间，避免抖动误报）", settings.History.EventsEnabled, on => model.UpdateSettings(s => s.History.EventsEnabled = on)));
-        nodes.Add(SwitchRow("泄漏提示", "按句柄/子进程/残留内存的样本窗口阈值提示，正常高峰不触发；可在进程详情忽略", settings.History.LeakHintsEnabled, on => model.UpdateSettings(s => s.History.LeakHintsEnabled = on)));
-        nodes.Add(SwitchRow("MCP 只读接口", "默认关闭；仅同用户命名管道、字段白名单、只读查询（不含命令行/账户/连接地址）", settings.Mcp.Enabled, on => model.UpdateSettings(s => s.Mcp.Enabled = on)));
+        nodes.Add(SwitchRow("超过 7 天按分钟聚合", "对超过 7 天的数据按分钟聚合均值、极值与占用最高进程，并在查询结果中标注精度", settings.History.MinuteAggregation, on => model.UpdateSettings(s => s.History.MinuteAggregation = on)));
+        nodes.Add(SwitchRow("记录系统事件", "记录 CPU、内存、磁盘、GPU 异常与采样空档事件（带冷却，避免抖动误报）", settings.History.EventsEnabled, on => model.UpdateSettings(s => s.History.EventsEnabled = on)));
+        nodes.Add(SwitchRow("MCP 只读接口", "默认关闭；通过同用户命名管道提供只读查询，字段白名单过滤敏感信息（不含命令行、账户、路径与连接地址）", settings.Mcp.Enabled, on => model.UpdateSettings(s => s.Mcp.Enabled = on)));
 
         IReadOnlyList<HistoryWatchEntry> watched = model.Runtime.History?.WatchedProcesses ?? Array.Empty<HistoryWatchEntry>();
         if (watched.Count > 0)
@@ -1040,17 +1006,21 @@ public static partial class Overlays
 
     private static void BuildAlertsSettingsContent(NodeList nodes, AppModel model)
     {
-        AddSettingsTitle(nodes, "提醒", "控制进程页诊断警告横幅，并保留最近警告以便横幅消失后回看；历史仅保存在本机。");
         nodes.Add(SwitchRow(
             "显示进程页诊断警告横幅",
-            "关闭后不在进程页显示严重/警告横幅，减少打扰；诊断仍会在后台评估并记录历史。",
+            "在进程页顶部显示严重与警告提示横幅；关闭后诊断仍在后台评估并记录历史",
             model.Settings.Diagnosis.ShowBanners,
             on => model.SetDiagnosisBannersEnabled(on)));
         nodes.Add(SwitchRow(
             "显示警告/错误提示横幅",
-            "关闭后不弹出警告/错误 Toast，仍会记录到历史警告，避免错过需要回看的信息。",
+            "在底部显示警告与错误提示通知；关闭后仅记录到历史警告，避免遗漏需要回看的信息",
             model.Settings.Diagnosis.ShowToastWarnings,
             on => model.UpdateSettings(s => s.Diagnosis.ShowToastWarnings = on)));
+        nodes.Add(SwitchRow(
+            "泄漏提示",
+            "在进程详情中提示句柄、子进程或残留内存持续增长；正常高峰不触发，可逐个忽略或恢复",
+            model.Settings.History.LeakHintsEnabled,
+            on => model.UpdateSettings(s => s.History.LeakHintsEnabled = on)));
         IReadOnlyList<WarningHistoryEntry> history = model.WarningHistory.Value;
         var actions = new Div { Class = "wt-diag-actions" };
         actions.Children.Add(UiKit.Button("刷新诊断", () => _ = model.LoadDiagnosisAsync(force: true), "small", icon: WtIcons.Refresh));
@@ -1078,7 +1048,6 @@ public static partial class Overlays
 
     private static void BuildRulesSettingsContent(NodeList nodes, AppModel model, UiState ui)
     {
-        AddSettingsTitle(nodes, "规则", "基础持久规则（0.3-041）：按进程名或完整路径匹配，设置优先级或效率模式；启动时自动应用并计数成功/权限不足/失败，可回滚。");
         if (model.Runtime.Rules is null)
         {
             nodes.Add(Notice("当前环境不支持持久规则。"));
@@ -1192,20 +1161,10 @@ public static partial class Overlays
         _ => "正常",
     };
 
-    private static AboutPane CreateAboutPane(AppModel model, AboutPane? aboutPane)
-    {
-        aboutPane ??= new AboutPane();
-        aboutPane.Model = model;
-        return aboutPane;
-    }
-
     internal static NodeList BuildAboutContent(AppModel model, UiState ui)
     {
         var nodes = new NodeList();
-        AddSettingsTitle(nodes, "关于 WinTask", "版本、更新、许可证、版权声明与支持信息。");
         nodes.Add(BuildAboutHero(model));
-        nodes.Add(new Text("版本与更新") { Class = "wt-about-section-title" });
-        nodes.Add(BuildAboutUpdateCard(model, ui));
         nodes.Add(new Text("项目与支持") { Class = "wt-about-section-title" });
         nodes.Add(BuildAboutProjectCard(model));
         nodes.Add(new Text("法律与声明") { Class = "wt-about-section-title" });
@@ -1529,15 +1488,7 @@ public static partial class Overlays
                     OnPointerDown = e => e.StopPropagation(),
                     Children =
                     [
-                        new Div
-                        {
-                            Class = "wt-dialog-header",
-                            Children =
-                            [
-                                new Text(title) { Class = "wt-dialog-title" },
-                                new Text(description) { Class = "wt-dialog-desc" },
-                            ],
-                        },
+                        DialogHeader(isLicense ? WtIcons.FileText : WtIcons.Scale, title, description, model.CloseLegalDocument),
                         new Div
                         {
                             Class = "wt-dialog-body",
@@ -1551,15 +1502,9 @@ public static partial class Overlays
                                 },
                             ],
                         },
-                        new Div
-                        {
-                            Class = "wt-dialog-footer",
-                            Children =
-                            [
-                                UiKit.Button("复制全文", () => _ = model.CopyTextAndToastAsync(text, copyMessage), "small", icon: WtIcons.Copy),
-                                UiKit.Button("关闭", model.CloseLegalDocument, "primary small"),
-                            ],
-                        },
+                        DialogFooter(
+                            [UiKit.Button("复制全文", () => _ = model.CopyTextAndToastAsync(text, copyMessage), "ghost", icon: WtIcons.Copy)],
+                            UiKit.Button("关闭", model.CloseLegalDocument, "primary")),
                     ],
                 },
             ],
@@ -1748,17 +1693,9 @@ public static partial class Overlays
                     OnPointerDown = e => e.StopPropagation(),
                     Children =
                     [
-                        new Div
-                        {
-                            Class = "wt-dialog-header",
-                            Children =
-                            [
-                                new Text("键盘快捷键") { Class = "wt-dialog-title" },
-                                new Text("所有核心操作均可键盘完成；分隔条可 Tab 聚焦并用方向键调整") { Class = "wt-dialog-desc" },
-                            ],
-                        },
-                        new Div { Class = "wt-dialog-body", Children = [table] },
-                        new Div { Class = "wt-dialog-footer", Children = [UiKit.Button("关闭", model.CloseShortcuts, "primary")] },
+                        DialogHeader(WtIcons.Keyboard, "键盘快捷键", "所有核心操作均可键盘完成；分隔条可 Tab 聚焦并用方向键调整。", model.CloseShortcuts),
+                        new Div { Class = "wt-dialog-body", Children = [new Div { Class = "wt-dialog-card", Children = [table] }] },
+                        DialogFooter(null, UiKit.Button("关闭", model.CloseShortcuts, "primary")),
                     ],
                 },
             ],
@@ -1802,35 +1739,28 @@ public static partial class Overlays
                     OnPointerDown = e => e.StopPropagation(),
                     Children =
                     [
-                        new Div
-                        {
-                            Class = "wt-dialog-header",
-                            Children =
-                            [
-                                new Text("运行新任务") { Class = "wt-dialog-title" },
-                                new Text("以标准权限启动程序；不自动提权、不通过 shell 拼接命令") { Class = "wt-dialog-desc" },
-                            ],
-                        },
+                        DialogHeader(WtIcons.Terminal, "运行新任务", "以标准权限启动程序；不自动提权、不通过 shell 拼接命令。", model.CloseNewTask),
                         new Div
                         {
                             Class = "wt-dialog-body",
                             Children =
                             [
-                                new Text("程序") { Class = "wt-field-label" },
-                                pathInput,
-                                new Text("参数") { Class = "wt-field-label" },
-                                argsInput,
+                                new Div
+                                {
+                                    Class = "wt-form-field",
+                                    Children = [new Text("程序") { Class = "wt-field-label" }, pathInput],
+                                },
+                                new Div
+                                {
+                                    Class = "wt-form-field",
+                                    Children = [new Text("参数") { Class = "wt-field-label" }, argsInput],
+                                },
                             ],
                         },
-                        new Div
-                        {
-                            Class = "wt-dialog-footer",
-                            Children =
-                            [
-                                UiKit.Button("取消", model.CloseNewTask, "ghost"),
-                                UiKit.Button("运行", () => _ = model.RequestRunNewTaskAsync(ui.NewTaskPath, ui.NewTaskArgs), "primary"),
-                            ],
-                        },
+                        DialogFooter(
+                            null,
+                            UiKit.Button("取消", model.CloseNewTask, "ghost"),
+                            UiKit.Button("运行", () => _ = model.RequestRunNewTaskAsync(ui.NewTaskPath, ui.NewTaskArgs), "primary", icon: WtIcons.Play)),
                     ],
                 },
             ],
@@ -1930,16 +1860,12 @@ public static partial class Overlays
 
         var children = new NodeList
         {
-            new Div
-            {
-                Class = "wt-dialog-header",
-                Children = [new Text(title) { Class = "wt-dialog-title" }],
-            },
+            DialogHeader(WtIcons.ArrowDown, title, null, ui.UpdatePhase == UpdateUiPhase.Installing ? null : model.CloseUpdatePrompt),
             body,
         };
         if (footer.Children.Count > 0)
         {
-            children.Add(footer);
+            children.Add(DialogFooter(null, [.. footer.Children]));
         }
 
         return new Div
@@ -1976,24 +1902,11 @@ public static partial class Overlays
                     OnPointerDown = e => e.StopPropagation(),
                     Children =
                     [
-                        new Div
-                        {
-                            Class = "wt-dialog-header",
-                            Children =
-                            [
-                                new Text(pending.Title) { Class = "wt-dialog-title" },
-                                new Text(pending.Message) { Class = "wt-dialog-desc" },
-                            ],
-                        },
-                        new Div
-                        {
-                            Class = "wt-dialog-footer",
-                            Children =
-                            [
-                                UiKit.Button("取消", model.CancelConfirm, "ghost"),
-                                UiKit.Button(pending.ConfirmLabel, model.ConfirmPending, pending.Destructive ? "danger" : "primary"),
-                            ],
-                        },
+                        DialogHeader(pending.Destructive ? WtIcons.Alert : WtIcons.Info, pending.Title, pending.Message, model.CancelConfirm, danger: pending.Destructive),
+                        DialogFooter(
+                            null,
+                            UiKit.Button("取消", model.CancelConfirm, "ghost"),
+                            UiKit.Button(pending.ConfirmLabel, model.ConfirmPending, pending.Destructive ? "danger" : "primary")),
                     ],
                 },
             ],

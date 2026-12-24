@@ -733,13 +733,29 @@ public static class ShellStyles
         /* ---------- overlays ---------- */
         .wt-overlay { position: absolute; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; background: var(--wt-scrim); }
         .wt-overlay.palette { align-items: flex-start; padding-top: 9vh; background: var(--wt-scrim-soft); }
-        .wt-dialog { width: min(480px, 92%); max-height: 88%; display: flex; flex-direction: column; overflow: hidden; border-radius: 10px; border: 1px solid var(--wt-border-subtle); background: var(--wt-elevated); color: var(--wt-card-fg); box-shadow: var(--wt-shadow-pop); }
-        .wt-dialog.wide { width: min(620px, 94%); }
-        .wt-dialog-header { padding: 16px 16px 6px; display: flex; flex-direction: column; gap: 4px; }
-        .wt-dialog-title { font-size: 15px; font-weight: 650; }
+        .wt-dialog {
+            width: min(520px, 92%); max-height: 88%; display: flex; flex-direction: column; overflow: hidden;
+            border-radius: 12px; border: 1px solid var(--wt-border-subtle); background: var(--wt-elevated); color: var(--wt-card-fg);
+            box-shadow: var(--wt-shadow-pop);
+        }
+        .wt-dialog.wide { width: min(680px, 94%); }
+        .wt-dialog.wt-dialog-confirm { width: min(440px, 92%); }
+        .wt-dialog-header { flex: none; padding: 18px 16px 14px 20px; display: flex; align-items: flex-start; gap: 12px; border-bottom: 1px solid var(--wt-line); }
+        .wt-dialog-head-main { flex: 1; min-width: 0; display: flex; align-items: flex-start; gap: 12px; }
+        .wt-dialog-icon { width: 32px; height: 32px; border-radius: 8px; background: var(--wt-primary-soft); color: var(--wt-primary); display: flex; align-items: center; justify-content: center; flex: none; }
+        .wt-dialog-icon.danger { background: var(--wt-danger-soft); color: var(--wt-danger); }
+        .wt-dialog-heading { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+        .wt-dialog-title { font-size: 15px; font-weight: 650; line-height: 1.35; }
         .wt-dialog-desc { font-size: 12px; color: var(--wt-muted-fg); white-space: normal; line-height: 1.5; }
-        .wt-dialog-body { padding: 8px 16px 12px; overflow: auto; display: flex; flex-direction: column; gap: 10px; }
-        .wt-dialog-footer { padding: 12px 16px; display: flex; justify-content: flex-end; gap: 8px; border-top: 1px solid var(--wt-line); flex-wrap: wrap; }
+        .wt-dialog-body { padding: 16px 20px 18px; overflow: auto; display: flex; flex-direction: column; gap: 12px; }
+        .wt-dialog-card { background: var(--wt-surface); border-radius: 8px; padding: 12px 14px; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+        .wt-dialog-body > .wt-field-row { background: var(--wt-surface); border-radius: 8px; padding: 10px 12px; gap: 14px; }
+        .wt-form-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+        .wt-dialog-footer { flex: none; padding: 12px 16px 14px 20px; display: flex; align-items: center; justify-content: space-between; gap: 10px; border-top: 1px solid var(--wt-line); flex-wrap: wrap; }
+        .wt-dialog-footer-left { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
+        .wt-dialog-footer-right { margin-left: auto; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+        .wt-dialog.wt-dialog-confirm .wt-dialog-header { border-bottom: none; padding: 22px 20px 16px; }
+        .wt-dialog.wt-dialog-confirm .wt-dialog-footer { padding-top: 14px; }
         .wt-menu {
             position: absolute; z-index: 65; min-width: 204px; max-width: 320px; max-height: 72%;
             overflow-y: auto; overflow-x: hidden; padding: 5px; display: flex; flex-direction: column; gap: 1px;
@@ -759,7 +775,7 @@ public static class ShellStyles
         .wt-menu-group { display: flex; flex-direction: column; gap: 1px; padding-left: 10px; }
         .wt-menu-sep { height: 1px; background: var(--wt-line); margin: 4px 8px; }
         .wt-menu-title { font-size: 11px; color: var(--wt-muted-fg); padding: 4px 10px 2px; }
-        .wt-palette { width: min(620px, 92%); max-height: 76vh; display: flex; flex-direction: column; overflow: hidden; border-radius: 10px; border: 1px solid var(--wt-border-subtle); background: var(--wt-elevated); color: var(--wt-card-fg); box-shadow: var(--wt-shadow-pop); }
+        .wt-palette { width: min(640px, 92%); max-height: 76vh; display: flex; flex-direction: column; overflow: hidden; border-radius: 12px; border: 1px solid var(--wt-border-subtle); background: var(--wt-elevated); color: var(--wt-card-fg); box-shadow: var(--wt-shadow-pop); }
         .wt-palette-input-row { height: 48px; flex: none; padding: 0 14px; display: flex; align-items: center; gap: 10px; border-bottom: 1px solid var(--wt-line); }
         .wt-palette-input-row .wt-ico { color: var(--wt-muted-2); }
         .wt-palette-input { flex: 1; min-width: 0; height: 100%; padding: 0; border: none; outline: none; background: transparent; color: var(--wt-fg); font-size: 14px; }
@@ -786,19 +802,36 @@ public static class ShellStyles
         .wt-toast.success { background: #15803d; color: #ffffff; }
         .wt-appmenu { position: absolute; top: 44px; right: 8px; width: 280px; max-height: 82%; }
         .wt-classic-menu { position: absolute; top: 30px; left: 8px; width: 240px; max-height: calc(100vh - 48px); }
-        .wt-settings { position: relative; width: 780px; height: 572px; max-width: 94%; max-height: 94%; display: flex; flex-direction: column; overflow: hidden; border-radius: 10px; border: 1px solid var(--wt-border-subtle); background: var(--wt-elevated); color: var(--wt-card-fg); box-shadow: var(--wt-shadow-pop); }
-        .wt-settings-header { height: 48px; flex: none; display: flex; align-items: center; justify-content: space-between; padding: 0 12px 0 18px; border-bottom: 1px solid var(--wt-line); }
-        .wt-settings-heading { font-size: 15px; font-weight: 650; }
-        .wt-settings-body { flex: 1; min-height: 0; display: flex; }
-        .wt-settings-nav { width: 194px; flex: none; padding: 10px 8px; display: flex; flex-direction: column; gap: 2px; border-right: 1px solid var(--wt-line); background: var(--wt-card); overflow: auto; }
-        .wt-settings-nav-item { height: 32px; padding: 0 10px; border-radius: 6px; display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--wt-muted-fg); cursor: pointer; }
+        .wt-settings { position: relative; width: 1080px; height: 720px; max-width: 94%; max-height: 90%; display: flex; flex-direction: column; overflow: hidden; border-radius: 12px; border: 1px solid var(--wt-border-subtle); background: var(--wt-elevated); color: var(--wt-card-fg); box-shadow: var(--wt-shadow-pop); }
+        .wt-settings-body { flex: 1; min-height: 0; display: flex; background: var(--wt-bg); }
+        .wt-settings-nav { width: 224px; flex: none; padding: 14px 10px; display: flex; flex-direction: column; gap: 2px; border-right: 1px solid var(--wt-line); background: var(--wt-card); overflow-y: auto; overflow-x: hidden; }
+        .wt-settings-nav-item { height: 36px; padding: 0 11px; border-radius: 7px; display: flex; align-items: center; gap: 9px; font-size: 13px; color: var(--wt-muted-fg); cursor: pointer; box-sizing: border-box; }
         .wt-settings-nav-item:hover { background: var(--wt-hover); color: var(--wt-fg); }
         .wt-settings-nav-item.active { background: var(--wt-primary-soft); color: var(--wt-fg); font-weight: 600; border: none; box-shadow: inset 2.5px 0 0 var(--wt-primary); }
-        .wt-settings-content { flex: 1; min-width: 0; padding: 16px 20px 18px; overflow-y: auto; overflow-x: hidden; display: flex; flex-direction: column; gap: 4px; }
+        .wt-settings-nav-item .wt-ico { color: inherit; opacity: 0.85; }
+        .wt-settings-scroll { flex: 1; min-width: 0; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 26px 28px 44px; scroll-behavior: smooth; }
+        .wt-settings-section { max-width: 720px; margin: 0 auto 30px; display: flex; flex-direction: column; gap: 14px; }
+        .wt-settings-section:last-child { margin-bottom: 4px; }
+        .wt-settings-section-head { display: flex; align-items: flex-start; gap: 12px; }
+        .wt-settings-section-icon { width: 38px; height: 38px; border-radius: 10px; background: var(--wt-card); color: var(--wt-fg2); display: flex; align-items: center; justify-content: center; flex: none; }
+        .wt-settings-section-title-block { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+        .wt-settings-section-title { font-size: 19px; font-weight: 650; letter-spacing: -0.01em; line-height: 1.25; color: var(--wt-fg); }
+        .wt-settings-section-desc { font-size: 12.5px; color: var(--wt-muted-fg); line-height: 1.5; white-space: normal; }
+        .wt-settings-section-body { display: flex; flex-direction: column; gap: 8px; }
+        .wt-settings-section-body > .wt-field-row { background: var(--wt-card); border-radius: 8px; padding: 12px 14px; gap: 16px; }
+        .wt-settings-section-body > .wt-notice-box { background: var(--wt-card); }
+        .wt-settings-section-body > .wt-hist-settings-card,
+        .wt-settings-section-body > .wt-rule-editor,
+        .wt-settings-section-body > .wt-rule-row,
+        .wt-settings-section-body > .wt-about-card { background: var(--wt-card); }
+        .wt-settings-section-body > .wt-diag-actions { padding: 0 2px; }
+        .wt-settings-content { display: flex; flex-direction: column; gap: 4px; }
         .wt-settings-title { font-size: 15px; font-weight: 650; }
         .wt-settings-desc { font-size: 12px; color: var(--wt-muted-fg); margin-bottom: 4px; }
-        .wt-settings-footer { height: 48px; flex: none; display: flex; align-items: center; justify-content: space-between; padding: 0 16px; border-top: 1px solid var(--wt-line); background: var(--wt-elevated); }
-        .wt-settings-footnote { font-size: 11px; color: var(--wt-muted-fg); }
+        .wt-settings-footer { height: 56px; flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 16px 0 20px; border-top: 1px solid var(--wt-line); background: var(--wt-elevated); }
+        .wt-settings-footnote { font-size: 11.5px; color: var(--wt-muted-fg); }
+        .wt-settings-list-card { background: var(--wt-card); border-radius: 8px; padding: 4px 14px; display: flex; flex-direction: column; gap: 0; }
+        .wt-settings-list-card > .wt-field-row { padding: 12px 0; }
         .wt-field-row { display: flex; align-items: center; justify-content: space-between; gap: 18px; padding: 11px 0; }
         .wt-field-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
         .wt-field-label { font-size: 13px; color: var(--wt-fg); }
@@ -875,11 +908,8 @@ public static class ShellStyles
         .wt-about-row-value { font-size: 11px; color: var(--wt-muted-fg); font-family: "Cascadia Mono", Consolas, monospace; margin-top: 1px; }
         .wt-about-row-actions { flex: none; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
         .wt-overlay.legal { z-index: 58; background: var(--wt-scrim); }
-        .wt-dialog.legal { width: min(800px, 94%); height: min(680px, 90%); border-radius: 10px; }
-        .wt-dialog.legal .wt-dialog-header { padding: 18px 20px 10px; gap: 5px; }
-        .wt-dialog.legal .wt-dialog-title { font-size: 15px; font-weight: 650; }
-        .wt-dialog.legal .wt-dialog-body { flex: 1; min-height: 0; overflow: hidden; padding: 0 20px; display: flex; flex-direction: column; gap: 0; }
-        .wt-dialog.legal .wt-dialog-footer { padding: 12px 20px; }
+        .wt-dialog.legal { width: min(800px, 94%); height: min(680px, 90%); }
+        .wt-dialog.legal .wt-dialog-body { flex: 1; min-height: 0; overflow: hidden; padding: 14px 20px; display: flex; flex-direction: column; gap: 0; }
         .wt-legal-scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; border: none; border-radius: 6px; background: var(--wt-surface); padding: 14px 16px; }
         .wt-legal-text { display: flex; flex-direction: column; }
         .wt-legal-line { display: block; font-family: "Cascadia Mono", "Cascadia Code", Consolas, monospace; font-size: 11px; line-height: 1.55; color: var(--wt-fg2); white-space: normal; overflow-wrap: anywhere; }
@@ -903,6 +933,12 @@ public static class ShellStyles
             background: var(--wt-border-subtle); pointer-events: none;
         }
         .wt-mt-hcell:hover { color: var(--wt-table-head-strong); }
+        .wt-mt-hcell.sortable { cursor: pointer; user-select: none; }
+        .wt-mt-hcell.sorted { color: var(--wt-table-head-strong); }
+        .wt-mt-hcell.num .wt-mt-cell-text { text-align: right; }
+        .wt-mt-hcell .wt-sort-arrow { margin-left: 1px; width: 12px; height: 12px; }
+        .wt-mt-hcell .wt-sort-arrow.wt-sort-idle { color: var(--wt-muted-2); opacity: 0; }
+        .wt-mt-hcell.sortable:hover .wt-sort-arrow.wt-sort-idle { opacity: 0.65; }
         .wt-mt-scroll { flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; }
         .wt-mt-inner { min-width: 0; }
         .wt-mt-head .wt-mt-cell { position: relative; }
@@ -969,9 +1005,34 @@ public static class ShellStyles
         .wt-occ-list { display: flex; flex-direction: column; gap: 6px; max-height: 220px; overflow: auto; }
         .wt-occ-row { display: flex; align-items: center; gap: 8px; padding: 7px 9px; border: none; border-radius: 6px; background: var(--wt-surface); }
         .wt-occ-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-        .wt-col-dialog-list { display: flex; flex-direction: column; gap: 2px; max-height: 300px; overflow: auto; padding-bottom: 4px; }
-        .wt-col-row { padding: 4px 0; }
-        .wt-col-row-actions { display: flex; align-items: center; gap: 4px; flex: none; }
+        .wt-columns-dialog { width: min(720px, 94%); }
+        .wt-col-dialog-body { gap: 12px; }
+        .wt-col-search-row { display: flex; align-items: center; gap: 12px; }
+        .wt-col-search { flex: 1; width: auto; max-width: none; height: 34px; }
+        .wt-col-options-meta { flex: none; }
+        .wt-col-count { font-size: 11.5px; color: var(--wt-muted-fg); font-variant-numeric: tabular-nums; white-space: nowrap; }
+        .wt-col-filter-row { display: flex; flex-direction: column; gap: 8px; }
+        .wt-col-categories { display: flex; flex-wrap: wrap; gap: 5px; }
+        .wt-col-category { display: inline-flex; align-items: center; gap: 6px; height: 27px; padding: 0 9px; border-radius: 6px; border: 1px solid transparent; background: var(--wt-muted); color: var(--wt-muted-fg); font-size: 12px; cursor: pointer; box-sizing: border-box; }
+        .wt-col-category:hover { color: var(--wt-fg); background: var(--wt-hover); }
+        .wt-col-category.active { background: var(--wt-primary-soft); color: var(--wt-primary); font-weight: 600; }
+        .wt-col-category-count { font-size: 10.5px; opacity: 0.72; font-variant-numeric: tabular-nums; }
+        .wt-col-options-card { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 12px; border-radius: 8px; background: var(--wt-surface); }
+        .wt-col-option-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+        .wt-col-dialog-list { display: flex; flex-direction: column; gap: 4px; max-height: 340px; overflow-y: auto; padding: 5px; border-radius: 10px; background: var(--wt-bg); border: 1px solid var(--wt-border-subtle); }
+        .wt-col-row { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto auto; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 7px; background: var(--wt-card); }
+        .wt-col-row.is-hidden .wt-col-row-title { color: var(--wt-muted-fg); font-weight: 500; }
+        .wt-col-row.is-hidden .wt-col-row-icon { opacity: 0.55; }
+        .wt-col-row-icon { width: 28px; height: 28px; border-radius: 6px; display: flex; align-items: center; justify-content: center; background: var(--wt-surface); color: var(--wt-fg2); }
+        .wt-col-row-text { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+        .wt-col-row-title { font-size: 13px; font-weight: 550; color: var(--wt-fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .wt-col-row-desc { font-size: 11px; color: var(--wt-muted-fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .wt-col-order { display: flex; align-items: center; gap: 2px; }
+        .wt-col-order .wt-icon-btn { width: 24px; height: 24px; }
+        .wt-col-empty { padding: 32px 16px; display: flex; flex-direction: column; align-items: center; gap: 4px; color: var(--wt-muted-fg); text-align: center; }
+        .wt-col-empty-icon { color: var(--wt-muted-2); margin-bottom: 4px; }
+        .wt-col-empty .wt-empty-title { font-size: 13px; color: var(--wt-fg2); }
+        .wt-col-empty .wt-empty-sub { font-size: 11px; }
         .wt-choice-wrap { flex-wrap: wrap; }
         .wt-notice-warning { border-color: var(--wt-danger-border); color: var(--wt-danger); background: var(--wt-danger-soft); }
         .wt-sheet-card .wt-detail-card-title { padding: 0 0 6px; }
@@ -1001,6 +1062,7 @@ public static class ShellStyles
         .wt-app .wt-stat-rows,
         .wt-app .wt-sheet-body,
         .wt-app .wt-settings-nav,
+        .wt-app .wt-settings-scroll,
         .wt-app .wt-settings-content,
         .wt-app .wt-legal-scroll,
         .wt-app .wt-dialog-body,
@@ -1036,8 +1098,10 @@ public static class ShellStyles
             .wt-status-extra { display: none; }
             .wt-cores-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
             .wt-settings-body { flex-direction: column; }
-            .wt-settings-nav { width: auto; flex-direction: row; overflow-x: auto; overflow-y: hidden; border-right: none; border-bottom: 1px solid var(--wt-line); padding: 6px 8px; }
-            .wt-settings-nav-item { flex: none; }
+            .wt-settings-nav { width: auto; flex-direction: row; overflow-x: auto; overflow-y: hidden; border-right: none; border-bottom: 1px solid var(--wt-line); padding: 8px 10px; }
+            .wt-settings-nav-item { flex: none; height: 32px; }
+            .wt-settings-scroll { padding: 18px 16px 32px; }
+            .wt-settings-section { margin-bottom: 24px; }
         }
         @container app (max-width: 860px) {
             .wt-page-performance .wt-perf { flex-direction: column; gap: 8px; }

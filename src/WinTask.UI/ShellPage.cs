@@ -32,7 +32,7 @@ public sealed class ShellPage : Component
     private StartupPage? _startupPage;
     private ConnectionsPage? _connectionsPage;
     private HistoryPage? _historyPage;
-    private AboutPane? _aboutPane;
+    private SettingsPane? _settingsPane;
     private StatusBarView? _statusBar;
     private DetailSheetHost? _detailHost;
     private Timer? _timer;
@@ -944,9 +944,11 @@ public sealed class ShellPage : Component
 
         if (ui.SettingsOpen)
         {
-            _aboutPane ??= new AboutPane();
-            _aboutPane.Model = model;
-            layer.Children.Add(Overlays.BuildSettings(model, ui, _aboutPane, settingsIn));
+            _settingsPane ??= new SettingsPane();
+            _settingsPane.Model = model;
+            _settingsPane.RequestedCategory = ui.SettingsCategory;
+            _settingsPane.AnimateIn = settingsIn;
+            layer.Children.Add(_settingsPane);
         }
 
         if (ui.LegalDocument is { } legalDocument)
@@ -1340,7 +1342,7 @@ public sealed class ShellPage : Component
             }
             else if (ui.Page == AppPage.Startup)
             {
-                List<StartupItem> visible = StartupViewLogic.Filter(model.StartupItems.Peek(), ui.StartupSearch, ui.StartupStatusFilter, ui.StartupLocationFilter);
+                List<StartupItem> visible = StartupPage.VisibleRows(model, ui);
                 model.SelectAllStartup(visible);
             }
             else if (ui.Page == AppPage.Connections)
@@ -1603,7 +1605,7 @@ public sealed class ShellPage : Component
 
         if (ui.Page == AppPage.Startup)
         {
-            List<StartupItem> rows = StartupViewLogic.Filter(model.StartupItems.Peek(), ui.StartupSearch, ui.StartupStatusFilter, ui.StartupLocationFilter);
+            List<StartupItem> rows = StartupPage.VisibleRows(model, ui);
             int current = -1;
             for (int i = 0; i < rows.Count; i++)
             {
@@ -1691,7 +1693,7 @@ public sealed class ShellPage : Component
         }
         else if (ui.Page == AppPage.Startup)
         {
-            startups = StartupViewLogic.Filter(model.StartupItems.Peek(), ui.StartupSearch, ui.StartupStatusFilter, ui.StartupLocationFilter);
+            startups = StartupPage.VisibleRows(model, ui);
             for (int i = 0; i < startups.Count; i++)
             {
                 names.Add(startups[i].Name);
