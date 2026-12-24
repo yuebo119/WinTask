@@ -235,10 +235,10 @@ internal sealed class ChartAreaView : Component
         tipX = Math.Clamp(tipX, rect.X + 4f, Math.Max(rect.X + 4f, rect.Right - 4f - _tipWidth));
         float tipY = rect.Y + 8f;
         var box = new Rect(tipX, tipY, _tipWidth, _tipHeight);
-        Color tipBg = Dark ? Color.FromRgb(64, 64, 64) : Color.FromRgb(255, 255, 255);
-        Color tipBorder = Dark ? Color.FromRgb(102, 102, 102) : Color.FromRgb(216, 219, 226);
-        Color tipFg = Dark ? Color.FromRgb(240, 240, 240) : Color.FromRgb(21, 23, 28);
-        Color tipMuted = Dark ? Color.FromRgb(168, 168, 168) : Color.FromRgb(102, 109, 124);
+        Color tipBg = Dark ? Color.FromRgb(51, 51, 56) : Color.FromRgb(255, 255, 255);
+        Color tipBorder = Dark ? Color.FromRgb(74, 74, 81) : Color.FromRgb(216, 219, 226);
+        Color tipFg = Dark ? Color.FromRgb(237, 237, 241) : Color.FromRgb(21, 23, 28);
+        Color tipMuted = Dark ? Color.FromRgb(160, 160, 168) : Color.FromRgb(102, 109, 124);
         dc.FillRoundRect(new RoundRect(box, 5f), tipBg);
         dc.StrokeRoundRect(new RoundRect(box, 5f), tipBorder, new Stroke(1f));
 

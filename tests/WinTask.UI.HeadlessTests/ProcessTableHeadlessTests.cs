@@ -1671,7 +1671,7 @@ public sealed class ProcessTableHeadlessTests
         double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out double parsed) ? parsed : -1d;
 
     [Test]
-    public async Task Dark_theme_uses_neutral_graphite_layers_with_readable_contrast()
+    public async Task Dark_theme_uses_cool_charcoal_layers_with_clear_borders()
     {
         string block = ExtractCssBlock(ShellStyles.Css, ".wt-app[data-wt-dark=\"true\"]");
         string chrome = CssToken(block, "--wt-chrome");
@@ -1683,21 +1683,30 @@ public sealed class ProcessTableHeadlessTests
         string fg2 = CssToken(block, "--wt-fg2");
         string muted = CssToken(block, "--wt-muted-fg");
         string primary = CssToken(block, "--wt-primary");
+        string border = CssToken(block, "--wt-border-subtle");
+        string line = CssToken(block, "--wt-line");
 
         string[] layers = [chrome, bg, card, surface, elevated];
         double previous = -1d;
         foreach (string layer in layers)
         {
             (int r, int g, int b) = ParseHex(layer);
-            await Assert.That(r).IsEqualTo(g).Because("dark layers use neutral graphite without blue cast: " + layer);
-            await Assert.That(g).IsEqualTo(b).Because("dark layers use neutral graphite without blue cast: " + layer);
+            await Assert.That(b).IsGreaterThanOrEqualTo(r + 3).Because("dark layers follow the cool charcoal reference (slight blue cast): " + layer);
+            await Assert.That(b).IsLessThanOrEqualTo(r + 6).Because("dark layers stay restrained charcoal gray: " + layer);
+            await Assert.That(r).IsEqualTo(g).Because("dark layers keep equal red/green channels: " + layer);
             double luminance = RelativeLuminance(layer);
             await Assert.That(luminance).IsGreaterThan(previous).Because("layers ascending chrome < bg < card < surface < elevated");
             previous = luminance;
         }
 
-        await Assert.That(RelativeLuminance(bg)).IsGreaterThanOrEqualTo(0.02d).Because("dark canvas is brightened for comfortable night viewing");
-        await Assert.That(RelativeLuminance(card)).IsGreaterThanOrEqualTo(0.026d).Because("dark card layer is brightened with the canvas");
+        (int bgR, _, _) = ParseHex(bg);
+        (int cardR, _, _) = ParseHex(card);
+        (int borderR, _, _) = ParseHex(border);
+        (int lineR, _, _) = ParseHex(line);
+        await Assert.That(cardR - bgR).IsGreaterThanOrEqualTo(8).Because("card clearly separates from the dark canvas");
+        await Assert.That(borderR - cardR).IsGreaterThanOrEqualTo(12).Because("card outline is crisp against the card fill");
+        await Assert.That(lineR - cardR).IsGreaterThanOrEqualTo(8).Because("row dividers remain visible on cards");
+        await Assert.That(ContrastRatio(border, card)).IsGreaterThanOrEqualTo(1.2d);
         await Assert.That(ContrastRatio(fg, card)).IsGreaterThanOrEqualTo(7d);
         await Assert.That(ContrastRatio(fg2, card)).IsGreaterThanOrEqualTo(4.5d);
         await Assert.That(ContrastRatio(muted, card)).IsGreaterThanOrEqualTo(4.5d);
@@ -1705,14 +1714,16 @@ public sealed class ProcessTableHeadlessTests
 
         string groupCss = ExtractCssBlock(ShellStyles.Css, ".wt-mt-row.group");
         await Assert.That(groupCss).DoesNotContain("background").Because("group rows keep the card surface instead of a full-row tint");
+        await Assert.That(ShellStyles.Css).Contains(".wt-app[data-wt-dark=\"true\"] .wt-settings-nav { background: var(--wt-bg);").Because("dark settings sidebar uses the canvas layer like the reference");
+        await Assert.That(ShellStyles.Css).Contains(".wt-app[data-wt-dark=\"true\"] .wt-settings-list-card > .wt-field-row + .wt-field-row { border-top: 1px solid var(--wt-line); }").Because("dark settings rows keep visible dividers");
 
         ProcessRow[] data = ProcessRowFactory.CreateSynthetic(5);
         ProcessViewRow[] view = ProcessViewLogic.BuildView(data, null, ProcessSort.Default, ProcessViewMode.List);
         var tableHost = new UiHost(new DarkScrollHost(view), 1240, 800);
         byte[] pixels = RenderFrame(tableHost);
         int offset = (700 * 1240 + 600) * 4;
-        (int cardR, int cardG, int cardB) = ParseHex(card);
-        await Assert.That(pixels[offset]).IsEqualTo((byte)cardR).Because("dark table surface matches the CSS card layer");
+        (int cardRgb, int cardG, int cardB) = ParseHex(card);
+        await Assert.That(pixels[offset]).IsEqualTo((byte)cardRgb).Because("dark table surface matches the CSS card layer");
         await Assert.That(pixels[offset + 1]).IsEqualTo((byte)cardG);
         await Assert.That(pixels[offset + 2]).IsEqualTo((byte)cardB);
     }

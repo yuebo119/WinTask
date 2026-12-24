@@ -163,6 +163,7 @@ internal static class Program
         Console.WriteLine("Captured detail-sheet-1240x800.png");
 
         Shot(outDir, textEngine, runtime, "settings-appearance-1240x800.png", setup: model => model.OpenSettings("appearance"));
+        Shot(outDir, textEngine, runtime, "settings-appearance-dark-1240x800.png", configure: s => s.Appearance.Theme = AppTheme.Dark, setup: model => model.OpenSettings("appearance"));
         Shot(outDir, textEngine, runtime, "settings-components-1240x800.png", setup: model => model.OpenSettings("components"));
         Shot(outDir, textEngine, runtime, "about-1240x800.png", setup: model => model.OpenSettings("about"));
         Shot(outDir, textEngine, runtime, "about-update-1240x800.png", setup: model =>

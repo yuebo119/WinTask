@@ -92,48 +92,48 @@ public static class ShellStyles
             line-height: 1.45;
             -webkit-font-smoothing: subpixel-antialiased;
         }
-        /* Dark theme: refined graphite-gray layers (chrome < canvas < card < surface < elevated) with soft contrast. */
+        /* Dark theme: cool charcoal layers matched to the reference settings UI (chrome < canvas < card < surface < elevated) with crisp borders. */
         .wt-app[data-wt-dark="true"] {
-            --wt-bg: #272727;
-            --wt-chrome: #212121;
-            --wt-muted: #363636;
-            --wt-card: #2e2e2e;
-            --wt-surface: #363636;
-            --wt-elevated: #404040;
-            --wt-control: #3a3a3a;
-            --wt-fg: #f0f0f0;
-            --wt-fg2: #d4d4d4;
-            --wt-muted-fg: #a8a8a8;
-            --wt-muted-2: #828282;
-            --wt-border: #505050;
-            --wt-border-subtle: #404040;
-            --wt-border-strong: #666666;
-            --wt-line: rgba(255, 255, 255, 0.08);
-            --wt-card-fg: #f0f0f0;
+            --wt-bg: #1a1a1e;
+            --wt-chrome: #17171b;
+            --wt-muted: #2a2a2f;
+            --wt-card: #232327;
+            --wt-surface: #2c2c31;
+            --wt-elevated: #333338;
+            --wt-control: #343439;
+            --wt-fg: #ededf1;
+            --wt-fg2: #d4d4da;
+            --wt-muted-fg: #a0a0a8;
+            --wt-muted-2: #7c7c85;
+            --wt-border: #3d3d43;
+            --wt-border-subtle: #333338;
+            --wt-border-strong: #4a4a51;
+            --wt-line: #2c2c31;
+            --wt-card-fg: #ededf1;
             --wt-primary: #7aa9ff;
             --wt-primary-hover: #9dc1ff;
             --wt-primary-fg: #0b1524;
-            --wt-primary-soft: rgba(122, 169, 255, 0.18);
+            --wt-primary-soft: rgba(122, 169, 255, 0.16);
             --wt-destructive: #f08a8a;
-            --wt-accent: #363636;
-            --wt-input: #393939;
-            --wt-secondary: #303030;
+            --wt-accent: #2c2c31;
+            --wt-input: #202024;
+            --wt-secondary: #2a2a2f;
             --wt-ring: #7aa9ff;
-            --wt-hover: #3b3b3b;
-            --wt-sel: #3d4c60;
-            --wt-res-hover: #3d3d3d;
-            --wt-res-sel: #3b4757;
-            --wt-head-hover: rgba(255, 255, 255, 0.07);
-            --wt-shadow-control: 0 1px 2px rgba(0, 0, 0, 0.24);
-            --wt-shadow-lift: 0 12px 26px rgba(0, 0, 0, 0.34), 0 2px 8px rgba(0, 0, 0, 0.18);
-            --wt-shadow-sheet: -22px 0 48px -24px rgba(0, 0, 0, 0.4);
-            --wt-shadow-sheet-bottom: 0 -16px 36px rgba(0, 0, 0, 0.3);
-            --wt-scrim: rgba(0, 0, 0, 0.46);
-            --wt-scrim-soft: rgba(0, 0, 0, 0.34);
-            --wt-table-head: #292929;
-            --wt-table-head-hover: #363636;
-            --wt-table-head-fg: #b0b0b0;
-            --wt-table-head-strong: #e4e4e4;
+            --wt-hover: #2e2e33;
+            --wt-sel: #2f3d50;
+            --wt-res-hover: #232327;
+            --wt-res-sel: #2c3b4c;
+            --wt-head-hover: #2c2c31;
+            --wt-shadow-control: 0 1px 2px rgba(0, 0, 0, 0.32);
+            --wt-shadow-lift: 0 12px 26px rgba(0, 0, 0, 0.42), 0 2px 8px rgba(0, 0, 0, 0.24);
+            --wt-shadow-sheet: -22px 0 48px -24px rgba(0, 0, 0, 0.52);
+            --wt-shadow-sheet-bottom: 0 -16px 36px rgba(0, 0, 0, 0.4);
+            --wt-scrim: rgba(0, 0, 0, 0.55);
+            --wt-scrim-soft: rgba(0, 0, 0, 0.4);
+            --wt-table-head: #1f1f23;
+            --wt-table-head-hover: #2c2c31;
+            --wt-table-head-fg: #a6a6ae;
+            --wt-table-head-strong: #e4e4ea;
             --wt-success: #5fd08a;
             --wt-success-soft: rgba(95, 208, 138, 0.14);
             --wt-success-border: rgba(95, 208, 138, 0.28);
@@ -147,12 +147,12 @@ public static class ShellStyles
             --wt-heat-mid-bg: rgba(250, 204, 21, 0.19);
             --wt-heat-high-bg: rgba(249, 115, 22, 0.23);
             --wt-heat-critical-bg: rgba(239, 68, 68, 0.29);
-            --wt-heat-low-fg: #f4f4f4;
-            --wt-heat-mid-fg: #f4f4f4;
-            --wt-heat-high-fg: #f4f4f4;
-            --wt-heat-critical-fg: #f4f4f4;
-            --wt-scroll-thumb: rgba(255, 255, 255, 0.26);
-            --wt-scroll-thumb-hover: rgba(255, 255, 255, 0.42);
+            --wt-heat-low-fg: #f2f2f5;
+            --wt-heat-mid-fg: #f2f2f5;
+            --wt-heat-high-fg: #f2f2f5;
+            --wt-heat-critical-fg: #f2f2f5;
+            --wt-scroll-thumb: rgba(255, 255, 255, 0.24);
+            --wt-scroll-thumb-hover: rgba(255, 255, 255, 0.4);
             --wt-scroll-track: transparent;
             --wt-shadow-card: none;
             --wt-shadow-pop: 0 24px 60px -16px rgba(0, 0, 0, 0.5), 0 6px 16px rgba(0, 0, 0, 0.28);
@@ -822,6 +822,17 @@ public static class ShellStyles
         .wt-settings-section-body { display: flex; flex-direction: column; gap: 8px; }
         .wt-settings-section-body > .wt-field-row { background: var(--wt-card); border-radius: 8px; padding: 12px 14px; gap: 16px; }
         .wt-settings-section-body > .wt-notice-box { background: var(--wt-card); }
+        .wt-app[data-wt-dark="true"] .wt-settings-nav { background: var(--wt-bg); border-right-color: var(--wt-border-subtle); }
+        .wt-app[data-wt-dark="true"] .wt-settings,
+        .wt-app[data-wt-dark="true"] .wt-settings-footer { background: var(--wt-bg); }
+        .wt-app[data-wt-dark="true"] .wt-settings-footer { border-top-color: var(--wt-border-subtle); }
+        .wt-app[data-wt-dark="true"] .wt-settings-section-body > .wt-field-row,
+        .wt-app[data-wt-dark="true"] .wt-settings-list-card,
+        .wt-app[data-wt-dark="true"] .wt-settings-section-body > .wt-notice-box,
+        .wt-app[data-wt-dark="true"] .wt-settings-section-body > .wt-hist-settings-card,
+        .wt-app[data-wt-dark="true"] .wt-settings-section-body > .wt-rule-editor,
+        .wt-app[data-wt-dark="true"] .wt-settings-section-body > .wt-rule-row,
+        .wt-app[data-wt-dark="true"] .wt-settings-section-body > .wt-about-card { border: 1px solid var(--wt-border-subtle); }
         .wt-settings-section-body > .wt-hist-settings-card,
         .wt-settings-section-body > .wt-rule-editor,
         .wt-settings-section-body > .wt-rule-row,
@@ -834,6 +845,7 @@ public static class ShellStyles
         .wt-settings-footnote { font-size: 11.5px; color: var(--wt-muted-fg); }
         .wt-settings-list-card { background: var(--wt-card); border-radius: 8px; padding: 4px 14px; display: flex; flex-direction: column; gap: 0; }
         .wt-settings-list-card > .wt-field-row { padding: 12px 0; }
+        .wt-app[data-wt-dark="true"] .wt-settings-list-card > .wt-field-row + .wt-field-row { border-top: 1px solid var(--wt-line); }
         .wt-field-row { display: flex; align-items: center; justify-content: space-between; gap: 18px; padding: 11px 0; }
         .wt-field-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
         .wt-field-label { font-size: 13px; color: var(--wt-fg); }
