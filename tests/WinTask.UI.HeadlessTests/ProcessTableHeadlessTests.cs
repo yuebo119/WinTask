@@ -1056,11 +1056,18 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(host.Root.RootElement.TextContent).Contains("120 秒").WithComparison(StringComparison.Ordinal);
 
         model.SetCpuChartMode(CpuChartMode.Logical);
-        host.RunFrames();
+        host.RunFrames(20);
         string logical = host.Root.RootElement.TextContent;
         await Assert.That(logical).Contains("4 个 · 120 秒窗口").WithComparison(StringComparison.Ordinal);
-        await Assert.That(logical).Contains("CPU 0").WithComparison(StringComparison.Ordinal);
-        await Assert.That(logical).Contains("CPU 3").WithComparison(StringComparison.Ordinal);
+        await Assert.That(logical).Contains("4.10 GHz").WithComparison(StringComparison.Ordinal);
+        List<Element> logicalCards = host.FindAll(e => HasClassToken(e, "wt-core"));
+        await Assert.That(logicalCards.Count).IsEqualTo(4);
+        await Assert.That(logicalCards[0].GetAttribute("aria-label")).IsEqualTo("CPU 0, 4.10 GHz, 25.0%");
+        await Assert.That(logicalCards[3].GetAttribute("aria-label")).IsEqualTo("CPU 3, 3.85 GHz, 0.0%");
+        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-core-chart-svg")).Count).IsEqualTo(4).Because("each logical processor renders its own grid + gradient chart");
+        await Assert.That(host.FindAll(e => HasClass(e, "wt-cores-block") && HasClass(e, "expanded")).Count).IsEqualTo(1);
+        await Assert.That(host.FindAll(e => HasClass(e, "wt-stats-card")).Count).IsEqualTo(1).Because("logical processor view keeps live stats beside the grid like Task Manager");
+        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-stats-card")).First().TextContent).Contains("4.10 GHz").WithComparison(StringComparison.Ordinal);
 
         model.SetCpuChartMode(CpuChartMode.Numa);
         host.RunFrames();
@@ -1077,6 +1084,56 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(memory).Contains("已压缩").WithComparison(StringComparison.Ordinal);
         await Assert.That(memory).Contains("硬件保留").WithComparison(StringComparison.Ordinal);
         await Assert.That(host.FindAll(e => HasClass(e, "wt-mem-seg")).Count).IsGreaterThan(0);
+    }
+
+    [Test]
+    public async Task PerformancePage_stats_refresh_live_for_each_snapshot_and_include_seconds()
+    {
+        AppRuntime runtime = CreateRuntime(snapshotSource: new RealtimeStatsProcessSource());
+        await runtime.Sampler.SampleOnceAsync();
+        var settings = ChineseSettings();
+        settings.Startup.DefaultPage = AppPage.Performance;
+        var page = new ShellPage { Runtime = runtime, Settings = settings, AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames(20);
+        AppModel model = page.Model!;
+
+        Element StatsCard() => host.FindAll(e => HasClassToken(e, "wt-stats-card")).First();
+        string firstCpu = StatsCard().TextContent;
+        await Assert.That(firstCpu).Contains("10.0%").WithComparison(StringComparison.Ordinal);
+        await Assert.That(firstCpu).Contains("3.20 GHz").WithComparison(StringComparison.Ordinal);
+        await Assert.That(firstCpu).Contains("线程111").WithComparison(StringComparison.Ordinal);
+        await Assert.That(firstCpu).Contains("句柄1111").WithComparison(StringComparison.Ordinal);
+        await Assert.That(firstCpu).Contains("0 天 1 小时 0 分 0 秒").WithComparison(StringComparison.Ordinal);
+
+        await runtime.Sampler.SampleOnceAsync();
+        page.RefreshNow();
+        host.RunFrames(20);
+        string secondCpu = StatsCard().TextContent;
+        await Assert.That(secondCpu).Contains("55.0%").WithComparison(StringComparison.Ordinal);
+        await Assert.That(secondCpu).Contains("4.25 GHz").WithComparison(StringComparison.Ordinal);
+        await Assert.That(secondCpu).Contains("线程555").WithComparison(StringComparison.Ordinal);
+        await Assert.That(secondCpu).Contains("句柄5555").WithComparison(StringComparison.Ordinal);
+        await Assert.That(secondCpu).Contains("0 天 1 小时 0 分 1 秒").WithComparison(StringComparison.Ordinal);
+        await Assert.That(secondCpu).IsNotEqualTo(firstCpu);
+
+        model.SelectResource(1);
+        host.RunFrames(20);
+        string secondMemory = StatsCard().TextContent;
+        await Assert.That(secondMemory).Contains("2.0 GB").WithComparison(StringComparison.Ordinal);
+        await Assert.That(secondMemory).Contains("200.0 MB").WithComparison(StringComparison.Ordinal);
+        await Assert.That(secondMemory).Contains("256.0 MB").WithComparison(StringComparison.Ordinal);
+
+        await runtime.Sampler.SampleOnceAsync();
+        page.RefreshNow();
+        host.RunFrames(20);
+        string thirdMemory = StatsCard().TextContent;
+        await Assert.That(thirdMemory).Contains("3.0 GB").WithComparison(StringComparison.Ordinal);
+        await Assert.That(thirdMemory).Contains("300.0 MB").WithComparison(StringComparison.Ordinal);
+        await Assert.That(thirdMemory).Contains("384.0 MB").WithComparison(StringComparison.Ordinal);
+        await Assert.That(thirdMemory).Contains("4.0 GB").WithComparison(StringComparison.Ordinal);
+        await Assert.That(thirdMemory).IsNotEqualTo(secondMemory);
     }
 
     [Test]
@@ -1639,10 +1696,15 @@ public sealed class ProcessTableHeadlessTests
             previous = luminance;
         }
 
+        await Assert.That(RelativeLuminance(bg)).IsGreaterThanOrEqualTo(0.02d).Because("dark canvas is brightened for comfortable night viewing");
+        await Assert.That(RelativeLuminance(card)).IsGreaterThanOrEqualTo(0.026d).Because("dark card layer is brightened with the canvas");
         await Assert.That(ContrastRatio(fg, card)).IsGreaterThanOrEqualTo(7d);
         await Assert.That(ContrastRatio(fg2, card)).IsGreaterThanOrEqualTo(4.5d);
         await Assert.That(ContrastRatio(muted, card)).IsGreaterThanOrEqualTo(4.5d);
         await Assert.That(ContrastRatio(primary, card)).IsGreaterThanOrEqualTo(4.5d);
+
+        string groupCss = ExtractCssBlock(ShellStyles.Css, ".wt-mt-row.group");
+        await Assert.That(groupCss).DoesNotContain("background").Because("group rows keep the card surface instead of a full-row tint");
 
         ProcessRow[] data = ProcessRowFactory.CreateSynthetic(5);
         ProcessViewRow[] view = ProcessViewLogic.BuildView(data, null, ProcessSort.Default, ProcessViewMode.List);
@@ -3004,7 +3066,9 @@ public sealed class ProcessTableHeadlessTests
                 LogicalProcessorCount = 4,
                 PhysicalCoreCount = 4,
                 TotalPercent = MetricValue<double>.Valid(12.5, MetricSource.NtSnapshot),
-                Cores = [new CpuCoreSample(0, 25), new CpuCoreSample(1, 75), new CpuCoreSample(2, 50), new CpuCoreSample(3, 0)],
+                CurrentFrequencyMhz = MetricValue<double>.Valid(4100, MetricSource.Win32),
+                BaseFrequencyMhz = MetricValue<double>.Valid(3600, MetricSource.Registry),
+                Cores = [new CpuCoreSample(0, 25, 4100), new CpuCoreSample(1, 75, 4050), new CpuCoreSample(2, 50, 3900), new CpuCoreSample(3, 0, 3850)],
                 NumaNodes = [new CpuNumaNodeSample(0, 50)],
             };
             var memory = new MemorySystemMetrics
@@ -3033,6 +3097,79 @@ public sealed class ProcessTableHeadlessTests
                 new(new ProcessKey(100, 1000), 0, "notepad.exe", @"C:\Windows\notepad.exe", _calls * 10_000_000L, 4, 100, 8, 1, 64L * 1024 * 1024, 70L * 1024 * 1024, 80L * 1024 * 1024, _calls * 1000, 0, 0, 0, 0, 0, false, false, false, true),
             };
             return ValueTask.FromResult(Result<RawProcessBatch>.Success(new RawProcessBatch(processes.ToArray(), CpuSystemMetrics.Unavailable, MemorySystemMetrics.Unavailable, TimestampUnixMs, _calls)));
+        }
+    }
+
+    private sealed class RealtimeStatsProcessSource : IProcessSnapshotSource
+    {
+        private int _call;
+
+        private static RawProcessSample Sample(uint pid, int threads, int handles, long cpuTicks) =>
+            new(
+                new ProcessKey(pid, 60_000 + pid),
+                0,
+                "stats.exe",
+                @"C:\stats.exe",
+                cpuTicks,
+                threads,
+                handles,
+                8,
+                1,
+                32L * 1024 * 1024,
+                40L * 1024 * 1024,
+                48L * 1024 * 1024,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                false,
+                false,
+                false,
+                true);
+
+        public ValueTask<Result<RawProcessBatch>> ReadAsync(CancellationToken cancellationToken = default)
+        {
+            _call++;
+            RawProcessSample[] processes = _call switch
+            {
+                1 => [Sample(100, 111, 1111, 1_000_000)],
+                2 => [Sample(100, 222, 2222, 2_000_000), Sample(101, 333, 3333, 3_000_000)],
+                _ => [Sample(100, 444, 4444, 3_000_000), Sample(101, 555, 5555, 4_000_000), Sample(102, 666, 6666, 5_000_000)],
+            };
+            long totalMemory = 8L * 1024 * 1024 * 1024;
+            long usedGb = _call == 1 ? 1 : _call == 2 ? 2 : 3;
+            long usedBytes = usedGb * 1024L * 1024 * 1024;
+            var cpu = new CpuSystemMetrics
+            {
+                LogicalProcessorCount = 2,
+                PhysicalCoreCount = 1,
+                TotalPercent = MetricValue<double>.Valid(_call == 1 ? 10 : _call == 2 ? 55 : 77, MetricSource.NtSnapshot),
+                CurrentFrequencyMhz = MetricValue<double>.Valid(_call == 1 ? 3200 : _call == 2 ? 4250 : 3900, MetricSource.Win32),
+                BaseFrequencyMhz = MetricValue<double>.Valid(3000, MetricSource.Registry),
+                Cores = [new CpuCoreSample(0, 25, 4100), new CpuCoreSample(1, 75, 4050)],
+                UptimeSeconds = 3599 + _call,
+            };
+            var memory = new MemorySystemMetrics
+            {
+                TotalBytes = MetricValue<long>.Valid(totalMemory, MetricSource.Win32),
+                AvailableBytes = MetricValue<long>.Valid(totalMemory - usedBytes, MetricSource.Win32),
+                UsedBytes = MetricValue<long>.Valid(usedBytes, MetricSource.Win32),
+                CompressedBytes = MetricValue<long>.Valid(_call * 100L * 1024 * 1024, MetricSource.Win32),
+                CommitTotalBytes = MetricValue<long>.Valid((_call + 1L) * 1024 * 1024 * 1024, MetricSource.Win32),
+                CommitLimitBytes = MetricValue<long>.Valid(16L * 1024 * 1024 * 1024, MetricSource.Win32),
+                CachedBytes = MetricValue<long>.Valid(_call * 128L * 1024 * 1024, MetricSource.Win32),
+                PagedPoolBytes = MetricValue<long>.Valid(_call * 16L * 1024 * 1024, MetricSource.Win32),
+                NonPagedPoolBytes = MetricValue<long>.Valid(_call * 8L * 1024 * 1024, MetricSource.Win32),
+                HardwareReservedBytes = MetricValue<long>.Valid(64L * 1024 * 1024, MetricSource.Win32),
+            };
+            return ValueTask.FromResult(Result<RawProcessBatch>.Success(new RawProcessBatch(
+                processes,
+                cpu,
+                memory,
+                DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                _call)));
         }
     }
 
@@ -3080,7 +3217,9 @@ public sealed class ProcessTableHeadlessTests
                 LogicalProcessorCount = 4,
                 PhysicalCoreCount = 4,
                 TotalPercent = MetricValue<double>.Valid(12.5, MetricSource.NtSnapshot),
-                Cores = [new CpuCoreSample(0, 25), new CpuCoreSample(1, 75), new CpuCoreSample(2, 50), new CpuCoreSample(3, 0)],
+                CurrentFrequencyMhz = MetricValue<double>.Valid(4100, MetricSource.Win32),
+                BaseFrequencyMhz = MetricValue<double>.Valid(3600, MetricSource.Registry),
+                Cores = [new CpuCoreSample(0, 25, 4100), new CpuCoreSample(1, 75, 4050), new CpuCoreSample(2, 50, 3900), new CpuCoreSample(3, 0, 3850)],
                 NumaNodes = [new CpuNumaNodeSample(0, 50)],
             };
             var memory = new MemorySystemMetrics

@@ -1,6 +1,6 @@
 # ADR-0039：中性灰阶暗色主题与统一行悬停详情卡
 
-- 状态：已接受
+- 状态：已接受（暗色色阶由 ADR-0041 提亮）
 - 日期：2026-12-24
 - 关联：docs/wintask-ui-ux-spec.md §2.1/§2.5/§7.4/§8、docs/wintask-task-list.md 0.4-001/0.4-002、docs/wintask-0.4.0-verification.md
 

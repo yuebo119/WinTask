@@ -44,6 +44,9 @@ internal static unsafe partial class NativeMethods
     internal static partial int GetPhysicallyInstalledSystemMemory(out ulong totalMemoryInKilobytes);
 
     [LibraryImport("kernel32.dll")]
+    internal static partial uint GetActiveProcessorCount(ushort groupNumber);
+
+    [LibraryImport("kernel32.dll")]
     internal static partial ulong GetTickCount64();
 
     [LibraryImport("kernel32.dll", SetLastError = true)]

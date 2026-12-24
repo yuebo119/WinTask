@@ -4,8 +4,8 @@
 |---|---|
 | 日期 | 2026-12-24 |
 | 环境 | Windows 10 22H2 x64（19045）；.NET SDK 11.0.101；运行时 11.0.1；AwAUI 0.3.11（ADR-0027）；TUnit 1.95.10；Microsoft.Data.Sqlite 11.0.1 + SQLite 3.55.0；标准权限会话 |
-| 范围 | 0.4.0 已完成批次：0.4-001 统一行悬停详情卡（进程/服务/启动/连接）；0.4-002 暗色主题中性灰阶统一（ADR-0039）；0.4-003 MCP 完善（版本统一、`list_services`/`list_startup` 只读白名单工具、`readOnlyHint`）；0.4-009 服务/启动/连接统一列排序；0.4-010 统一模态框与重做选择列弹窗；0.4-011 单页滚动设置与 13 分类重排（ADR-0040）；0.4-012 用户反馈修复（性能统计栏数值截断、进程表网络占比与表头精度、ETW IPv6 TCP/UDP 流量）；0.4-004 可访问性自动化部分；0.4-005 边界测试与性能回归；0.4-008 本轮门禁复验 |
-| 结论 | 已落地并通过本地自动化验证：Release 构建 0 警告/0 错误、**273/273 测试通过**（Domain 20、Engine 103、Windows 集成 44、UI Headless 87、Architecture 19）、`dotnet format --verify-no-changes` 通过、`--check-english` 通过、48 张黄金截图生成并人工查看悬停/暗色/设置/列弹窗/文件占用/高级设置/法律弹窗与统计信息栏场景、依赖漏洞审计无已知漏洞、NativeAOT 单文件发布成功（`WinTask.exe` **27,216,896 字节**，SHA-256 `5b043754e8be43ee14fb46f433709537366b46d2ef2f22559463522487605a82`，`--version` 与 `--cli performance --json` 冒烟通过）。**0.4.0 尚未完成、未发布**：可访问性人工验收、空闲工作集门禁、7 天 soak、外部哈希信誉查询与最终发布门禁仍待后续；**更多语言按用户 2026-12-24 决定暂不纳入 0.4.0，移至 0.5+**。 |
+| 范围 | 0.4.0 已完成批次：0.4-001 统一行悬停详情卡（进程/服务/启动/连接）；0.4-002 暗色主题中性灰阶统一（ADR-0039）；0.4-003 MCP 完善（版本统一、`list_services`/`list_startup` 只读白名单工具、`readOnlyHint`）；0.4-009 服务/启动/连接统一列排序；0.4-010 统一模态框与重做选择列弹窗；0.4-011 单页滚动设置与 13 分类重排（ADR-0040）；0.4-012 用户反馈修复（性能统计栏数值截断、进程表网络占比与表头精度、ETW IPv6 TCP/UDP 流量）；0.4-013 暗色灰阶提亮与分组行去底色、逻辑处理器实时频率网格/渐变曲线、CPU 与内存统计实时刷新与秒级 uptime（ADR-0041）；0.4-004 可访问性自动化部分；0.4-005 边界测试与性能回归；0.4-008 本轮门禁复验 |
+| 结论 | 已落地并通过本地自动化验证：Release 构建 0 警告/0 错误、**274/274 测试通过**（Domain 20、Engine 103、Windows 集成 44、UI Headless 88、Architecture 19）、`dotnet format --verify-no-changes` 通过、`--check-english` 通过、49 张黄金截图生成并人工查看悬停/暗色/逻辑处理器/设置/列弹窗/文件占用/高级设置/法律弹窗与统计信息栏场景、依赖漏洞审计无已知漏洞、NativeAOT 单文件发布成功（`WinTask.exe` **27,231,744 字节**，SHA-256 `225464690b6cfac9d316c2205ed00cde16cb11ca85e1bd1870982c93f51567fd`，`--version` 与 `--cli performance --json` 冒烟通过）。**0.4.0 尚未完成、未发布**：可访问性人工验收、空闲工作集门禁、7 天 soak、外部哈希信誉查询与最终发布门禁仍待后续；**更多语言按用户 2026-12-24 决定暂不纳入 0.4.0，移至 0.5+**。 |
 
 ---
 
@@ -15,27 +15,28 @@
 |---|---|---|
 | 0.4-001 进程悬停卡 | `ProcessTablePainter` 的唯一名称列悬停详情卡：`应用名 (exe)` + `PID`/`N 个进程`、完整路径（缺失显示 `路径不可用`，等宽折行最多 2 行）、`用户 · 状态标记`（**不显示 CPU/内存**）、搜索命中原因与摘录；仅在名称列触发并跟随鼠标指针，显示前延迟 180 ms、淡入 120 ms、淡出 100 ms；在 `DrawingSurface` 内自绘，零 DOM 重建；通过 `Root.Clock` 调度渲染帧；新增 `LastHoverTooltipText` 诊断文本供测试断言 | `src/WinTask.UI/HoverCardTiming.cs`、`ProcessTablePainter.cs`、`ProcessTable.cs` |
 | 0.4-001 管理页悬停卡 | 新增 `ManagementUi.HoverTip`（标题/副标题/字段/说明，字段折行）与 `RowTipController`（页面级绝对定位卡片；只在名称单元格绑定事件，跟随鼠标指针，180 ms 延迟 + 120 ms 淡入 + 100 ms 淡出，`Root.Clock` 调度，`RequestAfterLayout` 边界修正）；服务/启动/连接行及连接分组行预构建隐藏卡片，`SetStyleOverride` 切换 `display/opacity/left/top`；滚动、离开页面、卸载时隐藏；悬停不重建表格、不改 `State<T>` | `src/WinTask.UI/ManagementUi.cs`、`ServicesPage.cs`、`StartupPage.cs`、`ConnectionsPage.cs`、`ShellStyles.cs` |
-| 0.4-002 高级灰阶暗色主题 | `ShellStyles` 暗色 token 重写为五级中性高级灰（chrome `#1a1a1a` / bg `#202020` / card `#262626` / surface `#2e2e2e` / elevated `#363636`），文字 `#ededed`/`#cfcfcf`/`#a0a0a0`，边框 `#3a3a3a`/`#313131`/`#4d4d4d`，悬停 `#313131`，选中 `#34404e`，主色 `#7aa9ff`；同步 `ProcessTablePalette.Dark`、`ChartAreaView` 提示框、`WindowsMonitorOverlay` 暗色覆盖层 | `src/WinTask.UI/ShellStyles.cs`、`ProcessTablePainter.cs`、`ChartAreaView.cs`、`src/WinTask.Windows/WindowsMonitorOverlay.cs` |
+| 0.4-002 高级灰阶暗色主题 | `ShellStyles` 暗色 token 重写为五级中性高级灰（ADR-0039 初版 `#1a1a1a`/`#202020`/`#262626`/`#2e2e2e`/`#363636`，2026-12-24 已按 0.4-013 / ADR-0041 提亮为 `#212121`/`#272727`/`#2e2e2e`/`#363636`/`#404040`，见 §8）；同步 `ProcessTablePalette.Dark`、`ChartAreaView` 提示框、`WindowsMonitorOverlay`/`WindowsTrayIcon` 暗色覆盖层 | `src/WinTask.UI/ShellStyles.cs`、`ProcessTablePainter.cs`、`ChartAreaView.cs`、`src/WinTask.Windows/WindowsMonitorOverlay.cs`、`WindowsTrayIcon.cs` |
 | 0.4-003 MCP 完善 | `initialize` 版本改取 `AppRuntime.DefaultVersion`（不再硬编码）；工具全部添加 `annotations.readOnlyHint=true`；新增 `list_services` 与 `list_startup` 只读工具及源生成 JSON 模型；`RuntimeMcpDataSource` 接入 `IServiceStore`/`IStartupStore` 并映射白名单字段（服务：名称/显示名/状态/启动类型/延迟启动/PID/受保护；启动：名称/发布者/启用/位置/需管理员/失效）；无账户、镜像路径、命令行、启动路径、连接地址等敏感字段 | `src/WinTask.Engine/McpServer.cs`、`src/WinTask.Domain/CliModels.cs`、`DomainJsonContext.cs`、`src/WinTask.Desktop/Program.cs` |
 | 本地化 | 新增悬停卡相关英文字符串（`路径不可用`/`个进程`/`个连接`/`搜索命中：`） | `src/WinTask.UI/Localization/en.txt` |
 | 0.4-009 统一列排序 | `ServiceSortKey` 追加 `Protected/Description`；新增 `StartupSortKey`、`ConnectionSortKey` 与 `ConnectionViewLogic.Sort`；比较辅助统一文本空值/未知枚举/`PID 0`/远端 `*` 与端口 0 永远排后（升/降序一致）；连接分组新增 `preserveOrder` 保留排序输入顺序；`ManagementUi` 表头渲染统一箭头、`aria-sort`、`title` 与 click/Enter/Space；服务 7 列、启动 6 列、连接 8 列全部接入；启动/连接可见行 helper 统一供表格、全选、复制与键盘导航使用；UiState 增加排序键/方向状态 | `src/WinTask.Engine/ManagementViewLogic.cs`、`src/WinTask.UI/AppModel.cs`、`AppModel.Management.cs`、`ManagementUi.cs`、`ServicesPage.cs`、`StartupPage.cs`、`ConnectionsPage.cs`、`ShellPage.cs` |
 | 0.4-010 统一模态框与选择列 | 新增 `ModalOverlay`/`DialogHeader`/`DialogFooter` 共享结构并统一圆角/宽度/字段卡片样式；法律文档、快捷键、运行新任务、确认/动作确认、更新提示、文件占用、高级设置、选择列全部改用；重做选择列弹窗（搜索框+已显示计数、分类 chips+数量、资源值卡片、带图标/固定标记/上下移/开关的列行、空态、底部全选/仅保留名称/自动宽度/恢复默认）；搜索匹配扩展至分类标题并跟随当前语言 | `src/WinTask.UI/Overlays.cs`、`Overlays.Management.cs`、`ShellStyles.cs` |
 | 0.4-011 单页滚动设置 | 新增 `SettingsPane`：13 分类一次性渲染到单一 `.wt-settings-scroll`，左侧固定目录通过 scroll-spy + `SetStyleOverride` 跟随当前分区，点击目录定位、重建保留滚动偏移，窄屏转顶部横向目录；`Overlays` 设置分类重排并重写专业文案（更新卡片移入“更新与版本”、泄漏提示移入“提醒与诊断”、暴露“窗口始终置顶”、关于并入统一页面、关于不再有独立滚动区）；保留全部原配置绑定与 schema；新增/更新英文词条 | `src/WinTask.UI/SettingsPane.cs`、`Overlays.cs`、`ShellPage.cs`、`ShellStyles.cs`、`src/WinTask.UI/Localization/en.txt` |
 | 0.4-012 用户反馈修复 | 性能统计行改 `grid-template-columns: minmax(0, 1fr) auto`，右侧数值移除 `max-width`/省略号，空间不足只省略左侧标签，修复线程/句柄/速度等显示为 `125...`/`3.53 G...`；新增 `NetworkUtilization` 统一物理适配器优先的容量与吞吐口径，网络表头与百分比列共用链路容量分母并排除虚拟/离线适配器，首拍/无容量 N/A；表头小占比保留小数（`<0.1%`/`0.2%`）；`EtwNetworkSource` 分类补齐 IPv6 TCP/UDP 发送/接收事件 `26/27/58/59`；防火墙阻断无字节按真实 0（源不可用才 `—`） | `src/WinTask.Engine/NetworkUsage.cs`、`TableSummary.cs`、`src/WinTask.UI/ShellStyles.cs`、`ProcessPage.cs`、`ProcessTable.cs`、`ProcessTablePainter.cs`、`ProcessCellFormatter.cs`、`src/WinTask.Domain/Formatting.cs`、`src/WinTask.Windows/EtwNetworkSource.cs` |
-| 测试与截图 | 新增 Headless 测试 4+2+2 项：首批悬停卡/暗色 4 项、排序与设置滚动 2 项、本轮统计栏最小宽度布局与网络容量百分比/表头精度 2 项；Engine 新增排序 3 项与网络容量口径 1 项；Domain 增加网络表头格式化断言；Windows 集成更新 ETW 事件分类（含 IPv6 与排除事件）；黄金截图覆盖 48 张（新增 6 张悬停/暗色场景，刷新设置/列弹窗/文件占用/高级设置/管理页排序表头与性能统计栏） | `tests/WinTask.UI.HeadlessTests/ProcessTableHeadlessTests.cs`、`tests/WinTask.Engine.Tests/EngineLogicTests.cs`、`ManagementLogicTests.cs`、`tests/WinTask.Domain.Tests/DomainMetricsTests.cs`、`tests/WinTask.Windows.IntegrationTests/WindowsAdapterIntegrationTests.cs`、`tests/WinTask.GoldenShots/Program.cs` |
+| 测试与截图 | 新增 Headless 测试 4+2+2+1 项：首批悬停卡/暗色 4 项、排序与设置滚动 2 项、统计栏最小宽度布局与网络容量百分比/表头精度 2 项、0.4-013 实时统计/秒级 uptime 1 项（逻辑处理器网格/渐变/统计同屏断言扩展现有测试）；Engine 新增排序 3 项与网络容量口径 1 项；Domain 增加网络表头格式化断言；Windows 集成更新 ETW 事件分类（含 IPv6 与排除事件）并增加每核频率就绪轮询；黄金截图覆盖 49 张（含暗色逻辑处理器页面，刷新设置/列弹窗/文件占用/高级设置/管理页排序表头、进程/性能统计栏、暗色进程页与逻辑处理器页） | `tests/WinTask.UI.HeadlessTests/ProcessTableHeadlessTests.cs`、`tests/WinTask.Engine.Tests/EngineLogicTests.cs`、`ManagementLogicTests.cs`、`tests/WinTask.Domain.Tests/DomainMetricsTests.cs`、`tests/WinTask.Windows.IntegrationTests/WindowsAdapterIntegrationTests.cs`、`tests/WinTask.GoldenShots/Program.cs` |
 
 ## 2. 验证结果
 
 | 检查 | 命令 / 证据 | 结果 |
 |---|---|---|
 | Release 构建 | `dotnet build WinTask.slnx -c Release` | 成功，0 警告 / 0 错误 |
-| 全量测试 | `dotnet test --solution WinTask.slnx -c Release --no-build` | **273/273 通过**（Domain 20、Engine 103、Windows 集成 44、UI Headless 87、Architecture 19），0 跳过 |
+| 全量测试 | `dotnet test --solution WinTask.slnx -c Release --no-build` | **274/274 通过**（Domain 20、Engine 103、Windows 集成 44、UI Headless 88、Architecture 19），0 跳过 |
 | 代码格式 | `dotnet format WinTask.slnx --verify-no-changes` | 通过（无改动输出） |
 | 英文界面扫描 | `dotnet run --project tests/WinTask.GoldenShots -c Release --no-build -- --check-english` | `English UI scan passed: no untranslated Chinese in tested states` |
-| 黄金截图 | `dotnet run --project tests/WinTask.GoldenShots -c Release --no-build -- local/golden-0.4` | 48 张生成成功；人工查看设置、选择列、文件占用、高级设置、法律弹窗、服务/启动/连接排序表头与性能统计栏（速度 `3.53 GHz`、表头网络 `0.4%` 完整显示） |
-| 性能探针 | `dotnet run --project tests/WinTask.Performance -c Release --no-build -- --rows 1000 --iterations 30` | 排序 P95 **1.255 ms**（≤100）、平滑帧 P95 **2.303 ms**、跳转帧 P95 **13.321 ms**（≤16.7 门禁通过；同机两次 13.32–13.52 ms，较上轮 11.699 ms 波动约 +14%，本轮未改动进程表热路径，待空载基线复测确认） |
+| 黄金截图 | `dotnet run --project tests/WinTask.GoldenShots -c Release --no-build -- local/golden-0.4` | 49 张生成成功；人工查看暗色逻辑处理器网格 + 统计卡、浅色逻辑处理器 4 列网格、暗色进程页（分组行无整行底色）、性能统计栏（速度 `3.53 GHz`、uptime 到秒、表头网络 `0.4%` 完整显示） |
+| 性能探针 | `dotnet run --project tests/WinTask.Performance -c Release --no-build -- --rows 1000 --iterations 30` | 排序 P95 **1.151 ms**（≤100）、平滑帧 P95 **2.016 ms**、跳转帧 P95 **11.815 ms**（≤16.7 门禁通过） |
+| 快照延迟 | 本地 `NativeProcessSnapshotSource` 30 次连续读取探针（0.4-013 优化后） | 最小 3.34 ms / 中位 4.05 ms / **P95 4.87 ms** / 最大 4.92 ms；Windows 集成 `Nt_snapshot_latency_stays_within_ten_millisecond_budget` 在完整并发测试套件下通过 |
 | 漏洞审计 | `dotnet list WinTask.slnx package --vulnerable --include-transitive --no-restore` | 全部项目无已知漏洞 |
-| NativeAOT 发布 | `dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 -p:PublishAot=true -o local/aot-0.4` | 成功；`WinTask.exe` **27,216,896 字节**，SHA-256 `5b043754e8be43ee14fb46f433709537366b46d2ef2f22559463522487605a82`；`--version` 输出 `WinTask 0.3.0`，`--cli performance --json` 返回 `schemaVersion=1` 真实数据（发布时预期随 0.4.0 版本准备统一更新版本号） |
+| NativeAOT 发布 | `dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 -p:PublishAot=true -o local/aot-0.4` | 成功；`WinTask.exe` **27,231,744 字节**，SHA-256 `225464690b6cfac9d316c2205ed00cde16cb11ca85e1bd1870982c93f51567fd`；`--version` 输出 `WinTask 0.3.0`，`--cli performance --json` 返回 `schemaVersion=1` 真实数据（发布时预期随 0.4.0 版本准备统一更新版本号） |
 | 管理排序（自动化） | Engine `Service_view_sorts_by_every_column_with_missing_values_last`、`Startup_view_sorts_by_every_column_and_keeps_unknown_impact_last`、`Connection_view_sorts_by_every_column_and_preserves_group_order`；Headless `Management_pages_share_clickable_column_sorting_with_aria_state` | 覆盖全部排序键、缺失/Unknown 最后、升降序切换、分组保序；Headless 点击服务 PID/状态、启动发布者/启动影响、连接协议表头，断言模型排序状态、`aria-sort`、箭头类与行顺序 |
 | 设置滚动与定位（自动化） | Headless `Settings_page_scroll_spy_and_nav_clicks_track_continuous_sections`、`About_page_exposes_actions_and_embedded_legal_documents` | 断言 13 分区共享一个 `.wt-settings-scroll`、无旧 `.wt-about-scroll`、初始激活“外观与主题”、滚到底激活“关于”、点击目录切换到“规则与自动化”并定位分区、同分类点击从底部滚回分区；旧设置/关于/清理/规则测试保持通过 |
 | 暗色对比度（自动化） | Headless `Dark_theme_uses_neutral_graphite_layers_with_readable_contrast` | 五级 layer RGB 三通道相等且亮度严格递增；`--wt-fg` 对卡片 ≥7:1；`--wt-fg2` / `--wt-muted-fg` / `--wt-primary` 对卡片 ≥4.5:1；自绘暗色表体像素与 CSS `--wt-card` 一致 |
@@ -48,14 +49,14 @@
 
 | 层级/角色 | Token | 值 | 用途 |
 |---|---|---|---|
-| 窗口框架 | `--wt-chrome` | `#1a1a1a` | 标题栏/菜单栏/标签栏/状态栏 |
-| 画布 | `--wt-bg` | `#202020` | 页面内容区 |
-| 卡片 | `--wt-card` | `#262626` | 主卡片/自绘进程表表面 |
-| 内嵌表面 | `--wt-surface` | `#2e2e2e` | 卡片内嵌块、输入/分组表面 |
-| 浮层/悬停卡 | `--wt-elevated` | `#363636` | 菜单、对话框、Sheet、悬停卡、提示框 |
-| 主文字/次级/弱化 | `--wt-fg` / `--wt-fg2` / `--wt-muted-fg` | `#ededed` / `#cfcfcf` / `#a0a0a0` | 卡片背景上对比度分别 ≥7:1 / ≥4.5:1 / ≥4.5:1 |
+| 窗口框架 | `--wt-chrome` | `#212121` | 标题栏/菜单栏/标签栏/状态栏 |
+| 画布 | `--wt-bg` | `#272727` | 页面内容区 |
+| 卡片 | `--wt-card` | `#2e2e2e` | 主卡片/自绘进程表表面 |
+| 内嵌表面 | `--wt-surface` | `#363636` | 卡片内嵌块、输入/分组表面 |
+| 浮层/悬停卡 | `--wt-elevated` | `#404040` | 菜单、对话框、Sheet、悬停卡、提示框 |
+| 主文字/次级/弱化 | `--wt-fg` / `--wt-fg2` / `--wt-muted-fg` | `#f0f0f0` / `#d4d4d4` / `#a8a8a8` | 卡片背景上对比度分别 ≥7:1 / ≥4.5:1 / ≥4.5:1 |
 | 主色 | `--wt-primary` | `#7aa9ff` | 焦点、选中、主按钮、链接；卡片上 ≥4.5:1 |
-| 悬停/选中/边框 | `--wt-hover` / `--wt-sel` / `--wt-border` | `#313131` / `#34404e` / `#3a3a3a` | 行悬停、行选中、浮层与输入边框 |
+| 悬停/选中/边框 | `--wt-hover` / `--wt-sel` / `--wt-border` | `#3b3b3b` / `#3d4c60` / `#505050` | 行悬停、行选中、浮层与输入边框（提亮于 ADR-0041） |
 
 ## 4. 悬停详情卡内容矩阵
 
@@ -75,7 +76,7 @@
 2. **0.4-005 稳定性/性能边界**：空闲工作集仍高于 80 MB 门禁（0.3.0 记录 114–120 MB，本轮未做内存优化）；7 天实际时长 soak 未执行；本轮仅完成悬停/暗色/管理排序/模态框/设置滚动/长文本/缺字段自动化边界与性能探针回归。
 3. **0.4-006 外部哈希信誉查询**：尚未设计实现（需先补 ADR，默认关闭、逐次确认、仅 SHA-256、超时/失败降级、不自动重试）。
 4. **0.4-007 更多语言**：按用户 2026-12-24 决定暂不纳入 0.4.0，移至 0.5+；当前仍仅 zh/en，不阻塞 0.4.0 验收。
-5. **黄金截图基线**：本轮生成 48 张到本地忽略目录 `local/golden-0.4` 并人工查看设置/列弹窗/文件占用/高级设置/法律弹窗与管理页排序表头，但未刷新 `docs/screenshots` 本地基线，也未运行相对该基线的 `--check` 逐像素比较（视觉基线有意变更，需在基准环境刷新后执行）。
+5. **黄金截图基线**：本轮生成 49 张到本地忽略目录 `local/golden-0.4` 并人工查看暗色逻辑处理器/进程页、性能与设置/列弹窗/文件占用/高级设置/法律弹窗与管理页排序表头，但未刷新 `docs/screenshots` 本地基线，也未运行相对该基线的 `--check` 逐像素比较（视觉基线有意变更，需在基准环境刷新后执行）。
 6. **MCP 外部客户端联调**：协议与同用户管道测试通过，但未用外部 MCP 客户端实机联调。
 7. **0.4.0 发布门禁**：版本号仍为 `0.3.0`（未到发布准备）；0.4.0 尚未发布，未签名/7 天 soak/EV 签名等发布相关未验证项继续沿用 0.3.0 记录。
 
@@ -92,3 +93,14 @@
 - **网络占比**：根因有两处：① `TableSummary` 用所有适配器吞吐合计 ÷ 所有适配器链路速度合计（包含虚拟适配器，且首拍吞吐不可用仍算 0%）；② 进程表“百分比”模式用进程吞吐 ÷ 当前总吞吐，导致有流量时最大进程接近 100%，与表头链路利用率口径不一致。新增 `NetworkUtilization.FromAdapters`：只选在线且链路速度 >0 的适配器，存在在线物理适配器时排除虚拟适配器（否则回退虚拟适配器），首拍或任一选中适配器未测得时利用率 N/A；`TableSummary.NetworkCapacityMbps` 传入 `ProcessTable.TotalNetworkCapacityMbps`，进程百分比与表头共用容量分母；表头网络百分比新增 `FormatNetworkPercentHeader`（`<0.1%` / 一位小数 / ≥10% 取整）。
 - **防火墙/无流量场景**：`EtwNetworkSource` 原本仅识别 IPv4 事件 `10/11/42/43`，遗漏 IPv6 TCP `26/27` 与 IPv6 UDP `58/59`，导致 IPv6/双栈或部分被防火墙重定向后的流量无数据；已补齐并由 Windows 集成测试校验分类，同时明确排除 connect/fail/TCPCOPY 等非用户载荷事件。防火墙完全阻止出站时，WFP 在数据到达 TCP/IP 发送/接收路径前丢弃，系统没有可统计字节；当 ETW 源健康且无事件时按现有 `ProcessMetricsTracker` 语义显示真实 `0.0 Kbps`，ETW 不可用/无权限时显示 `—`，不把被阻断尝试伪造为流量或误报缺失。
 - **未验证项**：当前会话为标准权限（IsElevated=false），`Etw_network_source_collects_traffic_when_elevated` 与真实防火墙出站规则下的实机抓包/对比未执行；IPv6 事件分类与解析布局已由 manifest 和单元分类测试确认，但管理员会话的 IPv6 实际流量端到端复测需在提权环境补做。网络表头小占比格式在黄金截图中显示为 `0.4%`（此前为 `0%`）。
+
+## 8. 暗色层次提亮、分组行去底色、逻辑处理器实时频率与统计实时刷新（0.4-013，ADR-0041）
+
+- **分组行去底色**：删除 `ProcessTablePalette.GroupBg` 与自绘 `viewRow.IsGroup ? palette.GroupBg` 分支；`.wt-mt-row.group` 移除背景声明，仅保留文字层级与可点击样式，悬停/选中回到统一规则。黄金截图确认折叠应用行不再整行变色，管理表分组行透明。
+- **暗色主题提亮并统一同步**：`ShellStyles` 深色 token 更新为 `--wt-chrome #212121` / `--wt-bg #272727` / `--wt-card #2e2e2e` / `--wt-surface #363636` / `--wt-elevated #404040`，文字 `#f0f0f0` / `#d4d4d4` / `#a8a8a8` / `#828282`，边框 `#505050` / `#404040` / `#666666`，悬停 `#3b3b3b`、资源悬停 `#3d3d3d`、选中 `#3d4c60`、资源选中 `#3b4757`、表头 `#292929`；同步 `ProcessTablePalette.Dark`（含 Indigo/Teal/Rose 选中底提亮）、`ChartAreaView` 提示框、`WindowsMonitorOverlay` 与 `WindowsTrayIcon`（悬停卡/右键菜单/强调色）；Headless 断言五层 RGB 中性、亮度递增、最小亮度提高、主/次/弱化/主色对比度仍满足 ≥7:1 / ≥4.5:1 且自绘表体像素与 CSS 一致。
+- **逻辑处理器网格与实时频率**：`CpuCoreSample` 增加可选 `CurrentFrequencyMhz`；每核卡片显示编号、实时频率（GHz）、利用率与 `Charts.CoreChart` 网格渐变曲线（3×3 网格、竖向 `userSpaceOnUse` 线性渐变描边与半透明填充、深浅两套配色、缺失断线），布局为 `repeat(auto-fit, minmax(116px, 1fr))`（1240 px 下 4 列 × 2 行）；右侧统计卡在逻辑处理器模式下保留同屏显示。新增 `CpuFrequencySampler` 以 PDH `Processor Frequency × % Processor Performance ÷ 100` 按实例 `group,cpu` 计算每逻辑处理器频率，后台 `Timer` 初始化基线后约 700 ms 刷新并通过不可变数组发布，快照路径仅 `GetLatest()` 读取；Unsupported/未就绪时回退 `CallNtPowerInformation` 平均频率，不伪造逐核值。
+- **统计实时刷新**：`PerformancePage` 每次快照重建统计卡（CPU 利用率、速度、进程/线程/句柄、正常运行时间；内存使用中/可用/已提交/缓存/分页池/非分页池），`FormatUptime` 增加秒（中英同步）；`GetPerformanceInfo` 缓存 TTL 由 5 s 降为 500 ms，使 1 s 前台采样逐拍刷新，同时保持快照 P95 预算；压缩内存保持真实缺测 `—`。`NativeProcessSnapshotSource` 实现 `IDisposable` 释放频率采样器；`WindowsPlatformServices.Dispose` 联动释放。
+- **实机探针（真实机器，32 逻辑处理器）**：首次读取回退速度 2501 MHz，约 1.2 s 后速度 3760 MHz，32 核逐核频率 3.38–4.14 GHz 全部有值；两次读取相隔 1.2 s，内存已提交 23,608,864,768 → 23,600,721,920 字节、已缓存 15,987,175,424 → 15,987,752,960 字节、分页池 932,884,480 → 932,732,928 字节、uptime 20200 → 20202 秒，均随采样更新。
+- **自动化验证**：Headless 88/88 通过（`PerformancePage_switches_cpu_modes_and_renders_memory_composition` 断言 4 张 `.wt-core`、`4.10 GHz` 频率文案、4 个 `.wt-core-chart-svg`、1 个展开网格、1 张统计卡含速度；新增 `PerformancePage_stats_refresh_live_for_each_snapshot_and_include_seconds` 用 3 个快照验证 CPU 10→55%、3.20→4.25 GHz、线程 111→555、句柄 1111→5555、uptime 0 秒→1 秒，切换内存验证 2.0/3.0 GB、200/300 MB、256/384 MB、4.0 GB 更新）；Windows 集成 44/44 通过（`Nt_snapshot_reads_processes_cpu_and_memory` 轮询断言逐核频率 >0，`Nt_snapshot_latency_stays_within_ten_millisecond_budget` 通过）；Domain 20、Engine 103、Architecture 19 全部通过；黄金截图 49 张，新增 `performance-cpu-logical-dark-1240x800.png`，重生成浅色逻辑处理器、暗色进程页等并人工查看。
+- **延迟修复记录**：初版将 PDH 每核频率同步采样放入 `ReadFrequency` 并把 `GetPerformanceInfo` 每拍直调，导致完整并发测试套件下快照 P95 升至 19.3–21.7 ms；改为后台定时 PDH 发布 + `GetPerformanceInfo` 500 ms TTL 后，本地连续探针 P95 4.87 ms，完整 `--solution` 测试 274/274 稳定通过。
+- **未验证项**：CPU 温度、GPU 实测瓦数等仍不做；压缩内存无可靠标准源仍是 `—`；`CpuFrequencySampler` 的 PDH 频率在 Intel/混合架构/处理器组上的跨平台数值仅经本机 AMD 32 逻辑处理器与集成测试验证，Windows 11 主力机与多处理器组机器实测待补；暗色视觉人工检查基于 1240×800 黄金截图，200% DPI/Narrator 仍属 0.4-004 待人工验收项。

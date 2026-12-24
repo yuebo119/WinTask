@@ -56,6 +56,17 @@ public sealed unsafe class WindowsAdapterIntegrationTests
         {
             await Assert.That(node.UtilizationPercent).IsBetween(0.0, 100.0);
         }
+
+        for (int attempt = 0; attempt < 20 && !batch2.Cpu.Cores.Any(core => core.CurrentFrequencyMhz is > 0); attempt++)
+        {
+            await Task.Delay(150);
+            Result<RawProcessBatch> next = await source.ReadAsync();
+            await Assert.That(next.IsSuccess).IsTrue();
+            batch2 = next.Value;
+        }
+
+        await Assert.That(batch2.Cpu.Cores.Any(core => core.CurrentFrequencyMhz is > 0)).IsTrue().Because("per-logical-processor frequency comes from PDH % Processor Performance × Processor Frequency");
+        source.Dispose();
     }
 
     [Test]

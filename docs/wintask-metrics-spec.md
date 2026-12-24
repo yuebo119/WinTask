@@ -4,7 +4,7 @@
 
 | 项目 | 内容 |
 |---|---|
-| 文档版本 | v1.9（2026-12-24，对齐 0.4.0 修复：ETW 网络补齐 IPv6 TCP/UDP 事件、网络占比按有效物理链路容量计算、防火墙阻断/无事件与缺测语义、统计信息栏值不截断） |
+| 文档版本 | v1.10（2026-12-24，对齐 0.4.0：新增每逻辑处理器实时频率公式（PDH `Processor Frequency × % Processor Performance / 100` 后台刷新、首拍回退总体平均）与速度/统计逐拍刷新、正常运行时间秒级展示、内存 `GetPerformanceInfo` 500 ms TTL 口径；此前 v1.9：ETW IPv6、网络物理链路容量、统计栏不截断） |
 | 产品 | WinTask（开发期统一名称；对外公开品牌待商业化前再评估） |
 | 适用范围 | 0.1.0 全部指标；0.2.0/0.3.0 新增指标在本文件追加章节 |
 | 关联文档 | `docs/wintask-architecture-design.md`、`docs/wintask-ui-ux-spec.md`、`docs/wintask-task-list.md`、`docs/wintask-test-performance-plan.md` |
@@ -110,13 +110,14 @@ cpuUtilityFallback = standardCpuPercent × (currentFrequencyHz / baseFrequencyHz
 
 | 指标 | 定义/来源 | 缺失 |
 |---|---|---|
-| 当前速度 | 各逻辑处理器当前频率平均值（`CallNtPowerInformation(ProcessorInformation)`/PDH `Processor Information`） | `—` |
-| 基准速度 | 处理器标称基准频率 | `—` |
+| 当前速度 | 各逻辑处理器实时频率平均值：`Processor Frequency × % Processor Performance ÷ 100`（PDH `Processor Information`，后台定时采集约 700 ms 刷新，快照仅读取已发布数组；首拍未就绪时回退 `CallNtPowerInformation(ProcessorInformation)` 平均） | `—` |
+| 每逻辑处理器实时频率 | 同上逐实例计算，实例名 `group,cpu` 经 `GetActiveProcessorCount` 映射到逻辑索引；未就绪单核不伪造数值 | `—` |
+| 基准速度 | 处理器标称基准频率（`Processor Frequency`/`ProcessorPowerInformation.MaxMhz`/注册表 `~MHz`） | `—` |
 | 逻辑处理器/内核/插槽 | `GetLogicalProcessorInformationEx` + SMBIOS/注册表 | `—` |
 | 虚拟化 | 固件/CPUID/系统信息 | `—` |
 | L1/L2/L3 | 注册表/`GetLogicalProcessorInformationEx`/CPUID | `—` |
 | 进程/线程/句柄 | 当前快照计数 | `—` |
-| 正常运行时间 | `GetTickCount64`/系统启动时间 | `—` |
+| 正常运行时间 | `GetTickCount64`/系统启动时间；展示精确到秒（中文 `X 天 X 小时 X 分 X 秒`，英文 `Xd Xh Xm Xs`） | `—` |
 | 指令集 | CPUID 支持位映射为 25 项 chips（按 CPU 实际能力显示） | 不可得时不显示该项 |
 | C1/C2/C3 空闲状态 | 处理器电源/PDH 计数器提供的空闲状态占比/驻留；按逻辑处理器汇总 | 平台/权限不可得 `—` |
 | NUMA 节点 | `GetNumaHighestNodeNumber`/`GetNumaNodeProcessorMaskEx` 与每节点利用率（按节点逻辑处理器平均） | 不支持隐藏/`—` |
@@ -159,16 +160,17 @@ cpuUtilityFallback = standardCpuPercent × (currentFrequencyHz / baseFrequencyHz
 | 可用 | 当前可用物理内存 | `GlobalMemoryStatusEx.ullAvailPhys` | `—` |
 | 使用中 | `物理总量 − 可用` | 计算 | `—` |
 | 已压缩 | 压缩工作集占用（内存压缩） | `SystemMemoryListInformation`/`SystemStoreInformation`（可得时） | `—` |
-| 已提交/上限 | `CommitTotal / CommitLimit`（`GetPerformanceInfo`） | `GetPerformanceInfo` | `—` |
-| 已缓存 | 系统缓存字节 | `GetPerformanceInfo.SystemCache` | `—` |
-| 分页缓冲池 | `KernelPaged` | `GetPerformanceInfo` | `—` |
-| 非分页缓冲池 | `KernelNonpaged` | `GetPerformanceInfo` | `—` |
+| 已提交/上限 | `CommitTotal / CommitLimit`（`GetPerformanceInfo`） | `GetPerformanceInfo`（缓存 TTL 500 ms，每个 ≥500 ms 的真实采样节拍刷新） | `—` |
+| 已缓存 | 系统缓存字节 | `GetPerformanceInfo.SystemCache`（同一 500 ms 缓存） | `—` |
+| 分页缓冲池 | `KernelPaged` | `GetPerformanceInfo`（同一 500 ms 缓存） | `—` |
+| 非分页缓冲池 | `KernelNonpaged` | `GetPerformanceInfo`（同一 500 ms 缓存） | `—` |
 | 速度/插槽/外形规格 | SMBIOS Type 17（可得时） | SMBIOS | `—` |
 | 为硬件保留 | `固件物理总量（SMBIOS/GetPhysicallyInstalledSystemMemory） − OS 可用总量` | SMBIOS/API | `—` |
 | 组合条分段 | 使用中/已压缩/可用/硬件保留；使用中 = 总量 − 可用，已压缩单独标注不重复计入 | 计算/系统 API | 缺项省略该段 |
 | 内存插槽表 | 每插槽：容量、配置速率、最高速率、Rank、位宽、电压、型号、序列号（脱敏）；来自 SMBIOS Type 17 | SMBIOS | 不可得字段 `—`；时序/温度不做 |
 
 - “使用中”与任务管理器“使用中(已压缩)”对齐：使用中 = 总量 − 可用；括号内为已压缩；若压缩数据不可得，只显示使用中，不伪造 0。
+- 实时刷新（ADR-0041）：物理总量/可用每快照经 `GlobalMemoryStatusEx` 读取；`GetPerformanceInfo` 的提交/缓存/分页池缓存 TTL 500 ms，前台 1 s 采样逐拍更新，突发连续读取复用缓存以保证快照 P95 预算；CPU/内存概览统计随每次快照重建，正常运行时间精确到秒。
 - 进程内存热图：`Private Working Set ÷ 物理总量 × 100`，档位：<1 低、1–<5 中、5–<15 高、≥15 极高。
 
 ---

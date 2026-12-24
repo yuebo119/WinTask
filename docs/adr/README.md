@@ -70,3 +70,4 @@
 | [0038](0038-unsigned-0.3.0-release-and-soak-note.md) | 0.3.0 未签名发布与 7 天 soak 记录 | 已接受（用户 2026-12-24 决定） |
 | [0039](0039-neutral-dark-theme-and-row-hover-cards.md) | 中性灰阶暗色主题与统一行悬停详情卡 | 已接受（2026-12-24） |
 | [0040](0040-unified-management-sorting-modals-and-single-scroll-settings.md) | 管理列表统一列排序、统一模态框与单页滚动设置 | 已接受（2026-12-24） |
+| [0041](0041-dark-layers-group-rows-logical-cpu-live-stats.md) | 暗色层次提亮、分组行去底色与逻辑处理器实时频率/统计 | 已接受（2026-12-24，修订 0039 暗色色阶） |

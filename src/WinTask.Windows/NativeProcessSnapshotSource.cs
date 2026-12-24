@@ -12,7 +12,7 @@ namespace WinTask.Windows;
 /// NT process snapshot (NtQuerySystemInformation SystemProcessInformation) plus system CPU/memory
 /// counters. One system call per sample; no per-process OpenProcess on the hot path.
 /// </summary>
-public sealed unsafe class NativeProcessSnapshotSource : IProcessSnapshotSource
+public sealed unsafe class NativeProcessSnapshotSource : IProcessSnapshotSource, IDisposable
 {
     private const int CpuInfoClass = 8;
     private const int SystemProcessInformationClass = 5;
@@ -31,9 +31,11 @@ public sealed unsafe class NativeProcessSnapshotSource : IProcessSnapshotSource
     private bool _hasPreviousCpu;
     private double? _baseFrequencyMhz;
     private readonly int _logicalProcessors;
+    private readonly CpuFrequencySampler _cpuFrequency;
     private PerformanceInformation _cachedPerformanceInfo;
     private bool _hasCachedPerformanceInfo;
     private long _performanceInfoNextRefreshTimestamp;
+    private bool _disposed;
     private long? _installedMemoryBytes;
     private bool _installedMemoryLoaded;
     private readonly HashSet<uint> _visibleWindowPids = new();
@@ -50,6 +52,18 @@ public sealed unsafe class NativeProcessSnapshotSource : IProcessSnapshotSource
         _flagCache = new ProcessFlagCache(_timeProvider);
         CpuTopology topology = CpuTopologyProbe.Get();
         _logicalProcessors = Math.Max(topology.LogicalProcessors, Environment.ProcessorCount);
+        _cpuFrequency = new CpuFrequencySampler(_logicalProcessors);
+    }
+
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        _cpuFrequency.Dispose();
     }
 
     public ValueTask<Result<RawProcessBatch>> ReadAsync(CancellationToken cancellationToken = default)
@@ -269,6 +283,7 @@ public sealed unsafe class NativeProcessSnapshotSource : IProcessSnapshotSource
     {
         CpuTopology topology = CpuTopologyProbe.Get();
         int cores = Math.Max(topology.LogicalProcessors, Environment.ProcessorCount);
+        ReadFrequency(out double? currentMhz, out double? baseMhz, out double?[]? coreFrequencies);
 
         double? total = null;
         double? kernel = null;
@@ -311,6 +326,7 @@ public sealed unsafe class NativeProcessSnapshotSource : IProcessSnapshotSource
                         bool any = false;
                         for (int i = 0; i < cores; i++)
                         {
+                            double? frequencyMhz = coreFrequencies is not null && i < coreFrequencies.Length ? coreFrequencies[i] : null;
                             long dIdle = current[i].IdleTime - _previousIdle[i];
                             long dKernel = current[i].KernelTime - _previousKernel[i];
                             long dUser = current[i].UserTime - _previousUser[i];
@@ -320,7 +336,7 @@ public sealed unsafe class NativeProcessSnapshotSource : IProcessSnapshotSource
                                 if (deltaTotal > 0)
                                 {
                                     double busy = Math.Clamp((deltaTotal - dIdle) / (double)deltaTotal * 100d, 0d, 100d);
-                                    coreList[i] = new CpuCoreSample(i, busy);
+                                    coreList[i] = new CpuCoreSample(i, busy, frequencyMhz);
                                     idleDelta += dIdle;
                                     kernelDelta += dKernel;
                                     userDelta += dUser;
@@ -329,7 +345,7 @@ public sealed unsafe class NativeProcessSnapshotSource : IProcessSnapshotSource
                                 }
                             }
 
-                            coreList[i] = new CpuCoreSample(i, 0);
+                            coreList[i] = new CpuCoreSample(i, 0, frequencyMhz);
                         }
 
                         if (any)
@@ -407,7 +423,6 @@ public sealed unsafe class NativeProcessSnapshotSource : IProcessSnapshotSource
             numaSamples = nodes;
         }
 
-        ReadFrequency(out double? currentMhz, out double? baseMhz);
         MetricSource cpuSource = MetricSource.NtSnapshot;
         var cpuMetrics = new CpuSystemMetrics
         {
@@ -427,10 +442,11 @@ public sealed unsafe class NativeProcessSnapshotSource : IProcessSnapshotSource
         return (cpuMetrics, ReadMemory(nowUnixMs));
     }
 
-    private void ReadFrequency(out double? currentMhz, out double? baseMhz)
+    private void ReadFrequency(out double? currentMhz, out double? baseMhz, out double?[]? coreFrequencies)
     {
         currentMhz = null;
         baseMhz = _baseFrequencyMhz;
+        coreFrequencies = null;
         int cores = Math.Max(_logicalProcessors, Environment.ProcessorCount);
         int size = cores * sizeof(ProcessorPowerInformation);
         if (size > 0 && size <= 65536)
@@ -480,6 +496,28 @@ public sealed unsafe class NativeProcessSnapshotSource : IProcessSnapshotSource
 
         _baseFrequencyMhz ??= ReadRegistryBaseMhz();
         baseMhz ??= _baseFrequencyMhz;
+
+        _cpuFrequency.EnsureStarted(baseMhz);
+        double?[]? perCore = _cpuFrequency.GetLatest();
+        if (perCore is not null)
+        {
+            double sum = 0;
+            int count = 0;
+            for (int i = 0; i < perCore.Length; i++)
+            {
+                if (perCore[i] is { } mhz && mhz > 0)
+                {
+                    sum += mhz;
+                    count++;
+                }
+            }
+
+            if (count > 0)
+            {
+                coreFrequencies = perCore;
+                currentMhz = sum / count;
+            }
+        }
     }
 
     private static double? ReadRegistryBaseMhz()
@@ -518,8 +556,8 @@ public sealed unsafe class NativeProcessSnapshotSource : IProcessSnapshotSource
         long? pagedPool = null;
         long? nonPagedPool = null;
 
-        // GetPerformanceInfo takes several milliseconds on Windows; commit/cache/pool data changes slowly,
-        // so refresh it at most every 5 seconds while total/available stay per-sample via GlobalMemoryStatusEx.
+        // GetPerformanceInfo takes several milliseconds on Windows; refresh it on each real sampling
+        // tick (>=500 ms apart) so commit/cache/pool stay live without charging burst snapshot reads.
         long nowTimestamp = System.Diagnostics.Stopwatch.GetTimestamp();
         if (!_hasCachedPerformanceInfo || nowTimestamp >= _performanceInfoNextRefreshTimestamp)
         {
@@ -530,7 +568,7 @@ public sealed unsafe class NativeProcessSnapshotSource : IProcessSnapshotSource
                 _hasCachedPerformanceInfo = true;
             }
 
-            _performanceInfoNextRefreshTimestamp = nowTimestamp + (5 * System.Diagnostics.Stopwatch.Frequency);
+            _performanceInfoNextRefreshTimestamp = nowTimestamp + (System.Diagnostics.Stopwatch.Frequency / 2);
         }
 
         if (_hasCachedPerformanceInfo)

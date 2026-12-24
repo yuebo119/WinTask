@@ -73,7 +73,7 @@ UAC Helper：同 exe 子模式 `--elevated-helper`，命名管道 PIPE_REJECT_RE
 WinTask 不安装常驻特权服务或驱动；需要管理员权限的操作按次通过 UAC Helper 执行，执行后立即退出。 || WinTask installs no resident privileged service or driver; operations requiring administrator rights are executed on demand through the UAC Helper, which exits immediately after execution.
 WinTask 图标 || WinTask icon
 Windows NPU 性能计数器（能力探测） || Windows NPU performance counters (capability probe)
-{(int)span.TotalDays} 天 {span.Hours} 小时 {span.Minutes} 分 || {0}d {1}h {2}m
+{(int)span.TotalDays} 天 {span.Hours} 小时 {span.Minutes} 分 {span.Seconds} 秒 || {0}d {1}h {2}m {3}s
 {cores.Count} 个 · {window} 秒窗口 || {0} cores · {1}s window
 {hours} 小时 {rest} 分 || {0}h {1}m
 {message}（{failures} 项失败） || {0} ({1} failed)

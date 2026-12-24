@@ -4,7 +4,7 @@ using System.Collections.Generic;
 namespace WinTask.Domain;
 
 /// <summary>One logical processor's utilization sample.</summary>
-public readonly record struct CpuCoreSample(int Index, double UtilizationPercent);
+public readonly record struct CpuCoreSample(int Index, double UtilizationPercent, double? CurrentFrequencyMhz = null);
 
 /// <summary>Aggregated utilization for one NUMA node (average of its logical processors).</summary>
 public readonly record struct CpuNumaNodeSample(int NodeIndex, double UtilizationPercent);

@@ -342,8 +342,6 @@ internal sealed record ProcessTablePalette
 
     public Color Selected { get; init; }
 
-    public Color GroupBg { get; init; }
-
     public Color SectionBg { get; init; }
 
     public Color HeatLowBg { get; init; }
@@ -398,19 +396,19 @@ internal sealed record ProcessTablePalette
             {
                 Accent = accent,
                 Primary = dark ? Color.FromRgb(165, 180, 252) : Color.FromRgb(99, 102, 241),
-                Selected = dark ? Color.FromRgb(52, 56, 76) : Color.FromRgb(238, 240, 255),
+                Selected = dark ? Color.FromRgb(60, 64, 88) : Color.FromRgb(238, 240, 255),
             },
             AccentColor.Teal => palette with
             {
                 Accent = accent,
                 Primary = dark ? Color.FromRgb(94, 234, 212) : Color.FromRgb(13, 148, 136),
-                Selected = dark ? Color.FromRgb(42, 64, 61) : Color.FromRgb(230, 247, 245),
+                Selected = dark ? Color.FromRgb(48, 74, 70) : Color.FromRgb(230, 247, 245),
             },
             AccentColor.Rose => palette with
             {
                 Accent = accent,
                 Primary = dark ? Color.FromRgb(251, 113, 133) : Color.FromRgb(225, 29, 72),
-                Selected = dark ? Color.FromRgb(64, 46, 56) : Color.FromRgb(253, 238, 241),
+                Selected = dark ? Color.FromRgb(76, 54, 66) : Color.FromRgb(253, 238, 241),
             },
             _ => palette,
         };
@@ -429,7 +427,6 @@ internal sealed record ProcessTablePalette
         Primary = Color.FromRgb(59, 130, 246),
         Hover = Color.FromRgb(237, 237, 238),
         Selected = Color.FromRgb(237, 242, 251),
-        GroupBg = Color.FromRgba(0, 0, 0, 7),
         SectionBg = Color.FromRgb(250, 250, 250),
         HeatLowBg = Color.FromRgba(250, 204, 21, 36),
         HeatMidBg = Color.FromRgba(250, 204, 21, 61),
@@ -448,19 +445,18 @@ internal sealed record ProcessTablePalette
 
     private static readonly ProcessTablePalette Dark = new()
     {
-        CardBg = Color.FromRgb(38, 38, 38),
-        Fg = Color.FromRgb(237, 237, 237),
-        Fg2 = Color.FromRgb(207, 207, 207),
-        Muted = Color.FromRgb(45, 45, 45),
-        MutedFg = Color.FromRgb(160, 160, 160),
-        Muted2 = Color.FromRgb(122, 122, 122),
-        Border = Color.FromRgb(58, 58, 58),
-        BorderSubtle = Color.FromRgba(255, 255, 255, 17),
+        CardBg = Color.FromRgb(46, 46, 46),
+        Fg = Color.FromRgb(240, 240, 240),
+        Fg2 = Color.FromRgb(212, 212, 212),
+        Muted = Color.FromRgb(54, 54, 54),
+        MutedFg = Color.FromRgb(168, 168, 168),
+        Muted2 = Color.FromRgb(130, 130, 130),
+        Border = Color.FromRgb(80, 80, 80),
+        BorderSubtle = Color.FromRgba(255, 255, 255, 20),
         Primary = Color.FromRgb(122, 169, 255),
-        Hover = Color.FromRgb(49, 49, 49),
-        Selected = Color.FromRgb(52, 64, 78),
-        GroupBg = Color.FromRgba(255, 255, 255, 9),
-        SectionBg = Color.FromRgb(38, 38, 38),
+        Hover = Color.FromRgb(59, 59, 59),
+        Selected = Color.FromRgb(61, 76, 96),
+        SectionBg = Color.FromRgb(46, 46, 46),
         HeatLowBg = Color.FromRgba(250, 204, 21, 28),
         HeatMidBg = Color.FromRgba(250, 204, 21, 48),
         HeatHighBg = Color.FromRgba(249, 115, 22, 59),
@@ -472,8 +468,8 @@ internal sealed record ProcessTablePalette
         Danger = Color.FromRgb(240, 138, 138),
         DangerSoft = Color.FromRgba(240, 138, 138, 36),
         DangerBorder = Color.FromRgba(240, 138, 138, 71),
-        TooltipBg = Color.FromRgb(54, 54, 54),
-        TooltipBorder = Color.FromRgb(77, 77, 77),
+        TooltipBg = Color.FromRgb(64, 64, 64),
+        TooltipBorder = Color.FromRgb(102, 102, 102),
         IsDark = true,
     };
 
@@ -490,7 +486,6 @@ internal sealed record ProcessTablePalette
         Primary = Light.Primary,
         Hover = Color.FromRgba(0, 0, 0, 20),
         Selected = Color.FromRgba(0, 0, 255, 41),
-        GroupBg = Light.GroupBg,
         SectionBg = Light.SectionBg,
         HeatLowBg = Light.HeatLowBg,
         HeatMidBg = Light.HeatMidBg,
@@ -521,7 +516,6 @@ internal sealed record ProcessTablePalette
         Primary = Dark.Primary,
         Hover = Color.FromRgba(255, 255, 255, 31),
         Selected = Color.FromRgba(147, 197, 253, 71),
-        GroupBg = Dark.GroupBg,
         SectionBg = Dark.SectionBg,
         HeatLowBg = Dark.HeatLowBg,
         HeatMidBg = Dark.HeatMidBg,
@@ -754,7 +748,7 @@ internal sealed class ProcessTablePainter
             float rowHeightF = rowHeight;
             bool isSelected = viewRow.IsProcess && selected.Contains(row.Key);
             bool isHovered = !viewRow.IsSection && rowIndex == hoverIndex;
-            Color rowBg = isSelected ? palette.Selected : isHovered ? palette.Hover : viewRow.IsGroup ? palette.GroupBg : viewRow.IsSection ? palette.SectionBg : palette.CardBg;
+            Color rowBg = isSelected ? palette.Selected : isHovered ? palette.Hover : viewRow.IsSection ? palette.SectionBg : palette.CardBg;
 
             if (!rowBg.Equals(palette.CardBg))
             {

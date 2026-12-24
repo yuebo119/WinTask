@@ -755,13 +755,13 @@ public sealed unsafe class WindowsTrayIcon : IDisposable
         nint bitmap = TrayNative.CreateCompatibleBitmap(dc, width, height);
         nint previousBitmap = TrayNative.SelectObject(memoryDc, bitmap);
 
-        uint background = _hoverDark ? Rgb(31, 31, 36) : Rgb(250, 250, 252);
-        uint border = _hoverDark ? Rgb(63, 63, 70) : Rgb(228, 228, 231);
-        uint divider = _hoverDark ? Rgb(50, 50, 57) : Rgb(238, 238, 241);
-        uint titleColor = _hoverDark ? Rgb(244, 244, 245) : Rgb(24, 24, 27);
-        uint bodyColor = _hoverDark ? Rgb(212, 212, 216) : Rgb(63, 63, 70);
-        uint mutedColor = _hoverDark ? Rgb(161, 161, 170) : Rgb(113, 113, 122);
-        uint trackColor = _hoverDark ? Rgb(52, 52, 60) : Rgb(232, 232, 236);
+        uint background = _hoverDark ? Rgb(64, 64, 64) : Rgb(250, 250, 252);
+        uint border = _hoverDark ? Rgb(102, 102, 102) : Rgb(228, 228, 231);
+        uint divider = _hoverDark ? Rgb(84, 84, 84) : Rgb(238, 238, 241);
+        uint titleColor = _hoverDark ? Rgb(240, 240, 240) : Rgb(24, 24, 27);
+        uint bodyColor = _hoverDark ? Rgb(212, 212, 212) : Rgb(63, 63, 70);
+        uint mutedColor = _hoverDark ? Rgb(168, 168, 168) : Rgb(113, 113, 122);
+        uint trackColor = _hoverDark ? Rgb(80, 80, 80) : Rgb(232, 232, 236);
 
         var full = new TrayRect { Left = 0, Top = 0, Right = width, Bottom = height };
         nint backgroundBrush = TrayNative.CreateSolidBrush(background);
@@ -832,7 +832,7 @@ public sealed unsafe class WindowsTrayIcon : IDisposable
         {
             TrayMetric metric = content.Metrics[i];
             int rowHeight = MetricRowHeight(metric, scale);
-            uint accent = ParseColor(metric.AccentColor, _hoverDark ? Rgb(106, 166, 255) : Rgb(59, 130, 246));
+            uint accent = ParseColor(metric.AccentColor, _hoverDark ? Rgb(122, 169, 255) : Rgb(59, 130, 246));
 
             TrayNative.SelectObject(memoryDc, _bodyFont);
             TrayNative.SetTextColor(memoryDc, bodyColor);
@@ -1251,13 +1251,13 @@ public sealed unsafe class WindowsTrayIcon : IDisposable
         nint bitmap = TrayNative.CreateCompatibleBitmap(dc, width, height);
         nint previousBitmap = TrayNative.SelectObject(memoryDc, bitmap);
 
-        uint background = _menuDark ? Rgb(31, 31, 36) : Rgb(250, 250, 252);
-        uint border = _menuDark ? Rgb(63, 63, 70) : Rgb(228, 228, 231);
-        uint divider = _menuDark ? Rgb(50, 50, 57) : Rgb(238, 238, 241);
-        uint titleColor = _menuDark ? Rgb(244, 244, 245) : Rgb(24, 24, 27);
-        uint bodyColor = _menuDark ? Rgb(212, 212, 216) : Rgb(63, 63, 70);
-        uint hoverBackground = _menuDark ? Rgb(35, 48, 72) : Rgb(239, 246, 255);
-        uint hoverText = _menuDark ? Rgb(147, 197, 253) : Rgb(37, 99, 235);
+        uint background = _menuDark ? Rgb(64, 64, 64) : Rgb(250, 250, 252);
+        uint border = _menuDark ? Rgb(102, 102, 102) : Rgb(228, 228, 231);
+        uint divider = _menuDark ? Rgb(84, 84, 84) : Rgb(238, 238, 241);
+        uint titleColor = _menuDark ? Rgb(240, 240, 240) : Rgb(24, 24, 27);
+        uint bodyColor = _menuDark ? Rgb(212, 212, 212) : Rgb(63, 63, 70);
+        uint hoverBackground = _menuDark ? Rgb(61, 76, 96) : Rgb(239, 246, 255);
+        uint hoverText = _menuDark ? Rgb(157, 193, 255) : Rgb(37, 99, 235);
         uint dangerHoverBackground = _menuDark ? Rgb(63, 31, 35) : Rgb(254, 242, 242);
         uint dangerHoverText = _menuDark ? Rgb(252, 165, 165) : Rgb(220, 38, 38);
         uint dangerText = _menuDark ? Rgb(248, 113, 113) : Rgb(185, 28, 28);

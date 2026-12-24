@@ -79,6 +79,7 @@ public sealed class WindowsPlatformServices : IDisposable
 
     public void Dispose()
     {
+        SnapshotSource.Dispose();
         GpuSource.Dispose();
         DiskSource.Dispose();
         EtwNetworkSource.Dispose();

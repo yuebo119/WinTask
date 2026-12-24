@@ -118,6 +118,13 @@ internal static class Program
         perfModel.SelectResource(5);
         perfHost.Capture(Path.Combine(outDir, "performance-battery-960x600.png"));
 
+        perfHost.SetViewport(1240, 800);
+        perfModel.UpdateSettings(settings => settings.Appearance.Theme = AppTheme.Dark);
+        perfModel.SelectResource(0);
+        perfModel.SetCpuChartMode(CpuChartMode.Logical);
+        perfHost.Settle();
+        perfHost.Capture(Path.Combine(outDir, "performance-cpu-logical-dark-1240x800.png"));
+
         // Process page and overlay variants with the latest snapshot.
         Shot(outDir, textEngine, runtime, "processes-light-1240x800.png");
         Shot(outDir, textEngine, runtime, "processes-hover-1240x800.png", hover: host => host.HoverProcessRow(2));
@@ -1355,6 +1362,15 @@ internal static class Program
             }
         }
 
+        public void Settle()
+        {
+            for (int elapsed = 0; elapsed < 240; elapsed += 16)
+            {
+                _clock.Advance(TimeSpan.FromMilliseconds(16));
+                RunStable();
+            }
+        }
+
         public Element RootElement => _root.RootElement;
 
         public void SetViewport(int width, int height)
@@ -1640,11 +1656,13 @@ internal static class Program
             }
 
             double[] coreValues = new double[logical];
+            double[] coreFreqs = new double[logical];
             double totalCore = 0;
             for (int c = 0; c < logical; c++)
             {
                 double core = 18 + (c % 2 == 0 ? 9 : -4) * Math.Sin((t + c * 1.3) / 6.0) + (c == 2 ? 14 * Math.Sin(t / 3.1) : 0);
                 coreValues[c] = Math.Clamp(core, 1, 96);
+                coreFreqs[c] = Math.Round(3750 + c * 55 + 220 * Math.Sin((t + c * 1.1) / 5.0), 0);
                 totalCore += coreValues[c];
             }
 
@@ -1658,7 +1676,7 @@ internal static class Program
                 TotalPercent = MetricValue<double>.Valid(Math.Round(totalCore / logical, 1), MetricSource.NtSnapshot, ts),
                 KernelPercent = MetricValue<double>.Valid(4.2, MetricSource.NtSnapshot, ts),
                 UserPercent = MetricValue<double>.Valid(Math.Round(totalCore / logical - 4.2, 1), MetricSource.NtSnapshot, ts),
-                Cores = [new CpuCoreSample(0, coreValues[0]), new CpuCoreSample(1, coreValues[1]), new CpuCoreSample(2, coreValues[2]), new CpuCoreSample(3, coreValues[3]), new CpuCoreSample(4, coreValues[4]), new CpuCoreSample(5, coreValues[5]), new CpuCoreSample(6, coreValues[6]), new CpuCoreSample(7, coreValues[7])],
+                Cores = [new CpuCoreSample(0, coreValues[0], coreFreqs[0]), new CpuCoreSample(1, coreValues[1], coreFreqs[1]), new CpuCoreSample(2, coreValues[2], coreFreqs[2]), new CpuCoreSample(3, coreValues[3], coreFreqs[3]), new CpuCoreSample(4, coreValues[4], coreFreqs[4]), new CpuCoreSample(5, coreValues[5], coreFreqs[5]), new CpuCoreSample(6, coreValues[6], coreFreqs[6]), new CpuCoreSample(7, coreValues[7], coreFreqs[7])],
                 NumaNodes = [new CpuNumaNodeSample(0, Math.Round((coreValues[0] + coreValues[1] + coreValues[2] + coreValues[3]) / 4.0, 1)), new CpuNumaNodeSample(1, Math.Round((coreValues[4] + coreValues[5] + coreValues[6] + coreValues[7]) / 4.0, 1))],
                 CurrentFrequencyMhz = MetricValue<double>.Valid(3700 + 180 * Math.Sin(t / 4.0), MetricSource.Win32, ts),
                 BaseFrequencyMhz = MetricValue<double>.Valid(baseMhz, MetricSource.Registry, ts),

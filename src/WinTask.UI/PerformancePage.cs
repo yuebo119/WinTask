@@ -852,9 +852,10 @@ public sealed class PerformancePage : Component
 
     private Node BuildOverview(AppModel model, SnapshotView snapshot, UiState ui, PerformanceResource current, HardwareOverview hardware, double statsWidth)
     {
+        bool logicalCpu = current.Kind == PerformanceResourceKind.Cpu && ui.CpuChartMode == CpuChartMode.Logical;
         return new Div
         {
-            Class = "wt-perf-overview",
+            Class = "wt-perf-overview" + (logicalCpu ? " is-cores" : string.Empty),
             Ref = _overviewRef,
             Style = string.Create(CultureInfo.InvariantCulture, $"--wt-perf-stats-w:{statsWidth:0.#}px;"),
             Children =
@@ -1274,7 +1275,8 @@ public sealed class PerformancePage : Component
         bool dark = ShellPage.ResolveDark(model, ui);
         string color = ResourceColor(resource.Kind);
         string? colorB = resource.Kind == PerformanceResourceKind.Network ? "#f59e0b" : null;
-        string label = resource.Kind switch
+        bool logicalCpu = resource.Kind == PerformanceResourceKind.Cpu && ui.CpuChartMode == CpuChartMode.Logical;
+        string label = logicalCpu ? "逻辑处理器" : resource.Kind switch
         {
             PerformanceResourceKind.Cpu => "% 利用率",
             PerformanceResourceKind.Memory => "使用中 / " + (snapshot.System.Memory.TotalBytes.HasValue ? MetricFormatter.FormatBytes(snapshot.System.Memory.TotalBytes.Value) : "—"),
@@ -1284,12 +1286,14 @@ public sealed class PerformancePage : Component
             PerformanceResourceKind.Battery => "剩余电量 · " + BatteryStateText(MergeBattery(snapshot.System.Battery, model.Hardware.Peek().Battery)),
             _ => "利用率",
         };
-        string bigValue = resource.Kind switch
-        {
-            PerformanceResourceKind.Memory => MetricFormatter.FormatBytes(snapshot.System.Memory.UsedBytes.HasValue ? snapshot.System.Memory.UsedBytes.Value : null) + " / "
-                + MetricFormatter.FormatBytes(snapshot.System.Memory.TotalBytes.HasValue ? snapshot.System.Memory.TotalBytes.Value : null),
-            _ => resource.ValueText,
-        };
+        string bigValue = logicalCpu
+            ? string.Create(CultureInfo.InvariantCulture, $"{snapshot.System.Cpu.Cores.Count} 个 · {window} 秒窗口")
+            : resource.Kind switch
+            {
+                PerformanceResourceKind.Memory => MetricFormatter.FormatBytes(snapshot.System.Memory.UsedBytes.HasValue ? snapshot.System.Memory.UsedBytes.Value : null) + " / "
+                    + MetricFormatter.FormatBytes(snapshot.System.Memory.TotalBytes.HasValue ? snapshot.System.Memory.TotalBytes.Value : null),
+                _ => resource.ValueText,
+            };
 
         var headLeft = new Div
         {
@@ -1340,7 +1344,7 @@ public sealed class PerformancePage : Component
 
         if (resource.Kind == PerformanceResourceKind.Cpu && ui.CpuChartMode == CpuChartMode.Logical)
         {
-            children.Add(BuildCoresBlock(model, snapshot, expanded: true, window));
+            children.Add(BuildCoresBlock(model, snapshot, expanded: true, window, dark));
         }
         else if (resource.Kind == PerformanceResourceKind.Cpu && ui.CpuChartMode == CpuChartMode.Numa)
         {
@@ -1401,7 +1405,7 @@ public sealed class PerformancePage : Component
             switch (resource.Kind)
             {
                 case PerformanceResourceKind.Cpu:
-                    children.Add(BuildCoresBlock(model, snapshot, expanded: false, window));
+                    children.Add(BuildCoresBlock(model, snapshot, expanded: false, window, dark));
                     break;
                 case PerformanceResourceKind.Memory:
                     children.Add(BuildMemoryExtras(snapshot.System.Memory));
@@ -1534,19 +1538,23 @@ public sealed class PerformancePage : Component
         return item;
     }
 
-    private static Node BuildCoresBlock(AppModel model, SnapshotView snapshot, bool expanded, int window)
+    private static Node BuildCoresBlock(AppModel model, SnapshotView snapshot, bool expanded, int window, bool dark)
     {
         var block = new Div { Class = "wt-cores-block" + (expanded ? " expanded" : string.Empty) };
         IReadOnlyList<CpuCoreSample> cores = snapshot.System.Cpu.Cores;
-        block.Children.Add(new Div
+        if (!expanded)
         {
-            Class = "wt-cores-head",
-            Children =
-            [
-                new Text("逻辑处理器"),
-                new Span(string.Create(CultureInfo.InvariantCulture, $"{cores.Count} 个 · {window} 秒窗口")) { Class = "wt-muted" },
-            ],
-        });
+            block.Children.Add(new Div
+            {
+                Class = "wt-cores-head",
+                Children =
+                [
+                    new Text("逻辑处理器"),
+                    new Span(string.Create(CultureInfo.InvariantCulture, $"{cores.Count} 个 · {window} 秒窗口")) { Class = "wt-muted" },
+                ],
+            });
+        }
+
         if (cores.Count == 0)
         {
             block.Children.Add(new Text("正在采样逻辑处理器利用率…") { Class = "wt-notice-box" });
@@ -1558,10 +1566,13 @@ public sealed class PerformancePage : Component
         {
             CpuCoreSample core = cores[i];
             IReadOnlyList<double?> series = Windowed(model.History.CpuCore(core.Index), window);
+            string frequency = MetricFormatter.FormatFrequencyMhz(core.CurrentFrequencyMhz);
+            string utilization = MetricFormatter.FormatPercent(core.UtilizationPercent);
+            string index = core.Index.ToString(CultureInfo.InvariantCulture);
             grid.Children.Add(new Div
             {
                 Class = "wt-core",
-                AriaLabel = "CPU " + core.Index.ToString(CultureInfo.InvariantCulture) + " " + MetricFormatter.FormatPercent(core.UtilizationPercent),
+                AriaLabel = string.Create(CultureInfo.InvariantCulture, $"CPU {index}, {frequency}, {utilization}"),
                 Children =
                 [
                     new Div
@@ -1569,11 +1580,12 @@ public sealed class PerformancePage : Component
                         Class = "wt-core-top",
                         Children =
                         [
-                            new Text("CPU " + core.Index.ToString(CultureInfo.InvariantCulture)),
-                            new Text(MetricFormatter.FormatPercent(core.UtilizationPercent)),
+                            new Text(index) { Class = "wt-core-index" },
+                            new Text(frequency) { Class = "wt-core-freq" },
+                            new Text(utilization) { Class = "wt-core-util" },
                         ],
                     },
-                    new Div { Class = "wt-core-chart", Children = [Charts.Sparkline(series, "#3b82f6", 120, 34)] },
+                    new Div { Class = "wt-core-chart", Children = [Charts.CoreChart(series, dark, 160, 56)] },
                 ],
             });
         }
@@ -1984,42 +1996,11 @@ public sealed class PerformancePage : Component
     private static Node BuildCpuLogicalCard(AppModel model, SnapshotView snapshot)
     {
         int window = Math.Clamp(model.Settings.Refresh.ChartWindowSeconds, 60, 300);
-        var card = new Div { Class = "wt-chart-card" };
-        card.Children.Add(new Text("逻辑处理器利用率（" + window.ToString(CultureInfo.InvariantCulture) + " 秒）") { Class = "wt-info-title" });
-        IReadOnlyList<CpuCoreSample> cores = snapshot.System.Cpu.Cores;
-        if (cores.Count == 0)
+        return new Div
         {
-            card.Children.Add(new Text("正在采样逻辑处理器利用率…") { Class = "wt-notice-box" });
-            return card;
-        }
-
-        var grid = new Div { Class = "wt-core-grid" };
-        for (int i = 0; i < cores.Count; i++)
-        {
-            CpuCoreSample core = cores[i];
-            IReadOnlyList<double?> series = Windowed(model.History.CpuCore(core.Index), window);
-            grid.Children.Add(new Div
-            {
-                Class = "wt-core-cell",
-                AriaLabel = "CPU " + core.Index.ToString(CultureInfo.InvariantCulture) + " " + MetricFormatter.FormatPercent(core.UtilizationPercent),
-                Children =
-                [
-                    new Div
-                    {
-                        Class = "wt-res-top",
-                        Children =
-                        [
-                            new Text("CPU " + core.Index.ToString(CultureInfo.InvariantCulture)) { Class = "wt-res-name" },
-                            new Text(MetricFormatter.FormatPercent(core.UtilizationPercent)) { Class = "wt-res-value" },
-                        ],
-                    },
-                    BuildSparkline(series),
-                ],
-            });
-        }
-
-        card.Children.Add(grid);
-        return card;
+            Class = "wt-chart-card",
+            Children = [BuildCoresBlock(model, snapshot, expanded: true, window, ShellPage.ResolveDark(model, model.Ui.Peek()))],
+        };
     }
 
     private static Node BuildCpuNumaCard(SnapshotView snapshot)
@@ -2451,7 +2432,7 @@ public sealed class PerformancePage : Component
         }
 
         TimeSpan span = TimeSpan.FromSeconds(seconds);
-        return string.Create(CultureInfo.InvariantCulture, $"{(int)span.TotalDays} 天 {span.Hours} 小时 {span.Minutes} 分");
+        return string.Create(CultureInfo.InvariantCulture, $"{(int)span.TotalDays} 天 {span.Hours} 小时 {span.Minutes} 分 {span.Seconds} 秒");
     }
 
     private static string FormatLinkSpeed(long bitsPerSecond)
