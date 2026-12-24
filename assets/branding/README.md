@@ -45,7 +45,7 @@ assets/branding/
 ├── wintask-tray-dark-24.png
 ├── wintask-tray-dark-48.png
 ├── wintask-badge-icon.svg      # 徽章专用紧凑图标（16×16，无透明留白，供 README/徽章嵌入）
-├── wintask-badge.svg           # WinTask GitHub 仓库徽章（flat-square，内嵌徽章图标）
+├── wintask-badge.svg           # WinTask 版本徽章（flat-square，内嵌徽章图标，右侧显示当前版本号）
 ├── awaui-badge.svg             # README 顶部 AwAUI 徽章（内嵌 AwAUI 官方图标）
 └── generate_icons.py           # 可复现生成脚本（Pillow + 本地 Chrome/Edge）
 ```
@@ -58,7 +58,7 @@ assets/branding/
 - **UI 品牌图**：使用 `wintask-icon-128.png` 或 SVG，保留圆角透明边距。
 - **托盘**：使用与主稿一致的 `wintask-tray-32.png`；浅色/深色任务栏均可直接使用，不再单独维护单色标识。
 - **实时 CPU 状态**：托盘图标始终保留 W-Pulse 主体；负载 ≥50% / ≥80% 时活性点变为琥珀/红色，CPU 百分比在悬停提示与摘要中展示。
-- **徽章**：README 顶部使用 `wintask-badge.svg`（flat-square 20 px 高，内嵌 `wintask-badge-icon.svg`，点击跳转 GitHub 仓库）；`wintask-badge-icon.svg` 为同一 W-Pulse 比例的紧凑图标（去掉外圈透明留白，适配 14–16 px 徽章槽位），仅用于徽章/标签嵌入，不替代应用图标。
+- **徽章**：README 顶部使用 `wintask-badge.svg`（flat-square 20 px 高，内嵌 `wintask-badge-icon.svg`，右侧显示当前版本号，点击跳转 GitHub 仓库）；`wintask-badge-icon.svg` 为同一 W-Pulse 比例的紧凑图标（去掉外圈透明留白，适配 14–16 px 徽章槽位），仅用于徽章/标签嵌入，不替代应用图标。版本发布时同步更新 SVG 中的版本号，`release.yml` 会校验其与发布版本一致。
 - **最小尺寸**：不要低于 16 px；直接按比例缩放，不要裁切透明边距（徽章图标按自身 16×16 画布使用）。
 - **不要**：拉伸、旋转、改变 W 比例、更改渐变方向，或用手绘单色 W 替换完整图标。
 
