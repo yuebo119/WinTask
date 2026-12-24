@@ -389,7 +389,7 @@ public static class ShellStyles
 
         /* ---------- process page ---------- */
         .wt-page-processes > .wt-toolbar { height: 48px; padding: 0 14px; gap: 10px; flex-wrap: nowrap; min-height: 0; }
-        .wt-page-processes > .wt-card { flex: 1; margin: 0 14px 12px; border-radius: 8px; box-shadow: var(--wt-shadow-card); }
+        .wt-page-processes > .wt-card { flex: 1; margin: 0 14px 6px; border-radius: 8px; box-shadow: var(--wt-shadow-card); }
         .wt-toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-height: 32px; flex: none; }
         .wt-toolbar-spacer { flex: 1; min-width: 4px; }
         .wt-seg { display: inline-flex; align-items: center; gap: 2px; padding: 2px; border-radius: 6px; border: 1px solid transparent; background: var(--wt-muted); flex: none; }
@@ -890,7 +890,7 @@ public static class ShellStyles
             height: 48px; padding: 0 14px; gap: 8px; flex-wrap: nowrap; min-height: 0; overflow: hidden;
         }
         .wt-page-services > .wt-card, .wt-page-startup > .wt-card, .wt-page-connections > .wt-card {
-            flex: 1; margin: 0 14px 12px; border-radius: 8px; box-shadow: var(--wt-shadow-card); min-height: 0; display: flex; overflow: hidden;
+            flex: 1; margin: 0 14px 6px; border-radius: 8px; box-shadow: var(--wt-shadow-card); min-height: 0; display: flex; overflow: hidden;
         }
         .wt-mt { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
         .wt-mt-head {
