@@ -2,7 +2,7 @@
 
 - 状态：已接受
 - 日期：2026-12-24
-- 关联：docs/wintask-ui-ux-spec.md §2.1/§4、docs/wintask-task-list.md 0.4-014、docs/wintask-0.4.0-verification.md §10；补充 ADR-0041/0042
+- 关联：docs/wintask-ui-ux-spec.md §2.1/§4、docs/wintask-task-list.md 0.4-014、docs/wintask-0.4.0-verification.md §10；补充 ADR-0041/0042，色阶由 ADR-0044 再平衡
 
 ## 背景
 

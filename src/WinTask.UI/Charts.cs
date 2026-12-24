@@ -70,12 +70,12 @@ internal static class Charts
             .Append("<stop offset=\"1\" stop-color=\"").Append(fillColor).Append("\" stop-opacity=\"0.32\"/>")
             .Append("</linearGradient></defs>");
 
-        string gridOpacity = dark ? "0.15" : "0.11";
+        string gridOpacity = dark ? "0.13" : "0.11";
         for (int i = 1; i <= 3; i++)
         {
             double y = height * i / 4d;
             sb.Append("<line x1=\"0\" y1=\"").Append(F(y)).Append("\" x2=\"").Append(F(width)).Append("\" y2=\"").Append(F(y))
-                .Append("\" stroke=\"").Append(dark ? "#7c7c85" : "#94a3b8").Append("\" stroke-opacity=\"").Append(gridOpacity).Append("\" stroke-width=\"1\" vector-effect=\"non-scaling-stroke\"/>");
+                .Append("\" stroke=\"").Append(dark ? "#8c8c94" : "#94a3b8").Append("\" stroke-opacity=\"").Append(gridOpacity).Append("\" stroke-width=\"1\" vector-effect=\"non-scaling-stroke\"/>");
         }
 
         int count = series.Count;
@@ -230,12 +230,12 @@ internal static class Charts
         sb.Append("</defs>");
 
         // Horizontal guides only: keeps the trend readable while removing vertical line clutter.
-        string gridColor = dark ? "#7c7c85" : "#94a3b8";
+        string gridColor = dark ? "#8c8c94" : "#94a3b8";
         for (int i = 1; i <= 3; i++)
         {
             double y = height * i / 4d;
             sb.Append("<line x1=\"0\" y1=\"").Append(F(y)).Append("\" x2=\"").Append(F(width)).Append("\" y2=\"").Append(F(y))
-                .Append("\" stroke=\"").Append(gridColor).Append("\" stroke-opacity=\"").Append(dark ? "0.16" : "0.12")
+                .Append("\" stroke=\"").Append(gridColor).Append("\" stroke-opacity=\"").Append(dark ? "0.14" : "0.12")
                 .Append("\" stroke-width=\"1\" vector-effect=\"non-scaling-stroke\"/>");
         }
 
@@ -302,8 +302,8 @@ internal static class Charts
         if (dark)
         {
             return (
-                MixColor(r, g, b, 255, 255, 255, 0.7),
-                MixColor(r, g, b, 255, 255, 255, 0.38),
+                MixColor(r, g, b, 255, 255, 255, 0.64),
+                MixColor(r, g, b, 255, 255, 255, 0.34),
                 ToHex(r, g, b));
         }
 

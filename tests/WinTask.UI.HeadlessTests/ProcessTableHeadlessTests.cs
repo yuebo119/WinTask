@@ -1691,8 +1691,8 @@ public sealed class ProcessTableHeadlessTests
         foreach (string layer in layers)
         {
             (int r, int g, int b) = ParseHex(layer);
-            await Assert.That(b).IsGreaterThanOrEqualTo(r + 3).Because("dark layers follow the cool charcoal reference (slight blue cast): " + layer);
-            await Assert.That(b).IsLessThanOrEqualTo(r + 6).Because("dark layers stay restrained charcoal gray: " + layer);
+            await Assert.That(b).IsGreaterThanOrEqualTo(r + 1).Because("dark layers keep a restrained cool graphite tint: " + layer);
+            await Assert.That(b).IsLessThanOrEqualTo(r + 4).Because("dark layers stay close to neutral gray after the daylight rebalance: " + layer);
             await Assert.That(r).IsEqualTo(g).Because("dark layers keep equal red/green channels: " + layer);
             double luminance = RelativeLuminance(layer);
             await Assert.That(luminance).IsGreaterThan(previous).Because("layers ascending chrome < bg < card < surface < elevated");
@@ -1700,12 +1700,14 @@ public sealed class ProcessTableHeadlessTests
         }
 
         (int bgR, _, _) = ParseHex(bg);
-        (int cardR, _, _) = ParseHex(card);
+        (int cardR, _, int cardBlue) = ParseHex(card);
         (int borderR, _, _) = ParseHex(border);
         (int lineR, _, _) = ParseHex(line);
+        await Assert.That(bgR).IsGreaterThanOrEqualTo(32).Because("dark canvas is raised to lighter matte graphite for natural ambient light");
         await Assert.That(cardR - bgR).IsGreaterThanOrEqualTo(8).Because("card clearly separates from the dark canvas");
         await Assert.That(borderR - cardR).IsGreaterThanOrEqualTo(12).Because("card outline is crisp against the card fill");
         await Assert.That(lineR - cardR).IsGreaterThanOrEqualTo(8).Because("row dividers remain visible on cards");
+        await Assert.That(cardBlue - cardR).IsLessThanOrEqualTo(4).Because("card gray is less blue than the former cool charcoal");
         await Assert.That(ContrastRatio(border, card)).IsGreaterThanOrEqualTo(1.2d);
         await Assert.That(ContrastRatio(fg, card)).IsGreaterThanOrEqualTo(7d);
         await Assert.That(ContrastRatio(fg2, card)).IsGreaterThanOrEqualTo(4.5d);
@@ -1716,6 +1718,7 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(groupCss).DoesNotContain("background").Because("group rows keep the card surface instead of a full-row tint");
         await Assert.That(ShellStyles.Css).Contains(".wt-app[data-wt-dark=\"true\"] .wt-settings-nav { background: var(--wt-bg);").Because("dark settings sidebar uses the canvas layer like the reference");
         await Assert.That(ShellStyles.Css).Contains(".wt-app[data-wt-dark=\"true\"] .wt-settings-list-card > .wt-field-row + .wt-field-row { border-top: 1px solid var(--wt-line); }").Because("dark settings rows keep visible dividers");
+        await Assert.That(ShellStyles.Css).Contains("linear-gradient(180deg, rgba(255, 255, 255, 0.035) 0%").Because("dark performance panels receive a soft top-lit daylight sheen");
 
         ProcessRow[] data = ProcessRowFactory.CreateSynthetic(5);
         ProcessViewRow[] view = ProcessViewLogic.BuildView(data, null, ProcessSort.Default, ProcessViewMode.List);

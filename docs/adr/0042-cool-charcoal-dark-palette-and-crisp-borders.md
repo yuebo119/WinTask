@@ -1,6 +1,6 @@
 # ADR-0042：按参考截图校准暗色冷炭灰阶与清晰边界
 
-- 状态：已接受
+- 状态：已接受（暗色色阶由 ADR-0044 提亮去蓝再平衡）
 - 日期：2026-12-24
 - 关联：docs/wintask-ui-ux-spec.md §2.1、docs/wintask-task-list.md 0.4-013、docs/wintask-0.4.0-verification.md §9；修订 ADR-0039/ADR-0041 的暗色色阶
 

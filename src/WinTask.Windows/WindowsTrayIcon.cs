@@ -755,13 +755,13 @@ public sealed unsafe class WindowsTrayIcon : IDisposable
         nint bitmap = TrayNative.CreateCompatibleBitmap(dc, width, height);
         nint previousBitmap = TrayNative.SelectObject(memoryDc, bitmap);
 
-        uint background = _hoverDark ? Rgb(51, 51, 56) : Rgb(250, 250, 252);
-        uint border = _hoverDark ? Rgb(74, 74, 81) : Rgb(228, 228, 231);
-        uint divider = _hoverDark ? Rgb(74, 74, 81) : Rgb(238, 238, 241);
-        uint titleColor = _hoverDark ? Rgb(237, 237, 241) : Rgb(24, 24, 27);
-        uint bodyColor = _hoverDark ? Rgb(212, 212, 218) : Rgb(63, 63, 70);
-        uint mutedColor = _hoverDark ? Rgb(160, 160, 168) : Rgb(113, 113, 122);
-        uint trackColor = _hoverDark ? Rgb(74, 74, 81) : Rgb(232, 232, 236);
+        uint background = _hoverDark ? Rgb(61, 61, 64) : Rgb(250, 250, 252);
+        uint border = _hoverDark ? Rgb(85, 85, 90) : Rgb(228, 228, 231);
+        uint divider = _hoverDark ? Rgb(85, 85, 90) : Rgb(238, 238, 241);
+        uint titleColor = _hoverDark ? Rgb(237, 237, 240) : Rgb(24, 24, 27);
+        uint bodyColor = _hoverDark ? Rgb(212, 212, 217) : Rgb(63, 63, 70);
+        uint mutedColor = _hoverDark ? Rgb(169, 169, 177) : Rgb(113, 113, 122);
+        uint trackColor = _hoverDark ? Rgb(85, 85, 90) : Rgb(232, 232, 236);
 
         var full = new TrayRect { Left = 0, Top = 0, Right = width, Bottom = height };
         nint backgroundBrush = TrayNative.CreateSolidBrush(background);
@@ -1251,12 +1251,12 @@ public sealed unsafe class WindowsTrayIcon : IDisposable
         nint bitmap = TrayNative.CreateCompatibleBitmap(dc, width, height);
         nint previousBitmap = TrayNative.SelectObject(memoryDc, bitmap);
 
-        uint background = _menuDark ? Rgb(51, 51, 56) : Rgb(250, 250, 252);
-        uint border = _menuDark ? Rgb(74, 74, 81) : Rgb(228, 228, 231);
-        uint divider = _menuDark ? Rgb(74, 74, 81) : Rgb(238, 238, 241);
-        uint titleColor = _menuDark ? Rgb(237, 237, 241) : Rgb(24, 24, 27);
-        uint bodyColor = _menuDark ? Rgb(212, 212, 218) : Rgb(63, 63, 70);
-        uint hoverBackground = _menuDark ? Rgb(47, 61, 80) : Rgb(239, 246, 255);
+        uint background = _menuDark ? Rgb(61, 61, 64) : Rgb(250, 250, 252);
+        uint border = _menuDark ? Rgb(85, 85, 90) : Rgb(228, 228, 231);
+        uint divider = _menuDark ? Rgb(85, 85, 90) : Rgb(238, 238, 241);
+        uint titleColor = _menuDark ? Rgb(237, 237, 240) : Rgb(24, 24, 27);
+        uint bodyColor = _menuDark ? Rgb(212, 212, 217) : Rgb(63, 63, 70);
+        uint hoverBackground = _menuDark ? Rgb(54, 70, 90) : Rgb(239, 246, 255);
         uint hoverText = _menuDark ? Rgb(157, 193, 255) : Rgb(37, 99, 235);
         uint dangerHoverBackground = _menuDark ? Rgb(63, 31, 35) : Rgb(254, 242, 242);
         uint dangerHoverText = _menuDark ? Rgb(252, 165, 165) : Rgb(220, 38, 38);

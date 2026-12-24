@@ -93,49 +93,49 @@ public static class ShellStyles
             line-height: 1.45;
             -webkit-font-smoothing: subpixel-antialiased;
         }
-        /* Dark theme: cool charcoal layers matched to the reference settings UI (chrome < canvas < card < surface < elevated) with crisp borders. */
+        /* Dark theme: graphite charcoal lit by soft daylight (chrome < canvas < card < surface < elevated), even tonal steps and restrained cool tint. */
         .wt-app[data-wt-dark="true"] {
-            --wt-bg: #1a1a1e;
-            --wt-chrome: #17171b;
-            --wt-muted: #2a2a2f;
-            --wt-card: #232327;
-            --wt-surface: #2c2c31;
-            --wt-elevated: #333338;
-            --wt-control: #343439;
-            --wt-fg: #ededf1;
-            --wt-fg2: #d4d4da;
-            --wt-muted-fg: #a0a0a8;
-            --wt-muted-2: #7c7c85;
-            --wt-border: #3d3d43;
-            --wt-border-subtle: #333338;
-            --wt-border-strong: #4a4a51;
-            --wt-line: #2c2c31;
-            --wt-card-fg: #ededf1;
+            --wt-bg: #212123;
+            --wt-chrome: #1e1e20;
+            --wt-muted: #303033;
+            --wt-card: #2b2b2d;
+            --wt-surface: #343437;
+            --wt-elevated: #3d3d40;
+            --wt-control: #3c3c3f;
+            --wt-fg: #ededf0;
+            --wt-fg2: #d4d4d9;
+            --wt-muted-fg: #a9a9b1;
+            --wt-muted-2: #85858e;
+            --wt-border: #47474b;
+            --wt-border-subtle: #3d3d40;
+            --wt-border-strong: #55555a;
+            --wt-line: #343437;
+            --wt-card-fg: #ededf0;
             --wt-primary: #7aa9ff;
             --wt-primary-hover: #9dc1ff;
             --wt-primary-fg: #0b1524;
             --wt-primary-soft: rgba(122, 169, 255, 0.16);
             --wt-destructive: #f08a8a;
-            --wt-accent: #2c2c31;
-            --wt-input: #202024;
-            --wt-secondary: #2a2a2f;
+            --wt-accent: #343437;
+            --wt-input: #262629;
+            --wt-secondary: #303033;
             --wt-ring: #7aa9ff;
-            --wt-hover: #2e2e33;
-            --wt-sel: #2f3d50;
-            --wt-res-hover: #232327;
-            --wt-res-sel: #2c3b4c;
-            --wt-head-hover: #2c2c31;
-            --wt-shadow-control: 0 1px 2px rgba(0, 0, 0, 0.32);
-            --wt-shadow-lift: 0 12px 26px rgba(0, 0, 0, 0.42), 0 2px 8px rgba(0, 0, 0, 0.24);
-            --wt-shadow-sheet: -22px 0 48px -24px rgba(0, 0, 0, 0.52);
-            --wt-shadow-sheet-bottom: 0 -16px 36px rgba(0, 0, 0, 0.4);
-            --wt-scrim: rgba(0, 0, 0, 0.55);
-            --wt-scrim-soft: rgba(0, 0, 0, 0.4);
-            --wt-table-head: #1f1f23;
-            --wt-table-head-hover: #2c2c31;
-            --wt-table-head-fg: #a6a6ae;
-            --wt-table-head-strong: #e4e4ea;
-            --wt-mem-available: #4a4a52;
+            --wt-hover: #39393c;
+            --wt-sel: #36465a;
+            --wt-res-hover: #2b2b2d;
+            --wt-res-sel: #344457;
+            --wt-head-hover: #343437;
+            --wt-shadow-control: 0 1px 2px rgba(0, 0, 0, 0.2);
+            --wt-shadow-lift: 0 14px 30px rgba(0, 0, 0, 0.32), 0 2px 8px rgba(0, 0, 0, 0.15);
+            --wt-shadow-sheet: -22px 0 48px -24px rgba(0, 0, 0, 0.4);
+            --wt-shadow-sheet-bottom: 0 -16px 36px rgba(0, 0, 0, 0.3);
+            --wt-scrim: rgba(0, 0, 0, 0.48);
+            --wt-scrim-soft: rgba(0, 0, 0, 0.34);
+            --wt-table-head: #262629;
+            --wt-table-head-hover: #343437;
+            --wt-table-head-fg: #b3b3ba;
+            --wt-table-head-strong: #e7e7eb;
+            --wt-mem-available: #55555b;
             --wt-success: #5fd08a;
             --wt-success-soft: rgba(95, 208, 138, 0.14);
             --wt-success-border: rgba(95, 208, 138, 0.28);
@@ -145,20 +145,20 @@ public static class ShellStyles
             --wt-danger: #f08a8a;
             --wt-danger-soft: rgba(240, 138, 138, 0.14);
             --wt-danger-border: rgba(240, 138, 138, 0.28);
-            --wt-heat-low-bg: rgba(250, 204, 21, 0.11);
-            --wt-heat-mid-bg: rgba(250, 204, 21, 0.19);
-            --wt-heat-high-bg: rgba(249, 115, 22, 0.23);
-            --wt-heat-critical-bg: rgba(239, 68, 68, 0.29);
-            --wt-heat-low-fg: #f2f2f5;
-            --wt-heat-mid-fg: #f2f2f5;
-            --wt-heat-high-fg: #f2f2f5;
-            --wt-heat-critical-fg: #f2f2f5;
-            --wt-scroll-thumb: rgba(255, 255, 255, 0.24);
-            --wt-scroll-thumb-hover: rgba(255, 255, 255, 0.4);
+            --wt-heat-low-bg: rgba(250, 204, 21, 0.1);
+            --wt-heat-mid-bg: rgba(250, 204, 21, 0.17);
+            --wt-heat-high-bg: rgba(249, 115, 22, 0.21);
+            --wt-heat-critical-bg: rgba(239, 68, 68, 0.27);
+            --wt-heat-low-fg: #f0f0f2;
+            --wt-heat-mid-fg: #f0f0f2;
+            --wt-heat-high-fg: #f0f0f2;
+            --wt-heat-critical-fg: #f0f0f2;
+            --wt-scroll-thumb: rgba(255, 255, 255, 0.28);
+            --wt-scroll-thumb-hover: rgba(255, 255, 255, 0.44);
             --wt-scroll-track: transparent;
             --wt-shadow-card: none;
-            --wt-shadow-pop: 0 24px 60px -16px rgba(0, 0, 0, 0.5), 0 6px 16px rgba(0, 0, 0, 0.28);
-            --wt-shadow-tip: 0 6px 18px rgba(0, 0, 0, 0.36), 0 1px 3px rgba(0, 0, 0, 0.24);
+            --wt-shadow-pop: 0 26px 64px -18px rgba(0, 0, 0, 0.42), 0 6px 16px rgba(0, 0, 0, 0.22);
+            --wt-shadow-tip: 0 6px 18px rgba(0, 0, 0, 0.3), 0 1px 3px rgba(0, 0, 0, 0.2);
         }
         .wt-app[data-wt-accent="violet"] { --wt-primary: #6366f1; --wt-primary-hover: #4f46e5; --wt-primary-soft: rgba(99, 102, 241, 0.12); --wt-ring: #6366f1; }
         .wt-app[data-wt-accent="green"] { --wt-primary: #0d9488; --wt-primary-hover: #0f766e; --wt-primary-soft: rgba(13, 148, 136, 0.12); --wt-ring: #0d9488; }
@@ -635,7 +635,7 @@ public static class ShellStyles
         .wt-perf-actions { display: flex; align-items: center; gap: 8px; padding-bottom: 2px; flex: none; }
         .wt-perf-overview { flex: 1 0 auto; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 12px var(--wt-perf-stats-w, 294px); gap: 0; align-items: stretch; }
         .wt-page-performance .wt-card { border-color: transparent; border-radius: 12px; background: var(--wt-elevated); }
-        .wt-app[data-wt-dark="true"] .wt-page-performance .wt-card { background: var(--wt-card); }
+        .wt-app[data-wt-dark="true"] .wt-page-performance .wt-card { background: linear-gradient(180deg, rgba(255, 255, 255, 0.035) 0%, rgba(255, 255, 255, 0.012) 36%, rgba(255, 255, 255, 0) 72%), var(--wt-card); }
         .wt-perf-splitter { position: relative; display: flex; align-items: center; justify-content: center; cursor: col-resize; touch-action: none; outline: none; border-radius: 4px; }
         .wt-perf-splitter-line { width: 1px; height: 100%; border-radius: 2px; background: transparent; }
         .wt-perf-splitter:hover .wt-perf-splitter-line, .wt-perf-splitter:active .wt-perf-splitter-line, .wt-perf-splitter:focus-visible .wt-perf-splitter-line { width: 2px; background: var(--wt-primary); }
@@ -1326,6 +1326,16 @@ public static class ShellStyles
         .wt-diag-chain-node.deadlock { background: var(--wt-danger-soft); color: var(--wt-danger); }
         .wt-diag-leak { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; padding: 8px 10px; border-radius: 6px; background: var(--wt-warning-soft); }
         .wt-diag-detail-card { gap: 6px; }
+        /* Soft daylight sheen from above for dark elevated surfaces (texture / unified ambient light). */
+        .wt-app[data-wt-dark="true"] .wt-card,
+        .wt-app[data-wt-dark="true"] .wt-dialog,
+        .wt-app[data-wt-dark="true"] .wt-palette,
+        .wt-app[data-wt-dark="true"] .wt-menu,
+        .wt-app[data-wt-dark="true"] .wt-toast,
+        .wt-app[data-wt-dark="true"] .wt-settings,
+        .wt-app[data-wt-dark="true"] .wt-sheet {
+            background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.035) 0%, rgba(255, 255, 255, 0.012) 34%, rgba(255, 255, 255, 0) 68%);
+        }
         @container app (max-width: 1040px) {
             .wt-kpi-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
             .wt-history-grid, .wt-history-bottom { grid-template-columns: minmax(0, 1fr); }

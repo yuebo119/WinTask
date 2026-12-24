@@ -4,8 +4,8 @@
 |---|---|
 | 日期 | 2026-12-24 |
 | 环境 | Windows 10 22H2 x64（19045）；.NET SDK 11.0.101；运行时 11.0.1；AwAUI 0.3.11（ADR-0027）；TUnit 1.95.10；Microsoft.Data.Sqlite 11.0.1 + SQLite 3.55.0；标准权限会话 |
-| 范围 | 0.4.0 已完成批次：0.4-001 统一行悬停详情卡（进程/服务/启动/连接）；0.4-002 暗色主题灰阶统一（ADR-0039，最终由 ADR-0042 按参考截图校准为冷炭灰与清晰边界）；0.4-003 MCP 完善（版本统一、`list_services`/`list_startup` 只读白名单工具、`readOnlyHint`）；0.4-009 服务/启动/连接统一列排序；0.4-010 统一模态框与重做选择列弹窗；0.4-011 单页滚动设置与 13 分类重排（ADR-0040）；0.4-012 用户反馈修复（性能统计栏数值截断、进程表网络占比与表头精度、ETW IPv6 TCP/UDP 流量）；0.4-013 分组行去底色、逻辑处理器实时频率网格/渐变曲线、CPU 与内存统计实时刷新与秒级 uptime（ADR-0041）及暗色冷炭灰阶校准（ADR-0042）；0.4-014 性能页统一视觉重构（ADR-0043）；0.4-004 可访问性自动化部分；0.4-005 边界测试与性能回归；0.4-008 本轮门禁复验 |
-| 结论 | 已落地并通过本地自动化验证：Release 构建 0 警告/0 错误、**274/274 测试通过**（Domain 20、Engine 103、Windows 集成 44、UI Headless 88、Architecture 19）、`dotnet format --verify-no-changes` 通过、`--check-english` 通过、52 张黄金截图生成并人工查看零线性能页（浅/暗 CPU、内存、网络、磁盘、GPU、逻辑处理器）与冷炭灰暗色设置页/进程页、悬停/列弹窗/文件占用/高级设置/法律弹窗场景、依赖漏洞审计无已知漏洞、NativeAOT 单文件发布成功（`WinTask.exe` **27,239,424 字节**，SHA-256 `09dae7fba24c8f4946b37c8070f91a4e6e2e8c8d63004b861fdaaa829630a71c`，`--version` 与 `--cli performance --json` 冒烟通过）。**0.4.0 尚未完成、未发布**：可访问性人工验收、空闲工作集门禁、7 天 soak、外部哈希信誉查询与最终发布门禁仍待后续；**更多语言按用户 2026-12-24 决定暂不纳入 0.4.0，移至 0.5+**。 |
+| 范围 | 0.4.0 已完成批次：0.4-001 统一行悬停详情卡（进程/服务/启动/连接）；0.4-002 暗色主题灰阶统一（ADR-0039，最终由 ADR-0042 按参考截图校准为冷炭灰与清晰边界）；0.4-003 MCP 完善（版本统一、`list_services`/`list_startup` 只读白名单工具、`readOnlyHint`）；0.4-009 服务/启动/连接统一列排序；0.4-010 统一模态框与重做选择列弹窗；0.4-011 单页滚动设置与 13 分类重排（ADR-0040）；0.4-012 用户反馈修复（性能统计栏数值截断、进程表网络占比与表头精度、ETW IPv6 TCP/UDP 流量）；0.4-013 分组行去底色、逻辑处理器实时频率网格/渐变曲线、CPU 与内存统计实时刷新与秒级 uptime（ADR-0041）及暗色冷炭灰阶校准（ADR-0042）；0.4-014 性能页统一视觉重构（ADR-0043）；0.4-015 暗色自然光再平衡（ADR-0044）；0.4-004 可访问性自动化部分；0.4-005 边界测试与性能回归；0.4-008 本轮门禁复验 |
+| 结论 | 已落地并通过本地自动化验证：Release 构建 0 警告/0 错误、**274/274 测试通过**（Domain 20、Engine 103、Windows 集成 44、UI Headless 88、Architecture 19）、`dotnet format --verify-no-changes` 通过、`--check-english` 通过、52 张黄金截图生成并人工查看自然光石墨灰暗色性能/设置/进程页与零线性能页（浅/暗 CPU、内存、网络、磁盘、GPU、逻辑处理器）、悬停/列弹窗/文件占用/高级设置/法律弹窗场景、依赖漏洞审计无已知漏洞、NativeAOT 单文件发布成功（`WinTask.exe` **27,240,448 字节**，SHA-256 `f538287e0934a4f77b0557d9c6aa0eb4c1147821cfefe0b3d31122a9f9a4bdf4`，`--version` 与 `--cli performance --json` 冒烟通过）。**0.4.0 尚未完成、未发布**：可访问性人工验收、空闲工作集门禁、7 天 soak、外部哈希信誉查询与最终发布门禁仍待后续；**更多语言按用户 2026-12-24 决定暂不纳入 0.4.0，移至 0.5+**。 |
 
 ---
 
@@ -33,10 +33,10 @@
 | 代码格式 | `dotnet format WinTask.slnx --verify-no-changes` | 通过（无改动输出） |
 | 英文界面扫描 | `dotnet run --project tests/WinTask.GoldenShots -c Release --no-build -- --check-english` | `English UI scan passed: no untranslated Chinese in tested states` |
 | 黄金截图 | `dotnet run --project tests/WinTask.GoldenShots -c Release --no-build -- local/golden-0.4` | 52 张生成成功；人工查看性能页统一视觉（顶线对齐、无边框面板、隐藏分割线、渐变主图、统计铺满、无竖线网格、网络蓝/橙双渐变）、冷炭灰暗色设置页与逻辑处理器、暗色进程页及统计栏（`3.53 GHz`、秒级 uptime、网络 `0.4%` 完整显示） |
-| 性能探针 | `dotnet run --project tests/WinTask.Performance -c Release --no-build -- --rows 1000 --iterations 30` | 排序 P95 **1.295 ms**（≤100）、平滑帧 P95 **1.959 ms**、跳转帧 P95 **11.607 ms**（≤16.7 门禁通过） |
+| 性能探针 | `dotnet run --project tests/WinTask.Performance -c Release --no-build -- --rows 1000 --iterations 30` | 排序 P95 **1.260 ms**（≤100）、平滑帧 P95 **2.195 ms**、跳转帧 P95 **12.897 ms**（≤16.7 门禁通过） |
 | 快照延迟 | 本地 `NativeProcessSnapshotSource` 30 次连续读取探针（0.4-013 优化后） | 最小 3.34 ms / 中位 4.05 ms / **P95 4.87 ms** / 最大 4.92 ms；Windows 集成 `Nt_snapshot_latency_stays_within_ten_millisecond_budget` 在完整并发测试套件下通过 |
 | 漏洞审计 | `dotnet list WinTask.slnx package --vulnerable --include-transitive --no-restore` | 全部项目无已知漏洞 |
-| NativeAOT 发布 | `dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 -p:PublishAot=true -o local/aot-0.4` | 成功；`WinTask.exe` **27,239,424 字节**，SHA-256 `09dae7fba24c8f4946b37c8070f91a4e6e2e8c8d63004b861fdaaa829630a71c`；`--version` 输出 `WinTask 0.3.0`，`--cli performance --json` 返回 `schemaVersion=1` 真实数据（发布时预期随 0.4.0 版本准备统一更新版本号） |
+| NativeAOT 发布 | `dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 -p:PublishAot=true -o local/aot-0.4` | 成功；`WinTask.exe` **27,240,448 字节**，SHA-256 `f538287e0934a4f77b0557d9c6aa0eb4c1147821cfefe0b3d31122a9f9a4bdf4`；`--version` 输出 `WinTask 0.3.0`，`--cli performance --json` 返回 `schemaVersion=1` 真实数据（发布时预期随 0.4.0 版本准备统一更新版本号） |
 | 管理排序（自动化） | Engine `Service_view_sorts_by_every_column_with_missing_values_last`、`Startup_view_sorts_by_every_column_and_keeps_unknown_impact_last`、`Connection_view_sorts_by_every_column_and_preserves_group_order`；Headless `Management_pages_share_clickable_column_sorting_with_aria_state` | 覆盖全部排序键、缺失/Unknown 最后、升降序切换、分组保序；Headless 点击服务 PID/状态、启动发布者/启动影响、连接协议表头，断言模型排序状态、`aria-sort`、箭头类与行顺序 |
 | 设置滚动与定位（自动化） | Headless `Settings_page_scroll_spy_and_nav_clicks_track_continuous_sections`、`About_page_exposes_actions_and_embedded_legal_documents` | 断言 13 分区共享一个 `.wt-settings-scroll`、无旧 `.wt-about-scroll`、初始激活“外观与主题”、滚到底激活“关于”、点击目录切换到“规则与自动化”并定位分区、同分类点击从底部滚回分区；旧设置/关于/清理/规则测试保持通过 |
 | 暗色对比度（自动化） | Headless `Dark_theme_uses_cool_charcoal_layers_with_clear_borders` | 五级冷炭灰 R=G、B 比 R 高 4–5 级且亮度严格递增；卡片/画布红通道差 9、边框/卡片差 16、分隔线/卡片差 9；边框对卡片对比度 ≥1.2；`--wt-fg` 对卡片 ≥7:1；`--wt-fg2`/`--wt-muted-fg`/`--wt-primary` ≥4.5:1；暗色设置页侧栏/底栏使用画布层并保留行分隔；自绘暗色表体像素与 CSS `--wt-card` 一致 |
@@ -49,14 +49,14 @@
 
 | 层级/角色 | Token | 值 | 用途 |
 |---|---|---|---|
-| 窗口框架 | `--wt-chrome` | `#17171b` | 标题栏/菜单栏/标签栏/状态栏 |
-| 画布 | `--wt-bg` | `#1a1a1e` | 页面内容区、性能侧栏、暗色设置页主体/侧栏/底栏 |
-| 卡片 | `--wt-card` | `#232327` | 主卡片/自绘进程表表面/设置字段行 |
-| 内嵌表面 | `--wt-surface` | `#2c2c31` | 卡片内嵌块、输入/分组表面 |
-| 浮层/悬停卡 | `--wt-elevated` | `#333338` | 菜单、对话框、Sheet、悬停卡、提示框 |
-| 主文字/次级/弱化 | `--wt-fg` / `--wt-fg2` / `--wt-muted-fg` | `#ededf1` / `#d4d4da` / `#a0a0a8` | 卡片背景上对比度分别 ≥7:1 / ≥4.5:1 / ≥4.5:1 |
+| 窗口框架 | `--wt-chrome` | `#1e1e20` | 标题栏/菜单栏/标签栏/状态栏 |
+| 画布 | `--wt-bg` | `#212123` | 页面内容区、性能侧栏、暗色设置页主体/侧栏/底栏 |
+| 卡片 | `--wt-card` | `#2b2b2d` | 主卡片/自绘进程表表面/设置字段行（叠加顶部 3.5% 漫射高光） |
+| 内嵌表面 | `--wt-surface` | `#343437` | 卡片内嵌块、输入/分组表面 |
+| 浮层/悬停卡 | `--wt-elevated` | `#3d3d40` | 菜单、对话框、Sheet、悬停卡、提示框 |
+| 主文字/次级/弱化 | `--wt-fg` / `--wt-fg2` / `--wt-muted-fg` | `#ededf0` / `#d4d4d9` / `#a9a9b1` | 卡片背景上对比度分别 ≥7:1 / ≥4.5:1 / ≥4.5:1 |
 | 主色 | `--wt-primary` | `#7aa9ff` | 焦点、选中、主按钮、链接；卡片上 ≥4.5:1 |
-| 悬停/选中/边框/分隔 | `--wt-hover` / `--wt-sel` / `--wt-border-subtle` / `--wt-line` | `#2e2e33` / `#2f3d50` / `#333338` / `#2c2c31` | 行悬停、行选中、卡片外框、卡片行分隔（ADR-0042 参考截图校准） |
+| 悬停/选中/边框/分隔 | `--wt-hover` / `--wt-sel` / `--wt-border-subtle` / `--wt-line` | `#39393c` / `#36465a` / `#3d3d40` / `#343437` | 行悬停、行选中、卡片外框、卡片行分隔（ADR-0044 自然光再平衡） |
 
 ## 4. 悬停详情卡内容矩阵
 
@@ -108,9 +108,9 @@
 ## 9. 暗色冷炭灰阶按参考截图校准（ADR-0042）
 
 - **参考截图采样**：用户提供设置页参考图（1472×1177）实测：侧栏/画布 `#1A1A1E`、卡片 `#232327`、卡片外边框/侧栏分隔 `#333338`、卡片内行分隔 `#2C2C31`、主文字 `#EDEDF1`、说明文字约 `#9F9FA2`。该配色比 ADR-0041 的 `#272727/#2e2e2e` 更深、略偏冷（B 通道 +4–5），但卡片/边框/分隔与背景的边界更清晰。
-- **最终暗色 token**：`--wt-chrome #17171b` / `--wt-bg #1a1a1e` / `--wt-card #232327` / `--wt-surface #2c2c31` / `--wt-elevated #333338`；文字 `#ededf1 / #d4d4da / #a0a0a8 / #7c7c85`；边框 `--wt-border #3d3d43` / `--wt-border-subtle #333338` / `--wt-border-strong #4a4a51`；`--wt-line #2c2c31`；悬停 `#2e2e33`、选中 `#2f3d50`、资源悬停 `#232327`、资源选中 `#2c3b4c`、表头 `#1f1f23`、输入 `#202024`、控件 `#343439`、分段/次要 `#2a2a2f`；主色保持 `#7aa9ff`。暗色设置页 `.wt-settings`/`.wt-settings-nav`/`.wt-settings-footer` 统一使用 `--wt-bg`，字段行/列表卡/规则/历史/关于卡片增加 1 px `--wt-border-subtle` 描边，列表行间使用 1 px `--wt-line` 分隔，复刻参考截图的“深色画布 + 清晰描边卡片 + 细分隔线”。
+- **最终暗色 token（ADR-0042 时点，后续由 ADR-0044 提亮为自然光石墨灰，见 §11）**：`--wt-chrome #17171b` / `--wt-bg #1a1a1e` / `--wt-card #232327` / `--wt-surface #2c2c31` / `--wt-elevated #333338`；文字 `#ededf1 / #d4d4da / #a0a0a8 / #7c7c85`；边框 `--wt-border #3d3d43` / `--wt-border-subtle #333338` / `--wt-border-strong #4a4a51`；`--wt-line #2c2c31`；悬停 `#2e2e33`、选中 `#2f3d50`、资源悬停 `#232327`、资源选中 `#2c3b4c`、表头 `#1f1f23`、输入 `#202024`、控件 `#343439`、分段/次要 `#2a2a2f`；主色保持 `#7aa9ff`。暗色设置页 `.wt-settings`/`.wt-settings-nav`/`.wt-settings-footer` 统一使用 `--wt-bg`，字段行/列表卡/规则/历史/关于卡片增加 1 px `--wt-border-subtle` 描边，列表行间使用 1 px `--wt-line` 分隔，复刻参考截图的“深色画布 + 清晰描边卡片 + 细分隔线”。
 - **同步硬编码绘制层**：`ProcessTablePalette.Dark` 更新为同一组冷炭灰（CardBg/Fg/Fg2/Muted/MutedFg/Muted2/Border/BorderSubtle/Hover/Selected/Tooltip 及热图 alpha 24/42/54/70；Indigo/Teal/Rose 暗色选中底压暗）；`ChartAreaView` 暗色提示框背景 `#333338`、边框 `#4a4a51`、主文字 `#ededf1`、弱化 `#a0a0a8`；`WindowsMonitorOverlay` 与 `WindowsTrayIcon` 悬停卡/右键菜单同步 `(51,51,56)` 底、`(74,74,81)` 边框/分隔/轨道、`(237,237,241)` 标题、`(212,212,218)` 正文、`(160,160,168)` 弱化；右键悬停底 `(47,61,80)`。
-- **自动化验证**：Headless `Dark_theme_uses_cool_charcoal_layers_with_clear_borders` 通过：五层 R=G、B 比 R 高 4–5、亮度递增；卡片-画布红通道差 9、边框-卡片差 16 且边框/卡片对比度 ≥1.2、分隔线-卡片差 9；`--wt-fg` 对卡片 ≥7:1，`--wt-fg2`/`--wt-muted-fg`/`--wt-primary` ≥4.5:1；自绘暗色表体像素与 CSS `--wt-card` 一致；设置页暗色侧栏/行分隔规则存在。低层测试/构建全套复验：Release 0 警告/0 错误、274/274 测试通过、格式与 `--check-english` 通过、漏洞审计 16 个项目无已知漏洞；性能探针排序 P95 1.295 ms / 平滑 1.959 ms / 跳转 11.607 ms；AOT 单文件 27,239,424 字节，SHA-256 `09dae7fba24c8f4946b37c8070f91a4e6e2e8c8d63004b861fdaaa829630a71c`，`--version`/`--cli performance --json` 冒烟通过。
+- **自动化验证**：Headless `Dark_theme_uses_cool_charcoal_layers_with_clear_borders` 通过：五层 R=G、B 比 R 高 4–5、亮度递增；卡片-画布红通道差 9、边框-卡片差 16 且边框/卡片对比度 ≥1.2、分隔线-卡片差 9；`--wt-fg` 对卡片 ≥7:1，`--wt-fg2`/`--wt-muted-fg`/`--wt-primary` ≥4.5:1；自绘暗色表体像素与 CSS `--wt-card` 一致；设置页暗色侧栏/行分隔规则存在。低层测试/构建全套复验：Release 0 警告/0 错误、274/274 测试通过、格式与 `--check-english` 通过、漏洞审计 16 个项目无已知漏洞；性能探针排序 P95 1.260 ms / 平滑 2.195 ms / 跳转 12.897 ms；AOT 单文件 27,240,448 字节，SHA-256 `f538287e0934a4f77b0557d9c6aa0eb4c1147821cfefe0b3d31122a9f9a4bdf4`，`--version`/`--cli performance --json` 冒烟通过。
 - **视觉检查**：新增 `settings-appearance-dark-1240x800.png`，并重生成 `processes-dark-1240x800.png`、`performance-cpu-logical-dark-1240x800.png`、`services-dark-hover-1240x800.png` 等 52 张黄金截图；人工查看设置页与参考图配色层次一致，进程页/逻辑处理器页分组行无整行底色且卡片边界清晰。
 - **未验证项**：暗色视觉基于 1240×800 黄金截图；托盘/任务栏原生覆盖层只做代码色值同步，未做像素级人工复核；浅色主题与高对比主题未改变，沿用既有测试与截图。
 
@@ -121,5 +121,15 @@
 - **无边框面板与去线**：性能页 `.wt-card` 去掉描边、圆角 12 px，浅色使用 `--wt-elevated` 白色表面、暗色使用 `--wt-card #232327`；资源栏/统计栏两条分割线默认透明，仅悬停/拖动/聚焦显示主色 2 px；`wt-extra-block`/`wt-cores-block` 去顶线；核心卡去 1 px 边框改用 `--wt-surface` 圆角 8 px；主图仅保留 25/50/75% 3 条水平参考线并移除竖线（核心小图同样仅 3 条水平线且透明度降低）。
 - **渐变图表与修色**：`Charts.Area` 增加 `dark` 参数，为单/双系列生成独立竖向 `linearGradient` 描边与渐变面积填充（暗色顶部 70% 提亮、浅色顶部 18% 压暗；渐变节点 0/0.28/0.72/1，低利用率也能看到层次）；`ChartAreaView`、历史主图、进程详情 60 秒火花线按主题传入；网络主图修复为接收蓝 `#3b82f6` / 发送橙 `#f59e0b`（此前两线同为橙色）；暗色内存组合条“可用”段改用 `--wt-mem-available #4a4a52`，不再出现亮白长条。
 - **统计与排版**：统计标题改 12 px/650 弱化色小节（0.04em 字距），数值改 `--wt-fg` 600，统计行 `justify-content: space-between` 均匀铺满面板（脚注固定底部；小窗口仍 `flex:none` 完整展开可滚动）；主指标 30 px/650、卡片内边距统一 18×20 / 18×18；图表卡在 CPU 总体模式只含主图自然撑满高度。
-- **自动化与截图**：274/274 测试通过（含 `Performance_sidebar_cards_are_compact_and_keep_fixed_text_width_when_resized` 新增顶部对齐断言）；Release 构建 0 警告、格式、英文扫描、漏洞审计 16 项目通过；性能探针排序 P95 1.295 ms / 平滑 1.959 ms / 跳转 11.607 ms；新增 `performance-cpu-dark-1240x800.png`、`performance-memory-dark-1240x800.png` 并刷新浅色/暗色性能页共 52 张黄金截图，人工查看确认主图/子图渐变、仅水平参考线、无边框面板、资源栏与主面板对齐、统计均匀分布、网络双色渐变及 960×600 无重叠；AOT 单文件 27,239,424 字节，SHA-256 `09dae7fba24c8f4946b37c8070f91a4e6e2e8c8d63004b861fdaaa829630a71c`。
+- **自动化与截图**：274/274 测试通过（含 `Performance_sidebar_cards_are_compact_and_keep_fixed_text_width_when_resized` 新增顶部对齐断言）；Release 构建 0 警告、格式、英文扫描、漏洞审计 16 项目通过；性能探针排序 P95 1.260 ms / 平滑 2.195 ms / 跳转 12.897 ms；新增 `performance-cpu-dark-1240x800.png`、`performance-memory-dark-1240x800.png` 并刷新浅色/暗色性能页共 52 张黄金截图，人工查看确认主图/子图渐变、仅水平参考线、无边框面板、资源栏与主面板对齐、统计均匀分布、网络双色渐变及 960×600 无重叠；AOT 单文件 27,240,448 字节，SHA-256 `f538287e0934a4f77b0557d9c6aa0eb4c1147821cfefe0b3d31122a9f9a4bdf4`。
 - **未验证项**：视觉检查基于 1240×800 与 960×600 黄金截图；历史页/进程详情在暗色主题下的渐变火花线仅由代码路径与自动化渲染覆盖，未逐张人工查看；200% DPI、Narrator 等仍属 0.4-004 待人工验收项。
+
+## 11. 暗色自然光再平衡（0.4-015，ADR-0044）
+
+- **目标**：在 ADR-0042 参考色与 ADR-0043 性能页布局基础上，把暗色背景“再灰一点、再亮一点”，让页面像自然光下的哑光石墨材质：亮度统一、不过黑、不过蓝、不刺眼，同时保持层级清晰。
+- **最终五级**：`--wt-chrome #1e1e20` / `--wt-bg #212123` / `--wt-card #2b2b2d` / `--wt-surface #343437` / `--wt-elevated #3d3d40`；相对冷炭灰整体提亮 7–10 级（画布 26→33、卡片 35→43），蓝通道偏色由 +4~5 收敛到 +1~3；卡片/画布差 10、边框 `#3d3d40` 比卡片亮 18、分隔线 `#343437` 比卡片亮 9。文字 `#ededf0 / #d4d4d9 / #a9a9b1 / #85858e`（主文字护栏 ≥7:1、次级/弱化/主色 ≥4.5:1）。
+- **自然光质感**：暗色卡片与浮层（`.wt-card`、性能卡片、对话框、命令面板、菜单、Toast、设置、Sheet）叠加极轻顶部漫射高光（`rgba(255,255,255,0.035) → 0.012@34% → 0@68%`）；阴影改为更柔和的漫射（control 0.2、lift 0.32/0.15、pop 0.42/0.22、sheet 0.4/0.3、scrim 0.48/0.34、tip 0.3/0.2），避免近黑重影。
+- **同步层**：`ProcessTablePalette.Dark`（CardBg 43,43,45 / Fg 237,237,240 / Muted 52,52,55 / Border 85,85,90 / Hover 57,57,60 / Selected 54,70,90 / Tooltip 61,61,64、热图 alpha 22/38/50/66、三套强调色选中底）、`ChartAreaView` 提示框、`WindowsMonitorOverlay`、`WindowsTrayIcon`（菜单 hover 54,70,90）全部更新；`--wt-mem-available #55555b`；图表暗色参考线 `#8c8c94`（主图 0.14 / 核心 0.13），主图暗色渐变顶/中混合比 0.64/0.34。
+- **自动化验证**：Headless `Dark_theme_uses_cool_charcoal_layers_with_clear_borders` 更新并通过（五层 R=G、B−R 1–4、画布 R≥32、卡片-画布 10、边框-卡片 18、分隔-卡片 9、对比度门槛保持、顶部漫射高光规则存在、自绘表体像素与 CSS `--wt-card` 一致）；全套 274/274 测试通过、Release 0 警告/0 错误、格式与英文扫描通过、漏洞审计 16 项目无已知漏洞；性能探针排序 P95 1.260 ms / 平滑 2.195 ms / 跳转 12.897 ms；AOT 单文件 27,240,448 字节，SHA-256 `f538287e0934a4f77b0557d9c6aa0eb4c1147821cfefe0b3d31122a9f9a4bdf4`，`--version`/`--cli performance --json` 冒烟通过。
+- **视觉检查**：重新生成 52 张黄金截图，人工查看 `performance-cpu-dark-1240x800.png`、`performance-memory-dark-1240x800.png`、`settings-appearance-dark-1240x800.png`、`processes-dark-1240x800.png`：背景由近黑转为哑光石墨灰，卡片/画布层次均匀柔和，文字清晰不过曝，面板顶部有轻微漫射光。
+- **未验证项**：暗色视觉基于 1240×800 黄金截图；托盘/任务栏监控覆盖层仅做代码色值同步，未做像素级人工复核；高对比暗色下的顶光叠加未单独用真实高对比显示器验收。
