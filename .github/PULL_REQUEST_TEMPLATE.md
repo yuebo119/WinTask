@@ -10,10 +10,8 @@
 
 <!-- 列出实际执行的命令/测试/基准与结果；未执行项说明原因 -->
 
-- [ ] `dotnet format --verify-no-changes`
-- [ ] `awaui format --check .` / `awaui check .`（如涉及 UI）
-- [ ] `dotnet build -c Release`
-- [ ] `dotnet test`（含 Headless/黄金截图）
+- [ ] `dotnet format WinTask.slnx --verify-no-changes`
+- [ ] `dotnet build WinTask.slnx -c Release` 与 `dotnet test --solution WinTask.slnx -c Release`（含 ArchitectureTests/Headless/黄金截图）
 - [ ] AOT 发布/冒烟（如涉及发布路径）
 - [ ] 性能门禁/基准（如涉及热路径）
 - [ ] 文档/验收表已同步
@@ -24,9 +22,6 @@
 
 ## 检查清单
 
-- [ ] 文档/README/分析报告已同步，且不含本机路径、个人数据或非必要第三方描述
-- [ ] 未提交密钥/签名/个人数据/未脱敏日志
-- [ ] 未引入未登记的运行时依赖或反射/动态代码
-- [ ] 未修改 AwAUI 源码；未混用其他组件栈或主题体系
-- [ ] 未删测试/弱化断言/压制警告
-- [ ] 涉及安全边界变更已按 `docs/wintask-security-ipc-design.md` 更新文档与测试
+- [ ] 已报告实际验证结果与未验证项；未删测试/弱化断言/压制警告
+- [ ] 未提交密钥/签名/个人材料/未脱敏日志或无关文件
+- [ ] 安全边界变更已按 `docs/wintask-security-ipc-design.md` 更新文档与测试
