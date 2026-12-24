@@ -106,6 +106,51 @@ public static class MetricFormatter
         return FormatProcessMemory((double)bytes.Value, provider);
     }
 
+    /// <summary>
+    /// Compact used/total GPU memory pair in one shared unit (e.g. "7/512 MB", "0.0/16.1 GB").
+    /// The total selects the unit; GB keeps one decimal, MB/KB round to whole numbers.
+    /// </summary>
+    public static string FormatMemoryPair(double? usedBytes, double? totalBytes, bool spaced = false, IFormatProvider? provider = null)
+    {
+        if (totalBytes is null || totalBytes.Value <= 0 || double.IsNaN(totalBytes.Value) || double.IsInfinity(totalBytes.Value))
+        {
+            return NotAvailable;
+        }
+
+        double total = totalBytes.Value;
+        IFormatProvider fmt = provider ?? CultureInfo.CurrentCulture;
+        string separator = spaced ? " / " : "/";
+        string usedText;
+        string totalText;
+        string unit;
+        if (total >= 1024d * 1024d * 1024d)
+        {
+            unit = "GB";
+            totalText = string.Create(fmt, $"{total / (1024d * 1024d * 1024d):0.0}");
+            usedText = usedBytes is { } u && !double.IsNaN(u) && !double.IsInfinity(u)
+                ? string.Create(fmt, $"{Math.Max(0d, u) / (1024d * 1024d * 1024d):0.0}")
+                : NotAvailable;
+        }
+        else if (total >= 1024d * 1024d)
+        {
+            unit = "MB";
+            totalText = string.Create(fmt, $"{total / (1024d * 1024d):0}");
+            usedText = usedBytes is { } u && !double.IsNaN(u) && !double.IsInfinity(u)
+                ? string.Create(fmt, $"{Math.Max(0d, u) / (1024d * 1024d):0}")
+                : NotAvailable;
+        }
+        else
+        {
+            unit = "KB";
+            totalText = string.Create(fmt, $"{total / 1024d:0}");
+            usedText = usedBytes is { } u && !double.IsNaN(u) && !double.IsInfinity(u)
+                ? string.Create(fmt, $"{Math.Max(0d, u) / 1024d:0}")
+                : NotAvailable;
+        }
+
+        return usedText + separator + totalText + " " + unit;
+    }
+
     public static string FormatBytesPerSecond(long? bytesPerSecond, IFormatProvider? provider = null) =>
         FormatBytesPerSecond(bytesPerSecond is null ? null : (double)bytesPerSecond.Value, provider);
 

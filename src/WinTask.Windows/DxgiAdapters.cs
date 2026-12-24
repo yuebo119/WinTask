@@ -13,12 +13,20 @@ internal sealed record GpuAdapterDescriptor(
     long SharedMemoryBytes,
     uint LuidLowPart,
     int LuidHighPart,
-    bool IsSoftware);
+    bool IsSoftware,
+    string? DirectXVersion = null,
+    uint SubSysId = 0,
+    uint Revision = 0);
 
 /// <summary>Enumerates display adapters through DXGI 1.1 using raw vtable calls (AOT-safe, no COM marshalling).</summary>
 internal static unsafe class DxgiAdapters
 {
-    public static IReadOnlyList<GpuAdapterDescriptor> Enumerate()
+    public static IReadOnlyList<GpuAdapterDescriptor> Enumerate() => EnumerateCore(detectDirectX: false);
+
+    /// <summary>Hardware-info path: also probes the Direct3D runtime/feature level for each adapter.</summary>
+    public static IReadOnlyList<GpuAdapterDescriptor> EnumerateForHardware() => EnumerateCore(detectDirectX: true);
+
+    private static IReadOnlyList<GpuAdapterDescriptor> EnumerateCore(bool detectDirectX)
     {
         var result = new List<GpuAdapterDescriptor>();
         Guid factoryIid = new("770aae78-f26f-4dba-a829-253c83d1b387");
@@ -47,6 +55,8 @@ internal static unsafe class DxgiAdapters
                     if (getDesc1(adapter, &desc) >= 0)
                     {
                         string name = new string(desc.Description);
+                        bool software = IsSoftwareAdapter(desc.VendorId, name);
+                        string? directX = detectDirectX && !software ? GpuFeatureLevelProbe.Detect(adapter) : null;
                         result.Add(new GpuAdapterDescriptor(
                             (int)i,
                             name,
@@ -56,7 +66,10 @@ internal static unsafe class DxgiAdapters
                             (long)desc.SharedSystemMemory,
                             desc.LuidLowPart,
                             desc.LuidHighPart,
-                            IsSoftwareAdapter(desc.VendorId, name)));
+                            software,
+                            directX,
+                            desc.SubSysId,
+                            desc.Revision));
                     }
                 }
                 finally

@@ -4,7 +4,7 @@
 
 | 项目 | 内容 |
 |---|---|
-| 文档版本 | v1.10（2026-12-24，对齐 0.4.0：新增每逻辑处理器实时频率公式（PDH `Processor Frequency × % Processor Performance / 100` 后台刷新、首拍回退总体平均）与速度/统计逐拍刷新、正常运行时间秒级展示、内存 `GetPerformanceInfo` 500 ms TTL 口径；此前 v1.9：ETW IPv6、网络物理链路容量、统计栏不截断） |
+| 文档版本 | v1.11（2026-12-25，对齐 0.4-016/ADR-0045：GPU 温度/核心与显存时钟改由 D3DKMT 性能数据采集；引擎名称规范化与序号排序；专用显存总量 = DXGI 专用 + 硬件保留（`qwMemorySize − DXGI DedicatedVideoMemory`）；DirectX 版本含 Feature Level；物理位置解析 PCI 总线/设备/功能；GPU 总内存与紧凑 `used/total` 显示；移除硬件详情 Sheet 口径；此前 v1.10：每逻辑处理器实时频率公式（PDH `Processor Frequency × % Processor Performance / 100` 后台刷新、首拍回退总体平均）与速度/统计逐拍刷新、正常运行时间秒级展示、内存 `GetPerformanceInfo` 500 ms TTL 口径；v1.9：ETW IPv6、网络物理链路容量、统计栏不截断） |
 | 产品 | WinTask（开发期统一名称；对外公开品牌待商业化前再评估） |
 | 适用范围 | 0.1.0 全部指标；0.2.0/0.3.0 新增指标在本文件追加章节 |
 | 关联文档 | `docs/wintask-architecture-design.md`、`docs/wintask-ui-ux-spec.md`、`docs/wintask-task-list.md`、`docs/wintask-test-performance-plan.md` |
@@ -253,13 +253,17 @@ cpuUtilityFallback = standardCpuPercent × (currentFrequencyHz / baseFrequencyHz
 |---|---|---|
 | 整机利用率 | 该 GPU 各引擎利用率的最大值（最忙引擎），并显示引擎名 | PDH `GPU Engine`/D3DKMT |
 | 每进程利用率 | 该进程各引擎利用率的**最大值**（最忙引擎），显示引擎名 | PDH `GPU Engine`（按 PID） |
-| 引擎分项 | 3D、Copy、Video Encode、Video Decode、Compute 等（按驱动能力） | PDH `GPU Engine` |
-| 专用 GPU 内存 | 进程/整机专用显存 | PDH `GPU Process Memory`/D3DKMT |
+| 引擎分项 | 3D、Copy、Compute 0/1、Timer 0、Security 1、High Priority Compute/3D、Video JPEG 0、Video Decode 1、Video Codec 0 等（按驱动能力显示；PDH `engtype` 规范化显示名并按 `eng_N` 序号稳定排序） | PDH `GPU Engine` |
+| 专用 GPU 内存 | 进程/整机专用显存；整机总量 = DXGI `DedicatedVideoMemory` + 硬件保留显存 | PDH `GPU Adapter Memory` / DXGI |
 | 共享 GPU 内存 | 进程/整机共享显存；整机不重复计入专用 | 同上 |
-| 驱动版本/日期/DirectX/物理位置/硬件保留 | 适配器信息 | DXGI/D3DKMT/注册表 |
-| GPU 温度/核心频率/显存频率 | 适配器温度与时钟（标准 API 可得时） | D3DKMT/PDH（能力探测） |
+| 驱动版本/日期 | 驱动类子键（经 `Enum\PCI` 的 VEN/DEV/SUBSYS/REV 精确匹配适配器，再经实例 `Driver` 映射到生效子键，避免同名旧驱动覆盖） | 注册表 |
+| DirectX 版本 | D3D12 依次尝试 FL 12.2/12.1/12.0/11.1/11.0，失败再试 D3D11，输出 `12 (FL 12.1)` 这类字符串；软件适配器 `—` | D3D12/D3D11 能力探测 |
+| 物理位置 | `Enum\PCI` 实例 `LocationInformation` 解析为 PCI 总线/设备/功能 | 注册表 |
+| 硬件保留显存 | 驱动报告专用内存 `HardwareInformation.qwMemorySize` 与 DXGI `DedicatedVideoMemory` 之差（正数时；本机 AMD 610M 为 26.2 MB） | 注册表/DXGI |
+| GPU 温度 | `D3DKMTQueryAdapterInfo(KMTQAITYPE_ADAPTERPERFDATA)` 的 `Temperature`（0.1 °C，1..2000 有效，0 或 >200 °C 视为缺测） | D3DKMT（标准权限） |
+| 核心/显存频率 | `KMTQAITYPE_NODEPERFDATA` 节点 0 `Frequency` Hz 与 `KMTQAITYPE_ADAPTERPERFDATA` `MemoryFrequency` Hz 换算 MHz | D3DKMT |
 | GPU 引擎表 | 各引擎利用率、说明；详情页展示 | PDH `GPU Engine` |
-| 总 GPU 内存 | 专用 + 共享（标注是否重复计入；不把共享当独占） | 计算/PDH |
+| 总 GPU 内存 | 专用总量 + 共享总量；已用 = 专用已用 + 共享已用（两者均可用时）；紧凑 `used/total` 显示（GB 一位小数、MB/KB 取整） | 计算/PDH/DXGI |
 
 - 共享显存重复计入需提示；整机利用率不跨引擎求和，避免 >100%。
 - 多 GPU：每张卡独立资源项（含核显 GPU 1，共享系统内存）；进程列默认显示所有卡中最忙引擎的最大值（tooltip 显示卡号/引擎）；按 GPU 编号排序（独显/核显按系统枚举顺序，标题含 GPU N）。
@@ -319,19 +323,19 @@ score = 0.50 * C + 0.35 * G + 0.15 * D                 // 0–100
 
 ---
 
-## 7. 硬件详情字段（当前实现）
+## 7. 硬件信息字段（当前实现；0.4-016 起无独立硬件详情 Sheet）
 
 | 分组 | 字段 | 来源 | 缺失 |
 |---|---|---|---|
 | CPU | 型号/厂商/核心/线程/缓存/虚拟化/基准频率/当前频率/指令集/C1-C3 空闲状态/NUMA | CPUID/注册表/`GetLogicalProcessorInformationEx`/PDH/处理器电源信息 | `—`；指令集按能力显示 |
 | 内存 | 总量/可用/已提交/缓存/组合条/插槽/类型/速度/外形规格/硬件保留/每插槽 Rank/位宽/电压/型号/序列号脱敏 | `GlobalMemoryStatusEx`/`GetPerformanceInfo`/SMBIOS | `—`；时序/温度不做 |
-| GPU | 每卡型号/专用+共享显存/驱动版本/驱动日期/DirectX/物理位置/温度/频率/引擎表 | DXGI/D3DKMT/PDH | `—`；实测瓦数不做 |
+| GPU | 每卡型号/专用总量（含硬件保留）+共享显存/驱动版本/驱动日期/DirectX 版本（含 Feature Level）/物理位置（PCI 总线/设备/功能）/硬件保留显存/温度/核心与显存频率/引擎表 | DXGI/D3DKMT/PDH/注册表/D3D 能力探测 | `—`；实测瓦数不做 |
 | 磁盘 | 型号/容量/类型（SSD/HDD/NVMe/SATA）/卷/系统盘/页面文件/设备信息/健康状态/SMART 属性表 | SetupAPI/IOCTL/注册表；NVMe Health Log/ATA SMART 标准 IOCTL | `—` 与原因；不自动提权 |
 | 网络 | 适配器链路速度/IPv4/IPv6/物理地址/MTU/驱动版本/流量统计 | IP Helper/`GetIfTable2`/注册表 | `—` |
 | 系统 | Windows 版本/Build/UEFI/Secure Boot/BIOS/主板 | 注册表/SMBIOS/固件变量 | `—` |
 | 电池 | 见 6.2 | 电池 IOCTL/`GetSystemPowerStatus` | `—` |
 
-- 打开硬件详情 ≤100 ms 显示骨架/缓存；后台采集不阻塞 UI；内存增量 ≤5 MB。
+- 后台采集不阻塞 UI；内存增量 ≤5 MB；缺失字段 `—`。性能页不再提供独立“硬件详情”按钮/Sheet（ADR-0045）；CPU/内存/GPU 等字段分别展示在对应页面统计区与页内 `详情` 视图。
 - 明确不做：CPU/主板温度、每核温度、内存时序/温度、GPU 实测瓦数、厂商存储驱动查询、内核传感器/内核驱动；磁盘健康/SMART 在标准 IOCTL 可得时显示，否则 `—`。
 
 ### 7.1 启动影响与历史指标（0.3.0）
@@ -395,3 +399,4 @@ score = 0.50 * C + 0.35 * G + 0.15 * D                 // 0–100
 | v1.6 | 2026-12-24 | ADR-0034/0036：进程友好名称与 `ApplicationName` 列；组标题/路径取主程序应用名，不从子进程角色或子 exe 描述回退 |
 | v1.7 | 2026-12-24 | ADR-0037：默认按进程树分组（树内可见窗口子进程并入，保留 Explorer/系统宿主边界）；Session 0 服务树优先以用户会话主程序显示组标题/路径/图标/状态（如 `QQPCRTP` 树显示 `腾讯电脑管家`）；搜索主程序显示整组 |
 | v1.8 | 2026-12-24 | 对齐 0.3.0 最终实现：Stale 状态表改为仅状态栏不置灰；启动影响改为已实现口径；补充历史/`.wtrace`/CLI/MCP 口径；同步最终实测数据 |
+| v1.11 | 2026-12-25 | 0.4-016/ADR-0045：GPU 温度/核心与显存时钟 D3DKMT 采集、引擎名称规范化与序号排序、专用总量含硬件保留（`qwMemorySize − DXGI DedicatedVideoMemory`）、DirectX 版本含 Feature Level、物理位置 PCI 解析、GPU 总内存与紧凑 `used/total`、移除硬件详情 Sheet 口径 |

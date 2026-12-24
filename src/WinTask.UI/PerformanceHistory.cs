@@ -91,6 +91,10 @@ public sealed class PerformanceHistory
     private readonly Dictionary<int, NullableRing> _disks = new();
     private readonly Dictionary<int, (NullableRing Read, NullableRing Write)> _diskIo = new();
     private readonly Dictionary<int, NullableRing> _gpu = new();
+    private readonly Dictionary<int, NullableRing> _gpuDedicatedUsed = new();
+    private readonly Dictionary<int, NullableRing> _gpuSharedUsed = new();
+    private readonly Dictionary<int, Dictionary<string, NullableRing>> _gpuEngines = new();
+    private readonly HashSet<string> _seenGpuEngines = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, (NullableRing Send, NullableRing Receive)> _network = new(StringComparer.Ordinal);
     private readonly NullableRing _batteryCharge = new();
     private readonly NullableRing _batteryPower = new();
@@ -118,6 +122,26 @@ public sealed class PerformanceHistory
 
     public IReadOnlyList<double?> Gpu(int index) => GetOrCreate(_gpu, index).ToOrderedArray();
 
+    public IReadOnlyList<double?> GpuDedicatedUsed(int index) => GetOrCreate(_gpuDedicatedUsed, index).ToOrderedArray();
+
+    public IReadOnlyList<double?> GpuSharedUsed(int index) => GetOrCreate(_gpuSharedUsed, index).ToOrderedArray();
+
+    public IReadOnlyList<double?> GpuEngine(int index, string? engineType)
+    {
+        if (string.IsNullOrEmpty(engineType) || !_gpuEngines.TryGetValue(index, out Dictionary<string, NullableRing>? map))
+        {
+            return new double?[Capacity];
+        }
+
+        if (!map.TryGetValue(engineType, out NullableRing? ring))
+        {
+            ring = new NullableRing();
+            map.Add(engineType, ring);
+        }
+
+        return ring.ToOrderedArray();
+    }
+
     public IReadOnlyList<double?> NetworkSend(string adapterKey) => GetNetwork(adapterKey).Send.ToOrderedArray();
 
     public IReadOnlyList<double?> NetworkReceive(string adapterKey) => GetNetwork(adapterKey).Receive.ToOrderedArray();
@@ -131,6 +155,7 @@ public sealed class PerformanceHistory
             _memory.Add(null);
             _batteryCharge.Add(null);
             _batteryPower.Add(null);
+            AppendGpuGaps(0);
             return;
         }
 
@@ -162,10 +187,14 @@ public sealed class PerformanceHistory
 
         for (int i = 0; i < system.Gpus.Count; i++)
         {
-            NullableRing ring = GetOrCreate(_gpu, i);
             GpuAdapterMetrics gpu = system.Gpus[i];
-            ring.Add(gpu.UtilizationPercent.HasValue ? gpu.UtilizationPercent.Value : null);
+            GetOrCreate(_gpu, i).Add(gpu.UtilizationPercent.HasValue ? gpu.UtilizationPercent.Value : null);
+            GetOrCreate(_gpuDedicatedUsed, i).Add(gpu.DedicatedMemoryUsedBytes.HasValue ? gpu.DedicatedMemoryUsedBytes.Value : null);
+            GetOrCreate(_gpuSharedUsed, i).Add(gpu.SharedMemoryUsedBytes.HasValue ? gpu.SharedMemoryUsedBytes.Value : null);
+            AppendGpuEngines(i, gpu.Engines);
         }
+
+        AppendGpuGaps(system.Gpus.Count);
 
         HashSet<string> seenAdapters = _seenAdapters;
         seenAdapters.Clear();
@@ -206,6 +235,73 @@ public sealed class PerformanceHistory
         }
 
         return ring;
+    }
+
+    private void AppendGpuEngines(int gpuIndex, IReadOnlyList<GpuEngineSample> engines)
+    {
+        if (!_gpuEngines.TryGetValue(gpuIndex, out Dictionary<string, NullableRing>? map))
+        {
+            map = new Dictionary<string, NullableRing>(StringComparer.OrdinalIgnoreCase);
+            _gpuEngines.Add(gpuIndex, map);
+        }
+
+        HashSet<string> seen = _seenGpuEngines;
+        seen.Clear();
+        for (int i = 0; i < engines.Count; i++)
+        {
+            GpuEngineSample engine = engines[i];
+            if (string.IsNullOrEmpty(engine.EngineType))
+            {
+                continue;
+            }
+
+            seen.Add(engine.EngineType);
+            if (!map.TryGetValue(engine.EngineType, out NullableRing? ring))
+            {
+                ring = new NullableRing();
+                map.Add(engine.EngineType, ring);
+            }
+
+            ring.Add(engine.UtilizationPercent);
+        }
+
+        foreach ((string name, NullableRing ring) in map)
+        {
+            if (!seen.Contains(name))
+            {
+                ring.Add(null);
+            }
+        }
+    }
+
+    private void AppendGpuGaps(int firstMissingIndex)
+    {
+        AppendGapsFrom(_gpu, firstMissingIndex);
+        AppendGapsFrom(_gpuDedicatedUsed, firstMissingIndex);
+        AppendGapsFrom(_gpuSharedUsed, firstMissingIndex);
+        foreach ((int index, Dictionary<string, NullableRing> map) in _gpuEngines)
+        {
+            if (index < firstMissingIndex)
+            {
+                continue;
+            }
+
+            foreach (NullableRing ring in map.Values)
+            {
+                ring.Add(null);
+            }
+        }
+    }
+
+    private static void AppendGapsFrom(Dictionary<int, NullableRing> map, int firstMissingIndex)
+    {
+        foreach ((int index, NullableRing ring) in map)
+        {
+            if (index >= firstMissingIndex)
+            {
+                ring.Add(null);
+            }
+        }
     }
 
     private (NullableRing Read, NullableRing Write) GetDiskIo(int index)

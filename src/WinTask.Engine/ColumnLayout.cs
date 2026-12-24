@@ -264,12 +264,7 @@ public static class ProcessColumnLayout
             return Math.Clamp(dragOverride.Value, PerformanceSettings.MinSidebarWidth, PerformanceSettings.MaxSidebarWidth);
         }
 
-        return breakpoint switch
-        {
-            LayoutBreakpoint.Xl => PerformanceSettings.DefaultSidebarWidth,
-            LayoutBreakpoint.L => 304,
-            _ => 276,
-        };
+        return PerformanceSettings.DefaultSidebarWidth;
     }
 
     public static double DetailSheetWidth(double? dragOverride = null) =>

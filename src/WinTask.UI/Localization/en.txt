@@ -2244,3 +2244,19 @@ GitHub Releases 版本检查、下载校验与失败回滚。 || GitHub Releases
 默认关闭；通过同用户命名管道提供只读查询，字段白名单过滤敏感信息（不含命令行、账户、路径与连接地址） || Off by default; exposes read-only queries over a same-user named pipe with a field whitelist that excludes command lines, accounts, paths and connection addresses
 自定义进程表显示的列与排列顺序；勾选立即生效，并自动保存到本机。 || Customize process table columns and order; changes apply immediately and are saved locally.
 应用名称 || Application name
+{0} 秒内的利用率 % || Utilization over the last {0} seconds %
+{0} · {1} · {2} · 专用 {3} || {0} · {1} · {2} · Dedicated {3}
+{0} · {1} · 专用 {2} || {0} · {1} · Dedicated {2}
+{0} · 专用 {1} || {0} · Dedicated {1}
+PCI 总线 {0}、设备 {1}、功能 {2} || PCI bus {0}, device {1}, function {2}
+硬件信息 || Hardware information
+专用 GPU 内存利用率 || Dedicated GPU memory utilization
+共享 GPU 内存利用率 || Shared GPU memory utilization
+GPU 内存 || GPU memory
+GPU 温度 || GPU temperature
+选择 GPU 引擎 || Select GPU engine
+GPU 引擎列表 || GPU engine list
+为硬件保留的内存 || Memory reserved for hardware
+驱动程序版本 || Driver version
+驱动程序日期 || Driver date
+DirectX 版本 || DirectX version

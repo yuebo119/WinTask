@@ -15,6 +15,7 @@ public sealed class PdhGpuSourceParserTests
             out uint pid,
             out uint luidHigh,
             out uint luidLow,
+            out uint engineOrdinal,
             out int engineStart,
             out int engineLength);
 
@@ -22,6 +23,7 @@ public sealed class PdhGpuSourceParserTests
         await Assert.That(pid).IsEqualTo(1234u);
         await Assert.That(luidHigh).IsEqualTo(0u);
         await Assert.That(luidLow).IsEqualTo(0xBEEFu);
+        await Assert.That(engineOrdinal).IsEqualTo(0u);
         await Assert.That(name.AsSpan(engineStart, engineLength).ToString()).IsEqualTo("3D");
     }
 
@@ -35,6 +37,7 @@ public sealed class PdhGpuSourceParserTests
             out uint pid,
             out uint luidHigh,
             out uint luidLow,
+            out uint engineOrdinal,
             out int engineStart,
             out int engineLength);
 
@@ -42,7 +45,30 @@ public sealed class PdhGpuSourceParserTests
         await Assert.That(pid).IsEqualTo(0u);
         await Assert.That(luidHigh).IsEqualTo(1u);
         await Assert.That(luidLow).IsEqualTo(0x00012345u);
+        await Assert.That(engineOrdinal).IsEqualTo(2u);
         await Assert.That(name.AsSpan(engineStart, engineLength).ToString()).IsEqualTo("VideoDecode");
+    }
+
+    [Test]
+    public async Task Engine_type_tokens_keep_embedded_underscores()
+    {
+        const string name = "pid_42_luid_0x00000000_0x0000ff33_phys_0_eng_7_engtype_jpeg_decode_0";
+
+        bool parsed = PdhGpuSource.TryParseEngineInstance(
+            name,
+            out uint pid,
+            out uint luidHigh,
+            out uint luidLow,
+            out uint engineOrdinal,
+            out int engineStart,
+            out int engineLength);
+
+        await Assert.That(parsed).IsTrue();
+        await Assert.That(pid).IsEqualTo(42u);
+        await Assert.That(luidHigh).IsEqualTo(0u);
+        await Assert.That(luidLow).IsEqualTo(0xFF33u);
+        await Assert.That(engineOrdinal).IsEqualTo(7u);
+        await Assert.That(name.AsSpan(engineStart, engineLength).ToString()).IsEqualTo("jpeg_decode_0");
     }
 
     [Test]
@@ -76,8 +102,40 @@ public sealed class PdhGpuSourceParserTests
             out _,
             out _,
             out _,
+            out _,
             out _)).IsFalse();
         await Assert.That(PdhGpuSource.TryParsePidAndLuid("_Total", out _, out _, out _)).IsFalse();
         await Assert.That(PdhGpuSource.TryParseLuidInstance("luid_nothex_0x1", out _, out _)).IsFalse();
+    }
+
+    [Test]
+    public async Task Engine_type_names_are_normalized_to_task_manager_labels()
+    {
+        await Assert.That(PdhGpuSource.NormalizeEngineType("compute 0")).IsEqualTo("Compute 0");
+        await Assert.That(PdhGpuSource.NormalizeEngineType("compute 1")).IsEqualTo("Compute 1");
+        await Assert.That(PdhGpuSource.NormalizeEngineType("timer 0")).IsEqualTo("Timer 0");
+        await Assert.That(PdhGpuSource.NormalizeEngineType("security_1")).IsEqualTo("Security 1");
+        await Assert.That(PdhGpuSource.NormalizeEngineType("high priority compute")).IsEqualTo("High Priority Compute");
+        await Assert.That(PdhGpuSource.NormalizeEngineType("high priority 3d")).IsEqualTo("High Priority 3D");
+        await Assert.That(PdhGpuSource.NormalizeEngineType("video jpeg 0")).IsEqualTo("Video JPEG 0");
+        await Assert.That(PdhGpuSource.NormalizeEngineType("video decode 1")).IsEqualTo("Video Decode 1");
+        await Assert.That(PdhGpuSource.NormalizeEngineType("video codec 0")).IsEqualTo("Video Codec 0");
+        await Assert.That(PdhGpuSource.NormalizeEngineType("videodecode")).IsEqualTo("Video Decode");
+        await Assert.That(PdhGpuSource.NormalizeEngineType("ofa_0")).IsEqualTo("OFA 0");
+        await Assert.That(PdhGpuSource.NormalizeEngineType("vr")).IsEqualTo("VR");
+    }
+
+    [Test]
+    public async Task Pci_location_strings_parse_bus_device_function()
+    {
+        (int? bus, int? device, int? function) = HardwareInfoSource.ParsePciLocation(
+            "@System32\\drivers\\pci.sys,#65536;PCI bus %1, device %2, function %3;(5,0,0)");
+        await Assert.That(bus).IsEqualTo(5);
+        await Assert.That(device).IsEqualTo(0);
+        await Assert.That(function).IsEqualTo(0);
+        (bus, device, function) = HardwareInfoSource.ParsePciLocation("PCI bus 1, device 2, function 3");
+        await Assert.That(bus).IsNull();
+        await Assert.That(device).IsNull();
+        await Assert.That(function).IsNull();
     }
 }

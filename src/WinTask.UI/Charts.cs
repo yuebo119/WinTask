@@ -70,14 +70,6 @@ internal static class Charts
             .Append("<stop offset=\"1\" stop-color=\"").Append(fillColor).Append("\" stop-opacity=\"0.32\"/>")
             .Append("</linearGradient></defs>");
 
-        string gridOpacity = dark ? "0.13" : "0.11";
-        for (int i = 1; i <= 3; i++)
-        {
-            double y = height * i / 4d;
-            sb.Append("<line x1=\"0\" y1=\"").Append(F(y)).Append("\" x2=\"").Append(F(width)).Append("\" y2=\"").Append(F(y))
-                .Append("\" stroke=\"").Append(dark ? "#8c8c94" : "#94a3b8").Append("\" stroke-opacity=\"").Append(gridOpacity).Append("\" stroke-width=\"1\" vector-effect=\"non-scaling-stroke\"/>");
-        }
-
         int count = series.Count;
         if (count > 0)
         {
@@ -166,10 +158,25 @@ internal static class Charts
         string colorA,
         string? colorB,
         float width = 100,
-        float height = 58)
+        float height = 58,
+        bool dark = false)
     {
-        var sb = new StringBuilder(1024);
+        int id = Interlocked.Increment(ref s_areaChartId);
+        string strokeA = "wtMiniStrokeA" + id.ToString(CultureInfo.InvariantCulture);
+        string fillA = "wtMiniFillA" + id.ToString(CultureInfo.InvariantCulture);
+        string strokeB = "wtMiniStrokeB" + id.ToString(CultureInfo.InvariantCulture);
+        string fillB = "wtMiniFillB" + id.ToString(CultureInfo.InvariantCulture);
+        var sb = new StringBuilder(1536);
         AppendSvgHeader(sb, width, height);
+        sb.Append("<defs>");
+        AppendAreaGradients(sb, strokeA, fillA, colorA, dark, height, dark ? 0.45 : 0.24);
+        bool hasB = seriesB is { Count: > 0 };
+        if (hasB)
+        {
+            AppendAreaGradients(sb, strokeB, fillB, colorB ?? "#f59e0b", dark, height, dark ? 0.34 : 0.2);
+        }
+
+        sb.Append("</defs>");
         double safeMax = max > 0 ? max : 1;
         int start = FirstNonNull(seriesA, 0, seriesA.Count);
         if (seriesB is { Count: > 0 })
@@ -187,10 +194,10 @@ internal static class Charts
         {
             if (seriesB is { Count: > 0 })
             {
-                AppendSeries(sb, seriesB, start, end, 2, 2, width, height, colorB ?? "#f59e0b", fill: true, strokeWidth: 1.5f, max: safeMax);
+                AppendSeries(sb, seriesB, start, end, 2, 2, width, height, colorB ?? "#f59e0b", fill: true, strokeWidth: 1.5f, max: safeMax, strokePaint: strokeB, fillPaint: fillB);
             }
 
-            AppendSeries(sb, seriesA, start, end, 2, 2, width, height, colorA, fill: true, strokeWidth: 1.8f, max: safeMax);
+            AppendSeries(sb, seriesA, start, end, 2, 2, width, height, colorA, fill: true, strokeWidth: 1.8f, max: safeMax, strokePaint: strokeA, fillPaint: fillA);
         }
 
         AppendSvgFooter(sb);
@@ -271,7 +278,7 @@ internal static class Charts
         };
     }
 
-    private static void AppendAreaGradients(StringBuilder sb, string strokeId, string fillId, string color, bool dark, float height)
+    private static void AppendAreaGradients(StringBuilder sb, string strokeId, string fillId, string color, bool dark, float height, double? darkFillTop = null)
     {
         (string top, string mid, string bottom) = AreaGradientColors(color, dark);
         sb.Append("<linearGradient id=\"").Append(strokeId).Append("\" gradientUnits=\"userSpaceOnUse\" x1=\"0\" y1=\"")
@@ -281,12 +288,23 @@ internal static class Charts
             .Append("<stop offset=\"0.72\" stop-color=\"").Append(top).Append("\"/>")
             .Append("<stop offset=\"1\" stop-color=\"").Append(top).Append("\"/>")
             .Append("</linearGradient>");
+        string midOpacity = dark ? "0.14" : "0.06";
+        string highOpacity = dark ? "0.32" : "0.18";
+        string topOpacity = dark ? "0.38" : "0.22";
+        if (darkFillTop is { } boost)
+        {
+            double scale = boost / 0.38;
+            midOpacity = (0.14 * scale).ToString("0.##", CultureInfo.InvariantCulture);
+            highOpacity = (0.32 * scale).ToString("0.##", CultureInfo.InvariantCulture);
+            topOpacity = boost.ToString("0.##", CultureInfo.InvariantCulture);
+        }
+
         sb.Append("<linearGradient id=\"").Append(fillId).Append("\" gradientUnits=\"userSpaceOnUse\" x1=\"0\" y1=\"")
             .Append(F(height)).Append("\" x2=\"0\" y2=\"0\">")
             .Append("<stop offset=\"0\" stop-color=\"").Append(bottom).Append("\" stop-opacity=\"0.015\"/>")
-            .Append("<stop offset=\"0.3\" stop-color=\"").Append(mid).Append("\" stop-opacity=\"").Append(dark ? "0.14" : "0.06").Append("\"/>")
-            .Append("<stop offset=\"0.75\" stop-color=\"").Append(top).Append("\" stop-opacity=\"").Append(dark ? "0.32" : "0.18").Append("\"/>")
-            .Append("<stop offset=\"1\" stop-color=\"").Append(top).Append("\" stop-opacity=\"").Append(dark ? "0.38" : "0.22").Append("\"/>")
+            .Append("<stop offset=\"0.3\" stop-color=\"").Append(mid).Append("\" stop-opacity=\"").Append(midOpacity).Append("\"/>")
+            .Append("<stop offset=\"0.75\" stop-color=\"").Append(top).Append("\" stop-opacity=\"").Append(highOpacity).Append("\"/>")
+            .Append("<stop offset=\"1\" stop-color=\"").Append(top).Append("\" stop-opacity=\"").Append(topOpacity).Append("\"/>")
             .Append("</linearGradient>");
     }
 

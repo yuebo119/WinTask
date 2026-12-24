@@ -32,11 +32,6 @@ internal sealed class DetailSheetHost : Component
             children.Add(Loc.Apply(detail));
         }
 
-        if (ui.HardwareSheetOpen && PerformancePage.BuildHardwareSheet(model, ui, model.Hardware.Peek(), model.HardwareLoading.Peek()) is { } hardware)
-        {
-            children.Add(Loc.Apply(hardware));
-        }
-
         return new Fragment(children);
     }
 }

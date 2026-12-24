@@ -1265,9 +1265,9 @@ public sealed class ShellPage : Component
         {
             model.CloseConnectionDetail();
         }
-        else if (ui.HardwareSheetOpen)
+        else if (ui.GpuEngineMenuOpen)
         {
-            model.CloseHardwareSheet();
+            model.CloseGpuEngineMenu();
         }
         else if (!string.IsNullOrEmpty(ui.Search))
         {

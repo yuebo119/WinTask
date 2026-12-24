@@ -225,8 +225,8 @@ public sealed class EngineLogicTests
         await Assert.That(ProcessColumnLayout.BreakpointFor(959)).IsEqualTo(LayoutBreakpoint.S);
         await Assert.That(ProcessColumnLayout.IsCompactHeight(680)).IsTrue();
         await Assert.That(ProcessColumnLayout.IsCompactHeight(681)).IsFalse();
-        await Assert.That(ProcessColumnLayout.PerformanceSidebarWidth(LayoutBreakpoint.Xl)).IsEqualTo(340);
-        await Assert.That(ProcessColumnLayout.PerformanceSidebarWidth(LayoutBreakpoint.M)).IsEqualTo(276);
+        await Assert.That(ProcessColumnLayout.PerformanceSidebarWidth(LayoutBreakpoint.Xl)).IsEqualTo(316);
+        await Assert.That(ProcessColumnLayout.PerformanceSidebarWidth(LayoutBreakpoint.M)).IsEqualTo(316);
         await Assert.That(ProcessColumnLayout.PerformanceSidebarWidth(LayoutBreakpoint.Xl, 999)).IsEqualTo(460);
         await Assert.That(ProcessColumnLayout.DetailSheetWidth()).IsEqualTo(448);
         await Assert.That(ProcessColumnLayout.DetailSheetWidth(999)).IsEqualTo(640);

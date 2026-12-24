@@ -272,14 +272,46 @@ public sealed class HardwareInfoSource : IHardwareInfoSource
         _ => null,
     };
 
+    private sealed record GpuClassRegistryInfo(
+        string? DriverVersion,
+        string? DriverDate,
+        long? ReportedMemoryBytes);
+
+    private sealed record GpuPciDeviceInfo(
+        string HardwareIdPrefix,
+        string DriverKey,
+        string? Location,
+        int? PciBus,
+        int? PciDevice,
+        int? PciFunction,
+        string PnpDeviceId);
+
     private static IReadOnlyList<GpuHardwareInfo> BuildGpus()
     {
-        IReadOnlyList<GpuAdapterDescriptor> adapters = DxgiAdapters.SelectForDisplay(DxgiAdapters.Enumerate());
-        Dictionary<string, (string? DriverVersion, string? DriverDate, string? Location)> driverInfo = ReadGpuDriverInfo();
+        IReadOnlyList<GpuAdapterDescriptor> adapters = DxgiAdapters.EnumerateForHardware();
+        Dictionary<string, GpuClassRegistryInfo> classes = ReadGpuClassRegistryInfo();
+        List<GpuPciDeviceInfo> devices = ReadPciDeviceInfo();
         var result = new List<GpuHardwareInfo>(adapters.Count);
         foreach (GpuAdapterDescriptor adapter in adapters)
         {
-            driverInfo.TryGetValue(adapter.Name, out (string? DriverVersion, string? DriverDate, string? Location) info);
+            GpuPciDeviceInfo? device = FindPciDevice(devices, adapter);
+            GpuClassRegistryInfo? info = null;
+            if (device is not null)
+            {
+                classes.TryGetValue(device.DriverKey, out info);
+            }
+
+            if (info is null)
+            {
+                classes.TryGetValue("name:" + adapter.Name, out info);
+            }
+
+            long? reserved = null;
+            if (info?.ReportedMemoryBytes is { } reported && reported > 0 && reported >= adapter.DedicatedMemoryBytes)
+            {
+                reserved = reported - adapter.DedicatedMemoryBytes;
+            }
+
             result.Add(new GpuHardwareInfo
             {
                 Index = adapter.Index,
@@ -291,22 +323,29 @@ public sealed class HardwareInfoSource : IHardwareInfoSource
                 SharedMemoryBytes = adapter.SharedMemoryBytes,
                 LuidLow = (int)adapter.LuidLowPart,
                 LuidHigh = adapter.LuidHighPart,
-                DriverVersion = info.DriverVersion,
-                DriverDate = info.DriverDate,
-                DirectXVersion = "12",
-                PhysicalLocation = info.Location,
+                DriverVersion = info?.DriverVersion,
+                DriverDate = info?.DriverDate,
+                DirectXVersion = adapter.DirectXVersion,
+                PhysicalLocation = device?.Location,
+                PciBus = device?.PciBus,
+                PciDevice = device?.PciDevice,
+                PciFunction = device?.PciFunction,
+                HardwareReservedBytes = reserved,
+                PnpDeviceId = device?.PnpDeviceId,
             });
         }
 
         return result;
     }
 
-    private static Dictionary<string, (string? DriverVersion, string? DriverDate, string? Location)> ReadGpuDriverInfo()
+    private static Dictionary<string, GpuClassRegistryInfo> ReadGpuClassRegistryInfo()
     {
-        var result = new Dictionary<string, (string?, string?, string?)>(StringComparer.OrdinalIgnoreCase);
+        var result = new Dictionary<string, GpuClassRegistryInfo>(StringComparer.OrdinalIgnoreCase);
+        const string classPath = @"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}";
+        const string classGuid = "{4d36e968-e325-11ce-bfc1-08002be10318}";
         try
         {
-            using RegistryKey? classKey = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}");
+            using RegistryKey? classKey = Registry.LocalMachine.OpenSubKey(classPath);
             if (classKey is null)
             {
                 return result;
@@ -327,8 +366,13 @@ public sealed class HardwareInfoSource : IHardwareInfoSource
 
                 string? version = sub.GetValue("DriverVersion") as string;
                 string? rawDate = sub.GetValue("DriverDate") as string;
-                string? location = sub.GetValue("LocationInformation") as string;
-                result[desc.Trim()] = (version, NormalizeDriverDate(rawDate), string.IsNullOrWhiteSpace(location) ? null : location);
+                var info = new GpuClassRegistryInfo(
+                    version,
+                    NormalizeDriverDate(rawDate),
+                    ReadQword(sub, "HardwareInformation.qwMemorySize"));
+                result[classGuid + "\\" + subName] = info;
+                // Fallback for adapters without a matching PCI enum entry (e.g. software renderers).
+                result.TryAdd("name:" + desc.Trim(), info);
             }
         }
         catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or IOException)
@@ -337,6 +381,136 @@ public sealed class HardwareInfoSource : IHardwareInfoSource
         }
 
         return result;
+    }
+
+    private static List<GpuPciDeviceInfo> ReadPciDeviceInfo()
+    {
+        var result = new List<GpuPciDeviceInfo>();
+        const string classGuid = "{4d36e968-e325-11ce-bfc1-08002be10318}";
+        try
+        {
+            using RegistryKey? pciKey = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Enum\PCI");
+            if (pciKey is null)
+            {
+                return result;
+            }
+
+            foreach (string venName in pciKey.GetSubKeyNames())
+            {
+                if (!venName.StartsWith("VEN_", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                using RegistryKey? venKey = pciKey.OpenSubKey(venName);
+                if (venKey is null)
+                {
+                    continue;
+                }
+
+                foreach (string instanceName in venKey.GetSubKeyNames())
+                {
+                    using RegistryKey? instance = venKey.OpenSubKey(instanceName);
+                    if (instance?.GetValue("Driver") is not string driverKey || !driverKey.StartsWith(classGuid, StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+
+                    string? rawLocation = instance.GetValue("LocationInformation") as string;
+                    (int? bus, int? device, int? function) = ParsePciLocation(rawLocation);
+                    string? location = bus is { } b && device is { } d && function is { } f
+                        ? string.Create(CultureInfo.InvariantCulture, $"PCI bus {b}, device {d}, function {f}")
+                        : null;
+                    result.Add(new GpuPciDeviceInfo(
+                        venName,
+                        driverKey,
+                        location,
+                        bus,
+                        device,
+                        function,
+                        "PCI\\" + venName + "\\" + instanceName));
+                }
+            }
+        }
+        catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or IOException)
+        {
+            // Location metadata is optional.
+        }
+
+        return result;
+    }
+
+    private static GpuPciDeviceInfo? FindPciDevice(List<GpuPciDeviceInfo> devices, GpuAdapterDescriptor adapter)
+    {
+        string vendorDevice = string.Create(CultureInfo.InvariantCulture, $"VEN_{adapter.VendorId:X4}&DEV_{adapter.DeviceId:X4}");
+        string exact = string.Create(CultureInfo.InvariantCulture, $"{vendorDevice}&SUBSYS_{adapter.SubSysId:X8}&REV_{adapter.Revision & 0xFF:X2}");
+        GpuPciDeviceInfo? fallback = null;
+        for (int i = 0; i < devices.Count; i++)
+        {
+            GpuPciDeviceInfo device = devices[i];
+            if (string.Equals(device.HardwareIdPrefix, exact, StringComparison.OrdinalIgnoreCase))
+            {
+                return device;
+            }
+
+            if (fallback is null && device.HardwareIdPrefix.StartsWith(vendorDevice + "&", StringComparison.OrdinalIgnoreCase))
+            {
+                fallback = device;
+            }
+        }
+
+        return fallback;
+    }
+
+    /// <summary>
+    /// Parses "PCI bus %1, device %2, function %3;(5,0,0)" into bus/device/function numbers.
+    /// </summary>
+    internal static (int? Bus, int? Device, int? Function) ParsePciLocation(string? raw)
+    {
+        if (string.IsNullOrEmpty(raw))
+        {
+            return (null, null, null);
+        }
+
+        int open = raw.LastIndexOf('(');
+        int close = raw.LastIndexOf(')');
+        if (open < 0 || close <= open)
+        {
+            return (null, null, null);
+        }
+
+        string[] parts = raw.Substring(open + 1, close - open - 1).Split(',');
+        if (parts.Length < 3
+            || !int.TryParse(parts[0].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int bus)
+            || !int.TryParse(parts[1].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int device)
+            || !int.TryParse(parts[2].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int function))
+        {
+            return (null, null, null);
+        }
+
+        return (bus, device, function);
+    }
+
+    private static long? ReadQword(RegistryKey key, string valueName)
+    {
+        object? value = key.GetValue(valueName);
+        if (value is long l)
+        {
+            return l > 0 ? l : null;
+        }
+
+        if (value is int i)
+        {
+            return i > 0 ? i : null;
+        }
+
+        if (value is byte[] { Length: 8 } bytes)
+        {
+            long parsed = BitConverter.ToInt64(bytes, 0);
+            return parsed > 0 ? parsed : null;
+        }
+
+        return null;
     }
 
     private static string? NormalizeDriverDate(string? raw)

@@ -567,3 +567,49 @@ internal struct BitmapInfo1Bpp
     public uint Color0;
     public uint Color1;
 }
+
+[StructLayout(LayoutKind.Sequential)]
+internal struct D3dkmtOpenAdapterFromLuid
+{
+    public uint LuidLowPart;
+    public int LuidHighPart;
+    public uint Adapter;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal struct D3dkmtQueryAdapterInfo
+{
+    public uint Adapter;
+    public int Type;
+    public nint PrivateDriverData;
+    public uint PrivateDriverDataSize;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal struct D3dkmtAdapterPerfData
+{
+    public uint PhysicalAdapterIndex;
+    public ulong MemoryFrequency;
+    public ulong MaxMemoryFrequency;
+    public ulong MaxMemoryFrequencyOC;
+    public ulong MemoryBandwidth;
+    public ulong PcieBandwidth;
+    public uint FanRpm;
+    public uint Power;
+    public uint Temperature;
+    public byte PowerStateOverride;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal struct D3dkmtNodePerfData
+{
+    public uint NodeOrdinal;
+    public uint PhysicalAdapterIndex;
+    public ulong Frequency;
+    public ulong MaxFrequency;
+    public ulong MaxFrequencyOC;
+    public uint Voltage;
+    public uint VoltageMax;
+    public uint VoltageMaxOC;
+    public ulong MaxTransitionLatency;
+}

@@ -102,12 +102,12 @@ internal static class Program
         perfHost.Capture(Path.Combine(outDir, "performance-network-1240x800.png"));
         perfModel.SelectResource(4);
         perfHost.Capture(Path.Combine(outDir, "performance-gpu-1240x800.png"));
+        perfModel.ToggleGpuEngineMenu();
+        perfHost.Capture(Path.Combine(outDir, "performance-gpu-engines-1240x800.png"));
+        perfModel.CloseGpuEngineMenu();
         perfModel.SelectResource(5);
         perfHost.Capture(Path.Combine(outDir, "performance-battery-1240x800.png"));
         perfModel.SelectResource(0);
-        perfModel.OpenHardwareSheetAsync().GetAwaiter().GetResult();
-        perfHost.Capture(Path.Combine(outDir, "hardware-sheet-1240x800.png"));
-        perfModel.CloseHardwareSheet();
 
         // Minimum-size performance pages: chart/stats must stack without overlap or clipping.
         perfHost.SetViewport(960, 600);
@@ -130,6 +130,9 @@ internal static class Program
         perfModel.SetCpuChartMode(CpuChartMode.Logical);
         perfHost.Settle();
         perfHost.Capture(Path.Combine(outDir, "performance-cpu-logical-dark-1240x800.png"));
+        perfModel.SelectResource(4);
+        perfHost.Settle();
+        perfHost.Capture(Path.Combine(outDir, "performance-gpu-dark-1240x800.png"));
 
         // Process page and overlay variants with the latest snapshot.
         Shot(outDir, textEngine, runtime, "processes-light-1240x800.png");
@@ -375,9 +378,6 @@ internal static class Program
         }
 
         model.SelectResource(0);
-        model.OpenHardwareSheetAsync().GetAwaiter().GetResult();
-        Scan("hardware-sheet");
-        model.CloseHardwareSheet();
         model.SetPage(AppPage.Processes);
         Scan("processes-return");
 
@@ -1733,10 +1733,18 @@ internal static class Program
                     [
                         new GpuEngineSample("3D", Math.Round(util, 1)),
                         new GpuEngineSample("Copy", Math.Round(2.4 + 1.2 * Math.Sin(t / 3.0), 1)),
-                        new GpuEngineSample("VideoEncode", Math.Round(0.8 + 0.5 * Math.Sin(t / 4.0), 1)),
+                        new GpuEngineSample("Compute 0", Math.Round(4.1 + 1.8 * Math.Sin(t / 4.2), 1)),
+                        new GpuEngineSample("Timer 0", 0),
+                        new GpuEngineSample("Security 1", Math.Round(0.6 + 0.3 * Math.Sin(t / 5.0), 1)),
+                        new GpuEngineSample("High Priority Compute", Math.Round(1.4 + 0.7 * Math.Sin(t / 2.6), 1)),
+                        new GpuEngineSample("Video Decode 1", Math.Round(0.8 + 0.5 * Math.Sin(t / 4.0), 1)),
+                        new GpuEngineSample("Video Encode", Math.Round(0.5 + 0.4 * Math.Sin(t / 3.4), 1)),
                     ],
                     DedicatedMemoryUsedBytes = MetricValue<double>.Valid((long)(2.35 * 1024 * 1024 * 1024 + 96 * 1024 * 1024 * Math.Sin(t / 6.0)), MetricSource.Pdh),
                     SharedMemoryUsedBytes = MetricValue<double>.Valid((long)(420 * 1024 * 1024), MetricSource.Pdh),
+                    TemperatureCelsius = MetricValue<double>.Valid(68.5, MetricSource.D3dkmt),
+                    CoreClockMhz = MetricValue<double>.Valid(2475, MetricSource.D3dkmt),
+                    MemoryClockMhz = MetricValue<double>.Valid(10501, MetricSource.D3dkmt),
                 },
             };
             var processes = new Dictionary<uint, ProcessGpuSample>
@@ -1912,6 +1920,23 @@ internal static class Program
                     TotalBytes = 16L * 1024 * 1024 * 1024,
                     Modules = [new MemoryModuleInfo { Slot = "DIMM_A1", Manufacturer = "Kingston", PartNumber = "KF560C36-16", CapacityBytes = 16L * 1024 * 1024 * 1024, ConfiguredSpeedMhz = 6000, MaxSpeedMhz = 6000 }],
                 },
+                Gpus =
+                [
+                    new GpuHardwareInfo
+                    {
+                        Index = 0,
+                        Name = "NVIDIA GeForce RTX 4070 SUPER",
+                        DedicatedMemoryBytes = 12L * 1024 * 1024 * 1024,
+                        SharedMemoryBytes = 16L * 1024 * 1024 * 1024,
+                        DriverVersion = "31.0.15.5222",
+                        DriverDate = "2026-11-28",
+                        DirectXVersion = "12 (FL 12.1)",
+                        PciBus = 1,
+                        PciDevice = 0,
+                        PciFunction = 0,
+                        HardwareReservedBytes = 256L * 1024 * 1024,
+                    },
+                ],
             }));
         }
     }

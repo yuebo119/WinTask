@@ -530,7 +530,9 @@ public sealed class ProcessTableHeadlessTests
         host.RunFrames();
         await Assert.That(host.Root.RootElement.TextContent).Contains("CPU").WithComparison(StringComparison.Ordinal);
         await Assert.That(host.Root.RootElement.TextContent).Contains("内存").WithComparison(StringComparison.Ordinal);
-        await Assert.That(host.Root.RootElement.TextContent).Contains("硬件详情").WithComparison(StringComparison.Ordinal);
+        await Assert.That(host.Root.RootElement.TextContent).Contains("统计信息").WithComparison(StringComparison.Ordinal);
+        await Assert.That(host.Root.RootElement.TextContent).Contains("硬件信息").WithComparison(StringComparison.Ordinal);
+        await Assert.That(host.Root.RootElement.TextContent).DoesNotContain("硬件详情");
 
         model.SetPage(AppPage.Services);
         host.RunFrames(20);
@@ -1058,8 +1060,10 @@ public sealed class ProcessTableHeadlessTests
         model.SetCpuChartMode(CpuChartMode.Logical);
         host.RunFrames(20);
         string logical = host.Root.RootElement.TextContent;
-        await Assert.That(logical).Contains("4 个 · 120 秒窗口").WithComparison(StringComparison.Ordinal);
+        await Assert.That(logical).Contains("120 秒内的利用率 %").WithComparison(StringComparison.Ordinal);
+        await Assert.That(logical).Contains("12.5%").WithComparison(StringComparison.Ordinal);
         await Assert.That(logical).Contains("4.10 GHz").WithComparison(StringComparison.Ordinal);
+        await Assert.That(logical).DoesNotContain("个 · 120 秒窗口");
         List<Element> logicalCards = host.FindAll(e => HasClassToken(e, "wt-core"));
         await Assert.That(logicalCards.Count).IsEqualTo(4);
         await Assert.That(logicalCards[0].GetAttribute("aria-label")).IsEqualTo("CPU 0, 4.10 GHz, 25.0%");
@@ -1246,7 +1250,7 @@ public sealed class ProcessTableHeadlessTests
 
         Element splitter = await Assert.That(host.FindAll(e => e.GetAttribute("class") == "wt-perf-splitter")).HasSingleItem();
         await Assert.That(splitter.GetAttribute("role")).IsEqualTo("separator");
-        await Assert.That(splitter.GetAttribute("aria-valuenow")).IsEqualTo("294");
+        await Assert.That(splitter.GetAttribute("aria-valuenow")).IsEqualTo("336");
 
         model.SetPerformanceStatsWidth(360);
         host.RunFrames();
@@ -1265,7 +1269,7 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(sideSplitter.GetAttribute("role")).IsEqualTo("separator");
         await Assert.That(sideSplitter.GetAttribute("aria-valuemin")).IsEqualTo("256");
         await Assert.That(sideSplitter.GetAttribute("aria-valuemax")).IsEqualTo("460");
-        await Assert.That(sideSplitter.GetAttribute("aria-valuenow")).IsEqualTo("340");
+        await Assert.That(sideSplitter.GetAttribute("aria-valuenow")).IsEqualTo("316");
         await Assert.That(model.Settings.Performance.SidebarWidth).IsNull();
 
         model.SetPerformanceSidebarWidth(320);
@@ -1343,6 +1347,151 @@ public sealed class ProcessTableHeadlessTests
         settings.Performance.ResourceOrder = [" gpu-0 ", "gpu-0", "", "cpu"];
         string normalized = string.Join(',', settings.Normalize().Performance.ResourceOrder);
         await Assert.That(normalized).IsEqualTo("gpu-0,cpu");
+    }
+
+    [Test]
+    public async Task PerformancePage_gpu_overview_shows_task_manager_data_and_engine_menu()
+    {
+        AppRuntime runtime = CreateRuntime();
+        await runtime.Sampler.SampleOnceAsync();
+        var settings = ChineseSettings();
+        settings.Startup.DefaultPage = AppPage.Performance;
+        var page = new ShellPage { Runtime = runtime, Settings = settings, AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames();
+        AppModel model = page.Model!;
+
+        const long dedicatedTotal = 509_353_984L;
+        const long reserved = 27_516_928L;
+        const long sharedTotal = 16024L * 1024 * 1024;
+        var gpu0 = new GpuAdapterMetrics
+        {
+            Index = 0,
+            Name = "NVIDIA GeForce RTX 5060 Laptop GPU",
+            DedicatedMemoryBytes = 7899L * 1024 * 1024,
+            SharedMemoryBytes = sharedTotal,
+            UtilizationPercent = MetricValue<double>.Valid(1.0, MetricSource.Pdh),
+            BusiestEngine = "3D",
+            Engines = [new GpuEngineSample("3D", 1.0), new GpuEngineSample("Copy", 0.0), new GpuEngineSample("Compute 0", 4.5)],
+            DedicatedMemoryUsedBytes = MetricValue<double>.Valid(1.1 * 1024 * 1024 * 1024, MetricSource.Pdh),
+            SharedMemoryUsedBytes = MetricValue<double>.Valid(0.0, MetricSource.Pdh),
+            TemperatureCelsius = MetricValue<double>.Valid(68.5, MetricSource.D3dkmt),
+        };
+        var gpu1 = new GpuAdapterMetrics
+        {
+            Index = 1,
+            Name = "AMD Radeon(TM) 610M",
+            DedicatedMemoryBytes = dedicatedTotal,
+            SharedMemoryBytes = sharedTotal,
+            UtilizationPercent = MetricValue<double>.Valid(0.0, MetricSource.Pdh),
+            BusiestEngine = "3D",
+            Engines =
+            [
+                new GpuEngineSample("3D", 0.0),
+                new GpuEngineSample("Copy", 0.0),
+                new GpuEngineSample("Compute 0", 12.5),
+                new GpuEngineSample("High Priority Compute", 2.5),
+            ],
+            DedicatedMemoryUsedBytes = MetricValue<double>.Valid(7L * 1024 * 1024, MetricSource.Pdh),
+            SharedMemoryUsedBytes = MetricValue<double>.Valid(0.0, MetricSource.Pdh),
+            TemperatureCelsius = MetricValue<double>.Valid(85.0, MetricSource.D3dkmt),
+        };
+        SnapshotView snapshot = model.Snapshot.Peek();
+        SystemMetrics system = snapshot.System with { Gpus = [gpu0, gpu1] };
+        model.Snapshot.Value = snapshot with { System = system };
+        model.History.Append(system);
+        model.History.Append(system);
+        model.Hardware.Value = new HardwareOverview
+        {
+            CollectedAtUnixMs = 1,
+            Gpus =
+            [
+                new GpuHardwareInfo { Index = 0, Name = gpu0.Name, DriverVersion = "32.0.16.2147", DriverDate = "2026-11-28", DirectXVersion = "12 (FL 12.1)", PciBus = 1, PciDevice = 0, PciFunction = 0, HardwareReservedBytes = 256L * 1024 * 1024 },
+                new GpuHardwareInfo { Index = 1, Name = gpu1.Name, DriverVersion = "32.0.21045.35002", DriverDate = "2026-12-10", DirectXVersion = "12 (FL 12.1)", PciBus = 5, PciDevice = 0, PciFunction = 0, HardwareReservedBytes = reserved },
+            ],
+        };
+        model.UpdateUi(s => s with { SettingsRevision = s.SettingsRevision + 1 });
+        host.RunFrames(20);
+
+        List<PerformanceResource> resources = PerformancePage.BuildResources(model, model.Snapshot.Peek());
+        int gpuIndex = resources.FindIndex(resource => resource.Id == "gpu-1");
+        await Assert.That(gpuIndex).IsGreaterThanOrEqualTo(0);
+        model.SelectResource(gpuIndex);
+        host.RunFrames(20);
+
+        string text = host.Root.RootElement.TextContent;
+        await Assert.That(text).DoesNotContain("硬件详情");
+        await Assert.That(text).Contains("AMD Radeon(TM) 610M").WithComparison(StringComparison.Ordinal);
+        await Assert.That(text).Contains("GPU 1 · 85 °C").WithComparison(StringComparison.Ordinal);
+        await Assert.That(text).Contains("专用 GPU 内存利用率").WithComparison(StringComparison.Ordinal);
+        await Assert.That(text).Contains("共享 GPU 内存利用率").WithComparison(StringComparison.Ordinal);
+        await Assert.That(text).Contains("7/512 MB").WithComparison(StringComparison.Ordinal);
+        await Assert.That(text).Contains("0.0/16.1 GB").WithComparison(StringComparison.Ordinal);
+        await Assert.That(text).Contains("0.0/15.6 GB").WithComparison(StringComparison.Ordinal);
+        await Assert.That(text).Contains("85 °C").WithComparison(StringComparison.Ordinal);
+        await Assert.That(text).Contains("32.0.21045.35002").WithComparison(StringComparison.Ordinal);
+        await Assert.That(text).Contains("2026-12-10").WithComparison(StringComparison.Ordinal);
+        await Assert.That(text).Contains("12 (FL 12.1)").WithComparison(StringComparison.Ordinal);
+        await Assert.That(text).Contains("PCI 总线 5、设备 0、功能 0").WithComparison(StringComparison.Ordinal);
+        await Assert.That(text).Contains("26.2 MB").WithComparison(StringComparison.Ordinal);
+        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-gpu-engine-plot")).Count).IsEqualTo(1);
+        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-gpu-mem-plot")).Count).IsEqualTo(2);
+        Element selector = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-engine-select"))).HasSingleItem();
+        await Assert.That(selector.TextContent).IsEqualTo("3D▾");
+        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-engine-menu")).Count).IsEqualTo(0);
+
+        model.ToggleGpuEngineMenu();
+        host.RunFrames(20);
+        List<Element> menuItems = host.FindAll(e => HasClassToken(e, "wt-engine-item"));
+        await Assert.That(menuItems.Count).IsEqualTo(4);
+        await Assert.That(menuItems[2].TextContent).IsEqualTo("Compute 012.5%");
+        model.SelectGpuEngine(1, "Compute 0");
+        host.RunFrames(20);
+        selector = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-engine-select"))).HasSingleItem();
+        await Assert.That(selector.TextContent).IsEqualTo("Compute 0▾");
+        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-gpu-chart-value")).First().TextContent).IsEqualTo("12.5%");
+        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-engine-menu")).Count).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task PerformancePage_cpu_overview_uses_v18_layout_alignment_and_statistics_hierarchy()
+    {
+        AppRuntime runtime = CreateRuntime();
+        await runtime.Sampler.SampleOnceAsync();
+        var settings = ChineseSettings();
+        settings.Startup.DefaultPage = AppPage.Performance;
+        var page = new ShellPage { Runtime = runtime, Settings = settings, AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames(20);
+        AppModel model = page.Model!;
+        model.SetCpuChartMode(CpuChartMode.Logical);
+        host.RunFrames(20);
+
+        Element statsArea = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-stats-area"))).HasSingleItem();
+        Element statsCard = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-stats-card"))).HasSingleItem();
+        Element statsTitle = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-stats-title"))).HasSingleItem();
+        await Assert.That(statsArea.Children[0].TextContent).IsEqualTo("统计信息");
+        await Assert.That(statsCard.TextContent).DoesNotContain("统计信息");
+        await Assert.That(statsTitle.Parent).IsEqualTo(statsArea);
+
+        Element firstCore = host.FindAll(e => HasClassToken(e, "wt-core")).First();
+        Rect cardRect = statsCard.GetBoundingClientRect();
+        Rect firstCoreRect = firstCore.GetBoundingClientRect();
+        await Assert.That(Math.Abs(cardRect.Top - firstCoreRect.Top)).IsLessThan(2.5f).Because("stats data card top aligns with the first logical processor tile");
+        Element numaButton = host.FindAll(e => HasClassToken(e, "wt-seg-btn") && e.TextContent == "NUMA").First();
+        Rect titleRect = statsTitle.GetBoundingClientRect();
+        await Assert.That(Math.Abs(titleRect.Bottom - numaButton.GetBoundingClientRect().Bottom)).IsLessThan(2.5f).Because("statistics title bottom aligns with the NUMA button bottom");
+        Element modelText = host.FindAll(e => HasClassToken(e, "wt-perf-head-model")).First();
+        await Assert.That(Math.Abs(modelText.GetBoundingClientRect().Right - numaButton.GetBoundingClientRect().Right)).IsLessThan(2f).Because("CPU model right edge aligns with the NUMA button right edge");
+
+        Element tip = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-metric-tip"))).HasSingleItem();
+        await Assert.That(tip.TextContent).Contains("60 秒内的利用率 %").WithComparison(StringComparison.Ordinal);
+        string css = ShellStyles.Css;
+        await Assert.That(css).Contains(".wt-page-performance .wt-metric-tip");
+        await Assert.That(css).Contains(".wt-page-performance .wt-metric-line:hover .wt-metric-tip { display: inline-flex; }");
+        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-hw-caption")).First().TextContent).IsEqualTo("硬件信息");
     }
 
     [Test]
@@ -2224,8 +2373,9 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(chartRect.Height).IsCloseTo(50f, 0.6f);
         await Assert.That(text.GetBoundingClientRect().Width).IsCloseTo(196f, 0.6f);
         await Assert.That(item.GetBoundingClientRect().Height).IsLessThan(80f);
-        Element alignedCard = host.FindAll(e => HasClassToken(e, "wt-chart-card")).First();
-        await Assert.That(Math.Abs(item.GetBoundingClientRect().Top - alignedCard.GetBoundingClientRect().Top)).IsLessThan(2f).Because("resource rail cards and main dashboard panels share one top baseline");
+        Element alignedPanel = host.FindAll(e => HasClassToken(e, "wt-perf-main")).First();
+        await Assert.That(Math.Abs(item.GetBoundingClientRect().Top - alignedPanel.GetBoundingClientRect().Top)).IsLessThan(2f).Because("resource rail cards align with the main panel top edge");
+        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-res-head")).Count).IsEqualTo(0).Because("the resource rail no longer carries a header row");
 
         page.Model!.SetPerformanceSidebarWidth(PerformanceSettings.MinSidebarWidth);
         host.RunFrames(20);

@@ -1,0 +1,62 @@
+# ADR-0045：性能页 V18 视觉落地、GPU 页与 Windows 任务管理器数据对齐、移除硬件详情 Sheet
+
+- 状态：已接受
+- 日期：2026-12-25
+- 关联：docs/wintask-ui-ux-spec.md §4、docs/wintask-metrics-spec.md §5/§7、docs/wintask-layout-and-drag-spec.md §2/§3、docs/wintask-task-list.md 0.4-016、docs/wintask-0.4.0-verification.md §12；延续 ADR-0043/0044
+
+## 背景
+
+1. 性能页在 ADR-0043/0044 后仍保留旧信息架构：左侧“资源 N 项”表头、10/12 px 大圆角、常驻分隔线与拖拽竖线、CPU 逻辑处理器模式显示“N 个 · 60 秒窗口”而非实时利用率、核心小图带横向参考线、统计标题与数据混在同一张卡里、右侧统计字号/层级偏散。用户围绕性能页连续评审 V1–V18，最终确认 `local/design/performance-redesign-v18.html` 为定稿。
+2. 用户确认 GPU 页方案 `local/design/performance-gpu-redesign.html`，并要求“Windows 自带任务管理器有的 GPU 数据 WinTask 都要有”。现状缺少：GPU 温度实时采集（`GpuAdapterMetrics.TemperatureCelsius` 恒为不可用）、核心/显存时钟、每引擎 60 秒历史、专用/共享显存历史、GPU 总内存、DirectX Feature Level（`DirectXVersion` 硬编码 `"12"`）、物理位置（读取了不存在的类键值）、为硬件保留的显存、GPU 引擎名称规范化与稳定排序。
+3. 用户明确要求去掉“硬件详情”按钮及点击显示详情 Sheet 的整个功能。
+
+## 决策
+
+### 1. 性能页 V18 视觉与布局（CPU / 内存 / 磁盘 / 网络 / 电池 / NPU）
+
+- **统一圆角与层级**：外层面板 8 px、内嵌瓦片（资源迷你图、逻辑核心卡、统计数据卡、NUMA 卡、快捷指标卡）6 px、控件/分段 4 px；页面背景、标题栏、标签栏、状态栏统一画布色；左侧资源栏透明融入画布；右侧主面板使用 `--wt-card`（暗色 `#2b2b2d` + 顶部漫射 sheen，浅色 `--wt-elevated`）圆角 8 px；每个图表仍保留自身 `--wt-surface`（暗色 `#343437`）瓦片背景。
+- **左侧资源栏**：去掉“资源 N 项”表头；默认宽 316 px（`PerformanceSettings.DefaultSidebarWidth`，`ProcessColumnLayout.PerformanceSidebarWidth` 统一返回 316）；资源卡高 66 px、内边距 6×8、圆角 6 px、列表间距 2 px；迷你图 88×50 贴边无内边距、无参考线、竖向渐变描边与填充（暗色填充顶部 0.45）；选中行 `--wt-res-sel` + 2 px 主色左条。
+- **页头**：`CPU` + `概览/详情` 分段在左，CPU 型号单行右对齐（`padding-right: 6px` 与下方 NUMA 按钮右边缘对齐，Headless 断言 <2 px）；移除“硬件详情”按钮；GPU 页页头为 `GPU` + 分段在左，右侧两行显示显卡型号与 `GPU N · 温度`。
+- **主区**：主面板内边距 12×16×14；`概览` 两栏 `minmax(0,1fr) 10px var(--wt-perf-stats-w, 336px)`，统计默认宽 336 px（`PerformanceSettings.DefaultStatsWidth`）；图表区直接铺在主面板上，不再套独立卡片；两条分隔线默认完全透明，仅在拖拽/键盘聚焦时显示 1 px 主色线（`--wt-splitter-active`）。
+- **CPU 主指标**：总体/NUMA 模式显示 `% 利用率` 标签 + 30 px 大数字；逻辑处理器模式隐藏标签，大数字仍显示总体实时利用率，鼠标悬停大数字显示 `N 秒内的利用率 %` 提示（`wt-metric-tip`，窄栏隐藏）；主图保留 3 条水平参考线（25/50/75%），核心小图去掉全部横向参考线，仅保留竖向渐变曲线。
+- **逻辑处理器网格**：宽布局 4 列 × 82 px 行高、gap 8、圆角 6、`--wt-surface` 卡、内边距 7×8×6；顶行编号（10.5 px/650）、实时频率（10 px muted）、利用率（10.5 px/650）；网格区 `flex: 1` 纵向滚动。
+- **统计信息**：`统计信息` 标题（13 px/600 `--wt-fg2`）移到数据卡外的主面板背景上，底边与左侧 NUMA 按钮底边对齐（`margin-top: 15px`，标题下边距 14 px）；数据卡为 `--wt-surface` 圆角 6 px、内边距 14×16×12，顶部与首行逻辑核心卡顶部对齐、底部与网格容器底部对齐；CPU 动态 6 行（利用率/速度/进程/线程/句柄/正常运行时间，标签 13 px muted、数值 13.5 px/500 `--wt-fg` 右对齐不截断），`硬件信息` 小标题（11 px/550，上边距 20 px）+ 8 个硬件行（基准速度/插槽/内核/逻辑处理器/虚拟化/L1/L2/L3 缓存，标签 12.5 px、数值 13 px/500 `--wt-fg2`）；移除数据来源脚注。
+- **窄栏（容器 ≤1079 px）**：统计区停靠到主面板下方成为同面板内的宽数据卡；核心网格 8 列 × 74 px；CPU 统计卡内部为 `minmax(0,1.15fr) 320px` 两列（左动态指标 6 列网格：利用率/速度 span 3、进程/线程/句柄 span 2、uptime 整行；右硬件列），隐藏 `硬件信息` 小标题与主指标提示；≤860 px 资源栏转为顶部横向滚动条。
+- **其他资源**：保留既有内存组合条、磁盘吞吐子图、电池趋势与放电功率子图；图表区透明铺在主面板，子块/统计卡沿用 V18 瓦片样式；`概览/详情` 详情视图保持信息卡网格。
+
+### 2. GPU 页（对齐 Windows 任务管理器）
+
+- **概览布局**：全宽主面板，不再使用右侧统计列。依次为：
+  1. 引擎选择器（`3D ▾` 样式按钮 + 绝对定位下拉菜单，列出当前适配器全部引擎及其实时利用率，选中高亮；点击外部/按 Esc 关闭；选中状态存 `UiState.GpuEngineName/GpuEngineAdapter`）+ 选中引擎当前利用率（21 px/650）+ 60/120/300 秒引擎利用率曲线（0–100%，3 条水平参考线）。
+  2. `专用 GPU 内存利用率` 标题 + `7 / 512 MB` 容量文本 + 显存已用曲线（0..专用总量，青色 `#06b6d4`）。
+  3. `共享 GPU 内存利用率` 标题 + `0.0 / 15.6 GB` + 共享显存已用曲线（紫色 `#8b5cf6`）。
+  4. 底部极简统计两栏（`minmax(0,1.25fr) 340px`，gap 34）：左列大指标 `利用率 / 专用 GPU 内存 / GPU 内存 / 共享 GPU 内存 / GPU 温度`（24 px/650）；右列键值 `驱动程序版本 / 驱动程序日期 / DirectX 版本 / 物理位置 / 为硬件保留的内存`（12.5 px/600）。
+- **历史**：`PerformanceHistory` 新增每 GPU 专用/共享显存已用与每引擎利用率环形缓冲；缺失样本保留空档、不插值；引擎列表变化时新引擎左侧补空、消失引擎补 null 保持时间对齐。
+- **资源栏 GPU 项**：标题显示显卡型号；副标题 `GPU N · 最忙引擎 · 温度 · 专用 used/total`（紧凑单位格式，如 `7/512 MB`、`1.1/7.7 GB`、`0.0/15.6 GB`）。
+
+### 3. GPU 数据管道补齐
+
+- **温度 / 时钟**：新增 `GpuPerfProbe`，通过 `D3DKMTOpenAdapterFromLuid` + `D3DKMTQueryAdapterInfo` 读取 `KMTQAITYPE_ADAPTERPERFDATA`（62，64 字节：`Temperature` 为 0.1 °C、`MemoryFrequency` Hz）与 `KMTQAITYPE_NODEPERFDATA`（61，56 字节，节点 0 `Frequency` Hz）；温度 0 或 >200 °C 视为不可用；适配器句柄按 LUID 缓存并在 `PdhGpuSource.Dispose` 关闭。仅使用标准权限用户态 API，不引入驱动/服务/厂商 SDK。
+- **引擎名称与排序**：解析 PDH 实例名中的 `eng_N` 作为排序序号；`engtype` 作为实例名最后一个 token 读取到结尾（保留 `jpeg_decode_0` 等内嵌下划线）；规范化显示名（`compute 0 → Compute 0`、`high priority 3d → High Priority 3D`、`video jpeg 0 → Video JPEG 0`、`video codec 0 → Video Codec 0`、`videodecode → Video Decode`、`jpeg_decode_0 → JPEG Decode 0`、`ofa_0 → OFA 0`、`security_1 → Security 1`、`vr → VR` 等），按引擎序号稳定排序。
+- **驱动 / 位置 / 硬件保留**：`DxgiAdapters` 增加 `SubSysId`/`Revision` 与 `EnumerateForHardware()`；`HardwareInfoSource` 通过 `Enum\PCI` 实例的 `VEN/DEV/SUBSYS/REV` 精确匹配 DXGI 适配器，再经实例 `Driver` 值映射到当前生效的驱动类子键（避免同名旧驱动子键覆盖），读取驱动版本/日期、`LocationInformation`（解析为 `PciBus/PciDevice/PciFunction`）与 `HardwareInformation.qwMemorySize`。`HardwareReservedBytes = qwMemorySize − DXGI DedicatedVideoMemory`（正数时），专用显存总量显示为 `DXGI 专用 + 硬件保留`，与 Windows 任务管理器一致（本机 AMD Radeon 610M：485.76 MB + 26.24 MB = 512 MB）。
+- **DirectX 版本 / Feature Level**：新增 `GpuFeatureLevelProbe`，在硬件信息后台线程按 `12.2 → 12.1 → 12.0 → 11.1 → 11.0` 尝试 `D3D12CreateDevice`，失败再尝试 `D3D11CreateDevice`，输出 `12 (FL 12.1)` 这类字符串；不支持的软件适配器保持 `—`。
+- **GPU 总内存**：`GPU 内存` 已用 = 专用已用 + 共享已用（两者均可用时），总量 = 专用总量（含硬件保留）+ 共享总量；`FormatMemoryPair` 统一紧凑 `used/total` 显示（GB 一位小数、MB/KB 取整）。
+
+### 4. 移除硬件详情 Sheet
+
+- 删除性能页“硬件详情”按钮、`AppModel.OpenHardwareSheetAsync/CloseHardwareSheet`、`UiState.HardwareSheetOpen`、`PerformancePage.BuildHardwareSheet`、`DetailSheetHost` 硬件分支、命令面板“打开硬件详情”项与 Esc 关闭分支；保留 `概览/详情` 分段与页面内详情视图、`EnsureHardwareAsync` 后台硬件采集（CPU/内存/GPU 统计与详情仍需静态硬件信息）。`tests/WinTask.GoldenShots` 移除 `hardware-sheet-1240x800.png` 与英文扫描 `hardware-sheet` 状态。
+
+## 影响
+
+- 性能页默认侧栏 316 px、统计栏 336 px（原 340/294）；`PerformanceSettings` 上下限保持 256–460 / 230–420。
+- 新增公开数据字段（向后兼容，默认 null/不可用）：`GpuHardwareInfo.PciBus/PciDevice/PciFunction/HardwareReservedBytes`；`GpuAdapterMetrics` 的温度/时钟字段开始由 `PdhGpuSource` 填充；`MetricFormatter.FormatMemoryPair` 为纯函数新增。
+- 移除“硬件详情”入口与 Sheet；其他页面 Sheet/详情不受影响。
+- 自动化：新增 `PerformancePage_gpu_overview_shows_task_manager_data_and_engine_menu`、`PerformancePage_cpu_overview_uses_v18_layout_alignment_and_statistics_hierarchy`、`FormatMemoryPair`、`NormalizeEngineType`、`ParsePciLocation`、内嵌下划线 engtype 解析等测试；黄金截图 53 张（新增 `performance-gpu-engines-1240x800.png`、`performance-gpu-dark-1240x800.png`，移除 `hardware-sheet-1240x800.png`）。
+- 真机验证（本机 Windows 10 19045，AMD Radeon 610M + NVIDIA RTX 5060）：AMD 驱动 `32.0.21045.35002`、日期 `2026-12-10`、`12 (FL 12.1)`、PCI 总线 5/设备 0/功能 0、专用 512 MB、共享 15.6 GB、硬件保留 26.2 MB、温度 83–85 °C、引擎顺序 `3D/Copy/Compute 0/Compute 1/Timer 0/Security 1/High Priority Compute/High Priority 3D/Video JPEG 0/Video Decode 1/Video Codec 0` 与任务管理器一致；NVIDIA 引擎规范化后为 `3D/Video Decode/Copy/Security/Video Encode/OFA 0/JPEG Decode 0/VR`。
+
+## 备选与取舍
+
+- **用 WMI/厂商 SDK 读 GPU 温度与功耗**：项目规则禁止 WMI；厂商 SDK 不在依赖白名单且需要额外分发，不采用。D3DKMT 性能数据为标准权限用户态 API，温度/时钟直接可得；功耗字段（0.1% 占比）无瓦数语义，不展示。
+- **硬件保留显存改由 WDDM 段信息推导**：Win10 19045 的 `D3DKMT_QUERYSTATISTICS` 段信息不含 WDDM 2.9 的 `SegmentProperties`，且各段 CommitLimit 与任务管理器口径不一致；驱动注册表 `qwMemorySize − DXGI DedicatedVideoMemory` 在本机与任务管理器 26.2 MB 完全吻合，且为只读标准注册表。
+- **保留硬件详情 Sheet 作为 GPU 详情入口**：用户明确要求移除整个功能；GPU 页已直接展示任务管理器全部 GPU 字段，详情页保留页内 `概览/详情`。
+- **统计宽度保持 294 px**：与 V18 原型 336 px 对齐列不匹配，改为 336 px 并保留拖拽调整能力。

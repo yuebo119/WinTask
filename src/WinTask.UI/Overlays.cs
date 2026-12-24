@@ -416,11 +416,6 @@ public static partial class Overlays
             items.Add(new PaletteItem("操作", "打开资源监视器", "操作", model.OpenResourceMonitor));
         }
 
-        if (Matches("硬件详情", "hardware"))
-        {
-            items.Add(new PaletteItem("操作", "打开硬件详情", "操作", () => _ = model.OpenHardwareSheetAsync()));
-        }
-
         string[] categories = ["外观与主题", "进程与视图", "启动与窗口", "采样与刷新", "托盘与监控", "历史与接口", "提醒与诊断", "规则与自动化", "权限与系统", "存储与清理", "语言与区域", "更新与版本", "关于"];
         string[] categoryKeys = ["appearance", "process", "startup", "refresh", "components", "history", "alerts", "rules", "permission", "cleanup", "language", "update", "about"];
         for (int i = 0; i < categories.Length; i++)

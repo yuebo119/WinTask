@@ -123,6 +123,14 @@ public sealed record GpuHardwareInfo
 
     public string? PhysicalLocation { get; init; }
 
+    public int? PciBus { get; init; }
+
+    public int? PciDevice { get; init; }
+
+    public int? PciFunction { get; init; }
+
+    public long? HardwareReservedBytes { get; init; }
+
     public string? PnpDeviceId { get; init; }
 
     public double? TemperatureCelsius { get; init; }

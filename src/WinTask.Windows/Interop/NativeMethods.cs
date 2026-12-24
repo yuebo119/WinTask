@@ -257,6 +257,23 @@ internal static unsafe partial class NativeMethods
     [LibraryImport("dxgi.dll")]
     internal static partial int CreateDXGIFactory1(Guid* riid, out nint factory);
 
+    // ---- d3dkmt (GPU performance data: temperature / memory clock / node clock) ----
+    [LibraryImport("gdi32.dll")]
+    internal static partial int D3DKMTOpenAdapterFromLuid(ref D3dkmtOpenAdapterFromLuid data);
+
+    [LibraryImport("gdi32.dll")]
+    internal static partial int D3DKMTCloseAdapter(ref uint adapter);
+
+    [LibraryImport("gdi32.dll")]
+    internal static partial int D3DKMTQueryAdapterInfo(ref D3dkmtQueryAdapterInfo data);
+
+    // ---- direct3d feature level detection (hardware info, background thread) ----
+    [LibraryImport("d3d12.dll")]
+    internal static partial int D3D12CreateDevice(nint adapter, int minimumFeatureLevel, Guid* iid, out nint device);
+
+    [LibraryImport("d3d11.dll")]
+    internal static partial int D3D11CreateDevice(nint adapter, int driverType, nint software, uint flags, int* featureLevels, uint featureLevelCount, uint sdkVersion, out nint device, out int featureLevel, out nint immediateContext);
+
     // ---- process icons (direct PE icon resources; no shell extension stack) ----
     [LibraryImport("user32.dll", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
     internal static partial uint PrivateExtractIconsW(string file, int iconIndex, int cxIcon, int cyIcon, nint* icons, uint* iconIds, uint iconsCount, uint flags);

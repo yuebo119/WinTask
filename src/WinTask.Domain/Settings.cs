@@ -221,13 +221,13 @@ public sealed class PerformanceSettings
 {
     public const double MinStatsWidth = 230;
 
-    public const double DefaultStatsWidth = 294;
+    public const double DefaultStatsWidth = 336;
 
     public const double MaxStatsWidth = 420;
 
     public const double MinSidebarWidth = 256;
 
-    public const double DefaultSidebarWidth = 340;
+    public const double DefaultSidebarWidth = 316;
 
     public const double MaxSidebarWidth = 460;
 
@@ -235,7 +235,7 @@ public sealed class PerformanceSettings
 
     public double StatsWidth { get; set; } = DefaultStatsWidth;
 
-    /// <summary>Custom resource sidebar width; null keeps the responsive CSS default (340/304/276 px).</summary>
+    /// <summary>Custom resource sidebar width; null keeps the responsive CSS default (316/304/276 px).</summary>
     public double? SidebarWidth { get; set; }
 
     /// <summary>Persisted sidebar resource order by stable resource id (cpu, memory, disk-0, net-0, gpu-0, battery, npu).</summary>

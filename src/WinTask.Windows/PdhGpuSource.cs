@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using WinTask.Domain;
@@ -28,7 +29,8 @@ public sealed class PdhGpuSource : IGpuSource, IDisposable
 
     private readonly Lock _gate = new();
     private readonly TimeProvider _timeProvider;
-    private readonly Dictionary<(uint High, uint Low), Dictionary<string, double>> _enginesByLuid = new();
+    private readonly Dictionary<(uint High, uint Low), Dictionary<string, (double Utilization, uint Ordinal)>> _enginesByLuid = new();
+    private readonly Dictionary<(uint High, uint Low), uint> _perfHandles = new();
     private readonly Dictionary<uint, (double Utilization, string Engine)> _processUtil = new();
     private readonly Dictionary<uint, (uint High, uint Low)> _processUtilLuid = new();
     private readonly Dictionary<uint, long> _processDedicatedBytes = new();
@@ -37,7 +39,7 @@ public sealed class PdhGpuSource : IGpuSource, IDisposable
     private readonly Dictionary<(uint High, uint Low), long> _adapterSharedBytes = new();
     private readonly Dictionary<(uint High, uint Low), int> _adapterIndexByLuid = new();
     private readonly HashSet<(uint High, uint Low)> _activeLuids = new();
-    private readonly List<string> _extraEngineTypes = [];
+    private readonly Dictionary<string, string> _extraEngineTypes = new(StringComparer.OrdinalIgnoreCase);
     private static readonly IReadOnlyDictionary<uint, ProcessGpuSample> s_emptyProcessSamples =
         new Dictionary<uint, ProcessGpuSample>();
     private bool _initStarted;
@@ -144,21 +146,33 @@ public sealed class PdhGpuSource : IGpuSource, IDisposable
             var engineSamples = new List<GpuEngineSample>();
             double? maxUtilization = null;
             string? busiestEngine = null;
-            if (engineReady && _enginesByLuid.TryGetValue(key, out Dictionary<string, double>? engineMap))
+            if (engineReady && _enginesByLuid.TryGetValue(key, out Dictionary<string, (double Utilization, uint Ordinal)>? engineMap))
             {
-                foreach ((string engineType, double utilization) in engineMap)
+                var ordered = new List<(string EngineType, double Utilization, uint Ordinal)>(engineMap.Count);
+                foreach ((string engineType, (double utilization, uint ordinal)) in engineMap)
                 {
-                    engineSamples.Add(new GpuEngineSample(engineType, utilization));
+                    ordered.Add((engineType, utilization, ordinal));
                     if (maxUtilization is null || utilization > maxUtilization.Value)
                     {
                         maxUtilization = utilization;
                         busiestEngine = engineType;
                     }
                 }
+
+                ordered.Sort(static (a, b) =>
+                {
+                    int byOrdinal = a.Ordinal.CompareTo(b.Ordinal);
+                    return byOrdinal != 0 ? byOrdinal : StringComparer.OrdinalIgnoreCase.Compare(a.EngineType, b.EngineType);
+                });
+                for (int e = 0; e < ordered.Count; e++)
+                {
+                    engineSamples.Add(new GpuEngineSample(ordered[e].EngineType, ordered[e].Utilization));
+                }
             }
 
             long? dedicatedUsed = _adapterDedicatedBytes.TryGetValue(key, out long dedicated) ? dedicated : null;
             long? sharedUsed = _adapterSharedBytes.TryGetValue(key, out long shared) ? shared : null;
+            (double? temperature, double? memoryClock, double? coreClock) = ReadPerf(descriptor, key);
 
             adapterMetrics.Add(new GpuAdapterMetrics
             {
@@ -178,6 +192,15 @@ public sealed class PdhGpuSource : IGpuSource, IDisposable
                 SharedMemoryUsedBytes = sharedUsed is null
                     ? MetricValue<double>.Unavailable(MetricSource.Pdh)
                     : MetricValue<double>.Valid(sharedUsed.Value, MetricSource.Pdh, nowUnixMs),
+                TemperatureCelsius = temperature is null
+                    ? MetricValue<double>.Unavailable(MetricSource.D3dkmt)
+                    : MetricValue<double>.Valid(temperature.Value, MetricSource.D3dkmt, nowUnixMs),
+                CoreClockMhz = coreClock is null
+                    ? MetricValue<double>.Unavailable(MetricSource.D3dkmt)
+                    : MetricValue<double>.Valid(coreClock.Value, MetricSource.D3dkmt, nowUnixMs),
+                MemoryClockMhz = memoryClock is null
+                    ? MetricValue<double>.Unavailable(MetricSource.D3dkmt)
+                    : MetricValue<double>.Valid(memoryClock.Value, MetricSource.D3dkmt, nowUnixMs),
             });
         }
 
@@ -214,6 +237,8 @@ public sealed class PdhGpuSource : IGpuSource, IDisposable
         for (int i = 0; i < _adapters.Count; i++)
         {
             GpuAdapterDescriptor descriptor = _adapters[i];
+            var key = ((uint)descriptor.LuidHighPart, descriptor.LuidLowPart);
+            (double? temperature, double? memoryClock, double? coreClock) = ReadPerf(descriptor, key);
             adapterMetrics.Add(new GpuAdapterMetrics
             {
                 Index = descriptor.Index,
@@ -225,11 +250,41 @@ public sealed class PdhGpuSource : IGpuSource, IDisposable
                 Engines = Array.Empty<GpuEngineSample>(),
                 DedicatedMemoryUsedBytes = MetricValue<double>.Unavailable(MetricSource.Pdh),
                 SharedMemoryUsedBytes = MetricValue<double>.Unavailable(MetricSource.Pdh),
+                TemperatureCelsius = temperature is null
+                    ? MetricValue<double>.Unavailable(MetricSource.D3dkmt)
+                    : MetricValue<double>.Valid(temperature.Value, MetricSource.D3dkmt, nowUnixMs),
+                CoreClockMhz = coreClock is null
+                    ? MetricValue<double>.Unavailable(MetricSource.D3dkmt)
+                    : MetricValue<double>.Valid(coreClock.Value, MetricSource.D3dkmt, nowUnixMs),
+                MemoryClockMhz = memoryClock is null
+                    ? MetricValue<double>.Unavailable(MetricSource.D3dkmt)
+                    : MetricValue<double>.Valid(memoryClock.Value, MetricSource.D3dkmt, nowUnixMs),
             });
         }
 
-        _ = nowUnixMs;
         return new GpuBatch(adapterMetrics, s_emptyProcessSamples, NpuMetrics.Unavailable, IsReady: false);
+    }
+
+    private (double? Temperature, double? MemoryClock, double? CoreClock) ReadPerf(GpuAdapterDescriptor descriptor, (uint High, uint Low) key)
+    {
+        if (descriptor.IsSoftware)
+        {
+            return (null, null, null);
+        }
+
+        if (!_perfHandles.TryGetValue(key, out uint handle))
+        {
+            handle = GpuPerfProbe.OpenAdapter(descriptor.LuidLowPart, descriptor.LuidHighPart);
+            if (handle == 0)
+            {
+                return (null, null, null);
+            }
+
+            _perfHandles.Add(key, handle);
+        }
+
+        GpuPerfProbe.TryRead(handle, out double? temperature, out double? memoryClock, out double? coreClock);
+        return (temperature, memoryClock, coreClock);
     }
 
     private unsafe bool ReadEngineCounter(nint engineCounter)
@@ -250,21 +305,28 @@ public sealed class PdhGpuSource : IGpuSource, IDisposable
 
             validSample = true;
             ReadOnlySpan<char> name = NameSpan(item.Name);
-            if (!TryParseEngineInstance(name, out uint pid, out uint high, out uint low, out int engineStart, out int engineLength)
+            if (!TryParseEngineInstance(name, out uint pid, out uint high, out uint low, out uint engineOrdinal, out int engineStart, out int engineLength)
                 || !_activeLuids.Contains((high, low)))
             {
                 continue;
             }
 
             string engineType = EngineTypeName(name.Slice(engineStart, engineLength));
-            if (!_enginesByLuid.TryGetValue((high, low), out Dictionary<string, double>? engines))
+            if (!_enginesByLuid.TryGetValue((high, low), out Dictionary<string, (double Utilization, uint Ordinal)>? engines))
             {
-                engines = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+                engines = new Dictionary<string, (double Utilization, uint Ordinal)>(StringComparer.OrdinalIgnoreCase);
                 _enginesByLuid.Add((high, low), engines);
             }
 
             double value = item.Value.DoubleValue;
-            engines[engineType] = engines.TryGetValue(engineType, out double existing) ? Math.Max(existing, value) : value;
+            if (engines.TryGetValue(engineType, out (double Utilization, uint Ordinal) existing))
+            {
+                engines[engineType] = (Math.Max(existing.Utilization, value), Math.Min(existing.Ordinal, engineOrdinal));
+            }
+            else
+            {
+                engines[engineType] = (value, engineOrdinal);
+            }
 
             if (pid != 0 && (!_processUtil.TryGetValue(pid, out (double Utilization, string Engine) current) || value > current.Utilization))
             {
@@ -542,12 +604,14 @@ public sealed class PdhGpuSource : IGpuSource, IDisposable
         out uint pid,
         out uint luidHigh,
         out uint luidLow,
+        out uint engineOrdinal,
         out int engineTypeStart,
         out int engineTypeLength)
     {
         pid = 0;
         luidHigh = 0;
         luidLow = 0;
+        engineOrdinal = 0;
         engineTypeStart = 0;
         engineTypeLength = 0;
         bool hasPid = false;
@@ -583,15 +647,30 @@ public sealed class PdhGpuSource : IGpuSource, IDisposable
 
                 hasLuid = true;
             }
+            else if (TokenEquals(token, "eng".AsSpan()))
+            {
+                ReadOnlySpan<char> value = NextToken(name, ref position);
+                uint.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out engineOrdinal);
+            }
             else if (TokenEquals(token, "engtype".AsSpan()))
             {
-                NextTokenRange(name, ref position, out engineTypeStart, out engineTypeLength);
+                // engtype is the final token and may itself contain underscores ("jpeg_decode_0")
+                // or spaces ("high priority 3d").
+                int start = position;
+                while (start < name.Length && name[start] == '_')
+                {
+                    start++;
+                }
+
+                engineTypeStart = start;
+                engineTypeLength = name.Length - start;
                 if (engineTypeLength == 0)
                 {
                     return false;
                 }
 
                 hasType = true;
+                break;
             }
         }
 
@@ -706,17 +785,17 @@ public sealed class PdhGpuSource : IGpuSource, IDisposable
 
         if (TokenEquals(engineType, "VideoDecode".AsSpan()))
         {
-            return "VideoDecode";
+            return "Video Decode";
         }
 
         if (TokenEquals(engineType, "VideoEncode".AsSpan()))
         {
-            return "VideoEncode";
+            return "Video Encode";
         }
 
         if (TokenEquals(engineType, "VideoProcessing".AsSpan()))
         {
-            return "VideoProcessing";
+            return "Video Processing";
         }
 
         if (TokenEquals(engineType, "Compute".AsSpan()))
@@ -724,21 +803,97 @@ public sealed class PdhGpuSource : IGpuSource, IDisposable
             return "Compute";
         }
 
-        for (int i = 0; i < _extraEngineTypes.Count; i++)
+        if (TokenEquals(engineType, "Security".AsSpan()))
         {
-            if (TokenEquals(engineType, _extraEngineTypes[i].AsSpan()))
-            {
-                return _extraEngineTypes[i];
-            }
+            return "Security";
         }
 
-        string value = engineType.ToString();
+        if (TokenEquals(engineType, "VR".AsSpan()))
+        {
+            return "VR";
+        }
+
+        string raw = engineType.ToString();
+        if (_extraEngineTypes.TryGetValue(raw, out string? cached))
+        {
+            return cached;
+        }
+
+        string value = NormalizeEngineType(raw);
         if (_extraEngineTypes.Count < 32)
         {
-            _extraEngineTypes.Add(value);
+            _extraEngineTypes[raw] = value;
         }
 
         return value;
+    }
+
+    /// <summary>Normalizes PDH engtype tokens (e.g. "compute 0", "high priority 3d", "security_1") to Task Manager-style labels.</summary>
+    internal static string NormalizeEngineType(string raw)
+    {
+        var builder = new StringBuilder(raw.Length + 4);
+        int start = 0;
+        for (int i = 0; i <= raw.Length; i++)
+        {
+            if (i < raw.Length && raw[i] != '_' && raw[i] != ' ')
+            {
+                continue;
+            }
+
+            if (i > start)
+            {
+                if (builder.Length > 0)
+                {
+                    builder.Append(' ');
+                }
+
+                ReadOnlySpan<char> token = raw.AsSpan(start, i - start);
+                if (token.Equals("3d".AsSpan(), StringComparison.OrdinalIgnoreCase))
+                {
+                    builder.Append("3D");
+                }
+                else if (token.Equals("jpeg".AsSpan(), StringComparison.OrdinalIgnoreCase))
+                {
+                    builder.Append("JPEG");
+                }
+                else if (token.Equals("vr".AsSpan(), StringComparison.OrdinalIgnoreCase))
+                {
+                    builder.Append("VR");
+                }
+                else if (token.Equals("ofa".AsSpan(), StringComparison.OrdinalIgnoreCase))
+                {
+                    builder.Append("OFA");
+                }
+                else if (token.Equals("videodecode".AsSpan(), StringComparison.OrdinalIgnoreCase))
+                {
+                    builder.Append("Video Decode");
+                }
+                else if (token.Equals("videoencode".AsSpan(), StringComparison.OrdinalIgnoreCase))
+                {
+                    builder.Append("Video Encode");
+                }
+                else if (token.Equals("videoprocessing".AsSpan(), StringComparison.OrdinalIgnoreCase))
+                {
+                    builder.Append("Video Processing");
+                }
+                else if (char.IsDigit(token[0]))
+                {
+                    builder.Append(token);
+                }
+                else
+                {
+                    builder.Append(char.ToUpperInvariant(token[0]));
+                    for (int c = 1; c < token.Length; c++)
+                    {
+                        builder.Append(char.ToLowerInvariant(token[c]));
+                    }
+                }
+            }
+
+            start = i + 1;
+        }
+
+        return builder.Length > 0 ? builder.ToString() : raw;
     }
 
     private static bool TryParseHex(ReadOnlySpan<char> token, out uint value)
@@ -764,6 +919,12 @@ public sealed class PdhGpuSource : IGpuSource, IDisposable
             PdhSession? session = _session;
             _session = null;
             session?.Dispose();
+            foreach (uint handle in _perfHandles.Values)
+            {
+                GpuPerfProbe.CloseAdapter(handle);
+            }
+
+            _perfHandles.Clear();
 
             if (_scratch != 0)
             {

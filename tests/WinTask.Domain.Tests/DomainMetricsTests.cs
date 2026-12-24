@@ -129,6 +129,11 @@ public sealed class DomainMetricsTests
         await Assert.That(MetricFormatter.FormatPowerLevel(ProcessPowerLevel.High)).IsEqualTo("高");
         await Assert.That(MetricFormatter.FormatWh(50_000, culture)).IsEqualTo("50.0 Wh");
         await Assert.That(MetricFormatter.FormatFrequencyMhz(3600, culture)).IsEqualTo("3.60 GHz");
+        await Assert.That(MetricFormatter.FormatMemoryPair(7d * 1024 * 1024, 512d * 1024 * 1024, false, culture)).IsEqualTo("7/512 MB");
+        await Assert.That(MetricFormatter.FormatMemoryPair(7d * 1024 * 1024, 512d * 1024 * 1024, true, culture)).IsEqualTo("7 / 512 MB");
+        await Assert.That(MetricFormatter.FormatMemoryPair(0d, 16024d * 1024 * 1024, false, culture)).IsEqualTo("0.0/15.6 GB");
+        await Assert.That(MetricFormatter.FormatMemoryPair(7d * 1024 * 1024, null, false, culture)).IsEqualTo("—");
+        await Assert.That(MetricFormatter.FormatMemoryPair(null, 512d * 1024 * 1024, false, culture)).IsEqualTo("—/512 MB");
     }
 
     [Test]

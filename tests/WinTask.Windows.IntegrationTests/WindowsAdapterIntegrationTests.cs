@@ -426,6 +426,20 @@ public sealed unsafe class WindowsAdapterIntegrationTests
         await Assert.That(hardware.System.BuildNumber).IsGreaterThanOrEqualTo(19045);
         await Assert.That(hardware.System.WindowsVersion).IsNotNull();
         await Assert.That(hardware.CollectedAtUnixMs).IsGreaterThan(0);
+        await Assert.That(hardware.Gpus.Count).IsGreaterThan(0);
+        foreach (GpuHardwareInfo gpu in hardware.Gpus)
+        {
+            await Assert.That(gpu.Name).IsNotNull();
+            if (!gpu.IsSoftware)
+            {
+                await Assert.That(gpu.DirectXVersion).IsNotNull();
+                await Assert.That(gpu.DirectXVersion!).Contains("FL ");
+                if (gpu.HardwareReservedBytes is { } reserved)
+                {
+                    await Assert.That(reserved).IsGreaterThanOrEqualTo(0L);
+                }
+            }
+        }
 
         // Second cached read must not trigger a new collection result and stays consistent.
         Result<HardwareOverview> cached = await source.ReadAsync(refresh: false);
@@ -511,6 +525,27 @@ public sealed unsafe class WindowsAdapterIntegrationTests
             if (adapter.DedicatedMemoryUsedBytes.HasValue)
             {
                 await Assert.That(adapter.DedicatedMemoryUsedBytes.Value).IsGreaterThanOrEqualTo(0.0);
+            }
+
+            if (adapter.TemperatureCelsius.HasValue)
+            {
+                await Assert.That(adapter.TemperatureCelsius.Value).IsBetween(0.1, 200.0);
+            }
+
+            if (adapter.CoreClockMhz.HasValue)
+            {
+                await Assert.That(adapter.CoreClockMhz.Value).IsGreaterThan(0.0);
+            }
+
+            if (adapter.MemoryClockMhz.HasValue)
+            {
+                await Assert.That(adapter.MemoryClockMhz.Value).IsGreaterThan(0.0);
+            }
+
+            foreach (GpuEngineSample engine in adapter.Engines)
+            {
+                await Assert.That(engine.EngineType).IsNotEmpty();
+                await Assert.That(engine.EngineType).IsNotEqualTo(engine.EngineType.ToLowerInvariant()).Because("engine labels keep Task Manager-style casing");
             }
         }
 
