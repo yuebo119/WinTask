@@ -64,6 +64,7 @@ public sealed class ProcessPage : Component
         {
             Model = model,
             Rows = viewRows,
+            SearchText = ui.Search,
             Columns = columns,
             Widths = ui.ColumnWidths,
             Selected = ui.Selected,

@@ -388,6 +388,45 @@ public sealed class ProcessGroupingTests
     }
 
     [Test]
+    public async Task Search_match_reason_identifies_command_line_root_and_keeps_group_visible()
+    {
+        const string MarkTextExe = @"C:\Users\Demo\AppData\Local\Programs\marktext\marktext.exe";
+        ProcessRow markMain = TreeRow(800, "marktext.exe", group: "MarkText", cpu: 1, memory: 100, window: true, path: MarkTextExe) with
+        {
+            DisplayName = "MarkText",
+            ApplicationName = "MarkText",
+            CommandLine = "\"" + MarkTextExe + "\" \"C:\\Demo\\projects\\wintask\\README.md\"",
+        };
+        ProcessRow markRenderer = TreeRow(801, "marktext.exe", group: "MarkText", parent: 800, cpu: 1, memory: 50, path: MarkTextExe) with
+        {
+            DisplayName = "页面渲染器",
+            ApplicationName = "MarkText",
+            CommandLine = "\"" + MarkTextExe + "\" --type=renderer",
+        };
+        ProcessRow winTask = TreeRow(900, "WinTask.exe", group: "WinTask", window: true, path: @"C:\Users\Demo\Downloads\WinTask.exe") with
+        {
+            DisplayName = "WinTask",
+            ApplicationName = "WinTask",
+            CommandLine = "\"C:\\Users\\Demo\\Downloads\\WinTask.exe\"",
+        };
+        ProcessRow[] rows = [markMain, markRenderer, winTask];
+
+        ProcessViewRow[] view = ProcessViewLogic.BuildView(rows, "wintask", ProcessSort.Default, ProcessViewMode.Apps);
+        ProcessViewRow group = view.First(r => r.IsGroup && r.GroupKey == "MarkText");
+        await Assert.That(group.ChildCount).IsEqualTo(2);
+        await Assert.That(group.SearchMatchField).IsEqualTo(ProcessSearchMatchField.CommandLine);
+        await Assert.That(view.First(r => r.IsProcess && r.Row.Pid == 800).SearchMatchField).IsEqualTo(ProcessSearchMatchField.CommandLine);
+        await Assert.That(view.First(r => r.IsProcess && r.Row.Pid == 801).SearchMatchField).IsEqualTo(ProcessSearchMatchField.None);
+        await Assert.That(view.First(r => r.Row.Pid == 900).SearchMatchField).IsEqualTo(ProcessSearchMatchField.Name);
+
+        ProcessViewRow[] byChild = ProcessViewLogic.BuildView(rows, "--type=renderer", ProcessSort.Default, ProcessViewMode.Apps);
+        ProcessViewRow childGroup = byChild.First(r => r.IsGroup && r.GroupKey == "MarkText");
+        await Assert.That(childGroup.SearchMatchField).IsEqualTo(ProcessSearchMatchField.None);
+        await Assert.That(byChild.First(r => r.IsProcess && r.Row.Pid == 801).SearchMatchField).IsEqualTo(ProcessSearchMatchField.CommandLine);
+        await Assert.That(byChild.Count(r => r.IsProcess && r.GroupKey == "MarkText")).IsEqualTo(1);
+    }
+
+    [Test]
     public async Task Service_tree_includes_windowed_child_and_uses_user_facing_main_process_name()
     {
         const string QqDir = @"C:\Program Files (x86)\Tencent\QQPCMgr\18.3.31342.208\";

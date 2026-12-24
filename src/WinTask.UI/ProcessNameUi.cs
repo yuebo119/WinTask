@@ -1,6 +1,8 @@
 using System;
+using System.Globalization;
 using System.IO;
 using WinTask.Domain;
+using WinTask.Engine;
 
 namespace WinTask.UI;
 
@@ -57,6 +59,36 @@ internal static class ProcessNameUi
         string title = Title(row);
         string? hint = ExeHint(row);
         return string.IsNullOrEmpty(hint) ? title : title + " (" + hint + ")";
+    }
+
+    /// <summary>
+    /// Explains non-obvious search hits (for example a group whose main process matched through its
+    /// command line). Name hits are omitted because the visible title already shows the match.
+    /// </summary>
+    public static string? SearchHint(ProcessViewRow viewRow, string? search)
+    {
+        if (viewRow.SearchMatchField is ProcessSearchMatchField.None or ProcessSearchMatchField.Name)
+        {
+            return null;
+        }
+
+        string query = (search ?? string.Empty).Trim();
+        if (query.Length == 0)
+        {
+            return null;
+        }
+
+        return viewRow.SearchMatchField switch
+        {
+            ProcessSearchMatchField.Status => Loc.T(string.Create(CultureInfo.InvariantCulture, $"状态包含 {query}")),
+            ProcessSearchMatchField.Pid => Loc.T(string.Create(CultureInfo.InvariantCulture, $"PID 包含 {query}")),
+            ProcessSearchMatchField.Path => Loc.T(string.Create(CultureInfo.InvariantCulture, $"路径包含 {query}")),
+            ProcessSearchMatchField.CommandLine => Loc.T(string.Create(CultureInfo.InvariantCulture, $"命令行包含 {query}")),
+            ProcessSearchMatchField.UserName => Loc.T(string.Create(CultureInfo.InvariantCulture, $"用户名包含 {query}")),
+            ProcessSearchMatchField.Publisher => Loc.T(string.Create(CultureInfo.InvariantCulture, $"发布者包含 {query}")),
+            ProcessSearchMatchField.GpuEngine => Loc.T(string.Create(CultureInfo.InvariantCulture, $"GPU 引擎包含 {query}")),
+            _ => null,
+        };
     }
 
     public static string ConnectionTitle(ConnectionInfo connection) =>

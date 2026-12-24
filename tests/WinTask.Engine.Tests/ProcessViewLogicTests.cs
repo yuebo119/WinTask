@@ -74,6 +74,26 @@ public sealed class ProcessViewLogicTests
     }
 
     [Test]
+    public async Task Build_view_records_search_match_field_for_command_line_and_path()
+    {
+        ProcessRow[] rows =
+        [
+            Row(1, "marktext.exe", 0, path: @"C:\Program Files\MarkText\marktext.exe") with
+            {
+                CommandLine = "\"C:\\Program Files\\MarkText\\marktext.exe\" \"C:\\Demo\\projects\\wintask\\README.md\"",
+            },
+            Row(2, "other.exe", 0, path: @"C:\Demo\projects\wintask\tools\other.exe"),
+            Row(3, "plain.exe", 0, path: @"C:\Windows\System32\plain.exe"),
+        ];
+
+        ProcessViewRow[] view = ProcessViewLogic.BuildView(rows, "wintask", ProcessSort.Default, ProcessViewMode.List);
+
+        await Assert.That(view.Length).IsEqualTo(2);
+        await Assert.That(view.Single(r => r.Row.Pid == 1).SearchMatchField).IsEqualTo(ProcessSearchMatchField.CommandLine);
+        await Assert.That(view.Single(r => r.Row.Pid == 2).SearchMatchField).IsEqualTo(ProcessSearchMatchField.Path);
+    }
+
+    [Test]
     public async Task Power_sort_uses_level_and_keeps_missing_last()
     {
         ProcessRow[] rows =

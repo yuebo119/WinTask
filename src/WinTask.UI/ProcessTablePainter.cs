@@ -893,6 +893,7 @@ internal sealed class ProcessTablePainter
         }
 
         string? exeHint = ProcessNameUi.ExeHint(row);
+        string? searchHint = ProcessNameUi.SearchHint(viewRow, table.SearchText);
 
         if (viewRow.IsGroup)
         {
@@ -904,10 +905,11 @@ internal sealed class ProcessTablePainter
                 cursorX += Math.Min(countLayout.Width, Math.Max(8f, width - cursorX)) + 5f;
             }
 
-            if (!string.IsNullOrEmpty(exeHint) && cursorX < width - 12f)
+            string groupSecondary = JoinNameHints(exeHint, searchHint);
+            if (groupSecondary.Length > 0 && cursorX < width - 12f)
             {
-                TextLayout exeLayout = Layout(engine, exeHint!, StyleStatus, Math.Max(8f, width - cursorX - 8f));
-                dc.PaintLayout(exeLayout, new Point(cellX + cursorX, centerY - exeLayout.Height * 0.5f), palette.MutedFg);
+                TextLayout secondaryLayout = Layout(engine, groupSecondary, StyleStatus, Math.Max(8f, width - cursorX - 8f));
+                dc.PaintLayout(secondaryLayout, new Point(cellX + cursorX, centerY - secondaryLayout.Height * 0.5f), palette.MutedFg);
             }
         }
         else
@@ -915,11 +917,7 @@ internal sealed class ProcessTablePainter
             string? reason = viewRow.Depth > 0 && viewRow.GroupReason != ProcessGroupReason.None
                 ? Loc.T(ProcessPage.GroupReasonShort(viewRow.GroupReason))
                 : null;
-            string secondary = string.IsNullOrEmpty(exeHint)
-                ? reason ?? string.Empty
-                : string.IsNullOrEmpty(reason)
-                    ? exeHint!
-                    : exeHint + " · " + reason;
+            string secondary = JoinNameHints(exeHint, reason, searchHint);
             if (secondary.Length > 0 && cursorX < width - 12f)
             {
                 TextLayout secondaryLayout = Layout(engine, secondary, StyleStatus, Math.Max(8f, width - cursorX - 38f));
@@ -931,6 +929,26 @@ internal sealed class ProcessTablePainter
                 DrawMoreButton(dc, palette, cellX, width, centerY);
             }
         }
+    }
+
+    private static string JoinNameHints(string? first, string? second, string? third = null)
+    {
+        if (string.IsNullOrEmpty(first))
+        {
+            if (string.IsNullOrEmpty(second))
+            {
+                return third ?? string.Empty;
+            }
+
+            return string.IsNullOrEmpty(third) ? second! : second + " · " + third;
+        }
+
+        if (string.IsNullOrEmpty(second))
+        {
+            return string.IsNullOrEmpty(third) ? first! : first + " · " + third;
+        }
+
+        return string.IsNullOrEmpty(third) ? first + " · " + second : first + " · " + second + " · " + third;
     }
 
     private float DrawBitnessBadge(

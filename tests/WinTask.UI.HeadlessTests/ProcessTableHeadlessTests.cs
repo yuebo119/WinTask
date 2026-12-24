@@ -181,6 +181,45 @@ public sealed class ProcessTableHeadlessTests
     }
 
     [Test]
+    public async Task ProcessTable_search_hint_explains_command_line_hit_on_group_and_root()
+    {
+        const string MarkTextExe = @"C:\Users\Demo\AppData\Local\Programs\marktext\marktext.exe";
+        var rows = new ProcessRow[]
+        {
+            new(new ProcessKey(800, 10_800), "marktext.exe", "运行中", 0, 100, 0, 0, 0, null,
+                Path: MarkTextExe, GroupName: "MarkText", DisplayName: "MarkText", ApplicationName: "MarkText",
+                HasVisibleWindow: true, Flags: ProcessFlags.HasVisibleWindow,
+                CommandLine: "\"" + MarkTextExe + "\" \"C:\\Demo\\projects\\wintask\\README.md\""),
+            new(new ProcessKey(801, 10_801), "marktext.exe", "运行中", 0, 50, 0, 0, 0, null,
+                Path: MarkTextExe, GroupName: "MarkText", ParentPid: 800, DisplayName: "页面渲染器", ApplicationName: "MarkText",
+                CommandLine: "\"" + MarkTextExe + "\" --type=renderer"),
+            new(new ProcessKey(900, 10_900), "WinTask.exe", "运行中", 0, 80, 0, 0, 0, null,
+                Path: @"C:\Users\Demo\Downloads\WinTask.exe", GroupName: "WinTask", DisplayName: "WinTask", ApplicationName: "WinTask",
+                HasVisibleWindow: true, Flags: ProcessFlags.HasVisibleWindow,
+                CommandLine: "\"C:\\Users\\Demo\\Downloads\\WinTask.exe\""),
+        };
+        ProcessViewRow[] view = ProcessViewLogic.BuildView(rows, "wintask", ProcessSort.Default, ProcessViewMode.Apps);
+        var table = new ProcessTable
+        {
+            Rows = view,
+            SearchText = "wintask",
+            Columns = ProcessRow.DefaultColumns,
+            Selected = new HashSet<ProcessKey>(),
+            RowHeight = 32,
+        };
+        var host = new UiHost(table);
+
+        List<Element> items = host.FindAll(e => e.GetAttribute("part") == "item");
+        string labels = string.Join('\n', items.Select(e => e.GetAttribute("aria-label") ?? string.Empty));
+        await Assert.That(labels).Contains("MarkText (marktext.exe) 分组").WithComparison(StringComparison.Ordinal);
+        await Assert.That(labels).Contains("命令行包含 wintask").WithComparison(StringComparison.Ordinal);
+        await Assert.That(labels).Contains("页面渲染器 (marktext.exe)，PID 801").WithComparison(StringComparison.Ordinal);
+        string rendererLabel = items.Select(e => e.GetAttribute("aria-label") ?? string.Empty)
+            .First(label => label.Contains("PID 801", StringComparison.Ordinal));
+        await Assert.That(rendererLabel).DoesNotContain("命令行包含 wintask").WithComparison(StringComparison.Ordinal);
+    }
+
+    [Test]
     public async Task ProcessTable_apps_view_renders_group_headers_and_aggregates()
     {
         var table = CreateTable([], ProcessViewMode.Apps);

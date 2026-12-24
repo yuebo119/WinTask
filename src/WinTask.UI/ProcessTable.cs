@@ -117,6 +117,8 @@ public sealed class ProcessTable : Component
 
     public ProcessViewRow[] Rows { get; set; } = [];
 
+    public string SearchText { get; set; } = string.Empty;
+
     public IReadOnlyList<ProcessColumnKey> Columns { get; set; } = [];
 
     /// <summary>Live preview order while dragging a header (not persisted until drop).</summary>
@@ -610,18 +612,20 @@ public sealed class ProcessTable : Component
                 : string.Create(CultureInfo.InvariantCulture, $"{row.Name}（{viewRow.ChildCount}）");
         }
 
+        string? searchHint = ProcessNameUi.SearchHint(viewRow, SearchText);
+        bool english = Loc.IsEnglish;
         if (viewRow.IsGroup)
         {
             string cpu = MetricFormatter.FormatPercent(row.CpuPercent);
             string memory = MetricFormatter.FormatProcessMemory(row.MemoryBytes);
             string title = ProcessNameUi.AccessibleName(row);
-            string bits = row.Is32Bit ? (Loc.IsEnglish ? ", 32-bit" : "，32 位") : string.Empty;
-            return Loc.IsEnglish
-                ? string.Create(CultureInfo.InvariantCulture, $"{title} group{bits}, {viewRow.ChildCount} processes, CPU {cpu}, Memory {memory}")
-                : string.Create(CultureInfo.InvariantCulture, $"{title} 分组{bits}，{viewRow.ChildCount} 个进程，CPU {cpu}，内存 {memory}");
+            string bits = row.Is32Bit ? (english ? ", 32-bit" : "，32 位") : string.Empty;
+            string hint = string.IsNullOrEmpty(searchHint) ? string.Empty : (english ? ", " : "，") + searchHint;
+            return english
+                ? string.Create(CultureInfo.InvariantCulture, $"{title} group{bits}, {viewRow.ChildCount} processes, CPU {cpu}, Memory {memory}{hint}")
+                : string.Create(CultureInfo.InvariantCulture, $"{title} 分组{bits}，{viewRow.ChildCount} 个进程，CPU {cpu}，内存 {memory}{hint}");
         }
 
-        bool english = Loc.IsEnglish;
         string separator = english ? ", " : "，";
         var builder = new StringBuilder(96);
         builder.Append(ProcessNameUi.AccessibleName(row));
@@ -659,6 +663,11 @@ public sealed class ProcessTable : Component
                 .Append(Loc.T(ProcessPage.GroupReasonFull(viewRow.GroupReason)));
         }
 
+        if (!string.IsNullOrEmpty(searchHint))
+        {
+            builder.Append(separator).Append(searchHint);
+        }
+
         return builder.ToString();
     }
 
@@ -674,6 +683,7 @@ public sealed class ProcessTable : Component
 
         return ReferenceEquals(Model, table.Model)
             && ReferenceEquals(Rows, table.Rows)
+            && string.Equals(SearchText, table.SearchText, StringComparison.Ordinal)
             && ReferenceEquals(Columns, table.Columns)
             && ReferenceEquals(Widths, table.Widths)
             && ReferenceEquals(Selected, table.Selected)
@@ -699,6 +709,7 @@ public sealed class ProcessTable : Component
         bool rowsChanged = !ReferenceEquals(Rows, table.Rows);
         Model = table.Model;
         Rows = table.Rows;
+        SearchText = table.SearchText;
         Columns = table.Columns;
         Widths = table.Widths;
         TotalMemoryBytes = table.TotalMemoryBytes;

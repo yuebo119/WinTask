@@ -242,6 +242,13 @@ Windows NPU 性能计数器（能力探测） || Windows NPU performance counter
 命令不可用 || Command unavailable
 命令行 || Command line
 命令行:  || Command line: 
+命令行包含 {0} || Command line contains {0}
+状态包含 {0} || Status contains {0}
+PID 包含 {0} || PID contains {0}
+路径包含 {0} || Path contains {0}
+用户名包含 {0} || User name contains {0}
+发布者包含 {0} || Publisher contains {0}
+GPU 引擎包含 {0} || GPU engine contains {0}
 命令面板 || Command palette
 命令面板搜索 || Command palette search
 固件 || Firmware
