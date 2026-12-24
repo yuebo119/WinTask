@@ -126,6 +126,10 @@ QQ 群：**861701503**
 
 <img src="assets/community/qq-group-861701503.png" alt="WinTask 交流群二维码（群号 861701503）" width="220" />
 
+## AI 声明
+
+WinTask 的全部代码均由 AI 生成。当前 0.3.0 版本的全部代码由 DeepSeek V4.1 Flash 1214 生成；项目的需求定义、方案决策、代码审查、测试验证与发布管理由维护者负责。功能、性能与限制说明均以仓库中的验证记录、自动化测试和发布产物为准。
+
 ## 许可
 
 [MIT](LICENSE) © 2026 WinTask contributors
