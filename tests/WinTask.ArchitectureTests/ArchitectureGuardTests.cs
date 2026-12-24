@@ -247,6 +247,15 @@ public sealed class ArchitectureGuardTests
     }
 
     [Test]
+    public async Task Agents_instruction_file_stays_within_budget_and_points_to_guards()
+    {
+        string agents = RepoGuard.ReadText("AGENTS.md");
+        await Assert.That(System.Text.Encoding.UTF8.GetByteCount(agents) <= 3000).IsTrue();
+        await Assert.That(agents.Contains("docs/README.md", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(agents.Contains("tests/WinTask.ArchitectureTests", StringComparison.Ordinal)).IsTrue();
+    }
+
+    [Test]
     public async Task Competitor_name_is_absent_from_docs_code_and_workflows()
     {
         var violations = new List<string>();
