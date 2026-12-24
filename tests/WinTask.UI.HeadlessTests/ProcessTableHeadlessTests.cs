@@ -2221,6 +2221,8 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(chartRect.Height).IsCloseTo(50f, 0.6f);
         await Assert.That(text.GetBoundingClientRect().Width).IsCloseTo(196f, 0.6f);
         await Assert.That(item.GetBoundingClientRect().Height).IsLessThan(80f);
+        Element alignedCard = host.FindAll(e => HasClassToken(e, "wt-chart-card")).First();
+        await Assert.That(Math.Abs(item.GetBoundingClientRect().Top - alignedCard.GetBoundingClientRect().Top)).IsLessThan(2f).Because("resource rail cards and main dashboard panels share one top baseline");
 
         page.Model!.SetPerformanceSidebarWidth(PerformanceSettings.MinSidebarWidth);
         host.RunFrames(20);

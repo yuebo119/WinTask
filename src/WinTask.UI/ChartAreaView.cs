@@ -83,7 +83,7 @@ internal sealed class ChartAreaView : Component
             Class = "wt-chart-surface",
             Children =
             [
-                Charts.Area(SeriesA, SeriesB, Math.Max(1, Max), ColorA, ColorB, Width, Height),
+                Charts.Area(SeriesA, SeriesB, Math.Max(1, Max), ColorA, ColorB, Width, Height, Dark),
                 new DrawingSurface
                 {
                     Class = "wt-chart-overlay",

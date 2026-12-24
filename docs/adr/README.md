@@ -72,3 +72,4 @@
 | [0040](0040-unified-management-sorting-modals-and-single-scroll-settings.md) | 管理列表统一列排序、统一模态框与单页滚动设置 | 已接受（2026-12-24） |
 | [0041](0041-dark-layers-group-rows-logical-cpu-live-stats.md) | 暗色层次提亮、分组行去底色与逻辑处理器实时频率/统计 | 已接受（2026-12-24，暗色色阶由 0042 校准） |
 | [0042](0042-cool-charcoal-dark-palette-and-crisp-borders.md) | 按参考截图校准暗色冷炭灰阶与清晰边界 | 已接受（2026-12-24，修订 0039/0041 暗色色阶） |
+| [0043](0043-performance-page-visual-system-redesign.md) | 性能页统一视觉重构（对齐基线、去线面板、渐变主图与统计平衡） | 已接受（2026-12-24，补充 0041/0042） |

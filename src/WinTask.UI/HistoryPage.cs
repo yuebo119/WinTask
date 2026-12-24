@@ -324,7 +324,7 @@ public sealed class HistoryPage : Component
                 Class = "wt-hist-chart-host",
                 Children =
                 [
-                    Charts.Area(values, compareSeries, max, color, compareSeries is null ? null : "#94a3b8", 720f, 190f),
+                    Charts.Area(values, compareSeries, max, color, compareSeries is null ? null : "#94a3b8", 720f, 190f, ShellPage.ResolveDark(model, ui)),
                 ],
             };
             (long from, long to) = model.GetHistoryRangeBounds(ui.HistoryRange);

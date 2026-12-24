@@ -25,7 +25,7 @@
 | [wintask-metrics-spec.md](wintask-metrics-spec.md) | 指标定义、公式、数据源、采样、缺失语义、单位与排序 |
 | [wintask-test-performance-plan.md](wintask-test-performance-plan.md) | 测试分层、基准机、性能门禁、黄金截图、soak 与 CI |
 | [wintask-security-ipc-design.md](wintask-security-ipc-design.md) | 威胁模型、权限模型、UAC Helper、IFEO、更新安全、日志与隐私 |
-| [wintask-0.4.0-verification.md](wintask-0.4.0-verification.md) | 0.4.0 进行中验证记录（悬停详情卡、冷炭灰暗色主题与清晰边界、分组行去底色、逻辑处理器实时频率网格、统计实时刷新、管理列表排序、统一模态框、单页滚动设置、MCP 完善、自动化结果与未验证项） |
+| [wintask-0.4.0-verification.md](wintask-0.4.0-verification.md) | 0.4.0 进行中验证记录（悬停详情卡、冷炭灰暗色主题与清晰边界、性能页统一视觉重构与渐变主图、分组行去底色、逻辑处理器实时频率网格、统计实时刷新、管理列表排序、统一模态框、单页滚动设置、MCP 完善、自动化结果与未验证项） |
 | [wintask-0.3.0-verification.md](wintask-0.3.0-verification.md) | 0.3.0 实现验证、实测数据、发布复验与未验证项 |
 | [wintask-0.2.0-verification.md](wintask-0.2.0-verification.md) | 0.2.0 实现验证历史记录 |
 | [wintask-0.1.0-verification.md](wintask-0.1.0-verification.md) | 0.1.0 实现验证历史记录 |

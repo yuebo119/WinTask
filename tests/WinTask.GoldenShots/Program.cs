@@ -121,6 +121,12 @@ internal static class Program
         perfHost.SetViewport(1240, 800);
         perfModel.UpdateSettings(settings => settings.Appearance.Theme = AppTheme.Dark);
         perfModel.SelectResource(0);
+        perfModel.SetCpuChartMode(CpuChartMode.Overall);
+        perfHost.Settle();
+        perfHost.Capture(Path.Combine(outDir, "performance-cpu-dark-1240x800.png"));
+        perfModel.SelectResource(1);
+        perfHost.Capture(Path.Combine(outDir, "performance-memory-dark-1240x800.png"));
+        perfModel.SelectResource(0);
         perfModel.SetCpuChartMode(CpuChartMode.Logical);
         perfHost.Settle();
         perfHost.Capture(Path.Combine(outDir, "performance-cpu-logical-dark-1240x800.png"));

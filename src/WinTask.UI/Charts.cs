@@ -15,6 +15,7 @@ namespace WinTask.UI;
 internal static class Charts
 {
     private static int s_coreChartId;
+    private static int s_areaChartId;
 
     public static Node Sparkline(IReadOnlyList<double?> series, string color, float width = 64, float height = 20, string extraClass = "")
     {
@@ -69,20 +70,12 @@ internal static class Charts
             .Append("<stop offset=\"1\" stop-color=\"").Append(fillColor).Append("\" stop-opacity=\"0.32\"/>")
             .Append("</linearGradient></defs>");
 
-        string gridOpacity = dark ? "0.22" : "0.18";
-        string gridVerticalOpacity = dark ? "0.13" : "0.1";
+        string gridOpacity = dark ? "0.15" : "0.11";
         for (int i = 1; i <= 3; i++)
         {
             double y = height * i / 4d;
             sb.Append("<line x1=\"0\" y1=\"").Append(F(y)).Append("\" x2=\"").Append(F(width)).Append("\" y2=\"").Append(F(y))
-                .Append("\" stroke=\"#94a3b8\" stroke-opacity=\"").Append(gridOpacity).Append("\" stroke-width=\"1\" vector-effect=\"non-scaling-stroke\"/>");
-        }
-
-        for (int i = 1; i <= 3; i++)
-        {
-            double x = width * i / 4d;
-            sb.Append("<line x1=\"").Append(F(x)).Append("\" y1=\"0\" x2=\"").Append(F(x)).Append("\" y2=\"").Append(F(height))
-                .Append("\" stroke=\"#94a3b8\" stroke-opacity=\"").Append(gridVerticalOpacity).Append("\" stroke-width=\"1\" vector-effect=\"non-scaling-stroke\"/>");
+                .Append("\" stroke=\"").Append(dark ? "#7c7c85" : "#94a3b8").Append("\" stroke-opacity=\"").Append(gridOpacity).Append("\" stroke-width=\"1\" vector-effect=\"non-scaling-stroke\"/>");
         }
 
         int count = series.Count;
@@ -209,23 +202,41 @@ internal static class Charts
         };
     }
 
-    public static Node Area(IReadOnlyList<double?> seriesA, IReadOnlyList<double?>? seriesB, double max, string colorA, string? colorB, float width = 620, float height = 180)
+    public static Node Area(
+        IReadOnlyList<double?> seriesA,
+        IReadOnlyList<double?>? seriesB,
+        double max,
+        string colorA,
+        string? colorB,
+        float width = 620,
+        float height = 180,
+        bool dark = false)
     {
-        var sb = new StringBuilder(2048);
+        int id = Interlocked.Increment(ref s_areaChartId);
+        string strokeA = "wtAreaStrokeA" + id.ToString(CultureInfo.InvariantCulture);
+        string fillA = "wtAreaFillA" + id.ToString(CultureInfo.InvariantCulture);
+        string strokeB = "wtAreaStrokeB" + id.ToString(CultureInfo.InvariantCulture);
+        string fillB = "wtAreaFillB" + id.ToString(CultureInfo.InvariantCulture);
+        var sb = new StringBuilder(3072);
         AppendSvgHeader(sb, width, height);
-        // Adaptive neutral grid: readable on both light and dark cards without a per-theme chart redraw.
-        for (int i = 0; i <= 4; i++)
+        sb.Append("<defs>");
+        AppendAreaGradients(sb, strokeA, fillA, colorA, dark, height);
+        bool hasB = seriesB is { Count: > 0 };
+        if (hasB)
+        {
+            AppendAreaGradients(sb, strokeB, fillB, colorB ?? "#f59e0b", dark, height);
+        }
+
+        sb.Append("</defs>");
+
+        // Horizontal guides only: keeps the trend readable while removing vertical line clutter.
+        string gridColor = dark ? "#7c7c85" : "#94a3b8";
+        for (int i = 1; i <= 3; i++)
         {
             double y = height * i / 4d;
             sb.Append("<line x1=\"0\" y1=\"").Append(F(y)).Append("\" x2=\"").Append(F(width)).Append("\" y2=\"").Append(F(y))
-                .Append("\" stroke=\"#94a3b8\" stroke-opacity=\"0.22\" stroke-width=\"1\" vector-effect=\"non-scaling-stroke\"/>");
-        }
-
-        for (int i = 1; i <= 3; i++)
-        {
-            double x = width * i / 4d;
-            sb.Append("<line x1=\"").Append(F(x)).Append("\" y1=\"0\" x2=\"").Append(F(x)).Append("\" y2=\"").Append(F(height))
-                .Append("\" stroke=\"#94a3b8\" stroke-opacity=\"0.12\" stroke-width=\"1\" vector-effect=\"non-scaling-stroke\"/>");
+                .Append("\" stroke=\"").Append(gridColor).Append("\" stroke-opacity=\"").Append(dark ? "0.16" : "0.12")
+                .Append("\" stroke-width=\"1\" vector-effect=\"non-scaling-stroke\"/>");
         }
 
         double safeMax = max > 0 ? max : 1;
@@ -243,12 +254,12 @@ internal static class Charts
 
         if (start < end)
         {
-            if (seriesB is { Count: > 0 })
+            if (hasB)
             {
-                AppendSeries(sb, seriesB, start, end, 0, 2, width, height, colorB ?? "#f59e0b", fill: true, strokeWidth: 1.8f, max: safeMax);
+                AppendSeries(sb, seriesB!, start, end, 0, 2, width, height, colorB ?? "#f59e0b", fill: true, strokeWidth: 1.8f, max: safeMax, strokePaint: strokeB, fillPaint: fillB);
             }
 
-            AppendSeries(sb, seriesA, start, end, 0, 2, width, height, colorA, fill: true, strokeWidth: 2.2f, max: safeMax);
+            AppendSeries(sb, seriesA, start, end, 0, 2, width, height, colorA, fill: true, strokeWidth: 2.2f, max: safeMax, strokePaint: strokeA, fillPaint: fillA);
         }
 
         AppendSvgFooter(sb);
@@ -259,6 +270,74 @@ internal static class Charts
             Role = Role.None,
         };
     }
+
+    private static void AppendAreaGradients(StringBuilder sb, string strokeId, string fillId, string color, bool dark, float height)
+    {
+        (string top, string mid, string bottom) = AreaGradientColors(color, dark);
+        sb.Append("<linearGradient id=\"").Append(strokeId).Append("\" gradientUnits=\"userSpaceOnUse\" x1=\"0\" y1=\"")
+            .Append(F(height)).Append("\" x2=\"0\" y2=\"0\">")
+            .Append("<stop offset=\"0\" stop-color=\"").Append(bottom).Append("\"/>")
+            .Append("<stop offset=\"0.28\" stop-color=\"").Append(mid).Append("\"/>")
+            .Append("<stop offset=\"0.72\" stop-color=\"").Append(top).Append("\"/>")
+            .Append("<stop offset=\"1\" stop-color=\"").Append(top).Append("\"/>")
+            .Append("</linearGradient>");
+        sb.Append("<linearGradient id=\"").Append(fillId).Append("\" gradientUnits=\"userSpaceOnUse\" x1=\"0\" y1=\"")
+            .Append(F(height)).Append("\" x2=\"0\" y2=\"0\">")
+            .Append("<stop offset=\"0\" stop-color=\"").Append(bottom).Append("\" stop-opacity=\"0.015\"/>")
+            .Append("<stop offset=\"0.3\" stop-color=\"").Append(mid).Append("\" stop-opacity=\"").Append(dark ? "0.14" : "0.06").Append("\"/>")
+            .Append("<stop offset=\"0.75\" stop-color=\"").Append(top).Append("\" stop-opacity=\"").Append(dark ? "0.32" : "0.18").Append("\"/>")
+            .Append("<stop offset=\"1\" stop-color=\"").Append(top).Append("\" stop-opacity=\"").Append(dark ? "0.38" : "0.22").Append("\"/>")
+            .Append("</linearGradient>");
+    }
+
+    private static (string Top, string Mid, string Bottom) AreaGradientColors(string color, bool dark)
+    {
+        if (!TryParseHexColor(color, out int r, out int g, out int b))
+        {
+            r = 59;
+            g = 130;
+            b = 246;
+        }
+
+        if (dark)
+        {
+            return (
+                MixColor(r, g, b, 255, 255, 255, 0.7),
+                MixColor(r, g, b, 255, 255, 255, 0.38),
+                ToHex(r, g, b));
+        }
+
+        return (
+            MixColor(r, g, b, 0, 0, 0, 0.22),
+            MixColor(r, g, b, 255, 255, 255, 0.03),
+            MixColor(r, g, b, 255, 255, 255, 0.12));
+    }
+
+    private static bool TryParseHexColor(string value, out int r, out int g, out int b)
+    {
+        r = 0;
+        g = 0;
+        b = 0;
+        if (value.Length != 7 || value[0] != '#')
+        {
+            return false;
+        }
+
+        return int.TryParse(value.AsSpan(1, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out r)
+            && int.TryParse(value.AsSpan(3, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out g)
+            && int.TryParse(value.AsSpan(5, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out b);
+    }
+
+    private static string MixColor(int r, int g, int b, int tr, int tg, int tb, double amount)
+    {
+        int mr = (int)Math.Round(r + ((tr - r) * amount));
+        int mg = (int)Math.Round(g + ((tg - g) * amount));
+        int mb = (int)Math.Round(b + ((tb - b) * amount));
+        return ToHex(Math.Clamp(mr, 0, 255), Math.Clamp(mg, 0, 255), Math.Clamp(mb, 0, 255));
+    }
+
+    private static string ToHex(int r, int g, int b) =>
+        string.Create(CultureInfo.InvariantCulture, $"#{r:X2}{g:X2}{b:X2}");
 
     private static void AppendSvgHeader(StringBuilder sb, float width, float height)
     {
@@ -293,7 +372,9 @@ internal static class Charts
         string color,
         bool fill,
         float strokeWidth,
-        double max = 0)
+        double max = 0,
+        string? strokePaint = null,
+        string? fillPaint = null)
     {
         int count = end - start;
         if (count <= 0)
@@ -325,7 +406,7 @@ internal static class Charts
             lastX = x;
             if (value is null || double.IsNaN(value.Value) || double.IsInfinity(value.Value))
             {
-                FlushSegment(sb, points, color, fill, strokeWidth, padY + plotH);
+                FlushSegment(sb, points, color, fill, strokeWidth, padY + plotH, strokePaint, fillPaint);
                 points.Clear();
             }
             else
@@ -337,7 +418,7 @@ internal static class Charts
             index++;
         }
 
-        FlushSegment(sb, points, color, fill, strokeWidth, padY + plotH);
+        FlushSegment(sb, points, color, fill, strokeWidth, padY + plotH, strokePaint, fillPaint);
 
         // Draw the latest value point as a subtle marker.
         for (int i = end - 1; i >= start; i--)
@@ -353,7 +434,15 @@ internal static class Charts
         }
     }
 
-    private static void FlushSegment(StringBuilder sb, List<(double X, double Y)> points, string color, bool fill, float strokeWidth, double bottom)
+    private static void FlushSegment(
+        StringBuilder sb,
+        List<(double X, double Y)> points,
+        string color,
+        bool fill,
+        float strokeWidth,
+        double bottom,
+        string? strokePaint = null,
+        string? fillPaint = null)
     {
         if (points.Count == 0)
         {
@@ -368,7 +457,14 @@ internal static class Charts
                 sb.Append(' ').Append(F(points[i].X)).Append(',').Append(F(points[i].Y));
             }
 
-            sb.Append(' ').Append(F(points[^1].X)).Append(',').Append(F(bottom)).Append("\" fill=\"").Append(color).Append("\" fill-opacity=\"0.15\"/>");
+            if (fillPaint is not null)
+            {
+                sb.Append(' ').Append(F(points[^1].X)).Append(',').Append(F(bottom)).Append("\" fill=\"url(#").Append(fillPaint).Append(")\"/>");
+            }
+            else
+            {
+                sb.Append(' ').Append(F(points[^1].X)).Append(',').Append(F(bottom)).Append("\" fill=\"").Append(color).Append("\" fill-opacity=\"0.15\"/>");
+            }
         }
 
         if (points.Count == 1)
@@ -388,7 +484,7 @@ internal static class Charts
             sb.Append(F(points[i].X)).Append(',').Append(F(points[i].Y));
         }
 
-        sb.Append("\" fill=\"none\" stroke=\"").Append(color).Append("\" stroke-width=\"").Append(F(strokeWidth))
+        sb.Append("\" fill=\"none\" stroke=\"").Append(strokePaint is not null ? "url(#" + strokePaint + ")" : color).Append("\" stroke-width=\"").Append(F(strokeWidth))
             .Append("\" stroke-linejoin=\"round\" stroke-linecap=\"round\" vector-effect=\"non-scaling-stroke\"/>");
     }
 

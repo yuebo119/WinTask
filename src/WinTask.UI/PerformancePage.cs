@@ -1273,7 +1273,7 @@ public sealed class PerformancePage : Component
     {
         int window = Math.Clamp(model.Settings.Refresh.ChartWindowSeconds, 60, 300);
         bool dark = ShellPage.ResolveDark(model, ui);
-        string color = ResourceColor(resource.Kind);
+        string color = resource.Kind == PerformanceResourceKind.Network ? "#3b82f6" : ResourceColor(resource.Kind);
         string? colorB = resource.Kind == PerformanceResourceKind.Network ? "#f59e0b" : null;
         bool logicalCpu = resource.Kind == PerformanceResourceKind.Cpu && ui.CpuChartMode == CpuChartMode.Logical;
         string label = logicalCpu ? "逻辑处理器" : resource.Kind switch
@@ -1404,9 +1404,6 @@ public sealed class PerformancePage : Component
 
             switch (resource.Kind)
             {
-                case PerformanceResourceKind.Cpu:
-                    children.Add(BuildCoresBlock(model, snapshot, expanded: false, window, dark));
-                    break;
                 case PerformanceResourceKind.Memory:
                     children.Add(BuildMemoryExtras(snapshot.System.Memory));
                     break;
