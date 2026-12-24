@@ -190,6 +190,63 @@ public sealed class ArchitectureGuardTests
     }
 
     [Test]
+    public async Task Documentation_links_and_indexes_are_complete()
+    {
+        var violations = new List<string>();
+        string[] markdownFiles = RepoGuard.EnumerateFiles(".", "*.md").ToArray();
+        foreach (string file in markdownFiles)
+        {
+            violations.AddRange(RepoGuard.BrokenMarkdownLinks(
+                file,
+                RepoGuard.ReadText(file),
+                relative => File.Exists(Path.Combine(RepoGuard.RepoRoot, relative))));
+        }
+
+        string docsIndex = RepoGuard.ReadText("docs/README.md");
+        foreach (string doc in RepoGuard.EnumerateFiles("docs", "*.md"))
+        {
+            if (doc == "docs/README.md" || doc.StartsWith("docs/adr/", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            string name = Path.GetFileName(doc);
+            if (!docsIndex.Contains($"]({name})", StringComparison.Ordinal))
+            {
+                violations.Add($"docs/README.md 缺少索引项: {name}");
+            }
+        }
+
+        string adrIndex = RepoGuard.ReadText("docs/adr/README.md");
+        foreach (string adr in RepoGuard.EnumerateFiles("docs/adr", "*.md"))
+        {
+            string name = Path.GetFileName(adr);
+            if (name == "README.md" || adrIndex.Contains($"]({name})", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            violations.Add($"docs/adr/README.md 缺少索引项: {name}");
+        }
+
+        await Assert.That(string.Join("\n", violations)).IsEqualTo(string.Empty);
+        await Assert.That(markdownFiles.Length > 0).IsTrue();
+    }
+
+    [Test]
+    public async Task Entry_documents_do_not_embed_hardcoded_test_counts()
+    {
+        string[] entryDocs = ["AGENTS.md", "CONTRIBUTING.md", "README.md", "README.en.md", "docs/README.md"];
+        var violations = new List<string>();
+        foreach (string file in entryDocs)
+        {
+            violations.AddRange(RepoGuard.EmbeddedTestCountMentions(file, RepoGuard.ReadText(file)));
+        }
+
+        await Assert.That(string.Join("\n", violations)).IsEqualTo(string.Empty);
+    }
+
+    [Test]
     public async Task Competitor_name_is_absent_from_docs_code_and_workflows()
     {
         var violations = new List<string>();

@@ -512,4 +512,26 @@ internal static class RepoGuard
 
         return mentions;
     }
+
+    internal static IReadOnlyList<string> EmbeddedTestCountMentions(string relativePath, string markdown)
+    {
+        var mentions = new List<string>();
+        string[] patterns =
+        [
+            @"\b([1-9]\d*)/\1\b",
+            @"\b\d+\s*项测试",
+            @"\b\d+\s+(?:automated\s+)?tests?\b",
+            @"\b[\d,]+\s*条\s*UI\s*词条",
+            @"\b[\d,]+\s+UI\s+strings\b",
+        ];
+        foreach (string pattern in patterns)
+        {
+            foreach (Match match in Regex.Matches(markdown, pattern, RegexOptions.IgnoreCase))
+            {
+                mentions.Add($"{relativePath}: `{match.Value}`");
+            }
+        }
+
+        return mentions;
+    }
 }

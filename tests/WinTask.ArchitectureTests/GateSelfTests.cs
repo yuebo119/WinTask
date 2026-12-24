@@ -67,6 +67,14 @@ public sealed class GateSelfTests
     }
 
     [Test]
+    public async Task Embedded_count_scanner_flags_raw_counts_and_accepts_descriptive_text()
+    {
+        await Assert.That(RepoGuard.EmbeddedTestCountMentions("README.md", "自动化测试 237/237 通过").Count > 0).IsTrue();
+        await Assert.That(RepoGuard.EmbeddedTestCountMentions("README.en.md", "2,145 UI strings passed").Count > 0).IsTrue();
+        await Assert.That(RepoGuard.EmbeddedTestCountMentions("README.md", "自动化测试全部通过（0 失败、0 跳过）").Count).IsEqualTo(0);
+    }
+
+    [Test]
     public async Task Competitor_scanner_flags_mentions()
     {
         string mention = "see Ar" + "gus for details";

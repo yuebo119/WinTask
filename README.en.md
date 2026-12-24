@@ -61,8 +61,8 @@ WinTask is a Windows Task Manager replacement written in C# 15 / .NET 11: a sing
 | UI tick | P95 **0.04–0.07 ms** | ≤4 ms |
 | History queries (hot frames / 7-day frames / 24 h top processes) | 0.015 ms / 10 ms / 17 ms | ≤10 / ≤100 / ≤100 ms |
 | Startup working set (3 s probe) | 114.2–119.9 MB, private 73.2–76.1 MB | **80 MB gate not met**, tracked for follow-up |
-| Automated tests | **237/237** (Domain 20, Engine 96, Windows integration 44, UI Headless 77) | 0 failed, 0 skipped |
-| UI regression / English scan | **42/42** baseline screenshots pixel-identical; 2,145 UI strings passed | 0 tolerance |
+| Automated tests | Passed at 0.3.0 release (0 failed, 0 skipped) | Per-project counts in the [verification record](docs/wintask-0.3.0-verification.md) |
+| UI regression / English scan | Baseline screenshots pixel-identical and UI English scan passed at 0.3.0 release | 0 tolerance; counts in the verification record |
 | Release artifact | NativeAOT single file **27,035,136 bytes** (SHA-256 `a9c88180…`, see Release `SHA256SUMS.txt`), SBOM 44 components | no sidecar `e_sqlite3.dll` |
 
 > Test environment: Windows 10 22H2 x64 (19045), .NET SDK 11.0.101, 32 logical processors. The full 7-day soak was not run before release (15.3 s smoke only); the VM matrix is skipped per ADR-0014. See the [0.3.0 verification record](docs/wintask-0.3.0-verification.md) for full data and open items.
