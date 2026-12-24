@@ -19,9 +19,9 @@
   <p><a href="README.md">简体中文</a> · <strong>English</strong></p>
 </div>
 
-WinTask is a Task Manager replacement for Windows written in C#. It ships as a single `WinTask.exe` of about 27 MB — no installer required, no administrator rights needed, zero telemetry, and no usage data collected; startup update checks can be configured in Settings.
+WinTask is a Windows Task Manager replacement written in C# 15 / .NET 11: a single ~27 MB `WinTask.exe` with no installer, standard privileges by default and zero telemetry, combining live processes, performance monitoring, local history, slowdown diagnosis and read-only automation in one fast tool.
 
-> **Current release: 0.3.0 (released 2026-12-24, not EV code-signed, ADR-0038).** The history black box and History page, Why Slow diagnosis, wait chain, signature/hash, rules, leak hints, startup impact, read-only CLI/MCP, single-file embedded SQLite and update checks are included. None of 0.3.0, 0.2.0 or 0.1.0 is EV code-signed, so Windows may warn about an unknown publisher; the About page and Settings → Updates can check GitHub Releases for updates (startup checks are configurable).
+> **Current release: 0.3.0 (released 2026-12-24, ADR-0038).** Adds the history black box, Why Slow diagnosis, wait chain, read-only CLI/MCP and single-file embedded SQLite; see the [0.3.0 release notes](docs/release-notes-0.3.0.md).
 
 ## Screenshots
 
@@ -31,46 +31,67 @@ WinTask is a Task Manager replacement for Windows written in C#. It ships as a s
 </p>
 <p align="center"><sub>Processes · apps / tree / list views and semantic heatmaps　　·　　Performance · CPU overview, logical processors and explainable stats</sub></p>
 
-## What you can do with WinTask
+## Highlights
 
-**Find out what is slowing your PC down.** Open the app and see how much CPU, memory, disk, network and GPU each process is using. Sort by clicking a column, or search by process name, PID or command line. Sorting pauses while your pointer rests on a row, so the list never jumps away just as you click.
+- **Fast to start, fast to respond**: NativeAOT single-file build; warm start averages **130 ms** (P95 **147 ms**); 1,000-row sort P95 **1.25 ms**, smooth scroll P95 **2.18 ms**, jump P95 **12.47 ms**; UI tick P95 **0.04–0.07 ms**.
+- **Understandable, root-cause oriented**: app-identity + process-tree grouping, localized friendly names, 32-bit (WOW64) badge; Why Slow rules, wait chain, signature/hash, process dumps, UAC virtualization, leak hints and startup impact.
+- **Local history black box**: a single WAL SQLite database keeps 7 days (configurable 14/30 days, 2 GB cap), with event timeline, top processes, replay, watch list and `.wtrace` export/read-only import.
+- **Secure and zero-telemetry by default**: standard privileges; admin actions request UAC per action and exit immediately; no background service, no kernel driver, offline by default (only the configurable update check contacts GitHub Releases); redacted logs.
+- **Automation friendly**: read-only `--cli` with stable `schemaVersion=1` JSON and CSV/JSON/`.wtrace` export; optional read-only MCP interface over a same-user named pipe (off by default).
 
-**Fix it right away.** End a frozen app or its whole process tree, switch it to Efficiency mode, change its priority, suspend and resume it, or open its file location. Critical system processes are protected and destructive actions ask for confirmation.
+## Feature overview
 
-**Understand the whole machine.** The Performance page separates CPU, memory, disk, network, every GPU and the battery: overall charts, per-logical-processor load, GPU engines and memory, disk health when the device supports it, and more. Narrow windows reflow cleanly instead of squeezing text and charts together.
+| Area | Implemented capabilities |
+|---|---|
+| **Processes** | 29-column management (persisted visibility/order/width, header drag reorder, column resize); app-tree grouping, configurable partitions or unified list; localized friendly names, service-host names and browser/Electron child roles; 32-bit (WOW64) badge; details Sheet (signature/hash, wait chain, UAC virtualization, dump, leak hints, windows); efficiency mode, priority, affinity, CPU sets, suspend/resume, end process tree, window actions and picker, file occupancy query |
+| **Performance** | CPU (overall/logical/NUMA, kernel time), memory, disk (activity/throughput/response/SMART), network, multi-GPU, NPU, battery; 60/120/300 s charts with hover values; draggable resource cards/sidebar; hardware and battery details |
+| **Services / Startup / Connections** | Service start/stop/restart/pause/resume, startup type, delete, go to process and hosted services; startup items enable/disable/delete with 0–120 s post-logon startup impact; IPv4/IPv6 TCP/UDP connections, app grouping with real icons, hide system connections, disconnect IPv4 TCP |
+| **History** | 1 s in-memory buffer + 5 s batch writes; minute aggregation after 7 days (including per-minute Top 20); process lifecycle (ETW/snapshot diff, redacted command lines); CPU/memory/disk/GPU events and sampling gaps; History page 1h/24h/7d, KPIs, trends, event timeline, top processes, diagnosis suggestions, replay and `.wtrace` export/import |
+| **Diagnosis and automation** | 7 deterministic local Why Slow rules (20 ms budget), evidence jump and alert center; rules (wildcard priority/efficiency mode, rollback); leak hints; read-only CLI (`processes/performance/services/startup/history/diagnosis/version/export`); read-only MCP interface (off by default) |
+| **Settings and experience** | 13 settings categories (Appearance/Processes/Startup & background/Components/Refresh/Permissions/History/Cleanup/Alerts/Rules/Language/Updates/About); Chinese/English, light/dark/high-contrast, accent color, reduced motion; `Ctrl+K` command palette, global hotkey, unified tray status card and custom context menu; cleanup policy (startup/exit/periodic/manual, strict allowlist); startup update check with rollback; single-file embedded SQLite native library verified on extraction |
 
-**Quiet, restrained and safe by default.** Standard privileges are enough; actions that need administrator rights request UAC per action and exit immediately afterwards. No background service, no kernel driver, no ads and no telemetry. Data that cannot be read is shown as “—”, never disguised as 0.
+## Measured performance and quality
 
-## Small details that make it feel right
-
-- **Keyboard friendly**: press `Ctrl+K` to jump to Performance, Settings or any process by typing; `Ctrl+F` searches directly on the Processes page.
-- **Native window behaviour**: drag the title bar, double-click to maximize, or resize from any edge and corner. Windows 11 gets Mica; Windows 10 falls back to a solid surface.
-- **Works at small sizes**: the minimum window is 960×600; the Performance resource list puts mini charts on the left and text on the right.
-- **One consistent icon**: the app and tray use the same W-Pulse icon. With tray CPU status enabled, only the small activity dot changes colour, not the mark itself.
-- **Easy on the eyes**: Chinese and English UI, light/dark/high-contrast themes, and charts that break on missing samples instead of inventing data.
-
-## What is implemented in 0.3.0
-
-| Area | Implemented | Later |
+| Metric | Measured | Target / notes |
 |---|---|---|
-| Processes | Friendly names and real app icons, app-identity/process-tree grouping and configurable partitions, 32-bit badge, 29-column chooser and drag reorder, details/window actions, window picker, advanced operations, file occupancy | Ongoing improvements |
-| Performance | CPU/memory/disk/network/multiple GPUs/battery/NPU, kernel time overlay, overview/detail, hardware and battery details, chart hover guides and actual values | Ongoing improvements |
-| Settings and tray | Command palette, 13 settings categories, unified tray status card and hotkey, Chinese/English, three themes, 0.5 s sampling, desktop/taskbar monitors, update and cleanup policies | Ongoing improvements |
-| Services / Startup / Connections | Service control/start type/delete/go to process; startup enumeration with enable/disable/delete and startup impact; TCP/UDP connections with grouping, app icons and IPv4 TCP disconnect | Ongoing improvements |
-| History | 7-day local history black box (SQLite WAL, configurable 14/30 days and 2 GB), trends/event timeline/top processes/diagnosis, replay, watch list, `.wtrace` export and read-only import | Ongoing improvements |
-| Diagnosis and automation | Why Slow diagnosis, wait chain, signature/hash, process dump, UAC virtualization, rules, leak hints, read-only CLI and export, read-only MCP interface (off by default) | Ongoing improvements |
+| 1,000-row process sort | Avg 0.77 ms, P95 **1.25 ms**, max 2.48 ms | ≤100 ms |
+| 1,000-row smooth scroll | P95 **2.18 ms**, max 2.44 ms | ≤16.7 ms |
+| 1,000-row far jump | P95 **12.47 ms**, max 15.76 ms | ≤16.7 ms |
+| Warm start (5 probe runs) | First 172.4 ms; next 4 avg **130.3 ms**, P95 **146.9 ms** | ≤150 ms |
+| UI tick | P95 **0.04–0.07 ms** | ≤4 ms |
+| History queries (hot frames / 7-day frames / 24 h top processes) | 0.015 ms / 10 ms / 17 ms | ≤10 / ≤100 / ≤100 ms |
+| Startup working set (3 s probe) | 114.2–119.9 MB, private 73.2–76.1 MB | **80 MB gate not met**, tracked for follow-up |
+| Automated tests | **237/237** (Domain 20, Engine 96, Windows integration 44, UI Headless 77) | 0 failed, 0 skipped |
+| UI regression / English scan | **42/42** baseline screenshots pixel-identical; 2,145 UI strings passed | 0 tolerance |
+| Release artifact | NativeAOT single file **27,035,136 bytes** (SHA-256 `a9c88180…`, see Release `SHA256SUMS.txt`), SBOM 44 components | no sidecar `e_sqlite3.dll` |
+
+> Test environment: Windows 10 22H2 x64 (19045), .NET SDK 11.0.101, 32 logical processors. The full 7-day soak was not run before release (15.3 s smoke only); the VM matrix is skipped per ADR-0014. See the [0.3.0 verification record](docs/wintask-0.3.0-verification.md) for full data and open items.
+
+## Architecture
+
+| Area | Approach |
+|---|---|
+| Language and runtime | C# 15 / .NET 11 (`net11.0`), NativeAOT single-file publishing; x64 first, ARM64 later |
+| UI and rendering | AwAUI 0.3.11 + Shadcn + Tailwind v4 + Lucide icons; custom virtualized `ProcessTable` (DOM header + native scroll + `DrawingSurface` body) and lightweight SVG/`DrawingSurface` charts |
+| Windows collection and interop | NT API, ETW, PDH, DXGI, IP Helper, SCM, Restart Manager; source-generated `LibraryImport` / `GeneratedComInterface`; no WMI, reflection, `dynamic` or EF Core |
+| Architecture and data flow | `Domain → Engine → Windows/Storage → UI → Desktop` one-way layering; columnar SoA snapshots + pooled immutable snapshot leases; UI reads snapshots only; commands async through policy/permission pipeline; lightweight CQS |
+| Storage and data | Source-generated `System.Text.Json` settings (atomic writes/migration/corrupt fallback); history uses single WAL SQLite (Microsoft.Data.Sqlite 11.0.1 + SQLite 3.55.0); `.wtrace` is ZIP + SQLite + manifest; NativeAOT single file embeds the native library and verifies SHA-256 on extraction |
+| Permissions and security | Standard privileges by default + per-action UAC Helper (same exe sub-mode); named pipe ACL, caller validation and command allowlist; no background service, no kernel driver, zero telemetry |
+| Testing and delivery | TUnit 1.95.10 (Microsoft.Testing.Platform), AwAUI Headless, GoldenShots offscreen captures, performance/startup probes, AotSmoke; GitHub Actions CI/Release; single-file `WinTask.exe` + `SHA256SUMS.txt` + CycloneDX SBOM |
 
 ## Download and run
 
-Release builds are on the [Releases](https://github.com/yuebo119/WinTask/releases) page:
+Release builds are on the [GitHub Releases](https://github.com/yuebo119/WinTask/releases) page:
 
-- **Run directly**: download `WinTask.exe` (NativeAOT single file) and run it. No installation or administrator rights required.
+- **Run directly**: download `WinTask.exe` (NativeAOT single file) and run it; no installation or administrator rights required.
 - **Verify**: compare the SHA-256 of `WinTask.exe` with `SHA256SUMS.txt`; license and third-party notices are embedded in the About page.
+- **Requirements**: Windows 10 22H2 x64 (19045) or later, and Windows 11 23H2+. The current release is not EV code-signed, so Windows may warn about an unknown publisher.
+- **Data and uninstall**: settings, logs and history live in `%LOCALAPPDATA%\WinTask`; delete `WinTask.exe` to uninstall, and remove that folder to clear residual data. Check for updates on the About page, or let Settings → Updates check with a startup delay (enabled by default; contacts GitHub Releases only; verifies SHA-256/Authenticode and rolls back on failure).
 
-Requirements: Windows 10 22H2 x64 (19045) or later, and Windows 11 23H2+. None of the 0.1.0, 0.2.0 or 0.3.0 releases is EV code-signed, so Windows may warn about an unknown publisher.
+## Build from source
 
 <details>
-<summary><strong>Build from source (for developers)</strong></summary>
+<summary><strong>Developer build commands</strong></summary>
 
 Requires .NET SDK 11.0.101 (pinned in `global.json`).
 
@@ -83,24 +104,30 @@ dotnet publish src/WinTask.Desktop -c Release -r win-x64 -p:PublishAot=true -o a
 
 </details>
 
-## Quality and verification
+## Known limitations and verification scope
 
-WinTask does not rely on gut feeling for speed or accuracy. Every release runs 237 automated tests, 42 pixel-compared screenshots, and checks for NativeAOT single-file publishing, dependency vulnerabilities and leaked secrets.
+- **Unsigned release**: none of 0.1.0–0.3.0 is EV code-signed; signing infrastructure is retained for when a certificate is available.
+- **Long-run stability**: the full 7-day soak was not run before release (15.3 s smoke only); the VM WCT permission matrix, admin-session ETW short-lived process events and external MCP client integration remain untested on real hardware.
+- **Memory gate**: startup working set exceeds the 80 MB idle gate (see table); prefetch/cache/UI resident overhead needs follow-up.
+- **No kernel features**: 0.1.0–0.3.0 include no kernel driver, CPU/motherboard temperature or memory timing/temperature sensors, and no background service.
 
-It also stays light in daily use: about 27 MB as a single file, a cold start around 0.12 s (measured on 0.1.0), a warm start around 0.10–0.15 s (measured on 0.3.0), and sorting a thousand process rows in about 1 ms. You can configure delayed startup update checks in Settings → Updates (enabled by default and can be disabled), or check manually on the About page at any time; checks contact GitHub Releases only for version metadata and `SHA256SUMS.txt`, and when a new version is found you can download or cancel. After download `WinTask.exe` and code signing (when available) are verified; unsigned builds require confirmation before restarting to install, and failures keep the current version with rollback support. 0.3.0 has completed 237 automated tests, 42 golden screenshots and a 15.3 s soak smoke test; the full 7-day stability test was not run before release (ADR-0038) and the VM matrix is skipped per ADR-0014. See [0.3.0 verification](docs/wintask-0.3.0-verification.md) for full data and open items.
+## Documentation and community
 
-## More documentation
-
-- [Documentation index](docs/README.md)
-- [Architecture](docs/wintask-architecture-design.md) · [UI/UX spec](docs/wintask-ui-ux-spec.md)
-- [0.3.0 verification](docs/wintask-0.3.0-verification.md) · [0.3.0 release notes](docs/release-notes-0.3.0.md) · [0.2.0 verification](docs/wintask-0.2.0-verification.md) · [0.1.0 verification](docs/wintask-0.1.0-verification.md) · [Changelog](CHANGELOG.md)
-- [Brand assets](assets/branding/README.md) · [Interactive prototype](prototype/README.md) · [ADR index](docs/adr/README.md)
-
-## Community and feedback
-
+- [Documentation index](docs/README.md) · [Architecture](docs/wintask-architecture-design.md) · [UI/UX spec](docs/wintask-ui-ux-spec.md)
+- [0.3.0 verification](docs/wintask-0.3.0-verification.md) · [0.3.0 release notes](docs/release-notes-0.3.0.md) · [Changelog](CHANGELOG.md) · [ADR index](docs/adr/README.md)
 - Bugs and feature ideas: [GitHub Issues](https://github.com/yuebo119/WinTask/issues)
 - Security issues: report privately per [SECURITY.md](SECURITY.md); please do not open a public issue
 - Contributing: see [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md)
+
+### WinTask community
+
+QQ group: **861701503**
+
+<img src="assets/community/qq-group-861701503.png" alt="WinTask community QQ group (861701503)" width="220" />
+
+## AI Declaration
+
+All WinTask code is generated by AI. The entire codebase for the current 0.3.0 release was generated by DeepSeek V4.1 Flash 1214; requirements, design decisions, code review, testing and release management are handled by the maintainer. Feature, performance and limitation statements are backed by the repository's verification records, automated tests and release artifacts.
 
 ## License
 
