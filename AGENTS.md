@@ -1,17 +1,50 @@
 # AGENTS.md
 
-WinTask 是 C# / .NET 11 NativeAOT 的 Windows 任务管理器替代品；0.1.0–0.3.0 只做 Windows，不为 Linux/macOS 写兼容层或跨平台测试。
+WinTask 是高性能、低延迟、低内存的 Windows 任务管理器替代品；C# 15 / .NET 11 NativeAOT + AwAUI + Shadcn + Tailwind v4 + Lucide + SQLite（0.3.0）；单 `WinTask.exe` 多子模式。核心原则：性能优先、功能分层延迟；UI 永不等待；数据可解释；默认安全；单文件；MIT、完全免费开源、零遥测。
 
-## 自动化无法检查的约定
+目标平台 Windows 10 22H2 x64（19045）最低、Windows 11 23H2+ 主力、ARM64 后续；0.1.0–0.3.0 只做 Windows，不为 Linux/macOS 写兼容层或跨平台测试。版本规则：`0.1.0` 首发，`0.2.0`/`0.3.0`/`0.4.0` 逐项叠加，`0.x.y` 只修缺陷/安全/小体验，`1.0.0` 必须用户人工确认。
 
-- 优先级：性能优先、功能分层延迟，UI 永不等待采样/磁盘/ETW/UAC；数据可解释，不伪造 0、不插值。
-- 规范与指标口径索引见 `docs/README.md`；跨模块、权限、数据、兼容性、不可逆变更或新增依赖前先查影响与恢复方式，重大决策补 ADR。
-- 只改当前任务所需的最小范围；保留用户未提交改动，不夹带无关清理；不修改 AwAUI 源码。
-- 默认安全与隐私：标准权限 + 按次 UAC Helper；无常驻服务/驱动/内核传感器；不默认替换任务管理器；零遥测；日志只写本地并脱敏，不记录命令行、用户名、URL 参数或文件路径。
-- 验证与交付：用当前源码与新产物验证；不删测试、不弱化断言、不跳过测试、不压制警告；报告实际结果、未验证项与外部影响。
-- 自动提交（用户 2026-12-20 授权）：完成可验证逻辑单元后执行 `git add <本任务文件>` 与 `git commit`，信息用中文 `类型(范围)：描述`（全角冒号、首行 ≤100 字符），按功能聚合；只暂存本任务文件，不夹带密钥、签名材料、个人数据、构建产物或日志；推送、发布、部署、外部上传、合并需单独授权。
+## 权威文档与检查入口
 
-## 检查入口
+规范与指标口径索引见 `docs/README.md`；冲突时按其中权威顺序取更具体规范，重大决策补 ADR。自动守卫见 `tests/WinTask.ArchitectureTests` 与 `.github/workflows/ci.yml`。
+常用命令：`dotnet build WinTask.slnx -c Release`、`dotnet test --solution WinTask.slnx -c Release`、`dotnet format WinTask.slnx --verify-no-changes`。
 
-- 自动守卫：`tests/WinTask.ArchitectureTests` 与 `.github/workflows/ci.yml`。
-- 常用命令：`dotnet build WinTask.slnx -c Release`、`dotnet test --solution WinTask.slnx -c Release`、`dotnet format WinTask.slnx --verify-no-changes`。
+## 架构、数据与实现规则
+
+- 单向数据流：全量快照为骨架 + ETW 事件增量 + 元数据按需；查询只读快照；命令异步经策略/权限管线，不直接改快照。
+- 分层：`WinTask.Domain`（纯模型，只依赖 BCL）→ `WinTask.Engine`（端口）→ `WinTask.Windows`（互操作适配器）/`WinTask.Storage`；`WinTask.UI` 只依赖 Domain/Engine 与 AwAUI；`WinTask.Desktop` 是唯一组合根。UI 禁止直接 P/Invoke/`Microsoft.Win32`（由 ArchitectureTests 强制）。
+- 内存：SoA 结构数组 + 池化不可变快照租约 + 独立元数据缓存；禁止无租约共享；最后持有者归还池。
+- 采样：专用采样线程，前台 1 s / 后台 5 s；每源健康 + 预算超时 + 降级/旧值/缺测；有界队列丢旧；不可用不显示 0。
+- 错误：预期失败走结构化 `Result<T, WinTaskError>`；异常只留给 bug/不可恢复；边界统一翻译，不把系统堆栈抛给 UI。
+- 指标：CPU 标准口径 `Δ进程CPU时间 ÷ (ΔWall × 逻辑处理器数) × 100`；内存默认 Private Working Set；GPU/NPU 取最忙引擎并显示引擎名；磁盘活动时间与吞吐分开；网络 ETW 按 PID，无法归属显示未知；电源使用情况为 5 档语义估算，不显示瓦数；**N/A/`—` 永远排在最后（升序降序一致）；真实 0 与 N/A 严格区分；不插值、不伪造**。完整口径见 `docs/wintask-metrics-spec.md`。
+- AOT/依赖：禁止运行期反射、`Type.GetType`、`dynamic`、EF Core、Newtonsoft、WMI/System.Management；源生成优先（System.Text.Json、CsWin32、`GeneratedComInterface`、`LibraryImport`）；依赖白名单与禁用 API 由 ArchitectureTests/CI 校验；新增运行时依赖必须写 ADR 并更新架构文档；不修改 AwAUI 源码。
+- 依赖版本：无明确版本说明时默认最新版本与最新特性，允许预览版；验证后锁定并在提交说明注明预览版及风险；已有 ADR/显式锁定的按锁定版本执行。
+
+## AwAUI 与 UI 规则
+
+- 只使用 Shadcn 一套组件栈，不混用其他组件栈或主题体系；不在页面里打补丁。
+- 标记硬规则（仅 `div`/`text`/`span`/`img`/`svg`/`input`、内建标签小写 `class`、组件 PascalCase `Class`、无 `<LucideIcon>`、`@foreach` 必须 `@key`、`AwAUIMarkupBuiltInNamespaces=none`）由 ArchitectureTests 校验。
+- 窗口用 `WindowOptions`（`DesktopApplicationLifetime`/`SingleViewApplicationLifetime`），不要 `new Window { Width = ... }`；`State<List<T>>` 用 `Update(...)` 替换引用，不原地 Add；16 ms 循环/`OnScroll`/`OnPointerMove` 内不改 `State<T>`，高频数值/滚动用 `BindVisual`/`SetStyleOverride`/`InvalidatePaint`；列表 >100 项虚拟化（`ItemsRepeater`/`Virtualizer`），行高固定，保持 O(1) StyleSharing。
+- UI 布局、详情 Sheet 尺寸、默认列、热图、危险动作确认矩阵、快捷键、无障碍与本地化按 `docs/README.md` 中 UI/安全规格执行；当前实现状态以代码与验证记录为准。
+
+## 安全、权限与隐私
+
+- 默认标准权限；按次 UAC Helper；无常驻服务/驱动/内核传感器；不默认管理员或替换任务管理器；默认不联网、零遥测。日志只写本地且脱敏，不记录命令行/用户名/URL 参数/文件路径。
+- 提权 Helper：命名管道 + `PIPE_REJECT_REMOTE_CLIENTS` + 显式 ACL；校验 PID/映像路径/Authenticode 签名/用户 SID/会话/高完整性/一次性 nonce；单次连接、单命令、执行后退出；命令白名单 + `ProcessKey` + 有界参数；破坏性操作不自动重试。
+- IFEO：默认关闭；启用前 UAC+自检；写 `Debugger` 前备份；不删除 `taskmgr.exe`；安全模式不启用；一键恢复。
+- 更新：GitHub Releases 官方 HTTPS（启动延迟检查可配置，默认开启；关于页可手动检查）；校验 `SHA256SUMS.txt`/资产摘要/SHA-256/Authenticode；稳定 SemVer 与 tag/资产一致性；未签名构建需确认；更新器等待旧进程退出、5 s 健康窗口，失败回滚并保留旧版。
+
+## 测试、性能与交付
+
+- 测试对象：Domain/Engine/ViewLogic 纯单元；UI 用 AwAUI.Headless + 黄金截图；Windows 集成在 VM；性能在物理基准机。
+- 质量门禁：`dotnet format --verify-no-changes`、SDK 分析器 warnings-as-errors、AOT/trim 警告清零、`dotnet list package --vulnerable`、单测全过；Domain/Engine/ViewLogic 行覆盖 ≥80%。
+- 性能门禁：冷启动 ≤400 ms、热启动 ≤150 ms、切页 ≤50 ms、1000 行滚动 60 fps（P95 ≤16.7 ms）、排序 ≤100 ms、选中/键盘 ≤16 ms、UI tick ≤4 ms、空闲 CPU ≤0.2% 单核、空闲工作集 ≤80 MB（目标 60 MB）；预热 1 次 + 正式 5 次取 P95；同机基线回退 >10% 判失败；原始数据随版本归档。
+- 禁止删测试、弱化断言、跳过测试或压制警告；用当前源码与新产物验证，缺数据/未执行不算通过；交付说明写清改动与取舍、实际验证与结果、未验证项、外部效应。
+- 改动前复述目标与验收标准；只改当前任务所需的最小范围，保留用户未提交改动，不夹带无关清理；跨模块、权限、数据、兼容性、不可逆变更先查影响与恢复方法，必要时先更新文档/ADR。
+- 不做：内核驱动/内核传感器、CPU/主板温度、跨平台兼容层与跨平台测试、EF/反射 ORM/WMI/dynamic/运行期代码生成；原型截图等本地产物按 `.gitignore` 排除。
+
+## 仓库与提交规则
+
+- 手工命令用 Windows PowerShell 写法；工具 Shell 按实时环境判断。
+- 不提交密钥、签名材料（`*.pfx`/`*.snk`/`*.key`）、个人数据、未脱敏日志、命令行/用户名/URL 参数。
+- 自动提交（用户 2026-12-20 授权）：完成可验证逻辑单元后直接 `git add <本任务文件>` 与 `git commit`，信息用中文 `类型(范围)：描述`（全角冒号、首行 ≤100 字符），按功能聚合，相关文档/测试可随功能同一提交；首次提交需用户明确授权；提交前查 `git status` 并运行可执行的最小验证（构建/测试/格式等），验证失败不提交，先修复或说明阻塞；只暂存本任务文件，不夹带密钥、签名材料、个人数据、`bin/`、`obj/`、`artifacts/`、日志或临时脚本；工作区有无法区分的用户改动时只暂存明确属于本任务的文件并列出；中间态/设计草稿不提交并说明；推送、发布、部署、外部上传、合并需单独授权；收口保持工作区干净并列出提交哈希、摘要与已验证结果。
