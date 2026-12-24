@@ -3036,6 +3036,32 @@ public sealed class ProcessTableHeadlessTests
         }
     }
 
+    private sealed class CpuStatsProcessSource : IProcessSnapshotSource
+    {
+        public ValueTask<Result<RawProcessBatch>> ReadAsync(CancellationToken cancellationToken = default)
+        {
+            RawProcessSample[] processes =
+            [
+                new(new ProcessKey(100, 1000), 0, "stats.exe", @"C:\stats.exe", 10_000_000, 12525, 213999, 8, 1, 64L * 1024 * 1024, 80L * 1024 * 1024, 90L * 1024 * 1024, 0, 0, 0, 0, 0, 0, false, false, false, true),
+            ];
+            var cpu = new CpuSystemMetrics
+            {
+                LogicalProcessorCount = 40,
+                PhysicalCoreCount = 20,
+                TotalPercent = MetricValue<double>.Valid(12.4, MetricSource.NtSnapshot),
+                CurrentFrequencyMhz = MetricValue<double>.Valid(3530, MetricSource.Win32),
+                BaseFrequencyMhz = MetricValue<double>.Valid(3200, MetricSource.Registry),
+                UptimeSeconds = 130_000,
+            };
+            return ValueTask.FromResult(Result<RawProcessBatch>.Success(new RawProcessBatch(
+                processes,
+                cpu,
+                MemorySystemMetrics.Unavailable,
+                DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                1)));
+        }
+    }
+
     private sealed class SimpleProcessSource : IProcessSnapshotSource
     {
         private int _calls;
@@ -3649,6 +3675,75 @@ public sealed class ProcessTableHeadlessTests
         host.RunFrames();
         await Assert.That(model.Ui.Peek().Page).IsEqualTo(AppPage.Processes);
         await Assert.That(model.Ui.Peek().Selected).Contains(new ProcessKey(100, 1000));
+    }
+
+    [Test]
+    public async Task Performance_stats_values_are_not_truncated_at_minimum_panel_width()
+    {
+        AppRuntime runtime = CreateRuntime(snapshotSource: new CpuStatsProcessSource());
+        await runtime.Sampler.SampleOnceAsync();
+        var settings = ChineseSettings();
+        settings.Startup.DefaultPage = AppPage.Performance;
+        settings.Performance.StatsWidth = PerformanceSettings.MinStatsWidth;
+        var page = new ShellPage { Runtime = runtime, Settings = settings, AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames(20);
+
+        string statRowCss = ExtractCssBlock(ShellStyles.Css, ".wt-stat-row");
+        string statValueCss = ExtractCssBlock(ShellStyles.Css, ".wt-sr-val");
+        await Assert.That(statRowCss).Contains("display: grid");
+        await Assert.That(statRowCss).Contains("grid-template-columns: minmax(0, 1fr) auto");
+        await Assert.That(statValueCss).DoesNotContain("text-overflow: ellipsis");
+        await Assert.That(statValueCss).DoesNotContain("max-width");
+
+        foreach (string expected in new[] { "3.53 GHz", "12525", "213999" })
+        {
+            Element value = host.FindAll(e => HasClassToken(e, "wt-sr-val") && e.TextContent == expected).First();
+            Rect valueRect = value.GetBoundingClientRect();
+            Element row = host.FindAll(e => HasClassToken(e, "wt-stat-row"))
+                .First(e => e.TextContent.Contains(expected, StringComparison.Ordinal));
+            Rect rowRect = row.GetBoundingClientRect();
+            await Assert.That(valueRect.Width).IsGreaterThan(20f).Because($"stats value '{expected}' must keep its natural width");
+            await Assert.That(valueRect.Right).IsLessThanOrEqualTo(rowRect.Right + 1f).Because($"stats value '{expected}' must stay inside its row");
+        }
+    }
+
+    [Test]
+    public async Task ProcessTable_network_percent_uses_link_capacity_and_precise_header()
+    {
+        var row = new ProcessRow(new ProcessKey(1, 1000), "net.exe", "运行中", 0, 0, 0, 5.0, 0, ProcessPowerLevel.Low);
+        ProcessViewRow[] view = ProcessViewLogic.BuildView([row], null, ProcessSort.Default, ProcessViewMode.List);
+        ProcessColumnKey[] columns = [ProcessColumnKey.Name, ProcessColumnKey.Network];
+        var table = new ProcessTable
+        {
+            Rows = view,
+            Columns = columns,
+            Selected = new HashSet<ProcessKey>(),
+            RowHeight = 32,
+            ResourcePercentMode = true,
+            TotalNetworkCapacityMbps = 1000,
+            Summary = new TableSummary(0, 0, 0, 0.2, 0) { NetworkCapacityMbps = 1000 },
+        };
+        var host = new UiHost(table);
+        Element networkHeader = host.FindAll(e => HasClassToken(e, "wt-pt-head-cell") && e.TextContent.StartsWith("网络", StringComparison.Ordinal)).First();
+        await Assert.That(networkHeader.TextContent).Contains("0.2%").Because("small real network utilization keeps one decimal in the header");
+        Element item = host.FindAll(e => e.GetAttribute("part") == "item").First();
+        await Assert.That(item.GetAttribute("aria-label") ?? string.Empty).Contains("网络 0.5%").Because("5 Mbps of 1000 Mbps capacity is 0.5%, not 100%");
+
+        var noCapacity = new ProcessTable
+        {
+            Rows = view,
+            Columns = columns,
+            Selected = new HashSet<ProcessKey>(),
+            RowHeight = 32,
+            ResourcePercentMode = true,
+            TotalNetworkCapacityMbps = 0,
+            Summary = new TableSummary(0, 0, 0, null, 0),
+        };
+        var noCapacityHost = new UiHost(noCapacity);
+        Element noCapacityItem = noCapacityHost.FindAll(e => e.GetAttribute("part") == "item").First();
+        await Assert.That(noCapacityItem.GetAttribute("aria-label") ?? string.Empty).Contains("网络 —").Because("without link capacity the percent is N/A, never a fabricated value");
     }
 
     [Test]

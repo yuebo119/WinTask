@@ -45,13 +45,7 @@ public sealed class ProcessPage : Component
                 + (disk.WriteBytesPerSecond.HasValue ? disk.WriteBytesPerSecond.Value : 0d);
         }
 
-        double totalNetwork = 0d;
-        for (int i = 0; i < snapshot.System.NetworkAdapters.Count; i++)
-        {
-            NetworkAdapterMetrics adapter = snapshot.System.NetworkAdapters[i];
-            totalNetwork += (adapter.SendMbps.HasValue ? adapter.SendMbps.Value : 0d)
-                + (adapter.ReceiveMbps.HasValue ? adapter.ReceiveMbps.Value : 0d);
-        }
+        TableSummary summary = TableSummary.FromSystem(snapshot.System);
 
         // The toolbar (and its search box) always stays visible; multi-selection actions live in
         // the right-click menu and keyboard shortcuts like Windows 11 Task Manager.
@@ -76,8 +70,8 @@ public sealed class ProcessPage : Component
             TotalMemoryBytes = totalMemory,
             ResourcePercentMode = ui.ResourceMode == ResourceDisplayMode.Percent,
             TotalDiskBytesPerSecond = totalDisk,
-            TotalNetworkMbps = totalNetwork,
-            Summary = TableSummary.FromSystem(snapshot.System),
+            TotalNetworkCapacityMbps = summary.NetworkCapacityMbps,
+            Summary = summary,
             RowMenu = (row, x, y) => BuildRowMenu(model, snapshot, row, x, y),
             GroupMenu = (vr, x, y) => BuildGroupMenu(model, snapshot, vr, x, y),
             ColumnMenu = (key, x, y) => BuildColumnMenu(model, snapshot, key, x, y),

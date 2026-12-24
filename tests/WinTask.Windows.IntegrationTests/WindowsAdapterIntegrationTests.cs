@@ -88,19 +88,19 @@ public sealed unsafe class WindowsAdapterIntegrationTests
     public async Task Etw_network_event_ids_classify_send_and_receive_directions()
     {
         bool isSend;
-        foreach (ushort id in new ushort[] { 10, 42 })
+        foreach (ushort id in new ushort[] { 10, 26, 42, 58 })
         {
             await Assert.That(EtwNetworkSource.TryClassifyNetworkEvent(id, out isSend)).IsTrue();
             await Assert.That(isSend).IsTrue();
         }
 
-        foreach (ushort id in new ushort[] { 11, 43 })
+        foreach (ushort id in new ushort[] { 11, 27, 43, 59 })
         {
             await Assert.That(EtwNetworkSource.TryClassifyNetworkEvent(id, out isSend)).IsTrue();
             await Assert.That(isSend).IsFalse();
         }
 
-        foreach (ushort id in new ushort[] { 12, 13, 14, 15, 16, 17, 49 })
+        foreach (ushort id in new ushort[] { 12, 13, 14, 15, 16, 17, 18, 28, 29, 30, 31, 32, 33, 34, 49 })
         {
             await Assert.That(EtwNetworkSource.TryClassifyNetworkEvent(id, out isSend)).IsFalse();
         }

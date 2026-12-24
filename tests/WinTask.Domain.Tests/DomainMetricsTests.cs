@@ -109,6 +109,12 @@ public sealed class DomainMetricsTests
         await Assert.That(MetricFormatter.FormatPercent(null, culture)).IsEqualTo("—");
         await Assert.That(MetricFormatter.FormatPercent(0, culture)).IsEqualTo("0.0%");
         await Assert.That(MetricFormatter.FormatPercent(12.34, culture)).IsEqualTo("12.3%");
+        await Assert.That(MetricFormatter.FormatNetworkPercentHeader(null, culture)).IsEqualTo("—");
+        await Assert.That(MetricFormatter.FormatNetworkPercentHeader(0, culture)).IsEqualTo("0%");
+        await Assert.That(MetricFormatter.FormatNetworkPercentHeader(0.02, culture)).IsEqualTo("<0.1%");
+        await Assert.That(MetricFormatter.FormatNetworkPercentHeader(0.2, culture)).IsEqualTo("0.2%");
+        await Assert.That(MetricFormatter.FormatNetworkPercentHeader(2.34, culture)).IsEqualTo("2.3%");
+        await Assert.That(MetricFormatter.FormatNetworkPercentHeader(12.6, culture)).IsEqualTo("13%");
         await Assert.That(MetricFormatter.FormatProcessMemory(null, culture)).IsEqualTo("—");
         await Assert.That(MetricFormatter.FormatProcessMemory(0, culture)).IsEqualTo("0.0 MB");
         await Assert.That(MetricFormatter.FormatProcessMemory(512L * 1024 * 1024, culture)).IsEqualTo("512.0 MB");

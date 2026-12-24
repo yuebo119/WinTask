@@ -27,6 +27,32 @@ public static class MetricFormatter
     public static string FormatPercentHeader(double? percent, IFormatProvider? provider = null) =>
         percent is null ? NotAvailable : string.Create(provider ?? CultureInfo.CurrentCulture, $"{Math.Round(percent.Value, 0, MidpointRounding.AwayFromZero):0}%");
 
+    /// <summary>
+    /// Network header summary: keep one decimal below 10% so small real traffic (for example 2 Mbps on
+    /// a 1 Gbps link = 0.2%) is not rounded away to 0%, and mark positive values below 0.05% as &lt;0.1%.
+    /// </summary>
+    public static string FormatNetworkPercentHeader(double? percent, IFormatProvider? provider = null)
+    {
+        if (percent is null)
+        {
+            return NotAvailable;
+        }
+
+        double value = Math.Max(0d, percent.Value);
+        if (value == 0d)
+        {
+            return "0%";
+        }
+
+        IFormatProvider fmt = provider ?? CultureInfo.CurrentCulture;
+        return value switch
+        {
+            < 0.05d => "<0.1%",
+            < 10d => string.Create(fmt, $"{value:0.0}%"),
+            _ => string.Create(fmt, $"{Math.Round(value, 0, MidpointRounding.AwayFromZero):0}%"),
+        };
+    }
+
     public static string FormatBytes(long? bytes, IFormatProvider? provider = null) =>
         FormatBytes(bytes is null ? null : (double)bytes.Value, provider);
 

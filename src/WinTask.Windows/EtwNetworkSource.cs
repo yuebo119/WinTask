@@ -232,8 +232,9 @@ public sealed unsafe class EtwNetworkSource : IPerProcessNetworkSource, IDisposa
             return;
         }
 
-        // Microsoft-Windows-Kernel-Network data events: 10/42 send (TCP/UDP), 11/43 receive.
-        // Other event IDs (connect/disconnect/retransmit/accept/fail) carry no byte-count payload.
+        // Microsoft-Windows-Kernel-Network byte-count events, each starting with {uint pid, uint size}:
+        // IPv4 TCP send/receive 10/11, IPv6 TCP 26/27, IPv4 UDP 42/43, IPv6 UDP 58/59.
+        // Connect/retransmit/fail/TCPCOPY events carry no new user payload bytes and are not counted.
         if (!TryClassifyNetworkEvent(eventId, out bool isSend))
         {
             return;
@@ -247,11 +248,15 @@ public sealed unsafe class EtwNetworkSource : IPerProcessNetworkSource, IDisposa
         switch (eventId)
         {
             case 10:
+            case 26:
             case 42:
+            case 58:
                 isSend = true;
                 return true;
             case 11:
+            case 27:
             case 43:
+            case 59:
                 isSend = false;
                 return true;
             default:

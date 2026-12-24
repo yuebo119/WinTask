@@ -307,7 +307,7 @@ public sealed class EngineLogicTests
             ],
             NetworkAdapters =
             [
-                new NetworkAdapterMetrics { SendMbps = MetricValue<double>.Valid(5, MetricSource.Win32), ReceiveMbps = MetricValue<double>.Valid(5, MetricSource.Win32), LinkSpeedBitsPerSecond = 200_000_000 },
+                new NetworkAdapterMetrics { IsUp = true, SendMbps = MetricValue<double>.Valid(5, MetricSource.Win32), ReceiveMbps = MetricValue<double>.Valid(5, MetricSource.Win32), LinkSpeedBitsPerSecond = 200_000_000 },
             ],
             Gpus =
             [
@@ -321,11 +321,82 @@ public sealed class EngineLogicTests
         await Assert.That(summary.MemoryPercent!.Value).IsCloseTo(42.0, 0.001);
         await Assert.That(summary.DiskPercent).IsEqualTo(12);
         await Assert.That(summary.NetworkPercent!.Value).IsCloseTo(5.0, 0.001);
+        await Assert.That(summary.NetworkCapacityMbps).IsEqualTo(200);
         await Assert.That(summary.GpuPercent).IsEqualTo(30);
 
         TableSummary empty = TableSummary.FromSystem(null);
         await Assert.That(empty.CpuPercent).IsNull();
         await Assert.That(TableSummary.FromSystem(new SystemMetrics()).NetworkPercent).IsNull();
+    }
+
+    [Test]
+    public async Task Network_utilization_uses_active_physical_capacity_and_keeps_unmeasured_as_na()
+    {
+        NetworkAdapterMetrics[] adapters =
+        [
+            new()
+            {
+                Name = "Ethernet",
+                IsUp = true,
+                SendMbps = MetricValue<double>.Valid(5, MetricSource.Win32),
+                ReceiveMbps = MetricValue<double>.Valid(10, MetricSource.Win32),
+                LinkSpeedBitsPerSecond = 1_000_000_000,
+            },
+            new()
+            {
+                Name = "vEthernet",
+                IsUp = true,
+                IsVirtual = true,
+                SendMbps = MetricValue<double>.Valid(100, MetricSource.Win32),
+                ReceiveMbps = MetricValue<double>.Valid(200, MetricSource.Win32),
+                LinkSpeedBitsPerSecond = 10_000_000_000,
+            },
+            new()
+            {
+                Name = "Disconnected",
+                IsUp = false,
+                SendMbps = MetricValue<double>.Valid(100, MetricSource.Win32),
+                ReceiveMbps = MetricValue<double>.Valid(100, MetricSource.Win32),
+                LinkSpeedBitsPerSecond = 2_500_000_000,
+            },
+        ];
+
+        NetworkUtilizationSummary physical = NetworkUtilization.FromAdapters(adapters);
+        await Assert.That(physical.CapacityMbps).IsEqualTo(1000);
+        await Assert.That(physical.TotalMbps!.Value).IsCloseTo(15, 0.001);
+        await Assert.That(physical.UtilizationPercent!.Value).IsCloseTo(1.5, 0.001);
+
+        NetworkUtilizationSummary virtualOnly = NetworkUtilization.FromAdapters(
+        [
+            new()
+            {
+                IsUp = true,
+                IsVirtual = true,
+                SendMbps = MetricValue<double>.Valid(2, MetricSource.Win32),
+                ReceiveMbps = MetricValue<double>.Valid(2, MetricSource.Win32),
+                LinkSpeedBitsPerSecond = 100_000_000,
+            },
+        ]);
+        await Assert.That(virtualOnly.CapacityMbps).IsEqualTo(100);
+        await Assert.That(virtualOnly.UtilizationPercent!.Value).IsCloseTo(4, 0.001);
+
+        NetworkUtilizationSummary warming = NetworkUtilization.FromAdapters(
+        [
+            new()
+            {
+                IsUp = true,
+                SendMbps = MetricValue<double>.Unavailable(MetricSource.Win32),
+                ReceiveMbps = MetricValue<double>.Unavailable(MetricSource.Win32),
+                LinkSpeedBitsPerSecond = 1_000_000_000,
+            },
+        ]);
+        await Assert.That(warming.CapacityMbps).IsEqualTo(1000);
+        await Assert.That(warming.TotalMbps).IsNull();
+        await Assert.That(warming.UtilizationPercent).IsNull();
+
+        NetworkUtilizationSummary empty = NetworkUtilization.FromAdapters([]);
+        await Assert.That(empty.CapacityMbps).IsEqualTo(0);
+        await Assert.That(empty.UtilizationPercent).IsNull();
     }
 
     [Test]

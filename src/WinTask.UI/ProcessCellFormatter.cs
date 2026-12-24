@@ -13,7 +13,7 @@ internal static class ProcessCellFormatter
         ResourceDisplayMode mode = ResourceDisplayMode.Actual,
         double totalMemoryBytes = 0,
         double totalDiskBytesPerSecond = 0,
-        double totalNetworkMbps = 0)
+        double networkCapacityMbps = 0)
     {
         switch (key)
         {
@@ -42,7 +42,7 @@ internal static class ProcessCellFormatter
             case ProcessColumnKey.Network:
                 if (mode == ResourceDisplayMode.Percent)
                 {
-                    return MetricFormatter.FormatPercent(Percent(row.NetworkMbps, totalNetworkMbps));
+                    return MetricFormatter.FormatPercent(Percent(row.NetworkMbps, networkCapacityMbps));
                 }
 
                 return MetricFormatter.FormatNetworkRate(row.NetworkMbps);

@@ -719,12 +719,12 @@ internal sealed class ProcessTablePainter
         if (!ReferenceEquals(_cellTextRows, rows)
             || !_cellTotalMemory.Equals(totalMemory)
             || !_cellTotalDisk.Equals(table.TotalDiskBytesPerSecond)
-            || !_cellTotalNetwork.Equals(table.TotalNetworkMbps))
+            || !_cellTotalNetwork.Equals(table.TotalNetworkCapacityMbps))
         {
             _cellTextRows = rows;
             _cellTotalMemory = totalMemory;
             _cellTotalDisk = table.TotalDiskBytesPerSecond;
-            _cellTotalNetwork = table.TotalNetworkMbps;
+            _cellTotalNetwork = table.TotalNetworkCapacityMbps;
             _cellTextCache.Clear();
         }
 
@@ -742,7 +742,7 @@ internal sealed class ProcessTablePainter
                 table.ResourcePercentMode,
                 totalMemory,
                 table.TotalDiskBytesPerSecond,
-                table.TotalNetworkMbps);
+                table.TotalNetworkCapacityMbps);
         }
 
         for (int rowIndex = first; rowIndex <= last; rowIndex++)
@@ -1362,7 +1362,7 @@ internal sealed class ProcessTablePainter
             case ProcessColumnKey.Network:
                 if (table.ResourcePercentMode)
                 {
-                    double? percent = ProcessCellFormatter.Percent(row.NetworkMbps, table.TotalNetworkMbps);
+                    double? percent = ProcessCellFormatter.Percent(row.NetworkMbps, table.TotalNetworkCapacityMbps);
                     DrawNumericCell(dc, engine, palette, CellText(key, row, table, totalMemory), percent, gradient, maxHeatValue, x, y, width, rowHeight);
                 }
                 else
@@ -1457,7 +1457,7 @@ internal sealed class ProcessTablePainter
                 ? MetricFormatter.FormatPercent(ProcessCellFormatter.Percent(row.DiskBytesPerSecond, table.TotalDiskBytesPerSecond))
                 : MetricFormatter.FormatBytesPerSecond(row.DiskBytesPerSecond),
             ProcessColumnKey.Network => percent
-                ? MetricFormatter.FormatPercent(ProcessCellFormatter.Percent(row.NetworkMbps, table.TotalNetworkMbps))
+                ? MetricFormatter.FormatPercent(ProcessCellFormatter.Percent(row.NetworkMbps, table.TotalNetworkCapacityMbps))
                 : MetricFormatter.FormatNetworkRate(row.NetworkMbps),
             ProcessColumnKey.Gpu => MetricFormatter.FormatPercent(row.GpuPercent),
             _ => ProcessCellFormatter.Text(
@@ -1466,7 +1466,7 @@ internal sealed class ProcessTablePainter
                 percent ? ResourceDisplayMode.Percent : ResourceDisplayMode.Actual,
                 totalMemory,
                 table.TotalDiskBytesPerSecond,
-                table.TotalNetworkMbps),
+                table.TotalNetworkCapacityMbps),
         };
 
         if (_cellTextCache.Count >= 2048)

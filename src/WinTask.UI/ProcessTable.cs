@@ -213,7 +213,7 @@ public sealed class ProcessTable : Component
 
     public double TotalDiskBytesPerSecond { get; set; }
 
-    public double TotalNetworkMbps { get; set; }
+    public double TotalNetworkCapacityMbps { get; set; }
 
     public TableSummary Summary { get; set; } = TableSummary.Empty;
 
@@ -674,7 +674,7 @@ public sealed class ProcessTable : Component
             string title = Loc.T(ProcessColumnLayout.ShortTitle(key));
             string value = key == ProcessColumnKey.Status
                 ? Loc.T(DisplayStatus(row.Status))
-                : ProcessCellFormatter.Text(key, row, ResourcePercentMode ? ResourceDisplayMode.Percent : ResourceDisplayMode.Actual, TotalMemoryBytes, TotalDiskBytesPerSecond, TotalNetworkMbps);
+                : ProcessCellFormatter.Text(key, row, ResourcePercentMode ? ResourceDisplayMode.Percent : ResourceDisplayMode.Actual, TotalMemoryBytes, TotalDiskBytesPerSecond, TotalNetworkCapacityMbps);
             if (key == ProcessColumnKey.Power)
             {
                 value = Loc.T(value);
@@ -723,7 +723,7 @@ public sealed class ProcessTable : Component
             && Accent == table.Accent
             && ResourcePercentMode == table.ResourcePercentMode
             && TotalDiskBytesPerSecond.Equals(table.TotalDiskBytesPerSecond)
-            && TotalNetworkMbps.Equals(table.TotalNetworkMbps)
+            && TotalNetworkCapacityMbps.Equals(table.TotalNetworkCapacityMbps)
             && TotalMemoryBytes.Equals(table.TotalMemoryBytes);
     }
 
@@ -743,7 +743,7 @@ public sealed class ProcessTable : Component
         TotalMemoryBytes = table.TotalMemoryBytes;
         ResourcePercentMode = table.ResourcePercentMode;
         TotalDiskBytesPerSecond = table.TotalDiskBytesPerSecond;
-        TotalNetworkMbps = table.TotalNetworkMbps;
+        TotalNetworkCapacityMbps = table.TotalNetworkCapacityMbps;
         Summary = table.Summary;
         Selected = table.Selected;
         RowHeight = table.RowHeight;
@@ -965,7 +965,7 @@ public sealed class ProcessTable : Component
         ProcessColumnKey.Cpu => MetricFormatter.FormatPercentHeader(Summary.CpuPercent),
         ProcessColumnKey.Memory => MetricFormatter.FormatPercentHeader(Summary.MemoryPercent),
         ProcessColumnKey.Disk => MetricFormatter.FormatPercentHeader(Summary.DiskPercent),
-        ProcessColumnKey.Network => MetricFormatter.FormatPercentHeader(Summary.NetworkPercent),
+        ProcessColumnKey.Network => MetricFormatter.FormatNetworkPercentHeader(Summary.NetworkPercent),
         ProcessColumnKey.Gpu => MetricFormatter.FormatPercentHeader(Summary.GpuPercent),
         _ => null,
     };

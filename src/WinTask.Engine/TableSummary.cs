@@ -13,6 +13,9 @@ public sealed record TableSummary(
 {
     public static TableSummary Empty { get; } = new(null, null, null, null, null);
 
+    /// <summary>Total link capacity used as the denominator for network percentages.</summary>
+    public double NetworkCapacityMbps { get; init; }
+
     public static TableSummary FromSystem(SystemMetrics? system)
     {
         if (system is null)
@@ -33,24 +36,7 @@ public sealed record TableSummary(
             }
         }
 
-        double? network = null;
-        double totalMbps = 0;
-        double totalLinkMbps = 0;
-        for (int i = 0; i < system.NetworkAdapters.Count; i++)
-        {
-            NetworkAdapterMetrics adapter = system.NetworkAdapters[i];
-            if (adapter.SendMbps.HasValue && adapter.ReceiveMbps.HasValue)
-            {
-                totalMbps += adapter.SendMbps.Value + adapter.ReceiveMbps.Value;
-            }
-
-            totalLinkMbps += adapter.LinkSpeedBitsPerSecond / 1_000_000d;
-        }
-
-        if (totalLinkMbps > 0)
-        {
-            network = Math.Clamp(totalMbps / totalLinkMbps * 100d, 0d, 100d);
-        }
+        NetworkUtilizationSummary networkUsage = NetworkUtilization.FromAdapters(system.NetworkAdapters);
 
         double? gpu = null;
         for (int i = 0; i < system.Gpus.Count; i++)
@@ -62,6 +48,9 @@ public sealed record TableSummary(
             }
         }
 
-        return new TableSummary(cpu, memory, disk, network, gpu);
+        return new TableSummary(cpu, memory, disk, networkUsage.UtilizationPercent, gpu)
+        {
+            NetworkCapacityMbps = networkUsage.CapacityMbps,
+        };
     }
 }

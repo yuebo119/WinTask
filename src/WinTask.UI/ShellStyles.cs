@@ -703,9 +703,9 @@ public static class ShellStyles
         .wt-card.wt-stats-card { min-width: 0; min-height: 0; padding: 15px 16px 11px; gap: 4px; }
         .wt-stats-title { flex: none; font-size: 13px; font-weight: 600; }
         .wt-stat-rows { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; overflow-x: hidden; padding-top: 8px; }
-        .wt-stat-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 7px 0; font-size: 12px; min-width: 0; }
-        .wt-sr-label { color: var(--wt-muted-fg); flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-        .wt-sr-val { color: var(--wt-fg2); font-weight: 550; text-align: right; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 0 0 auto; max-width: 72%; }
+        .wt-stat-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 12px; padding: 7px 0; font-size: 12px; min-width: 0; }
+        .wt-sr-label { color: var(--wt-muted-fg); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .wt-sr-val { color: var(--wt-fg2); font-weight: 550; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; justify-self: end; }
         .wt-stat-foot { flex: none; display: flex; align-items: flex-start; gap: 5px; margin-top: 6px; font-size: 11px; color: var(--wt-muted-2); }
         .wt-stat-foot text { white-space: normal; line-height: 1.4; }
         .wt-legend { display: flex; align-items: center; gap: 6px 12px; font-size: 12px; color: var(--wt-muted-fg); flex-wrap: wrap; }
