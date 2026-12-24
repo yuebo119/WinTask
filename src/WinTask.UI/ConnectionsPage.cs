@@ -38,6 +38,7 @@ public sealed class ConnectionsPage : Component
     private int _renderedLast = -1;
     private ManagementColumnResize? _columnResize;
     private int _lastScrollRevision = -1;
+    private readonly RowTipController _rowTips = new();
 
     public ConnectionsPage() => _scrollController = CreateScrollController();
 
@@ -50,6 +51,7 @@ public sealed class ConnectionsPage : Component
 
     private void OnVirtualScrolled(ScrollEvent e)
     {
+        _rowTips.Hide();
         _virtual.OnScrolled(e);
         UpdateVirtualWindow();
     }
@@ -74,6 +76,7 @@ public sealed class ConnectionsPage : Component
 
     protected override void OnUnmount()
     {
+        _rowTips.Hide();
         ReleaseScrollController();
         base.OnUnmount();
     }
@@ -137,15 +140,24 @@ public sealed class ConnectionsPage : Component
         string? scrollKey = !string.IsNullOrEmpty(ui.ManagementScrollKey) && ui.ManagementScrollRevision != _lastScrollRevision
             ? ui.ManagementScrollKey
             : null;
-        var table = BuildTable(model, ui, rows, loading, error, rowRefs, columns, scrollKey);
+        var hoverTips = new List<Node>();
+        var table = BuildTable(model, ui, rows, loading, error, rowRefs, columns, scrollKey, hoverTips);
         Root?.RequestAfterLayout(columns.ApplyToRoot);
         RequestScroll(ui, rowRefs);
-        return new Div
+        var page = new Div
         {
             Class = "wt-page wt-page-connections",
             AriaLabel = "连接",
+            Ref = _rowTips.PageRootRef,
+            OnPointerLeave = _ => _rowTips.Hide(),
             Children = [toolbar, new Div { Class = "wt-card", Children = [table] }],
         };
+        foreach (Node tip in hoverTips)
+        {
+            page.Children.Add(tip);
+        }
+
+        return page;
     }
 
     internal static bool IsSystemConnection(ConnectionInfo item) =>
@@ -288,7 +300,7 @@ public sealed class ConnectionsPage : Component
         return -1;
     }
 
-    private static Node BuildGroupRow(AppModel model, UiState ui, ConnectionGroup group, bool expanded)
+    private Node BuildGroupRow(AppModel model, UiState ui, ConnectionGroup group, bool expanded, List<Node> hoverTips)
     {
         var headerCells = new List<Node>
         {
@@ -302,10 +314,14 @@ public sealed class ConnectionsPage : Component
             ManagementUi.Cell(string.Empty),
         };
         string groupKey = group.Key;
+        var tipRef = new Ref<Element>();
+        hoverTips.Add(BuildGroupHoverTip(group, tipRef));
         return ManagementUi.Row(
             string.Empty,
             selected: false,
             group: true,
+            onPointerEnter: e => _rowTips.Show(tipRef, e, action => Root?.RequestAfterLayout(action)),
+            onPointerLeave: _ => _rowTips.Hide(tipRef),
             onClick: e =>
             {
                 e.StopPropagation();
@@ -315,7 +331,7 @@ public sealed class ConnectionsPage : Component
             ariaLabel: Loc.T(group.Title) + (Loc.IsEnglish ? " (" : "（") + group.Items.Count.ToString(CultureInfo.InvariantCulture) + (Loc.IsEnglish ? " connections)" : " 个连接）"));
     }
 
-    private Node BuildTable(AppModel model, UiState ui, List<ConnectionInfo> rows, bool loading, string? error, Dictionary<string, Ref<Element>> rowRefs, ManagementColumnResize columns, string? scrollKey)
+    private Node BuildTable(AppModel model, UiState ui, List<ConnectionInfo> rows, bool loading, string? error, Dictionary<string, Ref<Element>> rowRefs, ManagementColumnResize columns, string? scrollKey, List<Node> hoverTips)
     {
         var table = new Div { Class = "wt-mt", Role = Role.Grid, AriaLabel = "连接列表", Style = columns.BuildStyle(), Ref = columns.TableRef };
         table.Attributes["role"] = "grid";
@@ -389,11 +405,11 @@ public sealed class ConnectionsPage : Component
                 ConnectionDisplayRow entry = displayRows[index];
                 if (entry.Group is { } group)
                 {
-                    inner.Children.Add(BuildGroupRow(model, ui, group, entry.Expanded));
+                    inner.Children.Add(BuildGroupRow(model, ui, group, entry.Expanded, hoverTips));
                 }
                 else if (entry.Item is { } connection)
                 {
-                    inner.Children.Add(BuildConnectionRow(model, ui, connection, entry.Indented, rowRefs));
+                    inner.Children.Add(BuildConnectionRow(model, ui, connection, entry.Indented, rowRefs, hoverTips));
                 }
             }
 
@@ -429,7 +445,7 @@ public sealed class ConnectionsPage : Component
         return cell;
     }
 
-    private static Node BuildConnectionRow(AppModel model, UiState ui, ConnectionInfo connection, bool indented, Dictionary<string, Ref<Element>> rowRefs)
+    private Node BuildConnectionRow(AppModel model, UiState ui, ConnectionInfo connection, bool indented, Dictionary<string, Ref<Element>> rowRefs, List<Node> hoverTips)
     {
         bool selected = ui.SelectedConnections.Contains(connection.Id);
         string remoteAddress = connection.RemotePort == 0 || connection.RemoteAddress == "*" ? "—" : connection.RemoteAddress;
@@ -449,10 +465,14 @@ public sealed class ConnectionsPage : Component
         ConnectionInfo captured = connection;
         var rowRef = new Ref<Element>();
         rowRefs[connection.Id] = rowRef;
+        var tipRef = new Ref<Element>();
+        hoverTips.Add(BuildConnectionHoverTip(connection, tipRef));
         return ManagementUi.Row(
             string.Empty,
             selected,
             rowRef: rowRef,
+            onPointerEnter: e => _rowTips.Show(tipRef, e, action => Root?.RequestAfterLayout(action)),
+            onPointerLeave: _ => _rowTips.Hide(tipRef),
             onClick: e =>
             {
                 bool ctrl = (e.Modifiers & KeyModifiers.Control) != 0;
@@ -494,6 +514,42 @@ public sealed class ConnectionsPage : Component
         return ManagementUi.IsIconPath(connection.ProcessPath)
             ? model.Icons.GetOrRequestByPath("connection|" + connection.ProcessPath, connection.ProcessName, connection.ProcessPath)
             : null;
+    }
+
+    private static Div BuildConnectionHoverTip(ConnectionInfo connection, Ref<Element> tipRef)
+    {
+        string title = ProcessNameUi.ConnectionTitle(connection);
+        string subtitle = connection.ProcessName + " · PID " + connection.Pid.ToString(CultureInfo.InvariantCulture);
+        if (!string.IsNullOrWhiteSpace(connection.ProcessDisplayName)
+            && !string.Equals(connection.ProcessDisplayName, title, StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(connection.ProcessDisplayName, connection.ProcessName, StringComparison.OrdinalIgnoreCase))
+        {
+            subtitle += " · " + connection.ProcessDisplayName;
+        }
+
+        string local = connection.LocalAddress + ":" + connection.LocalPort.ToString(CultureInfo.InvariantCulture);
+        string remote = connection.RemotePort == 0 || connection.RemoteAddress == "*"
+            ? "—"
+            : connection.RemoteAddress + ":" + connection.RemotePort.ToString(CultureInfo.InvariantCulture);
+        var fields = new List<ManagementUi.HoverField>
+        {
+            new("端点", ConnectionViewLogic.ProtocolText(connection) + " · " + Loc.T(ConnectionViewLogic.StateText(connection)) + " · " + (connection.Family == ConnectionAddressFamily.IPv6 ? "IPv6" : "IPv4")),
+            new("本地地址", local, Mono: true),
+            new("远端地址", remote, Mono: true),
+            new("路径", string.IsNullOrWhiteSpace(connection.ProcessPath) ? "—" : connection.ProcessPath!, Mono: true),
+        };
+        return ManagementUi.HoverTip(tipRef, title, subtitle, fields);
+    }
+
+    private static Div BuildGroupHoverTip(ConnectionGroup group, Ref<Element> tipRef)
+    {
+        string subtitle = group.Items.Count.ToString(CultureInfo.InvariantCulture) + " " + Loc.T("个连接")
+            + (group.IsUnknown ? " · " + Loc.T("未知/无所属") : string.Empty);
+        var fields = new List<ManagementUi.HoverField>
+        {
+            new("路径", string.IsNullOrWhiteSpace(group.ProcessPath) ? "—" : group.ProcessPath!, Mono: true),
+        };
+        return ManagementUi.HoverTip(tipRef, group.Title, subtitle, fields);
     }
 
     private static Node BuildNameCell(AppModel model, ConnectionInfo connection, bool indented)

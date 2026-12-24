@@ -37,6 +37,7 @@ public sealed class ServicesPage : Component
     private int _renderedLast = -1;
     private ManagementColumnResize? _columnResize;
     private int _lastScrollRevision = -1;
+    private readonly RowTipController _rowTips = new();
 
     public ServicesPage() => _scrollController = CreateScrollController();
 
@@ -49,6 +50,7 @@ public sealed class ServicesPage : Component
 
     private void OnVirtualScrolled(ScrollEvent e)
     {
+        _rowTips.Hide();
         _virtual.OnScrolled(e);
         UpdateVirtualWindow();
     }
@@ -73,6 +75,7 @@ public sealed class ServicesPage : Component
 
     protected override void OnUnmount()
     {
+        _rowTips.Hide();
         ReleaseScrollController();
         base.OnUnmount();
     }
@@ -132,15 +135,24 @@ public sealed class ServicesPage : Component
         string? scrollKey = !string.IsNullOrEmpty(ui.ManagementScrollKey) && ui.ManagementScrollRevision != _lastScrollRevision
             ? ui.ManagementScrollKey
             : null;
-        var table = BuildTable(model, ui, rows, loading, error, rowRefs, columns, scrollKey);
+        var hoverTips = new List<Node>();
+        var table = BuildTable(model, ui, rows, loading, error, rowRefs, columns, scrollKey, hoverTips);
         Root?.RequestAfterLayout(columns.ApplyToRoot);
         RequestScroll(ui, rowRefs);
-        return new Div
+        var page = new Div
         {
             Class = "wt-page wt-page-services",
             AriaLabel = "服务",
+            Ref = _rowTips.PageRootRef,
+            OnPointerLeave = _ => _rowTips.Hide(),
             Children = [toolbar, new Div { Class = "wt-card", Children = [table] }],
         };
+        foreach (Node tip in hoverTips)
+        {
+            page.Children.Add(tip);
+        }
+
+        return page;
     }
 
     private Node BuildToolbar(AppModel model, UiState ui, IReadOnlyList<ServiceInfo> all)
@@ -209,7 +221,7 @@ public sealed class ServicesPage : Component
         });
     }
 
-    private Node BuildTable(AppModel model, UiState ui, List<ServiceInfo> rows, bool loading, string? error, Dictionary<string, Ref<Element>> rowRefs, ManagementColumnResize columns, string? scrollKey)
+    private Node BuildTable(AppModel model, UiState ui, List<ServiceInfo> rows, bool loading, string? error, Dictionary<string, Ref<Element>> rowRefs, ManagementColumnResize columns, string? scrollKey, List<Node> hoverTips)
     {
         var table = new Div { Class = "wt-mt", Role = Role.Grid, AriaLabel = "服务列表", Style = columns.BuildStyle(), Ref = columns.TableRef };
         table.Attributes["role"] = "grid";
@@ -280,10 +292,14 @@ public sealed class ServicesPage : Component
                 ServiceInfo captured = service;
                 var rowRef = new Ref<Element>();
                 rowRefs[service.Name] = rowRef;
+                var tipRef = new Ref<Element>();
+                hoverTips.Add(BuildHoverTip(service, tipRef));
                 var row = ManagementUi.Row(
                     string.Empty,
                     selected,
                     rowRef: rowRef,
+                    onPointerEnter: e => _rowTips.Show(tipRef, e, action => Root?.RequestAfterLayout(action)),
+                    onPointerLeave: _ => _rowTips.Hide(tipRef),
                     onClick: e => OnRowClick(model, captured, e),
                     onDoubleClick: e =>
                     {
@@ -324,6 +340,37 @@ public sealed class ServicesPage : Component
         var spacer = new Div { Class = "wt-mt-spacer", Style = "height:" + height.ToString(CultureInfo.InvariantCulture) + "px;" };
         spacer.Attributes["aria-hidden"] = "true";
         return spacer;
+    }
+
+    private static Div BuildHoverTip(ServiceInfo service, Ref<Element> tipRef)
+    {
+        var fields = new List<ManagementUi.HoverField>
+        {
+            new("状态", Loc.T(ServiceViewLogic.StateText(service.Status)) + " · " + ManagementUi.StartTypeText(service)),
+        };
+        if (service.Pid is { } pid && pid != 0)
+        {
+            fields.Add(new("PID", pid.ToString(CultureInfo.InvariantCulture)));
+        }
+
+        if (!string.IsNullOrWhiteSpace(service.Account))
+        {
+            fields.Add(new("登录身份", service.Account!));
+        }
+
+        if (!string.IsNullOrWhiteSpace(service.Group))
+        {
+            fields.Add(new("组", service.Group!));
+        }
+
+        if (service.IsProtected)
+        {
+            fields.Add(new("保护", "受保护"));
+        }
+
+        fields.Add(new("路径", string.IsNullOrWhiteSpace(service.ImagePath) ? "—" : service.ImagePath!, Mono: true));
+        string? subtitle = string.Equals(service.DisplayName, service.Name, StringComparison.OrdinalIgnoreCase) ? null : service.Name;
+        return ManagementUi.HoverTip(tipRef, service.DisplayName, subtitle, fields, service.Description);
     }
 
     internal static ImageSource? ResolveIcon(AppModel model, ServiceInfo service)

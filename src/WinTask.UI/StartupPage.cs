@@ -36,6 +36,7 @@ public sealed class StartupPage : Component
     private int _renderedLast = -1;
     private ManagementColumnResize? _columnResize;
     private int _lastScrollRevision = -1;
+    private readonly RowTipController _rowTips = new();
 
     public StartupPage() => _scrollController = CreateScrollController();
 
@@ -48,6 +49,7 @@ public sealed class StartupPage : Component
 
     private void OnVirtualScrolled(ScrollEvent e)
     {
+        _rowTips.Hide();
         _virtual.OnScrolled(e);
         UpdateVirtualWindow();
     }
@@ -72,6 +74,7 @@ public sealed class StartupPage : Component
 
     protected override void OnUnmount()
     {
+        _rowTips.Hide();
         ReleaseScrollController();
         base.OnUnmount();
     }
@@ -161,15 +164,24 @@ public sealed class StartupPage : Component
         string? scrollKey = !string.IsNullOrEmpty(ui.ManagementScrollKey) && ui.ManagementScrollRevision != _lastScrollRevision
             ? ui.ManagementScrollKey
             : null;
-        var table = BuildTable(model, ui, rows, loading, error, rowRefs, columns, scrollKey);
+        var hoverTips = new List<Node>();
+        var table = BuildTable(model, ui, rows, loading, error, rowRefs, columns, scrollKey, hoverTips);
         Root?.RequestAfterLayout(columns.ApplyToRoot);
         RequestScroll(ui, rowRefs);
-        return new Div
+        var page = new Div
         {
             Class = "wt-page wt-page-startup",
             AriaLabel = Loc.T("启动", "nav"),
+            Ref = _rowTips.PageRootRef,
+            OnPointerLeave = _ => _rowTips.Hide(),
             Children = [toolbar, new Div { Class = "wt-card", Children = [table] }],
         };
+        foreach (Node tip in hoverTips)
+        {
+            page.Children.Add(tip);
+        }
+
+        return page;
     }
 
     private void RequestScroll(UiState ui, Dictionary<string, Ref<Element>> rowRefs)
@@ -190,7 +202,7 @@ public sealed class StartupPage : Component
         });
     }
 
-    private Node BuildTable(AppModel model, UiState ui, List<StartupItem> rows, bool loading, string? error, Dictionary<string, Ref<Element>> rowRefs, ManagementColumnResize columns, string? scrollKey)
+    private Node BuildTable(AppModel model, UiState ui, List<StartupItem> rows, bool loading, string? error, Dictionary<string, Ref<Element>> rowRefs, ManagementColumnResize columns, string? scrollKey, List<Node> hoverTips)
     {
         var table = new Div { Class = "wt-mt", Role = Role.Grid, AriaLabel = "启动项列表", Style = columns.BuildStyle(), Ref = columns.TableRef };
         table.Attributes["role"] = "grid";
@@ -257,10 +269,14 @@ public sealed class StartupPage : Component
                 StartupItem captured = item;
                 var rowRef = new Ref<Element>();
                 rowRefs[item.Id] = rowRef;
+                var tipRef = new Ref<Element>();
+                hoverTips.Add(BuildHoverTip(model, item, tipRef));
                 var row = ManagementUi.Row(
                     string.Empty,
                     selected,
                     rowRef: rowRef,
+                    onPointerEnter: e => _rowTips.Show(tipRef, e, action => Root?.RequestAfterLayout(action)),
+                    onPointerLeave: _ => _rowTips.Hide(tipRef),
                     onClick: e =>
                     {
                         bool ctrl = (e.Modifiers & KeyModifiers.Control) != 0;
@@ -312,6 +328,30 @@ public sealed class StartupPage : Component
         return ManagementUi.IsIconPath(path)
             ? model.Icons.GetOrRequestByPath("startup|" + item.Id, item.Name, path)
             : null;
+    }
+
+    private static Div BuildHoverTip(AppModel model, StartupItem item, Ref<Element> tipRef)
+    {
+        var fields = new List<ManagementUi.HoverField>
+        {
+            new("状态", Loc.T(StartupViewLogic.StatusText(item))),
+            new("作用域", Loc.T(StartupViewLogic.LocationScopeText(item))),
+            new("启动影响", ImpactText(model, item.Id)),
+        };
+        if (item.RequiresAdmin)
+        {
+            fields.Add(new("所需权限", "管理员（按次 UAC）"));
+        }
+
+        if (!string.IsNullOrWhiteSpace(item.Signature))
+        {
+            fields.Add(new("签名", item.Signature!));
+        }
+
+        fields.Add(new("命令", string.IsNullOrWhiteSpace(item.Command) ? "—" : item.Command, Mono: true));
+        string? subtitle = string.IsNullOrWhiteSpace(item.Publisher) ? null : item.Publisher;
+        string? note = item.IsInvalid ? "目标文件不存在或快捷方式无法解析，此启动项可能已失效。" : null;
+        return ManagementUi.HoverTip(tipRef, item.Name, subtitle, fields, note);
     }
 
     private static Node BuildNameCell(AppModel model, StartupItem item)

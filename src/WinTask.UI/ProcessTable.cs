@@ -227,6 +227,9 @@ public sealed class ProcessTable : Component
 
     public int LastPaintedGlyphs { get; internal set; }
 
+    /// <summary>Diagnostic copy of the hover card content painted in the last frame (empty when no row is hovered).</summary>
+    public string LastHoverTooltipText { get; internal set; } = string.Empty;
+
     internal int HoverRowIndex => _hoverRowIndex;
 
     public int BuildCount => _buildCount;

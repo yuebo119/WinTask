@@ -398,19 +398,19 @@ internal sealed record ProcessTablePalette
             {
                 Accent = accent,
                 Primary = dark ? Color.FromRgb(165, 180, 252) : Color.FromRgb(99, 102, 241),
-                Selected = dark ? Color.FromRgb(35, 42, 82) : Color.FromRgb(238, 240, 255),
+                Selected = dark ? Color.FromRgb(45, 45, 63) : Color.FromRgb(238, 240, 255),
             },
             AccentColor.Teal => palette with
             {
                 Accent = accent,
                 Primary = dark ? Color.FromRgb(94, 234, 212) : Color.FromRgb(13, 148, 136),
-                Selected = dark ? Color.FromRgb(22, 59, 58) : Color.FromRgb(230, 247, 245),
+                Selected = dark ? Color.FromRgb(36, 58, 56) : Color.FromRgb(230, 247, 245),
             },
             AccentColor.Rose => palette with
             {
                 Accent = accent,
                 Primary = dark ? Color.FromRgb(251, 113, 133) : Color.FromRgb(225, 29, 72),
-                Selected = dark ? Color.FromRgb(63, 29, 43) : Color.FromRgb(253, 238, 241),
+                Selected = dark ? Color.FromRgb(59, 42, 51) : Color.FromRgb(253, 238, 241),
             },
             _ => palette,
         };
@@ -448,32 +448,32 @@ internal sealed record ProcessTablePalette
 
     private static readonly ProcessTablePalette Dark = new()
     {
-        CardBg = Color.FromRgb(25, 29, 37),
-        Fg = Color.FromRgb(243, 245, 249),
-        Fg2 = Color.FromRgb(200, 206, 217),
-        Muted = Color.FromRgb(21, 25, 32),
-        MutedFg = Color.FromRgb(141, 150, 168),
-        Muted2 = Color.FromRgb(104, 113, 133),
-        Border = Color.FromRgb(44, 50, 62),
+        CardBg = Color.FromRgb(28, 28, 28),
+        Fg = Color.FromRgb(237, 237, 237),
+        Fg2 = Color.FromRgb(198, 198, 198),
+        Muted = Color.FromRgb(32, 32, 32),
+        MutedFg = Color.FromRgb(149, 149, 149),
+        Muted2 = Color.FromRgb(111, 111, 111),
+        Border = Color.FromRgb(50, 50, 50),
         BorderSubtle = Color.FromRgba(255, 255, 255, 15),
-        Primary = Color.FromRgb(106, 166, 255),
-        Hover = Color.FromRgb(34, 40, 50),
-        Selected = Color.FromRgb(30, 48, 79),
-        GroupBg = Color.FromRgba(255, 255, 255, 7),
-        SectionBg = Color.FromRgb(25, 29, 37),
+        Primary = Color.FromRgb(122, 169, 255),
+        Hover = Color.FromRgb(37, 37, 37),
+        Selected = Color.FromRgb(42, 50, 61),
+        GroupBg = Color.FromRgba(255, 255, 255, 8),
+        SectionBg = Color.FromRgb(28, 28, 28),
         HeatLowBg = Color.FromRgba(250, 204, 21, 26),
         HeatMidBg = Color.FromRgba(250, 204, 21, 46),
         HeatHighBg = Color.FromRgba(249, 115, 22, 56),
         HeatCriticalBg = Color.FromRgba(239, 68, 68, 71),
-        HeatFg = Color.FromRgb(232, 235, 242),
-        Success = Color.FromRgb(92, 214, 141),
-        SuccessSoft = Color.FromRgba(92, 214, 141, 31),
-        SuccessBorder = Color.FromRgba(92, 214, 141, 61),
-        Danger = Color.FromRgb(240, 123, 123),
-        DangerSoft = Color.FromRgba(240, 123, 123, 31),
-        DangerBorder = Color.FromRgba(240, 123, 123, 61),
-        TooltipBg = Color.FromRgb(30, 35, 44),
-        TooltipBorder = Color.FromRgb(59, 67, 82),
+        HeatFg = Color.FromRgb(236, 236, 236),
+        Success = Color.FromRgb(95, 208, 138),
+        SuccessSoft = Color.FromRgba(95, 208, 138, 33),
+        SuccessBorder = Color.FromRgba(95, 208, 138, 66),
+        Danger = Color.FromRgb(240, 138, 138),
+        DangerSoft = Color.FromRgba(240, 138, 138, 33),
+        DangerBorder = Color.FromRgba(240, 138, 138, 66),
+        TooltipBg = Color.FromRgb(42, 42, 42),
+        TooltipBorder = Color.FromRgb(64, 64, 64),
         IsDark = true,
     };
 
@@ -584,6 +584,18 @@ internal sealed class ProcessTablePainter
     private const byte StylePower = 6;
     private const byte StyleTooltipTitle = 7;
     private const byte StyleTooltipBody = 8;
+    private const byte StyleTooltipPath = 9;
+    private const byte StyleTooltipMeta = 10;
+
+    private static readonly string[] s_monoFamilies =
+    [
+        "Cascadia Mono",
+        "Consolas",
+        "Courier New",
+        "Microsoft YaHei UI",
+        "Microsoft YaHei",
+        "monospace",
+    ];
 
     private static readonly ParagraphStyle[] s_styles =
     [
@@ -594,8 +606,10 @@ internal sealed class ProcessTablePainter
         SingleLine(12f, FontWeight.Medium),
         SingleLine(11f, FontWeight.Bold),
         SingleLine(12f, FontWeight.Normal),
-        SingleLine(12f, FontWeight.SemiBold),
+        SingleLine(12.5f, FontWeight.SemiBold),
         Wrapped(11.5f, FontWeight.Normal, 2),
+        MonoWrapped(11f, FontWeight.Normal, 2),
+        SingleLine(11f, FontWeight.Normal),
     ];
 
     private readonly Dictionary<TextKey, TextLayout> _textCache = new();
@@ -635,6 +649,14 @@ internal sealed class ProcessTablePainter
         Ellipsis = ParagraphStyle.HorizontalEllipsis,
     };
 
+    private static ParagraphStyle MonoWrapped(float size, FontWeight weight, int maxLines) => new()
+    {
+        TextStyle = new TextStyle { FontSize = size, FontWeight = weight, FontFamilies = s_monoFamilies },
+        MaxLines = maxLines,
+        WhiteSpace = WhiteSpace.Normal,
+        Ellipsis = ParagraphStyle.HorizontalEllipsis,
+    };
+
     public void Paint(DrawingSurfacePaintContext ctx, ProcessTable table)
     {
         long allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
@@ -669,6 +691,7 @@ internal sealed class ProcessTablePainter
         ProcessTablePalette palette = ProcessTablePalette.Resolve(table.Dark, table.HighContrast, table.Accent);
         DrawingContext dc = ctx.DrawingContext;
         dc.FillRect(box, palette.CardBg);
+        table.LastHoverTooltipText = string.Empty;
         _paintedRows = 0;
         _paintedHeatCells = 0;
         _paintedImages = 0;
@@ -848,7 +871,7 @@ internal sealed class ProcessTablePainter
                 float hoverTop = (float)(hoverIndex * (double)rowHeight - scrollY);
                 if (hoverTop + rowHeight > 0f && hoverTop < viewportHeight)
                 {
-                    DrawSearchTooltip(dc, engine, palette, table, hovered, hoverNameX, hoverTop, rowHeight, viewportWidth, viewportHeight);
+                    DrawHoverTooltip(dc, engine, palette, table, hovered, hoverNameX, hoverTop, rowHeight, viewportWidth, viewportHeight);
                 }
             }
         }
@@ -1084,7 +1107,7 @@ internal sealed class ProcessTablePainter
         return string.IsNullOrEmpty(second) ? first! : first + " · " + second;
     }
 
-    private void DrawSearchTooltip(
+    private void DrawHoverTooltip(
         DrawingContext dc,
         TextEngine engine,
         ProcessTablePalette palette,
@@ -1096,40 +1119,159 @@ internal sealed class ProcessTablePainter
         float viewportWidth,
         float viewportHeight)
     {
-        string? title = ProcessNameUi.SearchHint(viewRow, table.SearchText);
-        if (title is null)
+        ProcessRowView row = viewRow.Row;
+        string title = ProcessNameUi.Title(row);
+        string? exeHint = ProcessNameUi.ExeHint(row);
+        string? searchHint = ProcessNameUi.SearchHint(viewRow, table.SearchText);
+        string? excerpt = null;
+        if (searchHint is not null)
         {
-            return;
+            ProcessRowView source = viewRow.SearchMatchSource.IsValid ? viewRow.SearchMatchSource : row;
+            excerpt = ProcessViewLogic.SearchMatchExcerpt(source, viewRow.SearchMatchField, table.SearchText);
         }
 
-        ProcessRowView source = viewRow.SearchMatchSource.IsValid ? viewRow.SearchMatchSource : viewRow.Row;
-        string? excerpt = ProcessViewLogic.SearchMatchExcerpt(source, viewRow.SearchMatchField, table.SearchText);
-        const float PadX = 10f;
-        const float PadY = 8f;
-        const float LineGap = 3f;
-        float maxWidth = Math.Min(480f, Math.Max(180f, viewportWidth - 24f));
-        float textWidth = Math.Max(80f, maxWidth - PadX * 2f);
-        TextLayout titleLayout = Layout(engine, title, StyleTooltipTitle, textWidth);
-        TextLayout? bodyLayout = string.IsNullOrEmpty(excerpt) ? null : Layout(engine, excerpt!, StyleTooltipBody, textWidth);
-        float contentWidth = Math.Max(titleLayout.Width, bodyLayout?.Width ?? 0f);
-        float boxWidth = Math.Min(maxWidth, Math.Max(150f, contentWidth + PadX * 2f));
-        float boxHeight = PadY * 2f + titleLayout.Height + (bodyLayout is null ? 0f : LineGap + bodyLayout.Height);
-        float left = Math.Clamp(nameX + 12f, 8f, Math.Max(8f, viewportWidth - boxWidth - 8f));
-        float below = rowTop + rowHeight + 5f;
-        float above = rowTop - boxHeight - 5f;
-        float top = below + boxHeight <= viewportHeight - 5f ? below : above;
-        top = Math.Clamp(top, 5f, Math.Max(5f, viewportHeight - boxHeight - 5f));
+        string displayTitle = exeHint is null ? title : title + " (" + exeHint + ")";
+        bool hasPath = !string.IsNullOrWhiteSpace(row.Path);
+        string pathText = hasPath ? row.Path! : Loc.T("路径不可用");
+        string meta = BuildHoverMeta(viewRow, row);
+        string rightText = viewRow.IsGroup
+            ? string.Create(CultureInfo.InvariantCulture, $"{viewRow.ChildCount} ") + Loc.T("个进程")
+            : "PID " + row.Pid.ToString(CultureInfo.InvariantCulture);
+        table.LastHoverTooltipText = displayTitle + "\n" + pathText + "\n" + meta + "\n" + rightText
+            + (searchHint is null ? string.Empty : "\n" + Loc.T("搜索命中：") + searchHint + (string.IsNullOrEmpty(excerpt) ? string.Empty : "\n" + excerpt));
+
+        const float PadX = 12f;
+        const float PadY = 10f;
+        const float LineGap = 4f;
+        const float SectionGap = 7f;
+        const float RightGap = 14f;
+        float maxWidth = Math.Min(520f, Math.Max(200f, viewportWidth - 24f));
+        float textWidth = Math.Max(120f, maxWidth - PadX * 2f);
+        TextLayout rightLayout = Layout(engine, rightText, StyleTooltipMeta, 150f);
+        float titleWidth = Math.Max(60f, textWidth - rightLayout.Width - RightGap);
+        TextLayout titleLayout = Layout(engine, displayTitle, StyleTooltipTitle, titleWidth);
+        TextLayout pathLayout = Layout(engine, pathText, StyleTooltipPath, textWidth);
+        TextLayout? metaLayout = meta.Length == 0 ? null : Layout(engine, meta, StyleTooltipMeta, textWidth);
+        string? searchTitle = searchHint is null ? null : Loc.T("搜索命中：") + searchHint;
+        TextLayout? searchTitleLayout = searchTitle is null ? null : Layout(engine, searchTitle, StyleTooltipMeta, textWidth);
+        TextLayout? excerptLayout = string.IsNullOrEmpty(excerpt) ? null : Layout(engine, excerpt!, StyleTooltipBody, textWidth);
+
+        float contentWidth = Math.Max(titleLayout.Width + RightGap + rightLayout.Width, pathLayout.Width);
+        if (metaLayout is not null)
+        {
+            contentWidth = Math.Max(contentWidth, metaLayout.Width);
+        }
+
+        if (searchTitleLayout is not null)
+        {
+            contentWidth = Math.Max(contentWidth, searchTitleLayout.Width);
+        }
+
+        if (excerptLayout is not null)
+        {
+            contentWidth = Math.Max(contentWidth, excerptLayout.Width);
+        }
+
+        float boxWidth = Math.Min(maxWidth, Math.Max(220f, contentWidth + PadX * 2f));
+        float boxHeight = PadY * 2f + titleLayout.Height + LineGap + pathLayout.Height;
+        if (metaLayout is not null)
+        {
+            boxHeight += LineGap + metaLayout.Height;
+        }
+
+        if (searchTitleLayout is not null)
+        {
+            boxHeight += SectionGap + searchTitleLayout.Height;
+            if (excerptLayout is not null)
+            {
+                boxHeight += LineGap + excerptLayout.Height;
+            }
+        }
+
+        float left = Math.Clamp(nameX + 14f, 8f, Math.Max(8f, viewportWidth - boxWidth - 8f));
+        float below = rowTop + rowHeight + 6f;
+        float above = rowTop - boxHeight - 6f;
+        float top = below + boxHeight <= viewportHeight - 6f ? below : above;
+        top = Math.Clamp(top, 6f, Math.Max(6f, viewportHeight - boxHeight - 6f));
         var box = new Rect(left, top, boxWidth, boxHeight);
-        dc.FillRoundRect(new RoundRect(box, 7f), palette.TooltipBg);
-        dc.StrokeRoundRect(new RoundRect(box, 7f), palette.TooltipBorder, new Stroke(1f));
+        dc.FillRoundRect(new RoundRect(box, 8f), palette.TooltipBg);
+        dc.StrokeRoundRect(new RoundRect(box, 8f), palette.TooltipBorder, new Stroke(1f));
+
         float textX = left + PadX;
         float cursorY = top + PadY;
         dc.PaintLayout(titleLayout, new Point(textX, cursorY), palette.Fg);
-        if (bodyLayout is not null)
+        dc.PaintLayout(rightLayout, new Point(left + boxWidth - PadX - rightLayout.Width, cursorY + (titleLayout.Height - rightLayout.Height) * 0.5f), palette.MutedFg);
+        cursorY += titleLayout.Height + LineGap;
+        dc.PaintLayout(pathLayout, new Point(textX, cursorY), hasPath ? palette.Fg2 : palette.MutedFg);
+        cursorY += pathLayout.Height;
+        if (metaLayout is not null)
         {
-            cursorY += titleLayout.Height + LineGap;
-            dc.PaintLayout(bodyLayout, new Point(textX, cursorY), palette.Fg2);
+            cursorY += LineGap;
+            dc.PaintLayout(metaLayout, new Point(textX, cursorY), palette.MutedFg);
+            cursorY += metaLayout.Height;
         }
+
+        if (searchTitleLayout is not null)
+        {
+            cursorY += SectionGap;
+            dc.PaintLayout(searchTitleLayout, new Point(textX, cursorY), palette.Primary);
+            cursorY += searchTitleLayout.Height;
+            if (excerptLayout is not null)
+            {
+                cursorY += LineGap;
+                dc.PaintLayout(excerptLayout, new Point(textX, cursorY), palette.Fg2);
+            }
+        }
+    }
+
+    private static string BuildHoverMeta(ProcessViewRow viewRow, ProcessRowView row)
+    {
+        var parts = new List<string>(7);
+        if (!viewRow.IsGroup && !string.IsNullOrWhiteSpace(row.UserName))
+        {
+            parts.Add(Loc.T("用户") + " " + row.UserName);
+        }
+
+        if (row.MemoryBytes is { } memory)
+        {
+            parts.Add(Loc.T("内存") + " " + MetricFormatter.FormatProcessMemory(memory));
+        }
+
+        if (row.CpuPercent is { } cpu)
+        {
+            parts.Add("CPU " + MetricFormatter.FormatPercent(cpu));
+        }
+
+        if (row.IsProtected)
+        {
+            parts.Add(Loc.T("受保护"));
+        }
+
+        if (row.IsEfficiencyMode)
+        {
+            parts.Add(Loc.T("效率模式"));
+        }
+
+        if (row.IsSuspended)
+        {
+            parts.Add(Loc.T("已挂起"));
+        }
+        else if (string.Equals(row.Status, "无响应", StringComparison.Ordinal))
+        {
+            parts.Add(Loc.T("无响应"));
+        }
+
+        if (row.IsElevated)
+        {
+            parts.Add(Loc.T("管理员"));
+        }
+
+        if (row.Is32Bit)
+        {
+            parts.Add(Loc.T("32 位"));
+        }
+
+        return string.Join(" · ", parts);
     }
 
     private float DrawBitnessBadge(

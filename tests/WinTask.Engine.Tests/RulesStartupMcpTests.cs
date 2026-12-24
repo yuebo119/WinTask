@@ -267,6 +267,18 @@ public sealed class RulesStartupMcpTests : IDisposable
 
         public ValueTask<IReadOnlyList<McpDiagnosisInfo>> QueryDiagnosisAsync(CancellationToken cancellationToken = default) =>
             ValueTask.FromResult<IReadOnlyList<McpDiagnosisInfo>>([new McpDiagnosisInfo("cpu.saturation", "CPU 高负载", "summary", "Warning", 0.8, "Available")]);
+
+        public ValueTask<IReadOnlyList<McpServiceInfo>> QueryServicesAsync(CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult<IReadOnlyList<McpServiceInfo>>(
+            [
+                new McpServiceInfo("AlphaSvc", "Alpha Service", "Running", "Automatic", false, 1234, false),
+            ]);
+
+        public ValueTask<IReadOnlyList<McpStartupInfo>> QueryStartupAsync(CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult<IReadOnlyList<McpStartupInfo>>(
+            [
+                new McpStartupInfo("Alpha Startup", "Alpha Publisher", true, "RegistryCurrentUser", false, false),
+            ]);
     }
 
     [Test]
@@ -278,6 +290,7 @@ public sealed class RulesStartupMcpTests : IDisposable
         string? init = await protocol.HandleLineAsync("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{}}", data);
         await Assert.That(init).Contains("protocolVersion");
         await Assert.That(init).Contains("WinTask");
+        await Assert.That(init).Contains("\"version\":\"" + AppRuntime.DefaultVersion + "\"");
         await Assert.That(await protocol.HandleLineAsync("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}", data)).IsNull();
 
         string? tools = await protocol.HandleLineAsync("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}", data);
@@ -285,6 +298,9 @@ public sealed class RulesStartupMcpTests : IDisposable
         await Assert.That(tools).Contains("get_performance");
         await Assert.That(tools).Contains("query_history");
         await Assert.That(tools).Contains("get_diagnosis");
+        await Assert.That(tools).Contains("list_services");
+        await Assert.That(tools).Contains("list_startup");
+        await Assert.That(tools).Contains("\"readOnlyHint\":true");
         await Assert.That(tools!).DoesNotContain("kill").Because("MCP interface is read-only");
 
         string? list = await protocol.HandleLineAsync("{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"list_processes\",\"arguments\":{\"limit\":5}}}", data);
@@ -292,6 +308,19 @@ public sealed class RulesStartupMcpTests : IDisposable
         await Assert.That(list!).DoesNotContain("commandLine");
         await Assert.That(list!).DoesNotContain("userName");
         await Assert.That(list!).DoesNotContain("path");
+
+        string? services = await protocol.HandleLineAsync("{\"jsonrpc\":\"2.0\",\"id\":31,\"method\":\"tools/call\",\"params\":{\"name\":\"list_services\",\"arguments\":{}}}", data);
+        await Assert.That(services).Contains("AlphaSvc");
+        await Assert.That(services).Contains("startType");
+        await Assert.That(services!).DoesNotContain("account");
+        await Assert.That(services!).DoesNotContain("imagePath");
+        await Assert.That(services!).DoesNotContain("localSystem");
+
+        string? startup = await protocol.HandleLineAsync("{\"jsonrpc\":\"2.0\",\"id\":32,\"method\":\"tools/call\",\"params\":{\"name\":\"list_startup\",\"arguments\":{}}}", data);
+        await Assert.That(startup).Contains("Alpha Startup");
+        await Assert.That(startup).Contains("RegistryCurrentUser");
+        await Assert.That(startup!).DoesNotContain("command");
+        await Assert.That(startup!).DoesNotContain("targetPath");
 
         string? rejectedTool = await protocol.HandleLineAsync("{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/call\",\"params\":{\"name\":\"end_process\",\"arguments\":{}}}", data);
         await Assert.That(rejectedTool).Contains("tool not allowed");

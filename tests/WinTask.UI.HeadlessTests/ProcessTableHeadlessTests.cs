@@ -1398,6 +1398,235 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(model.Ui.Peek().SelectedConnections).Contains("c2");
     }
 
+    [Test]
+    public async Task Process_table_hover_card_shows_path_and_key_fields_and_clears_on_leave()
+    {
+        ProcessRow[] data = ProcessRowFactory.CreateSynthetic(40);
+        ProcessViewRow[] view = ProcessViewLogic.BuildView(data, null, ProcessSort.Default, ProcessViewMode.List);
+        var table = new ProcessTable
+        {
+            Rows = view,
+            Columns = ProcessRow.DefaultColumns,
+            Selected = new HashSet<ProcessKey>(),
+            RowHeight = 32,
+        };
+        var host = new UiHost(new TableHost(table), 1240, 800);
+        byte[] baseline = RenderFrame(host);
+
+        Element scroll = await Assert.That(host.FindAll(e => HasClass(e, "wt-pt-scroll"))).HasSingleItem();
+        Rect scrollRect = scroll.GetBoundingClientRect();
+        SendPointer(host, RawPointerEventType.Move, scrollRect.Left + 160, scrollRect.Top + 16, PointerButtons.None, PointerButtons.None);
+        host.RunFrames(4);
+
+        ProcessViewRow hovered = view[0];
+        string card = table.LastHoverTooltipText;
+        await Assert.That(card).Contains(hovered.Row.Path!).WithComparison(StringComparison.Ordinal).Because("hover card must show the executable path");
+        await Assert.That(card).Contains("PID " + hovered.Row.Pid.ToString(CultureInfo.InvariantCulture)).WithComparison(StringComparison.Ordinal);
+        await Assert.That(card).Contains("内存").WithComparison(StringComparison.Ordinal);
+        await Assert.That(card).Contains("CPU").WithComparison(StringComparison.Ordinal);
+        byte[] hoveredPixels = RenderFrame(host);
+        await Assert.That(CountPixelDiffs(baseline, hoveredPixels)).IsGreaterThan(500).Because("hover card is painted into the table surface");
+
+        SendPointer(host, RawPointerEventType.Move, -10, -10, PointerButtons.None, PointerButtons.None);
+        host.RunFrames(4);
+        await Assert.That(table.LastHoverTooltipText).IsEqualTo(string.Empty);
+        await Assert.That(CountPixelDiffs(baseline, RenderFrame(host))).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task Management_pages_show_row_hover_cards_with_key_fields_and_wrap_long_paths()
+    {
+        var serviceStore = new FakeServiceStore();
+        string longPath = @"C:\Program Files\VeryLongDirectoryName\" + new string('X', 160) + @"\service.exe";
+        serviceStore.Items.Add(new ServiceInfo("AlphaSvc", "Alpha Service", "Alpha description", ServiceState.Running, ServiceStartType.Automatic, false, 100, "LocalSystem", @"C:\Program Files\Alpha\Alpha.exe", "Net", [], [], false, false));
+        serviceStore.Items.Add(new ServiceInfo("BetaSvc", "Beta Service", "Beta description", ServiceState.Stopped, ServiceStartType.Manual, false, null, "LocalSystem", longPath, "Net", [], [], false, false));
+        var startupStore = new FakeStartupStore();
+        startupStore.Items.Add(new StartupItem("alpha", "Alpha Startup", "Alpha Publisher", null, true, StartupLocationKind.RegistryCurrentUser, "\"C:\\Program Files\\Alpha\\alpha.exe\" --run", @"C:\Program Files\Alpha\alpha.exe", false, false));
+        var connectionStore = new FakeConnectionStore();
+        connectionStore.Items.Add(new ConnectionInfo("c1", ConnectionProtocol.Tcp, ConnectionAddressFamily.IPv4, "127.0.0.1", 5000, "93.184.216.34", 443, ConnectionState.Established, 100, "alpha.exe", @"C:\Program Files\Alpha\alpha.exe", new ProcessKey(100, 1000)));
+
+        AppRuntime runtime = CreateRuntime(services: serviceStore, startup: startupStore, connections: connectionStore);
+        await runtime.Sampler.SampleOnceAsync();
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames(20);
+        AppModel model = page.Model!;
+
+        async Task<Element> HoverRowAsync(Element row)
+        {
+            Rect rect = row.GetBoundingClientRect();
+            SendPointer(host, RawPointerEventType.Move, rect.Left + 120, rect.Top + (rect.Height * 0.5), PointerButtons.None, PointerButtons.None);
+            host.RunFrames(6);
+            List<Element> visible = host.FindAll(e => HasClassToken(e, "wt-row-tip") && string.Equals(e.GetStyleOverride("display"), "block", StringComparison.Ordinal));
+            return await Assert.That(visible).HasSingleItem();
+        }
+
+        async Task LeaveAsync()
+        {
+            SendPointer(host, RawPointerEventType.Move, -10, -10, PointerButtons.None, PointerButtons.None);
+            host.RunFrames(4);
+            await Assert.That(host.FindAll(e => HasClassToken(e, "wt-row-tip") && string.Equals(e.GetStyleOverride("display"), "block", StringComparison.Ordinal)).Count).IsEqualTo(0);
+        }
+
+        model.SetPage(AppPage.Services);
+        await model.LoadServicesAsync();
+        host.RunFrames(20);
+        List<Element> serviceRows = host.FindAll(e => HasClassToken(e, "wt-mt-row"));
+        await Assert.That(serviceRows.Count).IsGreaterThanOrEqualTo(2);
+        Element serviceTip = await HoverRowAsync(serviceRows[0]);
+        string serviceText = serviceTip.TextContent;
+        await Assert.That(serviceText).Contains("Alpha Service").WithComparison(StringComparison.Ordinal);
+        await Assert.That(serviceText).Contains("运行中 · 自动").WithComparison(StringComparison.Ordinal);
+        await Assert.That(serviceText).Contains(@"C:\Program Files\Alpha\Alpha.exe").WithComparison(StringComparison.Ordinal);
+        await Assert.That(serviceText).Contains("Alpha description").WithComparison(StringComparison.Ordinal);
+        float shortHeight = serviceTip.GetBoundingClientRect().Height;
+        await LeaveAsync();
+
+        Element longTip = await HoverRowAsync(serviceRows[1]);
+        await Assert.That(longTip.TextContent).Contains(longPath).WithComparison(StringComparison.Ordinal);
+        float longHeight = longTip.GetBoundingClientRect().Height;
+        await Assert.That(longHeight).IsGreaterThan(shortHeight + 10f).Because("long paths wrap inside the hover card instead of clipping");
+        await LeaveAsync();
+
+        model.SetPage(AppPage.Startup);
+        await model.LoadStartupAsync();
+        host.RunFrames(20);
+        List<Element> startupRows = host.FindAll(e => HasClassToken(e, "wt-mt-row"));
+        await Assert.That(startupRows.Count).IsGreaterThanOrEqualTo(1);
+        Element startupTip = await HoverRowAsync(startupRows[0]);
+        string startupText = startupTip.TextContent;
+        await Assert.That(startupText).Contains("Alpha Startup").WithComparison(StringComparison.Ordinal);
+        await Assert.That(startupText).Contains("已启用").WithComparison(StringComparison.Ordinal);
+        await Assert.That(startupText).Contains("注册表（当前用户）").WithComparison(StringComparison.Ordinal);
+        await Assert.That(startupText).Contains("--run").WithComparison(StringComparison.Ordinal);
+        await LeaveAsync();
+
+        model.SetPage(AppPage.Connections);
+        await model.LoadConnectionsAsync();
+        host.RunFrames(20);
+        List<Element> connectionRows = host.FindAll(e => HasClassToken(e, "wt-mt-row"));
+        await Assert.That(connectionRows.Count).IsGreaterThanOrEqualTo(1);
+        Element connectionTip = await HoverRowAsync(connectionRows[0]);
+        string connectionText = connectionTip.TextContent;
+        await Assert.That(connectionText).Contains("127.0.0.1:5000").WithComparison(StringComparison.Ordinal);
+        await Assert.That(connectionText).Contains("93.184.216.34:443").WithComparison(StringComparison.Ordinal);
+        await Assert.That(connectionText).Contains("TCP · 已建立 · IPv4").WithComparison(StringComparison.Ordinal);
+        await Assert.That(connectionText).Contains(@"C:\Program Files\Alpha\alpha.exe").WithComparison(StringComparison.Ordinal);
+        await LeaveAsync();
+
+        model.SetConnectionGrouped(true);
+        host.RunFrames(20);
+        Element? groupRow = host.FindAll(e => HasClassToken(e, "wt-mt-row") && HasClassToken(e, "group")).FirstOrDefault();
+        await Assert.That(groupRow).IsNotNull();
+        Element groupTip = await HoverRowAsync(groupRow!);
+        await Assert.That(groupTip.TextContent).Contains("个连接").WithComparison(StringComparison.Ordinal);
+        await Assert.That(groupTip.TextContent).Contains(@"C:\Program Files\Alpha\alpha.exe").WithComparison(StringComparison.Ordinal);
+        await LeaveAsync();
+    }
+
+    [Test]
+    public async Task Dark_theme_uses_neutral_graphite_layers_with_readable_contrast()
+    {
+        string block = ExtractCssBlock(ShellStyles.Css, ".wt-app[data-wt-dark=\"true\"]");
+        string chrome = CssToken(block, "--wt-chrome");
+        string bg = CssToken(block, "--wt-bg");
+        string card = CssToken(block, "--wt-card");
+        string surface = CssToken(block, "--wt-surface");
+        string elevated = CssToken(block, "--wt-elevated");
+        string fg = CssToken(block, "--wt-fg");
+        string fg2 = CssToken(block, "--wt-fg2");
+        string muted = CssToken(block, "--wt-muted-fg");
+        string primary = CssToken(block, "--wt-primary");
+
+        string[] layers = [chrome, bg, card, surface, elevated];
+        double previous = -1d;
+        foreach (string layer in layers)
+        {
+            (int r, int g, int b) = ParseHex(layer);
+            await Assert.That(r).IsEqualTo(g).Because("dark layers use neutral graphite without blue cast: " + layer);
+            await Assert.That(g).IsEqualTo(b).Because("dark layers use neutral graphite without blue cast: " + layer);
+            double luminance = RelativeLuminance(layer);
+            await Assert.That(luminance).IsGreaterThan(previous).Because("layers ascending chrome < bg < card < surface < elevated");
+            previous = luminance;
+        }
+
+        await Assert.That(ContrastRatio(fg, card)).IsGreaterThanOrEqualTo(7d);
+        await Assert.That(ContrastRatio(fg2, card)).IsGreaterThanOrEqualTo(4.5d);
+        await Assert.That(ContrastRatio(muted, card)).IsGreaterThanOrEqualTo(4.5d);
+        await Assert.That(ContrastRatio(primary, card)).IsGreaterThanOrEqualTo(4.5d);
+
+        ProcessRow[] data = ProcessRowFactory.CreateSynthetic(5);
+        ProcessViewRow[] view = ProcessViewLogic.BuildView(data, null, ProcessSort.Default, ProcessViewMode.List);
+        var tableHost = new UiHost(new DarkScrollHost(view), 1240, 800);
+        byte[] pixels = RenderFrame(tableHost);
+        int offset = (700 * 1240 + 600) * 4;
+        (int cardR, int cardG, int cardB) = ParseHex(card);
+        await Assert.That(pixels[offset]).IsEqualTo((byte)cardR).Because("dark table surface matches the CSS card layer");
+        await Assert.That(pixels[offset + 1]).IsEqualTo((byte)cardG);
+        await Assert.That(pixels[offset + 2]).IsEqualTo((byte)cardB);
+    }
+
+    private static string ExtractCssBlock(string css, string selector)
+    {
+        int start = css.IndexOf(selector + " {", StringComparison.Ordinal);
+        if (start < 0)
+        {
+            return string.Empty;
+        }
+
+        int open = css.IndexOf('{', start);
+        int close = css.IndexOf('}', open + 1);
+        return close > open ? css[(open + 1)..close] : string.Empty;
+    }
+
+    private static string CssToken(string block, string token)
+    {
+        int start = block.IndexOf(token + ":", StringComparison.Ordinal);
+        if (start < 0)
+        {
+            return string.Empty;
+        }
+
+        int valueStart = start + token.Length + 1;
+        int end = block.IndexOf(';', valueStart);
+        return end > valueStart ? block[valueStart..end].Trim() : string.Empty;
+    }
+
+    private static (int R, int G, int B) ParseHex(string value)
+    {
+        if (!value.StartsWith('#') || value.Length < 7)
+        {
+            return (-1, -1, -1);
+        }
+
+        return (
+            int.Parse(value.AsSpan(1, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture),
+            int.Parse(value.AsSpan(3, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture),
+            int.Parse(value.AsSpan(5, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture));
+    }
+
+    private static double RelativeLuminance(string hex)
+    {
+        (int r, int g, int b) = ParseHex(hex);
+        static double Linear(int channel)
+        {
+            double s = channel / 255d;
+            return s <= 0.04045d ? s / 12.92d : Math.Pow((s + 0.055d) / 1.055d, 2.4d);
+        }
+
+        return (0.2126d * Linear(r)) + (0.7152d * Linear(g)) + (0.0722d * Linear(b));
+    }
+
+    private static double ContrastRatio(string first, string second)
+    {
+        double a = RelativeLuminance(first);
+        double b = RelativeLuminance(second);
+        double lighter = Math.Max(a, b);
+        double darker = Math.Min(a, b);
+        return (lighter + 0.05d) / (darker + 0.05d);
+    }
+
     private static void PressKey(UiHost host, PhysicalKey key, string logical, string text, KeyModifiers modifiers = KeyModifiers.None)
     {
         var raw = new RawKeyEvent(RawKeyEventType.Down, key, modifiers, false, 0, TimeSpan.Zero, logical);
@@ -1617,6 +1846,21 @@ public sealed class ProcessTableHeadlessTests
         Color darkThumb = scroll.ComputedStyle.ScrollbarColor.Thumb.Value;
         await Assert.That(darkThumb.Equals(lightThumb)).IsFalse();
         await Assert.That(darkThumb.Equals(Color.FromRgb(255, 255, 255))).IsFalse();
+    }
+
+    private sealed class TableHost : Component
+    {
+        private readonly ProcessTable _table;
+
+        public TableHost(ProcessTable table) => _table = table;
+
+        protected override string GlobalStyleSheet => ShellStyles.Css;
+
+        protected override Node Build() => new Div
+        {
+            Class = "wt-app",
+            Children = [_table],
+        };
     }
 
     private sealed class DarkScrollHost : Component

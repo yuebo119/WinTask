@@ -1004,7 +1004,12 @@ public sealed class WinTaskApp : Application
         {
             _mcpServer = new McpPipeServer(
                 pipeName,
-                new RuntimeMcpDataSource(bootstrap.Runtime.Snapshots, bootstrap.Runtime.History, bootstrap.Runtime.Diagnosis));
+                new RuntimeMcpDataSource(
+                    bootstrap.Runtime.Snapshots,
+                    bootstrap.Runtime.History,
+                    bootstrap.Runtime.Diagnosis,
+                    bootstrap.Runtime.Services,
+                    bootstrap.Runtime.Startup));
             _mcpServer.Start();
             _mcpPipeName = pipeName;
             bootstrap.Log.Info("mcp", "MCP 只读接口已启动（同用户命名管道）");

@@ -21,21 +21,34 @@ public interface IMcpDataSource
     ValueTask<IReadOnlyList<McpHistoryFrameInfo>> QueryHistoryAsync(long fromUnixMs, long toUnixMs, CancellationToken cancellationToken = default);
 
     ValueTask<IReadOnlyList<McpDiagnosisInfo>> QueryDiagnosisAsync(CancellationToken cancellationToken = default);
+
+    ValueTask<IReadOnlyList<McpServiceInfo>> QueryServicesAsync(CancellationToken cancellationToken = default);
+
+    ValueTask<IReadOnlyList<McpStartupInfo>> QueryStartupAsync(CancellationToken cancellationToken = default);
 }
 
-/// <summary>Runtime-backed MCP data source: snapshot rows, system metrics, local history and diagnosis.</summary>
+/// <summary>Runtime-backed MCP data source: snapshot rows, system metrics, local history, diagnosis and management summaries.</summary>
 public sealed class RuntimeMcpDataSource : IMcpDataSource
 {
     private readonly SnapshotStore _snapshots;
     private readonly IHistoryService? _history;
     private readonly IDiagnosisService? _diagnosis;
+    private readonly IServiceStore? _services;
+    private readonly IStartupStore? _startup;
 
-    public RuntimeMcpDataSource(SnapshotStore snapshots, IHistoryService? history, IDiagnosisService? diagnosis)
+    public RuntimeMcpDataSource(
+        SnapshotStore snapshots,
+        IHistoryService? history,
+        IDiagnosisService? diagnosis,
+        IServiceStore? services = null,
+        IStartupStore? startup = null)
     {
         ArgumentNullException.ThrowIfNull(snapshots);
         _snapshots = snapshots;
         _history = history;
         _diagnosis = diagnosis;
+        _services = services;
+        _startup = startup;
     }
 
     public ValueTask<IReadOnlyList<McpProcessInfo>> QueryProcessesAsync(int limit, CancellationToken cancellationToken = default)
@@ -141,6 +154,65 @@ public sealed class RuntimeMcpDataSource : IMcpDataSource
 
         return items;
     }
+
+    public async ValueTask<IReadOnlyList<McpServiceInfo>> QueryServicesAsync(CancellationToken cancellationToken = default)
+    {
+        if (_services is null)
+        {
+            return Array.Empty<McpServiceInfo>();
+        }
+
+        Result<IReadOnlyList<ServiceInfo>> result = await _services.QueryAllAsync(cancellationToken).ConfigureAwait(false);
+        if (!result.IsSuccess)
+        {
+            return Array.Empty<McpServiceInfo>();
+        }
+
+        var items = new List<McpServiceInfo>(result.Value.Count);
+        for (int i = 0; i < result.Value.Count; i++)
+        {
+            ServiceInfo service = result.Value[i];
+            items.Add(new McpServiceInfo(
+                service.Name,
+                service.DisplayName,
+                service.Status.ToString(),
+                service.StartType.ToString(),
+                service.DelayedAutoStart,
+                service.Pid,
+                ManagementProtection.IsProtectedService(service)));
+        }
+
+        return items;
+    }
+
+    public async ValueTask<IReadOnlyList<McpStartupInfo>> QueryStartupAsync(CancellationToken cancellationToken = default)
+    {
+        if (_startup is null)
+        {
+            return Array.Empty<McpStartupInfo>();
+        }
+
+        Result<IReadOnlyList<StartupItem>> result = await _startup.QueryAsync(cancellationToken).ConfigureAwait(false);
+        if (!result.IsSuccess)
+        {
+            return Array.Empty<McpStartupInfo>();
+        }
+
+        var items = new List<McpStartupInfo>(result.Value.Count);
+        for (int i = 0; i < result.Value.Count; i++)
+        {
+            StartupItem item = result.Value[i];
+            items.Add(new McpStartupInfo(
+                item.Name,
+                item.Publisher,
+                item.IsEnabled,
+                item.Location.ToString(),
+                item.RequiresAdmin,
+                item.IsInvalid));
+        }
+
+        return items;
+    }
 }
 
 /// <summary>
@@ -152,7 +224,7 @@ public sealed class McpProtocol
     public const int MaxRequestBytes = 64 * 1024;
     public const int DefaultTimeoutMs = 5_000;
 
-    private static readonly string[] s_tools = ["list_processes", "get_performance", "query_history", "get_diagnosis"];
+    private static readonly string[] s_tools = ["list_processes", "get_performance", "query_history", "get_diagnosis", "list_services", "list_startup"];
 
     private readonly int _timeoutMs;
 
@@ -213,7 +285,7 @@ public sealed class McpProtocol
 
             if (string.Equals(method, "initialize", StringComparison.Ordinal))
             {
-                string result = "{\"protocolVersion\":\"2024-11-05\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"WinTask\",\"version\":\"0.3.0\"}}";
+                string result = "{\"protocolVersion\":\"2024-11-05\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"WinTask\",\"version\":" + Quote(AppRuntime.DefaultVersion) + "}}";
                 return SuccessResponse(idToken, result);
             }
 
@@ -225,10 +297,12 @@ public sealed class McpProtocol
             if (string.Equals(method, "tools/list", StringComparison.Ordinal))
             {
                 string result = "{\"tools\":["
-                    + "{\"name\":\"list_processes\",\"description\":\"Read-only process snapshot (PID/name/CPU/memory/disk/network/GPU; no command line/account/path)\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"limit\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":200}}}}"
-                    + ",{\"name\":\"get_performance\",\"description\":\"Read-only system CPU/memory summary\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}}"
-                    + ",{\"name\":\"query_history\",\"description\":\"Read-only local history frames (last hour by default, range up to 30 days)\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"range\":{\"type\":\"string\",\"enum\":[\"1h\",\"24h\",\"7d\"]},\"fromUnixMs\":{\"type\":\"integer\"},\"toUnixMs\":{\"type\":\"integer\"}}}}"
-                    + ",{\"name\":\"get_diagnosis\",\"description\":\"Read-only local Why Slow diagnosis summary\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}}"
+                    + "{\"name\":\"list_processes\",\"description\":\"Read-only process snapshot (PID/name/CPU/memory/disk/network/GPU; no command line/account/path)\",\"annotations\":{\"readOnlyHint\":true},\"inputSchema\":{\"type\":\"object\",\"properties\":{\"limit\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":200}}}}"
+                    + ",{\"name\":\"get_performance\",\"description\":\"Read-only system CPU/memory summary\",\"annotations\":{\"readOnlyHint\":true},\"inputSchema\":{\"type\":\"object\",\"properties\":{}}}"
+                    + ",{\"name\":\"query_history\",\"description\":\"Read-only local history frames (last hour by default, range up to 30 days)\",\"annotations\":{\"readOnlyHint\":true},\"inputSchema\":{\"type\":\"object\",\"properties\":{\"range\":{\"type\":\"string\",\"enum\":[\"1h\",\"24h\",\"7d\"]},\"fromUnixMs\":{\"type\":\"integer\"},\"toUnixMs\":{\"type\":\"integer\"}}}}"
+                    + ",{\"name\":\"get_diagnosis\",\"description\":\"Read-only local Why Slow diagnosis summary\",\"annotations\":{\"readOnlyHint\":true},\"inputSchema\":{\"type\":\"object\",\"properties\":{}}}"
+                    + ",{\"name\":\"list_services\",\"description\":\"Read-only Windows service summary (name/display/status/start type/PID/protected; no account/image path)\",\"annotations\":{\"readOnlyHint\":true},\"inputSchema\":{\"type\":\"object\",\"properties\":{}}}"
+                    + ",{\"name\":\"list_startup\",\"description\":\"Read-only startup entries (name/publisher/enabled/location/flags; no command line or paths)\",\"annotations\":{\"readOnlyHint\":true},\"inputSchema\":{\"type\":\"object\",\"properties\":{}}}"
                     + "]}";
                 return SuccessResponse(idToken, result);
             }
@@ -355,6 +429,18 @@ public sealed class McpProtocol
                 {
                     IReadOnlyList<McpDiagnosisInfo> diagnoses = await data.QueryDiagnosisAsync(cancellationToken).ConfigureAwait(false);
                     return JsonSerializer.Serialize(new List<McpDiagnosisInfo>(diagnoses), DomainJsonContext.Default.ListMcpDiagnosisInfo);
+                }
+
+            case "list_services":
+                {
+                    IReadOnlyList<McpServiceInfo> services = await data.QueryServicesAsync(cancellationToken).ConfigureAwait(false);
+                    return JsonSerializer.Serialize(new List<McpServiceInfo>(services), DomainJsonContext.Default.ListMcpServiceInfo);
+                }
+
+            case "list_startup":
+                {
+                    IReadOnlyList<McpStartupInfo> startup = await data.QueryStartupAsync(cancellationToken).ConfigureAwait(false);
+                    return JsonSerializer.Serialize(new List<McpStartupInfo>(startup), DomainJsonContext.Default.ListMcpStartupInfo);
                 }
 
             default:

@@ -2150,3 +2150,7 @@ C# 15 / .NET 11 NativeAOT 单文件 · 无服务 · 无驱动 · 零遥测 · �
 可执行文件: {0} || Executable: {0}
 进程角色 || Process role
 32 位 || 32-bit
+路径不可用 || Path unavailable
+个进程 || processes
+个连接 || connections
+搜索命中： || Search hit: 

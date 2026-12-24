@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using AwAUI;
 using AwAUI.Platform;
 using AwAUI.UI;
 using WinTask.Domain;
@@ -141,7 +142,9 @@ internal static class ManagementUi
         Action<PointerEvent>? onRightClick = null,
         IEnumerable<Node>? cells = null,
         string? ariaLabel = null,
-        Ref<Element>? rowRef = null)
+        Ref<Element>? rowRef = null,
+        Action<PointerEvent>? onPointerEnter = null,
+        Action<PointerEvent>? onPointerLeave = null)
     {
         var row = new Div
         {
@@ -151,6 +154,8 @@ internal static class ManagementUi
             Role = Role.Row,
             OnClick = onClick,
             OnDoubleClick = onDoubleClick,
+            OnPointerEnter = onPointerEnter,
+            OnPointerLeave = onPointerLeave,
             OnPointerDown = e =>
             {
                 if (e.Button == PointerButtons.Right)
@@ -258,4 +263,142 @@ internal static class ManagementUi
             || path.EndsWith(".dll", StringComparison.OrdinalIgnoreCase)
             || path.EndsWith(".ico", StringComparison.OrdinalIgnoreCase)
             || path.EndsWith(".cpl", StringComparison.OrdinalIgnoreCase));
+
+    internal readonly record struct HoverField(string Label, string Value, bool Mono = false);
+
+    /// <summary>Builds one hidden hover detail card for a management row; shown by <see cref="RowTipController"/>.</summary>
+    internal static Div HoverTip(Ref<Element> tipRef, string title, string? subtitle, IReadOnlyList<HoverField> fields, string? note = null)
+    {
+        var tip = new Div
+        {
+            Class = "wt-row-tip",
+            Ref = tipRef,
+            Style = "display:none;",
+        };
+        tip.Attributes["role"] = "tooltip";
+        tip.Attributes["aria-hidden"] = "true";
+        var head = new Div { Class = "wt-row-tip-head" };
+        head.Children.Add(new Text(string.IsNullOrWhiteSpace(title) ? "—" : title) { Class = "wt-row-tip-title" });
+        if (!string.IsNullOrWhiteSpace(subtitle))
+        {
+            head.Children.Add(new Text(subtitle!) { Class = "wt-row-tip-sub" });
+        }
+
+        tip.Children.Add(head);
+        if (fields.Count > 0)
+        {
+            var kv = new Div { Class = "wt-row-tip-kv" };
+            for (int i = 0; i < fields.Count; i++)
+            {
+                HoverField field = fields[i];
+                var line = new Div { Class = "wt-row-tip-field" };
+                line.Children.Add(new Text(field.Label) { Class = "wt-row-tip-label" });
+                line.Children.Add(new Text(string.IsNullOrWhiteSpace(field.Value) ? "—" : field.Value)
+                {
+                    Class = field.Mono ? "wt-row-tip-value mono" : "wt-row-tip-value",
+                });
+                kv.Children.Add(line);
+            }
+
+            tip.Children.Add(kv);
+        }
+
+        if (!string.IsNullOrWhiteSpace(note))
+        {
+            tip.Children.Add(new Text(Shorten(note!, 220)) { Class = "wt-row-tip-note" });
+        }
+
+        return tip;
+    }
+
+    private static string Shorten(string text, int max)
+    {
+        if (text.Length <= max)
+        {
+            return text;
+        }
+
+        return text[..(max - 1)] + "…";
+    }
+}
+
+/// <summary>
+/// Shows one hover card at a time above the management page using page-relative absolute coordinates.
+/// Cards are prebuilt per rendered row and toggled with style overrides, so hovering never rebuilds the table.
+/// </summary>
+internal sealed class RowTipController
+{
+    private readonly Ref<Element> _pageRef = new();
+    private Element? _active;
+
+    public Ref<Element> PageRootRef => _pageRef;
+
+    public void Show(Ref<Element> tipRef, PointerEvent e, Action<Action>? requestAfterLayout)
+    {
+        Element? tip = tipRef.Current;
+        Element? page = _pageRef.Current;
+        Element? row = e.CurrentTarget;
+        if (tip is null || page is null || row is null)
+        {
+            return;
+        }
+
+        if (_active is not null && !ReferenceEquals(_active, tip))
+        {
+            _active.SetStyleOverride("display", "none");
+        }
+
+        Rect rowRect = row.GetBoundingClientRect();
+        Rect pageRect = page.GetBoundingClientRect();
+        if (rowRect.Width <= 0 || rowRect.Height <= 0 || pageRect.Width <= 0 || pageRect.Height <= 0)
+        {
+            return;
+        }
+
+        _active = tip;
+        tip.SetStyleOverride("left", (rowRect.Left - pageRect.Left + 16).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + "px");
+        tip.SetStyleOverride("top", (rowRect.Bottom - pageRect.Top + 6).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + "px");
+        tip.SetStyleOverride("display", "block");
+        requestAfterLayout?.Invoke(() => Adjust(tip, rowRect, pageRect));
+    }
+
+    private void Adjust(Element tip, Rect rowRect, Rect pageRect)
+    {
+        if (!ReferenceEquals(_active, tip))
+        {
+            return;
+        }
+
+        Rect tipRect = tip.GetBoundingClientRect();
+        if (tipRect.Width <= 0 || tipRect.Height <= 0)
+        {
+            return;
+        }
+
+        double left = rowRect.Left - pageRect.Left + 16;
+        left = Math.Clamp(left, 8, Math.Max(8, pageRect.Width - tipRect.Width - 8));
+        double top = rowRect.Bottom - pageRect.Top + 6;
+        if (top + tipRect.Height > pageRect.Height - 8)
+        {
+            top = rowRect.Top - pageRect.Top - tipRect.Height - 6;
+        }
+
+        top = Math.Clamp(top, 8, Math.Max(8, pageRect.Height - tipRect.Height - 8));
+        tip.SetStyleOverride("left", left.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + "px");
+        tip.SetStyleOverride("top", top.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + "px");
+    }
+
+    public void Hide(Ref<Element> tipRef)
+    {
+        if (tipRef.Current is { } tip && ReferenceEquals(_active, tip))
+        {
+            Hide();
+        }
+    }
+
+    public void Hide()
+    {
+        _active?.SetStyleOverride("display", "none");
+        _active = null;
+    }
 }

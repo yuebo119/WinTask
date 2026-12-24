@@ -22,6 +22,8 @@ namespace WinTask.Domain;
 [JsonSerializable(typeof(McpPerformanceInfo))]
 [JsonSerializable(typeof(List<McpHistoryFrameInfo>))]
 [JsonSerializable(typeof(List<McpDiagnosisInfo>))]
+[JsonSerializable(typeof(List<McpServiceInfo>))]
+[JsonSerializable(typeof(List<McpStartupInfo>))]
 public partial class DomainJsonContext : JsonSerializerContext
 {
 }

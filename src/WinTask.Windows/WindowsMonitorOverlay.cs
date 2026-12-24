@@ -332,12 +332,12 @@ public sealed unsafe class WindowsMonitorOverlay : IDisposable
         nint bitmap = TrayNative.CreateCompatibleBitmap(dc, width, height);
         nint previousBitmap = TrayNative.SelectObject(memoryDc, bitmap);
 
-        uint background = model.Dark ? Rgb(31, 31, 36) : Rgb(250, 250, 252);
-        uint border = model.Dark ? Rgb(63, 63, 70) : Rgb(228, 228, 231);
-        uint titleColor = model.Dark ? Rgb(244, 244, 245) : Rgb(24, 24, 27);
-        uint bodyColor = model.Dark ? Rgb(212, 212, 216) : Rgb(63, 63, 70);
-        uint mutedColor = model.Dark ? Rgb(161, 161, 170) : Rgb(113, 113, 122);
-        uint trackColor = model.Dark ? Rgb(52, 52, 60) : Rgb(232, 232, 236);
+        uint background = model.Dark ? Rgb(31, 31, 31) : Rgb(250, 250, 252);
+        uint border = model.Dark ? Rgb(61, 61, 61) : Rgb(228, 228, 231);
+        uint titleColor = model.Dark ? Rgb(237, 237, 237) : Rgb(24, 24, 27);
+        uint bodyColor = model.Dark ? Rgb(198, 198, 198) : Rgb(63, 63, 70);
+        uint mutedColor = model.Dark ? Rgb(149, 149, 149) : Rgb(113, 113, 122);
+        uint trackColor = model.Dark ? Rgb(46, 46, 46) : Rgb(232, 232, 236);
 
         var full = new TrayRect { Left = 0, Top = 0, Right = width, Bottom = height };
         nint backgroundBrush = TrayNative.CreateSolidBrush(background);
@@ -455,7 +455,7 @@ public sealed unsafe class WindowsMonitorOverlay : IDisposable
         TrayNative.DrawTextW(dc, model.Title, model.Title.Length, &titleRect, DrawLeft | DrawVCenter | DrawSingleLine | DrawNoPrefix);
 
         int dividerY = padding + headerHeight + (int)Math.Round(2 * scale);
-        nint dividerBrush = TrayNative.CreateSolidBrush(model.Dark ? Rgb(50, 50, 57) : Rgb(238, 238, 241));
+        nint dividerBrush = TrayNative.CreateSolidBrush(model.Dark ? Rgb(46, 46, 46) : Rgb(238, 238, 241));
         var divider = new TrayRect { Left = padding, Top = dividerY, Right = width - padding, Bottom = dividerY + 1 };
         TrayNative.FillRect(dc, &divider, dividerBrush);
         TrayNative.DeleteObject(dividerBrush);

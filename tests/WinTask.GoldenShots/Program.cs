@@ -120,8 +120,10 @@ internal static class Program
 
         // Process page and overlay variants with the latest snapshot.
         Shot(outDir, textEngine, runtime, "processes-light-1240x800.png");
+        Shot(outDir, textEngine, runtime, "processes-hover-1240x800.png", hover: host => host.HoverProcessRow(2));
         Shot(outDir, textEngine, runtime, "processes-sorted-memory-1240x800.png", setup: model => model.SetSort(new ProcessSort(ProcessColumnKey.Memory, Descending: true)));
         Shot(outDir, textEngine, runtime, "processes-dark-1240x800.png", configure: s => s.Appearance.Theme = AppTheme.Dark);
+        Shot(outDir, textEngine, runtime, "processes-dark-hover-1240x800.png", configure: s => s.Appearance.Theme = AppTheme.Dark, hover: host => host.HoverProcessRow(2));
         Shot(outDir, textEngine, runtime, "processes-high-contrast-1240x800.png", configure: s => s.Appearance.HighContrast = true);
         Shot(outDir, textEngine, runtime, "processes-200pct-1240x800.png", width: 1240, height: 800, scale: 2f);
         Shot(outDir, textEngine, runtime, "processes-960x600.png", width: 960, height: 600);
@@ -174,6 +176,16 @@ internal static class Program
             model.LoadServicesAsync().GetAwaiter().GetResult();
             model.SelectOnlyService(model.Services.Peek()[0].Name);
         });
+        Shot(outDir, textEngine, runtime, "services-hover-1240x800.png", setup: model =>
+        {
+            model.SetPage(AppPage.Services);
+            model.LoadServicesAsync().GetAwaiter().GetResult();
+        }, hover: host => host.HoverNthClass("wt-mt-row", 1));
+        Shot(outDir, textEngine, runtime, "services-dark-hover-1240x800.png", configure: s => s.Appearance.Theme = AppTheme.Dark, setup: model =>
+        {
+            model.SetPage(AppPage.Services);
+            model.LoadServicesAsync().GetAwaiter().GetResult();
+        }, hover: host => host.HoverNthClass("wt-mt-row", 1));
         Shot(outDir, textEngine, runtime, "service-context-menu-1240x800.png", setup: model =>
         {
             model.SetPage(AppPage.Services);
@@ -192,6 +204,11 @@ internal static class Program
             model.SetPage(AppPage.Startup);
             model.LoadStartupAsync().GetAwaiter().GetResult();
         });
+        Shot(outDir, textEngine, runtime, "startup-hover-1240x800.png", setup: model =>
+        {
+            model.SetPage(AppPage.Startup);
+            model.LoadStartupAsync().GetAwaiter().GetResult();
+        }, hover: host => host.HoverNthClass("wt-mt-row", 1));
         Shot(outDir, textEngine, runtime, "startup-detail-1240x800.png", setup: model =>
         {
             model.SetPage(AppPage.Startup);
@@ -203,6 +220,11 @@ internal static class Program
             model.SetPage(AppPage.Connections);
             model.LoadConnectionsAsync().GetAwaiter().GetResult();
         });
+        Shot(outDir, textEngine, runtime, "connections-hover-1240x800.png", setup: model =>
+        {
+            model.SetPage(AppPage.Connections);
+            model.LoadConnectionsAsync().GetAwaiter().GetResult();
+        }, hover: host => host.HoverNthClass("wt-mt-row", 1));
         Shot(outDir, textEngine, runtime, "connections-grouped-1240x800.png", setup: model =>
         {
             model.SetPage(AppPage.Connections);
@@ -716,7 +738,8 @@ internal static class Program
         int height = 800,
         float scale = 1f,
         Action<AppSettings>? configure = null,
-        Action<AppModel>? setup = null)
+        Action<AppModel>? setup = null,
+        Action<OffscreenHost>? hover = null)
     {
         var settings = new AppSettings();
         settings.Language.Preference = s_defaultLanguage;
@@ -726,6 +749,8 @@ internal static class Program
         page.RefreshNow();
         host.RunStable();
         setup?.Invoke(page.Model!);
+        host.RunStable();
+        hover?.Invoke(host);
         host.Capture(Path.Combine(outDir, fileName));
         Console.WriteLine("Captured " + fileName);
     }
@@ -1333,6 +1358,73 @@ internal static class Program
             for (int i = 0; i < 20 && _root.NeedsFrame; i++)
             {
                 _root.RunFrame();
+            }
+        }
+
+        public void PointerAt(double x, double y)
+        {
+            var raw = new RawPointerEvent(
+                RawPointerEventType.Move,
+                PointerType.Mouse,
+                1,
+                new Point((float)x, (float)y),
+                PointerButtons.None,
+                PointerButtons.None,
+                KeyModifiers.None,
+                TimeSpan.Zero,
+                1f,
+                0f,
+                0f,
+                false);
+            _root.Input.DispatchPointer(in raw);
+            RunStable();
+        }
+
+        public void HoverProcessRow(int rowIndex, int rowHeight = 32)
+        {
+            Element? scroll = FindClass(RootElement, "wt-pt-scroll");
+            if (scroll is null)
+            {
+                return;
+            }
+
+            Rect rect = scroll.GetBoundingClientRect();
+            if (rect.Width <= 0 || rect.Height <= 0)
+            {
+                return;
+            }
+
+            PointerAt(rect.Left + 160, rect.Top + rowIndex * rowHeight + (rowHeight * 0.5));
+        }
+
+        public void HoverNthClass(string className, int index)
+        {
+            var matches = new List<Element>();
+            CollectClass(RootElement, className, matches);
+            if (index < 0 || index >= matches.Count)
+            {
+                return;
+            }
+
+            Rect rect = matches[index].GetBoundingClientRect();
+            if (rect.Width <= 0 || rect.Height <= 0)
+            {
+                return;
+            }
+
+            PointerAt(rect.Left + Math.Min(220, rect.Width * 0.4), rect.Top + (rect.Height * 0.5));
+        }
+
+        private static void CollectClass(Element root, string className, List<Element> matches)
+        {
+            if (root.HasClass(className))
+            {
+                matches.Add(root);
+            }
+
+            for (int i = 0; i < root.Children.Count; i++)
+            {
+                CollectClass(root.Children[i], className, matches);
             }
         }
 

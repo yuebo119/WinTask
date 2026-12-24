@@ -169,3 +169,20 @@ public sealed record McpDiagnosisInfo(
     string Severity,
     double Confidence,
     string Status);
+
+public sealed record McpServiceInfo(
+    string Name,
+    string DisplayName,
+    string Status,
+    string StartType,
+    bool DelayedAutoStart,
+    uint? Pid,
+    bool IsProtected);
+
+public sealed record McpStartupInfo(
+    string Name,
+    string? Publisher,
+    bool IsEnabled,
+    string Location,
+    bool RequiresAdmin,
+    bool IsInvalid);
