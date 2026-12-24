@@ -368,6 +368,10 @@ internal sealed record ProcessTablePalette
 
     public Color DangerBorder { get; init; }
 
+    public Color TooltipBg { get; init; }
+
+    public Color TooltipBorder { get; init; }
+
     public bool HighContrast { get; init; }
 
     public bool IsDark { get; init; }
@@ -438,6 +442,8 @@ internal sealed record ProcessTablePalette
         Danger = Color.FromRgb(220, 38, 38),
         DangerSoft = Color.FromRgba(220, 38, 38, 23),
         DangerBorder = Color.FromRgba(220, 38, 38, 56),
+        TooltipBg = Color.FromRgb(255, 255, 255),
+        TooltipBorder = Color.FromRgb(216, 219, 226),
     };
 
     private static readonly ProcessTablePalette Dark = new()
@@ -466,6 +472,8 @@ internal sealed record ProcessTablePalette
         Danger = Color.FromRgb(240, 123, 123),
         DangerSoft = Color.FromRgba(240, 123, 123, 31),
         DangerBorder = Color.FromRgba(240, 123, 123, 61),
+        TooltipBg = Color.FromRgb(30, 35, 44),
+        TooltipBorder = Color.FromRgb(59, 67, 82),
         IsDark = true,
     };
 
@@ -495,6 +503,8 @@ internal sealed record ProcessTablePalette
         Danger = Light.Danger,
         DangerSoft = Light.DangerSoft,
         DangerBorder = Light.DangerBorder,
+        TooltipBg = Light.TooltipBg,
+        TooltipBorder = Color.FromRgb(0, 0, 0),
         HighContrast = true,
     };
 
@@ -524,6 +534,8 @@ internal sealed record ProcessTablePalette
         Danger = Dark.Danger,
         DangerSoft = Dark.DangerSoft,
         DangerBorder = Dark.DangerBorder,
+        TooltipBg = Dark.TooltipBg,
+        TooltipBorder = Color.FromRgb(255, 255, 255),
         HighContrast = true,
         IsDark = true,
     };
@@ -570,6 +582,8 @@ internal sealed class ProcessTablePainter
     private const byte StyleBadge = 4;
     private const byte StyleGlyph = 5;
     private const byte StylePower = 6;
+    private const byte StyleTooltipTitle = 7;
+    private const byte StyleTooltipBody = 8;
 
     private static readonly ParagraphStyle[] s_styles =
     [
@@ -580,6 +594,8 @@ internal sealed class ProcessTablePainter
         SingleLine(12f, FontWeight.Medium),
         SingleLine(11f, FontWeight.Bold),
         SingleLine(12f, FontWeight.Normal),
+        SingleLine(12f, FontWeight.SemiBold),
+        Wrapped(11.5f, FontWeight.Normal, 2),
     ];
 
     private readonly Dictionary<TextKey, TextLayout> _textCache = new();
@@ -608,6 +624,14 @@ internal sealed class ProcessTablePainter
         TextStyle = new TextStyle { FontSize = size, FontWeight = weight, FontFamilies = TextEngineFactory.DefaultFontFamilies },
         MaxLines = 1,
         WhiteSpace = WhiteSpace.NoWrap,
+        Ellipsis = ParagraphStyle.HorizontalEllipsis,
+    };
+
+    private static ParagraphStyle Wrapped(float size, FontWeight weight, int maxLines) => new()
+    {
+        TextStyle = new TextStyle { FontSize = size, FontWeight = weight, FontFamilies = TextEngineFactory.DefaultFontFamilies },
+        MaxLines = maxLines,
+        WhiteSpace = WhiteSpace.Normal,
         Ellipsis = ParagraphStyle.HorizontalEllipsis,
     };
 
@@ -682,6 +706,22 @@ internal sealed class ProcessTablePainter
         }
 
         float viewportWidthF = viewportWidth;
+        float hoverNameX = 0f;
+        double hoverNameAcc = 0d;
+        for (int c = 0; c < columns.Count; c++)
+        {
+            if (columns[c] == ProcessColumnKey.Name)
+            {
+                hoverNameX = (float)hoverNameAcc;
+                break;
+            }
+
+            if (c < layout.Widths.Length)
+            {
+                hoverNameAcc += layout.Widths[c];
+            }
+        }
+
         ProcessColumnKey sortedKey = table.Model?.Ui.Peek().Sort.Key ?? ProcessColumnKey.Cpu;
         ProcessColumnKey? dragKey = table.DragColumnKey;
         double dragOffsetX = table.DragColumnOffsetX;
@@ -800,6 +840,19 @@ internal sealed class ProcessTablePainter
             }
         }
 
+        if (hoverIndex >= 0 && hoverIndex < rows.Length && table.DragColumnKey is null)
+        {
+            ProcessViewRow hovered = rows[hoverIndex];
+            if (!hovered.IsSection)
+            {
+                float hoverTop = (float)(hoverIndex * (double)rowHeight - scrollY);
+                if (hoverTop + rowHeight > 0f && hoverTop < viewportHeight)
+                {
+                    DrawSearchTooltip(dc, engine, palette, table, hovered, hoverNameX, hoverTop, rowHeight, viewportWidth, viewportHeight);
+                }
+            }
+        }
+
         PublishStats(table);
     }
 
@@ -882,7 +935,36 @@ internal sealed class ProcessTablePainter
         float rightReserve = viewRow.IsGroup ? 8f : 34f;
         float available = Math.Max(8f, width - x - rightReserve);
         bool show32Bit = row.Is32Bit;
-        float primaryAvailable = show32Bit ? Math.Max(8f, available - 46f) : available;
+        string countText = viewRow.IsGroup ? string.Create(CultureInfo.InvariantCulture, $"({viewRow.ChildCount})") : string.Empty;
+        TextLayout? countLayout = null;
+        TextLayout? chipLayout = null;
+        float primaryAvailable;
+        string? exeHint = ProcessNameUi.ExeHint(row);
+        string? searchHint = ProcessNameUi.SearchHint(viewRow, table.SearchText);
+        if (searchHint is not null)
+        {
+            float remaining = available;
+            if (show32Bit)
+            {
+                remaining -= 46f;
+            }
+
+            if (viewRow.IsGroup)
+            {
+                countLayout = Layout(engine, countText, StyleStatus, 52f);
+                remaining -= Math.Min(countLayout.Width, 52f) + 5f;
+            }
+
+            float chipTextBudget = Math.Max(24f, Math.Min(240f, remaining - 96f));
+            chipLayout = Layout(engine, searchHint, StyleBadge, chipTextBudget);
+            remaining -= chipLayout.Width + 32f;
+            primaryAvailable = Math.Max(8f, remaining);
+        }
+        else
+        {
+            primaryAvailable = show32Bit ? Math.Max(8f, available - 46f) : available;
+        }
+
         Color nameColor = viewRow.IsGroup ? palette.Fg : palette.Fg2;
         TextLayout nameLayout = Layout(engine, title, viewRow.IsGroup ? StyleGroupName : StyleBody, primaryAvailable);
         dc.PaintLayout(nameLayout, new Point(cellX + x, centerY - nameLayout.Height * 0.5f), nameColor);
@@ -892,32 +974,37 @@ internal sealed class ProcessTablePainter
             cursorX = DrawBitnessBadge(dc, engine, palette, cellX, cursorX, centerY, width, rightReserve);
         }
 
-        string? exeHint = ProcessNameUi.ExeHint(row);
-        string? searchHint = ProcessNameUi.SearchHint(viewRow, table.SearchText);
-
         if (viewRow.IsGroup)
         {
-            string countText = string.Create(CultureInfo.InvariantCulture, $"({viewRow.ChildCount})");
+            countLayout ??= Layout(engine, countText, StyleStatus, Math.Max(8f, width - cursorX - 6f));
             if (cursorX < width - 10f)
             {
-                TextLayout countLayout = Layout(engine, countText, StyleStatus, Math.Max(8f, width - cursorX - 6f));
                 dc.PaintLayout(countLayout, new Point(cellX + cursorX, centerY - countLayout.Height * 0.5f), palette.MutedFg);
                 cursorX += Math.Min(countLayout.Width, Math.Max(8f, width - cursorX)) + 5f;
             }
 
-            string groupSecondary = JoinNameHints(exeHint, searchHint);
-            if (groupSecondary.Length > 0 && cursorX < width - 12f)
+            if (chipLayout is not null)
             {
-                TextLayout secondaryLayout = Layout(engine, groupSecondary, StyleStatus, Math.Max(8f, width - cursorX - 8f));
-                dc.PaintLayout(secondaryLayout, new Point(cellX + cursorX, centerY - secondaryLayout.Height * 0.5f), palette.MutedFg);
+                cursorX = DrawSearchHitChip(dc, palette, chipLayout, cellX, cursorX, centerY, width, rightReserve);
+            }
+
+            if (!string.IsNullOrEmpty(exeHint) && cursorX < width - 12f)
+            {
+                TextLayout exeLayout = Layout(engine, exeHint!, StyleStatus, Math.Max(8f, width - cursorX - 8f));
+                dc.PaintLayout(exeLayout, new Point(cellX + cursorX, centerY - exeLayout.Height * 0.5f), palette.MutedFg);
             }
         }
         else
         {
+            if (chipLayout is not null)
+            {
+                cursorX = DrawSearchHitChip(dc, palette, chipLayout, cellX, cursorX, centerY, width, rightReserve);
+            }
+
             string? reason = viewRow.Depth > 0 && viewRow.GroupReason != ProcessGroupReason.None
                 ? Loc.T(ProcessPage.GroupReasonShort(viewRow.GroupReason))
                 : null;
-            string secondary = JoinNameHints(exeHint, reason, searchHint);
+            string secondary = JoinNameHints(exeHint, reason);
             if (secondary.Length > 0 && cursorX < width - 12f)
             {
                 TextLayout secondaryLayout = Layout(engine, secondary, StyleStatus, Math.Max(8f, width - cursorX - 38f));
@@ -931,24 +1018,118 @@ internal sealed class ProcessTablePainter
         }
     }
 
-    private static string JoinNameHints(string? first, string? second, string? third = null)
+    private static float DrawSearchHitChip(
+        DrawingContext dc,
+        ProcessTablePalette palette,
+        TextLayout layout,
+        float cellX,
+        float cursorX,
+        float centerY,
+        float width,
+        float rightReserve)
+    {
+        const float PadLeft = 5f;
+        const float PadRight = 7f;
+        const float IconSize = 10f;
+        const float IconGap = 4f;
+        const float ChipHeight = 18f;
+        float chipWidth = PadLeft + IconSize + IconGap + layout.Width + PadRight;
+        if (cursorX + chipWidth > width - rightReserve - 2f)
+        {
+            return cursorX;
+        }
+
+        var rect = new Rect(cellX + cursorX, centerY - ChipHeight * 0.5f, chipWidth, ChipHeight);
+        Color bg = palette.Primary.WithAlpha(palette.IsDark ? 0.2f : 0.11f);
+        Color border = palette.Primary.WithAlpha(palette.HighContrast ? 0.65f : 0.32f);
+        dc.FillRoundRect(new RoundRect(rect, 5f), bg);
+        dc.StrokeRoundRect(new RoundRect(rect, 5f), border, new Stroke(1f));
+        float iconLeft = cellX + cursorX + PadLeft;
+        DrawSearchGlyph(dc, iconLeft, centerY, palette.Primary);
+        dc.PaintLayout(layout, new Point(iconLeft + IconSize + IconGap, centerY - layout.Height * 0.5f), palette.Fg);
+        return cursorX + chipWidth + 6f;
+    }
+
+    private static void DrawSearchGlyph(DrawingContext dc, float left, float centerY, Color color)
+    {
+        const float CenterX = 4.6f;
+        const float CenterYOffset = -0.4f;
+        const float Radius = 3f;
+        Span<Point> ring = stackalloc Point[13];
+        for (int i = 0; i < ring.Length; i++)
+        {
+            double angle = i * (Math.PI * 2d / 12d);
+            ring[i] = new Point(
+                left + CenterX + (float)(Math.Cos(angle) * Radius),
+                centerY + CenterYOffset + (float)(Math.Sin(angle) * Radius));
+        }
+
+        var paint = new Paint(color);
+        var stroke = new Stroke(1.35f);
+        dc.DrawPolyline(ring, paint, stroke);
+        dc.DrawLine(
+            new Point(left + CenterX + 2.2f, centerY + CenterYOffset + 2.2f),
+            new Point(left + CenterX + 4.7f, centerY + CenterYOffset + 4.7f),
+            paint,
+            stroke);
+    }
+
+    private static string JoinNameHints(string? first, string? second)
     {
         if (string.IsNullOrEmpty(first))
         {
-            if (string.IsNullOrEmpty(second))
-            {
-                return third ?? string.Empty;
-            }
-
-            return string.IsNullOrEmpty(third) ? second! : second + " · " + third;
+            return second ?? string.Empty;
         }
 
-        if (string.IsNullOrEmpty(second))
+        return string.IsNullOrEmpty(second) ? first! : first + " · " + second;
+    }
+
+    private void DrawSearchTooltip(
+        DrawingContext dc,
+        TextEngine engine,
+        ProcessTablePalette palette,
+        ProcessTable table,
+        ProcessViewRow viewRow,
+        float nameX,
+        float rowTop,
+        float rowHeight,
+        float viewportWidth,
+        float viewportHeight)
+    {
+        string? title = ProcessNameUi.SearchHint(viewRow, table.SearchText);
+        if (title is null)
         {
-            return string.IsNullOrEmpty(third) ? first! : first + " · " + third;
+            return;
         }
 
-        return string.IsNullOrEmpty(third) ? first + " · " + second : first + " · " + second + " · " + third;
+        ProcessRowView source = viewRow.SearchMatchSource.IsValid ? viewRow.SearchMatchSource : viewRow.Row;
+        string? excerpt = ProcessViewLogic.SearchMatchExcerpt(source, viewRow.SearchMatchField, table.SearchText);
+        const float PadX = 10f;
+        const float PadY = 8f;
+        const float LineGap = 3f;
+        float maxWidth = Math.Min(480f, Math.Max(180f, viewportWidth - 24f));
+        float textWidth = Math.Max(80f, maxWidth - PadX * 2f);
+        TextLayout titleLayout = Layout(engine, title, StyleTooltipTitle, textWidth);
+        TextLayout? bodyLayout = string.IsNullOrEmpty(excerpt) ? null : Layout(engine, excerpt!, StyleTooltipBody, textWidth);
+        float contentWidth = Math.Max(titleLayout.Width, bodyLayout?.Width ?? 0f);
+        float boxWidth = Math.Min(maxWidth, Math.Max(150f, contentWidth + PadX * 2f));
+        float boxHeight = PadY * 2f + titleLayout.Height + (bodyLayout is null ? 0f : LineGap + bodyLayout.Height);
+        float left = Math.Clamp(nameX + 12f, 8f, Math.Max(8f, viewportWidth - boxWidth - 8f));
+        float below = rowTop + rowHeight + 5f;
+        float above = rowTop - boxHeight - 5f;
+        float top = below + boxHeight <= viewportHeight - 5f ? below : above;
+        top = Math.Clamp(top, 5f, Math.Max(5f, viewportHeight - boxHeight - 5f));
+        var box = new Rect(left, top, boxWidth, boxHeight);
+        dc.FillRoundRect(new RoundRect(box, 7f), palette.TooltipBg);
+        dc.StrokeRoundRect(new RoundRect(box, 7f), palette.TooltipBorder, new Stroke(1f));
+        float textX = left + PadX;
+        float cursorY = top + PadY;
+        dc.PaintLayout(titleLayout, new Point(textX, cursorY), palette.Fg);
+        if (bodyLayout is not null)
+        {
+            cursorY += titleLayout.Height + LineGap;
+            dc.PaintLayout(bodyLayout, new Point(textX, cursorY), palette.Fg2);
+        }
     }
 
     private float DrawBitnessBadge(

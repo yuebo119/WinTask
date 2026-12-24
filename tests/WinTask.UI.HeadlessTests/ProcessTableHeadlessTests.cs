@@ -220,6 +220,62 @@ public sealed class ProcessTableHeadlessTests
     }
 
     [Test]
+    public async Task ProcessTable_hovering_search_hit_renders_detail_card_below_group()
+    {
+        const string MarkTextExe = @"C:\Users\Demo\AppData\Local\Programs\marktext\marktext.exe";
+        var rows = new ProcessRow[]
+        {
+            new(new ProcessKey(800, 10_800), "marktext.exe", "运行中", 0, 100, 0, 0, 0, null,
+                Path: MarkTextExe, GroupName: "MarkText", DisplayName: "MarkText", ApplicationName: "MarkText",
+                HasVisibleWindow: true, Flags: ProcessFlags.HasVisibleWindow,
+                CommandLine: "\"" + MarkTextExe + "\" \"C:\\Demo\\projects\\wintask\\README.md\""),
+            new(new ProcessKey(801, 10_801), "marktext.exe", "运行中", 0, 50, 0, 0, 0, null,
+                Path: MarkTextExe, GroupName: "MarkText", ParentPid: 800, DisplayName: "页面渲染器", ApplicationName: "MarkText",
+                CommandLine: "\"" + MarkTextExe + "\" --type=renderer"),
+        };
+        ProcessViewRow[] view = ProcessViewLogic.BuildView(rows, "wintask", ProcessSort.Default, ProcessViewMode.Apps);
+        var table = new ProcessTable
+        {
+            Rows = view,
+            SearchText = "wintask",
+            Columns = ProcessRow.DefaultColumns,
+            Selected = new HashSet<ProcessKey>(),
+            RowHeight = 32,
+        };
+        var host = new UiHost(table);
+        Element scroll = await Assert.That(host.FindAll(e => HasClass(e, "wt-pt-scroll"))).HasSingleItem();
+        Rect scrollRect = scroll.GetBoundingClientRect();
+        byte[] before = RenderFrame(host);
+
+        SendPointer(
+            host,
+            RawPointerEventType.Move,
+            scrollRect.Left + 220,
+            scrollRect.Top + (32 * 1.5),
+            PointerButtons.None,
+            PointerButtons.None);
+        host.RunFrames(4);
+        byte[] after = RenderFrame(host);
+
+        int rowBelowTop = (int)Math.Floor(scrollRect.Top + 32 * 2);
+        int rowBelowBottom = (int)Math.Floor(scrollRect.Top + 32 * 3);
+        int diff = 0;
+        for (int y = rowBelowTop; y < rowBelowBottom; y++)
+        {
+            for (int x = 0; x < 520; x++)
+            {
+                int offset = (y * 1240 + x) * 4;
+                if (before[offset] != after[offset] || before[offset + 1] != after[offset + 1] || before[offset + 2] != after[offset + 2])
+                {
+                    diff++;
+                }
+            }
+        }
+
+        await Assert.That(diff).IsGreaterThan(500);
+    }
+
+    [Test]
     public async Task ProcessTable_apps_view_renders_group_headers_and_aggregates()
     {
         var table = CreateTable([], ProcessViewMode.Apps);

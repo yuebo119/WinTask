@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Text;
 using WinTask.Domain;
 
 namespace WinTask.Engine;
@@ -50,6 +51,9 @@ public readonly record struct ProcessViewRow(
 
     /// <summary>Which search field matched this row; <see cref="ProcessSearchMatchField.None"/> when no search is active or the row is only group context.</summary>
     public ProcessSearchMatchField SearchMatchField { get; init; }
+
+    /// <summary>Process row that supplied the matched value. Group headers point at the group root or primary member.</summary>
+    public ProcessRowView SearchMatchSource { get; init; }
 }
 
 /// <summary>
@@ -152,6 +156,7 @@ public static class ProcessViewLogic
             result[i] = new ProcessViewRow(ProcessViewRowKind.Process, row, 0, 0, true, GroupKeyOf(row))
             {
                 SearchMatchField = query is null ? ProcessSearchMatchField.None : MatchField(row, query),
+                SearchMatchSource = row,
             };
         }
 
@@ -290,6 +295,7 @@ public static class ProcessViewLogic
                     Key = key,
                     IsWindowApp = true,
                     SearchMatch = query is null ? ProcessSearchMatchField.None : MatchField(member, query),
+                    SearchMatchSource = member,
                 });
             }
             else
@@ -422,6 +428,7 @@ public static class ProcessViewLogic
             GroupKeyOf(row))
         {
             SearchMatchField = query is null ? ProcessSearchMatchField.None : MatchField(row, query),
+            SearchMatchSource = row,
         });
 
         if (!hasChildren)
@@ -727,6 +734,8 @@ public static class ProcessViewLogic
 
         public ProcessSearchMatchField SearchMatch { get; init; }
 
+        public ProcessRowView SearchMatchSource { get; init; }
+
         public bool IsWindows { get; init; }
     }
 
@@ -918,6 +927,7 @@ public static class ProcessViewLogic
             TreeGroup group = model.Groups[g];
             List<TreeMember> members;
             ProcessSearchMatchField headerMatch = ProcessSearchMatchField.None;
+            ProcessRowView headerSource = default;
             if (query is not null)
             {
                 ProcessSearchMatchField wholeField;
@@ -926,15 +936,18 @@ public static class ProcessViewLogic
                 {
                     whole = true;
                     wholeField = ProcessSearchMatchField.Name;
+                    headerSource = group.Root;
                 }
                 else
                 {
                     wholeField = MatchField(group.Root, query);
                     whole = wholeField != ProcessSearchMatchField.None;
+                    headerSource = group.Root;
                     if (!whole && group.Primary.IsValid)
                     {
                         wholeField = MatchField(group.Primary, query);
                         whole = wholeField != ProcessSearchMatchField.None;
+                        headerSource = group.Primary;
                     }
                 }
 
@@ -995,6 +1008,7 @@ public static class ProcessViewLogic
                     Key = group.Key,
                     IsWindowApp = true,
                     SearchMatch = singleMatch,
+                    SearchMatchSource = headerSource.IsValid ? headerSource : only.Row,
                 });
                 continue;
             }
@@ -1021,6 +1035,7 @@ public static class ProcessViewLogic
                 Members = members,
                 IsWindowApp = group.IsWindowApp,
                 SearchMatch = headerMatch,
+                SearchMatchSource = headerSource,
             };
             if (group.IsWindowApp)
             {
@@ -1271,6 +1286,7 @@ public static class ProcessViewLogic
         Key = GroupKeyOf(row),
         IsWindows = isWindows,
         SearchMatch = query is null ? ProcessSearchMatchField.None : MatchField(row, query),
+        SearchMatchSource = row,
     };
 
     private static ProcessViewRow[] EmitItems(
@@ -1356,6 +1372,7 @@ public static class ProcessViewLogic
                 result.Add(new ProcessViewRow(ProcessViewRowKind.Process, item.Single, 0, 0, true, GroupKeyOf(item.Single))
                 {
                     SearchMatchField = item.SearchMatch,
+                    SearchMatchSource = item.SearchMatchSource,
                 });
                 continue;
             }
@@ -1365,6 +1382,7 @@ public static class ProcessViewLogic
             result.Add(new ProcessViewRow(ProcessViewRowKind.GroupHeader, item.Aggregate, 0, item.Members.Count, expanded, key, item.IconKey)
             {
                 SearchMatchField = item.SearchMatch,
+                SearchMatchSource = item.SearchMatchSource,
             });
             if (!expanded)
             {
@@ -1377,6 +1395,7 @@ public static class ProcessViewLogic
                 result.Add(new ProcessViewRow(ProcessViewRowKind.Process, member.Row, 1, 0, true, key, default, member.Reason)
                 {
                     SearchMatchField = member.SearchMatch,
+                    SearchMatchSource = member.Row,
                 });
             }
         }
@@ -1712,6 +1731,79 @@ public static class ProcessViewLogic
 
     private static bool Matches(ProcessRowView row, string query) =>
         MatchField(row, query) != ProcessSearchMatchField.None;
+
+    /// <summary>
+    /// Returns the matched field's value, collapsed to one line and truncated around the query,
+    /// for the search-hit hover card. Returns <c>null</c> when the field has no usable value.
+    /// </summary>
+    public static string? SearchMatchExcerpt(ProcessRowView row, ProcessSearchMatchField field, string? search)
+    {
+        string? value = field switch
+        {
+            ProcessSearchMatchField.Name => row.DisplayName ?? row.ApplicationName ?? row.Name,
+            ProcessSearchMatchField.Status => row.Status,
+            ProcessSearchMatchField.Pid => row.Pid.ToString(CultureInfo.InvariantCulture),
+            ProcessSearchMatchField.Path => row.Path,
+            ProcessSearchMatchField.CommandLine => row.CommandLine,
+            ProcessSearchMatchField.UserName => row.UserName,
+            ProcessSearchMatchField.Publisher => row.Publisher,
+            ProcessSearchMatchField.GpuEngine => row.GpuEngine,
+            _ => null,
+        };
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return null;
+        }
+
+        const int MaxLength = 150;
+        string text = CollapseWhitespace(value);
+        string query = NormalizeQuery(search) ?? string.Empty;
+        if (text.Length <= MaxLength)
+        {
+            return text;
+        }
+
+        int match = query.Length == 0 ? -1 : text.IndexOf(query, StringComparison.OrdinalIgnoreCase);
+        if (match < 0)
+        {
+            return text[..MaxLength].TrimEnd() + "…";
+        }
+
+        int start = Math.Max(0, match - 64);
+        if (match + query.Length > start + MaxLength)
+        {
+            start = Math.Clamp(match + query.Length - MaxLength + 16, 0, text.Length - MaxLength);
+        }
+
+        int length = Math.Min(MaxLength, text.Length - start);
+        string slice = text.Substring(start, length).Trim();
+        return (start > 0 ? "…" : string.Empty) + slice + (start + length < text.Length ? "…" : string.Empty);
+    }
+
+    private static string CollapseWhitespace(string value)
+    {
+        var builder = new StringBuilder(value.Length);
+        bool previousWhitespace = false;
+        for (int i = 0; i < value.Length; i++)
+        {
+            char c = value[i];
+            if (char.IsWhiteSpace(c))
+            {
+                if (!previousWhitespace)
+                {
+                    builder.Append(' ');
+                    previousWhitespace = true;
+                }
+            }
+            else
+            {
+                builder.Append(c);
+                previousWhitespace = false;
+            }
+        }
+
+        return builder.ToString().Trim();
+    }
 
     private static ProcessSearchMatchField MatchField(ProcessRowView row, string query)
     {

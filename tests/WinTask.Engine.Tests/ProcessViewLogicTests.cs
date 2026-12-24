@@ -1,3 +1,4 @@
+using System;
 using System.Linq;
 using System.Threading.Tasks;
 using TUnit.Assertions.Enums;
@@ -91,6 +92,24 @@ public sealed class ProcessViewLogicTests
         await Assert.That(view.Length).IsEqualTo(2);
         await Assert.That(view.Single(r => r.Row.Pid == 1).SearchMatchField).IsEqualTo(ProcessSearchMatchField.CommandLine);
         await Assert.That(view.Single(r => r.Row.Pid == 2).SearchMatchField).IsEqualTo(ProcessSearchMatchField.Path);
+    }
+
+    [Test]
+    public async Task Search_match_excerpt_keeps_query_and_truncates_long_command_lines()
+    {
+        ProcessRow row = Row(1, "marktext.exe", 0, path: @"C:\Program Files\MarkText\marktext.exe") with
+        {
+            CommandLine = "\"C:\\Program Files\\MarkText\\marktext.exe\" --some-long-switch "
+                + new string('x', 200)
+                + " \"C:\\Demo\\projects\\wintask\\README.md\"",
+        };
+
+        string? excerpt = ProcessViewLogic.SearchMatchExcerpt(row, ProcessSearchMatchField.CommandLine, "wintask");
+
+        await Assert.That(excerpt).IsNotNull();
+        await Assert.That(excerpt!).Contains("wintask").WithComparison(StringComparison.OrdinalIgnoreCase);
+        await Assert.That(excerpt!.StartsWith('…')).IsTrue();
+        await Assert.That(excerpt.Length).IsLessThanOrEqualTo(160);
     }
 
     [Test]

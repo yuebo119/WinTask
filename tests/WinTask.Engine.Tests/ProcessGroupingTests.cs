@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
@@ -415,6 +416,10 @@ public sealed class ProcessGroupingTests
         ProcessViewRow group = view.First(r => r.IsGroup && r.GroupKey == "MarkText");
         await Assert.That(group.ChildCount).IsEqualTo(2);
         await Assert.That(group.SearchMatchField).IsEqualTo(ProcessSearchMatchField.CommandLine);
+        await Assert.That(group.SearchMatchSource.IsValid).IsTrue();
+        await Assert.That(group.SearchMatchSource.Pid).IsEqualTo(800u);
+        await Assert.That(ProcessViewLogic.SearchMatchExcerpt(group.SearchMatchSource, group.SearchMatchField, "wintask"))
+            .Contains("wintask").WithComparison(StringComparison.OrdinalIgnoreCase);
         await Assert.That(view.First(r => r.IsProcess && r.Row.Pid == 800).SearchMatchField).IsEqualTo(ProcessSearchMatchField.CommandLine);
         await Assert.That(view.First(r => r.IsProcess && r.Row.Pid == 801).SearchMatchField).IsEqualTo(ProcessSearchMatchField.None);
         await Assert.That(view.First(r => r.Row.Pid == 900).SearchMatchField).IsEqualTo(ProcessSearchMatchField.Name);
