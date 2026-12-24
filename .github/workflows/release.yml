@@ -90,6 +90,10 @@ jobs:
               throw "$readme 顶部 WinTask 徽章 alt 版本与发布版本不一致：$version"
             }
           }
+          $badge = Get-Content -Raw -Encoding UTF8 'assets/branding/wintask-badge.svg'
+          if ($badge -notmatch ('>' + [regex]::Escape($version) + '</text>')) {
+            throw "assets/branding/wintask-badge.svg 显示的版本与发布版本不一致：$version"
+          }
           $head = (git rev-parse HEAD).Trim()
           git fetch origin main --no-tags
           git merge-base --is-ancestor $head origin/main
