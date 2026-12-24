@@ -4,7 +4,7 @@
 
 | 项目 | 内容 |
 |---|---|
-| 文档版本 | v1.2（2026-12-22，同步 ADR-0014 的 0.1.0 门禁调整与冷启动清缓存测量方法） |
+| 文档版本 | v1.3（2026-12-24，同步 0.3.0 最终验证：237 项测试、42 张黄金截图、AOT 27,035,136 字节、性能/启动探针、15.3 s soak 与已知未达标项） |
 | 产品 | WinTask（开发期统一名称；对外公开品牌待商业化前再评估） |
 | 适用范围 | 0.1.0 首发门禁；0.2.0/0.3.0 回归与增量门禁 |
 | 关联文档 | `docs/wintask-architecture-design.md`、`docs/wintask-task-list.md`、`docs/wintask-metrics-spec.md`、`docs/wintask-security-ipc-design.md`、`docs/wintask-ui-ux-spec.md`、`docs/wintask-context-menu-spec.md`、`docs/wintask-layout-and-drag-spec.md` |
@@ -59,16 +59,16 @@
 
 | 层 | 内容 | 工具 | 通过判据 |
 |---|---|---|---|
-| 领域单元 | `ProcessKey`、`Snapshot`、`MetricValue`/`MetricStatus`、口径换算、排序、分组/树索引、权限判定、错误码、设置迁移、列宽/列顺序/拖拽计算 | TUnit 1.95.9（Microsoft.Testing.Platform，版本在 `Directory.Packages.props` 锁定） | 全绿；覆盖率达标（见 7） |
-| 引擎测试 | 采样调度、节拍、超时/降级、有界队列、租约引用计数、快照发布、命令策略、诊断规则（0.3.0）、更新验签/回滚 | TUnit + `TimeProvider` + 端口替身 + 故障注入 | 全绿；不依赖真实系统调用 |
-| UI Headless | `ProcessTable` 虚拟化/选择/排序/列配置/列宽拖动/列换位、页面切换、命令面板、应用菜单/经典菜单、右键菜单矩阵、对话框/Sheet、7 分类设置、快捷键、UIA 语义、960–1440 响应式布局、黄金截图 | AwAUI.Headless；`RunFrame()`；`BuildCount` 断言；PNG diff | 全绿；截图差 ≤阈值 |
-| Windows 集成 | NT 快照、PDH、D3DKMT、ETW、IP Helper、SMBIOS、NVMe/ATA SMART、电池 IOCTL、SCM、Restart Manager、WCT、IFEO、UAC、托盘/热键/单实例 | 一次性 VM/物理机脚本 + UIA/IME 检查 | 快照与 `Get-Counter`/任务管理器容差内；动作正确；不可得字段 `—` |
+| 领域单元 | `ProcessKey`、`Snapshot`、`MetricValue`/`MetricStatus`、口径换算、排序、分组/树索引、权限判定、错误码、设置迁移、列宽/列顺序/拖拽计算、友好名称/角色解析 | TUnit 1.95.10（Microsoft.Testing.Platform，版本在 `Directory.Packages.props` 锁定） | 全绿；覆盖率达标（见 7） |
+| 引擎测试 | 采样调度、节拍、超时/降级、有界队列、租约引用计数、快照发布、命令策略、诊断规则、历史存储/聚合/导出、规则/泄漏/启动影响、更新验签/回滚 | TUnit + `TimeProvider` + 端口替身 + 故障注入 | 全绿；不依赖真实系统调用 |
+| UI Headless | `ProcessTable` 虚拟化/选择/排序/全列配置/列宽拖动/列换位/表头纯合成拖拽、页面切换、命令面板、应用菜单/经典菜单、右键菜单矩阵、对话框/Sheet、13 分类设置、历史页/回放、诊断横幅/Toast/提醒中心、快捷键、UIA 语义、960–1440 响应式布局、黄金截图 | AwAUI.Headless；`RunFrame()`；`BuildCount` 断言；PNG diff | 全绿；截图差 ≤阈值 |
+| Windows 集成 | NT 快照、PDH、D3DKMT、ETW、IP Helper、SMBIOS、NVMe/ATA SMART、电池 IOCTL、SCM、Restart Manager、WCT、IFEO、UAC、托盘/热键/单实例、本地化友好名称/服务主机名、32 位进程识别 | 一次性 VM/物理机脚本 + UIA/IME 检查 | 快照与 `Get-Counter`/任务管理器容差内；动作正确；不可得字段 `—` |
 | 原型设计验证（非产品测试） | `prototype/` 的 HTML/CDP 回归（55/55、18/18、27/27、18/18、14/14、38/38 项；脚本见本地 `wt-cdp*.mjs`/`wt-reg.mjs`）仅验证设计原型交互；正式实现需在 Headless 中复现同等关键路径 | 无头浏览器 + CDP（本地评审用） | 设计变更后复跑；不得替代产品 Headless/黄金截图 |
 | 性能 | 冷启动、切页、1000 行滚动、排序、选中、结束反馈、UI tick、空闲 CPU/内存、单文件体积 | 自研性能探针 + 窗口探针 + 性能诊断工具 | P95 达 G-01（见 5） |
 | AOT 冒烟 | `dotnet publish -c Release -r win-x64 -p:PublishAot=true`；干净 VM 启动/页面/动作 | CI + VM 冒烟 | trim/AOT 警告清零；干净机器启动通过 |
-| 稳定性 | 72 h soak、句柄/内存增长、历史长写、休眠/唤醒、RDP/软件渲染 | 自动化脚本 + 日志 + 性能诊断工具 | 无泄漏/崩溃；指标稳定 |
+| 稳定性 | 7 天 soak（0.3.0 目标）/72 h（0.2.0 历史）、句柄/内存增长、历史长写、休眠/唤醒、RDP/软件渲染 | 自动化脚本 + 日志 + 性能诊断工具 | 无泄漏/崩溃；指标稳定 |
 | 无障碍 | Narrator/NVDA、键盘全路径、高对比、文本缩放 | UIA 自动化 + 手测 | 关键路径可读；键盘可达 |
-| 安装/替换 | 安装/升级/卸载、签名、IFEO 启用/恢复/回退、AV 提示 | VM 冒烟脚本 | 可恢复；不删 taskmgr.exe |
+| 分发/替换 | 单文件分发/更新器替换与回滚、IFEO 启用/恢复/回退、AV 提示 | VM 冒烟脚本 | 可恢复；不删 taskmgr.exe；失败保留旧版 |
 
 **测试数据**
 
@@ -81,7 +81,7 @@
 
 ## 3. 黄金截图
 
-- 场景：进程页浅/深、进程页高对比、性能页概览/详情（CPU/内存/磁盘含 SMART/网络/GPU 0+1/电池/硬件详情）、详情 Sheet（右侧/底部）、选中操作条、右键菜单、命令面板、应用菜单/经典菜单、7 分类设置、服务/启动/连接/历史（0.2/0.3）、空/错误/权限不足状态、中文长文本、200% DPI、960/1024/1280/1600 宽度与紧凑高度。
+- 场景：进程页浅/深/高对比/长文本/树/列表/按内存排序、性能页概览/详情（CPU/内存/磁盘含 SMART/网络/GPU 0+1/电池/硬件详情/图表悬停）、详情 Sheet（右侧/底部）、右键菜单、命令面板、应用菜单/经典菜单、设置 13 分类、服务/启动/连接/历史/规则/清理/更新/关于/法律文档/更新提醒、空/错误/权限不足状态、200% DPI、960/1024/1280/1600 宽度与紧凑高度；共 42 张。
 - 基线：小范围 PNG 入库（`tests/WinTask.UI.HeadlessTests/golden/*.png`）；像素容差：默认 0.1% 彩色差异 + 固定行位置；高 DPI/字体差异按场景设置容差。
 - 更新流程：视觉变更先跑 `--verify-no-changes`，确认是预期变化后人工审阅并更新基线；禁止用“永远更新基线”方式绕过回归。
 - 截图/日志可能含隐私数据，只在本机/CI 产物中，不上传外部。
@@ -115,7 +115,7 @@
 - 冷启动时间用 ETW 进程创建→窗口事件，不用计时器估算；内存用 `GetProcessMemoryInfo` + 窗口探针交叉核对；CPU 用窗口探针。0.1.0 实现采用 `scripts/measure-cold-start.ps1`：管理员以 `NtSetSystemInformation(SystemMemoryListInformation)` 执行 `FlushModifiedList + PurgeStandbyList`、等待 2.5 s 稳定，再通过 `explorer.exe`+`wscript` 以中完整性（标准用户）启动 `WinTask.StartupProbe`（1 次预热 + 5 次正式取 P95）；原始数据存 `artifacts/cold-start/`（示例结果：软件 P95 118.06 ms、默认 D3D11 P95 125.86 ms）。该口径为“文件缓存冷、OS 工作集保留”的模拟冷启动，不等同于干净基准机重启后的测量。
 - 性能测量脚本固定：采样窗口、负载、冷/热定义、排序/选择操作序列；脚本与原始数据随版本归档。
 - **0.1.0 门禁调整（ADR-0014，用户 2026-12-22 决定）**：空闲工作集 ≤80 MB 与 72 h soak 在 0.1.0 跳过（测量/记录保留，工作集实测约 95.6–95.9 MB）；VM 测试不做；其余阈值与测试断言不变。
-- **0.2.0 本地验证进展（2026-12-22）**：144 项测试（Domain 15、Engine/Storage 51、UI Headless 45、Windows 集成 33）、Release 构建 0 警告、`dotnet format --verify-no-changes`、`dotnet list package --vulnerable` 通过；性能探针排序 P95 1.23 ms、平滑滚动 P95 2.26 ms、跳转 P95 10.96 ms、实例化 24/25 行；启动探针热启动 P95 106.4 ms、UI tick P95 ≤3.43 ms、工作集 99.5–102.9 MB；NativeAOT `WinTask.exe`（20,579,328 字节）发布成功；黄金截图 42/42 逐像素一致；`--check-english` 通过。新增 `scripts/soak.ps1` 并完成 6.4 s 冒烟（启动预热期工作集 71.6→139.7 MB、私有 79.5→128.4 MB、句柄 508→929，属启动阶段预热，不构成泄漏结论）；完整 72 h soak 需长时运行，尚未执行；发布说明 `docs/release-notes-0.2.0.md` 已准备。
+- **0.3.0 最终验证（2026-12-24）**：分项目 **237/237** 测试通过（Domain 20、Engine 96、Windows 集成 44、UI Headless 77；`--solution --max-parallel-test-modules 1` 需注意既有自转储测试偶发挂起/失败，CI 已改为转储派生进程与窗口测试串行）；Release 构建 0 警告/0 错误、`dotnet format --verify-no-changes`、`--check-english`（2,145 条）与漏洞审计通过；**42/42** 界面基线截图逐像素一致；NativeAOT `WinTask.exe` **27,035,136 字节**（候选 SHA-256 `7cba8567…`；正式 Release 资产 `a9c88180…`）、SBOM 44 组件；性能探针（1000 行/30 次）排序平均 0.77 ms / P95 1.254 ms、平滑 P95 2.184 ms、跳转 P95 12.467 ms、实例化 24/25 行；启动探针（5 次软件）首轮 172.4 ms、后 4 次平均 130.3 ms / P95 146.9 ms、UI tick P95 0.04–0.07 ms、工作集 114.2–119.9 MB / 私有 73.2–76.1 MB；`scripts/soak.ps1` 15.3 s 冒烟（工作集 77.4→81.0 MB、私有 78.5→80.3 MB、句柄 658→716）；完整 7 天 soak 未执行，VM 矩阵按 ADR-0014 不做；**空闲工作集 ≤80 MB 门禁未达标**（列为后续优化项）。
 
 ---
 
@@ -134,11 +134,11 @@
 
 ## 6. 稳定性、soak 与长时运行
 
-- **72 h soak**：在物理基准机/VM 上运行，固定负载（后台进程 + 每 10 分钟执行动作：结束、排序、筛选、查看 GPU、打开详情、历史写入（0.3.0））。
+- **7 天 soak（0.3.0 目标）/72 h（0.2.0 历史）**：在物理基准机/VM 上运行，固定负载（后台进程 + 每 10 分钟执行动作：结束、排序、筛选、查看 GPU、打开详情、历史写入）。
 - 观测：句柄数、私有内存、工作集、GC 分配、采样延迟、队列深度、租约计数、日志大小。
 - 判据：无崩溃/挂死；句柄与内存增长不随时间单调上升；采样延迟保持预算；日志滚动/脱敏正确。
-- 频率：0.1.0 按 ADR-0014 **不做**；nightly 跑缩短 soak（≥4 h）+ 关键指标；0.2.0/0.3.0 发布前全量 72 h。
-- 脚本：`scripts/soak.ps1`（支持 `-Hours`、`-DurationSeconds` 冒烟、`-IntervalSeconds`、`-ExePath`、`-OutDir`），输出 CSV 与摘要；0.2.0 已完成 6.4 s 冒烟，全量 72 h 留待发布候选机执行。
+- 频率：0.1.0 按 ADR-0014 **不做**；nightly 跑缩短 soak（≥4 h）+ 关键指标；0.3.0 发布前应完成 7 天 soak，但实际仅完成 15.3 s 冒烟（ADR-0038 记录为未验证项）。
+- 脚本：`scripts/soak.ps1`（支持 `-Hours`、`-DurationSeconds` 冒烟、`-IntervalSeconds`、`-ExePath`、`-OutDir`），输出 CSV 与摘要；0.2.0 完成 6.4 s 冒烟、0.3.0 完成 15.3 s 冒烟，全量 soak 留待发布候选机执行。
 
 ---
 
@@ -198,9 +198,9 @@
 
 ## 10. 验收证据与发布流程
 
-- 每个发布候选归档：构建号、Git commit、依赖清单/SBOM、签名摘要（EV + 清单 ECDSA）、性能原始数据、黄金截图、soak 报告、VM 冒烟记录、安全验证记录。
-- 发布前 checklist：G-01～G-08 全通过；0.1.0 全部 P0 验收通过；P1 未通过需记录原因和计划；1.0.0 必须用户人工确认。
-- 发布前同步 README（中英文）顶部徽章版本号：shields.io `release-<version>` 与 WinTask 徽章 `alt="WinTask <version>"` 必须与发布版本一致（`release.yml` 会校验 WinTask 徽章 alt，不一致则拒绝发布）。
+- 每个发布候选归档：构建号、Git commit、依赖清单/SBOM、SHA-256 校验和与可选 EV Authenticode 签名摘要、性能原始数据、黄金截图、soak 报告、VM 冒烟记录、安全验证记录。
+- 发布前 checklist：G-01～G-08 全通过；各版本 P0 验收通过；P1 未通过需记录原因和计划；1.0.0 必须用户人工确认。
+- 发布前同步 README（中英文）顶部徽章版本号与 `assets/branding/wintask-badge.svg` 显示版本：shields.io `release-<version>`、WinTask 徽章 `alt="WinTask <version>"` 与 SVG 文本必须与发布版本一致（`release.yml` 会校验，不一致则拒绝发布）。
 - 版本规则：0.1.0 首发；0.2.0/0.3.0/0.4.0 逐项叠加；`0.x.y` 只修缺陷/安全/小体验；1.0.0 需人工确认。
 - 验收场景库（SC-01～SC-12）见 `docs/wintask-task-list.md`，每个版本回归。
 
@@ -209,7 +209,7 @@
 ## 11. 0.2.0 / 0.3.0 增量门禁
 
 - 0.2.0：新增服务/启动/连接/文件占用/完整列管理/列换位/Sheet 与侧栏拖拽/窗口操作/桌面与任务栏监控组件验收；全部 0.1.0 G-01 性能不回退；72 h soak（脚本 `scripts/soak.ps1`，完整 72 h 待长时执行）；AOT/签名通过；覆盖启动影响“未评估”占位语义。2026-12-22 本地已通过 144 测试、42 黄金截图、AOT 发布、性能探针与启动探针（见 `docs/wintask-0.2.0-verification.md`）。
-- 0.3.0：新增历史默认 7 天（可扩展 30 天/2 GB，超 7 天分钟聚合）/Why Slow/WCT/签名哈希/进程转储与 UAC 虚拟化/基础规则/CLI；历史写入与查询性能预算（5 s 帧、默认 7 天典型 ≤1 GB、扩展 30 天上限 2 GB、查询 P95）；AOT 干净 VM；`.wtrace` 导出导入一致性与恶意包拒绝；MCP 只读字段过滤；8 个诊断场景夹具。
+- 0.3.0：历史默认 7 天（可扩展 30 天/2 GB，超 7 天分钟聚合）/Why Slow/WCT/签名哈希/进程转储与 UAC 虚拟化/基础规则/泄漏提示/启动影响/只读 CLI/JSON/MCP/清理策略/启动更新检查/单文件内嵌 SQLite 等已实现；最终验证 237/237 测试、42/42 黄金截图、AOT 27,035,136 字节、性能/启动探针与 15.3 s soak 通过；7 天 soak 未执行（ADR-0038），空闲工作集门禁未达标。
 - 每版本：G-01～G-08 全量回归；不因功能增加放宽性能/安全门禁；原型 CDP 关键路径需在 Headless/黄金图中找到对应验收。
 
 ---
@@ -220,3 +220,5 @@
 |---|---|---|
 | v1.0 | 2026-12-20 | 首版：物理基准机、VM 矩阵、分层测试、性能 P95/回归、覆盖率、soak、AOT/安全验证 |
 | v1.1 | 2026-12-20 | 实现就绪审计对齐：原型断言→正式 Headless/黄金图追踪、响应式/拖拽/硬件/SMART/设置/托盘热键测试、具体 CI 命令与项目入口、平台/历史容量统一、安全验证矩阵扩展 |
+| v1.2 | 2026-12-22 | 同步 ADR-0014 的 0.1.0 门禁调整与冷启动清缓存测量方法 |
+| v1.3 | 2026-12-24 | 同步 0.3.0 最终验证（237 项测试、42 张黄金截图、AOT 27,035,136 字节、性能/启动探针、15.3 s soak）、13 分类设置、全列交互与已知未达标项 |

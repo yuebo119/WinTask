@@ -2,7 +2,7 @@
 
 - 状态：已接受
 - 日期：2026-12-20
-- 关联：`AGENTS.md` §4、ADR-0005、`docs/wintask-test-performance-plan.md`、`docs/wintask-phase0-verification.md`、`Directory.Packages.props`、`global.json`
+- 关联：`AGENTS.md` §4、ADR-0005、`docs/wintask-test-performance-plan.md`、`Directory.Packages.props`、`global.json`
 
 ## 背景
 

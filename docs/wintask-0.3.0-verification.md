@@ -227,7 +227,7 @@
 
 ### 3.18 应用视图分组口径与分区策略（2026-12-23，ADR-0032）
 
-- **背景**：WinTask 与 Argus 应用统计不一致（ZCode 14 个 `ZCode.exe` vs 进程树 40 个进程排除 13 个 `conhost.exe`；Magpie 拆分 `magpie.exe`/`magpie-bun.exe`/7 个 `msedgewebview2.exe`），根因是 WinTask 旧规则按可执行文件名聚合、Argus 按应用进程树聚合。
+- **背景**：WinTask 与同类任务管理器应用统计不一致（ZCode 14 个 `ZCode.exe` vs 进程树 40 个进程排除 13 个 `conhost.exe`；Magpie 拆分 `magpie.exe`/`magpie-bun.exe`/7 个 `msedgewebview2.exe`），根因是 WinTask 旧规则按可执行文件名聚合、同类任务管理器按应用进程树聚合。
 - **实现**：
   - `ProcessTableSettings` 新增 `GroupingMode`（默认 `AppIdentityTree`；可选 `ExecutableName`）与 `PartitionMode`（默认 `Sections`：应用/后台进程/Windows 进程；可选 `Unified` 统一列表），`Normalize()` 对非法枚举回退默认并持久化；设置页新增“进程”分类（13 分类）提供两个 ChoiceRow 与归属规则/统一列表说明，即时生效。
   - `ProcessViewLogic` 新增确定性树分组：可见窗口非系统宿主作为应用入口并按身份合并（`MainWindow`）；沿有效父子链（父创建时间不晚于子）遍历后代（同身份 `SameExecutable` / 异身份 `ChildProcess`），排除系统宿主名单（`conhost`、`RuntimeBroker`、`svchost` 等，带/不带 `.exe` 归一化）、拥有独立可见窗口且身份不同的子进程与 Explorer 启动边界；所有前台组遍历完成后再补挂剩余同身份进程（祖先属于其他应用组时不补挂，Explorer 边界例外）；剩余非系统进程树 ≥2 成员形成后台组（`GroupRoot`/`SameExecutable`/`ChildProcess`），否则独立行；组 key 冲突追加 ` (PID)`/`#N`；组汇总仅累加有效数值（缺失不按 0）、电源取最高档、成员按当前排序稳定排列；搜索匹配组名/根保留整组，否则只保留匹配成员并展开；折叠状态保留。
@@ -265,7 +265,7 @@
 
 ### 3.20 进程友好名称、浏览器子进程角色与连接页应用图标（2026-12-24，ADR-0034）
 
-- **背景与根因**：WinTask 进程表一直使用 NT 快照原始映像名（`explorer.exe`/`powershell.exe`/`dwm.exe`/`svchost.exe`/`msedge.exe`），没有使用 PE 版本资源的本地化 `FileDescription`/`ProductName`；命令行虽已预取但未解析 Chromium/Electron 的 `--type` 角色；连接页只显示 `ProcessName`，原始快照路径为 null；图标缓存首次无路径解析失败后永久缓存空结果，连接分组行无图标。Argus 截图中的“文件资源管理器 / 桌面窗口管理器 / 截图工具 / 腾讯电脑管家-实时防护服务 / 页面渲染器 / GPU 进程 / 网络服务 / 存储服务”等即对应本地化版本资源与命令行角色。
+- **背景与根因**：WinTask 进程表一直使用 NT 快照原始映像名（`explorer.exe`/`powershell.exe`/`dwm.exe`/`svchost.exe`/`msedge.exe`），没有使用 PE 版本资源的本地化 `FileDescription`/`ProductName`；命令行虽已预取但未解析 Chromium/Electron 的 `--type` 角色；连接页只显示 `ProcessName`，原始快照路径为 null；图标缓存首次无路径解析失败后永久缓存空结果，连接分组行无图标。同类任务管理器截图中的“文件资源管理器 / 桌面窗口管理器 / 截图工具 / 腾讯电脑管家-实时防护服务 / 页面渲染器 / GPU 进程 / 网络服务 / 存储服务”等即对应本地化版本资源与命令行角色。
 - **实现**：
   - 新增 Domain `ProcessFriendlyName` 纯函数：`FileDescription` 优先、`ProductName` 回退（过滤空/等于 exe 名/泛化 “Operating System”），`svchost.exe` 显示“服务主机: 服务显示名”（多服务带数量），Chromium/Electron 子进程按 `--type` / `--extension-process` / `--service-worker` / `--utility-sub-type` 输出中英文角色（页面渲染器/GPU 进程/网络服务/存储服务/音频服务/数据解码服务/跟踪服务/代理解析服务/打印服务/证书验证服务/媒体服务/扩展进程/服务工作进程/崩溃处理程序/沙箱进程/插件进程/Broker 进程/子进程），主浏览器进程保留应用名；语言跟随 Windows 安装 UI 语言，与 OS 资源一致。
   - `ProcessMetadata` 追加 `FileDescription`/`ProductName`/`DisplayName`/`ApplicationName`；`WindowsProcessMetadataResolver` 版本资源按路径缓存（上限 256），`ServicePidNameIndex` 单次 `EnumServicesStatusExW` 构建 15 s TTL 的 PID→服务显示名映射；`IProcessMetadataResolver` 增加带 `processName` 重载，预取队列携带进程名；标准权限 `OpenProcess` 被拒绝时对服务主机/系统目录同名可执行文件做版本资源与路径回退（不做任意路径猜测）。

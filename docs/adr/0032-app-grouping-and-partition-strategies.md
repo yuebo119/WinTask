@@ -6,7 +6,7 @@
 
 ## 背景
 
-WinTask 与 Argus 对同一台机器上的应用统计不一致：WinTask 旧规则按可执行文件名聚合（`ProcessGroupingMode.ExecutableName`），只有拥有可见窗口的 exe 组进入“应用”分区，其余进程逐个放在“后台进程”；Argus 按应用进程树聚合（ZCode 14 个 `ZCode.exe` vs 进程树 40 个进程，排除 13 个 `conhost.exe`；Magpie 的 `magpie.exe`、`magpie-bun.exe`、`msedgewebview2.exe` 合并为 10 个），导致同一应用在两边显示不同的进程数与 CPU/内存。
+WinTask 与同类任务管理器对同一台机器上的应用统计不一致：WinTask 旧规则按可执行文件名聚合（`ProcessGroupingMode.ExecutableName`），只有拥有可见窗口的 exe 组进入“应用”分区，其余进程逐个放在“后台进程”；同类任务管理器按应用进程树聚合（ZCode 14 个 `ZCode.exe` vs 进程树 40 个进程，排除 13 个 `conhost.exe`；Magpie 的 `magpie.exe`、`magpie-bun.exe`、`msedgewebview2.exe` 合并为 10 个），导致同一应用在两边显示不同的进程数与 CPU/内存。
 
 用户要求：
 
@@ -33,7 +33,7 @@ WinTask 与 Argus 对同一台机器上的应用统计不一致：WinTask 旧规
 
 ## 影响
 
-- 默认应用视图的进程数/CPU/内存与 Argus 式进程树口径对齐；ZCode/Magpie 类多进程应用合并为应用组，组展开可看到每个成员的归属原因。
+- 默认应用视图的进程数/CPU/内存与进程树口径对齐；ZCode/Magpie 类多进程应用合并为应用组，组展开可看到每个成员的归属原因。
 - 设置页从 12 分类变为 13 分类（新增“进程”）；命令面板设置分类同步增加“进程”。
 - 新增/变更翻译、TSV 表头、详情字段与无障碍标签；English scan 覆盖新分类与说明。
 - 设置持久化新增两个字段（`processTable.groupingMode`、`processTable.partitionMode`），向后兼容旧 `settings.json`（缺失时默认 `AppIdentityTree/Sections`）。

@@ -6,11 +6,11 @@
 
 ## 背景
 
-用户对比 WinTask 与 Argus 截图发现：
+用户对比 WinTask 与同类任务管理器截图发现：
 
-- WinTask 进程列表主要显示 `explorer.exe`、`powershell.exe`、`dwm.exe`、`SearchApp.exe`、`svchost.exe` 等原始可执行文件名；Argus 显示“文件资源管理器 explorer.exe”“Windows PowerShell”“桌面窗口管理器”“截图工具”等本地化应用名；
-- Argus 的浏览器（Edge/Chromium）子进程显示“页面/标签页”“GPU 进程”“服务工作进程”“扩展”“网络服务”“存储服务”等中文角色名；
-- 连接页 WinTask 只显示 `msedge.exe`、`QQPCRTP.exe` 等进程名，Argus 显示 `Microsoft Edge`、`腾讯电脑管家-实时防护服务` 等应用名与真实应用图标；
+- WinTask 进程列表主要显示 `explorer.exe`、`powershell.exe`、`dwm.exe`、`SearchApp.exe`、`svchost.exe` 等原始可执行文件名；同类任务管理器显示“文件资源管理器 explorer.exe”“Windows PowerShell”“桌面窗口管理器”“截图工具”等本地化应用名；
+- 同类任务管理器的浏览器（Edge/Chromium）子进程显示“页面/标签页”“GPU 进程”“服务工作进程”“扩展”“网络服务”“存储服务”等中文角色名；
+- 连接页 WinTask 只显示 `msedge.exe`、`QQPCRTP.exe` 等进程名，同类任务管理器显示 `Microsoft Edge`、`腾讯电脑管家-实时防护服务` 等应用名与真实应用图标；
 - 图标依赖进程路径，但标准权限下部分系统进程路径获取失败，或首次无路径解析失败后永久缓存空结果；连接页原始快照 `ProcessPath` 为 null，分组行也没有图标。
 
 根因：进程显示名一直使用 NT 快照的原始映像名；`FileVersionInfo.FileDescription/ProductName` 未进入元数据；进程命令行虽已预取但未解析 Chromium/Electron 的 `--type` 角色；连接页只使用 `ProcessName` 且未用元数据丰富；图标缓存把无路径的失败结果永久缓存。
@@ -40,7 +40,7 @@
 
 ## 影响
 
-- 进程页默认显示类似 Argus 的本地化名称：`Windows 资源管理器 (explorer.exe)`、`Windows PowerShell (powershell.exe)`、`桌面窗口管理器 (dwm.exe)`、`截图工具 (SnippingTool.exe)`、`服务主机: Diagnostic Policy Service (svchost.exe)`、`腾讯电脑管家-实时防护服务 (QQPCRTP.exe)`；浏览器/Electron 子进程显示中文角色 + exe 提示。
+- 进程页默认显示本地化应用名称：`Windows 资源管理器 (explorer.exe)`、`Windows PowerShell (powershell.exe)`、`桌面窗口管理器 (dwm.exe)`、`截图工具 (SnippingTool.exe)`、`服务主机: Diagnostic Policy Service (svchost.exe)`、`腾讯电脑管家-实时防护服务 (QQPCRTP.exe)`；浏览器/Electron 子进程显示中文角色 + exe 提示。
 - 分组标题使用应用友好名（如 `Microsoft Edge`）而非 `msedge`，仍保留原 exe/归属原因可追溯；搜索“资源管理器”“GPU 进程”“实时防护”等可直接命中。
 - 连接页显示应用名、进程角色、exe/路径副标题与真实图标，分组标题带图标。
 - 兼容性：所有新字段为尾部可选参数/数组；旧构造点、历史/CLI/设置格式不破坏；设置与规则仍按原始 exe 名工作。
@@ -48,7 +48,7 @@
 
 ## 已知边界
 
-- `FileDescription` 与角色语言跟随 OS 资源/安装语言；强制 English UI 的机器上 OS 仍可能返回中文系统资源名（与 Windows 任务管理器/Argus 行为一致）。
+- `FileDescription` 与角色语言跟随 OS 资源/安装语言；强制 English UI 的机器上 OS 仍可能返回中文系统资源名（与 Windows 任务管理器行为一致）。
 - 浏览器/Electron 子进程角色依赖可读命令行与 Chromium 开关；普通第三方进程只有 `FileDescription`/`ProductName`；无版本资源的程序回退原始 exe 名。
 - 无法打开句柄且不在系统目录/无服务映射的受保护/跨权限进程保留原始 exe 名与字形图标；UWP/MSIX 打包应用的图标仍通过可执行文件/shell 图标提取，不解析 Appx 清单资源。
 - 系统伪进程（`System Idle Process`、`Registry` 等）无路径，保留原始名与字形图标。

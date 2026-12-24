@@ -9,7 +9,7 @@
 | 技术基线 | C# 15 / .NET 11 NativeAOT、AwAUI + Shadcn、自研 ProcessTable、单 `WinTask.exe`、默认标准权限 + UAC Helper、无常驻服务/驱动、MIT |
 | 平台 | Windows 10 22H2 x64（19045）最低；Windows 11 23H2+ 主力；ARM64 后续 |
 | 关联架构 | `docs/wintask-architecture-design.md`；专项：`docs/wintask-ui-ux-spec.md`、`docs/wintask-context-menu-spec.md`、`docs/wintask-layout-and-drag-spec.md`、`docs/wintask-metrics-spec.md`、`docs/wintask-test-performance-plan.md`、`docs/wintask-security-ipc-design.md` |
-| 审计基线 | `docs/wintask-implementation-readiness-audit.md`（v6 原型 → 任务/规格追溯矩阵与可行性结论） |
+| 规格基线 | `docs/wintask-architecture-design.md`、UI/UX 规范与专项规格（见 `docs/README.md`） |
 | 状态图例 | `待办` / `进行中` / `完成` / `阻断`；P0=版本必须，P1=版本应有，P2=可延后。0.3.0 全部 0.3-xxx 任务已实现并通过本地自动化验证（分项目 237 项测试、42 张黄金截图、AOT 单文件发布与探针），已于 2026-12-24 未签名正式发布（ADR-0038）；7 天实际时长 soak、VM 内 WCT 权限矩阵、空闲工作集 ≤80 MB 门禁与 EV 签名列为未验证/未达标项。0.2.0 全部 0.2-xxx 任务已实现（含 P1）并通过本地测试/黄金截图/AOT/性能探针；完整 72 h soak 由 `scripts/soak.ps1` 在发布候选机长时执行，VM 矩阵按 ADR-0014 不做。0.1.0 核心功能与架构专项（ADR-0010 列式 SoA + 自绘 ProcessTable、ADR-0011 渲染/内存基线、ADR-0012 AwAUI 0.3.3 升级、ADR-0013 低分配采样与空闲内存收缩、ADR-0015 原生托盘悬停卡片/独立 ETW 会话/网络排序修复、ADR-0016 窗口缩放/最大化还原图标/性能双分隔条/命令入口修复、ADR-0017 无边框窗口/资源列表/响应式排版/排序冻结修复）已实现；`0.1-021` 本地自动化与管理员端到端均通过（0.1.0 发布时 109 项测试、AOT 17,745,920 字节、29 张黄金截图；0.1.0 历史基线 108 项/AOT 17,852,416 字节/28 张；冷启动 P95 118.06/125.86 ms、热启动 P95 75.2 ms、UI tick 3.22–3.48 ms），按 ADR-0014 跳过工作集/72 h soak/VM 测试，0.1.0 已于 2026-12-22 正式发布并重发（未签名，ADR-0018）；0.1.0 重发为单文件发布与 GitHub Releases 更新流程（ADR-0020/0021）；G-07 EV 签名作为后续外部项；`0.1-022` 0.1.0 发布时 NSIS 实编与本机静默安装/运行/卸载通过，后续发布模型改为单文件 WinTask.exe + SHA256SUMS.txt；`0.1-002`/`0.1-018` 缺口已补（Mica 按系统版本恢复、原生悬停卡片实现）；`0.1-012`/`0.1-025` 黄金截图 29 张与 `--check`/`--check-english` 通过，详见 `docs/wintask-0.1.0-verification.md` 第 4 节 |
 
 ---
@@ -41,7 +41,7 @@
 
 | ID | 功能/任务 | 优先级 | 验收标准 | 依赖 | 状态 |
 |---|---|---|---|---|---|
-| 0.1-000 | Phase 0 工程脚手架、依赖锁定与 CI 基线 | P0 | `WinTask.slnx` + Domain/Engine/Windows/Storage/UI/Desktop/测试项目骨架；`Directory.Build.props/targets`、`Directory.Packages.props`、`global.json`（SDK 11.0.101；`test.runner=Microsoft.Testing.Platform`）、`packages.lock.json`；AwAUI 使用最新可用版本并锁定（当时 **0.3.3**，ADR-0012；后续升级见 ADR-0022（0.3.6）；经 0.3.1 过渡，0.3.0 见 ADR-0009，此前预览版见 ADR-0007/0005）；测试栈 TUnit 1.95.10（Microsoft.Testing.Platform，ADR-0006）；CI workflow（format/分析器/build/test/漏洞与许可/AOT 分析）；首条最小 AOT 冒烟通过。验证记录见 `docs/wintask-phase0-verification.md` | - | 完成 |
+| 0.1-000 | Phase 0 工程脚手架、依赖锁定与 CI 基线 | P0 | `WinTask.slnx` + Domain/Engine/Windows/Storage/UI/Desktop/测试项目骨架；`Directory.Build.props/targets`、`Directory.Packages.props`、`global.json`（SDK 11.0.101；`test.runner=Microsoft.Testing.Platform`）、`packages.lock.json`；AwAUI 使用最新可用版本并锁定（当时 **0.3.3**，ADR-0012；后续升级见 ADR-0022（0.3.6）；经 0.3.1 过渡，0.3.0 见 ADR-0009，此前预览版见 ADR-0007/0005）；测试栈 TUnit 1.95.10（Microsoft.Testing.Platform，ADR-0006）；CI workflow（format/分析器/build/test/漏洞与许可/AOT 分析）；首条最小 AOT 冒烟通过。 | - | 完成 |
 | 0.1-001 | NativeAOT 单文件壳 + 组合根 + 单实例 | P0 | 单 `WinTask.exe` 可启动；二次启动唤醒已有窗口；冷启动≤400 ms、热启动≤150 ms；`WindowOptions` 配置窗口；组合根封装 AwAUI 初始化 | 0.1-000 | 完成 |
 | 0.1-002 | 现代壳层 + AwAUI + Shadcn 设计系统/主题/DPI/Mica | P0 | 默认无常驻菜单栏（标题栏整合品牌 + 命令入口 + 主题/设置/应用菜单 + 系统窗口按钮）；六页签（后四占位标注 0.2.0/0.3.0）+ 底部状态栏；经典菜单栏开关；浅/深/高对比/跟随系统；强调色；Win11 Mica、Win10 纯色回退；200% DPI 无错位；中文/英文；行高 32/紧凑 28 可切；W-Pulse 图标（窗口/任务栏/Alt-Tab/托盘/安装器/关于） | 0.1-001 | 完成（英文 UI 中/英切换 + 685 条翻译表 + `--check-english`；Mica 按系统版本恢复：Win11 `Mica`、Win10 纯色回退（ADR-0015）；200% DPI 离屏黄金截图 2480×1600 与 Headless 断言通过，实机缩放未验证） |
 | 0.1-003 | 领域模型：`ProcessKey`/`MetricValue`/`MetricStatus`/`Snapshot`/`SourceHealth` | P0 | 单测覆盖身份、状态、时间、缺失语义；全链路无 PID-only 关键路径 | - | 完成 |
@@ -169,7 +169,7 @@
 | 0.2-059 | 0.2.0 收尾验证与文档同步 | P0 | 重新跑构建/格式/测试/黄金截图/英文扫描/AOT/性能探针，并同步任务清单/UIUX/右键/布局/CHANGELOG/验证记录 | 完成（见 `docs/wintask-0.2.0-verification.md` 收尾章节；0.2.0 已于 2026-12-23 未签名正式发布（ADR-0024）；完整 72 h soak 未在发布前执行，作为未验证项记录） |
 | 0.2-060 | 视觉与体验重设计（暗色/滚动条/字体/图标/渐变） | P0 | 修复夜间滚动条纯白；高级统一暗色与分层灰底；去除非必要边框；字体适配 ClearType；加大图标；排序热力列整列渐变；全项目统一细滚动条 | 完成（分层浅/深色 token、去边框与 `--wt-line`、整数 px + Segoe UI Variable Text 字体栈与 `TextEngineFactory`、进程行图标 24/22 px 与列表/详情 24/40 px、排序热力列整格琥珀渐变、统一 6 px `--wt-scroll-thumb` overlay 滚动条；Headless 主题与暗色像素滚动条测试、137 测试、41 黄金截图含按内存排序渐变、AOT 发布与性能探针通过） |
 | 0.2-061 | 交互与细节优化（侧栏拖动/圆角/提示/图表悬停/表头/双击） | P0 | 资源卡拖动更利落并略缩小；拖侧栏宽度文字固定且主区覆盖；统一调小圆角并加克制窗口外圆角；命令面板改右侧图标并加提示；标签页显示快捷键提示；全部性能图表悬停竖线+实际值；表头悬停高亮/提示与列宽拖动竖线；标题栏单击/双击合理判定 | 完成（3 px 阈值+源卡跟随+缓存矩形+指针捕获；卡片 68 px/迷你图 88×50/文字固定 196 px；全局圆角映射与 Win10 SetWindowRgn/Win11 RoundSmall；标题栏命令图标+`.wt-tip`；标签/表头提示；`ChartAreaView` 覆盖全部面积图与子图；表头悬停与 `wt-col-resize-guide`；`TitleBarClickLogic` 系统双击时间/距离；143 测试、42 黄金截图含内存图表悬停、AOT 与性能探针通过） |
-| 0.2-062 | 中性配色校准（参考 Argus 截图配色） | P0 | 行分隔线去蓝调；浅色背景去蓝提亮；选中/主色等蓝色更淡；热图暖琥珀保留；同步自绘 palette 与截图 | 完成（`--wt-line` 与 `BorderSubtle` 改中性黑 alpha；浅色 `bg #f4f4f5`/`chrome #f0f0f1`/`muted #eeeeef`/`card #fafafa`/`surface #f3f3f4`；`--wt-sel #edf2fb`、主色 `#3b82f6`；进程表自绘 palette 同步；143 测试、42 黄金截图、英文扫描、格式、性能探针与 AOT 发布通过） |
+| 0.2-062 | 中性配色校准（参考同类任务管理器截图配色） | P0 | 行分隔线去蓝调；浅色背景去蓝提亮；选中/主色等蓝色更淡；热图暖琥珀保留；同步自绘 palette 与截图 | 完成（`--wt-line` 与 `BorderSubtle` 改中性黑 alpha；浅色 `bg #f4f4f5`/`chrome #f0f0f1`/`muted #eeeeef`/`card #fafafa`/`surface #f3f3f4`；`--wt-sel #edf2fb`、主色 `#3b82f6`；进程表自绘 palette 同步；143 测试、42 黄金截图、英文扫描、格式、性能探针与 AOT 发布通过） |
 | 0.2-063 | 表格内部行去边框 | P0 | 进程表与管理页/详情/统计/键值/快捷键/设置字段等所有表格内部行不显示边框或分隔颜色，仅以背景/悬停/选中区分 | 完成（移除 `ProcessTablePainter` 行分隔线与分组顶线、`.wt-mt-row`/`.wt-kv-row`/`.wt-stat-row`/`.wt-info-table`/`.wt-smart-table`/`.wt-shortcut-table`/`.wt-window-row`/`.wt-field-row` 的 border-bottom 与详情卡标题下边线；Headless 断言管理页行边框宽度为 0；144 测试、42 黄金截图与 AOT 通过） |
 
 ### 2.6 0.2.0 依赖与发布门禁
@@ -286,7 +286,7 @@
 
 **已确认（含 2026-12-20 实现就绪审计对齐）：**
 - 0.1.0 采用现代壳层（无常驻菜单栏 + `Ctrl+K` 命令面板 + 经典菜单栏开关）与设置 7 分类；0.1.0 正式范围仍只启用进程/性能，其余页签占位；
-- 原型作为 0.2.0/0.3.0 规划预览完整展示服务/启动/连接/历史；原型功能已通过 `docs/wintask-implementation-readiness-audit.md` 追溯矩阵映射到本清单；
+- 原型作为 0.2.0/0.3.0 规划预览完整展示服务/启动/连接/历史；原型功能已映射到本清单；
 - 0.1.0 含性能页硬件/电池详情；磁盘健康/SMART 在标准权限/标准 IOCTL 可得时纳入 0.1.0，不可得显示 — 与原因；CPU/主板温度、内存时序/温度、GPU 实测瓦数不做；内核传感器/内核驱动后续再说；
 - 历史 0.3.0 默认 7 天，可配扩展至 30 天/2 GB；超过 7 天的保留数据按分钟聚合；单 WAL SQLite，接口预留分区；
 - 0.2.0 服务/启动项/连接/文件占用/完整列与窗口操作/Sheet 与侧栏拖拽；0.3.0 历史/Why Slow/WCT/基础规则/CLI/高级诊断；

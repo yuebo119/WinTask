@@ -12,9 +12,10 @@
 6. [docs/wintask-metrics-spec.md](docs/wintask-metrics-spec.md) — 指标口径
 7. [docs/wintask-test-performance-plan.md](docs/wintask-test-performance-plan.md) — 测试与性能门禁
 8. [docs/wintask-security-ipc-design.md](docs/wintask-security-ipc-design.md) — 权限/IPC/安全
-9. [docs/wintask-implementation-readiness-audit.md](docs/wintask-implementation-readiness-audit.md) — 实现就绪审计与开工清单
-10. [docs/adr/README.md](docs/adr/README.md) — 架构决策记录（重大变更先补 ADR）
-11. [AGENTS.md](AGENTS.md) — AI/自动化协作约定（同样适用于人类贡献者）
+9. [docs/wintask-technical-solution.md](docs/wintask-technical-solution.md) — 完整技术方案汇总
+10. [docs/awaui-dotnet11-technical-plan.md](docs/awaui-dotnet11-technical-plan.md) — AwAUI 技术方案与 CLI 说明
+11. [docs/adr/README.md](docs/adr/README.md) — 架构决策记录（重大变更先补 ADR）
+12. [AGENTS.md](AGENTS.md) — AI/自动化协作约定（同样适用于人类贡献者）
 
 ## 开发原则
 
@@ -44,12 +45,12 @@ dotnet publish src/WinTask.Desktop -c Release -r win-x64 -p:PublishAot=true
 
 4. PR 必须通过 CI 门禁：格式、分析器、单测、Headless/黄金截图、AOT 分析、依赖审计；性能门禁在自托管物理基准机执行。
 5. 提交信息用简体中文，说明真实改动与目的；不提交无关文件。
-6. `docs/wintask-ultimate-analysis.md` 已纳入版本管理，内容更新需与实现/规格同步并保持脱敏；原型截图 `prototype/screenshots/` 仅本地保留。
+6. 文档更新需与实现/规格同步并保持脱敏；原型截图 `prototype/screenshots/` 仅本地保留。
 
 ## GitHub 工作流
 
 - `.github/workflows/ci.yml`：push/PR 到 `main` 运行，唯一 required check 为 `build-test`（gitleaks、locked restore、构建、格式、测试、英文扫描、依赖漏洞审计、AOT 冒烟、桌面 AOT 发布、性能冒烟）。
-- `.github/workflows/release.yml`：推送 `vX.Y.Z` tag 或手动指定已有 tag 触发；复用 CI 全量验证后进入 `production` 环境审批，构建 NativeAOT 单文件 `WinTask.exe` 与 `SHA256SUMS.txt` 并创建 GitHub Release（Release 顶层仅这两个资产；CycloneDX SBOM 归档为 CI 产物；许可证与第三方声明内嵌于应用关于页，`RELEASE-NOTES` 由 Release 正文展示）。发布前需保证 `AppRuntime.Version`、`CHANGELOG.md` 版本段与 `docs/release-notes-X.Y.Z.md` 一致。
+- `.github/workflows/release.yml`：推送 `vX.Y.Z` tag 或手动指定已有 tag 触发；复用 CI 全量验证后进入 `production` 环境审批，构建 NativeAOT 单文件 `WinTask.exe` 与 `SHA256SUMS.txt` 并创建 GitHub Release（Release 顶层仅这两个资产；CycloneDX SBOM 归档为 CI 产物；许可证与第三方声明内嵌于应用关于页，`RELEASE-NOTES` 由 Release 正文展示）。发布前需保证 `AppRuntime.DefaultVersion`、`CHANGELOG.md` 版本段、`docs/release-notes-X.Y.Z.md`、README 徽章 `alt` 与 `assets/branding/wintask-badge.svg` 显示版本一致。
 - 可选发布配置：`production` 环境 secrets `WINTASK_SIGNING_CERT_BASE64` / `WINTASK_SIGNING_CERT_PASSWORD`（代码签名 PFX），以及仓库 variable `WINTASK_TIMESTAMP_SERVER`；未配置时产物不签名，更新流程将标记为未签名构建并要求用户确认。
 
 ## 文档与决策

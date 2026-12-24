@@ -6,7 +6,7 @@
 
 ## 背景
 
-用户对比 WinTask 与 Argus 截图发现：
+用户对比 WinTask 与同类任务管理器截图发现：
 
 - ZCode 进程组标题显示 `页面渲染器 (96) ZCode.exe`，而应用应叫 `ZCode`，不是某个渲染器角色；
 - Magpie 进程组标题显示 `Bun (11) magpie.exe`，而主程序叫 `magpie`，不是子进程 `magpie-bun.exe` 的资源描述 `Bun`。
