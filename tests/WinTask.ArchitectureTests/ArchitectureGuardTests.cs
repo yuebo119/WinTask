@@ -1,0 +1,209 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+
+namespace WinTask.ArchitectureTests;
+
+public sealed class ArchitectureGuardTests
+{
+    private static readonly Dictionary<string, string[]> s_expectedProjectReferences = new(StringComparer.Ordinal)
+    {
+        ["src/WinTask.Domain/WinTask.Domain.csproj"] = [],
+        ["src/WinTask.Engine/WinTask.Engine.csproj"] = ["WinTask.Domain"],
+        ["src/WinTask.Storage/WinTask.Storage.csproj"] = ["WinTask.Domain"],
+        ["src/WinTask.UI/WinTask.UI.csproj"] = ["WinTask.Domain", "WinTask.Engine"],
+        ["src/WinTask.Windows/WinTask.Windows.csproj"] = ["WinTask.Domain"],
+        ["src/WinTask.Desktop/WinTask.Desktop.csproj"] =
+            ["WinTask.Domain", "WinTask.Engine", "WinTask.Storage", "WinTask.UI", "WinTask.Windows"],
+    };
+
+    private static readonly Dictionary<string, string[]> s_expectedPackageReferences = new(StringComparer.Ordinal)
+    {
+        ["src/WinTask.Domain/WinTask.Domain.csproj"] = [],
+        ["src/WinTask.Engine/WinTask.Engine.csproj"] = [],
+        ["src/WinTask.Storage/WinTask.Storage.csproj"] = ["Microsoft.Data.Sqlite", "SQLite"],
+        ["src/WinTask.UI/WinTask.UI.csproj"] =
+            ["AwAUI", "AwAUI.Icons.Lucide", "AwAUI.Markup", "AwAUI.Shadcn", "AwAUI.Tailwind"],
+        ["src/WinTask.Windows/WinTask.Windows.csproj"] = [],
+        ["src/WinTask.Desktop/WinTask.Desktop.csproj"] = ["AwAUI.Desktop.App", "AwAUI.Shadcn"],
+    };
+
+    private static readonly string[] s_allowedTestPackages = ["AwAUI", "AwAUI.Headless", "AwAUI.Shadcn", "TUnit"];
+
+    private static readonly string[] s_allowedCentralPackages =
+    [
+        "AwAUI", "AwAUI.Desktop.App", "AwAUI.Headless", "AwAUI.Icons.Lucide", "AwAUI.Markup",
+        "AwAUI.Shadcn", "AwAUI.Tailwind", "Microsoft.Data.Sqlite", "SQLite", "TUnit",
+    ];
+
+    [Test]
+    public async Task Layer_project_references_match_documented_direction()
+    {
+        var problems = new List<string>();
+        foreach ((string project, string[] expected) in s_expectedProjectReferences)
+        {
+            string[] actual = RepoGuard.ProjectReferences(project).ToArray();
+            if (!actual.SequenceEqual(expected, StringComparer.Ordinal))
+            {
+                problems.Add($"{project}: 期望 [{string.Join(", ", expected)}]，实际 [{string.Join(", ", actual)}]");
+            }
+        }
+
+        await Assert.That(string.Join("\n", problems)).IsEqualTo(string.Empty);
+    }
+
+    [Test]
+    public async Task Runtime_and_test_packages_stay_within_the_whitelist()
+    {
+        var problems = new List<string>();
+        foreach ((string project, string[] expected) in s_expectedPackageReferences)
+        {
+            string[] actual = RepoGuard.PackageReferences(project).ToArray();
+            if (!actual.SequenceEqual(expected, StringComparer.Ordinal))
+            {
+                problems.Add($"{project}: 期望 [{string.Join(", ", expected)}]，实际 [{string.Join(", ", actual)}]");
+            }
+        }
+
+        foreach (string project in RepoGuard.EnumerateFiles("tests", "*.csproj"))
+        {
+            string[] disallowed = RepoGuard.PackageReferences(project)
+                .Where(name => !s_allowedTestPackages.Contains(name, StringComparer.Ordinal))
+                .ToArray();
+            if (disallowed.Length > 0)
+            {
+                problems.Add($"{project}: 测试项目使用未登记包 [{string.Join(", ", disallowed)}]");
+            }
+        }
+
+        string[] central = RepoGuard.CentralPackageNames().ToArray();
+        string[] extraCentral = central.Where(name => !s_allowedCentralPackages.Contains(name, StringComparer.Ordinal)).ToArray();
+        if (extraCentral.Length > 0)
+        {
+            problems.Add($"Directory.Packages.props 使用未登记包 [{string.Join(", ", extraCentral)}]");
+        }
+
+        string[] missingCentral = s_allowedCentralPackages.Where(name => !central.Contains(name, StringComparer.Ordinal)).ToArray();
+        if (missingCentral.Length > 0)
+        {
+            problems.Add($"Directory.Packages.props 缺少白名单包 [{string.Join(", ", missingCentral)}]");
+        }
+
+        await Assert.That(string.Join("\n", problems)).IsEqualTo(string.Empty);
+    }
+
+    [Test]
+    public async Task Source_code_avoids_forbidden_runtime_apis()
+    {
+        var violations = new List<string>();
+        foreach (string file in RepoGuard.EnumerateFiles("src", "*.cs"))
+        {
+            string[] parts = file.Split('/');
+            string layer = parts.Length > 1 ? parts[1] : string.Empty;
+            violations.AddRange(RepoGuard.ForbiddenCodeViolations(layer, file, RepoGuard.ReadText(file)));
+        }
+
+        await Assert.That(string.Join("\n", violations)).IsEqualTo(string.Empty);
+    }
+
+    [Test]
+    public async Task Interop_and_unsafe_code_are_confined_to_windows_adapters()
+    {
+        var problems = new List<string>();
+        int libraryImportFiles = 0;
+        int unsafeFiles = 0;
+        foreach (string file in RepoGuard.EnumerateFiles("src", "*.cs"))
+        {
+            string text = RepoGuard.ReadText(file);
+            string code = RepoGuard.StripCommentsAndStrings(text);
+            if (System.Text.RegularExpressions.Regex.IsMatch(code, @"\bLibraryImport\b"))
+            {
+                libraryImportFiles++;
+                if (!file.StartsWith("src/WinTask.Windows/Interop/", StringComparison.Ordinal))
+                {
+                    problems.Add($"{file}: LibraryImport 不在 WinTask.Windows/Interop");
+                }
+            }
+
+            if (System.Text.RegularExpressions.Regex.IsMatch(code, @"\bunsafe\b"))
+            {
+                unsafeFiles++;
+                if (!file.StartsWith("src/WinTask.Windows/", StringComparison.Ordinal))
+                {
+                    problems.Add($"{file}: unsafe 不在 WinTask.Windows");
+                }
+            }
+        }
+
+        await Assert.That(string.Join("\n", problems)).IsEqualTo(string.Empty);
+        await Assert.That(libraryImportFiles > 0).IsTrue();
+        await Assert.That(unsafeFiles > 0).IsTrue();
+    }
+
+    [Test]
+    public async Task Suppress_message_attributes_carry_a_justification()
+    {
+        var violations = new List<string>();
+        foreach (string directory in new[] { "src", "tests" })
+        {
+            foreach (string file in RepoGuard.EnumerateFiles(directory, "*.cs"))
+            {
+                violations.AddRange(RepoGuard.SuppressionViolations(RepoGuard.ReadText(file)).Select(v => $"{file}: {v}"));
+            }
+        }
+
+        await Assert.That(string.Join("\n", violations)).IsEqualTo(string.Empty);
+    }
+
+    [Test]
+    public async Task Tests_never_skip_or_disable_cases()
+    {
+        var violations = new List<string>();
+        foreach (string file in RepoGuard.EnumerateFiles("tests", "*.cs"))
+        {
+            violations.AddRange(RepoGuard.SkippedTestViolations(RepoGuard.ReadText(file)).Select(v => $"{file}: {v}"));
+        }
+
+        await Assert.That(string.Join("\n", violations)).IsEqualTo(string.Empty);
+    }
+
+    [Test]
+    public async Task Awaui_markup_follows_builtin_tag_and_key_rules()
+    {
+        var violations = new List<string>();
+        string[] files = RepoGuard.EnumerateFiles("src", "*.awaui").ToArray();
+        foreach (string file in files)
+        {
+            violations.AddRange(RepoGuard.MarkupViolations(RepoGuard.ReadText(file)).Select(v => $"{file}: {v}"));
+        }
+
+        string uiProject = RepoGuard.ReadText("src/WinTask.UI/WinTask.UI.csproj");
+        if (!uiProject.Contains("<AwAUIMarkupBuiltInNamespaces>none</AwAUIMarkupBuiltInNamespaces>", StringComparison.Ordinal))
+        {
+            violations.Add("WinTask.UI.csproj 必须设置 AwAUIMarkupBuiltInNamespaces=none");
+        }
+
+        await Assert.That(string.Join("\n", violations)).IsEqualTo(string.Empty);
+        await Assert.That(files.Length > 0).IsTrue();
+    }
+
+    [Test]
+    public async Task Competitor_name_is_absent_from_docs_code_and_workflows()
+    {
+        var violations = new List<string>();
+        foreach (string file in RepoGuard.EnumerateFiles(".", "*.*"))
+        {
+            string extension = Path.GetExtension(file);
+            if (extension is not (".md" or ".cs" or ".yml" or ".yaml" or ".ps1"))
+            {
+                continue;
+            }
+
+            violations.AddRange(RepoGuard.CompetitorMentions(file, RepoGuard.ReadText(file)));
+        }
+
+        await Assert.That(string.Join("\n", violations)).IsEqualTo(string.Empty);
+    }
+}
