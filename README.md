@@ -26,10 +26,10 @@ WinTask 是一个用 C# 15 / .NET 11 编写的 Windows 任务管理器替代品�
 ## 界面
 
 <p align="center">
-  <a href="assets/readme/processes-light-1240x800.png"><img src="assets/readme/processes-light-1240x800.png" alt="进程页：自绘虚拟化进程表" width="49%" /></a>
-  <a href="assets/readme/performance-cpu-1240x800.png"><img src="assets/readme/performance-cpu-1240x800.png" alt="性能页：CPU 概览与逻辑处理器" width="49%" /></a>
+  <a href="assets/readme/processes-light-1860x1200.png"><img src="assets/readme/processes-light-1860x1200.png" alt="进程页：应用树分组与自绘虚拟化进程表" width="49%" /></a>
+  <a href="assets/readme/performance-memory-1860x1200.png"><img src="assets/readme/performance-memory-1860x1200.png" alt="性能页：内存概览与统计信息" width="49%" /></a>
 </p>
-<p align="center"><sub>进程 · 应用 / 树 / 列表三视图与语义热图　　·　　性能 · CPU 概览、逻辑处理器与可解释统计</sub></p>
+<p align="center"><sub>进程 · 应用 / 树 / 列表三视图与语义热图　　·　　性能 · 内存概览、趋势与可解释统计</sub></p>
 
 ## 核心亮点
 
