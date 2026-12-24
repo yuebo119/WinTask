@@ -5,7 +5,6 @@
 > **性质**：纯 HTML/CSS/JS 展示原型，不是正式实现，也不是 AwAUI 组件代码。  
 > 全部进程、服务、启动项、连接、历史与硬件信息均为演示用模拟数据。  
 > 服务 / 启动 / 连接（0.2.0）与历史（0.3.0）在原型中作为**规划预览**完整设计；0.1.0 正式范围与全部验收仍以 `docs/wintask-task-list.md` 为准。原型预览不穷尽 0.2.0/0.3.0 任务：文件占用、删除服务/启动项、启动位置筛选、连接按应用分组/TCPv6 独立筛选、历史回放/对比/导入与诊断条交互等以任务清单为准。
-> 原型功能到正式任务 ID 的追溯矩阵与可行性结论见 [`docs/wintask-implementation-readiness-audit.md`](../docs/wintask-implementation-readiness-audit.md)。
 
 ## 打开方式
 

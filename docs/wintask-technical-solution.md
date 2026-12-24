@@ -4,11 +4,11 @@
 
 | 项目 | 内容 |
 |---|---|
-| 文档版本 | v1.4（2026-12-22，清理第三方项目名称与外部评价，保持技术方案不变） |
+| 文档版本 | v1.5（2026-12-24，对齐 0.3.0 实现：单文件内嵌 SQLite、历史/诊断/CLI/MCP、规则/泄漏/启动影响、清理/更新、友好名称/分组/32 位徽章与实测性能） |
 | 产品定位 | Windows 任务管理器替代品 + 系统诊断台；先做好 Windows，再扩展 Linux/macOS |
 | 技术主线 | C# 15 / .NET 11 NativeAOT + AwAUI + Shadcn + 自研 ProcessTable + SQLite 历史 |
 | 目标平台 | Windows 10 22H2 x64（19045）最低，Windows 11 23H2+；ARM64 后续 |
-| 关联文档 | `docs/wintask-ultimate-analysis.md`、`docs/awaui-dotnet11-technical-plan.md` |
+| 关联文档 | `docs/awaui-dotnet11-technical-plan.md`、`docs/wintask-architecture-design.md` |
 
 ---
 
@@ -28,14 +28,14 @@
 | 进程表 | **自研 `ProcessTable`**，不直接用 DataGrid/Shadcn DataTable |
 | 系统基线 | **Windows 10 22H2 x64（19045）**；Windows 10 LTSC 2021 做 .NET 11 官方支持验证；Windows 11 23H2+ 主力；ARM64 后续 |
 | 性能目标 | **0.1.0 全部满足**：高把握项与高风险项都作为硬门禁；Phase 0 实测，确实做不到带证据交由用户确认后移版本，不悄悄降级 |
-| 功能边界 | **0.1.0 最小可日用核心**；0.2.0 补齐 TM parity；0.3.0 历史 + Why Slow + WCT；1.0.0 由用户人工确认 |
+| 功能边界 | **0.1.0 最小可日用核心**；0.2.0 补齐 TM parity；0.3.0 历史 + Why Slow + WCT + CLI/MCP + 规则/泄漏/启动影响/清理/更新（已实现）；1.0.0 由用户人工确认 |
 | 权限模型 | **默认标准权限；按次 UAC Helper；可选管理员重启；不装服务、不装驱动** |
 | 替换 TM | **默认不替换**；设置里一键启用/恢复；IFEO + Launcher + 安全模式回退 |
 | 常驻/刷新 | **关窗默认退出**；托盘/热键可选；前台 1 s，后台 5 s；单实例唤醒 |
 | 指标口径 | **标准口径默认 + 旧 TM CPU Utility 对照**；每个数字可解释、可对照、可区分有效/估算/不可用/过期 |
 | 数据可见性 | 标准权限能拿多少显示多少；不可用显示 `—`/隐藏 + 提权提示；不伪造 0 |
-| 交付形态 | **单个 `WinTask.exe`**；Helper/Launcher/Updater 用同一 exe 子模式；EV 签名 |
-| 隐私 | **默认完全离线；零遥测**；更新用户手动触发；日志脱敏 |
+| 交付形态 | **单个 `WinTask.exe`**（NativeAOT 单文件，内嵌 SQLite 原生库校验释放）；Helper/Launcher/Updater/CLI 用同一 exe 子模式；EV 签名（证书可用时） |
+| 隐私 | **默认不联网、零遥测**；启动更新检查可配置（默认开启延迟 15 s，可在设置关闭；关于页可手动检查）；日志脱敏；历史/转储仅本地 |
 | 许可 | **MIT**；不复制 AGPL 代码；第三方许可逐项登记 |
 | 版本规则 | 首发 **0.1.0**；功能按 **0.2.0、0.3.0、0.4.0** 递增；**1.0.0 必须用户人工确认**；`0.x.y` 只放缺陷/安全/小改动 |
 | 品牌 | **`WinTask` 先作内部代号**；对外发布前做商标检索，冲突则切换公开品牌（备选 WinScope/TaskLens/ProcessLens/TaskScope） |
@@ -91,10 +91,10 @@
 
 | 层/用途 | 选型 | 必须? | 同类型替代 | 说明 |
 |---|---|---:|---|---|
-| 签名 | **EV Authenticode** | M0 | OV 证书/临时签名；无签名不可信任 | 主程序、Helper、Launcher、安装器、卸载器全部签名 |
-| 更新 | **用户手动触发 + 官方 HTTPS + 签名清单** | M0 | 默认自动更新（隐私/合规风险）；默认联网代理 | 不默认联网；失败即拒；不启用第三方代理 |
-| 安装/分发 | **单个 `WinTask.exe`**；可选 NSIS 安装器/便携 ZIP | M0/O | 其他安装器/打包格式 | Helper/Launcher/Updater 用同一 exe 子模式 |
-| 隐私 | **默认离线、零遥测** | M0 | 远程日志/崩溃上报 | 崩溃转储本地保存、预览后手动导出 |
+| 签名 | **EV Authenticode（可选）** | M0 | OV 证书/临时签名；无签名不可信任 | 证书可用时签名 `WinTask.exe`；0.1.0–0.3.0 未签名发布，未签名构建更新需用户确认 |
+| 更新 | **GitHub Releases + `SHA256SUMS.txt`/资产摘要/SHA-256/Authenticode + 启动延迟检查/手动检查** | M0 | 默认强制自动更新（隐私/合规风险）；默认联网代理 | 默认不联网；启动检查可配置（默认延迟 15 s，可关闭）；失败即拒并保留旧版，更新器 5 s 健康窗口失败回滚 |
+| 分发 | **单个 `WinTask.exe` + `SHA256SUMS.txt`** | M0 | 其他安装器/打包格式 | 0.3.0 发布模型为单文件；Helper/Launcher/Updater/CLI 用同一 exe 子模式 |
+| 隐私 | **默认不联网、零遥测** | M0 | 远程日志/崩溃上报 | 进程转储与崩溃转储本地保存，不自动上传；历史/诊断只本地 |
 | 密码学 | **.NET / OS CNG** | M0 | 第三方密码学库更慢且增加依赖；自研不安全 | 签名/更新验签用 OS 硬件加速 |
 | 内核驱动/传感器 | **可选签名内核驱动/传感器模块（v1.5+，单独评估）** | O（v1.5+） | 原生只读驱动；厂商 SDK；Windows 标准 API | v1 不装；默认不捆绑 |
 
@@ -202,7 +202,7 @@ public sealed class WinTaskApp : Application
 }
 ```
 
-> 当前基线为 AwAUI **0.3.11**（ADR-0027；此前 0.3.8 见 ADR-0026、0.3.6 见 ADR-0022、经 ADR-0012 锁定 0.3.3、经 0.3.1 过渡并用 `--no-cache` 还原完整 0.3.3 包）：组合根 `AwAppBuilder.Create()` + `UseRenderer`（软件回退）/`UseRenderCacheOptions`/`UseTextEngine`/`ConfigureHost` + `Run<WinTaskApp>(args)`；生产不调用 `UseShadcnTheme()`（本地 `ShellStyles` + 根语义属性，ADR-0011），`WindowBackdrop.None`；保留显式组合根，不采用 0.3.2 的 `@inject`/`[Inject]`。`Application.CreateMainView()/ConfigureMainWindow()` 替代旧版按 `Lifetime` 分支创建窗口。组合根封装版本差异，不散落到页面；升级后必须重跑验证。
+> 当前基线为 AwAUI **0.3.11**（ADR-0027；此前 0.3.8 见 ADR-0026、0.3.6 见 ADR-0022、经 ADR-0012 锁定 0.3.3、经 0.3.1 过渡并用 `--no-cache` 还原完整 0.3.3 包）：组合根 `AwAppBuilder.Create()` + `UseRenderer`（软件回退）/`UseRenderCacheOptions`/`UseTextEngine`/`ConfigureHost` + `Run<WinTaskApp>(args)`；生产不调用 `UseShadcnTheme()`（本地 `ShellStyles` + 根语义属性，ADR-0011），Win11 使用 `WindowBackdrop.Mica`、Win10 回退 `WindowBackdrop.None`；保留显式组合根，不采用 0.3.2 的 `@inject`/`[Inject]`。`Application.CreateMainView()/ConfigureMainWindow()` 替代旧版按 `Lifetime` 分支创建窗口。组合根封装版本差异，不散落到页面；升级后必须重跑验证。
 
 ---
 
@@ -280,11 +280,12 @@ public sealed class WinTaskApp : Application
 
 **任务管理器熟悉感 + 现代桌面壳层。**
 
-- 壳层：现代桌面壳层——默认隐藏经典菜单栏，标题栏整合品牌 + `Ctrl+K` 命令面板入口 + 主题/设置/`⋯` 应用菜单 + 自绘窗口按钮（`WindowOptions`；0.1.0 按 ADR-0011 暂设 `WindowBackdrop.None`，G-01 达标后复评 Mica）；经典菜单栏为可选开关；标签页（`进程/性能/服务/启动/连接/历史`）+ 底部状态栏；0.1.0 六页签都出现，仅进程/性能可用，服务/启动/连接/历史为占位页并标注计划版本；设置走 7 分类模态对话框（外观/启动与后台/组件/刷新/权限/语言/关于），不占页签；
-- 进程页：全宽表格 + 顶部 Segmented「应用/树/列表」，默认「应用」；默认列：名称、状态、CPU、内存、磁盘、网络、GPU、电源使用情况（估算）；列头系统汇总 + 名称列冻结 + 语义热图；选中操作条 + 行悬停 `⋯` + 右键矩阵；双击/右键/Enter 打开默认 448 px 非模态详情 Sheet（0.1.0 420–480；0.2.0 可拖 360–640，≤860 px 底部抽屉）；
-- 性能页：页面内左侧资源列表（CPU/内存/磁盘/过滤后的真实网络适配器/GPU 每卡含核显/电池如有/NPU 条件显示 + 迷你图）+ 右侧概览/详情二级视图；概览含大图 + 统计卡（统计栏可拖动 230–420 px 并持久化，窄窗统计卡移到图下并隐藏分隔条）；详情含 CPU 指令集/C-State、内存 SMBIOS 插槽、磁盘健康/SMART、网络适配器信息、GPU 引擎表、电池双图与详情；图表默认 60 秒窗口；硬件/电池详情用非模态 Sheet；过滤 WAN Miniport 伪适配器与 `Microsoft Basic Render Driver` 等软件 GPU；
-- 响应式与拖拽：按窗口容器宽度 XL/L/M/S 断点 + ≤680 px 紧凑高度重排；最小窗口 960×600；列宽拖动/复位/键盘、列换位、Sheet/性能侧栏分隔线按 `docs/wintask-layout-and-drag-spec.md` 分版本实现；上下文菜单按 `docs/wintask-context-menu-spec.md`；
-- 视觉：Shadcn 中性色 + 系统强调色；0.1.0 本地 token 渲染（不加载完整生成版 Shadcn/Tailwind CSS，ADR-0011；`WindowBackdrop.None`）；Win10 纯色回退；浅/深/高对比；行高 32 px、紧凑 28 px；动效 120–200 ms，尊重 reduced motion；W-Pulse 品牌图标嵌入 exe/窗口/任务栏/托盘/安装器/关于页；详见 `docs/wintask-ui-ux-spec.md`。
+- 壳层：现代无边框桌面壳层——默认隐藏经典菜单栏，标题栏整合品牌 + `Ctrl+K` 命令面板图标按钮 + 主题/设置/`⋯` 应用菜单 + 自绘窗口按钮（Win11 Mica，Win10 纯色回退）；经典菜单栏为可选开关；六页签（进程/性能/服务/启动/连接/历史）全部启用 + 底部状态栏（过期仅状态栏提示）；设置走 13 分类模态对话框（外观/进程/启动与后台/组件/刷新/权限/历史/清理/提醒/规则/语言/更新/关于），不占页签；托盘统一状态卡片与自绘右键菜单；
+- 进程页：全宽表格 + 顶部 Segmented「应用/树/列表」，默认「应用」按应用身份 + 进程树分组（可选可执行文件名、分区/统一列表）；29 列可选，默认列名称/状态/CPU/内存/磁盘/网络/GPU/电源使用情况（估算）；表头两行 54 px（汇总 + 列标题/排序箭头）、语义热图、32 位（WOW64）徽章；所有列可点击排序、拖动换位、拖动边界调宽（无横向滚动条）；无覆盖搜索框的选中操作条，多选批量动作进入右键菜单；双击/右键/Enter 打开 360–640 px 非模态详情 Sheet（≤860 px 底部抽屉），详情含签名/哈希、等待链、UAC 虚拟化、转储、泄漏提示、观察与窗口操作；
+- 性能页：页面内左侧资源列表（CPU/内存/磁盘/过滤后的真实网络适配器/GPU 每卡含核显/电池如有/NPU 条件显示 + 迷你图）+ 右侧概览/详情二级视图；资源卡可整卡拖动排序并持久化（`VisualProps` 纯合成纵向跟手）；概览含大图（60/120/300 秒）+ 统计卡与悬停竖线/实际值；详情含 CPU 指令集/C-State、内存 SMBIOS 插槽、磁盘健康/SMART、网络适配器信息、GPU 引擎表、电池双图与详情；硬件/电池详情用非模态 Sheet；过滤 WAN Miniport 伪适配器与 `Microsoft Basic Render Driver` 等软件 GPU；
+- 历史页与诊断：历史页 1h/24h/7d、5 张 KPI 卡、趋势图 + 事件时间线、Top 进程（完整 20 行）与右侧 340 px 历史警告卡统一 820 px 高、回放、观察列表、`.wtrace` 导出/只读导入；进程页诊断横幅（≤3 条单行全宽，>3 条紧凑块 + 更多打开提醒中心）与底部 Toast；
+- 响应式与拖拽：按窗口容器宽度 XL/L/M/S 断点 + ≤680 px 紧凑高度重排；最小窗口 960×600；列宽拖动/复位/键盘、全列换位、Sheet/性能侧栏分隔线、表头/资源卡纯合成拖拽按 `docs/wintask-layout-and-drag-spec.md` 实现；上下文菜单按 `docs/wintask-context-menu-spec.md`；
+- 视觉：Shadcn 中性色 + 系统强调色；本地 token 渲染（不加载完整生成版 Shadcn/Tailwind CSS）；Win10 纯色回退；浅/深/高对比；行高 32 px、紧凑 28 px；动效 token 120/160/180 ms，统一“减少动效”开关归零 CSS token 并跳过代码落位动画；W-Pulse 品牌图标嵌入 exe/窗口/任务栏/托盘/关于页；详见 `docs/wintask-ui-ux-spec.md`。
 
 ### 4.2 自研 `ProcessTable`
 
@@ -306,14 +307,14 @@ public sealed class ProcessTable : Component
 **实现要点：**
 
 - 行虚拟化：原生滚动容器 + 透明占位块负责滚动，`DrawingSurface` 只绘制可见行（实测初始约 24 行、最大 25 行，滚动只 `InvalidatePaint`，不重建元素树）；64 槽语义镜像随滚动更新 `aria-posinset/setsize/selected/label`；
-- 列模型：`ProcessColumnKey` 枚举 + 元数据；列顺序/宽度/可见性持久化；表头保留 DOM 列宽拖动/双击复位/键盘/右键菜单/`columnheader`/`aria-sort`；名称列冻结绘制；
-- 绘制：`ProcessTablePainter` 绘制行背景/悬停/选中/分组、语义热图胶囊、状态点/徽章、5 档电源条、真实应用图标（`PrivateExtractIconsW` 48 px 直接读 PE 资源 + 异步有界缓存，无图标回退字形）与 512 项文本布局 FIFO 缓存；数字等宽右对齐；
-- 排序：列式索引稳定排序（1000 行 P95 1.24 ms）；按实时列每 1 s 重排一次；指针悬停/菜单打开时冻结顺序，恢复后重排；
-- 分组与树：应用/后台/Windows 分组（标题显示数量+合计，可折叠）；进程树用扁平化可见索引，展开/折叠按 `ProcessKey` 保持；搜索自动展开父级；列式视图 `ProcessViewRow` readonly struct 不复制行对象；
+- 列模型：`ProcessColumnKey` 枚举（29 列）+ 元数据；列顺序/宽度/可见性持久化；表头两行 54 px（系统汇总 + 列标题/排序箭头），保留 DOM 列宽拖动/双击复位/键盘/右键菜单/`columnheader`/`aria-sort`；所有列（含名称列）可点击排序、拖动换位、拖动边界调宽，无横向滚动条；表头/整列拖拽使用 `VisualProps` 纯合成跟手与 150 ms 让位/FLIP 收敛；
+- 绘制：`ProcessTablePainter` 绘制行背景/悬停/选中/分组、语义热图胶囊、状态点/徽章（含 32 位 WOW64 徽章与友好名称/exe 提示）、5 档电源条、真实应用图标（`PrivateExtractIconsW` 48 px 直接读 PE 资源 + 异步有界缓存，无图标回退字形）与文本布局缓存；数字等宽右对齐；
+- 排序：列式索引稳定排序（1000 行 P95 约 1.25 ms）；按实时列每 1 s 重排一次；指针悬停/菜单打开时冻结顺序，恢复后重排；
+- 分组与树：默认应用身份 + 进程树分组（树内可见窗口子进程并入，保留 Explorer/系统宿主边界；Session 0 服务树优先以用户会话主程序显示标题/路径/图标/状态；组标题取主程序 `ApplicationName`，子进程保留自身角色），可选可执行文件名与分区/统一列表；进程树用扁平化可见索引，展开/折叠按 `ProcessKey` 保持；搜索自动展开父级；列式视图 `ProcessViewRow` readonly struct 不复制行对象；
 - 选择：`HashSet<ProcessKey>` + Shift 范围；排序/刷新/分组变化后按 key 保留；窗口行/分组标题不参与选择；批量操作去重；
 - 键盘：方向键/PageUp/PageDown/Home/End；Enter 详情；Ctrl+F 搜索；Ctrl+K 命令面板；Delete 结束；Ctrl+C 复制；空格暂停刷新；F5 刷新；
 - 无障碍：表头 `role="columnheader"`，可见行语义镜像 `role="row"` + `part=item` + `aria-label` 汇总字段值；选择状态 `aria-selected`；UIA 可读；Narrator 实测待做；
-- 性能细节：高频滚动/悬停不写 `State<T>`、不在 `OnScroll` 调 `Build()`；表格放进有界容器（`flex:1;min-height:0`）；实测 Headless 跳转 P95 12.29 ms、平滑 P95 2.39 ms（ADR-0010）。
+- 性能细节：高频滚动/悬停不写 `State<T>`、不在 `OnScroll` 调 `Build()`；表格放进有界容器（`flex:1;min-height:0`）；0.3.0 最终探针（1000 行/30 次）跳转 P95 12.467 ms、平滑 P95 2.184 ms、排序 P95 1.254 ms。
 
 ### 4.3 图表
 
@@ -373,7 +374,7 @@ CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
 - 单写线程，每 5 s 一个事务批量插入（Top-20 约 20 行/帧）；`PreparedStatement` 复用；读查询后台线程；`CancellationToken`；
 - 保留：按天删除旧帧/进程样本（`DELETE FROM ... WHERE ts < ?` 后 `PRAGMA incremental_vacuum` 或按日分库）；空间上限 2 GB；UI 显示实际占用；
 - 7 天后聚合：`INSERT INTO frames_minute SELECT ... GROUP BY ts/60000`；删除原始帧；
-- 导出 `.wtrace`：ZIP（`manifest.json` + `history.sqlite` + `schemaVersion` + SHA-256）；导入只读；脱敏选项。
+- 导出 `.wtrace`：ZIP（`manifest.json` + `history.db` + 格式/Schema 版本 + SHA-256 + 计数）；导入校验固定条目/版本/哈希后规范为 DELETE 日志模式并只读打开副本；默认脱敏，可选 `--no-redact`；支持回放、观察列表与按进程删除历史。
 
 ### 5.2 诊断引擎（Why Slow，0.3.0）
 
@@ -391,7 +392,16 @@ public interface IDiagnosisRule
 }
 ```
 
-规则（本地、确定性、可单测）：CPU 饱和、内存压力、磁盘慢、应用挂起（WCT）、GPU/NPU 瓶颈、网络异常、电源/热降频、泄漏提示。UI 为 `DiagnosisStrip`，默认最多 3 张卡；点击证据跳转；动作带预览与确认；标注置信度/数据可用性。
+规则（本地、确定性、可单测，7 条）：CPU 饱和（短时/持续）、内存压力、磁盘慢（延迟/队列/吞吐与 System 元数据 I/O）、GPU/NPU 瓶颈（最忙引擎与类型）、等待链挂起、泄漏提示、网络带宽；单轮 20 ms 预算，超时标记部分结果。UI 为进程页诊断横幅（≤3 条单行全宽，>3 条最多 10 个紧凑块 + `⋯` 更多入口打开提醒中心）与历史页诊断建议；证据可跳转，标注置信度/数据可用性。
+
+### 5.3 高级诊断与只读接口（0.3.0 已实现）
+
+- WCT：`OpenThreadWaitChainSession`/`GetThreadWaitChain`，2.5 s 超时与结构化错误，详情 Sheet 展示节点并可跳转 PID。
+- 签名/哈希：WinVerifyTrust 签名状态/签名者与 SHA-256 流式哈希按需读取；无路径/不可读返回结构化说明显示 `—`。
+- 转储/UAC 虚拟化：`MiniDumpWriteDump` 校验身份/路径、不覆盖、不自动重试、用户确认；UAC 虚拟化查询/切换需确认与权限提示。
+- 规则/泄漏/启动影响：基础持久规则（通配匹配优先级/效率模式，CRUD/启停/导入导出/启动应用/计数/回滚，上限 100）；泄漏提示有界窗口增长判定（句柄 ≥500、子进程 ≥10、残留内存 ≥256 MB）；启动影响按历史最近 `explorer.exe` 登录锚点评估 0–120 s。
+- CLI/导出：`--cli processes|performance|services|startup|history|diagnosis|version`，稳定 `schemaVersion=1` JSON；导出 CSV/JSON/`.wtrace`，默认脱敏、覆盖保护、临时文件原子替换；`--lang zh|en|system`。
+- MCP：JSON-RPC 2.0 只读，白名单 4 工具，同用户命名管道（`CurrentUserOnly`，单客户端，64 KiB 行上限，默认关闭，设置开启后下次启动监听）。
 
 ---
 
@@ -400,15 +410,15 @@ public interface IDiagnosisRule
 | 项 | 方案 |
 |---|---|
 | UI 权限 | 默认中等完整性；不默认管理员 |
-| 提权 | 同 exe `--elevated-helper <command>` 按次 UAC；校验调用者、命令白名单、`ProcessKey`、参数；执行完退出；无常驻、不监听网络、不装服务 |
+| 提权 | 同 exe `--elevated-helper <command>` 按次 UAC；白名单 7 条进程命令（结束/进程树/优先级/效率模式/暂停/恢复/重启资源管理器）+ IFEO；校验调用者、`ProcessKey`、参数；执行完退出；服务/启动/连接/高级操作在主进程内调用系统 API，权限不足提示管理员重启 |
 | 可选管理员运行 | 设置里用户主动“以管理员身份运行”；重启后以管理员实例；不默认 |
 | 可选服务 | v1.5 再考虑：只做持续历史/规则/告警，窄权限；动作类仍需提权；ACL/SID/完整性校验；可一键卸载 |
 | 驱动 | v1 不做；v2 可选原生只读驱动或厂商签名内核模块；不默认装；不承诺 C# 写内核驱动 |
 | 进程操作 | `ProcessKey` 核验（`GetProcessTimes`）；关键进程/`dwm`/自身硬保护；冻结进程拒绝暂停/恢复；Realtime 需确认；结束前影响预览 |
 | 替换 TM | IFEO `Debugger` → `WinTask.exe --launcher --task-manager`；Launcher 设 `HIGH_PRIORITY_CLASS`、安全模式回退原生 `taskmgr.exe`、自检、冲突检测；不删除 `taskmgr.exe`；默认不替换；一键恢复；AV 误报说明与热键替代 |
-| 更新 | 用户确认/手动；只连官方 HTTPS；清单/安装包强制验签；失败即拒；不启用第三方代理 |
-| 隐私 | 零遥测；默认离线；日志脱敏；MCP 默认关闭、只读、字段过滤；崩溃转储本地预览后手动发送 |
-| 供应链 | 中央包管理 + `packages.lock.json`；`dotnet list package --vulnerable`；SBOM；可复现构建；EV 签名 |
+| 更新 | GitHub Releases 官方 HTTPS + `SHA256SUMS.txt`/资产摘要/SHA-256/Authenticode；启动延迟检查可配置（默认 15 s，可关闭）+ 关于页手动检查；版本/TagName/资产 URL tag 校验；更新器等待旧进程退出、5 s 健康窗口，失败回滚并保留 `.old` |
+| 隐私 | 零遥测；默认不联网；日志脱敏；MCP 默认关闭、只读、字段过滤；历史默认脱敏；转储本地保存不自动上传 |
+| 供应链 | 中央包管理 + `packages.lock.json`；`dotnet list package --vulnerable`；SBOM；SHA-256 校验和；可复现构建；EV 签名可选 |
 
 ---
 
@@ -429,7 +439,9 @@ public interface IDiagnosisRule
 | 空闲 CPU（1 s 采样） | ≤0.2% 单核 | 自监控 + 外部计时 |
 | 空闲工作集（无历史） | ≤80 MB（目标 60 MB） | `GetProcessMemoryInfo` + 窗口探针 |
 | 单文件体积 | ≤40 MB（冲刺目标，可接受 50–60 MB） | 发布产物 |
-| 历史 30 天（0.3.0） | ≤1 GB（Top-20，5 s 帧） | SQLite 文件大小 |
+| 历史存储（0.3.0） | 7 天典型 ≤1 GB；扩展 30 天上限 2 GB | SQLite 文件大小 |
+
+**0.3.0 实测（2026-12-24）**：1000 行排序 P95 1.254 ms、平滑 P95 2.184 ms、跳转 P95 12.467 ms；热启动平均 130.3 ms / P95 146.9 ms；UI tick P95 0.04–0.07 ms；启动工作集 114.2–119.9 MB / 私有 73.2–76.1 MB（≤80 MB 门禁未达标，列为后续优化项）；历史热层帧 0.015 ms、7 天帧 10 ms、24 h Top 进程 17 ms；单文件 27,035,136 字节。
 
 **验收规则：** 所有指标写进 Phase 0 门禁；不达标先改架构（自研表格/延迟初始化/裁剪/缓存上限）；仍不达标带证据交由用户确认后移版本，不悄悄降级。
 
@@ -453,9 +465,10 @@ public interface IDiagnosisRule
 | Windows 集成 | 真实 NT/ETW/PDH/SCM/Task Scheduler/Restart Manager/WCT | VM（Win10 22H2 / Win10 LTSC 2021 / Win11 24H2/25H2 + 最新正式版，x64） |
 | 性能 | 启动、快照、UI tick、滚动、图表、内存、历史写入 | 自研性能探针 + 窗口探针 + 性能诊断工具 |
 | AOT | `dotnet publish -p:PublishAot=true`；干净机器启动；无反射缺失 | CI + VM 冒烟 |
-| 稳定性 | 72 h soak、句柄/内存增长、长时间历史写入、休眠/唤醒、RDP/软件渲染 | 自动化脚本 + 日志 |
+| 稳定性 | 7 天 soak（0.3.0 目标）/72 h（0.2.0 历史）、句柄/内存增长、长时间历史写入、休眠/唤醒、RDP/软件渲染 | 自动化脚本 + 日志 |
 | 无障碍 | Narrator/NVDA、键盘全路径、高对比、文本缩放 | 手动 + UIA 自动化 |
-| 安装/替换 | 安装/升级/卸载/服务更新/替换/恢复/安全模式/AV 拦截 | VM 冒烟；不删除 taskmgr.exe |
+| 分发/替换 | 单文件分发/更新器替换与回滚、IFEO 启用/恢复/回退/安全模式/AV 拦截 | VM 冒烟；不删除 taskmgr.exe |
+| 0.3.0 实测 | 分项目 237/237 测试（Domain 20、Engine 96、Windows 集成 44、UI Headless 77）、42/42 黄金截图、`--check-english` 2,145 条、漏洞审计无已知漏洞、AOT 27,035,136 字节、15.3 s soak 冒烟 | 7 天 soak 未执行、VM 矩阵按 ADR-0014 不做 |
 | 安全 | 提权助手参数校验、IPC ACL、日志脱敏、依赖漏洞 | 威胁建模 + 审计 + `dotnet list package --vulnerable` |
 
 ---
@@ -474,9 +487,9 @@ public interface IDiagnosisRule
 
 | 版本 | 范围 |
 |---|---|
-| **0.1.0** | 单 `WinTask.exe`；现代壳层（命令面板/应用菜单/经典菜单开关）+ 设置 7 分类 + 响应式窗口；进程三视图、搜索、排序、核心列、列宽拖动/复位、详情；多选 + 批量结束/优先级/效率模式/暂停恢复；结束/树、优先级、效率、暂停/恢复/切换到窗口/打开位置/复制、运行新任务、重启资源管理器；性能页 7 类资源 + 概览/详情 + 硬件/电池详情（含标准 IOCTL 可得 SMART/健康）；托盘/热键可选；关窗默认退出；前台 1 s/后台 5 s；单实例；标准权限 + UAC Helper；安全替换 TM 默认关闭；标准口径 + 旧 TM CPU Utility 对照；N/A 不伪造 0；W-Pulse 图标；EV 签名；默认离线；手动更新验签；zh/en；全部性能指标达标 |
+| **0.1.0** | 单 `WinTask.exe`；现代壳层（命令面板/应用菜单/经典菜单开关）+ 设置 7 分类（0.3.0 扩至 13 分类）+ 响应式窗口；进程三视图、搜索、排序、核心列、列宽拖动/复位、详情；多选 + 批量结束/优先级/效率模式/暂停恢复；结束/树、优先级、效率、暂停/恢复/切换到窗口/打开位置/复制、运行新任务、重启资源管理器；性能页 7 类资源 + 概览/详情 + 硬件/电池详情（含标准 IOCTL 可得 SMART/健康）；托盘/热键可选；关窗默认退出；前台 1 s/后台 5 s；单实例；标准权限 + UAC Helper；安全替换 TM 默认关闭；标准口径 + 旧 TM CPU Utility 对照；N/A 不伪造 0；W-Pulse 图标；默认离线；手动更新验签；zh/en；性能门禁按 ADR-0014 调整（跳过空闲工作集与 72 h soak，其余达标）；未签名发布（ADR-0018） |
 | **0.2.0** | 服务、启动项、连接、文件占用；完整列管理/列宽持久化/列换位/Sheet 与侧栏分隔线/窗口操作；桌面/任务栏监控组件；补齐“完全替代 TM” |
-| **0.3.0** | 历史默认 7 天（可扩展 30 天/2 GB）+ Why Slow 基础诊断 + WCT；签名/哈希；进程转储/UAC 虚拟化高级诊断；CLI/JSON 起步；历史导出/导入起步 |
+| **0.3.0** | 历史默认 7 天（可配置 14/30 天、2 GB，超 7 天分钟聚合）+ 历史页/回放/观察 + `.wtrace` 导出与只读导入；7 条 Why Slow 规则 + 证据跳转/提醒中心；WCT、签名/哈希、进程转储、UAC 虚拟化；基础规则、泄漏提示、启动影响；只读 CLI/JSON/CSV/JSON/`.wtrace` 导出与 MCP（默认关闭）；单文件内嵌 SQLite、清理策略与启动更新检查；友好名称/进程树分组/32 位徽章 |
 | **0.4.0** | 稳定性、性能优化、边界修复 |
 | **1.0.0** | 达到用户确认的完整 A 范围后，由用户人工确认发布 |
 
@@ -509,7 +522,7 @@ public interface IDiagnosisRule
 ## 11. 实施顺序建议
 
 1. **Phase 0（4 周）**：AwAUI NativeAOT 壳；自研 ProcessTable 1000 行；StreamingLineChart/DrawingSurface；NT 快照 + CPU/内存；PDH GPU；ETW 网络 spike；SQLite 历史 spike；UIA/IME/Mica/托盘/热键；IFEO 替换原型；性能门禁实测。
-2. **0.1.0（10–12 周）**：按 9.2 范围开发；每个里程碑跑性能；EV 签名；干净 VM 冒烟；用户确认 0.1.0 发布。
+2. **0.1.0（10–12 周）**：按 9.2 范围开发；每个里程碑跑性能；EV 签名（证书可用时）；用户确认 0.1.0 发布。
 3. **0.2.0（8–10 周）**：服务、启动项、连接、文件占用、完整列/窗口操作；性能不回退。
 4. **0.3.0（8–10 周）**：历史、Why Slow、WCT、CLI、导出；性能与内存门禁。
 5. **0.4.0（8–12 周）**：稳定、优化、边界；确认是否 1.0.0。
@@ -536,8 +549,8 @@ public interface IDiagnosisRule
 | ORM | 原生 ADO.NET（默认） | M3 | 轻量 ORM 非必须；默认原生 ADO.NET |
 | 日志 | 自研轻量脱敏日志 | M0 | 排障、零遥测 |
 | 密码学 | OS CNG / .NET | M0 | 验签、更新；不自研密码学 |
-| 签名/更新 | EV Authenticode + 手动离线更新 | M0 | 信任与发布 |
-| 分发 | 单 `WinTask.exe`；NSIS 可选 | M0/O | 用户要求单文件；Helper 同 exe 子模式 |
+| 签名/更新 | EV Authenticode（可选）+ GitHub Releases `SHA256SUMS`/摘要/SHA-256/Authenticode 校验与回滚 | M0 | 信任与发布；0.1.0–0.3.0 未签名发布 |
+| 分发 | 单 `WinTask.exe` + `SHA256SUMS.txt`（内嵌 SQLite 原生库校验释放） | M0 | 单文件交付；Helper/Launcher/Updater/CLI 同 exe 子模式 |
 | 权限 | 默认标准 + 按次 UAC Helper | M0 | 默认安全；不装服务/驱动 |
 | 测试 | TUnit + AwAUI.Headless + 自研性能探针 | D | 逻辑/UI/性能/AOT 门禁 |
 | 内核驱动 | 不自研 C#；v2 可选原生只读驱动或厂商签名内核模块 | O | v1 无驱动；C# 生产级内核驱动不可行 |

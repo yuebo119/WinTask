@@ -4,12 +4,12 @@
 
 | 项目 | 内容 |
 |---|---|
-| 文档版本 | v3.0（2026-12-24，同步 ADR-0034 友好名称/图标、ADR-0035 仅状态栏过期提示及 32 位进程标识、ADR-0036 主程序应用名与分组标题、ADR-0037 按进程树分组与主程序显示选择） |
+| 文档版本 | v3.1（2026-12-24，对齐 0.3.0 最终实现：13 分类设置、历史/诊断/CLI/MCP、单文件内嵌 SQLite、清理/更新、友好名称/分组/32 位徽章、全列交互与无横向滚动、表头 54 px、实测性能与已知未达标项） |
 | 产品名称 | **WinTask（开发期统一名称；对外公开品牌待商业化前再评估）** |
 | 技术主线 | C# 15 / .NET 11 NativeAOT + AwAUI + Shadcn + 自研 ProcessTable + SQLite 历史 + 单 `WinTask.exe` |
 | 目标平台 | Windows 10 22H2 x64（19045）最低；Windows 10 LTSC 2021 做 .NET 11 官方支持验证；Windows 11 23H2+ 主力；ARM64 后续 |
 | 核心原则 | 性能优先、功能分层延迟；UI 永不等待；数据可解释；默认安全；单文件；MIT |
-| 关联 | `docs/wintask-technical-solution.md`、`docs/wintask-task-list.md`、`docs/wintask-ui-ux-spec.md`、`docs/wintask-context-menu-spec.md`、`docs/wintask-layout-and-drag-spec.md`、`docs/wintask-metrics-spec.md`、`docs/wintask-test-performance-plan.md`、`docs/wintask-security-ipc-design.md`、`docs/wintask-implementation-readiness-audit.md` |
+| 关联 | `docs/wintask-technical-solution.md`、`docs/wintask-task-list.md`、`docs/wintask-ui-ux-spec.md`、`docs/wintask-context-menu-spec.md`、`docs/wintask-layout-and-drag-spec.md`、`docs/wintask-metrics-spec.md`、`docs/wintask-test-performance-plan.md`、`docs/wintask-security-ipc-design.md` |
 
 ---
 
@@ -312,18 +312,19 @@ public sealed record ProcessSample(
 ### 6.1 设置
 
 - 统一文件名 **`settings.json`**（位于 `%LOCALAPPDATA%\WinTask\`，ACL 限制当前用户）；源生成 JSON、原子写（临时文件 + 替换）；
-- 只保存非默认值；字段带版本，旧版本可迁移；7 分类设置 schema/默认值在实现前固化为 ADR 与设置模型测试；
+- 只保存非默认值；字段带版本，旧版本可迁移；设置 13 分类（外观/进程/启动与后台/组件/刷新/权限/历史/清理/提醒/规则/语言/更新/关于）schema/默认值/非法值归一化由设置模型测试覆盖；规则文件 `rules.json` 独立原子写；
 - 设置写在后台，退出前 flush；列宽/列顺序/窗口位置/Sheet 与侧栏尺寸属于界面偏好，不写敏感信息。
 
 ### 6.2 历史（0.3.0，默认 7 天）
 
-- 0.3.0 默认保留 **7 天**；可配扩展保留至 30 天，容量上限默认 2 GB（7 天典型库 ≤1 GB）；
-- 存储引擎：SQLite WAL；单写线程、批量事务、预编译语句；
-- 分层：10 分钟内存全采样 + 5 秒帧（Top-20 可配 40/全部）+ 扩展保留超过 7 天的数据按分钟聚合（按需查询也可聚合）；
-- 表：`frames`、`process_samples`、`process_lifecycle`、`events`、`meta`；
-- 查询：后台线程、只读连接、时间范围/聚合 SQL；UI 异步；
-- 保留：按天删除/增量 vacuum；`HistoryStore` 接口预留按日/月分区；
-- 导出 `.wtrace`：ZIP（manifest + SQLite + schema 版本 + SHA-256）；默认脱敏命令行/用户名/路径；
+- 0.3.0 默认保留 **7 天**；可配置 14/30 天，容量上限默认 2 GB（7 天典型库 ≤1 GB，实测典型库约 6 MB）；
+- 存储引擎：SQLite WAL（`Microsoft.Data.Sqlite` 11.0.1 + SQLite 3.55.0）；单写线程、批量事务、预编译语句；NativeAOT 单文件内嵌 `e_sqlite3.dll`，按 SHA-256 校验释放到 `%LOCALAPPDATA%\WinTask\native\<sha256>\` 并预加载，发布目录无旁置 DLL；
+- 分层：10 分钟 1 s 热层内存环（600 帧 × Top 40）+ 5 秒温层（Top-20 可配 40/全部）+ 超过 7 天的数据按 1 分钟聚合（含每分钟 Top 20）；
+- 表：`frames`、`process_samples`、`process_samples_minute`、`process_lifecycle`、`events`、`meta`；
+- 查询：后台线程、只读连接、时间范围/分桶 SQL；UI 异步；缺失返回 null 不插值；
+- 保留：按天删除旧帧/样本、超过 7 天聚合、2 GB 上限；`HistoryStore` 接口预留按日/月分区；
+- 导出 `.wtrace`：ZIP（`manifest.json` + `history.db` + 格式/Schema 版本 + SHA-256 + 计数）；默认脱敏命令行/用户名/路径；导入校验固定条目/版本/哈希后规范为 DELETE 日志模式并只读打开副本；
+- 清理策略：设置可配启动/退出/定时/仅手动，严格白名单清理过期临时文件与仅含自有文件的旧原生库哈希目录；
 - 不自定义 LZ/二进制格式；SQLite 性能/体积不达标再在接口后替换压缩实现。
 
 ---
@@ -332,11 +333,12 @@ public sealed record ProcessSample(
 
 ### 7.1 页面与状态
 
-- 0.1.0 壳层采用**现代桌面壳层**：默认无常驻菜单栏，标题栏整合品牌 + `Ctrl+K` 命令面板入口 + 主题/设置/`⋯` 应用菜单 + 自绘窗口按钮（`WindowOptions` + Mica）；保留“经典菜单栏”开关；标签页固定为 `进程/性能/服务/启动/连接/历史`，0.1.0 仅启用进程/性能，其余为占位页并标注计划版本（0.2.0/0.3.0）；设置走 13 分类模态对话框（外观/进程/启动与后台/组件/刷新/权限/历史/清理/提醒/规则/语言/更新/关于），不占页签；原型中的四个后置页面为 0.2.0/0.3.0 规划预览；
-- 默认页 = 进程；进程页全宽表格、顶部 Segmented `应用/树/列表`、默认应用视图按“应用身份 + 进程树”分组（ADR-0032；可选按可执行文件名、分区或统一列表）；默认列：名称/状态/CPU/内存/磁盘/网络/GPU/电源使用情况（估算）；选中操作条 + 行悬停 `⋯` + 右键矩阵；双击/右键/Enter 打开右侧 448 px 非模态详情 Sheet（0.1.0 420–480；0.2.0 可拖 360–640，≤860 px 底部抽屉）；「详细信息」由详情 Sheet 承载，不设独立用户页；
-- 性能页采用页面内左侧资源列表（CPU/内存/磁盘/网络/GPU 多卡含核显/电池如有/NPU 条件显示 + 迷你图）+ 右侧概览/详情二级视图；概览含大图 + 统计卡（窄窗统计卡移到图下）；详情含 CPU 指令集/C-State、内存 SMBIOS 插槽、磁盘健康/SMART、网络适配器信息、GPU 引擎表、电池双图与详情；图表默认 60 秒窗口；硬件/电池详情用非模态 Sheet；GPU 温度标准 API 可得时显示，CPU/主板温度不做；实测 GPU 瓦数不做；
-- 响应式与拖拽：按窗口容器宽度 XL/L/M/S 断点 + ≤680 px 紧凑高度重排；最小窗口 960×600；列宽拖动/复位/键盘、列换位、Sheet/性能侧栏分隔线按 `docs/wintask-layout-and-drag-spec.md` 分版本实现；不设移动端卡片流；
-- 视觉：Shadcn 中性色 + Windows 11 Mica/系统强调色；Win10 纯色回退；浅/深/高对比；动效 120–200 ms，尊重 reduced motion；行高默认 32 px、紧凑 28 px；W-Pulse 品牌图标嵌入 exe/窗口/任务栏/托盘/安装器/关于页；详见 `docs/wintask-ui-ux-spec.md`；
+- 0.3.0 壳层采用**现代无边框桌面壳层**：默认无常驻菜单栏，标题栏整合品牌 + `Ctrl+K` 命令面板图标按钮 + 主题/设置/`⋯` 应用菜单 + 自绘窗口按钮（Win11 Mica，Win10 纯色回退）；保留“经典菜单栏”开关；六页签（`进程/性能/服务/启动/连接/历史`）全部启用 + 底部状态栏（过期仅状态栏提示）；设置走 13 分类模态对话框（外观/进程/启动与后台/组件/刷新/权限/历史/清理/提醒/规则/语言/更新/关于），不占页签；托盘统一状态卡片与自绘右键菜单；
+- 默认页 = 进程；进程页全宽表格、顶部 Segmented `应用/树/列表`、默认应用视图按“应用身份 + 进程树”分组（ADR-0032/0037；可选按可执行文件名、分区或统一列表）；默认列：名称/状态/CPU/内存/磁盘/网络/GPU/电源使用情况（估算）；29 列可选、表头两行 54 px、友好名称/服务主机名/浏览器子进程角色与 32 位（WOW64）徽章、语义热图；所有列可点击排序、拖动换位、拖动边界调宽（无横向滚动条）；无覆盖搜索框的选中操作条，多选批量动作进入右键菜单；双击/右键/Enter 打开右侧 360–640 px 非模态详情 Sheet（≤860 px 底部抽屉，含签名/哈希、等待链、UAC 虚拟化、转储、泄漏提示、观察与窗口操作）；「详细信息」由详情 Sheet 承载，不设独立用户页；
+- 性能页采用页面内左侧资源列表（CPU/内存/磁盘/网络/GPU 多卡含核显/电池如有/NPU 条件显示 + 迷你图，256–460 px 可拖，资源卡可整卡拖动排序持久化）+ 右侧概览/详情二级视图；概览含 60/120/300 秒大图（悬停竖线/实际值）+ 统计卡（窄窗统计卡移到图下）；详情含 CPU 指令集/C-State、内存 SMBIOS 插槽、磁盘健康/SMART、网络适配器信息、GPU 引擎表、电池双图与详情；硬件/电池详情用非模态 Sheet；GPU 温度标准 API 可得时显示，CPU/主板温度不做；实测 GPU 瓦数不做；
+- 历史页：1h/24h/7d、KPI 5 卡、趋势图 + 事件时间线、Top 进程（20 行）与右侧 340 px 历史警告卡统一 820 px 高、回放、观察列表、`.wtrace` 导出/只读导入；进程页诊断横幅（≤3 条单行全宽，>3 条最多 10 个紧凑块 + `⋯` 更多打开提醒中心）与底部 Toast；
+- 响应式与拖拽：按窗口容器宽度 XL/L/M/S 断点 + ≤680 px 紧凑高度重排；最小窗口 960×600；列宽拖动/复位/键盘、全列换位、Sheet/性能侧栏分隔线、表头/资源卡 `VisualProps` 纯合成拖拽按 `docs/wintask-layout-and-drag-spec.md` 实现；不设移动端卡片流；
+- 视觉：Shadcn 中性色 + Windows 11 Mica/系统强调色；Win10 纯色回退；浅/深/高对比；统一动效 token 120/160/180 ms 与“减少动效”总开关；行高默认 32 px、紧凑 28 px；W-Pulse 品牌图标嵌入 exe/窗口/任务栏/托盘/关于页；详见 `docs/wintask-ui-ux-spec.md`；
 - UI 状态只保存离散状态（页面/选中/排序/列配置/筛选/暂停/详情开关/窗口与面板尺寸）；快照只读；数值/图表走 paint-only，不在 16 ms 循环写 `State<T>`。
 
 ### 7.2 `ProcessTable` 混合渲染
@@ -359,12 +361,12 @@ ProcessTable（AwAUI 组件，ADR-0010 自绘表体）
 ```
 
 - 可见行由 64 槽语义镜像承载 `row`/`columnheader`、`aria-label`、`aria-posinset/setsize`、`aria-selected`，UIA 可读；Narrator 实机朗读待验证；
-- 只绘制可见行（实测初始约 24、最大 25 行）；默认行高 32 px，可选紧凑 28 px；表头 36 px；
-- 文本缓存 + 图标缓存；热图/状态/电源条/进度条由 `ProcessTablePainter` 局部绘制；列缓冲为 `ProcessColumns`（SoA），UI 刷新零 `ProcessRow[]` 分配；
+- 只绘制可见行（实测初始约 24、最大 25 行）；默认行高 32 px，可选紧凑 28 px；表头 54 px 两行（汇总 + 标题/排序箭头，列间细竖线）；
+- 文本缓存 + 图标缓存；热图/状态/电源条/进度条/32 位徽章/友好名称由 `ProcessTablePainter` 局部绘制；列缓冲为 `ProcessColumns`（SoA），UI 刷新零 `ProcessRow[]` 分配；
 - 滚动/悬停只 `InvalidatePaint` 不重建元素树；排序/分组变化才重建视图索引；
 - 指针悬停/菜单打开冻结行顺序；恢复后重排；
-- 列宽/列顺序/可见性由 `ProcessTable` 视图逻辑与列配置管理；0.1.0 支持列宽拖动/双击复位/键盘调整，0.2.0 支持自动宽度/持久化/表头拖拽换位；拖动过程只更新 CSS/布局变量，不重建行，1 秒采样节拍在拖动期间跳过整表重绘（详见 `docs/wintask-layout-and-drag-spec.md`）；
-- 响应式按窗口容器宽度（XL/L/M/S + 紧凑高度）重排，表格内部横向滚动且名称列冻结；最小窗口 960×600；
+- 列宽/列顺序/可见性由 `ProcessTable` 视图逻辑与列配置管理；所有列（含名称列）可点击排序、拖动换位、拖动边界调宽并持久化；拖动使用 `VisualProps` 纯合成跟手/让位与 FLIP 收敛，不重建行，1 秒采样刷新保持拖拽状态（详见 `docs/wintask-layout-and-drag-spec.md`）；
+- 响应式按窗口容器宽度（XL/L/M/S + 紧凑高度）重排，进程表/管理表不出现横向滚动条；最小窗口 960×600；
 - 无障碍：Narrator 实测 + 键盘全路径 + 高对比；分隔条 `role=separator`/`aria-valuenow`。
 
 ### 7.3 图表
@@ -392,7 +394,7 @@ UI 发起 ProcessCommand(ProcessKey, Kind, Options)
   → UI 反馈/刷新；本地审计日志
 ```
 
-- 结束进程/进程树、优先级、I/O/内存优先级、CPU 集、效率模式、暂停/恢复、运行新任务、重启资源管理器、dump、窗口操作（0.2.0）；
+- 结束进程/进程树、优先级、I/O/内存优先级、CPU 集、效率模式、暂停/恢复、运行新任务、重启资源管理器、转储、窗口操作、UAC 虚拟化、规则应用（0.3.0 已实现）；
 - 关键进程/`dwm`/自身硬保护；冻结进程拒绝暂停/恢复；`Realtime` 需确认；结束前展示影响；
 - 超时/断线不自动重试破坏性操作，先刷新确认；错误结构化，不泄漏系统原文。
 
@@ -401,17 +403,17 @@ UI 发起 ProcessCommand(ProcessKey, Kind, Options)
 - 默认中等完整性；不默认管理员；按次 UAC Helper；可选管理员重启；
 - v1 无服务、无驱动；0.2/0.3 不引入常驻 LocalSystem 服务；内核传感器/内核驱动后续再说，不纳入 0.1.0/0.2.0/0.3.0；
 - 替换 TM：默认关闭；设置里一键启用/恢复；IFEO `Debugger` → `WinTask.exe --launcher --task-manager`；安全模式回退原生 `taskmgr.exe`；不删除 `taskmgr.exe`；不覆盖第三方 Debugger/策略；AV 误报说明 + 热键替代；
-- 更新：用户手动触发；官方 HTTPS；强制验签；不启用第三方代理；零遥测；日志脱敏。
+- 更新：GitHub Releases 官方 HTTPS（启动延迟检查可配置，默认开启；关于页可手动检查）+ `SHA256SUMS.txt`/资产摘要/SHA-256/Authenticode 校验；版本/TagName/资产 URL tag 一致性校验；更新器等待旧进程退出、5 s 健康窗口，失败回滚并保留 `.old`；零遥测；日志脱敏。
 
 ---
 
 ## 9. 诊断与历史集成（0.3.0）
 
 - `DiagnosisEngine` 纯本地规则、确定性；输入当前快照 + 7 天历史 + 可选深挖（WCT/栈）；
-- 规则：CPU 饱和、内存压力、磁盘慢、应用挂起（WCT）、GPU/NPU、网络、电源/热降频（标准 API 可得时）、泄漏提示；
+- 规则（7 条）：CPU 饱和（短时/持续）、内存压力、磁盘慢、GPU/NPU 瓶颈、等待链挂起、泄漏提示、网络带宽；
 - 每条规则 ID/版本/阈值集中；证据引用进程/时间/指标/等待链节点；结果带置信度/可用性；
-- UI `DiagnosisStrip` 默认最多 3 卡；点击证据跳转；动作带预览/确认；单轮预算 ≤20 ms；超时跳过标部分结果；
-- 不依赖云/AI；可选 MCP 只读接口放 0.4+（默认关闭、字段过滤）。
+- UI：进程页诊断横幅 ≤3 条单行全宽，>3 条最多 10 个紧凑块 + `⋯` 更多打开提醒中心；历史页诊断建议与历史警告列表；点击证据跳转；单轮预算 ≤20 ms，超时跳过标部分结果；
+- 不依赖云/AI；只读 CLI 与 MCP（默认关闭、同用户命名管道、字段过滤、白名单工具）已在 0.3.0 实现。
 
 ---
 
@@ -442,6 +444,7 @@ UI 发起 ProcessCommand(ProcessKey, Kind, Options)
 | 空闲工作集 | ≤80 MB（目标 60 MB） | `GetProcessMemoryInfo` + 窗口探针 |
 | 单文件体积 | ≤40 MB（冲刺；可接受 50–60 MB） | 发布产物 |
 
+- **0.3.0 实测（2026-12-24）**：1000 行排序 P95 1.254 ms、平滑 P95 2.184 ms、跳转 P95 12.467 ms；热启动平均 130.3 ms / P95 146.9 ms；UI tick P95 0.04–0.07 ms；启动工作集 114.2–119.9 MB / 私有 73.2–76.1 MB（≤80 MB 门禁未达标，列为后续优化项）；单文件 27,035,136 字节；
 - 计量器：帧时间、UI tick、快照耗时、各源耗时、队列深度/丢弃、租约数/池命中、GC 分配；本地环形诊断，默认不上传；
 - 自监控：WinTask 自身显示在进程表；
 - CI 固定硬件/VM 门禁；发布 AOT 跑同一套 benchmark；超阈值阻断；不允许“功能重要”绕过。
@@ -452,7 +455,7 @@ UI 发起 ProcessCommand(ProcessKey, Kind, Options)
 
 ### 12.1 依赖治理（Q11）
 
-- 运行时白名单：AwAUI/Shadcn/Tailwind/Charts/Lucide、`Microsoft.Data.Sqlite`（0.3.0）、TUnit/Headless（测试）；其他新增必须写 ADR；
+- 运行时白名单：AwAUI/Shadcn/Tailwind/Charts/Lucide、`Microsoft.Data.Sqlite` + SQLite 原生库（0.3.0，单文件内嵌校验释放）、TUnit/Headless（测试）；其他新增必须写 ADR；
 - 禁止运行期反射、`Type.GetType`、`Assembly.Load`、`dynamic`、表达式编译、EF Core、Newtonsoft、WMI/System.Management；
 - 源生成：System.Text.Json、GeneratedComInterface、CsWin32、LibraryImport、AwAUI `.awaui`；
 - 第三方必须 AOT/trim 干净、干净 VM 启动、许可兼容、SBOM、漏洞审计；
@@ -460,7 +463,7 @@ UI 发起 ProcessCommand(ProcessKey, Kind, Options)
 
 ### 12.2 品牌命名（开发期）
 
-- 开发期项目、解决方案、二进制、安装器显示名统一使用 `WinTask`；
+- 开发期项目、解决方案、二进制、应用/窗口/托盘/关于页显示名统一使用 `WinTask`；
 - 对外公开品牌、商标、域名、应用商店名称在商业化前再统一评估和清关；
 - 当前文档与代码不预置其他公开品牌名。
 
@@ -468,7 +471,7 @@ UI 发起 ProcessCommand(ProcessKey, Kind, Options)
 
 - 项目许可证：MIT（完全免费开源；不复制 AGPL 代码；第三方许可逐项登记）；
 - 单文件 `WinTask.exe`；Helper/Launcher/Updater 用同一 exe 子模式；
-- EV 签名；零遥测；默认不联网（启动更新检查按设置可关闭，ADR-0031）；手动/可配置启动更新检查；失败保留旧版并回滚。
+- EV 签名（证书可用时；0.1.0–0.3.0 未签名发布）；零遥测；默认不联网（启动更新检查按设置可关闭，ADR-0031）；手动/可配置启动更新检查；失败保留旧版并回滚。
 
 ---
 
@@ -491,7 +494,7 @@ UI 发起 ProcessCommand(ProcessKey, Kind, Options)
 - **性能**：自研性能探针 + 窗口探针 + 性能诊断工具；CI 门禁；
 - **AOT**：发布候选干净 VM 启动、各页、关键操作；
 - **架构测试**：依赖方向、UI 禁止 Win32/P/Invoke、禁止未登记 `unsafe`/`DllImport`、禁止反射；
-- **稳定性**：72 h soak、句柄/内存增长、休眠/唤醒、RDP/软件渲染、历史长写。
+- **稳定性**：7 天 soak（0.3.0 目标）/72 h（0.2.0 历史）、句柄/内存增长、休眠/唤醒、RDP/软件渲染、历史长写；0.3.0 实测分项目 237/237 测试、42/42 黄金截图、15.3 s soak 冒烟，完整 7 天 soak 未执行（ADR-0038）。
 
 ---
 
