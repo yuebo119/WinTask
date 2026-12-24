@@ -26,10 +26,10 @@ WinTask is a Windows Task Manager replacement written in C# 15 / .NET 11: a sing
 ## Screenshots
 
 <p align="center">
-  <a href="assets/readme/processes-light-1240x800.png"><img src="assets/readme/processes-light-1240x800.png" alt="Processes page: self-rendered virtualized table" width="49%" /></a>
-  <a href="assets/readme/performance-cpu-1240x800.png"><img src="assets/readme/performance-cpu-1240x800.png" alt="Performance page: CPU overview and logical processors" width="49%" /></a>
+  <a href="assets/readme/processes-light-1860x1200.png"><img src="assets/readme/processes-light-1860x1200.png" alt="Processes page: app-tree grouping and self-rendered virtualized table" width="49%" /></a>
+  <a href="assets/readme/performance-memory-1860x1200.png"><img src="assets/readme/performance-memory-1860x1200.png" alt="Performance page: memory overview and statistics" width="49%" /></a>
 </p>
-<p align="center"><sub>Processes · apps / tree / list views and semantic heatmaps　　·　　Performance · CPU overview, logical processors and explainable stats</sub></p>
+<p align="center"><sub>Processes · apps / tree / list views and semantic heatmaps　　·　　Performance · memory overview, trends and explainable stats</sub></p>
 
 ## Highlights
 
