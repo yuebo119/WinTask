@@ -729,22 +729,6 @@ internal sealed class ProcessTablePainter
         }
 
         float viewportWidthF = viewportWidth;
-        float hoverNameX = 0f;
-        double hoverNameAcc = 0d;
-        for (int c = 0; c < columns.Count; c++)
-        {
-            if (columns[c] == ProcessColumnKey.Name)
-            {
-                hoverNameX = (float)hoverNameAcc;
-                break;
-            }
-
-            if (c < layout.Widths.Length)
-            {
-                hoverNameAcc += layout.Widths[c];
-            }
-        }
-
         ProcessColumnKey sortedKey = table.Model?.Ui.Peek().Sort.Key ?? ProcessColumnKey.Cpu;
         ProcessColumnKey? dragKey = table.DragColumnKey;
         double dragOffsetX = table.DragColumnOffsetX;
@@ -863,16 +847,14 @@ internal sealed class ProcessTablePainter
             }
         }
 
-        if (hoverIndex >= 0 && hoverIndex < rows.Length && table.DragColumnKey is null)
+        int hoverCardRow = table.HoverCardRowIndex;
+        float hoverCardOpacity = table.HoverCardOpacity;
+        if (hoverCardRow >= 0 && hoverCardRow < rows.Length && table.DragColumnKey is null && hoverCardOpacity > 0.01f)
         {
-            ProcessViewRow hovered = rows[hoverIndex];
+            ProcessViewRow hovered = rows[hoverCardRow];
             if (!hovered.IsSection)
             {
-                float hoverTop = (float)(hoverIndex * (double)rowHeight - scrollY);
-                if (hoverTop + rowHeight > 0f && hoverTop < viewportHeight)
-                {
-                    DrawHoverTooltip(dc, engine, palette, table, hovered, hoverNameX, hoverTop, rowHeight, viewportWidth, viewportHeight);
-                }
+                DrawHoverTooltip(dc, engine, palette, table, hovered, table.HoverCardPointer, hoverCardOpacity, viewportWidth, viewportHeight);
             }
         }
 
@@ -1113,9 +1095,8 @@ internal sealed class ProcessTablePainter
         ProcessTablePalette palette,
         ProcessTable table,
         ProcessViewRow viewRow,
-        float nameX,
-        float rowTop,
-        float rowHeight,
+        Point pointer,
+        float opacity,
         float viewportWidth,
         float viewportHeight)
     {
@@ -1188,58 +1169,63 @@ internal sealed class ProcessTablePainter
             }
         }
 
-        float left = Math.Clamp(nameX + 14f, 8f, Math.Max(8f, viewportWidth - boxWidth - 8f));
-        float below = rowTop + rowHeight + 6f;
-        float above = rowTop - boxHeight - 6f;
-        float top = below + boxHeight <= viewportHeight - 6f ? below : above;
-        top = Math.Clamp(top, 6f, Math.Max(6f, viewportHeight - boxHeight - 6f));
+        const float PointerGapX = 16f;
+        const float PointerGapY = 18f;
+        float left = pointer.X + PointerGapX;
+        if (left + boxWidth > viewportWidth - 8f)
+        {
+            left = pointer.X - PointerGapX - boxWidth;
+        }
+
+        float top = pointer.Y + PointerGapY;
+        if (top + boxHeight > viewportHeight - 8f)
+        {
+            top = pointer.Y - PointerGapY - boxHeight;
+        }
+
+        left = Math.Clamp(left, 8f, Math.Max(8f, viewportWidth - boxWidth - 8f));
+        top = Math.Clamp(top, 8f, Math.Max(8f, viewportHeight - boxHeight - 8f));
         var box = new Rect(left, top, boxWidth, boxHeight);
-        dc.FillRoundRect(new RoundRect(box, 8f), palette.TooltipBg);
-        dc.StrokeRoundRect(new RoundRect(box, 8f), palette.TooltipBorder, new Stroke(1f));
+        Color fg = palette.Fg.WithAlpha(opacity);
+        Color fg2 = palette.Fg2.WithAlpha(opacity);
+        Color mutedFg = palette.MutedFg.WithAlpha(opacity);
+        Color primary = palette.Primary.WithAlpha(opacity);
+        dc.FillRoundRect(new RoundRect(box, 8f), palette.TooltipBg.WithAlpha(opacity));
+        dc.StrokeRoundRect(new RoundRect(box, 8f), palette.TooltipBorder.WithAlpha(opacity), new Stroke(1f));
 
         float textX = left + PadX;
         float cursorY = top + PadY;
-        dc.PaintLayout(titleLayout, new Point(textX, cursorY), palette.Fg);
-        dc.PaintLayout(rightLayout, new Point(left + boxWidth - PadX - rightLayout.Width, cursorY + (titleLayout.Height - rightLayout.Height) * 0.5f), palette.MutedFg);
+        dc.PaintLayout(titleLayout, new Point(textX, cursorY), fg);
+        dc.PaintLayout(rightLayout, new Point(left + boxWidth - PadX - rightLayout.Width, cursorY + (titleLayout.Height - rightLayout.Height) * 0.5f), mutedFg);
         cursorY += titleLayout.Height + LineGap;
-        dc.PaintLayout(pathLayout, new Point(textX, cursorY), hasPath ? palette.Fg2 : palette.MutedFg);
+        dc.PaintLayout(pathLayout, new Point(textX, cursorY), hasPath ? fg2 : mutedFg);
         cursorY += pathLayout.Height;
         if (metaLayout is not null)
         {
             cursorY += LineGap;
-            dc.PaintLayout(metaLayout, new Point(textX, cursorY), palette.MutedFg);
+            dc.PaintLayout(metaLayout, new Point(textX, cursorY), mutedFg);
             cursorY += metaLayout.Height;
         }
 
         if (searchTitleLayout is not null)
         {
             cursorY += SectionGap;
-            dc.PaintLayout(searchTitleLayout, new Point(textX, cursorY), palette.Primary);
+            dc.PaintLayout(searchTitleLayout, new Point(textX, cursorY), primary);
             cursorY += searchTitleLayout.Height;
             if (excerptLayout is not null)
             {
                 cursorY += LineGap;
-                dc.PaintLayout(excerptLayout, new Point(textX, cursorY), palette.Fg2);
+                dc.PaintLayout(excerptLayout, new Point(textX, cursorY), fg2);
             }
         }
     }
 
     private static string BuildHoverMeta(ProcessViewRow viewRow, ProcessRowView row)
     {
-        var parts = new List<string>(7);
+        var parts = new List<string>(5);
         if (!viewRow.IsGroup && !string.IsNullOrWhiteSpace(row.UserName))
         {
             parts.Add(Loc.T("用户") + " " + row.UserName);
-        }
-
-        if (row.MemoryBytes is { } memory)
-        {
-            parts.Add(Loc.T("内存") + " " + MetricFormatter.FormatProcessMemory(memory));
-        }
-
-        if (row.CpuPercent is { } cpu)
-        {
-            parts.Add("CPU " + MetricFormatter.FormatPercent(cpu));
         }
 
         if (row.IsProtected)

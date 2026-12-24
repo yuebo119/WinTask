@@ -180,12 +180,12 @@ internal static class Program
         {
             model.SetPage(AppPage.Services);
             model.LoadServicesAsync().GetAwaiter().GetResult();
-        }, hover: host => host.HoverNthClass("wt-mt-row", 1));
+        }, hover: host => host.HoverNthClass("wt-mt-name-text", 1));
         Shot(outDir, textEngine, runtime, "services-dark-hover-1240x800.png", configure: s => s.Appearance.Theme = AppTheme.Dark, setup: model =>
         {
             model.SetPage(AppPage.Services);
             model.LoadServicesAsync().GetAwaiter().GetResult();
-        }, hover: host => host.HoverNthClass("wt-mt-row", 1));
+        }, hover: host => host.HoverNthClass("wt-mt-name-text", 1));
         Shot(outDir, textEngine, runtime, "service-context-menu-1240x800.png", setup: model =>
         {
             model.SetPage(AppPage.Services);
@@ -208,7 +208,7 @@ internal static class Program
         {
             model.SetPage(AppPage.Startup);
             model.LoadStartupAsync().GetAwaiter().GetResult();
-        }, hover: host => host.HoverNthClass("wt-mt-row", 1));
+        }, hover: host => host.HoverNthClass("wt-mt-name-text", 1));
         Shot(outDir, textEngine, runtime, "startup-detail-1240x800.png", setup: model =>
         {
             model.SetPage(AppPage.Startup);
@@ -224,7 +224,7 @@ internal static class Program
         {
             model.SetPage(AppPage.Connections);
             model.LoadConnectionsAsync().GetAwaiter().GetResult();
-        }, hover: host => host.HoverNthClass("wt-mt-row", 1));
+        }, hover: host => host.HoverNthClass("wt-mt-name-text", 1));
         Shot(outDir, textEngine, runtime, "connections-grouped-1240x800.png", setup: model =>
         {
             model.SetPage(AppPage.Connections);
@@ -1334,15 +1334,25 @@ internal static class Program
     private sealed class OffscreenHost
     {
         private readonly RenderPipeline _pipeline;
+        private readonly ManualUIClock _clock = new();
         private readonly UIRoot _root;
 
         public OffscreenHost(ShellPage page, TextEngine textEngine, int width, int height, float scale)
         {
             _pipeline = new RenderPipeline(textEngine);
             _pipeline.SetViewport(new Size(width, height), scale);
-            _root = new UIRoot { Pipeline = _pipeline };
+            _root = new UIRoot { Pipeline = _pipeline, Clock = _clock };
             _root.Mount(page);
             RunStable();
+        }
+
+        public void WaitForHover()
+        {
+            for (int elapsed = 0; elapsed < 400; elapsed += 16)
+            {
+                _clock.Advance(TimeSpan.FromMilliseconds(16));
+                RunStable();
+            }
         }
 
         public Element RootElement => _root.RootElement;
@@ -1395,6 +1405,7 @@ internal static class Program
             }
 
             PointerAt(rect.Left + 160, rect.Top + rowIndex * rowHeight + (rowHeight * 0.5));
+            WaitForHover();
         }
 
         public void HoverNthClass(string className, int index)
@@ -1413,6 +1424,7 @@ internal static class Program
             }
 
             PointerAt(rect.Left + Math.Min(220, rect.Width * 0.4), rect.Top + (rect.Height * 0.5));
+            WaitForHover();
         }
 
         private static void CollectClass(Element root, string className, List<Element> matches)

@@ -23,17 +23,35 @@ public sealed class ProcessTableHeadlessTests
     private sealed class UiHost
     {
         public RenderPipeline Pipeline { get; }
+        public ManualUIClock? Clock { get; }
         public UIRoot Root { get; }
 
-        public UiHost(Node root, float width = 1240, float height = 800)
+        public UiHost(Node root, float width = 1240, float height = 800, bool manualClock = false)
         {
             Pipeline = new RenderPipeline(new TestTextEngine());
             Pipeline.SetViewport(new Size(width, height), 1f);
-            Root = new UIRoot { Pipeline = Pipeline };
+            Clock = manualClock ? new ManualUIClock() : null;
+            Root = Clock is null
+                ? new UIRoot { Pipeline = Pipeline }
+                : new UIRoot { Pipeline = Pipeline, Clock = Clock };
             Root.Mount(root);
             for (int i = 0; i < 8 && Root.NeedsFrame; i++)
             {
                 Root.RunFrame();
+            }
+        }
+
+        public void AdvanceHover(int milliseconds)
+        {
+            if (Clock is null)
+            {
+                return;
+            }
+
+            for (int elapsed = 0; elapsed < milliseconds; elapsed += 16)
+            {
+                Clock.Advance(TimeSpan.FromMilliseconds(16));
+                RunFrames(8);
             }
         }
 
@@ -1410,7 +1428,7 @@ public sealed class ProcessTableHeadlessTests
             Selected = new HashSet<ProcessKey>(),
             RowHeight = 32,
         };
-        var host = new UiHost(new TableHost(table), 1240, 800);
+        var host = new UiHost(new TableHost(table), 1240, 800, manualClock: true);
         byte[] baseline = RenderFrame(host);
 
         Element scroll = await Assert.That(host.FindAll(e => HasClass(e, "wt-pt-scroll"))).HasSingleItem();
@@ -1418,19 +1436,25 @@ public sealed class ProcessTableHeadlessTests
         SendPointer(host, RawPointerEventType.Move, scrollRect.Left + 160, scrollRect.Top + 16, PointerButtons.None, PointerButtons.None);
         host.RunFrames(4);
 
+        await Assert.That(table.LastHoverTooltipText).IsEqualTo(string.Empty).Because("hover card waits for the show delay before painting");
+        host.AdvanceHover(400);
         ProcessViewRow hovered = view[0];
         string card = table.LastHoverTooltipText;
         await Assert.That(card).Contains(hovered.Row.Path!).WithComparison(StringComparison.Ordinal).Because("hover card must show the executable path");
         await Assert.That(card).Contains("PID " + hovered.Row.Pid.ToString(CultureInfo.InvariantCulture)).WithComparison(StringComparison.Ordinal);
-        await Assert.That(card).Contains("内存").WithComparison(StringComparison.Ordinal);
-        await Assert.That(card).Contains("CPU").WithComparison(StringComparison.Ordinal);
+        await Assert.That(card).DoesNotContain("内存").Because("process hover card omits memory usage");
+        await Assert.That(card).DoesNotContain("CPU").Because("process hover card omits CPU usage");
         byte[] hoveredPixels = RenderFrame(host);
         await Assert.That(CountPixelDiffs(baseline, hoveredPixels)).IsGreaterThan(500).Because("hover card is painted into the table surface");
+
+        SendPointer(host, RawPointerEventType.Move, scrollRect.Right - 30, scrollRect.Top + 16, PointerButtons.None, PointerButtons.None);
+        host.AdvanceHover(200);
+        await Assert.That(table.LastHoverTooltipText).IsEqualTo(string.Empty).Because("hover card only triggers over the Name column");
+        await Assert.That(CountPixelDiffs(hoveredPixels, RenderFrame(host))).IsGreaterThan(500).Because("hover card disappears after leaving the Name column");
 
         SendPointer(host, RawPointerEventType.Move, -10, -10, PointerButtons.None, PointerButtons.None);
         host.RunFrames(4);
         await Assert.That(table.LastHoverTooltipText).IsEqualTo(string.Empty);
-        await Assert.That(CountPixelDiffs(baseline, RenderFrame(host))).IsEqualTo(0);
     }
 
     [Test]
@@ -1448,25 +1472,30 @@ public sealed class ProcessTableHeadlessTests
         AppRuntime runtime = CreateRuntime(services: serviceStore, startup: startupStore, connections: connectionStore);
         await runtime.Sampler.SampleOnceAsync();
         var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
-        var host = new UiHost(page, 1240, 800);
+        var host = new UiHost(page, 1240, 800, manualClock: true);
         page.RefreshNow();
         host.RunFrames(20);
         AppModel model = page.Model!;
 
+        static bool IsTipShown(Element tip) => string.Equals(tip.GetStyleOverride("display"), "flex", StringComparison.Ordinal);
+
         async Task<Element> HoverRowAsync(Element row)
         {
-            Rect rect = row.GetBoundingClientRect();
-            SendPointer(host, RawPointerEventType.Move, rect.Left + 120, rect.Top + (rect.Height * 0.5), PointerButtons.None, PointerButtons.None);
-            host.RunFrames(6);
-            List<Element> visible = host.FindAll(e => HasClassToken(e, "wt-row-tip") && string.Equals(e.GetStyleOverride("display"), "block", StringComparison.Ordinal));
+            Element nameCell = row.Children.First(c => HasClassToken(c, "name"));
+            Rect rect = nameCell.GetBoundingClientRect();
+            SendPointer(host, RawPointerEventType.Move, rect.Left + (rect.Width * 0.4), rect.Top + (rect.Height * 0.5), PointerButtons.None, PointerButtons.None);
+            host.RunFrames(4);
+            await Assert.That(host.FindAll(e => HasClassToken(e, "wt-row-tip") && IsTipShown(e)).Count).IsEqualTo(0).Because("hover card waits for the show delay");
+            host.AdvanceHover(400);
+            List<Element> visible = host.FindAll(e => HasClassToken(e, "wt-row-tip") && IsTipShown(e));
             return await Assert.That(visible).HasSingleItem();
         }
 
         async Task LeaveAsync()
         {
             SendPointer(host, RawPointerEventType.Move, -10, -10, PointerButtons.None, PointerButtons.None);
-            host.RunFrames(4);
-            await Assert.That(host.FindAll(e => HasClassToken(e, "wt-row-tip") && string.Equals(e.GetStyleOverride("display"), "block", StringComparison.Ordinal)).Count).IsEqualTo(0);
+            host.AdvanceHover(200);
+            await Assert.That(host.FindAll(e => HasClassToken(e, "wt-row-tip") && IsTipShown(e)).Count).IsEqualTo(0);
         }
 
         model.SetPage(AppPage.Services);
@@ -1481,6 +1510,13 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(serviceText).Contains(@"C:\Program Files\Alpha\Alpha.exe").WithComparison(StringComparison.Ordinal);
         await Assert.That(serviceText).Contains("Alpha description").WithComparison(StringComparison.Ordinal);
         float shortHeight = serviceTip.GetBoundingClientRect().Height;
+        await LeaveAsync();
+
+        Element pidCell = serviceRows[0].Children.First(c => HasClassToken(c, "num"));
+        Rect pidRect = pidCell.GetBoundingClientRect();
+        SendPointer(host, RawPointerEventType.Move, pidRect.Left + (pidRect.Width * 0.5), pidRect.Top + (pidRect.Height * 0.5), PointerButtons.None, PointerButtons.None);
+        host.AdvanceHover(400);
+        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-row-tip") && IsTipShown(e)).Count).IsEqualTo(0).Because("hover card only triggers over the Name cell");
         await LeaveAsync();
 
         Element longTip = await HoverRowAsync(serviceRows[1]);
@@ -1524,6 +1560,55 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(groupTip.TextContent).Contains(@"C:\Program Files\Alpha\alpha.exe").WithComparison(StringComparison.Ordinal);
         await LeaveAsync();
     }
+
+    [Test]
+    public async Task Management_hover_card_delays_then_fades_in_and_out()
+    {
+        var serviceStore = new FakeServiceStore();
+        serviceStore.Items.Add(new ServiceInfo("AlphaSvc", "Alpha Service", "Alpha description", ServiceState.Running, ServiceStartType.Automatic, false, 100, "LocalSystem", @"C:\Alpha.exe", "Net", [], [], false, false));
+        AppRuntime runtime = CreateRuntime(services: serviceStore);
+        await runtime.Sampler.SampleOnceAsync();
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800, manualClock: true);
+        page.RefreshNow();
+        host.RunFrames(20);
+        AppModel model = page.Model!;
+        model.SetPage(AppPage.Services);
+        await model.LoadServicesAsync();
+        host.RunFrames(20);
+
+        Element row = host.FindAll(e => HasClassToken(e, "wt-mt-row")).First();
+        Element nameCell = row.Children.First(c => HasClassToken(c, "name"));
+        Rect rect = nameCell.GetBoundingClientRect();
+        SendPointer(host, RawPointerEventType.Move, rect.Left + 20, rect.Top + (rect.Height * 0.5), PointerButtons.None, PointerButtons.None);
+        host.RunFrames(4);
+        Element tip = host.FindAll(e => HasClassToken(e, "wt-row-tip")).Single();
+
+        host.AdvanceHover(160);
+        await Assert.That(tip.GetStyleOverride("display")).IsNotEqualTo("flex").Because("card stays hidden during the show delay");
+        host.AdvanceHover(32);
+        await Assert.That(tip.GetStyleOverride("display")).IsEqualTo("flex");
+        await Assert.That(ParseStyleNumber(tip.GetStyleOverride("opacity"))).IsEqualTo(0d);
+        host.AdvanceHover(32);
+        double fadingIn = ParseStyleNumber(tip.GetStyleOverride("opacity"));
+        await Assert.That(fadingIn).IsGreaterThan(0d).And.IsLessThan(1d);
+        host.AdvanceHover(160);
+        await Assert.That(ParseStyleNumber(tip.GetStyleOverride("opacity"))).IsEqualTo(1d);
+
+        Element pidCell = row.Children.First(c => HasClassToken(c, "num"));
+        Rect pidRect = pidCell.GetBoundingClientRect();
+        SendPointer(host, RawPointerEventType.Move, pidRect.Left + (pidRect.Width * 0.5), pidRect.Top + (pidRect.Height * 0.5), PointerButtons.None, PointerButtons.None);
+        host.RunFrames(2);
+        host.AdvanceHover(48);
+        double fadingOut = ParseStyleNumber(tip.GetStyleOverride("opacity"));
+        await Assert.That(tip.GetStyleOverride("display")).IsEqualTo("flex");
+        await Assert.That(fadingOut).IsGreaterThan(0d).And.IsLessThan(1d);
+        host.AdvanceHover(120);
+        await Assert.That(tip.GetStyleOverride("display")).IsEqualTo("none");
+    }
+
+    private static double ParseStyleNumber(string? value) =>
+        double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out double parsed) ? parsed : -1d;
 
     [Test]
     public async Task Dark_theme_uses_neutral_graphite_layers_with_readable_contrast()

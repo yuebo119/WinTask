@@ -39,6 +39,14 @@ public sealed class ProcessTable : Component
     private int _paintVersion;
     private int _hoverRowIndex = -1;
     private ProcessKey? _hoverKey;
+    private HoverCardPhase _hoverCardPhase;
+    private int _hoverCardRow = -1;
+    private ProcessKey _hoverCardKey;
+    private Point _hoverCardPointer;
+    private float _hoverCardOpacity;
+    private double _hoverCardPhaseStartMs;
+    private int _hoverCardVersion;
+    private IDisposable? _hoverCardTimer;
     private double _lastViewportHeight;
     private double _lastViewportWidth;
     private ProcessTableColumnsLayout? _activeLayout;
@@ -95,12 +103,22 @@ public sealed class ProcessTable : Component
 
     protected override void OnUnmount()
     {
+        ResetHoverCard();
         if (Root is { } root)
         {
             root.Input.PreviewKeyDown -= OnPreviewKeyDown;
         }
 
         base.OnUnmount();
+    }
+
+    private enum HoverCardPhase
+    {
+        Hidden = 0,
+        Pending = 1,
+        FadingIn = 2,
+        Visible = 3,
+        FadingOut = 4,
     }
 
     private void OnPreviewKeyDown(KeyEvent e)
@@ -229,6 +247,12 @@ public sealed class ProcessTable : Component
 
     /// <summary>Diagnostic copy of the hover card content painted in the last frame (empty when no row is hovered).</summary>
     public string LastHoverTooltipText { get; internal set; } = string.Empty;
+
+    internal int HoverCardRowIndex => _hoverCardPhase is HoverCardPhase.Pending or HoverCardPhase.Hidden ? -1 : _hoverCardRow;
+
+    internal Point HoverCardPointer => _hoverCardPointer;
+
+    internal float HoverCardOpacity => _hoverCardOpacity;
 
     internal int HoverRowIndex => _hoverRowIndex;
 
@@ -482,6 +506,7 @@ public sealed class ProcessTable : Component
 
     private void OnBodyScroll(ScrollEvent e)
     {
+        HideHoverCard(immediate: true);
         InvalidateSurface();
         UpdateSemanticRows();
     }
@@ -732,6 +757,27 @@ public sealed class ProcessTable : Component
         if (rowsChanged)
         {
             _hoverRowIndex = -1;
+            if (_hoverCardPhase != HoverCardPhase.Hidden)
+            {
+                int mapped = -1;
+                for (int i = 0; i < Rows.Length; i++)
+                {
+                    if (!Rows[i].IsSection && HoverKey(Rows[i]).Equals(_hoverCardKey))
+                    {
+                        mapped = i;
+                        break;
+                    }
+                }
+
+                if (mapped >= 0)
+                {
+                    _hoverCardRow = mapped;
+                }
+                else
+                {
+                    ResetHoverCard();
+                }
+            }
         }
 
         _activeLayout = null;
@@ -1021,24 +1067,39 @@ public sealed class ProcessTable : Component
         {
             rowIndex = -1;
         }
-        if (rowIndex == _hoverRowIndex && Nullable.Equals(nextKey, _hoverKey))
+
+        bool rowChanged = rowIndex != _hoverRowIndex || !Nullable.Equals(nextKey, _hoverKey);
+        if (rowChanged)
         {
-            return;
+            if (_hoverKey is { } previous)
+            {
+                Model?.RowHoverLeave(previous);
+            }
+
+            _hoverRowIndex = rowIndex;
+            _hoverKey = nextKey;
+            if (nextKey is { } current)
+            {
+                Model?.RowHoverEnter(current);
+            }
+
+            InvalidateSurface();
         }
 
-        if (_hoverKey is { } previous)
+        if (rowIndex >= 0 && nextKey is { } cardKey && _dragColumnKey is null && _resizeKey is null && _scrollRef.Current is { } scroll)
         {
-            Model?.RowHoverLeave(previous);
+            Rect scrollRect = scroll.GetBoundingClientRect();
+            float localX = (float)(e.Position.X - scrollRect.Left);
+            float localY = (float)(e.Position.Y - scrollRect.Top);
+            (double nameLeft, double nameWidth) = CurrentNameBounds();
+            if (localX >= nameLeft && localX <= nameLeft + nameWidth)
+            {
+                UpdateHoverCardCandidate(rowIndex, cardKey, localX, localY);
+                return;
+            }
         }
 
-        _hoverRowIndex = rowIndex;
-        _hoverKey = nextKey;
-        if (nextKey is { } current)
-        {
-            Model?.RowHoverEnter(current);
-        }
-
-        InvalidateSurface();
+        HideHoverCard();
     }
 
     private void OnBodyPointerLeave(PointerEvent e)
@@ -1049,7 +1110,197 @@ public sealed class ProcessTable : Component
         Model?.ClearRowHover();
         _hoverRowIndex = -1;
         _hoverKey = null;
+        HideHoverCard();
         InvalidateSurface();
+    }
+
+    private bool ReduceMotion => Model?.Settings.Appearance.ReduceMotion == true;
+
+    private double HoverClockMs => Root?.Clock?.Now.TotalMilliseconds ?? 0d;
+
+    private void UpdateHoverCardCandidate(int rowIndex, ProcessKey key, float pointerX, float pointerY)
+    {
+        bool sameRow = _hoverCardRow == rowIndex && _hoverCardKey.Equals(key);
+        if (sameRow && _hoverCardPhase is HoverCardPhase.Pending or HoverCardPhase.FadingIn or HoverCardPhase.Visible)
+        {
+            if (Math.Abs(_hoverCardPointer.X - pointerX) > 0.01f || Math.Abs(_hoverCardPointer.Y - pointerY) > 0.01f)
+            {
+                _hoverCardPointer = new Point(pointerX, pointerY);
+                if (_hoverCardPhase is HoverCardPhase.FadingIn or HoverCardPhase.Visible)
+                {
+                    InvalidateSurface();
+                }
+            }
+
+            return;
+        }
+
+        CancelHoverCardTimer();
+        _hoverCardVersion++;
+        _hoverCardPhase = HoverCardPhase.Pending;
+        _hoverCardRow = rowIndex;
+        _hoverCardKey = key;
+        _hoverCardPointer = new Point(pointerX, pointerY);
+        _hoverCardOpacity = 0f;
+        IDisposable? timer = ScheduleHoverCardTimer(HoverCardTiming.ShowDelayMs, OnHoverCardShowDelayElapsed);
+        if (timer is null)
+        {
+            OnHoverCardShowDelayElapsed();
+        }
+        else
+        {
+            _hoverCardTimer = timer;
+        }
+    }
+
+    private void OnHoverCardShowDelayElapsed()
+    {
+        if (_hoverCardPhase != HoverCardPhase.Pending)
+        {
+            return;
+        }
+
+        if (ReduceMotion)
+        {
+            _hoverCardPhase = HoverCardPhase.Visible;
+            _hoverCardOpacity = 1f;
+            InvalidateSurface();
+            return;
+        }
+
+        _hoverCardPhase = HoverCardPhase.FadingIn;
+        _hoverCardPhaseStartMs = HoverClockMs;
+        _hoverCardOpacity = 0f;
+        InvalidateSurface();
+        ScheduleHoverCardTick();
+    }
+
+    private void ScheduleHoverCardTick()
+    {
+        IDisposable? timer = ScheduleHoverCardTimer(HoverCardTiming.TickMs, TickHoverCard);
+        if (timer is null)
+        {
+            FinishHoverCardAnimation();
+        }
+        else
+        {
+            _hoverCardTimer = timer;
+        }
+    }
+
+    private void TickHoverCard()
+    {
+        double elapsed = HoverClockMs - _hoverCardPhaseStartMs;
+        if (_hoverCardPhase == HoverCardPhase.FadingIn)
+        {
+            if (elapsed >= HoverCardTiming.FadeInMs)
+            {
+                _hoverCardPhase = HoverCardPhase.Visible;
+                _hoverCardOpacity = 1f;
+                InvalidateSurface();
+                return;
+            }
+
+            _hoverCardOpacity = HoverCardTiming.FadeInAlpha(elapsed);
+            InvalidateSurface();
+            ScheduleHoverCardTick();
+        }
+        else if (_hoverCardPhase == HoverCardPhase.FadingOut)
+        {
+            if (elapsed >= HoverCardTiming.FadeOutMs)
+            {
+                ResetHoverCard();
+                InvalidateSurface();
+                return;
+            }
+
+            _hoverCardOpacity = HoverCardTiming.FadeOutAlpha(elapsed);
+            InvalidateSurface();
+            ScheduleHoverCardTick();
+        }
+    }
+
+    private void FinishHoverCardAnimation()
+    {
+        if (_hoverCardPhase == HoverCardPhase.FadingIn)
+        {
+            _hoverCardPhase = HoverCardPhase.Visible;
+            _hoverCardOpacity = 1f;
+            InvalidateSurface();
+        }
+        else if (_hoverCardPhase == HoverCardPhase.FadingOut)
+        {
+            ResetHoverCard();
+            InvalidateSurface();
+        }
+    }
+
+    private void HideHoverCard(bool immediate = false)
+    {
+        if (_hoverCardPhase == HoverCardPhase.Hidden)
+        {
+            return;
+        }
+
+        if (_hoverCardPhase == HoverCardPhase.Pending)
+        {
+            ResetHoverCard();
+            return;
+        }
+
+        if (_hoverCardPhase == HoverCardPhase.FadingOut)
+        {
+            return;
+        }
+
+        if (immediate || ReduceMotion)
+        {
+            ResetHoverCard();
+            InvalidateSurface();
+            return;
+        }
+
+        CancelHoverCardTimer();
+        _hoverCardPhase = HoverCardPhase.FadingOut;
+        _hoverCardPhaseStartMs = HoverClockMs;
+        ScheduleHoverCardTick();
+    }
+
+    private void ResetHoverCard()
+    {
+        CancelHoverCardTimer();
+        _hoverCardPhase = HoverCardPhase.Hidden;
+        _hoverCardRow = -1;
+        _hoverCardKey = default;
+        _hoverCardOpacity = 0f;
+        _hoverCardVersion++;
+    }
+
+    private void CancelHoverCardTimer()
+    {
+        _hoverCardTimer?.Dispose();
+        _hoverCardTimer = null;
+    }
+
+    private IDisposable? ScheduleHoverCardTimer(int delayMs, Action callback)
+    {
+        UIClock? clock = Root?.Clock;
+        if (clock is null)
+        {
+            return null;
+        }
+
+        int version = _hoverCardVersion;
+        return clock.Schedule(TimeSpan.FromMilliseconds(delayMs), () =>
+        {
+            if (version != _hoverCardVersion)
+            {
+                return;
+            }
+
+            _hoverCardTimer = null;
+            callback();
+        });
     }
 
     private static ProcessKey HoverKey(ProcessViewRow viewRow) =>
@@ -1158,6 +1409,7 @@ public sealed class ProcessTable : Component
 
     private void BeginColumnDrag(ProcessColumnKey key, PointerEvent e)
     {
+        HideHoverCard(immediate: true);
         _dragColumnKey = key;
         _dragPointerId = e.PointerId;
         _dragStartX = e.Position.X;
@@ -1537,6 +1789,7 @@ public sealed class ProcessTable : Component
         e.PreventDefault();
         e.StopPropagation();
         HideHeaderTip();
+        HideHoverCard(immediate: true);
 
         long now = Environment.TickCount64;
         if (_lastBoundaryKey == key && now - _lastBoundaryTime <= 400)

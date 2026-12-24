@@ -257,9 +257,15 @@ public sealed class StartupPage : Component
             {
                 StartupItem item = rows[i];
                 bool selected = ui.SelectedStartup.Contains(item.Id);
+                Div nameCell = BuildNameCell(model, item);
+                var tipRef = new Ref<Element>();
+                hoverTips.Add(BuildHoverTip(model, item, tipRef));
+                nameCell.OnPointerEnter = e => _rowTips.Enter(tipRef, e, Root?.Clock, model.Settings.Appearance.ReduceMotion, action => Root?.RequestAfterLayout(action));
+                nameCell.OnPointerMove = e => _rowTips.Move(tipRef, e);
+                nameCell.OnPointerLeave = _ => _rowTips.Leave(tipRef);
                 var cells = new List<Node>
                 {
-                    BuildNameCell(model, item),
+                    nameCell,
                     ManagementUi.Cell(string.IsNullOrWhiteSpace(item.Publisher) ? "—" : item.Publisher!, "muted", item.Publisher),
                     BuildStatusCell(model, item),
                     ManagementUi.Cell(ImpactText(model, item.Id), ImpactClass(model, item.Id), ImpactTitle(model, item.Id)),
@@ -269,14 +275,10 @@ public sealed class StartupPage : Component
                 StartupItem captured = item;
                 var rowRef = new Ref<Element>();
                 rowRefs[item.Id] = rowRef;
-                var tipRef = new Ref<Element>();
-                hoverTips.Add(BuildHoverTip(model, item, tipRef));
                 var row = ManagementUi.Row(
                     string.Empty,
                     selected,
                     rowRef: rowRef,
-                    onPointerEnter: e => _rowTips.Show(tipRef, e, action => Root?.RequestAfterLayout(action)),
-                    onPointerLeave: _ => _rowTips.Hide(tipRef),
                     onClick: e =>
                     {
                         bool ctrl = (e.Modifiers & KeyModifiers.Control) != 0;
@@ -354,7 +356,7 @@ public sealed class StartupPage : Component
         return ManagementUi.HoverTip(tipRef, item.Name, subtitle, fields, note);
     }
 
-    private static Node BuildNameCell(AppModel model, StartupItem item)
+    private static Div BuildNameCell(AppModel model, StartupItem item)
     {
         var cell = new Div { Class = "wt-mt-cell name" };
         cell.Attributes["role"] = "gridcell";

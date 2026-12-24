@@ -302,9 +302,16 @@ public sealed class ConnectionsPage : Component
 
     private Node BuildGroupRow(AppModel model, UiState ui, ConnectionGroup group, bool expanded, List<Node> hoverTips)
     {
+        Div groupCell = BuildGroupCell(model, group, expanded, ui.ConnectionGrouped);
+        string groupKey = group.Key;
+        var tipRef = new Ref<Element>();
+        hoverTips.Add(BuildGroupHoverTip(group, tipRef));
+        groupCell.OnPointerEnter = e => _rowTips.Enter(tipRef, e, Root?.Clock, model.Settings.Appearance.ReduceMotion, action => Root?.RequestAfterLayout(action));
+        groupCell.OnPointerMove = e => _rowTips.Move(tipRef, e);
+        groupCell.OnPointerLeave = _ => _rowTips.Leave(tipRef);
         var headerCells = new List<Node>
         {
-            BuildGroupCell(model, group, expanded, ui.ConnectionGrouped),
+            groupCell,
             ManagementUi.Cell(string.Empty),
             ManagementUi.Cell(string.Empty),
             ManagementUi.Cell(string.Empty),
@@ -313,15 +320,10 @@ public sealed class ConnectionsPage : Component
             ManagementUi.Cell(string.Empty),
             ManagementUi.Cell(string.Empty),
         };
-        string groupKey = group.Key;
-        var tipRef = new Ref<Element>();
-        hoverTips.Add(BuildGroupHoverTip(group, tipRef));
         return ManagementUi.Row(
             string.Empty,
             selected: false,
             group: true,
-            onPointerEnter: e => _rowTips.Show(tipRef, e, action => Root?.RequestAfterLayout(action)),
-            onPointerLeave: _ => _rowTips.Hide(tipRef),
             onClick: e =>
             {
                 e.StopPropagation();
@@ -426,7 +428,7 @@ public sealed class ConnectionsPage : Component
         return table;
     }
 
-    private static Node BuildGroupCell(AppModel model, ConnectionGroup group, bool expanded, bool grouped)
+    private static Div BuildGroupCell(AppModel model, ConnectionGroup group, bool expanded, bool grouped)
     {
         var cell = new Div { Class = "wt-mt-cell name wt-mt-group-cell" };
         cell.Attributes["role"] = "gridcell";
@@ -450,9 +452,18 @@ public sealed class ConnectionsPage : Component
         bool selected = ui.SelectedConnections.Contains(connection.Id);
         string remoteAddress = connection.RemotePort == 0 || connection.RemoteAddress == "*" ? "—" : connection.RemoteAddress;
         string remotePort = connection.RemotePort == 0 ? "—" : connection.RemotePort.ToString(CultureInfo.InvariantCulture);
+        Div nameCell = BuildNameCell(model, connection, indented);
+        ConnectionInfo captured = connection;
+        var rowRef = new Ref<Element>();
+        rowRefs[connection.Id] = rowRef;
+        var tipRef = new Ref<Element>();
+        hoverTips.Add(BuildConnectionHoverTip(connection, tipRef));
+        nameCell.OnPointerEnter = e => _rowTips.Enter(tipRef, e, Root?.Clock, model.Settings.Appearance.ReduceMotion, action => Root?.RequestAfterLayout(action));
+        nameCell.OnPointerMove = e => _rowTips.Move(tipRef, e);
+        nameCell.OnPointerLeave = _ => _rowTips.Leave(tipRef);
         var cells = new List<Node>
         {
-            BuildNameCell(model, connection, indented),
+            nameCell,
             ManagementUi.Cell(connection.Pid.ToString(CultureInfo.InvariantCulture), "num"),
             BuildProtocolCell(connection),
             ManagementUi.Cell(connection.LocalAddress, "mono", connection.LocalAddress),
@@ -461,18 +472,10 @@ public sealed class ConnectionsPage : Component
             ManagementUi.Cell(remotePort, "num " + (remotePort == "—" ? "muted" : string.Empty)),
             BuildStateCell(connection),
         };
-
-        ConnectionInfo captured = connection;
-        var rowRef = new Ref<Element>();
-        rowRefs[connection.Id] = rowRef;
-        var tipRef = new Ref<Element>();
-        hoverTips.Add(BuildConnectionHoverTip(connection, tipRef));
         return ManagementUi.Row(
             string.Empty,
             selected,
             rowRef: rowRef,
-            onPointerEnter: e => _rowTips.Show(tipRef, e, action => Root?.RequestAfterLayout(action)),
-            onPointerLeave: _ => _rowTips.Hide(tipRef),
             onClick: e =>
             {
                 bool ctrl = (e.Modifiers & KeyModifiers.Control) != 0;
@@ -552,7 +555,7 @@ public sealed class ConnectionsPage : Component
         return ManagementUi.HoverTip(tipRef, group.Title, subtitle, fields);
     }
 
-    private static Node BuildNameCell(AppModel model, ConnectionInfo connection, bool indented)
+    private static Div BuildNameCell(AppModel model, ConnectionInfo connection, bool indented)
     {
         string title = ProcessNameUi.ConnectionTitle(connection);
         var cell = new Div { Class = "wt-mt-cell name" + (indented ? " wt-mt-indent" : string.Empty) };

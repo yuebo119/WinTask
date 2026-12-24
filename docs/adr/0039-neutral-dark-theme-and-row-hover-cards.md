@@ -15,8 +15,9 @@
 1. **暗色主题改为纯中性石墨灰层级**：CSS token 固定为 `chrome #101010` / `bg #161616` / `card #1c1c1c` / `surface #242424` / `elevated #2a2a2a`，辅以 `muted #202020`、`control #262626`、`input #252525`、`secondary #1f1f1f`；文字 `fg #ededed` / `fg2 #c6c6c6` / `muted-fg #959595` / `muted-2 #6f6f6f`；边框 `#323232` / `#282828` / `#474747`；悬停 `#252525`、资源悬停 `#2c2c2c`、选中 `#2a323d`、主色 `#7aa9ff`。强调色仍只用于主色/选中/焦点；高对比主题继续用纯白/纯黑边框覆盖。
 2. **绘制层同步同一色阶**：`ProcessTablePalette.Dark`（卡片 `#1c1c1c`、悬停 `#252525`、选中 `#2a323d`、提示框 `#2a2a2a`/`#404040`）、`ChartAreaView` 暗色提示框、`WindowsMonitorOverlay` 托盘/任务栏暗色卡片取相同值；自动化测试校验中性灰通道相等、五级亮度递增、主文字/次级文字/弱化文字/主色对卡片对比度（≥7:1 / ≥4.5:1）以及自绘表面像素与 CSS token 一致。
 3. **统一行悬停详情卡**：
-   - 进程表在 `ProcessTablePainter` 的 `DrawingSurface` 内直接绘制卡片，零 DOM 重建、零 `State<T>` 写入；内容为 `应用名 (exe)` + PID/成员数、完整路径（缺失显示 `路径不可用`，等宽折行最多 2 行）、`用户 · 内存 · CPU · 状态标记`，搜索命中时追加原因与摘录。
-   - 服务/启动/连接页使用页面级 `RowTipController` 与每渲染行预构建的隐藏卡片（`role=tooltip`、`aria-hidden=true`、`pointer-events:none`），悬停时仅以 `SetStyleOverride` 切换 `display/left/top`，由 `RequestAfterLayout` 修正边界；不重建表格/不改 `State<T>`；离开、滚动或重建即隐藏。
+   - 仅在名称列/名称单元格上触发，卡片跟随鼠标指针（偏移 16/18 px，自动翻转/夹取）；显示前延迟 180 ms，淡入 120 ms、淡出 100 ms；`减少动效` 时跳过淡入淡出；离开名称区域、滚动、页面重建或卸载时取消/隐藏。
+   - 进程表在 `ProcessTablePainter` 的 `DrawingSurface` 内直接绘制卡片，零 DOM 重建、零 `State<T>` 写入；内容为 `应用名 (exe)` + PID/成员数、完整路径（缺失显示 `路径不可用`，等宽折行最多 2 行）、`用户 · 状态标记`（**不显示 CPU/内存占用**），搜索命中时追加原因与摘录。`ProcessTable` 通过 `Root.Clock` 调度延迟/淡入淡出帧，仅在 `DrawingSurface` 内失效重绘。
+   - 服务/启动/连接页只把悬停事件绑定到名称单元格；页面级 `RowTipController` 通过 `Root.Clock` 驱动延迟与透明度帧，使用每渲染行预构建的隐藏卡片（`role=tooltip`、`aria-hidden=true`、`pointer-events:none`），悬停时仅以 `SetStyleOverride` 切换 `display/opacity/left/top`，不重建表格/不改 `State<T>`；离开名称单元格、滚动、离开页面或卸载时隐藏。
    - 卡片宽度上限：进程 520 px、管理页 460 px；长路径/命令/说明自动折行；统一 `--wt-elevated` + `--wt-border` + 8 px 圆角 + `--wt-shadow-pop`。
 4. **测试与文档**：Headless 测试覆盖悬停卡内容、长路径折行、离开清除、暗色中性灰层级与对比度；黄金截图增加进程/服务/启动/连接悬停及暗色场景；规格与任务清单同步更新。
 

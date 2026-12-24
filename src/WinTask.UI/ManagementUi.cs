@@ -323,82 +323,311 @@ internal static class ManagementUi
 }
 
 /// <summary>
-/// Shows one hover card at a time above the management page using page-relative absolute coordinates.
+/// Shows one hover card at a time above the management page. Cards trigger on the name cell only,
+/// wait a short delay, fade in/out and follow the pointer using page-relative coordinates.
 /// Cards are prebuilt per rendered row and toggled with style overrides, so hovering never rebuilds the table.
 /// </summary>
 internal sealed class RowTipController
 {
     private readonly Ref<Element> _pageRef = new();
-    private Element? _active;
+    private Ref<Element>? _activeRef;
+    private Element? _activeTip;
+    private UIClock? _clock;
+    private bool _reduceMotion;
+    private Action<Action>? _requestAfterLayout;
+    private Point _pointer;
+    private double _tipWidth;
+    private double _tipHeight;
+    private RowTipPhase _phase;
+    private double _phaseStartMs;
+    private IDisposable? _timer;
+    private int _version;
 
     public Ref<Element> PageRootRef => _pageRef;
 
-    public void Show(Ref<Element> tipRef, PointerEvent e, Action<Action>? requestAfterLayout)
+    public void Enter(Ref<Element> tipRef, PointerEvent e, UIClock? clock, bool reduceMotion, Action<Action>? requestAfterLayout)
     {
         Element? tip = tipRef.Current;
-        Element? page = _pageRef.Current;
-        Element? row = e.CurrentTarget;
-        if (tip is null || page is null || row is null)
+        if (tip is null)
         {
             return;
         }
 
-        if (_active is not null && !ReferenceEquals(_active, tip))
+        if (_activeTip is not null && !ReferenceEquals(_activeTip, tip))
         {
-            _active.SetStyleOverride("display", "none");
+            _activeTip.SetStyleOverride("display", "none");
         }
 
-        Rect rowRect = row.GetBoundingClientRect();
-        Rect pageRect = page.GetBoundingClientRect();
-        if (rowRect.Width <= 0 || rowRect.Height <= 0 || pageRect.Width <= 0 || pageRect.Height <= 0)
+        CancelTimer();
+        _version++;
+        _activeRef = tipRef;
+        _activeTip = tip;
+        _clock = clock;
+        _reduceMotion = reduceMotion;
+        _requestAfterLayout = requestAfterLayout;
+        _pointer = e.Position;
+        _tipWidth = 0;
+        _tipHeight = 0;
+        if (clock is null)
         {
+            ShowTipNow(tip);
             return;
         }
 
-        _active = tip;
-        tip.SetStyleOverride("left", (rowRect.Left - pageRect.Left + 16).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + "px");
-        tip.SetStyleOverride("top", (rowRect.Bottom - pageRect.Top + 6).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + "px");
-        tip.SetStyleOverride("display", "block");
-        requestAfterLayout?.Invoke(() => Adjust(tip, rowRect, pageRect));
+        _phase = RowTipPhase.Pending;
+        _phaseStartMs = clock.Now.TotalMilliseconds;
+        ScheduleTimer(HoverCardTiming.ShowDelayMs, OnShowDelayElapsed);
     }
 
-    private void Adjust(Element tip, Rect rowRect, Rect pageRect)
+    public void Move(Ref<Element> tipRef, PointerEvent e)
     {
-        if (!ReferenceEquals(_active, tip))
+        if (_activeRef is null || !ReferenceEquals(_activeRef.Current, tipRef.Current))
+        {
+            return;
+        }
+
+        _pointer = e.Position;
+        if (_activeTip is { } tip && _phase is RowTipPhase.FadingIn or RowTipPhase.Visible)
+        {
+            PositionTip(tip);
+        }
+    }
+
+    public void Leave(Ref<Element> tipRef)
+    {
+        if (_activeRef is null || !ReferenceEquals(_activeRef.Current, tipRef.Current) || _activeTip is not { } tip)
+        {
+            return;
+        }
+
+        if (_phase is RowTipPhase.Pending or RowTipPhase.Hidden || _reduceMotion)
+        {
+            HideTipImmediately(tip);
+            ResetState();
+            return;
+        }
+
+        if (_phase == RowTipPhase.FadingOut)
+        {
+            return;
+        }
+
+        CancelTimer();
+        _phase = RowTipPhase.FadingOut;
+        _phaseStartMs = ClockNowMs;
+        ScheduleTick();
+    }
+
+    public void Hide()
+    {
+        CancelTimer();
+        if (_activeTip is { } tip)
+        {
+            HideTipImmediately(tip);
+        }
+
+        ResetState();
+    }
+
+    private void OnShowDelayElapsed()
+    {
+        if (_phase != RowTipPhase.Pending || _activeTip is not { } tip)
+        {
+            return;
+        }
+
+        if (_reduceMotion)
+        {
+            ShowTipNow(tip);
+            return;
+        }
+
+        _phase = RowTipPhase.FadingIn;
+        _phaseStartMs = ClockNowMs;
+        PositionTip(tip);
+        tip.SetStyleOverride("display", "flex");
+        tip.SetStyleOverride("opacity", "0");
+        _requestAfterLayout?.Invoke(() => AfterShown(tip));
+        ScheduleTick();
+    }
+
+    private void ShowTipNow(Element tip)
+    {
+        CancelTimer();
+        _phase = RowTipPhase.Visible;
+        PositionTip(tip);
+        tip.SetStyleOverride("display", "flex");
+        tip.SetStyleOverride("opacity", "1");
+        _requestAfterLayout?.Invoke(() => AfterShown(tip));
+    }
+
+    private void AfterShown(Element tip)
+    {
+        if (!ReferenceEquals(_activeTip, tip))
         {
             return;
         }
 
         Rect tipRect = tip.GetBoundingClientRect();
-        if (tipRect.Width <= 0 || tipRect.Height <= 0)
+        if (tipRect.Width > 0 && tipRect.Height > 0)
+        {
+            _tipWidth = tipRect.Width;
+            _tipHeight = tipRect.Height;
+        }
+
+        PositionTip(tip);
+    }
+
+    private void ScheduleTick()
+    {
+        if (!ScheduleTimer(HoverCardTiming.TickMs, Tick))
+        {
+            FinishAnimation();
+        }
+    }
+
+    private void Tick()
+    {
+        if (_activeTip is not { } tip)
         {
             return;
         }
 
-        double left = rowRect.Left - pageRect.Left + 16;
-        left = Math.Clamp(left, 8, Math.Max(8, pageRect.Width - tipRect.Width - 8));
-        double top = rowRect.Bottom - pageRect.Top + 6;
-        if (top + tipRect.Height > pageRect.Height - 8)
+        double elapsed = ClockNowMs - _phaseStartMs;
+        if (_phase == RowTipPhase.FadingIn)
         {
-            top = rowRect.Top - pageRect.Top - tipRect.Height - 6;
+            if (elapsed >= HoverCardTiming.FadeInMs)
+            {
+                _phase = RowTipPhase.Visible;
+                tip.SetStyleOverride("opacity", "1");
+                return;
+            }
+
+            tip.SetStyleOverride("opacity", HoverCardTiming.FadeInAlpha(elapsed).ToString("0.###", System.Globalization.CultureInfo.InvariantCulture));
+            ScheduleTick();
+        }
+        else if (_phase == RowTipPhase.FadingOut)
+        {
+            if (elapsed >= HoverCardTiming.FadeOutMs)
+            {
+                HideTipImmediately(tip);
+                ResetState();
+                return;
+            }
+
+            tip.SetStyleOverride("opacity", HoverCardTiming.FadeOutAlpha(elapsed).ToString("0.###", System.Globalization.CultureInfo.InvariantCulture));
+            ScheduleTick();
+        }
+    }
+
+    private void FinishAnimation()
+    {
+        if (_activeTip is not { } tip)
+        {
+            return;
         }
 
-        top = Math.Clamp(top, 8, Math.Max(8, pageRect.Height - tipRect.Height - 8));
+        if (_phase == RowTipPhase.FadingIn)
+        {
+            _phase = RowTipPhase.Visible;
+            tip.SetStyleOverride("opacity", "1");
+        }
+        else if (_phase == RowTipPhase.FadingOut)
+        {
+            HideTipImmediately(tip);
+            ResetState();
+        }
+    }
+
+    private void PositionTip(Element tip)
+    {
+        Element? page = _pageRef.Current;
+        if (page is null)
+        {
+            return;
+        }
+
+        Rect pageRect = page.GetBoundingClientRect();
+        if (pageRect.Width <= 0 || pageRect.Height <= 0)
+        {
+            return;
+        }
+
+        double pointerX = _pointer.X - pageRect.Left;
+        double pointerY = _pointer.Y - pageRect.Top;
+        const double GapX = 16d;
+        const double GapY = 18d;
+        double left = pointerX + GapX;
+        double top = pointerY + GapY;
+        if (_tipWidth > 0 && left + _tipWidth > pageRect.Width - 8d)
+        {
+            left = pointerX - GapX - _tipWidth;
+        }
+
+        if (_tipHeight > 0 && top + _tipHeight > pageRect.Height - 8d)
+        {
+            top = pointerY - GapY - _tipHeight;
+        }
+
+        left = Math.Clamp(left, 8d, Math.Max(8d, pageRect.Width - _tipWidth - 8d));
+        top = Math.Clamp(top, 8d, Math.Max(8d, pageRect.Height - _tipHeight - 8d));
         tip.SetStyleOverride("left", left.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + "px");
         tip.SetStyleOverride("top", top.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + "px");
     }
 
-    public void Hide(Ref<Element> tipRef)
+    private bool ScheduleTimer(int delayMs, Action callback)
     {
-        if (tipRef.Current is { } tip && ReferenceEquals(_active, tip))
+        UIClock? clock = _clock;
+        if (clock is null)
         {
-            Hide();
+            return false;
         }
+
+        int version = _version;
+        _timer = clock.Schedule(TimeSpan.FromMilliseconds(delayMs), () =>
+        {
+            if (version != _version)
+            {
+                return;
+            }
+
+            _timer = null;
+            callback();
+        });
+        return true;
     }
 
-    public void Hide()
+    private void CancelTimer()
     {
-        _active?.SetStyleOverride("display", "none");
-        _active = null;
+        _timer?.Dispose();
+        _timer = null;
+    }
+
+    private void ResetState()
+    {
+        CancelTimer();
+        _version++;
+        _phase = RowTipPhase.Hidden;
+        _activeRef = null;
+        _activeTip = null;
+        _tipWidth = 0;
+        _tipHeight = 0;
+    }
+
+    private double ClockNowMs => _clock?.Now.TotalMilliseconds ?? 0d;
+
+    private static void HideTipImmediately(Element tip)
+    {
+        tip.SetStyleOverride("display", "none");
+        tip.SetStyleOverride("opacity", "0");
+    }
+
+    private enum RowTipPhase
+    {
+        Hidden = 0,
+        Pending = 1,
+        FadingIn = 2,
+        Visible = 3,
+        FadingOut = 4,
     }
 }

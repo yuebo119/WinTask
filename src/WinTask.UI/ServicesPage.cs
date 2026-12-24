@@ -278,9 +278,18 @@ public sealed class ServicesPage : Component
             {
                 ServiceInfo service = rows[i];
                 bool selected = ui.SelectedServices.Contains(service.Name);
+                Div nameCell = BuildNameCell(model, service);
+                ServiceInfo captured = service;
+                var rowRef = new Ref<Element>();
+                rowRefs[service.Name] = rowRef;
+                var tipRef = new Ref<Element>();
+                hoverTips.Add(BuildHoverTip(service, tipRef));
+                nameCell.OnPointerEnter = e => _rowTips.Enter(tipRef, e, Root?.Clock, model.Settings.Appearance.ReduceMotion, action => Root?.RequestAfterLayout(action));
+                nameCell.OnPointerMove = e => _rowTips.Move(tipRef, e);
+                nameCell.OnPointerLeave = _ => _rowTips.Leave(tipRef);
                 var cells = new List<Node>
                 {
-                    BuildNameCell(model, service),
+                    nameCell,
                     ManagementUi.Cell(service.Pid?.ToString(CultureInfo.InvariantCulture) ?? "—", "num", service.Pid?.ToString(CultureInfo.InvariantCulture)),
                     BuildStatusCell(service),
                     ManagementUi.Cell(ManagementUi.StartTypeText(service), "", ManagementUi.StartTypeText(service)),
@@ -288,18 +297,10 @@ public sealed class ServicesPage : Component
                     ManagementUi.Cell(string.IsNullOrWhiteSpace(service.Description) ? "—" : service.Description!, "muted", service.Description),
                     ManagementUi.Cell(string.IsNullOrWhiteSpace(service.Group) ? "—" : service.Group!, "muted", service.Group),
                 };
-
-                ServiceInfo captured = service;
-                var rowRef = new Ref<Element>();
-                rowRefs[service.Name] = rowRef;
-                var tipRef = new Ref<Element>();
-                hoverTips.Add(BuildHoverTip(service, tipRef));
                 var row = ManagementUi.Row(
                     string.Empty,
                     selected,
                     rowRef: rowRef,
-                    onPointerEnter: e => _rowTips.Show(tipRef, e, action => Root?.RequestAfterLayout(action)),
-                    onPointerLeave: _ => _rowTips.Hide(tipRef),
                     onClick: e => OnRowClick(model, captured, e),
                     onDoubleClick: e =>
                     {
@@ -389,7 +390,7 @@ public sealed class ServicesPage : Component
         return null;
     }
 
-    private static Node BuildNameCell(AppModel model, ServiceInfo service)
+    private static Div BuildNameCell(AppModel model, ServiceInfo service)
     {
         var cell = new Div { Class = "wt-mt-cell name" };
         cell.Attributes["role"] = "gridcell";
