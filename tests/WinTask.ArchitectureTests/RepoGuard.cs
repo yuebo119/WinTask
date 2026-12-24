@@ -19,7 +19,7 @@ internal static class RepoGuard
 
     private static readonly HashSet<string> s_ignoredDirectories = new(StringComparer.OrdinalIgnoreCase)
     {
-        ".git", "bin", "obj", "artifacts", "local",
+        ".git", "bin", "obj", "artifacts", "local", "screenshots",
     };
 
     private static readonly Regex s_forbiddenCodePatterns = new(
