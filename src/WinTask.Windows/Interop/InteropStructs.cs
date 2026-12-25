@@ -450,6 +450,38 @@ internal unsafe struct WintrustFileInfo
 }
 
 [StructLayout(LayoutKind.Sequential)]
+internal unsafe struct WintrustCatalogInfo
+{
+    public uint CbStruct;
+    public uint CatalogVersion;
+    public char* CatalogFilePath;
+    public char* MemberTag;
+    public char* MemberFilePath;
+    public nint MemberFile;
+    public byte* CalculatedFileHash;
+    public uint CalculatedFileHashLength;
+    public nint CatalogContext;
+    public nint CatAdmin;
+}
+
+[StructLayout(LayoutKind.Explicit)]
+internal unsafe struct WintrustUnion
+{
+    [FieldOffset(0)]
+    public WintrustFileInfo* File;
+
+    [FieldOffset(0)]
+    public WintrustCatalogInfo* Catalog;
+}
+
+[StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+internal unsafe struct CatalogInfo
+{
+    public uint CbStruct;
+    public fixed char CatalogFile[260];
+}
+
+[StructLayout(LayoutKind.Sequential)]
 internal unsafe struct WintrustData
 {
     public uint CbStruct;
@@ -458,7 +490,7 @@ internal unsafe struct WintrustData
     public uint UiChoice;
     public uint RevocationChecks;
     public uint UnionChoice;
-    public WintrustFileInfo* File;
+    public WintrustUnion Union;
     public uint StateAction;
     public nint WvtStateData;
     public char* UrlReference;

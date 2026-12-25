@@ -283,7 +283,7 @@ public sealed record ProcessSample(
 
 - 分层：
   - 立即层：进程名/PID/关键身份来自快照，先显示；
-  - 元数据层：路径/命令行/用户/发布者/签名/FileDescription/ProductName/DisplayName/ApplicationName；按需（详情）解析 + 有界后台预取（ADR-0033，队列上限 512，可见窗口/热行优先，失败 30 s 退避），缓存写入后下一拍快照填充可选列并改善路径分组；发布者/签名/版本资源按路径缓存；`svchost.exe` 通过 15 s TTL 的 SCM PID→服务显示名轻量索引生成“服务主机: 服务名”；Chromium/Electron 子进程按命令行 `--type`/`--utility-sub-type` 生成中英文本地化角色（ADR-0034）；默认按进程树分组（树内可见窗口子进程并入，保留 Explorer/系统宿主边界），Session 0 服务树优先以用户会话主程序显示组标题/路径/图标/状态（ADR-0037）；分组标题/路径取主程序角色无关的 `ApplicationName` 并回退主程序文件基名，不从其他 exe 子进程取角色（ADR-0036）；
+  - 元数据层：路径/命令行/用户/发布者/签名/FileDescription/ProductName/DisplayName/ApplicationName；按需（详情）解析 + 有界后台预取（ADR-0033，队列上限 512，可见窗口/热行优先，失败 30 s 退避），缓存写入后下一拍快照填充可选列并改善路径分组；发布者/签名/版本资源按路径缓存；`svchost.exe` 通过 15 s TTL 的 SCM PID→服务显示名轻量索引生成“服务主机: 服务名”；Chromium/Electron 子进程按命令行 `--type`/`--utility-sub-type` 生成中英文本地化角色（ADR-0034）；默认按进程树分组（树内可见窗口子进程并入，保留 Explorer/系统宿主边界），Session 0 服务树优先以用户会话主程序显示组标题/路径/图标/状态（ADR-0037）；分组标题/路径取主程序角色无关的 `ApplicationName` 并回退主程序文件基名，不从其他 exe 子进程取角色（ADR-0036）；打包进程按公开包身份（`pfn:`/`aumid:`）独立分组，有界解析 AppxManifest 显示名与 PNG Logo，窗口可见性按 ApplicationFrameWindow 子 CoreWindow PID 归属并排除 DWM cloaked（ADR-0048）；
   - 图标层：独立低优先级线程，按路径/修改时间/大小缓存，按内容哈希去重；
 - 有界队列 + 批量合并 + 超时；同一路径并发只解析一次（in-flight dedupe）；
 - 外壳扩展/磁盘慢最多等待有界时间，失败回退进程名/通用图标；

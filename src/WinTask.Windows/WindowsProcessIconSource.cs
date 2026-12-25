@@ -63,6 +63,33 @@ public sealed class WindowsProcessIconSource : IProcessIconSource
             return null;
         }
 
+        if (path.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
+        {
+            lock (_gate)
+            {
+                if (_cache.TryGetValue(path, out ProcessIconData? cachedLogo))
+                {
+                    return cachedLogo;
+                }
+            }
+
+            ProcessIconData? logo = PngIconDecoder.DecodeFile(path);
+            if (logo is not null)
+            {
+                StoreIcon(path, logo);
+                return logo;
+            }
+
+            // A broken/unreadable package logo falls back to the executable/shell icon.
+            string? executable = ResolvePath(key);
+            if (string.IsNullOrWhiteSpace(executable) || string.Equals(executable, path, StringComparison.OrdinalIgnoreCase))
+            {
+                return null;
+            }
+
+            path = executable;
+        }
+
         lock (_gate)
         {
             if (_cache.TryGetValue(path, out ProcessIconData? cached))
@@ -72,13 +99,19 @@ public sealed class WindowsProcessIconSource : IProcessIconSource
         }
 
         ProcessIconData? icon = ExtractIcon(path);
+        StoreIcon(path, icon);
+        return icon;
+    }
+
+    private void StoreIcon(string path, ProcessIconData? icon)
+    {
         lock (_gate)
         {
             if (!_cache.ContainsKey(path))
             {
-                if (_cache.Count >= _maxEntries && _order.Count > 0)
+                if (_cache.Count >= _maxEntries && _order.TryDequeue(out string? oldest))
                 {
-                    _cache.Remove(_order.Dequeue());
+                    _cache.Remove(oldest);
                 }
 
                 _order.Enqueue(path);
@@ -86,8 +119,6 @@ public sealed class WindowsProcessIconSource : IProcessIconSource
 
             _cache[path] = icon;
         }
-
-        return icon;
     }
 
     private static string? ResolvePath(ProcessKey key)

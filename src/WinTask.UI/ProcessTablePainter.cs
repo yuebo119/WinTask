@@ -895,7 +895,7 @@ internal sealed class ProcessTablePainter
         float iconSize = rowHeight >= 32f ? 24f : 22f;
         float iconY = centerY - iconSize * 0.5f;
         string title = ProcessNameUi.Title(row);
-        Bitmap? bitmap = table.Model?.Icons.GetBitmap(viewRow.IconKey, title, row.Path);
+        Bitmap? bitmap = table.Model?.Icons.GetBitmap(viewRow.IconKey, title, viewRow.Row.PackageLogoPath ?? row.PackageLogoPath ?? row.Path);
         if (bitmap is not null && !bitmap.IsDisposed)
         {
             _paintedImages++;

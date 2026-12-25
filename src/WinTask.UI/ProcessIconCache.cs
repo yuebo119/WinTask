@@ -73,32 +73,40 @@ public sealed class ProcessIconCache
         knownPath = string.IsNullOrWhiteSpace(knownPath) ? null : knownPath;
         lock (_gate)
         {
+            bool refreshForPath = false;
             if (_byProcess.TryGetValue(key, out ProcessIconEntry cached))
             {
-                if (cached.Icon is not null)
+                refreshForPath = knownPath is not null
+                    && !string.Equals(cached.AttemptedPath, knownPath, StringComparison.OrdinalIgnoreCase);
+                if (!refreshForPath)
                 {
                     return cached.Icon;
                 }
 
-                // Retry a previous miss once metadata/prefetch supplies a concrete executable path
-                // (a failed OpenProcess lookup must not permanently suppress the real icon).
-                if (string.Equals(cached.AttemptedPath, knownPath, StringComparison.OrdinalIgnoreCase))
+                // Metadata can replace an executable path with a package logo path after the
+                // executable icon was already cached; keep showing it until the new icon resolves.
+                if (cached.Icon is not null)
                 {
-                    return null;
+                    EnqueueRequestLocked(key, displayName, knownPath);
+                    return cached.Icon;
                 }
             }
 
-            if (_pending.Add(key))
-            {
-                _requests.Enqueue(new IconRequest(key, displayName, knownPath));
-                if (!_workerRunning)
-                {
-                    _workerRunning = true;
-                    _ = Task.Run(ProcessQueueAsync);
-                }
-            }
-
+            EnqueueRequestLocked(key, displayName, knownPath);
             return null;
+        }
+    }
+
+    private void EnqueueRequestLocked(ProcessKey key, string displayName, string? knownPath)
+    {
+        if (_pending.Add(key))
+        {
+            _requests.Enqueue(new IconRequest(key, displayName, knownPath));
+            if (!_workerRunning)
+            {
+                _workerRunning = true;
+                _ = Task.Run(ProcessQueueAsync);
+            }
         }
     }
 

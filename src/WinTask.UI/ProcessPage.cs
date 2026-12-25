@@ -636,8 +636,9 @@ public sealed class ProcessPage : Component
         Node? detailIcon = null;
         if (displayRow is not null)
         {
-            ImageSource? detailIconSource = model.Icons.GetOrRequest(displayRow.Key, displayTitle ?? displayRow.Name, displayRow.Path);
-            detailIcon = UiKit.ProcessIcon(detailIconSource, displayTitle ?? displayRow.Name, ProcessViewLogic.GroupKeyOf(displayRow), large: true);
+            string? iconPath = displayRow.PackageLogoPath ?? displayRow.Path;
+            ImageSource? detailIconSource = model.Icons.GetOrRequest(displayRow.Key, displayTitle ?? displayRow.Name, iconPath);
+            detailIcon = UiKit.ProcessIcon(detailIconSource, displayTitle ?? displayRow.Name, ProcessViewLogic.GroupKeyOf(displayRow, model.Settings.ProcessTable.GroupingMode), large: true);
         }
 
         Node header = ManagementUi.SheetHeader(
@@ -840,7 +841,7 @@ public sealed class ProcessPage : Component
                 snapshot.Rows,
                 model.Settings.ProcessTable.GroupingMode,
                 row.Key);
-            detailsKv.Children.Add(UiKit.Kv("分组", membership?.GroupName ?? row.GroupName ?? ProcessViewLogic.GroupKeyOf(row)));
+            detailsKv.Children.Add(UiKit.Kv("分组", membership?.GroupName ?? row.GroupName ?? ProcessViewLogic.GroupKeyOf(row, model.Settings.ProcessTable.GroupingMode)));
             if (membership is { } groupInfo && groupInfo.Reason != ProcessGroupReason.None)
             {
                 string reasonText = Loc.T(GroupReasonFull(groupInfo.Reason));

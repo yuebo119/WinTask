@@ -51,6 +51,8 @@ public sealed class ProcessMetricsTracker
         string?[] userSids = columns.UserSids;
         string?[] displayNames = columns.DisplayNames;
         string?[] applicationNames = columns.ApplicationNames;
+        string?[] packageGroupKeys = columns.PackageGroupKeys;
+        string?[] packageLogoPaths = columns.PackageLogoPaths;
         double?[] cpuPercents = columns.CpuPercents;
         double?[] memoryBytes = columns.MemoryBytes;
         double?[] diskBytesPerSecond = columns.DiskBytesPerSecond;
@@ -204,14 +206,17 @@ public sealed class ProcessMetricsTracker
             statuses[i] = raw.IsSuspended ? "已挂起" : raw.IsHung ? "无响应" : raw.IsEfficiencyMode ? "效率模式" : "正在运行";
             paths[i] = path;
             groupNames[i] = Grouping.NameFor(raw.Name, path);
+            packageGroupKeys[i] = Grouping.PackageKeyFor(meta);
+            packageLogoPaths[i] = meta?.PackageLogoPath;
             gpuEngines[i] = gpuEngine;
             userNames[i] = meta?.UserName ?? raw.UserName;
             commandLines[i] = meta?.CommandLine;
             publishers[i] = meta?.Publisher;
             signatures[i] = meta?.Signature;
             userSids[i] = meta?.UserSid ?? raw.UserSid;
-            displayNames[i] = meta?.DisplayName;
-            applicationNames[i] = meta?.ApplicationName;
+            string? packageDisplayName = string.IsNullOrWhiteSpace(meta?.PackageDisplayName) ? null : meta!.PackageDisplayName;
+            displayNames[i] = packageDisplayName ?? meta?.DisplayName;
+            applicationNames[i] = packageDisplayName ?? meta?.ApplicationName;
             cpuPercents[i] = cpuPercent;
             memoryBytes[i] = raw.PrivateWorkingSetBytes;
             diskBytesPerSecond[i] = diskBytes;
@@ -307,6 +312,9 @@ public sealed class ProcessMetricsTracker
 /// <summary>Derives application group keys used by the Apps view and group headers.</summary>
 public static class Grouping
 {
+    public const string PackageFamilyPrefix = "pfn:";
+    public const string AppUserModelPrefix = "aumid:";
+
     public static string NameFor(string processName, string? path)
     {
         if (!string.IsNullOrWhiteSpace(path))
@@ -326,4 +334,71 @@ public static class Grouping
 
         return string.IsNullOrWhiteSpace(name) ? processName : name;
     }
+
+    /// <summary>Returns the stable package group key for a packaged process, or null for unpackaged processes.</summary>
+    public static string? PackageKeyFor(ProcessMetadata? metadata)
+    {
+        if (metadata is null)
+        {
+            return null;
+        }
+
+        string? aumid = Clean(metadata.ApplicationUserModelId);
+        string? family = Clean(metadata.PackageFamilyName)
+            ?? DeriveFamilyName(metadata.PackageFullName)
+            ?? DeriveFamilyFromAumid(aumid);
+        if (family is null)
+        {
+            return null;
+        }
+
+        if (metadata.PackageIsMultiApp && aumid is not null)
+        {
+            return AppUserModelPrefix + aumid;
+        }
+
+        return PackageFamilyPrefix + family;
+    }
+
+    public static bool IsPackageKey(string? key) =>
+        !string.IsNullOrEmpty(key)
+        && (key.StartsWith(PackageFamilyPrefix, StringComparison.OrdinalIgnoreCase)
+            || key.StartsWith(AppUserModelPrefix, StringComparison.OrdinalIgnoreCase));
+
+    public static string? DeriveFamilyName(string? packageFullName)
+    {
+        string? full = Clean(packageFullName);
+        if (full is null)
+        {
+            return null;
+        }
+
+        int first = full.IndexOf('_');
+        int last = full.LastIndexOf('_');
+        if (first <= 0 || last <= first || last >= full.Length - 1)
+        {
+            return null;
+        }
+
+        return full[..first] + "_" + full[(last + 1)..];
+    }
+
+    public static string? DeriveFamilyFromAumid(string? aumid)
+    {
+        string? value = Clean(aumid);
+        if (value is null)
+        {
+            return null;
+        }
+
+        int separator = value.IndexOf('!');
+        if (separator <= 0 || separator >= value.Length - 1)
+        {
+            return null;
+        }
+
+        return value[..separator];
+    }
+
+    private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 }

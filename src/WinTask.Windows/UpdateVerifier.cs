@@ -57,7 +57,7 @@ public static class UpdateVerifier
     }
 
     public static bool VerifyAuthenticode(string filePath) =>
-        File.Exists(filePath) && WindowsNative.GetSignatureStatus(filePath) == "有效";
+        File.Exists(filePath) && WindowsNative.GetSignatureStatus(filePath, allowCatalog: false) == "有效";
 
     /// <summary>Parses a stable SemVer x.y.z (optional leading v and build metadata; prerelease is rejected).</summary>
     public static bool TryParseStableVersion(string? text, out Version version)
@@ -248,7 +248,7 @@ public static class UpdaterRunner
             return 4;
         }
 
-        string signature = WindowsNative.GetSignatureStatus(packagePath);
+        string signature = WindowsNative.GetSignatureStatus(packagePath, allowCatalog: false);
         if (signature is not ("有效" or "未签名"))
         {
             RestartTarget(targetPath, launchTarget);

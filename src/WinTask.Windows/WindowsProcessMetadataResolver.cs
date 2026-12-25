@@ -21,6 +21,7 @@ public sealed unsafe class WindowsProcessMetadataResolver : IProcessMetadataReso
     private static readonly bool s_chineseOs = CultureInfo.InstalledUICulture.TwoLetterISOLanguageName.Equals("zh", StringComparison.OrdinalIgnoreCase);
     private readonly Lock _fileMetadataGate = new();
     private readonly Dictionary<string, FileResourceMetadata> _fileMetadataCache = new(StringComparer.OrdinalIgnoreCase);
+    private readonly PackageManifestCache _packageManifests = new();
     private readonly ServicePidNameIndex _serviceNames = new();
 
     public ValueTask<Result<ProcessMetadata>> ResolveAsync(ProcessKey key, CancellationToken cancellationToken = default) =>
@@ -103,7 +104,11 @@ public sealed unsafe class WindowsProcessMetadataResolver : IProcessMetadataReso
                 (serviceName, serviceCount) = _serviceNames.Lookup(key.Pid);
             }
 
-            string? applicationName = ProcessFriendlyName.Resolve(
+            PackageProcessIdentity package = PackageIdentityProbe.Read(handle);
+            PackageManifestInfo manifest = string.IsNullOrEmpty(package.FullName)
+                ? default
+                : _packageManifests.Get(package.FullName!, package.AppUserModelId);
+            string? applicationName = manifest.DisplayName ?? ProcessFriendlyName.Resolve(
                 exeName ?? string.Empty,
                 fileMetadata.FileDescription,
                 fileMetadata.ProductName,
@@ -111,7 +116,7 @@ public sealed unsafe class WindowsProcessMetadataResolver : IProcessMetadataReso
                 serviceName,
                 serviceCount,
                 s_chineseOs);
-            string? displayName = ProcessFriendlyName.Resolve(
+            string? displayName = manifest.DisplayName ?? ProcessFriendlyName.Resolve(
                 exeName ?? string.Empty,
                 fileMetadata.FileDescription,
                 fileMetadata.ProductName,
@@ -134,7 +139,13 @@ public sealed unsafe class WindowsProcessMetadataResolver : IProcessMetadataReso
                 FileDescription: fileMetadata.FileDescription,
                 ProductName: fileMetadata.ProductName,
                 DisplayName: displayName,
-                ApplicationName: applicationName));
+                ApplicationName: applicationName,
+                PackageFullName: package.FullName,
+                PackageFamilyName: package.FamilyName,
+                ApplicationUserModelId: package.AppUserModelId,
+                PackageIsMultiApp: manifest.IsMultiApp,
+                PackageDisplayName: manifest.DisplayName,
+                PackageLogoPath: manifest.LogoPath));
         }
         finally
         {
@@ -215,7 +226,7 @@ public sealed unsafe class WindowsProcessMetadataResolver : IProcessMetadataReso
     {
         if (string.IsNullOrWhiteSpace(path))
         {
-            return new FileResourceMetadata(null, WindowsNative.GetSignatureStatus(path), null, null);
+            return new FileResourceMetadata(null, WindowsNative.GetSignatureStatus(path, allowCatalog: true), null, null);
         }
 
         lock (_fileMetadataGate)
@@ -246,7 +257,7 @@ public sealed unsafe class WindowsProcessMetadataResolver : IProcessMetadataReso
             }
         }
 
-        var result = new FileResourceMetadata(publisher, WindowsNative.GetSignatureStatus(path), fileDescription, productName);
+        var result = new FileResourceMetadata(publisher, WindowsNative.GetSignatureStatus(path, allowCatalog: true), fileDescription, productName);
         lock (_fileMetadataGate)
         {
             if (_fileMetadataCache.Count >= 256 && !_fileMetadataCache.ContainsKey(path))

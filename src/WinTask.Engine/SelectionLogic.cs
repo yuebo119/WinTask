@@ -61,7 +61,8 @@ public static class SelectionLogic
         IReadOnlyList<ProcessRowView> rows,
         HashSet<ProcessKey> selected,
         string groupKey,
-        bool additive)
+        bool additive,
+        ProcessGroupingMode groupingMode = ProcessGroupingMode.AppIdentityTree)
     {
         ArgumentNullException.ThrowIfNull(rows);
         ArgumentNullException.ThrowIfNull(selected);
@@ -69,7 +70,7 @@ public static class SelectionLogic
         for (int i = 0; i < rows.Count; i++)
         {
             ProcessRowView row = rows[i];
-            if (!string.Equals(ProcessViewLogic.GroupKeyOf(row), groupKey, StringComparison.OrdinalIgnoreCase))
+            if (!string.Equals(ProcessViewLogic.GroupKeyOf(row, groupingMode), groupKey, StringComparison.OrdinalIgnoreCase))
             {
                 continue;
             }
@@ -90,7 +91,7 @@ public static class SelectionLogic
         for (int i = 0; i < rows.Count; i++)
         {
             ProcessRowView row = rows[i];
-            if (!string.Equals(ProcessViewLogic.GroupKeyOf(row), groupKey, StringComparison.OrdinalIgnoreCase))
+            if (!string.Equals(ProcessViewLogic.GroupKeyOf(row, groupingMode), groupKey, StringComparison.OrdinalIgnoreCase))
             {
                 continue;
             }

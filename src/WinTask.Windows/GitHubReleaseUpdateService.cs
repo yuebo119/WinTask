@@ -343,7 +343,7 @@ public sealed class WindowsUpdateCoordinator : IUpdateCoordinator
                 return Result<PreparedUpdate>.Failure(WinTaskErrorCodes.InvalidState, "更新包 SHA-256 校验失败", "update-hash");
             }
 
-            string signature = WindowsNative.GetSignatureStatus(tempPath);
+            string signature = WindowsNative.GetSignatureStatus(tempPath, allowCatalog: false);
             bool signed = signature == "有效";
             if (signature is not ("有效" or "未签名"))
             {

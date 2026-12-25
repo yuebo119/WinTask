@@ -51,6 +51,10 @@ public sealed class ProcessColumns
 
     public string?[] ApplicationNames { get; private set; } = [];
 
+    public string?[] PackageGroupKeys { get; private set; } = [];
+
+    public string?[] PackageLogoPaths { get; private set; } = [];
+
     public double?[] CpuPercents { get; private set; } = [];
 
     public double?[] MemoryBytes { get; private set; } = [];
@@ -128,6 +132,8 @@ public sealed class ProcessColumns
         UserSids = Grow(UserSids, next, count);
         DisplayNames = Grow(DisplayNames, next, count);
         ApplicationNames = Grow(ApplicationNames, next, count);
+        PackageGroupKeys = Grow(PackageGroupKeys, next, count);
+        PackageLogoPaths = Grow(PackageLogoPaths, next, count);
         CpuPercents = Grow(CpuPercents, next, count);
         MemoryBytes = Grow(MemoryBytes, next, count);
         DiskBytesPerSecond = Grow(DiskBytesPerSecond, next, count);
@@ -180,6 +186,8 @@ public sealed class ProcessColumns
             Array.Copy(source.UserSids, UserSids, count);
             Array.Copy(source.DisplayNames, DisplayNames, count);
             Array.Copy(source.ApplicationNames, ApplicationNames, count);
+            Array.Copy(source.PackageGroupKeys, PackageGroupKeys, count);
+            Array.Copy(source.PackageLogoPaths, PackageLogoPaths, count);
             Array.Copy(source.CpuPercents, CpuPercents, count);
             Array.Copy(source.MemoryBytes, MemoryBytes, count);
             Array.Copy(source.DiskBytesPerSecond, DiskBytesPerSecond, count);
@@ -230,6 +238,8 @@ public sealed class ProcessColumns
         Array.Clear(UserSids, 0, count);
         Array.Clear(DisplayNames, 0, count);
         Array.Clear(ApplicationNames, 0, count);
+        Array.Clear(PackageGroupKeys, 0, count);
+        Array.Clear(PackageLogoPaths, 0, count);
     }
 
     public void Clear()
@@ -362,6 +372,10 @@ public readonly struct ProcessRowView
 
     public string? ApplicationName => _row is not null ? _row.ApplicationName : _columns!.ApplicationNames[_index];
 
+    public string? PackageGroupKey => _row is not null ? _row.PackageGroupKey : _columns!.PackageGroupKeys[_index];
+
+    public string? PackageLogoPath => _row is not null ? _row.PackageLogoPath : _columns!.PackageLogoPaths[_index];
+
     public uint Pid => Key.Pid;
 
     public DateTimeOffset? StartTimeUtc => Key.CreationTimeUtc;
@@ -420,7 +434,9 @@ public readonly struct ProcessRowView
         WriteOperationsPerSecond,
         OtherOperationsPerSecond,
         DisplayName,
-        ApplicationName);
+        ApplicationName,
+        PackageGroupKey,
+        PackageLogoPath);
 
     public static implicit operator ProcessRowView(ProcessRow row) => new(row);
 }

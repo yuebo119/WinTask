@@ -89,7 +89,7 @@ public sealed class WindowsTaskManagerReplacementService : ITaskManagerReplaceme
         string exePath = Environment.ProcessPath ?? string.Empty;
         if (mode.Equals("enable", StringComparison.OrdinalIgnoreCase))
         {
-            if (!TaskManagerReplacement.IsProtectedDirectory(exePath) || WindowsNative.GetSignatureStatus(exePath) != "有效")
+            if (!TaskManagerReplacement.IsProtectedDirectory(exePath) || WindowsNative.GetSignatureStatus(exePath, allowCatalog: false) != "有效")
             {
                 return 13;
             }

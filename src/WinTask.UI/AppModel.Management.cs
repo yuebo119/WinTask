@@ -1044,7 +1044,7 @@ public sealed partial class AppModel
 
         ProcessRowView target = match.Value;
         ProcessKey targetKey = target.Key;
-        string groupKey = ProcessViewLogic.GroupKeyOf(target);
+        string groupKey = ProcessViewLogic.GroupKeyOf(target, Settings.ProcessTable.GroupingMode);
         UiState ui = Ui.Peek();
         var collapsedGroups = new HashSet<string>(ui.CollapsedGroups, StringComparer.OrdinalIgnoreCase);
         collapsedGroups.Remove(groupKey);

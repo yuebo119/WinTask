@@ -82,7 +82,13 @@ public sealed record ProcessMetadata(
     string? FileDescription = null,
     string? ProductName = null,
     string? DisplayName = null,
-    string? ApplicationName = null);
+    string? ApplicationName = null,
+    string? PackageFullName = null,
+    string? PackageFamilyName = null,
+    string? ApplicationUserModelId = null,
+    bool PackageIsMultiApp = false,
+    string? PackageDisplayName = null,
+    string? PackageLogoPath = null);
 
 /// <summary>Request sent to the elevated helper sub-mode; only whitelisted fields are allowed.</summary>
 public sealed record ElevatedCommandRequest(

@@ -225,7 +225,7 @@ public sealed class WinTaskApp : Application
 | 连接 | `GetExtendedTcpTable` / `GetExtendedUdpTable` | 2 s/按需 | 本用户标准；全量管理员 | IPv4/IPv6 TCP/UDP 列表；断开 IPv4 TCP 用 `SetTcpEntry` |
 | 进程生命周期 | ETW `Microsoft-Windows-Kernel-Process`（Start/Stop/ImageLoad） | 实时 | 管理员/NT_USER/SYSTEM | 短命进程、父子关系、启动时间线 |
 | 命令行/路径/用户/完整性 | `NtQueryInformationProcess(ProcessCommandLineInformation)`、`QueryFullProcessImageNameW`、`OpenProcessToken` + `GetTokenInformation` | 按需/首次 | 跨用户需管理员 | 按 `ProcessKey` 缓存 |
-| 签名/哈希 | `WinVerifyTrust` + CNG SHA-256 | 按需 | 标准用户 | 本地完成；外部哈希信誉查询仅可选（默认关闭） |
+| 签名/哈希 | `WinVerifyTrust`（内嵌优先，展示路径可回退 Windows Catalog）+ CNG SHA-256 | 按需 | 标准用户 | 本地完成；更新/IFEO/提权等安全路径保持 embedded-only；外部哈希信誉查询仅可选（默认关闭） |
 | 句柄/文件锁 | `SystemExtendedHandleInformation` + `DuplicateHandle` + `NtQueryObject`；Restart Manager `RmGetList` | 按需 | 管理员（跨用户） | 辅助进程 + 超时 + 部分结果；转储路径不查会阻塞的句柄名 |
 | 模块/DLL | `EnumProcessModulesEx` / PEB 读取 | 按需 | 管理员（跨用户/跨位数） | 只读；不做卸载/注入 |
 | 线程/等待链 | 快照线程 + `OpenThreadWaitChainSession` / `GetThreadWaitChain`（WCT） | 按需 | 管理员 | 挂起/死锁分析 |
@@ -397,7 +397,7 @@ public interface IDiagnosisRule
 ### 5.3 高级诊断与只读接口（0.3.0 已实现）
 
 - WCT：`OpenThreadWaitChainSession`/`GetThreadWaitChain`，2.5 s 超时与结构化错误，详情 Sheet 展示节点并可跳转 PID。
-- 签名/哈希：WinVerifyTrust 签名状态/签名者与 SHA-256 流式哈希按需读取；无路径/不可读返回结构化说明显示 `—`。
+- 签名/哈希：共享文件信任校验器先验证内嵌 Authenticode，无内嵌签名时展示路径可回退 Windows Catalog（SHA-256→SHA-1；更新/IFEO/提权等安全路径严格 embedded-only）并读取签名者，SHA-256 流式哈希按需读取；无路径/不可读返回结构化说明显示 `—`。
 - 转储/UAC 虚拟化：`MiniDumpWriteDump` 校验身份/路径、不覆盖、不自动重试、用户确认；UAC 虚拟化查询/切换需确认与权限提示。
 - 规则/泄漏/启动影响：基础持久规则（通配匹配优先级/效率模式，CRUD/启停/导入导出/启动应用/计数/回滚，上限 100）；泄漏提示有界窗口增长判定（句柄 ≥500、子进程 ≥10、残留内存 ≥256 MB）；启动影响按历史最近 `explorer.exe` 登录锚点评估 0–120 s。
 - CLI/导出：`--cli processes|performance|services|startup|history|diagnosis|version`，稳定 `schemaVersion=1` JSON；导出 CSV/JSON/`.wtrace`，默认脱敏、覆盖保护、临时文件原子替换；`--lang zh|en|system`。

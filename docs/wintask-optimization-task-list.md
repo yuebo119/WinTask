@@ -169,8 +169,8 @@
 3. **保留项二**：`T2-00` → `T2-01` → `T2-02`。
 4. **共享文件互斥**：多人推进时，`src/WinTask.Windows/Interop/NativeMethods.cs`、`InteropStructs.cs`、`ProcessViewLogic.cs`、`ProcessMetricsTracker.cs`、`WindowsSignatureService.cs` 同一时间只由一个任务修改；本清单任务本身可按项并行，合并前重跑受影响测试。
 
-- [ ] 保留项一（T1-00 至 T1-04）
-- [ ] 保留项二（T2-00 至 T2-02）
+- [~] 保留项一（T1-00 至 T1-04）：实现、自动化测试与 Win10 19045 本地验证已完成（ADR-0048，验证记录 §23）；真实 UWP/多应用包与 Win11 23H2+ 实机抽样待补
+- [~] 保留项二（T2-00 至 T2-02）：共享 Catalog 校验器、展示/严格调用边界与 Win10 19045 本地样本（`cmd.exe`）验证完成（ADR-0048，验证记录 §23）；Win11 23H2+ 样本复验待补
 
 ---
 

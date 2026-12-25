@@ -24,6 +24,9 @@ internal static unsafe class WindowsNative
     internal const int ErrorAccessDenied = 5;
     internal const int ErrorInsufficientBuffer = 122;
     internal const int ErrorCancelled = 1223;
+    private const uint DwmwaCloaked = 14;
+    private const string ApplicationFrameWindowClass = "ApplicationFrameWindow";
+    private const string CoreWindowClass = "Windows.UI.Core.CoreWindow";
 
     internal static string? GetProcessImagePath(uint pid)
     {
@@ -254,12 +257,70 @@ internal static unsafe class WindowsNative
         return found;
     }
 
+    /// <summary>
+    /// Resolves the application process that visually owns a top-level window. Packaged UWP apps
+    /// render inside an ApplicationFrameHost-owned <c>ApplicationFrameWindow</c>; the visible top-level
+    /// window belongs to the child <c>Windows.UI.Core.CoreWindow</c> process. Win32 windows keep their PID.
+    /// </summary>
+    internal static uint GetWindowOwnerPid(nint hwnd)
+    {
+        NativeMethods.GetWindowThreadProcessId(hwnd, out uint pid);
+        if (pid == 0)
+        {
+            return 0;
+        }
+
+        char* className = stackalloc char[64];
+        int classLength = NativeMethods.GetClassNameW(hwnd, className, 64);
+        if (!ClassNameEquals(className, classLength, ApplicationFrameWindowClass))
+        {
+            return pid;
+        }
+
+        nint child = 0;
+        while ((child = NativeMethods.FindWindowExW(hwnd, child, CoreWindowClass, null)) != 0)
+        {
+            NativeMethods.GetWindowThreadProcessId(child, out uint childPid);
+            uint owner = SelectOwnerPid(pid, childPid);
+            if (owner != pid)
+            {
+                return owner;
+            }
+        }
+
+        return SelectOwnerPid(pid, 0);
+    }
+
+    internal static uint SelectOwnerPid(uint windowPid, uint childPid) =>
+        windowPid != 0 && childPid != 0 && childPid != windowPid ? childPid : windowPid;
+
+    internal static bool IsCloakedWindow(nint hwnd) =>
+        NativeMethods.DwmGetWindowAttribute(hwnd, DwmwaCloaked, out int cloaked, sizeof(int)) == 0 && cloaked != 0;
+
+    private static bool ClassNameEquals(char* buffer, int length, string expected)
+    {
+        if (length != expected.Length)
+        {
+            return false;
+        }
+
+        for (int i = 0; i < length; i++)
+        {
+            if (char.ToUpperInvariant(buffer[i]) != char.ToUpperInvariant(expected[i]))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
     private static int EnumWindowStateCallback(nint hwnd, nint lParam)
     {
-        if (NativeMethods.IsWindowVisible(hwnd) != 0)
+        if (NativeMethods.IsWindowVisible(hwnd) != 0 && !IsCloakedWindow(hwnd))
         {
-            NativeMethods.GetWindowThreadProcessId(hwnd, out uint pid);
+            uint pid = GetWindowOwnerPid(hwnd);
             if (pid != 0 && GCHandle.FromIntPtr(lParam).Target is WindowScanState state)
             {
                 state.VisiblePids.Add(pid);
@@ -284,9 +345,10 @@ internal static unsafe class WindowsNative
     private static int FindWindowCallback(nint hwnd, nint lParam)
     {
         if (GCHandle.FromIntPtr(lParam).Target is WindowSearch state
-            && NativeMethods.IsWindowVisible(hwnd) != 0)
+            && NativeMethods.IsWindowVisible(hwnd) != 0
+            && !IsCloakedWindow(hwnd))
         {
-            NativeMethods.GetWindowThreadProcessId(hwnd, out uint pid);
+            uint pid = GetWindowOwnerPid(hwnd);
             if (pid == state.Pid)
             {
                 state.Found = hwnd;
@@ -297,42 +359,30 @@ internal static unsafe class WindowsNative
         return 1;
     }
 
-    /// <summary>Returns "有效", "未签名", "无效" or "不可用" using offline WinVerifyTrust settings.</summary>
-    internal static string GetSignatureStatus(string? filePath)
+    /// <summary>
+    /// Returns "有效", "未签名", "无效" or "不可用". Embedded Authenticode is verified first;
+    /// catalog-signed files are recognized only when <paramref name="allowCatalog"/> is true.
+    /// Security-sensitive callers (update/IFEO/elevation) keep the stricter embedded-only policy.
+    /// </summary>
+    internal static string GetSignatureStatus(string? filePath, bool allowCatalog = true)
     {
         if (string.IsNullOrWhiteSpace(filePath) || !System.IO.File.Exists(filePath))
         {
             return "不可用";
         }
 
-        Guid action = new("00AAC56B-CD44-11d0-8CC2-00C04FC295EE");
-        fixed (char* path = filePath)
+        FileTrustResult trust = WindowsFileTrust.Verify(filePath, allowCatalog);
+        if (trust.IsSigned == true && trust.IsValid)
         {
-            var fileInfo = new WintrustFileInfo
-            {
-                CbStruct = (uint)sizeof(WintrustFileInfo),
-                FilePath = path,
-                FileHandle = 0,
-                KnownSubject = 0,
-            };
-            var data = new WintrustData
-            {
-                CbStruct = (uint)sizeof(WintrustData),
-                UiChoice = 2,
-                RevocationChecks = 0,
-                UnionChoice = 1,
-                File = &fileInfo,
-                StateAction = 0,
-                ProvFlags = 0x00001000 | 0x00000010,
-            };
-            int hr = NativeMethods.WinVerifyTrust(0, &action, &data);
-            if (hr == 0)
-            {
-                return "有效";
-            }
-
-            return hr == unchecked((int)0x800B0100) ? "未签名" : "无效";
+            return "有效";
         }
+
+        if (trust.Kind == FileTrustKind.Unknown)
+        {
+            return "不可用";
+        }
+
+        return trust.IsSigned == false ? "未签名" : "无效";
     }
 
     private sealed class WindowSearch(uint pid)

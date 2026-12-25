@@ -143,8 +143,7 @@ public sealed unsafe class WindowsWindowService : IWindowService
             return 1;
         }
 
-        uint pid;
-        NativeMethods.GetWindowThreadProcessId(hwnd, out pid);
+        uint pid = WindowsNative.GetWindowOwnerPid(hwnd);
         if (t_hasKeyFilter && pid != t_enumerationKey.Pid)
         {
             return 1;
@@ -181,7 +180,7 @@ public sealed unsafe class WindowsWindowService : IWindowService
     private static bool IsTaskbarWindow(nint hwnd, out string title)
     {
         title = string.Empty;
-        if (NativeMethods.IsWindowVisible(hwnd) == 0)
+        if (NativeMethods.IsWindowVisible(hwnd) == 0 || WindowsNative.IsCloakedWindow(hwnd))
         {
             return false;
         }
@@ -245,7 +244,7 @@ public sealed unsafe class WindowsWindowService : IWindowService
             return CommandOutcome.Fail(WinTaskErrorCodes.ProcessGone, "窗口已关闭", "window");
         }
 
-        NativeMethods.GetWindowThreadProcessId(window.Handle, out uint pid);
+        uint pid = WindowsNative.GetWindowOwnerPid(window.Handle);
         if (pid != window.OwnerKey.Pid || !VerifyProcessKey(window.OwnerKey))
         {
             return CommandOutcome.Fail(WinTaskErrorCodes.IdentityMismatch, "窗口所属进程已变化，拒绝操作", "window");
@@ -443,8 +442,7 @@ public sealed unsafe class WindowsWindowService : IWindowService
             return 1;
         }
 
-        uint pid;
-        NativeMethods.GetWindowThreadProcessId(hwnd, out pid);
+        uint pid = WindowsNative.GetWindowOwnerPid(hwnd);
         if (pid == 0 || pid == t_selfPid || NativeMethods.IsIconic(hwnd) != 0)
         {
             return 1;

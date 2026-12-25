@@ -339,7 +339,7 @@ internal static class ElevatedEndpointValidator
                 NativeMethods.CloseHandle(token);
             }
 
-            string signature = WindowsNative.GetSignatureStatus(imagePath);
+            string signature = WindowsNative.GetSignatureStatus(imagePath, allowCatalog: false);
             if (signature != "有效" && !(signature == "未签名" && string.Equals(Path.GetFullPath(imagePath), Path.GetFullPath(expectedExePath), StringComparison.OrdinalIgnoreCase)))
             {
                 return Result<bool>.Failure(WinTaskErrorCodes.HelperRejected, "对端可执行文件签名无效", "validate-signature");

@@ -158,7 +158,7 @@ public static class TaskManagerReplacement
 
         string fullPath = Path.GetFullPath(exePath);
         string? existing = GetExistingDebugger();
-        IfeoEvaluation evaluation = EvaluateEnable(existing, IsSafeMode(), fullPath, IsProtectedDirectory(fullPath), WindowsNative.GetSignatureStatus(fullPath));
+        IfeoEvaluation evaluation = EvaluateEnable(existing, IsSafeMode(), fullPath, IsProtectedDirectory(fullPath), WindowsNative.GetSignatureStatus(fullPath, allowCatalog: false));
         if (evaluation.Decision != IfeoEnableDecision.Allowed)
         {
             string code = evaluation.Decision switch
@@ -258,6 +258,6 @@ public static class TaskManagerReplacement
             return false;
         }
 
-        return !requireSignature || WindowsNative.GetSignatureStatus(exePath) == "有效";
+        return !requireSignature || WindowsNative.GetSignatureStatus(exePath, allowCatalog: false) == "有效";
     }
 }

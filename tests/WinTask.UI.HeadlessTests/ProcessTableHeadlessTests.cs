@@ -4828,6 +4828,42 @@ public sealed class ProcessTableHeadlessTests
     }
 
     [Test]
+    public async Task ProcessIconCache_refreshes_cached_icon_when_package_logo_path_arrives()
+    {
+        var source = new PathAwareIconSource();
+        var cache = new ProcessIconCache(source);
+        var key = new ProcessKey(100, 1);
+        const string ExePath = @"C:\Program Files\WindowsApps\Contoso.Calc\CalcApp.exe";
+        const string LogoPath = @"C:\Program Files\WindowsApps\Contoso.Calc\Assets\Logo.png";
+
+        Bitmap? exeIcon = cache.GetBitmap(key, "CalcApp.exe", ExePath);
+        for (int attempt = 0; attempt < 100 && exeIcon is null; attempt++)
+        {
+            await Task.Delay(10);
+            exeIcon = cache.GetBitmap(key, "CalcApp.exe", ExePath);
+        }
+        await Assert.That(exeIcon).IsNotNull();
+        int callsAfterExe = source.Calls;
+
+        Bitmap? logoIcon = cache.GetBitmap(key, "CalcApp.exe", LogoPath);
+        await Assert.That(ReferenceEquals(logoIcon, exeIcon)).IsTrue().Because("the cached executable icon stays visible until the package logo resolves");
+        for (int attempt = 0; attempt < 100 && ReferenceEquals(logoIcon, exeIcon); attempt++)
+        {
+            await Task.Delay(10);
+            logoIcon = cache.GetBitmap(key, "CalcApp.exe", LogoPath);
+        }
+        await Assert.That(logoIcon).IsNotNull();
+        await Assert.That(ReferenceEquals(logoIcon, exeIcon)).IsFalse();
+        await Assert.That(source.Calls).IsGreaterThan(callsAfterExe);
+        await Assert.That(source.Paths).Contains(LogoPath);
+
+        int callsAfterLogo = source.Calls;
+        await Assert.That(ReferenceEquals(cache.GetBitmap(key, "CalcApp.exe", LogoPath), logoIcon)).IsTrue();
+        await Task.Delay(40);
+        await Assert.That(source.Calls).IsEqualTo(callsAfterLogo).Because("the same logo path is not resolved on every paint");
+    }
+
+    [Test]
     public async Task Friendly_names_roles_icons_and_connection_enrichment_work_end_to_end()
     {
         var source = new NamingProcessSource();
@@ -5012,6 +5048,53 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(labels).Contains("腾讯电脑管家 (QQPCTray.exe) 分组，5 个进程").WithComparison(StringComparison.Ordinal);
     }
 
+    [Test]
+    public async Task Packaged_processes_migrate_expanded_group_state_when_metadata_arrives()
+    {
+        var metadataResolver = new GatedPackageMetadataResolver();
+        AppRuntime runtime = CreateRuntime(snapshotSource: new PackagedProcessSource(), metadataResolver: metadataResolver);
+        await runtime.Sampler.SampleOnceAsync();
+        await runtime.Sampler.SampleOnceAsync();
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames(20);
+        AppModel model = page.Model!;
+
+        ProcessViewRow[] before = model.BuildViewRows();
+        ProcessViewRow legacyGroup = before.First(r => r.IsGroup && r.GroupKey == "CalcApp");
+        await Assert.That(legacyGroup.ChildCount).IsEqualTo(2);
+        await Assert.That(legacyGroup.IsExpanded).IsFalse();
+        model.ToggleGroupCollapsed("CalcApp");
+        host.RunFrames(20);
+        await Assert.That(model.Ui.Peek().ExpandedGroups.Contains("CalcApp")).IsTrue();
+
+        metadataResolver.Release();
+        for (int i = 0; i < 200 && runtime.Metadata.Count < 2; i++)
+        {
+            await Task.Delay(10);
+        }
+        await Assert.That(runtime.Metadata.Count).IsEqualTo(2);
+        await runtime.Sampler.SampleOnceAsync();
+        model.RefreshFromSnapshot(force: true);
+        host.RunFrames(20);
+
+        const string PackageKey = "pfn:Contoso.Calc_8wekyb3d8bbwe";
+        await Assert.That(model.Ui.Peek().ExpandedGroups.Contains(PackageKey)).IsTrue().Because("an expanded exe-name group keeps its open state when package metadata replaces the key");
+        await Assert.That(model.Ui.Peek().ExpandedGroups.Contains("CalcApp")).IsFalse().Because("the superseded group key is removed");
+        ProcessViewRow[] after = model.BuildViewRows();
+        ProcessViewRow packageGroup = after.First(r => r.IsGroup && r.GroupKey == PackageKey);
+        await Assert.That(packageGroup.IsExpanded).IsTrue();
+        await Assert.That(packageGroup.ChildCount).IsEqualTo(2);
+        await Assert.That(packageGroup.Row.DisplayName).IsEqualTo("计算器");
+        await Assert.That(after.Any(r => r.IsProcess && r.Row.Pid == 101 && r.GroupKey == PackageKey && r.GroupReason == ProcessGroupReason.SameIdentity)).IsTrue();
+        await Assert.That(after.Any(r => r.IsGroup && r.GroupKey == "CalcApp")).IsFalse();
+
+        string labels = string.Join('\n', host.FindAll(e => e.GetAttribute("part") == "item").Select(e => e.GetAttribute("aria-label") ?? string.Empty));
+        await Assert.That(labels).Contains("计算器").WithComparison(StringComparison.Ordinal);
+        await Assert.That(labels).Contains("CalcHelper.exe").WithComparison(StringComparison.Ordinal);
+    }
+
     private sealed class StubIconSource : IProcessIconSource
     {
         private readonly bool _returnNull;
@@ -5175,6 +5258,92 @@ public sealed class ProcessTableHeadlessTests
             return ValueTask.FromResult(metadata is null
                 ? Result<ProcessMetadata>.Failure(WinTaskErrorCodes.ProcessGone, "gone", "metadata")
                 : Result<ProcessMetadata>.Success(metadata));
+        }
+    }
+
+    private sealed class PackagedProcessSource : IProcessSnapshotSource
+    {
+        private int _calls;
+
+        private static RawProcessSample Sample(uint pid, uint parent, string name, string path, bool visible, long cpuTicks) =>
+            new(
+                new ProcessKey(pid, 60_000 + pid),
+                parent,
+                name,
+                path,
+                cpuTicks,
+                4,
+                100,
+                8,
+                1,
+                16L * 1024 * 1024,
+                20L * 1024 * 1024,
+                24L * 1024 * 1024,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                false,
+                false,
+                false,
+                visible);
+
+        public ValueTask<Result<RawProcessBatch>> ReadAsync(CancellationToken cancellationToken = default)
+        {
+            _calls++;
+            long tick = _calls * 1_000_000L;
+            RawProcessSample[] processes =
+            [
+                Sample(100, 0, "CalcApp.exe", @"C:\Program Files\WindowsApps\Contoso.Calc_1.0.0.0_x64__8wekyb3d8bbwe\CalcApp.exe", true, tick * 4),
+                Sample(101, 100, "CalcHelper.exe", @"C:\Program Files\WindowsApps\Contoso.Calc_1.0.0.0_x64__8wekyb3d8bbwe\CalcHelper.exe", false, tick * 2),
+            ];
+            return ValueTask.FromResult(Result<RawProcessBatch>.Success(new RawProcessBatch(
+                processes,
+                CpuSystemMetrics.Unavailable,
+                MemorySystemMetrics.Unavailable,
+                DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                _calls)));
+        }
+    }
+
+    private sealed class GatedPackageMetadataResolver : IProcessMetadataResolver
+    {
+        private readonly TaskCompletionSource<bool> _gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public void Release() => _gate.TrySetResult(true);
+
+        public ValueTask<Result<ProcessMetadata>> ResolveAsync(ProcessKey key, CancellationToken cancellationToken = default) =>
+            ResolveAsync(key, null, cancellationToken);
+
+        public async ValueTask<Result<ProcessMetadata>> ResolveAsync(ProcessKey key, string? processName, CancellationToken cancellationToken = default)
+        {
+            await _gate.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+            string path = key.Pid == 100
+                ? @"C:\Program Files\WindowsApps\Contoso.Calc_1.0.0.0_x64__8wekyb3d8bbwe\CalcApp.exe"
+                : @"C:\Program Files\WindowsApps\Contoso.Calc_1.0.0.0_x64__8wekyb3d8bbwe\CalcHelper.exe";
+            var metadata = new ProcessMetadata(
+                key,
+                Path: path,
+                CommandLine: key.Pid == 100 ? "CalcApp.exe" : "CalcHelper.exe",
+                UserName: "User",
+                UserSid: "S-1-5-21-1",
+                Publisher: "Contoso",
+                Signature: "有效",
+                IsElevated: false,
+                HasVisibleWindow: key.Pid == 100,
+                FileDescription: "计算器",
+                ProductName: "Contoso Calculator",
+                DisplayName: "计算器",
+                ApplicationName: "计算器",
+                PackageFullName: "Contoso.Calc_1.0.0.0_x64__8wekyb3d8bbwe",
+                PackageFamilyName: "Contoso.Calc_8wekyb3d8bbwe",
+                ApplicationUserModelId: "Contoso.Calc_8wekyb3d8bbwe!App",
+                PackageIsMultiApp: false,
+                PackageDisplayName: "计算器",
+                PackageLogoPath: null);
+            return Result<ProcessMetadata>.Success(metadata);
         }
     }
 

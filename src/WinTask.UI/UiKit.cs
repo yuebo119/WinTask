@@ -4,6 +4,7 @@ using System.IO;
 using AwAUI.Svg;
 using AwAUI.UI;
 using WinTask.Domain;
+using WinTask.Engine;
 
 namespace WinTask.UI;
 
@@ -245,8 +246,10 @@ internal static class UiKit
             Signature = metadata.Signature ?? row.Signature,
             IsElevated = metadata.IsElevated ?? row.IsElevated,
             HasVisibleWindow = metadata.HasVisibleWindow ?? row.HasVisibleWindow,
-            DisplayName = metadata.DisplayName ?? row.DisplayName,
-            ApplicationName = metadata.ApplicationName ?? row.ApplicationName,
+            DisplayName = string.IsNullOrWhiteSpace(metadata.PackageDisplayName) ? metadata.DisplayName ?? row.DisplayName : metadata.PackageDisplayName,
+            ApplicationName = string.IsNullOrWhiteSpace(metadata.PackageDisplayName) ? metadata.ApplicationName ?? row.ApplicationName : metadata.PackageDisplayName,
+            PackageGroupKey = Grouping.PackageKeyFor(metadata) ?? row.PackageGroupKey,
+            PackageLogoPath = metadata.PackageLogoPath ?? row.PackageLogoPath,
         };
 
     public static string FormatCount(int? value, IFormatProvider? provider = null) =>

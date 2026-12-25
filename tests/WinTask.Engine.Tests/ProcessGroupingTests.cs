@@ -550,4 +550,215 @@ public sealed class ProcessGroupingTests
         await Assert.That(searched.First(r => r.IsGroup && r.GroupKey == "ZCode").IsExpanded).IsTrue();
         await Assert.That(searched.Count(r => r.IsProcess && r.Row.Pid == 101)).IsEqualTo(1);
     }
+
+    [Test]
+    public async Task Packaged_processes_group_by_package_identity_and_stay_out_of_ordinary_trees()
+    {
+        const string pfn = "pfn:Contoso.Calculator_8wekyb3d8bbwe";
+        const string logo = @"C:\Program Files\WindowsApps\Contoso.Calculator\Assets\Logo.png";
+        ProcessRow root = TreeRow(1000, "Calculator.exe", group: "Calculator", cpu: 5, memory: 100, window: true, path: @"C:\Program Files\WindowsApps\Contoso.Calculator\Calculator.exe", power: ProcessPowerLevel.Low, creation: 1000, session: 1) with
+        {
+            DisplayName = "Calculator",
+            ApplicationName = "Calculator",
+            PackageGroupKey = pfn,
+            PackageLogoPath = logo,
+        };
+        ProcessRow helper = TreeRow(1001, "CalculatorHelper.exe", group: "CalculatorHelper", parent: 1000, cpu: 2, memory: 50, path: @"C:\Program Files\WindowsApps\Contoso.Calculator\CalculatorHelper.exe", creation: 1100, session: 1) with
+        {
+            DisplayName = "Helper Role",
+            ApplicationName = "Helper Role",
+            PackageGroupKey = pfn,
+        };
+        ProcessRow ordinaryChild = TreeRow(1002, "launcherchild.exe", group: "launcherchild", parent: 1000, cpu: 1, memory: 10, path: @"C:\Apps\launcherchild.exe", creation: 1200, session: 1);
+        ProcessRow otherApp = TreeRow(2000, "ZCode.exe", group: "ZCode", cpu: 3, memory: 40, window: true, path: @"C:\Apps\ZCode.exe", creation: 1300, session: 1);
+        ProcessRow[] rows = [helper, ordinaryChild, otherApp, root];
+
+        ProcessViewRow[] expanded = ProcessViewLogic.BuildView(
+            rows,
+            null,
+            ProcessSort.Default,
+            ProcessViewMode.Apps,
+            expandedGroups: new HashSet<string>(StringComparer.OrdinalIgnoreCase) { pfn });
+        ProcessViewRow package = expanded.First(r => r.IsGroup && r.GroupKey == pfn);
+        await Assert.That(package.ChildCount).IsEqualTo(2);
+        await Assert.That(package.Row.DisplayName).IsEqualTo("Calculator");
+        await Assert.That(package.Row.ApplicationName).IsEqualTo("Calculator");
+        await Assert.That(package.Row.CpuPercent).IsEqualTo(7);
+        await Assert.That(package.Row.MemoryBytes).IsEqualTo(150);
+        await Assert.That(package.Row.PackageGroupKey).IsEqualTo(pfn);
+        await Assert.That(package.Row.PackageLogoPath).IsEqualTo(logo);
+        await Assert.That(package.IsExpanded).IsTrue();
+
+        ProcessViewRow[] packageMembers = expanded.Where(r => r.IsProcess && r.GroupKey == pfn).ToArray();
+        await Assert.That(packageMembers.Select(r => (int)r.Row.Pid)).IsEquivalentTo([1000, 1001]);
+        await Assert.That(packageMembers.First(r => r.Row.Pid == 1000).GroupReason).IsEqualTo(ProcessGroupReason.MainWindow);
+        await Assert.That(packageMembers.First(r => r.Row.Pid == 1001).GroupReason).IsEqualTo(ProcessGroupReason.SameIdentity);
+        await Assert.That(expanded.Any(r => r.IsGroup && r.GroupKey == "CalculatorHelper")).IsFalse();
+        ProcessViewRow child = expanded.First(r => r.IsProcess && r.Row.Pid == 1002);
+        await Assert.That(child.GroupKey).IsNotEqualTo(pfn);
+        await Assert.That(expanded.Any(r => r.IsProcess && r.Row.Pid == 2000 && r.GroupKey == "ZCode")).IsTrue();
+
+        ProcessViewLogic.ProcessGroupMembership? rootMembership = ProcessViewLogic.FindGroupMembership(rows, ProcessGroupingMode.AppIdentityTree, root.Key);
+        await Assert.That(rootMembership).IsNotNull();
+        await Assert.That(rootMembership!.Value.GroupName).IsEqualTo(pfn);
+        await Assert.That(rootMembership.Value.Reason).IsEqualTo(ProcessGroupReason.MainWindow);
+        await Assert.That(rootMembership.Value.RootPid).IsEqualTo(1000);
+        ProcessViewLogic.ProcessGroupMembership? helperMembership = ProcessViewLogic.FindGroupMembership(rows, ProcessGroupingMode.AppIdentityTree, helper.Key);
+        await Assert.That(helperMembership).IsNotNull();
+        await Assert.That(helperMembership!.Value.GroupName).IsEqualTo(pfn);
+        await Assert.That(helperMembership.Value.Reason).IsEqualTo(ProcessGroupReason.SameIdentity);
+        IReadOnlyList<ProcessViewLogic.ProcessGroupMember> members = ProcessViewLogic.GetGroupMembers(rows, ProcessGroupingMode.AppIdentityTree, pfn);
+        await Assert.That(members.Select(m => (int)m.Row.Pid)).IsEquivalentTo([1000, 1001]);
+        await Assert.That(members.First(m => m.Row.Pid == 1001).Reason).IsEqualTo(ProcessGroupReason.SameIdentity);
+
+        ProcessViewRow[] collapsed = ProcessViewLogic.BuildView(
+            rows,
+            null,
+            ProcessSort.Default,
+            ProcessViewMode.Apps,
+            expandedGroups: new HashSet<string>(StringComparer.OrdinalIgnoreCase));
+        await Assert.That(collapsed.First(r => r.IsGroup && r.GroupKey == pfn).IsExpanded).IsFalse();
+        await Assert.That(collapsed.Any(r => r.IsProcess && r.GroupKey == pfn)).IsFalse();
+
+        ProcessViewRow[] searched = ProcessViewLogic.BuildView(rows, "Calculator", ProcessSort.Default, ProcessViewMode.Apps);
+        ProcessViewRow searchedPackage = searched.First(r => r.IsGroup && r.GroupKey == pfn);
+        await Assert.That(searchedPackage.IsExpanded).IsTrue();
+        await Assert.That(searched.Count(r => r.IsProcess && r.GroupKey == pfn)).IsEqualTo(2);
+
+        // Legacy executable-name grouping remains exe-based and does not adopt package identity.
+        await Assert.That(ProcessViewLogic.GroupKeyOf(root, ProcessGroupingMode.ExecutableName)).IsEqualTo("Calculator");
+        ProcessViewRow[] legacy = ProcessViewLogic.BuildView(
+            rows,
+            null,
+            ProcessSort.Default,
+            ProcessViewMode.Apps,
+            groupingMode: ProcessGroupingMode.ExecutableName);
+        await Assert.That(legacy.Any(r => r.IsGroup && r.GroupKey == pfn)).IsFalse();
+        ProcessViewLogic.ProcessGroupMembership? legacyMembership = ProcessViewLogic.FindGroupMembership(rows, ProcessGroupingMode.ExecutableName, root.Key);
+        await Assert.That(legacyMembership).IsNotNull();
+        await Assert.That(legacyMembership!.Value.GroupName).IsEqualTo("Calculator");
+
+        // Fallback title uses the main process executable stem, never a helper role.
+        const string noNamePackage = "pfn:Contoso.NoName_8wekyb3d8bbwe";
+        ProcessRow main = TreeRow(3000, "CalcApp.exe", group: "CalcApp", window: true, path: @"C:\Program Files\WindowsApps\NoName\CalcApp.exe", creation: 3000, session: 1) with
+        {
+            PackageGroupKey = noNamePackage,
+        };
+        ProcessRow namedHelper = TreeRow(3001, "Helper.exe", group: "Helper", parent: 3000, path: @"C:\Program Files\WindowsApps\NoName\Helper.exe", creation: 3100, session: 1) with
+        {
+            DisplayName = "Helper Role",
+            ApplicationName = "Helper Role",
+            PackageGroupKey = noNamePackage,
+        };
+        ProcessViewRow[] fallbackView = ProcessViewLogic.BuildView([namedHelper, main], null, ProcessSort.Default, ProcessViewMode.Apps);
+        await Assert.That(fallbackView.First(r => r.IsGroup && r.GroupKey == noNamePackage).Row.DisplayName).IsEqualTo("CalcApp");
+
+        // A lone background process in a package stays a plain row instead of hiding under a one-item group.
+        const string backgroundPackage = "pfn:Contoso.Background_8wekyb3d8bbwe";
+        ProcessRow loneBackground = TreeRow(4000, "Worker.exe", group: "Worker", path: @"C:\Program Files\WindowsApps\Background\Worker.exe", creation: 4000, session: 1) with
+        {
+            DisplayName = "Background Worker",
+            ApplicationName = "Background Worker",
+            PackageGroupKey = backgroundPackage,
+        };
+        ProcessViewRow[] backgroundView = ProcessViewLogic.BuildView([loneBackground], null, ProcessSort.Default, ProcessViewMode.Apps);
+        await Assert.That(backgroundView.Any(r => r.IsGroup)).IsFalse();
+        ProcessViewRow loneRow = backgroundView.Single(r => r.IsProcess);
+        await Assert.That(loneRow.GroupKey).IsEqualTo(backgroundPackage);
+        await Assert.That(loneRow.Row.DisplayName).IsEqualTo("Background Worker");
+        await Assert.That(ProcessViewLogic.FindGroupMembership([loneBackground], ProcessGroupingMode.AppIdentityTree, loneBackground.Key)).IsNull();
+    }
+
+    [Test]
+    public async Task Packaged_root_priority_is_deterministic_and_independent_of_snapshot_order()
+    {
+        const string visiblePackage = "pfn:Contoso.Visible_8wekyb3d8bbwe";
+        const string nonSystemPackage = "pfn:Contoso.NonSystem_8wekyb3d8bbwe";
+        const string earlierPackage = "pfn:Contoso.Earlier_8wekyb3d8bbwe";
+        const string pidTiePackage = "pfn:Contoso.PidTie_8wekyb3d8bbwe";
+        ProcessRow hiddenEarlier = TreeRow(10, "Hidden.exe", group: "Hidden", path: @"C:\Program Files\WindowsApps\Visible\Hidden.exe", creation: 100, session: 1) with { PackageGroupKey = visiblePackage };
+        ProcessRow visibleLater = TreeRow(20, "Visible.exe", group: "Visible", window: true, path: @"C:\Program Files\WindowsApps\Visible\Visible.exe", creation: 200, session: 1) with { PackageGroupKey = visiblePackage };
+        ProcessRow systemEarlier = TreeRow(30, "svchost.exe", group: "svchost", path: @"C:\Windows\System32\svchost.exe", creation: 100, session: 1) with { PackageGroupKey = nonSystemPackage };
+        ProcessRow nonSystemLater = TreeRow(40, "Data.exe", group: "Data", path: @"C:\Program Files\WindowsApps\NonSystem\Data.exe", creation: 200, session: 1) with { PackageGroupKey = nonSystemPackage };
+        ProcessRow earlier = TreeRow(50, "Earlier.exe", group: "Earlier", path: @"C:\Program Files\WindowsApps\Earlier\Earlier.exe", creation: 100, session: 1) with { PackageGroupKey = earlierPackage };
+        ProcessRow laterSmallerPid = TreeRow(45, "Later.exe", group: "Later", path: @"C:\Program Files\WindowsApps\Earlier\Later.exe", creation: 200, session: 1) with { PackageGroupKey = earlierPackage };
+        ProcessRow pidWins = TreeRow(60, "TieA.exe", group: "TieA", path: @"C:\Program Files\WindowsApps\Tie\TieA.exe", creation: 100, session: 1) with { PackageGroupKey = pidTiePackage };
+        ProcessRow pidLoser = TreeRow(65, "TieB.exe", group: "TieB", path: @"C:\Program Files\WindowsApps\Tie\TieB.exe", creation: 100, session: 1) with { PackageGroupKey = pidTiePackage };
+        ProcessRow[] rows = [laterSmallerPid, hiddenEarlier, pidLoser, systemEarlier, visibleLater, earlier, pidWins, nonSystemLater];
+        ProcessRow[] reversed = rows.Reverse().ToArray();
+
+        foreach (ProcessRow[] input in new[] { rows, reversed })
+        {
+            ProcessViewRow[] view = ProcessViewLogic.BuildView(input, null, ProcessSort.Default, ProcessViewMode.Apps);
+            await Assert.That(view.First(r => r.IsGroup && r.GroupKey == visiblePackage).ChildCount).IsEqualTo(2);
+            ProcessViewLogic.ProcessGroupMembership visible = ProcessViewLogic.FindGroupMembership(input, ProcessGroupingMode.AppIdentityTree, visibleLater.Key)!.Value;
+            await Assert.That(visible.RootPid).IsEqualTo(20);
+            await Assert.That(visible.Reason).IsEqualTo(ProcessGroupReason.MainWindow);
+            ProcessViewLogic.ProcessGroupMembership nonSystem = ProcessViewLogic.FindGroupMembership(input, ProcessGroupingMode.AppIdentityTree, nonSystemLater.Key)!.Value;
+            await Assert.That(nonSystem.RootPid).IsEqualTo(40).Because("non-system package processes take priority over system-host names");
+            await Assert.That(nonSystem.Reason).IsEqualTo(ProcessGroupReason.GroupRoot);
+            ProcessViewLogic.ProcessGroupMembership early = ProcessViewLogic.FindGroupMembership(input, ProcessGroupingMode.AppIdentityTree, earlier.Key)!.Value;
+            await Assert.That(early.RootPid).IsEqualTo(50);
+            await Assert.That(early.Reason).IsEqualTo(ProcessGroupReason.GroupRoot);
+            ProcessViewLogic.ProcessGroupMembership tie = ProcessViewLogic.FindGroupMembership(input, ProcessGroupingMode.AppIdentityTree, pidWins.Key)!.Value;
+            await Assert.That(tie.RootPid).IsEqualTo(60).Because("equal creation time resolves by smaller PID");
+            await Assert.That(tie.Reason).IsEqualTo(ProcessGroupReason.GroupRoot);
+        }
+    }
+
+    [Test]
+    public async Task Package_keys_and_metadata_columns_use_stable_family_or_aumid()
+    {
+        var key = new ProcessKey(100, 1000);
+        ProcessMetadata single = new(
+            key,
+            @"C:\Program Files\WindowsApps\Contoso.Calculator\Calculator.exe",
+            DisplayName: "Friendly",
+            ApplicationName: "Friendly",
+            PackageFullName: "Contoso.Calculator_1.0.0.0_x64__8wekyb3d8bbwe",
+            PackageFamilyName: "Contoso.Calculator_8wekyb3d8bbwe",
+            ApplicationUserModelId: "Contoso.Calculator_8wekyb3d8bbwe!App",
+            PackageIsMultiApp: false,
+            PackageDisplayName: "Calculator",
+            PackageLogoPath: @"C:\Program Files\WindowsApps\Contoso.Calculator\Assets\Logo.png");
+        await Assert.That(Grouping.PackageKeyFor(single)).IsEqualTo("pfn:Contoso.Calculator_8wekyb3d8bbwe");
+        await Assert.That(Grouping.DeriveFamilyName("Contoso.Calculator_1.0.0.0_x64__8wekyb3d8bbwe")).IsEqualTo("Contoso.Calculator_8wekyb3d8bbwe");
+        await Assert.That(Grouping.DeriveFamilyName("malformed")).IsNull();
+        await Assert.That(Grouping.PackageKeyFor(single with { PackageIsMultiApp = true })).IsEqualTo("aumid:Contoso.Calculator_8wekyb3d8bbwe!App");
+        await Assert.That(Grouping.PackageKeyFor(single with { PackageFamilyName = null })).IsEqualTo("pfn:Contoso.Calculator_8wekyb3d8bbwe");
+        await Assert.That(Grouping.PackageKeyFor(new ProcessMetadata(key))).IsNull();
+
+        RawProcessSample raw = new(
+            Key: key,
+            ParentPid: 0,
+            Name: "Calculator.exe",
+            Path: @"C:\Program Files\WindowsApps\Contoso.Calculator\Calculator.exe",
+            CpuTime100ns: 1000,
+            ThreadCount: 4,
+            HandleCount: 10,
+            BasePriority: 8,
+            SessionId: 1,
+            PrivateWorkingSetBytes: 1024,
+            WorkingSetBytes: 2048,
+            PagefileBytes: 4096,
+            ReadTransferBytes: 0,
+            WriteTransferBytes: 0,
+            OtherTransferBytes: 0,
+            ReadOperationCount: 0,
+            WriteOperationCount: 0,
+            OtherOperationCount: 0,
+            IsProtected: false,
+            IsSuspended: false,
+            IsEfficiencyMode: false,
+            HasVisibleWindow: true);
+        var batch = new RawProcessBatch([raw], CpuSystemMetrics.Unavailable, MemorySystemMetrics.Unavailable, 1000, 1);
+        var columns = new ProcessColumns(1);
+        new ProcessMetricsTracker().BuildColumns(batch, null, null, new Dictionary<ProcessKey, ProcessMetadata> { [key] = single }, 0, columns);
+        ProcessRowView row = columns.Row(0);
+        await Assert.That(row.GroupName).IsEqualTo("Calculator");
+        await Assert.That(row.PackageGroupKey).IsEqualTo("pfn:Contoso.Calculator_8wekyb3d8bbwe");
+        await Assert.That(row.PackageLogoPath).IsEqualTo(single.PackageLogoPath);
+        await Assert.That(row.DisplayName).IsEqualTo("Calculator");
+        await Assert.That(row.ApplicationName).IsEqualTo("Calculator");
+    }
 }

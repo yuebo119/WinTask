@@ -4,7 +4,7 @@
 
 | 项目 | 内容 |
 |---|---|
-| 文档版本 | v1.4（2026-12-26，版本胶囊更新入口：启动检查不弹模态、标题栏版本号按 available/downloading/ready 状态提示下载与重启更新，签名包点击后由更新器自动替换重启，未签名包仍需确认；更新失败/回滚策略不变） |
+| 文档版本 | v1.5（2026-12-26，Catalog 签名校验补齐（ADR-0048）：共享文件信任校验器先验证内嵌 Authenticode，仅无内嵌签名且允许时回退 Windows Catalog（SHA-256→SHA-1）；进程元数据/详情/启动项识别 Catalog 签名，更新/更新器/IFEO/受保护服务/提权对端保持 embedded-only 严格边界；内嵌签名无效不被 Catalog 覆盖） |
 | 产品 | WinTask（开发期统一名称；对外公开品牌待商业化前再评估） |
 | 适用范围 | 0.1.0–0.3.0 实现级威胁模型与设计；0.4+ 预留 |
 | 关联文档 | `docs/wintask-architecture-design.md`、`docs/wintask-task-list.md`、`docs/wintask-metrics-spec.md`、`docs/wintask-ui-ux-spec.md`、`docs/wintask-context-menu-spec.md`、`docs/wintask-layout-and-drag-spec.md`、`docs/wintask-test-performance-plan.md` |
@@ -242,7 +242,7 @@ Helper 收到命令前，主进程端/Helper 端共同校验：
 - 发布模型：GitHub Release 顶层仅发布 NativeAOT 单文件 `WinTask.exe` 与 `SHA256SUMS.txt`；EV Authenticode 证书可用时用于签名 `WinTask.exe`。
 - 更新发现：请求官方仓库 `https://github.com/yuebo119/WinTask` 的 `releases/latest`（`https://api.github.com/repos/yuebo119/WinTask/releases/latest`）；固定 HTTPS 官方仓库，忽略 draft/prerelease，仅接受稳定版本且拒绝同版本/降级。支持关于页“检查更新”手动触发，以及“设置 → 更新”配置的启动后延迟检查（默认开启、延迟 5/15/30/60 秒默认 15 秒，可关闭）；启动检查失败静默、不弹警告。启动检查发现新版本时不再弹出模态对话框，而是把标题栏版本号变为“更新 vX.Y.Z”入口；点击开始下载并显示百分比，下载完成后变为“重启更新”，点击由临时更新器替换并自动重新启动（签名更新直接重启；未签名更新仍需在提醒中明确确认）。手动检查仍显示 Toast 与关于页/更新页状态。
 - 资产约束：仅接受该 Release 中名为 `WinTask.exe` 与 `SHA256SUMS.txt` 的资产，且下载 URL 必须位于 `https://github.com/yuebo119/WinTask/releases/download/<tag>/` 且 tag 与 Release 的 `TagName` 一致、`Version` 与 `TagName` 稳定 SemVer 一致；`SHA256SUMS.txt` 必须包含且仅包含一条有效的 `WinTask.exe` SHA-256；若 GitHub API 提供资产 `digest`（`sha256:`）必须与之一致。
-- 完整性：下载后校验大小（≤256 MB）、PE 头、SHA-256；Authenticode 有效则接受，未签名则标记为未签名构建并要求用户在关于页/更新提醒中明确确认后安装，签名无效直接拒绝。EV 签名普及后未签名更新将不再提供。
+- 完整性：下载后校验大小（≤256 MB）、PE 头、SHA-256；仅内嵌 Authenticode 有效才接受为“签名”（更新/更新器不使用 Catalog 校验替代），未签名则标记为未签名构建并要求用户在关于页/更新提醒中明确确认后安装，签名无效直接拒绝。EV 签名普及后未签名更新将不再提供。
 - 旧版更新清单（ECDSA manifest/`UpdateChannelConfig`）及 `scripts/update-channel.ps1` 已移除；0.1.0 重发构建已包含 GitHub Releases 更新流程（2026-12-22），启动检查与更新流程加固见 ADR-0031（2026-12-23）。
 
 ### 5.2 校验与安装
@@ -306,7 +306,7 @@ Helper 收到命令前，主进程端/Helper 端共同校验：
 
 - 历史导出 `.wtrace`：ZIP + manifest + SQLite + SHA-256；默认脱敏，导入固定条目读取、版本/哈希校验并只读打开副本（详见 6.4）；本地完成。
 - WCT：`OpenThreadWaitChainSession`/`GetThreadWaitChain`，2.5 s 超时与结构化错误（权限不足/超时/进程退出），不常驻。转储：`MiniDumpWriteDump`，校验身份/路径、不覆盖、不自动重试、仅写入用户选择/默认用户目录并需确认；UAC 虚拟化查询/切换需确认，权限不足结构化提示。
-- 签名/哈希：本地 `WinVerifyTrust` + CNG SHA-256；外部哈希信誉查询尚未实现（未默认联网）。
+- 签名/哈希（ADR-0048 补齐 Catalog）：共享 `WindowsFileTrust` 先在后台验证内嵌 Authenticode（`WinVerifyTrust`）；内嵌签名无效/不受信任直接判无效，不以 Catalog 覆盖；仅当无内嵌签名（`TRUST_E_NOSIGNATURE` 等）且调用方允许时回退 Windows Catalog：`CryptCATAdminAcquireContext2`（SHA-256，必要时 SHA-1）→ `CryptCATAdminCalcHashFromFileHandle2` → `CryptCATAdminEnumCatalogFromHash` → `CryptCATCatalogInfoFromContext` → `WinVerifyTrust(WTD_CHOICE_CATALOG)`；匹配目录但校验失败判无效，无目录判未签名，API 不可用判不可用；所有 CATADMIN/CATINFO/文件句柄释放。进程元数据/详情/启动项/常规签名默认允许 Catalog；更新校验与更新器、GitHub Release 下载包、IFEO 启用与受保护签名、受保护服务可执行文件、提权 Helper 对端校验固定 `allowCatalog:false`（仅内嵌签名有效才可信）。仍用 CNG SHA-256 计算文件哈希；外部哈希信誉查询尚未实现（未默认联网）。
 - CLI/JSON（`WinTask.exe --cli` 子模式）：只读命令（processes/performance/services/startup/history/diagnosis/version）与导出（history csv/json/wtrace、diagnosis csv/json）；固定 `schemaVersion=1` 信封；默认脱敏、存在文件需 `--overwrite`、临时文件原子替换；不暴露凭据；`--lang zh|en|system`。
 - MCP（默认关闭）：JSON-RPC 2.0 只读，白名单 4 工具（`list_processes`/`get_performance`/`query_history`/`get_diagnosis`）；同用户命名管道（`PipeOptions.CurrentUserOnly`，单客户端，64 KiB 行上限，默认 5 s 超时）；需在设置中开启，下次启动监听；字段过滤、无写工具、不对外暴露端口。
 - 启动更新检查与更新器：默认延迟 15 s 检查 GitHub Releases 稳定版（可配 5/15/30/60 s 或关闭；失败静默；取消记住版本）；下载前校验版本/TagName/资产 URL tag 归属；下载后校验大小/PE 头/SHA-256/Authenticode 策略；更新器等待旧进程退出 15 s、再校验哈希/签名、替换并保留 `.old`，5 s 健康窗口失败回滚并重启旧版；不自动提权、不上报遥测。
@@ -345,6 +345,7 @@ Helper 收到命令前，主进程端/Helper 端共同校验：
 | 托盘/热键/单实例 | 仅 HKCU 启动项、热键冲突降级、二次启动仅唤醒窗口、不接受任意命令 |
 | 命令入口一致性 | 右键/命令面板/菜单/快捷键走同一策略、确认与保护；无绕过路径 |
 | 高级诊断/更新 | WCT 超时与结构化错误；转储路径/确认/不重试；UAC 虚拟化确认与权限提示；更新器 5 s 健康窗口回滚；CLI/MCP 只读白名单与字段过滤 |
+| 文件签名/Catalog | Catalog 签名的系统 `cmd.exe` 展示“有效”，`allowCatalog:false` 严格路径返回“未签名”；篡改副本/未签名/缺失文件分别为“无效/未签名/不可用”；内嵌签名无效不被 Catalog 覆盖；更新/IFEO/提权路径始终 embedded-only |
 
 ---
 
@@ -356,3 +357,5 @@ Helper 收到命令前，主进程端/Helper 端共同校验：
 | v1.1 | 2026-12-20 | 实现就绪审计对齐：标准权限 SMART/适配器读取与降级、确认 nonce/Helper 二次校验、运行新任务/窗口动作策略、托盘/热键/登录启动/单实例/设置与 `.wtrace` 安全、更新密钥轮换、验收表补充 |
 | v1.2 | 2026-12-22 | 更新流程改为 GitHub Releases 检查 + `SHA256SUMS.txt`/资产摘要/SHA-256/Authenticode 策略 + 临时更新器替换与 `.old` 回滚（ADR-0020）；移除旧 ECDSA 清单更新通道 |
 | v1.3 | 2026-12-24 | 对齐 0.3.0 实现：Helper 实际 7 条白名单 + IFEO、服务/启动/连接/高级操作不经 Helper 的权限与重启引导、CLI/MCP 实际边界、`.wtrace` 导入实际校验与后续加固项、清理白名单、单文件内嵌 SQLite 校验释放、更新器 5 s 健康窗口与启动更新检查 |
+| v1.4 | 2026-12-26 | 版本胶囊更新入口：启动检查不弹模态、标题栏版本号按 available/downloading/ready 状态提示下载与重启更新，签名包点击后由更新器自动替换重启，未签名包仍需确认；更新失败/回滚策略不变 |
+| v1.5 | 2026-12-26 | ADR-0048：共享 Catalog 文件信任校验器（内嵌优先、SHA-256→SHA-1 回退、无效内嵌不降级、句柄释放）；展示路径识别 Catalog 签名，更新/IFEO/提权等安全路径保持 embedded-only；补充签名验收项 |

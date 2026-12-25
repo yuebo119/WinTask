@@ -694,8 +694,13 @@ public sealed partial class AppModel
 
         long received = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         History.Append(snapshot.System, Runtime.Hardware.Cached.Battery);
+        HashSet<string>? migratedExpandedGroups = MigrateExpandedGroupsForSnapshot(buffer, count, ui);
         var view = new SnapshotView(new ProcessRowCollection(buffer, count), snapshot.System, snapshot.Sequence, snapshot.TimestampUnixMs, health, received);
         Snapshot.Value = view;
+        if (migratedExpandedGroups is not null)
+        {
+            UpdateUi(s => s with { ExpandedGroups = migratedExpandedGroups });
+        }
         bool stale = !ui.Paused
             && view.HasData
             && MetricFormulas.IsStale(Runtime.TimeProvider.GetUtcNow().ToUnixTimeMilliseconds(), view.TimestampUnixMs, Runtime.Sampler.IntervalMilliseconds);
@@ -708,6 +713,55 @@ public sealed partial class AppModel
         AppendDetailHistory(buffer, count, ui);
         PruneSelection(buffer, count);
         Runtime.Meters.AddRefreshAllocated((long)GC.GetAllocatedBytesForCurrentThread() - allocatedBefore);
+    }
+
+    private HashSet<string>? MigrateExpandedGroupsForSnapshot(ProcessColumns newColumns, int count, UiState ui)
+    {
+        if (Settings.ProcessTable.GroupingMode != ProcessGroupingMode.AppIdentityTree || ui.ExpandedGroups.Count == 0)
+        {
+            return null;
+        }
+
+        ProcessRowCollection oldRows = Snapshot.Peek().Rows;
+        if (oldRows.Count == 0)
+        {
+            return null;
+        }
+
+        var oldGroupByKey = new Dictionary<ProcessKey, string>(oldRows.Count);
+        for (int i = 0; i < oldRows.Count; i++)
+        {
+            ProcessRowView row = oldRows[i];
+            oldGroupByKey[row.Key] = ProcessViewLogic.GroupKeyOf(row, ProcessGroupingMode.AppIdentityTree);
+        }
+
+        var expanded = new HashSet<string>(ui.ExpandedGroups, StringComparer.OrdinalIgnoreCase);
+        var newGroups = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        bool changed = false;
+        for (int i = 0; i < count; i++)
+        {
+            string? packageKey = newColumns.PackageGroupKeys[i];
+            string groupName = newColumns.GroupNames[i] ?? newColumns.Names[i];
+            string newKey = string.IsNullOrEmpty(packageKey) ? groupName : packageKey!;
+            newGroups.Add(newKey);
+            if (oldGroupByKey.TryGetValue(newColumns.Keys[i], out string? oldKey)
+                && !string.Equals(oldKey, newKey, StringComparison.OrdinalIgnoreCase)
+                && expanded.Contains(oldKey)
+                && expanded.Add(newKey))
+            {
+                changed = true;
+            }
+        }
+
+        foreach (string oldKey in oldGroupByKey.Values)
+        {
+            if (!newGroups.Contains(oldKey) && expanded.Remove(oldKey))
+            {
+                changed = true;
+            }
+        }
+
+        return changed ? expanded : null;
     }
 
     /// <summary>Evaluates snapshot freshness using the documented max(2×interval, 2.5 s) threshold.</summary>
@@ -1020,7 +1074,7 @@ public sealed partial class AppModel
         if (clicked.IsGroup)
         {
             var selected = ctrl ? new HashSet<ProcessKey>(ui.Selected) : [];
-            SelectionLogic.SelectGroup(all, selected, clicked.GroupKey, additive: ctrl);
+            SelectionLogic.SelectGroup(all, selected, clicked.GroupKey, additive: ctrl, Settings.ProcessTable.GroupingMode);
             UpdateUi(s => s with { Selected = selected, Anchor = null });
             return;
         }
@@ -1066,7 +1120,7 @@ public sealed partial class AppModel
         if (clicked.IsGroup)
         {
             var selected = new HashSet<ProcessKey>();
-            SelectionLogic.SelectGroup(Snapshot.Peek().Rows, selected, clicked.GroupKey, additive: false);
+            SelectionLogic.SelectGroup(Snapshot.Peek().Rows, selected, clicked.GroupKey, additive: false, Settings.ProcessTable.GroupingMode);
             if (!selected.SetEquals(ui.Selected))
             {
                 UpdateUi(s => s with { Selected = selected, Anchor = null, ContextMenu = null });
@@ -1098,7 +1152,7 @@ public sealed partial class AppModel
         if (row.IsGroup)
         {
             var selected = new HashSet<ProcessKey>();
-            SelectionLogic.SelectGroup(Snapshot.Peek().Rows, selected, row.GroupKey, additive: false);
+            SelectionLogic.SelectGroup(Snapshot.Peek().Rows, selected, row.GroupKey, additive: false, Settings.ProcessTable.GroupingMode);
             UpdateUi(s => s with { Selected = selected, Anchor = null, ScrollToIndex = index, ScrollRevision = s.ScrollRevision + 1, ContextMenu = null });
             return;
         }
