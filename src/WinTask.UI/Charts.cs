@@ -43,8 +43,8 @@ internal static class Charts
     }
 
     /// <summary>
-    /// Task Manager-style logical processor mini chart: 4×4 grid, vertical gradient fill and a stroke
-    /// that brightens toward the top (higher utilization). Missing samples break the line.
+    /// Task Manager-style logical processor mini chart: 3 horizontal reference lines, vertical gradient
+    /// fill and a stroke that brightens toward the top (higher utilization). Missing samples break the line.
     /// </summary>
     public static Node CoreChart(IReadOnlyList<double?> series, bool dark, float width = 160, float height = 56)
     {
@@ -69,6 +69,14 @@ internal static class Charts
             .Append("<stop offset=\"0\" stop-color=\"").Append(fillColor).Append("\" stop-opacity=\"0.02\"/>")
             .Append("<stop offset=\"1\" stop-color=\"").Append(fillColor).Append("\" stop-opacity=\"0.32\"/>")
             .Append("</linearGradient></defs>");
+
+        string gridOpacity = dark ? "0.13" : "0.11";
+        for (int i = 1; i <= 3; i++)
+        {
+            double y = height * i / 4d;
+            sb.Append("<line x1=\"0\" y1=\"").Append(F(y)).Append("\" x2=\"").Append(F(width)).Append("\" y2=\"").Append(F(y))
+                .Append("\" stroke=\"").Append(dark ? "#8c8c94" : "#94a3b8").Append("\" stroke-opacity=\"").Append(gridOpacity).Append("\" stroke-width=\"1\" vector-effect=\"non-scaling-stroke\"/>");
+        }
 
         int count = series.Count;
         if (count > 0)

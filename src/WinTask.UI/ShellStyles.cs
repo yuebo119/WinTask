@@ -392,10 +392,11 @@ public static class ShellStyles
         .wt-page-processes > .wt-card { flex: 1; margin: 0 14px 6px; border-radius: 8px; box-shadow: var(--wt-shadow-card); }
         .wt-toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-height: 32px; flex: none; }
         .wt-toolbar-spacer { flex: 1; min-width: 4px; }
-        .wt-seg { display: inline-flex; align-items: center; gap: 2px; padding: 2px; border-radius: 4px; border: 1px solid transparent; background: var(--wt-surface); flex: none; height: 28px; }
+        .wt-seg { display: inline-flex; align-items: center; gap: 2px; padding: 2px; border-radius: 4px; border: 1px solid transparent; background: var(--wt-muted); flex: none; height: 28px; }
         .wt-seg-btn { height: 24px; padding: 0 10px; border-radius: 3px; display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--wt-muted-fg); cursor: pointer; white-space: nowrap; }
         .wt-seg-btn:hover { color: var(--wt-fg); }
-        .wt-seg-btn.active { background: var(--wt-elevated); color: var(--wt-fg); font-weight: 600; box-shadow: var(--wt-shadow-control); }
+        .wt-seg-btn.active { background: var(--wt-res-sel); color: var(--wt-primary-hover); font-weight: 600; box-shadow: var(--wt-shadow-control); }
+        .wt-app[data-wt-contrast="high"] .wt-seg-btn.active { color: var(--wt-fg); outline: 2px solid var(--wt-primary); outline-offset: -2px; }
         .wt-seg.small .wt-seg-btn { height: 24px; padding: 0 10px; font-size: 12px; }
         .wt-search {
             display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 7px 0 9px;

@@ -1072,6 +1072,12 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(host.FindAll(e => HasClass(e, "wt-cores-block") && HasClass(e, "expanded")).Count).IsEqualTo(1);
         await Assert.That(host.FindAll(e => HasClass(e, "wt-stats-card")).Count).IsEqualTo(1).Because("logical processor view keeps live stats beside the grid like Task Manager");
         await Assert.That(host.FindAll(e => HasClassToken(e, "wt-stats-card")).First().TextContent).Contains("4.10 GHz").WithComparison(StringComparison.Ordinal);
+        Element activeLogical = host.FindAll(e => HasClassToken(e, "wt-seg-btn") && HasClassToken(e, "active") && e.TextContent == "逻辑处理器").First();
+        await Assert.That(activeLogical.TextContent).IsEqualTo("逻辑处理器");
+        string segCss = ShellStyles.Css;
+        await Assert.That(segCss).Contains("background: var(--wt-muted); flex: none; height: 28px;");
+        await Assert.That(segCss).Contains(".wt-seg-btn.active { background: var(--wt-res-sel); color: var(--wt-primary-hover); font-weight: 600; box-shadow: var(--wt-shadow-control); }");
+        await Assert.That(segCss).Contains(".wt-app[data-wt-contrast=\"high\"] .wt-seg-btn.active { color: var(--wt-fg); outline: 2px solid var(--wt-primary); outline-offset: -2px; }");
 
         model.SetCpuChartMode(CpuChartMode.Numa);
         host.RunFrames();
@@ -1088,6 +1094,61 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(memory).Contains("已压缩").WithComparison(StringComparison.Ordinal);
         await Assert.That(memory).Contains("硬件保留").WithComparison(StringComparison.Ordinal);
         await Assert.That(host.FindAll(e => HasClass(e, "wt-mem-seg")).Count).IsGreaterThan(0);
+    }
+
+    [Test]
+    public async Task PerformancePage_logical_processor_charts_draw_three_horizontal_reference_lines()
+    {
+        AppRuntime runtime = CreateRuntime();
+        await runtime.Sampler.SampleOnceAsync();
+        var settings = ChineseSettings();
+        settings.Startup.DefaultPage = AppPage.Performance;
+        var page = new ShellPage { Runtime = runtime, Settings = settings, AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames(20);
+        page.Model!.SetCpuChartMode(CpuChartMode.Logical);
+        host.RunFrames(20);
+
+        Element chart = host.FindAll(e => HasClassToken(e, "wt-core-chart-svg")).First();
+        Rect rect = chart.GetBoundingClientRect();
+        byte[] pixels = RenderFrame(host);
+        int x0 = (int)Math.Ceiling(rect.Left + rect.Width * 0.55);
+        int x1 = (int)Math.Floor(rect.Right - 2);
+        int y0 = (int)Math.Ceiling(rect.Top + 1);
+        int y1 = (int)Math.Floor(rect.Bottom - 1);
+        await Assert.That(x1).IsGreaterThan(x0 + 8);
+        await Assert.That(y1).IsGreaterThan(y0 + 12);
+
+        var lineRows = new List<int>();
+        for (int y = y0; y <= y1; y++)
+        {
+            int sum = 0;
+            for (int x = x0; x <= x1; x++)
+            {
+                sum += pixels[((y * 1240) + x) * 4];
+            }
+
+            double average = sum / (double)(x1 - x0 + 1);
+            if (average < 240.5)
+            {
+                lineRows.Add(y);
+            }
+        }
+
+        int clusters = 0;
+        int previous = -10;
+        foreach (int row in lineRows)
+        {
+            if (row > previous + 1)
+            {
+                clusters++;
+            }
+
+            previous = row;
+        }
+
+        await Assert.That(clusters).IsEqualTo(3).Because("core mini charts draw horizontal reference lines at 25/50/75%: rows " + string.Join(',', lineRows) + " rect " + rect.Left + "," + rect.Top + "," + rect.Width + "x" + rect.Height);
     }
 
     [Test]
