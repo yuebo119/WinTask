@@ -868,8 +868,9 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(host.FindAll(e => e.GetAttribute("placeholder") == "搜索服务名称、描述或组").Count).IsEqualTo(1);
 
         model.SetPage(AppPage.History);
-        host.RunFrames();
-        await Assert.That(host.Root.RootElement.TextContent).Contains("0.3.0 开放").WithComparison(StringComparison.Ordinal);
+        host.RunFrames(20);
+        await Assert.That(host.Root.RootElement.TextContent).DoesNotContain("0.3.0 开放").WithComparison(StringComparison.Ordinal);
+        await Assert.That(host.Root.RootElement.TextContent).Contains("标准权限").WithComparison(StringComparison.Ordinal);
     }
 
     [Test]
@@ -4331,51 +4332,102 @@ public sealed class ProcessTableHeadlessTests
     {
         AppRuntime runtime = CreateRuntime();
         await runtime.Sampler.SampleOnceAsync();
-        var settings = ChineseSettings();
-        settings.Startup.DefaultPage = AppPage.Performance;
-        var page = new ShellPage { Runtime = runtime, Settings = settings, AutoRefresh = false };
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
         var host = new UiHost(page, 1240, 800);
         page.RefreshNow();
         host.RunFrames(20);
         AppModel model = page.Model!;
 
-        Element statusbar = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-statusbar"))).HasSingleItem();
-        List<Element> groups = host.FindAll(e => HasClassToken(e, "wt-status-group"));
-        await Assert.That(groups.Count).IsEqualTo(2);
-        Element left = groups[0];
-        Element right = groups[1];
-        await Assert.That(left.Children.Any(child => child.TextContent.Contains("标准权限", StringComparison.Ordinal))).IsFalse().Because("the privilege badge moves to the right side on the performance page");
-        List<Element> perfRight = right.Children.ToList();
-        await Assert.That(perfRight.Count).IsEqualTo(2);
-        Element monitorButton = perfRight[0];
-        Element privilegeBadge = perfRight[1];
-        await Assert.That(monitorButton.TextContent).Contains("打开资源监视器").WithComparison(StringComparison.Ordinal);
-        await Assert.That(privilegeBadge.TextContent).Contains("标准权限").WithComparison(StringComparison.Ordinal);
-        await Assert.That(HasClassToken(perfRight[0], "wt-btn")).IsTrue();
-        Rect barRect = statusbar.GetBoundingClientRect();
-        Rect monitorRect = monitorButton.GetBoundingClientRect();
-        Rect privilegeRect = privilegeBadge.GetBoundingClientRect();
-        await Assert.That(monitorRect.Right).IsLessThanOrEqualTo(privilegeRect.Left + 1f).Because("the resource monitor shortcut sits to the left of the privilege badge");
-        await Assert.That(privilegeRect.Right).IsGreaterThan(barRect.Right - 48f).Because("the non-clickable privilege badge occupies the far-right touch zone");
+        (AppPage Page, int RightChildren)[] pages =
+        [
+            (AppPage.Processes, 2),
+            (AppPage.Performance, 2),
+            (AppPage.Services, 3),
+            (AppPage.Startup, 2),
+            (AppPage.Connections, 2),
+            (AppPage.History, 1),
+        ];
+        foreach ((AppPage target, int expectedRightChildren) in pages)
+        {
+            model.SetPage(target);
+            host.RunFrames(20);
+            Element statusbar = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-statusbar"))).HasSingleItem();
+            List<Element> groups = host.FindAll(e => HasClassToken(e, "wt-status-group"));
+            await Assert.That(groups.Count).IsEqualTo(2);
+            Element left = groups[0];
+            Element right = groups[1];
+            await Assert.That(left.Children.Any(child => child.TextContent.Contains("标准权限", StringComparison.Ordinal))).IsFalse()
+                .Because($"{target}: the privilege badge is no longer part of the left status group");
+            await Assert.That(left.Children.Any(child => child.TextContent.Contains("管理员", StringComparison.Ordinal))).IsFalse()
+                .Because($"{target}: no privilege text stays on the left");
 
+            List<Element> rightChildren = right.Children.ToList();
+            await Assert.That(rightChildren.Count).IsEqualTo(expectedRightChildren).Because($"{target}: page items keep their order before the privilege badge");
+            Element privilegeBadge = rightChildren[^1];
+            await Assert.That(privilegeBadge.TextContent).Contains(runtime.IsElevated ? "管理员" : "标准权限").WithComparison(StringComparison.Ordinal)
+                .Because($"{target}: the privilege badge is the rightmost status item");
+            Rect barRect = statusbar.GetBoundingClientRect();
+            Rect privilegeRect = privilegeBadge.GetBoundingClientRect();
+            await Assert.That(privilegeRect.Right).IsGreaterThan(barRect.Right - 24f)
+                .Because($"{target}: the privilege badge sits at the bottom-right corner of the window");
+            await Assert.That(privilegeRect.Right).IsLessThanOrEqualTo(barRect.Right + 1f);
+            await Assert.That(privilegeRect.Bottom).IsLessThanOrEqualTo(barRect.Bottom + 1f);
+            for (int i = 0; i < rightChildren.Count - 1; i++)
+            {
+                Rect itemRect = rightChildren[i].GetBoundingClientRect();
+                await Assert.That(itemRect.Right).IsLessThanOrEqualTo(privilegeRect.Left + 1f)
+                    .Because($"{target}: existing right-side item {i} stays to the left of the privilege badge");
+            }
+
+            foreach (Element leftChild in left.Children)
+            {
+                Rect leftRect = leftChild.GetBoundingClientRect();
+                await Assert.That(leftRect.Right).IsLessThanOrEqualTo(privilegeRect.Left + 1f)
+                    .Because($"{target}: existing left-side status items stay to the left of the privilege badge");
+            }
+
+            if (target == AppPage.Performance)
+            {
+                await Assert.That(rightChildren[0].TextContent).Contains("打开资源监视器").WithComparison(StringComparison.Ordinal);
+                await Assert.That(HasClassToken(rightChildren[0], "wt-btn")).IsTrue();
+                Rect monitorRect = rightChildren[0].GetBoundingClientRect();
+                await Assert.That(monitorRect.Right).IsLessThanOrEqualTo(privilegeRect.Left + 1f)
+                    .Because("the resource monitor shortcut sits to the left of the privilege badge");
+            }
+            else if (target == AppPage.Services)
+            {
+                Element servicesButton = rightChildren[0];
+                Element servicesSummary = rightChildren[1];
+                await Assert.That(servicesButton.TextContent).Contains("打开服务").WithComparison(StringComparison.Ordinal);
+                await Assert.That(HasClassToken(servicesButton, "wt-btn")).IsTrue();
+                await Assert.That(servicesSummary.TextContent).Contains("个服务").WithComparison(StringComparison.Ordinal);
+                await Assert.That(servicesSummary.TextContent).Contains("运行中").WithComparison(StringComparison.Ordinal);
+                Rect serviceButtonRect = servicesButton.GetBoundingClientRect();
+                Rect serviceSummaryRect = servicesSummary.GetBoundingClientRect();
+                await Assert.That(serviceButtonRect.Right).IsLessThanOrEqualTo(serviceSummaryRect.Left + 1f)
+                    .Because("the services shortcut is adjacent to the left of the service counts");
+                await Assert.That(serviceSummaryRect.Right).IsLessThanOrEqualTo(privilegeRect.Left + 1f)
+                    .Because("the service counts sit to the left of the privilege badge, which occupies the far-right non-clickable zone");
+            }
+            else if (target == AppPage.History)
+            {
+                await Assert.That(statusbar.TextContent).DoesNotContain("0.3.0 开放").WithComparison(StringComparison.Ordinal)
+                    .Because("the history page is already implemented and no longer shows the placeholder text at the bottom-right");
+            }
+        }
+
+        host.Resize(960, 600);
         model.SetPage(AppPage.Services);
         host.RunFrames(20);
-        statusbar = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-statusbar"))).HasSingleItem();
-        groups = host.FindAll(e => HasClassToken(e, "wt-status-group"));
-        right = groups[1];
-        List<Element> serviceRight = right.Children.ToList();
-        await Assert.That(serviceRight.Count).IsEqualTo(2);
-        Element servicesButton = serviceRight[0];
-        Element servicesSummary = serviceRight[1];
-        await Assert.That(servicesButton.TextContent).Contains("打开服务").WithComparison(StringComparison.Ordinal);
-        await Assert.That(HasClassToken(servicesButton, "wt-btn")).IsTrue();
-        await Assert.That(servicesSummary.TextContent).Contains("个服务").WithComparison(StringComparison.Ordinal);
-        await Assert.That(servicesSummary.TextContent).Contains("运行中").WithComparison(StringComparison.Ordinal);
-        Rect serviceButtonRect = servicesButton.GetBoundingClientRect();
-        Rect serviceSummaryRect = servicesSummary.GetBoundingClientRect();
-        barRect = statusbar.GetBoundingClientRect();
-        await Assert.That(serviceButtonRect.Right).IsLessThanOrEqualTo(serviceSummaryRect.Left + 1f).Because("the services shortcut is adjacent to the left of the service counts");
-        await Assert.That(serviceSummaryRect.Right).IsGreaterThan(barRect.Right - 48f).Because("the far-right touch zone holds the non-clickable service counts instead of the shortcut");
+        Element narrowBar = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-statusbar"))).HasSingleItem();
+        List<Element> narrowGroups = host.FindAll(e => HasClassToken(e, "wt-status-group"));
+        Element narrowBadge = narrowGroups[1].Children.ToList()[^1];
+        await Assert.That(narrowBadge.TextContent).Contains("标准权限").WithComparison(StringComparison.Ordinal);
+        Rect narrowBarRect = narrowBar.GetBoundingClientRect();
+        Rect narrowBadgeRect = narrowBadge.GetBoundingClientRect();
+        await Assert.That(narrowBadgeRect.Right).IsGreaterThan(narrowBarRect.Right - 24f)
+            .Because("the privilege badge stays pinned to the bottom-right corner at the minimum window width");
+        await Assert.That(narrowBadgeRect.Right).IsLessThanOrEqualTo(narrowBarRect.Right + 1f);
     }
 
     [Test]

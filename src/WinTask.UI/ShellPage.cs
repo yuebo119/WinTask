@@ -874,7 +874,6 @@ public sealed class ShellPage : Component
         string updated = snapshot.TimestampUnixMs > 0
             ? DateTimeOffset.FromUnixTimeMilliseconds(snapshot.TimestampUnixMs).ToLocalTime().ToString("HH:mm:ss", CultureInfo.CurrentCulture)
             : "--:--:--";
-        bool privilegeOnRight = ui.Page == AppPage.Performance;
         Node BuildPrivilegeBadge() => new Div
         {
             Class = "wt-status-badge",
@@ -887,11 +886,6 @@ public sealed class ShellPage : Component
 
         left.Children.Add(new Div { Class = "wt-status-sep wt-status-extra" });
         left.Children.Add(new Text("最后更新 " + updated) { Class = "wt-status-extra" });
-        if (!privilegeOnRight)
-        {
-            left.Children.Add(new Div { Class = "wt-status-sep" });
-            left.Children.Add(BuildPrivilegeBadge());
-        }
 
         bool anyHealth = false;
         for (int i = 0; i < snapshot.Health.Count; i++)
@@ -934,7 +928,6 @@ public sealed class ShellPage : Component
                 break;
             case AppPage.Performance:
                 right.Children.Add(UiKit.Button("打开资源监视器", model.OpenResourceMonitor, "ghost small", icon: WtIcons.External));
-                right.Children.Add(BuildPrivilegeBadge());
                 break;
             case AppPage.Services:
                 {
@@ -997,9 +990,12 @@ public sealed class ShellPage : Component
                     break;
                 }
             default:
-                right.Children.Add(new Text("0.3.0 开放"));
                 break;
         }
+
+        // The privilege badge is always the rightmost status item on every page;
+        // shortcuts and page counts stay to its left so the bottom-right corner is non-interactive.
+        right.Children.Add(BuildPrivilegeBadge());
 
         return new Div
         {

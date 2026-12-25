@@ -368,6 +368,8 @@ public static class ShellStyles
             background: var(--wt-chrome); font-size: 12px; color: var(--wt-muted-fg);
         }
         .wt-status-group { display: flex; align-items: center; gap: 9px; min-width: 0; overflow: hidden; }
+        .wt-statusbar > .wt-status-group:last-child { margin-left: auto; flex: 0 0 auto; justify-content: flex-end; overflow: visible; }
+        .wt-statusbar .wt-status-badge { flex: none; white-space: nowrap; }
         .wt-live-ind { display: inline-flex; align-items: center; gap: 6px; color: var(--wt-fg2); font-weight: 550; }
         .wt-live-ind.paused { color: var(--wt-warning); }
         .wt-live-ind.stale { color: var(--wt-warning); }

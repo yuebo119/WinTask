@@ -76,3 +76,4 @@
 | [0044](0044-daylight-dark-gray-rebalance.md) | 暗色自然光再平衡（提亮去蓝、漫射顶光与柔和阴影） | 已接受（2026-12-24，修订 0042/0043 暗色色阶） |
 | [0045](0045-performance-v18-gpu-parity-and-remove-hardware-sheet.md) | 性能页 V18 视觉落地、GPU 页与任务管理器数据对齐、移除硬件详情 Sheet | 已接受（2026-12-25） |
 | [0046](0046-history-page-async-loading-and-process-query.md) | 历史页切换卡顿：后台并行加载与 Top 进程两阶段查询 | 已接受（2026-12-26） |
+| [0047](0047-process-list-default-collapse-and-section-cascade.md) | 进程列表与树视图默认折叠、分区级联折叠 | 已接受（2026-12-26） |
