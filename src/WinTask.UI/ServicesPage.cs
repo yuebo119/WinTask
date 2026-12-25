@@ -284,7 +284,7 @@ public sealed class ServicesPage : Component
                 var rowRef = new Ref<Element>();
                 rowRefs[service.Name] = rowRef;
                 var tipRef = new Ref<Element>();
-                hoverTips.Add(BuildHoverTip(service, tipRef));
+                hoverTips.Add(BuildHoverTip(model, service, tipRef));
                 nameCell.OnPointerEnter = e => _rowTips.Enter(tipRef, e, Root?.Clock, model.Settings.Appearance.ReduceMotion, action => Root?.RequestAfterLayout(action));
                 nameCell.OnPointerMove = e => _rowTips.Move(tipRef, e);
                 nameCell.OnPointerLeave = _ => _rowTips.Leave(tipRef);
@@ -344,7 +344,7 @@ public sealed class ServicesPage : Component
         return spacer;
     }
 
-    private static Div BuildHoverTip(ServiceInfo service, Ref<Element> tipRef)
+    private static Div BuildHoverTip(AppModel model, ServiceInfo service, Ref<Element> tipRef)
     {
         var fields = new List<ManagementUi.HoverField>
         {
@@ -357,7 +357,7 @@ public sealed class ServicesPage : Component
 
         if (!string.IsNullOrWhiteSpace(service.Account))
         {
-            fields.Add(new("登录身份", service.Account!));
+            fields.Add(new("登录身份", SensitiveDisplay.Text(model, service.Account!)));
         }
 
         if (!string.IsNullOrWhiteSpace(service.Group))
@@ -370,7 +370,7 @@ public sealed class ServicesPage : Component
             fields.Add(new("保护", "受保护"));
         }
 
-        fields.Add(new("路径", string.IsNullOrWhiteSpace(service.ImagePath) ? "—" : service.ImagePath!, Mono: true));
+        fields.Add(new("路径", string.IsNullOrWhiteSpace(service.ImagePath) ? "—" : SensitiveDisplay.Text(model, service.ImagePath!), Mono: true));
         string? subtitle = string.Equals(service.DisplayName, service.Name, StringComparison.OrdinalIgnoreCase) ? null : service.Name;
         return ManagementUi.HoverTip(tipRef, service.DisplayName, subtitle, fields, service.Description);
     }
@@ -553,7 +553,7 @@ public sealed class ServicesPage : Component
         actions.Children.Add(UiKit.Button("重启", () => model.RequestServiceAction(service, ServiceActionKind.Restart), "small", disabled: !ManagementProtection.CanRestartService(service), tooltip: ManagementProtection.CanRestartService(service) ? null : "仅运行中的服务可以重启", icon: WtIcons.Refresh));
         actions.Children.Add(UiKit.Button("暂停", () => model.RequestServiceAction(service, ServiceActionKind.Pause), "small", disabled: !ManagementProtection.CanPauseService(service), tooltip: ManagementProtection.CanPauseService(service) ? null : "当前服务不支持暂停", icon: WtIcons.Pause));
         actions.Children.Add(UiKit.Button("恢复", () => model.RequestServiceAction(service, ServiceActionKind.Resume), "small", disabled: !ManagementProtection.CanResumeService(service), tooltip: ManagementProtection.CanResumeService(service) ? null : "仅已暂停的服务可以恢复", icon: WtIcons.Play));
-        actions.Children.Add(UiKit.Button("复制详情", () => _ = model.CopyTextAndToastAsync(BuildDetailText(service), "已复制服务详情"), "ghost small", icon: WtIcons.Copy));
+        actions.Children.Add(UiKit.Button("复制详情", () => _ = model.CopyTextAndToastAsync(BuildDetailText(model, service), "已复制服务详情"), "ghost small", icon: WtIcons.Copy));
         actions.Children.Add(UiKit.Button(
             "删除服务",
             () => model.RequestServiceAction(service, ServiceActionKind.Delete),
@@ -571,8 +571,8 @@ public sealed class ServicesPage : Component
         kv.Children.Add(UiKit.Kv("描述", service.Description));
         kv.Children.Add(UiKit.Kv("状态", ServiceViewLogic.StateText(service.Status)));
         kv.Children.Add(UiKit.Kv("启动类型", ManagementUi.StartTypeText(service)));
-        kv.Children.Add(UiKit.Kv("登录身份", service.Account));
-        kv.Children.Add(UiKit.Kv("路径", service.ImagePath, "mono"));
+        kv.Children.Add(UiKit.Kv("登录身份", SensitiveDisplay.Text(model, service.Account)));
+        kv.Children.Add(UiKit.Kv("路径", SensitiveDisplay.Text(model, service.ImagePath), "mono"));
         kv.Children.Add(UiKit.Kv("组", service.Group));
         kv.Children.Add(UiKit.Kv("PID", service.Pid?.ToString(CultureInfo.InvariantCulture)));
         statusCard.Children.Add(kv);
@@ -614,14 +614,14 @@ public sealed class ServicesPage : Component
             service.Group ?? "—",
             service.Description ?? "—");
 
-    private static string BuildDetailText(ServiceInfo service) => string.Join('\n',
+    private static string BuildDetailText(AppModel model, ServiceInfo service) => string.Join('\n',
         Loc.T(string.Create(CultureInfo.InvariantCulture, $"服务名称: {service.Name}")),
         Loc.T(string.Create(CultureInfo.InvariantCulture, $"显示名称: {service.DisplayName}")),
         Loc.T(string.Create(CultureInfo.InvariantCulture, $"状态: {ServiceViewLogic.StateText(service.Status)}")),
         Loc.T(string.Create(CultureInfo.InvariantCulture, $"启动类型: {ManagementUi.StartTypeText(service)}")),
         Loc.T(string.Create(CultureInfo.InvariantCulture, $"PID: {service.Pid?.ToString(CultureInfo.InvariantCulture) ?? "—"}")),
-        Loc.T(string.Create(CultureInfo.InvariantCulture, $"登录身份: {service.Account ?? "—"}")),
-        Loc.T(string.Create(CultureInfo.InvariantCulture, $"路径: {service.ImagePath ?? "—"}")),
+        Loc.T(string.Create(CultureInfo.InvariantCulture, $"登录身份: {SensitiveDisplay.Text(model, service.Account ?? "—")}")),
+        Loc.T(string.Create(CultureInfo.InvariantCulture, $"路径: {SensitiveDisplay.Text(model, service.ImagePath ?? "—")}")),
         Loc.T(string.Create(CultureInfo.InvariantCulture, $"描述: {service.Description ?? "—"}")),
         Loc.T(string.Create(CultureInfo.InvariantCulture, $"依赖: {(service.Dependencies.Count == 0 ? "—" : string.Join(", ", service.Dependencies))}")),
         Loc.T(string.Create(CultureInfo.InvariantCulture, $"被依赖: {(service.Dependents.Count == 0 ? "—" : string.Join(", ", service.Dependents))}")));

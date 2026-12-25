@@ -516,7 +516,7 @@ public sealed class WindowsSecurityAndUpdateTests
                     0,
                     "STATIC",
                     "WinTaskTaskbarBehaviorTest",
-                    0x00CF0000,
+                    0x96000000,
                     0,
                     0,
                     200,
@@ -533,6 +533,12 @@ public sealed class WindowsSecurityAndUpdateTests
                 try
                 {
                     WinTask.Windows.WindowsWindowBehavior.Apply(hwnd);
+                    long toggleStyle = (long)WinTask.Windows.Interop.NativeMethods.GetWindowLongPtrW(hwnd, -16);
+                    if ((toggleStyle & 0x000B0000L) != 0x000B0000L)
+                    {
+                        throw new InvalidOperationException($"taskbar toggle styles missing: 0x{toggleStyle:X8}");
+                    }
+
                     WinTask.Windows.Interop.TrayNative.ShowWindow(hwnd, 5);
                     var stopwatch = System.Diagnostics.Stopwatch.StartNew();
                     while (stopwatch.ElapsedMilliseconds < 1500)

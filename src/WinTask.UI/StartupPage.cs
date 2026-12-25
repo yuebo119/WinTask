@@ -271,7 +271,7 @@ public sealed class StartupPage : Component
                     BuildStatusCell(model, item),
                     ManagementUi.Cell(ImpactText(model, item.Id), ImpactClass(model, item.Id), ImpactTitle(model, item.Id)),
                     BuildScopeCell(item),
-                    ManagementUi.Cell(string.IsNullOrWhiteSpace(item.Command) ? "—" : item.Command, "mono muted", item.Command),
+                    ManagementUi.Cell(SensitiveDisplay.Text(model, string.IsNullOrWhiteSpace(item.Command) ? "—" : item.Command), "mono muted", SensitiveDisplay.Text(model, item.Command)),
                 };
                 StartupItem captured = item;
                 var rowRef = new Ref<Element>();
@@ -351,7 +351,7 @@ public sealed class StartupPage : Component
             fields.Add(new("签名", item.Signature!));
         }
 
-        fields.Add(new("命令", string.IsNullOrWhiteSpace(item.Command) ? "—" : item.Command, Mono: true));
+        fields.Add(new("命令", SensitiveDisplay.Text(model, string.IsNullOrWhiteSpace(item.Command) ? "—" : item.Command), Mono: true));
         string? subtitle = string.IsNullOrWhiteSpace(item.Publisher) ? null : item.Publisher;
         string? note = item.IsInvalid ? "目标文件不存在或快捷方式无法解析，此启动项可能已失效。" : null;
         return ManagementUi.HoverTip(tipRef, item.Name, subtitle, fields, note);
@@ -431,7 +431,7 @@ public sealed class StartupPage : Component
             items.Add(new ContextMenuItem("打开文件位置", Invoke: () => _ = model.OpenFileLocationAsync(item.TargetPath!)));
         }
 
-        items.Add(new ContextMenuItem("复制命令", Invoke: () => _ = model.CopyTextAndToastAsync(item.Command, "已复制启动命令")));
+        items.Add(new ContextMenuItem("复制命令", Invoke: () => _ = model.CopyTextAndToastAsync(SensitiveDisplay.Text(model, item.Command), "已复制启动命令")));
         if (item.Location != StartupLocationKind.AppPackage)
         {
             items.Add(new ContextMenuItem(string.Empty, IsSeparator: true));
@@ -499,7 +499,7 @@ public sealed class StartupPage : Component
             disabled: string.IsNullOrWhiteSpace(item.TargetPath) || !System.IO.File.Exists(item.TargetPath),
             tooltip: string.IsNullOrWhiteSpace(item.TargetPath) || !System.IO.File.Exists(item.TargetPath) ? "目标文件不存在" : null,
             icon: WtIcons.Folder));
-        actions.Children.Add(UiKit.Button("复制命令", () => _ = model.CopyTextAndToastAsync(item.Command, "已复制启动命令"), "ghost small", icon: WtIcons.Copy));
+        actions.Children.Add(UiKit.Button("复制命令", () => _ = model.CopyTextAndToastAsync(SensitiveDisplay.Text(model, item.Command), "已复制启动命令"), "ghost small", icon: WtIcons.Copy));
         actions.Children.Add(UiKit.Button("删除启动项", () => model.RequestDeleteStartup(item), "danger-soft small", disabled: item.Location == StartupLocationKind.AppPackage, tooltip: item.Location == StartupLocationKind.AppPackage ? "应用包启动项只能禁用" : null, icon: WtIcons.X));
 
         var body = new NodeList();
@@ -529,14 +529,14 @@ public sealed class StartupPage : Component
         var commandCard = new Div { Class = "wt-sheet-card" };
         commandCard.Children.Add(new Text("位置与命令") { Class = "wt-detail-card-title" });
         var commandKv = new Div { Class = "wt-kv-list" };
-        commandKv.Children.Add(UiKit.Kv("位置详情", item.LocationDetail, "mono"));
-        commandKv.Children.Add(UiKit.Kv("注册表路径", item.RegistryPath is null ? null : item.RegistryHive + "\\" + item.RegistryPath, "mono"));
+        commandKv.Children.Add(UiKit.Kv("位置详情", SensitiveDisplay.Text(model, item.LocationDetail), "mono"));
+        commandKv.Children.Add(UiKit.Kv("注册表路径", SensitiveDisplay.Text(model, item.RegistryPath is null ? null : item.RegistryHive + "\\" + item.RegistryPath), "mono"));
         commandKv.Children.Add(UiKit.Kv("值名称", item.ValueName, "mono"));
-        commandKv.Children.Add(UiKit.Kv("快捷方式/文件", item.FilePath, "mono"));
-        commandKv.Children.Add(UiKit.Kv("计划任务", item.TaskPath, "mono"));
+        commandKv.Children.Add(UiKit.Kv("快捷方式/文件", SensitiveDisplay.Text(model, item.FilePath), "mono"));
+        commandKv.Children.Add(UiKit.Kv("计划任务", SensitiveDisplay.Text(model, item.TaskPath), "mono"));
         commandKv.Children.Add(UiKit.Kv("应用包", item.PackageFamilyName, "mono"));
-        commandKv.Children.Add(UiKit.Kv("命令", item.Command, "mono"));
-        commandKv.Children.Add(UiKit.Kv("可执行文件", item.TargetPath, "mono"));
+        commandKv.Children.Add(UiKit.Kv("命令", SensitiveDisplay.Text(model, item.Command), "mono"));
+        commandKv.Children.Add(UiKit.Kv("可执行文件", SensitiveDisplay.Text(model, item.TargetPath), "mono"));
         commandCard.Children.Add(commandKv);
         body.Add(commandCard);
 

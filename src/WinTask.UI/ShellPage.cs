@@ -693,6 +693,7 @@ public sealed class ShellPage : Component
 
         _detailHost ??= new DetailSheetHost();
         _detailHost.Model = model;
+        _detailHost.AllowMotion = AutoRefresh && !model.Settings.Appearance.ReduceMotion;
         content.Children.Add(_detailHost);
         return content;
     }

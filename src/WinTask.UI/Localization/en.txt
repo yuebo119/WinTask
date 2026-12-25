@@ -322,6 +322,7 @@ GPU 引擎包含 {0} || GPU engine contains {0}
 已暂停 || Paused
 已暂停 · 保留最后快照 || Paused · keeping last snapshot
 已使用的插槽 || Slots used
+已脱敏 || Redacted
 已用插槽 || Used slots
 已由 WinTask 启用 || Enabled by WinTask
 已缓存 || Cached
@@ -2263,3 +2264,167 @@ GPU 引擎列表 || GPU engine list
 驱动程序版本 || Driver version
 驱动程序日期 || Driver date
 DirectX 版本 || DirectX version
+外观 || Appearance
+主题、行密度、强调色与动效。 || Theme, density, accent color and motion.
+进程 || Processes
+进程分组与列表分区方式。 || Process grouping and list sections.
+启动与窗口 || Startup & window
+登录启动、默认页面、关闭行为与窗口选项。 || Launch at sign-in, default page, close behavior and window options.
+刷新 || Refresh
+采样间隔、图表时间范围与刷新控制。 || Sampling intervals, chart range and refresh controls.
+任务栏与托盘 || Taskbar & tray
+托盘图标、悬停卡片、任务栏与桌面监视。 || Tray icon, hover card, taskbar and desktop monitors.
+历史记录 || History
+本地历史、保留策略与 MCP 接口。 || Local history, retention and the MCP endpoint.
+通知与诊断 || Notifications & diagnostics
+诊断横幅、通知提示与历史警告。 || Diagnostic banners, notifications and warning history.
+规则 || Rules
+按进程名或路径设置优先级或效率模式。 || Set priority or efficiency mode by process name or path.
+隐私和安全性 || Privacy & security
+敏感信息显示、权限与系统集成。 || Sensitive data visibility, permissions and system integration.
+存储 || Storage
+清理临时文件与旧版本地组件。 || Clean temporary files and previous native components.
+语言和区域 || Language & region
+界面语言与数字格式。 || Display language and number formats.
+更新与版本 || Updates & version
+版本检查、下载与更新回退。 || Version checks, downloads and update rollback.
+关于 || About
+版本信息、许可与诊断工具。 || Version, licenses and diagnostic tools.
+管理 WinTask 的外观、行为、数据与系统集成。 || Manage WinTask appearance, behavior, data and system integration.
+更改会自动保存 || Changes are saved automatically
+分组方式 || Grouping
+按应用身份和进程树分组，或按可执行文件名分组。 || Group by app identity and process tree, or by executable name.
+应用身份和进程树 || App identity and process tree
+可执行文件名 || Executable name
+列表分区 || List sections
+按应用、后台进程和 Windows 进程分区，或显示为一个列表。 || Split into apps, background processes and Windows processes, or show one list.
+按类型分区 || Sections
+统一列表 || Unified list
+带有可见窗口的进程作为应用入口；系统宿主和独立窗口应用不合并。统一列表仅隐藏分区标题。 || Processes with visible windows are app roots; system hosts and separately windowed apps are not merged. The unified list only hides section headers.
+开机时启动 || Start at sign-in
+登录 Windows 后自动启动 WinTask。 || Start WinTask automatically after signing in to Windows.
+启动页 || Startup page
+打开应用时显示的页面。 || Page shown when the app opens.
+关闭窗口时 || When closing the window
+关闭主窗口时退出应用或最小化到托盘。 || Exit the app or minimize to the tray when the main window closes.
+退出应用 || Exit app
+最小化到托盘 || Minimize to tray
+全局热键 || Global hotkey
+使用 Ctrl+Alt+Esc 显示或隐藏主窗口。 || Use Ctrl+Alt+Esc to show or hide the main window.
+窗口始终置顶 || Always on top
+让 WinTask 保持在其他窗口上方。 || Keep WinTask above other windows.
+显示托盘图标 || Show tray icon
+在通知区域显示 WinTask 图标。 || Show the WinTask icon in the notification area.
+托盘图标显示 CPU 状态 || Show CPU status on tray icon
+用图标颜色反映当前 CPU 负载。 || Reflect current CPU load in the icon color.
+托盘悬停卡片 || Tray hover card
+悬停托盘图标时显示 CPU、内存和进程摘要。 || Show CPU, memory and process summary when hovering the tray icon.
+托盘右键菜单 || Tray context menu
+右键单击托盘图标时显示快捷菜单。 || Show a quick menu when right-clicking the tray icon.
+从托盘打开时转到进程 || Open to Processes from tray
+恢复窗口时自动切换到进程页。 || Switch to the Processes page when restoring from the tray.
+警告阈值 || Warning threshold
+用于托盘和监视器着色。 || Used for tray and monitor coloring.
+严重阈值 || Critical threshold
+高于警告阈值，用于高负载提醒着色。 || Above the warning threshold; used for high-load coloring.
+桌面监视器 || Desktop monitor
+在桌面右上角显示 CPU 和内存卡片。 || Show a CPU and memory card at the top-right of the desktop.
+任务栏监视器 || Taskbar monitor
+在任务栏通知区域显示 CPU 和内存信息。 || Show CPU and memory information in the taskbar notification area.
+WinTask 不安装后台服务或驱动；需要管理员权限的操作按次通过 UAC 确认。 || WinTask installs no background service or driver; administrator actions are confirmed through UAC each time.
+前台刷新频率 || Foreground refresh rate
+窗口处于前台时的采样间隔。 || Sampling interval while the window is in the foreground.
+后台刷新频率 || Background refresh rate
+窗口最小化或隐藏后的采样间隔。 || Sampling interval while minimized or hidden.
+图表时间范围 || Chart time range
+性能图表默认显示的时间长度。 || Default time span shown by performance charts.
+暂停采样并保留当前数据。 || Pause sampling and keep the current data.
+显示内核时间 || Show kernel time
+在 CPU 图表中显示内核时间。 || Show kernel time in the CPU chart.
+数据源不可用时显示 —，不会以 0 代替。 || Shows — when a data source is unavailable; never substitutes 0.
+显示敏感信息 || Show sensitive information
+显示完整的路径、命令行、用户账户和网络地址。关闭后这些信息统一显示为“已脱敏”。 || Show full paths, command lines, user accounts and network addresses. When off, this information is shown as “Redacted”.
+当前以标准权限运行。 || Running with standard privileges.
+替换任务管理器 || Replace Task Manager
+已启用。启用后可从任务管理器入口打开 WinTask，并支持一键恢复。 || Enabled. Task Manager entry points open WinTask; you can restore the default at any time.
+存在配置冲突。请检查当前的调试器设置。 || Configuration conflict. Check the current debugger settings.
+无法读取状态。 || Unable to read status.
+未启用。启用后可从任务管理器入口打开 WinTask，并支持一键恢复。 || Disabled. When enabled, Task Manager entry points open WinTask; you can restore the default at any time.
+替换任务管理器默认关闭。启用需要管理员确认并通过环境检查；不会删除 taskmgr.exe，安全模式下不生效。 || Task Manager replacement is off by default. Enabling requires administrator confirmation and environment checks; taskmgr.exe is not deleted and it is disabled in Safe Mode.
+自动清理 || Automatic cleanup
+自动清理临时文件和旧组件的时间。 || When temporary files and previous components are cleaned up automatically.
+启动时 || At startup
+退出时 || At exit
+启动和退出时 || At startup and exit
+定时 || Scheduled
+仅手动 || Manual only
+临时文件保留时间 || Temp file age
+仅清理早于该时间的临时文件。 || Only clean temporary files older than this age.
+清理间隔 || Cleanup interval
+定时清理的执行间隔。 || Interval between scheduled cleanups.
+清理旧版本地组件 || Clean previous native components
+删除 WinTask 生成的旧版原生库目录。 || Delete native library folders generated by earlier WinTask versions.
+立即执行一次清理。 || Run a cleanup now.
+仅清理 WinTask 生成的临时文件和旧版原生库，不影响其他文件。 || Only WinTask temporary files and previous native libraries are cleaned; other files are untouched.
+清理与聚合 || Clean up & aggregate
+清除历史 || Clear history
+启用历史记录 || Enable history
+按采样间隔记录本地历史；关闭后停止写入，已有数据仍可查看和导出。 || Record local history at the sampling interval. When off, new samples stop while existing data remains viewable and exportable.
+保留时间 || Retention
+历史数据的保存时长。 || How long history is kept.
+详细记录的进程数 || Detailed process count
+每 5 秒采样时额外记录的高占用进程数量。 || Number of top processes recorded in addition to each 5-second sample.
+前 20 个 || Top 20
+前 40 个 || Top 40
+超过 7 天按分钟汇总 || Aggregate after 7 days by minute
+将较早的历史按分钟聚合，减少存储占用。 || Aggregate older history by minute to reduce storage use.
+记录系统事件 || Record system events
+记录 CPU、内存、磁盘和 GPU 的异常事件。 || Record CPU, memory, disk and GPU anomalies.
+MCP 只读接口 || MCP read-only endpoint
+通过本地命名管道提供只读数据查询，不返回敏感字段。 || Expose read-only queries over a local named pipe without sensitive fields.
+监视的进程 || Watched processes
+停止监视 || Stop watching
+历史存储未初始化。 || History storage is not initialized.
+历史数据保存在本机，导出文件默认脱敏。 || History stays on this device; exports are redacted by default.
+进程页诊断横幅 || Process page diagnostic banners
+在进程页顶部显示严重和警告提示；关闭后仍在后台评估并记录历史。 || Show critical and warning notices at the top of the Processes page. Evaluation and history continue when off.
+通知提示 || Notifications
+在窗口底部显示警告和错误提示；关闭后仅记录到历史警告。 || Show warning and error toasts at the bottom of the window. When off, they are recorded only in history.
+在进程详情中提示句柄、子进程或内存持续增长。 || Warn in process details about sustained growth in handles, child processes or memory.
+历史警告（最近 {0} 条） || Warning history (latest {0})
+暂无历史警告。 || No warning history.
+已关闭的诊断提醒仍保留在历史警告中。 || Dismissed diagnostic notices remain in warning history.
+立即应用 || Apply now
+回滚上次应用 || Roll back last apply
+导入规则 || Import rules
+导出规则 || Export rules
+匹配方式 || Match type
+按进程名或完整路径匹配。 || Match by process name or full path.
+操作 || Action
+对匹配的进程应用所选设置。 || Apply the selected setting to matching processes.
+优先级 || Priority
+选择 CPU 优先级。 || Choose a CPU priority.
+降低匹配进程的调度优先级和功耗。 || Lower scheduling priority and power use for matching processes.
+保存规则 || Save rule
+暂无规则。规则仅在点击“立即应用”或下次启动时生效。 || No rules yet. Rules take effect only when you click “Apply now” or at the next startup.
+优先级最高可设为“高”，不提供实时优先级；回滚会恢复上次应用的设置。 || Priority can be set up to High; Realtime is not offered. Rollback restores the previously applied settings.
+选择应用界面使用的语言。 || Choose the language used by the app.
+数字和单位按系统区域格式显示。 || Numbers and units follow the system region format.
+启动时检查更新 || Check for updates at startup
+应用启动后在后台检查 GitHub Releases 上的新版本。 || Check GitHub Releases for a new version in the background after startup.
+检查延迟 || Check delay
+启动后延迟检查，减少对启动的影响。 || Delay the check after startup to reduce startup impact.
+仅访问 GitHub Releases，不发送使用数据或设备标识。 || Only GitHub Releases is contacted; no usage data or device identifiers are sent.
+更新失败或新版本无法启动时，会自动恢复当前版本。 || If an update fails or the new version cannot start, the current version is restored automatically.
+选择浅色、深色或跟随系统。 || Choose Light, Dark or Use system setting.
+设置列表行高。 || Set the list row height.
+舒适 || Comfortable
+紧凑 || Compact
+用于突出显示选中项和重点操作。 || Used to highlight selections and primary actions.
+状态栏 || Status bar
+在窗口底部显示运行状态和数据源信息。 || Show running status and data source information at the bottom of the window.
+显示传统菜单栏，也可随时使用 Ctrl+K。 || Show the classic menu bar; Ctrl+K is always available.
+减少页面和面板动画。 || Reduce page and panel animations.
+增强文字和边框的对比度。 || Increase contrast of text and borders.
+已脱敏 || Redacted
+脱敏显示敏感信息 || Redact sensitive information

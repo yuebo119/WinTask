@@ -220,7 +220,7 @@ public sealed class ProcessPage : Component
                 search,
                 new Div { Class = "wt-toolbar-spacer" },
                 columnsButton,
-                UiKit.IconButton(WtIcons.Alert, model.OpenWarningCenter, "诊断提醒与历史警告", active: DiagnosisUi.HasVisible(model), tooltip: "诊断提醒 / 历史警告", size: 16),
+                UiKit.Button("诊断", model.OpenWarningCenter, "ghost", ariaLabel: "诊断提醒与历史警告", tooltip: "诊断提醒与历史警告"),
                 UiKit.Button("文件占用", () => model.OpenFileOccupancy(), "ghost", ariaLabel: "文件占用", tooltip: "查询文件或文件夹被哪些进程占用（也可拖入文件）", icon: WtIcons.Folder),
                 UiKit.Button("运行新任务", model.OpenNewTask, "ghost", icon: WtIcons.Plus),
                 UiKit.IconButton(WtIcons.Search, () => _ = model.StartWindowPickerAsync(), "拾取窗口", tooltip: "拾取屏幕窗口定位进程"),
@@ -626,7 +626,7 @@ public sealed class ProcessPage : Component
 
         ProcessRow? displayRow = baseRow is null ? null : UiKit.MergeMetadata(baseRow, ui.DetailMetadata);
         var body = new NodeList();
-        var badges = new Div { Class = "wt-sheet-badges" };
+        var badges = new NodeList();
         string? displayTitle = displayRow is null ? null : ProcessNameUi.Title(displayRow);
         string? displayExe = displayRow is null ? null : ProcessNameUi.ExeHint(displayRow);
         string subText = baseRow is null
@@ -634,62 +634,48 @@ public sealed class ProcessPage : Component
             : displayExe is null
                 ? string.Create(CultureInfo.InvariantCulture, $"PID {baseRow.Pid} · {DisplayStatus(baseRow.Status)}")
                 : string.Create(CultureInfo.InvariantCulture, $"PID {baseRow.Pid} · {displayExe} · {DisplayStatus(baseRow.Status)}");
-        var titleBlock = new Div
-        {
-            Class = "wt-sheet-title-block",
-            Children =
-            [
-                new Text(displayTitle ?? "进程已退出") { Class = "wt-sheet-title" },
-                new Text(subText) { Class = "wt-sheet-sub" },
-                badges,
-            ],
-        };
-        var headerMain = new Div { Class = "wt-sheet-head-main" };
+        Node? detailIcon = null;
         if (displayRow is not null)
         {
-            ImageSource? detailIcon = model.Icons.GetOrRequest(displayRow.Key, displayTitle ?? displayRow.Name, displayRow.Path);
-            headerMain.Children.Add(UiKit.ProcessIcon(detailIcon, displayTitle ?? displayRow.Name, ProcessViewLogic.GroupKeyOf(displayRow), large: true));
+            ImageSource? detailIconSource = model.Icons.GetOrRequest(displayRow.Key, displayTitle ?? displayRow.Name, displayRow.Path);
+            detailIcon = UiKit.ProcessIcon(detailIconSource, displayTitle ?? displayRow.Name, ProcessViewLogic.GroupKeyOf(displayRow), large: true);
         }
 
-        headerMain.Children.Add(titleBlock);
-        var header = new Div
-        {
-            Class = "wt-sheet-header",
-            Children =
-            [
-                headerMain,
-                UiKit.IconButton(WtIcons.X, model.CloseDetail, "关闭详情", size: 17),
-            ],
-        };
+        Node header = ManagementUi.SheetHeader(
+            displayTitle ?? "进程已退出",
+            subText,
+            badges,
+            model.CloseDetail,
+            detailIcon);
 
         if (baseRow is not null && displayRow is not null)
         {
             ProcessRow row = displayRow;
             bool isProtected = ProcessProtectionPolicy.IsHardProtected(row, model.Runtime.SelfPid);
-            badges.Children.Add(BuildStatusDisplay(row.Status));
+            badges.Add(BuildStatusDisplay(row.Status));
             if (row.Is32Bit)
             {
-                badges.Children.Add(UiKit.Badge("32 位", "group"));
+                badges.Add(UiKit.Badge("32 位", "group"));
             }
 
             if (isProtected)
             {
-                badges.Children.Add(UiKit.Badge("受保护", "hung"));
+                badges.Add(UiKit.Badge("受保护", "hung"));
             }
 
             if (row.IsElevated)
             {
-                badges.Children.Add(UiKit.Badge("已提升", "efficiency"));
+                badges.Add(UiKit.Badge("已提升", "efficiency"));
             }
 
             if (row.IsEfficiencyMode && row.Status != "效率模式")
             {
-                badges.Children.Add(UiKit.Badge("效率模式", "efficiency"));
+                badges.Add(UiKit.Badge("效率模式", "efficiency"));
             }
 
             if (row.IsSuspended && row.Status != "已挂起")
             {
-                badges.Children.Add(UiKit.Badge("已挂起", "suspended"));
+                badges.Add(UiKit.Badge("已挂起", "suspended"));
             }
 
             var actions = new Div { Class = "wt-sheet-actions" };
@@ -821,12 +807,12 @@ public sealed class ProcessPage : Component
             }
             else
             {
-                identityKv.Children.Add(UiKit.Kv("路径", row.Path ?? ui.DetailMetadataError));
+                identityKv.Children.Add(UiKit.Kv("路径", SensitiveDisplay.Text(model, row.Path ?? ui.DetailMetadataError)));
             }
 
-            identityKv.Children.Add(UiKit.Kv("命令行", row.CommandLine ?? "—", "mono"));
+            identityKv.Children.Add(UiKit.Kv("命令行", SensitiveDisplay.Text(model, row.CommandLine ?? "—"), "mono"));
             identityKv.Children.Add(UiKit.Kv("父进程", row.ParentPid == 0 ? "—" : FindParentText(snapshot, row.ParentPid)));
-            identityKv.Children.Add(UiKit.Kv("用户", row.UserName ?? "—"));
+            identityKv.Children.Add(UiKit.Kv("用户", SensitiveDisplay.Text(model, row.UserName ?? "—")));
             identityKv.Children.Add(UiKit.Kv("发布者", row.Publisher ?? "—"));
             identityKv.Children.Add(UiKit.Kv("签名", row.Signature ?? "—"));
             identityKv.Children.Add(UiKit.Kv("启动时间", UiKit.FormatStartTime(row.StartTimeUtc)));
@@ -888,7 +874,7 @@ public sealed class ProcessPage : Component
             detailsKv.Children.Add(UiKit.Kv("创建标识", row.Key.CreationTime100ns.ToString(CultureInfo.InvariantCulture)));
             if (row.UserSid is not null)
             {
-                detailsKv.Children.Add(UiKit.Kv("用户 SID", row.UserSid, "mono"));
+                detailsKv.Children.Add(UiKit.Kv("用户 SID", SensitiveDisplay.Text(model, row.UserSid), "mono"));
             }
 
             detailsSection.Children.Add(detailsKv);
@@ -1210,7 +1196,6 @@ public sealed class ProcessPage : Component
 
     private static string BuildDetailText(AppModel model, ProcessRow row, SnapshotView snapshot)
     {
-        _ = model;
         _ = snapshot;
         double? shared = row.WorkingSetBytes is { } ws && row.MemoryBytes is { } pws ? Math.Max(0d, ws - pws) : null;
         double? detailTotalIo = row.ReadBytesPerSecond is null && row.WriteBytesPerSecond is null && row.OtherBytesPerSecond is null
@@ -1237,9 +1222,9 @@ public sealed class ProcessPage : Component
             Loc.T(string.Create(CultureInfo.InvariantCulture, $"网络: {MetricFormatter.FormatNetworkRate(row.NetworkMbps)}（发送 {MetricFormatter.FormatBytesPerSecond(row.NetworkSendBytesPerSecond)} / 接收 {MetricFormatter.FormatBytesPerSecond(row.NetworkReceiveBytesPerSecond)}）")),
             Loc.T(string.Create(CultureInfo.InvariantCulture, $"GPU: {MetricFormatter.FormatPercent(row.GpuPercent)} / 引擎 {row.GpuEngine ?? "—"} / 专用内存 {MetricFormatter.FormatBytes(row.GpuDedicatedMemoryBytes)}")),
             Loc.T(string.Create(CultureInfo.InvariantCulture, $"电源: {MetricFormatter.FormatPowerLevel(row.Power)}")),
-            Loc.T(string.Create(CultureInfo.InvariantCulture, $"路径: {row.Path ?? "—"}")),
-            Loc.T(string.Create(CultureInfo.InvariantCulture, $"命令行: {row.CommandLine ?? "—"}")),
-            Loc.T(string.Create(CultureInfo.InvariantCulture, $"用户: {row.UserName ?? "—"}")),
+            Loc.T(string.Create(CultureInfo.InvariantCulture, $"路径: {SensitiveDisplay.Text(model, row.Path ?? "—")}")),
+            Loc.T(string.Create(CultureInfo.InvariantCulture, $"命令行: {SensitiveDisplay.Text(model, row.CommandLine ?? "—")}")),
+            Loc.T(string.Create(CultureInfo.InvariantCulture, $"用户: {SensitiveDisplay.Text(model, row.UserName ?? "—")}")),
             Loc.T(string.Create(CultureInfo.InvariantCulture, $"父进程 PID: {row.ParentPid}")),
             Loc.T(string.Create(CultureInfo.InvariantCulture, $"发布者/签名: {row.Publisher ?? "—"} / {row.Signature ?? "—"}")),
             Loc.T(string.Create(CultureInfo.InvariantCulture, $"优先级: {PriorityName(row.Priority)} · 会话 {row.SessionId}")),

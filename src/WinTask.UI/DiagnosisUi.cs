@@ -63,7 +63,7 @@ public static class DiagnosisUi
                 ? "部分结果 · " + report.ElapsedMs.ToString("0.0", CultureInfo.InvariantCulture) + " ms"
                 : "单轮 " + report.ElapsedMs.ToString("0.0", CultureInfo.InvariantCulture) + " ms · 本地确定性规则";
             headRight.Children.Add(new Text(meta) { Class = "wt-hist-muted" });
-            headRight.Children.Add(UiKit.Button("历史警告", model.OpenWarningCenter, "small ghost", tooltip: "查看历史警告", icon: WtIcons.History));
+            headRight.Children.Add(UiKit.Button("历史警告", model.OpenWarningCenter, "small ghost", tooltip: "查看历史警告"));
             head.Children.Add(headRight);
             container.Children.Add(head);
         }
@@ -190,7 +190,6 @@ public static class DiagnosisUi
             Class = "wt-diag-strip-title",
             Children =
             [
-                UiKit.Icon(WtIcons.Alert, 14),
                 new Text("诊断提醒"),
                 new Span(visibleCount.ToString(CultureInfo.InvariantCulture)) { Class = "wt-mini-badge" },
             ],
@@ -240,8 +239,7 @@ public static class DiagnosisUi
             historyCount > 0 ? "历史警告 (" + historyCount.ToString(CultureInfo.InvariantCulture) + ")" : "历史警告",
             model.OpenWarningCenter,
             "small ghost",
-            tooltip: "查看历史警告（横幅消失后仍可回看）",
-            icon: WtIcons.History));
+            tooltip: "查看历史警告（横幅消失后仍可回看）"));
         head.Children.Add(controls);
         return head;
     }

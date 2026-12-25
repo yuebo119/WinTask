@@ -17,19 +17,19 @@ public sealed class SettingsPane : Component
 
     private static readonly SettingCategory[] s_categories =
     [
-        new("appearance", "外观与主题", "主题、强调色、界面密度与动效偏好；所有更改即时生效并自动保存。", WtIcons.Sun),
-        new("process", "进程与视图", "应用分组口径与进程页分区方式，仅影响“应用”视图。", WtIcons.Apps),
-        new("startup", "启动与窗口", "登录启动、默认页面、窗口关闭行为与全局热键。", WtIcons.Rocket),
-        new("refresh", "采样与刷新", "前台与后台采样节拍、图表时间范围与刷新状态。", WtIcons.Refresh),
-        new("components", "托盘与监控", "托盘图标、悬停卡片、桌面与任务栏监控及告警阈值。", WtIcons.Cpu),
-        new("history", "历史与接口", "本地历史、保留策略与只读 MCP 接口；数据仅保存在本机。", WtIcons.History),
-        new("alerts", "提醒与诊断", "诊断横幅、通知提示、历史警告与泄漏提示。", WtIcons.Alert),
-        new("rules", "规则与自动化", "按进程名或路径匹配并设置优先级或效率模式，支持回滚。", WtIcons.Sliders),
-        new("permission", "权限与系统", "当前权限、按次 UAC 提权与任务管理器替换（IFEO）。", WtIcons.Shield),
-        new("cleanup", "存储与清理", "清理临时文件与旧版原生库；不会触碰用户数据或其他文件。", WtIcons.Folder),
-        new("language", "语言与区域", "界面语言与数字、单位格式；切换后立即生效。", WtIcons.Globe),
-        new("update", "更新与版本", "GitHub Releases 版本检查、下载校验与失败回滚。", WtIcons.ArrowDown),
-        new("about", "关于", "版本信息、项目支持、开源许可与诊断工具。", WtIcons.Info),
+        new("appearance", "外观", "主题、行密度、强调色与动效。", WtIcons.Sun),
+        new("process", "进程", "进程分组与列表分区方式。", WtIcons.Apps),
+        new("startup", "启动与窗口", "登录启动、默认页面、关闭行为与窗口选项。", WtIcons.Rocket),
+        new("refresh", "刷新", "采样间隔、图表时间范围与刷新控制。", WtIcons.Refresh),
+        new("components", "任务栏与托盘", "托盘图标、悬停卡片、任务栏与桌面监视。", WtIcons.Cpu),
+        new("history", "历史记录", "本地历史、保留策略与 MCP 接口。", WtIcons.History),
+        new("alerts", "通知与诊断", "诊断横幅、通知提示与历史警告。", WtIcons.Alert),
+        new("rules", "规则", "按进程名或路径设置优先级或效率模式。", WtIcons.Sliders),
+        new("permission", "隐私和安全性", "敏感信息显示、权限与系统集成。", WtIcons.Shield),
+        new("cleanup", "存储", "清理临时文件与旧版本地组件。", WtIcons.Folder),
+        new("language", "语言和区域", "界面语言与数字格式。", WtIcons.Globe),
+        new("update", "更新", "版本检查、下载与更新回退。", WtIcons.ArrowDown),
+        new("about", "关于", "版本信息、许可与诊断工具。", WtIcons.Info),
     ];
 
     private readonly ScrollController _controller = new();
@@ -180,7 +180,7 @@ public sealed class SettingsPane : Component
             Class = "wt-settings-footer",
             Children =
             [
-                new Text("更改即时生效并自动持久化到本地") { Class = "wt-settings-footnote" },
+                new Text("更改会自动保存") { Class = "wt-settings-footnote" },
                 UiKit.Button("完成", model.CloseSettings, "primary"),
             ],
         };
@@ -189,7 +189,7 @@ public sealed class SettingsPane : Component
             Class = "wt-settings",
             Children =
             [
-                Overlays.DialogHeader(WtIcons.Settings, "设置", "统一管理外观、行为、数据与系统集成；所有更改即时生效并自动保存。", model.CloseSettings),
+                Overlays.DialogHeader(WtIcons.Settings, "设置", "管理 WinTask 的外观、行为、数据与系统集成。", model.CloseSettings),
                 bodyRow,
                 footer,
             ],

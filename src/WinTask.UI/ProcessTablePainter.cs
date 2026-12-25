@@ -995,7 +995,7 @@ internal sealed class ProcessTablePainter
 
             if (isHovered || isSelected)
             {
-                DrawMoreButton(dc, palette, cellX, width, centerY);
+                DrawMoreButton(dc, palette, cellX, width, centerY, isHovered);
             }
         }
     }
@@ -1129,9 +1129,10 @@ internal sealed class ProcessTablePainter
         }
 
         string displayTitle = exeHint is null ? title : title + " (" + exeHint + ")";
+        bool showSensitive = SensitiveDisplay.IsVisible(table.Model);
         bool hasPath = !string.IsNullOrWhiteSpace(row.Path);
-        string pathText = hasPath ? row.Path! : Loc.T("路径不可用");
-        string meta = BuildHoverMeta(viewRow, row);
+        string pathText = hasPath ? SensitiveDisplay.Text(showSensitive, row.Path!) : Loc.T("路径不可用");
+        string meta = BuildHoverMeta(viewRow, row, showSensitive);
         string rightText = viewRow.IsGroup
             ? string.Create(CultureInfo.InvariantCulture, $"{viewRow.ChildCount} ") + Loc.T("个进程")
             : "PID " + row.Pid.ToString(CultureInfo.InvariantCulture);
@@ -1237,12 +1238,12 @@ internal sealed class ProcessTablePainter
         }
     }
 
-    private static string BuildHoverMeta(ProcessViewRow viewRow, ProcessRowView row)
+    private static string BuildHoverMeta(ProcessViewRow viewRow, ProcessRowView row, bool showSensitive)
     {
         var parts = new List<string>(5);
         if (!viewRow.IsGroup && !string.IsNullOrWhiteSpace(row.UserName))
         {
-            parts.Add(Loc.T("用户") + " " + row.UserName);
+            parts.Add(Loc.T("用户") + " " + SensitiveDisplay.Text(showSensitive, row.UserName));
         }
 
         if (row.IsProtected)
@@ -1302,21 +1303,17 @@ internal sealed class ProcessTablePainter
         return cursorX + badgeWidth + 5f;
     }
 
-    private static void DrawMoreButton(DrawingContext dc, ProcessTablePalette palette, float cellX, float nameWidth, float centerY)
+    private static void DrawMoreButton(DrawingContext dc, ProcessTablePalette palette, float cellX, float nameWidth, float centerY, bool emphasized)
     {
-        const float buttonSize = 24f;
-        const float margin = 6f;
-        float buttonX = Math.Max(cellX + 4f, cellX + nameWidth - margin - buttonSize);
-        float buttonY = centerY - (buttonSize * 0.5f);
-        var button = new Rect(buttonX, buttonY, buttonSize, buttonSize);
-        dc.FillRoundRect(new RoundRect(button, 5f), palette.CardBg);
-        dc.StrokeRoundRect(new RoundRect(button, 5f), palette.BorderSubtle, new Stroke(1f));
-        float centerX = buttonX + (buttonSize * 0.5f);
+        const float dotSize = 2.6f;
+        const float spacing = 5f;
+        float centerX = cellX + nameWidth - 18f;
+        Color dotColor = emphasized ? palette.Fg2 : palette.MutedFg;
         for (int i = -1; i <= 1; i++)
         {
-            float dotX = centerX + (i * 5.5f) - 1.75f;
-            var dot = new Rect(dotX, centerY - 1.75f, 3.5f, 3.5f);
-            dc.FillRoundRect(new RoundRect(dot, 1.75f), palette.Fg2);
+            float x = centerX + (i * spacing) - (dotSize * 0.5f);
+            var dot = new Rect(x, centerY - (dotSize * 0.5f), dotSize, dotSize);
+            dc.FillRoundRect(new RoundRect(dot, dotSize * 0.5f), dotColor);
         }
     }
 
@@ -1432,7 +1429,8 @@ internal sealed class ProcessTablePainter
     private string CellText(ProcessColumnKey key, ProcessRowView row, ProcessTable table, double totalMemory)
     {
         bool percent = table.ResourcePercentMode;
-        var cacheKey = new CellTextKey(row.Key, row.Name, key, percent);
+        bool showSensitive = SensitiveDisplay.IsVisible(table.Model);
+        var cacheKey = new CellTextKey(row.Key, row.Name, key, percent, showSensitive);
         if (_cellTextCache.TryGetValue(cacheKey, out string? cached))
         {
             return cached;
@@ -1460,6 +1458,10 @@ internal sealed class ProcessTablePainter
                 table.TotalDiskBytesPerSecond,
                 table.TotalNetworkCapacityMbps),
         };
+        if (!showSensitive && key is ProcessColumnKey.Path or ProcessColumnKey.CommandLine or ProcessColumnKey.UserName)
+        {
+            text = SensitiveDisplay.Text(false, text);
+        }
 
         if (_cellTextCache.Count >= 2048)
         {
@@ -1470,7 +1472,7 @@ internal sealed class ProcessTablePainter
         return text;
     }
 
-    private readonly record struct CellTextKey(ProcessKey ProcessKey, string Name, ProcessColumnKey Column, bool Percent);
+    private readonly record struct CellTextKey(ProcessKey ProcessKey, string Name, ProcessColumnKey Column, bool Percent, bool ShowSensitive);
 
     private static bool IsHeatColumn(ProcessColumnKey key) => key is ProcessColumnKey.Cpu or ProcessColumnKey.CpuUtility or ProcessColumnKey.Memory
         or ProcessColumnKey.Disk or ProcessColumnKey.Network or ProcessColumnKey.Gpu;
@@ -1488,10 +1490,10 @@ internal sealed class ProcessTablePainter
         };
         double alpha = level switch
         {
-            HeatLevel.Low => palette.IsDark ? 0.13 : 0.07,
-            HeatLevel.Medium => palette.IsDark ? 0.20 : 0.12,
-            HeatLevel.High => palette.IsDark ? 0.29 : 0.19,
-            HeatLevel.Critical => palette.IsDark ? 0.43 : 0.28,
+            HeatLevel.Low => palette.IsDark ? 0.045 : 0.04,
+            HeatLevel.Medium => palette.IsDark ? 0.075 : 0.075,
+            HeatLevel.High => palette.IsDark ? 0.115 : 0.12,
+            HeatLevel.Critical => palette.IsDark ? 0.17 : 0.17,
             _ => 0,
         };
         if (palette.HighContrast)
@@ -1500,6 +1502,16 @@ internal sealed class ProcessTablePainter
         }
 
         return Color.FromRgba(r, g, b, (byte)Math.Clamp((int)Math.Round(alpha * 255d), 0, 255));
+    }
+
+    private static void PaintHeatCell(DrawingContext dc, ProcessTablePalette palette, Rect rect, ProcessColumnKey key, HeatLevel level)
+    {
+        dc.FillRect(rect, HeatTint(key, level, palette));
+        if (rect.Width > 1f && rect.Height > 1f)
+        {
+            var sheen = new Rect(rect.X, rect.Y, rect.Width, MathF.Max(1f, rect.Height * 0.42f));
+            dc.FillRect(sheen, Color.FromRgba(255, 255, 255, (byte)(palette.IsDark ? 5 : 8)));
+        }
     }
 
     private void DrawTextCell(
@@ -1578,7 +1590,7 @@ internal sealed class ProcessTablePainter
         HeatLevel level = heatValue is > 0 ? HeatMap.Classify(heatKey, heatValue, totalMemory) : HeatLevel.None;
         if (level != HeatLevel.None)
         {
-            dc.FillRect(new Rect(x, y, width, rowHeight), HeatTint(heatKey, level, palette));
+            PaintHeatCell(dc, palette, new Rect(x, y, width, rowHeight), heatKey, level);
             _paintedHeatCells++;
             dc.PaintLayout(layout, new Point(right - layout.Width, centerY - layout.Height * 0.5f), palette.Fg2);
             return;

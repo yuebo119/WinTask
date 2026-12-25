@@ -416,7 +416,7 @@ public static partial class Overlays
             items.Add(new PaletteItem("操作", "打开资源监视器", "操作", model.OpenResourceMonitor));
         }
 
-        string[] categories = ["外观与主题", "进程与视图", "启动与窗口", "采样与刷新", "托盘与监控", "历史与接口", "提醒与诊断", "规则与自动化", "权限与系统", "存储与清理", "语言与区域", "更新与版本", "关于"];
+        string[] categories = ["外观", "进程", "启动", "刷新", "任务栏与托盘", "历史记录", "通知与诊断", "规则", "隐私和安全性", "存储", "语言和区域", "更新", "关于"];
         string[] categoryKeys = ["appearance", "process", "startup", "refresh", "components", "history", "alerts", "rules", "permission", "cleanup", "language", "update", "about"];
         for (int i = 0; i < categories.Length; i++)
         {
@@ -700,62 +700,66 @@ public static partial class Overlays
         {
             case "process":
                 nodes.Add(ChoiceRow(
-                    "应用分组口径",
-                    "按应用身份与进程树聚合子进程，排除系统宿主与独立窗口应用；也可改为按可执行文件名传统归组",
-                    ["应用身份 + 进程树（推荐）", "按可执行文件名"],
+                    "分组方式",
+                    "按应用身份和进程树分组，或按可执行文件名分组。",
+                    ["应用身份和进程树", "可执行文件名"],
                     settings.ProcessTable.GroupingMode == ProcessGroupingMode.ExecutableName ? 1 : 0,
                     index => model.UpdateSettings(s => s.ProcessTable.GroupingMode = index == 1 ? ProcessGroupingMode.ExecutableName : ProcessGroupingMode.AppIdentityTree)));
                 nodes.Add(ChoiceRow(
-                    "进程页分区",
-                    "按应用、后台进程与 Windows 进程分区展示，或合并为统一列表按同一口径排序",
-                    ["应用 / 后台 / Windows 分区", "统一列表（不分区）"],
+                    "列表分区",
+                    "按应用、后台进程和 Windows 进程分区，或显示为一个列表。",
+                    ["按类型分区", "统一列表"],
                     settings.ProcessTable.PartitionMode == ProcessPartitionMode.Unified ? 1 : 0,
                     index => model.UpdateSettings(s => s.ProcessTable.PartitionMode = index == 1 ? ProcessPartitionMode.Unified : ProcessPartitionMode.Sections)));
-                nodes.Add(Notice("归属规则：有可见窗口的进程作为应用入口；同一应用身份且位于其进程树内的进程按“同一可执行文件”或“子进程树”归入，并在展开行的名称后显示归属原因。拥有独立可见窗口的其他应用、系统宿主（如 conhost、RuntimeBroker、svchost）与 Explorer 启动边界不会被合并。"));
-                nodes.Add(Notice("统一列表只移除分区标题，不会合并无关进程；每个进程在任一模式下只出现一次；组汇总仅累加有效数值，缺失值不按 0 计，电源使用情况取组内最高档。"));
+                nodes.Add(Notice("带有可见窗口的进程作为应用入口；系统宿主和独立窗口应用不合并。统一列表仅隐藏分区标题。"));
                 break;
 
             case "startup":
-                nodes.Add(SwitchRow("登录 Windows 时启动", "写入当前用户启动项，登录后自动启动 WinTask；可随时关闭", settings.Startup.LaunchOnLogin, on => _ = model.SetAutostartAsync(on)));
-                nodes.Add(ChoiceRow("默认页面", "应用启动后默认打开的页面", ["进程", "性能"], settings.Startup.DefaultPage == AppPage.Performance ? 1 : 0,
+                nodes.Add(SwitchRow("开机时启动", "登录 Windows 后自动启动 WinTask。", settings.Startup.LaunchOnLogin, on => _ = model.SetAutostartAsync(on)));
+                nodes.Add(ChoiceRow("启动页", "打开应用时显示的页面。", ["进程", "性能"], settings.Startup.DefaultPage == AppPage.Performance ? 1 : 0,
                     index => model.UpdateSettings(s => s.Startup.DefaultPage = index == 1 ? AppPage.Performance : AppPage.Processes)));
-                nodes.Add(ChoiceRow("关闭窗口行为", "关闭主窗口时直接退出，或隐藏到系统托盘继续在后台运行", ["退出", "保留在托盘"], settings.Startup.CloseBehavior == CloseBehavior.MinimizeToTray ? 1 : 0,
+                nodes.Add(ChoiceRow("关闭窗口时", "关闭主窗口时退出应用或最小化到托盘。", ["退出应用", "最小化到托盘"], settings.Startup.CloseBehavior == CloseBehavior.MinimizeToTray ? 1 : 0,
                     index => model.UpdateSettings(s => s.Startup.CloseBehavior = index == 1 ? CloseBehavior.MinimizeToTray : CloseBehavior.Exit)));
-                nodes.Add(SwitchRow("全局热键 Ctrl+Alt+Esc", "使用全局快捷键快速显示或隐藏主窗口", settings.Startup.GlobalHotKeyEnabled, on => model.UpdateSettings(s => s.Startup.GlobalHotKeyEnabled = on)));
-                nodes.Add(SwitchRow("窗口始终置顶", "让主窗口保持在其他窗口之上，便于持续监控", settings.Startup.AlwaysOnTop, on => model.UpdateSettings(s => s.Startup.AlwaysOnTop = on)));
+                nodes.Add(SwitchRow("全局热键", "使用 Ctrl+Alt+Esc 显示或隐藏主窗口。", settings.Startup.GlobalHotKeyEnabled, on => model.UpdateSettings(s => s.Startup.GlobalHotKeyEnabled = on)));
+                nodes.Add(SwitchRow("窗口始终置顶", "让 WinTask 保持在其他窗口上方。", settings.Startup.AlwaysOnTop, on => model.UpdateSettings(s => s.Startup.AlwaysOnTop = on)));
                 break;
 
             case "components":
-                nodes.Add(SwitchRow("托盘图标", "在系统托盘显示 WinTask 状态图标", settings.Components.TrayIconEnabled, on => model.UpdateSettings(s => s.Components.TrayIconEnabled = on)));
-                nodes.Add(SwitchRow("托盘图标显示实时 CPU 状态", "通过托盘图标活性点颜色反映 CPU 负载（每秒刷新）；悬停卡片始终显示 CPU、内存与进程摘要", settings.Components.TrayShowCpu, on => model.UpdateSettings(s => s.Components.TrayShowCpu = on)));
-                nodes.Add(SwitchRow("托盘悬停状态卡片", "悬停托盘图标时显示统一状态卡片，包含 CPU、内存、进程数与实时/暂停状态", settings.Components.TrayHoverCard, on => model.UpdateSettings(s => s.Components.TrayHoverCard = on)));
-                nodes.Add(SwitchRow("托盘右键菜单", "右键托盘图标时显示快捷操作菜单", settings.Components.TrayContextMenu, on => model.UpdateSettings(s => s.Components.TrayContextMenu = on)));
-                nodes.Add(SwitchRow("从托盘打开时切到进程页", "从托盘菜单或点击托盘图标恢复窗口时自动切换到进程页", settings.Components.OpenFromTrayToProcesses, on => model.UpdateSettings(s => s.Components.OpenFromTrayToProcesses = on)));
-                nodes.Add(ChoiceRow("偏高阈值", "用于托盘与桌面/任务栏监控着色，不影响进程表热力图", ["60%", "70%", "80%"], settings.Components.WarningThresholdPercent switch { 60 => 0, 70 => 1, _ => 2 },
+                nodes.Add(SwitchRow("显示托盘图标", "在通知区域显示 WinTask 图标。", settings.Components.TrayIconEnabled, on => model.UpdateSettings(s => s.Components.TrayIconEnabled = on)));
+                nodes.Add(SwitchRow("托盘图标显示 CPU 状态", "用图标颜色反映当前 CPU 负载。", settings.Components.TrayShowCpu, on => model.UpdateSettings(s => s.Components.TrayShowCpu = on)));
+                nodes.Add(SwitchRow("托盘悬停卡片", "悬停托盘图标时显示 CPU、内存和进程摘要。", settings.Components.TrayHoverCard, on => model.UpdateSettings(s => s.Components.TrayHoverCard = on)));
+                nodes.Add(SwitchRow("托盘右键菜单", "右键单击托盘图标时显示快捷菜单。", settings.Components.TrayContextMenu, on => model.UpdateSettings(s => s.Components.TrayContextMenu = on)));
+                nodes.Add(SwitchRow("从托盘打开时转到进程", "恢复窗口时自动切换到进程页。", settings.Components.OpenFromTrayToProcesses, on => model.UpdateSettings(s => s.Components.OpenFromTrayToProcesses = on)));
+                nodes.Add(ChoiceRow("警告阈值", "用于托盘和监视器着色。", ["60%", "70%", "80%"], settings.Components.WarningThresholdPercent switch { 60 => 0, 70 => 1, _ => 2 },
                     index => model.UpdateSettings(s => s.Components.WarningThresholdPercent = index switch { 0 => 60, 1 => 70, _ => 80 })));
-                nodes.Add(ChoiceRow("严重阈值", "必须高于偏高阈值；用于监控的高负载提醒着色", ["80%", "90%", "95%"], settings.Components.CriticalThresholdPercent switch { 80 => 0, 90 => 1, _ => 2 },
+                nodes.Add(ChoiceRow("严重阈值", "高于警告阈值，用于高负载提醒着色。", ["80%", "90%", "95%"], settings.Components.CriticalThresholdPercent switch { 80 => 0, 90 => 1, _ => 2 },
                     index => model.UpdateSettings(s => s.Components.CriticalThresholdPercent = index switch { 0 => 80, 1 => 90, _ => 95 })));
-                nodes.Add(SwitchRow("桌面监控", "在桌面右上角显示置顶的 CPU 与内存监控卡片；不安装服务或驱动，不改变进程表热力图", settings.Components.DesktopMonitorEnabled, on => model.UpdateSettings(s => s.Components.DesktopMonitorEnabled = on)));
-                nodes.Add(SwitchRow("任务栏监控", "在任务栏通知区域显示紧凑的 CPU 与内存监控条；按偏高与严重阈值着色", settings.Components.TaskbarMonitorEnabled, on => model.UpdateSettings(s => s.Components.TaskbarMonitorEnabled = on)));
-                nodes.Add(Notice("WinTask 不安装常驻特权服务或驱动；需要管理员权限的操作按次通过 UAC Helper 执行，执行后立即退出。"));
+                nodes.Add(SwitchRow("桌面监视器", "在桌面右上角显示 CPU 和内存卡片。", settings.Components.DesktopMonitorEnabled, on => model.UpdateSettings(s => s.Components.DesktopMonitorEnabled = on)));
+                nodes.Add(SwitchRow("任务栏监视器", "在任务栏通知区域显示 CPU 和内存信息。", settings.Components.TaskbarMonitorEnabled, on => model.UpdateSettings(s => s.Components.TaskbarMonitorEnabled = on)));
+                nodes.Add(Notice("WinTask 不安装后台服务或驱动；需要管理员权限的操作按次通过 UAC 确认。"));
                 break;
 
             case "refresh":
-                nodes.Add(ChoiceRow("前台刷新间隔", "前台运行时进程与性能数据的采样间隔（后台最小化后使用后台间隔）", ["0.5 秒", "1 秒", "2 秒", "5 秒"],
+                nodes.Add(ChoiceRow("前台刷新频率", "窗口处于前台时的采样间隔。", ["0.5 秒", "1 秒", "2 秒", "5 秒"],
                     settings.Refresh.ForegroundIntervalSeconds switch { 0.5 => 0, 1 => 1, 2 => 2, _ => 3 },
                     index => model.SetInterval(index switch { 0 => 0.5, 1 => 1, 2 => 2, _ => 5 })));
-                nodes.Add(ChoiceRow("后台刷新间隔", "窗口最小化或隐藏到托盘后的采样间隔，降低空闲资源占用", ["1 秒", "2 秒", "5 秒", "10 秒"],
+                nodes.Add(ChoiceRow("后台刷新频率", "窗口最小化或隐藏后的采样间隔。", ["1 秒", "2 秒", "5 秒", "10 秒"],
                     settings.Startup.BackgroundIntervalSeconds switch { 1 => 0, 2 => 1, 5 => 2, _ => 3 },
                     index => model.UpdateSettings(s => s.Startup.BackgroundIntervalSeconds = index switch { 0 => 1, 1 => 2, 2 => 5, _ => 10 })));
-                nodes.Add(ChoiceRow("图表时间窗口", "性能图表默认显示的时间范围", ["60 秒", "120 秒", "300 秒"],
+                nodes.Add(ChoiceRow("图表时间范围", "性能图表默认显示的时间长度。", ["60 秒", "120 秒", "300 秒"],
                     settings.Refresh.ChartWindowSeconds switch { 60 => 0, 120 => 1, _ => 2 },
                     index => model.UpdateSettings(s => s.Refresh.ChartWindowSeconds = index switch { 0 => 60, 1 => 120, _ => 300 })));
-                nodes.Add(SwitchRow("暂停刷新", "暂停采样并保留最后一帧，恢复后继续刷新", model.Ui.Peek().Paused, _ => model.TogglePause()));
-                nodes.Add(SwitchRow("CPU 图表显示内核时间", "在 CPU 总利用率图表上叠加内核时间曲线（也可在图表右键菜单切换）", settings.Refresh.ShowKernelTime, on => model.SetShowKernelTime(on)));
-                nodes.Add(Notice("采样线程使用较低优先级；数据源失败时自动降级并显示 — 或旧值，不伪造 0。"));
+                nodes.Add(SwitchRow("暂停刷新", "暂停采样并保留当前数据。", model.Ui.Peek().Paused, _ => model.TogglePause()));
+                nodes.Add(SwitchRow("显示内核时间", "在 CPU 图表中显示内核时间。", settings.Refresh.ShowKernelTime, on => model.SetShowKernelTime(on)));
+                nodes.Add(Notice("数据源不可用时显示 —，不会以 0 代替。"));
                 break;
 
             case "permission":
+                nodes.Add(SwitchRow(
+                    "显示敏感信息",
+                    "显示完整的路径、命令行、用户账户和网络地址。关闭后这些信息统一显示为“已脱敏”。",
+                    settings.Privacy.ShowSensitiveInfo,
+                    on => model.UpdateSettings(s => s.Privacy.ShowSensitiveInfo = on)));
                 nodes.Add(new Div
                 {
                     Class = "wt-field-row",
@@ -766,20 +770,19 @@ public static partial class Overlays
                             Class = "wt-field-text",
                             Children =
                             [
-                                new Text("当前权限：" + (model.Runtime.IsElevated ? "管理员" : "标准权限")) { Class = "wt-field-label" },
-                                new Text("默认以标准权限运行；需要管理员权限的操作按次通过 UAC 提权，不常驻提权进程") { Class = "wt-field-desc" },
+                                new Text("当前权限") { Class = "wt-field-label" },
+                                new Text(model.Runtime.IsElevated ? "当前以管理员权限运行。" : "当前以标准权限运行。") { Class = "wt-field-desc" },
                             ],
                         },
                         UiKit.Button("以管理员身份重启", () => _ = RestartElevatedAsync(model), "small", disabled: model.RestartElevatedAsync is null, tooltip: model.RestartElevatedAsync is null ? "当前环境不支持" : null),
                     ],
                 });
-                nodes.Add(Notice("UAC Helper：同 exe 子模式 `--elevated-helper`，命名管道 PIPE_REJECT_REMOTE_CLIENTS + 显式 ACL，校验 PID/映像路径/签名/用户 SID/会话/完整性/一次性 nonce；单命令、10 秒超时、执行后退出。"));
-                string statusText = ui.ReplacementStatus switch
+                string replacementDesc = ui.ReplacementStatus switch
                 {
-                    TaskManagerReplacementStatus.Enabled => "已由 WinTask 启用",
-                    TaskManagerReplacementStatus.Conflict => "检测到第三方 Debugger 冲突",
-                    TaskManagerReplacementStatus.Error => "无法读取状态",
-                    _ => "未启用（默认关闭）",
+                    TaskManagerReplacementStatus.Enabled => "已启用。启用后可从任务管理器入口打开 WinTask，并支持一键恢复。",
+                    TaskManagerReplacementStatus.Conflict => "存在配置冲突。请检查当前的调试器设置。",
+                    TaskManagerReplacementStatus.Error => "无法读取状态。",
+                    _ => "未启用。启用后可从任务管理器入口打开 WinTask，并支持一键恢复。",
                 };
                 nodes.Add(new Div
                 {
@@ -791,8 +794,8 @@ public static partial class Overlays
                             Class = "wt-field-text",
                             Children =
                             [
-                                new Text("替换任务管理器（IFEO）") { Class = "wt-field-label" },
-                                new Text("当前状态：" + statusText + "；不删除 taskmgr.exe，不覆盖第三方 Debugger，安全模式下不启用") { Class = "wt-field-desc" },
+                                new Text("替换任务管理器") { Class = "wt-field-label" },
+                                new Text(replacementDesc) { Class = "wt-field-desc" },
                             ],
                         },
                         UiKit.Button(
@@ -801,7 +804,7 @@ public static partial class Overlays
                             "small"),
                     ],
                 });
-                nodes.Add(Notice("替换任务管理器：默认关闭，启用需 UAC 与自检（受保护目录 + 有效签名 + 非安全模式 + 无第三方 Debugger 冲突）；不删除 taskmgr.exe，不覆盖第三方配置，可一键恢复。部分安全软件可能将 IFEO 替换标记为可疑，请保留安装器/说明并使用全局热键 Ctrl+Alt+Esc 作为替代入口。"));
+                nodes.Add(Notice("替换任务管理器默认关闭。启用需要管理员确认并通过环境检查；不会删除 taskmgr.exe，安全模式下不生效。"));
                 break;
 
             case "history":
@@ -821,20 +824,20 @@ public static partial class Overlays
                 break;
 
             case "language":
-                nodes.Add(ChoiceRow("界面语言", "选择界面显示语言；进程名、命令行与路径保持原文显示", ["跟随系统", "简体中文", "English"],
+                nodes.Add(ChoiceRow("界面语言", "选择应用界面使用的语言。", ["跟随系统", "简体中文", "English"],
                     settings.Language.Preference switch { LanguagePreference.SimplifiedChinese => 1, LanguagePreference.English => 2, _ => 0 },
                     index => model.UpdateSettings(s => s.Language.Preference = index switch { 1 => LanguagePreference.SimplifiedChinese, 2 => LanguagePreference.English, _ => LanguagePreference.System })));
-                nodes.Add(Notice("数字与单位按当前区域格式显示；容量使用 1024 进制，网络速率使用 1000 进制；N/A 统一显示 — 并永远排在最后。"));
+                nodes.Add(Notice("数字和单位按系统区域格式显示。"));
                 break;
 
             case "update":
                 nodes.Add(BuildAboutUpdateCard(model, ui));
-                nodes.Add(SwitchRow("启动后检查更新", "窗口就绪后延迟在后台查询 GitHub Releases 最新正式版本；只访问 GitHub Releases，不发送遥测或设备标识；关闭后仍可在本页手动检查", settings.Update.CheckOnStartup, on => model.UpdateSettings(s => s.Update.CheckOnStartup = on)));
-                nodes.Add(ChoiceRow("启动检查延迟", "延迟检查以避免与启动采样和界面初始化争用资源", ["5 秒", "15 秒", "30 秒", "60 秒"],
+                nodes.Add(SwitchRow("启动时检查更新", "应用启动后在后台检查 GitHub Releases 上的新版本。", settings.Update.CheckOnStartup, on => model.UpdateSettings(s => s.Update.CheckOnStartup = on)));
+                nodes.Add(ChoiceRow("检查延迟", "启动后延迟检查，减少对启动的影响。", ["5 秒", "15 秒", "30 秒", "60 秒"],
                     settings.Update.StartupCheckDelaySeconds switch { 5 => 0, 15 => 1, 30 => 2, _ => 3 },
                     index => model.UpdateSettings(s => s.Update.StartupCheckDelaySeconds = index switch { 0 => 5, 1 => 15, 2 => 30, _ => 60 })));
-                nodes.Add(Notice("更新检查只读取 GitHub Releases 元数据与 SHA256SUMS.txt，不发送使用数据或设备标识。下载限制 256 MB 并校验 SHA-256、PE 头与 Authenticode 策略（未签名构建需明确确认）；下载完成后提示“重启并更新”。取消启动提醒后同一版本不会重复提醒，仍可手动检查。"));
-                nodes.Add(Notice("更新失败、网络不可用或取消下载不会改动当前版本；若更新后新版本无法正常启动，更新器会自动回滚并重新启动旧版本。"));
+                nodes.Add(Notice("仅访问 GitHub Releases，不发送使用数据或设备标识。"));
+                nodes.Add(Notice("更新失败或新版本无法启动时，会自动恢复当前版本。"));
                 break;
 
             case "about":
@@ -846,19 +849,19 @@ public static partial class Overlays
                 break;
 
             default:
-                nodes.Add(ChoiceRow("主题", "选择浅色、深色或跟随系统外观", ["浅色", "深色", "跟随系统"],
+                nodes.Add(ChoiceRow("主题", "选择浅色、深色或跟随系统。", ["浅色", "深色", "跟随系统"],
                     settings.Appearance.Theme switch { AppTheme.Light => 0, AppTheme.Dark => 1, _ => 2 },
                     index => model.UpdateSettings(s => s.Appearance.Theme = index switch { 0 => AppTheme.Light, 1 => AppTheme.Dark, _ => AppTheme.System })));
-                nodes.Add(ChoiceRow("行密度", "控制列表行高：舒适 32 px 或紧凑 28 px", ["舒适 32", "紧凑 28"],
+                nodes.Add(ChoiceRow("行密度", "设置列表行高。", ["舒适", "紧凑"],
                     settings.Appearance.Density == RowDensity.Compact ? 1 : 0,
                     index => model.UpdateSettings(s => s.Appearance.Density = index == 0 ? RowDensity.Comfortable : RowDensity.Compact)));
-                nodes.Add(ChoiceRow("强调色", "用于焦点、选中与主操作，热力图保持独立语义色", ["跟随系统", "蓝", "靛蓝", "青", "玫红"],
+                nodes.Add(ChoiceRow("强调色", "用于突出显示选中项和重点操作。", ["跟随系统", "蓝", "靛蓝", "青", "玫红"],
                     settings.Appearance.Accent switch { AccentColor.Blue => 1, AccentColor.Indigo => 2, AccentColor.Teal => 3, AccentColor.Rose => 4, _ => 0 },
                     index => model.UpdateSettings(s => s.Appearance.Accent = index switch { 1 => AccentColor.Blue, 2 => AccentColor.Indigo, 3 => AccentColor.Teal, 4 => AccentColor.Rose, _ => AccentColor.System })));
-                nodes.Add(SwitchRow("状态栏显示", "在窗口底部显示采样状态、权限与数据源健康信息", settings.Appearance.ShowStatusBar, on => model.UpdateSettings(s => s.Appearance.ShowStatusBar = on)));
-                nodes.Add(SwitchRow("经典菜单栏", "显示文件、选项、查看与帮助菜单；默认隐藏，推荐使用命令面板（Ctrl+K）", settings.Appearance.ShowClassicMenuBar, on => model.UpdateSettings(s => s.Appearance.ShowClassicMenuBar = on)));
-                nodes.Add(SwitchRow("减少动效", "关闭页面切换、弹层与列表重排动画，仅保留必要的状态反馈", settings.Appearance.ReduceMotion, on => model.UpdateSettings(s => s.Appearance.ReduceMotion = on)));
-                nodes.Add(SwitchRow("高对比度", "强化文字与边框对比，同时遵循系统的高对比度设置", settings.Appearance.HighContrast, on => model.UpdateSettings(s => s.Appearance.HighContrast = on)));
+                nodes.Add(SwitchRow("状态栏", "在窗口底部显示运行状态和数据源信息。", settings.Appearance.ShowStatusBar, on => model.UpdateSettings(s => s.Appearance.ShowStatusBar = on)));
+                nodes.Add(SwitchRow("经典菜单栏", "显示传统菜单栏，也可随时使用 Ctrl+K。", settings.Appearance.ShowClassicMenuBar, on => model.UpdateSettings(s => s.Appearance.ShowClassicMenuBar = on)));
+                nodes.Add(SwitchRow("减少动效", "减少页面和面板动画。", settings.Appearance.ReduceMotion, on => model.UpdateSettings(s => s.Appearance.ReduceMotion = on)));
+                nodes.Add(SwitchRow("高对比度", "增强文字和边框的对比度。", settings.Appearance.HighContrast, on => model.UpdateSettings(s => s.Appearance.HighContrast = on)));
                 break;
         }
 
@@ -868,7 +871,7 @@ public static partial class Overlays
     private static void BuildCleanupSettingsContent(NodeList nodes, AppModel model)
     {
         AppSettings settings = model.Settings;
-        nodes.Add(ChoiceRow("清理时机", "自动清理过期临时文件与旧版原生库的时机；启动清理在后台线程执行，不阻塞界面", ["启动时（推荐）", "退出时", "启动与退出时", "定时清理", "仅手动"],
+        nodes.Add(ChoiceRow("自动清理", "自动清理临时文件和旧组件的时间。", ["启动时", "退出时", "启动和退出时", "定时", "仅手动"],
             settings.Cleanup.Trigger switch
             {
                 CleanupTrigger.OnStartup => 0,
@@ -885,17 +888,17 @@ public static partial class Overlays
                 3 => CleanupTrigger.Periodic,
                 _ => CleanupTrigger.Manual,
             })));
-        nodes.Add(ChoiceRow("残留判定时间", "仅清理最后修改时间早于该阈值的临时文件，避免影响在途写入", ["10 分钟", "1 小时", "24 小时", "7 天"],
+        nodes.Add(ChoiceRow("临时文件保留时间", "仅清理早于该时间的临时文件。", ["10 分钟", "1 小时", "24 小时", "7 天"],
             settings.Cleanup.StaleTempMinutes switch { 10 => 0, 60 => 1, 1440 => 2, _ => 3 },
             index => model.UpdateSettings(s => s.Cleanup.StaleTempMinutes = index switch { 0 => 10, 1 => 60, 2 => 1440, _ => 10080 })));
         if (settings.Cleanup.Trigger == CleanupTrigger.Periodic)
         {
-            nodes.Add(ChoiceRow("定时清理间隔", "应用运行期间按该间隔在后台执行一次清理，不影响采样与界面响应", ["1 小时", "6 小时", "24 小时"],
+            nodes.Add(ChoiceRow("清理间隔", "定时清理的执行间隔。", ["1 小时", "6 小时", "24 小时"],
                 settings.Cleanup.PeriodicIntervalHours switch { 1 => 0, 6 => 1, _ => 2 },
                 index => model.UpdateSettings(s => s.Cleanup.PeriodicIntervalHours = index switch { 0 => 1, 1 => 6, _ => 24 })));
         }
 
-        nodes.Add(SwitchRow("清理旧版 SQLite 原生库", "删除 native 目录下不属于当前版本的旧哈希目录；仅当目录为普通目录且只包含 WinTask 自有文件时删除", settings.Cleanup.RemoveOldNativeVersions, on => model.UpdateSettings(s => s.Cleanup.RemoveOldNativeVersions = on)));
+        nodes.Add(SwitchRow("清理旧版本地组件", "删除 WinTask 生成的旧版原生库目录。", settings.Cleanup.RemoveOldNativeVersions, on => model.UpdateSettings(s => s.Cleanup.RemoveOldNativeVersions = on)));
         nodes.Add(new Div
         {
             Class = "wt-field-row",
@@ -907,14 +910,13 @@ public static partial class Overlays
                     Children =
                     [
                         new Text("立即清理") { Class = "wt-field-label" },
-                        new Text("按当前残留判定时间与选项立即执行一次清理，结果通过通知反馈") { Class = "wt-field-desc" },
+                        new Text("立即执行一次清理。") { Class = "wt-field-desc" },
                     ],
                 },
                 UiKit.Button("立即清理", () => _ = model.RunCleanupNowAsync(), "small", icon: WtIcons.Refresh),
             ],
         });
-        nodes.Add(Notice("清理只匹配 WinTask 自有精确命名：settings.json.tmp-<GUID>、rules.json.tmp-<GUID>、e_sqlite3.dll.<GUID>.tmp 与 native 下旧哈希目录；不匹配用户其他文件。启动清理在窗口就绪后延迟于后台线程执行，避免启动卡顿；手动清理与定时清理同样在后台线程运行。"));
-        nodes.Add(Notice("清理失败（例如文件被占用或目录无权限）会直接跳过，不影响应用启动与使用；清理数量仅写入本地日志与界面提示，不含路径。策略或阈值修改在下次对应时机生效。"));
+        nodes.Add(Notice("仅清理 WinTask 生成的临时文件和旧版原生库，不影响其他文件。"));
     }
 
     private static void BuildHistorySettingsContent(NodeList nodes, AppModel model)
@@ -925,7 +927,7 @@ public static partial class Overlays
         string statusText;
         if (model.Runtime.History is null)
         {
-            statusText = "历史存储未初始化（可能无法打开数据库或目录无权限）。";
+            statusText = "历史存储未初始化。";
         }
         else
         {
@@ -942,29 +944,29 @@ public static partial class Overlays
         statusCard.Children.Add(new Text(statusText) { Class = "wt-hist-settings-status" });
         statusCard.Children.Add(new Text("数据库位置：" + (string.IsNullOrEmpty(status.DatabasePath) ? (settings.History.Directory ?? "%LOCALAPPDATA%\\WinTask\\history") : status.DatabasePath)) { Class = "wt-hist-muted" });
         var actions = new Div { Class = "wt-diag-actions" };
-        actions.Children.Add(UiKit.Button("刷新状态", () => _ = model.LoadHistoryAsync(), "small"));
-        actions.Children.Add(UiKit.Button("立即清理与聚合", () => _ = model.RunHistoryRetentionAsync(), "small"));
+        actions.Children.Add(UiKit.Button("刷新", () => _ = model.LoadHistoryAsync(), "small"));
+        actions.Children.Add(UiKit.Button("清理与聚合", () => _ = model.RunHistoryRetentionAsync(), "small"));
         actions.Children.Add(UiKit.Button("导出 .wtrace", () => _ = model.ExportHistoryAsync(), "small"));
         actions.Children.Add(UiKit.Button("导入 .wtrace", () => _ = model.ImportHistoryAsync(), "small"));
-        actions.Children.Add(UiKit.Button("清除全部历史", model.RequestClearHistory, "danger-soft small"));
+        actions.Children.Add(UiKit.Button("清除历史", model.RequestClearHistory, "danger-soft small"));
         statusCard.Children.Add(actions);
         nodes.Add(statusCard);
 
-        nodes.Add(SwitchRow("启用本地历史", "开启后按节拍记录本地历史；关闭后停止写入新样本，已有历史仍可查看与导出", settings.History.Enabled, on => model.UpdateSettings(s => s.History.Enabled = on)));
-        nodes.Add(ChoiceRow("保留天数", "历史数据保留时长；超过 7 天可按分钟聚合以节省空间", ["7 天", "14 天", "30 天"],
+        nodes.Add(SwitchRow("启用历史记录", "按采样间隔记录本地历史；关闭后停止写入，已有数据仍可查看和导出。", settings.History.Enabled, on => model.UpdateSettings(s => s.History.Enabled = on)));
+        nodes.Add(ChoiceRow("保留时间", "历史数据的保存时长。", ["7 天", "14 天", "30 天"],
             settings.History.RetentionDays switch { <= 7 => 0, <= 14 => 1, _ => 2 },
             index => model.UpdateSettings(s => s.History.RetentionDays = index switch { 0 => 7, 1 => 14, _ => 30 })));
-        nodes.Add(ChoiceRow("温层 Top 进程", "每 5 秒采样记录的进程范围；最近 10 分钟热层始终保留", ["Top 20", "Top 40", "全部"],
+        nodes.Add(ChoiceRow("详细记录的进程数", "每 5 秒采样时额外记录的高占用进程数量。", ["前 20 个", "前 40 个", "全部"],
             settings.History.TopProcessCount switch { 20 => 0, 40 => 1, _ => 2 },
             index => model.UpdateSettings(s => s.History.TopProcessCount = index switch { 0 => 20, 1 => 40, _ => 0 })));
-        nodes.Add(SwitchRow("超过 7 天按分钟聚合", "对超过 7 天的数据按分钟聚合均值、极值与占用最高进程，并在查询结果中标注精度", settings.History.MinuteAggregation, on => model.UpdateSettings(s => s.History.MinuteAggregation = on)));
-        nodes.Add(SwitchRow("记录系统事件", "记录 CPU、内存、磁盘、GPU 异常与采样空档事件（带冷却，避免抖动误报）", settings.History.EventsEnabled, on => model.UpdateSettings(s => s.History.EventsEnabled = on)));
-        nodes.Add(SwitchRow("MCP 只读接口", "默认关闭；通过同用户命名管道提供只读查询，字段白名单过滤敏感信息（不含命令行、账户、路径与连接地址）", settings.Mcp.Enabled, on => model.UpdateSettings(s => s.Mcp.Enabled = on)));
+        nodes.Add(SwitchRow("超过 7 天按分钟汇总", "将较早的历史按分钟聚合，减少存储占用。", settings.History.MinuteAggregation, on => model.UpdateSettings(s => s.History.MinuteAggregation = on)));
+        nodes.Add(SwitchRow("记录系统事件", "记录 CPU、内存、磁盘和 GPU 的异常事件。", settings.History.EventsEnabled, on => model.UpdateSettings(s => s.History.EventsEnabled = on)));
+        nodes.Add(SwitchRow("MCP 只读接口", "通过本地命名管道提供只读数据查询，不返回敏感字段。", settings.Mcp.Enabled, on => model.UpdateSettings(s => s.Mcp.Enabled = on)));
 
         IReadOnlyList<HistoryWatchEntry> watched = model.Runtime.History?.WatchedProcesses ?? Array.Empty<HistoryWatchEntry>();
         if (watched.Count > 0)
         {
-            nodes.Add(new Text("观察列表") { Class = "wt-settings-section-label" });
+            nodes.Add(new Text("监视的进程") { Class = "wt-settings-section-label" });
             for (int i = 0; i < watched.Count; i++)
             {
                 HistoryWatchEntry entry = watched[i];
@@ -975,10 +977,10 @@ public static partial class Overlays
                     Children =
                     [
                         new Text(entry.Name) { Class = "wt-field-label" },
-                        new Text("PID " + entry.Key.Pid.ToString(System.Globalization.CultureInfo.InvariantCulture) + " · 跨启动保留样本") { Class = "wt-field-desc" },
+                        new Text("PID " + entry.Key.Pid.ToString(System.Globalization.CultureInfo.InvariantCulture)) { Class = "wt-field-desc" },
                     ],
                 });
-                row.Children.Add(UiKit.Button("取消观察", () => _ = model.ToggleWatchProcessAsync(entry.Key, entry.Name), "ghost small"));
+                row.Children.Add(UiKit.Button("停止监视", () => _ = model.ToggleWatchProcessAsync(entry.Key, entry.Name), "ghost small"));
                 nodes.Add(row);
             }
         }
@@ -996,24 +998,24 @@ public static partial class Overlays
             nodes.Add(ignoredRow);
         }
 
-        nodes.Add(Notice("历史写入由单后台线程批量事务执行，不阻塞采样；磁盘满/权限失败会显示在状态中而不会崩溃。含命令行/路径/用户名的导出默认脱敏；清除与按进程删除需确认。"));
+        nodes.Add(Notice("历史数据保存在本机，导出文件默认脱敏。"));
     }
 
     private static void BuildAlertsSettingsContent(NodeList nodes, AppModel model)
     {
         nodes.Add(SwitchRow(
-            "显示进程页诊断警告横幅",
-            "在进程页顶部显示严重与警告提示横幅；关闭后诊断仍在后台评估并记录历史",
+            "进程页诊断横幅",
+            "在进程页顶部显示严重和警告提示；关闭后仍在后台评估并记录历史。",
             model.Settings.Diagnosis.ShowBanners,
             on => model.SetDiagnosisBannersEnabled(on)));
         nodes.Add(SwitchRow(
-            "显示警告/错误提示横幅",
-            "在底部显示警告与错误提示通知；关闭后仅记录到历史警告，避免遗漏需要回看的信息",
+            "通知提示",
+            "在窗口底部显示警告和错误提示；关闭后仅记录到历史警告。",
             model.Settings.Diagnosis.ShowToastWarnings,
             on => model.UpdateSettings(s => s.Diagnosis.ShowToastWarnings = on)));
         nodes.Add(SwitchRow(
             "泄漏提示",
-            "在进程详情中提示句柄、子进程或残留内存持续增长；正常高峰不触发，可逐个忽略或恢复",
+            "在进程详情中提示句柄、子进程或内存持续增长。",
             model.Settings.History.LeakHintsEnabled,
             on => model.UpdateSettings(s => s.History.LeakHintsEnabled = on)));
         IReadOnlyList<WarningHistoryEntry> history = model.WarningHistory.Value;
@@ -1021,13 +1023,13 @@ public static partial class Overlays
         actions.Children.Add(UiKit.Button("刷新诊断", () => _ = model.LoadDiagnosisAsync(force: true), "small", icon: WtIcons.Refresh));
         actions.Children.Add(UiKit.Button("清空历史警告", model.ClearWarningHistory, "small", disabled: history.Count == 0, icon: WtIcons.X));
         nodes.Add(actions);
-        nodes.Add(new Text("历史警告（最近 " + DiagnosisSettings.MaxHistoryEntries.ToString(System.Globalization.CultureInfo.InvariantCulture) + " 条，新警告在最前）")
+        nodes.Add(new Text("历史警告（最近 " + DiagnosisSettings.MaxHistoryEntries.ToString(System.Globalization.CultureInfo.InvariantCulture) + " 条）")
         {
             Class = "wt-settings-section-label",
         });
         if (history.Count == 0)
         {
-            nodes.Add(Notice("暂无历史警告。诊断横幅和警告/错误提示出现后会记录在这里。"));
+            nodes.Add(Notice("暂无历史警告。"));
             return;
         }
 
@@ -1038,7 +1040,7 @@ public static partial class Overlays
         }
 
         nodes.Add(list);
-        nodes.Add(Notice("诊断警告横幅在当前条件解除、手动关闭或关闭“显示进程页诊断警告横幅”后消失；警告/错误 Toast 会自动隐藏。两种情况都会保留在上面的历史中。"));
+        nodes.Add(Notice("已关闭的诊断提醒仍保留在历史警告中。"));
     }
 
     private static void BuildRulesSettingsContent(NodeList nodes, AppModel model, UiState ui)
@@ -1051,10 +1053,10 @@ public static partial class Overlays
 
         var actions = new Div { Class = "wt-diag-actions" };
         actions.Children.Add(UiKit.Button("新建规则", model.OpenRuleEditor, "small", icon: WtIcons.Plus));
-        actions.Children.Add(UiKit.Button("立即应用到当前进程", () => _ = model.ApplyRulesAsync(), "small", icon: WtIcons.Play));
+        actions.Children.Add(UiKit.Button("立即应用", () => _ = model.ApplyRulesAsync(), "small", icon: WtIcons.Play));
         actions.Children.Add(UiKit.Button("回滚上次应用", model.RequestRollbackRules, "small", icon: WtIcons.Restore));
-        actions.Children.Add(UiKit.Button("导入规则文件", () => _ = model.ImportRulesFromFileAsync(), "small", icon: WtIcons.Folder));
-        actions.Children.Add(UiKit.Button("导出规则 JSON", () => _ = model.ExportRulesAsync(), "small", icon: WtIcons.Copy));
+        actions.Children.Add(UiKit.Button("导入规则", () => _ = model.ImportRulesFromFileAsync(), "small", icon: WtIcons.Folder));
+        actions.Children.Add(UiKit.Button("导出规则", () => _ = model.ExportRulesAsync(), "small", icon: WtIcons.Copy));
         nodes.Add(actions);
 
         if (ui.RuleEditorOpen)
@@ -1077,21 +1079,21 @@ public static partial class Overlays
                 Class = "wt-input",
                 OnInput = e => model.SetRuleDraftPattern(e.Value),
             });
-            editor.Children.Add(ChoiceRow("匹配方式", "按名称匹配进程名，按路径匹配完整映像路径；支持 * 与 ? 通配", ["进程名", "完整路径"],
+            editor.Children.Add(ChoiceRow("匹配方式", "按进程名或完整路径匹配。", ["进程名", "完整路径"],
                 ui.RuleDraftMatchKind == RuleMatchKind.Path ? 1 : 0,
                 index => model.SetRuleDraftMatchKind(index == 1 ? RuleMatchKind.Path : RuleMatchKind.Name)));
-            editor.Children.Add(ChoiceRow("动作", "设置 CPU 优先级或切换效率模式", ["优先级", "效率模式"],
+            editor.Children.Add(ChoiceRow("操作", "对匹配的进程应用所选设置。", ["优先级", "效率模式"],
                 ui.RuleDraftActionKind == RuleActionKind.EfficiencyMode ? 1 : 0,
                 index => model.SetRuleDraftActionKind(index == 1 ? RuleActionKind.EfficiencyMode : RuleActionKind.Priority)));
             if (ui.RuleDraftActionKind == RuleActionKind.Priority)
             {
-                editor.Children.Add(ChoiceRow("优先级", "应用到匹配进程的优先级类", ["空闲", "低于正常", "正常", "高于正常", "高"],
+                editor.Children.Add(ChoiceRow("优先级", "选择 CPU 优先级。", ["空闲", "低于正常", "正常", "高于正常", "高"],
                     ui.RuleDraftPriority switch { ProcessPriorityLevel.Idle => 0, ProcessPriorityLevel.BelowNormal => 1, ProcessPriorityLevel.Normal => 2, ProcessPriorityLevel.AboveNormal => 3, _ => 4 },
                     index => model.SetRuleDraftPriority(index switch { 0 => ProcessPriorityLevel.Idle, 1 => ProcessPriorityLevel.BelowNormal, 2 => ProcessPriorityLevel.Normal, 3 => ProcessPriorityLevel.AboveNormal, _ => ProcessPriorityLevel.High })));
             }
             else
             {
-                editor.Children.Add(SwitchRow("启用效率模式", "降低匹配进程的调度优先级与功耗", ui.RuleDraftEfficiencyEnabled, model.SetRuleDraftEfficiencyEnabled));
+                editor.Children.Add(SwitchRow("启用效率模式", "降低匹配进程的调度优先级和功耗。", ui.RuleDraftEfficiencyEnabled, model.SetRuleDraftEfficiencyEnabled));
             }
 
             var editorActions = new Div { Class = "wt-diag-actions" };
@@ -1104,7 +1106,7 @@ public static partial class Overlays
         IReadOnlyList<ProcessRule> rules = model.Runtime.Rules.Rules;
         if (rules.Count == 0)
         {
-            nodes.Add(Notice("尚未配置规则。规则仅在点击“应用”或下次启动时生效，不会静默修改进程。"));
+            nodes.Add(Notice("暂无规则。规则仅在点击“立即应用”或下次启动时生效。"));
         }
         else
         {
@@ -1142,7 +1144,7 @@ public static partial class Overlays
             { Class = "wt-hist-muted" });
         }
 
-        nodes.Add(Notice("规则优先级上限为“高”（不提供实时优先级）；权限不足或失败会记录计数，不自动重试；回滚会把上次成功应用的进程恢复到之前的优先级/效率模式。"));
+        nodes.Add(Notice("优先级最高可设为“高”，不提供实时优先级；回滚会恢复上次应用的设置。"));
     }
 
     private static string PriorityText(ProcessPriorityLevel priority) => priority switch
@@ -1606,7 +1608,7 @@ public static partial class Overlays
                 Class = "wt-choice" + (i == selectedIndex ? " active" : string.Empty),
                 Role = Role.Radio,
                 TabIndex = 0,
-                AriaLabel = label + "：" + options[i],
+                AriaLabel = Loc.T(label) + (Loc.IsEnglish ? ": " : "：") + Loc.T(options[i]),
                 Children = [new Text(options[i])],
             };
             choice.OnClick = e =>

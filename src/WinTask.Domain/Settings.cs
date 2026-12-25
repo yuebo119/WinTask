@@ -127,12 +127,19 @@ public sealed class RefreshSettings
     public bool ShowKernelTime { get; set; }
 }
 
-/// <summary>Permissions category (设置 → 权限).</summary>
+/// <summary>Permissions category (设置 → 隐私和安全性).</summary>
 public sealed class PermissionSettings
 {
     public bool ReplaceTaskManager { get; set; }
 
     public bool UacHelperEnabled { get; set; } = true;
+}
+
+/// <summary>Privacy category (设置 → 隐私和安全性).</summary>
+public sealed class PrivacySettings
+{
+    /// <summary>When false, paths, command lines, accounts and addresses are displayed as redacted.</summary>
+    public bool ShowSensitiveInfo { get; set; } = true;
 }
 
 /// <summary>Language category (设置 → 语言).</summary>
@@ -363,6 +370,8 @@ public sealed class AppSettings
 
     public PermissionSettings Permissions { get; set; } = new();
 
+    public PrivacySettings Privacy { get; set; } = new();
+
     public LanguageSettings Language { get; set; } = new();
 
     public AboutSettings About { get; set; } = new();
@@ -395,6 +404,7 @@ public sealed class AppSettings
         Components ??= new ComponentsSettings();
         Refresh ??= new RefreshSettings();
         Permissions ??= new PermissionSettings();
+        Privacy ??= new PrivacySettings();
         Language ??= new LanguageSettings();
         About ??= new AboutSettings();
         Cleanup ??= new CleanupSettings();

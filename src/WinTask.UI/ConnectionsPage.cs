@@ -308,7 +308,7 @@ public sealed class ConnectionsPage : Component
         Div groupCell = BuildGroupCell(model, group, expanded, ui.ConnectionGrouped);
         string groupKey = group.Key;
         var tipRef = new Ref<Element>();
-        hoverTips.Add(BuildGroupHoverTip(group, tipRef));
+        hoverTips.Add(BuildGroupHoverTip(model, group, tipRef));
         groupCell.OnPointerEnter = e => _rowTips.Enter(tipRef, e, Root?.Clock, model.Settings.Appearance.ReduceMotion, action => Root?.RequestAfterLayout(action));
         groupCell.OnPointerMove = e => _rowTips.Move(tipRef, e);
         groupCell.OnPointerLeave = _ => _rowTips.Leave(tipRef);
@@ -461,7 +461,7 @@ public sealed class ConnectionsPage : Component
         var rowRef = new Ref<Element>();
         rowRefs[connection.Id] = rowRef;
         var tipRef = new Ref<Element>();
-        hoverTips.Add(BuildConnectionHoverTip(connection, tipRef));
+        hoverTips.Add(BuildConnectionHoverTip(model, connection, tipRef));
         nameCell.OnPointerEnter = e => _rowTips.Enter(tipRef, e, Root?.Clock, model.Settings.Appearance.ReduceMotion, action => Root?.RequestAfterLayout(action));
         nameCell.OnPointerMove = e => _rowTips.Move(tipRef, e);
         nameCell.OnPointerLeave = _ => _rowTips.Leave(tipRef);
@@ -470,9 +470,9 @@ public sealed class ConnectionsPage : Component
             nameCell,
             ManagementUi.Cell(connection.Pid.ToString(CultureInfo.InvariantCulture), "num"),
             BuildProtocolCell(connection),
-            ManagementUi.Cell(connection.LocalAddress, "mono", connection.LocalAddress),
+            ManagementUi.Cell(SensitiveDisplay.Text(model, connection.LocalAddress), "mono", SensitiveDisplay.Text(model, connection.LocalAddress)),
             ManagementUi.Cell(connection.LocalPort.ToString(CultureInfo.InvariantCulture), "num"),
-            ManagementUi.Cell(remoteAddress, "mono " + (remotePort == "—" ? "muted" : string.Empty), remoteAddress),
+            ManagementUi.Cell(SensitiveDisplay.Text(model, remoteAddress), "mono " + (remotePort == "—" ? "muted" : string.Empty), SensitiveDisplay.Text(model, remoteAddress)),
             ManagementUi.Cell(remotePort, "num " + (remotePort == "—" ? "muted" : string.Empty)),
             BuildStateCell(connection),
         };
@@ -508,7 +508,7 @@ public sealed class ConnectionsPage : Component
                 model.OpenContextMenu(BuildRowMenu(model, captured, e.Position.X, e.Position.Y));
             },
             cells: cells,
-            ariaLabel: ProcessNameUi.ConnectionTitle(connection) + (Loc.IsEnglish ? ", PID " : "，PID ") + connection.Pid.ToString(CultureInfo.InvariantCulture) + (Loc.IsEnglish ? ", " : "，") + ConnectionViewLogic.ProtocolText(connection) + (Loc.IsEnglish ? ", " : "，") + connection.LocalAddress + ":" + connection.LocalPort.ToString(CultureInfo.InvariantCulture));
+            ariaLabel: ProcessNameUi.ConnectionTitle(connection) + (Loc.IsEnglish ? ", PID " : "，PID ") + connection.Pid.ToString(CultureInfo.InvariantCulture) + (Loc.IsEnglish ? ", " : "，") + ConnectionViewLogic.ProtocolText(connection) + (Loc.IsEnglish ? ", " : "，") + SensitiveDisplay.Text(model, connection.LocalAddress + ":" + connection.LocalPort.ToString(CultureInfo.InvariantCulture)));
     }
 
     internal static ImageSource? ResolveIcon(AppModel model, ConnectionInfo connection)
@@ -523,7 +523,7 @@ public sealed class ConnectionsPage : Component
             : null;
     }
 
-    private static Div BuildConnectionHoverTip(ConnectionInfo connection, Ref<Element> tipRef)
+    private static Div BuildConnectionHoverTip(AppModel model, ConnectionInfo connection, Ref<Element> tipRef)
     {
         string title = ProcessNameUi.ConnectionTitle(connection);
         string subtitle = connection.ProcessName + " · PID " + connection.Pid.ToString(CultureInfo.InvariantCulture);
@@ -541,20 +541,20 @@ public sealed class ConnectionsPage : Component
         var fields = new List<ManagementUi.HoverField>
         {
             new("端点", ConnectionViewLogic.ProtocolText(connection) + " · " + Loc.T(ConnectionViewLogic.StateText(connection)) + " · " + (connection.Family == ConnectionAddressFamily.IPv6 ? "IPv6" : "IPv4")),
-            new("本地地址", local, Mono: true),
-            new("远端地址", remote, Mono: true),
-            new("路径", string.IsNullOrWhiteSpace(connection.ProcessPath) ? "—" : connection.ProcessPath!, Mono: true),
+            new("本地地址", SensitiveDisplay.Text(model, local), Mono: true),
+            new("远端地址", SensitiveDisplay.Text(model, remote), Mono: true),
+            new("路径", string.IsNullOrWhiteSpace(connection.ProcessPath) ? "—" : SensitiveDisplay.Text(model, connection.ProcessPath!), Mono: true),
         };
         return ManagementUi.HoverTip(tipRef, title, subtitle, fields);
     }
 
-    private static Div BuildGroupHoverTip(ConnectionGroup group, Ref<Element> tipRef)
+    private static Div BuildGroupHoverTip(AppModel model, ConnectionGroup group, Ref<Element> tipRef)
     {
         string subtitle = group.Items.Count.ToString(CultureInfo.InvariantCulture) + " " + Loc.T("个连接")
             + (group.IsUnknown ? " · " + Loc.T("未知/无所属") : string.Empty);
         var fields = new List<ManagementUi.HoverField>
         {
-            new("路径", string.IsNullOrWhiteSpace(group.ProcessPath) ? "—" : group.ProcessPath!, Mono: true),
+            new("路径", string.IsNullOrWhiteSpace(group.ProcessPath) ? "—" : SensitiveDisplay.Text(model, group.ProcessPath!), Mono: true),
         };
         return ManagementUi.HoverTip(tipRef, group.Title, subtitle, fields);
     }
@@ -621,7 +621,7 @@ public sealed class ConnectionsPage : Component
         }
 
         items.Add(new ContextMenuItem(string.Empty, IsSeparator: true));
-        items.Add(new ContextMenuItem("复制连接信息", Invoke: () => _ = model.CopyTextAndToastAsync(BuildConnectionTsv(connection), "已复制连接信息")));
+        items.Add(new ContextMenuItem("复制连接信息", Invoke: () => _ = model.CopyTextAndToastAsync(BuildConnectionTsv(model, connection), "已复制连接信息")));
         return new ContextMenuModel(items, x, y);
     }
 
@@ -658,7 +658,7 @@ public sealed class ConnectionsPage : Component
         Node icon = UiKit.ProcessIcon(ResolveIcon(model, connection), connectionTitle, connection.ProcessName, large: true);
         Node header = ManagementUi.SheetHeader(
             connectionTitle,
-            string.Create(CultureInfo.InvariantCulture, $"PID {connection.Pid} · {connection.LocalAddress}:{connection.LocalPort}"),
+            string.Create(CultureInfo.InvariantCulture, $"PID {connection.Pid} · {SensitiveDisplay.Text(model, connection.LocalAddress + ":" + connection.LocalPort.ToString(CultureInfo.InvariantCulture))}"),
             badges,
             model.CloseConnectionDetail,
             icon);
@@ -667,16 +667,16 @@ public sealed class ConnectionsPage : Component
         actions.Children.Add(UiKit.Button("转到进程", () => model.NavigateToProcess(connection.OwnerKey, connection.Pid, connection.ProcessName), "small", disabled: connection.Pid == 0, tooltip: connection.Pid == 0 ? "PID 0 没有对应的用户态进程" : null, icon: WtIcons.Apps));
         actions.Children.Add(UiKit.Button("结束进程", () => model.RequestEndConnectionProcess(connection), "danger-soft small", disabled: connection.Pid == 0, tooltip: connection.Pid == 0 ? "PID 0 没有对应的用户态进程" : null, icon: WtIcons.Square));
         actions.Children.Add(UiKit.Button("断开连接", () => model.RequestDisconnectConnections([connection]), "danger-soft small", disabled: !connection.CanDisconnect, tooltip: connection.CanDisconnect ? null : "仅支持断开 IPv4 TCP 连接；IPv6/UDP 不提供强制断开", icon: WtIcons.X));
-        actions.Children.Add(UiKit.Button("复制详情", () => _ = model.CopyTextAndToastAsync(BuildConnectionDetailText(connection), "已复制连接详情"), "ghost small", icon: WtIcons.Copy));
+        actions.Children.Add(UiKit.Button("复制详情", () => _ = model.CopyTextAndToastAsync(BuildConnectionDetailText(model, connection), "已复制连接详情"), "ghost small", icon: WtIcons.Copy));
 
         var body = new NodeList();
         var endpoint = new Div { Class = "wt-sheet-card" };
         endpoint.Children.Add(new Text("端点") { Class = "wt-detail-card-title" });
         var kv = new Div { Class = "wt-kv-list" };
         kv.Children.Add(UiKit.Kv("协议", ConnectionViewLogic.ProtocolText(connection) + (connection.Family == ConnectionAddressFamily.IPv6 ? " · IPv6" : " · IPv4")));
-        kv.Children.Add(UiKit.Kv("本地地址", connection.LocalAddress, "mono"));
+        kv.Children.Add(UiKit.Kv("本地地址", SensitiveDisplay.Text(model, connection.LocalAddress), "mono"));
         kv.Children.Add(UiKit.Kv("本地端口", connection.LocalPort.ToString(CultureInfo.InvariantCulture)));
-        kv.Children.Add(UiKit.Kv("远端地址", connection.RemoteAddress == "*" || connection.RemotePort == 0 ? null : connection.RemoteAddress, "mono"));
+        kv.Children.Add(UiKit.Kv("远端地址", SensitiveDisplay.Text(model, connection.RemoteAddress == "*" || connection.RemotePort == 0 ? null : connection.RemoteAddress), "mono"));
         kv.Children.Add(UiKit.Kv("远端端口", connection.RemotePort == 0 ? null : connection.RemotePort.ToString(CultureInfo.InvariantCulture)));
         kv.Children.Add(UiKit.Kv("状态", ConnectionViewLogic.StateText(connection)));
         endpoint.Children.Add(kv);
@@ -698,7 +698,7 @@ public sealed class ConnectionsPage : Component
         }
 
         pKv.Children.Add(UiKit.Kv("PID", connection.Pid.ToString(CultureInfo.InvariantCulture)));
-        pKv.Children.Add(UiKit.Kv("路径", connection.ProcessPath, "mono"));
+        pKv.Children.Add(UiKit.Kv("路径", SensitiveDisplay.Text(model, connection.ProcessPath), "mono"));
         process.Children.Add(pKv);
         body.Add(process);
 
@@ -713,24 +713,24 @@ public sealed class ConnectionsPage : Component
         return ManagementUi.Sheet(model, "连接详情", header, actions, body);
     }
 
-    private static string BuildConnectionTsv(ConnectionInfo c) =>
+    private static string BuildConnectionTsv(AppModel model, ConnectionInfo c) =>
         string.Join('	',
             ProcessNameUi.ConnectionTitle(c),
             c.Pid.ToString(CultureInfo.InvariantCulture),
             ConnectionViewLogic.ProtocolText(c),
-            c.LocalAddress,
+            SensitiveDisplay.Text(model, c.LocalAddress),
             c.LocalPort.ToString(CultureInfo.InvariantCulture),
-            c.RemotePort == 0 ? "*" : c.RemoteAddress,
+            c.RemotePort == 0 ? "*" : SensitiveDisplay.Text(model, c.RemoteAddress),
             c.RemotePort == 0 ? "*" : c.RemotePort.ToString(CultureInfo.InvariantCulture),
             Loc.T(ConnectionViewLogic.StateText(c)));
 
-    private static string BuildConnectionDetailText(ConnectionInfo c) => string.Join('\n',
+    private static string BuildConnectionDetailText(AppModel model, ConnectionInfo c) => string.Join('\n',
         Loc.T(string.Create(CultureInfo.InvariantCulture, $"进程: {ProcessNameUi.ConnectionTitle(c)}")),
         Loc.T(string.Create(CultureInfo.InvariantCulture, $"可执行文件: {c.ProcessName}")),
         Loc.T(string.Create(CultureInfo.InvariantCulture, $"PID: {c.Pid}")),
         Loc.T(string.Create(CultureInfo.InvariantCulture, $"协议: {ConnectionViewLogic.ProtocolText(c)} / {(c.Family == ConnectionAddressFamily.IPv6 ? "IPv6" : "IPv4")}")),
-        Loc.T(string.Create(CultureInfo.InvariantCulture, $"本地地址: {c.LocalAddress}:{c.LocalPort}")),
-        Loc.T(string.Create(CultureInfo.InvariantCulture, $"远端地址: {(c.RemotePort == 0 ? "—" : c.RemoteAddress + ":" + c.RemotePort.ToString(CultureInfo.InvariantCulture))}")),
+        Loc.T(string.Create(CultureInfo.InvariantCulture, $"本地地址: {SensitiveDisplay.Text(model, c.LocalAddress + ":" + c.LocalPort.ToString(CultureInfo.InvariantCulture))}")),
+        Loc.T(string.Create(CultureInfo.InvariantCulture, $"远端地址: {(c.RemotePort == 0 ? "—" : SensitiveDisplay.Text(model, c.RemoteAddress + ":" + c.RemotePort.ToString(CultureInfo.InvariantCulture)))}")),
         Loc.T(string.Create(CultureInfo.InvariantCulture, $"状态: {ConnectionViewLogic.StateText(c)}")),
-        Loc.T(string.Create(CultureInfo.InvariantCulture, $"路径: {c.ProcessPath ?? "—"}")));
+        Loc.T(string.Create(CultureInfo.InvariantCulture, $"路径: {SensitiveDisplay.Text(model, c.ProcessPath ?? "—")}")));
 }
