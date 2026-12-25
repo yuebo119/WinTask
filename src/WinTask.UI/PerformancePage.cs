@@ -882,9 +882,11 @@ public sealed class PerformancePage : Component
             Style = string.Create(CultureInfo.InvariantCulture, $"--wt-perf-stats-w:{statsWidth:0.#}px;"),
             Children =
             [
-                BuildChartCard(model, snapshot, ui, current),
+                BuildChartHead(model, snapshot, ui, current),
+                new Text("统计信息") { Class = "wt-stats-title" },
                 BuildStatsSplitter(statsWidth),
-                BuildStatsArea(model, snapshot, current, hardware),
+                BuildChartBody(model, snapshot, ui, current),
+                BuildStatsCard(model, snapshot, current, hardware),
             ],
         };
     }
@@ -1706,12 +1708,9 @@ public sealed class PerformancePage : Component
         return button;
     }
 
-    private static Node BuildChartCard(AppModel model, SnapshotView snapshot, UiState ui, PerformanceResource resource)
+    private static Node BuildChartHead(AppModel model, SnapshotView snapshot, UiState ui, PerformanceResource resource)
     {
         int window = Math.Clamp(model.Settings.Refresh.ChartWindowSeconds, 60, 300);
-        bool dark = ShellPage.ResolveDark(model, ui);
-        string color = resource.Kind == PerformanceResourceKind.Network ? "#3b82f6" : ResourceColor(resource.Kind);
-        string? colorB = resource.Kind == PerformanceResourceKind.Network ? "#f59e0b" : null;
         bool logicalCpu = resource.Kind == PerformanceResourceKind.Cpu && ui.CpuChartMode == CpuChartMode.Logical;
         string label = resource.Kind switch
         {
@@ -1773,99 +1772,8 @@ public sealed class PerformancePage : Component
             headRight.Children.Add(legend);
         }
 
-        var children = new NodeList
-        {
-            new Div
-            {
-                Class = "wt-chart-head",
-                Children = [headLeft, headRight],
-            },
-        };
-
-        if (resource.Kind == PerformanceResourceKind.Cpu && ui.CpuChartMode == CpuChartMode.Logical)
-        {
-            children.Add(BuildCoresBlock(model, snapshot, expanded: true, window, dark));
-        }
-        else if (resource.Kind == PerformanceResourceKind.Cpu && ui.CpuChartMode == CpuChartMode.Numa)
-        {
-            children.Add(BuildNumaGrid(model, snapshot, window, dark));
-        }
-        else if (resource.Kind == PerformanceResourceKind.Battery)
-        {
-            BatteryMetrics battery = MergeBattery(snapshot.System.Battery, model.Hardware.Peek().Battery);
-            string[] axis = BuildAxisLabels(100, network: false);
-            children.Add(BuildChartPlot(resource.SeriesA, null, 100, "#22c55e", null, window, Loc.ChartAria(resource.Title, window), axis,
-                dark, "剩余电量", FormatPercentValue, null, null));
-            children.Add(BuildBatteryExtras(model, battery, window, dark));
-        }
-        else
-        {
-            string[] axis = BuildAxisLabels(resource.ChartMax, resource.Kind == PerformanceResourceKind.Network);
-            bool showKernel = resource.Kind == PerformanceResourceKind.Cpu && ui.ShowKernelTime && ui.CpuChartMode == CpuChartMode.Overall;
-            IReadOnlyList<double?>? seriesB = resource.Kind == PerformanceResourceKind.Network
-                ? resource.SeriesB
-                : showKernel
-                    ? Windowed(model.History.Kernel, window)
-                    : null;
-            string? colorSecond = resource.Kind == PerformanceResourceKind.Network
-                ? colorB
-                : showKernel
-                    ? "#f59e0b"
-                    : null;
-            string? labelB = resource.Kind == PerformanceResourceKind.Network
-                ? "发送"
-                : showKernel
-                    ? "内核时间"
-                    : null;
-            double? totalMemoryBytes = snapshot.System.Memory.TotalBytes.HasValue ? snapshot.System.Memory.TotalBytes.Value : null;
-            Func<double?, string> formatA = resource.Kind switch
-            {
-                PerformanceResourceKind.Memory => FormatMemoryValue(totalMemoryBytes),
-                PerformanceResourceKind.Network => FormatNetworkValue,
-                _ => FormatPercentValue,
-            };
-            Func<double?, string>? formatB = resource.Kind == PerformanceResourceKind.Network
-                ? FormatNetworkValue
-                : showKernel
-                    ? FormatPercentValue
-                    : null;
-            string labelA = resource.Kind switch
-            {
-                PerformanceResourceKind.Cpu => "总利用率",
-                PerformanceResourceKind.Memory => "使用中",
-                PerformanceResourceKind.Disk => "活动时间",
-                PerformanceResourceKind.Network => "接收",
-                PerformanceResourceKind.Gpu => "利用率",
-                _ => resource.Title,
-            };
-            children.Add(BuildChartPlot(resource.SeriesA, seriesB,
-                resource.ChartMax, color, colorSecond, window, Loc.ChartAria(resource.Title, window), axis,
-                dark, labelA, formatA, labelB, formatB));
-
-            switch (resource.Kind)
-            {
-                case PerformanceResourceKind.Memory:
-                    children.Add(BuildMemoryExtras(snapshot.System.Memory));
-                    break;
-                case PerformanceResourceKind.Disk:
-                    if (resource.SourceIndex >= 0 && resource.SourceIndex < snapshot.System.Disks.Count)
-                    {
-                        children.Add(BuildDiskExtras(model, snapshot.System.Disks[resource.SourceIndex], resource.SourceIndex, window, dark));
-                    }
-
-                    break;
-                case PerformanceResourceKind.Gpu:
-                    if (resource.SourceIndex >= 0 && resource.SourceIndex < snapshot.System.Gpus.Count)
-                    {
-                        children.Add(BuildGpuExtras(snapshot.System.Gpus[resource.SourceIndex]));
-                    }
-
-                    break;
-            }
-        }
-
-        var chartCard = new Div { Class = "wt-card wt-chart-card", Children = children };
-        chartCard.OnPointerDown = e =>
+        var head = new Div { Class = "wt-chart-head", Children = [headLeft, headRight] };
+        head.OnPointerDown = e =>
         {
             if (e.Button == PointerButtons.Right)
             {
@@ -1874,7 +1782,116 @@ public sealed class PerformancePage : Component
                 model.OpenContextMenu(BuildChartMenu(model, ui, resource, e.Position.X, e.Position.Y));
             }
         };
-        return chartCard;
+        return head;
+    }
+
+    private static Node BuildChartBody(AppModel model, SnapshotView snapshot, UiState ui, PerformanceResource resource)
+    {
+        int window = Math.Clamp(model.Settings.Refresh.ChartWindowSeconds, 60, 300);
+        bool dark = ShellPage.ResolveDark(model, ui);
+        string color = resource.Kind == PerformanceResourceKind.Network ? "#3b82f6" : ResourceColor(resource.Kind);
+        string? colorB = resource.Kind == PerformanceResourceKind.Network ? "#f59e0b" : null;
+        var body = new Div { Class = "wt-chart-body" };
+        if (resource.Kind == PerformanceResourceKind.Cpu && ui.CpuChartMode == CpuChartMode.Logical)
+        {
+            body.Class += " is-cores";
+            body.Children.Add(BuildCoresBlock(model, snapshot, expanded: true, window, dark));
+        }
+        else if (resource.Kind == PerformanceResourceKind.Cpu && ui.CpuChartMode == CpuChartMode.Numa)
+        {
+            body.Class += " is-numa";
+            body.Children.Add(BuildNumaGrid(model, snapshot, window, dark));
+        }
+        else
+        {
+            var tile = new Div { Class = "wt-chart-tile" };
+            if (resource.Kind == PerformanceResourceKind.Battery)
+            {
+                BatteryMetrics battery = MergeBattery(snapshot.System.Battery, model.Hardware.Peek().Battery);
+                string[] axis = BuildAxisLabels(100, network: false);
+                tile.Children.Add(BuildChartPlot(resource.SeriesA, null, 100, "#22c55e", null, window, Loc.ChartAria(resource.Title, window), axis,
+                    dark, "剩余电量", FormatPercentValue, null, null));
+                body.Children.Add(tile);
+                body.Children.Add(BuildBatteryExtras(model, battery, window, dark));
+            }
+            else
+            {
+                string[] axis = BuildAxisLabels(resource.ChartMax, resource.Kind == PerformanceResourceKind.Network);
+                bool showKernel = resource.Kind == PerformanceResourceKind.Cpu && ui.ShowKernelTime && ui.CpuChartMode == CpuChartMode.Overall;
+                IReadOnlyList<double?>? seriesB = resource.Kind == PerformanceResourceKind.Network
+                    ? resource.SeriesB
+                    : showKernel
+                        ? Windowed(model.History.Kernel, window)
+                        : null;
+                string? colorSecond = resource.Kind == PerformanceResourceKind.Network
+                    ? colorB
+                    : showKernel
+                        ? "#f59e0b"
+                        : null;
+                string? labelB = resource.Kind == PerformanceResourceKind.Network
+                    ? "发送"
+                    : showKernel
+                        ? "内核时间"
+                        : null;
+                double? totalMemoryBytes = snapshot.System.Memory.TotalBytes.HasValue ? snapshot.System.Memory.TotalBytes.Value : null;
+                Func<double?, string> formatA = resource.Kind switch
+                {
+                    PerformanceResourceKind.Memory => FormatMemoryValue(totalMemoryBytes),
+                    PerformanceResourceKind.Network => FormatNetworkValue,
+                    _ => FormatPercentValue,
+                };
+                Func<double?, string>? formatB = resource.Kind == PerformanceResourceKind.Network
+                    ? FormatNetworkValue
+                    : showKernel
+                        ? FormatPercentValue
+                        : null;
+                string labelA = resource.Kind switch
+                {
+                    PerformanceResourceKind.Cpu => "总利用率",
+                    PerformanceResourceKind.Memory => "使用中",
+                    PerformanceResourceKind.Disk => "活动时间",
+                    PerformanceResourceKind.Network => "接收",
+                    PerformanceResourceKind.Gpu => "利用率",
+                    _ => resource.Title,
+                };
+                tile.Children.Add(BuildChartPlot(resource.SeriesA, seriesB,
+                    resource.ChartMax, color, colorSecond, window, Loc.ChartAria(resource.Title, window), axis,
+                    dark, labelA, formatA, labelB, formatB));
+                body.Children.Add(tile);
+
+                switch (resource.Kind)
+                {
+                    case PerformanceResourceKind.Memory:
+                        body.Children.Add(BuildMemoryExtras(snapshot.System.Memory));
+                        break;
+                    case PerformanceResourceKind.Disk:
+                        if (resource.SourceIndex >= 0 && resource.SourceIndex < snapshot.System.Disks.Count)
+                        {
+                            body.Children.Add(BuildDiskExtras(model, snapshot.System.Disks[resource.SourceIndex], resource.SourceIndex, window, dark));
+                        }
+
+                        break;
+                    case PerformanceResourceKind.Gpu:
+                        if (resource.SourceIndex >= 0 && resource.SourceIndex < snapshot.System.Gpus.Count)
+                        {
+                            body.Children.Add(BuildGpuExtras(snapshot.System.Gpus[resource.SourceIndex]));
+                        }
+
+                        break;
+                }
+            }
+        }
+
+        body.OnPointerDown = e =>
+        {
+            if (e.Button == PointerButtons.Right)
+            {
+                e.PreventDefault();
+                e.StopPropagation();
+                model.OpenContextMenu(BuildChartMenu(model, ui, resource, e.Position.X, e.Position.Y));
+            }
+        };
+        return body;
     }
 
     private static string[] BuildAxisLabels(double max, bool network)
@@ -2710,39 +2727,26 @@ public sealed class PerformancePage : Component
         return builder.ToString();
     }
 
-    private static Node BuildStatsArea(AppModel model, SnapshotView snapshot, PerformanceResource resource, HardwareOverview hardware)
-    {
-        return new Div
-        {
-            Class = "wt-stats-area",
-            Children =
-            [
-                new Text("统计信息") { Class = "wt-stats-title" },
-                BuildStatsCard(model, snapshot, resource, hardware),
-            ],
-        };
-    }
-
     private static Node BuildStatsCard(AppModel model, SnapshotView snapshot, PerformanceResource resource, HardwareOverview hardware)
     {
         SystemMetrics system = snapshot.System;
         if (resource.Kind == PerformanceResourceKind.Cpu)
         {
-            var dynamicRows = new List<(string Label, string Value)>
+            var dynamicRows = new List<(string Label, string Value, string RowClass)>
             {
-                ("利用率", MetricFormatter.FormatPercent(system.Cpu.TotalPercent.HasValue ? system.Cpu.TotalPercent.Value : null)),
-                ("速度", MetricFormatter.FormatFrequencyMhz(system.Cpu.CurrentFrequencyMhz.HasValue ? system.Cpu.CurrentFrequencyMhz.Value : null)),
-                ("进程", system.Cpu.ProcessCount.ToString(CultureInfo.InvariantCulture)),
-                ("线程", system.Cpu.ThreadCount.ToString(CultureInfo.InvariantCulture)),
-                ("句柄", system.Cpu.HandleCount.ToString(CultureInfo.InvariantCulture)),
-                ("正常运行时间", FormatUptime(system.Cpu.UptimeSeconds)),
+                ("利用率", MetricFormatter.FormatPercent(system.Cpu.TotalPercent.HasValue ? system.Cpu.TotalPercent.Value : null), "wt-stat-row dyn-xl"),
+                ("速度", MetricFormatter.FormatFrequencyMhz(system.Cpu.CurrentFrequencyMhz.HasValue ? system.Cpu.CurrentFrequencyMhz.Value : null), "wt-stat-row dyn-xl"),
+                ("进程", system.Cpu.ProcessCount.ToString(CultureInfo.InvariantCulture), "wt-stat-row dyn-lg"),
+                ("线程", system.Cpu.ThreadCount.ToString(CultureInfo.InvariantCulture), "wt-stat-row dyn-lg"),
+                ("句柄", system.Cpu.HandleCount.ToString(CultureInfo.InvariantCulture), "wt-stat-row dyn-lg"),
+                ("正常运行时间", FormatUptime(system.Cpu.UptimeSeconds), "wt-stat-row dyn-uptime"),
             };
             var statRows = new Div { Class = "wt-stat-rows" };
-            foreach ((string rowLabel, string rowValue) in dynamicRows)
+            foreach ((string rowLabel, string rowValue, string rowClass) in dynamicRows)
             {
                 statRows.Children.Add(new Div
                 {
-                    Class = "wt-stat-row",
+                    Class = rowClass,
                     Children =
                     [
                         new Text(rowLabel) { Class = "wt-sr-label" },

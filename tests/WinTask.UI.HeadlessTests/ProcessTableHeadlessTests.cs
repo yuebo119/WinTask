@@ -1469,12 +1469,13 @@ public sealed class ProcessTableHeadlessTests
         model.SetCpuChartMode(CpuChartMode.Logical);
         host.RunFrames(20);
 
-        Element statsArea = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-stats-area"))).HasSingleItem();
+        Element overview = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-perf-overview"))).HasSingleItem();
         Element statsCard = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-stats-card"))).HasSingleItem();
         Element statsTitle = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-stats-title"))).HasSingleItem();
-        await Assert.That(statsArea.Children[0].TextContent).IsEqualTo("统计信息");
+        await Assert.That(statsTitle.TextContent).IsEqualTo("统计信息");
         await Assert.That(statsCard.TextContent).DoesNotContain("统计信息");
-        await Assert.That(statsTitle.Parent).IsEqualTo(statsArea);
+        await Assert.That(statsTitle.Parent).IsEqualTo(overview);
+        await Assert.That(overview.Children[0].TextContent).Contains("60 秒内的利用率 %").WithComparison(StringComparison.Ordinal);
 
         Element firstCore = host.FindAll(e => HasClassToken(e, "wt-core")).First();
         Rect cardRect = statsCard.GetBoundingClientRect();
@@ -1492,6 +1493,62 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(css).Contains(".wt-page-performance .wt-metric-tip");
         await Assert.That(css).Contains(".wt-page-performance .wt-metric-line:hover .wt-metric-tip { display: inline-flex; }");
         await Assert.That(host.FindAll(e => HasClassToken(e, "wt-hw-caption")).First().TextContent).IsEqualTo("硬件信息");
+
+        // Overall mode: the plot tile (same surface as the stats card) starts below the header/seg row and aligns with the stats card top.
+        model.SetCpuChartMode(CpuChartMode.Overall);
+        host.RunFrames(20);
+        Element chartHead = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-chart-head"))).HasSingleItem();
+        Element tile = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-chart-tile"))).HasSingleItem();
+        Element overallStats = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-stats-card"))).HasSingleItem();
+        await Assert.That(tile.TextContent).DoesNotContain("总体");
+        await Assert.That(tile.TextContent).DoesNotContain("逻辑处理器");
+        await Assert.That(tile.TextContent).DoesNotContain("NUMA");
+        await Assert.That(tile.TextContent).DoesNotContain("% 利用率");
+        await Assert.That(Math.Abs(tile.GetBoundingClientRect().Top - overallStats.GetBoundingClientRect().Top)).IsLessThan(2.5f).Because("overall chart tile top aligns with the statistics data card top");
+        await Assert.That(tile.GetBoundingClientRect().Top + 1f).IsGreaterThanOrEqualTo(chartHead.GetBoundingClientRect().Bottom - 1f).Because("chart tile starts below the header row");
+        await Assert.That(css).Contains(".wt-page-performance .wt-chart-tile {");
+        await Assert.That(css).Contains("background: var(--wt-surface); border-radius: 6px; overflow: hidden;");
+    }
+
+    [Test]
+    public async Task PerformancePage_docked_statistics_match_task_manager_typography_and_edge_alignment()
+    {
+        AppRuntime runtime = CreateRuntime();
+        await runtime.Sampler.SampleOnceAsync();
+        var settings = ChineseSettings();
+        settings.Startup.DefaultPage = AppPage.Performance;
+        settings.Refresh.ForegroundIntervalSeconds = 1;
+        var page = new ShellPage { Runtime = runtime, Settings = settings, AutoRefresh = false };
+        var host = new UiHost(page, 1024, 768);
+        page.RefreshNow();
+        host.RunFrames(20);
+        AppModel model = page.Model!;
+        model.SetCpuChartMode(CpuChartMode.Logical);
+        host.RunFrames(20);
+
+        Element statsCard = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-stats-card"))).HasSingleItem();
+        Element firstCore = host.FindAll(e => HasClassToken(e, "wt-core")).First();
+        await Assert.That(statsCard.GetBoundingClientRect().Top).IsGreaterThan(firstCore.GetBoundingClientRect().Bottom).Because("statistics dock below the logical processor grid at narrow width");
+        Element statRows = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-stat-rows"))).HasSingleItem();
+        Element hwRows = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-hw-rows"))).HasSingleItem();
+        Rect leftRect = statRows.GetBoundingClientRect();
+        Rect rightRect = hwRows.GetBoundingClientRect();
+        await Assert.That(rightRect.Left).IsGreaterThan(leftRect.Right).Because("docked statistics split into dynamic metrics and hardware columns");
+        await Assert.That(Math.Abs(leftRect.Top - rightRect.Top)).IsLessThan(1.5f).Because("dynamic metrics and hardware column share the same top edge");
+        await Assert.That(Math.Abs(leftRect.Bottom - rightRect.Bottom)).IsLessThan(1.5f).Because("dynamic metrics and hardware column share the same bottom edge");
+        await Assert.That(ShellStyles.Css).Contains(".wt-page-performance .wt-hw-caption { display: none; }").Because("hardware caption is hidden in docked layout");
+
+        Element utilizationRow = host.FindAll(e => HasClassToken(e, "wt-stat-row") && HasClassToken(e, "dyn-xl")).First();
+        Element utilizationValue = utilizationRow.Children.First(e => HasClassToken(e, "wt-sr-val"));
+        await Assert.That(utilizationRow.TextContent).Contains("利用率").WithComparison(StringComparison.Ordinal);
+        await Assert.That(utilizationValue.TextContent).Contains("12.5%").WithComparison(StringComparison.Ordinal);
+        string css = ShellStyles.Css;
+        await Assert.That(css).Contains(".wt-page-performance .wt-stats-card.is-cpu .wt-stat-row.dyn-xl .wt-sr-val { font-size: 24px; }");
+        await Assert.That(css).Contains(".wt-page-performance .wt-stats-card.is-cpu .wt-stat-row.dyn-lg .wt-sr-val { font-size: 20px; }");
+        await Assert.That(css).Contains(".wt-page-performance .wt-stats-card.is-cpu .wt-stat-rows");
+        await Assert.That(css).Contains("align-content: space-between; align-items: start; height: 100%;");
+        await Assert.That(css).Contains("justify-content: space-between; align-self: stretch; height: 100%; gap: 0;");
+        await Assert.That(css).Contains(".wt-page-performance .wt-core-freq { display: none; }");
     }
 
     [Test]
@@ -2457,13 +2514,13 @@ public sealed class ProcessTableHeadlessTests
         {
             model.SelectResource(resource);
             host.RunFrames();
-            Element card = await Assert.That(host.FindAll(e => HasClass(e, "wt-chart-card"))).HasSingleItem();
-            Rect cardRect = card.GetBoundingClientRect();
-            List<Element> sections = card.Children
-                .Where(e => HasClass(e, "wt-chart-head") || HasClass(e, "wt-chart-wrap") || HasClass(e, "wt-extra-block") || HasClass(e, "wt-cores-block"))
-                .ToList();
-            await Assert.That(sections.Count).IsGreaterThanOrEqualTo(2);
-            float previousBottom = cardRect.Top;
+            Element body = await Assert.That(host.FindAll(e => HasClass(e, "wt-chart-body"))).HasSingleItem();
+            Element chartHead = await Assert.That(host.FindAll(e => HasClass(e, "wt-chart-head"))).HasSingleItem();
+            Rect bodyRect = body.GetBoundingClientRect();
+            await Assert.That(chartHead.GetBoundingClientRect().Bottom - 1f).IsLessThanOrEqualTo(bodyRect.Top + 1f).Because("chart head and chart body stay separated at 960x600");
+            List<Element> sections = body.Children.ToList();
+            await Assert.That(sections.Count).IsGreaterThanOrEqualTo(1);
+            float previousBottom = bodyRect.Top;
             foreach (Element section in sections)
             {
                 Rect rect = section.GetBoundingClientRect();
@@ -2471,7 +2528,7 @@ public sealed class ProcessTableHeadlessTests
                 previousBottom = rect.Bottom;
             }
 
-            await Assert.That(previousBottom).IsLessThanOrEqualTo(cardRect.Bottom + 1f).Because("chart card clips its content at 960x600");
+            await Assert.That(previousBottom).IsLessThanOrEqualTo(bodyRect.Bottom + 1f).Because("chart body clips or scrolls its content at 960x600");
         }
 
         foreach (Element item in host.FindAll(e => HasClass(e, "wt-res-item")))

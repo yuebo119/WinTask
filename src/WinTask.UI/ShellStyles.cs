@@ -796,15 +796,22 @@ public static class ShellStyles
         .wt-page-performance .wt-perf-head-gpu { display: flex; flex-direction: column; align-items: flex-end; gap: 1px; line-height: 1.25; min-width: 0; text-align: right; flex: none; }
         .wt-page-performance .wt-perf-head-meta { font-size: 11.5px; color: var(--wt-muted-fg); white-space: nowrap; }
         .wt-page-performance .wt-perf-overview {
-            flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 10px var(--wt-perf-stats-w, 336px); gap: 0; align-items: stretch;
+            flex: 1; min-height: 0; display: grid;
+            grid-template-columns: minmax(0, 1fr) 10px var(--wt-perf-stats-w, 336px);
+            grid-template-rows: auto minmax(0, 1fr);
+            grid-template-areas: "head splitter title" "body splitter stats";
+            column-gap: 0; row-gap: 10px; align-items: stretch;
         }
         .wt-page-performance .wt-card { border-color: transparent; border-radius: 0; background: transparent; box-shadow: none; }
         .wt-app[data-wt-dark="true"] .wt-page-performance .wt-card { background-image: none; }
-        .wt-page-performance .wt-card.wt-chart-card {
-            flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; gap: 10px; padding: 2px 2px 0; overflow: hidden;
+        .wt-page-performance .wt-perf-splitter { grid-area: splitter; position: relative; display: flex; align-items: center; justify-content: center; cursor: col-resize; touch-action: none; outline: none; border-radius: 0; background: transparent; }
+        .wt-page-performance .wt-chart-head { grid-area: head; display: flex; align-items: flex-start; justify-content: space-between; gap: 8px 12px; margin-bottom: 0; padding: 2px 2px 0; flex-wrap: wrap; }
+        .wt-page-performance .wt-chart-body { grid-area: body; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 8px; padding: 0 2px; overflow-y: auto; overflow-x: hidden; }
+        .wt-page-performance .wt-chart-body.is-cores { overflow: hidden; }
+        .wt-page-performance .wt-chart-tile {
+            flex: 1 1 auto; min-height: 214px; min-width: 0; display: flex; flex-direction: column;
+            padding: 12px 14px 10px; background: var(--wt-surface); border-radius: 6px; overflow: hidden;
         }
-        .wt-page-performance .wt-perf-splitter { flex: 0 0 10px; position: relative; display: flex; align-items: center; justify-content: center; cursor: col-resize; touch-action: none; outline: none; border-radius: 0; background: transparent; }
-        .wt-page-performance .wt-chart-head { flex: none; display: flex; align-items: flex-start; justify-content: space-between; gap: 8px 12px; margin-bottom: 0; flex-wrap: wrap; }
         .wt-page-performance .wt-metric-head-left { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 auto; }
         .wt-page-performance .wt-metric-head-right { flex: none; display: flex; align-items: center; gap: 8px 10px; padding-top: 2px; flex-wrap: wrap; max-width: 100%; }
         .wt-page-performance .wt-metric-label { font-size: 12px; color: var(--wt-muted-fg); line-height: 1.3; }
@@ -830,10 +837,9 @@ public static class ShellStyles
         .wt-page-performance .wt-core-freq { color: var(--wt-muted-fg); font-size: 10px; }
         .wt-page-performance .wt-core-util { color: var(--wt-fg); font-weight: 650; }
         .wt-page-performance .wt-core-chart { flex: 1; min-height: 0; min-width: 0; overflow: hidden; }
-        .wt-page-performance .wt-stats-area { margin-top: 15px; align-self: start; height: calc(100% - 15px); display: flex; flex-direction: column; min-height: 0; min-width: 0; }
-        .wt-page-performance .wt-stats-title { flex: none; font-size: 13px; font-weight: 600; color: var(--wt-fg2); letter-spacing: 0.02em; margin-bottom: 14px; line-height: 1.3; }
+        .wt-page-performance .wt-stats-title { grid-area: title; align-self: start; font-size: 13px; font-weight: 600; color: var(--wt-fg2); letter-spacing: 0.02em; margin-top: 15px; margin-bottom: 0; line-height: 1.3; }
         .wt-page-performance .wt-stats-card {
-            flex: 1; min-height: 0; min-width: 0; padding: 14px 16px 12px; display: flex; flex-direction: column; gap: 0;
+            grid-area: stats; min-height: 0; min-width: 0; padding: 14px 16px 12px; display: flex; flex-direction: column; gap: 0;
             background: var(--wt-surface); border-radius: 6px; border: none; overflow-y: auto; overflow-x: hidden;
         }
         .wt-page-performance .wt-stat-rows { flex: none; display: flex; flex-direction: column; gap: 0; padding: 0; overflow: visible; }
@@ -848,7 +854,7 @@ public static class ShellStyles
         .wt-page-performance .wt-extra-block { flex: none; margin-top: 2px; padding-top: 0; border-top: none; display: flex; flex-direction: column; gap: 8px; }
         .wt-page-performance .wt-quick-tile { border-radius: 6px; background: var(--wt-surface); }
         .wt-page-performance .wt-numa-card { border-radius: 6px; background: var(--wt-surface); }
-        .wt-page-performance .wt-numa-grid { gap: 8px; }
+        .wt-page-performance .wt-numa-grid { flex: 1 1 auto; gap: 8px; }
         .wt-page-performance .wt-gpu-overview { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; gap: 8px; padding: 0 2px; overflow-y: auto; overflow-x: hidden; }
         .wt-page-performance .wt-gpu-block { flex: none; min-width: 0; display: flex; flex-direction: column; gap: 5px; position: relative; }
         .wt-page-performance .wt-gpu-chart-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 28px; }
@@ -1246,20 +1252,35 @@ public static class ShellStyles
         @container app (max-width: 1079px) {
             .wt-proto-pill { display: none; }
             .wt-page-performance .wt-perf { --wt-perf-side-w: 316px; }
-            .wt-page-performance .wt-perf-overview { flex: none; display: flex; flex-direction: column; gap: 10px; }
+            .wt-page-performance .wt-perf-overview {
+                flex: none; display: grid;
+                grid-template-columns: minmax(0, 1fr);
+                grid-template-rows: auto;
+                grid-template-areas: "head" "body" "title" "stats";
+                row-gap: 8px; padding-bottom: 2px;
+            }
             .wt-page-performance .wt-perf-splitter { display: none; }
             .wt-page-performance .wt-perf-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
             .wt-page-performance .wt-perf-head-slot { display: none; }
             .wt-page-performance .wt-perf-head-main { flex: 1; min-width: 0; }
-            .wt-page-performance .wt-chart-card { flex: none; }
+            .wt-page-performance .wt-chart-head { padding: 2px 2px 0; }
+            .wt-page-performance .wt-chart-body { overflow: visible; padding: 0; }
+            .wt-page-performance .wt-chart-body.is-cores { overflow: visible; }
+            .wt-page-performance .wt-chart-tile { flex: none; min-height: 0; padding: 10px 12px 8px; }
             .wt-page-performance .wt-cores-block.expanded { flex: none; overflow: visible; }
             .wt-page-performance .wt-cores-block.expanded .wt-cores-grid { grid-template-columns: repeat(8, minmax(0, 1fr)); grid-auto-rows: 74px; }
-            .wt-page-performance .wt-cores-block.expanded .wt-core { height: 74px; padding: 6px 6px 5px; }
-            .wt-page-performance .wt-stats-area { margin-top: 0; height: auto; align-self: stretch; }
-            .wt-page-performance .wt-stats-title { margin-bottom: 8px; }
-            .wt-page-performance .wt-stats-card { flex: none; overflow: visible; }
-            .wt-page-performance .wt-stats-card.is-cpu { display: grid; grid-template-columns: minmax(0, 1.15fr) 320px; gap: 10px 34px; align-items: start; }
-            .wt-page-performance .wt-stats-card.is-cpu .wt-stat-rows { grid-column: 1; grid-row: 1; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px 24px; align-items: start; }
+            .wt-page-performance .wt-cores-block.expanded .wt-core { height: 74px; padding: 6px 7px 5px; }
+            .wt-page-performance .wt-cores-block.expanded .wt-core-top { gap: 3px; }
+            .wt-page-performance .wt-core-freq { display: none; }
+            .wt-page-performance .wt-stats-title { margin-top: 2px; margin-bottom: 0; }
+            .wt-page-performance .wt-stats-card { overflow: visible; }
+            .wt-page-performance .wt-stats-card.is-cpu {
+                display: grid; grid-template-columns: minmax(0, 1.15fr) 300px; gap: 10px 24px; align-items: stretch;
+            }
+            .wt-page-performance .wt-stats-card.is-cpu .wt-stat-rows {
+                grid-column: 1; grid-row: 1; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr));
+                gap: 12px 16px; align-content: space-between; align-items: start; height: 100%;
+            }
             .wt-page-performance .wt-stats-card.is-cpu .wt-stat-row { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 0; }
             .wt-page-performance .wt-stats-card.is-cpu .wt-stat-row:nth-child(1),
             .wt-page-performance .wt-stats-card.is-cpu .wt-stat-row:nth-child(2) { grid-column: span 3; }
@@ -1267,9 +1288,17 @@ public static class ShellStyles
             .wt-page-performance .wt-stats-card.is-cpu .wt-stat-row:nth-child(4),
             .wt-page-performance .wt-stats-card.is-cpu .wt-stat-row:nth-child(5) { grid-column: span 2; }
             .wt-page-performance .wt-stats-card.is-cpu .wt-stat-row:nth-child(6) { grid-column: 1 / -1; }
+            .wt-page-performance .wt-stats-card.is-cpu .wt-sr-label { font-size: 12px; line-height: 1.25; }
+            .wt-page-performance .wt-stats-card.is-cpu .wt-sr-val { font-size: 22px; font-weight: 650; line-height: 1.15; letter-spacing: -0.02em; text-align: left; justify-self: start; }
+            .wt-page-performance .wt-stats-card.is-cpu .wt-stat-row.dyn-xl .wt-sr-val { font-size: 24px; }
+            .wt-page-performance .wt-stats-card.is-cpu .wt-stat-row.dyn-lg .wt-sr-val { font-size: 20px; }
+            .wt-page-performance .wt-stats-card.is-cpu .wt-stat-row.dyn-uptime .wt-sr-val { font-size: 17px; }
             .wt-page-performance .wt-hw-caption { display: none; }
-            .wt-page-performance .wt-hw-rows { grid-column: 2; grid-row: 1; margin-top: 0; gap: 3px; }
-            .wt-page-performance .wt-hw-row { padding: 4px 0; }
+            .wt-page-performance .wt-stats-card.is-cpu .wt-hw-rows {
+                grid-column: 2; grid-row: 1; margin-top: 0; display: flex; flex-direction: column;
+                justify-content: space-between; align-self: stretch; height: 100%; gap: 0;
+            }
+            .wt-page-performance .wt-stats-card.is-cpu .wt-hw-row { padding: 3px 0; }
             .wt-page-performance .wt-metric-tip,
             .wt-page-performance .wt-metric-label { display: none; }
             .wt-page-performance .wt-gpu-stats { grid-template-columns: minmax(0, 1fr); gap: 18px; }

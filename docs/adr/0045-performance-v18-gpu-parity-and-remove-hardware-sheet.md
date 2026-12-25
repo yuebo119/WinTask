@@ -60,3 +60,9 @@
 - **硬件保留显存改由 WDDM 段信息推导**：Win10 19045 的 `D3DKMT_QUERYSTATISTICS` 段信息不含 WDDM 2.9 的 `SegmentProperties`，且各段 CommitLimit 与任务管理器口径不一致；驱动注册表 `qwMemorySize − DXGI DedicatedVideoMemory` 在本机与任务管理器 26.2 MB 完全吻合，且为只读标准注册表。
 - **保留硬件详情 Sheet 作为 GPU 详情入口**：用户明确要求移除整个功能；GPU 页已直接展示任务管理器全部 GPU 字段，详情页保留页内 `概览/详情`。
 - **统计宽度保持 294 px**：与 V18 原型 336 px 对齐列不匹配，改为 336 px 并保留拖拽调整能力。
+
+## 后续细化（2026-12-25，按用户截图反馈）
+
+1. **主图瓦片背景与统计卡顶部对齐**：概览网格改为共享两行布局（`grid-template-areas: "head splitter title" "body splitter stats"`）：页头（`% 利用率`、大数字、分段控件/图例）位于第 1 行，图表体位于第 2 行；主图绘图区 + 横轴包进 `.wt-chart-tile`（`--wt-surface`、圆角 6 px、内边距 12×14×10），与右侧 `.wt-stats-card` 同色同顶边；瓦片不包含“总体/逻辑处理器/NUMA”行；逻辑处理器网格与 NUMA 卡保留各自瓦片背景，核心网格首行仍与统计卡顶对齐。`统计信息` 标题在第 1 行右列，底边继续与 NUMA 按钮底边对齐。
+2. **窄栏停靠统计仿 Windows 任务管理器排版**：≤1079 px 统计卡停靠下方时，左侧动态指标用标签 12 px + 大数值（利用率/速度 24 px、进程/线程/句柄 20 px、正常运行时间 17 px），保持 6 列网格（跨度 3/3、2/2/2、整行）；右侧硬件列 12.5/13 px。左右两列同卡高 stretch 且 `space-between` 分布，顶部与底部均对齐；隐藏 `硬件信息` 小标题。8 列核心卡在窄栏隐藏频率文本，避免 `0 · 55.4%` 截断，仅保留编号与利用率。
+3. **验证**：Headless 91（新增 `PerformancePage_docked_statistics_match_task_manager_typography_and_edge_alignment`，并扩展 V18 测试断言瓦片不含头部/分段行、与统计卡顶对齐且背景为 `--wt-surface`）；全量 280/280、格式/英文扫描通过；黄金截图 54 张（新增 `performance-cpu-logical-1024x768.png`，重生成全部性能页并人工查看整体/逻辑/内存/960×600/1024×768）；AOT `WinTask.exe` 27,360,256 字节，SHA-256 `4690a226e461220f527ef39833223a0bd9102f156bd585f1286aa509277cc752`，版本与 CLI 冒烟通过。
