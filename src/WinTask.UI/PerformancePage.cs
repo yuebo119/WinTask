@@ -1786,7 +1786,7 @@ public sealed class PerformancePage : Component
 
         var metricValue = new Div { Class = "wt-metric-value" };
         metricValue.Children.Add(new Text(bigValue) { Class = "wt-metric-big" });
-        metricValue.Children.Add(new Text(tip) { Class = "wt-metric-tip" });
+        metricValue.Children.Add(new Div { Class = "wt-metric-tip", Children = [new Text(tip)] });
         var metricLine = new Div { Class = "wt-metric-line", Children = [metricValue] };
 
         var headLeft = new Div { Class = "wt-metric-head-left", Children = [metricLine] };

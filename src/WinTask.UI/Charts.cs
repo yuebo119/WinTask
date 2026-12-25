@@ -262,10 +262,10 @@ internal static class Charts
         {
             if (seriesB is { Count: > 0 })
             {
-                AppendSeries(sb, seriesB, start, end, 1.2f, 3.4f, width, height, colorB ?? "#f59e0b", fill: true, strokeWidth: 1.5f, max: safeMax, strokePaint: strokeB, fillPaint: fillB, rightPad: 4.8f);
+                AppendSeries(sb, seriesB, start, end, 0.9f, 3.4f, width, height, colorB ?? "#f59e0b", fill: true, strokeWidth: 1.5f, max: safeMax, strokePaint: strokeB, fillPaint: fillB, rightPad: 3.4f);
             }
 
-            AppendSeries(sb, seriesA, start, end, 1.2f, 3.4f, width, height, colorA, fill: true, strokeWidth: 1.8f, max: safeMax, strokePaint: strokeA, fillPaint: fillA, rightPad: 4.8f);
+            AppendSeries(sb, seriesA, start, end, 0.9f, 3.4f, width, height, colorA, fill: true, strokeWidth: 1.8f, max: safeMax, strokePaint: strokeA, fillPaint: fillA, rightPad: 3.4f);
         }
 
         AppendSvgFooter(sb);

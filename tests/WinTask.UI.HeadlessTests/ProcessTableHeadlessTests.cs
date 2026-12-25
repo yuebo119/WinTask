@@ -2298,6 +2298,12 @@ public sealed class ProcessTableHeadlessTests
             Rect tipRect = tip.GetBoundingClientRect();
             await Assert.That(tipRect.Left).IsGreaterThanOrEqualTo(bigRect.Right + 8f).Because($"{kind} hover tip sits to the right of the big value without covering it");
             await Assert.That(Math.Abs((tipRect.Top + (tipRect.Height / 2)) - (bigRect.Top + (bigRect.Height / 2)))).IsLessThan(3f).Because($"{kind} hover tip is vertically centered beside the big value");
+            await Assert.That(tip.Children.Count).IsEqualTo(1).Because($"{kind} hover tip uses a surface wrapper around its text");
+            Rect tipTextRect = tip.Children[0].GetBoundingClientRect();
+            await Assert.That(tipTextRect.Width).IsGreaterThan(40f).Because($"{kind} hover tip text has real intrinsic width");
+            await Assert.That(tipRect.Width).IsGreaterThanOrEqualTo(tipTextRect.Width + 18f).Because($"{kind} tooltip surface wraps the whole label instead of collapsing to its padding");
+            await Assert.That(tipTextRect.Left).IsGreaterThanOrEqualTo(tipRect.Left + 8f);
+            await Assert.That(tipTextRect.Right).IsLessThanOrEqualTo(tipRect.Right - 8f + 0.5f);
             SendPointer(host, RawPointerEventType.Move, 10, 10, PointerButtons.None, PointerButtons.None);
             host.RunFrames(3);
 
@@ -3812,6 +3818,66 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(css).Contains("--wt-perf-side-w: 300px;");
         await Assert.That(css).Contains(".wt-page-performance .wt-res-list { flex: 1 1 0; min-height: 0; overflow-y: auto; overflow-x: hidden; display: flex; flex-direction: column; gap: 4px; padding: 0; }");
         await Assert.That(css).Contains(".wt-page-performance .wt-res-text { flex: 1 1 auto; width: auto; min-width: 0;");
+    }
+
+    [Test]
+    public async Task Performance_sidebar_mini_charts_hug_rect_edges_without_clipping_the_endpoint()
+    {
+        AppRuntime runtime = CreateRuntime();
+        var settings = ChineseSettings();
+        settings.Startup.DefaultPage = AppPage.Performance;
+        var page = new ShellPage { Runtime = runtime, Settings = settings, AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames();
+        AppModel model = page.Model!;
+        InjectPeripheralMetrics(model);
+        for (int i = 0; i < 12; i++)
+        {
+            await runtime.Sampler.SampleOnceAsync();
+            page.RefreshNow();
+            host.RunFrames(3);
+        }
+
+        host.RunFrames(20);
+        Element item = host.FindAll(e => HasClassToken(e, "wt-res-item")).First();
+        Element chart = item.Children.First(e => HasClassToken(e, "wt-res-chart"));
+        Rect rect = chart.GetBoundingClientRect();
+        byte[] pixels = RenderFrame(host);
+        int minX = int.MaxValue;
+        int maxX = -1;
+        int top = (int)MathF.Ceiling(rect.Top);
+        int bottom = (int)MathF.Floor(rect.Bottom);
+        int left = (int)MathF.Ceiling(rect.Left);
+        int right = (int)MathF.Floor(rect.Right) - 1;
+        for (int y = top; y < bottom; y++)
+        {
+            for (int x = left; x <= right; x++)
+            {
+                int offset = ((y * 1240) + x) * 4;
+                byte r = pixels[offset];
+                byte g = pixels[offset + 1];
+                byte b = pixels[offset + 2];
+                if (b > 150 && b > r + 45 && g > r + 20)
+                {
+                    if (x < minX)
+                    {
+                        minX = x;
+                    }
+
+                    if (x > maxX)
+                    {
+                        maxX = x;
+                    }
+                }
+            }
+        }
+
+        await Assert.That(maxX).IsGreaterThan(left).Because("the sidebar CPU sparkline renders inside its rectangle");
+        float leftGap = minX - rect.Left;
+        float rightGap = rect.Right - 1 - maxX;
+        await Assert.That(leftGap).IsLessThanOrEqualTo(2.5f).Because("sidebar mini charts hug the left rect edge");
+        await Assert.That(rightGap).IsLessThanOrEqualTo(2f).Because("sidebar mini charts hug the right rect edge while keeping the endpoint dot unclipped");
     }
 
     private static void AddGpus(AppModel model, int count)
