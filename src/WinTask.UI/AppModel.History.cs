@@ -25,6 +25,8 @@ public sealed partial class AppModel
 {
     private int _historyLoadInFlight;
     private int _historyReloadPending;
+    private readonly Lock _historyLoadGate = new();
+    private Task _historyLoadTask = Task.CompletedTask;
     private IHistoryService? _importedHistory;
     private int _diagnosisInFlight;
     private long _lastHistoryRefreshMs;
@@ -49,6 +51,17 @@ public sealed partial class AppModel
 
     public (long From, long To) GetHistoryRangeBounds(HistoryRangePreset preset) =>
         ResolveHistoryRange(preset, ResolveHistoryAnchor(NowUnixMs()));
+
+    private Task LoadHistoryOnActivateAsync()
+    {
+        if (HistoryStatusState.Value.LatestUnixMs is not null
+            && Environment.TickCount64 - Volatile.Read(ref _lastHistoryRefreshMs) < 10_000)
+        {
+            return Task.CompletedTask;
+        }
+
+        return LoadHistoryAsync();
+    }
 
     public void SetHistoryRange(HistoryRangePreset preset)
     {
@@ -76,103 +89,41 @@ public sealed partial class AppModel
     public void CloseHistoryReplay() =>
         UpdateUi(s => s with { HistoryReplayAtUnixMs = null });
 
-    public async Task LoadHistoryAsync()
+    public Task LoadHistoryAsync()
     {
         IHistoryService? history = ActiveHistory;
         if (history is null)
         {
             HistoryError.Value = "当前环境不支持本地历史";
-            return;
+            return Task.CompletedTask;
         }
 
-        if (Interlocked.Exchange(ref _historyLoadInFlight, 1) == 1)
+        lock (_historyLoadGate)
         {
-            Interlocked.Exchange(ref _historyReloadPending, 1);
-            return;
-        }
+            if (_historyLoadInFlight == 1)
+            {
+                _historyReloadPending = 1;
+                return _historyLoadTask;
+            }
 
+            _historyLoadInFlight = 1;
+            _historyLoadTask = LoadHistoryWorkerAsync(history);
+            return _historyLoadTask;
+        }
+    }
+
+    private async Task LoadHistoryWorkerAsync(IHistoryService history)
+    {
         Volatile.Write(ref _lastHistoryRefreshMs, Environment.TickCount64);
+        UiState ui = Ui.Peek();
+        long now = NowUnixMs();
+        (long from, long to) = ResolveHistoryRange(ui.HistoryRange, ResolveHistoryAnchor(now));
         try
         {
             HistoryLoading.Value = true;
-            UiState ui = Ui.Peek();
-            long now = NowUnixMs();
-            (long from, long to) = ResolveHistoryRange(ui.HistoryRange, ResolveHistoryAnchor(now));
-            HistoryStatus status = await history.GetStatusAsync().ConfigureAwait(false);
-            HistoryStatusState.Value = status;
-            HistoryViewSource currentSource = HistorySourceState.Value;
-            if (currentSource.IsImported
-                && (currentSource.EarliestUnixMs != status.EarliestUnixMs || currentSource.LatestUnixMs != status.LatestUnixMs))
-            {
-                HistorySourceState.Value = currentSource with
-                {
-                    EarliestUnixMs = status.EarliestUnixMs,
-                    LatestUnixMs = status.LatestUnixMs,
-                };
-            }
-
-            Result<IReadOnlyList<HistoryFramePoint>> framesResult = await history.QueryFramesAsync(new HistoryFrameQuery(from, to, 240)).ConfigureAwait(false);
-            if (framesResult.IsSuccess)
-            {
-                HistoryFrames.Value = framesResult.Value;
-            }
-            else
-            {
-                HistoryFrames.Value = Array.Empty<HistoryFramePoint>();
-                HistoryError.Value = framesResult.Error?.Message ?? "读取历史帧失败";
-            }
-
-            Result<IReadOnlyList<HistoryProcessAggregate>> processesResult = await history.QueryProcessesAsync(new HistoryProcessQuery(from, to, 20)).ConfigureAwait(false);
-            IReadOnlyList<HistoryProcessAggregate> processes = processesResult.IsSuccess ? processesResult.Value : Array.Empty<HistoryProcessAggregate>();
-            if (ui.HistoryWatchedOnly)
-            {
-                var watchedKeys = new HashSet<ProcessKey>();
-                IReadOnlyList<HistoryWatchEntry> watched = history.WatchedProcesses;
-                for (int i = 0; i < watched.Count; i++)
-                {
-                    watchedKeys.Add(watched[i].Key);
-                }
-
-                processes = processes.Where(p => watchedKeys.Contains(p.Key)).ToList();
-            }
-
-            HistoryTopProcesses.Value = processes;
-            HistoryEvents.Value = (await history.QueryEventsAsync(new HistoryEventQuery(from, to, 200)).ConfigureAwait(false)) is { IsSuccess: true } eventsResult
-                ? eventsResult.Value
-                : Array.Empty<HistoryEvent>();
-
-            // Per-process sparklines (bounded to the first 12 rows so UI stays fast).
-            var sparklines = new Dictionary<string, IReadOnlyList<double?>>(StringComparer.Ordinal);
-            int sparkCount = Math.Min(processes.Count, 12);
-            var sparkTasks = new List<Task>(sparkCount);
-            for (int i = 0; i < sparkCount; i++)
-            {
-                HistoryProcessAggregate aggregate = processes[i];
-                sparkTasks.Add(LoadSparklineAsync(history, aggregate, from, to, ui.HistoryRange, sparklines));
-            }
-
-            if (sparkTasks.Count > 0)
-            {
-                await Task.WhenAll(sparkTasks).ConfigureAwait(false);
-            }
-
-            HistoryTopSparklines.Value = sparklines;
-
-            if (ui.HistoryCompare)
-            {
-                long span = to - from;
-                Result<IReadOnlyList<HistoryFramePoint>> compare = await history.QueryFramesAsync(new HistoryFrameQuery(from - span, from, 240)).ConfigureAwait(false);
-                HistoryCompareFrames.Value = compare.IsSuccess ? compare.Value : Array.Empty<HistoryFramePoint>();
-            }
-            else
-            {
-                HistoryCompareFrames.Value = Array.Empty<HistoryFramePoint>();
-            }
-
-            if (framesResult.IsSuccess)
-            {
-                HistoryError.Value = null;
-            }
+            // The SQLite store executes synchronous reads internally. Run the whole load on the
+            // thread pool so switching to History never blocks layout/input on the UI thread.
+            await Task.Run(() => LoadHistoryCoreAsync(history, ui, from, to)).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
@@ -181,11 +132,120 @@ public sealed partial class AppModel
         finally
         {
             HistoryLoading.Value = false;
-            Interlocked.Exchange(ref _historyLoadInFlight, 0);
-            if (Interlocked.Exchange(ref _historyReloadPending, 0) == 1)
+            bool reloadPending;
+            lock (_historyLoadGate)
+            {
+                _historyLoadInFlight = 0;
+                _historyLoadTask = Task.CompletedTask;
+                reloadPending = Interlocked.Exchange(ref _historyReloadPending, 0) == 1;
+            }
+
+            if (reloadPending)
             {
                 _ = LoadHistoryAsync();
             }
+        }
+    }
+
+    private async Task LoadHistoryCoreAsync(IHistoryService history, UiState ui, long from, long to)
+    {
+        // Independent queries execute on separate read-only connections in parallel; the slowest
+        // query (Top processes over the chosen window) no longer serializes frames/events/status.
+        Task<HistoryStatus> statusTask = Task.Run(async () => await history.GetStatusAsync().ConfigureAwait(false));
+        Task<Result<IReadOnlyList<HistoryFramePoint>>> framesTask = Task.Run(async () =>
+            await history.QueryFramesAsync(new HistoryFrameQuery(from, to, 240)).ConfigureAwait(false));
+        Task<Result<IReadOnlyList<HistoryProcessAggregate>>> processesTask = Task.Run(async () =>
+            await history.QueryProcessesAsync(new HistoryProcessQuery(from, to, 20)).ConfigureAwait(false));
+        Task<Result<IReadOnlyList<HistoryEvent>>> eventsTask = Task.Run(async () =>
+            await history.QueryEventsAsync(new HistoryEventQuery(from, to, 200)).ConfigureAwait(false));
+        Task<Result<IReadOnlyList<HistoryFramePoint>>>? compareTask = null;
+        if (ui.HistoryCompare)
+        {
+            long span = to - from;
+            compareTask = Task.Run(async () =>
+                await history.QueryFramesAsync(new HistoryFrameQuery(from - span, from, 240)).ConfigureAwait(false));
+        }
+
+        var queries = new List<Task>(6) { statusTask, framesTask, processesTask, eventsTask };
+        if (compareTask is not null)
+        {
+            queries.Add(compareTask);
+        }
+
+        await Task.WhenAll(queries).ConfigureAwait(false);
+
+        HistoryStatus status = statusTask.Result;
+        HistoryStatusState.Value = status;
+        HistoryViewSource currentSource = HistorySourceState.Value;
+        if (currentSource.IsImported
+            && (currentSource.EarliestUnixMs != status.EarliestUnixMs || currentSource.LatestUnixMs != status.LatestUnixMs))
+        {
+            HistorySourceState.Value = currentSource with
+            {
+                EarliestUnixMs = status.EarliestUnixMs,
+                LatestUnixMs = status.LatestUnixMs,
+            };
+        }
+
+        Result<IReadOnlyList<HistoryFramePoint>> framesResult = framesTask.Result;
+        if (framesResult.IsSuccess)
+        {
+            HistoryFrames.Value = framesResult.Value;
+        }
+        else
+        {
+            HistoryFrames.Value = Array.Empty<HistoryFramePoint>();
+            HistoryError.Value = framesResult.Error?.Message ?? "读取历史帧失败";
+        }
+
+        Result<IReadOnlyList<HistoryProcessAggregate>> processesResult = processesTask.Result;
+        IReadOnlyList<HistoryProcessAggregate> processes = processesResult.IsSuccess ? processesResult.Value : Array.Empty<HistoryProcessAggregate>();
+        if (ui.HistoryWatchedOnly)
+        {
+            var watchedKeys = new HashSet<ProcessKey>();
+            IReadOnlyList<HistoryWatchEntry> watched = history.WatchedProcesses;
+            for (int i = 0; i < watched.Count; i++)
+            {
+                watchedKeys.Add(watched[i].Key);
+            }
+
+            processes = processes.Where(p => watchedKeys.Contains(p.Key)).ToList();
+        }
+
+        HistoryTopProcesses.Value = processes;
+        Result<IReadOnlyList<HistoryEvent>> eventsResult = eventsTask.Result;
+        HistoryEvents.Value = eventsResult.IsSuccess ? eventsResult.Value : Array.Empty<HistoryEvent>();
+
+        // Per-process sparklines (bounded to the first 12 rows so UI stays fast).
+        var sparklines = new Dictionary<string, IReadOnlyList<double?>>(StringComparer.Ordinal);
+        int sparkCount = Math.Min(processes.Count, 12);
+        var sparkTasks = new List<Task>(sparkCount);
+        for (int i = 0; i < sparkCount; i++)
+        {
+            HistoryProcessAggregate aggregate = processes[i];
+            sparkTasks.Add(LoadSparklineAsync(history, aggregate, from, to, ui.HistoryRange, sparklines));
+        }
+
+        if (sparkTasks.Count > 0)
+        {
+            await Task.WhenAll(sparkTasks).ConfigureAwait(false);
+        }
+
+        HistoryTopSparklines.Value = sparklines;
+
+        if (compareTask is not null)
+        {
+            Result<IReadOnlyList<HistoryFramePoint>> compare = compareTask.Result;
+            HistoryCompareFrames.Value = compare.IsSuccess ? compare.Value : Array.Empty<HistoryFramePoint>();
+        }
+        else
+        {
+            HistoryCompareFrames.Value = Array.Empty<HistoryFramePoint>();
+        }
+
+        if (framesResult.IsSuccess)
+        {
+            HistoryError.Value = null;
         }
     }
 

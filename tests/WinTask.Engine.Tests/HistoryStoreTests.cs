@@ -110,6 +110,49 @@ public sealed class HistoryStoreTests : IDisposable
     }
 
     [Test]
+    public async Task Query_processes_returns_limited_top_rows_by_average_cpu_then_memory()
+    {
+        Result<SqliteHistoryStore> opened = SqliteHistoryStore.TryOpen(DbPath);
+        await Assert.That(opened.IsSuccess).IsTrue();
+        await using SqliteHistoryStore store = opened.Value;
+        long baseTs = 1_800_100_000_000;
+        await store.AppendAsync(new HistoryWriteBatch(
+            new HistoryFramePoint(baseTs, 20, 50, 8_000, 16_000, 10, 2, 0, 1000, 500, 15, 80),
+            [
+                new HistoryProcessSample(baseTs, Key(1), "alpha", 10, 1000, 100, 1.5, 2, ProcessPowerLevel.Low),
+                new HistoryProcessSample(baseTs, Key(2), "beta", 30, 500, 200, 2.5, 3, ProcessPowerLevel.Medium),
+                new HistoryProcessSample(baseTs, Key(3), "gamma", 30, 900, 300, 3.5, 4, ProcessPowerLevel.High),
+                new HistoryProcessSample(baseTs, Key(4), "delta", null, 2000, null, null, null, null),
+            ]));
+        await store.AppendAsync(new HistoryWriteBatch(
+            new HistoryFramePoint(baseTs + 5_000, 30, 60, 9_000, 16_000, 12, 3, 0, 1500, 700, 20, 79),
+            [
+                new HistoryProcessSample(baseTs + 5_000, Key(1), "alpha", 20, 3000, 200, 2.5, 3, ProcessPowerLevel.Medium),
+                new HistoryProcessSample(baseTs + 5_000, Key(2), "beta", 30, 1000, 300, 3.5, 4, ProcessPowerLevel.High),
+                new HistoryProcessSample(baseTs + 5_000, Key(3), "gamma", 30, 1000, 400, 4.5, 5, ProcessPowerLevel.High),
+                new HistoryProcessSample(baseTs + 5_000, Key(4), "delta", null, 4000, null, null, null, null),
+            ]));
+
+        Result<IReadOnlyList<HistoryProcessAggregate>> top = await store.QueryProcessesAsync(new HistoryProcessQuery(baseTs, baseTs + 10_000, 2));
+        await Assert.That(top.IsSuccess).IsTrue();
+        await Assert.That(top.Value.Count).IsEqualTo(2);
+        await Assert.That(top.Value[0].Name).IsEqualTo("gamma");
+        await Assert.That(top.Value[0].AverageCpuPercent).IsEqualTo(30d);
+        await Assert.That(top.Value[0].PeakCpuPercent).IsEqualTo(30d);
+        await Assert.That(top.Value[0].AverageMemoryBytes).IsEqualTo(950L);
+        await Assert.That(top.Value[0].SampleCount).IsEqualTo(2);
+        await Assert.That(top.Value[1].Name).IsEqualTo("beta");
+        await Assert.That(top.Value[1].AverageCpuPercent).IsEqualTo(30d);
+        await Assert.That(top.Value[1].AverageMemoryBytes).IsEqualTo(750L);
+
+        Result<IReadOnlyList<HistoryProcessAggregate>> all = await store.QueryProcessesAsync(new HistoryProcessQuery(baseTs, baseTs + 10_000, 10));
+        await Assert.That(all.IsSuccess).IsTrue();
+        await Assert.That(all.Value.Count).IsEqualTo(4);
+        await Assert.That(all.Value[^1].Name).IsEqualTo("delta");
+        await Assert.That(all.Value[^1].AverageCpuPercent).IsNull();
+    }
+
+    [Test]
     public async Task Store_downsamples_wide_ranges_and_marks_resolution()
     {
         Result<SqliteHistoryStore> opened = SqliteHistoryStore.TryOpen(DbPath);

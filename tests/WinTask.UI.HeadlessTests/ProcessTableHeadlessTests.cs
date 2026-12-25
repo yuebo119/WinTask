@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -6118,7 +6119,19 @@ public sealed class ProcessTableHeadlessTests
 
         public List<HistoryWatchEntry> Watched { get; } = [];
 
-        public int FrameQueries { get; private set; }
+        public int QueryDelayMs { get; set; }
+
+        private int _frameQueries;
+
+        public int FrameQueries => Volatile.Read(ref _frameQueries);
+
+        private void Delay()
+        {
+            if (QueryDelayMs > 0)
+            {
+                Thread.Sleep(QueryDelayMs);
+            }
+        }
 
         public int ExportCalls { get; private set; }
 
@@ -6136,16 +6149,24 @@ public sealed class ProcessTableHeadlessTests
 
         public IReadOnlyList<HistoryWatchEntry> WatchedProcesses => Watched;
 
-        public ValueTask<HistoryStatus> GetStatusAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult(Status);
+        public ValueTask<HistoryStatus> GetStatusAsync(CancellationToken cancellationToken = default)
+        {
+            Delay();
+            return ValueTask.FromResult(Status);
+        }
 
         public ValueTask<Result<IReadOnlyList<HistoryFramePoint>>> QueryFramesAsync(HistoryFrameQuery query, CancellationToken cancellationToken = default)
         {
-            FrameQueries++;
+            Interlocked.Increment(ref _frameQueries);
+            Delay();
             return ValueTask.FromResult(Result<IReadOnlyList<HistoryFramePoint>>.Success(Frames));
         }
 
-        public ValueTask<Result<IReadOnlyList<HistoryProcessAggregate>>> QueryProcessesAsync(HistoryProcessQuery query, CancellationToken cancellationToken = default) =>
-            ValueTask.FromResult(Result<IReadOnlyList<HistoryProcessAggregate>>.Success(Processes));
+        public ValueTask<Result<IReadOnlyList<HistoryProcessAggregate>>> QueryProcessesAsync(HistoryProcessQuery query, CancellationToken cancellationToken = default)
+        {
+            Delay();
+            return ValueTask.FromResult(Result<IReadOnlyList<HistoryProcessAggregate>>.Success(Processes));
+        }
 
         public ValueTask<Result<IReadOnlyList<HistoryProcessSample>>> QueryProcessSamplesAsync(HistoryProcessSamplesQuery query, CancellationToken cancellationToken = default) =>
             ValueTask.FromResult(Result<IReadOnlyList<HistoryProcessSample>>.Success(
@@ -6157,8 +6178,11 @@ public sealed class ProcessTableHeadlessTests
         public ValueTask<Result<IReadOnlyList<HistoryProcessLifecycle>>> QueryLifecycleAsync(HistoryLifecycleQuery query, CancellationToken cancellationToken = default) =>
             ValueTask.FromResult(Result<IReadOnlyList<HistoryProcessLifecycle>>.Success(Array.Empty<HistoryProcessLifecycle>()));
 
-        public ValueTask<Result<IReadOnlyList<HistoryEvent>>> QueryEventsAsync(HistoryEventQuery query, CancellationToken cancellationToken = default) =>
-            ValueTask.FromResult(Result<IReadOnlyList<HistoryEvent>>.Success(Events));
+        public ValueTask<Result<IReadOnlyList<HistoryEvent>>> QueryEventsAsync(HistoryEventQuery query, CancellationToken cancellationToken = default)
+        {
+            Delay();
+            return ValueTask.FromResult(Result<IReadOnlyList<HistoryEvent>>.Success(Events));
+        }
 
         public IReadOnlyList<HistoryFramePoint> QueryHotFrames(long fromUnixMs, long toUnixMs) => Frames;
 
@@ -6270,6 +6294,54 @@ public sealed class ProcessTableHeadlessTests
         history.Processes.Add(new HistoryProcessAggregate(new ProcessKey(321, 1000), "demo.exe", 25, 60, 4096, 8192, 100, 5_000_000, 12, 10, ts, ts + 60_000, 10, 40));
         history.Events.Add(new HistoryEvent(ts + 60_000, HistoryEventKind.CpuHigh, HistoryEventSeverity.Warning, "CPU 持续偏高", "CPU 连续 5 秒高于 85%", 88, new ProcessKey(321, 1000), "demo.exe", 1));
         return history;
+    }
+
+    [Test]
+    public async Task History_page_switch_runs_queries_off_ui_thread_and_reuses_fresh_state()
+    {
+        FakeHistoryService history = PopulatedHistory();
+        history.QueryDelayMs = 80;
+        AppRuntime runtime = CreateRuntime(history: history);
+        await runtime.Sampler.SampleOnceAsync();
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames();
+        AppModel model = page.Model!;
+
+        long started = Stopwatch.GetTimestamp();
+        model.SetPage(AppPage.History);
+        double switchMs = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+        await Assert.That(switchMs).IsLessThan(100d).Because("switching to History must return before background SQLite queries finish");
+        await Assert.That(model.Ui.Peek().Page).IsEqualTo(AppPage.History);
+        host.RunFrames(2);
+        await Assert.That(host.Root.RootElement.TextContent).Contains("历史").WithComparison(StringComparison.Ordinal);
+
+        for (int i = 0; i < 250 && model.HistoryTopProcesses.Value.Count == 0; i++)
+        {
+            await Task.Delay(10);
+            host.RunFrames(2);
+        }
+
+        host.RunFrames(20);
+        await Assert.That(model.HistoryTopProcesses.Value.Count).IsGreaterThan(0);
+        await Assert.That(host.Root.RootElement.TextContent).Contains("demo.exe").WithComparison(StringComparison.Ordinal);
+        await Assert.That(host.Root.RootElement.TextContent).Contains("事件时间线").WithComparison(StringComparison.Ordinal);
+
+        int frameQueries = history.FrameQueries;
+        model.SetPage(AppPage.Processes);
+        host.RunFrames(2);
+        model.SetPage(AppPage.History);
+        host.RunFrames(2);
+        await Task.Delay(60);
+        await Assert.That(history.FrameQueries).IsEqualTo(frameQueries).Because("returning to a freshly loaded History tab reuses cached state instead of re-querying SQLite");
+
+        // Manual refresh/range switch still reloads and supports concurrent updates cleanly.
+        model.SetHistoryRange(HistoryRangePreset.Hour1);
+        await Task.Delay(240);
+        host.RunFrames(10);
+        await Assert.That(model.Ui.Peek().HistoryRange).IsEqualTo(HistoryRangePreset.Hour1);
+        await Assert.That(model.HistoryTopProcesses.Value.Count).IsGreaterThan(0);
     }
 
     [Test]

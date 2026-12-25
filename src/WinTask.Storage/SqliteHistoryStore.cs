@@ -401,50 +401,94 @@ public sealed class SqliteHistoryStore : IHistoryStore
         try
         {
             using SqliteConnection connection = OpenReadOnly();
+            int limit = Math.Clamp(query.Limit, 1, 200);
+            long mid = query.FromUnixMs + ((query.ToUnixMs - query.FromUnixMs) / 2);
+
+            // Phase 1 scans only the narrow aggregate columns to pick the top-N process keys, avoiding
+            // string aggregation and wide-row sorting over the full sample history.
+            var keys = new List<(long Pid, long StartUtc)>(limit);
+            using (SqliteCommand topCommand = connection.CreateCommand())
+            {
+                topCommand.CommandText = """
+                    SELECT pid, start_utc
+                    FROM (
+                        SELECT pid, start_utc, cpu_pct, mem_bytes
+                        FROM process_samples WHERE ts >= @from AND ts < @to
+                        UNION ALL
+                        SELECT pid, start_utc, cpu_pct, mem_bytes
+                        FROM process_samples_minute WHERE ts >= @from AND ts < @to
+                    )
+                    GROUP BY pid, start_utc
+                    ORDER BY COALESCE(AVG(cpu_pct), -1) DESC, COALESCE(AVG(mem_bytes), 0) DESC
+                    LIMIT @limit
+                    """;
+                AddParameter(topCommand, "@from", SqliteType.Integer, query.FromUnixMs);
+                AddParameter(topCommand, "@to", SqliteType.Integer, query.ToUnixMs);
+                AddParameter(topCommand, "@limit", SqliteType.Integer, limit);
+                using SqliteDataReader reader = topCommand.ExecuteReader();
+                while (reader.Read())
+                {
+                    keys.Add((reader.GetInt64(0), reader.GetInt64(1)));
+                }
+            }
+
+            if (keys.Count == 0)
+            {
+                return ValueTask.FromResult(Result<IReadOnlyList<HistoryProcessAggregate>>.Success(Array.Empty<HistoryProcessAggregate>()));
+            }
+
+            // Phase 2 only reads the winning keys through ix_samples_pid / ix_samples_minute_pid.
+            var result = new List<HistoryProcessAggregate>(keys.Count);
             using SqliteCommand command = connection.CreateCommand();
             command.CommandText = """
-                SELECT pid, start_utc, MAX(name),
+                SELECT MAX(name),
                        AVG(cpu_pct), MAX(cpu_pct), AVG(mem_bytes), MAX(mem_bytes), AVG(disk_bps),
                        SUM(net_mbps), AVG(gpu_pct), COUNT(*), MIN(ts), MAX(ts),
                        AVG(CASE WHEN ts < @mid THEN cpu_pct END),
                        AVG(CASE WHEN ts >= @mid THEN cpu_pct END)
                 FROM (
-                    SELECT ts, pid, start_utc, name, cpu_pct, mem_bytes, disk_bps, net_mbps, gpu_pct
-                    FROM process_samples WHERE ts >= @from AND ts < @to
+                    SELECT ts, name, cpu_pct, mem_bytes, disk_bps, net_mbps, gpu_pct
+                    FROM process_samples
+                    WHERE pid = @pid AND start_utc = @start AND ts >= @from AND ts < @to
                     UNION ALL
-                    SELECT ts, pid, start_utc, name, cpu_pct, mem_bytes, disk_bps, net_mbps, gpu_pct
-                    FROM process_samples_minute WHERE ts >= @from AND ts < @to
+                    SELECT ts, name, cpu_pct, mem_bytes, disk_bps, net_mbps, gpu_pct
+                    FROM process_samples_minute
+                    WHERE pid = @pid AND start_utc = @start AND ts >= @from AND ts < @to
                 )
-                GROUP BY pid, start_utc
-                ORDER BY COALESCE(AVG(cpu_pct), -1) DESC, COALESCE(AVG(mem_bytes), 0) DESC
-                LIMIT @limit
                 """;
+            SqliteParameter pidParameter = AddParameter(command, "@pid", SqliteType.Integer, keys[0].Pid);
+            SqliteParameter startParameter = AddParameter(command, "@start", SqliteType.Integer, keys[0].StartUtc);
             AddParameter(command, "@from", SqliteType.Integer, query.FromUnixMs);
             AddParameter(command, "@to", SqliteType.Integer, query.ToUnixMs);
-            AddParameter(command, "@mid", SqliteType.Integer, query.FromUnixMs + ((query.ToUnixMs - query.FromUnixMs) / 2));
-            AddParameter(command, "@limit", SqliteType.Integer, Math.Clamp(query.Limit, 1, 200));
-            var result = new List<HistoryProcessAggregate>();
-            using SqliteDataReader reader = command.ExecuteReader();
-            while (reader.Read())
+            AddParameter(command, "@mid", SqliteType.Integer, mid);
+            command.Prepare();
+            for (int k = 0; k < keys.Count; k++)
             {
-                uint pid = (uint)reader.GetInt64(0);
-                long start = reader.GetInt64(1);
-                double? netSumMbps = ReadNullableDouble(reader, 8);
+                (long pid, long start) = keys[k];
+                pidParameter.Value = pid;
+                startParameter.Value = start;
+                using SqliteDataReader reader = command.ExecuteReader();
+                if (!reader.Read())
+                {
+                    continue;
+                }
+
+                double? netSumMbps = ReadNullableDouble(reader, 6);
                 result.Add(new HistoryProcessAggregate(
-                    new ProcessKey(pid, start),
-                    reader.IsDBNull(2) ? string.Empty : reader.GetString(2),
-                    ReadNullableDouble(reader, 3),
-                    ReadNullableDouble(reader, 4),
-                    ReadNullableLong(reader, 5),
-                    ReadNullableLong(reader, 6),
-                    ReadNullableDouble(reader, 7),
+                    new ProcessKey((uint)pid, start),
+                    reader.IsDBNull(0) ? string.Empty : reader.GetString(0),
+                    ReadNullableDouble(reader, 1),
+                    ReadNullableDouble(reader, 2),
+                    ReadNullableLong(reader, 3),
+                    ReadNullableLong(reader, 4),
+                    ReadNullableDouble(reader, 5),
                     netSumMbps.HasValue ? netSumMbps.Value * 125_000d * 5d : null,
-                    ReadNullableDouble(reader, 9),
-                    reader.IsDBNull(10) ? 0 : (int)reader.GetInt64(10),
-                    reader.IsDBNull(11) ? 0 : reader.GetInt64(11),
-                    reader.IsDBNull(12) ? 0 : reader.GetInt64(12),
-                    ReadNullableDouble(reader, 13),
-                    ReadNullableDouble(reader, 14)));
+                    ReadNullableDouble(reader, 7),
+                    reader.IsDBNull(8) ? 0 : (int)reader.GetInt64(8),
+                    reader.IsDBNull(9) ? 0 : reader.GetInt64(9),
+                    reader.IsDBNull(10) ? 0 : reader.GetInt64(10),
+                    ReadNullableDouble(reader, 11),
+                    ReadNullableDouble(reader, 12)));
             }
 
             return ValueTask.FromResult(Result<IReadOnlyList<HistoryProcessAggregate>>.Success(result));
@@ -1575,6 +1619,7 @@ public sealed class SqliteHistoryStore : IHistoryStore
                 cpu_pct REAL, mem_bytes INTEGER, disk_bps REAL, net_mbps REAL, gpu_pct REAL, power INTEGER,
                 PRIMARY KEY(ts, pid, start_utc)
             ) WITHOUT ROWID;
+            CREATE INDEX IF NOT EXISTS ix_samples_minute_pid ON process_samples_minute(pid, start_utc, ts);
             CREATE TABLE IF NOT EXISTS process_lifecycle(
                 pid INTEGER NOT NULL,
                 start_utc INTEGER NOT NULL,

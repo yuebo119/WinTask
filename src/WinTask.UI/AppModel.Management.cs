@@ -50,7 +50,7 @@ public sealed partial class AppModel
         AppPage.Services => LoadServicesAsync(),
         AppPage.Startup => LoadStartupAndImpactAsync(),
         AppPage.Connections => LoadConnectionsAsync(),
-        AppPage.History => LoadHistoryAsync(),
+        AppPage.History => LoadHistoryOnActivateAsync(),
         _ => Task.CompletedTask,
     };
 
