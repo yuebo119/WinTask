@@ -163,6 +163,9 @@ public sealed record UiState
     /// <summary>Per-adapter engine choices for the four GPU engine chart slots.</summary>
     public IReadOnlyList<GpuEngineSlotChoice> GpuEngineChoices { get; init; } = [];
 
+    /// <summary>Whether the GPU overview shows one focused engine chart instead of the four-card grid.</summary>
+    public bool GpuSingleEngineView { get; init; }
+
     public int GpuEngineMenuAdapter { get; init; } = -1;
 
     public int GpuEngineMenuSlot { get; init; } = -1;
@@ -1541,8 +1544,6 @@ public sealed partial class AppModel
             {
                 _pendingRelease = result.Release;
                 string version = result.NewVersion ?? result.Release.Version;
-                bool openPrompt = fromStartup
-                    && !string.Equals(version, Settings.Update.DismissedVersion, StringComparison.OrdinalIgnoreCase);
                 UpdateUi(s => s with
                 {
                     UpdatePhase = UpdateUiPhase.Available,
@@ -1552,7 +1553,7 @@ public sealed partial class AppModel
                     UpdateNotes = result.Release.Notes,
                     UpdateSizeBytes = result.Release.SizeBytes,
                     UpdateProgressPercent = 0,
-                    UpdatePromptOpen = s.UpdatePromptOpen || openPrompt,
+                    UpdatePromptOpen = fromStartup ? false : s.UpdatePromptOpen,
                 });
                 if (!fromStartup)
                 {
@@ -1588,6 +1589,48 @@ public sealed partial class AppModel
             {
                 ShowToast(message, NoticeKind.Warning);
             }
+        }
+    }
+
+    public void ActivateVersionPill()
+    {
+        UiState state = Ui.Peek();
+        switch (state.UpdatePhase)
+        {
+            case UpdateUiPhase.Available:
+                _ = DownloadUpdateAsync();
+                break;
+            case UpdateUiPhase.Ready:
+                if (state.UpdateIsSigned)
+                {
+                    _ = InstallPreparedUpdateAsync();
+                }
+                else
+                {
+                    UpdateUi(s => s with { UpdatePromptOpen = true });
+                }
+
+                break;
+            case UpdateUiPhase.Downloading:
+                UpdateUi(s => s with { UpdatePromptOpen = true });
+                break;
+            case UpdateUiPhase.Failed:
+                if (_pendingRelease is not null)
+                {
+                    _ = RetryUpdateDownloadAsync();
+                }
+                else
+                {
+                    _ = CheckForUpdatesAsync();
+                }
+
+                break;
+            case UpdateUiPhase.Checking:
+            case UpdateUiPhase.Installing:
+                break;
+            default:
+                _ = CheckForUpdatesAsync();
+                break;
         }
     }
 
@@ -2048,6 +2091,17 @@ public sealed partial class AppModel
     }
 
     public void SelectResource(int index) => UpdateUi(s => s with { ResourceIndex = Math.Max(0, index), ContextMenu = null, GpuEngineMenuAdapter = -1, GpuEngineMenuSlot = -1 });
+
+    public void SetGpuEngineView(bool single)
+    {
+        UpdateUi(s => s with
+        {
+            GpuSingleEngineView = single,
+            GpuEngineMenuAdapter = -1,
+            GpuEngineMenuSlot = -1,
+            ContextMenu = null,
+        });
+    }
 
     public void SelectGpuEngine(int adapterIndex, int slot, string engineType)
     {

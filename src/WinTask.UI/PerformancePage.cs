@@ -72,6 +72,18 @@ public sealed class PerformancePage : Component
     private double _dragResourceSlotStep;
     private bool _suppressResourceClick;
     private Element? _dragResourceCaptureTarget;
+    private ScrollController _coresScrollController = new();
+    private int _coreGridTotalRows;
+    private int _coreGridFirstRow = -1;
+    private int _coreGridLastRow = -1;
+    private double _coreGridViewportHeight;
+
+    private const int CoreVirtualColumns = 8;
+    private const double CoreVirtualRowHeight = 96d;
+    private const double CoreVirtualGap = 8d;
+    private const double CoreVirtualRowPitch = CoreVirtualRowHeight + CoreVirtualGap;
+    private const int CoreFitLimit = 32;
+    private const int CoreVirtualOverscanRows = 1;
 
     public AppModel? Model { get; set; }
 
@@ -85,6 +97,11 @@ public sealed class PerformancePage : Component
         _dragResourceCaptureTarget = null;
         _resourceItemRefs.Clear();
         _resourceRects.Clear();
+        _coresScrollController = new ScrollController();
+        _coreGridTotalRows = 0;
+        _coreGridFirstRow = -1;
+        _coreGridLastRow = -1;
+        _coreGridViewportHeight = 0;
         base.OnUnmount();
     }
 
@@ -95,6 +112,11 @@ public sealed class PerformancePage : Component
         if (_dragResourceIndex >= 0 && _dragResourcePointerId != 0)
         {
             Root?.RequestAfterLayout(ReapplyResourceDragVisuals);
+        }
+
+        if (_coreGridTotalRows > 0)
+        {
+            Root?.RequestAfterLayout(SyncCoreGridViewport);
         }
 
         return node;
@@ -116,6 +138,13 @@ public sealed class PerformancePage : Component
         List<PerformanceResource> resources = BuildResources(model, snapshot, hardware);
         int index = Math.Clamp(ui.ResourceIndex, 0, resources.Count - 1);
         PerformanceResource current = resources[index];
+        if (current.Kind != PerformanceResourceKind.Cpu || ui.PerfDetail || ui.CpuChartMode != CpuChartMode.Logical)
+        {
+            _coreGridTotalRows = 0;
+            _coreGridFirstRow = -1;
+            _coreGridLastRow = -1;
+        }
+
         double statsWidth = _dragStatsWidth
             ?? Math.Clamp(ui.PerfStatsWidth, PerformanceSettings.MinStatsWidth, PerformanceSettings.MaxStatsWidth);
         double? sidebarWidth = _dragSidebarWidth ?? ui.PerfSidebarWidth;
@@ -984,6 +1013,8 @@ public sealed class PerformancePage : Component
         return root;
     }
 
+    private const int GpuSingleEngineSlot = 4;
+
     private static Node BuildGpuEnginesBlock(
         AppModel model,
         UiState ui,
@@ -999,8 +1030,23 @@ public sealed class PerformancePage : Component
             return block;
         }
 
-        int cardCount = Math.Min(4, engines.Count);
         List<string> defaults = ResolveDefaultGpuEngineOrder(engines);
+        if (ui.GpuSingleEngineView)
+        {
+            string? resolvedName = ResolveGpuSlotEngine(ui, adapterIndex, GpuSingleEngineSlot, engines, defaults);
+            if (!TryFindGpuEngine(engines, resolvedName, out GpuEngineSample engine))
+            {
+                engine = engines[0];
+            }
+
+            bool menuOpen = ui.GpuEngineMenuAdapter == adapterIndex && ui.GpuEngineMenuSlot == GpuSingleEngineSlot;
+            var singleGrid = new Div { Class = "wt-gpu-engines-grid cols-1 is-single" };
+            singleGrid.Children.Add(BuildGpuEngineCard(model, adapterIndex, GpuSingleEngineSlot, engine, engines, window, dark, menuOpen, rightColumn: false, single: true));
+            block.Children.Add(singleGrid);
+            return block;
+        }
+
+        int cardCount = Math.Min(4, engines.Count);
         var grid = new Div { Class = "wt-gpu-engines-grid cols-" + (cardCount <= 1 ? "1" : "2") };
         for (int slot = 0; slot < cardCount; slot++)
         {
@@ -1011,80 +1057,97 @@ public sealed class PerformancePage : Component
             }
 
             bool menuOpen = ui.GpuEngineMenuAdapter == adapterIndex && ui.GpuEngineMenuSlot == slot;
-            string utilization = MetricFormatter.FormatPercent(engine.UtilizationPercent);
-            int capturedSlot = slot;
-            var selector = new Div
-            {
-                Class = "wt-gpu-engine-select" + (menuOpen ? " open" : string.Empty),
-                Role = Role.Button,
-                TabIndex = 0,
-                AriaLabel = Loc.T("选择 GPU 引擎") + " " + (slot + 1).ToString(CultureInfo.InvariantCulture),
-            };
-            selector.Attributes["title"] = Loc.T("选择 GPU 引擎");
-            selector.Children.Add(UiKit.Icon(WtIcons.ChevronDown, 12));
-            selector.Children.Add(new Text(engine.EngineType) { Class = "wt-gpu-engine-select-name" });
-            selector.OnClick = e =>
-            {
-                e.StopPropagation();
-                model.ToggleGpuEngineMenu(adapterIndex, capturedSlot);
-            };
-            selector.OnKeyDown = e =>
-            {
-                if (e.Key is "Enter" or " " or "ArrowDown")
-                {
-                    e.PreventDefault();
-                    e.StopPropagation();
-                    model.ToggleGpuEngineMenu(adapterIndex, capturedSlot);
-                }
-            };
-
-            var cardChildren = new NodeList
-            {
-                new Div
-                {
-                    Class = "wt-gpu-engine-head",
-                    Children =
-                    [
-                        selector,
-                        new Text(utilization) { Class = "wt-gpu-engine-val" },
-                    ],
-                },
-                new Div
-                {
-                    Class = "wt-gpu-engine-plot",
-                    AriaLabel = Loc.ChartAria(engine.EngineType, window),
-                    Children =
-                    [
-                        new ChartAreaView
-                        {
-                            SeriesA = model.History.GpuEngine(adapterIndex, engine.EngineType),
-                            Max = 100,
-                            ColorA = "#3b82f6",
-                            WindowSeconds = window,
-                            Dark = dark,
-                            SeriesALabel = engine.EngineType,
-                            FormatA = FormatPercentValue,
-                        },
-                    ],
-                },
-            };
-            if (menuOpen)
-            {
-                bool rightColumn = cardCount > 1 && (slot % 2) == 1;
-                cardChildren.Add(BuildGpuEngineMenu(model, adapterIndex, capturedSlot, engine.EngineType, engines, rightColumn));
-            }
-
-            var card = new Div
-            {
-                Class = "wt-gpu-engine-card" + (menuOpen ? " menu-open" : string.Empty),
-                Children = cardChildren,
-            };
-            card.Attributes["title"] = engine.EngineType + " · " + utilization;
-            grid.Children.Add(card);
+            bool rightColumn = cardCount > 1 && (slot % 2) == 1;
+            grid.Children.Add(BuildGpuEngineCard(model, adapterIndex, slot, engine, engines, window, dark, menuOpen, rightColumn, single: false));
         }
 
         block.Children.Add(grid);
         return block;
+    }
+
+    private static Node BuildGpuEngineCard(
+        AppModel model,
+        int adapterIndex,
+        int slot,
+        GpuEngineSample engine,
+        IReadOnlyList<GpuEngineSample> engines,
+        int window,
+        bool dark,
+        bool menuOpen,
+        bool rightColumn,
+        bool single)
+    {
+        string utilization = MetricFormatter.FormatPercent(engine.UtilizationPercent);
+        int capturedSlot = slot;
+        var selector = new Div
+        {
+            Class = "wt-gpu-engine-select" + (menuOpen ? " open" : string.Empty),
+            Role = Role.Button,
+            TabIndex = 0,
+            AriaLabel = single
+                ? Loc.T("选择 GPU 引擎")
+                : Loc.T("选择 GPU 引擎") + " " + (slot + 1).ToString(CultureInfo.InvariantCulture),
+        };
+        selector.Attributes["title"] = Loc.T("选择 GPU 引擎");
+        selector.Children.Add(UiKit.Icon(WtIcons.ChevronDown, 12));
+        selector.Children.Add(new Text(engine.EngineType) { Class = "wt-gpu-engine-select-name" });
+        selector.OnClick = e =>
+        {
+            e.StopPropagation();
+            model.ToggleGpuEngineMenu(adapterIndex, capturedSlot);
+        };
+        selector.OnKeyDown = e =>
+        {
+            if (e.Key is "Enter" or " " or "ArrowDown")
+            {
+                e.PreventDefault();
+                e.StopPropagation();
+                model.ToggleGpuEngineMenu(adapterIndex, capturedSlot);
+            }
+        };
+
+        var cardChildren = new NodeList
+        {
+            new Div
+            {
+                Class = "wt-gpu-engine-head",
+                Children =
+                [
+                    selector,
+                    new Text(utilization) { Class = "wt-gpu-engine-val" },
+                ],
+            },
+            new Div
+            {
+                Class = "wt-gpu-engine-plot",
+                AriaLabel = Loc.ChartAria(engine.EngineType, window),
+                Children =
+                [
+                    new ChartAreaView
+                    {
+                        SeriesA = model.History.GpuEngine(adapterIndex, engine.EngineType),
+                        Max = 100,
+                        ColorA = "#3b82f6",
+                        WindowSeconds = window,
+                        Dark = dark,
+                        SeriesALabel = engine.EngineType,
+                        FormatA = FormatPercentValue,
+                    },
+                ],
+            },
+        };
+        if (menuOpen)
+        {
+            cardChildren.Add(BuildGpuEngineMenu(model, adapterIndex, capturedSlot, engine.EngineType, engines, rightColumn));
+        }
+
+        var card = new Div
+        {
+            Class = "wt-gpu-engine-card" + (single ? " is-single" : string.Empty) + (menuOpen ? " menu-open" : string.Empty),
+            Children = cardChildren,
+        };
+        card.Attributes["title"] = engine.EngineType + " · " + utilization;
+        return card;
     }
 
     private static Node BuildGpuEngineMenu(
@@ -1656,6 +1719,10 @@ public sealed class PerformancePage : Component
                 BuildPerfSeg(model, ui.PerfDetail),
             ],
         };
+        if (current.Kind == PerformanceResourceKind.Gpu && !ui.PerfDetail)
+        {
+            titleLine.Children.Add(BuildGpuEngineViewSeg(model, ui.GpuSingleEngineView));
+        }
 
         string subtitle;
         string subtitleClass;
@@ -1707,6 +1774,41 @@ public sealed class PerformancePage : Component
                 },
             ],
         };
+    }
+
+    private static Div BuildGpuEngineViewSeg(AppModel model, bool single)
+    {
+        var seg = new Div { Class = "wt-seg small", Role = Role.Group, AriaLabel = "GPU 引擎视图" };
+        seg.Children.Add(BuildGpuEngineViewButton(model, "多引擎", single: false, active: !single));
+        seg.Children.Add(BuildGpuEngineViewButton(model, "单引擎", single: true, active: single));
+        return seg;
+    }
+
+    private static Div BuildGpuEngineViewButton(AppModel model, string label, bool single, bool active)
+    {
+        var button = new Div
+        {
+            Class = "wt-seg-btn" + (active ? " active" : string.Empty),
+            Role = Role.Button,
+            TabIndex = 0,
+            AriaLabel = "GPU 引擎视图：" + label,
+            Children = [new Text(label)],
+        };
+        button.OnClick = e =>
+        {
+            e.StopPropagation();
+            model.SetGpuEngineView(single);
+        };
+        button.OnKeyDown = e =>
+        {
+            if (e.Key is "Enter" or " ")
+            {
+                e.PreventDefault();
+                e.StopPropagation();
+                model.SetGpuEngineView(single);
+            }
+        };
+        return button;
     }
 
     private static Div BuildPerfSeg(AppModel model, bool detail)
@@ -1825,7 +1927,7 @@ public sealed class PerformancePage : Component
         return head;
     }
 
-    private static Node BuildChartBody(AppModel model, SnapshotView snapshot, UiState ui, PerformanceResource resource)
+    private Node BuildChartBody(AppModel model, SnapshotView snapshot, UiState ui, PerformanceResource resource)
     {
         int window = Math.Clamp(model.Settings.Refresh.ChartWindowSeconds, 60, 300);
         bool dark = ShellPage.ResolveDark(model, ui);
@@ -2033,7 +2135,7 @@ public sealed class PerformancePage : Component
         return item;
     }
 
-    private static Node BuildCoresBlock(AppModel model, SnapshotView snapshot, bool expanded, int window, bool dark)
+    private Node BuildCoresBlock(AppModel model, SnapshotView snapshot, bool expanded, int window, bool dark)
     {
         var block = new Div { Class = "wt-cores-block" + (expanded ? " expanded" : string.Empty) };
         IReadOnlyList<CpuCoreSample> cores = snapshot.System.Cpu.Cores;
@@ -2052,48 +2154,184 @@ public sealed class PerformancePage : Component
 
         if (cores.Count == 0)
         {
+            _coreGridTotalRows = 0;
             block.Children.Add(new Text("正在采样逻辑处理器利用率…") { Class = "wt-notice-box" });
             return block;
         }
 
+        if (expanded && cores.Count > CoreFitLimit)
+        {
+            return BuildVirtualCoresBlock(block, model, cores, window, dark);
+        }
+
+        _coreGridTotalRows = 0;
+        _coreGridFirstRow = -1;
+        _coreGridLastRow = -1;
         var grid = new Div { Class = "wt-cores-grid cols-" + CoreGridColumns(cores.Count).ToString(CultureInfo.InvariantCulture) };
         for (int i = 0; i < cores.Count; i++)
         {
-            CpuCoreSample core = cores[i];
-            IReadOnlyList<double?> series = Windowed(model.History.CpuCore(core.Index), window);
-            string frequency = MetricFormatter.FormatFrequencyMhz(core.CurrentFrequencyMhz);
-            string utilization = MetricFormatter.FormatPercent(core.UtilizationPercent);
-            string index = core.Index.ToString(CultureInfo.InvariantCulture);
-            grid.Children.Add(new Div
-            {
-                Class = "wt-core",
-                AriaLabel = string.Create(CultureInfo.InvariantCulture, $"CPU {index}, {frequency}, {utilization}"),
-                Children =
-                [
-                    new Div
-                    {
-                        Class = "wt-core-top",
-                        Children =
-                        [
-                            new Text(frequency) { Class = "wt-core-freq" },
-                            new Text(utilization) { Class = "wt-core-util" },
-                        ],
-                    },
-                    new Div
-                    {
-                        Class = "wt-core-chart",
-                        Children =
-                        [
-                            new Div { Class = "wt-core-index-layer", Children = [Charts.CoreIndex(index)] },
-                            Charts.CoreChart(series, dark, 160, 56),
-                        ],
-                    },
-                ],
-            });
+            grid.Children.Add(BuildCoreCard(model, cores[i], window, dark));
         }
 
         block.Children.Add(grid);
         return block;
+    }
+
+    private Node BuildVirtualCoresBlock(Div block, AppModel model, IReadOnlyList<CpuCoreSample> cores, int window, bool dark)
+    {
+        int totalRows = (cores.Count + CoreVirtualColumns - 1) / CoreVirtualColumns;
+        double viewport = _coresScrollController.ViewportSize.Height;
+        if (viewport <= 1)
+        {
+            viewport = _coreGridViewportHeight > 1 ? _coreGridViewportHeight : 480d;
+        }
+
+        (int firstRow, int lastRow) = ComputeCoreRows(totalRows, viewport, _coresScrollController.OffsetY);
+        _coreGridTotalRows = totalRows;
+        _coreGridViewportHeight = viewport;
+        _coreGridFirstRow = firstRow;
+        _coreGridLastRow = lastRow;
+
+        double totalHeight = Math.Max(CoreVirtualRowHeight, (totalRows * CoreVirtualRowPitch) - CoreVirtualGap);
+        block.Children.Add(new Div
+        {
+            Class = "wt-cores-virtual-head",
+            Children =
+            [
+                new Text("逻辑处理器"),
+                new Text(string.Create(CultureInfo.InvariantCulture, $"{cores.Count} 个 · 8 列 × {totalRows} 行 · 滚动查看全部")) { Class = "wt-cores-virtual-meta" },
+            ],
+        });
+        var canvas = new Div
+        {
+            Class = "wt-cores-virtual-canvas",
+            Style = string.Create(CultureInfo.InvariantCulture, $"height:{totalHeight:0.##}px;"),
+        };
+        var grid = new Div
+        {
+            Class = "wt-cores-grid cols-" + CoreVirtualColumns.ToString(CultureInfo.InvariantCulture) + " is-virtual",
+            Style = string.Create(CultureInfo.InvariantCulture, $"top:{firstRow * CoreVirtualRowPitch:0.##}px;"),
+        };
+        int firstIndex = firstRow * CoreVirtualColumns;
+        int lastIndex = Math.Min(cores.Count - 1, ((lastRow + 1) * CoreVirtualColumns) - 1);
+        for (int i = firstIndex; i <= lastIndex; i++)
+        {
+            grid.Children.Add(BuildCoreCard(model, cores[i], window, dark));
+        }
+
+        canvas.Children.Add(grid);
+        block.Children.Add(new Div
+        {
+            Class = "wt-cores-scroll",
+            AriaLabel = string.Create(CultureInfo.InvariantCulture, $"逻辑处理器 {cores.Count} 个"),
+            ScrollController = _coresScrollController,
+            OnScroll = OnCoreGridScroll,
+            Children = [canvas],
+        });
+        return block;
+    }
+
+    private static Node BuildCoreCard(AppModel model, CpuCoreSample core, int window, bool dark)
+    {
+        IReadOnlyList<double?> series = Windowed(model.History.CpuCore(core.Index), window);
+        string frequency = MetricFormatter.FormatFrequencyMhz(core.CurrentFrequencyMhz);
+        string utilization = MetricFormatter.FormatPercent(core.UtilizationPercent);
+        string index = core.Index.ToString(CultureInfo.InvariantCulture);
+        return new Div
+        {
+            Class = "wt-core",
+            AriaLabel = string.Create(CultureInfo.InvariantCulture, $"CPU {index}, {frequency}, {utilization}"),
+            Children =
+            [
+                new Div
+                {
+                    Class = "wt-core-top",
+                    Children =
+                    [
+                        new Text(frequency) { Class = "wt-core-freq" },
+                        new Text(utilization) { Class = "wt-core-util" },
+                    ],
+                },
+                new Div
+                {
+                    Class = "wt-core-chart",
+                    Children =
+                    [
+                        new Div { Class = "wt-core-index-layer", Children = [Charts.CoreIndex(index)] },
+                        Charts.CoreChart(series, dark, 160, 56),
+                    ],
+                },
+            ],
+        };
+    }
+
+    private static (int FirstRow, int LastRow) ComputeCoreRows(int totalRows, double viewportHeight, double offsetY)
+    {
+        if (totalRows <= 0)
+        {
+            return (0, -1);
+        }
+
+        double height = viewportHeight > 1 ? viewportHeight : 480d;
+        int visibleRows = Math.Max(1, (int)Math.Ceiling(height / CoreVirtualRowPitch));
+        int windowRows = visibleRows + (CoreVirtualOverscanRows * 2);
+        int first = Math.Max(0, (int)(Math.Max(0, offsetY) / CoreVirtualRowPitch) - CoreVirtualOverscanRows);
+        if (first + windowRows > totalRows)
+        {
+            first = Math.Max(0, totalRows - windowRows);
+        }
+
+        int last = Math.Min(totalRows - 1, first + windowRows - 1);
+        return (first, last);
+    }
+
+    private void OnCoreGridScroll(ScrollEvent e)
+    {
+        if (_coreGridTotalRows <= 0)
+        {
+            return;
+        }
+
+        double viewport = _coresScrollController.ViewportSize.Height;
+        if (viewport <= 1)
+        {
+            viewport = _coreGridViewportHeight > 1 ? _coreGridViewportHeight : 480d;
+        }
+
+        (int firstRow, int lastRow) = ComputeCoreRows(_coreGridTotalRows, viewport, e.Offset.Y);
+        if (firstRow == _coreGridFirstRow && lastRow == _coreGridLastRow)
+        {
+            return;
+        }
+
+        _coreGridFirstRow = firstRow;
+        _coreGridLastRow = lastRow;
+        Invalidate();
+    }
+
+    private void SyncCoreGridViewport()
+    {
+        if (_coreGridTotalRows <= 0)
+        {
+            return;
+        }
+
+        double height = _coresScrollController.ViewportSize.Height;
+        if (height <= 1 || Math.Abs(height - _coreGridViewportHeight) <= 0.5)
+        {
+            return;
+        }
+
+        (int firstRow, int lastRow) = ComputeCoreRows(_coreGridTotalRows, height, _coresScrollController.OffsetY);
+        _coreGridViewportHeight = height;
+        if (firstRow == _coreGridFirstRow && lastRow == _coreGridLastRow)
+        {
+            return;
+        }
+
+        _coreGridFirstRow = firstRow;
+        _coreGridLastRow = lastRow;
+        Invalidate();
     }
 
     private static int CoreGridColumns(int count)
@@ -2525,7 +2763,7 @@ public sealed class PerformancePage : Component
         return new ContextMenuModel(items, x, y, resource.Title);
     }
 
-    private static Node BuildCpuLogicalCard(AppModel model, SnapshotView snapshot)
+    private Node BuildCpuLogicalCard(AppModel model, SnapshotView snapshot)
     {
         int window = Math.Clamp(model.Settings.Refresh.ChartWindowSeconds, 60, 300);
         return new Div

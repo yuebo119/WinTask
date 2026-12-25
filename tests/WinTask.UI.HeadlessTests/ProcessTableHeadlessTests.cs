@@ -519,8 +519,10 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(markup).Contains("translate(44 58) scale(1 -1)").Because("the second digit keeps its left-to-right advance and the same orientation");
         await Assert.That(markup).DoesNotContain("rotate(180)").Because("a 180-degree rotation mirrors glyphs horizontally");
         await Assert.That(markup.IndexOf("translate(0 58)", StringComparison.Ordinal)).IsLessThan(markup.IndexOf("translate(44 58)", StringComparison.Ordinal));
-        await Assert.That(css).Contains(".wt-chart-yaxis { width: 40px; flex: none; display: flex; flex-direction: column; justify-content: space-between; align-items: flex-start; font-size: 10px; color: var(--wt-muted-2); }");
-        await Assert.That(css).Contains(".wt-page-performance .wt-chart-yaxis { width: 38px; flex: none; display: flex; flex-direction: column; justify-content: space-between; align-items: flex-start; font-size: 10.5px; color: var(--wt-muted-2); padding: 2px 0; }");
+        await Assert.That(css).Contains(".wt-chart-yaxis { position: absolute; left: 0; top: 0; bottom: 0; z-index: 2; width: 40px; flex: none; display: flex; flex-direction: column; justify-content: space-between; align-items: flex-start; font-size: 10px; color: var(--wt-muted-2); padding: 2px 0; pointer-events: none; }");
+        await Assert.That(css).Contains(".wt-page-performance .wt-chart-yaxis { position: absolute; left: 0; top: 0; bottom: 0; z-index: 2; width: 38px; flex: none; display: flex; flex-direction: column; justify-content: space-between; align-items: flex-start; font-size: 10.5px; color: var(--wt-muted-2); padding: 2px 0; pointer-events: none; }");
+        await Assert.That(css).Contains(".wt-page-performance .wt-chart-yaxis text { background: var(--wt-bg); padding: 0 2px; border-radius: 2px; line-height: 1.2; }");
+        await Assert.That(css).Contains(".wt-page-performance .wt-chart-xaxis { display: flex; justify-content: space-between; padding-left: 0; font-size: 11px; color: var(--wt-muted-2); }");
     }
 
     [Test]
@@ -1006,7 +1008,7 @@ public sealed class ProcessTableHeadlessTests
     }
 
     [Test]
-    public async Task Startup_update_check_prompts_download_progress_and_restart()
+    public async Task Version_pill_startup_update_flow_downloads_restarts_and_installs()
     {
         const string releaseUrl = "https://github.com/yuebo119/WinTask/releases/tag/v0.2.0";
         var fake = new FakeUpdateCoordinator
@@ -1023,7 +1025,7 @@ public sealed class ProcessTableHeadlessTests
                     new string('a', 64),
                     17_800_000,
                     "Bug fixes\n- faster startup")),
-            DownloadResult = Result<PreparedUpdate>.Success(new PreparedUpdate("0.2.0", "C:\\Temp\\WinTask.exe", new string('a', 64), false, releaseUrl)),
+            DownloadResult = Result<PreparedUpdate>.Success(new PreparedUpdate("0.2.0", "C:\\Temp\\WinTask.exe", new string('a', 64), true, releaseUrl)),
         };
         AppRuntime runtime = CreateRuntime(updates: fake);
         await runtime.Sampler.SampleOnceAsync();
@@ -1037,34 +1039,101 @@ public sealed class ProcessTableHeadlessTests
 
         await model.CheckForUpdatesOnStartupAsync();
         host.RunFrames();
-        await Assert.That(model.Ui.Peek().UpdatePromptOpen).IsTrue();
+        await Assert.That(model.Ui.Peek().UpdatePromptOpen).IsFalse().Because("startup checks light up the version pill without opening a modal");
         await Assert.That(model.Ui.Peek().UpdatePhase).IsEqualTo(UpdateUiPhase.Available);
-        string available = host.Root.RootElement.TextContent;
-        await Assert.That(available).Contains("发现新版本").WithComparison(StringComparison.Ordinal);
-        await Assert.That(available).Contains("下载并更新").WithComparison(StringComparison.Ordinal);
-        await Assert.That(available).Contains("取消").WithComparison(StringComparison.Ordinal);
+        Element pill = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-version-pill"))).HasSingleItem();
+        await Assert.That(HasClassToken(pill, "is-available")).IsTrue();
+        await Assert.That(pill.TextContent).Contains("更新 v0.2.0").WithComparison(StringComparison.Ordinal);
+        await Assert.That(pill.GetAttribute("data-update-state")).IsEqualTo("available");
+        await Assert.That(pill.GetAttribute("title")).Contains("点击下载更新").WithComparison(StringComparison.Ordinal);
+        await Assert.That(host.Root.RootElement.TextContent).DoesNotContain("下载并更新");
 
         fake.DownloadGate = new TaskCompletionSource();
-        Task downloadTask = model.DownloadUpdateAsync();
-        host.RunFrames();
+        ClickElementCenter(host, pill);
+        await Assert.That(fake.DownloadCalls).IsEqualTo(1);
         await Assert.That(model.Ui.Peek().UpdatePhase).IsEqualTo(UpdateUiPhase.Downloading);
         await Assert.That(model.Ui.Peek().UpdateProgressPercent).IsEqualTo(50);
-        string downloading = host.Root.RootElement.TextContent;
-        await Assert.That(downloading).Contains("50%").WithComparison(StringComparison.Ordinal);
-        await Assert.That(downloading).Contains("取消下载").WithComparison(StringComparison.Ordinal);
+        pill = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-version-pill"))).HasSingleItem();
+        await Assert.That(HasClassToken(pill, "is-downloading")).IsTrue();
+        await Assert.That(pill.TextContent).Contains("下载 50%").WithComparison(StringComparison.Ordinal);
+        Element fill = await Assert.That(pill.Children.Where(c => HasClassToken(c, "wt-version-pill-fill"))).HasSingleItem();
+        await Assert.That(fill.GetAttribute("style")).Contains("width:50%;").WithComparison(StringComparison.Ordinal);
+
+        ClickElementCenter(host, pill);
+        await Assert.That(model.Ui.Peek().UpdatePromptOpen).IsTrue().Because("clicking the downloading pill opens details where the download can be cancelled");
+        await Assert.That(host.Root.RootElement.TextContent).Contains("取消下载").WithComparison(StringComparison.Ordinal);
+        model.CloseUpdatePrompt();
+        host.RunFrames();
+
         fake.DownloadGate.SetResult();
-        await downloadTask;
+        for (int attempt = 0; attempt < 300 && model.Ui.Peek().UpdatePhase != UpdateUiPhase.Ready; attempt++)
+        {
+            await Task.Delay(5);
+            host.RunFrames(2);
+        }
+
         fake.DownloadGate = null;
         host.RunFrames();
         await Assert.That(model.Ui.Peek().UpdatePhase).IsEqualTo(UpdateUiPhase.Ready);
-        string ready = host.Root.RootElement.TextContent;
-        await Assert.That(ready).Contains("更新包已就绪").WithComparison(StringComparison.Ordinal);
-        await Assert.That(ready).Contains("重启并更新").WithComparison(StringComparison.Ordinal);
-        await Assert.That(ready).Contains("稍后").WithComparison(StringComparison.Ordinal);
-        model.CloseUpdatePrompt();
-        host.RunFrames();
         await Assert.That(model.Ui.Peek().UpdatePromptOpen).IsFalse();
+        pill = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-version-pill"))).HasSingleItem();
+        await Assert.That(HasClassToken(pill, "is-ready")).IsTrue();
+        await Assert.That(pill.TextContent).IsEqualTo("重启更新");
+        await Assert.That(pill.GetAttribute("title")).Contains("自动完成更新").WithComparison(StringComparison.Ordinal);
+
+        ClickElementCenter(host, pill);
+        await Assert.That(fake.LaunchCalls).IsEqualTo(1);
+        await Assert.That(exited).IsTrue();
+        await Assert.That(model.Ui.Peek().UpdatePhase).IsEqualTo(UpdateUiPhase.Installing);
+        Element installingPill = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-version-pill"))).HasSingleItem();
+        await Assert.That(HasClassToken(installingPill, "is-installing")).IsTrue();
+        await Assert.That(installingPill.TextContent).IsEqualTo("正在更新…");
+    }
+
+    [Test]
+    public async Task Version_pill_requires_confirmation_for_unsigned_ready_update()
+    {
+        const string releaseUrl = "https://github.com/yuebo119/WinTask/releases/tag/v0.2.0";
+        var fake = new FakeUpdateCoordinator
+        {
+            CheckResult = new UpdateCheckResult(
+                UpdateCheckState.UpdateAvailable,
+                "发现新版本 v0.2.0",
+                "0.2.0",
+                new UpdateRelease(
+                    "0.2.0",
+                    "v0.2.0",
+                    releaseUrl,
+                    "https://github.com/yuebo119/WinTask/releases/download/v0.2.0/WinTask.exe",
+                    new string('a', 64),
+                    17_800_000,
+                    "notes")),
+            DownloadResult = Result<PreparedUpdate>.Success(new PreparedUpdate("0.2.0", "C:\\Temp\\WinTask.exe", new string('a', 64), false, releaseUrl)),
+        };
+        AppRuntime runtime = CreateRuntime(updates: fake);
+        await runtime.Sampler.SampleOnceAsync();
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames();
+        AppModel model = page.Model!;
+        bool exited = false;
+        model.RequestExit = () => exited = true;
+
+        await model.CheckForUpdatesOnStartupAsync();
+        await model.DownloadUpdateAsync();
+        host.RunFrames(20);
         await Assert.That(model.Ui.Peek().UpdatePhase).IsEqualTo(UpdateUiPhase.Ready);
+        Element pill = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-version-pill"))).HasSingleItem();
+        await Assert.That(pill.TextContent).IsEqualTo("重启更新");
+
+        ClickElementCenter(host, pill);
+        await Assert.That(model.Ui.Peek().UpdatePromptOpen).IsTrue();
+        await Assert.That(fake.LaunchCalls).IsEqualTo(0);
+        await Assert.That(exited).IsFalse();
+        string confirmation = host.Root.RootElement.TextContent;
+        await Assert.That(confirmation).Contains("未签名构建").WithComparison(StringComparison.Ordinal);
+        await Assert.That(confirmation).Contains("重启并更新").WithComparison(StringComparison.Ordinal);
 
         await model.InstallPreparedUpdateAsync();
         await Assert.That(fake.LaunchCalls).IsEqualTo(1);
@@ -1073,7 +1142,7 @@ public sealed class ProcessTableHeadlessTests
     }
 
     [Test]
-    public async Task Startup_update_cancel_remembers_dismissed_version_and_manual_check_has_no_prompt()
+    public async Task Startup_update_check_highlights_version_pill_and_manual_check_toasts()
     {
         var fake = new FakeUpdateCoordinator
         {
@@ -1101,24 +1170,20 @@ public sealed class ProcessTableHeadlessTests
 
         await model.CheckForUpdatesOnStartupAsync();
         host.RunFrames();
-        await Assert.That(model.Ui.Peek().UpdatePromptOpen).IsTrue();
-        model.CancelUpdatePrompt();
-        host.RunFrames();
-        await Assert.That(model.Ui.Peek().UpdatePromptOpen).IsFalse();
-        await Assert.That(model.Settings.Update.DismissedVersion).IsEqualTo("0.2.0");
-
-        // Simulate the next startup: the dismissed version stays available in About but does not prompt again.
-        model.UpdateUi(s => s with { UpdatePhase = UpdateUiPhase.Idle, UpdateVersion = null, UpdateStatus = string.Empty });
-        await model.CheckForUpdatesOnStartupAsync();
-        host.RunFrames();
         await Assert.That(model.Ui.Peek().UpdatePhase).IsEqualTo(UpdateUiPhase.Available);
         await Assert.That(model.Ui.Peek().UpdatePromptOpen).IsFalse();
+        Element pill = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-version-pill"))).HasSingleItem();
+        await Assert.That(HasClassToken(pill, "is-available")).IsTrue();
+        await Assert.That(pill.TextContent).Contains("v0.2.0").WithComparison(StringComparison.Ordinal);
+        await Assert.That(host.Root.RootElement.TextContent).DoesNotContain("下载并更新");
 
         await model.CheckForUpdatesAsync();
         host.RunFrames();
         await Assert.That(model.Ui.Peek().UpdatePromptOpen).IsFalse();
         await Assert.That(model.Ui.Peek().UpdatePhase).IsEqualTo(UpdateUiPhase.Available);
         await Assert.That(model.Ui.Peek().Toast?.Message).IsEqualTo("发现新版本 v0.2.0");
+        pill = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-version-pill"))).HasSingleItem();
+        await Assert.That(HasClassToken(pill, "is-available")).IsTrue();
     }
 
     [Test]
@@ -2035,6 +2100,83 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(css).DoesNotContain(".wt-page-performance .wt-gpu-engine-menu {\n            position: absolute; left: 4px; top: 28px; min-width: 210px;");
     }
 
+    [Test]
+    public async Task PerformancePage_gpu_single_engine_view_switches_any_engine_and_restores_grid()
+    {
+        AppRuntime runtime = CreateRuntime();
+        await runtime.Sampler.SampleOnceAsync();
+        var settings = ChineseSettings();
+        settings.Startup.DefaultPage = AppPage.Performance;
+        var page = new ShellPage { Runtime = runtime, Settings = settings, AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames(20);
+        AppModel model = page.Model!;
+        InjectGpuWithEngines(model, "Test GPU", ["3D", "Copy", "Compute 0", "High Priority Compute"]);
+        host.RunFrames(20);
+        List<PerformanceResource> resources = PerformancePage.BuildResources(model, model.Snapshot.Peek());
+        int gpuIndex = resources.FindIndex(resource => resource.Kind == PerformanceResourceKind.Gpu);
+        await Assert.That(gpuIndex).IsGreaterThanOrEqualTo(0);
+        model.SelectResource(gpuIndex);
+        host.RunFrames(20);
+
+        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-gpu-engine-card")).Count).IsEqualTo(4);
+        Element singleButton = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-seg-btn") && e.TextContent == "单引擎")).HasSingleItem();
+        ClickElementCenter(host, singleButton);
+        await Assert.That(model.Ui.Peek().GpuSingleEngineView).IsTrue();
+        Element singleGrid = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-gpu-engines-grid"))).HasSingleItem();
+        await Assert.That(HasClassToken(singleGrid, "cols-1")).IsTrue();
+        await Assert.That(HasClassToken(singleGrid, "is-single")).IsTrue();
+        List<Element> cards = host.FindAll(e => HasClassToken(e, "wt-gpu-engine-card"));
+        await Assert.That(cards.Count).IsEqualTo(1);
+        await Assert.That(HasClassToken(cards[0], "is-single")).IsTrue();
+        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-gpu-engine-plot")).Count).IsEqualTo(1);
+        Element selector = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-gpu-engine-select"))).HasSingleItem();
+        await Assert.That(selector.GetAttribute("aria-label")).IsEqualTo("选择 GPU 引擎");
+        await Assert.That(selector.TextContent).IsEqualTo("3D");
+        Element singleValue = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-gpu-engine-val"))).HasSingleItem();
+        Element singlePlot = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-gpu-engine-plot"))).HasSingleItem();
+        Rect cardRect = cards[0].GetBoundingClientRect();
+        Rect plotRect = singlePlot.GetBoundingClientRect();
+        await Assert.That(plotRect.Width).IsGreaterThan(200f);
+        await Assert.That(plotRect.Height).IsGreaterThan(60f).Because("the single-engine mode keeps a large dynamic chart");
+        await Assert.That(cardRect.Width).IsGreaterThan(500f);
+
+        ClickElementCenter(host, selector);
+        await Assert.That(model.Ui.Peek().GpuEngineMenuSlot).IsEqualTo(4);
+        Element menu = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-gpu-engine-menu"))).HasSingleItem();
+        await Assert.That(menu.Children.Count).IsEqualTo(4);
+        Element computeItem = await Assert.That(menu.Children.Where(item => item.TextContent.Contains("Compute 0", StringComparison.Ordinal))).HasSingleItem();
+        ClickElementCenter(host, computeItem);
+        cards = host.FindAll(e => HasClassToken(e, "wt-gpu-engine-card"));
+        selector = cards[0].Children.First(child => HasClassToken(child, "wt-gpu-engine-head")).Children.First(child => HasClassToken(child, "wt-gpu-engine-select"));
+        singleValue = host.FindAll(e => HasClassToken(e, "wt-gpu-engine-val")).Single();
+        await Assert.That(selector.TextContent).IsEqualTo("Compute 0");
+        await Assert.That(singleValue.TextContent).IsEqualTo("15.0%");
+        await Assert.That(model.Ui.Peek().GpuSingleEngineView).IsTrue();
+
+        host.Resize(960, 600);
+        host.RunFrames(20);
+        Rect smallOverview = host.FindAll(e => HasClassToken(e, "wt-gpu-overview")).Single().GetBoundingClientRect();
+        Rect smallCard = host.FindAll(e => HasClassToken(e, "wt-gpu-engine-card")).Single().GetBoundingClientRect();
+        await Assert.That(smallCard.Left).IsGreaterThanOrEqualTo(smallOverview.Left - 1f);
+        await Assert.That(smallCard.Right).IsLessThanOrEqualTo(smallOverview.Right + 1f);
+        await Assert.That(smallCard.Bottom).IsLessThanOrEqualTo(smallOverview.Bottom + 1f);
+        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-gpu-engine-plot")).Single().GetBoundingClientRect().Height).IsGreaterThan(30f);
+
+        Element multiButton = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-seg-btn") && e.TextContent == "多引擎")).HasSingleItem();
+        ClickElementCenter(host, multiButton);
+        await Assert.That(model.Ui.Peek().GpuSingleEngineView).IsFalse();
+        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-gpu-engine-card")).Count).IsEqualTo(4);
+        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-gpu-engine-card") && HasClassToken(e, "is-single")).Count).IsEqualTo(0);
+
+        // Returning to single-engine mode keeps its own engine choice separate from the four-card slots.
+        ClickElementCenter(host, await Assert.That(host.FindAll(e => HasClassToken(e, "wt-seg-btn") && e.TextContent == "单引擎")).HasSingleItem());
+        Element restoredCard = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-gpu-engine-card"))).HasSingleItem();
+        await Assert.That(restoredCard.Children.First(child => HasClassToken(child, "wt-gpu-engine-head")).TextContent).Contains("Compute 0").WithComparison(StringComparison.Ordinal);
+        await Assert.That(restoredCard.Children.First(child => HasClassToken(child, "wt-gpu-engine-head")).TextContent).Contains("15.0%").WithComparison(StringComparison.Ordinal);
+    }
+
     private static void InjectGpuWithEngines(AppModel model, string name, IReadOnlyList<string> engineNames)
     {
         SnapshotView snapshot = model.Snapshot.Peek();
@@ -2277,7 +2419,13 @@ public sealed class ProcessTableHeadlessTests
             await Assert.That(yticks.Count).IsEqualTo(5).Because($"{kind} main chart keeps five percentage ticks");
             Rect yaxisRect = yaxis.GetBoundingClientRect();
             Element chartHead = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-chart-head"))).HasSingleItem();
+            Element chartHost = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-chart-host"))).HasSingleItem();
+            Rect hostRect = chartHost.GetBoundingClientRect();
             await Assert.That(Math.Abs(yaxisRect.Left - chartHead.GetBoundingClientRect().Left)).IsLessThan(3f).Because($"{kind} percentage axis hugs the left content edge within the 2 px panel inset");
+            await Assert.That(Math.Abs(hostRect.Left - chartHead.GetBoundingClientRect().Left)).IsLessThan(3f).Because($"{kind} main plot hugs the left content edge instead of leaving a y-axis gutter");
+            await Assert.That(yaxisRect.Left).IsGreaterThanOrEqualTo(hostRect.Left - 1f).Because($"{kind} percentage ticks overlay the chart");
+            await Assert.That(yaxisRect.Left).IsLessThanOrEqualTo(hostRect.Left + 2f).Because($"{kind} percentage ticks sit on the chart's left edge");
+            await Assert.That(yaxisRect.Right).IsGreaterThan(hostRect.Left + 12f).Because($"{kind} percentage ticks are drawn above the plot area");
             float firstTickLeft = yticks[0].GetBoundingClientRect().Left;
             foreach (Element ytick in yticks)
             {
@@ -2629,6 +2777,89 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(css).Contains(".wt-page-performance .wt-cores-block.expanded { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }");
         await Assert.That(css).Contains(".wt-page-performance .wt-res-list { flex: 1 1 0; min-height: 0; overflow-y: auto; overflow-x: hidden; display: flex; flex-direction: column; gap: 4px; padding: 0; }");
         await Assert.That(css).Contains(".wt-page-performance .wt-gpu-overview { position: relative; flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; gap: 8px; padding: 0 2px; overflow: hidden; }");
+    }
+
+    [Test]
+    public async Task PerformancePage_many_logical_processors_use_virtualized_scroll_grid()
+    {
+        AppRuntime runtime = CreateRuntime();
+        await runtime.Sampler.SampleOnceAsync();
+        var settings = ChineseSettings();
+        settings.Startup.DefaultPage = AppPage.Performance;
+        var page = new ShellPage { Runtime = runtime, Settings = settings, AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames();
+        AppModel model = page.Model!;
+        InjectCores(model, 1000);
+        host.RunFrames(20);
+        model.SetCpuChartMode(CpuChartMode.Logical);
+        host.RunFrames(20);
+
+        Element scroll = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-cores-scroll"))).HasSingleItem();
+        Element virtualHead = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-cores-virtual-head"))).HasSingleItem();
+        await Assert.That(virtualHead.TextContent).Contains("1000 个").WithComparison(StringComparison.Ordinal);
+        await Assert.That(virtualHead.TextContent).Contains("滚动查看全部").WithComparison(StringComparison.Ordinal);
+        Element grid = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-cores-grid") && HasClassToken(e, "is-virtual"))).HasSingleItem();
+        await Assert.That(HasClassToken(grid, "cols-8")).IsTrue();
+        Element canvas = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-cores-virtual-canvas"))).HasSingleItem();
+        const int columns = 8;
+        const double rowPitch = 96d + 8d;
+        int totalRows = (1000 + columns - 1) / columns;
+        await Assert.That((double)canvas.GetBoundingClientRect().Height).IsCloseTo((totalRows * rowPitch) - 8d, 2d).Because("the virtual canvas preserves the full scroll extent for all logical processors");
+        List<Element> cards = host.FindAll(e => HasClassToken(e, "wt-core"));
+        await Assert.That(cards.Count).IsGreaterThan(0);
+        await Assert.That(cards.Count).IsLessThan(128).Because("only the visible rows plus overscan are mounted for hundreds of cores");
+        await Assert.That((double)cards[0].GetBoundingClientRect().Height).IsCloseTo(96d, 1.5d);
+        await Assert.That(cards.Any(card => (card.GetAttribute("aria-label") ?? string.Empty).StartsWith("CPU 0,", StringComparison.Ordinal))).IsTrue();
+
+        int CoreIndex(Element card)
+        {
+            string label = card.GetAttribute("aria-label") ?? string.Empty;
+            int comma = label.IndexOf(',');
+            return int.Parse(label[4..comma], CultureInfo.InvariantCulture);
+        }
+
+        scroll.ScrollController.JumpTo(0, rowPitch * 100);
+        host.RunFrames(20);
+        scroll = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-cores-scroll"))).HasSingleItem();
+        cards = host.FindAll(e => HasClassToken(e, "wt-core"));
+        await Assert.That(cards.Count).IsLessThan(128);
+        int[] indexes = cards.Select(CoreIndex).ToArray();
+        await Assert.That(indexes.Min()).IsBetween(700, 850).Because("scrolling mounts the rows around the requested offset");
+        await Assert.That(indexes.Max()).IsGreaterThan(800);
+        await Assert.That(indexes.Contains(0)).IsFalse().Because("far-away core cards are unmounted while scrolling");
+
+        scroll.ScrollController.JumpTo(0, 100000);
+        host.RunFrames(20);
+        scroll = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-cores-scroll"))).HasSingleItem();
+        cards = host.FindAll(e => HasClassToken(e, "wt-core"));
+        indexes = cards.Select(CoreIndex).ToArray();
+        await Assert.That(indexes.Contains(999)).IsTrue().Because("scrolling to the end reaches the final logical processor");
+        await Assert.That(cards.Count).IsLessThan(128);
+
+        host.Resize(960, 600);
+        host.RunFrames(20);
+        Element chartBody = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-chart-body"))).HasSingleItem();
+        Rect bodyRect = chartBody.GetBoundingClientRect();
+        grid = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-cores-grid") && HasClassToken(e, "is-virtual"))).HasSingleItem();
+        await Assert.That(grid.GetBoundingClientRect().Left).IsGreaterThanOrEqualTo(bodyRect.Left - 1f);
+        await Assert.That(grid.GetBoundingClientRect().Right).IsLessThanOrEqualTo(bodyRect.Right + 1f);
+        cards = host.FindAll(e => HasClassToken(e, "wt-core"));
+        await Assert.That(cards.Count).IsLessThan(128);
+        await Assert.That(cards.Count).IsGreaterThan(8);
+        Rect firstCard = cards[0].GetBoundingClientRect();
+        foreach (Element card in cards)
+        {
+            Rect rect = card.GetBoundingClientRect();
+            await Assert.That((double)rect.Height).IsCloseTo(96d, 1.5d);
+            await Assert.That(rect.Width).IsCloseTo(firstCard.Width, 1.5f);
+            await Assert.That(rect.Left).IsGreaterThanOrEqualTo(bodyRect.Left - 1f);
+            await Assert.That(rect.Right).IsLessThanOrEqualTo(bodyRect.Right + 1f);
+        }
+
+        await Assert.That(ShellStyles.Css).Contains(".wt-page-performance .wt-cores-scroll { flex: 1 1 0; min-height: 0; overflow-y: auto; overflow-x: hidden; }");
+        await Assert.That(ShellStyles.Css).Contains(".wt-page-performance .wt-cores-block.expanded .wt-cores-grid.is-virtual {");
     }
 
     [Test]
@@ -3967,6 +4198,58 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(narrowVersionPill.TextContent).IsEqualTo(runtime.Version);
         await Assert.That(narrowVersionPill.GetBoundingClientRect().Width).IsGreaterThan(10f).Because("the version badge stays visible at the minimum window width");
         await Assert.That(narrowVersionPill.GetBoundingClientRect().Right).IsLessThan(host.FindAll(e => HasClassToken(e, "wt-titlebar")).Single().GetBoundingClientRect().Right);
+    }
+
+    [Test]
+    public async Task Status_bar_keeps_shortcuts_away_from_far_right_and_orders_privilege_and_counts()
+    {
+        AppRuntime runtime = CreateRuntime();
+        await runtime.Sampler.SampleOnceAsync();
+        var settings = ChineseSettings();
+        settings.Startup.DefaultPage = AppPage.Performance;
+        var page = new ShellPage { Runtime = runtime, Settings = settings, AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames(20);
+        AppModel model = page.Model!;
+
+        Element statusbar = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-statusbar"))).HasSingleItem();
+        List<Element> groups = host.FindAll(e => HasClassToken(e, "wt-status-group"));
+        await Assert.That(groups.Count).IsEqualTo(2);
+        Element left = groups[0];
+        Element right = groups[1];
+        await Assert.That(left.Children.Any(child => child.TextContent.Contains("标准权限", StringComparison.Ordinal))).IsFalse().Because("the privilege badge moves to the right side on the performance page");
+        List<Element> perfRight = right.Children.ToList();
+        await Assert.That(perfRight.Count).IsEqualTo(2);
+        Element monitorButton = perfRight[0];
+        Element privilegeBadge = perfRight[1];
+        await Assert.That(monitorButton.TextContent).Contains("打开资源监视器").WithComparison(StringComparison.Ordinal);
+        await Assert.That(privilegeBadge.TextContent).Contains("标准权限").WithComparison(StringComparison.Ordinal);
+        await Assert.That(HasClassToken(perfRight[0], "wt-btn")).IsTrue();
+        Rect barRect = statusbar.GetBoundingClientRect();
+        Rect monitorRect = monitorButton.GetBoundingClientRect();
+        Rect privilegeRect = privilegeBadge.GetBoundingClientRect();
+        await Assert.That(monitorRect.Right).IsLessThanOrEqualTo(privilegeRect.Left + 1f).Because("the resource monitor shortcut sits to the left of the privilege badge");
+        await Assert.That(privilegeRect.Right).IsGreaterThan(barRect.Right - 48f).Because("the non-clickable privilege badge occupies the far-right touch zone");
+
+        model.SetPage(AppPage.Services);
+        host.RunFrames(20);
+        statusbar = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-statusbar"))).HasSingleItem();
+        groups = host.FindAll(e => HasClassToken(e, "wt-status-group"));
+        right = groups[1];
+        List<Element> serviceRight = right.Children.ToList();
+        await Assert.That(serviceRight.Count).IsEqualTo(2);
+        Element servicesButton = serviceRight[0];
+        Element servicesSummary = serviceRight[1];
+        await Assert.That(servicesButton.TextContent).Contains("打开服务").WithComparison(StringComparison.Ordinal);
+        await Assert.That(HasClassToken(servicesButton, "wt-btn")).IsTrue();
+        await Assert.That(servicesSummary.TextContent).Contains("个服务").WithComparison(StringComparison.Ordinal);
+        await Assert.That(servicesSummary.TextContent).Contains("运行中").WithComparison(StringComparison.Ordinal);
+        Rect serviceButtonRect = servicesButton.GetBoundingClientRect();
+        Rect serviceSummaryRect = servicesSummary.GetBoundingClientRect();
+        barRect = statusbar.GetBoundingClientRect();
+        await Assert.That(serviceButtonRect.Right).IsLessThanOrEqualTo(serviceSummaryRect.Left + 1f).Because("the services shortcut is adjacent to the left of the service counts");
+        await Assert.That(serviceSummaryRect.Right).IsGreaterThan(barRect.Right - 48f).Because("the far-right touch zone holds the non-clickable service counts instead of the shortcut");
     }
 
     [Test]

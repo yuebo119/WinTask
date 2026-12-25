@@ -836,6 +836,7 @@ public static partial class Overlays
                 nodes.Add(ChoiceRow("检查延迟", "启动后延迟检查，减少对启动的影响。", ["5 秒", "15 秒", "30 秒", "60 秒"],
                     settings.Update.StartupCheckDelaySeconds switch { 5 => 0, 15 => 1, 30 => 2, _ => 3 },
                     index => model.UpdateSettings(s => s.Update.StartupCheckDelaySeconds = index switch { 0 => 5, 1 => 15, 2 => 30, _ => 60 })));
+                nodes.Add(Notice("发现更新后，标题栏版本号会显示下载与重启更新入口。"));
                 nodes.Add(Notice("仅访问 GitHub Releases，不发送使用数据或设备标识。"));
                 nodes.Add(Notice("更新失败或新版本无法启动时，会自动恢复当前版本。"));
                 break;
@@ -1248,7 +1249,7 @@ public static partial class Overlays
         card.Children.Add(header);
 
         string status = string.IsNullOrEmpty(ui.UpdateStatus)
-            ? "从 GitHub Releases 检查最新正式版本；可在设置 → 更新配置启动后自动检查，也可随时手动检查。下载后校验 SHA-256 与代码签名（如有）；未签名构建需确认安装，失败保留当前版本。"
+            ? "从 GitHub Releases 检查最新正式版本；启动检查发现更新后，标题栏版本号会变为更新入口，按提示下载并重启即可自动完成安装。下载后校验 SHA-256 与代码签名（如有）；未签名构建需确认安装，失败保留当前版本。"
             : ui.UpdateStatus;
         card.Children.Add(new Text(status) { Class = "wt-about-update-status" });
 

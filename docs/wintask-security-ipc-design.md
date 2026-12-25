@@ -4,7 +4,7 @@
 
 | 项目 | 内容 |
 |---|---|
-| 文档版本 | v1.3（2026-12-24，对齐 0.3.0 实现：7 条 Helper 白名单命令、服务/启动/连接内进程权限错误与管理员重启引导、CLI/MCP 只读边界、`.wtrace` 导入实际校验、清理白名单、单文件内嵌 SQLite 校验释放） |
+| 文档版本 | v1.4（2026-12-26，版本胶囊更新入口：启动检查不弹模态、标题栏版本号按 available/downloading/ready 状态提示下载与重启更新，签名包点击后由更新器自动替换重启，未签名包仍需确认；更新失败/回滚策略不变） |
 | 产品 | WinTask（开发期统一名称；对外公开品牌待商业化前再评估） |
 | 适用范围 | 0.1.0–0.3.0 实现级威胁模型与设计；0.4+ 预留 |
 | 关联文档 | `docs/wintask-architecture-design.md`、`docs/wintask-task-list.md`、`docs/wintask-metrics-spec.md`、`docs/wintask-ui-ux-spec.md`、`docs/wintask-context-menu-spec.md`、`docs/wintask-layout-and-drag-spec.md`、`docs/wintask-test-performance-plan.md` |
@@ -240,7 +240,7 @@ Helper 收到命令前，主进程端/Helper 端共同校验：
 ### 5.1 更新来源与签名（ADR-0020 / ADR-0031）
 
 - 发布模型：GitHub Release 顶层仅发布 NativeAOT 单文件 `WinTask.exe` 与 `SHA256SUMS.txt`；EV Authenticode 证书可用时用于签名 `WinTask.exe`。
-- 更新发现：请求官方仓库 `https://github.com/yuebo119/WinTask` 的 `releases/latest`（`https://api.github.com/repos/yuebo119/WinTask/releases/latest`）；固定 HTTPS 官方仓库，忽略 draft/prerelease，仅接受稳定版本且拒绝同版本/降级。支持关于页“检查更新”手动触发，以及“设置 → 更新”配置的启动后延迟检查（默认开启、延迟 5/15/30/60 秒默认 15 秒，可关闭；取消启动提醒后同一版本不再自动提醒，仍可手动检查）；启动检查失败静默、不弹警告。
+- 更新发现：请求官方仓库 `https://github.com/yuebo119/WinTask` 的 `releases/latest`（`https://api.github.com/repos/yuebo119/WinTask/releases/latest`）；固定 HTTPS 官方仓库，忽略 draft/prerelease，仅接受稳定版本且拒绝同版本/降级。支持关于页“检查更新”手动触发，以及“设置 → 更新”配置的启动后延迟检查（默认开启、延迟 5/15/30/60 秒默认 15 秒，可关闭）；启动检查失败静默、不弹警告。启动检查发现新版本时不再弹出模态对话框，而是把标题栏版本号变为“更新 vX.Y.Z”入口；点击开始下载并显示百分比，下载完成后变为“重启更新”，点击由临时更新器替换并自动重新启动（签名更新直接重启；未签名更新仍需在提醒中明确确认）。手动检查仍显示 Toast 与关于页/更新页状态。
 - 资产约束：仅接受该 Release 中名为 `WinTask.exe` 与 `SHA256SUMS.txt` 的资产，且下载 URL 必须位于 `https://github.com/yuebo119/WinTask/releases/download/<tag>/` 且 tag 与 Release 的 `TagName` 一致、`Version` 与 `TagName` 稳定 SemVer 一致；`SHA256SUMS.txt` 必须包含且仅包含一条有效的 `WinTask.exe` SHA-256；若 GitHub API 提供资产 `digest`（`sha256:`）必须与之一致。
 - 完整性：下载后校验大小（≤256 MB）、PE 头、SHA-256；Authenticode 有效则接受，未签名则标记为未签名构建并要求用户在关于页/更新提醒中明确确认后安装，签名无效直接拒绝。EV 签名普及后未签名更新将不再提供。
 - 旧版更新清单（ECDSA manifest/`UpdateChannelConfig`）及 `scripts/update-channel.ps1` 已移除；0.1.0 重发构建已包含 GitHub Releases 更新流程（2026-12-22），启动检查与更新流程加固见 ADR-0031（2026-12-23）。
@@ -249,7 +249,7 @@ Helper 收到命令前，主进程端/Helper 端共同校验：
 
 1. 检查 Release → 校验版本、TagName 与官方 URL/tag 归属 → 读取 `SHA256SUMS.txt` 并交叉校验 GitHub 资产摘要 → 下载 `WinTask.exe` → 校验大小/PE 头/SHA-256/Authenticode 策略。
 2. 任何一项失败：拒绝更新，保留旧版本；不回退到不完整状态；超时/取消/离线不改动当前安装。
-3. 安装：当前 exe 复制到 `%LOCALAPPDATA%\WinTask\updates\updater\WinTask-updater.exe` 作为临时更新器，带包路径/目标路径/期望 SHA-256/父 PID 启动；等待旧进程退出后更新器再次校验哈希与签名策略，替换目标并保留 `.old` 备份；启动新版本后 5 秒健康窗口（存活或正常退出视为成功并删除 `.old`，否则回滚并重启旧版）；任何早期校验/替换失败在更新器模式下重新启动旧版本。
+3. 安装：当前 exe 复制到 `%LOCALAPPDATA%\WinTask\updates\updater\WinTask-updater.exe` 作为临时更新器，带包路径/目标路径/期望 SHA-256/父 PID 启动；等待旧进程退出后更新器再次校验哈希与签名策略，替换目标并保留 `.old` 备份；启动新版本后 5 秒健康窗口（存活或正常退出视为成功并删除 `.old`，否则回滚并重启旧版）；任何早期校验/替换失败在更新器模式下重新启动旧版本。标题栏 “重启更新” 仅在 Ready 阶段出现，点击后设置 Installing 状态并退出旧进程；更新器在后台完成替换和新版本重启，不要求用户再次操作。
 4. 目标目录不可写时直接拒绝并提示手动替换；不自动提权、不静默安装、不上报遥测；启动更新检查仅访问 GitHub Releases 公开元数据与 `SHA256SUMS.txt`，可在设置关闭。
 5. 发布物：单文件 SHA-256 公开在 `SHA256SUMS.txt`；SBOM/第三方声明由 CI 产物归档；更新检查与下载只访问 GitHub 官方域名。
 

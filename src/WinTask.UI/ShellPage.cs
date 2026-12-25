@@ -324,6 +324,111 @@ public sealed class ShellPage : Component
         return app;
     }
 
+    private static Node BuildVersionPill(AppModel model, UiState ui)
+    {
+        string current = model.Runtime.Version;
+        string? version = ui.UpdateVersion;
+        string state = "normal";
+        string text = current;
+        string tooltip = "当前版本 " + current + " · 点击检查更新";
+        AwAUI.Svg.SvgDocument? icon = null;
+        bool showProgress = false;
+        int percent = Math.Clamp(ui.UpdateProgressPercent, 0, 100);
+        switch (ui.UpdatePhase)
+        {
+            case UpdateUiPhase.Checking:
+                state = "checking";
+                tooltip = "正在检查更新…";
+                break;
+            case UpdateUiPhase.Available:
+                state = "available";
+                text = string.IsNullOrEmpty(version) ? "发现新版本" : "更新 v" + version;
+                icon = WtIcons.ArrowDown;
+                tooltip = string.IsNullOrEmpty(version)
+                    ? "发现新版本 · 点击下载更新"
+                    : "发现新版本 v" + version + (ui.UpdateSizeBytes > 0
+                        ? string.Create(CultureInfo.InvariantCulture, $"（约 {ui.UpdateSizeBytes / (1024.0 * 1024.0):0.0} MB）")
+                        : string.Empty) + " · 点击下载更新";
+                break;
+            case UpdateUiPhase.Downloading:
+                state = "downloading";
+                text = string.Create(CultureInfo.InvariantCulture, $"下载 {percent}%");
+                icon = WtIcons.ArrowDown;
+                tooltip = string.Create(CultureInfo.InvariantCulture, $"正在下载更新 {percent}% · 点击查看详情");
+                showProgress = true;
+                break;
+            case UpdateUiPhase.Ready:
+                state = "ready";
+                text = "重启更新";
+                icon = WtIcons.Refresh;
+                tooltip = ui.UpdateIsSigned
+                    ? "更新包已通过校验，点击重启并自动完成更新"
+                    : "未签名更新包已就绪，点击后确认重启更新";
+                break;
+            case UpdateUiPhase.Installing:
+                state = "installing";
+                text = "正在更新…";
+                icon = WtIcons.Refresh;
+                tooltip = "正在退出并安装更新…";
+                break;
+            case UpdateUiPhase.Failed when !string.IsNullOrEmpty(version):
+                state = "failed";
+                text = "重试更新";
+                icon = WtIcons.Refresh;
+                tooltip = "更新失败：" + ui.UpdateStatus + " · 点击重试下载";
+                break;
+            case UpdateUiPhase.Failed:
+                tooltip = "检查更新失败：" + ui.UpdateStatus + " · 点击重试";
+                break;
+            case UpdateUiPhase.UpToDate:
+                tooltip = "当前版本 " + current + " · 已是最新，点击重新检查";
+                break;
+            case UpdateUiPhase.Unsupported:
+                tooltip = string.IsNullOrEmpty(ui.UpdateStatus) ? "当前环境不支持更新检查" : ui.UpdateStatus;
+                break;
+        }
+
+        var pill = new Div
+        {
+            Class = "wt-version-pill is-" + state,
+            Role = Role.Button,
+            TabIndex = 0,
+            AriaLabel = tooltip,
+        };
+        pill.Attributes["title"] = tooltip;
+        pill.Attributes["data-update-state"] = state;
+        if (showProgress)
+        {
+            pill.Children.Add(new Div
+            {
+                Class = "wt-version-pill-fill",
+                Style = string.Create(CultureInfo.InvariantCulture, $"width:{percent}%;"),
+            });
+        }
+
+        if (icon is not null)
+        {
+            pill.Children.Add(UiKit.Icon(icon, 11));
+        }
+
+        pill.Children.Add(new Text(text) { Class = "wt-version-pill-text" });
+        pill.OnClick = e =>
+        {
+            e.StopPropagation();
+            model.ActivateVersionPill();
+        };
+        pill.OnKeyDown = e =>
+        {
+            if (e.Key is "Enter" or " ")
+            {
+                e.PreventDefault();
+                e.StopPropagation();
+                model.ActivateVersionPill();
+            }
+        };
+        return pill;
+    }
+
     private static bool IsInsideGpuEngineControl(Element? target)
     {
         for (Element? current = target; current is not null; current = current.Parent)
@@ -441,7 +546,7 @@ public sealed class ShellPage : Component
             [
                 UiKit.BrandIcon(22),
                 new Text("WinTask") { Class = "wt-brand-name" },
-                new Span(model.Runtime.Version) { Class = "wt-version-pill" },
+                BuildVersionPill(model, model.Ui.Peek()),
             ],
         };
 
@@ -769,10 +874,8 @@ public sealed class ShellPage : Component
         string updated = snapshot.TimestampUnixMs > 0
             ? DateTimeOffset.FromUnixTimeMilliseconds(snapshot.TimestampUnixMs).ToLocalTime().ToString("HH:mm:ss", CultureInfo.CurrentCulture)
             : "--:--:--";
-        left.Children.Add(new Div { Class = "wt-status-sep wt-status-extra" });
-        left.Children.Add(new Text("最后更新 " + updated) { Class = "wt-status-extra" });
-        left.Children.Add(new Div { Class = "wt-status-sep" });
-        left.Children.Add(new Div
+        bool privilegeOnRight = ui.Page == AppPage.Performance;
+        Node BuildPrivilegeBadge() => new Div
         {
             Class = "wt-status-badge",
             Children =
@@ -780,7 +883,15 @@ public sealed class ShellPage : Component
                 UiKit.Icon(WtIcons.Shield, 14),
                 new Text(model.Runtime.IsElevated ? "管理员" : "标准权限"),
             ],
-        });
+        };
+
+        left.Children.Add(new Div { Class = "wt-status-sep wt-status-extra" });
+        left.Children.Add(new Text("最后更新 " + updated) { Class = "wt-status-extra" });
+        if (!privilegeOnRight)
+        {
+            left.Children.Add(new Div { Class = "wt-status-sep" });
+            left.Children.Add(BuildPrivilegeBadge());
+        }
 
         bool anyHealth = false;
         for (int i = 0; i < snapshot.Health.Count; i++)
@@ -823,6 +934,7 @@ public sealed class ShellPage : Component
                 break;
             case AppPage.Performance:
                 right.Children.Add(UiKit.Button("打开资源监视器", model.OpenResourceMonitor, "ghost small", icon: WtIcons.External));
+                right.Children.Add(BuildPrivilegeBadge());
                 break;
             case AppPage.Services:
                 {
@@ -836,9 +948,9 @@ public sealed class ShellPage : Component
                         }
                     }
 
+                    right.Children.Add(UiKit.Button("打开服务", model.OpenServicesConsole, "ghost small", icon: WtIcons.External));
                     right.Children.Add(new Text(string.Create(CultureInfo.InvariantCulture, $"{services.Count} 个服务 · {running} 运行中")
                         + (ui.SelectedServices.Count > 0 ? string.Create(CultureInfo.InvariantCulture, $" · 已选 {ui.SelectedServices.Count}") : string.Empty)));
-                    right.Children.Add(UiKit.Button("打开服务", model.OpenServicesConsole, "ghost small", icon: WtIcons.External));
                     break;
                 }
             case AppPage.Startup:

@@ -820,7 +820,7 @@ C# 15 / .NET 11 NativeAOT 单文件 · 无服务 · 无驱动 · 默认离线 ·
 安装中 || Installing
 检查失败 || Check failed
 不可用 || Unavailable
-从 GitHub Releases 检查最新正式版本；可在设置 → 更新配置启动后自动检查，也可随时手动检查。下载后校验 SHA-256 与代码签名（如有）；未签名构建需确认安装，失败保留当前版本。 || Check the latest stable release on GitHub Releases; configure automatic checks on startup in Settings → Updates, or check manually at any time. Verifies SHA-256 and code signing (when available) after download, requires confirmation for unsigned builds, and keeps the current version on failure.
+从 GitHub Releases 检查最新正式版本；启动检查发现更新后，标题栏版本号会变为更新入口，按提示下载并重启即可自动完成安装。下载后校验 SHA-256 与代码签名（如有）；未签名构建需确认安装，失败保留当前版本。 || Check the latest stable release on GitHub Releases. When startup checks find an update, the title-bar version pill becomes the update entry; download and restart as prompted to finish automatically. Verifies SHA-256 and code signing (when available) after download, requires confirmation for unsigned builds, and keeps the current version on failure.
 新版本 v{0} || New version v{0}
 下载并更新 || Download and update
 发布说明 || Release notes
@@ -2107,7 +2107,8 @@ C# 15 / .NET 11 NativeAOT 单文件 · 无服务 · 无驱动 · 零遥测 · �
 延迟查询避免与启动采样和界面初始化争用资源 || Delays the request to avoid competing with startup sampling and UI initialization
 15 秒 || 15 s
 30 秒 || 30 s
-更新检查只读取 GitHub Releases 元数据与 SHA256SUMS.txt，不发送使用数据或设备标识。下载限制 256 MB 并校验 SHA-256、PE 头与 Authenticode 策略（未签名构建需明确确认）；下载完成后提示“重启并更新”。取消启动提醒后同一版本不会重复提醒，仍可手动检查。 || Update checks read only GitHub Releases metadata and SHA256SUMS.txt, sending no usage data or device identifiers. Downloads are capped at 256 MB and verified for SHA-256, PE header and Authenticode policy (unsigned builds require explicit confirmation); after download you are prompted to "Restart and update". Canceling a startup prompt does not repeat it for the same version, while manual checks remain available.
+更新检查只读取 GitHub Releases 元数据与 SHA256SUMS.txt，不发送使用数据或设备标识。下载限制 256 MB 并校验 SHA-256、PE 头与 Authenticode 策略（未签名构建需明确确认）；下载完成后标题栏版本号提示“重启更新”，点击后由更新器自动替换并重新启动。启动检查不再弹出模态提醒，关闭更新详情不会隐藏版本号入口。 || Update checks read only GitHub Releases metadata and SHA256SUMS.txt, sending no usage data or device identifiers. Downloads are capped at 256 MB and verified for SHA-256, PE header and Authenticode policy (unsigned builds require explicit confirmation); after download the title-bar version pill offers Restart to update, and the updater swaps and relaunches automatically. Startup checks no longer open a modal, and closing the update details does not hide the version-pill entry.
+发现更新后，标题栏版本号会显示下载与重启更新入口。 || When an update is found, the title-bar version pill shows the download and restart-to-update entry.
 更新失败、网络不可用或取消下载不会改动当前版本；若更新后新版本无法正常启动，临时更新器会自动回滚并重新启动旧版本。 || Update failures, network errors or canceled downloads leave the current version untouched; if the new version fails to start, the temporary updater rolls back and restarts the previous version automatically.
 正在下载更新 || Downloading update
 更新包已就绪 || Update package ready
@@ -2437,3 +2438,28 @@ MCP 只读接口 || MCP read-only endpoint
 当前 NPU 利用率 || Current NPU utilization
 时序与温度需内核传感器，不在 0.1.0 范围；关闭“显示敏感信息”时序列号等统一显示为“已脱敏”。 || Timings and temperature require kernel sensors and are out of scope for 0.1.0; with “Show sensitive information” off, serial numbers and similar fields are shown as “Redacted”.
 显示完整的路径、命令行、用户账户、网络地址、设备序列号和物理地址。关闭后这些信息统一显示为“已脱敏”。 || Show full paths, command lines, user accounts, network addresses, device serial numbers and physical addresses. When turned off, these fields are shown as “Redacted”.
+多引擎 || Multi-engine
+单引擎 || Single-engine
+GPU 引擎视图 || GPU engine view
+GPU 引擎视图：多引擎 || GPU engine view: Multi-engine
+GPU 引擎视图：单引擎 || GPU engine view: Single-engine
+当前版本 {0} · 点击检查更新 || Current version {0} · Click to check for updates
+当前版本 {0} · 已是最新，点击重新检查 || Current version {0} · Up to date, click to check again
+正在检查更新… || Checking for updates…
+发现新版本 || New version available
+更新 v{0} || Update v{0}
+发现新版本 v{0} · 点击下载更新 || New version v{0} · Click to download update
+发现新版本 v{0}（约 {1} MB） · 点击下载更新 || New version v{0} (~{1} MB) · Click to download update
+下载 {0}% || Downloading {0}%
+正在下载更新 {0}% · 点击查看详情 || Downloading update {0}% · Click for details
+重启更新 || Restart to update
+更新包已通过校验，点击重启并自动完成更新 || Update verified; click to restart and finish updating automatically
+未签名更新包已就绪，点击后确认重启更新 || Unsigned update ready; click to confirm restart and update
+正在更新… || Updating…
+正在退出并安装更新… || Exiting and installing update…
+重试更新 || Retry update
+更新失败：{0} · 点击重试下载 || Update failed: {0} · Click to retry download
+检查更新失败：{0} · 点击重试 || Update check failed: {0} · Click to retry
+当前环境不支持更新检查 || Update checks are not supported in this environment
+{0} 个 · 8 列 × {1} 行 · 滚动查看全部 || {0} processors · 8 × {1} rows · Scroll to view all
+逻辑处理器 {0} 个 || {0} logical processors
