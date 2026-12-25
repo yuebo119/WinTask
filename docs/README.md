@@ -25,8 +25,8 @@
 | [wintask-metrics-spec.md](wintask-metrics-spec.md) | 指标定义、公式、数据源、采样、缺失语义、单位与排序 |
 | [wintask-test-performance-plan.md](wintask-test-performance-plan.md) | 测试分层、基准机、性能门禁、黄金截图、soak 与 CI |
 | [wintask-security-ipc-design.md](wintask-security-ipc-design.md) | 威胁模型、权限模型、UAC Helper、IFEO、更新安全、日志与隐私 |
-| [wintask-optimization-plan.md](wintask-optimization-plan.md) | 全面优化方案：进程语义与分组对齐、数据源扩展、采集工程与内存治理、更新与设置增量、测试与分阶段路线；含 §10 方案论证与 §11 二次论证/最优方案（Wave 1–4） |
-| [wintask-optimization-task-list.md](wintask-optimization-task-list.md) | 优化方案可执行任务清单：T1–T4 任务、对应 OPT 项、改动位置、步骤、依赖、验收、退出条件与验证命令 |
+| [wintask-optimization-plan.md](wintask-optimization-plan.md) | 审计后优化方案 v2.0：36 项逐项审计（去除 33 项已实现/不合理项、并入 1 项），仅保留 2 项（UWP/打包应用窗口归属与身份聚合、Windows Catalog 签名校验补齐）及保留项充分论证、去除依据与验收/退出条件 |
+| [wintask-optimization-task-list.md](wintask-optimization-task-list.md) | 审计后可执行任务清单 v2.0：仅保留项对应任务（T1-00～T1-04、T2-00～T2-02）、改动位置、步骤、依赖、验收、退出条件与验证命令；去除项不立项 |
 | [wintask-0.4.0-verification.md](wintask-0.4.0-verification.md) | 0.4.0 进行中验证记录（悬停详情卡、自然光石墨灰暗色主题与清晰边界、性能页 V18 视觉落地、GPU 页与任务管理器数据对齐、移除硬件详情 Sheet、分组行去底色、逻辑处理器实时频率网格、统计实时刷新、管理列表排序、统一模态框、单页滚动设置、MCP 完善、自动化结果与未验证项） |
 | [wintask-0.3.0-verification.md](wintask-0.3.0-verification.md) | 0.3.0 实现验证、实测数据、发布复验与未验证项 |
 | [wintask-0.2.0-verification.md](wintask-0.2.0-verification.md) | 0.2.0 实现验证历史记录 |
