@@ -116,7 +116,13 @@ public sealed record UiState
 
     public HashSet<string> CollapsedGroups { get; init; } = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>Application/background groups explicitly expanded by the user; all other groups default to collapsed.</summary>
+    public HashSet<string> ExpandedGroups { get; init; } = new(StringComparer.OrdinalIgnoreCase);
+
     public HashSet<ProcessKey> CollapsedProcesses { get; init; } = [];
+
+    /// <summary>Tree nodes explicitly expanded by the user; tree view defaults to all children collapsed.</summary>
+    public HashSet<ProcessKey> ExpandedProcesses { get; init; } = [];
 
     public bool DetailOpen { get; init; }
 
@@ -377,7 +383,8 @@ public sealed partial class AppModel
     private ProcessGroupingMode _viewGroupingMode;
     private ProcessPartitionMode _viewPartitionMode;
     private IReadOnlySet<string>? _viewCollapsedGroups;
-    private IReadOnlySet<ProcessKey>? _viewCollapsedProcesses;
+    private IReadOnlySet<string>? _viewExpandedGroups;
+    private IReadOnlySet<ProcessKey>? _viewExpandedProcesses;
     private bool _viewEnglish;
     private List<ProcessColumnKey>? _visibleColumns;
     private List<ProcessColumnKey>? _visibleColumnsOrder;
@@ -389,7 +396,8 @@ public sealed partial class AppModel
     private ProcessGroupingMode _freezeGroupingMode;
     private ProcessPartitionMode _freezePartitionMode;
     private HashSet<string>? _freezeCollapsedGroups;
-    private HashSet<ProcessKey>? _freezeCollapsedProcesses;
+    private HashSet<string>? _freezeExpandedGroups;
+    private HashSet<ProcessKey>? _freezeExpandedProcesses;
     private long _lastServicesRefreshMs;
     private long _lastConnectionsRefreshMs;
     private int _servicesLoadInFlight;
@@ -1104,25 +1112,77 @@ public sealed partial class AppModel
     public void ToggleGroupCollapsed(string groupKey)
     {
         UiState ui = Ui.Peek();
-        var collapsed = new HashSet<string>(ui.CollapsedGroups, StringComparer.OrdinalIgnoreCase);
-        if (!collapsed.Remove(groupKey))
+        if (groupKey.StartsWith("section:", StringComparison.Ordinal))
         {
-            collapsed.Add(groupKey);
+            var collapsed = new HashSet<string>(ui.CollapsedGroups, StringComparer.OrdinalIgnoreCase);
+            bool expanding = collapsed.Remove(groupKey);
+            if (!expanding)
+            {
+                collapsed.Add(groupKey);
+            }
+
+            // Collapsing a top-level section also collapses every application/background group inside it;
+            // expanding the section later therefore starts with those groups collapsed again.
+            var expandedGroups = new HashSet<string>(ui.ExpandedGroups, StringComparer.OrdinalIgnoreCase);
+            foreach (string childKey in CollectGroupKeysInSection(ui, groupKey))
+            {
+                expandedGroups.Remove(childKey);
+            }
+
+            UpdateUi(s => s with { CollapsedGroups = collapsed, ExpandedGroups = expandedGroups });
+            return;
         }
 
-        UpdateUi(s => s with { CollapsedGroups = collapsed });
+        var expanded = new HashSet<string>(ui.ExpandedGroups, StringComparer.OrdinalIgnoreCase);
+        if (!expanded.Remove(groupKey))
+        {
+            expanded.Add(groupKey);
+        }
+
+        UpdateUi(s => s with { ExpandedGroups = expanded });
+    }
+
+    private List<string> CollectGroupKeysInSection(UiState ui, string sectionKey)
+    {
+        var keys = new List<string>();
+        ProcessViewRow[] rows = ProcessViewLogic.BuildView(
+            Snapshot.Peek().Rows,
+            null,
+            ui.Sort,
+            ProcessViewMode.Apps,
+            new HashSet<string>(StringComparer.OrdinalIgnoreCase),
+            null,
+            Settings.ProcessTable.GroupingMode,
+            Settings.ProcessTable.PartitionMode,
+            new HashSet<string>(StringComparer.OrdinalIgnoreCase),
+            null);
+        string? section = null;
+        for (int i = 0; i < rows.Length; i++)
+        {
+            ProcessViewRow row = rows[i];
+            if (row.IsSection)
+            {
+                section = row.GroupKey;
+            }
+            else if (row.IsGroup && string.Equals(section, sectionKey, StringComparison.OrdinalIgnoreCase))
+            {
+                keys.Add(row.GroupKey);
+            }
+        }
+
+        return keys;
     }
 
     public void ToggleProcessCollapsed(ProcessKey key)
     {
         UiState ui = Ui.Peek();
-        var collapsed = new HashSet<ProcessKey>(ui.CollapsedProcesses);
-        if (!collapsed.Remove(key))
+        var expanded = new HashSet<ProcessKey>(ui.ExpandedProcesses);
+        if (!expanded.Remove(key))
         {
-            collapsed.Add(key);
+            expanded.Add(key);
         }
 
-        UpdateUi(s => s with { CollapsedProcesses = collapsed });
+        UpdateUi(s => s with { ExpandedProcesses = expanded });
     }
 
     // ---- detail sheet & metadata ----
@@ -2228,7 +2288,8 @@ public sealed partial class AppModel
             || _viewGroupingMode != groupingMode
             || _viewPartitionMode != partitionMode
             || !ReferenceEquals(_viewCollapsedGroups, ui.CollapsedGroups)
-            || !ReferenceEquals(_viewCollapsedProcesses, ui.CollapsedProcesses)
+            || !ReferenceEquals(_viewExpandedGroups, ui.ExpandedGroups)
+            || !ReferenceEquals(_viewExpandedProcesses, ui.ExpandedProcesses)
             || _viewEnglish != english)
         {
             _viewFresh = ProcessViewLogic.BuildView(
@@ -2237,9 +2298,11 @@ public sealed partial class AppModel
                 ui.Sort,
                 ui.ViewMode,
                 ui.CollapsedGroups,
-                ui.CollapsedProcesses,
+                null,
                 groupingMode,
-                partitionMode);
+                partitionMode,
+                ui.ExpandedGroups,
+                ui.ExpandedProcesses);
             _viewSnapshot = snapshot;
             _viewSearch = ui.Search;
             _viewSort = ui.Sort;
@@ -2247,7 +2310,8 @@ public sealed partial class AppModel
             _viewGroupingMode = groupingMode;
             _viewPartitionMode = partitionMode;
             _viewCollapsedGroups = ui.CollapsedGroups;
-            _viewCollapsedProcesses = ui.CollapsedProcesses;
+            _viewExpandedGroups = ui.ExpandedGroups;
+            _viewExpandedProcesses = ui.ExpandedProcesses;
             _viewEnglish = english;
             _lastOrder = null;
         }
@@ -2323,7 +2387,8 @@ public sealed partial class AppModel
         _freezeGroupingMode = Settings.ProcessTable.GroupingMode;
         _freezePartitionMode = Settings.ProcessTable.PartitionMode;
         _freezeCollapsedGroups = ui.CollapsedGroups;
-        _freezeCollapsedProcesses = ui.CollapsedProcesses;
+        _freezeExpandedGroups = ui.ExpandedGroups;
+        _freezeExpandedProcesses = ui.ExpandedProcesses;
         _freezeCriteriaSet = true;
     }
 
@@ -2335,7 +2400,8 @@ public sealed partial class AppModel
             && _freezeGroupingMode == Settings.ProcessTable.GroupingMode
             && _freezePartitionMode == Settings.ProcessTable.PartitionMode
             && ReferenceEquals(ui.CollapsedGroups, _freezeCollapsedGroups)
-            && ReferenceEquals(ui.CollapsedProcesses, _freezeCollapsedProcesses));
+            && ReferenceEquals(ui.ExpandedGroups, _freezeExpandedGroups)
+            && ReferenceEquals(ui.ExpandedProcesses, _freezeExpandedProcesses));
 
     private static Dictionary<ViewOrderKey, int> BuildOrderMap(ProcessViewRow[] rows)
     {

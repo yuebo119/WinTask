@@ -475,6 +475,128 @@ public sealed class ProcessTableHeadlessTests
     }
 
     [Test]
+    public async Task ProcessPage_defaults_to_expanded_sections_with_collapsed_groups()
+    {
+        AppRuntime runtime = CreateRuntime(snapshotSource: new FoldSectionsProcessSource());
+        await runtime.Sampler.SampleOnceAsync();
+        await runtime.Sampler.SampleOnceAsync();
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames(20);
+        AppModel model = page.Model!;
+
+        ProcessViewRow[] rows = model.BuildViewRows();
+        string[] sectionKeys = rows.Where(r => r.IsSection).Select(r => r.GroupKey).ToArray();
+        await Assert.That(string.Join(",", sectionKeys)).IsEqualTo("section:apps,section:background,section:windows");
+        await Assert.That(rows.Where(r => r.IsSection).All(r => r.IsExpanded)).IsTrue().Because("the three top-level sections start expanded");
+        await Assert.That(rows.Count(r => r.IsGroup)).IsEqualTo(3);
+        await Assert.That(rows.Where(r => r.IsGroup).All(r => !r.IsExpanded)).IsTrue().Because("groups inside every section start collapsed");
+        await Assert.That(rows.Any(r => r.IsProcess)).IsFalse();
+        await Assert.That(model.Ui.Peek().CollapsedGroups.Count).IsEqualTo(0);
+        await Assert.That(model.Ui.Peek().ExpandedGroups.Count).IsEqualTo(0);
+
+        model.ToggleGroupCollapsed("alpha");
+        host.RunFrames(20);
+        rows = model.BuildViewRows();
+        await Assert.That(rows.Single(r => r.IsGroup && r.GroupKey == "alpha").IsExpanded).IsTrue();
+        await Assert.That(rows.Count(r => r.IsProcess && r.GroupKey == "alpha")).IsEqualTo(2);
+        await Assert.That(rows.Single(r => r.IsGroup && r.GroupKey == "beta").IsExpanded).IsFalse();
+    }
+
+    [Test]
+    public async Task Collapsing_a_section_resets_nested_group_expansion_after_reopen()
+    {
+        AppRuntime runtime = CreateRuntime(snapshotSource: new FoldSectionsProcessSource());
+        await runtime.Sampler.SampleOnceAsync();
+        await runtime.Sampler.SampleOnceAsync();
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames(20);
+        AppModel model = page.Model!;
+
+        foreach (string groupKey in new[] { "alpha", "beta", "winproc" })
+        {
+            model.ToggleGroupCollapsed(groupKey);
+        }
+
+        host.RunFrames(20);
+        ProcessViewRow[] rows = model.BuildViewRows();
+        await Assert.That(rows.Count(r => r.IsProcess)).IsEqualTo(6);
+        await Assert.That(rows.Where(r => r.IsGroup).All(r => r.IsExpanded)).IsTrue();
+
+        (string Section, string Group)[] cases =
+        [
+            ("section:apps", "alpha"),
+            ("section:background", "beta"),
+            ("section:windows", "winproc"),
+        ];
+        foreach ((string section, string group) in cases)
+        {
+            model.ToggleGroupCollapsed(section);
+            host.RunFrames(20);
+            rows = model.BuildViewRows();
+            await Assert.That(rows.Single(r => r.IsSection && r.GroupKey == section).IsExpanded).IsFalse();
+            await Assert.That(rows.Any(r => r.IsGroup && r.GroupKey == group)).IsFalse();
+            await Assert.That(rows.Any(r => r.IsProcess && r.GroupKey == group)).IsFalse();
+            await Assert.That(model.Ui.Peek().CollapsedGroups.Contains(section)).IsTrue();
+            await Assert.That(model.Ui.Peek().ExpandedGroups.Contains(group)).IsFalse().Because("collapsing the section collapses every nested application group");
+
+            model.ToggleGroupCollapsed(section);
+            host.RunFrames(20);
+            rows = model.BuildViewRows();
+            await Assert.That(rows.Single(r => r.IsSection && r.GroupKey == section).IsExpanded).IsTrue();
+            await Assert.That(rows.Single(r => r.IsGroup && r.GroupKey == group).IsExpanded).IsFalse().Because("reopening the section keeps nested groups collapsed");
+            await Assert.That(rows.Any(r => r.IsProcess && r.GroupKey == group)).IsFalse();
+            await Assert.That(model.Ui.Peek().ExpandedGroups.Contains(group)).IsFalse();
+        }
+    }
+
+    [Test]
+    public async Task Tree_view_defaults_collapsed_and_toggling_a_node_expands_one_level()
+    {
+        AppRuntime runtime = CreateRuntime(snapshotSource: new TreeProcessSource());
+        await runtime.Sampler.SampleOnceAsync();
+        await runtime.Sampler.SampleOnceAsync();
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames(20);
+        AppModel model = page.Model!;
+
+        model.SetViewMode(ProcessViewMode.Tree);
+        host.RunFrames(20);
+        ProcessViewRow[] rows = model.BuildViewRows();
+        ProcessViewRow zcode = rows.Single(r => r.IsProcess && r.Row.Pid == 100);
+        await Assert.That(zcode.ChildCount).IsGreaterThan(0);
+        await Assert.That(zcode.IsExpanded).IsFalse().Because("tree nodes start collapsed by default");
+        await Assert.That(rows.Any(r => r.IsProcess && r.Row.Pid == 101)).IsFalse();
+        await Assert.That(rows.Any(r => r.IsProcess && r.Row.Pid == 102)).IsFalse();
+
+        model.ToggleProcessCollapsed(zcode.Key);
+        host.RunFrames(20);
+        rows = model.BuildViewRows();
+        await Assert.That(rows.Single(r => r.IsProcess && r.Row.Pid == 100).IsExpanded).IsTrue();
+        ProcessViewRow node = rows.Single(r => r.IsProcess && r.Row.Pid == 101);
+        await Assert.That(node.IsExpanded).IsFalse().Because("expanding a parent does not auto-expand its child");
+        await Assert.That(rows.Any(r => r.IsProcess && r.Row.Pid == 102)).IsFalse();
+
+        model.ToggleProcessCollapsed(node.Key);
+        host.RunFrames(20);
+        rows = model.BuildViewRows();
+        await Assert.That(rows.Single(r => r.IsProcess && r.Row.Pid == 101).IsExpanded).IsTrue();
+        await Assert.That(rows.Any(r => r.IsProcess && r.Row.Pid == 102)).IsTrue();
+
+        model.SetViewMode(ProcessViewMode.Apps);
+        host.RunFrames(20);
+        model.SetViewMode(ProcessViewMode.Tree);
+        host.RunFrames(20);
+        rows = model.BuildViewRows();
+        await Assert.That(rows.Any(r => r.IsProcess && r.Row.Pid == 102)).IsTrue().Because("tree expansion state survives switching views");
+    }
+
+    [Test]
     public async Task PerformancePage_logical_core_cards_use_centered_background_index()
     {
         AppRuntime runtime = CreateRuntime();
@@ -1535,7 +1657,8 @@ public sealed class ProcessTableHeadlessTests
         ProcessViewRow[] sorted = model.BuildViewRows();
         UiState ui = model.Ui.Peek();
         ProcessViewRow[] expected = ProcessViewLogic.BuildView(
-            model.Snapshot.Peek().Rows, null, ui.Sort, ui.ViewMode, ui.CollapsedGroups, ui.CollapsedProcesses);
+            model.Snapshot.Peek().Rows, null, ui.Sort, ui.ViewMode, ui.CollapsedGroups, ui.CollapsedProcesses,
+            expandedGroups: ui.ExpandedGroups, expandedProcesses: ui.ExpandedProcesses);
         await Assert.That(string.Join("|", sorted.Select(r => r.IsGroup ? r.GroupKey : r.Key.Pid.ToString(System.Globalization.CultureInfo.InvariantCulture))))
             .IsEqualTo(string.Join("|", expected.Select(r => r.IsGroup ? r.GroupKey : r.Key.Pid.ToString(System.Globalization.CultureInfo.InvariantCulture))));
 
@@ -1551,7 +1674,8 @@ public sealed class ProcessTableHeadlessTests
         ProcessViewRow[] resorted = model.BuildViewRows();
         ui = model.Ui.Peek();
         ProcessViewRow[] expectedMemory = ProcessViewLogic.BuildView(
-            model.Snapshot.Peek().Rows, null, ui.Sort, ui.ViewMode, ui.CollapsedGroups, ui.CollapsedProcesses);
+            model.Snapshot.Peek().Rows, null, ui.Sort, ui.ViewMode, ui.CollapsedGroups, ui.CollapsedProcesses,
+            expandedGroups: ui.ExpandedGroups, expandedProcesses: ui.ExpandedProcesses);
         await Assert.That(string.Join("|", resorted.Select(r => r.IsGroup ? r.GroupKey : r.Key.Pid.ToString(System.Globalization.CultureInfo.InvariantCulture))))
             .IsEqualTo(string.Join("|", expectedMemory.Select(r => r.IsGroup ? r.GroupKey : r.Key.Pid.ToString(System.Globalization.CultureInfo.InvariantCulture))));
         await Assert.That(model.Ui.Peek().Sort.Key).IsEqualTo(ProcessColumnKey.Memory);
@@ -4624,7 +4748,8 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(edgeGroup.Row.DisplayName).IsEqualTo("Microsoft Edge");
         await Assert.That(edgeGroup.Row.Path).IsEqualTo(@"C:\Edge\msedge.exe");
         await Assert.That(viewRows.First(r => r.IsProcess && r.Row.Pid == 100).Row.DisplayName).IsEqualTo("Windows 资源管理器");
-
+        model.ToggleGroupCollapsed("msedge");
+        host.RunFrames(20);
         List<Element> items = host.FindAll(e => e.GetAttribute("part") == "item");
         string labels = string.Join('\n', items.Select(e => e.GetAttribute("aria-label") ?? string.Empty));
         await Assert.That(labels).Contains("Windows 资源管理器 (explorer.exe)").WithComparison(StringComparison.Ordinal);
@@ -4720,6 +4845,9 @@ public sealed class ProcessTableHeadlessTests
         ProcessViewRow magpie = rows.First(r => r.IsGroup && r.GroupKey == "magpie");
         await Assert.That(magpie.Row.DisplayName).IsEqualTo("magpie");
         await Assert.That(magpie.Row.Path).IsEqualTo(@"C:\Apps\magpie.exe");
+        model.ToggleGroupCollapsed("magpie");
+        host.RunFrames(20);
+        rows = model.BuildViewRows();
         await Assert.That(rows.First(r => r.IsProcess && r.Row.Pid == 201).Row.DisplayName).IsEqualTo("Bun");
 
         List<Element> items = host.FindAll(e => e.GetAttribute("part") == "item");
@@ -4751,6 +4879,9 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(group.ChildCount).IsEqualTo(5);
         await Assert.That(group.Row.DisplayName).IsEqualTo("腾讯电脑管家");
         await Assert.That(group.Row.Path).IsEqualTo(QqDir + "QQPCTray.exe");
+        model.ToggleGroupCollapsed("QQPCRTP");
+        host.RunFrames(20);
+        rows = model.BuildViewRows();
         await Assert.That(rows.Count(r => r.IsProcess && r.GroupKey == "QQPCRTP")).IsEqualTo(5);
         ProcessViewRow windowedChild = rows.First(r => r.IsProcess && r.Row.Pid == 702);
         await Assert.That(windowedChild.Row.HasVisibleWindow).IsTrue();
@@ -5060,6 +5191,57 @@ public sealed class ProcessTableHeadlessTests
                 HardwareReservedBytes = MetricValue<long>.Valid(256L * 1024 * 1024, MetricSource.Win32),
             };
             return ValueTask.FromResult(Result<RawProcessBatch>.Success(new RawProcessBatch(processes.ToArray(), cpu, memory, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), _calls)));
+        }
+    }
+
+    private sealed class FoldSectionsProcessSource : IProcessSnapshotSource
+    {
+        private int _calls;
+
+        private static RawProcessSample Sample(uint pid, uint parent, string name, string path, bool visible, long cpuTicks) =>
+            new(
+                new ProcessKey(pid, 70_000 + pid),
+                parent,
+                name,
+                path,
+                cpuTicks,
+                4,
+                100,
+                8,
+                1,
+                8L * 1024 * 1024,
+                10L * 1024 * 1024,
+                12L * 1024 * 1024,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                false,
+                false,
+                false,
+                visible);
+
+        public ValueTask<Result<RawProcessBatch>> ReadAsync(CancellationToken cancellationToken = default)
+        {
+            _calls++;
+            long tick = _calls * 1_000_000L;
+            var processes = new List<RawProcessSample>
+            {
+                Sample(1000, 0, "alpha.exe", @"C:\Apps\alpha.exe", true, tick * 4),
+                Sample(1001, 1000, "alpha.exe", @"C:\Apps\alpha.exe", false, tick),
+                Sample(2000, 0, "beta.exe", @"C:\Apps\beta.exe", false, tick * 3),
+                Sample(2001, 2000, "beta.exe", @"C:\Apps\beta.exe", false, tick),
+                Sample(3000, 0, "winproc.exe", @"C:\Windows\System32\winproc.exe", false, tick * 2),
+                Sample(3001, 3000, "winproc.exe", @"C:\Windows\System32\winproc.exe", false, tick),
+            };
+            return ValueTask.FromResult(Result<RawProcessBatch>.Success(new RawProcessBatch(
+                processes.ToArray(),
+                CpuSystemMetrics.Unavailable,
+                MemorySystemMetrics.Unavailable,
+                DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                _calls)));
         }
     }
 
@@ -7363,6 +7545,13 @@ public sealed class ProcessTableHeadlessTests
 
         ProcessViewRow[] treeRows = model.BuildViewRows();
         await Assert.That(treeRows.Any(r => r.IsSection)).IsTrue().Because("default partition mode keeps Apps/Background/Windows sections");
+        foreach (string groupKey in treeRows.Where(r => r.IsGroup).Select(r => r.GroupKey).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            model.ToggleGroupCollapsed(groupKey);
+        }
+
+        host.RunFrames(20);
+        treeRows = model.BuildViewRows();
         ProcessViewRow zcode = treeRows.First(r => r.IsGroup && r.GroupKey == "ZCode");
         await Assert.That(zcode.ChildCount).IsEqualTo(2);
         await Assert.That(treeRows.Any(r => r.IsProcess && r.Row.Pid == 101 && r.GroupReason == ProcessGroupReason.ChildProcess)).IsTrue();

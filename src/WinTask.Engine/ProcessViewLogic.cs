@@ -97,13 +97,15 @@ public static class ProcessViewLogic
         IReadOnlySet<string>? collapsedGroups = null,
         IReadOnlySet<ProcessKey>? collapsedProcesses = null,
         ProcessGroupingMode groupingMode = ProcessGroupingMode.AppIdentityTree,
-        ProcessPartitionMode partitionMode = ProcessPartitionMode.Sections)
+        ProcessPartitionMode partitionMode = ProcessPartitionMode.Sections,
+        IReadOnlySet<string>? expandedGroups = null,
+        IReadOnlySet<ProcessKey>? expandedProcesses = null)
     {
         ArgumentNullException.ThrowIfNull(rows);
         string? query = NormalizeQuery(search);
         if (mode == ProcessViewMode.Apps && groupingMode == ProcessGroupingMode.AppIdentityTree)
         {
-            return BuildAppIdentityTreeView(rows, query, sort, collapsedGroups, partitionMode);
+            return BuildAppIdentityTreeView(rows, query, sort, collapsedGroups, expandedGroups, partitionMode);
         }
 
         List<ProcessRowView> filtered = Filter(rows, query);
@@ -114,8 +116,8 @@ public static class ProcessViewLogic
 
         return mode switch
         {
-            ProcessViewMode.Apps => BuildAppsView(filtered, query, sort, collapsedGroups, partitionMode),
-            ProcessViewMode.Tree => BuildTreeView(filtered, sort, collapsedProcesses, query),
+            ProcessViewMode.Apps => BuildAppsView(filtered, query, sort, collapsedGroups, expandedGroups, partitionMode),
+            ProcessViewMode.Tree => BuildTreeView(filtered, sort, collapsedProcesses, expandedProcesses, query),
             _ => BuildListView(filtered, sort, query),
         };
     }
@@ -129,10 +131,12 @@ public static class ProcessViewLogic
         IReadOnlySet<string>? collapsedGroups = null,
         IReadOnlySet<ProcessKey>? collapsedProcesses = null,
         ProcessGroupingMode groupingMode = ProcessGroupingMode.AppIdentityTree,
-        ProcessPartitionMode partitionMode = ProcessPartitionMode.Sections)
+        ProcessPartitionMode partitionMode = ProcessPartitionMode.Sections,
+        IReadOnlySet<string>? expandedGroups = null,
+        IReadOnlySet<ProcessKey>? expandedProcesses = null)
     {
         ArgumentNullException.ThrowIfNull(rows);
-        return BuildView(Wrap(rows), search, sort, mode, collapsedGroups, collapsedProcesses, groupingMode, partitionMode);
+        return BuildView(Wrap(rows), search, sort, mode, collapsedGroups, collapsedProcesses, groupingMode, partitionMode, expandedGroups, expandedProcesses);
     }
 
     private static ProcessRowView[] Wrap(IReadOnlyList<ProcessRow> rows)
@@ -202,6 +206,7 @@ public static class ProcessViewLogic
         string? query,
         ProcessSort sort,
         IReadOnlySet<string>? collapsedGroups,
+        IReadOnlySet<string>? expandedGroups,
         ProcessPartitionMode partitionMode)
     {
         bool searching = query is not null;
@@ -325,7 +330,7 @@ public static class ProcessViewLogic
             }
         }
 
-        return EmitItems(appItems, backgroundItems, windowsItems, sort, collapsedGroups, searching, partitionMode);
+        return EmitItems(appItems, backgroundItems, windowsItems, sort, collapsedGroups, expandedGroups, searching, partitionMode);
     }
 
     private static ProcessViewRow SectionHeader(string label, string key, List<ViewItem> items, bool expanded)
@@ -372,6 +377,7 @@ public static class ProcessViewLogic
         List<ProcessRowView> rows,
         ProcessSort sort,
         IReadOnlySet<ProcessKey>? collapsedProcesses,
+        IReadOnlySet<ProcessKey>? expandedProcesses,
         string? query)
     {
         var byPid = new Dictionary<uint, ProcessRowView>(rows.Count);
@@ -411,7 +417,7 @@ public static class ProcessViewLogic
         var result = new List<ProcessViewRow>(rows.Count);
         for (int i = 0; i < roots.Count; i++)
         {
-            VisitTree(roots[i], 0, childrenByParent, collapsedProcesses, visited, result, query);
+            VisitTree(roots[i], 0, childrenByParent, collapsedProcesses, expandedProcesses, visited, result, query);
         }
 
         // Cycles or detached sub-graphs not reachable from roots are still shown at depth 0.
@@ -420,7 +426,7 @@ public static class ProcessViewLogic
             ProcessRowView row = rows[i];
             if (!visited.Contains(row.Key))
             {
-                VisitTree(row, 0, childrenByParent, collapsedProcesses, visited, result, query);
+                VisitTree(row, 0, childrenByParent, collapsedProcesses, expandedProcesses, visited, result, query);
             }
         }
 
@@ -432,6 +438,7 @@ public static class ProcessViewLogic
         int depth,
         Dictionary<uint, List<ProcessRowView>> childrenByParent,
         IReadOnlySet<ProcessKey>? collapsedProcesses,
+        IReadOnlySet<ProcessKey>? expandedProcesses,
         HashSet<ProcessKey> visited,
         List<ProcessViewRow> output,
         string? query)
@@ -442,7 +449,9 @@ public static class ProcessViewLogic
         }
 
         bool hasChildren = childrenByParent.TryGetValue(row.Key.Pid, out List<ProcessRowView>? children) && children.Count > 0;
-        bool expanded = collapsedProcesses is null || !collapsedProcesses.Contains(row.Key);
+        bool expanded = query is not null || (expandedProcesses is not null
+            ? expandedProcesses.Contains(row.Key)
+            : collapsedProcesses is null || !collapsedProcesses.Contains(row.Key));
         output.Add(new ProcessViewRow(
             ProcessViewRowKind.Process,
             row,
@@ -472,7 +481,7 @@ public static class ProcessViewLogic
 
         for (int i = 0; i < children!.Count; i++)
         {
-            VisitTree(children[i], depth + 1, childrenByParent, collapsedProcesses, visited, output, query);
+            VisitTree(children[i], depth + 1, childrenByParent, collapsedProcesses, expandedProcesses, visited, output, query);
         }
     }
 
@@ -940,6 +949,7 @@ public static class ProcessViewLogic
         string? query,
         ProcessSort sort,
         IReadOnlySet<string>? collapsedGroups,
+        IReadOnlySet<string>? expandedGroups,
         ProcessPartitionMode partitionMode)
     {
         TreeGroupingModel model = BuildTreeGrouping(rows);
@@ -1095,7 +1105,7 @@ public static class ProcessViewLogic
             }
         }
 
-        return EmitItems(appItems, backgroundItems, windowsItems, sort, collapsedGroups, query is not null, partitionMode);
+        return EmitItems(appItems, backgroundItems, windowsItems, sort, collapsedGroups, expandedGroups, query is not null, partitionMode);
     }
 
     private static void SortTreeMembers(List<TreeMember> members, ProcessSort sort)
@@ -1319,6 +1329,7 @@ public static class ProcessViewLogic
         List<ViewItem> windowsItems,
         ProcessSort sort,
         IReadOnlySet<string>? collapsedGroups,
+        IReadOnlySet<string>? expandedGroups,
         bool searching,
         ProcessPartitionMode partitionMode)
     {
@@ -1330,11 +1341,12 @@ public static class ProcessViewLogic
             all.AddRange(backgroundItems);
             all.AddRange(windowsItems);
             SortViewItems(all, sort);
-            AppendViewItems(all, result, collapsedGroups, searching);
+            AppendViewItems(all, result, collapsedGroups, expandedGroups, searching);
             return result.ToArray();
         }
 
-        static void AppendSection(List<ViewItem> items, string label, string key, List<ProcessViewRow> target, ProcessSort sort, IReadOnlySet<string>? collapsedGroups, bool searching)
+        static void AppendSection(List<ViewItem> items, string label, string key, List<ProcessViewRow> target, ProcessSort sort,
+            IReadOnlySet<string>? collapsedGroups, IReadOnlySet<string>? expandedGroups, bool searching)
         {
             SortViewItems(items, sort);
             if (items.Count == 0)
@@ -1342,17 +1354,18 @@ public static class ProcessViewLogic
                 return;
             }
 
+            // Sections stay expanded by default; only section keys in collapsedGroups close them.
             bool expanded = searching || collapsedGroups is null || !collapsedGroups.Contains(key);
             target.Add(SectionHeader(label, key, items, expanded));
             if (expanded)
             {
-                AppendViewItems(items, target, collapsedGroups, searching);
+                AppendViewItems(items, target, collapsedGroups, expandedGroups, searching);
             }
         }
 
-        AppendSection(appItems, "应用", "section:apps", result, sort, collapsedGroups, searching);
-        AppendSection(backgroundItems, "后台进程", "section:background", result, sort, collapsedGroups, searching);
-        AppendSection(windowsItems, "Windows 进程", "section:windows", result, sort, collapsedGroups, searching);
+        AppendSection(appItems, "应用", "section:apps", result, sort, collapsedGroups, expandedGroups, searching);
+        AppendSection(backgroundItems, "后台进程", "section:background", result, sort, collapsedGroups, expandedGroups, searching);
+        AppendSection(windowsItems, "Windows 进程", "section:windows", result, sort, collapsedGroups, expandedGroups, searching);
 
         return result.ToArray();
     }
@@ -1385,6 +1398,7 @@ public static class ProcessViewLogic
         List<ViewItem> items,
         List<ProcessViewRow> result,
         IReadOnlySet<string>? collapsedGroups,
+        IReadOnlySet<string>? expandedGroups,
         bool searching)
     {
         for (int i = 0; i < items.Count; i++)
@@ -1401,7 +1415,9 @@ public static class ProcessViewLogic
             }
 
             string key = item.Key;
-            bool expanded = searching || collapsedGroups is null || !collapsedGroups.Contains(key);
+            bool expanded = searching || (expandedGroups is not null
+                ? expandedGroups.Contains(key)
+                : collapsedGroups is null || !collapsedGroups.Contains(key));
             result.Add(new ProcessViewRow(ProcessViewRowKind.GroupHeader, item.Aggregate, 0, item.Members.Count, expanded, key, item.IconKey)
             {
                 SearchMatchField = item.SearchMatch,
