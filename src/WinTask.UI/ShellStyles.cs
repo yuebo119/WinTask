@@ -8,6 +8,10 @@ public static class ShellStyles
             --wt-bg: #f4f4f5;
             --wt-chrome: #f0f0f1;
             --wt-muted: #eeeeef;
+            --wt-version-bg: #f4f4f5;
+            --wt-version-hover-bg: #ededee;
+            --wt-version-update-bg: #e8e8ea;
+            --wt-version-update-hover-bg: #e1e2e5;
             --wt-card: #fafafa;
             --wt-surface: #f3f3f4;
             --wt-elevated: #ffffff;
@@ -99,6 +103,10 @@ public static class ShellStyles
             --wt-bg: #212123;
             --wt-chrome: #1e1e20;
             --wt-muted: #303033;
+            --wt-version-bg: #212123;
+            --wt-version-hover-bg: #29292b;
+            --wt-version-update-bg: #19191b;
+            --wt-version-update-hover-bg: #232325;
             --wt-card: #2b2b2d;
             --wt-surface: #343437;
             --wt-elevated: #3d3d40;
@@ -268,26 +276,26 @@ public static class ShellStyles
             border: 1px solid transparent; color: var(--wt-muted-fg);
             background: var(--wt-muted); flex: none; white-space: nowrap;
         }
-        .wt-version-pill { font-family: "Cascadia Mono", Consolas, monospace; font-variant-numeric: tabular-nums; letter-spacing: 0.01em; border-color: var(--wt-border-subtle); position: relative; overflow: hidden; cursor: pointer; gap: 4px; }
-        .wt-version-pill:hover { background: var(--wt-hover); color: var(--wt-fg); }
+        .wt-version-pill { font-family: "Cascadia Mono", Consolas, monospace; font-variant-numeric: tabular-nums; letter-spacing: 0.01em; border-color: transparent; background: var(--wt-version-bg); position: relative; overflow: hidden; cursor: pointer; gap: 4px; }
+        .wt-version-pill:hover { background: var(--wt-version-hover-bg); color: var(--wt-fg); }
         .wt-version-pill:focus-visible { outline: 2px solid var(--wt-primary); outline-offset: 1px; }
         .wt-version-pill-text, .wt-version-pill .wt-ico { position: relative; z-index: 1; }
         .wt-version-pill .wt-ico { color: currentColor; flex: none; }
         .wt-version-pill.is-checking { cursor: progress; opacity: 0.72; }
-        .wt-version-pill.is-checking:hover { background: var(--wt-muted); color: var(--wt-muted-fg); }
+        .wt-version-pill.is-checking:hover { background: var(--wt-version-bg); color: var(--wt-muted-fg); }
         .wt-version-pill.is-available, .wt-version-pill.is-downloading, .wt-version-pill.is-ready, .wt-version-pill.is-installing, .wt-version-pill.is-failed {
-            height: 20px; padding: 0 8px; border-radius: 5px; font-family: inherit; font-size: 11px; font-weight: 600; letter-spacing: 0; border-color: transparent;
+            height: 20px; padding: 0 8px; border-radius: 5px; font-family: inherit; font-size: 11px; font-weight: 600; letter-spacing: 0; border-color: transparent; background: var(--wt-version-update-bg);
         }
-        .wt-version-pill.is-available, .wt-version-pill.is-downloading { color: var(--wt-primary); background: var(--wt-primary-soft); }
-        .wt-version-pill.is-available:hover, .wt-version-pill.is-downloading:hover { color: var(--wt-primary-hover); background: var(--wt-primary-soft); }
+        .wt-version-pill.is-available, .wt-version-pill.is-downloading { color: var(--wt-primary); }
+        .wt-version-pill.is-available:hover, .wt-version-pill.is-downloading:hover { color: var(--wt-primary-hover); background: var(--wt-version-update-hover-bg); }
         .wt-version-pill.is-downloading { min-width: 74px; justify-content: center; }
         .wt-version-pill-fill { position: absolute; left: 0; top: 0; bottom: 0; z-index: 0; background: var(--wt-primary); opacity: 0.2; pointer-events: none; transition: width var(--wt-motion-fast) linear; }
-        .wt-version-pill.is-ready { color: var(--wt-primary-fg); background: var(--wt-primary); }
-        .wt-version-pill.is-ready:hover { color: var(--wt-primary-fg); background: var(--wt-primary-hover); }
-        .wt-version-pill.is-installing { color: var(--wt-primary-fg); background: var(--wt-primary); cursor: progress; opacity: 0.86; }
-        .wt-version-pill.is-installing:hover { color: var(--wt-primary-fg); background: var(--wt-primary); }
-        .wt-version-pill.is-failed { color: var(--wt-warning); background: var(--wt-warning-soft); }
-        .wt-version-pill.is-failed:hover { color: var(--wt-warning); background: var(--wt-warning-soft); }
+        .wt-version-pill.is-ready { color: var(--wt-primary); }
+        .wt-version-pill.is-ready:hover { color: var(--wt-primary-hover); background: var(--wt-version-update-hover-bg); }
+        .wt-version-pill.is-installing { color: var(--wt-primary); cursor: progress; opacity: 0.86; }
+        .wt-version-pill.is-installing:hover { color: var(--wt-primary); background: var(--wt-version-update-bg); }
+        .wt-version-pill.is-failed { color: var(--wt-warning); }
+        .wt-version-pill.is-failed:hover { color: var(--wt-warning); background: var(--wt-version-update-hover-bg); }
         .wt-proto-pill { color: var(--wt-primary); border-color: transparent; background: var(--wt-primary-soft); }
         .wt-kbd {
             height: 19px; font-size: 10px; padding: 0 5px; border-radius: 4px;

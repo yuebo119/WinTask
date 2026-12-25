@@ -4328,6 +4328,73 @@ public sealed class ProcessTableHeadlessTests
     }
 
     [Test]
+    public async Task Version_pill_background_blends_with_titlebar_and_deepens_when_update_available()
+    {
+        const string releaseUrl = "https://github.com/yuebo119/WinTask/releases/tag/v0.2.0";
+        var fake = new FakeUpdateCoordinator
+        {
+            CheckResult = new UpdateCheckResult(
+                UpdateCheckState.UpdateAvailable,
+                "发现新版本 v0.2.0",
+                "0.2.0",
+                new UpdateRelease(
+                    "0.2.0",
+                    "v0.2.0",
+                    releaseUrl,
+                    "https://github.com/yuebo119/WinTask/releases/download/v0.2.0/WinTask.exe",
+                    new string('a', 64),
+                    17_800_000,
+                    "notes")),
+        };
+        AppRuntime runtime = CreateRuntime(updates: fake);
+        await runtime.Sampler.SampleOnceAsync();
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames(20);
+        AppModel model = page.Model!;
+
+        await Assert.That(ShellStyles.Css).Contains("--wt-version-bg: #f4f4f5;").WithComparison(StringComparison.Ordinal);
+        await Assert.That(ShellStyles.Css).Contains("--wt-version-update-bg: #e8e8ea;").WithComparison(StringComparison.Ordinal);
+        await Assert.That(ShellStyles.Css).Contains("--wt-version-bg: #212123;").WithComparison(StringComparison.Ordinal);
+        await Assert.That(ShellStyles.Css).Contains("--wt-version-update-bg: #19191b;").WithComparison(StringComparison.Ordinal);
+        await Assert.That(ShellStyles.Css).Contains("background: var(--wt-version-bg);").WithComparison(StringComparison.Ordinal);
+        await Assert.That(ShellStyles.Css).Contains("background: var(--wt-version-update-bg);").WithComparison(StringComparison.Ordinal);
+        await Assert.That(ShellStyles.Css).Contains(".wt-version-pill.is-ready { color: var(--wt-primary); }").WithComparison(StringComparison.Ordinal);
+        await Assert.That(ShellStyles.Css).DoesNotContain(".wt-version-pill.is-ready { color: var(--wt-primary-fg); background: var(--wt-primary); }").WithComparison(StringComparison.Ordinal);
+
+        Element titlebar = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-titlebar"))).HasSingleItem();
+        Element pill = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-version-pill"))).HasSingleItem();
+        Rect pillRect = pill.GetBoundingClientRect();
+        Rect titleRect = titlebar.GetBoundingClientRect();
+        byte[] normalPixels = RenderFrame(host);
+        (byte R, byte G, byte B) Sample(byte[] pixels, float x, float y)
+        {
+            int ix = (int)MathF.Round(x);
+            int iy = (int)MathF.Round(y);
+            int offset = ((iy * 1240) + ix) * 4;
+            return (pixels[offset], pixels[offset + 1], pixels[offset + 2]);
+        }
+
+        (byte R, byte G, byte B) titleBg = Sample(normalPixels, pillRect.Left + (pillRect.Width * 0.5f), titleRect.Top + 4f);
+        (byte R, byte G, byte B) normalBg = Sample(normalPixels, pillRect.Left + 3f, pillRect.Top + (pillRect.Height * 0.5f));
+        await Assert.That((int)normalBg.R - titleBg.R).IsBetween(0, 8).Because("resting version pill background is a light tone that blends into the titlebar");
+        await Assert.That(Math.Abs((int)normalBg.G - titleBg.G)).IsLessThanOrEqualTo(8);
+        await Assert.That(Math.Abs((int)normalBg.B - titleBg.B)).IsLessThanOrEqualTo(8);
+
+        await model.CheckForUpdatesOnStartupAsync();
+        host.RunFrames(20);
+        pill = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-version-pill"))).HasSingleItem();
+        await Assert.That(HasClassToken(pill, "is-available")).IsTrue();
+        pillRect = pill.GetBoundingClientRect();
+        byte[] updatePixels = RenderFrame(host);
+        (byte R, byte G, byte B) updateBg = Sample(updatePixels, pillRect.Left + 3f, pillRect.Top + (pillRect.Height * 0.5f));
+        await Assert.That((int)normalBg.R - updateBg.R).IsBetween(4, 20).Because("available update state deepens the neutral background slightly instead of using a saturated fill");
+        await Assert.That((int)normalBg.G - updateBg.G).IsBetween(4, 20);
+        await Assert.That((int)normalBg.B - updateBg.B).IsBetween(4, 20);
+    }
+
+    [Test]
     public async Task Status_bar_keeps_shortcuts_away_from_far_right_and_orders_privilege_and_counts()
     {
         AppRuntime runtime = CreateRuntime();
