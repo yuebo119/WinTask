@@ -1109,7 +1109,7 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(firstCpu).Contains("3.20 GHz").WithComparison(StringComparison.Ordinal);
         await Assert.That(firstCpu).Contains("线程111").WithComparison(StringComparison.Ordinal);
         await Assert.That(firstCpu).Contains("句柄1111").WithComparison(StringComparison.Ordinal);
-        await Assert.That(firstCpu).Contains("0 天 1 小时 0 分 0 秒").WithComparison(StringComparison.Ordinal);
+        await Assert.That(firstCpu).Contains("0:01:00:00").WithComparison(StringComparison.Ordinal);
 
         await runtime.Sampler.SampleOnceAsync();
         page.RefreshNow();
@@ -1119,7 +1119,7 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(secondCpu).Contains("4.25 GHz").WithComparison(StringComparison.Ordinal);
         await Assert.That(secondCpu).Contains("线程555").WithComparison(StringComparison.Ordinal);
         await Assert.That(secondCpu).Contains("句柄5555").WithComparison(StringComparison.Ordinal);
-        await Assert.That(secondCpu).Contains("0 天 1 小时 0 分 1 秒").WithComparison(StringComparison.Ordinal);
+        await Assert.That(secondCpu).Contains("0:01:00:01").WithComparison(StringComparison.Ordinal);
         await Assert.That(secondCpu).IsNotEqualTo(firstCpu);
 
         model.SelectResource(1);
@@ -1504,6 +1504,9 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(tile.TextContent).DoesNotContain("逻辑处理器");
         await Assert.That(tile.TextContent).DoesNotContain("NUMA");
         await Assert.That(tile.TextContent).DoesNotContain("% 利用率");
+        Element overallTip = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-metric-tip"))).HasSingleItem();
+        await Assert.That(overallTip.TextContent).IsEqualTo("% 利用率");
+        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-metric-label")).Count).IsEqualTo(0).Because("CPU utilization label lives in the hover tooltip in every mode");
         await Assert.That(Math.Abs(tile.GetBoundingClientRect().Top - overallStats.GetBoundingClientRect().Top)).IsLessThan(2.5f).Because("overall chart tile top aligns with the statistics data card top");
         await Assert.That(tile.GetBoundingClientRect().Top + 1f).IsGreaterThanOrEqualTo(chartHead.GetBoundingClientRect().Bottom - 1f).Because("chart tile starts below the header row");
         await Assert.That(css).Contains(".wt-page-performance .wt-chart-tile {");
@@ -1548,7 +1551,10 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(css).Contains(".wt-page-performance .wt-stats-card.is-cpu .wt-stat-rows");
         await Assert.That(css).Contains("align-content: space-between; align-items: start; height: 100%;");
         await Assert.That(css).Contains("justify-content: space-between; align-self: stretch; height: 100%; gap: 0;");
+        await Assert.That(css).Contains(".wt-page-performance .wt-stats-card.is-cpu .wt-hw-row { grid-template-columns: 96px minmax(0, 1fr); column-gap: 0; padding: 3px 0; }");
+        await Assert.That(css).Contains(".wt-page-performance .wt-stats-card.is-cpu .wt-hw-val { text-align: left; justify-self: start; }");
         await Assert.That(css).Contains(".wt-page-performance .wt-core-freq { display: none; }");
+        await Assert.That(css).Contains("background: var(--wt-bg); border-radius: 8px;");
     }
 
     [Test]

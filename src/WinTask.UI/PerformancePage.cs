@@ -1731,13 +1731,16 @@ public sealed class PerformancePage : Component
 
         var metricLine = new Div { Class = "wt-metric-line" };
         metricLine.Children.Add(new Text(bigValue) { Class = "wt-metric-big" });
-        if (logicalCpu)
+        if (resource.Kind == PerformanceResourceKind.Cpu)
         {
-            metricLine.Children.Add(new Text(string.Create(CultureInfo.InvariantCulture, $"{window} 秒内的利用率 %")) { Class = "wt-metric-tip" });
+            string tip = logicalCpu
+                ? string.Create(CultureInfo.InvariantCulture, $"{window} 秒内的利用率 %")
+                : "% 利用率";
+            metricLine.Children.Add(new Text(tip) { Class = "wt-metric-tip" });
         }
 
         var headLeft = new Div { Class = "wt-metric-head-left" };
-        if (!logicalCpu)
+        if (resource.Kind != PerformanceResourceKind.Cpu)
         {
             headLeft.Children.Add(new Text(label) { Class = "wt-metric-label" });
         }
@@ -2888,7 +2891,7 @@ public sealed class PerformancePage : Component
         }
 
         TimeSpan span = TimeSpan.FromSeconds(seconds);
-        return string.Create(CultureInfo.InvariantCulture, $"{(int)span.TotalDays} 天 {span.Hours} 小时 {span.Minutes} 分 {span.Seconds} 秒");
+        return string.Create(CultureInfo.InvariantCulture, $"{(int)span.TotalDays}:{span.Hours:00}:{span.Minutes:00}:{span.Seconds:00}");
     }
 
     private static string FormatLinkSpeed(long bitsPerSecond)

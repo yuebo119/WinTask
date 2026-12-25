@@ -4,7 +4,7 @@
 
 | 项目 | 内容 |
 |---|---|
-| 文档版本 | v1.11（2026-12-25，对齐 0.4-016/ADR-0045：GPU 温度/核心与显存时钟改由 D3DKMT 性能数据采集；引擎名称规范化与序号排序；专用显存总量 = DXGI 专用 + 硬件保留（`qwMemorySize − DXGI DedicatedVideoMemory`）；DirectX 版本含 Feature Level；物理位置解析 PCI 总线/设备/功能；GPU 总内存与紧凑 `used/total` 显示；移除硬件详情 Sheet 口径；此前 v1.10：每逻辑处理器实时频率公式（PDH `Processor Frequency × % Processor Performance / 100` 后台刷新、首拍回退总体平均）与速度/统计逐拍刷新、正常运行时间秒级展示、内存 `GetPerformanceInfo` 500 ms TTL 口径；v1.9：ETW IPv6、网络物理链路容量、统计栏不截断） |
+| 文档版本 | v1.12（2026-12-25，对齐 0.4-016 后续细化：正常运行时间展示改为 `d:hh:mm:ss`；性能页主面板背景与画布统一、CPU `% 利用率` 三模式统一悬停提示属视觉规范见 `wintask-ui-ux-spec.md`；此前 v1.11：0.4-016/ADR-0045 GPU 温度/核心与显存时钟改由 D3DKMT 性能数据采集；引擎名称规范化与序号排序；专用显存总量 = DXGI 专用 + 硬件保留（`qwMemorySize − DXGI DedicatedVideoMemory`）；DirectX 版本含 Feature Level；物理位置解析 PCI 总线/设备/功能；GPU 总内存与紧凑 `used/total` 显示；移除硬件详情 Sheet 口径；v1.10：每逻辑处理器实时频率公式（PDH `Processor Frequency × % Processor Performance / 100` 后台刷新、首拍回退总体平均）与速度/统计逐拍刷新、内存 `GetPerformanceInfo` 500 ms TTL 口径；v1.9：ETW IPv6、网络物理链路容量、统计栏不截断） |
 | 产品 | WinTask（开发期统一名称；对外公开品牌待商业化前再评估） |
 | 适用范围 | 0.1.0 全部指标；0.2.0/0.3.0 新增指标在本文件追加章节 |
 | 关联文档 | `docs/wintask-architecture-design.md`、`docs/wintask-ui-ux-spec.md`、`docs/wintask-task-list.md`、`docs/wintask-test-performance-plan.md` |
@@ -117,7 +117,7 @@ cpuUtilityFallback = standardCpuPercent × (currentFrequencyHz / baseFrequencyHz
 | 虚拟化 | 固件/CPUID/系统信息 | `—` |
 | L1/L2/L3 | 注册表/`GetLogicalProcessorInformationEx`/CPUID | `—` |
 | 进程/线程/句柄 | 当前快照计数 | `—` |
-| 正常运行时间 | `GetTickCount64`/系统启动时间；展示精确到秒（中文 `X 天 X 小时 X 分 X 秒`，英文 `Xd Xh Xm Xs`） | `—` |
+| 正常运行时间 | `GetTickCount64`/系统启动时间；展示格式与 Windows 任务管理器一致 `d:hh:mm:ss`（如 `0:20:26:49`，英文同） | `—` |
 | 指令集 | CPUID 支持位映射为 25 项 chips（按 CPU 实际能力显示） | 不可得时不显示该项 |
 | C1/C2/C3 空闲状态 | 处理器电源/PDH 计数器提供的空闲状态占比/驻留；按逻辑处理器汇总 | 平台/权限不可得 `—` |
 | NUMA 节点 | `GetNumaHighestNodeNumber`/`GetNumaNodeProcessorMaskEx` 与每节点利用率（按节点逻辑处理器平均） | 不支持隐藏/`—` |
@@ -400,3 +400,4 @@ score = 0.50 * C + 0.35 * G + 0.15 * D                 // 0–100
 | v1.7 | 2026-12-24 | ADR-0037：默认按进程树分组（树内可见窗口子进程并入，保留 Explorer/系统宿主边界）；Session 0 服务树优先以用户会话主程序显示组标题/路径/图标/状态（如 `QQPCRTP` 树显示 `腾讯电脑管家`）；搜索主程序显示整组 |
 | v1.8 | 2026-12-24 | 对齐 0.3.0 最终实现：Stale 状态表改为仅状态栏不置灰；启动影响改为已实现口径；补充历史/`.wtrace`/CLI/MCP 口径；同步最终实测数据 |
 | v1.11 | 2026-12-25 | 0.4-016/ADR-0045：GPU 温度/核心与显存时钟 D3DKMT 采集、引擎名称规范化与序号排序、专用总量含硬件保留（`qwMemorySize − DXGI DedicatedVideoMemory`）、DirectX 版本含 Feature Level、物理位置 PCI 解析、GPU 总内存与紧凑 `used/total`、移除硬件详情 Sheet 口径 |
+| v1.12 | 2026-12-25 | 0.4-016 后续细化：正常运行时间展示统一为 `d:hh:mm:ss` |
