@@ -661,7 +661,7 @@ public static class ShellStyles
         .wt-metric-big { font-size: 30px; font-weight: 400; color: var(--wt-fg2); letter-spacing: -0.02em; line-height: 1.08; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
         .wt-chart-wrap { flex: 1 0 auto; min-height: 0; display: flex; flex-direction: column; gap: 6px; }
         .wt-chart-plot { flex: 1 0 auto; min-height: 176px; display: flex; gap: 8px; }
-        .wt-chart-yaxis { width: 40px; flex: none; display: flex; flex-direction: column; justify-content: space-between; align-items: flex-end; font-size: 10px; color: var(--wt-muted-2); }
+        .wt-chart-yaxis { width: 40px; flex: none; display: flex; flex-direction: column; justify-content: space-between; align-items: flex-start; font-size: 10px; color: var(--wt-muted-2); }
         .wt-chart-host { position: relative; flex: 1 1 0; width: 0; min-height: 176px; min-width: 0; overflow: hidden; }
         .wt-chart-surface { position: relative; width: 100%; height: 100%; min-width: 0; overflow: hidden; }
         .wt-chart-overlay { position: absolute; left: 0; top: 0; width: 100%; height: 100%; cursor: crosshair; }
@@ -836,7 +836,7 @@ public static class ShellStyles
         .wt-page-performance .wt-metric-line:hover .wt-metric-tip { display: inline-flex; }
         .wt-page-performance .wt-chart-wrap { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; gap: 6px; }
         .wt-page-performance .wt-chart-plot { flex: 1 1 0; min-height: 0; display: flex; gap: 8px; }
-        .wt-page-performance .wt-chart-yaxis { width: 38px; flex: none; display: flex; flex-direction: column; justify-content: space-between; align-items: flex-end; font-size: 10.5px; color: var(--wt-muted-2); padding: 2px 0; }
+        .wt-page-performance .wt-chart-yaxis { width: 38px; flex: none; display: flex; flex-direction: column; justify-content: space-between; align-items: flex-start; font-size: 10.5px; color: var(--wt-muted-2); padding: 2px 0; }
         .wt-page-performance .wt-chart-host { position: relative; flex: 1 1 0; width: 0; min-height: 0; min-width: 0; overflow: hidden; }
         .wt-page-performance .wt-chart-xaxis { display: flex; justify-content: space-between; padding-left: 46px; font-size: 11px; color: var(--wt-muted-2); }
         .wt-page-performance .wt-cores-block.expanded { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }

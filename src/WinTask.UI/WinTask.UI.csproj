@@ -13,6 +13,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="WinTask.UI.HeadlessTests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <PackageReference Include="AwAUI" />
     <PackageReference Include="AwAUI.Markup" />
     <PackageReference Include="AwAUI.Shadcn" />

@@ -514,6 +514,13 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(css).Contains(".wt-core-index-layer { position: absolute; inset: 0; z-index: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; user-select: none; }");
         await Assert.That(css).Contains(".wt-core-index-svg { color: var(--wt-fg2); opacity: 0.24; width: 64%; height: 64%; max-width: 132px; max-height: 104px; flex: none; }");
         await Assert.That(css).Contains(".wt-core-chart-svg { position: relative; z-index: 1; }");
+        string markup = Charts.CoreIndexMarkup("12");
+        await Assert.That(markup).Contains("translate(0 58) scale(1 -1)").Because("the first digit flips the y-axis into SVG coordinates without reversing x");
+        await Assert.That(markup).Contains("translate(44 58) scale(1 -1)").Because("the second digit keeps its left-to-right advance and the same orientation");
+        await Assert.That(markup).DoesNotContain("rotate(180)").Because("a 180-degree rotation mirrors glyphs horizontally");
+        await Assert.That(markup.IndexOf("translate(0 58)", StringComparison.Ordinal)).IsLessThan(markup.IndexOf("translate(44 58)", StringComparison.Ordinal));
+        await Assert.That(css).Contains(".wt-chart-yaxis { width: 40px; flex: none; display: flex; flex-direction: column; justify-content: space-between; align-items: flex-start; font-size: 10px; color: var(--wt-muted-2); }");
+        await Assert.That(css).Contains(".wt-page-performance .wt-chart-yaxis { width: 38px; flex: none; display: flex; flex-direction: column; justify-content: space-between; align-items: flex-start; font-size: 10.5px; color: var(--wt-muted-2); padding: 2px 0; }");
     }
 
     [Test]
@@ -2264,6 +2271,18 @@ public sealed class ProcessTableHeadlessTests
             await Assert.That(index).IsGreaterThanOrEqualTo(0);
             model.SelectResource(index);
             host.RunFrames(20);
+
+            Element yaxis = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-chart-yaxis"))).HasSingleItem();
+            List<Element> yticks = yaxis.Children.ToList();
+            await Assert.That(yticks.Count).IsEqualTo(5).Because($"{kind} main chart keeps five percentage ticks");
+            Rect yaxisRect = yaxis.GetBoundingClientRect();
+            Element chartHead = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-chart-head"))).HasSingleItem();
+            await Assert.That(Math.Abs(yaxisRect.Left - chartHead.GetBoundingClientRect().Left)).IsLessThan(3f).Because($"{kind} percentage axis hugs the left content edge within the 2 px panel inset");
+            float firstTickLeft = yticks[0].GetBoundingClientRect().Left;
+            foreach (Element ytick in yticks)
+            {
+                await Assert.That(Math.Abs(ytick.GetBoundingClientRect().Left - firstTickLeft)).IsLessThan(1f).Because($"{kind} percentage ticks are left-aligned instead of right-aligned");
+            }
 
             await Assert.That(host.FindAll(e => HasClassToken(e, "wt-metric-label")).Count).IsEqualTo(0).Because("metric labels live only in hover tips across all resources");
             Element tip = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-metric-tip"))).HasSingleItem();

@@ -69,6 +69,17 @@ internal static class Charts
     /// </summary>
     public static Svg CoreIndex(string text)
     {
+        var svg = new Svg(SvgDocument.Parse(CoreIndexMarkup(text), null))
+        {
+            Class = "wt-core-index-svg",
+            Role = Role.None,
+        };
+        svg.Attributes["aria-hidden"] = "true";
+        return svg;
+    }
+
+    internal static string CoreIndexMarkup(string text)
+    {
         int count = text.Length;
         float width = count <= 1 ? CoreIndexCellWidth : ((count - 1) * CoreIndexAdvance) + CoreIndexCellWidth;
         var sb = new StringBuilder(1024);
@@ -84,18 +95,11 @@ internal static class Charts
 
             HollowDigit digit = s_hollowDigits[ch - '0'];
             float penX = i * CoreIndexAdvance;
-            sb.Append("<path transform=\"translate(").Append(F(penX + CoreIndexCellWidth)).Append(' ').Append(F(CoreIndexHeight))
-                .Append(") rotate(180)\" d=\"M").Append(F(digit.FirstX)).Append(' ').Append(F(digit.FirstY)).Append(' ').Append(digit.Path).Append("\"/>");
+            sb.Append("<path transform=\"translate(").Append(F(penX)).Append(' ').Append(F(CoreIndexHeight))
+                .Append(") scale(1 -1)\" d=\"M").Append(F(digit.FirstX)).Append(' ').Append(F(digit.FirstY)).Append(' ').Append(digit.Path).Append("\"/>");
         }
 
-        sb.Append("</svg>");
-        var svg = new Svg(SvgDocument.Parse(sb.ToString(), null))
-        {
-            Class = "wt-core-index-svg",
-            Role = Role.None,
-        };
-        svg.Attributes["aria-hidden"] = "true";
-        return svg;
+        return sb.Append("</svg>").ToString();
     }
 
     /// <summary>
