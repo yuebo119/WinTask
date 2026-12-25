@@ -871,12 +871,9 @@ public sealed class PerformancePage : Component
         {
             Class = "wt-perf-overview" + (logicalCpu ? " is-cores" : string.Empty),
             Ref = _overviewRef,
-            Style = string.Create(CultureInfo.InvariantCulture, $"--wt-perf-stats-w:{statsWidth:0.#}px;"),
             Children =
             [
                 BuildChartHead(model, snapshot, ui, current),
-                new Text("统计信息") { Class = "wt-stats-title" },
-                BuildStatsSplitter(statsWidth),
                 BuildChartBody(model, snapshot, ui, current),
                 BuildStatsCard(model, snapshot, current, hardware),
             ],
@@ -1213,66 +1210,68 @@ public sealed class PerformancePage : Component
         double? totalUsed)
     {
         long totalCapacity = dedicatedTotal + sharedTotal;
-        var left = new Div
+        var metrics = new List<(string Label, string Value)>
         {
-            Class = "wt-gpu-stats-left",
-            Children =
-            [
-                new Div
-                {
-                    Class = "wt-gpu-grid2",
-                    Children =
-                    [
-                        GpuMetric("利用率", MetricFormatter.FormatPercent(gpu is not null && gpu.UtilizationPercent.HasValue ? gpu.UtilizationPercent.Value : null)),
-                        GpuMetric("专用 GPU 内存", MetricFormatter.FormatMemoryPair(dedicatedUsed, dedicatedTotal > 0 ? dedicatedTotal : null)),
-                    ],
-                },
-                new Div
-                {
-                    Class = "wt-gpu-grid2",
-                    Children =
-                    [
-                        GpuMetric("GPU 内存", MetricFormatter.FormatMemoryPair(totalUsed, totalCapacity > 0 ? totalCapacity : null)),
-                        GpuMetric("共享 GPU 内存", MetricFormatter.FormatMemoryPair(sharedUsed, sharedTotal > 0 ? sharedTotal : null)),
-                    ],
-                },
-                GpuMetric("GPU 温度", gpu is not null && gpu.TemperatureCelsius.HasValue ? MetricFormatter.FormatTemperature(gpu.TemperatureCelsius.Value) : MetricFormatter.NotAvailable),
-            ],
+            ("利用率", MetricFormatter.FormatPercent(gpu is not null && gpu.UtilizationPercent.HasValue ? gpu.UtilizationPercent.Value : null)),
+            ("专用 GPU 内存", MetricFormatter.FormatMemoryPair(dedicatedUsed, dedicatedTotal > 0 ? dedicatedTotal : null)),
+            ("GPU 内存", MetricFormatter.FormatMemoryPair(totalUsed, totalCapacity > 0 ? totalCapacity : null)),
+            ("共享 GPU 内存", MetricFormatter.FormatMemoryPair(sharedUsed, sharedTotal > 0 ? sharedTotal : null)),
+            ("GPU 温度", gpu is not null && gpu.TemperatureCelsius.HasValue ? MetricFormatter.FormatTemperature(gpu.TemperatureCelsius.Value) : MetricFormatter.NotAvailable),
         };
-        var right = new Div
+        var facts = new List<(string Label, string Value)>
         {
-            Class = "wt-gpu-facts",
-            Children =
-            [
-                GpuFact("驱动程序版本", gpuHw?.DriverVersion ?? gpu?.DriverVersion ?? MetricFormatter.NotAvailable),
-                GpuFact("驱动程序日期", gpuHw?.DriverDate ?? MetricFormatter.NotAvailable),
-                GpuFact("DirectX 版本", gpuHw?.DirectXVersion ?? MetricFormatter.NotAvailable),
-                GpuFact("物理位置", FormatGpuLocation(gpuHw)),
-                GpuFact("为硬件保留的内存", gpuHw?.HardwareReservedBytes is { } reserved ? MetricFormatter.FormatBytes(reserved) : MetricFormatter.NotAvailable),
-            ],
+            ("驱动程序版本", gpuHw?.DriverVersion ?? gpu?.DriverVersion ?? MetricFormatter.NotAvailable),
+            ("驱动程序日期", gpuHw?.DriverDate ?? MetricFormatter.NotAvailable),
+            ("DirectX 版本", gpuHw?.DirectXVersion ?? MetricFormatter.NotAvailable),
+            ("物理位置", FormatGpuLocation(gpuHw)),
+            ("为硬件保留的内存", gpuHw?.HardwareReservedBytes is { } reserved ? MetricFormatter.FormatBytes(reserved) : MetricFormatter.NotAvailable),
         };
-        return new Div { Class = "wt-gpu-stats", Children = [left, right] };
+        return BuildSummaryStats("is-gpu", metrics, facts);
     }
 
-    private static Node GpuMetric(string label, string value) => new Div
+    private static Node BuildSummaryStats(
+        string kindClass,
+        IReadOnlyList<(string Label, string Value)> metrics,
+        IReadOnlyList<(string Label, string Value)> facts)
     {
-        Class = "wt-gpu-metric",
-        Children =
-        [
-            new Text(label) { Class = "wt-gpu-label" },
-            new Text(value) { Class = "wt-gpu-val" },
-        ],
-    };
+        var rows = new Div { Class = "wt-stat-rows" };
+        for (int i = 0; i < metrics.Count; i++)
+        {
+            (string label, string value) = metrics[i];
+            rows.Children.Add(new Div
+            {
+                Class = "wt-stat-row",
+                Children =
+                [
+                    new Text(label) { Class = "wt-sr-label" },
+                    new Text(value) { Class = "wt-sr-val" },
+                ],
+            });
+        }
 
-    private static Node GpuFact(string label, string value) => new Div
-    {
-        Class = "wt-gpu-kv",
-        Children =
-        [
-            new Text(label) { Class = "wt-gpu-k" },
-            new Text(value) { Class = "wt-gpu-v" },
-        ],
-    };
+        var children = new NodeList { rows };
+        if (facts.Count > 0)
+        {
+            var hwRows = new Div { Class = "wt-hw-rows" };
+            for (int i = 0; i < facts.Count; i++)
+            {
+                (string label, string value) = facts[i];
+                hwRows.Children.Add(new Div
+                {
+                    Class = "wt-hw-row",
+                    Children =
+                    [
+                        new Text(label) { Class = "wt-hw-label" },
+                        new Text(value) { Class = "wt-hw-val" },
+                    ],
+                });
+            }
+
+            children.Add(hwRows);
+        }
+
+        return new Div { Class = "wt-stats-card " + kindClass, Children = children };
+    }
 
     private static string FormatGpuLocation(GpuHardwareInfo? gpuHw)
     {
@@ -1641,7 +1640,6 @@ public sealed class PerformancePage : Component
                     Class = "wt-perf-head-main",
                     Children = [titleLine, new Text(subtitle) { Class = subtitleClass }],
                 },
-                new Div { Class = "wt-perf-head-slot" },
             ],
         };
     }
@@ -2724,58 +2722,58 @@ public sealed class PerformancePage : Component
     private static Node BuildStatsCard(AppModel model, SnapshotView snapshot, PerformanceResource resource, HardwareOverview hardware)
     {
         SystemMetrics system = snapshot.System;
-        var dynamicRows = new List<(string Label, string Value, string RowClass)>();
-        var hardwareRows = new List<(string Label, string Value)>();
+        var metrics = new List<(string Label, string Value)>();
+        var facts = new List<(string Label, string Value)>();
         string kindClass;
         switch (resource.Kind)
         {
             case PerformanceResourceKind.Cpu:
                 kindClass = "is-cpu";
-                dynamicRows.Add(("利用率", MetricFormatter.FormatPercent(system.Cpu.TotalPercent.HasValue ? system.Cpu.TotalPercent.Value : null), "dyn-xl"));
-                dynamicRows.Add(("速度", MetricFormatter.FormatFrequencyMhz(system.Cpu.CurrentFrequencyMhz.HasValue ? system.Cpu.CurrentFrequencyMhz.Value : null), "dyn-xl"));
-                dynamicRows.Add(("进程", system.Cpu.ProcessCount.ToString(CultureInfo.InvariantCulture), "dyn-lg"));
-                dynamicRows.Add(("线程", system.Cpu.ThreadCount.ToString(CultureInfo.InvariantCulture), "dyn-lg"));
-                dynamicRows.Add(("句柄", system.Cpu.HandleCount.ToString(CultureInfo.InvariantCulture), "dyn-lg"));
-                dynamicRows.Add(("正常运行时间", FormatUptime(system.Cpu.UptimeSeconds), "dyn-uptime"));
-                hardwareRows.Add(("基准速度", MetricFormatter.FormatFrequencyMhz(hardware.Cpu.BaseFrequencyMhz ?? (system.Cpu.BaseFrequencyMhz.HasValue ? system.Cpu.BaseFrequencyMhz.Value : null))));
-                hardwareRows.Add(("插槽", hardware.Cpu.NumaNodes is { } numa ? Math.Max(1, numa).ToString(CultureInfo.InvariantCulture) : "—"));
-                hardwareRows.Add(("内核", system.Cpu.PhysicalCoreCount.ToString(CultureInfo.InvariantCulture)));
-                hardwareRows.Add(("逻辑处理器", system.Cpu.LogicalProcessorCount.ToString(CultureInfo.InvariantCulture)));
-                hardwareRows.Add(("虚拟化", hardware.Cpu.VirtualizationEnabled is { } v ? (v ? "已启用" : "未启用") : "—"));
-                hardwareRows.Add(("L1 缓存", MetricFormatter.FormatBytes(hardware.Cpu.L1CacheBytes)));
-                hardwareRows.Add(("L2 缓存", MetricFormatter.FormatBytes(hardware.Cpu.L2CacheBytes)));
-                hardwareRows.Add(("L3 缓存", MetricFormatter.FormatBytes(hardware.Cpu.L3CacheBytes)));
+                metrics.Add(("利用率", MetricFormatter.FormatPercent(system.Cpu.TotalPercent.HasValue ? system.Cpu.TotalPercent.Value : null)));
+                metrics.Add(("速度", MetricFormatter.FormatFrequencyMhz(system.Cpu.CurrentFrequencyMhz.HasValue ? system.Cpu.CurrentFrequencyMhz.Value : null)));
+                metrics.Add(("进程", system.Cpu.ProcessCount.ToString(CultureInfo.InvariantCulture)));
+                metrics.Add(("线程", system.Cpu.ThreadCount.ToString(CultureInfo.InvariantCulture)));
+                metrics.Add(("句柄", system.Cpu.HandleCount.ToString(CultureInfo.InvariantCulture)));
+                metrics.Add(("正常运行时间", FormatUptime(system.Cpu.UptimeSeconds)));
+                facts.Add(("基准速度", MetricFormatter.FormatFrequencyMhz(hardware.Cpu.BaseFrequencyMhz ?? (system.Cpu.BaseFrequencyMhz.HasValue ? system.Cpu.BaseFrequencyMhz.Value : null))));
+                facts.Add(("插槽", hardware.Cpu.NumaNodes is { } numa ? Math.Max(1, numa).ToString(CultureInfo.InvariantCulture) : "—"));
+                facts.Add(("内核", system.Cpu.PhysicalCoreCount.ToString(CultureInfo.InvariantCulture)));
+                facts.Add(("逻辑处理器", system.Cpu.LogicalProcessorCount.ToString(CultureInfo.InvariantCulture)));
+                facts.Add(("虚拟化", hardware.Cpu.VirtualizationEnabled is { } v ? (v ? "已启用" : "未启用") : "—"));
+                facts.Add(("L1 缓存", MetricFormatter.FormatBytes(hardware.Cpu.L1CacheBytes)));
+                facts.Add(("L2 缓存", MetricFormatter.FormatBytes(hardware.Cpu.L2CacheBytes)));
+                facts.Add(("L3 缓存", MetricFormatter.FormatBytes(hardware.Cpu.L3CacheBytes)));
                 break;
             case PerformanceResourceKind.Memory:
                 kindClass = "is-memory";
-                dynamicRows.Add(("使用中", MetricFormatter.FormatBytes(system.Memory.UsedBytes.HasValue ? system.Memory.UsedBytes.Value : null), "dyn-xl"));
-                dynamicRows.Add(("已压缩", MetricFormatter.FormatBytes(system.Memory.CompressedBytes.HasValue ? system.Memory.CompressedBytes.Value : null), "dyn-lg"));
-                dynamicRows.Add(("可用", MetricFormatter.FormatBytes(system.Memory.AvailableBytes.HasValue ? system.Memory.AvailableBytes.Value : null), "dyn-xl"));
-                dynamicRows.Add(("已提交 / 上限", (system.Memory.CommitTotalBytes.HasValue ? MetricFormatter.FormatBytes(system.Memory.CommitTotalBytes.Value) : "—") + " / "
-                    + (system.Memory.CommitLimitBytes.HasValue ? MetricFormatter.FormatBytes(system.Memory.CommitLimitBytes.Value) : "—"), "dyn-lg dyn-wide"));
-                dynamicRows.Add(("已缓存", MetricFormatter.FormatBytes(system.Memory.CachedBytes.HasValue ? system.Memory.CachedBytes.Value : null), "dyn-lg"));
-                dynamicRows.Add(("分页缓冲池", MetricFormatter.FormatBytes(system.Memory.PagedPoolBytes.HasValue ? system.Memory.PagedPoolBytes.Value : null), "dyn-compact"));
-                dynamicRows.Add(("非分页缓冲池", MetricFormatter.FormatBytes(system.Memory.NonPagedPoolBytes.HasValue ? system.Memory.NonPagedPoolBytes.Value : null), "dyn-compact"));
-                hardwareRows.Add(("速度", hardware.Memory.SpeedMhz is { } speed ? speed.ToString(CultureInfo.InvariantCulture) + " MT/s" : "—"));
-                hardwareRows.Add(("已用插槽", hardware.Memory.UsedSlots is { } used ? used.ToString(CultureInfo.InvariantCulture) : "—"));
-                hardwareRows.Add(("外形规格", hardware.Memory.FormFactor ?? "—"));
-                hardwareRows.Add(("为硬件保留", system.Memory.HardwareReservedBytes.HasValue ? MetricFormatter.FormatBytes(system.Memory.HardwareReservedBytes.Value) : (hardware.Memory.HardwareReservedBytes is { } hr ? MetricFormatter.FormatBytes(hr) : "—")));
+                metrics.Add(("使用中", MetricFormatter.FormatBytes(system.Memory.UsedBytes.HasValue ? system.Memory.UsedBytes.Value : null)));
+                metrics.Add(("已压缩", MetricFormatter.FormatBytes(system.Memory.CompressedBytes.HasValue ? system.Memory.CompressedBytes.Value : null)));
+                metrics.Add(("可用", MetricFormatter.FormatBytes(system.Memory.AvailableBytes.HasValue ? system.Memory.AvailableBytes.Value : null)));
+                metrics.Add(("已提交 / 上限", (system.Memory.CommitTotalBytes.HasValue ? MetricFormatter.FormatBytes(system.Memory.CommitTotalBytes.Value) : "—") + " / "
+                    + (system.Memory.CommitLimitBytes.HasValue ? MetricFormatter.FormatBytes(system.Memory.CommitLimitBytes.Value) : "—")));
+                metrics.Add(("已缓存", MetricFormatter.FormatBytes(system.Memory.CachedBytes.HasValue ? system.Memory.CachedBytes.Value : null)));
+                metrics.Add(("分页缓冲池", MetricFormatter.FormatBytes(system.Memory.PagedPoolBytes.HasValue ? system.Memory.PagedPoolBytes.Value : null)));
+                metrics.Add(("非分页缓冲池", MetricFormatter.FormatBytes(system.Memory.NonPagedPoolBytes.HasValue ? system.Memory.NonPagedPoolBytes.Value : null)));
+                facts.Add(("速度", hardware.Memory.SpeedMhz is { } speed ? speed.ToString(CultureInfo.InvariantCulture) + " MT/s" : "—"));
+                facts.Add(("已用插槽", hardware.Memory.UsedSlots is { } used ? used.ToString(CultureInfo.InvariantCulture) : "—"));
+                facts.Add(("外形规格", hardware.Memory.FormFactor ?? "—"));
+                facts.Add(("为硬件保留", system.Memory.HardwareReservedBytes.HasValue ? MetricFormatter.FormatBytes(system.Memory.HardwareReservedBytes.Value) : (hardware.Memory.HardwareReservedBytes is { } hr ? MetricFormatter.FormatBytes(hr) : "—")));
                 break;
             case PerformanceResourceKind.Disk:
                 kindClass = "is-disk";
                 DiskDeviceMetrics? disk = resource.SourceIndex < system.Disks.Count ? system.Disks[resource.SourceIndex] : null;
                 if (disk is not null)
                 {
-                    dynamicRows.Add(("活动时间", MetricFormatter.FormatPercent(disk.ActivityPercent.HasValue ? disk.ActivityPercent.Value : null), "dyn-xl"));
-                    dynamicRows.Add(("平均响应", MetricFormatter.FormatLatencyMs(disk.AverageResponseMs.HasValue ? disk.AverageResponseMs.Value : null), "dyn-lg"));
-                    dynamicRows.Add(("读取速度", MetricFormatter.FormatBytesPerSecond(disk.ReadBytesPerSecond.HasValue ? disk.ReadBytesPerSecond.Value : null), "dyn-lg"));
-                    dynamicRows.Add(("写入速度", MetricFormatter.FormatBytesPerSecond(disk.WriteBytesPerSecond.HasValue ? disk.WriteBytesPerSecond.Value : null), "dyn-lg"));
-                    hardwareRows.Add(("容量", MetricFormatter.FormatBytes(disk.CapacityBytes)));
-                    hardwareRows.Add(("可用", MetricFormatter.FormatBytes(disk.FreeBytes)));
-                    hardwareRows.Add(("类型", disk.MediaType ?? "—"));
-                    hardwareRows.Add(("系统磁盘", disk.IsSystemDisk ? "是" : "否"));
-                    hardwareRows.Add(("页面文件", disk.HasPageFile ? "是" : "否"));
-                    hardwareRows.Add(("模型", disk.Model ?? "—"));
+                    metrics.Add(("活动时间", MetricFormatter.FormatPercent(disk.ActivityPercent.HasValue ? disk.ActivityPercent.Value : null)));
+                    metrics.Add(("平均响应", MetricFormatter.FormatLatencyMs(disk.AverageResponseMs.HasValue ? disk.AverageResponseMs.Value : null)));
+                    metrics.Add(("读取速度", MetricFormatter.FormatBytesPerSecond(disk.ReadBytesPerSecond.HasValue ? disk.ReadBytesPerSecond.Value : null)));
+                    metrics.Add(("写入速度", MetricFormatter.FormatBytesPerSecond(disk.WriteBytesPerSecond.HasValue ? disk.WriteBytesPerSecond.Value : null)));
+                    facts.Add(("容量", MetricFormatter.FormatBytes(disk.CapacityBytes)));
+                    facts.Add(("可用", MetricFormatter.FormatBytes(disk.FreeBytes)));
+                    facts.Add(("类型", disk.MediaType ?? "—"));
+                    facts.Add(("系统磁盘", disk.IsSystemDisk ? "是" : "否"));
+                    facts.Add(("页面文件", disk.HasPageFile ? "是" : "否"));
+                    facts.Add(("模型", disk.Model ?? "—"));
                 }
 
                 break;
@@ -2784,78 +2782,44 @@ public sealed class PerformancePage : Component
                 NetworkAdapterMetrics? adapter = resource.SourceIndex < system.NetworkAdapters.Count ? system.NetworkAdapters[resource.SourceIndex] : null;
                 if (adapter is not null)
                 {
-                    dynamicRows.Add(("发送", MetricFormatter.FormatNetworkRate(adapter.SendMbps.HasValue ? adapter.SendMbps.Value : null), "dyn-xl"));
-                    dynamicRows.Add(("接收", MetricFormatter.FormatNetworkRate(adapter.ReceiveMbps.HasValue ? adapter.ReceiveMbps.Value : null), "dyn-xl"));
-                    hardwareRows.Add(("适配器名称", adapter.Name));
-                    hardwareRows.Add(("连接类型", (adapter.AdapterType ?? "—") + (adapter.IsVirtual ? "（虚拟）" : string.Empty)));
-                    hardwareRows.Add(("IPv4", adapter.Ipv4 ?? "—"));
-                    hardwareRows.Add(("IPv6", adapter.Ipv6 ?? "—"));
-                    hardwareRows.Add(("链路速度", FormatLinkSpeed(adapter.LinkSpeedBitsPerSecond)));
-                    hardwareRows.Add(("MTU", adapter.Mtu > 0 ? adapter.Mtu.ToString(CultureInfo.InvariantCulture) : "—"));
+                    metrics.Add(("发送", MetricFormatter.FormatNetworkRate(adapter.SendMbps.HasValue ? adapter.SendMbps.Value : null)));
+                    metrics.Add(("接收", MetricFormatter.FormatNetworkRate(adapter.ReceiveMbps.HasValue ? adapter.ReceiveMbps.Value : null)));
+                    facts.Add(("适配器名称", adapter.Name));
+                    facts.Add(("连接类型", (adapter.AdapterType ?? "—") + (adapter.IsVirtual ? "（虚拟）" : string.Empty)));
+                    facts.Add(("IPv4", adapter.Ipv4 ?? "—"));
+                    facts.Add(("IPv6", adapter.Ipv6 ?? "—"));
+                    facts.Add(("链路速度", FormatLinkSpeed(adapter.LinkSpeedBitsPerSecond)));
+                    facts.Add(("MTU", adapter.Mtu > 0 ? adapter.Mtu.ToString(CultureInfo.InvariantCulture) : "—"));
                 }
 
                 break;
             case PerformanceResourceKind.Battery:
                 kindClass = "is-battery";
                 BatteryMetrics battery = MergeBattery(system.Battery, hardware.Battery);
-                dynamicRows.Add(("状态", BatteryStateText(battery), "dyn-compact"));
-                dynamicRows.Add(("剩余电量", MetricFormatter.FormatPercent(battery.ChargePercent.HasValue ? battery.ChargePercent.Value : null), "dyn-xl"));
-                dynamicRows.Add(("放电功率（估算）", battery.DischargePowerWatts.HasValue ? MetricFormatter.FormatWatts(battery.DischargePowerWatts.Value) : "—", "dyn-lg"));
-                dynamicRows.Add(("当前容量", MetricFormatter.FormatWh(battery.CurrentCapacityMwh.HasValue ? battery.CurrentCapacityMwh.Value : null), "dyn-lg"));
-                dynamicRows.Add(("预计剩余时间", battery.EstimatedRemainingMinutes.HasValue ? FormatMinutes(battery.EstimatedRemainingMinutes.Value) : "—", "dyn-lg"));
-                hardwareRows.Add(("电压", battery.VoltageVolts.HasValue ? battery.VoltageVolts.Value.ToString("0.00", CultureInfo.InvariantCulture) + " V" : "—"));
-                hardwareRows.Add(("设计容量", MetricFormatter.FormatWh(battery.DesignCapacityMwh.HasValue ? battery.DesignCapacityMwh.Value : null)));
-                hardwareRows.Add(("满充容量", MetricFormatter.FormatWh(battery.FullChargeCapacityMwh.HasValue ? battery.FullChargeCapacityMwh.Value : null)));
-                hardwareRows.Add(("健康度", MetricFormatter.FormatPercent(battery.HealthPercent.HasValue ? battery.HealthPercent.Value : null)));
-                hardwareRows.Add(("循环次数", battery.CycleCount.HasValue ? battery.CycleCount.Value.ToString(CultureInfo.InvariantCulture) : "—"));
+                metrics.Add(("状态", BatteryStateText(battery)));
+                metrics.Add(("剩余电量", MetricFormatter.FormatPercent(battery.ChargePercent.HasValue ? battery.ChargePercent.Value : null)));
+                metrics.Add(("放电功率（估算）", battery.DischargePowerWatts.HasValue ? MetricFormatter.FormatWatts(battery.DischargePowerWatts.Value) : "—"));
+                metrics.Add(("当前容量", MetricFormatter.FormatWh(battery.CurrentCapacityMwh.HasValue ? battery.CurrentCapacityMwh.Value : null)));
+                metrics.Add(("预计剩余时间", battery.EstimatedRemainingMinutes.HasValue ? FormatMinutes(battery.EstimatedRemainingMinutes.Value) : "—"));
+                facts.Add(("电压", battery.VoltageVolts.HasValue ? battery.VoltageVolts.Value.ToString("0.00", CultureInfo.InvariantCulture) + " V" : "—"));
+                facts.Add(("设计容量", MetricFormatter.FormatWh(battery.DesignCapacityMwh.HasValue ? battery.DesignCapacityMwh.Value : null)));
+                facts.Add(("满充容量", MetricFormatter.FormatWh(battery.FullChargeCapacityMwh.HasValue ? battery.FullChargeCapacityMwh.Value : null)));
+                facts.Add(("健康度", MetricFormatter.FormatPercent(battery.HealthPercent.HasValue ? battery.HealthPercent.Value : null)));
+                facts.Add(("循环次数", battery.CycleCount.HasValue ? battery.CycleCount.Value.ToString(CultureInfo.InvariantCulture) : "—"));
                 break;
             case PerformanceResourceKind.Npu:
                 kindClass = "is-npu";
                 NpuMetrics npu = system.Npu;
-                dynamicRows.Add(("利用率", MetricFormatter.FormatPercent(npu.UtilizationPercent.HasValue ? npu.UtilizationPercent.Value : null), "dyn-xl"));
-                hardwareRows.Add(("引擎", npu.EngineName ?? "—"));
-                hardwareRows.Add(("内存", MetricFormatter.FormatBytes(npu.MemoryUsedBytes.HasValue ? npu.MemoryUsedBytes.Value : null)));
+                metrics.Add(("利用率", MetricFormatter.FormatPercent(npu.UtilizationPercent.HasValue ? npu.UtilizationPercent.Value : null)));
+                facts.Add(("引擎", npu.EngineName ?? "—"));
+                facts.Add(("内存", MetricFormatter.FormatBytes(npu.MemoryUsedBytes.HasValue ? npu.MemoryUsedBytes.Value : null)));
                 break;
             default:
                 kindClass = "is-other";
                 break;
         }
 
-        var rowList = new Div { Class = "wt-stat-rows" };
-        foreach ((string rowLabel, string rowValue, string rowClass) in dynamicRows)
-        {
-            rowList.Children.Add(new Div
-            {
-                Class = "wt-stat-row " + rowClass,
-                Children =
-                [
-                    new Text(rowLabel) { Class = "wt-sr-label" },
-                    new Text(rowValue) { Class = "wt-sr-val" },
-                ],
-            });
-        }
-
-        var children = new NodeList { rowList };
-        if (hardwareRows.Count > 0)
-        {
-            var hwRows = new Div { Class = "wt-hw-rows" };
-            foreach ((string rowLabel, string rowValue) in hardwareRows)
-            {
-                hwRows.Children.Add(new Div
-                {
-                    Class = "wt-hw-row",
-                    Children =
-                    [
-                        new Text(rowLabel) { Class = "wt-hw-label" },
-                        new Text(rowValue) { Class = "wt-hw-val" },
-                    ],
-                });
-            }
-
-            children.Add(hwRows);
-        }
-
-        return new Div { Class = "wt-stats-card " + kindClass, Children = children };
+        return BuildSummaryStats(kindClass, metrics, facts);
     }
 
     private static string FormatUptime(long seconds)

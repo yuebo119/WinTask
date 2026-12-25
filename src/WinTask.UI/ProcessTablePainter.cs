@@ -1425,8 +1425,8 @@ internal sealed class ProcessTablePainter
         float centerY = y + rowHeight * 0.5f;
         float maxText = Math.Max(8f, width - 20f);
         bool hasValue = display is > 0;
-        TextLayout layout = Layout(engine, text, hasValue ? StyleBodyMedium : StyleBody, maxText);
-        dc.PaintLayout(layout, new Point(x + width - 10f - layout.Width, centerY - layout.Height * 0.5f), hasValue ? palette.Fg : palette.Muted2);
+        TextLayout layout = Layout(engine, text, StyleBody, maxText);
+        dc.PaintLayout(layout, new Point(x + width - 10f - layout.Width, centerY - layout.Height * 0.5f), hasValue ? palette.Fg2 : palette.Muted2);
     }
 
     private string CellText(ProcessColumnKey key, ProcessRowView row, ProcessTable table, double totalMemory)
@@ -1567,7 +1567,7 @@ internal sealed class ProcessTablePainter
         float centerY = y + rowHeight * 0.5f;
         bool hasValue = value is > 0;
         float maxText = Math.Max(8f, width - 20f);
-        TextLayout layout = Layout(engine, text, hasValue ? StyleBodyMedium : StyleBody, maxText);
+        TextLayout layout = Layout(engine, text, StyleBody, maxText);
         float right = x + width - 10f;
         if (!hasValue)
         {
@@ -1580,7 +1580,7 @@ internal sealed class ProcessTablePainter
         {
             dc.FillRect(new Rect(x, y, width, rowHeight), HeatTint(heatKey, level, palette));
             _paintedHeatCells++;
-            dc.PaintLayout(layout, new Point(right - layout.Width, centerY - layout.Height * 0.5f), palette.HeatFg);
+            dc.PaintLayout(layout, new Point(right - layout.Width, centerY - layout.Height * 0.5f), palette.Fg2);
             return;
         }
 
@@ -1600,7 +1600,7 @@ internal sealed class ProcessTablePainter
         int level = Math.Clamp((int)power.Value, 0, 4);
         string label = Loc.T(MetricFormatter.FormatPowerLevel(power.Value));
         float maxText = Math.Max(8f, width - 44f);
-        TextLayout text = Layout(engine, label, StyleBodyMedium, maxText);
+        TextLayout text = Layout(engine, label, StyleBody, maxText);
         float right = x + width - 10f;
         float textX = right - text.Width;
         float barsX = textX - 24f;

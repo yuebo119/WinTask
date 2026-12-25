@@ -668,7 +668,7 @@ public sealed class ProcessTableHeadlessTests
         host.RunFrames();
         await Assert.That(host.Root.RootElement.TextContent).Contains("CPU").WithComparison(StringComparison.Ordinal);
         await Assert.That(host.Root.RootElement.TextContent).Contains("内存").WithComparison(StringComparison.Ordinal);
-        await Assert.That(host.Root.RootElement.TextContent).Contains("统计信息").WithComparison(StringComparison.Ordinal);
+        await Assert.That(host.Root.RootElement.TextContent).Contains("利用率").WithComparison(StringComparison.Ordinal);
         await Assert.That(host.Root.RootElement.TextContent).Contains("基准速度").WithComparison(StringComparison.Ordinal);
         await Assert.That(host.Root.RootElement.TextContent).DoesNotContain("硬件信息");
         await Assert.That(host.Root.RootElement.TextContent).DoesNotContain("硬件详情");
@@ -1448,14 +1448,16 @@ public sealed class ProcessTableHeadlessTests
         host.RunFrames();
         AppModel model = page.Model!;
 
-        Element splitter = await Assert.That(host.FindAll(e => e.GetAttribute("class") == "wt-perf-splitter")).HasSingleItem();
-        await Assert.That(splitter.GetAttribute("role")).IsEqualTo("separator");
-        await Assert.That(splitter.GetAttribute("aria-valuenow")).IsEqualTo("336");
+        await Assert.That(host.FindAll(e => e.GetAttribute("class") == "wt-perf-splitter").Count).IsEqualTo(0).Because("statistics now dock below charts like the GPU page");
+        Element statsCard = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-stats-card"))).HasSingleItem();
+        Element overview = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-perf-overview"))).HasSingleItem();
+        Rect statsRect = statsCard.GetBoundingClientRect();
+        Rect overviewRect = overview.GetBoundingClientRect();
+        await Assert.That(statsRect.Width).IsGreaterThan(overviewRect.Width - 8f).Because("statistics span the full chart width like GPU statistics");
+        await Assert.That(Math.Abs(statsRect.Left - overviewRect.Left)).IsLessThan(3f);
 
         model.SetPerformanceStatsWidth(360);
         host.RunFrames();
-        splitter = await Assert.That(host.FindAll(e => e.GetAttribute("class") == "wt-perf-splitter")).HasSingleItem();
-        await Assert.That(splitter.GetAttribute("aria-valuenow")).IsEqualTo("360");
         await Assert.That(model.Ui.Peek().PerfStatsWidth).IsEqualTo(360);
         await Assert.That(model.Settings.Performance.StatsWidth).IsEqualTo(360);
 
@@ -1671,21 +1673,23 @@ public sealed class ProcessTableHeadlessTests
 
         Element overview = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-perf-overview"))).HasSingleItem();
         Element statsCard = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-stats-card"))).HasSingleItem();
-        Element statsTitle = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-stats-title"))).HasSingleItem();
-        await Assert.That(statsTitle.TextContent).IsEqualTo("统计信息");
-        await Assert.That(statsCard.TextContent).DoesNotContain("统计信息");
-        await Assert.That(statsTitle.Parent).IsEqualTo(overview);
+        await Assert.That(HasClassToken(statsCard, "is-cpu")).IsTrue();
+        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-stats-title")).Count).IsEqualTo(0).Because("statistics sit below charts without a separate section title, matching GPU");
         await Assert.That(overview.Children[0].TextContent).Contains("60 秒内的利用率 %").WithComparison(StringComparison.Ordinal);
 
+        Element chartBody = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-chart-body"))).HasSingleItem();
         Element firstCore = host.FindAll(e => HasClassToken(e, "wt-core")).First();
-        Rect cardRect = statsCard.GetBoundingClientRect();
-        Rect firstCoreRect = firstCore.GetBoundingClientRect();
-        await Assert.That(Math.Abs(cardRect.Top - firstCoreRect.Top)).IsLessThan(2.5f).Because("stats data card top aligns with the first logical processor tile");
+        Rect coreRect = firstCore.GetBoundingClientRect();
+        Rect statsRect = statsCard.GetBoundingClientRect();
+        await Assert.That(statsRect.Top).IsGreaterThanOrEqualTo(chartBody.GetBoundingClientRect().Bottom - 1f).Because("CPU statistics dock below the chart/grid area like GPU statistics");
+        await Assert.That(statsRect.Top).IsGreaterThanOrEqualTo(coreRect.Bottom - 1f);
+        await Assert.That(chartBody.GetBoundingClientRect().Bottom).IsGreaterThanOrEqualTo(coreRect.Bottom - 1f).Because("core cards stay inside the chart body");
         Element numaButton = host.FindAll(e => HasClassToken(e, "wt-seg-btn") && e.TextContent == "NUMA").First();
-        Rect titleRect = statsTitle.GetBoundingClientRect();
-        await Assert.That(Math.Abs(titleRect.Bottom - numaButton.GetBoundingClientRect().Bottom)).IsLessThan(2.5f).Because("statistics title bottom aligns with the NUMA button bottom");
+        Element numaSeg = numaButton.Parent!;
         Element modelText = host.FindAll(e => HasClassToken(e, "wt-perf-head-model")).First();
-        await Assert.That(Math.Abs(modelText.GetBoundingClientRect().Right - numaButton.GetBoundingClientRect().Right)).IsLessThan(2f).Because("CPU model right edge aligns with the NUMA button right edge");
+        Element headerHwRows = host.FindAll(e => HasClassToken(e, "wt-hw-rows")).First();
+        await Assert.That(Math.Abs(modelText.GetBoundingClientRect().Right - numaSeg.GetBoundingClientRect().Right)).IsLessThan(1.5f).Because("CPU model right edge aligns with the CPU mode control edge");
+        await Assert.That(Math.Abs(modelText.GetBoundingClientRect().Right - headerHwRows.GetBoundingClientRect().Right)).IsLessThan(1.5f).Because("CPU model aligns with the statistics content right edge");
 
         Element tip = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-metric-tip"))).HasSingleItem();
         await Assert.That(tip.TextContent).Contains("60 秒内的利用率 %").WithComparison(StringComparison.Ordinal);
@@ -1694,11 +1698,12 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(css).Contains(".wt-page-performance .wt-metric-line:hover .wt-metric-tip { display: inline-flex; }");
         await Assert.That(host.FindAll(e => HasClassToken(e, "wt-hw-caption")).Count).IsEqualTo(0).Because("hardware caption is removed; spacing separates the hardware group");
         await Assert.That(host.FindAll(e => HasClassToken(e, "wt-hw-rows")).Count).IsEqualTo(1);
+        await Assert.That(css).Contains("grid-template-columns: minmax(0, 1.3fr) minmax(220px, 320px); gap: 14px 34px; align-items: start;");
 
-        // Overall mode: the plot tile (same surface as the stats card) starts below the header/seg row and aligns with the stats card top.
+        // Overall mode: the plot tile starts below the header/seg row, with the unified statistics block below it.
         model.SetCpuChartMode(CpuChartMode.Overall);
         host.RunFrames(20);
-        Element chartHead = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-chart-head"))).HasSingleItem();
+        Element overallChartHead = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-chart-head"))).HasSingleItem();
         Element tile = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-chart-tile"))).HasSingleItem();
         Element overallStats = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-stats-card"))).HasSingleItem();
         await Assert.That(tile.TextContent).DoesNotContain("总体");
@@ -1708,14 +1713,17 @@ public sealed class ProcessTableHeadlessTests
         Element overallTip = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-metric-tip"))).HasSingleItem();
         await Assert.That(overallTip.TextContent).IsEqualTo("% 利用率");
         await Assert.That(host.FindAll(e => HasClassToken(e, "wt-metric-label")).Count).IsEqualTo(0).Because("CPU utilization label lives in the hover tooltip in every mode");
-        await Assert.That(Math.Abs(tile.GetBoundingClientRect().Top - overallStats.GetBoundingClientRect().Top)).IsLessThan(2.5f).Because("overall chart tile top aligns with the statistics data card top");
-        await Assert.That(tile.GetBoundingClientRect().Top + 1f).IsGreaterThanOrEqualTo(chartHead.GetBoundingClientRect().Bottom - 1f).Because("chart tile starts below the header row");
+        await Assert.That(overallStats.GetBoundingClientRect().Top).IsGreaterThanOrEqualTo(tile.GetBoundingClientRect().Bottom - 1f).Because("stats sit below the chart tile");
+        await Assert.That(tile.GetBoundingClientRect().Top + 1f).IsGreaterThanOrEqualTo(overallChartHead.GetBoundingClientRect().Bottom - 1f).Because("chart tile starts below the header row");
         await Assert.That(css).Contains(".wt-page-performance .wt-chart-tile {");
         await Assert.That(css).Contains("background: var(--wt-surface); border-radius: 6px; overflow: hidden;");
+        await Assert.That(css).Contains(".wt-page-performance .wt-sr-val { color: var(--wt-fg2); font-size: 24px; font-weight: 400;");
+        await Assert.That(css).Contains(".wt-page-performance .wt-hw-val { font-size: 12.5px; font-weight: 400; color: var(--wt-fg2);");
+        await Assert.That(css).DoesNotContain(".wt-hw-label::after").Because("CPU hardware facts follow the GPU fact list without colons");
     }
 
     [Test]
-    public async Task PerformancePage_docked_statistics_match_task_manager_typography_and_edge_alignment()
+    public async Task PerformancePage_cpu_and_gpu_statistics_share_layout_and_regular_dynamic_numbers()
     {
         AppRuntime runtime = CreateRuntime();
         await runtime.Sampler.SampleOnceAsync();
@@ -1731,36 +1739,95 @@ public sealed class ProcessTableHeadlessTests
         host.RunFrames(20);
 
         Element statsCard = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-stats-card"))).HasSingleItem();
+        await Assert.That(HasClassToken(statsCard, "is-cpu")).IsTrue();
         Element firstCore = host.FindAll(e => HasClassToken(e, "wt-core")).First();
-        await Assert.That(statsCard.GetBoundingClientRect().Top).IsGreaterThan(firstCore.GetBoundingClientRect().Bottom).Because("statistics dock below the logical processor grid at narrow width");
+        await Assert.That(statsCard.GetBoundingClientRect().Top).IsGreaterThan(firstCore.GetBoundingClientRect().Bottom - 1f).Because("CPU statistics dock below the logical processor grid");
         Element statRows = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-stat-rows"))).HasSingleItem();
         Element hwRows = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-hw-rows"))).HasSingleItem();
         Rect leftRect = statRows.GetBoundingClientRect();
         Rect rightRect = hwRows.GetBoundingClientRect();
-        await Assert.That(rightRect.Left).IsGreaterThan(leftRect.Right).Because("docked statistics split into dynamic metrics and hardware columns");
-        await Assert.That(Math.Abs(leftRect.Top - rightRect.Top)).IsLessThan(1.5f).Because("dynamic metrics and hardware column share the same top edge");
-        await Assert.That(Math.Abs(leftRect.Bottom - rightRect.Bottom)).IsLessThan(1.5f).Because("dynamic metrics and hardware column share the same bottom edge");
-        await Assert.That(ShellStyles.Css).DoesNotContain("硬件信息").Because("the hardware caption was removed from stats cards");
-        await Assert.That(ShellStyles.Css).Contains(".wt-page-performance .wt-hw-label::after { content: \":\"; }").Because("docked hardware labels follow Task Manager's colon style");
-        await Assert.That(ShellStyles.Css).Contains("grid-template-columns: minmax(0, 1.35fr) minmax(220px, 268px); gap: 14px 28px; align-items: stretch;");
-        await Assert.That(ShellStyles.Css).Contains("background: transparent; border-radius: 0;").Because("docked stats sit directly on the page background like Task Manager");
+        await Assert.That(rightRect.Left).IsGreaterThan(leftRect.Right).Because("dynamic metrics and hardware facts share the GPU-style two-area statistics block");
+        await Assert.That(Math.Abs(leftRect.Top - rightRect.Top)).IsLessThan(1.5f).Because("dynamic metrics and hardware facts start on the same top edge");
+        await Assert.That(statRows.Children.Count(e => HasClassToken(e, "wt-stat-row"))).IsEqualTo(6);
+        await Assert.That(hwRows.Children.Count(e => HasClassToken(e, "wt-hw-row"))).IsEqualTo(8);
+        List<Element> metricRows = statRows.Children.Where(e => HasClassToken(e, "wt-stat-row")).ToList();
+        Rect firstMetric = metricRows[0].GetBoundingClientRect();
+        Rect secondMetric = metricRows[1].GetBoundingClientRect();
+        Rect thirdMetric = metricRows[2].GetBoundingClientRect();
+        await Assert.That(Math.Abs(firstMetric.Top - secondMetric.Top)).IsLessThan(1.5f).Because("metrics use a two-column grid like GPU statistics");
+        await Assert.That(secondMetric.Left).IsGreaterThan(firstMetric.Right);
+        await Assert.That(thirdMetric.Top).IsGreaterThan(firstMetric.Bottom);
 
-        Element utilizationRow = host.FindAll(e => HasClassToken(e, "wt-stat-row") && HasClassToken(e, "dyn-xl")).First();
+        Element utilizationRow = metricRows[0];
         Element utilizationValue = utilizationRow.Children.First(e => HasClassToken(e, "wt-sr-val"));
         await Assert.That(utilizationRow.TextContent).Contains("利用率").WithComparison(StringComparison.Ordinal);
         await Assert.That(utilizationValue.TextContent).Contains("12.5%").WithComparison(StringComparison.Ordinal);
+        foreach (Element row in metricRows)
+        {
+            Element value = row.Children.First(e => HasClassToken(e, "wt-sr-val"));
+            Rect rowRect = row.GetBoundingClientRect();
+            Rect valueRect = value.GetBoundingClientRect();
+            await Assert.That(valueRect.Width).IsGreaterThan(10f);
+            await Assert.That(valueRect.Right).IsLessThanOrEqualTo(rowRect.Right + 1f).Because($"metric '{value.TextContent}' stays inside its grid cell");
+        }
+
         string css = ShellStyles.Css;
-        await Assert.That(css).Contains(".wt-page-performance .wt-sr-val { font-size: 22px; font-weight: 400; line-height: 1.2; letter-spacing: 0; text-align: left; justify-self: start; }");
-        await Assert.That(css).Contains(".wt-page-performance .wt-stat-row.dyn-xl .wt-sr-val,");
-        await Assert.That(css).Contains(".wt-page-performance .wt-stat-row.dyn-uptime .wt-sr-val { font-size: 22px; font-weight: 400; }");
-        await Assert.That(css).Contains(".wt-page-performance .wt-stat-row.dyn-compact .wt-sr-val { font-size: 17px; font-weight: 400; }");
-        await Assert.That(css).Contains(".wt-page-performance .wt-stat-rows {");
-        await Assert.That(css).Contains("align-content: space-between; align-items: start; height: 100%;");
-        await Assert.That(css).Contains("justify-content: space-between; align-self: stretch; height: 100%; gap: 0;");
-        await Assert.That(css).Contains(".wt-page-performance .wt-hw-row { grid-template-columns: 94px minmax(0, 1fr); column-gap: 0; padding: 4px 0; }");
-        await Assert.That(css).Contains(".wt-page-performance .wt-hw-val { font-size: 13.5px; font-weight: 400; color: var(--wt-fg); text-align: left; justify-self: start; }");
-        await Assert.That(css).Contains(".wt-page-performance .wt-core-freq { display: none; }");
+        await Assert.That(css).DoesNotContain("硬件信息");
+        await Assert.That(css).DoesNotContain(".wt-hw-label::after");
+        await Assert.That(css).Contains("grid-template-columns: minmax(0, 1.3fr) minmax(220px, 320px); gap: 14px 34px; align-items: start;");
+        await Assert.That(css).Contains(".wt-page-performance .wt-stat-rows { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 28px; align-content: start; padding: 0; overflow: visible; }");
+        await Assert.That(css).Contains(".wt-page-performance .wt-sr-val { color: var(--wt-fg2); font-size: 24px; font-weight: 400; line-height: 1.15; letter-spacing: -0.01em; text-align: left; font-variant-numeric: tabular-nums; white-space: nowrap; justify-self: start; }");
+        await Assert.That(css).Contains(".wt-page-performance .wt-hw-val { font-size: 12.5px; font-weight: 400; color: var(--wt-fg2); font-variant-numeric: tabular-nums; white-space: normal; overflow-wrap: anywhere; text-align: right; min-width: 0; }");
+        await Assert.That(css).Contains(".wt-page-performance .wt-metric-big { font-size: 30px; font-weight: 400; color: var(--wt-fg2);");
+        await Assert.That(css).Contains(".wt-page-performance .wt-gpu-chart-value { font-size: 21px; font-weight: 400; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; color: var(--wt-fg2); white-space: nowrap; }");
+        await Assert.That(css).Contains(".wt-page-performance .wt-res-value { flex: 0 0 auto; font-size: 13px; font-weight: 400; color: var(--wt-fg2);");
+        await Assert.That(css).Contains(".wt-page-performance .wt-core-util { color: var(--wt-fg2); font-weight: 400; }");
+        await Assert.That(css).Contains(".wt-kpi-val { font-size: 17px; font-weight: 400; color: var(--wt-fg2);");
+        await Assert.That(css).Contains(".wt-detail-stat-value { font-size: 15px; font-weight: 400; color: var(--wt-fg2);");
+        await Assert.That(css).Contains(".wt-head-summary { color: var(--wt-table-head-fg); font-size: 15px; font-weight: 400;");
+        await Assert.That(css).Contains(".wt-quick-tile-value { font-size: 15px; font-weight: 400; color: var(--wt-fg2);");
+        await Assert.That(css).Contains(".wt-numa-val { font-size: 18px; font-weight: 400; color: var(--wt-fg2);");
+        await Assert.That(css).Contains(".wt-core-freq { display: none; }");
         await Assert.That(css).Contains("background: var(--wt-bg); border-radius: 8px;");
+
+        // GPU statistics use the same DOM and grid.
+        var gpu = new GpuAdapterMetrics
+        {
+            Index = 0,
+            Name = "Test GPU",
+            BusiestEngine = "3D",
+            UtilizationPercent = MetricValue<double>.Valid(25, MetricSource.Pdh),
+            DedicatedMemoryBytes = 8L * 1024 * 1024 * 1024,
+            DedicatedMemoryUsedBytes = MetricValue<double>.Valid(2L * 1024 * 1024 * 1024, MetricSource.Pdh),
+            SharedMemoryBytes = 16L * 1024 * 1024 * 1024,
+            SharedMemoryUsedBytes = MetricValue<double>.Valid(512L * 1024 * 1024, MetricSource.Pdh),
+            TemperatureCelsius = MetricValue<double>.Valid(69, MetricSource.D3dkmt),
+            Engines = [new GpuEngineSample("3D", 25)],
+        };
+        SnapshotView snapshot = model.Snapshot.Peek();
+        SystemMetrics system = snapshot.System with { Gpus = [gpu] };
+        model.Snapshot.Value = snapshot with { System = system };
+        model.History.Append(system);
+        model.UpdateUi(s => s with { SettingsRevision = s.SettingsRevision + 1 });
+        host.RunFrames(20);
+        List<PerformanceResource> resources = PerformancePage.BuildResources(model, model.Snapshot.Peek());
+        int gpuIndex = resources.FindIndex(resource => resource.Kind == PerformanceResourceKind.Gpu);
+        await Assert.That(gpuIndex).IsGreaterThanOrEqualTo(0);
+        model.SelectResource(gpuIndex);
+        host.RunFrames(20);
+
+        Element gpuStats = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-stats-card"))).HasSingleItem();
+        await Assert.That(HasClassToken(gpuStats, "is-gpu")).IsTrue();
+        Element gpuRows = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-stat-rows"))).HasSingleItem();
+        Element gpuFacts = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-hw-rows"))).HasSingleItem();
+        await Assert.That(gpuRows.Children.Count(e => HasClassToken(e, "wt-stat-row") && e.TextContent.Contains("利用率", StringComparison.Ordinal))).IsEqualTo(1);
+        await Assert.That(gpuRows.Children.Count(e => HasClassToken(e, "wt-stat-row"))).IsEqualTo(5);
+        await Assert.That(gpuFacts.Children.Count(e => HasClassToken(e, "wt-hw-row"))).IsEqualTo(5);
+        await Assert.That(Math.Abs(gpuRows.GetBoundingClientRect().Top - gpuFacts.GetBoundingClientRect().Top)).IsLessThan(1.5f);
+        await Assert.That(gpuFacts.GetBoundingClientRect().Left).IsGreaterThan(gpuRows.GetBoundingClientRect().Right);
+        Element gpuOverview = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-gpu-overview"))).HasSingleItem();
+        List<Element> gpuChildren = gpuOverview.Children.ToList();
+        await Assert.That(gpuChildren.IndexOf(gpuStats)).IsEqualTo(gpuChildren.Count - 1).Because("GPU stats remain the bottom block and use the shared stats structure");
     }
 
     [Test]
@@ -1817,16 +1884,18 @@ public sealed class ProcessTableHeadlessTests
             await Assert.That(host.FindAll(e => HasClassToken(e, "wt-hw-caption")).Count).IsEqualTo(0).Because("the hardware caption was removed");
             await Assert.That(statRows.Children.Count(e => HasClassToken(e, "wt-stat-row"))).IsEqualTo(dynamicCount);
             await Assert.That(hwRows.Children.Count(e => HasClassToken(e, "wt-hw-row"))).IsEqualTo(hardwareCount);
-            await Assert.That(hwRows.GetBoundingClientRect().Top).IsGreaterThanOrEqualTo(statRows.GetBoundingClientRect().Bottom - 1f).Because("dynamic metrics and hardware info use the same two-section hierarchy with spacing instead of a caption");
+            Rect metricsRect = statRows.GetBoundingClientRect();
+            Rect factsRect = hwRows.GetBoundingClientRect();
+            await Assert.That(factsRect.Left).IsGreaterThan(metricsRect.Right).Because("dynamic metrics and hardware facts use the GPU-style side-by-side areas");
+            await Assert.That(Math.Abs(metricsRect.Top - factsRect.Top)).IsLessThan(1.5f).Because("metrics and facts start on the same top edge");
         }
 
         string css = ShellStyles.Css;
         await Assert.That(css).Contains(".wt-page-performance .wt-metric-value { position: relative; display: inline-flex; align-items: baseline; }");
         await Assert.That(css).Contains("left: calc(100% + 10px); top: 50%; transform: translateY(-50%);");
-        await Assert.That(css).Contains(".wt-page-performance .wt-stats-card.is-memory .wt-stat-rows { grid-template-columns: repeat(3, minmax(0, 1fr)); }");
-        await Assert.That(css).Contains(".wt-page-performance .wt-stats-card.is-disk .wt-stat-rows,");
-        await Assert.That(css).Contains(".wt-page-performance .wt-stats-card.is-battery .wt-stat-rows { grid-template-columns: repeat(2, minmax(0, 1fr)); }");
-        await Assert.That(css).Contains(".wt-page-performance .wt-stat-row.dyn-compact .wt-sr-val { font-size: 17px; font-weight: 400; }");
+        await Assert.That(css).Contains(".wt-page-performance .wt-stat-rows { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 28px; align-content: start; padding: 0; overflow: visible; }");
+        await Assert.That(css).Contains(".wt-page-performance .wt-sr-val { color: var(--wt-fg2); font-size: 24px; font-weight: 400;");
+        await Assert.That(css).Contains(".wt-page-performance .wt-hw-val { font-size: 12.5px; font-weight: 400; color: var(--wt-fg2);");
     }
 
     [Test]
@@ -1926,8 +1995,8 @@ public sealed class ProcessTableHeadlessTests
 
         string css = ShellStyles.Css;
         await Assert.That(css).Contains("padding: 12px 16px 14px; overflow: hidden; background: var(--wt-bg); border-radius: 8px;");
-        await Assert.That(css).Contains(".wt-page-performance .wt-chart-body { grid-area: body; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 8px; padding: 0 2px; overflow: hidden; }");
-        await Assert.That(css).Contains("background: var(--wt-surface); border-radius: 6px; border: none; overflow: hidden;");
+        await Assert.That(css).Contains(".wt-page-performance .wt-chart-body { flex: 1 1 0; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 8px; padding: 0 2px; overflow: hidden; }");
+        await Assert.That(css).Contains("background: transparent; border-radius: 0; border: none; overflow: hidden;");
         await Assert.That(css).Contains(".wt-page-performance .wt-cores-block.expanded { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }");
         await Assert.That(css).Contains(".wt-page-performance .wt-res-list { flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: 2px; padding: 0; }");
         await Assert.That(css).Contains(".wt-page-performance .wt-gpu-overview { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; gap: 8px; padding: 0 2px; overflow: hidden; }");
@@ -1983,7 +2052,7 @@ public sealed class ProcessTableHeadlessTests
             await Assert.That(host.FindAll(e => HasClassToken(e, "wt-perf-head")).First().GetBoundingClientRect().Bottom).IsLessThanOrEqualTo(mainRect.Bottom + 1f).Because($"{kind} header fits at 960x600");
             if (kind == PerformanceResourceKind.Gpu)
             {
-                Element gpuStats = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-gpu-stats"))).HasSingleItem();
+                Element gpuStats = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-stats-card") && HasClassToken(e, "is-gpu"))).HasSingleItem();
                 await Assert.That(gpuStats.GetBoundingClientRect().Bottom).IsLessThanOrEqualTo(mainRect.Bottom + 1f).Because("GPU stats fit at 960x600");
                 Element gpuOverview = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-gpu-overview"))).HasSingleItem();
                 foreach (Element child in gpuOverview.Children)
@@ -2008,7 +2077,7 @@ public sealed class ProcessTableHeadlessTests
     }
 
     [Test]
-    public async Task PerformancePage_docked_statistics_share_unified_layout_across_resources()
+    public async Task PerformancePage_summary_statistics_share_unified_layout_across_resources()
     {
         AppRuntime runtime = CreateRuntime();
         await runtime.Sampler.SampleOnceAsync();
@@ -2032,11 +2101,16 @@ public sealed class ProcessTableHeadlessTests
 
             Element statRows = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-stat-rows"))).HasSingleItem();
             Element hwRows = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-hw-rows"))).HasSingleItem();
+            Element statsCard = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-stats-card"))).HasSingleItem();
+            Element overview = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-perf-overview"))).HasSingleItem();
             Rect leftRect = statRows.GetBoundingClientRect();
             Rect rightRect = hwRows.GetBoundingClientRect();
-            await Assert.That(rightRect.Left).IsGreaterThan(leftRect.Right).Because($"docked {kind} statistics split into dynamic metrics and hardware columns");
-            await Assert.That(Math.Abs(leftRect.Top - rightRect.Top)).IsLessThan(1.5f).Because($"docked {kind} dynamic metrics and hardware column share the top edge");
-            await Assert.That(Math.Abs(leftRect.Bottom - rightRect.Bottom)).IsLessThan(1.5f).Because($"docked {kind} dynamic metrics and hardware column share the bottom edge");
+            Rect cardRect = statsCard.GetBoundingClientRect();
+            Rect overviewRect = overview.GetBoundingClientRect();
+            await Assert.That(rightRect.Left).IsGreaterThan(leftRect.Right).Because($"{kind} statistics split into dynamic metrics and hardware columns");
+            await Assert.That(Math.Abs(leftRect.Top - rightRect.Top)).IsLessThan(1.5f).Because($"{kind} dynamic metrics and hardware facts share the top edge");
+            await Assert.That(cardRect.Width).IsGreaterThanOrEqualTo(overviewRect.Width - 2f).Because($"{kind} statistics span the full overview width");
+            await Assert.That(cardRect.Bottom).IsLessThanOrEqualTo(overviewRect.Bottom + 1f).Because($"{kind} statistics stay inside the overview");
 
             foreach (Element row in host.FindAll(e => HasClassToken(e, "wt-stat-row")))
             {
@@ -2044,7 +2118,14 @@ public sealed class ProcessTableHeadlessTests
                 Rect rowRect = row.GetBoundingClientRect();
                 Rect valueRect = value.GetBoundingClientRect();
                 await Assert.That(valueRect.Width).IsGreaterThan(10f);
-                await Assert.That(valueRect.Right).IsLessThanOrEqualTo(rowRect.Right + 1f).Because($"docked {kind} value '{value.TextContent}' stays inside its grid cell");
+                await Assert.That(valueRect.Right).IsLessThanOrEqualTo(rowRect.Right + 1f).Because($"{kind} value '{value.TextContent}' stays inside its grid cell");
+            }
+            foreach (Element row in host.FindAll(e => HasClassToken(e, "wt-hw-row")))
+            {
+                Element value = row.Children.First(e => HasClassToken(e, "wt-hw-val"));
+                Rect valueRect = value.GetBoundingClientRect();
+                await Assert.That(value.TextContent.Length).IsGreaterThan(0);
+                await Assert.That(valueRect.Right).IsLessThanOrEqualTo(cardRect.Right + 1f).Because($"{kind} hardware fact '{value.TextContent}' stays inside the statistics block");
             }
         }
     }
