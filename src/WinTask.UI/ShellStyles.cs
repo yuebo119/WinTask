@@ -1053,20 +1053,40 @@ public static class ShellStyles
         .wt-menu-group { display: flex; flex-direction: column; gap: 1px; padding-left: 10px; }
         .wt-menu-sep { height: 1px; background: var(--wt-line); margin: 4px 8px; }
         .wt-menu-title { font-size: 11px; color: var(--wt-muted-fg); padding: 4px 10px 2px; }
-        .wt-palette { width: min(640px, 92%); max-height: 76vh; display: flex; flex-direction: column; overflow: hidden; border-radius: 12px; border: 1px solid var(--wt-border-subtle); background: var(--wt-elevated); color: var(--wt-card-fg); box-shadow: var(--wt-shadow-pop); }
-        .wt-palette-input-row { height: 48px; flex: none; padding: 0 14px; display: flex; align-items: center; gap: 10px; border-bottom: 1px solid var(--wt-line); }
+        .wt-palette { width: min(720px, 94%); max-height: min(82vh, 680px); display: flex; flex-direction: column; overflow: hidden; border-radius: 14px; border: 1px solid var(--wt-border-subtle); background: var(--wt-elevated); color: var(--wt-card-fg); box-shadow: var(--wt-shadow-pop); }
+        .wt-palette-input-row { height: 56px; flex: none; padding: 0 16px; display: flex; align-items: center; gap: 10px; border-bottom: 1px solid var(--wt-line); }
         .wt-palette-input-row .wt-ico { color: var(--wt-muted-2); }
-        .wt-palette-input { flex: 1; min-width: 0; height: 100%; padding: 0; border: none; outline: none; background: transparent; color: var(--wt-fg); font-size: 14px; }
-        .wt-palette-list { overflow: auto; max-height: 396px; padding: 6px; display: flex; flex-direction: column; gap: 1px; }
-        .wt-palette-item { min-height: 32px; padding: 0 9px; border-radius: 5px; display: flex; align-items: center; gap: 9px; font-size: 13px; cursor: pointer; color: var(--wt-fg2); }
+        .wt-palette-input { flex: 1 1 auto; min-width: 0; height: 100%; padding: 0; border: none; outline: none; background: transparent; color: var(--wt-fg); font-size: 15px; }
+        .wt-palette-clear { width: 24px; height: 24px; border-radius: 5px; flex: none; display: flex; align-items: center; justify-content: center; color: var(--wt-muted-fg); cursor: pointer; }
+        .wt-palette-clear:hover { background: var(--wt-hover); color: var(--wt-fg); }
+        .wt-palette-scopes { flex: none; display: flex; align-items: center; gap: 4px; padding: 8px 12px; border-bottom: 1px solid var(--wt-line); background: var(--wt-surface); overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+        .wt-palette-scopes::-webkit-scrollbar { display: none; }
+        .wt-palette-scope { height: 26px; padding: 0 9px; border-radius: 6px; display: inline-flex; align-items: center; gap: 5px; flex: none; font-size: 12px; color: var(--wt-muted-fg); cursor: pointer; white-space: nowrap; }
+        .wt-palette-scope:hover { background: var(--wt-hover); color: var(--wt-fg); }
+        .wt-palette-scope.active { background: var(--wt-sel); color: var(--wt-fg); font-weight: 600; }
+        .wt-palette-scope .wt-ico { color: inherit; }
+        .wt-palette-list { flex: 1 1 auto; min-height: 0; max-height: none; overflow-y: auto; overflow-x: hidden; padding: 6px 8px 8px; display: flex; flex-direction: column; gap: 1px; }
+        .wt-palette-group { display: flex; align-items: center; justify-content: space-between; font-size: 11px; font-weight: 600; color: var(--wt-muted-fg); padding: 9px 8px 4px; letter-spacing: 0.02em; }
+        .wt-palette-group:first-child { padding-top: 4px; }
+        .wt-palette-group-count { font-weight: 400; color: var(--wt-muted-2); font-variant-numeric: tabular-nums; }
+        .wt-palette-item { min-height: 46px; padding: 6px 10px; border-radius: 8px; display: flex; align-items: center; gap: 11px; font-size: 13px; cursor: pointer; color: var(--wt-fg2); }
         .wt-palette-item:hover { background: var(--wt-hover); color: var(--wt-fg); }
         .wt-palette-item.active { background: var(--wt-sel); color: var(--wt-fg); box-shadow: inset 2.5px 0 0 var(--wt-primary); }
-        .wt-palette-icon { color: var(--wt-muted-fg); }
-        .wt-palette-kind { margin-left: auto; font-size: 11px; color: var(--wt-muted-2); }
-        .wt-palette-group { font-size: 11px; font-weight: 550; color: var(--wt-muted-2); padding: 8px 9px 4px; letter-spacing: 0.02em; }
-        .wt-palette-foot { height: 34px; flex: none; display: flex; align-items: center; gap: 5px; padding: 0 12px; border-top: 1px solid var(--wt-line); background: var(--wt-muted); font-size: 11px; color: var(--wt-muted-fg); }
+        .wt-palette-icon-box { width: 30px; height: 30px; border-radius: 7px; flex: none; display: flex; align-items: center; justify-content: center; background: var(--wt-surface); color: var(--wt-muted-fg); }
+        .wt-palette-item.active .wt-palette-icon-box { background: var(--wt-card); color: var(--wt-primary); }
+        .wt-palette-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+        .wt-palette-title { font-size: 13px; font-weight: 550; line-height: 1.35; color: var(--wt-fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .wt-palette-sub { font-size: 11.5px; line-height: 1.35; color: var(--wt-muted-fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .wt-palette-meta { margin-left: auto; flex: none; max-width: 190px; font-size: 11px; color: var(--wt-muted-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+        .wt-palette-empty { padding: 34px 20px 38px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 7px; text-align: center; }
+        .wt-palette-empty-icon { width: 42px; height: 42px; border-radius: 11px; background: var(--wt-surface); color: var(--wt-muted-fg); display: flex; align-items: center; justify-content: center; margin-bottom: 3px; }
+        .wt-palette-empty-title { font-size: 13.5px; font-weight: 600; color: var(--wt-fg); white-space: normal; }
+        .wt-palette-empty-desc { font-size: 12px; line-height: 1.55; color: var(--wt-muted-fg); white-space: normal; max-width: 480px; }
+        .wt-palette-foot { height: 36px; flex: none; display: flex; align-items: center; gap: 6px; padding: 0 14px; border-top: 1px solid var(--wt-line); background: var(--wt-muted); font-size: 11px; color: var(--wt-muted-fg); }
+        .wt-palette-foot-left, .wt-palette-foot-right { display: flex; align-items: center; gap: 5px; min-width: 0; }
+        .wt-palette-foot-right { margin-left: auto; flex: none; font-variant-numeric: tabular-nums; white-space: nowrap; }
         .wt-palette-foot .wt-kbd { height: 17px; padding: 0 4px; font-size: 10px; }
-        .wt-palette-foot text { margin-right: 6px; }
+        .wt-palette-foot-left text { margin-right: 4px; white-space: nowrap; }
         .wt-toast-region { position: absolute; left: 16px; right: 16px; bottom: 44px; z-index: 80; display: flex; justify-content: center; pointer-events: none; }
         .wt-toast { display: flex; align-items: center; gap: 9px; width: min(920px, 100%); box-sizing: border-box; min-height: 40px; padding: 9px 16px; border-radius: 8px; background: var(--wt-fg); color: var(--wt-bg); font-size: 12.5px; line-height: 1.5; box-shadow: var(--wt-shadow-pop); white-space: normal; pointer-events: auto; }
         .wt-toast .wt-ico { flex: none; }
@@ -1466,7 +1486,8 @@ public static class ShellStyles
             .wt-page-performance .wt-chart-body.is-battery .wt-battery-extras { flex: 1.3 1 0; }
             .wt-page-performance .wt-gpu-chart-row { min-height: 24px; }
             .wt-dialog { max-height: 92%; }
-            .wt-palette-list { max-height: min(300px, 46vh); }
+            .wt-palette { max-height: 88vh; }
+            .wt-palette-list { max-height: none; }
         }
         @keyframes wt-page-in {
             from { opacity: 0; transform: translateY(3px); }

@@ -181,7 +181,7 @@ public sealed class PerformancePage : Component
         };
     }
 
-    public static List<PerformanceResource> BuildResources(AppModel model, SnapshotView snapshot, HardwareOverview? hardware = null)
+    public static List<PerformanceResource> BuildResources(AppModel model, SnapshotView snapshot, HardwareOverview? hardware = null, bool includeSeries = true)
     {
         SystemMetrics system = snapshot.System;
         HardwareOverview hw = hardware ?? model.Hardware.Peek();
@@ -191,12 +191,12 @@ public sealed class PerformancePage : Component
 
         double? cpuPercent = system.Cpu.TotalPercent.HasValue ? system.Cpu.TotalPercent.Value : null;
         string cpuSubtitle = system.Cpu.CurrentFrequencyMhz.HasValue ? MetricFormatter.FormatFrequencyMhz(system.Cpu.CurrentFrequencyMhz.Value) : "—";
-        resources.Add(new PerformanceResource("cpu", PerformanceResourceKind.Cpu, "C", "CPU", cpuSubtitle, MetricFormatter.FormatPercent(cpuPercent), cpuPercent, 100, Windowed(history.Cpu, window), [], null, 0, 0));
+        resources.Add(new PerformanceResource("cpu", PerformanceResourceKind.Cpu, "C", "CPU", cpuSubtitle, MetricFormatter.FormatPercent(cpuPercent), cpuPercent, 100, includeSeries ? Windowed(history.Cpu, window) : [], [], null, 0, 0));
 
         double? memoryPercentNullable = system.Memory.UsedPercent;
         string memorySubtitle = (system.Memory.UsedBytes.HasValue ? MetricFormatter.FormatBytes(system.Memory.UsedBytes.Value) : "—")
             + " / " + (system.Memory.TotalBytes.HasValue ? MetricFormatter.FormatBytes(system.Memory.TotalBytes.Value) : "—");
-        resources.Add(new PerformanceResource("memory", PerformanceResourceKind.Memory, "M", "内存", memorySubtitle, MetricFormatter.FormatPercent(memoryPercentNullable), memoryPercentNullable, 100, Windowed(history.Memory, window), [], null, 1, 0));
+        resources.Add(new PerformanceResource("memory", PerformanceResourceKind.Memory, "M", "内存", memorySubtitle, MetricFormatter.FormatPercent(memoryPercentNullable), memoryPercentNullable, 100, includeSeries ? Windowed(history.Memory, window) : [], [], null, 1, 0));
 
         for (int i = 0; i < system.Disks.Count; i++)
         {
@@ -213,7 +213,7 @@ public sealed class PerformancePage : Component
                 MetricFormatter.FormatPercent(activity),
                 activity,
                 100,
-                Windowed(history.Disk(i), window),
+                includeSeries ? Windowed(history.Disk(i), window) : [],
                 [],
                 null,
                 resources.Count,
@@ -222,7 +222,7 @@ public sealed class PerformancePage : Component
 
         if (system.NetworkAdapters.Count == 0)
         {
-            resources.Add(new PerformanceResource("net-none", PerformanceResourceKind.Network, "N", "网络", "未检测到活动适配器", "—", null, 100, new double?[window], [], null, resources.Count, 0));
+            resources.Add(new PerformanceResource("net-none", PerformanceResourceKind.Network, "N", "网络", "未检测到活动适配器", "—", null, 100, includeSeries ? new double?[window] : [], [], null, resources.Count, 0));
         }
         else
         {
@@ -230,8 +230,8 @@ public sealed class PerformancePage : Component
             {
                 NetworkAdapterMetrics adapter = system.NetworkAdapters[i];
                 string key = string.IsNullOrEmpty(adapter.Name) ? i.ToString(CultureInfo.InvariantCulture) : adapter.Name;
-                IReadOnlyList<double?> receive = Windowed(history.NetworkReceive(key), window);
-                IReadOnlyList<double?> send = Windowed(history.NetworkSend(key), window);
+                IReadOnlyList<double?> receive = includeSeries ? Windowed(history.NetworkReceive(key), window) : [];
+                IReadOnlyList<double?> send = includeSeries ? Windowed(history.NetworkSend(key), window) : [];
                 double total = (adapter.SendMbps.HasValue ? adapter.SendMbps.Value : 0) + (adapter.ReceiveMbps.HasValue ? adapter.ReceiveMbps.Value : 0);
                 string? valueText = adapter.SendMbps.HasValue && adapter.ReceiveMbps.HasValue ? MetricFormatter.FormatNetworkRate(total) : MetricFormatter.NotAvailable;
                 string subtitle = (adapter.IsVirtual ? "虚拟 · " : string.Empty)
@@ -289,7 +289,7 @@ public sealed class PerformancePage : Component
                 MetricFormatter.FormatPercent(utilization),
                 utilization,
                 100,
-                Windowed(history.Gpu(i), window),
+                includeSeries ? Windowed(history.Gpu(i), window) : [],
                 [],
                 null,
                 resources.Count,
@@ -311,7 +311,7 @@ public sealed class PerformancePage : Component
                 MetricFormatter.FormatPercent(charge),
                 charge,
                 100,
-                Windowed(history.BatteryCharge, window),
+                includeSeries ? Windowed(history.BatteryCharge, window) : [],
                 [],
                 null,
                 resources.Count,
@@ -330,7 +330,7 @@ public sealed class PerformancePage : Component
                 MetricFormatter.FormatPercent(util),
                 util,
                 100,
-                new double?[window],
+                includeSeries ? new double?[window] : [],
                 [],
                 null,
                 resources.Count,

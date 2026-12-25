@@ -13,9 +13,9 @@ namespace WinTask.UI;
 /// </summary>
 public sealed class SettingsPane : Component
 {
-    private readonly record struct SettingCategory(string Key, string Title, string Description, SvgDocument Icon);
+    internal readonly record struct SettingCategory(string Key, string Title, string Description, SvgDocument Icon);
 
-    private static readonly SettingCategory[] s_categories =
+    internal static readonly SettingCategory[] Categories =
     [
         new("appearance", "外观", "主题、行密度、强调色与动效。", WtIcons.Sun),
         new("process", "进程", "进程分组与列表分区方式。", WtIcons.Apps),
@@ -34,15 +34,15 @@ public sealed class SettingsPane : Component
 
     private readonly ScrollController _controller = new();
     private readonly Ref<Element> _scrollRef = new();
-    private readonly Ref<Element>[] _navRefs = new Ref<Element>[s_categories.Length];
-    private readonly Ref<Element>[] _sectionRefs = new Ref<Element>[s_categories.Length];
+    private readonly Ref<Element>[] _navRefs = new Ref<Element>[Categories.Length];
+    private readonly Ref<Element>[] _sectionRefs = new Ref<Element>[Categories.Length];
     private double _savedY;
     private string? _lastRequested;
     private int _activeIndex = -1;
 
     public SettingsPane()
     {
-        for (int i = 0; i < s_categories.Length; i++)
+        for (int i = 0; i < Categories.Length; i++)
         {
             _navRefs[i] = new Ref<Element>();
             _sectionRefs[i] = new Ref<Element>();
@@ -78,13 +78,13 @@ public sealed class SettingsPane : Component
             requestedIndex = 0;
         }
 
-        bool scrollToRequested = !string.Equals(_lastRequested, s_categories[requestedIndex].Key, StringComparison.Ordinal);
-        _lastRequested = s_categories[requestedIndex].Key;
+        bool scrollToRequested = !string.Equals(_lastRequested, Categories[requestedIndex].Key, StringComparison.Ordinal);
+        _lastRequested = Categories[requestedIndex].Key;
 
         var nav = new Div { Class = "wt-settings-nav", AriaLabel = "设置分类" };
-        for (int i = 0; i < s_categories.Length; i++)
+        for (int i = 0; i < Categories.Length; i++)
         {
-            SettingCategory category = s_categories[i];
+            SettingCategory category = Categories[i];
             string captured = category.Key;
             int capturedIndex = i;
             var item = new Div
@@ -128,9 +128,9 @@ public sealed class SettingsPane : Component
         }
 
         var sections = new Div { Class = "wt-settings-sections" };
-        for (int i = 0; i < s_categories.Length; i++)
+        for (int i = 0; i < Categories.Length; i++)
         {
-            SettingCategory category = s_categories[i];
+            SettingCategory category = Categories[i];
             var head = new Div
             {
                 Class = "wt-settings-section-head",
@@ -217,9 +217,9 @@ public sealed class SettingsPane : Component
 
     private static int FindCategoryIndex(string key)
     {
-        for (int i = 0; i < s_categories.Length; i++)
+        for (int i = 0; i < Categories.Length; i++)
         {
-            if (string.Equals(s_categories[i].Key, key, StringComparison.Ordinal))
+            if (string.Equals(Categories[i].Key, key, StringComparison.Ordinal))
             {
                 return i;
             }

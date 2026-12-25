@@ -278,7 +278,7 @@ public sealed class ShellPage : Component
             }
 
             return null;
-        }, ui.PaletteOpen);
+        }, ui.PaletteOpen, ui.PaletteFocusRevision);
 
         var app = new Div
         {

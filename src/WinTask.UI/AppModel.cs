@@ -212,6 +212,12 @@ public sealed record UiState
 
     public int PaletteIndex { get; init; }
 
+    public PaletteScope PaletteScope { get; init; } = PaletteScope.All;
+
+    public int PaletteFocusRevision { get; init; }
+
+    public int PaletteDataRevision { get; init; }
+
     public CpuChartMode CpuChartMode { get; init; } = CpuChartMode.Overall;
 
     public int IconRevision { get; init; }
@@ -1323,32 +1329,6 @@ public sealed partial class AppModel
 
     public void OpenClassicMenu(string menu) =>
         Ui.Update(s => s with { ClassicMenu = s.ClassicMenu == menu ? null : menu, AppMenuOpen = false, ContextMenu = null });
-
-    public void OpenPalette() =>
-        Ui.Update(s => s with { PaletteOpen = true, PaletteQuery = string.Empty, PaletteIndex = 0, ContextMenu = null, AppMenuOpen = false, ClassicMenu = null });
-
-    public void ClosePalette() => Ui.Update(s => s with { PaletteOpen = false, PaletteQuery = string.Empty, PaletteIndex = 0 });
-
-    public void SetPaletteQuery(string query) => UpdateUi(s => s with { PaletteQuery = query ?? string.Empty, PaletteIndex = 0 });
-
-    public void MovePaletteSelection(int delta, int itemCount)
-    {
-        if (itemCount <= 0)
-        {
-            return;
-        }
-
-        Ui.Update(s =>
-        {
-            int next = (s.PaletteIndex + delta) % itemCount;
-            if (next < 0)
-            {
-                next += itemCount;
-            }
-
-            return s with { PaletteIndex = next };
-        });
-    }
 
     public void OpenSettings(string category = "appearance") =>
         Ui.Update(s => s with { SettingsOpen = true, SettingsCategory = category, SettingsWarningHistoryExpanded = false, LegalDocument = null, ContextMenu = null, AppMenuOpen = false, ClassicMenu = null });

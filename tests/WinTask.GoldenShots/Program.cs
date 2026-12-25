@@ -191,6 +191,16 @@ internal static class Program
             model.OpenLegalDocument(LegalDocumentKind.ThirdParty);
         });
         Shot(outDir, textEngine, runtime, "palette-1240x800.png", setup: model => model.OpenPalette());
+        Shot(outDir, textEngine, runtime, "palette-search-1240x800.png", setup: model =>
+        {
+            model.OpenPalette();
+            model.SetPaletteQuery("内存");
+        });
+        Shot(outDir, textEngine, runtime, "palette-process-search-1240x800.png", setup: model =>
+        {
+            model.OpenPalette();
+            model.SetPaletteQuery("ZCode");
+        });
         Shot(outDir, textEngine, runtime, "services-1240x800.png", setup: model =>
         {
             model.SetPage(AppPage.Services);

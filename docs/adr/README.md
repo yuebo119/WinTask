@@ -78,3 +78,4 @@
 | [0046](0046-history-page-async-loading-and-process-query.md) | 历史页切换卡顿：后台并行加载与 Top 进程两阶段查询 | 已接受（2026-12-26） |
 | [0047](0047-process-list-default-collapse-and-section-cascade.md) | 进程列表与树视图默认折叠、分区级联折叠 | 已接受（2026-12-26） |
 | [0048](0048-uwp-package-identity-and-catalog-trust.md) | UWP/打包应用窗口归属与身份聚合、Windows Catalog 文件信任校验补齐 | 已接受（2026-12-26） |
+| [0049](0049-global-command-palette-search.md) | 命令面板升级为统一全局搜索中心 | 已接受（2026-12-26） |

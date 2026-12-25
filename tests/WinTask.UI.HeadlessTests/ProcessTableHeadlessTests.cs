@@ -934,6 +934,334 @@ public sealed class ProcessTableHeadlessTests
     }
 
     [Test]
+    public async Task Global_search_palette_redesign_has_scopes_rich_rows_and_empty_states()
+    {
+        AppRuntime runtime = CreateRuntime();
+        await runtime.Sampler.SampleOnceAsync();
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames();
+        AppModel model = page.Model!;
+
+        model.OpenPalette();
+        host.RunFrames(20);
+        Element input = host.FindAll(e => e.GetAttribute("placeholder") == "搜索页面、操作、设置、进程、服务、启动项、连接与历史…").First();
+        await Assert.That(input.GetAttribute("aria-label")).IsEqualTo("命令面板搜索");
+        List<Element> scopes = host.FindAll(e => HasClassToken(e, "wt-palette-scope"));
+        await Assert.That(scopes.Count).IsEqualTo(11);
+        Element allScope = scopes.First(e => e.GetAttribute("aria-label") == "全部");
+        await Assert.That(allScope.GetAttribute("aria-pressed")).IsEqualTo("true");
+        await Assert.That(allScope.GetAttribute("class") ?? string.Empty).Contains("active", StringComparison.Ordinal);
+
+        List<Element> rows = host.FindAll(e => HasClass(e, "wt-palette-item"));
+        await Assert.That(rows.Count).IsGreaterThan(20);
+        await Assert.That(rows.All(r => r.Children.Any(c => HasClass(c, "wt-palette-icon-box")))).IsTrue();
+        await Assert.That(rows.All(r => r.Children.Any(c => HasClass(c, "wt-palette-main")))).IsTrue();
+        string paletteText = host.Root.RootElement.TextContent;
+        await Assert.That(paletteText).Contains("切换到进程").WithComparison(StringComparison.Ordinal);
+        await Assert.That(paletteText).Contains("运行新任务…").WithComparison(StringComparison.Ordinal);
+        await Assert.That(paletteText).Contains("设置：外观").WithComparison(StringComparison.Ordinal);
+        await Assert.That(paletteText).Contains("notepad.exe").WithComparison(StringComparison.Ordinal);
+        await Assert.That(paletteText).Contains("项结果").WithComparison(StringComparison.Ordinal);
+        List<Element> groupHeaders = host.FindAll(e => HasClassToken(e, "wt-palette-group"));
+        await Assert.That(groupHeaders.Count).IsGreaterThanOrEqualTo(5);
+        await Assert.That(groupHeaders.All(g => g.Children.Any(c => HasClass(c, "wt-palette-group-count")))).IsTrue();
+
+        Element processScope = scopes.First(e => e.GetAttribute("aria-label") == "进程");
+        ClickElementCenter(host, processScope);
+        await Assert.That(model.Ui.Peek().PaletteScope).IsEqualTo(PaletteScope.Processes);
+        List<Element> processRows = host.FindAll(e => HasClass(e, "wt-palette-item"));
+        await Assert.That(processRows.Count).IsBetween(1, 12);
+        await Assert.That(host.Root.RootElement.TextContent).DoesNotContain("切换到进程");
+        await Assert.That(processRows.All(r => r.Children.Any(c => HasClass(c, "wt-palette-meta")))).IsTrue();
+
+        model.SetPaletteScope(PaletteScope.Services);
+        host.RunFrames(20);
+        await Assert.That(host.Root.RootElement.TextContent).Contains("此分类暂无内容").WithComparison(StringComparison.Ordinal);
+        model.SetPaletteQuery("zzzz-no-such-item");
+        host.RunFrames(20);
+        await Assert.That(host.Root.RootElement.TextContent).Contains("没有匹配结果").WithComparison(StringComparison.Ordinal);
+        await Assert.That(host.Root.RootElement.TextContent).Contains("试试输入进程名").WithComparison(StringComparison.Ordinal);
+        Element clear = host.FindAll(e => HasClass(e, "wt-palette-clear")).First();
+        ClickElementCenter(host, clear);
+        await Assert.That(model.Ui.Peek().PaletteQuery).IsEqualTo(string.Empty);
+        await Assert.That(model.Ui.Peek().PaletteScope).IsEqualTo(PaletteScope.Services);
+        model.ClosePalette();
+    }
+
+    [Test]
+    public async Task Global_search_palette_searches_all_process_fields_and_navigates_with_keyboard()
+    {
+        AppRuntime runtime = CreateRuntime(snapshotSource: new ManyProcessSource());
+        await runtime.Sampler.SampleOnceAsync();
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames(20);
+        AppModel model = page.Model!;
+
+        model.OpenPalette();
+        model.SetPaletteQuery("ZetaUnicorn");
+        host.RunFrames(20);
+        List<Element> contacts = host.FindAll(e => HasClass(e, "wt-palette-item"));
+        await Assert.That(contacts.Any(e => e.TextContent.Contains("ZetaUnicorn.exe", StringComparison.Ordinal))).IsTrue();
+        await Assert.That(host.Root.RootElement.TextContent).Contains("PID 823").WithComparison(StringComparison.Ordinal);
+
+        model.SetPaletteQuery("823");
+        host.RunFrames(20);
+        await Assert.That(host.FindAll(e => HasClass(e, "wt-palette-item")).Any(e => e.TextContent.Contains("ZetaUnicorn.exe", StringComparison.Ordinal))).IsTrue();
+        model.SetPaletteQuery("zetalab");
+        host.RunFrames(20);
+        await Assert.That(host.Root.RootElement.TextContent).Contains("ZetaUnicorn.exe").WithComparison(StringComparison.Ordinal);
+        model.SetPaletteQuery("unicorn 823");
+        host.RunFrames(20);
+        await Assert.That(host.Root.RootElement.TextContent).Contains("ZetaUnicorn.exe").WithComparison(StringComparison.Ordinal);
+        model.SetPaletteQuery("unicorn 999");
+        host.RunFrames(20);
+        await Assert.That(host.Root.RootElement.TextContent).Contains("没有匹配结果").WithComparison(StringComparison.Ordinal);
+
+        // Every process is searchable, not only the first 16 rows.
+        model.SetPaletteQuery("bulk22");
+        host.RunFrames(20);
+        await Assert.That(host.Root.RootElement.TextContent).Contains("bulk22.exe").WithComparison(StringComparison.Ordinal);
+        await Assert.That(host.Root.RootElement.TextContent).Contains("PID 822").WithComparison(StringComparison.Ordinal);
+        model.SetPaletteQuery("bulk");
+        host.RunFrames(20);
+        await Assert.That(host.FindAll(e => HasClass(e, "wt-palette-item")).Count).IsEqualTo(23);
+
+        model.SetPaletteQuery("ZetaOwnerX");
+        host.RunFrames(20);
+        await Assert.That(host.Root.RootElement.TextContent).Contains("ZetaUnicorn.exe").WithComparison(StringComparison.Ordinal);
+
+        // Scope filtering excludes other groups.
+        model.SetPaletteScope(PaletteScope.Actions);
+        model.SetPaletteQuery("ZetaUnicorn");
+        host.RunFrames(20);
+        await Assert.That(host.Root.RootElement.TextContent).Contains("没有匹配结果").WithComparison(StringComparison.Ordinal);
+        model.SetPaletteScope(PaletteScope.All);
+        model.SetPaletteQuery("ZetaUnicorn");
+        host.RunFrames(20);
+        Element zetaRow = host.FindAll(e => HasClass(e, "wt-palette-item") && e.TextContent.Contains("ZetaUnicorn.exe", StringComparison.Ordinal)).First();
+        ClickElementCenter(host, zetaRow);
+        await Assert.That(model.Ui.Peek().Page).IsEqualTo(AppPage.Processes);
+        await Assert.That(model.Ui.Peek().DetailOpen).IsTrue();
+        await Assert.That(model.Ui.Peek().DetailKey?.Pid).IsEqualTo(823u);
+
+        // Keyboard: Tab cycles scopes, ArrowDown moves, Enter opens the selected result.
+        model.CloseDetail();
+        model.OpenPalette();
+        host.RunFrames(20);
+        model.SetPaletteQuery(string.Empty);
+        host.RunFrames(20);
+        PressKey(host, PhysicalKey.Tab, "Tab", string.Empty);
+        host.RunFrames(10);
+        await Assert.That(model.Ui.Peek().PaletteScope).IsEqualTo(PaletteScope.Pages);
+        PressKey(host, PhysicalKey.ArrowDown, "ArrowDown", string.Empty);
+        host.RunFrames(10);
+        await Assert.That(model.Ui.Peek().PaletteIndex).IsEqualTo(1);
+        PressKey(host, PhysicalKey.Enter, "Enter", string.Empty);
+        host.RunFrames(20);
+        await Assert.That(model.Ui.Peek().Page).IsEqualTo(AppPage.Performance);
+        await Assert.That(model.Ui.Peek().PaletteOpen).IsFalse();
+    }
+
+    [Test]
+    public async Task Global_search_palette_scans_1000_processes_with_bounded_results_and_low_latency()
+    {
+        AppRuntime runtime = CreateRuntime(snapshotSource: new ManyProcessSource(1000));
+        await runtime.Sampler.SampleOnceAsync();
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames(20);
+        AppModel model = page.Model!;
+
+        model.OpenPalette();
+        model.SetPaletteQuery("bulk");
+        host.RunFrames(20);
+        List<Element> rows = host.FindAll(e => HasClass(e, "wt-palette-item"));
+        await Assert.That(rows.Count).IsEqualTo(32).Because("global results stay bounded while 999 processes match");
+        await Assert.That(host.Root.RootElement.TextContent).Contains("999").WithComparison(StringComparison.Ordinal);
+        await Assert.That(host.Root.RootElement.TextContent).Contains("显示前 32 / 共 999 项").WithComparison(StringComparison.Ordinal);
+
+        UiState ui = model.Ui.Peek();
+        SnapshotView snapshot = model.Snapshot.Value;
+        _ = Overlays.BuildPaletteItems(model, snapshot, ui);
+        var stopwatch = Stopwatch.StartNew();
+        for (int i = 0; i < 20; i++)
+        {
+            _ = Overlays.BuildPaletteItems(model, snapshot, ui);
+        }
+
+        stopwatch.Stop();
+        double averageMs = stopwatch.Elapsed.TotalMilliseconds / 20d;
+        await Assert.That(averageMs).IsLessThan(100d).Because("1000-row palette search should remain responsive");
+    }
+
+    [Test]
+    public async Task Global_search_palette_searches_services_startup_connections_history_warnings_and_rules()
+    {
+        var serviceStore = new FakeServiceStore();
+        serviceStore.Items.Add(new ServiceInfo(
+            Name: "AlphaSvc",
+            DisplayName: "Contoso Alpha Service",
+            Description: "Indexes widgets and documents",
+            Status: ServiceState.Running,
+            StartType: ServiceStartType.Automatic,
+            DelayedAutoStart: false,
+            Pid: 4242,
+            Account: "LocalSystem",
+            ImagePath: @"C:\Program Files\Contoso\Alpha.exe",
+            Group: "Widget Group",
+            Dependencies: [],
+            Dependents: [],
+            CanPauseContinue: false,
+            IsProtected: false));
+        var startupStore = new FakeStartupStore();
+        startupStore.Items.Add(new StartupItem(
+            Id: "run-alpha",
+            Name: "Contoso Updater",
+            Publisher: "Contoso",
+            Signature: "有效",
+            IsEnabled: true,
+            Location: StartupLocationKind.RegistryCurrentUser,
+            Command: "\"C:\\Program Files\\Contoso\\Updater.exe\" --silent",
+            TargetPath: null,
+            RequiresAdmin: false,
+            IsInvalid: false));
+        var connectionStore = new FakeConnectionStore();
+        connectionStore.Items.Add(new ConnectionInfo(
+            Id: "conn-alpha",
+            Protocol: ConnectionProtocol.Tcp,
+            Family: ConnectionAddressFamily.IPv4,
+            LocalAddress: "127.0.0.1",
+            LocalPort: 51000,
+            RemoteAddress: "203.0.113.9",
+            RemotePort: 8443,
+            State: ConnectionState.Established,
+            Pid: 4242,
+            ProcessName: "Alpha.exe",
+            ProcessPath: @"C:\Program Files\Contoso\Alpha.exe",
+            OwnerKey: new ProcessKey(4242, 1_700_000_000_000),
+            ProcessApplicationName: "Contoso Alpha"));
+        var rules = new FakeRuleService();
+        await rules.UpsertAsync(new ProcessRule(
+            "rule-alpha",
+            "Contoso Priority Rule",
+            RuleMatchKind.Path,
+            @"C:\Program Files\Contoso\*",
+            RuleActionKind.Priority,
+            ProcessPriorityLevel.High,
+            EfficiencyEnabled: true,
+            Enabled: true,
+            CreatedUnixMs: 1_700_000_000_000));
+        FakeHistoryService history = PopulatedHistory();
+        AppRuntime runtime = CreateRuntime(
+            services: serviceStore,
+            startup: startupStore,
+            connections: connectionStore,
+            history: history,
+            rules: rules);
+        await runtime.Sampler.SampleOnceAsync();
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames(20);
+        AppModel model = page.Model!;
+        model.WarningHistory.Value = [new WarningHistoryEntry(
+            1_700_000_000_000,
+            "diagnosis",
+            "warning",
+            "History Leak Warning",
+            "Handle growth detected",
+            TargetPage: "performance")];
+
+        model.OpenPalette();
+        host.RunFrames(20);
+        for (int i = 0; i < 200 && (model.Services.Value.Count == 0
+            || model.StartupItems.Value.Count == 0
+            || model.Connections.Value.Count == 0
+            || model.HistoryTopProcesses.Value.Count == 0
+            || model.Ui.Peek().PaletteDataRevision == 0); i++)
+        {
+            await Task.Delay(10);
+            host.RunFrames(4);
+        }
+
+        await Assert.That(model.Services.Value.Count).IsEqualTo(1);
+        await Assert.That(model.StartupItems.Value.Count).IsEqualTo(1);
+        await Assert.That(model.Connections.Value.Count).IsEqualTo(1);
+        await Assert.That(model.HistoryTopProcesses.Value.Count).IsEqualTo(1);
+        await Assert.That(model.Ui.Peek().PaletteDataRevision).IsGreaterThan(0);
+
+        model.SetPaletteQuery("widget");
+        host.RunFrames(20);
+        Element serviceRow = host.FindAll(e => HasClass(e, "wt-palette-item") && e.TextContent.Contains("Contoso Alpha Service", StringComparison.Ordinal)).First();
+        ClickElementCenter(host, serviceRow);
+        await Assert.That(model.Ui.Peek().Page).IsEqualTo(AppPage.Services);
+        await Assert.That(model.Ui.Peek().ServiceDetailName).IsEqualTo("AlphaSvc");
+        await Assert.That(model.Ui.Peek().PaletteOpen).IsFalse();
+
+        model.OpenPalette();
+        model.SetPaletteQuery("Updater");
+        host.RunFrames(20);
+        Element startupRow = host.FindAll(e => HasClass(e, "wt-palette-item") && e.TextContent.Contains("Contoso Updater", StringComparison.Ordinal)).First();
+        ClickElementCenter(host, startupRow);
+        await Assert.That(model.Ui.Peek().Page).IsEqualTo(AppPage.Startup);
+        await Assert.That(model.Ui.Peek().StartupDetailId).IsEqualTo("run-alpha");
+
+        model.OpenPalette();
+        model.SetPaletteQuery("8443");
+        host.RunFrames(20);
+        Element connectionRow = host.FindAll(e => HasClass(e, "wt-palette-item") && e.TextContent.Contains("Contoso Alpha", StringComparison.Ordinal)).First();
+        ClickElementCenter(host, connectionRow);
+        await Assert.That(model.Ui.Peek().Page).IsEqualTo(AppPage.Connections);
+        await Assert.That(model.Ui.Peek().ConnectionDetailId).IsEqualTo("conn-alpha");
+
+        model.OpenPalette();
+        model.SetPaletteQuery("demo.exe");
+        host.RunFrames(20);
+        Element historyProcessRow = host.FindAll(e => HasClass(e, "wt-palette-item") && e.TextContent.Contains("demo.exe", StringComparison.Ordinal)).First();
+        await Assert.That(historyProcessRow.TextContent).Contains("PID 321").WithComparison(StringComparison.Ordinal);
+        ClickElementCenter(host, historyProcessRow);
+        await Assert.That(model.Ui.Peek().Page).IsEqualTo(AppPage.History);
+        await Assert.That(model.Ui.Peek().HistorySearch).IsEqualTo("demo.exe");
+
+        model.OpenPalette();
+        model.SetPaletteQuery("CPU 持续偏高");
+        host.RunFrames(20);
+        await Assert.That(host.Root.RootElement.TextContent).Contains("CPU 持续偏高").WithComparison(StringComparison.Ordinal);
+        model.SetPaletteQuery("History Leak Warning");
+        host.RunFrames(20);
+        Element warningRow = host.FindAll(e => HasClass(e, "wt-palette-item") && e.TextContent.Contains("History Leak Warning", StringComparison.Ordinal)).First();
+        ClickElementCenter(host, warningRow);
+        await Assert.That(model.Ui.Peek().Page).IsEqualTo(AppPage.Performance);
+        await Assert.That(model.Ui.Peek().PaletteOpen).IsFalse();
+
+        model.OpenPalette();
+        model.SetPaletteQuery("Contoso Priority");
+        host.RunFrames(20);
+        await Assert.That(host.Root.RootElement.TextContent).Contains("Contoso Priority Rule").WithComparison(StringComparison.Ordinal);
+        Element ruleRow = host.FindAll(e => HasClass(e, "wt-palette-item") && e.TextContent.Contains("Contoso Priority Rule", StringComparison.Ordinal)).First();
+        ClickElementCenter(host, ruleRow);
+        await Assert.That(model.Ui.Peek().SettingsOpen).IsTrue();
+        await Assert.That(model.Ui.Peek().SettingsCategory).IsEqualTo("rules");
+
+        model.CloseSettings();
+        model.OpenPalette();
+        model.SetPaletteScope(PaletteScope.Connections);
+        model.SetPaletteQuery("Contoso");
+        host.RunFrames(20);
+        await Assert.That(host.Root.RootElement.TextContent).Contains("Contoso Alpha").WithComparison(StringComparison.Ordinal);
+        await Assert.That(host.Root.RootElement.TextContent).DoesNotContain("Contoso Alpha Service").WithComparison(StringComparison.Ordinal);
+        await Assert.That(host.Root.RootElement.TextContent).DoesNotContain("Contoso Updater").WithComparison(StringComparison.Ordinal);
+        Element activeScope = host.FindAll(e => HasClassToken(e, "wt-palette-scope") && e.GetAttribute("aria-label") == "连接").First();
+        await Assert.That(activeScope.GetAttribute("aria-pressed")).IsEqualTo("true");
+        model.ClosePalette();
+    }
+
+    [Test]
     public async Task About_page_exposes_actions_and_embedded_legal_documents()
     {
         AppRuntime runtime = CreateRuntime();
@@ -5643,6 +5971,61 @@ public sealed class ProcessTableHeadlessTests
             return ValueTask.FromResult(Result<RawProcessBatch>.Success(new RawProcessBatch(
                 processes,
                 cpu,
+                MemorySystemMetrics.Unavailable,
+                DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                1)));
+        }
+    }
+
+    private sealed class ManyProcessSource : IProcessSnapshotSource
+    {
+        private readonly int _count;
+
+        public ManyProcessSource(int count = 24)
+        {
+            _count = Math.Max(1, count);
+        }
+
+        public ValueTask<Result<RawProcessBatch>> ReadAsync(CancellationToken cancellationToken = default)
+        {
+            var processes = new List<RawProcessSample>(_count);
+            for (int i = 0; i < _count; i++)
+            {
+                int last = _count - 1;
+                uint pid = (uint)(800 + i);
+                string name = i == last ? "ZetaUnicorn.exe" : string.Create(CultureInfo.InvariantCulture, $"bulk{i:00}.exe");
+                string path = i == last
+                    ? @"C:\Program Files\ZetaLab\Unicorn\ZetaUnicorn.exe"
+                    : string.Create(CultureInfo.InvariantCulture, $@"C:\Apps\Bulk\bulk{i:00}.exe");
+                processes.Add(new RawProcessSample(
+                    new ProcessKey(pid, 1000 + i),
+                    0,
+                    name,
+                    path,
+                    (i + 1) * 1_000_000L,
+                    4,
+                    100,
+                    8,
+                    1,
+                    16L * 1024 * 1024,
+                    20L * 1024 * 1024,
+                    24L * 1024 * 1024,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    false,
+                    false,
+                    false,
+                    i == last,
+                    UserName: i == last ? "ZetaOwnerX" : null));
+            }
+
+            return ValueTask.FromResult(Result<RawProcessBatch>.Success(new RawProcessBatch(
+                processes.ToArray(),
+                CpuSystemMetrics.Unavailable,
                 MemorySystemMetrics.Unavailable,
                 DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
                 1)));

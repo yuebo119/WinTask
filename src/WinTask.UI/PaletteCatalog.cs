@@ -1,0 +1,155 @@
+using System;
+using AwAUI.Svg;
+using WinTask.Domain;
+
+namespace WinTask.UI;
+
+internal sealed record PalettePageDefinition(
+    AppPage Page,
+    string Title,
+    string Description,
+    string Keywords,
+    SvgDocument Icon,
+    string Shortcut);
+
+internal sealed record PaletteActionDefinition(
+    string Title,
+    string Description,
+    string Keywords,
+    SvgDocument? Icon,
+    Action<AppModel> Run,
+    string? Shortcut = null,
+    bool Quick = false,
+    Func<AppModel, string>? DynamicTitle = null,
+    Func<AppModel, string>? DynamicDescription = null);
+
+internal sealed record PaletteSettingDefinition(
+    string CategoryKey,
+    string Title,
+    string Description,
+    string Keywords);
+
+/// <summary>Static catalog for the global command palette (pages, actions and setting rows).</summary>
+internal static class PaletteCatalog
+{
+    public static readonly PalettePageDefinition[] Pages =
+    [
+        new(AppPage.Processes, "进程", "查看应用、后台进程与 Windows 进程，支持应用、树和列表视图。", "processes process apps tree list tasks 进程 应用 树 列表 任务", WtIcons.Apps, "Ctrl+1"),
+        new(AppPage.Performance, "性能", "查看 CPU、内存、磁盘、网络、GPU、电池与 NPU 实时性能。", "performance cpu memory disk network gpu battery npu resources 性能 处理器 内存 磁盘 网络 显卡 电池", WtIcons.Cpu, "Ctrl+2"),
+        new(AppPage.Services, "服务", "查看和管理 Windows 服务、启动类型与依赖关系。", "services service scm windows 服务 服务管理器", WtIcons.Server, "Ctrl+3"),
+        new(AppPage.Startup, "启动", "查看和管理登录启动项、启动影响与启动来源。", "startup launch startup apps autorun 启动 启动项 开机", WtIcons.Rocket, "Ctrl+4"),
+        new(AppPage.Connections, "连接", "查看 TCP/UDP 端点、进程归属、流量与连接状态。", "connections network tcp udp port endpoints sockets 连接 网络 端口", WtIcons.Network, "Ctrl+5"),
+        new(AppPage.History, "历史", "查看本机历史黑匣子、趋势、事件时间线和 Top 进程。", "history timeline replay events records wtrace 历史 时间线 事件 回放 记录", WtIcons.History, "Ctrl+6"),
+    ];
+
+    public static readonly PaletteActionDefinition[] Actions =
+    [
+        new("运行新任务…", "启动程序、文档、文件夹或命令。", "run new task launch execute open command 运行 新任务 启动 程序 命令", WtIcons.Terminal, static m => m.OpenNewTask(), Quick: true),
+        new("暂停刷新", "暂停采样并保留当前数据。", "pause resume refresh sampling 暂停 继续 恢复 刷新 采样", WtIcons.Pause, static m => m.TogglePause(), Shortcut: "Space", Quick: true,
+            DynamicTitle: static m => m.Ui.Peek().Paused ? "继续刷新" : "暂停刷新",
+            DynamicDescription: static m => m.Ui.Peek().Paused ? "恢复采样并继续刷新数据。" : "暂停采样并保留当前数据。"),
+        new("立即刷新", "立即读取一次新快照并刷新当前页面。", "refresh reload now update 立即 刷新 更新", WtIcons.Refresh, static m => m.ForceRefresh(), Shortcut: "F5", Quick: true),
+        new("打开设置", "打开设置并管理应用行为、外观与隐私。", "settings options preferences configure 设置 选项 偏好", WtIcons.Settings, static m => m.OpenSettings(), Shortcut: "Ctrl+,", Quick: true),
+        new("拾取屏幕窗口定位进程", "点击屏幕上的窗口并定位其所属进程。", "pick window crosshair locate process 拾取 窗口 定位 进程", WtIcons.Search, static m => _ = m.StartWindowPickerAsync(), Quick: true),
+        new("文件占用查询…", "查看文件或文件夹被哪些进程占用。", "file occupancy lock handle restart manager 文件 占用 锁定 句柄", WtIcons.Folder, static m => m.OpenFileOccupancy(), Quick: true),
+        new("选择显示列…", "显示、隐藏和排序进程表的全部列。", "columns show hide table layout 列 显示 隐藏 列宽", WtIcons.Columns, static m => m.OpenColumnDialog(), Quick: true),
+        new("打开服务管理器", "打开 Windows 服务管理器。", "services.msc service manager scm 服务管理器 服务", WtIcons.Server, static m => m.OpenServicesConsole(), Quick: true),
+        new("打开资源监视器", "打开 Windows 资源监视器。", "resmon resource monitor performance 资源监视器 性能", WtIcons.Cpu, static m => m.OpenResourceMonitor()),
+        new("检查更新（GitHub Releases）", "检查官方 GitHub Releases 上的新版本并下载更新。", "update upgrade version github release 检查 更新 版本 升级", WtIcons.ArrowDown, static m => _ = m.CheckForUpdatesAsync()),
+        new("查看快捷键", "查看全局快捷键和页面快捷键列表。", "shortcuts hotkeys keyboard help 快捷键 热键 键盘", WtIcons.Keyboard, static m => m.OpenShortcuts(), Shortcut: "Ctrl+/"),
+        new("主题：浅色", "使用浅色界面主题。", "theme light appearance day 主题 浅色 外观 明亮", WtIcons.Sun, static m => m.UpdateSettings(s => s.Appearance.Theme = AppTheme.Light)),
+        new("主题：深色", "使用深色界面主题。", "theme dark appearance night 主题 深色 外观 暗色", WtIcons.Moon, static m => m.UpdateSettings(s => s.Appearance.Theme = AppTheme.Dark)),
+        new("主题：跟随系统", "跟随 Windows 的浅色或深色外观。", "theme system auto appearance 主题 跟随系统 自动 外观", WtIcons.Sun, static m => m.UpdateSettings(s => s.Appearance.Theme = AppTheme.System)),
+        new("进程视图：应用", "按应用身份和进程树聚合显示进程。", "view apps group tree 视图 应用 分组 进程", WtIcons.Apps, static m => m.SetViewMode(ProcessViewMode.Apps)),
+        new("进程视图：树", "按父子关系以树形结构显示进程。", "view tree hierarchy 视图 树 进程", WtIcons.Tree, static m => m.SetViewMode(ProcessViewMode.Tree)),
+        new("进程视图：列表", "以扁平列表显示全部进程。", "view list flat 视图 列表 进程", WtIcons.List, static m => m.SetViewMode(ProcessViewMode.List)),
+        new("行密度：舒适", "使用宽松行高，便于浏览和点击。", "density comfortable row height spacious 行密度 舒适 行高", WtIcons.List, static m => m.UpdateSettings(s => s.Appearance.Density = RowDensity.Comfortable)),
+        new("行密度：紧凑", "使用紧凑行高，在一屏内显示更多进程。", "density compact row height dense 行密度 紧凑 行高", WtIcons.List, static m => m.UpdateSettings(s => s.Appearance.Density = RowDensity.Compact)),
+        new("资源值显示：实际值", "资源相关列显示实际数值而不是百分比。", "resource display actual value number 资源值 实际值 数值", WtIcons.Cpu, static m => m.SetResourceDisplayMode(ResourceDisplayMode.Actual)),
+        new("资源值显示：百分比", "资源相关列显示百分比而不是实际数值。", "resource display percent percentage 资源值 百分比", WtIcons.Cpu, static m => m.SetResourceDisplayMode(ResourceDisplayMode.Percent)),
+        new("刷新间隔：0.5 秒", "将前台刷新间隔设置为 0.5 秒。", "refresh interval 0.5 half second sampling 刷新 间隔 采样", WtIcons.Refresh, static m => m.SetInterval(0.5)),
+        new("刷新间隔：1 秒", "将前台刷新间隔设置为 1 秒。", "refresh interval 1 second sampling 刷新 间隔 采样", WtIcons.Refresh, static m => m.SetInterval(1)),
+        new("刷新间隔：2 秒", "将前台刷新间隔设置为 2 秒。", "refresh interval 2 second sampling 刷新 间隔 采样", WtIcons.Refresh, static m => m.SetInterval(2)),
+        new("刷新间隔：5 秒", "将前台刷新间隔设置为 5 秒。", "refresh interval 5 second sampling 刷新 间隔 采样", WtIcons.Refresh, static m => m.SetInterval(5)),
+        new("自动调整列宽", "根据内容自动调整所有进程表列的宽度。", "columns autofit width auto size 列宽 自动 调整 列", WtIcons.Columns, static m => m.AutoFitAllColumns()),
+        new("恢复默认列", "恢复默认列顺序、可见性与列宽。", "columns reset default layout 列 恢复 默认 重置", WtIcons.Restore, static m => m.ResetColumns()),
+        new("按 CPU 降序排序", "按 CPU 使用率从高到低排序进程。", "sort order cpu descending process 排序 CPU 降序 进程", WtIcons.ArrowDown, static m => m.SetSort(new ProcessSort(ProcessColumnKey.Cpu, Descending: true))),
+        new("按内存降序排序", "按内存占用从高到低排序进程。", "sort order memory descending process 排序 内存 降序 进程", WtIcons.ArrowDown, static m => m.SetSort(new ProcessSort(ProcessColumnKey.Memory, Descending: true))),
+        new("按名称升序排序", "按进程名称从 A 到 Z 排序。", "sort order name ascending process 排序 名称 升序 进程", WtIcons.ArrowUp, static m => m.SetSort(new ProcessSort(ProcessColumnKey.Name, Descending: false))),
+        new("恢复默认排序", "恢复默认的进程排序方式。", "sort order default reset 排序 恢复 默认", WtIcons.Restore, static m => m.SetSort(ProcessSort.Default)),
+        new("切换状态栏显示", "显示或隐藏窗口底部状态栏。", "status bar footer show hide 状态栏 显示 隐藏", WtIcons.List, static m => m.UpdateSettings(s => s.Appearance.ShowStatusBar = !s.Appearance.ShowStatusBar)),
+        new("切换经典菜单栏", "显示或隐藏经典菜单栏。", "classic menu bar show hide 经典 菜单栏 显示 隐藏", WtIcons.List, static m => m.UpdateSettings(s => s.Appearance.ShowClassicMenuBar = !s.Appearance.ShowClassicMenuBar)),
+        new("切换减少动效", "开启或关闭减少动效模式。", "reduce motion animation accessibility 减少 动效 动画", WtIcons.Leaf, static m => m.UpdateSettings(s => s.Appearance.ReduceMotion = !s.Appearance.ReduceMotion)),
+        new("切换高对比度", "开启或关闭高对比度界面。", "high contrast accessibility theme 高对比度 对比度 无障碍", WtIcons.Shield, static m => m.UpdateSettings(s => s.Appearance.HighContrast = !s.Appearance.HighContrast)),
+        new("切换窗口始终置顶", "开启或关闭窗口始终置顶。", "always on top window 窗口 置顶 始终", WtIcons.ArrowUp, static m => m.UpdateSettings(s => s.Startup.AlwaysOnTop = !s.Startup.AlwaysOnTop)),
+        new("打开提醒中心", "查看历史警告和诊断提醒设置。", "warnings alerts diagnosis history 提醒 警告 诊断 历史", WtIcons.Alert, static m => m.OpenWarningCenter()),
+        new("刷新诊断", "立即重新分析当前系统并生成诊断建议。", "diagnosis refresh analyze why slow 诊断 刷新 分析 卡顿", WtIcons.Refresh, static m => _ = m.LoadDiagnosisAsync(force: true)),
+        new("复制脱敏诊断信息", "复制不包含路径、命令行和用户名的诊断摘要。", "diagnostics copy diagnostics redacted 诊断 复制 脱敏", WtIcons.Copy, static m => _ = m.CopyTextAndToastAsync(m.Runtime.Meters.FormatDiagnostics(), "已复制脱敏诊断信息")),
+        new("打开日志文件夹", "在文件资源管理器中打开 WinTask 日志目录。", "logs folder open directory 日志 文件夹 目录", WtIcons.Folder, static m => _ = m.OpenLogsFolderAsync()),
+        new("刷新历史", "重新读取本机历史黑匣子数据。", "history refresh reload 历史 刷新 重载", WtIcons.History, static m => _ = m.LoadHistoryAsync()),
+        new("清理与聚合历史", "按保留策略清理过期历史并聚合分钟数据。", "history retention cleanup aggregate 历史 清理 聚合 保留", WtIcons.History, static m => _ = m.RunHistoryRetentionAsync()),
+        new("导出历史 .wtrace", "将本机历史导出为脱敏的 .wtrace 文件。", "history export wtrace backup 历史 导出 备份", WtIcons.FileText, static m => _ = m.ExportHistoryAsync()),
+        new("导入历史 .wtrace", "导入 .wtrace 文件并切换为只读副本。", "history import wtrace restore 历史 导入 恢复", WtIcons.Folder, static m => _ = m.ImportHistoryAsync()),
+        new("清除历史…", "清除本机历史记录前需要确认。", "history clear delete remove 历史 清除 删除 清空", WtIcons.X, static m => m.RequestClearHistory()),
+        new("立即清理临时文件", "立即执行一次本地临时文件与旧组件清理。", "cleanup temp cleanup local data 清理 临时文件 缓存", WtIcons.Refresh, static m => _ = m.RunCleanupNowAsync()),
+        new("新建规则", "打开规则设置并新建一条持久规则。", "rules rule new create automation 规则 新建 创建 自动化", WtIcons.Sliders, static m => { m.OpenSettings("rules"); m.OpenRuleEditor(); }),
+        new("立即应用规则", "将已启用的规则立即应用到当前进程。", "rules apply run automation 规则 应用 立即 执行", WtIcons.Play, static m => { m.OpenSettings("rules"); _ = m.ApplyRulesAsync(); }),
+        new("回滚上次规则应用", "恢复上次规则应用前的进程优先级与效率模式。", "rules rollback undo restore 规则 回滚 撤销 恢复", WtIcons.Restore, static m => { m.OpenSettings("rules"); m.RequestRollbackRules(); }),
+        new("导入规则", "从 JSON 文件导入规则。", "rules import json 规则 导入", WtIcons.Folder, static m => { m.OpenSettings("rules"); _ = m.ImportRulesFromFileAsync(); }),
+        new("导出规则", "将当前规则导出为 JSON。", "rules export json 规则 导出", WtIcons.Copy, static m => { m.OpenSettings("rules"); _ = m.ExportRulesAsync(); }),
+        new("查看许可证", "查看 WinTask 的 MIT 许可证。", "license mit about legal 许可证 许可 协议 法律", WtIcons.Scale, static m => m.OpenLegalDocument(LegalDocumentKind.License)),
+        new("查看第三方许可", "查看第三方组件和依赖的许可声明。", "third party license legal notices 第三方 许可 声明 法律", WtIcons.Scale, static m => m.OpenLegalDocument(LegalDocumentKind.ThirdParty)),
+        new("关于 WinTask", "查看版本、诊断工具、仓库与法律信息。", "about version info update 关于 版本 信息", WtIcons.Info, static m => m.OpenSettings("about")),
+        new("退出 WinTask", "关闭 WinTask 主窗口并退出应用。", "exit quit close application 退出 关闭 应用", WtIcons.Power, static m => m.RequestExit?.Invoke()),
+    ];
+
+    public static readonly PaletteSettingDefinition[] Settings =
+    [
+        new("appearance", "主题", "选择浅色、深色或跟随系统。", "theme light dark system 主题 浅色 深色 跟随系统"),
+        new("appearance", "行密度", "设置列表行高。", "density row height compact comfortable 行密度 行高 紧凑 舒适"),
+        new("appearance", "强调色", "用于突出显示选中项和重点操作。", "accent color highlight 强调色 颜色 选中 蓝 靛蓝 青 玫红"),
+        new("appearance", "状态栏", "在窗口底部显示运行状态和数据源信息。", "status bar footer 状态栏 底部 状态"),
+        new("appearance", "经典菜单栏", "显示传统菜单栏，也可随时使用 Ctrl+K。", "classic menu bar 经典菜单栏 菜单"),
+        new("appearance", "减少动效", "减少页面和面板动画。", "reduce motion animation 减少动效 动画"),
+        new("appearance", "高对比度", "增强文字和边框的对比度。", "high contrast accessibility 高对比度 对比度 无障碍"),
+        new("process", "分组方式", "按应用身份和进程树分组，或按可执行文件名分组。", "grouping group app tree executable 分组 分组方式 进程树 可执行文件名"),
+        new("process", "列表分区", "按应用、后台进程和 Windows 进程分区，或显示为一个列表。", "partition sections unified list 列表 分区 统一列表 后台"),
+        new("startup", "开机时启动", "登录 Windows 后自动启动 WinTask。", "launch login startup autostart 开机 启动 登录"),
+        new("startup", "启动页", "打开应用时显示的页面。", "default page startup 启动页 默认页"),
+        new("startup", "关闭窗口时", "关闭主窗口时退出应用或最小化到托盘。", "close window tray minimize exit 关闭窗口 退出 托盘 最小化"),
+        new("startup", "全局热键", "使用 Ctrl+Alt+Esc 显示或隐藏主窗口。", "global hotkey shortcut 全局热键 热键 快捷键"),
+        new("startup", "窗口始终置顶", "让 WinTask 保持在其他窗口上方。", "always on top window 窗口置顶 始终置顶"),
+        new("refresh", "前台刷新频率", "窗口处于前台时的采样间隔。", "foreground refresh interval sampling 前台刷新 频率 采样 间隔"),
+        new("refresh", "后台刷新频率", "窗口最小化或隐藏后的采样间隔。", "background refresh interval sampling 后台刷新 频率 采样 间隔"),
+        new("refresh", "图表时间范围", "性能图表默认显示的时间长度。", "chart time range window 图表 时间范围 时间窗口"),
+        new("refresh", "暂停刷新", "暂停采样并保留当前数据。", "pause refresh sampling 暂停刷新 暂停 采样"),
+        new("refresh", "显示内核时间", "在 CPU 图表中显示内核时间。", "kernel time cpu chart 内核时间 CPU 图表"),
+        new("components", "显示托盘图标", "在通知区域显示 WinTask 图标。", "tray icon notification 显示托盘图标 托盘 图标"),
+        new("components", "托盘图标显示 CPU 状态", "用图标颜色反映当前 CPU 负载。", "tray cpu status color 托盘 CPU 状态 颜色"),
+        new("components", "托盘悬停卡片", "悬停托盘图标时显示 CPU、内存和进程摘要。", "tray hover card summary 托盘 悬停卡片 悬停 摘要"),
+        new("components", "托盘右键菜单", "右键单击托盘图标时显示快捷菜单。", "tray context menu right click 托盘 右键 菜单"),
+        new("components", "从托盘打开时转到进程", "恢复窗口时自动切换到进程页。", "tray open process window 托盘 打开 进程页 恢复"),
+        new("components", "警告阈值", "用于托盘和监视器着色。", "warning threshold color 警告阈值 阈值 着色"),
+        new("components", "严重阈值", "高于警告阈值，用于高负载提醒着色。", "critical threshold high load 严重阈值 阈值 高负载"),
+        new("components", "桌面监视器", "在桌面右上角显示 CPU 和内存卡片。", "desktop monitor widget 桌面监视器 桌面 监视器"),
+        new("components", "任务栏监视器", "在任务栏通知区域显示 CPU 和内存信息。", "taskbar monitor 任务栏监视器 任务栏 监视器"),
+        new("history", "启用历史记录", "按采样间隔记录本地历史；关闭后停止写入，已有数据仍可查看和导出。", "history record sqlite 历史记录 记录 启用"),
+        new("history", "保留时间", "历史数据的保存时长。", "retention days keep 保留时间 保留 历史 天"),
+        new("history", "详细记录的进程数", "每 5 秒采样时额外记录的高占用进程数量。", "top process count samples 详细记录 进程数 高占用"),
+        new("history", "超过 7 天按分钟汇总", "将较早的历史按分钟聚合，减少存储占用。", "minute aggregation older than 7 days 按分钟 汇总 聚合 7天"),
+        new("history", "记录系统事件", "记录 CPU、内存、磁盘和 GPU 的异常事件。", "record events anomalies 记录 系统事件 事件"),
+        new("history", "MCP 只读接口", "通过本地命名管道提供只读数据查询，不返回敏感字段。", "mcp read only pipe api 只读接口 MCP 命名管道"),
+        new("alerts", "进程页诊断横幅", "在进程页顶部显示严重和警告提示；关闭后仍在后台评估并记录历史。", "diagnosis banner warnings 进程页 诊断 横幅"),
+        new("alerts", "通知提示", "在窗口底部显示警告和错误提示；关闭后仅记录到历史警告。", "toast notifications warnings 通知提示 通知 警告"),
+        new("alerts", "泄漏提示", "在进程详情中提示句柄、子进程或内存持续增长。", "leak hints 泄漏提示 泄漏 句柄 内存"),
+        new("permission", "显示敏感信息", "显示完整的路径、命令行、用户账户、网络地址、设备序列号和物理地址。关闭后这些信息统一显示为“已脱敏”。", "sensitive privacy redact paths commands 敏感信息 隐私 脱敏 路径 命令行 序列号"),
+        new("permission", "替换任务管理器", "启用后可从任务管理器入口打开 WinTask，并支持一键恢复。", "replace task manager ifeo 替换任务管理器 任务管理器 替换 恢复"),
+        new("cleanup", "自动清理", "自动清理临时文件和旧组件的时间。", "automatic cleanup temp 自动清理 清理 临时文件"),
+        new("cleanup", "临时文件保留时间", "仅清理早于该时间的临时文件。", "stale temp retention 临时文件 保留时间 清理"),
+        new("cleanup", "清理间隔", "定时清理的执行间隔。", "cleanup interval periodic 清理间隔 间隔 定时"),
+        new("cleanup", "清理旧版本地组件", "删除 WinTask 生成的旧版原生库目录。", "old native versions cleanup 旧版本地组件 旧版 组件 原生库"),
+        new("language", "界面语言", "选择应用界面使用的语言。", "language interface english chinese 界面语言 语言 中文 英文"),
+        new("update", "启动时检查更新", "应用启动后在后台检查 GitHub Releases 上的新版本。", "update startup check 启动时 检查更新 更新"),
+        new("update", "检查延迟", "启动后延迟检查，减少对启动的影响。", "update delay 检查延迟 延迟 检查"),
+    ];
+}
