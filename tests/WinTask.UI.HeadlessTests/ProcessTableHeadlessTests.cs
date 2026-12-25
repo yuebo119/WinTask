@@ -85,6 +85,15 @@ public sealed class ProcessTableHeadlessTests
                 Root.RunFrame();
             }
         }
+
+        public void Resize(float width, float height)
+        {
+            Pipeline.SetViewport(new Size(width, height), 1f);
+            for (int i = 0; i < 6; i++)
+            {
+                Root.RunFrame();
+            }
+        }
     }
 
     private static AppSettings ChineseSettings()
@@ -440,23 +449,30 @@ public sealed class ProcessTableHeadlessTests
 
         Element chart = host.FindAll(e => HasClassToken(e, "wt-core-chart")).First();
         Element indexLayer = host.FindAll(e => HasClassToken(e, "wt-core-index-layer")).First();
-        Element indexText = host.FindAll(e => HasClassToken(e, "wt-core-index")).First();
+        Element indexSvg = host.FindAll(e => HasClassToken(e, "wt-core-index-svg")).First();
         Element svg = host.FindAll(e => HasClassToken(e, "wt-core-chart-svg")).First();
-        await Assert.That(indexText.TextContent).IsEqualTo("0");
+        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-core-index")).Count).IsEqualTo(0).Because("the background index is now a hollow vector digit instead of filled text");
+        await Assert.That(indexSvg.Parent).IsEqualTo(indexLayer);
         await Assert.That(indexLayer.Parent).IsEqualTo(chart).Because("the index sits behind the mini chart inside the chart area");
         await Assert.That(svg.Parent).IsEqualTo(chart);
         await Assert.That(chart.Children.ToList().IndexOf(indexLayer)).IsLessThan(chart.Children.ToList().IndexOf(svg));
+        await Assert.That(indexSvg.GetAttribute("aria-hidden")).IsEqualTo("true");
+        await Assert.That(indexLayer.TextContent).IsEqualTo(string.Empty);
         Rect chartRect = chart.GetBoundingClientRect();
-        Rect textRect = indexText.GetBoundingClientRect();
-        await Assert.That(Math.Abs((textRect.Left + textRect.Width * 0.5f) - (chartRect.Left + chartRect.Width * 0.5f))).IsLessThan(1.5f).Because("the big core index is horizontally centered in the mini chart");
-        await Assert.That(Math.Abs((textRect.Top + textRect.Height * 0.5f) - (chartRect.Top + chartRect.Height * 0.5f))).IsLessThan(1.5f).Because("the big core index is vertically centered in the mini chart");
+        Rect layerRect = indexLayer.GetBoundingClientRect();
+        Rect indexRect = indexSvg.GetBoundingClientRect();
+        await Assert.That(Math.Abs((layerRect.Left + layerRect.Width * 0.5f) - (chartRect.Left + chartRect.Width * 0.5f))).IsLessThan(1.5f).Because("the hollow core index layer is centered in the mini chart");
+        await Assert.That(Math.Abs((layerRect.Top + layerRect.Height * 0.5f) - (chartRect.Top + chartRect.Height * 0.5f))).IsLessThan(1.5f);
+        await Assert.That(indexRect.Width).IsGreaterThan(10f);
+        await Assert.That(indexRect.Height).IsGreaterThan(10f);
+        await Assert.That(Math.Abs((indexRect.Left + indexRect.Width * 0.5f) - (chartRect.Left + chartRect.Width * 0.5f))).IsLessThan(1.5f).Because("the hollow digit scales around the chart center");
+        await Assert.That(Math.Abs((indexRect.Top + indexRect.Height * 0.5f) - (chartRect.Top + chartRect.Height * 0.5f))).IsLessThan(1.5f);
         Element top = host.FindAll(e => HasClassToken(e, "wt-core-top")).First();
-        await Assert.That(top.Children.Any(e => HasClassToken(e, "wt-core-index"))).IsFalse().Because("the index moved out of the top-left label row");
+        await Assert.That(top.Children.Any(e => HasClassToken(e, "wt-core-index-svg"))).IsFalse().Because("the index stays out of the top-left label row");
         string css = ShellStyles.Css;
         await Assert.That(css).Contains(".wt-core-index-layer { position: absolute; inset: 0; z-index: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; user-select: none; }");
-        await Assert.That(css).Contains(".wt-core-index { color: var(--wt-fg2); opacity: 0.24; font-size: 30px;");
+        await Assert.That(css).Contains(".wt-core-index-svg { color: var(--wt-fg2); opacity: 0.24; width: 64%; height: 64%; max-width: 132px; max-height: 104px; flex: none; }");
         await Assert.That(css).Contains(".wt-core-chart-svg { position: relative; z-index: 1; }");
-        await Assert.That(css).Contains(".wt-page-performance .wt-core-index { font-size: 34px; }");
     }
 
     [Test]
@@ -1325,18 +1341,17 @@ public sealed class ProcessTableHeadlessTests
         model.SelectResource(1);
         host.RunFrames(20);
         string secondMemory = StatsCard().TextContent;
-        await Assert.That(secondMemory).Contains("2.0 GB").WithComparison(StringComparison.Ordinal);
-        await Assert.That(secondMemory).Contains("200.0 MB").WithComparison(StringComparison.Ordinal);
+        await Assert.That(secondMemory).Contains("2.0 GB (200.0 MB)").WithComparison(StringComparison.Ordinal);
+        await Assert.That(secondMemory).Contains("3.0/16.0 GB").WithComparison(StringComparison.Ordinal);
         await Assert.That(secondMemory).Contains("256.0 MB").WithComparison(StringComparison.Ordinal);
 
         await runtime.Sampler.SampleOnceAsync();
         page.RefreshNow();
         host.RunFrames(20);
         string thirdMemory = StatsCard().TextContent;
-        await Assert.That(thirdMemory).Contains("3.0 GB").WithComparison(StringComparison.Ordinal);
-        await Assert.That(thirdMemory).Contains("300.0 MB").WithComparison(StringComparison.Ordinal);
+        await Assert.That(thirdMemory).Contains("3.0 GB (300.0 MB)").WithComparison(StringComparison.Ordinal);
         await Assert.That(thirdMemory).Contains("384.0 MB").WithComparison(StringComparison.Ordinal);
-        await Assert.That(thirdMemory).Contains("4.0 GB").WithComparison(StringComparison.Ordinal);
+        await Assert.That(thirdMemory).Contains("4.0/16.0 GB").WithComparison(StringComparison.Ordinal);
         await Assert.That(thirdMemory).IsNotEqualTo(secondMemory);
     }
 
@@ -1698,7 +1713,7 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(css).Contains(".wt-page-performance .wt-metric-line:hover .wt-metric-tip { display: inline-flex; }");
         await Assert.That(host.FindAll(e => HasClassToken(e, "wt-hw-caption")).Count).IsEqualTo(0).Because("hardware caption is removed; spacing separates the hardware group");
         await Assert.That(host.FindAll(e => HasClassToken(e, "wt-hw-rows")).Count).IsEqualTo(1);
-        await Assert.That(css).Contains("grid-template-columns: minmax(0, 1.3fr) minmax(220px, 320px); gap: 14px 34px; align-items: start;");
+        await Assert.That(css).Contains("grid-template-columns: minmax(0, 1.3fr) minmax(220px, 320px); gap: 16px 34px; align-items: start;");
 
         // Overall mode: the plot tile starts below the header/seg row, with the unified statistics block below it.
         model.SetCpuChartMode(CpuChartMode.Overall);
@@ -1718,8 +1733,8 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(css).Contains(".wt-page-performance .wt-chart-tile {");
         await Assert.That(css).Contains("background: var(--wt-surface); border-radius: 6px; overflow: hidden;");
         await Assert.That(css).Contains(".wt-page-performance .wt-sr-val { color: var(--wt-fg2); font-size: 24px; font-weight: 400;");
-        await Assert.That(css).Contains(".wt-page-performance .wt-hw-val { font-size: 12.5px; font-weight: 400; color: var(--wt-fg2);");
-        await Assert.That(css).DoesNotContain(".wt-hw-label::after").Because("CPU hardware facts follow the GPU fact list without colons");
+        await Assert.That(css).Contains(".wt-page-performance .wt-hw-val { font-size: 13px; font-weight: 400; color: var(--wt-fg2);");
+        await Assert.That(css).Contains(".wt-page-performance .wt-hw-label::after { content: \":\"; }").Because("hardware facts use Task Manager style label colons");
     }
 
     [Test]
@@ -1773,11 +1788,12 @@ public sealed class ProcessTableHeadlessTests
 
         string css = ShellStyles.Css;
         await Assert.That(css).DoesNotContain("硬件信息");
-        await Assert.That(css).DoesNotContain(".wt-hw-label::after");
-        await Assert.That(css).Contains("grid-template-columns: minmax(0, 1.3fr) minmax(220px, 320px); gap: 14px 34px; align-items: start;");
-        await Assert.That(css).Contains(".wt-page-performance .wt-stat-rows { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 28px; align-content: start; padding: 0; overflow: visible; }");
+        await Assert.That(css).Contains(".wt-page-performance .wt-hw-label::after { content: \":\"; }");
+        await Assert.That(css).Contains("grid-template-columns: minmax(0, 1.3fr) minmax(220px, 320px); gap: 16px 34px; align-items: start;");
+        await Assert.That(css).Contains(".wt-page-performance .wt-stat-rows { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 28px; align-content: start; padding: 0; overflow: visible; }");
+        await Assert.That(css).Contains(".wt-page-performance .wt-sr-label { color: var(--wt-muted-fg); font-size: 12px; font-weight: 400; line-height: 1.25;");
         await Assert.That(css).Contains(".wt-page-performance .wt-sr-val { color: var(--wt-fg2); font-size: 24px; font-weight: 400; line-height: 1.15; letter-spacing: -0.01em; text-align: left; font-variant-numeric: tabular-nums; white-space: nowrap; justify-self: start; }");
-        await Assert.That(css).Contains(".wt-page-performance .wt-hw-val { font-size: 12.5px; font-weight: 400; color: var(--wt-fg2); font-variant-numeric: tabular-nums; white-space: normal; overflow-wrap: anywhere; text-align: right; min-width: 0; }");
+        await Assert.That(css).Contains(".wt-page-performance .wt-hw-val { font-size: 13px; font-weight: 400; color: var(--wt-fg2); font-variant-numeric: tabular-nums; white-space: normal; overflow-wrap: anywhere; text-align: right; min-width: 0; }");
         await Assert.That(css).Contains(".wt-page-performance .wt-metric-big { font-size: 30px; font-weight: 400; color: var(--wt-fg2);");
         await Assert.That(css).Contains(".wt-page-performance .wt-gpu-chart-value { font-size: 21px; font-weight: 400; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; color: var(--wt-fg2); white-space: nowrap; }");
         await Assert.That(css).Contains(".wt-page-performance .wt-res-value { flex: 0 0 auto; font-size: 13px; font-weight: 400; color: var(--wt-fg2);");
@@ -1848,7 +1864,7 @@ public sealed class ProcessTableHeadlessTests
         List<PerformanceResource> resources = PerformancePage.BuildResources(model, model.Snapshot.Peek());
         var expectations = new (PerformanceResourceKind Kind, string Tip, int DynamicRows, int HardwareRows)[]
         {
-            (PerformanceResourceKind.Memory, "使用中 / 8.0 GB", 7, 4),
+            (PerformanceResourceKind.Memory, "使用中 / 8.0 GB", 6, 4),
             (PerformanceResourceKind.Disk, "活动时间", 4, 6),
             (PerformanceResourceKind.Network, "吞吐量 · 接收 + 发送", 2, 6),
             (PerformanceResourceKind.Battery, "剩余电量 · 使用中（放电）", 5, 5),
@@ -1893,9 +1909,9 @@ public sealed class ProcessTableHeadlessTests
         string css = ShellStyles.Css;
         await Assert.That(css).Contains(".wt-page-performance .wt-metric-value { position: relative; display: inline-flex; align-items: baseline; }");
         await Assert.That(css).Contains("left: calc(100% + 10px); top: 50%; transform: translateY(-50%);");
-        await Assert.That(css).Contains(".wt-page-performance .wt-stat-rows { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 28px; align-content: start; padding: 0; overflow: visible; }");
+        await Assert.That(css).Contains(".wt-page-performance .wt-stat-rows { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 28px; align-content: start; padding: 0; overflow: visible; }");
         await Assert.That(css).Contains(".wt-page-performance .wt-sr-val { color: var(--wt-fg2); font-size: 24px; font-weight: 400;");
-        await Assert.That(css).Contains(".wt-page-performance .wt-hw-val { font-size: 12.5px; font-weight: 400; color: var(--wt-fg2);");
+        await Assert.That(css).Contains(".wt-page-performance .wt-hw-val { font-size: 13px; font-weight: 400; color: var(--wt-fg2);");
     }
 
     [Test]
@@ -1939,6 +1955,204 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(gpuResource.Subtitle).DoesNotContain("专用");
         await Assert.That(resources.Find(r => r.Kind == PerformanceResourceKind.Battery)!.Subtitle).IsEqualTo("使用中（放电）");
         await Assert.That(resources.Find(r => r.Kind == PerformanceResourceKind.Cpu)!.Subtitle).DoesNotContain("逻辑处理器");
+    }
+
+    [Test]
+    public async Task PerformancePage_memory_statistics_match_task_manager_layout_and_fit_minimum_size()
+    {
+        foreach ((float width, float height) in new[] { (1240f, 800f), (960f, 600f) })
+        {
+            AppRuntime runtime = CreateRuntime();
+            await runtime.Sampler.SampleOnceAsync();
+            var settings = ChineseSettings();
+            settings.Startup.DefaultPage = AppPage.Performance;
+            var page = new ShellPage { Runtime = runtime, Settings = settings, AutoRefresh = false };
+            var host = new UiHost(page, width, height);
+            page.RefreshNow();
+            host.RunFrames(20);
+            AppModel model = page.Model!;
+            model.SelectResource(1);
+            host.RunFrames(20);
+
+            Element card = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-stats-card"))).HasSingleItem();
+            await Assert.That(HasClassToken(card, "is-memory")).IsTrue();
+            List<Element> rows = host.FindAll(e => HasClassToken(e, "wt-stat-row"));
+            await Assert.That(rows.Count).IsEqualTo(6).Because("Task Manager style memory metrics pair used/compressed and commit into six blocks");
+            string labels = string.Join(",", rows.Select(row => row.Children.First(child => HasClassToken(child, "wt-sr-label")).TextContent));
+            await Assert.That(labels).IsEqualTo("使用中(已压缩),可用,已提交,已缓存,分页缓冲池,非分页缓冲池");
+            string memoryUsed = rows[0].Children.First(child => HasClassToken(child, "wt-sr-val")).TextContent;
+            await Assert.That(memoryUsed).IsEqualTo("3.0 GB (512.0 MB)").Because("used and compressed share one Task Manager value");
+            List<Element> factRows = host.FindAll(e => HasClassToken(e, "wt-hw-row"));
+            string factLabels = string.Join(",", factRows.Select(row => row.Children.First(child => HasClassToken(child, "wt-hw-label")).TextContent));
+            await Assert.That(factLabels).IsEqualTo("速度,已使用的插槽,外形规格,为硬件保留的内存");
+
+            Rect firstRect = rows[0].GetBoundingClientRect();
+            Rect secondRect = rows[1].GetBoundingClientRect();
+            Rect thirdRect = rows[2].GetBoundingClientRect();
+            Rect fourthRect = rows[3].GetBoundingClientRect();
+            Rect fifthRect = rows[4].GetBoundingClientRect();
+            Rect sixthRect = rows[5].GetBoundingClientRect();
+            await Assert.That(Math.Abs(firstRect.Top - secondRect.Top)).IsLessThan(1.5f).Because($"memory metrics pair two columns at {width}x{height}");
+            await Assert.That(secondRect.Left).IsGreaterThan(firstRect.Right);
+            await Assert.That(thirdRect.Top).IsGreaterThan(firstRect.Bottom - 1f);
+            await Assert.That(Math.Abs(thirdRect.Top - fourthRect.Top)).IsLessThan(1.5f);
+            await Assert.That(fifthRect.Top).IsGreaterThan(thirdRect.Bottom - 1f);
+            await Assert.That(Math.Abs(fifthRect.Top - sixthRect.Top)).IsLessThan(1.5f);
+            await Assert.That(Math.Abs(thirdRect.Left - firstRect.Left)).IsLessThan(1.5f);
+            await Assert.That(Math.Abs(fifthRect.Left - firstRect.Left)).IsLessThan(1.5f);
+
+            foreach (Element row in rows)
+            {
+                Element value = row.Children.First(child => HasClassToken(child, "wt-sr-val"));
+                Rect valueRect = value.GetBoundingClientRect();
+                await Assert.That(valueRect.Width).IsGreaterThan(10f);
+                await Assert.That(valueRect.Right).IsLessThanOrEqualTo(row.GetBoundingClientRect().Right + 1f).Because($"memory value '{value.TextContent}' stays inside its cell at {width}x{height}");
+            }
+
+            Element statRows = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-stat-rows"))).HasSingleItem();
+            Element hwRows = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-hw-rows"))).HasSingleItem();
+            Rect metricsRect = statRows.GetBoundingClientRect();
+            Rect factsRect = hwRows.GetBoundingClientRect();
+            Rect cardRect = card.GetBoundingClientRect();
+            await Assert.That(factsRect.Left).IsGreaterThan(metricsRect.Right);
+            await Assert.That(Math.Abs(metricsRect.Top - factsRect.Top)).IsLessThan(1.5f);
+            foreach (Element row in factRows)
+            {
+                Element value = row.Children.First(child => HasClassToken(child, "wt-hw-val"));
+                Rect valueRect = value.GetBoundingClientRect();
+                await Assert.That(valueRect.Right).IsLessThanOrEqualTo(cardRect.Right + 1f).Because($"memory fact '{value.TextContent}' stays inside the stats block at {width}x{height}");
+            }
+        }
+
+        string css = ShellStyles.Css;
+        await Assert.That(css).Contains(".wt-page-performance .wt-hw-label::after { content: \":\"; }");
+    }
+
+    [Test]
+    public async Task PerformancePage_logical_processor_grid_scales_uniformly_with_window_resize()
+    {
+        AppRuntime runtime = CreateRuntime();
+        await runtime.Sampler.SampleOnceAsync();
+        var settings = ChineseSettings();
+        settings.Startup.DefaultPage = AppPage.Performance;
+        var page = new ShellPage { Runtime = runtime, Settings = settings, AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames(20);
+        AppModel model = page.Model!;
+        InjectCores(model, 8);
+        host.RunFrames(10);
+        model.SetCpuChartMode(CpuChartMode.Logical);
+        host.RunFrames(20);
+
+        Element grid = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-cores-grid"))).HasSingleItem();
+        await Assert.That(HasClassToken(grid, "cols-4")).IsTrue().Because("eight logical processors use a balanced four-column two-row grid");
+        List<Element> cards = host.FindAll(e => HasClassToken(e, "wt-core"));
+        await Assert.That(cards.Count).IsEqualTo(8);
+        Element body = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-chart-body"))).HasSingleItem();
+        Element firstCard = cards[0];
+        Element firstIndex = host.FindAll(e => HasClassToken(e, "wt-core-index-svg")).First();
+        Element firstChart = firstCard.Children.First(c => HasClassToken(c, "wt-core-chart")).Children.First(c => HasClassToken(c, "wt-core-chart-svg"));
+        Rect bodyRect = body.GetBoundingClientRect();
+        Rect gridRect = grid.GetBoundingClientRect();
+        Rect cardBefore = firstCard.GetBoundingClientRect();
+        Rect chartBefore = firstChart.GetBoundingClientRect();
+        Rect indexBefore = firstIndex.GetBoundingClientRect();
+        await Assert.That(gridRect.Top).IsLessThanOrEqualTo(bodyRect.Top + 1.5f).Because("the logical CPU grid starts at the top of the chart body");
+        await Assert.That(gridRect.Bottom).IsGreaterThanOrEqualTo(bodyRect.Bottom - 1.5f).Because("the logical CPU grid fills the available chart body height instead of leaving a blank band");
+        await Assert.That(gridRect.Left).IsGreaterThanOrEqualTo(bodyRect.Left - 1f);
+        await Assert.That(gridRect.Right).IsLessThanOrEqualTo(bodyRect.Right + 1f);
+        foreach (Element card in cards)
+        {
+            Rect rect = card.GetBoundingClientRect();
+            await Assert.That(Math.Abs(rect.Width - cardBefore.Width)).IsLessThanOrEqualTo(1.5f).Because($"all logical CPU cards share one size at 1240x800: {rect.Width}x{rect.Height}");
+            await Assert.That(Math.Abs(rect.Height - cardBefore.Height)).IsLessThanOrEqualTo(1.5f);
+            await Assert.That(rect.Top).IsGreaterThanOrEqualTo(bodyRect.Top - 1f);
+            await Assert.That(rect.Bottom).IsLessThanOrEqualTo(bodyRect.Bottom + 1f);
+        }
+
+        await Assert.That(Math.Abs(cards[3].GetBoundingClientRect().Top - cardBefore.Top)).IsLessThan(1.5f).Because("four cards share the first row");
+        await Assert.That(cards[4].GetBoundingClientRect().Top).IsGreaterThan(cardBefore.Bottom - 1f).Because("cores 4-7 wrap to the second row");
+
+        // Changing the viewport relayouts the same cards uniformly: charts and hollow digits stretch/shrink together.
+        host.Resize(960, 600);
+        host.RunFrames(20);
+        List<Element> resizedCards = host.FindAll(e => HasClassToken(e, "wt-core"));
+        await Assert.That(ReferenceEquals(firstCard, resizedCards[0])).IsTrue().Because("window dragging relayouts existing core cards without rebuilding them");
+        Rect cardSmall = resizedCards[0].GetBoundingClientRect();
+        Rect chartSmall = firstChart.GetBoundingClientRect();
+        Rect indexSmall = firstIndex.GetBoundingClientRect();
+        await Assert.That(cardSmall.Width).IsLessThan(cardBefore.Width - 1f);
+        await Assert.That(cardSmall.Height).IsLessThan(cardBefore.Height - 1f);
+        await Assert.That(chartSmall.Width).IsLessThan(chartBefore.Width - 1f);
+        await Assert.That(chartSmall.Height).IsLessThan(chartBefore.Height - 1f).Because($"chart height scales with card height: card {cardBefore.Height}->{cardSmall.Height}, chart {chartBefore.Height}->{chartSmall.Height}");
+        await Assert.That(indexSmall.Width).IsLessThan(indexBefore.Width - 1f);
+        await Assert.That(indexSmall.Height).IsLessThan(indexBefore.Height - 1f);
+        foreach (Element card in resizedCards)
+        {
+            Rect rect = card.GetBoundingClientRect();
+            Rect chartRect = card.Children.First(c => HasClassToken(c, "wt-core-chart")).Children.First(c => HasClassToken(c, "wt-core-chart-svg")).GetBoundingClientRect();
+            await Assert.That(Math.Abs(rect.Width - cardSmall.Width)).IsLessThanOrEqualTo(1.5f);
+            await Assert.That(Math.Abs(rect.Height - cardSmall.Height)).IsLessThanOrEqualTo(1.5f);
+            await Assert.That(chartRect.Width).IsGreaterThan(10f);
+            await Assert.That(chartRect.Height).IsGreaterThan(10f);
+            await Assert.That(chartRect.Right).IsLessThanOrEqualTo(rect.Right + 1f);
+            await Assert.That(chartRect.Bottom).IsLessThanOrEqualTo(rect.Bottom + 1f);
+        }
+
+        // A 32-thread CPU switches to eight columns x four rows and still fills the body at the minimum window.
+        InjectCores(model, 32);
+        host.RunFrames(20);
+        grid = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-cores-grid"))).HasSingleItem();
+        await Assert.That(HasClassToken(grid, "cols-8")).IsTrue();
+        List<Element> denseCards = host.FindAll(e => HasClassToken(e, "wt-core"));
+        await Assert.That(denseCards.Count).IsEqualTo(32);
+        host.Resize(960, 600);
+        host.RunFrames(20);
+        body = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-chart-body"))).HasSingleItem();
+        bodyRect = body.GetBoundingClientRect();
+        grid = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-cores-grid"))).HasSingleItem();
+        gridRect = grid.GetBoundingClientRect();
+        await Assert.That(gridRect.Bottom).IsGreaterThanOrEqualTo(bodyRect.Bottom - 1.5f).Because("32 logical CPU cards still fill the chart body height at 960x600");
+        Rect denseFirst = denseCards[0].GetBoundingClientRect();
+        await Assert.That(denseFirst.Height).IsGreaterThan(12f);
+        foreach (Element card in denseCards)
+        {
+            Rect rect = card.GetBoundingClientRect();
+            await Assert.That(rect.Top).IsGreaterThanOrEqualTo(bodyRect.Top - 1f);
+            await Assert.That(rect.Bottom).IsLessThanOrEqualTo(bodyRect.Bottom + 1f);
+            await Assert.That(rect.Left).IsGreaterThanOrEqualTo(bodyRect.Left - 1f);
+            await Assert.That(rect.Right).IsLessThanOrEqualTo(bodyRect.Right + 1f);
+            await Assert.That(Math.Abs(rect.Width - denseFirst.Width)).IsLessThanOrEqualTo(1.5f);
+            await Assert.That(Math.Abs(rect.Height - denseFirst.Height)).IsLessThanOrEqualTo(1.5f);
+        }
+
+        await Assert.That(Math.Abs(denseCards[7].GetBoundingClientRect().Top - denseFirst.Top)).IsLessThan(1.5f);
+        await Assert.That(denseCards[8].GetBoundingClientRect().Top).IsGreaterThan(denseFirst.Bottom - 1f);
+
+        string css = ShellStyles.Css;
+        await Assert.That(css).Contains("grid-auto-rows: minmax(0, 1fr); gap: 8px; align-content: stretch;");
+        await Assert.That(css).Contains(".wt-page-performance .wt-cores-block.expanded .wt-cores-grid.cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }");
+        await Assert.That(css).Contains(".wt-page-performance .wt-cores-block.expanded .wt-cores-grid.cols-8 { grid-template-columns: repeat(8, minmax(0, 1fr)); }");
+    }
+
+    private static void InjectCores(AppModel model, int count)
+    {
+        SnapshotView snapshot = model.Snapshot.Peek();
+        CpuCoreSample[] cores = Enumerable.Range(0, count)
+            .Select(i => new CpuCoreSample(i, i % 5 == 0 ? 95 : 8 + (i % 4) * 5, 4000 - (i % 8) * 25))
+            .ToArray();
+        CpuSystemMetrics cpu = snapshot.System.Cpu with
+        {
+            LogicalProcessorCount = count,
+            PhysicalCoreCount = Math.Max(1, count / 2),
+            Cores = cores,
+            NumaNodes = [new CpuNumaNodeSample(0, 25)],
+        };
+        SystemMetrics system = snapshot.System with { Cpu = cpu };
+        model.Snapshot.Value = snapshot with { System = system };
+        model.History.Append(system);
+        model.UpdateUi(s => s with { SettingsRevision = s.SettingsRevision + 1 });
     }
 
     [Test]
@@ -1998,7 +2212,7 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(css).Contains(".wt-page-performance .wt-chart-body { flex: 1 1 0; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 8px; padding: 0 2px; overflow: hidden; }");
         await Assert.That(css).Contains("background: transparent; border-radius: 0; border: none; overflow: hidden;");
         await Assert.That(css).Contains(".wt-page-performance .wt-cores-block.expanded { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }");
-        await Assert.That(css).Contains(".wt-page-performance .wt-res-list { flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: 2px; padding: 0; }");
+        await Assert.That(css).Contains(".wt-page-performance .wt-res-list { flex: 1 1 0; min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: 4px; padding: 0; }");
         await Assert.That(css).Contains(".wt-page-performance .wt-gpu-overview { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; gap: 8px; padding: 0 2px; overflow: hidden; }");
     }
 
@@ -3038,7 +3252,7 @@ public sealed class ProcessTableHeadlessTests
     }
 
     [Test]
-    public async Task Performance_sidebar_cards_are_compact_and_keep_fixed_text_width_when_resized()
+    public async Task Performance_sidebar_cards_scale_with_window_and_sidebar_resize()
     {
         AppRuntime runtime = CreateRuntime();
         await runtime.Sampler.SampleOnceAsync();
@@ -3048,29 +3262,135 @@ public sealed class ProcessTableHeadlessTests
         var host = new UiHost(page, 1240, 800);
         page.RefreshNow();
         host.RunFrames(20);
-
-        Element sidebar = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-perf-side"))).HasSingleItem();
-        Element item = host.FindAll(e => HasClassToken(e, "wt-res-item")).First();
-        Element chart = item.Children.First(e => HasClassToken(e, "wt-res-chart"));
-        Element text = item.Children.First(e => HasClassToken(e, "wt-res-text"));
-        Rect chartRect = chart.GetBoundingClientRect();
-        await Assert.That(chartRect.Width).IsCloseTo(88f, 0.6f);
-        await Assert.That(chartRect.Height).IsCloseTo(50f, 0.6f);
-        await Assert.That(text.GetBoundingClientRect().Width).IsCloseTo(196f, 0.6f);
-        await Assert.That(item.GetBoundingClientRect().Height).IsLessThan(80f);
-        Element alignedPanel = host.FindAll(e => HasClassToken(e, "wt-perf-main")).First();
-        await Assert.That(Math.Abs(item.GetBoundingClientRect().Top - alignedPanel.GetBoundingClientRect().Top)).IsLessThan(2f).Because("resource rail cards align with the main panel top edge");
-        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-res-head")).Count).IsEqualTo(0).Because("the resource rail no longer carries a header row");
-
-        page.Model!.SetPerformanceSidebarWidth(PerformanceSettings.MinSidebarWidth);
+        AppModel model = page.Model!;
+        InjectPeripheralMetrics(model);
+        AddGpus(model, 1);
         host.RunFrames(20);
-        sidebar = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-perf-side"))).HasSingleItem();
-        item = host.FindAll(e => HasClassToken(e, "wt-res-item")).First();
-        text = item.Children.First(e => HasClassToken(e, "wt-res-text"));
+
+        Element Sidebar() => host.FindAll(e => HasClassToken(e, "wt-perf-side")).Single();
+        List<Element> Items() => host.FindAll(e => HasClassToken(e, "wt-res-item"));
+        Element ChartOf(Element item) => item.Children.First(e => HasClassToken(e, "wt-res-chart"));
+        Element TextOf(Element item) => item.Children.First(e => HasClassToken(e, "wt-res-text"));
+
+        List<Element> initialItems = Items();
+        await Assert.That(initialItems.Count).IsEqualTo(6);
+        Element sidebar = Sidebar();
         Rect sidebarRect = sidebar.GetBoundingClientRect();
-        await Assert.That(sidebarRect.Width).IsCloseTo((float)PerformanceSettings.MinSidebarWidth, 1.5f);
-        await Assert.That(text.GetBoundingClientRect().Width).IsCloseTo(196f, 0.6f);
-        await Assert.That(item.GetBoundingClientRect().Right).IsGreaterThan(sidebarRect.Right);
+        Element first = initialItems[0];
+        Element firstChart = ChartOf(first);
+        Element firstText = TextOf(first);
+        Rect beforeCard = first.GetBoundingClientRect();
+        Rect beforeChart = firstChart.GetBoundingClientRect();
+        Rect beforeText = firstText.GetBoundingClientRect();
+        await Assert.That(beforeCard.Height).IsBetween(42f, 88f);
+        await Assert.That(beforeCard.Top).IsGreaterThanOrEqualTo(sidebarRect.Top - 1f);
+        await Assert.That(beforeCard.Bottom).IsLessThanOrEqualTo(sidebarRect.Bottom + 1f);
+        await Assert.That(beforeText.Right).IsLessThanOrEqualTo(sidebarRect.Right + 1f);
+        await Assert.That(beforeChart.Right).IsLessThanOrEqualTo(beforeText.Left + 1f).Because("mini chart stays left of its text at the default size");
+        foreach (Element item in initialItems)
+        {
+            Rect rect = item.GetBoundingClientRect();
+            await Assert.That(Math.Abs(rect.Height - beforeCard.Height)).IsLessThanOrEqualTo(0.6f).Because("all sidebar cards share one flexible height rhythm");
+        }
+
+        // Viewport resize alone (no page rebuild) shrinks the frames continuously and keeps them inside the rail.
+        host.Resize(960, 600);
+        host.RunFrames(20);
+        List<Element> resizedItems = Items();
+        await Assert.That(resizedItems.Count).IsEqualTo(initialItems.Count);
+        await Assert.That(ReferenceEquals(first, resizedItems[0])).IsTrue().Because("window resize only relayouts the existing cards instead of rebuilding them");
+        Rect afterCard = resizedItems[0].GetBoundingClientRect();
+        Rect afterChart = ChartOf(resizedItems[0]).GetBoundingClientRect();
+        Rect afterText = TextOf(resizedItems[0]).GetBoundingClientRect();
+        await Assert.That(afterCard.Height).IsLessThan(beforeCard.Height - 4f).Because("sidebar cards shrink naturally with window height");
+        await Assert.That(afterCard.Height).IsGreaterThanOrEqualTo(42f - 0.5f);
+        await Assert.That(afterChart.Height).IsLessThanOrEqualTo(afterCard.Height - 11f);
+        await Assert.That(afterText.Right).IsLessThanOrEqualTo(afterCard.Right + 1f);
+        Rect smallSidebar = Sidebar().GetBoundingClientRect();
+        foreach (Element item in resizedItems)
+        {
+            Rect rect = item.GetBoundingClientRect();
+            await Assert.That(rect.Bottom).IsLessThanOrEqualTo(smallSidebar.Bottom + 1f).Because("all cards fit inside the sidebar at 960x600");
+            await Assert.That(rect.Top).IsGreaterThanOrEqualTo(smallSidebar.Top - 1f);
+            await Assert.That(Math.Abs(rect.Height - afterCard.Height)).IsLessThanOrEqualTo(1.5f);
+        }
+
+        // Sidebar drag resize scales the chart box and flexible text column instead of clipping a fixed 310 px card.
+        host.Resize(1240, 800);
+        host.RunFrames(20);
+        model.SetPerformanceSidebarWidth(PerformanceSettings.MinSidebarWidth);
+        host.RunFrames(20);
+        Element sidebarMin = Sidebar();
+        Rect sidebarMinRect = sidebarMin.GetBoundingClientRect();
+        Element minItem = Items()[0];
+        Rect minCard = minItem.GetBoundingClientRect();
+        Rect minChart = ChartOf(minItem).GetBoundingClientRect();
+        Rect minText = TextOf(minItem).GetBoundingClientRect();
+        await Assert.That(sidebarMinRect.Width).IsCloseTo((float)PerformanceSettings.MinSidebarWidth, 1.5f);
+        await Assert.That(minCard.Right).IsLessThanOrEqualTo(sidebarMinRect.Right + 1f).Because("sidebar cards no longer overflow the rail when dragged narrow");
+        await Assert.That(minChart.Width).IsLessThan(beforeChart.Width - 5f).Because("mini chart boxes scale down with sidebar width");
+        await Assert.That(minText.Width).IsLessThan(beforeText.Width - 5f).Because("the text column flexes with sidebar width");
+        await Assert.That(minText.Left).IsGreaterThanOrEqualTo(minChart.Right - 1f);
+        await Assert.That(minText.Right).IsLessThanOrEqualTo(minCard.Right + 1f);
+
+        model.SetPerformanceSidebarWidth(PerformanceSettings.MaxSidebarWidth);
+        host.RunFrames(20);
+        Element maxItem = Items()[0];
+        Rect maxCard = maxItem.GetBoundingClientRect();
+        Rect maxChart = ChartOf(maxItem).GetBoundingClientRect();
+        Rect maxText = TextOf(maxItem).GetBoundingClientRect();
+        await Assert.That(maxCard.Width).IsCloseTo((float)PerformanceSettings.MaxSidebarWidth, 1.5f);
+        await Assert.That(maxChart.Width).IsGreaterThan(minChart.Width + 5f);
+        await Assert.That(maxText.Width).IsGreaterThan(minText.Width + 5f);
+        await Assert.That(maxText.Right).IsLessThanOrEqualTo(Sidebar().GetBoundingClientRect().Right + 1f);
+
+        // Many resources compress together at the minimum window instead of clipping.
+        host.Resize(960, 600);
+        model.SetPerformanceSidebarWidth(null);
+        AddGpus(model, 4);
+        host.RunFrames(20);
+        List<Element> crowded = Items();
+        await Assert.That(crowded.Count).IsEqualTo(9);
+        Rect crowdedSidebar = Sidebar().GetBoundingClientRect();
+        double crowdedFirstHeight = crowded[0].GetBoundingClientRect().Height;
+        await Assert.That(crowdedFirstHeight).IsGreaterThanOrEqualTo(42f - 0.5f);
+        foreach (Element item in crowded)
+        {
+            Rect rect = item.GetBoundingClientRect();
+            await Assert.That(rect.Top).IsGreaterThanOrEqualTo(crowdedSidebar.Top - 1f).Because("all resource cards stay visible at 960x600");
+            await Assert.That(rect.Bottom).IsLessThanOrEqualTo(crowdedSidebar.Bottom + 1f).Because("adaptive card heights fit nine resources inside the sidebar");
+            await Assert.That(Math.Abs(rect.Height - crowdedFirstHeight)).IsLessThanOrEqualTo(1.5f);
+        }
+
+        string css = ShellStyles.Css;
+        await Assert.That(css).Contains("flex: 1 1 0; height: auto; min-height: 42px; max-height: 88px;");
+        await Assert.That(css).Contains("flex: 0 0 30%; width: 30%; min-width: 64px; max-width: 104px; align-self: stretch; max-height: 66px; margin: auto 0;");
+        await Assert.That(css).Contains(".wt-page-performance .wt-res-text { flex: 1 1 auto; width: auto; min-width: 0;");
+    }
+
+    private static void AddGpus(AppModel model, int count)
+    {
+        SnapshotView snapshot = model.Snapshot.Peek();
+        var gpus = new List<GpuAdapterMetrics>();
+        for (int i = 0; i < count; i++)
+        {
+            gpus.Add(new GpuAdapterMetrics
+            {
+                Index = i,
+                Name = "Test GPU " + i.ToString(CultureInfo.InvariantCulture),
+                BusiestEngine = "3D",
+                UtilizationPercent = MetricValue<double>.Valid(25 + i, MetricSource.Pdh),
+                DedicatedMemoryBytes = 8L * 1024 * 1024 * 1024,
+                DedicatedMemoryUsedBytes = MetricValue<double>.Valid(2L * 1024 * 1024 * 1024, MetricSource.Pdh),
+                SharedMemoryBytes = 16L * 1024 * 1024 * 1024,
+                SharedMemoryUsedBytes = MetricValue<double>.Valid(512L * 1024 * 1024, MetricSource.Pdh),
+            });
+        }
+
+        SystemMetrics system = snapshot.System with { Gpus = gpus };
+        model.Snapshot.Value = snapshot with { System = system };
+        model.History.Append(system);
+        model.UpdateUi(s => s with { SettingsRevision = s.SettingsRevision + 1 });
     }
 
     [Test]

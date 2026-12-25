@@ -2000,7 +2000,7 @@ public sealed class PerformancePage : Component
             return block;
         }
 
-        var grid = new Div { Class = "wt-cores-grid" };
+        var grid = new Div { Class = "wt-cores-grid cols-" + CoreGridColumns(cores.Count).ToString(CultureInfo.InvariantCulture) };
         for (int i = 0; i < cores.Count; i++)
         {
             CpuCoreSample core = cores[i];
@@ -2028,7 +2028,7 @@ public sealed class PerformancePage : Component
                         Class = "wt-core-chart",
                         Children =
                         [
-                            new Div { Class = "wt-core-index-layer", Children = [new Text(index) { Class = "wt-core-index" }] },
+                            new Div { Class = "wt-core-index-layer", Children = [Charts.CoreIndex(index)] },
                             Charts.CoreChart(series, dark, 160, 56),
                         ],
                     },
@@ -2038,6 +2038,36 @@ public sealed class PerformancePage : Component
 
         block.Children.Add(grid);
         return block;
+    }
+
+    private static int CoreGridColumns(int count)
+    {
+        if (count <= 0)
+        {
+            return 1;
+        }
+
+        if (count <= 3)
+        {
+            return count;
+        }
+
+        int best = Math.Min(count, 8);
+        double bestScore = double.MaxValue;
+        int maxColumns = Math.Min(count, 16);
+        for (int columns = 2; columns <= maxColumns; columns++)
+        {
+            int rows = (count + columns - 1) / columns;
+            double cardAspect = 1.86d * rows / columns;
+            double score = Math.Abs(Math.Log(cardAspect / 1.45d)) + ((columns * rows) - count) * 0.35d;
+            if (score < bestScore)
+            {
+                bestScore = score;
+                best = columns;
+            }
+        }
+
+        return best;
     }
 
     private static Node BuildNumaGrid(AppModel model, SnapshotView snapshot, int window, bool dark)
@@ -2746,18 +2776,24 @@ public sealed class PerformancePage : Component
                 break;
             case PerformanceResourceKind.Memory:
                 kindClass = "is-memory";
-                metrics.Add(("使用中", MetricFormatter.FormatBytes(system.Memory.UsedBytes.HasValue ? system.Memory.UsedBytes.Value : null)));
-                metrics.Add(("已压缩", MetricFormatter.FormatBytes(system.Memory.CompressedBytes.HasValue ? system.Memory.CompressedBytes.Value : null)));
+                string usedText = MetricFormatter.FormatBytes(system.Memory.UsedBytes.HasValue ? system.Memory.UsedBytes.Value : null);
+                string compressedText = MetricFormatter.FormatBytes(system.Memory.CompressedBytes.HasValue ? system.Memory.CompressedBytes.Value : null);
+                metrics.Add(("使用中(已压缩)", usedText + " (" + compressedText + ")"));
                 metrics.Add(("可用", MetricFormatter.FormatBytes(system.Memory.AvailableBytes.HasValue ? system.Memory.AvailableBytes.Value : null)));
-                metrics.Add(("已提交 / 上限", (system.Memory.CommitTotalBytes.HasValue ? MetricFormatter.FormatBytes(system.Memory.CommitTotalBytes.Value) : "—") + " / "
-                    + (system.Memory.CommitLimitBytes.HasValue ? MetricFormatter.FormatBytes(system.Memory.CommitLimitBytes.Value) : "—")));
+                metrics.Add(("已提交", MetricFormatter.FormatMemoryPair(
+                    system.Memory.CommitTotalBytes.HasValue ? system.Memory.CommitTotalBytes.Value : null,
+                    system.Memory.CommitLimitBytes.HasValue ? system.Memory.CommitLimitBytes.Value : null)));
                 metrics.Add(("已缓存", MetricFormatter.FormatBytes(system.Memory.CachedBytes.HasValue ? system.Memory.CachedBytes.Value : null)));
                 metrics.Add(("分页缓冲池", MetricFormatter.FormatBytes(system.Memory.PagedPoolBytes.HasValue ? system.Memory.PagedPoolBytes.Value : null)));
                 metrics.Add(("非分页缓冲池", MetricFormatter.FormatBytes(system.Memory.NonPagedPoolBytes.HasValue ? system.Memory.NonPagedPoolBytes.Value : null)));
                 facts.Add(("速度", hardware.Memory.SpeedMhz is { } speed ? speed.ToString(CultureInfo.InvariantCulture) + " MT/s" : "—"));
-                facts.Add(("已用插槽", hardware.Memory.UsedSlots is { } used ? used.ToString(CultureInfo.InvariantCulture) : "—"));
+                facts.Add(("已使用的插槽", hardware.Memory.UsedSlots is { } usedSlots
+                    ? hardware.Memory.TotalSlots is { } totalSlots
+                        ? string.Create(CultureInfo.InvariantCulture, $"{usedSlots}/{totalSlots}")
+                        : usedSlots.ToString(CultureInfo.InvariantCulture)
+                    : hardware.Memory.TotalSlots is { } totalOnly ? "—/" + totalOnly.ToString(CultureInfo.InvariantCulture) : "—"));
                 facts.Add(("外形规格", hardware.Memory.FormFactor ?? "—"));
-                facts.Add(("为硬件保留", system.Memory.HardwareReservedBytes.HasValue ? MetricFormatter.FormatBytes(system.Memory.HardwareReservedBytes.Value) : (hardware.Memory.HardwareReservedBytes is { } hr ? MetricFormatter.FormatBytes(hr) : "—")));
+                facts.Add(("为硬件保留的内存", system.Memory.HardwareReservedBytes.HasValue ? MetricFormatter.FormatBytes(system.Memory.HardwareReservedBytes.Value) : (hardware.Memory.HardwareReservedBytes is { } hr ? MetricFormatter.FormatBytes(hr) : "—")));
                 break;
             case PerformanceResourceKind.Disk:
                 kindClass = "is-disk";

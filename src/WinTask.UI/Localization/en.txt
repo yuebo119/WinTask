@@ -123,6 +123,7 @@ Windows NPU 性能计数器（能力探测） || Windows NPU performance counter
 低 || Low
 低于正常 || Below normal
 使用中 || In use
+使用中(已压缩) || In use (compressed)
 使用中 /  || In use / 
 使用中（放电） || In use (discharging)
 使用电池 || On battery
@@ -314,11 +315,13 @@ GPU 引擎包含 {0} || GPU engine contains {0}
 已恢复任务管理器默认行为 || Task Manager default behavior restored
 已挂起 || Suspended
 已接通电源 || AC connected
+已提交 || Committed
 已提交 / 上限 || Commit / Limit
 已提升 || Elevated
 已是最新版本 || Up to date
 已暂停 || Paused
 已暂停 · 保留最后快照 || Paused · keeping last snapshot
+已使用的插槽 || Slots used
 已用插槽 || Used slots
 已由 WinTask 启用 || Enabled by WinTask
 已缓存 || Cached
