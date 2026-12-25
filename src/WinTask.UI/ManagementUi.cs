@@ -246,7 +246,7 @@ internal static class ManagementUi
         var main = new Div { Class = "wt-sheet-head-main" };
         if (icon is not null)
         {
-            main.Children.Add(icon);
+            main.Children.Add(new Div { Class = "wt-sheet-icon", Children = [icon] });
         }
 
         var badgeHost = new Div { Class = "wt-sheet-badges", Children = badges };
@@ -278,6 +278,35 @@ internal static class ManagementUi
             Actions = actions,
             Body = new Div { Class = "wt-sheet-body", Children = body },
         };
+    }
+
+    public static Div SheetCardHead(string title, string? sub = null)
+    {
+        var children = new NodeList
+        {
+            new Text(title) { Class = "wt-detail-card-title" },
+        };
+        if (!string.IsNullOrWhiteSpace(sub))
+        {
+            children.Add(new Text(sub) { Class = "wt-detail-card-sub" });
+        }
+
+        return new Div { Class = "wt-detail-card-head", Children = children };
+    }
+
+    public static Div DetailStat(string label, string value, string? sub = null)
+    {
+        var children = new NodeList
+        {
+            new Text(label) { Class = "wt-detail-stat-label" },
+            new Text(value) { Class = "wt-detail-stat-value" },
+        };
+        if (!string.IsNullOrWhiteSpace(sub))
+        {
+            children.Add(new Text(sub) { Class = "wt-detail-stat-sub" });
+        }
+
+        return new Div { Class = "wt-detail-stat", Children = children };
     }
 
     public static string ServiceStateClass(ServiceState state) => state switch

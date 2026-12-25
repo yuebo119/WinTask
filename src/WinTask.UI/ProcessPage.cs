@@ -817,7 +817,6 @@ public sealed class ProcessPage : Component
             identityKv.Children.Add(UiKit.Kv("启动时间", UiKit.FormatStartTime(row.StartTimeUtc)));
             identitySection.Children.Add(identityKv);
             body.Add(identitySection);
-            body.Add(BuildDiagnosticsCard(model, ui, row));
 
             // Details card.
             var detailsSection = new Div { Class = "wt-sheet-card" };
@@ -946,6 +945,7 @@ public sealed class ProcessPage : Component
             }
 
             body.Add(windowsCard);
+            body.Add(BuildDiagnosticsCard(model, ui, row));
 
             return new DetailSheetPanel
             {
@@ -1233,16 +1233,7 @@ public sealed class ProcessPage : Component
         return string.Join('\n', lines);
     }
 
-    private static Node DetailStat(string label, string value, string sub) => new Div
-    {
-        Class = "wt-detail-stat",
-        Children =
-        [
-            new Text(label) { Class = "wt-detail-stat-label" },
-            new Text(value) { Class = "wt-detail-stat-value" },
-            new Text(sub) { Class = "wt-detail-stat-sub" },
-        ],
-    };
+    private static Node DetailStat(string label, string value, string sub) => ManagementUi.DetailStat(label, value, sub);
 
     private static string DisplayStatus(string status) => status is "效率模式" or "已挂起" or "无响应" ? status : "运行中";
 

@@ -512,8 +512,28 @@ public sealed class StartupPage : Component
             });
         }
 
+        var overview = new Div { Class = "wt-sheet-section" };
+        overview.Children.Add(new Text("概况") { Class = "wt-section-title" });
+        var overviewGrid = new Div { Class = "wt-detail-grid" };
+        overviewGrid.Children.Add(ManagementUi.DetailStat(
+            "状态",
+            item.IsEnabled ? "已启用" : "已禁用",
+            item.IsInvalid ? "已失效" : null));
+        overviewGrid.Children.Add(ManagementUi.DetailStat(
+            "启动影响",
+            ImpactText(model, item.Id)));
+        overviewGrid.Children.Add(ManagementUi.DetailStat(
+            "所需权限",
+            item.RequiresAdmin ? "管理员（按次 UAC）" : "标准权限"));
+        overviewGrid.Children.Add(ManagementUi.DetailStat(
+            "位置",
+            StartupViewLogic.LocationKindText(item.Location),
+            StartupViewLogic.LocationScopeText(item)));
+        overview.Children.Add(overviewGrid);
+        body.Add(overview);
+
         var identity = new Div { Class = "wt-sheet-card" };
-        identity.Children.Add(new Text("启动项") { Class = "wt-detail-card-title" });
+        identity.Children.Add(ManagementUi.SheetCardHead("启动项", "配置与状态"));
         var kv = new Div { Class = "wt-kv-list" };
         kv.Children.Add(UiKit.Kv("名称", item.Name));
         kv.Children.Add(UiKit.Kv("发布者", item.Publisher));
@@ -527,7 +547,7 @@ public sealed class StartupPage : Component
         body.Add(identity);
 
         var commandCard = new Div { Class = "wt-sheet-card" };
-        commandCard.Children.Add(new Text("位置与命令") { Class = "wt-detail-card-title" });
+        commandCard.Children.Add(ManagementUi.SheetCardHead("位置与命令", "启动来源与命令"));
         var commandKv = new Div { Class = "wt-kv-list" };
         commandKv.Children.Add(UiKit.Kv("位置详情", SensitiveDisplay.Text(model, item.LocationDetail), "mono"));
         commandKv.Children.Add(UiKit.Kv("注册表路径", SensitiveDisplay.Text(model, item.RegistryPath is null ? null : item.RegistryHive + "\\" + item.RegistryPath), "mono"));

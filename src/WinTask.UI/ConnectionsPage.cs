@@ -670,8 +670,38 @@ public sealed class ConnectionsPage : Component
         actions.Children.Add(UiKit.Button("复制详情", () => _ = model.CopyTextAndToastAsync(BuildConnectionDetailText(model, connection), "已复制连接详情"), "ghost small", icon: WtIcons.Copy));
 
         var body = new NodeList();
+        var overview = new Div { Class = "wt-sheet-section" };
+        overview.Children.Add(new Text("概况") { Class = "wt-section-title" });
+        var overviewGrid = new Div { Class = "wt-detail-grid" };
+        string ipVersion = connection.Family == ConnectionAddressFamily.IPv6 ? "IPv6" : "IPv4";
+        overviewGrid.Children.Add(ManagementUi.DetailStat(
+            "协议",
+            ConnectionViewLogic.ProtocolText(connection) + " · " + ipVersion));
+        overviewGrid.Children.Add(ManagementUi.DetailStat(
+            "状态",
+            ConnectionViewLogic.StateText(connection)));
+        bool hasTraffic = connection.SentBytes is not null || connection.ReceivedBytes is not null;
+        string trafficValue = hasTraffic
+            ? MetricFormatter.FormatBytes((connection.SentBytes ?? 0) + (connection.ReceivedBytes ?? 0))
+            : MetricFormatter.NotAvailable;
+        string trafficSub = hasTraffic
+            ? string.Create(
+                CultureInfo.InvariantCulture,
+                $"发送 {MetricFormatter.FormatBytes(connection.SentBytes ?? 0)} · 接收 {MetricFormatter.FormatBytes(connection.ReceivedBytes ?? 0)}")
+            : "需要每连接 ETW 观测";
+        overviewGrid.Children.Add(ManagementUi.DetailStat("流量", trafficValue, trafficSub));
+        string durationValue = connection.Duration is { } duration
+            ? duration.ToString(@"hh\:mm\:ss", CultureInfo.InvariantCulture)
+            : MetricFormatter.NotAvailable;
+        overviewGrid.Children.Add(ManagementUi.DetailStat(
+            "时长",
+            durationValue,
+            connection.Duration is null ? "需要连接建立观测" : null));
+        overview.Children.Add(overviewGrid);
+        body.Add(overview);
+
         var endpoint = new Div { Class = "wt-sheet-card" };
-        endpoint.Children.Add(new Text("端点") { Class = "wt-detail-card-title" });
+        endpoint.Children.Add(ManagementUi.SheetCardHead("端点", "本地与远端地址"));
         var kv = new Div { Class = "wt-kv-list" };
         kv.Children.Add(UiKit.Kv("协议", ConnectionViewLogic.ProtocolText(connection) + (connection.Family == ConnectionAddressFamily.IPv6 ? " · IPv6" : " · IPv4")));
         kv.Children.Add(UiKit.Kv("本地地址", SensitiveDisplay.Text(model, connection.LocalAddress), "mono"));
@@ -683,7 +713,7 @@ public sealed class ConnectionsPage : Component
         body.Add(endpoint);
 
         var process = new Div { Class = "wt-sheet-card" };
-        process.Children.Add(new Text(Loc.T("进程", "card")) { Class = "wt-detail-card-title" });
+        process.Children.Add(ManagementUi.SheetCardHead(Loc.T("进程", "card"), "按 PID 归属"));
         var pKv = new Div { Class = "wt-kv-list" };
         pKv.Children.Add(UiKit.Kv(Loc.T("进程", "card"), connectionTitle));
         if (!string.IsNullOrWhiteSpace(connection.ProcessDisplayName)
@@ -701,14 +731,6 @@ public sealed class ConnectionsPage : Component
         pKv.Children.Add(UiKit.Kv("路径", SensitiveDisplay.Text(model, connection.ProcessPath), "mono"));
         process.Children.Add(pKv);
         body.Add(process);
-
-        var flow = new Div { Class = "wt-sheet-card" };
-        flow.Children.Add(new Text("流量与时长") { Class = "wt-detail-card-title" });
-        var fKv = new Div { Class = "wt-kv-list" };
-        fKv.Children.Add(UiKit.Kv("流量", connection.SentBytes is null && connection.ReceivedBytes is null ? "—（需要每连接 ETW 观测）" : MetricFormatter.FormatBytes((connection.SentBytes ?? 0) + (connection.ReceivedBytes ?? 0))));
-        fKv.Children.Add(UiKit.Kv("时长", connection.Duration is null ? "—（需要连接建立观测）" : connection.Duration.Value.ToString(@"hh\:mm\:ss", CultureInfo.InvariantCulture)));
-        flow.Children.Add(fKv);
-        body.Add(flow);
 
         return ManagementUi.Sheet(model, "连接详情", header, actions, body);
     }

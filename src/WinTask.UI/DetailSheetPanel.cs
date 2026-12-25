@@ -31,6 +31,8 @@ public sealed class DetailSheetPanel : Component
 
     public bool Animated { get; set; }
 
+    public bool Leaving { get; set; }
+
     public string AriaLabel { get; set; } = "详情";
 
     public Node? Header { get; set; }
@@ -89,7 +91,7 @@ public sealed class DetailSheetPanel : Component
 
         var panel = new Div
         {
-            Class = "wt-sheet-panel" + (Animated ? " wt-sheet-enter" : string.Empty),
+            Class = "wt-sheet-panel" + (Leaving ? " wt-sheet-leave" : Animated ? " wt-sheet-enter" : string.Empty),
             AriaLabel = AriaLabel,
             Ref = _panelRef,
             Style = style,
@@ -108,6 +110,7 @@ public sealed class DetailSheetPanel : Component
 
         return ReferenceEquals(Model, panel.Model)
             && Animated == panel.Animated
+            && Leaving == panel.Leaving
             && AriaLabel == panel.AriaLabel
             && ReferenceEquals(Header, panel.Header)
             && ReferenceEquals(Actions, panel.Actions)
@@ -123,6 +126,7 @@ public sealed class DetailSheetPanel : Component
 
         Model = panel.Model;
         Animated = panel.Animated;
+        Leaving = panel.Leaving;
         AriaLabel = panel.AriaLabel;
         Header = panel.Header;
         Actions = panel.Actions;

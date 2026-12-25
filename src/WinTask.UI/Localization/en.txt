@@ -2463,3 +2463,15 @@ GPU 引擎视图：单引擎 || GPU engine view: Single-engine
 当前环境不支持更新检查 || Update checks are not supported in this environment
 {0} 个 · 8 列 × {1} 行 · 滚动查看全部 || {0} processors · 8 × {1} rows · Scroll to view all
 逻辑处理器 {0} 个 || {0} logical processors
+概况 || Overview
+服务启动方式 || Service startup mode
+当前未运行 || Not running
+服务配置与运行状态 || Service configuration and runtime state
+服务依赖关系 || Service dependencies
+配置与状态 || Configuration and state
+启动来源与命令 || Startup source and command
+需要每连接 ETW 观测 || Requires per-connection ETW observation
+需要连接建立观测 || Requires connection-establishment observation
+发送 {0} · 接收 {1} || Sent {0} · Received {1}
+本地与远端地址 || Local and remote addresses
+按 PID 归属 || Attributed by PID

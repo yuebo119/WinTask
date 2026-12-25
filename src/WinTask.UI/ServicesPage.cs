@@ -492,19 +492,20 @@ public sealed class ServicesPage : Component
 
     private static ContextMenuItem StartTypeItem(AppModel model, ServiceInfo service, ServiceStartTypeOption option)
     {
-        bool current = option switch
-        {
-            ServiceStartTypeOption.Automatic => service.StartType == ServiceStartType.Automatic && !service.DelayedAutoStart,
-            ServiceStartTypeOption.AutomaticDelayed => service.StartType == ServiceStartType.Automatic && service.DelayedAutoStart,
-            ServiceStartTypeOption.Manual => service.StartType == ServiceStartType.Manual,
-            ServiceStartTypeOption.Disabled => service.StartType == ServiceStartType.Disabled,
-            _ => false,
-        };
         return new ContextMenuItem(
             Loc.T(ManagementProtection.StartTypeOptionText(option), "starttype"),
-            Checked: current,
+            Checked: IsCurrentStartType(service, option),
             Invoke: () => model.RequestServiceStartType(service, option));
     }
+
+    private static bool IsCurrentStartType(ServiceInfo service, ServiceStartTypeOption option) => option switch
+    {
+        ServiceStartTypeOption.Automatic => service.StartType == ServiceStartType.Automatic && !service.DelayedAutoStart,
+        ServiceStartTypeOption.AutomaticDelayed => service.StartType == ServiceStartType.Automatic && service.DelayedAutoStart,
+        ServiceStartTypeOption.Manual => service.StartType == ServiceStartType.Manual,
+        ServiceStartTypeOption.Disabled => service.StartType == ServiceStartType.Disabled,
+        _ => false,
+    };
 
     public static Node? BuildDetailSheet(AppModel model, UiState ui, IReadOnlyList<ServiceInfo> services)
     {
@@ -563,8 +564,29 @@ public sealed class ServicesPage : Component
             icon: WtIcons.X));
 
         var body = new NodeList();
+        var overview = new Div { Class = "wt-sheet-section" };
+        overview.Children.Add(new Text("概况") { Class = "wt-section-title" });
+        var overviewGrid = new Div { Class = "wt-detail-grid" };
+        overviewGrid.Children.Add(ManagementUi.DetailStat(
+            "状态",
+            ServiceViewLogic.StateText(service.Status),
+            service.IsProtected ? "受保护" : null));
+        overviewGrid.Children.Add(ManagementUi.DetailStat(
+            "启动类型",
+            ManagementUi.StartTypeText(service),
+            "服务启动方式"));
+        overviewGrid.Children.Add(ManagementUi.DetailStat(
+            "PID",
+            service.Pid?.ToString(CultureInfo.InvariantCulture) ?? MetricFormatter.NotAvailable,
+            service.Pid is null ? "当前未运行" : null));
+        overviewGrid.Children.Add(ManagementUi.DetailStat(
+            "组",
+            string.IsNullOrWhiteSpace(service.Group) ? MetricFormatter.NotAvailable : service.Group));
+        overview.Children.Add(overviewGrid);
+        body.Add(overview);
+
         var statusCard = new Div { Class = "wt-sheet-card" };
-        statusCard.Children.Add(new Text("常规") { Class = "wt-detail-card-title" });
+        statusCard.Children.Add(ManagementUi.SheetCardHead("常规", "服务配置与运行状态"));
         var kv = new Div { Class = "wt-kv-list" };
         kv.Children.Add(UiKit.Kv("服务名称", service.Name));
         kv.Children.Add(UiKit.Kv("显示名称", service.DisplayName));
@@ -579,7 +601,7 @@ public sealed class ServicesPage : Component
         body.Add(statusCard);
 
         var startupCard = new Div { Class = "wt-sheet-card" };
-        startupCard.Children.Add(new Text("启动类型") { Class = "wt-detail-card-title" });
+        startupCard.Children.Add(ManagementUi.SheetCardHead("启动类型", "服务启动方式"));
         var startupButtons = new Div { Class = "wt-sheet-actions-inline" };
         foreach (ServiceStartTypeOption option in new[]
                  {
@@ -587,14 +609,15 @@ public sealed class ServicesPage : Component
                  })
         {
             ServiceStartTypeOption captured = option;
-            startupButtons.Children.Add(UiKit.Button(Loc.T(ManagementProtection.StartTypeOptionText(captured), "starttype"), () => model.RequestServiceStartType(service, captured), "small"));
+            string optionClass = IsCurrentStartType(service, captured) ? "small active" : "small";
+            startupButtons.Children.Add(UiKit.Button(Loc.T(ManagementProtection.StartTypeOptionText(captured), "starttype"), () => model.RequestServiceStartType(service, captured), optionClass));
         }
 
         startupCard.Children.Add(startupButtons);
         body.Add(startupCard);
 
         var depsCard = new Div { Class = "wt-sheet-card" };
-        depsCard.Children.Add(new Text("依赖") { Class = "wt-detail-card-title" });
+        depsCard.Children.Add(ManagementUi.SheetCardHead("依赖", "服务依赖关系"));
         var depsKv = new Div { Class = "wt-kv-list" };
         depsKv.Children.Add(UiKit.Kv("依赖的服务", service.Dependencies.Count == 0 ? "—" : string.Join(", ", service.Dependencies), "mono"));
         depsKv.Children.Add(UiKit.Kv("被依赖", service.Dependents.Count == 0 ? "—" : string.Join(", ", service.Dependents), "mono"));

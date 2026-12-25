@@ -7449,7 +7449,7 @@ public sealed class ProcessTableHeadlessTests
         AppRuntime runtime = CreateRuntime();
         await runtime.Sampler.SampleOnceAsync();
         var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
-        var host = new UiHost(page, 1240, 800);
+        var host = new UiHost(page, 1240, 800, manualClock: true);
         page.RefreshNow();
         host.RunFrames(20);
         AppModel model = page.Model!;
@@ -7457,9 +7457,15 @@ public sealed class ProcessTableHeadlessTests
         model.OpenDetail(first.ToRow());
         host.RunFrames(20);
 
+        Element content = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-content"))).HasSingleItem();
         Element panel = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-sheet-panel"))).HasSingleItem();
+        Rect contentRect = content.GetBoundingClientRect();
+        Rect panelRect = panel.GetBoundingClientRect();
+        await Assert.That(Math.Abs(panelRect.Right - contentRect.Right)).IsLessThanOrEqualTo(1f).Because("the detail drawer is anchored to the window's right edge, not the left");
+        await Assert.That(panelRect.Left).IsGreaterThan(contentRect.Left + (contentRect.Width * 0.25f));
         await Assert.That(HasClassToken(panel, "wt-sheet-enter")).IsFalse().Because("offscreen screenshots and non-animated hosts render the final sheet state");
         await Assert.That(panel.Children.Any(e => HasClassToken(e, "wt-sheet-header"))).IsTrue();
+        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-sheet-icon")).Count).IsEqualTo(1);
         await Assert.That(host.FindAll(e => HasClassToken(e, "wt-sheet-header")).Count).IsEqualTo(1);
         await Assert.That(host.FindAll(e => HasClassToken(e, "wt-sheet-body")).Count).IsEqualTo(1);
         List<Element> badges = host.FindAll(e => HasClassToken(e, "wt-sheet-badges"));
@@ -7472,15 +7478,198 @@ public sealed class ProcessTableHeadlessTests
         model.OpenDetail(first.ToRow());
         host.RunFrames(1);
         Element animatedPanel = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-sheet-panel"))).HasSingleItem();
-        await Assert.That(HasClassToken(animatedPanel, "wt-sheet-enter")).IsTrue().Because("opening the detail sheet in the live shell plays the slide-in animation");
+        await Assert.That(HasClassToken(animatedPanel, "wt-sheet-enter")).IsTrue().Because("opening the detail sheet in the live shell plays the right-edge slide-in animation");
+        Rect animatedRect = animatedPanel.GetBoundingClientRect();
+        await Assert.That(animatedRect.Right).IsGreaterThanOrEqualTo(contentRect.Right - 1f).Because("the slide-in animation starts from the right edge and never enters from the left");
+
+        model.CloseDetail();
+        host.RunFrames(6);
+        Element leavingPanel = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-sheet-panel"))).HasSingleItem();
+        await Assert.That(HasClassToken(leavingPanel, "wt-sheet-leave")).IsTrue().Because("closing the detail drawer slides it back out toward the right edge");
+        await Assert.That(HasClassToken(leavingPanel, "wt-sheet-enter")).IsFalse();
+        host.AdvanceHover(260);
+        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-sheet-panel")).Count).IsEqualTo(0).Because("the leaving drawer unmounts after its slide-out animation completes");
 
         string css = ShellStyles.Css;
-        await Assert.That(css).Contains(".wt-sheet-panel.wt-sheet-enter { animation: wt-sheet-in-right var(--wt-motion-layout) var(--wt-ease-out) both; }");
+        await Assert.That(css).Contains("--wt-motion-sheet-in: 260ms;");
+        await Assert.That(css).Contains("--wt-motion-sheet-out: 200ms;");
+        await Assert.That(css).Contains(".wt-sheet-panel.wt-sheet-enter { animation: wt-sheet-in-right var(--wt-motion-sheet-in) var(--wt-ease-out) both; }");
+        await Assert.That(css).Contains(".wt-sheet-panel.wt-sheet-leave { animation: wt-sheet-out-right var(--wt-motion-sheet-out) var(--wt-ease-standard) both; pointer-events: none; }");
         await Assert.That(css).Contains("@keyframes wt-sheet-in-right {");
-        await Assert.That(css).Contains("from { opacity: 0.001; transform: translateX(100%); }");
+        await Assert.That(css).Contains("from { transform: translate3d(100%, 0, 0); }");
+        await Assert.That(css).Contains("@keyframes wt-sheet-out-right {");
+        await Assert.That(css).Contains("to { transform: translate3d(100%, 0, 0); }");
         await Assert.That(css).Contains("@keyframes wt-sheet-in-up {");
+        await Assert.That(css).Contains("@keyframes wt-sheet-out-down {");
         await Assert.That(css).Contains(".wt-sheet-panel.wt-sheet-enter { animation-name: wt-sheet-in-up; }");
-        await Assert.That(css).Contains(".wt-sheet-card, .wt-sheet-body > .wt-info-card { padding: 12px 14px; border-radius: 8px; border: none; background: var(--wt-surface);");
+        await Assert.That(css).Contains(".wt-sheet-panel.wt-sheet-leave { animation-name: wt-sheet-out-down; }");
+        await Assert.That(css).Contains(".wt-sheet-card, .wt-sheet-body > .wt-info-card { padding: 13px 15px; border-radius: 10px; border: 1px solid var(--wt-border-subtle); background: var(--wt-surface);");
+        await Assert.That(css).Contains("position: absolute; top: 0; right: 0; bottom: 0; left: auto;");
+    }
+
+    [Test]
+    public async Task Detail_drawers_share_right_edge_layout_and_targeted_sections_across_pages()
+    {
+        var services = new FakeServiceStore();
+        services.Items.Add(new ServiceInfo("AlphaSvc", "Alpha Service", "Alpha description", ServiceState.Running, ServiceStartType.Automatic, false, 100, "LocalSystem", @"C:\Program Files\Alpha\Alpha.exe", "Net", [], [], false, false));
+        var startup = new FakeStartupStore();
+        startup.Items.Add(new StartupItem("alpha", "Alpha Startup", "Alpha Publisher", "有效", true, StartupLocationKind.RegistryCurrentUser, "\"C:\\Program Files\\Alpha\\alpha.exe\" --token secret", @"C:\Program Files\Alpha\alpha.exe", false, false, "HKCU\\Run"));
+        var connections = new FakeConnectionStore();
+        connections.Items.Add(new ConnectionInfo("tcp", ConnectionProtocol.Tcp, ConnectionAddressFamily.IPv4, "192.168.1.20", 50500, "10.0.0.5", 443, ConnectionState.Established, 100, "alpha.exe", @"C:\Program Files\Alpha\alpha.exe", new ProcessKey(100, 1000), 2048, 4096, TimeSpan.FromSeconds(90)));
+        connections.Items.Add(new ConnectionInfo("udp", ConnectionProtocol.Udp, ConnectionAddressFamily.IPv4, "0.0.0.0", 5353, "*", 0, ConnectionState.Unknown, 0, "System", null, null));
+        AppRuntime runtime = CreateRuntime(services: services, startup: startup, connections: connections);
+        await runtime.Sampler.SampleOnceAsync();
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames(20);
+        AppModel model = page.Model!;
+        model.AutoSave = false;
+
+        async Task VerifyRightSheetAsync(string name)
+        {
+            Element content = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-content"))).HasSingleItem();
+            Element panel = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-sheet-panel"))).HasSingleItem();
+            Rect contentRect = content.GetBoundingClientRect();
+            Rect panelRect = panel.GetBoundingClientRect();
+            await Assert.That(Math.Abs(panelRect.Right - contentRect.Right)).IsLessThanOrEqualTo(1f).Because($"{name} detail drawer is anchored to the right edge");
+            await Assert.That(panelRect.Left).IsGreaterThan(contentRect.Left + (contentRect.Width * 0.25f)).Because($"{name} detail drawer does not cover the left side");
+            await Assert.That(panelRect.Width).IsBetween(360f, 640f);
+            await Assert.That(host.FindAll(e => HasClassToken(e, "wt-sheet-icon")).Count).IsEqualTo(1).Because($"{name} detail uses the unified header icon tile");
+            List<Element> cards = host.FindAll(e => HasClassToken(e, "wt-sheet-card") || HasClassToken(e, "wt-info-card"));
+            await Assert.That(cards.Count).IsGreaterThanOrEqualTo(2).Because($"{name} detail groups content into unified cards");
+        }
+
+        // Process
+        model.OpenDetail(model.Snapshot.Peek().Rows[0].ToRow());
+        host.RunFrames(20);
+        await VerifyRightSheetAsync("process");
+        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-detail-stat")).Count).IsGreaterThanOrEqualTo(6);
+        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-sheet-card")).Count).IsGreaterThanOrEqualTo(3);
+        model.CloseDetail();
+        host.RunFrames(4);
+
+        // Service
+        model.SetPage(AppPage.Services);
+        await model.LoadServicesAsync();
+        host.RunFrames(20);
+        model.OpenServiceDetail(services.Items[0]);
+        host.RunFrames(20);
+        await VerifyRightSheetAsync("service");
+        string serviceSheet = host.Root.RootElement.TextContent;
+        await Assert.That(serviceSheet).Contains("概况").WithComparison(StringComparison.Ordinal);
+        await Assert.That(serviceSheet).Contains("服务配置与运行状态").WithComparison(StringComparison.Ordinal);
+        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-detail-stat")).Count).IsEqualTo(4);
+        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-sheet-card")).Count).IsEqualTo(3);
+        Element selectedStartType = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-btn") && HasClassToken(e, "active"))).HasSingleItem();
+        await Assert.That(selectedStartType.TextContent).Contains("自动").WithComparison(StringComparison.Ordinal);
+        model.CloseServiceDetail();
+        host.RunFrames(4);
+
+        // Startup
+        model.SetPage(AppPage.Startup);
+        await model.LoadStartupAsync();
+        host.RunFrames(20);
+        model.OpenStartupDetail(startup.Items[0]);
+        host.RunFrames(20);
+        await VerifyRightSheetAsync("startup");
+        string startupSheet = host.Root.RootElement.TextContent;
+        await Assert.That(startupSheet).Contains("概况").WithComparison(StringComparison.Ordinal);
+        await Assert.That(startupSheet).Contains("配置与状态").WithComparison(StringComparison.Ordinal);
+        await Assert.That(startupSheet).Contains("启动来源与命令").WithComparison(StringComparison.Ordinal);
+        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-detail-stat")).Count).IsEqualTo(4);
+        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-sheet-card")).Count).IsEqualTo(2);
+        model.CloseStartupDetail();
+        host.RunFrames(4);
+
+        // Connections
+        model.SetPage(AppPage.Connections);
+        await model.LoadConnectionsAsync();
+        host.RunFrames(20);
+        model.OpenConnectionDetail(connections.Items[0]);
+        host.RunFrames(20);
+        await VerifyRightSheetAsync("connection");
+        string connectionSheet = host.Root.RootElement.TextContent;
+        await Assert.That(connectionSheet).Contains("概况").WithComparison(StringComparison.Ordinal);
+        await Assert.That(connectionSheet).Contains("本地与远端地址").WithComparison(StringComparison.Ordinal);
+        await Assert.That(connectionSheet).Contains("流量").WithComparison(StringComparison.Ordinal);
+        await Assert.That(connectionSheet).Contains("时长").WithComparison(StringComparison.Ordinal);
+        await Assert.That(connectionSheet).Contains("00:01:30").WithComparison(StringComparison.Ordinal);
+        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-detail-stat")).Count).IsEqualTo(4);
+        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-sheet-card")).Count).IsEqualTo(2);
+        model.CloseConnectionDetail();
+        host.RunFrames(4);
+        model.OpenConnectionDetail(connections.Items[1]);
+        host.RunFrames(20);
+        await VerifyRightSheetAsync("connection-missing-metrics");
+        string missingConnectionSheet = host.Root.RootElement.TextContent;
+        await Assert.That(missingConnectionSheet).Contains("需要每连接 ETW 观测").WithComparison(StringComparison.Ordinal);
+        await Assert.That(missingConnectionSheet).Contains("需要连接建立观测").WithComparison(StringComparison.Ordinal);
+    }
+
+    [Test]
+    public async Task Danger_buttons_use_muted_clay_palette_and_status_badge_blends_with_the_status_bar()
+    {
+        string css = ShellStyles.Css;
+        await Assert.That(css).Contains("--wt-destructive: #b3544c;");
+        await Assert.That(css).Contains("--wt-destructive-hover: #9c4740;");
+        await Assert.That(css).Contains("--wt-danger: #9f4a43;");
+        await Assert.That(css).Contains("--wt-danger-soft: rgba(159, 74, 67, 0.10);");
+        await Assert.That(css).Contains("--wt-danger-border: rgba(159, 74, 67, 0.24);");
+        await Assert.That(css).Contains("--wt-destructive: #a65e57;");
+        await Assert.That(css).Contains("--wt-destructive-hover: #b56b64;");
+        await Assert.That(css).Contains("--wt-danger: #d99a93;");
+        await Assert.That(css).Contains("--wt-danger-soft: rgba(217, 154, 147, 0.12);");
+        await Assert.That(css).Contains("--wt-danger-border: rgba(217, 154, 147, 0.26);");
+        await Assert.That(css).Contains(".wt-btn.danger-soft { color: var(--wt-danger); background: var(--wt-surface); border-color: transparent; }");
+        await Assert.That(css).Contains(".wt-btn.danger-soft:hover { background: var(--wt-danger-soft); border-color: transparent; box-shadow: inset 0 0 0 1px var(--wt-danger-border); }");
+        await Assert.That(css).Contains(".wt-btn.danger:hover { background: var(--wt-destructive-hover); }");
+        await Assert.That(css).Contains(".wt-menu-item.destructive { color: var(--wt-danger); }");
+        await Assert.That(css).Contains(".wt-win-btn.close:hover { background: var(--wt-destructive); color: #ffffff; }");
+        await Assert.That(css).Contains(".wt-toast.error { background: var(--wt-destructive); color: #ffffff; }");
+        await Assert.That(css).Contains(".wt-app[data-wt-dark=\"true\"] .wt-sheet-panel { background: var(--wt-card); }");
+        await Assert.That(css).Contains(".wt-statusbar .wt-status-badge { flex: none; white-space: nowrap; background: var(--wt-status-bg); border-color: transparent; color: var(--wt-fg2); }");
+
+        AppRuntime runtime = CreateRuntime();
+        await runtime.Sampler.SampleOnceAsync();
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames(20);
+        AppModel model = page.Model!;
+        model.AutoSave = false;
+
+        async Task<(int DR, int DG, int DB)> BadgeDiffAgainstBarAsync()
+        {
+            Element statusbar = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-statusbar"))).HasSingleItem();
+            Element badge = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-status-badge") && e.TextContent.Contains("标准权限", StringComparison.Ordinal))).HasSingleItem();
+            Rect barRect = statusbar.GetBoundingClientRect();
+            Rect badgeRect = badge.GetBoundingClientRect();
+            byte[] pixels = RenderFrame(host);
+            (byte R, byte G, byte B) Sample(double x, double y)
+            {
+                int ix = (int)MathF.Round((float)x);
+                int iy = (int)MathF.Round((float)y);
+                int offset = ((iy * 1240) + ix) * 4;
+                return (pixels[offset], pixels[offset + 1], pixels[offset + 2]);
+            }
+
+            (byte R, byte G, byte B) bar = Sample(barRect.Left + (barRect.Width * 0.5f), barRect.Top + 4f);
+            (byte R, byte G, byte B) badgeBg = Sample(badgeRect.Left + 3f, badgeRect.Top + (badgeRect.Height * 0.5f));
+            return (Math.Abs((int)badgeBg.R - bar.R), Math.Abs((int)badgeBg.G - bar.G), Math.Abs((int)badgeBg.B - bar.B));
+        }
+
+        (int DR, int DG, int DB) lightDiff = await BadgeDiffAgainstBarAsync();
+        await Assert.That(lightDiff.DR).IsLessThanOrEqualTo(8).Because("light privilege badge background blends into the status bar");
+        await Assert.That(lightDiff.DG).IsLessThanOrEqualTo(8);
+        await Assert.That(lightDiff.DB).IsLessThanOrEqualTo(8);
+
+        model.UpdateSettings(s => s.Appearance.Theme = WinTask.Domain.AppTheme.Dark);
+        host.RunFrames(20);
+        (int DR, int DG, int DB) darkDiff = await BadgeDiffAgainstBarAsync();
+        await Assert.That(darkDiff.DR).IsLessThanOrEqualTo(8).Because("dark privilege badge background blends into the status bar");
+        await Assert.That(darkDiff.DG).IsLessThanOrEqualTo(8);
+        await Assert.That(darkDiff.DB).IsLessThanOrEqualTo(8);
     }
 
     [Test]
