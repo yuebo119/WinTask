@@ -30,7 +30,7 @@ internal static class Charts
         AppendSvgHeader(sb, width, height);
         if (start < count)
         {
-            AppendSeries(sb, series, start, count, 0, 0, width, height, color, fill: true, strokeWidth: 1.7f);
+            AppendSeries(sb, series, start, count, 1.5f, 3.4f, width, height, color, fill: true, strokeWidth: 1.7f, rightPad: 4.8f);
         }
 
         AppendSvgFooter(sb);
@@ -258,10 +258,10 @@ internal static class Charts
         {
             if (seriesB is { Count: > 0 })
             {
-                AppendSeries(sb, seriesB, start, end, 2, 2, width, height, colorB ?? "#f59e0b", fill: true, strokeWidth: 1.5f, max: safeMax, strokePaint: strokeB, fillPaint: fillB);
+                AppendSeries(sb, seriesB, start, end, 1.2f, 3.4f, width, height, colorB ?? "#f59e0b", fill: true, strokeWidth: 1.5f, max: safeMax, strokePaint: strokeB, fillPaint: fillB, rightPad: 4.8f);
             }
 
-            AppendSeries(sb, seriesA, start, end, 2, 2, width, height, colorA, fill: true, strokeWidth: 1.8f, max: safeMax, strokePaint: strokeA, fillPaint: fillA);
+            AppendSeries(sb, seriesA, start, end, 1.2f, 3.4f, width, height, colorA, fill: true, strokeWidth: 1.8f, max: safeMax, strokePaint: strokeA, fillPaint: fillA, rightPad: 4.8f);
         }
 
         AppendSvgFooter(sb);
@@ -327,10 +327,10 @@ internal static class Charts
         {
             if (hasB)
             {
-                AppendSeries(sb, seriesB!, start, end, 0, 2, width, height, colorB ?? "#f59e0b", fill: true, strokeWidth: 1.8f, max: safeMax, strokePaint: strokeB, fillPaint: fillB);
+                AppendSeries(sb, seriesB!, start, end, 0, 3.4f, width, height, colorB ?? "#f59e0b", fill: true, strokeWidth: 1.8f, max: safeMax, strokePaint: strokeB, fillPaint: fillB, rightPad: 4.8f);
             }
 
-            AppendSeries(sb, seriesA, start, end, 0, 2, width, height, colorA, fill: true, strokeWidth: 2.2f, max: safeMax, strokePaint: strokeA, fillPaint: fillA);
+            AppendSeries(sb, seriesA, start, end, 0, 3.4f, width, height, colorA, fill: true, strokeWidth: 2.2f, max: safeMax, strokePaint: strokeA, fillPaint: fillA, rightPad: 4.8f);
         }
 
         AppendSvgFooter(sb);
@@ -456,7 +456,8 @@ internal static class Charts
         float strokeWidth,
         double max = 0,
         string? strokePaint = null,
-        string? fillPaint = null)
+        string? fillPaint = null,
+        float? rightPad = null)
     {
         int count = end - start;
         if (count <= 0)
@@ -476,8 +477,9 @@ internal static class Charts
             }
         }
 
-        double plotW = width - padX * 2;
-        double plotH = height - padY * 2;
+        double plotW = Math.Max(1d, width - padX - (rightPad ?? padX));
+        double plotH = Math.Max(1d, height - padY * 2);
+        double baseline = padY + plotH;
         var points = new List<(double X, double Y)>(count);
         double lastX = padX;
         int index = 0;
@@ -488,7 +490,7 @@ internal static class Charts
             lastX = x;
             if (value is null || double.IsNaN(value.Value) || double.IsInfinity(value.Value))
             {
-                FlushSegment(sb, points, color, fill, strokeWidth, padY + plotH, strokePaint, fillPaint);
+                FlushSegment(sb, points, color, fill, strokeWidth, baseline, strokePaint, fillPaint);
                 points.Clear();
             }
             else
@@ -500,20 +502,103 @@ internal static class Charts
             index++;
         }
 
-        FlushSegment(sb, points, color, fill, strokeWidth, padY + plotH, strokePaint, fillPaint);
+        FlushSegment(sb, points, color, fill, strokeWidth, baseline, strokePaint, fillPaint);
 
-        // Draw the latest value point as a subtle marker.
+        // Draw the latest value point as a dynamic marker: faster growth makes it subtly brighter and larger,
+        // with a slightly deeper core color while staying restrained.
         for (int i = end - 1; i >= start; i--)
         {
-            if (series[i] is { } last && !double.IsNaN(last))
+            if (series[i] is { } last && !double.IsNaN(last) && !double.IsInfinity(last))
             {
                 double clamped = Math.Clamp(last / max, 0, 1);
                 double y = padY + plotH - clamped * plotH;
-                sb.Append("<circle cx=\"").Append(F(lastX)).Append("\" cy=\"").Append(F(y)).Append("\" r=\"4\" fill=\"").Append(color).Append("\" fill-opacity=\"0.18\"/>");
-                sb.Append("<circle cx=\"").Append(F(lastX)).Append("\" cy=\"").Append(F(y)).Append("\" r=\"2\" fill=\"").Append(color).Append("\"/>");
+                double growth = EndpointGrowth(series, start, end);
+                float outerRadius = 2.4f + (0.9f * (float)growth);
+                float innerRadius = 1.6f + (0.55f * (float)growth);
+                double glowOpacity = 0.14 + (0.18 * growth);
+                string coreColor = DarkenColor(color, growth * 0.10);
+                sb.Append("<circle cx=\"").Append(F(lastX)).Append("\" cy=\"").Append(F(y)).Append("\" r=\"").Append(F(outerRadius)).Append("\" fill=\"").Append(color).Append("\" fill-opacity=\"").Append(F(glowOpacity)).Append("\"/>");
+                sb.Append("<circle cx=\"").Append(F(lastX)).Append("\" cy=\"").Append(F(y)).Append("\" r=\"").Append(F(innerRadius)).Append("\" fill=\"").Append(coreColor).Append("\"/>");
                 break;
             }
         }
+    }
+
+    private static double EndpointGrowth(IReadOnlyList<double?> series, int start, int end)
+    {
+        int last = -1;
+        int previous = -1;
+        for (int i = end - 1; i >= start; i--)
+        {
+            if (series[i] is { } value && !double.IsNaN(value) && !double.IsInfinity(value))
+            {
+                if (last < 0)
+                {
+                    last = i;
+                }
+                else
+                {
+                    previous = i;
+                    break;
+                }
+            }
+        }
+
+        if (last < 0 || previous < 0)
+        {
+            return 0;
+        }
+
+        double delta = series[last]!.Value - series[previous]!.Value;
+        if (delta <= 0)
+        {
+            return 0;
+        }
+
+        // Normalize the latest rise against the fastest rise in the visible window so the
+        // endpoint responds to momentum consistently across metrics and units.
+        double fastestRise = delta;
+        int lastValid = -1;
+        for (int i = start; i < end; i++)
+        {
+            if (series[i] is { } value && !double.IsNaN(value) && !double.IsInfinity(value))
+            {
+                if (lastValid >= 0)
+                {
+                    double step = value - series[lastValid]!.Value;
+                    if (step > fastestRise)
+                    {
+                        fastestRise = step;
+                    }
+                }
+
+                lastValid = i;
+            }
+            else
+            {
+                lastValid = -1;
+            }
+        }
+
+        return Math.Clamp(delta / fastestRise, 0, 1);
+    }
+
+    private static string DarkenColor(string color, double amount)
+    {
+        if (amount <= 0 || color.Length != 7 || color[0] != '#')
+        {
+            return color;
+        }
+
+        if (!byte.TryParse(color.AsSpan(1, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out byte r)
+            || !byte.TryParse(color.AsSpan(3, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out byte g)
+            || !byte.TryParse(color.AsSpan(5, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out byte b))
+        {
+            return color;
+        }
+
+        double factor = 1d - Math.Clamp(amount, 0, 0.35);
+        return ToHex((int)Math.Round(r * factor), (int)Math.Round(g * factor), (int)Math.Round(b * factor));
     }
 
     private static void FlushSegment(

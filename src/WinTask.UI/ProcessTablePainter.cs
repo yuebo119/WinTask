@@ -1511,11 +1511,6 @@ internal sealed class ProcessTablePainter
     private static void PaintHeatCell(DrawingContext dc, ProcessTablePalette palette, Rect rect, ProcessColumnKey key, HeatLevel level)
     {
         dc.FillRect(rect, HeatTint(key, level, palette));
-        if (rect.Width > 1f && rect.Height > 1f)
-        {
-            var sheen = new Rect(rect.X, rect.Y, rect.Width, MathF.Max(1f, rect.Height * 0.42f));
-            dc.FillRect(sheen, Color.FromRgba(255, 255, 255, (byte)(palette.IsDark ? 5 : 8)));
-        }
     }
 
     private void DrawTextCell(

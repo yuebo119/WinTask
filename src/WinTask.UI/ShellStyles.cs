@@ -33,7 +33,7 @@ public static class ShellStyles
             --wt-hover: #ededee;
             --wt-sel: #edf2fb;
             --wt-res-hover: #e1e2e5;
-            --wt-res-sel: #f4f8fe;
+            --wt-res-sel: #edf1f7;
             --wt-seg-active: #e6e7ea;
             --wt-head-hover: rgba(0, 0, 0, 0.045);
             --wt-motion-fast: 120ms;
@@ -124,7 +124,7 @@ public static class ShellStyles
             --wt-hover: #39393c;
             --wt-sel: #36465a;
             --wt-res-hover: #2b2b2d;
-            --wt-res-sel: #344457;
+            --wt-res-sel: #2d333b;
             --wt-seg-active: #3d3d40;
             --wt-head-hover: #343437;
             --wt-shadow-control: 0 1px 2px rgba(0, 0, 0, 0.2);

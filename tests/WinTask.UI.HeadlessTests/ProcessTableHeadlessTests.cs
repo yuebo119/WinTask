@@ -384,6 +384,47 @@ public sealed class ProcessTableHeadlessTests
     }
 
     [Test]
+    public async Task ProcessTable_dark_heat_cells_use_one_uniform_tint_per_cell()
+    {
+        const long Gb = 1024L * 1024 * 1024;
+        var high = new ProcessRow(new ProcessKey(1, 1001), "A-high.exe", "正在运行", 80, 3 * Gb, 60L * 1024 * 1024, 20, 60, ProcessPowerLevel.High);
+        var zero = new ProcessRow(new ProcessKey(2, 1002), "B-zero.exe", "正在运行", 0, 0, 0, 0, 0, ProcessPowerLevel.Low);
+        ProcessViewRow[] view = ProcessViewLogic.BuildView([high, zero], null, new ProcessSort(ProcessColumnKey.Name, Descending: false), ProcessViewMode.List);
+        ProcessColumnKey[] columns = [ProcessColumnKey.Name, ProcessColumnKey.Cpu, ProcessColumnKey.Memory, ProcessColumnKey.Disk, ProcessColumnKey.Network, ProcessColumnKey.Gpu];
+        var table = new ProcessTable
+        {
+            Rows = view,
+            Columns = columns,
+            Selected = new HashSet<ProcessKey>(),
+            RowHeight = 32,
+            TotalMemoryBytes = 8 * Gb,
+            Dark = true,
+        };
+        var host = new UiHost(table);
+        byte[] pixels = RenderFrame(host);
+        Element scroll = await Assert.That(host.FindAll(e => HasClass(e, "wt-pt-scroll"))).HasSingleItem();
+        Rect scrollRect = scroll.GetBoundingClientRect();
+        List<Element> headers = host.FindAll(e => HasClassToken(e, "wt-pt-head-cell"));
+        int headerIndex = Array.IndexOf(columns, ProcessColumnKey.Memory);
+        int x = (int)MathF.Floor(headers[headerIndex].GetBoundingClientRect().Left + 4f);
+
+        (byte R, byte G, byte B) At(int y)
+        {
+            int offset = ((y * 1240) + x) * 4;
+            return (pixels[offset], pixels[offset + 1], pixels[offset + 2]);
+        }
+
+        (byte R, byte G, byte B) top = At((int)MathF.Floor(scrollRect.Top + 4f));
+        (byte R, byte G, byte B) middle = At((int)MathF.Floor(scrollRect.Top + 16f));
+        (byte R, byte G, byte B) bottom = At((int)MathF.Floor(scrollRect.Top + 28f));
+        await Assert.That(top).IsEqualTo(middle).Because("dark heat cells use one uniform tint instead of a two-tone split");
+        await Assert.That(middle).IsEqualTo(bottom).Because("the bottom half matches the top half of the dark heat cell");
+        (byte R, byte G, byte B) zeroCell = At((int)MathF.Floor(scrollRect.Top + 32f + 16f));
+        await Assert.That(top).IsNotEqualTo(zeroCell).Because("positive resource cells stay visibly tinted in the dark table");
+        await Assert.That(top.B).IsGreaterThan(top.R).Because("dark memory heat keeps the cooler violet family tint");
+    }
+
+    [Test]
     public async Task ProcessPage_sections_collapse_by_click_and_keep_summary_metrics()
     {
         AppRuntime runtime = CreateRuntime(snapshotSource: new TreeProcessSource());
@@ -3111,6 +3152,14 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(ContrastRatio(fg2, card)).IsGreaterThanOrEqualTo(4.5d);
         await Assert.That(ContrastRatio(muted, card)).IsGreaterThanOrEqualTo(4.5d);
         await Assert.That(ContrastRatio(primary, card)).IsGreaterThanOrEqualTo(4.5d);
+        string resSel = CssToken(block, "--wt-res-sel");
+        (int selR, int selG, int selB) = ParseHex(resSel);
+        await Assert.That(selR).IsBetween(40, 55).Because("dark resource and history selected surfaces stay subdued instead of glowing blue");
+        await Assert.That(selB - selR).IsBetween(6, 18).Because("selected surfaces keep a restrained slate tint");
+        await Assert.That(RelativeLuminance(resSel)).IsLessThan(RelativeLuminance(elevated)).Because("selected rows stay darker than elevated panels in the dark theme");
+        await Assert.That(ShellStyles.Css).Contains(".wt-page-performance .wt-res-item.active { background: var(--wt-res-sel); border-color: transparent; box-shadow: inset 2px 0 0 var(--wt-primary); }");
+        await Assert.That(ShellStyles.Css).Contains(".wt-kpi-card.active { background: var(--wt-res-sel); box-shadow: inset 2.5px 0 0 var(--wt-primary); }").Because("history KPI selection shares the same selected surface token as the performance sidebar");
+        await Assert.That(ShellStyles.Css).Contains(".wt-tl-item.active { background: var(--wt-res-sel); box-shadow: inset 2.5px 0 0 var(--wt-primary); }");
 
         string groupCss = ExtractCssBlock(ShellStyles.Css, ".wt-mt-row.group");
         await Assert.That(groupCss).DoesNotContain("background").Because("group rows keep the card surface instead of a full-row tint");
