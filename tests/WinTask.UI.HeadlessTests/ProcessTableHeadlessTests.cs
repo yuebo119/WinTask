@@ -1486,7 +1486,7 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(sideSplitter.GetAttribute("role")).IsEqualTo("separator");
         await Assert.That(sideSplitter.GetAttribute("aria-valuemin")).IsEqualTo("256");
         await Assert.That(sideSplitter.GetAttribute("aria-valuemax")).IsEqualTo("460");
-        await Assert.That(sideSplitter.GetAttribute("aria-valuenow")).IsEqualTo("316");
+        await Assert.That(sideSplitter.GetAttribute("aria-valuenow")).IsEqualTo("300");
         await Assert.That(model.Settings.Performance.SidebarWidth).IsNull();
 
         model.SetPerformanceSidebarWidth(320);
@@ -1658,12 +1658,14 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(head.TextContent).DoesNotContain("°C").Because("GPU temperature is no longer shown beside the model");
         await Assert.That(host.FindAll(e => HasClassToken(e, "wt-perf-head-gpu") || HasClassToken(e, "wt-perf-head-meta")).Count).IsEqualTo(0);
 
-        // Multiple engines render side by side in a Task Manager style grid.
+        // Up to four engines render in a Task Manager style 2x2 grid, each with its own dropdown selector.
         Element engineGrid = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-gpu-engines-grid"))).HasSingleItem();
-        await Assert.That(HasClassToken(engineGrid, "cols-2")).IsTrue().Because("four engines use Task Manager's two-column grid");
-        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-gpu-engine-card")).Count).IsEqualTo(4);
+        await Assert.That(HasClassToken(engineGrid, "cols-2")).IsTrue().Because("four engine cards use Task Manager's two-column grid");
+        List<Element> engineCards = host.FindAll(e => HasClassToken(e, "wt-gpu-engine-card"));
+        await Assert.That(engineCards.Count).IsEqualTo(4);
         await Assert.That(host.FindAll(e => HasClassToken(e, "wt-gpu-engine-plot")).Count).IsEqualTo(4);
         await Assert.That(host.FindAll(e => HasClassToken(e, "wt-gpu-mem-plot")).Count).IsEqualTo(2);
+        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-gpu-engine-select")).Count).IsEqualTo(4);
         await Assert.That(host.FindAll(e => HasClassToken(e, "wt-engine-select") || HasClassToken(e, "wt-engine-menu") || HasClassToken(e, "wt-gpu-chart-value")).Count).IsEqualTo(0);
         string engineText = engineGrid.TextContent;
         await Assert.That(engineText).Contains("3D").WithComparison(StringComparison.Ordinal);
@@ -1671,12 +1673,19 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(engineText).Contains("Compute 0").WithComparison(StringComparison.Ordinal);
         await Assert.That(engineText).Contains("12.5%").WithComparison(StringComparison.Ordinal);
         await Assert.That(engineText).Contains("High Priority Compute").WithComparison(StringComparison.Ordinal);
-        List<Element> engineCards = host.FindAll(e => HasClassToken(e, "wt-gpu-engine-card"));
+        List<Element> selectors = host.FindAll(e => HasClassToken(e, "wt-gpu-engine-select"));
+        for (int slot = 0; slot < selectors.Count; slot++)
+        {
+            await Assert.That(selectors[slot].GetAttribute("aria-label")).IsEqualTo($"选择 GPU 引擎 {slot + 1}");
+        }
+
         Rect firstEngine = engineCards[0].GetBoundingClientRect();
         Rect secondEngine = engineCards[1].GetBoundingClientRect();
         await Assert.That(Math.Abs(firstEngine.Top - secondEngine.Top)).IsLessThan(1.5f);
         await Assert.That(secondEngine.Left).IsGreaterThan(firstEngine.Right);
         await Assert.That(engineCards[2].GetBoundingClientRect().Top).IsGreaterThan(firstEngine.Bottom - 1f);
+        await Assert.That(Math.Abs(engineCards[2].GetBoundingClientRect().Left - firstEngine.Left)).IsLessThan(1.5f);
+        await Assert.That(Math.Abs(engineCards[3].GetBoundingClientRect().Top - engineCards[2].GetBoundingClientRect().Top)).IsLessThan(1.5f);
 
         // GPU temperature aligns with the left edge of the second statistics column (Task Manager layout).
         Element gpuStats = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-stats-card") && HasClassToken(e, "is-gpu"))).HasSingleItem();
@@ -1741,11 +1750,13 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(HasClassToken(receiveSwatch, "swatch-receive")).IsTrue().Because("接收 matches the blue receive curve");
         Rect sendSwatchRect = sendSwatch.GetBoundingClientRect();
         Rect sendTextRect = sendLabel.Children.Last().GetBoundingClientRect();
-        await Assert.That(sendSwatchRect.Width).IsGreaterThan(8f);
-        await Assert.That(sendSwatchRect.Height).IsBetween(1.5f, 4f);
-        await Assert.That(sendSwatchRect.Right).IsLessThanOrEqualTo(sendTextRect.Left + 0.5f).Because("the colored line sits in front of the 发送 label");
+        await Assert.That(sendSwatchRect.Width).IsBetween(1.5f, 4f).Because("the colored marker is a vertical line");
+        await Assert.That(sendSwatchRect.Height).IsGreaterThan(8f);
+        await Assert.That(sendSwatchRect.Right).IsLessThanOrEqualTo(sendTextRect.Left + 0.5f).Because("the colored line sits to the left of the 发送 label");
+        await Assert.That(Math.Abs((sendSwatchRect.Top + (sendSwatchRect.Height / 2)) - (sendTextRect.Top + (sendTextRect.Height / 2)))).IsLessThan(4f).Because("the vertical marker is centered beside the label");
 
         string css = ShellStyles.Css;
+        await Assert.That(css).Contains(".wt-page-performance .wt-stat-swatch { width: 2.5px; height: 12px; border-radius: 999px; flex: none; display: inline-block; }");
         await Assert.That(css).Contains(".wt-page-performance .wt-stat-swatch.swatch-send { background: #f59e0b; }");
         await Assert.That(css).Contains(".wt-page-performance .wt-stat-swatch.swatch-receive { background: #3b82f6; }");
         await Assert.That(css).Contains(".wt-page-performance .wt-sr-label.has-swatch { display: flex; align-items: center; gap: 6px; }");
@@ -1764,6 +1775,26 @@ public sealed class ProcessTableHeadlessTests
         host.RunFrames(20);
         AppModel model = page.Model!;
 
+        void Click(Element element)
+        {
+            Rect rect = element.GetBoundingClientRect();
+            double x = rect.Left + (rect.Width / 2);
+            double y = rect.Top + (rect.Height / 2);
+            SendPointer(host, RawPointerEventType.Down, x, y, PointerButtons.Left, PointerButtons.Left);
+            host.RunFrames(2);
+            SendPointer(host, RawPointerEventType.Up, x, y, PointerButtons.Left, PointerButtons.None);
+            host.RunFrames(12);
+        }
+
+        Element SelectorIn(Element card) =>
+            card.Children.First(child => HasClassToken(child, "wt-gpu-engine-head"))
+                .Children.First(child => HasClassToken(child, "wt-gpu-engine-select"));
+        Element ValueIn(Element card) =>
+            card.Children.First(child => HasClassToken(child, "wt-gpu-engine-head"))
+                .Children.First(child => HasClassToken(child, "wt-gpu-engine-val"));
+        List<Element> MenuItems() =>
+            host.FindAll(e => HasClassToken(e, "wt-gpu-engine-item"));
+
         string[] eightEngines = ["3D", "Copy", "Compute 0", "Timer 0", "Security 1", "High Priority Compute", "Video Decode 1", "Video Encode"];
         InjectGpuWithEngines(model, "Test GPU", eightEngines);
         host.RunFrames(20);
@@ -1773,10 +1804,13 @@ public sealed class ProcessTableHeadlessTests
         model.SelectResource(gpuIndex);
         host.RunFrames(20);
 
+        // Only four engine cards are shown (2x2), with Task Manager's default engine picks.
         Element grid = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-gpu-engines-grid"))).HasSingleItem();
-        await Assert.That(HasClassToken(grid, "cols-4")).IsTrue().Because("eight engines arrange in four columns and two rows");
+        await Assert.That(HasClassToken(grid, "cols-2")).IsTrue().Because("four engine cards always arrange in a two-column grid");
         List<Element> cards = host.FindAll(e => HasClassToken(e, "wt-gpu-engine-card"));
-        await Assert.That(cards.Count).IsEqualTo(8);
+        await Assert.That(cards.Count).IsEqualTo(4);
+        string[] defaultNames = cards.Select(SelectorIn).Select(selector => selector.TextContent).ToArray();
+        await Assert.That(defaultNames).IsEquivalentTo(["3D", "Copy", "Video Encode", "Video Decode 1"], CollectionOrdering.Matching);
         Rect overviewRect = host.FindAll(e => HasClassToken(e, "wt-gpu-overview")).Single().GetBoundingClientRect();
         Rect firstCard = cards[0].GetBoundingClientRect();
         foreach (Element card in cards)
@@ -1790,13 +1824,63 @@ public sealed class ProcessTableHeadlessTests
             await Assert.That(plot.Height).IsGreaterThan(10f);
         }
 
-        await Assert.That(Math.Abs(cards[3].GetBoundingClientRect().Top - firstCard.Top)).IsLessThan(1.5f).Because("four engine charts share the first row");
-        await Assert.That(cards[4].GetBoundingClientRect().Top).IsGreaterThan(firstCard.Bottom - 1f).Because("engines 4-7 wrap to the second row");
+        await Assert.That(Math.Abs(cards[1].GetBoundingClientRect().Top - firstCard.Top)).IsLessThan(1.5f).Because("two engine charts share the first row");
+        await Assert.That(cards[2].GetBoundingClientRect().Top).IsGreaterThan(firstCard.Bottom - 1f).Because("the remaining two engines wrap to the second row");
+        await Assert.That(Math.Abs(cards[2].GetBoundingClientRect().Left - firstCard.Left)).IsLessThan(1.5f);
+
+        // Each card owns a dropdown with every adapter engine; picking one changes only that slot.
+        Element firstSelector = SelectorIn(cards[0]);
+        Click(firstSelector);
+        await Assert.That(model.Ui.Peek().GpuEngineMenuAdapter).IsEqualTo(0);
+        await Assert.That(model.Ui.Peek().GpuEngineMenuSlot).IsEqualTo(0);
+        Element firstMenu = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-gpu-engine-menu"))).HasSingleItem();
+        await Assert.That(HasClassToken(firstMenu, "wt-gpu-engine-menu")).IsTrue();
+        await Assert.That(MenuItems().Count).IsEqualTo(8);
+        await Assert.That(MenuItems().Any(item => HasClassToken(item, "active") && item.TextContent.Contains("3D", StringComparison.Ordinal))).IsTrue();
+        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-gpu-engine-backdrop")).Count).IsEqualTo(1);
+
+        Element timerItem = await Assert.That(MenuItems().Where(item => item.TextContent.Contains("Timer 0", StringComparison.Ordinal))).HasSingleItem();
+        Click(timerItem);
+        await Assert.That(model.Ui.Peek().GpuEngineMenuSlot).IsEqualTo(-1);
+        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-gpu-engine-menu")).Count).IsEqualTo(0);
+        cards = host.FindAll(e => HasClassToken(e, "wt-gpu-engine-card"));
+        await Assert.That(SelectorIn(cards[0]).TextContent).IsEqualTo("Timer 0");
+        await Assert.That(ValueIn(cards[0]).TextContent).IsEqualTo("22.5%");
+        await Assert.That(SelectorIn(cards[1]).TextContent).IsEqualTo("Copy").Because("changing slot 0 leaves the other cards untouched");
+
+        Click(SelectorIn(cards[1]));
+        Element secondMenu = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-gpu-engine-menu"))).HasSingleItem();
+        await Assert.That(secondMenu.GetAttribute("aria-label")).IsEqualTo("GPU 引擎列表");
+        Element highPriorityItem = await Assert.That(MenuItems().Where(item => item.TextContent.Contains("High Priority Compute", StringComparison.Ordinal))).HasSingleItem();
+        Click(highPriorityItem);
+        cards = host.FindAll(e => HasClassToken(e, "wt-gpu-engine-card"));
+        await Assert.That(SelectorIn(cards[1]).TextContent).IsEqualTo("High Priority Compute");
+        await Assert.That(SelectorIn(cards[0]).TextContent).IsEqualTo("Timer 0");
+
+        // Per-adapter choices survive switching resources and returning to the GPU page.
+        int cpuIndex = resources.FindIndex(resource => resource.Kind == PerformanceResourceKind.Cpu);
+        model.SelectResource(cpuIndex);
+        host.RunFrames(12);
+        model.SelectResource(gpuIndex);
+        host.RunFrames(12);
+        cards = host.FindAll(e => HasClassToken(e, "wt-gpu-engine-card"));
+        await Assert.That(SelectorIn(cards[0]).TextContent).IsEqualTo("Timer 0");
+        await Assert.That(SelectorIn(cards[1]).TextContent).IsEqualTo("High Priority Compute");
+
+        // Clicking outside the open dropdown closes it via the transparent backdrop.
+        Click(SelectorIn(cards[2]));
+        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-gpu-engine-menu")).Count).IsEqualTo(1);
+        Rect backdropOverview = host.FindAll(e => HasClassToken(e, "wt-gpu-overview")).Single().GetBoundingClientRect();
+        SendPointer(host, RawPointerEventType.Down, backdropOverview.Left + (backdropOverview.Width / 2), backdropOverview.Bottom - 4, PointerButtons.Left, PointerButtons.Left);
+        host.RunFrames(12);
+        SendPointer(host, RawPointerEventType.Up, backdropOverview.Left + (backdropOverview.Width / 2), backdropOverview.Bottom - 4, PointerButtons.Left, PointerButtons.None);
+        await Assert.That(model.Ui.Peek().GpuEngineMenuSlot).IsEqualTo(-1);
+        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-gpu-engine-menu")).Count).IsEqualTo(0);
 
         host.Resize(960, 600);
         host.RunFrames(20);
         List<Element> smallCards = host.FindAll(e => HasClassToken(e, "wt-gpu-engine-card"));
-        await Assert.That(smallCards.Count).IsEqualTo(8);
+        await Assert.That(smallCards.Count).IsEqualTo(4);
         await Assert.That(ReferenceEquals(cards[0], smallCards[0])).IsTrue().Because("window resizing relayouts existing engine cards");
         Rect smallFirst = smallCards[0].GetBoundingClientRect();
         Rect smallOverview = host.FindAll(e => HasClassToken(e, "wt-gpu-overview")).Single().GetBoundingClientRect();
@@ -1818,14 +1902,14 @@ public sealed class ProcessTableHeadlessTests
         Element statsCard = host.FindAll(e => HasClassToken(e, "wt-stats-card")).Single();
         await Assert.That(statsCard.GetBoundingClientRect().Bottom).IsLessThanOrEqualTo(main.GetBoundingClientRect().Bottom + 1f);
 
-        // Eleven engines switch to six columns / two rows and still fit the page.
+        // Adapters with more than four engines still show four cards, while every engine stays selectable.
         string[] elevenEngines = [.. eightEngines, "OFA 0", "JPEG Decode 0", "VR"];
         InjectGpuWithEngines(model, "Test GPU", elevenEngines);
         host.RunFrames(20);
         grid = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-gpu-engines-grid"))).HasSingleItem();
-        await Assert.That(HasClassToken(grid, "cols-6")).IsTrue().Because("eleven engines use a compact six-column two-row grid");
+        await Assert.That(HasClassToken(grid, "cols-2")).IsTrue();
         List<Element> denseCards = host.FindAll(e => HasClassToken(e, "wt-gpu-engine-card"));
-        await Assert.That(denseCards.Count).IsEqualTo(11);
+        await Assert.That(denseCards.Count).IsEqualTo(4);
         Rect denseOverview = host.FindAll(e => HasClassToken(e, "wt-gpu-overview")).Single().GetBoundingClientRect();
         foreach (Element card in denseCards)
         {
@@ -1836,11 +1920,20 @@ public sealed class ProcessTableHeadlessTests
             await Assert.That(rect.Right).IsLessThanOrEqualTo(denseOverview.Right + 1f);
         }
 
+        Click(SelectorIn(denseCards[2]));
+        await Assert.That(MenuItems().Count).IsEqualTo(11).Because("all engines remain available from each dropdown");
+        Click(SelectorIn(host.FindAll(e => HasClassToken(e, "wt-gpu-engine-card"))[2]));
+        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-gpu-engine-menu")).Count).IsEqualTo(0);
+
         string css = ShellStyles.Css;
         await Assert.That(css).Contains(".wt-page-performance .wt-gpu-engines-grid {");
+        await Assert.That(css).Contains("grid-template-columns: repeat(2, minmax(0, 1fr));");
         await Assert.That(css).Contains("grid-auto-rows: minmax(0, 1fr); gap: 8px; align-content: stretch;");
-        await Assert.That(css).Contains(".wt-page-performance .wt-gpu-engines-grid.cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }");
-        await Assert.That(css).Contains(".wt-page-performance .wt-gpu-engines-grid.cols-6 { grid-template-columns: repeat(6, minmax(0, 1fr)); }");
+        await Assert.That(css).Contains(".wt-page-performance .wt-gpu-engine-select {");
+        await Assert.That(css).Contains(".wt-page-performance .wt-gpu-engine-menu {");
+        await Assert.That(css).Contains(".wt-page-performance .wt-gpu-engine-card.menu-open { overflow: visible; z-index: 22; }");
+        await Assert.That(css).Contains(".wt-page-performance .wt-gpu-engine-backdrop { position: absolute; inset: 0; z-index: 20; background: transparent; }");
+        await Assert.That(css).DoesNotContain(".wt-gpu-engines-grid.cols-6");
     }
 
     private static void InjectGpuWithEngines(AppModel model, string name, IReadOnlyList<string> engineNames)
@@ -2411,7 +2504,7 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(css).Contains("background: transparent; border-radius: 0; border: none; overflow: hidden;");
         await Assert.That(css).Contains(".wt-page-performance .wt-cores-block.expanded { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }");
         await Assert.That(css).Contains(".wt-page-performance .wt-res-list { flex: 1 1 0; min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: 4px; padding: 0; }");
-        await Assert.That(css).Contains(".wt-page-performance .wt-gpu-overview { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; gap: 8px; padding: 0 2px; overflow: hidden; }");
+        await Assert.That(css).Contains(".wt-page-performance .wt-gpu-overview { position: relative; flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; gap: 8px; padding: 0 2px; overflow: hidden; }");
     }
 
     [Test]
@@ -3481,7 +3574,8 @@ public sealed class ProcessTableHeadlessTests
         Rect beforeCard = first.GetBoundingClientRect();
         Rect beforeChart = firstChart.GetBoundingClientRect();
         Rect beforeText = firstText.GetBoundingClientRect();
-        await Assert.That(beforeCard.Height).IsBetween(42f, 88f);
+        await Assert.That(sidebarRect.Width).IsCloseTo(300f, 1.5f);
+        await Assert.That(beforeCard.Height).IsBetween(42f, 76f);
         await Assert.That(beforeCard.Top).IsGreaterThanOrEqualTo(sidebarRect.Top - 1f);
         await Assert.That(beforeCard.Bottom).IsLessThanOrEqualTo(sidebarRect.Bottom + 1f);
         await Assert.That(beforeText.Right).IsLessThanOrEqualTo(sidebarRect.Right + 1f);
@@ -3501,7 +3595,7 @@ public sealed class ProcessTableHeadlessTests
         Rect afterCard = resizedItems[0].GetBoundingClientRect();
         Rect afterChart = ChartOf(resizedItems[0]).GetBoundingClientRect();
         Rect afterText = TextOf(resizedItems[0]).GetBoundingClientRect();
-        await Assert.That(afterCard.Height).IsLessThan(beforeCard.Height - 4f).Because("sidebar cards shrink naturally with window height");
+        await Assert.That(afterCard.Height).IsLessThanOrEqualTo(beforeCard.Height + 0.5f).Because("sidebar cards never grow beyond their compact default height");
         await Assert.That(afterCard.Height).IsGreaterThanOrEqualTo(42f - 0.5f);
         await Assert.That(afterChart.Height).IsLessThanOrEqualTo(afterCard.Height - 11f);
         await Assert.That(afterText.Right).IsLessThanOrEqualTo(afterCard.Right + 1f);
@@ -3552,7 +3646,7 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(crowded.Count).IsEqualTo(9);
         Rect crowdedSidebar = Sidebar().GetBoundingClientRect();
         double crowdedFirstHeight = crowded[0].GetBoundingClientRect().Height;
-        await Assert.That(crowdedFirstHeight).IsGreaterThanOrEqualTo(42f - 0.5f);
+        await Assert.That(crowdedFirstHeight).IsBetween(42f - 0.5f, beforeCard.Height - 4f).Because("nine resource cards compress below the default card height");
         foreach (Element item in crowded)
         {
             Rect rect = item.GetBoundingClientRect();
@@ -3562,8 +3656,10 @@ public sealed class ProcessTableHeadlessTests
         }
 
         string css = ShellStyles.Css;
-        await Assert.That(css).Contains("flex: 1 1 0; height: auto; min-height: 42px; max-height: 88px;");
-        await Assert.That(css).Contains("flex: 0 0 30%; width: 30%; min-width: 64px; max-width: 104px; align-self: stretch; max-height: 66px; margin: auto 0;");
+        await Assert.That(css).Contains("flex: 1 1 0; height: auto; min-height: 42px; max-height: 76px;");
+        await Assert.That(css).Contains("flex: 0 0 30%; width: 30%; min-width: 64px; max-width: 104px; align-self: stretch; max-height: 56px; margin: auto 0;");
+        await Assert.That(css).Contains(".wt-page-performance .wt-perf {");
+        await Assert.That(css).Contains("--wt-perf-side-w: 300px;");
         await Assert.That(css).Contains(".wt-page-performance .wt-res-text { flex: 1 1 auto; width: auto; min-width: 0;");
     }
 
@@ -3642,6 +3738,18 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(text).Contains("命令面板");
         await Assert.That(text).DoesNotContain("搜索或运行命令");
         await Assert.That(host.FindAll(e => e.GetAttribute("class") == "wt-search").Count).IsEqualTo(1);
+
+        Element versionPill = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-version-pill"))).HasSingleItem();
+        await Assert.That(versionPill.TextContent).IsEqualTo(runtime.Version);
+        await Assert.That(versionPill.GetBoundingClientRect().Width).IsGreaterThan(10f);
+        await Assert.That(versionPill.GetBoundingClientRect().Right).IsLessThan(titlebar.GetBoundingClientRect().Right);
+        await Assert.That(ShellStyles.Css).DoesNotContain(".wt-version-pill { display: none; }");
+        host.Resize(960, 600);
+        host.RunFrames(12);
+        Element narrowVersionPill = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-version-pill"))).HasSingleItem();
+        await Assert.That(narrowVersionPill.TextContent).IsEqualTo(runtime.Version);
+        await Assert.That(narrowVersionPill.GetBoundingClientRect().Width).IsGreaterThan(10f).Because("the version badge stays visible at the minimum window width");
+        await Assert.That(narrowVersionPill.GetBoundingClientRect().Right).IsLessThan(host.FindAll(e => HasClassToken(e, "wt-titlebar")).Single().GetBoundingClientRect().Right);
     }
 
     [Test]

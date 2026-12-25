@@ -888,7 +888,7 @@ public sealed class PerformancePage : Component
         string dedicatedPair = MetricFormatter.FormatMemoryPair(dedicatedUsed, dedicatedTotal > 0 ? dedicatedTotal : null);
         string sharedPair = MetricFormatter.FormatMemoryPair(sharedUsed, sharedTotal > 0 ? sharedTotal : null);
 
-        Node engineBlock = BuildGpuEnginesBlock(model, index, engines, window, dark);
+        Node engineBlock = BuildGpuEnginesBlock(model, ui, index, engines, window, dark);
 
         var dedicatedBlock = new Div
         {
@@ -980,10 +980,33 @@ public sealed class PerformancePage : Component
                 model.OpenContextMenu(BuildChartMenu(model, ui, resource, e.Position.X, e.Position.Y));
             }
         };
+        if (engines.Count > 0
+            && ui.GpuEngineMenuAdapter == index
+            && ui.GpuEngineMenuSlot >= 0
+            && ui.GpuEngineMenuSlot < Math.Min(4, engines.Count))
+        {
+            root.Children.Add(new Div
+            {
+                Class = "wt-gpu-engine-backdrop",
+                OnPointerDown = e =>
+                {
+                    e.PreventDefault();
+                    e.StopPropagation();
+                    model.CloseGpuEngineMenu();
+                },
+            });
+        }
+
         return root;
     }
 
-    private static Node BuildGpuEnginesBlock(AppModel model, int adapterIndex, IReadOnlyList<GpuEngineSample> engines, int window, bool dark)
+    private static Node BuildGpuEnginesBlock(
+        AppModel model,
+        UiState ui,
+        int adapterIndex,
+        IReadOnlyList<GpuEngineSample> engines,
+        int window,
+        bool dark)
     {
         var block = new Div { Class = "wt-gpu-block wt-gpu-engines-block" };
         if (engines.Count == 0)
@@ -992,44 +1015,84 @@ public sealed class PerformancePage : Component
             return block;
         }
 
-        var grid = new Div { Class = "wt-gpu-engines-grid cols-" + GpuEngineColumns(engines.Count).ToString(CultureInfo.InvariantCulture) };
-        for (int i = 0; i < engines.Count; i++)
+        int cardCount = Math.Min(4, engines.Count);
+        List<string> defaults = ResolveDefaultGpuEngineOrder(engines);
+        var grid = new Div { Class = "wt-gpu-engines-grid cols-" + (cardCount <= 1 ? "1" : "2") };
+        for (int slot = 0; slot < cardCount; slot++)
         {
-            GpuEngineSample engine = engines[i];
+            string? resolvedName = ResolveGpuSlotEngine(ui, adapterIndex, slot, engines, defaults);
+            if (!TryFindGpuEngine(engines, resolvedName, out GpuEngineSample engine))
+            {
+                engine = engines[Math.Min(slot, engines.Count - 1)];
+            }
+
+            bool menuOpen = ui.GpuEngineMenuAdapter == adapterIndex && ui.GpuEngineMenuSlot == slot;
             string utilization = MetricFormatter.FormatPercent(engine.UtilizationPercent);
+            int capturedSlot = slot;
+            var selector = new Div
+            {
+                Class = "wt-gpu-engine-select" + (menuOpen ? " open" : string.Empty),
+                Role = Role.Button,
+                TabIndex = 0,
+                AriaLabel = Loc.T("选择 GPU 引擎") + " " + (slot + 1).ToString(CultureInfo.InvariantCulture),
+            };
+            selector.Attributes["title"] = Loc.T("选择 GPU 引擎");
+            selector.Children.Add(UiKit.Icon(WtIcons.ChevronDown, 12));
+            selector.Children.Add(new Text(engine.EngineType) { Class = "wt-gpu-engine-select-name" });
+            selector.OnClick = e =>
+            {
+                e.StopPropagation();
+                model.ToggleGpuEngineMenu(adapterIndex, capturedSlot);
+            };
+            selector.OnKeyDown = e =>
+            {
+                if (e.Key is "Enter" or " " or "ArrowDown")
+                {
+                    e.PreventDefault();
+                    e.StopPropagation();
+                    model.ToggleGpuEngineMenu(adapterIndex, capturedSlot);
+                }
+            };
+
+            var cardChildren = new NodeList
+            {
+                new Div
+                {
+                    Class = "wt-gpu-engine-head",
+                    Children =
+                    [
+                        selector,
+                        new Text(utilization) { Class = "wt-gpu-engine-val" },
+                    ],
+                },
+                new Div
+                {
+                    Class = "wt-gpu-engine-plot",
+                    AriaLabel = Loc.ChartAria(engine.EngineType, window),
+                    Children =
+                    [
+                        new ChartAreaView
+                        {
+                            SeriesA = model.History.GpuEngine(adapterIndex, engine.EngineType),
+                            Max = 100,
+                            ColorA = "#3b82f6",
+                            WindowSeconds = window,
+                            Dark = dark,
+                            SeriesALabel = engine.EngineType,
+                            FormatA = FormatPercentValue,
+                        },
+                    ],
+                },
+            };
+            if (menuOpen)
+            {
+                cardChildren.Add(BuildGpuEngineMenu(model, adapterIndex, capturedSlot, engine.EngineType, engines));
+            }
+
             var card = new Div
             {
-                Class = "wt-gpu-engine-card",
-                Children =
-                [
-                    new Div
-                    {
-                        Class = "wt-gpu-engine-head",
-                        Children =
-                        [
-                            new Text(engine.EngineType) { Class = "wt-gpu-engine-name" },
-                            new Text(utilization) { Class = "wt-gpu-engine-val" },
-                        ],
-                    },
-                    new Div
-                    {
-                        Class = "wt-gpu-engine-plot",
-                        AriaLabel = Loc.ChartAria(engine.EngineType, window),
-                        Children =
-                        [
-                            new ChartAreaView
-                            {
-                                SeriesA = model.History.GpuEngine(adapterIndex, engine.EngineType),
-                                Max = 100,
-                                ColorA = "#3b82f6",
-                                WindowSeconds = window,
-                                Dark = dark,
-                                SeriesALabel = engine.EngineType,
-                                FormatA = FormatPercentValue,
-                            },
-                        ],
-                    },
-                ],
+                Class = "wt-gpu-engine-card" + (menuOpen ? " menu-open" : string.Empty),
+                Children = cardChildren,
             };
             card.Attributes["title"] = engine.EngineType + " · " + utilization;
             grid.Children.Add(card);
@@ -1039,29 +1102,147 @@ public sealed class PerformancePage : Component
         return block;
     }
 
-    private static int GpuEngineColumns(int count)
+    private static Node BuildGpuEngineMenu(
+        AppModel model,
+        int adapterIndex,
+        int slot,
+        string selected,
+        IReadOnlyList<GpuEngineSample> engines)
     {
-        if (count <= 1)
+        var menu = new Div { Class = "wt-gpu-engine-menu", Role = Role.Menu, AriaLabel = Loc.T("GPU 引擎列表") };
+        for (int i = 0; i < engines.Count; i++)
         {
-            return 1;
+            GpuEngineSample option = engines[i];
+            bool active = string.Equals(option.EngineType, selected, StringComparison.OrdinalIgnoreCase);
+            string percent = MetricFormatter.FormatPercent(option.UtilizationPercent);
+            int capturedAdapter = adapterIndex;
+            int capturedSlot = slot;
+            string capturedEngine = option.EngineType;
+            var item = new Div
+            {
+                Class = "wt-gpu-engine-item" + (active ? " active" : string.Empty),
+                Role = Role.MenuItem,
+                TabIndex = 0,
+                AriaLabel = option.EngineType + " " + percent,
+                Children =
+                [
+                    new Text(option.EngineType),
+                    new Text(percent) { Class = "wt-gpu-engine-item-val" },
+                ],
+            };
+            item.OnClick = e =>
+            {
+                e.StopPropagation();
+                model.SelectGpuEngine(capturedAdapter, capturedSlot, capturedEngine);
+            };
+            item.OnKeyDown = e =>
+            {
+                if (e.Key is "Enter" or " ")
+                {
+                    e.PreventDefault();
+                    e.StopPropagation();
+                    model.SelectGpuEngine(capturedAdapter, capturedSlot, capturedEngine);
+                }
+            };
+            menu.Children.Add(item);
         }
 
-        if (count <= 4)
+        return menu;
+    }
+
+    private static List<string> ResolveDefaultGpuEngineOrder(IReadOnlyList<GpuEngineSample> engines)
+    {
+        int limit = Math.Min(4, engines.Count);
+        var order = new List<string>(limit);
+        if (limit == 0)
         {
-            return 2;
+            return order;
         }
 
-        if (count <= 6)
+        bool Contains(string name)
         {
-            return 3;
+            for (int i = 0; i < order.Count; i++)
+            {
+                if (string.Equals(order[i], name, StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
-        if (count <= 8)
+        void AddMatch(Func<string, bool> predicate)
         {
-            return 4;
+            if (order.Count >= limit)
+            {
+                return;
+            }
+
+            for (int i = 0; i < engines.Count; i++)
+            {
+                string name = engines[i].EngineType;
+                if (!Contains(name) && predicate(name))
+                {
+                    order.Add(name);
+                    return;
+                }
+            }
         }
 
-        return count <= 10 ? 5 : 6;
+        AddMatch(name => string.Equals(name, "3D", StringComparison.OrdinalIgnoreCase));
+        AddMatch(name => string.Equals(name, "Copy", StringComparison.OrdinalIgnoreCase));
+        AddMatch(name => name.Contains("Video Encode", StringComparison.OrdinalIgnoreCase) || name.Contains("Video Codec", StringComparison.OrdinalIgnoreCase));
+        AddMatch(name => name.Contains("Video Decode", StringComparison.OrdinalIgnoreCase));
+        for (int i = 0; i < engines.Count && order.Count < limit; i++)
+        {
+            string name = engines[i].EngineType;
+            if (!Contains(name))
+            {
+                order.Add(name);
+            }
+        }
+
+        return order;
+    }
+
+    private static string? ResolveGpuSlotEngine(
+        UiState ui,
+        int adapterIndex,
+        int slot,
+        IReadOnlyList<GpuEngineSample> engines,
+        IReadOnlyList<string> defaults)
+    {
+        for (int i = 0; i < ui.GpuEngineChoices.Count; i++)
+        {
+            GpuEngineSlotChoice choice = ui.GpuEngineChoices[i];
+            if (choice.AdapterIndex == adapterIndex
+                && choice.Slot == slot
+                && TryFindGpuEngine(engines, choice.EngineType, out GpuEngineSample chosen))
+            {
+                return chosen.EngineType;
+            }
+        }
+
+        return slot >= 0 && slot < defaults.Count ? defaults[slot] : null;
+    }
+
+    private static bool TryFindGpuEngine(IReadOnlyList<GpuEngineSample> engines, string? name, out GpuEngineSample match)
+    {
+        if (!string.IsNullOrEmpty(name))
+        {
+            for (int i = 0; i < engines.Count; i++)
+            {
+                if (string.Equals(engines[i].EngineType, name, StringComparison.OrdinalIgnoreCase))
+                {
+                    match = engines[i];
+                    return true;
+                }
+            }
+        }
+
+        match = default;
+        return false;
     }
 
     private static Node BuildGpuStats(

@@ -89,6 +89,9 @@ public enum UpdateUiPhase
     Unsupported,
 }
 
+/// <summary>Engine selected for one of the four GPU engine chart slots on an adapter.</summary>
+public readonly record struct GpuEngineSlotChoice(int AdapterIndex, int Slot, string EngineType);
+
 /// <summary>Discrete UI state. Snapshot numbers are kept separately in <see cref="AppModel.Snapshot"/>.</summary>
 public sealed record UiState
 {
@@ -155,12 +158,12 @@ public sealed record UiState
 
     public bool PerfDetail { get; init; }
 
-    /// <summary>Selected GPU engine type for the GPU page (paired with the adapter index it was chosen on).</summary>
-    public string? GpuEngineName { get; init; }
+    /// <summary>Per-adapter engine choices for the four GPU engine chart slots.</summary>
+    public IReadOnlyList<GpuEngineSlotChoice> GpuEngineChoices { get; init; } = [];
 
-    public int GpuEngineAdapter { get; init; } = -1;
+    public int GpuEngineMenuAdapter { get; init; } = -1;
 
-    public bool GpuEngineMenuOpen { get; init; }
+    public int GpuEngineMenuSlot { get; init; } = -1;
 
     public HashSet<ProcessColumnKey> HiddenColumns { get; init; } = [];
 
@@ -847,7 +850,7 @@ public sealed partial class AppModel
     public void SetPage(AppPage page)
     {
         AppPage previousPage = Ui.Peek().Page;
-        UpdateUi(s => s with { Page = page, ContextMenu = null, AppMenuOpen = false, ClassicMenu = null, PaletteOpen = false, GpuEngineMenuOpen = false });
+        UpdateUi(s => s with { Page = page, ContextMenu = null, AppMenuOpen = false, ClassicMenu = null, PaletteOpen = false, GpuEngineMenuAdapter = -1, GpuEngineMenuSlot = -1 });
         Settings.ProcessTable.SelectedPage = page;
         if (page == AppPage.Performance)
         {
@@ -2042,24 +2045,59 @@ public sealed partial class AppModel
         }
     }
 
-    public void SelectResource(int index) => UpdateUi(s => s with { ResourceIndex = Math.Max(0, index), ContextMenu = null, GpuEngineMenuOpen = false });
+    public void SelectResource(int index) => UpdateUi(s => s with { ResourceIndex = Math.Max(0, index), ContextMenu = null, GpuEngineMenuAdapter = -1, GpuEngineMenuSlot = -1 });
 
-    public void SelectGpuEngine(int adapterIndex, string engineType) =>
-        UpdateUi(s => s with { GpuEngineAdapter = adapterIndex, GpuEngineName = engineType, GpuEngineMenuOpen = false, ContextMenu = null });
+    public void SelectGpuEngine(int adapterIndex, int slot, string engineType)
+    {
+        UpdateUi(s =>
+        {
+            var choices = new List<GpuEngineSlotChoice>(s.GpuEngineChoices.Count + 1);
+            for (int i = 0; i < s.GpuEngineChoices.Count; i++)
+            {
+                GpuEngineSlotChoice choice = s.GpuEngineChoices[i];
+                if (choice.AdapterIndex != adapterIndex || choice.Slot != slot)
+                {
+                    choices.Add(choice);
+                }
+            }
 
-    public void ToggleGpuEngineMenu() => UpdateUi(s => s with { GpuEngineMenuOpen = !s.GpuEngineMenuOpen, ContextMenu = null });
+            choices.Add(new GpuEngineSlotChoice(adapterIndex, slot, engineType));
+            return s with
+            {
+                GpuEngineChoices = choices,
+                GpuEngineMenuAdapter = -1,
+                GpuEngineMenuSlot = -1,
+                ContextMenu = null,
+            };
+        });
+    }
+
+    public void ToggleGpuEngineMenu(int adapterIndex, int slot)
+    {
+        UpdateUi(s =>
+        {
+            bool open = s.GpuEngineMenuAdapter == adapterIndex && s.GpuEngineMenuSlot == slot;
+            return s with
+            {
+                GpuEngineMenuAdapter = open ? -1 : adapterIndex,
+                GpuEngineMenuSlot = open ? -1 : slot,
+                ContextMenu = null,
+            };
+        });
+    }
 
     public void CloseGpuEngineMenu()
     {
-        if (Ui.Peek().GpuEngineMenuOpen)
+        UiState ui = Ui.Peek();
+        if (ui.GpuEngineMenuAdapter >= 0 || ui.GpuEngineMenuSlot >= 0)
         {
-            UpdateUi(s => s with { GpuEngineMenuOpen = false });
+            UpdateUi(s => s with { GpuEngineMenuAdapter = -1, GpuEngineMenuSlot = -1 });
         }
     }
 
     public void SetPerformanceDetail(bool detail)
     {
-        UpdateUi(s => s with { PerfDetail = detail, ContextMenu = null });
+        UpdateUi(s => s with { PerfDetail = detail, ContextMenu = null, GpuEngineMenuAdapter = -1, GpuEngineMenuSlot = -1 });
         if (detail && Hardware.Peek().CollectedAtUnixMs == 0)
         {
             _ = EnsureHardwareAsync(forceRefresh: false);
@@ -2112,7 +2150,7 @@ public sealed partial class AppModel
         }
 
         UpdateSettings(s => s.Performance.ResourceOrder = normalized);
-        UpdateUi(s => s with { ResourceIndex = Math.Max(0, selectedIndex), ContextMenu = null, GpuEngineMenuOpen = false });
+        UpdateUi(s => s with { ResourceIndex = Math.Max(0, selectedIndex), ContextMenu = null, GpuEngineMenuAdapter = -1, GpuEngineMenuSlot = -1 });
     }
 
     /// <summary>

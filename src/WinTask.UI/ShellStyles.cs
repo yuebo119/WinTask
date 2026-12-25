@@ -258,10 +258,11 @@ public static class ShellStyles
         .wt-brand-img { border-radius: 4px; flex: none; }
         .wt-about-icon { border-radius: 8px; }
         .wt-version-pill, .wt-proto-pill {
-            height: 18px; font-size: 10px; padding: 0 6px; border-radius: 4px; font-weight: 550;
+            height: 18px; display: inline-flex; align-items: center; font-size: 10px; padding: 0 6px; border-radius: 5px; font-weight: 550; line-height: 1;
             border: 1px solid transparent; color: var(--wt-muted-fg);
-            background: var(--wt-muted);
+            background: var(--wt-muted); flex: none; white-space: nowrap;
         }
+        .wt-version-pill { font-family: "Cascadia Mono", Consolas, monospace; font-variant-numeric: tabular-nums; letter-spacing: 0.01em; border-color: var(--wt-border-subtle); }
         .wt-proto-pill { color: var(--wt-primary); border-color: transparent; background: var(--wt-primary-soft); }
         .wt-kbd {
             height: 19px; font-size: 10px; padding: 0 5px; border-radius: 4px;
@@ -446,13 +447,15 @@ public static class ShellStyles
         }
         .wt-pt-head-cell:hover { background: var(--wt-table-head-hover); }
         .wt-btn, .wt-icon-btn, .wt-tab, .wt-menu-trigger, .wt-menu-item, .wt-settings-nav-item, .wt-palette-item, .wt-warn-history-row,
+        .wt-res-item, .wt-gpu-engine-select, .wt-gpu-engine-item,
         .wt-seg-btn, .wt-choice, .wt-mt-row, .wt-hist-row, .wt-about-anchor, .wt-mt-hcell, .wt-input, .wt-select, .wt-search {
             transition: background-color var(--wt-motion-fast) var(--wt-ease-standard), color var(--wt-motion-fast) var(--wt-ease-standard), border-color var(--wt-motion-fast) var(--wt-ease-standard), box-shadow var(--wt-motion-fast) var(--wt-ease-standard);
         }
         .wt-btn:focus-visible, .wt-icon-btn:focus-visible, .wt-tab:focus-visible, .wt-menu-trigger:focus-visible,
         .wt-menu-item:focus-visible, .wt-settings-nav-item:focus-visible, .wt-palette-item:focus-visible, .wt-seg-btn:focus-visible,
         .wt-choice:focus-visible, .wt-switch:focus-visible, .wt-about-anchor:focus-visible, .wt-hist-row:focus-visible,
-        .wt-warn-history-row:focus-visible, .wt-mt-row:focus-visible, .wt-mt-hcell:focus-visible {
+        .wt-warn-history-row:focus-visible, .wt-mt-row:focus-visible, .wt-mt-hcell:focus-visible,
+        .wt-gpu-engine-select:focus-visible, .wt-gpu-engine-item:focus-visible {
             outline: 2px solid var(--wt-primary); outline-offset: -2px;
         }
         .wt-pt-head-cell:not(.num) { padding: 0 10px; }
@@ -745,16 +748,16 @@ public static class ShellStyles
         /* ---------- performance page (V18 visual system) ---------- */
         .wt-page-performance .wt-perf {
             flex: 1; min-height: 0; min-width: 0; display: flex; gap: 0;
-            padding: 10px 18px; --wt-perf-side-w: 316px; --wt-perf-head-h: 38px;
+            padding: 10px 18px; --wt-perf-side-w: 300px; --wt-perf-head-h: 38px;
         }
         .wt-page-performance .wt-perf-side {
-            width: var(--wt-perf-side-w, 316px); min-width: 0; flex: none; display: flex; flex-direction: column;
+            width: var(--wt-perf-side-w, 300px); min-width: 0; flex: none; display: flex; flex-direction: column;
             padding: 0; background: transparent; overflow: hidden;
         }
         .wt-page-performance .wt-res-list { flex: 1 1 0; min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: 4px; padding: 0; }
         .wt-page-performance .wt-res-item {
             display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 6px; border: none;
-            cursor: pointer; width: 100%; min-width: 0; flex: 1 1 0; height: auto; min-height: 42px; max-height: 88px; box-sizing: border-box;
+            cursor: pointer; width: 100%; min-width: 0; flex: 1 1 0; height: auto; min-height: 42px; max-height: 76px; box-sizing: border-box;
             user-select: none; touch-action: none; transform-origin: center; overflow: hidden;
             transition: transform var(--wt-motion-layout) var(--wt-ease-out), background-color var(--wt-motion-fast) var(--wt-ease-standard), box-shadow var(--wt-motion-base) var(--wt-ease-standard);
             will-change: transform;
@@ -763,7 +766,7 @@ public static class ShellStyles
         .wt-page-performance .wt-res-item.dragging { transition: none; }
         .wt-page-performance .wt-res-item.active { background: var(--wt-res-sel); border-color: transparent; box-shadow: inset 2px 0 0 var(--wt-primary); }
         .wt-page-performance .wt-res-chart {
-            flex: 0 0 30%; width: 30%; min-width: 64px; max-width: 104px; align-self: stretch; max-height: 66px; margin: auto 0;
+            flex: 0 0 30%; width: 30%; min-width: 64px; max-width: 104px; align-self: stretch; max-height: 56px; margin: auto 0;
             padding: 0; border-radius: 6px; border: none; background: var(--wt-muted); overflow: hidden;
         }
         .wt-app[data-wt-dark="true"] .wt-page-performance .wt-res-chart { background: var(--wt-surface); }
@@ -874,7 +877,7 @@ public static class ShellStyles
         .wt-page-performance .wt-stat-row { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 0; min-width: 0; }
         .wt-page-performance .wt-sr-label { color: var(--wt-muted-fg); font-size: 12px; font-weight: 400; line-height: 1.25; white-space: nowrap; min-width: 0; overflow: visible; text-overflow: clip; }
         .wt-page-performance .wt-sr-label.has-swatch { display: flex; align-items: center; gap: 6px; }
-        .wt-page-performance .wt-stat-swatch { width: 14px; height: 2.5px; border-radius: 999px; flex: none; display: inline-block; }
+        .wt-page-performance .wt-stat-swatch { width: 2.5px; height: 12px; border-radius: 999px; flex: none; display: inline-block; }
         .wt-page-performance .wt-stat-swatch.swatch-send { background: #f59e0b; }
         .wt-page-performance .wt-stat-swatch.swatch-receive { background: #3b82f6; }
         .wt-page-performance .wt-sr-val { color: var(--wt-fg2); font-size: 24px; font-weight: 400; line-height: 1.15; letter-spacing: -0.01em; text-align: left; font-variant-numeric: tabular-nums; white-space: nowrap; justify-self: start; }
@@ -893,30 +896,47 @@ public static class ShellStyles
         .wt-page-performance .wt-quick-tile { border-radius: 6px; background: var(--wt-surface); }
         .wt-page-performance .wt-numa-card { border-radius: 6px; background: var(--wt-surface); }
         .wt-page-performance .wt-numa-grid { flex: 1 1 auto; gap: 8px; }
-        .wt-page-performance .wt-gpu-overview { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; gap: 8px; padding: 0 2px; overflow: hidden; }
+        .wt-page-performance .wt-gpu-overview { position: relative; flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; gap: 8px; padding: 0 2px; overflow: hidden; }
         .wt-page-performance .wt-gpu-block { flex: 1 1 0; min-height: 0; min-width: 0; display: flex; flex-direction: column; gap: 5px; position: relative; }
         .wt-page-performance .wt-gpu-block:nth-child(1) { flex-grow: 2.1; }
         .wt-page-performance .wt-gpu-chart-row { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 24px; }
         .wt-page-performance .wt-gpu-chart-title { font-size: 12.5px; font-weight: 550; color: var(--wt-fg2); }
         .wt-page-performance .wt-gpu-chart-cap { font-size: 12px; color: var(--wt-muted-fg); font-variant-numeric: tabular-nums; white-space: nowrap; }
         .wt-page-performance .wt-gpu-engines-grid {
-            flex: 1 1 0; min-height: 0; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr);
+            flex: 1 1 0; min-height: 0; min-width: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
             grid-auto-rows: minmax(0, 1fr); gap: 8px; align-content: stretch;
         }
         .wt-page-performance .wt-gpu-engines-grid.cols-1 { grid-template-columns: minmax(0, 1fr); }
         .wt-page-performance .wt-gpu-engines-grid.cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-        .wt-page-performance .wt-gpu-engines-grid.cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-        .wt-page-performance .wt-gpu-engines-grid.cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-        .wt-page-performance .wt-gpu-engines-grid.cols-5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
-        .wt-page-performance .wt-gpu-engines-grid.cols-6 { grid-template-columns: repeat(6, minmax(0, 1fr)); }
         .wt-page-performance .wt-gpu-engine-card {
-            min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 3px; padding: 5px 7px 4px;
+            position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 3px; padding: 5px 7px 4px;
             border-radius: 6px; background: var(--wt-surface); overflow: hidden;
         }
-        .wt-page-performance .wt-gpu-engine-head { flex: none; display: flex; align-items: baseline; justify-content: space-between; gap: 8px; min-width: 0; }
-        .wt-page-performance .wt-gpu-engine-name { flex: 1 1 auto; min-width: 0; font-size: 12px; font-weight: 550; color: var(--wt-fg2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .wt-page-performance .wt-gpu-engine-card.menu-open { overflow: visible; z-index: 22; }
+        .wt-page-performance .wt-gpu-engine-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+        .wt-page-performance .wt-gpu-engine-select {
+            display: inline-flex; align-items: center; gap: 3px; min-width: 0; max-width: 100%; height: 22px; padding: 0 5px 0 2px; margin-left: -2px;
+            border-radius: 4px; border: none; background: transparent; color: var(--wt-fg2); cursor: pointer; font-size: 12px; font-weight: 550;
+        }
+        .wt-page-performance .wt-gpu-engine-select:hover, .wt-page-performance .wt-gpu-engine-select.open { background: var(--wt-hover); color: var(--wt-fg); }
+        .wt-page-performance .wt-gpu-engine-select .wt-ico { flex: none; color: var(--wt-muted-fg); }
+        .wt-page-performance .wt-gpu-engine-select-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .wt-page-performance .wt-gpu-engine-val { flex: none; font-size: 15px; font-weight: 400; letter-spacing: -0.01em; color: var(--wt-fg2); font-variant-numeric: tabular-nums; white-space: nowrap; }
         .wt-page-performance .wt-gpu-engine-plot { position: relative; flex: 1 1 0; min-width: 0; min-height: 0; overflow: hidden; }
+        .wt-page-performance .wt-gpu-engine-menu {
+            position: absolute; left: 4px; top: 28px; min-width: 210px; max-width: min(280px, 94%); max-height: 220px; overflow-y: auto; overflow-x: hidden;
+            padding: 4px; border-radius: 8px; background: var(--wt-elevated); border: 1px solid var(--wt-border-strong);
+            box-shadow: var(--wt-shadow-pop); z-index: 24; display: flex; flex-direction: column; gap: 1px;
+        }
+        .wt-page-performance .wt-gpu-engine-item {
+            flex: none; min-height: 27px; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 8px;
+            border-radius: 4px; font-size: 12px; color: var(--wt-fg2); cursor: pointer;
+        }
+        .wt-page-performance .wt-gpu-engine-item:hover { background: var(--wt-hover); color: var(--wt-fg); }
+        .wt-page-performance .wt-gpu-engine-item.active { background: var(--wt-sel); color: var(--wt-fg); font-weight: 600; }
+        .wt-page-performance .wt-gpu-engine-item-val { color: var(--wt-muted-fg); font-variant-numeric: tabular-nums; font-weight: 400; }
+        .wt-page-performance .wt-gpu-engine-item.active .wt-gpu-engine-item-val { color: var(--wt-primary); }
+        .wt-page-performance .wt-gpu-engine-backdrop { position: absolute; inset: 0; z-index: 20; background: transparent; }
         .wt-page-performance .wt-gpu-mem-plot { position: relative; flex: 1 1 0; min-height: 0; height: auto; width: 100%; overflow: hidden; }
 
         /* ---------- overlays ---------- */
@@ -1274,6 +1294,7 @@ public static class ShellStyles
         .wt-app .wt-legal-scroll,
         .wt-app .wt-dialog-body,
         .wt-app .wt-menu,
+        .wt-app .wt-gpu-engine-menu,
         .wt-app .wt-palette-list,
         .wt-app .wt-occ-list,
         .wt-app .wt-col-dialog-list {
@@ -1282,12 +1303,11 @@ public static class ShellStyles
         }
         /* ---------- responsive container queries ---------- */
         @container app (max-width: 1279px) {
-            .wt-version-pill { display: none; }
-            .wt-page-performance .wt-perf { --wt-perf-side-w: 316px; }
+            .wt-page-performance .wt-perf { --wt-perf-side-w: 300px; }
         }
         @container app (max-width: 1079px) {
             .wt-proto-pill { display: none; }
-            .wt-page-performance .wt-perf { --wt-perf-side-w: 316px; }
+            .wt-page-performance .wt-perf { --wt-perf-side-w: 300px; }
             .wt-page-performance .wt-perf-overview { gap: 8px; }
             .wt-page-performance .wt-perf-head { gap: 10px; }
             .wt-page-performance .wt-perf-head-main { flex: 1; min-width: 0; }
@@ -1318,7 +1338,7 @@ public static class ShellStyles
             .wt-page-processes > .wt-toolbar .wt-search, .wt-page-services > .wt-toolbar .wt-search, .wt-page-startup > .wt-toolbar .wt-search, .wt-page-connections > .wt-toolbar .wt-search { flex: 1 1 220px; width: auto; }
         }
         @container app (max-width: 1000px) {
-            .wt-page-performance .wt-perf { --wt-perf-side-w: 316px; }
+            .wt-page-performance .wt-perf { --wt-perf-side-w: 300px; }
         }
         @container app (max-width: 959px) {
             .wt-tab-badge { display: none; }

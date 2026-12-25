@@ -1266,7 +1266,7 @@ public sealed class ShellPage : Component
         {
             model.CloseConnectionDetail();
         }
-        else if (ui.GpuEngineMenuOpen)
+        else if (ui.GpuEngineMenuSlot >= 0)
         {
             model.CloseGpuEngineMenu();
         }
