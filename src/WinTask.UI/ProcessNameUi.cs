@@ -98,7 +98,7 @@ internal static class ProcessNameUi
                 ? connection.ProcessDisplayName!
                 : connection.ProcessName;
 
-    public static string? ConnectionSubtitle(ConnectionInfo connection)
+    public static string? ConnectionSubtitle(ConnectionInfo connection, bool showSensitive = true)
     {
         string title = ConnectionTitle(connection);
         string? exe = !string.IsNullOrWhiteSpace(connection.ProcessPath) ? Path.GetFileName(connection.ProcessPath) : null;
@@ -110,7 +110,7 @@ internal static class ProcessNameUi
         bool showExe = !string.IsNullOrWhiteSpace(exe) && !string.Equals(exe, title, StringComparison.OrdinalIgnoreCase);
         if (showExe && !string.IsNullOrWhiteSpace(connection.ProcessPath))
         {
-            return exe + " · " + connection.ProcessPath;
+            return showSensitive ? exe + " · " + connection.ProcessPath : exe;
         }
 
         if (showExe)
@@ -118,6 +118,6 @@ internal static class ProcessNameUi
             return exe;
         }
 
-        return string.IsNullOrWhiteSpace(connection.ProcessPath) ? null : connection.ProcessPath;
+        return string.IsNullOrWhiteSpace(connection.ProcessPath) ? null : SensitiveDisplay.Text(showSensitive, connection.ProcessPath);
     }
 }

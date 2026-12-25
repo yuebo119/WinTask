@@ -220,7 +220,6 @@ public sealed class ProcessPage : Component
                 search,
                 new Div { Class = "wt-toolbar-spacer" },
                 columnsButton,
-                UiKit.Button("诊断", model.OpenWarningCenter, "ghost", ariaLabel: "诊断提醒与历史警告", tooltip: "诊断提醒与历史警告"),
                 UiKit.Button("文件占用", () => model.OpenFileOccupancy(), "ghost", ariaLabel: "文件占用", tooltip: "查询文件或文件夹被哪些进程占用（也可拖入文件）", icon: WtIcons.Folder),
                 UiKit.Button("运行新任务", model.OpenNewTask, "ghost", icon: WtIcons.Plus),
                 UiKit.IconButton(WtIcons.Search, () => _ = model.StartWindowPickerAsync(), "拾取窗口", tooltip: "拾取屏幕窗口定位进程"),

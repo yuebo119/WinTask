@@ -641,6 +641,29 @@ public sealed partial class AppModel
 
     public void OpenWarningCenter() => OpenSettings("alerts");
 
+    public void ToggleSettingsWarningHistory()
+    {
+        bool expand = !Ui.Peek().SettingsWarningHistoryExpanded;
+        if (expand)
+        {
+            WarningHistoryEntry[] latest;
+            lock (_warningHistoryGate)
+            {
+                List<WarningHistoryEntry> source = Settings.Diagnosis.History;
+                int count = Math.Min(source.Count, DiagnosisSettings.MaxHistoryEntries);
+                latest = new WarningHistoryEntry[count];
+                for (int i = 0; i < count; i++)
+                {
+                    latest[i] = source[i];
+                }
+            }
+
+            WarningHistory.Value = latest;
+        }
+
+        UpdateUi(s => s with { SettingsWarningHistoryExpanded = expand });
+    }
+
     public void ClearWarningHistory()
     {
         lock (_warningHistoryGate)

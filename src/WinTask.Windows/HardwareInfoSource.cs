@@ -223,10 +223,6 @@ public sealed class HardwareInfoSource : IHardwareInfoSource
         }
 
         string? serial = s.String(s.Byte(24));
-        string? maskedSerial = string.IsNullOrWhiteSpace(serial)
-            ? null
-            : serial.Trim().Length <= 4 ? "****" : "****" + serial.Trim()[^4..];
-
         return new MemoryModuleInfo
         {
             Slot = s.String(s.Byte(16)) ?? s.String(s.Byte(17)),
@@ -239,7 +235,7 @@ public sealed class HardwareInfoSource : IHardwareInfoSource
             VoltageMillivolts = voltageMv,
             Manufacturer = s.String(s.Byte(23)),
             PartNumber = s.String(s.Byte(26)),
-            SerialNumberMasked = maskedSerial,
+            SerialNumber = string.IsNullOrWhiteSpace(serial) ? null : serial.Trim(),
             FormFactor = FormFactorName(formFactor),
             MemoryType = MemoryTypeName(memoryType),
         };

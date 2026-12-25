@@ -3,7 +3,10 @@ using WinTask.Domain;
 
 namespace WinTask.UI;
 
-/// <summary>Centralized privacy masking for paths, command lines, accounts and network addresses.</summary>
+/// <summary>
+/// Centralized privacy masking for paths, command lines, user names/SIDs, accounts, network addresses/MAC/IP,
+/// hardware serial numbers and device/volume paths. Empty values and em-dash placeholders pass through unchanged.
+/// </summary>
 internal static class SensitiveDisplay
 {
     public const string RedactedText = "已脱敏";

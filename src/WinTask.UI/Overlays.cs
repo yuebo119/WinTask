@@ -757,7 +757,7 @@ public static partial class Overlays
             case "permission":
                 nodes.Add(SwitchRow(
                     "显示敏感信息",
-                    "显示完整的路径、命令行、用户账户和网络地址。关闭后这些信息统一显示为“已脱敏”。",
+                    "显示完整的路径、命令行、用户账户、网络地址、设备序列号和物理地址。关闭后这些信息统一显示为“已脱敏”。",
                     settings.Privacy.ShowSensitiveInfo,
                     on => model.UpdateSettings(s => s.Privacy.ShowSensitiveInfo = on)));
                 nodes.Add(new Div
@@ -816,7 +816,7 @@ public static partial class Overlays
                 break;
 
             case "alerts":
-                BuildAlertsSettingsContent(nodes, model);
+                BuildAlertsSettingsContent(nodes, model, ui);
                 break;
 
             case "rules":
@@ -1001,7 +1001,7 @@ public static partial class Overlays
         nodes.Add(Notice("历史数据保存在本机，导出文件默认脱敏。"));
     }
 
-    private static void BuildAlertsSettingsContent(NodeList nodes, AppModel model)
+    private static void BuildAlertsSettingsContent(NodeList nodes, AppModel model, UiState ui)
     {
         nodes.Add(SwitchRow(
             "进程页诊断横幅",
@@ -1023,23 +1023,59 @@ public static partial class Overlays
         actions.Children.Add(UiKit.Button("刷新诊断", () => _ = model.LoadDiagnosisAsync(force: true), "small", icon: WtIcons.Refresh));
         actions.Children.Add(UiKit.Button("清空历史警告", model.ClearWarningHistory, "small", disabled: history.Count == 0, icon: WtIcons.X));
         nodes.Add(actions);
-        nodes.Add(new Text("历史警告（最近 " + DiagnosisSettings.MaxHistoryEntries.ToString(System.Globalization.CultureInfo.InvariantCulture) + " 条）")
+
+        bool expanded = ui.SettingsWarningHistoryExpanded;
+        var disclosure = new Div
         {
-            Class = "wt-settings-section-label",
-        });
+            Class = "wt-warn-disclosure",
+            Role = Role.Button,
+            TabIndex = 0,
+            AriaLabel = "历史警告（最近 " + DiagnosisSettings.MaxHistoryEntries.ToString(CultureInfo.InvariantCulture) + " 条）",
+            Children =
+            [
+                UiKit.Icon(expanded ? WtIcons.ChevronDown : WtIcons.ChevronRight, 14),
+                new Text("历史警告") { Class = "wt-warn-disclosure-title" },
+                new Span(history.Count.ToString(CultureInfo.InvariantCulture) + " / " + DiagnosisSettings.MaxHistoryEntries.ToString(CultureInfo.InvariantCulture)) { Class = "wt-warn-disclosure-count" },
+                new Text(expanded ? "收起" : "展开") { Class = "wt-warn-disclosure-action" },
+            ],
+        };
+        disclosure.Attributes["aria-expanded"] = expanded ? "true" : "false";
+        void Toggle() => model.ToggleSettingsWarningHistory();
+        disclosure.OnClick = e =>
+        {
+            e.StopPropagation();
+            Toggle();
+        };
+        disclosure.OnKeyDown = e =>
+        {
+            if (e.Key is "Enter" or " ")
+            {
+                e.PreventDefault();
+                e.StopPropagation();
+                Toggle();
+            }
+        };
+        nodes.Add(disclosure);
+        if (!expanded)
+        {
+            return;
+        }
+
         if (history.Count == 0)
         {
             nodes.Add(Notice("暂无历史警告。"));
             return;
         }
 
+        var scroll = new Div { Class = "wt-warn-history-scroll" };
         var list = new Div { Class = "wt-warn-history-list" };
         for (int i = 0; i < history.Count; i++)
         {
             list.Children.Add(DiagnosisUi.BuildWarningHistoryRow(model, history[i]));
         }
 
-        nodes.Add(list);
+        scroll.Children.Add(list);
+        nodes.Add(scroll);
         nodes.Add(Notice("已关闭的诊断提醒仍保留在历史警告中。"));
     }
 

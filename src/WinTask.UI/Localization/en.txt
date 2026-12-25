@@ -2428,3 +2428,12 @@ MCP 只读接口 || MCP read-only endpoint
 增强文字和边框的对比度。 || Increase contrast of text and borders.
 已脱敏 || Redacted
 脱敏显示敏感信息 || Redact sensitive information
+收起 || Collapse
+当前 CPU 总利用率 || Current total CPU utilization
+已用内存 / 物理内存总量 || Used memory / total physical memory
+磁盘活动时间占比 || Disk active time percentage
+接收与发送总吞吐量 || Total receive and send throughput
+当前 GPU 利用率 || Current GPU utilization
+当前 NPU 利用率 || Current NPU utilization
+时序与温度需内核传感器，不在 0.1.0 范围；关闭“显示敏感信息”时序列号等统一显示为“已脱敏”。 || Timings and temperature require kernel sensors and are out of scope for 0.1.0; with “Show sensitive information” off, serial numbers and similar fields are shown as “Redacted”.
+显示完整的路径、命令行、用户账户、网络地址、设备序列号和物理地址。关闭后这些信息统一显示为“已脱敏”。 || Show full paths, command lines, user accounts, network addresses, device serial numbers and physical addresses. When turned off, these fields are shown as “Redacted”.

@@ -140,6 +140,8 @@ public sealed record UiState
 
     public string SettingsCategory { get; init; } = "appearance";
 
+    public bool SettingsWarningHistoryExpanded { get; init; }
+
     public LegalDocumentKind? LegalDocument { get; init; }
 
     public bool ShortcutsOpen { get; init; }
@@ -1232,9 +1234,9 @@ public sealed partial class AppModel
     }
 
     public void OpenSettings(string category = "appearance") =>
-        Ui.Update(s => s with { SettingsOpen = true, SettingsCategory = category, LegalDocument = null, ContextMenu = null, AppMenuOpen = false, ClassicMenu = null });
+        Ui.Update(s => s with { SettingsOpen = true, SettingsCategory = category, SettingsWarningHistoryExpanded = false, LegalDocument = null, ContextMenu = null, AppMenuOpen = false, ClassicMenu = null });
 
-    public void CloseSettings() => Ui.Update(s => s with { SettingsOpen = false, LegalDocument = null });
+    public void CloseSettings() => Ui.Update(s => s with { SettingsOpen = false, SettingsWarningHistoryExpanded = false, LegalDocument = null });
 
     public void SetSettingsCategory(string category) => UpdateUi(s => s with { SettingsCategory = category, LegalDocument = null });
 

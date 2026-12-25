@@ -1121,15 +1121,19 @@ internal sealed class ProcessTablePainter
         string title = ProcessNameUi.Title(row);
         string? exeHint = ProcessNameUi.ExeHint(row);
         string? searchHint = ProcessNameUi.SearchHint(viewRow, table.SearchText);
+        bool showSensitive = SensitiveDisplay.IsVisible(table.Model);
         string? excerpt = null;
         if (searchHint is not null)
         {
-            ProcessRowView source = viewRow.SearchMatchSource.IsValid ? viewRow.SearchMatchSource : row;
-            excerpt = ProcessViewLogic.SearchMatchExcerpt(source, viewRow.SearchMatchField, table.SearchText);
+            bool sensitiveField = viewRow.SearchMatchField is ProcessSearchMatchField.Path or ProcessSearchMatchField.CommandLine or ProcessSearchMatchField.UserName;
+            if (showSensitive || !sensitiveField)
+            {
+                ProcessRowView source = viewRow.SearchMatchSource.IsValid ? viewRow.SearchMatchSource : row;
+                excerpt = ProcessViewLogic.SearchMatchExcerpt(source, viewRow.SearchMatchField, table.SearchText);
+            }
         }
 
         string displayTitle = exeHint is null ? title : title + " (" + exeHint + ")";
-        bool showSensitive = SensitiveDisplay.IsVisible(table.Model);
         bool hasPath = !string.IsNullOrWhiteSpace(row.Path);
         string pathText = hasPath ? SensitiveDisplay.Text(showSensitive, row.Path!) : Loc.T("路径不可用");
         string meta = BuildHoverMeta(viewRow, row, showSensitive);

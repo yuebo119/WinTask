@@ -136,7 +136,6 @@ public sealed class SettingsPane : Component
                 Class = "wt-settings-section-head",
                 Children =
                 [
-                    new Div { Class = "wt-settings-section-icon", Children = [UiKit.Icon(category.Icon, 18)] },
                     new Div
                     {
                         Class = "wt-settings-section-title-block",

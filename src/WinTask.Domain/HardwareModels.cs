@@ -71,7 +71,7 @@ public sealed record MemoryModuleInfo
 
     public string? PartNumber { get; init; }
 
-    public string? SerialNumberMasked { get; init; }
+    public string? SerialNumber { get; init; }
 
     public string? FormFactor { get; init; }
 

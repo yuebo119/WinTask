@@ -980,22 +980,6 @@ public sealed class PerformancePage : Component
                 model.OpenContextMenu(BuildChartMenu(model, ui, resource, e.Position.X, e.Position.Y));
             }
         };
-        if (engines.Count > 0
-            && ui.GpuEngineMenuAdapter == index
-            && ui.GpuEngineMenuSlot >= 0
-            && ui.GpuEngineMenuSlot < Math.Min(4, engines.Count))
-        {
-            root.Children.Add(new Div
-            {
-                Class = "wt-gpu-engine-backdrop",
-                OnPointerDown = e =>
-                {
-                    e.PreventDefault();
-                    e.StopPropagation();
-                    model.CloseGpuEngineMenu();
-                },
-            });
-        }
 
         return root;
     }
@@ -1086,7 +1070,8 @@ public sealed class PerformancePage : Component
             };
             if (menuOpen)
             {
-                cardChildren.Add(BuildGpuEngineMenu(model, adapterIndex, capturedSlot, engine.EngineType, engines));
+                bool rightColumn = cardCount > 1 && (slot % 2) == 1;
+                cardChildren.Add(BuildGpuEngineMenu(model, adapterIndex, capturedSlot, engine.EngineType, engines, rightColumn));
             }
 
             var card = new Div
@@ -1107,9 +1092,18 @@ public sealed class PerformancePage : Component
         int adapterIndex,
         int slot,
         string selected,
-        IReadOnlyList<GpuEngineSample> engines)
+        IReadOnlyList<GpuEngineSample> engines,
+        bool alignRight)
     {
-        var menu = new Div { Class = "wt-gpu-engine-menu", Role = Role.Menu, AriaLabel = Loc.T("GPU 引擎列表") };
+        int columns = engines.Count <= 8 ? 1 : engines.Count <= 16 ? 2 : 3;
+        int rows = (engines.Count + columns - 1) / columns;
+        var menu = new Div
+        {
+            Class = "wt-gpu-engine-menu cols-" + columns.ToString(CultureInfo.InvariantCulture) + (alignRight ? " align-right" : string.Empty),
+            Role = Role.Menu,
+            AriaLabel = Loc.T("GPU 引擎列表"),
+            Style = string.Create(CultureInfo.InvariantCulture, $"grid-template-rows:repeat({rows},minmax(27px,auto));"),
+        };
         for (int i = 0; i < engines.Count; i++)
         {
             GpuEngineSample option = engines[i];
@@ -1126,7 +1120,7 @@ public sealed class PerformancePage : Component
                 AriaLabel = option.EngineType + " " + percent,
                 Children =
                 [
-                    new Text(option.EngineType),
+                    new Text(option.EngineType) { Class = "wt-gpu-engine-item-name" },
                     new Text(percent) { Class = "wt-gpu-engine-item-val" },
                 ],
             };
@@ -1772,17 +1766,15 @@ public sealed class PerformancePage : Component
     private static Node BuildChartHead(AppModel model, SnapshotView snapshot, UiState ui, PerformanceResource resource)
     {
         int window = Math.Clamp(model.Settings.Refresh.ChartWindowSeconds, 60, 300);
-        bool logicalCpu = resource.Kind == PerformanceResourceKind.Cpu && ui.CpuChartMode == CpuChartMode.Logical;
         string tip = resource.Kind switch
         {
-            PerformanceResourceKind.Cpu => logicalCpu
-                ? string.Create(CultureInfo.InvariantCulture, $"{window} 秒内的利用率 %")
-                : "% 利用率",
-            PerformanceResourceKind.Memory => "使用中 / " + (snapshot.System.Memory.TotalBytes.HasValue ? MetricFormatter.FormatBytes(snapshot.System.Memory.TotalBytes.Value) : "—"),
-            PerformanceResourceKind.Disk => "活动时间",
-            PerformanceResourceKind.Network => "吞吐量 · 接收 + 发送",
-            PerformanceResourceKind.Gpu => "利用率",
+            PerformanceResourceKind.Cpu => "当前 CPU 总利用率",
+            PerformanceResourceKind.Memory => "已用内存 / 物理内存总量",
+            PerformanceResourceKind.Disk => "磁盘活动时间占比",
+            PerformanceResourceKind.Network => "接收与发送总吞吐量",
+            PerformanceResourceKind.Gpu => "当前 GPU 利用率",
             PerformanceResourceKind.Battery => "剩余电量 · " + BatteryStateText(MergeBattery(snapshot.System.Battery, model.Hardware.Peek().Battery)),
+            PerformanceResourceKind.Npu => "当前 NPU 利用率",
             _ => "利用率",
         };
         string bigValue = resource.Kind switch
@@ -1810,13 +1802,6 @@ public sealed class PerformancePage : Component
             }
 
             headRight.Children.Add(BuildCpuModeSeg(model, ui.CpuChartMode));
-        }
-        else if (resource.Kind == PerformanceResourceKind.Network)
-        {
-            var legend = new Div { Class = "wt-legend" };
-            legend.Children.Add(LegendItem("#3b82f6", "接收", MetricFormatter.FormatNetworkRate(resource.SeriesA.Count > 0 ? resource.SeriesA[^1] : null)));
-            legend.Children.Add(LegendItem("#f59e0b", "发送", MetricFormatter.FormatNetworkRate(resource.SeriesB.Count > 0 ? resource.SeriesB[^1] : null)));
-            headRight.Children.Add(legend);
         }
         else if (resource.Kind == PerformanceResourceKind.Battery)
         {
@@ -2893,8 +2878,8 @@ public sealed class PerformancePage : Component
                     metrics.Add(("接收", MetricFormatter.FormatNetworkRate(adapter.ReceiveMbps.HasValue ? adapter.ReceiveMbps.Value : null)));
                     facts.Add(("适配器名称", adapter.Name));
                     facts.Add(("连接类型", (adapter.AdapterType ?? "—") + (adapter.IsVirtual ? "（虚拟）" : string.Empty)));
-                    facts.Add(("IPv4", adapter.Ipv4 ?? "—"));
-                    facts.Add(("IPv6", adapter.Ipv6 ?? "—"));
+                    facts.Add(("IPv4", SensitiveDisplay.Text(model, adapter.Ipv4 ?? "—")));
+                    facts.Add(("IPv6", SensitiveDisplay.Text(model, adapter.Ipv6 ?? "—")));
                     facts.Add(("链路速度", FormatLinkSpeed(adapter.LinkSpeedBitsPerSecond)));
                     facts.Add(("MTU", adapter.Mtu > 0 ? adapter.Mtu.ToString(CultureInfo.InvariantCulture) : "—"));
                 }
@@ -3045,7 +3030,7 @@ public sealed class PerformancePage : Component
                                 UiKit.Kv("电压", module.VoltageMillivolts is { } v ? (v / 1000d).ToString("0.00", CultureInfo.InvariantCulture) + " V" : "—"),
                                 UiKit.Kv("类型 / 外形", (module.MemoryType ?? "—") + " / " + (module.FormFactor ?? "—")),
                                 UiKit.Kv("制造商 / 型号", (module.Manufacturer ?? "—") + " / " + (module.PartNumber ?? "—")),
-                                UiKit.Kv("序列号（脱敏）", module.SerialNumberMasked ?? "—"),
+                                UiKit.Kv("序列号", SensitiveDisplay.Text(model, module.SerialNumber), "mono"),
                             ],
                             });
                         }
@@ -3054,7 +3039,7 @@ public sealed class PerformancePage : Component
                     slotsCard.Children.Add(new Div
                     {
                         Class = "wt-notice-box",
-                        Children = [new Text("时序与温度需内核传感器，不在 0.1.0 范围；序列号仅显示脱敏后的后 4 位。")],
+                        Children = [new Text("时序与温度需内核传感器，不在 0.1.0 范围；关闭“显示敏感信息”时序列号等统一显示为“已脱敏”。")],
                     });
                     grid.Children.Add(slotsCard);
                     break;
@@ -3082,13 +3067,14 @@ public sealed class PerformancePage : Component
 
                     grid.Children.Add(healthCard);
 
+                    string volumesText = disk?.Volumes.Count > 0 ? string.Join(" ", disk.Volumes) : live?.MountPoint ?? "—";
                     grid.Children.Add(InfoCard("设备与累计数据",
                         ("型号", disk?.Model ?? live?.Model),
                         ("固件", disk?.Firmware),
-                        ("序列号", disk?.SerialNumber),
+                        ("序列号", SensitiveDisplay.Text(model, disk?.SerialNumber)),
                         ("接口", disk?.BusType ?? live?.MediaType),
                         ("容量 / 可用", MetricFormatter.FormatBytes(live?.CapacityBytes ?? disk?.CapacityBytes) + " / " + MetricFormatter.FormatBytes(live?.FreeBytes)),
-                        ("卷", disk?.Volumes.Count > 0 ? string.Join(" ", disk.Volumes) : live?.MountPoint),
+                        ("卷", SensitiveDisplay.Text(model, volumesText)),
                         ("系统磁盘 / 页面文件", (live?.IsSystemDisk == true || disk?.IsSystemDisk == true ? "系统盘" : "非系统盘") + " / " + (live?.HasPageFile == true || disk?.HasPageFile == true ? "有页面文件" : "无页面文件")),
                         ("累计读取", MetricFormatter.FormatBytes(smart?.DataReadBytes)),
                         ("累计写入", MetricFormatter.FormatBytes(smart?.DataWrittenBytes)),
@@ -3140,9 +3126,9 @@ public sealed class PerformancePage : Component
                         ("描述", live?.Description ?? adapter?.Description),
                         ("类型", (live?.AdapterType ?? adapter?.AdapterType ?? "—") + ((live?.IsVirtual ?? adapter?.IsVirtual) == true ? "（虚拟适配器）" : string.Empty)),
                         ("链路速度", FormatLinkSpeed(live?.LinkSpeedBitsPerSecond ?? adapter?.LinkSpeedBitsPerSecond ?? 0)),
-                        ("IPv4", live?.Ipv4 ?? adapter?.Ipv4),
-                        ("IPv6", live?.Ipv6 ?? adapter?.Ipv6),
-                        ("物理地址", live?.MacAddress ?? adapter?.MacAddress),
+                        ("IPv4", SensitiveDisplay.Text(model, live?.Ipv4 ?? adapter?.Ipv4)),
+                        ("IPv6", SensitiveDisplay.Text(model, live?.Ipv6 ?? adapter?.Ipv6)),
+                        ("物理地址", SensitiveDisplay.Text(model, live?.MacAddress ?? adapter?.MacAddress)),
                         ("MTU", (live?.Mtu ?? adapter?.Mtu) is { } mtu and > 0 ? mtu.ToString(CultureInfo.InvariantCulture) : "—"),
                         ("驱动版本", live?.DriverVersion ?? adapter?.DriverVersion),
                         ("驱动日期", live?.DriverDate ?? adapter?.DriverDate)));
@@ -3204,10 +3190,9 @@ public sealed class PerformancePage : Component
                 {
                     BatteryHardwareInfo hw = hardware.Battery;
                     BatteryMetrics battery = MergeBattery(system.Battery, hw);
-                    string serial = hw.SerialNumber is { Length: > 4 } s ? "****" + s[^4..] : (string.IsNullOrEmpty(hw.SerialNumber) ? "—" : "****");
                     grid.Children.Add(InfoCard("电池详情",
                         ("制造商 / 型号", (battery.Manufacturer ?? hw.Manufacturer ?? "—") + " / " + (battery.Model ?? hw.Model ?? "—")),
-                        ("序列号（脱敏）", serial),
+                        ("序列号", SensitiveDisplay.Text(model, battery.SerialNumber ?? hw.SerialNumber)),
                         ("化学成分", battery.Chemistry ?? hw.Chemistry),
                         ("状态", battery.OnAcPower == true ? "已接通电源" : battery.IsCharging == true ? "正在充电" : "使用电池"),
                         ("当前电量", MetricFormatter.FormatPercent(battery.ChargePercent.HasValue ? battery.ChargePercent.Value : null)),
@@ -3219,7 +3204,7 @@ public sealed class PerformancePage : Component
                         ("电压", battery.VoltageVolts.HasValue ? battery.VoltageVolts.Value.ToString("0.00", CultureInfo.InvariantCulture) + " V" : "—"),
                         ("放电功率（估算）", battery.DischargePowerWatts.HasValue ? MetricFormatter.FormatWatts(battery.DischargePowerWatts.Value) + "（电压 × 电流估算）" : "—"),
                         ("预计剩余时间", battery.EstimatedRemainingMinutes.HasValue ? battery.EstimatedRemainingMinutes.Value.ToString(CultureInfo.InvariantCulture) + " 分钟" : "—"),
-                        ("设备路径", battery.DevicePath)));
+                        ("设备路径", SensitiveDisplay.Text(model, battery.DevicePath ?? hw.DevicePath))));
                     grid.Children.Add(new Div
                     {
                         Class = "wt-notice-box",

@@ -227,8 +227,14 @@ public static class ShellStyles
         .wt-app *, .wt-app *::before, .wt-app *::after { box-sizing: border-box; }
         .wt-app text, .wt-app span { white-space: nowrap; }
         .wt-app .wt-detail-stat-sub { white-space: normal; overflow-wrap: anywhere; }
-        .wt-app .wt-kv-value, .wt-app .wt-sheet-title, .wt-app .wt-dialog-desc, .wt-app .wt-field-desc,
-        .wt-app .wt-notice-box, .wt-app .wt-toast, .wt-app .wt-settings-content text, .wt-app .wt-about-scroll text, .wt-app .wt-legal-line, .wt-app .wt-hw-wrap {
+        .wt-app .wt-kv-value, .wt-app .wt-sheet-title, .wt-app .wt-dialog-desc, .wt-app .wt-field-label,
+        .wt-app .wt-field-desc, .wt-app .wt-settings-section-desc, .wt-app .wt-notice-box, .wt-app .wt-toast,
+        .wt-app .wt-settings-content text, .wt-app .wt-about-scroll text, .wt-app .wt-about-tagline,
+        .wt-app .wt-about-meta, .wt-app .wt-about-copyright, .wt-app .wt-about-card-desc,
+        .wt-app .wt-about-row-desc, .wt-app .wt-about-update-status, .wt-app .wt-about-release-notes,
+        .wt-app .wt-about-verify-warn, .wt-app .wt-about-verify-ok, .wt-app .wt-warn-history-summary,
+        .wt-app .wt-hist-notice, .wt-app .wt-hist-settings-status, .wt-app .wt-hist-muted,
+        .wt-app .wt-legal-line, .wt-app .wt-hw-wrap {
             white-space: normal;
             overflow-wrap: anywhere;
         }
@@ -454,7 +460,7 @@ public static class ShellStyles
         .wt-btn:focus-visible, .wt-icon-btn:focus-visible, .wt-tab:focus-visible, .wt-menu-trigger:focus-visible,
         .wt-menu-item:focus-visible, .wt-settings-nav-item:focus-visible, .wt-palette-item:focus-visible, .wt-seg-btn:focus-visible,
         .wt-choice:focus-visible, .wt-switch:focus-visible, .wt-about-anchor:focus-visible, .wt-hist-row:focus-visible,
-        .wt-warn-history-row:focus-visible, .wt-mt-row:focus-visible, .wt-mt-hcell:focus-visible,
+        .wt-warn-history-row:focus-visible, .wt-warn-disclosure:focus-visible, .wt-mt-row:focus-visible, .wt-mt-hcell:focus-visible,
         .wt-gpu-engine-select:focus-visible, .wt-gpu-engine-item:focus-visible {
             outline: 2px solid var(--wt-primary); outline-offset: -2px;
         }
@@ -750,11 +756,10 @@ public static class ShellStyles
             flex: 1; min-height: 0; min-width: 0; display: flex; gap: 0;
             padding: 10px 18px; --wt-perf-side-w: 300px; --wt-perf-head-h: 38px;
         }
-        .wt-page-performance .wt-perf-side {
-            width: var(--wt-perf-side-w, 300px); min-width: 0; flex: none; display: flex; flex-direction: column;
+        .wt-page-performance .wt-perf-side {            width: var(--wt-perf-side-w, 300px); min-width: 0; flex: none; display: flex; flex-direction: column;
             padding: 0; background: transparent; overflow: hidden;
         }
-        .wt-page-performance .wt-res-list { flex: 1 1 0; min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: 4px; padding: 0; }
+        .wt-page-performance .wt-res-list { flex: 1 1 0; min-height: 0; overflow-y: auto; overflow-x: hidden; display: flex; flex-direction: column; gap: 4px; padding: 0; }
         .wt-page-performance .wt-res-item {
             display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 6px; border: none;
             cursor: pointer; width: 100%; min-width: 0; flex: 1 1 0; height: auto; min-height: 42px; max-height: 76px; box-sizing: border-box;
@@ -810,12 +815,12 @@ public static class ShellStyles
         }
         .wt-page-performance .wt-card { border-color: transparent; border-radius: 0; background: transparent; box-shadow: none; }
         .wt-app[data-wt-dark="true"] .wt-page-performance .wt-card { background-image: none; }
-        .wt-page-performance .wt-chart-head { flex: none; display: flex; align-items: flex-start; justify-content: space-between; gap: 8px 12px; margin-bottom: 0; padding: 2px 2px 0; flex-wrap: wrap; }
+        .wt-page-performance .wt-chart-head { flex: none; position: relative; z-index: 10; display: flex; align-items: flex-start; justify-content: space-between; gap: 8px 12px; margin-bottom: 0; padding: 2px 2px 0; flex-wrap: wrap; }
         .wt-page-performance .wt-chart-body { flex: 1 1 0; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 8px; padding: 0 2px; overflow: hidden; }
         .wt-page-performance .wt-chart-body.is-cores { overflow: hidden; }
         .wt-page-performance .wt-chart-tile {
             flex: 1 1 0; min-height: 0; min-width: 0; display: flex; flex-direction: column;
-            padding: 12px 14px 10px; background: var(--wt-surface); border-radius: 6px; overflow: hidden;
+            padding: 0; background: transparent; border-radius: 0; overflow: hidden;
         }
         .wt-page-performance .wt-metric-head-left { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 auto; }
         .wt-page-performance .wt-metric-head-right { flex: none; display: flex; align-items: center; gap: 8px 10px; padding-top: 2px; flex-wrap: wrap; max-width: 100%; }
@@ -823,11 +828,11 @@ public static class ShellStyles
         .wt-page-performance .wt-metric-line { display: flex; align-items: baseline; margin-top: 2px; }
         .wt-page-performance .wt-metric-big { font-size: 30px; font-weight: 400; color: var(--wt-fg2); letter-spacing: -0.02em; line-height: 1.08; font-variant-numeric: tabular-nums; white-space: nowrap; }
         .wt-page-performance .wt-metric-tip {
-            position: absolute; left: calc(100% + 10px); top: 50%; transform: translateY(-50%); display: none; align-items: center; height: 26px; padding: 0 9px;
-            border-radius: 4px; background: var(--wt-elevated); border: 1px solid var(--wt-border-strong); color: var(--wt-fg2);
-            font-size: 11.5px; white-space: nowrap; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3); z-index: 5;
+            position: absolute; left: calc(100% + 10px); top: 50%; transform: translateY(-50%); display: none; align-items: center; min-height: 26px; padding: 4px 10px;
+            border-radius: 6px; background: var(--wt-elevated); border: 1px solid var(--wt-border-subtle); color: var(--wt-fg2);
+            font-size: 11.5px; line-height: 1.35; white-space: nowrap; box-shadow: var(--wt-shadow-lift); z-index: 8; pointer-events: none;
         }
-        .wt-page-performance .wt-metric-tip::before { content: ""; position: absolute; left: -5px; top: 8px; width: 8px; height: 8px; background: var(--wt-elevated); border-left: 1px solid var(--wt-border-strong); border-bottom: 1px solid var(--wt-border-strong); transform: rotate(45deg); }
+        .wt-page-performance .wt-metric-tip::before { content: ""; position: absolute; left: -5px; top: calc(50% - 4px); width: 8px; height: 8px; background: var(--wt-elevated); border-left: 1px solid var(--wt-border-subtle); border-bottom: 1px solid var(--wt-border-subtle); transform: rotate(45deg); }
         .wt-page-performance .wt-metric-line:hover .wt-metric-tip { display: inline-flex; }
         .wt-page-performance .wt-chart-wrap { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; gap: 6px; }
         .wt-page-performance .wt-chart-plot { flex: 1 1 0; min-height: 0; display: flex; gap: 8px; }
@@ -881,6 +886,7 @@ public static class ShellStyles
         .wt-page-performance .wt-stat-swatch.swatch-send { background: #f59e0b; }
         .wt-page-performance .wt-stat-swatch.swatch-receive { background: #3b82f6; }
         .wt-page-performance .wt-sr-val { color: var(--wt-fg2); font-size: 24px; font-weight: 400; line-height: 1.15; letter-spacing: -0.01em; text-align: left; font-variant-numeric: tabular-nums; white-space: nowrap; justify-self: start; }
+        .wt-page-performance .wt-stats-card.is-network .wt-sr-val { font-size: 28px; }
         .wt-page-performance .wt-hw-rows { display: flex; flex-direction: column; gap: 4px; margin-top: 0; min-width: 0; }
         .wt-page-performance .wt-hw-row { display: flex; align-items: baseline; justify-content: space-between; gap: 14px; padding: 0; min-width: 0; }
         .wt-page-performance .wt-hw-label { font-size: 12px; font-weight: 400; color: var(--wt-muted-fg); white-space: nowrap; min-width: 0; flex: none; }
@@ -894,7 +900,7 @@ public static class ShellStyles
         .wt-page-performance .wt-battery-extras .wt-extra-block { flex: 1 1 0; overflow: hidden; }
         .wt-page-performance .wt-battery-tiles { flex: none; }
         .wt-page-performance .wt-quick-tile { border-radius: 6px; background: var(--wt-surface); }
-        .wt-page-performance .wt-numa-card { border-radius: 6px; background: var(--wt-surface); }
+        .wt-page-performance .wt-numa-card { border-radius: 6px; background: transparent; }
         .wt-page-performance .wt-numa-grid { flex: 1 1 auto; gap: 8px; }
         .wt-page-performance .wt-gpu-overview { position: relative; flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; gap: 8px; padding: 0 2px; overflow: hidden; }
         .wt-page-performance .wt-gpu-block { flex: 1 1 0; min-height: 0; min-width: 0; display: flex; flex-direction: column; gap: 5px; position: relative; }
@@ -910,7 +916,7 @@ public static class ShellStyles
         .wt-page-performance .wt-gpu-engines-grid.cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
         .wt-page-performance .wt-gpu-engine-card {
             position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 3px; padding: 5px 7px 4px;
-            border-radius: 6px; background: var(--wt-surface); overflow: hidden;
+            border-radius: 6px; background: transparent; overflow: hidden;
         }
         .wt-page-performance .wt-gpu-engine-card.menu-open { overflow: visible; z-index: 22; }
         .wt-page-performance .wt-gpu-engine-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
@@ -924,19 +930,23 @@ public static class ShellStyles
         .wt-page-performance .wt-gpu-engine-val { flex: none; font-size: 15px; font-weight: 400; letter-spacing: -0.01em; color: var(--wt-fg2); font-variant-numeric: tabular-nums; white-space: nowrap; }
         .wt-page-performance .wt-gpu-engine-plot { position: relative; flex: 1 1 0; min-width: 0; min-height: 0; overflow: hidden; }
         .wt-page-performance .wt-gpu-engine-menu {
-            position: absolute; left: 4px; top: 28px; min-width: 210px; max-width: min(280px, 94%); max-height: 220px; overflow-y: auto; overflow-x: hidden;
-            padding: 4px; border-radius: 8px; background: var(--wt-elevated); border: 1px solid var(--wt-border-strong);
-            box-shadow: var(--wt-shadow-pop); z-index: 24; display: flex; flex-direction: column; gap: 1px;
+            position: absolute; left: 4px; top: 28px; display: grid; grid-auto-flow: column; gap: 1px 4px; padding: 4px;
+            border-radius: 8px; background: var(--wt-elevated); border: 1px solid var(--wt-border-strong);
+            box-shadow: var(--wt-shadow-pop); z-index: 24;
         }
+        .wt-page-performance .wt-gpu-engine-menu.align-right { left: auto; right: 4px; }
+        .wt-page-performance .wt-gpu-engine-menu.cols-1 { width: 232px; grid-template-columns: minmax(0, 1fr); }
+        .wt-page-performance .wt-gpu-engine-menu.cols-2 { width: 396px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .wt-page-performance .wt-gpu-engine-menu.cols-3 { width: 560px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
         .wt-page-performance .wt-gpu-engine-item {
-            flex: none; min-height: 27px; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 8px;
+            min-width: 0; min-height: 27px; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 0 8px;
             border-radius: 4px; font-size: 12px; color: var(--wt-fg2); cursor: pointer;
         }
+        .wt-page-performance .wt-gpu-engine-item-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .wt-page-performance .wt-gpu-engine-item:hover { background: var(--wt-hover); color: var(--wt-fg); }
         .wt-page-performance .wt-gpu-engine-item.active { background: var(--wt-sel); color: var(--wt-fg); font-weight: 600; }
-        .wt-page-performance .wt-gpu-engine-item-val { color: var(--wt-muted-fg); font-variant-numeric: tabular-nums; font-weight: 400; }
+        .wt-page-performance .wt-gpu-engine-item-val { flex: none; color: var(--wt-muted-fg); font-variant-numeric: tabular-nums; font-weight: 400; }
         .wt-page-performance .wt-gpu-engine-item.active .wt-gpu-engine-item-val { color: var(--wt-primary); }
-        .wt-page-performance .wt-gpu-engine-backdrop { position: absolute; inset: 0; z-index: 20; background: transparent; }
         .wt-page-performance .wt-gpu-mem-plot { position: relative; flex: 1 1 0; min-height: 0; height: auto; width: 100%; overflow: hidden; }
 
         /* ---------- overlays ---------- */
@@ -1022,9 +1032,8 @@ public static class ShellStyles
         .wt-settings-scroll { flex: 1; min-width: 0; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 26px 28px 44px; scroll-behavior: smooth; }
         .wt-settings-section { max-width: 760px; margin: 0 auto 30px; display: flex; flex-direction: column; gap: 14px; }
         .wt-settings-section:last-child { margin-bottom: 4px; }
-        .wt-settings-section-head { display: flex; align-items: flex-start; gap: 12px; }
-        .wt-settings-section-icon { width: 38px; height: 38px; border-radius: 10px; background: var(--wt-card); color: var(--wt-fg2); display: flex; align-items: center; justify-content: center; flex: none; }
-        .wt-settings-section-title-block { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+        .wt-settings-section-head { display: flex; align-items: flex-start; gap: 0; }
+        .wt-settings-section-title-block { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
         .wt-settings-section-title { font-size: 19px; font-weight: 650; letter-spacing: -0.01em; line-height: 1.25; color: var(--wt-fg); }
         .wt-settings-section-desc { font-size: 12px; color: var(--wt-muted-fg); line-height: 1.5; white-space: normal; overflow-wrap: anywhere; }
         .wt-settings-section-body { display: flex; flex-direction: column; gap: 6px; }
@@ -1090,7 +1099,7 @@ public static class ShellStyles
         }
         .wt-brand-mark { display: block; flex: none; }
         .wt-about-hero-icon { border-radius: 10px; flex: none; }
-        .wt-about-hero-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+        .wt-about-hero-main { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
         .wt-about-title-row { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
         .wt-about-name { font-size: 22px; font-weight: 700; letter-spacing: -0.025em; line-height: 1.15; }
         .wt-status-badge.wt-about-version { font-family: "Cascadia Mono", Consolas, monospace; font-size: 11px; }
@@ -1129,7 +1138,7 @@ public static class ShellStyles
         .wt-about-row { display: flex; align-items: center; gap: 11px; padding: 9px 0 0; border-top: 1px solid var(--wt-line); }
         .wt-about-card > .wt-about-row:first-child { border-top: none; padding-top: 0; }
         .wt-about-row-icon { width: 28px; height: 28px; border-radius: 6px; background: var(--wt-card); color: var(--wt-muted-fg); display: flex; align-items: center; justify-content: center; flex: none; }
-        .wt-about-row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+        .wt-about-row-main { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
         .wt-about-row-title { font-size: 13px; font-weight: 600; color: var(--wt-fg); }
         .wt-about-row-desc { font-size: 11px; color: var(--wt-muted-fg); line-height: 1.4; white-space: normal; }
         .wt-about-row-value { font-size: 11px; color: var(--wt-muted-fg); font-family: "Cascadia Mono", Consolas, monospace; margin-top: 1px; }
@@ -1284,6 +1293,7 @@ public static class ShellStyles
         .wt-app .wt-hist-timeline,
         .wt-app .wt-hist-table,
         .wt-app .wt-hist-warn-list,
+        .wt-app .wt-warn-history-scroll,
         .wt-app .wt-hist-diag-stack .wt-diag-strip,
         .wt-app .wt-cores-block.expanded,
         .wt-app .wt-stat-rows,
@@ -1294,7 +1304,6 @@ public static class ShellStyles
         .wt-app .wt-legal-scroll,
         .wt-app .wt-dialog-body,
         .wt-app .wt-menu,
-        .wt-app .wt-gpu-engine-menu,
         .wt-app .wt-palette-list,
         .wt-app .wt-occ-list,
         .wt-app .wt-col-dialog-list {
@@ -1314,7 +1323,7 @@ public static class ShellStyles
             .wt-page-performance .wt-chart-head { padding: 2px 2px 0; }
             .wt-page-performance .wt-chart-body { overflow: hidden; padding: 0; }
             .wt-page-performance .wt-chart-body.is-cores { overflow: hidden; }
-            .wt-page-performance .wt-chart-tile { flex: 1 1 0; min-height: 0; padding: 10px 12px 8px; }
+            .wt-page-performance .wt-chart-tile { flex: 1 1 0; min-height: 0; padding: 0; }
             .wt-page-performance .wt-cores-block.expanded { flex: 1 1 0; overflow: hidden; }
             .wt-page-performance .wt-cores-block.expanded .wt-cores-grid { gap: 6px; }
             .wt-page-performance .wt-cores-block.expanded .wt-core { padding: 5px 6px 4px; }
@@ -1326,6 +1335,7 @@ public static class ShellStyles
             .wt-page-performance .wt-stat-rows { gap: 12px 20px; }
             .wt-page-performance .wt-sr-label { font-size: 11.5px; }
             .wt-page-performance .wt-sr-val { font-size: 22px; }
+            .wt-page-performance .wt-stats-card.is-network .wt-sr-val { font-size: 25px; }
             .wt-page-performance .wt-hw-rows { gap: 2px; }
             .wt-page-performance .wt-hw-row { gap: 10px; padding: 0; }
             .wt-page-performance .wt-hw-label { font-size: 11.5px; }
@@ -1375,11 +1385,12 @@ public static class ShellStyles
             .wt-page-performance .wt-perf-main { padding: 8px 14px 10px; gap: 8px; }
             .wt-page-performance .wt-perf-head { min-height: 32px; }
             .wt-page-performance .wt-metric-big { font-size: 26px; }
-            .wt-page-performance .wt-chart-tile { padding: 8px 12px 6px; }
+            .wt-page-performance .wt-chart-tile { padding: 0; }
             .wt-page-performance .wt-stats-card { gap: 10px 24px; }
             .wt-page-performance .wt-stat-rows { gap: 8px 16px; }
             .wt-page-performance .wt-sr-label { font-size: 11px; }
             .wt-page-performance .wt-sr-val { font-size: 20px; }
+            .wt-page-performance .wt-stats-card.is-network .wt-sr-val { font-size: 22px; }
             .wt-page-performance .wt-hw-rows { gap: 1px; }
             .wt-page-performance .wt-hw-label { font-size: 11px; }
             .wt-page-performance .wt-hw-val { font-size: 12px; }
@@ -1567,6 +1578,13 @@ public static class ShellStyles
         .wt-hist-settings-card { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: 6px; background: var(--wt-surface); }
         .wt-hist-settings-status { font-size: 12px; color: var(--wt-fg2); line-height: 1.5; white-space: normal; }
         .wt-rule-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 10px; border-radius: 6px; background: var(--wt-surface); }
+        .wt-warn-history-scroll { max-height: 300px; overflow-y: auto; overflow-x: hidden; padding-right: 2px; }
+        .wt-warn-disclosure { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 36px; padding: 0 10px; border-radius: 6px; border: none; background: var(--wt-surface); color: var(--wt-fg); cursor: pointer; font-size: 12px; font-weight: 600; box-sizing: border-box; }
+        .wt-warn-disclosure:hover { background: var(--wt-hover); }
+        .wt-warn-disclosure .wt-ico { flex: none; color: var(--wt-muted-fg); }
+        .wt-warn-disclosure-title { flex: 1 1 auto; min-width: 0; }
+        .wt-warn-disclosure-count { flex: none; font-size: 11px; font-weight: 400; color: var(--wt-muted-fg); font-variant-numeric: tabular-nums; }
+        .wt-warn-disclosure-action { flex: none; font-size: 11px; font-weight: 400; color: var(--wt-primary); }
         .wt-warn-history-list { display: flex; flex-direction: column; gap: 5px; }
         .wt-warn-history-row { display: flex; flex-direction: column; gap: 3px; padding: 8px 10px; border-radius: 6px; background: var(--wt-surface); min-width: 0; }
         .wt-warn-history-row.clickable { cursor: pointer; }

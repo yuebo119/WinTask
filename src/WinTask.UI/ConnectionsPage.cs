@@ -567,7 +567,7 @@ public sealed class ConnectionsPage : Component
         cell.Children.Add(UiKit.ProcessIcon(ResolveIcon(model, connection), title, connection.ProcessName));
         var text = new Div { Class = "wt-mt-name-text" };
         text.Children.Add(new Text(title) { Class = "wt-mt-name" });
-        string? subtitle = ProcessNameUi.ConnectionSubtitle(connection);
+        string? subtitle = ProcessNameUi.ConnectionSubtitle(connection, SensitiveDisplay.IsVisible(model));
         if (!string.IsNullOrWhiteSpace(subtitle))
         {
             text.Children.Add(new Text(subtitle!) { Class = "wt-mt-sub" });

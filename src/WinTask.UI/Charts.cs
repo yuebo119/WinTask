@@ -73,7 +73,7 @@ internal static class Charts
         float width = count <= 1 ? CoreIndexCellWidth : ((count - 1) * CoreIndexAdvance) + CoreIndexCellWidth;
         var sb = new StringBuilder(1024);
         sb.Append("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 ").Append(F(width)).Append(' ').Append(F(CoreIndexHeight))
-            .Append("\" preserveAspectRatio=\"xMidYMid meet\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"3.2\" stroke-linejoin=\"round\"><path d=\"");
+            .Append("\" preserveAspectRatio=\"xMidYMid meet\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"3.2\" stroke-linejoin=\"round\">");
         for (int i = 0; i < count; i++)
         {
             char ch = text[i];
@@ -84,10 +84,11 @@ internal static class Charts
 
             HollowDigit digit = s_hollowDigits[ch - '0'];
             float penX = i * CoreIndexAdvance;
-            sb.Append('M').Append(F(penX + digit.FirstX)).Append(' ').Append(F(digit.FirstY)).Append(' ').Append(digit.Path).Append(' ');
+            sb.Append("<path transform=\"translate(").Append(F(penX + CoreIndexCellWidth)).Append(' ').Append(F(CoreIndexHeight))
+                .Append(") rotate(180)\" d=\"M").Append(F(digit.FirstX)).Append(' ').Append(F(digit.FirstY)).Append(' ').Append(digit.Path).Append("\"/>");
         }
 
-        sb.Append("\"/></svg>");
+        sb.Append("</svg>");
         var svg = new Svg(SvgDocument.Parse(sb.ToString(), null))
         {
             Class = "wt-core-index-svg",

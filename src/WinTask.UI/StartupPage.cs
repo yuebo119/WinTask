@@ -270,7 +270,7 @@ public sealed class StartupPage : Component
                     ManagementUi.Cell(string.IsNullOrWhiteSpace(item.Publisher) ? "—" : item.Publisher!, "muted", item.Publisher),
                     BuildStatusCell(model, item),
                     ManagementUi.Cell(ImpactText(model, item.Id), ImpactClass(model, item.Id), ImpactTitle(model, item.Id)),
-                    BuildScopeCell(item),
+                    BuildScopeCell(model, item),
                     ManagementUi.Cell(SensitiveDisplay.Text(model, string.IsNullOrWhiteSpace(item.Command) ? "—" : item.Command), "mono muted", SensitiveDisplay.Text(model, item.Command)),
                 };
                 StartupItem captured = item;
@@ -401,11 +401,11 @@ public sealed class StartupPage : Component
         return cell;
     }
 
-    private static Node BuildScopeCell(StartupItem item)
+    private static Node BuildScopeCell(AppModel model, StartupItem item)
     {
         var cell = new Div { Class = "wt-mt-cell" };
         cell.Attributes["role"] = "gridcell";
-        cell.Attributes["title"] = StartupViewLogic.LocationScopeText(item) + (string.IsNullOrEmpty(item.LocationDetail) ? string.Empty : " · " + item.LocationDetail);
+        cell.Attributes["title"] = StartupViewLogic.LocationScopeText(item) + (string.IsNullOrEmpty(item.LocationDetail) ? string.Empty : " · " + SensitiveDisplay.Text(model, item.LocationDetail));
         cell.Children.Add(new Text(StartupViewLogic.LocationScopeText(item)) { Class = "wt-mt-scope" });
         if (item.RequiresAdmin)
         {

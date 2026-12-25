@@ -416,7 +416,7 @@ public static partial class Overlays
                         Children =
                         [
                             new Text(Loc.T(string.Create(CultureInfo.InvariantCulture, $"{occupant.Name}（PID {occupant.Pid}）"))) { Class = "wt-mt-name" },
-                            new Text((occupant.Source == FileOccupancySource.RestartManager ? "Restart Manager" : Loc.T("句柄扫描")) + (string.IsNullOrWhiteSpace(occupant.Path) ? string.Empty : " · " + occupant.Path)) { Class = "wt-mt-sub" },
+                            new Text((occupant.Source == FileOccupancySource.RestartManager ? "Restart Manager" : Loc.T("句柄扫描")) + (string.IsNullOrWhiteSpace(occupant.Path) ? string.Empty : " · " + SensitiveDisplay.Text(model, occupant.Path))) { Class = "wt-mt-sub" },
                         ],
                     };
                     row.Children.Add(text);
@@ -430,13 +430,19 @@ public static partial class Overlays
 
             if (result.Unqueryable.Count > 0)
             {
-                body.Children.Add(new Text(Loc.T(string.Create(CultureInfo.InvariantCulture, $"无法查询的路径（{result.Unqueryable.Count}）：{string.Join(Loc.IsEnglish ? ", " : "、", result.Unqueryable)}"))) { Class = "wt-field-desc" });
+                var masked = new List<string>(result.Unqueryable.Count);
+                for (int i = 0; i < result.Unqueryable.Count; i++)
+                {
+                    masked.Add(SensitiveDisplay.Text(model, result.Unqueryable[i]));
+                }
+
+                body.Children.Add(new Text(Loc.T(string.Create(CultureInfo.InvariantCulture, $"无法查询的路径（{result.Unqueryable.Count}）：{string.Join(Loc.IsEnglish ? ", " : "、", masked)}"))) { Class = "wt-field-desc" });
             }
 
             body.Children.Add(new Div
             {
                 Class = "wt-row",
-                Children = [UiKit.Button("复制结果", () => _ = model.CopyTextAndToastAsync(BuildOccupancyText(result), "已复制文件占用结果"), "ghost small", icon: WtIcons.Copy)],
+                Children = [UiKit.Button("复制结果", () => _ = model.CopyTextAndToastAsync(BuildOccupancyText(model, result), "已复制文件占用结果"), "ghost small", icon: WtIcons.Copy)],
             });
         }
 
@@ -461,16 +467,16 @@ public static partial class Overlays
         _ => "准备中",
     };
 
-    private static string BuildOccupancyText(FileOccupancyResult result)
+    private static string BuildOccupancyText(AppModel model, FileOccupancyResult result)
     {
         var builder = new StringBuilder();
-        builder.AppendLine(Loc.T(string.Create(CultureInfo.InvariantCulture, $"路径: {result.Path}")));
+        builder.AppendLine(Loc.T(string.Create(CultureInfo.InvariantCulture, $"路径: {SensitiveDisplay.Text(model, result.Path)}")));
         builder.AppendLine(result.IsPartial
             ? Loc.T(string.Create(CultureInfo.InvariantCulture, $"占用进程: {result.Occupants.Count}（部分结果）"))
             : Loc.T(string.Create(CultureInfo.InvariantCulture, $"占用进程: {result.Occupants.Count}")));
         foreach (FileOccupant occupant in result.Occupants)
         {
-            builder.AppendLine(occupant.Name + "	PID " + occupant.Pid.ToString(CultureInfo.InvariantCulture) + "	" + (occupant.Source == FileOccupancySource.RestartManager ? "Restart Manager" : Loc.T("句柄扫描")) + "	" + (occupant.Path ?? "—"));
+            builder.AppendLine(occupant.Name + "	PID " + occupant.Pid.ToString(CultureInfo.InvariantCulture) + "	" + (occupant.Source == FileOccupancySource.RestartManager ? "Restart Manager" : Loc.T("句柄扫描")) + "	" + SensitiveDisplay.Text(model, occupant.Path ?? "—"));
         }
 
         return builder.ToString();

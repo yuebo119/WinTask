@@ -808,6 +808,27 @@ public sealed class ProcessTableHeadlessTests
         }
 
         Element repoAnchor = await Assert.That(host.FindAll(e => HasClass(e, "wt-about-anchor"))).HasSingleItem();
+        foreach (Element row in host.FindAll(e => HasClassToken(e, "wt-about-row")))
+        {
+            Element rowMain = row.Children.First(child => HasClassToken(child, "wt-about-row-main"));
+            Rect mainRect = rowMain.GetBoundingClientRect();
+            foreach (Element text in rowMain.Children)
+            {
+                Rect textRect = text.GetBoundingClientRect();
+                await Assert.That(textRect.Right).IsLessThanOrEqualTo(mainRect.Right + 1f).Because($"about text '{text.TextContent}' stays inside its text column");
+            }
+
+            Element? rowActions = row.Children.FirstOrDefault(child => HasClassToken(child, "wt-about-row-actions"));
+            if (rowActions is not null)
+            {
+                Rect actionsRect = rowActions.GetBoundingClientRect();
+                await Assert.That(mainRect.Right).IsLessThanOrEqualTo(actionsRect.Left + 1f).Because($"about text column {mainRect.Left:0.#}-{mainRect.Right:0.#} does not run under action buttons {actionsRect.Left:0.#}-{actionsRect.Right:0.#}");
+            }
+        }
+
+        await Assert.That(ShellStyles.Css).Contains(".wt-app .wt-about-row-desc").Because("about legal descriptions wrap inside their text column");
+        await Assert.That(ShellStyles.Css).Contains("overflow-wrap: anywhere;");
+
         await Assert.That(repoAnchor.GetAttribute("aria-label")).IsEqualTo("打开 GitHub 仓库");
         await Assert.That(repoAnchor.GetAttribute("role")).IsEqualTo("button");
         await Assert.That(repoAnchor.GetAttribute("title")).IsEqualTo("https://github.com/yuebo119/WinTask");
@@ -1215,7 +1236,7 @@ public sealed class ProcessTableHeadlessTests
         model.SetCpuChartMode(CpuChartMode.Logical);
         host.RunFrames(20);
         string logical = host.Root.RootElement.TextContent;
-        await Assert.That(logical).Contains("120 秒内的利用率 %").WithComparison(StringComparison.Ordinal);
+        await Assert.That(logical).Contains("当前 CPU 总利用率").WithComparison(StringComparison.Ordinal);
         await Assert.That(logical).Contains("12.5%").WithComparison(StringComparison.Ordinal);
         await Assert.That(logical).Contains("4.10 GHz").WithComparison(StringComparison.Ordinal);
         await Assert.That(logical).DoesNotContain("个 · 120 秒窗口");
@@ -1731,6 +1752,8 @@ public sealed class ProcessTableHeadlessTests
         Element networkModel = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-perf-head-model"))).HasSingleItem();
         await Assert.That(networkModel.TextContent).IsEqualTo("Realtek USB 2.5GbE Family Controller").Because("network header shows the adapter model in the top-right");
         await Assert.That(networkHeader.TextContent).DoesNotContain("↓");
+        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-legend")).Count).IsEqualTo(0).Because("the network chart head no longer repeats color legend markers; the bottom statistics own the swatches");
+        await Assert.That(ShellStyles.Css).Contains(".wt-page-performance .wt-stats-card.is-network .wt-sr-val { font-size: 28px; }");
 
         Element stats = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-stats-card") && HasClassToken(e, "is-network"))).HasSingleItem();
         Element statRows = stats.Children.First(child => HasClassToken(child, "wt-stat-rows"));
@@ -1780,6 +1803,14 @@ public sealed class ProcessTableHeadlessTests
             Rect rect = element.GetBoundingClientRect();
             double x = rect.Left + (rect.Width / 2);
             double y = rect.Top + (rect.Height / 2);
+            SendPointer(host, RawPointerEventType.Down, x, y, PointerButtons.Left, PointerButtons.Left);
+            host.RunFrames(2);
+            SendPointer(host, RawPointerEventType.Up, x, y, PointerButtons.Left, PointerButtons.None);
+            host.RunFrames(12);
+        }
+
+        void ClickPoint(double x, double y)
+        {
             SendPointer(host, RawPointerEventType.Down, x, y, PointerButtons.Left, PointerButtons.Left);
             host.RunFrames(2);
             SendPointer(host, RawPointerEventType.Up, x, y, PointerButtons.Left, PointerButtons.None);
@@ -1837,7 +1868,8 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(HasClassToken(firstMenu, "wt-gpu-engine-menu")).IsTrue();
         await Assert.That(MenuItems().Count).IsEqualTo(8);
         await Assert.That(MenuItems().Any(item => HasClassToken(item, "active") && item.TextContent.Contains("3D", StringComparison.Ordinal))).IsTrue();
-        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-gpu-engine-backdrop")).Count).IsEqualTo(1);
+        await Assert.That(HasClassToken(firstMenu, "cols-1")).IsTrue().Because("eight engines fit in one dropdown column");
+        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-gpu-engine-backdrop")).Count).IsEqualTo(0);
 
         Element timerItem = await Assert.That(MenuItems().Where(item => item.TextContent.Contains("Timer 0", StringComparison.Ordinal))).HasSingleItem();
         Click(timerItem);
@@ -1867,13 +1899,22 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(SelectorIn(cards[0]).TextContent).IsEqualTo("Timer 0");
         await Assert.That(SelectorIn(cards[1]).TextContent).IsEqualTo("High Priority Compute");
 
-        // Clicking outside the open dropdown closes it via the transparent backdrop.
+        // Clicking anywhere outside the dropdown closes it, including blank areas of the page.
         Click(SelectorIn(cards[2]));
         await Assert.That(host.FindAll(e => HasClassToken(e, "wt-gpu-engine-menu")).Count).IsEqualTo(1);
-        Rect backdropOverview = host.FindAll(e => HasClassToken(e, "wt-gpu-overview")).Single().GetBoundingClientRect();
-        SendPointer(host, RawPointerEventType.Down, backdropOverview.Left + (backdropOverview.Width / 2), backdropOverview.Bottom - 4, PointerButtons.Left, PointerButtons.Left);
+        Rect overviewBlank = host.FindAll(e => HasClassToken(e, "wt-gpu-overview")).Single().GetBoundingClientRect();
+        SendPointer(host, RawPointerEventType.Down, overviewBlank.Left + (overviewBlank.Width / 2), overviewBlank.Bottom - 4, PointerButtons.Left, PointerButtons.Left);
         host.RunFrames(12);
-        SendPointer(host, RawPointerEventType.Up, backdropOverview.Left + (backdropOverview.Width / 2), backdropOverview.Bottom - 4, PointerButtons.Left, PointerButtons.None);
+        SendPointer(host, RawPointerEventType.Up, overviewBlank.Left + (overviewBlank.Width / 2), overviewBlank.Bottom - 4, PointerButtons.Left, PointerButtons.None);
+        await Assert.That(model.Ui.Peek().GpuEngineMenuSlot).IsEqualTo(-1);
+        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-gpu-engine-menu")).Count).IsEqualTo(0);
+
+        // Clicking empty space in the page header also dismisses the dropdown.
+        Click(SelectorIn(cards[2]));
+        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-gpu-engine-menu")).Count).IsEqualTo(1);
+        Element mainArea = host.FindAll(e => HasClassToken(e, "wt-perf-main")).Single();
+        Rect mainRect = mainArea.GetBoundingClientRect();
+        ClickPoint(mainRect.Right - 18, mainRect.Top + 10);
         await Assert.That(model.Ui.Peek().GpuEngineMenuSlot).IsEqualTo(-1);
         await Assert.That(host.FindAll(e => HasClassToken(e, "wt-gpu-engine-menu")).Count).IsEqualTo(0);
 
@@ -1920,9 +1961,15 @@ public sealed class ProcessTableHeadlessTests
             await Assert.That(rect.Right).IsLessThanOrEqualTo(denseOverview.Right + 1f);
         }
 
-        Click(SelectorIn(denseCards[2]));
+        Click(SelectorIn(denseCards[3]));
+        Element denseMenu = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-gpu-engine-menu"))).HasSingleItem();
         await Assert.That(MenuItems().Count).IsEqualTo(11).Because("all engines remain available from each dropdown");
-        Click(SelectorIn(host.FindAll(e => HasClassToken(e, "wt-gpu-engine-card"))[2]));
+        await Assert.That(HasClassToken(denseMenu, "cols-2")).IsTrue().Because("more than eight engines use a two-column dropdown without scrolling");
+        await Assert.That(HasClassToken(denseMenu, "align-right")).IsTrue().Because("the right-hand engine card opens its dropdown aligned to the right edge");
+        await Assert.That(denseMenu.GetAttribute("style")).Contains("grid-template-rows:repeat(6,minmax(27px,auto));").WithComparison(StringComparison.Ordinal);
+        Rect denseMenuRect = denseMenu.GetBoundingClientRect();
+        await Assert.That(denseMenuRect.Bottom).IsLessThanOrEqualTo(denseOverview.Bottom + 1f).Because("the full engine dropdown remains visible without scrolling");
+        Click(SelectorIn(host.FindAll(e => HasClassToken(e, "wt-gpu-engine-card"))[3]));
         await Assert.That(host.FindAll(e => HasClassToken(e, "wt-gpu-engine-menu")).Count).IsEqualTo(0);
 
         string css = ShellStyles.Css;
@@ -1931,9 +1978,13 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(css).Contains("grid-auto-rows: minmax(0, 1fr); gap: 8px; align-content: stretch;");
         await Assert.That(css).Contains(".wt-page-performance .wt-gpu-engine-select {");
         await Assert.That(css).Contains(".wt-page-performance .wt-gpu-engine-menu {");
+        await Assert.That(css).Contains(".wt-page-performance .wt-gpu-engine-menu.cols-2 { width: 396px; grid-template-columns: repeat(2, minmax(0, 1fr)); }");
+        await Assert.That(css).Contains(".wt-page-performance .wt-gpu-engine-menu.align-right { left: auto; right: 4px; }");
         await Assert.That(css).Contains(".wt-page-performance .wt-gpu-engine-card.menu-open { overflow: visible; z-index: 22; }");
-        await Assert.That(css).Contains(".wt-page-performance .wt-gpu-engine-backdrop { position: absolute; inset: 0; z-index: 20; background: transparent; }");
         await Assert.That(css).DoesNotContain(".wt-gpu-engines-grid.cols-6");
+        await Assert.That(css).DoesNotContain(".wt-gpu-engine-backdrop");
+        await Assert.That(css).Contains(".wt-page-performance .wt-gpu-engine-menu {");
+        await Assert.That(css).DoesNotContain(".wt-page-performance .wt-gpu-engine-menu {\n            position: absolute; left: 4px; top: 28px; min-width: 210px;");
     }
 
     private static void InjectGpuWithEngines(AppModel model, string name, IReadOnlyList<string> engineNames)
@@ -1980,7 +2031,7 @@ public sealed class ProcessTableHeadlessTests
         Element statsCard = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-stats-card"))).HasSingleItem();
         await Assert.That(HasClassToken(statsCard, "is-cpu")).IsTrue();
         await Assert.That(host.FindAll(e => HasClassToken(e, "wt-stats-title")).Count).IsEqualTo(0).Because("statistics sit below charts without a separate section title, matching GPU");
-        await Assert.That(overview.Children[0].TextContent).Contains("60 秒内的利用率 %").WithComparison(StringComparison.Ordinal);
+        await Assert.That(overview.Children[0].TextContent).Contains("当前 CPU 总利用率").WithComparison(StringComparison.Ordinal);
 
         Element chartBody = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-chart-body"))).HasSingleItem();
         Element firstCore = host.FindAll(e => HasClassToken(e, "wt-core")).First();
@@ -1997,9 +2048,10 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(Math.Abs(modelText.GetBoundingClientRect().Right - headerHwRows.GetBoundingClientRect().Right)).IsLessThan(1.5f).Because("CPU model aligns with the statistics content right edge");
 
         Element tip = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-metric-tip"))).HasSingleItem();
-        await Assert.That(tip.TextContent).Contains("60 秒内的利用率 %").WithComparison(StringComparison.Ordinal);
+        await Assert.That(tip.TextContent).IsEqualTo("当前 CPU 总利用率");
         string css = ShellStyles.Css;
         await Assert.That(css).Contains(".wt-page-performance .wt-metric-tip");
+        await Assert.That(css).Contains("left: calc(100% + 10px); top: 50%; transform: translateY(-50%);");
         await Assert.That(css).Contains(".wt-page-performance .wt-metric-line:hover .wt-metric-tip { display: inline-flex; }");
         await Assert.That(host.FindAll(e => HasClassToken(e, "wt-hw-caption")).Count).IsEqualTo(0).Because("hardware caption is removed; spacing separates the hardware group");
         await Assert.That(host.FindAll(e => HasClassToken(e, "wt-hw-rows")).Count).IsEqualTo(1);
@@ -2011,17 +2063,22 @@ public sealed class ProcessTableHeadlessTests
         Element overallChartHead = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-chart-head"))).HasSingleItem();
         Element tile = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-chart-tile"))).HasSingleItem();
         Element overallStats = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-stats-card"))).HasSingleItem();
+        Rect statsMetricsRect = overallStats.Children.First(child => HasClassToken(child, "wt-stat-rows")).GetBoundingClientRect();
+        Rect statsFactsRect = overallStats.Children.First(child => HasClassToken(child, "wt-hw-rows")).GetBoundingClientRect();
         await Assert.That(tile.TextContent).DoesNotContain("总体");
         await Assert.That(tile.TextContent).DoesNotContain("逻辑处理器");
         await Assert.That(tile.TextContent).DoesNotContain("NUMA");
-        await Assert.That(tile.TextContent).DoesNotContain("% 利用率");
+        await Assert.That(tile.TextContent).DoesNotContain("当前 CPU 总利用率");
         Element overallTip = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-metric-tip"))).HasSingleItem();
-        await Assert.That(overallTip.TextContent).IsEqualTo("% 利用率");
+        await Assert.That(overallTip.TextContent).IsEqualTo("当前 CPU 总利用率");
         await Assert.That(host.FindAll(e => HasClassToken(e, "wt-metric-label")).Count).IsEqualTo(0).Because("CPU utilization label lives in the hover tooltip in every mode");
         await Assert.That(overallStats.GetBoundingClientRect().Top).IsGreaterThanOrEqualTo(tile.GetBoundingClientRect().Bottom - 1f).Because("stats sit below the chart tile");
         await Assert.That(tile.GetBoundingClientRect().Top + 1f).IsGreaterThanOrEqualTo(overallChartHead.GetBoundingClientRect().Bottom - 1f).Because("chart tile starts below the header row");
+        await Assert.That(Math.Abs(tile.GetBoundingClientRect().Left - statsMetricsRect.Left)).IsLessThan(1.5f).Because("chart tile aligns with the left edge of the statistics content");
+        await Assert.That(Math.Abs(tile.GetBoundingClientRect().Right - statsFactsRect.Right)).IsLessThan(1.5f).Because("chart tile aligns with the right edge of the statistics content");
         await Assert.That(css).Contains(".wt-page-performance .wt-chart-tile {");
-        await Assert.That(css).Contains("background: var(--wt-surface); border-radius: 6px; overflow: hidden;");
+        await Assert.That(css).Contains("padding: 0; background: transparent; border-radius: 0; overflow: hidden;");
+        await Assert.That(css).Contains(".wt-page-performance .wt-cores-block.expanded .wt-core { height: 100%; max-height: none; min-height: 0; padding: 7px 8px 6px; border-radius: 6px; background: var(--wt-surface); gap: 4px; }").Because("logical processor cards keep their surface background");
         await Assert.That(css).Contains(".wt-page-performance .wt-sr-val { color: var(--wt-fg2); font-size: 24px; font-weight: 400;");
         await Assert.That(css).Contains(".wt-page-performance .wt-hw-val { font-size: 13px; font-weight: 400; color: var(--wt-fg2);");
         await Assert.That(css).Contains(".wt-page-performance .wt-hw-label::after { content: \":\"; }").Because("hardware facts use Task Manager style label colons");
@@ -2154,9 +2211,9 @@ public sealed class ProcessTableHeadlessTests
         List<PerformanceResource> resources = PerformancePage.BuildResources(model, model.Snapshot.Peek());
         var expectations = new (PerformanceResourceKind Kind, string Tip, int DynamicRows, int HardwareRows)[]
         {
-            (PerformanceResourceKind.Memory, "使用中 / 8.0 GB", 6, 4),
-            (PerformanceResourceKind.Disk, "活动时间", 4, 6),
-            (PerformanceResourceKind.Network, "吞吐量 · 接收 + 发送", 2, 6),
+            (PerformanceResourceKind.Memory, "已用内存 / 物理内存总量", 6, 4),
+            (PerformanceResourceKind.Disk, "磁盘活动时间占比", 4, 6),
+            (PerformanceResourceKind.Network, "接收与发送总吞吐量", 2, 6),
             (PerformanceResourceKind.Battery, "剩余电量 · 使用中（放电）", 5, 5),
         };
 
@@ -2179,7 +2236,8 @@ public sealed class ProcessTableHeadlessTests
             host.RunFrames(3);
             await Assert.That(tip.ComputedStyle?.Display.ToString()).IsNotEqualTo("None").Because($"{kind} metric tip appears on hovering the big value");
             Rect tipRect = tip.GetBoundingClientRect();
-            await Assert.That(tipRect.Left).IsGreaterThanOrEqualTo(bigRect.Right + 8f).Because($"{kind} hover tip sits to the right of the big value and never covers it");
+            await Assert.That(tipRect.Left).IsGreaterThanOrEqualTo(bigRect.Right + 8f).Because($"{kind} hover tip sits to the right of the big value without covering it");
+            await Assert.That(Math.Abs((tipRect.Top + (tipRect.Height / 2)) - (bigRect.Top + (bigRect.Height / 2)))).IsLessThan(3f).Because($"{kind} hover tip is vertically centered beside the big value");
             SendPointer(host, RawPointerEventType.Move, 10, 10, PointerButtons.None, PointerButtons.None);
             host.RunFrames(3);
 
@@ -2503,7 +2561,7 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(css).Contains(".wt-page-performance .wt-chart-body { flex: 1 1 0; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 8px; padding: 0 2px; overflow: hidden; }");
         await Assert.That(css).Contains("background: transparent; border-radius: 0; border: none; overflow: hidden;");
         await Assert.That(css).Contains(".wt-page-performance .wt-cores-block.expanded { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }");
-        await Assert.That(css).Contains(".wt-page-performance .wt-res-list { flex: 1 1 0; min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: 4px; padding: 0; }");
+        await Assert.That(css).Contains(".wt-page-performance .wt-res-list { flex: 1 1 0; min-height: 0; overflow-y: auto; overflow-x: hidden; display: flex; flex-direction: column; gap: 4px; padding: 0; }");
         await Assert.That(css).Contains(".wt-page-performance .wt-gpu-overview { position: relative; flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; gap: 8px; padding: 0 2px; overflow: hidden; }");
     }
 
@@ -3186,6 +3244,17 @@ public sealed class ProcessTableHeadlessTests
         host.Root.Input.DispatchPointer(in raw);
     }
 
+    private static void ClickElementCenter(UiHost host, Element element)
+    {
+        Rect rect = element.GetBoundingClientRect();
+        double x = rect.Left + (rect.Width / 2);
+        double y = rect.Top + (rect.Height / 2);
+        SendPointer(host, RawPointerEventType.Down, x, y, PointerButtons.Left, PointerButtons.Left);
+        host.RunFrames(2);
+        SendPointer(host, RawPointerEventType.Up, x, y, PointerButtons.Left, PointerButtons.None);
+        host.RunFrames(20);
+    }
+
     [Test]
     public async Task PerformancePage_resource_cards_can_be_dragged_to_reorder_and_keep_selection()
     {
@@ -3655,11 +3724,25 @@ public sealed class ProcessTableHeadlessTests
             await Assert.That(Math.Abs(rect.Height - crowdedFirstHeight)).IsLessThanOrEqualTo(1.5f);
         }
 
+        // Many GPU entries overflow the rail and become scrollable instead of being clipped or squashed.
+        host.Resize(1240, 800);
+        model.SetPerformanceSidebarWidth(null);
+        AddGpus(model, 30);
+        host.RunFrames(20);
+        List<Element> many = Items();
+        await Assert.That(many.Count).IsGreaterThan(30);
+        Element resourceList = Sidebar().Children.First(child => HasClassToken(child, "wt-res-list"));
+        Rect manyListRect = resourceList.GetBoundingClientRect();
+        await Assert.That(many[0].GetBoundingClientRect().Top).IsGreaterThanOrEqualTo(manyListRect.Top - 1f);
+        await Assert.That(many[^1].GetBoundingClientRect().Bottom).IsGreaterThan(manyListRect.Bottom + 1f).Because("overflowing resource cards extend below the rail and are reachable by scrolling");
+        await Assert.That(many[0].GetBoundingClientRect().Height).IsBetween(42f - 0.5f, 76f + 0.5f);
+
         string css = ShellStyles.Css;
         await Assert.That(css).Contains("flex: 1 1 0; height: auto; min-height: 42px; max-height: 76px;");
         await Assert.That(css).Contains("flex: 0 0 30%; width: 30%; min-width: 64px; max-width: 104px; align-self: stretch; max-height: 56px; margin: auto 0;");
         await Assert.That(css).Contains(".wt-page-performance .wt-perf {");
         await Assert.That(css).Contains("--wt-perf-side-w: 300px;");
+        await Assert.That(css).Contains(".wt-page-performance .wt-res-list { flex: 1 1 0; min-height: 0; overflow-y: auto; overflow-x: hidden; display: flex; flex-direction: column; gap: 4px; padding: 0; }");
         await Assert.That(css).Contains(".wt-page-performance .wt-res-text { flex: 1 1 auto; width: auto; min-width: 0;");
     }
 
@@ -6069,9 +6152,16 @@ public sealed class ProcessTableHeadlessTests
         host.RunFrames(20);
         await Assert.That(model.Ui.Peek().SettingsOpen).IsTrue();
         await Assert.That(model.Ui.Peek().SettingsCategory).IsEqualTo("alerts");
+        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-warn-history-row")).Count).IsEqualTo(0).Because("the warning history starts collapsed");
+        Element disclosure = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-warn-disclosure"))).HasSingleItem();
+        await Assert.That(disclosure.GetAttribute("aria-expanded")).IsEqualTo("false");
+        ClickElementCenter(host, disclosure);
+        await Assert.That(model.Ui.Peek().SettingsWarningHistoryExpanded).IsTrue();
         List<Element> warningRows = host.FindAll(e => HasClassToken(e, "wt-warn-history-row"));
         await Assert.That(warningRows.Count).IsEqualTo(12);
         await Assert.That(warningRows[0].GetAttribute("title")).Contains("疑似资源泄漏").WithComparison(StringComparison.Ordinal).Because("hover tooltip exposes the full warning content");
+        ClickElementCenter(host, host.FindAll(e => HasClassToken(e, "wt-warn-disclosure")).Single());
+        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-warn-history-row")).Count).IsEqualTo(0).Because("collapsing hides the loaded rows again");
     }
 
     [Test]
@@ -6108,9 +6198,14 @@ public sealed class ProcessTableHeadlessTests
         host.RunFrames(20);
         string centerText = host.Root.RootElement.TextContent;
         await Assert.That(centerText).Contains("历史警告").WithComparison(StringComparison.Ordinal);
+        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-warn-history-row")).Count).IsEqualTo(0).Because("opening the warning center shows the collapsed warning history first");
+        Element disclosure = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-warn-disclosure"))).HasSingleItem();
+        ClickElementCenter(host, disclosure);
+        centerText = host.Root.RootElement.TextContent;
         await Assert.That(centerText).Contains("疑似资源泄漏").WithComparison(StringComparison.Ordinal);
         List<Element> historyRows = host.FindAll(e => HasClassToken(e, "wt-warn-history-row"));
         await Assert.That(historyRows.Count).IsEqualTo(2);
+        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-warn-history-scroll")).Count).IsEqualTo(1);
         WarningHistoryEntry cpuEntry = model.WarningHistory.Value.First(e => e.Title == "CPU 高负载");
         await Assert.That(cpuEntry.ProcessKey).IsNotNull().Because("diagnosis evidence captures a jump target");
         model.OpenWarningHistoryEntry(new WarningHistoryEntry(
@@ -6167,6 +6262,56 @@ public sealed class ProcessTableHeadlessTests
         model.ShowToast("恢复显示警告", NoticeKind.Warning);
         host.RunFrames(10);
         await Assert.That(model.Ui.Peek().Toast).IsNotNull().Because("turning the Settings switch back on restores warning/error toast banners");
+    }
+
+    [Test]
+    public async Task Settings_warning_history_loading_is_lazy_bounded_and_collapsible()
+    {
+        AppSettings settings = ChineseSettings();
+        settings.Diagnosis.History = Enumerable.Range(0, DiagnosisSettings.MaxHistoryEntries)
+            .Select(i => new WarningHistoryEntry(1_700_000_000_000 + i, "diagnosis", "warning", $"旧警告 {i}", $"旧摘要 {i}"))
+            .ToList();
+        AppRuntime runtime = CreateRuntime();
+        await runtime.Sampler.SampleOnceAsync();
+        var page = new ShellPage { Runtime = runtime, Settings = settings, AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames(20);
+        AppModel model = page.Model!;
+        model.OpenSettings("alerts");
+        host.RunFrames(20);
+
+        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-warn-history-row")).Count).IsEqualTo(0).Because("history warnings are collapsed by default");
+        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-warn-history-scroll")).Count).IsEqualTo(0);
+        Element disclosure = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-warn-disclosure"))).HasSingleItem();
+        await Assert.That(disclosure.GetAttribute("aria-expanded")).IsEqualTo("false");
+
+        // A newer warning arrives in persisted storage while the list is collapsed; expanding reloads the latest 50.
+        model.Settings.Diagnosis.History.Insert(0, new WarningHistoryEntry(1_800_000_000_000, "diagnosis", "warning", "最新动态警告", "最新摘要"));
+        ClickElementCenter(host, disclosure);
+        await Assert.That(model.Ui.Peek().SettingsWarningHistoryExpanded).IsTrue();
+        await Assert.That(model.WarningHistory.Value.Count).IsEqualTo(DiagnosisSettings.MaxHistoryEntries);
+        List<Element> rows = host.FindAll(e => HasClassToken(e, "wt-warn-history-row"));
+        await Assert.That(rows.Count).IsEqualTo(DiagnosisSettings.MaxHistoryEntries);
+        await Assert.That(rows[0].TextContent).Contains("最新动态警告").WithComparison(StringComparison.Ordinal);
+        Element scroll = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-warn-history-scroll"))).HasSingleItem();
+        await Assert.That(scroll.GetBoundingClientRect().Height).IsLessThanOrEqualTo(302f).Because("the expanded list is internally bounded so it does not consume the whole settings page");
+        await Assert.That(ShellStyles.Css).Contains(".wt-warn-history-scroll { max-height: 300px; overflow-y: auto; overflow-x: hidden; padding-right: 2px; }");
+
+        Element expandedDisclosure = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-warn-disclosure"))).HasSingleItem();
+        await Assert.That(expandedDisclosure.GetAttribute("aria-expanded")).IsEqualTo("true");
+        ClickElementCenter(host, expandedDisclosure);
+        await Assert.That(model.Ui.Peek().SettingsWarningHistoryExpanded).IsFalse();
+        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-warn-history-row")).Count).IsEqualTo(0);
+        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-warn-history-scroll")).Count).IsEqualTo(0);
+
+        ClickElementCenter(host, host.FindAll(e => HasClassToken(e, "wt-warn-disclosure")).Single());
+        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-warn-history-row")).Count).IsEqualTo(DiagnosisSettings.MaxHistoryEntries);
+        model.CloseSettings();
+        host.RunFrames(10);
+        model.OpenSettings("alerts");
+        host.RunFrames(20);
+        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-warn-history-row")).Count).IsEqualTo(0).Because("reopening settings resets warning history to collapsed");
     }
 
     [Test]
@@ -6358,10 +6503,15 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(startupText).Contains("已脱敏").WithComparison(StringComparison.Ordinal);
         await Assert.That(startupText).DoesNotContain("--token secret").Because("startup command is redacted");
         await Assert.That(startupText).DoesNotContain(@"C:\Program Files\Alpha\alpha.exe").Because("startup target path is redacted");
+        await Assert.That(host.FindAll(e => (e.GetAttribute("title") ?? string.Empty).Contains("HKCU\\Run", StringComparison.Ordinal)).Count).IsEqualTo(0).Because("startup scope tooltip path is redacted");
+        await Assert.That(host.FindAll(e => (e.GetAttribute("title") ?? string.Empty).Contains("已脱敏", StringComparison.Ordinal)).Count).IsGreaterThan(0);
 
         model.SetPage(AppPage.Connections);
         await model.LoadConnectionsAsync();
         host.RunFrames(10);
+        string connectionListText = host.Root.RootElement.TextContent;
+        await Assert.That(connectionListText).Contains("已脱敏").WithComparison(StringComparison.Ordinal);
+        await Assert.That(connectionListText).DoesNotContain(@"C:\Program Files\Alpha\alpha.exe").Because("connection list subtitle process path is redacted");
         model.OpenConnectionDetail(connections.Items[0]);
         host.RunFrames(20);
         string connectionText = host.Root.RootElement.TextContent;
@@ -6375,6 +6525,131 @@ public sealed class ProcessTableHeadlessTests
         string revealedConnectionText = host.Root.RootElement.TextContent;
         await Assert.That(revealedConnectionText).Contains("192.168.1.20").WithComparison(StringComparison.Ordinal);
         await Assert.That(revealedConnectionText).Contains("10.0.0.5").WithComparison(StringComparison.Ordinal);
+    }
+
+    [Test]
+    public async Task Performance_details_show_hardware_sensitive_values_only_when_enabled()
+    {
+        AppRuntime runtime = CreateRuntime();
+        await runtime.Sampler.SampleOnceAsync();
+        var settings = ChineseSettings();
+        settings.Startup.DefaultPage = AppPage.Performance;
+        var page = new ShellPage { Runtime = runtime, Settings = settings, AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames(20);
+        AppModel model = page.Model!;
+        model.AutoSave = false;
+        InjectPeripheralMetrics(model);
+        model.Hardware.Value = new HardwareOverview
+        {
+            CollectedAtUnixMs = 1,
+            Memory = new MemoryHardwareInfo
+            {
+                TotalSlots = 2,
+                UsedSlots = 1,
+                Modules =
+                [
+                    new MemoryModuleInfo
+                    {
+                        Slot = "DIMM_A1",
+                        CapacityBytes = 16L * 1024 * 1024 * 1024,
+                        Manufacturer = "TestRAM",
+                        PartNumber = "PN-TEST",
+                        SerialNumber = "MEM-SN-1234",
+                    },
+                ],
+            },
+            Disks =
+            [
+                new DiskHardwareInfo
+                {
+                    Index = 0,
+                    Model = "Test SSD",
+                    SerialNumber = "DISK-SN-5678",
+                    Volumes = ["C:"],
+                },
+            ],
+            NetworkAdapters =
+            [
+                new AdapterHardwareInfo
+                {
+                    Name = "以太网",
+                    Description = "Realtek USB 2.5GbE Family Controller",
+                    Ipv4 = "192.168.1.20",
+                    Ipv6 = "fe80::1b21:5a7c:3e",
+                    MacAddress = "00-1B-21-5A-7C-3E",
+                },
+            ],
+            Battery = new BatteryHardwareInfo
+            {
+                IsPresent = true,
+                SerialNumber = "BATT-SN-9012",
+                DevicePath = @"\Device\Battery\0001",
+            },
+        };
+        model.UpdateUi(s => s with { SettingsRevision = s.SettingsRevision + 1 });
+        host.RunFrames(20);
+        model.SetPerformanceDetail(true);
+        host.RunFrames(20);
+
+        List<PerformanceResource> resources = PerformancePage.BuildResources(model, model.Snapshot.Peek());
+        string DetailText(PerformanceResourceKind kind)
+        {
+            int index = resources.FindIndex(resource => resource.Kind == kind);
+            if (index < 0)
+            {
+                return string.Empty;
+            }
+
+            model.SelectResource(index);
+            host.RunFrames(20);
+            return host.Root.RootElement.TextContent;
+        }
+
+        string memoryText = DetailText(PerformanceResourceKind.Memory);
+        await Assert.That(memoryText).Contains("MEM-SN-1234").WithComparison(StringComparison.Ordinal).Because("memory serial is visible by default");
+        string diskText = DetailText(PerformanceResourceKind.Disk);
+        await Assert.That(diskText).Contains("DISK-SN-5678").WithComparison(StringComparison.Ordinal);
+        string networkText = DetailText(PerformanceResourceKind.Network);
+        await Assert.That(networkText).Contains("192.168.1.20").WithComparison(StringComparison.Ordinal);
+        await Assert.That(networkText).Contains("fe80::1b21:5a7c:3e").WithComparison(StringComparison.Ordinal);
+        await Assert.That(networkText).Contains("00-1B-21-5A-7C-3E").WithComparison(StringComparison.Ordinal);
+        string batteryText = DetailText(PerformanceResourceKind.Battery);
+        await Assert.That(batteryText).Contains("BATT-SN-9012").WithComparison(StringComparison.Ordinal);
+        await Assert.That(batteryText).Contains(@"\Device\Battery\0001").WithComparison(StringComparison.Ordinal);
+
+        model.UpdateSettings(s => s.Privacy.ShowSensitiveInfo = false);
+        host.RunFrames(20);
+        memoryText = DetailText(PerformanceResourceKind.Memory);
+        await Assert.That(memoryText).Contains("已脱敏").WithComparison(StringComparison.Ordinal);
+        await Assert.That(memoryText).DoesNotContain("MEM-SN-1234").Because("memory serial masks with the privacy switch");
+        await Assert.That(memoryText).DoesNotContain("（脱敏）").Because("the field label no longer claims a hard-coded redaction");
+        diskText = DetailText(PerformanceResourceKind.Disk);
+        await Assert.That(diskText).Contains("已脱敏").WithComparison(StringComparison.Ordinal);
+        await Assert.That(diskText).DoesNotContain("DISK-SN-5678");
+        networkText = DetailText(PerformanceResourceKind.Network);
+        await Assert.That(networkText).Contains("已脱敏").WithComparison(StringComparison.Ordinal);
+        await Assert.That(networkText).DoesNotContain("192.168.1.20");
+        await Assert.That(networkText).DoesNotContain("fe80::1b21:5a7c:3e");
+        await Assert.That(networkText).DoesNotContain("00-1B-21-5A-7C-3E");
+        batteryText = DetailText(PerformanceResourceKind.Battery);
+        await Assert.That(batteryText).Contains("已脱敏").WithComparison(StringComparison.Ordinal);
+        await Assert.That(batteryText).DoesNotContain("BATT-SN-9012");
+        await Assert.That(batteryText).DoesNotContain(@"\Device\Battery\0001");
+
+        // The network overview hardware facts hide IPv4/IPv6 as well.
+        model.SetPerformanceDetail(false);
+        networkText = DetailText(PerformanceResourceKind.Network);
+        await Assert.That(networkText).Contains("已脱敏").WithComparison(StringComparison.Ordinal);
+        await Assert.That(networkText).DoesNotContain("192.168.1.20");
+        await Assert.That(networkText).DoesNotContain("fe80::1b21:5a7c:3e");
+
+        model.UpdateSettings(s => s.Privacy.ShowSensitiveInfo = true);
+        host.RunFrames(20);
+        networkText = DetailText(PerformanceResourceKind.Network);
+        await Assert.That(networkText).Contains("192.168.1.20").WithComparison(StringComparison.Ordinal);
+        await Assert.That(networkText).Contains("fe80::1b21:5a7c:3e").WithComparison(StringComparison.Ordinal);
     }
 
     [Test]
@@ -6426,9 +6701,8 @@ public sealed class ProcessTableHeadlessTests
         var host = new UiHost(page, 1240, 800);
         page.RefreshNow();
         host.RunFrames(20);
-        Element diagnosticsButton = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-btn") && e.GetAttribute("aria-label") == "诊断提醒与历史警告")).HasSingleItem();
-        await Assert.That(diagnosticsButton.TextContent).IsEqualTo("诊断");
-        await Assert.That(diagnosticsButton.Children.Count).IsEqualTo(1).Because("diagnostics entry is text-only without an icon");
+        await Assert.That(host.FindAll(e => e.GetAttribute("aria-label") == "诊断提醒与历史警告").Count).IsEqualTo(0);
+        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-btn") && e.TextContent.Contains("诊断", StringComparison.Ordinal)).Count).IsEqualTo(0);
         await Assert.That(host.FindAll(e => HasClassToken(e, "wt-icon-btn") && (e.GetAttribute("aria-label") ?? string.Empty).Contains("诊断提醒", StringComparison.Ordinal)).Count).IsEqualTo(0);
     }
 
@@ -6448,6 +6722,8 @@ public sealed class ProcessTableHeadlessTests
             host.RunFrames(20);
             Element scroll = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-settings-scroll"))).HasSingleItem();
             Rect scrollRect = scroll.GetBoundingClientRect();
+            await Assert.That(host.FindAll(e => HasClassToken(e, "wt-settings-section-icon")).Count).IsEqualTo(0).Because("settings content headers omit decorative icons");
+            await Assert.That(ShellStyles.Css).DoesNotContain(".wt-settings-section-icon");
             List<Element> bodies = host.FindAll(e => HasClassToken(e, "wt-settings-section-body"));
             await Assert.That(bodies.Count).IsEqualTo(13);
             foreach (Element sectionBody in bodies)

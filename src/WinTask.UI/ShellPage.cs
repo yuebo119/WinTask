@@ -310,7 +310,34 @@ public sealed class ShellPage : Component
             app.Children.Add(edge);
         }
 
+        if (ui.GpuEngineMenuSlot >= 0)
+        {
+            app.OnPointerDown = e =>
+            {
+                if (!IsInsideGpuEngineControl(e.Target))
+                {
+                    model.CloseGpuEngineMenu();
+                }
+            };
+        }
+
         return app;
+    }
+
+    private static bool IsInsideGpuEngineControl(Element? target)
+    {
+        for (Element? current = target; current is not null; current = current.Parent)
+        {
+            string? cls = current.GetAttribute("class");
+            if (cls is not null
+                && (cls.Contains("wt-gpu-engine-menu", StringComparison.Ordinal)
+                    || cls.Contains("wt-gpu-engine-select", StringComparison.Ordinal)))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private Div[] BuildResizeEdges() =>
@@ -1519,7 +1546,7 @@ public sealed class ShellPage : Component
         {
             foreach (StartupItem item in SelectedStartup(model, ui.SelectedStartup))
             {
-                builder.AppendLine(item.Name + "\t" + (item.IsEnabled ? "已启用" : "已禁用") + "\t" + StartupViewLogic.LocationScopeText(item) + "\t" + item.Command);
+                builder.AppendLine(item.Name + "\t" + (item.IsEnabled ? "已启用" : "已禁用") + "\t" + StartupViewLogic.LocationScopeText(item) + "\t" + SensitiveDisplay.Text(model, item.Command));
             }
         }
         else if (ui.Page == AppPage.Connections)
@@ -1527,8 +1554,8 @@ public sealed class ShellPage : Component
             foreach (ConnectionInfo item in SelectedConnections(model, ui.SelectedConnections))
             {
                 builder.AppendLine(item.ProcessName + "\t" + item.Pid.ToString(CultureInfo.InvariantCulture) + "\t" + ConnectionViewLogic.ProtocolText(item) + "\t"
-                    + item.LocalAddress + "\t" + item.LocalPort.ToString(CultureInfo.InvariantCulture) + "\t"
-                    + (item.RemotePort == 0 ? "*" : item.RemoteAddress) + "\t" + (item.RemotePort == 0 ? "*" : item.RemotePort.ToString(CultureInfo.InvariantCulture)) + "\t"
+                    + SensitiveDisplay.Text(model, item.LocalAddress) + "\t" + item.LocalPort.ToString(CultureInfo.InvariantCulture) + "\t"
+                    + (item.RemotePort == 0 ? "*" : SensitiveDisplay.Text(model, item.RemoteAddress)) + "\t" + (item.RemotePort == 0 ? "*" : item.RemotePort.ToString(CultureInfo.InvariantCulture)) + "\t"
                     + ConnectionViewLogic.StateText(item));
             }
         }

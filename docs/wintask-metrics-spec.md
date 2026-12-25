@@ -168,7 +168,7 @@ cpuUtilityFallback = standardCpuPercent × (currentFrequencyHz / baseFrequencyHz
 | 速度/插槽/外形规格 | SMBIOS Type 17（可得时） | SMBIOS | `—` |
 | 为硬件保留 | `固件物理总量（SMBIOS/GetPhysicallyInstalledSystemMemory） − OS 可用总量` | SMBIOS/API | `—` |
 | 组合条分段 | 使用中/已压缩/可用/硬件保留；使用中 = 总量 − 可用，已压缩单独标注不重复计入 | 计算/系统 API | 缺项省略该段 |
-| 内存插槽表 | 每插槽：容量、配置速率、最高速率、Rank、位宽、电压、型号、序列号（脱敏）；来自 SMBIOS Type 17 | SMBIOS | 不可得字段 `—`；时序/温度不做 |
+| 内存插槽表 | 每插槽：容量、配置速率、最高速率、Rank、位宽、电压、型号、序列号（原始值读取；显示受“显示敏感信息”开关控制，关闭时统一 `已脱敏`）；来自 SMBIOS Type 17 | SMBIOS | 不可得字段 `—`；时序/温度不做 |
 
 - “使用中”与任务管理器“使用中(已压缩)”对齐：使用中 = 总量 − 可用；括号内为已压缩；若压缩数据不可得，只显示使用中，不伪造 0。
 - 实时刷新（ADR-0041）：物理总量/可用每快照经 `GlobalMemoryStatusEx` 读取；`GetPerformanceInfo` 的提交/缓存/分页池缓存 TTL 500 ms，前台 1 s 采样逐拍更新，突发连续读取复用缓存以保证快照 P95 预算；CPU/内存概览统计随每次快照重建，正常运行时间精确到秒。
