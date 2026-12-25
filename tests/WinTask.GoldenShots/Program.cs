@@ -102,9 +102,6 @@ internal static class Program
         perfHost.Capture(Path.Combine(outDir, "performance-network-1240x800.png"));
         perfModel.SelectResource(4);
         perfHost.Capture(Path.Combine(outDir, "performance-gpu-1240x800.png"));
-        perfModel.ToggleGpuEngineMenu();
-        perfHost.Capture(Path.Combine(outDir, "performance-gpu-engines-1240x800.png"));
-        perfModel.CloseGpuEngineMenu();
         perfModel.SelectResource(5);
         perfHost.Capture(Path.Combine(outDir, "performance-battery-1240x800.png"));
         perfModel.SelectResource(0);

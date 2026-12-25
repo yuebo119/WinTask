@@ -843,19 +843,6 @@ public sealed class PerformancePage : Component
             nodes.Add(BuildOverview(model, snapshot, ui, current, hardware, statsWidth));
         }
 
-        if (ui.GpuEngineMenuOpen && current.Kind == PerformanceResourceKind.Gpu && !ui.PerfDetail)
-        {
-            nodes.Add(new Div
-            {
-                Class = "wt-engine-backdrop",
-                OnPointerDown = e =>
-                {
-                    e.StopPropagation();
-                    model.CloseGpuEngineMenu();
-                },
-            });
-        }
-
         return nodes;
     }
 
@@ -896,100 +883,12 @@ public sealed class PerformancePage : Component
         double? totalUsed = dedicatedUsed is not null && sharedUsed is not null ? dedicatedUsed.Value + sharedUsed.Value : null;
 
         IReadOnlyList<GpuEngineSample> engines = gpu?.Engines ?? Array.Empty<GpuEngineSample>();
-        string? selectedEngine = ResolveSelectedGpuEngine(ui, index, gpu, engines);
-        double? engineUtilization = null;
-        if (selectedEngine is not null)
-        {
-            for (int i = 0; i < engines.Count; i++)
-            {
-                if (string.Equals(engines[i].EngineType, selectedEngine, StringComparison.OrdinalIgnoreCase))
-                {
-                    engineUtilization = engines[i].UtilizationPercent;
-                    break;
-                }
-            }
-        }
-
-        IReadOnlyList<double?> engineSeries = selectedEngine is null ? new double?[PerformanceHistory.Capacity] : model.History.GpuEngine(index, selectedEngine);
         IReadOnlyList<double?> dedicatedSeries = model.History.GpuDedicatedUsed(index);
         IReadOnlyList<double?> sharedSeries = model.History.GpuSharedUsed(index);
         string dedicatedPair = MetricFormatter.FormatMemoryPair(dedicatedUsed, dedicatedTotal > 0 ? dedicatedTotal : null);
         string sharedPair = MetricFormatter.FormatMemoryPair(sharedUsed, sharedTotal > 0 ? sharedTotal : null);
 
-        var engineBlock = new Div
-        {
-            Class = "wt-gpu-block",
-            Children =
-            [
-                new Div
-                {
-                    Class = "wt-gpu-chart-row",
-                    Children =
-                    [
-                        BuildEngineSelector(model, selectedEngine, ui.GpuEngineMenuOpen),
-                        new Text(MetricFormatter.FormatPercent(engineUtilization)) { Class = "wt-gpu-chart-value" },
-                    ],
-                },
-                new Div
-                {
-                    Class = "wt-gpu-plot-wrap",
-                    Children =
-                    [
-                        new Div
-                        {
-                            Class = "wt-gpu-plot-row",
-                            Children =
-                            [
-                                new Div
-                                {
-                                    Class = "wt-gpu-yaxis",
-                                    Children =
-                                    [
-                                        new Span("100%"),
-                                        new Span("75%"),
-                                        new Span("50%"),
-                                        new Span("25%"),
-                                        new Span("0%"),
-                                    ],
-                                },
-                                new Div
-                                {
-                                    Class = "wt-gpu-engine-plot",
-                                    AriaLabel = Loc.ChartAria(selectedEngine ?? "GPU", window),
-                                    Children =
-                                    [
-                                        new ChartAreaView
-                                        {
-                                            SeriesA = engineSeries,
-                                            Max = 100,
-                                            ColorA = "#3b82f6",
-                                            WindowSeconds = window,
-                                            Dark = dark,
-                                            SeriesALabel = selectedEngine ?? "利用率",
-                                            FormatA = FormatPercentValue,
-                                        },
-                                    ],
-                                },
-                            ],
-                        },
-                        new Div
-                        {
-                            Class = "wt-gpu-xaxis",
-                            Children =
-                            [
-                                new Text("-" + window.ToString(CultureInfo.InvariantCulture) + " 秒"),
-                                new Text("-" + (window / 2).ToString(CultureInfo.InvariantCulture) + " 秒"),
-                                new Text("现在"),
-                            ],
-                        },
-                    ],
-                },
-            ],
-        };
-        if (ui.GpuEngineMenuOpen)
-        {
-            engineBlock.Children.Add(BuildEngineMenu(model, index, selectedEngine, engines));
-        }
+        Node engineBlock = BuildGpuEnginesBlock(model, index, engines, window, dark);
 
         var dedicatedBlock = new Div
         {
@@ -1084,120 +983,85 @@ public sealed class PerformancePage : Component
         return root;
     }
 
-    private static string? ResolveSelectedGpuEngine(UiState ui, int adapterIndex, GpuAdapterMetrics? gpu, IReadOnlyList<GpuEngineSample> engines)
+    private static Node BuildGpuEnginesBlock(AppModel model, int adapterIndex, IReadOnlyList<GpuEngineSample> engines, int window, bool dark)
     {
+        var block = new Div { Class = "wt-gpu-block wt-gpu-engines-block" };
         if (engines.Count == 0)
         {
-            return null;
+            block.Children.Add(new Div { Class = "wt-notice-box", Children = [new Text("无引擎数据")] });
+            return block;
         }
 
-        if (ui.GpuEngineAdapter == adapterIndex && !string.IsNullOrEmpty(ui.GpuEngineName))
-        {
-            for (int i = 0; i < engines.Count; i++)
-            {
-                if (string.Equals(engines[i].EngineType, ui.GpuEngineName, StringComparison.OrdinalIgnoreCase))
-                {
-                    return engines[i].EngineType;
-                }
-            }
-        }
-
-        for (int i = 0; i < engines.Count; i++)
-        {
-            if (string.Equals(engines[i].EngineType, "3D", StringComparison.OrdinalIgnoreCase))
-            {
-                return engines[i].EngineType;
-            }
-        }
-
-        if (!string.IsNullOrEmpty(gpu?.BusiestEngine))
-        {
-            for (int i = 0; i < engines.Count; i++)
-            {
-                if (string.Equals(engines[i].EngineType, gpu.BusiestEngine, StringComparison.OrdinalIgnoreCase))
-                {
-                    return engines[i].EngineType;
-                }
-            }
-        }
-
-        return engines[0].EngineType;
-    }
-
-    private static Div BuildEngineSelector(AppModel model, string? selected, bool open)
-    {
-        var button = new Div
-        {
-            Class = "wt-engine-select" + (open ? " open" : string.Empty),
-            Role = Role.Button,
-            TabIndex = 0,
-            AriaLabel = "选择 GPU 引擎",
-            Children =
-            [
-                new Text(selected ?? MetricFormatter.NotAvailable),
-                new Span("▾") { Class = "wt-engine-chev" },
-            ],
-        };
-        button.OnClick = e =>
-        {
-            e.StopPropagation();
-            model.ToggleGpuEngineMenu();
-        };
-        button.OnKeyDown = e =>
-        {
-            if (e.Key is "Enter" or " " or "ArrowDown")
-            {
-                e.PreventDefault();
-                model.ToggleGpuEngineMenu();
-            }
-        };
-        return button;
-    }
-
-    private static Node BuildEngineMenu(AppModel model, int adapterIndex, string? selected, IReadOnlyList<GpuEngineSample> engines)
-    {
-        var menu = new Div { Class = "wt-engine-menu", Role = Role.Menu, AriaLabel = "GPU 引擎列表" };
-        if (engines.Count == 0)
-        {
-            menu.Children.Add(new Text("无引擎数据") { Class = "wt-engine-empty" });
-            return menu;
-        }
-
+        var grid = new Div { Class = "wt-gpu-engines-grid cols-" + GpuEngineColumns(engines.Count).ToString(CultureInfo.InvariantCulture) };
         for (int i = 0; i < engines.Count; i++)
         {
             GpuEngineSample engine = engines[i];
-            bool active = string.Equals(engine.EngineType, selected, StringComparison.OrdinalIgnoreCase);
-            int capturedAdapter = adapterIndex;
-            string capturedName = engine.EngineType;
-            var item = new Div
+            string utilization = MetricFormatter.FormatPercent(engine.UtilizationPercent);
+            var card = new Div
             {
-                Class = "wt-engine-item" + (active ? " active" : string.Empty),
-                Role = Role.MenuItem,
-                TabIndex = 0,
-                AriaLabel = engine.EngineType + " " + MetricFormatter.FormatPercent(engine.UtilizationPercent),
+                Class = "wt-gpu-engine-card",
                 Children =
                 [
-                    new Text(engine.EngineType),
-                    new Text(MetricFormatter.FormatPercent(engine.UtilizationPercent)) { Class = "wt-engine-item-val" },
+                    new Div
+                    {
+                        Class = "wt-gpu-engine-head",
+                        Children =
+                        [
+                            new Text(engine.EngineType) { Class = "wt-gpu-engine-name" },
+                            new Text(utilization) { Class = "wt-gpu-engine-val" },
+                        ],
+                    },
+                    new Div
+                    {
+                        Class = "wt-gpu-engine-plot",
+                        AriaLabel = Loc.ChartAria(engine.EngineType, window),
+                        Children =
+                        [
+                            new ChartAreaView
+                            {
+                                SeriesA = model.History.GpuEngine(adapterIndex, engine.EngineType),
+                                Max = 100,
+                                ColorA = "#3b82f6",
+                                WindowSeconds = window,
+                                Dark = dark,
+                                SeriesALabel = engine.EngineType,
+                                FormatA = FormatPercentValue,
+                            },
+                        ],
+                    },
                 ],
             };
-            item.OnClick = e =>
-            {
-                e.StopPropagation();
-                model.SelectGpuEngine(capturedAdapter, capturedName);
-            };
-            item.OnKeyDown = e =>
-            {
-                if (e.Key is "Enter" or " ")
-                {
-                    e.PreventDefault();
-                    model.SelectGpuEngine(capturedAdapter, capturedName);
-                }
-            };
-            menu.Children.Add(item);
+            card.Attributes["title"] = engine.EngineType + " · " + utilization;
+            grid.Children.Add(card);
         }
 
-        return menu;
+        block.Children.Add(grid);
+        return block;
+    }
+
+    private static int GpuEngineColumns(int count)
+    {
+        if (count <= 1)
+        {
+            return 1;
+        }
+
+        if (count <= 4)
+        {
+            return 2;
+        }
+
+        if (count <= 6)
+        {
+            return 3;
+        }
+
+        if (count <= 8)
+        {
+            return 4;
+        }
+
+        return count <= 10 ? 5 : 6;
     }
 
     private static Node BuildGpuStats(
@@ -1238,12 +1102,30 @@ public sealed class PerformancePage : Component
         for (int i = 0; i < metrics.Count; i++)
         {
             (string label, string value) = metrics[i];
+            Node labelNode;
+            if (kindClass == "is-network" && label is "发送" or "接收")
+            {
+                labelNode = new Div
+                {
+                    Class = "wt-sr-label has-swatch",
+                    Children =
+                    [
+                        new Span(string.Empty) { Class = "wt-stat-swatch " + (label == "发送" ? "swatch-send" : "swatch-receive") },
+                        new Text(label),
+                    ],
+                };
+            }
+            else
+            {
+                labelNode = new Text(label) { Class = "wt-sr-label" };
+            }
+
             rows.Children.Add(new Div
             {
                 Class = "wt-stat-row",
                 Children =
                 [
-                    new Text(label) { Class = "wt-sr-label" },
+                    labelNode,
                     new Text(value) { Class = "wt-sr-val" },
                 ],
             });
@@ -1600,36 +1482,44 @@ public sealed class PerformancePage : Component
             ],
         };
 
-        if (current.Kind == PerformanceResourceKind.Gpu)
+        string subtitle;
+        string subtitleClass;
+        switch (current.Kind)
         {
-            GpuAdapterMetrics? gpu = current.SourceIndex >= 0 && current.SourceIndex < snapshot.System.Gpus.Count ? snapshot.System.Gpus[current.SourceIndex] : null;
-            string modelName = string.IsNullOrWhiteSpace(gpu?.Name) ? (current.ModelName ?? current.Title) : gpu!.Name;
-            string meta = "GPU " + current.SourceIndex.ToString(CultureInfo.InvariantCulture);
-            if (gpu is not null && gpu.TemperatureCelsius.HasValue)
-            {
-                meta += " · " + MetricFormatter.FormatTemperature(gpu.TemperatureCelsius.Value);
-            }
-
-            var gpuInfo = new Div
-            {
-                Class = "wt-perf-head-gpu",
-                Children =
-                [
-                    new Text(modelName) { Class = "wt-perf-head-model" },
-                    new Text(meta) { Class = "wt-perf-head-meta" },
-                ],
-            };
-            return new Div { Class = "wt-perf-head is-gpu", Children = [titleLine, gpuInfo] };
+            case PerformanceResourceKind.Cpu:
+                subtitle = string.IsNullOrWhiteSpace(hardware.Cpu.Name) ? Loc.T("处理器") : hardware.Cpu.Name!;
+                subtitleClass = "wt-perf-head-model";
+                break;
+            case PerformanceResourceKind.Gpu:
+                GpuAdapterMetrics? gpu = current.SourceIndex >= 0 && current.SourceIndex < snapshot.System.Gpus.Count ? snapshot.System.Gpus[current.SourceIndex] : null;
+                subtitle = !string.IsNullOrWhiteSpace(gpu?.Name)
+                    ? gpu!.Name!
+                    : (string.IsNullOrWhiteSpace(current.ModelName) ? current.Title : current.ModelName!);
+                subtitleClass = "wt-perf-head-model";
+                break;
+            case PerformanceResourceKind.Disk:
+                DiskDeviceMetrics? disk = current.SourceIndex >= 0 && current.SourceIndex < snapshot.System.Disks.Count ? snapshot.System.Disks[current.SourceIndex] : null;
+                subtitle = string.IsNullOrWhiteSpace(disk?.Model) ? MetricFormatter.NotAvailable : disk!.Model!;
+                subtitleClass = "wt-perf-head-model";
+                break;
+            case PerformanceResourceKind.Network:
+                NetworkAdapterMetrics? adapter = current.SourceIndex >= 0 && current.SourceIndex < snapshot.System.NetworkAdapters.Count ? snapshot.System.NetworkAdapters[current.SourceIndex] : null;
+                subtitle = !string.IsNullOrWhiteSpace(adapter?.Description)
+                    ? adapter!.Description!
+                    : (!string.IsNullOrWhiteSpace(adapter?.Name) ? adapter!.Name! : MetricFormatter.NotAvailable);
+                subtitleClass = "wt-perf-head-model";
+                break;
+            case PerformanceResourceKind.Memory:
+                subtitle = (hardware.Memory.TotalBytes is { } total ? MetricFormatter.FormatBytes(total) : "—") + " 物理内存"
+                    + (hardware.Memory.UsedSlots is { } usedSlots ? string.Create(CultureInfo.InvariantCulture, $" · {usedSlots} / {(hardware.Memory.TotalSlots ?? usedSlots)} 插槽") : string.Empty);
+                subtitleClass = "wt-perf-head-sub";
+                break;
+            default:
+                subtitle = current.Subtitle;
+                subtitleClass = "wt-perf-head-sub";
+                break;
         }
 
-        string subtitle = current.Kind switch
-        {
-            PerformanceResourceKind.Cpu => string.IsNullOrWhiteSpace(hardware.Cpu.Name) ? Loc.T("处理器") : hardware.Cpu.Name!,
-            PerformanceResourceKind.Memory => (hardware.Memory.TotalBytes is { } total ? MetricFormatter.FormatBytes(total) : "—") + " 物理内存"
-                + (hardware.Memory.UsedSlots is { } usedSlots ? string.Create(CultureInfo.InvariantCulture, $" · {usedSlots} / {(hardware.Memory.TotalSlots ?? usedSlots)} 插槽") : string.Empty),
-            _ => current.Subtitle,
-        };
-        string subtitleClass = current.Kind == PerformanceResourceKind.Cpu ? "wt-perf-head-model" : "wt-perf-head-sub";
         return new Div
         {
             Class = "wt-perf-head",

@@ -1567,7 +1567,7 @@ public sealed class ProcessTableHeadlessTests
     }
 
     [Test]
-    public async Task PerformancePage_gpu_overview_shows_task_manager_data_and_engine_menu()
+    public async Task PerformancePage_gpu_overview_shows_task_manager_data_and_multi_engine_grid()
     {
         AppRuntime runtime = CreateRuntime();
         await runtime.Sampler.SampleOnceAsync();
@@ -1640,7 +1640,6 @@ public sealed class ProcessTableHeadlessTests
         string text = host.Root.RootElement.TextContent;
         await Assert.That(text).DoesNotContain("硬件详情");
         await Assert.That(text).Contains("AMD Radeon(TM) 610M").WithComparison(StringComparison.Ordinal);
-        await Assert.That(text).Contains("GPU 1 · 85 °C").WithComparison(StringComparison.Ordinal);
         await Assert.That(text).Contains("专用 GPU 内存利用率").WithComparison(StringComparison.Ordinal);
         await Assert.That(text).Contains("共享 GPU 内存利用率").WithComparison(StringComparison.Ordinal);
         await Assert.That(text).Contains("7/512 MB").WithComparison(StringComparison.Ordinal);
@@ -1652,23 +1651,221 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(text).Contains("12 (FL 12.1)").WithComparison(StringComparison.Ordinal);
         await Assert.That(text).Contains("PCI 总线 5、设备 0、功能 0").WithComparison(StringComparison.Ordinal);
         await Assert.That(text).Contains("26.2 MB").WithComparison(StringComparison.Ordinal);
-        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-gpu-engine-plot")).Count).IsEqualTo(1);
-        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-gpu-mem-plot")).Count).IsEqualTo(2);
-        Element selector = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-engine-select"))).HasSingleItem();
-        await Assert.That(selector.TextContent).IsEqualTo("3D▾");
-        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-engine-menu")).Count).IsEqualTo(0);
 
-        model.ToggleGpuEngineMenu();
+        Element head = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-perf-head"))).HasSingleItem();
+        Element headModel = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-perf-head-model"))).HasSingleItem();
+        await Assert.That(headModel.TextContent).IsEqualTo("AMD Radeon(TM) 610M");
+        await Assert.That(head.TextContent).DoesNotContain("°C").Because("GPU temperature is no longer shown beside the model");
+        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-perf-head-gpu") || HasClassToken(e, "wt-perf-head-meta")).Count).IsEqualTo(0);
+
+        // Multiple engines render side by side in a Task Manager style grid.
+        Element engineGrid = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-gpu-engines-grid"))).HasSingleItem();
+        await Assert.That(HasClassToken(engineGrid, "cols-2")).IsTrue().Because("four engines use Task Manager's two-column grid");
+        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-gpu-engine-card")).Count).IsEqualTo(4);
+        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-gpu-engine-plot")).Count).IsEqualTo(4);
+        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-gpu-mem-plot")).Count).IsEqualTo(2);
+        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-engine-select") || HasClassToken(e, "wt-engine-menu") || HasClassToken(e, "wt-gpu-chart-value")).Count).IsEqualTo(0);
+        string engineText = engineGrid.TextContent;
+        await Assert.That(engineText).Contains("3D").WithComparison(StringComparison.Ordinal);
+        await Assert.That(engineText).Contains("Copy").WithComparison(StringComparison.Ordinal);
+        await Assert.That(engineText).Contains("Compute 0").WithComparison(StringComparison.Ordinal);
+        await Assert.That(engineText).Contains("12.5%").WithComparison(StringComparison.Ordinal);
+        await Assert.That(engineText).Contains("High Priority Compute").WithComparison(StringComparison.Ordinal);
+        List<Element> engineCards = host.FindAll(e => HasClassToken(e, "wt-gpu-engine-card"));
+        Rect firstEngine = engineCards[0].GetBoundingClientRect();
+        Rect secondEngine = engineCards[1].GetBoundingClientRect();
+        await Assert.That(Math.Abs(firstEngine.Top - secondEngine.Top)).IsLessThan(1.5f);
+        await Assert.That(secondEngine.Left).IsGreaterThan(firstEngine.Right);
+        await Assert.That(engineCards[2].GetBoundingClientRect().Top).IsGreaterThan(firstEngine.Bottom - 1f);
+
+        // GPU temperature aligns with the left edge of the second statistics column (Task Manager layout).
+        Element gpuStats = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-stats-card") && HasClassToken(e, "is-gpu"))).HasSingleItem();
+        List<Element> gpuRows = gpuStats.Children.First(c => HasClassToken(c, "wt-stat-rows")).Children.Where(c => HasClassToken(c, "wt-stat-row")).ToList();
+        await Assert.That(gpuRows.Count).IsEqualTo(5);
+        string fifthLabel = gpuRows[4].Children.First(c => HasClassToken(c, "wt-sr-label")).TextContent;
+        await Assert.That(fifthLabel).IsEqualTo("GPU 温度");
+        await Assert.That(Math.Abs(gpuRows[4].GetBoundingClientRect().Left - gpuRows[1].GetBoundingClientRect().Left)).IsLessThan(1.5f).Because("GPU 温度 starts at the second metrics column like Windows Task Manager");
+        await Assert.That(gpuRows[4].GetBoundingClientRect().Top).IsGreaterThan(gpuRows[1].GetBoundingClientRect().Bottom - 1f);
+        await Assert.That(ShellStyles.Css).Contains(".wt-page-performance .wt-stats-card.is-gpu .wt-stat-row:nth-child(5) { grid-column: 2; }");
+    }
+
+    [Test]
+    public async Task PerformancePage_headers_show_disk_model_network_model_and_network_swatches()
+    {
+        AppRuntime runtime = CreateRuntime();
+        await runtime.Sampler.SampleOnceAsync();
+        var settings = ChineseSettings();
+        settings.Startup.DefaultPage = AppPage.Performance;
+        var page = new ShellPage { Runtime = runtime, Settings = settings, AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
         host.RunFrames(20);
-        List<Element> menuItems = host.FindAll(e => HasClassToken(e, "wt-engine-item"));
-        await Assert.That(menuItems.Count).IsEqualTo(4);
-        await Assert.That(menuItems[2].TextContent).IsEqualTo("Compute 012.5%");
-        model.SelectGpuEngine(1, "Compute 0");
+        AppModel model = page.Model!;
+        InjectPeripheralMetrics(model);
         host.RunFrames(20);
-        selector = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-engine-select"))).HasSingleItem();
-        await Assert.That(selector.TextContent).IsEqualTo("Compute 0▾");
-        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-gpu-chart-value")).First().TextContent).IsEqualTo("12.5%");
-        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-engine-menu")).Count).IsEqualTo(0);
+
+        List<PerformanceResource> resources = PerformancePage.BuildResources(model, model.Snapshot.Peek());
+        int diskIndex = resources.FindIndex(resource => resource.Kind == PerformanceResourceKind.Disk);
+        await Assert.That(diskIndex).IsGreaterThanOrEqualTo(0);
+        model.SelectResource(diskIndex);
+        host.RunFrames(20);
+        Element diskHeader = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-perf-head"))).HasSingleItem();
+        Element diskModel = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-perf-head-model"))).HasSingleItem();
+        await Assert.That(diskModel.TextContent).IsEqualTo("Samsung SSD 990 PRO 2TB").Because("disk header shows the drive model in the top-right");
+        await Assert.That(diskHeader.TextContent).DoesNotContain("响应");
+
+        int networkIndex = resources.FindIndex(resource => resource.Kind == PerformanceResourceKind.Network);
+        await Assert.That(networkIndex).IsGreaterThanOrEqualTo(0);
+        model.SelectResource(networkIndex);
+        host.RunFrames(20);
+        Element networkHeader = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-perf-head"))).HasSingleItem();
+        Element networkModel = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-perf-head-model"))).HasSingleItem();
+        await Assert.That(networkModel.TextContent).IsEqualTo("Realtek USB 2.5GbE Family Controller").Because("network header shows the adapter model in the top-right");
+        await Assert.That(networkHeader.TextContent).DoesNotContain("↓");
+
+        Element stats = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-stats-card") && HasClassToken(e, "is-network"))).HasSingleItem();
+        Element statRows = stats.Children.First(child => HasClassToken(child, "wt-stat-rows"));
+        List<Element> rows = statRows.Children.Where(child => HasClassToken(child, "wt-stat-row")).ToList();
+        await Assert.That(rows.Count).IsEqualTo(2);
+        Element sendRow = rows[0];
+        Element receiveRow = rows[1];
+        Element sendLabel = sendRow.Children.First(child => HasClassToken(child, "wt-sr-label"));
+        Element receiveLabel = receiveRow.Children.First(child => HasClassToken(child, "wt-sr-label"));
+        await Assert.That(sendLabel.TextContent).IsEqualTo("发送");
+        await Assert.That(receiveLabel.TextContent).IsEqualTo("接收");
+        await Assert.That(HasClassToken(sendLabel, "has-swatch")).IsTrue();
+        await Assert.That(HasClassToken(receiveLabel, "has-swatch")).IsTrue();
+        Element sendSwatch = sendLabel.Children.First(child => HasClassToken(child, "wt-stat-swatch"));
+        Element receiveSwatch = receiveLabel.Children.First(child => HasClassToken(child, "wt-stat-swatch"));
+        await Assert.That(HasClassToken(sendSwatch, "swatch-send")).IsTrue().Because("发送 matches the orange send curve");
+        await Assert.That(HasClassToken(receiveSwatch, "swatch-receive")).IsTrue().Because("接收 matches the blue receive curve");
+        Rect sendSwatchRect = sendSwatch.GetBoundingClientRect();
+        Rect sendTextRect = sendLabel.Children.Last().GetBoundingClientRect();
+        await Assert.That(sendSwatchRect.Width).IsGreaterThan(8f);
+        await Assert.That(sendSwatchRect.Height).IsBetween(1.5f, 4f);
+        await Assert.That(sendSwatchRect.Right).IsLessThanOrEqualTo(sendTextRect.Left + 0.5f).Because("the colored line sits in front of the 发送 label");
+
+        string css = ShellStyles.Css;
+        await Assert.That(css).Contains(".wt-page-performance .wt-stat-swatch.swatch-send { background: #f59e0b; }");
+        await Assert.That(css).Contains(".wt-page-performance .wt-stat-swatch.swatch-receive { background: #3b82f6; }");
+        await Assert.That(css).Contains(".wt-page-performance .wt-sr-label.has-swatch { display: flex; align-items: center; gap: 6px; }");
+    }
+
+    [Test]
+    public async Task PerformancePage_gpu_multi_engine_grid_scales_and_fits_minimum_size()
+    {
+        AppRuntime runtime = CreateRuntime();
+        await runtime.Sampler.SampleOnceAsync();
+        var settings = ChineseSettings();
+        settings.Startup.DefaultPage = AppPage.Performance;
+        var page = new ShellPage { Runtime = runtime, Settings = settings, AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames(20);
+        AppModel model = page.Model!;
+
+        string[] eightEngines = ["3D", "Copy", "Compute 0", "Timer 0", "Security 1", "High Priority Compute", "Video Decode 1", "Video Encode"];
+        InjectGpuWithEngines(model, "Test GPU", eightEngines);
+        host.RunFrames(20);
+        List<PerformanceResource> resources = PerformancePage.BuildResources(model, model.Snapshot.Peek());
+        int gpuIndex = resources.FindIndex(resource => resource.Kind == PerformanceResourceKind.Gpu);
+        await Assert.That(gpuIndex).IsGreaterThanOrEqualTo(0);
+        model.SelectResource(gpuIndex);
+        host.RunFrames(20);
+
+        Element grid = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-gpu-engines-grid"))).HasSingleItem();
+        await Assert.That(HasClassToken(grid, "cols-4")).IsTrue().Because("eight engines arrange in four columns and two rows");
+        List<Element> cards = host.FindAll(e => HasClassToken(e, "wt-gpu-engine-card"));
+        await Assert.That(cards.Count).IsEqualTo(8);
+        Rect overviewRect = host.FindAll(e => HasClassToken(e, "wt-gpu-overview")).Single().GetBoundingClientRect();
+        Rect firstCard = cards[0].GetBoundingClientRect();
+        foreach (Element card in cards)
+        {
+            Rect rect = card.GetBoundingClientRect();
+            Rect plot = card.Children.First(child => HasClassToken(child, "wt-gpu-engine-plot")).GetBoundingClientRect();
+            await Assert.That(rect.Top).IsGreaterThanOrEqualTo(overviewRect.Top - 1f);
+            await Assert.That(rect.Bottom).IsLessThanOrEqualTo(overviewRect.Bottom + 1f);
+            await Assert.That(Math.Abs(rect.Width - firstCard.Width)).IsLessThanOrEqualTo(1.5f);
+            await Assert.That(Math.Abs(rect.Height - firstCard.Height)).IsLessThanOrEqualTo(1.5f);
+            await Assert.That(plot.Height).IsGreaterThan(10f);
+        }
+
+        await Assert.That(Math.Abs(cards[3].GetBoundingClientRect().Top - firstCard.Top)).IsLessThan(1.5f).Because("four engine charts share the first row");
+        await Assert.That(cards[4].GetBoundingClientRect().Top).IsGreaterThan(firstCard.Bottom - 1f).Because("engines 4-7 wrap to the second row");
+
+        host.Resize(960, 600);
+        host.RunFrames(20);
+        List<Element> smallCards = host.FindAll(e => HasClassToken(e, "wt-gpu-engine-card"));
+        await Assert.That(smallCards.Count).IsEqualTo(8);
+        await Assert.That(ReferenceEquals(cards[0], smallCards[0])).IsTrue().Because("window resizing relayouts existing engine cards");
+        Rect smallFirst = smallCards[0].GetBoundingClientRect();
+        Rect smallOverview = host.FindAll(e => HasClassToken(e, "wt-gpu-overview")).Single().GetBoundingClientRect();
+        Element smallGrid = host.FindAll(e => HasClassToken(e, "wt-gpu-engines-grid")).Single();
+        await Assert.That(smallFirst.Height).IsLessThan(firstCard.Height - 1f);
+        await Assert.That(smallGrid.GetBoundingClientRect().Top).IsGreaterThanOrEqualTo(smallOverview.Top - 1f);
+        foreach (Element card in smallCards)
+        {
+            Rect rect = card.GetBoundingClientRect();
+            Rect plot = card.Children.First(child => HasClassToken(child, "wt-gpu-engine-plot")).GetBoundingClientRect();
+            await Assert.That(rect.Top).IsGreaterThanOrEqualTo(smallOverview.Top - 1f);
+            await Assert.That(rect.Bottom).IsLessThanOrEqualTo(smallOverview.Bottom + 1f);
+            await Assert.That(rect.Left).IsGreaterThanOrEqualTo(smallOverview.Left - 1f);
+            await Assert.That(rect.Right).IsLessThanOrEqualTo(smallOverview.Right + 1f);
+            await Assert.That(plot.Height).IsGreaterThan(6f);
+        }
+
+        Element main = host.FindAll(e => HasClassToken(e, "wt-perf-main")).Single();
+        Element statsCard = host.FindAll(e => HasClassToken(e, "wt-stats-card")).Single();
+        await Assert.That(statsCard.GetBoundingClientRect().Bottom).IsLessThanOrEqualTo(main.GetBoundingClientRect().Bottom + 1f);
+
+        // Eleven engines switch to six columns / two rows and still fit the page.
+        string[] elevenEngines = [.. eightEngines, "OFA 0", "JPEG Decode 0", "VR"];
+        InjectGpuWithEngines(model, "Test GPU", elevenEngines);
+        host.RunFrames(20);
+        grid = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-gpu-engines-grid"))).HasSingleItem();
+        await Assert.That(HasClassToken(grid, "cols-6")).IsTrue().Because("eleven engines use a compact six-column two-row grid");
+        List<Element> denseCards = host.FindAll(e => HasClassToken(e, "wt-gpu-engine-card"));
+        await Assert.That(denseCards.Count).IsEqualTo(11);
+        Rect denseOverview = host.FindAll(e => HasClassToken(e, "wt-gpu-overview")).Single().GetBoundingClientRect();
+        foreach (Element card in denseCards)
+        {
+            Rect rect = card.GetBoundingClientRect();
+            await Assert.That(rect.Top).IsGreaterThanOrEqualTo(denseOverview.Top - 1f);
+            await Assert.That(rect.Bottom).IsLessThanOrEqualTo(denseOverview.Bottom + 1f);
+            await Assert.That(rect.Left).IsGreaterThanOrEqualTo(denseOverview.Left - 1f);
+            await Assert.That(rect.Right).IsLessThanOrEqualTo(denseOverview.Right + 1f);
+        }
+
+        string css = ShellStyles.Css;
+        await Assert.That(css).Contains(".wt-page-performance .wt-gpu-engines-grid {");
+        await Assert.That(css).Contains("grid-auto-rows: minmax(0, 1fr); gap: 8px; align-content: stretch;");
+        await Assert.That(css).Contains(".wt-page-performance .wt-gpu-engines-grid.cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }");
+        await Assert.That(css).Contains(".wt-page-performance .wt-gpu-engines-grid.cols-6 { grid-template-columns: repeat(6, minmax(0, 1fr)); }");
+    }
+
+    private static void InjectGpuWithEngines(AppModel model, string name, IReadOnlyList<string> engineNames)
+    {
+        SnapshotView snapshot = model.Snapshot.Peek();
+        GpuEngineSample[] engines = engineNames
+            .Select((engine, index) => new GpuEngineSample(engine, index % 4 * 7.5))
+            .ToArray();
+        var gpu = new GpuAdapterMetrics
+        {
+            Index = 0,
+            Name = name,
+            BusiestEngine = engineNames.Count > 0 ? engineNames[0] : "3D",
+            UtilizationPercent = MetricValue<double>.Valid(35.7, MetricSource.Pdh),
+            DedicatedMemoryBytes = 8L * 1024 * 1024 * 1024,
+            DedicatedMemoryUsedBytes = MetricValue<double>.Valid(2L * 1024 * 1024 * 1024, MetricSource.Pdh),
+            SharedMemoryBytes = 16L * 1024 * 1024 * 1024,
+            SharedMemoryUsedBytes = MetricValue<double>.Valid(512L * 1024 * 1024, MetricSource.Pdh),
+            TemperatureCelsius = MetricValue<double>.Valid(69, MetricSource.D3dkmt),
+            Engines = engines,
+        };
+        SystemMetrics system = snapshot.System with { Gpus = [gpu] };
+        model.Snapshot.Value = snapshot with { System = system };
+        model.History.Append(system);
+        model.UpdateUi(s => s with { SettingsRevision = s.SettingsRevision + 1 });
     }
 
     [Test]
@@ -1795,7 +1992,7 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(css).Contains(".wt-page-performance .wt-sr-val { color: var(--wt-fg2); font-size: 24px; font-weight: 400; line-height: 1.15; letter-spacing: -0.01em; text-align: left; font-variant-numeric: tabular-nums; white-space: nowrap; justify-self: start; }");
         await Assert.That(css).Contains(".wt-page-performance .wt-hw-val { font-size: 13px; font-weight: 400; color: var(--wt-fg2); font-variant-numeric: tabular-nums; white-space: normal; overflow-wrap: anywhere; text-align: right; min-width: 0; }");
         await Assert.That(css).Contains(".wt-page-performance .wt-metric-big { font-size: 30px; font-weight: 400; color: var(--wt-fg2);");
-        await Assert.That(css).Contains(".wt-page-performance .wt-gpu-chart-value { font-size: 21px; font-weight: 400; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; color: var(--wt-fg2); white-space: nowrap; }");
+        await Assert.That(css).Contains(".wt-page-performance .wt-gpu-engine-val { flex: none; font-size: 15px; font-weight: 400; letter-spacing: -0.01em; color: var(--wt-fg2); font-variant-numeric: tabular-nums; white-space: nowrap; }");
         await Assert.That(css).Contains(".wt-page-performance .wt-res-value { flex: 0 0 auto; font-size: 13px; font-weight: 400; color: var(--wt-fg2);");
         await Assert.That(css).Contains(".wt-page-performance .wt-core-util { color: var(--wt-fg2); font-weight: 400; }");
         await Assert.That(css).Contains(".wt-kpi-val { font-size: 17px; font-weight: 400; color: var(--wt-fg2);");
@@ -2026,6 +2223,7 @@ public sealed class ProcessTableHeadlessTests
 
         string css = ShellStyles.Css;
         await Assert.That(css).Contains(".wt-page-performance .wt-hw-label::after { content: \":\"; }");
+        await Assert.That(css).Contains(".wt-page-performance .wt-stats-card.is-memory .wt-stat-rows { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); }");
     }
 
     [Test]
@@ -2363,6 +2561,7 @@ public sealed class ProcessTableHeadlessTests
         var adapter = new NetworkAdapterMetrics
         {
             Name = "以太网",
+            Description = "Realtek USB 2.5GbE Family Controller",
             AdapterType = "Ethernet 802.3",
             SendMbps = MetricValue<double>.Valid(1.25, MetricSource.Win32),
             ReceiveMbps = MetricValue<double>.Valid(2.35, MetricSource.Win32),
