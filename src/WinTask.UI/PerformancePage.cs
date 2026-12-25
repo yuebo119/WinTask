@@ -141,7 +141,7 @@ public sealed class PerformancePage : Component
                         BuildSidebarSplitter(sidebarWidth),
                         new Div
                         {
-                            Class = "wt-perf-main",
+                            Class = "wt-perf-main" + (ui.PerfDetail ? " is-detail" : string.Empty),
                             Ref = _mainRef,
                             Style = mainStyle,
                             Children = BuildMain(model, snapshot, ui, current, hardware, hardwareLoading, statsWidth),
@@ -161,8 +161,7 @@ public sealed class PerformancePage : Component
         var resources = new List<PerformanceResource>();
 
         double? cpuPercent = system.Cpu.TotalPercent.HasValue ? system.Cpu.TotalPercent.Value : null;
-        string cpuSubtitle = (system.Cpu.CurrentFrequencyMhz.HasValue ? MetricFormatter.FormatFrequencyMhz(system.Cpu.CurrentFrequencyMhz.Value) : "—")
-            + " · " + system.Cpu.LogicalProcessorCount.ToString(CultureInfo.InvariantCulture) + " 逻辑处理器";
+        string cpuSubtitle = system.Cpu.CurrentFrequencyMhz.HasValue ? MetricFormatter.FormatFrequencyMhz(system.Cpu.CurrentFrequencyMhz.Value) : "—";
         resources.Add(new PerformanceResource("cpu", PerformanceResourceKind.Cpu, "C", "CPU", cpuSubtitle, MetricFormatter.FormatPercent(cpuPercent), cpuPercent, 100, Windowed(history.Cpu, window), [], null, 0, 0));
 
         double? memoryPercentNullable = system.Memory.UsedPercent;
@@ -174,7 +173,8 @@ public sealed class PerformancePage : Component
         {
             DiskDeviceMetrics disk = system.Disks[i];
             double? activity = disk.ActivityPercent.HasValue ? disk.ActivityPercent.Value : null;
-            string subtitle = (disk.Model ?? "—") + " · 响应 " + MetricFormatter.FormatLatencyMs(disk.AverageResponseMs.HasValue ? disk.AverageResponseMs.Value : null);
+            string diskKind = string.IsNullOrWhiteSpace(disk.MediaType) ? (disk.Model ?? "—") : disk.MediaType!;
+            string subtitle = diskKind + " · 响应 " + MetricFormatter.FormatLatencyMs(disk.AverageResponseMs.HasValue ? disk.AverageResponseMs.Value : null);
             resources.Add(new PerformanceResource(
                 "disk-" + i.ToString(CultureInfo.InvariantCulture),
                 PerformanceResourceKind.Disk,
@@ -246,18 +246,11 @@ public sealed class PerformancePage : Component
         for (int i = 0; i < system.Gpus.Count; i++)
         {
             GpuAdapterMetrics gpu = system.Gpus[i];
-            GpuHardwareInfo? gpuHw = FindGpu(hw, gpu.Name);
             double? utilization = gpu.UtilizationPercent.HasValue ? gpu.UtilizationPercent.Value : null;
-            long dedicatedTotal = gpu.DedicatedMemoryBytes + Math.Max(0L, gpuHw?.HardwareReservedBytes ?? 0L);
-            string memoryPair = MetricFormatter.FormatMemoryPair(
-                gpu.DedicatedMemoryUsedBytes.HasValue ? gpu.DedicatedMemoryUsedBytes.Value : null,
-                dedicatedTotal > 0 ? dedicatedTotal : null);
-            string temperature = gpu.TemperatureCelsius.HasValue ? " · " + MetricFormatter.FormatTemperature(gpu.TemperatureCelsius.Value) : string.Empty;
+            string temperature = gpu.TemperatureCelsius.HasValue ? MetricFormatter.FormatTemperature(gpu.TemperatureCelsius.Value) : "—";
             string subtitle = (gpu.IsSoftware ? "软件渲染 · " : string.Empty)
                 + "GPU " + i.ToString(CultureInfo.InvariantCulture)
-                + " · " + (gpu.BusiestEngine ?? "无引擎数据")
-                + temperature
-                + " · 专用 " + memoryPair;
+                + " · " + temperature;
             resources.Add(new PerformanceResource(
                 "gpu-" + i.ToString(CultureInfo.InvariantCulture),
                 PerformanceResourceKind.Gpu,
@@ -279,8 +272,7 @@ public sealed class PerformancePage : Component
         if (battery.IsPresent)
         {
             double? charge = battery.ChargePercent.HasValue ? battery.ChargePercent.Value : null;
-            string state = battery.OnAcPower == true ? "已接通电源" : battery.IsCharging == true ? "正在充电" : "使用电池";
-            string subtitle = state + " · 放电功率 " + (battery.DischargePowerWatts.HasValue ? MetricFormatter.FormatWatts(battery.DischargePowerWatts.Value) + "（估算）" : "—");
+            string subtitle = BatteryStateText(battery);
             resources.Add(new PerformanceResource(
                 "battery",
                 PerformanceResourceKind.Battery,
@@ -1801,6 +1793,7 @@ public sealed class PerformancePage : Component
             var tile = new Div { Class = "wt-chart-tile" };
             if (resource.Kind == PerformanceResourceKind.Battery)
             {
+                body.Class += " is-battery";
                 BatteryMetrics battery = MergeBattery(snapshot.System.Battery, model.Hardware.Peek().Battery);
                 string[] axis = BuildAxisLabels(100, network: false);
                 tile.Children.Add(BuildChartPlot(resource.SeriesA, null, 100, "#22c55e", null, window, Loc.ChartAria(resource.Title, window), axis,
@@ -2125,7 +2118,7 @@ public sealed class PerformancePage : Component
         legend.Children.Add(CompLegendItem("#e4e4e7", "可用", MetricFormatter.FormatBytes(available)));
         return new Div
         {
-            Class = "wt-extra-block",
+            Class = "wt-extra-block is-fixed",
             Children =
             [
                 new Div
@@ -2192,7 +2185,7 @@ public sealed class PerformancePage : Component
         legend.Children.Add(LegendItem("#f59e0b", "写入", MetricFormatter.FormatBytesPerSecond(disk.WriteBytesPerSecond.HasValue ? disk.WriteBytesPerSecond.Value : null)));
         return new Div
         {
-            Class = "wt-extra-block",
+            Class = "wt-extra-block wt-extra-chart",
             Children =
             [
                 new Div
@@ -2376,7 +2369,7 @@ public sealed class PerformancePage : Component
 
         var powerBlock = new Div
         {
-            Class = "wt-extra-block",
+            Class = "wt-extra-block wt-extra-chart",
             Children =
             [
                 new Div
@@ -2838,7 +2831,6 @@ public sealed class PerformancePage : Component
         var children = new NodeList { rowList };
         if (hardwareRows.Count > 0)
         {
-            children.Add(new Text("硬件信息") { Class = "wt-hw-caption" });
             var hwRows = new Div { Class = "wt-hw-rows" };
             foreach ((string rowLabel, string rowValue) in hardwareRows)
             {
