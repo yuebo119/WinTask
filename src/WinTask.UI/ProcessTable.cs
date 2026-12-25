@@ -635,9 +635,13 @@ public sealed class ProcessTable : Component
         ProcessRowView row = viewRow.Row;
         if (viewRow.IsSection)
         {
-            return Loc.IsEnglish
-                ? string.Create(CultureInfo.InvariantCulture, $"{Loc.T(row.Name)} ({viewRow.ChildCount})")
-                : string.Create(CultureInfo.InvariantCulture, $"{row.Name}（{viewRow.ChildCount}）");
+            bool sectionEnglish = Loc.IsEnglish;
+            string state = viewRow.IsExpanded
+                ? (sectionEnglish ? "expanded" : "已展开")
+                : (sectionEnglish ? "collapsed" : "已折叠");
+            return sectionEnglish
+                ? string.Create(CultureInfo.InvariantCulture, $"{Loc.T(row.Name)} ({viewRow.ChildCount}), {state}")
+                : string.Create(CultureInfo.InvariantCulture, $"{row.Name}（{viewRow.ChildCount}），{state}");
         }
 
         string? searchHint = ProcessNameUi.SearchHint(viewRow, SearchText);
@@ -1010,6 +1014,8 @@ public sealed class ProcessTable : Component
         ProcessViewRow viewRow = Rows[index];
         if (viewRow.IsSection)
         {
+            e.PreventDefault();
+            Model.ToggleGroupCollapsed(viewRow.GroupKey);
             return;
         }
 

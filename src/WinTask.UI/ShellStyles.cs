@@ -662,12 +662,14 @@ public static class ShellStyles
         .wt-cores-head .wt-muted { font-weight: 400; font-size: 11px; color: var(--wt-muted-fg); }
         .wt-cores-grid { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 8px; }
         .wt-cores-block:not(.expanded) .wt-cores-grid { grid-template-columns: repeat(auto-fit, minmax(112px, 1fr)); }
-        .wt-core { height: 76px; padding: 6px 6px 5px; border-radius: 8px; border: 1px solid transparent; background: var(--wt-surface); display: flex; flex-direction: column; gap: 3px; min-width: 0; box-sizing: border-box; overflow: hidden; }
-        .wt-core-top { display: flex; align-items: baseline; gap: 3px; min-width: 0; font-size: 10px; line-height: 1.2; }
-        .wt-core-index { flex: none; color: var(--wt-fg2); font-weight: 650; font-variant-numeric: tabular-nums; }
+        .wt-core { position: relative; height: 76px; padding: 6px 6px 5px; border-radius: 8px; border: 1px solid transparent; background: var(--wt-surface); display: flex; flex-direction: column; gap: 3px; min-width: 0; box-sizing: border-box; overflow: hidden; }
+        .wt-core-top { position: relative; z-index: 1; display: flex; align-items: baseline; gap: 3px; min-width: 0; font-size: 10px; line-height: 1.2; }
+        .wt-core-index-layer { position: absolute; inset: 0; z-index: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; user-select: none; }
+        .wt-core-index { color: var(--wt-fg2); opacity: 0.24; font-size: 30px; font-weight: 650; line-height: 1; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
         .wt-core-freq { min-width: 0; color: var(--wt-muted-fg); font-size: 9.5px; letter-spacing: -0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
         .wt-core-util { flex: none; margin-left: auto; color: var(--wt-fg); font-weight: 600; font-variant-numeric: tabular-nums; }
-        .wt-core-chart { flex: 1; min-height: 0; min-width: 0; overflow: hidden; }
+        .wt-core-chart { position: relative; z-index: 1; flex: 1; min-height: 0; min-width: 0; overflow: hidden; }
+        .wt-core-chart-svg { position: relative; z-index: 1; }
         .wt-cores-block.expanded { flex: 1 1 auto; min-height: 0; margin-top: 0; padding-top: 0; border-top: none; overflow-y: auto; }
         .wt-cores-block.expanded .wt-cores-grid { flex: none; grid-template-columns: repeat(auto-fit, minmax(116px, 1fr)); gap: 8px; align-content: start; }
         .wt-cores-block.expanded .wt-core { height: 92px; padding: 7px 6px 6px; }
@@ -837,7 +839,7 @@ public static class ShellStyles
         }
         .wt-page-performance .wt-cores-block.expanded .wt-core { height: 100%; max-height: none; min-height: 0; padding: 7px 8px 6px; border-radius: 6px; background: var(--wt-surface); gap: 4px; }
         .wt-page-performance .wt-cores-block.expanded .wt-core-top { font-size: 10.5px; gap: 5px; }
-        .wt-page-performance .wt-core-index { color: var(--wt-fg2); font-weight: 650; }
+        .wt-page-performance .wt-core-index { font-size: 34px; }
         .wt-page-performance .wt-core-freq { color: var(--wt-muted-fg); font-size: 10px; }
         .wt-page-performance .wt-core-util { color: var(--wt-fg); font-weight: 650; }
         .wt-page-performance .wt-core-chart { flex: 1; min-height: 0; min-width: 0; overflow: hidden; }
@@ -1285,6 +1287,7 @@ public static class ShellStyles
             .wt-page-performance .wt-cores-block.expanded .wt-core { height: 100%; max-height: none; padding: 5px 6px 4px; }
             .wt-page-performance .wt-cores-block.expanded .wt-core-top { gap: 3px; }
             .wt-page-performance .wt-core-freq { display: none; }
+            .wt-page-performance .wt-core-index { font-size: 28px; }
             .wt-page-performance .wt-stats-title { margin-top: 2px; margin-bottom: 0; font-size: 13px; font-weight: 400; color: var(--wt-muted-fg); letter-spacing: 0; }
             .wt-page-performance .wt-stats-card {
                 overflow: hidden; padding: 2px 2px 0; background: transparent; border-radius: 0;
@@ -1375,6 +1378,7 @@ public static class ShellStyles
             .wt-page-performance .wt-cores-block.expanded .wt-cores-grid { gap: 6px; }
             .wt-page-performance .wt-cores-block.expanded .wt-core { padding: 3px 5px; gap: 2px; }
             .wt-page-performance .wt-cores-block.expanded .wt-core-top { font-size: 9.5px; gap: 2px; }
+            .wt-page-performance .wt-core-index { font-size: 20px; }
             .wt-page-performance .wt-battery-tiles { margin-top: 2px; gap: 4px; }
             .wt-page-performance .wt-quick-tile { padding: 2px 6px; border-radius: 4px; }
             .wt-page-performance .wt-quick-tile-value { font-size: 12px; }

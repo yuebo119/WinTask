@@ -4,7 +4,7 @@
 
 | 项目 | 内容 |
 |---|---|
-| 文档版本 | v1.12（2026-12-25，对齐 0.4-016 后续细化：正常运行时间展示改为 `d:hh:mm:ss`；性能页主面板背景与画布统一、CPU `% 利用率` 三模式统一悬停提示属视觉规范见 `wintask-ui-ux-spec.md`；此前 v1.11：0.4-016/ADR-0045 GPU 温度/核心与显存时钟改由 D3DKMT 性能数据采集；引擎名称规范化与序号排序；专用显存总量 = DXGI 专用 + 硬件保留（`qwMemorySize − DXGI DedicatedVideoMemory`）；DirectX 版本含 Feature Level；物理位置解析 PCI 总线/设备/功能；GPU 总内存与紧凑 `used/total` 显示；移除硬件详情 Sheet 口径；v1.10：每逻辑处理器实时频率公式（PDH `Processor Frequency × % Processor Performance / 100` 后台刷新、首拍回退总体平均）与速度/统计逐拍刷新、内存 `GetPerformanceInfo` 500 ms TTL 口径；v1.9：ETW IPv6、网络物理链路容量、统计栏不截断） |
+| 文档版本 | v1.13（2026-12-25，进程表分区折叠与全单元格资源色热图：分区标题可折叠并显示条目数+汇总值，搜索自动展开；CPU/CPU 工具/内存/磁盘/网络/GPU 所有资源单元格按四档阈值着色并采用对应资源主图色系；此前 v1.12：正常运行时间 `d:hh:mm:ss`；v1.11：0.4-016/ADR-0045 GPU 温度/核心与显存时钟改由 D3DKMT 性能数据采集；引擎名称规范化与序号排序；专用显存总量 = DXGI 专用 + 硬件保留（`qwMemorySize − DXGI DedicatedVideoMemory`）；DirectX 版本含 Feature Level；物理位置解析 PCI 总线/设备/功能；GPU 总内存与紧凑 `used/total` 显示；移除硬件详情 Sheet 口径；v1.10：每逻辑处理器实时频率公式（PDH `Processor Frequency × % Processor Performance / 100` 后台刷新、首拍回退总体平均）与速度/统计逐拍刷新、内存 `GetPerformanceInfo` 500 ms TTL 口径；v1.9：ETW IPv6、网络物理链路容量、统计栏不截断） |
 | 产品 | WinTask（开发期统一名称；对外公开品牌待商业化前再评估） |
 | 适用范围 | 0.1.0 全部指标；0.2.0/0.3.0 新增指标在本文件追加章节 |
 | 关联文档 | `docs/wintask-architecture-design.md`、`docs/wintask-ui-ux-spec.md`、`docs/wintask-task-list.md`、`docs/wintask-test-performance-plan.md` |
@@ -42,7 +42,8 @@
 - 进程状态标志（ADR-0033/0035）：`状态` 列优先级 `已挂起 > 无响应 > 效率模式 > 正在运行`；`已挂起` 来自 NT 线程状态，`无响应` 来自 `IsHungAppWindow`（拥有可见顶层窗口的进程），`效率模式` 来自 `GetProcessInformation(ProcessPowerThrottling)`（Windows 10 回退 `NtQueryInformationProcess(ProcessPowerThrottlingState=77)`），`受保护` 来自 `GetProcessInformation(ProcessProtectionLevelInfo=7)`，`32 位` 来自 `IsWow64Process2`（`processMachine` 为 `IMAGE_FILE_MACHINE_I386=0x014c` 或 `ARMNT=0x01c4`，句柄不可用/失败视为未知不标）；后台有界缓存刷新，命令成功后乐观回读并在 TTL 后由系统状态校正；无权限/未知不伪造为真。32 位标识在进程表名称列以紧凑 `32 位` 徽章显示、无障碍标签/详情同步；分组仅当全部成员为 32 位时标记。
 - 进程分组/分区（0.2.0 起，ADR-0032/0037 更新）：
   - 默认“应用身份 + 进程树”：按有效父子链（父创建时间不晚于子）确定应用树根；系统宿主（`services`、`conhost`、`RuntimeBroker`、`svchost` 等名单）与 Explorer shell 为边界，边界后的非系统进程各自成为树根。拥有可见窗口的树根按可执行文件组名合并为前台应用组；其余同身份树附加到已存在的前台组或形成后台树/独立行；树内所有后代（包括拥有独立可见窗口的不同 exe 子进程，如 `MiniHomePagePro.exe`）归入同一应用树（同一 exe → `SameExecutable`，其他 exe → `ChildProcess`），仅跳过系统宿主与 Explorer 边界后的子进程。组内存在可见窗口成员即归入“应用”分区，否则按树根归入后台/Windows 分区；结果不依赖快照行顺序；每个进程在任一模式下只出现一次。可选“按可执行文件名”保留旧口径。
-  - 分区：默认“应用 / 后台进程 / Windows 进程”；可选统一列表只去掉分区标题，不合并系统宿主或互不相关的同名后台进程；Windows 分区按宿主名单与 System32/SysWOW64/WinSxS 路径判定，缺失路径元数据时仅名单命中归入。
+  - 分区：默认“应用 / 后台进程 / Windows 进程”；可选统一列表只去掉分区标题，不合并系统宿主或互不相关的同名后台进程；Windows 分区按宿主名单与 System32/SysWOW64/WinSxS 路径判定，缺失路径元数据时仅名单命中归入。分区顺序固定为 应用 → 后台进程 → Windows 进程，分区内按当前排序（组按聚合值、成员按自身值）稳定排列。
+  - 分区折叠与汇总：三个分区标题均可点击折叠/展开（状态存于 `CollapsedGroups` 的 `section:apps` / `section:background` / `section:windows`）；折叠时隐藏该分区全部条目，仅保留标题、条目计数与汇总值。分区标题汇总 = 各条目聚合值相加（CPU/CPU 工具/内存/磁盘/网络/GPU 仅累加有效值，电源取最高档），只显示数值不着色；搜索时自动展开分区与匹配组。WTM 对照：应用=拥有可见窗口的根及其进程树，后台=无窗口且非系统路径的独立/树进程，Windows=核心系统宿主/服务；Explorer 与系统宿主为边界，应用组按身份合并并显示 `(N)`，单进程应用不显示计数。
   - 汇总：CPU/内存/磁盘/网络/GPU 仅累加有效值（缺失不按 0；全部缺失为 N/A）；内存为成员 Private Working Set 求和；电源使用情况取组内最高档（不求和）；状态取主程序/主窗口成员；GPU 百分比跨进程求和为近似（同 GPU 可并发，合计可能 >100%）；CPU 跨进程求和受采样窗口/核心数影响亦为近似。
   - 展开与搜索：组展开显示成员及归属原因（主窗口/后台主进程/同一可执行文件/子进程树）；搜索匹配组名、树根或主程序（如 `腾讯电脑管家`）时显示整组，否则仅显示匹配成员并自动展开；折叠状态在会话内保留；成员按当前排序稳定排列。
   - 组标题/路径/图标/状态（ADR-0036/0037）：取主程序 `Primary` 的 `ApplicationName`（角色无关）优先，其次 `DisplayName`；普通用户会话树的主程序为树根；Session 0 服务树（如 `QQPCRTP.exe`）含用户会话成员时，从用户会话成员按“非空标题 → 距根深度最小 → 与树根 exe 名最长公共前缀 → 标题更短 → PID 更小”选主程序（`QQPCTray.exe → 腾讯电脑管家`），无匹配回退树根。根/主程序元数据未就绪时只从同可执行文件身份成员补 `ApplicationName`/`Path`，标题最终回退主程序文件基名（如 `ZCode`、`magpie`），不取其他 exe 子进程的 `DisplayName`/`Path`（如 `magpie-bun.exe` 的 `Bun`）；子进程行保持自身角色显示，组键/原始 exe 身份不变。
@@ -131,7 +132,7 @@ cpuUtilityFallback = standardCpuPercent × (currentFrequencyHz / baseFrequencyHz
 | 高 | 25–<60 |
 | 极高 | ≥60 |
 
-- 展示口径（2026-12-22 视觉重设计）：热图档位仍作为指标语义定义；进程表在按 CPU/内存/磁盘/网络/GPU 等热力列排序时，仅对该排序列绘制整格连续渐变——以该列所有非分区行最大值为归一化基准，`t = (value / max)^0.78`，浅色琥珀 `rgba(245,166,35, 18..200)`、深色 `rgba(245,166,35, 8..56)`、高对比 `20..110`；未排序列只显示数值文本，不伪造颜色强度。渐变只改变视觉编码，不改变数值、排序稳定性或缺失语义。
+- 展示口径（2026-12-25 更新，ADR-0045）：进程表每个资源单元格（CPU、CPU 工具、内存、磁盘、网络、GPU）均按数值档位着色，不再只渲染排序列；0/缺失不着色，正值按本节及各章四档阈值（低/中/高/极高）着色。色系取性能页对应资源主图色：CPU/CPU 工具 `#3b82f6`、内存 `#8b5cf6`、磁盘 `#10b981`、网络 `#f59e0b`、GPU `#06b6d4`；透明度按档位：浅色 0.07/0.12/0.19/0.28，深色 0.13/0.20/0.29/0.43，高对比 +0.05（上限 0.58）。档位按指标原始值分类（内存按 Private Working Set ÷ 物理总量，磁盘 B/s，网络 Mbps），与显示为实际值/百分比无关；分区/分组汇总行只显示数值不着色。颜色只改变视觉编码，不改变数值、排序稳定性或缺失语义。
 - 图表悬停值（0.2.0 收尾）：读取绘图系列当前时间窗口内最近采样点的实际值（内存图表按使用率 × 物理总量换算为字节），相对时间按采样位置换算（如 `17 秒前`）；缺失点显示 `—`，不插值、不伪造 0；多系列图表同时显示各系列实际值。
 
 ---
@@ -401,3 +402,4 @@ score = 0.50 * C + 0.35 * G + 0.15 * D                 // 0–100
 | v1.8 | 2026-12-24 | 对齐 0.3.0 最终实现：Stale 状态表改为仅状态栏不置灰；启动影响改为已实现口径；补充历史/`.wtrace`/CLI/MCP 口径；同步最终实测数据 |
 | v1.11 | 2026-12-25 | 0.4-016/ADR-0045：GPU 温度/核心与显存时钟 D3DKMT 采集、引擎名称规范化与序号排序、专用总量含硬件保留（`qwMemorySize − DXGI DedicatedVideoMemory`）、DirectX 版本含 Feature Level、物理位置 PCI 解析、GPU 总内存与紧凑 `used/total`、移除硬件详情 Sheet 口径 |
 | v1.12 | 2026-12-25 | 0.4-016 后续细化：正常运行时间展示统一为 `d:hh:mm:ss` |
+| v1.13 | 2026-12-25 | 进程表分区折叠与汇总（`section:*` 折叠状态、分区标题聚合指标、搜索自动展开）；全单元格资源色热图（各热力列按四档阈值与资源主图色系着色，取消仅排序列琥珀连续渐变）；WTM 应用/后台/Windows 分组口径对照说明 |

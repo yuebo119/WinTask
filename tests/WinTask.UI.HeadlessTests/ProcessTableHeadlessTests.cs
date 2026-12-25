@@ -322,6 +322,144 @@ public sealed class ProcessTableHeadlessTests
     }
 
     [Test]
+    public async Task ProcessTable_heat_cells_use_resource_color_families_and_band_intensity()
+    {
+        const long Gb = 1024L * 1024 * 1024;
+        var high = new ProcessRow(new ProcessKey(1, 1001), "A-high.exe", "正在运行", 80, 3 * Gb, 60L * 1024 * 1024, 20, 60, ProcessPowerLevel.High);
+        var zero = new ProcessRow(new ProcessKey(2, 1002), "B-zero.exe", "正在运行", 0, 0, 0, 0, 0, ProcessPowerLevel.Low);
+        ProcessViewRow[] view = ProcessViewLogic.BuildView([high, zero], null, new ProcessSort(ProcessColumnKey.Name, Descending: false), ProcessViewMode.List);
+        ProcessColumnKey[] columns = [ProcessColumnKey.Name, ProcessColumnKey.Cpu, ProcessColumnKey.Memory, ProcessColumnKey.Disk, ProcessColumnKey.Network, ProcessColumnKey.Gpu];
+        var table = new ProcessTable
+        {
+            Rows = view,
+            Columns = columns,
+            Selected = new HashSet<ProcessKey>(),
+            RowHeight = 32,
+            TotalMemoryBytes = 8 * Gb,
+        };
+        var host = new UiHost(table);
+        byte[] pixels = RenderFrame(host);
+        Element scroll = await Assert.That(host.FindAll(e => HasClass(e, "wt-pt-scroll"))).HasSingleItem();
+        Rect scrollRect = scroll.GetBoundingClientRect();
+        List<Element> headers = host.FindAll(e => HasClassToken(e, "wt-pt-head-cell"));
+        await Assert.That(headers.Count).IsEqualTo(columns.Length);
+        int highY = (int)MathF.Floor(scrollRect.Top + 16f);
+        int zeroY = (int)MathF.Floor(scrollRect.Top + 32f + 16f);
+
+        (byte R, byte G, byte B) CellColor(ProcessColumnKey key, int y)
+        {
+            int index = Array.IndexOf(columns, key);
+            int x = (int)MathF.Floor(headers[index].GetBoundingClientRect().Left + 4f);
+            int offset = ((y * 1240) + x) * 4;
+            return (pixels[offset], pixels[offset + 1], pixels[offset + 2]);
+        }
+
+        (byte R, byte G, byte B) cpu = CellColor(ProcessColumnKey.Cpu, highY);
+        (byte R, byte G, byte B) memory = CellColor(ProcessColumnKey.Memory, highY);
+        (byte R, byte G, byte B) disk = CellColor(ProcessColumnKey.Disk, highY);
+        (byte R, byte G, byte B) network = CellColor(ProcessColumnKey.Network, highY);
+        (byte R, byte G, byte B) gpu = CellColor(ProcessColumnKey.Gpu, highY);
+        await Assert.That(table.LastPaintedHeatCells).IsEqualTo(5).Because("only positive resource cells in the high row are tinted");
+        await Assert.That(cpu.B > cpu.G && cpu.G > cpu.R).IsTrue().Because($"CPU uses the blue chart family: {cpu}");
+        await Assert.That(memory.B > memory.R && memory.R > memory.G).IsTrue().Because($"Memory uses the purple chart family: {memory}");
+        await Assert.That(disk.G > disk.B && disk.B > disk.R).IsTrue().Because($"Disk uses the emerald chart family: {disk}");
+        await Assert.That(network.R > network.G && network.G > network.B).IsTrue().Because($"Network uses the amber chart family: {network}");
+        await Assert.That(gpu.B > gpu.G && gpu.G > gpu.R).IsTrue().Because($"GPU uses the cyan chart family: {gpu}");
+        await Assert.That(cpu).IsNotEqualTo(gpu).Because("CPU and GPU families stay distinguishable");
+
+        foreach (ProcessColumnKey key in new[] { ProcessColumnKey.Cpu, ProcessColumnKey.Memory, ProcessColumnKey.Disk, ProcessColumnKey.Network, ProcessColumnKey.Gpu })
+        {
+            (byte R, byte G, byte B) empty = CellColor(key, zeroY);
+            await Assert.That((empty.R, empty.G, empty.B)).IsEqualTo(((byte)250, (byte)250, (byte)250)).Because($"zero value {key} has no heat background");
+        }
+    }
+
+    [Test]
+    public async Task ProcessPage_sections_collapse_by_click_and_keep_summary_metrics()
+    {
+        AppRuntime runtime = CreateRuntime(snapshotSource: new TreeProcessSource());
+        await runtime.Sampler.SampleOnceAsync();
+        await runtime.Sampler.SampleOnceAsync();
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames(20);
+        AppModel model = page.Model!;
+
+        ProcessViewRow[] initial = model.BuildViewRows();
+        ProcessViewRow appSection = initial.First(r => r.IsSection && r.Row.Name == "应用");
+        await Assert.That(appSection.IsExpanded).IsTrue();
+        await Assert.That(appSection.Row.CpuPercent).IsNotNull();
+        await Assert.That(appSection.Row.MemoryBytes).IsNotNull();
+        await Assert.That(initial.Any(r => r.IsGroup && r.GroupKey == "ZCode")).IsTrue();
+
+        Element scroll = await Assert.That(host.FindAll(e => HasClass(e, "wt-pt-scroll"))).HasSingleItem();
+        Rect scrollRect = scroll.GetBoundingClientRect();
+        void ClickFirstRow()
+        {
+            double x = scrollRect.Left + 120;
+            double y = scrollRect.Top + 16;
+            SendPointer(host, RawPointerEventType.Down, x, y, PointerButtons.Left, PointerButtons.Left);
+            host.RunFrames(2);
+            SendPointer(host, RawPointerEventType.Up, x, y, PointerButtons.Left, PointerButtons.None);
+            host.RunFrames(20);
+        }
+
+        ClickFirstRow();
+        await Assert.That(model.Ui.Peek().CollapsedGroups.Contains("section:apps")).IsTrue();
+        ProcessViewRow[] collapsed = model.BuildViewRows();
+        await Assert.That(collapsed.First(r => r.IsSection && r.Row.Name == "应用").IsExpanded).IsFalse();
+        await Assert.That(collapsed.Any(r => r.IsProcess && r.GroupKey == "ZCode")).IsFalse();
+        await Assert.That(collapsed.Any(r => r.IsGroup && r.GroupKey == "ZCode")).IsFalse();
+        await Assert.That(collapsed.Any(r => r.IsProcess && r.Row.Pid == 302)).IsTrue();
+        string labels = string.Join('\n', host.FindAll(e => e.GetAttribute("part") == "item").Select(e => e.GetAttribute("aria-label") ?? string.Empty));
+        await Assert.That(labels).Contains($"应用（{appSection.ChildCount}），已折叠").WithComparison(StringComparison.Ordinal);
+        await Assert.That(labels).DoesNotContain("ZCode 分组");
+
+        ClickFirstRow();
+        await Assert.That(model.Ui.Peek().CollapsedGroups.Contains("section:apps")).IsFalse();
+        ProcessViewRow[] expanded = model.BuildViewRows();
+        await Assert.That(expanded.First(r => r.IsSection && r.Row.Name == "应用").IsExpanded).IsTrue();
+        await Assert.That(expanded.Any(r => r.IsGroup && r.GroupKey == "ZCode")).IsTrue();
+    }
+
+    [Test]
+    public async Task PerformancePage_logical_core_cards_use_centered_background_index()
+    {
+        AppRuntime runtime = CreateRuntime();
+        await runtime.Sampler.SampleOnceAsync();
+        var settings = ChineseSettings();
+        settings.Startup.DefaultPage = AppPage.Performance;
+        var page = new ShellPage { Runtime = runtime, Settings = settings, AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames(20);
+        AppModel model = page.Model!;
+        model.SetCpuChartMode(CpuChartMode.Logical);
+        host.RunFrames(20);
+
+        Element chart = host.FindAll(e => HasClassToken(e, "wt-core-chart")).First();
+        Element indexLayer = host.FindAll(e => HasClassToken(e, "wt-core-index-layer")).First();
+        Element indexText = host.FindAll(e => HasClassToken(e, "wt-core-index")).First();
+        Element svg = host.FindAll(e => HasClassToken(e, "wt-core-chart-svg")).First();
+        await Assert.That(indexText.TextContent).IsEqualTo("0");
+        await Assert.That(indexLayer.Parent).IsEqualTo(chart).Because("the index sits behind the mini chart inside the chart area");
+        await Assert.That(svg.Parent).IsEqualTo(chart);
+        await Assert.That(chart.Children.ToList().IndexOf(indexLayer)).IsLessThan(chart.Children.ToList().IndexOf(svg));
+        Rect chartRect = chart.GetBoundingClientRect();
+        Rect textRect = indexText.GetBoundingClientRect();
+        await Assert.That(Math.Abs((textRect.Left + textRect.Width * 0.5f) - (chartRect.Left + chartRect.Width * 0.5f))).IsLessThan(1.5f).Because("the big core index is horizontally centered in the mini chart");
+        await Assert.That(Math.Abs((textRect.Top + textRect.Height * 0.5f) - (chartRect.Top + chartRect.Height * 0.5f))).IsLessThan(1.5f).Because("the big core index is vertically centered in the mini chart");
+        Element top = host.FindAll(e => HasClassToken(e, "wt-core-top")).First();
+        await Assert.That(top.Children.Any(e => HasClassToken(e, "wt-core-index"))).IsFalse().Because("the index moved out of the top-left label row");
+        string css = ShellStyles.Css;
+        await Assert.That(css).Contains(".wt-core-index-layer { position: absolute; inset: 0; z-index: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; user-select: none; }");
+        await Assert.That(css).Contains(".wt-core-index { color: var(--wt-fg2); opacity: 0.24; font-size: 30px;");
+        await Assert.That(css).Contains(".wt-core-chart-svg { position: relative; z-index: 1; }");
+        await Assert.That(css).Contains(".wt-page-performance .wt-core-index { font-size: 34px; }");
+    }
+
+    [Test]
     public async Task ProcessTable_fits_width_without_horizontal_scroll_and_resizes_live()
     {
         AppRuntime runtime = CreateRuntime();
@@ -1114,7 +1252,7 @@ public sealed class ProcessTableHeadlessTests
         Element chart = host.FindAll(e => HasClassToken(e, "wt-core-chart-svg")).First();
         Rect rect = chart.GetBoundingClientRect();
         byte[] pixels = RenderFrame(host);
-        int x0 = (int)Math.Ceiling(rect.Left + rect.Width * 0.55);
+        int x0 = (int)Math.Ceiling(rect.Left + rect.Width * 0.80);
         int x1 = (int)Math.Floor(rect.Right - 2);
         int y0 = (int)Math.Ceiling(rect.Top + 1);
         int y1 = (int)Math.Floor(rect.Bottom - 1);

@@ -509,4 +509,45 @@ public sealed class ProcessGroupingTests
         await Assert.That(pids).IsEquivalentTo([100, 101, 102, 103, 200, 201, 300, 400, 401, 500]);
         await Assert.That(reversedView.First(r => r.IsGroup && r.GroupKey == "ZCode").Row.CpuPercent).IsEqualTo(15);
     }
+
+    [Test]
+    public async Task Section_headers_aggregate_metrics_and_can_be_collapsed_independently()
+    {
+        ProcessRow[] rows = ApplicationTreeRows();
+
+        ProcessViewRow[] expanded = ProcessViewLogic.BuildView(rows, null, ProcessSort.Default, ProcessViewMode.Apps);
+        ProcessViewRow appSection = expanded.First(r => r.IsSection && r.Row.Name == "应用");
+        await Assert.That(appSection.IsExpanded).IsTrue();
+        await Assert.That(appSection.Row.CpuPercent).IsEqualTo(29);
+        await Assert.That(appSection.Row.MemoryBytes).IsEqualTo(390);
+        await Assert.That(appSection.Row.DiskBytesPerSecond).IsEqualTo(0);
+        await Assert.That(appSection.Row.Power).IsEqualTo(ProcessPowerLevel.High);
+
+        ProcessViewRow[] collapsed = ProcessViewLogic.BuildView(
+            rows,
+            null,
+            ProcessSort.Default,
+            ProcessViewMode.Apps,
+            collapsedGroups: new HashSet<string> { "section:apps" });
+        ProcessViewRow collapsedApps = collapsed.First(r => r.IsSection && r.Row.Name == "应用");
+        await Assert.That(collapsedApps.IsExpanded).IsFalse();
+        await Assert.That(collapsedApps.ChildCount).IsEqualTo(3);
+        await Assert.That(collapsedApps.Row.CpuPercent).IsEqualTo(29);
+        await Assert.That(collapsed.Any(r => r.IsProcess && r.GroupKey == "ZCode")).IsFalse();
+        await Assert.That(collapsed.Any(r => r.IsGroup && r.GroupKey == "ZCode")).IsFalse();
+        await Assert.That(collapsed.Any(r => r.IsSection && r.Row.Name == "后台进程" && r.IsExpanded)).IsTrue();
+        await Assert.That(collapsed.Any(r => r.IsProcess && r.GroupKey == "StartupApp")).IsTrue();
+
+        ProcessViewRow[] searched = ProcessViewLogic.BuildView(
+            rows,
+            "node",
+            ProcessSort.Default,
+            ProcessViewMode.Apps,
+            collapsedGroups: new HashSet<string> { "section:apps", "ZCode" });
+        ProcessViewRow searchedApps = searched.First(r => r.IsSection && r.Row.Name == "应用");
+        await Assert.That(searchedApps.IsExpanded).IsTrue().Because("searching expands collapsed sections so hits are visible");
+        await Assert.That(searchedApps.ChildCount).IsEqualTo(1);
+        await Assert.That(searched.First(r => r.IsGroup && r.GroupKey == "ZCode").IsExpanded).IsTrue();
+        await Assert.That(searched.Count(r => r.IsProcess && r.Row.Pid == 101)).IsEqualTo(1);
+    }
 }

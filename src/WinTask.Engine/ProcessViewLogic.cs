@@ -328,20 +328,44 @@ public static class ProcessViewLogic
         return EmitItems(appItems, backgroundItems, windowsItems, sort, collapsedGroups, searching, partitionMode);
     }
 
-    private static ProcessViewRow SectionHeader(string label, string key, int count)
+    private static ProcessViewRow SectionHeader(string label, string key, List<ViewItem> items, bool expanded)
     {
-        var row = new ProcessRow(
+        double? cpu = null;
+        double? cpuUtility = null;
+        double? memory = null;
+        double? disk = null;
+        double? network = null;
+        double? gpu = null;
+        ProcessPowerLevel? power = null;
+        for (int i = 0; i < items.Count; i++)
+        {
+            ViewItem item = items[i];
+            ProcessRowView row = item.Aggregate is not null ? new ProcessRowView(item.Aggregate) : item.Single;
+            cpu = AddNullable(cpu, row.CpuPercent);
+            cpuUtility = AddNullable(cpuUtility, row.CpuUtilityPercent);
+            memory = AddNullable(memory, row.MemoryBytes);
+            disk = AddNullable(disk, row.DiskBytesPerSecond);
+            network = AddNullable(network, row.NetworkMbps);
+            gpu = AddNullable(gpu, row.GpuPercent);
+            if (row.Power is { } level && (power is null || level > power.Value))
+            {
+                power = level;
+            }
+        }
+
+        var aggregate = new ProcessRow(
             new ProcessKey(0, key.GetHashCode(StringComparison.Ordinal)),
             label,
             string.Empty,
-            null,
-            null,
-            null,
-            null,
-            null,
-            null,
-            GroupName: label);
-        return new ProcessViewRow(ProcessViewRowKind.SectionHeader, row, 0, count, true, key);
+            cpu,
+            memory,
+            disk,
+            network,
+            gpu,
+            power,
+            GroupName: label,
+            CpuUtilityPercent: cpuUtility);
+        return new ProcessViewRow(ProcessViewRowKind.SectionHeader, aggregate, 0, items.Count, expanded, key);
     }
 
     private static ProcessViewRow[] BuildTreeView(
@@ -1310,26 +1334,25 @@ public static class ProcessViewLogic
             return result.ToArray();
         }
 
-        SortViewItems(appItems, sort);
-        if (appItems.Count > 0)
+        static void AppendSection(List<ViewItem> items, string label, string key, List<ProcessViewRow> target, ProcessSort sort, IReadOnlySet<string>? collapsedGroups, bool searching)
         {
-            result.Add(SectionHeader("应用", "section:apps", appItems.Count));
-            AppendViewItems(appItems, result, collapsedGroups, searching);
+            SortViewItems(items, sort);
+            if (items.Count == 0)
+            {
+                return;
+            }
+
+            bool expanded = searching || collapsedGroups is null || !collapsedGroups.Contains(key);
+            target.Add(SectionHeader(label, key, items, expanded));
+            if (expanded)
+            {
+                AppendViewItems(items, target, collapsedGroups, searching);
+            }
         }
 
-        SortViewItems(backgroundItems, sort);
-        if (backgroundItems.Count > 0)
-        {
-            result.Add(SectionHeader("后台进程", "section:background", backgroundItems.Count));
-            AppendViewItems(backgroundItems, result, collapsedGroups, searching);
-        }
-
-        SortViewItems(windowsItems, sort);
-        if (windowsItems.Count > 0)
-        {
-            result.Add(SectionHeader("Windows 进程", "section:windows", windowsItems.Count));
-            AppendViewItems(windowsItems, result, collapsedGroups, searching);
-        }
+        AppendSection(appItems, "应用", "section:apps", result, sort, collapsedGroups, searching);
+        AppendSection(backgroundItems, "后台进程", "section:background", result, sort, collapsedGroups, searching);
+        AppendSection(windowsItems, "Windows 进程", "section:windows", result, sort, collapsedGroups, searching);
 
         return result.ToArray();
     }

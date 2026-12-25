@@ -2021,12 +2021,19 @@ public sealed class PerformancePage : Component
                         Class = "wt-core-top",
                         Children =
                         [
-                            new Text(index) { Class = "wt-core-index" },
                             new Text(frequency) { Class = "wt-core-freq" },
                             new Text(utilization) { Class = "wt-core-util" },
                         ],
                     },
-                    new Div { Class = "wt-core-chart", Children = [Charts.CoreChart(series, dark, 160, 56)] },
+                    new Div
+                    {
+                        Class = "wt-core-chart",
+                        Children =
+                        [
+                            new Div { Class = "wt-core-index-layer", Children = [new Text(index) { Class = "wt-core-index" }] },
+                            Charts.CoreChart(series, dark, 160, 56),
+                        ],
+                    },
                 ],
             });
         }

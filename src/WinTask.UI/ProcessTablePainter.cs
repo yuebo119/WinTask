@@ -580,6 +580,7 @@ internal sealed class ProcessTablePainter
     private const byte StyleTooltipBody = 8;
     private const byte StyleTooltipPath = 9;
     private const byte StyleTooltipMeta = 10;
+    private const byte StyleSectionName = 11;
 
     private static readonly string[] s_monoFamilies =
     [
@@ -604,6 +605,7 @@ internal sealed class ProcessTablePainter
         Wrapped(11.5f, FontWeight.Normal, 2),
         MonoWrapped(11f, FontWeight.Normal, 2),
         SingleLine(11f, FontWeight.Normal),
+        SingleLine(13.5f, FontWeight.SemiBold),
     ];
 
     private readonly Dictionary<TextKey, TextLayout> _textCache = new();
@@ -614,14 +616,6 @@ internal sealed class ProcessTablePainter
     private double _cellTotalDisk;
     private double _cellTotalNetwork;
     private TextEngine? _engine;
-    private bool _heatCached;
-    private ProcessViewRow[]? _heatRows;
-    private ProcessColumnKey _heatKey;
-    private bool _heatPercentMode;
-    private double _heatTotalMemory;
-    private double _heatTotalDisk;
-    private double _heatTotalNetwork;
-    private double _heatMaxValue;
     private int _paintedRows;
     private int _paintedHeatCells;
     private int _paintedImages;
@@ -723,21 +717,8 @@ internal sealed class ProcessTablePainter
         }
 
         float viewportWidthF = viewportWidth;
-        ProcessColumnKey sortedKey = table.Model?.Ui.Peek().Sort.Key ?? ProcessColumnKey.Cpu;
         ProcessColumnKey? dragKey = table.DragColumnKey;
         double dragOffsetX = table.DragColumnOffsetX;
-        double maxHeatValue = 0;
-        if (IsHeatColumn(sortedKey))
-        {
-            maxHeatValue = GetMaxHeatValue(
-                table,
-                rows,
-                sortedKey,
-                table.ResourcePercentMode,
-                totalMemory,
-                table.TotalDiskBytesPerSecond,
-                table.TotalNetworkCapacityMbps);
-        }
 
         for (int rowIndex = first; rowIndex <= last; rowIndex++)
         {
@@ -760,15 +741,19 @@ internal sealed class ProcessTablePainter
                 double sectionX = 0d;
                 for (int c = 0; c < columns.Count; c++)
                 {
+                    ProcessColumnKey key = columns[c];
                     double columnWidth = c < layout.Widths.Length ? layout.Widths[c] : 0d;
-                    if (columns[c] == ProcessColumnKey.Name)
+                    if (columnWidth > 0 && sectionX < viewportWidth)
                     {
-                        if (columnWidth > 0)
+                        float visualX = (float)sectionX;
+                        if (key == ProcessColumnKey.Name)
                         {
-                            DrawNameCell(dc, engine, palette, table, viewRow, (float)sectionX, y, (float)columnWidth, rowHeightF, isSelected, isHovered);
+                            DrawNameCell(dc, engine, palette, table, viewRow, visualX, y, (float)columnWidth, rowHeightF, isSelected, isHovered);
                         }
-
-                        break;
+                        else if (IsHeatColumn(key))
+                        {
+                            DrawSectionMetricCell(dc, engine, palette, table, key, row, visualX, y, (float)columnWidth, rowHeightF, totalMemory);
+                        }
                     }
 
                     sectionX += columnWidth;
@@ -798,7 +783,7 @@ internal sealed class ProcessTablePainter
                     }
                     else
                     {
-                        DrawDataCell(dc, engine, palette, key, row, visualX, y, (float)columnWidth, rowHeightF, totalMemory, sortedKey, maxHeatValue, table);
+                        DrawDataCell(dc, engine, palette, key, row, visualX, y, (float)columnWidth, rowHeightF, totalMemory, table);
                     }
                 }
 
@@ -823,7 +808,7 @@ internal sealed class ProcessTablePainter
                     }
                     else
                     {
-                        DrawDataCell(dc, engine, palette, activeDrag, row, dragX, y, (float)dragWidth, rowHeightF, totalMemory, sortedKey, maxHeatValue, table);
+                        DrawDataCell(dc, engine, palette, activeDrag, row, dragX, y, (float)dragWidth, rowHeightF, totalMemory, table);
                     }
 
                     dc.FillRect(new Rect(dragX, y, 1f, rowHeightF), palette.Border);
@@ -880,9 +865,7 @@ internal sealed class ProcessTablePainter
         float centerY = y + rowHeight * 0.5f;
         if (viewRow.IsSection)
         {
-            string label = string.Create(CultureInfo.InvariantCulture, $"{Loc.T(row.Name)} ({viewRow.ChildCount})");
-            TextLayout sectionLayout = Layout(engine, label, StyleGroupName, Math.Max(8f, width - 20f));
-            dc.PaintLayout(sectionLayout, new Point(cellX + 10f, centerY - sectionLayout.Height * 0.5f), palette.Fg2);
+            DrawSectionHeader(dc, engine, palette, viewRow, cellX, centerY, width);
             return;
         }
 
@@ -1017,7 +1000,47 @@ internal sealed class ProcessTablePainter
         }
     }
 
-    private static float DrawSearchHitChip(
+    private void DrawSectionHeader(
+        DrawingContext dc,
+        TextEngine engine,
+        ProcessTablePalette palette,
+        ProcessViewRow viewRow,
+        float cellX,
+        float centerY,
+        float width)
+    {
+        float cx = cellX + 10f;
+        if (viewRow.IsExpanded)
+        {
+            dc.DrawLine(new Point(cx, centerY - 2.5f), new Point(cx + 4f, centerY + 1.5f), palette.MutedFg, new Stroke(1.5f));
+            dc.DrawLine(new Point(cx + 4f, centerY + 1.5f), new Point(cx + 8f, centerY - 2.5f), palette.MutedFg, new Stroke(1.5f));
+        }
+        else
+        {
+            dc.DrawLine(new Point(cx + 1f, centerY - 4f), new Point(cx + 5f, centerY), palette.MutedFg, new Stroke(1.5f));
+            dc.DrawLine(new Point(cx + 5f, centerY), new Point(cx + 1f, centerY + 4f), palette.MutedFg, new Stroke(1.5f));
+        }
+
+        string countText = viewRow.ChildCount.ToString(CultureInfo.InvariantCulture);
+        TextLayout countLayout = Layout(engine, countText, StyleStatus, 32f);
+        float pillWidth = Math.Max(22f, countLayout.Width + 12f);
+        float maxLabelWidth = Math.Max(8f, width - 10f - 28f - pillWidth - 12f);
+        TextLayout labelLayout = Layout(engine, Loc.T(viewRow.Row.Name), StyleSectionName, maxLabelWidth);
+        float labelX = cellX + 28f;
+        dc.PaintLayout(labelLayout, new Point(labelX, centerY - labelLayout.Height * 0.5f), palette.Fg);
+        float pillX = labelX + labelLayout.Width + 8f;
+        const float pillHeight = 18f;
+        var pill = new Rect(pillX, centerY - (pillHeight * 0.5f), pillWidth, pillHeight);
+        dc.FillRoundRect(new RoundRect(pill, 9f), palette.Muted);
+        if (palette.HighContrast)
+        {
+            dc.StrokeRoundRect(new RoundRect(pill, 9f), palette.Border, new Stroke(1.5f));
+        }
+
+        dc.PaintLayout(countLayout, new Point(pillX + ((pillWidth - countLayout.Width) * 0.5f), centerY - countLayout.Height * 0.5f), palette.Fg2);
+    }
+
+    private float DrawSearchHitChip(
         DrawingContext dc,
         ProcessTablePalette palette,
         TextLayout layout,
@@ -1308,13 +1331,9 @@ internal sealed class ProcessTablePainter
         float width,
         float rowHeight,
         double totalMemory,
-        ProcessColumnKey sortedKey,
-        double maxHeatValue,
         ProcessTable table)
     {
         float centerY = y + rowHeight * 0.5f;
-        ResourceDisplayMode mode = table.ResourcePercentMode ? ResourceDisplayMode.Percent : ResourceDisplayMode.Actual;
-        bool gradient = key == sortedKey && IsHeatColumn(key);
         switch (key)
         {
             case ProcessColumnKey.Status:
@@ -1324,49 +1343,37 @@ internal sealed class ProcessTablePainter
                 DrawPowerCell(dc, engine, palette, row.Power, x, y, width, rowHeight);
                 break;
             case ProcessColumnKey.Cpu:
-                DrawNumericCell(dc, engine, palette, CellText(key, row, table, totalMemory), row.CpuPercent, gradient, maxHeatValue, x, y, width, rowHeight);
+                DrawNumericCell(dc, engine, palette, CellText(key, row, table, totalMemory), row.CpuPercent, ProcessColumnKey.Cpu, row.CpuPercent, totalMemory, x, y, width, rowHeight);
                 break;
             case ProcessColumnKey.CpuUtility:
-                DrawNumericCell(dc, engine, palette, CellText(key, row, table, totalMemory), row.CpuUtilityPercent, gradient, maxHeatValue, x, y, width, rowHeight);
+                DrawNumericCell(dc, engine, palette, CellText(key, row, table, totalMemory), row.CpuUtilityPercent, ProcessColumnKey.CpuUtility, row.CpuUtilityPercent, totalMemory, x, y, width, rowHeight);
                 break;
             case ProcessColumnKey.Memory:
-                if (table.ResourcePercentMode)
                 {
-                    double? percent = ProcessCellFormatter.Percent(row.MemoryBytes, totalMemory);
-                    DrawNumericCell(dc, engine, palette, CellText(key, row, table, totalMemory), percent, gradient, maxHeatValue, x, y, width, rowHeight);
+                    double? display = table.ResourcePercentMode
+                        ? ProcessCellFormatter.Percent(row.MemoryBytes, totalMemory)
+                        : row.MemoryBytes;
+                    DrawNumericCell(dc, engine, palette, CellText(key, row, table, totalMemory), display, ProcessColumnKey.Memory, row.MemoryBytes, totalMemory, x, y, width, rowHeight);
+                    break;
                 }
-                else
-                {
-                    DrawNumericCell(dc, engine, palette, CellText(key, row, table, totalMemory), row.MemoryBytes, gradient, maxHeatValue, x, y, width, rowHeight);
-                }
-
-                break;
             case ProcessColumnKey.Disk:
-                if (table.ResourcePercentMode)
                 {
-                    double? percent = ProcessCellFormatter.Percent(row.DiskBytesPerSecond, table.TotalDiskBytesPerSecond);
-                    DrawNumericCell(dc, engine, palette, CellText(key, row, table, totalMemory), percent, gradient, maxHeatValue, x, y, width, rowHeight);
+                    double? display = table.ResourcePercentMode
+                        ? ProcessCellFormatter.Percent(row.DiskBytesPerSecond, table.TotalDiskBytesPerSecond)
+                        : row.DiskBytesPerSecond;
+                    DrawNumericCell(dc, engine, palette, CellText(key, row, table, totalMemory), display, ProcessColumnKey.Disk, row.DiskBytesPerSecond, totalMemory, x, y, width, rowHeight);
+                    break;
                 }
-                else
-                {
-                    DrawNumericCell(dc, engine, palette, CellText(key, row, table, totalMemory), row.DiskBytesPerSecond, gradient, maxHeatValue, x, y, width, rowHeight);
-                }
-
-                break;
             case ProcessColumnKey.Network:
-                if (table.ResourcePercentMode)
                 {
-                    double? percent = ProcessCellFormatter.Percent(row.NetworkMbps, table.TotalNetworkCapacityMbps);
-                    DrawNumericCell(dc, engine, palette, CellText(key, row, table, totalMemory), percent, gradient, maxHeatValue, x, y, width, rowHeight);
+                    double? display = table.ResourcePercentMode
+                        ? ProcessCellFormatter.Percent(row.NetworkMbps, table.TotalNetworkCapacityMbps)
+                        : row.NetworkMbps;
+                    DrawNumericCell(dc, engine, palette, CellText(key, row, table, totalMemory), display, ProcessColumnKey.Network, row.NetworkMbps, totalMemory, x, y, width, rowHeight);
+                    break;
                 }
-                else
-                {
-                    DrawNumericCell(dc, engine, palette, CellText(key, row, table, totalMemory), row.NetworkMbps, gradient, maxHeatValue, x, y, width, rowHeight);
-                }
-
-                break;
             case ProcessColumnKey.Gpu:
-                DrawNumericCell(dc, engine, palette, CellText(key, row, table, totalMemory), row.GpuPercent, gradient, maxHeatValue, x, y, width, rowHeight);
+                DrawNumericCell(dc, engine, palette, CellText(key, row, table, totalMemory), row.GpuPercent, ProcessColumnKey.Gpu, row.GpuPercent, totalMemory, x, y, width, rowHeight);
                 break;
             default:
                 {
@@ -1385,50 +1392,41 @@ internal sealed class ProcessTablePainter
         }
     }
 
-    private double GetMaxHeatValue(
+    private void DrawSectionMetricCell(
+        DrawingContext dc,
+        TextEngine engine,
+        ProcessTablePalette palette,
         ProcessTable table,
-        ProcessViewRow[] rows,
         ProcessColumnKey key,
-        bool percentMode,
-        double totalMemory,
-        double totalDisk,
-        double totalNetwork)
+        ProcessRowView row,
+        float x,
+        float y,
+        float width,
+        float rowHeight,
+        double totalMemory)
     {
-        if (_heatCached
-            && ReferenceEquals(_heatRows, rows)
-            && _heatKey == key
-            && _heatPercentMode == percentMode
-            && _heatTotalMemory.Equals(totalMemory)
-            && _heatTotalDisk.Equals(totalDisk)
-            && _heatTotalNetwork.Equals(totalNetwork))
+        double? display = key switch
         {
-            return _heatMaxValue;
-        }
-
-        double max = 0;
-        for (int i = 0; i < rows.Length; i++)
-        {
-            if (rows[i].IsSection)
-            {
-                continue;
-            }
-
-            double value = HeatValue(rows[i].Row, key, percentMode, totalMemory, totalDisk, totalNetwork);
-            if (value > max)
-            {
-                max = value;
-            }
-        }
-
-        _heatCached = true;
-        _heatRows = rows;
-        _heatKey = key;
-        _heatPercentMode = percentMode;
-        _heatTotalMemory = totalMemory;
-        _heatTotalDisk = totalDisk;
-        _heatTotalNetwork = totalNetwork;
-        _heatMaxValue = max;
-        return max;
+            ProcessColumnKey.Cpu => row.CpuPercent,
+            ProcessColumnKey.CpuUtility => row.CpuUtilityPercent,
+            ProcessColumnKey.Memory => table.ResourcePercentMode
+                ? ProcessCellFormatter.Percent(row.MemoryBytes, totalMemory)
+                : row.MemoryBytes,
+            ProcessColumnKey.Disk => table.ResourcePercentMode
+                ? ProcessCellFormatter.Percent(row.DiskBytesPerSecond, table.TotalDiskBytesPerSecond)
+                : row.DiskBytesPerSecond,
+            ProcessColumnKey.Network => table.ResourcePercentMode
+                ? ProcessCellFormatter.Percent(row.NetworkMbps, table.TotalNetworkCapacityMbps)
+                : row.NetworkMbps,
+            ProcessColumnKey.Gpu => row.GpuPercent,
+            _ => null,
+        };
+        string text = CellText(key, row, table, totalMemory);
+        float centerY = y + rowHeight * 0.5f;
+        float maxText = Math.Max(8f, width - 20f);
+        bool hasValue = display is > 0;
+        TextLayout layout = Layout(engine, text, hasValue ? StyleBodyMedium : StyleBody, maxText);
+        dc.PaintLayout(layout, new Point(x + width - 10f - layout.Width, centerY - layout.Height * 0.5f), hasValue ? palette.Fg : palette.Muted2);
     }
 
     private string CellText(ProcessColumnKey key, ProcessRowView row, ProcessTable table, double totalMemory)
@@ -1477,38 +1475,31 @@ internal sealed class ProcessTablePainter
     private static bool IsHeatColumn(ProcessColumnKey key) => key is ProcessColumnKey.Cpu or ProcessColumnKey.CpuUtility or ProcessColumnKey.Memory
         or ProcessColumnKey.Disk or ProcessColumnKey.Network or ProcessColumnKey.Gpu;
 
-    private static double HeatValue(
-        ProcessRowView row,
-        ProcessColumnKey key,
-        bool percentMode,
-        double totalMemory,
-        double totalDisk,
-        double totalNetwork) => key switch
+    private static Color HeatTint(ProcessColumnKey key, HeatLevel level, ProcessTablePalette palette)
+    {
+        (byte r, byte g, byte b) = key switch
         {
-            ProcessColumnKey.Cpu => row.CpuPercent ?? 0,
-            ProcessColumnKey.CpuUtility => row.CpuUtilityPercent ?? 0,
-            ProcessColumnKey.Memory => percentMode
-                ? ProcessCellFormatter.Percent(row.MemoryBytes, totalMemory) ?? 0
-                : row.MemoryBytes ?? 0,
-            ProcessColumnKey.Disk => percentMode
-                ? ProcessCellFormatter.Percent(row.DiskBytesPerSecond, totalDisk) ?? 0
-                : row.DiskBytesPerSecond ?? 0,
-            ProcessColumnKey.Network => percentMode
-                ? ProcessCellFormatter.Percent(row.NetworkMbps, totalNetwork) ?? 0
-                : row.NetworkMbps ?? 0,
-            ProcessColumnKey.Gpu => row.GpuPercent ?? 0,
+            ProcessColumnKey.Cpu or ProcessColumnKey.CpuUtility => ((byte)59, (byte)130, (byte)246),
+            ProcessColumnKey.Memory => ((byte)139, (byte)92, (byte)246),
+            ProcessColumnKey.Disk => ((byte)16, (byte)185, (byte)129),
+            ProcessColumnKey.Network => ((byte)245, (byte)158, (byte)11),
+            ProcessColumnKey.Gpu => ((byte)6, (byte)182, (byte)212),
+            _ => ((byte)59, (byte)130, (byte)246),
+        };
+        double alpha = level switch
+        {
+            HeatLevel.Low => palette.IsDark ? 0.13 : 0.07,
+            HeatLevel.Medium => palette.IsDark ? 0.20 : 0.12,
+            HeatLevel.High => palette.IsDark ? 0.29 : 0.19,
+            HeatLevel.Critical => palette.IsDark ? 0.43 : 0.28,
             _ => 0,
         };
+        if (palette.HighContrast)
+        {
+            alpha = Math.Min(0.58, alpha + 0.05);
+        }
 
-    private static Color GradientHeat(ProcessTablePalette palette, double ratio)
-    {
-        double t = Math.Pow(Math.Clamp(ratio, 0, 1), 0.78);
-        int alpha = palette.HighContrast
-            ? (int)Math.Round(20 + 90 * t)
-            : palette.IsDark
-                ? (int)Math.Round(8 + 48 * t)
-                : (int)Math.Round(18 + 182 * t);
-        return Color.FromRgba(245, 166, 35, (byte)Math.Clamp(alpha, 0, 255));
+        return Color.FromRgba(r, g, b, (byte)Math.Clamp((int)Math.Round(alpha * 255d), 0, 255));
     }
 
     private void DrawTextCell(
@@ -1565,8 +1556,9 @@ internal sealed class ProcessTablePainter
         ProcessTablePalette palette,
         string text,
         double? value,
-        bool gradient,
-        double maxHeatValue,
+        ProcessColumnKey heatKey,
+        double? heatValue,
+        double totalMemory,
         float x,
         float y,
         float width,
@@ -1583,10 +1575,10 @@ internal sealed class ProcessTablePainter
             return;
         }
 
-        if (gradient && maxHeatValue > 0)
+        HeatLevel level = heatValue is > 0 ? HeatMap.Classify(heatKey, heatValue, totalMemory) : HeatLevel.None;
+        if (level != HeatLevel.None)
         {
-            double ratio = Math.Clamp(value!.Value / maxHeatValue, 0, 1);
-            dc.FillRect(new Rect(x, y, width, rowHeight), GradientHeat(palette, ratio));
+            dc.FillRect(new Rect(x, y, width, rowHeight), HeatTint(heatKey, level, palette));
             _paintedHeatCells++;
             dc.PaintLayout(layout, new Point(right - layout.Width, centerY - layout.Height * 0.5f), palette.HeatFg);
             return;
