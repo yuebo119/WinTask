@@ -519,9 +519,10 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(markup).Contains("translate(44 58) scale(1 -1)").Because("the second digit keeps its left-to-right advance and the same orientation");
         await Assert.That(markup).DoesNotContain("rotate(180)").Because("a 180-degree rotation mirrors glyphs horizontally");
         await Assert.That(markup.IndexOf("translate(0 58)", StringComparison.Ordinal)).IsLessThan(markup.IndexOf("translate(44 58)", StringComparison.Ordinal));
-        await Assert.That(css).Contains(".wt-chart-yaxis { position: absolute; left: 0; top: 0; bottom: 0; z-index: 2; width: 40px; flex: none; display: flex; flex-direction: column; justify-content: space-between; align-items: flex-start; font-size: 10px; color: var(--wt-muted-2); padding: 2px 0; pointer-events: none; }");
-        await Assert.That(css).Contains(".wt-page-performance .wt-chart-yaxis { position: absolute; left: 0; top: 0; bottom: 0; z-index: 2; width: 38px; flex: none; display: flex; flex-direction: column; justify-content: space-between; align-items: flex-start; font-size: 10.5px; color: var(--wt-muted-2); padding: 2px 0; pointer-events: none; }");
+        await Assert.That(css).Contains(".wt-chart-yaxis { position: absolute; left: 0; top: 0; bottom: 0; z-index: 0; width: 40px; flex: none; display: flex; flex-direction: column; justify-content: space-between; align-items: flex-start; font-size: 10px; color: var(--wt-muted-2); padding: 2px 0; pointer-events: none; }");
+        await Assert.That(css).Contains(".wt-page-performance .wt-chart-yaxis { position: absolute; left: 0; top: 0; bottom: 0; z-index: 0; width: 38px; flex: none; display: flex; flex-direction: column; justify-content: space-between; align-items: flex-start; font-size: 10.5px; color: var(--wt-muted-2); padding: 2px 0; pointer-events: none; }");
         await Assert.That(css).Contains(".wt-page-performance .wt-chart-yaxis text { background: var(--wt-bg); padding: 0 2px; border-radius: 2px; line-height: 1.2; }");
+        await Assert.That(css).Contains(".wt-page-performance .wt-chart-host { position: relative; z-index: 1; flex: 1 1 0; width: 0; min-height: 0; min-width: 0; overflow: hidden; }").Because("percentage ticks sit beneath the chart layer");
         await Assert.That(css).Contains(".wt-page-performance .wt-chart-xaxis { display: flex; justify-content: space-between; padding-left: 0; font-size: 11px; color: var(--wt-muted-2); }");
     }
 
