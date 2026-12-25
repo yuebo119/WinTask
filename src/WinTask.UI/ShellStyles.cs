@@ -811,11 +811,11 @@ public static class ShellStyles
         }
         .wt-page-performance .wt-metric-head-left { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 auto; }
         .wt-page-performance .wt-metric-head-right { flex: none; display: flex; align-items: center; gap: 8px 10px; padding-top: 2px; flex-wrap: wrap; max-width: 100%; }
-        .wt-page-performance .wt-metric-label { font-size: 12px; color: var(--wt-muted-fg); line-height: 1.3; }
-        .wt-page-performance .wt-metric-line { display: flex; align-items: baseline; gap: 8px; margin-top: 2px; position: relative; }
+        .wt-page-performance .wt-metric-value { position: relative; display: inline-flex; align-items: baseline; }
+        .wt-page-performance .wt-metric-line { display: flex; align-items: baseline; margin-top: 2px; }
         .wt-page-performance .wt-metric-big { font-size: 30px; font-weight: 650; letter-spacing: -0.03em; line-height: 1.08; font-variant-numeric: tabular-nums; white-space: nowrap; }
         .wt-page-performance .wt-metric-tip {
-            position: absolute; left: 76px; top: 1px; display: none; align-items: center; height: 26px; padding: 0 9px;
+            position: absolute; left: calc(100% + 10px); top: 50%; transform: translateY(-50%); display: none; align-items: center; height: 26px; padding: 0 9px;
             border-radius: 4px; background: var(--wt-elevated); border: 1px solid var(--wt-border-strong); color: var(--wt-fg2);
             font-size: 11.5px; white-space: nowrap; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3); z-index: 5;
         }
@@ -1271,34 +1271,40 @@ public static class ShellStyles
             .wt-page-performance .wt-core-freq { display: none; }
             .wt-page-performance .wt-stats-title { margin-top: 2px; margin-bottom: 0; }
             .wt-page-performance .wt-stats-card { overflow: visible; }
-            .wt-page-performance .wt-stats-card.is-cpu {
+            .wt-page-performance .wt-stats-card {
                 display: grid; grid-template-columns: minmax(0, 1.15fr) 300px; gap: 10px 24px; align-items: stretch;
             }
-            .wt-page-performance .wt-stats-card.is-cpu .wt-stat-rows {
+            .wt-page-performance .wt-stat-rows {
                 grid-column: 1; grid-row: 1; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr));
                 gap: 12px 16px; align-content: space-between; align-items: start; height: 100%;
             }
-            .wt-page-performance .wt-stats-card.is-cpu .wt-stat-row { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 0; }
+            .wt-page-performance .wt-stats-card.is-memory .wt-stat-rows { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+            .wt-page-performance .wt-stats-card.is-disk .wt-stat-rows,
+            .wt-page-performance .wt-stats-card.is-battery .wt-stat-rows { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+            .wt-page-performance .wt-stats-card.is-network .wt-stat-rows,
+            .wt-page-performance .wt-stats-card.is-npu .wt-stat-rows { grid-template-columns: minmax(0, 1fr); }
+            .wt-page-performance .wt-stat-row { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 0; }
+            .wt-page-performance .wt-stat-row.dyn-wide { grid-column: span 2; }
             .wt-page-performance .wt-stats-card.is-cpu .wt-stat-row:nth-child(1),
             .wt-page-performance .wt-stats-card.is-cpu .wt-stat-row:nth-child(2) { grid-column: span 3; }
             .wt-page-performance .wt-stats-card.is-cpu .wt-stat-row:nth-child(3),
             .wt-page-performance .wt-stats-card.is-cpu .wt-stat-row:nth-child(4),
             .wt-page-performance .wt-stats-card.is-cpu .wt-stat-row:nth-child(5) { grid-column: span 2; }
             .wt-page-performance .wt-stats-card.is-cpu .wt-stat-row:nth-child(6) { grid-column: 1 / -1; }
-            .wt-page-performance .wt-stats-card.is-cpu .wt-sr-label { font-size: 12px; line-height: 1.25; }
-            .wt-page-performance .wt-stats-card.is-cpu .wt-sr-val { font-size: 22px; font-weight: 650; line-height: 1.15; letter-spacing: -0.02em; text-align: left; justify-self: start; }
-            .wt-page-performance .wt-stats-card.is-cpu .wt-stat-row.dyn-xl .wt-sr-val { font-size: 24px; }
-            .wt-page-performance .wt-stats-card.is-cpu .wt-stat-row.dyn-lg .wt-sr-val { font-size: 20px; }
-            .wt-page-performance .wt-stats-card.is-cpu .wt-stat-row.dyn-uptime .wt-sr-val { font-size: 17px; }
+            .wt-page-performance .wt-sr-label { font-size: 12px; line-height: 1.25; }
+            .wt-page-performance .wt-sr-val { font-size: 22px; font-weight: 650; line-height: 1.15; letter-spacing: -0.02em; text-align: left; justify-self: start; }
+            .wt-page-performance .wt-stat-row.dyn-xl .wt-sr-val { font-size: 24px; }
+            .wt-page-performance .wt-stat-row.dyn-lg .wt-sr-val { font-size: 20px; }
+            .wt-page-performance .wt-stat-row.dyn-uptime .wt-sr-val,
+            .wt-page-performance .wt-stat-row.dyn-compact .wt-sr-val { font-size: 17px; }
             .wt-page-performance .wt-hw-caption { display: none; }
-            .wt-page-performance .wt-stats-card.is-cpu .wt-hw-rows {
+            .wt-page-performance .wt-hw-rows {
                 grid-column: 2; grid-row: 1; margin-top: 0; display: flex; flex-direction: column;
                 justify-content: space-between; align-self: stretch; height: 100%; gap: 0;
             }
-            .wt-page-performance .wt-stats-card.is-cpu .wt-hw-row { grid-template-columns: 96px minmax(0, 1fr); column-gap: 0; padding: 3px 0; }
-            .wt-page-performance .wt-stats-card.is-cpu .wt-hw-val { text-align: left; justify-self: start; }
-            .wt-page-performance .wt-metric-tip,
-            .wt-page-performance .wt-metric-label { display: none; }
+            .wt-page-performance .wt-hw-row { grid-template-columns: 96px minmax(0, 1fr); column-gap: 0; padding: 3px 0; }
+            .wt-page-performance .wt-hw-val { text-align: left; justify-self: start; }
+            .wt-page-performance .wt-metric-tip { display: none; }
             .wt-page-performance .wt-gpu-stats { grid-template-columns: minmax(0, 1fr); gap: 18px; }
             .wt-page-performance .wt-chart-plot, .wt-page-performance .wt-chart-host { min-height: 142px; }
             .wt-detail-grid { grid-template-columns: minmax(0, 1fr); }

@@ -1546,15 +1546,173 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(utilizationRow.TextContent).Contains("利用率").WithComparison(StringComparison.Ordinal);
         await Assert.That(utilizationValue.TextContent).Contains("12.5%").WithComparison(StringComparison.Ordinal);
         string css = ShellStyles.Css;
-        await Assert.That(css).Contains(".wt-page-performance .wt-stats-card.is-cpu .wt-stat-row.dyn-xl .wt-sr-val { font-size: 24px; }");
-        await Assert.That(css).Contains(".wt-page-performance .wt-stats-card.is-cpu .wt-stat-row.dyn-lg .wt-sr-val { font-size: 20px; }");
-        await Assert.That(css).Contains(".wt-page-performance .wt-stats-card.is-cpu .wt-stat-rows");
+        await Assert.That(css).Contains(".wt-page-performance .wt-stat-row.dyn-xl .wt-sr-val { font-size: 24px; }");
+        await Assert.That(css).Contains(".wt-page-performance .wt-stat-row.dyn-lg .wt-sr-val { font-size: 20px; }");
+        await Assert.That(css).Contains(".wt-page-performance .wt-stat-rows {");
         await Assert.That(css).Contains("align-content: space-between; align-items: start; height: 100%;");
         await Assert.That(css).Contains("justify-content: space-between; align-self: stretch; height: 100%; gap: 0;");
-        await Assert.That(css).Contains(".wt-page-performance .wt-stats-card.is-cpu .wt-hw-row { grid-template-columns: 96px minmax(0, 1fr); column-gap: 0; padding: 3px 0; }");
-        await Assert.That(css).Contains(".wt-page-performance .wt-stats-card.is-cpu .wt-hw-val { text-align: left; justify-self: start; }");
+        await Assert.That(css).Contains(".wt-page-performance .wt-hw-row { grid-template-columns: 96px minmax(0, 1fr); column-gap: 0; padding: 3px 0; }");
+        await Assert.That(css).Contains(".wt-page-performance .wt-hw-val { text-align: left; justify-self: start; }");
         await Assert.That(css).Contains(".wt-page-performance .wt-core-freq { display: none; }");
         await Assert.That(css).Contains("background: var(--wt-bg); border-radius: 8px;");
+    }
+
+    [Test]
+    public async Task PerformancePage_overview_hover_tips_and_statistics_sections_are_unified()
+    {
+        AppRuntime runtime = CreateRuntime();
+        await runtime.Sampler.SampleOnceAsync();
+        var settings = ChineseSettings();
+        settings.Startup.DefaultPage = AppPage.Performance;
+        var page = new ShellPage { Runtime = runtime, Settings = settings, AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames();
+        AppModel model = page.Model!;
+        InjectPeripheralMetrics(model);
+        host.RunFrames(20);
+
+        List<PerformanceResource> resources = PerformancePage.BuildResources(model, model.Snapshot.Peek());
+        var expectations = new (PerformanceResourceKind Kind, string Tip, int DynamicRows, int HardwareRows)[]
+        {
+            (PerformanceResourceKind.Memory, "使用中 / 8.0 GB", 7, 4),
+            (PerformanceResourceKind.Disk, "活动时间", 4, 6),
+            (PerformanceResourceKind.Network, "吞吐量 · 接收 + 发送", 2, 6),
+            (PerformanceResourceKind.Battery, "剩余电量 · 使用中（放电）", 5, 5),
+        };
+
+        foreach ((PerformanceResourceKind kind, string tipText, int dynamicCount, int hardwareCount) in expectations)
+        {
+            int index = resources.FindIndex(resource => resource.Kind == kind);
+            await Assert.That(index).IsGreaterThanOrEqualTo(0);
+            model.SelectResource(index);
+            host.RunFrames(20);
+
+            await Assert.That(host.FindAll(e => HasClassToken(e, "wt-metric-label")).Count).IsEqualTo(0).Because("metric labels live only in hover tips across all resources");
+            Element tip = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-metric-tip"))).HasSingleItem();
+            await Assert.That(tip.TextContent).IsEqualTo(tipText);
+            Element bigValue = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-metric-big"))).HasSingleItem();
+            await Assert.That(tip.Parent).IsEqualTo(bigValue.Parent).Because("the hover tip anchors to the big metric value width");
+            await Assert.That(HasClassToken(tip.Parent!, "wt-metric-value")).IsTrue();
+
+            Rect bigRect = bigValue.GetBoundingClientRect();
+            SendPointer(host, RawPointerEventType.Move, bigRect.Left + bigRect.Width / 2, bigRect.Top + bigRect.Height / 2, PointerButtons.None, PointerButtons.None);
+            host.RunFrames(3);
+            await Assert.That(tip.ComputedStyle?.Display.ToString()).IsNotEqualTo("None").Because($"{kind} metric tip appears on hovering the big value");
+            Rect tipRect = tip.GetBoundingClientRect();
+            await Assert.That(tipRect.Left).IsGreaterThanOrEqualTo(bigRect.Right + 8f).Because($"{kind} hover tip sits to the right of the big value and never covers it");
+            SendPointer(host, RawPointerEventType.Move, 10, 10, PointerButtons.None, PointerButtons.None);
+            host.RunFrames(3);
+
+            Element statsCard = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-stats-card"))).HasSingleItem();
+            await Assert.That(HasClassToken(statsCard, "is-" + kind.ToString().ToLowerInvariant())).IsTrue();
+            Element statRows = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-stat-rows"))).HasSingleItem();
+            Element hwRows = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-hw-rows"))).HasSingleItem();
+            Element caption = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-hw-caption"))).HasSingleItem();
+            await Assert.That(caption.TextContent).IsEqualTo("硬件信息");
+            await Assert.That(statRows.Children.Count(e => HasClassToken(e, "wt-stat-row"))).IsEqualTo(dynamicCount);
+            await Assert.That(hwRows.Children.Count(e => HasClassToken(e, "wt-hw-row"))).IsEqualTo(hardwareCount);
+            await Assert.That(statRows.GetBoundingClientRect().Bottom).IsLessThanOrEqualTo(caption.GetBoundingClientRect().Top + 1f).Because("dynamic metrics and hardware info use the same two-section hierarchy");
+        }
+
+        string css = ShellStyles.Css;
+        await Assert.That(css).Contains(".wt-page-performance .wt-metric-value { position: relative; display: inline-flex; align-items: baseline; }");
+        await Assert.That(css).Contains("left: calc(100% + 10px); top: 50%; transform: translateY(-50%);");
+        await Assert.That(css).Contains(".wt-page-performance .wt-stats-card.is-memory .wt-stat-rows { grid-template-columns: repeat(3, minmax(0, 1fr)); }");
+        await Assert.That(css).Contains(".wt-page-performance .wt-stats-card.is-disk .wt-stat-rows,");
+        await Assert.That(css).Contains(".wt-page-performance .wt-stats-card.is-battery .wt-stat-rows { grid-template-columns: repeat(2, minmax(0, 1fr)); }");
+        await Assert.That(css).Contains(".wt-page-performance .wt-stat-row.dyn-compact .wt-sr-val { font-size: 17px; }");
+    }
+
+    [Test]
+    public async Task PerformancePage_docked_statistics_share_unified_layout_across_resources()
+    {
+        AppRuntime runtime = CreateRuntime();
+        await runtime.Sampler.SampleOnceAsync();
+        var settings = ChineseSettings();
+        settings.Startup.DefaultPage = AppPage.Performance;
+        var page = new ShellPage { Runtime = runtime, Settings = settings, AutoRefresh = false };
+        var host = new UiHost(page, 1024, 768);
+        page.RefreshNow();
+        host.RunFrames();
+        AppModel model = page.Model!;
+        InjectPeripheralMetrics(model);
+        host.RunFrames(20);
+
+        List<PerformanceResource> resources = PerformancePage.BuildResources(model, model.Snapshot.Peek());
+        foreach (PerformanceResourceKind kind in new[] { PerformanceResourceKind.Memory, PerformanceResourceKind.Disk, PerformanceResourceKind.Network, PerformanceResourceKind.Battery })
+        {
+            int index = resources.FindIndex(resource => resource.Kind == kind);
+            await Assert.That(index).IsGreaterThanOrEqualTo(0);
+            model.SelectResource(index);
+            host.RunFrames(20);
+
+            Element statRows = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-stat-rows"))).HasSingleItem();
+            Element hwRows = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-hw-rows"))).HasSingleItem();
+            Rect leftRect = statRows.GetBoundingClientRect();
+            Rect rightRect = hwRows.GetBoundingClientRect();
+            await Assert.That(rightRect.Left).IsGreaterThan(leftRect.Right).Because($"docked {kind} statistics split into dynamic metrics and hardware columns");
+            await Assert.That(Math.Abs(leftRect.Top - rightRect.Top)).IsLessThan(1.5f).Because($"docked {kind} dynamic metrics and hardware column share the top edge");
+            await Assert.That(Math.Abs(leftRect.Bottom - rightRect.Bottom)).IsLessThan(1.5f).Because($"docked {kind} dynamic metrics and hardware column share the bottom edge");
+
+            foreach (Element row in host.FindAll(e => HasClassToken(e, "wt-stat-row")))
+            {
+                Element value = row.Children.First(e => HasClassToken(e, "wt-sr-val"));
+                Rect rowRect = row.GetBoundingClientRect();
+                Rect valueRect = value.GetBoundingClientRect();
+                await Assert.That(valueRect.Width).IsGreaterThan(10f);
+                await Assert.That(valueRect.Right).IsLessThanOrEqualTo(rowRect.Right + 1f).Because($"docked {kind} value '{value.TextContent}' stays inside its grid cell");
+            }
+        }
+    }
+
+    private static void InjectPeripheralMetrics(AppModel model)
+    {
+        var disk = new DiskDeviceMetrics
+        {
+            Name = "磁盘 0 (C: D:)",
+            Model = "Samsung SSD 990 PRO 2TB",
+            ActivityPercent = MetricValue<double>.Valid(22.9, MetricSource.Win32),
+            ReadBytesPerSecond = MetricValue<double>.Valid(50_600_000, MetricSource.Win32),
+            WriteBytesPerSecond = MetricValue<double>.Valid(47_800_000, MetricSource.Win32),
+            AverageResponseMs = MetricValue<double>.Valid(0.6, MetricSource.Win32),
+            CapacityBytes = 2L * 1024 * 1024 * 1024 * 1024,
+            FreeBytes = 1_100_000_000_000,
+            MediaType = "NVMe",
+            IsSystemDisk = true,
+            HasPageFile = true,
+        };
+        var adapter = new NetworkAdapterMetrics
+        {
+            Name = "以太网",
+            AdapterType = "Ethernet 802.3",
+            SendMbps = MetricValue<double>.Valid(1.25, MetricSource.Win32),
+            ReceiveMbps = MetricValue<double>.Valid(2.35, MetricSource.Win32),
+            LinkSpeedBitsPerSecond = 1_000_000_000,
+            Mtu = 1500,
+            Ipv4 = "192.168.1.20",
+            Ipv6 = "fe80::1b21:5a7c:3e",
+        };
+        var battery = new BatteryMetrics
+        {
+            IsPresent = true,
+            OnAcPower = false,
+            IsCharging = false,
+            ChargePercent = MetricValue<double>.Valid(72.4, MetricSource.Win32),
+            VoltageVolts = MetricValue<double>.Valid(15.42, MetricSource.Win32),
+            DischargePowerWatts = MetricValue<double>.Valid(10.3, MetricSource.Win32),
+            DesignCapacityMwh = MetricValue<double>.Valid(80_000, MetricSource.Win32),
+            FullChargeCapacityMwh = MetricValue<double>.Valid(74_500, MetricSource.Win32),
+            CurrentCapacityMwh = MetricValue<double>.Valid(56_600, MetricSource.Win32),
+            HealthPercent = MetricValue<double>.Valid(93.1, MetricSource.Win32),
+            CycleCount = MetricValue<int>.Valid(142, MetricSource.Win32),
+            EstimatedRemainingMinutes = MetricValue<int>.Valid(345, MetricSource.Win32),
+        };
+        SnapshotView snapshot = model.Snapshot.Peek();
+        SystemMetrics system = snapshot.System with { Disks = [disk], NetworkAdapters = [adapter], Battery = battery };
+        model.Snapshot.Value = snapshot with { System = system };
+        model.History.Append(system);
+        model.UpdateUi(s => s with { SettingsRevision = s.SettingsRevision + 1 });
     }
 
     [Test]
