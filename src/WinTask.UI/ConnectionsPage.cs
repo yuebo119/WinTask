@@ -201,7 +201,7 @@ public sealed class ConnectionsPage : Component
         bool canDisconnect = selected.Count > 0 && selected.TrueForAll(c => c.CanDisconnect);
 
         var toolbar = new Div { Class = "wt-toolbar" };
-        toolbar.Children.Add(ManagementUi.SearchBox(ui.ConnectionSearch, "搜索端口、PID、进程或地址", model.SetConnectionSearch, SearchRef));
+        toolbar.Children.Add(ManagementUi.SearchBox(ui.ConnectionSearch, "搜索端口、PID、进程或地址", model.SetConnectionSearch, SearchRef, toolbar: true));
         toolbar.Children.Add(ManagementUi.Segmented(
             ("全部", ui.ConnectionFilter == ConnectionFilter.All, () => model.SetConnectionFilter(ConnectionFilter.All)),
             ("TCP", ui.ConnectionFilter == ConnectionFilter.Tcp, () => model.SetConnectionFilter(ConnectionFilter.Tcp)),
@@ -215,7 +215,7 @@ public sealed class ConnectionsPage : Component
         toolbar.Children.Add(UiKit.Button(
             ui.ConnectionHideSystem ? "显示系统" : "隐藏系统",
             () => model.SetConnectionHideSystem(!ui.ConnectionHideSystem),
-            "ghost small",
+            "ghost",
             tooltip: ui.ConnectionHideSystem ? "显示系统进程的连接" : "隐藏 PID 0/4 与系统进程的连接"));
         toolbar.Children.Add(UiKit.Button(
             "转到进程",
@@ -226,14 +226,14 @@ public sealed class ConnectionsPage : Component
                     model.NavigateToProcess(selected[0].OwnerKey, selected[0].Pid, selected[0].ProcessName);
                 }
             },
-            "small",
+            "ghost",
             disabled: !single,
             tooltip: single ? null : "请选择单条连接以转到进程",
             icon: WtIcons.Apps));
         toolbar.Children.Add(UiKit.Button(
             "断开连接",
             () => model.RequestDisconnectConnections(selected),
-            "danger-soft small",
+            "danger-soft",
             disabled: !canDisconnect,
             tooltip: selected.Count == 0 ? "请先选择连接" : canDisconnect ? "断开选中连接" : "仅支持断开 IPv4 TCP 连接；IPv6/UDP 不提供强制断开",
             icon: WtIcons.X));

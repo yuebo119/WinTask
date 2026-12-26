@@ -1250,12 +1250,16 @@ public sealed class ShellPage : Component
         if (ctrl && string.Equals(e.Key, "f", StringComparison.OrdinalIgnoreCase))
         {
             e.PreventDefault();
-            if (ui.Page == AppPage.History)
+            if (ui.Page is AppPage.Processes or AppPage.Services or AppPage.Startup or AppPage.Connections)
+            {
+                _searchRef.Current?.Focus();
+            }
+            else
             {
                 model.SetPage(AppPage.Processes);
+                Root?.RequestAfterLayout(() => _searchRef.Current?.Focus());
             }
 
-            Root?.RequestAfterLayout(() => _searchRef.Current?.Focus());
             return;
         }
 

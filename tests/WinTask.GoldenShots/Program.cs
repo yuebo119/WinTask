@@ -236,6 +236,12 @@ internal static class Program
             model.LoadServicesAsync().GetAwaiter().GetResult();
             model.SelectOnlyService(model.Services.Peek()[0].Name);
         });
+        Shot(outDir, textEngine, runtime, "services-960x600.png", width: 960, height: 600, setup: model =>
+        {
+            model.SetPage(AppPage.Services);
+            model.LoadServicesAsync().GetAwaiter().GetResult();
+            model.SelectOnlyService(model.Services.Peek()[0].Name);
+        });
         Shot(outDir, textEngine, runtime, "services-hover-1240x800.png", setup: model =>
         {
             model.SetPage(AppPage.Services);
@@ -264,6 +270,11 @@ internal static class Program
             model.SetPage(AppPage.Startup);
             model.LoadStartupAsync().GetAwaiter().GetResult();
         });
+        Shot(outDir, textEngine, runtime, "startup-960x600.png", width: 960, height: 600, setup: model =>
+        {
+            model.SetPage(AppPage.Startup);
+            model.LoadStartupAsync().GetAwaiter().GetResult();
+        });
         Shot(outDir, textEngine, runtime, "startup-hover-1240x800.png", setup: model =>
         {
             model.SetPage(AppPage.Startup);
@@ -276,6 +287,11 @@ internal static class Program
             model.OpenStartupDetail(model.StartupItems.Peek()[0]);
         });
         Shot(outDir, textEngine, runtime, "connections-1240x800.png", setup: model =>
+        {
+            model.SetPage(AppPage.Connections);
+            model.LoadConnectionsAsync().GetAwaiter().GetResult();
+        });
+        Shot(outDir, textEngine, runtime, "connections-960x600.png", width: 960, height: 600, setup: model =>
         {
             model.SetPage(AppPage.Connections);
             model.LoadConnectionsAsync().GetAwaiter().GetResult();

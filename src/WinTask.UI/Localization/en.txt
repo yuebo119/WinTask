@@ -423,6 +423,7 @@ Windows 进程 || Windows processes
 显示 文件/选项/查看/帮助 菜单栏（默认隐藏，使用命令面板与 ⋯ 菜单） || Show the File/Options/View/Help menu bar (hidden by default; use the command palette and ⋯ menu)
 显示/隐藏 WinTask 主窗口（可关闭） || Show/hide the WinTask main window (optional)
 显示列 || Show columns
+显示、隐藏和排序列 || Show, hide and reorder columns
 显示列… || Show columns…
 显示底部状态栏 || Show bottom status bar
 暂停 || Pause

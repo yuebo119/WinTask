@@ -435,9 +435,31 @@ public static class ShellStyles
         .wt-chip { padding: 2px 7px; border-radius: 5px; background: var(--wt-surface); font-size: 11px; color: var(--wt-muted-fg); }
 
         /* ---------- process page ---------- */
-        .wt-page-processes > .wt-toolbar { height: 48px; padding: 0 14px; gap: 10px; flex-wrap: nowrap; min-height: 0; }
         .wt-page-processes > .wt-card { flex: 1; margin: 0 14px 6px; border-radius: 8px; box-shadow: var(--wt-shadow-card); }
         .wt-toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-height: 32px; flex: none; }
+        .wt-page > .wt-toolbar {
+            flex: none; display: flex; align-items: center; align-content: center; gap: 5px; row-gap: 6px;
+            min-height: 48px; padding: 4px 14px; flex-wrap: wrap; overflow: visible; background: transparent;
+        }
+        .wt-page > .wt-toolbar .wt-toolbar-spacer { flex: 1 1 auto; min-width: 4px; }
+        .wt-page > .wt-toolbar .wt-search { flex: 0 0 250px; width: 250px; min-width: 0; height: 30px; padding: 0 7px 0 9px; gap: 6px; }
+        .wt-page > .wt-toolbar .wt-seg { height: 30px; padding: 2px; border-radius: 6px; gap: 2px; background: var(--wt-muted); }
+        .wt-page > .wt-toolbar .wt-seg-btn { height: 26px; padding: 0 8px; border-radius: 4px; gap: 4px; font-size: 12px; }
+        .wt-page > .wt-toolbar .wt-btn {
+            height: 30px; padding: 0 7px; border-radius: 6px; gap: 4px; font-size: 12px; font-weight: 500;
+            background: transparent; border-color: transparent; color: var(--wt-fg2);
+        }
+        .wt-page > .wt-toolbar .wt-btn:hover { background: var(--wt-hover); color: var(--wt-fg); border-color: transparent; }
+        .wt-page > .wt-toolbar .wt-btn.danger-soft { background: transparent; color: var(--wt-danger); border-color: transparent; }
+        .wt-page > .wt-toolbar .wt-btn.danger-soft:hover { background: var(--wt-danger-soft); color: var(--wt-danger); box-shadow: inset 0 0 0 1px var(--wt-danger-border); }
+        .wt-page > .wt-toolbar .wt-btn.active { background: var(--wt-seg-active); color: var(--wt-fg); box-shadow: inset 0 0 0 1px var(--wt-border-subtle); }
+        .wt-page > .wt-toolbar .wt-btn.disabled { opacity: 0.42; cursor: default; background: transparent; box-shadow: none; }
+        .wt-page > .wt-toolbar .wt-btn.disabled:hover { background: transparent; color: var(--wt-muted-fg); box-shadow: none; }
+        .wt-page > .wt-toolbar .wt-btn.icon { width: 30px; padding: 0; }
+        .wt-page > .wt-toolbar .wt-icon-btn { width: 30px; height: 30px; border-radius: 6px; color: var(--wt-fg2); flex: none; }
+        .wt-page > .wt-toolbar .wt-icon-btn:hover, .wt-page > .wt-toolbar .wt-icon-btn.active { background: var(--wt-hover); color: var(--wt-fg); }
+        .wt-page > .wt-toolbar .wt-interval-btn { color: var(--wt-fg2); padding: 0 8px; gap: 4px; font-variant-numeric: tabular-nums; }
+        .wt-page-meta { flex: none; display: flex; justify-content: flex-end; padding: 0 14px 6px; font-size: 11px; color: var(--wt-muted-fg); line-height: 1.35; white-space: nowrap; }
         .wt-toolbar-spacer { flex: 1; min-width: 4px; }
         .wt-seg { display: inline-flex; align-items: center; gap: 2px; padding: 2px; border-radius: 4px; border: 1px solid transparent; background: var(--wt-muted); flex: none; height: 28px; }
         .wt-seg-btn { height: 24px; padding: 0 10px; border-radius: 3px; display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--wt-muted-fg); cursor: pointer; white-space: nowrap; }
@@ -1216,9 +1238,6 @@ public static class ShellStyles
         .wt-legal-gap { height: 7px; flex: none; }
 
         /* ---------- 0.2.0 management pages / dialogs ---------- */
-        .wt-page-services > .wt-toolbar, .wt-page-startup > .wt-toolbar, .wt-page-connections > .wt-toolbar {
-            height: 48px; padding: 0 14px; gap: 8px; flex-wrap: nowrap; min-height: 0; overflow: hidden;
-        }
         .wt-page-services > .wt-card, .wt-page-startup > .wt-card, .wt-page-connections > .wt-card {
             flex: 1; margin: 0 14px 6px; border-radius: 8px; box-shadow: var(--wt-shadow-card); min-height: 0; display: flex; overflow: hidden;
         }
@@ -1292,7 +1311,6 @@ public static class ShellStyles
         .wt-mt-indent { padding-left: 22px; }
         .wt-mt-empty { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 32px; color: var(--wt-muted-fg); text-align: center; }
         .wt-mt-empty-ico { width: 34px; height: 34px; border-radius: 8px; background: var(--wt-muted); display: flex; align-items: center; justify-content: center; font-size: 16px; }
-        .wt-mt-search { width: 250px; flex: 0 1 250px; }
         .wt-sheet-actions-inline { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 0 10px; }
         .wt-dropzone { border: 1px dashed var(--wt-border-strong); border-radius: 8px; padding: 18px 14px; display: flex; flex-direction: column; align-items: center; gap: 4px; background: var(--wt-surface); cursor: pointer; text-align: center; }
         .wt-dropzone-title { font-size: 13px; font-weight: 600; color: var(--wt-fg); }
@@ -1403,11 +1421,11 @@ public static class ShellStyles
             .wt-page-performance .wt-metric-tip { display: none; }
             .wt-page-performance .wt-chart-plot, .wt-page-performance .wt-chart-host { min-height: 0; }
             .wt-detail-grid { grid-template-columns: minmax(0, 1fr); }
-            .wt-page-processes > .wt-toolbar, .wt-page-services > .wt-toolbar, .wt-page-startup > .wt-toolbar, .wt-page-connections > .wt-toolbar { height: auto; min-height: 48px; flex-wrap: wrap; padding-top: 8px; padding-bottom: 8px; row-gap: 8px; overflow: visible; }
-            .wt-page-processes > .wt-toolbar .wt-toolbar-spacer, .wt-page-services > .wt-toolbar .wt-toolbar-spacer, .wt-page-startup > .wt-toolbar .wt-toolbar-spacer, .wt-page-connections > .wt-toolbar .wt-toolbar-spacer { display: none; }
-            .wt-page-processes > .wt-toolbar .wt-search, .wt-page-services > .wt-toolbar .wt-search, .wt-page-startup > .wt-toolbar .wt-search, .wt-page-connections > .wt-toolbar .wt-search { flex: 1 1 220px; width: auto; }
         }
         @container app (max-width: 959px) {
+            .wt-page > .wt-toolbar { padding: 8px 14px; row-gap: 8px; }
+            .wt-page > .wt-toolbar .wt-toolbar-spacer { display: none; }
+            .wt-page > .wt-toolbar .wt-search { flex: 1 1 220px; width: auto; }
             .wt-tab-badge { display: none; }
             .wt-status-extra { display: none; }
             .wt-settings-body { flex-direction: column; }

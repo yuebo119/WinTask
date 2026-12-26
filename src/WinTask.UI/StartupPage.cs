@@ -129,7 +129,7 @@ public sealed class StartupPage : Component
         double? lastBios = model.Runtime.Startup?.LastBiosSeconds;
 
         var toolbar = new Div { Class = "wt-toolbar" };
-        toolbar.Children.Add(ManagementUi.SearchBox(ui.StartupSearch, "搜索启动项、发布者或命令", model.SetStartupSearch, SearchRef));
+        toolbar.Children.Add(ManagementUi.SearchBox(ui.StartupSearch, "搜索启动项、发布者或命令", model.SetStartupSearch, SearchRef, toolbar: true));
         toolbar.Children.Add(ManagementUi.Segmented(
             ("全部", ui.StartupStatusFilter == StartupStatusFilter.All, () => model.SetStartupStatusFilter(StartupStatusFilter.All)),
             ("已启用", ui.StartupStatusFilter == StartupStatusFilter.Enabled, () => model.SetStartupStatusFilter(StartupStatusFilter.Enabled)),
@@ -153,10 +153,14 @@ public sealed class StartupPage : Component
 
         bool canEnable = selected.Count > 0 && selected.Exists(item => !item.IsEnabled);
         bool canDisable = selected.Count > 0 && selected.Exists(item => item.IsEnabled);
-        toolbar.Children.Add(UiKit.Button("启用", () => model.RequestStartupBatchToggle(true, selected), "small", disabled: !canEnable, tooltip: canEnable ? null : "请选择已禁用的启动项", icon: WtIcons.Play));
-        toolbar.Children.Add(UiKit.Button("禁用", () => model.RequestStartupBatchToggle(false, selected), "danger-soft small", disabled: !canDisable, tooltip: canDisable ? null : "请选择已启用的启动项", icon: WtIcons.Square));
+        toolbar.Children.Add(UiKit.Button("启用", () => model.RequestStartupBatchToggle(true, selected), "ghost", disabled: !canEnable, tooltip: canEnable ? null : "请选择已禁用的启动项", icon: WtIcons.Play));
+        toolbar.Children.Add(UiKit.Button("禁用", () => model.RequestStartupBatchToggle(false, selected), "danger-soft", disabled: !canDisable, tooltip: canDisable ? null : "请选择已启用的启动项", icon: WtIcons.Square));
         toolbar.Children.Add(UiKit.IconButton(WtIcons.Refresh, () => _ = model.LoadStartupAsync(), "刷新启动项", tooltip: "刷新启动项", size: 16));
-        toolbar.Children.Add(new Text("上次 BIOS 所用时间：" + (lastBios is { } seconds ? seconds.ToString("0.0", CultureInfo.InvariantCulture) + " 秒" : "—")) { Class = "wt-mt-note" });
+        var meta = new Div
+        {
+            Class = "wt-page-meta",
+            Children = [new Text("上次 BIOS 所用时间：" + (lastBios is { } seconds ? seconds.ToString("0.0", CultureInfo.InvariantCulture) + " 秒" : "—"))],
+        };
 
         ScheduleScrollRestore();
         var rowRefs = new Dictionary<string, Ref<Element>>(StringComparer.Ordinal);
@@ -174,7 +178,7 @@ public sealed class StartupPage : Component
             AriaLabel = Loc.T("启动", "nav"),
             Ref = _rowTips.PageRootRef,
             OnPointerLeave = _ => _rowTips.Hide(),
-            Children = [toolbar, new Div { Class = "wt-card", Children = [table] }],
+            Children = [toolbar, meta, new Div { Class = "wt-card", Children = [table] }],
         };
         foreach (Node tip in hoverTips)
         {

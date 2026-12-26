@@ -130,60 +130,26 @@ public sealed class ProcessPage : Component
         AddSegment(viewSegment, "树", ProcessViewMode.Tree, ui.ViewMode, model, WtIcons.Tree);
         AddSegment(viewSegment, "列表", ProcessViewMode.List, ui.ViewMode, model, WtIcons.List);
 
-        var searchInput = new Input
-        {
-            Value = ui.Search,
-            Placeholder = "搜索名称、PID 或命令行",
-            AriaLabel = "搜索进程",
-            Ref = searchRef,
-            OnInput = e => model.SetSearch(e.Value),
-            OnSubmit = e =>
+        var search = ManagementUi.SearchBox(
+            ui.Search,
+            "搜索名称、PID 或命令行",
+            model.SetSearch,
+            searchRef,
+            toolbar: true,
+            onSubmit: value =>
             {
-                if (string.IsNullOrEmpty(e.Value))
+                if (string.IsNullOrEmpty(value))
                 {
                     model.SetSearch(string.Empty);
                 }
-            },
-        };
-        var search = new Div
-        {
-            Class = "wt-search",
-            Children =
-            [
-                UiKit.Icon(WtIcons.Search, 16, "wt-search-icon"),
-                searchInput,
-                new Span("Ctrl F") { Class = "wt-kbd" },
-            ],
-        };
+            });
 
-        var columnsButton = new Div
-        {
-            Class = "wt-btn ghost",
-            Role = Role.Button,
-            TabIndex = 0,
-            AriaLabel = "显示列",
-            Children = [UiKit.Icon(WtIcons.Columns, 16), new Text("列")],
-        };
-        columnsButton.OnClick = e =>
-        {
-            e.StopPropagation();
-            model.OpenColumnDialog();
-        };
-
-        var pauseButton = new Div
-        {
-            Class = "wt-btn ghost icon",
-            Role = Role.Button,
-            TabIndex = 0,
-            AriaLabel = ui.Paused ? "继续刷新" : "暂停刷新",
-            Children = [UiKit.Icon(ui.Paused ? WtIcons.Play : WtIcons.Pause, 17)],
-        };
-        pauseButton.OnClick = e =>
-        {
-            e.StopPropagation();
-            model.TogglePause();
-        };
-        pauseButton.Attributes["title"] = ui.Paused ? "继续刷新 (Space)" : "暂停刷新 (Space)";
+        var pauseButton = UiKit.IconButton(
+            ui.Paused ? WtIcons.Play : WtIcons.Pause,
+            model.TogglePause,
+            ui.Paused ? "继续刷新" : "暂停刷新",
+            tooltip: ui.Paused ? "继续刷新 (Space)" : "暂停刷新 (Space)",
+            size: 16);
 
         var intervalButton = new Div
         {
@@ -194,7 +160,7 @@ public sealed class ProcessPage : Component
             Children =
             [
                 new Text(FormatInterval(ui.IntervalSeconds)),
-                UiKit.Icon(WtIcons.ChevronDown, 14),
+                UiKit.Icon(WtIcons.ChevronDown, 16),
             ],
         };
         intervalButton.OnClick = e =>
@@ -216,13 +182,13 @@ public sealed class ProcessPage : Component
             Class = "wt-toolbar",
             Children =
             [
-                viewSegment,
                 search,
+                viewSegment,
                 new Div { Class = "wt-toolbar-spacer" },
-                columnsButton,
+                UiKit.Button("列", model.OpenColumnDialog, "ghost", ariaLabel: "显示列", tooltip: "显示、隐藏和排序列", icon: WtIcons.Columns),
                 UiKit.Button("文件占用", () => model.OpenFileOccupancy(), "ghost", ariaLabel: "文件占用", tooltip: "查询文件或文件夹被哪些进程占用（也可拖入文件）", icon: WtIcons.Folder),
                 UiKit.Button("运行新任务", model.OpenNewTask, "ghost", icon: WtIcons.Plus),
-                UiKit.IconButton(WtIcons.Crosshair, () => _ = model.StartWindowPickerAsync(), "拾取窗口", tooltip: "拾取屏幕窗口定位进程"),
+                UiKit.IconButton(WtIcons.Crosshair, () => _ = model.StartWindowPickerAsync(), "拾取窗口", tooltip: "拾取屏幕窗口定位进程", size: 16),
                 pauseButton,
                 intervalButton,
             ],
@@ -241,7 +207,7 @@ public sealed class ProcessPage : Component
             Role = Role.Button,
             TabIndex = 0,
             AriaLabel = label + "视图",
-            Children = [UiKit.Icon(icon, 17), new Text(label)],
+            Children = [UiKit.Icon(icon, 16), new Text(label)],
         };
         button.OnClick = e =>
         {

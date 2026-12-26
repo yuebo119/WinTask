@@ -884,6 +884,146 @@ public sealed class ProcessTableHeadlessTests
     }
 
     [Test]
+    public async Task Page_toolbars_share_unified_height_control_sizes_and_search_geometry()
+    {
+        AppRuntime runtime = CreateRuntime();
+        await runtime.Sampler.SampleOnceAsync();
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames(20);
+        AppModel model = page.Model!;
+        model.AutoSave = false;
+
+        static IEnumerable<Element> Descendants(Element root)
+        {
+            var stack = new Stack<Element>();
+            stack.Push(root);
+            while (stack.Count > 0)
+            {
+                Element current = stack.Pop();
+                for (int i = 0; i < current.Children.Count; i++)
+                {
+                    Element child = current.Children[i];
+                    yield return child;
+                    stack.Push(child);
+                }
+            }
+        }
+
+        AppPage[] pages = [AppPage.Processes, AppPage.Services, AppPage.Startup, AppPage.Connections];
+        foreach ((float width, float height) in new[] { (1240f, 800f), (960f, 600f) })
+        {
+            host.Resize(width, height);
+            host.RunFrames(20);
+            foreach (AppPage appPage in pages)
+            {
+                model.SetPage(appPage);
+                host.RunFrames(20);
+                Element toolbar = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-toolbar"))).HasSingleItem();
+                Rect barRect = toolbar.GetBoundingClientRect();
+                await Assert.That((double)barRect.Height).IsCloseTo(48d, 0.75d).Because($"{appPage} toolbar keeps one unified 48 px row at {width}x{height}");
+                foreach (Element child in toolbar.Children)
+                {
+                    string childClass = child.GetAttribute("class") ?? string.Empty;
+                    if (childClass.Contains("wt-toolbar-spacer", StringComparison.Ordinal))
+                    {
+                        continue;
+                    }
+
+                    Rect childRect = child.GetBoundingClientRect();
+                    await Assert.That((double)childRect.Left).IsGreaterThanOrEqualTo(barRect.Left + 13f).Because($"{appPage} toolbar keeps the shared horizontal padding at {width}x{height}");
+                    await Assert.That((double)childRect.Right).IsLessThanOrEqualTo(barRect.Right - 13f).Because($"{appPage} toolbar controls do not overflow at {width}x{height}");
+                    await Assert.That((double)Math.Abs((childRect.Top + (childRect.Height / 2d)) - (barRect.Top + (barRect.Height / 2d)))).IsLessThanOrEqualTo(1d).Because($"{appPage} toolbar controls share vertical centering at {width}x{height}");
+                    if (childClass.Contains("wt-btn", StringComparison.Ordinal) || childClass.Contains("wt-icon-btn", StringComparison.Ordinal) || childClass.Contains("wt-seg", StringComparison.Ordinal) || childClass.Contains("wt-search", StringComparison.Ordinal))
+                    {
+                        await Assert.That((double)childRect.Height).IsCloseTo(30d, 0.6d).Because($"{appPage} toolbar control '{childClass}' shares the 30 px control height");
+                    }
+                }
+
+                Element search = await Assert.That(toolbar.Children.Where(e => HasClassToken(e, "wt-search"))).HasSingleItem();
+                Rect searchRect = search.GetBoundingClientRect();
+                await Assert.That((double)searchRect.Width).IsCloseTo(250d, 0.75d).Because($"{appPage} search box uses the shared 250 px width at {width}x{height}");
+                await Assert.That((double)searchRect.Height).IsCloseTo(30d, 0.6d).Because($"{appPage} search box uses the shared 30 px control height");
+                await Assert.That(search.Children.Any(e => HasClassToken(e, "wt-kbd") && e.TextContent == "Ctrl F")).IsTrue().Because($"{appPage} toolbar search exposes the shared Ctrl F keycap");
+                await Assert.That(search.Children.Any(e => HasClassToken(e, "wt-search-icon"))).IsTrue();
+
+                foreach (Element icon in Descendants(toolbar).Where(e => HasClassToken(e, "wt-ico")))
+                {
+                    Rect iconRect = icon.GetBoundingClientRect();
+                    await Assert.That((double)iconRect.Width).IsCloseTo(16d, 0.75d).Because($"{appPage} toolbar icons share the 16 px size at {width}x{height}");
+                    await Assert.That((double)iconRect.Height).IsCloseTo(16d, 0.75d).Because($"{appPage} toolbar icons share the 16 px size at {width}x{height}");
+                }
+            }
+        }
+
+        host.Resize(960, 600);
+        host.RunFrames(20);
+
+        // State variants that change button widths still fit the same single-row toolbar at the minimum window.
+        model.SetPage(AppPage.Connections);
+        model.SetConnectionGrouped(true);
+        host.RunFrames(20);
+        Element groupedBar = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-toolbar"))).HasSingleItem();
+        Rect groupedRect = groupedBar.GetBoundingClientRect();
+        await Assert.That((double)groupedRect.Height).IsCloseTo(48d, 0.75d).Because("grouped Connections toolbar keeps the unified single-row height at 960");
+        foreach (Element child in groupedBar.Children.Where(e => !HasClassToken(e, "wt-toolbar-spacer")))
+        {
+            await Assert.That((double)child.GetBoundingClientRect().Right).IsLessThanOrEqualTo(groupedRect.Right - 13f).Because("grouped Connections controls fit within the toolbar at 960");
+        }
+
+        model.SetConnectionGrouped(false);
+        model.SetPage(AppPage.Processes);
+        model.SetInterval(0.5);
+        host.RunFrames(20);
+        Element fastBar = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-toolbar"))).HasSingleItem();
+        Rect fastRect = fastBar.GetBoundingClientRect();
+        await Assert.That((double)fastRect.Height).IsCloseTo(48d, 0.75d).Because("0.5 s interval label keeps the unified single-row toolbar height at 960");
+        foreach (Element child in fastBar.Children.Where(e => !HasClassToken(e, "wt-toolbar-spacer")))
+        {
+            await Assert.That((double)child.GetBoundingClientRect().Right).IsLessThanOrEqualTo(fastRect.Right - 13f).Because("wider interval label fits within the toolbar at 960");
+        }
+
+        model.SetInterval(1);
+
+        string css = ShellStyles.Css;
+        await Assert.That(css).Contains(".wt-page > .wt-toolbar {");
+        await Assert.That(css).Contains("min-height: 48px; padding: 4px 14px; flex-wrap: wrap; overflow: visible; background: transparent;");
+        await Assert.That(css).Contains(".wt-page > .wt-toolbar .wt-search { flex: 0 0 250px; width: 250px; min-width: 0; height: 30px;");
+        await Assert.That(css).Contains(".wt-page > .wt-toolbar .wt-seg { height: 30px; padding: 2px; border-radius: 6px;");
+        await Assert.That(css).Contains(".wt-page > .wt-toolbar .wt-icon-btn { width: 30px; height: 30px; border-radius: 6px; color: var(--wt-fg2); flex: none; }");
+        await Assert.That(css).DoesNotContain(".wt-mt-search");
+    }
+
+    [Test]
+    public async Task Ctrl_F_routes_to_process_search_from_other_pages_and_keeps_current_search_page()
+    {
+        AppRuntime runtime = CreateRuntime();
+        await runtime.Sampler.SampleOnceAsync();
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var host = new UiHost(page, 960, 600);
+        page.RefreshNow();
+        host.RunFrames(20);
+        AppModel model = page.Model!;
+        model.AutoSave = false;
+
+        model.SetPage(AppPage.History);
+        host.RunFrames(20);
+        PressKey(host, PhysicalKey.KeyF, "f", "f", KeyModifiers.Control);
+        host.RunFrames(20);
+        await Assert.That(model.Ui.Peek().Page).IsEqualTo(AppPage.Processes).Because("Ctrl F routes to the Processes toolbar search from pages without a toolbar search");
+
+        foreach (AppPage appPage in new[] { AppPage.Processes, AppPage.Services, AppPage.Startup, AppPage.Connections })
+        {
+            model.SetPage(appPage);
+            host.RunFrames(20);
+            PressKey(host, PhysicalKey.KeyF, "f", "f", KeyModifiers.Control);
+            host.RunFrames(10);
+            await Assert.That(model.Ui.Peek().Page).IsEqualTo(appPage).Because($"Ctrl F stays on {appPage} and focuses its toolbar search");
+        }
+    }
+
+    [Test]
     public async Task ShellPage_renders_titlebar_tabs_statusbar_and_process_table()
     {
         AppRuntime runtime = CreateRuntime();

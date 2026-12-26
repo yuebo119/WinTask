@@ -14,7 +14,13 @@ internal static class ManagementUi
     public static string StartTypeText(ServiceInfo service) =>
         Loc.T(ServiceViewLogic.StartTypeText(service), "starttype");
 
-    public static Div SearchBox(string value, string placeholder, Action<string> onInput, Ref<Element>? searchRef = null)
+    public static Div SearchBox(
+        string value,
+        string placeholder,
+        Action<string> onInput,
+        Ref<Element>? searchRef = null,
+        bool toolbar = false,
+        Action<string>? onSubmit = null)
     {
         var input = new Input
         {
@@ -24,14 +30,25 @@ internal static class ManagementUi
             Ref = searchRef,
             OnInput = e => onInput(e.Value),
         };
+        if (onSubmit is not null)
+        {
+            input.OnSubmit = e => onSubmit(e.Value);
+        }
+
+        NodeList children =
+        [
+            UiKit.Icon(WtIcons.Search, 16, "wt-search-icon"),
+            input,
+        ];
+        if (toolbar)
+        {
+            children.Add(new Span("Ctrl F") { Class = "wt-kbd" });
+        }
+
         return new Div
         {
-            Class = "wt-search wt-mt-search",
-            Children =
-            [
-                UiKit.Icon(WtIcons.Search, 16, "wt-search-icon"),
-                input,
-            ],
+            Class = "wt-search",
+            Children = children,
         };
     }
 
