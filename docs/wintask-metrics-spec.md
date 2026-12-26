@@ -4,7 +4,7 @@
 
 | 项目 | 内容 |
 |---|---|
-| 文档版本 | v1.22（2026-12-27，网络页 Wi-Fi 字段按 `IsWireless`/`HasWirelessStatus` 显隐、`FormatNetworkByteRate` 1000 进制字节速率副行、IPv6 单行显示、GPU/无线/电池/蓝牙性能资源可用性显隐；ADR-0055）；v1.21（2026-12-27，蓝牙仅开启显示与 PnP 电量，ADR-0054）；v1.19（2026-12-26，Wi-Fi 连接类型改由 Native Wifi API 读取当前连接 `dot11PhyType` 映射为 `802.11ac`/`802.11ax`/`802.11n` 等（失败/未连接回退 `Wi-Fi (802.11)`）；采样循环改为固定 1 s 截止时刻（扣除单拍采样耗时，超时立即重同步），采样线程优先级 Normal；性能页正常运行时间在实时模式下按快照时间戳外推到绘制时刻，避免高负载下秒数跳跃与滞后）；v1.18（2026-12-26，GPU 硬件保留显存对齐（ADR-0051）：驱动报告总量 `HardwareInformation.qwMemorySize` 按 128 MiB 物理颗粒向上对齐为标称容量后减 DXGI `DedicatedVideoMemory`；NVIDIA 8151→8192 MiB 得 293 MB，AMD 512 MiB 保持 26.2 MB）；v1.17（2026-12-26，分组边界补强（ADR-0050）：系统宿主边界要求 Windows 路径、清单未知时同包族多 AUMID 推断多应用包、强身份根优先用户会话（可见窗口仍最优先）、可见窗口单行归入应用、工具/owner/零尺寸窗口过滤且保留最小化窗口）；v1.16（2026-12-26，任务管理器对齐：系统内存“已缓存”改为 `Modified + ModifiedNoWrite + Standby（全部优先级）`（`SystemMemoryListInformation`，失败回退 `GetPerformanceInfo.SystemCache`）；“已压缩”读取 `Memory Compression` 进程工作集，无可压缩进程时为真实 0 MB；磁盘活动时间改为 `100 − % Idle Time`（不再用会随并发请求漂移的 `% Disk Time`）；磁盘容量取物理设备长度 `IOCTL_DISK_GET_DRIVE_GEOMETRY_EX`（回退卷总和）；类型按介质 SSD/HDD；页面文件解析 `ExistingPageFiles` 及无盘符 `PagingFiles`）；v1.15（2026-12-26，统一进程分组规则（ADR-0050）——身份优先级 Work Unit > 包/AUMID > 校验进程树 > 规范化完整路径+会话兜底；包/显式 AUMID 键统一为 `pkg:`/`aumid:`，Work Unit 由 PDH `Host Process ID`/`App Owner Process ID` 配对并校验存活 owner/冲突回退，关键进程 `IsProcessCritical` 入列；组模型每快照构建一次并复用投影，内部键与显示字段分离、折叠状态按行键迁移；分区按真实窗口/关键进程/系统路径/包用户应用/第三方路径判定）；v1.14（2026-12-26，打包应用窗口归属与包身份聚合（ADR-0048）：简化窗口归属由 ApplicationFrameWindow 子 CoreWindow PID 决定并排除 DWM cloaked 窗口；单应用包 `pfn:`/多应用包 `aumid:` 分组、包根优先级、纯文本显示名与 PNG Logo 回退，汇总/N/A/排序不变）；v1.13（2026-12-25，进程表分区折叠与全单元格资源色热图：分区标题可折叠并显示条目数+汇总值，搜索自动展开；CPU/CPU 工具/内存/磁盘/网络/GPU 所有资源单元格按四档阈值着色并采用对应资源主图色系；此前 v1.12：正常运行时间 `d:hh:mm:ss`；v1.11：0.4-016/ADR-0045 GPU 温度/核心与显存时钟改由 D3DKMT 性能数据采集；引擎名称规范化与序号排序；专用显存总量 = DXGI 专用 + 硬件保留（`qwMemorySize − DXGI DedicatedVideoMemory`）；DirectX 版本含 Feature Level；物理位置解析 PCI 总线/设备/功能；GPU 总内存与紧凑 `used/total` 显示；移除硬件详情 Sheet 口径；v1.10：每逻辑处理器实时频率公式（PDH `Processor Frequency × % Processor Performance / 100` 后台刷新、首拍回退总体平均）与速度/统计逐拍刷新、内存 `GetPerformanceInfo` 500 ms TTL 口径；v1.9：ETW IPv6、网络物理链路容量、统计栏不截断） |
+| 文档版本 | v1.23（2026-12-27，指标准确性 M-01～M-06：GPU 整卡利用率按物理引擎跨进程求和后再取最忙引擎（LUID + `phys` + `eng` 身份，`engtype` 仅显示标签，每进程保持最忙单实例语义）；CPU 当前频率统一快照源（约 700 ms PDH，`max(3 × 700 ms, 2.5 s)` 新鲜度，过期/失败回退 `CallNtPowerInformation`，基准频率注册表→PDH→`MaxMhz` 解析一次）；磁盘百分比模式保留实际吞吐（表头仍为最忙磁盘活动时间）；网络全双工与多适配器容量说明；Wi-Fi 信号/共享显存/NVMe 仅实现（ATA SMART 未实现）注记；CPU 标准 % 明确按 `UserTime + KernelTime` 时间差；M-05 NPU 待 Win11 实机）；v1.22（2026-12-27，网络页 Wi-Fi 字段按 `IsWireless`/`HasWirelessStatus` 显隐、`FormatNetworkByteRate` 1000 进制字节速率副行、IPv6 单行显示、GPU/无线/电池/蓝牙性能资源可用性显隐；ADR-0055）；v1.21（2026-12-27，蓝牙仅开启显示与 PnP 电量，ADR-0054）；v1.19（2026-12-26，Wi-Fi 连接类型改由 Native Wifi API 读取当前连接 `dot11PhyType` 映射为 `802.11ac`/`802.11ax`/`802.11n` 等（失败/未连接回退 `Wi-Fi (802.11)`）；采样循环改为固定 1 s 截止时刻（扣除单拍采样耗时，超时立即重同步），采样线程优先级 Normal；性能页正常运行时间在实时模式下按快照时间戳外推到绘制时刻，避免高负载下秒数跳跃与滞后）；v1.18（2026-12-26，GPU 硬件保留显存对齐（ADR-0051）：驱动报告总量 `HardwareInformation.qwMemorySize` 按 128 MiB 物理颗粒向上对齐为标称容量后减 DXGI `DedicatedVideoMemory`；NVIDIA 8151→8192 MiB 得 293 MB，AMD 512 MiB 保持 26.2 MB）；v1.17（2026-12-26，分组边界补强（ADR-0050）：系统宿主边界要求 Windows 路径、清单未知时同包族多 AUMID 推断多应用包、强身份根优先用户会话（可见窗口仍最优先）、可见窗口单行归入应用、工具/owner/零尺寸窗口过滤且保留最小化窗口）；v1.16（2026-12-26，任务管理器对齐：系统内存“已缓存”改为 `Modified + ModifiedNoWrite + Standby（全部优先级）`（`SystemMemoryListInformation`，失败回退 `GetPerformanceInfo.SystemCache`）；“已压缩”读取 `Memory Compression` 进程工作集，无可压缩进程时为真实 0 MB；磁盘活动时间改为 `100 − % Idle Time`（不再用会随并发请求漂移的 `% Disk Time`）；磁盘容量取物理设备长度 `IOCTL_DISK_GET_DRIVE_GEOMETRY_EX`（回退卷总和）；类型按介质 SSD/HDD；页面文件解析 `ExistingPageFiles` 及无盘符 `PagingFiles`）；v1.15（2026-12-26，统一进程分组规则（ADR-0050）——身份优先级 Work Unit > 包/AUMID > 校验进程树 > 规范化完整路径+会话兜底；包/显式 AUMID 键统一为 `pkg:`/`aumid:`，Work Unit 由 PDH `Host Process ID`/`App Owner Process ID` 配对并校验存活 owner/冲突回退，关键进程 `IsProcessCritical` 入列；组模型每快照构建一次并复用投影，内部键与显示字段分离、折叠状态按行键迁移；分区按真实窗口/关键进程/系统路径/包用户应用/第三方路径判定）；v1.14（2026-12-26，打包应用窗口归属与包身份聚合（ADR-0048）：简化窗口归属由 ApplicationFrameWindow 子 CoreWindow PID 决定并排除 DWM cloaked 窗口；单应用包 `pfn:`/多应用包 `aumid:` 分组、包根优先级、纯文本显示名与 PNG Logo 回退，汇总/N/A/排序不变）；v1.13（2026-12-25，进程表分区折叠与全单元格资源色热图：分区标题可折叠并显示条目数+汇总值，搜索自动展开；CPU/CPU 工具/内存/磁盘/网络/GPU 所有资源单元格按四档阈值着色并采用对应资源主图色系；此前 v1.12：正常运行时间 `d:hh:mm:ss`；v1.11：0.4-016/ADR-0045 GPU 温度/核心与显存时钟改由 D3DKMT 性能数据采集；引擎名称规范化与序号排序；专用显存总量 = DXGI 专用 + 硬件保留（`qwMemorySize − DXGI DedicatedVideoMemory`）；DirectX 版本含 Feature Level；物理位置解析 PCI 总线/设备/功能；GPU 总内存与紧凑 `used/total` 显示；移除硬件详情 Sheet 口径；v1.10：每逻辑处理器实时频率公式（PDH `Processor Frequency × % Processor Performance / 100` 后台刷新、首拍回退总体平均）与速度/统计逐拍刷新、内存 `GetPerformanceInfo` 500 ms TTL 口径；v1.9：ETW IPv6、网络物理链路容量、统计栏不截断） |
 | 产品 | WinTask（开发期统一名称；对外公开品牌待商业化前再评估） |
 | 适用范围 | 0.1.0 全部指标；0.2.0/0.3.0 新增指标在本文件追加章节 |
 | 关联文档 | `docs/wintask-architecture-design.md`、`docs/wintask-ui-ux-spec.md`、`docs/wintask-task-list.md`、`docs/wintask-test-performance-plan.md` |
@@ -40,6 +40,7 @@
 - 容量：1024 进制（KB/MB/GB/TB），与 Windows 一致；显示单位按当前区域格式。
 - 网络速率：1000 进制（bps/Kbps/Mbps/Gbps）。
 - 百分比：1 位小数；内存/磁盘速率自适应单位；延迟 ms（1 位小数）；温度 °C（整数）。
+- 资源显示模式（实际值 / 百分比）：百分比模式仅对内存与网络列启用（内存 = Private Working Set ÷ 物理总内存 × 100；网络 = 进程吞吐 ÷ 有效链路容量 × 100）；**磁盘列始终显示实际读+写吞吐（B/s）**，不因百分比模式改为百分比——磁盘没有稳定容量分母，单元格百分比与表头活动时间百分比不是同一物理量（见 §3.1/§3.2）；表头汇总口径不随单元格显示模式变化。
 - 进程内存（0.2.0 起与 Windows 任务管理器一致）：始终以 **MB** 显示，1 位小数并按当前区域加千位分隔（如 `1,546.2 MB`）；系统内存 1 位小数 GB。
 - GPU/PDH 就绪语义（ADR-0033）：PDH `GPU Engine` 必须在至少两次 `PdhCollectQueryData` 后读到有效样本（`CStatus == 0` 且有限值）才置 `GpuBatch.IsReady=true`；预热期或计数器不可用返回 `IsReady=false` 与空进程样本，进程 GPU 利用率/引擎/显存显示 `—`（不写 0）；就绪后映射中缺失的进程才是合法 0。CLI `performance` 在两拍后最多等待 3 秒直到磁盘活动率与 GPU 利用率就绪，超时仍保留 N/A。
 - 进程状态标志（ADR-0033/0035）：`状态` 列优先级 `已挂起 > 无响应 > 效率模式 > 正在运行`；`已挂起` 来自 NT 线程状态，`无响应` 来自 `IsHungAppWindow`（拥有可见顶层窗口的进程），`效率模式` 来自 `GetProcessInformation(ProcessPowerThrottling)`（Windows 10 回退 `NtQueryInformationProcess(ProcessPowerThrottlingState=77)`），`受保护` 来自 `GetProcessInformation(ProcessProtectionLevelInfo=7)`，`32 位` 来自 `IsWow64Process2`（`processMachine` 为 `IMAGE_FILE_MACHINE_I386=0x014c` 或 `ARMNT=0x01c4`，句柄不可用/失败视为未知不标）；后台有界缓存刷新，命令成功后乐观回读并在 TTL 后由系统状态校正；无权限/未知不伪造为真。32 位标识在进程表名称列以紧凑 `32 位` 徽章显示、无障碍标签/详情同步；分组仅当全部成员为 32 位时标记。
@@ -81,7 +82,7 @@ standardCpuPercent(process) =
 - `Δwall`：两次采样单调时间差（秒）。
 - `logicalProcessorCount`：系统逻辑处理器数（`GetSystemInfo`/`GetLogicalProcessorInformationEx`）。
 - 结果范围 0–100（单进程最多占满全部逻辑处理器）；总和可略超 100（采样误差），UI 不强制归一。
-- 主实现：优先用快照 `CycleTime` 差量除以校验后的时钟增量（`Δcycles / (Δclock × N) × 100`）；时钟校验失败/周期不可用时回退 `GetProcessTimes` 时间差。
+- 主实现：NT `SystemProcessInformation` 的 `RawProcessSample.CpuTime100ns = UserTime + KernelTime`（100 ns 单位）差量 ÷（`Δwall` × N）× 100，`ProcessMetricsTracker` 直接使用该时间差；标准 CPU% 不使用 `CycleTime`（`CycleTime` 仅用于 §1.2 CPU Utility 近似列，未来若改用周期差量需单独立项）。
 - 首个样本：`—`；进程创建不足一个采样周期：按实际存在时间计算或 `—`（标注）。
 
 **单核视角（可选列/详情）**
@@ -113,7 +114,7 @@ cpuUtilityFallback = standardCpuPercent × (currentFrequencyHz / baseFrequencyHz
 ```
 
 - 状态：主公式 `Estimated`；回退 `Estimated` + tooltip“回退估算”；基准频率不可得 `Unavailable`。
-- 列名/提示：`CPU Utility（旧 TM 对照，近似）`；tooltip 说明公式、基准频率、采样时间、非微软官方实现。
+- 列名/提示：`CPU Utility（旧 TM 对照，近似）`；tooltip 说明公式、基准频率、采样时间、非微软官方实现。本列是唯一使用快照 `CycleTime` 的路径，标准 CPU% 不使用 `CycleTime`。
 
 ### 1.3 CPU 速度与系统统计
 
@@ -163,6 +164,7 @@ cpuUtilityFallback = standardCpuPercent × (currentFrequencyHz / baseFrequencyHz
 | 内存优先级 | 进程内存优先级（1–5，1 最低、5 正常；Windows `MEMORY_PRIORITY_INFORMATION`） | `GetProcessInformation`/`SetProcessInformation`（0.2.0 高级操作） | 详情/操作 |
 
 - 共享页不重复计入进程默认值；系统总量与进程 Private Working Set 求和不要求相等（正常）。
+- 资源百分比模式进程内存 = `Private Working Set ÷ 物理总内存（GlobalMemoryStatusEx.ullTotalPhys）× 100`（clamp 0–100），tooltip/aria 注明分母为物理总内存。
 - 缺失：`Unavailable` → `—`。
 
 ### 2.2 系统内存
@@ -200,6 +202,7 @@ cpuUtilityFallback = standardCpuPercent × (currentFrequencyHz / baseFrequencyHz
 | 合计速率 | 读 + 写 + 其他（详情展示；默认“磁盘”列显示读 + 写） | 计算 |
 
 - 默认“磁盘”列、热图与电源估算采用 **读 + 写** 吞吐（B/s 自适应），与 Windows 任务管理器进程“磁盘”列常见的读写吞吐对照口径一致；Windows 未公开该列精确公式，WinTask 不宣称逐字节等同。
+- **资源百分比模式（M-03 方案 B）**：磁盘列保留实际读+写吞吐（`FormatBytesPerSecond`），不显示百分比；磁盘没有稳定容量分母，不能把“进程吞吐 ÷ 全部物理盘吞吐合计”当作容量或活动时间份额，也不能用进程吞吐推算每进程磁盘活动时间（需要按进程归属 I/O 服务时间，超出当前标准权限数据源）。tooltip/aria/复制路径与单元格保持一致，列头 tooltip 说明“百分比模式仍显示实际吞吐；表头汇总为最忙磁盘活动时间”。
 - 详情 Sheet 与复制详情显示分项：磁盘读取、磁盘写入、其他 I/O、总 I/O（读 + 写 + 其他）、读取 IOPS、写入 IOPS、其他 IOPS（`x.x /s`）；缺失项 `—`。
 - 首个样本所有速率/IOPS 为 `—`；进程新建不足周期按实际时间或 `—`。
 - 分组汇总的“磁盘”使用成员读 + 写吞吐（`DiskBytesPerSecond`）有效值求和；其他 I/O 与 IOPS 在单进程详情查看。
@@ -214,9 +217,9 @@ cpuUtilityFallback = standardCpuPercent × (currentFrequencyHz / baseFrequencyHz
 | 队列长度 | 平均/当前队列 | PDH `Current Disk Queue Length`/IOCTL |
 | 容量/已格式化/类型/系统盘/页面文件 | 容量取物理设备总长度（含未挂载的恢复/EFI/MSR 分区），回退已挂载卷总和；类型按介质 SSD/HDD（NVMe 为总线属性）；页面文件按 `ExistingPageFiles` 解析（无盘符 `PagingFiles` 如 `pagefile.sys 0 0` 归系统盘） | `IOCTL_DISK_GET_DRIVE_GEOMETRY_EX` / SetupAPI / 注册表 |
 | 设备信息 | 固件/接口/PCIe/NVMe 版本/扇区/功能 chips | IOCTL/注册表/SetupAPI |
-| 健康状态 | 剩余寿命 %、温度 °C、可用备用空间 %（NVMe 健康日志/ATA SMART，可得时） | NVMe Health Log / ATA SMART 标准 IOCTL |
-| 累计读写/通电/不安全关机/介质错误 | 设备累计读取/写入字节、通电小时、不安全关机次数、介质错误计数（可得时） | NVMe Health Log / ATA SMART |
-| SMART 属性表 | 属性 ID/名称/原始值/阈值/状态；十进制/十六进制切换；刷新按钮重读 | NVMe/ATA SMART（按设备支持） |
+| 健康状态 | 剩余寿命 %（`100 − Percentage Used`，为厂商估算，clamp 0–100）、可用备用空间 %（`Available Spare` 原值）、温度 °C（NVMe Health Log，可得时；当前实现仅 NVMe，ATA SMART 未实现） | NVMe Health Log（当前仅 NVMe；ATA SMART 标准 IOCTL 未实现） |
+| 累计读写/通电/不安全关机/介质错误 | 设备累计读取/写入字节、通电小时、不安全关机次数、介质错误计数（可得时；当前仅 NVMe Health Log，ATA SMART 未实现） | NVMe Health Log（当前仅 NVMe） |
+| SMART 属性表 | NVMe 健康/SMART 属性 ID/名称/原始值/阈值/状态；十进制/十六进制切换；刷新按钮重读（当前仅 NVMe，ATA SMART 未实现） | NVMe Health Log（按设备支持；ATA SMART 未实现） |
 
 - 活动时间 100% 不等于“满速”；UI 不显示“磁盘 100% = 满速”的误导文案。
 - SMART/健康字段在设备/权限不支持或为虚拟盘/RAID/部分 USB 设备时显示 `—` 与原因，不自动提权、不伪造 0。
@@ -238,7 +241,7 @@ cpuUtilityFallback = standardCpuPercent × (currentFrequencyHz / baseFrequencyHz
 - 回环流量：可归属时计入；不可归属时进未知桶。
 - 防火墙/安全软件阻断：被丢弃的数据包不会到达 TCP/IP 数据发送/接收路径，因此目标进程没有可归属字节；当 ETW 源健康且批次为空时显示真实 `0.0 Kbps`（首拍无前值仍为 `—`），源不可用/无权限时显示 `—`，绝不伪造或把被阻断尝试计为流量。
 - 权限不足：列显示 `—` + 状态栏源健康提示；不隐藏整列（用户可在列管理隐藏）。
-- 百分比模式：进程网络占比 = 进程吞吐 Mbps ÷ 有效链路容量 Mbps × 100（clamp 0–100），与进程表头汇总共用同一容量分母；有效适配器优先取在线非虚拟物理适配器，无物理适配器时才回退虚拟适配器，避免物理+虚拟重复计数与虚拟高速链路稀释；容量不可用显示 `—`。
+- 百分比模式：进程网络占比 = 进程吞吐 Mbps ÷ 有效链路容量 Mbps × 100（clamp 0–100），与进程表头汇总共用同一容量分母；有效适配器优先取在线非虚拟物理适配器，无物理适配器时才回退虚拟适配器，避免物理+虚拟重复计数与虚拟高速链路稀释；容量不可用显示 `—`。**M-04 语义说明**：表头与进程网络百分比 tooltip/aria 注明“发送 + 接收合计 ÷ 在线物理适配器链路容量合计；全双工双向满载可能达到 100% 截断；多适配器按容量合计”，不拆分方向、不按 `max(发送,接收)` 另算；百分比列 tooltip/aria 的无障碍文本与数值口径一致。
 - 表头汇总网络百分比：同一有效适配器集合的吞吐合计 ÷ 容量合计 × 100；首拍/任一选中适配器吞吐未测得时显示 `—`，不显示伪 0；`<10%` 时保留一位小数（正数 `<0.05%` 显示 `<0.1%`），`≥10%` 取整，避免 1 Gbps 链路下 2 Mbps 真实流量被四舍五入成 `0%`。
 - 热图：0–<64 Kbps 低、64 Kbps–<1 Mbps 中、1–<10 Mbps 高、≥10 Mbps 极高。
 
@@ -249,7 +252,7 @@ cpuUtilityFallback = standardCpuPercent × (currentFrequencyHz / baseFrequencyHz
 | 适配器发送/接收 | 适配器字节差 ÷ Δwall | `GetIfTable2`/PDH Network Interface |
 | 连接类型/名称/DNS/IPv4/IPv6 | 适配器信息；Wi-Fi 连接类型读取当前连接 PHY 类型并映射为 `802.11ac`/`802.11ax`/`802.11n`/`802.11be` 等 IEEE 名称，失败或未连接回退 `Wi-Fi (802.11)` | IP Helper API + Native Wifi API（同一 `WlanQueryInterface(wlan_intf_opcode_current_connection)` 结果同时给出 PHY/SSID/信号质量，标准权限） |
 | Wi-Fi SSID | 当前连接 `DOT11_SSID.ucSSID[0..uSSIDLength]` 严格 UTF-8 有界解码；隐藏/NUL/控制字符/非法编码/空名返回 `—`（`Ssid=null`），不截断、不猜测。仅 `IsWireless=true` 且 `HasWirelessStatus=true` 的适配器在概览显示该行；以太网/虚拟适配器不显示 | Native Wifi API（与 PHY/信号同一次查询） |
-| Wi-Fi 信号强度 | `wlanSignalQuality` 0–100%，未知/断开返回 `—`（`int?` null）；真实 0% 显示 `0%`。仅 `IsWireless=true` 且 `HasWirelessStatus=true` 的适配器在概览显示该行；以太网/虚拟适配器不显示 | Native Wifi API（同上） |
+| Wi-Fi 信号强度 | `wlanSignalQuality` 0–100%，未知/断开返回 `—`（`int?` null）；真实 0% 显示 `0%`；是 Windows Native Wifi API 的连接质量百分比，**不是 RSSI dBm**。仅 `IsWireless=true` 且 `HasWirelessStatus=true` 的适配器在概览显示该行；以太网/虚拟适配器不显示 | Native Wifi API（同上） |
 | 无线标识与状态 | `IsWireless` = 接口类型 `IF_TYPE_IEEE80211 (71)`；`HasWirelessStatus` = 当前连接/PHY 解析成功（连接状态为 Connected 且 PHY 非 0）。无线性能卡仅 `HasWirelessStatus=true` 时显示；无活动适配器时不创建网络资源卡（无占位卡） | IP Helper API + Native Wifi API |
 | DNS 名称 | `GetAdaptersAddresses` 的 `DnsSuffix`；缺失显示 `—` | IP Helper（5 s TTL 拓扑缓存） |
 | 链路速度/物理地址/MTU/驱动版本/驱动日期 | 适配器信息 | IP Helper（`GetAdaptersAddresses`）/注册表（5 s TTL 拓扑缓存） |
@@ -257,6 +260,7 @@ cpuUtilityFallback = standardCpuPercent × (currentFrequencyHz / baseFrequencyHz
 | 流量统计 | 会话累计发送/接收字节/速率及字节速率（详情 `发送速率`/`接收速率` + `发送速度`/`接收速度`） | 适配器计数差/PDH |
 
 - 多适配器分别列出；无适配器/无权限显示空状态或 N/A。
+- 整机/适配器网络利用率（`NetworkUtilization`）= `(Σ发送 + Σ接收) ÷ Σ在线有效链路容量 × 100`（clamp 0–100），与进程网络百分比共用同一有效适配器集合与容量分母；存在在线物理适配器时排除虚拟/VPN，无物理适配器时回退虚拟。分母为合计链路容量，全双工链路上发送与接收可同时进行，双向合计可能提前达到 100% 并截断；多物理适配器按各自链路容量合计，单进程只走一张网卡时会显得比单链路占比低。这些语义在表头/统计与百分比 aria 中说明，不改变既有公式（M-04）。
 - 热路径只每拍 `GetIfTable2` 读取计数器与 Wi-Fi 动态连接属性（PHY/SSID/信号共一次 `WlanQueryInterface`）；接口地址/前缀/DNS/驱动版本/过滤排序走 5 s TTL 拓扑元数据缓存（可配置 0–10 s，0 强制每拍刷新）；`InterfaceLuid`/`InterfaceIndex`/`OperStatus` 集合变化立即失效缓存。首次拓扑读取失败返回源失败（保留上次快照）而非空列表；已有缓存时保留上次有效元数据并标 `IsMetadataStale`（RT-02）。
 - 网络利用率/进程网络百分比的容量分母只统计在线且链路速度 >0 的适配器；存在在线物理适配器时排除虚拟/VPN 适配器（它们通常与物理适配器重复计数且链路速度虚高）；没有在线物理适配器时回退到在线虚拟适配器。
 - 每连接流量/时长为 0.2.0 连接详情字段：优先 ETW/系统扩展统计所得；不可得或标准权限不足显示 `—` 与原因，不以 0 代替。
@@ -284,7 +288,7 @@ cpuUtilityFallback = standardCpuPercent × (currentFrequencyHz / baseFrequencyHz
 | 总 GPU 内存 | 专用总量 + 共享总量；已用 = 专用已用 + 共享已用（两者均可用时）；紧凑 `used/total` 显示（GB 一位小数、MB/KB 取整） | 计算/PDH/DXGI |
 
 - 硬件保留显存 = 物理标称容量 − DXGI `DedicatedVideoMemory`；标称容量以驱动申报的 `HardwareInformation.qwMemorySize` 向上对齐到 128 MiB 颗粒得到（ADR-0051）。公开接口只暴露驱动可用量（DXGI/D3DKMT 均为 7899 MiB），无法直接取得内核 VidMm 的 8192 MiB 标称总量。
-- 共享显存重复计入需提示；**整机利用率不跨引擎求和**：`整机 GPU% = max_e clamp(Σ_process u(process,e), 0, 100)`（同引擎跨进程相加后再取最忙引擎）；`每进程 GPU% = max_e u(process,e)`，不能用进程最大值替代整卡（否则同引擎多进程时低报）。无 GPU/计数器未就绪时仍为 `—`，不伪造 0。
+- 共享显存重复计入需提示：同一块共享系统内存可能同时出现在多个进程与整机统计中，不能与专用显存相加推导物理显存占用；**整机利用率不跨引擎求和**：`整机 GPU% = max_e clamp(Σ_process u(process,e), 0, 100)`（同引擎跨进程相加后再取最忙引擎）；`每进程 GPU% = max_e u(process,e)`，不能用进程最大值替代整卡（否则同引擎多进程时低报）。无 GPU/计数器未就绪时仍为 `—`，不伪造 0。
 - 多 GPU：每张卡独立资源项（含核显 GPU 1，共享系统内存）；进程列默认显示所有卡中最忙引擎的最大值（tooltip 显示卡号/引擎）；按 GPU 编号排序（独显/核显按系统枚举顺序，标题含 GPU N）；不同 LUID/`phys`/`eng` 序号不合并，同序号不同 `engtype` 文本仍视为同一物理引擎。
 - GPU 温度/频率不可得 → `—`；CPU/主板温度不做；实测功耗瓦数不做（需要 GPU 厂商私有 SDK，不在依赖白名单；显示不可用说明）。
 - 热图（进程/整机 GPU%）：0–<5 低、5–<25 中、25–<60 高、≥60 极高。
@@ -334,7 +338,9 @@ score = 0.50 * C + 0.35 * G + 0.15 * D                 // 0–100
 | 化学成分/制造商/型号/序列号/预计剩余时间/电源计划 | 电池静态信息/系统电源状态（可得时） | 电池 IOCTL/系统 API/注册表 | 不可得 `—`；序列号脱敏 |
 | 台式机 | 未检测到电池 | 能力探测 | 显示“未检测到电池”或隐藏 |
 
-- 容量内部按 mWh 计算，UI 默认换算为 Wh 显示（1 Wh = 1000 mWh，保留 1 位小数）；健康度 = 满充容量 ÷ 设计容量 × 100，缺失 `—`。
+- 容量内部按 mWh 计算，UI 默认换算为 Wh 显示（1 Wh = 1000 mWh，保留 1 位小数）；电量百分比优先取系统 `BatteryLifePercent`，缺失时回退 `当前容量 ÷ 满充容量 × 100`；健康度 = 满充容量 ÷ 设计容量 × 100，缺失 `—`；两者均为系统/厂商报告的估算值，不伪造。
+- NVMe 剩余寿命百分比为 `100 − Percentage Used`（clamp 0–100，厂商估算），可用备用空间百分比取 `Available Spare` 原值；当前实现仅支持 NVMe Health Log，ATA SMART 未实现。
+- Wi-Fi 信号强度百分比为 `wlanSignalQuality` 0–100，不是 RSSI dBm；GPU 共享显存可跨进程重复计入，不与专用显存相加推导物理显存占用。
 - “满充容量”与“完全充电容量”视为同一概念，UI 统一用“完全充电容量（满充）”。
 
 ### 6.3 整机电源（仅硬件详情可得项）
@@ -449,3 +455,4 @@ score = 0.50 * C + 0.35 * G + 0.15 * D                 // 0–100
 | v1.20 | 2026-12-26 | Latest-Truth 采样与新鲜度（ADR-0052）：源预算/发布截止、常驻源 worker/单飞、无 barrier 最新值发布、源级时间戳/新鲜度/基线重置、曲线缺测留空；网络 5 s 拓扑 TTL 与接口变化失效；Wi-Fi SSID/信号强度/DNS 展示；蓝牙只读指标（TTL 2 s/StaleAfter 5 s/UnavailableAfter 10 s，ADR-0053） |
 | v1.21 | 2026-12-27 | 蓝牙仅 `RadioState=On` 时显示（Off/Disabled/Unknown 隐藏，ADR-0054）；已连接设备 PnP 电量属性只读展示（0–100 整数，缺失 `null`→`—`，不调用 GATT/`FromIdAsync`）；采集顺序约束扩展为设备枚举先于适配器/Radio/Win32 调用 |
 | v1.22 | 2026-12-27 | 网络页 Wi-Fi 字段行（以太网隐藏 SSID/信号强度）、`IsWireless`/`HasWirelessStatus`、`FormatNetworkByteRate` 1000 进制字速率副行（概览/详情）、IPv6 单行显示；性能资源可用性显隐：无线需状态可读、GPU 需利用率有效读数、电池需存在且电量可读、蓝牙需开启，无网络适配器不再显示占位卡（ADR-0055） |
+| v1.23 | 2026-12-27 | 指标准确性 M-01～M-06：M-01 GPU 整卡利用率按 `(LUID, phys, eng)` 同物理引擎跨进程求和后取最忙引擎（每进程仍取最忙单实例，clamp 0–100）；M-02 CPU 频率统一快照源、约 700 ms PDH 采样、`max(3 × 700 ms, 2.5 s)` 新鲜度、过期/失败回退 `CallNtPowerInformation`、基准频率注册表→PDH→`MaxMhz` 解析一次、详情字段改“当前频率（平均）/ 基准频率”并移除硬件概览实时频率；M-03 磁盘百分比模式保留实际读写吞吐；M-04 网络全双工/多适配器语义说明；M-05 NPU 待 Win11 实机验证（当前保持 max）；M-06 修正 CPU 标准 % 实现文字、SMART 仅 NVMe、Wi-Fi 信号非 RSSI、共享显存可重复计入与对照容差 |

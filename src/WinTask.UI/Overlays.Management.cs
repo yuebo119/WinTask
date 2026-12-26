@@ -118,7 +118,7 @@ public static partial class Overlays
             Children =
             [
                 new Text("资源值显示") { Class = "wt-field-label" },
-                new Text("内存、磁盘与网络列可选择显示实际值或占系统总量百分比") { Class = "wt-field-desc" },
+                new Text("内存与网络列可选择显示实际值或占系统总量百分比（磁盘列始终显示实际吞吐）") { Class = "wt-field-desc" },
             ],
         });
         optionsCard.Children.Add(BuildChoiceInline(

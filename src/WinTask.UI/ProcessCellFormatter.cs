@@ -12,7 +12,6 @@ internal static class ProcessCellFormatter
         ProcessRowView row,
         ResourceDisplayMode mode = ResourceDisplayMode.Actual,
         double totalMemoryBytes = 0,
-        double totalDiskBytesPerSecond = 0,
         double networkCapacityMbps = 0)
     {
         switch (key)
@@ -33,11 +32,8 @@ internal static class ProcessCellFormatter
 
                 return MetricFormatter.FormatProcessMemory(row.MemoryBytes);
             case ProcessColumnKey.Disk:
-                if (mode == ResourceDisplayMode.Percent)
-                {
-                    return MetricFormatter.FormatPercent(Percent(row.DiskBytesPerSecond, totalDiskBytesPerSecond));
-                }
-
+                // Disk has no stable capacity denominator: keep actual read+write throughput
+                // even in resource percent mode (the percent header remains disk activity time).
                 return MetricFormatter.FormatBytesPerSecond(row.DiskBytesPerSecond);
             case ProcessColumnKey.Network:
                 if (mode == ResourceDisplayMode.Percent)

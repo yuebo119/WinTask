@@ -236,8 +236,6 @@ public sealed class ProcessTable : Component
 
     public bool ResourcePercentMode { get; set; }
 
-    public double TotalDiskBytesPerSecond { get; set; }
-
     public double TotalNetworkCapacityMbps { get; set; }
 
     public TableSummary Summary { get; set; } = TableSummary.Empty;
@@ -701,9 +699,19 @@ public sealed class ProcessTable : Component
             }
 
             string title = Loc.T(ProcessColumnLayout.ShortTitle(key));
+            bool percentMode = ResourcePercentMode;
             string value = key == ProcessColumnKey.Status
                 ? Loc.T(DisplayStatus(row.Status))
-                : ProcessCellFormatter.Text(key, row, ResourcePercentMode ? ResourceDisplayMode.Percent : ResourceDisplayMode.Actual, TotalMemoryBytes, TotalDiskBytesPerSecond, TotalNetworkCapacityMbps);
+                : ProcessCellFormatter.Text(key, row, percentMode ? ResourceDisplayMode.Percent : ResourceDisplayMode.Actual, TotalMemoryBytes, TotalNetworkCapacityMbps);
+            if (percentMode && key == ProcessColumnKey.Disk)
+            {
+                value += Loc.IsEnglish ? ", " + Loc.T(DiskPercentModeAriaNote) : "，" + Loc.T(DiskPercentModeAriaNote);
+            }
+            else if (percentMode && key == ProcessColumnKey.Network)
+            {
+                value += Loc.IsEnglish ? ", " + Loc.T(NetworkPercentAriaNote) : "，" + Loc.T(NetworkPercentAriaNote);
+            }
+
             if (key == ProcessColumnKey.Power)
             {
                 value = Loc.T(value);
@@ -751,7 +759,6 @@ public sealed class ProcessTable : Component
             && HighContrast == table.HighContrast
             && Accent == table.Accent
             && ResourcePercentMode == table.ResourcePercentMode
-            && TotalDiskBytesPerSecond.Equals(table.TotalDiskBytesPerSecond)
             && TotalNetworkCapacityMbps.Equals(table.TotalNetworkCapacityMbps)
             && TotalMemoryBytes.Equals(table.TotalMemoryBytes);
     }
@@ -772,7 +779,6 @@ public sealed class ProcessTable : Component
         Widths = table.Widths;
         TotalMemoryBytes = table.TotalMemoryBytes;
         ResourcePercentMode = table.ResourcePercentMode;
-        TotalDiskBytesPerSecond = table.TotalDiskBytesPerSecond;
         TotalNetworkCapacityMbps = table.TotalNetworkCapacityMbps;
         Summary = table.Summary;
         Selected = table.Selected;
@@ -944,9 +950,16 @@ public sealed class ProcessTable : Component
         return headerCell;
     }
 
-    private static string HeaderTooltip(ProcessColumnKey key) => key == ProcessColumnKey.Pid
-        ? "进程 ID"
-        : ProcessColumnLayout.Title(key);
+    private const string DiskPercentModeAriaNote = "磁盘列保持实际读写吞吐";
+    private const string NetworkPercentAriaNote = "发送+接收合计÷在线物理适配器链路容量合计，全双工可截断至100%，多适配器按容量合计";
+
+    private static string HeaderTooltip(ProcessColumnKey key) => key switch
+    {
+        ProcessColumnKey.Pid => "进程 ID",
+        ProcessColumnKey.Disk => "磁盘：读 + 写吞吐；百分比模式仍显示实际吞吐；表头汇总为最忙磁盘活动时间",
+        ProcessColumnKey.Network => "网络：发送 + 接收合计 ÷ 在线物理适配器链路容量合计；全双工双向满载可能达到 100% 截断；多适配器按容量合计",
+        _ => ProcessColumnLayout.Title(key),
+    };
 
     private void ShowHeaderTip(ProcessColumnKey key, PointerEvent e)
     {

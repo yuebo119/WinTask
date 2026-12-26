@@ -8495,9 +8495,9 @@ public sealed class ProcessTableHeadlessTests
     [Test]
     public async Task ProcessTable_supports_all_columns_and_resource_percent_mode()
     {
-        ProcessRow[] data = ProcessRowFactory.CreateSynthetic(20);
-        ProcessColumnKey[] columns = [ProcessColumnKey.Name, ProcessColumnKey.Pid, ProcessColumnKey.Threads, ProcessColumnKey.Memory, ProcessColumnKey.Disk];
-        ProcessViewRow[] view = ProcessViewLogic.BuildView(data, null, ProcessSort.Default, ProcessViewMode.List);
+        var row = new ProcessRow(new ProcessKey(1, 1000), "net.exe", "运行中", 10, 256d * 1024 * 1024, 2d * 1024 * 1024, 5.0, 0, ProcessPowerLevel.Low);
+        ProcessViewRow[] view = ProcessViewLogic.BuildView([row], null, ProcessSort.Default, ProcessViewMode.List);
+        ProcessColumnKey[] columns = [ProcessColumnKey.Name, ProcessColumnKey.Memory, ProcessColumnKey.Disk, ProcessColumnKey.Network];
         var table = new ProcessTable
         {
             Rows = view,
@@ -8506,14 +8506,43 @@ public sealed class ProcessTableHeadlessTests
             RowHeight = 32,
             ResourcePercentMode = true,
             TotalMemoryBytes = 1024d * 1024 * 1024,
-            TotalDiskBytesPerSecond = 100d * 1024 * 1024,
+            TotalNetworkCapacityMbps = 1000,
+            Summary = new TableSummary(0, 0, 0, 0, 0) { NetworkCapacityMbps = 1000 },
         };
         var host = new UiHost(table);
         List<Element> items = host.FindAll(e => e.GetAttribute("part") == "item");
-        string labels = string.Join('\n', items.Select(e => e.GetAttribute("aria-label") ?? string.Empty));
-        await Assert.That(labels).Contains("PID").WithComparison(StringComparison.Ordinal);
-        await Assert.That(labels).Contains("线程数").WithComparison(StringComparison.Ordinal);
-        await Assert.That(labels).Contains("%").WithComparison(StringComparison.Ordinal);
+        await Assert.That(items).HasSingleItem();
+        string aria = items[0].GetAttribute("aria-label") ?? string.Empty;
+        await Assert.That(aria).Contains("内存 25.0%").WithComparison(StringComparison.Ordinal).Because("memory keeps its system-capacity share");
+        await Assert.That(aria).Contains("磁盘 2.0 MB/s").WithComparison(StringComparison.Ordinal).Because("disk has no stable capacity denominator and keeps actual read+write throughput in percent mode");
+        await Assert.That(aria).Contains("磁盘列保持实际读写吞吐").WithComparison(StringComparison.Ordinal);
+        await Assert.That(aria).Contains("网络 0.5%").WithComparison(StringComparison.Ordinal).Because("network keeps its link-capacity percentage");
+        await Assert.That(aria).Contains("全双工可截断至100%").WithComparison(StringComparison.Ordinal);
+        await Assert.That(aria).Contains("多适配器按容量合计").WithComparison(StringComparison.Ordinal);
+        await Assert.That(ProcessCellFormatter.Text(ProcessColumnKey.Disk, view[0].Row, ResourceDisplayMode.Percent, 1024d * 1024 * 1024, 1000)).IsEqualTo("2.0 MB/s");
+
+        string tips = string.Join('\n', host.FindAll(e => HasClassToken(e, "wt-head-tip")).Select(e => e.TextContent));
+        await Assert.That(tips).Contains("百分比模式仍显示实际吞吐").WithComparison(StringComparison.Ordinal);
+        await Assert.That(tips).Contains("全双工双向满载可能达到 100% 截断").WithComparison(StringComparison.Ordinal);
+        await Assert.That(tips).Contains("多适配器按容量合计").WithComparison(StringComparison.Ordinal);
+
+        var actualTable = new ProcessTable
+        {
+            Rows = view,
+            Columns = columns,
+            Selected = new HashSet<ProcessKey>(),
+            RowHeight = 32,
+            ResourcePercentMode = false,
+            TotalMemoryBytes = 1024d * 1024 * 1024,
+            TotalNetworkCapacityMbps = 1000,
+            Summary = new TableSummary(0, 0, 0, 0, 0) { NetworkCapacityMbps = 1000 },
+        };
+        var actualHost = new UiHost(actualTable);
+        string actualAria = actualHost.FindAll(e => e.GetAttribute("part") == "item").First().GetAttribute("aria-label") ?? string.Empty;
+        await Assert.That(actualAria).Contains("内存 256.0 MB").WithComparison(StringComparison.Ordinal);
+        await Assert.That(actualAria).Contains("磁盘 2.0 MB/s").WithComparison(StringComparison.Ordinal);
+        await Assert.That(actualAria).Contains("网络 5.00 Mbps").WithComparison(StringComparison.Ordinal);
+        await Assert.That(actualAria).DoesNotContain("磁盘列保持实际读写吞吐");
     }
 
     [Test]

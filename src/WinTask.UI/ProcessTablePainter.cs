@@ -613,7 +613,6 @@ internal sealed class ProcessTablePainter
     private readonly Dictionary<CellTextKey, string> _cellTextCache = new();
     private ProcessViewRow[]? _cellTextRows;
     private double _cellTotalMemory;
-    private double _cellTotalDisk;
     private double _cellTotalNetwork;
     private TextEngine? _engine;
     private int _paintedRows;
@@ -706,12 +705,10 @@ internal sealed class ProcessTablePainter
 
         if (!ReferenceEquals(_cellTextRows, rows)
             || !_cellTotalMemory.Equals(totalMemory)
-            || !_cellTotalDisk.Equals(table.TotalDiskBytesPerSecond)
             || !_cellTotalNetwork.Equals(table.TotalNetworkCapacityMbps))
         {
             _cellTextRows = rows;
             _cellTotalMemory = totalMemory;
-            _cellTotalDisk = table.TotalDiskBytesPerSecond;
             _cellTotalNetwork = table.TotalNetworkCapacityMbps;
             _cellTextCache.Clear();
         }
@@ -1358,13 +1355,9 @@ internal sealed class ProcessTablePainter
                     break;
                 }
             case ProcessColumnKey.Disk:
-                {
-                    double? display = table.ResourcePercentMode
-                        ? ProcessCellFormatter.Percent(row.DiskBytesPerSecond, table.TotalDiskBytesPerSecond)
-                        : row.DiskBytesPerSecond;
-                    DrawNumericCell(dc, engine, palette, CellText(key, row, table, totalMemory), display, ProcessColumnKey.Disk, row.DiskBytesPerSecond, totalMemory, x, y, width, rowHeight);
-                    break;
-                }
+                // Disk stays real read+write throughput in both modes; heat map classifies the actual rate.
+                DrawNumericCell(dc, engine, palette, CellText(key, row, table, totalMemory), row.DiskBytesPerSecond, ProcessColumnKey.Disk, row.DiskBytesPerSecond, totalMemory, x, y, width, rowHeight);
+                break;
             case ProcessColumnKey.Network:
                 {
                     double? display = table.ResourcePercentMode
@@ -1413,9 +1406,7 @@ internal sealed class ProcessTablePainter
             ProcessColumnKey.Memory => table.ResourcePercentMode
                 ? ProcessCellFormatter.Percent(row.MemoryBytes, totalMemory)
                 : row.MemoryBytes,
-            ProcessColumnKey.Disk => table.ResourcePercentMode
-                ? ProcessCellFormatter.Percent(row.DiskBytesPerSecond, table.TotalDiskBytesPerSecond)
-                : row.DiskBytesPerSecond,
+            ProcessColumnKey.Disk => row.DiskBytesPerSecond,
             ProcessColumnKey.Network => table.ResourcePercentMode
                 ? ProcessCellFormatter.Percent(row.NetworkMbps, table.TotalNetworkCapacityMbps)
                 : row.NetworkMbps,
@@ -1447,9 +1438,7 @@ internal sealed class ProcessTablePainter
             ProcessColumnKey.Memory => percent
                 ? MetricFormatter.FormatPercent(ProcessCellFormatter.Percent(row.MemoryBytes, totalMemory))
                 : MetricFormatter.FormatProcessMemory(row.MemoryBytes),
-            ProcessColumnKey.Disk => percent
-                ? MetricFormatter.FormatPercent(ProcessCellFormatter.Percent(row.DiskBytesPerSecond, table.TotalDiskBytesPerSecond))
-                : MetricFormatter.FormatBytesPerSecond(row.DiskBytesPerSecond),
+            ProcessColumnKey.Disk => MetricFormatter.FormatBytesPerSecond(row.DiskBytesPerSecond),
             ProcessColumnKey.Network => percent
                 ? MetricFormatter.FormatPercent(ProcessCellFormatter.Percent(row.NetworkMbps, table.TotalNetworkCapacityMbps))
                 : MetricFormatter.FormatNetworkRate(row.NetworkMbps),
@@ -1459,7 +1448,6 @@ internal sealed class ProcessTablePainter
                 row,
                 percent ? ResourceDisplayMode.Percent : ResourceDisplayMode.Actual,
                 totalMemory,
-                table.TotalDiskBytesPerSecond,
                 table.TotalNetworkCapacityMbps),
         };
         if (!showSensitive && key is ProcessColumnKey.Path or ProcessColumnKey.CommandLine or ProcessColumnKey.UserName)

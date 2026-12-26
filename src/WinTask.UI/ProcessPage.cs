@@ -37,13 +37,6 @@ public sealed class ProcessPage : Component
         List<ProcessColumnKey> columns = model.VisibleColumns();
         int rowHeight = model.Settings.Appearance.Density == RowDensity.Compact ? 28 : 32;
         double totalMemory = snapshot.System.Memory.TotalBytes.HasValue ? snapshot.System.Memory.TotalBytes.Value : 0d;
-        double totalDisk = 0d;
-        for (int i = 0; i < snapshot.System.Disks.Count; i++)
-        {
-            DiskDeviceMetrics disk = snapshot.System.Disks[i];
-            totalDisk += (disk.ReadBytesPerSecond.HasValue ? disk.ReadBytesPerSecond.Value : 0d)
-                + (disk.WriteBytesPerSecond.HasValue ? disk.WriteBytesPerSecond.Value : 0d);
-        }
 
         TableSummary summary = TableSummary.FromSystem(snapshot.System);
 
@@ -69,7 +62,6 @@ public sealed class ProcessPage : Component
             Accent = model.Settings.Appearance.Accent,
             TotalMemoryBytes = totalMemory,
             ResourcePercentMode = ui.ResourceMode == ResourceDisplayMode.Percent,
-            TotalDiskBytesPerSecond = totalDisk,
             TotalNetworkCapacityMbps = summary.NetworkCapacityMbps,
             Summary = summary,
             RowMenu = (row, x, y) => BuildRowMenu(model, snapshot, row, x, y),
