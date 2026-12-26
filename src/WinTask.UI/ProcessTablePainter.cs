@@ -53,7 +53,7 @@ internal static class ProcessTableLayout
             if (key == ProcessColumnKey.Name)
             {
                 nameIndex = i;
-                min[i] = ProcessColumnLayout.MinNameWidth;
+                min[i] = ProcessColumnLayout.AutoMinNameWidth;
                 continue;
             }
 

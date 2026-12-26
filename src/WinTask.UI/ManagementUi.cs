@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using AwAUI;
 using AwAUI.Platform;
 using AwAUI.UI;
@@ -120,10 +121,15 @@ internal static class ManagementUi
             TabIndex = 0,
         };
         resizer.Attributes["aria-label"] = "调整" + text + "列宽";
+        TableColumnSpec? spec = resize.Spec(key);
+        resizer.Attributes["aria-valuemin"] = (spec?.MinWidth ?? 0).ToString("0", CultureInfo.InvariantCulture);
+        resizer.Attributes["aria-valuemax"] = (spec?.MaxWidth ?? 0).ToString("0", CultureInfo.InvariantCulture);
+        resizer.Attributes["aria-valuenow"] = resize.PreferredWidth(key).ToString("0", CultureInfo.InvariantCulture);
         resizer.OnPointerDown = e => resize.Begin(key, e);
         resizer.OnPointerMove = e => resize.Move(key, e);
         resizer.OnPointerUp = e => resize.End(key, e, cancel: false);
         resizer.OnPointerCancel = e => resize.End(key, e, cancel: true);
+        resizer.OnKeyDown = e => resize.KeyDown(key, e);
         resizer.OnDoubleClick = e =>
         {
             e.PreventDefault();

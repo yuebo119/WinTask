@@ -40,8 +40,8 @@ public sealed record PerformanceResource(
 /// <summary>Performance page: resource sidebar, overview chart/stats and detail cards.</summary>
 public sealed class PerformancePage : Component
 {
-    private const double MinMainWidth = 520;
-    private const double SidebarSplitterWidth = 8;
+    private const double MinMainWidth = ResizeConstraints.SidebarMainMinWidth;
+    private const double SidebarSplitterWidth = ResizeConstraints.SidebarSplitterWidth;
     private readonly Ref<Element> _perfRef = new();
     private readonly Ref<Element> _sidebarRef = new();
     private readonly Ref<Element> _mainRef = new();
@@ -87,8 +87,8 @@ public sealed class PerformancePage : Component
             Tooltip = "拖动调整资源列表宽度 · 双击复位",
             Min = PerformanceSettings.MinSidebarWidth,
             Max = PerformanceSettings.MaxSidebarWidth,
-            Step = 16,
-            LargeStep = 48,
+            Step = ResizeConstraints.SplitterStep,
+            LargeStep = ResizeConstraints.SplitterLargeStep,
             Direction = 1,
             GetValue = SidebarCurrentWidth,
             GetAvailableMax = SidebarAvailableMax,
@@ -101,6 +101,7 @@ public sealed class PerformancePage : Component
 
     protected override void OnUnmount()
     {
+        _sidebarSplitter.CancelActiveDrag();
         // Drop any transient element references so the unmounted page tree can be collected.
         _dragResourceCaptureTarget = null;
         _resourceItemRefs.Clear();
@@ -1514,15 +1515,12 @@ public sealed class PerformancePage : Component
 
         double sideWidth = _sidebarRef.Current?.GetBoundingClientRect().Width ?? 0;
         double mainWidth = _mainRef.Current?.GetBoundingClientRect().Width ?? 0;
-        double available = sideWidth > 0 && mainWidth > 0
-            ? sideWidth + mainWidth - MinMainWidth
-            : perfWidth - SidebarSplitterWidth - MinMainWidth;
-        if (!double.IsFinite(available))
-        {
-            return PerformanceSettings.MaxSidebarWidth;
-        }
-
-        return Math.Clamp(available, PerformanceSettings.MinSidebarWidth, PerformanceSettings.MaxSidebarWidth);
+        double availableWidth = sideWidth > 0 && mainWidth > 0
+            ? sideWidth + mainWidth + SidebarSplitterWidth
+            : perfWidth;
+        return double.IsFinite(availableWidth)
+            ? ResizeConstraints.SidebarMaxWidthFor(availableWidth)
+            : PerformanceSettings.MaxSidebarWidth;
     }
 
     private void PreviewSidebarWidth(double width)

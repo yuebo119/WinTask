@@ -2,6 +2,7 @@ using System;
 using System.Globalization;
 using AwAUI.Platform;
 using AwAUI.UI;
+using WinTask.Domain;
 
 namespace WinTask.UI;
 
@@ -23,6 +24,7 @@ internal sealed class SplitterHandle
     private bool _moved;
     private Element? _handleElement;
     private Element? _captureTarget;
+    private object? _interactionToken;
 
     public bool Vertical { get; init; } = true;
 
@@ -36,9 +38,9 @@ internal sealed class SplitterHandle
 
     public double Max { get; init; }
 
-    public double Step { get; init; } = 16;
+    public double Step { get; init; } = ResizeConstraints.SplitterStep;
 
-    public double LargeStep { get; init; } = 48;
+    public double LargeStep { get; init; } = ResizeConstraints.SplitterLargeStep;
 
     /// <summary>+1 when moving right/down increases the value, -1 when moving left/up increases it.</summary>
     public double Direction { get; init; } = 1;
@@ -58,6 +60,22 @@ internal sealed class SplitterHandle
     public Action? Reset { get; init; }
 
     public double? DraggingValue => _dragging ? _currentValue : null;
+
+    /// <summary>Escape/cancel path shared by the handle key handler and the owning page's preview hook.</summary>
+    public bool CancelActiveDrag()
+    {
+        if (!_dragging)
+        {
+            return false;
+        }
+
+        double restore = _startValue;
+        _captureTarget?.ReleasePointerCapture(_pointerId);
+        _lastPointerDownMs = 0;
+        FinishDrag(restoreValue: restore, keepAriaValue: false);
+        Cancel?.Invoke();
+        return true;
+    }
 
     public Div Build()
     {
@@ -145,8 +163,10 @@ internal sealed class SplitterHandle
         _dragScale = double.IsFinite(scale) && scale > 0 ? scale : 1;
         _dragging = true;
         _moved = false;
+        _interactionToken = ResizeInteraction.Begin(() => CancelActiveDrag());
         _handleElement = e.CurrentTarget;
         _captureTarget = e.Target ?? e.CurrentTarget;
+        _handleElement?.Focus();
         _handleElement?.SetStyleOverride("--wt-splitter-active", "var(--wt-primary)");
         _captureTarget?.SetPointerCapture(e.PointerId);
     }
@@ -205,6 +225,12 @@ internal sealed class SplitterHandle
 
     private void FinishDrag(double restoreValue, bool keepAriaValue)
     {
+        if (_interactionToken is { } token)
+        {
+            ResizeInteraction.End(token);
+            _interactionToken = null;
+        }
+
         _handleElement?.SetStyleOverride("--wt-splitter-active", null);
         _handleElement?.SetAttributeOverride("aria-valuenow", keepAriaValue ? FormatValue(restoreValue) : null);
         _dragging = false;
@@ -216,6 +242,13 @@ internal sealed class SplitterHandle
 
     private void OnKeyDown(KeyEvent e)
     {
+        if (e.Key == "Escape" && CancelActiveDrag())
+        {
+            e.PreventDefault();
+            e.StopPropagation();
+            return;
+        }
+
         double current = CurrentValue();
         double step = (e.Modifiers & KeyModifiers.Shift) != 0 ? LargeStep : Step;
         double axisStep = 0;

@@ -1,18 +1,15 @@
 using System.Globalization;
 using AwAUI.UI;
+using WinTask.Domain;
 
 namespace WinTask.UI;
 
-/// <summary>Non-modal detail sheet with draggable left edge (360–640 px) and bottom-drawer height (40–90%).</summary>
+/// <summary>
+/// Non-modal detail sheet with a draggable left edge (320–640 px, main area kept ≥300 px)
+/// and bottom-drawer height (30–90%). Constraints come from <see cref="ResizeConstraints"/>.
+/// </summary>
 public sealed class DetailSheetPanel : Component
 {
-    private const double MinWidth = 360;
-    private const double MaxWidth = 640;
-    private const double DefaultWidth = 448;
-    private const double MinHeightPercent = 40;
-    private const double MaxHeightPercent = 90;
-    private const double DefaultHeightPercent = 72;
-
     private readonly Ref<Element> _panelRef = new();
     private readonly SplitterHandle _widthSplitter;
     private readonly SplitterHandle _heightSplitter;
@@ -31,6 +28,13 @@ public sealed class DetailSheetPanel : Component
 
     public Node? Body { get; set; }
 
+    protected override void OnUnmount()
+    {
+        _widthSplitter.CancelActiveDrag();
+        _heightSplitter.CancelActiveDrag();
+        base.OnUnmount();
+    }
+
     public DetailSheetPanel()
     {
         _widthSplitter = new SplitterHandle
@@ -39,12 +43,13 @@ public sealed class DetailSheetPanel : Component
             ExtraClass = "wt-sheet-resizer-v",
             AriaLabel = static value => string.Create(CultureInfo.InvariantCulture, $"调整详情面板宽度，当前 {value:0} 像素"),
             Tooltip = "拖动调整详情面板宽度 · 双击复位",
-            Min = MinWidth,
-            Max = MaxWidth,
-            Step = 16,
-            LargeStep = 48,
+            Min = ResizeConstraints.SheetMinWidth,
+            Max = ResizeConstraints.SheetMaxWidth,
+            Step = ResizeConstraints.SplitterStep,
+            LargeStep = ResizeConstraints.SplitterLargeStep,
             Direction = -1,
-            GetValue = () => Model?.Ui.Peek().DetailSheetWidth ?? DefaultWidth,
+            GetValue = () => Model?.Ui.Peek().DetailSheetWidth ?? ResizeConstraints.SheetDefaultWidth,
+            GetAvailableMax = SheetAvailableMax,
             Preview = PreviewSheetWidth,
             Commit = CommitSheetWidth,
             Cancel = CancelSheetResize,
@@ -56,12 +61,12 @@ public sealed class DetailSheetPanel : Component
             ExtraClass = "wt-sheet-resizer-h",
             AriaLabel = static value => string.Create(CultureInfo.InvariantCulture, $"调整详情面板高度，当前 {value:0}%"),
             Tooltip = "拖动调整详情面板高度 · 双击复位",
-            Min = MinHeightPercent,
-            Max = MaxHeightPercent,
-            Step = 6,
-            LargeStep = 12,
+            Min = ResizeConstraints.SheetMinHeightPercent,
+            Max = ResizeConstraints.SheetMaxHeightPercent,
+            Step = ResizeConstraints.SplitterPercentStep,
+            LargeStep = ResizeConstraints.SplitterPercentLargeStep,
             Direction = -1,
-            GetValue = () => Model?.Ui.Peek().DetailSheetHeightPercent ?? DefaultHeightPercent,
+            GetValue = () => Model?.Ui.Peek().DetailSheetHeightPercent ?? ResizeConstraints.SheetDefaultHeightPercent,
             GetDragScale = PanelDragScale,
             Preview = PreviewSheetHeight,
             Commit = CommitSheetHeight,
@@ -148,6 +153,20 @@ public sealed class DetailSheetPanel : Component
         return double.IsFinite(height) && height > 1 ? 100d / height : 1d;
     }
 
+    /// <summary>Keeps the main area at least 300 px wide while widening the right-side sheet.</summary>
+    private double SheetAvailableMax()
+    {
+        double contentWidth = _panelRef.Current?.Parent?.GetBoundingClientRect().Width ?? 0;
+        if (!double.IsFinite(contentWidth) || contentWidth <= 0)
+        {
+            // During the first Build the panel element is not mounted yet; the shell root spans
+            // the same content width that the absolutely positioned sheet overlays.
+            contentWidth = Root?.RootElement.GetBoundingClientRect().Width ?? 0;
+        }
+
+        return ResizeConstraints.SheetMaxWidthFor(contentWidth);
+    }
+
     private void PreviewSheetWidth(double width) =>
         _panelRef.Current?.SetStyleOverride("--wt-sheet-w", width.ToString("0.#", CultureInfo.InvariantCulture) + "px");
 
@@ -181,7 +200,7 @@ public sealed class DetailSheetPanel : Component
             return;
         }
 
-        Model.SetDetailSheetWidth(DefaultWidth);
-        Model.SetDetailSheetHeightPercent(DefaultHeightPercent);
+        Model.SetDetailSheetWidth(ResizeConstraints.SheetDefaultWidth);
+        Model.SetDetailSheetHeightPercent(ResizeConstraints.SheetDefaultHeightPercent);
     }
 }

@@ -1490,7 +1490,7 @@ public sealed partial class AppModel
 
     public void SetDetailSheetWidth(double width, bool persist = true)
     {
-        double clamped = double.IsFinite(width) ? Math.Clamp(width, 360, 640) : 448;
+        double clamped = ResizeConstraints.ClampSheetWidth(width);
         UpdateUi(s => s with { DetailSheetWidth = clamped });
         Settings.ProcessTable.DetailSheetWidth = clamped;
         if (persist)
@@ -1501,7 +1501,7 @@ public sealed partial class AppModel
 
     public void SetDetailSheetHeightPercent(double percent, bool persist = true)
     {
-        double clamped = double.IsFinite(percent) ? Math.Clamp(percent, 40, 90) : 72;
+        double clamped = ResizeConstraints.ClampSheetHeightPercent(percent);
         UpdateUi(s => s with { DetailSheetHeightPercent = clamped });
         Settings.ProcessTable.DetailSheetHeightPercent = clamped;
         if (persist)

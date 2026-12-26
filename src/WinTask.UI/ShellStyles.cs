@@ -616,7 +616,7 @@ public static class ShellStyles
         /* ---------- detail sheet ---------- */
         .wt-sheet-panel {
             position: absolute; top: 0; right: 0; bottom: 0; left: auto;
-            width: var(--wt-sheet-w, 448px); max-width: 78%;
+            width: var(--wt-sheet-w, 448px); max-width: calc(100% - 300px);
             display: flex; flex-direction: column; background: var(--wt-elevated); color: var(--wt-card-fg);
             border-left: 1px solid var(--wt-border-subtle); border-radius: 12px 0 0 12px;
             box-shadow: var(--wt-shadow-sheet); z-index: 30; overflow: hidden;
@@ -828,6 +828,7 @@ public static class ShellStyles
             flex: 1; min-height: 0; min-width: 0; display: flex; gap: 0;
             padding: 10px 18px; --wt-perf-side-w: 300px; --wt-perf-head-h: 38px;
         }
+        /* 528px = ResizeConstraints.SidebarSplitterWidth (8) + SidebarMainMinWidth (520). */
         .wt-page-performance .wt-perf-side {            width: var(--wt-perf-side-w, 300px); min-width: 0; max-width: calc(100% - 528px); flex: none; display: flex; flex-direction: column;
             padding: 0; background: transparent; overflow: hidden;
         }

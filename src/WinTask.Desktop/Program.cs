@@ -392,12 +392,16 @@ public sealed class WinTaskApp : Application
     {
         DesktopBootstrap bootstrap = Bootstrap ?? throw new InvalidOperationException("WinTask bootstrap is not initialized.");
         _icon ??= LoadBitmap("WinTask.Desktop.wintask-icon.png");
-        double width = bootstrap.Settings.Window.Width is >= 960 and <= 8192 ? bootstrap.Settings.Window.Width.Value : 1240;
-        double height = bootstrap.Settings.Window.Height is >= 600 and <= 8192 ? bootstrap.Settings.Window.Height.Value : 800;
+        double width = bootstrap.Settings.Window.Width is { } savedWidth
+            ? ResizeConstraints.WindowWidthOrDefault(savedWidth)
+            : ResizeConstraints.WindowDefaultWidth;
+        double height = bootstrap.Settings.Window.Height is { } savedHeight
+            ? ResizeConstraints.WindowHeightOrDefault(savedHeight)
+            : ResizeConstraints.WindowDefaultHeight;
         options.Title = "WinTask";
         options.Size = new Size((float)width, (float)height);
-        options.MinWidth = 960;
-        options.MinHeight = 600;
+        options.MinWidth = ResizeConstraints.WindowMinWidth;
+        options.MinHeight = ResizeConstraints.WindowMinHeight;
         // Win11 uses Mica; Win10 falls back to a plain themed surface (no backdrop layer).
         options.Backdrop = OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000)
             ? WindowBackdrop.Mica

@@ -17,14 +17,14 @@ public sealed class ConnectionsPage : Component
 
     private static readonly TableColumnSpec[] s_columns =
     [
-        new("process", "进程", 220, 160, 420, Elastic: true),
-        new("pid", "PID", 70, 56, 120),
-        new("protocol", "协议", 82, 60, 110),
-        new("local", "本地地址", 180, 110, 340),
-        new("localPort", "本地端口", 90, 64, 120),
-        new("remote", "远端地址", 180, 110, 340),
-        new("remotePort", "远端端口", 90, 64, 120),
-        new("state", "状态", 120, 84, 180),
+        new("process", "进程", 220, 128, 420, Elastic: true),
+        new("pid", "PID", 70, 48, 120),
+        new("protocol", "协议", 82, 52, 110),
+        new("local", "本地地址", 180, 92, 340),
+        new("localPort", "本地端口", 90, 56, 120),
+        new("remote", "远端地址", 180, 92, 340),
+        new("remotePort", "远端端口", 90, 56, 120),
+        new("state", "状态", 120, 68, 180),
     ];
 
     private static readonly Dictionary<string, double> s_emptyWidths = [];
@@ -76,6 +76,7 @@ public sealed class ConnectionsPage : Component
 
     protected override void OnUnmount()
     {
+        _columnResize?.CancelActiveDrag();
         _rowTips.Hide();
         ReleaseScrollController();
         base.OnUnmount();

@@ -17,13 +17,13 @@ public sealed class ServicesPage : Component
 
     private static readonly TableColumnSpec[] s_columns =
     [
-        new("name", "名称", 240, 180, 460, Elastic: true),
-        new("pid", "PID", 70, 56, 120),
-        new("status", "状态", 110, 80, 180),
-        new("startup", "启动类型", 156, 100, 230),
-        new("protect", "保护", 86, 64, 120),
-        new("description", "描述", 230, 130, 420),
-        new("group", "组", 150, 96, 260),
+        new("name", "名称", 240, 140, 460, Elastic: true),
+        new("pid", "PID", 70, 48, 120),
+        new("status", "状态", 110, 68, 180),
+        new("startup", "启动类型", 156, 84, 230),
+        new("protect", "保护", 86, 56, 120),
+        new("description", "描述", 230, 104, 420),
+        new("group", "组", 150, 80, 260),
     ];
 
     private static readonly Dictionary<string, double> s_emptyWidths = [];
@@ -75,6 +75,7 @@ public sealed class ServicesPage : Component
 
     protected override void OnUnmount()
     {
+        _columnResize?.CancelActiveDrag();
         _rowTips.Hide();
         ReleaseScrollController();
         base.OnUnmount();

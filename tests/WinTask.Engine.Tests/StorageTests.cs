@@ -329,10 +329,24 @@ public sealed class StorageTests : IDisposable
         settings.ProcessTable.DetailSheetWidth = 9999;
         settings.ProcessTable.DetailSheetHeightPercent = 1;
         settings.Refresh.ForegroundIntervalSeconds = 0.25;
+        settings.Window.Width = 700;
+        settings.Window.Height = 400;
         settings.Normalize();
         await Assert.That(settings.ProcessTable.DetailSheetWidth).IsEqualTo(640d);
-        await Assert.That(settings.ProcessTable.DetailSheetHeightPercent).IsEqualTo(40d);
+        await Assert.That(settings.ProcessTable.DetailSheetHeightPercent).IsEqualTo(30d);
         await Assert.That(settings.Refresh.ForegroundIntervalSeconds).IsEqualTo(1d);
+        await Assert.That(settings.Window.Width).IsNull();
+        await Assert.That(settings.Window.Height).IsNull();
+
+        settings.ProcessTable.DetailSheetWidth = 1;
+        settings.ProcessTable.DetailSheetHeightPercent = 99;
+        settings.Window.Width = 800;
+        settings.Window.Height = 520;
+        settings.Normalize();
+        await Assert.That(settings.ProcessTable.DetailSheetWidth).IsEqualTo(320d);
+        await Assert.That(settings.ProcessTable.DetailSheetHeightPercent).IsEqualTo(90d);
+        await Assert.That(settings.Window.Width).IsEqualTo(800d);
+        await Assert.That(settings.Window.Height).IsEqualTo(520d);
     }
 
     [Test]

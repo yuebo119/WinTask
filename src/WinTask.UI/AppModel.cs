@@ -323,9 +323,9 @@ public sealed record UiState
 
     public ResourceDisplayMode ResourceMode { get; init; } = ResourceDisplayMode.Actual;
 
-    public double DetailSheetWidth { get; init; } = 448;
+    public double DetailSheetWidth { get; init; } = ResizeConstraints.SheetDefaultWidth;
 
-    public double DetailSheetHeightPercent { get; init; } = 72;
+    public double DetailSheetHeightPercent { get; init; } = ResizeConstraints.SheetDefaultHeightPercent;
 
     public ProcessKey? AdvancedKey { get; init; }
 
@@ -2492,7 +2492,7 @@ public sealed partial class AppModel
     public void SetPerformanceSidebarWidth(double? width)
     {
         double? clamped = width is { } requested && double.IsFinite(requested)
-            ? Math.Clamp(requested, PerformanceSettings.MinSidebarWidth, PerformanceSettings.MaxSidebarWidth)
+            ? ResizeConstraints.ClampSidebarWidth(requested)
             : null;
         UpdateUi(s => s with { PerfSidebarWidth = clamped });
         Settings.Performance.SidebarWidth = clamped;

@@ -232,11 +232,11 @@ public sealed class PerformanceSettings
 
     public const double MaxStatsWidth = 420;
 
-    public const double MinSidebarWidth = 256;
+    public const double MinSidebarWidth = ResizeConstraints.SidebarMinWidth;
 
-    public const double DefaultSidebarWidth = 300;
+    public const double DefaultSidebarWidth = ResizeConstraints.SidebarDefaultWidth;
 
-    public const double MaxSidebarWidth = 460;
+    public const double MaxSidebarWidth = ResizeConstraints.SidebarMaxWidth;
 
     public const int MaxResourceOrderEntries = 64;
 
@@ -270,9 +270,9 @@ public sealed class ProcessTableSettings
 
     public ResourceDisplayMode ResourceDisplayMode { get; set; } = ResourceDisplayMode.Actual;
 
-    public double DetailSheetWidth { get; set; } = 448;
+    public double DetailSheetWidth { get; set; } = ResizeConstraints.SheetDefaultWidth;
 
-    public double DetailSheetHeightPercent { get; set; } = 72;
+    public double DetailSheetHeightPercent { get; set; } = ResizeConstraints.SheetDefaultHeightPercent;
 }
 
 /// <summary>Local history black box (0.3.0): 7-day default retention, optional 30-day minute aggregates.</summary>
@@ -466,7 +466,7 @@ public sealed class AppSettings
             : PerformanceSettings.DefaultStatsWidth;
         if (Performance.SidebarWidth is { } sidebarWidth && double.IsFinite(sidebarWidth))
         {
-            Performance.SidebarWidth = System.Math.Clamp(sidebarWidth, PerformanceSettings.MinSidebarWidth, PerformanceSettings.MaxSidebarWidth);
+            Performance.SidebarWidth = ResizeConstraints.ClampSidebarWidth(sidebarWidth);
         }
         else
         {
@@ -495,12 +495,14 @@ public sealed class AppSettings
             Components.CriticalThresholdPercent = Components.WarningThresholdPercent + 10;
         }
 
-        if (Window.Width is <= 0)
+        if (Window.Width is { } windowWidth
+            && (!double.IsFinite(windowWidth) || windowWidth < ResizeConstraints.WindowMinWidth || windowWidth > ResizeConstraints.WindowMaxWidth))
         {
             Window.Width = null;
         }
 
-        if (Window.Height is <= 0)
+        if (Window.Height is { } windowHeight
+            && (!double.IsFinite(windowHeight) || windowHeight < ResizeConstraints.WindowMinHeight || windowHeight > ResizeConstraints.WindowMaxHeight))
         {
             Window.Height = null;
         }
@@ -508,12 +510,8 @@ public sealed class AppSettings
         ProcessTable.ResourceDisplayMode = ProcessTable.ResourceDisplayMode is ResourceDisplayMode.Percent or ResourceDisplayMode.Actual
             ? ProcessTable.ResourceDisplayMode
             : ResourceDisplayMode.Actual;
-        ProcessTable.DetailSheetWidth = double.IsFinite(ProcessTable.DetailSheetWidth)
-            ? System.Math.Clamp(ProcessTable.DetailSheetWidth, 360, 640)
-            : 448;
-        ProcessTable.DetailSheetHeightPercent = double.IsFinite(ProcessTable.DetailSheetHeightPercent)
-            ? System.Math.Clamp(ProcessTable.DetailSheetHeightPercent, 40, 90)
-            : 72;
+        ProcessTable.DetailSheetWidth = ResizeConstraints.ClampSheetWidth(ProcessTable.DetailSheetWidth);
+        ProcessTable.DetailSheetHeightPercent = ResizeConstraints.ClampSheetHeightPercent(ProcessTable.DetailSheetHeightPercent);
 
         History.RetentionDays = System.Math.Clamp(History.RetentionDays, HistorySettings.MinRetentionDays, HistorySettings.MaxRetentionDays);
         if (History.MaxSizeBytes < HistorySettings.MinMaxSizeBytes || History.MaxSizeBytes > HistorySettings.DefaultMaxSizeBytes)

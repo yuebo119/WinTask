@@ -203,10 +203,10 @@ public sealed class EngineLogicTests
     [Test]
     public async Task Column_layout_clamps_widths_keeps_name_first_and_maps_breakpoints()
     {
-        await Assert.That(ProcessColumnLayout.ClampWidth(ProcessColumnKey.Name, 50)).IsEqualTo(200);
+        await Assert.That(ProcessColumnLayout.ClampWidth(ProcessColumnKey.Name, 50)).IsEqualTo(160);
         await Assert.That(ProcessColumnLayout.ClampWidth(ProcessColumnKey.Name, 999)).IsEqualTo(460);
         await Assert.That(ProcessColumnLayout.ClampWidth(ProcessColumnKey.Cpu, double.NaN)).IsEqualTo(104);
-        await Assert.That(ProcessColumnLayout.ClampWidth(ProcessColumnKey.Power, 10)).IsEqualTo(112);
+        await Assert.That(ProcessColumnLayout.ClampWidth(ProcessColumnKey.Power, 10)).IsEqualTo(88);
 
         List<ProcessColumnKey> order = ProcessColumnLayout.NormalizeOrder([ProcessColumnKey.Cpu, ProcessColumnKey.Memory, ProcessColumnKey.Cpu]);
         await Assert.That(order[0]).IsEqualTo(ProcessColumnKey.Cpu);
@@ -233,6 +233,30 @@ public sealed class EngineLogicTests
         await Assert.That(ProcessColumnLayout.DetailSheetWidth(999)).IsEqualTo(640);
         await Assert.That(ProcessColumnLayout.KeyboardResizeStep(false)).IsEqualTo(16);
         await Assert.That(ProcessColumnLayout.KeyboardResizeStep(true)).IsEqualTo(48);
+    }
+
+    [Test]
+    public async Task Resize_constraints_define_one_window_and_panel_minimum_contract()
+    {
+        await Assert.That(ResizeConstraints.WindowWidthOrDefault(ResizeConstraints.WindowMinWidth - 1)).IsEqualTo(ResizeConstraints.WindowDefaultWidth);
+        await Assert.That(ResizeConstraints.WindowHeightOrDefault(ResizeConstraints.WindowMinHeight - 1)).IsEqualTo(ResizeConstraints.WindowDefaultHeight);
+        await Assert.That(ResizeConstraints.WindowWidthOrDefault(ResizeConstraints.WindowMinWidth)).IsEqualTo(ResizeConstraints.WindowMinWidth);
+        await Assert.That(ResizeConstraints.WindowHeightOrDefault(ResizeConstraints.WindowMinHeight)).IsEqualTo(ResizeConstraints.WindowMinHeight);
+        await Assert.That(ResizeConstraints.WindowWidthOrDefault(9000)).IsEqualTo(ResizeConstraints.WindowDefaultWidth);
+
+        await Assert.That(ResizeConstraints.ClampSheetWidth(1)).IsEqualTo(ResizeConstraints.SheetMinWidth);
+        await Assert.That(ResizeConstraints.ClampSheetWidth(9999)).IsEqualTo(ResizeConstraints.SheetMaxWidth);
+        await Assert.That(ResizeConstraints.ClampSheetHeightPercent(1)).IsEqualTo(ResizeConstraints.SheetMinHeightPercent);
+        await Assert.That(ResizeConstraints.ClampSheetHeightPercent(99)).IsEqualTo(ResizeConstraints.SheetMaxHeightPercent);
+        await Assert.That(ResizeConstraints.SheetMaxWidthFor(1240)).IsEqualTo(ResizeConstraints.SheetMaxWidth);
+        await Assert.That(ResizeConstraints.SheetMaxWidthFor(900)).IsEqualTo(600);
+        await Assert.That(ResizeConstraints.SheetMaxWidthFor(500)).IsEqualTo(ResizeConstraints.SheetMinWidth);
+
+        await Assert.That(ResizeConstraints.ClampSidebarWidth(1)).IsEqualTo(ResizeConstraints.SidebarMinWidth);
+        await Assert.That(ResizeConstraints.ClampSidebarWidth(9999)).IsEqualTo(ResizeConstraints.SidebarMaxWidth);
+        await Assert.That(ResizeConstraints.SidebarMaxWidthFor(924)).IsEqualTo(396);
+        await Assert.That(ResizeConstraints.SidebarMaxWidthFor(700)).IsEqualTo(ResizeConstraints.SidebarMinWidth);
+        await Assert.That(ResizeConstraints.SidebarMaxWidthFor(2000)).IsEqualTo(ResizeConstraints.SidebarMaxWidth);
     }
 
     [Test]

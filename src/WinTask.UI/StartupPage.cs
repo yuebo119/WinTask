@@ -17,12 +17,12 @@ public sealed class StartupPage : Component
 
     private static readonly TableColumnSpec[] s_columns =
     [
-        new("name", "名称", 220, 170, 420, Elastic: true),
-        new("publisher", "发布者", 150, 90, 260),
-        new("status", "状态", 130, 90, 220),
-        new("impact", "启动影响", 112, 80, 150),
-        new("location", "位置/作用域", 216, 120, 320),
-        new("command", "命令", 280, 150, 480),
+        new("name", "名称", 220, 132, 420, Elastic: true),
+        new("publisher", "发布者", 150, 72, 260),
+        new("status", "状态", 130, 72, 220),
+        new("impact", "启动影响", 112, 68, 150),
+        new("location", "位置/作用域", 216, 100, 320),
+        new("command", "命令", 280, 124, 480),
     ];
 
     private static readonly Dictionary<string, double> s_emptyWidths = [];
@@ -74,6 +74,7 @@ public sealed class StartupPage : Component
 
     protected override void OnUnmount()
     {
+        _columnResize?.CancelActiveDrag();
         _rowTips.Hide();
         ReleaseScrollController();
         base.OnUnmount();

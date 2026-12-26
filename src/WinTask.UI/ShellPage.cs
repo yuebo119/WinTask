@@ -1199,6 +1199,13 @@ public sealed class ShellPage : Component
 
         if (e.Key == "Escape")
         {
+            if (ResizeInteraction.TryCancelActive())
+            {
+                e.PreventDefault();
+                e.StopPropagation();
+                return;
+            }
+
             HandleEscape(model, ui);
             e.PreventDefault();
             e.StopPropagation();

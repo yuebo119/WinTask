@@ -2350,7 +2350,7 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(HasClassToken(sideSplitter, "wt-splitter-v")).IsTrue();
         await Assert.That(sideSplitter.GetAttribute("role")).IsEqualTo("separator");
         await Assert.That(sideSplitter.GetAttribute("aria-orientation")).IsEqualTo("vertical");
-        await Assert.That(sideSplitter.GetAttribute("aria-valuemin")).IsEqualTo("256");
+        await Assert.That(sideSplitter.GetAttribute("aria-valuemin")).IsEqualTo("220");
         await Assert.That(sideSplitter.GetAttribute("aria-valuemax")).IsEqualTo("460");
         await Assert.That(sideSplitter.GetAttribute("aria-valuenow")).IsEqualTo("300");
         await Assert.That(sideSplitter.GetAttribute("title")).IsEqualTo("拖动调整资源列表宽度 · 双击复位");
@@ -2409,7 +2409,7 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(HasClassToken(splitter, "wt-splitter-v")).IsTrue();
         await Assert.That(splitter.GetAttribute("role")).IsEqualTo("separator");
         await Assert.That(splitter.GetAttribute("aria-orientation")).IsEqualTo("vertical");
-        await Assert.That(splitter.GetAttribute("aria-valuemin")).IsEqualTo("256");
+        await Assert.That(splitter.GetAttribute("aria-valuemin")).IsEqualTo("220");
         await Assert.That(splitter.GetAttribute("aria-valuemax")).IsEqualTo("460");
         await Assert.That(splitter.GetAttribute("aria-valuenow")).IsEqualTo("300");
         await Assert.That(splitter.Children.Count).IsEqualTo(1);
@@ -2518,7 +2518,7 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(HasClassToken(widthHandle, "wt-splitter-v")).IsTrue();
         await Assert.That(widthHandle.GetAttribute("role")).IsEqualTo("separator");
         await Assert.That(widthHandle.GetAttribute("aria-orientation")).IsEqualTo("vertical");
-        await Assert.That(widthHandle.GetAttribute("aria-valuemin")).IsEqualTo("360");
+        await Assert.That(widthHandle.GetAttribute("aria-valuemin")).IsEqualTo("320");
         await Assert.That(widthHandle.GetAttribute("aria-valuemax")).IsEqualTo("640");
         await Assert.That(widthHandle.GetAttribute("aria-valuenow")).IsEqualTo("448");
         await Assert.That(widthHandle.GetAttribute("title")).IsEqualTo("拖动调整详情面板宽度 · 双击复位");
@@ -2560,7 +2560,7 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(HasClassToken(heightHandle, "wt-splitter-h")).IsTrue();
         await Assert.That(heightHandle.GetAttribute("role")).IsEqualTo("separator");
         await Assert.That(heightHandle.GetAttribute("aria-orientation")).IsEqualTo("horizontal");
-        await Assert.That(heightHandle.GetAttribute("aria-valuemin")).IsEqualTo("40");
+        await Assert.That(heightHandle.GetAttribute("aria-valuemin")).IsEqualTo("30");
         await Assert.That(heightHandle.GetAttribute("aria-valuemax")).IsEqualTo("90");
         await Assert.That(heightHandle.GetAttribute("aria-valuenow")).IsEqualTo("72");
         await Assert.That(heightHandle.GetAttribute("title")).IsEqualTo("拖动调整详情面板高度 · 双击复位");
@@ -2592,6 +2592,210 @@ public sealed class ProcessTableHeadlessTests
         DoubleClick(HeightResizer());
         await Assert.That(model.Ui.Peek().DetailSheetWidth).IsCloseTo(448d, 1d);
         await Assert.That(model.Ui.Peek().DetailSheetHeightPercent).IsCloseTo(72d, 1d);
+    }
+
+    [Test]
+    public async Task Detail_sheet_keeps_300px_main_area_and_escape_cancels_resize()
+    {
+        AppRuntime runtime = CreateRuntime();
+        await runtime.Sampler.SampleOnceAsync();
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var host = new UiHost(page, 900, 700);
+        page.RefreshNow();
+        host.RunFrames(20);
+        AppModel model = page.Model!;
+        model.AutoSave = false;
+        model.OpenDetail(model.Snapshot.Peek().Rows[0]);
+        host.RunFrames(20);
+
+        Element Panel() => host.FindAll(e => HasClassToken(e, "wt-sheet-panel")).Single();
+        Element Resizer() => host.FindAll(e => HasClassToken(e, "wt-sheet-resizer-v")).Single();
+        await Assert.That(Resizer().GetAttribute("aria-valuemin")).IsEqualTo("320");
+        await Assert.That(Resizer().GetAttribute("aria-valuemax")).IsEqualTo("600").Because("900 px content minus the 300 px main reserve caps the sheet at 600 px");
+        model.SetDetailSheetWidth(560);
+        host.RunFrames(20);
+        await Assert.That((double)Panel().GetBoundingClientRect().Width).IsCloseTo(560d, 2.5d);
+
+        Rect handle = Resizer().GetBoundingClientRect();
+        double wx = handle.Left + (handle.Width / 2d);
+        double wy = handle.Top + (handle.Height / 2d);
+        SendPointer(host, RawPointerEventType.Down, wx, wy, PointerButtons.Left, PointerButtons.Left);
+        host.RunFrames(2);
+        SendPointer(host, RawPointerEventType.Move, wx - 120, wy, PointerButtons.None, PointerButtons.Left);
+        host.RunFrames(3);
+        await Assert.That((double)Panel().GetBoundingClientRect().Width).IsCloseTo(600d, 3d).Because("sheet width stops at the effective max instead of squeezing the main area below 300 px");
+        await Assert.That(model.Settings.ProcessTable.DetailSheetWidth).IsCloseTo(560d, 1d).Because("preview does not persist before release");
+        SendPointer(host, RawPointerEventType.Up, wx - 120, wy, PointerButtons.Left, PointerButtons.None);
+        host.RunFrames(20);
+        await Assert.That(model.Settings.ProcessTable.DetailSheetWidth).IsCloseTo(600d, 2d);
+        await Assert.That((double)Panel().GetBoundingClientRect().Width).IsCloseTo(600d, 3d);
+
+        Rect secondHandle = Resizer().GetBoundingClientRect();
+        double x2 = secondHandle.Left + (secondHandle.Width / 2d);
+        double y2 = secondHandle.Top + (secondHandle.Height / 2d);
+        SendPointer(host, RawPointerEventType.Down, x2, y2, PointerButtons.Left, PointerButtons.Left);
+        host.RunFrames(2);
+        SendPointer(host, RawPointerEventType.Move, x2 + 40, y2, PointerButtons.None, PointerButtons.Left);
+        host.RunFrames(3);
+        await Assert.That((double)Panel().GetBoundingClientRect().Width).IsCloseTo(560d, 3d);
+        PressKey(host, PhysicalKey.Escape, "Escape", string.Empty);
+        host.RunFrames(6);
+        await Assert.That(model.Ui.Peek().DetailOpen).IsTrue().Because("Escape cancels the active resize before closing the sheet");
+        await Assert.That((double)Panel().GetBoundingClientRect().Width).IsCloseTo(600d, 3d).Because("Escape restores the pre-drag width");
+        SendPointer(host, RawPointerEventType.Up, x2 + 40, y2, PointerButtons.Left, PointerButtons.None);
+        host.RunFrames(10);
+        await Assert.That(model.Settings.ProcessTable.DetailSheetWidth).IsCloseTo(600d, 2d).Because("cancelled drag never persists");
+    }
+
+    [Test]
+    public async Task Window_minimum_constraints_keep_pages_usable_at_800x520()
+    {
+        AppRuntime runtime = CreateRuntime();
+        await runtime.Sampler.SampleOnceAsync();
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        float minimumWidth = (float)ResizeConstraints.WindowMinWidth;
+        float minimumHeight = (float)ResizeConstraints.WindowMinHeight;
+        var host = new UiHost(page, minimumWidth, minimumHeight);
+        page.RefreshNow();
+        host.RunFrames(20);
+        AppModel model = page.Model!;
+        model.AutoSave = false;
+
+        Element StatusBar() => host.FindAll(e => HasClass(e, "wt-statusbar")).Single();
+        Element Content() => host.FindAll(e => HasClass(e, "wt-content")).Single();
+        await Assert.That(Content().GetBoundingClientRect().Width).IsLessThanOrEqualTo(minimumWidth + 1f);
+        await Assert.That(StatusBar().GetBoundingClientRect().Bottom).IsLessThanOrEqualTo(minimumHeight + 1f);
+        Element tabs = host.FindAll(e => HasClass(e, "wt-tabs")).Single();
+        await Assert.That(tabs.GetBoundingClientRect().Bottom).IsLessThanOrEqualTo(StatusBar().GetBoundingClientRect().Top + 1f);
+
+        Element processScroll = await Assert.That(host.FindAll(e => HasClass(e, "wt-pt-scroll"))).HasSingleItem();
+        await Assert.That(processScroll.ScrollController.MaxOffset.X).IsEqualTo(0d).Because("process table fits the minimum window without horizontal scrolling");
+        await Assert.That(processScroll.GetBoundingClientRect().Bottom).IsLessThanOrEqualTo(StatusBar().GetBoundingClientRect().Top + 1f);
+
+        model.OpenDetail(model.Snapshot.Peek().Rows[0]);
+        host.RunFrames(20);
+        Element sheet = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-sheet-panel"))).HasSingleItem();
+        Rect sheetRect = sheet.GetBoundingClientRect();
+        await Assert.That((double)sheetRect.Width).IsCloseTo(minimumWidth, 3d).Because("at 800 px the detail sheet uses the bottom drawer form");
+        await Assert.That(sheetRect.Bottom).IsLessThanOrEqualTo(minimumHeight + 1f);
+        Element heightHandle = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-sheet-resizer-h"))).HasSingleItem();
+        await Assert.That(heightHandle.GetAttribute("aria-valuemin")).IsEqualTo("30");
+        model.CloseDetail();
+        host.RunFrames(20);
+
+        model.SetPage(AppPage.Performance);
+        host.RunFrames(20);
+        Element perfSide = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-perf-side"))).HasSingleItem();
+        Element perfMain = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-perf-main"))).HasSingleItem();
+        await Assert.That(perfSide.GetBoundingClientRect().Height).IsLessThanOrEqualTo(112.5f).Because("<=860 px switches the resource rail into a top horizontal strip");
+        await Assert.That(perfMain.GetBoundingClientRect().Right).IsLessThanOrEqualTo(minimumWidth + 1f);
+        await Assert.That(perfMain.GetBoundingClientRect().Bottom).IsLessThanOrEqualTo(StatusBar().GetBoundingClientRect().Top + 1f);
+        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-stats-card")).Count).IsGreaterThanOrEqualTo(1);
+
+        AppPage[] pages = [AppPage.Services, AppPage.Startup, AppPage.Connections, AppPage.History];
+        foreach (AppPage target in pages)
+        {
+            model.SetPage(target);
+            host.RunFrames(20);
+            await Assert.That(Content().GetBoundingClientRect().Right).IsLessThanOrEqualTo(minimumWidth + 1f).Because($"{target} page fits the minimum window");
+            await Assert.That(StatusBar().GetBoundingClientRect().Bottom).IsLessThanOrEqualTo(minimumHeight + 1f);
+        }
+
+        model.OpenSettings();
+        host.RunFrames(20);
+        Element settings = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-settings"))).HasSingleItem();
+        Rect settingsRect = settings.GetBoundingClientRect();
+        await Assert.That(settingsRect.Width).IsLessThanOrEqualTo(minimumWidth + 1f);
+        await Assert.That(settingsRect.Height).IsLessThanOrEqualTo(minimumHeight + 1f);
+        await Assert.That(settingsRect.Right).IsLessThanOrEqualTo(minimumWidth + 1f);
+        await Assert.That(settingsRect.Bottom).IsLessThanOrEqualTo(minimumHeight + 1f);
+    }
+
+    [Test]
+    public async Task Management_column_resizer_matches_shared_keyboard_aria_and_escape_behavior()
+    {
+        var store = new FakeStartupStore();
+        store.Items.Add(new StartupItem("browser", "Browser", "Vendor", "有效", true, StartupLocationKind.RegistryCurrentUser, "\"C:\\browser.exe\"", @"C:\browser.exe", false, false, "HKCU\\Run"));
+        AppRuntime runtime = CreateRuntime(startup: store);
+        await runtime.Sampler.SampleOnceAsync();
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        AppModel model = page.Model!;
+        model.AutoSave = false;
+        model.SetPage(AppPage.Startup);
+        await model.LoadStartupAsync();
+        host.RunFrames(20);
+
+        Element Header() => host.FindAll(e => HasClass(e, "wt-mt-hcell")).First(e => e.TextContent.StartsWith("发布者", StringComparison.Ordinal));
+        Element Resizer() => Header().Children.First(e => HasClass(e, "wt-mt-resizer"));
+        Element resizer = Resizer();
+        await Assert.That(resizer.GetAttribute("role")).IsEqualTo("separator");
+        await Assert.That(resizer.GetAttribute("aria-valuemin")).IsEqualTo("72");
+        await Assert.That(resizer.GetAttribute("aria-valuemax")).IsEqualTo("260");
+        await Assert.That(resizer.GetAttribute("aria-valuenow")).IsEqualTo("150");
+
+        resizer.Focus();
+        host.RunFrames(2);
+        PressKey(host, PhysicalKey.ArrowRight, "ArrowRight", string.Empty);
+        host.RunFrames(20);
+        await Assert.That(model.Settings.Tables.Startup["publisher"]).IsCloseTo(166d, 2d);
+        await Assert.That(Resizer().GetAttribute("aria-valuenow")).IsEqualTo("166");
+        PressKey(host, PhysicalKey.ArrowRight, "ArrowRight", string.Empty, KeyModifiers.Shift);
+        host.RunFrames(20);
+        await Assert.That(model.Settings.Tables.Startup["publisher"]).IsCloseTo(214d, 2d);
+        PressKey(host, PhysicalKey.Home, "Home", string.Empty);
+        host.RunFrames(20);
+        await Assert.That(model.Settings.Tables.Startup.ContainsKey("publisher")).IsFalse();
+        await Assert.That(Resizer().GetAttribute("aria-valuenow")).IsEqualTo("150");
+
+        Rect before = Header().GetBoundingClientRect();
+        Rect handle = Resizer().GetBoundingClientRect();
+        double x = handle.Left + (handle.Width / 2d);
+        double y = handle.Top + (handle.Height / 2d);
+        SendPointer(host, RawPointerEventType.Down, x, y, PointerButtons.Left, PointerButtons.Left);
+        host.RunFrames(4);
+        SendPointer(host, RawPointerEventType.Move, x + 40, y, PointerButtons.None, PointerButtons.Left);
+        host.RunFrames(10);
+        await Assert.That((double)Header().GetBoundingClientRect().Width).IsGreaterThan((double)before.Width + 15d);
+        PressKey(host, PhysicalKey.Escape, "Escape", string.Empty);
+        host.RunFrames(10);
+        await Assert.That((double)Header().GetBoundingClientRect().Width).IsCloseTo((double)before.Width, 2d).Because("Escape restores the pre-drag width");
+        SendPointer(host, RawPointerEventType.Up, x + 40, y, PointerButtons.Left, PointerButtons.None);
+        host.RunFrames(10);
+        await Assert.That(model.Settings.Tables.Startup.ContainsKey("publisher")).IsFalse();
+    }
+
+    [Test]
+    public async Task Performance_sidebar_escape_cancels_drag_without_persisting()
+    {
+        AppRuntime runtime = CreateRuntime();
+        await runtime.Sampler.SampleOnceAsync();
+        var settings = ChineseSettings();
+        settings.Startup.DefaultPage = AppPage.Performance;
+        var page = new ShellPage { Runtime = runtime, Settings = settings, AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames(20);
+        AppModel model = page.Model!;
+        model.AutoSave = false;
+        Element Sidebar() => host.FindAll(e => HasClassToken(e, "wt-perf-side")).Single();
+        Element Splitter() => host.FindAll(e => HasClassToken(e, "wt-perf-side-splitter")).Single();
+        double initialWidth = Sidebar().GetBoundingClientRect().Width;
+        Rect handle = Splitter().GetBoundingClientRect();
+        double x = handle.Left + (handle.Width / 2d);
+        double y = handle.Top + (handle.Height / 2d);
+        SendPointer(host, RawPointerEventType.Down, x, y, PointerButtons.Left, PointerButtons.Left);
+        host.RunFrames(2);
+        SendPointer(host, RawPointerEventType.Move, x + 60, y, PointerButtons.None, PointerButtons.Left);
+        host.RunFrames(3);
+        await Assert.That((double)Sidebar().GetBoundingClientRect().Width).IsCloseTo(initialWidth + 60d, 2.5d);
+        PressKey(host, PhysicalKey.Escape, "Escape", string.Empty);
+        host.RunFrames(6);
+        await Assert.That((double)Sidebar().GetBoundingClientRect().Width).IsCloseTo(initialWidth, 2d).Because("Escape restores the pre-drag sidebar width");
+        SendPointer(host, RawPointerEventType.Up, x + 60, y, PointerButtons.Left, PointerButtons.None);
+        host.RunFrames(10);
+        await Assert.That(model.Settings.Performance.SidebarWidth).IsNull().Because("cancelled drag never persists the preview width");
     }
 
     [Test]
@@ -8134,7 +8338,7 @@ public sealed class ProcessTableHeadlessTests
         model.SetDetailSheetWidth(999);
         await Assert.That(model.Ui.Peek().DetailSheetWidth).IsEqualTo(640);
         model.SetDetailSheetHeightPercent(10);
-        await Assert.That(model.Ui.Peek().DetailSheetHeightPercent).IsEqualTo(40);
+        await Assert.That(model.Ui.Peek().DetailSheetHeightPercent).IsEqualTo(30);
 
         ProcessRow row = model.Snapshot.Peek().Rows[0].ToRow();
         await model.OpenAdvancedDialogAsync(row);

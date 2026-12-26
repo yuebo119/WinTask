@@ -468,3 +468,24 @@
   2. IPv6 单行以 39 字符完整 8 组地址在 1240×800 与 960×600 Headless 几何验证；窄窗可能省略并依赖 `title` 显示完整值，未逐窗人工截图确认。
   3. 未在真机逐项触发 GPU 不可用/无电池/无线开关切换画面；由 Headless 可用性与恢复测试、真实源条件覆盖（蓝牙真机状态见 §43）。
 - **原始数据位置（本地、不入库）**：`local/aot-performance-json.txt`（仅解析计数，未入库）。
+
+## 45. 统一拖拽缩放约束与最小尺寸收紧（ADR-0056，`ResizeConstraints`）
+
+- **需求/问题**：当前拖拽缩放最小尺寸分散在 `Program`、`Settings`、`Engine`、`DetailSheetPanel`、`PerformancePage` 与 CSS 多处（窗口 960×600、Sheet 360–640 / 40%–90%、侧栏 256–460、进程列名称 200/数据列 64–140、管理表列 56–180），且 Sheet“主区至少 300 px”仅靠 `max-width:78%` 近似（861–939 px 窗口实际可挤到 300 px 以下）；进程/管理表列宽与分隔条在键盘、ARIA、Esc 取消上行为不一致。需要统一设计/风格并把最小尺寸改小。
+- **实现**：
+  1. 新增 Domain `ResizeConstraints` 作为唯一事实源：窗口最小 800×520、最大 8192、默认 1240×800；Sheet 宽 320–640/默认 448/主区下限 300，底部抽屉高 30%–90%/默认 72%；性能侧栏 220–460/默认 300/主区下限 520/分隔条 8；共享步进 16/48 px 与 6%/12%；提供 `WindowWidthOrDefault`/`WindowHeightOrDefault`/`ClampSheetWidth`/`ClampSheetHeightPercent`/`ClampSidebarWidth`/`SheetMaxWidthFor`/`SidebarMaxWidthFor`。`Program` 窗口 MinWidth/MinHeight 与恢复守卫、`Settings.Normalize`、`AppModel`/`AppModel.Management` 夹取、`ProcessColumnLayout` 辅助、`PerformanceSettings` 别名及 `DetailSheetPanel`/`PerformancePage` 全部改为引用同一组常量。
+  2. 窗口最小 800×520 使 S 档（800–959 px）成为正式紧凑档：<960 px 工具栏自然换行、设置目录变顶部横条；≤860 px 性能侧栏变顶部资源条、详情 Sheet 变底部抽屉（861–959 px 仍为右侧 Sheet/左栏，且有效上限由主区下限动态夹取）。`ShellStyles` 的 Sheet `max-width` 由 `78%` 改为 `calc(100% - 300px)`，与 `ResizeConstraints.SheetMainMinWidth` 对齐；侧栏 `calc(100% - 528px)` 保持并注明 8+520 来源。
+  3. 详情 Sheet 宽度夹取新增 `GetAvailableMax`（按 Sheet 父容器/根宽度计算 `SheetMaxWidthFor`），与 CSS 双层保证主区 ≥300 px；861–939 px 右侧 Sheet 场景已由动态上限覆盖。
+  4. 统一拖拽交互：`SplitterHandle` 指针按下时聚焦手柄（键盘 Esc 可用），新增 `CancelActiveDrag`；新增 `ResizeInteraction` 静态登记活动拖动手势，`ShellPage` 的 Escape 先调用 `TryCancelActive` 取消活动拖动并阻止冒泡，避免误关详情 Sheet/对话框；`SplitterHandle`（侧栏/Sheet 宽高）、`ProcessTable`（列宽拖动与表头换位）、`ManagementColumnResize`（服务/启动/连接列宽）全部接入，并在组件卸载时取消未完成手势。
+  5. 管理表列宽补齐与进程表一致的行为：`ManagementColumnResize` 新增 `Spec`/`PreferredWidth`/`KeyDown`/`CancelDrag`/`CancelActiveDrag`，支持方向键 ±16 px、Shift ±48 px、`Home/Enter` 复位、`Esc` 取消并恢复；`ManagementUi.ResizableHeaderCell` 输出 `aria-valuemin/max/now` 且拖动中实时更新 `aria-valuenow`；进程表列宽拖动补聚焦与 Esc 取消。
+  6. 列最小宽度下调（默认宽度不变）：进程表名称手动 160/自动布局保留 200（`ProcessColumnLayout.AutoMinNameWidth` 保持 960×600 默认布局名称列仍 200，仅手动可拖更窄）、状态/CPU/GPU 52、内存/磁盘/网络 60、CPU Utility 68、电源 88、PID 44、命令行/路径 104；管理表列最小 48–140（服务/启动/连接各自规格同步收紧）。
+  7. 测试更新与新增：更新 `ClampWidth`/Sheet/侧栏最小值断言与 `Settings.Normalize` 边界；新增 Engine 契约测试 `Resize_constraints_define_one_window_and_panel_minimum_contract`，Headless 新增 `Detail_sheet_keeps_300px_main_area_and_escape_cancels_resize`、`Window_minimum_constraints_keep_pages_usable_at_800x520`、`Management_column_resizer_matches_shared_keyboard_aria_and_escape_behavior`、`Performance_sidebar_escape_cancels_drag_without_persisting`。
+  8. 文档同步：布局拖拽规格 v1.28（S 档/最小尺寸/列宽 3.2 表/共享 ResizeInteraction）、UI/UX 规格 v1.61、架构设计 §7、`docs/README.md`、本记录 §45。
+- **自动化验证**：Release 构建 0 警告/0 错误；全量串行测试 **413/413** 通过（Domain 21、Engine 143、Architecture 21、Windows 集成 72、UI Headless 156，0 跳过）；`dotnet format WinTask.slnx --verify-no-changes` 退出码 0；英文 UI 扫描通过；`dotnet list WinTask.slnx package --vulnerable --include-transitive` 无易受攻击包。
+- **黄金截图**：`TestResults/golden-20261227-3` 共 59 张；与 `golden-20261226-36` 对比 54 张逐像素一致；4 张 960×600（进程/服务/启动/连接）因列最小宽度收紧后数据列弹性分配变化而重排（进程表名称仍为自动 200 px），1 张 `performance-network-1240x800.png` 为 §44 网络页字段变更未纳入旧基线所致。
+- **AOT 发布**：`artifacts/publish/win-x64/WinTask.exe` **30,276,096 字节**，SHA-256 `b4d8feb1331a4cf3dc0c260598f1d3e64dd02c09fa11824451c2754bed20d7ab`；`--version` 输出 `WinTask 0.3.0`；`--cli performance --json` 返回 `schemaVersion=1`、`ok=true`；发布后已还原 4 个被重写的 `packages.lock.json`。
+- **未验证/限制（不计为通过）**：
+  1. 800×520 由 Headless 视口几何验证（进程表无横向滚动、性能页资源条与底部统计、底部 Sheet、管理/历史页与设置框均在视口内），未在真实无边框窗口上人工拖拽到 800×520 目测；系统双屏/200% DPI/贴靠下的最小尺寸行为未实机复测。
+  2. 861–939 px 右侧 Sheet 的 `主区至少 300 px` 由 `GetAvailableMax` + CSS `calc(100% - 300px)` 与 900 px 视口 Headless 测试覆盖，未逐宽人工截图。
+  3. 管理表列宽键盘/ARIA/Esc 由 Startup 页 Headless 测试覆盖，Services/Connections 共用同一 `ManagementColumnResize` 与 `ManagementUi.ResizableHeaderCell` 实现未逐页重复断言；进程表列宽 Esc 仅在现有表头换位/列宽测试路径与新增契约中覆盖。
+  4. 16 项目漏洞审计仅表示当前无已知漏洞；未新增依赖/线程/反射，未修改 AwAUI。

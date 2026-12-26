@@ -19,8 +19,10 @@ public enum LayoutBreakpoint
 /// </summary>
 public static class ProcessColumnLayout
 {
-    public const double MinNameWidth = 200;
+    public const double MinNameWidth = 160;
     public const double MaxNameWidth = 460;
+    /// <summary>Name width reserved by the automatic fit-to-width layout; manual drags may go down to MinNameWidth.</summary>
+    public const double AutoMinNameWidth = 200;
     public const double DefaultNameMinWidth = 296;
 
     public static string Title(ProcessColumnKey key) => key switch
@@ -137,18 +139,18 @@ public static class ProcessColumnLayout
     public static double MinWidth(ProcessColumnKey key) => key switch
     {
         ProcessColumnKey.Name => MinNameWidth,
-        ProcessColumnKey.Status => 64,
-        ProcessColumnKey.Cpu => 68,
-        ProcessColumnKey.CpuUtility => 88,
-        ProcessColumnKey.Memory => 76,
-        ProcessColumnKey.Disk => 76,
-        ProcessColumnKey.Network => 76,
-        ProcessColumnKey.Gpu => 68,
-        ProcessColumnKey.Power => 112,
-        ProcessColumnKey.Pid => 56,
-        ProcessColumnKey.CommandLine => 140,
-        ProcessColumnKey.Path => 140,
-        _ => 64,
+        ProcessColumnKey.Status => 52,
+        ProcessColumnKey.Cpu => 52,
+        ProcessColumnKey.CpuUtility => 68,
+        ProcessColumnKey.Memory => 60,
+        ProcessColumnKey.Disk => 60,
+        ProcessColumnKey.Network => 60,
+        ProcessColumnKey.Gpu => 52,
+        ProcessColumnKey.Power => 88,
+        ProcessColumnKey.Pid => 44,
+        ProcessColumnKey.CommandLine => 104,
+        ProcessColumnKey.Path => 104,
+        _ => 52,
     };
 
     public static double MaxWidth(ProcessColumnKey key) => key switch
@@ -261,15 +263,18 @@ public static class ProcessColumnLayout
     {
         if (dragOverride is not null)
         {
-            return Math.Clamp(dragOverride.Value, PerformanceSettings.MinSidebarWidth, PerformanceSettings.MaxSidebarWidth);
+            return ResizeConstraints.ClampSidebarWidth(dragOverride.Value);
         }
 
         return PerformanceSettings.DefaultSidebarWidth;
     }
 
     public static double DetailSheetWidth(double? dragOverride = null) =>
-        dragOverride is null ? 448 : Math.Clamp(dragOverride.Value, 360, 640);
+        dragOverride is null
+            ? ResizeConstraints.SheetDefaultWidth
+            : ResizeConstraints.ClampSheetWidth(dragOverride.Value);
 
-    /// <summary>Column resize keyboard step: 16 px, or 48 px with Shift.</summary>
-    public static double KeyboardResizeStep(bool shift) => shift ? 48 : 16;
+    /// <summary>Column resize keyboard step: 16 px, or 48 px with Shift (shared splitter step).</summary>
+    public static double KeyboardResizeStep(bool shift) =>
+        shift ? ResizeConstraints.SplitterLargeStep : ResizeConstraints.SplitterStep;
 }

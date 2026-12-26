@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using AwAUI.Platform;
 using AwAUI.UI;
+using WinTask.Domain;
 using WinTask.Engine;
 
 namespace WinTask.UI;
@@ -27,6 +28,8 @@ internal sealed class ManagementColumnResize
     private double _lastViewportWidth;
     private bool _dragging;
     private bool _moved;
+    private Element? _captureTarget;
+    private object? _interactionToken;
 
     public ManagementColumnResize(
         IReadOnlyList<TableColumnSpec> specs,
@@ -39,6 +42,60 @@ internal sealed class ManagementColumnResize
     }
 
     public Ref<Element> TableRef => _tableRef;
+
+    public TableColumnSpec? Spec(string key) => FindSpec(key);
+
+    /// <summary>Current persisted/default width used for initial ARIA values before layout.</summary>
+    public double PreferredWidth(string key)
+    {
+        TableColumnSpec? spec = FindSpec(key);
+        if (spec is null)
+        {
+            return 0;
+        }
+
+        return _getPreferred().TryGetValue(key, out double custom)
+            ? TableColumnLayout.Clamp(spec, custom)
+            : Math.Clamp(spec.DefaultWidth, spec.MinWidth, spec.MaxWidth);
+    }
+
+    public void KeyDown(string key, KeyEvent e)
+    {
+        TableColumnSpec? spec = FindSpec(key);
+        if (spec is null)
+        {
+            return;
+        }
+
+        if (e.Key == "Escape" && _dragging && _dragKey == key)
+        {
+            CancelDrag(key);
+            e.PreventDefault();
+            e.StopPropagation();
+            return;
+        }
+
+        double current = PreferredWidth(key);
+        double step = (e.Modifiers & KeyModifiers.Shift) != 0
+            ? ResizeConstraints.SplitterLargeStep
+            : ResizeConstraints.SplitterStep;
+        switch (e.Key)
+        {
+            case "ArrowLeft":
+                e.PreventDefault();
+                CommitWidth(key, TableColumnLayout.Clamp(spec, current - step));
+                break;
+            case "ArrowRight":
+                e.PreventDefault();
+                CommitWidth(key, TableColumnLayout.Clamp(spec, current + step));
+                break;
+            case "Home":
+            case "Enter":
+                e.PreventDefault();
+                Reset(key);
+                break;
+        }
+    }
 
     public string BuildStyle(double viewportWidth = 0)
     {
@@ -95,7 +152,10 @@ internal sealed class ManagementColumnResize
         _previewWidth = current;
         _dragging = true;
         _moved = false;
-        (e.CurrentTarget ?? e.Target)?.SetPointerCapture(e.PointerId);
+        _interactionToken = ResizeInteraction.Begin(() => CancelActiveDrag());
+        _captureTarget = e.CurrentTarget ?? e.Target;
+        _captureTarget?.Focus();
+        _captureTarget?.SetPointerCapture(e.PointerId);
     }
 
     public void Move(string key, PointerEvent e)
@@ -117,6 +177,7 @@ internal sealed class ManagementColumnResize
         double viewport = MeasureViewport();
         _previewWidth = requested;
         _moved = true;
+        e.CurrentTarget?.SetAttributeOverride("aria-valuenow", requested.ToString("0", System.Globalization.CultureInfo.InvariantCulture));
         TableColumnLayoutResult layout = TableColumnLayout.Compute(_specs, _getPreferred(), viewport, key, requested);
         if (_tableRef.Current is { } root)
         {
@@ -131,8 +192,11 @@ internal sealed class ManagementColumnResize
             return;
         }
 
-        (e.CurrentTarget ?? e.Target)?.ReleasePointerCapture(e.PointerId);
+        _captureTarget?.ReleasePointerCapture(e.PointerId);
+        _captureTarget = null;
+        ReleaseInteraction();
         bool moved = _moved;
+        double previewWidth = _previewWidth;
         _dragging = false;
         _dragKey = null;
         _pointerId = 0;
@@ -143,9 +207,53 @@ internal sealed class ManagementColumnResize
             return;
         }
 
+        CommitWidth(key, previewWidth);
+    }
+
+    /// <summary>Escape during drag: restore the pre-drag layout and pointer capture without committing.</summary>
+    public void CancelDrag(string key)
+    {
+        if (!_dragging || _dragKey != key)
+        {
+            return;
+        }
+
+        _captureTarget?.ReleasePointerCapture(_pointerId);
+        _captureTarget = null;
+        ReleaseInteraction();
+        _dragging = false;
+        _dragKey = null;
+        _pointerId = 0;
+        _moved = false;
+        RestoreLayout();
+    }
+
+    /// <summary>Cancels the active drag from the shared Escape hook; returns false when idle.</summary>
+    public bool CancelActiveDrag()
+    {
+        if (!_dragging || _dragKey is null)
+        {
+            return false;
+        }
+
+        CancelDrag(_dragKey);
+        return true;
+    }
+
+    private void ReleaseInteraction()
+    {
+        if (_interactionToken is { } token)
+        {
+            ResizeInteraction.End(token);
+            _interactionToken = null;
+        }
+    }
+
+    /// <summary>Applies a keyboard-driven width change through the same fit-to-width layout as pointer drops.</summary>
+    private void CommitWidth(string key, double requested)
+    {
         double viewport = MeasureViewport();
-        TableColumnLayoutResult layout = TableColumnLayout.Compute(_specs, _getPreferred(), viewport, key, _previewWidth);
-        TableColumnSpec? dragged = FindSpec(key);
+        TableColumnLayoutResult layout = TableColumnLayout.Compute(_specs, _getPreferred(), viewport, key, requested);
         var next = new Dictionary<string, double>(StringComparer.Ordinal);
         foreach (KeyValuePair<string, double> pair in _getPreferred())
         {
@@ -159,8 +267,6 @@ internal sealed class ManagementColumnResize
                 next[_specs[i].Key] = width;
             }
         }
-
-        _ = dragged;
 
         _commit(next);
         if (_tableRef.Current is { } root)

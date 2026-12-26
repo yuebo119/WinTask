@@ -74,6 +74,8 @@ public sealed class ProcessTable : Component
     private bool _suppressHeaderClick;
     private Element? _dragCaptureTarget;
     private Element? _resizeCaptureTarget;
+    private object? _resizeInteractionToken;
+    private object? _columnDragInteractionToken;
 
     public ProcessTable()
     {
@@ -103,6 +105,16 @@ public sealed class ProcessTable : Component
 
     protected override void OnUnmount()
     {
+        if (_dragColumnKey is not null)
+        {
+            CancelColumnDrag();
+        }
+
+        if (_resizeKey is { } resizeKey)
+        {
+            CancelResize(resizeKey);
+        }
+
         ResetHoverCard();
         if (Root is { } root)
         {
@@ -123,9 +135,22 @@ public sealed class ProcessTable : Component
 
     private void OnPreviewKeyDown(KeyEvent e)
     {
-        if (_dragColumnKey is not null && e.Key == "Escape")
+        if (e.Key != "Escape")
+        {
+            return;
+        }
+
+        if (_dragColumnKey is not null)
         {
             CancelColumnDrag();
+            e.PreventDefault();
+            e.StopPropagation();
+            return;
+        }
+
+        if (_resizeKey is { } resizeKey)
+        {
+            CancelResize(resizeKey);
             e.PreventDefault();
             e.StopPropagation();
         }
@@ -1460,6 +1485,7 @@ public sealed class ProcessTable : Component
         _dragTargetIndex = -1;
         _columnDragActive = false;
         _suppressHeaderClick = false;
+        _columnDragInteractionToken = ResizeInteraction.Begin(CancelColumnDrag);
         _dragCaptureTarget = e.CurrentTarget ?? e.Target ?? _rootRef.Current;
         _dragCaptureTarget?.SetPointerCapture(e.PointerId);
     }
@@ -1710,6 +1736,7 @@ public sealed class ProcessTable : Component
 
         _dragCaptureTarget?.ReleasePointerCapture(e.PointerId);
         _dragCaptureTarget = null;
+        ReleaseColumnDragInteraction();
         bool wasActive = _columnDragActive;
         int target = _dragTargetIndex;
         Dictionary<ProcessColumnKey, double>? oldLefts = wasActive ? CaptureHeaderLefts() : null;
@@ -1745,6 +1772,7 @@ public sealed class ProcessTable : Component
 
     private void CancelColumnDrag()
     {
+        ReleaseColumnDragInteraction();
         Dictionary<ProcessColumnKey, double>? oldLefts = _columnDragActive ? CaptureHeaderLefts() : null;
         ClearColumnDragVisuals();
         _dragColumnKey = null;
@@ -1856,7 +1884,9 @@ public sealed class ProcessTable : Component
         _resizePreviewKey = key;
         _resizePreviewWidth = currentWidth;
         _resizeMoved = false;
+        _resizeInteractionToken = ResizeInteraction.Begin(CancelActiveResizeDrag);
         _resizeCaptureTarget = e.Target ?? e.CurrentTarget;
+        e.CurrentTarget?.Focus();
         _resizeCaptureTarget?.SetPointerCapture(e.PointerId);
         UpdateResizeGuide(key, currentWidth);
     }
@@ -1894,6 +1924,7 @@ public sealed class ProcessTable : Component
 
         _resizeCaptureTarget?.ReleasePointerCapture(e.PointerId);
         _resizeCaptureTarget = null;
+        ReleaseResizeInteraction();
         double viewportWidth = CurrentViewportWidth();
         ProcessTableColumnsLayout layout = GetActiveLayout(viewportWidth);
         int index = IndexOfColumn(ActiveColumns, key);
@@ -1934,13 +1965,42 @@ public sealed class ProcessTable : Component
         InvalidateSurface();
     }
 
-    private void OnResizePointerCancel(ProcessColumnKey key)
+    private void OnResizePointerCancel(ProcessColumnKey key) => CancelResize(key);
+
+    private void CancelActiveResizeDrag()
+    {
+        if (_resizeKey is { } key)
+        {
+            CancelResize(key);
+        }
+    }
+
+    private void ReleaseResizeInteraction()
+    {
+        if (_resizeInteractionToken is { } token)
+        {
+            ResizeInteraction.End(token);
+            _resizeInteractionToken = null;
+        }
+    }
+
+    private void ReleaseColumnDragInteraction()
+    {
+        if (_columnDragInteractionToken is { } token)
+        {
+            ResizeInteraction.End(token);
+            _columnDragInteractionToken = null;
+        }
+    }
+
+    private void CancelResize(ProcessColumnKey key)
     {
         if (_resizeKey != key)
         {
             return;
         }
 
+        ReleaseResizeInteraction();
         _resizeCaptureTarget?.ReleasePointerCapture(_resizeRequestId);
         _resizeCaptureTarget = null;
         _lastBoundaryKey = null;
@@ -1948,6 +2008,7 @@ public sealed class ProcessTable : Component
         _resizeRequestId = 0;
         _resizePreviewKey = null;
         _resizePreviewWidth = 0;
+        _resizeMoved = false;
         HideResizeGuide();
         _rootRef.Current?.SetStyleOverride("--wt-cols", null);
         _rootRef.Current?.SetStyleOverride("--wt-minw", null);
