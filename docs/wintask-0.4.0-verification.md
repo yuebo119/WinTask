@@ -355,3 +355,11 @@
 - **防回归测试**：`Settings_update_section_renders_one_compact_informational_box` 增加文本节点边界与多行高度断言（文本右缘 ≤ 提示框右缘 + 0.5，左缘 ≥ 提示框左缘 - 0.5，文本高度 >26 px 证明两行以上）；`Settings_content_fits_narrow_viewports_without_horizontal_overflow` 在 1024×768/960×600 遍历全部设置 `.wt-notice-box` 时逐个子文本节点校验不超出框体，覆盖未来新增长提示。
 - **验证**：Release 构建 0 警告/0 错误；串行全量 **353/353** 通过（Domain 20、Engine 119、Windows 集成 53、UI Headless 142、Architecture 19，0 跳过）；`dotnet format --verify-no-changes`、`--check-english`、16 项目漏洞审计通过；黄金截图 `golden-20261226-36` 共 59 张：53 张与 `golden-20261226-35` 逐像素一致，3 张设置截图仅滚动条滑块像素变化、3 张关于截图因换行后更新分区高度变化导致滚动定位偏移；性能探针排序 P95 **1.2694 ms**、平滑 **2.3366 ms**、跳转 **5.8802 ms**；NativeAOT 单文件 `WinTask.exe` **27,752,448 字节**，SHA-256 `0bdb184175fbe9008c6eb9109d9e54af54b24c3b72141a40ae58b3c567cb0e98`（发布后还原 6 个 `packages.lock.json`）；`--version` 输出 `WinTask 0.3.0`，`--cli performance --json` 返回 `ok=true`、`schemaVersion=1`；新预览 PID 11184。
 - **未验证项**：真实窗口 200% DPI/高对比/其他语言的超长提示文本实机观感待用户验收；7 天 soak、空闲工作集 ≤80 MB 等其他 0.4.0 门禁未变；无新增依赖/线程/反射，未修改 AwAUI。
+
+## 36. 用户实机验收补充（2026-12-26）
+
+- **用户实测反馈**：
+  - 200% DPI、高对比度与长提示文本场景实测未发现问题（对应 §35 提示框换行修复与既有界面验收）。
+  - **7 天 soak 未发现问题**；**空闲工作集可降至 80 MB 以下**，满足既有 ≤80 MB 空闲工作集门禁（未记录具体峰值数值，不补写推测数据）。
+- **文档同步**：`docs/wintask-task-list.md` 将 0.4-005 标记完成并更新 0.4-004 的人工实测说明；0.4-004 中 Narrator/NVDA、中文 IME 等剩余人工验收项仍保留为待补；0.3.0 历史验证记录与 README 中“0.3.0 发布时 114–120 MB / 7 天 soak 未执行”的归档表述保持历史原样，不回写历史测量值。
+- **结论**：截至 2026-12-26，0.4.0 已无已报告的 soak 与空闲工作集阻塞项；本轮用户反馈为实机验收结论，未新增自动化基准或修改运行时代码。
