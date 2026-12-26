@@ -313,4 +313,17 @@ internal static unsafe partial class NativeMethods
 
     [LibraryImport("gdi32.dll", SetLastError = true)]
     internal static partial int DeleteObject(nint obj);
+
+    // ---- Native Wifi (WLAN API) ----
+    [LibraryImport("wlanapi.dll")]
+    internal static partial uint WlanOpenHandle(uint clientVersion, nint reserved, out uint negotiatedVersion, out nint clientHandle);
+
+    [LibraryImport("wlanapi.dll")]
+    internal static partial uint WlanCloseHandle(nint clientHandle, nint reserved);
+
+    [LibraryImport("wlanapi.dll")]
+    internal static partial uint WlanQueryInterface(nint clientHandle, ref Guid interfaceGuid, int opCode, nint reserved, out uint dataSize, out nint data, out int opcodeValueType);
+
+    [LibraryImport("wlanapi.dll")]
+    internal static partial void WlanFreeMemory(nint memory);
 }

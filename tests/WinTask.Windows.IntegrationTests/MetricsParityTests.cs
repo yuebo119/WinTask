@@ -1,4 +1,5 @@
 using System;
+using System.Buffers.Binary;
 using System.Threading.Tasks;
 
 namespace WinTask.Windows.IntegrationTests;
@@ -36,6 +37,23 @@ public sealed class MetricsParityTests
         await Assert.That(HardwareInfoSource.ComputeHardwareReservedBytes(null, 8_282_701_824)).IsNull();
         await Assert.That(HardwareInfoSource.ComputeHardwareReservedBytes(0, 0)).IsNull();
         await Assert.That(HardwareInfoSource.ComputeHardwareReservedBytes(8_282_701_823, 8_282_701_824)).IsNull();
+    }
+
+    [Test]
+    public async Task Wifi_phy_type_maps_to_task_manager_connection_labels()
+    {
+        var attributes = new byte[604];
+        BinaryPrimitives.WriteUInt32LittleEndian(attributes.AsSpan(0), 1);
+        BinaryPrimitives.WriteUInt32LittleEndian(attributes.AsSpan(568), 8);
+        await Assert.That(WlanProbe.ParseCurrentPhyType(attributes)).IsEqualTo((uint?)8);
+        await Assert.That(WlanProbe.PhyTypeLabel(8)).IsEqualTo("802.11ac");
+        await Assert.That(WlanProbe.PhyTypeLabel(7)).IsEqualTo("802.11n");
+        await Assert.That(WlanProbe.PhyTypeLabel(10)).IsEqualTo("802.11ax");
+        await Assert.That(WlanProbe.PhyTypeLabel(0)).IsNull();
+
+        BinaryPrimitives.WriteUInt32LittleEndian(attributes.AsSpan(0), 0);
+        await Assert.That(WlanProbe.ParseCurrentPhyType(attributes)).IsNull();
+        await Assert.That(WlanProbe.ParseCurrentPhyType(attributes.AsSpan(0, 100))).IsNull();
     }
 
     [Test]

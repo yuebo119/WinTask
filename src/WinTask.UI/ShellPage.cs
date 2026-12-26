@@ -789,6 +789,7 @@ public sealed class ShellPage : Component
             case AppPage.Performance:
                 _performancePage ??= new PerformancePage { Model = model };
                 _performancePage.Model = model;
+                _performancePage.LiveClock = AutoRefresh;
                 content.Children.Add(_performancePage);
                 break;
             case AppPage.Services:

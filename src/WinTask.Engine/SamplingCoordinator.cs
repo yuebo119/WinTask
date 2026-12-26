@@ -131,9 +131,14 @@ public sealed class SamplingCoordinator : IDisposable
 
     public IReadOnlyList<SourceHealth> GetSourceHealth() => _health.SnapshotAll();
 
-    /// <summary>Sampling loop: sample once, wait for the current interval, repeat.</summary>
+    /// <summary>
+    /// Sampling loop with a wall-clock deadline: each sample starts on the interval boundary by
+    /// subtracting the previous sample duration (no cumulative drift); an overrun resynchronizes
+    /// immediately instead of adding another interval of idle delay.
+    /// </summary>
     public async Task RunAsync(CancellationToken cancellationToken)
     {
+        long nextDue = _timeProvider.GetTimestamp();
         while (!cancellationToken.IsCancellationRequested)
         {
             if (!IsPaused)
@@ -150,15 +155,51 @@ public sealed class SamplingCoordinator : IDisposable
                 }
             }
 
+            (nextDue, TimeSpan delay) = PlanNextTick(
+                nextDue,
+                _timeProvider.GetTimestamp(),
+                IntervalMilliseconds,
+                _timeProvider.TimestampFrequency);
+            if (delay <= TimeSpan.Zero)
+            {
+                continue;
+            }
+
             try
             {
-                await Task.Delay(TimeSpan.FromMilliseconds(IntervalMilliseconds), _timeProvider, cancellationToken).ConfigureAwait(false);
+                await Task.Delay(delay, _timeProvider, cancellationToken).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
                 break;
             }
         }
+    }
+
+    /// <summary>Advances a fixed-rate deadline; returns zero delay when the tick overran the interval.</summary>
+    internal static (long NextDueTicks, TimeSpan Delay) PlanNextTick(
+        long nextDueTicks,
+        long nowTicks,
+        int intervalMilliseconds,
+        long timestampFrequency)
+    {
+        if (intervalMilliseconds <= 0 || timestampFrequency <= 0)
+        {
+            return (nowTicks, TimeSpan.Zero);
+        }
+
+        double intervalTicks = intervalMilliseconds * ((double)timestampFrequency / 1000d);
+        if (nowTicks - nextDueTicks >= intervalTicks)
+        {
+            nextDueTicks = nowTicks;
+        }
+        else
+        {
+            nextDueTicks += (long)intervalTicks;
+        }
+
+        double remainingMs = (nextDueTicks - nowTicks) * 1000d / timestampFrequency;
+        return (nextDueTicks, remainingMs > 0d ? TimeSpan.FromMilliseconds(remainingMs) : TimeSpan.Zero);
     }
 
     /// <summary>Forces one full sampling cycle (also used by tests and manual refresh).</summary>

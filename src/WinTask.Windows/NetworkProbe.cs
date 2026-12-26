@@ -108,6 +108,11 @@ internal static unsafe class NetworkProbe
                     : address?.Mac;
                 (string? driverVersion, string? driverDate) = GetDriverInfo(row->InterfaceGuid);
                 long linkSpeed = (long)Math.Max(row->TransmitLinkSpeed, row->ReceiveLinkSpeed);
+                string adapterType = type == 71
+                    && WlanProbe.TryGetCurrentPhyType(row->InterfaceGuid, out uint phyType)
+                    && WlanProbe.PhyTypeLabel(phyType) is { } phyLabel
+                        ? phyLabel
+                        : AdapterTypeName(type);
 
                 result.Add(new AdapterSnapshot(
                     alias,
@@ -119,7 +124,7 @@ internal static unsafe class NetworkProbe
                     address?.Ipv6,
                     linkSpeed,
                     true,
-                    AdapterTypeName(type),
+                    adapterType,
                     driverVersion,
                     driverDate,
                     row->InOctets,

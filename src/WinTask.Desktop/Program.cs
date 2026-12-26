@@ -231,7 +231,7 @@ public static class Program
         {
             IsBackground = true,
             Name = "WinTask-Sampler",
-            Priority = ThreadPriority.BelowNormal,
+            Priority = ThreadPriority.Normal,
         };
         samplerThread.Start();
 

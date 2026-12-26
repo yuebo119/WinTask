@@ -71,6 +71,9 @@ public sealed class PerformancePage : Component
 
     public AppModel? Model { get; set; }
 
+    /// <summary>When true (live window), uptime advances from the snapshot timestamp to paint time.</summary>
+    public bool LiveClock { get; set; }
+
     public PerformancePage()
     {
         _sidebarSplitter = new SplitterHandle
@@ -2802,7 +2805,7 @@ public sealed class PerformancePage : Component
         return builder.ToString();
     }
 
-    private static Node BuildStatsCard(AppModel model, SnapshotView snapshot, PerformanceResource resource, HardwareOverview hardware)
+    private Node BuildStatsCard(AppModel model, SnapshotView snapshot, PerformanceResource resource, HardwareOverview hardware)
     {
         SystemMetrics system = snapshot.System;
         var metrics = new List<(string Label, string Value)>();
@@ -2817,7 +2820,7 @@ public sealed class PerformancePage : Component
                 metrics.Add(("进程", system.Cpu.ProcessCount.ToString(CultureInfo.InvariantCulture)));
                 metrics.Add(("线程", system.Cpu.ThreadCount.ToString(CultureInfo.InvariantCulture)));
                 metrics.Add(("句柄", system.Cpu.HandleCount.ToString(CultureInfo.InvariantCulture)));
-                metrics.Add(("正常运行时间", FormatUptime(system.Cpu.UptimeSeconds)));
+                metrics.Add(("正常运行时间", FormatUptime(DisplayUptimeSeconds(snapshot))));
                 facts.Add(("基准速度", MetricFormatter.FormatFrequencyMhz(hardware.Cpu.BaseFrequencyMhz ?? (system.Cpu.BaseFrequencyMhz.HasValue ? system.Cpu.BaseFrequencyMhz.Value : null))));
                 facts.Add(("插槽", hardware.Cpu.NumaNodes is { } numa ? Math.Max(1, numa).ToString(CultureInfo.InvariantCulture) : "—"));
                 facts.Add(("内核", system.Cpu.PhysicalCoreCount.ToString(CultureInfo.InvariantCulture)));
@@ -2909,6 +2912,26 @@ public sealed class PerformancePage : Component
         }
 
         return BuildSummaryStats(kindClass, metrics, facts);
+    }
+
+    private long DisplayUptimeSeconds(SnapshotView snapshot) =>
+        LiveClock
+            ? ResolveDisplayUptimeSeconds(snapshot.System.Cpu.UptimeSeconds, snapshot.TimestampUnixMs, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds())
+            : snapshot.System.Cpu.UptimeSeconds;
+
+    /// <summary>
+    /// Advances the sampled uptime by the elapsed time since the snapshot was taken so the clock
+    /// shown at paint time is current even if sampling or rendering finished late.
+    /// </summary>
+    internal static long ResolveDisplayUptimeSeconds(long sampledUptimeSeconds, long snapshotTimestampUnixMs, long nowUnixMs)
+    {
+        if (sampledUptimeSeconds <= 0 || snapshotTimestampUnixMs <= 0)
+        {
+            return sampledUptimeSeconds;
+        }
+
+        long elapsedMs = nowUnixMs - snapshotTimestampUnixMs;
+        return elapsedMs > 0 ? sampledUptimeSeconds + elapsedMs / 1000 : sampledUptimeSeconds;
     }
 
     private static string FormatUptime(long seconds)

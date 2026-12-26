@@ -8,4 +8,7 @@
   <ItemGroup>
     <ProjectReference Include="..\WinTask.Domain\WinTask.Domain.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="WinTask.Engine.Tests" />
+  </ItemGroup>
 </Project>

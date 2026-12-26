@@ -4,7 +4,7 @@
 
 | 项目 | 内容 |
 |---|---|
-| 文档版本 | v1.18（2026-12-26，GPU 硬件保留显存对齐（ADR-0051）：驱动报告总量 `HardwareInformation.qwMemorySize` 按 128 MiB 物理颗粒向上对齐为标称容量后减 DXGI `DedicatedVideoMemory`；NVIDIA 8151→8192 MiB 得 293 MB，AMD 512 MiB 保持 26.2 MB）；v1.17（2026-12-26，分组边界补强（ADR-0050）：系统宿主边界要求 Windows 路径、清单未知时同包族多 AUMID 推断多应用包、强身份根优先用户会话（可见窗口仍最优先）、可见窗口单行归入应用、工具/owner/零尺寸窗口过滤且保留最小化窗口）；v1.16（2026-12-26，任务管理器对齐：系统内存“已缓存”改为 `Modified + ModifiedNoWrite + Standby（全部优先级）`（`SystemMemoryListInformation`，失败回退 `GetPerformanceInfo.SystemCache`）；“已压缩”读取 `Memory Compression` 进程工作集，无可压缩进程时为真实 0 MB；磁盘活动时间改为 `100 − % Idle Time`（不再用会随并发请求漂移的 `% Disk Time`）；磁盘容量取物理设备长度 `IOCTL_DISK_GET_DRIVE_GEOMETRY_EX`（回退卷总和）；类型按介质 SSD/HDD；页面文件解析 `ExistingPageFiles` 及无盘符 `PagingFiles`）；v1.15（2026-12-26，统一进程分组规则（ADR-0050）——身份优先级 Work Unit > 包/AUMID > 校验进程树 > 规范化完整路径+会话兜底；包/显式 AUMID 键统一为 `pkg:`/`aumid:`，Work Unit 由 PDH `Host Process ID`/`App Owner Process ID` 配对并校验存活 owner/冲突回退，关键进程 `IsProcessCritical` 入列；组模型每快照构建一次并复用投影，内部键与显示字段分离、折叠状态按行键迁移；分区按真实窗口/关键进程/系统路径/包用户应用/第三方路径判定）；v1.14（2026-12-26，打包应用窗口归属与包身份聚合（ADR-0048）：简化窗口归属由 ApplicationFrameWindow 子 CoreWindow PID 决定并排除 DWM cloaked 窗口；单应用包 `pfn:`/多应用包 `aumid:` 分组、包根优先级、纯文本显示名与 PNG Logo 回退，汇总/N/A/排序不变）；v1.13（2026-12-25，进程表分区折叠与全单元格资源色热图：分区标题可折叠并显示条目数+汇总值，搜索自动展开；CPU/CPU 工具/内存/磁盘/网络/GPU 所有资源单元格按四档阈值着色并采用对应资源主图色系；此前 v1.12：正常运行时间 `d:hh:mm:ss`；v1.11：0.4-016/ADR-0045 GPU 温度/核心与显存时钟改由 D3DKMT 性能数据采集；引擎名称规范化与序号排序；专用显存总量 = DXGI 专用 + 硬件保留（`qwMemorySize − DXGI DedicatedVideoMemory`）；DirectX 版本含 Feature Level；物理位置解析 PCI 总线/设备/功能；GPU 总内存与紧凑 `used/total` 显示；移除硬件详情 Sheet 口径；v1.10：每逻辑处理器实时频率公式（PDH `Processor Frequency × % Processor Performance / 100` 后台刷新、首拍回退总体平均）与速度/统计逐拍刷新、内存 `GetPerformanceInfo` 500 ms TTL 口径；v1.9：ETW IPv6、网络物理链路容量、统计栏不截断） |
+| 文档版本 | v1.19（2026-12-26，Wi-Fi 连接类型改由 Native Wifi API 读取当前连接 `dot11PhyType` 映射为 `802.11ac`/`802.11ax`/`802.11n` 等（失败/未连接回退 `Wi-Fi (802.11)`）；采样循环改为固定 1 s 截止时刻（扣除单拍采样耗时，超时立即重同步），采样线程优先级 Normal；性能页正常运行时间在实时模式下按快照时间戳外推到绘制时刻，避免高负载下秒数跳跃与滞后）；v1.18（2026-12-26，GPU 硬件保留显存对齐（ADR-0051）：驱动报告总量 `HardwareInformation.qwMemorySize` 按 128 MiB 物理颗粒向上对齐为标称容量后减 DXGI `DedicatedVideoMemory`；NVIDIA 8151→8192 MiB 得 293 MB，AMD 512 MiB 保持 26.2 MB）；v1.17（2026-12-26，分组边界补强（ADR-0050）：系统宿主边界要求 Windows 路径、清单未知时同包族多 AUMID 推断多应用包、强身份根优先用户会话（可见窗口仍最优先）、可见窗口单行归入应用、工具/owner/零尺寸窗口过滤且保留最小化窗口）；v1.16（2026-12-26，任务管理器对齐：系统内存“已缓存”改为 `Modified + ModifiedNoWrite + Standby（全部优先级）`（`SystemMemoryListInformation`，失败回退 `GetPerformanceInfo.SystemCache`）；“已压缩”读取 `Memory Compression` 进程工作集，无可压缩进程时为真实 0 MB；磁盘活动时间改为 `100 − % Idle Time`（不再用会随并发请求漂移的 `% Disk Time`）；磁盘容量取物理设备长度 `IOCTL_DISK_GET_DRIVE_GEOMETRY_EX`（回退卷总和）；类型按介质 SSD/HDD；页面文件解析 `ExistingPageFiles` 及无盘符 `PagingFiles`）；v1.15（2026-12-26，统一进程分组规则（ADR-0050）——身份优先级 Work Unit > 包/AUMID > 校验进程树 > 规范化完整路径+会话兜底；包/显式 AUMID 键统一为 `pkg:`/`aumid:`，Work Unit 由 PDH `Host Process ID`/`App Owner Process ID` 配对并校验存活 owner/冲突回退，关键进程 `IsProcessCritical` 入列；组模型每快照构建一次并复用投影，内部键与显示字段分离、折叠状态按行键迁移；分区按真实窗口/关键进程/系统路径/包用户应用/第三方路径判定）；v1.14（2026-12-26，打包应用窗口归属与包身份聚合（ADR-0048）：简化窗口归属由 ApplicationFrameWindow 子 CoreWindow PID 决定并排除 DWM cloaked 窗口；单应用包 `pfn:`/多应用包 `aumid:` 分组、包根优先级、纯文本显示名与 PNG Logo 回退，汇总/N/A/排序不变）；v1.13（2026-12-25，进程表分区折叠与全单元格资源色热图：分区标题可折叠并显示条目数+汇总值，搜索自动展开；CPU/CPU 工具/内存/磁盘/网络/GPU 所有资源单元格按四档阈值着色并采用对应资源主图色系；此前 v1.12：正常运行时间 `d:hh:mm:ss`；v1.11：0.4-016/ADR-0045 GPU 温度/核心与显存时钟改由 D3DKMT 性能数据采集；引擎名称规范化与序号排序；专用显存总量 = DXGI 专用 + 硬件保留（`qwMemorySize − DXGI DedicatedVideoMemory`）；DirectX 版本含 Feature Level；物理位置解析 PCI 总线/设备/功能；GPU 总内存与紧凑 `used/total` 显示；移除硬件详情 Sheet 口径；v1.10：每逻辑处理器实时频率公式（PDH `Processor Frequency × % Processor Performance / 100` 后台刷新、首拍回退总体平均）与速度/统计逐拍刷新、内存 `GetPerformanceInfo` 500 ms TTL 口径；v1.9：ETW IPv6、网络物理链路容量、统计栏不截断） |
 | 产品 | WinTask（开发期统一名称；对外公开品牌待商业化前再评估） |
 | 适用范围 | 0.1.0 全部指标；0.2.0/0.3.0 新增指标在本文件追加章节 |
 | 关联文档 | `docs/wintask-architecture-design.md`、`docs/wintask-ui-ux-spec.md`、`docs/wintask-task-list.md`、`docs/wintask-test-performance-plan.md` |
@@ -18,6 +18,7 @@
 
 - 单调时钟（`QueryPerformanceCounter`/`QueryUnbiasedInterruptTime` 校验）；墙上时钟仅用于展示/历史索引。
 - 前台采样间隔 1 s（0.2.0 起可配 **0.5/1/2/5 s**，默认 1 s）；后台/最小化 5 s；暂停刷新时保留最后快照并标记 `Stale`。
+- 采样调度为固定截止时刻：下一拍在 `上一拍开始 + 间隔` 边界启动，自动扣除本拍采样耗时；单拍超过间隔时立即开始下一拍并重同步相位，不在采样耗时之上再叠加完整间隔；采样线程使用 Normal 优先级，避免高负载时低优先级饿死导致快照与时间显示滞后。
 - 首个样本无前值：速率/百分比类显示 `—`（N/A），不显示 0。
 - 过期阈值：`now - sampleTimestamp > max(2 × interval, 2.5 s)` 标 `Stale`；仅在底部状态栏显示警示色 `数据过期` 并保留最后更新时间，不显示进程页横幅、不改变旧值/行样式；暂停状态不计为 Stale；新快照到达自动清除；旧值只读展示、不伪造新值。
 - 图表窗口默认 60 s；横轴右端为当前；缺测留空，不插值。
@@ -123,7 +124,7 @@ cpuUtilityFallback = standardCpuPercent × (currentFrequencyHz / baseFrequencyHz
 | 虚拟化 | 固件/CPUID/系统信息 | `—` |
 | L1/L2/L3 | 注册表/`GetLogicalProcessorInformationEx`/CPUID | `—` |
 | 进程/线程/句柄 | 当前快照计数 | `—` |
-| 正常运行时间 | `GetTickCount64`/系统启动时间；展示格式与 Windows 任务管理器一致 `d:hh:mm:ss`（如 `0:20:26:49`，英文同） | `—` |
+| 正常运行时间 | `GetTickCount64`/系统启动时间；展示格式与 Windows 任务管理器一致 `d:hh:mm:ss`（如 `0:20:26:49`，英文同）；实时窗口（`LiveClock`/AutoRefresh）在绘制时按快照时间戳外推已过秒数，快照延迟或渲染延迟不再让时间显示停在旧值 | `—` |
 | 指令集 | CPUID 支持位映射为 25 项 chips（按 CPU 实际能力显示） | 不可得时不显示该项 |
 | C1/C2/C3 空闲状态 | 处理器电源/PDH 计数器提供的空闲状态占比/驻留；按逻辑处理器汇总 | 平台/权限不可得 `—` |
 | NUMA 节点 | `GetNumaHighestNodeNumber`/`GetNumaNodeProcessorMaskEx` 与每节点利用率（按节点逻辑处理器平均） | 不支持隐藏/`—` |
@@ -240,7 +241,7 @@ cpuUtilityFallback = standardCpuPercent × (currentFrequencyHz / baseFrequencyHz
 | 指标 | 定义 | 来源 |
 |---|---|---|
 | 适配器发送/接收 | 适配器字节差 ÷ Δwall | `GetIfTable2`/PDH Network Interface |
-| 连接类型/名称/DNS/IPv4/IPv6 | 适配器信息 | IP Helper API |
+| 连接类型/名称/DNS/IPv4/IPv6 | 适配器信息；Wi-Fi 连接类型读取当前连接 PHY 类型并映射为 `802.11ac`/`802.11ax`/`802.11n`/`802.11be` 等 IEEE 名称，失败或未连接回退 `Wi-Fi (802.11)` | IP Helper API + Native Wifi API（`WlanOpenHandle`/`WlanQueryInterface(wlan_intf_opcode_current_connection)`，标准权限） |
 | 链路速度/物理地址/MTU/驱动版本/驱动日期 | 适配器信息 | IP Helper（`GetAdaptersAddresses`）/注册表 |
 | 吞吐量图与 tooltip | 发送/接收两条线，纵轴自适应 Kbps/Mbps；tooltip 同时显示 Mbps 与 KB/s（1 Mbps = 1000 Kbps；KB/s = Mbps × 125，按 1000 进制字节） | 上述 |
 | 流量统计 | 会话累计发送/接收字节/速率（详情） | 适配器计数差/PDH |
@@ -414,3 +415,4 @@ score = 0.50 * C + 0.35 * G + 0.15 * D                 // 0–100
 | v1.16 | 2026-12-26 | 任务管理器数值对齐：内存“已缓存”= Modified + ModifiedNoWrite + Standby（`SystemMemoryListInformation`，回退 `SystemCache`）；“已压缩”= `Memory Compression` 工作集（无进程时 0 MB）；磁盘活动时间 = `100 − % Idle Time`；容量 = 物理盘长度；类型按介质 SSD/HDD；页面文件修复 `ExistingPageFiles`/无盘符 `PagingFiles` 解析 |
 | v1.17 | 2026-12-26 | 分组边界补强（ADR-0050）：系统宿主边界要求宿主名单 + Windows 目录路径（缺失路径保守按名单，Windows 目录外同名程序按普通程序）；AppxManifest 清单已知以清单为准，未知时同包族 ≥2 个 AUMID 推断多应用包；强身份根选择可见窗口 → 非 Session 0 用户会话 → 创建时间 → PID；可见窗口单行（含系统宿主）归入应用；可见窗口过滤排除无 `WS_EX_APPWINDOW` 的工具/owner 附属窗口与非最小化零尺寸窗口，保留最小化窗口 |
 | v1.18 | 2026-12-26 | GPU 硬件保留显存（ADR-0051）：对齐 Windows 任务管理器，标称物理显存 = `qwMemorySize` 向上对齐 128 MiB 颗粒，保留 = 标称 − DXGI `DedicatedVideoMemory`；RTX 5060 Laptop 由 252 MB 改为 293 MB，AMD 610M 保持 26.2 MB |
+| v1.19 | 2026-12-26 | Wi-Fi 连接类型经 WLAN API 读取 PHY 类型（802.11ac 等）；采样循环固定截止时刻并扣除采样耗时、采样线程 Normal 优先级；性能页正常运行时间按快照时间戳外推至绘制时刻，解决高负载下秒数跳跃和滞后 |
