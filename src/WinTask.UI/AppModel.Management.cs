@@ -1376,11 +1376,22 @@ public sealed partial class AppModel
 
     public void AutoFitColumn(ProcessColumnKey key)
     {
+        if (key == ProcessColumnKey.Name)
+        {
+            // The name column is the elastic column: auto-fit returns it to flexible fill
+            // instead of locking it to a content estimate and leaving blank space on the right.
+            ResetColumnWidth(key);
+            if (Ui.Peek().ContextMenu is not null)
+            {
+                UpdateUi(s => s with { ContextMenu = null });
+            }
+
+            return;
+        }
+
         SnapshotView snapshot = Snapshot.Peek();
-        List<ProcessColumnKey> columns = VisibleColumns();
         double width = EstimateColumnWidth(key, snapshot.Rows);
         SetColumnWidth(key, width);
-        _ = columns;
     }
 
     public void AutoFitAllColumns()
@@ -1388,9 +1399,13 @@ public sealed partial class AppModel
         SnapshotView snapshot = Snapshot.Peek();
         UiState ui = Ui.Peek();
         var widths = new Dictionary<ProcessColumnKey, double>(ui.ColumnWidths);
+        widths.Remove(ProcessColumnKey.Name);
         foreach (ProcessColumnKey key in VisibleColumns())
         {
-            widths[key] = ProcessColumnLayout.ClampWidth(key, EstimateColumnWidth(key, snapshot.Rows));
+            if (key != ProcessColumnKey.Name)
+            {
+                widths[key] = EstimateColumnWidth(key, snapshot.Rows);
+            }
         }
 
         Ui.Update(s => s with { ColumnWidths = widths, ContextMenu = null });
@@ -1399,7 +1414,7 @@ public sealed partial class AppModel
 
     private static double EstimateColumnWidth(ProcessColumnKey key, ProcessRowCollection rows)
     {
-        int maxChars = ProcessColumnLayout.ShortTitle(key).Length + 2;
+        double maxTextWidth = EstimateTextWidth(ProcessColumnLayout.ShortTitle(key));
         int step = rows.Length > 800 ? rows.Length / 800 : 1;
         for (int i = 0; i < rows.Length; i += step)
         {
@@ -1437,13 +1452,40 @@ public sealed partial class AppModel
                 ProcessColumnKey.Signature => row.Signature ?? "—",
                 _ => string.Empty,
             };
-            if (text.Length > maxChars)
+            double textWidth = EstimateTextWidth(text);
+            if (textWidth > maxTextWidth)
             {
-                maxChars = text.Length;
+                maxTextWidth = textWidth;
             }
         }
 
-        return ProcessColumnLayout.ClampWidth(key, Math.Min(420, maxChars * 7.2 + 28));
+        return ProcessColumnLayout.ClampWidth(key, Math.Min(420, maxTextWidth + 24));
+    }
+
+    private static double EstimateTextWidth(string? text)
+    {
+        if (string.IsNullOrEmpty(text))
+        {
+            return 0;
+        }
+
+        double width = 0;
+        for (int i = 0; i < text.Length; i++)
+        {
+            char c = text[i];
+            width += c switch
+            {
+                >= '\u2E80' => 12.8,
+                >= 'A' and <= 'Z' => 8.1,
+                >= '0' and <= '9' => 7.5,
+                ' ' => 3.8,
+                '.' or ',' or ':' or '/' or '%' or '·' or '-' or '(' or ')' => 4.4,
+                >= 'a' and <= 'z' => 7.0,
+                _ => 7.2,
+            };
+        }
+
+        return width;
     }
 
     public void SetDetailSheetWidth(double width, bool persist = true)

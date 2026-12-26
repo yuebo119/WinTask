@@ -739,6 +739,7 @@ public sealed class ProcessTable : Component
         }
 
         bool rowsChanged = !ReferenceEquals(Rows, table.Rows);
+        bool layoutChanged = !ReferenceEquals(Columns, table.Columns) || !ReferenceEquals(Widths, table.Widths);
         Model = table.Model;
         Rows = table.Rows;
         SearchText = table.SearchText;
@@ -787,6 +788,10 @@ public sealed class ProcessTable : Component
         _activeLayout = null;
         _headerLayout = null;
         _paintVersion++;
+        if (layoutChanged)
+        {
+            ApplyLayoutOverride(CurrentViewportWidth());
+        }
     }
 
     private Node BuildHeader()

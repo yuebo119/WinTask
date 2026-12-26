@@ -7222,6 +7222,125 @@ public sealed class ProcessTableHeadlessTests
     }
 
     [Test]
+    public async Task Process_table_auto_width_fits_content_and_restores_elastic_name_column()
+    {
+        AppRuntime runtime = CreateRuntime();
+        await runtime.Sampler.SampleOnceAsync();
+        await runtime.Sampler.SampleOnceAsync();
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames(20);
+        AppModel model = page.Model!;
+        model.AutoSave = false;
+
+        List<ProcessColumnKey> columns = model.VisibleColumns();
+        Element TableRoot() => host.FindAll(e => HasClassToken(e, "wt-pt")).First();
+        List<(ProcessColumnKey Key, double Width)> HeaderWidths()
+        {
+            List<Element> headers = host.FindAll(e => HasClassToken(e, "wt-pt-head-cell"));
+            return headers.Select((h, i) => (columns[i], (double)h.GetBoundingClientRect().Width)).ToList();
+        }
+
+        double WidthOf(List<(ProcessColumnKey Key, double Width)> widths, ProcessColumnKey key) =>
+            widths.First(p => p.Key == key).Width;
+        double TotalOf(List<(ProcessColumnKey Key, double Width)> widths) => widths.Sum(p => p.Width);
+
+        await Assert.That(HeaderWidths().Count).IsEqualTo(columns.Count);
+        List<(ProcessColumnKey Key, double Width)> before = HeaderWidths();
+        double tableWidth = TableRoot().GetBoundingClientRect().Width;
+        await Assert.That(TotalOf(before)).IsCloseTo(tableWidth, 2.5d).Because("the initial elastic name column fills the table width");
+        double nameBefore = WidthOf(before, ProcessColumnKey.Name);
+        await Assert.That(nameBefore).IsGreaterThan(300d);
+
+        // Updating a stored width must immediately refresh the rendered column tracks, even when
+        // the root table already carries a --wt-cols style override from layout measurement.
+        model.SetColumnWidth(ProcessColumnKey.Cpu, 160);
+        host.RunFrames(20);
+        List<(ProcessColumnKey Key, double Width)> afterSet = HeaderWidths();
+        await Assert.That(WidthOf(afterSet, ProcessColumnKey.Cpu)).IsCloseTo(160d, 1d).Because("an explicit CPU width applies to the rendered grid without waiting for a resize gesture");
+        await Assert.That(WidthOf(afterSet, ProcessColumnKey.Name)).IsCloseTo(nameBefore - (160d - WidthOf(before, ProcessColumnKey.Cpu)), 2.5d).Because("the elastic name column absorbs the explicit data-column width");
+        await Assert.That(TotalOf(afterSet)).IsCloseTo(tableWidth, 2.5d);
+
+        // Auto-fit all data columns to their content while leaving the name column elastic.
+        model.AutoFitAllColumns();
+        host.RunFrames(20);
+        List<(ProcessColumnKey Key, double Width)> afterAll = HeaderWidths();
+        await Assert.That(model.Ui.Peek().ColumnWidths.ContainsKey(ProcessColumnKey.Name)).IsFalse().Because("auto width returns the name column to elastic fill instead of locking it to a content estimate");
+        await Assert.That(WidthOf(afterAll, ProcessColumnKey.Cpu)).IsLessThan(104d).Because("auto width shrinks CPU to its content instead of keeping the default width");
+        await Assert.That(WidthOf(afterAll, ProcessColumnKey.Cpu)).IsGreaterThanOrEqualTo(ProcessColumnLayout.MinWidth(ProcessColumnKey.Cpu));
+        await Assert.That(WidthOf(afterAll, ProcessColumnKey.Power)).IsGreaterThanOrEqualTo(140d).Because("wide CJK headers and values stay readable under the improved text width estimate");
+        await Assert.That(WidthOf(afterAll, ProcessColumnKey.Name)).IsGreaterThan(nameBefore).Because("the fitted data columns release width back to the elastic name column");
+        await Assert.That(TotalOf(afterAll)).IsCloseTo(tableWidth, 2.5d).Because("auto width keeps the table filled to the viewport with no blank right edge");
+        foreach ((ProcessColumnKey key, double width) in afterAll)
+        {
+            if (key == ProcessColumnKey.Name)
+            {
+                await Assert.That(width).IsGreaterThanOrEqualTo(ProcessColumnLayout.MinNameWidth).Because("the elastic name column fills the remaining width and may exceed its manual cap");
+            }
+            else
+            {
+                await Assert.That(width).IsBetween(ProcessColumnLayout.MinWidth(key), ProcessColumnLayout.MaxWidth(key) + 0.05d);
+            }
+        }
+
+        // Auto-fitting the name column clears its fixed override and restores flexible fill.
+        model.SetColumnWidth(ProcessColumnKey.Name, 400);
+        host.RunFrames(20);
+        await Assert.That(WidthOf(HeaderWidths(), ProcessColumnKey.Name)).IsCloseTo(400d, 1d);
+        model.AutoFitColumn(ProcessColumnKey.Name);
+        host.RunFrames(20);
+        List<(ProcessColumnKey Key, double Width)> afterNameFit = HeaderWidths();
+        await Assert.That(model.Ui.Peek().ColumnWidths.ContainsKey(ProcessColumnKey.Name)).IsFalse();
+        await Assert.That(WidthOf(afterNameFit, ProcessColumnKey.Name)).IsGreaterThan(400d).Because("auto-fitting the name column restores elastic fill");
+        await Assert.That(TotalOf(afterNameFit)).IsCloseTo(tableWidth, 2.5d);
+
+        // Double-clicking a data-column resizer auto-fits that column to its content.
+        model.SetColumnWidth(ProcessColumnKey.Cpu, 160);
+        host.RunFrames(20);
+        Element cpuHeader = host.FindAll(e => HasClassToken(e, "wt-pt-head-cell")).First(e => e.TextContent.StartsWith("CPU", StringComparison.Ordinal));
+        Element resizer = cpuHeader.Children.First(e => HasClass(e, "wt-col-resizer"));
+        Rect handle = resizer.GetBoundingClientRect();
+        double x = handle.Left + (handle.Width / 2d);
+        double y = handle.Top + (handle.Height / 2d);
+        SendPointer(host, RawPointerEventType.Down, x, y, PointerButtons.Left, PointerButtons.Left);
+        SendPointer(host, RawPointerEventType.Up, x, y, PointerButtons.Left, PointerButtons.None);
+        SendPointer(host, RawPointerEventType.Down, x, y, PointerButtons.Left, PointerButtons.Left);
+        SendPointer(host, RawPointerEventType.Up, x, y, PointerButtons.Left, PointerButtons.None);
+        host.RunFrames(20);
+        List<(ProcessColumnKey Key, double Width)> afterDoubleClick = HeaderWidths();
+        await Assert.That(WidthOf(afterDoubleClick, ProcessColumnKey.Cpu)).IsLessThan(120d).Because("double-clicking the CPU divider fits it to its content");
+        await Assert.That(TotalOf(afterDoubleClick)).IsCloseTo(tableWidth, 2.5d).Because("name remains elastic after a single-column auto-fit");
+
+        // The column dialog's Auto width action uses the same fitting path and updates the visible table.
+        host.Resize(960, 600);
+        host.RunFrames(20);
+        model.SetColumnWidth(ProcessColumnKey.Cpu, 160);
+        host.RunFrames(20);
+        model.OpenColumnDialog();
+        host.RunFrames(20);
+        Element autoWidthButton = host.FindAll(e => HasClassToken(e, "wt-btn") && e.TextContent.Contains("自动宽度", StringComparison.Ordinal)).First();
+        ClickElementCenter(host, autoWidthButton);
+        model.CloseColumnDialog();
+        host.RunFrames(20);
+        List<(ProcessColumnKey Key, double Width)> compact = HeaderWidths();
+        double compactTableWidth = TableRoot().GetBoundingClientRect().Width;
+        await Assert.That(WidthOf(compact, ProcessColumnKey.Cpu)).IsLessThan(120d).Because("the column dialog Auto width button updates the rendered columns");
+        await Assert.That(TotalOf(compact)).IsCloseTo(compactTableWidth, 2.5d).Because("auto width fits the minimum window without blank horizontal space");
+        foreach ((ProcessColumnKey key, double width) in compact)
+        {
+            if (key == ProcessColumnKey.Name)
+            {
+                await Assert.That(width).IsGreaterThanOrEqualTo(ProcessColumnLayout.MinNameWidth);
+            }
+            else
+            {
+                await Assert.That(width).IsBetween(ProcessColumnLayout.MinWidth(key), ProcessColumnLayout.MaxWidth(key) + 0.05d);
+            }
+        }
+    }
+
+    [Test]
     public async Task ColumnDialog_advanced_dialog_and_window_picker_work()
     {
         var windows = new FakeWindowService
