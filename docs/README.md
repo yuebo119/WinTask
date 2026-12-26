@@ -25,9 +25,9 @@
 | [wintask-metrics-spec.md](wintask-metrics-spec.md) | 指标定义、公式、数据源、采样、缺失语义、单位与排序 |
 | [wintask-test-performance-plan.md](wintask-test-performance-plan.md) | 测试分层、基准机、性能门禁、黄金截图、soak 与 CI |
 | [wintask-security-ipc-design.md](wintask-security-ipc-design.md) | 威胁模型、权限模型、UAC Helper、IFEO、更新安全、日志与隐私 |
-| [wintask-optimization-plan.md](wintask-optimization-plan.md) | 优化方案 v3.0（未实施项）：移除已落地优化；整合任务管理器/系统计数接口（PDH/ETW）与同类监控工具对照分析，定义实时采样与最新真实数据架构（固定节拍、常驻源 worker、单飞邮箱、无 barrier 最新值发布、源级时间戳/陈旧状态、极端 CPU/IO 降级、探针门禁）与 Wi-Fi 信息补齐任务 RT-01～RT-09 |
-| [wintask-optimization-task-list.md](wintask-optimization-task-list.md) | 历史任务清单 v2.0（UWP/打包应用与 Catalog 两项已实现，保留归档）；最新优化任务见 [wintask-optimization-plan.md](wintask-optimization-plan.md) §5 |
-| [wintask-bluetooth-plan.md](wintask-bluetooth-plan.md) | 性能页蓝牙支持方案 v2.0（未实施）：逐项审计后收敛为按需激活的只读蓝牙页；WinRT 仅限 Windows 适配层，保留 Radio/双 selector/最小 AEP 属性 + Win32 适配器信息；删除电量/事件 Watcher/FromIdAsync/多适配器/冗余模型字段，补强 AOT 门禁、UI 规格与测试矩阵 |
+| [wintask-optimization-plan.md](wintask-optimization-plan.md) | 综合优化方案 v4.0（三方案合一，待评审/分项实施）：整合 ADR-0050 分组基线、实时采样 v3.0 与蓝牙方案 v2.0；列出实时采样与最新真实数据架构（固定节拍、常驻源 worker、单飞邮箱、无 barrier 发布、源级时间戳/新鲜度、极端 CPU/IO 降级、探针门禁）RT-01～RT-09、分组收尾 GR-01～GR-06、蓝牙只读页 BT-01～BT-06 及完整验收/回滚/最优排序 |
+| [wintask-optimization-task-list.md](wintask-optimization-task-list.md) | 历史任务清单 v2.0（UWP/打包应用与 Catalog 两项已实现，保留归档）；最新优化任务见 [wintask-optimization-plan.md](wintask-optimization-plan.md) §4～§7 |
+| [wintask-bluetooth-plan.md](wintask-bluetooth-plan.md) | 性能页蓝牙支持方案 v2.0（已合并到 [wintask-optimization-plan.md](wintask-optimization-plan.md)，保留跳转归档；正文见综合优化方案 §3.3 与 §7，未实施） |
 | [wintask-0.4.0-verification.md](wintask-0.4.0-verification.md) | 0.4.0 进行中验证记录（悬停详情卡、自然光石墨灰暗色主题与清晰边界、性能页 V18 视觉落地、GPU 页与任务管理器数据对齐、移除硬件详情 Sheet、分组行去底色、逻辑处理器实时频率网格、统计实时刷新、管理列表排序、统一模态框、单页滚动设置、MCP 完善、进程列表/树默认折叠与分区级联折叠、全页底栏权限徽标固定最右、标题栏版本标识浅色融合与更新态略深、右侧详情抽屉滑入/滑出与统一详情视觉、哑光陶土危险色、UWP/打包应用窗口归属与身份聚合、Catalog 签名补齐、命令面板统一全局搜索、统一应用分组规则（Work Unit/包/AUMID/受控进程树/规范化路径）、分组双击与详情诊断模块重做、屏幕拾取器准星图标与过时界面文案清理、性能侧栏最小窗口显示修复与统一分隔条拖拽、四数据页顶部工具栏与搜索框统一设计、性能侧栏迷你图当前值端点、进程列表自动宽度修复、设置更新说明合并与树节点双击折叠、提示框文字换行修复、用户实机确认 7 天 soak 与 <80 MB 空闲工作集、自动化结果与未验证项） |
 | [wintask-0.3.0-verification.md](wintask-0.3.0-verification.md) | 0.3.0 实现验证、实测数据、发布复验与未验证项 |
 | [wintask-0.2.0-verification.md](wintask-0.2.0-verification.md) | 0.2.0 实现验证历史记录 |
