@@ -369,18 +369,14 @@ internal static class AppxManifestParser
             }
 
             int nodes = 0;
-            foreach (XElement unused in document.Descendants())
+            List<XElement> applications = [];
+            foreach (XElement element in document.Descendants())
             {
-                _ = unused;
                 if (++nodes > MaxXmlNodes)
                 {
                     return default;
                 }
-            }
 
-            List<XElement> applications = [];
-            foreach (XElement element in document.Descendants())
-            {
                 if (string.Equals(element.Name.LocalName, "Application", StringComparison.OrdinalIgnoreCase))
                 {
                     applications.Add(element);

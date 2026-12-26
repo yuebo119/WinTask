@@ -17,7 +17,6 @@ namespace WinTask.UI;
 /// </summary>
 public sealed class ShellPage : Component
 {
-    private const double TitleBarHeight = 44;
     private readonly State<int> _revision = new(0);
     private Action? _refreshFromSampler;
     private Action<ProcessSnapshot>? _samplerHandler;

@@ -50,7 +50,6 @@ public sealed unsafe class WindowsTrayIcon : IDisposable
     private const uint WindowExTopMost = 0x00000008;
     private const int ShowNoActivate = 4;
     private const uint PositionNoActivate = 0x0010;
-    private const uint PositionShowWindow = 0x0040;
     private const uint MonitorDefaultToNearest = 0x00000002;
     private const uint DrawSingleLine = 0x0020;
     private const uint DrawTop = 0x0000;

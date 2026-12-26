@@ -25,7 +25,6 @@ internal static class CliRunner
     private const int ExitOk = 0;
     private const int ExitFailure = 1;
     private const int ExitUsage = 2;
-    private const int ExitAccessDenied = 3;
     private const int ExitUnavailable = 4;
     private static LanguagePreference s_language = LanguagePreference.System;
 

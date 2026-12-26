@@ -570,17 +570,15 @@ internal sealed class ProcessTablePainter
     private static readonly Color s_powerOff = Color.FromRgba(155, 155, 166, 89);
 
     private const byte StyleBody = 0;
-    private const byte StyleBodyMedium = 1;
-    private const byte StyleGroupName = 2;
-    private const byte StyleStatus = 3;
-    private const byte StyleBadge = 4;
-    private const byte StyleGlyph = 5;
-    private const byte StylePower = 6;
-    private const byte StyleTooltipTitle = 7;
-    private const byte StyleTooltipBody = 8;
-    private const byte StyleTooltipPath = 9;
-    private const byte StyleTooltipMeta = 10;
-    private const byte StyleSectionName = 11;
+    private const byte StyleGroupName = 1;
+    private const byte StyleStatus = 2;
+    private const byte StyleBadge = 3;
+    private const byte StyleGlyph = 4;
+    private const byte StyleTooltipTitle = 5;
+    private const byte StyleTooltipBody = 6;
+    private const byte StyleTooltipPath = 7;
+    private const byte StyleTooltipMeta = 8;
+    private const byte StyleSectionName = 9;
 
     private static readonly string[] s_monoFamilies =
     [
@@ -595,12 +593,10 @@ internal sealed class ProcessTablePainter
     private static readonly ParagraphStyle[] s_styles =
     [
         SingleLine(13f, FontWeight.Normal),
-        SingleLine(13f, FontWeight.Medium),
         SingleLine(13f, FontWeight.SemiBold),
         SingleLine(12f, FontWeight.Normal),
         SingleLine(12f, FontWeight.Medium),
         SingleLine(11f, FontWeight.Bold),
-        SingleLine(12f, FontWeight.Normal),
         SingleLine(12.5f, FontWeight.SemiBold),
         Wrapped(11.5f, FontWeight.Normal, 2),
         MonoWrapped(11f, FontWeight.Normal, 2),

@@ -564,3 +564,22 @@
   3. 性能冒烟在旧预览后台占用的环境下跳转 P95 较 §47 上升约 10–15%（仍 ≤16.7 ms），需在关闭旧预览后的干净环境复测确认是否恢复 13 ms 基线。
   4. 标准发布路径 `artifacts/publish/win-x64/WinTask.exe` 待用户关闭旧预览后重新发布覆盖。
 - **原始数据位置（本地、不入库）**：`TestResults/golden-20261227-7/`、`artifacts/perf/ci.json`、`artifacts/perf/aot-performance-minlayout.json`。
+
+## 49. 冗余代码与文件清理
+
+- **范围与原则**：按用户要求清理不再被引用、已被新实现取代的代码与文件，不改变任何现有 UI/采集/命令/历史行为；保留仍在文档中约定的扩展示例（`IClock`、`IApplicationGroupProvider`/`ApplicationGroupAssignment` 26H2 扩展缝）、测试用途的 `*ForTest` 内部入口、脚本、品牌资产、原型与全部现行规格/ADR/验证记录；本地忽略的 `artifacts/`、`TestResults/`、`local/` 历史验证数据与构建产物未批量删除，避免丢失归档证据（仅删除本轮排查生成的 3 张 `TestResults/minfix-*-crop.png` 临时裁剪图）。
+- **已删除的未引用文件/类型**：
+  1. `src/WinTask.UI/AboutPane.cs`（旧的独立关于页滚动组件，已由统一设置页内关于分区取代；同步移除 `ShellStyles` 中仅该类使用的 `.wt-about-pane`/`.wt-about-scroll`/`.wt-about-scrollbar`/`.wt-about-thumb` 与 `.wt-about-scroll text` 折行选择器；Headless 仍断言该旧滚动容器不存在）。
+  2. `src/WinTask.Windows/WindowsEnvironment.cs`（Phase 0 平台占位类，无任何引用）。
+  3. `WinTask.Domain/HistoryModels.cs` 未使用的 `HistoryResolution` 枚举与 `HistoryKpi` 记录。
+  4. `WinTask.Windows/Interop/InteropStructs.cs` 未使用的 `DiskPerformance`、`NvmeHealthInfoLog` 结构。
+- **已删除的未使用方法/常量与无用样式**：
+  1. `PerformancePage` 旧版 V18 卡片/柱状图辅助实现：`MinMainWidth`、`BuildSparkline`、`BuildCpuLogicalCard`、`BuildCpuNumaCard`、`BuildMemoryCompositionBar`、`AddMemorySegmentLegacy`、`BuildDiskThroughputCard`、`BuildBatteryPowerCard`、`BuildExtraChartCard`、`AddBar`、`BuildRawSeriesTsv`。
+  2. `ProcessPage` 重复的 `BuildColumnPickerItems` 与 `StatusClass`；`Overlays` 中未引用的重复 `BuildColumnPickerItems`（实际列选择弹窗使用 `Overlays.Management.cs` 的新实现）。
+  3. `ProcessMetadataService.PrefetchPurgeMs`、`ShellPage.TitleBarHeight`、`WindowsTrayIcon.PositionShowWindow`、`CliRunner.ExitAccessDenied`。
+  4. `ProcessTablePainter` 未使用的 `StyleBodyMedium`、`StylePower` 样式常量及对应 `s_styles` 条目并重排样式索引（渲染像素逐张一致）。
+  5. `ShellStyles` 中 22 个无任何代码/测试引用的旧类选择器（如 `.wt-about-icon`、`.wt-brand-preview`、`.wt-hw-wrap`、`.wt-info-table`、`.wt-smart-table`、`.wt-shortcut-table`、`.wt-stat-card`、`.wt-stat-foot`、`.wt-tab-badge`、`.wt-proto-pill`、`.wt-pt-data`、`.wt-res-head`、`.wt-res-meta`、`.wt-sel-count`、`.wt-sel-hint`、`.wt-select`、`.wt-settings-content`/`-title`/`-desc`、`.wt-placeholder-badge`、`.wt-mini-bar`、`.wt-mt-note`），保留动态生成前缀类（`wt-app-c*`、`wt-resize-*`）。
+  6. `WindowsPackageIdentity` 合并冗余的两次 `XDocument.Descendants()` 遍历，节点上限计数并入应用节点扫描，保持 `MaxXmlNodes` 截断语义不变。
+- **验证**：Release 构建 **0 警告/0 错误**；全量测试 **432/432** 通过（Domain 21、Engine 144、Architecture 21、Windows 集成 88、UI Headless 158，0 跳过）；`dotnet format WinTask.slnx --verify-no-changes --no-restore` 退出码 0；英文 UI 扫描通过；`dotnet list WinTask.slnx package --vulnerable --include-transitive` 16 项目无已知漏洞；黄金截图 **70/70** 与 `golden-20261227-7` 逐像素一致（清理未改变任何可见界面/文本/布局）；`dotnet restore WinTask.slnx --locked-mode` 通过。
+- **清理后 AOT 发布与冒烟**：发布到 `artifacts/publish/win-x64-cleanup/WinTask.exe`（旧预览 PID 20432 仍锁定标准路径）：**30,633,984 字节**（较 §48 30,643,200 减少 **9,216 字节**），SHA-256 `8f9f453db5aeb9d4a9c5bd121d52f9598d8a3586567909ae67b804b2899847be`；无旁置 `e_sqlite3.dll`；`--version` 输出 `WinTask 0.3.0`；`--cli performance --json` 退出码 0、`schemaVersion=1`、`ok=true`；锁文件已还原且 `--locked-mode` 通过。
+- **未验证/限制**：删除仅限静态无引用代码/样式，已通过全量测试、70 张黄金逐像素比对与 AOT CLI 冒烟验证；旧预览未关闭，真实 GUI 窗口交互未逐一复测；本地历史产物未做批量清理，保留 `artifacts/`、`TestResults/`、`local/` 以免丢失既有验证归档。

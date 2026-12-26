@@ -3,13 +3,6 @@ using System.Collections.Generic;
 
 namespace WinTask.Domain;
 
-/// <summary>Resolution of a stored history frame: raw 5-second samples or 1-minute aggregates.</summary>
-public enum HistoryResolution
-{
-    Raw5s = 0,
-    Minute1 = 1,
-}
-
 public enum HistoryRangePreset
 {
     Hour1 = 0,
@@ -323,15 +316,6 @@ public sealed record HistoryWatchEntry(
     string Name,
     long AddedUnixMs,
     string? Note = null);
-
-/// <summary>User-facing KPI summary computed from frame points (missing samples excluded).</summary>
-public sealed record HistoryKpi(
-    string MetricId,
-    string Label,
-    double? Average,
-    double? Peak,
-    double? Minimum,
-    IReadOnlyList<double?> Sparkline);
 
 public enum HistoryMetricKind
 {

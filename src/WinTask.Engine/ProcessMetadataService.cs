@@ -29,7 +29,6 @@ public sealed class ProcessMetadataService
     private Task? _prefetchDrain;
     private const int PrefetchQueueCapacity = 512;
     private const long PrefetchRetryMs = 30000;
-    private const long PrefetchPurgeMs = 300000;
     private const int ManifestCounterEvictions = 0;
     private const int ManifestCounterGaveUps = 1;
     private readonly long _manifestRetryMs;

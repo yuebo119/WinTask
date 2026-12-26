@@ -269,23 +269,6 @@ internal struct PdhFmtCounterValueItem
 }
 
 [StructLayout(LayoutKind.Sequential)]
-internal unsafe struct DiskPerformance
-{
-    public long BytesRead;
-    public long BytesWritten;
-    public long ReadTime;
-    public long WriteTime;
-    public long IdleTime;
-    public uint ReadCount;
-    public uint WriteCount;
-    public uint QueueDepth;
-    public uint SplitCount;
-    public long QueryTime;
-    public uint StorageDeviceNumber;
-    public fixed char StorageManagerName[8];
-}
-
-[StructLayout(LayoutKind.Sequential)]
 internal unsafe struct StoragePropertyQuery
 {
     public uint PropertyId;
@@ -513,28 +496,6 @@ internal unsafe struct DxgiAdapterDesc1
     public uint LuidLowPart;
     public int LuidHighPart;
     public uint Flags;
-}
-
-[StructLayout(LayoutKind.Sequential)]
-internal unsafe struct NvmeHealthInfoLog
-{
-    public byte CriticalWarning;
-    public byte CompositeTemperatureLow;
-    public byte CompositeTemperatureHigh;
-    public byte AvailableSpare;
-    public byte AvailableSpareThreshold;
-    public byte PercentageUsed;
-    public fixed byte Reserved0[26];
-    public fixed byte DataUnitRead[16];
-    public fixed byte DataUnitWritten[16];
-    public fixed byte HostReadCommands[16];
-    public fixed byte HostWriteCommands[16];
-    public fixed byte ControllerBusyTime[16];
-    public fixed byte PowerCycles[16];
-    public fixed byte PowerOnHours[16];
-    public fixed byte UnsafeShutdowns[16];
-    public fixed byte MediaErrors[16];
-    public fixed byte ErrorInfoLogEntries[16];
 }
 
 [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]

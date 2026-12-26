@@ -6,7 +6,6 @@ using AwAUI;
 using AwAUI.Svg;
 using AwAUI.UI;
 using WinTask.Domain;
-using WinTask.Engine;
 using AppTheme = WinTask.Domain.AppTheme;
 
 namespace WinTask.UI;
@@ -14,28 +13,6 @@ namespace WinTask.UI;
 /// <summary>Menus, command palette, settings dialog, dialogs, sheet overlays and toast rendering.</summary>
 public static partial class Overlays
 {
-    public static List<ContextMenuItem> BuildColumnPickerItems(AppModel model)
-    {
-        UiState ui = model.Ui.Peek();
-        var items = new List<ContextMenuItem>();
-        foreach (ProcessColumnKey key in ProcessRow.AllColumns)
-        {
-            bool isName = key == ProcessColumnKey.Name;
-            bool visible = isName || !ui.HiddenColumns.Contains(key);
-            ProcessColumnKey captured = key;
-            items.Add(new ContextMenuItem(
-                ProcessColumnLayout.Title(key),
-                Checked: visible,
-                Disabled: isName,
-                DisabledReason: isName ? "名称列固定显示" : null,
-                Invoke: isName ? null : () => model.ToggleColumn(captured)));
-        }
-
-        items.Add(new ContextMenuItem(string.Empty, IsSeparator: true));
-        items.Add(new ContextMenuItem("恢复默认列", Invoke: model.ResetColumns));
-        return items;
-    }
-
     // ---- context menus ----
 
     public static Node BuildContextMenu(AppModel model, ContextMenuModel menu) =>

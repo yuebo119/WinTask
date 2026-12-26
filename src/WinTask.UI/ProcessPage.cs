@@ -230,27 +230,6 @@ public sealed class ProcessPage : Component
         return result;
     }
 
-    private static List<ContextMenuItem> BuildColumnPickerItems(AppModel model)
-    {
-        UiState ui = model.Ui.Peek();
-        var items = new List<ContextMenuItem>();
-        foreach (ProcessColumnKey key in ProcessRow.AllColumns)
-        {
-            bool isName = key == ProcessColumnKey.Name;
-            bool visible = isName || !ui.HiddenColumns.Contains(key);
-            items.Add(new ContextMenuItem(
-                ProcessColumnLayout.Title(key),
-                Checked: visible,
-                Disabled: isName,
-                DisabledReason: isName ? "名称列固定显示" : null,
-                Invoke: isName ? null : () => model.ToggleColumn(key)));
-        }
-
-        items.Add(new ContextMenuItem(string.Empty, IsSeparator: true));
-        items.Add(new ContextMenuItem("恢复默认列", Invoke: model.ResetColumns));
-        return items;
-    }
-
     private static ContextMenuModel BuildRowMenu(AppModel model, SnapshotView snapshot, ProcessRow row, double x, double y)
     {
         UiState ui = model.Ui.Peek();
@@ -1259,12 +1238,4 @@ public sealed class ProcessPage : Component
         };
         return new Span(DisplayStatus(status)) { Class = cls };
     }
-
-    private static string StatusClass(string status) => status switch
-    {
-        "已挂起" => "suspended",
-        "效率模式" => "efficiency",
-        "无响应" => "hung",
-        _ => "running",
-    };
 }
