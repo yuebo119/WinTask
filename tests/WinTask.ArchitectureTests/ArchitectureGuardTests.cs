@@ -256,6 +256,25 @@ public sealed class ArchitectureGuardTests
     }
 
     [Test]
+    public async Task Task_run_is_forbidden_in_source_and_tests()
+    {
+        var violations = new List<string>();
+        foreach (string directory in new[] { "src", "tests" })
+        {
+            foreach (string file in RepoGuard.EnumerateFiles(directory, "*.cs"))
+            {
+                string code = RepoGuard.StripCommentsAndStrings(RepoGuard.ReadText(file));
+                if (System.Text.RegularExpressions.Regex.IsMatch(code, @"\bTask\s*\.\s*Run\s*\("))
+                {
+                    violations.Add(file);
+                }
+            }
+        }
+
+        await Assert.That(string.Join("\n", violations)).IsEqualTo(string.Empty);
+    }
+
+    [Test]
     public async Task Competitor_name_is_absent_from_docs_code_and_workflows()
     {
         var violations = new List<string>();

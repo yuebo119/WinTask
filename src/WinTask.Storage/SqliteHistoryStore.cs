@@ -31,6 +31,7 @@ public sealed class SqliteHistoryStore : IHistoryStore
     private readonly Queue<HistoryWriteBatch> _queue = new();
     private readonly List<TaskCompletionSource<bool>> _flushWaiters = [];
     private readonly AutoResetEvent _signal = new(false);
+    private readonly TaskCompletionSource<bool> _writerStopped = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly Thread? _writerThread;
     private readonly bool _readOnly;
 
@@ -747,7 +748,7 @@ public sealed class SqliteHistoryStore : IHistoryStore
 
     private Task<(int Frames, int Processes)> AggregateMinutesCoreAsync(long keepFromUnixMs, long rawBeforeUnixMs, CancellationToken cancellationToken)
     {
-        return Task.Run(() =>
+        return DedicatedAsync.RunAsync(() =>
         {
             cancellationToken.ThrowIfCancellationRequested();
             using SqliteConnection connection = OpenReadWrite();
@@ -1135,7 +1136,14 @@ public sealed class SqliteHistoryStore : IHistoryStore
 
         if (_writerThread is not null && Thread.CurrentThread != _writerThread)
         {
-            await Task.Run(() => _writerThread.Join(TimeSpan.FromSeconds(5))).ConfigureAwait(false);
+            try
+            {
+                await _writerStopped.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+            }
+            catch (TimeoutException)
+            {
+                // Best-effort shutdown; the writer thread is a background thread.
+            }
         }
 
         lock (_gate)
@@ -1161,6 +1169,18 @@ public sealed class SqliteHistoryStore : IHistoryStore
     }
 
     private void WriterLoop()
+    {
+        try
+        {
+            WriterLoopCore();
+        }
+        finally
+        {
+            _writerStopped.TrySetResult(true);
+        }
+    }
+
+    private void WriterLoopCore()
     {
         while (true)
         {

@@ -390,3 +390,12 @@
 - **探针**：12 秒真机窗口探针 `uiTickP95Ms=0.06`（ShellPage 壳层重建）、`snapshotP95Ms=225.94`（含冷启动首拍，低于 1 秒）；20 秒页面巡检探针 `uiTickP95Ms=0.06`、`snapshotP95Ms=221.21`；完整页面布局与 GPU 合成帧未单独计时，探针期间窗口保持响应，`--cli performance --json` 正常。
 - **验证**：Release 构建 0 警告/0 错误；全量 **363/363** 通过（Domain 20、Engine 123、Windows 集成 58、UI Headless 143、Architecture 19，0 跳过）；`dotnet format --verify-no-changes` 退出码 0；NativeAOT `artifacts/publish/win-x64/WinTask.exe` **27,762,688 字节**，SHA-256 `779d6ed32db4f1abcfd39848acdeb2f80a2ec3b862cd46d5d9e6c276df17bbe1`（发布后已还原 6 个 `packages.lock.json`），`--version` 输出 `WinTask 0.3.0`；新预览进程 PID 51688。
 - **未对齐/限制**：WTM 还显示 SSID、信号强度与 DNS 名称，WinTask 当前仅对齐连接类型 `802.11ac`，SSID/信号强度尚未加入模型与界面；采样线程 Normal 优先级在极端 CPU 饱和时与前台竞争略增，换取快照实时性；正常运行时间外推基于系统墙上时钟，时钟被手动校准时可能单次跳变。
+
+## 40. 禁止与清理 Task.Run、采样架构优化方案入档
+
+- **清理范围**：`ae51cd1` 中 `src`/`tests` 共 **51 处 `Task.Run`（23 个文件）** 全部移除，当前源码与测试中该 token 为 0。
+- **异步边界**：新增 `src/WinTask.Domain/DedicatedAsync.cs`，为没有真正异步接口的 Win32/PDH/SQLite 同步调用提供专用后台线程桥接，返回 `Task<T>`/`Task` 并正确传播结果、异常与取消；天然异步路径直接 `async/await`：MCP 命名管道、历史维护定时器、规则启动加载、探针巡检/退出、采样刷新、逐源读取不再经过共享线程池。`Windows*Store`/`Windows*Service`/`HardwareInfoSource`/`ProcessMetadataService`/`ProcessFlagProbe`/`ProcessIconCache`/`SqliteHistoryStore`/`AppModel`/`Program` 的同步核心均改为 await 专用线程任务；`SqliteHistoryStore` 写入线程退出改为 `TaskCompletionSource.WaitAsync(5s)`，删除 `ValueTaskExtensions.AsValueTask`。
+- **守卫与测试**：`ArchitectureGuardTests.Task_run_is_forbidden_in_source_and_tests` 静态检查 `src`/`tests` 不得再出现 `Task.Run`；新增 `Domain.DedicatedAsyncTests` 验证非调用线程执行、结果/异常/取消传播。
+- **优化文档**：`docs/wintask-optimization-plan.md` 升至 v2.1，追加 §10「统一采样实时性与资源争用治理」：固定节拍调度、源级常驻 worker 与单飞邮箱、源预算/发布截止（`min(interval×40%,300ms)` / `min(interval×50%,400ms)`）、分级 TTL、源级样本时间戳与陈旧状态、无 barrier 发布、CPU 100%/磁盘 IO 100%/阻塞源的降级契约、观测门禁与 S1–S4 分阶段实施/回滚；同步标注 §2.1 E01/E02 结论由 §10 修订。
+- **验证**：Release 构建 0 警告/0 错误；全量 **365/365** 通过（Domain 21、Engine 123、Windows 集成 58、UI Headless 143、Architecture 20，0 跳过）；`dotnet format --verify-no-changes` 退出码 0；20 秒页面巡检探针 `mainToReadyMs=111.51`、`uiTickP95Ms=0.06`、`snapshotP95Ms=28.62`、`threads=52`、`workingSetMb=170.0`，全部页面与异步路径正常；NativeAOT `artifacts/publish/win-x64/WinTask.exe` **27,745,280 字节**，SHA-256 `dea148a2d97bc6bee2f4321b67779ccca769dedc0fae6d56ecd082b056a9b9d8`（发布后已还原 6 个 `packages.lock.json`）；新预览进程 PID 48844。
+- **取舍/待办**：`DedicatedAsync` 仍按调用创建专用线程，作为清理 `Task.Run` 后的过渡边界；§10 的 S2 常驻源 worker/单飞邮箱/无 barrier 发布尚未实现，仅在优化文档立项，实施前需补 ADR-0052 与源级探针/故障注入门禁。

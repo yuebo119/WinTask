@@ -74,7 +74,7 @@ public sealed class PdhGpuSource : IGpuSource, IDisposable
                 // PDH enumerates GPU engine instances. Keep it off the sampling/UI critical path:
                 // the first sample reports adapters with unavailable GPU counters, and later samples
                 // pick up the initialized session without blocking startup.
-                _ = Task.Run(InitializePdh);
+                _ = DedicatedAsync.RunAsync(InitializePdh);
             }
 
             try

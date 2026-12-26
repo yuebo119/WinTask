@@ -51,7 +51,7 @@ public sealed class PdhWorkUnitSource : IWorkUnitOwnershipSource, IDisposable
                     if (!_initStarted)
                     {
                         _initStarted = true;
-                        _ = Task.Run(InitializePdh);
+                        _ = DedicatedAsync.RunAsync(InitializePdh);
                     }
 
                     return ValueTask.FromResult(Result<WorkUnitOwnershipBatch>.Failure(
@@ -64,7 +64,7 @@ public sealed class PdhWorkUnitSource : IWorkUnitOwnershipSource, IDisposable
                 {
                     _initStarted = true;
                     // First PDH counter registration can take hundreds of ms on cold start; never block sampling.
-                    _ = Task.Run(InitializePdh);
+                    _ = DedicatedAsync.RunAsync(InitializePdh);
                 }
 
                 return ValueTask.FromResult(Result<WorkUnitOwnershipBatch>.Success(WorkUnitOwnershipBatch.Empty));

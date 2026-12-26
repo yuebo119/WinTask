@@ -35,7 +35,7 @@ public sealed class HistoryService : IHistoryService, IAsyncDisposable
         _timeProvider = timeProvider ?? TimeProvider.System;
         if (startMaintenance && store is not null)
         {
-            _maintenanceTask = Task.Run(MaintenanceLoopAsync);
+            _maintenanceTask = MaintenanceLoopAsync();
         }
     }
 
@@ -312,6 +312,9 @@ public sealed class HistoryService : IHistoryService, IAsyncDisposable
     {
         try
         {
+            // Yield before the first store pass so constructing HistoryService never runs
+            // synchronous retention work on the caller/UI thread.
+            await Task.Delay(TimeSpan.FromMilliseconds(1)).ConfigureAwait(false);
             await RunRetentionSafeAsync().ConfigureAwait(false);
             using var timer = new PeriodicTimer(TimeSpan.FromHours(1), _timeProvider);
             while (await timer.WaitForNextTickAsync(_cts.Token).ConfigureAwait(false))

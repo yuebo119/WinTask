@@ -235,7 +235,7 @@ public static class Program
         };
         samplerThread.Start();
 
-        _ = Task.Run(async () =>
+        async Task ApplyRulesAtStartupAsync()
         {
             try
             {
@@ -251,7 +251,9 @@ public static class Program
             {
                 log.Warning("rules", "启动时应用规则失败", "E_RULES_STARTUP");
             }
-        });
+        }
+
+        _ = ApplyRulesAtStartupAsync();
 
         string? probeOutput = ValueAfter(args, "--probe-output");
         int probeSeconds = 5;
@@ -579,21 +581,26 @@ public sealed class WinTaskApp : Application
             PeriodicIntervalHours = cleanup.PeriodicIntervalHours,
             RemoveOldNativeVersions = cleanup.RemoveOldNativeVersions,
         };
-        _ = Task.Run(() =>
+        _ = RunCleanupCoreAsync(bootstrap, snapshot);
+    }
+
+    private async Task RunCleanupCoreAsync(DesktopBootstrap bootstrap, CleanupSettings snapshot)
+    {
+        try
         {
-            try
+            if (bootstrap.Runtime.LocalDataCleanup is { } cleanup)
             {
-                bootstrap.Runtime.LocalDataCleanup?.Invoke(snapshot);
+                await DedicatedAsync.RunAsync(() => cleanup(snapshot)).ConfigureAwait(false);
             }
-            catch (Exception ex) when (ex is not OutOfMemoryException)
-            {
-                bootstrap.Log.Warning("cleanup", "后台清理失败", "E_CLEANUP");
-            }
-            finally
-            {
-                Interlocked.Exchange(ref _cleanupRunning, 0);
-            }
-        });
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            bootstrap.Log.Warning("cleanup", "后台清理失败", "E_CLEANUP");
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _cleanupRunning, 0);
+        }
     }
 
     private void ScheduleStartupUpdateCheck(DesktopBootstrap bootstrap)
@@ -696,74 +703,72 @@ public sealed class WinTaskApp : Application
         bootstrap.MemoryTrimCount++;
     }
 
-    private void StartProbeTour(DesktopBootstrap bootstrap)
+    private void StartProbeTour(DesktopBootstrap bootstrap) => _ = RunProbeTourAsync(bootstrap);
+
+    private static async Task RunProbeTourAsync(DesktopBootstrap bootstrap)
     {
-        _ = System.Threading.Tasks.Task.Run(async () =>
+        for (int i = 0; i < 100 && bootstrap.Model is null; i++)
         {
-            for (int i = 0; i < 100 && bootstrap.Model is null; i++)
-            {
-                await System.Threading.Tasks.Task.Delay(100).ConfigureAwait(false);
-            }
+            await Task.Delay(100).ConfigureAwait(false);
+        }
 
-            if (bootstrap.Model is not { } model)
-            {
-                return;
-            }
-
-            model.AutoSave = false;
-            await System.Threading.Tasks.Task.Delay(2500).ConfigureAwait(false);
-            (AppPage Page, int WaitMs)[] steps =
-            [
-                (AppPage.Performance, 5000),
-                (AppPage.Services, 4500),
-                (AppPage.Startup, 3500),
-                (AppPage.Connections, 4500),
-                (AppPage.History, 4500),
-                (AppPage.Processes, 3000),
-            ];
-            foreach ((AppPage page, int waitMs) in steps)
-            {
-                void Apply() => model.SetPage(page);
-                var dispatcher = Reactive.CurrentThreadDispatcher;
-                if (dispatcher is null || dispatcher.CheckAccess())
-                {
-                    Apply();
-                }
-                else
-                {
-                    dispatcher.Post(Apply);
-                }
-
-                await System.Threading.Tasks.Task.Delay(waitMs).ConfigureAwait(false);
-            }
-        });
-    }
-
-    private void StartProbeExit(DesktopBootstrap bootstrap)
-    {
-        _ = System.Threading.Tasks.Task.Run(async () =>
+        if (bootstrap.Model is not { } model)
         {
-            await System.Threading.Tasks.Task.Delay(TimeSpan.FromSeconds(Math.Clamp(bootstrap.ProbeSeconds, 1, 3600))).ConfigureAwait(false);
-            try
-            {
-                WriteProbeReport(bootstrap);
-            }
-            catch (Exception ex)
-            {
-                bootstrap.Log.Warning("probe", ex.GetType().Name);
-            }
+            return;
+        }
 
-            void Exit() => bootstrap.ForceExit?.Invoke();
+        model.AutoSave = false;
+        await Task.Delay(2500).ConfigureAwait(false);
+        (AppPage Page, int WaitMs)[] steps =
+        [
+            (AppPage.Performance, 5000),
+            (AppPage.Services, 4500),
+            (AppPage.Startup, 3500),
+            (AppPage.Connections, 4500),
+            (AppPage.History, 4500),
+            (AppPage.Processes, 3000),
+        ];
+        foreach ((AppPage page, int waitMs) in steps)
+        {
+            void Apply() => model.SetPage(page);
             var dispatcher = Reactive.CurrentThreadDispatcher;
             if (dispatcher is null || dispatcher.CheckAccess())
             {
-                Exit();
+                Apply();
             }
             else
             {
-                dispatcher.Post(Exit);
+                dispatcher.Post(Apply);
             }
-        });
+
+            await Task.Delay(waitMs).ConfigureAwait(false);
+        }
+    }
+
+    private void StartProbeExit(DesktopBootstrap bootstrap) => _ = RunProbeExitAsync(bootstrap);
+
+    private static async Task RunProbeExitAsync(DesktopBootstrap bootstrap)
+    {
+        await Task.Delay(TimeSpan.FromSeconds(Math.Clamp(bootstrap.ProbeSeconds, 1, 3600))).ConfigureAwait(false);
+        try
+        {
+            WriteProbeReport(bootstrap);
+        }
+        catch (Exception ex)
+        {
+            bootstrap.Log.Warning("probe", ex.GetType().Name);
+        }
+
+        void Exit() => bootstrap.ForceExit?.Invoke();
+        var dispatcher = Reactive.CurrentThreadDispatcher;
+        if (dispatcher is null || dispatcher.CheckAccess())
+        {
+            Exit();
+        }
+        else
+        {
+            dispatcher.Post(Exit);
+        }
     }
 
     private static void WriteProbeReport(DesktopBootstrap bootstrap)

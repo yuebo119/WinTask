@@ -106,11 +106,11 @@ internal sealed class ProcessFlagCache
     {
         if (_drain is null || _drain.IsCompleted)
         {
-            _drain = Task.Run(DrainAsync);
+            _drain = DedicatedAsync.RunAsync(DrainCore);
         }
     }
 
-    private async Task DrainAsync()
+    private void DrainCore()
     {
         while (true)
         {
@@ -155,8 +155,6 @@ internal sealed class ProcessFlagCache
                     _retryAfterMs.Clear();
                 }
             }
-
-            await Task.Yield();
         }
     }
 

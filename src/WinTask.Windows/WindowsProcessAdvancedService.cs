@@ -18,20 +18,20 @@ public sealed unsafe class WindowsProcessAdvancedService : IProcessAdvancedServi
     private const int ProcessMemoryPriorityClass = 0;
     private const int ErrorInsufficientBuffer = 122;
 
-    public ValueTask<Result<ProcessAdvancedOptions>> QueryAsync(ProcessKey key, CancellationToken cancellationToken = default) =>
-        Task.Run(() => QueryCore(key), cancellationToken).AsValueTask();
+    public async ValueTask<Result<ProcessAdvancedOptions>> QueryAsync(ProcessKey key, CancellationToken cancellationToken = default) =>
+        await DedicatedAsync.RunAsync(() => QueryCore(key), cancellationToken).ConfigureAwait(false);
 
-    public ValueTask<CommandOutcome> SetAffinityAsync(ProcessKey key, ulong affinityMask, CancellationToken cancellationToken = default) =>
-        Task.Run(() => SetAffinityCore(key, affinityMask), cancellationToken).AsValueTask();
+    public async ValueTask<CommandOutcome> SetAffinityAsync(ProcessKey key, ulong affinityMask, CancellationToken cancellationToken = default) =>
+        await DedicatedAsync.RunAsync(() => SetAffinityCore(key, affinityMask), cancellationToken).ConfigureAwait(false);
 
-    public ValueTask<CommandOutcome> SetIoPriorityAsync(ProcessKey key, IoPriorityLevel level, CancellationToken cancellationToken = default) =>
-        Task.Run(() => SetIoPriorityCore(key, level), cancellationToken).AsValueTask();
+    public async ValueTask<CommandOutcome> SetIoPriorityAsync(ProcessKey key, IoPriorityLevel level, CancellationToken cancellationToken = default) =>
+        await DedicatedAsync.RunAsync(() => SetIoPriorityCore(key, level), cancellationToken).ConfigureAwait(false);
 
-    public ValueTask<CommandOutcome> SetMemoryPriorityAsync(ProcessKey key, int memoryPriority, CancellationToken cancellationToken = default) =>
-        Task.Run(() => SetMemoryPriorityCore(key, memoryPriority), cancellationToken).AsValueTask();
+    public async ValueTask<CommandOutcome> SetMemoryPriorityAsync(ProcessKey key, int memoryPriority, CancellationToken cancellationToken = default) =>
+        await DedicatedAsync.RunAsync(() => SetMemoryPriorityCore(key, memoryPriority), cancellationToken).ConfigureAwait(false);
 
-    public ValueTask<CommandOutcome> SetCpuSetsAsync(ProcessKey key, IReadOnlyList<int> cpuSets, CancellationToken cancellationToken = default) =>
-        Task.Run(() => SetCpuSetsCore(key, cpuSets), cancellationToken).AsValueTask();
+    public async ValueTask<CommandOutcome> SetCpuSetsAsync(ProcessKey key, IReadOnlyList<int> cpuSets, CancellationToken cancellationToken = default) =>
+        await DedicatedAsync.RunAsync(() => SetCpuSetsCore(key, cpuSets), cancellationToken).ConfigureAwait(false);
 
     private static Result<ProcessAdvancedOptions> QueryCore(ProcessKey key)
     {

@@ -121,9 +121,9 @@ public sealed partial class AppModel
         try
         {
             HistoryLoading.Value = true;
-            // The SQLite store executes synchronous reads internally. Run the whole load on the
-            // thread pool so switching to History never blocks layout/input on the UI thread.
-            await Task.Run(() => LoadHistoryCoreAsync(history, ui, from, to)).ConfigureAwait(false);
+            // The SQLite store executes synchronous reads internally; each query runs on its own
+            // dedicated thread so switching to History never blocks layout/input on the UI thread.
+            await LoadHistoryCoreAsync(history, ui, from, to).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
@@ -151,19 +151,20 @@ public sealed partial class AppModel
     {
         // Independent queries execute on separate read-only connections in parallel; the slowest
         // query (Top processes over the chosen window) no longer serializes frames/events/status.
-        Task<HistoryStatus> statusTask = Task.Run(async () => await history.GetStatusAsync().ConfigureAwait(false));
-        Task<Result<IReadOnlyList<HistoryFramePoint>>> framesTask = Task.Run(async () =>
-            await history.QueryFramesAsync(new HistoryFrameQuery(from, to, 240)).ConfigureAwait(false));
-        Task<Result<IReadOnlyList<HistoryProcessAggregate>>> processesTask = Task.Run(async () =>
-            await history.QueryProcessesAsync(new HistoryProcessQuery(from, to, 20)).ConfigureAwait(false));
-        Task<Result<IReadOnlyList<HistoryEvent>>> eventsTask = Task.Run(async () =>
-            await history.QueryEventsAsync(new HistoryEventQuery(from, to, 200)).ConfigureAwait(false));
+        Task<HistoryStatus> statusTask = DedicatedAsync.RunAsync(
+            () => history.GetStatusAsync().AsTask().GetAwaiter().GetResult());
+        Task<Result<IReadOnlyList<HistoryFramePoint>>> framesTask = DedicatedAsync.RunAsync(
+            () => history.QueryFramesAsync(new HistoryFrameQuery(from, to, 240)).AsTask().GetAwaiter().GetResult());
+        Task<Result<IReadOnlyList<HistoryProcessAggregate>>> processesTask = DedicatedAsync.RunAsync(
+            () => history.QueryProcessesAsync(new HistoryProcessQuery(from, to, 20)).AsTask().GetAwaiter().GetResult());
+        Task<Result<IReadOnlyList<HistoryEvent>>> eventsTask = DedicatedAsync.RunAsync(
+            () => history.QueryEventsAsync(new HistoryEventQuery(from, to, 200)).AsTask().GetAwaiter().GetResult());
         Task<Result<IReadOnlyList<HistoryFramePoint>>>? compareTask = null;
         if (ui.HistoryCompare)
         {
             long span = to - from;
-            compareTask = Task.Run(async () =>
-                await history.QueryFramesAsync(new HistoryFrameQuery(from - span, from, 240)).ConfigureAwait(false));
+            compareTask = DedicatedAsync.RunAsync(
+                () => history.QueryFramesAsync(new HistoryFrameQuery(from - span, from, 240)).AsTask().GetAwaiter().GetResult());
         }
 
         var queries = new List<Task>(6) { statusTask, framesTask, processesTask, eventsTask };

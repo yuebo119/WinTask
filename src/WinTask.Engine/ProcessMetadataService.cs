@@ -153,7 +153,7 @@ public sealed class ProcessMetadataService
 
             if (queued > 0 && (_prefetchDrain is null || _prefetchDrain.IsCompleted))
             {
-                _prefetchDrain = Task.Run(DrainPrefetchAsync);
+                _prefetchDrain = DedicatedAsync.RunAsync(() => DrainPrefetchAsync().GetAwaiter().GetResult());
             }
         }
     }

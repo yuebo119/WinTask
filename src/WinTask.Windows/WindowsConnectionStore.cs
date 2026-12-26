@@ -33,7 +33,7 @@ public sealed unsafe class WindowsConnectionStore : IConnectionStore
             }
         }
 
-        return await Task.Run(() => QueryCore(processes, cancellationToken), cancellationToken).ConfigureAwait(false);
+        return await DedicatedAsync.RunAsync(() => QueryCore(processes, cancellationToken), cancellationToken).ConfigureAwait(false);
     }
 
     public ValueTask<CommandOutcome> DisconnectAsync(ConnectionInfo connection, CancellationToken cancellationToken = default)

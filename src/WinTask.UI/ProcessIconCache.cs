@@ -105,7 +105,7 @@ public sealed class ProcessIconCache
             if (!_workerRunning)
             {
                 _workerRunning = true;
-                _ = Task.Run(ProcessQueueAsync);
+                _ = DedicatedAsync.RunAsync(() => ProcessQueueAsync().GetAwaiter().GetResult());
             }
         }
     }

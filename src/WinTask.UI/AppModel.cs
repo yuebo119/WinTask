@@ -986,17 +986,19 @@ public sealed partial class AppModel
 
     public void RequestSamplingRefresh()
     {
-        _ = Task.Run(async () =>
+        _ = RequestSamplingRefreshAsync();
+    }
+
+    private async Task RequestSamplingRefreshAsync()
+    {
+        try
         {
-            try
-            {
-                await Runtime.Sampler.SampleOnceAsync().ConfigureAwait(false);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                // Sampling failures are reported via SourceHealth; never crash the UI.
-            }
-        });
+            await Runtime.Sampler.SampleOnceAsync().ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // Sampling failures are reported via SourceHealth; never crash the UI.
+        }
     }
 
     public void ForceRefresh()
@@ -1530,7 +1532,7 @@ public sealed partial class AppModel
         };
         try
         {
-            LocalDataCleanupResult result = await Task.Run(() => Runtime.LocalDataCleanup(snapshot)).ConfigureAwait(false);
+            LocalDataCleanupResult result = await DedicatedAsync.RunAsync(() => Runtime.LocalDataCleanup(snapshot)).ConfigureAwait(false);
             if (result.TotalRemoved == 0)
             {
                 ShowToast("没有需要清理的残留文件", NoticeKind.Info);

@@ -339,9 +339,9 @@ public sealed class SamplingCoordinator : IDisposable
         }
 
         // Sources are independent and several of the Windows adapters do synchronous
-        // kernel/PDH work inside ReadAsync. Fan them out so one slow source does not add
-        // serially to the first-sample latency (process snapshot ~25 ms, network ~17 ms, disk ~14 ms).
-        return Task.Run(() => ReadCoreAsync(sourceName, read, nowUnixMs, cancellationToken));
+        // kernel/PDH work inside ReadAsync. Fan them out on dedicated threads so one slow
+        // source does not add serially to the first-sample latency.
+        return DedicatedAsync.RunAsync(() => ReadCoreAsync(sourceName, read, nowUnixMs, cancellationToken).GetAwaiter().GetResult());
     }
 
     private async Task<SourceRead<T>> ReadCoreAsync<T>(

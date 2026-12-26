@@ -489,7 +489,7 @@ public sealed class McpPipeServer : IAsyncDisposable
     public void Start()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        _loop ??= Task.Run(AcceptLoopAsync);
+        _loop ??= AcceptLoopAsync();
     }
 
     private async Task AcceptLoopAsync()
