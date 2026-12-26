@@ -25,6 +25,20 @@ public sealed class MetricsParityTests
     }
 
     [Test]
+    public async Task Gpu_hardware_reserved_memory_aligns_to_nominal_vram_for_task_manager_parity()
+    {
+        // RTX 5060 Laptop 8 GB: registry / nvidia-smi total 8151 MiB, DXGI dedicated 7899 MiB.
+        await Assert.That(HardwareInfoSource.ComputeHardwareReservedBytes(8_546_942_976, 8_282_701_824)).IsEqualTo(307_232_768L);
+        // AMD Radeon 610M: 512 MiB already on the 128 MiB boundary, DXGI dedicated 485.76 MiB.
+        await Assert.That(HardwareInfoSource.ComputeHardwareReservedBytes(536_870_912, 509_353_984)).IsEqualTo(27_516_928L);
+        // Exact totals and invalid inputs keep the previous honest-unavailable behavior.
+        await Assert.That(HardwareInfoSource.ComputeHardwareReservedBytes(4_294_967_296, 4_294_967_296)).IsEqualTo(0L);
+        await Assert.That(HardwareInfoSource.ComputeHardwareReservedBytes(null, 8_282_701_824)).IsNull();
+        await Assert.That(HardwareInfoSource.ComputeHardwareReservedBytes(0, 0)).IsNull();
+        await Assert.That(HardwareInfoSource.ComputeHardwareReservedBytes(8_282_701_823, 8_282_701_824)).IsNull();
+    }
+
+    [Test]
     public async Task Page_file_roots_handle_relative_existing_and_quoted_entries()
     {
         await Assert.That(DiskProbe.ResolvePageFileRoots(["pagefile.sys 0 0 "], null, @"C:\")).IsEquivalentTo([@"C:\"]);

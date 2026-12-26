@@ -302,11 +302,7 @@ public sealed class HardwareInfoSource : IHardwareInfoSource
                 classes.TryGetValue("name:" + adapter.Name, out info);
             }
 
-            long? reserved = null;
-            if (info?.ReportedMemoryBytes is { } reported && reported > 0 && reported >= adapter.DedicatedMemoryBytes)
-            {
-                reserved = reported - adapter.DedicatedMemoryBytes;
-            }
+            long? reserved = ComputeHardwareReservedBytes(info?.ReportedMemoryBytes, adapter.DedicatedMemoryBytes);
 
             result.Add(new GpuHardwareInfo
             {
@@ -332,6 +328,38 @@ public sealed class HardwareInfoSource : IHardwareInfoSource
         }
 
         return result;
+    }
+
+    private const long VramNominalAlignmentBytes = 128L * 1024 * 1024;
+
+    /// <summary>
+    /// Task Manager reports hardware-reserved GPU memory against the nominal VRAM capacity known
+    /// to VidMm (8 GiB for an 8 GB card), which is not exposed by public APIs. Standard VRAM
+    /// configurations use 128 MiB granularity, so aligning the driver-reported total up to the
+    /// next 128 MiB boundary recovers that nominal size: NVIDIA 8151 MiB becomes 8192 MiB and
+    /// yields Task Manager's 293 MiB, while AMD 512 MiB stays 512 MiB (26.2 MiB reserved).
+    /// </summary>
+    internal static long? ComputeHardwareReservedBytes(long? reportedBytes, long dedicatedVideoMemoryBytes)
+    {
+        if (reportedBytes is not { } reported || reported <= 0 || dedicatedVideoMemoryBytes < 0 || reported < dedicatedVideoMemoryBytes)
+        {
+            return null;
+        }
+
+        long nominal = reported;
+        long remainder = reported % VramNominalAlignmentBytes;
+        if (remainder != 0)
+        {
+            long add = VramNominalAlignmentBytes - remainder;
+            if (reported > long.MaxValue - add)
+            {
+                return null;
+            }
+
+            nominal = reported + add;
+        }
+
+        return nominal - dedicatedVideoMemoryBytes;
     }
 
     private static Dictionary<string, GpuClassRegistryInfo> ReadGpuClassRegistryInfo()

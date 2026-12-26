@@ -80,3 +80,4 @@
 | [0048](0048-uwp-package-identity-and-catalog-trust.md) | UWP/打包应用窗口归属与身份聚合、Windows Catalog 文件信任校验补齐 | 已接受（包键前缀/分组优先级由 0050 修订） |
 | [0049](0049-global-command-palette-search.md) | 命令面板升级为统一全局搜索中心 | 已接受（2026-12-26） |
 | [0050](0050-win11-aligned-identity-and-tree-grouping.md) | 统一应用分组规则（Work Unit、包身份、受控进程树与规范化路径） | 已接受（2026-12-26） |
+| [0051](0051-gpu-hardware-reserved-nominal-alignment.md) | GPU 硬件保留显存按 128 MiB 颗粒对齐到任务管理器标称容量 | 已接受（2026-12-26） |
