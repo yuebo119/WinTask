@@ -17,6 +17,25 @@ internal static class Charts
     private static int s_coreChartId;
     private static int s_areaChartId;
 
+    internal readonly record struct EndpointMarkerStyle(
+        float OuterRadius,
+        float InnerRadius,
+        double HaloOpacity,
+        string CoreColor);
+
+    internal static EndpointMarkerStyle EndpointStyleForRatio(double ratio, string color)
+    {
+        double clamped = double.IsNaN(ratio) ? 0 : Math.Clamp(ratio, 0, 1);
+        float outerRadius = 2.25f + (1.15f * (float)clamped);
+        float innerRadius = 1.75f + (0.65f * (float)clamped);
+        double haloOpacity = 0.15 + (0.20 * clamped);
+        return new EndpointMarkerStyle(
+            outerRadius,
+            innerRadius,
+            haloOpacity,
+            DarkenColor(color, 0.02 + (0.14 * clamped)));
+    }
+
     public static Node Sparkline(IReadOnlyList<double?> series, string color, float width = 64, float height = 20, string extraClass = "")
     {
         int count = series.Count;
@@ -229,6 +248,25 @@ internal static class Charts
         float height = 58,
         bool dark = false)
     {
+        string markup = MiniChartMarkup(seriesA, seriesB, max, colorA, colorB, width, height, dark);
+        return new Svg(SvgDocument.Parse(markup, null))
+        {
+            Class = "wt-mini-chart-svg",
+            Style = "width:100%;height:100%;display:block;",
+            Role = Role.None,
+        };
+    }
+
+    internal static string MiniChartMarkup(
+        IReadOnlyList<double?> seriesA,
+        IReadOnlyList<double?>? seriesB,
+        double max,
+        string colorA,
+        string? colorB,
+        float width = 100,
+        float height = 58,
+        bool dark = false)
+    {
         int id = Interlocked.Increment(ref s_areaChartId);
         string strokeA = "wtMiniStrokeA" + id.ToString(CultureInfo.InvariantCulture);
         string fillA = "wtMiniFillA" + id.ToString(CultureInfo.InvariantCulture);
@@ -262,19 +300,20 @@ internal static class Charts
         {
             if (seriesB is { Count: > 0 })
             {
-                AppendSeries(sb, seriesB, start, end, 0f, 3.4f, width, height, colorB ?? "#f59e0b", fill: true, strokeWidth: 1.5f, max: safeMax, strokePaint: strokeB, fillPaint: fillB, rightPad: 0f);
+                string bColor = colorB ?? "#f59e0b";
+                EndpointMarkerStyle? styleB = ValueEndpointStyle(seriesB, start, end, safeMax, bColor);
+                if (styleB is { } markerB)
+                {
+                    AppendSeries(sb, seriesB, start, end, 0f, 3.4f, width, height, bColor, fill: true, strokeWidth: 1.5f, max: safeMax, strokePaint: strokeB, fillPaint: fillB, rightPad: markerB.OuterRadius, endpointStyle: markerB);
+                }
             }
 
-            AppendSeries(sb, seriesA, start, end, 0f, 3.4f, width, height, colorA, fill: true, strokeWidth: 1.8f, max: safeMax, strokePaint: strokeA, fillPaint: fillA, rightPad: 0f);
+            EndpointMarkerStyle? styleA = ValueEndpointStyle(seriesA, start, end, safeMax, colorA);
+            AppendSeries(sb, seriesA, start, end, 0f, 3.4f, width, height, colorA, fill: true, strokeWidth: 1.8f, max: safeMax, strokePaint: strokeA, fillPaint: fillA, rightPad: styleA?.OuterRadius ?? 0f, endpointStyle: styleA);
         }
 
         AppendSvgFooter(sb);
-        return new Svg(SvgDocument.Parse(sb.ToString(), null))
-        {
-            Class = "wt-mini-chart-svg",
-            Style = "width:100%;height:100%;display:block;",
-            Role = Role.None,
-        };
+        return sb.ToString();
     }
 
     public static Node Area(
@@ -461,7 +500,8 @@ internal static class Charts
         double max = 0,
         string? strokePaint = null,
         string? fillPaint = null,
-        float? rightPad = null)
+        float? rightPad = null,
+        EndpointMarkerStyle? endpointStyle = null)
     {
         int count = end - start;
         if (count <= 0)
@@ -513,21 +553,61 @@ internal static class Charts
 
         FlushSegment(sb, points, color, fill, strokeWidth, baseline, strokePaint, fillPaint);
 
-        // Draw the latest value point as a dynamic marker: faster growth makes it subtly brighter and larger,
-        // with a slightly deeper core color while staying restrained. Anchor it to the last actual sample so
-        // trailing missing samples never pull the marker away from the plotted line or its padded frame.
+        // Draw the latest value point as a dynamic marker: sidebar mini charts pass a value-scaled
+        // style, while main charts and sparklines use the growth-scaled style. Anchor it to the last
+        // actual sample so trailing missing samples never pull the marker away from the plotted line.
         if (lastValid >= 0)
         {
-            double growth = EndpointGrowth(series, start, end);
-            float outerRadius = 2.4f + (0.9f * (float)growth);
-            float innerRadius = 1.6f + (0.55f * (float)growth);
-            double markerX = Math.Clamp(lastValidX, outerRadius, Math.Max(outerRadius, width - outerRadius));
-            double markerY = Math.Clamp(lastValidY, outerRadius, Math.Max(outerRadius, height - outerRadius));
-            double glowOpacity = 0.14 + (0.18 * growth);
-            string coreColor = DarkenColor(color, growth * 0.10);
-            sb.Append("<circle cx=\"").Append(F(markerX)).Append("\" cy=\"").Append(F(markerY)).Append("\" r=\"").Append(F(outerRadius)).Append("\" fill=\"").Append(color).Append("\" fill-opacity=\"").Append(F(glowOpacity)).Append("\"/>");
-            sb.Append("<circle cx=\"").Append(F(markerX)).Append("\" cy=\"").Append(F(markerY)).Append("\" r=\"").Append(F(innerRadius)).Append("\" fill=\"").Append(coreColor).Append("\"/>");
+            if (endpointStyle is { } style)
+            {
+                // The series plot width already reserves the endpoint radius, so the line ends at the
+                // marker center and both reach the right edge together without a separate clamp offset.
+                AppendEndpointMarker(sb, lastValidX, lastValidY, color, style.OuterRadius, style.InnerRadius, style.HaloOpacity, style.CoreColor);
+            }
+            else
+            {
+                double growth = EndpointGrowth(series, start, end);
+                float outerRadius = 2.4f + (0.9f * (float)growth);
+                float innerRadius = 1.6f + (0.55f * (float)growth);
+                double markerX = Math.Clamp(lastValidX, outerRadius, Math.Max(outerRadius, width - outerRadius));
+                double markerY = Math.Clamp(lastValidY, outerRadius, Math.Max(outerRadius, height - outerRadius));
+                double glowOpacity = 0.14 + (0.18 * growth);
+                string coreColor = DarkenColor(color, growth * 0.10);
+                AppendEndpointMarker(sb, markerX, markerY, color, outerRadius, innerRadius, glowOpacity, coreColor);
+            }
         }
+    }
+
+    private static void AppendEndpointMarker(
+        StringBuilder sb,
+        double x,
+        double y,
+        string color,
+        float outerRadius,
+        float innerRadius,
+        double haloOpacity,
+        string coreColor)
+    {
+        sb.Append("<circle cx=\"").Append(F(x)).Append("\" cy=\"").Append(F(y)).Append("\" r=\"").Append(F(outerRadius)).Append("\" fill=\"").Append(color).Append("\" fill-opacity=\"").Append(F(haloOpacity)).Append("\"/>");
+        sb.Append("<circle cx=\"").Append(F(x)).Append("\" cy=\"").Append(F(y)).Append("\" r=\"").Append(F(innerRadius)).Append("\" fill=\"").Append(coreColor).Append("\"/>");
+    }
+
+    private static EndpointMarkerStyle? ValueEndpointStyle(
+        IReadOnlyList<double?> series,
+        int start,
+        int end,
+        double max,
+        string color)
+    {
+        for (int i = end - 1; i >= start; i--)
+        {
+            if (series[i] is { } value && !double.IsNaN(value) && !double.IsInfinity(value))
+            {
+                return EndpointStyleForRatio(max > 0 ? value / max : 0, color);
+            }
+        }
+
+        return null;
     }
 
     private static double EndpointGrowth(IReadOnlyList<double?> series, int start, int end)

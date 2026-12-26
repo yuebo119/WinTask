@@ -6,6 +6,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Xml.Linq;
 using AwAUI;
 using AwAUI.Graphics;
 using AwAUI.Headless;
@@ -4992,6 +4993,107 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(rightGap).IsLessThanOrEqualTo(1.5f).Because("sidebar mini charts flow into the right edge with no inner gutter");
         await Assert.That(topGap).IsGreaterThanOrEqualTo(2.5f).Because("mini chart strokes never touch the rounded top edge");
         await Assert.That(bottomGap).IsGreaterThanOrEqualTo(2.5f).Because("mini chart strokes never touch the rounded bottom edge");
+    }
+
+    [Test]
+    public async Task Performance_sidebar_mini_chart_endpoint_scales_with_value_and_stays_joined_to_line()
+    {
+        Charts.EndpointMarkerStyle zero = Charts.EndpointStyleForRatio(0, "#3b82f6");
+        Charts.EndpointMarkerStyle half = Charts.EndpointStyleForRatio(0.5, "#3b82f6");
+        Charts.EndpointMarkerStyle full = Charts.EndpointStyleForRatio(1, "#3b82f6");
+        await Assert.That(half.OuterRadius).IsGreaterThan(zero.OuterRadius).Because("higher current value grows the endpoint halo");
+        await Assert.That(full.OuterRadius).IsGreaterThan(half.OuterRadius).Because("growth stays monotonic toward 100%");
+        await Assert.That(full.InnerRadius).IsGreaterThan(zero.InnerRadius).Because("the solid core also grows with the value");
+        await Assert.That(full.HaloOpacity).IsGreaterThan(half.HaloOpacity).Because("higher current value makes the halo brighter");
+        await Assert.That(RgbSum(full.CoreColor)).IsLessThan(RgbSum(zero.CoreColor)).Because("the core color deepens as the current value rises");
+        await Assert.That(full.OuterRadius).IsLessThanOrEqualTo(3.4f).Because("the largest marker still fits the mini chart's vertical padding without moving off the line end");
+
+        const int width = 88;
+        const int height = 50;
+        double?[] lowSeries = Enumerable.Repeat<double?>(20, 60).ToArray();
+        double?[] highSeries = Enumerable.Repeat<double?>(90, 60).ToArray();
+        string lowMarkup = Charts.MiniChartMarkup(lowSeries, null, 100, "#3b82f6", null, width, height, false);
+        string highMarkup = Charts.MiniChartMarkup(highSeries, null, 100, "#3b82f6", null, width, height, false);
+        List<Marker> lowMarkers = ReadMarkers(lowMarkup);
+        List<Marker> highMarkers = ReadMarkers(highMarkup);
+        await Assert.That(lowMarkers.Count).IsEqualTo(2).Because("each mini chart draws an outer halo and a solid core");
+        await Assert.That(highMarkers.Count).IsEqualTo(2);
+        await Assert.That(highMarkers[0].Radius).IsGreaterThan(lowMarkers[0].Radius).Because("the rendered endpoint grows with the current value");
+        await Assert.That(highMarkers[0].Opacity).IsGreaterThan(lowMarkers[0].Opacity).Because("the rendered halo brightens with the current value");
+        await Assert.That(RgbSum(highMarkers[1].Fill)).IsLessThan(RgbSum(lowMarkers[1].Fill)).Because("the rendered core deepens with the current value");
+
+        foreach (string markup in new[] { lowMarkup, highMarkup })
+        {
+            List<Marker> markers = ReadMarkers(markup);
+            (double X, double Y) lineEnd = ReadLineEndpoints(markup).Single();
+            await Assert.That(markers[0].X).IsEqualTo(lineEnd.X).Because("the halo center shares the line endpoint");
+            await Assert.That(markers[0].Y).IsEqualTo(lineEnd.Y).Because("the halo never detaches vertically from the line");
+            await Assert.That(markers[1].X).IsEqualTo(lineEnd.X).Because("the solid core shares the line endpoint");
+            await Assert.That(markers[1].Y).IsEqualTo(lineEnd.Y);
+            await Assert.That(lineEnd.X + markers[0].Radius).IsBetween(width - 0.02, width + 0.02).Because("the line and its endpoint dot hug the right edge together");
+        }
+
+        double?[] receive = Enumerable.Repeat<double?>(30, 60).ToArray();
+        double?[] send = Enumerable.Repeat<double?>(80, 60).ToArray();
+        string dualMarkup = Charts.MiniChartMarkup(receive, send, 100, "#3b82f6", "#f59e0b", width, height, false);
+        List<(double X, double Y)> endpoints = ReadLineEndpoints(dualMarkup);
+        List<Marker> dualMarkers = ReadMarkers(dualMarkup);
+        await Assert.That(endpoints.Count).IsEqualTo(2).Because("network mini charts draw both receive and send series");
+        await Assert.That(dualMarkers.Count).IsEqualTo(4).Because("each series owns its own integrated endpoint marker");
+        for (int i = 0; i < endpoints.Count; i++)
+        {
+            Marker outer = dualMarkers[i * 2];
+            Marker inner = dualMarkers[(i * 2) + 1];
+            await Assert.That(outer.X).IsEqualTo(endpoints[i].X).Because("each line ends at its own halo center");
+            await Assert.That(outer.Y).IsEqualTo(endpoints[i].Y);
+            await Assert.That(inner.X).IsEqualTo(endpoints[i].X).Because("each line ends at its own core center");
+            await Assert.That(inner.Y).IsEqualTo(endpoints[i].Y);
+            await Assert.That(endpoints[i].X + outer.Radius).IsBetween(width - 0.02, width + 0.02).Because("both network series endpoints touch the right edge with their line");
+        }
+
+        await Assert.That(dualMarkers[0].Radius).IsGreaterThan(dualMarkers[2].Radius).Because("send at 80% is visibly larger than receive at 30%");
+    }
+
+    private readonly record struct Marker(double X, double Y, double Radius, double Opacity, string Fill);
+
+    private static List<Marker> ReadMarkers(string markup)
+    {
+        return XDocument.Parse(markup).Descendants()
+            .Where(e => e.Name.LocalName == "circle")
+            .Select(e => new Marker(
+                double.Parse(e.Attribute("cx")!.Value, CultureInfo.InvariantCulture),
+                double.Parse(e.Attribute("cy")!.Value, CultureInfo.InvariantCulture),
+                double.Parse(e.Attribute("r")!.Value, CultureInfo.InvariantCulture),
+                double.Parse(e.Attribute("fill-opacity")?.Value ?? "1", CultureInfo.InvariantCulture),
+                e.Attribute("fill")!.Value))
+            .ToList();
+    }
+
+    private static List<(double X, double Y)> ReadLineEndpoints(string markup)
+    {
+        var results = new List<(double X, double Y)>();
+        foreach (XElement line in XDocument.Parse(markup).Descendants().Where(e => e.Name.LocalName == "polyline"))
+        {
+            string[] points = line.Attribute("points")!.Value.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            string[] last = points[^1].Split(',');
+            results.Add((
+                double.Parse(last[0], CultureInfo.InvariantCulture),
+                double.Parse(last[1], CultureInfo.InvariantCulture)));
+        }
+
+        return results;
+    }
+
+    private static int RgbSum(string color)
+    {
+        if (color.Length != 7 || color[0] != '#')
+        {
+            return int.MaxValue;
+        }
+
+        return int.Parse(color.AsSpan(1, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture)
+            + int.Parse(color.AsSpan(3, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture)
+            + int.Parse(color.AsSpan(5, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture);
     }
 
     [Test]
