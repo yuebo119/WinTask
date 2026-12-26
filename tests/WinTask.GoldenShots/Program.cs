@@ -122,6 +122,28 @@ internal static class Program
         perfHost.Capture(Path.Combine(outDir, "performance-cpu-logical-1024x768.png"));
         perfModel.SetCpuChartMode(CpuChartMode.Overall);
 
+        // Absolute minimum window: 800x520 must stay readable without distorting charts or sheets.
+        perfHost.SetViewport(800, 520);
+        perfModel.SelectResource(0);
+        perfModel.SetCpuChartMode(CpuChartMode.Overall);
+        perfHost.Settle();
+        perfHost.Capture(Path.Combine(outDir, "performance-cpu-800x520.png"));
+        perfModel.SelectResource(1);
+        perfHost.Capture(Path.Combine(outDir, "performance-memory-800x520.png"));
+        perfModel.SelectResource(2);
+        perfHost.Capture(Path.Combine(outDir, "performance-disk-800x520.png"));
+        perfModel.SelectResource(3);
+        perfHost.Capture(Path.Combine(outDir, "performance-network-800x520.png"));
+        perfModel.SelectResource(4);
+        perfHost.Capture(Path.Combine(outDir, "performance-gpu-800x520.png"));
+        perfModel.SelectResource(5);
+        perfHost.Capture(Path.Combine(outDir, "performance-battery-800x520.png"));
+        perfModel.SelectResource(0);
+        perfModel.SetCpuChartMode(CpuChartMode.Logical);
+        perfHost.Settle();
+        perfHost.Capture(Path.Combine(outDir, "performance-cpu-logical-800x520.png"));
+        perfModel.SetCpuChartMode(CpuChartMode.Overall);
+
         perfHost.SetViewport(1240, 800);
         perfModel.UpdateSettings(settings => settings.Appearance.Theme = AppTheme.Dark);
         perfModel.SelectResource(0);
@@ -174,6 +196,10 @@ internal static class Program
 
         detailHost.Capture(Path.Combine(outDir, "detail-sheet-1240x800.png"));
         Console.WriteLine("Captured detail-sheet-1240x800.png");
+        detailHost.SetViewport(800, 520);
+        detailHost.Settle();
+        detailHost.Capture(Path.Combine(outDir, "detail-sheet-800x520.png"));
+        Console.WriteLine("Captured detail-sheet-800x520.png");
         var diagnosticsTime = new ManualTimeProvider(time.GetUtcNow());
         AppRuntime diagnosticsRuntime = CreateRuntime(
             diagnosticsTime,
@@ -265,6 +291,12 @@ internal static class Program
             model.LoadServicesAsync().GetAwaiter().GetResult();
             model.OpenServiceDetail(model.Services.Peek()[0]);
         });
+        Shot(outDir, textEngine, runtime, "service-detail-800x520.png", width: 800, height: 520, setup: model =>
+        {
+            model.SetPage(AppPage.Services);
+            model.LoadServicesAsync().GetAwaiter().GetResult();
+            model.OpenServiceDetail(model.Services.Peek()[0]);
+        });
         Shot(outDir, textEngine, runtime, "startup-1240x800.png", setup: model =>
         {
             model.SetPage(AppPage.Startup);
@@ -281,6 +313,12 @@ internal static class Program
             model.LoadStartupAsync().GetAwaiter().GetResult();
         }, hover: host => host.HoverNthClass("wt-mt-name-text", 1));
         Shot(outDir, textEngine, runtime, "startup-detail-1240x800.png", setup: model =>
+        {
+            model.SetPage(AppPage.Startup);
+            model.LoadStartupAsync().GetAwaiter().GetResult();
+            model.OpenStartupDetail(model.StartupItems.Peek()[0]);
+        });
+        Shot(outDir, textEngine, runtime, "startup-detail-800x520.png", width: 800, height: 520, setup: model =>
         {
             model.SetPage(AppPage.Startup);
             model.LoadStartupAsync().GetAwaiter().GetResult();
@@ -308,6 +346,12 @@ internal static class Program
             model.SetConnectionGrouped(true);
         });
         Shot(outDir, textEngine, runtime, "connection-detail-1240x800.png", setup: model =>
+        {
+            model.SetPage(AppPage.Connections);
+            model.LoadConnectionsAsync().GetAwaiter().GetResult();
+            model.OpenConnectionDetail(model.Connections.Peek()[0]);
+        });
+        Shot(outDir, textEngine, runtime, "connection-detail-800x520.png", width: 800, height: 520, setup: model =>
         {
             model.SetPage(AppPage.Connections);
             model.LoadConnectionsAsync().GetAwaiter().GetResult();

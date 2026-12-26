@@ -2080,7 +2080,18 @@ public sealed class PerformancePage : Component
         _coreGridTotalRows = 0;
         _coreGridFirstRow = -1;
         _coreGridLastRow = -1;
-        var grid = new Div { Class = "wt-cores-grid cols-" + CoreGridColumns(cores.Count).ToString(CultureInfo.InvariantCulture) };
+        int columns = CoreGridColumns(cores.Count);
+        int rows = (cores.Count + columns - 1) / Math.Max(1, columns);
+        double minCardHeight = 72d;
+        double compactGap = 6d;
+        string minHeightStyle = string.Create(
+            CultureInfo.InvariantCulture,
+            $"--wt-core-min-h:{(rows * minCardHeight) + (Math.Max(0, rows - 1) * compactGap):0.#}px;");
+        var grid = new Div
+        {
+            Class = "wt-cores-grid cols-" + columns.ToString(CultureInfo.InvariantCulture) + " is-fit",
+            Style = minHeightStyle,
+        };
         for (int i = 0; i < cores.Count; i++)
         {
             grid.Children.Add(BuildCoreCard(model, cores[i], window, dark));

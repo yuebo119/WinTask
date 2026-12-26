@@ -543,3 +543,24 @@
   3. 3 张逻辑处理器截图差异仅在离屏软件渲染黄金基线中确认，未在 GPU 渲染真实窗口做像素比对；`about-third-party` 截图仅人工查看顶部区域，未滚动到底部逐项核对所有新增/后续行。
   4. 启动探针工作集 155.0 MB 高于 80 MB 门禁且为单次短探针，不作为门禁复测；7 天 soak、200% DPI/多屏实机人工验证仍按既有记录未完成。
 - **原始数据位置（本地、不入库）**：`artifacts/perf/ci.json`、`artifacts/perf/aot-performance-awaui0325.json`、`artifacts/perf/aot-probe-awaui0325.txt`、`artifacts/perf/aot-sampling-awaui0325.txt`、`TestResults/golden-20261227-6/`。
+
+## 48. 最小窗口 800×520 布局重设计（ADR-0058）
+
+- **需求/问题**：用户反馈窗口缩放到最小 800×520 时，性能页左侧栏跑到顶部横向资源条，主区高度不足导致主图/逻辑处理器/GPU 图表被压扁或重叠；列表详情页切换为底部抽屉并出现整行拉宽、正文被头部操作区挤没等严重变形。要求重新设计最小状态：左侧图形固定在左侧、只做上下滚动，图形尽量小但不变形；列表详情保持正常布局。
+- **实现**：
+  1. `ShellStyles`：将旧 `≤860 px` 顶部横向资源条与底部抽屉降级规则下移至 `≤799 px`（仅 `<800 px` 原型保留）；`800–959 px` 性能页保持左资源栏（宽度按主区 ≥520 px 夹取，800 宽约 236–240 px；资源卡 48–76 px、名称/值单行省略、迷你图保持左置 30% 宽，`.wt-res-list` 只纵向滚动）；移除旧 280×96 px 横向卡片规则；GPU 三列菜单窄宽收窄到 460 px。
+  2. `ShellStyles`：新增 `@container app (max-height: 560px)` 性能概览纵向滚动层——`.wt-perf-overview`/`.wt-gpu-overview` 使用 `overflow-y:auto; overflow-x:hidden; scrollbar-width:thin`，内部 `chart-body`/`chart-tile`/`chart-wrap` 改为 `flex:1 0 auto` 防止被压扁；主图绘图区/宿主 ≥142 px，GPU 2×2 引擎网格 ≥184 px/行 ≥88 px/绘图区 ≥52 px，单引擎 ≥142 px/绘图区 ≥86 px，专用/共享显存绘图区 ≥90 px，电池/磁盘子图 ≥84 px，核心虚拟滚动区 ≥170 px；`≤860 px` 宽度统计块压缩为 `minmax(0,1fr) minmax(168px,200px)`、gap 8×16、数值 20/22 px、硬件 11/12 px、IPv6 9.5–10 px。
+  3. `PerformancePage`：非虚拟逻辑核心网格新增 `is-fit` 类与 `--wt-core-min-h` 变量（`rows × 72 + (rows−1) × 6` px，按实际行列计算）；紧凑高度下 `grid-auto-rows:minmax(72px,1fr)` 保证所有核心卡不低于 72 px 且保持正向编号/百分比/迷你曲线不重叠。
+  4. `ShellStyles` 详情：正式窗口 `≥800 px` 全宽段保持右侧 Sheet（默认 448 px，800 宽上限 `SheetMaxWidthFor(800)=500 px`、主区 ≥300 px），`.wt-sheet-panel .wt-detail-grid` 强制两列覆盖应用级 `max-width:1079px` 单列；`≤680 px` 高收紧 Sheet 头部（图标 40 px/标题 15 px/padding 12×16/10）、操作条（按钮 26 px/padding 8×12/9）与正文（padding 11×14/18、卡片 10×12、统计瓦片 8×10、键值行 4 px/键宽 88 px）；底部抽屉、上滑/下滑动画与高度拖拽仅保留 `<800 px` 降级（`DetailSheetPanel` 宽度/高度夹取逻辑未改，仅 `ResizeConstraints` 底部抽屉注释标注为降级用途）。
+  5. 测试：更新 `Window_minimum_constraints_keep_pages_usable_at_800x520`（800×520 右侧 Sheet 宽 448、aria-valuemax=500、左缘≥300、两列瓦片；性能左栏约 240 px 且资源列表纵向滚动、主区 ≥520；概览纵向滚动、绘图区 ≥142 px；逻辑核卡 ≥72 px；注入 8/9 资源验证侧栏纵向无横向滚动；GPU 引擎/显存绘图区最小高度）；`Detail_sheet_splitters_share_accessible_drag_keyboard_and_reset_behavior` 的底部抽屉验证改为 760×700 以保留 `<800 px` 降级覆盖；新增 `Minimum_window_list_details_stay_right_side_with_compact_two_column_cards` 覆盖服务/启动/连接/进程四类详情。GoldenShots 新增 11 张 800×520 截图（CPU/内存/磁盘/网络/GPU/电池/逻辑 CPU/进程详情/服务详情/启动详情/连接详情）。
+  6. 文档：新增 `docs/adr/0058-minimum-window-layout-redesign.md` 与 ADR 索引；`wintask-layout-and-drag-spec.md` v1.29、`wintask-ui-ux-spec.md` v1.63、`wintask-architecture-design.md`、`docs/README.md` 同步。
+- **自动化验证**：`dotnet restore WinTask.slnx --locked-mode` 通过；Release 构建 **0 警告/0 错误**；串行全量测试 **432/432** 通过（Domain 21、Engine 144、Architecture 21、Windows 集成 88、UI Headless 158，0 失败/0 跳过）；`dotnet format WinTask.slnx --verify-no-changes --no-restore` 退出码 0；英文 UI 扫描通过；`dotnet list WinTask.slnx package --vulnerable --include-transitive` 16 项目无已知漏洞。
+- **黄金截图**：`TestResults/golden-20261227-7` 共 **70 张**，自检 70/70 逐像素一致；相对 `golden-20261227-6` 既有 59 张全部逐像素不变，新增 11 张 800×520（`performance-{cpu,memory,disk,network,gpu,battery,cpu-logical}-800x520.png`、`detail-sheet-800x520.png`、`service-detail-800x520.png`、`startup-detail-800x520.png`、`connection-detail-800x520.png`）；已人工查看关键 800×520 截图确认左栏保留、迷你图与文字不重叠、图表/统计块清晰且仅纵向滚动、右侧详情 448 px 两列瓦片与紧凑操作条正常。
+- **性能冒烟（1000 行 / 10 次，旧预览 PID 20432 运行中）**：`artifacts/perf/ci.json` 排序 Avg **0.89342 ms** / P95 **2.3904 ms**、挂载 **385.96 ms**、跳转帧 P95 **14.789 ms**、平滑帧 P95 **2.3056 ms**；旧预览进程同期测得约 9% 单核 CPU 占用，多轮跳转 P95 在 14.51–15.08 ms 波动（较 §47 无后台预览时的 13.18 ms 约 +10–15%，仍低于 16.7 ms 门禁；旧预览关闭后需复测干净基线）。排序/平滑与 §47 同量级。
+- **AOT 发布与冒烟**：因旧预览 PID 20432 锁定 `artifacts/publish/win-x64/WinTask.exe` 且未终止用户预览，本轮发布到 `artifacts/publish/win-x64-minlayout/WinTask.exe`：**30,643,200 字节**（较 §47 30,631,936 +11,264 字节，对应新增样式/布局逻辑），SHA-256 `7141ba53001ffa6358e93bea9ce862f829cae2c3b865848411e3261c7ba66fc5`；无旁置 `e_sqlite3.dll`；`--version` 输出 `WinTask 0.3.0`；`--cli performance --json` 退出码 0、`schemaVersion=1`、`ok=true`；发布后已还原锁文件并再次通过 `--locked-mode`。
+- **未验证/限制（不计为通过）**：
+  1. 旧预览 PID 20432 仍运行上一提交版本，本轮新 AOT 未进行真实 GUI 窗口启动/单实例切换与真实窗口 800×520 拖拽人工观察；最小窗布局由 11 张离屏 800×520 黄金截图、Headless 几何/滚动/详情断言与 432 项回归覆盖。
+  2. 真实鼠标滚轮/触控板滚动阻尼、侧栏滚动条 hover/拖拽外观、暗色/高对比/200% DPI 在 800×520 下的逐像素人工检查未执行（800×520 黄金为浅色离屏基线；暗色与高对比沿用同套 CSS token）。
+  3. 性能冒烟在旧预览后台占用的环境下跳转 P95 较 §47 上升约 10–15%（仍 ≤16.7 ms），需在关闭旧预览后的干净环境复测确认是否恢复 13 ms 基线。
+  4. 标准发布路径 `artifacts/publish/win-x64/WinTask.exe` 待用户关闭旧预览后重新发布覆盖。
+- **原始数据位置（本地、不入库）**：`TestResults/golden-20261227-7/`、`artifacts/perf/ci.json`、`artifacts/perf/aot-performance-minlayout.json`。

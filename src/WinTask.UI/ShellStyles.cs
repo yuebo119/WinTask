@@ -653,6 +653,7 @@ public static class ShellStyles
         .wt-sheet-section { display: flex; flex-direction: column; gap: 8px; }
         .wt-section-title { font-size: 12px; font-weight: 600; color: var(--wt-fg2); letter-spacing: 0.02em; padding: 0 2px; }
         .wt-detail-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+        .wt-sheet-panel .wt-detail-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
         .wt-detail-stat { padding: 10px 12px; border-radius: 9px; border: 1px solid var(--wt-border-subtle); background: var(--wt-surface); display: flex; flex-direction: column; gap: 3px; min-width: 0; }
         .wt-detail-stat-label { font-size: 11px; color: var(--wt-muted-fg); overflow: hidden; text-overflow: ellipsis; }
         .wt-detail-stat-value { font-size: 15px; font-weight: 400; color: var(--wt-fg2); letter-spacing: 0; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; }
@@ -1488,6 +1489,29 @@ public static class ShellStyles
             .wt-settings-section { margin-bottom: 24px; }
         }
         @container app (max-width: 860px) {
+            /* 800-860 px remains a desktop shell: resource sidebar stays on the left and the
+               detail sheet stays on the right. The 520 px minimum height is handled by the
+               compact-height queries below so charts keep their geometry and scroll vertically. */
+            .wt-page-performance .wt-perf { flex-direction: row; gap: 0; }
+            .wt-page-performance .wt-perf-side { width: var(--wt-perf-side-w, 300px); max-width: calc(100% - 528px); max-height: none; flex-direction: column; overflow-x: hidden; overflow-y: hidden; }
+            .wt-page-performance .wt-perf-side-splitter { display: flex; }
+            .wt-page-performance .wt-res-list { flex-direction: column; overflow-x: hidden; overflow-y: auto; gap: 4px; }
+            .wt-page-performance .wt-res-item { flex: 1 1 0; width: 100%; min-width: 0; height: auto; min-height: 48px; max-height: 76px; }
+            .wt-page-performance .wt-res-chart { max-height: 56px; }
+            .wt-page-performance .wt-res-top { align-items: center; gap: 6px; }
+            .wt-app .wt-page-performance .wt-res-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; }
+            .wt-page-performance .wt-stats-card { grid-template-columns: minmax(0, 1fr) minmax(168px, 200px); gap: 8px 16px; }
+            .wt-page-performance .wt-stat-rows { gap: 8px 12px; }
+            .wt-page-performance .wt-sr-label { font-size: 11.5px; }
+            .wt-page-performance .wt-sr-val { font-size: 20px; }
+            .wt-page-performance .wt-stats-card.is-network .wt-sr-val { font-size: 22px; }
+            .wt-page-performance .wt-sr-alt { font-size: 10.5px; }
+            .wt-page-performance .wt-hw-label { font-size: 11px; }
+            .wt-page-performance .wt-hw-val { font-size: 12px; }
+            .wt-page-performance .wt-hw-row.is-ipv6 .wt-hw-val { font-size: 9.5px; }
+            .wt-page-performance .wt-gpu-engine-menu.cols-3 { width: 460px; }
+        }
+        @container app (max-width: 799px) {
             .wt-page-performance .wt-perf { flex-direction: column; gap: 8px; padding: 8px 10px; }
             .wt-page-performance .wt-perf-side { width: auto; max-width: none; max-height: 112px; flex-direction: row; overflow-x: auto; overflow-y: hidden; padding: 0; }
             .wt-page-performance .wt-perf-side-splitter { display: none; }
@@ -1541,6 +1565,57 @@ public static class ShellStyles
             .wt-dialog { max-height: 92%; }
             .wt-palette { max-height: 88vh; }
             .wt-palette-list { max-height: none; }
+        }
+        @container app (max-height: 680px) {
+            .wt-sheet-header { padding: 12px 12px 10px 16px; gap: 10px; }
+            .wt-sheet-icon { width: 40px; height: 40px; border-radius: 9px; }
+            .wt-sheet-icon .wt-app-icon.lg, .wt-sheet-icon .wt-app-glyph.lg { width: 32px; height: 32px; max-width: 32px; max-height: 32px; }
+            .wt-sheet-title { font-size: 15px; }
+            .wt-sheet-sub { font-size: 11.5px; }
+            .wt-sheet-badges { margin-top: 4px; gap: 4px; }
+            .wt-sheet-actions { gap: 5px; padding: 8px 12px 9px; }
+            .wt-sheet-actions .wt-btn { height: 26px; padding: 0 8px; font-size: 11.5px; }
+            .wt-sheet-actions-inline { gap: 4px; padding: 4px 0 6px; }
+            .wt-sheet-body { padding: 11px 14px 18px; gap: 10px; }
+            .wt-sheet-card, .wt-sheet-body > .wt-info-card { padding: 10px 12px; gap: 7px; }
+            .wt-sheet-panel .wt-detail-grid { gap: 6px; }
+            .wt-detail-stat { padding: 8px 10px; gap: 2px; }
+            .wt-detail-stat-value { font-size: 14px; }
+            .wt-kv-row { padding: 4px 0; gap: 12px; }
+            .wt-kv-key { width: 88px; }
+        }
+        @container app (max-height: 560px) {
+            /* At the 520 px minimum height, keep chart geometry and scroll the overview vertically
+               instead of squeezing plots, labels and cards until they overlap. */
+            .wt-page-performance .wt-perf-overview,
+            .wt-page-performance .wt-gpu-overview {
+                overflow-y: auto; overflow-x: hidden; scrollbar-width: thin;
+                scrollbar-color: var(--wt-scroll-thumb) transparent;
+            }
+            .wt-page-performance .wt-chart-body { flex: 1 0 auto; overflow: hidden; padding: 0; }
+            .wt-page-performance .wt-chart-tile { flex: 1 0 auto; min-height: 0; }
+            .wt-page-performance .wt-chart-wrap { flex: 1 0 auto; min-height: 0; }
+            .wt-page-performance .wt-chart-plot,
+            .wt-page-performance .wt-chart-host { min-height: 142px; }
+            .wt-page-performance .wt-extra-block.wt-extra-chart { flex: 1 0 auto; }
+            .wt-page-performance .wt-extra-chart .wt-subchart-host { min-height: 84px; }
+            .wt-page-performance .wt-chart-body.is-battery .wt-chart-tile { flex: 1 0 auto; }
+            .wt-page-performance .wt-battery-extras { flex: 1 0 auto; overflow: visible; }
+            .wt-page-performance .wt-battery-extras .wt-extra-block { flex: 1 0 auto; }
+            .wt-page-performance .wt-cores-block.expanded { flex: 1 0 auto; overflow: visible; }
+            .wt-page-performance .wt-cores-block.expanded .wt-cores-grid { flex: 1 0 auto; height: auto; }
+            .wt-page-performance .wt-cores-block.expanded .wt-cores-grid.is-fit {
+                grid-auto-rows: minmax(72px, 1fr); min-height: var(--wt-core-min-h, 0px);
+            }
+            .wt-page-performance .wt-cores-block.expanded .wt-cores-scroll { min-height: 170px; }
+            .wt-page-performance .wt-numa-grid { flex: 1 0 auto; }
+            .wt-page-performance .wt-gpu-block { flex: 1 0 auto; }
+            .wt-page-performance .wt-gpu-block:nth-child(1) { flex: 2.1 0 auto; }
+            .wt-page-performance .wt-gpu-engines-grid { flex: 1 0 auto; min-height: 184px; grid-auto-rows: minmax(88px, 1fr); }
+            .wt-page-performance .wt-gpu-engines-grid.cols-1 { min-height: 142px; grid-auto-rows: minmax(142px, 1fr); }
+            .wt-page-performance .wt-gpu-engine-plot { min-height: 52px; }
+            .wt-page-performance .wt-gpu-engine-card.is-single .wt-gpu-engine-plot { min-height: 86px; }
+            .wt-page-performance .wt-gpu-mem-plot { min-height: 90px; }
         }
         @keyframes wt-page-in {
             from { opacity: 0; transform: translateY(3px); }

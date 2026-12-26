@@ -32,7 +32,7 @@ public static class ResizeConstraints
     /// <summary>Minimum content area kept visible while widening the right-side sheet.</summary>
     public const double SheetMainMinWidth = 300;
 
-    // ---- detail sheet (bottom drawer, percentage of content height) ----
+    // ---- detail sheet bottom drawer (fallback below 800 px; the 800x520 minimum window keeps the right-side sheet) ----
     public const double SheetMinHeightPercent = 30;
     public const double SheetDefaultHeightPercent = 72;
     public const double SheetMaxHeightPercent = 90;

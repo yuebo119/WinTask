@@ -2621,7 +2621,7 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(model.Ui.Peek().DetailSheetWidth).IsCloseTo(448d, 1d);
         await Assert.That(model.Ui.Peek().DetailSheetHeightPercent).IsCloseTo(72d, 1d);
 
-        host.Resize(800, 700);
+        host.Resize(760, 700);
         host.RunFrames(20);
         Element heightHandle = HeightResizer();
         await Assert.That(HasClassToken(heightHandle, "wt-splitter")).IsTrue();
@@ -2744,21 +2744,97 @@ public sealed class ProcessTableHeadlessTests
         host.RunFrames(20);
         Element sheet = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-sheet-panel"))).HasSingleItem();
         Rect sheetRect = sheet.GetBoundingClientRect();
-        await Assert.That((double)sheetRect.Width).IsCloseTo(minimumWidth, 3d).Because("at 800 px the detail sheet uses the bottom drawer form");
-        await Assert.That(sheetRect.Bottom).IsLessThanOrEqualTo(minimumHeight + 1f);
+        Rect contentRect = Content().GetBoundingClientRect();
+        await Assert.That((double)sheetRect.Width).IsCloseTo(ResizeConstraints.SheetDefaultWidth, 3d).Because("at 800 px the detail sheet stays a right-side panel with its default width");
+        await Assert.That(sheetRect.Right).IsLessThanOrEqualTo(contentRect.Right + 1f);
+        await Assert.That(sheetRect.Left).IsGreaterThanOrEqualTo(contentRect.Left + (float)ResizeConstraints.SheetMainMinWidth);
+        await Assert.That(sheetRect.Top).IsGreaterThanOrEqualTo(contentRect.Top - 1f);
+        await Assert.That(sheetRect.Bottom).IsLessThanOrEqualTo(StatusBar().GetBoundingClientRect().Top + 1f);
+        Element widthHandle = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-sheet-resizer-v"))).HasSingleItem();
+        await Assert.That(widthHandle.GetAttribute("aria-valuemax")).IsEqualTo("500");
         Element heightHandle = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-sheet-resizer-h"))).HasSingleItem();
-        await Assert.That(heightHandle.GetAttribute("aria-valuemin")).IsEqualTo("30");
+        await Assert.That(heightHandle.GetBoundingClientRect().Width).IsLessThanOrEqualTo(0.1f).Because("the minimum window uses the right-side sheet, not the bottom drawer");
+        List<Element> detailStats = host.FindAll(e => HasClassToken(e, "wt-detail-stat"));
+        await Assert.That(detailStats.Count).IsGreaterThanOrEqualTo(2);
+        Rect firstStat = detailStats[0].GetBoundingClientRect();
+        Rect secondStat = detailStats[1].GetBoundingClientRect();
+        await Assert.That(Math.Abs(firstStat.Top - secondStat.Top)).IsLessThan(1.5f).Because("detail summary cards keep two columns");
+        await Assert.That(secondStat.Left).IsGreaterThan(firstStat.Right);
         model.CloseDetail();
         host.RunFrames(20);
 
+        InjectPeripheralMetrics(model);
+        SnapshotView beforeDisks = model.Snapshot.Peek();
+        DiskDeviceMetrics baseDisk = beforeDisks.System.Disks[0];
+        DiskDeviceMetrics[] extraDisks =
+        [
+            baseDisk,
+            baseDisk with { Name = "磁盘 1", IsSystemDisk = false },
+            baseDisk with { Name = "磁盘 2", IsSystemDisk = false },
+            baseDisk with { Name = "磁盘 3", IsSystemDisk = false },
+        ];
+        SystemMetrics manyResources = beforeDisks.System with { Disks = extraDisks };
+        model.Snapshot.Value = beforeDisks with { System = manyResources };
+        model.History.Append(manyResources);
+        model.UpdateUi(s => s with { SettingsRevision = s.SettingsRevision + 1 });
         model.SetPage(AppPage.Performance);
         host.RunFrames(20);
         Element perfSide = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-perf-side"))).HasSingleItem();
         Element perfMain = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-perf-main"))).HasSingleItem();
-        await Assert.That(perfSide.GetBoundingClientRect().Height).IsLessThanOrEqualTo(112.5f).Because("<=860 px switches the resource rail into a top horizontal strip");
-        await Assert.That(perfMain.GetBoundingClientRect().Right).IsLessThanOrEqualTo(minimumWidth + 1f);
-        await Assert.That(perfMain.GetBoundingClientRect().Bottom).IsLessThanOrEqualTo(StatusBar().GetBoundingClientRect().Top + 1f);
+        Rect sideRect = perfSide.GetBoundingClientRect();
+        Rect mainRect = perfMain.GetBoundingClientRect();
+        await Assert.That(sideRect.Right).IsLessThanOrEqualTo(mainRect.Left + 1f).Because("the resource sidebar stays to the left of the main panel at 800 px");
+        await Assert.That(sideRect.Width).IsBetween(220f, 252f).Because("the sidebar shrinks within its 220-460 contract while leaving 520 px for the main panel");
+        await Assert.That(sideRect.Height).IsGreaterThan(250f).Because("the sidebar spans the full content height instead of becoming a top rail");
+        await Assert.That(mainRect.Width).IsGreaterThanOrEqualTo(519.5f).Because("the main panel keeps at least 520 px");
+        await Assert.That(mainRect.Right).IsLessThanOrEqualTo(minimumWidth + 1f);
+        await Assert.That(mainRect.Bottom).IsLessThanOrEqualTo(StatusBar().GetBoundingClientRect().Top + 1f);
+        Element resList = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-res-list"))).HasSingleItem();
+        await Assert.That(resList.ScrollController.MaxOffset.X).IsEqualTo(0d).Because("the resource sidebar scrolls vertically, never horizontally");
+        await Assert.That((double)resList.ScrollController.MaxOffset.Y).IsGreaterThan(0d).Because("overflowing resource cards scroll up and down");
+        Element overview = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-perf-overview"))).HasSingleItem();
+        await Assert.That(overview.ScrollController.MaxOffset.X).IsEqualTo(0d);
+        await Assert.That((double)overview.ScrollController.MaxOffset.Y).IsGreaterThan(0d).Because("the overview scrolls vertically instead of shrinking the chart");
+        Element plot = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-chart-plot"))).HasSingleItem();
+        await Assert.That((double)plot.GetBoundingClientRect().Height).IsGreaterThanOrEqualTo(141.5d).Because("the plot keeps its minimum readable height");
         await Assert.That(host.FindAll(e => HasClassToken(e, "wt-stats-card")).Count).IsGreaterThanOrEqualTo(1);
+
+        model.SetCpuChartMode(CpuChartMode.Logical);
+        host.RunFrames(20);
+        List<Element> coreCards = host.FindAll(e => HasClassToken(e, "wt-core"));
+        await Assert.That(coreCards.Count).IsEqualTo(4);
+        foreach (Element core in coreCards)
+        {
+            Rect rect = core.GetBoundingClientRect();
+            await Assert.That(rect.Height).IsGreaterThanOrEqualTo(69.5f).Because("logical processor cards keep their compact minimum height");
+            await Assert.That(rect.Left).IsGreaterThanOrEqualTo(mainRect.Left - 1f);
+            await Assert.That(rect.Right).IsLessThanOrEqualTo(mainRect.Right + 1f);
+        }
+
+        model.SetCpuChartMode(CpuChartMode.Overall);
+        InjectGpuWithEngines(model, "Test GPU", ["3D", "Copy", "VideoEncode", "VideoDecode"]);
+        host.RunFrames(20);
+        List<PerformanceResource> gpuResources = PerformancePage.BuildResources(model, model.Snapshot.Peek());
+        int gpuIndex = gpuResources.FindIndex(resource => resource.Kind == PerformanceResourceKind.Gpu);
+        await Assert.That(gpuIndex).IsGreaterThanOrEqualTo(0);
+        model.SelectResource(gpuIndex);
+        host.RunFrames(20);
+        Element gpuOverview = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-gpu-overview"))).HasSingleItem();
+        await Assert.That(gpuOverview.ScrollController.MaxOffset.X).IsEqualTo(0d);
+        await Assert.That((double)gpuOverview.ScrollController.MaxOffset.Y).IsGreaterThan(0d);
+        List<Element> gpuCards = host.FindAll(e => HasClassToken(e, "wt-gpu-engine-card"));
+        await Assert.That(gpuCards.Count).IsEqualTo(4);
+        foreach (Element card in gpuCards)
+        {
+            Element enginePlot = card.Children.First(child => HasClassToken(child, "wt-gpu-engine-plot"));
+            await Assert.That((double)enginePlot.GetBoundingClientRect().Height).IsGreaterThanOrEqualTo(51.5d);
+            await Assert.That(card.GetBoundingClientRect().Right).IsLessThanOrEqualTo(mainRect.Right + 1f);
+        }
+
+        foreach (Element memPlot in host.FindAll(e => HasClassToken(e, "wt-gpu-mem-plot")))
+        {
+            await Assert.That((double)memPlot.GetBoundingClientRect().Height).IsGreaterThanOrEqualTo(89.5d);
+        }
 
         AppPage[] pages = [AppPage.Services, AppPage.Startup, AppPage.Connections, AppPage.History];
         foreach (AppPage target in pages)
@@ -9920,6 +9996,85 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(css).Contains(".wt-sheet-panel.wt-sheet-leave { animation-name: wt-sheet-out-down; }");
         await Assert.That(css).Contains(".wt-sheet-card, .wt-sheet-body > .wt-info-card { padding: 13px 15px; border-radius: 10px; border: 1px solid var(--wt-border-subtle); background: var(--wt-surface);");
         await Assert.That(css).Contains("position: absolute; top: 0; right: 0; bottom: 0; left: auto;");
+    }
+
+    [Test]
+    public async Task Minimum_window_list_details_stay_right_side_with_compact_two_column_cards()
+    {
+        var services = new FakeServiceStore();
+        services.Items.Add(new ServiceInfo("AlphaSvc", "Alpha Service", "Alpha description", ServiceState.Running, ServiceStartType.Automatic, false, 100, "LocalSystem", @"C:\Program Files\Alpha\Alpha.exe", "Net", [], [], false, false));
+        var startup = new FakeStartupStore();
+        startup.Items.Add(new StartupItem("alpha", "Alpha Startup", "Alpha Publisher", "有效", true, StartupLocationKind.RegistryCurrentUser, "\"C:\\Program Files\\Alpha\\alpha.exe\" --token secret", @"C:\Program Files\Alpha\alpha.exe", false, false, "HKCU\\Run"));
+        var connections = new FakeConnectionStore();
+        connections.Items.Add(new ConnectionInfo("tcp", ConnectionProtocol.Tcp, ConnectionAddressFamily.IPv4, "192.168.1.20", 50500, "10.0.0.5", 443, ConnectionState.Established, 100, "alpha.exe", @"C:\Program Files\Alpha\alpha.exe", new ProcessKey(100, 1000), 2048, 4096, TimeSpan.FromSeconds(90)));
+        AppRuntime runtime = CreateRuntime(services: services, startup: startup, connections: connections);
+        await runtime.Sampler.SampleOnceAsync();
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var host = new UiHost(page, (float)ResizeConstraints.WindowMinWidth, (float)ResizeConstraints.WindowMinHeight);
+        page.RefreshNow();
+        host.RunFrames(20);
+        AppModel model = page.Model!;
+        model.AutoSave = false;
+
+        Element Content() => host.FindAll(e => HasClassToken(e, "wt-content")).Single();
+        Element StatusBar() => host.FindAll(e => HasClassToken(e, "wt-statusbar")).Single();
+        Element Panel() => host.FindAll(e => HasClassToken(e, "wt-sheet-panel")).Single();
+        Element WidthHandle() => host.FindAll(e => HasClassToken(e, "wt-sheet-resizer-v")).Single();
+        Element HeightHandle() => host.FindAll(e => HasClassToken(e, "wt-sheet-resizer-h")).Single();
+
+        async Task VerifyMinimumSheetAsync(string name)
+        {
+            Rect contentRect = Content().GetBoundingClientRect();
+            Rect panelRect = Panel().GetBoundingClientRect();
+            await Assert.That(panelRect.Right).IsLessThanOrEqualTo(contentRect.Right + 1f).Because($"{name} sheet stays anchored to the right edge");
+            await Assert.That((double)panelRect.Width).IsCloseTo(ResizeConstraints.SheetDefaultWidth, 3d).Because($"{name} sheet keeps its default desktop width");
+            await Assert.That(panelRect.Left).IsGreaterThanOrEqualTo(contentRect.Left + (float)ResizeConstraints.SheetMainMinWidth).Because($"{name} keeps the main list area at least 300 px visible");
+            await Assert.That(panelRect.Top).IsGreaterThanOrEqualTo(contentRect.Top - 1f);
+            await Assert.That(panelRect.Bottom).IsLessThanOrEqualTo(StatusBar().GetBoundingClientRect().Top + 1f);
+            await Assert.That(HeightHandle().GetBoundingClientRect().Width).IsLessThanOrEqualTo(0.1f).Because($"{name} sheet does not collapse into a bottom drawer at 800 px");
+            await Assert.That((double)WidthHandle().GetBoundingClientRect().Width).IsGreaterThanOrEqualTo(6d).Because($"{name} sheet keeps its width resize handle");
+
+            List<Element> stats = host.FindAll(e => HasClassToken(e, "wt-detail-stat"));
+            await Assert.That(stats.Count).IsGreaterThanOrEqualTo(2);
+            Rect first = stats[0].GetBoundingClientRect();
+            Rect second = stats[1].GetBoundingClientRect();
+            await Assert.That(Math.Abs(first.Top - second.Top)).IsLessThan(1.5f).Because($"{name} overview stats keep two columns");
+            await Assert.That(second.Left).IsGreaterThan(first.Right);
+            await Assert.That((double)first.Width).IsLessThan((double)panelRect.Width * 0.5d).Because($"{name} stat cards are not stretched full width");
+            Element body = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-sheet-body"))).HasSingleItem();
+            Rect bodyRect = body.GetBoundingClientRect();
+            await Assert.That(bodyRect.Right).IsLessThanOrEqualTo(panelRect.Right + 1f);
+            await Assert.That(bodyRect.Left).IsGreaterThanOrEqualTo(panelRect.Left - 1f);
+        }
+
+        model.SetPage(AppPage.Services);
+        await model.LoadServicesAsync();
+        model.OpenServiceDetail(services.Items[0]);
+        host.RunFrames(20);
+        await VerifyMinimumSheetAsync("service");
+        model.CloseServiceDetail();
+        host.RunFrames(20);
+
+        model.SetPage(AppPage.Startup);
+        await model.LoadStartupAsync();
+        model.OpenStartupDetail(startup.Items[0]);
+        host.RunFrames(20);
+        await VerifyMinimumSheetAsync("startup");
+        model.CloseStartupDetail();
+        host.RunFrames(20);
+
+        model.SetPage(AppPage.Connections);
+        await model.LoadConnectionsAsync();
+        model.OpenConnectionDetail(connections.Items[0]);
+        host.RunFrames(20);
+        await VerifyMinimumSheetAsync("connection");
+        model.CloseConnectionDetail();
+        host.RunFrames(20);
+
+        model.SetPage(AppPage.Processes);
+        model.OpenDetail(model.Snapshot.Peek().Rows[0]);
+        host.RunFrames(20);
+        await VerifyMinimumSheetAsync("process");
     }
 
     [Test]
