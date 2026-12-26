@@ -2583,3 +2583,38 @@ GPU 引擎视图：单引擎 || GPU engine view: Single-engine
 恢复采样并继续刷新数据。 || Resume sampling and continue refreshing data.
 启用后可从任务管理器入口打开 WinTask，并支持一键恢复。 || When enabled, WinTask can be opened from the Task Manager entry and restored with one click.
 需要管理员 || Administrator required
+文件签名与校验 || File signature & verification
+只读 · 确认来源与完整性 || Read-only · verify source and integrity
+正在读取签名与 SHA-256… || Reading signature and SHA-256…
+已签名 · 有效 || Signed · valid
+已签名 · 无效 || Signed · invalid
+复制 SHA-256 || Copy SHA-256
+复制完整的 SHA-256 校验值 || Copy the full SHA-256 value
+已复制 SHA-256 || SHA-256 copied
+用于确认可执行文件来源与完整性；仅展示签名与哈希，不会修改文件或上传数据。 || Used to verify executable source and integrity; signatures and hashes are read-only and never modify files or upload data.
+诊断与排障 || Diagnostics & troubleshooting
+只读检查与排障工具 · 写入前确认 || Read-only checks & troubleshooting tools · confirmation before writes
+等待链分析（WCT） || Wait chain analysis (WCT)
+当进程无响应、长时间未返回或疑似卡顿时，检查线程被哪些进程、锁或对象阻塞。查询只读，不会结束、暂停或修改进程；部分受保护或跨用户进程需要相应权限。 || When a process is unresponsive, stalls, or appears hung, inspect which processes, locks, or objects block its threads. The query is read-only and never ends, suspends, or modifies the process; some protected or cross-user processes require additional permissions.
+只读查询线程等待的进程、锁或对象 || Read-only query of processes, locks, or objects a thread is waiting on
+部分结果：权限不足或链路超出上限，以下信息可能不完整。 || Partial result: insufficient permissions or chain limit reached; the information below may be incomplete.
+未发现等待链节点。 || No wait chain nodes found.
+排障工具 || Troubleshooting tools
+创建进程转储（.dmp） || Create process dump (.dmp)
+保存进程内存快照，用于分析崩溃、卡死或异常。转储可能包含敏感数据，仅写入本机默认文档目录；创建前会要求确认，不会自动上传或重试。 || Saves a process memory snapshot for analyzing crashes, hangs, or anomalies. Dumps may contain sensitive data, are written only to the local default Documents folder, require confirmation, and are never uploaded or retried automatically.
+选择保存位置并确认后创建用户态转储（仅写入本机） || Choose a save location and confirm to create a user-mode dump (local only)
+历史观察 || Watch in history
+在历史页持续保留该进程的采样与事件，便于事后回溯。数据仅保存在本机，受历史保留策略和容量上限限制；可随时停止观察。 || Keeps this process sampling and events in History for later review. Data stays local and is bounded by history retention and capacity limits; you can stop watching at any time.
+开始观察 || Start watching
+停止观察 || Stop watching
+在历史页观察该进程 || Watch this process in History
+停止在历史页观察该进程 || Stop watching this process in History
+当前环境未启用历史记录，无法观察此进程。 || History is not enabled in this environment, so this process cannot be watched.
+当前环境未启用历史记录 || History is not enabled in this environment
+资源泄漏提示 || Resource leak hint
+忽略此提示 || Ignore this hint
+不再对此进程显示该提示（可在 设置 → 历史 中恢复） || Hide this hint for this process (restore it in Settings → History)
+按 Work Unit、应用包/AUMID、受控进程树与规范化路径统一分组，或按可执行文件名分组。 || Group by Work Unit, package/AUMID, controlled process tree, and normalized path, or by executable name.
+统一分组（推荐） || Unified grouping (recommended)
+统一分组优先采用 Work Unit 归属与应用包/AUMID，再按有效父子链与完整路径聚合；系统宿主和独立窗口应用不合并。统一列表仅隐藏分区标题。 || Unified grouping prioritizes Work Unit ownership and package/AUMID identity, then valid parent links and full paths; system hosts and separately windowed apps are not merged. The unified list only hides section headers.
+按统一分组规则聚合显示进程。 || Group and show processes with the unified grouping rules.

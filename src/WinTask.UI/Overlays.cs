@@ -418,8 +418,8 @@ public static partial class Overlays
             case "process":
                 nodes.Add(ChoiceRow(
                     "分组方式",
-                    "按应用身份和进程树分组，或按可执行文件名分组。",
-                    ["应用身份和进程树", "可执行文件名"],
+                    "按 Work Unit、应用包/AUMID、受控进程树与规范化路径统一分组，或按可执行文件名分组。",
+                    ["统一分组（推荐）", "可执行文件名"],
                     settings.ProcessTable.GroupingMode == ProcessGroupingMode.ExecutableName ? 1 : 0,
                     index => model.UpdateSettings(s => s.ProcessTable.GroupingMode = index == 1 ? ProcessGroupingMode.ExecutableName : ProcessGroupingMode.AppIdentityTree)));
                 nodes.Add(ChoiceRow(
@@ -428,7 +428,7 @@ public static partial class Overlays
                     ["按类型分区", "统一列表"],
                     settings.ProcessTable.PartitionMode == ProcessPartitionMode.Unified ? 1 : 0,
                     index => model.UpdateSettings(s => s.ProcessTable.PartitionMode = index == 1 ? ProcessPartitionMode.Unified : ProcessPartitionMode.Sections)));
-                nodes.Add(Notice("带有可见窗口的进程作为应用入口；系统宿主和独立窗口应用不合并。统一列表仅隐藏分区标题。"));
+                nodes.Add(Notice("统一分组优先采用 Work Unit 归属与应用包/AUMID，再按有效父子链与完整路径聚合；系统宿主和独立窗口应用不合并。统一列表仅隐藏分区标题。"));
                 break;
 
             case "startup":

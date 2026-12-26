@@ -1015,6 +1015,7 @@ public sealed class ProcessTable : Component
         if (viewRow.IsSection)
         {
             e.PreventDefault();
+            Model.ClearGroupHeaderClickTracking();
             Model.ToggleGroupCollapsed(viewRow.GroupKey);
             return;
         }
@@ -1029,10 +1030,12 @@ public sealed class ProcessTable : Component
             e.PreventDefault();
             if (viewRow.IsGroup)
             {
+                Model.ClearGroupHeaderClickTracking();
                 Model.ToggleGroupCollapsed(viewRow.GroupKey);
             }
             else
             {
+                Model.ClearGroupHeaderClickTracking();
                 Model.ToggleProcessCollapsed(viewRow.Key);
             }
 
@@ -1042,16 +1045,24 @@ public sealed class ProcessTable : Component
         if (!viewRow.IsGroup && nameLocalX >= nameWidth - 32f && nameLocalX <= nameWidth - 4f)
         {
             e.PreventDefault();
+            Model.ClearGroupHeaderClickTracking();
             OpenContextFor(viewRow, e.Position.X, e.Position.Y);
             return;
         }
 
         if (viewRow.IsGroup)
         {
+            if (Model.HandleGroupHeaderClick(viewRow))
+            {
+                e.PreventDefault();
+                return;
+            }
+
             Model.HandleRowClick(Rows, viewRow, (e.Modifiers & KeyModifiers.Control) != 0, shift: false);
             return;
         }
 
+        Model.ClearGroupHeaderClickTracking();
         long now = Environment.TickCount64;
         if (_lastClickKey == viewRow.Key && now - _lastClickTime <= 500)
         {

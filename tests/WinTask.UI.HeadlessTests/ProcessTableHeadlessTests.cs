@@ -509,6 +509,57 @@ public sealed class ProcessTableHeadlessTests
     }
 
     [Test]
+    public async Task Double_clicking_process_group_rows_toggles_expand_collapse_in_all_sections()
+    {
+        AppRuntime runtime = CreateRuntime(snapshotSource: new FoldSectionsProcessSource());
+        await runtime.Sampler.SampleOnceAsync();
+        await runtime.Sampler.SampleOnceAsync();
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames(20);
+        AppModel model = page.Model!;
+        string alphaKey = Grouping.PathKeyFor(@"C:\Apps\alpha.exe", 1);
+        string betaKey = Grouping.PathKeyFor(@"C:\Apps\beta.exe", 1);
+        string winprocKey = Grouping.PathKeyFor(@"C:\Windows\System32\winproc.exe", 1);
+        Element scroll = await Assert.That(host.FindAll(e => HasClass(e, "wt-pt-scroll"))).HasSingleItem();
+        Rect scrollRect = scroll.GetBoundingClientRect();
+        double rowHeight = model.Settings.Appearance.Density == RowDensity.Compact ? 28d : 32d;
+
+        void DoubleClickRow(int index)
+        {
+            double x = scrollRect.Left + 140;
+            double y = scrollRect.Top + index * rowHeight + (rowHeight / 2d);
+            for (int click = 0; click < 2; click++)
+            {
+                SendPointer(host, RawPointerEventType.Down, x, y, PointerButtons.Left, PointerButtons.Left);
+                host.RunFrames(1);
+                SendPointer(host, RawPointerEventType.Up, x, y, PointerButtons.Left, PointerButtons.None);
+                host.RunFrames(1);
+            }
+
+            host.RunFrames(10);
+        }
+
+        foreach ((string groupKey, string sectionName) in new[] { (alphaKey, "应用"), (betaKey, "后台进程"), (winprocKey, "Windows 进程") })
+        {
+            ProcessViewRow[] rows = model.BuildViewRows();
+            ProcessViewRow group = rows.Single(r => r.IsGroup && r.GroupKey == groupKey);
+            await Assert.That(group.IsExpanded).IsFalse();
+            int index = Array.FindIndex(rows, r => r.IsGroup && r.GroupKey == groupKey);
+            DoubleClickRow(index);
+            rows = model.BuildViewRows();
+            await Assert.That(rows.Single(r => r.IsGroup && r.GroupKey == groupKey).IsExpanded).IsTrue().Because($"double-click expands the {sectionName} group");
+            await Assert.That(rows.Count(r => r.IsProcess && r.GroupKey == groupKey)).IsEqualTo(2);
+
+            DoubleClickRow(index);
+            rows = model.BuildViewRows();
+            await Assert.That(rows.Single(r => r.IsGroup && r.GroupKey == groupKey).IsExpanded).IsFalse().Because($"double-click collapses the {sectionName} group");
+            await Assert.That(rows.Any(r => r.IsProcess && r.GroupKey == groupKey)).IsFalse();
+        }
+    }
+
+    [Test]
     public async Task Collapsing_a_section_resets_nested_group_expansion_after_reopen()
     {
         AppRuntime runtime = CreateRuntime(snapshotSource: new FoldSectionsProcessSource());
@@ -6883,12 +6934,13 @@ public sealed class ProcessTableHeadlessTests
     }
 
     [Test]
-    public async Task DetailSheet_shows_signature_hash_wait_chain_virtualization_and_dump_actions()
+    public async Task DetailSheet_separates_read_only_checks_and_confirmed_troubleshooting_tools()
     {
         var waitChain = new FakeWaitChainProbe();
         var signatures = new FakeSignatureService();
         var diagnostics = new FakeProcessDiagnosticsService();
-        AppRuntime runtime = CreateRuntime(waitChain: waitChain, signatures: signatures, processDiagnostics: diagnostics);
+        FakeHistoryService history = PopulatedHistory();
+        AppRuntime runtime = CreateRuntime(waitChain: waitChain, signatures: signatures, processDiagnostics: diagnostics, history: history);
         await runtime.Sampler.SampleOnceAsync();
         await runtime.Sampler.SampleOnceAsync();
         var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
@@ -6896,41 +6948,100 @@ public sealed class ProcessTableHeadlessTests
         page.RefreshNow();
         host.RunFrames(20);
         AppModel model = page.Model!;
+        model.AutoSave = false;
         model.RefreshFromSnapshot(force: true);
         ProcessRowView row = model.Snapshot.Peek().Rows[0];
         model.OpenDetail(row);
-        for (int i = 0; i < 80 && (model.DetailSignature.Value is null || model.DetailVirtualization.Value is null); i++)
+        for (int i = 0; i < 80 && model.DetailSignature.Value is null; i++)
         {
             await Task.Delay(10);
         }
 
         host.RunFrames(20);
         string text = host.Root.RootElement.TextContent;
+        await Assert.That(text).Contains("文件签名与校验").WithComparison(StringComparison.Ordinal);
+        await Assert.That(text).Contains("已签名 · 有效").WithComparison(StringComparison.Ordinal);
         await Assert.That(text).Contains("Microsoft Windows").WithComparison(StringComparison.Ordinal);
         await Assert.That(text).Contains("0123456789abcdef").WithComparison(StringComparison.Ordinal);
-        await Assert.That(text).Contains("UAC 文件虚拟化：已关闭").WithComparison(StringComparison.Ordinal);
-        await Assert.That(text).Contains("等待链（WCT）").WithComparison(StringComparison.Ordinal);
+        await Assert.That(text).Contains("诊断与排障").WithComparison(StringComparison.Ordinal);
+        await Assert.That(text).Contains("等待链分析（WCT）").WithComparison(StringComparison.Ordinal);
+        await Assert.That(text).Contains("不会结束、暂停或修改进程").WithComparison(StringComparison.Ordinal);
+        await Assert.That(text).Contains("排障工具").WithComparison(StringComparison.Ordinal);
+        await Assert.That(text).Contains("创建进程转储（.dmp）").WithComparison(StringComparison.Ordinal);
+        await Assert.That(text).Contains("历史观察").WithComparison(StringComparison.Ordinal);
+        await Assert.That(text).Contains("开始观察").WithComparison(StringComparison.Ordinal);
+        await Assert.That(text).DoesNotContain("UAC 文件虚拟化").WithComparison(StringComparison.Ordinal);
+        await Assert.That(text).DoesNotContain("启用虚拟化").WithComparison(StringComparison.Ordinal);
+        await Assert.That(text).DoesNotContain("诊断与高级").WithComparison(StringComparison.Ordinal);
+        await Assert.That(diagnostics.QueryVirtualizationCalls).IsEqualTo(0).Because("legacy UAC virtualization is no longer auto-queried from process details");
+        Element sheetBody = host.FindAll(e => HasClassToken(e, "wt-sheet-body")).Single();
+        Element diagCard = host.FindAll(e => HasClassToken(e, "wt-diag-detail-card")).Single();
+        Rect bodyRect = sheetBody.GetBoundingClientRect();
+        await Assert.That(diagCard.GetBoundingClientRect().Right).IsLessThanOrEqualTo(bodyRect.Right + 1f).Because("diagnostics card stays inside the sheet width");
+        foreach (Element desc in host.FindAll(e => HasClassToken(e, "wt-detail-tool-desc")))
+        {
+            await Assert.That(desc.GetBoundingClientRect().Right).IsLessThanOrEqualTo(bodyRect.Right + 1f).Because("tool descriptions wrap instead of overflowing the detail sheet");
+        }
 
-        await model.LoadDetailWaitChainAsync(row.Key);
-        await Assert.That(model.DetailWaitChain.Value).IsNotNull().Because(model.DetailWaitChainError.Value ?? "no error");
-        host.RunFrames(20);
-        string chainText = host.Root.RootElement.TextContent;
-        await Assert.That(chainText).Contains("死锁").WithComparison(StringComparison.Ordinal);
-        await Assert.That(chainText).Contains("demo").WithComparison(StringComparison.Ordinal);
+        async Task ClickDetailButtonAsync(string label)
+        {
+            Element button = host.FindAll(e => HasClassToken(e, "wt-btn") && string.Equals(e.TextContent.Trim(), label, StringComparison.Ordinal)).First();
+            Element sheetBody = host.FindAll(e => HasClassToken(e, "wt-sheet-body")).Single();
+            Rect bodyRect = sheetBody.GetBoundingClientRect();
+            Rect rect = button.GetBoundingClientRect();
+            if (rect.Top < bodyRect.Top + 12d || rect.Bottom > bodyRect.Bottom - 12d)
+            {
+                double target = sheetBody.ScrollController.OffsetY + (rect.Top - bodyRect.Top) - 80d;
+                sheetBody.ScrollController.JumpTo(0, Math.Max(0d, target));
+                host.RunFrames(20);
+            }
 
-        model.RequestSetVirtualization(row.Key, row.Name, true);
-        await Assert.That(model.Ui.Peek().ActionConfirm).IsNotNull();
-        model.ConfirmActionPending();
-        for (int i = 0; i < 80 && diagnostics.SetVirtualizationCalls == 0; i++)
+            await ClickButtonAsync(host, label);
+        }
+
+        string? copied = null;
+        model.CopyTextAsync = value =>
+        {
+            copied = value;
+            return Task.CompletedTask;
+        };
+        await ClickDetailButtonAsync("复制 SHA-256");
+        await Assert.That(copied).IsEqualTo("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef");
+        await Assert.That(model.Ui.Peek().Toast?.Message).Contains("已复制 SHA-256").WithComparison(StringComparison.Ordinal);
+
+        await ClickDetailButtonAsync("分析等待链");
+        for (int i = 0; i < 80 && model.DetailWaitChain.Value is null; i++)
         {
             await Task.Delay(10);
         }
 
-        await Assert.That(diagnostics.SetVirtualizationCalls).IsEqualTo(1);
-        await Assert.That(diagnostics.LastVirtualizationEnabled).IsTrue();
+        await Assert.That(model.DetailWaitChain.Value).IsNotNull().Because(model.DetailWaitChainError.Value ?? "no error");
+        host.RunFrames(20);
+        string chainText = host.Root.RootElement.TextContent;
+        await Assert.That(chainText).Contains("互斥体").WithComparison(StringComparison.Ordinal);
+        await Assert.That(chainText).Contains("demo").WithComparison(StringComparison.Ordinal);
+        await Assert.That(chainText).Contains("死锁").WithComparison(StringComparison.Ordinal);
 
-        model.RequestCreateDump(row.Key, row.Name);
+        await ClickDetailButtonAsync("开始观察");
+        for (int i = 0; i < 80 && history.Watched.Count == 0; i++)
+        {
+            await Task.Delay(10);
+        }
+
+        host.RunFrames(20);
+        await Assert.That(history.Watched.Count).IsEqualTo(1);
+        await Assert.That(host.Root.RootElement.TextContent).Contains("停止观察").WithComparison(StringComparison.Ordinal);
+        await ClickDetailButtonAsync("停止观察");
+        for (int i = 0; i < 80 && history.Watched.Count != 0; i++)
+        {
+            await Task.Delay(10);
+        }
+
+        await Assert.That(history.Watched.Count).IsEqualTo(0);
+
+        await ClickDetailButtonAsync("创建转储…");
         await Assert.That(model.Ui.Peek().ActionConfirm).IsNotNull();
+        await Assert.That(model.Ui.Peek().ActionConfirm!.Message).Contains("不会自动上传").WithComparison(StringComparison.Ordinal);
         model.ConfirmActionPending();
         for (int i = 0; i < 80 && diagnostics.DumpCalls == 0; i++)
         {
@@ -8444,10 +8555,10 @@ public sealed class ProcessTableHeadlessTests
         host.RunFrames(20);
         string settingsText = host.Root.RootElement.TextContent;
         await Assert.That(settingsText).Contains("分组方式").WithComparison(StringComparison.Ordinal);
-        await Assert.That(settingsText).Contains("应用身份和进程树").WithComparison(StringComparison.Ordinal);
+        await Assert.That(settingsText).Contains("统一分组（推荐）").WithComparison(StringComparison.Ordinal);
         await Assert.That(settingsText).Contains("列表分区").WithComparison(StringComparison.Ordinal);
         await Assert.That(settingsText).Contains("统一列表").WithComparison(StringComparison.Ordinal);
-        await Assert.That(settingsText).Contains("带有可见窗口的进程作为应用入口").WithComparison(StringComparison.Ordinal);
+        await Assert.That(settingsText).Contains("统一分组优先采用 Work Unit 归属与应用包/AUMID").WithComparison(StringComparison.Ordinal);
 
         Element unifiedChoice = host.FindAll(e => HasClass(e, "wt-choice") && e.GetAttribute("aria-label") == "列表分区：统一列表").First();
         Rect choiceRect = unifiedChoice.GetBoundingClientRect();
@@ -9008,6 +9119,8 @@ public sealed class ProcessTableHeadlessTests
     {
         public int DumpCalls { get; private set; }
 
+        public int QueryVirtualizationCalls { get; private set; }
+
         public int SetVirtualizationCalls { get; private set; }
 
         public bool LastVirtualizationEnabled { get; private set; }
@@ -9018,8 +9131,11 @@ public sealed class ProcessTableHeadlessTests
             return ValueTask.FromResult(Result<ProcessDumpResult>.Success(new ProcessDumpResult(true, request.OutputPath, 4096, null, null)));
         }
 
-        public ValueTask<Result<UacVirtualizationInfo>> QueryVirtualizationAsync(ProcessKey key, CancellationToken cancellationToken = default) =>
-            ValueTask.FromResult(Result<UacVirtualizationInfo>.Success(new UacVirtualizationInfo(key, Supported: true, Enabled: false)));
+        public ValueTask<Result<UacVirtualizationInfo>> QueryVirtualizationAsync(ProcessKey key, CancellationToken cancellationToken = default)
+        {
+            QueryVirtualizationCalls++;
+            return ValueTask.FromResult(Result<UacVirtualizationInfo>.Success(new UacVirtualizationInfo(key, Supported: true, Enabled: false)));
+        }
 
         public ValueTask<CommandOutcome> SetVirtualizationAsync(ProcessKey key, bool enabled, CancellationToken cancellationToken = default)
         {

@@ -1687,15 +1687,36 @@ public static class ShellStyles
         .wt-rule-editor { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-radius: 6px; background: var(--wt-surface); }
         .wt-rule-editor .wt-input { width: 100%; box-sizing: border-box; }
         .wt-diag-section { display: flex; flex-direction: column; gap: 5px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--wt-line); }
+        .wt-diag-section.wt-diag-section-first { margin-top: 0; padding-top: 0; border-top: none; }
         .wt-diag-section-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
         .wt-diag-section-title { font-size: 12px; font-weight: 600; color: var(--wt-fg2); }
         .wt-diag-note { font-size: 11px; color: var(--wt-muted-fg); line-height: 1.5; white-space: normal; }
+        .wt-diag-chain { display: flex; flex-direction: column; gap: 4px; }
         .wt-diag-chain-node { padding: 5px 7px; border-radius: 5px; background: var(--wt-surface); font-size: 11px; line-height: 1.45; overflow-wrap: anywhere; }
         .wt-diag-chain-node.clickable { cursor: pointer; }
         .wt-diag-chain-node.clickable:hover { background: var(--wt-res-hover); }
         .wt-diag-chain-node.deadlock { background: var(--wt-danger-soft); color: var(--wt-danger); }
         .wt-diag-leak { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; padding: 8px 10px; border-radius: 6px; background: var(--wt-warning-soft); }
+        .wt-diag-leak .wt-diag-actions { margin-top: 2px; }
         .wt-diag-detail-card { gap: 6px; }
+        .wt-trust-actions { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 2px; }
+        .wt-detail-tools { display: flex; flex-direction: column; }
+        .wt-detail-tool { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 8px 0; }
+        .wt-detail-tool:first-child { padding-top: 2px; }
+        .wt-detail-tool:last-child { padding-bottom: 2px; }
+        .wt-detail-tool + .wt-detail-tool { border-top: 1px solid var(--wt-line); }
+        .wt-detail-tool-main { flex: 1 1 170px; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+        .wt-detail-tool-title { font-size: 12px; font-weight: 600; color: var(--wt-fg); line-height: 1.35; }
+        .wt-detail-tool-desc { font-size: 11px; color: var(--wt-muted-fg); line-height: 1.5; white-space: normal; overflow-wrap: anywhere; }
+        .wt-detail-tool-action { flex: none; max-width: 100%; }
+        .wt-detail-tool-action .wt-btn { height: 26px; padding: 0 9px; font-size: 11.5px; border-radius: 6px; }
+        .wt-app .wt-diag-note,
+        .wt-app .wt-detail-tool-title,
+        .wt-app .wt-detail-tool-desc,
+        .wt-app .wt-detail-card-sub,
+        .wt-app .wt-kv-value { white-space: normal; overflow-wrap: anywhere; }
+        .wt-app .wt-diag-chain-node,
+        .wt-app .wt-diag-chain-node text { white-space: normal; overflow-wrap: anywhere; }
         /* Soft daylight sheen from above for dark elevated surfaces (texture / unified ambient light). */
         .wt-app[data-wt-dark="true"] .wt-card,
         .wt-app[data-wt-dark="true"] .wt-dialog,

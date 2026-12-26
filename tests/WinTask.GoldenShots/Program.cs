@@ -174,6 +174,35 @@ internal static class Program
 
         detailHost.Capture(Path.Combine(outDir, "detail-sheet-1240x800.png"));
         Console.WriteLine("Captured detail-sheet-1240x800.png");
+        var diagnosticsTime = new ManualTimeProvider(time.GetUtcNow());
+        AppRuntime diagnosticsRuntime = CreateRuntime(
+            diagnosticsTime,
+            history: BuildGoldenHistory(diagnosticsTime),
+            signatures: new GoldenSignatureService(),
+            waitChain: new GoldenWaitChainProbe(),
+            processDiagnostics: new GoldenProcessDiagnosticsService());
+        for (int i = 0; i < 12; i++)
+        {
+            diagnosticsTime.Advance(TimeSpan.FromSeconds(1));
+            diagnosticsRuntime.Sampler.SampleOnceAsync().GetAwaiter().GetResult();
+        }
+
+        var diagnosticsPage = new ShellPage { Runtime = diagnosticsRuntime, Settings = detailSettings, AutoRefresh = false };
+        var diagnosticsHost = new OffscreenHost(diagnosticsPage, textEngine, 1240, 800, 1f);
+        diagnosticsPage.RefreshNow();
+        diagnosticsHost.RunStable();
+        AppModel diagnosticsModel = diagnosticsPage.Model!;
+        ProcessRowView richDetailRow = diagnosticsModel.Snapshot.Peek().Rows[0];
+        diagnosticsModel.OpenDetail(richDetailRow);
+        diagnosticsModel.LoadMetadataAsync(richDetailRow.Key).GetAwaiter().GetResult();
+        diagnosticsModel.LoadDetailSignatureAsync(richDetailRow.Key).GetAwaiter().GetResult();
+        diagnosticsModel.LoadDetailWaitChainAsync(richDetailRow.Key).GetAwaiter().GetResult();
+        diagnosticsModel.LoadDetailServicesAsync(richDetailRow.Key, richDetailRow.Name).GetAwaiter().GetResult();
+        diagnosticsModel.LoadDetailWindowsAsync(richDetailRow.Key).GetAwaiter().GetResult();
+        diagnosticsHost.RunStable();
+        diagnosticsHost.ScrollClassToTop("wt-sheet-body", "wt-diag-detail-card");
+        diagnosticsHost.Capture(Path.Combine(outDir, "detail-sheet-diagnostics-1240x800.png"));
+        Console.WriteLine("Captured detail-sheet-diagnostics-1240x800.png");
 
         Shot(outDir, textEngine, runtime, "settings-appearance-1240x800.png", setup: model => model.OpenSettings("appearance"));
         Shot(outDir, textEngine, runtime, "settings-appearance-dark-1240x800.png", configure: s => s.Appearance.Theme = AppTheme.Dark, setup: model => model.OpenSettings("appearance"));
@@ -411,11 +440,10 @@ internal static class Program
         Scan("processes-diagnosis-hidden");
         model.SetDiagnosisBannersEnabled(true);
 
-        // Rich process detail: signature, hash, wait chain, UAC virtualization, windows, services, leak hint.
+        // Rich process detail: file signature/hash, wait chain analysis, troubleshooting tools, windows, services, leak hint.
         model.OpenDetail(first);
         model.LoadDetailSignatureAsync(first.Key).GetAwaiter().GetResult();
         model.LoadDetailWaitChainAsync(first.Key).GetAwaiter().GetResult();
-        model.LoadDetailVirtualizationAsync(first.Key).GetAwaiter().GetResult();
         model.LoadDetailServicesAsync(first.Key, first.Name).GetAwaiter().GetResult();
         model.LoadDetailWindowsAsync(first.Key).GetAwaiter().GetResult();
         Scan("detail-sheet-rich");
@@ -1397,6 +1425,22 @@ internal static class Program
         public void SetViewport(int width, int height)
         {
             _pipeline.SetViewport(new Size(width, height), 1f);
+            RunStable();
+        }
+
+        public void ScrollClassToTop(string scrollClassName, string targetClassName)
+        {
+            Element? scroll = FindClass(RootElement, scrollClassName);
+            Element? target = FindClass(RootElement, targetClassName);
+            if (scroll is null || target is null)
+            {
+                return;
+            }
+
+            RunStable();
+            double delta = target.GetBoundingClientRect().Top - scroll.GetBoundingClientRect().Top - 10d;
+            double offset = Math.Clamp(scroll.ScrollController.OffsetY + delta, 0d, scroll.ScrollController.MaxOffset.Y);
+            scroll.ScrollController.JumpTo(0, offset);
             RunStable();
         }
 

@@ -392,6 +392,8 @@ public sealed partial class AppModel
     private IReadOnlySet<string>? _viewExpandedGroups;
     private IReadOnlySet<ProcessKey>? _viewExpandedProcesses;
     private bool _viewEnglish;
+    private string? _lastGroupClickKey;
+    private long _lastGroupClickTime;
     private ProcessViewLogic.ProcessGroupingModel? _groupingModel;
     private SnapshotView? _groupingModelSnapshot;
     private ProcessGroupingMode _groupingModelMode;
@@ -1278,8 +1280,34 @@ public sealed partial class AppModel
 
     public void ClearSelection() => UpdateUi(s => s with { Selected = [], Anchor = null });
 
+    /// <summary>Tracks group-header double-clicks across UI rebuilds and toggles expansion once.</summary>
+    public bool HandleGroupHeaderClick(ProcessViewRow viewRow)
+    {
+        long now = Environment.TickCount64;
+        if (string.Equals(_lastGroupClickKey, viewRow.GroupKey, StringComparison.OrdinalIgnoreCase)
+            && now - _lastGroupClickTime >= 0
+            && now - _lastGroupClickTime <= 500)
+        {
+            _lastGroupClickKey = null;
+            _lastGroupClickTime = 0;
+            ToggleGroupCollapsed(viewRow.GroupKey);
+            return true;
+        }
+
+        _lastGroupClickKey = viewRow.GroupKey;
+        _lastGroupClickTime = now;
+        return false;
+    }
+
+    public void ClearGroupHeaderClickTracking()
+    {
+        _lastGroupClickKey = null;
+        _lastGroupClickTime = 0;
+    }
+
     public void ToggleGroupCollapsed(string groupKey)
     {
+        ClearGroupHeaderClickTracking();
         UiState ui = Ui.Peek();
         if (groupKey.StartsWith("section:", StringComparison.Ordinal))
         {
@@ -1382,7 +1410,6 @@ public sealed partial class AppModel
         _ = LoadDetailWindowsAsync(row.Key);
         _ = LoadDetailServicesAsync(row.Key, row.Name);
         _ = LoadDetailSignatureAsync(row.Key);
-        _ = LoadDetailVirtualizationAsync(row.Key);
         if (row.IsSuspended || row.Flags.HasFlag(ProcessFlags.Frozen))
         {
             _ = LoadDetailWaitChainAsync(row.Key);

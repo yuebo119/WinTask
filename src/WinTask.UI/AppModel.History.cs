@@ -1114,7 +1114,7 @@ public sealed partial class AppModel
         string path = Path.Combine(directory, safeName + "-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + ".dmp");
         ConfirmAction(
             "创建进程转储",
-            "将为 " + name + " 创建用户态转储文件：\n" + path + "\n转储可能包含进程内存中的敏感数据，请妥善保管；失败不会自动重试。",
+            "将为 " + name + " 创建用户态转储文件：\n" + path + "\n转储可能包含进程内存中的敏感数据，仅保存到本机，不会自动上传；失败不会自动重试。",
             "创建转储",
             false,
             async () =>

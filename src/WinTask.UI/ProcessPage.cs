@@ -821,6 +821,7 @@ public sealed class ProcessPage : Component
             identityKv.Children.Add(UiKit.Kv("启动时间", UiKit.FormatStartTime(row.StartTimeUtc)));
             identitySection.Children.Add(identityKv);
             body.Add(identitySection);
+            body.Add(BuildFileTrustCard(model, row));
 
             // Details card.
             var detailsSection = new Div { Class = "wt-sheet-card" };
@@ -972,74 +973,126 @@ public sealed class ProcessPage : Component
         };
     }
 
+    private static Node BuildFileTrustCard(AppModel model, ProcessRowView row)
+    {
+        _ = row;
+        var card = new Div { Class = "wt-sheet-card wt-trust-card" };
+        card.Children.Add(new Div
+        {
+            Class = "wt-detail-card-head",
+            Children =
+            [
+                new Text("文件签名与校验") { Class = "wt-detail-card-title" },
+                new Text("只读 · 确认来源与完整性") { Class = "wt-detail-card-sub" },
+            ],
+        });
+
+        SignatureInfo? signature = model.DetailSignature.Value;
+        if (model.DetailSignatureLoading.Value && signature is null)
+        {
+            card.Children.Add(new Text("正在读取签名与 SHA-256…") { Class = "wt-diag-note" });
+        }
+        else if (signature is not null)
+        {
+            string status = signature.IsSigned switch
+            {
+                true => signature.IsValid ? "已签名 · 有效" : "已签名 · 无效",
+                false => "未签名",
+                _ => MetricFormatter.NotAvailable,
+            };
+            var kv = new Div { Class = "wt-kv-list" };
+            kv.Children.Add(UiKit.Kv("签名状态", status));
+            kv.Children.Add(UiKit.Kv("签名者", signature.Signer));
+            kv.Children.Add(UiKit.Kv("SHA-256", signature.HashSha256, "mono"));
+            if (!string.IsNullOrEmpty(signature.Reason))
+            {
+                kv.Children.Add(UiKit.Kv("说明", signature.Reason));
+            }
+
+            card.Children.Add(kv);
+            if (!string.IsNullOrEmpty(signature.HashSha256))
+            {
+                string hash = signature.HashSha256!;
+                var actions = new Div { Class = "wt-trust-actions" };
+                actions.Children.Add(UiKit.Button(
+                    "复制 SHA-256",
+                    () => _ = model.CopyTextAndToastAsync(hash, "已复制 SHA-256"),
+                    "ghost small",
+                    tooltip: "复制完整的 SHA-256 校验值"));
+                card.Children.Add(actions);
+            }
+        }
+        else if (!string.IsNullOrEmpty(model.DetailSignatureError.Value))
+        {
+            card.Children.Add(UiKit.Kv("签名状态", model.DetailSignatureError.Value));
+        }
+
+        card.Children.Add(new Text("用于确认可执行文件来源与完整性；仅展示签名与哈希，不会修改文件或上传数据。") { Class = "wt-diag-note" });
+        return card;
+    }
+
+    private static Node BuildToolRow(string title, string description, Node action)
+    {
+        return new Div
+        {
+            Class = "wt-detail-tool",
+            Children =
+            [
+                new Div
+                {
+                    Class = "wt-detail-tool-main",
+                    Children =
+                    [
+                        new Text(title) { Class = "wt-detail-tool-title" },
+                        new Text(description) { Class = "wt-detail-tool-desc" },
+                    ],
+                },
+                new Div { Class = "wt-detail-tool-action", Children = [action] },
+            ],
+        };
+    }
+
     private static Node BuildDiagnosticsCard(AppModel model, UiState ui, ProcessRowView row)
     {
+        _ = ui;
         var card = new Div { Class = "wt-sheet-card wt-diag-detail-card" };
         card.Children.Add(new Div
         {
             Class = "wt-detail-card-head",
             Children =
             [
-                new Text("诊断与高级") { Class = "wt-detail-card-title" },
-                new Text("按需读取 · 不阻塞 UI") { Class = "wt-detail-card-sub" },
+                new Text("诊断与排障") { Class = "wt-detail-card-title" },
+                new Text("只读检查与排障工具 · 写入前确认") { Class = "wt-detail-card-sub" },
             ],
         });
 
-        // Signature / hash (0.3-040)
-        SignatureInfo? signature = model.DetailSignature.Value;
-        var signatureKv = new Div { Class = "wt-kv-list" };
-        if (model.DetailSignatureLoading.Value && signature is null)
-        {
-            signatureKv.Children.Add(UiKit.Kv("签名与哈希", "正在读取…"));
-        }
-        else if (signature is not null)
-        {
-            string signedText = signature.IsSigned switch
-            {
-                true => signature.IsValid ? "有效" : "无效",
-                false => "未签名",
-                _ => MetricFormatter.NotAvailable,
-            };
-            signatureKv.Children.Add(UiKit.Kv("签名状态", signedText));
-            signatureKv.Children.Add(UiKit.Kv("签名者", signature.Signer ?? MetricFormatter.NotAvailable));
-            signatureKv.Children.Add(UiKit.Kv("SHA-256", signature.HashSha256 ?? MetricFormatter.NotAvailable, "mono"));
-            if (!string.IsNullOrEmpty(signature.Reason))
-            {
-                signatureKv.Children.Add(UiKit.Kv("说明", signature.Reason));
-            }
-        }
-        else if (!string.IsNullOrEmpty(model.DetailSignatureError.Value))
-        {
-            signatureKv.Children.Add(UiKit.Kv("签名与哈希", model.DetailSignatureError.Value));
-        }
-
-        card.Children.Add(signatureKv);
-
-        // Wait chain (0.3-030/031)
-        var waitSection = new Div { Class = "wt-diag-section" };
+        // Wait chain (0.3-030/031): read-only troubleshooting.
+        var waitSection = new Div { Class = "wt-diag-section wt-diag-section-first" };
         var waitHead = new Div { Class = "wt-diag-section-head" };
-        waitHead.Children.Add(new Text("等待链（WCT）") { Class = "wt-diag-section-title" });
+        waitHead.Children.Add(new Text("等待链分析（WCT）") { Class = "wt-diag-section-title" });
         waitHead.Children.Add(UiKit.Button(
             model.DetailWaitChainLoading.Value ? "分析中…" : "分析等待链",
             () => _ = model.LoadDetailWaitChainAsync(row.Key),
             "small",
             disabled: model.DetailWaitChainLoading.Value || model.Runtime.WaitChain is null,
-            tooltip: model.Runtime.WaitChain is null ? "当前环境不支持 WCT" : "OpenThreadWaitChainSession / GetThreadWaitChain"));
+            tooltip: model.Runtime.WaitChain is null ? "当前环境不支持等待链分析（WCT）" : "只读查询线程等待的进程、锁或对象"));
         waitSection.Children.Add(waitHead);
+        waitSection.Children.Add(new Text("当进程无响应、长时间未返回或疑似卡顿时，检查线程被哪些进程、锁或对象阻塞。查询只读，不会结束、暂停或修改进程；部分受保护或跨用户进程需要相应权限。") { Class = "wt-diag-note" });
         WaitChainResult? chain = model.DetailWaitChain.Value;
         if (chain is not null)
         {
             if (!chain.IsComplete)
             {
-                waitSection.Children.Add(new Text("部分结果（权限不足或链路超出上限）") { Class = "wt-diag-note" });
+                waitSection.Children.Add(new Text("部分结果：权限不足或链路超出上限，以下信息可能不完整。") { Class = "wt-diag-note" });
             }
 
             if (chain.Nodes.Count == 0)
             {
-                waitSection.Children.Add(new Text("没有返回等待链节点") { Class = "wt-diag-note" });
+                waitSection.Children.Add(new Text("未发现等待链节点。") { Class = "wt-diag-note" });
             }
             else
             {
+                var chainList = new Div { Class = "wt-diag-chain" };
                 for (int i = 0; i < chain.Nodes.Count; i++)
                 {
                     WaitChainNode node = chain.Nodes[i];
@@ -1077,89 +1130,38 @@ public sealed class ProcessPage : Component
                         };
                     }
 
-                    waitSection.Children.Add(nodeRow);
+                    chainList.Children.Add(nodeRow);
                 }
+
+                waitSection.Children.Add(chainList);
             }
         }
         else if (!string.IsNullOrEmpty(model.DetailWaitChainError.Value))
         {
             waitSection.Children.Add(new Text(model.DetailWaitChainError.Value!) { Class = "wt-diag-note" });
         }
-        else if (!model.DetailWaitChainLoading.Value)
+        else if (!model.DetailWaitChainLoading.Value && row.IsSuspended)
         {
-            waitSection.Children.Add(new Text(row.IsSuspended ? "进程已挂起，可分析等待链定位阻塞对象。" : "点击“分析等待链”查询阻塞线程/对象；需要相应权限。") { Class = "wt-diag-note" });
+            waitSection.Children.Add(new Text("进程已挂起，可分析等待链定位阻塞对象。") { Class = "wt-diag-note" });
         }
 
         card.Children.Add(waitSection);
 
-        // UAC virtualization + dump (0.3-044)
-        var advancedSection = new Div { Class = "wt-diag-section" };
-        advancedSection.Children.Add(new Text("高级诊断") { Class = "wt-diag-section-title" });
-        UacVirtualizationInfo? virtualization = model.DetailVirtualization.Value;
-        string virtualizationText;
-        if (model.DetailVirtualizationLoading.Value && virtualization is null)
-        {
-            virtualizationText = "正在查询 UAC 虚拟化…";
-        }
-        else if (virtualization is not null)
-        {
-            virtualizationText = !virtualization.Supported
-                ? Loc.T(string.Create(CultureInfo.InvariantCulture, $"UAC 虚拟化：不支持（{virtualization.Error ?? "系统未提供"}）"))
-                : Loc.T(string.Create(CultureInfo.InvariantCulture, $"UAC 文件虚拟化：{(virtualization.Enabled == true ? Loc.T("已启用") : Loc.T("已关闭", "toggle"))}"));
-        }
-        else
-        {
-            virtualizationText = model.DetailVirtualizationError.Value ?? "UAC 虚拟化：—";
-        }
+        // Troubleshooting tools: explicit consequences before use.
+        var toolsSection = new Div { Class = "wt-diag-section" };
+        toolsSection.Children.Add(new Text("排障工具") { Class = "wt-diag-section-title" });
+        var tools = new Div { Class = "wt-detail-tools" };
+        bool dumpAvailable = model.Runtime.ProcessDiagnostics is not null;
+        tools.Children.Add(BuildToolRow(
+            "创建进程转储（.dmp）",
+            "保存进程内存快照，用于分析崩溃、卡死或异常。转储可能包含敏感数据，仅写入本机默认文档目录；创建前会要求确认，不会自动上传或重试。",
+            UiKit.Button(
+                "创建转储…",
+                () => model.RequestCreateDump(row.Key, row.Name),
+                "ghost small",
+                disabled: !dumpAvailable,
+                tooltip: dumpAvailable ? "选择保存位置并确认后创建用户态转储（仅写入本机）" : "当前环境不支持创建进程转储")));
 
-        var advancedRow = new Div { Class = "wt-diag-actions" };
-        advancedRow.Children.Add(new Text(virtualizationText) { Class = "wt-diag-note" });
-        if (virtualization is { Supported: true } && model.Runtime.ProcessDiagnostics is not null)
-        {
-            bool enabled = virtualization.Enabled == true;
-            advancedRow.Children.Add(UiKit.Button(
-                enabled ? "关闭虚拟化" : "启用虚拟化",
-                () => model.RequestSetVirtualization(row.Key, row.Name, !enabled),
-                "small",
-                tooltip: "需要权限确认；失败保持原状态"));
-        }
-
-        advancedRow.Children.Add(UiKit.Button(
-            "创建转储…",
-            () => model.RequestCreateDump(row.Key, row.Name),
-            "small",
-            disabled: model.Runtime.ProcessDiagnostics is null,
-            tooltip: "选择保存位置并确认后创建用户态转储；不自动重试"));
-        advancedSection.Children.Add(advancedRow);
-        card.Children.Add(advancedSection);
-
-        // Leak hints (0.3-042)
-        IReadOnlyList<LeakHint> leakHints = model.LeakHints.Value;
-        for (int i = 0; i < leakHints.Count; i++)
-        {
-            LeakHint hint = leakHints[i];
-            if (hint.Key != row.Key)
-            {
-                continue;
-            }
-
-            var leakRow = new Div { Class = "wt-diag-leak" };
-            leakRow.Children.Add(new Text("泄漏提示：" + hint.Explanation) { Class = "wt-diag-note" });
-            leakRow.Children.Add(UiKit.Button("忽略提示", () =>
-            {
-                if (!model.Settings.History.IgnoredLeakKeys.Contains(hint.Key.ToString()))
-                {
-                    model.Settings.History.IgnoredLeakKeys.Add(hint.Key.ToString());
-                }
-
-                _ = model.SaveSettingsAsync();
-                _ = model.LoadDiagnosisAsync(force: true);
-                model.ShowToast("已忽略该进程的泄漏提示（可在 设置 → 历史 中恢复）", NoticeKind.Info);
-            }, "ghost small"));
-            card.Children.Add(leakRow);
-        }
-
-        // Watch process in history (0.3-009)
         bool watched = false;
         if (model.Runtime.History is { } history)
         {
@@ -1173,13 +1175,58 @@ public sealed class ProcessPage : Component
                 }
             }
 
-            var watchRow = new Div { Class = "wt-diag-actions" };
-            watchRow.Children.Add(UiKit.Button(
-                watched ? "取消观察" : "在历史中观察此进程",
-                () => _ = model.ToggleWatchProcessAsync(row.Key, row.Name),
-                "ghost small",
-                tooltip: "加入观察列表后跨启动保留样本（容量有界）"));
-            card.Children.Add(watchRow);
+            tools.Children.Add(BuildToolRow(
+                "历史观察",
+                "在历史页持续保留该进程的采样与事件，便于事后回溯。数据仅保存在本机，受历史保留策略和容量上限限制；可随时停止观察。",
+                UiKit.Button(
+                    watched ? "停止观察" : "开始观察",
+                    () => _ = model.ToggleWatchProcessAsync(row.Key, row.Name),
+                    "ghost small",
+                    tooltip: watched ? "停止在历史页观察该进程" : "在历史页观察该进程")));
+        }
+        else
+        {
+            tools.Children.Add(BuildToolRow(
+                "历史观察",
+                "当前环境未启用历史记录，无法观察此进程。",
+                UiKit.Button(
+                    "开始观察",
+                    () => { },
+                    "ghost small",
+                    disabled: true,
+                    tooltip: "当前环境未启用历史记录")));
+        }
+
+        toolsSection.Children.Add(tools);
+        card.Children.Add(toolsSection);
+
+        // Leak hints (0.3-042).
+        IReadOnlyList<LeakHint> leakHints = model.LeakHints.Value;
+        for (int i = 0; i < leakHints.Count; i++)
+        {
+            LeakHint hint = leakHints[i];
+            if (hint.Key != row.Key)
+            {
+                continue;
+            }
+
+            var leakRow = new Div { Class = "wt-diag-leak" };
+            leakRow.Children.Add(new Text("资源泄漏提示") { Class = "wt-diag-section-title" });
+            leakRow.Children.Add(new Text(hint.Explanation) { Class = "wt-diag-note" });
+            var leakActions = new Div { Class = "wt-diag-actions" };
+            leakActions.Children.Add(UiKit.Button("忽略此提示", () =>
+            {
+                if (!model.Settings.History.IgnoredLeakKeys.Contains(hint.Key.ToString()))
+                {
+                    model.Settings.History.IgnoredLeakKeys.Add(hint.Key.ToString());
+                }
+
+                _ = model.SaveSettingsAsync();
+                _ = model.LoadDiagnosisAsync(force: true);
+                model.ShowToast("已忽略该进程的泄漏提示（可在 设置 → 历史 中恢复）", NoticeKind.Info);
+            }, "ghost small", tooltip: "不再对此进程显示该提示（可在 设置 → 历史 中恢复）"));
+            leakRow.Children.Add(leakActions);
+            card.Children.Add(leakRow);
         }
 
         return card;
