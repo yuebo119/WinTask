@@ -50,6 +50,53 @@ public sealed class PdhGpuSourceParserTests
     }
 
     [Test]
+    public async Task Engine_instance_names_parse_phys_ordinal_and_default_missing_phys()
+    {
+        const string withPhys = "pid_7_luid_0x00000001_0x00012345_phys_1_eng_2_engtype_Copy";
+        bool parsed = PdhGpuSource.TryParseEngineInstance(
+            withPhys,
+            out uint pid,
+            out uint high,
+            out uint low,
+            out uint physOrdinal,
+            out uint engineOrdinal,
+            out int engineStart,
+            out int engineLength);
+        await Assert.That(parsed).IsTrue();
+        await Assert.That(pid).IsEqualTo(7u);
+        await Assert.That(high).IsEqualTo(1u);
+        await Assert.That(low).IsEqualTo(0x00012345u);
+        await Assert.That(physOrdinal).IsEqualTo(1u);
+        await Assert.That(engineOrdinal).IsEqualTo(2u);
+        await Assert.That(withPhys.AsSpan(engineStart, engineLength).ToString()).IsEqualTo("Copy");
+
+        const string withoutPhys = "pid_8_luid_0x00000000_0x0000BEEF_eng_0_engtype_3D";
+        bool parsedWithoutPhys = PdhGpuSource.TryParseEngineInstance(
+            withoutPhys,
+            out _,
+            out _,
+            out _,
+            out uint defaultPhys,
+            out _,
+            out _,
+            out _);
+        await Assert.That(parsedWithoutPhys).IsTrue();
+        await Assert.That(defaultPhys).IsEqualTo(0u);
+
+        const string malformedPhys = "pid_9_luid_0x00000000_0x0000BEEF_phys_x_eng_0_engtype_3D";
+        bool parsedMalformed = PdhGpuSource.TryParseEngineInstance(
+            malformedPhys,
+            out _,
+            out _,
+            out _,
+            out _,
+            out _,
+            out _,
+            out _);
+        await Assert.That(parsedMalformed).IsFalse().Because("invalid phys ordinal must reject the instance rather than silently defaulting");
+    }
+
+    [Test]
     public async Task Engine_type_tokens_keep_embedded_underscores()
     {
         const string name = "pid_42_luid_0x00000000_0x0000ff33_phys_0_eng_7_engtype_jpeg_decode_0";

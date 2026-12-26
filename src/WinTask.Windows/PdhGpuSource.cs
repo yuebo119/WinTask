@@ -29,16 +29,13 @@ public sealed class PdhGpuSource : IGpuSource, IRateBaselineSource, IDisposable
 
     private readonly Lock _gate = new();
     private readonly TimeProvider _timeProvider;
-    private readonly Dictionary<(uint High, uint Low), Dictionary<string, (double Utilization, uint Ordinal)>> _enginesByLuid = new();
+    private readonly GpuEngineAccumulator _engineAccumulator = new();
     private readonly Dictionary<(uint High, uint Low), uint> _perfHandles = new();
-    private readonly Dictionary<uint, (double Utilization, string Engine)> _processUtil = new();
-    private readonly Dictionary<uint, (uint High, uint Low)> _processUtilLuid = new();
     private readonly Dictionary<uint, long> _processDedicatedBytes = new();
     private readonly Dictionary<uint, long> _processSharedBytes = new();
     private readonly Dictionary<(uint High, uint Low), long> _adapterDedicatedBytes = new();
     private readonly Dictionary<(uint High, uint Low), long> _adapterSharedBytes = new();
     private readonly Dictionary<(uint High, uint Low), int> _adapterIndexByLuid = new();
-    private readonly HashSet<(uint High, uint Low)> _activeLuids = new();
     private readonly Dictionary<string, string> _extraEngineTypes = new(StringComparer.OrdinalIgnoreCase);
     private static readonly IReadOnlyDictionary<uint, ProcessGpuSample> s_emptyProcessSamples =
         new Dictionary<uint, ProcessGpuSample>();
@@ -129,20 +126,17 @@ public sealed class PdhGpuSource : IGpuSource, IRateBaselineSource, IDisposable
             return Result<GpuBatch>.Success(BuildUnavailableBatch(nowUnixMs));
         }
 
-        _enginesByLuid.Clear();
-        _processUtil.Clear();
-        _processUtilLuid.Clear();
+        _engineAccumulator.Reset();
         _processDedicatedBytes.Clear();
         _processSharedBytes.Clear();
         _adapterDedicatedBytes.Clear();
         _adapterSharedBytes.Clear();
         _adapterIndexByLuid.Clear();
-        _activeLuids.Clear();
         for (int i = 0; i < _adapters.Count; i++)
         {
             GpuAdapterDescriptor adapter = _adapters[i];
-            var key = ((uint)adapter.LuidHighPart, adapter.LuidLowPart);
-            _activeLuids.Add(key);
+            (uint High, uint Low) key = ((uint)adapter.LuidHighPart, adapter.LuidLowPart);
+            _engineAccumulator.AddActiveLuid(key.High, key.Low);
             _adapterIndexByLuid[key] = adapter.Index;
         }
 
@@ -160,34 +154,12 @@ public sealed class PdhGpuSource : IGpuSource, IRateBaselineSource, IDisposable
         for (int i = 0; i < _adapters.Count; i++)
         {
             GpuAdapterDescriptor descriptor = _adapters[i];
-            var key = ((uint)descriptor.LuidHighPart, descriptor.LuidLowPart);
+            (uint High, uint Low) key = ((uint)descriptor.LuidHighPart, descriptor.LuidLowPart);
 
-            var engineSamples = new List<GpuEngineSample>();
-            double? maxUtilization = null;
-            string? busiestEngine = null;
-            if (engineReady && _enginesByLuid.TryGetValue(key, out Dictionary<string, (double Utilization, uint Ordinal)>? engineMap))
-            {
-                var ordered = new List<(string EngineType, double Utilization, uint Ordinal)>(engineMap.Count);
-                foreach ((string engineType, (double utilization, uint ordinal)) in engineMap)
-                {
-                    ordered.Add((engineType, utilization, ordinal));
-                    if (maxUtilization is null || utilization > maxUtilization.Value)
-                    {
-                        maxUtilization = utilization;
-                        busiestEngine = engineType;
-                    }
-                }
-
-                ordered.Sort(static (a, b) =>
-                {
-                    int byOrdinal = a.Ordinal.CompareTo(b.Ordinal);
-                    return byOrdinal != 0 ? byOrdinal : StringComparer.OrdinalIgnoreCase.Compare(a.EngineType, b.EngineType);
-                });
-                for (int e = 0; e < ordered.Count; e++)
-                {
-                    engineSamples.Add(new GpuEngineSample(ordered[e].EngineType, ordered[e].Utilization));
-                }
-            }
+            GpuAdapterAggregation aggregation = engineReady
+                ? _engineAccumulator.Summarize(key.High, key.Low)
+                : new GpuAdapterAggregation(null, null, Array.Empty<GpuEngineSample>());
+            IReadOnlyList<GpuEngineSample> engineSamples = aggregation.Engines;
 
             long? dedicatedUsed = _adapterDedicatedBytes.TryGetValue(key, out long dedicated) ? dedicated : null;
             long? sharedUsed = _adapterSharedBytes.TryGetValue(key, out long shared) ? shared : null;
@@ -200,10 +172,10 @@ public sealed class PdhGpuSource : IGpuSource, IRateBaselineSource, IDisposable
                 IsSoftware = descriptor.IsSoftware,
                 DedicatedMemoryBytes = descriptor.DedicatedMemoryBytes,
                 SharedMemoryBytes = descriptor.SharedMemoryBytes,
-                UtilizationPercent = maxUtilization is null
+                UtilizationPercent = aggregation.UtilizationPercent is null
                     ? MetricValue<double>.Unavailable(MetricSource.Pdh)
-                    : MetricValue<double>.Valid(maxUtilization.Value, MetricSource.Pdh, nowUnixMs),
-                BusiestEngine = busiestEngine,
+                    : MetricValue<double>.Valid(aggregation.UtilizationPercent.Value, MetricSource.Pdh, nowUnixMs),
+                BusiestEngine = aggregation.BusiestEngine,
                 Engines = engineSamples,
                 DedicatedMemoryUsedBytes = dedicatedUsed is null
                     ? MetricValue<double>.Unavailable(MetricSource.Pdh)
@@ -226,18 +198,18 @@ public sealed class PdhGpuSource : IGpuSource, IRateBaselineSource, IDisposable
         IReadOnlyDictionary<uint, ProcessGpuSample> processSamples = s_emptyProcessSamples;
         if (engineReady)
         {
-            var samples = new Dictionary<uint, ProcessGpuSample>(_processUtil.Count);
-            foreach ((uint pid, (double utilization, string engine)) in _processUtil)
+            var samples = new Dictionary<uint, ProcessGpuSample>(_engineAccumulator.Processes.Count);
+            foreach ((uint pid, GpuProcessObservation observation) in _engineAccumulator.Processes)
             {
-                string engineLabel = engine;
-                if (_adapters.Count > 1 && _processUtilLuid.TryGetValue(pid, out (uint High, uint Low) luid)
-                    && _adapterIndexByLuid.TryGetValue(luid, out int adapterIndex))
+                string engineLabel = observation.EngineType;
+                if (_adapters.Count > 1
+                    && _adapterIndexByLuid.TryGetValue((observation.LuidHigh, observation.LuidLow), out int adapterIndex))
                 {
-                    engineLabel = string.Create(CultureInfo.InvariantCulture, $"{engine} (GPU {adapterIndex})");
+                    engineLabel = string.Create(CultureInfo.InvariantCulture, $"{observation.EngineType} (GPU {adapterIndex})");
                 }
 
                 samples[pid] = new ProcessGpuSample(
-                    Math.Clamp(utilization, 0d, 100d),
+                    Math.Clamp(observation.UtilizationPercent, 0d, 100d),
                     engineLabel,
                     _processDedicatedBytes.GetValueOrDefault(pid),
                     _processSharedBytes.GetValueOrDefault(pid));
@@ -324,34 +296,22 @@ public sealed class PdhGpuSource : IGpuSource, IRateBaselineSource, IDisposable
 
             validSample = true;
             ReadOnlySpan<char> name = NameSpan(item.Name);
-            if (!TryParseEngineInstance(name, out uint pid, out uint high, out uint low, out uint engineOrdinal, out int engineStart, out int engineLength)
-                || !_activeLuids.Contains((high, low)))
+            if (!TryParseEngineInstance(
+                    name,
+                    out uint pid,
+                    out uint high,
+                    out uint low,
+                    out uint physOrdinal,
+                    out uint engineOrdinal,
+                    out int engineStart,
+                    out int engineLength)
+                || !_engineAccumulator.IsActiveLuid(high, low))
             {
                 continue;
             }
 
             string engineType = EngineTypeName(name.Slice(engineStart, engineLength));
-            if (!_enginesByLuid.TryGetValue((high, low), out Dictionary<string, (double Utilization, uint Ordinal)>? engines))
-            {
-                engines = new Dictionary<string, (double Utilization, uint Ordinal)>(StringComparer.OrdinalIgnoreCase);
-                _enginesByLuid.Add((high, low), engines);
-            }
-
-            double value = item.Value.DoubleValue;
-            if (engines.TryGetValue(engineType, out (double Utilization, uint Ordinal) existing))
-            {
-                engines[engineType] = (Math.Max(existing.Utilization, value), Math.Min(existing.Ordinal, engineOrdinal));
-            }
-            else
-            {
-                engines[engineType] = (value, engineOrdinal);
-            }
-
-            if (pid != 0 && (!_processUtil.TryGetValue(pid, out (double Utilization, string Engine) current) || value > current.Utilization))
-            {
-                _processUtil[pid] = (value, engineType);
-                _processUtilLuid[pid] = (high, low);
-            }
+            _engineAccumulator.Add(pid, high, low, physOrdinal, engineOrdinal, engineType, item.Value.DoubleValue);
         }
 
         return validSample;
@@ -625,11 +585,31 @@ public sealed class PdhGpuSource : IGpuSource, IRateBaselineSource, IDisposable
         out uint luidLow,
         out uint engineOrdinal,
         out int engineTypeStart,
+        out int engineTypeLength) =>
+        TryParseEngineInstance(
+            name,
+            out pid,
+            out luidHigh,
+            out luidLow,
+            out _,
+            out engineOrdinal,
+            out engineTypeStart,
+            out engineTypeLength);
+
+    internal static bool TryParseEngineInstance(
+        ReadOnlySpan<char> name,
+        out uint pid,
+        out uint luidHigh,
+        out uint luidLow,
+        out uint physOrdinal,
+        out uint engineOrdinal,
+        out int engineTypeStart,
         out int engineTypeLength)
     {
         pid = 0;
         luidHigh = 0;
         luidLow = 0;
+        physOrdinal = 0;
         engineOrdinal = 0;
         engineTypeStart = 0;
         engineTypeLength = 0;
@@ -665,6 +645,14 @@ public sealed class PdhGpuSource : IGpuSource, IRateBaselineSource, IDisposable
                 }
 
                 hasLuid = true;
+            }
+            else if (TokenEquals(token, "phys".AsSpan()))
+            {
+                ReadOnlySpan<char> value = NextToken(name, ref position);
+                if (!uint.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out physOrdinal))
+                {
+                    return false;
+                }
             }
             else if (TokenEquals(token, "eng".AsSpan()))
             {

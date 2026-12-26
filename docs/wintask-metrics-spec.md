@@ -265,9 +265,9 @@ cpuUtilityFallback = standardCpuPercent × (currentFrequencyHz / baseFrequencyHz
 
 | 指标 | 定义 | 来源 |
 |---|---|---|
-| 整机利用率 | 该 GPU 各引擎利用率的最大值（最忙引擎），并显示引擎名 | PDH `GPU Engine`/D3DKMT |
-| 每进程利用率 | 该进程各引擎利用率的**最大值**（最忙引擎），显示引擎名 | PDH `GPU Engine`（按 PID） |
-| 引擎分项 | 3D、Copy、Compute 0/1、Timer 0、Security 1、High Priority Compute/3D、Video JPEG 0、Video Decode 1、Video Codec 0 等（按驱动能力显示；PDH `engtype` 规范化显示名并按 `eng_N` 序号稳定排序） | PDH `GPU Engine` |
+| 整机利用率 | 同物理引擎跨进程占用先求和（clamp 0–100），再取各引擎汇总值的最大值（最忙引擎），并显示引擎名；实例身份 = LUID + `phys` 序号 + `eng` 序号，`engtype` 仅作显示标签（同引擎跨进程共享份额必须相加后比较） | PDH `GPU Engine`/D3DKMT |
+| 每进程利用率 | 该进程各引擎利用率的**最大值**（最忙引擎），显示引擎名；多 GPU 时显示最忙实例所在卡 `(GPU n)`；与整卡聚合不混用 | PDH `GPU Engine`（按 PID） |
+| 引擎分项 | 各物理引擎跨进程汇总利用率（clamp 0–100），按 `eng_N` 序号稳定排序后展示；3D、Copy、Compute 0/1、Timer 0、Security 1、High Priority Compute/3D、Video JPEG 0、Video Decode 1、Video Codec 0 等（按驱动能力显示；PDH `engtype` 规范化显示名） | PDH `GPU Engine` |
 | 专用 GPU 内存 | 进程/整机专用显存；整机总量 = DXGI `DedicatedVideoMemory` + 硬件保留显存 | PDH `GPU Adapter Memory` / DXGI |
 | 共享 GPU 内存 | 进程/整机共享显存；整机不重复计入专用 | 同上 |
 | 驱动版本/日期 | 驱动类子键（经 `Enum\PCI` 的 VEN/DEV/SUBSYS/REV 精确匹配适配器，再经实例 `Driver` 映射到生效子键，避免同名旧驱动覆盖） | 注册表 |
@@ -280,8 +280,8 @@ cpuUtilityFallback = standardCpuPercent × (currentFrequencyHz / baseFrequencyHz
 | 总 GPU 内存 | 专用总量 + 共享总量；已用 = 专用已用 + 共享已用（两者均可用时）；紧凑 `used/total` 显示（GB 一位小数、MB/KB 取整） | 计算/PDH/DXGI |
 
 - 硬件保留显存 = 物理标称容量 − DXGI `DedicatedVideoMemory`；标称容量以驱动申报的 `HardwareInformation.qwMemorySize` 向上对齐到 128 MiB 颗粒得到（ADR-0051）。公开接口只暴露驱动可用量（DXGI/D3DKMT 均为 7899 MiB），无法直接取得内核 VidMm 的 8192 MiB 标称总量。
-- 共享显存重复计入需提示；整机利用率不跨引擎求和，避免 >100%。
-- 多 GPU：每张卡独立资源项（含核显 GPU 1，共享系统内存）；进程列默认显示所有卡中最忙引擎的最大值（tooltip 显示卡号/引擎）；按 GPU 编号排序（独显/核显按系统枚举顺序，标题含 GPU N）。
+- 共享显存重复计入需提示；**整机利用率不跨引擎求和**：`整机 GPU% = max_e clamp(Σ_process u(process,e), 0, 100)`（同引擎跨进程相加后再取最忙引擎）；`每进程 GPU% = max_e u(process,e)`，不能用进程最大值替代整卡（否则同引擎多进程时低报）。无 GPU/计数器未就绪时仍为 `—`，不伪造 0。
+- 多 GPU：每张卡独立资源项（含核显 GPU 1，共享系统内存）；进程列默认显示所有卡中最忙引擎的最大值（tooltip 显示卡号/引擎）；按 GPU 编号排序（独显/核显按系统枚举顺序，标题含 GPU N）；不同 LUID/`phys`/`eng` 序号不合并，同序号不同 `engtype` 文本仍视为同一物理引擎。
 - GPU 温度/频率不可得 → `—`；CPU/主板温度不做；实测功耗瓦数不做（需要 GPU 厂商私有 SDK，不在依赖白名单；显示不可用说明）。
 - 热图（进程/整机 GPU%）：0–<5 低、5–<25 中、25–<60 高、≥60 极高。
 
@@ -289,8 +289,10 @@ cpuUtilityFallback = standardCpuPercent × (currentFrequencyHz / baseFrequencyHz
 
 | 指标 | 定义 | 来源 |
 |---|---|---|
-| 利用率/引擎/内存 | 最忙引擎利用率、引擎名、内存；仅 Windows 11 2026+ 支持平台 | Windows NPU 性能计数器（能力探测） |
+| 利用率/引擎/内存 | 最忙引擎利用率、引擎名、内存；仅 Windows 11 2026+ 支持平台。当前实现取 `\NPU Engine(*)\Utilization Percentage` 所有实例最大值（clamp 0–100） | Windows NPU 性能计数器（能力探测） |
 | 不支持 | `Unavailable` → 不显示资源项或显示 N/A 占位；不伪造 0 | — |
+
+- **M-05 待验证**：`NPU Engine` 实例名是否含 `pid_` 并代表每进程份额尚未在本机验证（当前主机 Windows 10 19045 无 NPU）。若为 per-process 实例，需复用 M-01 的“同 NPU 物理引擎跨进程求和后再取最忙引擎”累加器；若实例本身已是每引擎汇总值，当前 `max` 保持正确。硬件验证前不修改代码，结论记录于 `wintask-0.4.0-verification.md`。
 
 ---
 

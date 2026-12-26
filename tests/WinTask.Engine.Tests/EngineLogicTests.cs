@@ -355,6 +355,29 @@ public sealed class EngineLogicTests
     }
 
     [Test]
+    public async Task Downstream_gpu_metrics_follow_aggregated_adapter_utilization()
+    {
+        var system = new SystemMetrics
+        {
+            Gpus =
+            [
+                new GpuAdapterMetrics
+                {
+                    Name = "Test GPU",
+                    BusiestEngine = "3D",
+                    Engines = [new GpuEngineSample("3D", 91)],
+                    UtilizationPercent = MetricValue<double>.Valid(91, MetricSource.Pdh),
+                },
+            ],
+        };
+
+        await Assert.That(TableSummary.FromSystem(system).GpuPercent).IsEqualTo(91d).Because("header GPU% reads the adapter aggregate");
+        HistoryFramePoint frame = HistoryFramePoint.FromSystemMetrics(1234, system);
+        await Assert.That(frame.GpuPercent).IsEqualTo(91d).Because("history frames read the same adapter aggregate");
+        await Assert.That(frame.GpuMax).IsEqualTo(91d);
+    }
+
+    [Test]
     public async Task Network_utilization_uses_active_physical_capacity_and_keeps_unmeasured_as_na()
     {
         NetworkAdapterMetrics[] adapters =
