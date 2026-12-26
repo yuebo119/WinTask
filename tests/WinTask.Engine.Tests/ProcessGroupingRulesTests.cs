@@ -241,9 +241,9 @@ public sealed class ProcessGroupingRulesTests
         string rootKey = Grouping.PathKeyFor(rootPath, 1);
         RawProcessSample[] rows =
         [
-            Raw(2300, "RootOwner.exe", rootPath, window: true),
-            Raw(2200, "MidOwner.exe", @"C:\Apps\MidOwner.exe"),
-            Raw(2210, "host.exe", @"C:\Apps\host.exe"),
+            Raw(2300, "RootOwner.exe", rootPath, window: true, creation: 10_000),
+            Raw(2200, "MidOwner.exe", @"C:\Apps\MidOwner.exe", creation: 10_100),
+            Raw(2210, "host.exe", @"C:\Apps\host.exe", creation: 10_200),
             Raw(2400, "CycleA.exe", @"C:\Apps\CycleA.exe"),
             Raw(2401, "CycleB.exe", @"C:\Apps\CycleB.exe"),
         ];

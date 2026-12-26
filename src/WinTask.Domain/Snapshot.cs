@@ -38,7 +38,25 @@ public sealed class ProcessSnapshot
 
     public IReadOnlyList<SourceHealth> Sources { get; internal set; }
 
+    /// <summary>Per-source freshness/timestamps for this snapshot; local side-car, never part of CLI JSON.</summary>
+    public IReadOnlyList<SourceSnapshotState> SourceStates { get; internal set; } = global::System.Array.Empty<SourceSnapshotState>();
+
     public int RefCount => Volatile.Read(ref _refCount);
+
+    /// <summary>Returns the freshness state of a source by name, or null when the source is absent.</summary>
+    public SourceSnapshotState? FindSourceState(string sourceName)
+    {
+        IReadOnlyList<SourceSnapshotState> states = SourceStates;
+        for (int i = 0; i < states.Count; i++)
+        {
+            if (string.Equals(states[i].SourceName, sourceName, global::System.StringComparison.Ordinal))
+            {
+                return states[i];
+            }
+        }
+
+        return null;
+    }
 
     internal SnapshotPool? Pool => _pool;
 
@@ -82,6 +100,7 @@ public sealed class ProcessSnapshot
         Columns.Count = 0;
         System = SystemMetrics.Unavailable;
         Sources = Array.Empty<SourceHealth>();
+        SourceStates = Array.Empty<SourceSnapshotState>();
         _refCount = 1;
     }
 
@@ -203,6 +222,7 @@ public sealed class SnapshotPool
         snapshot.Count = 0;
         snapshot.System = SystemMetrics.Unavailable;
         snapshot.Sources = Array.Empty<SourceHealth>();
+        snapshot.SourceStates = Array.Empty<SourceSnapshotState>();
 
         bool stored = false;
         lock (_gate)

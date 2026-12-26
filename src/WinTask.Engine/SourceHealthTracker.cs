@@ -113,6 +113,7 @@ public sealed class SourceHealthTracker
         SourceNames.EtwNetwork => 4,
         SourceNames.Battery => 5,
         SourceNames.WorkUnit => 6,
+        SourceNames.Bluetooth => 7,
         _ => 100,
     };
 

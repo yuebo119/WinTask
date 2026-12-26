@@ -18,6 +18,9 @@ public sealed class AppRuntime
 
     public IProcessIconSource? Icons { get; init; }
 
+    /// <summary>Optional on-demand Bluetooth source shared with SamplingSources and UI activation (BT-04).</summary>
+    public IBluetoothSource? BluetoothSource { get; init; }
+
     public required HardwareService Hardware { get; init; }
 
     public required ISettingsStore SettingsStore { get; init; }

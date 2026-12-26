@@ -852,7 +852,7 @@ public sealed class ShellPage : Component
     {
         var left = new Div { Class = "wt-status-group" };
         string liveClass = ui.Paused ? " paused" : ui.DataStale ? " stale" : string.Empty;
-        left.Children.Add(new Div
+        var liveIndicator = new Div
         {
             Class = "wt-live-ind" + liveClass,
             Children =
@@ -860,7 +860,15 @@ public sealed class ShellPage : Component
                 new Span { Class = "wt-live-dot" + liveClass },
                 new Text(ui.Paused ? "已暂停" : ui.DataStale ? "数据过期" : "实时"),
             ],
-        });
+        };
+        string sourceSummary = BuildSourceFreshnessSummary(snapshot.SourceStates);
+        if (!string.IsNullOrEmpty(sourceSummary))
+        {
+            liveIndicator.AriaLabel = sourceSummary;
+            liveIndicator.Attributes["title"] = sourceSummary;
+        }
+
+        left.Children.Add(liveIndicator);
 
         string updated = snapshot.TimestampUnixMs > 0
             ? DateTimeOffset.FromUnixTimeMilliseconds(snapshot.TimestampUnixMs).ToLocalTime().ToString("HH:mm:ss", CultureInfo.CurrentCulture)
@@ -993,6 +1001,46 @@ public sealed class ShellPage : Component
             Class = "wt-statusbar",
             Children = [left, right],
         };
+    }
+
+    /// <summary>
+    /// Builds the per-source freshness/age detail shown in the status bar live-indicator tooltip
+    /// and accessible label. Keeps ADR-0035's visual contract: no banners and no row graying.
+    /// </summary>
+    private static string BuildSourceFreshnessSummary(IReadOnlyList<SourceSnapshotState> states)
+    {
+        if (states.Count == 0)
+        {
+            return string.Empty;
+        }
+
+        var inv = CultureInfo.InvariantCulture;
+        var builder = new StringBuilder();
+        builder.Append(Loc.T("数据源"));
+        builder.Append(Loc.IsEnglish ? ": " : "：");
+        string freshText = Loc.T("新鲜");
+        string staleText = Loc.T("过期");
+        string unavailableText = Loc.T("不可用");
+        for (int i = 0; i < states.Count; i++)
+        {
+            SourceSnapshotState state = states[i];
+            if (i > 0)
+            {
+                builder.Append(" · ");
+            }
+
+            string status = state.Status == SourceFreshness.Fresh
+                ? freshText
+                : state.Status == SourceFreshness.Stale ? staleText : unavailableText;
+            string label = Loc.T(HealthLabel(state.SourceName));
+            builder.Append(inv, $"{label} {status}");
+            if (state.Status != SourceFreshness.Unavailable)
+            {
+                builder.Append(inv, $" ({state.AgeMs} ms)");
+            }
+        }
+
+        return builder.ToString();
     }
 
     private static string HealthLabel(string sourceName) => sourceName switch

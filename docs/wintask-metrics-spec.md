@@ -18,10 +18,12 @@
 
 - 单调时钟（`QueryPerformanceCounter`/`QueryUnbiasedInterruptTime` 校验）；墙上时钟仅用于展示/历史索引。
 - 前台采样间隔 1 s（0.2.0 起可配 **0.5/1/2/5 s**，默认 1 s）；后台/最小化 5 s；暂停刷新时保留最后快照并标记 `Stale`。
-- 采样调度为固定截止时刻：下一拍在 `上一拍开始 + 间隔` 边界启动，自动扣除本拍采样耗时；单拍超过间隔时立即开始下一拍并重同步相位，不在采样耗时之上再叠加完整间隔；采样线程使用 Normal 优先级，避免高负载时低优先级饿死导致快照与时间显示滞后。
+- 采样调度为固定截止时刻（ADR-0052）：下一拍在 `上一拍开始 + 间隔` 边界启动，自动扣除本拍采样耗时；单拍超过间隔时跳过错拍并重同步相位，不补拍、不追帧；每拍动态源使用常驻 worker（单飞邮箱、触发合并），源预算 `min(interval × 40%, 300 ms)`、发布截止 `min(interval × 50%, 400 ms)`；到截止用各源最新槽发布，迟到结果仅在 50 ms 合并窗口内补发一次；采样与源 worker 使用 Normal 优先级。
 - 首个样本无前值：速率/百分比类显示 `—`（N/A），不显示 0。
-- 过期阈值：`now - sampleTimestamp > max(2 × interval, 2.5 s)` 标 `Stale`；仅在底部状态栏显示警示色 `数据过期` 并保留最后更新时间，不显示进程页横幅、不改变旧值/行样式；暂停状态不计为 Stale；新快照到达自动清除；旧值只读展示、不伪造新值。
-- 图表窗口默认 60 s；横轴右端为当前；缺测留空，不插值。
+- 源级时间与新鲜度（ADR-0052）：进程 CPU/磁盘与网络速率按源实际单调时间差计算（不再用协调器名义间隔）；超时、失败、暂停恢复与恢复首拍重置该源基线，首有效样本速率保持 N/A；每源默认 `StaleAfter = max(2 × expectedInterval, 2.5 s)`、`UnavailableAfter = max(4 × expectedInterval, 10 s)`；`Fresh` 表示本拍成功完成，`Stale` 表示保留上次真实值但本拍未完成/超过 StaleAfter，超过 UnavailableAfter 返回 N/A/`—`。源状态作为 `SourceSnapshotState` 侧挂元数据（不进入 CLI/MCP/历史 JSON）。
+- 过期阈值：`now - sampleTimestamp > max(2 × interval, 2.5 s)` 标 `Stale`；仅在底部状态栏显示警示色 `数据过期` 并保留最后更新时间（状态栏实时指示器的 tooltip/aria 给出每源新鲜度与年龄，ADR-0035/0052），不显示进程页横幅、不改变旧值/行样式；暂停状态不计为 Stale；新快照到达自动清除；旧值只读展示、不伪造新值。
+- 图表窗口默认 60 s；横轴右端为当前；缺测/源陈旧或不可用的拍留空，不插值、不复制上一拍冒充新值；恢复后自然接续。
+- 蓝牙只读指标（§6.4）仅在性能页可见时按 TTL 2 s 刷新（`StaleAfter` 5 s、`UnavailableAfter` 10 s），不参与每拍快照 worker 集合。
 
 ### 0.2 指标状态
 
@@ -241,12 +243,16 @@ cpuUtilityFallback = standardCpuPercent × (currentFrequencyHz / baseFrequencyHz
 | 指标 | 定义 | 来源 |
 |---|---|---|
 | 适配器发送/接收 | 适配器字节差 ÷ Δwall | `GetIfTable2`/PDH Network Interface |
-| 连接类型/名称/DNS/IPv4/IPv6 | 适配器信息；Wi-Fi 连接类型读取当前连接 PHY 类型并映射为 `802.11ac`/`802.11ax`/`802.11n`/`802.11be` 等 IEEE 名称，失败或未连接回退 `Wi-Fi (802.11)` | IP Helper API + Native Wifi API（`WlanOpenHandle`/`WlanQueryInterface(wlan_intf_opcode_current_connection)`，标准权限） |
-| 链路速度/物理地址/MTU/驱动版本/驱动日期 | 适配器信息 | IP Helper（`GetAdaptersAddresses`）/注册表 |
+| 连接类型/名称/DNS/IPv4/IPv6 | 适配器信息；Wi-Fi 连接类型读取当前连接 PHY 类型并映射为 `802.11ac`/`802.11ax`/`802.11n`/`802.11be` 等 IEEE 名称，失败或未连接回退 `Wi-Fi (802.11)` | IP Helper API + Native Wifi API（同一 `WlanQueryInterface(wlan_intf_opcode_current_connection)` 结果同时给出 PHY/SSID/信号质量，标准权限） |
+| Wi-Fi SSID | 当前连接 `DOT11_SSID.ucSSID[0..uSSIDLength]` 严格 UTF-8 有界解码；隐藏/NUL/控制字符/非法编码/空名返回 `—`（`Ssid=null`），不截断、不猜测 | Native Wifi API（与 PHY/信号同一次查询） |
+| Wi-Fi 信号强度 | `wlanSignalQuality` 0–100%，未知/断开返回 `—`（`int?` null）；真实 0% 显示 `0%` | Native Wifi API（同上） |
+| DNS 名称 | `GetAdaptersAddresses` 的 `DnsSuffix`；缺失显示 `—` | IP Helper（5 s TTL 拓扑缓存） |
+| 链路速度/物理地址/MTU/驱动版本/驱动日期 | 适配器信息 | IP Helper（`GetAdaptersAddresses`）/注册表（5 s TTL 拓扑缓存） |
 | 吞吐量图与 tooltip | 发送/接收两条线，纵轴自适应 Kbps/Mbps；tooltip 同时显示 Mbps 与 KB/s（1 Mbps = 1000 Kbps；KB/s = Mbps × 125，按 1000 进制字节） | 上述 |
 | 流量统计 | 会话累计发送/接收字节/速率（详情） | 适配器计数差/PDH |
 
 - 多适配器分别列出；无适配器/无权限显示空状态或 N/A。
+- 热路径只每拍 `GetIfTable2` 读取计数器与 Wi-Fi 动态连接属性（PHY/SSID/信号共一次 `WlanQueryInterface`）；接口地址/前缀/DNS/驱动版本/过滤排序走 5 s TTL 拓扑元数据缓存（可配置 0–10 s，0 强制每拍刷新）；`InterfaceLuid`/`InterfaceIndex`/`OperStatus` 集合变化立即失效缓存。首次拓扑读取失败返回源失败（保留上次快照）而非空列表；已有缓存时保留上次有效元数据并标 `IsMetadataStale`（RT-02）。
 - 网络利用率/进程网络百分比的容量分母只统计在线且链路速度 >0 的适配器；存在在线物理适配器时排除虚拟/VPN 适配器（它们通常与物理适配器重复计数且链路速度虚高）；没有在线物理适配器时回退到在线虚拟适配器。
 - 每连接流量/时长为 0.2.0 连接详情字段：优先 ETW/系统扩展统计所得；不可得或标准权限不足显示 `—` 与原因，不以 0 代替。
 
@@ -328,6 +334,22 @@ score = 0.50 * C + 0.35 * G + 0.15 * D                 // 0–100
 
 - 整机/GPU 实测功耗瓦数：当前不显示（需要厂商 SDK 或内核传感器，不在依赖白名单）；电池放电功率按 6.2 估算并标注。
 - 温度：GPU 温度标准 API 可得时显示；CPU/主板/每核温度不做。
+
+### 6.4 蓝牙只读指标（BT-03～BT-05，ADR-0053）
+
+| 指标 | 定义 | 来源 | 缺失/降级 |
+|---|---|---|---|
+| 适配器存在 | `BluetoothAdapter.GetDefaultAsync()` 返回非空；false 时性能页不显示蓝牙资源卡 | WinRT `BluetoothAdapter` | 异常/无适配器 → `IsPresent=false`，不伪造 |
+| 无线电状态 | 读取 `Radio.State`（不调用 `RequestAccessAsync`/`SetStateAsync`/不订阅事件）；`On→已开启`、`Off→已关闭`、`Disabled→已禁用`、`Unknown→—` | WinRT `BluetoothAdapter.GetRadioAsync()`，失败回退 `Radio.GetRadiosAsync()` 首个 Bluetooth | 不可得 `Unknown`/`—` |
+| 适配器名称/地址/制造商 | Win32 `BluetoothGetRadioInfo` 名称/地址/厂商号；无线电 Off/无句柄时地址回退 WinRT `BluetoothAddress`，名称/厂商保留同会话上次成功值或 `—`，不用主机名伪造；制造商按小型 `BTH_MFG_*` 映射，未知非保留值用稳定十六进制，0/0xFFFF 显示 `—` | Win32 `bthprops.cpl`（`LibraryImport`，句柄 finally 关闭）+ WinRT | 不可得 `—` |
+| 可连接/可发现 | `BluetoothIsConnectable`/`BluetoothIsDiscoverable` 布尔值；仅无线电 `On` 时展示 `是/否`，`Off`/`Disabled`/未知/API 不可用显示 `—`（不猜“否”） | Win32 `bthprops.cpl` | 不可得/非 On → `—` |
+| 已配对/已连接设备 | 经典 `BluetoothDevice.GetDeviceSelectorFromPairingState(true)` + BLE `BluetoothLEDevice.GetDeviceSelectorFromPairingState(true)` 双 selector；`DeviceInformation.FindAllAsync(selector, props)` 仅请求 DeviceAddress/IsConnected/Bluetooth.Cod.Major/Bluetooth.Le.Appearance；不调用 `FromIdAsync` | WinRT Devices.Enumeration | 属性查询失败回退无属性列表；两路均失败/超时 → 源失败（保留上次成功值并退避） |
+| 地址规范化/去重/排序 | 统一大写 `XX:XX:XX:XX:XX:XX`，缺失时从 `DeviceInformation.Id` 提取，仍无则为弱标识不与任何设备合并；同地址经典+LE 合并（经典有效 CoD Major 类别优先且 `IsLowEnergy=true`）；已连接优先，其次名称、再地址稳定排序 | 纯函数 `BluetoothFormat` | 无效地址/空名回退地址或“未知设备”，`IsConnected` 缺失保持 null |
+| 设备类别 | CoD Major：4 音频、1 计算机、2 电话、3 网络、5 外设、7 可穿戴、其余其他；经典类别缺失/0 且为 LE 时归“其他 (BLE)”；不引入未验证细分 | AEP `Cod.Major` | 未知按上述规则降级，不猜测 |
+| 计数 | 已连接=已配对设备中 `IsConnected=true` 数量；已配对=设备列表数量；有效数据源无设备时为 0/0；未知/无缓存 `—` | 上述列表 | 不写伪 0 |
+
+- 采集顺序约束（Windows 10 19045 实测）：经典/LE 设备枚举必须在任何 `bthprops.cpl` Win32 调用之前，且 LE selector 在经典 `FindAllAsync` 之后计算，否则经典 `FindAllAsync(selector, string[] properties)` 会挂起；每次 WinRT 调用设置 2.5 s 超时，超时/异常按上述降级，不让蓝牙源无限挂起。
+- 活跃/刷新策略：仅性能页可见（窗口可见且未最小化）时按 TTL 2 s 刷新，单飞并发合并，失败按指数退避（2/4/8/16/30 s 上限）并保留上次成功值至 `UnavailableAfter=10 s`，超过后返回 `Unavailable`；非活动态零 WinRT/Win32 调用。蓝牙不写历史、`.wtrace`、CLI/MCP JSON 或托盘。
 
 ---
 
@@ -416,3 +438,4 @@ score = 0.50 * C + 0.35 * G + 0.15 * D                 // 0–100
 | v1.17 | 2026-12-26 | 分组边界补强（ADR-0050）：系统宿主边界要求宿主名单 + Windows 目录路径（缺失路径保守按名单，Windows 目录外同名程序按普通程序）；AppxManifest 清单已知以清单为准，未知时同包族 ≥2 个 AUMID 推断多应用包；强身份根选择可见窗口 → 非 Session 0 用户会话 → 创建时间 → PID；可见窗口单行（含系统宿主）归入应用；可见窗口过滤排除无 `WS_EX_APPWINDOW` 的工具/owner 附属窗口与非最小化零尺寸窗口，保留最小化窗口 |
 | v1.18 | 2026-12-26 | GPU 硬件保留显存（ADR-0051）：对齐 Windows 任务管理器，标称物理显存 = `qwMemorySize` 向上对齐 128 MiB 颗粒，保留 = 标称 − DXGI `DedicatedVideoMemory`；RTX 5060 Laptop 由 252 MB 改为 293 MB，AMD 610M 保持 26.2 MB |
 | v1.19 | 2026-12-26 | Wi-Fi 连接类型经 WLAN API 读取 PHY 类型（802.11ac 等）；采样循环固定截止时刻并扣除采样耗时、采样线程 Normal 优先级；性能页正常运行时间按快照时间戳外推至绘制时刻，解决高负载下秒数跳跃和滞后 |
+| v1.20 | 2026-12-26 | Latest-Truth 采样与新鲜度（ADR-0052）：源预算/发布截止、常驻源 worker/单飞、无 barrier 最新值发布、源级时间戳/新鲜度/基线重置、曲线缺测留空；网络 5 s 拓扑 TTL 与接口变化失效；Wi-Fi SSID/信号强度/DNS 展示；蓝牙只读指标（TTL 2 s/StaleAfter 5 s/UnavailableAfter 10 s，ADR-0053） |

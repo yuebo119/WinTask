@@ -80,10 +80,32 @@ public interface IApplicationGroupProvider
         CancellationToken cancellationToken = default);
 }
 
+/// <summary>
+/// Optional hook for rate-based sources: the coordinator asks the source worker to reset its
+/// previous counters/timestamps before the first sample after a timeout, failure, pause/resume or
+/// recovery. The first valid sample after a reset reports N/A rates instead of a bad baseline.
+/// </summary>
+public interface IRateBaselineSource
+{
+    void ResetBaseline();
+}
+
 /// <summary>Reads live battery metrics (AC state, capacity, voltage, discharge power).</summary>
 public interface IBatterySource
 {
     ValueTask<Result<BatteryMetrics>> ReadAsync(CancellationToken cancellationToken = default);
+}
+
+/// <summary>
+/// Optional on-demand Bluetooth source (plan §3.3 / BT-04). ReadAsync always returns immediately
+/// with the latest cached metrics or Unavailable; only a visible performance page triggers a
+/// single-flight refresh when its TTL expired. Inactive state performs zero platform calls.
+/// </summary>
+public interface IBluetoothSource : IDisposable
+{
+    ValueTask<Result<BluetoothMetrics>> ReadAsync(CancellationToken cancellationToken = default);
+
+    void SetActive(bool active);
 }
 
 /// <summary>Collects static hardware details on a background thread; results are cacheable.</summary>

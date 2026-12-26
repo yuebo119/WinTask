@@ -37,6 +37,22 @@ internal static class SubModes
             return true;
         }
 
+        if (Has(args, "--sampling-probe"))
+        {
+            string? output = ValueAfter(args, "--sampling-probe");
+            int seconds = int.TryParse(ValueAfter(args, "--sampling-probe-seconds"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsedSeconds)
+                ? parsedSeconds
+                : 10;
+            exitCode = CliRunner.RunSamplingProbe(output, seconds);
+            return true;
+        }
+
+        if (Has(args, "--bluetooth-probe"))
+        {
+            exitCode = CliRunner.RunBluetoothProbe(ValueAfter(args, "--bluetooth-probe"));
+            return true;
+        }
+
         if (Has(args, "--file-handle-scan"))
         {
             string? target = ValueAfter(args, "--file-handle-scan");

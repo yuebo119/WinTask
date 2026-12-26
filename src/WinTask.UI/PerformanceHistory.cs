@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using WinTask.Domain;
+using WinTask.Engine;
 
 namespace WinTask.UI;
 
@@ -146,7 +147,12 @@ public sealed class PerformanceHistory
 
     public IReadOnlyList<double?> NetworkReceive(string adapterKey) => GetNetwork(adapterKey).Receive.ToOrderedArray();
 
-    public void Append(SystemMetrics? system, BatteryHardwareInfo? batteryHardware = null)
+    /// <summary>
+    /// Appends one chart sample per snapshot. When per-source freshness states are supplied, a
+    /// sample is only plotted for series whose source is Fresh this tick: stale/unavailable sources
+    /// append null gaps (never interpolated and never a copy of the previous tick's value).
+    /// </summary>
+    public void Append(SystemMetrics? system, BatteryHardwareInfo? batteryHardware = null, IReadOnlyList<SourceSnapshotState>? sourceStates = null)
     {
         if (system is null)
         {
@@ -159,71 +165,164 @@ public sealed class PerformanceHistory
             return;
         }
 
-        _cpu.Add(system.Cpu.TotalPercent.HasValue ? system.Cpu.TotalPercent.Value : null);
-        _kernel.Add(system.Cpu.KernelPercent.HasValue ? system.Cpu.KernelPercent.Value : null);
-        _memory.Add(system.Memory.UsedPercent);
+        bool ntFresh = IsFresh(sourceStates, SourceNames.NtSnapshot);
+        bool diskFresh = IsFresh(sourceStates, SourceNames.Disk);
+        bool gpuFresh = IsFresh(sourceStates, SourceNames.Gpu);
+        bool networkFresh = IsFresh(sourceStates, SourceNames.Network);
+        bool batteryFresh = IsFresh(sourceStates, SourceNames.Battery);
 
-        for (int i = 0; i < system.Cpu.Cores.Count; i++)
+        if (ntFresh)
         {
-            CpuCoreSample core = system.Cpu.Cores[i];
-            GetOrCreate(_cpuCores, core.Index).Add(core.UtilizationPercent);
-        }
+            _cpu.Add(system.Cpu.TotalPercent.HasValue ? system.Cpu.TotalPercent.Value : null);
+            _kernel.Add(system.Cpu.KernelPercent.HasValue ? system.Cpu.KernelPercent.Value : null);
+            _memory.Add(system.Memory.UsedPercent);
 
-        for (int i = 0; i < system.Cpu.NumaNodes.Count; i++)
-        {
-            CpuNumaNodeSample node = system.Cpu.NumaNodes[i];
-            GetOrCreate(_numaNodes, node.NodeIndex).Add(node.UtilizationPercent);
-        }
-
-        for (int i = 0; i < system.Disks.Count; i++)
-        {
-            NullableRing ring = GetOrCreate(_disks, i);
-            DiskDeviceMetrics disk = system.Disks[i];
-            ring.Add(disk.ActivityPercent.HasValue ? disk.ActivityPercent.Value : null);
-            (NullableRing read, NullableRing write) = GetDiskIo(i);
-            read.Add(disk.ReadBytesPerSecond.HasValue ? disk.ReadBytesPerSecond.Value : null);
-            write.Add(disk.WriteBytesPerSecond.HasValue ? disk.WriteBytesPerSecond.Value : null);
-        }
-
-        for (int i = 0; i < system.Gpus.Count; i++)
-        {
-            GpuAdapterMetrics gpu = system.Gpus[i];
-            GetOrCreate(_gpu, i).Add(gpu.UtilizationPercent.HasValue ? gpu.UtilizationPercent.Value : null);
-            GetOrCreate(_gpuDedicatedUsed, i).Add(gpu.DedicatedMemoryUsedBytes.HasValue ? gpu.DedicatedMemoryUsedBytes.Value : null);
-            GetOrCreate(_gpuSharedUsed, i).Add(gpu.SharedMemoryUsedBytes.HasValue ? gpu.SharedMemoryUsedBytes.Value : null);
-            AppendGpuEngines(i, gpu.Engines);
-        }
-
-        AppendGpuGaps(system.Gpus.Count);
-
-        HashSet<string> seenAdapters = _seenAdapters;
-        seenAdapters.Clear();
-        for (int i = 0; i < system.NetworkAdapters.Count; i++)
-        {
-            NetworkAdapterMetrics adapter = system.NetworkAdapters[i];
-            string key = string.IsNullOrEmpty(adapter.Name) ? i.ToString(System.Globalization.CultureInfo.InvariantCulture) : adapter.Name;
-            seenAdapters.Add(key);
-            (NullableRing send, NullableRing receive) = GetNetwork(key);
-            send.Add(adapter.SendMbps.HasValue ? adapter.SendMbps.Value : null);
-            receive.Add(adapter.ReceiveMbps.HasValue ? adapter.ReceiveMbps.Value : null);
-        }
-
-        foreach (string key in _network.Keys)
-        {
-            if (!seenAdapters.Contains(key))
+            for (int i = 0; i < system.Cpu.Cores.Count; i++)
             {
-                (NullableRing send, NullableRing receive) = _network[key];
+                CpuCoreSample core = system.Cpu.Cores[i];
+                GetOrCreate(_cpuCores, core.Index).Add(core.UtilizationPercent);
+            }
+
+            for (int i = 0; i < system.Cpu.NumaNodes.Count; i++)
+            {
+                CpuNumaNodeSample node = system.Cpu.NumaNodes[i];
+                GetOrCreate(_numaNodes, node.NodeIndex).Add(node.UtilizationPercent);
+            }
+        }
+        else
+        {
+            _cpu.Add(null);
+            _kernel.Add(null);
+            _memory.Add(null);
+            AddGapToAll(_cpuCores);
+            AddGapToAll(_numaNodes);
+        }
+
+        if (diskFresh)
+        {
+            for (int i = 0; i < system.Disks.Count; i++)
+            {
+                NullableRing ring = GetOrCreate(_disks, i);
+                DiskDeviceMetrics disk = system.Disks[i];
+                ring.Add(disk.ActivityPercent.HasValue ? disk.ActivityPercent.Value : null);
+                (NullableRing read, NullableRing write) = GetDiskIo(i);
+                read.Add(disk.ReadBytesPerSecond.HasValue ? disk.ReadBytesPerSecond.Value : null);
+                write.Add(disk.WriteBytesPerSecond.HasValue ? disk.WriteBytesPerSecond.Value : null);
+            }
+
+            AppendGapsFrom(_disks, system.Disks.Count);
+            foreach ((int index, (NullableRing Read, NullableRing Write) rings) in _diskIo)
+            {
+                if (index >= system.Disks.Count)
+                {
+                    rings.Read.Add(null);
+                    rings.Write.Add(null);
+                }
+            }
+        }
+        else
+        {
+            AddGapToAll(_disks);
+            foreach ((NullableRing read, NullableRing write) in _diskIo.Values)
+            {
+                read.Add(null);
+                write.Add(null);
+            }
+        }
+
+        if (gpuFresh)
+        {
+            for (int i = 0; i < system.Gpus.Count; i++)
+            {
+                GpuAdapterMetrics gpu = system.Gpus[i];
+                GetOrCreate(_gpu, i).Add(gpu.UtilizationPercent.HasValue ? gpu.UtilizationPercent.Value : null);
+                GetOrCreate(_gpuDedicatedUsed, i).Add(gpu.DedicatedMemoryUsedBytes.HasValue ? gpu.DedicatedMemoryUsedBytes.Value : null);
+                GetOrCreate(_gpuSharedUsed, i).Add(gpu.SharedMemoryUsedBytes.HasValue ? gpu.SharedMemoryUsedBytes.Value : null);
+                AppendGpuEngines(i, gpu.Engines);
+            }
+
+            AppendGpuGaps(system.Gpus.Count);
+        }
+        else
+        {
+            AppendGpuGaps(0);
+        }
+
+        if (networkFresh)
+        {
+            HashSet<string> seenAdapters = _seenAdapters;
+            seenAdapters.Clear();
+            for (int i = 0; i < system.NetworkAdapters.Count; i++)
+            {
+                NetworkAdapterMetrics adapter = system.NetworkAdapters[i];
+                string key = string.IsNullOrEmpty(adapter.Name) ? i.ToString(System.Globalization.CultureInfo.InvariantCulture) : adapter.Name;
+                seenAdapters.Add(key);
+                (NullableRing send, NullableRing receive) = GetNetwork(key);
+                send.Add(adapter.SendMbps.HasValue ? adapter.SendMbps.Value : null);
+                receive.Add(adapter.ReceiveMbps.HasValue ? adapter.ReceiveMbps.Value : null);
+            }
+
+            foreach (string key in _network.Keys)
+            {
+                if (!seenAdapters.Contains(key))
+                {
+                    (NullableRing send, NullableRing receive) = _network[key];
+                    send.Add(null);
+                    receive.Add(null);
+                }
+            }
+        }
+        else
+        {
+            foreach ((NullableRing send, NullableRing receive) in _network.Values)
+            {
                 send.Add(null);
                 receive.Add(null);
             }
         }
 
-        BatteryMetrics battery = system.Battery;
-        _batteryCharge.Add(battery.ChargePercent.HasValue ? battery.ChargePercent.Value : null);
-        double? power = battery.DischargePowerWatts.HasValue
-            ? battery.DischargePowerWatts.Value
-            : batteryHardware?.DischargePowerWatts;
-        _batteryPower.Add(power);
+        if (batteryFresh)
+        {
+            BatteryMetrics battery = system.Battery;
+            _batteryCharge.Add(battery.ChargePercent.HasValue ? battery.ChargePercent.Value : null);
+            double? power = battery.DischargePowerWatts.HasValue
+                ? battery.DischargePowerWatts.Value
+                : batteryHardware?.DischargePowerWatts;
+            _batteryPower.Add(power);
+        }
+        else
+        {
+            _batteryCharge.Add(null);
+            _batteryPower.Add(null);
+        }
+    }
+
+    private static bool IsFresh(IReadOnlyList<SourceSnapshotState>? sourceStates, string sourceName)
+    {
+        if (sourceStates is null || sourceStates.Count == 0)
+        {
+            return true;
+        }
+
+        for (int i = 0; i < sourceStates.Count; i++)
+        {
+            if (string.Equals(sourceStates[i].SourceName, sourceName, StringComparison.Ordinal))
+            {
+                return sourceStates[i].Status == SourceFreshness.Fresh;
+            }
+        }
+
+        // Source not present in the snapshot: keep the legacy behavior of plotting whatever the
+        // system metrics carry (for example a test snapshot without optional sources).
+        return true;
+    }
+
+    private static void AddGapToAll(Dictionary<int, NullableRing> map)
+    {
+        foreach (NullableRing ring in map.Values)
+        {
+            ring.Add(null);
+        }
     }
 
     private static NullableRing GetOrCreate(Dictionary<int, NullableRing> map, int index)

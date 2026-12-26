@@ -422,6 +422,36 @@ internal static class Program
 
         model.ClosePalette();
         model.SetPage(AppPage.Performance);
+        SnapshotView perfSnapshot = model.Snapshot.Peek();
+        var adaptersWithWifi = new List<NetworkAdapterMetrics>();
+        for (int i = 0; i < perfSnapshot.System.NetworkAdapters.Count; i++)
+        {
+            NetworkAdapterMetrics adapter = perfSnapshot.System.NetworkAdapters[i];
+            adaptersWithWifi.Add(i == 0
+                ? adapter with { Ssid = "Home Network", SignalQualityPercent = 73, DnsName = "corp.example" }
+                : adapter);
+        }
+
+        BluetoothMetrics englishBluetooth = new()
+        {
+            IsPresent = true,
+            RadioState = BluetoothRadioState.On,
+            AdapterName = "Intel Bluetooth Adapter",
+            Address = "AA:BB:CC:DD:EE:FF",
+            Manufacturer = "Intel",
+            Connectable = true,
+            Discoverable = false,
+            Devices =
+            [
+                new BluetoothDeviceMetrics("Headphones", "11:22:33:44:55:66", BluetoothDeviceCategory.Audio, false, true),
+                new BluetoothDeviceMetrics("Mouse", "AA:BB:CC:11:22:33", BluetoothDeviceCategory.Peripheral, true, false),
+                new BluetoothDeviceMetrics("Band", "", BluetoothDeviceCategory.OtherLowEnergy, true, null),
+            ],
+        };
+        model.Snapshot.Value = perfSnapshot with
+        {
+            System = perfSnapshot.System with { NetworkAdapters = adaptersWithWifi, Bluetooth = englishBluetooth },
+        };
         Scan("performance-cpu");
         foreach (CpuChartMode mode in new[] { CpuChartMode.Logical, CpuChartMode.Numa, CpuChartMode.Overall })
         {

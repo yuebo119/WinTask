@@ -27,9 +27,150 @@ internal sealed record AdapterSnapshot(
     ulong OutOctets,
     ulong InterfaceLuid,
     uint InterfaceIndex,
-    bool IsVirtual);
+    bool IsVirtual,
+    string? Ssid = null,
+    int? SignalQualityPercent = null,
+    bool IsMetadataStale = false);
 
-/// <summary>Adapter discovery through GetIfTable2 + GetAdaptersAddresses plus registry driver info.</summary>
+internal readonly record struct NetworkInterfaceSignature(ulong InterfaceLuid, uint InterfaceIndex, uint OperStatus);
+
+internal sealed class AdapterMetadata
+{
+    public AdapterMetadata(
+        string? name,
+        string? description,
+        string? dnsName,
+        string? macAddress,
+        string? ipv4,
+        string? ipv6,
+        string? driverVersion,
+        string? driverDate)
+    {
+        Name = name;
+        Description = description;
+        DnsName = dnsName;
+        MacAddress = macAddress;
+        Ipv4 = ipv4;
+        Ipv6 = ipv6;
+        DriverVersion = driverVersion;
+        DriverDate = driverDate;
+    }
+
+    public string? Name { get; }
+
+    public string? Description { get; }
+
+    public string? DnsName { get; }
+
+    public string? MacAddress { get; }
+
+    public string? Ipv4 { get; }
+
+    public string? Ipv6 { get; }
+
+    public string? DriverVersion { get; }
+
+    public string? DriverDate { get; }
+}
+
+/// <summary>
+/// Bounded monotonic TTL cache for static network topology/address/driver metadata (RT-02).
+/// The per-tick interface table LUID/IfIndex/OperStatus set is compared against the cached
+/// signature so interface add/remove/up-down invalidates immediately without polling threads.
+/// </summary>
+internal sealed class NetworkProbeCache
+{
+    private readonly TimeProvider _time;
+    private readonly TimeSpan _ttl;
+    private Dictionary<ulong, AdapterMetadata>? _metadata;
+    private NetworkInterfaceSignature[]? _signature;
+    private long _refreshedAtTimestamp;
+
+    public NetworkProbeCache(TimeProvider time, TimeSpan? ttl = null)
+    {
+        _time = time ?? throw new ArgumentNullException(nameof(time));
+        TimeSpan value = ttl ?? TimeSpan.FromSeconds(5);
+        if (value < TimeSpan.Zero)
+        {
+            throw new ArgumentOutOfRangeException(nameof(ttl));
+        }
+
+        _ttl = value > TimeSpan.FromSeconds(10) ? TimeSpan.FromSeconds(10) : value;
+    }
+
+    public TimeSpan Ttl => _ttl;
+
+    internal TimeProvider Time => _time;
+
+    public int RefreshCount { get; private set; }
+
+    public bool HasMetadata => _metadata is not null;
+
+    public bool NeedsRefresh(long nowTimestamp, ReadOnlySpan<NetworkInterfaceSignature> signature)
+    {
+        if (_metadata is null || _signature is null || _ttl == TimeSpan.Zero)
+        {
+            return true;
+        }
+
+        if (_time.GetElapsedTime(_refreshedAtTimestamp, nowTimestamp) >= _ttl)
+        {
+            return true;
+        }
+
+        if (signature.Length != _signature.Length)
+        {
+            return true;
+        }
+
+        for (int i = 0; i < signature.Length; i++)
+        {
+            if (signature[i] != _signature[i] || !_metadata.ContainsKey(signature[i].InterfaceLuid))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    public void Commit(long nowTimestamp, NetworkInterfaceSignature[] signature, Dictionary<ulong, AdapterMetadata> metadata)
+    {
+        ArgumentNullException.ThrowIfNull(signature);
+        ArgumentNullException.ThrowIfNull(metadata);
+        _signature = signature;
+        _metadata = metadata;
+        _refreshedAtTimestamp = nowTimestamp;
+        RefreshCount++;
+    }
+
+    public bool TryGetMetadata(ulong interfaceLuid, out AdapterMetadata metadata)
+    {
+        if (_metadata is not null && _metadata.TryGetValue(interfaceLuid, out AdapterMetadata? value))
+        {
+            metadata = value;
+            return true;
+        }
+
+        metadata = null!;
+        return false;
+    }
+}
+
+internal sealed class NetworkProbeUnavailableException : InvalidOperationException
+{
+    public NetworkProbeUnavailableException(string message)
+        : base(message)
+    {
+    }
+}
+
+/// <summary>
+/// Adapter discovery through GetIfTable2 + GetAdaptersAddresses plus registry driver info.
+/// Per-tick hot path only reads GetIfTable2 counters and WLAN dynamic connection attributes;
+/// addresses, DNS suffix and driver metadata are served from a 5 s TTL topology cache that
+/// invalidates immediately on interface set / oper-status changes (RT-02).
+/// </summary>
 internal static unsafe class NetworkProbe
 {
     private const uint AfUnspec = 0;
@@ -43,28 +184,35 @@ internal static unsafe class NetworkProbe
     private const byte FlagNotMediaConnected = 0x10;
     private static readonly Lock s_cacheGate = new();
     private static readonly Dictionary<string, (string? Version, string? Date)> s_driverCache = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly NetworkProbeCache s_defaultCache = new(TimeProvider.System, TimeSpan.FromSeconds(5));
+
+    /// <summary>Default real-time entry point kept for integration tests and legacy callers.</summary>
+    public static List<AdapterSnapshot> Enumerate(bool includeHidden = false) =>
+        Enumerate(s_defaultCache, includeHidden, out _);
 
     /// <summary>
-    /// Enumerates operational adapters. By default, WAN Miniport/Teredo/IP-HTTPS pseudo adapters and
-    /// media-disconnected hardware are excluded, matching Task Manager's Performance list. Virtual
-    /// adapters (VPN/vEthernet) remain when they carry a usable unicast address and are labelled by IsVirtual.
+    /// Enumerates operational adapters using the supplied topology cache. Throws
+    /// <see cref="NetworkProbeUnavailableException"/> when the interface table cannot be read and
+    /// no previous metadata exists, so callers report a source failure instead of an empty list.
     /// </summary>
-    public static List<AdapterSnapshot> Enumerate(bool includeHidden = false)
+    internal static List<AdapterSnapshot> Enumerate(NetworkProbeCache cache, bool includeHidden, out bool metadataStale)
     {
-        var result = new List<AdapterSnapshot>();
+        ArgumentNullException.ThrowIfNull(cache);
+        metadataStale = false;
         uint status = NativeMethods.GetIfTable2(out nint table);
         if (status != ErrorSuccess || table == 0)
         {
-            return result;
+            throw new NetworkProbeUnavailableException("GetIfTable2 failed");
         }
 
-        Dictionary<uint, AddressInfo> addresses = ReadAdapterAddresses();
+        long nowTimestamp = cache.Time.GetTimestamp();
         try
         {
             var header = (MibIfTable2Header*)table;
             uint count = header->NumEntries;
             byte* rows = (byte*)table + 8;
             int rowSize = sizeof(MibIfRow2);
+            var rawRows = new List<RawInterfaceRow>((int)Math.Min(count, 64));
             for (uint i = 0; i < count && i < 4096; i++)
             {
                 var row = (MibIfRow2*)(rows + i * (uint)rowSize);
@@ -76,99 +224,182 @@ internal static unsafe class NetworkProbe
 
                 uint type = row->Type;
                 byte flags = row->InterfaceAndOperStatusFlags;
-                bool isHardware = (flags & FlagHardwareInterface) != 0;
-                bool isFilter = (flags & FlagFilterInterface) != 0;
-                if (type is 24 or 131 || isFilter)
+                if (type is 24 or 131 || (flags & FlagFilterInterface) != 0)
                 {
                     continue;
                 }
 
-                if (row->OperStatus != 1)
-                {
-                    continue;
-                }
-
-                addresses.TryGetValue(row->InterfaceIndex, out AddressInfo? address);
-                if (!includeHidden)
-                {
-                    if (isHardware && (flags & FlagNotMediaConnected) != 0)
-                    {
-                        continue;
-                    }
-
-                    if (!isHardware && !HasUsableAddress(address))
-                    {
-                        continue;
-                    }
-                }
-
-                string description = ReadFixedString(row->Description, 257);
                 string? mac = row->PhysicalAddressLength > 0 && row->PhysicalAddressLength <= 32
                     ? FormatMac(row->PhysicalAddress, (int)row->PhysicalAddressLength)
-                    : address?.Mac;
-                (string? driverVersion, string? driverDate) = GetDriverInfo(row->InterfaceGuid);
+                    : null;
                 long linkSpeed = (long)Math.Max(row->TransmitLinkSpeed, row->ReceiveLinkSpeed);
-                string adapterType = type == 71
-                    && WlanProbe.TryGetCurrentPhyType(row->InterfaceGuid, out uint phyType)
-                    && WlanProbe.PhyTypeLabel(phyType) is { } phyLabel
-                        ? phyLabel
-                        : AdapterTypeName(type);
+                rawRows.Add(new RawInterfaceRow(
+                    row->InterfaceLuid,
+                    row->InterfaceIndex,
+                    alias,
+                    ReadFixedString(row->Description, 257),
+                    type,
+                    flags,
+                    row->OperStatus,
+                    (int)row->Mtu,
+                    row->InterfaceGuid,
+                    mac,
+                    linkSpeed,
+                    row->InOctets,
+                    row->OutOctets));
+            }
+
+            var signature = new NetworkInterfaceSignature[rawRows.Count];
+            for (int i = 0; i < rawRows.Count; i++)
+            {
+                RawInterfaceRow row = rawRows[i];
+                signature[i] = new NetworkInterfaceSignature(row.InterfaceLuid, row.InterfaceIndex, row.OperStatus);
+            }
+
+            bool refresh = cache.NeedsRefresh(nowTimestamp, signature);
+            if (!refresh)
+            {
+                for (int i = 0; i < rawRows.Count; i++)
+                {
+                    if (!cache.TryGetMetadata(rawRows[i].InterfaceLuid, out _))
+                    {
+                        refresh = true;
+                        break;
+                    }
+                }
+            }
+
+            if (refresh)
+            {
+                if (!TryReadAdapterAddresses(out Dictionary<uint, AddressInfo> addresses))
+                {
+                    if (!cache.HasMetadata)
+                    {
+                        throw new NetworkProbeUnavailableException("GetAdaptersAddresses failed");
+                    }
+
+                    // Keep last valid metadata and mark it stale; retry next tick because the cache
+                    // signature/timestamp is not advanced on failure.
+                    metadataStale = true;
+                }
+                else
+                {
+                    var metadata = new Dictionary<ulong, AdapterMetadata>(rawRows.Count);
+                    for (int i = 0; i < rawRows.Count; i++)
+                    {
+                        RawInterfaceRow row = rawRows[i];
+                        addresses.TryGetValue(row.InterfaceIndex, out AddressInfo? address);
+                        (string? driverVersion, string? driverDate) = GetDriverInfo(row.InterfaceGuid);
+                        string? description = string.IsNullOrWhiteSpace(row.Description) ? address?.Description : row.Description;
+                        metadata[row.InterfaceLuid] = new AdapterMetadata(
+                            row.Alias,
+                            description,
+                            address?.DnsSuffix,
+                            row.Mac ?? address?.Mac,
+                            address?.Ipv4,
+                            address?.Ipv6,
+                            driverVersion,
+                            driverDate);
+                    }
+
+                    cache.Commit(nowTimestamp, signature, metadata);
+                }
+            }
+
+            var result = new List<AdapterSnapshot>(rawRows.Count);
+            for (int i = 0; i < rawRows.Count; i++)
+            {
+                RawInterfaceRow row = rawRows[i];
+                if (row.OperStatus != 1)
+                {
+                    continue;
+                }
+
+                cache.TryGetMetadata(row.InterfaceLuid, out AdapterMetadata? meta);
+                string alias = string.IsNullOrWhiteSpace(row.Alias) ? meta?.Name ?? row.Alias : row.Alias;
+                string? description = string.IsNullOrWhiteSpace(row.Description) ? meta?.Description : row.Description;
+                string? mac = row.Mac ?? meta?.MacAddress;
+                string? adapterType = AdapterTypeName(row.Type);
+                string? ssid = null;
+                int? signalPercent = null;
+                if (row.Type == 71 && WlanProbe.TryGetCurrentConnection(row.InterfaceGuid, out WlanConnectionInfo wlan))
+                {
+                    if (WlanProbe.PhyTypeLabel(wlan.PhyType) is { } phyLabel)
+                    {
+                        adapterType = phyLabel;
+                    }
+
+                    ssid = wlan.Ssid;
+                    signalPercent = wlan.SignalQualityPercent;
+                }
+
+                bool isHardware = (row.Flags & FlagHardwareInterface) != 0;
+                if (!includeHidden)
+                {
+                    if (isHardware && (row.Flags & FlagNotMediaConnected) != 0)
+                    {
+                        continue;
+                    }
+
+                    if (!isHardware && !HasUsableAddress(meta?.Ipv4, meta?.Ipv6))
+                    {
+                        continue;
+                    }
+                }
 
                 result.Add(new AdapterSnapshot(
                     alias,
-                    string.IsNullOrWhiteSpace(description) ? address?.Description : description,
-                    address?.DnsSuffix,
+                    description,
+                    meta?.DnsName,
                     mac,
-                    (int)row->Mtu,
-                    address?.Ipv4,
-                    address?.Ipv6,
-                    linkSpeed,
+                    row.Mtu,
+                    meta?.Ipv4,
+                    meta?.Ipv6,
+                    row.LinkSpeed,
                     true,
                     adapterType,
-                    driverVersion,
-                    driverDate,
-                    row->InOctets,
-                    row->OutOctets,
-                    row->InterfaceLuid,
-                    row->InterfaceIndex,
-                    !isHardware));
+                    meta?.DriverVersion,
+                    meta?.DriverDate,
+                    row.InOctets,
+                    row.OutOctets,
+                    row.InterfaceLuid,
+                    row.InterfaceIndex,
+                    !isHardware,
+                    ssid,
+                    signalPercent,
+                    metadataStale));
             }
+
+            result.Sort((a, b) =>
+            {
+                int hardwareOrder = a.IsVirtual.CompareTo(b.IsVirtual);
+                return hardwareOrder != 0
+                    ? hardwareOrder
+                    : string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase);
+            });
+            return result;
         }
         finally
         {
             NativeMethods.FreeMibTable(table);
         }
-
-        result.Sort((a, b) =>
-        {
-            int hardwareOrder = a.IsVirtual.CompareTo(b.IsVirtual);
-            return hardwareOrder != 0
-                ? hardwareOrder
-                : string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase);
-        });
-        return result;
     }
 
-    private static bool HasUsableAddress(AddressInfo? address)
+    private static bool HasUsableAddress(string? ipv4, string? ipv6)
     {
-        if (address is null)
-        {
-            return false;
-        }
-
-        if (!string.IsNullOrEmpty(address.Ipv4) && !address.Ipv4.StartsWith("169.254.", StringComparison.Ordinal))
+        if (!string.IsNullOrEmpty(ipv4) && !ipv4.StartsWith("169.254.", StringComparison.Ordinal))
         {
             return true;
         }
 
-        return !string.IsNullOrEmpty(address.Ipv6)
-            && !address.Ipv6.StartsWith("fe80:", StringComparison.OrdinalIgnoreCase)
-            && address.Ipv6 is not "::1" and not "::";
+        return !string.IsNullOrEmpty(ipv6)
+            && !ipv6.StartsWith("fe80:", StringComparison.OrdinalIgnoreCase)
+            && ipv6 is not "::1" and not "::";
     }
 
-    private static Dictionary<uint, AddressInfo> ReadAdapterAddresses()
+    private static bool TryReadAdapterAddresses(out Dictionary<uint, AddressInfo> result)
     {
-        var result = new Dictionary<uint, AddressInfo>();
+        result = [];
         uint size = 16 * 1024;
         for (int attempt = 0; attempt < 3; attempt++)
         {
@@ -183,7 +414,7 @@ internal static unsafe class NetworkProbe
 
                 if (status != ErrorSuccess)
                 {
-                    return result;
+                    return false;
                 }
 
                 byte* current = ptr;
@@ -242,11 +473,11 @@ internal static unsafe class NetworkProbe
                     current = (byte*)header->Next;
                 }
 
-                break;
+                return true;
             }
         }
 
-        return result;
+        return false;
     }
 
     private static (string? Version, string? Date) GetDriverInfo(Guid interfaceGuid)
@@ -341,6 +572,21 @@ internal static unsafe class NetworkProbe
         24 => "回环",
         _ => string.Create(CultureInfo.InvariantCulture, $"类型 {ifType}"),
     };
+
+    private readonly record struct RawInterfaceRow(
+        ulong InterfaceLuid,
+        uint InterfaceIndex,
+        string Alias,
+        string Description,
+        uint Type,
+        byte Flags,
+        uint OperStatus,
+        int Mtu,
+        Guid InterfaceGuid,
+        string? Mac,
+        long LinkSpeed,
+        ulong InOctets,
+        ulong OutOctets);
 
     private sealed record AddressInfo(string? FriendlyName, string? Description, string? DnsSuffix, string? Mac, string? Ipv4, string? Ipv6);
 }

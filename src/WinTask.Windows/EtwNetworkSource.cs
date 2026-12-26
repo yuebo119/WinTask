@@ -17,7 +17,7 @@ namespace WinTask.Windows;
 /// Requires an elevated process; otherwise the source reports a structured unavailable result
 /// so the UI shows N/A and a source-health hint instead of fabricated zeros.
 /// </summary>
-public sealed unsafe class EtwNetworkSource : IPerProcessNetworkSource, IDisposable
+public sealed unsafe class EtwNetworkSource : IPerProcessNetworkSource, IRateBaselineSource, IDisposable
 {
     private const string SessionName = "WinTask-Network";
     private const uint EventTraceRealTimeMode = 0x00000100;
@@ -51,6 +51,16 @@ public sealed unsafe class EtwNetworkSource : IPerProcessNetworkSource, IDisposa
         _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
+    /// <summary>Drops accumulated byte counters and the timestamp baseline; the next read yields N/A rates.</summary>
+    public void ResetBaseline()
+    {
+        lock (_gate)
+        {
+            _counters.Clear();
+            _lastTimestamp = 0;
+        }
+    }
+
     public ValueTask<Result<PerProcessNetworkBatch>> ReadAsync(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -78,6 +88,11 @@ public sealed unsafe class EtwNetworkSource : IPerProcessNetworkSource, IDisposa
             long nowUnixMs = _timeProvider.GetUtcNow().ToUnixTimeMilliseconds();
             long nowTimestamp = _timeProvider.GetTimestamp();
             double deltaSeconds = _lastTimestamp == 0 ? 0 : _timeProvider.GetElapsedTime(_lastTimestamp, nowTimestamp).TotalSeconds;
+            if (!double.IsFinite(deltaSeconds) || deltaSeconds > 10d)
+            {
+                deltaSeconds = 0;
+            }
+
             _lastTimestamp = nowTimestamp;
 
             var rates = new Dictionary<uint, NetworkRateSample>();

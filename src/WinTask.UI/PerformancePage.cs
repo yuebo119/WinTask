@@ -18,6 +18,7 @@ public enum PerformanceResourceKind
     Gpu = 4,
     Battery = 5,
     Npu = 6,
+    Bluetooth = 7,
 }
 
 public sealed record PerformanceResource(
@@ -172,7 +173,7 @@ public sealed class PerformancePage : Component
                         _sidebarSplitter.Build(),
                         new Div
                         {
-                            Class = "wt-perf-main" + (ui.PerfDetail ? " is-detail" : string.Empty),
+                            Class = "wt-perf-main" + (ui.PerfDetail && current.Kind != PerformanceResourceKind.Bluetooth ? " is-detail" : string.Empty),
                             Ref = _mainRef,
                             Children = BuildMain(model, snapshot, ui, current, hardware, hardwareLoading),
                         },
@@ -313,6 +314,29 @@ public sealed class PerformancePage : Component
                 charge,
                 100,
                 includeSeries ? Windowed(history.BatteryCharge, window) : [],
+                [],
+                null,
+                resources.Count,
+                0));
+        }
+
+        BluetoothMetrics bluetooth = system.Bluetooth;
+        if (bluetooth.IsPresent)
+        {
+            int connectedBluetooth = CountConnectedBluetooth(bluetooth);
+            int pairedBluetooth = bluetooth.Devices.Count;
+            string BluetoothSubtitle = string.IsNullOrWhiteSpace(bluetooth.AdapterName) ? MetricFormatter.NotAvailable : bluetooth.AdapterName!;
+            string BluetoothValue = string.Create(CultureInfo.InvariantCulture, $"{connectedBluetooth} 已连接 / {pairedBluetooth} 已配对");
+            resources.Add(new PerformanceResource(
+                "bluetooth",
+                PerformanceResourceKind.Bluetooth,
+                "B",
+                "蓝牙",
+                BluetoothSubtitle,
+                BluetoothValue,
+                null,
+                100,
+                [],
                 [],
                 null,
                 resources.Count,
@@ -468,22 +492,28 @@ public sealed class PerformancePage : Component
                 },
                 Children =
                 [
-                    new Div
-                    {
-                        Class = "wt-res-chart",
-                        Children =
-                        [
-                            Charts.MiniChart(
-                                resource.SeriesA,
-                                seriesB,
-                                resource.ChartMax,
-                                network ? "#3b82f6" : color,
-                                network ? "#f59e0b" : null,
-                                88,
-                                50,
-                                dark),
-                        ],
-                    },
+                    resource.Kind == PerformanceResourceKind.Bluetooth
+                        ? new Div
+                        {
+                            Class = "wt-res-bt-tile",
+                            Children = [UiKit.Icon(WtIcons.Bluetooth, 22)],
+                        }
+                        : new Div
+                        {
+                            Class = "wt-res-chart",
+                            Children =
+                            [
+                                Charts.MiniChart(
+                                    resource.SeriesA,
+                                    seriesB,
+                                    resource.ChartMax,
+                                    network ? "#3b82f6" : color,
+                                    network ? "#f59e0b" : null,
+                                    88,
+                                    50,
+                                    dark),
+                            ],
+                        },
                     new Div
                     {
                         Class = "wt-res-text",
@@ -842,6 +872,7 @@ public sealed class PerformancePage : Component
         PerformanceResourceKind.Network => "res-net",
         PerformanceResourceKind.Gpu => "res-gpu",
         PerformanceResourceKind.Battery => "res-battery",
+        PerformanceResourceKind.Bluetooth => "res-bluetooth",
         _ => "res-npu",
     };
 
@@ -853,6 +884,7 @@ public sealed class PerformancePage : Component
         PerformanceResourceKind.Network => "#f59e0b",
         PerformanceResourceKind.Gpu => "#06b6d4",
         PerformanceResourceKind.Battery => "#22c55e",
+        PerformanceResourceKind.Bluetooth => "#3b82f6",
         _ => "#6366f1",
     };
 
@@ -863,6 +895,13 @@ public sealed class PerformancePage : Component
     {
         var nodes = new NodeList();
         nodes.Add(BuildHeader(model, snapshot, ui, current, hardware));
+        if (current.Kind == PerformanceResourceKind.Bluetooth)
+        {
+            // Bluetooth is strictly read-only: always the single overview layout, no PerfDetail
+            // switch and no charts (BT-05); switching to another resource restores its PerfDetail.
+            nodes.Add(BuildBluetoothOverview(model, snapshot));
+            return nodes;
+        }
 
         if (ui.PerfDetail)
         {
@@ -1465,6 +1504,47 @@ public sealed class PerformancePage : Component
 
     private static Node BuildHeader(AppModel model, SnapshotView snapshot, UiState ui, PerformanceResource current, HardwareOverview hardware)
     {
+        if (current.Kind == PerformanceResourceKind.Bluetooth)
+        {
+            BluetoothMetrics bluetooth = snapshot.System.Bluetooth;
+            int connected = CountConnectedBluetooth(bluetooth);
+            int paired = bluetooth.Devices.Count;
+            string adapterName = string.IsNullOrWhiteSpace(bluetooth.AdapterName) ? MetricFormatter.NotAvailable : bluetooth.AdapterName!;
+            string countText = string.Create(CultureInfo.InvariantCulture, $"{connected} / {paired}");
+            return new Div
+            {
+                Class = "wt-perf-head is-bluetooth",
+                Children =
+                [
+                    new Div
+                    {
+                        Class = "wt-perf-head-main is-bluetooth",
+                        Children =
+                        [
+                            new Div
+                            {
+                                Class = "wt-perf-head-pair",
+                                Children =
+                                [
+                                    new Div { Class = "wt-perf-head-left", Children = [new Text("蓝牙") { Class = "wt-perf-title" }] },
+                                    new Text(adapterName) { Class = "wt-perf-head-model" },
+                                ],
+                            },
+                            new Div
+                            {
+                                Class = "wt-perf-head-pair",
+                                Children =
+                                [
+                                    new Text("已配对和已连接的设备") { Class = "wt-perf-head-sub" },
+                                    new Text(countText) { Class = "wt-perf-head-sub is-count" },
+                                ],
+                            },
+                        ],
+                    },
+                ],
+            };
+        }
+
         string title = current.Kind switch
         {
             PerformanceResourceKind.Cpu => "CPU",
@@ -2878,6 +2958,11 @@ public sealed class PerformancePage : Component
                     metrics.Add(("接收", MetricFormatter.FormatNetworkRate(adapter.ReceiveMbps.HasValue ? adapter.ReceiveMbps.Value : null)));
                     facts.Add(("适配器名称", adapter.Name));
                     facts.Add(("连接类型", (adapter.AdapterType ?? "—") + (adapter.IsVirtual ? "（虚拟）" : string.Empty)));
+                    facts.Add(("SSID", string.IsNullOrWhiteSpace(adapter.Ssid) ? MetricFormatter.NotAvailable : adapter.Ssid!));
+                    facts.Add(("信号强度", adapter.SignalQualityPercent is { } signalPercent
+                        ? signalPercent.ToString(CultureInfo.InvariantCulture) + "%"
+                        : MetricFormatter.NotAvailable));
+                    facts.Add(("DNS 名称", string.IsNullOrWhiteSpace(adapter.DnsName) ? MetricFormatter.NotAvailable : adapter.DnsName!));
                     facts.Add(("IPv4", SensitiveDisplay.Text(model, adapter.Ipv4 ?? "—")));
                     facts.Add(("IPv6", SensitiveDisplay.Text(model, adapter.Ipv6 ?? "—")));
                     facts.Add(("链路速度", FormatLinkSpeed(adapter.LinkSpeedBitsPerSecond)));
@@ -2906,12 +2991,159 @@ public sealed class PerformancePage : Component
                 facts.Add(("引擎", npu.EngineName ?? "—"));
                 facts.Add(("内存", MetricFormatter.FormatBytes(npu.MemoryUsedBytes.HasValue ? npu.MemoryUsedBytes.Value : null)));
                 break;
+            case PerformanceResourceKind.Bluetooth:
+                return BuildBluetoothStatsCard(model, system.Bluetooth);
             default:
                 kindClass = "is-other";
                 break;
         }
 
         return BuildSummaryStats(kindClass, metrics, facts);
+    }
+
+    private static int CountConnectedBluetooth(BluetoothMetrics bluetooth)
+    {
+        int connected = 0;
+        for (int i = 0; i < bluetooth.Devices.Count; i++)
+        {
+            if (bluetooth.Devices[i].IsConnected == true)
+            {
+                connected++;
+            }
+        }
+
+        return connected;
+    }
+
+    private static string BluetoothCategoryText(BluetoothDeviceCategory category) => category switch
+    {
+        BluetoothDeviceCategory.Audio => "音频",
+        BluetoothDeviceCategory.Computer => "计算机",
+        BluetoothDeviceCategory.Phone => "电话",
+        BluetoothDeviceCategory.Network => "网络",
+        BluetoothDeviceCategory.Peripheral => "外设",
+        BluetoothDeviceCategory.Wearable => "可穿戴",
+        BluetoothDeviceCategory.OtherLowEnergy => "其他 (BLE)",
+        _ => "其他",
+    };
+
+    private static string BluetoothRadioStateText(BluetoothRadioState state) => state switch
+    {
+        BluetoothRadioState.On => "已开启",
+        BluetoothRadioState.Off => Loc.T("已关闭", "bluetooth"),
+        BluetoothRadioState.Disabled => "已禁用",
+        _ => MetricFormatter.NotAvailable,
+    };
+
+    private static Node BuildBluetoothOverview(AppModel model, SnapshotView snapshot)
+    {
+        BluetoothMetrics bluetooth = snapshot.System.Bluetooth;
+        var card = new Div
+        {
+            Class = "wt-card wt-bt-device-card",
+            AriaLabel = "蓝牙设备列表",
+        };
+        var list = new Div { Class = "wt-bt-device-list", Role = Role.List };
+        if (bluetooth.Devices.Count == 0)
+        {
+            list.Children.Add(new Div
+            {
+                Class = "wt-bt-empty",
+                Children = [new Text("没有已配对或已连接的设备")],
+            });
+        }
+        else
+        {
+            for (int i = 0; i < bluetooth.Devices.Count; i++)
+            {
+                BluetoothDeviceMetrics device = bluetooth.Devices[i];
+                string category = BluetoothCategoryText(device.Category);
+                string address = string.IsNullOrEmpty(device.Address)
+                    ? MetricFormatter.NotAvailable
+                    : SensitiveDisplay.Text(model, device.Address);
+                string status = device.IsConnected switch
+                {
+                    true => "已连接",
+                    false => "已断开",
+                    _ => MetricFormatter.NotAvailable,
+                };
+                string stateClass = device.IsConnected switch
+                {
+                    true => " is-connected",
+                    false => " is-disconnected",
+                    _ => " is-unknown",
+                };
+                string aria = string.Create(CultureInfo.InvariantCulture, $"{device.Name}，{category}，{address}，{status}");
+                var row = new Div
+                {
+                    Class = "wt-bt-device",
+                    Role = Role.ListItem,
+                    AriaLabel = aria,
+                    Children =
+                    [
+                        new Span { Class = "wt-bt-dot" + stateClass },
+                        new Div
+                        {
+                            Class = "wt-bt-device-text",
+                            Children =
+                            [
+                                new Text(device.Name) { Class = "wt-bt-device-name" },
+                                new Div
+                                {
+                                    Class = "wt-bt-device-meta",
+                                    Children =
+                                    [
+                                        new Text(category) { Class = "wt-bt-category" },
+                                        new Text(" | ") { Class = "wt-bt-sep" },
+                                        new Text(address) { Class = "wt-bt-address" },
+                                    ],
+                                },
+                            ],
+                        },
+                        new Text(status) { Class = "wt-bt-device-status" + stateClass },
+                    ],
+                };
+                row.Attributes["title"] = device.Name;
+                list.Children.Add(row);
+            }
+        }
+
+        card.Children.Add(list);
+        return new Div
+        {
+            Class = "wt-perf-overview is-bluetooth",
+            Children = [card, BuildBluetoothStatsCard(model, bluetooth)],
+        };
+    }
+
+    private static Node BuildBluetoothStatsCard(AppModel model, BluetoothMetrics bluetooth)
+    {
+        bool available = bluetooth.IsPresent;
+        bool radioOn = bluetooth.RadioState == BluetoothRadioState.On;
+        string connectedText = available ? CountConnectedBluetooth(bluetooth).ToString(CultureInfo.InvariantCulture) : MetricFormatter.NotAvailable;
+        string pairedText = available ? bluetooth.Devices.Count.ToString(CultureInfo.InvariantCulture) : MetricFormatter.NotAvailable;
+        string connectableText = radioOn && bluetooth.Connectable is { } connectable ? (connectable ? "是" : "否") : MetricFormatter.NotAvailable;
+        string discoverableText = radioOn && bluetooth.Discoverable is { } discoverable ? (discoverable ? "是" : "否") : MetricFormatter.NotAvailable;
+        var metrics = new List<(string Label, string Value)>
+        {
+            ("已连接", connectedText),
+            ("已配对", pairedText),
+            ("可连接", connectableText),
+            ("可发现", discoverableText),
+        };
+        string adapter = string.IsNullOrWhiteSpace(bluetooth.AdapterName) ? MetricFormatter.NotAvailable : bluetooth.AdapterName!;
+        string address = string.IsNullOrWhiteSpace(bluetooth.Address)
+            ? MetricFormatter.NotAvailable
+            : SensitiveDisplay.Text(model, bluetooth.Address);
+        string manufacturer = string.IsNullOrWhiteSpace(bluetooth.Manufacturer) ? MetricFormatter.NotAvailable : bluetooth.Manufacturer!;
+        var facts = new List<(string Label, string Value)>
+        {
+            ("适配器名称", adapter),
+            ("蓝牙地址", address),
+            ("制造商", manufacturer),
+            ("无线电状态", BluetoothRadioStateText(bluetooth.RadioState)),
+        };
+        return BuildSummaryStats("is-bluetooth", metrics, facts);
     }
 
     private long DisplayUptimeSeconds(SnapshotView snapshot) =>

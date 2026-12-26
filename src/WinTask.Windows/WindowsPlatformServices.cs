@@ -30,6 +30,7 @@ public sealed class WindowsPlatformServices : IDisposable
         WaitChainProbe = new WindowsWaitChainProbe();
         SignatureService = new WindowsSignatureService();
         ProcessDiagnosticsService = new WindowsProcessDiagnosticsService();
+        BluetoothSource = new WindowsBluetoothSource(TimeProvider);
     }
 
     public TimeProvider TimeProvider { get; }
@@ -47,6 +48,8 @@ public sealed class WindowsPlatformServices : IDisposable
     public EtwNetworkSource EtwNetworkSource { get; }
 
     public BatterySource BatterySource { get; }
+
+    public WindowsBluetoothSource BluetoothSource { get; }
 
     public HardwareInfoSource HardwareInfoSource { get; }
 

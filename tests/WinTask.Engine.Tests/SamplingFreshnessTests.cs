@@ -1,0 +1,568 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using WinTask.Domain;
+
+namespace WinTask.Engine.Tests;
+
+public sealed class SamplingFreshnessTests
+{
+    private static RawProcessSample Raw(uint pid, long cpuTicks, string name = "app.exe")
+    {
+        return new RawProcessSample(
+            new ProcessKey(pid, 50_000 + pid),
+            0,
+            name,
+            null,
+            cpuTicks,
+            2,
+            10,
+            8,
+            1,
+            1024,
+            2048,
+            4096,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            false,
+            false,
+            false,
+            false);
+    }
+
+    private static CpuSystemMetrics Cpu(int logical = 4) => new()
+    {
+        LogicalProcessorCount = logical,
+        PhysicalCoreCount = logical,
+        TotalPercent = MetricValue<double>.Valid(10, MetricSource.NtSnapshot),
+    };
+
+    private static GpuBatch Gpu(double utilization = 42d) => new(
+        [new GpuAdapterMetrics { Index = 0, Name = "GPU 0", UtilizationPercent = MetricValue<double>.Valid(utilization, MetricSource.Pdh) }],
+        new Dictionary<uint, ProcessGpuSample> { [10] = new(utilization, "3D", 1024, 2048) },
+        NpuMetrics.Unavailable);
+
+    [Test]
+    public async Task Budget_and_cutoff_formulas_follow_interval_percentages_with_caps()
+    {
+        await Assert.That(SamplingCoordinator.SourceBudgetMsForInterval(500)).IsCloseTo(200d, 0.001);
+        await Assert.That(SamplingCoordinator.SourceBudgetMsForInterval(1000)).IsCloseTo(300d, 0.001);
+        await Assert.That(SamplingCoordinator.SourceBudgetMsForInterval(2000)).IsCloseTo(300d, 0.001);
+        await Assert.That(SamplingCoordinator.SourceBudgetMsForInterval(5000)).IsCloseTo(300d, 0.001);
+
+        await Assert.That(SamplingCoordinator.PublishCutoffMsForInterval(500)).IsCloseTo(250d, 0.001);
+        await Assert.That(SamplingCoordinator.PublishCutoffMsForInterval(1000)).IsCloseTo(400d, 0.001);
+        await Assert.That(SamplingCoordinator.PublishCutoffMsForInterval(2000)).IsCloseTo(400d, 0.001);
+        await Assert.That(SamplingCoordinator.PublishCutoffMsForInterval(5000)).IsCloseTo(400d, 0.001);
+    }
+
+    [Test]
+    public async Task Legacy_source_budget_cannot_raise_budget_above_interval_formula()
+    {
+        // Default SourceBudgetMs=2000 is retained as a rollback field only: a 350 ms async source
+        // is cancelled at the 300 ms formula budget for a 1 s interval and recorded as timeout.
+        var source = new FakeProcessSource { Cpu = Cpu() };
+        source.Processes.Add(Raw(10, 0));
+        var slowGpu = new CancellableSlowGpuSource(TimeSpan.FromMilliseconds(350));
+        var store = new SnapshotStore();
+        using var coordinator = new SamplingCoordinator(
+            new SamplingSources(source, Gpu: slowGpu),
+            store,
+            TimeProvider.System,
+            new SamplingOptions { SourceBudgetMs = 2000 });
+
+        await Assert.That(await coordinator.SampleOnceAsync()).IsTrue();
+        await Assert.That(coordinator.Health.GetHealth(SourceNames.Gpu).LastError).IsEqualTo("timeout");
+        SourceSnapshotState gpuState = store.Latest!.FindSourceState(SourceNames.Gpu)!;
+        await Assert.That(gpuState.Status).IsEqualTo(SourceFreshness.Unavailable);
+    }
+
+    [Test]
+    public async Task Blocking_source_does_not_delay_publication_and_keeps_last_real_value_stale()
+    {
+        var process = new FakeProcessSource { Cpu = Cpu() };
+        process.Processes.Add(Raw(10, 0));
+        using var release = new ManualResetEventSlim(false);
+        var gpu = new BlockingGpuSource(release) { Batch = Gpu(33d) };
+        var store = new SnapshotStore();
+        using var coordinator = new SamplingCoordinator(
+            new SamplingSources(process, Gpu: gpu),
+            store,
+            TimeProvider.System,
+            new SamplingOptions { SupplementaryPublishDelayMs = 20 });
+
+        // First sample succeeds normally (unblocked) so the source has a real previous value.
+        gpu.Block = false;
+        await Assert.That(await coordinator.SampleOnceAsync()).IsTrue();
+        await Assert.That(store.Latest!.FindSourceState(SourceNames.Gpu)!.Status).IsEqualTo(SourceFreshness.Fresh);
+
+        // Second sample blocks inside the worker (simulating a hung native call); publication
+        // must still happen within the cutoff and keep the last real GPU value marked Stale.
+        gpu.Block = true;
+        var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+        await Assert.That(await coordinator.SampleOnceAsync()).IsTrue();
+        stopwatch.Stop();
+        await Assert.That(stopwatch.ElapsedMilliseconds).IsLessThan(1500L);
+
+        using (SnapshotLease lease = store.AcquireLatest()!)
+        {
+            ProcessSnapshot snapshot = lease.Snapshot;
+            SourceSnapshotState nt = snapshot.FindSourceState(SourceNames.NtSnapshot)!;
+            SourceSnapshotState gpuState = snapshot.FindSourceState(SourceNames.Gpu)!;
+            await Assert.That(nt.Status).IsEqualTo(SourceFreshness.Fresh);
+            await Assert.That(gpuState.Status).IsEqualTo(SourceFreshness.Stale);
+            await Assert.That(gpuState.AgeMs).IsGreaterThanOrEqualTo(0L);
+            await Assert.That(snapshot.System.Gpus).HasSingleItem();
+            await Assert.That(snapshot.System.Gpus[0].UtilizationPercent.Value).IsCloseTo(33d, 0.001);
+            await Assert.That(lease.Snapshot.Rows.Single(r => r.Pid == 10).GpuPercent!.Value).IsCloseTo(33d, 0.001);
+        }
+
+        // Releasing the blocked call produces a late real result, which triggers one coalesced
+        // supplementary publish within the 50 ms window and becomes fresh without waiting a tick.
+        long publishCountBefore = store.PublishCount;
+        release.Set();
+        long deadline = Environment.TickCount64 + 2000;
+        while (store.PublishCount == publishCountBefore && Environment.TickCount64 < deadline)
+        {
+            await Task.Delay(10);
+        }
+
+        await Assert.That(store.PublishCount).IsGreaterThan(publishCountBefore);
+        await Assert.That(coordinator.Meters.SupplementaryPublishes).IsGreaterThanOrEqualTo(1L);
+        using (SnapshotLease lease = store.AcquireLatest()!)
+        {
+            ProcessSnapshot snapshot = lease.Snapshot;
+            await Assert.That(snapshot.FindSourceState(SourceNames.Gpu)!.Status).IsEqualTo(SourceFreshness.Fresh);
+            await Assert.That(snapshot.System.Gpus).HasSingleItem();
+        }
+    }
+
+    [Test]
+    public async Task Half_second_cadence_publishes_at_cutoff_without_per_tick_threads_and_coalesces_triggers()
+    {
+        var process = new FakeProcessSource { Cpu = Cpu() };
+        process.Processes.Add(Raw(10, 0));
+        var gpu = new ThreadRecordingGpuSource();
+        var store = new SnapshotStore();
+        using var coordinator = new SamplingCoordinator(
+            new SamplingSources(process, Gpu: gpu),
+            store,
+            TimeProvider.System,
+            new SamplingOptions { ForegroundIntervalSeconds = 0.5, SupplementaryPublishDelayMs = 10 });
+        coordinator.SetForegroundInterval(0.5);
+        coordinator.SetForeground(true);
+        await Assert.That(coordinator.IntervalMilliseconds).IsEqualTo(500);
+
+        for (int i = 0; i < 12; i++)
+        {
+            await Assert.That(await coordinator.SampleOnceAsync()).IsTrue();
+        }
+
+        // Every trigger was handled by the same resident worker thread (never a per-tick thread).
+        await Assert.That(gpu.Calls).IsEqualTo(12);
+        await Assert.That(gpu.WorkerThreadIds.Distinct().Count()).IsEqualTo(1);
+        await Assert.That(gpu.WorkerThreadIds[0]).IsNotEqualTo(Environment.CurrentManagedThreadId);
+        await Assert.That(store.Latest!.FindSourceState(SourceNames.Gpu)!.Status).IsEqualTo(SourceFreshness.Fresh);
+    }
+
+    [Test]
+    public async Task Single_flight_mailbox_coalesces_triggers_while_source_is_in_flight()
+    {
+        var process = new FakeProcessSource { Cpu = Cpu() };
+        process.Processes.Add(Raw(10, 0));
+        using var release = new ManualResetEventSlim(false);
+        var gpu = new BlockingGpuSource(release) { Block = true };
+        var store = new SnapshotStore();
+        using var coordinator = new SamplingCoordinator(
+            new SamplingSources(process, Gpu: gpu),
+            store,
+            TimeProvider.System,
+            new SamplingOptions { ForegroundIntervalSeconds = 0.5, SupplementaryPublishDelayMs = 10 });
+        coordinator.SetForegroundInterval(0.5);
+
+        // Tick 1 blocks in the worker; ticks 2 and 3 coalesce into one pending trigger; tick 4
+        // replaces the pending trigger with the latest one.
+        await coordinator.SampleOnceAsync();
+        await coordinator.SampleOnceAsync();
+        await coordinator.SampleOnceAsync();
+        await coordinator.SampleOnceAsync();
+        await Assert.That(gpu.Calls).IsEqualTo(1);
+        await Assert.That(coordinator.Meters.GetSourceMeter(SourceNames.Gpu).CoalescedTriggers).IsGreaterThanOrEqualTo(2L);
+
+        release.Set();
+        for (int i = 0; i < 200 && gpu.Calls < 2; i++)
+        {
+            await Task.Delay(10);
+        }
+
+        await Assert.That(gpu.Calls).IsEqualTo(2);
+        await Assert.That(gpu.Calls).IsLessThan(4);
+        await Assert.That(store.Latest!.FindSourceState(SourceNames.Gpu)!.Status).IsEqualTo(SourceFreshness.Fresh);
+    }
+
+    [Test]
+    public async Task Exception_and_never_returning_sources_do_not_block_other_sources_or_fake_zero()
+    {
+        var process = new FakeProcessSource { Cpu = Cpu() };
+        process.Processes.Add(Raw(10, 0));
+        var gpu = new ThrowingGpuSource();
+        using var release = new ManualResetEventSlim(false);
+        var network = new NeverReturningNetworkSource(release);
+        var store = new SnapshotStore();
+        using var coordinator = new SamplingCoordinator(
+            new SamplingSources(process, Gpu: gpu, Network: network),
+            store,
+            TimeProvider.System,
+            new SamplingOptions { SupplementaryPublishDelayMs = 10 });
+
+        await Assert.That(await coordinator.SampleOnceAsync()).IsTrue();
+        using SnapshotLease lease = store.AcquireLatest()!;
+        ProcessSnapshot snapshot = lease.Snapshot;
+        await Assert.That(snapshot.FindSourceState(SourceNames.NtSnapshot)!.Status).IsEqualTo(SourceFreshness.Fresh);
+        await Assert.That(snapshot.FindSourceState(SourceNames.Gpu)!.Status).IsEqualTo(SourceFreshness.Unavailable);
+        await Assert.That(snapshot.FindSourceState(SourceNames.Network)!.Status).IsEqualTo(SourceFreshness.Unavailable);
+        await Assert.That(snapshot.System.NetworkAdapters).IsEmpty();
+        await Assert.That(snapshot.Rows.Single(r => r.Pid == 10).NetworkMbps).IsNull();
+        await Assert.That(snapshot.Rows.Single(r => r.Pid == 10).GpuPercent).IsNull();
+        await Assert.That(snapshot.Sources).Contains(s => s.SourceName == SourceNames.Gpu && s.State == SourceState.Degraded);
+        await Assert.That(coordinator.Health.GetHealth(SourceNames.Gpu).LastError).IsEqualTo("InvalidOperationException");
+        release.Set();
+    }
+
+    [Test]
+    public async Task Source_recovery_resets_rate_baseline_and_first_valid_sample_is_na()
+    {
+        var time = new ManualTimeProvider();
+        var process = new FakeProcessSource { Cpu = Cpu() };
+        process.Processes.Add(Raw(10, 0));
+        var store = new SnapshotStore();
+        using var coordinator = new SamplingCoordinator(
+            new SamplingSources(process),
+            store,
+            time,
+            new SamplingOptions { SupplementaryPublishDelayMs = 0 });
+
+        await Assert.That(await coordinator.SampleOnceAsync()).IsTrue();
+        using (SnapshotLease lease = store.AcquireLatest()!)
+        {
+            await Assert.That(lease.Snapshot.Rows.Single(r => r.Pid == 10).CpuPercent).IsNull();
+        }
+
+        time.Advance(TimeSpan.FromSeconds(1));
+        process.Processes[0] = Raw(10, 10_000_000);
+        await Assert.That(await coordinator.SampleOnceAsync()).IsTrue();
+        using (SnapshotLease lease = store.AcquireLatest()!)
+        {
+            await Assert.That(lease.Snapshot.Rows.Single(r => r.Pid == 10).CpuPercent!.Value).IsCloseTo(25d, 0.001);
+        }
+
+        // Failure keeps the previous snapshot and resets the baseline (backoff 1 s).
+        time.Advance(TimeSpan.FromSeconds(1));
+        process.Error = "nt failed";
+        await Assert.That(await coordinator.SampleOnceAsync()).IsFalse();
+        await Assert.That(await coordinator.SampleOnceAsync()).IsFalse();
+        int callsAfterFailure = process.Calls;
+
+        time.Advance(TimeSpan.FromSeconds(2));
+        process.Error = null;
+        process.Processes[0] = Raw(10, 20_000_000);
+        await Assert.That(await coordinator.SampleOnceAsync()).IsTrue();
+        await Assert.That(process.Calls).IsEqualTo(callsAfterFailure + 1);
+        using (SnapshotLease lease = store.AcquireLatest()!)
+        {
+            ProcessSnapshot snapshot = lease.Snapshot;
+            await Assert.That(snapshot.FindSourceState(SourceNames.NtSnapshot)!.Status).IsEqualTo(SourceFreshness.Fresh);
+            await Assert.That(snapshot.Rows.Single(r => r.Pid == 10).CpuPercent).IsNull();
+            await Assert.That(snapshot.Sources).Contains(s => s.SourceName == SourceNames.NtSnapshot && s.State == SourceState.Healthy);
+        }
+
+        time.Advance(TimeSpan.FromSeconds(1));
+        process.Processes[0] = Raw(10, 30_000_000);
+        await Assert.That(await coordinator.SampleOnceAsync()).IsTrue();
+        using (SnapshotLease lease = store.AcquireLatest()!)
+        {
+            await Assert.That(lease.Snapshot.Rows.Single(r => r.Pid == 10).CpuPercent!.Value).IsCloseTo(25d, 0.001);
+        }
+    }
+
+    [Test]
+    public async Task Pause_resume_resets_baseline_and_rate_uses_real_source_elapsed_time()
+    {
+        var time = new ManualTimeProvider();
+        var process = new FakeProcessSource { Cpu = Cpu() };
+        process.Processes.Add(Raw(10, 0));
+        var store = new SnapshotStore();
+        using var coordinator = new SamplingCoordinator(
+            new SamplingSources(process),
+            store,
+            time,
+            new SamplingOptions { SupplementaryPublishDelayMs = 0 });
+
+        await Assert.That(await coordinator.SampleOnceAsync()).IsTrue();
+        time.Advance(TimeSpan.FromSeconds(1));
+        process.Processes[0] = Raw(10, 10_000_000);
+        await Assert.That(await coordinator.SampleOnceAsync()).IsTrue();
+
+        // Two seconds between actual reads: rate = ΔCPU / (Δwall × N) × 100 using real elapsed
+        // (10M ticks = 1 s CPU over 2 s wall × 4 logical = 12.5%), not the nominal 1 s interval.
+        time.Advance(TimeSpan.FromSeconds(2));
+        process.Processes[0] = Raw(10, 20_000_000);
+        await Assert.That(await coordinator.SampleOnceAsync()).IsTrue();
+        using (SnapshotLease lease = store.AcquireLatest()!)
+        {
+            await Assert.That(lease.Snapshot.Rows.Single(r => r.Pid == 10).CpuPercent!.Value).IsCloseTo(12.5d, 0.001);
+            SourceSnapshotState nt = lease.Snapshot.FindSourceState(SourceNames.NtSnapshot)!;
+            await Assert.That(nt.Status).IsEqualTo(SourceFreshness.Fresh);
+            await Assert.That(nt.SampledAtUnixMs).IsEqualTo(lease.Snapshot.TimestampUnixMs);
+            await Assert.That(nt.SampledCompletedAtMonotonicMs).IsGreaterThanOrEqualTo(nt.SampledStartedAtMonotonicMs);
+            await Assert.That(nt.ExpectedIntervalMs).IsEqualTo(1000L);
+            await Assert.That(nt.StaleAfterMs).IsEqualTo(2500L);
+            await Assert.That(nt.UnavailableAfterMs).IsEqualTo(10000L);
+        }
+
+        // Pausing and resuming resets the baseline: the first sample after resume is N/A.
+        coordinator.SetPaused(true);
+        coordinator.SetPaused(false);
+        time.Advance(TimeSpan.FromSeconds(1));
+        process.Processes[0] = Raw(10, 30_000_000);
+        await Assert.That(await coordinator.SampleOnceAsync()).IsTrue();
+        using (SnapshotLease lease = store.AcquireLatest()!)
+        {
+            await Assert.That(lease.Snapshot.Rows.Single(r => r.Pid == 10).CpuPercent).IsNull();
+        }
+    }
+
+    [Test]
+    public async Task Snapshot_store_keeps_only_latest_and_ui_consumes_latest_without_backlog()
+    {
+        var process = new FakeProcessSource { Cpu = Cpu() };
+        process.Processes.Add(Raw(10, 0));
+        var store = new SnapshotStore();
+        using var coordinator = new SamplingCoordinator(
+            new SamplingSources(process),
+            store,
+            TimeProvider.System,
+            new SamplingOptions { PoolCapacity = 2 });
+        var acquired = new List<ProcessSnapshot>();
+        for (int i = 0; i < 6; i++)
+        {
+            await Assert.That(await coordinator.SampleOnceAsync()).IsTrue();
+            using SnapshotLease latest = store.AcquireLatest()!;
+            acquired.Add(latest.Snapshot);
+            await Assert.That(latest.Snapshot.Sequence).IsEqualTo(i + 1L);
+        }
+
+        // No historical snapshot queue exists: the store only holds the latest snapshot and no
+        // earlier snapshot keeps an outstanding lease/pool reference.
+        await Assert.That(ReferenceEquals(store.Latest, acquired[^1])).IsTrue();
+        await Assert.That(store.Latest!.RefCount).IsEqualTo(1);
+        await Assert.That(coordinator.Pool.Outstanding).IsEqualTo(1);
+        await Assert.That(coordinator.Meters.LeaseLeaks).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task Diagnostics_cover_duration_percentiles_start_lag_ages_and_counters()
+    {
+        var process = new FakeProcessSource { Cpu = Cpu() };
+        process.Processes.Add(Raw(10, 0));
+        var store = new SnapshotStore();
+        var meters = new PerformanceMeters();
+        using var coordinator = new SamplingCoordinator(
+            new SamplingSources(process),
+            store,
+            TimeProvider.System,
+            new SamplingOptions { SupplementaryPublishDelayMs = 0 },
+            meters: meters);
+        await coordinator.SampleOnceAsync();
+        await coordinator.SampleOnceAsync();
+
+        SourceMeter ntMeter = meters.GetSourceMeter(SourceNames.NtSnapshot);
+        await Assert.That(ntMeter.DurationMs.Count).IsEqualTo(2);
+        await Assert.That(ntMeter.StartLagMs.Count).IsEqualTo(2);
+        await Assert.That(ntMeter.FreshAgeMs.Count).IsEqualTo(2);
+        string probe = meters.FormatSourceDiagnostics();
+        await Assert.That(probe).Contains("source.nt-snapshot.durationP50Ms=");
+        await Assert.That(probe).Contains("source.nt-snapshot.durationP95Ms=");
+        await Assert.That(probe).Contains("source.nt-snapshot.durationP99Ms=");
+        await Assert.That(probe).Contains("source.nt-snapshot.startLagP95Ms=");
+        await Assert.That(probe).Contains("source.nt-snapshot.freshAgeP95Ms=");
+        await Assert.That(probe).Contains("source.nt-snapshot.droppedTicks=");
+        await Assert.That(probe).Contains("source.nt-snapshot.coalescedTriggers=");
+        await Assert.That(probe).Contains("source.nt-snapshot.staleSamples=");
+        await Assert.That(probe).Contains("source.nt-snapshot.baselineResets=");
+        await Assert.That(probe).Contains("sampling.droppedTicks=0");
+        string diagnostics = meters.FormatDiagnostics();
+        await Assert.That(diagnostics).Contains("Source nt-snapshot: P50 ");
+    }
+
+    [Test]
+    public async Task Snapshot_tail_appends_bluetooth_metrics_without_bluetooth_worker_or_state_entry()
+    {
+        var process = new FakeProcessSource { Cpu = Cpu() };
+        process.Processes.Add(Raw(10, 0));
+        var store = new SnapshotStore();
+        var bluetooth = new FakeBluetoothSource
+        {
+            Metrics = new BluetoothMetrics
+            {
+                IsPresent = true,
+                RadioState = BluetoothRadioState.On,
+                AdapterName = "Test BT",
+                Address = "AA:BB:CC:DD:EE:FF",
+                Manufacturer = "Intel",
+                Connectable = true,
+                Discoverable = false,
+                Devices = [new BluetoothDeviceMetrics("Headphones", "11:22:33:44:55:66", BluetoothDeviceCategory.Audio, false, true)],
+            },
+        };
+        using var coordinator = new SamplingCoordinator(
+            new SamplingSources(process, Bluetooth: bluetooth),
+            store,
+            new ManualTimeProvider(),
+            new SamplingOptions { SupplementaryPublishDelayMs = 0 });
+        await Assert.That(await coordinator.SampleOnceAsync()).IsTrue();
+        using (SnapshotLease lease = store.AcquireLatest()!)
+        {
+            ProcessSnapshot snapshot = lease.Snapshot;
+            await Assert.That(snapshot.System.Bluetooth.IsPresent).IsTrue();
+            await Assert.That(snapshot.System.Bluetooth.Devices).HasSingleItem();
+            await Assert.That(snapshot.SourceStates.Any(s => s.SourceName == SourceNames.Bluetooth)).IsFalse().Because("Bluetooth stays an on-demand TTL source outside the per-tick worker set");
+            await Assert.That(snapshot.Sources.Any(s => s.SourceName == SourceNames.Bluetooth)).IsFalse();
+        }
+
+        await Assert.That(bluetooth.Reads).IsEqualTo(1);
+        await Assert.That(bluetooth.ActiveChanges).IsEqualTo(0);
+
+        // Without a Bluetooth source the tail field stays the default Unavailable value.
+        var store2 = new SnapshotStore();
+        using var coordinator2 = new SamplingCoordinator(new SamplingSources(process), store2, new ManualTimeProvider(), new SamplingOptions { SupplementaryPublishDelayMs = 0 });
+        await Assert.That(await coordinator2.SampleOnceAsync()).IsTrue();
+        using (SnapshotLease lease = store2.AcquireLatest()!)
+        {
+            await Assert.That(lease.Snapshot.System.Bluetooth.IsPresent).IsFalse();
+            await Assert.That(lease.Snapshot.System.Bluetooth.RadioState).IsEqualTo(BluetoothRadioState.Unknown);
+            await Assert.That(lease.Snapshot.System.Bluetooth.Devices).IsEmpty();
+        }
+    }
+
+    [Test]
+    public async Task Half_second_run_loop_publishes_continuously_with_stable_worker_threads()
+    {
+        var process = new FakeProcessSource { Cpu = Cpu() };
+        process.Processes.Add(Raw(10, 0));
+        var gpu = new ThreadRecordingGpuSource();
+        var store = new SnapshotStore();
+        using var coordinator = new SamplingCoordinator(
+            new SamplingSources(process, Gpu: gpu),
+            store,
+            TimeProvider.System,
+            new SamplingOptions { ForegroundIntervalSeconds = 0.5, SupplementaryPublishDelayMs = 10 });
+        coordinator.SetForegroundInterval(0.5);
+        using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(1700));
+        await coordinator.RunAsync(cts.Token);
+
+        await Assert.That(store.PublishCount).IsGreaterThanOrEqualTo(3L);
+        await Assert.That(gpu.Calls).IsGreaterThanOrEqualTo(3);
+        await Assert.That(gpu.WorkerThreadIds.Distinct().Count()).IsEqualTo(1);
+        await Assert.That(coordinator.Meters.DroppedTicks).IsEqualTo(0L);
+        using SnapshotLease lease = store.AcquireLatest()!;
+        await Assert.That(lease.Snapshot.FindSourceState(SourceNames.NtSnapshot)!.Status).IsEqualTo(SourceFreshness.Fresh);
+        await Assert.That(lease.Snapshot.FindSourceState(SourceNames.Gpu)!.Status).IsEqualTo(SourceFreshness.Fresh);
+    }
+
+    private sealed class FakeBluetoothSource : IBluetoothSource
+    {
+        public BluetoothMetrics Metrics { get; set; } = BluetoothMetrics.Unavailable;
+
+        public int Reads { get; private set; }
+
+        public int ActiveChanges { get; private set; }
+
+        public ValueTask<Result<BluetoothMetrics>> ReadAsync(CancellationToken cancellationToken = default)
+        {
+            Reads++;
+            return ValueTask.FromResult(Result<BluetoothMetrics>.Success(Metrics));
+        }
+
+        public void SetActive(bool active) => ActiveChanges++;
+
+        public void Dispose()
+        {
+        }
+    }
+
+    private sealed class CancellableSlowGpuSource : IGpuSource
+    {
+        private readonly TimeSpan _delay;
+
+        public CancellableSlowGpuSource(TimeSpan delay) => _delay = delay;
+
+        public async ValueTask<Result<GpuBatch>> ReadAsync(CancellationToken cancellationToken = default)
+        {
+            await Task.Delay(_delay, cancellationToken).ConfigureAwait(false);
+            return Result<GpuBatch>.Success(Gpu(1d));
+        }
+    }
+
+    private sealed class BlockingGpuSource : IGpuSource
+    {
+        private readonly ManualResetEventSlim _release;
+
+        public BlockingGpuSource(ManualResetEventSlim release) => _release = release;
+
+        public volatile bool Block;
+
+        public GpuBatch Batch { get; set; } = Gpu();
+
+        public int Calls;
+
+        public ValueTask<Result<GpuBatch>> ReadAsync(CancellationToken cancellationToken = default)
+        {
+            Interlocked.Increment(ref Calls);
+            if (Block)
+            {
+                _release.Wait();
+            }
+
+            return ValueTask.FromResult(Result<GpuBatch>.Success(Batch));
+        }
+    }
+
+    private sealed class NeverReturningNetworkSource : INetworkSource
+    {
+        private readonly ManualResetEventSlim _release;
+
+        public NeverReturningNetworkSource(ManualResetEventSlim release) => _release = release;
+
+        public ValueTask<Result<IReadOnlyList<NetworkAdapterMetrics>>> ReadAsync(CancellationToken cancellationToken = default)
+        {
+            _release.Wait();
+            return ValueTask.FromResult(Result<IReadOnlyList<NetworkAdapterMetrics>>.Failure(WinTaskErrorCodes.SourceFailed, "released", "network"));
+        }
+    }
+
+    private sealed class ThrowingGpuSource : IGpuSource
+    {
+        public ValueTask<Result<GpuBatch>> ReadAsync(CancellationToken cancellationToken = default) =>
+            throw new InvalidOperationException("boom");
+    }
+
+    private sealed class ThreadRecordingGpuSource : IGpuSource
+    {
+        public List<int> WorkerThreadIds { get; } = [];
+
+        public int Calls => WorkerThreadIds.Count;
+
+        public ValueTask<Result<GpuBatch>> ReadAsync(CancellationToken cancellationToken = default)
+        {
+            WorkerThreadIds.Add(Environment.CurrentManagedThreadId);
+            return ValueTask.FromResult(Result<GpuBatch>.Success(Gpu(12d)));
+        }
+    }
+}

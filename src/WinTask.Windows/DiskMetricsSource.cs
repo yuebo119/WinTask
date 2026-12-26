@@ -13,7 +13,7 @@ namespace WinTask.Windows;
 /// Per-physical-disk metrics: activity, throughput, average response time and queue length from
 /// cached PDH PhysicalDisk counters, combined with volume/device metadata from standard IOCTLs.
 /// </summary>
-public sealed class DiskMetricsSource : IDiskSource, IDisposable
+public sealed class DiskMetricsSource : IDiskSource, IRateBaselineSource, IDisposable
 {
     private const string IdleTimePath = @"\PhysicalDisk(*)\% Idle Time";
     private const string ReadBytesPath = @"\PhysicalDisk(*)\Disk Read Bytes/sec";
@@ -30,12 +30,25 @@ public sealed class DiskMetricsSource : IDiskSource, IDisposable
     private byte[]? _pdhScratch;
     private List<DiskTopologyEntry>? _topology;
     private long _topologyRefreshAtMs;
+    private bool _skipRatesOnce;
 
     private sealed record DiskTopologyEntry(int Number, DiskDeviceInfo Info, List<VolumeRecord> Volumes);
 
     public DiskMetricsSource(TimeProvider? timeProvider = null)
     {
         _timeProvider = timeProvider ?? TimeProvider.System;
+    }
+
+    /// <summary>
+    /// Marks the next PDH collection as a new baseline: rates are reported Unavailable while the
+    /// query still advances its internal counters (plan §3.1.3 baseline reset).
+    /// </summary>
+    public void ResetBaseline()
+    {
+        lock (_gate)
+        {
+            _skipRatesOnce = true;
+        }
     }
 
     public ValueTask<Result<IReadOnlyList<DiskDeviceMetrics>>> ReadAsync(CancellationToken cancellationToken = default)
@@ -72,10 +85,13 @@ public sealed class DiskMetricsSource : IDiskSource, IDisposable
     {
         long nowUnixMs = _timeProvider.GetUtcNow().ToUnixTimeMilliseconds();
         PdhSession? session = _session;
-        bool pdhAvailable = _pdhInitialized
+        bool pdhCollected = _pdhInitialized
             && session is not null
             && session.Query != 0
             && NativeMethods.PdhCollectQueryData(session.Query) == 0;
+        bool skipRates = _skipRatesOnce;
+        _skipRatesOnce = false;
+        bool pdhAvailable = pdhCollected && !skipRates;
         Dictionary<int, double> idlePercent = pdhAvailable ? ReadByDisk(session!.Idle) : [];
         Dictionary<int, double> readBytes = pdhAvailable ? ReadByDisk(session!.Read) : [];
         Dictionary<int, double> writeBytes = pdhAvailable ? ReadByDisk(session!.Write) : [];
@@ -107,13 +123,13 @@ public sealed class DiskMetricsSource : IDiskSource, IDisposable
                 Name = string.Create(CultureInfo.InvariantCulture, $"磁盘 {number} ({name})"),
                 Model = device.Model,
                 MountPoint = mountPoint,
-                ActivityPercent = ActivityFromIdle(idlePercent, number),
-                ReadBytesPerSecond = Metric(readBytes, number, clampMax: null),
-                WriteBytesPerSecond = Metric(writeBytes, number, clampMax: null),
+                ActivityPercent = ActivityFromIdle(idlePercent, number, nowUnixMs),
+                ReadBytesPerSecond = Metric(readBytes, number, clampMax: null, nowUnixMs),
+                WriteBytesPerSecond = Metric(writeBytes, number, clampMax: null, nowUnixMs),
                 AverageResponseMs = latencySec.TryGetValue(number, out double seconds) && seconds >= 0
                     ? new MetricValue<double>(seconds * 1000d, MetricStatus.Valid, MetricSource.Pdh, nowUnixMs)
-                    : MetricValue<double>.Unavailable(MetricSource.Pdh),
-                QueueLength = Metric(queue, number, clampMax: null),
+                    : MetricValue<double>.Unavailable(MetricSource.Pdh, nowUnixMs),
+                QueueLength = Metric(queue, number, clampMax: null, nowUnixMs),
                 CapacityBytes = device.TotalBytes ?? diskVolumes.Sum(v => v.TotalBytes),
                 FreeBytes = diskVolumes.Sum(v => v.FreeBytes),
                 FileSystem = diskVolumes.Count > 0 ? string.Join(", ", diskVolumes.Select(v => v.FileSystem).Distinct()) : null,
@@ -182,25 +198,25 @@ public sealed class DiskMetricsSource : IDiskSource, IDisposable
     /// Task Manager activity time is the share of the interval the disk was not idle. PDH
     /// "% Disk Time" sums per-request service time and drifts when requests overlap.
     /// </summary>
-    private static MetricValue<double> ActivityFromIdle(Dictionary<int, double> values, int diskNumber)
+    private static MetricValue<double> ActivityFromIdle(Dictionary<int, double> values, int diskNumber, long timestampUnixMs)
     {
         if (!values.TryGetValue(diskNumber, out double idle) || !double.IsFinite(idle))
         {
-            return MetricValue<double>.Unavailable(MetricSource.Pdh);
+            return MetricValue<double>.Unavailable(MetricSource.Pdh, timestampUnixMs);
         }
 
-        return new MetricValue<double>(Math.Clamp(100d - idle, 0d, 100d), MetricStatus.Valid, MetricSource.Pdh);
+        return new MetricValue<double>(Math.Clamp(100d - idle, 0d, 100d), MetricStatus.Valid, MetricSource.Pdh, timestampUnixMs);
     }
 
-    private static MetricValue<double> Metric(Dictionary<int, double> values, int diskNumber, double? clampMax)
+    private static MetricValue<double> Metric(Dictionary<int, double> values, int diskNumber, double? clampMax, long timestampUnixMs)
     {
         if (!values.TryGetValue(diskNumber, out double value) || !double.IsFinite(value))
         {
-            return MetricValue<double>.Unavailable(MetricSource.Pdh);
+            return MetricValue<double>.Unavailable(MetricSource.Pdh, timestampUnixMs);
         }
 
         double clamped = clampMax is null ? Math.Max(0d, value) : Math.Clamp(value, 0d, clampMax.Value);
-        return new MetricValue<double>(clamped, MetricStatus.Valid, MetricSource.Pdh);
+        return new MetricValue<double>(clamped, MetricStatus.Valid, MetricSource.Pdh, timestampUnixMs);
     }
 
     private Dictionary<int, double> ReadByDisk(nint counter)

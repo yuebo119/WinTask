@@ -1,0 +1,6 @@
+<Project>
+  <!-- Standalone local tools run with `dotnet run scripts/X.cs` are not solution projects. -->
+  <PropertyGroup>
+    <RestorePackagesWithLockFile>false</RestorePackagesWithLockFile>
+  </PropertyGroup>
+</Project>

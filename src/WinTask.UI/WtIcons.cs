@@ -85,6 +85,8 @@ internal static class WtIcons
 
     public static readonly SvgDocument Thermometer = Parse("<path d=\"M14 4v10.54a4 4 0 1 1-4 0V4a2 2 0 0 1 4 0Z\"/>");
 
+    public static readonly SvgDocument Bluetooth = Parse("<path d=\"m7 7 10 10-5 5V2l5 5L7 17\"/>");
+
     public static readonly SvgDocument Wifi = Parse(
         "<path d=\"M5 12.55a11 11 0 0 1 14.08 0M8.53 16.11a6 6 0 0 1 6.95 0M12 20h.01\"/>");
 

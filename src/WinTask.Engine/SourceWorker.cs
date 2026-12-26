@@ -1,0 +1,353 @@
+using System;
+using System.Threading;
+using System.Threading.Tasks;
+using WinTask.Domain;
+
+namespace WinTask.Engine;
+
+/// <summary>
+/// Resident per-source worker with a single-flight mailbox: one dedicated background thread per
+/// per-tick dynamic source, triggers are coalesced to at most one pending sample, and each
+/// completed attempt records its own start/completion monotonic timestamps. A blocking native
+/// call can never spawn additional workers or block the publisher past its cutoff.
+/// </summary>
+internal sealed class SourceWorker<T> : ISourceWorker
+    where T : class
+{
+    private readonly Func<CancellationToken, ValueTask<Result<T>>> _read;
+    private readonly IRateBaselineSource? _baseline;
+    private readonly TimeProvider _time;
+    private readonly SourceMeter _meter;
+    private readonly Action<ISourceWorker, SourceCompletion> _onCompleted;
+    private readonly Lock _gate = new();
+    private readonly AutoResetEvent _signal = new(false);
+    private readonly CancellationTokenSource _stopCts = new();
+    private readonly Thread _thread;
+    private SourceSlot _latest;
+    private long _sourceSequence;
+    private long _pendingTick;
+    private long _pendingTickStartMonotonicMs;
+    private double _pendingBudgetMs;
+    private bool _resetRequested;
+    private bool _started;
+    private bool _stopped;
+    private bool _disposed;
+
+    public SourceWorker(
+        int index,
+        string name,
+        Func<CancellationToken, ValueTask<Result<T>>> read,
+        IRateBaselineSource? baseline,
+        TimeProvider time,
+        SourceMeter meter,
+        Action<ISourceWorker, SourceCompletion> onCompleted)
+    {
+        ArgumentNullException.ThrowIfNull(read);
+        ArgumentNullException.ThrowIfNull(time);
+        ArgumentNullException.ThrowIfNull(meter);
+        ArgumentNullException.ThrowIfNull(onCompleted);
+        Index = index;
+        Name = name;
+        _read = read;
+        _baseline = baseline;
+        _time = time;
+        _meter = meter;
+        _onCompleted = onCompleted;
+        _latest = new SourceSlot { SourceName = name };
+        _thread = new Thread(RunLoop)
+        {
+            IsBackground = true,
+            Name = "WinTask-Source-" + name,
+        };
+    }
+
+    public string Name { get; }
+
+    public int Index { get; }
+
+    public SourceSlot Latest => Volatile.Read(ref _latest);
+
+    public void Start()
+    {
+        lock (_gate)
+        {
+            if (_started || _stopped)
+            {
+                return;
+            }
+
+            _started = true;
+        }
+
+        _thread.Start();
+    }
+
+    public void Trigger(long tickSequence, double budgetMs, long tickStartMonotonicMs)
+    {
+        lock (_gate)
+        {
+            if (_stopped)
+            {
+                return;
+            }
+
+            if (_pendingTick != 0)
+            {
+                _meter.RecordCoalescedTrigger();
+            }
+
+            _pendingTick = tickSequence;
+            _pendingBudgetMs = budgetMs;
+            _pendingTickStartMonotonicMs = tickStartMonotonicMs;
+        }
+
+        _signal.Set();
+    }
+
+    public void RequestBaselineReset()
+    {
+        lock (_gate)
+        {
+            _resetRequested = true;
+        }
+    }
+
+    public void Stop()
+    {
+        lock (_gate)
+        {
+            if (_stopped)
+            {
+                return;
+            }
+
+            _stopped = true;
+            _pendingTick = 0;
+        }
+
+        try
+        {
+            _stopCts.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+
+        _signal.Set();
+        if (_started && _thread.IsAlive)
+        {
+            // Bounded wait: a blocked native call keeps its background thread; no replacement worker
+            // is created and shutdown never waits indefinitely.
+            _thread.Join(250);
+        }
+    }
+
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        Stop();
+        if (!_thread.IsAlive)
+        {
+            _signal.Dispose();
+            _stopCts.Dispose();
+        }
+    }
+
+    private void RunLoop()
+    {
+        try
+        {
+            while (true)
+            {
+                _signal.WaitOne();
+                while (true)
+                {
+                    long tick;
+                    double budgetMs;
+                    long tickStartMonotonicMs;
+                    lock (_gate)
+                    {
+                        if (_stopped)
+                        {
+                            return;
+                        }
+
+                        if (_pendingTick == 0)
+                        {
+                            break;
+                        }
+
+                        tick = _pendingTick;
+                        _pendingTick = 0;
+                        budgetMs = _pendingBudgetMs;
+                        tickStartMonotonicMs = _pendingTickStartMonotonicMs;
+                    }
+
+                    try
+                    {
+                        Execute(tick, budgetMs, tickStartMonotonicMs);
+                    }
+                    catch (Exception ex) when (ex is not OutOfMemoryException)
+                    {
+                        // A source defect must never kill the resident worker thread.
+                        _meter.RecordWorkerRestart();
+                    }
+                }
+            }
+        }
+        catch (Exception ex) when (ex is ObjectDisposedException or OperationCanceledException)
+        {
+        }
+    }
+
+    private void Execute(long tick, double budgetMs, long tickStartMonotonicMs)
+    {
+        bool reset;
+        lock (_gate)
+        {
+            if (_stopped)
+            {
+                return;
+            }
+
+            reset = _resetRequested;
+            _resetRequested = false;
+        }
+
+        if (reset)
+        {
+            if (_baseline is not null)
+            {
+                _baseline.ResetBaseline();
+            }
+
+            _meter.RecordBaselineReset();
+        }
+
+        long startTimestamp = _time.GetTimestamp();
+        double startMonotonicMs = ToMonotonicMs(startTimestamp);
+        long startUnixMs = _time.GetUtcNow().ToUnixTimeMilliseconds();
+        bool success = false;
+        string? errorCode = null;
+        string? errorDetail = null;
+        T? value = null;
+
+        using CancellationTokenSource budgetCts = CancellationTokenSource.CreateLinkedTokenSource(_stopCts.Token);
+        try
+        {
+            ValueTask<Result<T>> pending = _read(budgetCts.Token);
+            Result<T> result;
+            if (pending.IsCompletedSuccessfully)
+            {
+                result = pending.Result;
+            }
+            else
+            {
+                budgetCts.CancelAfter(TimeSpan.FromMilliseconds(Math.Max(1d, budgetMs)));
+                result = pending.AsTask().GetAwaiter().GetResult();
+            }
+
+            if (result.IsSuccess && result.Value is not null)
+            {
+                success = true;
+                value = result.Value;
+            }
+            else
+            {
+                errorCode = result.Error?.Code ?? WinTaskErrorCodes.SourceFailed;
+                errorDetail = result.Error?.Message;
+            }
+        }
+        catch (OperationCanceledException) when (_stopCts.IsCancellationRequested)
+        {
+            return;
+        }
+        catch (OperationCanceledException)
+        {
+            errorCode = "timeout";
+            errorDetail = "timeout";
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            errorCode = ex is TimeoutException ? "timeout" : ex.GetType().Name;
+            errorDetail = errorCode;
+        }
+
+        long endTimestamp = _time.GetTimestamp();
+        double elapsedMs = _time.GetElapsedTime(startTimestamp, endTimestamp).TotalMilliseconds;
+        double endMonotonicMs = ToMonotonicMs(endTimestamp);
+        long endUnixMs = _time.GetUtcNow().ToUnixTimeMilliseconds();
+
+        // Cancellable async sources are aborted by the budget token (failure "timeout"); a
+        // synchronous native call that cannot be cancelled is isolated on this worker and its
+        // late real result is accepted, refreshing the snapshot through the coalesced
+        // supplementary publish instead of being discarded or faked.
+        SourceSlot previous = Volatile.Read(ref _latest);
+        SourceSlot slot;
+        if (success && value is not null)
+        {
+            long sequence = Interlocked.Increment(ref _sourceSequence);
+            slot = new SourceSlot
+            {
+                SourceName = Name,
+                Value = value,
+                HasValue = true,
+                Sequence = sequence,
+                FreshTickSequence = tick,
+                LastAttemptTickSequence = tick,
+                LastAttemptSucceeded = true,
+                SampledStartedAtMonotonicMs = startMonotonicMs,
+                SampledCompletedAtMonotonicMs = endMonotonicMs,
+                SampledAtUnixMs = startUnixMs,
+                CompletedUnixMs = endUnixMs,
+                ErrorCode = null,
+            };
+        }
+        else
+        {
+            slot = previous with
+            {
+                LastAttemptTickSequence = tick,
+                LastAttemptSucceeded = false,
+                CompletedUnixMs = endUnixMs,
+                ErrorCode = errorCode ?? WinTaskErrorCodes.SourceFailed,
+            };
+        }
+
+        Volatile.Write(ref _latest, slot);
+        _meter.RecordDuration(elapsedMs);
+        _meter.RecordStartLag((long)Math.Max(0d, startMonotonicMs - tickStartMonotonicMs));
+        if (!success)
+        {
+            // Reset the source's rate baseline before its next attempt (worker thread only touches it).
+            lock (_gate)
+            {
+                _resetRequested = true;
+            }
+        }
+
+        _onCompleted(
+            this,
+            new SourceCompletion(
+                tick,
+                success,
+                slot.ErrorCode,
+                errorDetail,
+                elapsedMs,
+                Math.Max(0d, startMonotonicMs - tickStartMonotonicMs),
+                endUnixMs,
+                (long)Math.Round(endMonotonicMs),
+                slot));
+    }
+
+    private double ToMonotonicMs(long timestamp)
+    {
+        long frequency = _time.TimestampFrequency;
+        return frequency > 0 ? timestamp * 1000d / frequency : 0d;
+    }
+}

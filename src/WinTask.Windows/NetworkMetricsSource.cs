@@ -7,16 +7,29 @@ using WinTask.Domain;
 namespace WinTask.Windows;
 
 /// <summary>Adapter identity + throughput rates computed from GetIfTable2 byte counter deltas.</summary>
-public sealed class NetworkMetricsSource : INetworkSource
+public sealed class NetworkMetricsSource : INetworkSource, IRateBaselineSource
 {
+    private const double MaxRateGapSeconds = 10d;
     private readonly TimeProvider _timeProvider;
+    private readonly NetworkProbeCache _topologyCache;
     private readonly Dictionary<ulong, PreviousOctets> _previous = new();
     private readonly HashSet<ulong> _seen = new();
     private long _lastTimestamp;
 
-    public NetworkMetricsSource(TimeProvider? timeProvider = null)
+    public NetworkMetricsSource(TimeProvider? timeProvider = null, TimeSpan? topologyTtl = null)
     {
         _timeProvider = timeProvider ?? TimeProvider.System;
+        _topologyCache = new NetworkProbeCache(_timeProvider, topologyTtl);
+    }
+
+    /// <summary>Static interface/address/driver topology cache (5 s TTL, invalidated by interface changes).</summary>
+    internal NetworkProbeCache TopologyCache => _topologyCache;
+
+    /// <summary>Drops the counter/timestamp baseline; the next read reports N/A rates (first valid sample).</summary>
+    public void ResetBaseline()
+    {
+        _previous.Clear();
+        _lastTimestamp = 0;
     }
 
     public ValueTask<Result<IReadOnlyList<NetworkAdapterMetrics>>> ReadAsync(CancellationToken cancellationToken = default)
@@ -37,9 +50,16 @@ public sealed class NetworkMetricsSource : INetworkSource
         long nowUnixMs = _timeProvider.GetUtcNow().ToUnixTimeMilliseconds();
         long nowTimestamp = _timeProvider.GetTimestamp();
         double deltaSeconds = _lastTimestamp == 0 ? 0 : _timeProvider.GetElapsedTime(_lastTimestamp, nowTimestamp).TotalSeconds;
+        if (!double.IsFinite(deltaSeconds) || deltaSeconds > MaxRateGapSeconds)
+        {
+            // Too long since the previous successful read (pause/resume, recovery or backoff):
+            // treat this sample as a new baseline and report N/A rates instead of a bad average.
+            deltaSeconds = 0;
+        }
+
         _lastTimestamp = nowTimestamp;
 
-        List<AdapterSnapshot> adapters = NetworkProbe.Enumerate();
+        List<AdapterSnapshot> adapters = NetworkProbe.Enumerate(_topologyCache, includeHidden: false, out bool metadataStale);
         var metrics = new List<NetworkAdapterMetrics>(adapters.Count);
         HashSet<ulong> seen = _seen;
         seen.Clear();
@@ -83,6 +103,9 @@ public sealed class NetworkMetricsSource : INetworkSource
                 AdapterType = adapter.AdapterType,
                 IsUp = adapter.IsUp,
                 IsVirtual = adapter.IsVirtual,
+                Ssid = adapter.Ssid,
+                SignalQualityPercent = adapter.SignalQualityPercent,
+                IsMetadataStale = metadataStale || adapter.IsMetadataStale,
             });
         }
 

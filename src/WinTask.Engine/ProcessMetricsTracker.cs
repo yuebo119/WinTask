@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Threading;
 using WinTask.Domain;
 
 namespace WinTask.Engine;
@@ -16,10 +17,31 @@ public sealed class ProcessMetricsTracker
     private readonly List<ProcessKey> _stale = new();
     private readonly Dictionary<uint, int> _rowIndexByPid = new();
     private readonly HashSet<uint> _ownerChain = new();
+    private const int RejectOwnerAfterHost = 0;
+    private const int RejectUnknownCreation = 1;
+    private const int RejectMissingOrInvalid = 2;
+    private const int RejectSystemHost = 3;
+    private const int RejectCycle = 4;
     private string?[] _baseKeys = [];
     private ProcessIdentitySource[] _baseSources = [];
+    private readonly long[] _workUnitRejections = new long[5];
 
     public int TrackedCount => _previous.Count;
+
+    /// <summary>GR-04 diagnostics: owner creation time later than host (PID reuse / invalid mapping).</summary>
+    public long WorkUnitRejectedOwnerAfterHost => Interlocked.Read(ref _workUnitRejections[RejectOwnerAfterHost]);
+
+    /// <summary>GR-04 diagnostics: creation time missing/unknown; conservatively fell back to own identity.</summary>
+    public long WorkUnitRejectedUnknownCreation => Interlocked.Read(ref _workUnitRejections[RejectUnknownCreation]);
+
+    /// <summary>Diagnostics: host/owner missing from snapshot or invalid/self mapping.</summary>
+    public long WorkUnitRejectedMissingOrInvalid => Interlocked.Read(ref _workUnitRejections[RejectMissingOrInvalid]);
+
+    /// <summary>Diagnostics: system-host boundary refused ownership.</summary>
+    public long WorkUnitRejectedSystemHost => Interlocked.Read(ref _workUnitRejections[RejectSystemHost]);
+
+    /// <summary>Diagnostics: owner chain cycle or depth limit exceeded.</summary>
+    public long WorkUnitRejectedCycle => Interlocked.Read(ref _workUnitRejections[RejectCycle]);
 
     /// <summary>Computes rates and writes directly into the target column buffer (no per-row objects).</summary>
     public int BuildColumns(
@@ -341,10 +363,16 @@ public sealed class ProcessMetricsTracker
         {
             if (hostPid == 0 || ownerPid == 0 || hostPid == ownerPid
                 || !_rowIndexByPid.TryGetValue(hostPid, out int hostIndex)
-                || !_rowIndexByPid.TryGetValue(ownerPid, out int ownerIndex)
-                || Grouping.IsSystemHostProcess(names[hostIndex], paths[hostIndex])
+                || !_rowIndexByPid.TryGetValue(ownerPid, out int ownerIndex))
+            {
+                Interlocked.Increment(ref _workUnitRejections[RejectMissingOrInvalid]);
+                continue;
+            }
+
+            if (Grouping.IsSystemHostProcess(names[hostIndex], paths[hostIndex])
                 || Grouping.IsSystemHostProcess(names[ownerIndex], paths[ownerIndex]))
             {
+                Interlocked.Increment(ref _workUnitRejections[RejectSystemHost]);
                 continue;
             }
 
@@ -368,12 +396,31 @@ public sealed class ProcessMetricsTracker
 
             if (!valid || !_ownerChain.Add(current))
             {
+                Interlocked.Increment(ref _workUnitRejections[RejectCycle]);
                 continue;
             }
 
             ownerIndex = _rowIndexByPid[current];
             if (Grouping.IsSystemHostProcess(names[ownerIndex], paths[ownerIndex]))
             {
+                Interlocked.Increment(ref _workUnitRejections[RejectSystemHost]);
+                continue;
+            }
+
+            // GR-04: PDH and the process snapshot are not atomic. A recycled PID can point at a
+            // process created after the host; reject that mapping and fall back to the host's own
+            // identity. Missing/unknown creation times are handled conservatively the same way.
+            long ownerCreated = keys[ownerIndex].CreationTime100ns;
+            long hostCreated = keys[hostIndex].CreationTime100ns;
+            if (ownerCreated <= 0 || hostCreated <= 0)
+            {
+                Interlocked.Increment(ref _workUnitRejections[RejectUnknownCreation]);
+                continue;
+            }
+
+            if (ownerCreated > hostCreated)
+            {
+                Interlocked.Increment(ref _workUnitRejections[RejectOwnerAfterHost]);
                 continue;
             }
 
@@ -386,6 +433,99 @@ public sealed class ProcessMetricsTracker
             groupKeys[hostIndex] = resolved;
             identitySources[hostIndex] = ProcessIdentitySource.WorkUnitOwner;
             workUnitOwnerPids[hostIndex] = ownerPid;
+        }
+    }
+
+    /// <summary>
+    /// Re-applies late non-NT source overlays onto a copy of the cached base columns without
+    /// re-running the NT rate baseline. Used for stale replay and supplementary publishes (RT-05).
+    /// </summary>
+    public void ApplyOverlays(
+        ProcessColumns columns,
+        int count,
+        GpuBatch? gpu,
+        PerProcessNetworkBatch? network,
+        WorkUnitOwnershipBatch? workUnit)
+    {
+        ArgumentNullException.ThrowIfNull(columns);
+        int limit = Math.Min(Math.Min(Math.Max(count, 0), columns.Count), _baseKeys.Length);
+        if (limit == 0)
+        {
+            return;
+        }
+
+        _rowIndexByPid.Clear();
+        double?[] cpuPercents = columns.CpuPercents;
+        ProcessPowerLevel?[] powers = columns.Powers;
+        double?[] gpuPercents = columns.GpuPercents;
+        double?[] diskRates = columns.DiskBytesPerSecond;
+        ProcessKey[] keys = columns.Keys;
+        long?[] gpuDedicatedBytes = columns.GpuDedicatedMemoryBytes;
+        string?[] gpuEngines = columns.GpuEngines;
+        double?[] networkMbps = columns.NetworkMbps;
+        long?[] netSendRates = columns.NetworkSendBytesPerSecond;
+        long?[] netReceiveRates = columns.NetworkReceiveBytesPerSecond;
+        string?[] groupKeys = columns.GroupKeys;
+        ProcessIdentitySource[] identitySources = columns.IdentitySources;
+        uint[] workUnitOwnerPids = columns.WorkUnitOwnerPids;
+        for (int i = 0; i < limit; i++)
+        {
+            uint pid = keys[i].Pid;
+            _rowIndexByPid[pid] = i;
+
+            double? netMbps = null;
+            long? netSend = null;
+            long? netReceive = null;
+            if (network is not null)
+            {
+                if (network.Processes.TryGetValue(pid, out NetworkRateSample rate))
+                {
+                    netMbps = rate.SendMbps + rate.ReceiveMbps;
+                    netSend = rate.SendBytesPerSecond;
+                    netReceive = rate.ReceiveBytesPerSecond;
+                }
+                else
+                {
+                    netMbps = 0d;
+                    netSend = 0;
+                    netReceive = 0;
+                }
+            }
+
+            networkMbps[i] = netMbps;
+            netSendRates[i] = netSend;
+            netReceiveRates[i] = netReceive;
+
+            double? gpuPercent = null;
+            string? gpuEngine = null;
+            long? gpuDedicated = null;
+            if (gpu is { IsReady: true })
+            {
+                if (gpu.Processes.TryGetValue(pid, out ProcessGpuSample sample))
+                {
+                    gpuPercent = sample.UtilizationPercent;
+                    gpuEngine = sample.BusiestEngine;
+                    gpuDedicated = sample.DedicatedMemoryBytes;
+                }
+                else
+                {
+                    gpuPercent = 0d;
+                    gpuDedicated = 0;
+                }
+            }
+
+            gpuPercents[i] = gpuPercent;
+            gpuEngines[i] = gpuEngine;
+            gpuDedicatedBytes[i] = gpuDedicated;
+            powers[i] = MetricFormulas.EstimatePowerLevel(cpuPercents[i], gpuPercent, diskRates[i]);
+            groupKeys[i] = _baseKeys[i];
+            identitySources[i] = _baseSources[i];
+            workUnitOwnerPids[i] = 0;
+        }
+
+        if (workUnit is { Owners.Count: > 0 })
+        {
+            ApplyWorkUnitOwnership(workUnit, limit, columns.Names, columns.Paths, keys, columns.SessionIds, groupKeys, identitySources, workUnitOwnerPids);
         }
     }
 

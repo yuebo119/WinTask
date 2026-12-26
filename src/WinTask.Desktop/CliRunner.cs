@@ -1,10 +1,12 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 using WinTask.Domain;
 using WinTask.Engine;
@@ -48,6 +50,187 @@ internal static class CliRunner
 
         return LanguagePreference.System;
     }
+
+    /// <summary>
+    /// Local-only sampling probe (`--sampling-probe [file] --sampling-probe-seconds N`): runs the
+    /// real Windows source set with the Latest-Truth coordinator for N seconds, then writes
+    /// zero-telemetry per-source P50/P95/P99, start lag, fresh age, drop/coalesce/reset counters,
+    /// snapshot publish interval and thread count. Local tool only; never changes CLI/MCP schema.
+    /// </summary>
+    public static int RunSamplingProbe(string? outputPath, int seconds)
+    {
+        int durationSeconds = Math.Clamp(seconds, 1, 300);
+        TimeProvider time = TimeProvider.System;
+        var store = new SnapshotStore();
+        var meters = new PerformanceMeters();
+        using var windows = new WindowsPlatformServices(time);
+        using var sampler = new SamplingCoordinator(
+            new SamplingSources(
+                windows.SnapshotSource,
+                windows.GpuSource,
+                windows.DiskSource,
+                windows.NetworkSource,
+                windows.EtwNetworkSource,
+                windows.BatterySource,
+                windows.WorkUnitSource),
+            store,
+            time,
+            new SamplingOptions
+            {
+                ForegroundIntervalSeconds = 1,
+                BackgroundIntervalSeconds = 5,
+                PoolCapacity = 4,
+            },
+            meters: meters);
+        var intervals = new TimingRing(240);
+        long lastPublished = 0;
+        sampler.SnapshotPublished += _ =>
+        {
+            long now = time.GetTimestamp();
+            if (lastPublished != 0)
+            {
+                intervals.Add(time.GetElapsedTime(lastPublished, now).TotalMilliseconds);
+            }
+
+            lastPublished = now;
+        };
+
+        using (var cts = new CancellationTokenSource(TimeSpan.FromSeconds(durationSeconds)))
+        {
+            try
+            {
+                sampler.RunAsync(cts.Token).GetAwaiter().GetResult();
+            }
+            catch (OperationCanceledException)
+            {
+            }
+        }
+
+        var inv = CultureInfo.InvariantCulture;
+        var builder = new StringBuilder(1024);
+        builder.Append(inv, $"samplingProbeSeconds={durationSeconds}\n");
+        builder.Append(inv, $"publishCount={store.PublishCount}\n");
+        builder.Append(inv, $"snapshotIntervalP50Ms={intervals.P50:0.00}\n");
+        builder.Append(inv, $"snapshotIntervalP95Ms={intervals.P95:0.00}\n");
+        builder.Append(inv, $"snapshotIntervalP99Ms={intervals.P99:0.00}\n");
+        using (Process process = Process.GetCurrentProcess())
+        {
+            process.Refresh();
+            builder.Append(inv, $"threads={process.Threads.Count}\n");
+        }
+
+        builder.Append(meters.FormatSourceDiagnostics());
+        builder.Append(windows.MetadataResolver.ManifestCacheSummary).Append('\n');
+        using (SnapshotLease? lease = store.AcquireLatest())
+        {
+            if (lease is not null)
+            {
+                ProcessSnapshot snapshot = lease.Snapshot;
+                builder.Append(inv, $"snapshotSequence={snapshot.Sequence}\nsnapshotTimestampUnixMs={snapshot.TimestampUnixMs}\n");
+                for (int i = 0; i < snapshot.SourceStates.Count; i++)
+                {
+                    SourceSnapshotState state = snapshot.SourceStates[i];
+                    builder.Append(inv, $"source.{state.SourceName}.status={state.Status}\nsource.{state.SourceName}.ageMs={state.AgeMs}\nsource.{state.SourceName}.sampledAtUnixMs={state.SampledAtUnixMs}\nsource.{state.SourceName}.sequence={state.Sequence}\nsource.{state.SourceName}.errorCode={state.ErrorCode ?? "-"}\n");
+                }
+            }
+        }
+
+        string text = builder.ToString();
+        Console.Write(text);
+        if (!string.IsNullOrWhiteSpace(outputPath))
+        {
+            File.WriteAllText(outputPath, text);
+        }
+
+        return ExitOk;
+    }
+
+    /// <summary>
+    /// Local-only read-only Bluetooth probe (`--bluetooth-probe [file]`): performs one real
+    /// WindowsBluetoothSource refresh (adapter/Radio/dual selector/AEP + Win32 supplement) and
+    /// writes a redacted summary (counts/categories/states only; never names or addresses).
+    /// </summary>
+    public static int RunBluetoothProbe(string? outputPath)
+    {
+        using var source = new WindowsBluetoothSource();
+        source.SetActive(true);
+        long deadline = Environment.TickCount64 + 5000;
+        while (source.RefreshCount == 0 && Environment.TickCount64 < deadline)
+        {
+            Thread.Sleep(25);
+        }
+
+        source.SetActive(false);
+        Result<BluetoothMetrics> read = source.ReadAsync().GetAwaiter().GetResult();
+        BluetoothMetrics metrics = read.IsSuccess && read.Value is not null ? read.Value : BluetoothMetrics.Unavailable;
+
+        var inv = CultureInfo.InvariantCulture;
+        var builder = new StringBuilder(512);
+        int connected = 0;
+        int lowEnergy = 0;
+        int unknownAddress = 0;
+        int classicOther = 0;
+        Dictionary<BluetoothDeviceCategory, int> categories = new();
+        for (int i = 0; i < metrics.Devices.Count; i++)
+        {
+            BluetoothDeviceMetrics device = metrics.Devices[i];
+            if (device.IsConnected == true)
+            {
+                connected++;
+            }
+
+            if (device.IsLowEnergy)
+            {
+                lowEnergy++;
+            }
+
+            if (string.IsNullOrEmpty(device.Address))
+            {
+                unknownAddress++;
+            }
+
+            if (!device.IsLowEnergy && device.Category == BluetoothDeviceCategory.Other)
+            {
+                classicOther++;
+            }
+
+            categories[device.Category] = categories.TryGetValue(device.Category, out int count) ? count + 1 : 1;
+        }
+
+        builder.Append(inv, $"bluetooth.isPresent={metrics.IsPresent}\n");
+        builder.Append(inv, $"bluetooth.radioState={metrics.RadioState}\n");
+        builder.Append(inv, $"bluetooth.hasAdapterName={!string.IsNullOrWhiteSpace(metrics.AdapterName)}\n");
+        builder.Append(inv, $"bluetooth.hasAddress={!string.IsNullOrWhiteSpace(metrics.Address)}\n");
+        builder.Append(inv, $"bluetooth.manufacturer={metrics.Manufacturer ?? "-"}\n");
+        builder.Append(inv, $"bluetooth.connectable={FormatNullableBool(metrics.Connectable)}\n");
+        builder.Append(inv, $"bluetooth.discoverable={FormatNullableBool(metrics.Discoverable)}\n");
+        builder.Append(inv, $"bluetooth.deviceCount={metrics.Devices.Count}\n");
+        builder.Append(inv, $"bluetooth.connectedCount={connected}\n");
+        builder.Append(inv, $"bluetooth.lowEnergyMarked={lowEnergy}\n");
+        builder.Append(inv, $"bluetooth.unknownAddressCount={unknownAddress}\n");
+        builder.Append(inv, $"bluetooth.classicOtherCount={classicOther}\n");
+        foreach (KeyValuePair<BluetoothDeviceCategory, int> pair in categories)
+        {
+            builder.Append(inv, $"bluetooth.category.{pair.Key}={pair.Value}\n");
+        }
+
+        builder.Append(inv, $"bluetooth.isRefreshing={source.IsRefreshing}\n");
+        builder.Append(inv, $"bluetooth.refreshCount={source.RefreshCount}\n");
+        builder.Append(inv, $"bluetooth.successCount={source.SuccessCount}\n");
+        builder.Append(inv, $"bluetooth.failureCount={source.FailureCount}\n");
+        builder.Append(inv, $"bluetooth.lastError={source.LastError ?? "-"}\n");
+
+        string text = builder.ToString();
+        Console.Write(text);
+        if (!string.IsNullOrWhiteSpace(outputPath))
+        {
+            File.WriteAllText(outputPath, text);
+        }
+
+        return ExitOk;
+    }
+
+    private static string FormatNullableBool(bool? value) => value is null ? "-" : value.Value ? "true" : "false";
 
     public static int Run(string[] rawArgs)
     {

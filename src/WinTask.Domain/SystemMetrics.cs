@@ -140,6 +140,15 @@ public sealed record NetworkAdapterMetrics
 
     /// <summary>True for software/VPN adapters (no hardware interface); the UI labels them instead of hiding them.</summary>
     public bool IsVirtual { get; init; }
+
+    /// <summary>Current Wi-Fi SSID (strictly decoded); null when not Wi-Fi, disconnected or undecodable.</summary>
+    public string? Ssid { get; init; }
+
+    /// <summary>Wi-Fi signal quality 0–100%; null when not Wi-Fi/disconnected/unknown (0 is a real value).</summary>
+    public int? SignalQualityPercent { get; init; }
+
+    /// <summary>True when the cached static metadata was retained after a failed topology refresh.</summary>
+    public bool IsMetadataStale { get; init; }
 }
 
 /// <summary>One GPU engine utilization reading.</summary>
@@ -252,4 +261,7 @@ public sealed record SystemMetrics
     public NpuMetrics Npu { get; init; } = NpuMetrics.Unavailable;
 
     public BatteryMetrics Battery { get; init; } = BatteryMetrics.Unavailable;
+
+    /// <summary>Read-only Bluetooth metrics (appended tail field; default Unavailable keeps old behavior).</summary>
+    public BluetoothMetrics Bluetooth { get; init; } = BluetoothMetrics.Unavailable;
 }

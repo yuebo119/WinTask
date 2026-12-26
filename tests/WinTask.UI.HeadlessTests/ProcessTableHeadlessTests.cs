@@ -910,14 +910,15 @@ public sealed class ProcessTableHeadlessTests
         IProcessSnapshotSource? snapshotSource = null,
         TimeProvider? timeProvider = null,
         IProcessMetadataResolver? metadataResolver = null,
-        IWorkUnitOwnershipSource? workUnitSource = null)
+        IWorkUnitOwnershipSource? workUnitSource = null,
+        IBluetoothSource? bluetoothSource = null)
     {
         var store = new SnapshotStore();
         TimeProvider time = timeProvider ?? TimeProvider.System;
         IProcessSnapshotSource processSource = snapshotSource ?? new SimpleProcessSource();
         ProcessMetadataService metadata = new(metadataResolver ?? new SimpleMetadataResolver(), timeProvider: time);
         var sampler = new SamplingCoordinator(
-            new SamplingSources(processSource, WorkUnit: workUnitSource),
+            new SamplingSources(processSource, WorkUnit: workUnitSource, Bluetooth: bluetoothSource),
             store,
             time,
             new SamplingOptions { SourceBudgetMs = 500 },
@@ -936,6 +937,7 @@ public sealed class ProcessTableHeadlessTests
             Actions = actions,
             Privilege = new SimplePrivilegeBroker(),
             Meters = new PerformanceMeters(),
+            BluetoothSource = bluetoothSource,
             Updates = updates,
             LocalDataCleanup = cleanup,
             Services = services,
@@ -3343,7 +3345,7 @@ public sealed class ProcessTableHeadlessTests
         {
             (PerformanceResourceKind.Memory, "已用内存 / 物理内存总量", 6, 4),
             (PerformanceResourceKind.Disk, "磁盘活动时间占比", 4, 6),
-            (PerformanceResourceKind.Network, "接收与发送总吞吐量", 2, 6),
+            (PerformanceResourceKind.Network, "接收与发送总吞吐量", 2, 9),
             (PerformanceResourceKind.Battery, "剩余电量 · 使用中（放电）", 5, 5),
         };
 
@@ -3978,6 +3980,375 @@ public sealed class ProcessTableHeadlessTests
         model.Snapshot.Value = snapshot with { System = system };
         model.History.Append(system);
         model.UpdateUi(s => s with { SettingsRevision = s.SettingsRevision + 1 });
+    }
+
+    private static SourceSnapshotState SourceState(string name, SourceFreshness status, long ageMs = 0) =>
+        new(name, status, 1, 1_000, 1_000, 1_700_000_000_000, ageMs, 1_000, 2_500, 10_000, null);
+
+    [Test]
+    public async Task PerformancePage_network_facts_show_ssid_signal_dns_and_unknown_dash()
+    {
+        AppRuntime runtime = CreateRuntime();
+        await runtime.Sampler.SampleOnceAsync();
+        var settings = ChineseSettings();
+        settings.Startup.DefaultPage = AppPage.Performance;
+        var page = new ShellPage { Runtime = runtime, Settings = settings, AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames();
+        AppModel model = page.Model!;
+        InjectPeripheralMetrics(model);
+
+        SnapshotView snapshot = model.Snapshot.Peek();
+        NetworkAdapterMetrics wifi = snapshot.System.NetworkAdapters[0] with
+        {
+            Name = "WLAN",
+            Description = "Intel Wi-Fi 6E AX211",
+            AdapterType = "802.11ac",
+            Ssid = "Home Network",
+            SignalQualityPercent = 73,
+            DnsName = "corp.example",
+        };
+        SystemMetrics withWifi = snapshot.System with { NetworkAdapters = [wifi] };
+        model.Snapshot.Value = snapshot with { System = withWifi };
+        model.UpdateUi(s => s with { SettingsRevision = s.SettingsRevision + 1 });
+        host.RunFrames(20);
+
+        List<PerformanceResource> resources = PerformancePage.BuildResources(model, model.Snapshot.Peek());
+        int networkIndex = resources.FindIndex(resource => resource.Kind == PerformanceResourceKind.Network);
+        await Assert.That(networkIndex).IsGreaterThanOrEqualTo(0);
+        model.SelectResource(networkIndex);
+        host.RunFrames(20);
+
+        Element facts = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-hw-rows"))).HasSingleItem();
+        string factsText = string.Join(" | ", facts.Children.Select(child => child.TextContent));
+        await Assert.That(factsText).Contains("SSID");
+        await Assert.That(factsText).Contains("Home Network");
+        await Assert.That(factsText).Contains("信号强度");
+        await Assert.That(factsText).Contains("73%");
+        await Assert.That(factsText).Contains("DNS 名称");
+        await Assert.That(factsText).Contains("corp.example");
+
+        // Missing Wi-Fi metadata shows — (never 0% or a fabricated name).
+        SnapshotView current = model.Snapshot.Peek();
+        NetworkAdapterMetrics ethernet = wifi with { Ssid = null, SignalQualityPercent = null, DnsName = null, AdapterType = "Ethernet 802.3" };
+        model.Snapshot.Value = current with { System = current.System with { NetworkAdapters = [ethernet] } };
+        model.UpdateUi(s => s with { SettingsRevision = s.SettingsRevision + 1 });
+        host.RunFrames(20);
+        Element unknownFacts = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-hw-rows"))).HasSingleItem();
+        foreach (Element row in unknownFacts.Children.Where(child => HasClassToken(child, "wt-hw-row")))
+        {
+            string text = row.TextContent;
+            if (text.Contains("SSID", StringComparison.Ordinal) || text.Contains("信号强度", StringComparison.Ordinal) || text.Contains("DNS 名称", StringComparison.Ordinal))
+            {
+                await Assert.That(text).Contains("—");
+                await Assert.That(text).DoesNotContain("0%");
+            }
+        }
+    }
+
+    [Test]
+    public async Task PerformanceHistory_appends_gaps_for_stale_sources_and_never_interpolates()
+    {
+        var history = new PerformanceHistory();
+        var system = new SystemMetrics
+        {
+            Cpu = new CpuSystemMetrics { TotalPercent = MetricValue<double>.Valid(20, MetricSource.NtSnapshot), KernelPercent = MetricValue<double>.Valid(5, MetricSource.NtSnapshot) },
+            Memory = new MemorySystemMetrics { TotalBytes = MetricValue<long>.Valid(1000, MetricSource.Win32), AvailableBytes = MetricValue<long>.Valid(400, MetricSource.Win32) },
+            Disks = [new DiskDeviceMetrics { Name = "disk", ActivityPercent = MetricValue<double>.Valid(10, MetricSource.Pdh), ReadBytesPerSecond = MetricValue<double>.Valid(100, MetricSource.Pdh), WriteBytesPerSecond = MetricValue<double>.Valid(50, MetricSource.Pdh) }],
+            Gpus = [new GpuAdapterMetrics { Index = 0, Name = "GPU", UtilizationPercent = MetricValue<double>.Valid(30, MetricSource.Pdh) }],
+            NetworkAdapters = [new NetworkAdapterMetrics { Name = "以太网", SendMbps = MetricValue<double>.Valid(1, MetricSource.Win32), ReceiveMbps = MetricValue<double>.Valid(2, MetricSource.Win32) }],
+            Battery = new BatteryMetrics { IsPresent = true, ChargePercent = MetricValue<double>.Valid(80, MetricSource.Win32) },
+        };
+        SourceSnapshotState[] stale =
+        [
+            SourceState(SourceNames.NtSnapshot, SourceFreshness.Fresh),
+            SourceState(SourceNames.Disk, SourceFreshness.Fresh),
+            SourceState(SourceNames.Gpu, SourceFreshness.Stale, 800),
+            SourceState(SourceNames.Network, SourceFreshness.Stale, 800),
+            SourceState(SourceNames.Battery, SourceFreshness.Fresh),
+        ];
+        history.Append(system, null, stale);
+        await Assert.That(history.Cpu[^1]).IsEqualTo(20d);
+        await Assert.That(history.Disk(0)[^1]).IsEqualTo(10d);
+        await Assert.That(history.Gpu(0)[^1]).IsNull();
+        await Assert.That(history.NetworkSend("以太网")[^1]).IsNull();
+        await Assert.That(history.BatteryCharge[^1]).IsEqualTo(80d);
+
+        SourceSnapshotState[] fresh =
+        [
+            SourceState(SourceNames.NtSnapshot, SourceFreshness.Fresh),
+            SourceState(SourceNames.Disk, SourceFreshness.Fresh),
+            SourceState(SourceNames.Gpu, SourceFreshness.Fresh),
+            SourceState(SourceNames.Network, SourceFreshness.Fresh),
+            SourceState(SourceNames.Battery, SourceFreshness.Fresh),
+        ];
+        history.Append(system, null, fresh);
+        IReadOnlyList<double?> gpu = history.Gpu(0);
+        await Assert.That(gpu[^2]).IsNull();
+        await Assert.That(gpu[^1]).IsEqualTo(30d);
+        IReadOnlyList<double?> receive = history.NetworkReceive("以太网");
+        await Assert.That(receive[^2]).IsNull();
+        await Assert.That(receive[^1]).IsEqualTo(2d);
+
+        // Unavailable sources also append gaps instead of reusing the old value.
+        SourceSnapshotState[] unavailable = [.. fresh];
+        unavailable[2] = SourceState(SourceNames.Gpu, SourceFreshness.Unavailable);
+        history.Append(system with { Gpus = [] }, null, unavailable);
+        await Assert.That(history.Gpu(0)[^1]).IsNull();
+    }
+
+    [Test]
+    public async Task StatusBar_source_freshness_summary_lives_in_tooltip_and_aria_without_banners()
+    {
+        AppRuntime runtime = CreateRuntime();
+        await runtime.Sampler.SampleOnceAsync();
+        var model = new AppModel(runtime, ChineseSettings()) { AutoSave = false };
+        SnapshotView baseView = model.Snapshot.Peek();
+        var view = baseView with
+        {
+            SourceStates =
+            [
+                SourceState(SourceNames.NtSnapshot, SourceFreshness.Fresh, 12),
+                SourceState(SourceNames.Gpu, SourceFreshness.Stale, 800),
+                SourceState(SourceNames.Disk, SourceFreshness.Unavailable),
+            ],
+        };
+
+        Node bar = ShellPage.BuildStatusBar(model, model.Ui.Peek(), view);
+        var host = new UiHost(bar, 1240, 40);
+        Element live = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-live-ind"))).HasSingleItem();
+        string title = live.GetAttribute("title") ?? string.Empty;
+        string aria = live.GetAttribute("aria-label") ?? string.Empty;
+        await Assert.That(title).Contains("NT 快照 新鲜 (12 ms)");
+        await Assert.That(title).Contains("GPU 过期 (800 ms)");
+        await Assert.That(title).Contains("磁盘 不可用");
+        await Assert.That(aria).IsEqualTo(title);
+        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-hw-rows")).Count).IsEqualTo(0).Because("no per-source banners or extra panels are added");
+
+        Loc.Use(LanguagePreference.English);
+        try
+        {
+            Node englishBar = ShellPage.BuildStatusBar(model, model.Ui.Peek(), view);
+            var englishHost = new UiHost(englishBar, 1240, 40);
+            Element englishLive = await Assert.That(englishHost.FindAll(e => HasClassToken(e, "wt-live-ind"))).HasSingleItem();
+            string englishTitle = englishLive.GetAttribute("title") ?? string.Empty;
+            await Assert.That(englishTitle).Contains("Sources");
+            await Assert.That(englishTitle).Contains("NT snapshot Fresh");
+            await Assert.That(englishTitle).Contains("GPU Stale");
+            await Assert.That(englishTitle).Contains("Disk Unavailable");
+        }
+        finally
+        {
+            Loc.Use(LanguagePreference.SimplifiedChinese);
+        }
+    }
+
+    private sealed class RecordingBluetoothSource : IBluetoothSource
+    {
+        public List<bool> ActiveChanges { get; } = [];
+
+        public ValueTask<Result<BluetoothMetrics>> ReadAsync(CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(Result<BluetoothMetrics>.Success(BluetoothMetrics.Unavailable));
+
+        public void SetActive(bool active) => ActiveChanges.Add(active);
+
+        public void Dispose()
+        {
+        }
+    }
+
+    private static BluetoothMetrics TestBluetooth(IReadOnlyList<BluetoothDeviceMetrics>? devices = null) => new()
+    {
+        IsPresent = true,
+        RadioState = BluetoothRadioState.On,
+        AdapterName = "Intel Bluetooth Adapter",
+        Address = "AA:BB:CC:DD:EE:FF",
+        Manufacturer = "Intel",
+        Connectable = true,
+        Discoverable = false,
+        Devices = devices ??
+        [
+            new BluetoothDeviceMetrics("Headphones", "11:22:33:44:55:66", BluetoothDeviceCategory.Audio, false, true),
+            new BluetoothDeviceMetrics("Mouse", "AA:BB:CC:11:22:33", BluetoothDeviceCategory.Peripheral, true, false),
+            new BluetoothDeviceMetrics("Band", "", BluetoothDeviceCategory.OtherLowEnergy, true, null),
+        ],
+    };
+
+    [Test]
+    public async Task PerformancePage_bluetooth_card_header_devices_and_stats_are_read_only_and_masked()
+    {
+        AppRuntime runtime = CreateRuntime();
+        await runtime.Sampler.SampleOnceAsync();
+        var settings = ChineseSettings();
+        settings.Startup.DefaultPage = AppPage.Performance;
+        settings.Privacy.ShowSensitiveInfo = false;
+        var page = new ShellPage { Runtime = runtime, Settings = settings, AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames();
+        AppModel model = page.Model!;
+        SnapshotView snapshot = model.Snapshot.Peek();
+        model.Snapshot.Value = snapshot with { System = snapshot.System with { Bluetooth = TestBluetooth() } };
+        model.UpdateUi(s => s with { SettingsRevision = s.SettingsRevision + 1 });
+        host.RunFrames(20);
+
+        List<PerformanceResource> resources = PerformancePage.BuildResources(model, model.Snapshot.Peek());
+        int bluetoothIndex = resources.FindIndex(resource => resource.Kind == PerformanceResourceKind.Bluetooth);
+        await Assert.That(bluetoothIndex).IsGreaterThanOrEqualTo(0);
+        await Assert.That(resources[bluetoothIndex].Id).IsEqualTo("bluetooth");
+        await Assert.That(resources[bluetoothIndex].Title).IsEqualTo("蓝牙");
+        await Assert.That(resources[bluetoothIndex].Subtitle).IsEqualTo("Intel Bluetooth Adapter");
+        await Assert.That(resources[bluetoothIndex].ValueText).IsEqualTo("1 已连接 / 3 已配对");
+
+        model.SelectResource(bluetoothIndex);
+        host.RunFrames(20);
+        Element head = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-perf-head"))).HasSingleItem();
+        await Assert.That(head.TextContent).Contains("蓝牙");
+        await Assert.That(head.TextContent).Contains("Intel Bluetooth Adapter");
+        await Assert.That(head.TextContent).Contains("已配对和已连接的设备");
+        await Assert.That(head.TextContent).Contains("1 / 3");
+        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-seg")).Count).IsEqualTo(0).Because("Bluetooth has no overview/detail segment");
+        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-chart-host")).Count).IsEqualTo(0).Because("Bluetooth has no charts");
+        int sidebarChartCount = host.FindAll(e => HasClassToken(e, "wt-res-chart")).Count;
+        await Assert.That(sidebarChartCount).IsEqualTo(resources.Count - 1).Because("the Bluetooth card uses a static icon tile, while other resources keep their mini charts");
+        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-res-bt-tile"))).HasSingleItem();
+
+        List<Element> rows = host.FindAll(e => HasClassToken(e, "wt-bt-device")).ToList();
+        await Assert.That(rows.Count).IsEqualTo(3);
+        string row0 = rows[0].TextContent;
+        await Assert.That(row0).Contains("Headphones");
+        await Assert.That(row0).Contains("音频");
+        await Assert.That(row0).Contains("已脱敏");
+        await Assert.That(row0).Contains("已连接");
+        await Assert.That(row0).DoesNotContain("11:22:33:44:55:66");
+        string aria0 = rows[0].GetAttribute("aria-label") ?? string.Empty;
+        await Assert.That(aria0).Contains("Headphones");
+        await Assert.That(aria0).Contains("音频");
+        await Assert.That(aria0).Contains("已脱敏");
+        await Assert.That(aria0).Contains("已连接");
+        await Assert.That(rows[1].TextContent).Contains("Mouse");
+        await Assert.That(rows[1].TextContent).Contains("外设");
+        await Assert.That(rows[1].TextContent).Contains("已断开");
+        await Assert.That(rows[2].TextContent).Contains("Band");
+        await Assert.That(rows[2].TextContent).Contains("其他 (BLE)");
+        await Assert.That(rows[2].TextContent).Contains("—");
+        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-bt-device") && (e.GetAttribute("role") == "button" || e.GetAttribute("role") == "menuitem")).Count).IsEqualTo(0).Because("device rows are read-only with no write actions");
+
+        Element stats = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-stats-card") && HasClassToken(e, "is-bluetooth"))).HasSingleItem();
+        string statsText = stats.TextContent;
+        foreach (string expected in new[] { "已连接", "已配对", "可连接", "可发现", "适配器名称", "蓝牙地址", "制造商", "无线电状态", "Intel", "已开启", "已脱敏", "是", "否" })
+        {
+            await Assert.That(statsText).Contains(expected);
+        }
+
+        // Turning sensitive display back on reveals the real device/adapter addresses.
+        model.Settings.Privacy.ShowSensitiveInfo = true;
+        model.UpdateUi(s => s with { SettingsRevision = s.SettingsRevision + 1 });
+        host.RunFrames(20);
+        Element statsVisible = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-stats-card") && HasClassToken(e, "is-bluetooth"))).HasSingleItem();
+        await Assert.That(statsVisible.TextContent).Contains("AA:BB:CC:DD:EE:FF");
+        List<Element> visibleRows = host.FindAll(e => HasClassToken(e, "wt-bt-device")).ToList();
+        await Assert.That(visibleRows[0].TextContent).Contains("11:22:33:44:55:66");
+    }
+
+    [Test]
+    public async Task PerformancePage_bluetooth_empty_state_unknown_radio_narrow_window_and_perf_detail_isolation()
+    {
+        AppRuntime runtime = CreateRuntime();
+        await runtime.Sampler.SampleOnceAsync();
+        var settings = ChineseSettings();
+        settings.Startup.DefaultPage = AppPage.Performance;
+        var page = new ShellPage { Runtime = runtime, Settings = settings, AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames();
+        AppModel model = page.Model!;
+        SnapshotView snapshot = model.Snapshot.Peek();
+        BluetoothMetrics emptyOff = new()
+        {
+            IsPresent = true,
+            RadioState = BluetoothRadioState.Off,
+            AdapterName = "BT Adapter",
+            Address = "AA:BB:CC:DD:EE:FF",
+            Connectable = false,
+            Discoverable = false,
+            Devices = [],
+        };
+        model.Snapshot.Value = snapshot with { System = snapshot.System with { Bluetooth = emptyOff } };
+        model.UpdateUi(s => s with { SettingsRevision = s.SettingsRevision + 1 });
+        host.RunFrames(20);
+
+        List<PerformanceResource> resources = PerformancePage.BuildResources(model, model.Snapshot.Peek());
+        int cpuIndex = resources.FindIndex(resource => resource.Kind == PerformanceResourceKind.Cpu);
+        int bluetoothIndex = resources.FindIndex(resource => resource.Kind == PerformanceResourceKind.Bluetooth);
+        await Assert.That(cpuIndex).IsGreaterThanOrEqualTo(0);
+        await Assert.That(bluetoothIndex).IsGreaterThanOrEqualTo(0);
+        await Assert.That(resources[bluetoothIndex].ValueText).IsEqualTo("0 已连接 / 0 已配对");
+
+        model.SelectResource(cpuIndex);
+        model.SetPerformanceDetail(true);
+        host.RunFrames(20);
+        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-seg")).Count).IsGreaterThan(0);
+        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-perf-main") && HasClassToken(e, "is-detail")).Count).IsEqualTo(1);
+
+        model.SelectResource(bluetoothIndex);
+        host.RunFrames(20);
+        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-seg")).Count).IsEqualTo(0).Because("switching to Bluetooth ignores PerfDetail and hides the segment");
+        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-perf-main") && HasClassToken(e, "is-detail")).Count).IsEqualTo(0);
+        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-bt-empty")).Count).IsEqualTo(1);
+        await Assert.That(host.Root.RootElement.TextContent).Contains("没有已配对或已连接的设备");
+        Element stats = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-stats-card") && HasClassToken(e, "is-bluetooth"))).HasSingleItem();
+        List<Element> statRowElements = host.FindAll(e => HasClassToken(e, "wt-stat-row")).ToList();
+        await Assert.That(statRowElements.Count).IsEqualTo(4);
+        await Assert.That(statRowElements[0].TextContent).Contains("已连接");
+        await Assert.That(statRowElements[0].TextContent).Contains("0");
+        await Assert.That(statRowElements[1].TextContent).Contains("已配对");
+        await Assert.That(statRowElements[1].TextContent).Contains("0");
+        await Assert.That(statRowElements[2].TextContent).Contains("可连接");
+        await Assert.That(statRowElements[2].TextContent).Contains("—");
+        await Assert.That(statRowElements[3].TextContent).Contains("可发现");
+        await Assert.That(statRowElements[3].TextContent).Contains("—");
+        await Assert.That(stats.TextContent).Contains("已关闭").Because("radio Off shows 已关闭");
+        await Assert.That(stats.TextContent).DoesNotContain("否").Because("connectable/discoverable stay — instead of guessing 否 when the radio is Off");
+
+        // Switching back restores the CPU overview/detail state (PerfDetail stayed true).
+        model.SelectResource(cpuIndex);
+        host.RunFrames(20);
+        await Assert.That(model.Ui.Peek().PerfDetail).IsTrue();
+        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-perf-main") && HasClassToken(e, "is-detail")).Count).IsEqualTo(1);
+
+        // Minimum window 960x600: Bluetooth overview stays inside the viewport without horizontal overflow.
+        model.SelectResource(bluetoothIndex);
+        host.Resize(960, 600);
+        host.RunFrames(20);
+        Element card = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-bt-device-card"))).HasSingleItem();
+        Rect cardRect = card.GetBoundingClientRect();
+        await Assert.That(cardRect.Left).IsGreaterThanOrEqualTo(0f);
+        await Assert.That(cardRect.Right).IsLessThanOrEqualTo(960.5f);
+        await Assert.That(cardRect.Bottom).IsLessThanOrEqualTo(600.5f);
+    }
+
+    [Test]
+    public async Task AppModel_activates_bluetooth_only_while_performance_page_is_visible()
+    {
+        var bluetooth = new RecordingBluetoothSource();
+        AppRuntime runtime = CreateRuntime(bluetoothSource: bluetooth);
+        await runtime.Sampler.SampleOnceAsync();
+        var model = new AppModel(runtime, ChineseSettings()) { AutoSave = false };
+        await Assert.That(bluetooth.ActiveChanges.Count).IsGreaterThanOrEqualTo(1);
+        await Assert.That(bluetooth.ActiveChanges[^1]).IsFalse().Because("initial Processes page keeps Bluetooth inactive");
+
+        model.SetPage(AppPage.Performance);
+        await Assert.That(bluetooth.ActiveChanges[^1]).IsTrue();
+        model.SetPerformanceVisibility(false);
+        await Assert.That(bluetooth.ActiveChanges[^1]).IsFalse();
+        model.SetPerformanceVisibility(true);
+        await Assert.That(bluetooth.ActiveChanges[^1]).IsTrue();
+        model.SetPage(AppPage.Processes);
+        await Assert.That(bluetooth.ActiveChanges[^1]).IsFalse();
+        model.SetPerformanceVisibility(true);
+        await Assert.That(bluetooth.ActiveChanges[^1]).IsFalse().Because("window visibility changes do not activate Bluetooth outside the performance page");
     }
 
     [Test]

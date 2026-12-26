@@ -39,7 +39,23 @@ public sealed record SnapshotView(
 {
     public static SnapshotView Empty { get; } = new(new ProcessRowCollection(new ProcessColumns(), 0), SystemMetrics.Unavailable, 0, 0, Array.Empty<SourceHealth>(), 0);
 
+    /// <summary>Per-source freshness/timestamps copied from the snapshot side-car (RT-07).</summary>
+    public IReadOnlyList<SourceSnapshotState> SourceStates { get; init; } = Array.Empty<SourceSnapshotState>();
+
     public bool HasData => Sequence > 0;
+
+    public SourceSnapshotState? FindSource(string sourceName)
+    {
+        for (int i = 0; i < SourceStates.Count; i++)
+        {
+            if (string.Equals(SourceStates[i].SourceName, sourceName, StringComparison.Ordinal))
+            {
+                return SourceStates[i];
+            }
+        }
+
+        return null;
+    }
 }
 
 public sealed record PendingCommand(ProcessCommand Command, ProcessRow? Target);
@@ -462,6 +478,7 @@ public sealed partial class AppModel
         Runtime.Sampler.SetForegroundInterval(initial.IntervalSeconds);
         Runtime.Sampler.SetBackgroundInterval(Settings.Startup.BackgroundIntervalSeconds);
         Runtime.Sampler.SetPaused(initial.Paused);
+        Runtime.BluetoothSource?.SetActive(initial.Page == AppPage.Performance);
         if (initial.Page == AppPage.Performance)
         {
             _ = EnsureHardwareAsync(forceRefresh: false);
@@ -709,7 +726,7 @@ public sealed partial class AppModel
         }
 
         long received = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        History.Append(snapshot.System, Runtime.Hardware.Cached.Battery);
+        History.Append(snapshot.System, Runtime.Hardware.Cached.Battery, snapshot.SourceStates);
         ProcessGroupingMode groupingMode = Settings.ProcessTable.GroupingMode;
         ProcessViewLogic.ProcessGroupingModel? oldGroupingModel = Snapshot.Peek().HasData
             && _groupingModel is not null
@@ -717,7 +734,10 @@ public sealed partial class AppModel
             && _groupingModelMode == groupingMode
                 ? _groupingModel
                 : null;
-        var view = new SnapshotView(new ProcessRowCollection(buffer, count), snapshot.System, snapshot.Sequence, snapshot.TimestampUnixMs, health, received);
+        var view = new SnapshotView(new ProcessRowCollection(buffer, count), snapshot.System, snapshot.Sequence, snapshot.TimestampUnixMs, health, received)
+        {
+            SourceStates = snapshot.SourceStates,
+        };
         ProcessViewLogic.ProcessGroupingModel? newGroupingModel = null;
         if (groupingMode == ProcessGroupingMode.AppIdentityTree)
         {
@@ -1014,11 +1034,28 @@ public sealed partial class AppModel
 
     public Action<AppPage>? PageChanged { get; set; }
 
+    private bool _performanceVisible = true;
+
+    /// <summary>
+    /// BT-04: the Bluetooth source refreshes only while the performance page is visible and the
+    /// main window is not minimized/hidden; leaving the page performs zero platform calls.
+    /// </summary>
+    public void SetPerformanceVisibility(bool visible)
+    {
+        _performanceVisible = visible;
+        Runtime.BluetoothSource?.SetActive(visible && Ui.Peek().Page == AppPage.Performance);
+    }
+
     public void SetPage(AppPage page)
     {
         AppPage previousPage = Ui.Peek().Page;
         UpdateUi(s => s with { Page = page, ContextMenu = null, AppMenuOpen = false, ClassicMenu = null, PaletteOpen = false, GpuEngineMenuAdapter = -1, GpuEngineMenuSlot = -1 });
         Settings.ProcessTable.SelectedPage = page;
+        if (previousPage != page)
+        {
+            Runtime.BluetoothSource?.SetActive(_performanceVisible && page == AppPage.Performance);
+        }
+
         if (page == AppPage.Performance)
         {
             _ = EnsureHardwareAsync(forceRefresh: false);

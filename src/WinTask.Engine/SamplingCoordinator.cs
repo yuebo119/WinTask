@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
@@ -16,6 +15,7 @@ public static class SourceNames
     public const string EtwNetwork = "etw-network";
     public const string Battery = "battery";
     public const string WorkUnit = "pdh-workunit";
+    public const string Bluetooth = "bluetooth";
 }
 
 public sealed record SamplingOptions
@@ -24,9 +24,17 @@ public sealed record SamplingOptions
 
     public double BackgroundIntervalSeconds { get; init; } = 5;
 
+    /// <summary>
+    /// Legacy internal test/rollback field. New scheduling derives source budget and publish cutoff
+    /// from the interval formula; this value can only tighten a source budget in tests, never raise
+    /// it back to the old 2000 ms global timeout. Not exposed through UI settings.
+    /// </summary>
     public double SourceBudgetMs { get; init; } = 2000;
 
     public int PoolCapacity { get; init; } = 8;
+
+    /// <summary>Coalescing window for late-result supplementary publication (plan §3.1.4/RT-05).</summary>
+    public int SupplementaryPublishDelayMs { get; init; } = 50;
 }
 
 public sealed record SamplingSources(
@@ -36,16 +44,21 @@ public sealed record SamplingSources(
     INetworkSource? Network = null,
     IPerProcessNetworkSource? PerProcessNetwork = null,
     IBatterySource? Battery = null,
-    IWorkUnitOwnershipSource? WorkUnit = null);
+    IWorkUnitOwnershipSource? WorkUnit = null,
+    IBluetoothSource? Bluetooth = null);
 
 /// <summary>
-/// Owns the dedicated sampling cadence (foreground 1 s / background 5 s), per-source budgets,
-/// health/backoff and immutable snapshot publication. Never blocks UI or history threads.
+/// Owns the fixed-cadence sampling loop (foreground 1 s / background 5 s), per-source budgets and
+/// publish cutoff, resident per-source workers with a single-flight mailbox, and barrier-free
+/// latest-value snapshot publication (optimization plan §3.1 / RT-01～RT-08).
 /// </summary>
 public sealed class SamplingCoordinator : IDisposable
 {
     private const int MinIntervalMs = 250;
     private const int MaxIntervalMs = 60_000;
+    private const double MaxSourceBudgetMs = 300;
+    private const double MaxPublishCutoffMs = 400;
+
     private readonly SamplingSources _sources;
     private readonly SnapshotStore _store;
     private readonly TimeProvider _timeProvider;
@@ -56,14 +69,48 @@ public sealed class SamplingCoordinator : IDisposable
     private readonly ProcessMetadataService? _metadata;
     private readonly SnapshotPool _pool;
     private readonly SemaphoreSlim _gate = new(1, 1);
-    private readonly ConcurrentDictionary<string, byte> _synchronousSources = new(StringComparer.Ordinal);
+    private readonly SemaphoreSlim _publishGate = new(1, 1);
+    private readonly Lock _sync = new();
+    private readonly List<ISourceWorker> _workers = [];
+    private readonly List<SourceMeter> _workerMeters = [];
+    private readonly List<ISourceWorker> _triggerBuffer = [];
+    private readonly SourceSlot[] _slotBuffer;
+    private readonly long[] _publishedSequences;
+    private readonly CancellationTokenSource _disposeCts = new();
+    private readonly SourceWorker<RawProcessBatch> _ntWorker;
+    private readonly SourceWorker<GpuBatch>? _gpuWorker;
+    private readonly SourceWorker<IReadOnlyList<DiskDeviceMetrics>>? _diskWorker;
+    private readonly SourceWorker<IReadOnlyList<NetworkAdapterMetrics>>? _networkWorker;
+    private readonly SourceWorker<PerProcessNetworkBatch>? _etwWorker;
+    private readonly SourceWorker<BatteryMetrics>? _batteryWorker;
+    private readonly SourceWorker<WorkUnitOwnershipBatch>? _workUnitWorker;
 
+    // Base columns from the latest real NT sample; stale replay and supplementary publishes copy
+    // these instead of recomputing process rates against an already-advanced tracker baseline.
+    private readonly ProcessColumns _baseColumns = new(0);
+    private int _baseCount;
+    private CpuSystemMetrics _baseCpu = CpuSystemMetrics.Unavailable;
+    private MemorySystemMetrics _baseMemory = MemorySystemMetrics.Unavailable;
+    private long _baseNtSequence;
+    private long _baseNtSampledAtUnixMs;
+    private double _baseNtCompletedMonotonicMs;
+    private bool _hasBaseNt;
+    private bool _ntWasFreshLastTick;
+    private bool _resetNtBaseline = true;
+
+    private long _sequence;
+    private long _tickSequence;
+    private long _activeTick;
+    private long _lastRegularTick;
+    private long _supplementaryPublishedTick;
+    private TickWaiter? _waiter;
+    private bool _supplementaryScheduled;
+    private bool _workersStarted;
     private int _foregroundIntervalMs;
     private int _backgroundIntervalMs;
     private int _paused;
     private int _foreground = 1;
-    private long _sequence;
-    private long _lastSuccessTimestamp;
+    private int _resetOnResume;
     private bool _disposed;
 
     public SamplingCoordinator(
@@ -89,6 +136,16 @@ public sealed class SamplingCoordinator : IDisposable
         _pool = new SnapshotPool(_options.PoolCapacity);
         _foregroundIntervalMs = ClampIntervalMs(_options.ForegroundIntervalSeconds);
         _backgroundIntervalMs = ClampIntervalMs(_options.BackgroundIntervalSeconds);
+
+        _ntWorker = Register(SourceNames.NtSnapshot, _sources.ProcessSnapshot.ReadAsync, _sources.ProcessSnapshot as IRateBaselineSource)!;
+        _gpuWorker = _sources.Gpu is null ? null : Register(SourceNames.Gpu, _sources.Gpu.ReadAsync, _sources.Gpu as IRateBaselineSource);
+        _diskWorker = _sources.Disk is null ? null : Register(SourceNames.Disk, _sources.Disk.ReadAsync, _sources.Disk as IRateBaselineSource);
+        _networkWorker = _sources.Network is null ? null : Register(SourceNames.Network, _sources.Network.ReadAsync, _sources.Network as IRateBaselineSource);
+        _etwWorker = _sources.PerProcessNetwork is null ? null : Register(SourceNames.EtwNetwork, _sources.PerProcessNetwork.ReadAsync, _sources.PerProcessNetwork as IRateBaselineSource);
+        _batteryWorker = _sources.Battery is null ? null : Register(SourceNames.Battery, _sources.Battery.ReadAsync, null);
+        _workUnitWorker = _sources.WorkUnit is null ? null : Register(SourceNames.WorkUnit, _sources.WorkUnit.ReadAsync, null);
+        _slotBuffer = new SourceSlot[_workers.Count];
+        _publishedSequences = new long[_workers.Count];
     }
 
     public double ForegroundIntervalSeconds => Volatile.Read(ref _foregroundIntervalMs) / 1000d;
@@ -113,7 +170,26 @@ public sealed class SamplingCoordinator : IDisposable
 
     public SourceHealthTracker Health => _health;
 
-    public void SetPaused(bool paused) => Volatile.Write(ref _paused, paused ? 1 : 0);
+    public ProcessMetricsTracker MetricsTracker => _tracker;
+
+    /// <summary>Source budget formula: min(interval × 40%, 300 ms).</summary>
+    public static double SourceBudgetMsForInterval(int intervalMilliseconds) =>
+        Math.Min(Math.Max(0, intervalMilliseconds) * 0.4d, MaxSourceBudgetMs);
+
+    /// <summary>Publish cutoff formula: min(interval × 50%, 400 ms).</summary>
+    public static double PublishCutoffMsForInterval(int intervalMilliseconds) =>
+        Math.Min(Math.Max(0, intervalMilliseconds) * 0.5d, MaxPublishCutoffMs);
+
+    public void SetPaused(bool paused)
+    {
+        int previous = Interlocked.Exchange(ref _paused, paused ? 1 : 0);
+        if (!paused && previous == 1)
+        {
+            // Resume aligns to the next deadline and resets rate baselines; missed pause ticks are
+            // never replayed.
+            Volatile.Write(ref _resetOnResume, 1);
+        }
+    }
 
     /// <summary>
     /// Raised right after a snapshot is published. Handlers must return quickly and must not
@@ -132,22 +208,40 @@ public sealed class SamplingCoordinator : IDisposable
     public IReadOnlyList<SourceHealth> GetSourceHealth() => _health.SnapshotAll();
 
     /// <summary>
-    /// Sampling loop with a wall-clock deadline: each sample starts on the interval boundary by
-    /// subtracting the previous sample duration (no cumulative drift); an overrun resynchronizes
-    /// immediately instead of adding another interval of idle delay.
+    /// Sampling loop with a fixed monotonic deadline grid: each tick starts on the interval
+    /// boundary; missed ticks are skipped (never replayed or catch-up burst) and recorded in meters.
     /// </summary>
     public async Task RunAsync(CancellationToken cancellationToken)
     {
         long nextDue = _timeProvider.GetTimestamp();
+        bool wasPaused = IsPaused;
         while (!cancellationToken.IsCancellationRequested)
         {
-            if (!IsPaused)
+            bool paused = IsPaused;
+            if (wasPaused && !paused)
             {
+                nextDue = _timeProvider.GetTimestamp();
+            }
+
+            wasPaused = paused;
+            long dueBefore = nextDue;
+            long frequency = _timeProvider.TimestampFrequency;
+            bool sampledThisLoop = false;
+            if (!paused)
+            {
+                long sampleStart = _timeProvider.GetTimestamp();
+                double startSlipMs = frequency > 0 ? (sampleStart - dueBefore) * 1000d / frequency : 0d;
+                if (startSlipMs > 0.5d)
+                {
+                    _meters.TickSlipMs.Add(startSlipMs);
+                }
+
                 try
                 {
                     long allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
                     await SampleOnceAsync(cancellationToken).ConfigureAwait(false);
                     _meters.AddSamplingAllocated((long)GC.GetAllocatedBytesForCurrentThread() - allocatedBefore);
+                    sampledThisLoop = true;
                 }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
                 {
@@ -155,11 +249,24 @@ public sealed class SamplingCoordinator : IDisposable
                 }
             }
 
-            (nextDue, TimeSpan delay) = PlanNextTick(
-                nextDue,
-                _timeProvider.GetTimestamp(),
-                IntervalMilliseconds,
-                _timeProvider.TimestampFrequency);
+            long now = _timeProvider.GetTimestamp();
+            int intervalMs = IntervalMilliseconds;
+            (nextDue, TimeSpan delay) = PlanNextTick(nextDue, now, intervalMs, frequency);
+            if (sampledThisLoop && frequency > 0)
+            {
+                long intervalTicks = (long)(intervalMs * (frequency / 1000d));
+                if (intervalTicks > 0 && now - dueBefore >= intervalTicks)
+                {
+                    // The tick overran its interval: record the missed tick(s) and resynchronize
+                    // immediately without a catch-up burst of samples.
+                    _meters.RecordDroppedTick();
+                    for (int i = 0; i < _workerMeters.Count; i++)
+                    {
+                        _workerMeters[i].RecordDroppedTick();
+                    }
+                }
+            }
+
             if (delay <= TimeSpan.Zero)
             {
                 continue;
@@ -209,106 +316,114 @@ public sealed class SamplingCoordinator : IDisposable
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            long startTimestamp = _timeProvider.GetTimestamp();
+            EnsureWorkersStarted();
             long nowUnixMs = _timeProvider.GetUtcNow().ToUnixTimeMilliseconds();
-            long nowMonotonicMs = (long)(startTimestamp / (double)_timeProvider.TimestampFrequency * 1000d);
+            long tickStartTs = _timeProvider.GetTimestamp();
+            long tickStartMonotonicMs = (long)Math.Round(ToMonotonicMs(tickStartTs));
+            long tick = Interlocked.Increment(ref _tickSequence);
 
-            Task<SourceRead<RawProcessBatch>> processTask = ReadAsync(
-                SourceNames.NtSnapshot, _sources.ProcessSnapshot.ReadAsync, nowUnixMs, cancellationToken);
-            Task<SourceRead<GpuBatch>> gpuTask = _sources.Gpu is null
-                ? Task.FromResult(new SourceRead<GpuBatch>(null, false))
-                : ReadAsync(SourceNames.Gpu, _sources.Gpu.ReadAsync, nowUnixMs, cancellationToken);
-            Task<SourceRead<IReadOnlyList<DiskDeviceMetrics>>> diskTask = _sources.Disk is null
-                ? Task.FromResult(new SourceRead<IReadOnlyList<DiskDeviceMetrics>>(null, false))
-                : ReadAsync(SourceNames.Disk, _sources.Disk.ReadAsync, nowUnixMs, cancellationToken);
-            Task<SourceRead<IReadOnlyList<NetworkAdapterMetrics>>> networkTask = _sources.Network is null
-                ? Task.FromResult(new SourceRead<IReadOnlyList<NetworkAdapterMetrics>>(null, false))
-                : ReadAsync(SourceNames.Network, _sources.Network.ReadAsync, nowUnixMs, cancellationToken);
-            Task<SourceRead<PerProcessNetworkBatch>> etwTask = _sources.PerProcessNetwork is null
-                ? Task.FromResult(new SourceRead<PerProcessNetworkBatch>(null, false))
-                : ReadAsync(SourceNames.EtwNetwork, _sources.PerProcessNetwork.ReadAsync, nowUnixMs, cancellationToken);
-            Task<SourceRead<BatteryMetrics>> batteryTask = _sources.Battery is null
-                ? Task.FromResult(new SourceRead<BatteryMetrics>(null, false))
-                : ReadAsync(SourceNames.Battery, _sources.Battery.ReadAsync, nowUnixMs, cancellationToken);
-            Task<SourceRead<WorkUnitOwnershipBatch>> workUnitTask = _sources.WorkUnit is null
-                ? Task.FromResult(new SourceRead<WorkUnitOwnershipBatch>(null, false))
-                : ReadAsync(SourceNames.WorkUnit, _sources.WorkUnit.ReadAsync, nowUnixMs, cancellationToken);
-
-            await Task.WhenAll(processTask, gpuTask, diskTask, networkTask, etwTask, batteryTask, workUnitTask).ConfigureAwait(false);
-
-            SourceRead<RawProcessBatch> process = await processTask.ConfigureAwait(false);
-            if (!process.Success || process.Value is null)
+            if (Interlocked.Exchange(ref _resetOnResume, 0) == 1)
             {
-                // Keep the last published snapshot (UI marks it stale based on timestamp); rebuild baseline on recovery.
-                _tracker.ResetBaseline();
-                _lastSuccessTimestamp = 0;
-                _meters.SnapshotMs.Add(ElapsedMs(startTimestamp));
-                return false;
+                ResetAllBaselines();
             }
 
-            RawProcessBatch batch = process.Value;
-            GpuBatch? gpu = (await gpuTask.ConfigureAwait(false)).Value;
-            IReadOnlyList<DiskDeviceMetrics>? disks = (await diskTask.ConfigureAwait(false)).Value;
-            IReadOnlyList<NetworkAdapterMetrics>? adapters = (await networkTask.ConfigureAwait(false)).Value;
-            PerProcessNetworkBatch? network = (await etwTask.ConfigureAwait(false)).Value;
-            BatteryMetrics? battery = (await batteryTask.ConfigureAwait(false)).Value;
-            WorkUnitOwnershipBatch? workUnit = (await workUnitTask.ConfigureAwait(false)).Value;
+            int intervalMs = IntervalMilliseconds;
+            double budgetMs = EffectiveSourceBudgetMs(intervalMs);
+            double cutoffMs = PublishCutoffMsForInterval(intervalMs);
 
-            double deltaSeconds = 0;
-            if (_lastSuccessTimestamp != 0)
+            _triggerBuffer.Clear();
+            for (int i = 0; i < _workers.Count; i++)
             {
-                double elapsed = _timeProvider.GetElapsedTime(_lastSuccessTimestamp, startTimestamp).TotalSeconds;
-                double maxGap = Math.Max(10d, 4d * IntervalSeconds);
-                deltaSeconds = elapsed > 0 && elapsed <= maxGap ? elapsed : 0;
+                ISourceWorker worker = _workers[i];
+                if (_health.ShouldAttempt(worker.Name, nowUnixMs))
+                {
+                    _triggerBuffer.Add(worker);
+                }
+                else
+                {
+                    _workerMeters[i].RecordDroppedTick();
+                }
             }
 
-            long sequence = Interlocked.Increment(ref _sequence);
-            ProcessSnapshot snapshot = _pool.Rent(sequence, nowUnixMs, nowMonotonicMs, Math.Max(batch.Processes.Length, 64));
-            try
+            var waiter = new TickWaiter();
+            waiter.Remaining = _triggerBuffer.Count;
+            lock (_sync)
             {
-                int rowCount = _tracker.BuildColumns(batch, gpu, network, _metadata?.Snapshot(), deltaSeconds, snapshot.Columns, workUnit);
-                snapshot.SetCount(rowCount);
-                _lastSuccessTimestamp = startTimestamp;
-
-                CpuSystemMetrics cpu = batch.Cpu with
+                _activeTick = tick;
+                _waiter = waiter;
+                if (waiter.Remaining == 0)
                 {
-                    ProcessCount = rowCount,
-                    ThreadCount = SumThreads(snapshot.Columns, rowCount),
-                    HandleCount = SumHandles(snapshot.Columns, rowCount),
-                };
+                    waiter.Completion.TrySetResult();
+                }
+            }
 
-                var system = new SystemMetrics
-                {
-                    Cpu = cpu,
-                    Memory = batch.Memory,
-                    Disks = disks ?? Array.Empty<DiskDeviceMetrics>(),
-                    NetworkAdapters = adapters ?? Array.Empty<NetworkAdapterMetrics>(),
-                    Gpus = gpu?.Adapters ?? Array.Empty<GpuAdapterMetrics>(),
-                    Npu = gpu?.Npu ?? NpuMetrics.Unavailable,
-                    Battery = battery ?? BatteryMetrics.Unavailable,
-                };
+            for (int i = 0; i < _triggerBuffer.Count; i++)
+            {
+                _triggerBuffer[i].Trigger(tick, budgetMs, tickStartMonotonicMs);
+            }
 
-                snapshot.System = system;
-                snapshot.Sources = _health.SnapshotAll();
-                _metadata?.RequestPrefetch(snapshot.Columns, rowCount);
-                _store.Publish(snapshot);
+            if (_triggerBuffer.Count > 0)
+            {
                 try
                 {
-                    SnapshotPublished?.Invoke(snapshot);
+                    await waiter.Completion.Task
+                        .WaitAsync(TimeSpan.FromMilliseconds(cutoffMs), _timeProvider, cancellationToken)
+                        .ConfigureAwait(false);
                 }
-                catch (Exception ex) when (ex is not OutOfMemoryException)
+                catch (TimeoutException)
                 {
-                    // Observers (history, diagnosis) must never break the sampling loop.
+                    // Cutoff reached: publish the latest real value of every source and mark
+                    // unfinished sources stale; their workers keep running single-flight.
                 }
-            }
-            catch
-            {
-                snapshot.Release();
-                throw;
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    lock (_sync)
+                    {
+                        if (ReferenceEquals(_waiter, waiter))
+                        {
+                            _waiter = null;
+                            _activeTick = 0;
+                        }
+                    }
+
+                    throw;
+                }
             }
 
-            _meters.SnapshotMs.Add(ElapsedMs(startTimestamp));
-            return true;
+            lock (_sync)
+            {
+                if (ReferenceEquals(_waiter, waiter))
+                {
+                    _waiter = null;
+                    _activeTick = 0;
+                }
+            }
+
+            // Sources that did not finish this tick reset their rate baseline before the next attempt.
+            for (int i = 0; i < _triggerBuffer.Count; i++)
+            {
+                ISourceWorker worker = _triggerBuffer[i];
+                SourceSlot slot = worker.Latest;
+                if (slot.FreshTickSequence != tick && slot.LastAttemptTickSequence != tick)
+                {
+                    worker.RequestBaselineReset();
+                }
+            }
+
+            // Serialize snapshot composition with late-result supplementary publishes.
+            await _publishGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+            bool published;
+            try
+            {
+                published = PublishSnapshot(tick, supplementary: false, freshTick: tick);
+            }
+            finally
+            {
+                _publishGate.Release();
+            }
+
+            _meters.SnapshotMs.Add(ElapsedMs(tickStartTs));
+            return published;
         }
         finally
         {
@@ -324,101 +439,511 @@ public sealed class SamplingCoordinator : IDisposable
         }
 
         _disposed = true;
+        _disposeCts.Cancel();
+        for (int i = 0; i < _workers.Count; i++)
+        {
+            _workers[i].Dispose();
+        }
+
+        _disposeCts.Dispose();
+        _publishGate.Dispose();
         _gate.Dispose();
     }
 
-    private Task<SourceRead<T>> ReadAsync<T>(
-        string sourceName,
-        Func<CancellationToken, ValueTask<Result<T>>> read,
-        long nowUnixMs,
-        CancellationToken cancellationToken)
+    private double EffectiveSourceBudgetMs(int intervalMs)
     {
-        if (!_health.ShouldAttempt(sourceName, nowUnixMs))
-        {
-            return Task.FromResult(new SourceRead<T>(default, false));
-        }
-
-        // Sources are independent and several of the Windows adapters do synchronous
-        // kernel/PDH work inside ReadAsync. Fan them out on dedicated threads so one slow
-        // source does not add serially to the first-sample latency.
-        return DedicatedAsync.RunAsync(() => ReadCoreAsync(sourceName, read, nowUnixMs, cancellationToken).GetAwaiter().GetResult());
+        double formula = SourceBudgetMsForInterval(intervalMs);
+        double legacy = _options.SourceBudgetMs;
+        // Legacy test/rollback value may only tighten the budget; it can never restore a global
+        // 2000 ms wait that exceeds the tick interval.
+        return legacy > 0 && legacy < formula ? legacy : formula;
     }
 
-    private async Task<SourceRead<T>> ReadCoreAsync<T>(
-        string sourceName,
+    private SourceWorker<T>? Register<T>(
+        string name,
         Func<CancellationToken, ValueTask<Result<T>>> read,
-        long nowUnixMs,
-        CancellationToken cancellationToken)
+        IRateBaselineSource? baseline)
+        where T : class
     {
-        long sourceStart = _timeProvider.GetTimestamp();
-        CancellationTokenSource? budgetCts = null;
-        CancellationTokenSource? linkedCts = null;
+        int index = _workers.Count;
+        SourceMeter meter = _meters.GetSourceMeter(name);
+        var worker = new SourceWorker<T>(index, name, read, baseline, _timeProvider, meter, OnSourceCompleted);
+        _workers.Add(worker);
+        _workerMeters.Add(meter);
+        return worker;
+    }
+
+    private void EnsureWorkersStarted()
+    {
+        if (_workersStarted)
+        {
+            return;
+        }
+
+        _workersStarted = true;
+        for (int i = 0; i < _workers.Count; i++)
+        {
+            _workers[i].Start();
+        }
+    }
+
+    private void ResetAllBaselines()
+    {
+        _tracker.ResetBaseline();
+        _resetNtBaseline = true;
+        _ntWasFreshLastTick = false;
+        for (int i = 0; i < _workers.Count; i++)
+        {
+            _workers[i].RequestBaselineReset();
+        }
+    }
+
+    private void OnSourceCompleted(ISourceWorker worker, SourceCompletion completion)
+    {
+        SourceMeter meter = _workerMeters[worker.Index];
+        if (!completion.Success)
+        {
+            meter.RecordFailure();
+        }
+
+        if (completion.Success)
+        {
+            _health.RecordSuccess(worker.Name, completion.CompletedUnixMs);
+        }
+        else
+        {
+            _health.RecordFailure(worker.Name, completion.CompletedUnixMs, completion.ErrorDetail ?? completion.ErrorCode ?? "failed");
+        }
+
+        bool scheduleSupplementary = false;
+        lock (_sync)
+        {
+            if (_waiter is not null && completion.TickSequence == _activeTick)
+            {
+                _waiter.Remaining--;
+                if (_waiter.Remaining <= 0)
+                {
+                    _waiter.Completion.TrySetResult();
+                }
+            }
+
+            if (completion.Success
+                && completion.TickSequence <= _lastRegularTick
+                && completion.Slot.Sequence > _publishedSequences[worker.Index])
+            {
+                scheduleSupplementary = true;
+            }
+        }
+
+        if (scheduleSupplementary)
+        {
+            ScheduleSupplementary();
+        }
+    }
+
+    private void ScheduleSupplementary()
+    {
+        lock (_sync)
+        {
+            if (_supplementaryScheduled || _disposed)
+            {
+                return;
+            }
+
+            _supplementaryScheduled = true;
+            _supplementaryPublishedTick = _lastRegularTick;
+        }
+
+        _meters.RecordLatePublish();
+        _ = RunSupplementaryAsync();
+    }
+
+    private async Task RunSupplementaryAsync()
+    {
         try
         {
-            CancellationToken readToken = cancellationToken;
-            if (!_synchronousSources.ContainsKey(sourceName))
+            int delayMs = Math.Max(0, _options.SupplementaryPublishDelayMs);
+            if (delayMs > 0)
             {
-                // Most Windows adapters complete synchronously. Allocate the budget link only until
-                // a source proves synchronous; async sources keep a cancellable budget token.
-                budgetCts = new CancellationTokenSource();
-                linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, budgetCts.Token);
-                readToken = linkedCts.Token;
-            }
-
-            ValueTask<Result<T>> pending = read(readToken);
-            Result<T> result;
-            if (pending.IsCompletedSuccessfully)
-            {
-                _synchronousSources.TryAdd(sourceName, 0);
-                result = pending.Result;
-            }
-            else
-            {
-                _synchronousSources.TryRemove(sourceName, out _);
                 try
                 {
-                    result = await pending.AsTask()
-                        .WaitAsync(TimeSpan.FromMilliseconds(_options.SourceBudgetMs), _timeProvider, cancellationToken)
-                        .ConfigureAwait(false);
+                    await Task.Delay(TimeSpan.FromMilliseconds(delayMs), _timeProvider, _disposeCts.Token).ConfigureAwait(false);
                 }
-                catch (TimeoutException)
+                catch (OperationCanceledException)
                 {
-                    budgetCts?.Cancel();
-                    throw;
+                    return;
                 }
             }
 
-            _meters.SourceMs.Add(ElapsedMs(sourceStart));
-            if (result.IsSuccess)
+            await _publishGate.WaitAsync(_disposeCts.Token).ConfigureAwait(false);
+            try
             {
-                _health.RecordSuccess(sourceName, nowUnixMs);
-                return new SourceRead<T>(result.Value, true);
-            }
+                long tick;
+                lock (_sync)
+                {
+                    tick = _supplementaryPublishedTick;
+                    if (_lastRegularTick != tick || _disposed)
+                    {
+                        // A newer regular tick already captured the latest slots.
+                        return;
+                    }
+                }
 
-            _health.RecordFailure(sourceName, nowUnixMs, result.Error?.Message);
-            return new SourceRead<T>(default, false);
+                _meters.RecordSupplementaryPublish();
+                PublishSnapshot(tick, supplementary: true, freshTick: tick);
+            }
+            finally
+            {
+                _publishGate.Release();
+            }
         }
-        catch (Exception ex) when ((ex is TimeoutException or OperationCanceledException) && !cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException)
         {
-            _meters.SourceMs.Add(ElapsedMs(sourceStart));
-            _health.RecordFailure(sourceName, nowUnixMs, "timeout");
-            return new SourceRead<T>(default, false);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (ObjectDisposedException)
         {
-            _meters.SourceMs.Add(ElapsedMs(sourceStart));
-            _health.RecordFailure(sourceName, nowUnixMs, ex.GetType().Name);
-            return new SourceRead<T>(default, false);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            // Supplementary publish failures must never break sampling.
         }
         finally
         {
-            linkedCts?.Dispose();
-            budgetCts?.Dispose();
+            bool reschedule = false;
+            lock (_sync)
+            {
+                _supplementaryScheduled = false;
+                if (!_disposed)
+                {
+                    for (int i = 0; i < _workers.Count; i++)
+                    {
+                        if (_workers[i].Latest.Sequence > _publishedSequences[i])
+                        {
+                            reschedule = true;
+                            break;
+                        }
+                    }
+                }
+            }
+
+            if (reschedule)
+            {
+                ScheduleSupplementary();
+            }
         }
     }
 
+    private bool PublishSnapshot(long tick, bool supplementary, long freshTick)
+    {
+        double nowMonotonicMs = ToMonotonicMs(_timeProvider.GetTimestamp());
+        SourceRefreshPolicy policy = SourceRefreshPolicy.ForInterval(IntervalMilliseconds);
+        int workerCount = _workers.Count;
+        for (int i = 0; i < workerCount; i++)
+        {
+            _slotBuffer[i] = _workers[i].Latest;
+        }
+
+        var states = new SourceSnapshotState[workerCount];
+        for (int i = 0; i < workerCount; i++)
+        {
+            states[i] = BuildState(_workers[i].Name, _slotBuffer[i], freshTick, supplementary, _publishedSequences[i], nowMonotonicMs, policy);
+        }
+
+        if (!supplementary)
+        {
+            for (int i = 0; i < workerCount; i++)
+            {
+                SourceMeter meter = _workerMeters[i];
+                meter.RecordFreshAge(states[i].AgeMs);
+                if (states[i].Status == SourceFreshness.Stale)
+                {
+                    meter.RecordStaleSample();
+                }
+            }
+        }
+
+        SourceSlot ntSlot = _ntWorker.Latest;
+        SourceSnapshotState ntState = states[_ntWorker.Index];
+        bool ntFresh = ntState.Status == SourceFreshness.Fresh;
+        bool ntFailed = !ntSlot.HasValue || !ntSlot.LastAttemptSucceeded;
+        bool canReplayBase = !ntFresh && !ntFailed && _hasBaseNt && ntState.Status != SourceFreshness.Unavailable;
+
+        if (!ntFresh && !canReplayBase)
+        {
+            // Process skeleton failed or exceeded its unavailable window: keep the last published
+            // snapshot and reset the tracker baseline for the recovery sample.
+            _tracker.ResetBaseline();
+            _resetNtBaseline = true;
+            _ntWasFreshLastTick = false;
+            return false;
+        }
+
+        SourceSlot gpuSlot = _gpuWorker?.Latest ?? EmptySlot(SourceNames.Gpu);
+        SourceSlot diskSlot = _diskWorker?.Latest ?? EmptySlot(SourceNames.Disk);
+        SourceSlot networkSlot = _networkWorker?.Latest ?? EmptySlot(SourceNames.Network);
+        SourceSlot etwSlot = _etwWorker?.Latest ?? EmptySlot(SourceNames.EtwNetwork);
+        SourceSlot batterySlot = _batteryWorker?.Latest ?? EmptySlot(SourceNames.Battery);
+        SourceSlot workUnitSlot = _workUnitWorker?.Latest ?? EmptySlot(SourceNames.WorkUnit);
+
+        GpuBatch? gpu = UsableValue<GpuBatch>(gpuSlot, StateOf(states, _gpuWorker));
+        IReadOnlyList<DiskDeviceMetrics>? disks = UsableValue<IReadOnlyList<DiskDeviceMetrics>>(diskSlot, StateOf(states, _diskWorker));
+        IReadOnlyList<NetworkAdapterMetrics>? adapters = UsableValue<IReadOnlyList<NetworkAdapterMetrics>>(networkSlot, StateOf(states, _networkWorker));
+        PerProcessNetworkBatch? etw = UsableValue<PerProcessNetworkBatch>(etwSlot, StateOf(states, _etwWorker));
+        BatteryMetrics? battery = UsableValue<BatteryMetrics>(batterySlot, StateOf(states, _batteryWorker));
+        // Ownership is identity-critical: a failed/unavailable attempt falls back to each host's
+        // own identity instead of replaying a stale mapping (ADR-0050 / WorkUnit fallback contract).
+        WorkUnitOwnershipBatch? workUnit = workUnitSlot.HasValue && workUnitSlot.LastAttemptSucceeded
+            ? UsableValue<WorkUnitOwnershipBatch>(workUnitSlot, StateOf(states, _workUnitWorker))
+            : null;
+
+        // Bluetooth is an on-demand TTL source outside the per-tick worker set: ReadAsync returns
+        // the cached value or Unavailable immediately and never blocks the publish cutoff.
+        BluetoothMetrics bluetooth = ReadBluetoothSnapshot();
+
+        bool rebuildFromNt = ntFresh && (!supplementary || !_hasBaseNt || ntSlot.Sequence != _baseNtSequence);
+        long sequence = Interlocked.Increment(ref _sequence);
+        ProcessSnapshot snapshot;
+        int rowCount;
+        CpuSystemMetrics cpu;
+        MemorySystemMetrics memory;
+        if (rebuildFromNt)
+        {
+            RawProcessBatch ntBatch = ntSlot.GetValue<RawProcessBatch>()!;
+            snapshot = _pool.Rent(
+                sequence,
+                ntSlot.SampledAtUnixMs,
+                (long)Math.Round(ntSlot.SampledCompletedAtMonotonicMs),
+                Math.Max(ntBatch.Processes.Length, 64));
+            try
+            {
+                double deltaSeconds = ComputeNtDelta(ntSlot);
+                rowCount = _tracker.BuildColumns(
+                    ntBatch,
+                    gpu,
+                    etw,
+                    _metadata?.Snapshot(),
+                    deltaSeconds,
+                    snapshot.Columns,
+                    workUnit);
+                snapshot.SetCount(rowCount);
+                cpu = ntBatch.Cpu with
+                {
+                    ProcessCount = rowCount,
+                    ThreadCount = SumThreads(snapshot.Columns, rowCount),
+                    HandleCount = SumHandles(snapshot.Columns, rowCount),
+                };
+                memory = ntBatch.Memory;
+                snapshot.System = BuildSystem(cpu, memory, gpu, disks, adapters, battery, bluetooth);
+                snapshot.Sources = _health.SnapshotAll();
+                snapshot.SourceStates = states;
+
+                _baseColumns.CopyFrom(snapshot.Columns, rowCount);
+                _baseCount = rowCount;
+                _baseCpu = ntBatch.Cpu;
+                _baseMemory = ntBatch.Memory;
+                _baseNtSequence = ntSlot.Sequence;
+                _baseNtSampledAtUnixMs = ntSlot.SampledAtUnixMs;
+                _baseNtCompletedMonotonicMs = ntSlot.SampledCompletedAtMonotonicMs;
+                _hasBaseNt = true;
+                _ntWasFreshLastTick = true;
+                _resetNtBaseline = false;
+            }
+            catch
+            {
+                snapshot.Release();
+                throw;
+            }
+        }
+        else
+        {
+            // Stale replay or late optional-source merge: copy the cached NT base columns so
+            // rates are neither recomputed against an advanced baseline nor replaced by zeros.
+            snapshot = _pool.Rent(
+                sequence,
+                _baseNtSampledAtUnixMs,
+                (long)Math.Round(_baseNtCompletedMonotonicMs),
+                Math.Max(_baseCount, 64));
+            try
+            {
+                snapshot.Columns.CopyFrom(_baseColumns, _baseCount);
+                snapshot.SetCount(_baseCount);
+                _tracker.ApplyOverlays(snapshot.Columns, _baseCount, gpu, etw, workUnit);
+                rowCount = _baseCount;
+                cpu = _baseCpu with
+                {
+                    ProcessCount = rowCount,
+                    ThreadCount = SumThreads(snapshot.Columns, rowCount),
+                    HandleCount = SumHandles(snapshot.Columns, rowCount),
+                };
+                memory = _baseMemory;
+                snapshot.System = BuildSystem(cpu, memory, gpu, disks, adapters, battery, bluetooth);
+                snapshot.Sources = _health.SnapshotAll();
+                snapshot.SourceStates = states;
+                if (!ntFresh)
+                {
+                    _tracker.ResetBaseline();
+                    _resetNtBaseline = true;
+                    _ntWasFreshLastTick = false;
+                }
+            }
+            catch
+            {
+                snapshot.Release();
+                throw;
+            }
+        }
+
+        for (int i = 0; i < workerCount; i++)
+        {
+            _publishedSequences[i] = _slotBuffer[i].Sequence;
+        }
+
+        if (!supplementary)
+        {
+            lock (_sync)
+            {
+                _lastRegularTick = tick;
+            }
+        }
+
+        _metadata?.RequestPrefetch(snapshot.Columns, rowCount);
+        _store.Publish(snapshot);
+        try
+        {
+            SnapshotPublished?.Invoke(snapshot);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            // Observers (history, diagnosis) must never break the sampling loop.
+        }
+
+        return true;
+    }
+
+    private double ComputeNtDelta(SourceSlot ntSlot)
+    {
+        if (_resetNtBaseline || !_ntWasFreshLastTick || !_hasBaseNt || ntSlot.Sequence == _baseNtSequence)
+        {
+            return 0d;
+        }
+
+        double elapsed = (ntSlot.SampledCompletedAtMonotonicMs - _baseNtCompletedMonotonicMs) / 1000d;
+        double maxGap = Math.Max(10d, 4d * IntervalSeconds);
+        return elapsed > 0d && elapsed <= maxGap ? elapsed : 0d;
+    }
+
+    private static SourceSnapshotState BuildState(
+        string sourceName,
+        SourceSlot slot,
+        long freshTick,
+        bool supplementary,
+        long publishedSequence,
+        double nowMonotonicMs,
+        SourceRefreshPolicy policy)
+    {
+        double ageMs = slot.HasValue ? Math.Max(0d, nowMonotonicMs - slot.SampledCompletedAtMonotonicMs) : 0d;
+        bool fresh = slot.HasValue
+            && slot.LastAttemptSucceeded
+            && (slot.FreshTickSequence == freshTick || (supplementary && slot.Sequence > publishedSequence));
+        SourceFreshness status;
+        if (!slot.HasValue)
+        {
+            status = SourceFreshness.Unavailable;
+        }
+        else if (fresh)
+        {
+            status = SourceFreshness.Fresh;
+        }
+        else if (ageMs > policy.UnavailableAfterMs)
+        {
+            status = SourceFreshness.Unavailable;
+        }
+        else
+        {
+            status = SourceFreshness.Stale;
+        }
+
+        return new SourceSnapshotState(
+            sourceName,
+            status,
+            slot.Sequence,
+            (long)Math.Round(slot.SampledStartedAtMonotonicMs),
+            (long)Math.Round(slot.SampledCompletedAtMonotonicMs),
+            slot.SampledAtUnixMs,
+            (long)Math.Round(ageMs),
+            (long)Math.Round(policy.ExpectedIntervalMs),
+            (long)Math.Round(policy.StaleAfterMs),
+            (long)Math.Round(policy.UnavailableAfterMs),
+            slot.ErrorCode);
+    }
+
+    private static SourceSnapshotState? StateOf(SourceSnapshotState[] states, ISourceWorker? worker) =>
+        worker is null ? null : states[worker.Index];
+
+    private static T? UsableValue<T>(SourceSlot slot, SourceSnapshotState? state)
+        where T : class
+    {
+        if (state is not null && state.Status == SourceFreshness.Unavailable)
+        {
+            return null;
+        }
+
+        return slot.HasValue ? slot.GetValue<T>() : null;
+    }
+
+    private BluetoothMetrics ReadBluetoothSnapshot()
+    {
+        IBluetoothSource? source = _sources.Bluetooth;
+        if (source is null)
+        {
+            return BluetoothMetrics.Unavailable;
+        }
+
+        try
+        {
+            ValueTask<Result<BluetoothMetrics>> pending = source.ReadAsync(CancellationToken.None);
+            if (pending.IsCompletedSuccessfully)
+            {
+                Result<BluetoothMetrics> result = pending.Result;
+                return result.IsSuccess && result.Value is not null ? result.Value : BluetoothMetrics.Unavailable;
+            }
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+        }
+
+        return BluetoothMetrics.Unavailable;
+    }
+
+    private static SystemMetrics BuildSystem(
+        CpuSystemMetrics cpu,
+        MemorySystemMetrics memory,
+        GpuBatch? gpu,
+        IReadOnlyList<DiskDeviceMetrics>? disks,
+        IReadOnlyList<NetworkAdapterMetrics>? adapters,
+        BatteryMetrics? battery,
+        BluetoothMetrics bluetooth) => new()
+        {
+            Cpu = cpu,
+            Memory = memory,
+            Disks = disks ?? Array.Empty<DiskDeviceMetrics>(),
+            NetworkAdapters = adapters ?? Array.Empty<NetworkAdapterMetrics>(),
+            Gpus = gpu?.Adapters ?? Array.Empty<GpuAdapterMetrics>(),
+            Npu = gpu?.Npu ?? NpuMetrics.Unavailable,
+            Battery = battery ?? BatteryMetrics.Unavailable,
+            Bluetooth = bluetooth,
+        };
+
+    private static SourceSlot EmptySlot(string name) => new() { SourceName = name };
+
     private double ElapsedMs(long startTimestamp) =>
         _timeProvider.GetElapsedTime(startTimestamp).TotalMilliseconds;
+
+    private double ToMonotonicMs(long timestamp)
+    {
+        long frequency = _timeProvider.TimestampFrequency;
+        return frequency > 0 ? timestamp * 1000d / frequency : 0d;
+    }
 
     private static int SumThreads(ProcessColumns columns, int count)
     {
@@ -447,5 +972,10 @@ public sealed class SamplingCoordinator : IDisposable
     private static int ClampIntervalMs(double seconds) =>
         (int)Math.Clamp(Math.Round(seconds * 1000d, MidpointRounding.AwayFromZero), MinIntervalMs, MaxIntervalMs);
 
-    private readonly record struct SourceRead<T>(T? Value, bool Success);
+    private sealed class TickWaiter
+    {
+        public TaskCompletionSource Completion { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public int Remaining { get; set; }
+    }
 }

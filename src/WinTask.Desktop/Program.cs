@@ -125,7 +125,8 @@ public static class Program
                 windows.NetworkSource,
                 windows.EtwNetworkSource,
                 windows.BatterySource,
-                windows.WorkUnitSource),
+                windows.WorkUnitSource,
+                windows.BluetoothSource),
             store,
             timeProvider,
             new SamplingOptions
@@ -170,6 +171,7 @@ public static class Program
             Commands = dispatcher,
             Metadata = metadata,
             Icons = windows.IconSource,
+            BluetoothSource = windows.BluetoothSource,
             Hardware = hardware,
             SettingsStore = settingsStore,
             Actions = windows.ActionService,
@@ -841,7 +843,31 @@ public sealed class WinTaskApp : Application
             + $"backend={bootstrap.Host?.BackendName ?? "-"}\n"
             + $"layers={layerCount}\nscrollLayers={scrollLayers}\neffectLayers={effectLayers}\nbackdropLayers={backdropLayers}\nsurfaceLayers={surfaceLayers}\nlayerTextureKb={layerTextureBytes / 1024}\n"
             + $"cacheImageKb={(cache?.ImageCacheBytes ?? 0) / 1024}\ncacheLayerKb={(cache?.RetainedLayerBytes ?? 0) / 1024}\ncacheGlyphKb={(cache?.GlyphCacheBytes ?? 0) / 1024}\ncacheTextureKb={(cache?.TotalTextureBytes ?? 0) / 1024}\n");
+        text += meters.FormatSourceDiagnostics()
+            + FormatProbeSourceStates(bootstrap.Runtime.Snapshots)
+            + bootstrap.Runtime.Metadata.FormatManifestRetryDiagnostics() + "\n";
         File.WriteAllText(bootstrap.ProbeOutput, text);
+    }
+
+    private static string FormatProbeSourceStates(SnapshotStore store)
+    {
+        using SnapshotLease? lease = store.AcquireLatest();
+        if (lease is null)
+        {
+            return "snapshotSourceStates=none\n";
+        }
+
+        ProcessSnapshot snapshot = lease.Snapshot;
+        var inv = CultureInfo.InvariantCulture;
+        var builder = new System.Text.StringBuilder(512);
+        builder.Append(inv, $"snapshotSequence={snapshot.Sequence}\nsnapshotTimestampUnixMs={snapshot.TimestampUnixMs}\n");
+        for (int i = 0; i < snapshot.SourceStates.Count; i++)
+        {
+            SourceSnapshotState state = snapshot.SourceStates[i];
+            builder.Append(inv, $"source.{state.SourceName}.status={state.Status}\nsource.{state.SourceName}.ageMs={state.AgeMs}\nsource.{state.SourceName}.sampledAtUnixMs={state.SampledAtUnixMs}\nsource.{state.SourceName}.sequence={state.Sequence}\nsource.{state.SourceName}.errorCode={state.ErrorCode ?? "-"}\n");
+        }
+
+        return builder.ToString();
     }
 
     private static void CountLayers(
@@ -878,8 +904,10 @@ public sealed class WinTaskApp : Application
 
     private static void UpdateSamplingForeground(Window window, DesktopBootstrap bootstrap)
     {
-        bool foreground = window.IsVisible && window.WindowState != WindowState.Minimized && window.IsActive;
+        bool visible = window.IsVisible && window.WindowState != WindowState.Minimized;
+        bool foreground = visible && window.IsActive;
         bootstrap.Runtime.Sampler.SetForeground(foreground);
+        bootstrap.Model?.SetPerformanceVisibility(visible);
     }
 
     private void ApplyRuntimeSettings(Window window, DesktopBootstrap bootstrap, AppSettings settings)

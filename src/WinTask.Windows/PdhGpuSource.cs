@@ -16,7 +16,7 @@ namespace WinTask.Windows;
 /// PDH arrays are read into one reusable unmanaged scratch buffer and parsed directly from UTF-16
 /// instance names (no per-instance string/Split allocations on the sampling hot path).
 /// </summary>
-public sealed class PdhGpuSource : IGpuSource, IDisposable
+public sealed class PdhGpuSource : IGpuSource, IRateBaselineSource, IDisposable
 {
     private const uint PdhFmtDouble = 0x00000200;
     private const uint PdhMoreData = 0x800007D2;
@@ -46,6 +46,7 @@ public sealed class PdhGpuSource : IGpuSource, IDisposable
     private bool _pdhInitialized;
     private bool _adaptersLoaded;
     private bool _disposed;
+    private bool _skipRatesOnce;
     private int _collectCount;
     private PdhSession? _session;
     private nint _scratch;
@@ -55,6 +56,18 @@ public sealed class PdhGpuSource : IGpuSource, IDisposable
     public PdhGpuSource(TimeProvider? timeProvider = null)
     {
         _timeProvider = timeProvider ?? TimeProvider.System;
+    }
+
+    /// <summary>
+    /// Marks the next PDH collection as a new baseline: adapters are enumerated but GPU rates
+    /// stay Unavailable while PDH advances its internal counters (plan §3.1.3 baseline reset).
+    /// </summary>
+    public void ResetBaseline()
+    {
+        lock (_gate)
+        {
+            _skipRatesOnce = true;
+        }
     }
 
     public unsafe ValueTask<Result<GpuBatch>> ReadAsync(CancellationToken cancellationToken = default)
@@ -110,6 +123,12 @@ public sealed class PdhGpuSource : IGpuSource, IDisposable
         }
 
         _collectCount++;
+        if (_skipRatesOnce)
+        {
+            _skipRatesOnce = false;
+            return Result<GpuBatch>.Success(BuildUnavailableBatch(nowUnixMs));
+        }
+
         _enginesByLuid.Clear();
         _processUtil.Clear();
         _processUtilLuid.Clear();

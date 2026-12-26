@@ -1,0 +1,433 @@
+using System;
+using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
+using WinTask.Domain;
+
+namespace WinTask.Windows.IntegrationTests;
+
+public sealed class BluetoothTests
+{
+    private sealed class StepTimeProvider : TimeProvider
+    {
+        private long _timestamp = 1_000_000;
+        private DateTimeOffset _now = new(2026, 12, 26, 0, 0, 0, TimeSpan.Zero);
+
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+
+        public override long GetTimestamp() => _timestamp;
+
+        public override DateTimeOffset GetUtcNow() => _now;
+
+        public void Advance(TimeSpan delta)
+        {
+            _timestamp += delta.Ticks;
+            _now += delta;
+        }
+    }
+
+    private sealed class FakeCollector : IBluetoothCollector
+    {
+        private readonly Lock _gate = new();
+        private int _concurrent;
+
+        public int Calls { get; private set; }
+
+        public int MaxConcurrent { get; private set; }
+
+        public Func<CancellationToken, Task<Result<BluetoothMetrics>>> Handler { get; set; } =
+            _ => Task.FromResult(Result<BluetoothMetrics>.Success(SampleMetrics()));
+
+        public ValueTask<Result<BluetoothMetrics>> CollectAsync(CancellationToken cancellationToken = default)
+        {
+            lock (_gate)
+            {
+                Calls++;
+                _concurrent++;
+                MaxConcurrent = Math.Max(MaxConcurrent, _concurrent);
+            }
+
+            return RunAsync(cancellationToken);
+        }
+
+        private async ValueTask<Result<BluetoothMetrics>> RunAsync(CancellationToken cancellationToken)
+        {
+            try
+            {
+                return await Handler(cancellationToken).ConfigureAwait(false);
+            }
+            finally
+            {
+                lock (_gate)
+                {
+                    _concurrent--;
+                }
+            }
+        }
+
+        public void Dispose()
+        {
+        }
+    }
+
+    private static BluetoothMetrics SampleMetrics(string adapter = "Test BT Adapter", int deviceCount = 1) => new()
+    {
+        IsPresent = true,
+        RadioState = BluetoothRadioState.On,
+        AdapterName = adapter,
+        Address = "AA:BB:CC:DD:EE:FF",
+        Manufacturer = "Intel",
+        Connectable = true,
+        Discoverable = false,
+        Devices = deviceCount == 0
+            ? []
+            : [new BluetoothDeviceMetrics("Headphones", "11:22:33:44:55:66", BluetoothDeviceCategory.Audio, false, true)],
+    };
+
+    private static async Task WaitUntilAsync(Func<bool> predicate, int timeoutMs = 3000)
+    {
+        long deadline = Environment.TickCount64 + timeoutMs;
+        while (!predicate() && Environment.TickCount64 < deadline)
+        {
+            await Task.Delay(10);
+        }
+
+        await Assert.That(predicate()).IsTrue();
+    }
+
+    [Test]
+    public async Task Bluetooth_format_normalizes_addresses_extracts_ids_and_maps_categories()
+    {
+        await Assert.That(BluetoothFormat.TryNormalizeAddress("00:bb:43:1c:7a:7b", out string normalized)).IsTrue();
+        await Assert.That(normalized).IsEqualTo("00:BB:43:1C:7A:7B");
+        await Assert.That(BluetoothFormat.TryNormalizeAddress("00BB431C7A7B", out string bare)).IsTrue();
+        await Assert.That(bare).IsEqualTo("00:BB:43:1C:7A:7B");
+        await Assert.That(BluetoothFormat.TryNormalizeAddress("00:bb:43:1c:7a:7g", out _)).IsFalse();
+        await Assert.That(BluetoothFormat.TryNormalizeAddress("00:bb:43:1c:7a", out _)).IsFalse();
+        await Assert.That(BluetoothFormat.TryNormalizeAddress("00:bb:43:1c:7a:7b:00", out _)).IsFalse();
+        await Assert.That(BluetoothFormat.TryNormalizeAddress(null, out _)).IsFalse();
+        await Assert.That(BluetoothFormat.TryNormalizeAddress("", out _)).IsFalse();
+
+        await Assert.That(BluetoothFormat.TryAddressFromDeviceId("Bluetooth#Bluetoothbc:cd:99:b3:8f:a2-00:bb:43:1c:7a:7b", out string classic)).IsTrue();
+        await Assert.That(classic).IsEqualTo("00:BB:43:1C:7A:7B");
+        await Assert.That(BluetoothFormat.TryAddressFromDeviceId("BluetoothLE#BluetoothLEbc:cd:99:b3:8f:a2-98:52:3d:f9:78:e6", out string lowEnergy)).IsTrue();
+        await Assert.That(lowEnergy).IsEqualTo("98:52:3D:F9:78:E6");
+        await Assert.That(BluetoothFormat.TryAddressFromDeviceId("Bluetooth#NoAddressHere", out _)).IsFalse();
+
+        await Assert.That(BluetoothFormat.FormatAddress(0xBCCD99B38FA2UL)).IsEqualTo("BC:CD:99:B3:8F:A2");
+        await Assert.That(BluetoothFormat.FormatAddress(0x000000000001UL)).IsEqualTo("00:00:00:00:00:01");
+
+        await Assert.That(BluetoothFormat.CategoryFromCodMajor(4, false)).IsEqualTo(BluetoothDeviceCategory.Audio);
+        await Assert.That(BluetoothFormat.CategoryFromCodMajor(1, false)).IsEqualTo(BluetoothDeviceCategory.Computer);
+        await Assert.That(BluetoothFormat.CategoryFromCodMajor(2, false)).IsEqualTo(BluetoothDeviceCategory.Phone);
+        await Assert.That(BluetoothFormat.CategoryFromCodMajor(3, false)).IsEqualTo(BluetoothDeviceCategory.Network);
+        await Assert.That(BluetoothFormat.CategoryFromCodMajor(5, false)).IsEqualTo(BluetoothDeviceCategory.Peripheral);
+        await Assert.That(BluetoothFormat.CategoryFromCodMajor(7, false)).IsEqualTo(BluetoothDeviceCategory.Wearable);
+        await Assert.That(BluetoothFormat.CategoryFromCodMajor(6, false)).IsEqualTo(BluetoothDeviceCategory.Other);
+        await Assert.That(BluetoothFormat.CategoryFromCodMajor(0, false)).IsEqualTo(BluetoothDeviceCategory.Other);
+        await Assert.That(BluetoothFormat.CategoryFromCodMajor(0, true)).IsEqualTo(BluetoothDeviceCategory.OtherLowEnergy);
+        await Assert.That(BluetoothFormat.CategoryFromCodMajor(null, true)).IsEqualTo(BluetoothDeviceCategory.OtherLowEnergy);
+        await Assert.That(BluetoothFormat.CategoryFromCodMajor(9, true)).IsEqualTo(BluetoothDeviceCategory.OtherLowEnergy);
+        await Assert.That(BluetoothFormat.CategoryFromCodMajor(4, true)).IsEqualTo(BluetoothDeviceCategory.Audio);
+
+        await Assert.That(BluetoothFormat.ManufacturerLabel(2)).IsEqualTo("Intel");
+        await Assert.That(BluetoothFormat.ManufacturerLabel(6)).IsEqualTo("Microsoft");
+        await Assert.That(BluetoothFormat.ManufacturerLabel(15)).IsEqualTo("Broadcom");
+        await Assert.That(BluetoothFormat.ManufacturerLabel(29)).IsEqualTo("Qualcomm");
+        await Assert.That(BluetoothFormat.ManufacturerLabel(0)).IsNull();
+        await Assert.That(BluetoothFormat.ManufacturerLabel(0xFFFF)).IsNull();
+        await Assert.That(BluetoothFormat.ManufacturerLabel(0x1234)).IsEqualTo("0x1234");
+    }
+
+    [Test]
+    public async Task Bluetooth_merge_dedups_classic_and_le_prefers_classic_category_and_sorts()
+    {
+        RawBluetoothDevice[] raw =
+        [
+            new("aa:bb:cc:dd:ee:01", "Buds", 4, IsLowEnergy: false, IsConnected: false),
+            new("AA:BB:CC:DD:EE:01", "Buds", 0, IsLowEnergy: true, IsConnected: false),
+            new("AA:BB:CC:DD:EE:02", "Mouse", 5, IsLowEnergy: false, IsConnected: true),
+            new("AA:BB:CC:DD:EE:03", "Band", 0, IsLowEnergy: true, IsConnected: null),
+            new(null, "Mystery", 0, IsLowEnergy: false, IsConnected: null),
+            new(null, "Mystery", 0, IsLowEnergy: false, IsConnected: null),
+            new("AA:BB:CC:DD:EE:04", " ", null, IsLowEnergy: false, IsConnected: null),
+            new("not-an-address", null, null, IsLowEnergy: false, IsConnected: null),
+        ];
+        IReadOnlyList<BluetoothDeviceMetrics> merged = BluetoothFormat.MergeAndSort(raw);
+        // 4 address devices (01,02,03,04) + 2 weak Mystery (never merged) + 1 unknown address/no name = 7.
+        await Assert.That(merged.Count).IsEqualTo(7);
+
+        BluetoothDeviceMetrics buds = merged.FindByAddress("AA:BB:CC:DD:EE:01");
+        await Assert.That(buds.Name).IsEqualTo("Buds");
+        await Assert.That(buds.Category).IsEqualTo(BluetoothDeviceCategory.Audio).Because("valid classic CoD major wins over the LE entry for the same address");
+        await Assert.That(buds.IsLowEnergy).IsTrue();
+        await Assert.That(buds.IsConnected == false).IsTrue();
+
+        BluetoothDeviceMetrics mouse = merged.FindByAddress("AA:BB:CC:DD:EE:02");
+        await Assert.That(mouse.Category).IsEqualTo(BluetoothDeviceCategory.Peripheral);
+        await Assert.That(mouse.IsLowEnergy).IsFalse();
+        await Assert.That(mouse.IsConnected == true).IsTrue();
+
+        BluetoothDeviceMetrics band = merged.FindByAddress("AA:BB:CC:DD:EE:03");
+        await Assert.That(band.Category).IsEqualTo(BluetoothDeviceCategory.OtherLowEnergy);
+        await Assert.That(band.IsConnected).IsNull();
+
+        // Missing name falls back to address, then 未知设备; never merges weak identities.
+        BluetoothDeviceMetrics noName = merged.FindByAddress("AA:BB:CC:DD:EE:04");
+        await Assert.That(noName.Name).IsEqualTo("AA:BB:CC:DD:EE:04");
+        int mysteryCount = 0;
+        int unknownNameCount = 0;
+        foreach (BluetoothDeviceMetrics device in merged)
+        {
+            if (device.Address.Length == 0 && device.Name == "Mystery")
+            {
+                mysteryCount++;
+            }
+
+            if (device.Address.Length == 0 && device.Name == "未知设备")
+            {
+                unknownNameCount++;
+            }
+        }
+
+        await Assert.That(mysteryCount).IsEqualTo(2);
+        await Assert.That(unknownNameCount).IsEqualTo(1);
+
+        // Connected devices sort first; then name, then address.
+        await Assert.That(merged[0].Name).IsEqualTo("Mouse");
+        await Assert.That(merged[0].IsConnected == true).IsTrue();
+    }
+
+    [Test]
+    public async Task Bluetooth_source_is_inactive_by_default_ttl_hit_and_inactive_does_zero_calls()
+    {
+        await Assert.That(WindowsBluetoothSource.Ttl).IsEqualTo(TimeSpan.FromSeconds(2));
+        await Assert.That(WindowsBluetoothSource.StaleAfter).IsEqualTo(TimeSpan.FromSeconds(5));
+        await Assert.That(WindowsBluetoothSource.UnavailableAfter).IsEqualTo(TimeSpan.FromSeconds(10));
+
+        var time = new StepTimeProvider();
+        var collector = new FakeCollector();
+        using var source = new WindowsBluetoothSource(time, collector, WindowsBluetoothSource.Ttl, WindowsBluetoothSource.StaleAfter, WindowsBluetoothSource.UnavailableAfter);
+        Result<BluetoothMetrics> inactive = await source.ReadAsync();
+        await source.ReadAsync();
+        await Assert.That(collector.Calls).IsEqualTo(0);
+        await Assert.That(inactive.IsSuccess).IsTrue();
+        await Assert.That(inactive.Value!.IsPresent).IsFalse();
+
+        // First activation triggers an immediate refresh.
+        source.SetActive(true);
+        await WaitUntilAsync(() => source.RefreshCount == 1 && !source.IsRefreshing);
+        await Assert.That(collector.Calls).IsEqualTo(1);
+        Result<BluetoothMetrics> read = await source.ReadAsync();
+        await Assert.That(read.Value!.IsPresent).IsTrue();
+        await Assert.That(read.Value.Devices).HasSingleItem();
+
+        // TTL hit: multiple reads inside 2 s do not refresh again.
+        time.Advance(TimeSpan.FromSeconds(1));
+        await source.ReadAsync();
+        await source.ReadAsync();
+        await Assert.That(collector.Calls).IsEqualTo(1);
+
+        // TTL expiry: next read triggers one refresh; after completion new metrics are returned.
+        collector.Handler = _ => Task.FromResult(Result<BluetoothMetrics>.Success(SampleMetrics("Refreshed Adapter", 0)));
+        time.Advance(TimeSpan.FromMilliseconds(1100));
+        await source.ReadAsync();
+        await WaitUntilAsync(() => source.RefreshCount == 2 && !source.IsRefreshing);
+        await Assert.That(collector.Calls).IsEqualTo(2);
+        Result<BluetoothMetrics> refreshed = await source.ReadAsync();
+        await Assert.That(refreshed.Value!.AdapterName).IsEqualTo("Refreshed Adapter");
+        await Assert.That(refreshed.Value.Devices).IsEmpty();
+
+        // Leaving the page stops all platform calls; cache remains until UnavailableAfter then Unavailable.
+        source.SetActive(false);
+        time.Advance(TimeSpan.FromSeconds(5));
+        await source.ReadAsync();
+        await Assert.That(collector.Calls).IsEqualTo(2);
+        await Assert.That((await source.ReadAsync()).Value!.IsPresent).IsTrue();
+        time.Advance(TimeSpan.FromSeconds(6));
+        Result<BluetoothMetrics> expired = await source.ReadAsync();
+        await Assert.That(expired.Value!.IsPresent).IsFalse();
+        await Assert.That(collector.Calls).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task Bluetooth_source_ttl_expiry_single_flight_coalesces_concurrent_reads()
+    {
+        var time = new StepTimeProvider();
+        var firstGate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        int handlerCalls = 0;
+        var collector = new FakeCollector
+        {
+            Handler = async _ =>
+            {
+                Interlocked.Increment(ref handlerCalls);
+                if (handlerCalls == 1)
+                {
+                    await firstGate.Task.ConfigureAwait(false);
+                }
+
+                return Result<BluetoothMetrics>.Success(SampleMetrics());
+            },
+        };
+        using var source = new WindowsBluetoothSource(time, collector, WindowsBluetoothSource.Ttl, WindowsBluetoothSource.StaleAfter, WindowsBluetoothSource.UnavailableAfter);
+        source.SetActive(true);
+        await WaitUntilAsync(() => handlerCalls == 1);
+        for (int i = 0; i < 5; i++)
+        {
+            await source.ReadAsync();
+            time.Advance(TimeSpan.FromMilliseconds(200));
+        }
+
+        await Assert.That(collector.Calls).IsEqualTo(1);
+        await Assert.That(collector.MaxConcurrent).IsEqualTo(1);
+        firstGate.SetResult(true);
+        await WaitUntilAsync(() => source.RefreshCount == 1 && !source.IsRefreshing);
+
+        // TTL expired while active; a burst of reads starts at most one refresh (single-flight).
+        time.Advance(TimeSpan.FromSeconds(3));
+        for (int i = 0; i < 5; i++)
+        {
+            await source.ReadAsync();
+        }
+
+        await WaitUntilAsync(() => collector.Calls == 2);
+        await WaitUntilAsync(() => source.RefreshCount == 2 && !source.IsRefreshing);
+        await Assert.That(collector.Calls).IsEqualTo(2);
+        await Assert.That(collector.MaxConcurrent).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Bluetooth_source_failure_keeps_last_success_until_unavailable_after_then_recovers()
+    {
+        var time = new StepTimeProvider();
+        var collector = new FakeCollector();
+        using var source = new WindowsBluetoothSource(time, collector, WindowsBluetoothSource.Ttl, WindowsBluetoothSource.StaleAfter, WindowsBluetoothSource.UnavailableAfter);
+        source.SetActive(true);
+        await WaitUntilAsync(() => source.RefreshCount == 1 && !source.IsRefreshing);
+        await Assert.That(source.SuccessCount).IsEqualTo(1);
+
+        // TTL expired, refresh fails: last success is retained within UnavailableAfter.
+        time.Advance(TimeSpan.FromSeconds(2100 / 1000d));
+        collector.Handler = _ => Task.FromResult(Result<BluetoothMetrics>.Failure(WinTaskErrorCodes.SourceFailed, "bt-failed", "bluetooth"));
+        await source.ReadAsync();
+        await WaitUntilAsync(() => source.RefreshCount == 2 && !source.IsRefreshing);
+        await Assert.That(source.FailureCount).IsEqualTo(1);
+        await Assert.That(source.LastError).IsEqualTo(WinTaskErrorCodes.SourceFailed);
+        Result<BluetoothMetrics> retained = await source.ReadAsync();
+        await Assert.That(retained.Value!.IsPresent).IsTrue();
+
+        // Inactive past UnavailableAfter: cache is no longer returned as usable.
+        source.SetActive(false);
+        time.Advance(TimeSpan.FromSeconds(9));
+        Result<BluetoothMetrics> unavailable = await source.ReadAsync();
+        await Assert.That(unavailable.Value!.IsPresent).IsFalse();
+
+        // Re-entering the page triggers immediate refresh; recovery returns fresh metrics.
+        collector.Handler = _ => Task.FromResult(Result<BluetoothMetrics>.Success(SampleMetrics("Recovered Adapter")));
+        source.SetActive(true);
+        await WaitUntilAsync(() => source.RefreshCount == 3 && !source.IsRefreshing);
+        Result<BluetoothMetrics> recovered = await source.ReadAsync();
+        await Assert.That(recovered.Value!.IsPresent).IsTrue();
+        await Assert.That(recovered.Value.AdapterName).IsEqualTo("Recovered Adapter");
+        await Assert.That(source.SuccessCount).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task Bluetooth_source_dispose_cancels_inflight_refresh_and_stops_calls()
+    {
+        var time = new StepTimeProvider();
+        var started = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var canceled = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var collector = new FakeCollector
+        {
+            Handler = async cancellationToken =>
+            {
+                started.TrySetResult(true);
+                try
+                {
+                    await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    canceled.TrySetResult(true);
+                    throw;
+                }
+
+                return Result<BluetoothMetrics>.Success(SampleMetrics());
+            },
+        };
+        var source = new WindowsBluetoothSource(time, collector, WindowsBluetoothSource.Ttl, WindowsBluetoothSource.StaleAfter, WindowsBluetoothSource.UnavailableAfter);
+        source.SetActive(true);
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        await Assert.That(source.IsRefreshing).IsTrue();
+        source.Dispose();
+        await canceled.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        await WaitUntilAsync(() => !source.IsRefreshing);
+        int callsAfterDispose = collector.Calls;
+        source.SetActive(true);
+        Result<BluetoothMetrics> disposed = await source.ReadAsync();
+        await Task.Delay(50);
+        await Assert.That(collector.Calls).IsEqualTo(callsAfterDispose);
+        await Assert.That(disposed.Value!.IsPresent).IsFalse();
+        source.Dispose();
+    }
+
+    [Test]
+    public async Task Bluetooth_real_collector_completes_within_timeout_and_returns_valid_shape()
+    {
+        using var collector = new WinRtBluetoothCollector();
+        Result<BluetoothMetrics> result = await collector.CollectAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(15));
+        if (!result.IsSuccess)
+        {
+            // Enumeration timeout is an acceptable degraded result on machines without usable Bluetooth services.
+            await Assert.That(result.Error!.Code).IsEqualTo(WinTaskErrorCodes.SourceFailed);
+            return;
+        }
+
+        BluetoothMetrics metrics = result.Value!;
+        if (!metrics.IsPresent)
+        {
+            await Assert.That(metrics.RadioState).IsEqualTo(BluetoothRadioState.Unknown);
+            await Assert.That(metrics.Devices).IsEmpty();
+            return;
+        }
+
+        await Assert.That(metrics.Devices.Count).IsGreaterThanOrEqualTo(0);
+        if (!string.IsNullOrEmpty(metrics.Address))
+        {
+            await Assert.That(BluetoothFormat.TryNormalizeAddress(metrics.Address, out _)).IsTrue();
+        }
+
+        for (int i = 0; i < metrics.Devices.Count; i++)
+        {
+            BluetoothDeviceMetrics device = metrics.Devices[i];
+            await Assert.That(device.Name).IsNotEmpty();
+            if (device.Address.Length > 0)
+            {
+                await Assert.That(BluetoothFormat.TryNormalizeAddress(device.Address, out _)).IsTrue();
+            }
+        }
+
+        if (metrics.RadioState is BluetoothRadioState.Off or BluetoothRadioState.Disabled)
+        {
+            await Assert.That(metrics.Connectable).IsNull();
+            await Assert.That(metrics.Discoverable).IsNull();
+        }
+    }
+}
+
+internal static class BluetoothTestExtensions
+{
+    public static BluetoothDeviceMetrics FindByAddress(this IReadOnlyList<BluetoothDeviceMetrics> devices, string address)
+    {
+        for (int i = 0; i < devices.Count; i++)
+        {
+            if (string.Equals(devices[i].Address, address, StringComparison.OrdinalIgnoreCase))
+            {
+                return devices[i];
+            }
+        }
+
+        throw new InvalidOperationException("Device not found: " + address);
+    }
+}

@@ -700,6 +700,7 @@ public static class ShellStyles
         .res-net { --res-color: #f59e0b; --res-soft: rgba(245, 158, 11, 0.14); }
         .res-gpu { --res-color: #06b6d4; --res-soft: rgba(6, 182, 212, 0.12); }
         .res-battery { --res-color: #22c55e; --res-soft: rgba(34, 197, 94, 0.12); }
+        .res-bluetooth { --res-color: #3b82f6; --res-soft: rgba(59, 130, 246, 0.12); }
         .res-npu { --res-color: #6366f1; --res-soft: rgba(99, 102, 241, 0.12); }
         .wt-res-chart { width: 88px; height: 50px; flex: none; padding: 3px; border-radius: 8px; border: none; background: var(--wt-muted); overflow: hidden; }
         .wt-mini-chart-svg { display: block; width: 100%; height: 100%; }
@@ -955,6 +956,41 @@ public static class ShellStyles
         .wt-page-performance .wt-stat-swatch.swatch-receive { background: #3b82f6; }
         .wt-page-performance .wt-sr-val { color: var(--wt-fg2); font-size: 24px; font-weight: 400; line-height: 1.15; letter-spacing: -0.01em; text-align: left; font-variant-numeric: tabular-nums; white-space: nowrap; justify-self: start; }
         .wt-page-performance .wt-stats-card.is-network .wt-sr-val { font-size: 28px; }
+        .wt-page-performance .wt-res-bt-tile {
+            flex: 0 0 30%; width: 30%; min-width: 64px; max-width: 104px; align-self: stretch; max-height: 56px; margin: auto 0;
+            display: flex; align-items: center; justify-content: center; border-radius: 6px; border: none;
+            background: rgba(59, 130, 246, 0.14); color: #3b82f6; box-sizing: border-box;
+        }
+        .wt-app[data-wt-dark="true"] .wt-page-performance .wt-res-bt-tile { background: rgba(59, 130, 246, 0.18); color: #7aa9ff; }
+        .wt-page-performance .wt-perf-head-main.is-bluetooth { flex-direction: column; align-items: stretch; gap: 2px; }
+        .wt-page-performance .wt-perf-head-pair { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; min-width: 0; }
+        .wt-page-performance .wt-perf-head-pair .wt-perf-head-left { flex: none; }
+        .wt-page-performance .wt-perf-head-pair .wt-perf-head-model { flex: 0 1 auto; text-align: right; min-width: 0; }
+        .wt-page-performance .wt-perf-head-pair .wt-perf-head-sub { flex: 1 1 auto; }
+        .wt-page-performance .wt-perf-head-pair .wt-perf-head-sub.is-count { flex: 0 0 auto; text-align: right; font-variant-numeric: tabular-nums; }
+        .wt-page-performance .wt-perf-overview.is-bluetooth {
+            display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; gap: 12px; overflow: hidden;
+        }
+        .wt-page-performance .wt-bt-device-card { min-height: 0; display: flex; flex-direction: column; padding: 4px 2px 0; overflow: hidden; }
+        .wt-page-performance .wt-bt-device-list { flex: 1 1 0; min-height: 0; overflow-y: auto; overflow-x: hidden; display: flex; flex-direction: column; gap: 4px; padding: 0 2px 4px; }
+        .wt-page-performance .wt-bt-device {
+            display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 6px 10px; border-radius: 6px;
+            background: var(--wt-surface); min-width: 0; box-sizing: border-box;
+        }
+        .wt-page-performance .wt-bt-device:hover { background: var(--wt-res-hover); }
+        .wt-page-performance .wt-bt-dot { width: 8px; height: 8px; border-radius: 999px; flex: none; background: var(--wt-muted-2); box-sizing: border-box; }
+        .wt-page-performance .wt-bt-dot.is-connected { background: var(--wt-success, #22c55e); }
+        .wt-page-performance .wt-bt-dot.is-disconnected { background: var(--wt-muted-2); }
+        .wt-page-performance .wt-bt-dot.is-unknown { background: transparent; border: 1.5px solid var(--wt-muted-2); }
+        .wt-page-performance .wt-bt-device-text { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+        .wt-page-performance .wt-bt-device-name { font-size: 13px; font-weight: 600; color: var(--wt-fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .wt-page-performance .wt-bt-device-meta { display: flex; align-items: center; gap: 4px; min-width: 0; font-size: 11.5px; color: var(--wt-muted-fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .wt-page-performance .wt-bt-address { font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace; font-variant-numeric: tabular-nums; }
+        .wt-page-performance .wt-bt-device-status { flex: none; font-size: 12px; color: var(--wt-muted-fg); white-space: nowrap; }
+        .wt-page-performance .wt-bt-device-status.is-connected { color: var(--wt-success, #22c55e); font-weight: 500; }
+        .wt-page-performance .wt-bt-device-status.is-disconnected { color: var(--wt-muted-fg); }
+        .wt-page-performance .wt-bt-device-status.is-unknown { color: var(--wt-muted-2); }
+        .wt-page-performance .wt-bt-empty { display: flex; align-items: center; justify-content: center; flex: 1 1 auto; min-height: 120px; color: var(--wt-muted-fg); font-size: 12.5px; }
         .wt-page-performance .wt-hw-rows { display: flex; flex-direction: column; gap: 4px; margin-top: 0; min-width: 0; }
         .wt-page-performance .wt-hw-row { display: flex; align-items: baseline; justify-content: space-between; gap: 14px; padding: 0; min-width: 0; }
         .wt-page-performance .wt-hw-label { font-size: 12px; font-weight: 400; color: var(--wt-muted-fg); white-space: nowrap; min-width: 0; flex: none; }

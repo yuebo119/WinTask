@@ -24,6 +24,11 @@ public sealed unsafe class WindowsProcessMetadataResolver : IProcessMetadataReso
     private readonly PackageManifestCache _packageManifests = new();
     private readonly ServicePidNameIndex _serviceNames = new();
 
+    /// <summary>Redacted manifest cache counters (no package paths or names) for local probe output.</summary>
+    public string ManifestCacheSummary => _packageManifests.Describe();
+
+    internal PackageManifestCache PackageManifestCache => _packageManifests;
+
     public ValueTask<Result<ProcessMetadata>> ResolveAsync(ProcessKey key, CancellationToken cancellationToken = default) =>
         ResolveAsync(key, null, cancellationToken);
 

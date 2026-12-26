@@ -136,42 +136,170 @@ internal static unsafe class PackageIdentityProbe
     }
 }
 
-/// <summary>Bounded cache for manifest-derived display name, logo and visible-app count per package.</summary>
+/// <summary>
+/// Bounded cache for manifest-derived display name, logo and visible-app count per package.
+/// GR-05: failed reads are negative-cached for a bounded TTL (default 30 s, bounded retry count)
+/// so resolution never touches disk every call; a package version change has a new
+/// PackageFullName so it naturally receives a fresh entry, and known single/multi-app results
+/// stay authoritative (the conservative pkg:/aumid: grouping rules live in ProcessMetricsTracker).
+/// </summary>
 internal sealed class PackageManifestCache
 {
     private const int MaxEntries = 256;
+    private const int MaxFailuresPerEntry = 5;
     private readonly Lock _gate = new();
-    private readonly Dictionary<string, PackageManifestInfo> _cache = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, Entry> _cache = new(StringComparer.OrdinalIgnoreCase);
     private readonly Queue<string> _order = new();
+    private readonly TimeProvider _time;
+    private readonly long _negativeTtlMs;
+    private readonly Func<string, string?, PackageManifestInfo> _loader;
+    private long _knownHits;
+    private long _negativeHits;
+    private long _retryAttempts;
+    private long _retrySuccesses;
+    private long _evictions;
+
+    internal PackageManifestCache(TimeProvider? timeProvider = null, TimeSpan? negativeTtl = null, Func<string, string?, PackageManifestInfo>? loader = null)
+    {
+        _time = timeProvider ?? TimeProvider.System;
+        _negativeTtlMs = (long)Math.Max(0d, (negativeTtl ?? TimeSpan.FromSeconds(30)).TotalMilliseconds);
+        _loader = loader ?? Load;
+    }
+
+    public long KnownHits => Interlocked.Read(ref _knownHits);
+
+    public long NegativeHits => Interlocked.Read(ref _negativeHits);
+
+    public long RetryAttempts => Interlocked.Read(ref _retryAttempts);
+
+    public long RetrySuccesses => Interlocked.Read(ref _retrySuccesses);
+
+    public long Evictions => Interlocked.Read(ref _evictions);
+
+    public int Count
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _cache.Count;
+            }
+        }
+    }
 
     internal PackageManifestInfo Get(string packageFullName, string? aumid)
     {
+        long nowUnixMs = _time.GetUtcNow().ToUnixTimeMilliseconds();
+        bool retry = false;
+        int previousFailures = 0;
         lock (_gate)
         {
-            if (_cache.TryGetValue(packageFullName, out PackageManifestInfo cached))
+            if (_cache.TryGetValue(packageFullName, out Entry? entry) && entry is not null)
             {
-                return cached;
+                if (entry.Info.IsKnown)
+                {
+                    Interlocked.Increment(ref _knownHits);
+                    return entry.Info;
+                }
+
+                if (nowUnixMs < entry.NextRetryUnixMs || entry.Failures >= MaxFailuresPerEntry)
+                {
+                    Interlocked.Increment(ref _negativeHits);
+                    return entry.Info;
+                }
+
+                retry = true;
+                previousFailures = entry.Failures;
             }
         }
 
-        PackageManifestInfo loaded = Load(packageFullName, aumid);
+        if (retry)
+        {
+            Interlocked.Increment(ref _retryAttempts);
+        }
+
+        PackageManifestInfo loaded = _loader(packageFullName, aumid);
+        bool known = loaded.IsKnown;
+        if (retry && known)
+        {
+            Interlocked.Increment(ref _retrySuccesses);
+        }
+
         lock (_gate)
         {
-            if (_cache.TryGetValue(packageFullName, out PackageManifestInfo raced))
+            if (_cache.TryGetValue(packageFullName, out Entry? raced) && raced is not null)
             {
-                return raced;
+                // Another caller completed while we loaded: prefer a known result, otherwise keep
+                // the negative entry with updated failure count and retry deadline.
+                if (raced.Info.IsKnown)
+                {
+                    Interlocked.Increment(ref _knownHits);
+                    return raced.Info;
+                }
+
+                int racedFailures = retry
+                    ? Math.Min(previousFailures + 1, MaxFailuresPerEntry)
+                    : Math.Min(raced.Failures + 1, MaxFailuresPerEntry);
+                _cache[packageFullName] = new Entry(loaded, nowUnixMs + _negativeTtlMs, known ? 0 : racedFailures);
+                return loaded;
             }
 
-            if (_cache.Count >= MaxEntries && _order.TryDequeue(out string? oldest))
+            if (_cache.Count >= MaxEntries && _order.TryDequeue(out string? oldest) && oldest is not null)
             {
-                _cache.Remove(oldest);
+                if (_cache.Remove(oldest))
+                {
+                    Interlocked.Increment(ref _evictions);
+                }
             }
 
-            _cache[packageFullName] = loaded;
+            int failures = retry ? Math.Min(previousFailures + 1, MaxFailuresPerEntry) : 0;
+            _cache[packageFullName] = new Entry(loaded, nowUnixMs + _negativeTtlMs, failures);
             _order.Enqueue(packageFullName);
         }
 
         return loaded;
+    }
+
+    internal void Invalidate(string packageFullName)
+    {
+        lock (_gate)
+        {
+            _cache.Remove(packageFullName);
+        }
+    }
+
+    internal void Clear()
+    {
+        lock (_gate)
+        {
+            _cache.Clear();
+            _order.Clear();
+        }
+    }
+
+    internal string Describe()
+    {
+        lock (_gate)
+        {
+            int known = 0;
+            int negative = 0;
+            foreach (Entry entry in _cache.Values)
+            {
+                if (entry.Info.IsKnown)
+                {
+                    known++;
+                }
+                else
+                {
+                    negative++;
+                }
+            }
+
+            System.Globalization.CultureInfo inv = System.Globalization.CultureInfo.InvariantCulture;
+            return string.Create(
+                inv,
+                $"manifestCache.entries={_cache.Count},known={known},negative={negative},knownHits={_knownHits},negativeHits={_negativeHits},retryAttempts={_retryAttempts},retrySuccesses={_retrySuccesses},evictions={_evictions}");
+        }
     }
 
     private static PackageManifestInfo Load(string packageFullName, string? aumid)
@@ -192,6 +320,8 @@ internal sealed class PackageManifestCache
             return default;
         }
     }
+
+    private sealed record Entry(PackageManifestInfo Info, long NextRetryUnixMs, int Failures);
 }
 
 /// <summary>

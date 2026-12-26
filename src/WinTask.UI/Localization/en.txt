@@ -2583,3 +2583,28 @@ GPU 引擎视图：单引擎 || GPU engine view: Single-engine
 按统一分组规则聚合显示进程。 || Group and show processes with the unified grouping rules.
 页面不可用 || Page unavailable
 无法显示此页面，请从顶部标签切换其他页面。 || This page cannot be displayed. Switch pages from the tabs at the top.
+信号强度 || Signal strength
+DNS 名称 || DNS name
+数据源 || Sources
+新鲜 || Fresh
+过期 || Stale
+蓝牙 || Bluetooth
+[bluetooth] 已关闭 || Off
+已断开 || Disconnected
+可连接 || Connectable
+可发现 || Discoverable
+蓝牙地址 || Bluetooth address
+无线电状态 || Radio state
+已配对 || Paired
+已配对和已连接的设备 || Paired and connected devices
+没有已配对或已连接的设备 || No paired or connected devices
+蓝牙设备列表 || Bluetooth devices
+音频 || Audio
+计算机 || Computer
+电话 || Phone
+外设 || Peripheral
+可穿戴 || Wearable
+其他 (BLE) || Other (BLE)
+制造商 || Manufacturer
+{connected} 已连接 / {paired} 已配对 || {0} connected / {1} paired
+{name}，{category}，{address}，{status} || {0}, {1}, {2}, {3}

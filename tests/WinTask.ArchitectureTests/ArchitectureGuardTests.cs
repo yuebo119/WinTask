@@ -143,6 +143,63 @@ public sealed class ArchitectureGuardTests
     }
 
     [Test]
+    public async Task Winrt_references_are_confined_to_windows_bluetooth_and_use_stable_projection()
+    {
+        var problems = new List<string>();
+        int bluetoothWinRtFiles = 0;
+        var winrtNamespace = new System.Text.RegularExpressions.Regex(
+            @"\b(?:Windows\.(?:Devices|Foundation|Storage|ApplicationModel|System|UI|Globalization|Management|Networking|Security|Data)\b|WinRT\.)",
+            System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+        foreach (string file in RepoGuard.EnumerateFiles("src", "*.cs"))
+        {
+            string code = RepoGuard.StripCommentsAndStrings(RepoGuard.ReadText(file));
+            if (!winrtNamespace.IsMatch(code))
+            {
+                continue;
+            }
+
+            if (!file.StartsWith("src/WinTask.Windows/Bluetooth/", StringComparison.Ordinal))
+            {
+                problems.Add($"{file}: WinRT 引用只允许位于 src/WinTask.Windows/Bluetooth/（ADR-0053）");
+            }
+            else
+            {
+                bluetoothWinRtFiles++;
+            }
+        }
+
+        string windowsProject = RepoGuard.ReadText("src/WinTask.Windows/WinTask.Windows.csproj");
+        if (!windowsProject.Contains("<TargetFramework>net11.0-windows10.0.19041.0</TargetFramework>", StringComparison.Ordinal))
+        {
+            problems.Add("WinTask.Windows.csproj 必须使用 net11.0-windows10.0.19041.0（ADR-0053）");
+        }
+
+        if (!windowsProject.Contains("<TargetPlatformMinVersion>10.0.19041.0</TargetPlatformMinVersion>", StringComparison.Ordinal))
+        {
+            problems.Add("WinTask.Windows.csproj 必须设置 TargetPlatformMinVersion=10.0.19041.0");
+        }
+
+        if (!windowsProject.Contains("<WindowsSdkPackageVersion>10.0.26100.87</WindowsSdkPackageVersion>", StringComparison.Ordinal))
+        {
+            problems.Add("WinTask.Windows.csproj 必须固定稳定 SDK 投影 10.0.26100.87（禁止 preview 投影）");
+        }
+
+        if (!windowsProject.Contains("<AllowUnsafeBlocks>true</AllowUnsafeBlocks>", StringComparison.Ordinal))
+        {
+            problems.Add("WinTask.Windows.csproj 必须保留 AllowUnsafeBlocks（CsWinRT AOT shim 需要）");
+        }
+
+        string centralPackages = RepoGuard.ReadText("Directory.Packages.props");
+        if (centralPackages.Contains("CsWinRT", StringComparison.OrdinalIgnoreCase))
+        {
+            problems.Add("禁止引入 Microsoft.Windows.CsWinRT 包：SDK 投影 + 外部类型 shim 已满足 B0（ADR-0053）");
+        }
+
+        await Assert.That(string.Join("\n", problems)).IsEqualTo(string.Empty);
+        await Assert.That(bluetoothWinRtFiles).IsGreaterThan(0).Because("WinRT guard must fail if the allowed Bluetooth directory loses its WinRT references (no vacuous green)");
+    }
+
+    [Test]
     public async Task Suppress_message_attributes_carry_a_justification()
     {
         var violations = new List<string>();

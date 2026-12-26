@@ -236,15 +236,18 @@ public sealed record ProcessSample(
 
 | 状态 | 采样间隔 | 说明 |
 |---|---|---|
-| 前台可见 | 1 s（可配 0.5/1/2/5） | 默认 1 s；0.5 s 只对核心项 |
+| 前台可见 | 1 s（可配 0.5/1/2/5） | 默认 1 s；每拍动态源共用固定节拍 |
 | 最小化 | 5 s（可配） | 降低 CPU/耗电 |
 | 隐藏到托盘 | 5 s（可配） | 规则/历史可继续 |
-| 暂停刷新 | UI 停止更新 | 历史/规则可按设置继续或暂停 |
-| 高负载 | 自适应放宽到 2 s | 保证系统本身不因监控变慢 |
+| 暂停刷新 | UI 停止更新 | 历史/规则可按设置继续或暂停；恢复对齐下一拍并重置速率基线 |
+| 高负载 | 保持固定节拍（不补拍、不追帧） | 到发布截止发布已有真实值；未完成/失败源按源级策略标 `Stale`/`Unavailable`（ADR-0052） |
 
+- Latest-Truth 采样（ADR-0052）：每拍动态源各自拥有常驻后台 worker 与单飞邮箱（触发合并、每源最多一个在途）；`sourceBudget = min(interval × 40%, 300 ms)`、`publishCutoff = min(interval × 50%, 400 ms)`；发布器不等待全部源，到截止用各源最新槽合成不可变快照，迟到结果经 50 ms 合并窗口最多补发一次；`SnapshotStore` 只保留最新快照，UI 不积压历史帧；
+- 源级时间戳与新鲜度：源内按真实单调时间差计算速率，失败/超时/暂停恢复重置基线且首有效样本速率 N/A；默认 `StaleAfter = max(2 × expectedInterval, 2.5 s)`、`UnavailableAfter = max(4 × expectedInterval, 10 s)`；`SourceSnapshotState` 侧挂在快照上供 UI/本地诊断读取，不改变 CLI/MCP/历史 schema；
+- 硬件/蓝牙按需源：硬件概览懒加载后台缓存；蓝牙仅性能页可见时按 TTL 2 s 单飞刷新（非活动态零 WinRT/Win32 调用），不占每拍 worker（ADR-0053）；
 - ETW 事件只叠加增量，不触发全量快照；新进程先显示身份并标 `countersPending`，计数下次快照补齐；
 - 用户切页/选中/展开不触发采样；只有用户点“刷新”才强制一次全量；
-- 采样线程 `ThreadPriority.BelowNormal`，UI 主线程 `HIGH_PRIORITY_CLASS`（启动时设置）。
+- 采样线程与源 worker 使用 `ThreadPriority.Normal`（源在独立常驻线程隔离），UI 主线程 `HIGH_PRIORITY_CLASS`（启动时设置）；网络拓扑/地址/驱动元数据 5 s TTL 并由接口集合变化立即失效（ADR-0052）。
 
 ---
 
@@ -459,6 +462,7 @@ UI 发起 ProcessCommand(ProcessKey, Kind, Options)
 - 运行时白名单：AwAUI/Shadcn/Tailwind/Charts/Lucide、`Microsoft.Data.Sqlite` + SQLite 原生库（0.3.0，单文件内嵌校验释放）、TUnit/Headless（测试）；其他新增必须写 ADR；
 - 禁止运行期反射、`Type.GetType`、`Assembly.Load`、`dynamic`、表达式编译、EF Core、Newtonsoft、WMI/System.Management；
 - 源生成：System.Text.Json、GeneratedComInterface、CsWin32、LibraryImport、AwAUI `.awaui`；
+- WinRT 窄例外（ADR-0053）：仅允许 `src/WinTask.Windows/Bluetooth/` 引用 `Windows.Devices.*`/WinRT 投影，用于只读蓝牙采集；Windows 项目 TFM 为 `net11.0-windows10.0.19041.0`（min 19041）、稳定 SDK 投影 `10.0.26100.87`，并以 `[assembly: GeneratedWinRTExposedExternalType(typeof(string[]))]` + `AllowUnsafeBlocks` 支持 AOT 下的 `FindAllAsync(selector, string[] properties)`；Domain/Engine/UI/Storage/Desktop 不得引用 WinRT 类型；不引入第三方蓝牙库、CsWinRT 包或外部进程；
 - 第三方必须 AOT/trim 干净、干净 VM 启动、许可兼容、SBOM、漏洞审计；
 - 中央包管理 + `packages.lock.json` 锁死；不修改 AwAUI 源码；缺能力用公共原语或上游。
 

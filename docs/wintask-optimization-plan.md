@@ -2,8 +2,8 @@
 
 | 项目 | 内容 |
 |---|---|
-| 文档版本 | v4.0（2026-12-26，三方案合一：ADR-0050 分组规则、优化方案 v3.0、蓝牙方案 v2.0） |
-| 状态 | 待评审、分项实施；RT 系列未实施；GR 系列为 ADR-0050 已落地规则的剩余收尾/条件项；BT 系列未实施 |
+| 文档版本 | v4.1（2026-12-26，按 v4.0 最优方案实施；新增 ADR-0052/0053 与实施验证记录） |
+| 状态 | 已实施（2026-12-26）：RT-01～RT-09、GR-04、GR-05、BT-01～BT-05 落地；BT-06 自动化/探针/AOT/发布门禁已执行，Win11 实机与无线电开启硬件矩阵待物理环境；GR-01/02/03 按证据条件保持现状（仅只读探针/扩展缝），GR-06 待物理 Win11 环境；详细结果与未验证项见 [0.4.0 验证记录](wintask-0.4.0-verification.md) §41 |
 | 目标版本 | 0.4.0 后续批次与 0.5.0；按 `0.x.0` 逐项叠加，`0.x.y` 仅处理缺陷/安全/小体验 |
 | 合并来源 | [ADR-0050](adr/0050-win11-aligned-identity-and-tree-grouping.md)、[性能页蓝牙支持方案](wintask-bluetooth-plan.md)（两份均已改为跳转归档）；原优化方案 v3.0（本文件前身） |
 | 关联文档 | [架构设计](wintask-architecture-design.md)、[任务与验收表](wintask-task-list.md)、[历史优化任务清单](wintask-optimization-task-list.md)、[指标定义](wintask-metrics-spec.md)、[UI/UX 规格](wintask-ui-ux-spec.md)、[测试与性能计划](wintask-test-performance-plan.md)、[安全与 IPC 设计](wintask-security-ipc-design.md)、[0.4.0 验证记录](wintask-0.4.0-verification.md)、[ADR 索引](adr/README.md) |
@@ -673,3 +673,4 @@ public sealed record BluetoothMetrics
 | 蓝牙 v1.0 | 2026-12-26 | 初版：基于 WinRT 放宽与只读探针，给出蓝牙数据模型、采集、UI、测试与阶段计划 |
 | 蓝牙 v2.0 | 2026-12-26 | 逐项审计重写：按需激活/TTL、删除电量/GATT、`DeviceWatcher`/事件、`FromIdAsync` 回退、主机名回退、冗余字段、多适配器、未验证类别与 26100/preview 预设；明确蓝牙无概览/详情分段与无图表；补强 B0 AOT/依赖门禁、失败策略、验收定义 |
 | v4.0 | 2026-12-26 | 三方案合一：将 ADR-0050 分组规则/收尾项、优化方案 v3.0、蓝牙方案 v2.0 合并为本文件；新增 GR-01～GR-06 与 BT-01～BT-06 详细任务；统一 Latest-Truth 架构、蓝牙按需源集成、测试/性能门禁、风险与回滚；原 ADR-0050 与蓝牙方案改为跳转归档并更新文档索引 |
+| v4.1 | 2026-12-26 | 按最优方案实施记录：新增 ADR-0052（Latest-Truth 采样/新鲜度）与 ADR-0053（蓝牙只读页与 WinRT 窄例外）；RT-01～RT-09、GR-04/GR-05、BT-01～BT-05 落地，BT-06 自动化/探针/AOT 门禁执行；GR-01/02/03 保持现状、GR-06 与 Win11 蓝牙实机矩阵未验证并记入 0.4.0 验证记录 §41 |
