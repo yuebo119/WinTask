@@ -656,6 +656,78 @@ public sealed class ProcessTableHeadlessTests
     }
 
     [Test]
+    public async Task Tree_view_nodes_toggle_with_double_click_like_group_rows()
+    {
+        AppRuntime runtime = CreateRuntime(snapshotSource: new TreeProcessSource());
+        await runtime.Sampler.SampleOnceAsync();
+        await runtime.Sampler.SampleOnceAsync();
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames(20);
+        AppModel model = page.Model!;
+        model.SetViewMode(ProcessViewMode.Tree);
+        host.RunFrames(20);
+
+        Element scroll = await Assert.That(host.FindAll(e => HasClass(e, "wt-pt-scroll"))).HasSingleItem();
+        Rect scrollRect = scroll.GetBoundingClientRect();
+        double rowHeight = model.Settings.Appearance.Density == RowDensity.Compact ? 28d : 32d;
+
+        int IndexOfPid(uint pid) => Array.FindIndex(model.BuildViewRows(), r => r.IsProcess && r.Row.Pid == pid);
+        void DoubleClickRow(int index)
+        {
+            double x = scrollRect.Left + 140;
+            double y = scrollRect.Top + (index * rowHeight) + (rowHeight / 2d);
+            for (int click = 0; click < 2; click++)
+            {
+                SendPointer(host, RawPointerEventType.Down, x, y, PointerButtons.Left, PointerButtons.Left);
+                host.RunFrames(1);
+                SendPointer(host, RawPointerEventType.Up, x, y, PointerButtons.Left, PointerButtons.None);
+                host.RunFrames(1);
+            }
+
+            host.RunFrames(10);
+        }
+
+        ProcessViewRow[] rows = model.BuildViewRows();
+        int zcodeIndex = IndexOfPid(100);
+        await Assert.That(zcodeIndex).IsGreaterThanOrEqualTo(0);
+        await Assert.That(rows[zcodeIndex].ChildCount).IsGreaterThan(0);
+        await Assert.That(rows[zcodeIndex].IsExpanded).IsFalse().Because("tree nodes start collapsed");
+
+        DoubleClickRow(zcodeIndex);
+        rows = model.BuildViewRows();
+        await Assert.That(rows.Single(r => r.IsProcess && r.Row.Pid == 100).IsExpanded).IsTrue().Because("double-click expands the tree node");
+        await Assert.That(rows.Any(r => r.IsProcess && r.Row.Pid == 101)).IsTrue();
+        await Assert.That(rows.Any(r => r.IsProcess && r.Row.Pid == 102)).IsFalse().Because("expanding a tree parent reveals only one level");
+        await Assert.That(model.Ui.Peek().DetailOpen).IsFalse().Because("double-clicking a foldable tree row toggles it instead of opening the detail sheet");
+
+        zcodeIndex = IndexOfPid(100);
+        DoubleClickRow(zcodeIndex);
+        rows = model.BuildViewRows();
+        await Assert.That(rows.Single(r => r.IsProcess && r.Row.Pid == 100).IsExpanded).IsFalse().Because("double-click collapses the expanded tree node");
+        await Assert.That(rows.Any(r => r.IsProcess && r.Row.Pid == 101)).IsFalse();
+        await Assert.That(model.Ui.Peek().DetailOpen).IsFalse();
+
+        zcodeIndex = IndexOfPid(100);
+        DoubleClickRow(zcodeIndex);
+        rows = model.BuildViewRows();
+        int nodeIndex = IndexOfPid(101);
+        await Assert.That(nodeIndex).IsGreaterThanOrEqualTo(0);
+        await Assert.That(rows[nodeIndex].ChildCount).IsGreaterThan(0);
+        DoubleClickRow(nodeIndex);
+        rows = model.BuildViewRows();
+        await Assert.That(rows.Single(r => r.IsProcess && r.Row.Pid == 101).IsExpanded).IsTrue().Because("nested tree nodes use the same double-click logic");
+        await Assert.That(rows.Any(r => r.IsProcess && r.Row.Pid == 102)).IsTrue();
+        await Assert.That(model.Ui.Peek().DetailOpen).IsFalse().Because("nested node double-click does not open details");
+
+        int leafIndex = IndexOfPid(500);
+        await Assert.That(leafIndex).IsGreaterThanOrEqualTo(0);
+        DoubleClickRow(leafIndex);
+        await Assert.That(model.Ui.Peek().DetailOpen).IsTrue().Because("leaf process rows keep the existing double-click detail action");
+    }
+
+    [Test]
     public async Task PerformancePage_logical_core_cards_use_centered_background_index()
     {
         AppRuntime runtime = CreateRuntime();
@@ -9118,6 +9190,38 @@ public sealed class ProcessTableHeadlessTests
                 await Assert.That(rect.Right).IsLessThanOrEqualTo(scrollRect.Right + 1f).Because($"settings controls do not overflow at {width}x{height}");
             }
         }
+    }
+
+    [Test]
+    public async Task Settings_update_section_renders_one_compact_informational_box()
+    {
+        AppRuntime runtime = CreateRuntime();
+        await runtime.Sampler.SampleOnceAsync();
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames(20);
+        AppModel model = page.Model!;
+        model.AutoSave = false;
+        model.OpenSettings("update");
+        host.RunFrames(20);
+
+        Element title = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-settings-section-title") && e.TextContent == "更新")).HasSingleItem();
+        Element? section = title;
+        while (section is not null && !HasClassToken(section, "wt-settings-section"))
+        {
+            section = section.Parent;
+        }
+
+        await Assert.That(section).IsNotNull();
+        Element body = await Assert.That(section!.Children.Where(e => HasClassToken(e, "wt-settings-section-body"))).HasSingleItem();
+        List<Element> notices = body.Children.Where(e => HasClassToken(e, "wt-notice-box")).ToList();
+        await Assert.That(notices.Count).IsEqualTo(1).Because("the update notes share one informational box instead of one card per line");
+        string text = notices[0].TextContent;
+        await Assert.That(text).Contains("仅从 GitHub Releases 检查更新").WithComparison(StringComparison.Ordinal);
+        await Assert.That(text).Contains("不发送使用数据或设备标识").WithComparison(StringComparison.Ordinal);
+        await Assert.That(text).Contains("自动回滚当前版本").WithComparison(StringComparison.Ordinal);
+        await Assert.That(text).DoesNotContain("发现更新后，标题栏版本号会显示下载与重启更新入口").WithComparison(StringComparison.Ordinal).Because("the previous three-line notice copy is replaced by one concise explanation");
     }
 
     [Test]

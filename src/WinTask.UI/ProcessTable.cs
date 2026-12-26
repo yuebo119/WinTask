@@ -1021,6 +1021,7 @@ public sealed class ProcessTable : Component
         {
             e.PreventDefault();
             Model.ClearGroupHeaderClickTracking();
+            Model.ClearTreeProcessClickTracking();
             Model.ToggleGroupCollapsed(viewRow.GroupKey);
             return;
         }
@@ -1036,11 +1037,13 @@ public sealed class ProcessTable : Component
             if (viewRow.IsGroup)
             {
                 Model.ClearGroupHeaderClickTracking();
+                Model.ClearTreeProcessClickTracking();
                 Model.ToggleGroupCollapsed(viewRow.GroupKey);
             }
             else
             {
                 Model.ClearGroupHeaderClickTracking();
+                Model.ClearTreeProcessClickTracking();
                 Model.ToggleProcessCollapsed(viewRow.Key);
             }
 
@@ -1051,12 +1054,14 @@ public sealed class ProcessTable : Component
         {
             e.PreventDefault();
             Model.ClearGroupHeaderClickTracking();
+            Model.ClearTreeProcessClickTracking();
             OpenContextFor(viewRow, e.Position.X, e.Position.Y);
             return;
         }
 
         if (viewRow.IsGroup)
         {
+            Model.ClearTreeProcessClickTracking();
             if (Model.HandleGroupHeaderClick(viewRow))
             {
                 e.PreventDefault();
@@ -1067,7 +1072,23 @@ public sealed class ProcessTable : Component
             return;
         }
 
+        if (viewRow.IsProcess && viewRow.ChildCount > 0)
+        {
+            if (Model.HandleTreeProcessClick(viewRow))
+            {
+                e.PreventDefault();
+                _lastClickKey = null;
+                return;
+            }
+
+            _lastClickKey = null;
+            Model.ClearGroupHeaderClickTracking();
+            Model.HandleRowClick(Rows, viewRow, (e.Modifiers & KeyModifiers.Control) != 0, (e.Modifiers & KeyModifiers.Shift) != 0);
+            return;
+        }
+
         Model.ClearGroupHeaderClickTracking();
+        Model.ClearTreeProcessClickTracking();
         long now = Environment.TickCount64;
         if (_lastClickKey == viewRow.Key && now - _lastClickTime <= 500)
         {

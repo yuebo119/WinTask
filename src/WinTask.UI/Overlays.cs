@@ -553,9 +553,7 @@ public static partial class Overlays
                 nodes.Add(ChoiceRow("检查延迟", "启动后延迟检查，减少对启动的影响。", ["5 秒", "15 秒", "30 秒", "60 秒"],
                     settings.Update.StartupCheckDelaySeconds switch { 5 => 0, 15 => 1, 30 => 2, _ => 3 },
                     index => model.UpdateSettings(s => s.Update.StartupCheckDelaySeconds = index switch { 0 => 5, 1 => 15, 2 => 30, _ => 60 })));
-                nodes.Add(Notice("发现更新后，标题栏版本号会显示下载与重启更新入口。"));
-                nodes.Add(Notice("仅访问 GitHub Releases，不发送使用数据或设备标识。"));
-                nodes.Add(Notice("更新失败或新版本无法启动时，会自动恢复当前版本。"));
+                nodes.Add(Notice("仅从 GitHub Releases 检查更新，发现新版本后可经标题栏版本号下载并重启。不发送使用数据或设备标识；更新失败或无法启动时自动回滚当前版本。"));
                 break;
 
             case "about":

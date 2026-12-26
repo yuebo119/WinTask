@@ -394,6 +394,8 @@ public sealed partial class AppModel
     private bool _viewEnglish;
     private string? _lastGroupClickKey;
     private long _lastGroupClickTime;
+    private ProcessKey? _lastTreeClickKey;
+    private long _lastTreeClickTime;
     private ProcessViewLogic.ProcessGroupingModel? _groupingModel;
     private SnapshotView? _groupingModelSnapshot;
     private ProcessGroupingMode _groupingModelMode;
@@ -1030,6 +1032,7 @@ public sealed partial class AppModel
 
     public void SetViewMode(ProcessViewMode mode)
     {
+        ClearTreeProcessClickTracking();
         UpdateUi(s => s with { ViewMode = mode, ContextMenu = null });
         Settings.ProcessTable.ViewMode = mode;
         _ = SaveSettingsAsync();
@@ -1305,6 +1308,36 @@ public sealed partial class AppModel
         _lastGroupClickTime = 0;
     }
 
+    /// <summary>Tracks tree-node double-clicks across UI rebuilds and toggles that node once.</summary>
+    public bool HandleTreeProcessClick(ProcessViewRow viewRow)
+    {
+        if (!viewRow.IsProcess || viewRow.ChildCount <= 0)
+        {
+            return false;
+        }
+
+        long now = Environment.TickCount64;
+        if (_lastTreeClickKey == viewRow.Key
+            && now - _lastTreeClickTime >= 0
+            && now - _lastTreeClickTime <= 500)
+        {
+            _lastTreeClickKey = null;
+            _lastTreeClickTime = 0;
+            ToggleProcessCollapsed(viewRow.Key);
+            return true;
+        }
+
+        _lastTreeClickKey = viewRow.Key;
+        _lastTreeClickTime = now;
+        return false;
+    }
+
+    public void ClearTreeProcessClickTracking()
+    {
+        _lastTreeClickKey = null;
+        _lastTreeClickTime = 0;
+    }
+
     public void ToggleGroupCollapsed(string groupKey)
     {
         ClearGroupHeaderClickTracking();
@@ -1378,6 +1411,7 @@ public sealed partial class AppModel
 
     public void ToggleProcessCollapsed(ProcessKey key)
     {
+        ClearTreeProcessClickTracking();
         UiState ui = Ui.Peek();
         var expanded = new HashSet<ProcessKey>(ui.ExpandedProcesses);
         if (!expanded.Remove(key))
