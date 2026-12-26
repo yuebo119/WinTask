@@ -4169,9 +4169,10 @@ public sealed class ProcessTableHeadlessTests
         Discoverable = false,
         Devices = devices ??
         [
-            new BluetoothDeviceMetrics("Headphones", "11:22:33:44:55:66", BluetoothDeviceCategory.Audio, false, true),
-            new BluetoothDeviceMetrics("Mouse", "AA:BB:CC:11:22:33", BluetoothDeviceCategory.Peripheral, true, false),
+            new BluetoothDeviceMetrics("Headphones", "11:22:33:44:55:66", BluetoothDeviceCategory.Audio, false, true, 86),
+            new BluetoothDeviceMetrics("Mouse", "AA:BB:CC:11:22:33", BluetoothDeviceCategory.Peripheral, true, false, 55),
             new BluetoothDeviceMetrics("Band", "", BluetoothDeviceCategory.OtherLowEnergy, true, null),
+            new BluetoothDeviceMetrics("Speaker", "AA:BB:CC:22:33:44", BluetoothDeviceCategory.Audio, true, true),
         ],
     };
 
@@ -4199,7 +4200,7 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(resources[bluetoothIndex].Id).IsEqualTo("bluetooth");
         await Assert.That(resources[bluetoothIndex].Title).IsEqualTo("蓝牙");
         await Assert.That(resources[bluetoothIndex].Subtitle).IsEqualTo("Intel Bluetooth Adapter");
-        await Assert.That(resources[bluetoothIndex].ValueText).IsEqualTo("1 已连接 / 3 已配对");
+        await Assert.That(resources[bluetoothIndex].ValueText).IsEqualTo("2 已连接 / 4 已配对");
 
         model.SelectResource(bluetoothIndex);
         host.RunFrames(20);
@@ -4207,7 +4208,7 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(head.TextContent).Contains("蓝牙");
         await Assert.That(head.TextContent).Contains("Intel Bluetooth Adapter");
         await Assert.That(head.TextContent).Contains("已配对和已连接的设备");
-        await Assert.That(head.TextContent).Contains("1 / 3");
+        await Assert.That(head.TextContent).Contains("2 / 4");
         await Assert.That(host.FindAll(e => HasClassToken(e, "wt-seg")).Count).IsEqualTo(0).Because("Bluetooth has no overview/detail segment");
         await Assert.That(host.FindAll(e => HasClassToken(e, "wt-chart-host")).Count).IsEqualTo(0).Because("Bluetooth has no charts");
         int sidebarChartCount = host.FindAll(e => HasClassToken(e, "wt-res-chart")).Count;
@@ -4215,24 +4216,37 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(host.FindAll(e => HasClassToken(e, "wt-res-bt-tile"))).HasSingleItem();
 
         List<Element> rows = host.FindAll(e => HasClassToken(e, "wt-bt-device")).ToList();
-        await Assert.That(rows.Count).IsEqualTo(3);
+        await Assert.That(rows.Count).IsEqualTo(4);
         string row0 = rows[0].TextContent;
         await Assert.That(row0).Contains("Headphones");
         await Assert.That(row0).Contains("音频");
         await Assert.That(row0).Contains("已脱敏");
         await Assert.That(row0).Contains("已连接");
+        await Assert.That(row0).Contains("86%");
         await Assert.That(row0).DoesNotContain("11:22:33:44:55:66");
         string aria0 = rows[0].GetAttribute("aria-label") ?? string.Empty;
         await Assert.That(aria0).Contains("Headphones");
         await Assert.That(aria0).Contains("音频");
         await Assert.That(aria0).Contains("已脱敏");
         await Assert.That(aria0).Contains("已连接");
+        await Assert.That(aria0).Contains("电量 86%");
         await Assert.That(rows[1].TextContent).Contains("Mouse");
         await Assert.That(rows[1].TextContent).Contains("外设");
         await Assert.That(rows[1].TextContent).Contains("已断开");
+        await Assert.That(rows[1].TextContent).DoesNotContain("55%").Because("disconnected devices do not show cached battery levels");
         await Assert.That(rows[2].TextContent).Contains("Band");
         await Assert.That(rows[2].TextContent).Contains("其他 (BLE)");
         await Assert.That(rows[2].TextContent).Contains("—");
+        await Assert.That(rows[3].TextContent).Contains("Speaker");
+        await Assert.That(rows[3].TextContent).Contains("已连接");
+        await Assert.That(rows[3].TextContent).Contains("—").Because("connected devices without a published battery level show — instead of 0%");
+        string aria3 = rows[3].GetAttribute("aria-label") ?? string.Empty;
+        await Assert.That(aria3).Contains("电量 —");
+        List<Element> batteryRows = host.FindAll(e => HasClassToken(e, "wt-bt-battery")).ToList();
+        await Assert.That(batteryRows.Count).IsEqualTo(2).Because("only connected devices get a battery indicator");
+        await Assert.That(batteryRows.Count(e => HasClassToken(e, "is-unknown"))).IsEqualTo(1);
+        Element knownBattery = batteryRows.First(e => !HasClassToken(e, "is-unknown"));
+        await Assert.That(knownBattery.GetAttribute("title")).IsEqualTo("电量 86%");
         await Assert.That(host.FindAll(e => HasClassToken(e, "wt-bt-device") && (e.GetAttribute("role") == "button" || e.GetAttribute("role") == "menuitem")).Count).IsEqualTo(0).Because("device rows are read-only with no write actions");
 
         Element stats = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-stats-card") && HasClassToken(e, "is-bluetooth"))).HasSingleItem();
@@ -4265,17 +4279,17 @@ public sealed class ProcessTableHeadlessTests
         host.RunFrames();
         AppModel model = page.Model!;
         SnapshotView snapshot = model.Snapshot.Peek();
-        BluetoothMetrics emptyOff = new()
+        BluetoothMetrics emptyOn = new()
         {
             IsPresent = true,
-            RadioState = BluetoothRadioState.Off,
+            RadioState = BluetoothRadioState.On,
             AdapterName = "BT Adapter",
             Address = "AA:BB:CC:DD:EE:FF",
-            Connectable = false,
+            Connectable = null,
             Discoverable = false,
             Devices = [],
         };
-        model.Snapshot.Value = snapshot with { System = snapshot.System with { Bluetooth = emptyOff } };
+        model.Snapshot.Value = snapshot with { System = snapshot.System with { Bluetooth = emptyOn } };
         model.UpdateUi(s => s with { SettingsRevision = s.SettingsRevision + 1 });
         host.RunFrames(20);
 
@@ -4306,11 +4320,10 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(statRowElements[1].TextContent).Contains("已配对");
         await Assert.That(statRowElements[1].TextContent).Contains("0");
         await Assert.That(statRowElements[2].TextContent).Contains("可连接");
-        await Assert.That(statRowElements[2].TextContent).Contains("—");
+        await Assert.That(statRowElements[2].TextContent).Contains("—").Because("unknown connectable value stays — instead of guessing");
         await Assert.That(statRowElements[3].TextContent).Contains("可发现");
-        await Assert.That(statRowElements[3].TextContent).Contains("—");
-        await Assert.That(stats.TextContent).Contains("已关闭").Because("radio Off shows 已关闭");
-        await Assert.That(stats.TextContent).DoesNotContain("否").Because("connectable/discoverable stay — instead of guessing 否 when the radio is Off");
+        await Assert.That(statRowElements[3].TextContent).Contains("否").Because("radio On with a real false value shows 否");
+        await Assert.That(stats.TextContent).Contains("已开启").Because("radio On shows 已开启");
 
         // Switching back restores the CPU overview/detail state (PerfDetail stayed true).
         model.SelectResource(cpuIndex);
@@ -4327,6 +4340,53 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(cardRect.Left).IsGreaterThanOrEqualTo(0f);
         await Assert.That(cardRect.Right).IsLessThanOrEqualTo(960.5f);
         await Assert.That(cardRect.Bottom).IsLessThanOrEqualTo(600.5f);
+    }
+
+    [Test]
+    public async Task PerformancePage_bluetooth_card_is_hidden_unless_radio_is_on()
+    {
+        AppRuntime runtime = CreateRuntime();
+        await runtime.Sampler.SampleOnceAsync();
+        var settings = ChineseSettings();
+        settings.Startup.DefaultPage = AppPage.Performance;
+        var page = new ShellPage { Runtime = runtime, Settings = settings, AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames();
+        AppModel model = page.Model!;
+        SnapshotView snapshot = model.Snapshot.Peek();
+        model.Snapshot.Value = snapshot with { System = snapshot.System with { Bluetooth = TestBluetooth() } };
+        model.UpdateUi(s => s with { SettingsRevision = s.SettingsRevision + 1 });
+        host.RunFrames(20);
+
+        List<PerformanceResource> resources = PerformancePage.BuildResources(model, model.Snapshot.Peek());
+        int bluetoothIndex = resources.FindIndex(resource => resource.Kind == PerformanceResourceKind.Bluetooth);
+        await Assert.That(bluetoothIndex).IsGreaterThanOrEqualTo(0);
+        model.SelectResource(bluetoothIndex);
+        host.RunFrames(20);
+        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-bt-device-card")).Count).IsEqualTo(1);
+
+        foreach (BluetoothRadioState hiddenState in new[] { BluetoothRadioState.Off, BluetoothRadioState.Disabled, BluetoothRadioState.Unknown })
+        {
+            SnapshotView current = model.Snapshot.Peek();
+            model.Snapshot.Value = current with { System = current.System with { Bluetooth = TestBluetooth() with { RadioState = hiddenState } } };
+            model.UpdateUi(s => s with { SettingsRevision = s.SettingsRevision + 1 });
+            host.RunFrames(20);
+
+            List<PerformanceResource> hiddenResources = PerformancePage.BuildResources(model, model.Snapshot.Peek());
+            await Assert.That(hiddenResources.Any(resource => resource.Kind == PerformanceResourceKind.Bluetooth)).IsFalse().Because($"{hiddenState} hides the Bluetooth card from the performance resource list");
+            await Assert.That(host.FindAll(e => HasClassToken(e, "wt-res-bt-tile")).Count).IsEqualTo(0);
+            await Assert.That(host.FindAll(e => HasClassToken(e, "wt-bt-device-card")).Count).IsEqualTo(0);
+            Element title = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-perf-title"))).HasSingleItem();
+            await Assert.That(title.TextContent).IsEqualTo("CPU").Because("when the selected Bluetooth resource disappears the page falls back to the first resource");
+        }
+
+        // Turning Bluetooth back on restores the card automatically.
+        SnapshotView restored = model.Snapshot.Peek();
+        model.Snapshot.Value = restored with { System = restored.System with { Bluetooth = TestBluetooth() } };
+        model.UpdateUi(s => s with { SettingsRevision = s.SettingsRevision + 1 });
+        host.RunFrames(20);
+        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-bt-device-card")).Count).IsEqualTo(1);
     }
 
     [Test]
@@ -10177,6 +10237,10 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(Loc.T("进程", "col")).IsEqualTo("Process");
         await Assert.That(Loc.T("禁用", "starttype")).IsEqualTo("Disabled");
         await Assert.That(Loc.TranslateFor(LanguagePreference.English, "桌面监控")).IsEqualTo("Desktop monitor");
+        await Assert.That(Loc.TranslateFor(LanguagePreference.English, "高 · 登录后 0–120 秒：平均 CPU 24.0%，峰值 55.0%，内存峰值 620.0 MB，18 个样本"))
+            .IsEqualTo("High · 0–120 s after sign-in: avg CPU 24.0%, peak 55.0%, peak memory 620.0 MB, 18 samples");
+        await Assert.That(Loc.TranslateFor(LanguagePreference.English, "Headphones，音频，11:22:33:44:55:66，已连接，电量 —"))
+            .IsEqualTo("Headphones, Audio, 11:22:33:44:55:66, Connected, Battery —");
 
         ProcessViewRow[] viewRows = ProcessViewLogic.BuildView(model.Snapshot.Peek().Rows, string.Empty, ProcessSort.Default, ProcessViewMode.List);
         model.SelectAllVisible(viewRows);

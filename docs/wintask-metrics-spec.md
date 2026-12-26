@@ -335,21 +335,22 @@ score = 0.50 * C + 0.35 * G + 0.15 * D                 // 0–100
 - 整机/GPU 实测功耗瓦数：当前不显示（需要厂商 SDK 或内核传感器，不在依赖白名单）；电池放电功率按 6.2 估算并标注。
 - 温度：GPU 温度标准 API 可得时显示；CPU/主板/每核温度不做。
 
-### 6.4 蓝牙只读指标（BT-03～BT-05，ADR-0053）
+### 6.4 蓝牙只读指标（BT-03～BT-05，ADR-0053 / ADR-0054）
 
 | 指标 | 定义 | 来源 | 缺失/降级 |
 |---|---|---|---|
-| 适配器存在 | `BluetoothAdapter.GetDefaultAsync()` 返回非空；false 时性能页不显示蓝牙资源卡 | WinRT `BluetoothAdapter` | 异常/无适配器 → `IsPresent=false`，不伪造 |
+| 适配器存在 | `BluetoothAdapter.GetDefaultAsync()` 返回非空；性能页仅在 `IsPresent=true` **且** `RadioState=On` 时显示蓝牙资源卡/页面，`Off`/`Disabled`/`Unknown` 均隐藏（ADR-0054） | WinRT `BluetoothAdapter` | 异常/无适配器 → `IsPresent=false`，不伪造 |
 | 无线电状态 | 读取 `Radio.State`（不调用 `RequestAccessAsync`/`SetStateAsync`/不订阅事件）；`On→已开启`、`Off→已关闭`、`Disabled→已禁用`、`Unknown→—` | WinRT `BluetoothAdapter.GetRadioAsync()`，失败回退 `Radio.GetRadiosAsync()` 首个 Bluetooth | 不可得 `Unknown`/`—` |
 | 适配器名称/地址/制造商 | Win32 `BluetoothGetRadioInfo` 名称/地址/厂商号；无线电 Off/无句柄时地址回退 WinRT `BluetoothAddress`，名称/厂商保留同会话上次成功值或 `—`，不用主机名伪造；制造商按小型 `BTH_MFG_*` 映射，未知非保留值用稳定十六进制，0/0xFFFF 显示 `—` | Win32 `bthprops.cpl`（`LibraryImport`，句柄 finally 关闭）+ WinRT | 不可得 `—` |
 | 可连接/可发现 | `BluetoothIsConnectable`/`BluetoothIsDiscoverable` 布尔值；仅无线电 `On` 时展示 `是/否`，`Off`/`Disabled`/未知/API 不可用显示 `—`（不猜“否”） | Win32 `bthprops.cpl` | 不可得/非 On → `—` |
 | 已配对/已连接设备 | 经典 `BluetoothDevice.GetDeviceSelectorFromPairingState(true)` + BLE `BluetoothLEDevice.GetDeviceSelectorFromPairingState(true)` 双 selector；`DeviceInformation.FindAllAsync(selector, props)` 仅请求 DeviceAddress/IsConnected/Bluetooth.Cod.Major/Bluetooth.Le.Appearance；不调用 `FromIdAsync` | WinRT Devices.Enumeration | 属性查询失败回退无属性列表；两路均失败/超时 → 源失败（保留上次成功值并退避） |
 | 地址规范化/去重/排序 | 统一大写 `XX:XX:XX:XX:XX:XX`，缺失时从 `DeviceInformation.Id` 提取，仍无则为弱标识不与任何设备合并；同地址经典+LE 合并（经典有效 CoD Major 类别优先且 `IsLowEnergy=true`）；已连接优先，其次名称、再地址稳定排序 | 纯函数 `BluetoothFormat` | 无效地址/空名回退地址或“未知设备”，`IsConnected` 缺失保持 null |
 | 设备类别 | CoD Major：4 音频、1 计算机、2 电话、3 网络、5 外设、7 可穿戴、其余其他；经典类别缺失/0 且为 LE 时归“其他 (BLE)”；不引入未验证细分 | AEP `Cod.Major` | 未知按上述规则降级，不猜测 |
+| 已连接设备电量 | 仅 `IsConnected=true` 且 `RadioState=On` 时读取 PnP 设备属性 `{104EA319-6EE2-4701-BD47-8DDBF425BBE5} 2`（整数类型且原始值 0–100）；按 12 位十六进制地址 token 匹配 PnP 实例 ID；断开/未知连接设备保持 `null` 不展示旧值；不调用 GATT/`FromIdAsync`/连接/配对 | `cfgmgr32`（`CM_Get_Device_ID_ListW`/`CM_Locate_DevNodeW`/`CM_Get_DevNode_PropertyW`，`LibraryImport`，有界枚举） | 缺失/非法/错误类型/超界/非 On → `null`（UI `—`），不伪造 0% |
 | 计数 | 已连接=已配对设备中 `IsConnected=true` 数量；已配对=设备列表数量；有效数据源无设备时为 0/0；未知/无缓存 `—` | 上述列表 | 不写伪 0 |
 
-- 采集顺序约束（Windows 10 19045 实测）：经典/LE 设备枚举必须在任何 `bthprops.cpl` Win32 调用之前，且 LE selector 在经典 `FindAllAsync` 之后计算，否则经典 `FindAllAsync(selector, string[] properties)` 会挂起；每次 WinRT 调用设置 2.5 s 超时，超时/异常按上述降级，不让蓝牙源无限挂起。
-- 活跃/刷新策略：仅性能页可见（窗口可见且未最小化）时按 TTL 2 s 刷新，单飞并发合并，失败按指数退避（2/4/8/16/30 s 上限）并保留上次成功值至 `UnavailableAfter=10 s`，超过后返回 `Unavailable`；非活动态零 WinRT/Win32 调用。蓝牙不写历史、`.wtrace`、CLI/MCP JSON 或托盘。
+- 采集顺序约束（Windows 10 19045 实测，ADR-0054 扩大范围）：经典/LE 设备枚举（含 LE selector 计算）必须在 `BluetoothAdapter.GetDefaultAsync()`、`GetRadioAsync()`、`Radio.GetRadiosAsync()`、`BluetoothFindFirstRadio` 等适配器/无线电/Win32 调用之前，且 LE selector 在经典 `FindAllAsync` 之后计算，否则经典 `FindAllAsync(selector, string[] properties)` 会挂起；每次 WinRT 调用设置 2.5 s 超时，超时/异常按上述降级，不让蓝牙源无限挂起。
+- 活跃/刷新策略：仅性能页可见（窗口可见且未最小化）时按 TTL 2 s 刷新，单飞并发合并，失败按指数退避（2/4/8/16/30 s 上限）并保留上次成功值至 `UnavailableAfter=10 s`，超过后返回 `Unavailable`；非活动态零 WinRT/Win32 调用。蓝牙不写历史、`.wtrace`、CLI/MCP JSON 或托盘；电量不进入 CLI/MCP 输出，`--bluetooth-probe` 仅额外输出电量计数与数值（不含设备名/地址）。
 
 ---
 
@@ -439,3 +440,4 @@ score = 0.50 * C + 0.35 * G + 0.15 * D                 // 0–100
 | v1.18 | 2026-12-26 | GPU 硬件保留显存（ADR-0051）：对齐 Windows 任务管理器，标称物理显存 = `qwMemorySize` 向上对齐 128 MiB 颗粒，保留 = 标称 − DXGI `DedicatedVideoMemory`；RTX 5060 Laptop 由 252 MB 改为 293 MB，AMD 610M 保持 26.2 MB |
 | v1.19 | 2026-12-26 | Wi-Fi 连接类型经 WLAN API 读取 PHY 类型（802.11ac 等）；采样循环固定截止时刻并扣除采样耗时、采样线程 Normal 优先级；性能页正常运行时间按快照时间戳外推至绘制时刻，解决高负载下秒数跳跃和滞后 |
 | v1.20 | 2026-12-26 | Latest-Truth 采样与新鲜度（ADR-0052）：源预算/发布截止、常驻源 worker/单飞、无 barrier 最新值发布、源级时间戳/新鲜度/基线重置、曲线缺测留空；网络 5 s 拓扑 TTL 与接口变化失效；Wi-Fi SSID/信号强度/DNS 展示；蓝牙只读指标（TTL 2 s/StaleAfter 5 s/UnavailableAfter 10 s，ADR-0053） |
+| v1.21 | 2026-12-27 | 蓝牙仅 `RadioState=On` 时显示（Off/Disabled/Unknown 隐藏，ADR-0054）；已连接设备 PnP 电量属性只读展示（0–100 整数，缺失 `null`→`—`，不调用 GATT/`FromIdAsync`）；采集顺序约束扩展为设备枚举先于适配器/Radio/Win32 调用 |

@@ -39,23 +39,36 @@ internal sealed class WinRtBluetoothCollector : IBluetoothCollector
     private async ValueTask<Result<BluetoothMetrics>> CollectCoreAsync(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        BluetoothAdapter? adapter;
         try
         {
-            adapter = await BluetoothAdapter.GetDefaultAsync().AsTask().WaitAsync(WinRtCallTimeout, cancellationToken).ConfigureAwait(false);
-        }
-        catch (Exception ex) when (IsRecoverable(ex))
-        {
-            return Result<BluetoothMetrics>.Success(BluetoothMetrics.Unavailable);
-        }
+            // Enumerate devices before any adapter/radio/Win32 call: on Windows 10 19045 calling
+            // BluetoothAdapter.GetDefaultAsync(), BluetoothAdapter.GetRadioAsync() or
+            // BluetoothFindFirstRadio first makes the classic FindAllAsync(selector, properties)
+            // call hang until timeout; computing the LE selector before the classic query likewise
+            // leaves it pending. Keep this exact order (BT-03/B0/ADR-0054).
+            var raw = new List<RawBluetoothDevice>(8);
+            bool classicOk = await CollectSelectorAsync(BluetoothDevice.GetDeviceSelectorFromPairingState(true), isLowEnergy: false, raw, cancellationToken).ConfigureAwait(false);
+            bool lowEnergyOk = await CollectSelectorAsync(BluetoothLEDevice.GetDeviceSelectorFromPairingState(true), isLowEnergy: true, raw, cancellationToken).ConfigureAwait(false);
+            if (!classicOk && !lowEnergyOk)
+            {
+                return Result<BluetoothMetrics>.Failure(WinTaskErrorCodes.SourceFailed, "bluetooth-enumeration-unavailable", "bluetooth");
+            }
 
-        if (adapter is null)
-        {
-            return Result<BluetoothMetrics>.Success(BluetoothMetrics.Unavailable);
-        }
+            BluetoothAdapter? adapter;
+            try
+            {
+                adapter = await BluetoothAdapter.GetDefaultAsync().AsTask().WaitAsync(WinRtCallTimeout, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (IsRecoverable(ex))
+            {
+                return Result<BluetoothMetrics>.Success(BluetoothMetrics.Unavailable);
+            }
 
-        try
-        {
+            if (adapter is null)
+            {
+                return Result<BluetoothMetrics>.Success(BluetoothMetrics.Unavailable);
+            }
+
             BluetoothRadioState radioState = BluetoothRadioState.Unknown;
             Radio? radio = null;
             try
@@ -98,18 +111,6 @@ internal sealed class WinRtBluetoothCollector : IBluetoothCollector
                 };
             }
 
-            // Enumerate devices before any Win32 bthprops call: on Windows 10 19045 calling
-            // BluetoothFindFirstRadio first makes the classic DeviceInformation.FindAllAsync call
-            // hang indefinitely; computing the LE selector before the classic query likewise
-            // leaves the classic call pending. Keep this exact order (BT-03/B0).
-            var raw = new List<RawBluetoothDevice>(8);
-            bool classicOk = await CollectSelectorAsync(BluetoothDevice.GetDeviceSelectorFromPairingState(true), isLowEnergy: false, raw, cancellationToken).ConfigureAwait(false);
-            bool lowEnergyOk = await CollectSelectorAsync(BluetoothLEDevice.GetDeviceSelectorFromPairingState(true), isLowEnergy: true, raw, cancellationToken).ConfigureAwait(false);
-            if (!classicOk && !lowEnergyOk)
-            {
-                return Result<BluetoothMetrics>.Failure(WinTaskErrorCodes.SourceFailed, "bluetooth-enumeration-unavailable", "bluetooth");
-            }
-
             // Win32 handles are closed deterministically in ReadWin32Radio; WinRT projected
             // instances are reference-dropped (explicit IWinRTObject.NativeObject.Dispose before
             // DeviceInformation.FindAllAsync was observed to hang WinRT on Windows 10).
@@ -150,7 +151,7 @@ internal sealed class WinRtBluetoothCollector : IBluetoothCollector
                 discoverable = win32.Discoverable;
             }
 
-            IReadOnlyList<BluetoothDeviceMetrics> devices = BluetoothFormat.MergeAndSort(raw);
+            IReadOnlyList<BluetoothDeviceMetrics> devices = AttachBatteries(BluetoothFormat.MergeAndSort(raw), radioState);
 
             return Result<BluetoothMetrics>.Success(new BluetoothMetrics
             {
@@ -168,6 +169,66 @@ internal sealed class WinRtBluetoothCollector : IBluetoothCollector
         {
             return Result<BluetoothMetrics>.Failure(WinTaskErrorCodes.SourceFailed, ex.GetType().Name, "bluetooth");
         }
+    }
+
+    private static IReadOnlyList<BluetoothDeviceMetrics> AttachBatteries(
+        IReadOnlyList<BluetoothDeviceMetrics> devices,
+        BluetoothRadioState radioState)
+    {
+        if (radioState != BluetoothRadioState.On || devices.Count == 0)
+        {
+            return devices;
+        }
+
+        var addresses = new List<string>(devices.Count);
+        for (int i = 0; i < devices.Count; i++)
+        {
+            BluetoothDeviceMetrics device = devices[i];
+            if (device.IsConnected == true && !string.IsNullOrEmpty(device.Address))
+            {
+                addresses.Add(device.Address);
+            }
+        }
+
+        if (addresses.Count == 0)
+        {
+            return devices;
+        }
+
+        Dictionary<string, int> batteries;
+        try
+        {
+            batteries = BluetoothBatteryProbe.ReadBatteries(addresses);
+        }
+        catch (Exception ex) when (IsRecoverable(ex))
+        {
+            return devices;
+        }
+
+        if (batteries.Count == 0)
+        {
+            return devices;
+        }
+
+        var updated = new List<BluetoothDeviceMetrics>(devices.Count);
+        bool changed = false;
+        for (int i = 0; i < devices.Count; i++)
+        {
+            BluetoothDeviceMetrics device = devices[i];
+            if (device.IsConnected == true
+                && !string.IsNullOrEmpty(device.Address)
+                && batteries.TryGetValue(device.Address, out int percent))
+            {
+                updated.Add(device with { BatteryPercent = percent });
+                changed = true;
+            }
+            else
+            {
+                updated.Add(device);
+            }
+        }
+
+        return changed ? updated : devices;
     }
 
     private static async Task<bool> CollectSelectorAsync(

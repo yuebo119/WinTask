@@ -82,4 +82,5 @@
 | [0050](0050-win11-aligned-identity-and-tree-grouping.md) | 统一应用分组规则（Work Unit、包身份、受控进程树与规范化路径） | 已接受（2026-12-26；方案正文与收尾项整合至优化方案 v4.0，本 ADR 保留决策摘要与跳转） |
 | [0051](0051-gpu-hardware-reserved-nominal-alignment.md) | GPU 硬件保留显存按 128 MiB 颗粒对齐到任务管理器标称容量 | 已接受（2026-12-26） |
 | [0052](0052-latest-truth-sampling-and-freshness.md) | Latest-Truth 实时采样、源级新鲜度与无 barrier 发布语义 | 已接受（2026-12-26） |
-| [0053](0053-bluetooth-readonly-page-and-winrt-exception.md) | 蓝牙只读性能页与 WinRT 窄例外（BT-01 B0 闸门） | 已接受（2026-12-26） |
+| [0053](0053-bluetooth-readonly-page-and-winrt-exception.md) | 蓝牙只读性能页与 WinRT 窄例外（BT-01 B0 闸门） | 已接受（2026-12-26；可见性与电量由 0054 修订） |
+| [0054](0054-bluetooth-visible-only-when-radio-on-and-connected-battery.md) | 蓝牙仅在开启时显示，已连接设备电量只读展示（PnP 设备属性） | 已接受（2026-12-27） |

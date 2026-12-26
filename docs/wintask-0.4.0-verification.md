@@ -431,3 +431,23 @@
 - **根因**：`Program.UpdateSamplingForeground` 以 `window.IsVisible && !Minimized && window.IsActive` 判定前台；失活即调用 `Sampler.SetForeground(false)`，采样间隔从 1 s 降为后台 5 s（UI 定时器与快照刷新未停，但新快照每 5 s 才发布）；此外从后台恢复时，`RunAsync` 仍等待旧 `Task.Delay` 剩余时间，最多延迟约一个后台间隔才响应。文档口径本为“前台可见 1 s、最小化/隐藏到托盘后台 5 s”，实现把“可见”误写成“激活”。
 - **修复**：① 前台判定改为“窗口可见且未最小化”，被遮挡/未激活仍保持实时节拍与刷新；仅最小化或隐藏到托盘进入后台间隔（符合 Q10 与度量规格）。**不修改任何采样间隔设置与两档语义**：前台刷新频率（0.5/1/2/5 s，默认 1 s）与后台刷新频率（1/2/5/10 s，默认 5 s）数值、设置项与适用范围保持不变，仅修正“未激活被误判为后台”。② `SamplingCoordinator` 新增调度唤醒信号：`SetForeground(false→true)`、`SetForegroundInterval` 变化、后台间隔在后台态变化、取消暂停时唤醒 `RunAsync` 等待并立即按新节拍重排/采样，无需等待旧延迟结束；新增 Engine 回归测试 `Returning_to_foreground_wakes_sampling_loop_and_realigns_realtime_cadence`。
 - **验证**：Release 构建 0 警告/0 错误；全量串行测试 **404/404** 通过（Domain 21、Engine 142、Architecture 21、Windows 集成 71、UI Headless 149，0 跳过）；`dotnet format --verify-no-changes` 退出码 0；英文扫描通过；NativeAOT 重新发布 `artifacts/publish/win-x64/WinTask.exe` **30,257,152 字节**，SHA-256 `45c14b18c8421e91320623c6e777a420573ab9e191c105fb3f13c70a508f6eb5`（`--version` 输出 `WinTask 0.3.0`）。
+
+## 43. 蓝牙仅在开启时显示与已连接设备电量
+
+- **需求**：性能页蓝牙窗口仅在蓝牙打开时显示；蓝牙关闭时隐藏，不在性能页出现；蓝牙页显示已连接蓝牙设备的电量。
+- **实现（ADR-0054）**：
+  1. 可见性：`PerformancePage.BuildResources` 仅在 `BluetoothMetrics.IsPresent && RadioState == BluetoothRadioState.On` 时加入蓝牙资源卡；`Off`/`Disabled`/`Unknown` 均隐藏且不在侧栏；当前选中蓝牙时资源消失自动回退到列表首项。蓝牙源在性能页可见期间继续按 TTL 2 s 刷新以自动恢复，非活动态仍零蓝牙调用。
+  2. 电量数据：`BluetoothDeviceMetrics` 追加可选 `BatteryPercent`；只对 `IsConnected == true` 且无线电 `On` 的设备读取 Windows PnP 设备属性 `{104EA319-6EE2-4701-BD47-8DDBF425BBE5} 2`（整数类型且 0–100）；经 `cfgmgr32` `CM_Get_Device_ID_ListW`/`CM_Locate_DevNodeW`/`CM_Get_DevNode_PropertyW`（`LibraryImport`、有界枚举）按地址 token 匹配实例 ID；缺失/非法返回 `null`→UI `—`，不伪造 0%；不调用 GATT/`FromIdAsync`/连接/配对/事件，不写历史/`.wtrace`/CLI/MCP JSON 或导出。
+  3. UI：仅已连接设备在状态下方显示电池图标 + `86%` 或 `—`，`title`/aria 为 `电量 86%`/`电量 —`（英文 `Battery 86%`/`Battery —`）；断开/未知连接设备不显示电量行；空态与底部统计卡结构不变。
+  4. Windows 10 19045 采集顺序修正：经典/LE 设备枚举（含 LE selector 计算）必须在 `BluetoothAdapter.GetDefaultAsync()`、`GetRadioAsync()`、`Radio.GetRadiosAsync()` 与 `BluetoothFindFirstRadio` 之前，否则经典属性查询挂起；每次 WinRT 调用 2.5 s 超时。
+  5. 本地化：修复 `Loc` 模板排序的不确定性（等字面量长度按洞数/模板序稳定排序），并让蓝牙 aria 统一经模板翻译，避免新增模板后既有启动影响文本被逗号通用模板误匹配；英文扫描复验通过。
+- **实测探针（本机 Windows 10 19045 x64，标准用户，Intel 蓝牙适配器，蓝牙耳机）**：
+  - Release 构建（无线电 On）：`--bluetooth-probe` 输出 `bluetooth.isPresent=True`、`bluetooth.radioState=On`、`bluetooth.connectedCount=1`、`bluetooth.connectedBatteryKnownCount=1`、`bluetooth.connectedBatteryValues=100`、`bluetooth.category.Audio=1`、`bluetooth.category.OtherLowEnergy=1`、`bluetooth.classicOtherCount=0`、`bluetooth.deviceCount=2`、`bluetooth.refreshCount=1`、`bluetooth.successCount=1`。
+  - NativeAOT 发布后（无线电处于 Off）：`--bluetooth-probe` 输出 `bluetooth.isPresent=True`、`bluetooth.radioState=Off`、`bluetooth.deviceCount=2`、`bluetooth.connectedCount=0`、`bluetooth.connectedBatteryKnownCount=0`、`bluetooth.connectedBatteryValues=`（空）、`bluetooth.refreshCount=1`、`bluetooth.successCount=1`；未修改用户无线电状态。
+- **自动化验证**：Release 构建 0 警告/0 错误；全量串行测试 **406/406** 通过（Domain 21、Engine 142、Architecture 21、Windows 集成 72、UI Headless 150，0 跳过），含蓝牙电量属性解析/地址匹配/模型缺省、Radio On/Off/Disabled/Unknown 资源隐藏与回退、已连接/断开/未知电量 UI 与英文模板回归断言；`dotnet format --verify-no-changes` 退出码 0；英文扫描通过；`dotnet list WinTask.slnx package --vulnerable --include-transitive` 无易受攻击包。
+- **AOT 发布**：`artifacts/publish/win-x64/WinTask.exe` **30,265,344 字节**，SHA-256 `3881ed9c5dcec1b9392c7ff1651af15b805966c042a8f3ae5ce987a1867ec7a3`；`--version` 输出 `WinTask 0.3.0`；`--sampling-probe --sampling-probe-seconds 3` 退出码 0（Battery/PDH WorkUnit 等源 Fresh）；发布产物无旁置原生 DLL。
+- **未验证/限制（不计为通过）**：
+  1. NativeAOT 二进制截稿时本机无线电为 Off，On 态电量未在 AOT 产物上重测；同源码 Release 构建在 On 态实测已连接蓝牙耳机电量 100。未擅自更改无线电状态。
+  2. 真机窗口内开关蓝牙的即时显隐与实时电量刷新未做人工截图/交互确认（由 Headless 状态机、TTL 刷新与真实探针覆盖）。
+  3. 仅验证单台双模蓝牙耳机；其他耳机/键鼠/仅 BLE/仅经典/多连接设备的 PnP 电量可用性、Win11 23H2+ 硬件与不同驱动行为未验证。
+  4. GATT 电量、`FromIdAsync`、配对/连接/写入无线电与断开设备旧电量展示按设计不做。

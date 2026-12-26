@@ -170,6 +170,7 @@ internal static class CliRunner
         int lowEnergy = 0;
         int unknownAddress = 0;
         int classicOther = 0;
+        var connectedBatteryValues = new List<int>();
         Dictionary<BluetoothDeviceCategory, int> categories = new();
         for (int i = 0; i < metrics.Devices.Count; i++)
         {
@@ -177,6 +178,10 @@ internal static class CliRunner
             if (device.IsConnected == true)
             {
                 connected++;
+                if (device.BatteryPercent is { } batteryPercent)
+                {
+                    connectedBatteryValues.Add(batteryPercent);
+                }
             }
 
             if (device.IsLowEnergy)
@@ -209,6 +214,9 @@ internal static class CliRunner
         builder.Append(inv, $"bluetooth.lowEnergyMarked={lowEnergy}\n");
         builder.Append(inv, $"bluetooth.unknownAddressCount={unknownAddress}\n");
         builder.Append(inv, $"bluetooth.classicOtherCount={classicOther}\n");
+        connectedBatteryValues.Sort();
+        builder.Append(inv, $"bluetooth.connectedBatteryKnownCount={connectedBatteryValues.Count}\n");
+        builder.Append(inv, $"bluetooth.connectedBatteryValues={string.Join(",", connectedBatteryValues)}\n");
         foreach (KeyValuePair<BluetoothDeviceCategory, int> pair in categories)
         {
             builder.Append(inv, $"bluetooth.category.{pair.Key}={pair.Value}\n");

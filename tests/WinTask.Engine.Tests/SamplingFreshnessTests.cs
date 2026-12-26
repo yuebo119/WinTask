@@ -418,7 +418,7 @@ public sealed class SamplingFreshnessTests
                 Manufacturer = "Intel",
                 Connectable = true,
                 Discoverable = false,
-                Devices = [new BluetoothDeviceMetrics("Headphones", "11:22:33:44:55:66", BluetoothDeviceCategory.Audio, false, true)],
+                Devices = [new BluetoothDeviceMetrics("Headphones", "11:22:33:44:55:66", BluetoothDeviceCategory.Audio, false, true, 86)],
             },
         };
         using var coordinator = new SamplingCoordinator(
@@ -432,6 +432,7 @@ public sealed class SamplingFreshnessTests
             ProcessSnapshot snapshot = lease.Snapshot;
             await Assert.That(snapshot.System.Bluetooth.IsPresent).IsTrue();
             await Assert.That(snapshot.System.Bluetooth.Devices).HasSingleItem();
+            await Assert.That(snapshot.System.Bluetooth.Devices[0].BatteryPercent).IsEqualTo((int?)86);
             await Assert.That(snapshot.SourceStates.Any(s => s.SourceName == SourceNames.Bluetooth)).IsFalse().Because("Bluetooth stays an on-demand TTL source outside the per-tick worker set");
             await Assert.That(snapshot.Sources.Any(s => s.SourceName == SourceNames.Bluetooth)).IsFalse();
         }

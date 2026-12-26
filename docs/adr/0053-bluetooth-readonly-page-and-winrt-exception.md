@@ -2,7 +2,7 @@
 
 - 状态：已接受（2026-12-26，B0 闸门已验证通过）
 - 日期：2026-12-26
-- 关联：[wintask-optimization-plan.md](../wintask-optimization-plan.md) §3.3 / §7 BT-01～BT-06、ADR-0052、`src/WinTask.Windows/Bluetooth/`、`tests/WinTask.ArchitectureTests/ArchitectureGuardTests.cs`
+- 关联：[wintask-optimization-plan.md](../wintask-optimization-plan.md) §3.3 / §7 BT-01～BT-06、ADR-0052、ADR-0054（蓝牙仅开启时显示与已连接设备电量，修订本 ADR 首版“不做电量”与 IsPresent 可见性范围）、`src/WinTask.Windows/Bluetooth/`、`tests/WinTask.ArchitectureTests/ArchitectureGuardTests.cs`
 
 ## 背景
 

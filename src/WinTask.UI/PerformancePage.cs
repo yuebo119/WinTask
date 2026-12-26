@@ -142,7 +142,7 @@ public sealed class PerformancePage : Component
         bool hardwareLoading = model.HardwareLoading.Value;
 
         List<PerformanceResource> resources = BuildResources(model, snapshot, hardware);
-        int index = Math.Clamp(ui.ResourceIndex, 0, resources.Count - 1);
+        int index = ui.ResourceIndex >= 0 && ui.ResourceIndex < resources.Count ? ui.ResourceIndex : 0;
         PerformanceResource current = resources[index];
         if (current.Kind != PerformanceResourceKind.Cpu || ui.PerfDetail || ui.CpuChartMode != CpuChartMode.Logical)
         {
@@ -321,7 +321,8 @@ public sealed class PerformancePage : Component
         }
 
         BluetoothMetrics bluetooth = system.Bluetooth;
-        if (bluetooth.IsPresent)
+        // 蓝牙关闭（Off/Disabled/未知）时不在性能页显示蓝牙资源，只有无线电开启才显示。
+        if (bluetooth.IsPresent && bluetooth.RadioState == BluetoothRadioState.On)
         {
             int connectedBluetooth = CountConnectedBluetooth(bluetooth);
             int pairedBluetooth = bluetooth.Devices.Count;
@@ -3073,7 +3074,30 @@ public sealed class PerformancePage : Component
                     false => " is-disconnected",
                     _ => " is-unknown",
                 };
-                string aria = string.Create(CultureInfo.InvariantCulture, $"{device.Name}，{category}，{address}，{status}");
+                string batteryText = device.BatteryPercent is { } batteryPercent
+                    ? batteryPercent.ToString(CultureInfo.InvariantCulture) + "%"
+                    : MetricFormatter.NotAvailable;
+                string batteryLabel = Loc.T("电量") + " " + batteryText;
+                string aria = string.Create(CultureInfo.InvariantCulture, $"{device.Name}，{category}，{address}，{status}")
+                    + (device.IsConnected == true ? "，电量 " + batteryText : string.Empty);
+                var side = new Div { Class = "wt-bt-device-side" };
+                side.Children.Add(new Text(status) { Class = "wt-bt-device-status" + stateClass });
+                if (device.IsConnected == true)
+                {
+                    var battery = new Div
+                    {
+                        Class = "wt-bt-battery" + (device.BatteryPercent is null ? " is-unknown" : string.Empty),
+                        AriaLabel = batteryLabel,
+                        Children =
+                        [
+                            UiKit.Icon(WtIcons.Battery, 12),
+                            new Text(batteryText) { Class = "wt-bt-battery-val" },
+                        ],
+                    };
+                    battery.Attributes["title"] = batteryLabel;
+                    side.Children.Add(battery);
+                }
+
                 var row = new Div
                 {
                     Class = "wt-bt-device",
@@ -3100,7 +3124,7 @@ public sealed class PerformancePage : Component
                                 },
                             ],
                         },
-                        new Text(status) { Class = "wt-bt-device-status" + stateClass },
+                        side,
                     ],
                 };
                 row.Attributes["title"] = device.Name;

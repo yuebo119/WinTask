@@ -271,7 +271,22 @@ public static class Loc
                 // Keep the Chinese fallback if the embedded table cannot be read.
             }
 
-            Templates.Sort(static (a, b) => b.LiteralLength.CompareTo(a.LiteralLength));
+            Templates.Sort(static (a, b) =>
+            {
+                int byLength = b.LiteralLength.CompareTo(a.LiteralLength);
+                if (byLength != 0)
+                {
+                    return byLength;
+                }
+
+                int byHoles = a.Holes.CompareTo(b.Holes);
+                if (byHoles != 0)
+                {
+                    return byHoles;
+                }
+
+                return string.CompareOrdinal(a.Template, b.Template);
+            });
             _loaded = true;
         }
     }
@@ -328,6 +343,10 @@ public static class Loc
         }
 
         public int LiteralLength { get; }
+
+        public int Holes => _literals.Length - 1;
+
+        public string Template => _template;
 
         public static TemplateRule? TryCreate(string key, string value)
         {

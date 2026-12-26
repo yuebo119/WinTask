@@ -987,6 +987,10 @@ public static class ShellStyles
         .wt-page-performance .wt-bt-device-meta { display: flex; align-items: center; gap: 4px; min-width: 0; font-size: 11.5px; color: var(--wt-muted-fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
         .wt-page-performance .wt-bt-address { font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace; font-variant-numeric: tabular-nums; }
         .wt-page-performance .wt-bt-device-status { flex: none; font-size: 12px; color: var(--wt-muted-fg); white-space: nowrap; }
+        .wt-page-performance .wt-bt-device-side { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+        .wt-page-performance .wt-bt-battery { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; color: var(--wt-fg2); font-variant-numeric: tabular-nums; white-space: nowrap; line-height: 1.2; }
+        .wt-page-performance .wt-bt-battery.is-unknown { color: var(--wt-muted-2); }
+        .wt-page-performance .wt-bt-battery .wt-ico { flex: none; }
         .wt-page-performance .wt-bt-device-status.is-connected { color: var(--wt-success, #22c55e); font-weight: 500; }
         .wt-page-performance .wt-bt-device-status.is-disconnected { color: var(--wt-muted-fg); }
         .wt-page-performance .wt-bt-device-status.is-unknown { color: var(--wt-muted-2); }

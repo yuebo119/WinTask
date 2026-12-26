@@ -373,6 +373,44 @@ public sealed class BluetoothTests
     }
 
     [Test]
+    public async Task Bluetooth_battery_property_parser_and_device_matcher_are_strict()
+    {
+        await Assert.That(BluetoothBatteryProbe.TryParseBattery(0x3, [100], out int bytePercent)).IsTrue();
+        await Assert.That(bytePercent).IsEqualTo(100);
+        await Assert.That(BluetoothBatteryProbe.TryParseBattery(0x3, [0], out int zeroPercent)).IsTrue();
+        await Assert.That(zeroPercent).IsEqualTo(0);
+        await Assert.That(BluetoothBatteryProbe.TryParseBattery(0x3, [101], out _)).IsFalse();
+        await Assert.That(BluetoothBatteryProbe.TryParseBattery(0x3, [], out _)).IsFalse();
+
+        byte[] uint32 = [55, 0, 0, 0];
+        await Assert.That(BluetoothBatteryProbe.TryParseBattery(0x7, uint32, out int uintPercent)).IsTrue();
+        await Assert.That(uintPercent).IsEqualTo(55);
+        await Assert.That(BluetoothBatteryProbe.TryParseBattery(0x7, [1, 2], out _)).IsFalse();
+        await Assert.That(BluetoothBatteryProbe.TryParseBattery(0x7, [200, 0, 0, 0], out _)).IsFalse();
+
+        await Assert.That(BluetoothBatteryProbe.TryParseBattery(0x5, [42, 0], out int ushortPercent)).IsTrue();
+        await Assert.That(ushortPercent).IsEqualTo(42);
+        await Assert.That(BluetoothBatteryProbe.TryParseBattery(0x6, [255, 255, 255, 255], out _)).IsFalse();
+        await Assert.That(BluetoothBatteryProbe.TryParseBattery(0x12, System.Text.Encoding.UTF8.GetBytes("100"), out _)).IsFalse().Because("only integer property types are accepted");
+        await Assert.That(BluetoothBatteryProbe.TryParseBattery(0x3, [100], out _)).IsTrue();
+
+        await Assert.That(BluetoothBatteryProbe.MatchesDeviceAddress(
+            @"BTHENUM\{0000111E-0000-1000-8000-00805F9B34FB}_VID&00010094_PID&0004\9&6F1F9D5&3&00BB431C7A7B_C00000000",
+            "00:BB:43:1C:7A:7B")).IsTrue();
+        await Assert.That(BluetoothBatteryProbe.MatchesDeviceAddress(
+            @"BTHENUM\{0000111E-0000-1000-8000-00805F9B34FB}_VID&00010094_PID&0004\9&6F1F9D5&3&00BB431C7A7B_C00000000",
+            "98:52:3D:F9:78:E6")).IsFalse();
+        await Assert.That(BluetoothBatteryProbe.MatchesDeviceAddress(null, "00:BB:43:1C:7A:7B")).IsFalse();
+        await Assert.That(BluetoothBatteryProbe.MatchesDeviceAddress("BTHENUM\\DEV_00BB431C7A7B", "not-an-address")).IsFalse();
+        await Assert.That(BluetoothBatteryProbe.FormatBattery(86)).IsEqualTo("86%");
+
+        // UI model append-only field: consumers without battery keep null (never a fabricated 0).
+        BluetoothDeviceMetrics device = new("Headphones", "11:22:33:44:55:66", BluetoothDeviceCategory.Audio, false, true);
+        await Assert.That(device.BatteryPercent).IsNull();
+        await Assert.That((device with { BatteryPercent = 0 }).BatteryPercent).IsEqualTo((int?)0);
+    }
+
+    [Test]
     public async Task Bluetooth_real_collector_completes_within_timeout_and_returns_valid_shape()
     {
         using var collector = new WinRtBluetoothCollector();
@@ -398,6 +436,7 @@ public sealed class BluetoothTests
             await Assert.That(BluetoothFormat.TryNormalizeAddress(metrics.Address, out _)).IsTrue();
         }
 
+        var connectedAddresses = new List<string>();
         for (int i = 0; i < metrics.Devices.Count; i++)
         {
             BluetoothDeviceMetrics device = metrics.Devices[i];
@@ -405,6 +444,33 @@ public sealed class BluetoothTests
             if (device.Address.Length > 0)
             {
                 await Assert.That(BluetoothFormat.TryNormalizeAddress(device.Address, out _)).IsTrue();
+            }
+
+            if (device.IsConnected == true)
+            {
+                if (device.BatteryPercent is { } battery)
+                {
+                    await Assert.That(battery).IsBetween(0, 100);
+                }
+
+                if (device.Address.Length > 0)
+                {
+                    connectedAddresses.Add(device.Address);
+                }
+            }
+            else
+            {
+                await Assert.That(device.BatteryPercent).IsNull().Because("battery is only attached for connected devices");
+            }
+        }
+
+        if (metrics.RadioState == BluetoothRadioState.On && connectedAddresses.Count > 0)
+        {
+            Dictionary<string, int> batteries = BluetoothBatteryProbe.ReadBatteries(connectedAddresses);
+            foreach ((string address, int percent) in batteries)
+            {
+                await Assert.That(connectedAddresses).Contains(address);
+                await Assert.That(percent).IsBetween(0, 100);
             }
         }
 

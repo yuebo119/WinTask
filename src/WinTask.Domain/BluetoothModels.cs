@@ -30,7 +30,8 @@ public sealed record BluetoothDeviceMetrics(
     string Address,
     BluetoothDeviceCategory Category,
     bool IsLowEnergy,
-    bool? IsConnected);
+    bool? IsConnected,
+    int? BatteryPercent = null);
 
 /// <summary>Read-only Bluetooth snapshot. Unavailable is the default for machines without a default adapter.</summary>
 public sealed record BluetoothMetrics

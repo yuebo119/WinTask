@@ -2608,3 +2608,6 @@ DNS 名称 || DNS name
 制造商 || Manufacturer
 {connected} 已连接 / {paired} 已配对 || {0} connected / {1} paired
 {name}，{category}，{address}，{status} || {0}, {1}, {2}, {3}
+{name}，{category}，{address}，{status}，电量 {battery} || {0}, {1}, {2}, {3}, Battery {4}
+电量 || Battery
+电量 {battery} || Battery {0}
