@@ -95,7 +95,6 @@ public sealed class HardwareInfoSource : IHardwareInfoSource
         CpuTopology topology = CpuTopologyProbe.Get();
         string? registryName = ReadRegistryString(@"HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\CentralProcessor\0", "ProcessorNameString");
         double? baseMhz = ReadRegistryBaseMhz();
-        double? currentMhz = ReadCurrentMhz();
         (double? c1, double? c2, double? c3) = ReadCStates();
         bool virtualizationEnabled = NativeMethods.IsProcessorFeaturePresent(21) != 0;
 
@@ -112,7 +111,6 @@ public sealed class HardwareInfoSource : IHardwareInfoSource
             PerformanceCores = topology.PerformanceCores,
             EfficiencyCores = topology.EfficiencyCores,
             BaseFrequencyMhz = baseMhz,
-            CurrentFrequencyMhz = currentMhz,
             L1CacheBytes = topology.L1CacheBytes,
             L2CacheBytes = topology.L2CacheBytes,
             L3CacheBytes = topology.L3CacheBytes,
@@ -675,39 +673,6 @@ public sealed class HardwareInfoSource : IHardwareInfoSource
         }
 
         return null;
-    }
-
-    private static unsafe double? ReadCurrentMhz()
-    {
-        int cores = Math.Max(Environment.ProcessorCount, 1);
-        int size = cores * sizeof(ProcessorPowerInformation);
-        if (size <= 0 || size > 65536)
-        {
-            return null;
-        }
-
-        byte[] buffer = new byte[size];
-        fixed (byte* ptr = buffer)
-        {
-            if (NativeMethods.CallNtPowerInformation(11, null, 0, ptr, (uint)size) != 0)
-            {
-                return null;
-            }
-
-            var infos = (ProcessorPowerInformation*)ptr;
-            double sum = 0;
-            int count = 0;
-            for (int i = 0; i < cores; i++)
-            {
-                if (infos[i].CurrentMhz > 0)
-                {
-                    sum += infos[i].CurrentMhz;
-                    count++;
-                }
-            }
-
-            return count > 0 ? sum / count : null;
-        }
     }
 
     private static unsafe (double? C1, double? C2, double? C3) ReadCStates()

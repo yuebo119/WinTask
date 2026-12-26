@@ -119,9 +119,9 @@ cpuUtilityFallback = standardCpuPercent × (currentFrequencyHz / baseFrequencyHz
 
 | 指标 | 定义/来源 | 缺失 |
 |---|---|---|
-| 当前速度 | 各逻辑处理器实时频率平均值：`Processor Frequency × % Processor Performance ÷ 100`（PDH `Processor Information`，后台定时采集约 700 ms 刷新，快照仅读取已发布数组；首拍未就绪时回退 `CallNtPowerInformation(ProcessorInformation)` 平均） | `—` |
-| 每逻辑处理器实时频率 | 同上逐实例计算，实例名 `group,cpu` 经 `GetActiveProcessorCount` 映射到逻辑索引；未就绪单核不伪造数值 | `—` |
-| 基准速度 | 处理器标称基准频率（`Processor Frequency`/`ProcessorPowerInformation.MaxMhz`/注册表 `~MHz`） | `—` |
+| 当前速度 | 各逻辑处理器平均当前时钟：`Processor Frequency × % Processor Performance ÷ 100` 按实例 `group,cpu` 逐核计算后对有效核取平均；PDH 后台约 700 ms 采样，发布带时间戳不可变快照；仅当快照年龄 ≤ `max(3 × 700 ms, 2.5 s)` 时采用（来源 `Pdh`、状态 `Estimated`）；过期/失败/无有效样本回退 `CallNtPowerInformation(ProcessorPowerInformation)` 平均 `CurrentMhz`（来源 `Win32`、状态 `Estimated`，逐核显示 `—`），不沿用陈旧 PDH 值；侧栏、统计卡、详情与每核网格共用同一快照 | `—` |
+| 每逻辑处理器实时频率 | 同上逐实例计算，实例名 `group,cpu` 经 `GetActiveProcessorCount` 映射到逻辑索引；仅新鲜 PDH 快照提供逐核值，未就绪/过期单核不伪造数值（`coreFrequencies=null`） | `—` |
+| 基准速度 | 静态处理器基准频率，进程生命周期内解析一次并复用：注册表 `~MHz` → PDH `Processor Frequency` 各实例平均 → `ProcessorPowerInformation.MaxMhz` 平均；`MetricSource` 按实际命中来源标记（`Registry`/`Pdh`/`Win32`） | `—` |
 | 逻辑处理器/内核/插槽 | `GetLogicalProcessorInformationEx` + SMBIOS/注册表 | `—` |
 | 虚拟化 | 固件/CPUID/系统信息 | `—` |
 | L1/L2/L3 | 注册表/`GetLogicalProcessorInformationEx`/CPUID | `—` |
@@ -130,6 +130,10 @@ cpuUtilityFallback = standardCpuPercent × (currentFrequencyHz / baseFrequencyHz
 | 指令集 | CPUID 支持位映射为 25 项 chips（按 CPU 实际能力显示） | 不可得时不显示该项 |
 | C1/C2/C3 空闲状态 | 处理器电源/PDH 计数器提供的空闲状态占比/驻留；按逻辑处理器汇总 | 平台/权限不可得 `—` |
 | NUMA 节点 | `GetNumaHighestNodeNumber`/`GetNumaNodeProcessorMaskEx` 与每节点利用率（按节点逻辑处理器平均） | 不支持隐藏/`—` |
+
+- **CPU 当前速度语义**：该值是“各逻辑处理器平均当前时钟”的估算（公式同上，约 700 ms 采样），不是有效时钟、硬件实际时钟或逐核瞬时值；tooltip/aria 与详情字段“当前频率（平均）/ 基准频率”统一使用同一快照 `CpuSystemMetrics.CurrentFrequencyMhz`/`BaseFrequencyMhz`，硬件概览只保留静态 `BaseFrequencyMhz`，不再单独采样实时频率。
+- **已知外部显示缺陷**：Windows 11 24H2/25H2/26H1/26H2 安装 2026-11-19 KB5132057 及之后更新后，任务管理器“速度”可能停在基准频率或固定低值（微软 Release Health 已确认）；WinTask 不针对该缺陷改公式，也不以受影响的任务管理器“速度”作为对照基准。
+- **外部对照口径**：用 PerfMon/PowerShell 读取 `\Processor Information(*)\% Processor Performance` 与 `\Processor Information(*)\Processor Frequency` 的逐逻辑处理器有效实例，按 `频率 × 性能百分比 ÷ 100` 计算并取平均，与 WinTask 快照对照容差为相对 ≤5% 或绝对 ≤150 MHz（同一时刻采样；`_Total` 实例的口径与逐处理器平均不同，不能直接等价替代）。CPU Utility 对照列仍见 §1.2。
 
 ### 1.4 热图档位
 
@@ -361,7 +365,7 @@ score = 0.50 * C + 0.35 * G + 0.15 * D                 // 0–100
 
 | 分组 | 字段 | 来源 | 缺失 |
 |---|---|---|---|
-| CPU | 型号/厂商/核心/线程/缓存/虚拟化/基准频率/当前频率/指令集/C1-C3 空闲状态/NUMA | CPUID/注册表/`GetLogicalProcessorInformationEx`/PDH/处理器电源信息 | `—`；指令集按能力显示 |
+| CPU | 型号/厂商/核心/线程/缓存/虚拟化/基准频率/指令集/C1-C3 空闲状态/NUMA（实时当前频率与逐核频率只来自快照 `CpuSystemMetrics`；硬件概览不单独读取当前频率） | CPUID/注册表/`GetLogicalProcessorInformationEx`/PDH/处理器电源信息 | `—`；指令集按能力显示 |
 | 内存 | 总量/可用/已提交/缓存/组合条/插槽/类型/速度/外形规格/硬件保留/每插槽 Rank/位宽/电压/型号/序列号脱敏 | `GlobalMemoryStatusEx`/`GetPerformanceInfo`/SMBIOS | `—`；时序/温度不做 |
 | GPU | 每卡型号/专用总量（含硬件保留）+共享显存/驱动版本/驱动日期/DirectX 版本（含 Feature Level）/物理位置（PCI 总线/设备/功能）/硬件保留显存/温度/核心与显存频率/引擎表 | DXGI/D3DKMT/PDH/注册表/D3D 能力探测 | `—`；实测瓦数不做 |
 | 磁盘 | 型号/容量/类型（SSD/HDD/NVMe/SATA）/卷/系统盘/页面文件/设备信息/健康状态/SMART 属性表 | SetupAPI/IOCTL/注册表；NVMe Health Log/ATA SMART 标准 IOCTL | `—` 与原因；不自动提权 |

@@ -42,6 +42,8 @@ public sealed class PerformancePage : Component
 {
     private const double MinMainWidth = ResizeConstraints.SidebarMainMinWidth;
     private const double SidebarSplitterWidth = ResizeConstraints.SidebarSplitterWidth;
+    private const string CpuFrequencyDetailKey = "当前频率（平均）/ 基准频率";
+    private const string CpuFrequencyTooltipText = "各逻辑处理器平均当前时钟（Processor Frequency × % Processor Performance ÷ 100，约 700 ms 采样，属平均估算，非有效时钟或硬件实际时钟）";
     private readonly Ref<Element> _perfRef = new();
     private readonly Ref<Element> _sidebarRef = new();
     private readonly Ref<Element> _mainRef = new();
@@ -478,13 +480,25 @@ public sealed class PerformancePage : Component
             string localizedValue = Loc.T(resource.ValueText);
             var itemRef = new Ref<Element>();
             _resourceItemRefs.Add(itemRef);
+            string itemAria = localizedTitle + " " + localizedValue + (Loc.IsEnglish ? ", " : "，") + Loc.T("可拖动调整顺序");
+            string itemTitle = localizedTitle + " · " + localizedValue + "\n" + Loc.T("拖动调整顺序");
+            if (resource.Kind == PerformanceResourceKind.Cpu)
+            {
+                string frequencyTip = Loc.T(CpuFrequencyTooltipText);
+                itemAria = localizedTitle + " " + localizedValue
+                    + (Loc.IsEnglish ? ", " : "，") + Loc.T(resource.Subtitle)
+                    + (Loc.IsEnglish ? ", " : "，") + frequencyTip
+                    + (Loc.IsEnglish ? ", " : "，") + Loc.T("可拖动调整顺序");
+                itemTitle = localizedTitle + " · " + localizedValue + "\n" + Loc.T(resource.Subtitle) + " · " + frequencyTip + "\n" + Loc.T("拖动调整顺序");
+            }
+
             var item = new Div
             {
                 Class = "wt-res-item " + ResourceClass(resource.Kind) + (i == activeIndex ? " active" : string.Empty) + (i == _dragResourceIndex && _dragResourceActive ? " dragging" : string.Empty),
                 Ref = itemRef,
                 Role = Role.Button,
                 TabIndex = 0,
-                AriaLabel = localizedTitle + " " + localizedValue + (Loc.IsEnglish ? ", " : "，") + Loc.T("可拖动调整顺序"),
+                AriaLabel = itemAria,
                 OnClick = e =>
                 {
                     e.StopPropagation();
@@ -562,7 +576,7 @@ public sealed class PerformancePage : Component
                     },
                 ],
             };
-            item.Attributes["title"] = localizedTitle + " · " + localizedValue + "\n" + Loc.T("拖动调整顺序");
+            item.Attributes["title"] = itemTitle;
             list.Children.Add(item);
         }
 
@@ -1412,7 +1426,8 @@ public sealed class PerformancePage : Component
         string kindClass,
         IReadOnlyList<(string Label, string Value)> metrics,
         IReadOnlyList<(string Label, string Value)> facts,
-        IReadOnlyList<string?>? metricNotes = null)
+        IReadOnlyList<string?>? metricNotes = null,
+        IReadOnlyList<string?>? metricTooltips = null)
     {
         var rows = new Div { Class = "wt-stat-rows" };
         for (int i = 0; i < metrics.Count; i++)
@@ -1446,11 +1461,19 @@ public sealed class PerformancePage : Component
                 rowChildren.Add(new Text(metricNotes[i]!) { Class = "wt-sr-alt" });
             }
 
-            rows.Children.Add(new Div
+            var row = new Div
             {
                 Class = "wt-stat-row",
                 Children = rowChildren,
-            });
+            };
+            if (metricTooltips is not null && i < metricTooltips.Count && !string.IsNullOrEmpty(metricTooltips[i]))
+            {
+                string tooltip = Loc.T(metricTooltips[i]!);
+                row.Attributes["title"] = tooltip;
+                row.Attributes["aria-label"] = Loc.T(label) + " " + Loc.T(value) + (Loc.IsEnglish ? " — " : "，") + tooltip;
+            }
+
+            rows.Children.Add(row);
         }
 
         var children = new NodeList { rows };
@@ -2127,7 +2150,7 @@ public sealed class PerformancePage : Component
         string frequency = MetricFormatter.FormatFrequencyMhz(core.CurrentFrequencyMhz);
         string utilization = MetricFormatter.FormatPercent(core.UtilizationPercent);
         string index = core.Index.ToString(CultureInfo.InvariantCulture);
-        return new Div
+        var card = new Div
         {
             Class = "wt-core",
             AriaLabel = string.Create(CultureInfo.InvariantCulture, $"CPU {index}, {frequency}, {utilization}"),
@@ -2153,6 +2176,8 @@ public sealed class PerformancePage : Component
                 },
             ],
         };
+        card.Attributes["title"] = Loc.T(CpuFrequencyTooltipText);
+        return card;
     }
 
     private static (int FirstRow, int LastRow) ComputeCoreRows(int totalRows, double viewportHeight, double offsetY)
@@ -2939,6 +2964,7 @@ public sealed class PerformancePage : Component
         var metrics = new List<(string Label, string Value)>();
         var facts = new List<(string Label, string Value)>();
         IReadOnlyList<string?>? metricNotes = null;
+        IReadOnlyList<string?>? metricTooltips = null;
         string kindClass;
         switch (resource.Kind)
         {
@@ -2950,7 +2976,11 @@ public sealed class PerformancePage : Component
                 metrics.Add(("线程", system.Cpu.ThreadCount.ToString(CultureInfo.InvariantCulture)));
                 metrics.Add(("句柄", system.Cpu.HandleCount.ToString(CultureInfo.InvariantCulture)));
                 metrics.Add(("正常运行时间", FormatUptime(DisplayUptimeSeconds(snapshot))));
-                facts.Add(("基准速度", MetricFormatter.FormatFrequencyMhz(hardware.Cpu.BaseFrequencyMhz ?? (system.Cpu.BaseFrequencyMhz.HasValue ? system.Cpu.BaseFrequencyMhz.Value : null))));
+                metricTooltips = [null, CpuFrequencyTooltipText, null, null, null, null];
+                facts.Add(("基准速度", MetricFormatter.FormatFrequencyMhz(
+                    system.Cpu.BaseFrequencyMhz.HasValue
+                        ? system.Cpu.BaseFrequencyMhz.Value
+                        : hardware.Cpu.BaseFrequencyMhz)));
                 facts.Add(("插槽", hardware.Cpu.NumaNodes is { } numa ? Math.Max(1, numa).ToString(CultureInfo.InvariantCulture) : "—"));
                 facts.Add(("内核", system.Cpu.PhysicalCoreCount.ToString(CultureInfo.InvariantCulture)));
                 facts.Add(("逻辑处理器", system.Cpu.LogicalProcessorCount.ToString(CultureInfo.InvariantCulture)));
@@ -3054,7 +3084,7 @@ public sealed class PerformancePage : Component
                 break;
         }
 
-        return BuildSummaryStats(kindClass, metrics, facts, metricNotes);
+        return BuildSummaryStats(kindClass, metrics, facts, metricNotes, metricTooltips);
     }
 
     private static int CountConnectedBluetooth(BluetoothMetrics bluetooth)
@@ -3285,7 +3315,10 @@ public sealed class PerformancePage : Component
                         ("家族 / 型号 / 步进", cpu.Family is null && cpu.Model is null ? null : $"{cpu.Family?.ToString(CultureInfo.InvariantCulture) ?? "—"} / {cpu.Model?.ToString(CultureInfo.InvariantCulture) ?? "—"} / {cpu.Stepping?.ToString(CultureInfo.InvariantCulture) ?? "—"}"),
                         ("物理内核 / 逻辑处理器", system.Cpu.PhysicalCoreCount.ToString(CultureInfo.InvariantCulture) + " / " + system.Cpu.LogicalProcessorCount.ToString(CultureInfo.InvariantCulture)),
                         ("P 核 / E 核", cpu.PerformanceCores is null ? "—" : cpu.PerformanceCores.Value.ToString(CultureInfo.InvariantCulture) + " / " + (cpu.EfficiencyCores?.ToString(CultureInfo.InvariantCulture) ?? "—")),
-                        ("当前 / 基准频率", MetricFormatter.FormatFrequencyMhz(cpu.CurrentFrequencyMhz) + " / " + MetricFormatter.FormatFrequencyMhz(cpu.BaseFrequencyMhz)),
+                        (CpuFrequencyDetailKey,
+                            MetricFormatter.FormatFrequencyMhz(system.Cpu.CurrentFrequencyMhz.HasValue ? system.Cpu.CurrentFrequencyMhz.Value : null)
+                            + " / "
+                            + MetricFormatter.FormatFrequencyMhz(system.Cpu.BaseFrequencyMhz.HasValue ? system.Cpu.BaseFrequencyMhz.Value : null)),
                         ("L1 / L2 / L3 缓存", MetricFormatter.FormatBytes(cpu.L1CacheBytes) + " / " + MetricFormatter.FormatBytes(cpu.L2CacheBytes) + " / " + MetricFormatter.FormatBytes(cpu.L3CacheBytes)),
                         ("NUMA 节点", cpu.NumaNodes?.ToString(CultureInfo.InvariantCulture)),
                         ("虚拟化", cpu.VirtualizationEnabled is { } virt ? (virt ? "已启用" : "未启用") : "—")));
@@ -3572,6 +3605,13 @@ public sealed class PerformancePage : Component
             if (isIpv6 && !string.IsNullOrEmpty(value) && value != MetricFormatter.NotAvailable)
             {
                 row.Attributes["title"] = value;
+            }
+
+            if (string.Equals(key, CpuFrequencyDetailKey, StringComparison.Ordinal))
+            {
+                string frequencyTip = Loc.T(CpuFrequencyTooltipText);
+                row.Attributes["title"] = frequencyTip;
+                row.Attributes["aria-label"] = Loc.T(key) + " " + (value ?? MetricFormatter.NotAvailable) + (Loc.IsEnglish ? " — " : "，") + frequencyTip;
             }
 
             kv.Children.Add(row);

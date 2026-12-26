@@ -28,8 +28,6 @@ public sealed record CpuHardwareInfo
 
     public double? BaseFrequencyMhz { get; init; }
 
-    public double? CurrentFrequencyMhz { get; init; }
-
     public long? L1CacheBytes { get; init; }
 
     public long? L2CacheBytes { get; init; }

@@ -2113,6 +2113,74 @@ public sealed class ProcessTableHeadlessTests
     }
 
     [Test]
+    public async Task PerformancePage_cpu_frequency_uses_snapshot_for_sidebar_stats_detail_and_cores()
+    {
+        AppRuntime runtime = CreateRuntime();
+        await runtime.Sampler.SampleOnceAsync();
+        var settings = ChineseSettings();
+        settings.Startup.DefaultPage = AppPage.Performance;
+        var page = new ShellPage { Runtime = runtime, Settings = settings, AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames(20);
+        AppModel model = page.Model!;
+        model.AutoSave = false;
+        model.Hardware.Value = new HardwareOverview
+        {
+            CollectedAtUnixMs = 1,
+            Cpu = new CpuHardwareInfo
+            {
+                Name = "Test CPU",
+                Manufacturer = "Test",
+                PhysicalCores = 4,
+                LogicalProcessors = 4,
+                BaseFrequencyMhz = 2900,
+            },
+        };
+        host.RunFrames(20);
+
+        // SimpleProcessSource: current 4.10 GHz, base 3.60 GHz, cores 4.10/4.05/3.90/3.85 GHz.
+        Element cpuItem = host.FindAll(e => HasClassToken(e, "wt-res-item")).First();
+        string cpuTitle = cpuItem.GetAttribute("title") ?? string.Empty;
+        string cpuAria = cpuItem.GetAttribute("aria-label") ?? string.Empty;
+        await Assert.That(cpuItem.TextContent).Contains("4.10 GHz").WithComparison(StringComparison.Ordinal);
+        await Assert.That(cpuTitle).Contains("平均估算").WithComparison(StringComparison.Ordinal);
+        await Assert.That(cpuTitle).Contains("约 700 ms").WithComparison(StringComparison.Ordinal);
+        await Assert.That(cpuTitle).Contains("非有效时钟").WithComparison(StringComparison.Ordinal);
+        await Assert.That(cpuAria).Contains("平均估算").WithComparison(StringComparison.Ordinal);
+
+        List<Element> statRows = host.FindAll(e => HasClassToken(e, "wt-stat-row")).ToList();
+        Element speedRow = statRows.First(row => row.Children.Any(child => HasClassToken(child, "wt-sr-label") && child.TextContent == "速度"));
+        await Assert.That(speedRow.Children.First(child => HasClassToken(child, "wt-sr-val")).TextContent).IsEqualTo("4.10 GHz");
+        string speedTitle = speedRow.GetAttribute("title") ?? string.Empty;
+        string speedAria = speedRow.GetAttribute("aria-label") ?? string.Empty;
+        await Assert.That(speedTitle).Contains("平均估算").WithComparison(StringComparison.Ordinal);
+        await Assert.That(speedTitle).Contains("约 700 ms").WithComparison(StringComparison.Ordinal);
+        await Assert.That(speedTitle).Contains("非有效时钟").WithComparison(StringComparison.Ordinal);
+        await Assert.That(speedAria).Contains("非有效时钟").WithComparison(StringComparison.Ordinal);
+
+        Element baseRow = host.FindAll(e => HasClassToken(e, "wt-hw-row")).First(row => row.Children.Any(child => HasClassToken(child, "wt-hw-label") && child.TextContent == "基准速度"));
+        await Assert.That(baseRow.Children.First(child => HasClassToken(child, "wt-hw-val")).TextContent).IsEqualTo("3.60 GHz").Because("base speed reads the live snapshot source, not the stale hardware overview cache (2.90 GHz)");
+
+        model.SetCpuChartMode(CpuChartMode.Logical);
+        host.RunFrames(20);
+        Element firstCore = host.FindAll(e => HasClassToken(e, "wt-core")).First();
+        await Assert.That(firstCore.TextContent).Contains("4.10 GHz").WithComparison(StringComparison.Ordinal);
+        await Assert.That(firstCore.GetAttribute("title") ?? string.Empty).Contains("平均估算").WithComparison(StringComparison.Ordinal);
+
+        model.SetPerformanceDetail(true);
+        host.RunFrames(20);
+        Element frequencyRow = host.FindAll(e => HasClassToken(e, "wt-kv-row")).First(row => row.TextContent.Contains("当前频率（平均）", StringComparison.Ordinal));
+        await Assert.That(frequencyRow.TextContent).Contains("4.10 GHz / 3.60 GHz").WithComparison(StringComparison.Ordinal);
+        string detailTitle = frequencyRow.GetAttribute("title") ?? string.Empty;
+        string detailAria = frequencyRow.GetAttribute("aria-label") ?? string.Empty;
+        await Assert.That(detailTitle).Contains("平均估算").WithComparison(StringComparison.Ordinal);
+        await Assert.That(detailTitle).Contains("约 700 ms").WithComparison(StringComparison.Ordinal);
+        await Assert.That(detailTitle).Contains("非有效时钟").WithComparison(StringComparison.Ordinal);
+        await Assert.That(detailAria).Contains("非有效时钟").WithComparison(StringComparison.Ordinal);
+    }
+
+    [Test]
     public async Task PerformancePage_logical_processor_charts_draw_three_horizontal_reference_lines()
     {
         AppRuntime runtime = CreateRuntime();

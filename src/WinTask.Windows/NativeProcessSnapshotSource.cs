@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Win32;
@@ -30,6 +31,7 @@ public sealed unsafe class NativeProcessSnapshotSource : IProcessSnapshotSource,
     private long _previousSystemUser;
     private bool _hasPreviousCpu;
     private double? _baseFrequencyMhz;
+    private MetricSource _baseFrequencySource = MetricSource.Registry;
     private readonly int _logicalProcessors;
     private readonly CpuFrequencySampler _cpuFrequency;
     private PerformanceInformation _cachedPerformanceInfo;
@@ -293,7 +295,11 @@ public sealed unsafe class NativeProcessSnapshotSource : IProcessSnapshotSource,
     {
         CpuTopology topology = CpuTopologyProbe.Get();
         int cores = Math.Max(topology.LogicalProcessors, Environment.ProcessorCount);
-        ReadFrequency(out double? currentMhz, out double? baseMhz, out double?[]? coreFrequencies);
+        ReadFrequency(
+            nowUnixMs,
+            out MetricValue<double> currentFrequency,
+            out MetricValue<double> baseFrequency,
+            out double?[]? coreFrequencies);
 
         double? total = null;
         double? kernel = null;
@@ -441,8 +447,8 @@ public sealed unsafe class NativeProcessSnapshotSource : IProcessSnapshotSource,
             UserPercent = user is null ? MetricValue<double>.Unavailable(cpuSource) : MetricValue<double>.Valid(user.Value, cpuSource, nowUnixMs),
             Cores = coreSamples,
             NumaNodes = numaSamples,
-            CurrentFrequencyMhz = currentMhz is null ? MetricValue<double>.Unavailable(MetricSource.Win32) : MetricValue<double>.Valid(currentMhz.Value, MetricSource.Win32, nowUnixMs),
-            BaseFrequencyMhz = baseMhz is null ? MetricValue<double>.Unavailable(MetricSource.Registry) : MetricValue<double>.Valid(baseMhz.Value, MetricSource.Registry, nowUnixMs),
+            CurrentFrequencyMhz = currentFrequency,
+            BaseFrequencyMhz = baseFrequency,
             LogicalProcessorCount = cores,
             PhysicalCoreCount = topology.PhysicalCores,
             ProcessCount = processCount,
@@ -452,11 +458,38 @@ public sealed unsafe class NativeProcessSnapshotSource : IProcessSnapshotSource,
         return (cpuMetrics, ReadMemory(nowUnixMs, memoryCompressionBytes));
     }
 
-    private void ReadFrequency(out double? currentMhz, out double? baseMhz, out double?[]? coreFrequencies)
+    /// <summary>
+    /// Resolves the static base frequency once per process lifetime in the fixed priority order:
+    /// registry ~MHz → PDH Processor Frequency average → ProcessorPowerInformation.MaxMhz average.
+    /// </summary>
+    internal static (double? Mhz, MetricSource Source) ResolveBaseFrequencyMhz(double? registryMhz, double? pdhMhz, double? maxMhz)
     {
-        currentMhz = null;
-        baseMhz = _baseFrequencyMhz;
-        coreFrequencies = null;
+        if (registryMhz is > 0 && double.IsFinite(registryMhz.Value))
+        {
+            return (registryMhz.Value, MetricSource.Registry);
+        }
+
+        if (pdhMhz is > 0 && double.IsFinite(pdhMhz.Value))
+        {
+            return (pdhMhz.Value, MetricSource.Pdh);
+        }
+
+        if (maxMhz is > 0 && double.IsFinite(maxMhz.Value))
+        {
+            return (maxMhz.Value, MetricSource.Win32);
+        }
+
+        return (null, MetricSource.Registry);
+    }
+
+    private void ReadFrequency(
+        long nowUnixMs,
+        out MetricValue<double> currentFrequency,
+        out MetricValue<double> baseFrequency,
+        out double?[]? coreFrequencies)
+    {
+        double? win32CurrentMhz = null;
+        double? win32MaxMhz = null;
         int cores = Math.Max(_logicalProcessors, Environment.ProcessorCount);
         int size = cores * sizeof(ProcessorPowerInformation);
         if (size > 0 && size <= 65536)
@@ -478,13 +511,13 @@ public sealed unsafe class NativeProcessSnapshotSource : IProcessSnapshotSource,
                     int countMax = 0;
                     for (int i = 0; i < cores; i++)
                     {
-                        if (infos[i].CurrentMhz > 0)
+                        if (double.IsFinite(infos[i].CurrentMhz) && infos[i].CurrentMhz > 0)
                         {
                             sumCurrent += infos[i].CurrentMhz;
                             countCurrent++;
                         }
 
-                        if (infos[i].MaxMhz > 0)
+                        if (double.IsFinite(infos[i].MaxMhz) && infos[i].MaxMhz > 0)
                         {
                             sumMax += infos[i].MaxMhz;
                             countMax++;
@@ -493,29 +526,47 @@ public sealed unsafe class NativeProcessSnapshotSource : IProcessSnapshotSource,
 
                     if (countCurrent > 0)
                     {
-                        currentMhz = sumCurrent / countCurrent;
+                        win32CurrentMhz = sumCurrent / countCurrent;
                     }
 
-                    if (baseMhz is null && countMax > 0)
+                    if (countMax > 0)
                     {
-                        baseMhz = sumMax / countMax;
+                        win32MaxMhz = sumMax / countMax;
                     }
                 }
             }
         }
 
-        _baseFrequencyMhz ??= ReadRegistryBaseMhz();
-        baseMhz ??= _baseFrequencyMhz;
+        double? registryBaseMhz = _baseFrequencyMhz is null ? ReadRegistryBaseMhz() : null;
+        _cpuFrequency.EnsureStarted(_baseFrequencyMhz ?? registryBaseMhz ?? win32MaxMhz);
+        long nowTimestamp = Stopwatch.GetTimestamp();
+        bool hasFresh = _cpuFrequency.TryGetFresh(nowTimestamp, CpuFrequencyFreshness.MaxAgeMs, out CpuFrequencySnapshot? fresh) && fresh is not null;
 
-        _cpuFrequency.EnsureStarted(baseMhz);
-        double?[]? perCore = _cpuFrequency.GetLatest();
-        if (perCore is not null)
+        if (_baseFrequencyMhz is null)
+        {
+            (double? resolved, MetricSource source) = ResolveBaseFrequencyMhz(registryBaseMhz, fresh?.MeasuredBaseMhz, win32MaxMhz);
+            if (resolved is not null)
+            {
+                _baseFrequencyMhz = resolved;
+                _baseFrequencySource = source;
+                _cpuFrequency.EnsureStarted(resolved.Value);
+            }
+        }
+
+        baseFrequency = _baseFrequencyMhz is { } baseMhz && double.IsFinite(baseMhz) && baseMhz > 0
+            ? MetricValue<double>.Valid(baseMhz, _baseFrequencySource, nowUnixMs)
+            : MetricValue<double>.Unavailable(MetricSource.Registry);
+
+        coreFrequencies = null;
+        double? currentMhz = null;
+        MetricSource currentSource = MetricSource.Win32;
+        if (hasFresh && fresh is not null)
         {
             double sum = 0;
             int count = 0;
-            for (int i = 0; i < perCore.Length; i++)
+            for (int i = 0; i < fresh.Values.Length; i++)
             {
-                if (perCore[i] is { } mhz && mhz > 0)
+                if (fresh.Values[i] is { } mhz && double.IsFinite(mhz) && mhz > 0)
                 {
                     sum += mhz;
                     count++;
@@ -524,10 +575,21 @@ public sealed unsafe class NativeProcessSnapshotSource : IProcessSnapshotSource,
 
             if (count > 0)
             {
-                coreFrequencies = perCore;
                 currentMhz = sum / count;
+                coreFrequencies = fresh.Values;
+                currentSource = MetricSource.Pdh;
             }
         }
+
+        if (currentMhz is null)
+        {
+            currentMhz = win32CurrentMhz;
+            currentSource = MetricSource.Win32;
+        }
+
+        currentFrequency = currentMhz is { } value && double.IsFinite(value) && value > 0
+            ? MetricValue<double>.Estimated(value, currentSource, nowUnixMs)
+            : MetricValue<double>.Unavailable(currentSource);
     }
 
     private static double? ReadRegistryBaseMhz()

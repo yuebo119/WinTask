@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Threading;
 using WinTask.Windows.Interop;
@@ -17,6 +19,7 @@ internal sealed class CpuFrequencySampler : IDisposable
     private const string FrequencyCounterPath = @"\Processor Information(*)\Processor Frequency";
 
     private readonly Lock _gate = new();
+    private readonly CpuFrequencySnapshotStore _snapshots = new();
     private readonly int _logicalCores;
     private readonly Dictionary<int, int> _groupOffsets = [];
     private bool _started;
@@ -25,7 +28,6 @@ internal sealed class CpuFrequencySampler : IDisposable
     private PdhSession? _session;
     private Timer? _timer;
     private double _fallbackBaseMhz;
-    private double?[]? _latest;
     private byte[]? _performanceScratch;
     private byte[]? _frequencyScratch;
 
@@ -58,8 +60,12 @@ internal sealed class CpuFrequencySampler : IDisposable
         }
     }
 
-    /// <summary>Returns the latest published current MHz per logical processor, or null before first sample.</summary>
-    public double?[]? GetLatest() => Volatile.Read(ref _latest);
+    /// <summary>Returns the latest published immutable snapshot without a freshness check.</summary>
+    internal CpuFrequencySnapshot? Latest => _snapshots.Latest;
+
+    /// <summary>Returns the latest snapshot only when its collection timestamp is within maxAgeMs.</summary>
+    public bool TryGetFresh(long nowTimestamp, double maxAgeMs, [NotNullWhen(true)] out CpuFrequencySnapshot? snapshot) =>
+        _snapshots.TryGetFresh(nowTimestamp, maxAgeMs, out snapshot);
 
     private void OnTick()
     {
@@ -84,7 +90,7 @@ internal sealed class CpuFrequencySampler : IDisposable
             }
 
             SampleLocked();
-            _timer?.Change(700, Timeout.Infinite);
+            _timer?.Change(CpuFrequencyFreshness.SampleIntervalMs, Timeout.Infinite);
         }
     }
 
@@ -141,20 +147,51 @@ internal sealed class CpuFrequencySampler : IDisposable
             return;
         }
 
+        // Publish only on a successful parse; failures leave the previous timestamp untouched so
+        // consumers can detect staleness and fall back to CallNtPowerInformation.
+        _ = TryPublishSampleLocked(performance, frequency, Stopwatch.GetTimestamp(), Volatile.Read(ref _fallbackBaseMhz));
+    }
+
+    /// <summary>Testable sample publication path; returns false and publishes nothing when no current frequency is valid.</summary>
+    internal bool TryPublishSample(
+        IReadOnlyList<(string Name, double Value)> performance,
+        IReadOnlyList<(string Name, double Value)> frequency,
+        long sampledAtTimestamp,
+        double fallbackBaseMhz = double.NaN)
+    {
+        lock (_gate)
+        {
+            double fallback = double.IsNaN(fallbackBaseMhz) ? Volatile.Read(ref _fallbackBaseMhz) : fallbackBaseMhz;
+            return TryPublishSampleLocked(performance, frequency, sampledAtTimestamp, fallback);
+        }
+    }
+
+    private bool TryPublishSampleLocked(
+        IReadOnlyList<(string Name, double Value)> performance,
+        IReadOnlyList<(string Name, double Value)> frequency,
+        long sampledAtTimestamp,
+        double fallbackBaseMhz)
+    {
         var baseByInstance = new Dictionary<string, double>(StringComparer.Ordinal);
+        double sumBase = 0;
+        int countBase = 0;
         for (int i = 0; i < frequency.Count; i++)
         {
-            if (frequency[i].Value > 0)
+            double value = frequency[i].Value;
+            if (double.IsFinite(value) && value > 0)
             {
-                baseByInstance[frequency[i].Name] = frequency[i].Value;
+                baseByInstance[frequency[i].Name] = value;
+                sumBase += value;
+                countBase++;
             }
         }
 
+        double? measuredBaseMhz = countBase > 0 ? sumBase / countBase : null;
         double?[]? result = null;
         for (int i = 0; i < performance.Count; i++)
         {
             (string name, double performanceValue) = performance[i];
-            if (performanceValue <= 0 || !TryParseInstance(name, out int group, out int cpu))
+            if (!double.IsFinite(performanceValue) || performanceValue <= 0 || !TryParseInstance(name, out int group, out int cpu))
             {
                 continue;
             }
@@ -165,11 +202,10 @@ internal sealed class CpuFrequencySampler : IDisposable
                 continue;
             }
 
-            double fallbackMhz = Volatile.Read(ref _fallbackBaseMhz);
             double baseMhz = baseByInstance.TryGetValue(name, out double measuredBase) && measuredBase > 0
                 ? measuredBase
-                : fallbackMhz;
-            if (baseMhz <= 0)
+                : fallbackBaseMhz;
+            if (!double.IsFinite(baseMhz) || baseMhz <= 0)
             {
                 continue;
             }
@@ -184,10 +220,13 @@ internal sealed class CpuFrequencySampler : IDisposable
             result[index] = currentMhz;
         }
 
-        if (result is not null)
+        if (result is null)
         {
-            Volatile.Write(ref _latest, result);
+            return false;
         }
+
+        _snapshots.Publish(new CpuFrequencySnapshot(result, sampledAtTimestamp, measuredBaseMhz));
+        return true;
     }
 
     private static nint AddCounter(nint query, string path) =>
