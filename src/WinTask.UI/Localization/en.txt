@@ -1008,8 +1008,10 @@ I/O 优先级 || I/O priority
 请选择单条连接以转到进程 || Select a single connection to go to its process
 请选择已启用的启动项 || Select enabled startup items
 请选择已禁用的启动项 || Select disabled startup items
-调整详情面板宽度 || Resize detail panel width
-调整详情面板高度 || Resize detail panel height
+调整详情面板宽度，当前 {width:0} 像素 || Resize detail panel width, current {0} px
+调整详情面板高度，当前 {percent:0}% || Resize detail panel height, current {0}%
+拖动调整详情面板宽度 · 双击复位 || Drag to resize detail panel width · double-click to reset
+拖动调整详情面板高度 · 双击复位 || Drag to resize detail panel height · double-click to reset
 资源值显示 || Resource value display
 转到进程 || Go to process
 输入文件或文件夹路径 || Enter a file or folder path

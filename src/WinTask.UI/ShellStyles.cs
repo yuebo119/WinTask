@@ -597,8 +597,19 @@ public static class ShellStyles
         .wt-app[data-wt-dark="true"] .wt-sheet-panel { background: var(--wt-card); }
         .wt-sheet-panel.wt-sheet-enter { animation: wt-sheet-in-right var(--wt-motion-sheet-in) var(--wt-ease-out) both; }
         .wt-sheet-panel.wt-sheet-leave { animation: wt-sheet-out-right var(--wt-motion-sheet-out) var(--wt-ease-standard) both; pointer-events: none; }
-        .wt-sheet-resizer-v { position: absolute; left: 0; top: 12px; bottom: 12px; width: 7px; cursor: col-resize; z-index: 5; }
-        .wt-sheet-resizer-v:hover { background: linear-gradient(to right, transparent 2px, var(--wt-primary) 2px, var(--wt-primary) 4px, transparent 4px); }
+        /* ---------- shared resizable panel splitters ---------- */
+        .wt-splitter {
+            position: relative; display: flex; align-items: center; justify-content: center;
+            cursor: col-resize; touch-action: none; outline: none; background: transparent; border-radius: 4px;
+        }
+        .wt-splitter-h { cursor: row-resize; }
+        .wt-splitter-line { width: 1px; height: 100%; border-radius: 2px; background: var(--wt-splitter-active, transparent); }
+        .wt-splitter-h .wt-splitter-line { width: 100%; height: 1px; }
+        .wt-splitter:hover .wt-splitter-line,
+        .wt-splitter:active .wt-splitter-line,
+        .wt-splitter:focus-visible .wt-splitter-line { background: var(--wt-splitter-active, var(--wt-primary)); }
+        .wt-splitter:focus-visible { background: var(--wt-primary-soft); }
+        .wt-sheet-resizer-v { position: absolute; left: 0; top: 12px; bottom: 12px; width: 8px; z-index: 5; }
         .wt-sheet-resizer-h { display: none; }
         .wt-sheet-header { flex: none; padding: 18px 14px 14px 18px; border-bottom: 1px solid var(--wt-line); display: flex; align-items: flex-start; gap: 12px; background: transparent; }
         .wt-sheet-head-main { flex: 1; min-width: 0; display: flex; align-items: flex-start; gap: 12px; }
@@ -641,15 +652,6 @@ public static class ShellStyles
             width: var(--wt-perf-side-w, 340px); min-width: 0; flex: none; display: flex; flex-direction: column;
             padding: 16px 10px 16px 16px; background: var(--wt-bg); overflow-y: auto; overflow-x: hidden;
         }
-        .wt-perf-side-splitter {
-            flex: 0 0 7px; position: relative; z-index: 2; display: flex; align-items: center; justify-content: center;
-            cursor: col-resize; touch-action: none; outline: none; background: transparent;
-        }
-        .wt-perf-side-splitter .wt-perf-splitter-line { width: 1px; height: 100%; border-radius: 2px; background: transparent; }
-        .wt-perf-side-splitter:hover .wt-perf-splitter-line,
-        .wt-perf-side-splitter:active .wt-perf-splitter-line,
-        .wt-perf-side-splitter:focus-visible .wt-perf-splitter-line { width: 2px; background: var(--wt-primary); }
-        .wt-perf-side-splitter:focus-visible { background: var(--wt-primary-soft); }
         .wt-res-head { height: var(--wt-perf-head-h, 50px); margin-bottom: 12px; display: flex; align-items: center; justify-content: space-between; padding: 0 6px; font-size: 12px; font-weight: 600; color: var(--wt-muted-fg); letter-spacing: 0.02em; }
         .wt-res-head text:last-child { font-weight: 500; color: var(--wt-muted-2); font-variant-numeric: tabular-nums; }
         .wt-res-list { flex: 1; min-height: 0; overflow: auto; overflow-x: hidden; display: flex; flex-direction: column; gap: 4px; }
@@ -693,10 +695,6 @@ public static class ShellStyles
         .wt-perf-overview { flex: 1 0 auto; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 12px var(--wt-perf-stats-w, 294px); gap: 0; align-items: stretch; }
         .wt-page-performance .wt-card { border-color: transparent; border-radius: 12px; background: var(--wt-elevated); }
         .wt-app[data-wt-dark="true"] .wt-page-performance .wt-card { background: linear-gradient(180deg, rgba(255, 255, 255, 0.035) 0%, rgba(255, 255, 255, 0.012) 36%, rgba(255, 255, 255, 0) 72%), var(--wt-card); }
-        .wt-perf-splitter { position: relative; display: flex; align-items: center; justify-content: center; cursor: col-resize; touch-action: none; outline: none; border-radius: 4px; }
-        .wt-perf-splitter-line { width: 1px; height: 100%; border-radius: 2px; background: transparent; }
-        .wt-perf-splitter:hover .wt-perf-splitter-line, .wt-perf-splitter:active .wt-perf-splitter-line, .wt-perf-splitter:focus-visible .wt-perf-splitter-line { width: 2px; background: var(--wt-primary); }
-        .wt-perf-splitter:focus-visible { background: var(--wt-primary-soft); }
         .wt-card.wt-chart-card { padding: 18px 20px 16px; gap: 8px; min-height: 0; overflow: hidden; }
         .wt-chart-head { flex: none; display: flex; align-items: flex-start; justify-content: space-between; gap: 8px 12px; margin-bottom: 4px; flex-wrap: wrap; }
         .wt-metric-head-left { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 auto; }
@@ -801,13 +799,13 @@ public static class ShellStyles
             flex: 1; min-height: 0; min-width: 0; display: flex; gap: 0;
             padding: 10px 18px; --wt-perf-side-w: 300px; --wt-perf-head-h: 38px;
         }
-        .wt-page-performance .wt-perf-side {            width: var(--wt-perf-side-w, 300px); min-width: 0; flex: none; display: flex; flex-direction: column;
+        .wt-page-performance .wt-perf-side {            width: var(--wt-perf-side-w, 300px); min-width: 0; max-width: calc(100% - 528px); flex: none; display: flex; flex-direction: column;
             padding: 0; background: transparent; overflow: hidden;
         }
         .wt-page-performance .wt-res-list { flex: 1 1 0; min-height: 0; overflow-y: auto; overflow-x: hidden; display: flex; flex-direction: column; gap: 4px; padding: 0; }
         .wt-page-performance .wt-res-item {
-            display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 6px; border: none;
-            cursor: pointer; width: 100%; min-width: 0; flex: 1 1 0; height: auto; min-height: 42px; max-height: 76px; box-sizing: border-box;
+            display: flex; align-items: center; gap: 10px; padding: 5px 8px; border-radius: 6px; border: none;
+            cursor: pointer; width: 100%; min-width: 0; flex: 1 1 0; height: auto; min-height: 48px; max-height: 76px; box-sizing: border-box;
             user-select: none; touch-action: none; transform-origin: center; overflow: hidden;
             transition: transform var(--wt-motion-layout) var(--wt-ease-out), background-color var(--wt-motion-fast) var(--wt-ease-standard), box-shadow var(--wt-motion-base) var(--wt-ease-standard);
             will-change: transform;
@@ -817,28 +815,15 @@ public static class ShellStyles
         .wt-page-performance .wt-res-item.active { background: var(--wt-res-sel); border-color: transparent; box-shadow: inset 2px 0 0 var(--wt-primary); }
         .wt-page-performance .wt-res-chart {
             flex: 0 0 30%; width: 30%; min-width: 64px; max-width: 104px; align-self: stretch; max-height: 56px; margin: auto 0;
-            padding: 0; border-radius: 6px; border: none; background: var(--wt-muted); overflow: hidden;
+            padding: 3px; box-sizing: border-box; border-radius: 6px; border: none; background: var(--wt-muted); overflow: hidden;
         }
         .wt-app[data-wt-dark="true"] .wt-page-performance .wt-res-chart { background: var(--wt-surface); }
-        .wt-page-performance .wt-res-text { flex: 1 1 auto; width: auto; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 3px; }
+        .wt-page-performance .wt-res-text { flex: 1 1 auto; width: auto; min-width: 0; min-height: 0; overflow: hidden; display: flex; flex-direction: column; justify-content: center; gap: 3px; }
         .wt-page-performance .wt-res-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; min-width: 0; flex-wrap: nowrap; }
         .wt-page-performance .wt-res-name { flex: 1 1 auto; font-weight: 600; font-size: 13px; line-height: 1.22; min-width: 0; overflow-wrap: break-word; }
         .wt-page-performance .wt-res-value { flex: 0 0 auto; font-size: 13px; font-weight: 400; color: var(--wt-fg2); font-variant-numeric: tabular-nums; letter-spacing: 0; white-space: nowrap; padding-top: 1px; }
         .wt-page-performance .wt-res-sub { flex: 1; min-width: 0; font-size: 11px; color: var(--wt-muted-fg); line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-        .wt-page-performance .wt-perf-side-splitter {
-            flex: 0 0 8px; position: relative; z-index: 2; display: flex; align-items: center; justify-content: center;
-            cursor: col-resize; touch-action: none; outline: none; background: transparent;
-        }
-        .wt-page-performance .wt-perf-side-splitter .wt-perf-splitter-line,
-        .wt-page-performance .wt-perf-splitter .wt-perf-splitter-line { width: 1px; height: 100%; border-radius: 0; background: var(--wt-splitter-active, transparent); }
-        .wt-page-performance .wt-perf-side-splitter:hover .wt-perf-splitter-line,
-        .wt-page-performance .wt-perf-side-splitter:active .wt-perf-splitter-line,
-        .wt-page-performance .wt-perf-side-splitter:focus-visible .wt-perf-splitter-line,
-        .wt-page-performance .wt-perf-splitter:hover .wt-perf-splitter-line,
-        .wt-page-performance .wt-perf-splitter:active .wt-perf-splitter-line,
-        .wt-page-performance .wt-perf-splitter:focus-visible .wt-perf-splitter-line { width: 1px; background: var(--wt-splitter-active, transparent); }
-        .wt-page-performance .wt-perf-side-splitter:focus-visible,
-        .wt-page-performance .wt-perf-splitter:focus-visible { background: transparent; }
+        .wt-page-performance .wt-perf-side-splitter { flex: 0 0 8px; }
         .wt-page-performance .wt-perf-main {
             position: relative; z-index: 1; flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 12px;
             padding: 12px 16px 14px; overflow: hidden; background: var(--wt-bg); border-radius: 8px;
@@ -1390,12 +1375,8 @@ public static class ShellStyles
             scrollbar-color: var(--wt-scroll-thumb) transparent;
         }
         /* ---------- responsive container queries ---------- */
-        @container app (max-width: 1279px) {
-            .wt-page-performance .wt-perf { --wt-perf-side-w: 300px; }
-        }
         @container app (max-width: 1079px) {
             .wt-proto-pill { display: none; }
-            .wt-page-performance .wt-perf { --wt-perf-side-w: 300px; }
             .wt-page-performance .wt-perf-overview { gap: 8px; }
             .wt-page-performance .wt-perf-head { gap: 10px; }
             .wt-page-performance .wt-perf-head-main { flex: 1; min-width: 0; }
@@ -1426,9 +1407,6 @@ public static class ShellStyles
             .wt-page-processes > .wt-toolbar .wt-toolbar-spacer, .wt-page-services > .wt-toolbar .wt-toolbar-spacer, .wt-page-startup > .wt-toolbar .wt-toolbar-spacer, .wt-page-connections > .wt-toolbar .wt-toolbar-spacer { display: none; }
             .wt-page-processes > .wt-toolbar .wt-search, .wt-page-services > .wt-toolbar .wt-search, .wt-page-startup > .wt-toolbar .wt-search, .wt-page-connections > .wt-toolbar .wt-search { flex: 1 1 220px; width: auto; }
         }
-        @container app (max-width: 1000px) {
-            .wt-page-performance .wt-perf { --wt-perf-side-w: 300px; }
-        }
         @container app (max-width: 959px) {
             .wt-tab-badge { display: none; }
             .wt-status-extra { display: none; }
@@ -1440,7 +1418,7 @@ public static class ShellStyles
         }
         @container app (max-width: 860px) {
             .wt-page-performance .wt-perf { flex-direction: column; gap: 8px; padding: 8px 10px; }
-            .wt-page-performance .wt-perf-side { width: auto; max-height: 112px; flex-direction: row; overflow-x: auto; overflow-y: hidden; padding: 0; }
+            .wt-page-performance .wt-perf-side { width: auto; max-width: none; max-height: 112px; flex-direction: row; overflow-x: auto; overflow-y: hidden; padding: 0; }
             .wt-page-performance .wt-perf-side-splitter { display: none; }
             .wt-page-performance .wt-res-list { flex-direction: row; overflow-x: auto; overflow-y: hidden; gap: 8px; }
             .wt-page-performance .wt-res-item { flex: 0 0 280px; width: 280px; min-width: 280px; height: 96px; min-height: 0; max-height: none; }
@@ -1453,8 +1431,7 @@ public static class ShellStyles
             .wt-sheet-panel.wt-sheet-enter { animation-name: wt-sheet-in-up; }
             .wt-sheet-panel.wt-sheet-leave { animation-name: wt-sheet-out-down; }
             .wt-sheet-resizer-v { display: none; }
-            .wt-sheet-resizer-h { display: block; position: absolute; top: 0; left: 0; right: 0; height: 8px; cursor: row-resize; z-index: 5; }
-            .wt-sheet-resizer-h:hover { background: linear-gradient(to bottom, transparent 2px, var(--wt-primary) 2px, var(--wt-primary) 4px, transparent 4px); }
+            .wt-sheet-resizer-h { display: flex; position: absolute; top: 0; left: 0; right: 0; height: 8px; z-index: 5; }
         }
         @container app (min-height: 860px) {
             .wt-page-performance .wt-gpu-overview { gap: 10px; }
@@ -1464,6 +1441,9 @@ public static class ShellStyles
             .wt-page-performance .wt-perf { padding: 8px 16px; }
             .wt-page-performance .wt-perf-main { padding: 8px 14px 10px; gap: 8px; }
             .wt-page-performance .wt-perf-head { min-height: 32px; }
+            .wt-page-performance .wt-res-item { padding: 4px 8px; }
+            .wt-page-performance .wt-res-top { align-items: center; gap: 6px; }
+            .wt-app .wt-page-performance .wt-res-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; }
             .wt-page-performance .wt-metric-big { font-size: 26px; }
             .wt-page-performance .wt-chart-tile { padding: 0; }
             .wt-page-performance .wt-stats-card { gap: 10px 24px; }

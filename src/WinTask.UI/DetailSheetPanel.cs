@@ -1,6 +1,4 @@
-using System;
 using System.Globalization;
-using AwAUI.Platform;
 using AwAUI.UI;
 
 namespace WinTask.UI;
@@ -16,16 +14,8 @@ public sealed class DetailSheetPanel : Component
     private const double DefaultHeightPercent = 72;
 
     private readonly Ref<Element> _panelRef = new();
-    private bool _vertical;
-    private long _pointerId;
-    private double _startX;
-    private double _startY;
-    private double _startWidth;
-    private double _startPercent;
-    private double _startPanelHeight;
-    private double _dragWidth;
-    private double _dragPercent;
-    private long _lastResetTime;
+    private readonly SplitterHandle _widthSplitter;
+    private readonly SplitterHandle _heightSplitter;
 
     public AppModel? Model { get; set; }
 
@@ -41,13 +31,54 @@ public sealed class DetailSheetPanel : Component
 
     public Node? Body { get; set; }
 
+    public DetailSheetPanel()
+    {
+        _widthSplitter = new SplitterHandle
+        {
+            Vertical = true,
+            ExtraClass = "wt-sheet-resizer-v",
+            AriaLabel = static value => string.Create(CultureInfo.InvariantCulture, $"调整详情面板宽度，当前 {value:0} 像素"),
+            Tooltip = "拖动调整详情面板宽度 · 双击复位",
+            Min = MinWidth,
+            Max = MaxWidth,
+            Step = 16,
+            LargeStep = 48,
+            Direction = -1,
+            GetValue = () => Model?.Ui.Peek().DetailSheetWidth ?? DefaultWidth,
+            Preview = PreviewSheetWidth,
+            Commit = CommitSheetWidth,
+            Cancel = CancelSheetResize,
+            Reset = ResetToDefault,
+        };
+        _heightSplitter = new SplitterHandle
+        {
+            Vertical = false,
+            ExtraClass = "wt-sheet-resizer-h",
+            AriaLabel = static value => string.Create(CultureInfo.InvariantCulture, $"调整详情面板高度，当前 {value:0}%"),
+            Tooltip = "拖动调整详情面板高度 · 双击复位",
+            Min = MinHeightPercent,
+            Max = MaxHeightPercent,
+            Step = 6,
+            LargeStep = 12,
+            Direction = -1,
+            GetValue = () => Model?.Ui.Peek().DetailSheetHeightPercent ?? DefaultHeightPercent,
+            GetDragScale = PanelDragScale,
+            Preview = PreviewSheetHeight,
+            Commit = CommitSheetHeight,
+            Cancel = CancelSheetResize,
+            Reset = ResetToDefault,
+        };
+    }
+
     protected override Node Build()
     {
         AppModel? model = Model;
         UiState ui = model?.Ui.Peek() ?? new UiState();
+        double width = _widthSplitter.DraggingValue ?? ui.DetailSheetWidth;
+        double heightPercent = _heightSplitter.DraggingValue ?? ui.DetailSheetHeightPercent;
         string style = string.Create(
             CultureInfo.InvariantCulture,
-            $"--wt-sheet-w:{ui.DetailSheetWidth:0.#}px;--wt-sheet-h:{ui.DetailSheetHeightPercent:0.#}%;");
+            $"--wt-sheet-w:{width:0.#}px;--wt-sheet-h:{heightPercent:0.#}%;");
         var children = new NodeList();
         if (Header is not null)
         {
@@ -64,30 +95,8 @@ public sealed class DetailSheetPanel : Component
             children.Add(Body);
         }
 
-        children.Add(new Div
-        {
-            Class = "wt-sheet-resizer-v",
-            Role = Role.Separator,
-            TabIndex = 0,
-            AriaLabel = "调整详情面板宽度",
-            OnPointerDown = e => OnResizeDown(e, vertical: true),
-            OnPointerMove = OnResizeMove,
-            OnPointerUp = OnResizeUp,
-            OnPointerCancel = OnResizeCancel,
-            OnKeyDown = OnResizeKey,
-        });
-        children.Add(new Div
-        {
-            Class = "wt-sheet-resizer-h",
-            Role = Role.Separator,
-            TabIndex = 0,
-            AriaLabel = "调整详情面板高度",
-            OnPointerDown = e => OnResizeDown(e, vertical: false),
-            OnPointerMove = OnResizeMove,
-            OnPointerUp = OnResizeUp,
-            OnPointerCancel = OnResizeCancel,
-            OnKeyDown = OnResizeKey,
-        });
+        children.Add(_widthSplitter.Build());
+        children.Add(_heightSplitter.Build());
 
         var panel = new Div
         {
@@ -133,144 +142,40 @@ public sealed class DetailSheetPanel : Component
         Body = panel.Body;
     }
 
-    private void OnResizeDown(PointerEvent e, bool vertical)
+    private double PanelDragScale()
     {
-        if (e.Button != PointerButtons.Left || Model is null)
-        {
-            return;
-        }
-
-        e.PreventDefault();
-        e.StopPropagation();
-        long now = Environment.TickCount64;
-        if (now - _lastResetTime <= 400)
-        {
-            _lastResetTime = 0;
-            ResetToDefault();
-            return;
-        }
-
-        _lastResetTime = now;
-        UiState ui = Model.Ui.Peek();
-        _vertical = vertical;
-        _pointerId = e.PointerId;
-        _startX = e.Position.X;
-        _startY = e.Position.Y;
-        _startWidth = ui.DetailSheetWidth;
-        _startPercent = ui.DetailSheetHeightPercent;
-        _dragWidth = _startWidth;
-        _dragPercent = _startPercent;
-        _startPanelHeight = Math.Max(1, _panelRef.Current?.GetBoundingClientRect().Height ?? 1);
-        e.Target?.SetPointerCapture(e.PointerId);
+        double height = _panelRef.Current?.GetBoundingClientRect().Height ?? 0;
+        return double.IsFinite(height) && height > 1 ? 100d / height : 1d;
     }
 
-    private void OnResizeMove(PointerEvent e)
+    private void PreviewSheetWidth(double width) =>
+        _panelRef.Current?.SetStyleOverride("--wt-sheet-w", width.ToString("0.#", CultureInfo.InvariantCulture) + "px");
+
+    private void PreviewSheetHeight(double percent) =>
+        _panelRef.Current?.SetStyleOverride("--wt-sheet-h", percent.ToString("0.#", CultureInfo.InvariantCulture) + "%");
+
+    private void CommitSheetWidth(double width)
     {
-        if (e.PointerId != _pointerId || _panelRef.Current is not { } panel)
-        {
-            return;
-        }
-
-        if (_vertical)
-        {
-            double width = Math.Clamp(_startWidth + (_startX - e.Position.X), MinWidth, MaxWidth);
-            if (Math.Abs(width - _dragWidth) < 0.5)
-            {
-                return;
-            }
-
-            _dragWidth = width;
-            panel.SetStyleOverride("--wt-sheet-w", width.ToString("0.#", CultureInfo.InvariantCulture) + "px");
-        }
-        else
-        {
-            double delta = _startY - e.Position.Y;
-            double percent = Math.Clamp(_startPercent * (_startPanelHeight + delta) / _startPanelHeight, MinHeightPercent, MaxHeightPercent);
-            if (Math.Abs(percent - _dragPercent) < 0.1)
-            {
-                return;
-            }
-
-            _dragPercent = percent;
-            panel.SetStyleOverride("--wt-sheet-h", percent.ToString("0.#", CultureInfo.InvariantCulture) + "%");
-        }
+        _panelRef.Current?.SetStyleOverride("--wt-sheet-w", null);
+        Model?.SetDetailSheetWidth(width);
     }
 
-    private void OnResizeUp(PointerEvent e)
+    private void CommitSheetHeight(double percent)
     {
-        if (e.PointerId != _pointerId)
-        {
-            return;
-        }
-
-        e.Target?.ReleasePointerCapture(e.PointerId);
-        _pointerId = 0;
-        if (Model is not null)
-        {
-            if (_vertical)
-            {
-                Model.SetDetailSheetWidth(_dragWidth);
-            }
-            else
-            {
-                Model.SetDetailSheetHeightPercent(_dragPercent);
-            }
-        }
+        _panelRef.Current?.SetStyleOverride("--wt-sheet-h", null);
+        Model?.SetDetailSheetHeightPercent(percent);
     }
 
-    private void OnResizeCancel(PointerEvent e)
+    private void CancelSheetResize()
     {
-        if (e.PointerId != _pointerId)
-        {
-            return;
-        }
-
-        _pointerId = 0;
-        if (Model is not null && _panelRef.Current is { } panel)
-        {
-            UiState ui = Model.Ui.Peek();
-            panel.SetStyleOverride("--wt-sheet-w", ui.DetailSheetWidth.ToString("0.#", CultureInfo.InvariantCulture) + "px");
-            panel.SetStyleOverride("--wt-sheet-h", ui.DetailSheetHeightPercent.ToString("0.#", CultureInfo.InvariantCulture) + "%");
-        }
-    }
-
-    private void OnResizeKey(KeyEvent e)
-    {
-        if (Model is null)
-        {
-            return;
-        }
-
-        UiState ui = Model.Ui.Peek();
-        double step = (e.Modifiers & KeyModifiers.Shift) != 0 ? 48 : 16;
-        switch (e.Key)
-        {
-            case "ArrowLeft":
-                Model.SetDetailSheetWidth(ui.DetailSheetWidth + step);
-                e.PreventDefault();
-                break;
-            case "ArrowRight":
-                Model.SetDetailSheetWidth(ui.DetailSheetWidth - step);
-                e.PreventDefault();
-                break;
-            case "ArrowUp":
-                Model.SetDetailSheetHeightPercent(ui.DetailSheetHeightPercent + 6);
-                e.PreventDefault();
-                break;
-            case "ArrowDown":
-                Model.SetDetailSheetHeightPercent(ui.DetailSheetHeightPercent - 6);
-                e.PreventDefault();
-                break;
-            case "Home":
-            case "Enter":
-                ResetToDefault();
-                e.PreventDefault();
-                break;
-        }
+        _panelRef.Current?.SetStyleOverride("--wt-sheet-w", null);
+        _panelRef.Current?.SetStyleOverride("--wt-sheet-h", null);
     }
 
     private void ResetToDefault()
     {
+        _panelRef.Current?.SetStyleOverride("--wt-sheet-w", null);
+        _panelRef.Current?.SetStyleOverride("--wt-sheet-h", null);
         if (Model is null)
         {
             return;

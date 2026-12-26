@@ -262,10 +262,10 @@ internal static class Charts
         {
             if (seriesB is { Count: > 0 })
             {
-                AppendSeries(sb, seriesB, start, end, 0.9f, 3.4f, width, height, colorB ?? "#f59e0b", fill: true, strokeWidth: 1.5f, max: safeMax, strokePaint: strokeB, fillPaint: fillB, rightPad: 3.4f);
+                AppendSeries(sb, seriesB, start, end, 1.2f, 4.6f, width, height, colorB ?? "#f59e0b", fill: true, strokeWidth: 1.5f, max: safeMax, strokePaint: strokeB, fillPaint: fillB, rightPad: 4.8f);
             }
 
-            AppendSeries(sb, seriesA, start, end, 0.9f, 3.4f, width, height, colorA, fill: true, strokeWidth: 1.8f, max: safeMax, strokePaint: strokeA, fillPaint: fillA, rightPad: 3.4f);
+            AppendSeries(sb, seriesA, start, end, 1.2f, 4.6f, width, height, colorA, fill: true, strokeWidth: 1.8f, max: safeMax, strokePaint: strokeA, fillPaint: fillA, rightPad: 4.8f);
         }
 
         AppendSvgFooter(sb);
@@ -485,13 +485,14 @@ internal static class Charts
         double plotH = Math.Max(1d, height - padY * 2);
         double baseline = padY + plotH;
         var points = new List<(double X, double Y)>(count);
-        double lastX = padX;
         int index = 0;
+        int lastValid = -1;
+        double lastValidX = padX;
+        double lastValidY = padY;
         for (int i = start; i < end; i++)
         {
             double? value = series[i];
             double x = padX + (count <= 1 ? plotW : plotW * index / (count - 1d));
-            lastX = x;
             if (value is null || double.IsNaN(value.Value) || double.IsInfinity(value.Value))
             {
                 FlushSegment(sb, points, color, fill, strokeWidth, baseline, strokePaint, fillPaint);
@@ -500,7 +501,11 @@ internal static class Charts
             else
             {
                 double clamped = Math.Clamp(value.Value / max, 0, 1);
-                points.Add((x, padY + plotH - clamped * plotH));
+                double y = padY + plotH - (clamped * plotH);
+                points.Add((x, y));
+                lastValid = i;
+                lastValidX = x;
+                lastValidY = y;
             }
 
             index++;
@@ -509,22 +514,17 @@ internal static class Charts
         FlushSegment(sb, points, color, fill, strokeWidth, baseline, strokePaint, fillPaint);
 
         // Draw the latest value point as a dynamic marker: faster growth makes it subtly brighter and larger,
-        // with a slightly deeper core color while staying restrained.
-        for (int i = end - 1; i >= start; i--)
+        // with a slightly deeper core color while staying restrained. Anchor it to the last actual sample so
+        // trailing missing samples never pull the marker away from the plotted line or its padded frame.
+        if (lastValid >= 0)
         {
-            if (series[i] is { } last && !double.IsNaN(last) && !double.IsInfinity(last))
-            {
-                double clamped = Math.Clamp(last / max, 0, 1);
-                double y = padY + plotH - clamped * plotH;
-                double growth = EndpointGrowth(series, start, end);
-                float outerRadius = 2.4f + (0.9f * (float)growth);
-                float innerRadius = 1.6f + (0.55f * (float)growth);
-                double glowOpacity = 0.14 + (0.18 * growth);
-                string coreColor = DarkenColor(color, growth * 0.10);
-                sb.Append("<circle cx=\"").Append(F(lastX)).Append("\" cy=\"").Append(F(y)).Append("\" r=\"").Append(F(outerRadius)).Append("\" fill=\"").Append(color).Append("\" fill-opacity=\"").Append(F(glowOpacity)).Append("\"/>");
-                sb.Append("<circle cx=\"").Append(F(lastX)).Append("\" cy=\"").Append(F(y)).Append("\" r=\"").Append(F(innerRadius)).Append("\" fill=\"").Append(coreColor).Append("\"/>");
-                break;
-            }
+            double growth = EndpointGrowth(series, start, end);
+            float outerRadius = 2.4f + (0.9f * (float)growth);
+            float innerRadius = 1.6f + (0.55f * (float)growth);
+            double glowOpacity = 0.14 + (0.18 * growth);
+            string coreColor = DarkenColor(color, growth * 0.10);
+            sb.Append("<circle cx=\"").Append(F(lastValidX)).Append("\" cy=\"").Append(F(lastValidY)).Append("\" r=\"").Append(F(outerRadius)).Append("\" fill=\"").Append(color).Append("\" fill-opacity=\"").Append(F(glowOpacity)).Append("\"/>");
+            sb.Append("<circle cx=\"").Append(F(lastValidX)).Append("\" cy=\"").Append(F(lastValidY)).Append("\" r=\"").Append(F(innerRadius)).Append("\" fill=\"").Append(coreColor).Append("\"/>");
         }
     }
 

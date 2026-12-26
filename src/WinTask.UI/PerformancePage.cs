@@ -39,28 +39,12 @@ public sealed record PerformanceResource(
 /// <summary>Performance page: resource sidebar, overview chart/stats and detail cards.</summary>
 public sealed class PerformancePage : Component
 {
-    private const double MinChartWidth = 320;
-    private const double SplitterWidth = 10;
-    private readonly Ref<Element> _overviewRef = new();
+    private const double MinMainWidth = 520;
+    private const double SidebarSplitterWidth = 8;
     private readonly Ref<Element> _perfRef = new();
     private readonly Ref<Element> _sidebarRef = new();
     private readonly Ref<Element> _mainRef = new();
-    private double? _dragStatsWidth;
-    private double _dragStartX;
-    private double _dragStartWidth;
-    private double _dragMinWidth;
-    private double _dragMaxWidth;
-    private long _dragPointerId;
-    private Element? _dragSplitter;
-    private Element? _dragOverview;
-    private long _lastStatsDownTime;
-    private double? _dragSidebarWidth;
-    private double _dragSidebarStartX;
-    private double _dragSidebarStartWidth;
-    private long _dragSidebarPointerId;
-    private Element? _dragSidebarSplitter;
-    private Element? _dragPerfRoot;
-    private long _lastSidebarDownTime;
+    private readonly SplitterHandle _sidebarSplitter;
     private readonly List<Ref<Element>> _resourceItemRefs = [];
     private readonly List<Rect> _resourceRects = [];
     private int _dragResourceIndex = -1;
@@ -87,13 +71,31 @@ public sealed class PerformancePage : Component
 
     public AppModel? Model { get; set; }
 
+    public PerformancePage()
+    {
+        _sidebarSplitter = new SplitterHandle
+        {
+            Vertical = true,
+            ExtraClass = "wt-perf-side-splitter",
+            AriaLabel = static value => string.Create(CultureInfo.InvariantCulture, $"调整资源列表宽度，当前 {value:0} 像素"),
+            Tooltip = "拖动调整资源列表宽度 · 双击复位",
+            Min = PerformanceSettings.MinSidebarWidth,
+            Max = PerformanceSettings.MaxSidebarWidth,
+            Step = 16,
+            LargeStep = 48,
+            Direction = 1,
+            GetValue = SidebarCurrentWidth,
+            GetAvailableMax = SidebarAvailableMax,
+            Preview = PreviewSidebarWidth,
+            Commit = CommitSidebarWidth,
+            Cancel = CancelSidebarResize,
+            Reset = ResetSidebarWidth,
+        };
+    }
+
     protected override void OnUnmount()
     {
         // Drop any transient element references so the unmounted page tree can be collected.
-        _dragSplitter = null;
-        _dragOverview = null;
-        _dragSidebarSplitter = null;
-        _dragPerfRoot = null;
         _dragResourceCaptureTarget = null;
         _resourceItemRefs.Clear();
         _resourceRects.Clear();
@@ -145,13 +147,10 @@ public sealed class PerformancePage : Component
             _coreGridLastRow = -1;
         }
 
-        double statsWidth = _dragStatsWidth
-            ?? Math.Clamp(ui.PerfStatsWidth, PerformanceSettings.MinStatsWidth, PerformanceSettings.MaxStatsWidth);
-        double? sidebarWidth = _dragSidebarWidth ?? ui.PerfSidebarWidth;
+        double? sidebarWidth = _sidebarSplitter.DraggingValue ?? ui.PerfSidebarWidth;
         string perfStyle = sidebarWidth is { } sideWidth
             ? string.Create(CultureInfo.InvariantCulture, $"--wt-perf-side-w:{sideWidth:0.#}px;")
             : string.Empty;
-        string mainStyle = string.Create(CultureInfo.InvariantCulture, $"--wt-perf-stats-w:{statsWidth:0.#}px;");
 
         return new Div
         {
@@ -167,13 +166,12 @@ public sealed class PerformancePage : Component
                     Children =
                     [
                         BuildSidebar(model, resources, index),
-                        BuildSidebarSplitter(sidebarWidth),
+                        _sidebarSplitter.Build(),
                         new Div
                         {
                             Class = "wt-perf-main" + (ui.PerfDetail ? " is-detail" : string.Empty),
                             Ref = _mainRef,
-                            Style = mainStyle,
-                            Children = BuildMain(model, snapshot, ui, current, hardware, hardwareLoading, statsWidth),
+                            Children = BuildMain(model, snapshot, ui, current, hardware, hardwareLoading),
                         },
                     ],
                 },
@@ -510,7 +508,7 @@ public sealed class PerformancePage : Component
         {
             Class = "wt-perf-side",
             Ref = _sidebarRef,
-            Style = _dragSidebarWidth is { } draggingSide
+            Style = _sidebarSplitter.DraggingValue is { } draggingSide
                 ? string.Create(CultureInfo.InvariantCulture, $"--wt-perf-side-w:{draggingSide:0.#}px;")
                 : string.Empty,
             Children = [list],
@@ -858,7 +856,7 @@ public sealed class PerformancePage : Component
     private static Node BuildSparkline(IReadOnlyList<double?> series) =>
         new Div { Class = "wt-spark", Children = [Charts.Sparkline(series, "#3b82f6", 64, 20)] };
 
-    private NodeList BuildMain(AppModel model, SnapshotView snapshot, UiState ui, PerformanceResource current, HardwareOverview hardware, bool hardwareLoading, double statsWidth)
+    private NodeList BuildMain(AppModel model, SnapshotView snapshot, UiState ui, PerformanceResource current, HardwareOverview hardware, bool hardwareLoading)
     {
         var nodes = new NodeList();
         nodes.Add(BuildHeader(model, snapshot, ui, current, hardware));
@@ -869,13 +867,13 @@ public sealed class PerformancePage : Component
         }
         else
         {
-            nodes.Add(BuildOverview(model, snapshot, ui, current, hardware, statsWidth));
+            nodes.Add(BuildOverview(model, snapshot, ui, current, hardware));
         }
 
         return nodes;
     }
 
-    private Node BuildOverview(AppModel model, SnapshotView snapshot, UiState ui, PerformanceResource current, HardwareOverview hardware, double statsWidth)
+    private Node BuildOverview(AppModel model, SnapshotView snapshot, UiState ui, PerformanceResource current, HardwareOverview hardware)
     {
         if (current.Kind == PerformanceResourceKind.Gpu)
         {
@@ -886,7 +884,6 @@ public sealed class PerformancePage : Component
         return new Div
         {
             Class = "wt-perf-overview" + (logicalCpu ? " is-cores" : string.Empty),
-            Ref = _overviewRef,
             Children =
             [
                 BuildChartHead(model, snapshot, ui, current),
@@ -1403,302 +1400,63 @@ public sealed class PerformancePage : Component
         return string.IsNullOrWhiteSpace(gpuHw?.PhysicalLocation) ? MetricFormatter.NotAvailable : gpuHw!.PhysicalLocation!;
     }
 
-    private Div BuildSidebarSplitter(double? sidebarWidth)
+    private double SidebarCurrentWidth()
     {
-        double current = sidebarWidth ?? PerformanceSettings.DefaultSidebarWidth;
-        var splitter = new Div
+        if (Model?.Ui.Peek().PerfSidebarWidth is { } configured)
         {
-            Class = "wt-perf-side-splitter",
-            Role = Role.Separator,
-            TabIndex = 0,
-            AriaLabel = string.Create(CultureInfo.InvariantCulture, $"调整资源列表宽度，当前 {current:0} 像素"),
-            OnPointerDown = OnSidebarPointerDown,
-            OnPointerMove = OnSidebarPointerMove,
-            OnPointerUp = OnSidebarPointerUp,
-            OnPointerCancel = OnSidebarPointerCancel,
-            OnKeyDown = OnSidebarKeyDown,
-            Children = [new Div { Class = "wt-perf-splitter-line" }],
-        };
-        splitter.Attributes["aria-orientation"] = "vertical";
-        splitter.Attributes["title"] = "拖动调整资源列表宽度 · 双击复位";
-        splitter.Attributes["aria-valuemin"] = PerformanceSettings.MinSidebarWidth.ToString("0", CultureInfo.InvariantCulture);
-        splitter.Attributes["aria-valuemax"] = PerformanceSettings.MaxSidebarWidth.ToString("0", CultureInfo.InvariantCulture);
-        splitter.Attributes["aria-valuenow"] = current.ToString("0", CultureInfo.InvariantCulture);
-        return splitter;
+            return configured;
+        }
+
+        double fallback = _sidebarRef.Current?.GetBoundingClientRect().Width ?? 0;
+        return double.IsFinite(fallback) && fallback > 0 ? fallback : PerformanceSettings.DefaultSidebarWidth;
     }
 
-    private void OnSidebarPointerDown(PointerEvent e)
+    private double SidebarAvailableMax()
     {
-        if (e.Button != PointerButtons.Left || Model is null)
+        double perfWidth = _perfRef.Current?.GetBoundingClientRect().Width ?? 0;
+        if (!double.IsFinite(perfWidth) || perfWidth <= 0)
         {
-            return;
+            return PerformanceSettings.MaxSidebarWidth;
         }
 
-        Element? root = _perfRef.Current;
-        if (root is null)
+        double sideWidth = _sidebarRef.Current?.GetBoundingClientRect().Width ?? 0;
+        double mainWidth = _mainRef.Current?.GetBoundingClientRect().Width ?? 0;
+        double available = sideWidth > 0 && mainWidth > 0
+            ? sideWidth + mainWidth - MinMainWidth
+            : perfWidth - SidebarSplitterWidth - MinMainWidth;
+        if (!double.IsFinite(available))
         {
-            return;
+            return PerformanceSettings.MaxSidebarWidth;
         }
 
-        e.PreventDefault();
-        e.StopPropagation();
-        long now = Environment.TickCount64;
-        if (now - _lastSidebarDownTime <= 400)
-        {
-            _lastSidebarDownTime = 0;
-            Model.SetPerformanceSidebarWidth(null);
-            return;
-        }
-
-        _lastSidebarDownTime = now;
-        double fallback = _sidebarRef.Current?.GetBoundingClientRect().Width ?? PerformanceSettings.DefaultSidebarWidth;
-        double current = _dragSidebarWidth
-            ?? Model.Ui.Peek().PerfSidebarWidth
-            ?? (double.IsFinite(fallback) && fallback > 0 ? fallback : PerformanceSettings.DefaultSidebarWidth);
-        _dragSidebarWidth = Math.Clamp(current, PerformanceSettings.MinSidebarWidth, PerformanceSettings.MaxSidebarWidth);
-        _dragSidebarStartX = e.Position.X;
-        _dragSidebarStartWidth = _dragSidebarWidth.Value;
-        _dragSidebarPointerId = e.PointerId;
-        _dragSidebarSplitter = e.CurrentTarget;
-        _dragPerfRoot = root;
-        _dragSidebarSplitter?.SetStyleOverride("--wt-splitter-active", "var(--wt-primary)");
-        e.Target?.SetPointerCapture(e.PointerId);
+        return Math.Clamp(available, PerformanceSettings.MinSidebarWidth, PerformanceSettings.MaxSidebarWidth);
     }
 
-    private void OnSidebarPointerMove(PointerEvent e)
+    private void PreviewSidebarWidth(double width)
     {
-        if (_dragSidebarWidth is null || e.PointerId != _dragSidebarPointerId)
-        {
-            return;
-        }
-
-        double delta = e.Position.X - _dragSidebarStartX;
-        double next = Math.Clamp(
-            _dragSidebarStartWidth + delta,
-            PerformanceSettings.MinSidebarWidth,
-            PerformanceSettings.MaxSidebarWidth);
-        if (Math.Abs(next - _dragSidebarWidth.Value) < 0.5)
-        {
-            return;
-        }
-
-        _dragSidebarWidth = next;
-        string styleValue = next.ToString("0.#", CultureInfo.InvariantCulture) + "px";
-        (_dragPerfRoot ?? _perfRef.Current)?.SetStyleOverride("--wt-perf-side-w", styleValue);
+        string styleValue = width.ToString("0.#", CultureInfo.InvariantCulture) + "px";
+        _perfRef.Current?.SetStyleOverride("--wt-perf-side-w", styleValue);
         _sidebarRef.Current?.SetStyleOverride("--wt-perf-side-w", styleValue);
-        _dragSidebarSplitter?.SetAttributeOverride("aria-valuenow", next.ToString("0", CultureInfo.InvariantCulture));
     }
 
-    private void OnSidebarPointerUp(PointerEvent e)
+    private void CommitSidebarWidth(double width)
     {
-        if (_dragSidebarWidth is null || e.PointerId != _dragSidebarPointerId)
-        {
-            return;
-        }
-
-        double finalWidth = _dragSidebarWidth.Value;
-        e.Target?.ReleasePointerCapture(e.PointerId);
-        _dragSidebarSplitter?.SetStyleOverride("--wt-splitter-active", null);
-        ClearSidebarDrag();
-        Model?.SetPerformanceSidebarWidth(finalWidth);
-    }
-
-    private void OnSidebarPointerCancel(PointerEvent e)
-    {
-        if (_dragSidebarWidth is null)
-        {
-            return;
-        }
-
-        (_dragPerfRoot ?? _perfRef.Current)?.SetStyleOverride("--wt-perf-side-w", null);
+        _perfRef.Current?.SetStyleOverride("--wt-perf-side-w", null);
         _sidebarRef.Current?.SetStyleOverride("--wt-perf-side-w", null);
-        _dragSidebarSplitter?.SetStyleOverride("--wt-splitter-active", null);
-        _dragSidebarSplitter?.SetAttributeOverride("aria-valuenow", null);
-        ClearSidebarDrag();
+        Model?.SetPerformanceSidebarWidth(width);
     }
 
-    private void ClearSidebarDrag()
+    private void ResetSidebarWidth()
     {
-        _dragSidebarWidth = null;
-        _dragSidebarPointerId = 0;
-        _dragSidebarSplitter = null;
-        _dragPerfRoot = null;
+        _perfRef.Current?.SetStyleOverride("--wt-perf-side-w", null);
+        _sidebarRef.Current?.SetStyleOverride("--wt-perf-side-w", null);
+        Model?.SetPerformanceSidebarWidth(null);
     }
 
-    private void OnSidebarKeyDown(KeyEvent e)
+    private void CancelSidebarResize()
     {
-        if (Model is null)
-        {
-            return;
-        }
-
-        double fallback = _sidebarRef.Current?.GetBoundingClientRect().Width ?? PerformanceSettings.DefaultSidebarWidth;
-        double current = Model.Ui.Peek().PerfSidebarWidth
-            ?? (double.IsFinite(fallback) && fallback > 0 ? fallback : PerformanceSettings.DefaultSidebarWidth);
-        double step = (e.Modifiers & KeyModifiers.Shift) != 0 ? 48 : 16;
-        switch (e.Key)
-        {
-            case "ArrowRight":
-                Model.SetPerformanceSidebarWidth(current + step);
-                e.PreventDefault();
-                break;
-            case "ArrowLeft":
-                Model.SetPerformanceSidebarWidth(current - step);
-                e.PreventDefault();
-                break;
-            case "Home":
-            case "Enter":
-                Model.SetPerformanceSidebarWidth(null);
-                e.PreventDefault();
-                break;
-        }
-    }
-
-    private Div BuildStatsSplitter(double statsWidth)
-    {
-        var splitter = new Div
-        {
-            Class = "wt-perf-splitter",
-            Role = Role.Separator,
-            TabIndex = 0,
-            AriaLabel = string.Create(CultureInfo.InvariantCulture, $"调整统计信息栏宽度，当前 {statsWidth:0} 像素"),
-            OnPointerDown = OnSplitterPointerDown,
-            OnPointerMove = OnSplitterPointerMove,
-            OnPointerUp = OnSplitterPointerUp,
-            OnPointerCancel = OnSplitterPointerCancel,
-            OnKeyDown = OnSplitterKeyDown,
-            Children = [new Div { Class = "wt-perf-splitter-line" }],
-        };
-        splitter.Attributes["aria-orientation"] = "vertical";
-        splitter.Attributes["title"] = "拖动调整统计信息栏宽度 · 双击复位";
-        splitter.Attributes["aria-valuemin"] = PerformanceSettings.MinStatsWidth.ToString("0", CultureInfo.InvariantCulture);
-        splitter.Attributes["aria-valuemax"] = PerformanceSettings.MaxStatsWidth.ToString("0", CultureInfo.InvariantCulture);
-        splitter.Attributes["aria-valuenow"] = statsWidth.ToString("0", CultureInfo.InvariantCulture);
-        return splitter;
-    }
-
-    private void OnSplitterPointerDown(PointerEvent e)
-    {
-        if (e.Button != PointerButtons.Left || Model is null)
-        {
-            return;
-        }
-
-        Element? overview = _overviewRef.Current;
-        if (overview is null)
-        {
-            return;
-        }
-
-        e.PreventDefault();
-        e.StopPropagation();
-        long now = Environment.TickCount64;
-        if (now - _lastStatsDownTime <= 400)
-        {
-            _lastStatsDownTime = 0;
-            Model.SetPerformanceStatsWidth(PerformanceSettings.DefaultStatsWidth);
-            return;
-        }
-
-        _lastStatsDownTime = now;
-        double current = _dragStatsWidth
-            ?? Math.Clamp(Model.Ui.Peek().PerfStatsWidth, PerformanceSettings.MinStatsWidth, PerformanceSettings.MaxStatsWidth);
-        double overviewWidth = overview.GetBoundingClientRect().Width;
-        double availableMax = overviewWidth > 0 ? overviewWidth - MinChartWidth - SplitterWidth : PerformanceSettings.MaxStatsWidth;
-        _dragMinWidth = PerformanceSettings.MinStatsWidth;
-        _dragMaxWidth = Math.Max(_dragMinWidth, Math.Min(PerformanceSettings.MaxStatsWidth, availableMax));
-        _dragStatsWidth = current;
-        _dragStartX = e.Position.X;
-        _dragStartWidth = current;
-        _dragPointerId = e.PointerId;
-        _dragSplitter = e.CurrentTarget;
-        _dragOverview = overview;
-        _dragSplitter?.SetStyleOverride("--wt-splitter-active", "var(--wt-primary)");
-        e.Target?.SetPointerCapture(e.PointerId);
-    }
-
-    private void OnSplitterPointerMove(PointerEvent e)
-    {
-        if (_dragStatsWidth is null || e.PointerId != _dragPointerId)
-        {
-            return;
-        }
-
-        double delta = _dragStartX - e.Position.X;
-        double next = Math.Clamp(_dragStartWidth + delta, _dragMinWidth, _dragMaxWidth);
-        if (Math.Abs(next - _dragStatsWidth.Value) < 0.5)
-        {
-            return;
-        }
-
-        _dragStatsWidth = next;
-        string styleValue = next.ToString("0.#", CultureInfo.InvariantCulture) + "px";
-        (_mainRef.Current ?? _dragOverview ?? _overviewRef.Current)?.SetStyleOverride("--wt-perf-stats-w", styleValue);
-        (_dragOverview ?? _overviewRef.Current)?.SetStyleOverride("--wt-perf-stats-w", styleValue);
-        _dragSplitter?.SetAttributeOverride("aria-valuenow", next.ToString("0", CultureInfo.InvariantCulture));
-    }
-
-    private void OnSplitterPointerUp(PointerEvent e)
-    {
-        if (_dragStatsWidth is null || e.PointerId != _dragPointerId)
-        {
-            return;
-        }
-
-        double finalWidth = _dragStatsWidth.Value;
-        e.Target?.ReleasePointerCapture(e.PointerId);
-        _dragSplitter?.SetStyleOverride("--wt-splitter-active", null);
-        ClearSplitterDrag();
-        Model?.SetPerformanceStatsWidth(finalWidth);
-    }
-
-    private void OnSplitterPointerCancel(PointerEvent e)
-    {
-        if (_dragStatsWidth is null)
-        {
-            return;
-        }
-
-        (_mainRef.Current ?? _dragOverview ?? _overviewRef.Current)?.SetStyleOverride("--wt-perf-stats-w", null);
-        (_dragOverview ?? _overviewRef.Current)?.SetStyleOverride("--wt-perf-stats-w", null);
-        _dragSplitter?.SetStyleOverride("--wt-splitter-active", null);
-        _dragSplitter?.SetAttributeOverride("aria-valuenow", null);
-        ClearSplitterDrag();
-    }
-
-    private void ClearSplitterDrag()
-    {
-        _dragStatsWidth = null;
-        _dragPointerId = 0;
-        _dragSplitter = null;
-        _dragOverview = null;
-    }
-
-    private void OnSplitterKeyDown(KeyEvent e)
-    {
-        if (Model is null)
-        {
-            return;
-        }
-
-        double current = Model.Ui.Peek().PerfStatsWidth;
-        double step = (e.Modifiers & KeyModifiers.Shift) != 0 ? 48 : 16;
-        switch (e.Key)
-        {
-            case "ArrowLeft":
-                Model.SetPerformanceStatsWidth(current + step);
-                e.PreventDefault();
-                break;
-            case "ArrowRight":
-                Model.SetPerformanceStatsWidth(current - step);
-                e.PreventDefault();
-                break;
-            case "Home":
-            case "Enter":
-                Model.SetPerformanceStatsWidth(PerformanceSettings.DefaultStatsWidth);
-                e.PreventDefault();
-                break;
-        }
+        _perfRef.Current?.SetStyleOverride("--wt-perf-side-w", null);
+        _sidebarRef.Current?.SetStyleOverride("--wt-perf-side-w", null);
     }
 
     private static Node BuildHeader(AppModel model, SnapshotView snapshot, UiState ui, PerformanceResource current, HardwareOverview hardware)

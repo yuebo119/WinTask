@@ -2130,16 +2130,21 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(model.Ui.Peek().PerfStatsWidth).IsEqualTo(PerformanceSettings.MinStatsWidth);
         await Assert.That(settings.Normalize().Performance.StatsWidth).IsEqualTo(PerformanceSettings.MinStatsWidth);
 
-        Element sideSplitter = await Assert.That(host.FindAll(e => e.GetAttribute("class") == "wt-perf-side-splitter")).HasSingleItem();
+        Element sideSplitter = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-perf-side-splitter"))).HasSingleItem();
+        await Assert.That(HasClassToken(sideSplitter, "wt-splitter")).IsTrue();
+        await Assert.That(HasClassToken(sideSplitter, "wt-splitter-v")).IsTrue();
         await Assert.That(sideSplitter.GetAttribute("role")).IsEqualTo("separator");
+        await Assert.That(sideSplitter.GetAttribute("aria-orientation")).IsEqualTo("vertical");
         await Assert.That(sideSplitter.GetAttribute("aria-valuemin")).IsEqualTo("256");
         await Assert.That(sideSplitter.GetAttribute("aria-valuemax")).IsEqualTo("460");
         await Assert.That(sideSplitter.GetAttribute("aria-valuenow")).IsEqualTo("300");
+        await Assert.That(sideSplitter.GetAttribute("title")).IsEqualTo("拖动调整资源列表宽度 · 双击复位");
+        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-splitter-line")).Count).IsEqualTo(1);
         await Assert.That(model.Settings.Performance.SidebarWidth).IsNull();
 
         model.SetPerformanceSidebarWidth(320);
         host.RunFrames();
-        sideSplitter = await Assert.That(host.FindAll(e => e.GetAttribute("class") == "wt-perf-side-splitter")).HasSingleItem();
+        sideSplitter = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-perf-side-splitter"))).HasSingleItem();
         await Assert.That(sideSplitter.GetAttribute("aria-valuenow")).IsEqualTo("320");
         await Assert.That(model.Ui.Peek().PerfSidebarWidth).IsEqualTo(320);
         await Assert.That(model.Settings.Performance.SidebarWidth).IsEqualTo(320);
@@ -2164,6 +2169,214 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(resourceItems.Count).IsGreaterThanOrEqualTo(2);
         await Assert.That(host.FindAll(e => HasClass(e, "wt-res-chart")).Count).IsEqualTo(resourceItems.Count);
         await Assert.That(host.FindAll(e => HasClass(e, "wt-res-icon")).Count).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task Performance_sidebar_splitter_shares_accessible_drag_keyboard_and_reset_behavior()
+    {
+        AppRuntime runtime = CreateRuntime();
+        await runtime.Sampler.SampleOnceAsync();
+        var settings = ChineseSettings();
+        settings.Startup.DefaultPage = AppPage.Performance;
+        var page = new ShellPage { Runtime = runtime, Settings = settings, AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames(20);
+        AppModel model = page.Model!;
+        model.AutoSave = false;
+
+        Element Sidebar() => host.FindAll(e => HasClassToken(e, "wt-perf-side")).Single();
+        Element Main() => host.FindAll(e => HasClassToken(e, "wt-perf-main")).Single();
+        Element Splitter() => host.FindAll(e => HasClassToken(e, "wt-perf-side-splitter")).Single();
+
+        Element splitter = Splitter();
+        await Assert.That(HasClassToken(splitter, "wt-splitter")).IsTrue();
+        await Assert.That(HasClassToken(splitter, "wt-splitter-v")).IsTrue();
+        await Assert.That(splitter.GetAttribute("role")).IsEqualTo("separator");
+        await Assert.That(splitter.GetAttribute("aria-orientation")).IsEqualTo("vertical");
+        await Assert.That(splitter.GetAttribute("aria-valuemin")).IsEqualTo("256");
+        await Assert.That(splitter.GetAttribute("aria-valuemax")).IsEqualTo("460");
+        await Assert.That(splitter.GetAttribute("aria-valuenow")).IsEqualTo("300");
+        await Assert.That(splitter.Children.Count).IsEqualTo(1);
+        await Assert.That(HasClassToken(splitter.Children[0], "wt-splitter-line")).IsTrue();
+
+        double initialWidth = Sidebar().GetBoundingClientRect().Width;
+        await Assert.That(initialWidth).IsCloseTo(300f, 1.5f);
+        Rect handle = splitter.GetBoundingClientRect();
+        double x = handle.Left + (handle.Width / 2d);
+        double y = handle.Top + (handle.Height / 2d);
+        SendPointer(host, RawPointerEventType.Down, x, y, PointerButtons.Left, PointerButtons.Left);
+        host.RunFrames(2);
+        await Assert.That(splitter.GetStyleOverride("--wt-splitter-active")).IsNotNull();
+        SendPointer(host, RawPointerEventType.Move, x + 60, y, PointerButtons.None, PointerButtons.Left);
+        host.RunFrames(3);
+        await Assert.That((double)Sidebar().GetBoundingClientRect().Width).IsCloseTo(initialWidth + 60d, 2.5d).Because("sidebar width previews continuously during drag");
+        SendPointer(host, RawPointerEventType.Up, x + 60, y, PointerButtons.Left, PointerButtons.None);
+        host.RunFrames(20);
+        await Assert.That(model.Settings.Performance.SidebarWidth).IsNotNull();
+        await Assert.That(model.Settings.Performance.SidebarWidth!.Value).IsCloseTo(360d, 3d);
+        await Assert.That((double)Sidebar().GetBoundingClientRect().Width).IsCloseTo(initialWidth + 60d, 3d);
+
+        Splitter().Focus();
+        host.RunFrames(2);
+        PressKey(host, PhysicalKey.ArrowLeft, "ArrowLeft", string.Empty);
+        host.RunFrames(10);
+        await Assert.That(model.Settings.Performance.SidebarWidth!.Value).IsCloseTo(344d, 2d);
+        PressKey(host, PhysicalKey.ArrowRight, "ArrowRight", string.Empty, KeyModifiers.Shift);
+        host.RunFrames(10);
+        await Assert.That(model.Settings.Performance.SidebarWidth!.Value).IsCloseTo(392d, 2d);
+
+        Rect resetRect = Splitter().GetBoundingClientRect();
+        double rx = resetRect.Left + (resetRect.Width / 2d);
+        double ry = resetRect.Top + (resetRect.Height / 2d);
+        for (int click = 0; click < 2; click++)
+        {
+            SendPointer(host, RawPointerEventType.Down, rx, ry, PointerButtons.Left, PointerButtons.Left);
+            host.RunFrames(1);
+            SendPointer(host, RawPointerEventType.Up, rx, ry, PointerButtons.Left, PointerButtons.None);
+            host.RunFrames(1);
+        }
+
+        host.RunFrames(20);
+        await Assert.That(model.Settings.Performance.SidebarWidth).IsNull();
+        await Assert.That(Sidebar().GetBoundingClientRect().Width).IsCloseTo(300f, 1.5f);
+
+        host.Resize(960, 600);
+        host.RunFrames(20);
+        model.SetPerformanceSidebarWidth(PerformanceSettings.MaxSidebarWidth);
+        host.RunFrames(20);
+        double minWindowSidebar = Sidebar().GetBoundingClientRect().Width;
+        double minWindowMain = Main().GetBoundingClientRect().Width;
+        await Assert.That(minWindowSidebar).IsLessThanOrEqualTo(400.5f).Because("the resource rail cannot squeeze the main charts below 520 px at 960 px width");
+        await Assert.That(minWindowMain).IsGreaterThanOrEqualTo(519f);
+        Element narrowSplitter = Splitter();
+        await Assert.That(narrowSplitter.GetAttribute("aria-valuemax")).IsEqualTo("400");
+        Rect narrowHandle = narrowSplitter.GetBoundingClientRect();
+        double nx = narrowHandle.Left + 4;
+        double ny = narrowHandle.Top + (narrowHandle.Height / 2d);
+        SendPointer(host, RawPointerEventType.Down, nx, ny, PointerButtons.Left, PointerButtons.Left);
+        host.RunFrames(2);
+        SendPointer(host, RawPointerEventType.Move, nx + 80, ny, PointerButtons.None, PointerButtons.Left);
+        host.RunFrames(3);
+        SendPointer(host, RawPointerEventType.Up, nx + 80, ny, PointerButtons.Left, PointerButtons.None);
+        host.RunFrames(20);
+        await Assert.That(Sidebar().GetBoundingClientRect().Width).IsLessThanOrEqualTo(400.5f);
+        await Assert.That(Main().GetBoundingClientRect().Width).IsGreaterThanOrEqualTo(519f);
+    }
+
+    [Test]
+    public async Task Detail_sheet_splitters_share_accessible_drag_keyboard_and_reset_behavior()
+    {
+        AppRuntime runtime = CreateRuntime();
+        await runtime.Sampler.SampleOnceAsync();
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames(20);
+        AppModel model = page.Model!;
+        model.AutoSave = false;
+        ProcessRowView first = model.Snapshot.Peek().Rows[0];
+        model.OpenDetail(first);
+        host.RunFrames(20);
+
+        Element Panel() => host.FindAll(e => HasClassToken(e, "wt-sheet-panel")).Single();
+        Element WidthResizer() => host.FindAll(e => HasClassToken(e, "wt-sheet-resizer-v")).Single();
+        Element HeightResizer() => host.FindAll(e => HasClassToken(e, "wt-sheet-resizer-h")).Single();
+        void DoubleClick(Element element)
+        {
+            Rect rect = element.GetBoundingClientRect();
+            double cx = rect.Left + (rect.Width / 2d);
+            double cy = rect.Top + (rect.Height / 2d);
+            for (int click = 0; click < 2; click++)
+            {
+                SendPointer(host, RawPointerEventType.Down, cx, cy, PointerButtons.Left, PointerButtons.Left);
+                host.RunFrames(1);
+                SendPointer(host, RawPointerEventType.Up, cx, cy, PointerButtons.Left, PointerButtons.None);
+                host.RunFrames(1);
+            }
+
+            host.RunFrames(20);
+        }
+
+        Element widthHandle = WidthResizer();
+        await Assert.That(HasClassToken(widthHandle, "wt-splitter")).IsTrue();
+        await Assert.That(HasClassToken(widthHandle, "wt-splitter-v")).IsTrue();
+        await Assert.That(widthHandle.GetAttribute("role")).IsEqualTo("separator");
+        await Assert.That(widthHandle.GetAttribute("aria-orientation")).IsEqualTo("vertical");
+        await Assert.That(widthHandle.GetAttribute("aria-valuemin")).IsEqualTo("360");
+        await Assert.That(widthHandle.GetAttribute("aria-valuemax")).IsEqualTo("640");
+        await Assert.That(widthHandle.GetAttribute("aria-valuenow")).IsEqualTo("448");
+        await Assert.That(widthHandle.GetAttribute("title")).IsEqualTo("拖动调整详情面板宽度 · 双击复位");
+        await Assert.That(widthHandle.GetAttribute("aria-label")).Contains("448").WithComparison(StringComparison.Ordinal);
+        double initialPanelWidth = Panel().GetBoundingClientRect().Width;
+        await Assert.That(initialPanelWidth).IsCloseTo(448f, 2f);
+
+        Rect wr = widthHandle.GetBoundingClientRect();
+        double wx = wr.Left + (wr.Width / 2d);
+        double wy = wr.Top + (wr.Height / 2d);
+        SendPointer(host, RawPointerEventType.Down, wx, wy, PointerButtons.Left, PointerButtons.Left);
+        host.RunFrames(2);
+        SendPointer(host, RawPointerEventType.Move, wx - 56, wy, PointerButtons.None, PointerButtons.Left);
+        host.RunFrames(3);
+        await Assert.That((double)Panel().GetBoundingClientRect().Width).IsCloseTo(initialPanelWidth + 56d, 3d).Because("dragging the left edge left widens the sheet live");
+        SendPointer(host, RawPointerEventType.Up, wx - 56, wy, PointerButtons.Left, PointerButtons.None);
+        host.RunFrames(20);
+        await Assert.That(model.Ui.Peek().DetailSheetWidth).IsCloseTo(504d, 3d);
+        await Assert.That(model.Settings.ProcessTable.DetailSheetWidth).IsCloseTo(504d, 3d);
+        await Assert.That((double)Panel().GetBoundingClientRect().Width).IsCloseTo(initialPanelWidth + 56d, 3d);
+
+        WidthResizer().Focus();
+        host.RunFrames(2);
+        PressKey(host, PhysicalKey.ArrowLeft, "ArrowLeft", string.Empty);
+        host.RunFrames(10);
+        await Assert.That(model.Settings.ProcessTable.DetailSheetWidth).IsCloseTo(520d, 2d);
+        PressKey(host, PhysicalKey.ArrowRight, "ArrowRight", string.Empty, KeyModifiers.Shift);
+        host.RunFrames(10);
+        await Assert.That(model.Settings.ProcessTable.DetailSheetWidth).IsCloseTo(472d, 2d);
+
+        DoubleClick(WidthResizer());
+        await Assert.That(model.Ui.Peek().DetailSheetWidth).IsCloseTo(448d, 1d);
+        await Assert.That(model.Ui.Peek().DetailSheetHeightPercent).IsCloseTo(72d, 1d);
+
+        host.Resize(800, 700);
+        host.RunFrames(20);
+        Element heightHandle = HeightResizer();
+        await Assert.That(HasClassToken(heightHandle, "wt-splitter")).IsTrue();
+        await Assert.That(HasClassToken(heightHandle, "wt-splitter-h")).IsTrue();
+        await Assert.That(heightHandle.GetAttribute("role")).IsEqualTo("separator");
+        await Assert.That(heightHandle.GetAttribute("aria-orientation")).IsEqualTo("horizontal");
+        await Assert.That(heightHandle.GetAttribute("aria-valuemin")).IsEqualTo("40");
+        await Assert.That(heightHandle.GetAttribute("aria-valuemax")).IsEqualTo("90");
+        await Assert.That(heightHandle.GetAttribute("aria-valuenow")).IsEqualTo("72");
+        await Assert.That(heightHandle.GetAttribute("title")).IsEqualTo("拖动调整详情面板高度 · 双击复位");
+        await Assert.That(heightHandle.GetAttribute("aria-label")).Contains("72%").WithComparison(StringComparison.Ordinal);
+        Rect hr = heightHandle.GetBoundingClientRect();
+        await Assert.That(hr.Height).IsGreaterThan(2f);
+        double hx = hr.Left + (hr.Width / 2d);
+        double hy = hr.Top + (hr.Height / 2d);
+        double beforePanelHeight = Panel().GetBoundingClientRect().Height;
+        SendPointer(host, RawPointerEventType.Down, hx, hy, PointerButtons.Left, PointerButtons.Left);
+        host.RunFrames(2);
+        SendPointer(host, RawPointerEventType.Move, hx, hy - 42, PointerButtons.None, PointerButtons.Left);
+        host.RunFrames(3);
+        await Assert.That((double)Panel().GetBoundingClientRect().Height).IsGreaterThan(beforePanelHeight + 10d).Because("dragging the drawer's top edge up enlarges it live");
+        SendPointer(host, RawPointerEventType.Up, hx, hy - 42, PointerButtons.Left, PointerButtons.None);
+        host.RunFrames(20);
+        await Assert.That(model.Settings.ProcessTable.DetailSheetHeightPercent).IsGreaterThan(72.5d);
+
+        HeightResizer().Focus();
+        host.RunFrames(2);
+        double beforeKey = model.Settings.ProcessTable.DetailSheetHeightPercent;
+        PressKey(host, PhysicalKey.ArrowDown, "ArrowDown", string.Empty);
+        host.RunFrames(10);
+        await Assert.That(model.Settings.ProcessTable.DetailSheetHeightPercent).IsCloseTo(beforeKey - 6d, 1.5d);
+        PressKey(host, PhysicalKey.ArrowUp, "ArrowUp", string.Empty);
+        host.RunFrames(10);
+        await Assert.That(model.Settings.ProcessTable.DetailSheetHeightPercent).IsCloseTo(beforeKey, 1.5d);
+
+        DoubleClick(HeightResizer());
+        await Assert.That(model.Ui.Peek().DetailSheetWidth).IsCloseTo(448d, 1d);
+        await Assert.That(model.Ui.Peek().DetailSheetHeightPercent).IsCloseTo(72d, 1d);
     }
 
     [Test]
@@ -4484,7 +4697,7 @@ public sealed class ProcessTableHeadlessTests
         Rect afterChart = ChartOf(resizedItems[0]).GetBoundingClientRect();
         Rect afterText = TextOf(resizedItems[0]).GetBoundingClientRect();
         await Assert.That(afterCard.Height).IsLessThanOrEqualTo(beforeCard.Height + 0.5f).Because("sidebar cards never grow beyond their compact default height");
-        await Assert.That(afterCard.Height).IsGreaterThanOrEqualTo(42f - 0.5f);
+        await Assert.That(afterCard.Height).IsGreaterThanOrEqualTo(48f - 0.5f);
         await Assert.That(afterChart.Height).IsLessThanOrEqualTo(afterCard.Height - 11f);
         await Assert.That(afterText.Right).IsLessThanOrEqualTo(afterCard.Right + 1f);
         Rect smallSidebar = Sidebar().GetBoundingClientRect();
@@ -4534,13 +4747,23 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(crowded.Count).IsEqualTo(9);
         Rect crowdedSidebar = Sidebar().GetBoundingClientRect();
         double crowdedFirstHeight = crowded[0].GetBoundingClientRect().Height;
-        await Assert.That(crowdedFirstHeight).IsBetween(42f - 0.5f, beforeCard.Height - 4f).Because("nine resource cards compress below the default card height");
+        await Assert.That(crowdedFirstHeight).IsBetween(48f - 0.5f, beforeCard.Height - 4f).Because("nine resource cards compress below the default card height without dropping below the readable floor");
         foreach (Element item in crowded)
         {
             Rect rect = item.GetBoundingClientRect();
             await Assert.That(rect.Top).IsGreaterThanOrEqualTo(crowdedSidebar.Top - 1f).Because("all resource cards stay visible at 960x600");
             await Assert.That(rect.Bottom).IsLessThanOrEqualTo(crowdedSidebar.Bottom + 1f).Because("adaptive card heights fit nine resources inside the sidebar");
             await Assert.That(Math.Abs(rect.Height - crowdedFirstHeight)).IsLessThanOrEqualTo(1.5f);
+            Element chart = ChartOf(item);
+            Element text = TextOf(item);
+            Rect chartRect = chart.GetBoundingClientRect();
+            Rect textRect = text.GetBoundingClientRect();
+            await Assert.That(chartRect.Height).IsGreaterThanOrEqualTo(36f).Because("mini charts keep a readable height at 960x600 with nine resources");
+            await Assert.That(chartRect.Left).IsGreaterThanOrEqualTo(rect.Left - 0.5f);
+            await Assert.That(chartRect.Right).IsLessThanOrEqualTo(textRect.Left + 0.5f).Because("mini chart never overlaps its text column");
+            await Assert.That(textRect.Right).IsLessThanOrEqualTo(rect.Right + 0.5f);
+            await Assert.That(textRect.Top).IsGreaterThanOrEqualTo(rect.Top - 0.5f);
+            await Assert.That(textRect.Bottom).IsLessThanOrEqualTo(rect.Bottom + 0.5f).Because("text column stays inside its compressed card");
         }
 
         // Many GPU entries overflow the rail and become scrollable instead of being clipped or squashed.
@@ -4554,19 +4777,24 @@ public sealed class ProcessTableHeadlessTests
         Rect manyListRect = resourceList.GetBoundingClientRect();
         await Assert.That(many[0].GetBoundingClientRect().Top).IsGreaterThanOrEqualTo(manyListRect.Top - 1f);
         await Assert.That(many[^1].GetBoundingClientRect().Bottom).IsGreaterThan(manyListRect.Bottom + 1f).Because("overflowing resource cards extend below the rail and are reachable by scrolling");
-        await Assert.That(many[0].GetBoundingClientRect().Height).IsBetween(42f - 0.5f, 76f + 0.5f);
+        await Assert.That(many[0].GetBoundingClientRect().Height).IsBetween(48f - 0.5f, 76f + 0.5f);
 
         string css = ShellStyles.Css;
-        await Assert.That(css).Contains("flex: 1 1 0; height: auto; min-height: 42px; max-height: 76px;");
+        await Assert.That(css).Contains("flex: 1 1 0; height: auto; min-height: 48px; max-height: 76px;");
         await Assert.That(css).Contains("flex: 0 0 30%; width: 30%; min-width: 64px; max-width: 104px; align-self: stretch; max-height: 56px; margin: auto 0;");
+        await Assert.That(css).Contains("padding: 3px; box-sizing: border-box; border-radius: 6px;");
         await Assert.That(css).Contains(".wt-page-performance .wt-perf {");
         await Assert.That(css).Contains("--wt-perf-side-w: 300px;");
+        await Assert.That(css).Contains("max-width: calc(100% - 528px);");
         await Assert.That(css).Contains(".wt-page-performance .wt-res-list { flex: 1 1 0; min-height: 0; overflow-y: auto; overflow-x: hidden; display: flex; flex-direction: column; gap: 4px; padding: 0; }");
-        await Assert.That(css).Contains(".wt-page-performance .wt-res-text { flex: 1 1 auto; width: auto; min-width: 0;");
+        await Assert.That(css).Contains(".wt-page-performance .wt-res-text { flex: 1 1 auto; width: auto; min-width: 0; min-height: 0; overflow: hidden;");
+        await Assert.That(css).Contains(".wt-app .wt-page-performance .wt-res-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; }");
+        await Assert.That(css).Contains(".wt-splitter {");
+        await Assert.That(css).Contains(".wt-splitter-line { width: 1px; height: 100%; border-radius: 2px; background: var(--wt-splitter-active, transparent); }");
     }
 
     [Test]
-    public async Task Performance_sidebar_mini_charts_hug_rect_edges_without_clipping_the_endpoint()
+    public async Task Performance_sidebar_mini_charts_stay_inset_inside_tiles_without_clipping()
     {
         AppRuntime runtime = CreateRuntime();
         var settings = ChineseSettings();
@@ -4591,6 +4819,8 @@ public sealed class ProcessTableHeadlessTests
         byte[] pixels = RenderFrame(host);
         int minX = int.MaxValue;
         int maxX = -1;
+        int minY = int.MaxValue;
+        int maxY = -1;
         int top = (int)MathF.Ceiling(rect.Top);
         int bottom = (int)MathF.Floor(rect.Bottom);
         int left = (int)MathF.Ceiling(rect.Left);
@@ -4605,15 +4835,10 @@ public sealed class ProcessTableHeadlessTests
                 byte b = pixels[offset + 2];
                 if (b > 150 && b > r + 45 && g > r + 20)
                 {
-                    if (x < minX)
-                    {
-                        minX = x;
-                    }
-
-                    if (x > maxX)
-                    {
-                        maxX = x;
-                    }
+                    minX = Math.Min(minX, x);
+                    maxX = Math.Max(maxX, x);
+                    minY = Math.Min(minY, y);
+                    maxY = Math.Max(maxY, y);
                 }
             }
         }
@@ -4621,8 +4846,115 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(maxX).IsGreaterThan(left).Because("the sidebar CPU sparkline renders inside its rectangle");
         float leftGap = minX - rect.Left;
         float rightGap = rect.Right - 1 - maxX;
-        await Assert.That(leftGap).IsLessThanOrEqualTo(2.5f).Because("sidebar mini charts hug the left rect edge");
-        await Assert.That(rightGap).IsLessThanOrEqualTo(2f).Because("sidebar mini charts hug the right rect edge while keeping the endpoint dot unclipped");
+        float topGap = minY - rect.Top;
+        float bottomGap = rect.Bottom - 1 - maxY;
+        await Assert.That(leftGap).IsGreaterThanOrEqualTo(2.5f).And.IsLessThanOrEqualTo(8f).Because("sidebar mini charts keep a safe inset from the rounded tile's left edge");
+        await Assert.That(rightGap).IsGreaterThanOrEqualTo(2.5f).And.IsLessThanOrEqualTo(10f).Because("the endpoint dot stays fully inside the chart tile with padding");
+        await Assert.That(topGap).IsGreaterThanOrEqualTo(2.5f).Because("mini chart strokes never touch the rounded top edge");
+        await Assert.That(bottomGap).IsGreaterThanOrEqualTo(2.5f).Because("mini chart strokes never touch the rounded bottom edge");
+    }
+
+    [Test]
+    public async Task Performance_sidebar_charts_stay_unclipped_at_minimum_window_with_extreme_values()
+    {
+        AppRuntime runtime = CreateRuntime();
+        await runtime.Sampler.SampleOnceAsync();
+        var settings = ChineseSettings();
+        settings.Startup.DefaultPage = AppPage.Performance;
+        var page = new ShellPage { Runtime = runtime, Settings = settings, AutoRefresh = false };
+        var host = new UiHost(page, 960, 600);
+        page.RefreshNow();
+        host.RunFrames(20);
+        AppModel model = page.Model!;
+        InjectPeripheralMetrics(model);
+        AddGpus(model, 4);
+        host.RunFrames(20);
+
+        List<Element> items = host.FindAll(e => HasClassToken(e, "wt-res-item"));
+        await Assert.That(items.Count).IsEqualTo(9).Because("the minimum window exercises the full nine-resource rail");
+        Element cpuItem = items[0];
+        Element cpuChart = await Assert.That(cpuItem.Children.Where(e => HasClassToken(e, "wt-res-chart"))).HasSingleItem();
+        Rect chartRect = cpuChart.GetBoundingClientRect();
+        await Assert.That(chartRect.Height).IsGreaterThanOrEqualTo(36f).Because("charts keep a readable height in the compressed nine-resource rail");
+        await Assert.That(chartRect.Width).IsGreaterThanOrEqualTo(64f);
+
+        SnapshotView snapshot = model.Snapshot.Peek();
+        int HaloCount(int x0, int y0, int x1, int y1)
+        {
+            byte[] pixels = RenderFrame(host, 960, 600);
+            int count = 0;
+            int left = Math.Max(0, x0);
+            int top = Math.Max(0, y0);
+            int right = Math.Min(959, x1);
+            int bottom = Math.Min(599, y1);
+            for (int y = top; y <= bottom; y++)
+            {
+                for (int x = left; x <= right; x++)
+                {
+                    int offset = ((y * 960) + x) * 4;
+                    byte r = pixels[offset];
+                    byte g = pixels[offset + 1];
+                    byte b = pixels[offset + 2];
+                    if (b > 150 && b > r + 45 && g > r + 20 && b > g + 20)
+                    {
+                        count++;
+                    }
+                }
+            }
+
+            return count;
+        }
+
+        Rect VisibleChartRect()
+        {
+            Element current = host.FindAll(e => HasClassToken(e, "wt-res-item")).First()
+                .Children.First(e => HasClassToken(e, "wt-res-chart"));
+            return current.GetBoundingClientRect();
+        }
+
+        // Drive CPU to 100% so the stroke and endpoint dot sit at the chart's top bound.
+        SystemMetrics highSystem = snapshot.System with
+        {
+            Cpu = snapshot.System.Cpu with { TotalPercent = MetricValue<double>.Valid(100, MetricSource.Win32) },
+        };
+        for (int i = 0; i < 24; i++)
+        {
+            model.History.Append(highSystem);
+        }
+
+        model.Snapshot.Value = snapshot with { System = highSystem };
+        model.UpdateUi(ui => ui with { SettingsRevision = ui.SettingsRevision + 1 });
+        host.RunFrames(20);
+        Rect highRect = VisibleChartRect();
+        int highBorderLeft = (int)MathF.Ceiling(highRect.Left);
+        int highBorderTop = (int)MathF.Ceiling(highRect.Top);
+        int highBorderRight = (int)MathF.Floor(highRect.Right) - 1;
+        int highBorderBottom = (int)MathF.Floor(highRect.Bottom) - 1;
+        await Assert.That(HaloCount(highBorderLeft, highBorderTop, highBorderRight, highBorderTop + 1)).IsEqualTo(0).Because("100% CPU stroke never clips against the tile's top border");
+        await Assert.That(HaloCount(highBorderLeft, highBorderTop, highBorderLeft + 1, highBorderBottom)).IsEqualTo(0).Because("100% CPU stroke never clips against the tile's left border");
+        await Assert.That(HaloCount(highBorderLeft, highBorderTop + 4, highBorderRight, highBorderBottom)).IsGreaterThan(20).Because("the 100% CPU sparkline remains visible inside the padded tile");
+
+        // Drive CPU to 0% so the baseline and endpoint dot sit at the chart's bottom bound.
+        SnapshotView highSnapshot = model.Snapshot.Peek();
+        SystemMetrics lowSystem = highSnapshot.System with
+        {
+            Cpu = highSnapshot.System.Cpu with { TotalPercent = MetricValue<double>.Valid(0, MetricSource.Win32) },
+        };
+        for (int i = 0; i < 60; i++)
+        {
+            model.History.Append(lowSystem);
+        }
+
+        model.Snapshot.Value = highSnapshot with { System = lowSystem };
+        model.UpdateUi(ui => ui with { SettingsRevision = ui.SettingsRevision + 1 });
+        host.RunFrames(20);
+        Rect lowRect = VisibleChartRect();
+        int lowLeft = (int)MathF.Ceiling(lowRect.Left);
+        int lowTop = (int)MathF.Ceiling(lowRect.Top);
+        int lowRight = (int)MathF.Floor(lowRect.Right) - 1;
+        int lowBottom = (int)MathF.Floor(lowRect.Bottom) - 1;
+        await Assert.That(HaloCount(lowLeft, lowBottom - 1, lowRight, lowBottom)).IsEqualTo(0).Because("0% CPU baseline never clips against the tile's bottom border");
+        await Assert.That(HaloCount(lowLeft, lowTop, lowRight, lowBottom - 4)).IsGreaterThan(20).Because("the 0% CPU baseline remains visible above the tile's padded bottom border");
     }
 
     private static void AddGpus(AppModel model, int count)
