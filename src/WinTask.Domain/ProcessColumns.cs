@@ -55,6 +55,12 @@ public sealed class ProcessColumns
 
     public string?[] PackageLogoPaths { get; private set; } = [];
 
+    public string?[] GroupKeys { get; private set; } = [];
+
+    public ProcessIdentitySource[] IdentitySources { get; private set; } = [];
+
+    public uint[] WorkUnitOwnerPids { get; private set; } = [];
+
     public double?[] CpuPercents { get; private set; } = [];
 
     public double?[] MemoryBytes { get; private set; } = [];
@@ -134,6 +140,9 @@ public sealed class ProcessColumns
         ApplicationNames = Grow(ApplicationNames, next, count);
         PackageGroupKeys = Grow(PackageGroupKeys, next, count);
         PackageLogoPaths = Grow(PackageLogoPaths, next, count);
+        GroupKeys = Grow(GroupKeys, next, count);
+        IdentitySources = Grow(IdentitySources, next, count);
+        WorkUnitOwnerPids = Grow(WorkUnitOwnerPids, next, count);
         CpuPercents = Grow(CpuPercents, next, count);
         MemoryBytes = Grow(MemoryBytes, next, count);
         DiskBytesPerSecond = Grow(DiskBytesPerSecond, next, count);
@@ -188,6 +197,9 @@ public sealed class ProcessColumns
             Array.Copy(source.ApplicationNames, ApplicationNames, count);
             Array.Copy(source.PackageGroupKeys, PackageGroupKeys, count);
             Array.Copy(source.PackageLogoPaths, PackageLogoPaths, count);
+            Array.Copy(source.GroupKeys, GroupKeys, count);
+            Array.Copy(source.IdentitySources, IdentitySources, count);
+            Array.Copy(source.WorkUnitOwnerPids, WorkUnitOwnerPids, count);
             Array.Copy(source.CpuPercents, CpuPercents, count);
             Array.Copy(source.MemoryBytes, MemoryBytes, count);
             Array.Copy(source.DiskBytesPerSecond, DiskBytesPerSecond, count);
@@ -240,6 +252,7 @@ public sealed class ProcessColumns
         Array.Clear(ApplicationNames, 0, count);
         Array.Clear(PackageGroupKeys, 0, count);
         Array.Clear(PackageLogoPaths, 0, count);
+        Array.Clear(GroupKeys, 0, count);
     }
 
     public void Clear()
@@ -376,6 +389,14 @@ public readonly struct ProcessRowView
 
     public string? PackageLogoPath => _row is not null ? _row.PackageLogoPath : _columns!.PackageLogoPaths[_index];
 
+    public string? GroupKey => _row is not null ? _row.GroupKey : _columns!.GroupKeys[_index];
+
+    public ProcessIdentitySource IdentitySource => _row is not null ? _row.IdentitySource : _columns!.IdentitySources[_index];
+
+    public uint WorkUnitOwnerPid => _row is not null ? _row.WorkUnitOwnerPid : _columns!.WorkUnitOwnerPids[_index];
+
+    public bool IsCritical => _row is not null ? _row.IsCritical : Flags.HasFlag(ProcessFlags.Critical);
+
     public uint Pid => Key.Pid;
 
     public DateTimeOffset? StartTimeUtc => Key.CreationTimeUtc;
@@ -436,7 +457,10 @@ public readonly struct ProcessRowView
         DisplayName,
         ApplicationName,
         PackageGroupKey,
-        PackageLogoPath);
+        PackageLogoPath,
+        GroupKey,
+        IdentitySource,
+        WorkUnitOwnerPid);
 
     public static implicit operator ProcessRowView(ProcessRow row) => new(row);
 }

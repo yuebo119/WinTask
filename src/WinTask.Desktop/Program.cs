@@ -124,7 +124,8 @@ public static class Program
                 windows.DiskSource,
                 windows.NetworkSource,
                 windows.EtwNetworkSource,
-                windows.BatterySource),
+                windows.BatterySource,
+                windows.WorkUnitSource),
             store,
             timeProvider,
             new SamplingOptions

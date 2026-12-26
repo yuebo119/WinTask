@@ -1,0 +1,617 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+using WinTask.Domain;
+
+namespace WinTask.Engine.Tests;
+
+public sealed class ProcessGroupingRulesTests
+{
+    private static RawProcessSample Raw(
+        uint pid,
+        string name,
+        string? path,
+        uint parent = 0,
+        bool window = false,
+        int session = 1,
+        long? creation = null)
+    {
+        long c = creation ?? 10_000 + pid;
+        return new RawProcessSample(
+            new ProcessKey(pid, c),
+            parent,
+            name,
+            path,
+            0,
+            4,
+            10,
+            8,
+            session,
+            1024,
+            2048,
+            4096,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            false,
+            false,
+            false,
+            window);
+    }
+
+    private static ProcessMetadata Meta(
+        uint pid,
+        string? path = null,
+        string? family = null,
+        string? full = null,
+        string? aumid = null,
+        bool multi = false,
+        string? display = null,
+        string? app = null,
+        bool? critical = null,
+        long? creation = null)
+    {
+        long c = creation ?? 10_000 + pid;
+        return new ProcessMetadata(
+            new ProcessKey(pid, c),
+            Path: path,
+            DisplayName: display,
+            ApplicationName: app,
+            PackageFullName: full,
+            PackageFamilyName: family,
+            ApplicationUserModelId: aumid,
+            PackageIsMultiApp: multi,
+            IsCritical: critical);
+    }
+
+    private static ProcessColumns Track(
+        RawProcessSample[] raw,
+        ProcessMetadata[]? metadata = null,
+        WorkUnitOwnershipBatch? workUnit = null)
+    {
+        var map = new Dictionary<ProcessKey, ProcessMetadata>();
+        if (metadata is not null)
+        {
+            foreach (ProcessMetadata item in metadata)
+            {
+                map[item.Key] = item;
+            }
+        }
+
+        var batch = new RawProcessBatch(raw, CpuSystemMetrics.Unavailable, MemorySystemMetrics.Unavailable, 1, 1);
+        var columns = new ProcessColumns(raw.Length);
+        new ProcessMetricsTracker().BuildColumns(batch, null, null, map, 0, columns, workUnit);
+        return columns;
+    }
+
+    private static ProcessViewRow[] BuildView(
+        ProcessColumns columns,
+        ProcessGroupingMode groupingMode = ProcessGroupingMode.AppIdentityTree,
+        string? search = null,
+        ProcessSort? sort = null,
+        ProcessPartitionMode partition = ProcessPartitionMode.Sections,
+        IReadOnlySet<string>? collapsedGroups = null,
+        IReadOnlySet<string>? expandedGroups = null,
+        ProcessViewLogic.ProcessGroupingModel? model = null)
+    {
+        return ProcessViewLogic.BuildView(
+            new ProcessRowCollection(columns, columns.Count),
+            search,
+            sort ?? ProcessSort.Default,
+            ProcessViewMode.Apps,
+            collapsedGroups,
+            null,
+            groupingMode,
+            partition,
+            expandedGroups,
+            null,
+            model);
+    }
+
+    private static HashSet<string> AllGroupKeys(ProcessViewLogic.ProcessGroupingModel model, ProcessColumns columns)
+    {
+        var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        for (int i = 0; i < columns.Count; i++)
+        {
+            ProcessKey key = columns.Keys[i];
+            if (model.TryGetRowGroupKey(key, out string groupKey))
+            {
+                keys.Add(groupKey);
+            }
+        }
+
+        return keys;
+    }
+
+    private static string SectionOf(ProcessViewRow[] view, uint pid)
+    {
+        string? section = null;
+        foreach (ProcessViewRow row in view)
+        {
+            if (row.IsSection)
+            {
+                section = row.Row.Name;
+            }
+            else if (row.IsProcess && row.Row.Pid == pid)
+            {
+                return section ?? "unified";
+            }
+        }
+
+        return string.Empty;
+    }
+
+    [Test]
+    public async Task Work_unit_owner_identity_overrides_package_groups_alive_hosts_and_falls_back_safely()
+    {
+        const string ownerPath = @"C:\Apps\LenovoApp.exe";
+        const string hostPath = @"C:\Program Files\EdgeWebView\msedgewebview2.exe";
+        string ownerKey = Grouping.PathKeyFor(ownerPath, 1);
+        const string packageFamily = "Microsoft.Win32WebViewHost_8wekyb3d8bbwe";
+        string packageKey = "pkg:" + packageFamily;
+
+        RawProcessSample[] rows =
+        [
+            Raw(1000, "LenovoApp.exe", ownerPath, window: true),
+            Raw(1100, "msedgewebview2.exe", hostPath),
+            Raw(1101, "msedgewebview2.exe", hostPath),
+            Raw(1102, "msedgewebview2.exe", hostPath),
+            Raw(1103, "msedgewebview2.exe", hostPath),
+            Raw(1104, "svchost.exe", @"C:\Windows\System32\svchost.exe"),
+        ];
+        ProcessMetadata[] metadata =
+        [
+            Meta(1000, ownerPath, display: "Lenovo App", app: "Lenovo App"),
+            Meta(1100, hostPath, family: packageFamily, aumid: packageFamily + "!App"),
+            Meta(1101, hostPath, family: packageFamily, aumid: packageFamily + "!App"),
+            Meta(1102, hostPath, family: packageFamily, aumid: packageFamily + "!App"),
+            Meta(1103, hostPath, family: packageFamily, aumid: packageFamily + "!App"),
+        ];
+        var ownership = new WorkUnitOwnershipBatch(new Dictionary<uint, uint>
+        {
+            [1100] = 1000,
+            [1101] = 1000,
+            [1102] = 9999,
+            [1103] = 1103,
+            [1104] = 1000,
+        });
+
+        ProcessColumns columns = Track(rows, metadata, ownership);
+        ProcessRowView owner = columns.Row(0);
+        await Assert.That(owner.GroupKey).IsEqualTo(ownerKey);
+        await Assert.That(owner.IdentitySource).IsEqualTo(ProcessIdentitySource.ExecutablePath);
+        await Assert.That(owner.WorkUnitOwnerPid).IsEqualTo(0U);
+
+        foreach (int index in new[] { 1, 2 })
+        {
+            ProcessRowView host = columns.Row(index);
+            await Assert.That(host.GroupKey).IsEqualTo(ownerKey);
+            await Assert.That(host.IdentitySource).IsEqualTo(ProcessIdentitySource.WorkUnitOwner);
+            await Assert.That(host.WorkUnitOwnerPid).IsEqualTo(1000U);
+            await Assert.That(host.PackageGroupKey).IsEqualTo(packageKey);
+        }
+
+        foreach (int index in new[] { 3, 4 })
+        {
+            ProcessRowView fallback = columns.Row(index);
+            await Assert.That(fallback.GroupKey).IsEqualTo(packageKey);
+            await Assert.That(fallback.IdentitySource).IsEqualTo(ProcessIdentitySource.PackageIdentity);
+            await Assert.That(fallback.WorkUnitOwnerPid).IsEqualTo(0U);
+        }
+
+        ProcessRowView systemHost = columns.Row(5);
+        await Assert.That(systemHost.IdentitySource).IsNotEqualTo(ProcessIdentitySource.WorkUnitOwner);
+        await Assert.That(systemHost.GroupKey).IsEqualTo(Grouping.PathKeyFor(@"C:\Windows\System32\svchost.exe", 1));
+
+        ProcessViewLogic.ProcessGroupingModel model = ProcessViewLogic.BuildGroupingModel(new ProcessRowCollection(columns, columns.Count));
+        ProcessViewLogic.ProcessGroupMembership? hostMembership = model.FindMembership(columns.Row(1).Key);
+        await Assert.That(hostMembership).IsNotNull();
+        await Assert.That(hostMembership!.Value.GroupName).IsEqualTo(ownerKey);
+        await Assert.That(hostMembership.Value.GroupTitle).IsEqualTo("Lenovo App");
+        await Assert.That(hostMembership.Value.Reason).IsEqualTo(ProcessGroupReason.WorkUnitOwner);
+        await Assert.That(hostMembership.Value.RootPid).IsEqualTo(1000U);
+
+        ProcessViewLogic.ProcessGroupMembership? ownerMembership = model.FindMembership(columns.Row(0).Key);
+        await Assert.That(ownerMembership!.Value.Reason).IsEqualTo(ProcessGroupReason.MainWindow);
+
+        ProcessViewRow[] view = BuildView(columns, expandedGroups: AllGroupKeys(model, columns), model: model);
+        ProcessViewRow ownerGroup = view.First(r => r.IsGroup && r.GroupKey == ownerKey);
+        await Assert.That(ownerGroup.ChildCount).IsEqualTo(3);
+        await Assert.That(view.Where(r => r.IsProcess && r.GroupKey == ownerKey).Select(r => (int)r.Row.Pid))
+            .IsEquivalentTo([1000, 1100, 1101]);
+        await Assert.That(view.Any(r => r.IsProcess && r.Row.Pid == 1100 && r.GroupReason == ProcessGroupReason.WorkUnitOwner)).IsTrue();
+
+        ProcessViewRow packageGroup = view.First(r => r.IsGroup && r.GroupKey == packageKey);
+        await Assert.That(packageGroup.ChildCount).IsEqualTo(2);
+        await Assert.That(view.Any(r => r.IsProcess && r.Row.Pid == 1102 && r.GroupReason == ProcessGroupReason.GroupRoot)).IsTrue();
+        await Assert.That(view.Any(r => r.IsProcess && r.Row.Pid == 1103 && r.GroupReason == ProcessGroupReason.PackageIdentity)).IsTrue();
+        await Assert.That(SectionOf(view, 1104)).IsEqualTo("Windows 进程");
+    }
+
+    [Test]
+    public async Task Work_unit_owner_chain_resolves_owner_identity_and_cycle_is_ignored()
+    {
+        const string rootPath = @"C:\Apps\RootOwner.exe";
+        string rootKey = Grouping.PathKeyFor(rootPath, 1);
+        RawProcessSample[] rows =
+        [
+            Raw(2300, "RootOwner.exe", rootPath, window: true),
+            Raw(2200, "MidOwner.exe", @"C:\Apps\MidOwner.exe"),
+            Raw(2210, "host.exe", @"C:\Apps\host.exe"),
+            Raw(2400, "CycleA.exe", @"C:\Apps\CycleA.exe"),
+            Raw(2401, "CycleB.exe", @"C:\Apps\CycleB.exe"),
+        ];
+        var ownership = new WorkUnitOwnershipBatch(new Dictionary<uint, uint>
+        {
+            [2210] = 2200,
+            [2200] = 2300,
+            [2400] = 2401,
+            [2401] = 2400,
+        });
+
+        ProcessColumns columns = Track(rows, null, ownership);
+        await Assert.That(columns.Row(0).GroupKey).IsEqualTo(rootKey);
+        await Assert.That(columns.Row(1).GroupKey).IsEqualTo(rootKey);
+        await Assert.That(columns.Row(1).IdentitySource).IsEqualTo(ProcessIdentitySource.WorkUnitOwner);
+        await Assert.That(columns.Row(1).WorkUnitOwnerPid).IsEqualTo(2300U);
+        await Assert.That(columns.Row(2).GroupKey).IsEqualTo(rootKey);
+        await Assert.That(columns.Row(2).IdentitySource).IsEqualTo(ProcessIdentitySource.WorkUnitOwner);
+        await Assert.That(columns.Row(2).WorkUnitOwnerPid).IsEqualTo(2200U);
+
+        ProcessViewLogic.ProcessGroupingModel model = ProcessViewLogic.BuildGroupingModel(new ProcessRowCollection(columns, columns.Count));
+        await Assert.That(model.FindMembership(columns.Row(2).Key)!.Value.Reason).IsEqualTo(ProcessGroupReason.WorkUnitOwner);
+        await Assert.That(model.FindMembership(columns.Row(1).Key)!.Value.RootPid).IsEqualTo(2300U);
+
+        // A cycle does not merge the two processes or loop forever; each keeps its own path fallback key.
+        string cycleAKey = Grouping.PathKeyFor(@"C:\Apps\CycleA.exe", 1);
+        string cycleBKey = Grouping.PathKeyFor(@"C:\Apps\CycleB.exe", 1);
+        await Assert.That(columns.Row(3).GroupKey).IsEqualTo(cycleAKey);
+        await Assert.That(columns.Row(4).GroupKey).IsEqualTo(cycleBKey);
+        await Assert.That(columns.Row(3).IdentitySource).IsEqualTo(ProcessIdentitySource.ExecutablePath);
+        await Assert.That(columns.Row(4).IdentitySource).IsEqualTo(ProcessIdentitySource.ExecutablePath);
+    }
+
+    [Test]
+    public async Task Work_unit_uses_owner_package_identity_and_host_groups_with_owner_package()
+    {
+        const string ownerPath = @"C:\Program Files\WindowsApps\Contoso.Owner_1_x\Owner.exe";
+        const string hostPath = @"C:\Program Files\EdgeWebView\msedgewebview2.exe";
+        const string ownerFamily = "Contoso.Owner_8wekyb3d8bbwe";
+        const string hostFamily = "Microsoft.Win32WebViewHost_8wekyb3d8bbwe";
+        RawProcessSample[] rows =
+        [
+            Raw(2000, "Owner.exe", ownerPath, window: true),
+            Raw(2100, "msedgewebview2.exe", hostPath),
+        ];
+        ProcessMetadata[] metadata =
+        [
+            Meta(2000, ownerPath, family: ownerFamily, aumid: ownerFamily + "!App", display: "Owner App", app: "Owner App"),
+            Meta(2100, hostPath, family: hostFamily, aumid: hostFamily + "!App"),
+        ];
+        var ownership = new WorkUnitOwnershipBatch(new Dictionary<uint, uint> { [2100] = 2000 });
+        ProcessColumns columns = Track(rows, metadata, ownership);
+        ProcessRowView host = columns.Row(1);
+        await Assert.That(host.PackageGroupKey).IsEqualTo("pkg:" + hostFamily);
+        await Assert.That(host.GroupKey).IsEqualTo("pkg:" + ownerFamily);
+        await Assert.That(host.IdentitySource).IsEqualTo(ProcessIdentitySource.WorkUnitOwner);
+        await Assert.That(host.WorkUnitOwnerPid).IsEqualTo(2000U);
+
+        ProcessViewLogic.ProcessGroupingModel model = ProcessViewLogic.BuildGroupingModel(new ProcessRowCollection(columns, columns.Count));
+        ProcessViewLogic.ProcessGroupMembership membership = model.FindMembership(host.Key)!.Value;
+        await Assert.That(membership.GroupName).IsEqualTo("pkg:" + ownerFamily);
+        await Assert.That(membership.GroupTitle).IsEqualTo("Owner App");
+        await Assert.That(membership.Reason).IsEqualTo(ProcessGroupReason.WorkUnitOwner);
+    }
+
+    [Test]
+    public async Task Package_single_multi_and_explicit_aumid_identity_keys_and_reasons()
+    {
+        var key = new ProcessKey(100, 10_100);
+        ProcessMetadata single = new(
+            key,
+            @"C:\Program Files\WindowsApps\Contoso.Single_1_x\App.exe",
+            PackageFamilyName: "Contoso.Single_8wekyb3d8bbwe",
+            ApplicationUserModelId: "Contoso.Single_8wekyb3d8bbwe!App",
+            PackageIsMultiApp: false);
+        ProcessMetadata multi = single with
+        {
+            PackageFamilyName = "Contoso.Multi_8wekyb3d8bbwe",
+            ApplicationUserModelId = "Contoso.Multi_8wekyb3d8bbwe!Main",
+            PackageIsMultiApp = true,
+        };
+        ProcessMetadata explicitAumid = new(new ProcessKey(300, 10_300), @"C:\Apps\Custom.exe", ApplicationUserModelId: "Contoso.Explicit!Tool");
+        ProcessMetadata fullOnly = new(key, @"C:\Program Files\WindowsApps\Contoso.Full_1_x\App.exe", PackageFullName: "Contoso.Full_1.0.0.0_x64__8wekyb3d8bbwe");
+        await Assert.That(Grouping.PackageKeyFor(single)).IsEqualTo("pkg:Contoso.Single_8wekyb3d8bbwe");
+        await Assert.That(Grouping.PackageKeyFor(multi)).IsEqualTo("aumid:Contoso.Multi_8wekyb3d8bbwe!Main");
+        await Assert.That(Grouping.PackageKeyFor(explicitAumid)).IsEqualTo("aumid:Contoso.Explicit!Tool");
+        await Assert.That(Grouping.PackageKeyFor(fullOnly)).IsEqualTo("pkg:Contoso.Full_8wekyb3d8bbwe");
+
+        RawProcessSample[] rows =
+        [
+            Raw(100, "App.exe", @"C:\Program Files\WindowsApps\Contoso.Single_1_x\App.exe", window: true),
+            Raw(101, "Helper.exe", @"C:\Program Files\WindowsApps\Contoso.Single_1_x\Helper.exe"),
+            Raw(200, "Multi.exe", @"C:\Program Files\WindowsApps\Contoso.Multi_1_x\Main.exe", window: true),
+            Raw(300, "Custom.exe", @"C:\Apps\Custom.exe", window: true),
+            Raw(301, "Custom.exe", @"C:\Apps\Custom.exe"),
+        ];
+        ProcessMetadata[] metadata =
+        [
+            single,
+            single with { Key = new ProcessKey(101, 10_101) },
+            multi with { Key = new ProcessKey(200, 10_200) },
+            explicitAumid,
+            explicitAumid with { Key = new ProcessKey(301, 10_301) },
+        ];
+        ProcessColumns columns = Track(rows, metadata);
+        await Assert.That(columns.Row(0).GroupKey).IsEqualTo("pkg:Contoso.Single_8wekyb3d8bbwe");
+        await Assert.That(columns.Row(0).IdentitySource).IsEqualTo(ProcessIdentitySource.PackageIdentity);
+        await Assert.That(columns.Row(2).GroupKey).IsEqualTo("aumid:Contoso.Multi_8wekyb3d8bbwe!Main");
+        await Assert.That(columns.Row(2).IdentitySource).IsEqualTo(ProcessIdentitySource.AppUserModelId);
+        await Assert.That(columns.Row(3).GroupKey).IsEqualTo("aumid:Contoso.Explicit!Tool");
+        await Assert.That(columns.Row(3).IdentitySource).IsEqualTo(ProcessIdentitySource.AppUserModelId);
+        await Assert.That(columns.Row(4).GroupKey).IsEqualTo("aumid:Contoso.Explicit!Tool");
+
+        ProcessViewLogic.ProcessGroupingModel model = ProcessViewLogic.BuildGroupingModel(new ProcessRowCollection(columns, columns.Count));
+        await Assert.That(model.FindMembership(columns.Row(1).Key)!.Value.Reason).IsEqualTo(ProcessGroupReason.PackageIdentity);
+        await Assert.That(model.FindMembership(columns.Row(4).Key)!.Value.Reason).IsEqualTo(ProcessGroupReason.AppUserModelId);
+        ProcessViewRow[] view = BuildView(columns, expandedGroups: AllGroupKeys(model, columns), model: model);
+        await Assert.That(view.Any(r => r.IsGroup && r.GroupKey == "pkg:Contoso.Single_8wekyb3d8bbwe" && r.ChildCount == 2)).IsTrue();
+        await Assert.That(view.Any(r => r.IsProcess && r.Row.Pid == 300 && r.GroupReason == ProcessGroupReason.MainWindow)).IsTrue();
+    }
+
+    [Test]
+    public async Task Strong_identity_child_is_not_swallowed_and_ordinary_descendants_follow_tree_root()
+    {
+        RawProcessSample[] rows =
+        [
+            Raw(100, "ZCode.exe", @"C:\Apps\ZCode.exe", window: true),
+            Raw(101, "node.exe", @"C:\Apps\tool\node.exe", parent: 100),
+            Raw(102, "Other.exe", @"C:\Apps\Other.exe", parent: 100),
+            Raw(103, "OtherHelper.exe", @"C:\Apps\OtherHelper.exe", parent: 102),
+            Raw(104, "worker.exe", @"C:\Apps\tool\worker.exe", parent: 101),
+            Raw(105, "svchost.exe", @"C:\Windows\System32\svchost.exe", parent: 100),
+            Raw(200, "explorer.exe", @"C:\Windows\explorer.exe", window: true),
+            Raw(201, "startup.exe", @"C:\Apps\startup.exe", parent: 200),
+        ];
+        ProcessMetadata[] metadata =
+        [
+            Meta(102, @"C:\Apps\Other.exe", family: "Contoso.Other_8wekyb3d8bbwe"),
+            Meta(103, @"C:\Apps\OtherHelper.exe", family: "Contoso.Other_8wekyb3d8bbwe"),
+        ];
+        ProcessColumns columns = Track(rows, metadata);
+        ProcessViewLogic.ProcessGroupingModel model = ProcessViewLogic.BuildGroupingModel(new ProcessRowCollection(columns, columns.Count));
+        ProcessViewRow[] view = BuildView(columns, expandedGroups: AllGroupKeys(model, columns), model: model);
+
+        string zcodeKey = Grouping.PathKeyFor(@"C:\Apps\ZCode.exe", 1);
+        ProcessViewRow zcode = view.First(r => r.IsGroup && r.GroupKey == zcodeKey);
+        await Assert.That(zcode.ChildCount).IsEqualTo(3);
+        await Assert.That(view.Where(r => r.IsProcess && r.GroupKey == zcodeKey).Select(r => (int)r.Row.Pid))
+            .IsEquivalentTo([100, 101, 104]);
+        await Assert.That(view.Count(r => r.IsProcess && r.Row.Pid == 102 && r.GroupKey == "pkg:Contoso.Other_8wekyb3d8bbwe" && r.GroupReason == ProcessGroupReason.GroupRoot)).IsEqualTo(1);
+        await Assert.That(view.Count(r => r.IsProcess && r.Row.Pid == 103 && r.GroupKey == "pkg:Contoso.Other_8wekyb3d8bbwe" && r.GroupReason == ProcessGroupReason.PackageIdentity)).IsEqualTo(1);
+        await Assert.That(view.Count(r => r.IsProcess && r.Row.Pid == 102 && r.GroupKey == zcodeKey)).IsEqualTo(0);
+
+        // System hosts stay single Windows rows; Explorer boundary launches are not swallowed.
+        await Assert.That(SectionOf(view, 105)).IsEqualTo("Windows 进程");
+        ProcessViewRow startup = view.Single(r => r.IsProcess && r.Row.Pid == 201);
+        await Assert.That(startup.GroupKey).IsEqualTo(Grouping.PathKeyFor(@"C:\Apps\startup.exe", 1));
+        await Assert.That(startup.GroupKey).IsNotEqualTo(Grouping.PathKeyFor(@"C:\Windows\explorer.exe", 1));
+
+        int[] pids = view.Where(r => r.IsProcess).Select(r => (int)r.Row.Pid).OrderBy(pid => pid).ToArray();
+        await Assert.That(pids).IsEquivalentTo([100, 101, 102, 103, 104, 105, 200, 201]);
+    }
+
+    [Test]
+    public async Task Package_root_absorbs_inside_package_children_but_not_outside_children()
+    {
+        const string packageRoot = @"C:\Program Files\WindowsApps\Contoso.App_1_x";
+        const string family = "Contoso.App_8wekyb3d8bbwe";
+        RawProcessSample[] rows =
+        [
+            Raw(300, "App.exe", packageRoot + @"\App.exe", window: true),
+            Raw(301, "Helper.exe", packageRoot + @"\Helper.exe", parent: 300),
+            Raw(302, "Outside.exe", @"C:\Apps\Outside.exe", parent: 300),
+        ];
+        ProcessColumns columns = Track(rows, [Meta(300, packageRoot + @"\App.exe", family: family)]);
+        ProcessViewLogic.ProcessGroupingModel model = ProcessViewLogic.BuildGroupingModel(new ProcessRowCollection(columns, columns.Count));
+        ProcessViewRow[] view = BuildView(columns, expandedGroups: AllGroupKeys(model, columns), model: model);
+        ProcessViewRow group = view.First(r => r.IsGroup && r.GroupKey == "pkg:" + family);
+        await Assert.That(group.ChildCount).IsEqualTo(2);
+        await Assert.That(view.Any(r => r.IsProcess && r.Row.Pid == 301 && r.GroupKey == "pkg:" + family && r.GroupReason == ProcessGroupReason.ChildProcess)).IsTrue();
+        await Assert.That(view.Single(r => r.IsProcess && r.Row.Pid == 302).GroupKey)
+            .IsEqualTo(Grouping.PathKeyFor(@"C:\Apps\Outside.exe", 1));
+    }
+
+    [Test]
+    public async Task Path_normalization_and_session_split_same_executable_and_background_trees_never_merge_globally()
+    {
+        RawProcessSample[] rows =
+        [
+            Raw(100, "Same.exe", @"C:\Apps\Same.exe", window: true, session: 1),
+            Raw(101, "Same.exe", "C:/Apps/./Same.exe", window: true, session: 1),
+            Raw(200, "Same.exe", @"C:\Apps\Same.exe", window: true, session: 2),
+            Raw(300, "Same.exe", @"C:\Other\Same.exe", window: true, session: 1),
+            Raw(400, "bg.exe", @"C:\Apps\bg.exe", session: 1),
+            Raw(401, "bg.exe", @"C:\Apps\bg.exe", parent: 400, session: 1),
+            Raw(500, "bg.exe", @"C:\Apps\bg.exe", session: 1),
+            Raw(501, "bg.exe", @"C:\Apps\bg.exe", parent: 500, session: 1),
+            Raw(600, "NoPath.exe", null, window: true, session: 1),
+            Raw(601, "NoPath.exe", null, window: true, session: 1),
+        ];
+        ProcessColumns columns = Track(rows);
+        await Assert.That(columns.Row(0).GroupKey).IsEqualTo(Grouping.PathKeyFor(@"C:\Apps\Same.exe", 1));
+        await Assert.That(columns.Row(1).GroupKey).IsEqualTo(columns.Row(0).GroupKey);
+        await Assert.That(columns.Row(2).GroupKey).IsNotEqualTo(columns.Row(0).GroupKey);
+        await Assert.That(columns.Row(3).GroupKey).IsNotEqualTo(columns.Row(0).GroupKey);
+
+        ProcessViewLogic.ProcessGroupingModel model = ProcessViewLogic.BuildGroupingModel(new ProcessRowCollection(columns, columns.Count));
+        ProcessViewRow[] view = BuildView(columns, expandedGroups: AllGroupKeys(model, columns), model: model);
+
+        ProcessViewRow sameGroup = view.First(r => r.IsGroup && r.GroupKey == Grouping.PathKeyFor(@"C:\Apps\Same.exe", 1));
+        await Assert.That(sameGroup.ChildCount).IsEqualTo(2);
+        await Assert.That(model.FindMembership(columns.Row(2).Key)!.Value.RootPid).IsEqualTo(200U);
+        await Assert.That(model.FindMembership(columns.Row(3).Key)!.Value.RootPid).IsEqualTo(300U);
+
+        // Two independent windowless background trees with the same exe/path keep separate group keys.
+        ProcessViewLogic.ProcessGroupMembership bg1 = model.FindMembership(columns.Row(5).Key)!.Value;
+        ProcessViewLogic.ProcessGroupMembership bg2 = model.FindMembership(columns.Row(7).Key)!.Value;
+        await Assert.That(bg1.GroupName).IsNotEqualTo(bg2.GroupName);
+        await Assert.That(view.First(r => r.IsGroup && r.GroupKey == bg1.GroupName).ChildCount).IsEqualTo(2);
+        await Assert.That(view.First(r => r.IsGroup && r.GroupKey == bg2.GroupName).ChildCount).IsEqualTo(2);
+
+        // Missing path never merges separate processes just because their names match.
+        ProcessViewRow noPathA = view.Single(r => r.IsProcess && r.Row.Pid == 600);
+        ProcessViewRow noPathB = view.Single(r => r.IsProcess && r.Row.Pid == 601);
+        await Assert.That(noPathA.GroupKey).IsNotEqualTo(noPathB.GroupKey);
+        await Assert.That(Grouping.IsInternalKey(noPathA.GroupKey)).IsTrue();
+        await Assert.That(Grouping.IsInternalKey(noPathB.GroupKey)).IsTrue();
+    }
+
+    [Test]
+    public async Task Partition_rules_classify_apps_windows_and_background_with_critical_package_and_third_party_rules()
+    {
+        RawProcessSample[] rows =
+        [
+            Raw(100, "App.exe", @"C:\Apps\App.exe", window: true),
+            Raw(101, "core.exe", @"C:\Windows\System32\core.exe"),
+            Raw(102, "svchost.exe", @"C:\Windows\System32\svchost.exe"),
+            Raw(103, "thirdcrit.exe", @"C:\Apps\thirdcrit.exe"),
+            Raw(104, "PkgApp.exe", @"C:\Program Files\WindowsApps\Pkg\PkgApp.exe"),
+            Raw(105, "svchost.exe", @"C:\Windows\System32\svchost.exe"),
+            Raw(106, "winSxS.exe", @"C:\Windows\WinSxS\winSxS.exe"),
+            Raw(107, "svchost.exe", @"C:\Apps\svchost.exe"),
+            Raw(108, "explorer.exe", @"C:\Windows\explorer.exe"),
+            Raw(109, "packaged.exe", @"C:\Windows\System32\packaged.exe"),
+            Raw(110, "StoreApp.exe", @"C:\Program Files\WindowsApps\Store\StoreApp.exe", window: true),
+            Raw(111, "CritSvc.exe", null),
+        ];
+        ProcessMetadata[] metadata =
+        [
+            Meta(101, @"C:\Windows\System32\core.exe", critical: true),
+            Meta(103, @"C:\Apps\thirdcrit.exe", critical: true),
+            Meta(104, @"C:\Program Files\WindowsApps\Pkg\PkgApp.exe", family: "Contoso.Pkg_8wekyb3d8bbwe"),
+            Meta(105, @"C:\Windows\System32\svchost.exe", family: "Contoso.FakeHost_8wekyb3d8bbwe"),
+            Meta(109, @"C:\Windows\System32\packaged.exe", family: "Contoso.Pack_8wekyb3d8bbwe"),
+            Meta(110, @"C:\Program Files\WindowsApps\Store\StoreApp.exe", family: "Contoso.Store_8wekyb3d8bbwe"),
+            Meta(111, null, critical: true),
+        ];
+        ProcessColumns columns = Track(rows, metadata);
+        ProcessViewLogic.ProcessGroupingModel model = ProcessViewLogic.BuildGroupingModel(new ProcessRowCollection(columns, columns.Count));
+        ProcessViewRow[] view = BuildView(columns, expandedGroups: AllGroupKeys(model, columns), model: model);
+
+        await Assert.That(SectionOf(view, 100)).IsEqualTo("应用");
+        await Assert.That(SectionOf(view, 101)).IsEqualTo("Windows 进程");
+        await Assert.That(SectionOf(view, 102)).IsEqualTo("Windows 进程");
+        await Assert.That(SectionOf(view, 103)).IsEqualTo("后台进程");
+        await Assert.That(SectionOf(view, 104)).IsEqualTo("后台进程");
+        await Assert.That(SectionOf(view, 105)).IsEqualTo("Windows 进程");
+        await Assert.That(SectionOf(view, 106)).IsEqualTo("Windows 进程");
+        await Assert.That(SectionOf(view, 107)).IsEqualTo("后台进程");
+        await Assert.That(SectionOf(view, 108)).IsEqualTo("后台进程");
+        await Assert.That(SectionOf(view, 109)).IsEqualTo("后台进程");
+        await Assert.That(SectionOf(view, 110)).IsEqualTo("应用");
+        await Assert.That(SectionOf(view, 111)).IsEqualTo("Windows 进程");
+
+        await Assert.That(ProcessViewLogic.IsWindowsProcess(columns.Row(8))).IsFalse();
+        await Assert.That(ProcessViewLogic.IsWindowsProcess(columns.Row(9))).IsFalse();
+        await Assert.That(ProcessViewLogic.IsWindowsProcess(columns.Row(10))).IsFalse();
+    }
+
+    [Test]
+    public async Task Grouping_is_invariant_across_order_search_sort_fold_partition_and_display_never_exposes_internal_keys()
+    {
+        const string family = "Contoso.Inv_8wekyb3d8bbwe";
+        RawProcessSample[] rows =
+        [
+            Raw(100, "App.exe", @"C:\Program Files\WindowsApps\Inv\App.exe", window: true),
+            Raw(101, "AppHelper.exe", @"C:\Program Files\WindowsApps\Inv\AppHelper.exe", parent: 100),
+            Raw(200, "Tool.exe", @"C:\Apps\Tool.exe", window: true),
+            Raw(201, "tool-child.exe", @"C:\Apps\tool\child.exe", parent: 200),
+            Raw(300, "bg.exe", @"C:\Apps\bg.exe"),
+            Raw(301, "bg.exe", @"C:\Apps\bg.exe", parent: 300),
+            Raw(400, "svchost.exe", @"C:\Windows\System32\svchost.exe"),
+        ];
+        ProcessMetadata[] metadata =
+        [
+            Meta(100, @"C:\Program Files\WindowsApps\Inv\App.exe", family: family, display: "邀请应用", app: "邀请应用"),
+            Meta(101, @"C:\Program Files\WindowsApps\Inv\AppHelper.exe", family: family),
+            Meta(200, @"C:\Apps\Tool.exe", display: "工具", app: "工具"),
+            Meta(301, @"C:\Apps\bg.exe", display: "后台工具", app: "后台工具"),
+        ];
+        ProcessColumns columns = Track(rows, metadata);
+        var collection = new ProcessRowCollection(columns, columns.Count);
+        ProcessViewLogic.ProcessGroupingModel model = ProcessViewLogic.BuildGroupingModel(collection);
+
+        var baseline = new Dictionary<uint, (string Group, ProcessGroupReason Reason)>();
+        for (int i = 0; i < columns.Count; i++)
+        {
+            ProcessRowView row = columns.Row(i);
+            ProcessViewLogic.ProcessGroupMembership? membership = model.FindMembership(row.Key);
+            string rowGroupKey = model.TryGetRowGroupKey(row.Key, out string resolvedKey) ? resolvedKey : row.Name;
+            baseline[row.Pid] = membership is { } found
+                ? (found.GroupName, found.Reason)
+                : (rowGroupKey, ProcessGroupReason.None);
+        }
+
+        // Reversed input order yields identical membership, root and reason per ProcessKey.
+        ProcessRowView[] reversedRows = Enumerable.Range(0, columns.Count).Reverse().Select(i => columns.Row(i)).ToArray();
+        ProcessViewLogic.ProcessGroupingModel reversedModel = ProcessViewLogic.BuildGroupingModel(reversedRows);
+        for (int i = 0; i < columns.Count; i++)
+        {
+            ProcessKey key = columns.Keys[i];
+            ProcessRowView reversedRow = reversedRows.First(r => r.Key.Equals(key));
+            ProcessViewLogic.ProcessGroupMembership? reversedFound = reversedModel.FindMembership(key);
+            string reversedKey = reversedModel.TryGetRowGroupKey(key, out string resolvedReversedKey)
+                ? resolvedReversedKey
+                : reversedRow.Name;
+            string reversedGroup = reversedFound is { } found ? found.GroupName : reversedKey;
+            ProcessGroupReason reversedReason = reversedFound is { } foundReason ? foundReason.Reason : ProcessGroupReason.None;
+            await Assert.That(reversedGroup).IsEqualTo(baseline[columns.Keys[i].Pid].Group);
+            await Assert.That(reversedReason).IsEqualTo(baseline[columns.Keys[i].Pid].Reason);
+        }
+
+        // One model is reused by every projection; each process appears exactly once and retains its key.
+        HashSet<string> expanded = AllGroupKeys(model, columns);
+        ProcessViewRow[] normal = BuildView(columns, expandedGroups: expanded, model: model);
+        ProcessViewRow[] searched = BuildView(columns, search: "Tool", expandedGroups: expanded, model: model);
+        ProcessViewRow[] sorted = BuildView(columns, sort: new ProcessSort(ProcessColumnKey.Memory, Descending: false), expandedGroups: expanded, model: model);
+        ProcessViewRow[] unified = BuildView(columns, partition: ProcessPartitionMode.Unified, expandedGroups: expanded, model: model);
+        ProcessViewRow[] collapsed = BuildView(columns, collapsedGroups: new HashSet<string>(expanded, StringComparer.OrdinalIgnoreCase), model: model);
+
+        int[] normalPids = normal.Where(r => r.IsProcess).Select(r => (int)r.Row.Pid).OrderBy(pid => pid).ToArray();
+        await Assert.That(normalPids).IsEquivalentTo([100, 101, 200, 201, 300, 301, 400]);
+        await Assert.That(sorted.Count(r => r.IsProcess)).IsEqualTo(7);
+        await Assert.That(unified.Any(r => r.IsSection)).IsFalse();
+        await Assert.That(unified.Count(r => r.IsProcess)).IsEqualTo(7);
+        await Assert.That(collapsed.Where(r => r.IsProcess).Select(r => (int)r.Row.Pid).OrderBy(pid => pid).ToArray()).IsEquivalentTo([400]);
+        await Assert.That(searched.Where(r => r.IsProcess).Select(r => (int)r.Row.Pid).OrderBy(pid => pid).ToArray()).IsEquivalentTo([200, 201]);
+
+        foreach (ProcessViewRow row in normal)
+        {
+            if (row.IsSection)
+            {
+                continue;
+            }
+
+            ProcessRowView display = row.Row;
+            foreach (string? text in new[] { display.Name, display.DisplayName, display.ApplicationName, display.GroupName })
+            {
+                if (string.IsNullOrEmpty(text))
+                {
+                    continue;
+                }
+
+                await Assert.That(Grouping.IsInternalKey(text)).IsFalse().Because("internal keys never enter displayed fields");
+            }
+
+            if (row.IsProcess)
+            {
+                await Assert.That(row.GroupKey).IsEqualTo(baseline[row.Row.Pid].Group);
+            }
+        }
+    }
+}

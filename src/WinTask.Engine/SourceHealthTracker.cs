@@ -112,6 +112,7 @@ public sealed class SourceHealthTracker
         SourceNames.Network => 3,
         SourceNames.EtwNetwork => 4,
         SourceNames.Battery => 5,
+        SourceNames.WorkUnit => 6,
         _ => 100,
     };
 

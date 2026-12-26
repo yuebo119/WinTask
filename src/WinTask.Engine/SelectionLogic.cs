@@ -62,24 +62,46 @@ public static class SelectionLogic
         HashSet<ProcessKey> selected,
         string groupKey,
         bool additive,
-        ProcessGroupingMode groupingMode = ProcessGroupingMode.AppIdentityTree)
+        ProcessGroupingMode groupingMode = ProcessGroupingMode.AppIdentityTree,
+        ProcessViewLogic.ProcessGroupingModel? groupingModel = null)
     {
         ArgumentNullException.ThrowIfNull(rows);
         ArgumentNullException.ThrowIfNull(selected);
+        ProcessViewLogic.ProcessGroupingModel? model = groupingMode == ProcessGroupingMode.AppIdentityTree
+            ? groupingModel ?? ProcessViewLogic.BuildGroupingModel(rows)
+            : null;
+        bool Matches(ProcessRowView row)
+        {
+            if (model is not null)
+            {
+                return model.TryGetRowGroupKey(row.Key, out string key)
+                    && string.Equals(key, groupKey, StringComparison.OrdinalIgnoreCase);
+            }
+
+            return string.Equals(ProcessViewLogic.GroupKeyOf(row, groupingMode), groupKey, StringComparison.OrdinalIgnoreCase);
+        }
+
         bool allSelected = true;
+        bool any = false;
         for (int i = 0; i < rows.Count; i++)
         {
             ProcessRowView row = rows[i];
-            if (!string.Equals(ProcessViewLogic.GroupKeyOf(row, groupingMode), groupKey, StringComparison.OrdinalIgnoreCase))
+            if (!Matches(row))
             {
                 continue;
             }
 
+            any = true;
             if (!selected.Contains(row.Key))
             {
                 allSelected = false;
                 break;
             }
+        }
+
+        if (!any)
+        {
+            return;
         }
 
         if (!additive)
@@ -91,7 +113,7 @@ public static class SelectionLogic
         for (int i = 0; i < rows.Count; i++)
         {
             ProcessRowView row = rows[i];
-            if (!string.Equals(ProcessViewLogic.GroupKeyOf(row, groupingMode), groupKey, StringComparison.OrdinalIgnoreCase))
+            if (!Matches(row))
             {
                 continue;
             }

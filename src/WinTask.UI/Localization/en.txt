@@ -2133,6 +2133,12 @@ C# 15 / .NET 11 NativeAOT 单文件 · 无服务 · 无驱动 · 零遥测 · �
 同一可执行文件 || Same executable
 子进程树 || Child process tree
 同一应用身份 || Same app identity
+Work Unit 归属 || Work Unit ownership
+包身份 || Package identity
+应用标识 || App identity (AUMID)
+Work Unit 应用归属 || Work Unit app ownership
+同一应用包身份 || Same app package identity
+同一应用标识（AUMID） || Same app identity (AUMID)
 应用视图的分组口径与分区方式；更改即时生效，仅影响应用视图，树/列表视图仍逐进程显示。 || Grouping and partitioning for the Apps view; changes apply immediately and affect only the Apps view, while Tree and List views remain per-process.
 应用分组口径 || App grouping rule
 应用身份 + 进程树会沿父进程树汇总同一应用的子进程，并排除系统宿主与拥有独立可见窗口的其他应用；按可执行文件名保留传统逐名归组 || App identity + process tree aggregates an app's descendants along the process tree while excluding system hosts and other apps that own independent visible windows; executable file name keeps the legacy name-based grouping

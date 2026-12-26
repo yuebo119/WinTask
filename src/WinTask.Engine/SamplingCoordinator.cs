@@ -15,6 +15,7 @@ public static class SourceNames
     public const string Network = "network";
     public const string EtwNetwork = "etw-network";
     public const string Battery = "battery";
+    public const string WorkUnit = "pdh-workunit";
 }
 
 public sealed record SamplingOptions
@@ -34,7 +35,8 @@ public sealed record SamplingSources(
     IDiskSource? Disk = null,
     INetworkSource? Network = null,
     IPerProcessNetworkSource? PerProcessNetwork = null,
-    IBatterySource? Battery = null);
+    IBatterySource? Battery = null,
+    IWorkUnitOwnershipSource? WorkUnit = null);
 
 /// <summary>
 /// Owns the dedicated sampling cadence (foreground 1 s / background 5 s), per-source budgets,
@@ -187,8 +189,11 @@ public sealed class SamplingCoordinator : IDisposable
             Task<SourceRead<BatteryMetrics>> batteryTask = _sources.Battery is null
                 ? Task.FromResult(new SourceRead<BatteryMetrics>(null, false))
                 : ReadAsync(SourceNames.Battery, _sources.Battery.ReadAsync, nowUnixMs, cancellationToken);
+            Task<SourceRead<WorkUnitOwnershipBatch>> workUnitTask = _sources.WorkUnit is null
+                ? Task.FromResult(new SourceRead<WorkUnitOwnershipBatch>(null, false))
+                : ReadAsync(SourceNames.WorkUnit, _sources.WorkUnit.ReadAsync, nowUnixMs, cancellationToken);
 
-            await Task.WhenAll(processTask, gpuTask, diskTask, networkTask, etwTask, batteryTask).ConfigureAwait(false);
+            await Task.WhenAll(processTask, gpuTask, diskTask, networkTask, etwTask, batteryTask, workUnitTask).ConfigureAwait(false);
 
             SourceRead<RawProcessBatch> process = await processTask.ConfigureAwait(false);
             if (!process.Success || process.Value is null)
@@ -206,6 +211,7 @@ public sealed class SamplingCoordinator : IDisposable
             IReadOnlyList<NetworkAdapterMetrics>? adapters = (await networkTask.ConfigureAwait(false)).Value;
             PerProcessNetworkBatch? network = (await etwTask.ConfigureAwait(false)).Value;
             BatteryMetrics? battery = (await batteryTask.ConfigureAwait(false)).Value;
+            WorkUnitOwnershipBatch? workUnit = (await workUnitTask.ConfigureAwait(false)).Value;
 
             double deltaSeconds = 0;
             if (_lastSuccessTimestamp != 0)
@@ -219,7 +225,7 @@ public sealed class SamplingCoordinator : IDisposable
             ProcessSnapshot snapshot = _pool.Rent(sequence, nowUnixMs, nowMonotonicMs, Math.Max(batch.Processes.Length, 64));
             try
             {
-                int rowCount = _tracker.BuildColumns(batch, gpu, network, _metadata?.Snapshot(), deltaSeconds, snapshot.Columns);
+                int rowCount = _tracker.BuildColumns(batch, gpu, network, _metadata?.Snapshot(), deltaSeconds, snapshot.Columns, workUnit);
                 snapshot.SetCount(rowCount);
                 _lastSuccessTimestamp = startTimestamp;
 

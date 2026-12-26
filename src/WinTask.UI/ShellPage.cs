@@ -1012,6 +1012,7 @@ public sealed class ShellPage : Component
         SourceNames.Disk => "磁盘",
         SourceNames.Network => "网络",
         SourceNames.Battery => "电池",
+        SourceNames.WorkUnit => "Work Unit",
         _ => sourceName,
     };
 

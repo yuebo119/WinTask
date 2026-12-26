@@ -38,7 +38,8 @@ public sealed class EngineLogicTests
             ParentPid: parent,
             IsElevated: elevated,
             HasVisibleWindow: hasWindow,
-            Flags: flags);
+            Flags: flags,
+            GroupKey: group);
     }
 
     [Test]

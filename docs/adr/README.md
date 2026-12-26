@@ -61,12 +61,12 @@
 | [0029](0029-single-file-sqlite-native-embedding.md) | NativeAOT 单文件内嵌 SQLite 原生库 | 已接受（2026-12-23） |
 | [0030](0030-cleanup-policy-configuration.md) | 本地数据清理策略配置与后台调度 | 已接受（2026-12-23） |
 | [0031](0031-startup-update-check-and-updater-hardening.md) | 启动更新检查与更新流程加固 | 已接受（2026-12-23） |
-| [0032](0032-app-grouping-and-partition-strategies.md) | 应用视图分组口径与分区策略可配置 | 已接受（2026-12-23） |
+| [0032](0032-app-grouping-and-partition-strategies.md) | 应用视图分组口径与分区策略可配置 | 已接受（分组规则由 0037/0050 修订） |
 | [0033](0033-data-reliability-hardening.md) | 数据可靠性加固（PDH 就绪、真实进程标志、元数据预取、过期标记与 I/O 口径） | 已接受（2026-12-23） |
 | [0034](0034-friendly-process-names-and-app-icons.md) | 进程友好名称、浏览器子进程角色与连接页应用图标 | 已接受（2026-12-24） |
 | [0035](0035-statusbar-only-stale-and-32bit-badge.md) | 过期提示仅保留状态栏与 32 位进程标识 | 已接受（2026-12-24） |
 | [0036](0036-main-program-application-names.md) | 应用组标题以主程序应用名为准 | 已接受（2026-12-24；显示来源由 0037 扩展） |
-| [0037](0037-process-tree-grouping-and-main-process-display.md) | 按进程树分组与主程序显示选择 | 已接受（2026-12-24） |
+| [0037](0037-process-tree-grouping-and-main-process-display.md) | 按进程树分组与主程序显示选择 | 已接受（树/身份规则由 0050 扩展修订） |
 | [0038](0038-unsigned-0.3.0-release-and-soak-note.md) | 0.3.0 未签名发布与 7 天 soak 记录 | 已接受（用户 2026-12-24 决定） |
 | [0039](0039-neutral-dark-theme-and-row-hover-cards.md) | 中性灰阶暗色主题与统一行悬停详情卡 | 已接受（2026-12-24） |
 | [0040](0040-unified-management-sorting-modals-and-single-scroll-settings.md) | 管理列表统一列排序、统一模态框与单页滚动设置 | 已接受（2026-12-24） |
@@ -77,5 +77,6 @@
 | [0045](0045-performance-v18-gpu-parity-and-remove-hardware-sheet.md) | 性能页 V18 视觉落地、GPU 页与任务管理器数据对齐、移除硬件详情 Sheet | 已接受（2026-12-25） |
 | [0046](0046-history-page-async-loading-and-process-query.md) | 历史页切换卡顿：后台并行加载与 Top 进程两阶段查询 | 已接受（2026-12-26） |
 | [0047](0047-process-list-default-collapse-and-section-cascade.md) | 进程列表与树视图默认折叠、分区级联折叠 | 已接受（2026-12-26） |
-| [0048](0048-uwp-package-identity-and-catalog-trust.md) | UWP/打包应用窗口归属与身份聚合、Windows Catalog 文件信任校验补齐 | 已接受（2026-12-26） |
+| [0048](0048-uwp-package-identity-and-catalog-trust.md) | UWP/打包应用窗口归属与身份聚合、Windows Catalog 文件信任校验补齐 | 已接受（包键前缀/分组优先级由 0050 修订） |
 | [0049](0049-global-command-palette-search.md) | 命令面板升级为统一全局搜索中心 | 已接受（2026-12-26） |
+| [0050](0050-win11-aligned-identity-and-tree-grouping.md) | 统一应用分组规则（Work Unit、包身份、受控进程树与规范化路径） | 已接受（2026-12-26） |

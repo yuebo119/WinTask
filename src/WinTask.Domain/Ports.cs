@@ -41,6 +41,45 @@ public interface IPerProcessNetworkSource
     ValueTask<Result<PerProcessNetworkBatch>> ReadAsync(CancellationToken cancellationToken = default);
 }
 
+/// <summary>Validated Work Unit host → application owner PID map for the current snapshot.</summary>
+public sealed class WorkUnitOwnershipBatch
+{
+    public static WorkUnitOwnershipBatch Empty { get; } = new(new Dictionary<uint, uint>());
+
+    public WorkUnitOwnershipBatch(IReadOnlyDictionary<uint, uint> owners)
+    {
+        ArgumentNullException.ThrowIfNull(owners);
+        Owners = owners;
+    }
+
+    /// <summary>Only unique, alive-plausible mappings with owner != host and nonzero PIDs are retained.</summary>
+    public IReadOnlyDictionary<uint, uint> Owners { get; }
+}
+
+/// <summary>Reads PDH Work Unit Host Process ID / App Owner Process ID pairs.</summary>
+public interface IWorkUnitOwnershipSource
+{
+    ValueTask<Result<WorkUnitOwnershipBatch>> ReadAsync(CancellationToken cancellationToken = default);
+}
+
+/// <summary>Assignment supplied by a future unified-category extension provider.</summary>
+public sealed record ApplicationGroupAssignment(
+    ProcessKey Key,
+    string GroupKey,
+    string? DisplayTitle = null,
+    ProcessGroupReason Reason = ProcessGroupReason.None);
+
+/// <summary>
+/// Reserved extension seam for future Windows unified-category providers (26H2+). WinTask does not
+/// hardcode Defender or guess undocumented mechanisms; providers remain opt-in and untrusted-input bounded.
+/// </summary>
+public interface IApplicationGroupProvider
+{
+    ValueTask<Result<IReadOnlyList<ApplicationGroupAssignment>>> ResolveAsync(
+        IReadOnlyList<RawProcessSample> processes,
+        CancellationToken cancellationToken = default);
+}
+
 /// <summary>Reads live battery metrics (AC state, capacity, voltage, discharge power).</summary>
 public interface IBatterySource
 {

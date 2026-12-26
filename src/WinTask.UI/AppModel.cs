@@ -392,6 +392,12 @@ public sealed partial class AppModel
     private IReadOnlySet<string>? _viewExpandedGroups;
     private IReadOnlySet<ProcessKey>? _viewExpandedProcesses;
     private bool _viewEnglish;
+    private ProcessViewLogic.ProcessGroupingModel? _groupingModel;
+    private SnapshotView? _groupingModelSnapshot;
+    private ProcessGroupingMode _groupingModelMode;
+
+    /// <summary>Number of grouping-model rebuilds; diagnostic guard for snapshot/model caching tests.</summary>
+    public int GroupingModelBuildCount { get; private set; }
     private List<ProcessColumnKey>? _visibleColumns;
     private List<ProcessColumnKey>? _visibleColumnsOrder;
     private HashSet<ProcessColumnKey>? _visibleColumnsHidden;
@@ -700,8 +706,31 @@ public sealed partial class AppModel
 
         long received = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         History.Append(snapshot.System, Runtime.Hardware.Cached.Battery);
-        HashSet<string>? migratedExpandedGroups = MigrateExpandedGroupsForSnapshot(buffer, count, ui);
+        ProcessGroupingMode groupingMode = Settings.ProcessTable.GroupingMode;
+        ProcessViewLogic.ProcessGroupingModel? oldGroupingModel = Snapshot.Peek().HasData
+            && _groupingModel is not null
+            && ReferenceEquals(_groupingModelSnapshot, Snapshot.Peek())
+            && _groupingModelMode == groupingMode
+                ? _groupingModel
+                : null;
         var view = new SnapshotView(new ProcessRowCollection(buffer, count), snapshot.System, snapshot.Sequence, snapshot.TimestampUnixMs, health, received);
+        ProcessViewLogic.ProcessGroupingModel? newGroupingModel = null;
+        if (groupingMode == ProcessGroupingMode.AppIdentityTree)
+        {
+            newGroupingModel = ProcessViewLogic.BuildGroupingModel(view.Rows);
+            GroupingModelBuildCount++;
+            _groupingModel = newGroupingModel;
+            _groupingModelSnapshot = view;
+            _groupingModelMode = groupingMode;
+        }
+        else
+        {
+            _groupingModel = null;
+            _groupingModelSnapshot = null;
+            _groupingModelMode = groupingMode;
+        }
+
+        HashSet<string>? migratedExpandedGroups = MigrateExpandedGroupsForSnapshot(oldGroupingModel, newGroupingModel, ui);
         Snapshot.Value = view;
         if (migratedExpandedGroups is not null)
         {
@@ -721,53 +750,112 @@ public sealed partial class AppModel
         Runtime.Meters.AddRefreshAllocated((long)GC.GetAllocatedBytesForCurrentThread() - allocatedBefore);
     }
 
-    private HashSet<string>? MigrateExpandedGroupsForSnapshot(ProcessColumns newColumns, int count, UiState ui)
+    private HashSet<string>? MigrateExpandedGroupsForSnapshot(
+        ProcessViewLogic.ProcessGroupingModel? oldModel,
+        ProcessViewLogic.ProcessGroupingModel? newModel,
+        UiState ui)
     {
-        if (Settings.ProcessTable.GroupingMode != ProcessGroupingMode.AppIdentityTree || ui.ExpandedGroups.Count == 0)
+        if (Settings.ProcessTable.GroupingMode != ProcessGroupingMode.AppIdentityTree
+            || ui.ExpandedGroups.Count == 0
+            || oldModel is null
+            || newModel is null)
         {
             return null;
-        }
-
-        ProcessRowCollection oldRows = Snapshot.Peek().Rows;
-        if (oldRows.Count == 0)
-        {
-            return null;
-        }
-
-        var oldGroupByKey = new Dictionary<ProcessKey, string>(oldRows.Count);
-        for (int i = 0; i < oldRows.Count; i++)
-        {
-            ProcessRowView row = oldRows[i];
-            oldGroupByKey[row.Key] = ProcessViewLogic.GroupKeyOf(row, ProcessGroupingMode.AppIdentityTree);
         }
 
         var expanded = new HashSet<string>(ui.ExpandedGroups, StringComparer.OrdinalIgnoreCase);
-        var newGroups = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        bool changed = false;
-        for (int i = 0; i < count; i++)
+        var oldKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        for (int i = 0; i < oldModel.RowCount; i++)
         {
-            string? packageKey = newColumns.PackageGroupKeys[i];
-            string groupName = newColumns.GroupNames[i] ?? newColumns.Names[i];
-            string newKey = string.IsNullOrEmpty(packageKey) ? groupName : packageKey!;
-            newGroups.Add(newKey);
-            if (oldGroupByKey.TryGetValue(newColumns.Keys[i], out string? oldKey)
-                && !string.Equals(oldKey, newKey, StringComparison.OrdinalIgnoreCase)
-                && expanded.Contains(oldKey)
-                && expanded.Add(newKey))
+            ProcessRowView oldRow = oldModel.Rows[i];
+            if (!oldModel.TryGetRowGroupKey(oldRow.Key, out string oldKey))
+            {
+                continue;
+            }
+
+            oldKeys.Add(oldKey);
+            if (!expanded.Contains(oldKey)
+                || !newModel.TryGetRowGroupKey(oldRow.Key, out string newKey)
+                || string.Equals(oldKey, newKey, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            expanded.Add(newKey);
+        }
+
+        bool changed = false;
+        var newKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        for (int i = 0; i < newModel.RowCount; i++)
+        {
+            if (newModel.TryGetRowGroupKey(newModel.Rows[i].Key, out string key))
+            {
+                newKeys.Add(key);
+            }
+        }
+
+        foreach (string oldKey in oldKeys)
+        {
+            if (!newKeys.Contains(oldKey) && expanded.Remove(oldKey))
             {
                 changed = true;
             }
         }
 
-        foreach (string oldKey in oldGroupByKey.Values)
+        foreach (string key in new List<string>(expanded))
         {
-            if (!newGroups.Contains(oldKey) && expanded.Remove(oldKey))
+            if (!newKeys.Contains(key) && !key.StartsWith("section:", StringComparison.OrdinalIgnoreCase))
             {
+                expanded.Remove(key);
                 changed = true;
             }
         }
 
         return changed ? expanded : null;
+    }
+
+    private ProcessViewLogic.ProcessGroupingModel EnsureGroupingModel(SnapshotView snapshot, ProcessGroupingMode groupingMode)
+    {
+        if (_groupingModel is not null
+            && ReferenceEquals(_groupingModelSnapshot, snapshot)
+            && _groupingModelMode == groupingMode)
+        {
+            return _groupingModel;
+        }
+
+        _groupingModel = ProcessViewLogic.BuildGroupingModel(snapshot.Rows);
+        _groupingModelSnapshot = snapshot;
+        _groupingModelMode = groupingMode;
+        GroupingModelBuildCount++;
+        return _groupingModel;
+    }
+
+    /// <summary>Returns the cached grouping model for the current snapshot/mode; used by menus and details.</summary>
+    internal ProcessViewLogic.ProcessGroupingModel GetGroupingModel()
+    {
+        SnapshotView snapshot = Snapshot.Peek();
+        ProcessGroupingMode mode = Settings.ProcessTable.GroupingMode;
+        return mode == ProcessGroupingMode.AppIdentityTree
+            ? EnsureGroupingModel(snapshot, mode)
+            : ProcessViewLogic.BuildGroupingModel(snapshot.Rows);
+    }
+
+    internal ProcessViewLogic.ProcessGroupMembership? FindGroupMembership(ProcessKey key)
+    {
+        SnapshotView snapshot = Snapshot.Peek();
+        ProcessGroupingMode mode = Settings.ProcessTable.GroupingMode;
+        return mode == ProcessGroupingMode.AppIdentityTree
+            ? EnsureGroupingModel(snapshot, mode).FindMembership(key)
+            : ProcessViewLogic.FindGroupMembership(snapshot.Rows, mode, key);
+    }
+
+    internal IReadOnlyList<ProcessViewLogic.ProcessGroupMember> GetGroupMembers(string groupKey)
+    {
+        SnapshotView snapshot = Snapshot.Peek();
+        ProcessGroupingMode mode = Settings.ProcessTable.GroupingMode;
+        return mode == ProcessGroupingMode.AppIdentityTree
+            ? EnsureGroupingModel(snapshot, mode).GetMembers(groupKey)
+            : ProcessViewLogic.GetGroupMembers(snapshot.Rows, mode, groupKey);
     }
 
     /// <summary>Evaluates snapshot freshness using the documented max(2×interval, 2.5 s) threshold.</summary>
@@ -1080,7 +1168,14 @@ public sealed partial class AppModel
         if (clicked.IsGroup)
         {
             var selected = ctrl ? new HashSet<ProcessKey>(ui.Selected) : [];
-            SelectionLogic.SelectGroup(all, selected, clicked.GroupKey, additive: ctrl, Settings.ProcessTable.GroupingMode);
+            ProcessGroupingMode mode = Settings.ProcessTable.GroupingMode;
+            SelectionLogic.SelectGroup(
+                all,
+                selected,
+                clicked.GroupKey,
+                additive: ctrl,
+                mode,
+                mode == ProcessGroupingMode.AppIdentityTree ? EnsureGroupingModel(Snapshot.Peek(), mode) : null);
             UpdateUi(s => s with { Selected = selected, Anchor = null });
             return;
         }
@@ -1126,7 +1221,14 @@ public sealed partial class AppModel
         if (clicked.IsGroup)
         {
             var selected = new HashSet<ProcessKey>();
-            SelectionLogic.SelectGroup(Snapshot.Peek().Rows, selected, clicked.GroupKey, additive: false, Settings.ProcessTable.GroupingMode);
+            ProcessGroupingMode mode = Settings.ProcessTable.GroupingMode;
+            SelectionLogic.SelectGroup(
+                Snapshot.Peek().Rows,
+                selected,
+                clicked.GroupKey,
+                additive: false,
+                mode,
+                mode == ProcessGroupingMode.AppIdentityTree ? EnsureGroupingModel(Snapshot.Peek(), mode) : null);
             if (!selected.SetEquals(ui.Selected))
             {
                 UpdateUi(s => s with { Selected = selected, Anchor = null, ContextMenu = null });
@@ -1158,7 +1260,14 @@ public sealed partial class AppModel
         if (row.IsGroup)
         {
             var selected = new HashSet<ProcessKey>();
-            SelectionLogic.SelectGroup(Snapshot.Peek().Rows, selected, row.GroupKey, additive: false, Settings.ProcessTable.GroupingMode);
+            ProcessGroupingMode mode = Settings.ProcessTable.GroupingMode;
+            SelectionLogic.SelectGroup(
+                Snapshot.Peek().Rows,
+                selected,
+                row.GroupKey,
+                additive: false,
+                mode,
+                mode == ProcessGroupingMode.AppIdentityTree ? EnsureGroupingModel(Snapshot.Peek(), mode) : null);
             UpdateUi(s => s with { Selected = selected, Anchor = null, ScrollToIndex = index, ScrollRevision = s.ScrollRevision + 1, ContextMenu = null });
             return;
         }
@@ -1205,17 +1314,23 @@ public sealed partial class AppModel
     private List<string> CollectGroupKeysInSection(UiState ui, string sectionKey)
     {
         var keys = new List<string>();
+        SnapshotView snapshot = Snapshot.Peek();
+        ProcessGroupingMode groupingMode = Settings.ProcessTable.GroupingMode;
+        ProcessViewLogic.ProcessGroupingModel? groupingModel = groupingMode == ProcessGroupingMode.AppIdentityTree
+            ? EnsureGroupingModel(snapshot, groupingMode)
+            : null;
         ProcessViewRow[] rows = ProcessViewLogic.BuildView(
-            Snapshot.Peek().Rows,
+            snapshot.Rows,
             null,
             ui.Sort,
             ProcessViewMode.Apps,
             new HashSet<string>(StringComparer.OrdinalIgnoreCase),
             null,
-            Settings.ProcessTable.GroupingMode,
+            groupingMode,
             Settings.ProcessTable.PartitionMode,
             new HashSet<string>(StringComparer.OrdinalIgnoreCase),
-            null);
+            null,
+            groupingModel);
         string? section = null;
         for (int i = 0; i < rows.Length; i++)
         {
@@ -2314,6 +2429,9 @@ public sealed partial class AppModel
         bool english = Loc.IsEnglish;
         ProcessGroupingMode groupingMode = Settings.ProcessTable.GroupingMode;
         ProcessPartitionMode partitionMode = Settings.ProcessTable.PartitionMode;
+        ProcessViewLogic.ProcessGroupingModel? groupingModel = groupingMode == ProcessGroupingMode.AppIdentityTree
+            ? EnsureGroupingModel(snapshot, groupingMode)
+            : null;
         if (_viewFresh is null
             || !ReferenceEquals(_viewSnapshot, snapshot)
             || !string.Equals(_viewSearch, ui.Search, StringComparison.Ordinal)
@@ -2336,7 +2454,8 @@ public sealed partial class AppModel
                 groupingMode,
                 partitionMode,
                 ui.ExpandedGroups,
-                ui.ExpandedProcesses);
+                ui.ExpandedProcesses,
+                groupingModel);
             _viewSnapshot = snapshot;
             _viewSearch = ui.Search;
             _viewSort = ui.Sort;

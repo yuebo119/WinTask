@@ -637,4 +637,35 @@ public sealed unsafe class WindowsAdapterIntegrationTests
         await Assert.That(structures!.Count).IsGreaterThan(0);
         await Assert.That(structures.Any(s => s.Type == 0 || s.Type == 1 || s.Type == 4)).IsTrue();
     }
+
+    [Test]
+    public async Task Work_unit_ownership_and_critical_flag_probes_return_valid_values()
+    {
+        using var source = new PdhWorkUnitSource();
+        Result<WorkUnitOwnershipBatch> first = await source.ReadAsync();
+        await Assert.That(first.IsSuccess).IsTrue();
+        WorkUnitOwnershipBatch batch = first.Value;
+        for (int attempt = 0; attempt < 40 && batch.Owners.Count == 0; attempt++)
+        {
+            await Task.Delay(100);
+            Result<WorkUnitOwnershipBatch> next = await source.ReadAsync();
+            await Assert.That(next.IsSuccess).IsTrue();
+            batch = next.Value;
+        }
+
+        foreach ((uint hostPid, uint ownerPid) in batch.Owners)
+        {
+            await Assert.That(hostPid).IsGreaterThan(0U);
+            await Assert.That(ownerPid).IsGreaterThan(0U);
+            await Assert.That(ownerPid).IsNotEqualTo(hostPid);
+        }
+
+        var resolver = new WindowsProcessMetadataResolver();
+        using Process self = Process.GetCurrentProcess();
+        Result<ProcessMetadata> metadata = await resolver.ResolveAsync(new ProcessKey((uint)self.Id, 0), self.ProcessName);
+        await Assert.That(metadata.IsSuccess).IsTrue();
+        await Assert.That(metadata.Value.IsCritical).IsNotNull();
+        await Assert.That(metadata.Value.IsCritical!.Value).IsFalse();
+        await Assert.That(metadata.Value.Path).IsNotNull();
+    }
 }

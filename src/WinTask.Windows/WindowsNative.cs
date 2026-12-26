@@ -61,6 +61,18 @@ internal static unsafe class WindowsNative
         }
     }
 
+    internal static bool? IsProcessCritical(nint processHandle)
+    {
+        if (processHandle == 0)
+        {
+            return null;
+        }
+
+        return NativeMethods.IsProcessCritical(processHandle, out int critical) != 0
+            ? critical != 0
+            : null;
+    }
+
     internal static bool IsProcessElevated()
     {
         nint token = 0;

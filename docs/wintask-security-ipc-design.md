@@ -311,6 +311,7 @@ Helper 收到命令前，主进程端/Helper 端共同校验：
 - MCP（默认关闭）：JSON-RPC 2.0 只读，白名单 4 工具（`list_processes`/`get_performance`/`query_history`/`get_diagnosis`）；同用户命名管道（`PipeOptions.CurrentUserOnly`，单客户端，64 KiB 行上限，默认 5 s 超时）；需在设置中开启，下次启动监听；字段过滤、无写工具、不对外暴露端口。
 - 启动更新检查与更新器：默认延迟 15 s 检查 GitHub Releases 稳定版（可配 5/15/30/60 s 或关闭；失败静默；取消记住版本）；下载前校验版本/TagName/资产 URL tag 归属；下载后校验大小/PE 头/SHA-256/Authenticode 策略；更新器等待旧进程退出 15 s、再校验哈希/签名、替换并保留 `.old`，5 s 健康窗口失败回滚并重启旧版；不自动提权、不上报遥测。
 - 清理策略与内嵌原生库：见 6.4；启动清理在窗口就绪后约 1.5 s 后台执行，不阻塞启动。
+- 分组只读数据源（ADR-0050）：`PdhWorkUnitSource` 仅读取标准权限可用的 PDH `Work Unit` Host/App Owner Process ID，`IsProcessCritical` 复用元数据查询句柄；均为只读公开 API，不新增权限、提权、服务、驱动、COM/WinRT 或日志字段；源失败按每源预算/健康退避降级回退包/树/路径，绝不伪造 0；owner/宿主 Pid 仅用于当拍身份解析与诊断，不作为永久权限或身份凭据；组键仅内部/UI 折叠使用，不写入日志、复制文本或详情显示。
 
 ### 7.3 接口安全原则
 

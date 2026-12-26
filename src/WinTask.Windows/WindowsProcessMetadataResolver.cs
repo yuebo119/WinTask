@@ -108,6 +108,7 @@ public sealed unsafe class WindowsProcessMetadataResolver : IProcessMetadataReso
             PackageManifestInfo manifest = string.IsNullOrEmpty(package.FullName)
                 ? default
                 : _packageManifests.Get(package.FullName!, package.AppUserModelId);
+            bool? isCritical = WindowsNative.IsProcessCritical(handle);
             string? applicationName = manifest.DisplayName ?? ProcessFriendlyName.Resolve(
                 exeName ?? string.Empty,
                 fileMetadata.FileDescription,
@@ -145,7 +146,8 @@ public sealed unsafe class WindowsProcessMetadataResolver : IProcessMetadataReso
                 ApplicationUserModelId: package.AppUserModelId,
                 PackageIsMultiApp: manifest.IsMultiApp,
                 PackageDisplayName: manifest.DisplayName,
-                PackageLogoPath: manifest.LogoPath));
+                PackageLogoPath: manifest.LogoPath,
+                IsCritical: isCritical));
         }
         finally
         {

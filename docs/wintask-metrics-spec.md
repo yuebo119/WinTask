@@ -4,7 +4,7 @@
 
 | 项目 | 内容 |
 |---|---|
-| 文档版本 | v1.14（2026-12-26，打包应用窗口归属与包身份聚合（ADR-0048）：简化窗口归属由 ApplicationFrameWindow 子 CoreWindow PID 决定并排除 DWM cloaked 窗口；单应用包 `pfn:`/多应用包 `aumid:` 分组、包根优先级、纯文本显示名与 PNG Logo 回退，汇总/N/A/排序不变）；v1.13（2026-12-25，进程表分区折叠与全单元格资源色热图：分区标题可折叠并显示条目数+汇总值，搜索自动展开；CPU/CPU 工具/内存/磁盘/网络/GPU 所有资源单元格按四档阈值着色并采用对应资源主图色系；此前 v1.12：正常运行时间 `d:hh:mm:ss`；v1.11：0.4-016/ADR-0045 GPU 温度/核心与显存时钟改由 D3DKMT 性能数据采集；引擎名称规范化与序号排序；专用显存总量 = DXGI 专用 + 硬件保留（`qwMemorySize − DXGI DedicatedVideoMemory`）；DirectX 版本含 Feature Level；物理位置解析 PCI 总线/设备/功能；GPU 总内存与紧凑 `used/total` 显示；移除硬件详情 Sheet 口径；v1.10：每逻辑处理器实时频率公式（PDH `Processor Frequency × % Processor Performance / 100` 后台刷新、首拍回退总体平均）与速度/统计逐拍刷新、内存 `GetPerformanceInfo` 500 ms TTL 口径；v1.9：ETW IPv6、网络物理链路容量、统计栏不截断） |
+| 文档版本 | v1.15（2026-12-26，统一进程分组规则（ADR-0050）——身份优先级 Work Unit > 包/AUMID > 校验进程树 > 规范化完整路径+会话兜底；包/显式 AUMID 键统一为 `pkg:`/`aumid:`，Work Unit 由 PDH `Host Process ID`/`App Owner Process ID` 配对并校验存活 owner/冲突回退，关键进程 `IsProcessCritical` 入列；组模型每快照构建一次并复用投影，内部键与显示字段分离、折叠状态按行键迁移；分区按真实窗口/关键进程/系统路径/包用户应用/第三方路径判定）；v1.14（2026-12-26，打包应用窗口归属与包身份聚合（ADR-0048）：简化窗口归属由 ApplicationFrameWindow 子 CoreWindow PID 决定并排除 DWM cloaked 窗口；单应用包 `pfn:`/多应用包 `aumid:` 分组、包根优先级、纯文本显示名与 PNG Logo 回退，汇总/N/A/排序不变）；v1.13（2026-12-25，进程表分区折叠与全单元格资源色热图：分区标题可折叠并显示条目数+汇总值，搜索自动展开；CPU/CPU 工具/内存/磁盘/网络/GPU 所有资源单元格按四档阈值着色并采用对应资源主图色系；此前 v1.12：正常运行时间 `d:hh:mm:ss`；v1.11：0.4-016/ADR-0045 GPU 温度/核心与显存时钟改由 D3DKMT 性能数据采集；引擎名称规范化与序号排序；专用显存总量 = DXGI 专用 + 硬件保留（`qwMemorySize − DXGI DedicatedVideoMemory`）；DirectX 版本含 Feature Level；物理位置解析 PCI 总线/设备/功能；GPU 总内存与紧凑 `used/total` 显示；移除硬件详情 Sheet 口径；v1.10：每逻辑处理器实时频率公式（PDH `Processor Frequency × % Processor Performance / 100` 后台刷新、首拍回退总体平均）与速度/统计逐拍刷新、内存 `GetPerformanceInfo` 500 ms TTL 口径；v1.9：ETW IPv6、网络物理链路容量、统计栏不截断） |
 | 产品 | WinTask（开发期统一名称；对外公开品牌待商业化前再评估） |
 | 适用范围 | 0.1.0 全部指标；0.2.0/0.3.0 新增指标在本文件追加章节 |
 | 关联文档 | `docs/wintask-architecture-design.md`、`docs/wintask-ui-ux-spec.md`、`docs/wintask-task-list.md`、`docs/wintask-test-performance-plan.md` |
@@ -40,20 +40,23 @@
 - 进程内存（0.2.0 起与 Windows 任务管理器一致）：始终以 **MB** 显示，1 位小数并按当前区域加千位分隔（如 `1,546.2 MB`）；系统内存 1 位小数 GB。
 - GPU/PDH 就绪语义（ADR-0033）：PDH `GPU Engine` 必须在至少两次 `PdhCollectQueryData` 后读到有效样本（`CStatus == 0` 且有限值）才置 `GpuBatch.IsReady=true`；预热期或计数器不可用返回 `IsReady=false` 与空进程样本，进程 GPU 利用率/引擎/显存显示 `—`（不写 0）；就绪后映射中缺失的进程才是合法 0。CLI `performance` 在两拍后最多等待 3 秒直到磁盘活动率与 GPU 利用率就绪，超时仍保留 N/A。
 - 进程状态标志（ADR-0033/0035）：`状态` 列优先级 `已挂起 > 无响应 > 效率模式 > 正在运行`；`已挂起` 来自 NT 线程状态，`无响应` 来自 `IsHungAppWindow`（拥有可见顶层窗口的进程），`效率模式` 来自 `GetProcessInformation(ProcessPowerThrottling)`（Windows 10 回退 `NtQueryInformationProcess(ProcessPowerThrottlingState=77)`），`受保护` 来自 `GetProcessInformation(ProcessProtectionLevelInfo=7)`，`32 位` 来自 `IsWow64Process2`（`processMachine` 为 `IMAGE_FILE_MACHINE_I386=0x014c` 或 `ARMNT=0x01c4`，句柄不可用/失败视为未知不标）；后台有界缓存刷新，命令成功后乐观回读并在 TTL 后由系统状态校正；无权限/未知不伪造为真。32 位标识在进程表名称列以紧凑 `32 位` 徽章显示、无障碍标签/详情同步；分组仅当全部成员为 32 位时标记。
-- 进程分组/分区（0.2.0 起，ADR-0032/0037 更新）：
-  - 默认“应用身份 + 进程树”：按有效父子链（父创建时间不晚于子）确定应用树根；系统宿主（`services`、`conhost`、`RuntimeBroker`、`svchost` 等名单）与 Explorer shell 为边界，边界后的非系统进程各自成为树根。拥有可见窗口的树根按可执行文件组名合并为前台应用组；其余同身份树附加到已存在的前台组或形成后台树/独立行；树内所有后代（包括拥有独立可见窗口的不同 exe 子进程，如 `MiniHomePagePro.exe`）归入同一应用树（同一 exe → `SameExecutable`，其他 exe → `ChildProcess`），仅跳过系统宿主与 Explorer 边界后的子进程。组内存在可见窗口成员即归入“应用”分区，否则按树根归入后台/Windows 分区；结果不依赖快照行顺序；每个进程在任一模式下只出现一次。可选“按可执行文件名”保留旧口径。
-  - 打包应用与窗口归属（ADR-0048）：`ApplicationFrameWindow` 顶层的可见窗口归属其子 `Windows.UI.Core.CoreWindow` 进程（无不同 PID 子窗口回退帧 PID），DWM cloaked 窗口不计可见窗口/不参与窗口定位；公开包身份读取 `GetPackageFullName`/`GetPackageFamilyName`/`GetApplicationUserModelId`。默认应用身份树中带包身份进程不进入普通父子树，单应用包按 `pfn:<PackageFamilyName>`、多应用包按 `aumid:<AUMID>` 稳定分组（键顺序无关）；包根优先级为“拥有可见窗口 > 非系统宿主 > 创建时间更早 > PID 更小”，根归属原因 `MainWindow`/`GroupRoot`，其余成员 `SameIdentity`；单成员且无可见窗口的包进程保持平铺行。标题优先包清单纯文本显示名（拒绝 `ms-resource:`/`@{`），否则回退现有主程序/文件基名；PNG 包 Logo 优先，解析/解码失败回退现有 exe/shell 图标。分组汇总/N/A/排序/折叠/搜索规则不变，“按可执行文件名”仍为旧口径。
-  - 分区：默认“应用 / 后台进程 / Windows 进程”；可选统一列表只去掉分区标题，不合并系统宿主或互不相关的同名后台进程；Windows 分区按宿主名单与 System32/SysWOW64/WinSxS 路径判定，缺失路径元数据时仅名单命中归入。分区顺序固定为 应用 → 后台进程 → Windows 进程，分区内按当前排序（组按聚合值、成员按自身值）稳定排列。
-  - 分区折叠与汇总：三个分区标题均可点击折叠/展开（状态存于 `CollapsedGroups` 的 `section:apps` / `section:background` / `section:windows`）；折叠时隐藏该分区全部条目，仅保留标题、条目计数与汇总值。分区标题汇总 = 各条目聚合值相加（CPU/CPU 工具/内存/磁盘/网络/GPU 仅累加有效值，电源取最高档），只显示数值不着色；搜索时自动展开分区与匹配组。WTM 对照：应用=拥有可见窗口的根及其进程树，后台=无窗口且非系统路径的独立/树进程，Windows=核心系统宿主/服务；Explorer 与系统宿主为边界，应用组按身份合并并显示 `(N)`，单进程应用不显示计数。
-  - 汇总：CPU/内存/磁盘/网络/GPU 仅累加有效值（缺失不按 0；全部缺失为 N/A）；内存为成员 Private Working Set 求和；电源使用情况取组内最高档（不求和）；状态取主程序/主窗口成员；GPU 百分比跨进程求和为近似（同 GPU 可并发，合计可能 >100%）；CPU 跨进程求和受采样窗口/核心数影响亦为近似。
-  - 展开与搜索：组展开显示成员及归属原因（主窗口/后台主进程/同一可执行文件/子进程树）；搜索匹配组名、树根或主程序（如 `腾讯电脑管家`）时显示整组，否则仅显示匹配成员并自动展开；折叠状态在会话内保留；成员按当前排序稳定排列。
-  - 组标题/路径/图标/状态（ADR-0036/0037）：取主程序 `Primary` 的 `ApplicationName`（角色无关）优先，其次 `DisplayName`；普通用户会话树的主程序为树根；Session 0 服务树（如 `QQPCRTP.exe`）含用户会话成员时，从用户会话成员按“非空标题 → 距根深度最小 → 与树根 exe 名最长公共前缀 → 标题更短 → PID 更小”选主程序（`QQPCTray.exe → 腾讯电脑管家`），无匹配回退树根。根/主程序元数据未就绪时只从同可执行文件身份成员补 `ApplicationName`/`Path`，标题最终回退主程序文件基名（如 `ZCode`、`magpie`），不取其他 exe 子进程的 `DisplayName`/`Path`（如 `magpie-bun.exe` 的 `Bun`）；子进程行保持自身角色显示，组键/原始 exe 身份不变。
+- 进程分组/分区（0.2.0 起，ADR-0032/0037/0048/0050）：
+  - 身份优先级：`Work Unit 归属 > MSIX 包身份（PFN/AUMID） > 显式 AUMID > 校验后的进程树 > 规范化完整 exe 路径（+会话）兜底`。内部键统一为 `pkg:<PackageFamilyName>`、`aumid:<AUMID>`（多应用包或显式 AUMID）、`exe:<session>:<normalizedPath>`（规范化完整路径）与 `proc:<session>:<pid>:<creation>`（缺失路径安全单例）；内部键只用于折叠/选择/迁移，绝不进入显示字段或详情“分组”。
+  - Work Unit：`PdhWorkUnitSource` 并行读取 PDH `\Work Unit(*)\Host Process ID` 与 `\Work Unit(*)\App Owner Process ID`，仅接受合法整数、host≠owner、唯一 host→owner（冲突/无效/自环实例忽略）；宿主与 owner 在当前快照均存活时 host 采用 owner 的最终身份键（`WorkUnitOwner`，owner 继续按包/显式 AUMID/路径/上游 Work Unit 解析，最多 8 跳且拒绝环），owner 退出/缺失/无效时回退宿主自身包/路径。`WorkUnitOwnerPid` 仅作诊断，不作为永久组键；源失败经预算/健康退避降级，不阻塞快照、不伪造 0。
+  - 包身份（ADR-0048/0050）：单应用包 `pkg:`、多应用包 `aumid:`、仅显式 AUMID 的未打包应用 `aumid:`；系统宿主名单不因包身份并入用户应用；打包父进程仅接纳包目录内普通后代；根原因 `MainWindow`/`GroupRoot`，其余成员 `PackageIdentity`/`AppUserModelId`/`WorkUnitOwner` 或同键 `SameExecutable`。
+  - 受控进程树：有效父子链要求父存在、非自环、父创建时间不晚于子；Explorer 与系统宿主为边界；拥有真实可见窗口的根作为应用入口，同身份多根合并；强身份后代不被父树吞并；普通后代跟随树根（`ChildProcess`/`SameExecutable`）；无窗口无强身份的独立后台树独立成组、不按 exe 名或相同路径全局合并（≥2 成员折叠，单成员平铺）；每个进程在任一模式只出现一次，结果不依赖行顺序、搜索、排序、折叠、分区或语言。
+  - 组构建与缓存：`ProcessGroupingModel` 每份快照/分组模式只构建一次，搜索/排序/折叠/分区/语言只做投影；元数据或 Work Unit 到达导致组键变化时按 `ProcessKey` 迁移展开状态；`ExpandedGroups`/`section:*` 折叠状态在会话内保留。
+  - 汇总：CPU/CPU 工具/内存/磁盘/网络/GPU 仅累加有效值（缺失不按 0；全部缺失为 N/A）；内存为成员 Private Working Set 求和；电源使用情况取组内最高档（不求和）；状态取主窗口/主程序成员；GPU 百分比跨进程求和为近似（同 GPU 可并发，合计可能 >100%）；CPU 跨进程求和亦为近似。全成员 32 位才在组行标 32 位徽章。
+  - 分区：应用=组内有真实可见窗口且非纯系统宿主树；后台进程=其余进程（含无窗口打包应用、独立后台树与普通单行）；Windows 进程=无真实可见窗口且（`IsProcessCritical`、PID 0/4、核心宿主名单或 System32/SysWOW64/WinSxS 系统路径），且不是带包身份的非系统宿主用户应用、Explorer 边界或第三方路径（路径存在时须位于 Windows 目录下）。可选统一列表只去掉“应用 / 后台进程 / Windows 进程”分区标题，不合并分组或改变归类；分区顺序固定为 应用 → 后台进程 → Windows 进程。
+  - 分区折叠与汇总：三个分区标题可点击折叠/展开（`CollapsedGroups` 的 `section:apps` / `section:background` / `section:windows`），折叠时隐藏该分区全部条目，仅保留标题、条目计数与汇总值；分区标题汇总为各条目聚合值相加（CPU/CPU 工具/内存/磁盘/网络/GPU 仅累加有效值，电源取最高档）；搜索自动展开分区与匹配组。
+  - 展开与搜索：组展开显示成员及归属原因（短标签：主窗口/后台主进程/同一程序/子进程/应用身份/Work Unit 归属/包身份/应用标识；详情/复制/无障碍为完整原因）；搜索匹配组名、根或主程序（如 `腾讯电脑管家`）时显示整组，否则只显示匹配成员并自动展开；成员按当前排序稳定排列。
+  - 组标题/路径/图标/状态（ADR-0036/0037/0048）：取主程序 `ApplicationName` 优先、其次 `DisplayName`；普通用户会话树主程序为树根；Session 0 服务树含用户会话成员时按“非空标题 → 深度最小 → 与根 exe 名最长公共前缀 → 标题更短 → PID 更小”选主程序（如 `QQPCTray.exe → 腾讯电脑管家`），无匹配回退树根。包清单纯文本显示名与 PNG Logo 优先并保留回退；标题最终回退主程序文件基名，不取其他 helper 角色；子进程行保持自身角色。回退字形颜色使用显示派生 `IconColorKey`，不因内部组键变化而改变。
 - **N/A/`—` 永远排在最后**（升序降序一致）；真实 0 与 N/A 严格区分。
 - 排序稳定；每 1 s 重排；悬停/菜单打开冻结顺序。
 
 ### 0.4 数据源与权限
 
-- 标准权限可读的源：NT 快照、CPU 周期、内存、PDH GPU/NPU/磁盘、D3DKMT、SMBIOS、IP Helper、NVMe Health Log/ATA SMART 标准 IOCTL（可得时）、电池 IOCTL。
+- 标准权限可读的源：NT 快照、CPU 周期、内存、PDH GPU/NPU/磁盘、PDH `Work Unit` 属主（Host/App Owner Process ID，失败降级回退）、进程关键标记 `IsProcessCritical`（复用查询句柄，失败按未知）、D3DKMT、SMBIOS、IP Helper、NVMe Health Log/ATA SMART 标准 IOCTL（可得时）、电池 IOCTL。
 - 需要管理员/可选：ETW 每进程网络、ETW 进程生命周期、跨用户句柄/模块/WCT、服务/启动项写操作；磁盘 SMART 在设备/权限不支持时显示 `—` 与原因，不自动提权。
 - 任何源失败：`SourceHealth` 记录错误并降级；不把失败当 0；权限不足优先显示 `—`/未知与状态栏提示，不伪造 0 或隐藏整列（用户可在列管理隐藏）。
 
@@ -405,3 +408,4 @@ score = 0.50 * C + 0.35 * G + 0.15 * D                 // 0–100
 | v1.12 | 2026-12-25 | 0.4-016 后续细化：正常运行时间展示统一为 `d:hh:mm:ss` |
 | v1.13 | 2026-12-25 | 进程表分区折叠与汇总（`section:*` 折叠状态、分区标题聚合指标、搜索自动展开）；全单元格资源色热图（各热力列按四档阈值与资源主图色系着色，取消仅排序列琥珀连续渐变）；WTM 应用/后台/Windows 分组口径对照说明 |
 | v1.14 | 2026-12-26 | ADR-0048：UWP 窗口归属（ApplicationFrameWindow 子 CoreWindow PID、DWM cloaked 排除）；打包应用 `pfn:`/`aumid:` 分组、包根优先级、包显示名与 PNG Logo 回退，保留旧可执行文件名分组与既有汇总/排序口径 |
+| v1.15 | 2026-12-26 | 统一进程分组（ADR-0050）：身份优先级 Work Unit/包/AUMID/受控进程树/规范化路径；`pkg:`/`aumid:`/`exe:`/`proc:` 内部键与显示分离；PDH Work Unit 属主并行源、存活 owner/冲突回退、`IsProcessCritical`、分区规则与模型缓存/状态迁移 |

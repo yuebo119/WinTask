@@ -22,6 +22,9 @@ internal static unsafe partial class NativeMethods
     [LibraryImport("kernel32.dll", SetLastError = true)]
     internal static partial int GetApplicationUserModelId(nint processHandle, ref uint applicationUserModelIdLength, char* applicationUserModelId);
 
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    internal static partial int IsProcessCritical(nint processHandle, out int critical);
+
     [LibraryImport("kernel32.dll", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
     internal static partial int GetPackagePathByFullName(string packageFullName, ref uint pathLength, char* path);
 

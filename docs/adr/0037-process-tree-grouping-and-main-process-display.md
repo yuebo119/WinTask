@@ -1,6 +1,6 @@
 # ADR-0037：按进程树分组与主程序显示选择
 
-- 状态：已接受
+- 状态：已接受（树/身份优先级、包/Work Unit 与分区规则由 ADR-0050 扩展修订；主程序显示与 Session 0 选择保持不变）
 - 日期：2026-12-24
 - 关联：ADR-0032（修订其“排除拥有独立窗口的子进程”规则）、ADR-0036（扩展主程序显示来源）、`src/WinTask.Engine/ProcessViewLogic.cs`、`tests/WinTask.Engine.Tests/ProcessGroupingTests.cs`、`tests/WinTask.UI.HeadlessTests/ProcessTableHeadlessTests.cs`
 

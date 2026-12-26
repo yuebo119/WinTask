@@ -250,6 +250,9 @@ internal static class UiKit
             ApplicationName = string.IsNullOrWhiteSpace(metadata.PackageDisplayName) ? metadata.ApplicationName ?? row.ApplicationName : metadata.PackageDisplayName,
             PackageGroupKey = Grouping.PackageKeyFor(metadata) ?? row.PackageGroupKey,
             PackageLogoPath = metadata.PackageLogoPath ?? row.PackageLogoPath,
+            Flags = metadata.IsCritical is { } critical
+                ? critical ? row.Flags | ProcessFlags.Critical : row.Flags & ~ProcessFlags.Critical
+                : row.Flags,
         };
 
     public static string FormatCount(int? value, IFormatProvider? provider = null) =>

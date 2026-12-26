@@ -85,6 +85,20 @@ public enum ProcessGroupReason
     SameExecutable = 3,
     ChildProcess = 4,
     SameIdentity = 5,
+    WorkUnitOwner = 6,
+    PackageIdentity = 7,
+    AppUserModelId = 8,
+}
+
+/// <summary>Highest-priority identity source resolved for a process row.</summary>
+public enum ProcessIdentitySource
+{
+    None = 0,
+    WorkUnitOwner = 1,
+    PackageIdentity = 2,
+    AppUserModelId = 3,
+    ExecutablePath = 4,
+    ProcessTree = 5,
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter<ProcessPriorityLevel>))]
@@ -117,6 +131,7 @@ public enum ProcessFlags
     NewProcess = 1 << 6,
     Hung = 1 << 7,
     Is32Bit = 1 << 8,
+    Critical = 1 << 9,
 }
 
 /// <summary>
@@ -167,7 +182,10 @@ public sealed record ProcessRow(
     string? DisplayName = null,
     string? ApplicationName = null,
     string? PackageGroupKey = null,
-    string? PackageLogoPath = null)
+    string? PackageLogoPath = null,
+    string? GroupKey = null,
+    ProcessIdentitySource IdentitySource = ProcessIdentitySource.None,
+    uint WorkUnitOwnerPid = 0)
 {
     public static IReadOnlyList<ProcessColumnKey> DefaultColumns { get; } =
     [
@@ -220,6 +238,8 @@ public sealed record ProcessRow(
     public DateTimeOffset? StartTimeUtc => Key.CreationTimeUtc;
 
     public bool Is32Bit => Flags.HasFlag(ProcessFlags.Is32Bit);
+
+    public bool IsCritical => Flags.HasFlag(ProcessFlags.Critical);
 
     public ProcessPriorityLevel Priority => PriorityClass switch
     {

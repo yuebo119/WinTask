@@ -904,7 +904,7 @@ internal sealed class ProcessTablePainter
         else
         {
             _paintedGlyphs++;
-            int colorIndex = WtIcons.AppColorIndex(row.Name, groupKey: viewRow.GroupKey);
+            int colorIndex = WtIcons.AppColorIndex(row.Name, groupKey: viewRow.IconColorKey ?? viewRow.GroupKey);
             Color glyphBg = s_glyphColors[Math.Abs(colorIndex) % s_glyphColors.Length];
             var glyphRect = new Rect(cellX + x, iconY, iconSize, iconSize);
             dc.FillRoundRect(new RoundRect(glyphRect, 4f), glyphBg);

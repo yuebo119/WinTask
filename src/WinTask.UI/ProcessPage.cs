@@ -469,10 +469,7 @@ public sealed class ProcessPage : Component
 
     private static ContextMenuModel BuildGroupMenu(AppModel model, SnapshotView snapshot, ProcessViewRow viewRow, double x, double y)
     {
-        IReadOnlyList<ProcessViewLogic.ProcessGroupMember> groupMembers = ProcessViewLogic.GetGroupMembers(
-            snapshot.Rows,
-            model.Settings.ProcessTable.GroupingMode,
-            viewRow.GroupKey);
+        IReadOnlyList<ProcessViewLogic.ProcessGroupMember> groupMembers = model.GetGroupMembers(viewRow.GroupKey);
         var members = new List<ProcessRowView>(groupMembers.Count);
         ProcessRowView? rootMember = null;
         ProcessRow? windowTarget = null;
@@ -591,6 +588,9 @@ public sealed class ProcessPage : Component
         ProcessGroupReason.SameExecutable => "同一程序",
         ProcessGroupReason.ChildProcess => "子进程",
         ProcessGroupReason.SameIdentity => "应用身份",
+        ProcessGroupReason.WorkUnitOwner => "Work Unit 归属",
+        ProcessGroupReason.PackageIdentity => "包身份",
+        ProcessGroupReason.AppUserModelId => "应用标识",
         _ => string.Empty,
     };
 
@@ -601,6 +601,9 @@ public sealed class ProcessPage : Component
         ProcessGroupReason.SameExecutable => "同一可执行文件",
         ProcessGroupReason.ChildProcess => "子进程树",
         ProcessGroupReason.SameIdentity => "同一应用身份",
+        ProcessGroupReason.WorkUnitOwner => "Work Unit 应用归属",
+        ProcessGroupReason.PackageIdentity => "同一应用包身份",
+        ProcessGroupReason.AppUserModelId => "同一应用标识（AUMID）",
         _ => string.Empty,
     };
 
@@ -837,11 +840,13 @@ public sealed class ProcessPage : Component
             detailsKv.Children.Add(UiKit.Kv("句柄数", row.HandleCount.ToString(CultureInfo.InvariantCulture)));
             detailsKv.Children.Add(UiKit.Kv("优先级", PriorityName(row.Priority)));
             detailsKv.Children.Add(UiKit.Kv("会话", row.SessionId.ToString(CultureInfo.InvariantCulture)));
-            ProcessViewLogic.ProcessGroupMembership? membership = ProcessViewLogic.FindGroupMembership(
-                snapshot.Rows,
-                model.Settings.ProcessTable.GroupingMode,
-                row.Key);
-            detailsKv.Children.Add(UiKit.Kv("分组", membership?.GroupName ?? row.GroupName ?? ProcessViewLogic.GroupKeyOf(row, model.Settings.ProcessTable.GroupingMode)));
+            ProcessViewLogic.ProcessGroupMembership? membership = model.FindGroupMembership(row.Key);
+            string groupDisplay = membership is { GroupTitle.Length: > 0 } titled
+                ? titled.GroupTitle
+                : !string.IsNullOrWhiteSpace(row.GroupName) && !Grouping.IsInternalKey(row.GroupName)
+                    ? row.GroupName!
+                    : Grouping.NameFor(row.Name, row.Path);
+            detailsKv.Children.Add(UiKit.Kv("分组", groupDisplay));
             if (membership is { } groupInfo && groupInfo.Reason != ProcessGroupReason.None)
             {
                 string reasonText = Loc.T(GroupReasonFull(groupInfo.Reason));

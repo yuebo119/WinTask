@@ -1044,7 +1044,13 @@ public sealed partial class AppModel
 
         ProcessRowView target = match.Value;
         ProcessKey targetKey = target.Key;
-        string groupKey = ProcessViewLogic.GroupKeyOf(target, Settings.ProcessTable.GroupingMode);
+        SnapshotView currentSnapshot = Snapshot.Peek();
+        ProcessGroupingMode groupingMode = Settings.ProcessTable.GroupingMode;
+        string groupKey = groupingMode == ProcessGroupingMode.AppIdentityTree
+            ? EnsureGroupingModel(currentSnapshot, groupingMode).TryGetRowGroupKey(targetKey, out string modelKey)
+                ? modelKey
+                : ProcessViewLogic.GroupKeyOf(target, groupingMode)
+            : ProcessViewLogic.GroupKeyOf(target, groupingMode);
         UiState ui = Ui.Peek();
         var collapsedGroups = new HashSet<string>(ui.CollapsedGroups, StringComparer.OrdinalIgnoreCase);
         collapsedGroups.Remove(groupKey);

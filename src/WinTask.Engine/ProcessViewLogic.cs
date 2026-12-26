@@ -54,6 +54,9 @@ public readonly record struct ProcessViewRow(
 
     /// <summary>Process row that supplied the matched value. Group headers point at the group root or primary member.</summary>
     public ProcessRowView SearchMatchSource { get; init; }
+
+    /// <summary>Display-derived key used for fallback glyph colors so internal group keys do not change app colors.</summary>
+    public string? IconColorKey { get; init; }
 }
 
 /// <summary>
@@ -61,7 +64,7 @@ public readonly record struct ProcessViewRow(
 /// N/A values always sort last; sorting is stable; Apps/Tree views flatten to a single row list.
 /// Columnar views read fields directly without materializing <see cref="ProcessRow"/> objects.
 /// </summary>
-public static class ProcessViewLogic
+public static partial class ProcessViewLogic
 {
     public static ProcessRowView[] FilterAndSort(IReadOnlyList<ProcessRowView> rows, string? search, ProcessSort sort)
     {
@@ -99,13 +102,15 @@ public static class ProcessViewLogic
         ProcessGroupingMode groupingMode = ProcessGroupingMode.AppIdentityTree,
         ProcessPartitionMode partitionMode = ProcessPartitionMode.Sections,
         IReadOnlySet<string>? expandedGroups = null,
-        IReadOnlySet<ProcessKey>? expandedProcesses = null)
+        IReadOnlySet<ProcessKey>? expandedProcesses = null,
+        ProcessGroupingModel? groupingModel = null)
     {
         ArgumentNullException.ThrowIfNull(rows);
         string? query = NormalizeQuery(search);
         if (mode == ProcessViewMode.Apps && groupingMode == ProcessGroupingMode.AppIdentityTree)
         {
-            return BuildAppIdentityTreeView(rows, query, sort, collapsedGroups, expandedGroups, groupingMode, partitionMode);
+            ProcessGroupingModel model = groupingModel ?? BuildGroupingModel(rows);
+            return BuildUnifiedAppIdentityTreeView(rows, model, query, sort, collapsedGroups, expandedGroups, partitionMode);
         }
 
         List<ProcessRowView> filtered = Filter(rows, query);
@@ -133,10 +138,11 @@ public static class ProcessViewLogic
         ProcessGroupingMode groupingMode = ProcessGroupingMode.AppIdentityTree,
         ProcessPartitionMode partitionMode = ProcessPartitionMode.Sections,
         IReadOnlySet<string>? expandedGroups = null,
-        IReadOnlySet<ProcessKey>? expandedProcesses = null)
+        IReadOnlySet<ProcessKey>? expandedProcesses = null,
+        ProcessGroupingModel? groupingModel = null)
     {
         ArgumentNullException.ThrowIfNull(rows);
-        return BuildView(Wrap(rows), search, sort, mode, collapsedGroups, collapsedProcesses, groupingMode, partitionMode, expandedGroups, expandedProcesses);
+        return BuildView(Wrap(rows), search, sort, mode, collapsedGroups, collapsedProcesses, groupingMode, partitionMode, expandedGroups, expandedProcesses, groupingModel);
     }
 
     private static ProcessRowView[] Wrap(IReadOnlyList<ProcessRow> rows)
@@ -161,23 +167,18 @@ public static class ProcessViewLogic
             {
                 SearchMatchField = query is null ? ProcessSearchMatchField.None : MatchField(row, query),
                 SearchMatchSource = row,
+                IconColorKey = IconColorKeyFor(row),
             };
         }
 
         return result;
     }
 
-    private static readonly HashSet<string> s_windowsProcessNames = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "System", "System Idle Process", "Registry", "Memory Compression", "Secure System", "System Interrupts",
-        "smss.exe", "smss", "csrss.exe", "csrss", "wininit.exe", "wininit", "services.exe", "services",
-        "lsass.exe", "lsass", "winlogon.exe", "winlogon", "fontdrvhost.exe", "dwm.exe", "svchost.exe",
-        "WUDFHost.exe", "LsaIso.exe", "conhost.exe", "dllhost.exe", "RuntimeBroker.exe", "sihost.exe",
-        "taskhostw.exe", "ctfmon.exe", "SearchIndexer.exe", "SearchProtocolHost.exe", "SearchFilterHost.exe",
-        "spoolsv.exe", "audiodg.exe", "WmiPrvSE.exe",
-    };
-
-    /// <summary>Task Manager style classification: Windows core processes are not grouped with apps.</summary>
+    /// <summary>
+    /// Classifies a process as a Windows process without a real visible app window:
+    /// critical/core/system-path rows, excluding packaged user apps, third-party paths and system hosts
+    /// that belong to an application expansion.
+    /// </summary>
     public static bool IsWindowsProcess(ProcessRowView row)
     {
         if (row.HasVisibleWindow)
@@ -185,20 +186,21 @@ public static class ProcessViewLogic
             return false;
         }
 
-        if (row.Pid is 0 or 4 || s_windowsProcessNames.Contains(row.Name))
-        {
-            return true;
-        }
-
-        string? path = row.Path;
-        if (string.IsNullOrEmpty(path))
+        if (HasUserPackageIdentity(row) || IsShellBoundaryRoot(row))
         {
             return false;
         }
 
-        return path.Contains(@"\Windows\System32\", StringComparison.OrdinalIgnoreCase)
-            || path.Contains(@"\Windows\SysWOW64\", StringComparison.OrdinalIgnoreCase)
-            || path.Contains(@"\Windows\WinSxS\", StringComparison.OrdinalIgnoreCase);
+        string? path = row.Path;
+        if (!string.IsNullOrEmpty(path) && !IsUnderWindowsDirectory(path))
+        {
+            return false;
+        }
+
+        return row.IsCritical
+            || row.Pid is 0 or 4
+            || Grouping.IsSystemHostName(row.Name)
+            || IsWindowsSystemPath(path);
     }
 
     private static ProcessViewRow[] BuildAppsView(
@@ -465,6 +467,7 @@ public static class ProcessViewLogic
         {
             SearchMatchField = query is null ? ProcessSearchMatchField.None : MatchField(row, query),
             SearchMatchSource = row,
+            IconColorKey = IconColorKeyFor(row),
         });
 
         if (!hasChildren)
@@ -532,9 +535,27 @@ public static class ProcessViewLogic
 
     public static string GroupKeyOf(ProcessRowView row, ProcessGroupingMode groupingMode)
     {
-        if (groupingMode == ProcessGroupingMode.AppIdentityTree && !string.IsNullOrEmpty(row.PackageGroupKey))
+        if (groupingMode == ProcessGroupingMode.AppIdentityTree)
         {
-            return row.PackageGroupKey!;
+            if (row.IdentitySource == ProcessIdentitySource.WorkUnitOwner && !string.IsNullOrEmpty(row.GroupKey))
+            {
+                return row.GroupKey!;
+            }
+
+            if (!string.IsNullOrEmpty(row.PackageGroupKey))
+            {
+                return row.PackageGroupKey!;
+            }
+
+            if (!string.IsNullOrEmpty(row.GroupKey))
+            {
+                return row.GroupKey!;
+            }
+
+            if (!string.IsNullOrWhiteSpace(row.Path))
+            {
+                return Grouping.PathKeyFor(row.Path!, row.SessionId);
+            }
         }
 
         return string.IsNullOrEmpty(row.GroupName) ? row.Name : row.GroupName!;
@@ -609,20 +630,44 @@ public static class ProcessViewLogic
 
     private static string FallbackGroupTitle(ProcessRowView primary, string groupName)
     {
+        if (!string.IsNullOrWhiteSpace(groupName) && !Grouping.IsInternalKey(groupName))
+        {
+            return groupName;
+        }
+
         string fallback = Grouping.NameFor(primary.Name, primary.Path);
-        return string.IsNullOrWhiteSpace(fallback) ? groupName : fallback;
+        if (!string.IsNullOrWhiteSpace(fallback))
+        {
+            return fallback;
+        }
+
+        return Grouping.IsInternalKey(groupName) ? primary.Name : groupName;
     }
 
     private static ProcessRow WithApplicationTitle(ProcessRowView row, string groupName)
     {
-        string title = PickApplicationName(row) ?? FallbackGroupTitle(row, groupName);
+        string displayGroupName = FallbackGroupTitle(row, groupName);
+        string title = PickApplicationName(row) ?? displayGroupName;
         return row.ToRow() with
         {
-            Name = groupName,
-            GroupName = groupName,
+            Name = displayGroupName,
+            GroupName = displayGroupName,
             DisplayName = title,
             ApplicationName = title,
         };
+    }
+
+    private static string IconColorKeyFor(ProcessRowView row)
+    {
+        if (!string.IsNullOrEmpty(row.PackageGroupKey))
+        {
+            string packageKey = row.PackageGroupKey!;
+            return packageKey.StartsWith(Grouping.PackageFamilyPrefix, StringComparison.OrdinalIgnoreCase)
+                ? Grouping.LegacyPackageFamilyPrefix + packageKey[Grouping.PackageFamilyPrefix.Length..]
+                : packageKey;
+        }
+
+        return string.IsNullOrEmpty(row.GroupName) ? row.Name : row.GroupName!;
     }
 
     private static bool SameExecutableIdentity(ProcessRowView left, ProcessRowView right, ProcessGroupingMode groupingMode = ProcessGroupingMode.AppIdentityTree) =>
@@ -770,16 +815,20 @@ public static class ProcessViewLogic
         return (sum ?? 0d) + value.Value;
     }
 
-    public readonly record struct ProcessGroupMembership(string GroupName, ProcessGroupReason Reason, uint RootPid);
+    public readonly record struct ProcessGroupMembership(string GroupName, ProcessGroupReason Reason, uint RootPid)
+    {
+        /// <summary>Friendly display title for the group; GroupName remains the stable internal key.</summary>
+        public string GroupTitle { get; init; } = string.Empty;
+    }
 
     public readonly record struct ProcessGroupMember(ProcessRowView Row, ProcessGroupReason Reason);
 
-    private readonly record struct TreeMember(ProcessRowView Row, ProcessGroupReason Reason, int Index, int Depth = 0)
+    internal readonly record struct TreeMember(ProcessRowView Row, ProcessGroupReason Reason, int Index, int Depth = 0)
     {
         public ProcessSearchMatchField SearchMatch { get; init; }
     }
 
-    private readonly record struct SingleRowInfo(ProcessRowView Row, int Index);
+    internal readonly record struct SingleRowInfo(ProcessRowView Row, int Index);
 
     private sealed class ViewItem
     {
@@ -808,7 +857,7 @@ public static class ProcessViewLogic
         public bool IsWindows { get; init; }
     }
 
-    private sealed class TreeGroup
+    internal sealed class TreeGroup
     {
         public string Key { get; init; } = string.Empty;
 
@@ -823,7 +872,7 @@ public static class ProcessViewLogic
         public List<TreeMember> Members { get; } = [];
     }
 
-    private sealed class TreeGroupingModel
+    internal sealed class TreeGroupingModel
     {
         public List<TreeGroup> Groups { get; } = [];
 
@@ -896,10 +945,9 @@ public static class ProcessViewLogic
                 rootPid);
         }
 
-        TreeGroupingModel model = BuildTreeGrouping(rows, groupingMode);
-        if (model.Membership.TryGetValue(key, out (TreeGroup Group, ProcessGroupReason Reason) info))
+        if (groupingMode == ProcessGroupingMode.AppIdentityTree)
         {
-            return new ProcessGroupMembership(info.Group.Key, info.Reason, info.Group.Root.Pid);
+            return BuildGroupingModel(rows).FindMembership(key);
         }
 
         return null;
@@ -959,190 +1007,13 @@ public static class ProcessViewLogic
             return result;
         }
 
-        TreeGroupingModel model = BuildTreeGrouping(rows, groupingMode);
-        for (int g = 0; g < model.Groups.Count; g++)
+        if (groupingMode == ProcessGroupingMode.AppIdentityTree)
         {
-            TreeGroup group = model.Groups[g];
-            if (!string.Equals(group.Key, groupKey, StringComparison.OrdinalIgnoreCase))
-            {
-                continue;
-            }
-
-            for (int m = 0; m < group.Members.Count; m++)
-            {
-                TreeMember member = group.Members[m];
-                result.Add(new ProcessGroupMember(member.Row, member.Reason));
-            }
-
-            break;
+            ArgumentNullException.ThrowIfNull(groupKey);
+            return BuildGroupingModel(rows).GetMembers(groupKey);
         }
 
         return result;
-    }
-
-    private static ProcessViewRow[] BuildAppIdentityTreeView(
-        IReadOnlyList<ProcessRowView> rows,
-        string? query,
-        ProcessSort sort,
-        IReadOnlySet<string>? collapsedGroups,
-        IReadOnlySet<string>? expandedGroups,
-        ProcessGroupingMode groupingMode,
-        ProcessPartitionMode partitionMode)
-    {
-        TreeGroupingModel model = BuildTreeGrouping(rows, groupingMode);
-        var appItems = new List<ViewItem>();
-        var backgroundItems = new List<ViewItem>();
-        var windowsItems = new List<ViewItem>();
-        for (int g = 0; g < model.Groups.Count; g++)
-        {
-            TreeGroup group = model.Groups[g];
-            List<TreeMember> members;
-            ProcessSearchMatchField headerMatch = ProcessSearchMatchField.None;
-            ProcessRowView headerSource = default;
-            if (query is not null)
-            {
-                ProcessSearchMatchField wholeField;
-                bool whole;
-                if (group.Key.Contains(query, StringComparison.OrdinalIgnoreCase))
-                {
-                    whole = true;
-                    wholeField = ProcessSearchMatchField.Name;
-                    headerSource = group.Root;
-                }
-                else
-                {
-                    wholeField = MatchField(group.Root, query);
-                    whole = wholeField != ProcessSearchMatchField.None;
-                    headerSource = group.Root;
-                    if (!whole && group.Primary.IsValid)
-                    {
-                        wholeField = MatchField(group.Primary, query);
-                        whole = wholeField != ProcessSearchMatchField.None;
-                        headerSource = group.Primary;
-                    }
-                }
-
-                if (whole)
-                {
-                    headerMatch = wholeField;
-                    members = new List<TreeMember>(group.Members.Count);
-                    for (int m = 0; m < group.Members.Count; m++)
-                    {
-                        TreeMember member = group.Members[m];
-                        ProcessSearchMatchField memberMatch = MatchField(member.Row, query);
-                        members.Add(memberMatch == ProcessSearchMatchField.None
-                            ? member
-                            : member with { SearchMatch = memberMatch });
-                    }
-                }
-                else
-                {
-                    members = [];
-                    for (int m = 0; m < group.Members.Count; m++)
-                    {
-                        TreeMember member = group.Members[m];
-                        ProcessSearchMatchField memberMatch = MatchField(member.Row, query);
-                        if (memberMatch != ProcessSearchMatchField.None)
-                        {
-                            members.Add(member with { SearchMatch = memberMatch });
-                        }
-                    }
-                }
-
-                if (members.Count == 0)
-                {
-                    continue;
-                }
-            }
-            else
-            {
-                members = [.. group.Members];
-            }
-
-            SortTreeMembers(members, sort);
-
-            if (group.IsWindowApp && group.Members.Count == 1)
-            {
-                TreeMember only = members[0];
-                ProcessRow display = WithApplicationTitle(only.Row, group.Key);
-                var singleView = new ProcessRowView(display);
-                ProcessSearchMatchField singleMatch = query is null
-                    ? ProcessSearchMatchField.None
-                    : headerMatch != ProcessSearchMatchField.None ? headerMatch : only.SearchMatch;
-                appItems.Add(new ViewItem
-                {
-                    SortView = singleView,
-                    FirstIndex = only.Index,
-                    IsGroup = false,
-                    Aggregate = display,
-                    Single = singleView,
-                    Key = group.Key,
-                    IsWindowApp = true,
-                    SearchMatch = singleMatch,
-                    SearchMatchSource = headerSource.IsValid ? headerSource : only.Row,
-                });
-                continue;
-            }
-
-            ProcessRowView statusRow = PickStatusRow(group, members);
-            ProcessRow aggregate = AggregateTree(group, members, statusRow);
-            int firstIndex = int.MaxValue;
-            for (int m = 0; m < members.Count; m++)
-            {
-                if (members[m].Index < firstIndex)
-                {
-                    firstIndex = members[m].Index;
-                }
-            }
-
-            var item = new ViewItem
-            {
-                SortView = new ProcessRowView(aggregate),
-                FirstIndex = firstIndex,
-                IsGroup = true,
-                Aggregate = aggregate,
-                Key = group.Key,
-                IconKey = PickIconKey(group, members),
-                Members = members,
-                IsWindowApp = group.IsWindowApp,
-                SearchMatch = headerMatch,
-                SearchMatchSource = headerSource,
-            };
-            if (group.IsWindowApp)
-            {
-                appItems.Add(item);
-            }
-            else if (IsWindowsProcess(group.Root))
-            {
-                windowsItems.Add(item);
-            }
-            else
-            {
-                backgroundItems.Add(item);
-            }
-        }
-
-        for (int s = 0; s < model.Singles.Count; s++)
-        {
-            SingleRowInfo single = model.Singles[s];
-            if (query is not null && !Matches(single.Row, query))
-            {
-                continue;
-            }
-
-            bool isWindows = IsWindowsProcess(single.Row);
-            ViewItem item = SingleViewItem(single.Row, single.Index, isWindows, groupingMode, query);
-            if (isWindows)
-            {
-                windowsItems.Add(item);
-            }
-            else
-            {
-                backgroundItems.Add(item);
-            }
-        }
-
-        return EmitItems(appItems, backgroundItems, windowsItems, sort, collapsedGroups, expandedGroups, query is not null, groupingMode, partitionMode);
     }
 
     private static void SortTreeMembers(List<TreeMember> members, ProcessSort sort)
@@ -1329,8 +1200,6 @@ public static class ProcessViewLogic
             }
         }
 
-        string groupName = group.Key;
-        (string displayName, string? path) = ResolveTreeGroupIdentity(group, members);
         string? packageLogoPath = null;
         if (IsPackageGroup(group))
         {
@@ -1355,9 +1224,15 @@ public static class ProcessViewLogic
             }
         }
 
+        (string displayName, string? path) = ResolveTreeGroupIdentity(group, members);
+        if (string.IsNullOrWhiteSpace(displayName) || Grouping.IsInternalKey(displayName))
+        {
+            displayName = FallbackGroupTitle(group.Root, string.Empty);
+        }
+
         return new ProcessRow(
             new ProcessKey(0, 0),
-            groupName,
+            displayName,
             statusRow.Status,
             cpu,
             memory,
@@ -1366,23 +1241,25 @@ public static class ProcessViewLogic
             gpu,
             power,
             Path: path,
-            GroupName: groupName,
+            GroupName: displayName,
             Flags: all32Bit ? ProcessFlags.Is32Bit : ProcessFlags.None,
             DisplayName: displayName,
             ApplicationName: displayName,
-            PackageGroupKey: IsPackageGroup(group) ? groupName : null,
-            PackageLogoPath: packageLogoPath);
+            PackageGroupKey: IsPackageGroup(group) ? group.Key : null,
+            PackageLogoPath: packageLogoPath,
+            GroupKey: group.Key,
+            IdentitySource: IsPackageGroup(group) ? Grouping.IdentitySourceForPackageKey(group.Key) : ProcessIdentitySource.None);
     }
 
     private static bool IsPackageGroup(TreeGroup group) => Grouping.IsPackageKey(group.Key);
 
-    private static ViewItem SingleViewItem(ProcessRowView row, int index, bool isWindows, ProcessGroupingMode groupingMode, string? query = null) => new()
+    private static ViewItem SingleViewItem(ProcessRowView row, int index, bool isWindows, ProcessGroupingMode groupingMode, string? query = null, string? keyOverride = null) => new()
     {
         SortView = row,
         FirstIndex = index,
         IsGroup = false,
         Single = row,
-        Key = GroupKeyOf(row, groupingMode),
+        Key = keyOverride ?? GroupKeyOf(row, groupingMode),
         IsWindows = isWindows,
         SearchMatch = query is null ? ProcessSearchMatchField.None : MatchField(row, query),
         SearchMatchSource = row,
@@ -1473,10 +1350,12 @@ public static class ProcessViewLogic
             ViewItem item = items[i];
             if (!item.IsGroup)
             {
-                result.Add(new ProcessViewRow(ProcessViewRowKind.Process, item.Single, 0, 0, true, GroupKeyOf(item.Single, groupingMode))
+                string singleKey = string.IsNullOrEmpty(item.Key) ? GroupKeyOf(item.Single, groupingMode) : item.Key;
+                result.Add(new ProcessViewRow(ProcessViewRowKind.Process, item.Single, 0, 0, true, singleKey)
                 {
                     SearchMatchField = item.SearchMatch,
                     SearchMatchSource = item.SearchMatchSource,
+                    IconColorKey = IconColorKeyFor(item.Single),
                 });
                 continue;
             }
@@ -1485,10 +1364,12 @@ public static class ProcessViewLogic
             bool expanded = searching || (expandedGroups is not null
                 ? expandedGroups.Contains(key)
                 : collapsedGroups is null || !collapsedGroups.Contains(key));
+            string groupColorKey = IconColorKeyFor(item.Aggregate);
             result.Add(new ProcessViewRow(ProcessViewRowKind.GroupHeader, item.Aggregate, 0, item.Members.Count, expanded, key, item.IconKey)
             {
                 SearchMatchField = item.SearchMatch,
                 SearchMatchSource = item.SearchMatchSource,
+                IconColorKey = groupColorKey,
             });
             if (!expanded)
             {
@@ -1502,48 +1383,10 @@ public static class ProcessViewLogic
                 {
                     SearchMatchField = member.SearchMatch,
                     SearchMatchSource = member.Row,
+                    IconColorKey = groupColorKey,
                 });
             }
         }
-    }
-
-    private static bool IsSystemHostName(string name)
-    {
-        if (s_windowsProcessNames.Contains(name))
-        {
-            return true;
-        }
-
-        if (name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
-        {
-            return s_windowsProcessNames.Contains(name[..^4]);
-        }
-
-        return s_windowsProcessNames.Contains(name + ".exe");
-    }
-
-    private static bool PreferAsPackageRoot(ProcessRowView left, ProcessRowView right)
-    {
-        if (left.HasVisibleWindow != right.HasVisibleWindow)
-        {
-            return left.HasVisibleWindow;
-        }
-
-        bool leftSystem = IsSystemHostName(left.Name);
-        bool rightSystem = IsSystemHostName(right.Name);
-        if (leftSystem != rightSystem)
-        {
-            return !leftSystem;
-        }
-
-        long leftCreation = left.Key.CreationTime100ns;
-        long rightCreation = right.Key.CreationTime100ns;
-        if (leftCreation != rightCreation)
-        {
-            return leftCreation < rightCreation;
-        }
-
-        return left.Pid < right.Pid;
     }
 
     private static bool IsShellBoundaryRoot(ProcessRowView row) =>
@@ -1555,364 +1398,6 @@ public static class ProcessViewLogic
         return parent.StartTimeUtc is not { } parentStart
             || child.StartTimeUtc is not { } childStart
             || parentStart <= childStart;
-    }
-
-    private static string AllocateTreeGroupKey(Dictionary<string, TreeGroup> groupsByKey, string baseKey, uint rootPid)
-    {
-        if (!groupsByKey.ContainsKey(baseKey))
-        {
-            return baseKey;
-        }
-
-        string candidate = baseKey + " (" + rootPid.ToString(CultureInfo.InvariantCulture) + ")";
-        if (!groupsByKey.ContainsKey(candidate))
-        {
-            return candidate;
-        }
-
-        for (int suffix = 2; ; suffix++)
-        {
-            string next = candidate + " #" + suffix.ToString(CultureInfo.InvariantCulture);
-            if (!groupsByKey.ContainsKey(next))
-            {
-                return next;
-            }
-        }
-    }
-
-    private static TreeGroupingModel BuildTreeGrouping(IReadOnlyList<ProcessRowView> rows, ProcessGroupingMode groupingMode)
-    {
-        int count = rows.Count;
-        bool usePackages = groupingMode == ProcessGroupingMode.AppIdentityTree;
-        var model = new TreeGroupingModel();
-        var byPid = new Dictionary<uint, ProcessRowView>(count);
-        var indexByProcessKey = new Dictionary<ProcessKey, int>(count);
-        for (int i = 0; i < count; i++)
-        {
-            byPid[rows[i].Key.Pid] = rows[i];
-            indexByProcessKey[rows[i].Key] = i;
-        }
-
-        bool IsPackaged(ProcessRowView row) => usePackages && !string.IsNullOrEmpty(row.PackageGroupKey);
-
-        var parentByKey = new Dictionary<ProcessKey, ProcessRowView>(count);
-        var childrenByParent = new Dictionary<uint, List<ProcessRowView>>();
-        for (int i = 0; i < count; i++)
-        {
-            ProcessRowView row = rows[i];
-            if (row.ParentPid == 0 || row.ParentPid == row.Pid || IsPackaged(row) || !byPid.TryGetValue(row.ParentPid, out ProcessRowView parent))
-            {
-                continue;
-            }
-
-            if (IsPackaged(parent) || !IsValidParentLink(parent, row))
-            {
-                continue;
-            }
-
-            parentByKey[row.Key] = parent;
-            if (!childrenByParent.TryGetValue(row.ParentPid, out List<ProcessRowView>? children))
-            {
-                children = [];
-                childrenByParent.Add(row.ParentPid, children);
-            }
-
-            children.Add(row);
-        }
-
-        var consumed = new HashSet<ProcessKey>(count);
-        var groupsByKey = new Dictionary<string, TreeGroup>(StringComparer.OrdinalIgnoreCase);
-
-        void AddMember(TreeGroup group, ProcessRowView row, ProcessGroupReason reason, int index, int depth)
-        {
-            if (!consumed.Add(row.Key))
-            {
-                return;
-            }
-
-            group.Members.Add(new TreeMember(row, reason, index, depth));
-            if (row.HasVisibleWindow)
-            {
-                group.IsWindowApp = true;
-            }
-
-            if (index < group.FirstIndex)
-            {
-                group.FirstIndex = index;
-            }
-
-            model.Membership[row.Key] = (group, reason);
-        }
-
-        // Pre-group packaged processes by their stable package identity. Packaged processes never
-        // enter ordinary lineage trees: package helpers from different executables still belong to
-        // the same application, and their root is selected deterministically independent of row order.
-        if (usePackages)
-        {
-            var packageBuckets = new Dictionary<string, List<int>>(StringComparer.OrdinalIgnoreCase);
-            for (int i = 0; i < count; i++)
-            {
-                ProcessRowView row = rows[i];
-                if (!IsPackaged(row))
-                {
-                    continue;
-                }
-
-                string key = row.PackageGroupKey!;
-                if (!packageBuckets.TryGetValue(key, out List<int>? bucket))
-                {
-                    bucket = [];
-                    packageBuckets.Add(key, bucket);
-                }
-
-                bucket.Add(i);
-            }
-
-            var packageKeys = new List<string>(packageBuckets.Keys);
-            packageKeys.Sort(StringComparer.OrdinalIgnoreCase);
-            for (int k = 0; k < packageKeys.Count; k++)
-            {
-                string key = packageKeys[k];
-                var packageMembers = new List<ProcessRowView>(packageBuckets[key].Count);
-                int firstIndex = int.MaxValue;
-                for (int m = 0; m < packageBuckets[key].Count; m++)
-                {
-                    int index = packageBuckets[key][m];
-                    packageMembers.Add(rows[index]);
-                    if (index < firstIndex)
-                    {
-                        firstIndex = index;
-                    }
-                }
-
-                packageMembers.Sort((a, b) =>
-                {
-                    if (a.Key.Equals(b.Key))
-                    {
-                        return 0;
-                    }
-
-                    return PreferAsPackageRoot(a, b) ? -1 : 1;
-                });
-                if (packageMembers.Count == 1 && !packageMembers[0].HasVisibleWindow)
-                {
-                    // A lone background packaged process stays a plain row, matching unpackaged
-                    // background processes instead of hiding it under a one-item collapsed group.
-                    ProcessRowView single = packageMembers[0];
-                    consumed.Add(single.Key);
-                    model.Singles.Add(new SingleRowInfo(single, indexByProcessKey[single.Key]));
-                    continue;
-                }
-
-                ProcessRowView root = packageMembers[0];
-                var group = new TreeGroup { Key = key, Root = root, IsWindowApp = false, FirstIndex = firstIndex };
-                for (int m = 0; m < packageMembers.Count; m++)
-                {
-                    ProcessRowView member = packageMembers[m];
-                    ProcessGroupReason reason = member.Key.Equals(root.Key)
-                        ? root.HasVisibleWindow ? ProcessGroupReason.MainWindow : ProcessGroupReason.GroupRoot
-                        : ProcessGroupReason.SameIdentity;
-                    AddMember(group, member, reason, indexByProcessKey[member.Key], 0);
-                }
-
-                groupsByKey[key] = group;
-                model.Groups.Add(group);
-            }
-        }
-
-        bool IsTreeRoot(ProcessRowView row)
-        {
-            if (IsShellBoundaryRoot(row))
-            {
-                return true;
-            }
-
-            if (!parentByKey.TryGetValue(row.Key, out ProcessRowView parent))
-            {
-                return true;
-            }
-
-            // System hosts (services/svchost/...) and Explorer are boundaries: their non-system
-            // descendants start independent application trees instead of being swallowed.
-            return IsSystemHostName(parent.Name) || IsShellBoundaryRoot(parent);
-        }
-
-        void Traverse(TreeGroup group, ProcessRowView parent, HashSet<ProcessKey> seen, bool boundary, int depth)
-        {
-            if (!childrenByParent.TryGetValue(parent.Pid, out List<ProcessRowView>? children))
-            {
-                return;
-            }
-
-            for (int i = 0; i < children.Count; i++)
-            {
-                ProcessRowView child = children[i];
-                if (!seen.Add(child.Key) || IsSystemHostName(child.Name))
-                {
-                    continue;
-                }
-
-                bool sameKey = string.Equals(GroupKeyOf(child, groupingMode), group.Key, StringComparison.OrdinalIgnoreCase);
-                if (boundary && !sameKey)
-                {
-                    // Explorer is a launcher boundary; apps launched from it keep their own trees.
-                    continue;
-                }
-
-                if (consumed.Contains(child.Key))
-                {
-                    continue;
-                }
-
-                ProcessGroupReason reason = sameKey ? ProcessGroupReason.SameExecutable : ProcessGroupReason.ChildProcess;
-                AddMember(group, child, reason, indexByProcessKey[child.Key], depth + 1);
-                Traverse(group, child, seen, boundary, depth + 1);
-            }
-        }
-
-        var roots = new List<ProcessRowView>();
-        for (int i = 0; i < count; i++)
-        {
-            ProcessRowView row = rows[i];
-            if (!IsSystemHostName(row.Name) && !IsPackaged(row) && IsTreeRoot(row))
-            {
-                roots.Add(row);
-            }
-        }
-
-        roots.Sort((a, b) =>
-        {
-            int pid = a.Key.Pid.CompareTo(b.Key.Pid);
-            return pid != 0 ? pid : a.Key.CreationTime100ns.CompareTo(b.Key.CreationTime100ns);
-        });
-
-        // 1. Foreground application trees: visible-window roots define app groups by application
-        //    identity; every descendant belongs to the same tree, including window-owning children
-        //    such as MiniHomePagePro under QQPCTray/QQPCRTP.
-        for (int r = 0; r < roots.Count; r++)
-        {
-            ProcessRowView root = roots[r];
-            if (!root.HasVisibleWindow)
-            {
-                continue;
-            }
-
-            string key = GroupKeyOf(root, groupingMode);
-            if (!groupsByKey.TryGetValue(key, out TreeGroup? group))
-            {
-                group = new TreeGroup { Key = key, Root = root, IsWindowApp = true, FirstIndex = indexByProcessKey[root.Key] };
-                groupsByKey.Add(key, group);
-                model.Groups.Add(group);
-            }
-
-            AddMember(group, root, ProcessGroupReason.MainWindow, indexByProcessKey[root.Key], 0);
-        }
-
-        int foregroundCount = model.Groups.Count;
-        for (int g = 0; g < foregroundCount; g++)
-        {
-            TreeGroup group = model.Groups[g];
-            var seen = new HashSet<ProcessKey>();
-            var groupRoots = new List<ProcessRowView>(group.Members.Count);
-            for (int m = 0; m < group.Members.Count; m++)
-            {
-                ProcessRowView root = group.Members[m].Row;
-                groupRoots.Add(root);
-                seen.Add(root.Key);
-            }
-
-            bool boundary = IsShellBoundaryRoot(group.Root);
-            for (int r = 0; r < groupRoots.Count; r++)
-            {
-                Traverse(group, groupRoots[r], seen, boundary, 0);
-            }
-        }
-
-        // 2. Remaining trees: same-identity trees attach to an existing foreground app group;
-        //    other non-system trees become background application groups (or single rows).
-        for (int r = 0; r < roots.Count; r++)
-        {
-            ProcessRowView root = roots[r];
-            if (consumed.Contains(root.Key))
-            {
-                continue;
-            }
-
-            int rootIndex = indexByProcessKey[root.Key];
-            string rootKey = GroupKeyOf(root, groupingMode);
-            if (groupsByKey.TryGetValue(rootKey, out TreeGroup? foreground) && foreground.IsWindowApp)
-            {
-                AddMember(foreground, root, ProcessGroupReason.SameExecutable, rootIndex, 0);
-                var seen = new HashSet<ProcessKey> { root.Key };
-                Traverse(foreground, root, seen, IsShellBoundaryRoot(foreground.Root), 0);
-                continue;
-            }
-
-            var members = new List<TreeMember>();
-            var localSeen = new HashSet<ProcessKey> { root.Key };
-
-            void Collect(ProcessRowView parent, int depth)
-            {
-                if (!childrenByParent.TryGetValue(parent.Pid, out List<ProcessRowView>? children))
-                {
-                    return;
-                }
-
-                for (int c = 0; c < children.Count; c++)
-                {
-                    ProcessRowView child = children[c];
-                    if (!localSeen.Add(child.Key) || IsSystemHostName(child.Name) || consumed.Contains(child.Key))
-                    {
-                        continue;
-                    }
-
-                    bool sameKey = string.Equals(GroupKeyOf(child, groupingMode), rootKey, StringComparison.OrdinalIgnoreCase);
-                    members.Add(new TreeMember(child, sameKey ? ProcessGroupReason.SameExecutable : ProcessGroupReason.ChildProcess, indexByProcessKey[child.Key], depth + 1));
-                    Collect(child, depth + 1);
-                }
-            }
-
-            Collect(root, 0);
-            if (members.Count >= 1)
-            {
-                string key = AllocateTreeGroupKey(groupsByKey, rootKey, root.Pid);
-                var group = new TreeGroup { Key = key, Root = root, IsWindowApp = false, FirstIndex = rootIndex };
-                AddMember(group, root, ProcessGroupReason.GroupRoot, rootIndex, 0);
-                for (int m = 0; m < members.Count; m++)
-                {
-                    TreeMember member = members[m];
-                    AddMember(group, member.Row, member.Reason, member.Index, member.Depth);
-                }
-
-                groupsByKey[key] = group;
-                model.Groups.Add(group);
-            }
-            else
-            {
-                consumed.Add(root.Key);
-                model.Singles.Add(new SingleRowInfo(root, rootIndex));
-            }
-        }
-
-        for (int g = 0; g < model.Groups.Count; g++)
-        {
-            TreeGroup group = model.Groups[g];
-            group.Primary = PickGroupPrimary(group);
-        }
-
-        for (int i = 0; i < count; i++)
-        {
-            ProcessRowView row = rows[i];
-            if (consumed.Contains(row.Key))
-            {
-                continue;
-            }
-
-            consumed.Add(row.Key);
-            model.Singles.Add(new SingleRowInfo(row, i));
-        }
-
-        return model;
     }
 
     private static void SortRows(List<ProcessRowView> rows, ProcessSort sort)

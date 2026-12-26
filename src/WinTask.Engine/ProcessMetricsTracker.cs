@@ -14,6 +14,10 @@ public sealed class ProcessMetricsTracker
     private readonly Dictionary<ProcessKey, PreviousCounters> _previous = new();
     private readonly HashSet<ProcessKey> _seen = new();
     private readonly List<ProcessKey> _stale = new();
+    private readonly Dictionary<uint, int> _rowIndexByPid = new();
+    private readonly HashSet<uint> _ownerChain = new();
+    private string?[] _baseKeys = [];
+    private ProcessIdentitySource[] _baseSources = [];
 
     public int TrackedCount => _previous.Count;
 
@@ -24,7 +28,8 @@ public sealed class ProcessMetricsTracker
         PerProcessNetworkBatch? network,
         IReadOnlyDictionary<ProcessKey, ProcessMetadata>? metadata,
         double deltaSeconds,
-        ProcessColumns columns)
+        ProcessColumns columns,
+        WorkUnitOwnershipBatch? workUnit = null)
     {
         ArgumentNullException.ThrowIfNull(batch);
         ArgumentNullException.ThrowIfNull(columns);
@@ -37,6 +42,12 @@ public sealed class ProcessMetricsTracker
         columns.EnsureCapacity(count);
         HashSet<ProcessKey> seen = _seen;
         seen.Clear();
+        _rowIndexByPid.Clear();
+        if (_baseKeys.Length < count)
+        {
+            _baseKeys = new string?[count];
+            _baseSources = new ProcessIdentitySource[count];
+        }
 
         ProcessKey[] keys = columns.Keys;
         string[] names = columns.Names;
@@ -53,6 +64,9 @@ public sealed class ProcessMetricsTracker
         string?[] applicationNames = columns.ApplicationNames;
         string?[] packageGroupKeys = columns.PackageGroupKeys;
         string?[] packageLogoPaths = columns.PackageLogoPaths;
+        string?[] groupKeys = columns.GroupKeys;
+        ProcessIdentitySource[] identitySources = columns.IdentitySources;
+        uint[] workUnitOwnerPids = columns.WorkUnitOwnerPids;
         double?[] cpuPercents = columns.CpuPercents;
         double?[] memoryBytes = columns.MemoryBytes;
         double?[] diskBytesPerSecond = columns.DiskBytesPerSecond;
@@ -196,18 +210,44 @@ public sealed class ProcessMetricsTracker
                 flags |= ProcessFlags.Is32Bit;
             }
 
+            if (meta?.IsCritical == true)
+            {
+                flags |= ProcessFlags.Critical;
+            }
+
             if (isElevated)
             {
                 flags |= ProcessFlags.Elevated;
             }
+
+            bool hasPackageKey = Grouping.TryPackageKey(meta, out string? packageKey, out ProcessIdentitySource packageSource);
+            string? baseKey = null;
+            ProcessIdentitySource baseSource = ProcessIdentitySource.None;
+            if (hasPackageKey)
+            {
+                baseKey = packageKey;
+                baseSource = packageSource;
+            }
+            else if (!string.IsNullOrWhiteSpace(path))
+            {
+                baseKey = Grouping.PathKeyFor(path, raw.SessionId);
+                baseSource = ProcessIdentitySource.ExecutablePath;
+            }
+
+            _baseKeys[i] = baseKey;
+            _baseSources[i] = baseSource;
+            _rowIndexByPid[raw.Key.Pid] = i;
 
             keys[i] = raw.Key;
             names[i] = raw.Name;
             statuses[i] = raw.IsSuspended ? "已挂起" : raw.IsHung ? "无响应" : raw.IsEfficiencyMode ? "效率模式" : "正在运行";
             paths[i] = path;
             groupNames[i] = Grouping.NameFor(raw.Name, path);
-            packageGroupKeys[i] = Grouping.PackageKeyFor(meta);
+            packageGroupKeys[i] = packageKey;
             packageLogoPaths[i] = meta?.PackageLogoPath;
+            groupKeys[i] = baseKey;
+            identitySources[i] = baseSource;
+            workUnitOwnerPids[i] = 0;
             gpuEngines[i] = gpuEngine;
             userNames[i] = meta?.UserName ?? raw.UserName;
             commandLines[i] = meta?.CommandLine;
@@ -253,6 +293,7 @@ public sealed class ProcessMetricsTracker
                 raw.CycleTime);
         }
 
+        ApplyWorkUnitOwnership(workUnit, count, names, keys, sessionIds, groupKeys, identitySources, workUnitOwnerPids);
         columns.Count = count;
         if (_previous.Count > seen.Count)
         {
@@ -275,17 +316,85 @@ public sealed class ProcessMetricsTracker
         return count;
     }
 
+    private void ApplyWorkUnitOwnership(
+        WorkUnitOwnershipBatch? workUnit,
+        int count,
+        string[] names,
+        ProcessKey[] keys,
+        int[] sessionIds,
+        string?[] groupKeys,
+        ProcessIdentitySource[] identitySources,
+        uint[] workUnitOwnerPids)
+    {
+        if (workUnit is null || workUnit.Owners.Count == 0 || count == 0)
+        {
+            return;
+        }
+
+        foreach ((uint hostPid, uint ownerPid) in workUnit.Owners)
+        {
+            if (hostPid == 0 || ownerPid == 0 || hostPid == ownerPid
+                || !_rowIndexByPid.TryGetValue(hostPid, out int hostIndex)
+                || !_rowIndexByPid.TryGetValue(ownerPid, out int ownerIndex)
+                || Grouping.IsSystemHostName(names[hostIndex])
+                || Grouping.IsSystemHostName(names[ownerIndex]))
+            {
+                continue;
+            }
+
+            _ownerChain.Clear();
+            _ownerChain.Add(hostPid);
+            uint current = ownerPid;
+            bool valid = true;
+            while (workUnit.Owners.TryGetValue(current, out uint next)
+                && next != 0
+                && next != current
+                && _rowIndexByPid.TryGetValue(next, out ownerIndex))
+            {
+                if (!_ownerChain.Add(current) || _ownerChain.Count > 8)
+                {
+                    valid = false;
+                    break;
+                }
+
+                current = next;
+            }
+
+            if (!valid || !_ownerChain.Add(current))
+            {
+                continue;
+            }
+
+            ownerIndex = _rowIndexByPid[current];
+            if (Grouping.IsSystemHostName(names[ownerIndex]))
+            {
+                continue;
+            }
+
+            string? resolved = _baseKeys[ownerIndex];
+            if (string.IsNullOrEmpty(resolved))
+            {
+                resolved = Grouping.ProcessFallbackKey(sessionIds[ownerIndex], current, keys[ownerIndex].CreationTime100ns);
+            }
+
+            groupKeys[hostIndex] = resolved;
+            identitySources[hostIndex] = ProcessIdentitySource.WorkUnitOwner;
+            workUnitOwnerPids[hostIndex] = ownerPid;
+        }
+    }
+
     /// <summary>Compatibility helper for unit tests/synthetic callers; production sampling uses <see cref="BuildColumns"/>.</summary>
     public ProcessRow[] BuildRows(
         RawProcessBatch batch,
         GpuBatch? gpu,
         PerProcessNetworkBatch? network,
         IReadOnlyDictionary<ProcessKey, ProcessMetadata>? metadata,
-        double deltaSeconds)
+        double deltaSeconds,
+        WorkUnitOwnershipBatch? workUnit = null)
     {
         ArgumentNullException.ThrowIfNull(batch);
         var columns = new ProcessColumns(batch.Processes.Length);
-        int count = BuildColumns(batch, gpu, network, metadata, deltaSeconds, columns);
+        int count = BuildColumns(batch, gpu, network, metadata, deltaSeconds, columns, workUnit);
         var rows = new ProcessRow[count];
         for (int i = 0; i < count; i++)
         {
@@ -309,11 +418,30 @@ public sealed class ProcessMetricsTracker
         long CycleTime);
 }
 
-/// <summary>Derives application group keys used by the Apps view and group headers.</summary>
+/// <summary>Derives stable internal application group keys and display fallbacks.</summary>
 public static class Grouping
 {
-    public const string PackageFamilyPrefix = "pfn:";
+    public const string PackageFamilyPrefix = "pkg:";
+    public const string LegacyPackageFamilyPrefix = "pfn:";
     public const string AppUserModelPrefix = "aumid:";
+    public const string ExecutablePrefix = "exe:";
+    public const string ProcessPrefix = "proc:";
+    private const int KeyCacheLimit = 4096;
+    private const int PathCacheLimit = 1024;
+
+    private static readonly object s_cacheGate = new();
+    private static readonly Dictionary<(string Path, int Session), string> s_pathKeys = new();
+    private static readonly Dictionary<string, string> s_keyPool = new(StringComparer.OrdinalIgnoreCase);
+
+    private static readonly HashSet<string> s_systemHostNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "System", "System Idle Process", "Registry", "Memory Compression", "Secure System", "System Interrupts",
+        "smss.exe", "smss", "csrss.exe", "csrss", "wininit.exe", "wininit", "services.exe", "services",
+        "lsass.exe", "lsass", "winlogon.exe", "winlogon", "fontdrvhost.exe", "dwm.exe", "svchost.exe",
+        "WUDFHost.exe", "LsaIso.exe", "conhost.exe", "dllhost.exe", "RuntimeBroker.exe", "sihost.exe",
+        "taskhostw.exe", "ctfmon.exe", "SearchIndexer.exe", "SearchProtocolHost.exe", "SearchFilterHost.exe",
+        "spoolsv.exe", "audiodg.exe", "WmiPrvSE.exe",
+    };
 
     public static string NameFor(string processName, string? path)
     {
@@ -335,35 +463,131 @@ public static class Grouping
         return string.IsNullOrWhiteSpace(name) ? processName : name;
     }
 
-    /// <summary>Returns the stable package group key for a packaged process, or null for unpackaged processes.</summary>
-    public static string? PackageKeyFor(ProcessMetadata? metadata)
+    /// <summary>Returns the stable package or explicit AUMID group key, never exposing it as display text.</summary>
+    public static string? PackageKeyFor(ProcessMetadata? metadata) =>
+        TryPackageKey(metadata, out string? key, out _) ? key : null;
+
+    public static bool TryPackageKey(ProcessMetadata? metadata, out string? key, out ProcessIdentitySource source)
     {
+        key = null;
+        source = ProcessIdentitySource.None;
         if (metadata is null)
         {
-            return null;
+            return false;
         }
 
         string? aumid = Clean(metadata.ApplicationUserModelId);
-        string? family = Clean(metadata.PackageFamilyName)
-            ?? DeriveFamilyName(metadata.PackageFullName)
-            ?? DeriveFamilyFromAumid(aumid);
-        if (family is null)
+        string? family = Clean(metadata.PackageFamilyName) ?? DeriveFamilyName(metadata.PackageFullName);
+        if (family is not null)
         {
-            return null;
+            source = ProcessIdentitySource.PackageIdentity;
+            if (metadata.PackageIsMultiApp && aumid is not null)
+            {
+                key = Intern(AppUserModelPrefix + aumid);
+                source = ProcessIdentitySource.AppUserModelId;
+                return true;
+            }
+
+            key = Intern(PackageFamilyPrefix + family);
+            return true;
         }
 
-        if (metadata.PackageIsMultiApp && aumid is not null)
+        if (aumid is not null)
         {
-            return AppUserModelPrefix + aumid;
+            key = Intern(AppUserModelPrefix + aumid);
+            source = ProcessIdentitySource.AppUserModelId;
+            return true;
         }
 
-        return PackageFamilyPrefix + family;
+        return false;
     }
 
     public static bool IsPackageKey(string? key) =>
         !string.IsNullOrEmpty(key)
         && (key.StartsWith(PackageFamilyPrefix, StringComparison.OrdinalIgnoreCase)
+            || key.StartsWith(LegacyPackageFamilyPrefix, StringComparison.OrdinalIgnoreCase)
             || key.StartsWith(AppUserModelPrefix, StringComparison.OrdinalIgnoreCase));
+
+    public static bool IsInternalKey(string? key) =>
+        !string.IsNullOrEmpty(key)
+        && (IsPackageKey(key)
+            || key.StartsWith(ExecutablePrefix, StringComparison.OrdinalIgnoreCase)
+            || key.StartsWith(ProcessPrefix, StringComparison.OrdinalIgnoreCase));
+
+    public static ProcessIdentitySource IdentitySourceForPackageKey(string key) =>
+        key.StartsWith(AppUserModelPrefix, StringComparison.OrdinalIgnoreCase)
+            ? ProcessIdentitySource.AppUserModelId
+            : ProcessIdentitySource.PackageIdentity;
+
+    /// <summary>Normalized full executable path plus session, used only as the lower-priority fallback key.</summary>
+    public static string PathKeyFor(string path, int sessionId)
+    {
+        string raw = string.IsNullOrWhiteSpace(path) ? string.Empty : path.Trim();
+        if (raw.Length >= 2 && raw[0] == '"' && raw[^1] == '"')
+        {
+            raw = raw[1..^1].Trim();
+        }
+
+        string cacheKey = raw;
+        lock (s_cacheGate)
+        {
+            if (s_pathKeys.TryGetValue((cacheKey, sessionId), out string? cached))
+            {
+                return cached;
+            }
+        }
+
+        string normalized;
+        try
+        {
+            normalized = Path.GetFullPath(raw);
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException or IOException or System.Security.SecurityException)
+        {
+            normalized = raw.Replace('/', '\\');
+        }
+
+        if (normalized.Length > 3)
+        {
+            normalized = normalized.TrimEnd('\\');
+        }
+
+        string key = Intern(ExecutablePrefix + sessionId.ToString(System.Globalization.CultureInfo.InvariantCulture) + ":" + normalized);
+        lock (s_cacheGate)
+        {
+            if (s_pathKeys.Count >= PathCacheLimit)
+            {
+                s_pathKeys.Clear();
+            }
+
+            s_pathKeys[(cacheKey, sessionId)] = key;
+        }
+
+        return key;
+    }
+
+    public static string ProcessFallbackKey(int sessionId, uint pid, long creationTime100ns) =>
+        Intern(ProcessPrefix
+            + sessionId.ToString(System.Globalization.CultureInfo.InvariantCulture)
+            + ":"
+            + pid.ToString(System.Globalization.CultureInfo.InvariantCulture)
+            + ":"
+            + creationTime100ns.ToString(System.Globalization.CultureInfo.InvariantCulture));
+
+    public static bool IsSystemHostName(string name)
+    {
+        if (s_systemHostNames.Contains(name))
+        {
+            return true;
+        }
+
+        if (name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+        {
+            return s_systemHostNames.Contains(name[..^4]);
+        }
+
+        return s_systemHostNames.Contains(name + ".exe");
+    }
 
     public static string? DeriveFamilyName(string? packageFullName)
     {
@@ -398,6 +622,25 @@ public static class Grouping
         }
 
         return value[..separator];
+    }
+
+    private static string Intern(string key)
+    {
+        lock (s_cacheGate)
+        {
+            if (s_keyPool.TryGetValue(key, out string? existing))
+            {
+                return existing;
+            }
+
+            if (s_keyPool.Count >= KeyCacheLimit)
+            {
+                s_keyPool.Clear();
+            }
+
+            s_keyPool[key] = key;
+            return key;
+        }
     }
 
     private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();

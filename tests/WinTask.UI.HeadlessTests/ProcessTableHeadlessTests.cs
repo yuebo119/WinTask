@@ -437,12 +437,13 @@ public sealed class ProcessTableHeadlessTests
         host.RunFrames(20);
         AppModel model = page.Model!;
 
+        string zcodeKey = Grouping.PathKeyFor(@"C:\Apps\ZCode.exe", 1);
         ProcessViewRow[] initial = model.BuildViewRows();
         ProcessViewRow appSection = initial.First(r => r.IsSection && r.Row.Name == "应用");
         await Assert.That(appSection.IsExpanded).IsTrue();
         await Assert.That(appSection.Row.CpuPercent).IsNotNull();
         await Assert.That(appSection.Row.MemoryBytes).IsNotNull();
-        await Assert.That(initial.Any(r => r.IsGroup && r.GroupKey == "ZCode")).IsTrue();
+        await Assert.That(initial.Any(r => r.IsGroup && r.GroupKey == zcodeKey)).IsTrue();
 
         Element scroll = await Assert.That(host.FindAll(e => HasClass(e, "wt-pt-scroll"))).HasSingleItem();
         Rect scrollRect = scroll.GetBoundingClientRect();
@@ -460,8 +461,8 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(model.Ui.Peek().CollapsedGroups.Contains("section:apps")).IsTrue();
         ProcessViewRow[] collapsed = model.BuildViewRows();
         await Assert.That(collapsed.First(r => r.IsSection && r.Row.Name == "应用").IsExpanded).IsFalse();
-        await Assert.That(collapsed.Any(r => r.IsProcess && r.GroupKey == "ZCode")).IsFalse();
-        await Assert.That(collapsed.Any(r => r.IsGroup && r.GroupKey == "ZCode")).IsFalse();
+        await Assert.That(collapsed.Any(r => r.IsProcess && r.GroupKey == zcodeKey)).IsFalse();
+        await Assert.That(collapsed.Any(r => r.IsGroup && r.GroupKey == zcodeKey)).IsFalse();
         await Assert.That(collapsed.Any(r => r.IsProcess && r.Row.Pid == 302)).IsTrue();
         string labels = string.Join('\n', host.FindAll(e => e.GetAttribute("part") == "item").Select(e => e.GetAttribute("aria-label") ?? string.Empty));
         await Assert.That(labels).Contains($"应用（{appSection.ChildCount}），已折叠").WithComparison(StringComparison.Ordinal);
@@ -471,7 +472,7 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(model.Ui.Peek().CollapsedGroups.Contains("section:apps")).IsFalse();
         ProcessViewRow[] expanded = model.BuildViewRows();
         await Assert.That(expanded.First(r => r.IsSection && r.Row.Name == "应用").IsExpanded).IsTrue();
-        await Assert.That(expanded.Any(r => r.IsGroup && r.GroupKey == "ZCode")).IsTrue();
+        await Assert.That(expanded.Any(r => r.IsGroup && r.GroupKey == zcodeKey)).IsTrue();
     }
 
     [Test]
@@ -485,6 +486,9 @@ public sealed class ProcessTableHeadlessTests
         page.RefreshNow();
         host.RunFrames(20);
         AppModel model = page.Model!;
+        string alphaKey = Grouping.PathKeyFor(@"C:\Apps\alpha.exe", 1);
+        string betaKey = Grouping.PathKeyFor(@"C:\Apps\beta.exe", 1);
+        string winprocKey = Grouping.PathKeyFor(@"C:\Windows\System32\winproc.exe", 1);
 
         ProcessViewRow[] rows = model.BuildViewRows();
         string[] sectionKeys = rows.Where(r => r.IsSection).Select(r => r.GroupKey).ToArray();
@@ -496,12 +500,12 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(model.Ui.Peek().CollapsedGroups.Count).IsEqualTo(0);
         await Assert.That(model.Ui.Peek().ExpandedGroups.Count).IsEqualTo(0);
 
-        model.ToggleGroupCollapsed("alpha");
+        model.ToggleGroupCollapsed(alphaKey);
         host.RunFrames(20);
         rows = model.BuildViewRows();
-        await Assert.That(rows.Single(r => r.IsGroup && r.GroupKey == "alpha").IsExpanded).IsTrue();
-        await Assert.That(rows.Count(r => r.IsProcess && r.GroupKey == "alpha")).IsEqualTo(2);
-        await Assert.That(rows.Single(r => r.IsGroup && r.GroupKey == "beta").IsExpanded).IsFalse();
+        await Assert.That(rows.Single(r => r.IsGroup && r.GroupKey == alphaKey).IsExpanded).IsTrue();
+        await Assert.That(rows.Count(r => r.IsProcess && r.GroupKey == alphaKey)).IsEqualTo(2);
+        await Assert.That(rows.Single(r => r.IsGroup && r.GroupKey == betaKey).IsExpanded).IsFalse();
     }
 
     [Test]
@@ -515,8 +519,11 @@ public sealed class ProcessTableHeadlessTests
         page.RefreshNow();
         host.RunFrames(20);
         AppModel model = page.Model!;
+        string alphaKey = Grouping.PathKeyFor(@"C:\Apps\alpha.exe", 1);
+        string betaKey = Grouping.PathKeyFor(@"C:\Apps\beta.exe", 1);
+        string winprocKey = Grouping.PathKeyFor(@"C:\Windows\System32\winproc.exe", 1);
 
-        foreach (string groupKey in new[] { "alpha", "beta", "winproc" })
+        foreach (string groupKey in new[] { alphaKey, betaKey, winprocKey })
         {
             model.ToggleGroupCollapsed(groupKey);
         }
@@ -528,9 +535,9 @@ public sealed class ProcessTableHeadlessTests
 
         (string Section, string Group)[] cases =
         [
-            ("section:apps", "alpha"),
-            ("section:background", "beta"),
-            ("section:windows", "winproc"),
+            ("section:apps", alphaKey),
+            ("section:background", betaKey),
+            ("section:windows", winprocKey),
         ];
         foreach ((string section, string group) in cases)
         {
@@ -778,14 +785,15 @@ public sealed class ProcessTableHeadlessTests
         Func<CleanupSettings, LocalDataCleanupResult>? cleanup = null,
         IProcessSnapshotSource? snapshotSource = null,
         TimeProvider? timeProvider = null,
-        IProcessMetadataResolver? metadataResolver = null)
+        IProcessMetadataResolver? metadataResolver = null,
+        IWorkUnitOwnershipSource? workUnitSource = null)
     {
         var store = new SnapshotStore();
         TimeProvider time = timeProvider ?? TimeProvider.System;
         IProcessSnapshotSource processSource = snapshotSource ?? new SimpleProcessSource();
         ProcessMetadataService metadata = new(metadataResolver ?? new SimpleMetadataResolver(), timeProvider: time);
         var sampler = new SamplingCoordinator(
-            new SamplingSources(processSource),
+            new SamplingSources(processSource, WorkUnit: workUnitSource),
             store,
             time,
             new SamplingOptions { SourceBudgetMs = 500 },
@@ -5226,12 +5234,13 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(qqProcess.Is32Bit).IsTrue();
         await Assert.That(model.Snapshot.Peek().Rows.First(r => r.Pid == 100).Is32Bit).IsFalse();
 
+        string edgeKey = Grouping.PathKeyFor(@"C:\Edge\msedge.exe", 1);
         ProcessViewRow[] viewRows = model.BuildViewRows();
-        ProcessViewRow edgeGroup = viewRows.First(r => r.IsGroup && r.GroupKey == "msedge");
+        ProcessViewRow edgeGroup = viewRows.First(r => r.IsGroup && r.GroupKey == edgeKey);
         await Assert.That(edgeGroup.Row.DisplayName).IsEqualTo("Microsoft Edge");
         await Assert.That(edgeGroup.Row.Path).IsEqualTo(@"C:\Edge\msedge.exe");
         await Assert.That(viewRows.First(r => r.IsProcess && r.Row.Pid == 100).Row.DisplayName).IsEqualTo("Windows 资源管理器");
-        model.ToggleGroupCollapsed("msedge");
+        model.ToggleGroupCollapsed(edgeKey);
         host.RunFrames(20);
         List<Element> items = host.FindAll(e => e.GetAttribute("part") == "item");
         string labels = string.Join('\n', items.Select(e => e.GetAttribute("aria-label") ?? string.Empty));
@@ -5321,14 +5330,16 @@ public sealed class ProcessTableHeadlessTests
         host.RunFrames(20);
         AppModel model = page.Model!;
 
+        string zcodeKey = Grouping.PathKeyFor(@"C:\Apps\ZCode.exe", 1);
+        string magpieKey = Grouping.PathKeyFor(@"C:\Apps\magpie.exe", 1);
         ProcessViewRow[] rows = model.BuildViewRows();
-        ProcessViewRow zcode = rows.First(r => r.IsGroup && r.GroupKey == "ZCode");
+        ProcessViewRow zcode = rows.First(r => r.IsGroup && r.GroupKey == zcodeKey);
         await Assert.That(zcode.Row.DisplayName).IsEqualTo("ZCode");
         await Assert.That(zcode.Row.Path).IsEqualTo(@"C:\Apps\ZCode.exe");
-        ProcessViewRow magpie = rows.First(r => r.IsGroup && r.GroupKey == "magpie");
+        ProcessViewRow magpie = rows.First(r => r.IsGroup && r.GroupKey == magpieKey);
         await Assert.That(magpie.Row.DisplayName).IsEqualTo("magpie");
         await Assert.That(magpie.Row.Path).IsEqualTo(@"C:\Apps\magpie.exe");
-        model.ToggleGroupCollapsed("magpie");
+        model.ToggleGroupCollapsed(magpieKey);
         host.RunFrames(20);
         rows = model.BuildViewRows();
         await Assert.That(rows.First(r => r.IsProcess && r.Row.Pid == 201).Row.DisplayName).IsEqualTo("Bun");
@@ -5357,18 +5368,19 @@ public sealed class ProcessTableHeadlessTests
         host.RunFrames(20);
         AppModel model = page.Model!;
 
+        string qqKey = Grouping.ProcessFallbackKey(0, 700, 50_700);
         ProcessViewRow[] rows = model.BuildViewRows();
-        ProcessViewRow group = rows.First(r => r.IsGroup && r.GroupKey == "QQPCRTP");
+        ProcessViewRow group = rows.First(r => r.IsGroup && r.GroupKey == qqKey);
         await Assert.That(group.ChildCount).IsEqualTo(5);
         await Assert.That(group.Row.DisplayName).IsEqualTo("腾讯电脑管家");
         await Assert.That(group.Row.Path).IsEqualTo(QqDir + "QQPCTray.exe");
-        model.ToggleGroupCollapsed("QQPCRTP");
+        model.ToggleGroupCollapsed(qqKey);
         host.RunFrames(20);
         rows = model.BuildViewRows();
-        await Assert.That(rows.Count(r => r.IsProcess && r.GroupKey == "QQPCRTP")).IsEqualTo(5);
+        await Assert.That(rows.Count(r => r.IsProcess && r.GroupKey == qqKey)).IsEqualTo(5);
         ProcessViewRow windowedChild = rows.First(r => r.IsProcess && r.Row.Pid == 702);
         await Assert.That(windowedChild.Row.HasVisibleWindow).IsTrue();
-        await Assert.That(windowedChild.GroupKey).IsEqualTo("QQPCRTP");
+        await Assert.That(windowedChild.GroupKey).IsEqualTo(qqKey);
         await Assert.That(rows.Any(r => r.IsProcess && r.GroupKey == "MiniHomePagePro")).IsFalse();
 
         List<Element> items = host.FindAll(e => e.GetAttribute("part") == "item");
@@ -5389,13 +5401,14 @@ public sealed class ProcessTableHeadlessTests
         host.RunFrames(20);
         AppModel model = page.Model!;
 
+        string initialKey = Grouping.PathKeyFor(@"C:\Program Files\WindowsApps\Contoso.Calc_1.0.0.0_x64__8wekyb3d8bbwe\CalcApp.exe", 1);
         ProcessViewRow[] before = model.BuildViewRows();
-        ProcessViewRow legacyGroup = before.First(r => r.IsGroup && r.GroupKey == "CalcApp");
+        ProcessViewRow legacyGroup = before.First(r => r.IsGroup && r.GroupKey == initialKey);
         await Assert.That(legacyGroup.ChildCount).IsEqualTo(2);
         await Assert.That(legacyGroup.IsExpanded).IsFalse();
-        model.ToggleGroupCollapsed("CalcApp");
+        model.ToggleGroupCollapsed(initialKey);
         host.RunFrames(20);
-        await Assert.That(model.Ui.Peek().ExpandedGroups.Contains("CalcApp")).IsTrue();
+        await Assert.That(model.Ui.Peek().ExpandedGroups.Contains(initialKey)).IsTrue();
 
         metadataResolver.Release();
         for (int i = 0; i < 200 && runtime.Metadata.Count < 2; i++)
@@ -5407,16 +5420,16 @@ public sealed class ProcessTableHeadlessTests
         model.RefreshFromSnapshot(force: true);
         host.RunFrames(20);
 
-        const string PackageKey = "pfn:Contoso.Calc_8wekyb3d8bbwe";
-        await Assert.That(model.Ui.Peek().ExpandedGroups.Contains(PackageKey)).IsTrue().Because("an expanded exe-name group keeps its open state when package metadata replaces the key");
-        await Assert.That(model.Ui.Peek().ExpandedGroups.Contains("CalcApp")).IsFalse().Because("the superseded group key is removed");
+        const string PackageKey = "pkg:Contoso.Calc_8wekyb3d8bbwe";
+        await Assert.That(model.Ui.Peek().ExpandedGroups.Contains(PackageKey)).IsTrue().Because("an expanded path group keeps its open state when package metadata replaces the key");
+        await Assert.That(model.Ui.Peek().ExpandedGroups.Contains(initialKey)).IsFalse().Because("the superseded group key is removed");
         ProcessViewRow[] after = model.BuildViewRows();
         ProcessViewRow packageGroup = after.First(r => r.IsGroup && r.GroupKey == PackageKey);
         await Assert.That(packageGroup.IsExpanded).IsTrue();
         await Assert.That(packageGroup.ChildCount).IsEqualTo(2);
         await Assert.That(packageGroup.Row.DisplayName).IsEqualTo("计算器");
-        await Assert.That(after.Any(r => r.IsProcess && r.Row.Pid == 101 && r.GroupKey == PackageKey && r.GroupReason == ProcessGroupReason.SameIdentity)).IsTrue();
-        await Assert.That(after.Any(r => r.IsGroup && r.GroupKey == "CalcApp")).IsFalse();
+        await Assert.That(after.Any(r => r.IsProcess && r.Row.Pid == 101 && r.GroupKey == PackageKey && r.GroupReason == ProcessGroupReason.PackageIdentity)).IsTrue();
+        await Assert.That(after.Any(r => r.IsGroup && r.GroupKey == initialKey)).IsFalse();
 
         string labels = string.Join('\n', host.FindAll(e => e.GetAttribute("part") == "item").Select(e => e.GetAttribute("aria-label") ?? string.Empty));
         await Assert.That(labels).Contains("计算器").WithComparison(StringComparison.Ordinal);
@@ -8403,6 +8416,10 @@ public sealed class ProcessTableHeadlessTests
         AppModel model = page.Model!;
         model.AutoSave = false;
 
+        string zcodeKey = Grouping.PathKeyFor(@"C:\Apps\ZCode.exe", 1);
+        string conhostKey = Grouping.PathKeyFor(@"C:\Windows\System32\conhost.exe", 1);
+        string childappKey = Grouping.PathKeyFor(@"C:\Apps\childapp.exe", 1);
+        string startupappKey = Grouping.PathKeyFor(@"C:\Apps\startupapp.exe", 1);
         ProcessViewRow[] treeRows = model.BuildViewRows();
         await Assert.That(treeRows.Any(r => r.IsSection)).IsTrue().Because("default partition mode keeps Apps/Background/Windows sections");
         foreach (string groupKey in treeRows.Where(r => r.IsGroup).Select(r => r.GroupKey).Distinct(StringComparer.OrdinalIgnoreCase))
@@ -8412,12 +8429,12 @@ public sealed class ProcessTableHeadlessTests
 
         host.RunFrames(20);
         treeRows = model.BuildViewRows();
-        ProcessViewRow zcode = treeRows.First(r => r.IsGroup && r.GroupKey == "ZCode");
+        ProcessViewRow zcode = treeRows.First(r => r.IsGroup && r.GroupKey == zcodeKey);
         await Assert.That(zcode.ChildCount).IsEqualTo(2);
         await Assert.That(treeRows.Any(r => r.IsProcess && r.Row.Pid == 101 && r.GroupReason == ProcessGroupReason.ChildProcess)).IsTrue();
-        await Assert.That(treeRows.Any(r => r.IsProcess && r.Row.Pid == 102 && r.GroupKey == "conhost")).IsTrue().Because("system hosts stay outside app groups");
-        await Assert.That(treeRows.Any(r => r.IsProcess && r.Row.Pid == 301 && r.GroupKey == "childapp")).IsTrue().Because("a windowed child app is not swallowed by explorer or ZCode");
-        await Assert.That(treeRows.Any(r => r.IsProcess && r.Row.Pid == 302 && r.GroupKey == "startupapp")).IsTrue();
+        await Assert.That(treeRows.Any(r => r.IsProcess && r.Row.Pid == 102 && r.GroupKey == conhostKey)).IsTrue().Because("system hosts stay outside app groups");
+        await Assert.That(treeRows.Any(r => r.IsProcess && r.Row.Pid == 301 && r.GroupKey == childappKey)).IsTrue().Because("a windowed child app is not swallowed by explorer or ZCode");
+        await Assert.That(treeRows.Any(r => r.IsProcess && r.Row.Pid == 302 && r.GroupKey == startupappKey)).IsTrue();
 
         List<Element> items = host.FindAll(e => e.GetAttribute("part") == "item");
         Element nodeItem = items.First(e => (e.GetAttribute("aria-label") ?? string.Empty).Contains("node.exe", StringComparison.Ordinal));
@@ -8444,7 +8461,7 @@ public sealed class ProcessTableHeadlessTests
 
         ProcessViewRow[] unifiedRows = model.BuildViewRows();
         await Assert.That(unifiedRows.Any(r => r.IsSection)).IsFalse().Because("unified mode removes section headers");
-        await Assert.That(unifiedRows.Any(r => r.IsGroup && r.GroupKey == "ZCode" && r.ChildCount == 2)).IsTrue();
+        await Assert.That(unifiedRows.Any(r => r.IsGroup && r.GroupKey == zcodeKey && r.ChildCount == 2)).IsTrue();
         await Assert.That(unifiedRows.Count(r => r.IsProcess)).IsEqualTo(10);
 
         Element legacyChoice = host.FindAll(e => HasClass(e, "wt-choice") && e.GetAttribute("aria-label") == "分组方式：可执行文件名").First();
@@ -9060,5 +9077,187 @@ public sealed class ProcessTableHeadlessTests
 
         public ValueTask<Result<int>> RollbackLastAsync(CancellationToken cancellationToken = default) =>
             ValueTask.FromResult(Result<int>.Success(0));
+    }
+
+    [Test]
+    public async Task Grouping_model_is_reused_across_search_sort_fold_partition_and_language()
+    {
+        AppRuntime runtime = CreateRuntime(snapshotSource: new TreeProcessSource());
+        await runtime.Sampler.SampleOnceAsync();
+        await runtime.Sampler.SampleOnceAsync();
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames(10);
+        AppModel model = page.Model!;
+        model.AutoSave = false;
+        string zcodeKey = Grouping.PathKeyFor(@"C:\Apps\ZCode.exe", 1);
+
+        _ = model.BuildViewRows();
+        int builds = model.GroupingModelBuildCount;
+        await Assert.That(builds).IsGreaterThan(0);
+
+        model.ToggleGroupCollapsed(zcodeKey);
+        _ = model.BuildViewRows();
+        model.SetSearch("node");
+        _ = model.BuildViewRows();
+        model.SetSearch(string.Empty);
+        model.SetSort(new ProcessSort(ProcessColumnKey.Memory, Descending: true));
+        _ = model.BuildViewRows();
+        model.UpdateSettings(s => s.ProcessTable.PartitionMode = ProcessPartitionMode.Unified);
+        _ = model.BuildViewRows();
+        model.UpdateSettings(s => s.Language.Preference = LanguagePreference.English);
+        _ = model.BuildViewRows();
+        await Assert.That(model.GroupingModelBuildCount).IsEqualTo(builds).Because("search/sort/fold/partition/language projections reuse the per-snapshot grouping model");
+        model.UpdateSettings(s => s.Language.Preference = LanguagePreference.SimplifiedChinese);
+
+        await runtime.Sampler.SampleOnceAsync();
+        model.RefreshFromSnapshot(force: true);
+        _ = model.BuildViewRows();
+        await Assert.That(model.GroupingModelBuildCount).IsEqualTo(builds + 1).Because("a new snapshot rebuilds the grouping model once");
+    }
+
+    [Test]
+    public async Task Work_unit_ui_groups_hosts_into_owner_app_with_explainable_reason()
+    {
+        var ownership = new FixedWorkUnitSource(new Dictionary<uint, uint>
+        {
+            [901] = 900,
+            [902] = 900,
+        });
+        AppRuntime runtime = CreateRuntime(snapshotSource: new WorkUnitUiProcessSource(), workUnitSource: ownership);
+        await runtime.Sampler.SampleOnceAsync();
+        await runtime.Sampler.SampleOnceAsync();
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames(20);
+        AppModel model = page.Model!;
+        model.AutoSave = false;
+
+        string ownerKey = Grouping.PathKeyFor(@"C:\Apps\OwnerApp.exe", 1);
+        ProcessViewRow[] view = model.BuildViewRows();
+        ProcessViewRow group = view.First(r => r.IsGroup && r.GroupKey == ownerKey);
+        await Assert.That(group.ChildCount).IsEqualTo(3);
+        await Assert.That(group.Row.DisplayName).IsEqualTo("OwnerApp");
+
+        model.ToggleGroupCollapsed(ownerKey);
+        host.RunFrames(20);
+        view = model.BuildViewRows();
+        await Assert.That(view.Any(r => r.IsProcess && r.Row.Pid == 901 && r.GroupReason == ProcessGroupReason.WorkUnitOwner)).IsTrue();
+        List<Element> items = host.FindAll(e => e.GetAttribute("part") == "item");
+        string labels = string.Join('\n', items.Select(e => e.GetAttribute("aria-label") ?? string.Empty));
+        await Assert.That(labels).Contains("OwnerApp (OwnerApp.exe) 分组，3 个进程").WithComparison(StringComparison.Ordinal);
+        await Assert.That(labels).Contains("归属原因 Work Unit 应用归属").WithComparison(StringComparison.Ordinal);
+        await Assert.That(labels).DoesNotContain(ownerKey);
+        await Assert.That(host.Root.RootElement.TextContent).DoesNotContain(ownerKey);
+
+        ProcessRowView ownerRow = model.Snapshot.Peek().Rows.First(r => r.Pid == 900);
+        model.OpenDetail(ownerRow);
+        host.RunFrames(20);
+        string detail = host.Root.RootElement.TextContent;
+        await Assert.That(detail).Contains("分组").WithComparison(StringComparison.Ordinal);
+        await Assert.That(detail).Contains("OwnerApp").WithComparison(StringComparison.Ordinal);
+        await Assert.That(detail).DoesNotContain(ownerKey);
+        await Assert.That(detail).DoesNotContain("exe:");
+    }
+
+    [Test]
+    public async Task Package_group_labels_and_detail_never_expose_internal_keys()
+    {
+        var metadataResolver = new GatedPackageMetadataResolver();
+        AppRuntime runtime = CreateRuntime(snapshotSource: new PackagedProcessSource(), metadataResolver: metadataResolver);
+        await runtime.Sampler.SampleOnceAsync();
+        await runtime.Sampler.SampleOnceAsync();
+        metadataResolver.Release();
+        for (int i = 0; i < 200 && runtime.Metadata.Count < 2; i++)
+        {
+            await Task.Delay(10);
+        }
+
+        await Assert.That(runtime.Metadata.Count).IsEqualTo(2);
+        await runtime.Sampler.SampleOnceAsync();
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames(20);
+        AppModel model = page.Model!;
+        model.AutoSave = false;
+
+        const string PackageKey = "pkg:Contoso.Calc_8wekyb3d8bbwe";
+        ProcessViewRow[] view = model.BuildViewRows();
+        ProcessViewRow group = view.First(r => r.IsGroup && r.GroupKey == PackageKey);
+        await Assert.That(group.Row.DisplayName).IsEqualTo("计算器");
+        string text = host.Root.RootElement.TextContent;
+        List<Element> items = host.FindAll(e => e.GetAttribute("part") == "item");
+        string labels = string.Join('\n', items.Select(e => e.GetAttribute("aria-label") ?? string.Empty));
+        await Assert.That(text).DoesNotContain("pkg:");
+        await Assert.That(labels).DoesNotContain("pkg:");
+        await Assert.That(text).DoesNotContain("exe:");
+
+        ProcessRowView rootRow = model.Snapshot.Peek().Rows.First(r => r.Pid == 100);
+        model.OpenDetail(rootRow);
+        host.RunFrames(20);
+        string detail = host.Root.RootElement.TextContent;
+        await Assert.That(detail).Contains("计算器").WithComparison(StringComparison.Ordinal);
+        await Assert.That(detail).DoesNotContain("pkg:");
+        await Assert.That(detail).DoesNotContain("exe:");
+    }
+
+    private sealed class FixedWorkUnitSource : IWorkUnitOwnershipSource
+    {
+        private readonly WorkUnitOwnershipBatch _batch;
+
+        public FixedWorkUnitSource(IReadOnlyDictionary<uint, uint> owners) => _batch = new WorkUnitOwnershipBatch(owners);
+
+        public ValueTask<Result<WorkUnitOwnershipBatch>> ReadAsync(CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(Result<WorkUnitOwnershipBatch>.Success(_batch));
+    }
+
+    private sealed class WorkUnitUiProcessSource : IProcessSnapshotSource
+    {
+        private int _calls;
+
+        private static RawProcessSample Sample(uint pid, string name, string path, bool visible) =>
+            new(
+                new ProcessKey(pid, 80_000 + pid),
+                0,
+                name,
+                path,
+                0,
+                4,
+                10,
+                8,
+                1,
+                1024,
+                2048,
+                4096,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                false,
+                false,
+                false,
+                visible);
+
+        public ValueTask<Result<RawProcessBatch>> ReadAsync(CancellationToken cancellationToken = default)
+        {
+            _calls++;
+            RawProcessSample[] processes =
+            [
+                Sample(900, "OwnerApp.exe", @"C:\Apps\OwnerApp.exe", true),
+                Sample(901, "host.exe", @"C:\Apps\host.exe", false),
+                Sample(902, "host.exe", @"C:\Apps\host.exe", false),
+            ];
+            return ValueTask.FromResult(Result<RawProcessBatch>.Success(new RawProcessBatch(
+                processes,
+                CpuSystemMetrics.Unavailable,
+                MemorySystemMetrics.Unavailable,
+                DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                _calls)));
+        }
     }
 }

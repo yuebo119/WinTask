@@ -10,6 +10,7 @@ public sealed class WindowsPlatformServices : IDisposable
         TimeProvider = timeProvider ?? TimeProvider.System;
         SnapshotSource = new NativeProcessSnapshotSource(TimeProvider);
         GpuSource = new PdhGpuSource(TimeProvider);
+        WorkUnitSource = new PdhWorkUnitSource();
         DiskSource = new DiskMetricsSource(TimeProvider);
         NetworkSource = new NetworkMetricsSource(TimeProvider);
         EtwNetworkSource = new EtwNetworkSource(TimeProvider);
@@ -36,6 +37,8 @@ public sealed class WindowsPlatformServices : IDisposable
     public NativeProcessSnapshotSource SnapshotSource { get; }
 
     public PdhGpuSource GpuSource { get; }
+
+    public PdhWorkUnitSource WorkUnitSource { get; }
 
     public DiskMetricsSource DiskSource { get; }
 
@@ -81,6 +84,7 @@ public sealed class WindowsPlatformServices : IDisposable
     {
         SnapshotSource.Dispose();
         GpuSource.Dispose();
+        WorkUnitSource.Dispose();
         DiskSource.Dispose();
         EtwNetworkSource.Dispose();
         ProcessLifecycleSource.Dispose();

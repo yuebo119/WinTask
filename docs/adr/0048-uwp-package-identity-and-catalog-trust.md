@@ -1,6 +1,6 @@
 # ADR-0048：UWP/打包应用窗口归属与身份聚合、Windows Catalog 文件信任校验补齐
 
-- 状态：已接受
+- 状态：已接受（包键前缀 `pfn:` 与分组优先级/成员原因由 ADR-0050 修订为 `pkg:`、Work Unit 优先与 `PackageIdentity`/`AppUserModelId` 原因；窗口归属与 Catalog 校验保持不变）
 - 日期：2026-12-26
 - 关联：ADR-0032、ADR-0036、ADR-0037、ADR-0047、`src/WinTask.Windows/WindowsNative.cs`、`src/WinTask.Windows/WindowsPackageIdentity.cs`、`src/WinTask.Windows/WindowsFileTrust.cs`、`src/WinTask.Engine/ProcessViewLogic.cs`、`src/WinTask.UI/AppModel.cs`、`src/WinTask.UI/ProcessIconCache.cs`
 
