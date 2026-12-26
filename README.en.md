@@ -6,7 +6,7 @@
   <p>
     <a href="https://github.com/yuebo119/WinTask"><img src="assets/branding/wintask-badge.svg" alt="WinTask 0.3.0" /></a>
     <a href="https://github.com/yuebo119/WinTask/actions/workflows/ci.yml"><img src="https://github.com/yuebo119/WinTask/actions/workflows/ci.yml/badge.svg?branch=main&style=flat-square" alt="CI" /></a>
-    <a href="https://awaui.com"><img src="assets/branding/awaui-badge.svg" alt="AwAUI 0.3.11" /></a>
+    <a href="https://awaui.com"><img src="assets/branding/awaui-badge.svg" alt="AwAUI 0.3.25" /></a>
     <a href="https://github.com/yuebo119/WinTask/releases"><img src="https://img.shields.io/badge/release-0.3.0-2563EB?style=flat-square&logo=github&logoColor=white" alt="0.3.0" /></a>
     <a href="#download-and-run"><img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D4?style=flat-square" alt="Windows 10 | 11" /></a>
   </p>
@@ -72,7 +72,7 @@ WinTask is a Windows Task Manager replacement written in C# 15 / .NET 11: a sing
 | Area | Approach |
 |---|---|
 | Language and runtime | C# 15 / .NET 11 (`net11.0`), NativeAOT single-file publishing; x64 first, ARM64 later |
-| UI and rendering | AwAUI 0.3.11 + Shadcn + Tailwind v4 + Lucide icons; custom virtualized `ProcessTable` (DOM header + native scroll + `DrawingSurface` body) and lightweight SVG/`DrawingSurface` charts |
+| UI and rendering | AwAUI 0.3.25 + Shadcn + Tailwind v4 + Lucide icons; custom virtualized `ProcessTable` (DOM header + native scroll + `DrawingSurface` body) and lightweight SVG/`DrawingSurface` charts |
 | Windows collection and interop | NT API, ETW, PDH, DXGI, IP Helper, SCM, Restart Manager; source-generated `LibraryImport` / `GeneratedComInterface`; no WMI, reflection, `dynamic` or EF Core |
 | Architecture and data flow | `Domain → Engine → Windows/Storage → UI → Desktop` one-way layering; columnar SoA snapshots + pooled immutable snapshot leases; UI reads snapshots only; commands async through policy/permission pipeline; lightweight CQS |
 | Storage and data | Source-generated `System.Text.Json` settings (atomic writes/migration/corrupt fallback); history uses single WAL SQLite (Microsoft.Data.Sqlite 11.0.1 + SQLite 3.55.0); `.wtrace` is ZIP + SQLite + manifest; NativeAOT single file embeds the native library and verifies SHA-256 on extraction |

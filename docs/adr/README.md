@@ -86,3 +86,4 @@
 | [0054](0054-bluetooth-visible-only-when-radio-on-and-connected-battery.md) | 蓝牙仅在开启时显示，已连接设备电量只读展示（PnP 设备属性） | 已接受（2026-12-27） |
 | [0055](0055-network-page-wifi-fields-byte-rates-ipv6-and-device-card-availability.md) | 网络页 Wi-Fi 字段、字节速率、IPv6 单行与设备性能卡可用性显隐 | 已接受（2026-12-27） |
 | [0056](0056-unified-drag-resize-constraints-and-minimums.md) | 统一拖拽缩放约束与最小尺寸收紧（`ResizeConstraints`、`ResizeInteraction`） | 已接受（2026-12-27） |
+| [0057](0057-awaui-0.3.25-upgrade.md) | AwAUI 0.3.25 升级与适配（依赖锁定、无破坏性 API 适配、黄金基线与 AOT 发布） | 已接受（2026-12-27） |
