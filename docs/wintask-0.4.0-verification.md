@@ -451,3 +451,20 @@
   2. 真机窗口内开关蓝牙的即时显隐与实时电量刷新未做人工截图/交互确认（由 Headless 状态机、TTL 刷新与真实探针覆盖）。
   3. 仅验证单台双模蓝牙耳机；其他耳机/键鼠/仅 BLE/仅经典/多连接设备的 PnP 电量可用性、Win11 23H2+ 硬件与不同驱动行为未验证。
   4. GATT 电量、`FromIdAsync`、配对/连接/写入无线电与断开设备旧电量展示按设计不做。
+
+## 44. 网络页 Wi-Fi 字段、字节速率、IPv6 单行与设备性能卡可用性显隐
+
+- **需求**：以太网页面不显示 SSID/信号强度（仅 Wi-Fi 显示）；IPv6 地址单行显示；保留原有发送/接收 Kbps/Mbps 显示并在下方补充 `KB/s`/`MB/s` 直观速度；GPU、无线网卡、电池、蓝牙仅在状态可正常读取时显示性能页监视窗口，检测不到状态时不显示。
+- **实现（ADR-0055）**：
+  1. `NetworkAdapterMetrics` 追加 `IsWireless`（接口类型 71）与 `HasWirelessStatus`（本次 WLAN 当前连接/PHY 解析成功）；`NetworkProbe`/`NetworkMetricsSource` 填充，`--cli`/历史/导出 schema 不变。概览统计仅在 `IsWireless` 时渲染 `SSID`/`信号强度` 两行；Wi-Fi 缺测显示 `—`（真实 `0%` 保留），以太网/虚拟适配器不显示这两行，`DNS 名称` 等其余字段不变。
+  2. 概览 IPv6 行使用 `.wt-hw-row.is-ipv6 .wt-hw-val` 单行（`white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 11px; letter-spacing: -0.02em`，窄窗 10/9.5 px）并设置 `title` 完整地址；详情 `.wt-kv-value.is-ipv6` 同样单行并保留完整 `title`/文本。
+  3. 新增 `MetricFormatter.FormatNetworkByteRate(double? mbps)`（1000 进制：`B/s`/`KB/s`/`MB/s`/`GB/s`/`TB/s`，1 Mbps = 125 KB/s，`null→—`、真实 0→`0 B/s`、负值按 0）。概览 `发送`/`接收` 原 `Kbps/Mbps` 主值保留，下方 `.wt-sr-alt` 副行显示字节速率；详情流量统计新增 `发送速度`/`接收速度` 项。无新采样源。
+  4. 可用性：无线适配器需 `HasWirelessStatus=true`；GPU 仅 `UtilizationPercent.HasValue`（真实 0% 可用）；电池需 `IsPresent && ChargePercent.HasValue`（真实 0% 可用）；蓝牙保持仅 `IsPresent && RadioState=On`；无活动适配器时删除“未检测到活动适配器”占位网络卡。资源按 `Id` 保持选中：仅位移时保留，选中卡消失时临时回退首项并缓存缺失 `Id`，恢复且未改选时回到原页。
+  5. 测试夹具同步：新增 Domain `FormatNetworkByteRate` 边界、Headless Wi-Fi/以太网字段行与缺测语义、概览字节速率副行与详情速度行、IPv6 概览/详情单行与 960×600 适配、GPU/无线/电池/蓝牙不可用隐藏与真实 0 恢复及选中回退、Windows 集成 802.11 标志断言；GoldenShots 英文扫描夹具标记 Wi-Fi 以覆盖 SSID/信号词条。
+- **自动化验证**：Release 构建 0 警告/0 错误；全量串行测试 **408/408** 通过（Domain 21、Engine 142、Architecture 21、Windows 集成 72、UI Headless 152，0 跳过）；`dotnet format --verify-no-changes` 退出码 0；英文 UI 扫描通过；`dotnet list WinTask.slnx package --vulnerable --include-transitive` 无易受攻击包（16 项目均为“没有易受攻击的包”）。
+- **AOT 发布**：`artifacts/publish/win-x64/WinTask.exe` **30,271,488 字节**，SHA-256 `a68da4b2b32ca6d4e030520964ab62a2cc6180ef30ce4b4df11f34289faf483d`；`--version` 输出 `WinTask 0.3.0`；`--sampling-probe --sampling-probe-seconds 3` 退出码 0（Battery/PDH WorkUnit 等源 Fresh）；`--cli performance --json` 退出码 0、`ok=true`、`networks=1`（当前活动以太网）。
+- **未验证/限制（不计为通过）**：
+  1. 本机当前为活动以太网、Wi-Fi 未连接：未在真实 Wi-Fi 连接上目测 SSID/信号行及断开隐藏；由 Headless Wi-Fi 夹具与真实 `NetworkMetricsSource` 标志断言覆盖。
+  2. IPv6 单行以 39 字符完整 8 组地址在 1240×800 与 960×600 Headless 几何验证；窄窗可能省略并依赖 `title` 显示完整值，未逐窗人工截图确认。
+  3. 未在真机逐项触发 GPU 不可用/无电池/无线开关切换画面；由 Headless 可用性与恢复测试、真实源条件覆盖（蓝牙真机状态见 §43）。
+- **原始数据位置（本地、不入库）**：`local/aot-performance-json.txt`（仅解析计数，未入库）。

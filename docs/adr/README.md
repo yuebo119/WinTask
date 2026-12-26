@@ -84,3 +84,4 @@
 | [0052](0052-latest-truth-sampling-and-freshness.md) | Latest-Truth 实时采样、源级新鲜度与无 barrier 发布语义 | 已接受（2026-12-26） |
 | [0053](0053-bluetooth-readonly-page-and-winrt-exception.md) | 蓝牙只读性能页与 WinRT 窄例外（BT-01 B0 闸门） | 已接受（2026-12-26；可见性与电量由 0054 修订） |
 | [0054](0054-bluetooth-visible-only-when-radio-on-and-connected-battery.md) | 蓝牙仅在开启时显示，已连接设备电量只读展示（PnP 设备属性） | 已接受（2026-12-27） |
+| [0055](0055-network-page-wifi-fields-byte-rates-ipv6-and-device-card-availability.md) | 网络页 Wi-Fi 字段、字节速率、IPv6 单行与设备性能卡可用性显隐 | 已接受（2026-12-27） |

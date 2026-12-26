@@ -149,6 +149,12 @@ public sealed record NetworkAdapterMetrics
 
     /// <summary>True when the cached static metadata was retained after a failed topology refresh.</summary>
     public bool IsMetadataStale { get; init; }
+
+    /// <summary>True for IEEE 802.11 (Wi-Fi) interfaces; false for Ethernet/VPN/virtual adapters.</summary>
+    public bool IsWireless { get; init; }
+
+    /// <summary>True when the current Wi-Fi association/PHY status was read; false for non-Wi-Fi or unavailable status.</summary>
+    public bool HasWirelessStatus { get; init; }
 }
 
 /// <summary>One GPU engine utilization reading.</summary>

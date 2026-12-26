@@ -428,7 +428,7 @@ internal static class Program
         {
             NetworkAdapterMetrics adapter = perfSnapshot.System.NetworkAdapters[i];
             adaptersWithWifi.Add(i == 0
-                ? adapter with { Ssid = "Home Network", SignalQualityPercent = 73, DnsName = "corp.example" }
+                ? adapter with { Ssid = "Home Network", SignalQualityPercent = 73, DnsName = "corp.example", IsWireless = true, HasWirelessStatus = true }
                 : adapter);
         }
 

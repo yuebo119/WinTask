@@ -204,6 +204,33 @@ public static class MetricFormatter
         return string.Create(provider ?? CultureInfo.CurrentCulture, $"{mbps.Value * 125d:0.0} KB/s");
     }
 
+    private static readonly string[] s_networkByteRateUnits = ["B/s", "KB/s", "MB/s", "GB/s", "TB/s"];
+
+    /// <summary>
+    /// Intuitive byte rate derived from Mbps using 1000-base network units (1 Mbps = 125 KB/s):
+    /// e.g. 0.008 Mbps → "1.0 KB/s", 80 Mbps → "10.0 MB/s". Null stays N/A; 0 is a real rate.
+    /// </summary>
+    public static string FormatNetworkByteRate(double? mbps, IFormatProvider? provider = null)
+    {
+        if (mbps is null)
+        {
+            return NotAvailable;
+        }
+
+        double value = Math.Max(0d, mbps.Value) * 125_000d;
+        int unit = 0;
+        while (value >= 1000d && unit < s_networkByteRateUnits.Length - 1)
+        {
+            value /= 1000d;
+            unit++;
+        }
+
+        IFormatProvider fmt = provider ?? CultureInfo.CurrentCulture;
+        return unit == 0
+            ? string.Create(fmt, $"{value:0} {s_networkByteRateUnits[0]}")
+            : string.Create(fmt, $"{value:0.0} {s_networkByteRateUnits[unit]}");
+    }
+
     public static string FormatPowerLevel(ProcessPowerLevel? level) => level switch
     {
         ProcessPowerLevel.VeryLow => "非常低",

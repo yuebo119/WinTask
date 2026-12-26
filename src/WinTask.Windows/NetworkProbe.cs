@@ -30,7 +30,9 @@ internal sealed record AdapterSnapshot(
     bool IsVirtual,
     string? Ssid = null,
     int? SignalQualityPercent = null,
-    bool IsMetadataStale = false);
+    bool IsMetadataStale = false,
+    bool IsWireless = false,
+    bool HasWirelessStatus = false);
 
 internal readonly record struct NetworkInterfaceSignature(ulong InterfaceLuid, uint InterfaceIndex, uint OperStatus);
 
@@ -319,11 +321,14 @@ internal static unsafe class NetworkProbe
                 string alias = string.IsNullOrWhiteSpace(row.Alias) ? meta?.Name ?? row.Alias : row.Alias;
                 string? description = string.IsNullOrWhiteSpace(row.Description) ? meta?.Description : row.Description;
                 string? mac = row.Mac ?? meta?.MacAddress;
+                bool isWireless = row.Type == 71;
+                bool hasWirelessStatus = false;
                 string? adapterType = AdapterTypeName(row.Type);
                 string? ssid = null;
                 int? signalPercent = null;
-                if (row.Type == 71 && WlanProbe.TryGetCurrentConnection(row.InterfaceGuid, out WlanConnectionInfo wlan))
+                if (isWireless && WlanProbe.TryGetCurrentConnection(row.InterfaceGuid, out WlanConnectionInfo wlan))
                 {
+                    hasWirelessStatus = true;
                     if (WlanProbe.PhyTypeLabel(wlan.PhyType) is { } phyLabel)
                     {
                         adapterType = phyLabel;
@@ -367,7 +372,9 @@ internal static unsafe class NetworkProbe
                     !isHardware,
                     ssid,
                     signalPercent,
-                    metadataStale));
+                    metadataStale,
+                    isWireless,
+                    hasWirelessStatus));
             }
 
             result.Sort((a, b) =>

@@ -106,6 +106,8 @@ public sealed class NetworkMetricsSource : INetworkSource, IRateBaselineSource
                 Ssid = adapter.Ssid,
                 SignalQualityPercent = adapter.SignalQualityPercent,
                 IsMetadataStale = metadataStale || adapter.IsMetadataStale,
+                IsWireless = adapter.IsWireless,
+                HasWirelessStatus = adapter.HasWirelessStatus,
             });
         }
 

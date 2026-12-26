@@ -956,6 +956,7 @@ public static class ShellStyles
         .wt-page-performance .wt-stat-swatch.swatch-receive { background: #3b82f6; }
         .wt-page-performance .wt-sr-val { color: var(--wt-fg2); font-size: 24px; font-weight: 400; line-height: 1.15; letter-spacing: -0.01em; text-align: left; font-variant-numeric: tabular-nums; white-space: nowrap; justify-self: start; }
         .wt-page-performance .wt-stats-card.is-network .wt-sr-val { font-size: 28px; }
+        .wt-page-performance .wt-sr-alt { color: var(--wt-muted-fg); font-size: 12px; font-weight: 400; line-height: 1.2; white-space: nowrap; font-variant-numeric: tabular-nums; margin-top: 1px; }
         .wt-page-performance .wt-res-bt-tile {
             flex: 0 0 30%; width: 30%; min-width: 64px; max-width: 104px; align-self: stretch; max-height: 56px; margin: auto 0;
             display: flex; align-items: center; justify-content: center; border-radius: 6px; border: none;
@@ -1000,6 +1001,8 @@ public static class ShellStyles
         .wt-page-performance .wt-hw-label { font-size: 12px; font-weight: 400; color: var(--wt-muted-fg); white-space: nowrap; min-width: 0; flex: none; }
         .wt-page-performance .wt-hw-label::after { content: ":"; }
         .wt-page-performance .wt-hw-val { font-size: 13px; font-weight: 400; color: var(--wt-fg2); font-variant-numeric: tabular-nums; white-space: normal; overflow-wrap: anywhere; text-align: right; min-width: 0; }
+        .wt-page-performance .wt-hw-row.is-ipv6 .wt-hw-val { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 11px; letter-spacing: -0.02em; }
+        .wt-page-performance .wt-kv-value.is-ipv6 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 11px; letter-spacing: -0.02em; }
         .wt-page-performance .wt-extra-block { flex: none; margin-top: 2px; padding-top: 0; border-top: none; display: flex; flex-direction: column; gap: 8px; min-height: 0; }
         .wt-page-performance .wt-extra-block.wt-extra-chart { flex: 1 1 0; overflow: hidden; }
         .wt-page-performance .wt-extra-block.wt-extra-chart .wt-extra-head { flex: none; }
@@ -1460,10 +1463,13 @@ public static class ShellStyles
             .wt-page-performance .wt-sr-label { font-size: 11.5px; }
             .wt-page-performance .wt-sr-val { font-size: 22px; }
             .wt-page-performance .wt-stats-card.is-network .wt-sr-val { font-size: 25px; }
+            .wt-page-performance .wt-sr-alt { font-size: 11px; }
             .wt-page-performance .wt-hw-rows { gap: 2px; }
             .wt-page-performance .wt-hw-row { gap: 10px; padding: 0; }
             .wt-page-performance .wt-hw-label { font-size: 11.5px; }
             .wt-page-performance .wt-hw-val { font-size: 12.5px; }
+            .wt-page-performance .wt-hw-row.is-ipv6 .wt-hw-val { font-size: 10px; }
+            .wt-page-performance .wt-kv-value.is-ipv6 { font-size: 10.5px; }
             .wt-page-performance .wt-metric-tip { display: none; }
             .wt-page-performance .wt-chart-plot, .wt-page-performance .wt-chart-host { min-height: 0; }
             .wt-detail-grid { grid-template-columns: minmax(0, 1fr); }
@@ -1515,9 +1521,11 @@ public static class ShellStyles
             .wt-page-performance .wt-sr-label { font-size: 11px; }
             .wt-page-performance .wt-sr-val { font-size: 20px; }
             .wt-page-performance .wt-stats-card.is-network .wt-sr-val { font-size: 22px; }
+            .wt-page-performance .wt-sr-alt { font-size: 10.5px; }
             .wt-page-performance .wt-hw-rows { gap: 1px; }
             .wt-page-performance .wt-hw-label { font-size: 11px; }
             .wt-page-performance .wt-hw-val { font-size: 12px; }
+            .wt-page-performance .wt-hw-row.is-ipv6 .wt-hw-val { font-size: 9.5px; }
             .wt-page-performance .wt-chart-plot, .wt-page-performance .wt-chart-host { min-height: 0; }
             .wt-page-performance .wt-cores-block.expanded .wt-cores-grid { gap: 6px; }
             .wt-page-performance .wt-cores-block.expanded .wt-core { padding: 3px 5px; gap: 2px; }

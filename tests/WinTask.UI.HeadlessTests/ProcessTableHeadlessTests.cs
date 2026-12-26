@@ -3345,7 +3345,7 @@ public sealed class ProcessTableHeadlessTests
         {
             (PerformanceResourceKind.Memory, "已用内存 / 物理内存总量", 6, 4),
             (PerformanceResourceKind.Disk, "磁盘活动时间占比", 4, 6),
-            (PerformanceResourceKind.Network, "接收与发送总吞吐量", 2, 9),
+            (PerformanceResourceKind.Network, "接收与发送总吞吐量", 2, 7),
             (PerformanceResourceKind.Battery, "剩余电量 · 使用中（放电）", 5, 5),
         };
 
@@ -4008,6 +4008,8 @@ public sealed class ProcessTableHeadlessTests
             Ssid = "Home Network",
             SignalQualityPercent = 73,
             DnsName = "corp.example",
+            IsWireless = true,
+            HasWirelessStatus = true,
         };
         SystemMetrics withWifi = snapshot.System with { NetworkAdapters = [wifi] };
         model.Snapshot.Value = snapshot with { System = withWifi };
@@ -4029,22 +4031,254 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(factsText).Contains("DNS 名称");
         await Assert.That(factsText).Contains("corp.example");
 
-        // Missing Wi-Fi metadata shows — (never 0% or a fabricated name).
+        // Connected Wi-Fi with missing metadata still shows its Wi-Fi rows as — (never 0% or a fabricated name).
         SnapshotView current = model.Snapshot.Peek();
-        NetworkAdapterMetrics ethernet = wifi with { Ssid = null, SignalQualityPercent = null, DnsName = null, AdapterType = "Ethernet 802.3" };
-        model.Snapshot.Value = current with { System = current.System with { NetworkAdapters = [ethernet] } };
+        NetworkAdapterMetrics wifiMissing = wifi with { Ssid = null, SignalQualityPercent = null, DnsName = null };
+        model.Snapshot.Value = current with { System = current.System with { NetworkAdapters = [wifiMissing] } };
         model.UpdateUi(s => s with { SettingsRevision = s.SettingsRevision + 1 });
         host.RunFrames(20);
         Element unknownFacts = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-hw-rows"))).HasSingleItem();
+        bool sawSsid = false;
+        bool sawSignal = false;
+        bool sawDns = false;
         foreach (Element row in unknownFacts.Children.Where(child => HasClassToken(child, "wt-hw-row")))
         {
             string text = row.TextContent;
-            if (text.Contains("SSID", StringComparison.Ordinal) || text.Contains("信号强度", StringComparison.Ordinal) || text.Contains("DNS 名称", StringComparison.Ordinal))
+            if (text.Contains("SSID", StringComparison.Ordinal))
             {
+                sawSsid = true;
                 await Assert.That(text).Contains("—");
-                await Assert.That(text).DoesNotContain("0%");
             }
+
+            if (text.Contains("信号强度", StringComparison.Ordinal))
+            {
+                sawSignal = true;
+                await Assert.That(text).Contains("—");
+            }
+
+            if (text.Contains("DNS 名称", StringComparison.Ordinal))
+            {
+                sawDns = true;
+                await Assert.That(text).Contains("—");
+            }
+
+            await Assert.That(text).DoesNotContain("0%");
         }
+
+        await Assert.That(sawSsid && sawSignal && sawDns).IsTrue();
+
+        // Ethernet hides SSID and signal strength rows entirely; DNS stays with the same missing-value rule.
+        current = model.Snapshot.Peek();
+        NetworkAdapterMetrics ethernet = wifi with
+        {
+            Name = "以太网",
+            AdapterType = "Ethernet 802.3",
+            Ssid = null,
+            SignalQualityPercent = null,
+            DnsName = null,
+            IsWireless = false,
+            HasWirelessStatus = false,
+        };
+        model.Snapshot.Value = current with { System = current.System with { NetworkAdapters = [ethernet] } };
+        model.UpdateUi(s => s with { SettingsRevision = s.SettingsRevision + 1 });
+        host.RunFrames(20);
+        Element ethernetFacts = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-hw-rows"))).HasSingleItem();
+        string ethernetFactsText = string.Join(" | ", ethernetFacts.Children.Select(child => child.TextContent));
+        await Assert.That(ethernetFactsText).DoesNotContain("SSID");
+        await Assert.That(ethernetFactsText).DoesNotContain("信号强度");
+        await Assert.That(ethernetFactsText).Contains("DNS 名称");
+        await Assert.That(ethernetFactsText).Contains("—");
+    }
+
+    [Test]
+    public async Task PerformancePage_network_shows_human_byte_rates_below_existing_rates_and_single_line_ipv6()
+    {
+        AppRuntime runtime = CreateRuntime();
+        await runtime.Sampler.SampleOnceAsync();
+        var settings = ChineseSettings();
+        settings.Startup.DefaultPage = AppPage.Performance;
+        var page = new ShellPage { Runtime = runtime, Settings = settings, AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames(20);
+        AppModel model = page.Model!;
+        InjectPeripheralMetrics(model);
+        SnapshotView snapshot = model.Snapshot.Peek();
+        const string ipv6 = "2408:8207:5432:a842:9ed3:4a40:4d8c:71ae";
+        NetworkAdapterMetrics adapter = snapshot.System.NetworkAdapters[0] with
+        {
+            SendMbps = MetricValue<double>.Valid(0.008, MetricSource.Win32),
+            ReceiveMbps = MetricValue<double>.Valid(80, MetricSource.Win32),
+            SendBytesPerSecond = 1_000,
+            ReceiveBytesPerSecond = 10_000_000,
+            Ipv6 = ipv6,
+        };
+        SystemMetrics system = snapshot.System with { NetworkAdapters = [adapter] };
+        model.Snapshot.Value = snapshot with { System = system };
+        model.UpdateUi(s => s with { SettingsRevision = s.SettingsRevision + 1 });
+        host.RunFrames(20);
+
+        List<PerformanceResource> resources = PerformancePage.BuildResources(model, model.Snapshot.Peek());
+        int networkIndex = resources.FindIndex(resource => resource.Kind == PerformanceResourceKind.Network);
+        await Assert.That(networkIndex).IsGreaterThanOrEqualTo(0);
+        model.SelectResource(networkIndex);
+        host.RunFrames(20);
+
+        List<Element> statRows = host.FindAll(e => HasClassToken(e, "wt-stat-row")).ToList();
+        await Assert.That(statRows.Count).IsEqualTo(2);
+        Element sendVal = statRows[0].Children.First(child => HasClassToken(child, "wt-sr-val"));
+        Element sendAlt = statRows[0].Children.First(child => HasClassToken(child, "wt-sr-alt"));
+        Element receiveVal = statRows[1].Children.First(child => HasClassToken(child, "wt-sr-val"));
+        Element receiveAlt = statRows[1].Children.First(child => HasClassToken(child, "wt-sr-alt"));
+        await Assert.That(sendVal.TextContent).IsEqualTo("8.0 Kbps").Because("existing Kbps/Mbps rate stays the primary value");
+        await Assert.That(sendAlt.TextContent).IsEqualTo("1.0 KB/s");
+        await Assert.That(receiveVal.TextContent).IsEqualTo("80.00 Mbps").Because("existing Kbps/Mbps rate stays the primary value");
+        await Assert.That(receiveAlt.TextContent).IsEqualTo("10.0 MB/s");
+        await Assert.That(sendAlt.GetBoundingClientRect().Top).IsGreaterThanOrEqualTo(sendVal.GetBoundingClientRect().Bottom - 1f).Because("human byte rate sits below the primary send rate");
+        await Assert.That(receiveAlt.GetBoundingClientRect().Top).IsGreaterThanOrEqualTo(receiveVal.GetBoundingClientRect().Bottom - 1f).Because("human byte rate sits below the primary receive rate");
+
+        Element ipv6Row = host.FindAll(e => HasClassToken(e, "wt-hw-row") && HasClassToken(e, "is-ipv6")).Single();
+        Element ipv6Val = ipv6Row.Children.First(child => HasClassToken(child, "wt-hw-val"));
+        await Assert.That(ipv6Val.TextContent).IsEqualTo(ipv6);
+        await Assert.That(ipv6Row.GetAttribute("title")).IsEqualTo(ipv6);
+        await Assert.That(ipv6Row.GetBoundingClientRect().Height).IsLessThan(24f).Because("IPv6 uses a single line instead of wrapping");
+        string css = ShellStyles.Css;
+        await Assert.That(css).Contains(".wt-page-performance .wt-hw-row.is-ipv6 .wt-hw-val { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 11px; letter-spacing: -0.02em; }");
+        await Assert.That(css).Contains(".wt-page-performance .wt-sr-alt { color: var(--wt-muted-fg); font-size: 12px; font-weight: 400; line-height: 1.2; white-space: nowrap; font-variant-numeric: tabular-nums; margin-top: 1px; }");
+
+        host.Resize(960, 600);
+        host.RunFrames(20);
+        ipv6Row = host.FindAll(e => HasClassToken(e, "wt-hw-row") && HasClassToken(e, "is-ipv6")).Single();
+        await Assert.That(ipv6Row.GetBoundingClientRect().Height).IsLessThan(24f).Because("IPv6 stays on one line at the minimum window size");
+        Element statsCard = host.FindAll(e => HasClassToken(e, "wt-stats-card")).Single();
+        Element overview = host.FindAll(e => HasClassToken(e, "wt-perf-overview")).Single();
+        await Assert.That(statsCard.GetBoundingClientRect().Bottom).IsLessThanOrEqualTo(overview.GetBoundingClientRect().Bottom + 1f).Because("network statistics with byte-rate sublines fit at 960x600");
+
+        model.SetPerformanceDetail(true);
+        host.Resize(1240, 800);
+        host.RunFrames(20);
+        string detailText = host.Root.RootElement.TextContent;
+        await Assert.That(detailText).Contains("发送速度").WithComparison(StringComparison.Ordinal);
+        await Assert.That(detailText).Contains("1.0 KB/s").WithComparison(StringComparison.Ordinal);
+        await Assert.That(detailText).Contains("接收速度").WithComparison(StringComparison.Ordinal);
+        await Assert.That(detailText).Contains("10.0 MB/s").WithComparison(StringComparison.Ordinal);
+        Element detailIpv6 = host.FindAll(e => HasClassToken(e, "wt-kv-value") && HasClassToken(e, "is-ipv6")).Single();
+        await Assert.That(detailIpv6.TextContent).IsEqualTo(ipv6);
+        Element detailIpv6Row = detailIpv6.Parent!;
+        await Assert.That(detailIpv6Row.GetAttribute("title")).IsEqualTo(ipv6);
+    }
+
+    [Test]
+    public async Task PerformancePage_hides_gpu_wireless_and_battery_cards_when_monitoring_status_is_unavailable()
+    {
+        AppRuntime runtime = CreateRuntime();
+        await runtime.Sampler.SampleOnceAsync();
+        var settings = ChineseSettings();
+        settings.Startup.DefaultPage = AppPage.Performance;
+        var page = new ShellPage { Runtime = runtime, Settings = settings, AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames(20);
+        AppModel model = page.Model!;
+
+        SnapshotView snapshot = model.Snapshot.Peek();
+        GpuAdapterMetrics hiddenGpu = new()
+        {
+            Index = 0,
+            Name = "Unavailable GPU",
+            DedicatedMemoryBytes = 8L * 1024 * 1024 * 1024,
+            UtilizationPercent = MetricValue<double>.Unavailable(MetricSource.Pdh),
+            DedicatedMemoryUsedBytes = MetricValue<double>.Unavailable(MetricSource.Pdh),
+            SharedMemoryUsedBytes = MetricValue<double>.Unavailable(MetricSource.Pdh),
+            TemperatureCelsius = MetricValue<double>.Unavailable(MetricSource.D3dkmt),
+        };
+        NetworkAdapterMetrics hiddenWifi = new()
+        {
+            Name = "WLAN",
+            Description = "Wi-Fi",
+            AdapterType = "Wi-Fi (802.11)",
+            IsWireless = true,
+            HasWirelessStatus = false,
+            SendMbps = MetricValue<double>.Valid(1, MetricSource.Win32),
+            ReceiveMbps = MetricValue<double>.Valid(2, MetricSource.Win32),
+            LinkSpeedBitsPerSecond = 1_000_000_000,
+        };
+        BatteryMetrics hiddenBattery = new()
+        {
+            IsPresent = true,
+            ChargePercent = MetricValue<double>.Unavailable(MetricSource.Win32),
+        };
+        SystemMetrics unavailable = snapshot.System with
+        {
+            NetworkAdapters = [hiddenWifi],
+            Gpus = [hiddenGpu],
+            Battery = hiddenBattery,
+            Bluetooth = BluetoothMetrics.Unavailable,
+        };
+        model.Snapshot.Value = snapshot with { System = unavailable };
+        model.UpdateUi(s => s with { SettingsRevision = s.SettingsRevision + 1 });
+        host.RunFrames(20);
+
+        List<PerformanceResource> resources = PerformancePage.BuildResources(model, model.Snapshot.Peek());
+        await Assert.That(resources.Any(resource => resource.Kind is PerformanceResourceKind.Network or PerformanceResourceKind.Gpu or PerformanceResourceKind.Battery or PerformanceResourceKind.Bluetooth)).IsFalse();
+        await Assert.That(resources.Count).IsEqualTo(2).Because("only CPU and memory remain; unavailable devices and the empty network placeholder are hidden");
+        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-res-item")).Count).IsEqualTo(2);
+        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-perf-title")).Single().TextContent).IsEqualTo("CPU");
+
+        // Real zero readings are accessible status: GPU 0%, Wi-Fi signal 0%, battery 0%.
+        GpuAdapterMetrics visibleGpu = hiddenGpu with { UtilizationPercent = MetricValue<double>.Valid(0, MetricSource.Pdh) };
+        NetworkAdapterMetrics visibleWifi = hiddenWifi with { HasWirelessStatus = true, AdapterType = "802.11ac", Ssid = "Home", SignalQualityPercent = 0 };
+        BatteryMetrics visibleBattery = hiddenBattery with { ChargePercent = MetricValue<double>.Valid(0, MetricSource.Win32) };
+        SnapshotView current = model.Snapshot.Peek();
+        model.Snapshot.Value = current with
+        {
+            System = current.System with
+            {
+                NetworkAdapters = [visibleWifi],
+                Gpus = [visibleGpu],
+                Battery = visibleBattery,
+            },
+        };
+        model.UpdateUi(s => s with { SettingsRevision = s.SettingsRevision + 1 });
+        host.RunFrames(20);
+        resources = PerformancePage.BuildResources(model, model.Snapshot.Peek());
+        await Assert.That(resources.Any(resource => resource.Kind == PerformanceResourceKind.Gpu)).IsTrue();
+        await Assert.That(resources.Any(resource => resource.Kind == PerformanceResourceKind.Network)).IsTrue();
+        await Assert.That(resources.Any(resource => resource.Kind == PerformanceResourceKind.Battery)).IsTrue();
+
+        int networkIndex = resources.FindIndex(resource => resource.Kind == PerformanceResourceKind.Network);
+        model.SelectResource(networkIndex);
+        host.RunFrames(20);
+        string factsText = host.FindAll(e => HasClassToken(e, "wt-hw-rows")).Single().TextContent;
+        await Assert.That(factsText).Contains("SSID");
+        await Assert.That(factsText).Contains("Home");
+        await Assert.That(factsText).Contains("信号强度");
+        await Assert.That(factsText).Contains("0%").Because("Wi-Fi signal 0% is a real reading");
+
+        // Losing the wireless status hides the WLAN card without a placeholder and falls back to CPU.
+        visibleWifi = visibleWifi with { HasWirelessStatus = false };
+        current = model.Snapshot.Peek();
+        model.Snapshot.Value = current with { System = current.System with { NetworkAdapters = [visibleWifi] } };
+        model.UpdateUi(s => s with { SettingsRevision = s.SettingsRevision + 1 });
+        host.RunFrames(20);
+        resources = PerformancePage.BuildResources(model, model.Snapshot.Peek());
+        await Assert.That(resources.Any(resource => resource.Kind == PerformanceResourceKind.Network)).IsFalse();
+        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-perf-title")).Single().TextContent).IsEqualTo("CPU");
+
+        // GPU and battery vanish again when their monitoring status is unavailable.
+        current = model.Snapshot.Peek();
+        model.Snapshot.Value = current with
+        {
+            System = current.System with
+            {
+                Gpus = [hiddenGpu],
+                Battery = hiddenBattery,
+            },
+        };
+        model.UpdateUi(s => s with { SettingsRevision = s.SettingsRevision + 1 });
+        host.RunFrames(20);
+        resources = PerformancePage.BuildResources(model, model.Snapshot.Peek());
+        await Assert.That(resources.Any(resource => resource.Kind is PerformanceResourceKind.Gpu or PerformanceResourceKind.Battery)).IsFalse();
     }
 
     [Test]
@@ -4943,7 +5177,8 @@ public sealed class ProcessTableHeadlessTests
         page.RefreshNow();
         host.RunFrames(20);
         AppModel model = page.Model!;
-        await Assert.That(model.Ui.Peek().ResourceIndex).IsEqualTo(0);
+        InjectPeripheralMetrics(model);
+        host.RunFrames(20);
 
         List<Element> items = host.FindAll(e => HasClass(e, "wt-res-item"));
         await Assert.That(items.Count).IsGreaterThanOrEqualTo(3);
@@ -4980,6 +5215,8 @@ public sealed class ProcessTableHeadlessTests
         page.RefreshNow();
         host.RunFrames(20);
         AppModel model = page.Model!;
+        InjectPeripheralMetrics(model);
+        host.RunFrames(20);
 
         List<Element> items = host.FindAll(e => HasClass(e, "wt-res-item"));
         await Assert.That(items.Count).IsGreaterThanOrEqualTo(3);

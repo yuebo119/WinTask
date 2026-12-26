@@ -130,10 +130,21 @@ public sealed class NetworkCacheAndWlanTests
         {
             if (adapter.AdapterType == "Wi-Fi (802.11)" || (adapter.AdapterType?.StartsWith("802.11", StringComparison.Ordinal) ?? false))
             {
+                await Assert.That(adapter.IsWireless).IsTrue().Because("IEEE 802.11 adapters carry the wireless flag");
+                if (adapter.HasWirelessStatus)
+                {
+                    await Assert.That(adapter.Ssid is not null || adapter.SignalQualityPercent is not null).IsTrue();
+                }
+
                 if (adapter.SignalQualityPercent is { } signal)
                 {
                     await Assert.That(signal).IsBetween(0, 100);
                 }
+            }
+            else
+            {
+                await Assert.That(adapter.IsWireless).IsFalse().Because("Ethernet/virtual adapters must not expose Wi-Fi-only rows");
+                await Assert.That(adapter.HasWirelessStatus).IsFalse();
             }
         }
     }

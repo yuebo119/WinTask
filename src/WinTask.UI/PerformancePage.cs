@@ -62,6 +62,8 @@ public sealed class PerformancePage : Component
     private int _coreGridFirstRow = -1;
     private int _coreGridLastRow = -1;
     private double _coreGridViewportHeight;
+    private int _lastUiResourceIndex = -1;
+    private string? _lastResourceId;
 
     private const int CoreVirtualColumns = 8;
     private const double CoreVirtualRowHeight = 96d;
@@ -142,7 +144,29 @@ public sealed class PerformancePage : Component
         bool hardwareLoading = model.HardwareLoading.Value;
 
         List<PerformanceResource> resources = BuildResources(model, snapshot, hardware);
-        int index = ui.ResourceIndex >= 0 && ui.ResourceIndex < resources.Count ? ui.ResourceIndex : 0;
+        int requestedIndex = ui.ResourceIndex;
+        int index = requestedIndex >= 0 && requestedIndex < resources.Count ? requestedIndex : 0;
+        bool temporaryFallback = false;
+        if (_lastResourceId is not null && _lastUiResourceIndex == requestedIndex)
+        {
+            bool sameAtRequested = index < resources.Count
+                && string.Equals(resources[index].Id, _lastResourceId, StringComparison.Ordinal);
+            if (!sameAtRequested)
+            {
+                // The selected device page disappeared (radio off, unavailable GPU, etc.) or a card
+                // before it vanished. Keep the same device if it merely shifted; otherwise fall back
+                // to the first resource while caching the missing id so a returning device restores it.
+                int preserved = resources.FindIndex(resource => string.Equals(resource.Id, _lastResourceId, StringComparison.Ordinal));
+                index = preserved >= 0 ? preserved : 0;
+                temporaryFallback = preserved < 0;
+            }
+        }
+
+        _lastUiResourceIndex = requestedIndex;
+        if (!temporaryFallback)
+        {
+            _lastResourceId = resources[index].Id;
+        }
         PerformanceResource current = resources[index];
         if (current.Kind != PerformanceResourceKind.Cpu || ui.PerfDetail || ui.CpuChartMode != CpuChartMode.Logical)
         {
@@ -222,61 +246,64 @@ public sealed class PerformancePage : Component
                 i));
         }
 
-        if (system.NetworkAdapters.Count == 0)
+        for (int i = 0; i < system.NetworkAdapters.Count; i++)
         {
-            resources.Add(new PerformanceResource("net-none", PerformanceResourceKind.Network, "N", "网络", "未检测到活动适配器", "—", null, 100, includeSeries ? new double?[window] : [], [], null, resources.Count, 0));
-        }
-        else
-        {
-            for (int i = 0; i < system.NetworkAdapters.Count; i++)
+            NetworkAdapterMetrics adapter = system.NetworkAdapters[i];
+            if (!IsNetworkAdapterVisible(adapter))
             {
-                NetworkAdapterMetrics adapter = system.NetworkAdapters[i];
-                string key = string.IsNullOrEmpty(adapter.Name) ? i.ToString(CultureInfo.InvariantCulture) : adapter.Name;
-                IReadOnlyList<double?> receive = includeSeries ? Windowed(history.NetworkReceive(key), window) : [];
-                IReadOnlyList<double?> send = includeSeries ? Windowed(history.NetworkSend(key), window) : [];
-                double total = (adapter.SendMbps.HasValue ? adapter.SendMbps.Value : 0) + (adapter.ReceiveMbps.HasValue ? adapter.ReceiveMbps.Value : 0);
-                string? valueText = adapter.SendMbps.HasValue && adapter.ReceiveMbps.HasValue ? MetricFormatter.FormatNetworkRate(total) : MetricFormatter.NotAvailable;
-                string subtitle = (adapter.IsVirtual ? "虚拟 · " : string.Empty)
-                    + "↓ " + MetricFormatter.FormatNetworkRate(adapter.ReceiveMbps.HasValue ? adapter.ReceiveMbps.Value : null)
-                    + " · ↑ " + MetricFormatter.FormatNetworkRate(adapter.SendMbps.HasValue ? adapter.SendMbps.Value : null);
-                double max = 1;
-                for (int s = 0; s < receive.Count; s++)
-                {
-                    if (receive[s] is { } rv && rv > max)
-                    {
-                        max = rv;
-                    }
-                }
-
-                for (int s = 0; s < send.Count; s++)
-                {
-                    if (send[s] is { } sv && sv > max)
-                    {
-                        max = sv;
-                    }
-                }
-
-                max = NiceMax(max);
-                resources.Add(new PerformanceResource(
-                    "net-" + i.ToString(CultureInfo.InvariantCulture),
-                    PerformanceResourceKind.Network,
-                    "N",
-                    string.IsNullOrEmpty(adapter.Name) ? "网络 " + i.ToString(CultureInfo.InvariantCulture) : adapter.Name,
-                    subtitle,
-                    valueText,
-                    adapter.SendMbps.HasValue ? total : null,
-                    max,
-                    receive,
-                    send,
-                    "发送",
-                    resources.Count,
-                    i));
+                continue;
             }
+
+            string key = string.IsNullOrEmpty(adapter.Name) ? i.ToString(CultureInfo.InvariantCulture) : adapter.Name;
+            IReadOnlyList<double?> receive = includeSeries ? Windowed(history.NetworkReceive(key), window) : [];
+            IReadOnlyList<double?> send = includeSeries ? Windowed(history.NetworkSend(key), window) : [];
+            double total = (adapter.SendMbps.HasValue ? adapter.SendMbps.Value : 0) + (adapter.ReceiveMbps.HasValue ? adapter.ReceiveMbps.Value : 0);
+            string? valueText = adapter.SendMbps.HasValue && adapter.ReceiveMbps.HasValue ? MetricFormatter.FormatNetworkRate(total) : MetricFormatter.NotAvailable;
+            string subtitle = (adapter.IsVirtual ? "虚拟 · " : string.Empty)
+                + "↓ " + MetricFormatter.FormatNetworkRate(adapter.ReceiveMbps.HasValue ? adapter.ReceiveMbps.Value : null)
+                + " · ↑ " + MetricFormatter.FormatNetworkRate(adapter.SendMbps.HasValue ? adapter.SendMbps.Value : null);
+            double max = 1;
+            for (int s = 0; s < receive.Count; s++)
+            {
+                if (receive[s] is { } rv && rv > max)
+                {
+                    max = rv;
+                }
+            }
+
+            for (int s = 0; s < send.Count; s++)
+            {
+                if (send[s] is { } sv && sv > max)
+                {
+                    max = sv;
+                }
+            }
+
+            max = NiceMax(max);
+            resources.Add(new PerformanceResource(
+                "net-" + i.ToString(CultureInfo.InvariantCulture),
+                PerformanceResourceKind.Network,
+                "N",
+                string.IsNullOrEmpty(adapter.Name) ? "网络 " + i.ToString(CultureInfo.InvariantCulture) : adapter.Name,
+                subtitle,
+                valueText,
+                adapter.SendMbps.HasValue ? total : null,
+                max,
+                receive,
+                send,
+                "发送",
+                resources.Count,
+                i));
         }
 
         for (int i = 0; i < system.Gpus.Count; i++)
         {
             GpuAdapterMetrics gpu = system.Gpus[i];
+            if (!IsGpuAccessible(gpu))
+            {
+                continue;
+            }
+
             double? utilization = gpu.UtilizationPercent.HasValue ? gpu.UtilizationPercent.Value : null;
             string temperature = gpu.TemperatureCelsius.HasValue ? MetricFormatter.FormatTemperature(gpu.TemperatureCelsius.Value) : "—";
             string subtitle = (gpu.IsSoftware ? "软件渲染 · " : string.Empty)
@@ -300,7 +327,7 @@ public sealed class PerformancePage : Component
         }
 
         BatteryMetrics battery = MergeBattery(system.Battery, hw.Battery);
-        if (battery.IsPresent)
+        if (IsBatteryAccessible(battery))
         {
             double? charge = battery.ChargePercent.HasValue ? battery.ChargePercent.Value : null;
             string subtitle = BatteryStateText(battery);
@@ -1372,10 +1399,19 @@ public sealed class PerformancePage : Component
         return BuildSummaryStats("is-gpu", metrics, facts);
     }
 
+    private static bool IsNetworkAdapterVisible(NetworkAdapterMetrics adapter) =>
+        !adapter.IsWireless || adapter.HasWirelessStatus;
+
+    private static bool IsGpuAccessible(GpuAdapterMetrics gpu) => gpu.UtilizationPercent.HasValue;
+
+    private static bool IsBatteryAccessible(BatteryMetrics battery) =>
+        battery.IsPresent && battery.ChargePercent.HasValue;
+
     private static Node BuildSummaryStats(
         string kindClass,
         IReadOnlyList<(string Label, string Value)> metrics,
-        IReadOnlyList<(string Label, string Value)> facts)
+        IReadOnlyList<(string Label, string Value)> facts,
+        IReadOnlyList<string?>? metricNotes = null)
     {
         var rows = new Div { Class = "wt-stat-rows" };
         for (int i = 0; i < metrics.Count; i++)
@@ -1399,14 +1435,20 @@ public sealed class PerformancePage : Component
                 labelNode = new Text(label) { Class = "wt-sr-label" };
             }
 
+            var rowChildren = new NodeList
+            {
+                labelNode,
+                new Text(value) { Class = "wt-sr-val" },
+            };
+            if (metricNotes is not null && i < metricNotes.Count && !string.IsNullOrEmpty(metricNotes[i]))
+            {
+                rowChildren.Add(new Text(metricNotes[i]!) { Class = "wt-sr-alt" });
+            }
+
             rows.Children.Add(new Div
             {
                 Class = "wt-stat-row",
-                Children =
-                [
-                    labelNode,
-                    new Text(value) { Class = "wt-sr-val" },
-                ],
+                Children = rowChildren,
             });
         }
 
@@ -1417,15 +1459,22 @@ public sealed class PerformancePage : Component
             for (int i = 0; i < facts.Count; i++)
             {
                 (string label, string value) = facts[i];
-                hwRows.Children.Add(new Div
+                bool isIpv6 = label == "IPv6";
+                var row = new Div
                 {
-                    Class = "wt-hw-row",
+                    Class = "wt-hw-row" + (isIpv6 ? " is-ipv6" : string.Empty),
                     Children =
                     [
                         new Text(label) { Class = "wt-hw-label" },
-                        new Text(value) { Class = "wt-hw-val" },
+                        new Text(value) { Class = "wt-hw-val" + (isIpv6 ? " is-ipv6" : string.Empty) },
                     ],
-                });
+                };
+                if (isIpv6 && value != MetricFormatter.NotAvailable)
+                {
+                    row.Attributes["title"] = value;
+                }
+
+                hwRows.Children.Add(row);
             }
 
             children.Add(hwRows);
@@ -2891,6 +2940,7 @@ public sealed class PerformancePage : Component
         SystemMetrics system = snapshot.System;
         var metrics = new List<(string Label, string Value)>();
         var facts = new List<(string Label, string Value)>();
+        IReadOnlyList<string?>? metricNotes = null;
         string kindClass;
         switch (resource.Kind)
         {
@@ -2955,14 +3005,21 @@ public sealed class PerformancePage : Component
                 NetworkAdapterMetrics? adapter = resource.SourceIndex < system.NetworkAdapters.Count ? system.NetworkAdapters[resource.SourceIndex] : null;
                 if (adapter is not null)
                 {
-                    metrics.Add(("发送", MetricFormatter.FormatNetworkRate(adapter.SendMbps.HasValue ? adapter.SendMbps.Value : null)));
-                    metrics.Add(("接收", MetricFormatter.FormatNetworkRate(adapter.ReceiveMbps.HasValue ? adapter.ReceiveMbps.Value : null)));
+                    double? sendMbps = adapter.SendMbps.HasValue ? adapter.SendMbps.Value : null;
+                    double? receiveMbps = adapter.ReceiveMbps.HasValue ? adapter.ReceiveMbps.Value : null;
+                    metrics.Add(("发送", MetricFormatter.FormatNetworkRate(sendMbps)));
+                    metrics.Add(("接收", MetricFormatter.FormatNetworkRate(receiveMbps)));
+                    metricNotes = [MetricFormatter.FormatNetworkByteRate(sendMbps), MetricFormatter.FormatNetworkByteRate(receiveMbps)];
                     facts.Add(("适配器名称", adapter.Name));
                     facts.Add(("连接类型", (adapter.AdapterType ?? "—") + (adapter.IsVirtual ? "（虚拟）" : string.Empty)));
-                    facts.Add(("SSID", string.IsNullOrWhiteSpace(adapter.Ssid) ? MetricFormatter.NotAvailable : adapter.Ssid!));
-                    facts.Add(("信号强度", adapter.SignalQualityPercent is { } signalPercent
-                        ? signalPercent.ToString(CultureInfo.InvariantCulture) + "%"
-                        : MetricFormatter.NotAvailable));
+                    if (adapter.IsWireless)
+                    {
+                        facts.Add(("SSID", string.IsNullOrWhiteSpace(adapter.Ssid) ? MetricFormatter.NotAvailable : adapter.Ssid!));
+                        facts.Add(("信号强度", adapter.SignalQualityPercent is { } signalPercent
+                            ? signalPercent.ToString(CultureInfo.InvariantCulture) + "%"
+                            : MetricFormatter.NotAvailable));
+                    }
+
                     facts.Add(("DNS 名称", string.IsNullOrWhiteSpace(adapter.DnsName) ? MetricFormatter.NotAvailable : adapter.DnsName!));
                     facts.Add(("IPv4", SensitiveDisplay.Text(model, adapter.Ipv4 ?? "—")));
                     facts.Add(("IPv6", SensitiveDisplay.Text(model, adapter.Ipv6 ?? "—")));
@@ -2999,7 +3056,7 @@ public sealed class PerformancePage : Component
                 break;
         }
 
-        return BuildSummaryStats(kindClass, metrics, facts);
+        return BuildSummaryStats(kindClass, metrics, facts, metricNotes);
     }
 
     private static int CountConnectedBluetooth(BluetoothMetrics bluetooth)
@@ -3411,6 +3468,8 @@ public sealed class PerformancePage : Component
                     grid.Children.Add(InfoCard("流量统计",
                         ("发送速率", MetricFormatter.FormatNetworkRate(live?.SendMbps.HasValue == true ? live.SendMbps.Value : null)),
                         ("接收速率", MetricFormatter.FormatNetworkRate(live?.ReceiveMbps.HasValue == true ? live.ReceiveMbps.Value : null)),
+                        ("发送速度", MetricFormatter.FormatNetworkByteRate(live?.SendMbps.HasValue == true ? live.SendMbps.Value : null)),
+                        ("接收速度", MetricFormatter.FormatNetworkByteRate(live?.ReceiveMbps.HasValue == true ? live.ReceiveMbps.Value : null)),
                         ("会话累计发送", adapter is null ? null : MetricFormatter.FormatBytes(adapter.TotalSentBytes)),
                         ("会话累计接收", adapter is null ? null : MetricFormatter.FormatBytes(adapter.TotalReceivedBytes)),
                         ("连接状态", (live?.IsUp ?? adapter?.IsUp) == true ? "已连接" : "未连接")));
@@ -3510,7 +3569,14 @@ public sealed class PerformancePage : Component
         var kv = new Div { Class = "wt-kv" };
         foreach ((string key, string? value) in rows)
         {
-            kv.Children.Add(UiKit.Kv(key, value));
+            bool isIpv6 = key == "IPv6";
+            Div row = UiKit.Kv(key, value, isIpv6 ? "is-ipv6" : string.Empty);
+            if (isIpv6 && !string.IsNullOrEmpty(value) && value != MetricFormatter.NotAvailable)
+            {
+                row.Attributes["title"] = value;
+            }
+
+            kv.Children.Add(row);
         }
 
         return new Div

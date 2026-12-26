@@ -128,6 +128,13 @@ public sealed class DomainMetricsTests
         await Assert.That(MetricFormatter.FormatNetworkRate(0.5, culture)).IsEqualTo("500.0 Kbps");
         await Assert.That(MetricFormatter.FormatNetworkRate(2.5, culture)).IsEqualTo("2.50 Mbps");
         await Assert.That(MetricFormatter.FormatNetworkKbpsDetailed(2, culture)).IsEqualTo("250.0 KB/s");
+        await Assert.That(MetricFormatter.FormatNetworkByteRate(null, culture)).IsEqualTo("—");
+        await Assert.That(MetricFormatter.FormatNetworkByteRate(0, culture)).IsEqualTo("0 B/s");
+        await Assert.That(MetricFormatter.FormatNetworkByteRate(0.008, culture)).IsEqualTo("1.0 KB/s");
+        await Assert.That(MetricFormatter.FormatNetworkByteRate(0.0368, culture)).IsEqualTo("4.6 KB/s");
+        await Assert.That(MetricFormatter.FormatNetworkByteRate(80, culture)).IsEqualTo("10.0 MB/s");
+        await Assert.That(MetricFormatter.FormatNetworkByteRate(8000, culture)).IsEqualTo("1.0 GB/s");
+        await Assert.That(MetricFormatter.FormatNetworkByteRate(-1, culture)).IsEqualTo("0 B/s");
         await Assert.That(MetricFormatter.FormatPowerLevel(null)).IsEqualTo("—");
         await Assert.That(MetricFormatter.FormatPowerLevel(ProcessPowerLevel.High)).IsEqualTo("高");
         await Assert.That(MetricFormatter.FormatWh(50_000, culture)).IsEqualTo("50.0 Wh");
