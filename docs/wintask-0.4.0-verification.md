@@ -303,3 +303,10 @@
 - **测试**：重命名并更新 `Performance_sidebar_mini_charts_bleed_to_side_edges_without_clipping_vertically`（左右像素内缩 ≤1.5 px 贴边、上下内缩 ≥2.5 px）；更新 `Performance_sidebar_charts_stay_unclipped_at_minimum_window_with_extreme_values`（移除左边界零像素断言，改为 0%/100% 曲线触及左右边界且上下边界无裁切）；CSS 断言更新为 `padding: 3px 0`。
 - **验证**：Release 构建 0 警告/0 错误；串行全量 **347/347** 通过（Domain 20、Engine 119、Windows 集成 53、UI Headless 136、Architecture 19）；`dotnet format --verify-no-changes`、`--check-english`、16 项目漏洞审计通过；黄金截图 `golden-20261226-28` 共 56 张，对 `golden-20261226-27` 仅 17 张性能页侧栏截图变化（像素仅限迷你图区域）、其余 39 张逐像素一致；性能探针排序 P95 **1.2609 ms**、平滑 **2.4653 ms**、跳转 **6.2414 ms**；NativeAOT `WinTask.exe` **27,747,328 字节**，SHA-256 `d94ef6e4c6f0f7d12a86b79a3c3999160c4c361d9b7952d59d88f85a7435b23b`（发布后还原 6 个 `packages.lock.json`）；`--version` 输出 `WinTask 0.3.0`，`--cli performance --json` 返回 `ok=true`、`schemaVersion=1`；新预览 PID 47828。
 - **未验证项**：真实窗口 200% DPI/高对比下迷你图贴边观感、触控板拖拽与屏幕阅读器朗读分隔条数值仍待实机验收；7 天 soak、空闲工作集 ≤80 MB 等其他 0.4.0 门禁未变；无新增依赖/线程/反射，未修改 AwAUI。
+
+## 30. 性能侧栏迷你图纵向贴边微调（0.4-024）
+
+- **调整**：左右贴边后纵向留白偏厚（3 px 瓦片内边距 + padY 4.6），`.wt-res-chart` 改为 `padding: 2px 0`，`Charts.MiniChart` padY 由 4.6 改为 3.4（padX/rightPad 保持 0），纵向上下各留 2 px 瓦片内边距；极值曲线与末端圆点贴近上下边缘，SVG 随卡片/侧栏高度变化同步拉伸变形；保留左右出血、端点半径夹取、矮窗紧凑布局与共享 `SplitterHandle` 逻辑。
+- **测试**：更新贴边/极值测试与 CSS 断言（`padding: 2px 0`），新增 100%/0% 极值曲线靠近上下边缘（顶部/底部 5 px 带内可见）断言并保持上下边界零裁切断言。
+- **验证**：Release 构建 0 警告/0 错误；串行全量 **347/347** 通过（Domain 20、Engine 119、Windows 集成 53、UI Headless 136、Architecture 19）；`dotnet format --verify-no-changes`、`--check-english`、16 项目漏洞审计通过；黄金截图 `golden-20261226-29` 共 56 张，对 `golden-20261226-28` 仅 17 张性能页侧栏迷你图区域变化、其余 39 张逐像素一致；性能探针排序 P95 **1.2982 ms**、平滑 **2.539 ms**、跳转 **6.3126 ms**；NativeAOT `WinTask.exe` **27,747,328 字节**，SHA-256 `b5d484ae9fa18505de2a9705303167a4b52db7c29c0fe739018075126e42680b`（发布后还原 6 个 `packages.lock.json`）；`--version` 输出 `WinTask 0.3.0`，`--cli performance --json` 返回 `ok=true`、`schemaVersion=1`；新预览 PID 50084。
+- **未验证项**：真实窗口 200% DPI/高对比下迷你图纵向贴边观感、触控板拖拽与屏幕阅读器朗读分隔条数值仍待实机验收；7 天 soak、空闲工作集 ≤80 MB 等其他 0.4.0 门禁未变；无新增依赖/线程/反射，未修改 AwAUI。

@@ -4782,7 +4782,7 @@ public sealed class ProcessTableHeadlessTests
         string css = ShellStyles.Css;
         await Assert.That(css).Contains("flex: 1 1 0; height: auto; min-height: 48px; max-height: 76px;");
         await Assert.That(css).Contains("flex: 0 0 30%; width: 30%; min-width: 64px; max-width: 104px; align-self: stretch; max-height: 56px; margin: auto 0;");
-        await Assert.That(css).Contains("padding: 3px 0; box-sizing: border-box; border-radius: 6px;");
+        await Assert.That(css).Contains("padding: 2px 0; box-sizing: border-box; border-radius: 6px;");
         await Assert.That(css).Contains(".wt-page-performance .wt-perf {");
         await Assert.That(css).Contains("--wt-perf-side-w: 300px;");
         await Assert.That(css).Contains("max-width: calc(100% - 528px);");
@@ -4931,6 +4931,7 @@ public sealed class ProcessTableHeadlessTests
         int highBorderRight = (int)MathF.Floor(highRect.Right) - 1;
         int highBorderBottom = (int)MathF.Floor(highRect.Bottom) - 1;
         await Assert.That(HaloCount(highBorderLeft, highBorderTop, highBorderRight, highBorderTop + 1)).IsEqualTo(0).Because("100% CPU stroke never clips against the tile's top border");
+        await Assert.That(HaloCount(highBorderLeft + 2, highBorderTop, highBorderRight - 2, highBorderTop + 5)).IsGreaterThan(0).Because("100% CPU stroke stays close to the top edge rather than floating in the middle");
         await Assert.That(HaloCount(highBorderLeft, highBorderTop + 4, highBorderRight, highBorderBottom)).IsGreaterThan(20).Because("the 100% CPU sparkline remains visible inside the padded tile");
         await Assert.That(HaloCount(highBorderLeft, highBorderTop + 2, highBorderLeft, highBorderBottom)).IsGreaterThan(0).Because("the 100% CPU stroke touches the left edge as a bleed");
         await Assert.That(HaloCount(highBorderRight, highBorderTop + 2, highBorderRight, highBorderBottom)).IsGreaterThan(0).Because("the 100% CPU stroke reaches the right edge");
@@ -4955,6 +4956,7 @@ public sealed class ProcessTableHeadlessTests
         int lowRight = (int)MathF.Floor(lowRect.Right) - 1;
         int lowBottom = (int)MathF.Floor(lowRect.Bottom) - 1;
         await Assert.That(HaloCount(lowLeft, lowBottom - 1, lowRight, lowBottom)).IsEqualTo(0).Because("0% CPU baseline never clips against the tile's bottom border");
+        await Assert.That(HaloCount(lowLeft + 2, lowBottom - 5, lowRight - 2, lowBottom)).IsGreaterThan(0).Because("0% CPU baseline stays close to the bottom edge rather than floating in the middle");
         await Assert.That(HaloCount(lowLeft, lowTop, lowRight, lowBottom - 4)).IsGreaterThan(20).Because("the 0% CPU baseline remains visible above the tile's padded bottom border");
         await Assert.That(HaloCount(lowLeft, lowTop, lowLeft, lowBottom - 2)).IsGreaterThan(0).Because("the 0% CPU baseline bleeds from the left edge");
         await Assert.That(HaloCount(lowRight, lowTop, lowRight, lowBottom - 2)).IsGreaterThan(0).Because("the 0% CPU baseline reaches the right edge");
