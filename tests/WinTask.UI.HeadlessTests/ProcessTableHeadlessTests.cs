@@ -9188,6 +9188,15 @@ public sealed class ProcessTableHeadlessTests
                 Rect rect = control.GetBoundingClientRect();
                 await Assert.That(rect.Left).IsGreaterThanOrEqualTo(scrollRect.Left - 1f).Because($"settings controls stay inside the viewport at {width}x{height}");
                 await Assert.That(rect.Right).IsLessThanOrEqualTo(scrollRect.Right + 1f).Because($"settings controls do not overflow at {width}x{height}");
+                if (HasClassToken(control, "wt-notice-box"))
+                {
+                    foreach (Element textNode in control.Children)
+                    {
+                        Rect textRect = textNode.GetBoundingClientRect();
+                        await Assert.That(textRect.Left).IsGreaterThanOrEqualTo(rect.Left - 0.5f).Because($"notice text starts inside its box at {width}x{height}");
+                        await Assert.That(textRect.Right).IsLessThanOrEqualTo(rect.Right + 0.5f).Because($"notice text wraps inside its box instead of overflowing at {width}x{height}");
+                    }
+                }
             }
         }
     }
@@ -9218,6 +9227,17 @@ public sealed class ProcessTableHeadlessTests
         List<Element> notices = body.Children.Where(e => HasClassToken(e, "wt-notice-box")).ToList();
         await Assert.That(notices.Count).IsEqualTo(1).Because("the update notes share one informational box instead of one card per line");
         string text = notices[0].TextContent;
+        Rect noticeRect = notices[0].GetBoundingClientRect();
+        List<Element> noticeTextNodes = notices[0].Children.ToList();
+        await Assert.That(noticeTextNodes.Count).IsGreaterThan(0);
+        foreach (Element textNode in noticeTextNodes)
+        {
+            Rect textRect = textNode.GetBoundingClientRect();
+            await Assert.That((double)textRect.Left).IsGreaterThanOrEqualTo(noticeRect.Left - 0.5);
+            await Assert.That((double)textRect.Right).IsLessThanOrEqualTo(noticeRect.Right + 0.5).Because("long update notes wrap inside the notice box instead of overflowing past its right edge");
+            await Assert.That((double)textRect.Height).IsGreaterThan(26d).Because("the merged update note wraps to multiple lines at the settings width");
+        }
+
         await Assert.That(text).Contains("仅从 GitHub Releases 检查更新").WithComparison(StringComparison.Ordinal);
         await Assert.That(text).Contains("不发送使用数据或设备标识").WithComparison(StringComparison.Ordinal);
         await Assert.That(text).Contains("自动回滚当前版本").WithComparison(StringComparison.Ordinal);

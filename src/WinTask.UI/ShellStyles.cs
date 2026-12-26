@@ -243,7 +243,7 @@ public static class ShellStyles
         .wt-app .wt-detail-stat-sub { white-space: normal; overflow-wrap: anywhere; }
         .wt-app .wt-kv-value, .wt-app .wt-sheet-title, .wt-app .wt-dialog-desc, .wt-app .wt-field-label,
         .wt-app .wt-field-desc, .wt-app .wt-settings-section-desc, .wt-app .wt-notice-box, .wt-app .wt-toast,
-        .wt-app .wt-settings-content text, .wt-app .wt-about-scroll text, .wt-app .wt-about-tagline,
+        .wt-app .wt-about-scroll text, .wt-app .wt-about-tagline,
         .wt-app .wt-about-meta, .wt-app .wt-about-copyright, .wt-app .wt-about-card-desc,
         .wt-app .wt-about-row-desc, .wt-app .wt-about-update-status, .wt-app .wt-about-release-notes,
         .wt-app .wt-about-verify-warn, .wt-app .wt-about-verify-ok, .wt-app .wt-warn-history-summary,
@@ -251,6 +251,12 @@ public static class ShellStyles
         .wt-app .wt-legal-line, .wt-app .wt-hw-wrap {
             white-space: normal;
             overflow-wrap: anywhere;
+        }
+        .wt-app .wt-notice-box text, .wt-app .wt-notice-box span {
+            white-space: normal;
+            overflow-wrap: anywhere;
+            min-width: 0;
+            max-width: 100%;
         }
 
         /* ---------- shell ---------- */
@@ -1125,7 +1131,7 @@ public static class ShellStyles
         .wt-settings-section-body { display: flex; flex-direction: column; gap: 6px; }
         .wt-settings-section-body > .wt-field-row { background: var(--wt-card); border-radius: 8px; padding: 12px 14px; gap: 16px; }
         .wt-settings .wt-btn { white-space: normal; }
-        .wt-settings .wt-notice-box { overflow-wrap: anywhere; }
+        .wt-settings .wt-notice-box { overflow-wrap: anywhere; min-width: 0; max-width: 100%; }
         .wt-settings-section-body > .wt-notice-box { background: var(--wt-card); }
         .wt-app[data-wt-dark="true"] .wt-settings-nav { background: var(--wt-bg); border-right-color: var(--wt-border-subtle); }
         .wt-app[data-wt-dark="true"] .wt-settings,
