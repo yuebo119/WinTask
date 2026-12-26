@@ -277,3 +277,14 @@
 - **测试与截图**：Headless 新增 `Double_clicking_process_group_rows_toggles_expand_collapse_in_all_sections`（保持/展开/再次折叠三个分区的 2 成员组），重写 `DetailSheet_separates_read_only_checks_and_confirmed_troubleshooting_tools`（覆盖新卡标题/只读说明/复制 SHA-256/等待链结果/历史观察开始与停止/转储确认/不显示 UAC 虚拟化且不自动查询/工具说明不越界）；更新分组设置文案断言。黄金截图新增 `detail-sheet-diagnostics-1240x800.png`（56 张，其他 55 张与 `golden-20261226-18` 逐像素一致）。
 - **验证**：Release 构建 0 警告/0 错误；串行全量 **344/344** 通过（Domain 20、Engine 119、Windows 集成 53、UI Headless 133、Architecture 19）；`dotnet format --verify-no-changes`、`--check-english`、16 项目漏洞审计通过；性能探针排序 P95 **1.337 ms**、平滑 **2.4246 ms**、跳转 **5.9381 ms**；NativeAOT 单文件 `WinTask.exe` **27,752,448 字节**，SHA-256 `274ba18d4d1bca7f776618c64e2c15289639afde6cdd96b12e674456badebdf5`，`--version` 与 `--cli performance --json` 冒烟通过。
 - **未验证项**：真实桌面 200% DPI/Narrator/IME 下的双击节奏与新详情滚动体验仍待实机验收；UAC 虚拟化后端能力保留但不再从进程详情提供入口（未来如需应做独立、明确确认的高级工具）；分组与详情均无新增依赖/线程/COM/WinRT/反射，未修改 AwAUI。
+
+## 27. 拾取窗口准星图标与过时界面文案清理
+
+- **图标**：`WtIcons` 新增 `Crosshair`（24 px 圆环 + 四向刻度），进程页工具栏“拾取窗口”按钮与命令面板“拾取屏幕窗口定位进程”由 `Search` 换为 `Crosshair`；按钮 `aria-label`、提示文案与拾取行为不变。
+- **文案更新（仅文字，无功能/布局变化）**：
+  - 性能详情：CPU/内存/GPU/电池说明去掉 `0.1.0` 版本承诺与“不伪造/不虚报/白名单”等内部口径，改为当前实现说明（无内核驱动/常驻服务、标准性能与图形接口、内核传感器需要、设备未提供显示 — 等）。
+  - 历史页/启动影响/诊断/采样空档/刷新设置：移除“假数据/不插值/不伪造/不误报/不会以 0 代替”等措辞与版本计划文案；历史空态、回放、网络归属提示与启动影响提示改为简洁用户文案。
+  - 壳层：删除已无页面的 `0.1.0`/`0.2.0`/`0.3.0` 页签徽标/“开放”与占位页计划说明，Tab `aria-label` 直接使用页面名；未知页面回退为“页面不可用/无法显示此页面…”；`en.txt` 同步更新 15 条词条、删除 38 条过时/死词条并补充回退页英文。
+- **测试与截图**：`ProcessTableHeadlessTests` 历史页占位断言改为不出现“页面不可用”；`GoldenShots` 诊断模型说明同步新文案；344/344 串行测试；`--check-english` 通过；56 张黄金截图 `golden-20261226-26`，19 张进程页/覆盖其上的弹窗截图仅拾取图标 18×18 px 区域变化（200% 为 34×34），其余 37 张逐像素一致；未修改功能逻辑、依赖或 AwAUI。
+- **验证**：Release 构建 0 警告/0 错误；`dotnet format --verify-no-changes`、漏洞审计 16 项目通过；性能探针排序 P95 **1.2388 ms**、平滑 **2.4574 ms**、跳转 **6.3147 ms**；NativeAOT `WinTask.exe` **27,744,768 字节**，SHA-256 `9c1c0322787299cf1ebc31716a042c7b1af969577164278f9458f169c161cc50`（发布后还原 6 个 `packages.lock.json`）；`--version` 输出 `WinTask 0.3.0`，`--cli performance --json` 返回 `ok=true`、`schemaVersion=1`；新预览 PID 13880。
+- **未验证项**：真实窗口深浅色/高对比/200% DPI 下的图标观感与屏幕阅读器/IME 已由离屏渲染与英文扫描覆盖，实机人工复核仍以预览为准；7 天 soak、空闲工作集 ≤80 MB 等其他 0.4.0 门禁未变。

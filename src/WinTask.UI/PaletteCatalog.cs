@@ -50,7 +50,7 @@ internal static class PaletteCatalog
             DynamicDescription: static m => m.Ui.Peek().Paused ? "恢复采样并继续刷新数据。" : "暂停采样并保留当前数据。"),
         new("立即刷新", "立即读取一次新快照并刷新当前页面。", "refresh reload now update 立即 刷新 更新", WtIcons.Refresh, static m => m.ForceRefresh(), Shortcut: "F5", Quick: true),
         new("打开设置", "打开设置并管理应用行为、外观与隐私。", "settings options preferences configure 设置 选项 偏好", WtIcons.Settings, static m => m.OpenSettings(), Shortcut: "Ctrl+,", Quick: true),
-        new("拾取屏幕窗口定位进程", "点击屏幕上的窗口并定位其所属进程。", "pick window crosshair locate process 拾取 窗口 定位 进程", WtIcons.Search, static m => _ = m.StartWindowPickerAsync(), Quick: true),
+        new("拾取屏幕窗口定位进程", "点击屏幕上的窗口并定位其所属进程。", "pick window crosshair locate process 拾取 窗口 定位 进程", WtIcons.Crosshair, static m => _ = m.StartWindowPickerAsync(), Quick: true),
         new("文件占用查询…", "查看文件或文件夹被哪些进程占用。", "file occupancy lock handle restart manager 文件 占用 锁定 句柄", WtIcons.Folder, static m => m.OpenFileOccupancy(), Quick: true),
         new("选择显示列…", "显示、隐藏和排序进程表的全部列。", "columns show hide table layout 列 显示 隐藏 列宽", WtIcons.Columns, static m => m.OpenColumnDialog(), Quick: true),
         new("打开服务管理器", "打开 Windows 服务管理器。", "services.msc service manager scm 服务管理器 服务", WtIcons.Server, static m => m.OpenServicesConsole(), Quick: true),

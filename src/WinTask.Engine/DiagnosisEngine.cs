@@ -433,7 +433,7 @@ internal sealed class GpuBottleneckRule : IDiagnosisRule
             actions.Add(new SuggestedAction("查看 " + top.Name, DiagnosisActionKind.OpenProcess, top.Key, RequiresConfirmation: false));
         }
 
-        string explanation = "GPU 利用率取最忙引擎并显示引擎名；NPU 不支持或系统未提供时显示 N/A，不伪造利用率。";
+        string explanation = "GPU 利用率取最忙引擎并显示引擎名；NPU 不可用或系统未提供时显示 N/A。";
         return new Diagnosis(Id, Version, "GPU 瓶颈", summary, utilization >= DiagnosisThresholds.GpuCriticalPercent ? DiagnosisSeverity.Critical : DiagnosisSeverity.Warning, 0.75, DiagnosisStatus.Available, evidence, actions, explanation);
     }
 
@@ -630,11 +630,11 @@ internal sealed class NetworkBandwidthRule : IDiagnosisRule
         {
             evidence.Add(new DiagnosisEvidence("Top 网络进程", top.Name + " · " + MetricFormatter.FormatNetworkRate(top.NetworkMbps.Value), DiagnosisEvidenceKind.Process, top.Key, top.Name));
             actions.Add(new SuggestedAction("查看 " + top.Name, DiagnosisActionKind.OpenProcess, top.Key, RequiresConfirmation: false));
-            explanation = "逐进程网络来自 ETW 按 PID 归属；无法归属的流量不会伪造为某个进程。";
+            explanation = "逐进程网络来自 ETW 按 PID 归属；无法归属的流量不计入具体进程。";
         }
         else
         {
-            explanation = "逐进程网络无法归属时显示 —，本诊断只说明适配器吞吐接近链路速率，不误报到具体进程。";
+            explanation = "逐进程网络无法归属时显示 —，此诊断仅反映适配器吞吐接近链路速率。";
         }
 
         return new Diagnosis(Id, Version, "网络带宽接近上限", string.Create(CultureInfo.InvariantCulture, $"适配器 {saturated.Name} 吞吐约为链路速率的 {bestRatio * 100:0}%。"), DiagnosisSeverity.Warning, 0.7, DiagnosisStatus.Available, evidence, actions, explanation);

@@ -3227,7 +3227,7 @@ public sealed class PerformancePage : Component
                     instructionCard.Children.Add(new Div
                     {
                         Class = "wt-notice-box",
-                        Children = [new Text("CPU 温度不可用：0.1.0 不启用内核传感器或驱动，不伪造温度读数。")],
+                        Children = [new Text("CPU 温度不可用：WinTask 不安装内核驱动或常驻服务，仅使用 Windows 标准性能接口。")],
                     });
                     grid.Children.Add(instructionCard);
                     break;
@@ -3277,7 +3277,7 @@ public sealed class PerformancePage : Component
                     slotsCard.Children.Add(new Div
                     {
                         Class = "wt-notice-box",
-                        Children = [new Text("时序与温度需内核传感器，不在 0.1.0 范围；关闭“显示敏感信息”时序列号等统一显示为“已脱敏”。")],
+                        Children = [new Text("内存时序与温度需要内核传感器支持；关闭“显示敏感信息”时，序列号等字段统一显示为“已脱敏”。")],
                     });
                     grid.Children.Add(slotsCard);
                     break;
@@ -3418,7 +3418,7 @@ public sealed class PerformancePage : Component
                     engineCard.Children.Add(new Div
                     {
                         Class = "wt-notice-box",
-                        Children = [new Text("实测 GPU 功耗需要 GPU 厂商私有 SDK，不在依赖白名单内；WinTask 不伪造瓦数。GPU 温度/频率标准 API 不可得时显示 —。")],
+                        Children = [new Text("GPU 功耗需要厂商私有 SDK；系统未提供温度或频率时显示 —。")],
                     });
                     grid.Children.Add(engineCard);
                     break;
@@ -3446,7 +3446,7 @@ public sealed class PerformancePage : Component
                     grid.Children.Add(new Div
                     {
                         Class = "wt-notice-box",
-                        Children = [new Text("放电功率由电压 × 电流计算并标注估算；循环次数不可得时显示 —，不虚报。")],
+                        Children = [new Text("放电功率由电压 × 电流计算，标注为估算值；设备未提供循环次数时显示 —。")],
                     });
                     break;
                 }

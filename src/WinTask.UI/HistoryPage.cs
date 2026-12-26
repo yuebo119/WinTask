@@ -82,7 +82,7 @@ public sealed class HistoryPage : Component
 
         if (!imported && model.Runtime.History is null)
         {
-            page.Children.Add(Notice("本地历史不可用", "当前运行环境未启用 SQLite 历史存储；历史页不显示假数据。"));
+            page.Children.Add(Notice("本地历史不可用", "当前运行环境未启用 SQLite 历史存储，暂时无法读取本地历史记录。"));
             return page;
         }
 
@@ -299,7 +299,7 @@ public sealed class HistoryPage : Component
 
         if (frames.Count == 0)
         {
-            chartCard.Children.Add(new Div { Class = "wt-hist-chart-empty", Children = [new Text("所选时段暂无采样点（缺失数据不插值）")] });
+            chartCard.Children.Add(new Div { Class = "wt-hist-chart-empty", Children = [new Text("所选时段暂无采样点")] });
         }
         else
         {
@@ -445,7 +445,7 @@ public sealed class HistoryPage : Component
         }
 
         card.Children.Add(list);
-        card.Children.Add(new Text("事件来自本地历史阈值规则；点击事件回放到该时刻，图表标记与 Top 进程会同步更新；缺失数据留空不插值。") { Class = "wt-hist-foot" });
+        card.Children.Add(new Text("事件来自本地历史阈值规则；点击事件可回放到该时刻，并同步更新图表标记与 Top 进程。") { Class = "wt-hist-foot" });
         return card;
     }
 
@@ -512,7 +512,7 @@ public sealed class HistoryPage : Component
             string networkText = process.NetworkBytes.HasValue ? MetricFormatter.FormatBytes(process.NetworkBytes.Value) : MetricFormatter.NotAvailable;
             string networkTitle = process.NetworkBytes.HasValue
                 ? "ETW 按 PID 归属的累计网络流量"
-                : "逐进程网络无法归属，显示 —，不伪造 0";
+                : "逐进程网络无法归属";
 
             var row = new Div
             {
@@ -717,7 +717,7 @@ public sealed class HistoryPage : Component
         card.Children.Add(head);
         if (frame is null)
         {
-            card.Children.Add(new Text("该时刻没有可用的历史帧（缺失数据不伪造）。") { Class = "wt-hist-muted" });
+            card.Children.Add(new Text("该时刻没有可用的历史帧。") { Class = "wt-hist-muted" });
         }
         else
         {

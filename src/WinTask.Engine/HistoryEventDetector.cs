@@ -131,7 +131,7 @@ public sealed class HistoryEventDetector
                     "历史采样出现空档",
                     string.Create(
                         System.Globalization.CultureInfo.InvariantCulture,
-                        $"距上一次采样已过去 {gapMs / 1000} 秒，期间数据留空不插值")));
+                        $"距上一次采样已过去 {gapMs / 1000} 秒，期间数据留空")));
                 _noDataCooldownUntilMs = ts + HistoryEventThresholds.CooldownMs;
             }
 

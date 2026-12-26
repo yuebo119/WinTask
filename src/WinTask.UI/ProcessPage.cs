@@ -222,7 +222,7 @@ public sealed class ProcessPage : Component
                 columnsButton,
                 UiKit.Button("文件占用", () => model.OpenFileOccupancy(), "ghost", ariaLabel: "文件占用", tooltip: "查询文件或文件夹被哪些进程占用（也可拖入文件）", icon: WtIcons.Folder),
                 UiKit.Button("运行新任务", model.OpenNewTask, "ghost", icon: WtIcons.Plus),
-                UiKit.IconButton(WtIcons.Search, () => _ = model.StartWindowPickerAsync(), "拾取窗口", tooltip: "拾取屏幕窗口定位进程"),
+                UiKit.IconButton(WtIcons.Crosshair, () => _ = model.StartWindowPickerAsync(), "拾取窗口", tooltip: "拾取屏幕窗口定位进程"),
                 pauseButton,
                 intervalButton,
             ],

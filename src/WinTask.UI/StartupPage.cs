@@ -620,7 +620,7 @@ public sealed class StartupPage : Component
             return evidence;
         }
 
-        return model.StartupImpactError.Value ?? "暂无登录后 0–120 秒历史样本，显示 —（不伪造等级）";
+        return model.StartupImpactError.Value ?? "暂无登录后 0–120 秒历史样本";
     }
 
     private static string ImpactDetailText(AppModel model, string itemId)

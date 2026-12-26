@@ -710,18 +710,18 @@ public sealed class ShellPage : Component
 
     private Node BuildTabs(AppModel model, UiState ui)
     {
-        (AppPage Page, string Label, string? Planned, AwAUI.Svg.SvgDocument Icon, string Shortcut)[] tabs =
+        (AppPage Page, string Label, AwAUI.Svg.SvgDocument Icon, string Shortcut)[] tabs =
         [
-            (AppPage.Processes, "进程", null, WtIcons.Apps, "Ctrl+1"),
-            (AppPage.Performance, "性能", null, WtIcons.Cpu, "Ctrl+2"),
-            (AppPage.Services, "服务", null, WtIcons.Server, "Ctrl+3"),
-            (AppPage.Startup, "启动", null, WtIcons.Rocket, "Ctrl+4"),
-            (AppPage.Connections, "连接", null, WtIcons.Plug, "Ctrl+5"),
-            (AppPage.History, "历史", null, WtIcons.History, "Ctrl+6"),
+            (AppPage.Processes, "进程", WtIcons.Apps, "Ctrl+1"),
+            (AppPage.Performance, "性能", WtIcons.Cpu, "Ctrl+2"),
+            (AppPage.Services, "服务", WtIcons.Server, "Ctrl+3"),
+            (AppPage.Startup, "启动", WtIcons.Rocket, "Ctrl+4"),
+            (AppPage.Connections, "连接", WtIcons.Plug, "Ctrl+5"),
+            (AppPage.History, "历史", WtIcons.History, "Ctrl+6"),
         ];
 
         var bar = new Div { Class = "wt-tabs", Role = Role.TabList, AriaLabel = "页面" };
-        foreach ((AppPage page, string label, string? planned, AwAUI.Svg.SvgDocument icon, string shortcut) in tabs)
+        foreach ((AppPage page, string label, AwAUI.Svg.SvgDocument icon, string shortcut) in tabs)
         {
             AppPage captured = page;
             string tabContext = page == AppPage.Startup ? "nav" : string.Empty;
@@ -732,7 +732,7 @@ public sealed class ShellPage : Component
                 Class = "wt-tab" + (ui.Page == page ? " active" : string.Empty),
                 Role = Role.Tab,
                 TabIndex = 0,
-                AriaLabel = planned is null ? tabLabel : label + "（" + planned + " 开放）",
+                AriaLabel = tabLabel,
                 Children =
                 [
                     UiKit.Icon(icon, 16),
@@ -741,10 +741,6 @@ public sealed class ShellPage : Component
                 ],
             };
             tab.Attributes["title"] = tipText;
-            if (planned is not null)
-            {
-                tab.Children.Add(new Span(planned) { Class = "wt-tab-badge" });
-            }
 
             tab.OnClick = e =>
             {
@@ -832,11 +828,7 @@ public sealed class ShellPage : Component
 
     private static Node BuildPlaceholder(AppPage page)
     {
-        (string Title, string Planned, string Description) info = page switch
-        {
-            _ => ("历史", "0.3.0", "历史页将在 0.3.0 开放：SQLite WAL 本地历史（默认 7 天，可扩展 30 天）、KPI/趋势/Top 进程与本地诊断。"),
-        };
-
+        _ = page;
         return new Div
         {
             Class = "wt-page",
@@ -847,10 +839,8 @@ public sealed class ShellPage : Component
                     Class = "wt-placeholder",
                     Children =
                     [
-                        new Text(info.Title) { Class = "wt-placeholder-title" },
-                        new Span(info.Planned + " 开放") { Class = "wt-placeholder-badge" },
-                        new Text(info.Description) { Class = "wt-notice-box" },
-                        new Text("占位页不显示假数据、不提供禁用按钮，可键盘访问并可被屏幕阅读器读出。"),
+                        new Text("页面不可用") { Class = "wt-placeholder-title" },
+                        new Text("无法显示此页面，请从顶部标签切换其他页面。") { Class = "wt-notice-box" },
                     ],
                 },
             ],

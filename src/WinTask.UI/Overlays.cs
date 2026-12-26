@@ -468,7 +468,7 @@ public static partial class Overlays
                     index => model.UpdateSettings(s => s.Refresh.ChartWindowSeconds = index switch { 0 => 60, 1 => 120, _ => 300 })));
                 nodes.Add(SwitchRow("暂停刷新", "暂停采样并保留当前数据。", model.Ui.Peek().Paused, _ => model.TogglePause()));
                 nodes.Add(SwitchRow("显示内核时间", "在 CPU 图表中显示内核时间。", settings.Refresh.ShowKernelTime, on => model.SetShowKernelTime(on)));
-                nodes.Add(Notice("数据源不可用时显示 —，不会以 0 代替。"));
+                nodes.Add(Notice("数据源不可用时显示 —。"));
                 break;
 
             case "permission":

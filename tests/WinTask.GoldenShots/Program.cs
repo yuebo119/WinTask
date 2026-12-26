@@ -1204,7 +1204,7 @@ internal static class Program
                     [
                         new SuggestedAction("查看性能页", DiagnosisActionKind.OpenPerformance, Description: "核对 GPU 引擎表与显存", RequiresConfirmation: false),
                     ],
-                    "GPU 利用率取最忙引擎并显示引擎名；NPU 不支持或系统未提供时显示 N/A，不伪造利用率。"),
+                    "GPU 利用率取最忙引擎并显示引擎名；NPU 不可用或系统未提供时显示 N/A。"),
                 new(
                     "app.hang",
                     "1.0",
@@ -1254,7 +1254,7 @@ internal static class Program
                         new SuggestedAction("查看性能页", DiagnosisActionKind.OpenPerformance, RequiresConfirmation: false),
                         new SuggestedAction("查看 ZCode.exe", DiagnosisActionKind.OpenProcess, key, RequiresConfirmation: false),
                     ],
-                    "逐进程网络来自 ETW 按 PID 归属；无法归属的流量不会伪造为某个进程。"),
+                    "逐进程网络来自 ETW 按 PID 归属；无法归属的流量不计入具体进程。"),
             };
             return ValueTask.FromResult(new DiagnosisReport(diagnoses, true, 4.2, now));
         }

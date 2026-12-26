@@ -928,7 +928,7 @@ public sealed class ProcessTableHeadlessTests
 
         model.SetPage(AppPage.History);
         host.RunFrames(20);
-        await Assert.That(host.Root.RootElement.TextContent).DoesNotContain("0.3.0 开放").WithComparison(StringComparison.Ordinal);
+        await Assert.That(host.Root.RootElement.TextContent).DoesNotContain("页面不可用").WithComparison(StringComparison.Ordinal);
         await Assert.That(host.Root.RootElement.TextContent).Contains("标准权限").WithComparison(StringComparison.Ordinal);
     }
 
@@ -4865,8 +4865,8 @@ public sealed class ProcessTableHeadlessTests
             }
             else if (target == AppPage.History)
             {
-                await Assert.That(statusbar.TextContent).DoesNotContain("0.3.0 开放").WithComparison(StringComparison.Ordinal)
-                    .Because("the history page is already implemented and no longer shows the placeholder text at the bottom-right");
+                await Assert.That(statusbar.TextContent).DoesNotContain("页面不可用").WithComparison(StringComparison.Ordinal)
+                    .Because("the history page is implemented and does not render the unavailable-page fallback");
             }
         }
 
@@ -7343,7 +7343,7 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(text).Contains("CPU 持续偏高").WithComparison(StringComparison.Ordinal);
         await Assert.That(text).Contains("demo.exe").WithComparison(StringComparison.Ordinal);
         await Assert.That(text).Contains("平均 CPU").WithComparison(StringComparison.Ordinal);
-        await Assert.That(text).DoesNotContain("历史页将在 0.3.0 开放").WithComparison(StringComparison.Ordinal);
+        await Assert.That(text).DoesNotContain("页面不可用").WithComparison(StringComparison.Ordinal);
         List<Element> kpiCards = host.FindAll(e => HasClassToken(e, "wt-kpi-card"));
         await Assert.That(kpiCards.Count).IsEqualTo(5);
         Rect firstKpi = kpiCards[0].GetBoundingClientRect();
