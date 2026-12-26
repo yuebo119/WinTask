@@ -58,6 +58,10 @@ public sealed class ProcessTable : Component
     private bool _resizeMoved;
     private int _buildCount;
     private int _lastScrollRevision = -1;
+    private readonly State<long> _summaryRevision = new(0);
+    private readonly StringBuilder _a11yBuilder = new(256);
+    private ProcessSort _headerSort;
+    private LanguagePreference _boundLanguage;
     private readonly Ref<Element>[] _ghostRefs = new Ref<Element>[64];
     private readonly Ref<Element>[] _headTipRefs = new Ref<Element>[64];
     private readonly Ref<Element>[] _headCellRefs = new Ref<Element>[64];
@@ -300,13 +304,9 @@ public sealed class ProcessTable : Component
     private Node BuildCore()
     {
         _buildCount++;
-        if (Model?.Ui.Peek() is { ScrollRevision: var scrollRevision, ScrollToIndex: >= 0 } scrollState
-            && scrollRevision != _lastScrollRevision)
-        {
-            _lastScrollRevision = scrollRevision;
-            int index = scrollState.ScrollToIndex;
-            Root?.RequestAfterLayout(() => ScrollToRow(index));
-        }
+        _boundLanguage = Model?.Settings.Language.Preference ?? LanguagePreference.SimplifiedChinese;
+        _headerSort = Model?.Ui.Peek().Sort ?? ProcessSort.Default;
+        ApplyPendingScroll();
 
         ProcessTableColumnsLayout headerLayout = GetHeaderLayout(CurrentViewportWidth());
         string style = $"--wt-cols: {headerLayout.Tracks}; --wt-minw: 0px; --wt-row-h: {RowHeight.ToString("0", CultureInfo.InvariantCulture)}px;";
@@ -582,7 +582,7 @@ public sealed class ProcessTable : Component
         }
     }
 
-    private void UpdateSemanticRows()
+    private void UpdateSemanticRows(bool force = false)
     {
         int rowHeight = Math.Max(1, RowHeight);
         ProcessViewRow[] rows = Rows;
@@ -630,7 +630,8 @@ public sealed class ProcessTable : Component
         for (int rowIndex = first; rowIndex <= last; rowIndex++)
         {
             int slot = rowIndex % SemanticPoolSize;
-            if (_semanticSlots[slot] == rowIndex)
+            bool sameSlot = _semanticSlots[slot] == rowIndex;
+            if (sameSlot && !force)
             {
                 continue;
             }
@@ -642,13 +643,17 @@ public sealed class ProcessTable : Component
 
             ProcessViewRow viewRow = rows[rowIndex];
             bool selected = viewRow.IsProcess && Selected.Contains(viewRow.Key);
-            element.SetAttributeOverride("part", "item");
-            element.SetAttributeOverride("aria-posinset", (rowIndex + 1).ToString(CultureInfo.InvariantCulture));
+            if (!sameSlot)
+            {
+                element.SetAttributeOverride("part", "item");
+                element.SetAttributeOverride("aria-posinset", (rowIndex + 1).ToString(CultureInfo.InvariantCulture));
+                element.SetStyleOverride("display", "block");
+                element.SetStyleOverride("top", (rowIndex * rowHeight).ToString(CultureInfo.InvariantCulture) + "px");
+            }
+
             element.SetAttributeOverride("aria-setsize", setSize);
             element.SetAttributeOverride("aria-label", BuildRowAccessibleLabel(viewRow));
             element.SetAttributeOverride("aria-selected", selected ? "true" : string.Empty);
-            element.SetStyleOverride("display", "block");
-            element.SetStyleOverride("top", (rowIndex * rowHeight).ToString(CultureInfo.InvariantCulture) + "px");
             _semanticSlots[slot] = rowIndex;
         }
     }
@@ -656,40 +661,59 @@ public sealed class ProcessTable : Component
     private string BuildRowAccessibleLabel(ProcessViewRow viewRow)
     {
         ProcessRowView row = viewRow.Row;
+        StringBuilder builder = _a11yBuilder;
+        builder.Clear();
         if (viewRow.IsSection)
         {
             bool sectionEnglish = Loc.IsEnglish;
             string state = viewRow.IsExpanded
                 ? (sectionEnglish ? "expanded" : "已展开")
                 : (sectionEnglish ? "collapsed" : "已折叠");
-            return sectionEnglish
-                ? string.Create(CultureInfo.InvariantCulture, $"{Loc.T(row.Name)} ({viewRow.ChildCount}), {state}")
-                : string.Create(CultureInfo.InvariantCulture, $"{row.Name}（{viewRow.ChildCount}），{state}");
+            if (sectionEnglish)
+            {
+                builder.Append(Loc.T(row.Name)).Append(" (").Append(viewRow.ChildCount).Append("), ").Append(state);
+            }
+            else
+            {
+                builder.Append(row.Name).Append('（').Append(viewRow.ChildCount).Append("），").Append(state);
+            }
+
+            return builder.ToString();
         }
 
         string? searchHint = ProcessNameUi.SearchHint(viewRow, SearchText);
         bool english = Loc.IsEnglish;
         if (viewRow.IsGroup)
         {
-            string cpu = MetricFormatter.FormatPercent(row.CpuPercent);
-            string memory = MetricFormatter.FormatProcessMemory(row.MemoryBytes);
-            string title = ProcessNameUi.AccessibleName(row);
-            string bits = row.Is32Bit ? (english ? ", 32-bit" : "，32 位") : string.Empty;
-            string hint = string.IsNullOrEmpty(searchHint) ? string.Empty : (english ? ", " : "，") + searchHint;
-            return english
-                ? string.Create(CultureInfo.InvariantCulture, $"{title} group{bits}, {viewRow.ChildCount} processes, CPU {cpu}, Memory {memory}{hint}")
-                : string.Create(CultureInfo.InvariantCulture, $"{title} 分组{bits}，{viewRow.ChildCount} 个进程，CPU {cpu}，内存 {memory}{hint}");
+            AppendAccessibleName(builder, row);
+            builder.Append(english ? " group" : " 分组");
+            if (row.Is32Bit)
+            {
+                builder.Append(english ? ", 32-bit" : "，32 位");
+            }
+
+            builder.Append(english ? ", " : "，").Append(viewRow.ChildCount).Append(english ? " processes, CPU " : " 个进程，CPU ");
+            ProcessCellFormatter.AppendText(builder, ProcessColumnKey.Cpu, row, ResourceDisplayMode.Actual, 0, 0);
+            builder.Append(english ? ", Memory " : "，内存 ");
+            ProcessCellFormatter.AppendText(builder, ProcessColumnKey.Memory, row, ResourceDisplayMode.Actual, 0, 0);
+            if (!string.IsNullOrEmpty(searchHint))
+            {
+                builder.Append(english ? ", " : "，").Append(searchHint);
+            }
+
+            return builder.ToString();
         }
 
         string separator = english ? ", " : "，";
-        var builder = new StringBuilder(96);
-        builder.Append(ProcessNameUi.AccessibleName(row));
+        AppendAccessibleName(builder, row);
         if (row.Is32Bit)
         {
             builder.Append(separator).Append(Loc.T("32 位"));
         }
 
-        builder.Append(separator).Append("PID ").Append(row.Pid.ToString(CultureInfo.InvariantCulture));
+        builder.Append(separator).Append("PID ").Append(row.Pid);
+        bool percentMode = ResourcePercentMode;
+        ResourceDisplayMode mode = percentMode ? ResourceDisplayMode.Percent : ResourceDisplayMode.Actual;
         for (int i = 0; i < Columns.Count; i++)
         {
             ProcessColumnKey key = Columns[i];
@@ -699,25 +723,28 @@ public sealed class ProcessTable : Component
             }
 
             string title = Loc.T(ProcessColumnLayout.ShortTitle(key));
-            bool percentMode = ResourcePercentMode;
-            string value = key == ProcessColumnKey.Status
-                ? Loc.T(DisplayStatus(row.Status))
-                : ProcessCellFormatter.Text(key, row, percentMode ? ResourceDisplayMode.Percent : ResourceDisplayMode.Actual, TotalMemoryBytes, TotalNetworkCapacityMbps);
+            builder.Append(separator).Append(title).Append(' ');
+            if (key == ProcessColumnKey.Status)
+            {
+                builder.Append(Loc.T(DisplayStatus(row.Status)));
+            }
+            else if (key == ProcessColumnKey.Power)
+            {
+                builder.Append(Loc.T(MetricFormatter.FormatPowerLevel(row.Power)));
+            }
+            else
+            {
+                ProcessCellFormatter.AppendText(builder, key, row, mode, TotalMemoryBytes, TotalNetworkCapacityMbps);
+            }
+
             if (percentMode && key == ProcessColumnKey.Disk)
             {
-                value += Loc.IsEnglish ? ", " + Loc.T(DiskPercentModeAriaNote) : "，" + Loc.T(DiskPercentModeAriaNote);
+                builder.Append(english ? ", " : "，").Append(Loc.T(DiskPercentModeAriaNote));
             }
             else if (percentMode && key == ProcessColumnKey.Network)
             {
-                value += Loc.IsEnglish ? ", " + Loc.T(NetworkPercentAriaNote) : "，" + Loc.T(NetworkPercentAriaNote);
+                builder.Append(english ? ", " : "，").Append(Loc.T(NetworkPercentAriaNote));
             }
-
-            if (key == ProcessColumnKey.Power)
-            {
-                value = Loc.T(value);
-            }
-
-            builder.Append(separator).Append(title).Append(' ').Append(value);
         }
 
         if (viewRow.Depth > 0 && viewRow.GroupReason != ProcessGroupReason.None)
@@ -736,8 +763,212 @@ public sealed class ProcessTable : Component
         return builder.ToString();
     }
 
+    private static void AppendAccessibleName(StringBuilder builder, ProcessRowView row)
+    {
+        builder.Append(ProcessNameUi.Title(row));
+        string? hint = ProcessNameUi.ExeHint(row);
+        if (!string.IsNullOrEmpty(hint))
+        {
+            builder.Append(" (").Append(hint).Append(')');
+        }
+    }
+
     private static string DisplayStatus(string status) =>
         status is "效率模式" or "已挂起" or "无响应" ? status : "运行中";
+
+    /// <summary>
+    /// Incremental update path for the shell page: row/metric/selection/search updates patch the
+    /// existing semantic rows, repaint the surface and refresh bound header summaries without
+    /// rebuilding the header/body DOM. Structural changes (columns, widths, sort, row height,
+    /// language, model or row count) still trigger a normal component rebuild.
+    /// </summary>
+    internal void Sync(
+        AppModel model,
+        ProcessViewRow[] rows,
+        UiState ui,
+        IReadOnlyList<ProcessColumnKey> columns,
+        int rowHeight,
+        TableSummary summary,
+        double totalMemoryBytes,
+        double totalNetworkCapacityMbps,
+        bool dark,
+        bool highContrast,
+        AccentColor accent)
+    {
+        bool mounted = IsMounted && _surfaceRef.Current is not null && _buildCount > 0;
+        if (!mounted)
+        {
+            AssignProps(model, rows, ui.Search, columns, ui.ColumnWidths, ui.Selected, rowHeight, summary, totalMemoryBytes,
+                ui.ResourceMode == ResourceDisplayMode.Percent, totalNetworkCapacityMbps, ui.IconRevision, dark, highContrast, accent);
+            _headerSort = ui.Sort;
+            _boundLanguage = model.Settings.Language.Preference;
+            return;
+        }
+
+        bool modelChanged = !ReferenceEquals(Model, model);
+        bool columnsChanged = !ColumnsEqual(Columns, columns);
+        bool widthsChanged = !ReferenceEquals(Widths, ui.ColumnWidths);
+        bool rowHeightChanged = RowHeight != rowHeight;
+        bool rowCountChanged = Rows.Length != rows.Length;
+        bool sortChanged = !_headerSort.Equals(ui.Sort);
+        bool languageChanged = _boundLanguage != model.Settings.Language.Preference;
+        if (modelChanged || columnsChanged || widthsChanged || rowHeightChanged || rowCountChanged || sortChanged || languageChanged)
+        {
+            bool rowsRefChanged = !ReferenceEquals(Rows, rows);
+            AssignProps(model, rows, ui.Search, columns, ui.ColumnWidths, ui.Selected, rowHeight, summary, totalMemoryBytes,
+                ui.ResourceMode == ResourceDisplayMode.Percent, totalNetworkCapacityMbps, ui.IconRevision, dark, highContrast, accent);
+            if (rowsRefChanged)
+            {
+                OnRowsChanged();
+            }
+
+            _activeLayout = null;
+            _headerLayout = null;
+            _paintVersion++;
+            _headerSort = ui.Sort;
+            _boundLanguage = model.Settings.Language.Preference;
+            if (columnsChanged || widthsChanged)
+            {
+                ApplyLayoutOverride(CurrentViewportWidth());
+            }
+
+            Invalidate();
+            return;
+        }
+
+        bool rowsChanged = !ReferenceEquals(Rows, rows);
+        bool searchChanged = !string.Equals(SearchText, ui.Search, StringComparison.Ordinal);
+        bool selectedChanged = !ReferenceEquals(Selected, ui.Selected);
+        bool summaryChanged = !Equals(Summary, summary);
+        bool iconChanged = IconRevision != ui.IconRevision;
+        bool darkChanged = Dark != dark;
+        bool contrastChanged = HighContrast != highContrast;
+        bool accentChanged = Accent != accent;
+        bool resourceModeChanged = ResourcePercentMode != (ui.ResourceMode == ResourceDisplayMode.Percent);
+        bool totalMemoryChanged = !TotalMemoryBytes.Equals(totalMemoryBytes);
+        bool totalNetworkChanged = !TotalNetworkCapacityMbps.Equals(totalNetworkCapacityMbps);
+
+        AssignProps(model, rows, ui.Search, columns, ui.ColumnWidths, ui.Selected, rowHeight, summary, totalMemoryBytes,
+            ui.ResourceMode == ResourceDisplayMode.Percent, totalNetworkCapacityMbps, ui.IconRevision, dark, highContrast, accent);
+
+        if (rowsChanged)
+        {
+            OnRowsChanged();
+        }
+
+        if (summaryChanged)
+        {
+            _summaryRevision.Value++;
+        }
+
+        if (rowsChanged || searchChanged || selectedChanged || resourceModeChanged || totalMemoryChanged || totalNetworkChanged)
+        {
+            UpdateSemanticRows(force: true);
+        }
+
+        if (rowsChanged || searchChanged || selectedChanged || iconChanged || darkChanged || contrastChanged || accentChanged
+            || resourceModeChanged || totalMemoryChanged || totalNetworkChanged)
+        {
+            _paintVersion++;
+            InvalidateSurface();
+        }
+
+        ApplyPendingScroll();
+    }
+
+    private void AssignProps(
+        AppModel model,
+        ProcessViewRow[] rows,
+        string searchText,
+        IReadOnlyList<ProcessColumnKey> columns,
+        Dictionary<ProcessColumnKey, double> widths,
+        HashSet<ProcessKey> selected,
+        int rowHeight,
+        TableSummary summary,
+        double totalMemoryBytes,
+        bool resourcePercentMode,
+        double totalNetworkCapacityMbps,
+        int iconRevision,
+        bool dark,
+        bool highContrast,
+        AccentColor accent)
+    {
+        Model = model;
+        Rows = rows;
+        SearchText = searchText;
+        Columns = columns;
+        Widths = widths;
+        Selected = selected;
+        RowHeight = rowHeight;
+        Summary = summary;
+        TotalMemoryBytes = totalMemoryBytes;
+        ResourcePercentMode = resourcePercentMode;
+        TotalNetworkCapacityMbps = totalNetworkCapacityMbps;
+        IconRevision = iconRevision;
+        Dark = dark;
+        HighContrast = highContrast;
+        Accent = accent;
+    }
+
+    private static bool ColumnsEqual(IReadOnlyList<ProcessColumnKey> left, IReadOnlyList<ProcessColumnKey> right)
+    {
+        if (ReferenceEquals(left, right))
+        {
+            return true;
+        }
+
+        if (left.Count != right.Count)
+        {
+            return false;
+        }
+
+        for (int i = 0; i < left.Count; i++)
+        {
+            if (left[i] != right[i])
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private void ApplyPendingScroll()
+    {
+        if (Model?.Ui.Peek() is { ScrollRevision: var scrollRevision, ScrollToIndex: >= 0 } scrollState
+            && scrollRevision != _lastScrollRevision)
+        {
+            _lastScrollRevision = scrollRevision;
+            int index = scrollState.ScrollToIndex;
+            Root?.RequestAfterLayout(() => ScrollToRow(index));
+        }
+    }
+
+    private void OnRowsChanged()
+    {
+        _hoverRowIndex = -1;
+        if (_hoverCardPhase != HoverCardPhase.Hidden)
+        {
+            int mapped = -1;
+            for (int i = 0; i < Rows.Length; i++)
+            {
+                if (!Rows[i].IsSection && HoverKey(Rows[i]).Equals(_hoverCardKey))
+                {
+                    mapped = i;
+                    break;
+                }
+            }
+
+            if (mapped >= 0)
+            {
+                _hoverCardRow = mapped;
+            }
+            else
+            {
+                ResetHoverCard();
+            }
+        }
+    }
 
     protected override bool PropsEqual(Component other)
     {
@@ -792,28 +1023,7 @@ public sealed class ProcessTable : Component
         ColumnMenu = table.ColumnMenu;
         if (rowsChanged)
         {
-            _hoverRowIndex = -1;
-            if (_hoverCardPhase != HoverCardPhase.Hidden)
-            {
-                int mapped = -1;
-                for (int i = 0; i < Rows.Length; i++)
-                {
-                    if (!Rows[i].IsSection && HoverKey(Rows[i]).Equals(_hoverCardKey))
-                    {
-                        mapped = i;
-                        break;
-                    }
-                }
-
-                if (mapped >= 0)
-                {
-                    _hoverCardRow = mapped;
-                }
-                else
-                {
-                    ResetHoverCard();
-                }
-            }
+            OnRowsChanged();
         }
 
         _activeLayout = null;
@@ -848,10 +1058,16 @@ public sealed class ProcessTable : Component
             new Text(ProcessColumnLayout.ShortTitle(key)) { Class = "wt-head-title" },
         };
 
-        string? summary = SummaryText(key);
-        if (!string.IsNullOrEmpty(summary))
+        bool hasSummary = key is ProcessColumnKey.Cpu or ProcessColumnKey.Memory or ProcessColumnKey.Disk or ProcessColumnKey.Network or ProcessColumnKey.Gpu;
+        if (hasSummary)
         {
-            children.Add(new Span(summary) { Class = "wt-head-summary" });
+            ProcessColumnKey summaryKey = key;
+            Text boundSummary = Text.Bind(() =>
+            {
+                _ = _summaryRevision.Value;
+                return SummaryText(summaryKey) ?? string.Empty;
+            });
+            children.Add(new Span { Class = "wt-head-summary", Children = [boundSummary] });
         }
 
         ProcessSort sort = Model?.Ui.Peek().Sort ?? ProcessSort.Default;
@@ -860,7 +1076,7 @@ public sealed class ProcessTable : Component
             children.Add(UiKit.Icon(sort.Descending ? WtIcons.ArrowDown : WtIcons.ArrowUp, 14, "wt-sort-arrow"));
         }
 
-        string contentClass = string.IsNullOrEmpty(summary) ? "wt-head-content" : "wt-head-content has-summary";
+        string contentClass = hasSummary ? "wt-head-content has-summary" : "wt-head-content";
 
         bool rightAligned = key is not (ProcessColumnKey.Name or ProcessColumnKey.Status);
         string cls = "wt-pt-head-cell" + (rightAligned ? " num" : string.Empty)

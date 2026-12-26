@@ -172,6 +172,48 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(positions.Min()).IsBetween(120, 130);
     }
 
+    [Test]
+    public async Task Process_table_incremental_snapshot_refresh_updates_summary_and_labels_without_rebuilding()
+    {
+        var time = new HeadlessTimeProvider();
+        var source = new IncrementalStatsProcessSource(time);
+        AppRuntime runtime = CreateRuntime(snapshotSource: source, timeProvider: time);
+        await runtime.Sampler.SampleOnceAsync();
+        time.Advance(TimeSpan.FromSeconds(1));
+        await runtime.Sampler.SampleOnceAsync();
+        AppSettings settings = ChineseSettings();
+        settings.ProcessTable.ViewMode = ProcessViewMode.List;
+        var page = new ShellPage { Runtime = runtime, Settings = settings, AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames(20);
+        AppModel model = page.Model!;
+        model.AutoSave = false;
+
+        string SummaryText() => host.FindAll(e => HasClassToken(e, "wt-head-summary"))[0].TextContent;
+        string RowLabels() => string.Join('\n', host.FindAll(e => e.GetAttribute("part") == "item").Select(e => e.GetAttribute("aria-label") ?? string.Empty));
+        await Assert.That(SummaryText()).IsEqualTo("20%");
+        string firstLabels = RowLabels();
+        await Assert.That(firstLabels).Contains("demo.exe").WithComparison(StringComparison.Ordinal);
+        long tableBuildBytes = runtime.Meters.TableBuildAllocatedBytes;
+
+        time.Advance(TimeSpan.FromSeconds(1));
+        await runtime.Sampler.SampleOnceAsync();
+        model.RefreshFromSnapshot();
+        host.RunFrames(20);
+
+        await Assert.That(SummaryText()).IsEqualTo("60%").Because("bound header summaries refresh without a table rebuild");
+        string secondLabels = RowLabels();
+        await Assert.That(secondLabels).IsNotEqualTo(firstLabels).Because("semantic row labels are patched with fresh metrics");
+        await Assert.That(runtime.Meters.TableBuildAllocatedBytes).IsEqualTo(tableBuildBytes).Because("metric-only snapshots take the incremental path");
+        await Assert.That(host.FindAll(e => e.GetAttribute("part") == "item").Count).IsEqualTo(2);
+
+        // Structural changes still rebuild the table header/body once.
+        model.ToggleSort(ProcessColumnKey.Memory);
+        host.RunFrames(20);
+        await Assert.That(runtime.Meters.TableBuildAllocatedBytes).IsGreaterThan(tableBuildBytes);
+    }
+
     private sealed class RebuildHost : Component
     {
         private readonly ProcessViewRow[] _rows;
@@ -7609,6 +7651,70 @@ public sealed class ProcessTableHeadlessTests
         }
     }
 
+    private sealed class IncrementalStatsProcessSource(HeadlessTimeProvider time) : IProcessSnapshotSource
+    {
+        private static readonly long[] s_cpu500 = [1_000_000, 2_000_000, 6_000_000, 7_000_000];
+        private static readonly long[] s_cpu501 = [500_000, 1_000_000, 3_000_000, 3_500_000];
+        private int _call;
+
+        private static RawProcessSample Sample(uint pid, long creation, string name, long cpuTicks, bool visible) =>
+            new(
+                new ProcessKey(pid, creation),
+                0,
+                name,
+                @"C:\Apps\demo.exe",
+                cpuTicks,
+                4,
+                100,
+                8,
+                1,
+                32L * 1024 * 1024,
+                40L * 1024 * 1024,
+                48L * 1024 * 1024,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                false,
+                false,
+                false,
+                visible);
+
+        public ValueTask<Result<RawProcessBatch>> ReadAsync(CancellationToken cancellationToken = default)
+        {
+            _call++;
+            int index = Math.Min(_call - 1, s_cpu500.Length - 1);
+            RawProcessSample[] processes =
+            [
+                Sample(500, 5000, "demo.exe", s_cpu500[index], visible: true),
+                Sample(501, 5001, "demo-helper.exe", s_cpu501[index], visible: false),
+            ];
+            int usedGb = _call switch { 1 => 2, 2 => 3, _ => 4 };
+            var cpu = new CpuSystemMetrics
+            {
+                LogicalProcessorCount = 4,
+                PhysicalCoreCount = 2,
+                TotalPercent = MetricValue<double>.Valid(_call switch { 1 => 10, 2 => 20, _ => 60 }, MetricSource.NtSnapshot),
+                CurrentFrequencyMhz = MetricValue<double>.Valid(3600, MetricSource.Win32),
+                BaseFrequencyMhz = MetricValue<double>.Valid(3600, MetricSource.Registry),
+            };
+            var memory = new MemorySystemMetrics
+            {
+                TotalBytes = MetricValue<long>.Valid(8L * 1024 * 1024 * 1024, MetricSource.Win32),
+                UsedBytes = MetricValue<long>.Valid(usedGb * 1024L * 1024 * 1024, MetricSource.Win32),
+                AvailableBytes = MetricValue<long>.Valid((8L - usedGb) * 1024 * 1024 * 1024, MetricSource.Win32),
+            };
+            return ValueTask.FromResult(Result<RawProcessBatch>.Success(new RawProcessBatch(
+                processes,
+                cpu,
+                memory,
+                time.GetUtcNow().ToUnixTimeMilliseconds(),
+                (long)_call)));
+        }
+    }
+
     private sealed class RealtimeStatsProcessSource : IProcessSnapshotSource
     {
         private int _call;
@@ -11177,10 +11283,27 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(model.GroupingModelBuildCount).IsEqualTo(builds).Because("search/sort/fold/partition/language projections reuse the per-snapshot grouping model");
         model.UpdateSettings(s => s.Language.Preference = LanguagePreference.SimplifiedChinese);
 
+        int reusesBeforeSnapshot = model.GroupingModelReuseCount;
         await runtime.Sampler.SampleOnceAsync();
         model.RefreshFromSnapshot(force: true);
-        _ = model.BuildViewRows();
-        await Assert.That(model.GroupingModelBuildCount).IsEqualTo(builds + 1).Because("a new snapshot rebuilds the grouping model once");
+        ProcessViewRow[] refreshed = model.BuildViewRows();
+        await Assert.That(model.GroupingModelBuildCount).IsEqualTo(builds).Because("a metrics-only snapshot reuses the grouping structure");
+        await Assert.That(model.GroupingModelReuseCount).IsGreaterThan(reusesBeforeSnapshot).Because("the live row views rebind to the new snapshot");
+        ProcessViewRow[] expected = ProcessViewLogic.BuildView(
+            model.Snapshot.Peek().Rows,
+            string.Empty,
+            new ProcessSort(ProcessColumnKey.Memory, Descending: true),
+            ProcessViewMode.Apps,
+            model.Ui.Peek().CollapsedGroups,
+            null,
+            ProcessGroupingMode.AppIdentityTree,
+            ProcessPartitionMode.Unified,
+            model.Ui.Peek().ExpandedGroups,
+            model.Ui.Peek().ExpandedProcesses,
+            ProcessViewLogic.BuildGroupingModel(model.Snapshot.Peek().Rows));
+        static string ViewSignature(ProcessViewRow[] rows) =>
+            string.Join('|', rows.Select(row => $"{row.Kind}:{(row.IsGroup ? row.GroupKey : row.Key.Pid.ToString(System.Globalization.CultureInfo.InvariantCulture))}:{row.Row.CpuPercent}:{row.Row.MemoryBytes}:{row.ChildCount}:{row.Row.DisplayName}"));
+        await Assert.That(ViewSignature(refreshed)).IsEqualTo(ViewSignature(expected)).Because("reused grouping structure projects the fresh snapshot metrics and labels identically");
     }
 
     [Test]

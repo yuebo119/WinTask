@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -36,8 +35,9 @@ public sealed unsafe class EtwNetworkSource : IPerProcessNetworkSource, IRateBas
 
     private static EtwNetworkSource? s_active;
     private readonly Lock _gate = new();
+    private readonly Lock _counterGate = new();
     private readonly TimeProvider _timeProvider;
-    private readonly ConcurrentDictionary<uint, NetworkCounters> _counters = new();
+    private readonly Dictionary<uint, NetworkCounters> _counters = new();
     private ulong _sessionHandle;
     private ulong _traceHandle;
     private Thread? _thread;
@@ -56,7 +56,11 @@ public sealed unsafe class EtwNetworkSource : IPerProcessNetworkSource, IRateBas
     {
         lock (_gate)
         {
-            _counters.Clear();
+            lock (_counterGate)
+            {
+                _counters.Clear();
+            }
+
             _lastTimestamp = 0;
         }
     }
@@ -98,38 +102,34 @@ public sealed unsafe class EtwNetworkSource : IPerProcessNetworkSource, IRateBas
             var rates = new Dictionary<uint, NetworkRateSample>();
             double unknownSendMbps = 0;
             double unknownReceiveMbps = 0;
-            if (deltaSeconds > 0)
+            lock (_counterGate)
             {
-                foreach (KeyValuePair<uint, NetworkCounters> pair in _counters)
+                if (deltaSeconds > 0)
                 {
-                    NetworkCounters counters = pair.Value;
-                    ulong sent = counters.SendBytes;
-                    ulong received = counters.ReceiveBytes;
-                    double sendMbps = sent * 8d / deltaSeconds / 1_000_000d;
-                    double receiveMbps = received * 8d / deltaSeconds / 1_000_000d;
-                    if (pair.Key == 0)
+                    foreach (KeyValuePair<uint, NetworkCounters> pair in _counters)
                     {
-                        unknownSendMbps = sendMbps;
-                        unknownReceiveMbps = receiveMbps;
-                    }
-                    else
-                    {
-                        rates[pair.Key] = new NetworkRateSample(
-                            sendMbps,
-                            receiveMbps,
-                            (long)(sent / deltaSeconds),
-                            (long)(received / deltaSeconds));
+                        NetworkCounters counters = pair.Value;
+                        ulong sent = counters.SendBytes;
+                        ulong received = counters.ReceiveBytes;
+                        double sendMbps = sent * 8d / deltaSeconds / 1_000_000d;
+                        double receiveMbps = received * 8d / deltaSeconds / 1_000_000d;
+                        if (pair.Key == 0)
+                        {
+                            unknownSendMbps = sendMbps;
+                            unknownReceiveMbps = receiveMbps;
+                        }
+                        else
+                        {
+                            rates[pair.Key] = new NetworkRateSample(
+                                sendMbps,
+                                receiveMbps,
+                                (long)(sent / deltaSeconds),
+                                (long)(received / deltaSeconds));
+                        }
                     }
                 }
-            }
-            else
-            {
-                _counters.Clear();
-            }
 
-            foreach (KeyValuePair<uint, NetworkCounters> pair in _counters)
-            {
-                _counters.TryRemove(pair.Key, out _);
+                _counters.Clear();
             }
 
             return ValueTask.FromResult(Result<PerProcessNetworkBatch>.Success(
@@ -301,12 +301,19 @@ public sealed unsafe class EtwNetworkSource : IPerProcessNetworkSource, IRateBas
 
     private void Add(uint pid, uint size, bool send)
     {
-        _counters.AddOrUpdate(
-            pid,
-            _ => send ? new NetworkCounters(size, 0) : new NetworkCounters(0, size),
-            (_, existing) => send
-                ? new NetworkCounters(existing.SendBytes + size, existing.ReceiveBytes)
-                : new NetworkCounters(existing.SendBytes, existing.ReceiveBytes + size));
+        lock (_counterGate)
+        {
+            if (_counters.TryGetValue(pid, out NetworkCounters existing))
+            {
+                _counters[pid] = send
+                    ? new NetworkCounters(existing.SendBytes + size, existing.ReceiveBytes)
+                    : new NetworkCounters(existing.SendBytes, existing.ReceiveBytes + size);
+            }
+            else
+            {
+                _counters[pid] = send ? new NetworkCounters(size, 0) : new NetworkCounters(0, size);
+            }
+        }
     }
 
     private void StopSession()

@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
-using System.Linq;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using WinTask.Domain;
@@ -28,6 +28,11 @@ public sealed class DiskMetricsSource : IDiskSource, IRateBaselineSource, IDispo
     private bool _disposed;
     private PdhSession? _session;
     private byte[]? _pdhScratch;
+    private readonly Dictionary<int, double> _idlePercent = new();
+    private readonly Dictionary<int, double> _readBytes = new();
+    private readonly Dictionary<int, double> _writeBytes = new();
+    private readonly Dictionary<int, double> _latencySec = new();
+    private readonly Dictionary<int, double> _queueLength = new();
     private List<DiskTopologyEntry>? _topology;
     private long _topologyRefreshAtMs;
     private bool _skipRatesOnce;
@@ -92,11 +97,25 @@ public sealed class DiskMetricsSource : IDiskSource, IRateBaselineSource, IDispo
         bool skipRates = _skipRatesOnce;
         _skipRatesOnce = false;
         bool pdhAvailable = pdhCollected && !skipRates;
-        Dictionary<int, double> idlePercent = pdhAvailable ? ReadByDisk(session!.Idle) : [];
-        Dictionary<int, double> readBytes = pdhAvailable ? ReadByDisk(session!.Read) : [];
-        Dictionary<int, double> writeBytes = pdhAvailable ? ReadByDisk(session!.Write) : [];
-        Dictionary<int, double> latencySec = pdhAvailable ? ReadByDisk(session!.Latency) : [];
-        Dictionary<int, double> queue = pdhAvailable ? ReadByDisk(session!.Queue) : [];
+        _idlePercent.Clear();
+        _readBytes.Clear();
+        _writeBytes.Clear();
+        _latencySec.Clear();
+        _queueLength.Clear();
+        if (pdhAvailable)
+        {
+            ReadByDisk(session!.Idle, _idlePercent);
+            ReadByDisk(session.Read, _readBytes);
+            ReadByDisk(session.Write, _writeBytes);
+            ReadByDisk(session.Latency, _latencySec);
+            ReadByDisk(session.Queue, _queueLength);
+        }
+
+        Dictionary<int, double> idlePercent = _idlePercent;
+        Dictionary<int, double> readBytes = _readBytes;
+        Dictionary<int, double> writeBytes = _writeBytes;
+        Dictionary<int, double> latencySec = _latencySec;
+        Dictionary<int, double> queue = _queueLength;
 
         EnsureTopology(nowUnixMs, idlePercent);
         List<DiskTopologyEntry> validDisks = _topology!;
@@ -116,13 +135,24 @@ public sealed class DiskMetricsSource : IDiskSource, IRateBaselineSource, IDispo
             string name = diskVolumes.Count > 0
                 ? diskVolumes[0].Root.TrimEnd('\\')
                 : string.Create(CultureInfo.InvariantCulture, $"PhysicalDrive{number}");
-            string? mountPoint = diskVolumes.Count > 0 ? string.Join(" ", diskVolumes.Select(v => v.Root)) : null;
+            long totalBytes = 0;
+            long freeBytes = 0;
+            bool isSystemDisk = false;
+            bool hasPageFile = false;
+            for (int i = 0; i < diskVolumes.Count; i++)
+            {
+                VolumeRecord volume = diskVolumes[i];
+                totalBytes += volume.TotalBytes;
+                freeBytes += volume.FreeBytes;
+                isSystemDisk |= volume.IsSystem;
+                hasPageFile |= volume.HasPageFile;
+            }
 
             metrics.Add(new DiskDeviceMetrics
             {
                 Name = string.Create(CultureInfo.InvariantCulture, $"磁盘 {number} ({name})"),
                 Model = device.Model,
-                MountPoint = mountPoint,
+                MountPoint = diskVolumes.Count > 0 ? MountPointFor(diskVolumes) : null,
                 ActivityPercent = ActivityFromIdle(idlePercent, number, nowUnixMs),
                 ReadBytesPerSecond = Metric(readBytes, number, clampMax: null, nowUnixMs),
                 WriteBytesPerSecond = Metric(writeBytes, number, clampMax: null, nowUnixMs),
@@ -130,11 +160,11 @@ public sealed class DiskMetricsSource : IDiskSource, IRateBaselineSource, IDispo
                     ? new MetricValue<double>(seconds * 1000d, MetricStatus.Valid, MetricSource.Pdh, nowUnixMs)
                     : MetricValue<double>.Unavailable(MetricSource.Pdh, nowUnixMs),
                 QueueLength = Metric(queue, number, clampMax: null, nowUnixMs),
-                CapacityBytes = device.TotalBytes ?? diskVolumes.Sum(v => v.TotalBytes),
-                FreeBytes = diskVolumes.Sum(v => v.FreeBytes),
-                FileSystem = diskVolumes.Count > 0 ? string.Join(", ", diskVolumes.Select(v => v.FileSystem).Distinct()) : null,
-                IsSystemDisk = diskVolumes.Any(v => v.IsSystem),
-                HasPageFile = diskVolumes.Any(v => v.HasPageFile),
+                CapacityBytes = device.TotalBytes ?? totalBytes,
+                FreeBytes = freeBytes,
+                FileSystem = diskVolumes.Count > 0 ? FileSystemFor(diskVolumes) : null,
+                IsSystemDisk = isSystemDisk,
+                HasPageFile = hasPageFile,
                 MediaType = device.MediaType,
             });
         }
@@ -219,25 +249,90 @@ public sealed class DiskMetricsSource : IDiskSource, IRateBaselineSource, IDispo
         return new MetricValue<double>(clamped, MetricStatus.Valid, MetricSource.Pdh, timestampUnixMs);
     }
 
-    private Dictionary<int, double> ReadByDisk(nint counter)
+    private void ReadByDisk(nint counter, Dictionary<int, double> target)
     {
-        var result = new Dictionary<int, double>();
-        foreach ((string name, double value) in PdhUtil.ReadArray(counter, ref _pdhScratch))
+        var visitor = new DiskCounterVisitor(target);
+        PdhUtil.VisitArray(counter, ref _pdhScratch, ref visitor);
+    }
+
+    private static string MountPointFor(List<VolumeRecord> volumes)
+    {
+        if (volumes.Count == 1)
         {
-            if (name.Equals("_Total", StringComparison.OrdinalIgnoreCase))
+            return volumes[0].Root;
+        }
+
+        var builder = new StringBuilder(volumes.Count * 4);
+        for (int i = 0; i < volumes.Count; i++)
+        {
+            if (i > 0)
+            {
+                builder.Append(' ');
+            }
+
+            builder.Append(volumes[i].Root);
+        }
+
+        return builder.ToString();
+    }
+
+    private static string FileSystemFor(List<VolumeRecord> volumes)
+    {
+        if (volumes.Count == 1)
+        {
+            return volumes[0].FileSystem ?? string.Empty;
+        }
+
+        var builder = new StringBuilder();
+        int appended = 0;
+        for (int i = 0; i < volumes.Count; i++)
+        {
+            string fileSystem = volumes[i].FileSystem;
+            bool duplicate = false;
+            for (int j = 0; j < i; j++)
+            {
+                if (string.Equals(volumes[j].FileSystem, fileSystem, StringComparison.Ordinal))
+                {
+                    duplicate = true;
+                    break;
+                }
+            }
+
+            if (duplicate)
             {
                 continue;
             }
 
-            int space = name.IndexOf(' ');
-            string numberPart = space > 0 ? name[..space] : name;
-            if (int.TryParse(numberPart, NumberStyles.Integer, CultureInfo.InvariantCulture, out int diskNumber))
+            if (appended > 0)
             {
-                result[diskNumber] = result.TryGetValue(diskNumber, out double existing) ? Math.Max(existing, value) : value;
+                builder.Append(", ");
             }
+
+            builder.Append(fileSystem);
+            appended++;
         }
 
-        return result;
+        return builder.ToString();
+    }
+
+    private struct DiskCounterVisitor(Dictionary<int, double> target) : IPdhCounterVisitor
+    {
+        private readonly Dictionary<int, double> _target = target;
+
+        public void Visit(ReadOnlySpan<char> name, double value)
+        {
+            if (name.Equals("_Total".AsSpan(), StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
+            int space = name.IndexOf(' ');
+            ReadOnlySpan<char> numberPart = space > 0 ? name[..space] : name;
+            if (int.TryParse(numberPart, NumberStyles.Integer, CultureInfo.InvariantCulture, out int diskNumber))
+            {
+                _target[diskNumber] = _target.TryGetValue(diskNumber, out double existing) ? Math.Max(existing, value) : value;
+            }
+        }
     }
 
     private void InitializePdh()

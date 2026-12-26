@@ -328,6 +328,7 @@ public static partial class ProcessViewLogic
                     Key = key,
                     IconKey = members[0].Key,
                     Members = groupMembers,
+                    MemberCount = groupMembers.Count,
                     IsWindowApp = true,
                 });
             }
@@ -830,6 +831,8 @@ public static partial class ProcessViewLogic
 
     internal readonly record struct SingleRowInfo(ProcessRowView Row, int Index);
 
+    private static readonly List<TreeMember> s_emptyMembers = [];
+
     private sealed class ViewItem
     {
         public ProcessRowView SortView { get; init; }
@@ -844,7 +847,9 @@ public static partial class ProcessViewLogic
 
         public ProcessKey IconKey { get; init; }
 
-        public List<TreeMember> Members { get; init; } = [];
+        public List<TreeMember> Members { get; init; } = s_emptyMembers;
+
+        public int MemberCount { get; init; }
 
         public ProcessRowView Single { get; init; }
 
@@ -861,7 +866,7 @@ public static partial class ProcessViewLogic
     {
         public string Key { get; init; } = string.Empty;
 
-        public ProcessRowView Root { get; init; }
+        public ProcessRowView Root { get; set; }
 
         public ProcessRowView Primary { get; set; }
 
@@ -1016,26 +1021,16 @@ public static partial class ProcessViewLogic
         return result;
     }
 
-    private static void SortTreeMembers(List<TreeMember> members, ProcessSort sort)
+    private static void SortTreeMembers(List<TreeMember> members, ProcessSort sort, TreeMemberComparer? comparer = null)
     {
         if (members.Count < 2)
         {
             return;
         }
 
-        TreeMember[] array = members.ToArray();
-        int[] indices = new int[array.Length];
-        for (int i = 0; i < indices.Length; i++)
-        {
-            indices[i] = i;
-        }
-
-        Array.Sort(indices, (a, b) => Compare(array[a].Row, array[b].Row, sort, array[a].Index, array[b].Index));
-        members.Clear();
-        for (int i = 0; i < indices.Length; i++)
-        {
-            members.Add(array[indices[i]]);
-        }
+        comparer ??= new TreeMemberComparer();
+        comparer.Sort = sort;
+        members.Sort(comparer);
     }
 
     private static ProcessRowView PickStatusRow(TreeGroup group, List<TreeMember> members)
@@ -1276,70 +1271,135 @@ public static partial class ProcessViewLogic
         ProcessGroupingMode groupingMode,
         ProcessPartitionMode partitionMode)
     {
-        var result = new List<ProcessViewRow>(appItems.Count + backgroundItems.Count + windowsItems.Count + 8);
         if (partitionMode == ProcessPartitionMode.Unified)
         {
-            var all = new List<ViewItem>(appItems.Count + backgroundItems.Count + windowsItems.Count);
+            int totalItems = appItems.Count + backgroundItems.Count + windowsItems.Count;
+            if (totalItems == 0)
+            {
+                return [];
+            }
+
+            var all = new List<ViewItem>(totalItems);
             all.AddRange(appItems);
             all.AddRange(backgroundItems);
             all.AddRange(windowsItems);
-            SortViewItems(all, sort);
-            AppendViewItems(all, result, collapsedGroups, expandedGroups, searching, groupingMode);
-            return result.ToArray();
+            var comparer = new ViewItemComparer { Sort = sort };
+            all.Sort(comparer);
+            int rowCount = 0;
+            for (int i = 0; i < all.Count; i++)
+            {
+                rowCount += VisibleRowCount(all[i], collapsedGroups, expandedGroups, searching);
+            }
+
+            var unified = new ProcessViewRow[rowCount];
+            int unifiedCursor = 0;
+            AppendViewItems(all, unified, ref unifiedCursor, collapsedGroups, expandedGroups, searching, groupingMode);
+            return unified;
         }
 
-        static void AppendSection(List<ViewItem> items, string label, string key, List<ProcessViewRow> target, ProcessSort sort,
-            IReadOnlySet<string>? collapsedGroups, IReadOnlySet<string>? expandedGroups, bool searching, ProcessGroupingMode groupingMode)
+        var viewComparer = new ViewItemComparer { Sort = sort };
+        SortViewItems(appItems, sort, viewComparer);
+        SortViewItems(backgroundItems, sort, viewComparer);
+        SortViewItems(windowsItems, sort, viewComparer);
+        bool appsExpanded = SectionExpanded("section:apps", collapsedGroups, searching);
+        bool backgroundExpanded = SectionExpanded("section:background", collapsedGroups, searching);
+        bool windowsExpanded = SectionExpanded("section:windows", collapsedGroups, searching);
+        int totalRows = SectionRowEstimate(appItems, appsExpanded) + SectionRowEstimate(backgroundItems, backgroundExpanded) + SectionRowEstimate(windowsItems, windowsExpanded);
+        if (totalRows == 0)
         {
-            SortViewItems(items, sort);
+            return [];
+        }
+
+        var result = new ProcessViewRow[totalRows];
+        int cursor = 0;
+        AppendSection(appItems, "应用", "section:apps", result, ref cursor, collapsedGroups, expandedGroups, searching, groupingMode);
+        AppendSection(backgroundItems, "后台进程", "section:background", result, ref cursor, collapsedGroups, expandedGroups, searching, groupingMode);
+        AppendSection(windowsItems, "Windows 进程", "section:windows", result, ref cursor, collapsedGroups, expandedGroups, searching, groupingMode);
+        return result;
+
+        int SectionRowEstimate(List<ViewItem> items, bool expanded)
+        {
+            if (items.Count == 0)
+            {
+                return 0;
+            }
+
+            int rows = 1;
+            if (!expanded)
+            {
+                return rows;
+            }
+
+            for (int i = 0; i < items.Count; i++)
+            {
+                rows += VisibleRowCount(items[i], collapsedGroups, expandedGroups, searching);
+            }
+
+            return rows;
+        }
+
+        static bool SectionExpanded(string key, IReadOnlySet<string>? collapsed, bool searching) =>
+            searching || collapsed is null || !collapsed.Contains(key);
+
+        void AppendSection(
+            List<ViewItem> items,
+            string label,
+            string key,
+            ProcessViewRow[] target,
+            ref int targetCursor,
+            IReadOnlySet<string>? collapsed,
+            IReadOnlySet<string>? expanded,
+            bool searchingNow,
+            ProcessGroupingMode mode)
+        {
             if (items.Count == 0)
             {
                 return;
             }
 
             // Sections stay expanded by default; only section keys in collapsedGroups close them.
-            bool expanded = searching || collapsedGroups is null || !collapsedGroups.Contains(key);
-            target.Add(SectionHeader(label, key, items, expanded));
-            if (expanded)
+            bool sectionExpanded = SectionExpanded(key, collapsed, searchingNow);
+            target[targetCursor++] = SectionHeader(label, key, items, sectionExpanded);
+            if (sectionExpanded)
             {
-                AppendViewItems(items, target, collapsedGroups, expandedGroups, searching, groupingMode);
+                AppendViewItems(items, target, ref targetCursor, collapsed, expanded, searchingNow, mode);
             }
         }
-
-        AppendSection(appItems, "应用", "section:apps", result, sort, collapsedGroups, expandedGroups, searching, groupingMode);
-        AppendSection(backgroundItems, "后台进程", "section:background", result, sort, collapsedGroups, expandedGroups, searching, groupingMode);
-        AppendSection(windowsItems, "Windows 进程", "section:windows", result, sort, collapsedGroups, expandedGroups, searching, groupingMode);
-
-        return result.ToArray();
     }
 
-    private static void SortViewItems(List<ViewItem> items, ProcessSort sort)
+    private static int VisibleRowCount(
+        ViewItem item,
+        IReadOnlySet<string>? collapsedGroups,
+        IReadOnlySet<string>? expandedGroups,
+        bool searching)
+    {
+        if (!item.IsGroup)
+        {
+            return 1;
+        }
+
+        bool expanded = searching || (expandedGroups is not null
+            ? expandedGroups.Contains(item.Key)
+            : collapsedGroups is null || !collapsedGroups.Contains(item.Key));
+        return expanded ? 1 + item.MemberCount : 1;
+    }
+
+    private static void SortViewItems(List<ViewItem> items, ProcessSort sort, ViewItemComparer? comparer = null)
     {
         if (items.Count < 2)
         {
             return;
         }
 
-        int[] indices = new int[items.Count];
-        for (int i = 0; i < indices.Length; i++)
-        {
-            indices[i] = i;
-        }
-
-        Array.Sort(indices, (a, b) => Compare(items[a].SortView, items[b].SortView, sort, items[a].FirstIndex, items[b].FirstIndex));
-        var copy = new ViewItem[items.Count];
-        for (int i = 0; i < indices.Length; i++)
-        {
-            copy[i] = items[indices[i]];
-        }
-
-        items.Clear();
-        items.AddRange(copy);
+        comparer ??= new ViewItemComparer();
+        comparer.Sort = sort;
+        items.Sort(comparer);
     }
 
     private static void AppendViewItems(
         List<ViewItem> items,
-        List<ProcessViewRow> result,
+        ProcessViewRow[] result,
+        ref int cursor,
         IReadOnlySet<string>? collapsedGroups,
         IReadOnlySet<string>? expandedGroups,
         bool searching,
@@ -1351,12 +1411,12 @@ public static partial class ProcessViewLogic
             if (!item.IsGroup)
             {
                 string singleKey = string.IsNullOrEmpty(item.Key) ? GroupKeyOf(item.Single, groupingMode) : item.Key;
-                result.Add(new ProcessViewRow(ProcessViewRowKind.Process, item.Single, 0, 0, true, singleKey)
+                result[cursor++] = new ProcessViewRow(ProcessViewRowKind.Process, item.Single, 0, 0, true, singleKey)
                 {
                     SearchMatchField = item.SearchMatch,
                     SearchMatchSource = item.SearchMatchSource,
                     IconColorKey = IconColorKeyFor(item.Single),
-                });
+                };
                 continue;
             }
 
@@ -1365,28 +1425,62 @@ public static partial class ProcessViewLogic
                 ? expandedGroups.Contains(key)
                 : collapsedGroups is null || !collapsedGroups.Contains(key));
             string groupColorKey = IconColorKeyFor(item.Aggregate);
-            result.Add(new ProcessViewRow(ProcessViewRowKind.GroupHeader, item.Aggregate, 0, item.Members.Count, expanded, key, item.IconKey)
+            result[cursor++] = new ProcessViewRow(ProcessViewRowKind.GroupHeader, item.Aggregate, 0, item.MemberCount, expanded, key, item.IconKey)
             {
                 SearchMatchField = item.SearchMatch,
                 SearchMatchSource = item.SearchMatchSource,
                 IconColorKey = groupColorKey,
-            });
+            };
             if (!expanded)
             {
                 continue;
             }
 
-            for (int m = 0; m < item.Members.Count; m++)
+            List<TreeMember> members = item.Members;
+            for (int m = 0; m < members.Count; m++)
             {
-                TreeMember member = item.Members[m];
-                result.Add(new ProcessViewRow(ProcessViewRowKind.Process, member.Row, 1, 0, true, key, default, member.Reason)
+                TreeMember member = members[m];
+                result[cursor++] = new ProcessViewRow(ProcessViewRowKind.Process, member.Row, 1, 0, true, key, default, member.Reason)
                 {
                     SearchMatchField = member.SearchMatch,
                     SearchMatchSource = member.Row,
                     IconColorKey = groupColorKey,
-                });
+                };
             }
         }
+    }
+
+    private sealed class ViewItemComparer : IComparer<ViewItem>
+    {
+        public ProcessSort Sort;
+
+        public int Compare(ViewItem? x, ViewItem? y)
+        {
+            if (ReferenceEquals(x, y))
+            {
+                return 0;
+            }
+
+            if (x is null)
+            {
+                return -1;
+            }
+
+            if (y is null)
+            {
+                return 1;
+            }
+
+            return ProcessViewLogic.Compare(x.SortView, y.SortView, Sort, x.FirstIndex, y.FirstIndex);
+        }
+    }
+
+    private sealed class TreeMemberComparer : IComparer<TreeMember>
+    {
+        public ProcessSort Sort;
+
+        public int Compare(TreeMember x, TreeMember y) =>
+            ProcessViewLogic.Compare(x.Row, y.Row, Sort, x.Index, y.Index);
     }
 
     private static bool IsShellBoundaryRoot(ProcessRowView row) =>
@@ -1511,7 +1605,9 @@ public static partial class ProcessViewLogic
             return ProcessSearchMatchField.Status;
         }
 
-        if (row.Pid.ToString(CultureInfo.InvariantCulture).Contains(query, StringComparison.OrdinalIgnoreCase))
+        Span<char> pidText = stackalloc char[10];
+        if (row.Pid.TryFormat(pidText, out int pidLength, default, CultureInfo.InvariantCulture)
+            && pidText[..pidLength].IndexOf(query.AsSpan(), StringComparison.OrdinalIgnoreCase) >= 0)
         {
             return ProcessSearchMatchField.Pid;
         }

@@ -42,6 +42,75 @@ public static partial class ProcessViewLogic
 
         public IReadOnlyList<ProcessRowView> Rows => _rows;
 
+        /// <summary>
+        /// Reuses the grouping structure for a newer snapshot when every row keeps the same
+        /// identity/tree/label inputs, refreshing only the row views read for live metrics.
+        /// The caller must be the model owner (UI thread); returns false when the structure must
+        /// be rebuilt because process membership, identity, tree edges or display summaries changed.
+        /// </summary>
+        public bool TryRebase(IReadOnlyList<ProcessRowView> rows)
+        {
+            ArgumentNullException.ThrowIfNull(rows);
+            int count = rows.Count;
+            if (count != _rows.Length)
+            {
+                return false;
+            }
+
+            for (int i = 0; i < count; i++)
+            {
+                if (!SameGroupingIdentity(_rows[i], rows[i]))
+                {
+                    return false;
+                }
+            }
+
+            for (int i = 0; i < count; i++)
+            {
+                _rows[i] = rows[i];
+            }
+
+            for (int g = 0; g < _data.Groups.Count; g++)
+            {
+                TreeGroup group = _data.Groups[g];
+                group.Root = _rows[_rowIndices[group.Root.Key]];
+                if (group.Primary.IsValid)
+                {
+                    group.Primary = _rows[_rowIndices[group.Primary.Key]];
+                }
+
+                List<TreeMember> members = group.Members;
+                for (int m = 0; m < members.Count; m++)
+                {
+                    TreeMember member = members[m];
+                    members[m] = member with { Row = _rows[member.Index] };
+                }
+            }
+
+            List<SingleRowInfo> singles = _data.Singles;
+            for (int s = 0; s < singles.Count; s++)
+            {
+                SingleRowInfo single = singles[s];
+                singles[s] = single with { Row = _rows[single.Index] };
+            }
+
+            return true;
+        }
+
+        private static bool SameGroupingIdentity(ProcessRowView left, ProcessRowView right) =>
+            left.Key.Equals(right.Key)
+            && left.ParentPid == right.ParentPid
+            && left.SessionId == right.SessionId
+            && left.HasVisibleWindow == right.HasVisibleWindow
+            && left.IsCritical == right.IsCritical
+            && left.IdentitySource == right.IdentitySource
+            && string.Equals(left.Name, right.Name, StringComparison.Ordinal)
+            && string.Equals(left.Path, right.Path, StringComparison.Ordinal)
+            && string.Equals(left.DisplayName, right.DisplayName, StringComparison.Ordinal)
+            && string.Equals(left.ApplicationName, right.ApplicationName, StringComparison.Ordinal)
+            && string.Equals(left.PackageGroupKey, right.PackageGroupKey, StringComparison.Ordinal)
+            && string.Equals(left.GroupKey, right.GroupKey, StringComparison.Ordinal);
+
         public bool TryGetRowGroupKey(ProcessKey key, out string groupKey) =>
             _rowKeys.TryGetValue(key, out groupKey!);
 
@@ -621,12 +690,40 @@ public static partial class ProcessViewLogic
         var appItems = new List<ViewItem>();
         var backgroundItems = new List<ViewItem>();
         var windowsItems = new List<ViewItem>();
+        var comparer = new TreeMemberComparer { Sort = sort };
+        List<TreeMember>? collapsedScratch = null;
+        bool searching = query is not null;
         for (int g = 0; g < data.Groups.Count; g++)
         {
             TreeGroup group = data.Groups[g];
-            List<TreeMember> members;
             ProcessSearchMatchField headerMatch = ProcessSearchMatchField.None;
             ProcessRowView headerSource = default;
+            bool singleWindowApp = group.IsWindowApp && group.Members.Count == 1;
+            bool expanded = searching || (expandedGroups is not null
+                ? expandedGroups.Contains(group.Key)
+                : collapsedGroups is null || !collapsedGroups.Contains(group.Key));
+
+            if (query is null && singleWindowApp)
+            {
+                TreeMember only = group.Members[0];
+                ProcessRow display = WithApplicationTitle(only.Row, group.Key);
+                var singleView = new ProcessRowView(display);
+                appItems.Add(new ViewItem
+                {
+                    SortView = singleView,
+                    FirstIndex = only.Index,
+                    IsGroup = false,
+                    Aggregate = display,
+                    Single = singleView,
+                    Key = group.Key,
+                    IsWindowApp = true,
+                    SearchMatch = ProcessSearchMatchField.None,
+                    SearchMatchSource = only.Row,
+                });
+                continue;
+            }
+
+            List<TreeMember> members;
             if (query is not null)
             {
                 ProcessSearchMatchField wholeField = MatchField(group.Root, query);
@@ -670,22 +767,30 @@ public static partial class ProcessViewLogic
                 {
                     continue;
                 }
+
+                SortTreeMembers(members, sort, comparer);
+            }
+            else if (expanded)
+            {
+                members = new List<TreeMember>(group.Members.Count);
+                members.AddRange(group.Members);
+                SortTreeMembers(members, sort, comparer);
             }
             else
             {
-                members = [.. group.Members];
+                collapsedScratch ??= new List<TreeMember>(8);
+                collapsedScratch.Clear();
+                collapsedScratch.AddRange(group.Members);
+                members = collapsedScratch;
+                SortTreeMembers(members, sort, comparer);
             }
 
-            SortTreeMembers(members, sort);
-
-            if (group.IsWindowApp && group.Members.Count == 1)
+            if (singleWindowApp)
             {
                 TreeMember only = members[0];
                 ProcessRow display = WithApplicationTitle(only.Row, group.Key);
                 var singleView = new ProcessRowView(display);
-                ProcessSearchMatchField singleMatch = query is null
-                    ? ProcessSearchMatchField.None
-                    : headerMatch != ProcessSearchMatchField.None ? headerMatch : only.SearchMatch;
+                ProcessSearchMatchField singleMatch = headerMatch != ProcessSearchMatchField.None ? headerMatch : only.SearchMatch;
                 appItems.Add(new ViewItem
                 {
                     SortView = singleView,
@@ -720,7 +825,8 @@ public static partial class ProcessViewLogic
                 Aggregate = aggregate,
                 Key = group.Key,
                 IconKey = PickIconKey(group, members),
-                Members = members,
+                Members = expanded && !ReferenceEquals(members, collapsedScratch) ? members : s_emptyMembers,
+                MemberCount = members.Count,
                 IsWindowApp = group.IsWindowApp,
                 SearchMatch = headerMatch,
                 SearchMatchSource = headerSource,

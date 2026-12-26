@@ -359,7 +359,7 @@ ProcessTable（AwAUI 组件，ADR-0010 自绘表体）
   ├─ 表头：DOM 列、排序、列宽拖动/键盘/右键菜单、aria-sort
   ├─ 滚动：原生滚动容器 + 透明占位块 + ScrollController
   ├─ 表体：视口 DrawingSurface 绘制可见行（滚动只 InvalidatePaint）
-  │    ├─ 文本：TextLayout + 512 项 FIFO 缓存（单行省略）
+  │    ├─ 文本：TextLayout + 256 项有界缓存 + 值键控单元格文本缓存（ADR-0059）
   │    ├─ 热图/状态/电源条/应用图标：ProcessTablePainter 直接绘制
   │    └─ 语义镜像：64 槽 DOM 行（aria-label/posinset/selected）
   └─ 交互：选择、键盘、右键菜单、UIA
@@ -367,8 +367,9 @@ ProcessTable（AwAUI 组件，ADR-0010 自绘表体）
 
 - 可见行由 64 槽语义镜像承载 `row`/`columnheader`、`aria-label`、`aria-posinset/setsize`、`aria-selected`，UIA 可读；Narrator 实机朗读待验证；
 - 只绘制可见行（实测初始约 24、最大 25 行）；默认行高 32 px，可选紧凑 28 px；表头 54 px 两行（汇总 + 标题/排序箭头，列间细竖线）；
-- 文本缓存 + 图标缓存；热图/状态/电源条/进度条/32 位徽章/友好名称由 `ProcessTablePainter` 局部绘制；列缓冲为 `ProcessColumns`（SoA），UI 刷新零 `ProcessRow[]` 分配；
-- 滚动/悬停只 `InvalidatePaint` 不重建元素树；快照刷新重建 `ProcessGroupingModel` 一次，搜索/排序/折叠/分区/语言只做投影复用，不重复分组；
+- 文本缓存 + 图标缓存；热图/状态/电源条/进度条/32 位徽章/友好名称由 `ProcessTablePainter` 局部绘制；列缓冲为 `ProcessColumns`（SoA），UI 刷新不创建完整 `ProcessRow[]`；
+- 滚动/悬停只 `InvalidatePaint` 不重建元素树；分组模型在进程集合/身份/树/显示标签不变时复用结构并重绑新快照行视图，仅结构变化重建；搜索/排序/折叠/分区/语言只做投影复用，不重复分组（ADR-0059）；
+- 指标行/搜索/选中/表头汇总刷新走 `ProcessTable.Sync` 增量路径：补丁语义行标签、绑定式刷新表头汇总并重绘，不重建表头/表体 DOM；列、列宽、排序、行高、语言、模型或行数变化才整树重建（ADR-0059）；
 - 指针悬停/菜单打开冻结行顺序；恢复后重排；
 - 列宽/列顺序/可见性由 `ProcessTable` 视图逻辑与列配置管理；所有列（含名称列）可点击排序、拖动换位、拖动边界调宽并持久化；拖动使用 `VisualProps` 纯合成跟手/让位与 FLIP 收敛，不重建行，1 秒采样刷新保持拖拽状态（详见 `docs/wintask-layout-and-drag-spec.md`）；
 - 响应式按窗口容器宽度（XL/L/M/S + 紧凑高度）重排，进程表/管理表不出现横向滚动条；最小窗口 800×520；

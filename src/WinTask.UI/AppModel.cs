@@ -418,6 +418,9 @@ public sealed partial class AppModel
 
     /// <summary>Number of grouping-model rebuilds; diagnostic guard for snapshot/model caching tests.</summary>
     public int GroupingModelBuildCount { get; private set; }
+
+    /// <summary>Number of snapshots that kept the grouping structure and only refreshed rows.</summary>
+    public int GroupingModelReuseCount { get; private set; }
     private List<ProcessColumnKey>? _visibleColumns;
     private List<ProcessColumnKey>? _visibleColumnsOrder;
     private HashSet<ProcessColumnKey>? _visibleColumnsHidden;
@@ -719,11 +722,7 @@ public sealed partial class AppModel
         _viewBufferIndex ^= 1;
         ProcessColumns buffer = _viewBuffers[_viewBufferIndex];
         buffer.CopyFrom(snapshot.Columns, count);
-        var health = new SourceHealth[snapshot.Sources.Count];
-        for (int i = 0; i < health.Length; i++)
-        {
-            health[i] = snapshot.Sources[i];
-        }
+        IReadOnlyList<SourceHealth> health = snapshot.Sources;
 
         long received = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         History.Append(snapshot.System, Runtime.Hardware.Cached.Battery, snapshot.SourceStates);
@@ -741,9 +740,20 @@ public sealed partial class AppModel
         ProcessViewLogic.ProcessGroupingModel? newGroupingModel = null;
         if (groupingMode == ProcessGroupingMode.AppIdentityTree)
         {
-            newGroupingModel = ProcessViewLogic.BuildGroupingModel(view.Rows);
-            GroupingModelBuildCount++;
-            _groupingModel = newGroupingModel;
+            if (_groupingModel is not null
+                && _groupingModelMode == groupingMode
+                && _groupingModel.TryRebase(view.Rows))
+            {
+                newGroupingModel = _groupingModel;
+                GroupingModelReuseCount++;
+            }
+            else
+            {
+                newGroupingModel = ProcessViewLogic.BuildGroupingModel(view.Rows);
+                GroupingModelBuildCount++;
+                _groupingModel = newGroupingModel;
+            }
+
             _groupingModelSnapshot = view;
             _groupingModelMode = groupingMode;
         }
@@ -782,7 +792,8 @@ public sealed partial class AppModel
         if (Settings.ProcessTable.GroupingMode != ProcessGroupingMode.AppIdentityTree
             || ui.ExpandedGroups.Count == 0
             || oldModel is null
-            || newModel is null)
+            || newModel is null
+            || ReferenceEquals(oldModel, newModel))
         {
             return null;
         }

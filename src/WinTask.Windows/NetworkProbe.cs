@@ -218,8 +218,7 @@ internal static unsafe class NetworkProbe
             for (uint i = 0; i < count && i < 4096; i++)
             {
                 var row = (MibIfRow2*)(rows + i * (uint)rowSize);
-                string alias = ReadFixedString(row->Alias, 257);
-                if (string.IsNullOrWhiteSpace(alias))
+                if (!HasNonWhitespaceFixedString(row->Alias, 257))
                 {
                     continue;
                 }
@@ -231,27 +230,25 @@ internal static unsafe class NetworkProbe
                     continue;
                 }
 
-                string? mac = row->PhysicalAddressLength > 0 && row->PhysicalAddressLength <= 32
-                    ? FormatMac(row->PhysicalAddress, (int)row->PhysicalAddressLength)
-                    : null;
                 long linkSpeed = (long)Math.Max(row->TransmitLinkSpeed, row->ReceiveLinkSpeed);
                 rawRows.Add(new RawInterfaceRow(
+                    (int)i,
                     row->InterfaceLuid,
                     row->InterfaceIndex,
-                    alias,
-                    ReadFixedString(row->Description, 257),
                     type,
                     flags,
                     row->OperStatus,
                     (int)row->Mtu,
                     row->InterfaceGuid,
-                    mac,
                     linkSpeed,
                     row->InOctets,
                     row->OutOctets));
             }
 
-            var signature = new NetworkInterfaceSignature[rawRows.Count];
+            Span<NetworkInterfaceSignature> stackSignature = stackalloc NetworkInterfaceSignature[64];
+            Span<NetworkInterfaceSignature> signature = rawRows.Count <= stackSignature.Length
+                ? stackSignature[..rawRows.Count]
+                : new NetworkInterfaceSignature[rawRows.Count];
             for (int i = 0; i < rawRows.Count; i++)
             {
                 RawInterfaceRow row = rawRows[i];
@@ -290,21 +287,27 @@ internal static unsafe class NetworkProbe
                     for (int i = 0; i < rawRows.Count; i++)
                     {
                         RawInterfaceRow row = rawRows[i];
+                        var nativeRow = (MibIfRow2*)(rows + (uint)row.RowIndex * (uint)rowSize);
+                        string alias = ReadFixedString(nativeRow->Alias, 257);
+                        string description = ReadFixedString(nativeRow->Description, 257);
+                        string? mac = nativeRow->PhysicalAddressLength > 0 && nativeRow->PhysicalAddressLength <= 32
+                            ? FormatMac(nativeRow->PhysicalAddress, (int)nativeRow->PhysicalAddressLength)
+                            : null;
                         addresses.TryGetValue(row.InterfaceIndex, out AddressInfo? address);
                         (string? driverVersion, string? driverDate) = GetDriverInfo(row.InterfaceGuid);
-                        string? description = string.IsNullOrWhiteSpace(row.Description) ? address?.Description : row.Description;
+                        string? resolvedDescription = string.IsNullOrWhiteSpace(description) ? address?.Description : description;
                         metadata[row.InterfaceLuid] = new AdapterMetadata(
-                            row.Alias,
-                            description,
+                            alias,
+                            resolvedDescription,
                             address?.DnsSuffix,
-                            row.Mac ?? address?.Mac,
+                            mac ?? address?.Mac,
                             address?.Ipv4,
                             address?.Ipv6,
                             driverVersion,
                             driverDate);
                     }
 
-                    cache.Commit(nowTimestamp, signature, metadata);
+                    cache.Commit(nowTimestamp, signature.ToArray(), metadata);
                 }
             }
 
@@ -318,9 +321,25 @@ internal static unsafe class NetworkProbe
                 }
 
                 cache.TryGetMetadata(row.InterfaceLuid, out AdapterMetadata? meta);
-                string alias = string.IsNullOrWhiteSpace(row.Alias) ? meta?.Name ?? row.Alias : row.Alias;
-                string? description = string.IsNullOrWhiteSpace(row.Description) ? meta?.Description : row.Description;
-                string? mac = row.Mac ?? meta?.MacAddress;
+                string alias;
+                string? description;
+                string? mac;
+                if (meta is not null)
+                {
+                    alias = meta.Name ?? string.Empty;
+                    description = meta.Description;
+                    mac = meta.MacAddress;
+                }
+                else
+                {
+                    var nativeRow = (MibIfRow2*)(rows + (uint)row.RowIndex * (uint)rowSize);
+                    alias = ReadFixedString(nativeRow->Alias, 257);
+                    string rawDescription = ReadFixedString(nativeRow->Description, 257);
+                    description = string.IsNullOrWhiteSpace(rawDescription) ? null : rawDescription;
+                    mac = nativeRow->PhysicalAddressLength > 0 && nativeRow->PhysicalAddressLength <= 32
+                        ? FormatMac(nativeRow->PhysicalAddress, (int)nativeRow->PhysicalAddressLength)
+                        : null;
+                }
                 bool isWireless = row.Type == 71;
                 bool hasWirelessStatus = false;
                 string? adapterType = AdapterTypeName(row.Type);
@@ -543,6 +562,19 @@ internal static unsafe class NetworkProbe
     private static string? PtrToString(nint pointer) =>
         pointer == 0 ? null : Marshal.PtrToStringUni(pointer);
 
+    private static bool HasNonWhitespaceFixedString(char* buffer, int capacity)
+    {
+        for (int i = 0; i < capacity && buffer[i] != '\0'; i++)
+        {
+            if (!char.IsWhiteSpace(buffer[i]))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private static string ReadFixedString(char* buffer, int capacity)
     {
         int length = 0;
@@ -581,16 +613,14 @@ internal static unsafe class NetworkProbe
     };
 
     private readonly record struct RawInterfaceRow(
+        int RowIndex,
         ulong InterfaceLuid,
         uint InterfaceIndex,
-        string Alias,
-        string Description,
         uint Type,
         byte Flags,
         uint OperStatus,
         int Mtu,
         Guid InterfaceGuid,
-        string? Mac,
         long LinkSpeed,
         ulong InOctets,
         ulong OutOctets);

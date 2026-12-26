@@ -726,4 +726,47 @@ public sealed class ProcessGroupingRulesTests
         await Assert.That(model.FindMembership(columns.Row(2).Key)!.Value.RootPid).IsEqualTo(300U);
         await Assert.That(model.FindMembership(columns.Row(3).Key)!.Value.RootPid).IsEqualTo(300U);
     }
+
+    [Test]
+    public async Task Grouping_model_rebases_metric_snapshots_and_rejects_identity_changes()
+    {
+        const string app = @"C:\Apps\Demo\Demo.exe";
+        RawProcessSample[] rows =
+        [
+            Raw(100, "Demo.exe", app, window: true),
+            Raw(101, "Demo.exe", app, parent: 100),
+        ];
+        ProcessColumns first = Track(rows);
+        var collection = new ProcessRowCollection(first, first.Count);
+        ProcessViewLogic.ProcessGroupingModel model = ProcessViewLogic.BuildGroupingModel(collection);
+
+        var second = new ProcessColumns(first.Count);
+        second.CopyFrom(first, first.Count);
+        second.CpuPercents[0] = 12.5;
+        second.CpuPercents[1] = 37.5;
+        second.MemoryBytes[0] = 40L * 1024 * 1024;
+        second.MemoryBytes[1] = 60L * 1024 * 1024;
+
+        await Assert.That(model.TryRebase(new ProcessRowCollection(second, second.Count))).IsTrue();
+        await Assert.That(model.Rows[0].CpuPercent).IsEqualTo(12.5);
+        ProcessViewRow[] view = BuildView(second, model: model);
+        ProcessViewRow group = view.First(row => row.IsGroup);
+        await Assert.That(group.ChildCount).IsEqualTo(2);
+        await Assert.That(group.Row.CpuPercent).IsEqualTo(50d);
+        await Assert.That(group.Row.MemoryBytes).IsEqualTo(100d * 1024 * 1024);
+
+        var identityChanged = new ProcessColumns(first.Count);
+        identityChanged.CopyFrom(second, second.Count);
+        identityChanged.DisplayNames[0] = "Renamed";
+        await Assert.That(model.TryRebase(new ProcessRowCollection(identityChanged, identityChanged.Count))).IsFalse();
+
+        var pathChanged = new ProcessColumns(first.Count);
+        pathChanged.CopyFrom(second, second.Count);
+        pathChanged.Paths[1] = @"C:\Other\Demo.exe";
+        await Assert.That(model.TryRebase(new ProcessRowCollection(pathChanged, pathChanged.Count))).IsFalse();
+
+        var countChanged = new ProcessColumns(1);
+        countChanged.CopyFrom(second, 1);
+        await Assert.That(model.TryRebase(new ProcessRowCollection(countChanged, 1))).IsFalse();
+    }
 }

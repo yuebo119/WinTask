@@ -16,6 +16,7 @@ public sealed class ProcessPage : Component
     public Ref<Element>? SearchRef { get; set; }
 
     private ProcessToolbarView? _toolbar;
+    private ProcessTable? _table;
 
     protected override Node Build()
     {
@@ -47,27 +48,22 @@ public sealed class ProcessPage : Component
         _toolbar.SearchRef = SearchRef;
         Node header = _toolbar;
 
-        var table = new ProcessTable
-        {
-            Model = model,
-            Rows = viewRows,
-            SearchText = ui.Search,
-            Columns = columns,
-            Widths = ui.ColumnWidths,
-            Selected = ui.Selected,
-            RowHeight = rowHeight,
-            IconRevision = ui.IconRevision,
-            Dark = ShellPage.ResolveDark(model, ui),
-            HighContrast = model.Settings.Appearance.HighContrast,
-            Accent = model.Settings.Appearance.Accent,
-            TotalMemoryBytes = totalMemory,
-            ResourcePercentMode = ui.ResourceMode == ResourceDisplayMode.Percent,
-            TotalNetworkCapacityMbps = summary.NetworkCapacityMbps,
-            Summary = summary,
-            RowMenu = (row, x, y) => BuildRowMenu(model, snapshot, row, x, y),
-            GroupMenu = (vr, x, y) => BuildGroupMenu(model, snapshot, vr, x, y),
-            ColumnMenu = (key, x, y) => BuildColumnMenu(model, snapshot, key, x, y),
-        };
+        ProcessTable table = _table ??= new ProcessTable { Model = model };
+        table.RowMenu = (row, x, y) => BuildRowMenu(model, snapshot, row, x, y);
+        table.GroupMenu = (vr, x, y) => BuildGroupMenu(model, snapshot, vr, x, y);
+        table.ColumnMenu = (key, x, y) => BuildColumnMenu(model, snapshot, key, x, y);
+        table.Sync(
+            model,
+            viewRows,
+            ui,
+            columns,
+            rowHeight,
+            summary,
+            totalMemory,
+            summary.NetworkCapacityMbps,
+            ShellPage.ResolveDark(model, ui),
+            model.Settings.Appearance.HighContrast,
+            model.Settings.Appearance.Accent);
 
         var page = new Div
         {

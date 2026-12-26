@@ -607,9 +607,7 @@ internal sealed class ProcessTablePainter
     private readonly Dictionary<TextKey, TextLayout> _textCache = new();
     private readonly Queue<TextKey> _textOrder = new();
     private readonly Dictionary<CellTextKey, string> _cellTextCache = new();
-    private ProcessViewRow[]? _cellTextRows;
-    private double _cellTotalMemory;
-    private double _cellTotalNetwork;
+    private string? _cellCulture;
     private TextEngine? _engine;
     private int _paintedRows;
     private int _paintedHeatCells;
@@ -699,13 +697,10 @@ internal sealed class ProcessTablePainter
         HashSet<ProcessKey> selected = table.Selected;
         double totalMemory = table.TotalMemoryBytes;
 
-        if (!ReferenceEquals(_cellTextRows, rows)
-            || !_cellTotalMemory.Equals(totalMemory)
-            || !_cellTotalNetwork.Equals(table.TotalNetworkCapacityMbps))
+        string culture = CultureInfo.CurrentCulture.Name;
+        if (!string.Equals(_cellCulture, culture, StringComparison.Ordinal))
         {
-            _cellTextRows = rows;
-            _cellTotalMemory = totalMemory;
-            _cellTotalNetwork = table.TotalNetworkCapacityMbps;
+            _cellCulture = culture;
             _cellTextCache.Clear();
         }
 
@@ -1421,13 +1416,100 @@ internal sealed class ProcessTablePainter
     {
         bool percent = table.ResourcePercentMode;
         bool showSensitive = SensitiveDisplay.IsVisible(table.Model);
-        var cacheKey = new CellTextKey(row.Key, row.Name, key, percent, showSensitive);
+        double? number = null;
+        double? number2 = 0;
+        string? text = null;
+        switch (key)
+        {
+            case ProcessColumnKey.Cpu:
+                number = row.CpuPercent;
+                break;
+            case ProcessColumnKey.CpuUtility:
+                number = row.CpuUtilityPercent;
+                break;
+            case ProcessColumnKey.Memory:
+                number = row.MemoryBytes;
+                number2 = percent ? totalMemory : 0;
+                break;
+            case ProcessColumnKey.Disk:
+                number = row.DiskBytesPerSecond;
+                break;
+            case ProcessColumnKey.Network:
+                number = row.NetworkMbps;
+                number2 = percent ? table.TotalNetworkCapacityMbps : 0;
+                break;
+            case ProcessColumnKey.Gpu:
+                number = row.GpuPercent;
+                break;
+            case ProcessColumnKey.Status:
+                text = row.Status;
+                break;
+            case ProcessColumnKey.SessionId:
+                number = row.SessionId;
+                break;
+            case ProcessColumnKey.Power:
+                number = row.Power is { } powerLevel ? (int)powerLevel : null;
+                break;
+            case ProcessColumnKey.UserName:
+                text = row.UserName;
+                break;
+            case ProcessColumnKey.Priority:
+                number = row.PriorityClass;
+                break;
+            case ProcessColumnKey.Threads:
+                number = row.ThreadCount;
+                break;
+            case ProcessColumnKey.Handles:
+                number = row.HandleCount;
+                break;
+            case ProcessColumnKey.WorkingSet:
+                number = row.WorkingSetBytes;
+                break;
+            case ProcessColumnKey.Commit:
+                number = row.CommitBytes;
+                break;
+            case ProcessColumnKey.DiskRead:
+                number = row.ReadBytesPerSecond;
+                break;
+            case ProcessColumnKey.DiskWrite:
+                number = row.WriteBytesPerSecond;
+                break;
+            case ProcessColumnKey.NetworkSend:
+                number = row.NetworkSendBytesPerSecond;
+                break;
+            case ProcessColumnKey.NetworkReceive:
+                number = row.NetworkReceiveBytesPerSecond;
+                break;
+            case ProcessColumnKey.GpuEngine:
+                text = row.GpuEngine;
+                break;
+            case ProcessColumnKey.GpuMemory:
+                number = row.GpuDedicatedMemoryBytes;
+                break;
+            case ProcessColumnKey.CommandLine:
+                text = row.CommandLine;
+                break;
+            case ProcessColumnKey.Publisher:
+                text = row.Publisher;
+                break;
+            case ProcessColumnKey.Path:
+                text = row.Path;
+                break;
+            case ProcessColumnKey.ParentPid:
+                number = row.ParentPid;
+                break;
+            case ProcessColumnKey.Signature:
+                text = row.Signature;
+                break;
+        }
+
+        var cacheKey = new CellTextKey(row.Key, row.Name, key, percent, showSensitive, number, number2, text);
         if (_cellTextCache.TryGetValue(cacheKey, out string? cached))
         {
             return cached;
         }
 
-        string text = key switch
+        string formatted = key switch
         {
             ProcessColumnKey.Cpu => MetricFormatter.FormatPercent(row.CpuPercent),
             ProcessColumnKey.CpuUtility => MetricFormatter.FormatPercent(row.CpuUtilityPercent),
@@ -1448,19 +1530,27 @@ internal sealed class ProcessTablePainter
         };
         if (!showSensitive && key is ProcessColumnKey.Path or ProcessColumnKey.CommandLine or ProcessColumnKey.UserName)
         {
-            text = SensitiveDisplay.Text(false, text);
+            formatted = SensitiveDisplay.Text(false, formatted);
         }
 
-        if (_cellTextCache.Count >= 2048)
+        if (_cellTextCache.Count >= 1024)
         {
             _cellTextCache.Clear();
         }
 
-        _cellTextCache[cacheKey] = text;
-        return text;
+        _cellTextCache[cacheKey] = formatted;
+        return formatted;
     }
 
-    private readonly record struct CellTextKey(ProcessKey ProcessKey, string Name, ProcessColumnKey Column, bool Percent, bool ShowSensitive);
+    private readonly record struct CellTextKey(
+        ProcessKey ProcessKey,
+        string Name,
+        ProcessColumnKey Column,
+        bool Percent,
+        bool ShowSensitive,
+        double? Number,
+        double? Number2,
+        string? Text);
 
     private static bool IsHeatColumn(ProcessColumnKey key) => key is ProcessColumnKey.Cpu or ProcessColumnKey.CpuUtility or ProcessColumnKey.Memory
         or ProcessColumnKey.Disk or ProcessColumnKey.Network or ProcessColumnKey.Gpu;

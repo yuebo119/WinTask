@@ -629,10 +629,13 @@ public static class Grouping
     public const string ProcessPrefix = "proc:";
     private const int KeyCacheLimit = 4096;
     private const int PathCacheLimit = 1024;
+    private const int NameCacheLimit = 1024;
 
     private static readonly object s_cacheGate = new();
     private static readonly Dictionary<(string Path, int Session), string> s_pathKeys = new();
     private static readonly Dictionary<string, string> s_keyPool = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly Dictionary<string, string> s_nameByPath = new(StringComparer.Ordinal);
+    private static readonly Dictionary<string, string> s_stemByName = new(StringComparer.Ordinal);
 
     private static readonly HashSet<string> s_systemHostNames = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -648,10 +651,36 @@ public static class Grouping
     {
         if (!string.IsNullOrWhiteSpace(path))
         {
+            lock (s_cacheGate)
+            {
+                if (s_nameByPath.TryGetValue(path!, out string? cached))
+                {
+                    return cached;
+                }
+            }
+
             string fromPath = Path.GetFileNameWithoutExtension(path);
             if (!string.IsNullOrWhiteSpace(fromPath))
             {
+                lock (s_cacheGate)
+                {
+                    if (s_nameByPath.Count >= NameCacheLimit)
+                    {
+                        s_nameByPath.Clear();
+                    }
+
+                    s_nameByPath[path!] = fromPath;
+                }
+
                 return fromPath;
+            }
+        }
+
+        lock (s_cacheGate)
+        {
+            if (s_stemByName.TryGetValue(processName, out string? cached))
+            {
+                return cached;
             }
         }
 
@@ -661,7 +690,18 @@ public static class Grouping
             name = name[..^4];
         }
 
-        return string.IsNullOrWhiteSpace(name) ? processName : name;
+        string result = string.IsNullOrWhiteSpace(name) ? processName : name;
+        lock (s_cacheGate)
+        {
+            if (s_stemByName.Count >= NameCacheLimit)
+            {
+                s_stemByName.Clear();
+            }
+
+            s_stemByName[processName] = result;
+        }
+
+        return result;
     }
 
     /// <summary>Returns the stable package or explicit AUMID group key, never exposing it as display text.</summary>

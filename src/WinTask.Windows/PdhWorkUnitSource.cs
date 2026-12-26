@@ -23,6 +23,7 @@ public sealed class PdhWorkUnitSource : IWorkUnitOwnershipSource, IDisposable
 
     private readonly Lock _gate = new();
     private readonly Dictionary<string, uint> _ownersByInstance = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> _instanceNamePool = new(StringComparer.Ordinal);
     private readonly HashSet<uint> _ambiguousHosts = [];
     private bool _initStarted;
     private bool _initFailed;
@@ -121,7 +122,7 @@ public sealed class PdhWorkUnitSource : IWorkUnitOwnershipSource, IDisposable
                 continue;
             }
 
-            _ownersByInstance[new string(name)] = ownerPid;
+            _ownersByInstance[InternInstanceName(name)] = ownerPid;
         }
 
         if (_ownersByInstance.Count == 0
@@ -132,6 +133,7 @@ public sealed class PdhWorkUnitSource : IWorkUnitOwnershipSource, IDisposable
         }
 
         var owners = new Dictionary<uint, uint>();
+        var ownerLookup = _ownersByInstance.GetAlternateLookup<ReadOnlySpan<char>>();
         for (uint i = 0; i < hostCount; i++)
         {
             ref readonly PdhFmtCounterValueItem item = ref hostItems[i];
@@ -140,8 +142,7 @@ public sealed class PdhWorkUnitSource : IWorkUnitOwnershipSource, IDisposable
                 continue;
             }
 
-            string instance = new(NameSpan(item.Name));
-            if (!_ownersByInstance.TryGetValue(instance, out uint ownerPid)
+            if (!ownerLookup.TryGetValue(NameSpan(item.Name), out uint ownerPid)
                 || ownerPid == 0
                 || hostPid == 0
                 || ownerPid == hostPid
@@ -167,6 +168,24 @@ public sealed class PdhWorkUnitSource : IWorkUnitOwnershipSource, IDisposable
         return Result<WorkUnitOwnershipBatch>.Success(owners.Count == 0
             ? WorkUnitOwnershipBatch.Empty
             : new WorkUnitOwnershipBatch(owners));
+    }
+
+    private string InternInstanceName(ReadOnlySpan<char> name)
+    {
+        var lookup = _instanceNamePool.GetAlternateLookup<ReadOnlySpan<char>>();
+        if (lookup.TryGetValue(name, out string? existing))
+        {
+            return existing;
+        }
+
+        string created = new(name);
+        if (_instanceNamePool.Count >= 4096)
+        {
+            _instanceNamePool.Clear();
+        }
+
+        _instanceNamePool[created] = created;
+        return created;
     }
 
     private static bool TryReadPid(double value, out uint pid)

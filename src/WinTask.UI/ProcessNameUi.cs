@@ -1,6 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Threading;
 using WinTask.Domain;
 using WinTask.Engine;
 
@@ -13,6 +15,35 @@ namespace WinTask.UI;
 /// </summary>
 internal static class ProcessNameUi
 {
+    private const int FileNameCacheLimit = 1024;
+    private static readonly Lock s_fileNameGate = new();
+    private static readonly Dictionary<string, string> s_fileNameByPath = new(StringComparer.OrdinalIgnoreCase);
+
+    private static string? CachedFileName(string path)
+    {
+        lock (s_fileNameGate)
+        {
+            if (s_fileNameByPath.TryGetValue(path, out string? cached))
+            {
+                return cached.Length == 0 ? null : cached;
+            }
+        }
+
+        string? name = Path.GetFileName(path);
+        string stored = string.IsNullOrWhiteSpace(name) ? string.Empty : name;
+        lock (s_fileNameGate)
+        {
+            if (s_fileNameByPath.Count >= FileNameCacheLimit)
+            {
+                s_fileNameByPath.Clear();
+            }
+
+            s_fileNameByPath[path] = stored;
+        }
+
+        return stored.Length == 0 ? null : stored;
+    }
+
     public static string Title(ProcessRowView row) => Title(row.DisplayName, row.Name);
 
     public static string Title(ProcessRow row) => Title(row.DisplayName, row.Name);
@@ -29,7 +60,7 @@ internal static class ProcessNameUi
         string? exe = null;
         if (!string.IsNullOrWhiteSpace(path))
         {
-            exe = Path.GetFileName(path);
+            exe = CachedFileName(path);
         }
 
         if (string.IsNullOrWhiteSpace(exe)

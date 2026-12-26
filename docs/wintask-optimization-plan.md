@@ -8,6 +8,7 @@
 | 合并来源 | [ADR-0050](adr/0050-win11-aligned-identity-and-tree-grouping.md)、[性能页蓝牙支持方案](wintask-bluetooth-plan.md)（两份均已改为跳转归档）；原优化方案 v3.0（本文件前身） |
 | 关联文档 | [架构设计](wintask-architecture-design.md)、[任务与验收表](wintask-task-list.md)、[历史优化任务清单](wintask-optimization-task-list.md)、[指标定义](wintask-metrics-spec.md)、[UI/UX 规格](wintask-ui-ux-spec.md)、[测试与性能计划](wintask-test-performance-plan.md)、[安全与 IPC 设计](wintask-security-ipc-design.md)、[0.4.0 验证记录](wintask-0.4.0-verification.md)、[ADR 索引](adr/README.md) |
 | 核心原则 | 最新真实数据优先；采样与 UI 解耦；单源故障隔离；不伪造 0、不插值；标准权限；零遥测；NativeAOT 与裁剪零警告；最小必要依赖 |
+| 后续性能优化 | 2026-12-27 整体热路径优化（分组模型按身份重绑复用、应用视图去临时数组、进程表增量刷新/值键控渲染缓存、PDH/ETW/网络采集去分配）见 [ADR-0059](adr/0059-hot-path-reuse-incremental-ui-and-allocation-reduction.md) 与 [验证记录 §50](wintask-0.4.0-verification.md)；本方案 v4.0 任务清单保持已实施归档 |
 
 ---
 

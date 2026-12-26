@@ -88,3 +88,4 @@
 | [0056](0056-unified-drag-resize-constraints-and-minimums.md) | 统一拖拽缩放约束与最小尺寸收紧（`ResizeConstraints`、`ResizeInteraction`） | 已接受（2026-12-27） |
 | [0057](0057-awaui-0.3.25-upgrade.md) | AwAUI 0.3.25 升级与适配（依赖锁定、无破坏性 API 适配、黄金基线与 AOT 发布） | 已接受（2026-12-27） |
 | [0058](0058-minimum-window-layout-redesign.md) | 最小窗口 800×520 布局重设计（性能左栏/右侧详情保持、概览纵向滚动、两列详情瓦片） | 已接受（2026-12-27） |
+| [0059](0059-hot-path-reuse-incremental-ui-and-allocation-reduction.md) | 热路径复用、增量 UI 更新与采集分配优化（分组重绑、进程表增量刷新、PDH/ETW/网络零分配热路径） | 已接受（2026-12-27） |
