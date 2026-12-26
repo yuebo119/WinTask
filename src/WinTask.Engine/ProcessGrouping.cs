@@ -139,7 +139,7 @@ public static partial class ProcessViewLogic
         for (int i = 0; i < count; i++)
         {
             ProcessRowView row = rows[i];
-            isSystemHost[i] = Grouping.IsSystemHostName(row.Name);
+            isSystemHost[i] = Grouping.IsSystemHostProcess(row.Name, row.Path);
             string? key = null;
             ProcessIdentitySource source = row.IdentitySource;
             if (source == ProcessIdentitySource.WorkUnitOwner
@@ -526,9 +526,14 @@ public static partial class ProcessViewLogic
             return candidate.HasVisibleWindow;
         }
 
-        if (candidate.SessionId != current.SessionId && candidate.HasVisibleWindow)
+        if (candidate.SessionId != current.SessionId)
         {
-            return candidate.SessionId != 0;
+            bool candidateUserSession = candidate.SessionId != 0;
+            bool currentUserSession = current.SessionId != 0;
+            if (candidateUserSession != currentUserSession)
+            {
+                return candidateUserSession;
+            }
         }
 
         long candidateCreation = candidate.Key.CreationTime100ns;
@@ -751,6 +756,10 @@ public static partial class ProcessViewLogic
             {
                 windowsItems.Add(item);
             }
+            else if (single.Row.HasVisibleWindow)
+            {
+                appItems.Add(item);
+            }
             else
             {
                 backgroundItems.Add(item);
@@ -762,7 +771,7 @@ public static partial class ProcessViewLogic
 
     private static bool HasUserPackageIdentity(ProcessRowView row)
     {
-        if (Grouping.IsSystemHostName(row.Name))
+        if (Grouping.IsSystemHostProcess(row.Name, row.Path))
         {
             return false;
         }
@@ -784,24 +793,5 @@ public static partial class ProcessViewLogic
             || path.Contains(@"\Windows\WinSxS\", StringComparison.OrdinalIgnoreCase);
     }
 
-    private static bool IsUnderWindowsDirectory(string? path)
-    {
-        if (string.IsNullOrEmpty(path))
-        {
-            return false;
-        }
-
-        string windowsDirectory = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
-        if (!string.IsNullOrEmpty(windowsDirectory))
-        {
-            string prefix = windowsDirectory.TrimEnd('\\') + "\\";
-            if (path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
-            {
-                return true;
-            }
-        }
-
-        int index = path.IndexOf(@"\Windows\", StringComparison.OrdinalIgnoreCase);
-        return index == 2 && path.Length > index + 9 && char.IsLetter(path[0]) && path[1] == ':';
-    }
+    private static bool IsUnderWindowsDirectory(string? path) => Grouping.IsUnderWindowsDirectory(path);
 }

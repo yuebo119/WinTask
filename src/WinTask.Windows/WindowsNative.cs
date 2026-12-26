@@ -25,6 +25,10 @@ internal static unsafe class WindowsNative
     internal const int ErrorInsufficientBuffer = 122;
     internal const int ErrorCancelled = 1223;
     private const uint DwmwaCloaked = 14;
+    private const int GwlExStyle = -20;
+    private const long WsExToolWindow = 0x00000080;
+    private const long WsExAppWindow = 0x00040000;
+    private const uint GwOwner = 4;
     private const string ApplicationFrameWindowClass = "ApplicationFrameWindow";
     private const string CoreWindowClass = "Windows.UI.Core.CoreWindow";
 
@@ -309,6 +313,39 @@ internal static unsafe class WindowsNative
     internal static bool IsCloakedWindow(nint hwnd) =>
         NativeMethods.DwmGetWindowAttribute(hwnd, DwmwaCloaked, out int cloaked, sizeof(int)) == 0 && cloaked != 0;
 
+    /// <summary>
+    /// User-facing top-level window check: visible, not cloaked, not an unowned tool window,
+    /// not a hidden owned helper window, and not a zero-size non-minimized window.
+    /// Minimized windows are kept because minimized apps still count as having a window.
+    /// </summary>
+    internal static bool IsVisibleAppWindow(nint hwnd)
+    {
+        if (NativeMethods.IsWindowVisible(hwnd) == 0 || IsCloakedWindow(hwnd))
+        {
+            return false;
+        }
+
+        long exStyle = NativeMethods.GetWindowLongPtrW(hwnd, GwlExStyle);
+        if ((exStyle & WsExToolWindow) != 0 && (exStyle & WsExAppWindow) == 0)
+        {
+            return false;
+        }
+
+        if ((exStyle & WsExAppWindow) == 0 && NativeMethods.GetWindow(hwnd, GwOwner) != 0)
+        {
+            return false;
+        }
+
+        if (NativeMethods.IsIconic(hwnd) == 0
+            && NativeMethods.GetWindowRect(hwnd, out NativeMethods.RectNative rect) != 0
+            && (rect.Right <= rect.Left || rect.Bottom <= rect.Top))
+        {
+            return false;
+        }
+
+        return true;
+    }
+
     private static bool ClassNameEquals(char* buffer, int length, string expected)
     {
         if (length != expected.Length)
@@ -330,7 +367,7 @@ internal static unsafe class WindowsNative
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
     private static int EnumWindowStateCallback(nint hwnd, nint lParam)
     {
-        if (NativeMethods.IsWindowVisible(hwnd) != 0 && !IsCloakedWindow(hwnd))
+        if (IsVisibleAppWindow(hwnd))
         {
             uint pid = GetWindowOwnerPid(hwnd);
             if (pid != 0 && GCHandle.FromIntPtr(lParam).Target is WindowScanState state)
@@ -357,8 +394,7 @@ internal static unsafe class WindowsNative
     private static int FindWindowCallback(nint hwnd, nint lParam)
     {
         if (GCHandle.FromIntPtr(lParam).Target is WindowSearch state
-            && NativeMethods.IsWindowVisible(hwnd) != 0
-            && !IsCloakedWindow(hwnd))
+            && IsVisibleAppWindow(hwnd))
         {
             uint pid = GetWindowOwnerPid(hwnd);
             if (pid == state.Pid)

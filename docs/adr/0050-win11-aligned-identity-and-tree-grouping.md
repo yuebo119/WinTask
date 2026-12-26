@@ -33,6 +33,7 @@ Work Unit 归属 > MSIX 包身份（PFN/AUMID） > 显式 AUMID > 校验后的�
   - 多应用包（`PackageIsMultiApp`）且存在 AUMID：`aumid:<AUMID>`；
   - 仅有显式 AUMID 的未打包应用（无包族名/包全名）：`aumid:<AUMID>`；
   - 无包/查询失败返回空并回退后续优先级。仅缺失包族名时继续从包全名/AUMID 推导。
+  - 清单可用性：`PackageManifestInfo.IsKnown` 区分“已解析清单”和“读取失败/缺失”；已解析清单的 `IsMultiApp`（可见应用数 > 1）为权威结果。清单未知且未标记多应用时，`ProcessMetricsTracker` 在当前快照内按包族名聚合同族 AUMID，若出现 ≥2 个不同 AUMID 则推断为多应用包并按 `aumid:` 拆分；只观察到一个 AUMID 时保守保持 `pkg:`，清单已知为单应用时不受该推断影响。
 - **路径兜底**：`Grouping.PathKeyFor(path, sessionId)` 将去引号/空白后的完整路径经 `Path.GetFullPath` 规范化（分隔符、`.`/`..`、尾斜杠），以 `exe:<session>:<normalizedPath>` 作为内部键；缺失路径时不得按同名进程全局合并，必要时分配 `proc:<session>:<pid>:<creation>` 不安全单例键。
 - **关键进程**：在 `WindowsProcessMetadataResolver` 已有 `OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION)` 句柄上调用 `IsProcessCritical`，写入 `ProcessMetadata.IsCritical`，快照列用 `ProcessFlags.Critical` 位与该列保存；查询失败保持未知，不伪造 false/true。
 - **列与缓存**：SoA `ProcessColumns` 新增 `GroupKeys`、`IdentitySources`、`WorkUnitOwnerPids`，`ProcessRow`/`ProcessRowView` 暴露对应字段与 `IsCritical`；`ProcessMetricsTracker` 复用规范化路径/包键驻留有界缓存，避免每拍每行重复拼键。
@@ -41,8 +42,8 @@ Work Unit 归属 > MSIX 包身份（PFN/AUMID） > 显式 AUMID > 校验后的�
 
 分组模型 `ProcessViewLogic.ProcessGroupingModel` 对每份快照/分组模式只构建一次：
 
-1. **强身份预分组**：`pkg:`/`aumid:` 来源与有效 `WorkUnitOwner` 为强身份；强键相同的行（包括 Work Unit owner 回退行或共享同路径的 host/owner）归入同一桶。系统宿主名单（`IsSystemHostName`：`svchost`、`conhost`、`RuntimeBroker`、`services`、`lsass`、`dwm`、`sihost` 等）不因包身份强分组，保持边界单行。
-2. **根选择确定性**：拥有真实可见窗口优先、其次非系统宿主/用户会话、创建时间更早、PID 更小；与输入行顺序无关。强组成员原因：根为 `MainWindow`/`GroupRoot`，其余按来源记 `PackageIdentity`、`AppUserModelId`、`WorkUnitOwner`，同键回退成员记 `SameExecutable`。
+1. **强身份预分组**：`pkg:`/`aumid:` 来源与有效 `WorkUnitOwner` 为强身份；强键相同的行（包括 Work Unit owner 回退行或共享同路径的 host/owner）归入同一桶。系统宿主边界（`IsSystemHostProcess`）要求宿主名单命中且路径位于 Windows 安装目录下；路径缺失时保守按名称判定，路径位于 Windows 目录外（如 `C:\Apps\svchost.exe`）时视为普通程序，可正常参与包/Work Unit/树分组；系统宿主不因包身份强分组，保持边界单行。
+2. **根选择确定性**：拥有真实可见窗口优先；其次非 Session 0 的交互用户会话优先（即使双方均无可见窗口）；再按创建时间更早、PID 更小；与输入行顺序无关。强组成员原因：根为 `MainWindow`/`GroupRoot`，其余按来源记 `PackageIdentity`、`AppUserModelId`、`WorkUnitOwner`，同键回退成员记 `SameExecutable`。
 3. **有效父子链**：父进程存在、非自环、父创建时间不晚于子、非系统宿主/Explorer shell 边界；强身份子进程不接入普通父树，不被不同身份父树吞并。打包父进程仅接入包目录内的普通后代；Work Unit/AUMID 强根可带普通后代；普通后代跟随树根（`ChildProcess`/`SameExecutable`）。
 4. **可见窗口入口**：无父/边界后的可见窗口根按身份键（强身份或路径键）合并应用组，再遍历所有普通后代。
 5. **后台树**：无可见窗口的剩余普通树独立成组（根 `GroupRoot`，同键后代 `SameExecutable`，异键后代 `ChildProcess`），≥2 成员为可折叠组、单成员平铺；独立后台树之间不按 exe 名或相同路径全局合并；同路径后台树仅在已有可见应用组时作为其后台成员归入（旧兼容语义）。
@@ -52,10 +53,10 @@ Work Unit 归属 > MSIX 包身份（PFN/AUMID） > 显式 AUMID > 校验后的�
 ### 3. 窗口与分区规则
 
 - 窗口归属沿用 ADR-0048：DWM cloaked 窗口排除；`ApplicationFrameWindow` 顶层可见窗口归属直接子 `Windows.UI.Core.CoreWindow` PID，普通 Win32 不变；`FindVisibleWindowForProcess` 返回顶层 frame HWND（`EnumWindows` 匹配归属 PID）。
-- owned/tool/noactivate/零尺寸窗口过滤暂不加入，列为 Phase 4 差分取证后再定；COM 窗口属性 AUMID 路径暂缓（不引入 COM/WinRT）。
+- 可见应用窗口过滤（`WindowsNative.IsVisibleAppWindow`，用于快照可见窗口扫描与 `FindVisibleWindowForProcess`）：原始不可见或 cloaked 排除；`WS_EX_TOOLWINDOW` 且无 `WS_EX_APPWINDOW` 排除；无 `WS_EX_APPWINDOW` 且存在 owner 的附属窗口排除；非最小化且窗口矩形宽或高 ≤0 排除；最小化窗口保留，`GetWindowRect` 失败时保守保留。`WS_EX_NOACTIVATE` 与 COM 窗口属性 AUMID 路径仍暂缓。
 - 分区：
-  - **应用**：组内有真实可见应用窗口且非纯系统宿主树；
-  - **Windows 进程**：无真实可见窗口，且满足 `IsProcessCritical`、PID 0/4、核心宿主名单或 System32/SysWOW64/WinSxS 系统路径，并且不是带包身份的非系统宿主用户应用、Explorer shell 边界或第三方路径（路径存在时须位于 Windows 目录下）；
+  - **应用**：组内有真实可见应用窗口且非纯系统宿主树；可见窗口单行（含带可见窗口的系统宿主单行）同样归入应用，不再落入后台；
+  - **Windows 进程**：无真实可见窗口，且满足 `IsProcessCritical`、PID 0/4、核心宿主名单（须位于 Windows 目录或路径缺失）或 System32/SysWOW64/WinSxS 系统路径，并且不是带包身份的非系统宿主用户应用、Explorer shell 边界或第三方路径（路径存在时须位于 Windows 目录下）；
   - **后台进程**：其余进程（含无窗口打包应用、独立后台树、系统宿主之外的普通单行）；
   - **统一列表**：只移除分区标题，不改变分组、顺序与分类口径。
 - 26H2“统一类别”仅在 Domain 预留 `IApplicationGroupProvider`/`ApplicationGroupAssignment` 扩展接口，不硬编码 Defender 或猜测未公开机制；当前无默认提供者。
@@ -77,7 +78,7 @@ Work Unit 归属 > MSIX 包身份（PFN/AUMID） > 显式 AUMID > 校验后的�
 ## 影响
 
 - 进程页默认分组可识别 WebView2 等 Work Unit 宿主所属应用、单应用包 `pkg:`、多应用/显式 AUMID `aumid:`、规范化路径+会话兜底及关键进程分区；同名不同路径/会话不会误合并，独立后台树不再全局合并，系统宿主边界保持单行。
-- 公共契约扩展：`ProcessGroupReason` 新增 `WorkUnitOwner=6`、`PackageIdentity=7`、`AppUserModelId=8`；新增 `ProcessIdentitySource`；`ProcessFlags.Critical=1<<9`；`ProcessColumns`/`ProcessRow`/`ProcessRowView`/`ProcessMetadata` 追加可选字段/列；旧调用方与旧 `ExecutableName` 分组兼容。
+- 公共契约扩展：`ProcessGroupReason` 新增 `WorkUnitOwner=6`、`PackageIdentity=7`、`AppUserModelId=8`；新增 `ProcessIdentitySource`；`ProcessFlags.Critical=1<<9`；`ProcessColumns`/`ProcessRow`/`ProcessRowView`/`ProcessMetadata` 追加可选字段/列（含 `PackageManifestKnown`）；旧调用方与旧 `ExecutableName` 分组兼容。
 - 旧 ADR-0048 的 `pfn:` 前缀与“包进程完全独立树/其余成员 `SameIdentity`”由本 ADR 修订为 `pkg:`/新身份原因/Work Unit 优先级；ADR-0032/0037 的树/分区边界由本 ADR 扩展。
 - 内部组键格式变更使视图行 `GroupKey`/持久折叠键在快照内变化，但显示文本与图标颜色保持稳定；黄金截图 55 张逐像素不变。
 
@@ -92,8 +93,9 @@ Work Unit 归属 > MSIX 包身份（PFN/AUMID） > 显式 AUMID > 校验后的�
 
 ## 验证
 
-- 串行全量 **343/343** 通过：Domain 20、Engine 119、Windows 集成 53、UI Headless 132、Architecture 19（含 9 项新增规则测试与 2 项 Work Unit 采样测试、3 项 Headless 模型复用/Work Unit/显示泄漏测试、1 项 Windows 实机探针测试）。
+- 2026-12-26 边界补强后串行全量 **359/359** 通过：Domain 20、Engine 122、Windows 集成 56、UI Headless 142、Architecture 19；`dotnet format WinTask.slnx --verify-no-changes` 退出码 0。新增/扩展测试覆盖：manifest 未知时同包族多 AUMID 拆分、已知清单保持 `pkg:`、第三方同名宿主不再作为边界且可参与 Work Unit/树分组、Windows 目录宿主保持边界单行、可见系统宿主单行归入应用、强身份同包跨会话根选择（可见窗口优先于用户会话，均无窗口时用户会话优先）、独立进程创建可见/隐藏/工具/带 owner/零尺寸/最小化窗口验证 `IsVisibleAppWindow` 过滤与保留规则。
+- 早期实现串行全量 **343/343** 通过：Domain 20、Engine 119、Windows 集成 53、UI Headless 132、Architecture 19（含 9 项新增规则测试与 2 项 Work Unit 采样测试、3 项 Headless 模型复用/Work Unit/显示泄漏测试、1 项 Windows 实机探针测试）。
 - 实机 `PdhWorkUnitSource` 探针在 Windows 10 22H2 x64 上读到 5 个 WebView2 host → 同一存活 owner 的有效映射；无效实例被忽略；`IsProcessCritical` 在已有句柄上对当前进程返回 false 可读。
-- 性能探针 30 次：排序 P95 **1.2534 ms**、平滑帧 P95 **2.463 ms**、跳转帧 P95 **5.877 ms**；`dotnet format --verify-no-changes`、英文扫描、漏洞审计通过；55 张黄金截图与 `golden-20261226-16` 逐像素一致。
+- 性能探针 30 次：排序 P95 **1.2534 ms**、平滑帧 P95 **2.463 ms**、跳转帧 P95 **5.877 ms**；英文扫描、漏洞审计通过；55 张黄金截图与 `golden-20261226-16` 逐像素一致。
 - NativeAOT 单文件发布成功：`WinTask.exe` **27,759,104 字节**，SHA-256 `11d0e1c338b8227717d55ddf3fb0a18c6057730ba6b10ae02873788ad767fe1f`；`--version` 与 `--cli performance --json` 冒烟通过。
-- 未验证/延期：owned/tool/noactivate/零尺寸窗口过滤（Phase 4 差分）；COM 窗口 AUMID；26H2 统一类别真实 provider；真实 UWP/Win11 多虚拟桌面、200% DPI/Narrator/IME 实机；PDH 读取与快照之间的 owner PID 复用竞态（尽力按当前快照校验，无法从 PDH 获取创建时间）；7 天 soak 与空闲工作集门禁仍按 0.4.0 未完成项跟踪。
+- 未验证/延期：`WS_EX_NOACTIVATE` 窗口过滤；COM 窗口 AUMID；26H2 统一类别真实 provider；真实 UWP/Win11 多虚拟桌面、200% DPI/Narrator/IME 实机差分（本机无 Win11 测试机）；PDH 读取与快照之间的 owner PID 复用竞态（尽力按当前快照校验，无法从 PDH 获取创建时间）；清单读取失败且当前快照只运行单 AUMID 时无法证明多应用包（保守 `pkg:`，出现第二个 AUMID 后自动拆分）；7 天 soak 与空闲工作集门禁仍按 0.4.0 未完成项跟踪。

@@ -363,3 +363,13 @@
   - **7 天 soak 未发现问题**；**空闲工作集可降至 80 MB 以下**，满足既有 ≤80 MB 空闲工作集门禁（未记录具体峰值数值，不补写推测数据）。
 - **文档同步**：`docs/wintask-task-list.md` 将 0.4-005 标记完成并更新 0.4-004 的人工实测说明；0.4-004 中 Narrator/NVDA、中文 IME 等剩余人工验收项仍保留为待补；0.3.0 历史验证记录与 README 中“0.3.0 发布时 114–120 MB / 7 天 soak 未执行”的归档表述保持历史原样，不回写历史测量值。
 - **结论**：截至 2026-12-26，0.4.0 已无已报告的 soak 与空闲工作集阻塞项；本轮用户反馈为实机验收结论，未新增自动化基准或修改运行时代码。
+
+## 37. 进程分组边界补强（ADR-0050）
+
+- **系统宿主边界**：`Grouping.IsSystemHostProcess(name, path)` 同时要求名单命中与 Windows 目录路径（`Environment.SpecialFolder.Windows` 前缀或 `<drive>:\Windows\` 兜底）；路径缺失保守按名单；`C:\Apps\svchost.exe` 等 Windows 目录外同名程序按普通程序，可正常参与包/Work Unit/树分组。`ProcessMetricsTracker.ApplyWorkUnitOwnership`、分组模型、`HasUserPackageIdentity`、`IsWindowsProcess` 统一使用该判定。
+- **包清单未知推断**：`PackageManifestInfo.IsKnown` 区分清单解析成功/缺失；`ProcessMetadata.PackageManifestKnown` 传递到 Engine；`ProcessMetricsTracker.FindInferredMultiAppFamilies` 在当前快照按包族聚合 AUMID，同族出现 ≥2 个不同 AUMID 且未显式多应用、清单未知时按 `aumid:` 拆分；清单成功解析为单应用时保持 `pkg:`，显式 `PackageIsMultiApp` 不变。
+- **根选择与分区**：`PreferRoot` 在可见窗口优先之后，对非 Session 0 用户会话优先（不再要求候选有窗口）；单行分区中带可见窗口且非 Windows 进程的行归入应用，修复可见系统宿主单行落入后台；`IsWindowsProcess` 仍排除可见窗口、包用户应用、Explorer 边界、Windows 目录外路径。
+- **可见应用窗口过滤**：`WindowsNative.IsVisibleAppWindow` 统一用于快照可见窗口扫描（`FillWindowStates`）与 `FindVisibleWindowForProcess`：原始可见且未 cloaked、无 `WS_EX_APPWINDOW` 的 `WS_EX_TOOLWINDOW` 窗口排除、无 `WS_EX_APPWINDOW` 且有 owner 的附属窗口排除、非最小化且窗口矩形宽/高 ≤0 排除；最小化窗口保留、`GetWindowRect` 失败保守保留；`ApplicationFrameWindow` 子窗口归属规则不变。
+- **新增/扩展测试**：Engine 新增 `Unknown_manifest_multi_app_package_is_inferred_by_distinct_aumids_but_known_manifest_stays_package`、`Third_party_same_name_host_is_not_a_system_boundary_while_windows_host_remains_one`、`Shared_package_identity_root_prefers_visible_window_then_user_session`；Windows 集成新增 `IsVisibleAppWindow_filters_tool_owned_and_zero_size_windows_but_keeps_minimized`（真实 STA 窗口覆盖可见/隐藏/工具/带 `WS_EX_APPWINDOW` 工具/owner 附属/零尺寸/最小化）。
+- **验证**：Release 构建 0 警告/0 错误；`dotnet format WinTask.slnx --verify-no-changes` 退出码 0；串行全量 **359/359** 通过（Domain 20、Engine 122、Windows 集成 56、UI Headless 142、Architecture 19，0 跳过）；英文 UI 扫描通过；性能冒烟（1000 行、10 次迭代）排序 P95 **2.5063 ms**、平滑帧 P95 **2.4468 ms**、跳转帧 P95 **14.3212 ms**；NativeAOT 发布至 `artifacts/publish/win-x64-verify`（因既有预览进程 PID 11184 占用默认目录，未终止该进程），`WinTask.exe` **27,758,592 字节**，SHA-256 `52a6c7f739afd2a385daeab9435ccae566479bf8b92450fca407243043006661`，`--version` 输出 `WinTask 0.3.0`（退出码 0）。
+- **未验证/取舍**：本机为 Windows 10 22H2，无 Win11 机器，未做真实 UWP/Win11 窗口归属差分、`WS_EX_NOACTIVATE` 过滤、COM 窗口属性 AUMID 与 26H2 统一类别 provider；清单解析失败且当前快照仅运行一个 AUMID 时保守 `pkg:`，第二个 AUMID 出现后自动拆分；PDH owner 与快照间复用竞态仍按当前快照尽力校验。窗口过滤为公开 `GetWindowLongPtrW`/`GetWindow`/`GetWindowRect`/`IsIconic` 组合，无新增依赖/线程/COM/WinRT，未修改 AwAUI。

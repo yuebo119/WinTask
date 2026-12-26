@@ -199,7 +199,7 @@ public static partial class ProcessViewLogic
 
         return row.IsCritical
             || row.Pid is 0 or 4
-            || Grouping.IsSystemHostName(row.Name)
+            || Grouping.IsSystemHostProcess(row.Name, path)
             || IsWindowsSystemPath(path);
     }
 

@@ -39,6 +39,7 @@ public sealed class ProcessMetricsTracker
         bool hasDelta = deltaSeconds > 0;
         RawProcessSample[] processes = batch.Processes;
         int count = processes.Length;
+        HashSet<string>? inferredMultiAppFamilies = FindInferredMultiAppFamilies(processes, metadata);
         columns.EnsureCapacity(count);
         HashSet<ProcessKey> seen = _seen;
         seen.Clear();
@@ -220,7 +221,11 @@ public sealed class ProcessMetricsTracker
                 flags |= ProcessFlags.Elevated;
             }
 
-            bool hasPackageKey = Grouping.TryPackageKey(meta, out string? packageKey, out ProcessIdentitySource packageSource);
+            bool hasPackageKey = Grouping.TryPackageKey(
+                meta,
+                meta?.PackageIsMultiApp == true || IsInferredMultiApp(meta, inferredMultiAppFamilies),
+                out string? packageKey,
+                out ProcessIdentitySource packageSource);
             string? baseKey = null;
             ProcessIdentitySource baseSource = ProcessIdentitySource.None;
             if (hasPackageKey)
@@ -293,7 +298,7 @@ public sealed class ProcessMetricsTracker
                 raw.CycleTime);
         }
 
-        ApplyWorkUnitOwnership(workUnit, count, names, keys, sessionIds, groupKeys, identitySources, workUnitOwnerPids);
+        ApplyWorkUnitOwnership(workUnit, count, names, paths, keys, sessionIds, groupKeys, identitySources, workUnitOwnerPids);
         columns.Count = count;
         if (_previous.Count > seen.Count)
         {
@@ -320,6 +325,7 @@ public sealed class ProcessMetricsTracker
         WorkUnitOwnershipBatch? workUnit,
         int count,
         string[] names,
+        string?[] paths,
         ProcessKey[] keys,
         int[] sessionIds,
         string?[] groupKeys,
@@ -336,8 +342,8 @@ public sealed class ProcessMetricsTracker
             if (hostPid == 0 || ownerPid == 0 || hostPid == ownerPid
                 || !_rowIndexByPid.TryGetValue(hostPid, out int hostIndex)
                 || !_rowIndexByPid.TryGetValue(ownerPid, out int ownerIndex)
-                || Grouping.IsSystemHostName(names[hostIndex])
-                || Grouping.IsSystemHostName(names[ownerIndex]))
+                || Grouping.IsSystemHostProcess(names[hostIndex], paths[hostIndex])
+                || Grouping.IsSystemHostProcess(names[ownerIndex], paths[ownerIndex]))
             {
                 continue;
             }
@@ -366,7 +372,7 @@ public sealed class ProcessMetricsTracker
             }
 
             ownerIndex = _rowIndexByPid[current];
-            if (Grouping.IsSystemHostName(names[ownerIndex]))
+            if (Grouping.IsSystemHostProcess(names[ownerIndex], paths[ownerIndex]))
             {
                 continue;
             }
@@ -381,6 +387,61 @@ public sealed class ProcessMetricsTracker
             identitySources[hostIndex] = ProcessIdentitySource.WorkUnitOwner;
             workUnitOwnerPids[hostIndex] = ownerPid;
         }
+    }
+
+    private static HashSet<string>? FindInferredMultiAppFamilies(
+        RawProcessSample[] processes,
+        IReadOnlyDictionary<ProcessKey, ProcessMetadata>? metadata)
+    {
+        if (metadata is null || metadata.Count == 0 || processes.Length == 0)
+        {
+            return null;
+        }
+
+        Dictionary<string, string>? firstAumidByFamily = null;
+        HashSet<string>? multiFamilies = null;
+        for (int i = 0; i < processes.Length; i++)
+        {
+            if (!metadata.TryGetValue(processes[i].Key, out ProcessMetadata? meta)
+                || meta is null
+                || meta.PackageIsMultiApp
+                || meta.PackageManifestKnown
+                || !Grouping.TryGetPackageIdentity(meta, out string? family, out string? aumid)
+                || family is null
+                || aumid is null)
+            {
+                continue;
+            }
+
+            firstAumidByFamily ??= new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            if (!firstAumidByFamily.TryGetValue(family, out string? first))
+            {
+                firstAumidByFamily.Add(family, aumid);
+            }
+            else if (!string.Equals(first, aumid, StringComparison.OrdinalIgnoreCase))
+            {
+                multiFamilies ??= new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                multiFamilies.Add(family);
+            }
+        }
+
+        return multiFamilies;
+    }
+
+    private static bool IsInferredMultiApp(ProcessMetadata? metadata, HashSet<string>? inferredFamilies)
+    {
+        if (metadata is null
+            || inferredFamilies is null
+            || inferredFamilies.Count == 0
+            || metadata.PackageIsMultiApp
+            || metadata.PackageManifestKnown)
+        {
+            return false;
+        }
+
+        return Grouping.TryGetPackageIdentity(metadata, out string? family, out _)
+            && family is not null
+            && inferredFamilies.Contains(family);
     }
 
     /// <summary>Compatibility helper for unit tests/synthetic callers; production sampling uses <see cref="BuildColumns"/>.</summary>
@@ -467,21 +528,43 @@ public static class Grouping
     public static string? PackageKeyFor(ProcessMetadata? metadata) =>
         TryPackageKey(metadata, out string? key, out _) ? key : null;
 
-    public static bool TryPackageKey(ProcessMetadata? metadata, out string? key, out ProcessIdentitySource source)
+    public static bool TryGetPackageIdentity(
+        ProcessMetadata? metadata,
+        out string? familyName,
+        out string? appUserModelId)
     {
-        key = null;
-        source = ProcessIdentitySource.None;
+        familyName = null;
+        appUserModelId = null;
         if (metadata is null)
         {
             return false;
         }
 
-        string? aumid = Clean(metadata.ApplicationUserModelId);
-        string? family = Clean(metadata.PackageFamilyName) ?? DeriveFamilyName(metadata.PackageFullName);
+        appUserModelId = Clean(metadata.ApplicationUserModelId);
+        familyName = Clean(metadata.PackageFamilyName) ?? DeriveFamilyName(metadata.PackageFullName);
+        return familyName is not null || appUserModelId is not null;
+    }
+
+    public static bool TryPackageKey(ProcessMetadata? metadata, out string? key, out ProcessIdentitySource source) =>
+        TryPackageKey(metadata, metadata?.PackageIsMultiApp == true, out key, out source);
+
+    public static bool TryPackageKey(
+        ProcessMetadata? metadata,
+        bool isMultiApp,
+        out string? key,
+        out ProcessIdentitySource source)
+    {
+        key = null;
+        source = ProcessIdentitySource.None;
+        if (!TryGetPackageIdentity(metadata, out string? family, out string? aumid))
+        {
+            return false;
+        }
+
         if (family is not null)
         {
             source = ProcessIdentitySource.PackageIdentity;
-            if (metadata.PackageIsMultiApp && aumid is not null)
+            if (isMultiApp && aumid is not null)
             {
                 key = Intern(AppUserModelPrefix + aumid);
                 source = ProcessIdentitySource.AppUserModelId;
@@ -587,6 +670,41 @@ public static class Grouping
         }
 
         return s_systemHostNames.Contains(name + ".exe");
+    }
+
+    /// <summary>
+    /// System-host boundary requires both a known host executable name and a Windows installation path.
+    /// Missing paths keep the conservative name boundary; third-party same-name binaries stay ordinary.
+    /// </summary>
+    public static bool IsSystemHostProcess(string name, string? path)
+    {
+        if (!IsSystemHostName(name))
+        {
+            return false;
+        }
+
+        return string.IsNullOrWhiteSpace(path) || IsUnderWindowsDirectory(path);
+    }
+
+    public static bool IsUnderWindowsDirectory(string? path)
+    {
+        if (string.IsNullOrEmpty(path))
+        {
+            return false;
+        }
+
+        string windowsDirectory = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+        if (!string.IsNullOrEmpty(windowsDirectory))
+        {
+            string prefix = windowsDirectory.TrimEnd('\\') + "\\";
+            if (path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        int index = path.IndexOf(@"\Windows\", StringComparison.OrdinalIgnoreCase);
+        return index == 2 && path.Length > index + 9 && char.IsLetter(path[0]) && path[1] == ':';
     }
 
     public static string? DeriveFamilyName(string? packageFullName)

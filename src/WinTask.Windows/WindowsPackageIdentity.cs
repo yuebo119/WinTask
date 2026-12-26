@@ -10,7 +10,7 @@ namespace WinTask.Windows;
 
 internal readonly record struct PackageProcessIdentity(string? FullName, string? FamilyName, string? AppUserModelId);
 
-internal readonly record struct PackageManifestInfo(string? DisplayName, string? LogoPath, bool IsMultiApp);
+internal readonly record struct PackageManifestInfo(string? DisplayName, string? LogoPath, bool IsMultiApp, bool IsKnown = false);
 
 /// <summary>Reads public package identity for an already-open process handle.</summary>
 internal static unsafe class PackageIdentityProbe
@@ -323,7 +323,7 @@ internal static class AppxManifestParser
             }
 
             string? logoPath = ResolveLogoPath(packageRoot, logoRelative);
-            return new PackageManifestInfo(displayName, logoPath, visibleApps.Count > 1);
+            return new PackageManifestInfo(displayName, logoPath, visibleApps.Count > 1, IsKnown: true);
         }
         catch (Exception ex) when (ex is XmlException or IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {

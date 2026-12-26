@@ -147,7 +147,8 @@ public sealed unsafe class WindowsProcessMetadataResolver : IProcessMetadataReso
                 PackageIsMultiApp: manifest.IsMultiApp,
                 PackageDisplayName: manifest.DisplayName,
                 PackageLogoPath: manifest.LogoPath,
-                IsCritical: isCritical));
+                IsCritical: isCritical,
+                PackageManifestKnown: manifest.IsKnown));
         }
         finally
         {

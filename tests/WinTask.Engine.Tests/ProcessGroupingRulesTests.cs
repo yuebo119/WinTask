@@ -53,7 +53,8 @@ public sealed class ProcessGroupingRulesTests
         string? display = null,
         string? app = null,
         bool? critical = null,
-        long? creation = null)
+        long? creation = null,
+        bool manifestKnown = false)
     {
         long c = creation ?? 10_000 + pid;
         return new ProcessMetadata(
@@ -65,7 +66,8 @@ public sealed class ProcessGroupingRulesTests
             PackageFamilyName: family,
             ApplicationUserModelId: aumid,
             PackageIsMultiApp: multi,
-            IsCritical: critical);
+            IsCritical: critical,
+            PackageManifestKnown: manifestKnown);
     }
 
     private static ProcessColumns Track(
@@ -613,5 +615,115 @@ public sealed class ProcessGroupingRulesTests
                 await Assert.That(row.GroupKey).IsEqualTo(baseline[row.Row.Pid].Group);
             }
         }
+    }
+
+    [Test]
+    public async Task Unknown_manifest_multi_app_package_is_inferred_by_distinct_aumids_but_known_manifest_stays_package()
+    {
+        const string family = "Contoso.Suite_8wekyb3d8bbwe";
+        const string full = "Contoso.Suite_1.0.0.0_x64__8wekyb3d8bbwe";
+        const string root = @"C:\Program Files\WindowsApps\Contoso.Suite_1.0_x";
+        RawProcessSample[] rows =
+        [
+            Raw(100, "App.exe", root + @"\App.exe", window: true),
+            Raw(101, "Tool.exe", root + @"\Tool.exe"),
+            Raw(200, "App.exe", root + @"\App.exe", window: true),
+            Raw(201, "Tool.exe", root + @"\Tool.exe"),
+        ];
+        ProcessMetadata[] metadata =
+        [
+            Meta(100, root + @"\App.exe", family: family, full: full, aumid: family + "!App"),
+            Meta(101, root + @"\Tool.exe", family: family, full: full, aumid: family + "!Tool"),
+            Meta(200, root + @"\App.exe", family: family, full: full, aumid: family + "!App", manifestKnown: true),
+            Meta(201, root + @"\Tool.exe", family: family, full: full, aumid: family + "!Tool", manifestKnown: true),
+        ];
+
+        ProcessColumns columns = Track(rows, metadata);
+
+        // Manifest unavailable: two distinct AUMIDs in the snapshot prove the package is multi-app.
+        await Assert.That(columns.Row(0).GroupKey).IsEqualTo("aumid:" + family + "!App");
+        await Assert.That(columns.Row(0).IdentitySource).IsEqualTo(ProcessIdentitySource.AppUserModelId);
+        await Assert.That(columns.Row(1).GroupKey).IsEqualTo("aumid:" + family + "!Tool");
+        await Assert.That(columns.Row(1).IdentitySource).IsEqualTo(ProcessIdentitySource.AppUserModelId);
+
+        // A parsed manifest with one visible app is authoritative and keeps the package key.
+        await Assert.That(columns.Row(2).GroupKey).IsEqualTo("pkg:" + family);
+        await Assert.That(columns.Row(2).IdentitySource).IsEqualTo(ProcessIdentitySource.PackageIdentity);
+        await Assert.That(columns.Row(3).GroupKey).IsEqualTo("pkg:" + family);
+        await Assert.That(columns.Row(3).IdentitySource).IsEqualTo(ProcessIdentitySource.PackageIdentity);
+    }
+
+    [Test]
+    public async Task Third_party_same_name_host_is_not_a_system_boundary_while_windows_host_remains_one()
+    {
+        const string fakeHostPath = @"C:\Apps\svchost.exe";
+        const string windowsHostPath = @"C:\Windows\System32\svchost.exe";
+        RawProcessSample[] rows =
+        [
+            Raw(100, "svchost.exe", fakeHostPath, window: true),
+            Raw(101, "helper.exe", @"C:\Apps\helper.exe", parent: 100),
+            Raw(200, "svchost.exe", windowsHostPath),
+            Raw(201, "child.exe", @"C:\Apps\child.exe", parent: 200),
+            Raw(300, "Owner.exe", @"C:\Apps\Owner.exe", window: true),
+            Raw(301, "svchost.exe", fakeHostPath),
+            Raw(400, "taskhostw.exe", @"C:\Windows\System32\taskhostw.exe", window: true),
+        ];
+        var ownership = new WorkUnitOwnershipBatch(new Dictionary<uint, uint> { [301] = 300 });
+        ProcessColumns columns = Track(rows, null, ownership);
+        ProcessViewLogic.ProcessGroupingModel model = ProcessViewLogic.BuildGroupingModel(new ProcessRowCollection(columns, columns.Count));
+        ProcessViewRow[] view = BuildView(columns, expandedGroups: AllGroupKeys(model, columns), model: model);
+
+        string fakeKey = Grouping.PathKeyFor(fakeHostPath, 1);
+        await Assert.That(columns.Row(0).GroupKey).IsEqualTo(fakeKey);
+        await Assert.That(model.FindMembership(columns.Row(1).Key)!.Value.GroupName).IsEqualTo(fakeKey);
+        await Assert.That(SectionOf(view, 100)).IsEqualTo("应用");
+        await Assert.That(view.Any(r => r.IsProcess && r.Row.Pid == 101 && r.GroupKey == fakeKey && r.GroupReason == ProcessGroupReason.ChildProcess)).IsTrue();
+
+        // A Windows-directory host stays a boundary and never swallows children or accepts ownership.
+        string windowsKey = Grouping.PathKeyFor(windowsHostPath, 1);
+        await Assert.That(columns.Row(2).GroupKey).IsEqualTo(windowsKey);
+        await Assert.That(columns.Row(3).GroupKey).IsEqualTo(Grouping.PathKeyFor(@"C:\Apps\child.exe", 1));
+        await Assert.That(SectionOf(view, 200)).IsEqualTo("Windows 进程");
+
+        // A third-party binary using a host name may own Work Unit processes like any normal app.
+        await Assert.That(columns.Row(5).GroupKey).IsEqualTo(Grouping.PathKeyFor(@"C:\Apps\Owner.exe", 1));
+        await Assert.That(columns.Row(5).IdentitySource).IsEqualTo(ProcessIdentitySource.WorkUnitOwner);
+        await Assert.That(columns.Row(5).WorkUnitOwnerPid).IsEqualTo(300U);
+
+        // A system-host single that owns a visible window is classified as an app, not background.
+        await Assert.That(SectionOf(view, 400)).IsEqualTo("应用");
+    }
+
+    [Test]
+    public async Task Shared_package_identity_root_prefers_visible_window_then_user_session()
+    {
+        const string sessionFamily = "Contoso.Session_8wekyb3d8bbwe";
+        const string visibleFamily = "Contoso.Visible_8wekyb3d8bbwe";
+        string path = @"C:\Program Files\WindowsApps\Shared\App.exe";
+        RawProcessSample[] rows =
+        [
+            Raw(100, "App.exe", path, session: 0),
+            Raw(200, "App.exe", path, session: 1),
+            Raw(300, "Visible.exe", path, window: true, session: 0),
+            Raw(400, "Visible.exe", path, session: 1),
+        ];
+        ProcessMetadata[] metadata =
+        [
+            Meta(100, path, family: sessionFamily, aumid: sessionFamily + "!App"),
+            Meta(200, path, family: sessionFamily, aumid: sessionFamily + "!App"),
+            Meta(300, path, family: visibleFamily, aumid: visibleFamily + "!App"),
+            Meta(400, path, family: visibleFamily, aumid: visibleFamily + "!App"),
+        ];
+
+        ProcessColumns columns = Track(rows, metadata);
+        ProcessViewLogic.ProcessGroupingModel model = ProcessViewLogic.BuildGroupingModel(new ProcessRowCollection(columns, columns.Count));
+
+        // No visible window: the interactive user session wins over Session 0 regardless of PID/time.
+        await Assert.That(model.FindMembership(columns.Row(0).Key)!.Value.RootPid).IsEqualTo(200U);
+        await Assert.That(model.FindMembership(columns.Row(1).Key)!.Value.RootPid).IsEqualTo(200U);
+
+        // A visible window in Session 0 still outranks the user-session preference.
+        await Assert.That(model.FindMembership(columns.Row(2).Key)!.Value.RootPid).IsEqualTo(300U);
+        await Assert.That(model.FindMembership(columns.Row(3).Key)!.Value.RootPid).IsEqualTo(300U);
     }
 }
