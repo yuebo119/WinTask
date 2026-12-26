@@ -10,7 +10,7 @@
 
 ## 决策
 
-1. **固定节拍与预算**：`RunAsync` 按单调时钟绝对边界开始下一拍，超拍跳过错过的拍并重新同步（不补拍、不追帧），记录 `DroppedTicks`/`TickSlipMs`。`sourceBudget = min(interval × 40%, 300 ms)`；`publishCutoff = min(interval × 50%, 400 ms)`。旧 `SamplingOptions.SourceBudgetMs` 仅作为内部测试/回滚字段，可收紧但不能把预算放大回 2000 ms，不通过 UI 暴露。
+1. **固定节拍与预算**：`RunAsync` 按单调时钟绝对边界开始下一拍，超拍跳过错过的拍并重新同步（不补拍、不追帧），记录 `DroppedTicks`/`TickSlipMs`。前台定义为窗口可见且未最小化（未激活/被遮挡不降为后台 5 s），仅最小化或隐藏到托盘使用后台间隔；恢复前景、修改间隔或取消暂停立即唤醒循环并重排下一拍。`sourceBudget = min(interval × 40%, 300 ms)`；`publishCutoff = min(interval × 50%, 400 ms)`。旧 `SamplingOptions.SourceBudgetMs` 仅作为内部测试/回滚字段，可收紧但不能把预算放大回 2000 ms，不通过 UI 暴露。
 2. **常驻源 worker 与单飞邮箱**：每个每拍动态源（nt-snapshot / pdh-gpu / disk / network / etw-network / battery / pdh-workunit）拥有一个常驻后台专用线程；触发只投递序号，单源最多一个在途采样，期间新触发合并为一次 pending（记录 `CoalescedTriggers`）。可取消的异步源在预算到期时通过链接 `CancellationToken` 取消并记 `timeout` 失败；不可取消的同步原生调用留在其 worker 内，超发布截止后照常发布旧值并标 `Stale`，其晚到结果经 50 ms 合并窗口触发最多一次补充发布。
 3. **无 barrier 最新值发布**：发布器到截止时刻从各源最新槽合成不可变快照；NT 样本的完整列计算结果缓存为基列（`ProcessColumns _baseColumns`），陈旧回放或迟到可选源补发只在副本上叠加 GPU/网络/Work Unit/电源等覆盖层，不重复推进或清空速率基线。`SnapshotStore` 只保留最新快照；序号单调递增，旧结果不覆盖新结果；UI 只租用最新快照，不建立历史快照队列。
 4. **源级样本契约与真实速率**：

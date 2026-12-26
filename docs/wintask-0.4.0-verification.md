@@ -424,3 +424,10 @@
   5. 7 天 soak 与空闲工作集 <80 MB 沿用既有真实机人工结论（见 §36），本次新增蓝牙/WinRT 投影后未重跑 7 天 soak；蓝牙 WinRT 对象依赖 GC 释放而非确定性 Dispose（已记录原因）。
   6. 旧蓝牙方案中的多适配器/电量/GATT/DeviceWatcher/`FromIdAsync`/历史与导出/CLI schema 扩展按范围明确不做。
 - **原始数据位置（本地、不入库）**：`local/sampling/probe-baseline-rt.txt`、`local/sampling/stress-cpu100-io.txt`、`local/sampling/aot-bluetooth-probe.txt`、`local/sampling/aot-sampling-probe.txt`、`local/sampling/perf-ci.json`。
+
+## 42. 修复：窗口未激活/被遮挡时恢复实时采样与渲染刷新
+
+- **现象**：WinTask 窗口可见但被其他窗口遮挡或未激活时，性能页 CPU 相对时间/曲线数值长时间不变，点击激活后才恢复每秒变化。
+- **根因**：`Program.UpdateSamplingForeground` 以 `window.IsVisible && !Minimized && window.IsActive` 判定前台；失活即调用 `Sampler.SetForeground(false)`，采样间隔从 1 s 降为后台 5 s（UI 定时器与快照刷新未停，但新快照每 5 s 才发布）；此外从后台恢复时，`RunAsync` 仍等待旧 `Task.Delay` 剩余时间，最多延迟约一个后台间隔才响应。文档口径本为“前台可见 1 s、最小化/隐藏到托盘后台 5 s”，实现把“可见”误写成“激活”。
+- **修复**：① 前台判定改为“窗口可见且未最小化”，被遮挡/未激活仍保持实时节拍与刷新；仅最小化或隐藏到托盘进入后台间隔（符合 Q10 与度量规格）。**不修改任何采样间隔设置与两档语义**：前台刷新频率（0.5/1/2/5 s，默认 1 s）与后台刷新频率（1/2/5/10 s，默认 5 s）数值、设置项与适用范围保持不变，仅修正“未激活被误判为后台”。② `SamplingCoordinator` 新增调度唤醒信号：`SetForeground(false→true)`、`SetForegroundInterval` 变化、后台间隔在后台态变化、取消暂停时唤醒 `RunAsync` 等待并立即按新节拍重排/采样，无需等待旧延迟结束；新增 Engine 回归测试 `Returning_to_foreground_wakes_sampling_loop_and_realigns_realtime_cadence`。
+- **验证**：Release 构建 0 警告/0 错误；全量串行测试 **404/404** 通过（Domain 21、Engine 142、Architecture 21、Windows 集成 71、UI Headless 149，0 跳过）；`dotnet format --verify-no-changes` 退出码 0；英文扫描通过；NativeAOT 重新发布 `artifacts/publish/win-x64/WinTask.exe` **30,257,152 字节**，SHA-256 `45c14b18c8421e91320623c6e777a420573ab9e191c105fb3f13c70a508f6eb5`（`--version` 输出 `WinTask 0.3.0`）。

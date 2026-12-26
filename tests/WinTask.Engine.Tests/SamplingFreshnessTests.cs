@@ -452,6 +452,52 @@ public sealed class SamplingFreshnessTests
     }
 
     [Test]
+    public async Task Returning_to_foreground_wakes_sampling_loop_and_realigns_realtime_cadence()
+    {
+        var process = new FakeProcessSource { Cpu = Cpu() };
+        process.Processes.Add(Raw(10, 0));
+        var store = new SnapshotStore();
+        using var coordinator = new SamplingCoordinator(
+            new SamplingSources(process),
+            store,
+            TimeProvider.System,
+            new SamplingOptions
+            {
+                ForegroundIntervalSeconds = 1,
+                BackgroundIntervalSeconds = 5,
+                SupplementaryPublishDelayMs = 0,
+            });
+        coordinator.SetForeground(false);
+        using var cts = new CancellationTokenSource();
+        Task loop = coordinator.RunAsync(cts.Token);
+        long deadline = Environment.TickCount64 + 2000;
+        while (store.PublishCount < 1 && Environment.TickCount64 < deadline)
+        {
+            await Task.Delay(10);
+        }
+
+        await Assert.That(store.PublishCount).IsGreaterThanOrEqualTo(1L);
+        // The loop is now sleeping on the 5 s background deadline.
+        await Task.Delay(120);
+        long before = store.PublishCount;
+        var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+        coordinator.SetForeground(true);
+        deadline = Environment.TickCount64 + 2000;
+        while (store.PublishCount == before && Environment.TickCount64 < deadline)
+        {
+            await Task.Delay(10);
+        }
+
+        stopwatch.Stop();
+        await Assert.That(store.PublishCount).IsGreaterThan(before).Because("becoming visible must wake the loop immediately instead of waiting the 5 s background delay");
+        await Assert.That(stopwatch.ElapsedMilliseconds).IsLessThan(700L);
+
+        cts.Cancel();
+        await loop;
+        await Assert.That(coordinator.IntervalMilliseconds).IsEqualTo(1000);
+    }
+
+    [Test]
     public async Task Half_second_run_loop_publishes_continuously_with_stable_worker_threads()
     {
         var process = new FakeProcessSource { Cpu = Cpu() };

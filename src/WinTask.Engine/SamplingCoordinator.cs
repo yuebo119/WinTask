@@ -71,6 +71,7 @@ public sealed class SamplingCoordinator : IDisposable
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly SemaphoreSlim _publishGate = new(1, 1);
     private readonly Lock _sync = new();
+    private TaskCompletionSource<bool> _scheduleSignal = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly List<ISourceWorker> _workers = [];
     private readonly List<SourceMeter> _workerMeters = [];
     private readonly List<ISourceWorker> _triggerBuffer = [];
@@ -188,6 +189,7 @@ public sealed class SamplingCoordinator : IDisposable
             // Resume aligns to the next deadline and resets rate baselines; missed pause ticks are
             // never replayed.
             Volatile.Write(ref _resetOnResume, 1);
+            SignalScheduleChange();
         }
     }
 
@@ -197,13 +199,46 @@ public sealed class SamplingCoordinator : IDisposable
     /// </summary>
     public event Action<ProcessSnapshot>? SnapshotPublished;
 
-    public void SetForeground(bool foreground) => Volatile.Write(ref _foreground, foreground ? 1 : 0);
+    public void SetForeground(bool foreground)
+    {
+        int previous = Interlocked.Exchange(ref _foreground, foreground ? 1 : 0);
+        if (foreground && previous == 0)
+        {
+            // Becoming visible again wakes the loop so the next tick follows the realtime cadence
+            // immediately instead of waiting out the remaining background interval.
+            SignalScheduleChange();
+        }
+    }
 
-    public void SetForegroundInterval(double seconds) =>
-        Volatile.Write(ref _foregroundIntervalMs, ClampIntervalMs(seconds));
+    public void SetForegroundInterval(double seconds)
+    {
+        int next = ClampIntervalMs(seconds);
+        if (Interlocked.Exchange(ref _foregroundIntervalMs, next) != next)
+        {
+            SignalScheduleChange();
+        }
+    }
 
-    public void SetBackgroundInterval(double seconds) =>
-        Volatile.Write(ref _backgroundIntervalMs, ClampIntervalMs(seconds));
+    public void SetBackgroundInterval(double seconds)
+    {
+        int next = ClampIntervalMs(seconds);
+        if (Interlocked.Exchange(ref _backgroundIntervalMs, next) != next && !IsForeground)
+        {
+            SignalScheduleChange();
+        }
+    }
+
+    private void SignalScheduleChange()
+    {
+        TaskCompletionSource<bool> signal;
+        lock (_sync)
+        {
+            signal = _scheduleSignal;
+            _scheduleSignal = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        }
+
+        signal.TrySetResult(true);
+    }
 
     public IReadOnlyList<SourceHealth> GetSourceHealth() => _health.SnapshotAll();
 
@@ -250,6 +285,14 @@ public sealed class SamplingCoordinator : IDisposable
             }
 
             long now = _timeProvider.GetTimestamp();
+            Task scheduleSignal;
+            lock (_sync)
+            {
+                // Capture the wake signal before reading the cadence that the wait is based on,
+                // so foreground/interval/pause changes can never be missed between the read and wait.
+                scheduleSignal = _scheduleSignal.Task;
+            }
+
             int intervalMs = IntervalMilliseconds;
             (nextDue, TimeSpan delay) = PlanNextTick(nextDue, now, intervalMs, frequency);
             if (sampledThisLoop && frequency > 0)
@@ -274,7 +317,19 @@ public sealed class SamplingCoordinator : IDisposable
 
             try
             {
-                await Task.Delay(delay, _timeProvider, cancellationToken).ConfigureAwait(false);
+                using var delayCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                Task delayTask = Task.Delay(delay, _timeProvider, delayCts.Token);
+                Task completed = await Task.WhenAny(delayTask, scheduleSignal).ConfigureAwait(false);
+                if (ReferenceEquals(completed, scheduleSignal))
+                {
+                    // Foreground/interval/resume changed while sleeping: realign to now so the loop
+                    // samples immediately on the new cadence instead of waiting out the old delay.
+                    delayCts.Cancel();
+                    nextDue = _timeProvider.GetTimestamp();
+                    continue;
+                }
+
+                await delayTask.ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {

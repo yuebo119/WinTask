@@ -904,9 +904,10 @@ public sealed class WinTaskApp : Application
 
     private static void UpdateSamplingForeground(Window window, DesktopBootstrap bootstrap)
     {
+        // 只要窗口可见且未最小化就保持前台实时节拍（默认 1 s）：被其他窗口遮挡或未激活时
+        // 数据、曲线与相对时间仍应实时刷新；只有最小化或隐藏到托盘才进入后台间隔。
         bool visible = window.IsVisible && window.WindowState != WindowState.Minimized;
-        bool foreground = visible && window.IsActive;
-        bootstrap.Runtime.Sampler.SetForeground(foreground);
+        bootstrap.Runtime.Sampler.SetForeground(visible);
         bootstrap.Model?.SetPerformanceVisibility(visible);
     }
 
