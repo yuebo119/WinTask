@@ -489,3 +489,36 @@
   2. 861–939 px 右侧 Sheet 的 `主区至少 300 px` 由 `GetAvailableMax` + CSS `calc(100% - 300px)` 与 900 px 视口 Headless 测试覆盖，未逐宽人工截图。
   3. 管理表列宽键盘/ARIA/Esc 由 Startup 页 Headless 测试覆盖，Services/Connections 共用同一 `ManagementColumnResize` 与 `ManagementUi.ResizableHeaderCell` 实现未逐页重复断言；进程表列宽 Esc 仅在现有表头换位/列宽测试路径与新增契约中覆盖。
   4. 16 项目漏洞审计仅表示当前无已知漏洞；未新增依赖/线程/反射，未修改 AwAUI。
+
+## 46. 指标准确性 M-01～M-06 实施（方案 v1.1 / T-01～T-13）
+
+- **需求/范围**：按 `docs/wintask-metrics-accuracy-plan.md` v1.1 最优方案与任务清单实施：M-01 GPU 整卡利用率按物理引擎跨进程汇总（P0）、M-02 CPU 频率单一快照源/新鲜度回退（P1）、M-03 资源百分比模式磁盘列保留实际吞吐（方案 B，P1）、M-04 网络全双工与多适配器说明（P2）、M-06 规格与文案同步（P2）；M-05 NPU 引擎聚合（P2 待验证）受硬件阻塞，未改代码。
+- **M-01 / T-01～T-04（提交 `c3af0d3`）**：
+  1. `TryParseEngineInstance` 增加 `physOrdinal` 输出（缺失默认 0、非法拒绝，保留旧 7 参数重载）；`PdhGpuSource` 改用 `GpuEngineAccumulator`（`GpuEngineAggregation.cs`），按 `(LUID, phys, eng)` 识别物理引擎，`engtype` 仅作显示标签。
+  2. 同物理引擎跨进程实例 `Utilization` 相加并 clamp 0–100，适配器 `UtilizationPercent`/`BusiestEngine` 取汇总后的最忙引擎，引擎分项按序号稳定排序；每进程 GPU% 保持“进程自身最忙单实例”语义与多卡 `(GPU n)` 标签；无效/NULL/负值/非活动 LUID 被忽略。
+  3. 新增解析与纯聚合回归（`44+34+13=91`、跨引擎不求和取最忙 80、跨 phys/LUID/eng 不合并、同序号不同标签合并、>100 clamp、NaN/负值/零/非活动 LUID、进程最忙与 LUID、未知适配器空值）；Engine 测试补 TableSummary 与历史帧下游断言；规格 §5.1 更新聚合公式与实例身份。
+- **M-02 / T-05～T-08（提交 `bf20f02`）**：
+  1. 新增 `CpuFrequencySnapshot`/`CpuFrequencySnapshotStore`/`CpuFrequencyFreshness`：`CpuFrequencySampler` 发布不可变快照 `(Values, SampledAtTimestamp, MeasuredBaseMhz)`（时间戳 `Stopwatch.GetTimestamp()`），新增 `TryGetFresh(now,maxAgeMs,out sample)`，阈值 `max(3 × 700 ms, 2.5 s) = 2.5 s`；失败/空结果不发布、不刷新时间戳；`TryPublishSample` 可无 PDH 单测。
+  2. `NativeProcessSnapshotSource` 基准频率按 `ResolveBaseFrequencyMhz`: 注册表 `~MHz` → PDH `Processor Frequency` 平均 → `ProcessorPowerInformation.MaxMhz` 平均解析一次并复用；`ReadFrequency` 仅在快照新鲜时采用逐核频率，过期/失败回退 `CallNtPowerInformation` 平均当前频率、逐核置空（`coreFrequencies=null`），`MetricSource` 按实际来源（`Pdh`/`Win32`/`Registry`）标记并置 `Estimated`。
+  3. `PerformancePage` 详情字段改为“当前频率（平均）/ 基准频率”，当前/基准频率均改读快照 `system.Cpu.CurrentFrequencyMhz`/`BaseFrequencyMhz`；侧栏、统计卡（含“基准速度”优先快照）、逻辑核卡片、详情统一频率估算 tooltip 与 aria 文案（“各逻辑处理器平均当前时钟……约 700 ms 采样，属平均估算，非有效时钟或硬件实际时钟”），补齐 `en.txt` 英文映射；删除 `CpuHardwareInfo.CurrentFrequencyMhz` 与 `HardwareInfoSource.ReadCurrentMhz` 实时采样。
+  4. 新增 `CpuFrequencySamplerTests`（新鲜边界/过期/无样本、存储时间戳不被失败刷新、有效值/measured base/回退 base、无有效值不发布、基准解析优先级）与 Headless `PerformancePage_cpu_frequency_uses_snapshot_for_sidebar_stats_detail_and_cores`（硬件缓存 base 2.90 GHz 与快照 4.10/3.60 GHz 冲突时显示快照值、四类 UI 同值、tooltip/aria 术语）；Windows 集成新增 PerfMon/PDH 逐处理器平均对照（容差 5% 或 150 MHz）与基准/逐核一致性测试；规格 §1.3/§7 更新。
+- **M-03 / M-04 / M-06 / T-09～T-11（提交 `9735ffd`）**：
+  1. M-03：`ProcessCellFormatter` 的 Disk 分支在百分比模式下仍返回 `FormatBytesPerSecond`；移除 `ProcessTable.TotalDiskBytesPerSecond`、`ProcessTablePainter._cellTotalDisk` 与 `ProcessPage.totalDisk` 计算；绘制、热图（始终按实际吞吐）、分组汇总单元格、无障碍标签、复制路径同步；列头 tooltip 说明“磁盘：读 + 写吞吐；百分比模式仍显示实际吞吐；表头汇总为最忙磁盘活动时间”，百分比模式行 aria 追加“磁盘列保持实际读写吞吐”；列选择弹窗/命令面板描述改为仅内存与网络跟随百分比、磁盘保持实际吞吐。
+  2. M-04：进程表网络列头 tooltip 与百分比模式行 aria 增加“发送+接收合计÷在线物理适配器链路容量合计；全双工双向满载可能达到 100% 截断；多适配器按容量合计”，补 `en.txt` 中英文映射，标题与数值/排序不变；规格 §4.1/§4.2 补充同理说明。
+  3. M-06：`wintask-metrics-spec.md` 升 v1.23：§0.3 资源百分比模式仅内存/网络、§1.1 标准 CPU% 明确 `UserTime + KernelTime` 时间差（`CycleTime` 仅 §1.2）、§1.2 边界说明、§1.3 新鲜度/回退/KB5132057 与 `_Total` 对照口径注记、§2.1 内存百分比、§3.1/§3.2（百分比模式磁盘实际吞吐；健康仅 NVMe、ATA SMART 未实现；`100 − Percentage Used` 厂商估算）、§4.1/§4.2（全双工/多适配器/Wi-Fi 信号非 RSSI）、§5.1/§5.2（聚合与 NPU 待验证、共享显存可重复计入）、§6.2、§7（硬件仅静态基准频率）、§9 变更记录；`wintask-ui-ux-spec.md` 升 v1.62 同步 CPU 频率字段/文案、磁盘吞吐、网络说明、列选择弹窗描述、SMART 仅 NVMe；`docs/README.md` 索引与计划状态同步更新。
+  4. 测试：重写 `ProcessTable_supports_all_columns_and_resource_percent_mode` 覆盖内存仍 `25.0%`、磁盘 `2.0 MB/s`（非 `%`）、网络 `0.5%`、aria/列头 tooltip 文案及默认实际模式无回归。
+- **M-05 / T-12（阻塞，未改代码）**：本机为 Windows 10 19045 x64、无 NPU 硬件，无法采集 `\NPU Engine(*)\Utilization Percentage` 实例样本，无法判定实例名是否含 `pid_`/是否每进程份额；按方案不改代码，`PdhGpuSource.ReadNpu` 保持实例最大值 clamp 0–100，规格 §5.2 标注“待 Win11 2026+ NPU 实机验证”；后续若确认 per-process，复用 `GpuEngineAccumulator` 并补 fixture/集成测试。
+- **自动化验证**：Release 构建 0 警告/0 错误；全量串行测试 **431/431** 通过（Domain 21、Engine 144、Architecture 21、Windows 集成 88、UI Headless 157，0 跳过）；`dotnet format WinTask.slnx --verify-no-changes` 退出码 0；英文 UI 扫描通过；`dotnet list WinTask.slnx package --vulnerable --include-transitive` 16 项目均无易受攻击包。
+- **性能冒烟（1000 行 / 10 次）**：`artifacts/perf/ci.json` 排序 Avg **0.89632 ms**、P95 **2.4681 ms**；表格挂载 370.78 ms；跳转帧 P95 **13.3402 ms**；平滑帧 P95 **2.3356 ms**；初始/最大实例化行 24，末行可达。
+- **黄金截图**：`TestResults/golden-20261227-4` 共 59 张；与 `golden-20261227-3` 对比 **57 张逐像素一致**，仅 `column-dialog-1240x800.png` 与 `palette-search-1240x800.png` 因资源百分比说明文案更新而变化（M-01/M-02 纯数据/属性与 tooltip 不影响既有像素基线）。
+- **实机对照与证据**：
+  - **M-02 PerfMon/PDH 对照**：Windows 集成测试 `Current_frequency_matches_per_processor_pdh_frequency_times_processor_performance` 通过：读取 `\Processor Information(*)\% Processor Performance`/`Processor Frequency` 逐处理器实例平均 × 公式与快照对照（同一时刻，容差 5% 或 150 MHz）。本机实测 `Get-Counter \Processor Information(_Total)\% Processor Performance` 约 188–191%、逐处理器实例平均约 143–146%（`_Total` 实例口径与逐处理器平均明显不同），故对照采用与 WinTask 定义一致的逐处理器实例平均并已在规格 §1.3 注明 `_Total` 不可等价替代；`Nt_snapshot_base_and_per_core_frequency_are_consistent` 通过（基准来源/状态、当前频率 `Estimated`、逐核均值一致）。
+  - **M-01 真实 GPU 源**：`WindowsAdapterIntegrationTests` 第二拍 GPU 采样通过（`PdhGpuSource` 经 `GpuEngineAccumulator` 输出适配器利用率/引擎范围与大小写标签、软件适配器/温度/时钟可用性、NPU 缺测语义）；无 GPU 环境由 `GpuEngineAggregationTests` 纯函数覆盖。
+  - **M-03/M-04**：Headless 断言覆盖磁盘/内存/网络百分比文本与列头/aria 说明；未做人工截图。
+- **AOT 发布**：因上一轮预览进程 `WinTask.exe`（PID 27140）仍锁定 `artifacts/publish/win-x64/WinTask.exe`（发布时文件被占用，未终止用户预览），本轮 NativeAOT 产物发布到 `artifacts/publish/win-x64-metrics/WinTask.exe`：**30,274,048 字节**，SHA-256 `11c0562be21aa8027facdcc7d7d1252eb53b8dde69b41603a52c644cfde5e15d`；`--version` 输出 `WinTask 0.3.0`；`--cli performance --json` 返回 `schemaVersion=1`、`ok=true`；发布后已还原 4 个被重写的 `packages.lock.json`。关闭旧预览后可重新执行标准发布命令覆盖 `artifacts/publish/win-x64/WinTask.exe`。
+- **未验证/限制（不计为通过）**：
+  1. M-01 实机多进程共享同一 GPU 引擎与任务管理器 GPU 页/引擎趋势对照（绝对 ≤5 pp）未执行：本机未构造受控多进程 GPU 负载与人工截图；现有验证为解析/纯聚合回归 + 真实 GPU 源集成采样。
+  2. M-02 未在 Windows 11 24H2/25H2/26H1/26H2（含 KB5132057）实机复测任务管理器已知“速度”显示缺陷场景；未以任务管理器“速度”为对照基准；本机仅 Win10 19045 实测。
+  3. M-05/T-12 NPU 实例格式/聚合待 Win11 2026+ NPU 实机采集（阻塞原因见上）；当前保持 max，不视为已验证。
+  4. M-02/M-03/M-04 的视觉与 tooltip 观感仅由 Headless 文案/数值断言与黄金截图覆盖，未在真实窗口逐项人工目测截图；`artifacts/publish/win-x64` 标准路径待旧预览关闭后重发布。
+- **原始数据位置（本地、不入库）**：`artifacts/perf/ci.json`、`artifacts/perf/aot-performance.json`、`TestResults/golden-20261227-4/`。
