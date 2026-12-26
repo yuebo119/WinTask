@@ -262,10 +262,10 @@ internal static class Charts
         {
             if (seriesB is { Count: > 0 })
             {
-                AppendSeries(sb, seriesB, start, end, 1.2f, 4.6f, width, height, colorB ?? "#f59e0b", fill: true, strokeWidth: 1.5f, max: safeMax, strokePaint: strokeB, fillPaint: fillB, rightPad: 4.8f);
+                AppendSeries(sb, seriesB, start, end, 0f, 4.6f, width, height, colorB ?? "#f59e0b", fill: true, strokeWidth: 1.5f, max: safeMax, strokePaint: strokeB, fillPaint: fillB, rightPad: 0f);
             }
 
-            AppendSeries(sb, seriesA, start, end, 1.2f, 4.6f, width, height, colorA, fill: true, strokeWidth: 1.8f, max: safeMax, strokePaint: strokeA, fillPaint: fillA, rightPad: 4.8f);
+            AppendSeries(sb, seriesA, start, end, 0f, 4.6f, width, height, colorA, fill: true, strokeWidth: 1.8f, max: safeMax, strokePaint: strokeA, fillPaint: fillA, rightPad: 0f);
         }
 
         AppendSvgFooter(sb);
@@ -521,10 +521,12 @@ internal static class Charts
             double growth = EndpointGrowth(series, start, end);
             float outerRadius = 2.4f + (0.9f * (float)growth);
             float innerRadius = 1.6f + (0.55f * (float)growth);
+            double markerX = Math.Clamp(lastValidX, outerRadius, Math.Max(outerRadius, width - outerRadius));
+            double markerY = Math.Clamp(lastValidY, outerRadius, Math.Max(outerRadius, height - outerRadius));
             double glowOpacity = 0.14 + (0.18 * growth);
             string coreColor = DarkenColor(color, growth * 0.10);
-            sb.Append("<circle cx=\"").Append(F(lastValidX)).Append("\" cy=\"").Append(F(lastValidY)).Append("\" r=\"").Append(F(outerRadius)).Append("\" fill=\"").Append(color).Append("\" fill-opacity=\"").Append(F(glowOpacity)).Append("\"/>");
-            sb.Append("<circle cx=\"").Append(F(lastValidX)).Append("\" cy=\"").Append(F(lastValidY)).Append("\" r=\"").Append(F(innerRadius)).Append("\" fill=\"").Append(coreColor).Append("\"/>");
+            sb.Append("<circle cx=\"").Append(F(markerX)).Append("\" cy=\"").Append(F(markerY)).Append("\" r=\"").Append(F(outerRadius)).Append("\" fill=\"").Append(color).Append("\" fill-opacity=\"").Append(F(glowOpacity)).Append("\"/>");
+            sb.Append("<circle cx=\"").Append(F(markerX)).Append("\" cy=\"").Append(F(markerY)).Append("\" r=\"").Append(F(innerRadius)).Append("\" fill=\"").Append(coreColor).Append("\"/>");
         }
     }
 

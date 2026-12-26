@@ -815,7 +815,7 @@ public static class ShellStyles
         .wt-page-performance .wt-res-item.active { background: var(--wt-res-sel); border-color: transparent; box-shadow: inset 2px 0 0 var(--wt-primary); }
         .wt-page-performance .wt-res-chart {
             flex: 0 0 30%; width: 30%; min-width: 64px; max-width: 104px; align-self: stretch; max-height: 56px; margin: auto 0;
-            padding: 3px; box-sizing: border-box; border-radius: 6px; border: none; background: var(--wt-muted); overflow: hidden;
+            padding: 3px 0; box-sizing: border-box; border-radius: 6px; border: none; background: var(--wt-muted); overflow: hidden;
         }
         .wt-app[data-wt-dark="true"] .wt-page-performance .wt-res-chart { background: var(--wt-surface); }
         .wt-page-performance .wt-res-text { flex: 1 1 auto; width: auto; min-width: 0; min-height: 0; overflow: hidden; display: flex; flex-direction: column; justify-content: center; gap: 3px; }

@@ -4782,7 +4782,7 @@ public sealed class ProcessTableHeadlessTests
         string css = ShellStyles.Css;
         await Assert.That(css).Contains("flex: 1 1 0; height: auto; min-height: 48px; max-height: 76px;");
         await Assert.That(css).Contains("flex: 0 0 30%; width: 30%; min-width: 64px; max-width: 104px; align-self: stretch; max-height: 56px; margin: auto 0;");
-        await Assert.That(css).Contains("padding: 3px; box-sizing: border-box; border-radius: 6px;");
+        await Assert.That(css).Contains("padding: 3px 0; box-sizing: border-box; border-radius: 6px;");
         await Assert.That(css).Contains(".wt-page-performance .wt-perf {");
         await Assert.That(css).Contains("--wt-perf-side-w: 300px;");
         await Assert.That(css).Contains("max-width: calc(100% - 528px);");
@@ -4794,7 +4794,7 @@ public sealed class ProcessTableHeadlessTests
     }
 
     [Test]
-    public async Task Performance_sidebar_mini_charts_stay_inset_inside_tiles_without_clipping()
+    public async Task Performance_sidebar_mini_charts_bleed_to_side_edges_without_clipping_vertically()
     {
         AppRuntime runtime = CreateRuntime();
         var settings = ChineseSettings();
@@ -4848,8 +4848,8 @@ public sealed class ProcessTableHeadlessTests
         float rightGap = rect.Right - 1 - maxX;
         float topGap = minY - rect.Top;
         float bottomGap = rect.Bottom - 1 - maxY;
-        await Assert.That(leftGap).IsGreaterThanOrEqualTo(2.5f).And.IsLessThanOrEqualTo(8f).Because("sidebar mini charts keep a safe inset from the rounded tile's left edge");
-        await Assert.That(rightGap).IsGreaterThanOrEqualTo(2.5f).And.IsLessThanOrEqualTo(10f).Because("the endpoint dot stays fully inside the chart tile with padding");
+        await Assert.That(leftGap).IsLessThanOrEqualTo(1.5f).Because("sidebar mini charts bleed from the left edge so the curve appears to flow in from outside the tile");
+        await Assert.That(rightGap).IsLessThanOrEqualTo(1.5f).Because("sidebar mini charts flow into the right edge with no inner gutter");
         await Assert.That(topGap).IsGreaterThanOrEqualTo(2.5f).Because("mini chart strokes never touch the rounded top edge");
         await Assert.That(bottomGap).IsGreaterThanOrEqualTo(2.5f).Because("mini chart strokes never touch the rounded bottom edge");
     }
@@ -4931,8 +4931,9 @@ public sealed class ProcessTableHeadlessTests
         int highBorderRight = (int)MathF.Floor(highRect.Right) - 1;
         int highBorderBottom = (int)MathF.Floor(highRect.Bottom) - 1;
         await Assert.That(HaloCount(highBorderLeft, highBorderTop, highBorderRight, highBorderTop + 1)).IsEqualTo(0).Because("100% CPU stroke never clips against the tile's top border");
-        await Assert.That(HaloCount(highBorderLeft, highBorderTop, highBorderLeft + 1, highBorderBottom)).IsEqualTo(0).Because("100% CPU stroke never clips against the tile's left border");
         await Assert.That(HaloCount(highBorderLeft, highBorderTop + 4, highBorderRight, highBorderBottom)).IsGreaterThan(20).Because("the 100% CPU sparkline remains visible inside the padded tile");
+        await Assert.That(HaloCount(highBorderLeft, highBorderTop + 2, highBorderLeft, highBorderBottom)).IsGreaterThan(0).Because("the 100% CPU stroke touches the left edge as a bleed");
+        await Assert.That(HaloCount(highBorderRight, highBorderTop + 2, highBorderRight, highBorderBottom)).IsGreaterThan(0).Because("the 100% CPU stroke reaches the right edge");
 
         // Drive CPU to 0% so the baseline and endpoint dot sit at the chart's bottom bound.
         SnapshotView highSnapshot = model.Snapshot.Peek();
@@ -4955,6 +4956,8 @@ public sealed class ProcessTableHeadlessTests
         int lowBottom = (int)MathF.Floor(lowRect.Bottom) - 1;
         await Assert.That(HaloCount(lowLeft, lowBottom - 1, lowRight, lowBottom)).IsEqualTo(0).Because("0% CPU baseline never clips against the tile's bottom border");
         await Assert.That(HaloCount(lowLeft, lowTop, lowRight, lowBottom - 4)).IsGreaterThan(20).Because("the 0% CPU baseline remains visible above the tile's padded bottom border");
+        await Assert.That(HaloCount(lowLeft, lowTop, lowLeft, lowBottom - 2)).IsGreaterThan(0).Because("the 0% CPU baseline bleeds from the left edge");
+        await Assert.That(HaloCount(lowRight, lowTop, lowRight, lowBottom - 2)).IsGreaterThan(0).Because("the 0% CPU baseline reaches the right edge");
     }
 
     private static void AddGpus(AppModel model, int count)
