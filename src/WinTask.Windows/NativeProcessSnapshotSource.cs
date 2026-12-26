@@ -93,6 +93,7 @@ public sealed unsafe class NativeProcessSnapshotSource : IProcessSnapshotSource,
                 RawProcessSample[]? processes = null;
                 int processCount = 0;
                 int processIndex = 0;
+                long memoryCompressionBytes = 0;
                 fixed (byte* basePtr = buffer)
                 {
                     // Keep the buffer pinned from the kernel query through parsing: SYSTEM_PROCESS_INFORMATION
@@ -111,6 +112,11 @@ public sealed unsafe class NativeProcessSnapshotSource : IProcessSnapshotSource,
                             var entry = (SystemProcessInformation*)(basePtr + offset);
                             uint pid = (uint)entry->UniqueProcessId;
                             string name = ReadImageName(entry, pid);
+                            if (IsMemoryCompressionProcess(name))
+                            {
+                                memoryCompressionBytes += (long)entry->WorkingSetSize;
+                            }
+
                             bool suspended = IsProcessSuspended(entry, basePtr + offset, limit - offset);
                             long createTime = entry->CreateTime;
                             long cpuTime = entry->UserTime + entry->KernelTime;
@@ -169,7 +175,7 @@ public sealed unsafe class NativeProcessSnapshotSource : IProcessSnapshotSource,
                         Array.Resize(ref processes, processIndex);
                     }
 
-                    (CpuSystemMetrics cpu, MemorySystemMetrics memory) = ReadSystemCounters(nowUnixMs, processCount);
+                    (CpuSystemMetrics cpu, MemorySystemMetrics memory) = ReadSystemCounters(nowUnixMs, processCount, memoryCompressionBytes);
                     return Result<RawProcessBatch>.Success(new RawProcessBatch(processes, cpu, memory, nowUnixMs, monotonicMs));
                 }
 
@@ -279,7 +285,11 @@ public sealed unsafe class NativeProcessSnapshotSource : IProcessSnapshotSource,
         return true;
     }
 
-    private (CpuSystemMetrics Cpu, MemorySystemMetrics Memory) ReadSystemCounters(long nowUnixMs, int processCount)
+    private static bool IsMemoryCompressionProcess(string name) =>
+        name.Equals("Memory Compression", StringComparison.OrdinalIgnoreCase)
+        || name.Equals("MemCompression", StringComparison.OrdinalIgnoreCase);
+
+    private (CpuSystemMetrics Cpu, MemorySystemMetrics Memory) ReadSystemCounters(long nowUnixMs, int processCount, long memoryCompressionBytes)
     {
         CpuTopology topology = CpuTopologyProbe.Get();
         int cores = Math.Max(topology.LogicalProcessors, Environment.ProcessorCount);
@@ -439,7 +449,7 @@ public sealed unsafe class NativeProcessSnapshotSource : IProcessSnapshotSource,
             UptimeSeconds = (long)(NativeMethods.GetTickCount64() / 1000UL),
         };
 
-        return (cpuMetrics, ReadMemory(nowUnixMs));
+        return (cpuMetrics, ReadMemory(nowUnixMs, memoryCompressionBytes));
     }
 
     private void ReadFrequency(out double? currentMhz, out double? baseMhz, out double?[]? coreFrequencies)
@@ -538,7 +548,7 @@ public sealed unsafe class NativeProcessSnapshotSource : IProcessSnapshotSource,
         return null;
     }
 
-    private MemorySystemMetrics ReadMemory(long nowUnixMs)
+    private MemorySystemMetrics ReadMemory(long nowUnixMs, long memoryCompressionBytes)
     {
         var status = new MemoryStatusEx { Length = (uint)sizeof(MemoryStatusEx) };
         if (NativeMethods.GlobalMemoryStatusEx(ref status) == 0)
@@ -582,6 +592,13 @@ public sealed unsafe class NativeProcessSnapshotSource : IProcessSnapshotSource,
             nonPagedPool = (long)perf.KernelNonpaged * pageSize;
         }
 
+        // Task Manager "Cached" is Modified + Standby (all priorities), not GetPerformanceInfo.SystemCache.
+        long listPageSize = _hasCachedPerformanceInfo ? _cachedPerformanceInfo.PageSize : Environment.SystemPageSize;
+        if (TryReadCachedBytes(listPageSize) is { } memoryListCached)
+        {
+            cached = memoryListCached;
+        }
+
         if (!_installedMemoryLoaded)
         {
             _installedMemoryLoaded = true;
@@ -601,7 +618,9 @@ public sealed unsafe class NativeProcessSnapshotSource : IProcessSnapshotSource,
             TotalBytes = MetricValue<long>.Valid(total, MetricSource.Win32, nowUnixMs),
             AvailableBytes = MetricValue<long>.Valid(available, MetricSource.Win32, nowUnixMs),
             UsedBytes = MetricValue<long>.Valid(used, MetricSource.Win32, nowUnixMs),
-            CompressedBytes = MetricValue<long>.Unavailable(MetricSource.Win32),
+            // The compressed store lives in the "Memory Compression" process working set; absence of
+            // that process means memory compression is not active and Task Manager reports 0 MB.
+            CompressedBytes = MetricValue<long>.Valid(Math.Max(0L, memoryCompressionBytes), MetricSource.Win32, nowUnixMs),
             CommitTotalBytes = NullableMetric(commitTotal, nowUnixMs),
             CommitLimitBytes = NullableMetric(commitLimit, nowUnixMs),
             CachedBytes = NullableMetric(cached, nowUnixMs),
@@ -609,6 +628,48 @@ public sealed unsafe class NativeProcessSnapshotSource : IProcessSnapshotSource,
             NonPagedPoolBytes = NullableMetric(nonPagedPool, nowUnixMs),
             HardwareReservedBytes = NullableMetric(hardwareReserved, nowUnixMs),
         };
+    }
+
+    internal static long? TryReadCachedBytes(long pageSize)
+    {
+        if (pageSize <= 0)
+        {
+            return null;
+        }
+
+        // SYSTEM_MEMORY_LIST_INFORMATION (class 80) is 176 bytes on Windows 10/11 (22 pointers):
+        // Modified, ModifiedNoWrite, then eight PageCountByPriority standby buckets starting at
+        // index 5. Query the full structure, then read only the 13 leading counters used here.
+        ulong* values = stackalloc ulong[22];
+        int status = NativeMethods.NtQuerySystemInformation(80, values, 22 * sizeof(ulong), out int returned);
+        if (status != 0 || returned < 13 * sizeof(ulong))
+        {
+            return null;
+        }
+
+        return ComputeCachedBytes(new ReadOnlySpan<ulong>(values, 13), pageSize);
+    }
+
+    internal static long? ComputeCachedBytes(ReadOnlySpan<ulong> memoryList, long pageSize)
+    {
+        if (pageSize <= 0 || memoryList.Length < 13)
+        {
+            return null;
+        }
+
+        ulong standbyPages = 0;
+        for (int i = 5; i <= 12; i++)
+        {
+            standbyPages += memoryList[i];
+        }
+
+        ulong cachedPages = memoryList[2] + memoryList[3] + standbyPages;
+        if (cachedPages == 0 || cachedPages > (ulong)long.MaxValue / (ulong)pageSize)
+        {
+            return null;
+        }
+
+        return (long)(cachedPages * (ulong)pageSize);
     }
 
     private static MetricValue<long> NullableMetric(long? value, long nowUnixMs) =>

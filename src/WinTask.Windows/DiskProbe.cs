@@ -19,13 +19,15 @@ internal sealed record DiskDeviceInfo(
     string? Firmware,
     string? SerialNumber,
     string? BusType,
-    string? MediaType);
+    string? MediaType,
+    long? TotalBytes);
 
 /// <summary>Physical disk/volume discovery and NVMe Health Log / SMART queries through standard IOCTLs.</summary>
 internal static unsafe class DiskProbe
 {
     private const uint IoctlStorageQueryProperty = 0x2D1400;
     private const uint IoctlVolumeGetVolumeDiskExtents = 0x560000;
+    private const uint IoctlDiskGetDriveGeometryEx = 0x000700A0;
     private const uint StorageDeviceProperty = 0;
     private const uint StorageDeviceSeekPenaltyProperty = 7;
     private const uint StorageDeviceProtocolSpecificProperty = 49;
@@ -174,14 +176,26 @@ internal static unsafe class DiskProbe
             }
 
             string busName = BusTypeName(busType);
-            string? mediaType = busType == 17 ? "NVMe" : incursSeekPenalty switch
-            {
-                false => "SSD",
-                true => "HDD",
-                _ => busType == 11 ? "SATA" : null,
-            };
+            string? mediaType = (busType == 17 || incursSeekPenalty == false) ? "SSD" : incursSeekPenalty == true
+                ? "HDD"
+                : busType == 11 ? "SATA" : null;
 
-            return new DiskDeviceInfo(diskNumber, model, firmware, serial, busName, mediaType);
+            long? totalBytes = null;
+            byte* geometry = stackalloc byte[256];
+            if (NativeMethods.DeviceIoControl(handle, IoctlDiskGetDriveGeometryEx, null, 0, geometry, 256, out uint lengthReturned, 0) != 0
+                && lengthReturned >= 32)
+            {
+                // DISK_GEOMETRY_EX.DiskSize sits at offset 24 (DISK_GEOMETRY is 24 bytes, pack 4).
+                // Task Manager's capacity is this physical device size, including recovery/EFI/MSR
+                // partitions that are not mounted as drive letters.
+                long diskLength = *(long*)(geometry + 24);
+                if (diskLength > 0)
+                {
+                    totalBytes = diskLength;
+                }
+            }
+
+            return new DiskDeviceInfo(diskNumber, model, firmware, serial, busName, mediaType, totalBytes);
         }
         finally
         {
@@ -320,32 +334,119 @@ internal static unsafe class DiskProbe
             return cached;
         }
 
-        var roots = new List<string>();
+        string systemRoot = Path.GetPathRoot(Environment.SystemDirectory) ?? @"C:\";
+        string[]? pagingFiles = ReadMemoryManagementMultiString("PagingFiles");
+        string[]? existingPageFiles = ReadMemoryManagementMultiString("ExistingPageFiles");
+        cached = ResolvePageFileRoots(pagingFiles, existingPageFiles, systemRoot);
+        Volatile.Write(ref s_pageFileRoots, cached);
+        return cached;
+    }
+
+    private static string[]? ReadMemoryManagementMultiString(string valueName)
+    {
         try
         {
-            if (Registry.GetValue(
+            object? value = Registry.GetValue(
                 @"HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management",
-                "PagingFiles",
-                null) is string[] entries)
+                valueName,
+                null);
+            return value switch
             {
-                foreach (string entry in entries)
-                {
-                    string trimmed = entry.Trim();
-                    if (trimmed.Length >= 2 && trimmed[1] == ':')
-                    {
-                        roots.Add(trimmed[..2] + "\\");
-                    }
-                }
-            }
+                string[] entries => entries,
+                string entry when !string.IsNullOrWhiteSpace(entry) => [entry],
+                _ => null,
+            };
         }
         catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or IOException)
         {
             // Optional information.
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Resolves pagefile locations to drive roots. ExistingPageFiles holds the active paging file
+    /// (for example "\??\C:\Windows\pagefile.sys"); PagingFiles may store a relative entry such as
+    /// "pagefile.sys 0 0" or "?:\pagefile.sys", which belongs to the system drive.
+    /// </summary>
+    internal static string[] ResolvePageFileRoots(string[]? pagingFiles, string[]? existingPageFiles, string systemRoot)
+    {
+        string root = string.IsNullOrWhiteSpace(systemRoot) ? @"C:\" : systemRoot;
+        if (!root.EndsWith('\\'))
+        {
+            root += "\\";
         }
 
-        cached = roots.ToArray();
-        Volatile.Write(ref s_pageFileRoots, cached);
-        return cached;
+        var roots = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        string[]? entries = existingPageFiles ?? pagingFiles;
+        if (entries is null)
+        {
+            return [];
+        }
+
+        foreach (string entry in entries)
+        {
+            string? path = ExtractPageFilePath(entry);
+            if (path is null)
+            {
+                continue;
+            }
+
+            string? driveRoot = ResolvePageFileDriveRoot(path, root);
+            if (driveRoot is not null && seen.Add(driveRoot))
+            {
+                roots.Add(driveRoot);
+            }
+        }
+
+        return roots.ToArray();
+    }
+
+    private static string? ExtractPageFilePath(string entry)
+    {
+        string text = entry.Trim();
+        if (text.Length == 0)
+        {
+            return null;
+        }
+
+        if (text[0] == '"')
+        {
+            int closing = text.IndexOf('"', 1);
+            text = closing > 1 ? text[1..closing] : text[1..].Trim();
+        }
+        else
+        {
+            int space = text.IndexOfAny([' ', '\t']);
+            if (space > 0)
+            {
+                text = text[..space];
+            }
+        }
+
+        if (text.StartsWith(@"\??\", StringComparison.Ordinal))
+        {
+            text = text[4..];
+        }
+
+        return text.Length == 0 ? null : text;
+    }
+
+    private static string? ResolvePageFileDriveRoot(string path, string systemRoot)
+    {
+        if (path.Length >= 2 && path[1] == ':' && (char.IsLetter(path[0]) || path[0] == '?'))
+        {
+            return path[0] == '?' ? systemRoot : char.ToUpperInvariant(path[0]) + ":\\";
+        }
+
+        // Relative names (pagefile.sys, \pagefile.sys) live on the system drive.
+        if (path.StartsWith(@"\\", StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        return systemRoot;
     }
 
     internal static string BusTypeName(uint busType) => busType switch

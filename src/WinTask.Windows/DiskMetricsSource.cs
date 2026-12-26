@@ -15,7 +15,7 @@ namespace WinTask.Windows;
 /// </summary>
 public sealed class DiskMetricsSource : IDiskSource, IDisposable
 {
-    private const string DiskTimePath = @"\PhysicalDisk(*)\% Disk Time";
+    private const string IdleTimePath = @"\PhysicalDisk(*)\% Idle Time";
     private const string ReadBytesPath = @"\PhysicalDisk(*)\Disk Read Bytes/sec";
     private const string WriteBytesPath = @"\PhysicalDisk(*)\Disk Write Bytes/sec";
     private const string LatencyPath = @"\PhysicalDisk(*)\Avg. Disk sec/Transfer";
@@ -76,13 +76,13 @@ public sealed class DiskMetricsSource : IDiskSource, IDisposable
             && session is not null
             && session.Query != 0
             && NativeMethods.PdhCollectQueryData(session.Query) == 0;
-        Dictionary<int, double> activity = pdhAvailable ? ReadByDisk(session!.DiskTime) : [];
+        Dictionary<int, double> idlePercent = pdhAvailable ? ReadByDisk(session!.Idle) : [];
         Dictionary<int, double> readBytes = pdhAvailable ? ReadByDisk(session!.Read) : [];
         Dictionary<int, double> writeBytes = pdhAvailable ? ReadByDisk(session!.Write) : [];
         Dictionary<int, double> latencySec = pdhAvailable ? ReadByDisk(session!.Latency) : [];
         Dictionary<int, double> queue = pdhAvailable ? ReadByDisk(session!.Queue) : [];
 
-        EnsureTopology(nowUnixMs, activity);
+        EnsureTopology(nowUnixMs, idlePercent);
         List<DiskTopologyEntry> validDisks = _topology!;
         if (validDisks.Count == 0)
         {
@@ -107,14 +107,14 @@ public sealed class DiskMetricsSource : IDiskSource, IDisposable
                 Name = string.Create(CultureInfo.InvariantCulture, $"磁盘 {number} ({name})"),
                 Model = device.Model,
                 MountPoint = mountPoint,
-                ActivityPercent = Metric(activity, number, clampMax: 100),
+                ActivityPercent = ActivityFromIdle(idlePercent, number),
                 ReadBytesPerSecond = Metric(readBytes, number, clampMax: null),
                 WriteBytesPerSecond = Metric(writeBytes, number, clampMax: null),
                 AverageResponseMs = latencySec.TryGetValue(number, out double seconds) && seconds >= 0
                     ? new MetricValue<double>(seconds * 1000d, MetricStatus.Valid, MetricSource.Pdh, nowUnixMs)
                     : MetricValue<double>.Unavailable(MetricSource.Pdh),
                 QueueLength = Metric(queue, number, clampMax: null),
-                CapacityBytes = diskVolumes.Sum(v => v.TotalBytes),
+                CapacityBytes = device.TotalBytes ?? diskVolumes.Sum(v => v.TotalBytes),
                 FreeBytes = diskVolumes.Sum(v => v.FreeBytes),
                 FileSystem = diskVolumes.Count > 0 ? string.Join(", ", diskVolumes.Select(v => v.FileSystem).Distinct()) : null,
                 IsSystemDisk = diskVolumes.Any(v => v.IsSystem),
@@ -178,6 +178,20 @@ public sealed class DiskMetricsSource : IDiskSource, IDisposable
         _topologyRefreshAtMs = topology.Count > 0 ? nowUnixMs + 5000 : nowUnixMs;
     }
 
+    /// <summary>
+    /// Task Manager activity time is the share of the interval the disk was not idle. PDH
+    /// "% Disk Time" sums per-request service time and drifts when requests overlap.
+    /// </summary>
+    private static MetricValue<double> ActivityFromIdle(Dictionary<int, double> values, int diskNumber)
+    {
+        if (!values.TryGetValue(diskNumber, out double idle) || !double.IsFinite(idle))
+        {
+            return MetricValue<double>.Unavailable(MetricSource.Pdh);
+        }
+
+        return new MetricValue<double>(Math.Clamp(100d - idle, 0d, 100d), MetricStatus.Valid, MetricSource.Pdh);
+    }
+
     private static MetricValue<double> Metric(Dictionary<int, double> values, int diskNumber, double? clampMax)
     {
         if (!values.TryGetValue(diskNumber, out double value) || !double.IsFinite(value))
@@ -219,7 +233,7 @@ public sealed class DiskMetricsSource : IDiskSource, IDisposable
             {
                 session = new PdhSession(query)
                 {
-                    DiskTime = Add(query, DiskTimePath),
+                    Idle = Add(query, IdleTimePath),
                     Read = Add(query, ReadBytesPath),
                     Write = Add(query, WriteBytesPath),
                     Latency = Add(query, LatencyPath),
@@ -255,7 +269,7 @@ public sealed class DiskMetricsSource : IDiskSource, IDisposable
 
         public nint Query { get; private set; }
 
-        public nint DiskTime { get; init; }
+        public nint Idle { get; init; }
 
         public nint Read { get; init; }
 

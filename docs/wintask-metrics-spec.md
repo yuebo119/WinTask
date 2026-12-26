@@ -4,7 +4,7 @@
 
 | 项目 | 内容 |
 |---|---|
-| 文档版本 | v1.15（2026-12-26，统一进程分组规则（ADR-0050）——身份优先级 Work Unit > 包/AUMID > 校验进程树 > 规范化完整路径+会话兜底；包/显式 AUMID 键统一为 `pkg:`/`aumid:`，Work Unit 由 PDH `Host Process ID`/`App Owner Process ID` 配对并校验存活 owner/冲突回退，关键进程 `IsProcessCritical` 入列；组模型每快照构建一次并复用投影，内部键与显示字段分离、折叠状态按行键迁移；分区按真实窗口/关键进程/系统路径/包用户应用/第三方路径判定）；v1.14（2026-12-26，打包应用窗口归属与包身份聚合（ADR-0048）：简化窗口归属由 ApplicationFrameWindow 子 CoreWindow PID 决定并排除 DWM cloaked 窗口；单应用包 `pfn:`/多应用包 `aumid:` 分组、包根优先级、纯文本显示名与 PNG Logo 回退，汇总/N/A/排序不变）；v1.13（2026-12-25，进程表分区折叠与全单元格资源色热图：分区标题可折叠并显示条目数+汇总值，搜索自动展开；CPU/CPU 工具/内存/磁盘/网络/GPU 所有资源单元格按四档阈值着色并采用对应资源主图色系；此前 v1.12：正常运行时间 `d:hh:mm:ss`；v1.11：0.4-016/ADR-0045 GPU 温度/核心与显存时钟改由 D3DKMT 性能数据采集；引擎名称规范化与序号排序；专用显存总量 = DXGI 专用 + 硬件保留（`qwMemorySize − DXGI DedicatedVideoMemory`）；DirectX 版本含 Feature Level；物理位置解析 PCI 总线/设备/功能；GPU 总内存与紧凑 `used/total` 显示；移除硬件详情 Sheet 口径；v1.10：每逻辑处理器实时频率公式（PDH `Processor Frequency × % Processor Performance / 100` 后台刷新、首拍回退总体平均）与速度/统计逐拍刷新、内存 `GetPerformanceInfo` 500 ms TTL 口径；v1.9：ETW IPv6、网络物理链路容量、统计栏不截断） |
+| 文档版本 | v1.16（2026-12-26，任务管理器对齐：系统内存“已缓存”改为 `Modified + ModifiedNoWrite + Standby（全部优先级）`（`SystemMemoryListInformation`，失败回退 `GetPerformanceInfo.SystemCache`）；“已压缩”读取 `Memory Compression` 进程工作集，无可压缩进程时为真实 0 MB；磁盘活动时间改为 `100 − % Idle Time`（不再用会随并发请求漂移的 `% Disk Time`）；磁盘容量取物理设备长度 `IOCTL_DISK_GET_DRIVE_GEOMETRY_EX`（回退卷总和）；类型按介质 SSD/HDD；页面文件解析 `ExistingPageFiles` 及无盘符 `PagingFiles`）；v1.15（2026-12-26，统一进程分组规则（ADR-0050）——身份优先级 Work Unit > 包/AUMID > 校验进程树 > 规范化完整路径+会话兜底；包/显式 AUMID 键统一为 `pkg:`/`aumid:`，Work Unit 由 PDH `Host Process ID`/`App Owner Process ID` 配对并校验存活 owner/冲突回退，关键进程 `IsProcessCritical` 入列；组模型每快照构建一次并复用投影，内部键与显示字段分离、折叠状态按行键迁移；分区按真实窗口/关键进程/系统路径/包用户应用/第三方路径判定）；v1.14（2026-12-26，打包应用窗口归属与包身份聚合（ADR-0048）：简化窗口归属由 ApplicationFrameWindow 子 CoreWindow PID 决定并排除 DWM cloaked 窗口；单应用包 `pfn:`/多应用包 `aumid:` 分组、包根优先级、纯文本显示名与 PNG Logo 回退，汇总/N/A/排序不变）；v1.13（2026-12-25，进程表分区折叠与全单元格资源色热图：分区标题可折叠并显示条目数+汇总值，搜索自动展开；CPU/CPU 工具/内存/磁盘/网络/GPU 所有资源单元格按四档阈值着色并采用对应资源主图色系；此前 v1.12：正常运行时间 `d:hh:mm:ss`；v1.11：0.4-016/ADR-0045 GPU 温度/核心与显存时钟改由 D3DKMT 性能数据采集；引擎名称规范化与序号排序；专用显存总量 = DXGI 专用 + 硬件保留（`qwMemorySize − DXGI DedicatedVideoMemory`）；DirectX 版本含 Feature Level；物理位置解析 PCI 总线/设备/功能；GPU 总内存与紧凑 `used/total` 显示；移除硬件详情 Sheet 口径；v1.10：每逻辑处理器实时频率公式（PDH `Processor Frequency × % Processor Performance / 100` 后台刷新、首拍回退总体平均）与速度/统计逐拍刷新、内存 `GetPerformanceInfo` 500 ms TTL 口径；v1.9：ETW IPv6、网络物理链路容量、统计栏不截断） |
 | 产品 | WinTask（开发期统一名称；对外公开品牌待商业化前再评估） |
 | 适用范围 | 0.1.0 全部指标；0.2.0/0.3.0 新增指标在本文件追加章节 |
 | 关联文档 | `docs/wintask-architecture-design.md`、`docs/wintask-ui-ux-spec.md`、`docs/wintask-task-list.md`、`docs/wintask-test-performance-plan.md` |
@@ -164,9 +164,9 @@ cpuUtilityFallback = standardCpuPercent × (currentFrequencyHz / baseFrequencyHz
 | 物理总量 | 操作系统可用物理内存总量 | `GlobalMemoryStatusEx.ullTotalPhys` | `—` |
 | 可用 | 当前可用物理内存 | `GlobalMemoryStatusEx.ullAvailPhys` | `—` |
 | 使用中 | `物理总量 − 可用` | 计算 | `—` |
-| 已压缩 | 压缩工作集占用（内存压缩） | `SystemMemoryListInformation`/`SystemStoreInformation`（可得时） | `—` |
+| 已压缩 | `Memory Compression`（或 `MemCompression`）进程工作集；压缩未启用/无该进程时真实为 0 | NT 进程快照 `WorkingSetSize`（与 `SystemMemoryListInformation`/`SystemStoreInformation` 同属系统级口径） | 无需压缩进程时显示 `0 MB`（与任务管理器一致），不显示 `—` |
 | 已提交/上限 | `CommitTotal / CommitLimit`（`GetPerformanceInfo`） | `GetPerformanceInfo`（缓存 TTL 500 ms，每个 ≥500 ms 的真实采样节拍刷新） | `—` |
-| 已缓存 | 系统缓存字节 | `GetPerformanceInfo.SystemCache`（同一 500 ms 缓存） | `—` |
+| 已缓存 | `Modified + ModifiedNoWrite + Standby（PageCountByPriority 全部优先级）`；`GetPerformanceInfo.SystemCache` 仅作查询失败回退 | `NtQuerySystemInformation(SystemMemoryListInformation)`（每次快照读取，标准权限） | `—` |
 | 分页缓冲池 | `KernelPaged` | `GetPerformanceInfo`（同一 500 ms 缓存） | `—` |
 | 非分页缓冲池 | `KernelNonpaged` | `GetPerformanceInfo`（同一 500 ms 缓存） | `—` |
 | 速度/插槽/外形规格 | SMBIOS Type 17（可得时） | SMBIOS | `—` |
@@ -174,8 +174,8 @@ cpuUtilityFallback = standardCpuPercent × (currentFrequencyHz / baseFrequencyHz
 | 组合条分段 | 使用中/已压缩/可用/硬件保留；使用中 = 总量 − 可用，已压缩单独标注不重复计入 | 计算/系统 API | 缺项省略该段 |
 | 内存插槽表 | 每插槽：容量、配置速率、最高速率、Rank、位宽、电压、型号、序列号（原始值读取；显示受“显示敏感信息”开关控制，关闭时统一 `已脱敏`）；来自 SMBIOS Type 17 | SMBIOS | 不可得字段 `—`；时序/温度不做 |
 
-- “使用中”与任务管理器“使用中(已压缩)”对齐：使用中 = 总量 − 可用；括号内为已压缩；若压缩数据不可得，只显示使用中，不伪造 0。
-- 实时刷新（ADR-0041）：物理总量/可用每快照经 `GlobalMemoryStatusEx` 读取；`GetPerformanceInfo` 的提交/缓存/分页池缓存 TTL 500 ms，前台 1 s 采样逐拍更新，突发连续读取复用缓存以保证快照 P95 预算；CPU/内存概览统计随每次快照重建，正常运行时间精确到秒。
+- “使用中”与任务管理器“使用中(已压缩)”对齐：使用中 = 总量 − 可用；括号内为已压缩（任务管理器在同项压缩量为 0 时显示 `0 MB`，WinTask 使用 `FormatCompressedBytes` 同样显示 `0 MB`）；“已缓存”与任务管理器一致取 Modified + Standby（全部优先级），不取 `GetPerformanceInfo.SystemCache`（本机实测二者相差约 1 GB）。
+- 实时刷新（ADR-0041）：物理总量/可用每快照经 `GlobalMemoryStatusEx` 读取；`GetPerformanceInfo` 的提交/分页池缓存 TTL 500 ms，前台 1 s 采样逐拍更新，突发连续读取复用缓存以保证快照 P95 预算；内存列表与进程压缩工作集每快照读取；CPU/内存概览统计随每次快照重建，正常运行时间精确到秒。
 - 进程内存热图：`Private Working Set ÷ 物理总量 × 100`，档位：<1 低、1–<5 中、5–<15 高、≥15 极高。
 
 ---
@@ -200,11 +200,11 @@ cpuUtilityFallback = standardCpuPercent × (currentFrequencyHz / baseFrequencyHz
 
 | 指标 | 定义 | 来源 |
 |---|---|---|
-| 活动时间 % | 设备有未完成 I/O 的时间占比 | PDH `PhysicalDisk(*)\% Disk Time`/`IOCTL_DISK_PERFORMANCE` |
+| 活动时间 % | `100 − % Idle Time`（即设备非空闲时间占比，clamp 0–100）；不使用 `% Disk Time`（服务时间之和会随并发请求数漂移） | PDH `PhysicalDisk(*)\% Idle Time`（与 `IOCTL_DISK_PERFORMANCE` 的 `1 − ΔIdle/ΔQueryTime` 同拍实测一致） |
 | 平均响应时间 | 平均 I/O 延迟（读/写/总） | PDH `Avg. Disk sec/Transfer` 或 IOCTL |
 | 读取/写入速度 | 设备级 B/s | PDH `Disk Read/Write Bytes/sec` |
 | 队列长度 | 平均/当前队列 | PDH `Current Disk Queue Length`/IOCTL |
-| 容量/已格式化/类型/系统盘/页面文件 | 卷/设备信息 | SetupAPI/IOCTL/注册表 |
+| 容量/已格式化/类型/系统盘/页面文件 | 容量取物理设备总长度（含未挂载的恢复/EFI/MSR 分区），回退已挂载卷总和；类型按介质 SSD/HDD（NVMe 为总线属性）；页面文件按 `ExistingPageFiles` 解析（无盘符 `PagingFiles` 如 `pagefile.sys 0 0` 归系统盘） | `IOCTL_DISK_GET_DRIVE_GEOMETRY_EX` / SetupAPI / 注册表 |
 | 设备信息 | 固件/接口/PCIe/NVMe 版本/扇区/功能 chips | IOCTL/注册表/SetupAPI |
 | 健康状态 | 剩余寿命 %、温度 °C、可用备用空间 %（NVMe 健康日志/ATA SMART，可得时） | NVMe Health Log / ATA SMART 标准 IOCTL |
 | 累计读写/通电/不安全关机/介质错误 | 设备累计读取/写入字节、通电小时、不安全关机次数、介质错误计数（可得时） | NVMe Health Log / ATA SMART |
@@ -409,3 +409,4 @@ score = 0.50 * C + 0.35 * G + 0.15 * D                 // 0–100
 | v1.13 | 2026-12-25 | 进程表分区折叠与汇总（`section:*` 折叠状态、分区标题聚合指标、搜索自动展开）；全单元格资源色热图（各热力列按四档阈值与资源主图色系着色，取消仅排序列琥珀连续渐变）；WTM 应用/后台/Windows 分组口径对照说明 |
 | v1.14 | 2026-12-26 | ADR-0048：UWP 窗口归属（ApplicationFrameWindow 子 CoreWindow PID、DWM cloaked 排除）；打包应用 `pfn:`/`aumid:` 分组、包根优先级、包显示名与 PNG Logo 回退，保留旧可执行文件名分组与既有汇总/排序口径 |
 | v1.15 | 2026-12-26 | 统一进程分组（ADR-0050）：身份优先级 Work Unit/包/AUMID/受控进程树/规范化路径；`pkg:`/`aumid:`/`exe:`/`proc:` 内部键与显示分离；PDH Work Unit 属主并行源、存活 owner/冲突回退、`IsProcessCritical`、分区规则与模型缓存/状态迁移 |
+| v1.16 | 2026-12-26 | 任务管理器数值对齐：内存“已缓存”= Modified + ModifiedNoWrite + Standby（`SystemMemoryListInformation`，回退 `SystemCache`）；“已压缩”= `Memory Compression` 工作集（无进程时 0 MB）；磁盘活动时间 = `100 − % Idle Time`；容量 = 物理盘长度；类型按介质 SSD/HDD；页面文件修复 `ExistingPageFiles`/无盘符 `PagingFiles` 解析 |

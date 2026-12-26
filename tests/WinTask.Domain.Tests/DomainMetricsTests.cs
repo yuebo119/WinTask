@@ -120,6 +120,9 @@ public sealed class DomainMetricsTests
         await Assert.That(MetricFormatter.FormatProcessMemory(512L * 1024 * 1024, culture)).IsEqualTo("512.0 MB");
         await Assert.That(MetricFormatter.FormatProcessMemory(2L * 1024 * 1024 * 1024, culture)).IsEqualTo("2,048.0 MB");
         await Assert.That(MetricFormatter.FormatBytes(1536, culture)).IsEqualTo("1.5 KB");
+        await Assert.That(MetricFormatter.FormatCompressedBytes(null, culture)).IsEqualTo("—");
+        await Assert.That(MetricFormatter.FormatCompressedBytes(0, culture)).IsEqualTo("0 MB");
+        await Assert.That(MetricFormatter.FormatCompressedBytes(512L * 1024 * 1024, culture)).IsEqualTo("512.0 MB");
         await Assert.That(MetricFormatter.FormatBytesPerSecond(1024d * 1024, culture)).IsEqualTo("1.0 MB/s");
         await Assert.That(MetricFormatter.FormatNetworkRate(null, culture)).IsEqualTo("—");
         await Assert.That(MetricFormatter.FormatNetworkRate(0.5, culture)).IsEqualTo("500.0 Kbps");

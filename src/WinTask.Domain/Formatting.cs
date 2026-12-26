@@ -151,6 +151,10 @@ public static class MetricFormatter
         return usedText + separator + totalText + " " + unit;
     }
 
+    /// <summary>Task Manager shows an empty compressed store as "0 MB" rather than "0 B".</summary>
+    public static string FormatCompressedBytes(double? bytes, IFormatProvider? provider = null) =>
+        bytes is null ? NotAvailable : bytes.Value <= 0 ? "0 MB" : FormatBytes(bytes, provider);
+
     public static string FormatBytesPerSecond(long? bytesPerSecond, IFormatProvider? provider = null) =>
         FormatBytesPerSecond(bytesPerSecond is null ? null : (double)bytesPerSecond.Value, provider);
 

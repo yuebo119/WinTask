@@ -37,6 +37,8 @@ public sealed unsafe class WindowsAdapterIntegrationTests
         await Assert.That(batch.Memory.CommitTotalBytes.HasValue).IsTrue();
         await Assert.That(batch.Memory.CommitLimitBytes.HasValue).IsTrue();
         await Assert.That(batch.Memory.CachedBytes.HasValue).IsTrue();
+        await Assert.That(batch.Memory.CompressedBytes.HasValue).IsTrue();
+        await Assert.That(batch.Memory.CompressedBytes.Value).IsGreaterThanOrEqualTo(0);
         await Assert.That(batch.Memory.PagedPoolBytes.HasValue).IsTrue();
         await Assert.That(batch.Memory.NonPagedPoolBytes.HasValue).IsTrue();
         await Assert.That(batch.Cpu.LogicalProcessorCount).IsGreaterThan(0);

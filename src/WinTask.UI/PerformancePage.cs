@@ -894,6 +894,7 @@ public sealed class PerformancePage : Component
     }
 
     private static readonly Func<double?, string> FormatBytesValue = static value => MetricFormatter.FormatBytes(value);
+    private static readonly Func<double?, string> FormatCompressedBytes = static value => MetricFormatter.FormatCompressedBytes(value);
 
     private static Node BuildGpuOverview(AppModel model, SnapshotView snapshot, UiState ui, PerformanceResource resource, HardwareOverview hardware)
     {
@@ -2200,7 +2201,7 @@ public sealed class PerformancePage : Component
 
         var legend = new Div { Class = "wt-comp-legend" };
         legend.Children.Add(CompLegendItem("#8b5cf6", "使用中", MetricFormatter.FormatBytes(usedOnly)));
-        legend.Children.Add(CompLegendItem("#6d28d9", "已压缩", memory.CompressedBytes.HasValue ? MetricFormatter.FormatBytes(compressed) : null));
+        legend.Children.Add(CompLegendItem("#6d28d9", "已压缩", FormatCompressedBytes(memory.CompressedBytes.HasValue ? compressed : null)));
         legend.Children.Add(CompLegendItem("#a1a1aa", "硬件保留", memory.HardwareReservedBytes.HasValue ? MetricFormatter.FormatBytes(reserved) : null));
         legend.Children.Add(CompLegendItem("#e4e4e7", "可用", MetricFormatter.FormatBytes(available)));
         return new Div
@@ -2606,7 +2607,7 @@ public sealed class PerformancePage : Component
                     Children =
                     [
                         new Span("■ 使用中 " + MetricFormatter.FormatBytes(used)) { Class = "wt-legend-note" },
-                        new Span("■ 已压缩 " + MetricFormatter.FormatBytes(memory.CompressedBytes.HasValue ? memory.CompressedBytes.Value : null)) { Class = "wt-legend-note compressed" },
+                        new Span("■ 已压缩 " + FormatCompressedBytes(memory.CompressedBytes.HasValue ? memory.CompressedBytes.Value : null)) { Class = "wt-legend-note compressed" },
                         new Span("■ 可用 " + MetricFormatter.FormatBytes(available)) { Class = "wt-legend-note available" },
                         new Span("■ 硬件保留 " + MetricFormatter.FormatBytes(memory.HardwareReservedBytes.HasValue ? memory.HardwareReservedBytes.Value : null)) { Class = "wt-legend-note reserved" },
                     ],
@@ -2829,7 +2830,7 @@ public sealed class PerformancePage : Component
             case PerformanceResourceKind.Memory:
                 kindClass = "is-memory";
                 string usedText = MetricFormatter.FormatBytes(system.Memory.UsedBytes.HasValue ? system.Memory.UsedBytes.Value : null);
-                string compressedText = MetricFormatter.FormatBytes(system.Memory.CompressedBytes.HasValue ? system.Memory.CompressedBytes.Value : null);
+                string compressedText = FormatCompressedBytes(system.Memory.CompressedBytes.HasValue ? system.Memory.CompressedBytes.Value : null);
                 metrics.Add(("使用中(已压缩)", usedText + " (" + compressedText + ")"));
                 metrics.Add(("可用", MetricFormatter.FormatBytes(system.Memory.AvailableBytes.HasValue ? system.Memory.AvailableBytes.Value : null)));
                 metrics.Add(("已提交", MetricFormatter.FormatMemoryPair(
@@ -2997,7 +2998,7 @@ public sealed class PerformancePage : Component
                         ("物理总量", MetricFormatter.FormatBytes(system.Memory.TotalBytes.HasValue ? system.Memory.TotalBytes.Value : null)),
                         ("可用", MetricFormatter.FormatBytes(system.Memory.AvailableBytes.HasValue ? system.Memory.AvailableBytes.Value : null)),
                         ("使用中", MetricFormatter.FormatBytes(system.Memory.UsedBytes.HasValue ? system.Memory.UsedBytes.Value : null)),
-                        ("已压缩", MetricFormatter.FormatBytes(system.Memory.CompressedBytes.HasValue ? system.Memory.CompressedBytes.Value : null)),
+                        ("已压缩", FormatCompressedBytes(system.Memory.CompressedBytes.HasValue ? system.Memory.CompressedBytes.Value : null)),
                         ("已提交 / 上限", MetricFormatter.FormatBytes(system.Memory.CommitTotalBytes.HasValue ? system.Memory.CommitTotalBytes.Value : null) + " / " + MetricFormatter.FormatBytes(system.Memory.CommitLimitBytes.HasValue ? system.Memory.CommitLimitBytes.Value : null)),
                         ("已缓存", MetricFormatter.FormatBytes(system.Memory.CachedBytes.HasValue ? system.Memory.CachedBytes.Value : null)),
                         ("分页缓冲池", MetricFormatter.FormatBytes(system.Memory.PagedPoolBytes.HasValue ? system.Memory.PagedPoolBytes.Value : null)),
