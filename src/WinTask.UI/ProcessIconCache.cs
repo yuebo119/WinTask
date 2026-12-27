@@ -188,7 +188,7 @@ public sealed class ProcessIconCache
         if (!_workerRunning)
         {
             _workerRunning = true;
-                _ = DedicatedAsync.RunAsync(WorkDomain.Icons, () => ProcessQueueAsync().GetAwaiter().GetResult());
+            _ = DedicatedAsync.RunAsync(WorkDomain.Icons, () => ProcessQueueAsync().GetAwaiter().GetResult());
         }
     }
 
