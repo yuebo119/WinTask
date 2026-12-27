@@ -20,8 +20,11 @@ public sealed class DiagnosisService : IDiagnosisService, IDisposable
     private readonly DiagnosisEngine _engine;
     private readonly LeakDetector _leakDetector;
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly ManualResetEventSlim _analysisIdle = new(true);
     private DiagnosisReport _latest = DiagnosisReport.Empty();
-    private bool _disposed;
+    private volatile bool _disposed;
+    private int _disposeRequested;
+    private int _activeAnalyses;
 
     public DiagnosisService(
         SnapshotStore snapshots,
@@ -51,10 +54,16 @@ public sealed class DiagnosisService : IDiagnosisService, IDisposable
 
     public async ValueTask<DiagnosisReport> AnalyzeAsync(ProcessKey? focusProcess = null, CancellationToken cancellationToken = default)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        if (!TryEnterAnalysis())
+        {
+            throw new ObjectDisposedException(nameof(DiagnosisService));
+        }
+
         try
         {
+            await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
             long now = _timeProvider.GetUtcNow().ToUnixTimeMilliseconds();
             using SnapshotLease? lease = _snapshots.AcquireLatest();
             if (lease is null)
@@ -118,10 +127,41 @@ public sealed class DiagnosisService : IDiagnosisService, IDisposable
             DiagnosisReport report = _engine.Analyze(input);
             Volatile.Write(ref _latest, report);
             return report;
+            }
+            finally
+            {
+                _gate.Release();
+            }
         }
         finally
         {
-            _gate.Release();
+            ExitAnalysis();
+        }
+    }
+
+    private bool TryEnterAnalysis()
+    {
+        if (_disposed)
+        {
+            return false;
+        }
+
+        Interlocked.Increment(ref _activeAnalyses);
+        if (_disposed)
+        {
+            ExitAnalysis();
+            return false;
+        }
+
+        _analysisIdle.Reset();
+        return true;
+    }
+
+    private void ExitAnalysis()
+    {
+        if (Interlocked.Decrement(ref _activeAnalyses) == 0)
+        {
+            _analysisIdle.Set();
         }
     }
 
@@ -137,12 +177,28 @@ public sealed class DiagnosisService : IDiagnosisService, IDisposable
         }
         else
         {
-            for (int i = 0; i < processes.Count && candidates.Count < 2; i++)
+            // Prefer responsive-window candidates first; suspended/frozen processes are not hung.
+            for (int pass = 0; pass < 2 && candidates.Count < 2; pass++)
             {
-                ProcessRow row = processes[i];
-                if (row.IsSuspended || row.Flags.HasFlag(ProcessFlags.Frozen))
+                for (int i = 0; i < processes.Count && candidates.Count < 2; i++)
                 {
-                    candidates.Add(row.Key);
+                    ProcessRow row = processes[i];
+                    if (!row.Flags.HasFlag(ProcessFlags.Hung)
+                        || row.IsSuspended
+                        || row.Flags.HasFlag(ProcessFlags.Frozen))
+                    {
+                        continue;
+                    }
+
+                    if (pass == 0 && !row.HasVisibleWindow)
+                    {
+                        continue;
+                    }
+
+                    if (!candidates.Contains(row.Key))
+                    {
+                        candidates.Add(row.Key);
+                    }
                 }
             }
         }
@@ -180,12 +236,15 @@ public sealed class DiagnosisService : IDiagnosisService, IDisposable
 
     public void Dispose()
     {
-        if (_disposed)
+        if (Interlocked.Exchange(ref _disposeRequested, 1) != 0)
         {
             return;
         }
 
         _disposed = true;
-        _gate.Dispose();
+        if (_analysisIdle.Wait(TimeSpan.FromSeconds(2)))
+        {
+            _gate.Dispose();
+        }
     }
 }

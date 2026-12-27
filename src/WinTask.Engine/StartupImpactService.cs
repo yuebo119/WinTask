@@ -104,7 +104,9 @@ public sealed class StartupImpactService : IStartupImpactService
 
     private static long? FindLoginAnchor(IReadOnlyList<HistoryProcessLifecycle> lifecycle, long now)
     {
-        long? explorerLatest = null;
+        // Explorer's initial session start is the logon anchor; later explorer restarts must not
+        // shift the 0–120 s startup window. Fall back to the earliest non-system process.
+        long? explorerEarliest = null;
         long? earliestNonSystem = null;
         for (int i = 0; i < lifecycle.Count; i++)
         {
@@ -116,9 +118,9 @@ public sealed class StartupImpactService : IStartupImpactService
 
             if (string.Equals(record.Name, "explorer.exe", StringComparison.OrdinalIgnoreCase))
             {
-                if (explorerLatest is null || record.StartUnixMs > explorerLatest.Value)
+                if (explorerEarliest is null || record.StartUnixMs < explorerEarliest.Value)
                 {
-                    explorerLatest = record.StartUnixMs;
+                    explorerEarliest = record.StartUnixMs;
                 }
             }
             else if (!IsSystemProcess(record.Name) && (earliestNonSystem is null || record.StartUnixMs < earliestNonSystem.Value))
@@ -127,7 +129,7 @@ public sealed class StartupImpactService : IStartupImpactService
             }
         }
 
-        return explorerLatest ?? earliestNonSystem;
+        return explorerEarliest ?? earliestNonSystem;
     }
 
     private static bool IsSystemProcess(string name) =>
@@ -142,16 +144,29 @@ public sealed class StartupImpactService : IStartupImpactService
 
     private static StartupImpact Classify(string itemId, HistoryProcessAggregate aggregate)
     {
-        double avgCpu = aggregate.AverageCpuPercent ?? 0;
-        double peakCpu = aggregate.PeakCpuPercent ?? 0;
-        long memPeak = aggregate.PeakMemoryBytes ?? 0;
-        double disk = aggregate.AverageDiskBytesPerSecond ?? 0;
+        if (aggregate.AverageCpuPercent is not { } avgCpu
+            || aggregate.PeakCpuPercent is not { } peakCpu
+            || aggregate.PeakMemoryBytes is not { } memPeak
+            || aggregate.AverageDiskBytesPerSecond is null)
+        {
+            return new StartupImpact(
+                itemId,
+                StartupImpactLevel.Unknown,
+                aggregate.AverageCpuPercent,
+                aggregate.PeakCpuPercent,
+                null,
+                aggregate.PeakMemoryBytes,
+                aggregate.SampleCount,
+                aggregate.FirstUnixMs,
+                "启动项缺少 CPU/内存/磁盘样本，显示 N/A");
+        }
+
         StartupImpactLevel level;
-        if (avgCpu >= 20 || peakCpu >= 50 || memPeak >= 500L * 1024 * 1024 || disk >= 5L * 1024 * 1024)
+        if (avgCpu >= 20 || peakCpu >= 50 || memPeak >= 500L * 1024 * 1024)
         {
             level = StartupImpactLevel.High;
         }
-        else if (avgCpu >= 5 || peakCpu >= 20 || memPeak >= 150L * 1024 * 1024 || disk >= 1L * 1024 * 1024)
+        else if (avgCpu >= 5 || peakCpu >= 20 || memPeak >= 150L * 1024 * 1024)
         {
             level = StartupImpactLevel.Medium;
         }

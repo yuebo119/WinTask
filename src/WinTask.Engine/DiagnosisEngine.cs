@@ -402,11 +402,14 @@ internal sealed class GpuBottleneckRule : IDiagnosisRule
         ProcessRow? top = DiagnosisEngine.TopBy(input.Processes, static p => p.GpuPercent);
         string engine = target.BusiestEngine ?? "未知引擎";
         string engineType = ClassifyEngine(engine);
-        double utilization = target.UtilizationPercent.HasValue ? target.UtilizationPercent.Value : 0;
+        double? utilization = target.UtilizationPercent.HasValue ? target.UtilizationPercent.Value : null;
+        string utilizationText = utilization.HasValue
+            ? string.Create(CultureInfo.InvariantCulture, $"{utilization.Value:0.0}% · {engine}（{engineType}）")
+            : "N/A · " + engine + "（" + engineType + "）";
         var evidence = new List<DiagnosisEvidence>
         {
             new("GPU 适配器", target.Name, DiagnosisEvidenceKind.Metric, Metric: HistoryMetricKind.Gpu),
-            new("GPU 利用率 / 最忙引擎", string.Create(CultureInfo.InvariantCulture, $"{utilization:0.0}% · {engine}（{engineType}）"), DiagnosisEvidenceKind.Metric, Metric: HistoryMetricKind.Gpu),
+            new("GPU 利用率 / 最忙引擎", utilizationText, DiagnosisEvidenceKind.Metric, Metric: HistoryMetricKind.Gpu),
         };
         if (target.DedicatedMemoryUsedBytes.HasValue && target.DedicatedMemoryBytes > 0)
         {
@@ -424,7 +427,9 @@ internal sealed class GpuBottleneckRule : IDiagnosisRule
 
         string summary = vramHigh && busiest is null
             ? "GPU 专用显存接近上限，可能出现分配失败或性能下降。"
-            : string.Create(CultureInfo.InvariantCulture, $"GPU 持续繁忙（{utilization:0.0}%），最忙引擎为 {engine}（{engineType}）。");
+            : utilization.HasValue
+                ? string.Create(CultureInfo.InvariantCulture, $"GPU 持续繁忙（{utilization.Value:0.0}%），最忙引擎为 {engine}（{engineType}）。")
+                : "GPU 显存占用接近上限，当前利用率 N/A。";
         var actions = new List<SuggestedAction>
         {
             new SuggestedAction("查看性能页", DiagnosisActionKind.OpenPerformance, Description: "核对 GPU 引擎表与显存", RequiresConfirmation: false),
@@ -435,7 +440,10 @@ internal sealed class GpuBottleneckRule : IDiagnosisRule
         }
 
         string explanation = "GPU 利用率取最忙引擎并显示引擎名；NPU 不可用或系统未提供时显示 N/A。";
-        return new Diagnosis(Id, Version, "GPU 瓶颈", summary, utilization >= DiagnosisThresholds.GpuCriticalPercent ? DiagnosisSeverity.Critical : DiagnosisSeverity.Warning, 0.75, DiagnosisStatus.Available, evidence, actions, explanation);
+        DiagnosisSeverity severity = utilization is { } utilizationValue && utilizationValue >= DiagnosisThresholds.GpuCriticalPercent
+            ? DiagnosisSeverity.Critical
+            : DiagnosisSeverity.Warning;
+        return new Diagnosis(Id, Version, "GPU 瓶颈", summary, severity, 0.75, DiagnosisStatus.Available, evidence, actions, explanation);
     }
 
     private static string ClassifyEngine(string engine)

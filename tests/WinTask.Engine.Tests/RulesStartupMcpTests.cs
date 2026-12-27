@@ -308,6 +308,19 @@ public sealed class RulesStartupMcpTests : IDisposable
         await Assert.That(FindImpact(result.Value, "missing").Level).IsEqualTo(StartupImpactLevel.Unknown);
         await Assert.That(FindImpact(result.Value, "missing").Evidence!).Contains("N/A");
 
+        // A process with missing CPU/memory/disk metrics must be Unknown (N/A), never Low/0.
+        await store.AppendAsync(new HistoryWriteBatch(
+            ProcessSamples:
+            [
+                new HistoryProcessSample(anchor + 7000, new ProcessKey(400, 4_000_000), "incomplete.exe", null, null, null, null, null, null),
+            ]));
+        startup.Items.Add(new StartupItem("incomplete", "Incomplete", null, null, true, StartupLocationKind.RegistryCurrentUser, "incomplete.exe", @"C:\Apps\incomplete.exe", false, false));
+        Result<IReadOnlyList<StartupImpact>> withIncomplete = await impactService.AnalyzeAsync();
+        await Assert.That(withIncomplete.IsSuccess).IsTrue();
+        StartupImpact incomplete = FindImpact(withIncomplete.Value, "incomplete");
+        await Assert.That(incomplete.Level).IsEqualTo(StartupImpactLevel.Unknown);
+        await Assert.That(incomplete.Evidence!).Contains("N/A");
+
         var emptyStore = new FakeStartupStore();
         emptyStore.Items.Add(startup.Items[0]);
         var noHistoryService = new StartupImpactService(emptyStore, null, time);

@@ -84,6 +84,30 @@ public sealed class DiagnosisTests
     }
 
     [Test]
+    public async Task Gpu_vram_only_rule_keeps_utilization_na_and_does_not_show_fake_zero()
+    {
+        var gpus = new List<GpuAdapterMetrics>
+        {
+            new()
+            {
+                Index = 0,
+                Name = "GPU 0",
+                UtilizationPercent = MetricValue<double>.Unavailable(MetricSource.Pdh),
+                DedicatedMemoryBytes = 1000,
+                DedicatedMemoryUsedBytes = MetricValue<double>.Valid(960, MetricSource.Pdh),
+            },
+        };
+        DiagnosisReport report = Engine.Analyze(Input(MakeSystem(gpus: gpus), [Row(1, "app", gpu: null)]));
+        Diagnosis? gpu = report.Diagnoses.FirstOrDefault(d => d.RuleId == "gpu.bottleneck");
+        await Assert.That(gpu).IsNotNull();
+        DiagnosisEvidence utilization = gpu!.Evidence!.Single(e => e.Label == "GPU 利用率 / 最忙引擎");
+        await Assert.That(utilization.Value).Contains("N/A");
+        await Assert.That(utilization.Value).DoesNotContain("0.0%");
+        await Assert.That(gpu.Summary).DoesNotContain("0.0%");
+        await Assert.That(gpu.Severity).IsEqualTo(DiagnosisSeverity.Warning);
+    }
+
+    [Test]
     public async Task Cpu_short_burst_is_distinguished_from_sustained_load()
     {
         var processes = new List<ProcessRow> { Row(1, "scanner", cpu: 60), Row(2, "other", cpu: 30) };
