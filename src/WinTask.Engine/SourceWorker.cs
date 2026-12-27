@@ -252,6 +252,9 @@ internal sealed class SourceWorker<T> : ISourceWorker
         using CancellationTokenSource budgetCts = CancellationTokenSource.CreateLinkedTokenSource(_stopCts.Token);
         try
         {
+            // Start the absolute budget before calling the source so a synchronous prefix consumes
+            // budget instead of only the awaited tail.
+            budgetCts.CancelAfter(TimeSpan.FromMilliseconds(Math.Max(1d, budgetMs)));
             ValueTask<Result<T>> pending = _read(budgetCts.Token);
             Result<T> result;
             if (pending.IsCompletedSuccessfully)
@@ -260,7 +263,6 @@ internal sealed class SourceWorker<T> : ISourceWorker
             }
             else
             {
-                budgetCts.CancelAfter(TimeSpan.FromMilliseconds(Math.Max(1d, budgetMs)));
                 result = pending.AsTask().GetAwaiter().GetResult();
             }
 

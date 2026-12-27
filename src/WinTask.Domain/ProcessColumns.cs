@@ -180,6 +180,32 @@ public sealed class ProcessColumns
         }
 
         EnsureCapacity(count);
+        int previousCount = Count;
+        if (previousCount > count)
+        {
+            // Release string references of rows that no longer exist after a shrink; otherwise
+            // exited process names/paths stay rooted until the buffer slot is overwritten.
+            int clearLength = Math.Min(previousCount, _capacity) - count;
+            if (clearLength > 0)
+            {
+                Array.Clear(Names, count, clearLength);
+                Array.Clear(Statuses, count, clearLength);
+                Array.Clear(Paths, count, clearLength);
+                Array.Clear(GroupNames, count, clearLength);
+                Array.Clear(GpuEngines, count, clearLength);
+                Array.Clear(UserNames, count, clearLength);
+                Array.Clear(CommandLines, count, clearLength);
+                Array.Clear(Publishers, count, clearLength);
+                Array.Clear(Signatures, count, clearLength);
+                Array.Clear(UserSids, count, clearLength);
+                Array.Clear(DisplayNames, count, clearLength);
+                Array.Clear(ApplicationNames, count, clearLength);
+                Array.Clear(PackageGroupKeys, count, clearLength);
+                Array.Clear(PackageLogoPaths, count, clearLength);
+                Array.Clear(GroupKeys, count, clearLength);
+            }
+        }
+
         if (count > 0)
         {
             Array.Copy(source.Keys, Keys, count);

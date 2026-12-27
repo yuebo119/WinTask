@@ -869,8 +869,13 @@ public sealed class SamplingCoordinator : IDisposable
         BatteryMetrics? battery = UsableValue<BatteryMetrics>(batterySlot, StateOf(states, _batteryWorker));
         // Ownership is identity-critical: a failed/unavailable attempt falls back to each host's
         // own identity instead of replaying a stale mapping (ADR-0050 / WorkUnit fallback contract).
-        WorkUnitOwnershipBatch? workUnit = workUnitSlot.HasValue && workUnitSlot.LastAttemptSucceeded
-            ? UsableValue<WorkUnitOwnershipBatch>(workUnitSlot, StateOf(states, _workUnitWorker))
+        // Ownership is identity-critical: only a Fresh slot from this sampling instant may map
+        // processes to hosts; stale/in-flight/failed slots fall back to each host's own identity.
+        SourceFreshness workUnitFreshness = StateOf(states, _workUnitWorker)?.Status ?? SourceFreshness.Unavailable;
+        WorkUnitOwnershipBatch? workUnit = workUnitSlot.HasValue
+            && workUnitSlot.LastAttemptSucceeded
+            && workUnitFreshness == SourceFreshness.Fresh
+            ? workUnitSlot.GetValue<WorkUnitOwnershipBatch>()
             : null;
 
         // Bluetooth is an on-demand TTL source outside the per-tick worker set: ReadAsync returns
