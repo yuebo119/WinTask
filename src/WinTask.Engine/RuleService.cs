@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -15,20 +16,31 @@ public sealed class RuleService : IRuleService
 {
     private readonly IRuleStore _store;
     private readonly IProcessActionService _actions;
+    private readonly CommandDispatcher _dispatcher;
     private readonly SnapshotStore _snapshots;
     private readonly TimeProvider _timeProvider;
+    private readonly uint _selfPid;
     private readonly Lock _gate = new();
-    private readonly List<ProcessRule> _rules = [];
+    private readonly SemaphoreSlim _writeGate = new(1, 1);
+    private List<ProcessRule> _rules = [];
     private RuleRunSummary _lastRun = RuleRunSummary.Empty(0);
     private List<PreviousRuleState> _previousStates = [];
 
     private sealed record PreviousRuleState(
         ProcessKey Key,
+        string Name,
+        bool IsProtected,
         RuleActionKind ActionKind,
         ProcessPriorityLevel? Priority,
         bool? Efficiency);
 
-    public RuleService(IRuleStore store, IProcessActionService actions, SnapshotStore snapshots, TimeProvider? timeProvider = null)
+    public RuleService(
+        IRuleStore store,
+        IProcessActionService actions,
+        SnapshotStore snapshots,
+        TimeProvider? timeProvider = null,
+        CommandDispatcher? dispatcher = null,
+        uint selfPid = 0)
     {
         ArgumentNullException.ThrowIfNull(store);
         ArgumentNullException.ThrowIfNull(actions);
@@ -37,6 +49,8 @@ public sealed class RuleService : IRuleService
         _actions = actions;
         _snapshots = snapshots;
         _timeProvider = timeProvider ?? TimeProvider.System;
+        _dispatcher = dispatcher ?? new CommandDispatcher(actions, timeProvider: _timeProvider);
+        _selfPid = selfPid;
     }
 
     public IReadOnlyList<ProcessRule> Rules
@@ -63,26 +77,36 @@ public sealed class RuleService : IRuleService
 
     public async ValueTask<Result<IReadOnlyList<ProcessRule>>> LoadAsync(CancellationToken cancellationToken = default)
     {
-        Result<IReadOnlyList<ProcessRule>> result = await _store.LoadAsync(cancellationToken).ConfigureAwait(false);
-        if (!result.IsSuccess)
+        await _writeGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
         {
-            return result;
-        }
+            Result<IReadOnlyList<ProcessRule>> result = await _store.LoadAsync(cancellationToken).ConfigureAwait(false);
+            if (!result.IsSuccess)
+            {
+                return result;
+            }
 
-        lock (_gate)
-        {
-            _rules.Clear();
-            for (int i = 0; i < result.Value.Count && _rules.Count < 100; i++)
+            var loaded = new List<ProcessRule>();
+            for (int i = 0; i < result.Value.Count && loaded.Count < 100; i++)
             {
                 ProcessRule? rule = Normalize(result.Value[i]);
                 if (rule is not null)
                 {
-                    _rules.Add(rule);
+                    loaded.Add(rule);
                 }
             }
-        }
 
-        return result;
+            lock (_gate)
+            {
+                _rules = loaded;
+            }
+
+            return result;
+        }
+        finally
+        {
+            _writeGate.Release();
+        }
     }
 
     public async ValueTask<Result<ProcessRule>> UpsertAsync(ProcessRule rule, CancellationToken cancellationToken = default)
@@ -98,68 +122,119 @@ public sealed class RuleService : IRuleService
             normalized = normalized with { Id = Guid.NewGuid().ToString("N"), CreatedUnixMs = _timeProvider.GetUtcNow().ToUnixTimeMilliseconds() };
         }
 
-        lock (_gate)
+        await _writeGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
         {
-            int existing = _rules.FindIndex(r => string.Equals(r.Id, normalized.Id, StringComparison.Ordinal));
+            List<ProcessRule> candidate = Rules.ToList();
+            int existing = candidate.FindIndex(r => string.Equals(r.Id, normalized.Id, StringComparison.Ordinal));
             if (existing >= 0)
             {
-                _rules[existing] = normalized;
+                candidate[existing] = normalized;
             }
             else
             {
-                if (_rules.Count >= 100)
+                if (candidate.Count >= 100)
                 {
                     return Result<ProcessRule>.Failure(WinTaskErrorCodes.InvalidState, "规则数量已达上限（100）", "rules-upsert");
                 }
 
-                _rules.Add(normalized);
+                candidate.Add(normalized);
             }
-        }
 
-        Result<bool> saved = await _store.SaveAsync(Rules, cancellationToken).ConfigureAwait(false);
-        return saved.IsSuccess ? Result<ProcessRule>.Success(normalized) : Result<ProcessRule>.Failure(saved.Error!);
+            // Persist the immutable candidate first; only a successful save becomes visible in memory.
+            Result<bool> saved = await _store.SaveAsync(candidate, cancellationToken).ConfigureAwait(false);
+            if (!saved.IsSuccess)
+            {
+                return Result<ProcessRule>.Failure(saved.Error!);
+            }
+
+            lock (_gate)
+            {
+                _rules = candidate;
+            }
+
+            return Result<ProcessRule>.Success(normalized);
+        }
+        finally
+        {
+            _writeGate.Release();
+        }
     }
 
     public async ValueTask<bool> DeleteAsync(string id, CancellationToken cancellationToken = default)
     {
-        bool removed;
-        lock (_gate)
+        await _writeGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
         {
-            removed = _rules.RemoveAll(r => string.Equals(r.Id, id, StringComparison.Ordinal)) > 0;
-        }
+            List<ProcessRule> candidate = Rules.ToList();
+            if (candidate.RemoveAll(r => string.Equals(r.Id, id, StringComparison.Ordinal)) == 0)
+            {
+                return false;
+            }
 
-        if (removed)
+            Result<bool> saved = await _store.SaveAsync(candidate, cancellationToken).ConfigureAwait(false);
+            if (!saved.IsSuccess)
+            {
+                return false;
+            }
+
+            lock (_gate)
+            {
+                _rules = candidate;
+            }
+
+            return true;
+        }
+        finally
         {
-            await _store.SaveAsync(Rules, cancellationToken).ConfigureAwait(false);
+            _writeGate.Release();
         }
-
-        return removed;
     }
 
     public async ValueTask<Result<bool>> SetEnabledAsync(string id, bool enabled, CancellationToken cancellationToken = default)
     {
-        bool found = false;
-        lock (_gate)
+        await _writeGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
         {
-            int index = _rules.FindIndex(r => string.Equals(r.Id, id, StringComparison.Ordinal));
-            if (index >= 0)
+            List<ProcessRule> candidate = Rules.ToList();
+            int index = candidate.FindIndex(r => string.Equals(r.Id, id, StringComparison.Ordinal));
+            if (index < 0)
             {
-                _rules[index] = _rules[index] with { Enabled = enabled };
-                found = true;
+                return Result<bool>.Failure(WinTaskErrorCodes.InvalidArgument, "找不到规则", "rules-toggle");
             }
-        }
 
-        if (!found)
+            candidate[index] = candidate[index] with { Enabled = enabled };
+            Result<bool> saved = await _store.SaveAsync(candidate, cancellationToken).ConfigureAwait(false);
+            if (!saved.IsSuccess)
+            {
+                return saved;
+            }
+
+            lock (_gate)
+            {
+                _rules = candidate;
+            }
+
+            return Result<bool>.Success(true);
+        }
+        finally
         {
-            return Result<bool>.Failure(WinTaskErrorCodes.InvalidArgument, "找不到规则", "rules-toggle");
+            _writeGate.Release();
         }
-
-        Result<bool> saved = await _store.SaveAsync(Rules, cancellationToken).ConfigureAwait(false);
-        return saved.IsSuccess ? Result<bool>.Success(true) : saved;
     }
 
-    public async ValueTask<Result<bool>> SaveAsync(CancellationToken cancellationToken = default) =>
-        await _store.SaveAsync(Rules, cancellationToken).ConfigureAwait(false);
+    public async ValueTask<Result<bool>> SaveAsync(CancellationToken cancellationToken = default)
+    {
+        await _writeGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            return await _store.SaveAsync(Rules, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _writeGate.Release();
+        }
+    }
 
     public ValueTask<Result<string>> ExportAsync(CancellationToken cancellationToken = default)
     {
@@ -207,24 +282,40 @@ public sealed class RuleService : IRuleService
                 imported.Add(rule);
             }
 
-            lock (_gate)
+            await _writeGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
             {
+                List<ProcessRule> candidate = Rules.ToList();
                 foreach (ProcessRule rule in imported)
                 {
-                    int existing = _rules.FindIndex(r => string.Equals(r.Id, rule.Id, StringComparison.Ordinal));
+                    int existing = candidate.FindIndex(r => string.Equals(r.Id, rule.Id, StringComparison.Ordinal));
                     if (existing >= 0)
                     {
-                        _rules[existing] = rule;
+                        candidate[existing] = rule;
                     }
-                    else if (_rules.Count < 100)
+                    else if (candidate.Count < 100)
                     {
-                        _rules.Add(rule);
+                        candidate.Add(rule);
                     }
                 }
-            }
 
-            Result<bool> saved = await _store.SaveAsync(Rules, cancellationToken).ConfigureAwait(false);
-            return saved.IsSuccess ? Result<IReadOnlyList<ProcessRule>>.Success(imported) : Result<IReadOnlyList<ProcessRule>>.Failure(saved.Error!);
+                Result<bool> saved = await _store.SaveAsync(candidate, cancellationToken).ConfigureAwait(false);
+                if (!saved.IsSuccess)
+                {
+                    return Result<IReadOnlyList<ProcessRule>>.Failure(saved.Error!);
+                }
+
+                lock (_gate)
+                {
+                    _rules = candidate;
+                }
+
+                return Result<IReadOnlyList<ProcessRule>>.Success(imported);
+            }
+            finally
+            {
+                _writeGate.Release();
+            }
         }
         catch (JsonException)
         {
@@ -284,10 +375,11 @@ public sealed class RuleService : IRuleService
                 bool beforeEfficiency = row.IsEfficiencyMode;
                 string action;
                 CommandOutcome outcome;
+                ProcessRow targetRow = row.ToRow();
                 if (rule.ActionKind == RuleActionKind.Priority)
                 {
                     action = "优先级 " + rule.Priority;
-                    if (!ProcessPriority.TryToNativeClass(rule.Priority, out _))
+                    if (!ProcessPriority.TryToNativeClass(rule.Priority, out _) || rule.Priority == ProcessPriorityLevel.Realtime)
                     {
                         failed++;
                         results.Add(new RuleApplyResult(
@@ -297,7 +389,7 @@ public sealed class RuleService : IRuleService
                             action,
                             false,
                             false,
-                            "规则优先级无效",
+                            rule.Priority == ProcessPriorityLevel.Realtime ? "自动规则不允许实时优先级" : "规则优先级无效",
                             row.Priority + "/" + (beforeEfficiency ? "效率" : "普通")));
                         continue;
                     }
@@ -359,13 +451,13 @@ public sealed class RuleService : IRuleService
                         TargetName = row.Name,
                         TargetIsProtected = row.IsProtected,
                     };
-                    outcome = await ExecuteRuleActionAsync(priorityCommand, cancellationToken).ConfigureAwait(false);
+                    outcome = await ExecuteRuleActionAsync(priorityCommand, targetRow, cancellationToken).ConfigureAwait(false);
                     if (outcome.Success)
                     {
                         succeeded++;
                         if (beforePriority != ProcessPriorityLevel.Unknown)
                         {
-                            previous.Add(new PreviousRuleState(row.Key, RuleActionKind.Priority, beforePriority, null));
+                            previous.Add(new PreviousRuleState(row.Key, row.Name, row.IsProtected, RuleActionKind.Priority, beforePriority, null));
                         }
                     }
                     else
@@ -409,11 +501,11 @@ public sealed class RuleService : IRuleService
                         TargetName = row.Name,
                         TargetIsProtected = row.IsProtected,
                     };
-                    outcome = await ExecuteRuleActionAsync(efficiencyCommand, cancellationToken).ConfigureAwait(false);
+                    outcome = await ExecuteRuleActionAsync(efficiencyCommand, targetRow, cancellationToken).ConfigureAwait(false);
                     if (outcome.Success)
                     {
                         succeeded++;
-                        previous.Add(new PreviousRuleState(row.Key, RuleActionKind.EfficiencyMode, null, beforeEfficiency));
+                        previous.Add(new PreviousRuleState(row.Key, row.Name, row.IsProtected, RuleActionKind.EfficiencyMode, null, beforeEfficiency));
                     }
                     else
                     {
@@ -443,11 +535,12 @@ public sealed class RuleService : IRuleService
         return summary;
     }
 
-    private async ValueTask<CommandOutcome> ExecuteRuleActionAsync(ProcessCommand command, CancellationToken cancellationToken)
+    private async ValueTask<CommandOutcome> ExecuteRuleActionAsync(ProcessCommand command, ProcessRow target, CancellationToken cancellationToken)
     {
         try
         {
-            return await _actions.ExecuteAsync(command, cancellationToken).ConfigureAwait(false);
+            var context = new CommandPolicyContext(_selfPid, false, TargetCount: 1, TreeContainsProtected: false);
+            return await _dispatcher.ExecuteAsync(command, target, context, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -479,17 +572,31 @@ public sealed class RuleService : IRuleService
         for (int i = 0; i < previous.Count; i++)
         {
             PreviousRuleState entry = previous[i];
+            ProcessRow target = new(
+                entry.Key,
+                entry.Name,
+                string.Empty,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                IsProtected: entry.IsProtected,
+                Flags: entry.IsProtected ? ProcessFlags.Protected : ProcessFlags.None);
             CommandOutcome outcome;
             if (entry.ActionKind == RuleActionKind.Priority && entry.Priority is { } priority && priority != ProcessPriorityLevel.Unknown)
             {
                 outcome = await ExecuteRuleActionAsync(
-                    new ProcessCommand { Kind = ProcessCommandKind.SetPriority, Target = entry.Key, Priority = priority },
+                    new ProcessCommand { Kind = ProcessCommandKind.SetPriority, Target = entry.Key, TargetName = entry.Name, TargetIsProtected = entry.IsProtected, Priority = priority },
+                    target,
                     cancellationToken).ConfigureAwait(false);
             }
             else if (entry.ActionKind == RuleActionKind.EfficiencyMode && entry.Efficiency is { } efficiency)
             {
                 outcome = await ExecuteRuleActionAsync(
-                    new ProcessCommand { Kind = ProcessCommandKind.SetEfficiencyMode, Target = entry.Key, EnableEfficiencyMode = efficiency },
+                    new ProcessCommand { Kind = ProcessCommandKind.SetEfficiencyMode, Target = entry.Key, TargetName = entry.Name, TargetIsProtected = entry.IsProtected, EnableEfficiencyMode = efficiency },
+                    target,
                     cancellationToken).ConfigureAwait(false);
             }
             else

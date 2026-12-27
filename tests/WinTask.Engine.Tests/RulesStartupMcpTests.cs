@@ -31,6 +31,34 @@ public sealed class RulesStartupMcpTests : IDisposable
         }
     }
 
+    private sealed class RecordingRuleStore : IRuleStore
+    {
+        public bool FailSaves { get; set; }
+
+        public List<ProcessRule> Saved { get; private set; } = [];
+
+        public ValueTask<Result<IReadOnlyList<ProcessRule>>> LoadAsync(CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(Result<IReadOnlyList<ProcessRule>>.Success(Saved.ToArray()));
+
+        public ValueTask<Result<bool>> SaveAsync(IReadOnlyList<ProcessRule> rules, CancellationToken cancellationToken = default)
+        {
+            if (FailSaves)
+            {
+                return ValueTask.FromResult(Result<bool>.Failure(WinTaskErrorCodes.SourceFailed, "磁盘写入失败", "rules-save"));
+            }
+
+            Saved = new List<ProcessRule>(rules);
+            return ValueTask.FromResult(Result<bool>.Success(true));
+        }
+    }
+
+    private sealed class RecordingAuditSink : ICommandAuditLog
+    {
+        public List<CommandAuditEntry> Entries { get; } = [];
+
+        public void Record(CommandAuditEntry entry) => Entries.Add(entry);
+    }
+
     private sealed class RecordingActionService : IProcessActionService, IProcessPriorityReader
     {
         public List<ProcessCommand> Commands { get; } = [];
@@ -41,9 +69,16 @@ public sealed class RulesStartupMcpTests : IDisposable
 
         public Result<ProcessPriorityLevel>? ReadResult { get; set; }
 
+        public Queue<CommandOutcome>? OutcomeQueue { get; set; }
+
         public ValueTask<CommandOutcome> ExecuteAsync(ProcessCommand command, CancellationToken cancellationToken = default)
         {
             Commands.Add(command);
+            if (OutcomeQueue is { Count: > 0 })
+            {
+                return ValueTask.FromResult(OutcomeQueue.Dequeue());
+            }
+
             return ValueTask.FromResult(Outcome);
         }
 
@@ -470,5 +505,105 @@ public sealed class RulesStartupMcpTests : IDisposable
         await writer.WriteLineAsync("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"end_process\",\"arguments\":{}}}");
         string? rejected = await reader.ReadLineAsync();
         await Assert.That(rejected!).Contains("tool not allowed");
+    }
+
+    [Test]
+    public async Task Rule_realtime_and_protected_targets_are_denied_through_command_policy_and_audited()
+    {
+        var store = new RecordingRuleStore();
+        var actions = new RecordingActionService { CurrentPriority = ProcessPriorityLevel.Idle };
+        SnapshotStore snapshots = await BuildSnapshotStoreAsync("demo.exe", @"C:\Tools\demo.exe");
+        var audit = new RecordingAuditSink();
+        var dispatcher = new CommandDispatcher(actions, audit: audit);
+        var service = new RuleService(store, actions, snapshots, dispatcher: dispatcher);
+
+        await service.UpsertAsync(new ProcessRule("", "Realtime", RuleMatchKind.Name, "demo.exe", RuleActionKind.Priority, ProcessPriorityLevel.Realtime));
+        RuleRunSummary realtime = await service.ApplyToCurrentAsync();
+        await Assert.That(realtime.Failed).IsEqualTo(1);
+        await Assert.That(actions.Commands).IsEmpty();
+
+        var disabled = service.Rules[0];
+        await service.SetEnabledAsync(disabled.Id, false);
+        await service.UpsertAsync(new ProcessRule("", "Protected", RuleMatchKind.Name, "csrss.exe", RuleActionKind.Priority, ProcessPriorityLevel.High));
+        SnapshotStore protectedSnapshots = await BuildSnapshotStoreAsync("csrss.exe", @"C:\Windows\System32\csrss.exe");
+        var protectedService = new RuleService(store, actions, protectedSnapshots, dispatcher: dispatcher);
+        await protectedService.LoadAsync();
+        RuleRunSummary denied = await protectedService.ApplyToCurrentAsync();
+        await Assert.That(denied.Failed).IsEqualTo(1);
+        await Assert.That(denied.AccessDenied).IsEqualTo(0);
+        await Assert.That(actions.Commands).IsEmpty();
+        await Assert.That(audit.Entries.Count).IsGreaterThan(0);
+        await Assert.That(audit.Entries[^1].Success).IsFalse();
+
+        // A successful rule action is executed through the same audited dispatcher.
+        var cleanStore = new RecordingRuleStore();
+        var cleanActions = new RecordingActionService { CurrentPriority = ProcessPriorityLevel.Idle };
+        var cleanService = new RuleService(cleanStore, cleanActions, snapshots, dispatcher: dispatcher);
+        await cleanService.UpsertAsync(new ProcessRule("", "Lower", RuleMatchKind.Name, "demo.exe", RuleActionKind.Priority, ProcessPriorityLevel.BelowNormal));
+        audit.Entries.Clear();
+        RuleRunSummary applied = await cleanService.ApplyToCurrentAsync();
+        await Assert.That(applied.Succeeded).IsEqualTo(1);
+        await Assert.That(audit.Entries).HasSingleItem();
+        await Assert.That(audit.Entries[0].Success).IsTrue();
+        await Assert.That(audit.Entries[0].WasConfirmed).IsFalse();
+    }
+
+    [Test]
+    public async Task Rule_crud_save_failure_keeps_previous_immutable_candidate_in_memory()
+    {
+        var store = new RecordingRuleStore();
+        var actions = new RecordingActionService();
+        SnapshotStore snapshots = await BuildSnapshotStoreAsync("demo.exe", @"C:\Tools\demo.exe");
+        var service = new RuleService(store, actions, snapshots);
+        await service.UpsertAsync(new ProcessRule("keep", "Keep", RuleMatchKind.Name, "demo.exe", RuleActionKind.Priority, ProcessPriorityLevel.BelowNormal));
+
+        store.FailSaves = true;
+        Result<ProcessRule> failedUpsert = await service.UpsertAsync(new ProcessRule("new", "New", RuleMatchKind.Name, "other.exe", RuleActionKind.Priority, ProcessPriorityLevel.High));
+        await Assert.That(failedUpsert.IsSuccess).IsFalse();
+        await Assert.That(service.Rules.Count).IsEqualTo(1);
+        await Assert.That(service.Rules[0].Id).IsEqualTo("keep");
+
+        Result<bool> failedToggle = await service.SetEnabledAsync("keep", false);
+        await Assert.That(failedToggle.IsSuccess).IsFalse();
+        await Assert.That(service.Rules[0].Enabled).IsTrue();
+
+        bool deleted = await service.DeleteAsync("keep");
+        await Assert.That(deleted).IsFalse();
+        await Assert.That(service.Rules.Count).IsEqualTo(1);
+
+        store.FailSaves = false;
+        Result<ProcessRule> saved = await service.UpsertAsync(new ProcessRule("new", "New", RuleMatchKind.Name, "other.exe", RuleActionKind.Priority, ProcessPriorityLevel.High));
+        await Assert.That(saved.IsSuccess).IsTrue();
+        await Assert.That(service.Rules.Count).IsEqualTo(2);
+        await Assert.That(store.Saved.Count).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task Rule_rollback_counts_only_entries_whose_restore_succeeds()
+    {
+        var store = new RecordingRuleStore();
+        var actions = new RecordingActionService { CurrentPriority = ProcessPriorityLevel.Idle };
+        var source = new FakeProcessSource();
+        source.Processes.Add(new RawProcessSample(new ProcessKey(101, 101_000), 0, "demo1.exe", @"C:\Tools\demo1.exe", 1000, 3, 10, 8, 1, 2048, 2048, 0, 0, 0, 0, 0, 0, 0, false, false, false, false));
+        source.Processes.Add(new RawProcessSample(new ProcessKey(102, 102_000), 0, "demo2.exe", @"C:\Tools\demo2.exe", 2000, 3, 10, 8, 1, 2048, 2048, 0, 0, 0, 0, 0, 0, 0, false, false, false, false));
+        var snapshots = new SnapshotStore();
+        var sampler = new SamplingCoordinator(new SamplingSources(source), snapshots, new ManualTimeProvider());
+        await sampler.SampleOnceAsync();
+        await sampler.SampleOnceAsync();
+        sampler.Dispose();
+        var service = new RuleService(store, actions, snapshots);
+        await service.UpsertAsync(new ProcessRule("", "Demo lower", RuleMatchKind.Name, "demo*.exe", RuleActionKind.Priority, ProcessPriorityLevel.BelowNormal));
+
+        RuleRunSummary applied = await service.ApplyToCurrentAsync();
+        await Assert.That(applied.Succeeded).IsEqualTo(2);
+        actions.Commands.Clear();
+        actions.OutcomeQueue = new Queue<CommandOutcome>([
+            CommandOutcome.Ok("restored"),
+            CommandOutcome.Fail(WinTaskErrorCodes.ProcessGone, "exited", "test"),
+        ]);
+        Result<int> rollback = await service.RollbackLastAsync();
+        await Assert.That(rollback.IsSuccess).IsTrue();
+        await Assert.That(rollback.Value).IsEqualTo(1);
+        await Assert.That(actions.Commands.Count).IsEqualTo(2);
     }
 }

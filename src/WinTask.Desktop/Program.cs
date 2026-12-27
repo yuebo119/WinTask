@@ -270,7 +270,13 @@ public static class Program
             log,
             deferredHistory);
 
-        var ruleService = new RuleService(new JsonRuleStore(), windows.ActionService, store, timeProvider);
+        var ruleService = new RuleService(
+            new JsonRuleStore(),
+            windows.ActionService,
+            store,
+            timeProvider,
+            dispatcher,
+            (uint)Environment.ProcessId);
         var diagnosisService = new DiagnosisService(store, deferredHistory, windows.WaitChainProbe, settings.History, timeProvider);
         var startupImpactService = new StartupImpactService(windows.StartupStore, deferredHistory, timeProvider);
 
