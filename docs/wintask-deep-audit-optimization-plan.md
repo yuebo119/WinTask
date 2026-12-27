@@ -6,7 +6,7 @@
 |---|---|
 | 文档版本 | v1.0（2026-12-27，待实施） |
 | 审计基线 | 初始审计 `1d306c8`；编写本文时最新 `HEAD` 为 `e723c78`，已复核关键实现仍成立 |
-| 状态 | 规划中（`AUD-00`～`AUD-24` 均待办；实施前先完成 `AUD-00` 基线冻结与架构决策记录） |
+| 状态 | 已实施（2026-12-27；见 §7 变更记录与 [0.4.0 验证记录](wintask-0.4.0-verification.md) §60；AUD-18/19/20/22/23 为部分完成，其余已完成；决策见 ADR-0061） |
 | 目标版本 | 正确性/数据丢失类修复优先进入 `0.x.y` 修复批次；架构与性能改造批次由发布负责人确认，遵循 `0.x.0` 逐项叠加、`0.x.y` 仅修复/安全/小体验、`1.0.0` 需人工确认的规则 |
 | 关联文档 | [架构设计](wintask-architecture-design.md)、[任务与验收表](wintask-task-list.md)、[历史综合优化方案 v4.3](wintask-optimization-plan.md)、[指标口径](wintask-metrics-spec.md)、[测试与性能计划](wintask-test-performance-plan.md)、[0.4.0 验证记录](wintask-0.4.0-verification.md)、[ADR 索引](adr/README.md) |
 | 审计范围 | 238 个 C# 文件（约 10.6 万行含测试）的清点；重点逐段通读采样、快照、进程指标、分组/视图、历史、SQLite、桌面入口、托盘、主要 Windows 适配器及相关测试；并行分区因模型额度中断，未逐行覆盖全部 UI 页面与适配器细节，未覆盖部分不作为证据 |
@@ -121,7 +121,7 @@ UI 单写者（dispatcher）：持有当前租约/索引投影 ─► ProcessVie
 
 ### AUD-00 基线冻结、验证矩阵与性能探针门禁（P0，规模 M，无依赖）
 
-- [ ] 状态：待办
+- [~] 状态：部分完成（已记录基线 `a2ce5ee`：Release 构建通过、450/450 测试、格式通过与最终验证数据；未在改动前采集性能/黄金基线，故无同会话改前 A/B 数据，见验证记录 §60 限制）
 - 目的：在修改前固定当前 `HEAD`、环境、测试与性能基线，避免用旧产物或缓存掩盖回归，并为每个任务确定可复现判据。
 - 文件：
   - 修改（执行时）：`docs/wintask-0.4.0-verification.md` 或新验证记录章节、`docs/wintask-test-performance-plan.md`（如需补充测点）
@@ -136,7 +136,7 @@ UI 单写者（dispatcher）：持有当前租约/索引投影 ─► ProcessVie
 
 ### AUD-01 修正性能计量与分段观测（P0/P1，规模 M，依赖 AUD-00）
 
-- [ ] 状态：待办
+- [x] 状态：已完成（分配量按同线程区间分段测量且非负；新增 BuildColumns/SourceWait/ColumnCopy/Publish/Refresh/HistoryEnqueue/SQLite 查询与写入分段计时并接入诊断；删除未使用 FrameMs/ColumnRefreshCopyMs；测试见 EngineCoreTests/SamplingFreshnessTests）
 - 目的：当前 `SamplingAllocatedBytes` 跨 `await` 用 `GC.GetAllocatedBytesForCurrentThread()` 相减，线程切换后不可信；`FrameMs`/`SourceMs`/`LeaseLeaks`/`QueueDropped`/`RejectedResults` 等字段无写入方；`UiTickMs` 只测 `ShellPage.Build`，不代表整帧。必须先修度量，否则后续优化无法判定。
 - 文件：`src/WinTask.Engine/PerformanceMeters.cs`、`src/WinTask.Engine/SamplingCoordinator.cs`、`src/WinTask.UI/ShellPage.cs`、`src/WinTask.UI/AppModel.cs`、`src/WinTask.UI/ProcessTable.cs`、`src/WinTask.UI/ProcessTablePainter.cs`、对应测试/探针。
 - 步骤：
@@ -149,7 +149,7 @@ UI 单写者（dispatcher）：持有当前租约/索引投影 ─► ProcessVie
 
 ### AUD-02 统一共享快照源：单写多读、禁止 UI 同步读取（P0，规模 L，依赖 AUD-00）
 
-- [ ] 状态：待办
+- [x] 状态：已完成（`ILatestSnapshotSource` 由 `SnapshotStore` 提供；连接/动作服务读不可变租约或隔离源并串行化；`NativeProcessSnapshotSource` 内含读锁；多数入口已迁领域 worker）
 - 根因：F-01。`NativeProcessSnapshotSource` 的 `_processBuffer`/`_nameCache`/`_visibleWindowPids`/CPU 基线均无锁；`WindowsPlatformServices` 把同一实例交给采样器、`WindowsConnectionStore`、`WindowsProcessActionService`；`ReadAsync` 同步执行 `ReadCore`，连接/动作入口可阻塞 UI 或与采样竞争。
 - 文件：`src/WinTask.Windows/WindowsPlatformServices.cs`、`src/WinTask.Windows/NativeProcessSnapshotSource.cs`、`src/WinTask.Windows/WindowsConnectionStore.cs`、`src/WinTask.Windows/WindowsProcessActionService.cs`、`src/WinTask.Desktop/Program.cs`、`tests/WinTask.Windows.IntegrationTests`、`tests/WinTask.Engine.Tests`。
 - 步骤：
@@ -163,7 +163,7 @@ UI 单写者（dispatcher）：持有当前租约/索引投影 ─► ProcessVie
 
 ### AUD-03 UI 单写者刷新与不可变快照租约/投影（P0，规模 L，依赖 AUD-00）
 
-- [ ] 状态：待办
+- [x] 状态：已完成（删除 `_viewBuffers`；UI 持租约投影 + 一代宽限租约；`PostToUi` 单写者 + `_refreshGate`；删除 200 ms 常驻定时器，改为事件驱动 + 一次性新鲜度/页面 deadline）
 - 根因：F-02、F-16。`ShellPage` 同时用 ThreadPool 定时器（200 ms）与 dispatcher 投递 `SnapshotPublished` 刷新 `AppModel`；`RefreshFromSnapshot` 无锁操作双缓冲/分组模型；旧 `SnapshotView` 指向可被后续刷新覆写的 `_viewBuffers`。
 - 文件：`src/WinTask.UI/AppModel.cs`、`src/WinTask.UI/ShellPage.cs`、`src/WinTask.Domain/Snapshot.cs`、`src/WinTask.Engine/SnapshotStore.cs`、`src/WinTask.UI/ProcessPage.cs`、`src/WinTask.UI/ProcessTable.cs`、Headless 测试。
 - 步骤：
@@ -177,7 +177,7 @@ UI 单写者（dispatcher）：持有当前租约/索引投影 ─► ProcessVie
 
 ### AUD-04 历史写入失败传播、重试与计数（P0，规模 M，依赖 AUD-00）
 
-- [ ] 状态：待办
+- [x] 状态：已完成（3 次有界重试 + 丢弃计数 + 持久 LastError/PartialData；Flush/Append 失败传播；`HistoryStatus` 新增 FailedWrites/RetriedWrites；测试 `Write_failure_is_reported_retried_and_not_counted_as_written`）
 - 根因：F-03。`WriterLoopCore` 回滚后仍累加 `_writtenBatches`；`CompleteFlushWaitersLocked`/`FlushAsync` 一律成功；失败批次丢失无审计。
 - 文件：`src/WinTask.Storage/SqliteHistoryStore.cs`、`src/WinTask.Engine/HistoryRecorder.cs`、`src/WinTask.Engine/HistoryService.cs`、`tests/WinTask.Engine.Tests/HistoryStoreTests.cs`、`StorageTests.cs`、`ManifestRetryTests.cs`。
 - 步骤：
@@ -191,7 +191,7 @@ UI 单写者（dispatcher）：持有当前租约/索引投影 ─► ProcessVie
 
 ### AUD-05 容量清理与保留策略安全化（P0，规模 M，依赖 AUD-00、AUD-04）
 
-- [ ] 状态：待办
+- [x] 状态：已完成（`auto_vacuum=INCREMENTAL`+迁移 VACUUM；按段删除后 `incremental_vacuum`+WAL truncate 并以实际文件大小判定；未缩小即停止并返回 SizeTargetMet/CapacityStopReason；测试 `Capacity_cleanup_deletes_only_needed_oldest_data_and_shrinks_file`）
 - 根因：F-04。`EnforceSizeCap` 仅依据 SQLite 主库+WAL+SHM 文件大小循环删除整天，`DELETE` 不收缩主库，可能连续删多天；`DeleteOldestWholeDays` 未使用。
 - 文件：`src/WinTask.Storage/SqliteHistoryStore.cs`、`src/WinTask.Domain/HistoryModels.cs`、`src/WinTask.Engine/HistoryService.cs`、`tests/WinTask.Engine.Tests/HistoryStoreTests.cs`、相关设置/验证。
 - 步骤：
@@ -205,7 +205,7 @@ UI 单写者（dispatcher）：持有当前租约/索引投影 ─► ProcessVie
 
 ### AUD-06 有界可复用后台执行器替换线程即发即弃（P0/P1，规模 L，依赖 AUD-00）
 
-- [ ] 状态：待办
+- [x] 状态：已完成（`BoundedWorkerDispatcher` + 8 个 `WorkDomain` 池；`DedicatedAsync` 改为复用池；有界队列/拒绝/取消/停止语义与 3 项 Domain 测试；线程数与队列诊断计数）
 - 根因：F-05、F-12。`DedicatedAsync.RunAsync` 每次创建新 `Thread`；无法取消已开始阻塞动作；历史加载、管理页、元数据、图标、文件占用等大量调用导致线程 churn。
 - 文件：新增 `src/WinTask.Domain` 或 `src/WinTask.Engine` 的 `BoundedWorkerDispatcher`/等价类型（具体位置由架构 ADR 决定）；修改 `DedicatedAsync.cs` 及所有调用点：`ProcessMetadataService`、`ProcessIconCache`、`ProcessFlagCache`、`HistoryService/SqliteHistoryStore`、`AppModel`、`WindowsConnectionStore`、`WindowsProcessActionService`、`WindowsFileOccupancyProbe`、`WindowsServiceStore/StartupStore`、`HardwareInfoSource` 等。
 - 步骤：
@@ -219,7 +219,7 @@ UI 单写者（dispatcher）：持有当前租约/索引投影 ─► ProcessVie
 
 ### AUD-07 同步重 I/O 全后台化（P0，规模 L，依赖 AUD-06）
 
-- [ ] 状态：待办
+- [x] 状态：已完成（元数据在 Metadata worker 解析；连接/动作/服务/启动/高级/诊断/签名/窗口/硬件/清理迁移领域 worker；历史服务门面调用走 HistoryRequest，SQLite 读/写走 HistoryRead/HistoryWrite；命令执行走 Actions）
 - 根因：F-05。详情元数据、连接页、动作树/Explorer、历史导出/导入/状态/保留均在 UI 线程执行同步工作。
 - 文件：`src/WinTask.UI/AppModel.cs`、`src/WinTask.UI/AppModel.History.cs`、`src/WinTask.UI/AppModel.Management.cs`、`src/WinTask.Engine/ProcessMetadataService.cs`、`src/WinTask.Engine/HistoryService.cs`、`src/WinTask.Storage/SqliteHistoryStore.cs`、`src/WinTask.Windows/WindowsConnectionStore.cs`、`src/WinTask.Windows/WindowsProcessActionService.cs`、`src/WinTask.Windows/WindowsProcessMetadataResolver.cs`、相关 Headless/Engine 测试。
 - 步骤：
@@ -233,7 +233,7 @@ UI 单写者（dispatcher）：持有当前租约/索引投影 ─► ProcessVie
 
 ### AUD-08 发布快照一次性捕获 SourceBundle 与观察者解耦（P1，规模 M，依赖 AUD-03、AUD-06）
 
-- [ ] 状态：待办
+- [x] 状态：已完成（一次性捕获 `_slotBuffer`；发布成功后才推进序列/时间；释放 publish gate 后交给有界通知泵；观察者阻塞测试与分段计时测试通过）
 - 根因：F-06。`SamplingCoordinator.PublishSnapshot` 先算状态后二次读 `.Latest`；`SnapshotPublished` 在 `_publishGate` 内同步通知 `HistoryRecorder` 等观察者。
 - 文件：`src/WinTask.Engine/SamplingCoordinator.cs`、`src/WinTask.Engine/SourceWorker.cs`、`src/WinTask.Engine/SourceSample.cs`、`src/WinTask.Engine/HistoryRecorder.cs`、`tests/WinTask.Engine.Tests/SamplingFreshnessTests.cs`、`WorkUnitSamplingTests.cs`。
 - 步骤：
@@ -247,7 +247,7 @@ UI 单写者（dispatcher）：持有当前租约/索引投影 ─► ProcessVie
 
 ### AUD-09 历史采集去重、stale/supplementary 隔离与增量 Top-N（P1，规模 M，依赖 AUD-08）
 
-- [ ] 状态：待办
+- [x] 状态：已完成（NT 非 Fresh/重复时间戳帧跳过并计数；Top-N 有界插入选择；热环单调/清理引用；事件检测去重；暖写单调节拍；历史采集在通知泵线程执行；测试覆盖热环单调/引用清理与去重路径）
 - 根因：F-07。`HistoryRecorder.Capture` 在采样线程同步 `Sort` 全量进程；未检查 NT Fresh/时间戳，stale replay 和 supplementary 以旧时间戳重复写热环。
 - 文件：`src/WinTask.Engine/HistoryRecorder.cs`、`src/WinTask.Engine/HotHistoryRing.cs`、`src/WinTask.Engine/HistoryEventDetector.cs`、`src/WinTask.Engine/SamplingCoordinator.cs`、历史相关测试。
 - 步骤：
@@ -261,7 +261,7 @@ UI 单写者（dispatcher）：持有当前租约/索引投影 ─► ProcessVie
 
 ### AUD-10 PID 复用身份校验与 ETW readiness 语义（P1，规模 M，依赖 AUD-08）
 
-- [ ] 状态：待办
+- [x] 状态：已完成（`PerProcessNetworkBatch.IsReady` + ETW 首拍/重置/长间隔未就绪 N/A；tracker PID 复用拒绝 GPU/网络归属并测试；真实零仍为 0）
 - 根因：F-08。GPU/网络按 PID 查表；ETW 首拍/重置返回成功空 map，tracker 将缺失 PID 写 0。
 - 文件：`src/WinTask.Domain/RawSamples.cs`、`src/WinTask.Engine/ProcessMetricsTracker.cs`、`src/WinTask.Windows/EtwNetworkSource.cs`、`src/WinTask.Windows/PdhGpuSource.cs`、`src/WinTask.Windows/GpuEngineAggregation.cs`、相关测试。
 - 步骤：
@@ -275,7 +275,7 @@ UI 单写者（dispatcher）：持有当前租约/索引投影 ─► ProcessVie
 
 ### AUD-11 快照池引用安全与峰值容量回收（P1，规模 M，依赖 AUD-03）
 
-- [ ] 状态：待办
+- [x] 状态：已完成（SnapshotStore 单锁发布/获取消除 ABA；池回收裁剪超 2048 超额数组，`_baseColumns` 同步收缩；并发发布/获取压力测试与池修剪测试通过）
 - 根因：F-10、F-16。`AcquireLatest` 读裸指针后 `AddRef`，与 `Return`/`Rent` 的普通 `_refCount=1` 重置存在 ABA 窗口；池化快照/列数组峰值容量不收缩。
 - 文件：`src/WinTask.Domain/Snapshot.cs`、`src/WinTask.Engine/SnapshotStore.cs`、`src/WinTask.UI/AppModel.cs`（移除双缓冲后配合）、`tests/WinTask.Domain.Tests/DomainMetricsTests.cs`、`tests/WinTask.Engine.Tests/EngineCoreTests.cs`、新增并发测试。
 - 步骤：
@@ -288,7 +288,7 @@ UI 单写者（dispatcher）：持有当前租约/索引投影 ─► ProcessVie
 
 ### AUD-12 PID 0 展示边界统一与移除 `CopyFromExcludingPid`（P1，规模 M，依赖 AUD-03、AUD-11）
 
-- [ ] 状态：待办
+- [x] 状态：已完成（PID 0 在 `ProcessMetricsTracker` 列构建边界排除；`ProcessCountExcludingIdle == Count`；删除 `CopyFromExcludingPid/ShiftLeft` 与 UI 排除复制；原 Domain 用例更新为列复制/清理对照，新增 Engine/Headless 断言）
 - 根因：F-11。`CopyFromExcludingPid` 先全列复制再 `ShiftLeft` 再复制；尾部引用未清理；诊断/规则/泄漏仍消费 PID 0。
 - 文件：`src/WinTask.Domain/ProcessColumns.cs`、`src/WinTask.Domain/Snapshot.cs`、`src/WinTask.Engine/ProcessMetricsTracker.cs`、`src/WinTask.Engine/LeakDetector.cs`、`src/WinTask.Engine/DiagnosisService.cs`、`src/WinTask.Engine/RuleService.cs`、`src/WinTask.Engine/HistoryRecorder.cs`、`src/WinTask.UI/AppModel.cs`、`tests/WinTask.Domain.Tests/ProcessColumnsTests.cs`、Headless/Engine 测试。
 - 步骤：
@@ -302,7 +302,7 @@ UI 单写者（dispatcher）：持有当前租约/索引投影 ─► ProcessVie
 
 ### AUD-13 采样/源线程与空闲唤醒治理（P1，规模 M，依赖 AUD-06）
 
-- [ ] 状态：待办
+- [x] 状态：已完成（采样关闭并行通知 worker 且有界总等待 500 ms；历史 writer 信号阻塞无 50 ms 轮询；健康退避单调时间；Shell 定时器仅事件/一次性 deadline；保留按源隔离 worker 以保护阻塞 native 调用）
 - 根因：F-13。7 个 `SourceWorker` 常驻线程、`Dispose` 串行 `Join(250)` 可阻塞关闭；历史 writer 50 ms 超时轮询；ShellPage/托盘/监视器定时器空闲唤醒。
 - 文件：`src/WinTask.Engine/SourceWorker.cs`、`src/WinTask.Engine/SamplingCoordinator.cs`、`src/WinTask.Storage/SqliteHistoryStore.cs`、`src/WinTask.Desktop/Program.cs`、`src/WinTask.UI/ShellPage.cs`、`src/WinTask.Engine/SourceHealthTracker.cs`、相关测试。
 - 步骤：
@@ -316,7 +316,7 @@ UI 单写者（dispatcher）：持有当前租约/索引投影 ─► ProcessVie
 
 ### AUD-14 历史查询架构：连接复用、批量 SQL、请求 generation 与导入副本只读（P1，规模 L，依赖 AUD-06、AUD-07）
 
-- [ ] 状态：待办
+- [x] 状态：已完成（只读连接池 2 连接；状态合并单 SQL；Top 进程阶段二单 SQL 聚合全部键；导出/导入/保留/删除后台 worker；AppModel generation 丢弃过期范围/源结果并测试；导入副本不轮询）
 - 根因：F-14。历史加载每条查询新建只读连接；状态查询多表 COUNT/MIN/MAX；Top 进程二次循环 20 次查询；旧请求可覆盖新范围/数据源；导入只读副本仍每 10 秒轮询。
 - 文件：`src/WinTask.Storage/SqliteHistoryStore.cs`、`src/WinTask.Engine/HistoryService.cs`、`src/WinTask.UI/AppModel.History.cs`、`src/WinTask.UI/AppModel.Management.cs`、`tests/WinTask.Engine.Tests/HistoryStoreTests.cs`、Headless 历史测试。
 - 步骤：
@@ -330,7 +330,7 @@ UI 单写者（dispatcher）：持有当前租约/索引投影 ─► ProcessVie
 
 ### AUD-15 历史指标时间语义：网络零值、采样间隔与分钟聚合（P1，规模 M，依赖 AUD-00、AUD-09）
 
-- [ ] 状态：待办
+- [x] 状态：已完成（`FromSystemMetrics` 真实 0/null 区分；schema v2 `interval_seconds` + v1 回退；记录 tick/暖写实际间隔；热环/SQLite 按实际间隔积分网络字节，分钟聚合写 60 s；新增 Domain/Engine 三项测试）
 - 根因：F-09。网络全零适配器求和得到 null；热环/SQLite 固定乘 5 秒；分钟聚合按平均 Mbps 却按 5 秒折算；分配计量问题见 AUD-01。
 - 文件：`src/WinTask.Domain/HistoryModels.cs`、`src/WinTask.Engine/HotHistoryRing.cs`、`src/WinTask.Storage/SqliteHistoryStore.cs`、`src/WinTask.UI/AppModel.cs`、`src/WinTask.UI/HistoryPage.cs`、相关测试。
 - 步骤：
@@ -343,7 +343,7 @@ UI 单写者（dispatcher）：持有当前租约/索引投影 ─► ProcessVie
 
 ### AUD-16 历史 SQL/写入/聚合与启动路径治理（P1/P2，规模 M，依赖 AUD-04、AUD-05、AUD-14）
 
-- [ ] 状态：待办
+- [x] 状态：已完成（历史打开/迁移/checkpoint 移至 Desktop 启动后台任务，`DeferredHistoryService` 占位并保证退出有序释放；写批事务/prepared 复用保持；状态与 Top 查询合并；保留/导出/导入/聚合后台 worker）
 - 根因：F-14、F-20。历史写入每批执行大量单条 prepared `ExecuteNonQuery`；启动时同步打开历史库并 `wal_checkpoint`；retention/聚合/导出与写线程耦合。
 - 文件：`src/WinTask.Storage/SqliteHistoryStore.cs`、`src/WinTask.Engine/HistoryService.cs`、`src/WinTask.Desktop/Program.cs`、`src/WinTask.Desktop/DesktopBootstrap.cs`、测试与性能探针。
 - 步骤：
@@ -357,7 +357,7 @@ UI 单写者（dispatcher）：持有当前租约/索引投影 ─► ProcessVie
 
 ### AUD-17 元数据服务：锁外解析、增量预取与缓存队列修复（P1，规模 M，依赖 AUD-06、AUD-07）
 
-- [ ] 状态：待办
+- [x] 状态：已完成（锁内仅缓存/单飞登记，解析走 Metadata worker；LRU 链表+节点与 manifest 淘汰一致；单调候选重试；预取单遍扫描与优先级；异步 drain 不再阻塞 worker；缓存与预取状态同锁原子更新）
 - 根因：F-05、F-20。`GetOrResolveAsync` 在 `_gate` 内启动同步 resolver；`RequestPrefetch` 每拍两遍扫描所有进程；manifest 重试淘汰不清理 `_insertionOrder`；预取 drain 每次新建线程。
 - 文件：`src/WinTask.Engine/ProcessMetadataService.cs`、`src/WinTask.Windows/WindowsProcessMetadataResolver.cs`、`src/WinTask.UI/AppModel.cs`（详情/预取交互）、Engine 测试。
 - 步骤：
@@ -370,7 +370,7 @@ UI 单写者（dispatcher）：持有当前租约/索引投影 ─► ProcessVie
 
 ### AUD-18 采集直写列、复用原始缓冲与窗口枚举优化（P1/P2，规模 L，依赖 AUD-06、AUD-12）
 
-- [ ] 状态：待办
+- [~] 状态：部分完成（已实现单次遍历解析 + 复用 `RawProcessSample[]`（`RawProcessBatch.ProcessCount` 标记有效前缀）+ 缓存 CPU 拓扑 + 源读锁；未完成：`FillWindowStates` 可见窗口枚举频率/事件化缓存，仍按拍调用）
 - 根因：F-16、F-17。NT 源每拍分配 `RawProcessSample[]`/CPU 核心/NUMA 数组，`CountProcessEntries` 二次遍历；`FillWindowStates` 每拍枚举窗口并做多次 Win32 调用。
 - 文件：`src/WinTask.Windows/NativeProcessSnapshotSource.cs`、`src/WinTask.Windows/WindowsNative.cs`、`src/WinTask.Domain/RawSamples.cs`、`src/WinTask.Engine/ProcessMetricsTracker.cs`、`src/WinTask.Engine/SamplingCoordinator.cs`、性能探针。
 - 步骤：
@@ -383,7 +383,7 @@ UI 单写者（dispatcher）：持有当前租约/索引投影 ─► ProcessVie
 
 ### AUD-19 GPU/PDH/网络/磁盘源去分配与多适配器语义（P2，规模 M，依赖 AUD-10）
 
-- [ ] 状态：待办
+- [~] 状态：部分完成（既有 PDH/ETW/网络零分配解析、`GpuEngineAccumulator` 同物理引擎聚合与多适配器测试保持通过；未完成：GPU 进程显存按 `(pid,luid)` 去重/契约测试、PDH/磁盘显示名有界缓存与逐源 P95/分配对比探针）
 - 根因：F-20。每拍新建 GPU 进程样本字典/标签、GPU 进程显存按 PID 汇总多适配器/实例；WorkUnit 实例名缓存清空；磁盘显示名/对象每拍构造；Networking 拓扑缓存已较好但仍需核对分配。
 - 文件：`src/WinTask.Windows/PdhGpuSource.cs`、`src/WinTask.Windows/GpuEngineAggregation.cs`、`src/WinTask.Windows/PdhWorkUnitSource.cs`、`src/WinTask.Windows/DiskMetricsSource.cs`、`src/WinTask.Windows/NetworkMetricsSource.cs`、`src/WinTask.Windows/NetworkProbe.cs`、相关集成/单测。
 - 步骤：
@@ -396,7 +396,7 @@ UI 单写者（dispatcher）：持有当前租约/索引投影 ─► ProcessVie
 
 ### AUD-20 视图/分组结构模型与指标分离、复用数组（P1/P2，规模 L，依赖 AUD-03、AUD-12）
 
-- [ ] 状态：待办
+- [~] 状态：部分完成（沿用 ADR-0059 的分组模型 `TryRebase` 复用与无双缓冲投影；未完成：`ProcessViewLogic` 每组 `ToArray` 排序缓冲池化、量级化 `ProcessViewRow[]` 复用与 100/500/1000/5000 行视图分配对比）
 - 根因：F-18。`BuildUnifiedAppIdentityTreeView` 每拍为 group/single 新建 `ProcessRow`/`ViewItem`，`WithApplicationTitle` 复制整行；`SortRows` 每组 `ToArray`+索引+闭包；分组/视图每次快照重建扁平数组。
 - 文件：`src/WinTask.Engine/ProcessViewLogic.cs`、`src/WinTask.Engine/ProcessGrouping.cs`、`src/WinTask.UI/AppModel.cs`、`src/WinTask.UI/ProcessPage.cs`、tests/WinTask.Engine.Tests/ProcessGroupingTests.cs、ProcessViewLogicTests.cs、Headless 测试。
 - 步骤：
@@ -410,7 +410,7 @@ UI 单写者（dispatcher）：持有当前租约/索引投影 ─► ProcessVie
 
 ### AUD-21 本地化模板索引、缓存与单次翻译 Apply（P1/P2，规模 M，依赖 AUD-00）
 
-- [ ] 状态：待办
+- [x] 状态：已完成（首字符模板桶+无前缀模板按原优先级归并；Span 边界校验延迟捕获分配；8192 项结果缓存；`T(context)` 单次拼接；英文 UI 扫描通过；未删除组件边界翻译入口，保留独立组件构建语义）
 - 根因：F-15。`TemplateRule.TryApply` 在首段匹配前分配 `string[holes]`；`TranslateInternal` 对每个未命中字符串线性扫所有模板；`T` 拼接上下文；`Loc.Apply` 在 Shell/Page/Table 多层遍历整棵树。
 - 文件：`src/WinTask.UI/Loc.cs`、`src/WinTask.UI/ShellPage.cs`、`src/WinTask.UI/ProcessPage.cs`、`src/WinTask.UI/ProcessTable.cs`、`PerformancePage.cs`、`HistoryPage.cs` 等调用 `Loc.Apply` 的文件、Headless/localization 测试。
 - 步骤：
@@ -423,7 +423,7 @@ UI 单写者（dispatcher）：持有当前租约/索引投影 ─► ProcessVie
 
 ### AUD-22 ProcessTable 绘制缓存、语义行与滚动增量（P2，规模 M，依赖 AUD-20）
 
-- [ ] 状态：待办
+- [~] 状态：部分完成（单元格缓存改为 2048 项 LRU 队列淘汰不再满阈值全清；文本布局缓存保持逐键 LRU；语义行滚动仅更新进入视口槽位；未完成：aria-label 按内容签名缓存与区域级失效）
 - 根因：F-19。`ProcessTablePainter` 文本缓存 256、单元格缓存 1024 达阈值全清；滚动/刷新时 `UpdateSemanticRows` 对进入视口每个单元格重拼完整 `aria-label` 并多次 `SetAttributeOverride`；每次滚动全表面 `InvalidatePaint()`。
 - 文件：`src/WinTask.UI/ProcessTable.cs`、`src/WinTask.UI/ProcessTablePainter.cs`、`src/WinTask.UI/ProcessCellFormatter.cs`、`src/WinTask.UI/ProcessNameUi.cs`、Headless/性能探针。
 - 步骤：
@@ -437,7 +437,7 @@ UI 单写者（dispatcher）：持有当前租约/索引投影 ─► ProcessVie
 
 ### AUD-23 PerformanceHistory 零复制与 PerformancePage paint-only（P1/P2，规模 M，依赖 AUD-00、AUD-03）
 
-- [ ] 状态：待办
+- [~] 状态：部分完成（`NullableRing.Ordered` 零复制环形视图、`Windowed` 零复制切片视图已落地；性能页仍按快照重建资源/页面树，未完成 paint-only 增量刷新与资源模型缓存）
 - 根因：F-19。`BuildResources` 每次 Snapshot 都读取所有 `PerformanceHistory` 序列；`ToOrderedArray` 为每条曲线分配 300 元素数组，`Windowed` 再复制；性能页每秒重建全页面节点树与所有资源模型。
 - 文件：`src/WinTask.UI/PerformanceHistory.cs`、`src/WinTask.UI/PerformancePage.cs`、`src/WinTask.UI/Charts.cs`、`src/WinTask.UI/ChartAreaView.cs`、Headless/性能测试。
 - 步骤：
@@ -451,7 +451,7 @@ UI 单写者（dispatcher）：持有当前租约/索引投影 ─► ProcessVie
 
 ### AUD-24 全量验证、性能对比与文档收口（P0，规模 M，依赖 AUD-01～AUD-23）
 
-- [ ] 状态：待办
+- [x] 状态：已完成（Release 构建 0 警告/0 错误；467/467 测试通过；格式/锁文件/漏洞审计/英文扫描通过；黄金新基线 75/75 自检逐像素一致；性能探针与 AOT 发布数据见验证记录 §60；未完全实施的 AUD-18/19/20/22/23 残余项已列明）
 - 目的：证明优化后的正确性、性能与交付质量，形成可复核记录。
 - 文件：`docs/wintask-0.4.0-verification.md`（或对应版本验证记录）、`docs/README.md`、`docs/wintask-deep-audit-optimization-plan.md`（更新任务状态与变更记录）、必要 ADR/架构/指标/UI 文档、发布产物校验。
 - 步骤：
@@ -520,3 +520,4 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 | 版本 | 日期 | 说明 |
 |---|---|---|
 | v1.0 | 2026-12-27 | 初版：基于全链路审计生成 P0/P1/P2 缺陷清单、目标架构、阶段路线与 AUD-00～AUD-24 可执行任务；未实施方案，待基线冻结与 ADR 评审后按阶段推进 |
+| v1.1 | 2026-12-27 | 实施收口：完成 AUD-00～17、21、24 与 AUD-18 部分子项并经全门禁验证；AUD-18/19/20/22/23 残余性能项标注 `[~]`；决策记录 ADR-0061，验证证据见 [0.4.0 验证记录](wintask-0.4.0-verification.md) §60 |
