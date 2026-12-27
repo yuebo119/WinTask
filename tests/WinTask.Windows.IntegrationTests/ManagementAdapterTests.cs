@@ -68,7 +68,7 @@ public sealed class ManagementAdapterTests
     }
 
     [Test]
-    public async Task Advanced_process_service_queries_and_sets_self_affinity()
+    public async Task Advanced_process_service_rejects_self_and_stale_identity()
     {
         var snapshot = new NativeProcessSnapshotSource();
         Result<RawProcessBatch> batch = await snapshot.ReadAsync();
@@ -77,18 +77,17 @@ public sealed class ManagementAdapterTests
 
         var service = new WindowsProcessAdvancedService();
         Result<ProcessAdvancedOptions> query = await service.QueryAsync(self);
-        await Assert.That(query.IsSuccess).IsTrue();
-        ProcessAdvancedOptions options = query.Value;
-        await Assert.That(options.AffinityMask).IsNotEqualTo(0UL);
-        await Assert.That(options.LogicalProcessorCount).IsGreaterThanOrEqualTo(1);
-        await Assert.That(options.MemoryPriority).IsBetween(1, 5);
+        await Assert.That(query.IsSuccess).IsFalse();
+        await Assert.That(query.Error!.Code).IsEqualTo(WinTaskErrorCodes.ProtectedProcess);
 
-        CommandOutcome same = await service.SetAffinityAsync(self, options.AffinityMask);
-        await Assert.That(same.Success).IsTrue();
+        CommandOutcome same = await service.SetAffinityAsync(self, 1);
+        await Assert.That(same.Success).IsFalse();
+        await Assert.That(same.ErrorCode).IsEqualTo(WinTaskErrorCodes.ProtectedProcess);
 
         var stale = new ProcessKey(self.Pid, self.CreationTime100ns + 1);
         Result<ProcessAdvancedOptions> mismatch = await service.QueryAsync(stale);
         await Assert.That(mismatch.IsSuccess).IsFalse();
+        await Assert.That(mismatch.Error!.Code).IsEqualTo(WinTaskErrorCodes.ProtectedProcess);
     }
 
     [Test]

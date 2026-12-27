@@ -693,10 +693,15 @@ public sealed unsafe class WindowsAdapterIntegrationTests
 
         var resolver = new WindowsProcessMetadataResolver();
         using Process self = Process.GetCurrentProcess();
-        Result<ProcessMetadata> metadata = await resolver.ResolveAsync(new ProcessKey((uint)self.Id, 0), self.ProcessName);
+        using var snapshotSource = new NativeProcessSnapshotSource();
+        Result<RawProcessBatch> selfBatch = await snapshotSource.ReadAsync();
+        ProcessKey selfKey = selfBatch.Value.Processes.First(process => process.Key.Pid == (uint)self.Id).Key;
+        Result<ProcessMetadata> metadata = await resolver.ResolveAsync(selfKey, self.ProcessName);
         await Assert.That(metadata.IsSuccess).IsTrue();
         await Assert.That(metadata.Value.IsCritical).IsNotNull();
         await Assert.That(metadata.Value.IsCritical!.Value).IsFalse();
         await Assert.That(metadata.Value.Path).IsNotNull();
+        Result<ProcessMetadata> missingCreation = await resolver.ResolveAsync(new ProcessKey((uint)self.Id, 0), self.ProcessName);
+        await Assert.That(missingCreation.IsSuccess).IsFalse().Because("missing creation time must fail closed");
     }
 }

@@ -73,10 +73,13 @@ public sealed unsafe class WindowsProcessMetadataResolver : IProcessMetadataReso
         if (handle == 0)
         {
             int error = System.Runtime.InteropServices.Marshal.GetLastWin32Error();
-            Result<ProcessMetadata>? fallback = TryResolveAccessDeniedFallback(key, processName);
-            if (fallback is { IsSuccess: true } resolved)
+            if (error == WindowsNative.ErrorAccessDenied)
             {
-                return resolved;
+                Result<ProcessMetadata>? fallback = TryResolveAccessDeniedFallback(key, processName);
+                if (fallback is { IsSuccess: true } resolved)
+                {
+                    return resolved;
+                }
             }
 
             return Result<ProcessMetadata>.Failure(
@@ -87,10 +90,9 @@ public sealed unsafe class WindowsProcessMetadataResolver : IProcessMetadataReso
 
         try
         {
-            long creation = WindowsNative.QueryCreationTime(handle);
-            if (creation != 0 && key.CreationTime100ns != 0 && creation != key.CreationTime100ns)
+            if (WindowsProcessIdentity.VerifyCreationTime(handle, key) == 0)
             {
-                return Result<ProcessMetadata>.Failure(WinTaskErrorCodes.IdentityMismatch, "PID 已被复用，目标身份不匹配", "metadata-verify");
+                return Result<ProcessMetadata>.Failure(WinTaskErrorCodes.IdentityMismatch, "无法确认目标进程身份", "metadata-verify");
             }
 
             string? path = WindowsNative.GetImagePathFromHandle(handle);
@@ -102,7 +104,7 @@ public sealed unsafe class WindowsProcessMetadataResolver : IProcessMetadataReso
             string? commandLine = ReadCommandLine(handle);
             string? userName = null;
             string? userSid = null;
-            bool isElevated = false;
+            bool? isElevated = null;
             if (NativeMethods.OpenProcessToken(handle, WindowsNative.TokenQuery, out nint token) != 0)
             {
                 try

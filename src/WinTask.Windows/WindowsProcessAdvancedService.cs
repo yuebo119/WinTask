@@ -129,6 +129,11 @@ public sealed unsafe class WindowsProcessAdvancedService : IProcessAdvancedServi
 
     private static CommandOutcome SetIoPriorityCore(ProcessKey key, IoPriorityLevel level)
     {
+        if (!Enum.IsDefined(level))
+        {
+            return CommandOutcome.Fail(WinTaskErrorCodes.InvalidArgument, "I/O 优先级参数无效", "io-priority");
+        }
+
         (nint handle, CommandOutcome? error) = OpenVerified(key, ProcessSetInformation | ProcessQueryLimitedInformation);
         if (error is not null)
         {
@@ -137,7 +142,7 @@ public sealed unsafe class WindowsProcessAdvancedService : IProcessAdvancedServi
 
         try
         {
-            uint value = (uint)Math.Clamp((int)level, 0, 4);
+            uint value = (uint)level;
             int status = NativeMethods.NtSetInformationProcess(handle, ProcessIoPriorityClass, &value, sizeof(uint));
             return status == 0 ? CommandOutcome.Ok("已更新 I/O 优先级") : TranslateNt(status, "io-priority");
         }
@@ -218,19 +223,37 @@ public sealed unsafe class WindowsProcessAdvancedService : IProcessAdvancedServi
 
     private static (nint Handle, CommandOutcome? Error) OpenVerified(ProcessKey key, uint access)
     {
+        if (key.IsEmpty || key.CreationTime100ns == 0)
+        {
+            return (0, CommandOutcome.Fail(WinTaskErrorCodes.InvalidArgument, "缺少有效的目标进程身份", "advanced"));
+        }
+
+        string? protectedReason = WindowsProcessIdentity.ProtectedReason(key, null);
+        if (protectedReason is not null)
+        {
+            return (0, CommandOutcome.Fail(WinTaskErrorCodes.ProtectedProcess, protectedReason, "advanced"));
+        }
+
         nint handle = NativeMethods.OpenProcess(access, 0, key.Pid);
         if (handle == 0)
         {
             int error = Marshal.GetLastWin32Error();
             if (error == 5)
             {
-                return (0, CommandOutcome.Fail(WinTaskErrorCodes.NeedsElevation, "需要管理员权限", "advanced", error));
+                string code = WindowsNative.IsProcessElevated() ? WinTaskErrorCodes.AccessDenied : WinTaskErrorCodes.NeedsElevation;
+                return (0, CommandOutcome.Fail(code, "需要管理员权限", "advanced", error));
             }
 
             return (0, CommandOutcome.Fail(WinTaskErrorCodes.ProcessGone, "进程已退出或无法访问", "advanced", error));
         }
 
-        if (NativeMethods.GetProcessTimes(handle, out long creation, out _, out _, out _) == 0 || creation != key.CreationTime100ns)
+        if (WindowsProcessIdentity.IsSelfOrProtected(key, null, handle))
+        {
+            NativeMethods.CloseHandle(handle);
+            return (0, CommandOutcome.Fail(WinTaskErrorCodes.ProtectedProcess, "不能对自身或受保护进程执行高级操作", "advanced"));
+        }
+
+        if (WindowsProcessIdentity.VerifyCreationTime(handle, key) == 0)
         {
             NativeMethods.CloseHandle(handle);
             return (0, CommandOutcome.Fail(WinTaskErrorCodes.IdentityMismatch, "进程身份已变化", "advanced"));

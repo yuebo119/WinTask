@@ -35,10 +35,9 @@ public sealed unsafe class WindowsSignatureService : ISignatureService
         string? path;
         try
         {
-            long creation = WindowsNative.QueryCreationTime(handle);
-            if (creation != 0 && key.CreationTime100ns != 0 && creation != key.CreationTime100ns)
+            if (WindowsProcessIdentity.VerifyCreationTime(handle, key) == 0)
             {
-                return Result<SignatureInfo>.Failure(WinTaskErrorCodes.IdentityMismatch, "PID 已被复用，目标身份不匹配", "signature-verify");
+                return Result<SignatureInfo>.Failure(WinTaskErrorCodes.IdentityMismatch, "无法确认目标进程身份", "signature-verify");
             }
 
             path = WindowsNative.GetImagePathFromHandle(handle);

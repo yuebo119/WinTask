@@ -64,10 +64,14 @@ public sealed unsafe class WindowsProcessDiagnosticsService : IProcessDiagnostic
 
         try
         {
-            long creation = WindowsNative.QueryCreationTime(handle);
-            if (creation != 0 && request.Key.CreationTime100ns != 0 && creation != request.Key.CreationTime100ns)
+            if (WindowsProcessIdentity.IsSelfOrProtected(request.Key, null, handle))
             {
-                return Result<ProcessDumpResult>.Failure(WinTaskErrorCodes.IdentityMismatch, "PID 已被复用，目标身份不匹配", "dump-verify");
+                return Result<ProcessDumpResult>.Failure(WinTaskErrorCodes.ProtectedProcess, "不能对自身或受保护进程创建转储", "dump-verify");
+            }
+
+            if (WindowsProcessIdentity.VerifyCreationTime(handle, request.Key) == 0)
+            {
+                return Result<ProcessDumpResult>.Failure(WinTaskErrorCodes.IdentityMismatch, "无法确认目标进程身份", "dump-verify");
             }
 
             using FileStream stream = new(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, 64 * 1024);
@@ -126,10 +130,9 @@ public sealed unsafe class WindowsProcessDiagnosticsService : IProcessDiagnostic
 
         try
         {
-            long creation = WindowsNative.QueryCreationTime(process);
-            if (creation != 0 && key.CreationTime100ns != 0 && creation != key.CreationTime100ns)
+            if (WindowsProcessIdentity.VerifyCreationTime(process, key) == 0)
             {
-                return Result<UacVirtualizationInfo>.Failure(WinTaskErrorCodes.IdentityMismatch, "PID 已被复用，目标身份不匹配", "uac-virtualization-verify");
+                return Result<UacVirtualizationInfo>.Failure(WinTaskErrorCodes.IdentityMismatch, "无法确认目标进程身份", "uac-virtualization-verify");
             }
 
             if (NativeMethods.OpenProcessToken(process, WindowsNative.TokenQuery, out nint token) == 0)
@@ -178,10 +181,14 @@ public sealed unsafe class WindowsProcessDiagnosticsService : IProcessDiagnostic
 
         try
         {
-            long creation = WindowsNative.QueryCreationTime(process);
-            if (creation != 0 && key.CreationTime100ns != 0 && creation != key.CreationTime100ns)
+            if (WindowsProcessIdentity.IsSelfOrProtected(key, null, process))
             {
-                return CommandOutcome.Fail(WinTaskErrorCodes.IdentityMismatch, "PID 已被复用，目标身份不匹配", "uac-virtualization-verify");
+                return CommandOutcome.Fail(WinTaskErrorCodes.ProtectedProcess, "不能对自身或受保护进程切换 UAC 虚拟化", "uac-virtualization-verify");
+            }
+
+            if (WindowsProcessIdentity.VerifyCreationTime(process, key) == 0)
+            {
+                return CommandOutcome.Fail(WinTaskErrorCodes.IdentityMismatch, "无法确认目标进程身份", "uac-virtualization-verify");
             }
 
             if (NativeMethods.OpenProcessToken(process, WindowsNative.TokenQuery | TokenAdjustDefault, out nint token) == 0)

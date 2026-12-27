@@ -209,7 +209,25 @@ public sealed unsafe class WindowsProcessActionService : IProcessActionService, 
         for (int i = members.Count - 1; i >= 0; i--)
         {
             ProcessKey key = members[i];
-            var childCommand = new ProcessCommand { Kind = ProcessCommandKind.EndProcess, Target = key };
+            string childName = string.Empty;
+            bool childProtected = false;
+            for (int e = 0; e < entries.Length; e++)
+            {
+                if (entries[e].Key.Equals(key))
+                {
+                    childName = entries[e].Name;
+                    childProtected = entries[e].IsProtected;
+                    break;
+                }
+            }
+
+            var childCommand = new ProcessCommand
+            {
+                Kind = ProcessCommandKind.EndProcess,
+                Target = key,
+                TargetName = childName,
+                TargetIsProtected = childProtected,
+            };
             (nint handle, CommandOutcome? error) = OpenVerified(childCommand, WindowsNative.ProcessTerminate);
             if (error is not null)
             {
@@ -476,10 +494,9 @@ public sealed unsafe class WindowsProcessActionService : IProcessActionService, 
 
         try
         {
-            long creation = WindowsNative.QueryCreationTime(verify);
-            if (creation != 0 && key.CreationTime100ns != 0 && creation != key.CreationTime100ns)
+            if (WindowsProcessIdentity.VerifyCreationTime(verify, key) == 0)
             {
-                return CommandOutcome.Fail(WinTaskErrorCodes.IdentityMismatch, "PID 已被复用，目标身份不匹配", "window");
+                return CommandOutcome.Fail(WinTaskErrorCodes.IdentityMismatch, "无法确认目标进程身份", "window");
             }
 
             nint window = WindowsNative.FindVisibleWindowForProcess(key.Pid);
@@ -642,11 +659,10 @@ public sealed unsafe class WindowsProcessActionService : IProcessActionService, 
             return (0, CommandOutcome.Fail(WinTaskErrorCodes.ProcessGone, "目标进程已退出", "open", native));
         }
 
-        long creation = WindowsNative.QueryCreationTime(handle);
-        if (creation != 0 && key.CreationTime100ns != 0 && creation != key.CreationTime100ns)
+        if (WindowsProcessIdentity.VerifyCreationTime(handle, key) == 0)
         {
             NativeMethods.CloseHandle(handle);
-            return (0, CommandOutcome.Fail(WinTaskErrorCodes.IdentityMismatch, "PID 已被复用，目标身份不匹配", "verify"));
+            return (0, CommandOutcome.Fail(WinTaskErrorCodes.IdentityMismatch, "无法确认目标进程身份", "verify"));
         }
 
         if (WindowsNative.IsHandleProtected(handle))
