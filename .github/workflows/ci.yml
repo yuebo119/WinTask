@@ -62,6 +62,17 @@ jobs:
       - name: English UI scan
         run: dotnet run --project tests/WinTask.GoldenShots -c Release --no-build -- --check-english
 
+      - name: Golden screenshot gate
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          dotnet run --project tests/WinTask.GoldenShots -c Release --no-build -- --self-test
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet run --project tests/WinTask.GoldenShots -c Release --no-build -- artifacts/golden-ci
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet run --project tests/WinTask.GoldenShots -c Release --no-build -- --check artifacts/golden-ci
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Dependency vulnerability audit
         run: dotnet list WinTask.slnx package --vulnerable --include-transitive
 

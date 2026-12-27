@@ -916,7 +916,7 @@ public sealed class ProcessTableHeadlessTests
             progress?.Report(50);
             if (DownloadGate is { } gate)
             {
-                await gate.Task.ConfigureAwait(false);
+                await gate.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
             }
 
             return DownloadResult;
@@ -1533,16 +1533,26 @@ public sealed class ProcessTableHeadlessTests
 
         UiState ui = model.Ui.Peek();
         SnapshotView snapshot = model.Snapshot.Value;
-        _ = Overlays.BuildPaletteItems(model, snapshot, ui);
-        var stopwatch = Stopwatch.StartNew();
-        for (int i = 0; i < 20; i++)
+        for (int i = 0; i < 10; i++)
         {
             _ = Overlays.BuildPaletteItems(model, snapshot, ui);
         }
 
-        stopwatch.Stop();
-        double averageMs = stopwatch.Elapsed.TotalMilliseconds / 20d;
-        await Assert.That(averageMs).IsLessThan(100d).Because("1000-row palette search should remain responsive");
+        var samples = new List<double>(20);
+        var stopwatch = Stopwatch.StartNew();
+        for (int i = 0; i < 20; i++)
+        {
+            stopwatch.Restart();
+            _ = Overlays.BuildPaletteItems(model, snapshot, ui);
+            stopwatch.Stop();
+            samples.Add(stopwatch.Elapsed.TotalMilliseconds);
+        }
+
+        samples.Sort();
+        double p95 = samples[(int)Math.Ceiling(samples.Count * 0.95) - 1];
+        await Assert.That(samples.Count).IsEqualTo(20);
+        await Assert.That(p95).IsLessThan(100d).Because("1000-row palette search P95 should remain responsive with bounded 32 results");
+        await Assert.That(rows.Count).IsEqualTo(32).Because("negative bound: 999 matching processes are capped to 32 rows, so the query cannot scale with process count");
     }
 
     [Test]
@@ -2038,6 +2048,73 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(fake.LaunchCalls).IsEqualTo(1);
         await Assert.That(exited).IsTrue();
         await Assert.That(model.Ui.Peek().UpdatePhase).IsEqualTo(UpdateUiPhase.Installing);
+    }
+
+    [Test]
+    public async Task Update_cancel_failure_and_updater_launch_failure_are_observable()
+    {
+        const string releaseUrl = "https://github.com/yuebo119/WinTask/releases/tag/v0.2.0";
+        var fake = new FakeUpdateCoordinator
+        {
+            CheckResult = new UpdateCheckResult(
+                UpdateCheckState.UpdateAvailable,
+                "发现新版本 v0.2.0",
+                "0.2.0",
+                new UpdateRelease(
+                    "0.2.0",
+                    "v0.2.0",
+                    releaseUrl,
+                    "https://github.com/yuebo119/WinTask/releases/download/v0.2.0/WinTask.exe",
+                    new string('a', 64),
+                    17_800_000,
+                    "notes")),
+        };
+        AppRuntime runtime = CreateRuntime(updates: fake);
+        await runtime.Sampler.SampleOnceAsync();
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames();
+        AppModel model = page.Model!;
+        bool exited = false;
+        model.RequestExit = () => exited = true;
+
+        await model.CheckForUpdatesOnStartupAsync();
+        fake.DownloadResult = Result<PreparedUpdate>.Failure(WinTaskErrorCodes.SourceFailed, "下载校验失败");
+        await model.DownloadUpdateAsync();
+        host.RunFrames(10);
+        await Assert.That(model.Ui.Peek().UpdatePhase).IsEqualTo(UpdateUiPhase.Failed);
+        await Assert.That(model.Ui.Peek().UpdateStatus).IsEqualTo("下载校验失败");
+        await Assert.That(host.Root.RootElement.TextContent).Contains("下载校验失败").WithComparison(StringComparison.Ordinal);
+
+        fake.DownloadResult = Result<PreparedUpdate>.Success(new PreparedUpdate("0.2.0", "C:\\Temp\\WinTask.exe", new string('a', 64), true, releaseUrl));
+        fake.DownloadGate = new TaskCompletionSource();
+        Task downloadTask = model.RetryUpdateDownloadAsync();
+        for (int i = 0; i < 100 && model.Ui.Peek().UpdatePhase != UpdateUiPhase.Downloading; i++)
+        {
+            await Task.Delay(5);
+            host.RunFrames(2);
+        }
+
+        await Assert.That(model.Ui.Peek().UpdatePhase).IsEqualTo(UpdateUiPhase.Downloading);
+        model.CancelUpdateAsync();
+        await downloadTask;
+        fake.DownloadGate = null;
+        host.RunFrames(10);
+        await Assert.That(model.Ui.Peek().UpdatePhase).IsEqualTo(UpdateUiPhase.Available);
+        await Assert.That(model.Ui.Peek().UpdateProgressPercent).IsEqualTo(0);
+        await Assert.That(model.Ui.Peek().UpdateStatus).IsEqualTo("已取消下载");
+
+        await model.DownloadUpdateAsync();
+        host.RunFrames(10);
+        await Assert.That(model.Ui.Peek().UpdatePhase).IsEqualTo(UpdateUiPhase.Ready);
+        fake.LaunchResult = false;
+        await model.InstallPreparedUpdateAsync();
+        host.RunFrames(10);
+        await Assert.That(fake.LaunchCalls).IsEqualTo(1);
+        await Assert.That(model.Ui.Peek().UpdatePhase).IsEqualTo(UpdateUiPhase.Ready);
+        await Assert.That(exited).IsFalse();
+        await Assert.That(host.Root.RootElement.TextContent).Contains("launch failed").WithComparison(StringComparison.Ordinal);
     }
 
     [Test]
@@ -9505,11 +9582,18 @@ public sealed class ProcessTableHeadlessTests
     public async Task HeadlessPlatform_creates_window_with_contract_size()
     {
         var platform = new HeadlessPlatform();
-        WindowImpl window = platform.CreateWindow(new WindowOptions { Title = "WinTask", Size = new Size(1240, 800), MinWidth = 960, MinHeight = 600 });
+        WindowImpl window = platform.CreateWindow(new WindowOptions { Title = "WinTask", Size = new Size(1240, 800), MinWidth = 800, MinHeight = 520 });
 
         await Assert.That(platform.Name).IsEqualTo("Headless");
         await Assert.That(window).IsNotNull();
         await Assert.That(platform.Windows).HasSingleItem();
+        await Assert.That((double)window.ClientSize.Width).IsEqualTo(1240d);
+        await Assert.That((double)window.ClientSize.Height).IsEqualTo(800d);
+        await Assert.That(ResizeConstraints.WindowWidthOrDefault(10000)).IsEqualTo(ResizeConstraints.WindowDefaultWidth);
+        await Assert.That(ResizeConstraints.WindowHeightOrDefault(1)).IsEqualTo(ResizeConstraints.WindowDefaultHeight);
+        await Assert.That(ResizeConstraints.WindowWidthOrDefault(800)).IsEqualTo(800d);
+        await Assert.That(ResizeConstraints.WindowHeightOrDefault(520)).IsEqualTo(520d);
+        await Assert.That(ResizeConstraints.WindowWidthOrDefault(double.NaN)).IsEqualTo(ResizeConstraints.WindowDefaultWidth);
     }
 
     private sealed class FakeHistoryService : IHistoryService

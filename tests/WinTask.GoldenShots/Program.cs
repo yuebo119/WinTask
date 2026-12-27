@@ -34,6 +34,11 @@ internal static class Program
             return CheckEnglish();
         }
 
+        if (args.Length > 0 && string.Equals(args[0], "--self-test", StringComparison.Ordinal))
+        {
+            return RunSelfTest();
+        }
+
         bool checkMode = args.Length > 0 && string.Equals(args[0], "--check", StringComparison.Ordinal);
         string outDir;
         string? baselineDir = null;
@@ -433,6 +438,29 @@ internal static class Program
         AppModel model = page.Model!;
         var misses = new SortedSet<string>(StringComparer.Ordinal);
         var dataTexts = new HashSet<string>(StringComparer.Ordinal) { "以太网", "磁盘 0 (C: D:)" };
+        bool IsProcessDataText(string text)
+        {
+            // Process names, display names and paths are data fields: they are never translated
+            // by the UI, so CJK is allowed only when the text matches a real snapshot row.
+            SnapshotView snapshot = model.Snapshot.Peek();
+            if (!snapshot.HasData)
+            {
+                return false;
+            }
+
+            for (int i = 0; i < snapshot.Rows.Count; i++)
+            {
+                ProcessRowView row = snapshot.Rows[i];
+                if (string.Equals(row.Name, text, StringComparison.Ordinal)
+                    || string.Equals(row.DisplayName, text, StringComparison.Ordinal))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
         void Scan(string state)
         {
             host.RunStable();
@@ -447,11 +475,13 @@ internal static class Program
                     continue;
                 }
 
-                if (element.Children.Count == 0
-                    && !cls.Contains("wt-proc-name", StringComparison.Ordinal))
+                if (element.Children.Count == 0)
                 {
                     string text = element.TextContent;
-                    if (HasCjk(text) && !dataTexts.Contains(text) && !IsDataText(text, dataTexts))
+                    if (HasCjk(text)
+                        && !dataTexts.Contains(text)
+                        && !IsDataText(text, dataTexts)
+                        && !(cls.Contains("wt-proc-name", StringComparison.Ordinal) && IsProcessDataText(text)))
                     {
                         misses.Add($"[{state}] text: {text}");
                     }
@@ -461,8 +491,8 @@ internal static class Program
                 {
                     string? value = element.GetAttribute(attr);
                     if (!string.IsNullOrEmpty(value) && HasCjk(value)
-                        && !cls.Contains("wt-proc-name", StringComparison.Ordinal)
-                        && !IsDataText(value, dataTexts))
+                        && !IsDataText(value, dataTexts)
+                        && !(cls.Contains("wt-proc-name", StringComparison.Ordinal) && IsProcessDataText(value)))
                     {
                         misses.Add($"[{state}] {attr}: {value}");
                     }
@@ -807,16 +837,48 @@ internal static class Program
         return false;
     }
 
-    private static int CompareGolden(string generatedDir, string baselineDir, int maxDiffPixels)
+    private static int CompareGolden(string generatedDir, string baselineDir, int maxDiffPixels, bool quiet = false)
     {
+        void Report(string message)
+        {
+            if (!quiet)
+            {
+                Console.Error.WriteLine(message);
+            }
+        }
+
         if (!Directory.Exists(baselineDir))
         {
-            Console.Error.WriteLine("Golden baseline directory not found: " + Path.GetFullPath(baselineDir));
+            Report("Golden baseline directory not found: " + Path.GetFullPath(baselineDir));
             return 2;
         }
 
         string[] files = Directory.GetFiles(baselineDir, "*.png");
         Array.Sort(files, StringComparer.Ordinal);
+        if (files.Length == 0)
+        {
+            Report("Golden baseline directory is empty (no PNG files): " + Path.GetFullPath(baselineDir));
+            return 1;
+        }
+
+        var baselineNames = new HashSet<string>(StringComparer.Ordinal);
+        for (int i = 0; i < files.Length; i++)
+        {
+            baselineNames.Add(Path.GetFileName(files[i]));
+        }
+
+        var generatedNames = new HashSet<string>(StringComparer.Ordinal);
+        string[] generatedFiles = Directory.GetFiles(generatedDir, "*.png");
+        for (int i = 0; i < generatedFiles.Length; i++)
+        {
+            string generatedName = Path.GetFileName(generatedFiles[i]);
+            generatedNames.Add(generatedName);
+            if (!baselineNames.Contains(generatedName))
+            {
+                Report("UNEXPECTED generated image (not in baseline): " + generatedName);
+            }
+        }
+
         int failed = 0;
         foreach (string baselinePath in files)
         {
@@ -824,7 +886,7 @@ internal static class Program
             string generatedPath = Path.Combine(generatedDir, name);
             if (!File.Exists(generatedPath))
             {
-                Console.Error.WriteLine("MISSING generated image: " + name);
+                Report("MISSING generated image: " + name);
                 failed++;
                 continue;
             }
@@ -832,16 +894,17 @@ internal static class Program
             (bool ok, string message) = ComparePng(baselinePath, generatedPath, maxDiffPixels);
             if (!ok)
             {
-                Console.Error.WriteLine("DIFF " + name + ": " + message);
+                Report("DIFF " + name + ": " + message);
                 failed++;
             }
         }
 
+        failed += generatedNames.Count(name => !baselineNames.Contains(name));
         if (failed > 0)
         {
-            Console.Error.WriteLine(string.Create(
+            Report(string.Create(
                 System.Globalization.CultureInfo.InvariantCulture,
-                $"Golden check failed: {failed}/{files.Length} images differ (tolerance {maxDiffPixels} px)"));
+                $"Golden check failed: {failed} mismatch(es) against {files.Length} baseline images (tolerance {maxDiffPixels} px)"));
             return 1;
         }
 
@@ -851,8 +914,157 @@ internal static class Program
         return 0;
     }
 
+    private static (bool Ok, string Message) ValidateImage(string path)
+    {
+        using Bitmap bitmap = PngCodec.Load(path);
+        if (bitmap.Width <= 0 || bitmap.Height <= 0)
+        {
+            return (false, "image has zero dimensions");
+        }
+
+        byte[] row = new byte[bitmap.Width * 4];
+        int firstColor = -1;
+        bool hasOpaque = false;
+        bool hasSecondColor = false;
+        for (int y = 0; y < bitmap.Height && !hasSecondColor; y++)
+        {
+            System.Runtime.InteropServices.Marshal.Copy(bitmap.Address + y * bitmap.RowBytes, row, 0, row.Length);
+            for (int x = 0; x < bitmap.Width; x++)
+            {
+                int index = x * 4;
+                if (row[index + 3] == 0)
+                {
+                    continue;
+                }
+
+                hasOpaque = true;
+                int color = row[index] | (row[index + 1] << 8) | (row[index + 2] << 16);
+                if (firstColor < 0)
+                {
+                    firstColor = color;
+                }
+                else if (color != firstColor)
+                {
+                    hasSecondColor = true;
+                    break;
+                }
+            }
+        }
+
+        if (!hasOpaque)
+        {
+            return (false, "image is fully transparent");
+        }
+
+        if (!hasSecondColor)
+        {
+            return (false, "image is a single flat color (blank/all-white render)");
+        }
+
+        return (true, string.Empty);
+    }
+
+    private static int RunSelfTest()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "wintask-golden-selftest-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            string baseline = Path.Combine(root, "baseline");
+            string generated = Path.Combine(root, "generated");
+            Directory.CreateDirectory(baseline);
+            Directory.CreateDirectory(generated);
+
+            bool emptyFailed = CompareGolden(generated, baseline, 0, quiet: true) != 0;
+
+            WritePatternPng(Path.Combine(baseline, "a.png"), 8, 8);
+            WritePatternPng(Path.Combine(baseline, "b.png"), 8, 8);
+            WritePatternPng(Path.Combine(generated, "a.png"), 8, 8);
+            bool missingFailed = CompareGolden(generated, baseline, 0, quiet: true) != 0;
+
+            WritePatternPng(Path.Combine(generated, "b.png"), 8, 8);
+            WritePatternPng(Path.Combine(generated, "extra.png"), 8, 8);
+            bool extraFailed = CompareGolden(generated, baseline, 0, quiet: true) != 0;
+
+            File.Delete(Path.Combine(generated, "extra.png"));
+            WriteSolidPng(Path.Combine(generated, "a.png"), 8, 8, 255, 255, 255, 255);
+            bool singleColorFailed = CompareGolden(generated, baseline, 0, quiet: true) != 0;
+
+            WriteSolidPng(Path.Combine(generated, "a.png"), 8, 8, 0, 0, 0, 0);
+            bool transparentFailed = CompareGolden(generated, baseline, 0, quiet: true) != 0;
+
+            WritePatternPng(Path.Combine(generated, "a.png"), 8, 8);
+            bool validPassed = CompareGolden(generated, baseline, 0, quiet: true) == 0;
+
+            bool allOk = emptyFailed && missingFailed && extraFailed && singleColorFailed && transparentFailed && validPassed;
+            Console.WriteLine(string.Create(
+                System.Globalization.CultureInfo.InvariantCulture,
+                $"Golden self-test: empty={emptyFailed} missing={missingFailed} extra={extraFailed} singleColor={singleColorFailed} transparent={transparentFailed} valid={validPassed}"));
+            return allOk ? 0 : 1;
+        }
+        finally
+        {
+            try
+            {
+                if (Directory.Exists(root))
+                {
+                    Directory.Delete(root, recursive: true);
+                }
+            }
+            catch (IOException)
+            {
+            }
+        }
+    }
+
+    private static void WriteSolidPng(string path, int width, int height, byte r, byte g, byte b, byte a)
+    {
+        byte[] pixels = new byte[width * height * 4];
+        for (int i = 0; i < pixels.Length; i += 4)
+        {
+            pixels[i] = r;
+            pixels[i + 1] = g;
+            pixels[i + 2] = b;
+            pixels[i + 3] = a;
+        }
+
+        using Bitmap bitmap = Bitmap.FromRgbaUnpremultiplied(pixels, PixelSize.FromSize(new Size(width, height), 1f), PixelFormat.Rgba8888);
+        PngCodec.Save(bitmap, path);
+    }
+
+    private static void WritePatternPng(string path, int width, int height)
+    {
+        byte[] pixels = new byte[width * height * 4];
+        for (int y = 0; y < height; y++)
+        {
+            for (int x = 0; x < width; x++)
+            {
+                int index = (y * width + x) * 4;
+                bool left = x < width / 2;
+                pixels[index] = (byte)(left ? 32 : 220);
+                pixels[index + 1] = (byte)(left ? 64 : 120);
+                pixels[index + 2] = (byte)(left ? 180 : 40);
+                pixels[index + 3] = 255;
+            }
+        }
+
+        using Bitmap bitmap = Bitmap.FromRgbaUnpremultiplied(pixels, PixelSize.FromSize(new Size(width, height), 1f), PixelFormat.Rgba8888);
+        PngCodec.Save(bitmap, path);
+    }
+
     private static (bool Ok, string Message) ComparePng(string expectedPath, string actualPath, int maxDiffPixels)
     {
+        (bool expectedValid, string expectedMessage) = ValidateImage(expectedPath);
+        if (!expectedValid)
+        {
+            return (false, "invalid baseline image: " + expectedMessage);
+        }
+
+        (bool actualValid, string actualMessage) = ValidateImage(actualPath);
+        if (!actualValid)
+        {
+            return (false, "invalid generated image: " + actualMessage);
+        }
+
         using Bitmap expected = PngCodec.Load(expectedPath);
         using Bitmap actual = PngCodec.Load(actualPath);
         if (expected.Width != actual.Width || expected.Height != actual.Height)
