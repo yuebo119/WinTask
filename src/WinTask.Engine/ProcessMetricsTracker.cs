@@ -23,9 +23,14 @@ public sealed class ProcessMetricsTracker
     private const int RejectMissingOrInvalid = 2;
     private const int RejectSystemHost = 3;
     private const int RejectCycle = 4;
+    private const int OverlayRejectPidReused = 0;
+    private const int OverlayRejectLateBeforeProcess = 1;
+    private const long OverlayGenerationToleranceMs = 2_000;
+    private const long FileTimeEpochOffsetMs = 11_644_473_600_000L;
     private string?[] _baseKeys = [];
     private ProcessIdentitySource[] _baseSources = [];
     private readonly long[] _workUnitRejections = new long[5];
+    private readonly long[] _overlayRejections = new long[2];
 
     public int TrackedCount => _previous.Count;
 
@@ -44,6 +49,12 @@ public sealed class ProcessMetricsTracker
     /// <summary>Diagnostics: owner chain cycle or depth limit exceeded.</summary>
     public long WorkUnitRejectedCycle => Interlocked.Read(ref _workUnitRejections[RejectCycle]);
 
+    /// <summary>Overlay assignments dropped because the PID now belongs to a newer ProcessKey.</summary>
+    public long OverlayRejectedPidReused => Interlocked.Read(ref _overlayRejections[OverlayRejectPidReused]);
+
+    /// <summary>Overlay assignments dropped because the sample predates the current process creation time.</summary>
+    public long OverlayRejectedLateBeforeProcess => Interlocked.Read(ref _overlayRejections[OverlayRejectLateBeforeProcess]);
+
     /// <summary>Computes rates and writes directly into the target column buffer (no per-row objects).</summary>
     public int BuildColumns(
         RawProcessBatch batch,
@@ -52,7 +63,9 @@ public sealed class ProcessMetricsTracker
         IReadOnlyDictionary<ProcessKey, ProcessMetadata>? metadata,
         double deltaSeconds,
         ProcessColumns columns,
-        WorkUnitOwnershipBatch? workUnit = null)
+        WorkUnitOwnershipBatch? workUnit = null,
+        long gpuSampledAtUnixMs = 0,
+        long networkSampledAtUnixMs = 0)
     {
         ArgumentNullException.ThrowIfNull(batch);
         ArgumentNullException.ThrowIfNull(columns);
@@ -171,12 +184,19 @@ public sealed class ProcessMetricsTracker
             // with certainty: when a PID now belongs to a different ProcessKey (creation time),
             // drop the attribution instead of charging the old process's sample to the new one.
             bool pidReused = _lastPidOwners.TryGetValue(raw.Key.Pid, out ProcessKey ownerKey) && !ownerKey.Equals(raw.Key);
+            bool networkAllowed = network is { IsReady: true } && !pidReused
+                && ProcessExistedAt(raw.Key, networkSampledAtUnixMs);
+            bool gpuAllowed = gpu is { IsReady: true } && !pidReused
+                && ProcessExistedAt(raw.Key, gpuSampledAtUnixMs);
+            RecordOverlayRejection(network is { IsReady: true }, networkAllowed, pidReused, raw.Key, networkSampledAtUnixMs);
+            RecordOverlayRejection(gpu is { IsReady: true }, gpuAllowed, pidReused, raw.Key, gpuSampledAtUnixMs);
+
             double? netMbps = null;
             long? netSendBps = null;
             long? netReceiveBps = null;
-            if (network is { IsReady: true } && !pidReused)
+            if (networkAllowed)
             {
-                if (network.Processes.TryGetValue(raw.Key.Pid, out NetworkRateSample rate))
+                if (network!.Processes.TryGetValue(raw.Key.Pid, out NetworkRateSample rate))
                 {
                     netMbps = rate.SendMbps + rate.ReceiveMbps;
                     netSendBps = rate.SendBytesPerSecond;
@@ -193,9 +213,9 @@ public sealed class ProcessMetricsTracker
             double? gpuPercent = null;
             string? gpuEngine = null;
             long? gpuDedicated = null;
-            if (gpu is { IsReady: true } && !pidReused)
+            if (gpuAllowed)
             {
-                if (gpu.Processes.TryGetValue(raw.Key.Pid, out ProcessGpuSample gpuSample))
+                if (gpu!.Processes.TryGetValue(raw.Key.Pid, out ProcessGpuSample gpuSample))
                 {
                     gpuPercent = gpuSample.UtilizationPercent;
                     gpuEngine = gpuSample.BusiestEngine;
@@ -490,7 +510,9 @@ public sealed class ProcessMetricsTracker
         int count,
         GpuBatch? gpu,
         PerProcessNetworkBatch? network,
-        WorkUnitOwnershipBatch? workUnit)
+        WorkUnitOwnershipBatch? workUnit,
+        long gpuSampledAtUnixMs = 0,
+        long networkSampledAtUnixMs = 0)
     {
         ArgumentNullException.ThrowIfNull(columns);
         int limit = Math.Min(Math.Min(Math.Max(count, 0), columns.Count), _baseKeys.Length);
@@ -518,13 +540,19 @@ public sealed class ProcessMetricsTracker
             uint pid = keys[i].Pid;
             _rowIndexByPid[pid] = i;
             bool pidReused = _lastPidOwners.TryGetValue(pid, out ProcessKey ownerKey) && !ownerKey.Equals(keys[i]);
+            bool networkAllowed = network is { IsReady: true } && !pidReused
+                && ProcessExistedAt(keys[i], networkSampledAtUnixMs);
+            bool gpuAllowed = gpu is { IsReady: true } && !pidReused
+                && ProcessExistedAt(keys[i], gpuSampledAtUnixMs);
+            RecordOverlayRejection(network is { IsReady: true }, networkAllowed, pidReused, keys[i], networkSampledAtUnixMs);
+            RecordOverlayRejection(gpu is { IsReady: true }, gpuAllowed, pidReused, keys[i], gpuSampledAtUnixMs);
 
             double? netMbps = null;
             long? netSend = null;
             long? netReceive = null;
-            if (network is { IsReady: true } && !pidReused)
+            if (networkAllowed)
             {
-                if (network.Processes.TryGetValue(pid, out NetworkRateSample rate))
+                if (network!.Processes.TryGetValue(pid, out NetworkRateSample rate))
                 {
                     netMbps = rate.SendMbps + rate.ReceiveMbps;
                     netSend = rate.SendBytesPerSecond;
@@ -545,9 +573,9 @@ public sealed class ProcessMetricsTracker
             double? gpuPercent = null;
             string? gpuEngine = null;
             long? gpuDedicated = null;
-            if (gpu is { IsReady: true } && !pidReused)
+            if (gpuAllowed)
             {
-                if (gpu.Processes.TryGetValue(pid, out ProcessGpuSample sample))
+                if (gpu!.Processes.TryGetValue(pid, out ProcessGpuSample sample))
                 {
                     gpuPercent = sample.UtilizationPercent;
                     gpuEngine = sample.BusiestEngine;
@@ -573,6 +601,45 @@ public sealed class ProcessMetricsTracker
         {
             ApplyWorkUnitOwnership(workUnit, limit, columns.Names, columns.Paths, keys, columns.SessionIds, groupKeys, identitySources, workUnitOwnerPids);
         }
+    }
+
+    private static bool ProcessExistedAt(ProcessKey key, long sampledAtUnixMs)
+    {
+        if (sampledAtUnixMs <= 0)
+        {
+            return true;
+        }
+
+        // Synthetic/legacy keys created in tests use small relative values that are not FILETIME
+        // wall-clock timestamps; only real process keys (post-1970 FILETIME) are comparable with
+        // overlay sample timestamps.
+        if (key.CreationTime100ns < FileTimeEpochOffsetMs * 10_000L)
+        {
+            return true;
+        }
+
+        long creationUnixMs = (key.CreationTime100ns / 10_000L) - FileTimeEpochOffsetMs;
+        return creationUnixMs > 0 && creationUnixMs <= sampledAtUnixMs + OverlayGenerationToleranceMs;
+    }
+
+    private void RecordOverlayRejection(
+        bool overlayUsable,
+        bool allowed,
+        bool pidReused,
+        ProcessKey key,
+        long sampledAtUnixMs)
+    {
+        if (!overlayUsable || allowed)
+        {
+            return;
+        }
+
+        int reason = pidReused
+            ? OverlayRejectPidReused
+            : sampledAtUnixMs > 0 && !ProcessExistedAt(key, sampledAtUnixMs)
+                ? OverlayRejectLateBeforeProcess
+                : OverlayRejectPidReused;
+        Interlocked.Increment(ref _overlayRejections[reason]);
     }
 
     private static HashSet<string>? FindInferredMultiAppFamilies(

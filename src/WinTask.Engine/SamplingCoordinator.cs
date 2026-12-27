@@ -907,7 +907,9 @@ public sealed class SamplingCoordinator : IDisposable
                     _metadata?.Snapshot(),
                     deltaSeconds,
                     snapshot.Columns,
-                    workUnit);
+                    workUnit,
+                    gpuSlot.SampledAtUnixMs,
+                    etwSlot.SampledAtUnixMs);
                 _meters.BuildColumnsMs.Add(ElapsedMs(buildStart));
                 snapshot.SetCount(rowCount);
                 cpu = ntBatch.Cpu with
@@ -971,7 +973,14 @@ public sealed class SamplingCoordinator : IDisposable
                 _meters.ColumnCopyMs.Add(ElapsedMs(copyStart));
                 snapshot.SetCount(_baseCount);
                 long overlaysStart = _timeProvider.GetTimestamp();
-                _tracker.ApplyOverlays(snapshot.Columns, _baseCount, gpu, etw, workUnit);
+                _tracker.ApplyOverlays(
+                    snapshot.Columns,
+                    _baseCount,
+                    gpu,
+                    etw,
+                    workUnit,
+                    gpuSlot.SampledAtUnixMs,
+                    etwSlot.SampledAtUnixMs);
                 _meters.ApplyOverlaysMs.Add(ElapsedMs(overlaysStart));
                 rowCount = _baseCount;
                 cpu = _baseCpu with
