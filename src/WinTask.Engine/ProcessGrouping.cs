@@ -263,7 +263,7 @@ public static partial class ProcessViewLogic
                 || !byPid.TryGetValue(row.ParentPid, out int parentIndex)
                 || isSystemHost[parentIndex]
                 || IsShellBoundaryRoot(rows[parentIndex])
-                || !IsValidParentLink(rows[parentIndex], row))
+                || !ProcessTopology.IsValidParentLink(rows[parentIndex], row))
             {
                 continue;
             }

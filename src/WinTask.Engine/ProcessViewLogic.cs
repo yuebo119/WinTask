@@ -500,56 +500,29 @@ public static partial class ProcessViewLogic
         ProcessGroupingMode groupingMode,
         string? query)
     {
-        var byPid = new Dictionary<uint, ProcessRowView>(rows.Count);
-        for (int i = 0; i < rows.Count; i++)
-        {
-            byPid[rows[i].Key.Pid] = rows[i];
-        }
-
-        var childrenByParent = new Dictionary<uint, List<ProcessRowView>>();
-        var roots = new List<ProcessRowView>();
-        for (int i = 0; i < rows.Count; i++)
-        {
-            ProcessRowView row = rows[i];
-            if (row.ParentPid == row.Key.Pid || !byPid.ContainsKey(row.ParentPid))
-            {
-                roots.Add(row);
-            }
-            else
-            {
-                if (!childrenByParent.TryGetValue(row.ParentPid, out List<ProcessRowView>? children))
-                {
-                    children = [];
-                    childrenByParent.Add(row.ParentPid, children);
-                }
-
-                children.Add(row);
-            }
-        }
-
-        SortRows(roots, sort);
-        foreach (List<ProcessRowView> children in childrenByParent.Values)
-        {
-            SortRows(children, sort);
-        }
+        // One O(N) topology index per build, with the same creation-time/lifetime parent validation
+        // used by application grouping and command collection.
+        ProcessTopologyIndex topology = ProcessTopology.Build(
+            rows,
+            (left, right) => Compare(rows[left], rows[right], sort, left, right));
 
         var visited = new HashSet<ProcessKey>();
         ProcessViewRow[] buffer = s_viewRowPool.Rent(rows.Count);
         int cursor = 0;
         try
         {
-            for (int i = 0; i < roots.Count; i++)
+            IReadOnlyList<int> rootIndices = topology.RootIndices;
+            for (int i = 0; i < rootIndices.Count; i++)
             {
-                VisitTree(roots[i], 0, childrenByParent, collapsedProcesses, expandedProcesses, groupingMode, visited, buffer, ref cursor, query);
+                VisitTree(topology, rootIndices[i], 0, collapsedProcesses, expandedProcesses, groupingMode, visited, buffer, ref cursor, query);
             }
 
             // Cycles or detached sub-graphs not reachable from roots are still shown at depth 0.
             for (int i = 0; i < rows.Count; i++)
             {
-                ProcessRowView row = rows[i];
-                if (!visited.Contains(row.Key))
+                if (!visited.Contains(topology.RowAt(i).Key))
                 {
-                    VisitTree(row, 0, childrenByParent, collapsedProcesses, expandedProcesses, groupingMode, visited, buffer, ref cursor, query);
+                    VisitTree(topology, i, 0, collapsedProcesses, expandedProcesses, groupingMode, visited, buffer, ref cursor, query);
                 }
             }
 
@@ -565,9 +538,9 @@ public static partial class ProcessViewLogic
     }
 
     private static void VisitTree(
-        ProcessRowView row,
+        ProcessTopologyIndex topology,
+        int rowIndex,
         int depth,
-        Dictionary<uint, List<ProcessRowView>> childrenByParent,
         IReadOnlySet<ProcessKey>? collapsedProcesses,
         IReadOnlySet<ProcessKey>? expandedProcesses,
         ProcessGroupingMode groupingMode,
@@ -576,12 +549,14 @@ public static partial class ProcessViewLogic
         ref int cursor,
         string? query)
     {
+        ProcessRowView row = topology.RowAt(rowIndex);
         if (!visited.Add(row.Key))
         {
             return;
         }
 
-        bool hasChildren = childrenByParent.TryGetValue(row.Key.Pid, out List<ProcessRowView>? children) && children.Count > 0;
+        IReadOnlyList<int> children = topology.ChildIndices(rowIndex);
+        bool hasChildren = children.Count > 0;
         bool expanded = query is not null || (expandedProcesses is not null
             ? expandedProcesses.Contains(row.Key)
             : collapsedProcesses is null || !collapsedProcesses.Contains(row.Key));
@@ -589,7 +564,7 @@ public static partial class ProcessViewLogic
             ProcessViewRowKind.Process,
             row,
             depth,
-            hasChildren ? children!.Count : 0,
+            children.Count,
             expanded,
             GroupKeyOf(row, groupingMode))
         {
@@ -605,38 +580,35 @@ public static partial class ProcessViewLogic
 
         if (!expanded)
         {
-            for (int i = 0; i < children!.Count; i++)
+            for (int i = 0; i < children.Count; i++)
             {
-                MarkSubtreeVisited(children[i], childrenByParent, visited);
+                MarkSubtreeVisited(topology, children[i], visited);
             }
 
             return;
         }
 
-        for (int i = 0; i < children!.Count; i++)
+        for (int i = 0; i < children.Count; i++)
         {
-            VisitTree(children[i], depth + 1, childrenByParent, collapsedProcesses, expandedProcesses, groupingMode, visited, output, ref cursor, query);
+            VisitTree(topology, children[i], depth + 1, collapsedProcesses, expandedProcesses, groupingMode, visited, output, ref cursor, query);
         }
     }
 
     private static void MarkSubtreeVisited(
-        ProcessRowView row,
-        Dictionary<uint, List<ProcessRowView>> childrenByParent,
+        ProcessTopologyIndex topology,
+        int rowIndex,
         HashSet<ProcessKey> visited)
     {
+        ProcessRowView row = topology.RowAt(rowIndex);
         if (!visited.Add(row.Key))
         {
             return;
         }
 
-        if (!childrenByParent.TryGetValue(row.Key.Pid, out List<ProcessRowView>? children))
-        {
-            return;
-        }
-
+        IReadOnlyList<int> children = topology.ChildIndices(rowIndex);
         for (int i = 0; i < children.Count; i++)
         {
-            MarkSubtreeVisited(children[i], childrenByParent, visited);
+            MarkSubtreeVisited(topology, children[i], visited);
         }
     }
 
@@ -1623,12 +1595,8 @@ public static partial class ProcessViewLogic
         row.Name.Equals("explorer.exe", StringComparison.OrdinalIgnoreCase)
         || row.Name.Equals("explorer", StringComparison.OrdinalIgnoreCase);
 
-    private static bool IsValidParentLink(ProcessRowView parent, ProcessRowView child)
-    {
-        return parent.StartTimeUtc is not { } parentStart
-            || child.StartTimeUtc is not { } childStart
-            || parentStart <= childStart;
-    }
+    private static bool IsValidParentLink(ProcessRowView parent, ProcessRowView child) =>
+        ProcessTopology.IsValidParentLink(parent, child);
 
     private static void SortRows(List<ProcessRowView> rows, ProcessSort sort)
     {

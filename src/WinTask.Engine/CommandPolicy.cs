@@ -191,56 +191,12 @@ public static class ProcessTreeLogic
     public static List<ProcessRow> CollectTree(IReadOnlyList<ProcessRow> rows, ProcessKey rootKey)
     {
         ArgumentNullException.ThrowIfNull(rows);
-        var byPid = new Dictionary<uint, List<ProcessRow>>();
-        ProcessRow? root = null;
-        for (int i = 0; i < rows.Count; i++)
+        ProcessTopologyIndex topology = ProcessTopology.Build(rows);
+        List<ProcessRowView> members = topology.GetSubtree(rootKey);
+        var result = new List<ProcessRow>(members.Count);
+        for (int i = 0; i < members.Count; i++)
         {
-            ProcessRow row = rows[i];
-            if (row.Key.Equals(rootKey))
-            {
-                root = row;
-            }
-
-            if (!byPid.TryGetValue(row.ParentPid, out List<ProcessRow>? children))
-            {
-                children = [];
-                byPid.Add(row.ParentPid, children);
-            }
-
-            children.Add(row);
-        }
-
-        var result = new List<ProcessRow>();
-        if (root is null)
-        {
-            return result;
-        }
-
-        var visited = new HashSet<ProcessKey>();
-        var stack = new Stack<ProcessRow>();
-        stack.Push(root);
-        while (stack.Count > 0)
-        {
-            ProcessRow current = stack.Pop();
-            if (!visited.Add(current.Key))
-            {
-                continue;
-            }
-
-            result.Add(current);
-            if (!byPid.TryGetValue(current.Key.Pid, out List<ProcessRow>? children))
-            {
-                continue;
-            }
-
-            for (int i = children.Count - 1; i >= 0; i--)
-            {
-                ProcessRow child = children[i];
-                if (!child.Key.Equals(current.Key) && !visited.Contains(child.Key))
-                {
-                    stack.Push(child);
-                }
-            }
+            result.Add(members[i].ToRow());
         }
 
         return result;
@@ -263,61 +219,8 @@ public static class ProcessTreeLogic
     public static List<ProcessRowView> CollectTreeViews(IReadOnlyList<ProcessRowView> rows, ProcessKey rootKey)
     {
         ArgumentNullException.ThrowIfNull(rows);
-        var byPid = new Dictionary<uint, List<ProcessRowView>>();
-        ProcessRowView root = default;
-        bool hasRoot = false;
-        for (int i = 0; i < rows.Count; i++)
-        {
-            ProcessRowView row = rows[i];
-            if (row.Key.Equals(rootKey))
-            {
-                root = row;
-                hasRoot = true;
-            }
-
-            if (!byPid.TryGetValue(row.ParentPid, out List<ProcessRowView>? children))
-            {
-                children = [];
-                byPid.Add(row.ParentPid, children);
-            }
-
-            children.Add(row);
-        }
-
-        var result = new List<ProcessRowView>();
-        if (!hasRoot)
-        {
-            return result;
-        }
-
-        var visited = new HashSet<ProcessKey>();
-        var stack = new Stack<ProcessRowView>();
-        stack.Push(root);
-        while (stack.Count > 0)
-        {
-            ProcessRowView current = stack.Pop();
-            if (!visited.Add(current.Key))
-            {
-                continue;
-            }
-
-            result.Add(current);
-            if (!byPid.TryGetValue(current.Key.Pid, out List<ProcessRowView>? children))
-            {
-                continue;
-            }
-
-            for (int i = children.Count - 1; i >= 0; i--)
-            {
-                ProcessRowView child = children[i];
-                if (!child.Key.Equals(current.Key) && !visited.Contains(child.Key))
-                {
-                    stack.Push(child);
-                }
-            }
-        }
-
-        return result;
+        ProcessTopologyIndex topology = ProcessTopology.Build(rows);
+        return topology.GetSubtree(rootKey);
     }
 
     public static bool ContainsProtectedViews(IReadOnlyList<ProcessRowView> rows, uint selfPid)

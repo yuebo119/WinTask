@@ -145,13 +145,30 @@ public sealed unsafe class WindowsProcessActionService : IProcessActionService, 
             return CommandOutcome.Fail(WinTaskErrorCodes.SourceFailed, "无法读取进程树", "tree");
         }
 
-        var byPid = new Dictionary<uint, TreeEntry>(entries.Length);
+        TreeEntry root = default;
+        bool hasRoot = false;
+        var childrenByParent = new Dictionary<uint, List<TreeEntry>>(entries.Length);
         for (int i = 0; i < entries.Length; i++)
         {
-            byPid[entries[i].Key.Pid] = entries[i];
+            TreeEntry entry = entries[i];
+            if (entry.Key.Equals(target))
+            {
+                root = entry;
+                hasRoot = true;
+            }
+            else if (entry.ParentPid != 0 && entry.ParentPid != entry.Key.Pid)
+            {
+                if (!childrenByParent.TryGetValue(entry.ParentPid, out List<TreeEntry>? siblings))
+                {
+                    siblings = [];
+                    childrenByParent.Add(entry.ParentPid, siblings);
+                }
+
+                siblings.Add(entry);
+            }
         }
 
-        if (!byPid.TryGetValue(target.Pid, out TreeEntry root) || !root.Key.Equals(target))
+        if (!hasRoot)
         {
             return CommandOutcome.Fail(WinTaskErrorCodes.ProcessGone, "目标进程已退出", "tree");
         }
@@ -174,12 +191,15 @@ public sealed unsafe class WindowsProcessActionService : IProcessActionService, 
             }
 
             members.Add(current.Key);
-            for (int i = 0; i < entries.Length; i++)
+            if (childrenByParent.TryGetValue(current.Key.Pid, out List<TreeEntry>? children))
             {
-                TreeEntry child = entries[i];
-                if (child.ParentPid == current.Key.Pid && !child.Key.Equals(current.Key) && !visited.Contains(child.Key))
+                for (int i = children.Count - 1; i >= 0; i--)
                 {
-                    stack.Push(child);
+                    TreeEntry child = children[i];
+                    if (!visited.Contains(child.Key) && ProcessTopology.IsValidParentLink(current.Key, child.Key))
+                    {
+                        stack.Push(child);
+                    }
                 }
             }
         }
