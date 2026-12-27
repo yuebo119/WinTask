@@ -519,7 +519,7 @@ public static partial class ProcessViewLogic
                 continue;
             }
 
-            string key = AllocateInternalTreeKey(data.Groups, baseKey, rows[rootIndex].Pid);
+            string key = AllocateInternalTreeKey(data.Groups, rowKeys, baseKey, rows[rootIndex].Pid);
             var group = new TreeGroup
             {
                 Key = key,
@@ -636,15 +636,19 @@ public static partial class ProcessViewLogic
         return false;
     }
 
-    private static string AllocateInternalTreeKey(List<TreeGroup> groups, string baseKey, uint rootPid)
+    private static string AllocateInternalTreeKey(
+        List<TreeGroup> groups,
+        Dictionary<ProcessKey, string> rowKeys,
+        string baseKey,
+        uint rootPid)
     {
-        if (!TryGetGroup(groups, baseKey, out _))
+        if (!KeyInUse(groups, rowKeys, baseKey))
         {
             return baseKey;
         }
 
         string candidate = baseKey + " (" + rootPid.ToString(CultureInfo.InvariantCulture) + ")";
-        if (!TryGetGroup(groups, candidate, out _))
+        if (!KeyInUse(groups, rowKeys, candidate))
         {
             return candidate;
         }
@@ -652,11 +656,33 @@ public static partial class ProcessViewLogic
         for (int suffix = 2; ; suffix++)
         {
             string next = candidate + " #" + suffix.ToString(CultureInfo.InvariantCulture);
-            if (!TryGetGroup(groups, next, out _))
+            if (!KeyInUse(groups, rowKeys, next))
             {
                 return next;
             }
         }
+    }
+
+    /// <summary>
+    /// A tree group's internal key must never reuse a key already assigned to another group or to
+    /// a single row: selection and display lookups otherwise treat independent processes as members.
+    /// </summary>
+    private static bool KeyInUse(List<TreeGroup> groups, Dictionary<ProcessKey, string> rowKeys, string key)
+    {
+        if (TryGetGroup(groups, key, out _))
+        {
+            return true;
+        }
+
+        foreach (string assigned in rowKeys.Values)
+        {
+            if (string.Equals(assigned, key, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static bool IsInsidePackageDirectory(string? packageFilePath, string? childPath)
