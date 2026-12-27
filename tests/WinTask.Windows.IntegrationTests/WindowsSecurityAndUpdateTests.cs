@@ -382,6 +382,8 @@ public sealed class WindowsSecurityAndUpdateTests
         bool menuShown = false;
         bool menuWindowVisible = false;
         bool menuHidden = false;
+        bool hoverLayoutMatched = false;
+        bool menuLayoutMatched = false;
         int invoked = 0;
         Exception? failure = null;
         var done = new ManualResetEventSlim();
@@ -407,18 +409,37 @@ public sealed class WindowsSecurityAndUpdateTests
 
                 using var tray = new WindowsTrayIcon
                 {
-                    HoverContentProvider = () => new TrayCard("WinTask", [
+                    HoverContentProvider = () => new TrayCard([
                     new TrayMetric("CPU", "12.5%", "内核 4.5% · 用户 8.0%", 0.125, "#3b82f6"),
                     new TrayMetric("内存", "50.0%", "已用 8.0 GB / 16.0 GB", 0.5, "#8b5cf6"),
                     new TrayMetric("进程", "324", "线程 1234 · 句柄 56789", null, "#10b981"),
-                ], TrayCardStatus.Live, "实时", "单击打开 WinTask · 右键菜单"),
+                ]),
                     ThemeDarkProvider = () => false,
                 };
                 tray.SetMenu([new TrayMenuEntry("打开 WinTask", () => invoked++), TrayMenuEntry.Separator, new TrayMenuEntry("退出", () => invoked += 10, Danger: true)]);
-                tray.ShowHoverForTest(new TrayCard("WinTask", [new TrayMetric("CPU", "12.5%", "内核 4.5% · 用户 8.0%", 0.125, "#3b82f6")], TrayCardStatus.Live, "实时", "单击打开 WinTask · 右键菜单"));
+                tray.ShowHoverForTest(new TrayCard([
+                    new TrayMetric("CPU", "12.5%", "内核 4.5% · 用户 8.0%", 0.125, "#3b82f6"),
+                    new TrayMetric("内存", "50.0%", "已用 8.0 GB / 16.0 GB", 0.5, "#8b5cf6"),
+                    new TrayMetric("进程", "324", "线程 1234 · 句柄 56789", null, "#10b981"),
+                ]));
                 hoverShown = tray.HoverVisibleForTest;
                 nint hoverWindow = WinTask.Windows.Interop.NativeMethods.FindWindowW("WinTaskTrayHostWindow", "WinTaskTrayHover");
                 bool hoverWindowVisible = hoverWindow != 0 && WinTask.Windows.Interop.NativeMethods.IsWindowVisible(hoverWindow) != 0;
+                if (hoverWindow != 0)
+                {
+                    double scale = WinTask.Windows.Interop.TrayNative.GetDpiForWindow(hoverWindow) / 96d;
+                    WinTask.Windows.Interop.TrayNative.GetWindowRect(hoverWindow, out var hoverRect);
+                    int hoverWidth = hoverRect.Right - hoverRect.Left;
+                    int hoverHeight = hoverRect.Bottom - hoverRect.Top;
+                    int expectedHoverHeight = ((int)Math.Round(14 * scale) * 2)
+                        + (int)Math.Round(48 * scale)
+                        + (int)Math.Round(48 * scale)
+                        + (int)Math.Round(38 * scale);
+                    hoverLayoutMatched = hoverHeight == expectedHoverHeight
+                        && hoverWidth >= (int)Math.Round(260 * scale)
+                        && hoverWidth <= (int)Math.Round(360 * scale);
+                }
+
                 Console.WriteLine($"hoverWindow=0x{hoverWindow:X} visible={hoverWindowVisible}");
                 tray.HideHoverForTest();
                 hoverHidden = !tray.HoverVisibleForTest;
@@ -427,6 +448,21 @@ public sealed class WindowsSecurityAndUpdateTests
                 menuShown = tray.MenuVisibleForTest;
                 nint menuWindow = WinTask.Windows.Interop.NativeMethods.FindWindowW("WinTaskTrayHostWindow", "WinTaskTrayMenu");
                 menuWindowVisible = menuWindow != 0 && WinTask.Windows.Interop.NativeMethods.IsWindowVisible(menuWindow) != 0;
+                if (menuWindow != 0)
+                {
+                    double scale = WinTask.Windows.Interop.TrayNative.GetDpiForWindow(menuWindow) / 96d;
+                    WinTask.Windows.Interop.TrayNative.GetWindowRect(menuWindow, out var menuRect);
+                    int menuWidth = menuRect.Right - menuRect.Left;
+                    int menuHeight = menuRect.Bottom - menuRect.Top;
+                    int expectedMenuHeight = ((int)Math.Round(8 * scale) * 2)
+                        + (int)Math.Round(34 * scale)
+                        + (int)Math.Round(9 * scale)
+                        + (int)Math.Round(34 * scale);
+                    menuLayoutMatched = menuHeight == expectedMenuHeight
+                        && menuWidth >= (int)Math.Round(160 * scale)
+                        && menuWidth <= (int)Math.Round(320 * scale);
+                }
+
                 tray.ClickMenuForTest(0);
                 menuHidden = !tray.MenuVisibleForTest;
                 tray.ShowMenuForTest();
@@ -451,6 +487,8 @@ public sealed class WindowsSecurityAndUpdateTests
         await Assert.That(menuShown).IsTrue();
         await Assert.That(menuWindowVisible).IsTrue();
         await Assert.That(menuHidden).IsTrue();
+        await Assert.That(hoverLayoutMatched).IsTrue().Because("hover card must show only CPU/memory/processes rows without title/status/hint chrome");
+        await Assert.That(menuLayoutMatched).IsTrue().Because("tray context menu must omit the header icon/title row");
         await Assert.That(invoked).IsEqualTo(11);
     }
 
@@ -638,7 +676,7 @@ public sealed class WindowsSecurityAndUpdateTests
             {
                 using var tray = new WindowsTrayIcon
                 {
-                    HoverContentProvider = () => new TrayCard("WinTask", [new TrayMetric("CPU", "1.0%", null, 0.01, "#3b82f6")], TrayCardStatus.Live, "实时", "单击打开 WinTask · 右键菜单"),
+                    HoverContentProvider = () => new TrayCard([new TrayMetric("CPU", "1.0%", null, 0.01, "#3b82f6")]),
                 };
                 posted = WinTask.Windows.Interop.TrayNative.PostMessageW(
                     tray.WindowHandleForTest,

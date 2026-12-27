@@ -1123,7 +1123,6 @@ CPU 集 {a} || CPU set {0}
 悬停托盘图标时只显示一张统一状态卡片（CPU/内存/进程与进度条、实时/暂停状态）；不再叠加系统原生提示 || Shows a single unified status card on tray hover (CPU/memory/processes with progress bars and live/paused state); no native tooltip is stacked on top
 数据过期 || Stale
 已用 || Used
-单击打开 WinTask · 右键菜单 || Click to open WinTask · Right-click for menu
 调整{0}列宽 || Resize {0} column
 打开所在文件夹 || Open folder
 找不到文件 || File not found

@@ -5,8 +5,8 @@ using WinTask.Domain;
 namespace WinTask.UI;
 
 /// <summary>
-/// Builds the single unified tray hover card (CPU / memory / processes with progress bars).
-/// The card replaces the old native tooltip + custom card duplication.
+/// Builds the tray hover card: live CPU / memory / processes rows with progress bars.
+/// The card intentionally carries only those three metric rows (no title, status or footer hint).
 /// </summary>
 public static class TrayStatusText
 {
@@ -17,16 +17,9 @@ public static class TrayStatusText
     public static TrayCard BuildCard(
         SystemMetrics system,
         int processCount,
-        LanguagePreference language = LanguagePreference.SimplifiedChinese,
-        TrayCardStatus status = TrayCardStatus.Live)
+        LanguagePreference language = LanguagePreference.SimplifiedChinese)
     {
         string T(string text) => Loc.TranslateFor(language, text);
-        string statusText = status switch
-        {
-            TrayCardStatus.Paused => T("已暂停"),
-            TrayCardStatus.Stale => T("数据过期"),
-            _ => T("实时"),
-        };
 
         double? cpu = system.Cpu.TotalPercent.HasValue ? system.Cpu.TotalPercent.Value : null;
         double? kernel = system.Cpu.KernelPercent.HasValue ? system.Cpu.KernelPercent.Value : null;
@@ -76,11 +69,6 @@ public static class TrayStatusText
             new TrayMetric(T("进程"), processCount.ToString(CultureInfo.InvariantCulture), processDetail, null, ProcessAccent),
         };
 
-        return new TrayCard(
-            "WinTask",
-            metrics,
-            status,
-            statusText,
-            T("单击打开 WinTask · 右键菜单"));
+        return new TrayCard(metrics);
     }
 }

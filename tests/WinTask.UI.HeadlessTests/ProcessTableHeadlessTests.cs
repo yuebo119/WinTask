@@ -6749,7 +6749,7 @@ public sealed class ProcessTableHeadlessTests
     }
 
     [Test]
-    public async Task TrayStatusText_builds_unified_hover_card()
+    public async Task TrayStatusText_builds_metrics_only_hover_card()
     {
         var system = new SystemMetrics
         {
@@ -6770,9 +6770,6 @@ public sealed class ProcessTableHeadlessTests
         };
 
         TrayCard card = TrayStatusText.BuildCard(system, 324);
-        await Assert.That(card.Title).IsEqualTo("WinTask");
-        await Assert.That(card.Status).IsEqualTo(TrayCardStatus.Live);
-        await Assert.That(card.StatusText).IsEqualTo("实时");
         await Assert.That(card.Metrics.Count).IsEqualTo(3);
         await Assert.That(card.Metrics[0].Label).IsEqualTo("CPU");
         await Assert.That(card.Metrics[0].Value).IsEqualTo("12.5%");
@@ -6786,19 +6783,11 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(card.Metrics[2].Value).IsEqualTo("324");
         await Assert.That(card.Metrics[2].Detail).Contains("线程 1234").And.Contains("句柄 56789");
         await Assert.That(card.Metrics[2].Ratio).IsNull();
-        await Assert.That(card.Hint).Contains("单击打开 WinTask");
-
-        TrayCard paused = TrayStatusText.BuildCard(system, 324, LanguagePreference.SimplifiedChinese, TrayCardStatus.Paused);
-        await Assert.That(paused.StatusText).IsEqualTo("已暂停");
-        TrayCard stale = TrayStatusText.BuildCard(system, 324, LanguagePreference.SimplifiedChinese, TrayCardStatus.Stale);
-        await Assert.That(stale.StatusText).IsEqualTo("数据过期");
 
         TrayCard english = TrayStatusText.BuildCard(system, 324, LanguagePreference.English);
-        await Assert.That(english.StatusText).IsEqualTo("Live");
         await Assert.That(english.Metrics[0].Detail).Contains("Kernel 4.5%").And.Contains("User 8.0%");
         await Assert.That(english.Metrics[1].Label).IsEqualTo("Memory");
         await Assert.That(english.Metrics[2].Label).IsEqualTo("Processes");
-        await Assert.That(english.Hint).Contains("Click to open WinTask");
 
         TrayCard unavailable = TrayStatusText.BuildCard(SystemMetrics.Unavailable, 0);
         await Assert.That(unavailable.Metrics[0].Value).IsEqualTo("—");

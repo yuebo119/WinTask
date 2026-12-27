@@ -1280,12 +1280,7 @@ public sealed class WinTaskApp : Application
             return null;
         }
 
-        TrayCardStatus status = bootstrap.Runtime.Sampler.IsPaused
-            ? TrayCardStatus.Paused
-            : DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - snapshot.TimestampUnixMs > 5000
-                ? TrayCardStatus.Stale
-                : TrayCardStatus.Live;
-        return TrayStatusText.BuildCard(snapshot.System, snapshot.Count, settings.Language.Preference, status);
+        return TrayStatusText.BuildCard(snapshot.System, snapshot.Count, settings.Language.Preference);
     }
 
     private static void ApplyTrayBitmap(WindowsTrayIcon tray, Bitmap bitmap)

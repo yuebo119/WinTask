@@ -699,3 +699,18 @@
   - 黄金新基线 `TestResults/golden-20261227-11` **75/75 自检逐像素一致**（原 70 张 + 5 张 800×520 紧凑截图）；相对 `golden-20261227-10` 30 张变更、40 张不变、新增 5 张，变更来自 960/1024/800 紧凑工具栏、历史 KPI 单行及 32 位徽章文字降对比；已人工查看中文 4 页 800×520、历史 800×520（5 KPI 单行）、英文 4 页 800×520 截图，均单行不溢出；英文 UI 扫描通过。
   - AOT 发布：因运行中的旧预览 PID 29824 锁定标准路径，本轮发布到 `artifacts/publish/win-x64-compact/WinTask.exe`：**30,691,840 字节**（较 §54 30,684,672 +7,168 字节），SHA-256 `89a64fcc5d14c74f9da862b9016b576f64e6ea9a5c7e018921e0b4d3c8b03433`；无旁置 DLL；`--version` 输出 `WinTask 0.3.0`；`--cli performance --json` 退出码 0、`schemaVersion=1`、`ok=true`；发布后已还原 6 个锁文件并复验 `--locked-mode`。
 - **未验证/限制**：当前运行中的 PID 29824 仍为上一版标准路径构建，本轮未关闭用户窗口；关闭后启动 `artifacts/publish/win-x64-compact/WinTask.exe` 查看新工具栏与徽章文字；英文 800×520 由真实文本引擎离屏黄金截图验证（Headless 几何测试因测试文本引擎按 1 em/字符测量过宽，仅对中文布局断言）；真实窗口悬停 `.wt-tip` 观感未人工验证；Win11 实机、200% DPI 与 7 天 soak 沿用既有未验证项。
+
+## 56. 托盘悬停卡片与右键菜单精简（2026-12-27）
+
+- **需求**：托盘显示窗口保持内容不变，去掉“单击打开 WinTask · 右键菜单”等文字说明与顶部图标/标题；鼠标悬停只显示 CPU、内存、进程三项实时动态数据；右键弹出菜单去掉顶部图标和标题行。
+- **实现**：
+  1. `TrayModels` 精简 `TrayCard` 为仅含 `Metrics`（移除 `Title`/`Status`/`StatusText`/`Hint` 与 `TrayCardStatus`）；`TrayStatusText.BuildCard` 只生成 CPU/内存/进程三项 `TrayMetric`（标签、值、明细、进度条比例、强调色及中英文文案保持不变）；`Program.BuildTrayHoverCard` 不再计算/传递状态；移除 `Localization/en.txt` 已无引用的“单击打开 WinTask · 右键菜单”词条。采样状态仍由主窗口状态栏显示。
+  2. `WindowsTrayIcon` 悬停卡片 `MeasureHover`/`PaintHover` 去除 32 DIP 标题行（W 图块、`WinTask` 标题、实时/暂停/过期状态点与文案）、标题分隔线、26 DIP 页脚提示、页脚分隔线与 `_titleFont`；高度改为 `2×padding + Σ MetricRowHeight`（14×2 + 48 + 48 + 38 = **162 px** @96 DPI，原为 224 px），宽度计算仍夹取 260–360 px（示例 **264 px**），指标行绘制、明暗背景/边框/进度条与圆角不变。
+  3. 右键菜单移除 `MenuHeaderHeight`/`MenuHeaderDividerY`、顶部 W 图块、`WinTask` 标题行与标题分隔线；`MenuItemsTop = MenuPadding`（8 DIP），高度为 `2×padding + Σ 条目/分隔`（8×2 + 34 + 9 + 34 = **93 px** @96 DPI，原为 134 px），宽度按菜单文案自适应并夹取 160–320 px（原最小 208 px）；“打开 WinTask”/分隔线/“退出”（危险色）、悬停高亮、↑/↓/Enter/Esc 与失焦关闭行为保持。
+  4. 测试：Headless `TrayStatusText_builds_metrics_only_hover_card` 改为三项指标（值/明细/比例/中英文/Unavailable）断言；Windows 集成 `Tray_icon_host_creates_icon_and_hover_window` 更新模型构造并新增悬停窗口高度等于三项指标公式、菜单窗口高度等于“打开 34 + 分隔 9 + 退出 34 + 上下 8×2”公式的几何断言（证明无标题/页脚/菜单头部占用）；回调测试构造同步更新。
+- **验证**：
+  - Release 构建 **0 警告/0 错误**；全量测试 **444/444** 通过（Domain 21、Engine 146、Architecture 21、Windows 集成 93、UI Headless 163，0 失败/0 跳过；首次并行全量中 Engine 与 Windows 集成各有 1 项失败，单项目复跑 146/146、93/93 与全量重跑 444/444 均通过，未修改测试）；`dotnet format --verify-no-changes` 退出码 0；`dotnet restore WinTask.slnx --locked-mode` 通过；英文 UI 扫描通过（`--check-english`）；`dotnet list ... --vulnerable --include-transitive` 16 项目无已知漏洞。
+  - 黄金截图 `--check TestResults/golden-20261227-11` **75/75 逐像素一致**（本轮不改网页壳层/离屏截图）。
+  - 原生托盘视觉探针（`local/tray-probe.cs`，直接实例化 `WindowsTrayIcon` 并调用 `ShowHoverForTest`/`ShowMenuForTest`，经窗口 DC 捕获 GDI 实际输出）：浅色/暗色悬停卡片均为 **264×162**，仅见 CPU/内存/进程三行（标签/值/明细/进度条），无 W 图标、标题、状态标签、标题/页脚分隔线与说明文字；浅色/暗色菜单均为 **160×93**，仅见“打开 WinTask”/分隔线/“退出”，无顶部图标与标题行；已人工查看 `local/tray-hover-{light,dark}.png`、`local/tray-menu-{light,dark}.png`。
+  - AOT 发布：因运行中的旧预览 PID 29824 锁定标准路径，本轮发布到 `artifacts/publish/win-x64-tray/WinTask.exe`：**30,686,720 字节**（较 §55 30,691,840 减少 5,120 字节，对应移除标题/状态/提示绘制与 `_titleFont`），SHA-256 `920bd1abc95893dc41bdb2d842d6438b7adcc4e90403739e0b8a0a6450007c5e`；发布目录无旁置 DLL（0 个）；`--version` 输出 `WinTask 0.3.0`（退出码 0）；`--cli performance --json` 退出码 0、`schemaVersion=1`、`ok=true`；发布后已还原 6 个锁文件并复验 `--locked-mode`。
+- **未验证/限制**：运行中的 PID 29824 仍为旧版构建且未关闭；真实应用托盘悬停/右键点击交互需关闭旧预览后启动侧路径 AOT 或新版标准产物人工确认（GDI 探针已覆盖真实窗口尺寸与浅/暗绘制像素）；高分屏混排托盘多显示器定位沿用既有逻辑未新增实机矩阵；Win11 实机、200% DPI 与 7 天 soak 沿用既有未验证项。
