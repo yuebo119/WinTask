@@ -66,6 +66,22 @@ public sealed class PerformancePage : Component
     private double _coreGridViewportHeight;
     private int _lastUiResourceIndex = -1;
     private string? _lastResourceId;
+    private readonly State<int> _liveRevision = new(0);
+    private readonly State<int> _structureRevision = new(0);
+    private readonly ResourceCache _resourceCache = new();
+    private readonly Dictionary<string, PerformanceResource> _liveResourcesById = new(StringComparer.Ordinal);
+    private readonly List<Action> _liveUpdaters = [];
+    private AppModel? _subscribedModel;
+    private SnapshotView _liveSnapshot = SnapshotView.Empty;
+    private HardwareOverview _liveHardware = HardwareOverview.Empty;
+    private bool _liveHardwareLoading;
+    private UiState _liveUi = new();
+    private List<PerformanceResource> _liveResources = [];
+    private PerformanceResource? _liveCurrent;
+    private int _liveActiveIndex;
+    private int _chartWindow = 60;
+    private string _liveStructureKey = string.Empty;
+    private bool _hasLiveStructureKey;
 
     private const int CoreVirtualColumns = 8;
     private const double CoreVirtualRowHeight = 96d;
@@ -78,6 +94,9 @@ public sealed class PerformancePage : Component
 
     /// <summary>When true (live window), uptime advances from the snapshot timestamp to paint time.</summary>
     public bool LiveClock { get; set; }
+
+    /// <summary>Number of times the page skeleton was rebuilt from structural state (diagnostics/tests).</summary>
+    internal int StructureBuildCount { get; private set; }
 
     public PerformancePage()
     {
@@ -101,19 +120,144 @@ public sealed class PerformancePage : Component
         };
     }
 
+    protected override void OnMount()
+    {
+        base.OnMount();
+        SubscribeModel();
+    }
+
     protected override void OnUnmount()
     {
+        UnsubscribeModel();
         _sidebarSplitter.CancelActiveDrag();
         // Drop any transient element references so the unmounted page tree can be collected.
         _dragResourceCaptureTarget = null;
         _resourceItemRefs.Clear();
         _resourceRects.Clear();
+        _liveUpdaters.Clear();
         _coresScrollController = new ScrollController();
         _coreGridTotalRows = 0;
         _coreGridFirstRow = -1;
         _coreGridLastRow = -1;
         _coreGridViewportHeight = 0;
         base.OnUnmount();
+    }
+
+    private void SubscribeModel()
+    {
+        if (ReferenceEquals(_subscribedModel, Model))
+        {
+            return;
+        }
+
+        UnsubscribeModel();
+        _subscribedModel = Model;
+        if (_subscribedModel is not null)
+        {
+            _subscribedModel.SnapshotUiRefreshed += OnSnapshotUiRefreshed;
+        }
+    }
+
+    private void UnsubscribeModel()
+    {
+        if (_subscribedModel is not null)
+        {
+            _subscribedModel.SnapshotUiRefreshed -= OnSnapshotUiRefreshed;
+            _subscribedModel = null;
+        }
+    }
+
+    private void OnSnapshotUiRefreshed()
+    {
+        AppModel? model = Model;
+        if (model is null)
+        {
+            return;
+        }
+
+        string previousKey = _liveStructureKey;
+        bool hadKey = _hasLiveStructureKey;
+        RefreshLiveData(model, model.Ui.Peek(), model.Hardware.Peek(), model.HardwareLoading.Peek());
+        if (hadKey && !string.Equals(previousKey, _liveStructureKey, StringComparison.Ordinal))
+        {
+            _structureRevision.Value++;
+            return;
+        }
+
+        for (int i = 0; i < _liveUpdaters.Count; i++)
+        {
+            _liveUpdaters[i]();
+        }
+
+        _liveRevision.Value++;
+    }
+
+    private void RefreshLiveData(AppModel model, UiState ui, HardwareOverview hardware, bool hardwareLoading)
+    {
+        SnapshotView snapshot = model.Snapshot.Peek();
+        _liveSnapshot = snapshot;
+        _liveUi = ui;
+        _liveHardware = hardware;
+        _liveHardwareLoading = hardwareLoading;
+        _chartWindow = Math.Clamp(model.Settings.Refresh.ChartWindowSeconds, 60, 300);
+        List<PerformanceResource> resources = BuildResources(model, snapshot, hardware, includeSeries: true, cache: _resourceCache);
+        _liveResources = resources;
+        _liveResourcesById.Clear();
+        for (int i = 0; i < resources.Count; i++)
+        {
+            _liveResourcesById[resources[i].Id] = resources[i];
+        }
+
+        int requestedIndex = ui.ResourceIndex;
+        int index = requestedIndex >= 0 && requestedIndex < resources.Count ? requestedIndex : 0;
+        if (resources.Count > 0 && _lastResourceId is not null && _lastUiResourceIndex == requestedIndex)
+        {
+            bool sameAtRequested = index < resources.Count
+                && string.Equals(resources[index].Id, _lastResourceId, StringComparison.Ordinal);
+            if (!sameAtRequested)
+            {
+                int preserved = resources.FindIndex(resource => string.Equals(resource.Id, _lastResourceId, StringComparison.Ordinal));
+                index = preserved >= 0 ? preserved : 0;
+                if (preserved < 0)
+                {
+                    // Keep the missing id until the device returns; the caller only sees the fallback index.
+                    _lastUiResourceIndex = requestedIndex;
+                    _liveActiveIndex = index;
+                    _liveCurrent = resources.Count > 0 ? resources[index] : null;
+                    _liveStructureKey = BuildLiveStructureKey(resources, index, _liveCurrent);
+                    _hasLiveStructureKey = true;
+                    return;
+                }
+            }
+        }
+
+        _lastUiResourceIndex = requestedIndex;
+        _liveActiveIndex = index;
+        _liveCurrent = resources.Count > 0 ? resources[index] : null;
+        if (_liveCurrent is not null)
+        {
+            _lastResourceId = _liveCurrent.Id;
+        }
+
+        _liveStructureKey = BuildLiveStructureKey(resources, index, _liveCurrent);
+        _hasLiveStructureKey = true;
+    }
+
+    private static string BuildLiveStructureKey(List<PerformanceResource> resources, int activeIndex, PerformanceResource? current)
+    {
+        var builder = new StringBuilder(64);
+        for (int i = 0; i < resources.Count; i++)
+        {
+            if (i > 0)
+            {
+                builder.Append('|');
+            }
+
+            builder.Append(resources[i].Id).Append(':').Append(resources[i].Title).Append(':').Append(resources[i].ModelName);
+        }
+
+        builder.Append("#idx=").Append(activeIndex).Append("#cur=").Append(current?.Id ?? string.Empty);
+        return builder.ToString();
     }
 
     protected override Node Build()
@@ -141,36 +285,17 @@ public sealed class PerformancePage : Component
             return new Div { Class = "wt-page" };
         }
 
-        SnapshotView snapshot = model.Snapshot.Value;
+        StructureBuildCount++;
+        SubscribeModel();
+        _ = _structureRevision.Value;
         UiState ui = model.Ui.Value;
         HardwareOverview hardware = model.Hardware.Value;
         bool hardwareLoading = model.HardwareLoading.Value;
-
-        List<PerformanceResource> resources = BuildResources(model, snapshot, hardware);
-        int requestedIndex = ui.ResourceIndex;
-        int index = requestedIndex >= 0 && requestedIndex < resources.Count ? requestedIndex : 0;
-        bool temporaryFallback = false;
-        if (_lastResourceId is not null && _lastUiResourceIndex == requestedIndex)
-        {
-            bool sameAtRequested = index < resources.Count
-                && string.Equals(resources[index].Id, _lastResourceId, StringComparison.Ordinal);
-            if (!sameAtRequested)
-            {
-                // The selected device page disappeared (radio off, unavailable GPU, etc.) or a card
-                // before it vanished. Keep the same device if it merely shifted; otherwise fall back
-                // to the first resource while caching the missing id so a returning device restores it.
-                int preserved = resources.FindIndex(resource => string.Equals(resource.Id, _lastResourceId, StringComparison.Ordinal));
-                index = preserved >= 0 ? preserved : 0;
-                temporaryFallback = preserved < 0;
-            }
-        }
-
-        _lastUiResourceIndex = requestedIndex;
-        if (!temporaryFallback)
-        {
-            _lastResourceId = resources[index].Id;
-        }
-        PerformanceResource current = resources[index];
+        RefreshLiveData(model, ui, hardware, hardwareLoading);
+        SnapshotView snapshot = _liveSnapshot;
+        List<PerformanceResource> resources = _liveResources;
+        PerformanceResource current = _liveCurrent ?? new PerformanceResource("cpu", PerformanceResourceKind.Cpu, "C", "CPU", "—", "—", null, 100, [], [], null, 0, 0);
+        _liveUpdaters.Clear();
         if (current.Kind != PerformanceResourceKind.Cpu || ui.PerfDetail || ui.CpuChartMode != CpuChartMode.Logical)
         {
             _coreGridTotalRows = 0;
@@ -196,7 +321,7 @@ public sealed class PerformancePage : Component
                     Style = perfStyle,
                     Children =
                     [
-                        BuildSidebar(model, resources, index),
+                        BuildSidebar(model, resources, _liveActiveIndex),
                         _sidebarSplitter.Build(),
                         new Div
                         {
@@ -210,7 +335,15 @@ public sealed class PerformancePage : Component
         };
     }
 
-    public static List<PerformanceResource> BuildResources(AppModel model, SnapshotView snapshot, HardwareOverview? hardware = null, bool includeSeries = true)
+    public static List<PerformanceResource> BuildResources(AppModel model, SnapshotView snapshot, HardwareOverview? hardware = null, bool includeSeries = true) =>
+        BuildResources(model, snapshot, hardware, includeSeries, null);
+
+    private static List<PerformanceResource> BuildResources(
+        AppModel model,
+        SnapshotView snapshot,
+        HardwareOverview? hardware,
+        bool includeSeries,
+        ResourceCache? cache)
     {
         SystemMetrics system = snapshot.System;
         HardwareOverview hw = hardware ?? model.Hardware.Peek();
@@ -220,12 +353,12 @@ public sealed class PerformancePage : Component
 
         double? cpuPercent = system.Cpu.TotalPercent.HasValue ? system.Cpu.TotalPercent.Value : null;
         string cpuSubtitle = system.Cpu.CurrentFrequencyMhz.HasValue ? MetricFormatter.FormatFrequencyMhz(system.Cpu.CurrentFrequencyMhz.Value) : "—";
-        resources.Add(new PerformanceResource("cpu", PerformanceResourceKind.Cpu, "C", "CPU", cpuSubtitle, MetricFormatter.FormatPercent(cpuPercent), cpuPercent, 100, includeSeries ? Windowed(history.Cpu, window) : [], [], null, 0, 0));
+        AddResource(resources, cache, new PerformanceResource("cpu", PerformanceResourceKind.Cpu, "C", "CPU", cpuSubtitle, MetricFormatter.FormatPercent(cpuPercent), cpuPercent, 100, includeSeries ? WindowedCached(history.Cpu, window, cache) : [], [], null, 0, 0));
 
         double? memoryPercentNullable = system.Memory.UsedPercent;
         string memorySubtitle = (system.Memory.UsedBytes.HasValue ? MetricFormatter.FormatBytes(system.Memory.UsedBytes.Value) : "—")
             + " / " + (system.Memory.TotalBytes.HasValue ? MetricFormatter.FormatBytes(system.Memory.TotalBytes.Value) : "—");
-        resources.Add(new PerformanceResource("memory", PerformanceResourceKind.Memory, "M", "内存", memorySubtitle, MetricFormatter.FormatPercent(memoryPercentNullable), memoryPercentNullable, 100, includeSeries ? Windowed(history.Memory, window) : [], [], null, 1, 0));
+        AddResource(resources, cache, new PerformanceResource("memory", PerformanceResourceKind.Memory, "M", "内存", memorySubtitle, MetricFormatter.FormatPercent(memoryPercentNullable), memoryPercentNullable, 100, includeSeries ? WindowedCached(history.Memory, window, cache) : [], [], null, 1, 0));
 
         for (int i = 0; i < system.Disks.Count; i++)
         {
@@ -233,7 +366,7 @@ public sealed class PerformancePage : Component
             double? activity = disk.ActivityPercent.HasValue ? disk.ActivityPercent.Value : null;
             string diskKind = string.IsNullOrWhiteSpace(disk.MediaType) ? (disk.Model ?? "—") : disk.MediaType!;
             string subtitle = diskKind + " · 响应 " + MetricFormatter.FormatLatencyMs(disk.AverageResponseMs.HasValue ? disk.AverageResponseMs.Value : null);
-            resources.Add(new PerformanceResource(
+            AddResource(resources, cache, new PerformanceResource(
                 "disk-" + i.ToString(CultureInfo.InvariantCulture),
                 PerformanceResourceKind.Disk,
                 "D",
@@ -242,7 +375,7 @@ public sealed class PerformancePage : Component
                 MetricFormatter.FormatPercent(activity),
                 activity,
                 100,
-                includeSeries ? Windowed(history.Disk(i), window) : [],
+                includeSeries ? WindowedCached(history.Disk(i), window, cache) : [],
                 [],
                 null,
                 resources.Count,
@@ -258,8 +391,8 @@ public sealed class PerformancePage : Component
             }
 
             string key = string.IsNullOrEmpty(adapter.Name) ? i.ToString(CultureInfo.InvariantCulture) : adapter.Name;
-            IReadOnlyList<double?> receive = includeSeries ? Windowed(history.NetworkReceive(key), window) : [];
-            IReadOnlyList<double?> send = includeSeries ? Windowed(history.NetworkSend(key), window) : [];
+            IReadOnlyList<double?> receive = includeSeries ? WindowedCached(history.NetworkReceive(key), window, cache) : [];
+            IReadOnlyList<double?> send = includeSeries ? WindowedCached(history.NetworkSend(key), window, cache) : [];
             double total = (adapter.SendMbps.HasValue ? adapter.SendMbps.Value : 0) + (adapter.ReceiveMbps.HasValue ? adapter.ReceiveMbps.Value : 0);
             string? valueText = adapter.SendMbps.HasValue && adapter.ReceiveMbps.HasValue ? MetricFormatter.FormatNetworkRate(total) : MetricFormatter.NotAvailable;
             string subtitle = (adapter.IsVirtual ? "虚拟 · " : string.Empty)
@@ -283,7 +416,7 @@ public sealed class PerformancePage : Component
             }
 
             max = NiceMax(max);
-            resources.Add(new PerformanceResource(
+            AddResource(resources, cache, new PerformanceResource(
                 "net-" + i.ToString(CultureInfo.InvariantCulture),
                 PerformanceResourceKind.Network,
                 "N",
@@ -312,7 +445,7 @@ public sealed class PerformancePage : Component
             string subtitle = (gpu.IsSoftware ? "软件渲染 · " : string.Empty)
                 + "GPU " + i.ToString(CultureInfo.InvariantCulture)
                 + " · " + temperature;
-            resources.Add(new PerformanceResource(
+            AddResource(resources, cache, new PerformanceResource(
                 "gpu-" + i.ToString(CultureInfo.InvariantCulture),
                 PerformanceResourceKind.Gpu,
                 "G",
@@ -321,7 +454,7 @@ public sealed class PerformancePage : Component
                 MetricFormatter.FormatPercent(utilization),
                 utilization,
                 100,
-                includeSeries ? Windowed(history.Gpu(i), window) : [],
+                includeSeries ? WindowedCached(history.Gpu(i), window, cache) : [],
                 [],
                 null,
                 resources.Count,
@@ -334,7 +467,7 @@ public sealed class PerformancePage : Component
         {
             double? charge = battery.ChargePercent.HasValue ? battery.ChargePercent.Value : null;
             string subtitle = BatteryStateText(battery);
-            resources.Add(new PerformanceResource(
+            AddResource(resources, cache, new PerformanceResource(
                 "battery",
                 PerformanceResourceKind.Battery,
                 "B",
@@ -343,7 +476,7 @@ public sealed class PerformancePage : Component
                 MetricFormatter.FormatPercent(charge),
                 charge,
                 100,
-                includeSeries ? Windowed(history.BatteryCharge, window) : [],
+                includeSeries ? WindowedCached(history.BatteryCharge, window, cache) : [],
                 [],
                 null,
                 resources.Count,
@@ -358,7 +491,7 @@ public sealed class PerformancePage : Component
             int pairedBluetooth = bluetooth.Devices.Count;
             string BluetoothSubtitle = string.IsNullOrWhiteSpace(bluetooth.AdapterName) ? MetricFormatter.NotAvailable : bluetooth.AdapterName!;
             string BluetoothValue = string.Create(CultureInfo.InvariantCulture, $"{connectedBluetooth} 已连接 / {pairedBluetooth} 已配对");
-            resources.Add(new PerformanceResource(
+            AddResource(resources, cache, new PerformanceResource(
                 "bluetooth",
                 PerformanceResourceKind.Bluetooth,
                 "B",
@@ -377,7 +510,7 @@ public sealed class PerformancePage : Component
         if (system.Npu.IsPresent)
         {
             double? util = system.Npu.UtilizationPercent.HasValue ? system.Npu.UtilizationPercent.Value : null;
-            resources.Add(new PerformanceResource(
+            AddResource(resources, cache, new PerformanceResource(
                 "npu",
                 PerformanceResourceKind.Npu,
                 "N",
@@ -444,14 +577,51 @@ public sealed class PerformancePage : Component
         return nice * Math.Pow(10, exponent);
     }
 
-    private static IReadOnlyList<double?> Windowed(IReadOnlyList<double?> series, int seconds)
+    private static IReadOnlyList<double?> Windowed(IReadOnlyList<double?> series, int seconds) =>
+        WindowedCached(series, seconds, null);
+
+    private static IReadOnlyList<double?> WindowedCached(IReadOnlyList<double?> series, int seconds, ResourceCache? cache)
     {
         if (series.Count <= seconds)
         {
             return series;
         }
 
-        return new SeriesSliceView(series, series.Count - seconds, seconds);
+        if (cache is null)
+        {
+            return new SeriesSliceView(series, series.Count - seconds, seconds);
+        }
+
+        var key = (Source: series, Window: seconds);
+        if (!cache.SeriesViews.TryGetValue(key, out IReadOnlyList<double?>? view))
+        {
+            view = new SeriesSliceView(series, series.Count - seconds, seconds);
+            cache.SeriesViews[key] = view;
+        }
+
+        return view;
+    }
+
+    private static void AddResource(List<PerformanceResource> resources, ResourceCache? cache, PerformanceResource candidate)
+    {
+        if (cache is not null && cache.Previous.TryGetValue(candidate.Id, out PerformanceResource? previous) && previous == candidate)
+        {
+            resources.Add(previous);
+            return;
+        }
+
+        resources.Add(candidate);
+        if (cache is not null)
+        {
+            cache.Previous[candidate.Id] = candidate;
+        }
+    }
+
+    private sealed class ResourceCache
+    {
+        public Dictionary<string, PerformanceResource> Previous { get; } = new(StringComparer.Ordinal);
+
+        public Dictionary<(IReadOnlyList<double?> Source, int Window), IReadOnlyList<double?>> SeriesViews { get; } = new();
     }
 
     /// <summary>Zero-copy window over a live ring view (avoids copying 300 element arrays per series per build).</summary>
@@ -494,6 +664,89 @@ public sealed class PerformancePage : Component
         System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
     }
 
+    private static readonly PerformanceResource s_fallbackResource =
+        new("cpu", PerformanceResourceKind.Cpu, "C", "CPU", "—", "—", null, 100, [], [], null, 0, 0);
+
+    private Text LiveText(Func<SnapshotView, PerformanceResource, string> selector, string? className = null)
+    {
+        Text text = Text.Bind(() =>
+        {
+            _ = _liveRevision.Value;
+            PerformanceResource current = _liveCurrent ?? s_fallbackResource;
+            return Loc.T(selector(_liveSnapshot, current));
+        });
+        if (!string.IsNullOrEmpty(className))
+        {
+            text.Class = className;
+        }
+
+        return text;
+    }
+
+    private Text LiveResourceText(string resourceId, Func<PerformanceResource, string> selector, string? className = null)
+    {
+        Text text = Text.Bind(() =>
+        {
+            _ = _liveRevision.Value;
+            return _liveResourcesById.TryGetValue(resourceId, out PerformanceResource? live)
+                ? Loc.T(selector(live))
+                : string.Empty;
+        });
+        if (!string.IsNullOrEmpty(className))
+        {
+            text.Class = className;
+        }
+
+        return text;
+    }
+
+    private Node LiveRegion(Func<Node> content) => new LiveRegionHost
+    {
+        Revision = _liveRevision,
+        Content = content,
+        Language = Model?.Settings.Language.Preference ?? LanguagePreference.SimplifiedChinese,
+    };
+
+    private double ResolveLiveMax(string resourceId, double fallback) =>
+        _liveResourcesById.TryGetValue(resourceId, out PerformanceResource? live) ? live.ChartMax : fallback;
+
+    private PerformanceResource ResolveLiveResource(string resourceId, PerformanceResource fallback) =>
+        _liveResourcesById.TryGetValue(resourceId, out PerformanceResource? live) ? live : fallback;
+
+    private sealed class LiveRegionHost : Component
+    {
+        public State<int>? Revision { get; set; }
+
+        public Func<Node>? Content { get; set; }
+
+        public LanguagePreference Language { get; set; }
+
+        protected override Node Build()
+        {
+            if (Revision is not null)
+            {
+                _ = Revision.Value;
+            }
+
+            Loc.Use(Language);
+            return Loc.Apply(Content!.Invoke());
+        }
+
+        protected override bool PropsEqual(Component other) => false;
+
+        protected override void AdoptProps(Component other)
+        {
+            if (other is not LiveRegionHost region)
+            {
+                return;
+            }
+
+            Revision = region.Revision;
+            Content = region.Content;
+            Language = region.Language;
+        }
+    }
+
     private Node BuildSidebar(AppModel model, List<PerformanceResource> resources, int activeIndex)
     {
         _resourceItemRefs.Clear();
@@ -502,28 +755,15 @@ public sealed class PerformancePage : Component
         for (int i = 0; i < resources.Count; i++)
         {
             PerformanceResource resource = resources[i];
+            string resourceId = resource.Id;
             int captured = i;
             string color = ResourceColor(resource.Kind);
             bool network = resource.Kind == PerformanceResourceKind.Network;
             IReadOnlyList<double?>? seriesB = network && resource.SeriesB.Count > 0 ? resource.SeriesB : null;
-            string displayTitle = resource.Kind == PerformanceResourceKind.Gpu && !string.IsNullOrWhiteSpace(resource.ModelName)
-                ? resource.ModelName!
-                : resource.Title;
-            string localizedTitle = Loc.T(displayTitle);
-            string localizedValue = Loc.T(resource.ValueText);
+            string displayTitle = ResourceDisplayTitle(resource);
             var itemRef = new Ref<Element>();
             _resourceItemRefs.Add(itemRef);
-            string itemAria = localizedTitle + " " + localizedValue + (Loc.IsEnglish ? ", " : "，") + Loc.T("可拖动调整顺序");
-            string itemTitle = localizedTitle + " · " + localizedValue + "\n" + Loc.T("拖动调整顺序");
-            if (resource.Kind == PerformanceResourceKind.Cpu)
-            {
-                string frequencyTip = Loc.T(CpuFrequencyTooltipText);
-                itemAria = localizedTitle + " " + localizedValue
-                    + (Loc.IsEnglish ? ", " : "，") + Loc.T(resource.Subtitle)
-                    + (Loc.IsEnglish ? ", " : "，") + frequencyTip
-                    + (Loc.IsEnglish ? ", " : "，") + Loc.T("可拖动调整顺序");
-                itemTitle = localizedTitle + " · " + localizedValue + "\n" + Loc.T(resource.Subtitle) + " · " + frequencyTip + "\n" + Loc.T("拖动调整顺序");
-            }
+            BuildSidebarItemTexts(resource, out string itemAria, out string itemTitle);
 
             var item = new Div
             {
@@ -579,15 +819,19 @@ public sealed class PerformancePage : Component
                             Class = "wt-res-chart",
                             Children =
                             [
-                                Charts.MiniChart(
-                                    resource.SeriesA,
-                                    seriesB,
-                                    resource.ChartMax,
-                                    network ? "#3b82f6" : color,
-                                    network ? "#f59e0b" : null,
-                                    88,
-                                    50,
-                                    dark),
+                                new MiniChartView
+                                {
+                                    SeriesA = resource.SeriesA,
+                                    SeriesB = seriesB,
+                                    Max = resource.ChartMax,
+                                    MaxProvider = () => ResolveLiveMax(resourceId, resource.ChartMax),
+                                    ColorA = network ? "#3b82f6" : color,
+                                    ColorB = network ? "#f59e0b" : null,
+                                    Width = 88,
+                                    Height = 50,
+                                    Dark = dark,
+                                    LiveRevision = _liveRevision,
+                                },
                             ],
                         },
                     new Div
@@ -601,15 +845,26 @@ public sealed class PerformancePage : Component
                                 Children =
                                 [
                                     new Text(displayTitle) { Class = "wt-res-name" },
-                                    new Text(resource.ValueText) { Class = "wt-res-value" },
+                                    LiveResourceText(resourceId, static live => live.ValueText, "wt-res-value"),
                                 ],
                             },
-                            new Text(resource.Subtitle) { Class = "wt-res-sub" },
+                            LiveResourceText(resourceId, static live => live.Subtitle, "wt-res-sub"),
                         ],
                     },
                 ],
             };
             item.Attributes["title"] = itemTitle;
+            _liveUpdaters.Add(() =>
+            {
+                if (itemRef.Current is not { } element || !_liveResourcesById.TryGetValue(resourceId, out PerformanceResource? live))
+                {
+                    return;
+                }
+
+                BuildSidebarItemTexts(live, out string liveAria, out string liveTitle);
+                element.SetAttributeOverride("aria-label", liveAria);
+                element.SetAttributeOverride("title", liveTitle);
+            });
             list.Children.Add(item);
         }
 
@@ -622,6 +877,28 @@ public sealed class PerformancePage : Component
                 : string.Empty,
             Children = [list],
         };
+    }
+
+    private static string ResourceDisplayTitle(PerformanceResource resource) =>
+        resource.Kind == PerformanceResourceKind.Gpu && !string.IsNullOrWhiteSpace(resource.ModelName)
+            ? resource.ModelName!
+            : resource.Title;
+
+    private static void BuildSidebarItemTexts(PerformanceResource resource, out string itemAria, out string itemTitle)
+    {
+        string localizedTitle = Loc.T(ResourceDisplayTitle(resource));
+        string localizedValue = Loc.T(resource.ValueText);
+        itemAria = localizedTitle + " " + localizedValue + (Loc.IsEnglish ? ", " : "，") + Loc.T("可拖动调整顺序");
+        itemTitle = localizedTitle + " · " + localizedValue + "\n" + Loc.T("拖动调整顺序");
+        if (resource.Kind == PerformanceResourceKind.Cpu)
+        {
+            string frequencyTip = Loc.T(CpuFrequencyTooltipText);
+            itemAria = localizedTitle + " " + localizedValue
+                + (Loc.IsEnglish ? ", " : "，") + Loc.T(resource.Subtitle)
+                + (Loc.IsEnglish ? ", " : "，") + frequencyTip
+                + (Loc.IsEnglish ? ", " : "，") + Loc.T("可拖动调整顺序");
+            itemTitle = localizedTitle + " · " + localizedValue + "\n" + Loc.T(resource.Subtitle) + " · " + frequencyTip + "\n" + Loc.T("拖动调整顺序");
+        }
     }
 
     private void OnResourcePointerDown(PointerEvent e, int index)
@@ -972,13 +1249,13 @@ public sealed class PerformancePage : Component
         {
             // Bluetooth is strictly read-only: always the single overview layout, no PerfDetail
             // switch and no charts (BT-05); switching to another resource restores its PerfDetail.
-            nodes.Add(BuildBluetoothOverview(model, snapshot));
+            nodes.Add(LiveRegion(() => BuildBluetoothOverview(model, _liveSnapshot)));
             return nodes;
         }
 
         if (ui.PerfDetail)
         {
-            nodes.Add(BuildDetail(model, snapshot, ui, current, hardware, hardwareLoading));
+            nodes.Add(LiveRegion(() => BuildDetail(model, _liveSnapshot, _liveUi, _liveCurrent ?? current, _liveHardware, _liveHardwareLoading)));
         }
         else
         {
@@ -992,7 +1269,7 @@ public sealed class PerformancePage : Component
     {
         if (current.Kind == PerformanceResourceKind.Gpu)
         {
-            return BuildGpuOverview(model, snapshot, ui, current, hardware);
+            return LiveRegion(() => BuildGpuOverview(model, _liveSnapshot, _liveUi, _liveCurrent ?? current, _liveHardware, _liveRevision));
         }
 
         bool logicalCpu = current.Kind == PerformanceResourceKind.Cpu && ui.CpuChartMode == CpuChartMode.Logical;
@@ -1003,7 +1280,7 @@ public sealed class PerformancePage : Component
             [
                 BuildChartHead(model, snapshot, ui, current),
                 BuildChartBody(model, snapshot, ui, current),
-                BuildStatsCard(model, snapshot, current, hardware),
+                LiveRegion(() => BuildStatsCard(model, _liveSnapshot, _liveCurrent ?? current, _liveHardware)),
             ],
         };
     }
@@ -1011,7 +1288,7 @@ public sealed class PerformancePage : Component
     private static readonly Func<double?, string> FormatBytesValue = static value => MetricFormatter.FormatBytes(value);
     private static readonly Func<double?, string> FormatCompressedBytes = static value => MetricFormatter.FormatCompressedBytes(value);
 
-    private static Node BuildGpuOverview(AppModel model, SnapshotView snapshot, UiState ui, PerformanceResource resource, HardwareOverview hardware)
+    private static Node BuildGpuOverview(AppModel model, SnapshotView snapshot, UiState ui, PerformanceResource resource, HardwareOverview hardware, State<int>? liveRevision)
     {
         int window = Math.Clamp(model.Settings.Refresh.ChartWindowSeconds, 60, 300);
         bool dark = ShellPage.ResolveDark(model, ui);
@@ -1030,7 +1307,7 @@ public sealed class PerformancePage : Component
         string dedicatedPair = MetricFormatter.FormatMemoryPair(dedicatedUsed, dedicatedTotal > 0 ? dedicatedTotal : null);
         string sharedPair = MetricFormatter.FormatMemoryPair(sharedUsed, sharedTotal > 0 ? sharedTotal : null);
 
-        Node engineBlock = BuildGpuEnginesBlock(model, ui, index, engines, window, dark);
+        Node engineBlock = BuildGpuEnginesBlock(model, ui, index, engines, window, dark, liveRevision);
 
         var dedicatedBlock = new Div
         {
@@ -1061,6 +1338,7 @@ public sealed class PerformancePage : Component
                             Dark = dark,
                             SeriesALabel = "专用 GPU 内存",
                             FormatA = FormatBytesValue,
+                            LiveRevision = liveRevision,
                         },
                     ],
                 },
@@ -1096,6 +1374,7 @@ public sealed class PerformancePage : Component
                             Dark = dark,
                             SeriesALabel = "共享 GPU 内存",
                             FormatA = FormatBytesValue,
+                            LiveRevision = liveRevision,
                         },
                     ],
                 },
@@ -1134,7 +1413,8 @@ public sealed class PerformancePage : Component
         int adapterIndex,
         IReadOnlyList<GpuEngineSample> engines,
         int window,
-        bool dark)
+        bool dark,
+        State<int>? liveRevision)
     {
         var block = new Div { Class = "wt-gpu-block wt-gpu-engines-block" };
         if (engines.Count == 0)
@@ -1154,7 +1434,7 @@ public sealed class PerformancePage : Component
 
             bool menuOpen = ui.GpuEngineMenuAdapter == adapterIndex && ui.GpuEngineMenuSlot == GpuSingleEngineSlot;
             var singleGrid = new Div { Class = "wt-gpu-engines-grid cols-1 is-single" };
-            singleGrid.Children.Add(BuildGpuEngineCard(model, adapterIndex, GpuSingleEngineSlot, engine, engines, window, dark, menuOpen, rightColumn: false, single: true));
+            singleGrid.Children.Add(BuildGpuEngineCard(model, adapterIndex, GpuSingleEngineSlot, engine, engines, window, dark, menuOpen, rightColumn: false, single: true, liveRevision));
             block.Children.Add(singleGrid);
             return block;
         }
@@ -1171,7 +1451,7 @@ public sealed class PerformancePage : Component
 
             bool menuOpen = ui.GpuEngineMenuAdapter == adapterIndex && ui.GpuEngineMenuSlot == slot;
             bool rightColumn = cardCount > 1 && (slot % 2) == 1;
-            grid.Children.Add(BuildGpuEngineCard(model, adapterIndex, slot, engine, engines, window, dark, menuOpen, rightColumn, single: false));
+            grid.Children.Add(BuildGpuEngineCard(model, adapterIndex, slot, engine, engines, window, dark, menuOpen, rightColumn, single: false, liveRevision));
         }
 
         block.Children.Add(grid);
@@ -1188,7 +1468,8 @@ public sealed class PerformancePage : Component
         bool dark,
         bool menuOpen,
         bool rightColumn,
-        bool single)
+        bool single,
+        State<int>? liveRevision = null)
     {
         string utilization = MetricFormatter.FormatPercent(engine.UtilizationPercent);
         int capturedSlot = slot;
@@ -1245,6 +1526,7 @@ public sealed class PerformancePage : Component
                         Dark = dark,
                         SeriesALabel = engine.EngineType,
                         FormatA = FormatPercentValue,
+                        LiveRevision = liveRevision,
                     },
                 ],
             },
@@ -1603,15 +1885,10 @@ public sealed class PerformancePage : Component
         _sidebarRef.Current?.SetStyleOverride("--wt-perf-side-w", null);
     }
 
-    private static Node BuildHeader(AppModel model, SnapshotView snapshot, UiState ui, PerformanceResource current, HardwareOverview hardware)
+    private Node BuildHeader(AppModel model, SnapshotView snapshot, UiState ui, PerformanceResource current, HardwareOverview hardware)
     {
         if (current.Kind == PerformanceResourceKind.Bluetooth)
         {
-            BluetoothMetrics bluetooth = snapshot.System.Bluetooth;
-            int connected = CountConnectedBluetooth(bluetooth);
-            int paired = bluetooth.Devices.Count;
-            string adapterName = string.IsNullOrWhiteSpace(bluetooth.AdapterName) ? MetricFormatter.NotAvailable : bluetooth.AdapterName!;
-            string countText = string.Create(CultureInfo.InvariantCulture, $"{connected} / {paired}");
             return new Div
             {
                 Class = "wt-perf-head is-bluetooth",
@@ -1628,7 +1905,11 @@ public sealed class PerformancePage : Component
                                 Children =
                                 [
                                     new Div { Class = "wt-perf-head-left", Children = [new Text("蓝牙") { Class = "wt-perf-title" }] },
-                                    new Text(adapterName) { Class = "wt-perf-head-model" },
+                                    LiveText((snap, _) =>
+                                    {
+                                        BluetoothMetrics live = snap.System.Bluetooth;
+                                        return string.IsNullOrWhiteSpace(live.AdapterName) ? MetricFormatter.NotAvailable : live.AdapterName!;
+                                    }, "wt-perf-head-model"),
                                 ],
                             },
                             new Div
@@ -1637,7 +1918,11 @@ public sealed class PerformancePage : Component
                                 Children =
                                 [
                                     new Text("已配对和已连接的设备") { Class = "wt-perf-head-sub" },
-                                    new Text(countText) { Class = "wt-perf-head-sub is-count" },
+                                    LiveText((snap, _) =>
+                                    {
+                                        BluetoothMetrics live = snap.System.Bluetooth;
+                                        return string.Create(CultureInfo.InvariantCulture, $"{CountConnectedBluetooth(live)} / {live.Devices.Count}");
+                                    }, "wt-perf-head-sub is-count"),
                                 ],
                             },
                         ],
@@ -1667,44 +1952,12 @@ public sealed class PerformancePage : Component
             titleLine.Children.Add(BuildGpuEngineViewSeg(model, ui.GpuSingleEngineView));
         }
 
-        string subtitle;
-        string subtitleClass;
-        switch (current.Kind)
+        string subtitleClass = current.Kind switch
         {
-            case PerformanceResourceKind.Cpu:
-                subtitle = string.IsNullOrWhiteSpace(hardware.Cpu.Name) ? Loc.T("处理器") : hardware.Cpu.Name!;
-                subtitleClass = "wt-perf-head-model";
-                break;
-            case PerformanceResourceKind.Gpu:
-                GpuAdapterMetrics? gpu = current.SourceIndex >= 0 && current.SourceIndex < snapshot.System.Gpus.Count ? snapshot.System.Gpus[current.SourceIndex] : null;
-                subtitle = !string.IsNullOrWhiteSpace(gpu?.Name)
-                    ? gpu!.Name!
-                    : (string.IsNullOrWhiteSpace(current.ModelName) ? current.Title : current.ModelName!);
-                subtitleClass = "wt-perf-head-model";
-                break;
-            case PerformanceResourceKind.Disk:
-                DiskDeviceMetrics? disk = current.SourceIndex >= 0 && current.SourceIndex < snapshot.System.Disks.Count ? snapshot.System.Disks[current.SourceIndex] : null;
-                subtitle = string.IsNullOrWhiteSpace(disk?.Model) ? MetricFormatter.NotAvailable : disk!.Model!;
-                subtitleClass = "wt-perf-head-model";
-                break;
-            case PerformanceResourceKind.Network:
-                NetworkAdapterMetrics? adapter = current.SourceIndex >= 0 && current.SourceIndex < snapshot.System.NetworkAdapters.Count ? snapshot.System.NetworkAdapters[current.SourceIndex] : null;
-                subtitle = !string.IsNullOrWhiteSpace(adapter?.Description)
-                    ? adapter!.Description!
-                    : (!string.IsNullOrWhiteSpace(adapter?.Name) ? adapter!.Name! : MetricFormatter.NotAvailable);
-                subtitleClass = "wt-perf-head-model";
-                break;
-            case PerformanceResourceKind.Memory:
-                subtitle = (hardware.Memory.TotalBytes is { } total ? MetricFormatter.FormatBytes(total) : "—") + " 物理内存"
-                    + (hardware.Memory.UsedSlots is { } usedSlots ? string.Create(CultureInfo.InvariantCulture, $" · {usedSlots} / {(hardware.Memory.TotalSlots ?? usedSlots)} 插槽") : string.Empty);
-                subtitleClass = "wt-perf-head-sub";
-                break;
-            default:
-                subtitle = current.Subtitle;
-                subtitleClass = "wt-perf-head-sub";
-                break;
-        }
-
+            PerformanceResourceKind.Cpu or PerformanceResourceKind.Gpu or PerformanceResourceKind.Disk or PerformanceResourceKind.Network => "wt-perf-head-model",
+            _ => "wt-perf-head-sub",
+        };
+        Text subtitleNode = LiveText((snap, cur) => HeaderSubtitle(snap, cur, _liveHardware), subtitleClass);
         return new Div
         {
             Class = "wt-perf-head",
@@ -1713,10 +1966,37 @@ public sealed class PerformancePage : Component
                 new Div
                 {
                     Class = "wt-perf-head-main",
-                    Children = [titleLine, new Text(subtitle) { Class = subtitleClass }],
+                    Children = [titleLine, subtitleNode],
                 },
             ],
         };
+    }
+
+    private static string HeaderSubtitle(SnapshotView snapshot, PerformanceResource current, HardwareOverview hardware)
+    {
+        switch (current.Kind)
+        {
+            case PerformanceResourceKind.Cpu:
+                return string.IsNullOrWhiteSpace(hardware.Cpu.Name) ? "处理器" : hardware.Cpu.Name!;
+            case PerformanceResourceKind.Gpu:
+                GpuAdapterMetrics? gpu = current.SourceIndex >= 0 && current.SourceIndex < snapshot.System.Gpus.Count ? snapshot.System.Gpus[current.SourceIndex] : null;
+                return !string.IsNullOrWhiteSpace(gpu?.Name)
+                    ? gpu!.Name!
+                    : (string.IsNullOrWhiteSpace(current.ModelName) ? current.Title : current.ModelName!);
+            case PerformanceResourceKind.Disk:
+                DiskDeviceMetrics? disk = current.SourceIndex >= 0 && current.SourceIndex < snapshot.System.Disks.Count ? snapshot.System.Disks[current.SourceIndex] : null;
+                return string.IsNullOrWhiteSpace(disk?.Model) ? MetricFormatter.NotAvailable : disk!.Model!;
+            case PerformanceResourceKind.Network:
+                NetworkAdapterMetrics? adapter = current.SourceIndex >= 0 && current.SourceIndex < snapshot.System.NetworkAdapters.Count ? snapshot.System.NetworkAdapters[current.SourceIndex] : null;
+                return !string.IsNullOrWhiteSpace(adapter?.Description)
+                    ? adapter!.Description!
+                    : (!string.IsNullOrWhiteSpace(adapter?.Name) ? adapter!.Name! : MetricFormatter.NotAvailable);
+            case PerformanceResourceKind.Memory:
+                return (hardware.Memory.TotalBytes is { } total ? MetricFormatter.FormatBytes(total) : "—") + " 物理内存"
+                    + (hardware.Memory.UsedSlots is { } usedSlots ? string.Create(CultureInfo.InvariantCulture, $" · {usedSlots} / {(hardware.Memory.TotalSlots ?? usedSlots)} 插槽") : string.Empty);
+            default:
+                return current.Subtitle;
+        }
     }
 
     private static Div BuildGpuEngineViewSeg(AppModel model, bool single)
@@ -1808,52 +2088,59 @@ public sealed class PerformancePage : Component
         return button;
     }
 
-    private static Node BuildChartHead(AppModel model, SnapshotView snapshot, UiState ui, PerformanceResource resource)
+    private Node BuildChartHead(AppModel model, SnapshotView snapshot, UiState ui, PerformanceResource resource)
     {
         int window = Math.Clamp(model.Settings.Refresh.ChartWindowSeconds, 60, 300);
-        string tip = resource.Kind switch
+        PerformanceResourceKind kind = resource.Kind;
+        Node bigValueNode = LiveText((snap, cur) => kind switch
+        {
+            PerformanceResourceKind.Memory => MetricFormatter.FormatBytes(snap.System.Memory.UsedBytes.HasValue ? snap.System.Memory.UsedBytes.Value : null) + " / "
+                + MetricFormatter.FormatBytes(snap.System.Memory.TotalBytes.HasValue ? snap.System.Memory.TotalBytes.Value : null),
+            _ => cur.ValueText,
+        }, "wt-metric-big");
+        Node tipNode = LiveText((snap, cur) => kind switch
         {
             PerformanceResourceKind.Cpu => "当前 CPU 总利用率",
             PerformanceResourceKind.Memory => "已用内存 / 物理内存总量",
             PerformanceResourceKind.Disk => "磁盘活动时间占比",
             PerformanceResourceKind.Network => "接收与发送总吞吐量",
             PerformanceResourceKind.Gpu => "当前 GPU 利用率",
-            PerformanceResourceKind.Battery => "剩余电量 · " + BatteryStateText(MergeBattery(snapshot.System.Battery, model.Hardware.Peek().Battery)),
+            PerformanceResourceKind.Battery => "剩余电量 · " + BatteryStateText(MergeBattery(snap.System.Battery, _liveHardware.Battery)),
             PerformanceResourceKind.Npu => "当前 NPU 利用率",
             _ => "利用率",
-        };
-        string bigValue = resource.Kind switch
-        {
-            PerformanceResourceKind.Memory => MetricFormatter.FormatBytes(snapshot.System.Memory.UsedBytes.HasValue ? snapshot.System.Memory.UsedBytes.Value : null) + " / "
-                + MetricFormatter.FormatBytes(snapshot.System.Memory.TotalBytes.HasValue ? snapshot.System.Memory.TotalBytes.Value : null),
-            _ => resource.ValueText,
-        };
+        });
 
         var metricValue = new Div { Class = "wt-metric-value" };
-        metricValue.Children.Add(new Text(bigValue) { Class = "wt-metric-big" });
-        metricValue.Children.Add(new Div { Class = "wt-metric-tip", Children = [new Text(tip)] });
+        metricValue.Children.Add(bigValueNode);
+        metricValue.Children.Add(new Div { Class = "wt-metric-tip", Children = [tipNode] });
         var metricLine = new Div { Class = "wt-metric-line", Children = [metricValue] };
 
         var headLeft = new Div { Class = "wt-metric-head-left", Children = [metricLine] };
         var headRight = new Div { Class = "wt-metric-head-right" };
-        if (resource.Kind == PerformanceResourceKind.Cpu)
+        if (kind == PerformanceResourceKind.Cpu)
         {
             if (ui.ShowKernelTime && ui.CpuChartMode == CpuChartMode.Overall)
             {
+                Node totalNode = LiveText((snap, _) => MetricFormatter.FormatPercent(snap.System.Cpu.TotalPercent.HasValue ? snap.System.Cpu.TotalPercent.Value : null));
+                Node kernelNode = LiveText((snap, _) => MetricFormatter.FormatPercent(snap.System.Cpu.KernelPercent.HasValue ? snap.System.Cpu.KernelPercent.Value : null));
                 var cpuLegend = new Div { Class = "wt-legend" };
-                cpuLegend.Children.Add(LegendItem("#3b82f6", "总利用率", MetricFormatter.FormatPercent(snapshot.System.Cpu.TotalPercent.HasValue ? snapshot.System.Cpu.TotalPercent.Value : null)));
-                cpuLegend.Children.Add(LegendItem("#f59e0b", "内核时间", MetricFormatter.FormatPercent(snapshot.System.Cpu.KernelPercent.HasValue ? snapshot.System.Cpu.KernelPercent.Value : null)));
+                cpuLegend.Children.Add(LegendItemNode("#3b82f6", "总利用率", totalNode));
+                cpuLegend.Children.Add(LegendItemNode("#f59e0b", "内核时间", kernelNode));
                 headRight.Children.Add(cpuLegend);
             }
 
             headRight.Children.Add(BuildCpuModeSeg(model, ui.CpuChartMode));
         }
-        else if (resource.Kind == PerformanceResourceKind.Battery)
+        else if (kind == PerformanceResourceKind.Battery)
         {
-            BatteryMetrics battery = MergeBattery(snapshot.System.Battery, model.Hardware.Peek().Battery);
+            Node powerNode = LiveText((snap, _) =>
+            {
+                BatteryMetrics battery = MergeBattery(snap.System.Battery, _liveHardware.Battery);
+                return battery.DischargePowerWatts.HasValue ? MetricFormatter.FormatWatts(battery.DischargePowerWatts.Value) : MetricFormatter.NotAvailable;
+            });
             var legend = new Div { Class = "wt-legend" };
-            legend.Children.Add(LegendItem("#22c55e", "剩余电量", resource.ValueText));
-            legend.Children.Add(LegendItem("#f59e0b", "放电功率", battery.DischargePowerWatts.HasValue ? MetricFormatter.FormatWatts(battery.DischargePowerWatts.Value) : MetricFormatter.NotAvailable));
+            legend.Children.Add(LegendItemNode("#22c55e", "剩余电量", LiveText((_, cur) => cur.ValueText)));
+            legend.Children.Add(LegendItemNode("#f59e0b", "放电功率", powerNode));
             headRight.Children.Add(legend);
         }
 
@@ -1880,12 +2167,12 @@ public sealed class PerformancePage : Component
         if (resource.Kind == PerformanceResourceKind.Cpu && ui.CpuChartMode == CpuChartMode.Logical)
         {
             body.Class += " is-cores";
-            body.Children.Add(BuildCoresBlock(model, snapshot, expanded: true, window, dark));
+            body.Children.Add(LiveRegion(() => BuildCoresBlock(model, _liveSnapshot, expanded: true, window, dark)));
         }
         else if (resource.Kind == PerformanceResourceKind.Cpu && ui.CpuChartMode == CpuChartMode.Numa)
         {
             body.Class += " is-numa";
-            body.Children.Add(BuildNumaGrid(model, snapshot, window, dark));
+            body.Children.Add(LiveRegion(() => BuildNumaGrid(model, _liveSnapshot, window, dark, _liveRevision)));
         }
         else
         {
@@ -1893,12 +2180,16 @@ public sealed class PerformancePage : Component
             if (resource.Kind == PerformanceResourceKind.Battery)
             {
                 body.Class += " is-battery";
-                BatteryMetrics battery = MergeBattery(snapshot.System.Battery, model.Hardware.Peek().Battery);
                 string[] axis = BuildAxisLabels(100, network: false);
                 tile.Children.Add(BuildChartPlot(resource.SeriesA, null, 100, "#22c55e", null, window, Loc.ChartAria(resource.Title, window), axis,
                     dark, "剩余电量", FormatPercentValue, null, null));
                 body.Children.Add(tile);
-                body.Children.Add(BuildBatteryExtras(model, battery, window, dark));
+                body.Children.Add(LiveRegion(() =>
+                {
+                    SnapshotView liveSnapshot = _liveSnapshot;
+                    BatteryMetrics battery = MergeBattery(liveSnapshot.System.Battery, _liveHardware.Battery);
+                    return BuildBatteryExtras(model, battery, window, dark, _liveRevision);
+                }));
             }
             else
             {
@@ -1940,27 +2231,50 @@ public sealed class PerformancePage : Component
                     PerformanceResourceKind.Gpu => "利用率",
                     _ => resource.Title,
                 };
+                Func<double>? maxProvider = resource.Kind == PerformanceResourceKind.Network
+                    ? () => ResolveLiveMax(resource.Id, resource.ChartMax)
+                    : null;
                 tile.Children.Add(BuildChartPlot(resource.SeriesA, seriesB,
                     resource.ChartMax, color, colorSecond, window, Loc.ChartAria(resource.Title, window), axis,
-                    dark, labelA, formatA, labelB, formatB));
+                    dark, labelA, formatA, labelB, formatB, maxProvider, resource.Kind == PerformanceResourceKind.Network));
                 body.Children.Add(tile);
 
                 switch (resource.Kind)
                 {
                     case PerformanceResourceKind.Memory:
-                        body.Children.Add(BuildMemoryExtras(snapshot.System.Memory));
+                        body.Children.Add(LiveRegion(() => BuildMemoryExtras(_liveSnapshot.System.Memory)));
                         break;
                     case PerformanceResourceKind.Disk:
                         if (resource.SourceIndex >= 0 && resource.SourceIndex < snapshot.System.Disks.Count)
                         {
-                            body.Children.Add(BuildDiskExtras(model, snapshot.System.Disks[resource.SourceIndex], resource.SourceIndex, window, dark));
+                            int diskIndex = resource.SourceIndex;
+                            body.Children.Add(LiveRegion(() =>
+                            {
+                                SnapshotView liveSnapshot = _liveSnapshot;
+                                if (diskIndex < 0 || diskIndex >= liveSnapshot.System.Disks.Count)
+                                {
+                                    return new Div { Class = "wt-extra-block" };
+                                }
+
+                                return BuildDiskExtras(model, liveSnapshot.System.Disks[diskIndex], diskIndex, window, dark, _liveRevision);
+                            }));
                         }
 
                         break;
                     case PerformanceResourceKind.Gpu:
                         if (resource.SourceIndex >= 0 && resource.SourceIndex < snapshot.System.Gpus.Count)
                         {
-                            body.Children.Add(BuildGpuExtras(snapshot.System.Gpus[resource.SourceIndex]));
+                            int gpuIndex = resource.SourceIndex;
+                            body.Children.Add(LiveRegion(() =>
+                            {
+                                SnapshotView liveSnapshot = _liveSnapshot;
+                                if (gpuIndex < 0 || gpuIndex >= liveSnapshot.System.Gpus.Count)
+                                {
+                                    return new Div { Class = "wt-extra-block" };
+                                }
+
+                                return BuildGpuExtras(liveSnapshot.System.Gpus[gpuIndex]);
+                            }));
                         }
 
                         break;
@@ -1974,7 +2288,7 @@ public sealed class PerformancePage : Component
             {
                 e.PreventDefault();
                 e.StopPropagation();
-                model.OpenContextMenu(BuildChartMenu(model, ui, resource, e.Position.X, e.Position.Y));
+                model.OpenContextMenu(BuildChartMenu(model, ui, _liveCurrent ?? resource, e.Position.X, e.Position.Y));
             }
         };
         return body;
@@ -2002,7 +2316,7 @@ public sealed class PerformancePage : Component
             ? MetricFormatter.FormatBytes(totalBytes.Value * Math.Clamp(percent, 0, 100) / 100.0)
             : MetricFormatter.NotAvailable;
 
-    private static Node BuildChartPlot(
+    private Node BuildChartPlot(
         IReadOnlyList<double?> seriesA,
         IReadOnlyList<double?>? seriesB,
         double max,
@@ -2015,12 +2329,34 @@ public sealed class PerformancePage : Component
         string? seriesALabel,
         Func<double?, string>? formatA,
         string? seriesBLabel,
-        Func<double?, string>? formatB)
+        Func<double?, string>? formatB,
+        Func<double>? maxProvider = null,
+        bool networkAxis = false)
     {
         var yaxis = new Div { Class = "wt-chart-yaxis" };
-        for (int i = 0; i < axisLabels.Length; i++)
+        if (maxProvider is null)
         {
-            yaxis.Children.Add(new Text(axisLabels[i]));
+            for (int i = 0; i < axisLabels.Length; i++)
+            {
+                yaxis.Children.Add(new Text(axisLabels[i]));
+            }
+        }
+        else
+        {
+            for (int i = 0; i < axisLabels.Length; i++)
+            {
+                int tickIndex = i;
+                Text label = Text.Bind(() =>
+                {
+                    _ = _liveRevision.Value;
+                    double liveMax = Math.Max(0, maxProvider());
+                    double value = liveMax * (4 - tickIndex) / 4d;
+                    return Loc.T(networkAxis
+                        ? MetricFormatter.FormatNetworkRate(value)
+                        : value.ToString("0.#", CultureInfo.InvariantCulture) + "%");
+                });
+                yaxis.Children.Add(label);
+            }
         }
 
         var host = new Div
@@ -2042,6 +2378,8 @@ public sealed class PerformancePage : Component
                     SeriesBLabel = seriesBLabel,
                     FormatA = formatA,
                     FormatB = formatB,
+                    LiveRevision = _liveRevision,
+                    MaxProvider = maxProvider,
                 },
             ],
         };
@@ -2075,6 +2413,22 @@ public sealed class PerformancePage : Component
             item.Children.Add(new Span(value) { Class = "wt-legend-value" });
         }
 
+        return item;
+    }
+
+    private static Node LegendItemNode(string color, string label, Node valueNode)
+    {
+        var item = new Div { Class = "wt-legend-item" };
+        var dot = new Span { Class = "wt-legend-dot" };
+        dot.Style = "background:" + color + ";";
+        item.Children.Add(dot);
+        item.Children.Add(new Span(label));
+        if (valueNode is Text valueText)
+        {
+            valueText.Class = "wt-legend-value";
+        }
+
+        item.Children.Add(valueNode);
         return item;
     }
 
@@ -2320,7 +2674,7 @@ public sealed class PerformancePage : Component
         return best;
     }
 
-    private static Node BuildNumaGrid(AppModel model, SnapshotView snapshot, int window, bool dark)
+    private static Node BuildNumaGrid(AppModel model, SnapshotView snapshot, int window, bool dark, State<int>? liveRevision = null)
     {
         IReadOnlyList<CpuNumaNodeSample> nodes = snapshot.System.Cpu.NumaNodes;
         if (nodes.Count == 0)
@@ -2365,6 +2719,7 @@ public sealed class PerformancePage : Component
                                 FormatA = FormatPercentValue,
                                 Width = 320,
                                 Height = 110,
+                                LiveRevision = liveRevision,
                             },
                         ],
                     },
@@ -2452,7 +2807,7 @@ public sealed class PerformancePage : Component
         });
     }
 
-    private static Node BuildDiskExtras(AppModel model, DiskDeviceMetrics disk, int index, int window, bool dark)
+    private static Node BuildDiskExtras(AppModel model, DiskDeviceMetrics disk, int index, int window, bool dark, State<int>? liveRevision = null)
     {
         IReadOnlyList<double?> read = Windowed(model.History.DiskRead(index), window);
         IReadOnlyList<double?> write = Windowed(model.History.DiskWrite(index), window);
@@ -2503,6 +2858,7 @@ public sealed class PerformancePage : Component
                             FormatB = FormatByteRateValue,
                             Width = 620,
                             Height = 92,
+                            LiveRevision = liveRevision,
                         },
                     ],
                 },
@@ -2631,7 +2987,7 @@ public sealed class PerformancePage : Component
         return battery.IsCharging == true ? "充电中" : "使用中（放电）";
     }
 
-    private static Node BuildBatteryExtras(AppModel model, BatteryMetrics battery, int window, bool dark)
+    private static Node BuildBatteryExtras(AppModel model, BatteryMetrics battery, int window, bool dark, State<int>? liveRevision = null)
     {
         string remaining = battery.EstimatedRemainingMinutes.HasValue ? FormatMinutes(battery.EstimatedRemainingMinutes.Value) : MetricFormatter.NotAvailable;
         string powerText = battery.DischargePowerWatts.HasValue ? MetricFormatter.FormatWatts(battery.DischargePowerWatts.Value) : MetricFormatter.NotAvailable;
@@ -2683,6 +3039,7 @@ public sealed class PerformancePage : Component
                             FormatA = FormatWattsValue,
                             Width = 620,
                             Height = 92,
+                            LiveRevision = liveRevision,
                         },
                     ],
                 },

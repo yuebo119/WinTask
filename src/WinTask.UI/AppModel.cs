@@ -555,6 +555,12 @@ public sealed partial class AppModel
     /// </summary>
     public Action<Action>? PostToUi { get; set; }
 
+    /// <summary>
+    /// Raised on the UI thread after a new snapshot view has been published to <see cref="Snapshot"/>.
+    /// High-frequency pages use it to refresh bound values and paint surfaces without rebuilding the page tree.
+    /// </summary>
+    public event Action? SnapshotUiRefreshed;
+
     public Action<AppSettings>? SettingsChanged { get; set; }
 
     public int RefreshCount { get; private set; }
@@ -817,6 +823,7 @@ public sealed partial class AppModel
             PruneSelection(columns, count);
             Runtime.Meters.AddRefreshAllocated((long)GC.GetAllocatedBytesForCurrentThread() - allocatedBefore);
             Runtime.Meters.RefreshMs.Add(System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+            SnapshotUiRefreshed?.Invoke();
         }
         finally
         {

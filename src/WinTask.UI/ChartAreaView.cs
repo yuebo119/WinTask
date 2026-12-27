@@ -30,6 +30,7 @@ internal sealed class ChartAreaView : Component
     private int _layoutIndex = -1;
     private float _tipWidth;
     private float _tipHeight;
+    private double _effectiveMax = 1;
 
     public ChartAreaView()
     {
@@ -62,6 +63,12 @@ internal sealed class ChartAreaView : Component
 
     public float Height { get; set; } = 180;
 
+    /// <summary>Optional live revision state: changing it repaints this chart without rebuilding the page tree.</summary>
+    public State<int>? LiveRevision { get; set; }
+
+    /// <summary>Optional live scale provider evaluated on each paint refresh (e.g. auto-scaled network throughput).</summary>
+    public Func<double>? MaxProvider { get; set; }
+
     private int Count
     {
         get
@@ -78,12 +85,18 @@ internal sealed class ChartAreaView : Component
 
     protected override Node Build()
     {
+        if (LiveRevision is not null)
+        {
+            _ = LiveRevision.Value;
+        }
+
+        _effectiveMax = Math.Max(1, MaxProvider?.Invoke() ?? Max);
         return new Div
         {
             Class = "wt-chart-surface",
             Children =
             [
-                Charts.Area(SeriesA, SeriesB, Math.Max(1, Max), ColorA, ColorB, Width, Height, Dark),
+                Charts.Area(SeriesA, SeriesB, _effectiveMax, ColorA, ColorB, Width, Height, Dark),
                 new DrawingSurface
                 {
                     Class = "wt-chart-overlay",
@@ -116,7 +129,9 @@ internal sealed class ChartAreaView : Component
             && ReferenceEquals(FormatA, chart.FormatA)
             && ReferenceEquals(FormatB, chart.FormatB)
             && Width.Equals(chart.Width)
-            && Height.Equals(chart.Height);
+            && Height.Equals(chart.Height)
+            && ReferenceEquals(LiveRevision, chart.LiveRevision)
+            && ReferenceEquals(MaxProvider, chart.MaxProvider);
     }
 
     protected override void AdoptProps(Component other)
@@ -139,6 +154,8 @@ internal sealed class ChartAreaView : Component
         FormatB = chart.FormatB;
         Width = chart.Width;
         Height = chart.Height;
+        LiveRevision = chart.LiveRevision;
+        MaxProvider = chart.MaxProvider;
         _layoutIndex = -1;
     }
 
@@ -203,7 +220,7 @@ internal sealed class ChartAreaView : Component
         }
 
         DrawingContext dc = ctx.DrawingContext;
-        double max = Math.Max(1, Max);
+        double max = Math.Max(1, _effectiveMax);
         float plotTop = rect.Y + 2f;
         float plotHeight = Math.Max(1f, rect.Height - 4f);
         float x = rect.X + (count <= 1 ? 0f : rect.Width * index / (count - 1f));
@@ -328,4 +345,117 @@ internal sealed class ChartAreaView : Component
     }
 
     private readonly record struct TipLine(TextLayout Layout, Color? DotColor, bool IsTime);
+}
+
+/// <summary>Live mini chart used by the performance resource list; repaints only itself on snapshot revision changes.</summary>
+internal sealed class MiniChartView : Component
+{
+    public IReadOnlyList<double?> SeriesA { get; set; } = [];
+
+    public IReadOnlyList<double?>? SeriesB { get; set; }
+
+    public Func<double>? MaxProvider { get; set; }
+
+    public double Max { get; set; } = 1;
+
+    public string ColorA { get; set; } = "#3b82f6";
+
+    public string? ColorB { get; set; }
+
+    public float Width { get; set; } = 88;
+
+    public float Height { get; set; } = 50;
+
+    public bool Dark { get; set; }
+
+    public State<int>? LiveRevision { get; set; }
+
+    protected override Node Build()
+    {
+        if (LiveRevision is not null)
+        {
+            _ = LiveRevision.Value;
+        }
+
+        double max = Math.Max(1, MaxProvider?.Invoke() ?? Max);
+        return Charts.MiniChart(SeriesA, SeriesB, max, ColorA, ColorB, Width, Height, Dark);
+    }
+
+    protected override bool PropsEqual(Component other) =>
+        other is MiniChartView chart
+        && ReferenceEquals(SeriesA, chart.SeriesA)
+        && ReferenceEquals(SeriesB, chart.SeriesB)
+        && Max.Equals(chart.Max)
+        && ColorA == chart.ColorA
+        && ColorB == chart.ColorB
+        && Width.Equals(chart.Width)
+        && Height.Equals(chart.Height)
+        && Dark == chart.Dark
+        && ReferenceEquals(LiveRevision, chart.LiveRevision)
+        && ReferenceEquals(MaxProvider, chart.MaxProvider);
+
+    protected override void AdoptProps(Component other)
+    {
+        if (other is not MiniChartView chart)
+        {
+            return;
+        }
+
+        SeriesA = chart.SeriesA;
+        SeriesB = chart.SeriesB;
+        MaxProvider = chart.MaxProvider;
+        Max = chart.Max;
+        ColorA = chart.ColorA;
+        ColorB = chart.ColorB;
+        Width = chart.Width;
+        Height = chart.Height;
+        Dark = chart.Dark;
+        LiveRevision = chart.LiveRevision;
+    }
+}
+
+/// <summary>Live logical-processor sparkline; repaints only its own SVG on snapshot revision changes.</summary>
+internal sealed class CoreChartView : Component
+{
+    public IReadOnlyList<double?> Series { get; set; } = [];
+
+    public bool Dark { get; set; }
+
+    public float Width { get; set; } = 160;
+
+    public float Height { get; set; } = 56;
+
+    public State<int>? LiveRevision { get; set; }
+
+    protected override Node Build()
+    {
+        if (LiveRevision is not null)
+        {
+            _ = LiveRevision.Value;
+        }
+
+        return Charts.CoreChart(Series, Dark, Width, Height);
+    }
+
+    protected override bool PropsEqual(Component other) =>
+        other is CoreChartView chart
+        && ReferenceEquals(Series, chart.Series)
+        && Dark == chart.Dark
+        && Width.Equals(chart.Width)
+        && Height.Equals(chart.Height)
+        && ReferenceEquals(LiveRevision, chart.LiveRevision);
+
+    protected override void AdoptProps(Component other)
+    {
+        if (other is not CoreChartView chart)
+        {
+            return;
+        }
+
+        Series = chart.Series;
+        Dark = chart.Dark;
+        Width = chart.Width;
+        Height = chart.Height;
+        LiveRevision = chart.LiveRevision;
+    }
 }

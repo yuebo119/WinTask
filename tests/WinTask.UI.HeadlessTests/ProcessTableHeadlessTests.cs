@@ -2473,6 +2473,37 @@ public sealed class ProcessTableHeadlessTests
     }
 
     [Test]
+    public async Task PerformancePage_snapshot_refresh_updates_bound_values_without_rebuilding_page_skeleton()
+    {
+        AppRuntime runtime = CreateRuntime(snapshotSource: new RealtimeStatsProcessSource());
+        await runtime.Sampler.SampleOnceAsync();
+        var settings = ChineseSettings();
+        var model = new AppModel(runtime, settings) { AutoSave = false };
+        model.RefreshFromSnapshot(force: true);
+        var page = new PerformancePage { Model = model };
+        var host = new UiHost(page, 1240, 800);
+        host.RunFrames(20);
+
+        string rootClassBefore = host.FindAll(e => HasClassToken(e, "wt-perf")).First().GetAttribute("class") ?? string.Empty;
+        string sidebarBefore = host.FindAll(e => HasClassToken(e, "wt-res-item")).First().TextContent;
+        await Assert.That(sidebarBefore).Contains("10.0%").WithComparison(StringComparison.Ordinal);
+        int structureBuildsBefore = page.StructureBuildCount;
+
+        await runtime.Sampler.SampleOnceAsync();
+        model.RefreshFromSnapshot(force: true);
+        host.RunFrames(20);
+
+        string rootClassAfter = host.FindAll(e => HasClassToken(e, "wt-perf")).First().GetAttribute("class") ?? string.Empty;
+        string sidebarAfter = host.FindAll(e => HasClassToken(e, "wt-res-item")).First().TextContent;
+        string statsAfter = host.FindAll(e => HasClassToken(e, "wt-stats-card")).First().TextContent;
+        await Assert.That(page.StructureBuildCount).IsEqualTo(structureBuildsBefore)
+            .Because("snapshot metrics update bound text, live charts and incremental regions without rebuilding the page skeleton");
+        await Assert.That(rootClassAfter).IsEqualTo(rootClassBefore);
+        await Assert.That(sidebarAfter).Contains("55.0%").WithComparison(StringComparison.Ordinal);
+        await Assert.That(statsAfter).Contains("55.0%").WithComparison(StringComparison.Ordinal);
+    }
+
+    [Test]
     public async Task AppModel_batch_priority_and_efficiency_require_confirmation_for_multiple_targets()
     {
         AppRuntime runtime = CreateRuntime();
