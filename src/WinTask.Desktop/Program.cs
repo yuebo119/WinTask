@@ -934,10 +934,18 @@ public sealed class WinTaskApp : Application
         int iconProcessCount = bootstrap.Model?.Icons.CachedProcessCount ?? 0;
         int iconPathCount = bootstrap.Model?.Icons.CachedPathCount ?? 0;
         int iconSourceCount = bootstrap.Runtime.Icons is WindowsProcessIconSource iconSource ? iconSource.CachedCount : 0;
+        bool hasPrivateWorkingSet = WindowsProcessResourceProbe.TryGetPrivateWorkingSetBytes(process, out long privateWorkingSetBytes);
+        bool hasGuiResources = WindowsProcessResourceProbe.TryGetGuiResourceCounts(process, out uint gdiHandles, out uint userHandles);
         long workingSetBeforeGc = process.WorkingSet64;
         long privateBeforeGc = process.PrivateMemorySize64;
         long gcBefore = GC.GetTotalMemory(false);
         GCMemoryInfo gcInfoBefore = GC.GetGCMemoryInfo();
+        double lohMb = gcInfoBefore.GenerationInfo.Length > 3
+            ? gcInfoBefore.GenerationInfo[3].SizeAfterBytes / 1048576.0
+            : 0d;
+        double gcPauseTotalMs = GC.GetTotalPauseDuration().TotalMilliseconds;
+        double processUptimeSeconds = Math.Max(1d, (DateTime.Now - process.StartTime).TotalSeconds);
+        double allocRateMbPerSec = GC.GetTotalAllocatedBytes(true) / 1048576.0 / processUptimeSeconds;
         GC.Collect(2, GCCollectionMode.Forced, true, true);
         GC.WaitForPendingFinalizers();
         GC.Collect(2, GCCollectionMode.Forced, true, true);
@@ -953,11 +961,14 @@ public sealed class WinTaskApp : Application
             + $"uiTickP95Ms={meters.UiTickMs.P95:0.00}\nuiTickAvgMs={meters.UiTickMs.Average:0.00}\nuiTickMinMs={tickMin:0.00}\nuiTickMaxMs={tickMax:0.00}\nuiTickCount={meters.UiTickMs.Count}\n"
             + $"snapshotP95Ms={meters.SnapshotMs.P95:0.00}\n"
             + $"workingSetMb={workingSetBeforeGc / 1048576.0:0.0}\nprivateMb={privateBeforeGc / 1048576.0:0.0}\n"
+            + $"privateWorkingSetMb={(hasPrivateWorkingSet ? (privateWorkingSetBytes / 1048576.0).ToString("0.0", inv) : "N/A")}\n"
+            + $"gdiHandles={(hasGuiResources ? gdiHandles.ToString(inv) : "N/A")}\nuserHandles={(hasGuiResources ? userHandles.ToString(inv) : "N/A")}\n"
+            + $"gcLohMb={lohMb:0.0}\ngcPauseTotalMs={gcPauseTotalMs:0.00}\ngcAllocRateMbPerSec={allocRateMbPerSec:0.00}\n"
             + $"workingSetAfterGcMb={workingSetAfterGc / 1048576.0:0.0}\nprivateAfterGcMb={privateAfterGc / 1048576.0:0.0}\n"
             + $"gcHeapMb={gcBefore / 1048576.0:0.0}\ngcLiveMb={gcLive / 1048576.0:0.0}\n"
             + $"gcCommittedBeforeMb={gcInfoBefore.TotalCommittedBytes / 1048576.0:0.0}\ngcCommittedAfterMb={gcInfoAfter.TotalCommittedBytes / 1048576.0:0.0}\n"
             + $"gcHeapSizeBeforeMb={gcInfoBefore.HeapSizeBytes / 1048576.0:0.0}\ngcFragmentationBeforeMb={gcInfoBefore.FragmentedBytes / 1048576.0:0.0}\ngcPinned={gcInfoBefore.PinnedObjectsCount}\n"
-            + $"gcServer={System.Runtime.GCSettings.IsServerGC}\ngcAllocatedMb={GC.GetTotalAllocatedBytes(true) / 1048576.0:0.0}\ngcCollections={GC.CollectionCount(0)}/{GC.CollectionCount(1)}/{GC.CollectionCount(2)}\nthreads={process.Threads.Count}\nmemoryTrimCount={bootstrap.MemoryTrimCount}\nmemoryTrimMs={bootstrap.LastMemoryTrimMs:0.0}\n"
+            + $"gcServer={System.Runtime.GCSettings.IsServerGC}\ngcAllocatedMb={GC.GetTotalAllocatedBytes(true) / 1048576.0:0.0}\ngcCollections={GC.CollectionCount(0)}/{GC.CollectionCount(1)}/{GC.CollectionCount(2)}\nthreads={process.Threads.Count}\nprocessHandles={process.HandleCount}\nmemoryTrimCount={bootstrap.MemoryTrimCount}\nmemoryTrimMs={bootstrap.LastMemoryTrimMs:0.0}\n"
             + $"allocUiMb={meters.UiBuildAllocatedBytes / 1048576.0:0.00}\nallocTableBuildMb={meters.TableBuildAllocatedBytes / 1048576.0:0.00}\nallocTablePaintMb={meters.TablePaintAllocatedBytes / 1048576.0:0.00}\nallocRefreshMb={meters.RefreshAllocatedBytes / 1048576.0:0.00}\nallocSamplingMb={meters.SamplingAllocatedBytes / 1048576.0:0.00}\n"
             + $"shapeCacheCount={shapeCache.Count}\nshapeCacheChars={shapeCache.Characters}\n"
             + $"iconProcessCount={iconProcessCount}\niconPathCount={iconPathCount}\niconSourceCount={iconSourceCount}\n"

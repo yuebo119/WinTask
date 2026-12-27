@@ -100,7 +100,26 @@ internal static class Program
         {
             ProbeRunResult r = results[i];
             ProbeReportValues v = r.Values!;
-            builder.Append(inv, $"    {{\"run\": {r.Run}, \"windowReadyMs\": {r.WindowReadyMs:0.00}, \"inputIdleMs\": {r.InputIdleMs:0.00}, \"mainToReadyMs\": {v.MainToReadyMs:0.00}, \"uiTickP95Ms\": {v.UiTickP95Ms:0.00}, \"uiTickCount\": {(int)v.UiTickCount}, \"snapshotP95Ms\": {v.SnapshotP95Ms:0.00}, \"workingSetMb\": {v.WorkingSetMb:0.0}, \"privateMb\": {v.PrivateMb:0.0}}}");
+            builder.Append(inv, $"    {{\"run\": {r.Run}, \"windowReadyMs\": {r.WindowReadyMs:0.00}, \"inputIdleMs\": {r.InputIdleMs:0.00}, \"mainToReadyMs\": {v.MainToReadyMs:0.00}, \"uiTickP95Ms\": {v.UiTickP95Ms:0.00}, \"uiTickCount\": {(int)v.UiTickCount}, \"snapshotP95Ms\": {v.SnapshotP95Ms:0.00}, \"workingSetMb\": {v.WorkingSetMb:0.0}, \"privateMb\": {v.PrivateMb:0.0}");
+            AppendOptional(builder, inv, "privateWorkingSetMb", v.PrivateWorkingSetMb, "0.0");
+            AppendOptional(builder, inv, "gcLohMb", v.GcLohMb, "0.0");
+            AppendOptional(builder, inv, "gcPauseTotalMs", v.GcPauseTotalMs, "0.00");
+            AppendOptional(builder, inv, "gcAllocRateMbPerSec", v.GcAllocRateMbPerSec, "0.00");
+            AppendOptional(builder, inv, "gcAllocatedTotalMb", v.GcAllocatedTotalMb, "0.0");
+            AppendOptional(builder, inv, "gdiHandles", v.GdiHandles, "0");
+            AppendOptional(builder, inv, "userHandles", v.UserHandles, "0");
+            AppendOptional(builder, inv, "threads", v.Threads, "0");
+            AppendOptional(builder, inv, "processHandles", v.ProcessHandles, "0");
+            AppendOptional(builder, inv, "iconProcessCount", v.IconProcessCount, "0");
+            AppendOptional(builder, inv, "iconPathCount", v.IconPathCount, "0");
+            AppendOptional(builder, inv, "layerTextureKb", v.LayerTextureKb, "0");
+            AppendOptional(builder, inv, "cacheTextureKb", v.CacheTextureKb, "0");
+            if (!string.IsNullOrEmpty(v.Backend))
+            {
+                builder.Append(inv, $", \"backend\": \"{JsonEscape(v.Backend)}\"");
+            }
+
+            builder.Append("}");
             builder.Append(i + 1 < results.Count ? ",\n" : "\n");
         }
 
@@ -110,6 +129,14 @@ internal static class Program
         builder.Append(inv, $"  \"warmWindowReadyP95Ms\": {warmP95Ms:0.00}\n");
         builder.Append("}\n");
         return builder.ToString();
+    }
+
+    private static void AppendOptional(StringBuilder builder, CultureInfo inv, string name, double? value, string format)
+    {
+        if (value is { } v)
+        {
+            builder.Append(inv, $", \"{name}\": {v.ToString(format, inv)}");
+        }
     }
 
     private static string JsonEscape(string value) => value.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal);

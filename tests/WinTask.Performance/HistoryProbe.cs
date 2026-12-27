@@ -57,6 +57,7 @@ internal static class HistoryProbe
         int eventCount;
         long droppedWrites;
         long failedWrites;
+        ResourceSnapshot resources;
         try
         {
             Result<SqliteHistoryStore> opened = SqliteHistoryStore.TryOpen(dbPath, QueueCapacity);
@@ -70,6 +71,8 @@ internal static class HistoryProbe
             GC.WaitForPendingFinalizers();
             GC.Collect();
             process.Refresh();
+            long probeAllocatedBefore = GC.GetTotalAllocatedBytes(true);
+            long probeStarted = Stopwatch.GetTimestamp();
             long privateBefore = process.PrivateMemorySize64;
             long workingSetBefore = process.WorkingSet64;
             var sw = Stopwatch.StartNew();
@@ -190,6 +193,11 @@ internal static class HistoryProbe
                     $"写入状态异常：dropped={droppedWrites} failed={failedWrites}"));
             }
 
+            resources = ResourceCollector.Capture(
+                process,
+                probeAllocatedBefore,
+                Stopwatch.GetElapsedTime(probeStarted).TotalSeconds,
+                notes: "history 7-day dataset + queries");
             opened.Value.DisposeAsync().AsTask().GetAwaiter().GetResult();
         }
         finally
@@ -228,7 +236,8 @@ internal static class HistoryProbe
             privateDelta,
             workingSetDelta,
             droppedWrites,
-            failedWrites);
+            failedWrites,
+            resources);
         string json = JsonSerializer.Serialize(report, HistoryProbeJsonContext.Default.HistoryProbeReport);
         if (!string.IsNullOrWhiteSpace(outPath))
         {
@@ -301,7 +310,8 @@ internal sealed record HistoryProbeReport(
     long PrivateBytesDelta,
     long WorkingSetBytesDelta,
     long DroppedWrites,
-    long FailedWrites);
+    long FailedWrites,
+    ResourceSnapshot Resources);
 
 [JsonSerializable(typeof(HistoryProbeReport))]
 internal sealed partial class HistoryProbeJsonContext : JsonSerializerContext

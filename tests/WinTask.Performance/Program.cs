@@ -42,10 +42,25 @@ internal static class Program
         int rowCount = ParseInt(args, "--rows", 1000);
         int iterations = ParseInt(args, "--iterations", 30);
         string? outPath = ParseString(args, "--out");
+        double dpi = ParseDouble(args, "--dpi", 1d);
+        string theme = ParseString(args, "--theme") ?? "light";
+        string commit = ParseString(args, "--commit") ?? Environment.GetEnvironmentVariable("GIT_COMMIT") ?? "unknown";
+        string renderMode = ParseString(args, "--render-mode") ?? "headless-testtext";
+        long startedTimestamp = Stopwatch.GetTimestamp();
 
+        using Process process = Process.GetCurrentProcess();
         ProcessColumns data = ProcessRowFactory.CreateSyntheticColumns(rowCount);
+        long sortAllocatedBefore = GC.GetTotalAllocatedBytes(true);
+        long sortStarted = Stopwatch.GetTimestamp();
         var sortMetrics = MeasureSort(data, iterations);
-        var tableMetrics = MeasureTable(data, iterations);
+        double sortSeconds = Stopwatch.GetElapsedTime(sortStarted).TotalSeconds;
+        ResourceSnapshot sortResources = ResourceCollector.Capture(
+            process,
+            sortAllocatedBefore,
+            sortSeconds,
+            notes: "sort-only after warmup");
+        var tableMetrics = MeasureTable(data, iterations, process);
+        double durationMs = Stopwatch.GetElapsedTime(startedTimestamp).TotalMilliseconds;
 
         var report = new Phase0Report(
             DateTimeOffset.UtcNow,
@@ -54,7 +69,16 @@ internal static class Program
             Environment.ProcessorCount,
             Environment.Version.ToString(),
             sortMetrics,
-            tableMetrics);
+            tableMetrics,
+            Environment.MachineName,
+            Environment.OSVersion.VersionString,
+            System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture.ToString(),
+            dpi,
+            renderMode,
+            theme,
+            commit,
+            durationMs,
+            sortResources);
 
         string json = JsonSerializer.Serialize(report, Phase0JsonContext.Default.Phase0Report);
         if (!string.IsNullOrWhiteSpace(outPath))
@@ -95,7 +119,7 @@ internal static class Program
         return new SortMetrics(samples.Average(), P95(samples), samples.Max());
     }
 
-    private static TableMetrics MeasureTable(ProcessColumns data, int iterations)
+    private static TableMetrics MeasureTable(ProcessColumns data, int iterations, Process process)
     {
         var pipeline = new RenderPipeline(new TestTextEngine());
         pipeline.SetViewport(new Size(1240, 800), 1f);
@@ -109,6 +133,7 @@ internal static class Program
         };
         var sw = new Stopwatch();
 
+        long mountAllocatedBefore = GC.GetTotalAllocatedBytes(true);
         sw.Restart();
         root.Mount(table);
         for (int i = 0; i < 8 && root.NeedsFrame; i++)
@@ -118,6 +143,11 @@ internal static class Program
 
         sw.Stop();
         double mountMs = sw.Elapsed.TotalMilliseconds;
+        ResourceSnapshot idleResources = ResourceCollector.Capture(
+            process,
+            mountAllocatedBefore,
+            mountMs / 1000d,
+            notes: "idle after mount (no scroll)");
 
         int initialItems = CountItems(root.RootElement);
         double extentHeight = FindExtent(root.RootElement)?.GetBoundingClientRect().Height ?? 0;
@@ -175,6 +205,8 @@ internal static class Program
                 warmupJump);
         }
 
+        long scrollAllocatedBefore = GC.GetTotalAllocatedBytes(true);
+        long scrollStarted = Stopwatch.GetTimestamp();
         table.ScrollController.JumpTo(0, 0);
         root.RunFrame();
         var smoothSamples = new List<double>(iterations);
@@ -185,6 +217,13 @@ internal static class Program
                 () => root.RunFrame(),
                 smoothSamples);
         }
+
+        double scrollSeconds = Stopwatch.GetElapsedTime(scrollStarted).TotalSeconds;
+        ResourceSnapshot scrollResources = ResourceCollector.Capture(
+            process,
+            scrollAllocatedBefore,
+            scrollSeconds,
+            notes: "scroll scenario (jump + smooth)");
 
         return new TableMetrics(
             mountMs,
@@ -205,7 +244,9 @@ internal static class Program
                 jumpCommands.Average()),
             jumpSamples.ToArray(),
             smoothSamples.ToArray(),
-            iterations);
+            iterations,
+            idleResources,
+            scrollResources);
     }
 
     /// <summary>
@@ -333,6 +374,14 @@ internal static class Program
             : fallback;
     }
 
+    private static double ParseDouble(string[] args, string name, double fallback)
+    {
+        string? value = ParseString(args, name);
+        return value is not null && double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out double parsed) && double.IsFinite(parsed) && parsed > 0
+            ? parsed
+            : fallback;
+    }
+
     private static string? ParseString(string[] args, string name)
     {
         int index = Array.IndexOf(args, name);
@@ -355,7 +404,9 @@ internal sealed record TableMetrics(
     FramePhaseMetrics JumpPhases,
     double[] JumpFrameSamplesMs,
     double[] SmoothFrameSamplesMs,
-    int SampleCount);
+    int SampleCount,
+    ResourceSnapshot IdleResources,
+    ResourceSnapshot ScrollResources);
 
 internal sealed record FramePhaseMetrics(
     double StyleMs,
@@ -372,7 +423,16 @@ internal sealed record Phase0Report(
     int LogicalProcessors,
     string RuntimeVersion,
     SortMetrics Sort,
-    TableMetrics Table);
+    TableMetrics Table,
+    string Machine,
+    string OsVersion,
+    string ProcessArchitecture,
+    double Dpi,
+    string RenderMode,
+    string Theme,
+    string Commit,
+    double DurationMs,
+    ResourceSnapshot SortResources);
 
 [JsonSerializable(typeof(Phase0Report))]
 internal sealed partial class Phase0JsonContext : JsonSerializerContext

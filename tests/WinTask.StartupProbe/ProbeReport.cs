@@ -15,7 +15,36 @@ public sealed record ProbeReportValues(
     double UiTickCount,
     double SnapshotP95Ms,
     double WorkingSetMb,
-    double PrivateMb);
+    double PrivateMb)
+{
+    public double? PrivateWorkingSetMb { get; init; }
+
+    public double? GcLohMb { get; init; }
+
+    public double? GcPauseTotalMs { get; init; }
+
+    public double? GcAllocRateMbPerSec { get; init; }
+
+    public double? GcAllocatedTotalMb { get; init; }
+
+    public double? GdiHandles { get; init; }
+
+    public double? UserHandles { get; init; }
+
+    public double? Threads { get; init; }
+
+    public double? ProcessHandles { get; init; }
+
+    public double? IconProcessCount { get; init; }
+
+    public double? IconPathCount { get; init; }
+
+    public double? LayerTextureKb { get; init; }
+
+    public double? CacheTextureKb { get; init; }
+
+    public string? Backend { get; init; }
+}
 
 public readonly record struct ProbeReportParseResult(bool Success, ProbeReportValues? Values, string Error);
 
@@ -48,6 +77,7 @@ public static class ProbeReport
         }
 
         var values = new Dictionary<string, double>(StringComparer.Ordinal);
+        var textValues = new Dictionary<string, string>(StringComparer.Ordinal);
         string[] lines = text.Split('\n');
         for (int i = 0; i < lines.Length - 1; i++)
         {
@@ -68,6 +98,10 @@ public static class ProbeReport
             if (double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out double numeric))
             {
                 values[key] = numeric;
+            }
+            else
+            {
+                textValues[key] = raw;
             }
         }
 
@@ -92,9 +126,28 @@ public static class ProbeReport
                 values["uiTickCount"],
                 values["snapshotP95Ms"],
                 values["workingSetMb"],
-                values["privateMb"]),
+                values["privateMb"])
+            {
+                PrivateWorkingSetMb = Optional(values, "privateWorkingSetMb"),
+                GcLohMb = Optional(values, "gcLohMb"),
+                GcPauseTotalMs = Optional(values, "gcPauseTotalMs"),
+                GcAllocRateMbPerSec = Optional(values, "gcAllocRateMbPerSec"),
+                GcAllocatedTotalMb = Optional(values, "gcAllocatedMb"),
+                GdiHandles = Optional(values, "gdiHandles"),
+                UserHandles = Optional(values, "userHandles"),
+                Threads = Optional(values, "threads"),
+                ProcessHandles = Optional(values, "processHandles"),
+                IconProcessCount = Optional(values, "iconProcessCount"),
+                IconPathCount = Optional(values, "iconPathCount"),
+                LayerTextureKb = Optional(values, "layerTextureKb"),
+                CacheTextureKb = Optional(values, "cacheTextureKb"),
+                Backend = textValues.TryGetValue("backend", out string? backend) ? backend : null,
+            },
             string.Empty);
     }
+
+    private static double? Optional(Dictionary<string, double> values, string key) =>
+        values.TryGetValue(key, out double value) && double.IsFinite(value) ? value : null;
 
     private static ProbeReportParseResult Fail(string error) => new(false, null, error);
 }
