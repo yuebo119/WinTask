@@ -1,10 +1,10 @@
 # WinTask 高频渲染与 DrawingSurface 性能优化方案（v1.2）
 
-> 面向性能页及同类实时图表的下一轮优化：以 AwAUI 0.3.25 现有 `DrawingSurface` 替代每拍 SVG 构建/解析，配合细粒度失效、区域叶子化、序列/文本热路径与可验证门禁。本文档只定义方案，不代表已实施；详细执行清单见 [DrawingSurface 任务清单](wintask-drawing-surface-task-list.md)。
+> 面向性能页及同类实时图表的下一轮优化：以 AwAUI 0.3.25 现有 `DrawingSurface` 替代每拍 SVG 构建/解析，配合细粒度失效、区域叶子化、序列/文本热路径与可验证门禁。本文档定义方案与实施结果（v1.3，§10 已实施，契约见 ADR-0062）；详细执行清单见 [DrawingSurface 任务清单](wintask-drawing-surface-task-list.md)。
 
 | 项目 | 内容 |
 |---|---|
-| 文档版本 | v1.2（2026-12-27，复核基准夹具覆盖与量化门禁） |
+| 文档版本 | v1.3（2026-12-27，补记实施结果；v1.2 复核基准夹具覆盖与量化门禁） |
 | 基线 | `main` `3a2d2a5`（工作区干净；481/481 测试；黄金 75/75；AOT 30,961,664 B） |
 | 任务清单 | [wintask-drawing-surface-task-list.md](wintask-drawing-surface-task-list.md)（PERF-00～PERF-11 可勾选执行项与验收） |
 | 关联 | [架构](wintask-architecture-design.md)、[指标](wintask-metrics-spec.md)、[测试与性能](wintask-test-performance-plan.md)、[深审计方案](wintask-deep-audit-optimization-plan.md)、[验证 §60～§61](wintask-0.4.0-verification.md)、[ADR-0061](adr/0061-deep-audit-ownership-executor-history-contracts.md) |
@@ -184,3 +184,58 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 | v1.0 | 2026-12-27 | 初版：DrawingSurface 迁移+静态层/细粒度/数据/文本/验证任务框架 |
 | v1.1 | 2026-12-27 | 复核 AwAUI 0.3.25 实际 API；补充归因前置门禁与条件目标；修正静态层缓存/性能目标/视觉等价/优先级缺陷；压缩冗余文字，合并/裁剪条件任务（PERF-06/07/10/11 按归因触发） |
 | v1.2 | 2026-12-27 | 发现并修正基准夹具覆盖不足（仅 CPU/内存，222 KB/1.25 ms 仅为下界）；要求 PERF-00 扩展多资源/核心/NUMA/GPU 夹具后重测与归因；量化目标标记暂定；链接独立任务清单 |
+| v1.3 | 2026-12-27 | 补记实施结果（§10）：PERF-00 完整夹具基线、PERF-01 四闸门、PERF-02～05 迁移与增量区域缓存、PERF-06/07/10/11 条件评估、486 测试/新黄金/AOT/A-B 数据；契约见 ADR-0062；详情区域与历史/进程页为记录残余 |
+
+## 10. 实施结果（2026-12-27，v1.3）
+
+> 本节记录已执行的 PERF-00～PERF-11 结果；原始 JSON/日志与探针保存在本地 `artifacts/perf/`、`local/`（不入库）。契约见 [ADR-0062](adr/0062-drawingsurface-charts-and-incremental-region-cache.md)，完整验证见 [0.4.0 验证记录 §62](wintask-0.4.0-verification.md)。
+
+### 10.1 PERF-00 完整夹具与归因
+
+环境：Windows 10 19045 x64（32 逻辑处理器、约 31.3 GiB 可见内存）、.NET 11.0.1、AwAUI 0.3.25、Release。扩展 `local/bench-perfpage-full.cs`：2 磁盘、2 网卡（含 Wi-Fi）、2 GPU（4+2 引擎）、电池、32 逻辑核、2 NUMA、蓝牙 3 设备；序列含真实 0、null 断点与连续值；支持 10/600 进程、60/120/300 s 窗口、浅/暗/高对比、800×520/1240×800/200% DPI、CPU/内存/磁盘/网络/GPU/电池/逻辑核/NUMA/详情/蓝牙页面。
+
+- 完整 CPU 概览（600 进程、300 点、浅色 1240×800）：`RefreshFromSnapshot` 0.518 ms / 7,822 B；`BuildResources` 0.057 ms / 3,530 B；UI 帧 **13.303 ms / 2,524,774 B**（P95 16.837 ms / 2,610,192 B）；元素 1 主图 + 9 迷你图 + 1 覆盖层。
+- 低配对照（仅 CPU/内存、300 点）：UI 帧 3.312 ms / 636,928 B；原低配 60 点下界 2.10–3.31 ms / 0.29–0.64 MB。完整夹具多出的 7 迷你图与核心/区域使成本上升至 ~2.5 MB/帧。
+- 单图 SVG 构建+解析（反射同源调用）：`Area` 0.651 ms / 197 KB、`AreaTwoSeries` 1.152 ms / 369 KB、`MiniChart` 1.064 ms / 335 KB、`CoreChart` 0.539 ms / 185 KB、`CoreIndex` 0.037 ms / 15.6 KB。
+- 归因：图表 SVG 构建/解析占完整页 UI 帧分配约 90%，远超闸门 1（≥30%）；C4 极值/刻度扫描 0.057 ms/3.5 KB 可忽略；决定进入阶段 1。
+
+### 10.2 PERF-01 能力与原型闸门
+
+`local/spike-drawingsurface.cs`（报告 `artifacts/perf/spike/spike-report.json`）：
+
+- 行为：挂载 1 次 Draw；空闲帧不重绘；`InvalidatePaint()` 触发重绘；`InvalidatePaint(Rect)` 仅触发整面重绘（命令字节 10→10），不作为局部绘制依赖；`AlwaysRepaint` 未产生额外帧收益；`DisplayList`/`FinishReusing` 列为 not-do。
+- 微基准（300 点、620×180）：DrawingSurface 帧 0.077 ms / 8.6 KB（回调 0.048 ms / 0.6 KB）vs SVG 帧 0.896 ms / 243 KB（−91.4% / −96.5%）；直接绘制总成本低于 SVG 总成本。
+- 像素：1x changed 4,956/111,600、max channel diff 2；2x（1240×360）changed 6,091/446,400、max diff 5；无 >8 像素；N/A 断段、真实 0、单点、裁剪与渐变形状一致；文本 `PaintLayout` 在 100%/200% 的墨迹边界约 2×（9,12–73,19 → 19,24–147,39）。
+- 四闸门：①图表占比 ~90% ≥30%；②耗时/分配降幅 ≥70% 且总成本不增；③视觉无布局/颜色/数据形状错误（差异限于抗锯齿/采样，D3D11 实机见未验证项）；④无新依赖、AOT 兼容、可自动化测试。全部满足，进入生产迁移。
+
+### 10.3 PERF-02～05 实施与 A/B
+
+- PERF-02：新增 `ChartSeriesView`/`ChartPlotPainter`（`FillArea`/`DrawPolyline`/`DrawEllipse`/`LinearGradientBrush`，复用 `Point` 缓冲、N/A 断段、真实 0、单点/端点）与 `ChartStyleCache`（area 12 / core 6 / text 24 有界 LRU，卸载清空）。
+- PERF-03/04：`ChartAreaView`、`MiniChartView`、`CoreChartView` 迁移 DrawingSurface 并缓存节点，修订时 `InvalidatePaint()`；`CoreIndexView` 静态缓存空心数字；性能页生产动态图表不再调用 `Charts.Area/MiniChart/CoreChart` 或每拍解析 SVG（历史/进程页仍用 `Charts.*`）。
+- PERF-05：`LiveRegionHost` 增加签名缓存与 Refresh；统计卡、逻辑核/NUMA 卡、GPU 概览/引擎卡、内存/磁盘/电池额外区块、蓝牙概览组件化/绑定/结构签名；动态 `aria-label`/`title` 随值更新；详情区域仍按值重建（残余）。
+- 同机同条件 A/B（`local/bench-perfpage-full.cs`，600 进程、300 s、浅色 1240×800，5 次正式 + 1 预热；本地 `artifacts/perf/perf00-*` 与 `perf-final-*`）：
+
+| 场景 | UI 帧 avg ms（前→后） | UI 帧 avg B（前→后） | 耗时/分配降幅 |
+|---|---|---|---|
+| 完整 CPU 概览 | 13.303→4.357 | 2,524,774→306,000 | −67.3% / −87.9% |
+| 完整内存概览 | 10.620→4.123 | 2,589,664→297,765 | −61.2% / −88.5% |
+| 完整磁盘概览 | 12.492→4.475 | 2,807,862→316,602 | −64.2% / −88.7% |
+| 完整网络概览 | 12.677→4.295 | 2,836,464→316,528 | −66.1% / −88.8% |
+| 完整 GPU 概览 | 17.754→6.659 | 3,574,266→500,395 | −62.5% / −86.0% |
+| 完整电池概览 | 11.401→4.741 | 2,810,453→328,470 | −58.4% / −88.3% |
+| 逻辑处理器（32 核） | 34.310→8.552 | 9,467,792→805,163 | −75.1% / −91.5% |
+| NUMA | 13.578→4.076 | 2,634,622→301,603 | −70.0% / −88.6% |
+| 详情 | 10.915→3.034 | 2,373,416→277,397 | −72.2% / −88.3% |
+| 蓝牙 | 11.999→4.205 | 2,379,298→273,669 | −65.0% / −88.5% |
+| 低配（仅 CPU/内存） | 3.312→1.270 | 636,928→91,078 | −61.7% / −85.7% |
+
+条件矩阵（10 进程、60/120 s、暗色、高对比、800×520、200% DPI、16 核）耗时降幅 57.2%–73.8%、分配降幅 81.7%–89.8%，均达标且无回退。
+
+### 10.4 条件任务与残余
+
+- PERF-06（条件）：C4 归因 0.057 ms/3.5 KB 可忽略；不引入 `NullableRing` 版本/极值缓存（各区块使用轻量窗口极值提供器）。
+- PERF-07（条件）：提示 `TextLayout` 进入 `ChartStyleCache`；`Text.BindFormatted<T>` 未采用（单位/缺失/文化/本地化语义风险且未归因到显著收益）。
+- PERF-10（P2）：300 点/像素列规模无瓶颈，不启用 MinMax/LTTB 降采样。
+- PERF-11（P2）：历史页/进程详情页非高频瓶颈，保留 `Charts.*` SVG。
+- 残余：详情区域未逐字段绑定；真实 D3D11 窗口与 200% DPI 实机人工核对、Win11 实机与 7 天 soak 未验证。
+- PERF-09 验证摘要：486/486 测试（+5，含图表原语/像素/缓存/区域缓存断言）、`dotnet format --verify-no-changes`、`--locked-mode`、漏洞审计、英文扫描通过；新黄金 `TestResults/golden-20261227-15` 75/75（24 张性能图表差异已逐张查看归类，其余 51 张逐像素一致）；AOT `artifacts/publish/win-x64-drawing-surface/WinTask.exe` 31,110,144 B SHA-256 `8bc8ae25b52da2de282f9845dde16a27a5a58958b1e776aace219382e7dff8f0`，`--version`/`--cli performance --json` 冒烟通过；1000 行排序复测 avg 0.969–0.978 ms / P95 3.328–3.348 ms、跳转 P95 15.56–15.60 ms、平滑 2.32–2.44 ms（首次异常 3.559 ms 复测恢复）。

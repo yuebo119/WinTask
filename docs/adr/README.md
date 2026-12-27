@@ -91,3 +91,4 @@
 | [0059](0059-hot-path-reuse-incremental-ui-and-allocation-reduction.md) | 热路径复用、增量 UI 更新与采集分配优化（分组重绑、进程表增量刷新、PDH/ETW/网络零分配热路径） | 已接受（2026-12-27） |
 | [0060](0060-bitness-fallback-and-unified-badge.md) | 32 位进程识别回退（PE 头/CorFlags）与统一位数徽章（主程序分组、表/详情一致） | 已接受（2026-12-27） |
 | [0061](0061-deep-audit-ownership-executor-history-contracts.md) | 全链路深审计的所有权、执行器与历史契约（快照租约/有界池/历史失败与容量清理/schema v2 网络间隔/PID 0/ETW readiness/元数据/本地化与零复制视图） | 已接受（2026-12-27） |
+| [0062](0062-drawingsurface-charts-and-incremental-region-cache.md) | 性能页 DrawingSurface 图表渲染、修订失效与增量区域缓存契约（ChartPlotPainter/ChartStyleCache/LiveRegion 签名/绑定叶子） | 已接受（2026-12-27） |

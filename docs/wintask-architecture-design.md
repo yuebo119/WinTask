@@ -377,9 +377,10 @@ ProcessTable（AwAUI 组件，ADR-0010 自绘表体）
 
 ### 7.3 图表
 
-- 大图：`AwAUI.Charts.StreamingLineChart` + `RingBufferSeries`；
-- 行内迷你图/热图：`DrawingSurface` 分块缓存；
-- 数据 1 s 更新；动画 60 fps 由 `Motion`/`InvalidatePaint` 驱动，不触发 `Build()`；
+- 性能页动态图表（主图/子图、侧栏迷你图、逻辑核图、GPU 引擎/显存/内存、磁盘/电池/NUMA 子图）使用 `DrawingSurface` + `ChartPlotPainter`/`ChartStyleCache` 直接绘制（`FillArea`/`DrawPolyline`/`DrawEllipse`/`LinearGradientBrush`/`ClipRect`），不再每拍构造/解析 SVG；视图坐标按原 `viewBox` 线性映射到内容框、描边 non-scaling，N/A 断段不插值、真实 0 保留、单点绘制标记（ADR-0062）。
+- 数据 1 s 更新：`LiveRevision` 修订变化时组件返回缓存节点并调用 `InvalidatePaint()` 重绘，不重建页面骨架或图表元素树；样式/文本布局缓存每组件有界 LRU（area 12 / core 6 / text 24），卸载清空；不使用 `InvalidatePaint(Rect)` 局部绘制与 `DisplayList`/离屏位图缓存。
+- `Charts.*` SVG 保留给历史页与进程详情页；逻辑核背景空心数字 `Charts.CoreIndex` 由 `CoreIndexView` 静态缓存，不在每拍刷新重建。
+- 性能页区域使用 `LiveRegionHost` 结构签名缓存 + `Text.Bind` 叶子：统计卡、逻辑核/NUMA 卡、GPU 概览/引擎卡、内存/磁盘/电池额外区块、蓝牙概览按结构键跳过未变化重建；含动态值的 `aria-label`/`title` 通过组件刷新或 `Refresh` 更新；详情区域暂保留按值重建（残余）。
 - 不可见/最小化停止动画；避免每帧 `ClipPath`+`StrokePath`、整容器旋转、每帧 `PushLayer(opacity)`。
 
 ---
