@@ -2620,3 +2620,12 @@ DNS 名称 || DNS name
 网络：发送 + 接收合计 ÷ 在线物理适配器链路容量合计；全双工双向满载可能达到 100% 截断；多适配器按容量合计 || Network: (send + receive total) ÷ online physical adapter link capacity total; full-duplex bidirectional saturation may hit the 100% cap; multiple adapters are summed by capacity
 当前频率（平均）/ 基准频率 || Current frequency (average) / Base frequency
 各逻辑处理器平均当前时钟（Processor Frequency × % Processor Performance ÷ 100，约 700 ms 采样，属平均估算，非有效时钟或硬件实际时钟） || Average current clock across logical processors (Processor Frequency × % Processor Performance ÷ 100, sampled about every 700 ms; an average estimate, not the effective clock or actual hardware clock)
+启动选中的服务 || Start selected services
+停止选中的服务 || Stop selected services
+重启选中的服务 || Restart selected services
+暂停选中的服务 || Pause selected services
+恢复选中的服务 || Resume selected services
+打开 Windows 服务控制台 || Open Windows Services console
+启用选中的启动项 || Enable selected startup items
+禁用选中的启动项 || Disable selected startup items
+转到对应进程 || Go to process

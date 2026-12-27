@@ -1311,7 +1311,7 @@ internal sealed class ProcessTablePainter
         dc.PaintLayout(
             textLayout,
             new Point(cellX + cursorX + 6f, centerY - (textLayout.Height * 0.5f)),
-            palette.HighContrast ? palette.MutedFg : palette.Fg2);
+            palette.MutedFg);
         return cursorX + badgeWidth + 6f;
     }
 

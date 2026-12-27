@@ -174,6 +174,7 @@ internal static class Program
         Shot(outDir, textEngine, runtime, "processes-1600x900.png", width: 1600, height: 900);
         Shot(outDir, textEngine, runtime, "processes-list-longtext-1240x800.png", setup: model => model.SetViewMode(ProcessViewMode.List));
         Shot(outDir, textEngine, runtime, "processes-tree-1240x800.png", setup: model => model.SetViewMode(ProcessViewMode.Tree));
+        Shot(outDir, textEngine, runtime, "processes-compact-800x520.png", width: 800, height: 520);
         // Warm detail page: fills the detail CPU sparkline history.
         var detailSettings = new AppSettings();
         detailSettings.Language.Preference = s_defaultLanguage;
@@ -230,6 +231,12 @@ internal static class Program
         diagnosticsHost.Capture(Path.Combine(outDir, "detail-sheet-diagnostics-1240x800.png"));
         Console.WriteLine("Captured detail-sheet-diagnostics-1240x800.png");
 
+        Shot(outDir, textEngine, diagnosticsRuntime, "history-compact-800x520.png", width: 800, height: 520, setup: model =>
+        {
+            model.SetPage(AppPage.History);
+            model.LoadHistoryAsync().GetAwaiter().GetResult();
+        });
+
         Shot(outDir, textEngine, runtime, "settings-appearance-1240x800.png", setup: model => model.OpenSettings("appearance"));
         Shot(outDir, textEngine, runtime, "settings-appearance-dark-1240x800.png", configure: s => s.Appearance.Theme = AppTheme.Dark, setup: model => model.OpenSettings("appearance"));
         Shot(outDir, textEngine, runtime, "settings-components-1240x800.png", setup: model => model.OpenSettings("components"));
@@ -263,6 +270,12 @@ internal static class Program
             model.SelectOnlyService(model.Services.Peek()[0].Name);
         });
         Shot(outDir, textEngine, runtime, "services-960x600.png", width: 960, height: 600, setup: model =>
+        {
+            model.SetPage(AppPage.Services);
+            model.LoadServicesAsync().GetAwaiter().GetResult();
+            model.SelectOnlyService(model.Services.Peek()[0].Name);
+        });
+        Shot(outDir, textEngine, runtime, "services-compact-800x520.png", width: 800, height: 520, setup: model =>
         {
             model.SetPage(AppPage.Services);
             model.LoadServicesAsync().GetAwaiter().GetResult();
@@ -307,6 +320,11 @@ internal static class Program
             model.SetPage(AppPage.Startup);
             model.LoadStartupAsync().GetAwaiter().GetResult();
         });
+        Shot(outDir, textEngine, runtime, "startup-compact-800x520.png", width: 800, height: 520, setup: model =>
+        {
+            model.SetPage(AppPage.Startup);
+            model.LoadStartupAsync().GetAwaiter().GetResult();
+        });
         Shot(outDir, textEngine, runtime, "startup-hover-1240x800.png", setup: model =>
         {
             model.SetPage(AppPage.Startup);
@@ -333,6 +351,12 @@ internal static class Program
         {
             model.SetPage(AppPage.Connections);
             model.LoadConnectionsAsync().GetAwaiter().GetResult();
+        });
+        Shot(outDir, textEngine, runtime, "connections-compact-800x520.png", width: 800, height: 520, setup: model =>
+        {
+            model.SetPage(AppPage.Connections);
+            model.LoadConnectionsAsync().GetAwaiter().GetResult();
+            model.SelectOnlyConnection(model.Connections.Peek()[0].Id);
         });
         Shot(outDir, textEngine, runtime, "connections-hover-1240x800.png", setup: model =>
         {

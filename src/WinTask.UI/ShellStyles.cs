@@ -349,7 +349,8 @@ public static class ShellStyles
         .wt-tip.wt-tip-end { left: auto; right: 0; transform: none; }
         .wt-icon-btn:hover > .wt-tip, .wt-icon-btn:focus-visible > .wt-tip,
         .wt-win-btn:hover > .wt-tip, .wt-win-btn:focus-visible > .wt-tip,
-        .wt-tab:hover > .wt-tip, .wt-tab:focus-visible > .wt-tip { display: block; }
+        .wt-tab:hover > .wt-tip, .wt-tab:focus-visible > .wt-tip,
+        .wt-toolbar-btn:hover > .wt-tip, .wt-toolbar-btn:focus-visible > .wt-tip { display: block; }
 
         .wt-ico { flex: none; color: inherit; }
         .wt-menubar {
@@ -447,6 +448,7 @@ public static class ShellStyles
             height: 30px; padding: 0 7px; border-radius: 6px; gap: 4px; font-size: 12px; font-weight: 500;
             background: transparent; border-color: transparent; color: var(--wt-fg2);
         }
+        .wt-page > .wt-toolbar .wt-toolbar-btn { position: relative; }
         .wt-page > .wt-toolbar .wt-btn:hover { background: var(--wt-hover); color: var(--wt-fg); border-color: transparent; }
         .wt-page > .wt-toolbar .wt-btn.danger-soft { background: transparent; color: var(--wt-danger); border-color: transparent; }
         .wt-page > .wt-toolbar .wt-btn.danger-soft:hover { background: var(--wt-danger-soft); color: var(--wt-danger); box-shadow: inset 0 0 0 1px var(--wt-danger-border); }
@@ -585,8 +587,7 @@ public static class ShellStyles
         .wt-status-badge.suspended { background: var(--wt-surface); border-color: transparent; color: var(--wt-muted-fg); }
         .wt-status-badge.hung { background: var(--wt-danger-soft); border-color: transparent; color: var(--wt-danger); }
         .wt-status-badge.group { background: transparent; }
-        .wt-status-badge.bitness { height: 18px; padding: 0 6px; border-radius: 4px; background: var(--wt-bitness-bg); border-color: var(--wt-bitness-border); color: var(--wt-fg2); font-weight: 600; }
-        .wt-app[data-wt-contrast="high"] .wt-status-badge.bitness { color: var(--wt-muted-fg); }
+        .wt-status-badge.bitness { height: 18px; padding: 0 6px; border-radius: 4px; background: var(--wt-bitness-bg); border-color: var(--wt-bitness-border); color: var(--wt-muted-fg); font-weight: 600; }
         .wt-power {
             --wt-pbar-off: rgba(155, 155, 166, 0.35);
             display: inline-flex; align-items: center; height: 12px; padding-left: 24px;
@@ -1825,8 +1826,22 @@ public static class ShellStyles
             background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.035) 0%, rgba(255, 255, 255, 0.012) 34%, rgba(255, 255, 255, 0) 68%);
         }
         @container app (max-width: 1040px) {
-            .wt-kpi-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
             .wt-history-grid, .wt-history-bottom { grid-template-columns: minmax(0, 1fr); }
+            .wt-kpi-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+            .wt-kpi-card { padding: 8px 9px 7px; min-height: 84px; }
+            .wt-kpi-head { font-size: 10.5px; }
+            .wt-kpi-val { font-size: 15px; }
+            .wt-kpi-sub { font-size: 9.5px; }
+            .wt-kpi-spark { height: 22px; }
+            .wt-page > .wt-toolbar { padding: 4px 10px; gap: 4px; row-gap: 4px; flex-wrap: nowrap; }
+            .wt-page > .wt-toolbar .wt-toolbar-spacer { display: block; flex: 1 1 auto; min-width: 4px; }
+            .wt-page > .wt-toolbar .wt-search { flex: 0 1 250px; width: 250px; min-width: 90px; padding: 0 6px 0 8px; gap: 5px; }
+            .wt-page > .wt-toolbar .wt-search .wt-kbd { display: none; }
+            .wt-page > .wt-toolbar .wt-seg { height: 30px; padding: 2px; gap: 1px; }
+            .wt-page > .wt-toolbar .wt-seg-btn { height: 26px; padding: 0 5px; font-size: 11px; gap: 3px; }
+            .wt-page > .wt-toolbar .wt-toolbar-btn { flex: none; width: 30px; padding: 0; justify-content: center; gap: 0; }
+            .wt-page > .wt-toolbar .wt-toolbar-btn .wt-btn-label { display: none; }
+            .wt-page > .wt-toolbar .wt-btn.wt-interval-btn { padding: 0 5px; gap: 2px; font-size: 11px; }
         }
         @container app (max-width: 760px) {
             .wt-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }

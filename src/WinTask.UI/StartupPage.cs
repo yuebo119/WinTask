@@ -154,8 +154,8 @@ public sealed class StartupPage : Component
 
         bool canEnable = selected.Count > 0 && selected.Exists(item => !item.IsEnabled);
         bool canDisable = selected.Count > 0 && selected.Exists(item => item.IsEnabled);
-        toolbar.Children.Add(UiKit.Button("启用", () => model.RequestStartupBatchToggle(true, selected), "ghost", disabled: !canEnable, tooltip: canEnable ? null : "请选择已禁用的启动项", icon: WtIcons.Play));
-        toolbar.Children.Add(UiKit.Button("禁用", () => model.RequestStartupBatchToggle(false, selected), "danger-soft", disabled: !canDisable, tooltip: canDisable ? null : "请选择已启用的启动项", icon: WtIcons.Square));
+        toolbar.Children.Add(UiKit.Button("启用", () => model.RequestStartupBatchToggle(true, selected), "ghost", disabled: !canEnable, tooltip: canEnable ? "启用选中的启动项" : "请选择已禁用的启动项", icon: WtIcons.Play, toolbar: true));
+        toolbar.Children.Add(UiKit.Button("禁用", () => model.RequestStartupBatchToggle(false, selected), "danger-soft", disabled: !canDisable, tooltip: canDisable ? "禁用选中的启动项" : "请选择已启用的启动项", icon: WtIcons.Square, toolbar: true));
         toolbar.Children.Add(UiKit.IconButton(WtIcons.Refresh, () => _ = model.LoadStartupAsync(), "刷新启动项", tooltip: "刷新启动项", size: 16));
         var meta = new Div
         {

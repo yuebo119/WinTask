@@ -140,7 +140,7 @@ internal static class UiKit
         return s_brandIconBytes;
     }
 
-    public static Div Button(string label, Action onClick, string extraClass = "", string? ariaLabel = null, bool disabled = false, string? tooltip = null, SvgDocument? icon = null)
+    public static Div Button(string label, Action onClick, string extraClass = "", string? ariaLabel = null, bool disabled = false, string? tooltip = null, SvgDocument? icon = null, bool toolbar = false)
     {
         var children = new NodeList();
         if (icon is not null)
@@ -148,10 +148,19 @@ internal static class UiKit
             children.Add(Icon(icon, 16));
         }
 
-        children.Add(new Text(label));
+        var labelNode = new Text(label);
+        if (toolbar)
+        {
+            labelNode.Class = "wt-btn-label";
+        }
+
+        children.Add(labelNode);
         var button = new Div
         {
-            Class = "wt-btn" + (string.IsNullOrEmpty(extraClass) ? string.Empty : " " + extraClass) + (disabled ? " disabled" : string.Empty),
+            Class = "wt-btn"
+                + (string.IsNullOrEmpty(extraClass) ? string.Empty : " " + extraClass)
+                + (toolbar ? " wt-toolbar-btn" : string.Empty)
+                + (disabled ? " disabled" : string.Empty),
             Role = Role.Button,
             TabIndex = disabled ? -1 : 0,
             AriaLabel = ariaLabel ?? label,
@@ -169,6 +178,11 @@ internal static class UiKit
         if (!string.IsNullOrEmpty(tooltip) || (disabled && !string.IsNullOrEmpty(ariaLabel)))
         {
             button.Attributes["title"] = tooltip ?? ariaLabel;
+        }
+
+        if (toolbar && !string.IsNullOrEmpty(tooltip))
+        {
+            button.Children.Add(new Div { Class = "wt-tip", Children = [new Text(tooltip)] });
         }
 
         return button;

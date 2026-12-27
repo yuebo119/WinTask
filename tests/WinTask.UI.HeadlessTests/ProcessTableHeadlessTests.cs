@@ -1033,6 +1033,7 @@ public sealed class ProcessTableHeadlessTests
         {
             host.Resize(width, height);
             host.RunFrames(20);
+            float horizontalInset = width <= 1040f ? 9f : 13f;
             foreach (AppPage appPage in pages)
             {
                 model.SetPage(appPage);
@@ -1049,8 +1050,8 @@ public sealed class ProcessTableHeadlessTests
                     }
 
                     Rect childRect = child.GetBoundingClientRect();
-                    await Assert.That((double)childRect.Left).IsGreaterThanOrEqualTo(barRect.Left + 13f).Because($"{appPage} toolbar keeps the shared horizontal padding at {width}x{height}");
-                    await Assert.That((double)childRect.Right).IsLessThanOrEqualTo(barRect.Right - 13f).Because($"{appPage} toolbar controls do not overflow at {width}x{height}");
+                    await Assert.That((double)childRect.Left).IsGreaterThanOrEqualTo(barRect.Left + horizontalInset).Because($"{appPage} toolbar keeps the shared horizontal padding at {width}x{height}");
+                    await Assert.That((double)childRect.Right).IsLessThanOrEqualTo(barRect.Right - horizontalInset).Because($"{appPage} toolbar controls do not overflow at {width}x{height}");
                     await Assert.That((double)Math.Abs((childRect.Top + (childRect.Height / 2d)) - (barRect.Top + (barRect.Height / 2d)))).IsLessThanOrEqualTo(1d).Because($"{appPage} toolbar controls share vertical centering at {width}x{height}");
                     if (childClass.Contains("wt-btn", StringComparison.Ordinal) || childClass.Contains("wt-icon-btn", StringComparison.Ordinal) || childClass.Contains("wt-seg", StringComparison.Ordinal) || childClass.Contains("wt-search", StringComparison.Ordinal))
                     {
@@ -1086,7 +1087,7 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That((double)groupedRect.Height).IsCloseTo(48d, 0.75d).Because("grouped Connections toolbar keeps the unified single-row height at 960");
         foreach (Element child in groupedBar.Children.Where(e => !HasClassToken(e, "wt-toolbar-spacer")))
         {
-            await Assert.That((double)child.GetBoundingClientRect().Right).IsLessThanOrEqualTo(groupedRect.Right - 13f).Because("grouped Connections controls fit within the toolbar at 960");
+            await Assert.That((double)child.GetBoundingClientRect().Right).IsLessThanOrEqualTo(groupedRect.Right - 9f).Because("grouped Connections controls fit within the toolbar at 960");
         }
 
         model.SetConnectionGrouped(false);
@@ -1098,7 +1099,7 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That((double)fastRect.Height).IsCloseTo(48d, 0.75d).Because("0.5 s interval label keeps the unified single-row toolbar height at 960");
         foreach (Element child in fastBar.Children.Where(e => !HasClassToken(e, "wt-toolbar-spacer")))
         {
-            await Assert.That((double)child.GetBoundingClientRect().Right).IsLessThanOrEqualTo(fastRect.Right - 13f).Because("wider interval label fits within the toolbar at 960");
+            await Assert.That((double)child.GetBoundingClientRect().Right).IsLessThanOrEqualTo(fastRect.Right - 9f).Because("wider interval label fits within the toolbar at 960");
         }
 
         model.SetInterval(1);
@@ -1110,6 +1111,85 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(css).Contains(".wt-page > .wt-toolbar .wt-seg { height: 30px; padding: 2px; border-radius: 6px;");
         await Assert.That(css).Contains(".wt-page > .wt-toolbar .wt-icon-btn { width: 30px; height: 30px; border-radius: 6px; color: var(--wt-fg2); flex: none; }");
         await Assert.That(css).DoesNotContain(".wt-mt-search");
+    }
+
+    [Test]
+    public async Task Minimum_window_toolbars_stay_single_row_in_compact_mode_and_history_kpis_share_one_row()
+    {
+        FakeHistoryService history = PopulatedHistory();
+        AppRuntime runtime = CreateRuntime(history: history);
+        await runtime.Sampler.SampleOnceAsync();
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var host = new UiHost(page, 800, 520);
+        page.RefreshNow();
+        host.RunFrames(20);
+        AppModel model = page.Model!;
+        model.AutoSave = false;
+        AppPage[] pages = [AppPage.Processes, AppPage.Services, AppPage.Startup, AppPage.Connections];
+        foreach (LanguagePreference language in new[] { LanguagePreference.SimplifiedChinese })
+        {
+            model.UpdateSettings(s => s.Language.Preference = language);
+            host.RunFrames(20);
+            foreach (AppPage appPage in pages)
+            {
+                model.SetPage(appPage);
+                host.RunFrames(20);
+                Element toolbar = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-toolbar"))).HasSingleItem();
+                Rect bar = toolbar.GetBoundingClientRect();
+                await Assert.That((double)bar.Height).IsCloseTo(48d, 0.75d).Because($"{appPage} ({language}) compact toolbar keeps one 48 px row at 800x520");
+                string geometry = string.Join(" | ", toolbar.Children.Select(child => $"{(HasClassToken(child, "wt-toolbar-spacer") ? "spacer" : (child.GetAttribute("class") ?? string.Empty))}:{child.GetBoundingClientRect().Width:0.#}<{string.Join("/", child.Children.Select(grand => $"{grand.TextContent}:{grand.GetBoundingClientRect().Width:0.#}"))}>"));
+                foreach (Element child in toolbar.Children)
+                {
+                    if (HasClassToken(child, "wt-toolbar-spacer"))
+                    {
+                        continue;
+                    }
+
+                    Rect rect = child.GetBoundingClientRect();
+                    await Assert.That((double)rect.Left).IsGreaterThanOrEqualTo(bar.Left + 9f).Because($"{appPage} ({language}) toolbar keeps compact 10 px padding at 800x520 [{geometry}]");
+                    await Assert.That((double)rect.Right).IsLessThanOrEqualTo(bar.Right - 9f).Because($"{appPage} ({language}) toolbar controls do not wrap or overflow at 800x520 [{geometry}]");
+                    await Assert.That((double)Math.Abs((rect.Top + (rect.Height / 2d)) - (bar.Top + (bar.Height / 2d)))).IsLessThanOrEqualTo(1.2).Because($"{appPage} ({language}) toolbar controls stay vertically centered in one row");
+                    if (HasClassToken(child, "wt-toolbar-btn"))
+                    {
+                        await Assert.That((double)rect.Width).IsCloseTo(30d, 0.75d).Because("compact toolbar actions collapse to consistent 30 px icon buttons");
+                        await Assert.That((double)rect.Height).IsCloseTo(30d, 0.75d);
+                        await Assert.That(string.IsNullOrWhiteSpace(child.GetAttribute("aria-label"))).IsFalse();
+                        await Assert.That(string.IsNullOrWhiteSpace(child.GetAttribute("title"))).IsFalse().Because("icon-only toolbar actions keep their tooltip title");
+                    }
+                }
+
+                Element search = await Assert.That(toolbar.Children.Where(e => HasClassToken(e, "wt-search"))).HasSingleItem();
+                Rect searchRect = search.GetBoundingClientRect();
+                await Assert.That((double)searchRect.Width).IsBetween(89d, 250.75d).Because($"{appPage} ({language}) search shrinks within bounds at 800x520");
+                await Assert.That((double)searchRect.Height).IsCloseTo(30d, 0.6d);
+                Element kbd = await Assert.That(search.Children.Where(e => HasClassToken(e, "wt-kbd"))).HasSingleItem();
+                await Assert.That((double)kbd.GetBoundingClientRect().Width).IsLessThanOrEqualTo(0.1d).Because("compact toolbar hides the Ctrl F keycap");
+            }
+        }
+
+        model.UpdateSettings(s => s.Language.Preference = LanguagePreference.SimplifiedChinese);
+        model.SetPage(AppPage.History);
+        await model.LoadHistoryAsync();
+        host.RunFrames(20);
+        List<Element> cards = host.FindAll(e => HasClassToken(e, "wt-kpi-card"));
+        await Assert.That(cards.Count).IsEqualTo(5);
+        Rect firstCard = cards[0].GetBoundingClientRect();
+        foreach (Element card in cards)
+        {
+            Rect rect = card.GetBoundingClientRect();
+            await Assert.That((double)Math.Abs(rect.Top - firstCard.Top)).IsLessThanOrEqualTo(1.5).Because("history KPI cards stay in one row at 800 px");
+            await Assert.That((double)rect.Width).IsGreaterThan(130d).Because("compact history KPI cards remain readable");
+            await Assert.That((double)rect.Right).IsLessThanOrEqualTo(800f + 0.5f);
+        }
+
+        Element actions = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-hist-actions"))).HasSingleItem();
+        Rect actionsRect = actions.GetBoundingClientRect();
+        foreach (Element child in actions.Children)
+        {
+            Rect rect = child.GetBoundingClientRect();
+            await Assert.That((double)rect.Right).IsLessThanOrEqualTo(actionsRect.Right + 0.75f).Because("history action toolbar stays one row at 800 px");
+            await Assert.That((double)Math.Abs((rect.Top + (rect.Height / 2d)) - (actionsRect.Top + (actionsRect.Height / 2d)))).IsLessThanOrEqualTo(1.2).Because("history action controls stay vertically centered in one row");
+        }
     }
 
     [Test]

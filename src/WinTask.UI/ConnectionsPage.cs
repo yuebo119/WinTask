@@ -217,7 +217,9 @@ public sealed class ConnectionsPage : Component
             ui.ConnectionHideSystem ? "显示系统" : "隐藏系统",
             () => model.SetConnectionHideSystem(!ui.ConnectionHideSystem),
             "ghost",
-            tooltip: ui.ConnectionHideSystem ? "显示系统进程的连接" : "隐藏 PID 0/4 与系统进程的连接"));
+            tooltip: ui.ConnectionHideSystem ? "显示系统进程的连接" : "隐藏 PID 0/4 与系统进程的连接",
+            icon: ui.ConnectionHideSystem ? WtIcons.Eye : WtIcons.EyeOff,
+            toolbar: true));
         toolbar.Children.Add(UiKit.Button(
             "转到进程",
             () =>
@@ -229,15 +231,17 @@ public sealed class ConnectionsPage : Component
             },
             "ghost",
             disabled: !single,
-            tooltip: single ? null : "请选择单条连接以转到进程",
-            icon: WtIcons.Apps));
+            tooltip: single ? "转到对应进程" : "请选择单条连接以转到进程",
+            icon: WtIcons.Apps,
+            toolbar: true));
         toolbar.Children.Add(UiKit.Button(
             "断开连接",
             () => model.RequestDisconnectConnections(selected),
             "danger-soft",
             disabled: !canDisconnect,
             tooltip: selected.Count == 0 ? "请先选择连接" : canDisconnect ? "断开选中连接" : "仅支持断开 IPv4 TCP 连接；IPv6/UDP 不提供强制断开",
-            icon: WtIcons.X));
+            icon: WtIcons.X,
+            toolbar: true));
         toolbar.Children.Add(UiKit.IconButton(WtIcons.Refresh, () => _ = model.LoadConnectionsAsync(), "刷新连接", tooltip: "刷新（2 秒自动刷新）", size: 16));
         return toolbar;
     }

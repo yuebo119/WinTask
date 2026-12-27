@@ -680,3 +680,22 @@
 - **验证**：Release 构建 **0 警告/0 错误**；全量测试 **443/443** 通过（Domain 21、Engine 146、Architecture 21、Windows 集成 93、UI Headless 162）；`dotnet format --verify-no-changes` 退出码 0；`--locked-mode` 还原通过；英文 UI 扫描通过。黄金新基线 `TestResults/golden-20261227-10` **70/70 自检逐像素一致**；相对 `golden-20261227-9` 共 22 张变化（全部为含 32 位徽章的进程表/详情/对话框背景截图），48 张逐像素一致；已人工查看浅色/暗色/高对比/详情 1240×800 截图，浅色徽章背景贴近列表底色、描边柔和，暗色同步收敛且文字清晰。
 - **AOT 发布**：标准路径 `artifacts/publish/win-x64/WinTask.exe` 已更新为 **30,684,672 字节**，SHA-256 `3ff433701204dfdbf13c2699c4802493134769532c6c4cee9b6332d5ec494e16`；无旁置 DLL；`--version` 输出 `WinTask 0.3.0`；`--cli performance --json` 退出码 0、`schemaVersion=1`、`ok=true`；发布后已还原 6 个锁文件并复验 `--locked-mode`。
 - **未验证/限制**：当前运行的旧预览 PID 30428 仍为上一侧路径构建（`artifacts/publish/win-x64-bitness/WinTask.exe`），未关闭用户窗口，新配色需关闭后启动标准路径产物查看；暗色/高对比配色仅由离屏黄金截图验证；Win11 实机、200% DPI 与 7 天 soak 沿用既有未验证项。
+
+## 55. 最小窗口单行工具栏、历史 KPI 单行与 32 位徽章文字降对比（2026-12-27）
+
+- **需求**：最小缩放尺寸（800×520 DIP；150% 缩放下 1200×780 物理像素）时进程/服务/启动/连接顶部工具栏被挤成两行，历史页顶部 KPI 5 卡掉成 3+2 两行；要求尽量保持一行并统一设计排版；进程列表 `32 位` 标识文字颜色再调浅以融入窗口统一设计。
+- **根因**：
+  1. `.wt-page > .wt-toolbar` 在 ≤959 px 仍允许 `flex-wrap: wrap`、隐藏 spacer 并让搜索框弹性填满，但按钮保留完整文字（进程 3 个长文字按钮 + 5 个服务动作 + 打开服务、启动双筛选分段 + 2 动作、连接双筛选分段 + 3 个文字动作），800 px 下进程/服务/启动/连接依次溢出 1 行；英文启动筛选更宽，960 px 也发生换行。
+  2. 历史页 `@container (max-width:1040px)` 将 KPI 网格从 5 列改为 3 列，800 px 下 5 卡变成 3+2 两行并留下空位。
+  3. `32 位` 徽章文字使用 `Fg2`（浅色 `#3B3C42`，与主标题同深度），相比界面次要说明 `MutedFg` 略重。
+- **实现**：
+  1. `UiKit.Button(..., toolbar: true)` 为工具栏按钮附加 `wt-toolbar-btn` 类与 `wt-btn-label` 标签类；`ProcessPage`（列/文件占用/运行新任务）、`ServicesPage`（启动/停止/重启/暂停/恢复/打开服务）、`StartupPage`（启用/禁用）、`ConnectionsPage`（隐藏/显示系统新增 `WtIcons.Eye`/`EyeOff`、转到进程、断开连接）全部启用；所有图标化动作补齐 `aria-label`/`title` 与悬停 `.wt-tip` 自定义提示（Toolbar 按钮 `position: relative`，`.wt-toolbar-btn:hover > .wt-tip` 显示），服务/启动启停的可用态也给出明确 tooltip。
+  2. `ShellStyles` `@container app (max-width: 1040px)` 统一紧凑工具栏：`padding: 4px 10px`、`gap: 4px`、`flex-wrap: nowrap`、保留 spacer；搜索框 `flex: 0 1 250px; min-width: 90px` 并隐藏 `Ctrl F` 键帽；分段按钮 `26 px / 11 px / 水平 5 px`；`.wt-toolbar-btn` 固定 `30×30`、`flex: none`、标签 `display:none`；间隔按钮 11 px；中文/英文 800×520 工具栏均为 48 px 单行，1240 px 恢复完整文字按钮。
+  3. 历史页 `@container (max-width: 1040px)` 保持 KPI 5 列单行：卡片 `padding: 8px 9px 7px`、`min-height: 84px`、标题/值/副文 `10.5/15/9.5 px`、迷你图 22 px；操作栏保持单行。
+  4. `ProcessTablePainter.DrawBitnessBadge` 文字改用 `palette.MutedFg`（`#6A6B72` 浅色 / `#A9A9B1` 暗色；高对比 token 自动为 `#27272A`/`#F4F4F5`），`.wt-status-badge.bitness` 同步 `color: var(--wt-muted-fg)` 并移除单独高对比颜色覆盖；§54 的背景/描边 token 保持不变。
+  5. 测试与黄金：更新 `Page_toolbars_share_unified_height_control_sizes_and_search_geometry` 校验紧凑内边距；新增 `Minimum_window_toolbars_stay_single_row_in_compact_mode_and_history_kpis_share_one_row`（800×520 四数据页工具栏 48 px 单行、按钮 30×30、aria/title、搜索 90–250 可收缩、隐藏 `Ctrl F` 键帽、历史 KPI 5 卡同顶单行与操作栏单行）；`GoldenShots` 新增 `processes/services/startup/connections/history-compact-800x520.png` 5 张截图；`Localization/en.txt` 补 9 条新增 tooltip 英文词条。
+- **验证**：
+  - Release 构建 **0 警告/0 错误**；全量测试 **444/444** 通过（Domain 21、Engine 146、Architecture 21、Windows 集成 93、UI Headless 163，0 失败/0 跳过；较 §54 +1 无头测试）；`dotnet format --verify-no-changes` 退出码 0；`dotnet restore --locked-mode` 通过；`dotnet list ... --vulnerable --include-transitive` 16 项目无已知漏洞。
+  - 黄金新基线 `TestResults/golden-20261227-11` **75/75 自检逐像素一致**（原 70 张 + 5 张 800×520 紧凑截图）；相对 `golden-20261227-10` 30 张变更、40 张不变、新增 5 张，变更来自 960/1024/800 紧凑工具栏、历史 KPI 单行及 32 位徽章文字降对比；已人工查看中文 4 页 800×520、历史 800×520（5 KPI 单行）、英文 4 页 800×520 截图，均单行不溢出；英文 UI 扫描通过。
+  - AOT 发布：因运行中的旧预览 PID 29824 锁定标准路径，本轮发布到 `artifacts/publish/win-x64-compact/WinTask.exe`：**30,691,840 字节**（较 §54 30,684,672 +7,168 字节），SHA-256 `89a64fcc5d14c74f9da862b9016b576f64e6ea9a5c7e018921e0b4d3c8b03433`；无旁置 DLL；`--version` 输出 `WinTask 0.3.0`；`--cli performance --json` 退出码 0、`schemaVersion=1`、`ok=true`；发布后已还原 6 个锁文件并复验 `--locked-mode`。
+- **未验证/限制**：当前运行中的 PID 29824 仍为上一版标准路径构建，本轮未关闭用户窗口；关闭后启动 `artifacts/publish/win-x64-compact/WinTask.exe` 查看新工具栏与徽章文字；英文 800×520 由真实文本引擎离屏黄金截图验证（Headless 几何测试因测试文本引擎按 1 em/字符测量过宽，仅对中文布局断言）；真实窗口悬停 `.wt-tip` 观感未人工验证；Win11 实机、200% DPI 与 7 天 soak 沿用既有未验证项。

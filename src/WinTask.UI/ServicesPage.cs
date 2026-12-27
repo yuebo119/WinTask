@@ -174,12 +174,12 @@ public sealed class ServicesPage : Component
             ("已停止", ui.ServiceFilter == ServiceStatusFilter.Stopped, () => model.SetServiceFilter(ServiceStatusFilter.Stopped)),
             ("已暂停", ui.ServiceFilter == ServiceStatusFilter.Paused, () => model.SetServiceFilter(ServiceStatusFilter.Paused))));
         toolbar.Children.Add(new Div { Class = "wt-toolbar-spacer" });
-        toolbar.Children.Add(UiKit.Button("启动", () => model.RequestServiceBatchAction(ServiceActionKind.Start, selected), "ghost", disabled: !allStopped, tooltip: allStopped ? null : selected.Count == 0 ? noSelection : "仅已停止的服务可以启动", icon: WtIcons.Play));
-        toolbar.Children.Add(UiKit.Button("停止", () => model.RequestServiceBatchAction(ServiceActionKind.Stop, selected), "danger-soft", disabled: !canStop, tooltip: canStop ? null : selected.Count == 0 ? noSelection : "仅运行或已暂停的服务可以停止", icon: WtIcons.Square));
-        toolbar.Children.Add(UiKit.Button("重启", () => model.RequestServiceBatchAction(ServiceActionKind.Restart, selected), "ghost", disabled: !canStop, tooltip: canStop ? null : selected.Count == 0 ? noSelection : "仅运行中的服务可以重启", icon: WtIcons.Refresh));
-        toolbar.Children.Add(UiKit.Button("暂停", () => model.RequestServiceBatchAction(ServiceActionKind.Pause, selected), "ghost", disabled: !canPause, tooltip: canPause ? null : selected.Count == 0 ? noSelection : "当前选择不支持暂停", icon: WtIcons.Pause));
-        toolbar.Children.Add(UiKit.Button("恢复", () => model.RequestServiceBatchAction(ServiceActionKind.Resume, selected), "ghost", disabled: !allPaused, tooltip: allPaused ? null : selected.Count == 0 ? noSelection : "仅已暂停的服务可以恢复", icon: WtIcons.Play));
-        toolbar.Children.Add(UiKit.Button("打开服务", model.OpenServicesConsole, "ghost", icon: WtIcons.External));
+        toolbar.Children.Add(UiKit.Button("启动", () => model.RequestServiceBatchAction(ServiceActionKind.Start, selected), "ghost", disabled: !allStopped, tooltip: allStopped ? "启动选中的服务" : selected.Count == 0 ? noSelection : "仅已停止的服务可以启动", icon: WtIcons.Play, toolbar: true));
+        toolbar.Children.Add(UiKit.Button("停止", () => model.RequestServiceBatchAction(ServiceActionKind.Stop, selected), "danger-soft", disabled: !canStop, tooltip: canStop ? "停止选中的服务" : selected.Count == 0 ? noSelection : "仅运行或已暂停的服务可以停止", icon: WtIcons.Square, toolbar: true));
+        toolbar.Children.Add(UiKit.Button("重启", () => model.RequestServiceBatchAction(ServiceActionKind.Restart, selected), "ghost", disabled: !canStop, tooltip: canStop ? "重启选中的服务" : selected.Count == 0 ? noSelection : "仅运行中的服务可以重启", icon: WtIcons.Refresh, toolbar: true));
+        toolbar.Children.Add(UiKit.Button("暂停", () => model.RequestServiceBatchAction(ServiceActionKind.Pause, selected), "ghost", disabled: !canPause, tooltip: canPause ? "暂停选中的服务" : selected.Count == 0 ? noSelection : "当前选择不支持暂停", icon: WtIcons.Pause, toolbar: true));
+        toolbar.Children.Add(UiKit.Button("恢复", () => model.RequestServiceBatchAction(ServiceActionKind.Resume, selected), "ghost", disabled: !allPaused, tooltip: allPaused ? "恢复选中的服务" : selected.Count == 0 ? noSelection : "仅已暂停的服务可以恢复", icon: WtIcons.Play, toolbar: true));
+        toolbar.Children.Add(UiKit.Button("打开服务", model.OpenServicesConsole, "ghost", ariaLabel: "打开服务", tooltip: "打开 Windows 服务控制台", icon: WtIcons.External, toolbar: true));
         toolbar.Children.Add(UiKit.IconButton(WtIcons.Refresh, () => _ = model.LoadServicesAsync(), "刷新服务列表", tooltip: "刷新（10 秒自动刷新）", size: 16));
         _ = allRunning;
         return toolbar;
