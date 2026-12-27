@@ -803,13 +803,19 @@ public static class ShellStyles
             padding: 10px 18px; --wt-perf-side-w: 300px; --wt-perf-head-h: 38px;
         }
         /* 528px = ResizeConstraints.SidebarSplitterWidth (8) + SidebarMainMinWidth (520). */
-        .wt-page-performance .wt-perf-side {            width: var(--wt-perf-side-w, 300px); min-width: 0; max-width: calc(100% - 528px); flex: none; display: flex; flex-direction: column;
-            padding: 0; background: transparent; overflow: hidden;
+        .wt-page-performance .wt-perf-side {
+            width: var(--wt-perf-side-w, 300px); min-width: 0; min-height: 0; max-width: calc(100% - 528px); align-self: stretch;
+            flex: 0 0 auto; display: flex; flex-direction: column; padding: 0; background: transparent; overflow: hidden;
         }
-        .wt-page-performance .wt-res-list { flex: 1 1 0; min-height: 0; overflow-y: auto; overflow-x: hidden; display: flex; flex-direction: column; gap: 4px; padding: 0; }
+        /* Fixed-height cards + stable scrollbar gutter keep the rail anchored while resizing.
+           Overflow scrolls vertically inside the left rail instead of compressing or shifting cards. */
+        .wt-page-performance .wt-res-list {
+            flex: 1 1 0; min-height: 0; overflow-y: auto; overflow-x: hidden; display: flex; flex-direction: column;
+            align-content: flex-start; gap: 4px; padding: 0; scrollbar-gutter: stable;
+        }
         .wt-page-performance .wt-res-item {
             display: flex; align-items: center; gap: 10px; padding: 5px 8px; border-radius: 6px; border: none;
-            cursor: pointer; width: 100%; min-width: 0; flex: 1 1 0; height: auto; min-height: 48px; max-height: 76px; box-sizing: border-box;
+            cursor: pointer; width: 100%; min-width: 0; flex: 0 0 auto; height: 64px; min-height: 64px; max-height: 64px; box-sizing: border-box;
             user-select: none; touch-action: none; transform-origin: center; overflow: hidden;
             transition: transform var(--wt-motion-layout) var(--wt-ease-out), background-color var(--wt-motion-fast) var(--wt-ease-standard), box-shadow var(--wt-motion-base) var(--wt-ease-standard);
             will-change: transform;
@@ -1453,7 +1459,6 @@ public static class ShellStyles
             .wt-page-performance .wt-perf-side { width: var(--wt-perf-side-w, 300px); max-width: calc(100% - 528px); max-height: none; flex-direction: column; overflow-x: hidden; overflow-y: hidden; }
             .wt-page-performance .wt-perf-side-splitter { display: flex; }
             .wt-page-performance .wt-res-list { flex-direction: column; overflow-x: hidden; overflow-y: auto; gap: 4px; }
-            .wt-page-performance .wt-res-item { flex: 1 1 0; width: 100%; min-width: 0; height: auto; min-height: 48px; max-height: 76px; }
             .wt-page-performance .wt-res-chart { max-height: 56px; }
             .wt-page-performance .wt-res-top { align-items: center; gap: 6px; }
             .wt-app .wt-page-performance .wt-res-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; }
@@ -1472,8 +1477,8 @@ public static class ShellStyles
             .wt-page-performance .wt-perf { flex-direction: column; gap: 8px; padding: 8px 10px; }
             .wt-page-performance .wt-perf-side { width: auto; max-width: none; max-height: 112px; flex-direction: row; overflow-x: auto; overflow-y: hidden; padding: 0; }
             .wt-page-performance .wt-perf-side-splitter { display: none; }
-            .wt-page-performance .wt-res-list { flex-direction: row; overflow-x: auto; overflow-y: hidden; gap: 8px; }
-            .wt-page-performance .wt-res-item { flex: 0 0 280px; width: 280px; min-width: 280px; height: 96px; min-height: 0; max-height: none; }
+            .wt-page-performance .wt-res-list { flex-direction: row; overflow-x: auto; overflow-y: hidden; gap: 8px; scrollbar-gutter: auto; }
+            .wt-page-performance .wt-res-item { flex: 0 0 280px; width: 280px; min-width: 280px; height: 96px; min-height: 96px; max-height: 96px; }
             .wt-page-performance .wt-res-chart { max-height: none; }
             .wt-page-performance .wt-perf-main { padding: 10px 12px 12px; }
             .wt-sheet-panel {

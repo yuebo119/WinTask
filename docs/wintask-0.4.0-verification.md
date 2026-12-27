@@ -612,3 +612,21 @@
   3. `EtwNetworkSource` 新锁/字典路径在本机标准权限下仅验证 `E_ACCESS_DENIED` 失败降级与编译/审计；未以管理员进行高流量 ETW 事件吞吐压测，回调短锁竞争性能需后续管理员环境实测确认。
   4. 性能探针仍受旧预览后台负载影响（跳转 P95 两次复测 5.64–5.67 ms 与基线下限一致，但未关闭旧预览做 5 次冷/热启动门禁同条件测评）；`--sampling-probe` 10 秒单次数据中网络源存在单拍 13 ms 尖峰但未丢拍。
 - **原始数据位置（本地、不入库）**：`local/bench-ui.cs`、`local/bench-pipeline.cs`、`local/bench-windows.cs`、`artifacts/perf/optimization-20261227b.json`、`artifacts/perf/optimization-20261227c.json`、`artifacts/perf/sampling-probe-optimization.txt`、`TestResults/golden-20261227-7/`（比对基线）。
+
+## 51. 性能页左侧栏固定卡片与纵向滚动条（2026-12-27）
+
+- **需求**：性能页固定左侧栏位置、不漂移；窗口缩放导致左侧资源显示不全时，在左侧栏内出现纵向滚动条。
+- **根因**：
+  1. `.wt-res-item` 使用 `flex: 1 1 0; min-height: 48px; max-height: 76px`，卡片高度随窗口高度连续缩放（1240×800 约 76 px，800×520 约 65 px，9 资源在 960×600 被压到约 49 px 而不滚动），缩放时卡片位置/高度持续漂移；`@container (max-width: 860px)` 又重复下发了该弹性规则。
+  2. AwAUI Win32 宿主使用经典滚动条（`PreferredScrollbarStyle = Classic`，细滚动条占 8 px），`.wt-res-list` 此前未预留滚动条槽；资源超出时滚动条出现/隐藏会改变内容区宽度，卡片与文字横向跳动。
+- **实现**：
+  1. `.wt-page-performance .wt-perf-side` 固定 `flex: 0 0 auto; align-self: stretch; min-height: 0;` 与既有左缘宽度/主区 ≥520 px 夹取，外层 `overflow: hidden`；`.wt-res-list` 设为 `flex: 1 1 0; min-height: 0; overflow-y: auto; overflow-x: hidden; align-content: flex-start; gap: 4px; padding: 0; scrollbar-gutter: stable;`，左栏锚定左侧与列表顶部，只在列表内部纵向滚动并预留稳定滚动条槽。
+  2. `.wt-res-item` 改为固定高度 `flex: 0 0 auto; width: 100%; height: 64px; min-height: 64px; max-height: 64px; box-sizing: border-box;`；保留 ≤680 px 高紧凑内边距 4×8 px、迷你图 30% 宽（64–104 px、高度上限 56 px）与文字列弹性省略；移除 ≤860 px 旧的弹性卡片覆盖；<800 px 原型横向资源条保留 280×96 px 卡片并设 `scrollbar-gutter: auto`。
+  3. 结果：800×520 默认 6 资源完整显示，第 7 卡起或 9 资源在 960×600 时卡片保持 64 px 不变，左栏内出现纵向滚动条并可滚动到末卡；滚动/缩放不移动左栏、不改变卡片左缘与高度，滚动条出现/隐藏不引起横向宽度漂移。
+- **测试与验证**：
+  1. 更新 `Performance_sidebar_cards_scale_with_window_and_sidebar_resize`：断言初始/缩放/9 资源卡片固定 64 px、左栏左缘锚定（紧凑高度内边距 16 px）、9 资源溢出时 `ScrollController.MaxOffset.Y > 0` 且 `X == 0`、溢出前后卡片宽度一致（稳定槽位）、滚动到末卡完整可见且左栏 Rect 不移动、30 GPU 卡片固定 64 px；CSS 断言固定高度与 `scrollbar-gutter: stable`。
+  2. 更新 `Window_minimum_constraints_keep_pages_usable_at_800x520`：断言最小窗全部资源卡高 64 px、位于左栏内、首卡锚定列表顶部；滚动到底后末卡完整可见。
+  3. Release 构建 **0 警告/0 错误**；全量测试 **434/434** 通过（Domain 21、Engine 145、Architecture 21、Windows 集成 88、UI Headless 159，0 跳过）；`dotnet format --verify-no-changes`、英文 UI 扫描通过；依赖未变，16 项目漏洞审计沿用 §50 通过记录。
+- **黄金截图**：新基线 `TestResults/golden-20261227-8` **70/70 自检逐像素一致**；相对 `golden-20261227-7`，46 张非性能页截图逐像素一致，24 张性能页截图按预期仅左栏卡片固定高度（64 px）与稳定滚动条槽变化；已人工查看 `performance-memory-1240x800.png`、`performance-cpu-960x600.png`、`performance-memory-800x520.png`，卡片不裁切、左右对齐正常。
+- **AOT 侧路径产物**：旧预览 PID 20432 仍锁定标准路径且占用单实例，新 AOT 发布到 `artifacts/publish/win-x64-sidebar/WinTask.exe`：**30,647,808 字节**（较 §50 +512 字节），SHA-256 `d3d097bc63920a3fed1d9364d19ab6ba9d343baba74306bef6c095fb8ac7c85b`；无旁置 `e_sqlite3.dll`；`--version` 输出 `WinTask 0.3.0`；发布后已还原 6 个锁文件。
+- **未验证/限制**：旧预览 PID 20432 为旧构建且占用单实例互斥，本轮未关闭用户预览、未在真实窗口人工拖拽/滚动；新构建需关闭旧预览后从 `artifacts/publish/win-x64-sidebar/WinTask.exe` 或新发布启动查看。溢出滚动条的经典样式/稳定槽位由 AwAUI Win32 宿主样式、CSS 规则与 Headless 几何/滚动断言覆盖；未在实机有 7+ 资源的窗口截取溢出滚动条像素；性能页以外页面不受影响。

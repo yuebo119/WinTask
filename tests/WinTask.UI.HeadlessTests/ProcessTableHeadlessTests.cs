@@ -2834,6 +2834,20 @@ public sealed class ProcessTableHeadlessTests
         Element resList = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-res-list"))).HasSingleItem();
         await Assert.That(resList.ScrollController.MaxOffset.X).IsEqualTo(0d).Because("the resource sidebar scrolls vertically, never horizontally");
         await Assert.That((double)resList.ScrollController.MaxOffset.Y).IsGreaterThan(0d).Because("overflowing resource cards scroll up and down");
+        List<Element> minimumCards = host.FindAll(e => HasClassToken(e, "wt-res-item"));
+        Rect resListRect = resList.GetBoundingClientRect();
+        foreach (Element card in minimumCards)
+        {
+            Rect cardRect = card.GetBoundingClientRect();
+            await Assert.That(cardRect.Height).IsCloseTo(64f, 0.6f).Because("minimum-window resource cards keep a fixed height instead of drifting");
+            await Assert.That(cardRect.Left).IsGreaterThanOrEqualTo(sideRect.Left - 1f);
+            await Assert.That(cardRect.Right).IsLessThanOrEqualTo(sideRect.Right + 1f);
+        }
+        await Assert.That(minimumCards[0].GetBoundingClientRect().Top).IsCloseTo(resListRect.Top, 1.5f).Because("the first card stays anchored to the top of the left rail");
+        resList.ScrollController.JumpTo(0, resList.ScrollController.MaxOffset.Y);
+        host.RunFrames(20);
+        Rect minimumListRect = resList.GetBoundingClientRect();
+        await Assert.That(minimumCards[^1].GetBoundingClientRect().Bottom).IsLessThanOrEqualTo(minimumListRect.Bottom + 1f).Because("the last resource card is reachable by scrolling the left rail at 800x520");
         Element overview = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-perf-overview"))).HasSingleItem();
         await Assert.That(overview.ScrollController.MaxOffset.X).IsEqualTo(0d);
         await Assert.That((double)overview.ScrollController.MaxOffset.Y).IsGreaterThan(0d).Because("the overview scrolls vertically instead of shrinking the chart");
@@ -4107,7 +4121,7 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(css).Contains(".wt-page-performance .wt-chart-body { flex: 1 1 0; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 8px; padding: 0 2px; overflow: hidden; }");
         await Assert.That(css).Contains("background: transparent; border-radius: 0; border: none; overflow: hidden;");
         await Assert.That(css).Contains(".wt-page-performance .wt-cores-block.expanded { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }");
-        await Assert.That(css).Contains(".wt-page-performance .wt-res-list { flex: 1 1 0; min-height: 0; overflow-y: auto; overflow-x: hidden; display: flex; flex-direction: column; gap: 4px; padding: 0; }");
+        await Assert.That(css).Contains(".wt-page-performance .wt-res-list {");
         await Assert.That(css).Contains(".wt-page-performance .wt-gpu-overview { position: relative; flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; gap: 8px; padding: 0 2px; overflow: hidden; }");
     }
 
@@ -5947,7 +5961,7 @@ public sealed class ProcessTableHeadlessTests
         Rect beforeChart = firstChart.GetBoundingClientRect();
         Rect beforeText = firstText.GetBoundingClientRect();
         await Assert.That(sidebarRect.Width).IsCloseTo(300f, 1.5f);
-        await Assert.That(beforeCard.Height).IsBetween(42f, 76f);
+        await Assert.That(beforeCard.Height).IsCloseTo(64f, 0.6f);
         await Assert.That(beforeCard.Top).IsGreaterThanOrEqualTo(sidebarRect.Top - 1f);
         await Assert.That(beforeCard.Bottom).IsLessThanOrEqualTo(sidebarRect.Bottom + 1f);
         await Assert.That(beforeText.Right).IsLessThanOrEqualTo(sidebarRect.Right + 1f);
@@ -5955,7 +5969,7 @@ public sealed class ProcessTableHeadlessTests
         foreach (Element item in initialItems)
         {
             Rect rect = item.GetBoundingClientRect();
-            await Assert.That(Math.Abs(rect.Height - beforeCard.Height)).IsLessThanOrEqualTo(0.6f).Because("all sidebar cards share one flexible height rhythm");
+            await Assert.That(Math.Abs(rect.Height - beforeCard.Height)).IsLessThanOrEqualTo(0.6f).Because("all sidebar cards share one fixed height rhythm");
         }
 
         // Viewport resize alone (no page rebuild) shrinks the frames continuously and keeps them inside the rail.
@@ -5967,11 +5981,12 @@ public sealed class ProcessTableHeadlessTests
         Rect afterCard = resizedItems[0].GetBoundingClientRect();
         Rect afterChart = ChartOf(resizedItems[0]).GetBoundingClientRect();
         Rect afterText = TextOf(resizedItems[0]).GetBoundingClientRect();
-        await Assert.That(afterCard.Height).IsLessThanOrEqualTo(beforeCard.Height + 0.5f).Because("sidebar cards never grow beyond their compact default height");
-        await Assert.That(afterCard.Height).IsGreaterThanOrEqualTo(48f - 0.5f);
+        await Assert.That(afterCard.Height).IsCloseTo(beforeCard.Height, 0.6f).Because("sidebar cards keep a fixed height instead of drifting while the window resizes");
         await Assert.That(afterChart.Height).IsLessThanOrEqualTo(afterCard.Height - 11f);
         await Assert.That(afterText.Right).IsLessThanOrEqualTo(afterCard.Right + 1f);
         Rect smallSidebar = Sidebar().GetBoundingClientRect();
+        Rect smallPerf = host.FindAll(e => HasClassToken(e, "wt-perf")).Single().GetBoundingClientRect();
+        await Assert.That(smallSidebar.Left).IsCloseTo(smallPerf.Left + 16f, 0.6f).Because("compact-height window keeps the sidebar pinned to the left rail inset instead of drifting");
         foreach (Element item in resizedItems)
         {
             Rect rect = item.GetBoundingClientRect();
@@ -6009,7 +6024,7 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(maxText.Width).IsGreaterThan(minText.Width + 5f);
         await Assert.That(maxText.Right).IsLessThanOrEqualTo(Sidebar().GetBoundingClientRect().Right + 1f);
 
-        // Many resources compress together at the minimum window instead of clipping.
+        // Many resources keep a fixed 64 px card height and scroll vertically inside the anchored rail.
         host.Resize(960, 600);
         model.SetPerformanceSidebarWidth(null);
         AddGpus(model, 4);
@@ -6017,14 +6032,21 @@ public sealed class ProcessTableHeadlessTests
         List<Element> crowded = Items();
         await Assert.That(crowded.Count).IsEqualTo(9);
         Rect crowdedSidebar = Sidebar().GetBoundingClientRect();
+        Element crowdedList = Sidebar().Children.First(child => HasClassToken(child, "wt-res-list"));
+        Rect crowdedListRect = crowdedList.GetBoundingClientRect();
+        await Assert.That((double)crowdedList.ScrollController.MaxOffset.X).IsEqualTo(0d);
+        await Assert.That((double)crowdedList.ScrollController.MaxOffset.Y).IsGreaterThan(0d).Because("overflowing left cards scroll vertically instead of compressing or drifting");
+        await Assert.That(crowded[0].GetBoundingClientRect().Left).IsCloseTo(afterCard.Left, 0.6f).Because("overflowing cards keep the same horizontal anchor");
+        await Assert.That(crowded[0].GetBoundingClientRect().Width).IsCloseTo(afterCard.Width, 0.6f).Because("reserved stable scrollbar gutter prevents card width drift when overflow appears");
         double crowdedFirstHeight = crowded[0].GetBoundingClientRect().Height;
-        await Assert.That(crowdedFirstHeight).IsBetween(48f - 0.5f, beforeCard.Height - 4f).Because("nine resource cards compress below the default card height without dropping below the readable floor");
+        await Assert.That(crowdedFirstHeight).IsCloseTo(beforeCard.Height, 0.6f).Because("nine resource cards keep the fixed card height instead of compressing");
         foreach (Element item in crowded)
         {
             Rect rect = item.GetBoundingClientRect();
-            await Assert.That(rect.Top).IsGreaterThanOrEqualTo(crowdedSidebar.Top - 1f).Because("all resource cards stay visible at 960x600");
-            await Assert.That(rect.Bottom).IsLessThanOrEqualTo(crowdedSidebar.Bottom + 1f).Because("adaptive card heights fit nine resources inside the sidebar");
+            await Assert.That(rect.Left).IsGreaterThanOrEqualTo(crowdedSidebar.Left - 1f);
+            await Assert.That(rect.Right).IsLessThanOrEqualTo(crowdedSidebar.Right + 1f);
             await Assert.That(Math.Abs(rect.Height - crowdedFirstHeight)).IsLessThanOrEqualTo(1.5f);
+            await Assert.That(rect.Width).IsCloseTo(afterCard.Width, 0.6f);
             Element chart = ChartOf(item);
             Element text = TextOf(item);
             Rect chartRect = chart.GetBoundingClientRect();
@@ -6034,8 +6056,19 @@ public sealed class ProcessTableHeadlessTests
             await Assert.That(chartRect.Right).IsLessThanOrEqualTo(textRect.Left + 0.5f).Because("mini chart never overlaps its text column");
             await Assert.That(textRect.Right).IsLessThanOrEqualTo(rect.Right + 0.5f);
             await Assert.That(textRect.Top).IsGreaterThanOrEqualTo(rect.Top - 0.5f);
-            await Assert.That(textRect.Bottom).IsLessThanOrEqualTo(rect.Bottom + 0.5f).Because("text column stays inside its compressed card");
+            await Assert.That(textRect.Bottom).IsLessThanOrEqualTo(rect.Bottom + 0.5f).Because("text column stays inside its fixed-height card");
         }
+
+        await Assert.That(crowded[0].GetBoundingClientRect().Top).IsGreaterThanOrEqualTo(crowdedListRect.Top - 1f);
+        await Assert.That(crowded[^1].GetBoundingClientRect().Bottom).IsGreaterThan(crowdedListRect.Bottom + 1f).Because("overflowing cards extend below the rail and remain reachable by vertical scrolling");
+        crowdedList.ScrollController.JumpTo(0, crowdedList.ScrollController.MaxOffset.Y);
+        host.RunFrames(20);
+        Rect lastAfterScroll = crowded[^1].GetBoundingClientRect();
+        await Assert.That(lastAfterScroll.Bottom).IsLessThanOrEqualTo(crowdedListRect.Bottom + 1f).Because("the last overflowing card is fully visible after scrolling the left rail");
+        await Assert.That(lastAfterScroll.Top).IsGreaterThanOrEqualTo(crowdedListRect.Top - 1f);
+        Rect scrolledSidebar = Sidebar().GetBoundingClientRect();
+        await Assert.That(scrolledSidebar.Left).IsCloseTo(crowdedSidebar.Left, 0.6f).Because("scrolling the left rail never moves the rail itself");
+        await Assert.That(scrolledSidebar.Top).IsCloseTo(crowdedSidebar.Top, 0.6f);
 
         // Many GPU entries overflow the rail and become scrollable instead of being clipped or squashed.
         host.Resize(1240, 800);
@@ -6048,16 +6081,16 @@ public sealed class ProcessTableHeadlessTests
         Rect manyListRect = resourceList.GetBoundingClientRect();
         await Assert.That(many[0].GetBoundingClientRect().Top).IsGreaterThanOrEqualTo(manyListRect.Top - 1f);
         await Assert.That(many[^1].GetBoundingClientRect().Bottom).IsGreaterThan(manyListRect.Bottom + 1f).Because("overflowing resource cards extend below the rail and are reachable by scrolling");
-        await Assert.That(many[0].GetBoundingClientRect().Height).IsBetween(48f - 0.5f, 76f + 0.5f);
+        await Assert.That(many[0].GetBoundingClientRect().Height).IsCloseTo(64f, 0.6f);
 
         string css = ShellStyles.Css;
-        await Assert.That(css).Contains("flex: 1 1 0; height: auto; min-height: 48px; max-height: 76px;");
+        await Assert.That(css).Contains("flex: 0 0 auto; height: 64px; min-height: 64px; max-height: 64px;");
         await Assert.That(css).Contains("flex: 0 0 30%; width: 30%; min-width: 64px; max-width: 104px; align-self: stretch; max-height: 56px; margin: auto 0;");
         await Assert.That(css).Contains("padding: 2px 0; box-sizing: border-box; border-radius: 6px;");
         await Assert.That(css).Contains(".wt-page-performance .wt-perf {");
         await Assert.That(css).Contains("--wt-perf-side-w: 300px;");
         await Assert.That(css).Contains("max-width: calc(100% - 528px);");
-        await Assert.That(css).Contains(".wt-page-performance .wt-res-list { flex: 1 1 0; min-height: 0; overflow-y: auto; overflow-x: hidden; display: flex; flex-direction: column; gap: 4px; padding: 0; }");
+        await Assert.That(css).Contains("align-content: flex-start; gap: 4px; padding: 0; scrollbar-gutter: stable;").Because("the left rail reserves a stable scrollbar gutter to avoid width drift");
         await Assert.That(css).Contains(".wt-page-performance .wt-res-text { flex: 1 1 auto; width: auto; min-width: 0; min-height: 0; overflow: hidden;");
         await Assert.That(css).Contains(".wt-app .wt-page-performance .wt-res-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; }");
         await Assert.That(css).Contains(".wt-splitter {");
