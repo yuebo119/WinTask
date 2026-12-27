@@ -525,6 +525,72 @@ public sealed class SqliteHistoryStore : IHistoryStore
                 }
             }
 
+            if (query.FocusKeys is { Count: > 0 } focusKeys)
+            {
+                // Watched/focused identities are resolved with an exact key join before any Top-N
+                // cap, so low-CPU processes stay visible and are deduplicated against the top list.
+                var unique = new HashSet<(long Pid, long StartUtc)>();
+                for (int i = 0; i < focusKeys.Count && unique.Count < 1000; i++)
+                {
+                    ProcessKey focus = focusKeys[i];
+                    if (focus.Pid != 0)
+                    {
+                        unique.Add(((long)focus.Pid, focus.CreationTime100ns));
+                    }
+                }
+
+                if (unique.Count > 0)
+                {
+                    using SqliteCommand focusCommand = connection.CreateCommand();
+                    var focusSql = new System.Text.StringBuilder(256);
+                    focusSql.Append("WITH focus(pid, start_utc) AS (VALUES ");
+                    int index = 0;
+                    foreach ((long pid, long startUtc) in unique)
+                    {
+                        if (index > 0)
+                        {
+                            focusSql.Append(',');
+                        }
+
+                        focusSql.Append("(@p").Append(index).Append(", @s").Append(index).Append(')');
+                        index++;
+                    }
+
+                    focusSql.Append("""
+                        )
+                        SELECT DISTINCT s.pid, s.start_utc
+                        FROM (
+                            SELECT pid, start_utc, ts FROM process_samples WHERE pid <> 0 AND ts >= @from AND ts < @to
+                            UNION ALL
+                            SELECT pid, start_utc, ts FROM process_samples_minute WHERE pid <> 0 AND ts >= @from AND ts < @to
+                        ) s
+                        JOIN focus f ON s.pid = f.pid AND s.start_utc = f.start_utc
+                        ORDER BY s.pid, s.start_utc
+                        """);
+                    focusCommand.CommandText = focusSql.ToString();
+                    index = 0;
+                    foreach ((long pid, long startUtc) in unique)
+                    {
+                        AddParameter(focusCommand, "@p" + index.ToString(CultureInfo.InvariantCulture), SqliteType.Integer, pid);
+                        AddParameter(focusCommand, "@s" + index.ToString(CultureInfo.InvariantCulture), SqliteType.Integer, startUtc);
+                        index++;
+                    }
+
+                    AddParameter(focusCommand, "@from", SqliteType.Integer, query.FromUnixMs);
+                    AddParameter(focusCommand, "@to", SqliteType.Integer, query.ToUnixMs);
+                    var existing = new HashSet<(long Pid, long StartUtc)>(keys);
+                    using SqliteDataReader focusReader = focusCommand.ExecuteReader();
+                    while (focusReader.Read())
+                    {
+                        var key = (focusReader.GetInt64(0), focusReader.GetInt64(1));
+                        if (existing.Add(key))
+                        {
+                            keys.Add(key);
+                        }
+                    }
+                }
+            }
+
             if (keys.Count == 0)
             {
                 return Result<IReadOnlyList<HistoryProcessAggregate>>.Success(Array.Empty<HistoryProcessAggregate>());

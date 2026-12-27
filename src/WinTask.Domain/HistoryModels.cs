@@ -247,7 +247,8 @@ public sealed record HistoryFrameQuery(
 public sealed record HistoryProcessQuery(
     long FromUnixMs,
     long ToUnixMs,
-    int Limit = 20);
+    int Limit = 20,
+    IReadOnlyList<ProcessKey>? FocusKeys = null);
 
 public sealed record HistoryProcessSamplesQuery(
     ProcessKey Key,

@@ -188,9 +188,16 @@ public sealed partial class AppModel
     {
         // The service call itself runs on the bounded history-request workers; the SQLite store
         // further dispatches reads onto its connection-pool worker pool.
+        IReadOnlyList<HistoryWatchEntry> watchedEntries = history.WatchedProcesses;
+        ProcessKey[] focusKeys = new ProcessKey[watchedEntries.Count];
+        for (int i = 0; i < watchedEntries.Count; i++)
+        {
+            focusKeys[i] = watchedEntries[i].Key;
+        }
+
         Task<HistoryStatus> statusTask = RunHistoryRequestAsync(() => history.GetStatusAsync());
         Task<Result<IReadOnlyList<HistoryFramePoint>>> framesTask = RunHistoryRequestAsync(() => history.QueryFramesAsync(new HistoryFrameQuery(from, to, 240)));
-        Task<Result<IReadOnlyList<HistoryProcessAggregate>>> processesTask = RunHistoryRequestAsync(() => history.QueryProcessesAsync(new HistoryProcessQuery(from, to, 20)));
+        Task<Result<IReadOnlyList<HistoryProcessAggregate>>> processesTask = RunHistoryRequestAsync(() => history.QueryProcessesAsync(new HistoryProcessQuery(from, to, 20, focusKeys.Length > 0 ? focusKeys : null)));
         Task<Result<IReadOnlyList<HistoryEvent>>> eventsTask = RunHistoryRequestAsync(() => history.QueryEventsAsync(new HistoryEventQuery(from, to, 200)));
         Task<Result<IReadOnlyList<HistoryFramePoint>>>? compareTask = null;
         if (ui.HistoryCompare)
@@ -240,13 +247,7 @@ public sealed partial class AppModel
         IReadOnlyList<HistoryProcessAggregate> processes = processesResult.IsSuccess ? processesResult.Value : Array.Empty<HistoryProcessAggregate>();
         if (ui.HistoryWatchedOnly)
         {
-            var watchedKeys = new HashSet<ProcessKey>();
-            IReadOnlyList<HistoryWatchEntry> watched = history.WatchedProcesses;
-            for (int i = 0; i < watched.Count; i++)
-            {
-                watchedKeys.Add(watched[i].Key);
-            }
-
+            var watchedKeys = new HashSet<ProcessKey>(focusKeys);
             processes = processes.Where(p => watchedKeys.Contains(p.Key)).ToList();
         }
 

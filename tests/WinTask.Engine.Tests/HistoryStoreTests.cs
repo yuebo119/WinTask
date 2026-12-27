@@ -154,6 +154,32 @@ public sealed class HistoryStoreTests : IDisposable
     }
 
     [Test]
+    public async Task Query_processes_includes_focus_keys_beyond_top_limit_and_deduplicates()
+    {
+        Result<SqliteHistoryStore> opened = SqliteHistoryStore.TryOpen(DbPath);
+        await Assert.That(opened.IsSuccess).IsTrue();
+        await using SqliteHistoryStore store = opened.Value;
+        long baseTs = 1_800_200_000_000;
+        await store.AppendAsync(new HistoryWriteBatch(
+            new HistoryFramePoint(baseTs, 20, 50, 8_000, 16_000, 10, 2, 0, 1000, 500, 15, 80),
+            [
+                new HistoryProcessSample(baseTs, Key(1), "alpha", 10, 1000, 100, 1.5, 2, ProcessPowerLevel.Low),
+                new HistoryProcessSample(baseTs, Key(2), "beta", 30, 500, 200, 2.5, 3, ProcessPowerLevel.Medium),
+                new HistoryProcessSample(baseTs, Key(3), "gamma", 30, 900, 300, 3.5, 4, ProcessPowerLevel.High),
+                new HistoryProcessSample(baseTs, Key(4), "watched-low-cpu", 0.5, 100, null, null, null, null),
+            ]));
+
+        Result<IReadOnlyList<HistoryProcessAggregate>> result = await store.QueryProcessesAsync(
+            new HistoryProcessQuery(baseTs - 1000, baseTs + 5000, 2, [Key(2), Key(4), Key(4)]));
+        await Assert.That(result.IsSuccess).IsTrue();
+        await Assert.That(result.Value.Count).IsEqualTo(3);
+        await Assert.That(result.Value.Count(p => p.Name == "watched-low-cpu")).IsEqualTo(1);
+        await Assert.That(result.Value.Any(p => p.Name == "beta")).IsTrue();
+        await Assert.That(result.Value.Any(p => p.Name == "watched-low-cpu")).IsTrue();
+        await Assert.That(result.Value.Select(p => p.Key).Distinct().Count()).IsEqualTo(3);
+    }
+
+    [Test]
     public async Task Store_downsamples_wide_ranges_and_marks_resolution()
     {
         Result<SqliteHistoryStore> opened = SqliteHistoryStore.TryOpen(DbPath);
