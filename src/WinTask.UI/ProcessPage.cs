@@ -573,7 +573,7 @@ public sealed class ProcessPage : Component
         if (displayRow is not null)
         {
             string? iconPath = displayRow.PackageLogoPath ?? displayRow.Path;
-            ImageSource? detailIconSource = model.Icons.GetOrRequest(displayRow.Key, displayTitle ?? displayRow.Name, iconPath);
+            ImageSource? detailIconSource = model.Icons.GetOrRequest(displayRow.Key, displayRow.Name, iconPath);
             detailIcon = UiKit.ProcessIcon(detailIconSource, displayTitle ?? displayRow.Name, ProcessViewLogic.GroupKeyOf(displayRow, model.Settings.ProcessTable.GroupingMode), large: true);
         }
 

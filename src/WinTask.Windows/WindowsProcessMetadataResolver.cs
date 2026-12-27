@@ -23,6 +23,18 @@ public sealed unsafe class WindowsProcessMetadataResolver : IProcessMetadataReso
     private readonly Dictionary<string, FileResourceMetadata> _fileMetadataCache = new(StringComparer.OrdinalIgnoreCase);
     private readonly PackageManifestCache _packageManifests = new();
     private readonly ServicePidNameIndex _serviceNames = new();
+    private readonly ProcessImagePathResolver _paths;
+
+    public WindowsProcessMetadataResolver()
+        : this(new ProcessImagePathResolver())
+    {
+    }
+
+    internal WindowsProcessMetadataResolver(ProcessImagePathResolver paths)
+    {
+        ArgumentNullException.ThrowIfNull(paths);
+        _paths = paths;
+    }
 
     /// <summary>Redacted manifest cache counters (no package paths or names) for local probe output.</summary>
     public string ManifestCacheSummary => _packageManifests.Describe();
@@ -82,6 +94,11 @@ public sealed unsafe class WindowsProcessMetadataResolver : IProcessMetadataReso
             }
 
             string? path = WindowsNative.GetImagePathFromHandle(handle);
+            if (string.IsNullOrWhiteSpace(path))
+            {
+                path = _paths.ResolveFallback(key.Pid, processName);
+            }
+
             string? commandLine = ReadCommandLine(handle);
             string? userName = null;
             string? userSid = null;
@@ -163,24 +180,27 @@ public sealed unsafe class WindowsProcessMetadataResolver : IProcessMetadataReso
 
     private Result<ProcessMetadata>? TryResolveAccessDeniedFallback(ProcessKey key, string? processName)
     {
-        if (string.IsNullOrWhiteSpace(processName))
+        string? path = _paths.ResolveFallback(key.Pid, processName);
+        if (string.IsNullOrWhiteSpace(processName) && path is null)
         {
             return null;
         }
 
-        string? path = ResolveFallbackSystemPath(processName);
+        string effectiveName = path is null || !string.IsNullOrWhiteSpace(processName)
+            ? processName ?? string.Empty
+            : Path.GetFileName(path) ?? string.Empty;
         FileResourceMetadata fileMetadata = path is null
             ? new FileResourceMetadata(null, null, null, null)
             : GetFileMetadata(path);
         string? serviceName = null;
         int serviceCount = 0;
-        if (ProcessFriendlyName.IsServiceHost(processName))
+        if (ProcessFriendlyName.IsServiceHost(effectiveName))
         {
             (serviceName, serviceCount) = _serviceNames.Lookup(key.Pid);
         }
 
         string? applicationName = ProcessFriendlyName.Resolve(
-            processName,
+            effectiveName,
             fileMetadata.FileDescription,
             fileMetadata.ProductName,
             commandLine: null,
@@ -201,33 +221,6 @@ public sealed unsafe class WindowsProcessMetadataResolver : IProcessMetadataReso
             ProductName: fileMetadata.ProductName,
             DisplayName: displayName,
             ApplicationName: applicationName));
-    }
-
-    private static string? ResolveFallbackSystemPath(string processName)
-    {
-        if (processName.IndexOf('\\') >= 0 || processName.IndexOf('/') >= 0 || processName.IndexOf(':') >= 0)
-        {
-            return null;
-        }
-
-        string systemDirectory = Environment.SystemDirectory;
-        string candidate = Path.Combine(systemDirectory, processName);
-        if (File.Exists(candidate))
-        {
-            return candidate;
-        }
-
-        string windowsDirectory = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
-        if (!string.IsNullOrEmpty(windowsDirectory) && !string.Equals(windowsDirectory, systemDirectory, StringComparison.OrdinalIgnoreCase))
-        {
-            candidate = Path.Combine(windowsDirectory, processName);
-            if (File.Exists(candidate))
-            {
-                return candidate;
-            }
-        }
-
-        return null;
     }
 
     private FileResourceMetadata GetFileMetadata(string? path)

@@ -6993,6 +6993,78 @@ public sealed class ProcessTableHeadlessTests
     }
 
     [Test]
+    public async Task ProcessIconCache_resolves_system_idle_process_with_empty_process_key()
+    {
+        var source = new StubIconSource();
+        var cache = new ProcessIconCache(source);
+        Bitmap? icon = cache.GetBitmap(new ProcessKey(0, 0), "System Idle Process");
+        for (int attempt = 0; attempt < 100 && icon is null; attempt++)
+        {
+            await Task.Delay(10);
+            icon = cache.GetBitmap(new ProcessKey(0, 0), "System Idle Process");
+        }
+
+        await Assert.That(icon).IsNotNull();
+        await Assert.That(source.Calls).IsGreaterThanOrEqualTo(1);
+    }
+
+    [Test]
+    public async Task ProcessIconCache_shares_bitmap_for_same_normalized_path_across_all_list_kinds()
+    {
+        var source = new PathAwareIconSource();
+        var cache = new ProcessIconCache(source);
+        const string ExePath = @"C:\Windows\notepad.exe";
+        var key = new ProcessKey(100, 1);
+
+        Bitmap? first = cache.GetBitmap(key, "notepad.exe", ExePath);
+        for (int attempt = 0; attempt < 100 && first is null; attempt++)
+        {
+            await Task.Delay(10);
+            first = cache.GetBitmap(key, "notepad.exe", ExePath);
+        }
+
+        await Assert.That(first).IsNotNull();
+        int callsAfterFirst = source.Calls;
+
+        Bitmap? varied = cache.GetBitmap(new ProcessKey(200, 2), "notepad.exe", @"C:\Windows\.\notepad.exe");
+        await Assert.That(ReferenceEquals(varied, first)).IsTrue();
+        await Assert.That(source.Calls).IsEqualTo(callsAfterFirst).Because("normalized path hits the shared path cache without another resolution");
+
+        ImageSource? service = cache.GetOrRequestByPath("service|AlphaSvc", "Alpha Service", ExePath);
+        ImageSource? startup = cache.GetOrRequestByPath("startup|alpha", "Alpha Startup", ExePath);
+        await Assert.That(service is not null && ReferenceEquals(service.Key, first)).IsTrue();
+        await Assert.That(startup is not null && ReferenceEquals(startup.Key, first)).IsTrue();
+        await Assert.That(source.Calls).IsEqualTo(callsAfterFirst);
+    }
+
+    [Test]
+    public async Task ProcessIconCache_retries_failed_path_after_retry_interval()
+    {
+        var source = new FlakyIconSource();
+        var cache = new ProcessIconCache(source, emptyRetryInterval: TimeSpan.FromMilliseconds(30));
+        var key = new ProcessKey(101, 1);
+        const string ExePath = @"C:\Windows\notepad.exe";
+
+        await Assert.That(cache.GetBitmap(key, "notepad.exe", ExePath)).IsNull();
+        for (int attempt = 0; attempt < 50 && source.Calls < 1; attempt++)
+        {
+            await Task.Delay(10);
+        }
+
+        await Assert.That(source.Calls).IsEqualTo(1);
+        await Task.Delay(50);
+        Bitmap? resolved = null;
+        for (int attempt = 0; attempt < 100 && resolved is null; attempt++)
+        {
+            await Task.Delay(10);
+            resolved = cache.GetBitmap(key, "notepad.exe", ExePath);
+        }
+
+        await Assert.That(resolved).IsNotNull();
+        await Assert.That(source.Calls).IsGreaterThanOrEqualTo(2);
+    }
+
+    [Test]
     public async Task Friendly_names_roles_icons_and_connection_enrichment_work_end_to_end()
     {
         var source = new NamingProcessSource();
@@ -7325,6 +7397,37 @@ public sealed class ProcessTableHeadlessTests
             }
 
             return ValueTask.FromResult(Result<ProcessIconData?>.Success(new ProcessIconData(rgba, 4, 4, knownPath)));
+        }
+    }
+
+    private sealed class FlakyIconSource : IProcessIconSource
+    {
+        private int _calls;
+
+        public int Calls => Volatile.Read(ref _calls);
+
+        public ValueTask<Result<ProcessIconData?>> ResolveAsync(
+            ProcessKey key,
+            string processName,
+            string? knownPath = null,
+            CancellationToken cancellationToken = default)
+        {
+            int call = Interlocked.Increment(ref _calls);
+            if (call == 1)
+            {
+                return ValueTask.FromResult(Result<ProcessIconData?>.Success(null));
+            }
+
+            byte[] rgba = new byte[4 * 4 * 4];
+            for (int i = 0; i < rgba.Length; i += 4)
+            {
+                rgba[i] = 37;
+                rgba[i + 1] = 99;
+                rgba[i + 2] = 235;
+                rgba[i + 3] = 255;
+            }
+
+            return ValueTask.FromResult(Result<ProcessIconData?>.Success(new ProcessIconData(rgba, 4, 4, knownPath ?? "flaky-icon")));
         }
     }
 

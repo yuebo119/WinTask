@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using AwAUI;
@@ -17,6 +18,7 @@ namespace WinTask.UI;
 /// </summary>
 public sealed class ProcessIconCache
 {
+    private const int DefaultEmptyRetryMs = 15_000;
     private readonly IProcessIconSource? _source;
     private readonly Lock _gate = new();
     private readonly Dictionary<ProcessKey, ProcessIconEntry> _byProcess = [];
@@ -25,15 +27,22 @@ public sealed class ProcessIconCache
     private readonly Queue<IconRequest> _requests = [];
     private readonly Dictionary<string, ImageSource> _byPath = new(StringComparer.OrdinalIgnoreCase);
     private readonly Queue<string> _pathOrder = [];
+    private readonly Dictionary<string, string> _normalizedPaths = new(StringComparer.OrdinalIgnoreCase);
     private readonly int _maxProcessEntries;
     private readonly int _maxPathEntries;
+    private readonly long _emptyRetryMs;
     private bool _workerRunning;
 
-    public ProcessIconCache(IProcessIconSource? source, int maxProcessEntries = 1024, int maxPathEntries = 160)
+    public ProcessIconCache(
+        IProcessIconSource? source,
+        int maxProcessEntries = 1024,
+        int maxPathEntries = 160,
+        TimeSpan? emptyRetryInterval = null)
     {
         _source = source;
         _maxProcessEntries = maxProcessEntries;
         _maxPathEntries = maxPathEntries;
+        _emptyRetryMs = (long)Math.Max(1d, (emptyRetryInterval ?? TimeSpan.FromMilliseconds(DefaultEmptyRetryMs)).TotalMilliseconds);
     }
 
     public event Action? IconsUpdated;
@@ -65,36 +74,82 @@ public sealed class ProcessIconCache
     /// <summary>Returns the cached icon, or queues a resolve and returns null while the row shows its glyph fallback.</summary>
     public ImageSource? GetOrRequest(ProcessKey key, string displayName, string? knownPath = null)
     {
-        if (_source is null || key.IsEmpty)
+        if (_source is null)
         {
             return null;
         }
 
-        knownPath = string.IsNullOrWhiteSpace(knownPath) ? null : knownPath;
         lock (_gate)
         {
-            bool refreshForPath = false;
+            string? normalizedPath = NormalizePathLocked(knownPath);
+            long now = Environment.TickCount64;
             if (_byProcess.TryGetValue(key, out ProcessIconEntry cached))
             {
-                refreshForPath = knownPath is not null
-                    && !string.Equals(cached.AttemptedPath, knownPath, StringComparison.OrdinalIgnoreCase);
+                bool refreshForPath = normalizedPath is not null
+                    && !string.Equals(cached.AttemptedPath, normalizedPath, StringComparison.OrdinalIgnoreCase);
                 if (!refreshForPath)
                 {
+                    if (cached.Icon is null && now >= cached.RetryAtMs)
+                    {
+                        EnqueueRequestLocked(key, displayName, normalizedPath);
+                    }
+
                     return cached.Icon;
                 }
 
                 // Metadata can replace an executable path with a package logo path after the
                 // executable icon was already cached; keep showing it until the new icon resolves.
-                if (cached.Icon is not null)
+                if (normalizedPath is not null && _byPath.TryGetValue(normalizedPath, out ImageSource? shared))
                 {
-                    EnqueueRequestLocked(key, displayName, knownPath);
-                    return cached.Icon;
+                    StoreProcess(key, shared, normalizedPath);
+                    return shared;
                 }
+
+                EnqueueRequestLocked(key, displayName, normalizedPath);
+                return cached.Icon;
             }
 
-            EnqueueRequestLocked(key, displayName, knownPath);
+            if (normalizedPath is not null && _byPath.TryGetValue(normalizedPath, out ImageSource? existing))
+            {
+                StoreProcess(key, existing, normalizedPath);
+                return existing;
+            }
+
+            EnqueueRequestLocked(key, displayName, normalizedPath);
             return null;
         }
+    }
+
+    private string? NormalizePathLocked(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return null;
+        }
+
+        string text = path.Trim();
+        if (_normalizedPaths.TryGetValue(text, out string? cached))
+        {
+            return cached;
+        }
+
+        string normalized;
+        try
+        {
+            normalized = Path.GetFullPath(text);
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            normalized = text;
+        }
+
+        if (_normalizedPaths.Count >= 1024)
+        {
+            _normalizedPaths.Clear();
+        }
+
+        _normalizedPaths[text] = normalized;
+        return normalized;
     }
 
     private void EnqueueRequestLocked(ProcessKey key, string displayName, string? knownPath)
@@ -146,6 +201,8 @@ public sealed class ProcessIconCache
         while (true)
         {
             IconRequest request;
+            ImageSource? icon = null;
+            bool resolvedFromPath = false;
             lock (_gate)
             {
                 if (_requests.Count == 0)
@@ -155,20 +212,27 @@ public sealed class ProcessIconCache
                 }
 
                 request = _requests.Dequeue();
-            }
-
-            ImageSource? icon = null;
-            try
-            {
-                Result<ProcessIconData?> resolved = await _source!.ResolveAsync(request.Key, request.DisplayName, request.Path).ConfigureAwait(false);
-                if (resolved.IsSuccess && resolved.Value is { } data)
+                if (request.Path is not null && _byPath.TryGetValue(request.Path, out ImageSource? cachedPath))
                 {
-                    icon = GetOrCreateImage(data);
+                    icon = cachedPath;
+                    resolvedFromPath = true;
                 }
             }
-            catch (Exception)
+
+            if (!resolvedFromPath)
             {
-                icon = null;
+                try
+                {
+                    Result<ProcessIconData?> resolved = await _source!.ResolveAsync(request.Key, request.DisplayName, request.Path).ConfigureAwait(false);
+                    if (resolved.IsSuccess && resolved.Value is { } data)
+                    {
+                        icon = GetOrCreateImage(data);
+                    }
+                }
+                catch (Exception)
+                {
+                    icon = null;
+                }
             }
 
             bool shouldNotify;
@@ -245,10 +309,13 @@ public sealed class ProcessIconCache
             _processOrder.Enqueue(key);
         }
 
-        _byProcess[key] = new ProcessIconEntry(icon, attemptedPath);
+        _byProcess[key] = new ProcessIconEntry(
+            icon,
+            attemptedPath,
+            icon is null ? Environment.TickCount64 + _emptyRetryMs : 0);
     }
 
-    private readonly record struct ProcessIconEntry(ImageSource? Icon, string? AttemptedPath);
+    private readonly record struct ProcessIconEntry(ImageSource? Icon, string? AttemptedPath, long RetryAtMs);
 
     private readonly record struct IconRequest(ProcessKey Key, string DisplayName, string? Path);
 }

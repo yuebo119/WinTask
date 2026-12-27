@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using WinTask.Domain;
@@ -15,14 +14,24 @@ namespace WinTask.Windows;
 /// </summary>
 public sealed class WindowsProcessIconSource : IProcessIconSource
 {
+    private const long NegativeCacheTtlMs = 10_000;
+    private static readonly Lock s_shellIconGate = new();
+    private readonly ProcessImagePathResolver _paths;
     private readonly Lock _gate = new();
-    private readonly Dictionary<string, ProcessIconData?> _cache = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, CachedIcon> _cache = new(StringComparer.OrdinalIgnoreCase);
     private readonly Queue<string> _order = new();
     private readonly int _maxEntries;
 
     public WindowsProcessIconSource(int maxEntries = 160)
+        : this(new ProcessImagePathResolver(), maxEntries)
     {
+    }
+
+    internal WindowsProcessIconSource(ProcessImagePathResolver paths, int maxEntries = 160)
+    {
+        ArgumentNullException.ThrowIfNull(paths);
         ArgumentOutOfRangeException.ThrowIfLessThan(maxEntries, 1);
+        _paths = paths;
         _maxEntries = maxEntries;
     }
 
@@ -43,11 +52,10 @@ public sealed class WindowsProcessIconSource : IProcessIconSource
         string? knownPath = null,
         CancellationToken cancellationToken = default)
     {
-        _ = processName;
         cancellationToken.ThrowIfCancellationRequested();
         try
         {
-            return ValueTask.FromResult(Result<ProcessIconData?>.Success(ResolveCore(key, knownPath)));
+            return ValueTask.FromResult(Result<ProcessIconData?>.Success(ResolveCore(key, processName, knownPath)));
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -55,22 +63,23 @@ public sealed class WindowsProcessIconSource : IProcessIconSource
         }
     }
 
-    private ProcessIconData? ResolveCore(ProcessKey key, string? knownPath)
+    private ProcessIconData? ResolveCore(ProcessKey key, string? processName, string? knownPath)
     {
-        string? path = string.IsNullOrWhiteSpace(knownPath) || !File.Exists(knownPath) ? ResolvePath(key) : knownPath;
+        string? path = _paths.Resolve(key, processName, knownPath);
         if (string.IsNullOrWhiteSpace(path))
         {
-            return null;
+            path = _paths.ResolveVirtualIconPath(processName);
+            if (string.IsNullOrWhiteSpace(path))
+            {
+                return null;
+            }
         }
 
         if (path.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
         {
-            lock (_gate)
+            if (TryGetCached(path, out ProcessIconData? cachedLogo))
             {
-                if (_cache.TryGetValue(path, out ProcessIconData? cachedLogo))
-                {
-                    return cachedLogo;
-                }
+                return cachedLogo;
             }
 
             ProcessIconData? logo = PngIconDecoder.DecodeFile(path);
@@ -81,7 +90,12 @@ public sealed class WindowsProcessIconSource : IProcessIconSource
             }
 
             // A broken/unreadable package logo falls back to the executable/shell icon.
-            string? executable = ResolvePath(key);
+            string? executable = _paths.Resolve(key, processName, null);
+            if (string.IsNullOrWhiteSpace(executable))
+            {
+                executable = _paths.ResolveVirtualIconPath(processName);
+            }
+
             if (string.IsNullOrWhiteSpace(executable) || string.Equals(executable, path, StringComparison.OrdinalIgnoreCase))
             {
                 return null;
@@ -90,17 +104,30 @@ public sealed class WindowsProcessIconSource : IProcessIconSource
             path = executable;
         }
 
-        lock (_gate)
+        if (TryGetCached(path, out ProcessIconData? cached))
         {
-            if (_cache.TryGetValue(path, out ProcessIconData? cached))
-            {
-                return cached;
-            }
+            return cached;
         }
 
         ProcessIconData? icon = ExtractIcon(path);
         StoreIcon(path, icon);
         return icon;
+    }
+
+    private bool TryGetCached(string path, out ProcessIconData? icon)
+    {
+        lock (_gate)
+        {
+            if (_cache.TryGetValue(path, out CachedIcon entry)
+                && (entry.Icon is not null || Environment.TickCount64 < entry.ExpiresAtMs))
+            {
+                icon = entry.Icon;
+                return true;
+            }
+        }
+
+        icon = null;
+        return false;
     }
 
     private void StoreIcon(string path, ProcessIconData? icon)
@@ -117,38 +144,11 @@ public sealed class WindowsProcessIconSource : IProcessIconSource
                 _order.Enqueue(path);
             }
 
-            _cache[path] = icon;
+            _cache[path] = new CachedIcon(icon, icon is null ? Environment.TickCount64 + NegativeCacheTtlMs : 0);
         }
     }
 
-    private static string? ResolvePath(ProcessKey key)
-    {
-        if (key.Pid is 0 or 4)
-        {
-            return null;
-        }
-
-        nint handle = NativeMethods.OpenProcess(WindowsNative.ProcessQueryLimitedInformation, 0, key.Pid);
-        if (handle == 0)
-        {
-            return null;
-        }
-
-        try
-        {
-            long creation = WindowsNative.QueryCreationTime(handle);
-            if (key.CreationTime100ns != 0 && creation != 0 && creation != key.CreationTime100ns)
-            {
-                return null;
-            }
-
-            return WindowsNative.GetImagePathFromHandle(handle);
-        }
-        finally
-        {
-            NativeMethods.CloseHandle(handle);
-        }
-    }
+    private readonly record struct CachedIcon(ProcessIconData? Icon, long ExpiresAtMs);
 
     private static unsafe ProcessIconData? ExtractIcon(string path)
     {
@@ -184,10 +184,14 @@ public sealed class WindowsProcessIconSource : IProcessIconSource
             {
                 // Some system binaries and service hosts have no embedded icon; fall back to the
                 // shell's file-type icon so lists show a real icon instead of a generated letter.
-                var info = default(ShFileInfo);
-                if (NativeMethods.SHGetFileInfoW(path, 0, ref info, (uint)sizeof(ShFileInfo), 0x100) != 0 && info.Icon != 0)
+                // SHGetFileInfo's first image-list initialization is not safe to race across threads.
+                lock (s_shellIconGate)
                 {
-                    hIcon = info.Icon;
+                    var info = default(ShFileInfo);
+                    if (NativeMethods.SHGetFileInfoW(path, 0, ref info, (uint)sizeof(ShFileInfo), 0x100) != 0 && info.Icon != 0)
+                    {
+                        hIcon = info.Icon;
+                    }
                 }
             }
 

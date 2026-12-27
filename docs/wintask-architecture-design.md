@@ -288,7 +288,7 @@ public sealed record ProcessSample(
 - 分层：
   - 立即层：进程名/PID/关键身份来自快照，先显示；
   - 元数据层：路径/命令行/用户/发布者/签名/FileDescription/ProductName/DisplayName/ApplicationName；按需（详情）解析 + 有界后台预取（ADR-0033，队列上限 512，可见窗口/热行优先，失败 30 s 退避），缓存写入后下一拍快照填充可选列并改善路径分组；发布者/签名/版本资源按路径缓存；`svchost.exe` 通过 15 s TTL 的 SCM PID→服务显示名轻量索引生成“服务主机: 服务名”；Chromium/Electron 子进程按命令行 `--type`/`--utility-sub-type` 生成中英文本地化角色（ADR-0034）；默认统一分组（ADR-0050：身份优先级 `Work Unit > 包/AUMID > 显式 AUMID > 校验后的进程树 > 规范化完整路径+会话`，`pkg:`/`aumid:`/`exe:`/`proc:` 内部键与显示分离，`ProcessGroupingModel` 每快照一次构建并复用投影）；Session 0 服务树优先以用户会话主程序显示组标题/路径/图标/状态（ADR-0037）；分组标题/路径取主程序角色无关的 `ApplicationName` 并回退主程序文件基名，不从其他 exe 子进程取角色（ADR-0036）；Work Unit 属主由 PDH Host/App Owner Process ID 配对并校验唯一存活 owner，关键进程由 `IsProcessCritical` 入列；打包进程按公开包身份（`pkg:`/`aumid:`）独立聚合且系统宿主不因包身份并入用户应用，有界解析 AppxManifest 显示名与 PNG Logo，窗口可见性按 ApplicationFrameWindow 子 CoreWindow PID 归属并排除 DWM cloaked（ADR-0048）；
-  - 图标层：独立低优先级线程，按路径/修改时间/大小缓存，按内容哈希去重；
+  - 图标层：独立低优先级线程；统一 `ProcessImagePathResolver` 按“活动进程 → 系统目录（含 `wbem`/`SysWOW64`/Windows 根）→ 15 s TTL SCM 服务映像索引（按 PID、唯一映像名、服务目录精确匹配）”解析受保护服务/系统进程的真实路径，元数据与图标共享同一解析器；图标源按规范化路径缓存（失败 10 s 负缓存后重试，PNG Logo 解码失败回退 exe/shell 图标，无嵌入图标的系统文件回退 `SHGetFileInfo` 图标并串行保护首次 shell 图像列表初始化）；无映像虚拟进程（`System`/`System Idle Process`/`Secure System`/`Registry` 等）仅在图标层映射真实系统文件（`ntoskrnl.exe`/`securekernel.exe`/`regedit.exe`），元数据路径保持为空；`ProcessIconCache` 按规范化路径共享位图、跳过同路径重复解析并支持空结果重试，进程表/详情/服务/启动/连接统一复用；
 - 有界队列 + 批量合并 + 超时；同一路径并发只解析一次（in-flight dedupe）；
 - 外壳扩展/磁盘慢最多等待有界时间，失败回退进程名/通用图标；
 - UI 线程只读缓存；文件/注册表/签名调用全在后台。

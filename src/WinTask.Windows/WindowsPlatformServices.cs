@@ -17,8 +17,9 @@ public sealed class WindowsPlatformServices : IDisposable
         BatterySource = new BatterySource(TimeProvider);
         HardwareInfoSource = new HardwareInfoSource();
         ActionService = new WindowsProcessActionService(SnapshotSource);
-        MetadataResolver = new WindowsProcessMetadataResolver();
-        IconSource = new WindowsProcessIconSource();
+        var pathResolver = new ProcessImagePathResolver();
+        MetadataResolver = new WindowsProcessMetadataResolver(pathResolver);
+        IconSource = new WindowsProcessIconSource(pathResolver);
         PrivilegeBroker = new ElevatedPrivilegeBroker(ActionService, TimeProvider);
         ServiceStore = new WindowsServiceStore();
         StartupStore = new WindowsStartupStore();
