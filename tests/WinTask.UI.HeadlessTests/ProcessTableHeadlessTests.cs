@@ -2698,6 +2698,52 @@ public sealed class ProcessTableHeadlessTests
     }
 
     [Test]
+    public async Task Stale_process_targets_and_confirmations_fail_closed_after_process_exit()
+    {
+        var source = new ExitingProcessSource();
+        var actions = new SimpleActionService();
+        AppRuntime runtime = CreateRuntime(snapshotSource: source, actions: actions);
+        await runtime.Sampler.SampleOnceAsync();
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames(20);
+        AppModel model = page.Model!;
+        model.AutoSave = false;
+
+        ProcessRowCollection rows = model.Snapshot.Peek().Rows;
+        ProcessRowView demo = rows.First(r => r.Name == "demo.exe");
+        ProcessRowView ping = rows.First(r => r.Name == "ping.exe");
+        // A context menu captures materialized standalone rows only.
+        ProcessRowView materializedDemo = new(demo.ToRow());
+
+        // Later snapshots (and pool reuse) occur before clicking the stale menu item.
+        source.IncludeDemo = false;
+        await runtime.Sampler.SampleOnceAsync();
+        model.RefreshFromSnapshot(force: true);
+        host.RunFrames(10);
+        await model.RequestBatchCommandAsync(ProcessCommandKind.EndProcess, [materializedDemo]);
+        host.RunFrames(10);
+        await Assert.That(actions.Commands).IsEmpty();
+        await Assert.That(model.Ui.Peek().Toast).IsNotNull();
+        await Assert.That(model.Ui.Peek().Toast!.Message).Contains("目标进程已退出").WithComparison(StringComparison.Ordinal);
+
+        // Confirmation opened before exit must not execute after the target disappears.
+        await model.RequestCommandAsync(
+            new ProcessCommand { Kind = ProcessCommandKind.EndProcessTree, Target = ping.Key, TargetName = ping.Name },
+            ping.ToRow());
+        await Assert.That(model.Ui.Peek().Confirm).IsNotNull();
+        source.IncludePing = false;
+        await runtime.Sampler.SampleOnceAsync();
+        model.RefreshFromSnapshot(force: true);
+        model.ConfirmPending();
+        host.RunFrames(10);
+        await Assert.That(actions.Commands).IsEmpty();
+        await Assert.That(model.Ui.Peek().Confirm).IsNull();
+        await Assert.That(host.Root.RootElement.TextContent).Contains("目标进程已退出").WithComparison(StringComparison.Ordinal);
+    }
+
+    [Test]
     public async Task AppModel_hover_freeze_does_not_block_explicit_sort_and_clears_on_leave()
     {
         AppRuntime runtime = CreateRuntime();
@@ -8449,6 +8495,87 @@ public sealed class ProcessTableHeadlessTests
                 memory,
                 time.GetUtcNow().ToUnixTimeMilliseconds(),
                 _calls)));
+        }
+    }
+
+    private sealed class ExitingProcessSource : IProcessSnapshotSource
+    {
+        public bool IncludeDemo { get; set; } = true;
+
+        public bool IncludePing { get; set; } = true;
+
+        private long _cpu;
+
+        public ValueTask<Result<RawProcessBatch>> ReadAsync(CancellationToken cancellationToken = default)
+        {
+            _cpu += 1_000_000;
+            var processes = new List<RawProcessSample>(2);
+            if (IncludeDemo)
+            {
+                processes.Add(new RawProcessSample(
+                    new ProcessKey(100, 1000),
+                    0,
+                    "demo.exe",
+                    @"C:\Tools\demo.exe",
+                    _cpu,
+                    4,
+                    10,
+                    8,
+                    1,
+                    64L * 1024 * 1024,
+                    70L * 1024 * 1024,
+                    80L * 1024 * 1024,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    false,
+                    false,
+                    false,
+                    false));
+            }
+
+            if (IncludePing)
+            {
+                processes.Add(new RawProcessSample(
+                    new ProcessKey(300, 3000),
+                    0,
+                    "ping.exe",
+                    null,
+                    _cpu / 2,
+                    2,
+                    5,
+                    8,
+                    1,
+                    4L * 1024 * 1024,
+                    5L * 1024 * 1024,
+                    6L * 1024 * 1024,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    false,
+                    false,
+                    false,
+                    false));
+            }
+
+            var cpu = new CpuSystemMetrics
+            {
+                LogicalProcessorCount = 4,
+                PhysicalCoreCount = 4,
+                TotalPercent = MetricValue<double>.Valid(5, MetricSource.NtSnapshot),
+            };
+            return ValueTask.FromResult(Result<RawProcessBatch>.Success(new RawProcessBatch(
+                processes.ToArray(),
+                cpu,
+                MemorySystemMetrics.Unavailable,
+                1_700_000_000_000 + _cpu,
+                _cpu)));
         }
     }
 

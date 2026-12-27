@@ -312,10 +312,25 @@ public sealed class ProcessPage : Component
         return new ContextMenuModel(items, x, y);
     }
 
+    private static ProcessRowView Materialize(ProcessRowView row) => new(row.ToRow());
+
+    private static List<ProcessRowView> Materialize(List<ProcessRowView> rows)
+    {
+        var result = new List<ProcessRowView>(rows.Count);
+        for (int i = 0; i < rows.Count; i++)
+        {
+            result.Add(Materialize(rows[i]));
+        }
+
+        return result;
+    }
+
     private static ContextMenuModel BuildSelectionMenu(AppModel model, SnapshotView snapshot, double x, double y)
     {
         UiState ui = model.Ui.Peek();
-        List<ProcessRowView> selectedRows = SelectedRows(snapshot, ui.Selected);
+        // Closures invoked after later snapshot refreshes must never read pooled column rows;
+        // materialize independent copies up front and re-validate ProcessKey identity on click.
+        List<ProcessRowView> selectedRows = Materialize(SelectedRows(snapshot, ui.Selected));
         bool anySuspended = false;
         bool allEfficiency = selectedRows.Count > 0;
         bool allProtected = selectedRows.Count > 0;
@@ -368,6 +383,7 @@ public sealed class ProcessPage : Component
         bool allProtected,
         string protectionReason)
     {
+        rows = Materialize(rows);
         var result = new List<ContextMenuItem>(6);
         foreach (ProcessPriorityLevel priority in new[]
                  {
@@ -409,7 +425,9 @@ public sealed class ProcessPage : Component
         for (int i = 0; i < groupMembers.Count; i++)
         {
             ProcessViewLogic.ProcessGroupMember member = groupMembers[i];
-            ProcessRowView candidate = member.Row;
+            // Materialize before capturing in menu closures: group members reference the current
+            // snapshot's pooled columns and may be recycled before the menu item is clicked.
+            ProcessRowView candidate = Materialize(member.Row);
             members.Add(candidate);
             if (windowTarget is null && candidate.HasVisibleWindow)
             {

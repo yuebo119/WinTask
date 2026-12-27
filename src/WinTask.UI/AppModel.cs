@@ -2186,8 +2186,90 @@ public sealed partial class AppModel
 
     // ---- command policy & execution ----
 
+    private bool IsTargetStillPresent(ProcessKey? key)
+    {
+        if (key is not { } target)
+        {
+            return true;
+        }
+
+        SnapshotView view = Snapshot.Peek();
+        if (!view.HasData)
+        {
+            // Synthetic/unit callers without a published snapshot keep their explicit target check.
+            return true;
+        }
+
+        ProcessRowCollection rows = view.Rows;
+        for (int i = 0; i < rows.Length; i++)
+        {
+            if (rows[i].Key.Equals(target))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private bool AreTargetsStillPresent(IReadOnlyList<ProcessRowView> targets)
+    {
+        SnapshotView view = Snapshot.Peek();
+        if (!view.HasData)
+        {
+            return true;
+        }
+
+        ProcessRowCollection rows = view.Rows;
+        for (int t = 0; t < targets.Count; t++)
+        {
+            ProcessKey key = targets[t].Key;
+            bool found = false;
+            for (int i = 0; i < rows.Length; i++)
+            {
+                if (rows[i].Key.Equals(key))
+                {
+                    found = true;
+                    break;
+                }
+            }
+
+            if (!found)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private bool ArePendingTargetsStillPresent(IReadOnlyList<PendingCommand> commands)
+    {
+        SnapshotView view = Snapshot.Peek();
+        if (!view.HasData)
+        {
+            return true;
+        }
+
+        for (int i = 0; i < commands.Count; i++)
+        {
+            if (!IsTargetStillPresent(commands[i].Command.Target))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     public async Task RequestCommandAsync(ProcessCommand command, ProcessRow? target, int targetCount = 1, bool treeContainsProtected = false)
     {
+        if (!IsTargetStillPresent(command.Target))
+        {
+            ShowToast("目标进程已退出或目标已变化", NoticeKind.Warning);
+            return;
+        }
+
         var context = new CommandPolicyContext(Runtime.SelfPid, Runtime.IsElevated, targetCount, treeContainsProtected);
         CommandPolicyDecision decision = CommandPolicy.Evaluate(command, target, context);
         if (!decision.IsAllowed)
@@ -2221,6 +2303,12 @@ public sealed partial class AppModel
         if (targets.Count == 0)
         {
             ShowToast("请先选择进程", NoticeKind.Info);
+            return;
+        }
+
+        if (!AreTargetsStillPresent(targets))
+        {
+            ShowToast("目标进程已退出或目标已变化", NoticeKind.Warning);
             return;
         }
 
@@ -2325,6 +2413,13 @@ public sealed partial class AppModel
         PendingConfirmation? pending = Ui.Peek().Confirm;
         if (pending is null)
         {
+            return;
+        }
+
+        if (!ArePendingTargetsStillPresent(pending.Commands))
+        {
+            Ui.Update(s => s with { Confirm = null });
+            ShowToast("目标进程已退出或目标已变化", NoticeKind.Warning);
             return;
         }
 
