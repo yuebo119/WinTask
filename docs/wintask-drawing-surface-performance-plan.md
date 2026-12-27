@@ -184,7 +184,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 | v1.0 | 2026-12-27 | 初版：DrawingSurface 迁移+静态层/细粒度/数据/文本/验证任务框架 |
 | v1.1 | 2026-12-27 | 复核 AwAUI 0.3.25 实际 API；补充归因前置门禁与条件目标；修正静态层缓存/性能目标/视觉等价/优先级缺陷；压缩冗余文字，合并/裁剪条件任务（PERF-06/07/10/11 按归因触发） |
 | v1.2 | 2026-12-27 | 发现并修正基准夹具覆盖不足（仅 CPU/内存，222 KB/1.25 ms 仅为下界）；要求 PERF-00 扩展多资源/核心/NUMA/GPU 夹具后重测与归因；量化目标标记暂定；链接独立任务清单 |
-| v1.3 | 2026-12-27 | 补记实施结果（§10）：PERF-00 完整夹具基线、PERF-01 四闸门、PERF-02～05 迁移与增量区域缓存、PERF-06/07/10/11 条件评估、486 测试/新黄金/AOT/A-B 数据；契约见 ADR-0062；详情区域与历史/进程页为记录残余 |
+| v1.3 | 2026-12-27 | 补记实施结果（§10）：PERF-00 完整夹具基线、PERF-01 四闸门、PERF-02～05 迁移与增量区域缓存（含详情逐字段绑定）、死代码清理、PERF-06/07/10/11 条件评估与进程详情迷你图迁移、487 测试/新黄金 `golden-20261227-16`/AOT 31,089,664 B/A-B 数据；契约见 ADR-0062；历史页与 D3D11/实机环境为记录残余 |
 
 ## 10. 实施结果（2026-12-27，v1.3）
 
@@ -212,7 +212,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 - PERF-02：新增 `ChartSeriesView`/`ChartPlotPainter`（`FillArea`/`DrawPolyline`/`DrawEllipse`/`LinearGradientBrush`，复用 `Point` 缓冲、N/A 断段、真实 0、单点/端点）与 `ChartStyleCache`（area 12 / core 6 / text 24 有界 LRU，卸载清空）。
 - PERF-03/04：`ChartAreaView`、`MiniChartView`、`CoreChartView` 迁移 DrawingSurface 并缓存节点，修订时 `InvalidatePaint()`；`CoreIndexView` 静态缓存空心数字；性能页生产动态图表不再调用 `Charts.Area/MiniChart/CoreChart` 或每拍解析 SVG（历史/进程页仍用 `Charts.*`）。
-- PERF-05：`LiveRegionHost` 增加签名缓存与 Refresh；统计卡、逻辑核/NUMA 卡、GPU 概览/引擎卡、内存/磁盘/电池额外区块、蓝牙概览组件化/绑定/结构签名；动态 `aria-label`/`title` 随值更新；详情区域仍按值重建（残余）。
+- PERF-05：`LiveRegionHost` 增加签名缓存与 Refresh；统计卡、逻辑核/NUMA 卡、GPU 概览/引擎卡、内存/磁盘/电池额外区块、蓝牙概览组件化/绑定/结构签名；详情区域 `DetailView` 静态卡片结构 + `Text.Bind` 字段绑定（资源/硬件/SmartHex/敏感显示/GPU 引擎结构键缓存，CPU 频率 aria 与 IPv6 title 按修订刷新，`PerformancePage_detail_region_refreshes_bound_fields_without_rebuilding_dom` 覆盖）；动态 `aria-label`/`title` 随值更新。性能页旧的未调用内联构建器已清理。
 - 同机同条件 A/B（`local/bench-perfpage-full.cs`，600 进程、300 s、浅色 1240×800，5 次正式 + 1 预热；本地 `artifacts/perf/perf00-*` 与 `perf-final-*`）：
 
 | 场景 | UI 帧 avg ms（前→后） | UI 帧 avg B（前→后） | 耗时/分配降幅 |
@@ -236,6 +236,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 - PERF-06（条件）：C4 归因 0.057 ms/3.5 KB 可忽略；不引入 `NullableRing` 版本/极值缓存（各区块使用轻量窗口极值提供器）。
 - PERF-07（条件）：提示 `TextLayout` 进入 `ChartStyleCache`；`Text.BindFormatted<T>` 未采用（单位/缺失/文化/本地化语义风险且未归因到显著收益）。
 - PERF-10（P2）：300 点/像素列规模无瓶颈，不启用 MinMax/LTTB 降采样。
-- PERF-11（P2）：历史页/进程详情页非高频瓶颈，保留 `Charts.*` SVG。
-- 残余：详情区域未逐字段绑定；真实 D3D11 窗口与 200% DPI 实机人工核对、Win11 实机与 7 天 soak 未验证。
-- PERF-09 验证摘要：486/486 测试（+5，含图表原语/像素/缓存/区域缓存断言）、`dotnet format --verify-no-changes`、`--locked-mode`、漏洞审计、英文扫描通过；新黄金 `TestResults/golden-20261227-15` 75/75（24 张性能图表差异已逐张查看归类，其余 51 张逐像素一致）；AOT `artifacts/publish/win-x64-drawing-surface/WinTask.exe` 31,110,144 B SHA-256 `8bc8ae25b52da2de282f9845dde16a27a5a58958b1e776aace219382e7dff8f0`，`--version`/`--cli performance --json` 冒烟通过；1000 行排序复测 avg 0.969–0.978 ms / P95 3.328–3.348 ms、跳转 P95 15.56–15.60 ms、平滑 2.32–2.44 ms（首次异常 3.559 ms 复测恢复）。
+- PERF-11（P2）：`ProcessPage` 详情打开时随每拍快照重建，其 CPU 迷你图已改用共享 `StaticChartAreaView`（DrawingSurface，无悬停覆盖层）；历史页刷新按需且 10 秒节流，收益不足，保留 `Charts.*` SVG。
+- 残余：真实 D3D11 窗口与 200% DPI 实机人工核对、Win11 实机与 7 天 soak 未验证；历史页 SVG 与降采样按条件任务保留现状。
+- 详情字段绑定补充 A/B（600 进程、300 s、浅色 1240×800，5/1）：UI 帧分配 277,397→270,077 B（−2.6%，P95 389,048→379,736 B），详情 DOM 根元素跨快照刷新保持同一实例，CPU 频率字段/aria 实时刷新。
+- PERF-09 验证摘要：487 测试全部通过（+6，含图表原语/像素/缓存/区域缓存/详情绑定断言）、`dotnet format --verify-no-changes`、`--locked-mode`、漏洞审计、英文扫描通过；最终黄金 `TestResults/golden-20261227-16`（75 张，自检逐像素一致；相对 -15 仅 `detail-sheet-1240x800.png` 进程详情 CPU 迷你图 456 像素抗锯齿差，相对 -14 为 24 张性能图表抗锯齿/采样差 + 上述详情图）；AOT `artifacts/publish/win-x64-final/WinTask.exe` 31,089,664 B（较初版 DrawingSurface 发布减少 20,480 B）SHA-256 `a61085002c764db5062f6fc543955527354894bbc8718bc0f1bd586b6b8d23c8`，`--version`/`--cli performance --json` 冒烟通过；1000 行排序复测 avg 0.969–0.978 ms / P95 3.328–3.348 ms、跳转 P95 15.56–15.60 ms、平滑 2.32–2.44 ms（首次异常 3.559 ms 复测恢复）。

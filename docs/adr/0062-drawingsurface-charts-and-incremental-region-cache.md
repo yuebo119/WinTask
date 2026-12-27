@@ -24,7 +24,9 @@ PERF-01 原型（`DrawingSurface` + `FillArea`/`DrawPolyline`/`LinearGradientBru
   - 以原 SVG `viewBox` 坐标为逻辑坐标线性映射到 `ContentBox`（x/y 独立缩放，与 `preserveAspectRatio="none"` 一致），描边宽度保持 non-scaling（网格 1、主图 A 2.2/B 1.8、迷你图 A 1.8/B 1.5、核心图 1.8、端点半径与圆点按各轴缩放为椭圆），保证 100%/200% DPI 与任意容器尺寸下布局/形状等价；
   - 复用的 `Point` 组件内缓冲按需增长，不在绘制回调分配 `List`/闭包/LINQ。
 - `ChartAreaView`（主图/子图/NUMA/GPU 引擎与显存图）、`MiniChartView`（侧栏）、`CoreChartView`（逻辑核）改用 `DrawingSurface`；保留 `.wt-chart-surface`/`.wt-chart-svg`/`.wt-mini-chart-svg`/`.wt-core-chart-svg`/`.wt-chart-overlay` 类名、DOM 结构、aria、图例/坐标轴/右键菜单/悬停读数与覆盖层逻辑；覆盖层同样使用 `DrawingSurface` 并以 `PaintVersion`/`InvalidatePaint` 在数据修订时重绘提示。
-- `Charts.CoreIndex` 继续以 SVG 作为静态背景空心数字，但由 `CoreIndexView` 组件按索引缓存，仅首次/索引变化时构建，不在每拍快照刷新时重建；`Charts.Area/MiniChart/CoreChart/Sparkline` 保留给历史页/进程详情页（PERF-11 评估后跳过）。
+- `Charts.CoreIndex` 继续以 SVG 作为静态背景空心数字，但由 `CoreIndexView` 组件按索引缓存，仅首次/索引变化时构建，不在每拍快照刷新时重建；`Charts.Area/MiniChart/CoreChart/Sparkline` 保留给历史页（按需/10 秒节流刷新，PERF-11 评估跳过）。
+- 进程详情 Sheet 的 CPU 迷你图（`ProcessPage`，详情打开时随每拍快照重绘）改用 `StaticChartAreaView`（`DrawingSurface`、无悬停覆盖层、共享 `ChartPlotPainter`/`ChartStyleCache`），不再每拍构造/解析 SVG。
+- 清理性能页旧的未调用内联构建器（旧 `BuildGpuOverview`/`BuildGpuEnginesBlock`/`BuildGpuEngineMenu`/`BuildGpuStats`、旧 `BuildMemoryExtras`/`BuildDiskExtras`/`BuildBatteryExtras`/`BuildGpuExtras`、旧 `BuildDetail`/`InfoCard`/`HealthCard` 等），删除重复路径并缩减 AOT 体积。
 
 ### 2. 数据修订与失效契约
 
@@ -45,7 +47,8 @@ PERF-01 原型（`DrawingSurface` + `FillArea`/`DrawPolyline`/`LinearGradientBru
 - 逻辑核卡、NUMA 卡、GPU 引擎卡改为独立组件（`CoreCardView`/`NumaCardView`/`GpuEngineCardView`）：数值文本绑定 `LiveRevision`，aria/title 通过 `Model.SnapshotUiRefreshed` 直接在已挂载元素上 `SetAttributeOverride`，图表以稳定序列视图和 `LiveRevision` 重绘；父区域用签名缓存，快照刷新不重建卡片。
 - 额外区块（内存四段条、磁盘读写图例+子图、电池快捷瓦片+功率子图）改为 `MemoryExtrasView`/`DiskExtrasView`/`BatteryExtrasView`：静态结构缓存、数值绑定、内存段宽度用 `SetStyleOverride` 更新、子图使用 `ChartAreaView` + `MaxProvider` 实时重算窗口极值。
 - GPU 概览改为 `GpuOverviewView`（引擎网格、专用/共享显存图表、GPU 统计卡 `BuildBoundSummaryStats`），按结构键缓存并在引擎选择/菜单/单引擎切换时重建；蓝牙概览通过 `BluetoothStructureSignature` 仅在显示字段变化时重建。
-- **残余**：性能页“详情”区域（`BuildDetail`）仍为按值重建的 `LiveRegion`（未逐字段绑定，因为详情值持续变化且属于非图表信息页）；历史页/进程详情页的 `Charts.*` SVG 与降采样未迁移（PERF-10/11 跳过）。
+- 性能详情区域（`DetailView`）按资源类型构建静态卡片结构并缓存根节点：CPU/内存/磁盘/网络/GPU/电池/NPU 的全部值改为 `Text.Bind` 字段绑定（`DetailInfoCard`/`DetailHealthCard`），硬件/快照结构键（资源、语言、SmartHex、敏感显示、硬件对象与加载态、GPU 引擎结构等）变化才重建；含动态值的 CPU 频率 `aria-label`、IPv6 `title` 在每次修订按 `Ref` 更新；`SmartHex`/隐私脱敏切换触发结构键重建。
+- **残余**：历史页 `Charts.*` SVG 未迁移（刷新 10 秒节流/按需加载，非高频瓶颈；PERF-11 评估跳过）；降采样（PERF-10）未启用。
 
 ## 备选与取舍
 
@@ -59,7 +62,7 @@ PERF-01 原型（`DrawingSurface` + `FillArea`/`DrawPolyline`/`LinearGradientBru
 
 - 生产性能页动态图表不再调用 `Charts.Area/MiniChart/CoreChart` 或构造/解析 SVG（仅 `CoreIndexView` 静态缓存使用 `Charts.CoreIndex`）；无新运行时依赖、未修改 AwAUI；NativeAOT 发布通过。
 - 同机 A/B（`local/bench-perfpage-full.cs`，600 进程、300 秒窗口、浅色、1240×800，5 次正式 + 1 预热，前/后；完整 19 场景见验证记录 §62）：CPU 概览 **13.303→4.357 ms / 2,524,774→306,000 B（−67.3% / −87.9%）**；核心页 **34.310→8.552 ms / 9,467,792→805,163 B（−75.1% / −91.5%）**；GPU 页 **17.754→6.659 ms / 3,574,266→500,395 B（−62.5% / −86.0%）**；低配 300 点 **3.312→1.270 ms / 636,928→91,078 B（−61.7% / −85.7%）**；全场景耗时降幅 57.2%–75.1%、分配降幅 81.7%–91.5%，达标（≥50% 分配、≥25% 耗时）。
-- 测试：新增 5 项（`ChartRenderingTests` 4 项：缓存 LRU/清空、N/A/0/单点命令预算与像素、实时重绘与卸载释放；`PerformancePage_live_regions_skip_unchanged_stats_cores_and_numa_content` 1 项），共 **486/486** 通过；`dotnet format --verify-no-changes`、`--locked-mode`、漏洞审计、英文扫描通过。
-- 黄金：生成新基线 `TestResults/golden-20261227-15`（75 张）；与旧基线 `golden-20261227-14` 相比 24 张性能页图表图存在像素差（最大通道差 ≤203，为曲线边缘/端点/网格线抗锯齿与 1 px 采样差；布局、颜色语义、数据形状、提示/图例/文字逐张人工核对一致；其余 51 张逐像素一致）；新基线与 PERF-03 后生成图逐像素一致（75/75）。
-- AOT：`artifacts/publish/win-x64-drawing-surface/WinTask.exe` **31,110,144 字节**（相对 §61 基线 +148,480 B，+0.48%），SHA-256 `8bc8ae25b52da2de282f9845dde16a27a5a58958b1e776aace219382e7dff8f0`；`--version` 输出 `WinTask 0.3.0`；`--cli performance --json` 退出码 0、`ok=true`；发布后已还原 6 个锁文件并复验 `--locked-mode`。
-- 未验证/限制：真实 D3D11 窗口渲染与 200% DPI 实机视觉人工核对未执行（软件离屏渲染 100%/200% 对照与 Headless 像素测试通过）；Win11 实机与 7 天 soak 沿用现有未验证项；详情区域与历史/进程页 SVG 未迁移（见残余）。
+- 测试：新增 6 项（`ChartRenderingTests` 4 项：缓存 LRU/清空、N/A/0/单点命令预算与像素、实时重绘与卸载释放；`PerformancePage_live_regions_skip_unchanged_stats_cores_and_numa_content` 1 项；`PerformancePage_detail_region_refreshes_bound_fields_without_rebuilding_dom` 1 项），共 **487/487** 通过；`dotnet format --verify-no-changes`、`--locked-mode`、漏洞审计、英文扫描通过。
+- 黄金：最终基线 `TestResults/golden-20261227-16`（75 张）；相对 `golden-20261227-15` 仅 `detail-sheet-1240x800.png` 的进程详情 CPU 迷你图区域 456 像素抗锯齿差（最大通道差 33，无布局/内容/文本变化），其余 74 张逐像素一致；相对旧基线 `golden-20261227-14` 24 张性能页图表图存在抗锯齿/采样级像素差（最大通道差 ≤203，布局、颜色语义、数据形状、提示/图例/文字逐张人工核对一致），其余 51 张逐像素一致。
+- AOT：`artifacts/publish/win-x64-final/WinTask.exe` **31,089,664 字节**（清理死代码后较 `win-x64-drawing-surface` 31,110,144 B 减少 20,480 B；相对 §61 基线 +128,000 B，+0.41%），SHA-256 `a61085002c764db5062f6fc543955527354894bbc8718bc0f1bd586b6b8d23c8`；`--version` 输出 `WinTask 0.3.0`；`--cli performance --json` 退出码 0、`ok=true`；发布后已还原 6 个锁文件并复验 `--locked-mode`。
+- 未验证/限制：真实 D3D11 窗口渲染与 200% DPI 实机视觉人工核对未执行（软件离屏渲染 100%/200% 对照与 Headless 像素测试通过）；Win11 实机与 7 天 soak 沿用现有未验证项；历史页 SVG 与降采样按条件任务保留现状。
