@@ -35,8 +35,8 @@ public readonly record struct RawProcessSample(
     bool Is32Bit = false);
 
 /// <summary>
-/// Result of one NT snapshot read: raw processes plus system CPU and memory counters. The process
-/// array may be a reused buffer larger than the valid prefix; <see cref="Count"/> is authoritative.
+/// Result of one NT snapshot read: raw processes plus system CPU and memory counters. The batch
+/// owns an immutable process array for its lifetime; <see cref="Count"/> is authoritative.
 /// </summary>
 public sealed record RawProcessBatch(
     RawProcessSample[] Processes,

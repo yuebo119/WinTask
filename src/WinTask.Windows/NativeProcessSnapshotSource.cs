@@ -198,7 +198,11 @@ public sealed unsafe class NativeProcessSnapshotSource : IProcessSnapshotSource,
                     // idle-time accounting but exclude it from the displayed process count.
                     int displayedProcessCount = Math.Max(0, processIndex - (hasIdleProcess ? 1 : 0));
                     (CpuSystemMetrics cpu, MemorySystemMetrics memory) = ReadSystemCounters(nowUnixMs, displayedProcessCount, memoryCompressionBytes);
-                    return Result<RawProcessBatch>.Success(new RawProcessBatch(_sampleBuffer, cpu, memory, nowUnixMs, monotonicMs)
+                    // The parse workspace is recycled only after the batch owns an immutable copy,
+                    // so a later sample can never overwrite data still read by a slow consumer.
+                    RawProcessSample[] published = GC.AllocateUninitializedArray<RawProcessSample>(processIndex);
+                    Array.Copy(_sampleBuffer, published, processIndex);
+                    return Result<RawProcessBatch>.Success(new RawProcessBatch(published, cpu, memory, nowUnixMs, monotonicMs)
                     {
                         ProcessCount = processIndex,
                     });

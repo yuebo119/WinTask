@@ -81,6 +81,36 @@ public sealed unsafe class WindowsAdapterIntegrationTests
     }
 
     [Test]
+    public async Task Raw_batches_remain_immutable_across_consecutive_reads()
+    {
+        using var source = new NativeProcessSnapshotSource();
+        Result<RawProcessBatch> firstResult = await source.ReadAsync();
+        await Assert.That(firstResult.IsSuccess).IsTrue();
+        RawProcessBatch first = firstResult.Value;
+        int firstCount = first.Count;
+        RawProcessSample[] firstCopy = first.Processes.Take(firstCount).ToArray();
+
+        Result<RawProcessBatch> secondResult = await source.ReadAsync();
+        await Assert.That(secondResult.IsSuccess).IsTrue();
+        RawProcessBatch second = secondResult.Value;
+        await Task.Delay(50);
+        Result<RawProcessBatch> thirdResult = await source.ReadAsync();
+        await Assert.That(thirdResult.IsSuccess).IsTrue();
+        RawProcessBatch third = thirdResult.Value;
+
+        await Assert.That(ReferenceEquals(first.Processes, second.Processes)).IsFalse().Because("each raw batch must own its process array");
+        await Assert.That(ReferenceEquals(second.Processes, third.Processes)).IsFalse();
+        await Assert.That(first.Processes.Length).IsEqualTo(firstCount);
+        await Assert.That(first.Count).IsEqualTo(firstCount);
+        for (int i = 0; i < firstCopy.Length; i++)
+        {
+            await Assert.That(first.Processes[i].Key).IsEqualTo(firstCopy[i].Key);
+            await Assert.That(first.Processes[i].Name).IsEqualTo(firstCopy[i].Name);
+            await Assert.That(first.Processes[i].ParentPid).IsEqualTo(firstCopy[i].ParentPid);
+        }
+    }
+
+    [Test]
     [NotInParallel]
     public async Task Nt_snapshot_latency_stays_within_ten_millisecond_budget()
     {
