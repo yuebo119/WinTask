@@ -121,6 +121,9 @@ public sealed class SamplingCoordinator : IDisposable
     private int _foreground = 1;
     private int _resetOnResume;
     private volatile bool _disposed;
+    private int _disposeRequested;
+    private int _activeOperations;
+    private readonly ManualResetEventSlim _operationsIdle = new(true);
 
     public SamplingCoordinator(
         SamplingSources sources,
@@ -257,89 +260,103 @@ public sealed class SamplingCoordinator : IDisposable
     /// </summary>
     public async Task RunAsync(CancellationToken cancellationToken)
     {
-        long nextDue = _timeProvider.GetTimestamp();
-        bool wasPaused = IsPaused;
-        while (!cancellationToken.IsCancellationRequested)
+        if (!TryEnterOperation())
         {
-            bool paused = IsPaused;
-            if (wasPaused && !paused)
-            {
-                nextDue = _timeProvider.GetTimestamp();
-            }
+            throw new ObjectDisposedException(nameof(SamplingCoordinator));
+        }
 
-            wasPaused = paused;
-            long dueBefore = nextDue;
-            long frequency = _timeProvider.TimestampFrequency;
-            bool sampledThisLoop = false;
-            if (!paused)
+        try
+        {
+            using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _disposeCts.Token);
+            CancellationToken loopToken = linkedCts.Token;
+            long nextDue = _timeProvider.GetTimestamp();
+            bool wasPaused = IsPaused;
+            while (!loopToken.IsCancellationRequested)
             {
-                long sampleStart = _timeProvider.GetTimestamp();
-                double startSlipMs = frequency > 0 ? (sampleStart - dueBefore) * 1000d / frequency : 0d;
-                if (startSlipMs > 0.5d)
+                bool paused = IsPaused;
+                if (wasPaused && !paused)
                 {
-                    _meters.TickSlipMs.Add(startSlipMs);
+                    nextDue = _timeProvider.GetTimestamp();
+                }
+
+                wasPaused = paused;
+                long dueBefore = nextDue;
+                long frequency = _timeProvider.TimestampFrequency;
+                bool sampledThisLoop = false;
+                if (!paused)
+                {
+                    long sampleStart = _timeProvider.GetTimestamp();
+                    double startSlipMs = frequency > 0 ? (sampleStart - dueBefore) * 1000d / frequency : 0d;
+                    if (startSlipMs > 0.5d)
+                    {
+                        _meters.TickSlipMs.Add(startSlipMs);
+                    }
+
+                    try
+                    {
+                        await SampleOnceAsync(loopToken).ConfigureAwait(false);
+                        sampledThisLoop = true;
+                    }
+                    catch (OperationCanceledException) when (loopToken.IsCancellationRequested)
+                    {
+                        break;
+                    }
+                }
+
+                long now = _timeProvider.GetTimestamp();
+                Task scheduleSignal;
+                lock (_sync)
+                {
+                    // Capture the wake signal before reading the cadence that the wait is based on,
+                    // so foreground/interval/pause changes can never be missed between the read and wait.
+                    scheduleSignal = _scheduleSignal.Task;
+                }
+
+                int intervalMs = IntervalMilliseconds;
+                (nextDue, TimeSpan delay) = PlanNextTick(nextDue, now, intervalMs, frequency);
+                if (sampledThisLoop && frequency > 0)
+                {
+                    long intervalTicks = (long)(intervalMs * (frequency / 1000d));
+                    if (intervalTicks > 0 && now - dueBefore >= intervalTicks)
+                    {
+                        // The tick overran its interval: record the missed global tick and resynchronize
+                        // immediately without a catch-up burst of samples. Per-source dropped ticks are
+                        // only recorded where a source is actually skipped at trigger selection, so an
+                        // overrun tick is never double-counted as source drops.
+                        _meters.RecordDroppedTick();
+                    }
+                }
+
+                if (delay <= TimeSpan.Zero)
+                {
+                    continue;
                 }
 
                 try
                 {
-                    await SampleOnceAsync(cancellationToken).ConfigureAwait(false);
-                    sampledThisLoop = true;
+                    using var delayCts = CancellationTokenSource.CreateLinkedTokenSource(loopToken);
+                    Task delayTask = Task.Delay(delay, _timeProvider, delayCts.Token);
+                    Task completed = await Task.WhenAny(delayTask, scheduleSignal).ConfigureAwait(false);
+                    if (ReferenceEquals(completed, scheduleSignal))
+                    {
+                        // Foreground/interval/resume changed while sleeping: realign to now so the loop
+                        // samples immediately on the new cadence instead of waiting out the old delay.
+                        delayCts.Cancel();
+                        nextDue = _timeProvider.GetTimestamp();
+                        continue;
+                    }
+
+                    await delayTask.ConfigureAwait(false);
                 }
-                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                catch (OperationCanceledException)
                 {
                     break;
                 }
             }
-
-            long now = _timeProvider.GetTimestamp();
-            Task scheduleSignal;
-            lock (_sync)
-            {
-                // Capture the wake signal before reading the cadence that the wait is based on,
-                // so foreground/interval/pause changes can never be missed between the read and wait.
-                scheduleSignal = _scheduleSignal.Task;
-            }
-
-            int intervalMs = IntervalMilliseconds;
-            (nextDue, TimeSpan delay) = PlanNextTick(nextDue, now, intervalMs, frequency);
-            if (sampledThisLoop && frequency > 0)
-            {
-                long intervalTicks = (long)(intervalMs * (frequency / 1000d));
-                if (intervalTicks > 0 && now - dueBefore >= intervalTicks)
-                {
-                    // The tick overran its interval: record the missed global tick and resynchronize
-                    // immediately without a catch-up burst of samples. Per-source dropped ticks are
-                    // only recorded where a source is actually skipped at trigger selection, so an
-                    // overrun tick is never double-counted as source drops.
-                    _meters.RecordDroppedTick();
-                }
-            }
-
-            if (delay <= TimeSpan.Zero)
-            {
-                continue;
-            }
-
-            try
-            {
-                using var delayCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-                Task delayTask = Task.Delay(delay, _timeProvider, delayCts.Token);
-                Task completed = await Task.WhenAny(delayTask, scheduleSignal).ConfigureAwait(false);
-                if (ReferenceEquals(completed, scheduleSignal))
-                {
-                    // Foreground/interval/resume changed while sleeping: realign to now so the loop
-                    // samples immediately on the new cadence instead of waiting out the old delay.
-                    delayCts.Cancel();
-                    nextDue = _timeProvider.GetTimestamp();
-                    continue;
-                }
-
-                await delayTask.ConfigureAwait(false);
-            }
-            catch (OperationCanceledException)
-            {
-                break;
-            }
+        }
+        finally
+        {
+            ExitOperation();
         }
     }
 
@@ -372,9 +389,33 @@ public sealed class SamplingCoordinator : IDisposable
     /// <summary>Forces one full sampling cycle (also used by tests and manual refresh).</summary>
     public async Task<bool> SampleOnceAsync(CancellationToken cancellationToken = default)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        if (!TryEnterOperation())
+        {
+            throw new ObjectDisposedException(nameof(SamplingCoordinator));
+        }
+
+        using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _disposeCts.Token);
+        CancellationToken operationToken = linkedCts.Token;
         try
+        {
+            await _gate.WaitAsync(operationToken).ConfigureAwait(false);
+            try
+            {
+                return await SampleOnceCoreAsync(operationToken).ConfigureAwait(false);
+            }
+            finally
+            {
+                _gate.Release();
+            }
+        }
+        finally
+        {
+            ExitOperation();
+        }
+    }
+
+    private async Task<bool> SampleOnceCoreAsync(CancellationToken cancellationToken)
+    {
         {
             long allocMark = GC.GetAllocatedBytesForCurrentThread();
             int allocThread = Environment.CurrentManagedThreadId;
@@ -552,10 +593,6 @@ public sealed class SamplingCoordinator : IDisposable
 
             return false;
         }
-        finally
-        {
-            _gate.Release();
-        }
     }
 
     private void AddSameThreadAllocations(ref long mark, ref int threadId)
@@ -582,15 +619,47 @@ public sealed class SamplingCoordinator : IDisposable
         mark = current;
     }
 
-    public void Dispose()
+    private bool TryEnterOperation()
     {
         if (_disposed)
+        {
+            return false;
+        }
+
+        Interlocked.Increment(ref _activeOperations);
+        if (_disposed)
+        {
+            ExitOperation();
+            return false;
+        }
+
+        _operationsIdle.Reset();
+        return true;
+    }
+
+    private void ExitOperation()
+    {
+        if (Interlocked.Decrement(ref _activeOperations) == 0)
+        {
+            _operationsIdle.Set();
+        }
+    }
+
+    public void Dispose()
+    {
+        if (Interlocked.Exchange(ref _disposeRequested, 1) != 0)
         {
             return;
         }
 
         _disposed = true;
-        _disposeCts.Cancel();
+        try
+        {
+            _disposeCts.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
 
         Thread? notifyThread;
         var pendingNotifications = new List<NotifyItem>();
@@ -640,9 +709,17 @@ public sealed class SamplingCoordinator : IDisposable
             _notifySignal.Dispose();
         }
 
-        _disposeCts.Dispose();
-        _publishGate.Dispose();
-        _gate.Dispose();
+        // Cancellation above lets active RunAsync/SampleOnce calls leave their waits. Wait for
+        // them before disposing gates/CTS so no in-flight continuation can observe an
+        // ObjectDisposedException; if a malicious source still holds an operation, leave the
+        // synchronization objects alive rather than tearing them down underneath it.
+        bool operationsIdle = _operationsIdle.Wait(TimeSpan.FromSeconds(1));
+        if (operationsIdle)
+        {
+            _disposeCts.Dispose();
+            _publishGate.Dispose();
+            _gate.Dispose();
+        }
     }
 
     private double EffectiveSourceBudgetMs(int intervalMs)
