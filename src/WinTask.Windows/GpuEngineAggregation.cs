@@ -24,6 +24,7 @@ internal sealed class GpuEngineAccumulator
     private readonly Dictionary<(uint High, uint Low), Dictionary<(uint Phys, uint Ordinal), EngineSlot>> _enginesByLuid = new();
     private readonly Dictionary<uint, GpuProcessObservation> _processes = new();
     private readonly HashSet<(uint High, uint Low)> _activeLuids = new();
+    private readonly List<(uint Phys, uint Ordinal, string EngineType, double Utilization)> _ordered = new();
 
     public IReadOnlyDictionary<uint, GpuProcessObservation> Processes => _processes;
 
@@ -80,7 +81,8 @@ internal sealed class GpuEngineAccumulator
             return s_empty;
         }
 
-        var ordered = new List<(uint Phys, uint Ordinal, string EngineType, double Utilization)>(engines.Count);
+        List<(uint Phys, uint Ordinal, string EngineType, double Utilization)> ordered = _ordered;
+        ordered.Clear();
         foreach (KeyValuePair<(uint Phys, uint Ordinal), EngineSlot> pair in engines)
         {
             ordered.Add((pair.Key.Phys, pair.Key.Ordinal, pair.Value.EngineType, Math.Clamp(pair.Value.Utilization, 0d, 100d)));
@@ -115,4 +117,49 @@ internal sealed class GpuEngineAccumulator
     }
 
     private readonly record struct EngineSlot(double Utilization, string EngineType);
+}
+
+/// <summary>
+/// Aggregates per-process GPU memory counters. Contract: a process value is the total across its
+/// distinct physical adapters (LUIDs); duplicate instances for the same (pid, LUID) represent the
+/// same allocation and are deduplicated by taking the maximum instead of being summed again.
+/// </summary>
+internal sealed class GpuProcessMemoryAccumulator
+{
+    private readonly Dictionary<(uint Pid, uint High, uint Low), long> _byProcessAdapter = new();
+    private readonly Dictionary<uint, long> _totals = new();
+
+    public IReadOnlyDictionary<uint, long> Totals => _totals;
+
+    public void Reset()
+    {
+        _byProcessAdapter.Clear();
+        _totals.Clear();
+    }
+
+    public void Add(uint pid, uint high, uint low, long bytes)
+    {
+        if (pid == 0)
+        {
+            return;
+        }
+
+        long value = Math.Max(0, bytes);
+        var key = (pid, high, low);
+        if (_byProcessAdapter.TryGetValue(key, out long existing))
+        {
+            long next = Math.Max(existing, value);
+            if (next == existing)
+            {
+                return;
+            }
+
+            _byProcessAdapter[key] = next;
+            _totals[pid] = _totals.GetValueOrDefault(pid) + (next - existing);
+            return;
+        }
+
+        _byProcessAdapter[key] = value;
+        _totals[pid] = _totals.GetValueOrDefault(pid) + value;
+    }
 }

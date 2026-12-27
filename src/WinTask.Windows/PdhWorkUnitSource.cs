@@ -23,7 +23,7 @@ public sealed class PdhWorkUnitSource : IWorkUnitOwnershipSource, IDisposable
 
     private readonly Lock _gate = new();
     private readonly Dictionary<string, uint> _ownersByInstance = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, string> _instanceNamePool = new(StringComparer.Ordinal);
+    private readonly BoundedStringPool _instanceNamePool = new(4096);
     private readonly HashSet<uint> _ambiguousHosts = [];
     private bool _initStarted;
     private bool _initFailed;
@@ -170,23 +170,7 @@ public sealed class PdhWorkUnitSource : IWorkUnitOwnershipSource, IDisposable
             : new WorkUnitOwnershipBatch(owners));
     }
 
-    private string InternInstanceName(ReadOnlySpan<char> name)
-    {
-        var lookup = _instanceNamePool.GetAlternateLookup<ReadOnlySpan<char>>();
-        if (lookup.TryGetValue(name, out string? existing))
-        {
-            return existing;
-        }
-
-        string created = new(name);
-        if (_instanceNamePool.Count >= 4096)
-        {
-            _instanceNamePool.Clear();
-        }
-
-        _instanceNamePool[created] = created;
-        return created;
-    }
+    private string InternInstanceName(ReadOnlySpan<char> name) => _instanceNamePool.Intern(name);
 
     private static bool TryReadPid(double value, out uint pid)
     {

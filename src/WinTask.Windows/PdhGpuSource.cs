@@ -31,12 +31,15 @@ public sealed class PdhGpuSource : IGpuSource, IRateBaselineSource, IDisposable
     private readonly TimeProvider _timeProvider;
     private readonly GpuEngineAccumulator _engineAccumulator = new();
     private readonly Dictionary<(uint High, uint Low), uint> _perfHandles = new();
-    private readonly Dictionary<uint, long> _processDedicatedBytes = new();
-    private readonly Dictionary<uint, long> _processSharedBytes = new();
+    private readonly GpuProcessMemoryAccumulator _processDedicated = new();
+    private readonly GpuProcessMemoryAccumulator _processShared = new();
     private readonly Dictionary<(uint High, uint Low), long> _adapterDedicatedBytes = new();
     private readonly Dictionary<(uint High, uint Low), long> _adapterSharedBytes = new();
     private readonly Dictionary<(uint High, uint Low), int> _adapterIndexByLuid = new();
     private readonly Dictionary<string, string> _extraEngineTypes = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Queue<string> _extraEngineTypeOrder = new();
+    private readonly Dictionary<(string EngineType, int AdapterIndex), string> _engineLabels = new();
+    private readonly Queue<(string EngineType, int AdapterIndex)> _engineLabelOrder = new();
     private static readonly IReadOnlyDictionary<uint, ProcessGpuSample> s_emptyProcessSamples =
         new Dictionary<uint, ProcessGpuSample>();
     private bool _initStarted;
@@ -127,8 +130,8 @@ public sealed class PdhGpuSource : IGpuSource, IRateBaselineSource, IDisposable
         }
 
         _engineAccumulator.Reset();
-        _processDedicatedBytes.Clear();
-        _processSharedBytes.Clear();
+        _processDedicated.Reset();
+        _processShared.Reset();
         _adapterDedicatedBytes.Clear();
         _adapterSharedBytes.Clear();
         _adapterIndexByLuid.Clear();
@@ -145,8 +148,8 @@ public sealed class PdhGpuSource : IGpuSource, IRateBaselineSource, IDisposable
         // valid sample, otherwise ProcessMetricsTracker would turn an empty process map into fake 0%.
         PdhSession activeSession = session!;
         bool engineReady = _collectCount >= 2 && ReadEngineCounter(activeSession.Engine);
-        ReadProcessMemoryCounter(activeSession.ProcessDedicated, _processDedicatedBytes);
-        ReadProcessMemoryCounter(activeSession.ProcessShared, _processSharedBytes);
+        ReadProcessMemoryCounter(activeSession.ProcessDedicated, _processDedicated);
+        ReadProcessMemoryCounter(activeSession.ProcessShared, _processShared);
         ReadAdapterMemoryCounter(activeSession.AdapterDedicated, _adapterDedicatedBytes);
         ReadAdapterMemoryCounter(activeSession.AdapterShared, _adapterSharedBytes);
 
@@ -205,14 +208,14 @@ public sealed class PdhGpuSource : IGpuSource, IRateBaselineSource, IDisposable
                 if (_adapters.Count > 1
                     && _adapterIndexByLuid.TryGetValue((observation.LuidHigh, observation.LuidLow), out int adapterIndex))
                 {
-                    engineLabel = string.Create(CultureInfo.InvariantCulture, $"{observation.EngineType} (GPU {adapterIndex})");
+                    engineLabel = EngineLabelFor(observation.EngineType, adapterIndex);
                 }
 
                 samples[pid] = new ProcessGpuSample(
                     Math.Clamp(observation.UtilizationPercent, 0d, 100d),
                     engineLabel,
-                    _processDedicatedBytes.GetValueOrDefault(pid),
-                    _processSharedBytes.GetValueOrDefault(pid));
+                    _processDedicated.Totals.GetValueOrDefault(pid),
+                    _processShared.Totals.GetValueOrDefault(pid));
             }
 
             processSamples = samples;
@@ -317,7 +320,7 @@ public sealed class PdhGpuSource : IGpuSource, IRateBaselineSource, IDisposable
         return validSample;
     }
 
-    private unsafe void ReadProcessMemoryCounter(nint counter, Dictionary<uint, long> target)
+    private unsafe void ReadProcessMemoryCounter(nint counter, GpuProcessMemoryAccumulator target)
     {
         if (!TryReadCounterArray(counter, out PdhFmtCounterValueItem* items, out uint count))
         {
@@ -332,11 +335,43 @@ public sealed class PdhGpuSource : IGpuSource, IRateBaselineSource, IDisposable
                 continue;
             }
 
-            if (TryParsePidAndLuid(NameSpan(item.Name), out uint pid, out _, out _) && pid != 0)
+            if (TryParsePidAndLuid(NameSpan(item.Name), out uint pid, out uint high, out uint low) && pid != 0)
             {
-                target[pid] = target.GetValueOrDefault(pid) + (long)Math.Max(0, item.Value.DoubleValue);
+                double value = item.Value.DoubleValue;
+                if (value < 0d)
+                {
+                    value = 0d;
+                }
+                else if (value > (double)long.MaxValue)
+                {
+                    value = long.MaxValue;
+                }
+
+                target.Add(pid, high, low, (long)value);
             }
         }
+    }
+
+    private string EngineLabelFor(string engineType, int adapterIndex)
+    {
+        var key = (engineType, adapterIndex);
+        if (_engineLabels.TryGetValue(key, out string? cached))
+        {
+            return cached;
+        }
+
+        string label = string.Create(CultureInfo.InvariantCulture, $"{engineType} (GPU {adapterIndex})");
+        if (_engineLabels.Count >= 64)
+        {
+            if (_engineLabelOrder.TryDequeue(out (string EngineType, int AdapterIndex) oldest))
+            {
+                _engineLabels.Remove(oldest);
+            }
+        }
+
+        _engineLabels[key] = label;
+        _engineLabelOrder.Enqueue(key);
+        return label;
     }
 
     private unsafe void ReadAdapterMemoryCounter(nint counter, Dictionary<(uint High, uint Low), long> target)
@@ -827,11 +862,13 @@ public sealed class PdhGpuSource : IGpuSource, IRateBaselineSource, IDisposable
         }
 
         string value = NormalizeEngineType(raw);
-        if (_extraEngineTypes.Count < 32)
+        if (_extraEngineTypes.Count >= 32 && _extraEngineTypeOrder.TryDequeue(out string? oldest))
         {
-            _extraEngineTypes[raw] = value;
+            _extraEngineTypes.Remove(oldest);
         }
 
+        _extraEngineTypes[raw] = value;
+        _extraEngineTypeOrder.Enqueue(raw);
         return value;
     }
 

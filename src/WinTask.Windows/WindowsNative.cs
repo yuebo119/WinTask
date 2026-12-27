@@ -31,6 +31,8 @@ internal static unsafe class WindowsNative
     private const uint GwOwner = 4;
     private const string ApplicationFrameWindowClass = "ApplicationFrameWindow";
     private const string CoreWindowClass = "Windows.UI.Core.CoreWindow";
+    private const long WindowStateMaxAgeMs = 2000;
+    private static readonly Lazy<WindowStateCache> s_windowStates = new(CreateWindowStateCache);
 
     internal static string? GetProcessImagePath(uint pid)
     {
@@ -239,15 +241,27 @@ internal static unsafe class WindowsNative
         FillWindowStates(pids, new HashSet<uint>());
     }
 
-    internal static void FillWindowStates(HashSet<uint> visiblePids, HashSet<uint> hungPids)
+    internal static void FillWindowStates(HashSet<uint> visiblePids, HashSet<uint> hungPids) =>
+        s_windowStates.Value.Fill(visiblePids, hungPids);
+
+    private static WindowStateCache CreateWindowStateCache()
     {
-        visiblePids.Clear();
-        hungPids.Clear();
-        var state = new WindowScanState(visiblePids, hungPids);
-        GCHandle handle = GCHandle.Alloc(state);
+        var cache = new WindowStateCache(
+            ScanVisibleWindows,
+            static hwnd => NativeMethods.IsHungAppWindow(hwnd) != 0,
+            static () => Environment.TickCount64,
+            static () => WindowEventMonitor.IsActive,
+            WindowStateMaxAgeMs);
+        WindowEventMonitor.EnsureStarted(cache.Invalidate);
+        return cache;
+    }
+
+    private static void ScanVisibleWindows(List<VisibleWindowEntry> entries)
+    {
+        GCHandle handle = GCHandle.Alloc(entries);
         try
         {
-            NativeMethods.EnumWindows(&EnumWindowStateCallback, GCHandle.ToIntPtr(handle));
+            NativeMethods.EnumWindows(&EnumVisibleWindowCallback, GCHandle.ToIntPtr(handle));
         }
         finally
         {
@@ -365,29 +379,19 @@ internal static unsafe class WindowsNative
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static int EnumWindowStateCallback(nint hwnd, nint lParam)
+    private static int EnumVisibleWindowCallback(nint hwnd, nint lParam)
     {
-        if (IsVisibleAppWindow(hwnd))
+        if (IsVisibleAppWindow(hwnd)
+            && GCHandle.FromIntPtr(lParam).Target is List<VisibleWindowEntry> entries)
         {
             uint pid = GetWindowOwnerPid(hwnd);
-            if (pid != 0 && GCHandle.FromIntPtr(lParam).Target is WindowScanState state)
+            if (pid != 0)
             {
-                state.VisiblePids.Add(pid);
-                if (NativeMethods.IsHungAppWindow(hwnd) != 0)
-                {
-                    state.HungPids.Add(pid);
-                }
+                entries.Add(new VisibleWindowEntry(hwnd, pid));
             }
         }
 
         return 1;
-    }
-
-    private sealed class WindowScanState(HashSet<uint> visiblePids, HashSet<uint> hungPids)
-    {
-        public HashSet<uint> VisiblePids { get; } = visiblePids;
-
-        public HashSet<uint> HungPids { get; } = hungPids;
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]

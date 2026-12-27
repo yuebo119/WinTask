@@ -37,7 +37,16 @@ public sealed class DiskMetricsSource : IDiskSource, IRateBaselineSource, IDispo
     private long _topologyRefreshAtMs;
     private bool _skipRatesOnce;
 
-    private sealed record DiskTopologyEntry(int Number, DiskDeviceInfo Info, List<VolumeRecord> Volumes);
+    private sealed record DiskTopologyEntry(
+        int Number,
+        DiskDeviceInfo Info,
+        string DisplayName,
+        string? MountPoint,
+        string? FileSystem,
+        long TotalBytes,
+        long FreeBytes,
+        bool IsSystemDisk,
+        bool HasPageFile);
 
     public DiskMetricsSource(TimeProvider? timeProvider = null)
     {
@@ -131,28 +140,11 @@ public sealed class DiskMetricsSource : IDiskSource, IRateBaselineSource, IDispo
         {
             int number = disk.Number;
             DiskDeviceInfo device = disk.Info;
-            List<VolumeRecord> diskVolumes = disk.Volumes;
-            string name = diskVolumes.Count > 0
-                ? diskVolumes[0].Root.TrimEnd('\\')
-                : string.Create(CultureInfo.InvariantCulture, $"PhysicalDrive{number}");
-            long totalBytes = 0;
-            long freeBytes = 0;
-            bool isSystemDisk = false;
-            bool hasPageFile = false;
-            for (int i = 0; i < diskVolumes.Count; i++)
-            {
-                VolumeRecord volume = diskVolumes[i];
-                totalBytes += volume.TotalBytes;
-                freeBytes += volume.FreeBytes;
-                isSystemDisk |= volume.IsSystem;
-                hasPageFile |= volume.HasPageFile;
-            }
-
             metrics.Add(new DiskDeviceMetrics
             {
-                Name = string.Create(CultureInfo.InvariantCulture, $"磁盘 {number} ({name})"),
+                Name = disk.DisplayName,
                 Model = device.Model,
-                MountPoint = diskVolumes.Count > 0 ? MountPointFor(diskVolumes) : null,
+                MountPoint = disk.MountPoint,
                 ActivityPercent = ActivityFromIdle(idlePercent, number, nowUnixMs),
                 ReadBytesPerSecond = Metric(readBytes, number, clampMax: null, nowUnixMs),
                 WriteBytesPerSecond = Metric(writeBytes, number, clampMax: null, nowUnixMs),
@@ -160,11 +152,11 @@ public sealed class DiskMetricsSource : IDiskSource, IRateBaselineSource, IDispo
                     ? new MetricValue<double>(seconds * 1000d, MetricStatus.Valid, MetricSource.Pdh, nowUnixMs)
                     : MetricValue<double>.Unavailable(MetricSource.Pdh, nowUnixMs),
                 QueueLength = Metric(queue, number, clampMax: null, nowUnixMs),
-                CapacityBytes = device.TotalBytes ?? totalBytes,
-                FreeBytes = freeBytes,
-                FileSystem = diskVolumes.Count > 0 ? FileSystemFor(diskVolumes) : null,
-                IsSystemDisk = isSystemDisk,
-                HasPageFile = hasPageFile,
+                CapacityBytes = device.TotalBytes ?? disk.TotalBytes,
+                FreeBytes = disk.FreeBytes,
+                FileSystem = disk.FileSystem,
+                IsSystemDisk = disk.IsSystemDisk,
+                HasPageFile = disk.HasPageFile,
                 MediaType = device.MediaType,
             });
         }
@@ -216,7 +208,33 @@ public sealed class DiskMetricsSource : IDiskSource, IRateBaselineSource, IDispo
             if (info is not null)
             {
                 volumes.TryGetValue(number, out List<VolumeRecord>? diskVolumes);
-                topology.Add(new DiskTopologyEntry(number, info, diskVolumes ?? []));
+                List<VolumeRecord> resolvedVolumes = diskVolumes ?? [];
+                long totalBytes = 0;
+                long freeBytes = 0;
+                bool isSystemDisk = false;
+                bool hasPageFile = false;
+                for (int i = 0; i < resolvedVolumes.Count; i++)
+                {
+                    VolumeRecord volume = resolvedVolumes[i];
+                    totalBytes += volume.TotalBytes;
+                    freeBytes += volume.FreeBytes;
+                    isSystemDisk |= volume.IsSystem;
+                    hasPageFile |= volume.HasPageFile;
+                }
+
+                string name = resolvedVolumes.Count > 0
+                    ? resolvedVolumes[0].Root.TrimEnd('\\')
+                    : string.Create(CultureInfo.InvariantCulture, $"PhysicalDrive{number}");
+                topology.Add(new DiskTopologyEntry(
+                    number,
+                    info,
+                    string.Create(CultureInfo.InvariantCulture, $"磁盘 {number} ({name})"),
+                    resolvedVolumes.Count > 0 ? MountPointFor(resolvedVolumes) : null,
+                    resolvedVolumes.Count > 0 ? FileSystemFor(resolvedVolumes) : null,
+                    totalBytes,
+                    freeBytes,
+                    isSystemDisk,
+                    hasPageFile));
             }
         }
 

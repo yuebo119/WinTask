@@ -169,6 +169,41 @@ internal static unsafe partial class NativeMethods
     [LibraryImport("user32.dll", StringMarshalling = StringMarshalling.Utf16)]
     internal static partial nint FindWindowW(string? className, string windowName);
 
+    [LibraryImport("user32.dll", SetLastError = true)]
+    internal static partial nint SetWinEventHook(
+        uint eventMin,
+        uint eventMax,
+        nint hmodWinEventProc,
+        delegate* unmanaged[Stdcall]<nint, uint, nint, int, int, uint, uint, void> lpfnWinEventProc,
+        uint idProcess,
+        uint idThread,
+        uint dwFlags);
+
+    [LibraryImport("user32.dll", SetLastError = true)]
+    internal static partial int UnhookWinEvent(nint hWinEventHook);
+
+    [LibraryImport("user32.dll", SetLastError = true, EntryPoint = "GetMessageW")]
+    internal static partial int GetMessageW(out Msg msg, nint hwnd, uint msgFilterMin, uint msgFilterMax);
+
+    [LibraryImport("user32.dll")]
+    internal static partial int TranslateMessage(ref Msg msg);
+
+    [LibraryImport("user32.dll")]
+    internal static partial nint DispatchMessageW(ref Msg msg);
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct Msg
+    {
+        public nint Hwnd;
+        public uint Message;
+        public nuint WParam;
+        public nint LParam;
+        public uint Time;
+        public int PointX;
+        public int PointY;
+        public uint LPrivate;
+    }
+
     // ---- advapi32 ----
     [LibraryImport("advapi32.dll", SetLastError = true)]
     internal static partial int OpenProcessToken(nint processHandle, uint desiredAccess, out nint tokenHandle);
