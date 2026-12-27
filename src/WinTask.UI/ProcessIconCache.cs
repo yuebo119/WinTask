@@ -30,19 +30,26 @@ public sealed class ProcessIconCache
     private readonly Dictionary<string, string> _normalizedPaths = new(StringComparer.OrdinalIgnoreCase);
     private readonly int _maxProcessEntries;
     private readonly int _maxPathEntries;
+    private readonly int _maxRequests;
     private readonly long _emptyRetryMs;
+    private readonly long _notifyIntervalMs;
+    private long _lastNotifyMs;
     private bool _workerRunning;
 
     public ProcessIconCache(
         IProcessIconSource? source,
         int maxProcessEntries = 1024,
         int maxPathEntries = 160,
-        TimeSpan? emptyRetryInterval = null)
+        TimeSpan? emptyRetryInterval = null,
+        int maxRequests = 1024,
+        TimeSpan? notifyInterval = null)
     {
         _source = source;
         _maxProcessEntries = maxProcessEntries;
         _maxPathEntries = maxPathEntries;
+        _maxRequests = Math.Max(1, maxRequests);
         _emptyRetryMs = (long)Math.Max(1d, (emptyRetryInterval ?? TimeSpan.FromMilliseconds(DefaultEmptyRetryMs)).TotalMilliseconds);
+        _notifyIntervalMs = (long)Math.Max(0d, (notifyInterval ?? TimeSpan.FromMilliseconds(50)).TotalMilliseconds);
     }
 
     public event Action? IconsUpdated;
@@ -67,6 +74,17 @@ public sealed class ProcessIconCache
             lock (_gate)
             {
                 return _byPath.Count;
+            }
+        }
+    }
+
+    public int PendingRequestCount
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _requests.Count;
             }
         }
     }
@@ -154,14 +172,23 @@ public sealed class ProcessIconCache
 
     private void EnqueueRequestLocked(ProcessKey key, string displayName, string? knownPath)
     {
-        if (_pending.Add(key))
+        if (!_pending.Add(key))
         {
-            _requests.Enqueue(new IconRequest(key, displayName, knownPath));
-            if (!_workerRunning)
-            {
-                _workerRunning = true;
-                _ = DedicatedAsync.RunAsync(WorkDomain.Metadata, () => ProcessQueueAsync().GetAwaiter().GetResult());
-            }
+            return;
+        }
+
+        if (_requests.Count >= _maxRequests)
+        {
+            // Bound the pending queue under rapid scrolling; the visible row retries on a later frame.
+            _pending.Remove(key);
+            return;
+        }
+
+        _requests.Enqueue(new IconRequest(key, displayName, knownPath));
+        if (!_workerRunning)
+        {
+            _workerRunning = true;
+                _ = DedicatedAsync.RunAsync(WorkDomain.Icons, () => ProcessQueueAsync().GetAwaiter().GetResult());
         }
     }
 
@@ -240,7 +267,12 @@ public sealed class ProcessIconCache
             {
                 _pending.Remove(request.Key);
                 StoreProcess(request.Key, icon, request.Path);
-                shouldNotify = _requests.Count == 0;
+                long now = Environment.TickCount64;
+                shouldNotify = _requests.Count == 0 || now - _lastNotifyMs >= _notifyIntervalMs;
+                if (shouldNotify)
+                {
+                    _lastNotifyMs = now;
+                }
             }
 
             if (shouldNotify)

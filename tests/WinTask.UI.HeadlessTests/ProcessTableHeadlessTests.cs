@@ -7331,6 +7331,56 @@ public sealed class ProcessTableHeadlessTests
     }
 
     [Test]
+    public async Task ProcessIconCache_notifies_progressively_and_bounds_pending_requests()
+    {
+        var icons = new StubIconSource();
+        var cache = new ProcessIconCache(
+            icons,
+            maxProcessEntries: 64,
+            maxPathEntries: 16,
+            emptyRetryInterval: null,
+            maxRequests: 8,
+            notifyInterval: TimeSpan.Zero);
+        int updates = 0;
+        cache.IconsUpdated += () => Interlocked.Increment(ref updates);
+        for (int i = 0; i < 6; i++)
+        {
+            cache.GetBitmap(new ProcessKey((uint)(100 + i), 1000 + i), "app" + i + ".exe");
+        }
+
+        for (int attempt = 0; attempt < 200 && (Volatile.Read(ref updates) < 6 || cache.PendingRequestCount > 0); attempt++)
+        {
+            await Task.Delay(10);
+        }
+
+        await Assert.That(Volatile.Read(ref updates)).IsGreaterThanOrEqualTo(6).Because("long batches notify progressively instead of only at queue end");
+
+        var gate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var blocking = new BlockingIconSource(gate);
+        var bounded = new ProcessIconCache(blocking, maxRequests: 2);
+        Bitmap? first = bounded.GetBitmap(new ProcessKey(1, 1), "first.exe");
+        await Assert.That(first).IsNull();
+        for (int i = 0; i < 20 && blocking.Calls == 0; i++)
+        {
+            await Task.Delay(5);
+        }
+
+        for (int i = 0; i < 5; i++)
+        {
+            bounded.GetBitmap(new ProcessKey((uint)(2 + i), 100 + i), "extra" + i + ".exe");
+        }
+
+        await Assert.That(bounded.PendingRequestCount).IsLessThanOrEqualTo(2).Because("pending icon requests are bounded");
+        gate.SetResult(true);
+        for (int attempt = 0; attempt < 200 && bounded.PendingRequestCount > 0; attempt++)
+        {
+            await Task.Delay(10);
+        }
+
+        await Assert.That(bounded.PendingRequestCount).IsEqualTo(0);
+    }
+
+    [Test]
     public async Task ProcessTable_paints_cached_icons_and_falls_back_to_glyph()
     {
         var icons = new StubIconSource();
@@ -7771,6 +7821,27 @@ public sealed class ProcessTableHeadlessTests
         string labels = string.Join('\n', host.FindAll(e => e.GetAttribute("part") == "item").Select(e => e.GetAttribute("aria-label") ?? string.Empty));
         await Assert.That(labels).Contains("计算器").WithComparison(StringComparison.Ordinal);
         await Assert.That(labels).Contains("CalcHelper.exe").WithComparison(StringComparison.Ordinal);
+    }
+
+    private sealed class BlockingIconSource : IProcessIconSource
+    {
+        private readonly TaskCompletionSource<bool> _gate;
+        private int _calls;
+
+        public BlockingIconSource(TaskCompletionSource<bool> gate) => _gate = gate;
+
+        public int Calls => Volatile.Read(ref _calls);
+
+        public async ValueTask<Result<ProcessIconData?>> ResolveAsync(
+            ProcessKey key,
+            string processName,
+            string? knownPath = null,
+            CancellationToken cancellationToken = default)
+        {
+            Interlocked.Increment(ref _calls);
+            await _gate.Task.ConfigureAwait(false);
+            return Result<ProcessIconData?>.Success(null);
+        }
     }
 
     private sealed class StubIconSource : IProcessIconSource

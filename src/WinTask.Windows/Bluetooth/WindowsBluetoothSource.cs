@@ -257,7 +257,7 @@ public sealed class WindowsBluetoothSource : IBluetoothSource
     {
         var completion = new TaskCompletionSource<Result<BluetoothMetrics>>(TaskCreationOptions.RunContinuationsAsynchronously);
         await DedicatedAsync.RunAsync(
-            WorkDomain.Management,
+            WorkDomain.Bluetooth,
             () => StartCollect(cancellationToken, completion),
             cancellationToken).ConfigureAwait(false);
         return await completion.Task.ConfigureAwait(false);

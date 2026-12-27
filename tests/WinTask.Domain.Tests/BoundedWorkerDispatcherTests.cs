@@ -96,6 +96,21 @@ public sealed class BoundedWorkerDispatcherTests
     }
 
     [Test]
+    public async Task Blocking_window_picker_domain_does_not_starve_management_queries()
+    {
+        using var release = new ManualResetEventSlim(false);
+        Task<int> picker = DedicatedAsync.RunAsync(WorkDomain.WindowPicker, () =>
+        {
+            release.Wait();
+            return 1;
+        });
+        Task<int> query = DedicatedAsync.RunAsync(WorkDomain.Management, () => 42);
+        await Assert.That(await query.WaitAsync(TimeSpan.FromSeconds(5))).IsEqualTo(42);
+        release.Set();
+        await Assert.That(await picker.WaitAsync(TimeSpan.FromSeconds(5))).IsEqualTo(1);
+    }
+
+    [Test]
     public async Task Disposed_dispatcher_rejects_new_work_and_creates_no_additional_threads()
     {
         var dispatcher = new BoundedWorkerDispatcher("dispose", workerCount: 1, queueCapacity: 4);

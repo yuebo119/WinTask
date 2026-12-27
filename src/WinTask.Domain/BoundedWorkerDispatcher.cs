@@ -16,6 +16,10 @@ public enum WorkDomain
     Actions = 5,
     FileOccupancy = 6,
     HistoryRequest = 7,
+    WindowPicker = 8,
+    ProcessDump = 9,
+    Icons = 10,
+    Bluetooth = 11,
 }
 
 /// <summary>
@@ -303,6 +307,10 @@ public static class BoundedWorkers
         WorkDomain.Actions => new BoundedWorkerDispatcher("actions", workerCount: 1, queueCapacity: 32),
         WorkDomain.FileOccupancy => new BoundedWorkerDispatcher("file-occupancy", workerCount: 1, queueCapacity: 8),
         WorkDomain.HistoryRequest => new BoundedWorkerDispatcher("history-request", workerCount: 2, queueCapacity: 64),
+        WorkDomain.WindowPicker => new BoundedWorkerDispatcher("window-picker", workerCount: 1, queueCapacity: 4),
+        WorkDomain.ProcessDump => new BoundedWorkerDispatcher("process-dump", workerCount: 1, queueCapacity: 8),
+        WorkDomain.Icons => new BoundedWorkerDispatcher("icons", workerCount: 1, queueCapacity: 256),
+        WorkDomain.Bluetooth => new BoundedWorkerDispatcher("bluetooth", workerCount: 1, queueCapacity: 8),
         _ => new BoundedWorkerDispatcher("general", workerCount: 1, queueCapacity: 64),
     };
 

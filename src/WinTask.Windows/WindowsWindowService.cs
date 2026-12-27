@@ -112,7 +112,7 @@ public sealed unsafe class WindowsWindowService : IWindowService
     {
         try
         {
-            WindowInfo? picked = await DedicatedAsync.RunAsync(WorkDomain.Management, () => PickCore(cancellationToken), cancellationToken).ConfigureAwait(false);
+            WindowInfo? picked = await DedicatedAsync.RunAsync(WorkDomain.WindowPicker, () => PickCore(cancellationToken), cancellationToken).ConfigureAwait(false);
             return Result<WindowInfo?>.Success(picked);
         }
         catch (OperationCanceledException)
