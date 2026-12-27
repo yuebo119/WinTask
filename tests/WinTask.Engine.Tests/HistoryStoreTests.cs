@@ -765,4 +765,167 @@ public sealed class HistoryStoreTests : IDisposable
             .IsEqualTo("app.exe --password=*** --token *** --url https://user:***@host/path?api_key=***&x=1");
         await Assert.That(SensitiveDataRedactor.RedactCommandLine("tool --mode=fast")).IsEqualTo("tool --mode=fast");
     }
+
+    [Test]
+    public async Task Export_by_range_excludes_out_of_range_lifecycle_and_redacts_before_writing()
+    {
+        Result<SqliteHistoryStore> opened = SqliteHistoryStore.TryOpen(DbPath);
+        await Assert.That(opened.IsSuccess).IsTrue();
+        await using SqliteHistoryStore store = opened.Value;
+        long t0 = 1_800_000_000_000;
+        await store.AppendAsync(new HistoryWriteBatch(
+            new HistoryFramePoint(t0 - 50_000, 10, 40, 8000, 16000, 0, 0, 0, 0, 0, 0, 100),
+            [new HistoryProcessSample(t0 - 50_000, Key(1), "outside", 10, 1000, 0, 0, 0, null)],
+            Lifecycle:
+            [
+                new HistoryProcessLifecycle(Key(1), "outside", t0 - 60_000, t0 - 40_000, 0, @"C:\outside\a.exe", "a --token=x", "OUTUSER", IsRedacted: false),
+            ]));
+        await store.AppendAsync(new HistoryWriteBatch(
+            new HistoryFramePoint(t0, 20, 50, 8000, 16000, 0, 0, 0, 0, 0, 0, 90),
+            [new HistoryProcessSample(t0, Key(2), "inside", 20, 2000, 0, 0, 0, null)],
+            Lifecycle:
+            [
+                new HistoryProcessLifecycle(Key(2), "inside", t0 - 1_000, t0 + 5_000, 0, @"C:\secret\inside.exe", "inside --password=x", "SECRETUSER", IsRedacted: false),
+                new HistoryProcessLifecycle(Key(3), "active", t0 - 5_000, null, 0, @"C:\secret\active.exe", "active --token=y", "SECRETUSER", IsRedacted: false),
+            ],
+            Events:
+            [
+                new HistoryEvent(t0 + 100, HistoryEventKind.CpuHigh, HistoryEventSeverity.Warning, "inside event", "detail", 1, Key(2), "inside"),
+                new HistoryEvent(t0 + 50_000, HistoryEventKind.CpuHigh, HistoryEventSeverity.Warning, "outside event", "detail", 1, Key(2), "inside"),
+            ]));
+        await store.AppendAsync(new HistoryWriteBatch(new HistoryFramePoint(t0 + 50_000, 30, 60, 8000, 16000, 0, 0, 0, 0, 0, 0, 80)));
+
+        string exportPath = Path.Combine(_directory, "ranged.wtrace");
+        Result<HistoryExportResult> exported = await store.ExportWtTraceAsync(
+            new HistoryExportRequest(exportPath, t0 - 1_000, t0 + 10_000, RedactSensitive: true, Overwrite: true));
+        await Assert.That(exported.IsSuccess).IsTrue();
+        await Assert.That(exported.Value.Success).IsTrue();
+
+        using ZipArchive archive = ZipFile.OpenRead(exportPath);
+        ZipArchiveEntry dbEntry = archive.GetEntry("history.db")!;
+        string extracted = Path.Combine(_directory, "ranged.db");
+        dbEntry.ExtractToFile(extracted, overwrite: true);
+        Result<SqliteHistoryStore> importedResult = SqliteHistoryStore.TryOpenReadOnly(extracted);
+        await Assert.That(importedResult.IsSuccess).IsTrue();
+        await using SqliteHistoryStore imported = importedResult.Value;
+        Result<HistoryStatus> exportedStatus = await imported.GetStatusAsync();
+        await Assert.That(exportedStatus.IsSuccess).IsTrue();
+        await Assert.That(exportedStatus.Value.FrameCount).IsEqualTo(1);
+        await Assert.That(exportedStatus.Value.SampleCount).IsEqualTo(1);
+        await Assert.That(exportedStatus.Value.EventCount).IsEqualTo(1);
+        await Assert.That(exportedStatus.Value.LifecycleCount).IsEqualTo(2);
+        Result<IReadOnlyList<HistoryProcessLifecycle>> lifecycle = await imported.QueryLifecycleAsync(new HistoryLifecycleQuery(t0 - 100_000, t0 + 100_000, 100));
+        await Assert.That(lifecycle.IsSuccess).IsTrue();
+        await Assert.That(lifecycle.Value.Count).IsEqualTo(2);
+        await Assert.That(lifecycle.Value.Any(l => l.Name == "outside")).IsFalse();
+        foreach (HistoryProcessLifecycle item in lifecycle.Value)
+        {
+            await Assert.That(item.Path).IsNull();
+            await Assert.That(item.CommandLine).IsNull();
+            await Assert.That(item.UserName).IsNull();
+            await Assert.That(item.IsRedacted).IsTrue();
+        }
+    }
+
+    [Test]
+    public async Task Retention_keeps_active_lifecycle_and_upsert_clears_stale_end_time()
+    {
+        Result<SqliteHistoryStore> opened = SqliteHistoryStore.TryOpen(DbPath);
+        await Assert.That(opened.IsSuccess).IsTrue();
+        await using SqliteHistoryStore store = opened.Value;
+        long now = 1_800_000_000_000;
+        long old = now - (10L * 86_400_000L);
+        await store.AppendAsync(new HistoryWriteBatch(
+            Lifecycle:
+            [
+                new HistoryProcessLifecycle(Key(10), "long-running", old, null, 0, @"C:\long.exe", null, null, IsRedacted: true),
+                new HistoryProcessLifecycle(Key(11), "ended-old", old, old + 1000, 0, @"C:\ended.exe", null, null, IsRedacted: true),
+            ]));
+        Result<HistoryRetentionResult> retained = await store.ApplyRetentionAsync(new HistoryRetentionRequest(now, 7, HistorySettings.DefaultMaxSizeBytes, true));
+        await Assert.That(retained.IsSuccess).IsTrue();
+        Result<IReadOnlyList<HistoryProcessLifecycle>> lifecycle = await store.QueryLifecycleAsync(new HistoryLifecycleQuery(now - (20L * 86_400_000L), now + 1000, 100));
+        await Assert.That(lifecycle.IsSuccess).IsTrue();
+        await Assert.That(lifecycle.Value.Any(l => l.Name == "long-running" && l.EndUnixMs is null && l.Path == @"C:\long.exe")).IsTrue();
+        await Assert.That(lifecycle.Value.Any(l => l.Name == "ended-old")).IsFalse();
+
+        // A false exit end time written for an active identity is cleared by a later start upsert
+        // while existing path/command/user fields are preserved.
+        long ts = now - 1000;
+        await store.AppendAsync(new HistoryWriteBatch(
+            Lifecycle:
+            [
+                new HistoryProcessLifecycle(Key(12), "reappear", ts, null, 0, @"C:\reappear.exe", "reappear --flag", "DOMAIN\\u", IsRedacted: true),
+            ]));
+        await store.AppendAsync(new HistoryWriteBatch(
+            Lifecycle:
+            [
+                new HistoryProcessLifecycle(Key(12), "reappear", ts, ts + 500, 0, null, null, null, IsRedacted: true),
+            ]));
+        await store.AppendAsync(new HistoryWriteBatch(
+            Lifecycle:
+            [
+                new HistoryProcessLifecycle(Key(12), "reappear", ts, null, 0, null, null, null, IsRedacted: true),
+            ]));
+        Result<IReadOnlyList<HistoryProcessLifecycle>> cleared = await store.QueryLifecycleAsync(new HistoryLifecycleQuery(now - 10_000, now + 10_000, 100));
+        HistoryProcessLifecycle? reappear = cleared.Value.FirstOrDefault(l => l.Name == "reappear");
+        await Assert.That(reappear).IsNotNull();
+        await Assert.That(reappear!.EndUnixMs).IsNull();
+        await Assert.That(reappear.Path).IsEqualTo(@"C:\reappear.exe");
+        await Assert.That(reappear.CommandLine).IsEqualTo("reappear --flag");
+        await Assert.That(reappear.UserName).IsEqualTo("DOMAIN\\u");
+    }
+
+    [Test]
+    public async Task Queued_old_batches_are_flushed_before_delete_and_do_not_resurrect()
+    {
+        Result<SqliteHistoryStore> opened = SqliteHistoryStore.TryOpen(DbPath);
+        await Assert.That(opened.IsSuccess).IsTrue();
+        await using SqliteHistoryStore store = opened.Value;
+        long ts = 1_800_000_000_000;
+        for (int i = 0; i < 8; i++)
+        {
+            await Assert.That(store.TryEnqueue(Batch(ts + (i * 5000), 1, "old", 10, 1000))).IsTrue();
+        }
+
+        Result<HistoryDeleteResult> deleted = await store.DeleteAllAsync();
+        await Assert.That(deleted.IsSuccess).IsTrue();
+        Result<bool> flushed = await store.FlushAsync();
+        await Assert.That(flushed.IsSuccess).IsTrue();
+        Result<HistoryStatus> status = await store.GetStatusAsync();
+        await Assert.That(status.IsSuccess).IsTrue();
+        await Assert.That(status.Value.FrameCount).IsEqualTo(0).Because("old queued batches must be deleted, not replayed after the delete");
+        await Assert.That(status.Value.SampleCount).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task Recorder_keeps_recording_through_wall_clock_rollback_with_monotonic_dedup()
+    {
+        Result<SqliteHistoryStore> opened = SqliteHistoryStore.TryOpen(DbPath);
+        await Assert.That(opened.IsSuccess).IsTrue();
+        await using SqliteHistoryStore store = opened.Value;
+        var settings = new HistorySettings();
+        var time = new ManualTimeProvider();
+        var source = new FakeProcessSource
+        {
+            Cpu = new CpuSystemMetrics { TotalPercent = MetricValue<double>.Valid(25), LogicalProcessorCount = 4 },
+            Memory = MemorySystemMetrics.Unavailable,
+        };
+        source.Processes.Add(new RawProcessSample(
+            Key(100), 4, "demo", @"C:\demo.exe", 1000, 3, 10, 8, 1, 2048, 2048, 0, 0, 0, 0, 0, 0, 0, false, false, false, false, false, null, null));
+        var sampler = new SamplingCoordinator(new SamplingSources(source), new SnapshotStore(), time, new SamplingOptions { ForegroundIntervalSeconds = 1 });
+        using var recorder = new HistoryRecorder(store, settings);
+        recorder.Attach(sampler);
+        await using var service = new HistoryService(store, recorder, settings, time, startMaintenance: false);
+
+        await sampler.SampleOnceAsync();
+        await sampler.FlushNotificationsAsync();
+        time.Advance(TimeSpan.FromSeconds(1));
+        time.ShiftWallClockOnly(TimeSpan.FromSeconds(-60));
+        await sampler.SampleOnceAsync();
+        await sampler.FlushNotificationsAsync();
+
+        await Assert.That(recorder.Hot.Count).IsEqualTo(2).Because("a UTC rollback must not stop recording new monotonic samples");
+        await Assert.That(recorder.ClockRollbacks).IsEqualTo(1);
+        await Assert.That(recorder.LastClockSkewMs).IsGreaterThan(0);
+    }
 }

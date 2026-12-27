@@ -37,6 +37,7 @@ public sealed class HistoryService : IHistoryService, IAsyncDisposable
         _settings = settings;
         _timeProvider = timeProvider ?? TimeProvider.System;
         _meters = meters;
+        _recorder?.UpdateWatched(_settings.WatchedProcesses);
         if (startMaintenance && store is not null)
         {
             _maintenanceTask = MaintenanceLoopAsync();
@@ -182,6 +183,7 @@ public sealed class HistoryService : IHistoryService, IAsyncDisposable
             }
 
             _settings.WatchedProcesses.Add(new HistoryWatchEntry(key, name ?? string.Empty, _timeProvider.GetUtcNow().ToUnixTimeMilliseconds()));
+            _recorder?.UpdateWatched(_settings.WatchedProcesses);
         }
 
         return ValueTask.FromResult(Result<bool>.Success(true));
@@ -196,6 +198,7 @@ public sealed class HistoryService : IHistoryService, IAsyncDisposable
                 if (_settings.WatchedProcesses[i].Key == key)
                 {
                     _settings.WatchedProcesses.RemoveAt(i);
+                    _recorder?.UpdateWatched(_settings.WatchedProcesses);
                     return ValueTask.FromResult(true);
                 }
             }
@@ -226,8 +229,16 @@ public sealed class HistoryService : IHistoryService, IAsyncDisposable
             return Result<HistoryDeleteResult>.Failure(WinTaskErrorCodes.HistoryUnavailable, "本地历史未启用", "history-delete");
         }
 
-        _recorder?.Hot.Clear();
-        return await _store.DeleteAllAsync(cancellationToken).ConfigureAwait(false);
+        Result<HistoryDeleteResult> deleted = await _store.DeleteAllAsync(cancellationToken).ConfigureAwait(false);
+        if (deleted.IsSuccess)
+        {
+            // Only clear in-memory history after the durable delete committed; a failed delete must
+            // keep hot data visible and report the error.
+            _recorder?.Hot.Clear();
+            _recorder?.ResetAfterDeleteAll();
+        }
+
+        return deleted;
     }
 
     public async ValueTask<Result<int>> DeleteProcessAsync(ProcessKey key, CancellationToken cancellationToken = default)
@@ -237,7 +248,13 @@ public sealed class HistoryService : IHistoryService, IAsyncDisposable
             return Result<int>.Failure(WinTaskErrorCodes.HistoryUnavailable, "本地历史未启用", "history-delete");
         }
 
-        return await _store.DeleteProcessAsync(key, cancellationToken).ConfigureAwait(false);
+        Result<int> deleted = await _store.DeleteProcessAsync(key, cancellationToken).ConfigureAwait(false);
+        if (deleted.IsSuccess)
+        {
+            _recorder?.Hot.RemoveProcess(key);
+        }
+
+        return deleted;
     }
 
     public async ValueTask<Result<HistoryExportResult>> ExportWtTraceAsync(HistoryExportRequest request, CancellationToken cancellationToken = default)

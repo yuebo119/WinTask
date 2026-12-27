@@ -78,6 +78,43 @@ public sealed class HotHistoryRing
         }
     }
 
+    /// <summary>Removes one process identity from every frame in the ring (after a store delete).</summary>
+    public void RemoveProcess(ProcessKey key)
+    {
+        lock (_gate)
+        {
+            for (int slot = 0; slot < CapacitySeconds; slot++)
+            {
+                HistoryProcessSample[]? buffer = _samples[slot];
+                int count = _sampleCounts[slot];
+                if (buffer is null || count == 0)
+                {
+                    continue;
+                }
+
+                int write = 0;
+                for (int i = 0; i < count; i++)
+                {
+                    if (!buffer[i].Key.Equals(key))
+                    {
+                        if (write != i)
+                        {
+                            buffer[write] = buffer[i];
+                        }
+
+                        write++;
+                    }
+                }
+
+                if (write < count)
+                {
+                    Array.Clear(buffer, write, count - write);
+                    _sampleCounts[slot] = write;
+                }
+            }
+        }
+    }
+
     /// <summary>
     /// Appends one frame. Returns false (without overwriting history) when the frame timestamp is
     /// not newer than the newest recorded sample, keeping the ring strictly monotonic.

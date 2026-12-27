@@ -34,6 +34,12 @@ public sealed class HistoryRecorder : IDisposable
     private readonly List<HistoryProcessSample> _hotSamples = new(HotHistoryRing.MaxSamplesPerFrame);
     private readonly List<HistoryProcessLifecycle> _pendingLifecycle = new();
     private readonly List<HistoryEvent> _pendingEvents = new();
+    private readonly Lock _watchGate = new();
+    private HistoryWatchEntry[] _watched = [];
+    private long _resetGeneration;
+    private long _seenResetGeneration;
+    private long _clockRollbacks;
+    private long _lastClockSkewMs;
     private SamplingCoordinator? _sampler;
     private long _lastWarmWriteMonotonicMs;
     private long _lastRecordedUnixMs;
@@ -70,6 +76,38 @@ public sealed class HistoryRecorder : IDisposable
     public long CapturedFrames { get; private set; }
 
     public long EnqueuedBatches { get; private set; }
+
+    /// <summary>Number of wall-clock rollbacks observed; recording continued on monotonic timestamps.</summary>
+    public long ClockRollbacks => Interlocked.Read(ref _clockRollbacks);
+
+    /// <summary>Last observed wall-clock rollback magnitude in milliseconds.</summary>
+    public long LastClockSkewMs => Interlocked.Read(ref _lastClockSkewMs);
+
+    public void UpdateWatched(IReadOnlyList<HistoryWatchEntry> watched)
+    {
+        ArgumentNullException.ThrowIfNull(watched);
+        var copy = new HistoryWatchEntry[watched.Count];
+        for (int i = 0; i < watched.Count; i++)
+        {
+            copy[i] = watched[i];
+        }
+
+        lock (_watchGate)
+        {
+            _watched = copy;
+        }
+    }
+
+    private HistoryWatchEntry[] WatchedSnapshot()
+    {
+        lock (_watchGate)
+        {
+            return _watched.Length == 0 ? [] : (HistoryWatchEntry[])_watched.Clone();
+        }
+    }
+
+    /// <summary>Drops pending pre-delete lifecycle/events after a full history delete.</summary>
+    public void ResetAfterDeleteAll() => Interlocked.Increment(ref _resetGeneration);
 
     public void Attach(SamplingCoordinator sampler)
     {
@@ -133,15 +171,38 @@ public sealed class HistoryRecorder : IDisposable
             return;
         }
 
-        if (ts <= _lastRecordedUnixMs)
+        long monotonicMs = snapshot.TimestampMonotonicMs;
+        // Deduplicate by monotonic sample time (stale replay, supplementary publish or manual
+        // re-tick), not by wall clock: a UTC clock rollback must not stall recording.
+        if (_lastRecordedMonotonicMs > 0 && monotonicMs > 0 && monotonicMs <= _lastRecordedMonotonicMs)
         {
-            // Duplicate or replayed timestamp (stale replay, supplementary publish or manual re-tick).
             Interlocked.Increment(ref _ignoredDuplicateFrames);
             return;
         }
 
+        if (_lastRecordedMonotonicMs > 0 && monotonicMs <= 0 && ts <= _lastRecordedUnixMs)
+        {
+            Interlocked.Increment(ref _ignoredDuplicateFrames);
+            return;
+        }
+
+        long resetGeneration = Interlocked.Read(ref _resetGeneration);
+        if (resetGeneration != _seenResetGeneration)
+        {
+            _seenResetGeneration = resetGeneration;
+            _pendingLifecycle.Clear();
+            _pendingEvents.Clear();
+        }
+
+        if (ts <= _lastRecordedUnixMs)
+        {
+            long skew = (_lastRecordedUnixMs + 1) - ts;
+            ts = _lastRecordedUnixMs + 1;
+            Interlocked.Increment(ref _clockRollbacks);
+            Interlocked.Exchange(ref _lastClockSkewMs, skew);
+        }
+
         _lastRecordedUnixMs = ts;
-        long monotonicMs = snapshot.TimestampMonotonicMs;
         double? tickIntervalSeconds = _lastRecordedMonotonicMs > 0 && monotonicMs > _lastRecordedMonotonicMs
             ? Math.Clamp((monotonicMs - _lastRecordedMonotonicMs) / 1000d, 0.1d, 60d)
             : null;
@@ -267,11 +328,12 @@ public sealed class HistoryRecorder : IDisposable
             }
         }
 
-        if (_settings.WatchedProcesses.Count > 0)
+        HistoryWatchEntry[] watched = WatchedSnapshot();
+        if (watched.Length > 0)
         {
-            for (int w = 0; w < _settings.WatchedProcesses.Count; w++)
+            for (int w = 0; w < watched.Length; w++)
             {
-                ProcessKey watchedKey = _settings.WatchedProcesses[w].Key;
+                ProcessKey watchedKey = watched[w].Key;
                 if (ContainsKey(_warm, watchedKey))
                 {
                     continue;

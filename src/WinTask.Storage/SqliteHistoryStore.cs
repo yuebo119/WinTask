@@ -31,6 +31,9 @@ public sealed class SqliteHistoryStore : IHistoryStore
     private readonly string _dbPath;
     private readonly int _queueCapacity;
     private readonly Lock _gate = new();
+    // Serializes writer-thread transactions with delete/retention/aggregate/export maintenance so
+    // the durable write order is unique (B09/F04). Monitor is reentrant for nested aggregate calls.
+    private readonly object _maintenanceGate = new();
     private readonly Lock _readPoolGate = new();
     private readonly Stack<SqliteConnection> _readPool = new();
     private const int MaxReadConnections = 2;
@@ -777,8 +780,30 @@ public sealed class SqliteHistoryStore : IHistoryStore
         }
     }
 
-    public ValueTask<Result<HistoryRetentionResult>> ApplyRetentionAsync(HistoryRetentionRequest request, CancellationToken cancellationToken = default) =>
-        new(DedicatedAsync.RunAsync(WorkDomain.HistoryWrite, () => ApplyRetentionCore(request, cancellationToken), cancellationToken));
+    private async ValueTask FlushQueuedBeforeMaintenanceAsync(CancellationToken cancellationToken)
+    {
+        if (!_readOnly && !_disposed)
+        {
+            // Best-effort barrier: even when an earlier flush reported drops/failures, maintenance
+            // must still advance past the writer queue and serialize behind the writer gate.
+            _ = await FlushAsync(cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    public async ValueTask<Result<HistoryRetentionResult>> ApplyRetentionAsync(HistoryRetentionRequest request, CancellationToken cancellationToken = default)
+    {
+        await FlushQueuedBeforeMaintenanceAsync(cancellationToken).ConfigureAwait(false);
+        return await DedicatedAsync.RunAsync(
+            WorkDomain.HistoryWrite,
+            () =>
+            {
+                lock (_maintenanceGate)
+                {
+                    return ApplyRetentionCore(request, cancellationToken);
+                }
+            },
+            cancellationToken).ConfigureAwait(false);
+    }
 
     private Result<HistoryRetentionResult> ApplyRetentionCore(HistoryRetentionRequest request, CancellationToken cancellationToken)
     {
@@ -811,9 +836,11 @@ public sealed class SqliteHistoryStore : IHistoryStore
                     deletedFrames += ExecuteNonQuery(connection, "DELETE FROM frames WHERE ts < @cutoff;", ("@cutoff", cutoff));
                     deletedSamples += ExecuteNonQuery(connection, "DELETE FROM process_samples WHERE ts < @cutoff;", ("@cutoff", cutoff));
                     deletedSamples += ExecuteNonQuery(connection, "DELETE FROM process_samples_minute WHERE ts < @cutoff;", ("@cutoff", cutoff));
+                    // Active processes (end_utc IS NULL) keep their identity record regardless of age:
+                    // only completed lifecycles older than the retention cutoff are removed.
                     deletedLifecycle += ExecuteNonQuery(
                         connection,
-                        "DELETE FROM process_lifecycle WHERE (end_utc IS NOT NULL AND end_utc < @cutoff) OR (end_utc IS NULL AND start_utc < @cutoff);",
+                        "DELETE FROM process_lifecycle WHERE end_utc IS NOT NULL AND end_utc < @cutoff;",
                         ("@cutoff", cutoff));
                     deletedEvents += ExecuteNonQuery(connection, "DELETE FROM events WHERE ts < @cutoff;", ("@cutoff", cutoff));
                     ExecuteNonQuery(
@@ -869,19 +896,25 @@ public sealed class SqliteHistoryStore : IHistoryStore
         }
     }
 
-    public ValueTask<Result<(int Frames, int Processes)>> AggregateMinutesAsync(long olderThanUnixMs, long keepUntilUnixMs, CancellationToken cancellationToken = default) =>
-        new(DedicatedAsync.RunAsync(WorkDomain.HistoryWrite, () =>
+    public async ValueTask<Result<(int Frames, int Processes)>> AggregateMinutesAsync(long olderThanUnixMs, long keepUntilUnixMs, CancellationToken cancellationToken = default)
+    {
+        await FlushQueuedBeforeMaintenanceAsync(cancellationToken).ConfigureAwait(false);
+        return await DedicatedAsync.RunAsync(WorkDomain.HistoryWrite, () =>
         {
             cancellationToken.ThrowIfCancellationRequested();
             try
             {
-                return Result<(int, int)>.Success(AggregateMinutesCore(keepUntilUnixMs, olderThanUnixMs, cancellationToken));
+                lock (_maintenanceGate)
+                {
+                    return Result<(int, int)>.Success(AggregateMinutesCore(keepUntilUnixMs, olderThanUnixMs, cancellationToken));
+                }
             }
             catch (Exception ex) when (ex is SqliteException or IOException or UnauthorizedAccessException)
             {
                 return Result<(int, int)>.Failure(TranslateException(ex, "history-aggregate"));
             }
-        }, cancellationToken));
+        }, cancellationToken).ConfigureAwait(false);
+    }
 
     private (int Frames, int Processes) AggregateMinutesCore(long keepFromUnixMs, long rawBeforeUnixMs, CancellationToken cancellationToken)
     {
@@ -929,8 +962,20 @@ public sealed class SqliteHistoryStore : IHistoryStore
         }
     }
 
-    public ValueTask<Result<HistoryDeleteResult>> DeleteAllAsync(CancellationToken cancellationToken = default) =>
-        new(DedicatedAsync.RunAsync(WorkDomain.HistoryWrite, () => DeleteAllCore(cancellationToken).GetAwaiter().GetResult(), cancellationToken));
+    public async ValueTask<Result<HistoryDeleteResult>> DeleteAllAsync(CancellationToken cancellationToken = default)
+    {
+        await FlushQueuedBeforeMaintenanceAsync(cancellationToken).ConfigureAwait(false);
+        return await DedicatedAsync.RunAsync(
+            WorkDomain.HistoryWrite,
+            () =>
+            {
+                lock (_maintenanceGate)
+                {
+                    return DeleteAllCore(cancellationToken).GetAwaiter().GetResult();
+                }
+            },
+            cancellationToken).ConfigureAwait(false);
+    }
 
     private ValueTask<Result<HistoryDeleteResult>> DeleteAllCore(CancellationToken cancellationToken)
     {
@@ -962,8 +1007,20 @@ public sealed class SqliteHistoryStore : IHistoryStore
         }
     }
 
-    public ValueTask<Result<int>> DeleteProcessAsync(ProcessKey key, CancellationToken cancellationToken = default) =>
-        new(DedicatedAsync.RunAsync(WorkDomain.HistoryWrite, () => DeleteProcessCore(key, cancellationToken).GetAwaiter().GetResult(), cancellationToken));
+    public async ValueTask<Result<int>> DeleteProcessAsync(ProcessKey key, CancellationToken cancellationToken = default)
+    {
+        await FlushQueuedBeforeMaintenanceAsync(cancellationToken).ConfigureAwait(false);
+        return await DedicatedAsync.RunAsync(
+            WorkDomain.HistoryWrite,
+            () =>
+            {
+                lock (_maintenanceGate)
+                {
+                    return DeleteProcessCore(key, cancellationToken).GetAwaiter().GetResult();
+                }
+            },
+            cancellationToken).ConfigureAwait(false);
+    }
 
     private ValueTask<Result<int>> DeleteProcessCore(ProcessKey key, CancellationToken cancellationToken)
     {
@@ -994,8 +1051,20 @@ public sealed class SqliteHistoryStore : IHistoryStore
         }
     }
 
-    public ValueTask<Result<HistoryExportResult>> ExportWtTraceAsync(HistoryExportRequest request, CancellationToken cancellationToken = default) =>
-        new(DedicatedAsync.RunAsync(WorkDomain.HistoryWrite, () => ExportWtTraceCore(request, cancellationToken).GetAwaiter().GetResult(), cancellationToken));
+    public async ValueTask<Result<HistoryExportResult>> ExportWtTraceAsync(HistoryExportRequest request, CancellationToken cancellationToken = default)
+    {
+        await FlushQueuedBeforeMaintenanceAsync(cancellationToken).ConfigureAwait(false);
+        return await DedicatedAsync.RunAsync(
+            WorkDomain.HistoryWrite,
+            () =>
+            {
+                lock (_maintenanceGate)
+                {
+                    return ExportWtTraceCore(request, cancellationToken).GetAwaiter().GetResult();
+                }
+            },
+            cancellationToken).ConfigureAwait(false);
+    }
 
     private ValueTask<Result<HistoryExportResult>> ExportWtTraceCore(HistoryExportRequest request, CancellationToken cancellationToken)
     {
@@ -1027,26 +1096,31 @@ public sealed class SqliteHistoryStore : IHistoryStore
                 using var destination = new SqliteConnection(builder.ToString());
                 destination.Open();
                 ExecuteNonQuery(destination, "PRAGMA journal_mode=DELETE;");
-                source.BackupDatabase(destination);
-                if (request.RedactSensitive)
+                CreateSchema(destination);
+                string sourcePath = _dbPath.Replace("'", "''", StringComparison.Ordinal);
+                ExecuteNonQuery(destination, "ATTACH DATABASE '" + sourcePath + "' AS src;");
+                try
                 {
-                    ExecuteNonQuery(destination, "UPDATE process_lifecycle SET path = NULL, command_line = NULL, user_name = NULL, redacted = 1;");
+                    ExecuteNonQuery(destination, "INSERT OR REPLACE INTO meta(key, value) SELECT key, value FROM src.meta;");
+                    string tsRange = BuildRangePredicate("ts", request.FromUnixMs, request.ToUnixMs);
+                    ExecuteNonQuery(destination, "INSERT INTO frames SELECT * FROM src.frames WHERE " + tsRange + ";");
+                    ExecuteNonQuery(destination, "INSERT INTO process_samples SELECT * FROM src.process_samples WHERE " + tsRange + ";");
+                    ExecuteNonQuery(destination, "INSERT INTO process_samples_minute SELECT * FROM src.process_samples_minute WHERE " + tsRange + ";");
+                    ExecuteNonQuery(destination, "INSERT INTO events SELECT * FROM src.events WHERE " + tsRange + ";");
+                    string lifecycleRange = BuildLifecycleOverlapPredicate(request.FromUnixMs, request.ToUnixMs);
+                    string pathExpr = request.RedactSensitive ? "NULL" : "path";
+                    string commandExpr = request.RedactSensitive ? "NULL" : "command_line";
+                    string userExpr = request.RedactSensitive ? "NULL" : "user_name";
+                    string redactedExpr = request.RedactSensitive ? "1" : "redacted";
+                    ExecuteNonQuery(
+                        destination,
+                        $"INSERT INTO process_lifecycle(pid, start_utc, key_creation, end_utc, parent_pid, name, path, command_line, user_name, redacted) "
+                        + $"SELECT pid, start_utc, key_creation, end_utc, parent_pid, name, {pathExpr}, {commandExpr}, {userExpr}, {redactedExpr} FROM src.process_lifecycle WHERE {lifecycleRange};");
+                    ExecuteNonQuery(destination, $"PRAGMA user_version={SchemaVersion};");
                 }
-
-                if (request.FromUnixMs is { } from)
+                finally
                 {
-                    ExecuteNonQuery(destination, "DELETE FROM frames WHERE ts < @v;", ("@v", from));
-                    ExecuteNonQuery(destination, "DELETE FROM process_samples WHERE ts < @v;", ("@v", from));
-                    ExecuteNonQuery(destination, "DELETE FROM process_samples_minute WHERE ts < @v;", ("@v", from));
-                    ExecuteNonQuery(destination, "DELETE FROM events WHERE ts < @v;", ("@v", from));
-                }
-
-                if (request.ToUnixMs is { } to)
-                {
-                    ExecuteNonQuery(destination, "DELETE FROM frames WHERE ts >= @v;", ("@v", to));
-                    ExecuteNonQuery(destination, "DELETE FROM process_samples WHERE ts >= @v;", ("@v", to));
-                    ExecuteNonQuery(destination, "DELETE FROM process_samples_minute WHERE ts >= @v;", ("@v", to));
-                    ExecuteNonQuery(destination, "DELETE FROM events WHERE ts >= @v;", ("@v", to));
+                    ExecuteNonQuery(destination, "DETACH DATABASE src;");
                 }
             }
 
@@ -1110,7 +1184,7 @@ public sealed class SqliteHistoryStore : IHistoryStore
         catch (Exception ex) when (ex is SqliteException or IOException or UnauthorizedAccessException or InvalidDataException)
         {
             WinTaskError error = TranslateException(ex, "history-export");
-            return ValueTask.FromResult(Result<HistoryExportResult>.Success(new HistoryExportResult(false, request.OutputPath, 0, null, error.Message)));
+            return ValueTask.FromResult(Result<HistoryExportResult>.Failure(error));
         }
         finally
         {
@@ -1360,7 +1434,10 @@ public sealed class SqliteHistoryStore : IHistoryStore
                 continue;
             }
 
-            WriteBatchesWithRetry(batches);
+            lock (_maintenanceGate)
+            {
+                WriteBatchesWithRetry(batches);
+            }
         }
     }
 
@@ -1553,7 +1630,7 @@ public sealed class SqliteHistoryStore : IHistoryStore
             VALUES (@pid, @start, @key_creation, @end, @parent, @name, @path, @cmd, @user, @redacted)
             ON CONFLICT(pid, start_utc) DO UPDATE SET
                 key_creation = CASE WHEN excluded.key_creation <> 0 THEN excluded.key_creation ELSE process_lifecycle.key_creation END,
-                end_utc = COALESCE(excluded.end_utc, process_lifecycle.end_utc),
+                end_utc = excluded.end_utc,
                 parent_pid = CASE WHEN excluded.parent_pid <> 0 THEN excluded.parent_pid ELSE process_lifecycle.parent_pid END,
                 name = CASE WHEN excluded.name <> '' THEN excluded.name ELSE process_lifecycle.name END,
                 path = COALESCE(excluded.path, process_lifecycle.path),
@@ -1911,6 +1988,40 @@ public sealed class SqliteHistoryStore : IHistoryStore
         connection.Open();
         ExecuteNonQuery(connection, "PRAGMA busy_timeout=5000;");
         return connection;
+    }
+
+    /// <summary>Builds a half-open [from, to) timestamp predicate for export queries.</summary>
+    private static string BuildRangePredicate(string column, long? fromUnixMs, long? toUnixMs)
+    {
+        var parts = new List<string>(2);
+        if (fromUnixMs is { } from)
+        {
+            parts.Add(string.Create(CultureInfo.InvariantCulture, $"{column} >= {from}"));
+        }
+
+        if (toUnixMs is { } to)
+        {
+            parts.Add(string.Create(CultureInfo.InvariantCulture, $"{column} < {to}"));
+        }
+
+        return parts.Count == 0 ? "1 = 1" : string.Join(" AND ", parts);
+    }
+
+    /// <summary>Lifecycle rows are kept only when their [start, end) interval intersects the export range.</summary>
+    private static string BuildLifecycleOverlapPredicate(long? fromUnixMs, long? toUnixMs)
+    {
+        var parts = new List<string>(2);
+        if (fromUnixMs is { } from)
+        {
+            parts.Add(string.Create(CultureInfo.InvariantCulture, $"(end_utc IS NULL OR end_utc > {from})"));
+        }
+
+        if (toUnixMs is { } to)
+        {
+            parts.Add(string.Create(CultureInfo.InvariantCulture, $"start_utc < {to}"));
+        }
+
+        return parts.Count == 0 ? "1 = 1" : string.Join(" AND ", parts);
     }
 
     private long GetDatabaseSize()

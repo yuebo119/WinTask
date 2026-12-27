@@ -22,6 +22,9 @@ internal sealed class ManualTimeProvider : TimeProvider
         _now += delta;
         _timestamp += delta.Ticks;
     }
+
+    /// <summary>Simulates a wall-clock adjustment (e.g. NTP rollback) without moving the monotonic clock.</summary>
+    public void ShiftWallClockOnly(TimeSpan delta) => _now += delta;
 }
 
 internal sealed class FakeProcessSource : IProcessSnapshotSource
