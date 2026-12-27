@@ -71,7 +71,9 @@ public static class MetricFormulas
             }
         }
 
-        double? standard = StandardCpuPercent(previousCpuTime100ns, currentCpuTime100ns ?? 0, deltaWallSeconds, logicalProcessors);
+        double? standard = currentCpuTime100ns is { } currentCpu
+            ? StandardCpuPercent(previousCpuTime100ns, currentCpu, deltaWallSeconds, logicalProcessors)
+            : null;
         if (standard is not null && baseFrequencyHz is > 0 && currentFrequencyHz is > 0)
         {
             double fallback = standard.Value * (currentFrequencyHz.Value / baseFrequencyHz.Value);

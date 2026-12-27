@@ -76,6 +76,14 @@ public static class MetricFormatter
             unit++;
         }
 
+        // Promote after rounding so 1048575 B shows 1.0 MB instead of 1024.0 KB.
+        double rounded = unit == 0 ? Math.Round(value, 0, MidpointRounding.AwayFromZero) : Math.Round(value, 1, MidpointRounding.AwayFromZero);
+        if (rounded >= 1024d && unit < s_byteUnits.Length - 1)
+        {
+            value = rounded / 1024d;
+            unit++;
+        }
+
         IFormatProvider fmt = provider ?? CultureInfo.CurrentCulture;
         return unit == 0
             ? string.Create(fmt, $"{value:0} {s_byteUnits[0]}")
@@ -173,6 +181,13 @@ public static class MetricFormatter
             unit++;
         }
 
+        double rounded = unit == 0 ? Math.Round(value, 0, MidpointRounding.AwayFromZero) : Math.Round(value, 1, MidpointRounding.AwayFromZero);
+        if (rounded >= 1024d && unit < s_rateUnits.Length - 1)
+        {
+            value = rounded / 1024d;
+            unit++;
+        }
+
         IFormatProvider fmt = provider ?? CultureInfo.CurrentCulture;
         return unit == 0
             ? string.Create(fmt, $"{value:0} {s_rateUnits[0]}")
@@ -187,7 +202,7 @@ public static class MetricFormatter
         }
 
         IFormatProvider fmt = provider ?? CultureInfo.CurrentCulture;
-        double value = mbps.Value;
+        double value = Math.Max(0d, mbps.Value);
         return value < 1d
             ? string.Create(fmt, $"{value * 1000d:0.0} Kbps")
             : string.Create(fmt, $"{value:0.00} Mbps");
@@ -201,7 +216,7 @@ public static class MetricFormatter
             return NotAvailable;
         }
 
-        return string.Create(provider ?? CultureInfo.CurrentCulture, $"{mbps.Value * 125d:0.0} KB/s");
+        return string.Create(provider ?? CultureInfo.CurrentCulture, $"{Math.Max(0d, mbps.Value) * 125d:0.0} KB/s");
     }
 
     private static readonly string[] s_networkByteRateUnits = ["B/s", "KB/s", "MB/s", "GB/s", "TB/s"];
@@ -222,6 +237,13 @@ public static class MetricFormatter
         while (value >= 1000d && unit < s_networkByteRateUnits.Length - 1)
         {
             value /= 1000d;
+            unit++;
+        }
+
+        double rounded = unit == 0 ? Math.Round(value, 0, MidpointRounding.AwayFromZero) : Math.Round(value, 1, MidpointRounding.AwayFromZero);
+        if (rounded >= 1000d && unit < s_networkByteRateUnits.Length - 1)
+        {
+            value = rounded / 1000d;
             unit++;
         }
 

@@ -409,6 +409,35 @@ public sealed class AppSettings
         About ??= new AboutSettings();
         Cleanup ??= new CleanupSettings();
         Update ??= new UpdateSettings();
+        if (!Enum.IsDefined(Appearance.Theme))
+        {
+            Appearance.Theme = AppTheme.System;
+        }
+
+        if (Appearance.Density is not (RowDensity.Comfortable or RowDensity.Compact))
+        {
+            Appearance.Density = RowDensity.Comfortable;
+        }
+
+        if (!Enum.IsDefined(Appearance.Accent))
+        {
+            Appearance.Accent = AccentColor.System;
+        }
+
+        if (!Enum.IsDefined(Startup.DefaultPage))
+        {
+            Startup.DefaultPage = AppPage.Processes;
+        }
+
+        if (!Enum.IsDefined(Startup.CloseBehavior))
+        {
+            Startup.CloseBehavior = CloseBehavior.Exit;
+        }
+
+        if (!Enum.IsDefined(Language.Preference))
+        {
+            Language.Preference = LanguagePreference.System;
+        }
         if (Cleanup.Trigger is not (CleanupTrigger.OnStartup or CleanupTrigger.OnExit or CleanupTrigger.OnStartupAndExit or CleanupTrigger.Periodic or CleanupTrigger.Manual))
         {
             Cleanup.Trigger = CleanupTrigger.OnStartup;
@@ -444,6 +473,21 @@ public sealed class AppSettings
             ProcessTable.PartitionMode = ProcessPartitionMode.Sections;
         }
 
+        if (!Enum.IsDefined(ProcessTable.ViewMode))
+        {
+            ProcessTable.ViewMode = ProcessViewMode.Apps;
+        }
+
+        if (!Enum.IsDefined(ProcessTable.SortKey))
+        {
+            ProcessTable.SortKey = ProcessColumnKey.Cpu;
+        }
+
+        if (!Enum.IsDefined(ProcessTable.SelectedPage))
+        {
+            ProcessTable.SelectedPage = AppPage.Processes;
+        }
+
         Performance ??= new PerformanceSettings();
         Connections ??= new ConnectionSettings();
         History ??= new HistorySettings();
@@ -454,13 +498,8 @@ public sealed class AppSettings
         Tables.Services = NormalizeTableWidths(Tables.Services);
         Tables.Startup = NormalizeTableWidths(Tables.Startup);
         Tables.Connections = NormalizeTableWidths(Tables.Connections);
-        Connections.CollapsedGroups ??= [];
-        if (Connections.CollapsedGroups.Count > 200)
-        {
-            Connections.CollapsedGroups = Connections.CollapsedGroups.GetRange(0, 200);
-        }
-
-        ProcessTable.Columns ??= [];
+        Connections.CollapsedGroups = NormalizeDistinctStrings(Connections.CollapsedGroups, 200, 256);
+        ProcessTable.Columns = NormalizeColumns(ProcessTable.Columns);
         Performance.StatsWidth = double.IsFinite(Performance.StatsWidth)
             ? System.Math.Clamp(Performance.StatsWidth, PerformanceSettings.MinStatsWidth, PerformanceSettings.MaxStatsWidth)
             : PerformanceSettings.DefaultStatsWidth;
@@ -525,16 +564,31 @@ public sealed class AppSettings
         }
 
         History.Directory = string.IsNullOrWhiteSpace(History.Directory) ? null : History.Directory.Trim();
-        History.WatchedProcesses ??= [];
-        if (History.WatchedProcesses.Count > HistorySettings.MaxWatchedProcesses)
+        var watched = new List<HistoryWatchEntry>(HistorySettings.MaxWatchedProcesses);
+        if (History.WatchedProcesses is not null)
         {
-            History.WatchedProcesses = History.WatchedProcesses.GetRange(0, HistorySettings.MaxWatchedProcesses);
+            for (int i = 0; i < History.WatchedProcesses.Count && watched.Count < HistorySettings.MaxWatchedProcesses; i++)
+            {
+                HistoryWatchEntry? entry = History.WatchedProcesses[i];
+                if (entry is null || entry.Key.IsEmpty)
+                {
+                    continue;
+                }
+
+                watched.Add(entry with { Name = Truncate(entry.Name, 128) });
+            }
         }
 
-        History.IgnoredLeakKeys ??= [];
-        if (History.IgnoredLeakKeys.Count > HistorySettings.MaxIgnoredLeakKeys)
+        History.WatchedProcesses = watched;
+        History.IgnoredLeakKeys = NormalizeDistinctStrings(History.IgnoredLeakKeys, HistorySettings.MaxIgnoredLeakKeys, 128);
+        if (Window.Left is { } left && !double.IsFinite(left))
         {
-            History.IgnoredLeakKeys = History.IgnoredLeakKeys.GetRange(0, HistorySettings.MaxIgnoredLeakKeys);
+            Window.Left = null;
+        }
+
+        if (Window.Top is { } top && !double.IsFinite(top))
+        {
+            Window.Top = null;
         }
 
         Mcp.PipeName = string.IsNullOrWhiteSpace(Mcp.PipeName) ? "WinTask-Mcp" : Mcp.PipeName.Trim();
@@ -620,6 +674,56 @@ public sealed class AppSettings
             }
 
             result[key] = System.Math.Clamp(pair.Value, 32d, 640d);
+        }
+
+        return result;
+    }
+
+    private static List<ProcessColumnSettings> NormalizeColumns(List<ProcessColumnSettings>? columns)
+    {
+        var result = new List<ProcessColumnSettings>();
+        if (columns is null)
+        {
+            return result;
+        }
+
+        var seen = new HashSet<ProcessColumnKey>();
+        int max = ProcessRow.AllColumns.Count;
+        for (int i = 0; i < columns.Count && result.Count < max; i++)
+        {
+            ProcessColumnSettings? column = columns[i];
+            if (column is null || !Enum.IsDefined(column.Key) || !seen.Add(column.Key))
+            {
+                continue;
+            }
+
+            double? width = column.Width is { } value && double.IsFinite(value) && value > 0
+                ? System.Math.Clamp(value, 32d, 640d)
+                : null;
+            result.Add(new ProcessColumnSettings { Key = column.Key, Visible = column.Visible, Width = width });
+        }
+
+        return result;
+    }
+
+    private static List<string> NormalizeDistinctStrings(List<string>? values, int maxCount, int maxLength)
+    {
+        var result = new List<string>();
+        if (values is null)
+        {
+            return result;
+        }
+
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        for (int i = 0; i < values.Count && result.Count < maxCount; i++)
+        {
+            string? value = values[i]?.Trim();
+            if (string.IsNullOrEmpty(value) || value.Length > maxLength || !seen.Add(value))
+            {
+                continue;
+            }
+
+            result.Add(value);
         }
 
         return result;

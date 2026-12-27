@@ -47,12 +47,11 @@ public static class NetworkUtilization
 
             capacityMbps += adapter.LinkSpeedBitsPerSecond / 1_000_000d;
             selected++;
-            bool sendValid = adapter.SendMbps.HasValue;
-            bool receiveValid = adapter.ReceiveMbps.HasValue;
-            if (sendValid || receiveValid)
+            bool sendValid = adapter.SendMbps.HasValue && double.IsFinite(adapter.SendMbps.Value);
+            bool receiveValid = adapter.ReceiveMbps.HasValue && double.IsFinite(adapter.ReceiveMbps.Value);
+            if (sendValid && receiveValid)
             {
-                totalMbps += (sendValid ? adapter.SendMbps.Value : 0d)
-                    + (receiveValid ? adapter.ReceiveMbps.Value : 0d);
+                totalMbps += adapter.SendMbps.Value + adapter.ReceiveMbps.Value;
                 measured++;
             }
         }

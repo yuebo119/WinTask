@@ -75,9 +75,19 @@ public sealed record MemorySystemMetrics
 
     public MetricValue<long> HardwareReservedBytes { get; init; } = MetricValue<long>.Unavailable(MetricSource.Win32);
 
-    public double? UsedPercent => TotalBytes.HasValue && AvailableBytes.HasValue && TotalBytes.Value > 0
-        ? (TotalBytes.Value - AvailableBytes.Value) / (double)TotalBytes.Value * 100d
-        : null;
+    public double? UsedPercent
+    {
+        get
+        {
+            if (!TotalBytes.HasValue || !AvailableBytes.HasValue || TotalBytes.Value <= 0)
+            {
+                return null;
+            }
+
+            double percent = (TotalBytes.Value - AvailableBytes.Value) / (double)TotalBytes.Value * 100d;
+            return double.IsFinite(percent) ? Math.Clamp(percent, 0d, 100d) : null;
+        }
+    }
 }
 
 /// <summary>Per-device disk metrics (activity, latency, throughput, queue).</summary>
