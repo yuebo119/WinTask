@@ -6,6 +6,7 @@ using System.IO;
 using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Threading;
 using AwAUI;
 using AwAUI.Text.Testing;
 using AwAUI.UI;
@@ -21,8 +22,21 @@ internal static class Program
     {
         if (Array.IndexOf(args, "--history") >= 0)
         {
-            Console.WriteLine(HistoryProbe.Run(ParseString(args, "--out")));
-            return 0;
+            try
+            {
+                Console.WriteLine(HistoryProbe.Run(ParseString(args, "--out")));
+                return 0;
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
+            {
+                Console.Error.WriteLine("History probe failed: " + ex.Message);
+                return 1;
+            }
+        }
+
+        if (Array.IndexOf(args, "--verify-timing") >= 0)
+        {
+            return VerifyTimingBoundary();
         }
 
         int rowCount = ParseInt(args, "--rows", 1000);
@@ -108,6 +122,21 @@ internal static class Program
         int initialItems = CountItems(root.RootElement);
         double extentHeight = FindExtent(root.RootElement)?.GetBoundingClientRect().Height ?? 0;
 
+        // Warm up both scroll paths so JIT, first text shaping and layer allocation are not
+        // charged to the measured samples.
+        var warmupJump = new List<double>(5);
+        double warmupMaxOffset = table.ScrollController.MaxOffset.Y;
+        for (int i = 1; i <= 5; i++)
+        {
+            MeasureInputToFrame(
+                () => table.ScrollController.JumpTo(0, warmupMaxOffset * i / 5),
+                () => root.RunFrame(),
+                warmupJump);
+        }
+
+        table.ScrollController.JumpTo(0, 0);
+        root.RunFrame();
+
         var jumpSamples = new List<double>(iterations);
         var jumpStyleMs = new List<double>(iterations);
         var jumpLayoutMs = new List<double>(iterations);
@@ -119,11 +148,10 @@ internal static class Program
         for (int i = 1; i <= iterations; i++)
         {
             double maxOffset = table.ScrollController.MaxOffset.Y;
-            table.ScrollController.JumpTo(0, maxOffset * i / iterations);
-            sw.Restart();
-            root.RunFrame();
-            sw.Stop();
-            jumpSamples.Add(sw.Elapsed.TotalMilliseconds);
+            MeasureInputToFrame(
+                () => table.ScrollController.JumpTo(0, maxOffset * i / iterations),
+                () => root.RunFrame(),
+                jumpSamples);
             FrameTimings timings = pipeline.LastTimings;
             jumpStyleMs.Add(timings.StyleMs);
             jumpLayoutMs.Add(timings.LayoutMs);
@@ -138,15 +166,24 @@ internal static class Program
 
         table.ScrollController.JumpTo(0, 0);
         root.RunFrame();
-        var smoothSamples = new List<double>(iterations);
         double smoothMax = table.ScrollController.MaxOffset.Y;
+        for (int i = 1; i <= 5; i++)
+        {
+            MeasureInputToFrame(
+                () => table.ScrollController.JumpTo(0, Math.Min(smoothMax, i * 96d)),
+                () => root.RunFrame(),
+                warmupJump);
+        }
+
+        table.ScrollController.JumpTo(0, 0);
+        root.RunFrame();
+        var smoothSamples = new List<double>(iterations);
         for (int i = 1; i <= iterations; i++)
         {
-            table.ScrollController.JumpTo(0, Math.Min(smoothMax, i * 96d));
-            sw.Restart();
-            root.RunFrame();
-            sw.Stop();
-            smoothSamples.Add(sw.Elapsed.TotalMilliseconds);
+            MeasureInputToFrame(
+                () => table.ScrollController.JumpTo(0, Math.Min(smoothMax, i * 96d)),
+                () => root.RunFrame(),
+                smoothSamples);
         }
 
         return new TableMetrics(
@@ -165,7 +202,47 @@ internal static class Program
                 jumpPaintMs.Average(),
                 jumpStyled.Average(),
                 jumpParagraphs.Average(),
-                jumpCommands.Average()));
+                jumpCommands.Average()),
+            jumpSamples.ToArray(),
+            smoothSamples.ToArray(),
+            iterations);
+    }
+
+    /// <summary>
+    /// Input-to-frame timing boundary: starts before the input dispatch (e.g. JumpTo or key
+    /// handling), so synchronous scroll/selection work is charged to the same frame sample.
+    /// </summary>
+    private static void MeasureInputToFrame(Action input, Action frame, List<double> samples)
+    {
+        var sw = new Stopwatch();
+        sw.Restart();
+        input();
+        frame();
+        sw.Stop();
+        samples.Add(sw.Elapsed.TotalMilliseconds);
+    }
+
+    /// <summary>
+    /// Negative control for the input timing boundary: a simulated 300 ms blocking input must be
+    /// included by the new boundary and must be invisible to the old post-input timing.
+    /// </summary>
+    private static int VerifyTimingBoundary()
+    {
+        const double BlockMs = 300;
+        var newSamples = new List<double>(1);
+        MeasureInputToFrame(() => Thread.Sleep((int)BlockMs), () => { }, newSamples);
+        var oldSw = new Stopwatch();
+        Thread.Sleep((int)BlockMs);
+        oldSw.Restart();
+        oldSw.Stop();
+
+        double newMeasured = newSamples[0];
+        double oldMeasured = oldSw.Elapsed.TotalMilliseconds;
+        bool ok = newMeasured >= BlockMs * 0.9 && oldMeasured < 50;
+        Console.WriteLine(string.Create(
+            CultureInfo.InvariantCulture,
+            $"timing-boundary negative-control: new={newMeasured:0.0}ms old={oldMeasured:0.0}ms ok={ok}"));
+        return ok ? 0 : 1;
     }
 
     private static int CountItems(Element root)
@@ -275,7 +352,10 @@ internal sealed record TableMetrics(
     int MaxRealizedRows,
     double ExtentHeight,
     bool LastRowRealized,
-    FramePhaseMetrics JumpPhases);
+    FramePhaseMetrics JumpPhases,
+    double[] JumpFrameSamplesMs,
+    double[] SmoothFrameSamplesMs,
+    int SampleCount);
 
 internal sealed record FramePhaseMetrics(
     double StyleMs,

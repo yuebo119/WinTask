@@ -9758,7 +9758,9 @@ public sealed class ProcessTableHeadlessTests
     public async Task History_page_switch_runs_queries_off_ui_thread_and_reuses_fresh_state()
     {
         FakeHistoryService history = PopulatedHistory();
-        history.QueryDelayMs = 80;
+        // Negative control: 350 ms slow queries exceed the 100 ms switch budget, so a synchronous
+        // wait (which the old 80 ms delay could slip under) now fails this timing boundary.
+        history.QueryDelayMs = 350;
         AppRuntime runtime = CreateRuntime(history: history);
         await runtime.Sampler.SampleOnceAsync();
         var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
@@ -9770,7 +9772,7 @@ public sealed class ProcessTableHeadlessTests
         long started = Stopwatch.GetTimestamp();
         model.SetPage(AppPage.History);
         double switchMs = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
-        await Assert.That(switchMs).IsLessThan(100d).Because("switching to History must return before background SQLite queries finish");
+        await Assert.That(switchMs).IsLessThan(100d).Because("switching to History must return before slow 350 ms background SQLite queries finish");
         await Assert.That(model.Ui.Peek().Page).IsEqualTo(AppPage.History);
         host.RunFrames(2);
         await Assert.That(host.Root.RootElement.TextContent).Contains("历史").WithComparison(StringComparison.Ordinal);
@@ -9796,7 +9798,13 @@ public sealed class ProcessTableHeadlessTests
 
         // Manual refresh/range switch still reloads and supports concurrent updates cleanly.
         model.SetHistoryRange(HistoryRangePreset.Hour1);
-        await Task.Delay(240);
+        for (int i = 0; i < 150 && model.HistoryLoading.Value; i++)
+        {
+            await Task.Delay(10);
+            host.RunFrames(2);
+        }
+
+        await Task.Delay(50);
         host.RunFrames(10);
         await Assert.That(model.Ui.Peek().HistoryRange).IsEqualTo(HistoryRangePreset.Hour1);
         await Assert.That(model.HistoryTopProcesses.Value.Count).IsGreaterThan(0);
