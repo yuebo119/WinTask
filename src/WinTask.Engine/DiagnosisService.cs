@@ -83,7 +83,7 @@ public sealed class DiagnosisService : IDiagnosisService, IDisposable
             if (_history is not null)
             {
                 Result<IReadOnlyList<HistoryFramePoint>> frameResult = await _history.QueryFramesAsync(
-                    new HistoryFrameQuery(timestamp - 300_000, timestamp + 1000, 120),
+                    new HistoryFrameQuery(timestamp - 299_000, timestamp + 1000, 120),
                     cancellationToken).ConfigureAwait(false);
                 if (frameResult.IsSuccess)
                 {
@@ -92,7 +92,7 @@ public sealed class DiagnosisService : IDiagnosisService, IDisposable
                 }
 
                 Result<IReadOnlyList<HistoryProcessAggregate>> processResult = await _history.QueryProcessesAsync(
-                    new HistoryProcessQuery(timestamp - 600_000, timestamp + 1000, 20),
+                    new HistoryProcessQuery(timestamp - 599_000, timestamp + 1000, 20),
                     cancellationToken).ConfigureAwait(false);
                 if (processResult.IsSuccess)
                 {

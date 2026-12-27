@@ -606,9 +606,11 @@ public sealed class WinTaskApp : Application
             SyncMcp(bootstrap, bootstrap.Settings);
             SyncHotKey(window, bootstrap, bootstrap.Settings);
             bootstrap.SettingsChanged = settings => ApplyRuntimeSettings(window, bootstrap, settings);
-            bootstrap.PageChanged = () => ScheduleIdleTrim(window, bootstrap, 2200, onlyWhenInactive: false);
+            // Never run a blocking full GC for an active foreground window: trimming is limited to
+            // minimized/inactive windows and conditional memory-pressure checks.
+            bootstrap.PageChanged = () => ScheduleIdleTrim(window, bootstrap, 2200, onlyWhenInactive: true);
             UpdateSamplingForeground(window, bootstrap);
-            ScheduleIdleTrim(window, bootstrap, 2000, onlyWhenInactive: false);
+            ScheduleIdleTrim(window, bootstrap, 2000, onlyWhenInactive: true);
             StartActiveTrimMonitor(window, bootstrap);
             StartCleanupScheduler(bootstrap);
             ScheduleStartupUpdateCheck(bootstrap);
@@ -638,11 +640,18 @@ public sealed class WinTaskApp : Application
                 return;
             }
 
+            // Active windows never trigger a blocking GC based on accumulated allocation; only a
+            // minimized/hidden window may release caches/GC under memory pressure.
+            if (window.IsVisible && window.WindowState != WindowState.Minimized && window.IsActive)
+            {
+                return;
+            }
+
             long allocated = GC.GetTotalAllocatedBytes(precise: false);
             long sinceTrim = allocated - Volatile.Read(ref _lastTrimAllocatedBytes);
             if (sinceTrim >= 28L * 1024 * 1024)
             {
-                ScheduleIdleTrim(window, bootstrap, 0, onlyWhenInactive: false);
+                ScheduleIdleTrim(window, bootstrap, 0, onlyWhenInactive: true);
             }
         }, null, 15000, 15000);
     }
@@ -823,10 +832,9 @@ public sealed class WinTaskApp : Application
     private void ApplyIdleTrim(UIHost host, DesktopBootstrap bootstrap)
     {
         long started = Stopwatch.GetTimestamp();
+        // Release render/binding caches only; blocking full GC and finalizer waits on the UI
+        // dispatcher are deliberately not performed (E01).
         host.TrimMemory(aggressive: true);
-        GC.Collect(2, GCCollectionMode.Aggressive, blocking: true, compacting: true);
-        GC.WaitForPendingFinalizers();
-        GC.Collect(2, GCCollectionMode.Aggressive, blocking: true, compacting: true);
         _lastTrimAllocatedBytes = GC.GetTotalAllocatedBytes(precise: false);
         bootstrap.LastMemoryTrimMs = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
         bootstrap.MemoryTrimCount++;

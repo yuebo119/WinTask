@@ -31,6 +31,8 @@ public sealed class BoundedWorkerDispatcher : IDisposable
     private readonly Lock _gate = new();
     private readonly Queue<WorkItem> _queue = new();
     private readonly AutoResetEvent _signal = new(false);
+    private readonly ManualResetEventSlim _stopSignal = new(false);
+    private readonly WaitHandle[] _waitHandles;
     private readonly Thread[] _workers;
     private long _completed;
     private long _rejected;
@@ -48,6 +50,7 @@ public sealed class BoundedWorkerDispatcher : IDisposable
         _name = name;
         _workerCount = workerCount;
         _queueCapacity = queueCapacity;
+        _waitHandles = [_signal, _stopSignal.WaitHandle];
         _workers = new Thread[workerCount];
     }
 
@@ -211,7 +214,9 @@ public sealed class BoundedWorkerDispatcher : IDisposable
             {
                 try
                 {
-                    _signal.WaitOne();
+                    // Broadcast stop wakes every idle worker; the AutoReset work signal still wakes
+                    // one worker per enqueued item.
+                    WaitHandle.WaitAny(_waitHandles);
                 }
                 catch (ObjectDisposedException)
                 {
@@ -248,6 +253,7 @@ public sealed class BoundedWorkerDispatcher : IDisposable
             }
         }
 
+        _stopSignal.Set();
         _signal.Set();
         for (int i = 0; i < pending.Count; i++)
         {

@@ -624,11 +624,11 @@ public sealed class SqliteHistoryStore : IHistoryStore
                 FROM (
                     SELECT ts, name, cpu_pct, mem_bytes, disk_bps, net_mbps, gpu_pct, power, {intervalColumn} AS interval_seconds
                     FROM process_samples
-                    WHERE pid = @pid AND start_utc = @start AND ts >= @from AND ts < @to
+                    WHERE pid <> 0 AND pid = @pid AND start_utc = @start AND ts >= @from AND ts < @to
                     UNION ALL
                     SELECT ts, name, cpu_pct, mem_bytes, disk_bps, net_mbps, gpu_pct, power, {intervalColumn} AS interval_seconds
                     FROM process_samples_minute
-                    WHERE pid = @pid AND start_utc = @start AND ts >= @from AND ts < @to
+                    WHERE pid <> 0 AND pid = @pid AND start_utc = @start AND ts >= @from AND ts < @to
                 )
                 ORDER BY ts DESC
                 LIMIT @limit
@@ -679,7 +679,7 @@ public sealed class SqliteHistoryStore : IHistoryStore
             command.CommandText = """
                 SELECT pid, start_utc, key_creation, end_utc, parent_pid, name, path, command_line, user_name, redacted
                 FROM process_lifecycle
-                WHERE pid <> 0 AND start_utc <= @to AND (end_utc IS NULL OR end_utc >= @from)
+                WHERE pid <> 0 AND start_utc < @to AND (end_utc IS NULL OR end_utc > @from)
                 ORDER BY start_utc DESC
                 LIMIT @limit
                 """;
@@ -1034,7 +1034,11 @@ public sealed class SqliteHistoryStore : IHistoryStore
                 int deleted = 0;
                 deleted += ExecuteNonQuery(connection, "DELETE FROM process_samples WHERE pid = @pid AND start_utc = @start;", ("@pid", key.Pid), ("@start", key.CreationTime100ns));
                 deleted += ExecuteNonQuery(connection, "DELETE FROM process_samples_minute WHERE pid = @pid AND start_utc = @start;", ("@pid", key.Pid), ("@start", key.CreationTime100ns));
-                deleted += ExecuteNonQuery(connection, "DELETE FROM process_lifecycle WHERE pid = @pid AND key_creation = @start;", ("@pid", key.Pid), ("@start", key.CreationTime100ns));
+                deleted += ExecuteNonQuery(
+                    connection,
+                    "DELETE FROM process_lifecycle WHERE pid = @pid AND (key_creation = @start OR (key_creation = 0 AND (start_utc + 11644473600000) * 10000 = @start));",
+                    ("@pid", key.Pid),
+                    ("@start", key.CreationTime100ns));
                 deleted += ExecuteNonQuery(connection, "DELETE FROM events WHERE top_pid = @pid AND top_start_utc = @start;", ("@pid", key.Pid), ("@start", key.CreationTime100ns));
                 ExecuteNonQuery(connection, "COMMIT;");
                 return ValueTask.FromResult(Result<int>.Success(deleted));
@@ -2132,7 +2136,11 @@ public sealed class SqliteHistoryStore : IHistoryStore
             );
             CREATE INDEX IF NOT EXISTS ix_events_ts ON events(ts);
             """);
-        ExecuteNonQuery(connection, "INSERT OR IGNORE INTO meta(key, value) VALUES ('schema_version', '1'), ('retention_days', '7'), ('max_size_bytes', '2147483648'), ('minute_aggregation', '1');");
+        ExecuteNonQuery(connection, "INSERT OR IGNORE INTO meta(key, value) VALUES ('retention_days', '7'), ('max_size_bytes', '2147483648'), ('minute_aggregation', '1');");
+        ExecuteNonQuery(
+            connection,
+            "INSERT OR REPLACE INTO meta(key, value) VALUES ('schema_version', @v);",
+            ("@v", SchemaVersion.ToString(CultureInfo.InvariantCulture)));
     }
 
     private static void EnsureIntervalColumns(SqliteConnection connection)

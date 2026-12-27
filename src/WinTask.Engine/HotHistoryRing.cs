@@ -178,7 +178,7 @@ public sealed class HotHistoryRing
             for (int i = 0; i < _count; i++)
             {
                 HistoryFramePoint? frame = _frames[(start + i) % CapacitySeconds];
-                if (frame is not null && frame.TimestampUnixMs >= fromUnixMs && frame.TimestampUnixMs <= toUnixMs)
+                if (frame is not null && frame.TimestampUnixMs >= fromUnixMs && frame.TimestampUnixMs < toUnixMs)
                 {
                     result.Add(frame);
                 }
@@ -205,7 +205,7 @@ public sealed class HotHistoryRing
             {
                 int slot = (start + i) % CapacitySeconds;
                 HistoryFramePoint? frame = _frames[slot];
-                if (frame is null || frame.TimestampUnixMs < fromUnixMs || frame.TimestampUnixMs > toUnixMs)
+                if (frame is null || frame.TimestampUnixMs < fromUnixMs || frame.TimestampUnixMs >= toUnixMs)
                 {
                     continue;
                 }

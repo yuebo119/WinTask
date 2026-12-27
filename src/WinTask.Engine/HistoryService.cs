@@ -314,6 +314,15 @@ public sealed class HistoryService : IHistoryService, IAsyncDisposable
         return result;
     }
 
+    private long _hotHits;
+    private long _hotMisses;
+
+    /// <summary>Number of history queries served directly from the in-memory ring.</summary>
+    public long HotHitCount => Interlocked.Read(ref _hotHits);
+
+    /// <summary>Number of history queries that fell through to SQLite.</summary>
+    public long HotMissCount => Interlocked.Read(ref _hotMisses);
+
     private bool TryQueryHotFrames(HistoryFrameQuery query, out IReadOnlyList<HistoryFramePoint>? frames)
     {
         frames = null;
@@ -321,9 +330,11 @@ public sealed class HistoryService : IHistoryService, IAsyncDisposable
         long? oldest = hot?.OldestTimestampUnixMs;
         if (hot is null || oldest is null || query.ToUnixMs - query.FromUnixMs > HotQueryWindowMs || query.FromUnixMs < oldest.Value)
         {
+            Interlocked.Increment(ref _hotMisses);
             return false;
         }
 
+        Interlocked.Increment(ref _hotHits);
         frames = hot.QueryFrames(query.FromUnixMs, query.ToUnixMs);
         return true;
     }
@@ -335,9 +346,11 @@ public sealed class HistoryService : IHistoryService, IAsyncDisposable
         long? oldest = hot?.OldestTimestampUnixMs;
         if (hot is null || oldest is null || query.ToUnixMs - query.FromUnixMs > HotQueryWindowMs || query.FromUnixMs < oldest.Value)
         {
+            Interlocked.Increment(ref _hotMisses);
             return false;
         }
 
+        Interlocked.Increment(ref _hotHits);
         processes = hot.QueryProcesses(query.FromUnixMs, query.ToUnixMs, query.Limit);
         return true;
     }

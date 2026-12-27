@@ -267,8 +267,11 @@ public sealed class ProcessMetadataService
                 }
             }
 
+            // The cap covers queued + in-flight prefetch keys globally; a per-call counter reset
+            // previously let repeated RequestPrefetch calls grow the set without bound.
+            int remaining = Math.Max(0, PrefetchQueueCapacity - _prefetchQueued.Count);
             int queued = 0;
-            for (int i = 0; i < _priorityCandidates.Count && queued < PrefetchQueueCapacity; i++)
+            for (int i = 0; i < _priorityCandidates.Count && queued < remaining; i++)
             {
                 (ProcessKey key, string? name) = _priorityCandidates[i];
                 _prefetchQueued.Add(key);
@@ -277,7 +280,7 @@ public sealed class ProcessMetadataService
                 queued++;
             }
 
-            for (int i = 0; i < _normalCandidates.Count && queued < PrefetchQueueCapacity; i++)
+            for (int i = 0; i < _normalCandidates.Count && queued < remaining; i++)
             {
                 (ProcessKey key, string? name) = _normalCandidates[i];
                 _prefetchQueued.Add(key);
