@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Sockets;
+using System.Threading;
 using System.Threading.Tasks;
 using WinTask.Domain;
 
@@ -106,6 +107,22 @@ public sealed class ManagementAdapterTests
         Result<System.Collections.Generic.IReadOnlyList<WindowInfo>> staleResult = await service.QueryForProcessAsync(stale);
         await Assert.That(staleResult.IsSuccess).IsTrue();
         await Assert.That(staleResult.Value.Count).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task Window_picker_cancellation_closes_overlay_and_can_restart()
+    {
+        var service = new WindowsWindowService();
+        for (int i = 0; i < 2; i++)
+        {
+            using var source = new CancellationTokenSource();
+            Task<Result<WindowInfo?>> pending = service.PickWindowAsync(source.Token).AsTask();
+            await Task.Delay(120);
+            source.Cancel();
+            Result<WindowInfo?> result = await pending.WaitAsync(TimeSpan.FromSeconds(5));
+            await Assert.That(result.IsSuccess).IsFalse().Because($"attempt {i} must cancel instead of hanging");
+            await Assert.That(result.Error!.Code).IsEqualTo(WinTaskErrorCodes.Cancelled);
+        }
     }
 
     [Test]

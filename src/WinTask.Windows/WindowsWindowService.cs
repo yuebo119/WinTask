@@ -48,16 +48,60 @@ public sealed unsafe class WindowsWindowService : IWindowService
     private static bool t_hasKeyFilter;
 
     [ThreadStatic]
-    private static WindowInfo? t_pickResult;
+    private static PickerState? t_pickerState;
 
-    [ThreadStatic]
-    private static bool t_pickCancelled;
+    private sealed class PickerState
+    {
+        private readonly Lock _gate = new();
+        private nint _overlay;
+        private volatile bool _cancelled;
 
-    [ThreadStatic]
-    private static uint t_selfPid;
+        public uint SelfPid { get; init; }
 
-    [ThreadStatic]
-    private static nint t_overlayHandle;
+        public WindowInfo? Result { get; set; }
+
+        public bool Cancelled => _cancelled;
+
+        public nint OverlayHandle
+        {
+            get
+            {
+                lock (_gate)
+                {
+                    return _overlay;
+                }
+            }
+        }
+
+        public void SetOverlay(nint handle)
+        {
+            lock (_gate)
+            {
+                _overlay = handle;
+            }
+        }
+
+        public void ClearOverlay()
+        {
+            lock (_gate)
+            {
+                _overlay = 0;
+            }
+        }
+
+        public void RequestClose()
+        {
+            lock (_gate)
+            {
+                if (_overlay != 0)
+                {
+                    NativeMethods.PostMessageW(_overlay, WmClose, 0, 0);
+                }
+            }
+        }
+
+        public void Cancel() => _cancelled = true;
+    }
 
     public async ValueTask<Result<IReadOnlyList<WindowInfo>>> QueryForProcessAsync(ProcessKey key, CancellationToken cancellationToken = default)
     {
@@ -149,7 +193,7 @@ public sealed unsafe class WindowsWindowService : IWindowService
             return 1;
         }
 
-        if (!t_hasKeyFilter && pid == t_selfPid)
+        if (!t_hasKeyFilter && pid == (uint)Environment.ProcessId)
         {
             return 1;
         }
@@ -287,97 +331,118 @@ public sealed unsafe class WindowsWindowService : IWindowService
 
     private static WindowInfo? PickCore(CancellationToken cancellationToken)
     {
-        t_selfPid = (uint)Environment.ProcessId;
-        t_pickResult = null;
-        t_pickCancelled = false;
-        t_overlayHandle = 0;
-
-        nint instance = NativeMethods.GetModuleHandleW(null);
-        string className = "WinTaskWindowPicker" + Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture);
-        fixed (char* classNamePtr = className)
+        var state = new PickerState { SelfPid = (uint)Environment.ProcessId };
+        t_pickerState = state;
+        nint hwnd = 0;
+        try
         {
-            var windowClass = new NativeMethods.WndClassExNative
+            cancellationToken.ThrowIfCancellationRequested();
+            nint instance = NativeMethods.GetModuleHandleW(null);
+            string className = "WinTaskWindowPicker" + Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            fixed (char* classNamePtr = className)
             {
-                Size = (uint)sizeof(NativeMethods.WndClassExNative),
-                WndProc = (nint)(delegate* unmanaged[Stdcall]<nint, uint, nint, nint, nint>)&PickerWndProc,
-                Instance = instance,
-                ClassName = (nint)classNamePtr,
-            };
-            NativeMethods.RegisterClassExW(&windowClass);
-        }
-
-        int x = NativeMethods.GetSystemMetrics(SmXVirtualScreen);
-        int y = NativeMethods.GetSystemMetrics(SmYVirtualScreen);
-        int width = NativeMethods.GetSystemMetrics(SmCxVirtualScreen);
-        int height = NativeMethods.GetSystemMetrics(SmCyVirtualScreen);
-        nint hwnd = NativeMethods.CreateWindowExW(
-            WsExTopmost | WsExLayered | WsExToolWindowStyle,
-            className,
-            null,
-            WsPopup,
-            x,
-            y,
-            width,
-            height,
-            0,
-            0,
-            instance,
-            0);
-        if (hwnd == 0)
-        {
-            return null;
-        }
-
-        t_overlayHandle = hwnd;
-        NativeMethods.SetLayeredWindowAttributes(hwnd, 0, 60, 2);
-        NativeMethods.ShowWindow(hwnd, SwShow);
-        NativeMethods.SetForegroundWindow(hwnd);
-        using CancellationTokenRegistration registration = cancellationToken.Register(() =>
-        {
-            nint handle = t_overlayHandle;
-            if (handle != 0)
-            {
-                NativeMethods.PostMessageW(handle, WmClose, 0, 0);
+                var windowClass = new NativeMethods.WndClassExNative
+                {
+                    Size = (uint)sizeof(NativeMethods.WndClassExNative),
+                    WndProc = (nint)(delegate* unmanaged[Stdcall]<nint, uint, nint, nint, nint>)&PickerWndProc,
+                    Instance = instance,
+                    ClassName = (nint)classNamePtr,
+                };
+                NativeMethods.RegisterClassExW(&windowClass);
             }
-        });
 
-        while (NativeMethods.GetMessageW(out NativeMethods.MsgNative message, 0, 0, 0) > 0)
-        {
-            NativeMethods.TranslateMessage(in message);
-            NativeMethods.DispatchMessageW(in message);
+            int x = NativeMethods.GetSystemMetrics(SmXVirtualScreen);
+            int y = NativeMethods.GetSystemMetrics(SmYVirtualScreen);
+            int width = NativeMethods.GetSystemMetrics(SmCxVirtualScreen);
+            int height = NativeMethods.GetSystemMetrics(SmCyVirtualScreen);
+            hwnd = NativeMethods.CreateWindowExW(
+                WsExTopmost | WsExLayered | WsExToolWindowStyle,
+                className,
+                null,
+                WsPopup,
+                x,
+                y,
+                width,
+                height,
+                0,
+                0,
+                instance,
+                0);
+            if (hwnd == 0)
+            {
+                return null;
+            }
+
+            state.SetOverlay(hwnd);
+            NativeMethods.SetLayeredWindowAttributes(hwnd, 0, 60, 2);
+            NativeMethods.ShowWindow(hwnd, SwShow);
+            NativeMethods.SetForegroundWindow(hwnd);
+            using CancellationTokenRegistration registration = cancellationToken.Register(
+                static pickerState =>
+                {
+                    if (pickerState is PickerState state)
+                    {
+                        state.RequestClose();
+                    }
+                },
+                state);
+            if (cancellationToken.IsCancellationRequested)
+            {
+                state.RequestClose();
+            }
+
+            while (NativeMethods.GetMessageW(out NativeMethods.MsgNative message, 0, 0, 0) > 0)
+            {
+                NativeMethods.TranslateMessage(in message);
+                NativeMethods.DispatchMessageW(in message);
+            }
+
+            if (state.Cancelled || cancellationToken.IsCancellationRequested)
+            {
+                throw new OperationCanceledException(cancellationToken);
+            }
+
+            return state.Result;
         }
-
-        NativeMethods.DestroyWindow(hwnd);
-        t_overlayHandle = 0;
-        if (t_pickCancelled)
+        finally
         {
-            throw new OperationCanceledException(cancellationToken);
-        }
+            state.ClearOverlay();
+            if (hwnd != 0)
+            {
+                NativeMethods.DestroyWindow(hwnd);
+            }
 
-        return t_pickResult;
+            t_pickerState = null;
+        }
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
     private static nint PickerWndProc(nint hwnd, uint message, nint wParam, nint lParam)
     {
+        PickerState? state = t_pickerState;
+        if (state is null)
+        {
+            return NativeMethods.DefWindowProcW(hwnd, message, wParam, lParam);
+        }
+
         switch (message)
         {
             case WmSetCursor:
                 NativeMethods.SetCursor(NativeMethods.LoadCursorW(0, (nint)IdcCross));
                 return 1;
             case WmLButtonDown:
-                t_pickResult = PickWindowAtCursor(hwnd);
+                state.Result = PickWindowAtCursor(hwnd, state);
                 NativeMethods.PostQuitMessage(0);
                 return 0;
             case WmRButtonDown:
             case WmMButtonDown:
-                t_pickCancelled = true;
+                state.Cancel();
                 NativeMethods.PostQuitMessage(0);
                 return 0;
             case WmKeyDown:
                 if ((int)wParam == VkEscape)
                 {
-                    t_pickCancelled = true;
+                    state.Cancel();
                     NativeMethods.PostQuitMessage(0);
                 }
 
@@ -390,14 +455,13 @@ public sealed unsafe class WindowsWindowService : IWindowService
         }
     }
 
-    private static WindowInfo? PickWindowAtCursor(nint overlay)
+    private static WindowInfo? PickWindowAtCursor(nint overlay, PickerState state)
     {
         if (NativeMethods.GetCursorPos(out NativeMethods.PointNative point) == 0)
         {
             return null;
         }
 
-        t_selfPid = (uint)Environment.ProcessId;
         var list = new List<WindowInfo>();
         t_enumeration = list;
         t_hasKeyFilter = false;
@@ -413,7 +477,7 @@ public sealed unsafe class WindowsWindowService : IWindowService
         // EnumWindows yields top-level windows in Z order; find the first containing the cursor.
         foreach (WindowInfo info in list)
         {
-            if (info.Handle == overlay || info.Pid == (uint)Environment.ProcessId)
+            if (info.Handle == overlay || info.Pid == state.SelfPid)
             {
                 continue;
             }
@@ -437,13 +501,14 @@ public sealed unsafe class WindowsWindowService : IWindowService
     {
         _ = lParam;
         List<WindowInfo>? list = t_enumeration;
-        if (list is null || hwnd == t_overlayHandle)
+        PickerState? state = t_pickerState;
+        if (list is null || state is null || hwnd == state.OverlayHandle)
         {
             return 1;
         }
 
         uint pid = WindowsNative.GetWindowOwnerPid(hwnd);
-        if (pid == 0 || pid == t_selfPid || NativeMethods.IsIconic(hwnd) != 0)
+        if (pid == 0 || pid == state.SelfPid || NativeMethods.IsIconic(hwnd) != 0)
         {
             return 1;
         }
