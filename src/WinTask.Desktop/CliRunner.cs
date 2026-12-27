@@ -1065,6 +1065,11 @@ internal static class CliRunner
         for (int i = 0; i < snapshot.Count; i++)
         {
             ProcessRowView row = columns.Row(i);
+            if (row.Key.Pid == 0)
+            {
+                continue;
+            }
+
             result.Add(new CliProcessInfo(
                 row.Pid,
                 row.Key.CreationTime100ns,

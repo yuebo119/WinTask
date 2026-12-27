@@ -414,10 +414,10 @@ public sealed class SqliteHistoryStore : IHistoryStore
                     SELECT pid, start_utc
                     FROM (
                         SELECT pid, start_utc, cpu_pct, mem_bytes
-                        FROM process_samples WHERE ts >= @from AND ts < @to
+                        FROM process_samples WHERE pid <> 0 AND ts >= @from AND ts < @to
                         UNION ALL
                         SELECT pid, start_utc, cpu_pct, mem_bytes
-                        FROM process_samples_minute WHERE ts >= @from AND ts < @to
+                        FROM process_samples_minute WHERE pid <> 0 AND ts >= @from AND ts < @to
                     )
                     GROUP BY pid, start_utc
                     ORDER BY COALESCE(AVG(cpu_pct), -1) DESC, COALESCE(AVG(mem_bytes), 0) DESC
@@ -562,7 +562,7 @@ public sealed class SqliteHistoryStore : IHistoryStore
             command.CommandText = """
                 SELECT pid, start_utc, key_creation, end_utc, parent_pid, name, path, command_line, user_name, redacted
                 FROM process_lifecycle
-                WHERE start_utc <= @to AND (end_utc IS NULL OR end_utc >= @from)
+                WHERE pid <> 0 AND start_utc <= @to AND (end_utc IS NULL OR end_utc >= @from)
                 ORDER BY start_utc DESC
                 LIMIT @limit
                 """;
@@ -627,6 +627,14 @@ public sealed class SqliteHistoryStore : IHistoryStore
                     topKey = new ProcessKey((uint)reader.GetInt64(7), reader.GetInt64(8));
                 }
 
+                string? topName = reader.IsDBNull(9) ? null : reader.GetString(9);
+                if (topKey is { Pid: 0 })
+                {
+                    // Legacy rows could attribute an event to the hidden PID 0 idle pseudo-process.
+                    topKey = null;
+                    topName = null;
+                }
+
                 string kindText = reader.IsDBNull(2) ? HistoryEventKind.NoData.ToString() : reader.GetString(2);
                 HistoryEventKind kind = Enum.TryParse(kindText, ignoreCase: true, out HistoryEventKind parsedKind)
                     ? parsedKind
@@ -639,7 +647,7 @@ public sealed class SqliteHistoryStore : IHistoryStore
                     reader.IsDBNull(5) ? string.Empty : reader.GetString(5),
                     ReadNullableDouble(reader, 6),
                     topKey,
-                    reader.IsDBNull(9) ? null : reader.GetString(9),
+                    topName,
                     reader.GetInt64(0)));
             }
 

@@ -118,6 +118,13 @@ public sealed class HistoryRecorder : IDisposable
         for (int i = 0; i < count; i++)
         {
             ProcessRowView row = columns.Row(i);
+            if (row.Key.Pid == 0)
+            {
+                // System Idle Process is idle CPU time, not a process workload; keep history lists
+                // comparable to the process page instead of ranking idle time as a top process.
+                continue;
+            }
+
             ProcessKey key = row.Key;
             string name = row.Name ?? string.Empty;
             _seen.Add(key);

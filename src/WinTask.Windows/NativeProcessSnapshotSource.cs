@@ -100,6 +100,7 @@ public sealed unsafe class NativeProcessSnapshotSource : IProcessSnapshotSource,
                 RawProcessSample[]? processes = null;
                 int processCount = 0;
                 int processIndex = 0;
+                bool hasIdleProcess = false;
                 long memoryCompressionBytes = 0;
                 fixed (byte* basePtr = buffer)
                 {
@@ -118,6 +119,11 @@ public sealed unsafe class NativeProcessSnapshotSource : IProcessSnapshotSource,
                         {
                             var entry = (SystemProcessInformation*)(basePtr + offset);
                             uint pid = (uint)entry->UniqueProcessId;
+                            if (pid == 0)
+                            {
+                                hasIdleProcess = true;
+                            }
+
                             string name = ReadImageName(entry, pid);
                             if (IsMemoryCompressionProcess(name))
                             {
@@ -182,7 +188,10 @@ public sealed unsafe class NativeProcessSnapshotSource : IProcessSnapshotSource,
                         Array.Resize(ref processes, processIndex);
                     }
 
-                    (CpuSystemMetrics cpu, MemorySystemMetrics memory) = ReadSystemCounters(nowUnixMs, processCount, memoryCompressionBytes);
+                    // PID 0 is the kernel idle loop, not a runnable process: keep its raw row for
+                    // idle-time accounting but exclude it from the displayed process count.
+                    int displayedProcessCount = Math.Max(0, processIndex - (hasIdleProcess ? 1 : 0));
+                    (CpuSystemMetrics cpu, MemorySystemMetrics memory) = ReadSystemCounters(nowUnixMs, displayedProcessCount, memoryCompressionBytes);
                     return Result<RawProcessBatch>.Success(new RawProcessBatch(processes, cpu, memory, nowUnixMs, monotonicMs));
                 }
 

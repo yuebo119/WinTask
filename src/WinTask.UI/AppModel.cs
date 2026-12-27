@@ -721,7 +721,7 @@ public sealed partial class AppModel
         long allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
         _viewBufferIndex ^= 1;
         ProcessColumns buffer = _viewBuffers[_viewBufferIndex];
-        buffer.CopyFrom(snapshot.Columns, count);
+        count = buffer.CopyFromExcludingPid(snapshot.Columns, count, 0);
         IReadOnlyList<SourceHealth> health = snapshot.Sources;
 
         long received = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();

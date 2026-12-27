@@ -783,7 +783,7 @@ public sealed class SamplingCoordinator : IDisposable
                 snapshot.SetCount(rowCount);
                 cpu = ntBatch.Cpu with
                 {
-                    ProcessCount = rowCount,
+                    ProcessCount = CountProcessesExcludingIdle(snapshot.Columns, rowCount),
                     ThreadCount = SumThreads(snapshot.Columns, rowCount),
                     HandleCount = SumHandles(snapshot.Columns, rowCount),
                 };
@@ -826,7 +826,7 @@ public sealed class SamplingCoordinator : IDisposable
                 rowCount = _baseCount;
                 cpu = _baseCpu with
                 {
-                    ProcessCount = rowCount,
+                    ProcessCount = CountProcessesExcludingIdle(snapshot.Columns, rowCount),
                     ThreadCount = SumThreads(snapshot.Columns, rowCount),
                     HandleCount = SumHandles(snapshot.Columns, rowCount),
                 };
@@ -998,6 +998,21 @@ public sealed class SamplingCoordinator : IDisposable
     {
         long frequency = _timeProvider.TimestampFrequency;
         return frequency > 0 ? timestamp * 1000d / frequency : 0d;
+    }
+
+    private static int CountProcessesExcludingIdle(ProcessColumns columns, int count)
+    {
+        int idle = 0;
+        ProcessKey[] keys = columns.Keys;
+        for (int i = 0; i < count; i++)
+        {
+            if (keys[i].Pid == 0)
+            {
+                idle++;
+            }
+        }
+
+        return Math.Max(0, count - idle);
     }
 
     private static int SumThreads(ProcessColumns columns, int count)

@@ -931,6 +931,55 @@ public sealed class ProcessTableHeadlessTests
         }
     }
 
+    [Test]
+    public async Task System_idle_process_is_hidden_from_process_views_counts_and_search()
+    {
+        var time = new HeadlessTimeProvider();
+        AppRuntime runtime = CreateRuntime(snapshotSource: new IdleProcessSource(time), timeProvider: time);
+        await runtime.Sampler.SampleOnceAsync();
+        time.Advance(TimeSpan.FromSeconds(1));
+        await runtime.Sampler.SampleOnceAsync();
+
+        using (SnapshotLease lease = runtime.Snapshots.AcquireLatest()!)
+        {
+            ProcessSnapshot raw = lease.Snapshot;
+            await Assert.That(raw.Count).IsEqualTo(3);
+            await Assert.That(raw.ProcessCountExcludingIdle).IsEqualTo(2);
+            await Assert.That(raw.System.Cpu.ProcessCount).IsEqualTo(2);
+            await Assert.That(raw.Rows.Any(r => r.Key.Pid == 0 && r.Name == "System Idle Process")).IsTrue();
+        }
+
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames(20);
+        AppModel model = page.Model!;
+        model.AutoSave = false;
+        await Assert.That(model.Snapshot.Value.Rows.Length).IsEqualTo(2);
+        await Assert.That(model.Snapshot.Value.Rows.Any(r => r.Key.Pid == 0)).IsFalse();
+
+        foreach (ProcessViewMode mode in new[] { ProcessViewMode.Apps, ProcessViewMode.Tree, ProcessViewMode.List })
+        {
+            model.SetViewMode(mode);
+            ProcessViewRow[] rows = model.BuildViewRows();
+            await Assert.That(rows.Any(r => r.IsProcess && (r.Row.Pid == 0 || r.Row.Name == "System Idle Process"))).IsFalse();
+            ProcessViewRow[] processRows = rows.Where(r => r.IsProcess).ToArray();
+            await Assert.That(processRows.Length).IsEqualTo(2);
+            await Assert.That(processRows.Sum(r => r.Row.CpuPercent ?? 0d)).IsCloseTo(5d, 0.001).Because("hidden idle CPU must not leak into process totals");
+        }
+
+        model.SetViewMode(ProcessViewMode.Apps);
+        host.RunFrames(20);
+        await Assert.That(host.Root.RootElement.TextContent).DoesNotContain("System Idle Process");
+        await Assert.That(host.Root.RootElement.TextContent).Contains("2 个进程");
+
+        model.OpenPalette();
+        model.SetPaletteQuery("System Idle");
+        host.RunFrames(6);
+        await Assert.That(host.Root.RootElement.TextContent).DoesNotContain("System Idle Process");
+        model.ClosePalette();
+    }
+
     private static AppRuntime CreateRuntime(
         IProcessIconSource? icons = null,
         IUpdateCoordinator? updates = null,
@@ -8074,6 +8123,69 @@ public sealed class ProcessTableHeadlessTests
                 MemorySystemMetrics.Unavailable,
                 DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
                 1)));
+        }
+    }
+
+    private sealed class IdleProcessSource(HeadlessTimeProvider time) : IProcessSnapshotSource
+    {
+        private int _calls;
+
+        private static RawProcessSample Sample(ProcessKey key, string name, string? path, long cpuTicks, bool visible) =>
+            new(
+                key,
+                0,
+                name,
+                path,
+                cpuTicks,
+                4,
+                100,
+                8,
+                1,
+                32L * 1024 * 1024,
+                40L * 1024 * 1024,
+                48L * 1024 * 1024,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                key.Pid == 0,
+                false,
+                false,
+                visible);
+
+        public ValueTask<Result<RawProcessBatch>> ReadAsync(CancellationToken cancellationToken = default)
+        {
+            _calls++;
+            long scale = _calls == 1 ? 0 : 1;
+            RawProcessSample[] processes =
+            [
+                Sample(new ProcessKey(0, 0), "System Idle Process", null, 38_000_000L * scale, false),
+                Sample(new ProcessKey(100, 1000), "ZCode.exe", @"C:\Apps\ZCode\ZCode.exe", 1_600_000L * scale, true),
+                Sample(new ProcessKey(200, 2000), "worker.exe", @"C:\Apps\Worker\worker.exe", 400_000L * scale, false),
+            ];
+            var cpu = new CpuSystemMetrics
+            {
+                LogicalProcessorCount = 4,
+                PhysicalCoreCount = 4,
+                TotalPercent = MetricValue<double>.Valid(5, MetricSource.NtSnapshot),
+                ProcessCount = 2,
+                CurrentFrequencyMhz = MetricValue<double>.Valid(3600, MetricSource.Win32),
+                BaseFrequencyMhz = MetricValue<double>.Valid(3600, MetricSource.Registry),
+            };
+            var memory = new MemorySystemMetrics
+            {
+                TotalBytes = MetricValue<long>.Valid(8L * 1024 * 1024 * 1024, MetricSource.Win32),
+                AvailableBytes = MetricValue<long>.Valid(5L * 1024 * 1024 * 1024, MetricSource.Win32),
+                UsedBytes = MetricValue<long>.Valid(3L * 1024 * 1024 * 1024, MetricSource.Win32),
+            };
+            return ValueTask.FromResult(Result<RawProcessBatch>.Success(new RawProcessBatch(
+                processes,
+                cpu,
+                memory,
+                time.GetUtcNow().ToUnixTimeMilliseconds(),
+                _calls)));
         }
     }
 

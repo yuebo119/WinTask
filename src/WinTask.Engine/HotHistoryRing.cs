@@ -86,8 +86,16 @@ public sealed class HotHistoryRing
             int slot = _next;
             _frames[slot] = frame;
             HistoryProcessSample[] buffer = _samples[slot] ??= new HistoryProcessSample[MaxSamplesPerFrame];
-            samples[..take].CopyTo(buffer);
-            _sampleCounts[slot] = take;
+            int written = 0;
+            for (int i = 0; i < take; i++)
+            {
+                if (samples[i].Key.Pid != 0)
+                {
+                    buffer[written++] = samples[i];
+                }
+            }
+
+            _sampleCounts[slot] = written;
             _next = (_next + 1) % CapacitySeconds;
             if (_count < CapacitySeconds)
             {

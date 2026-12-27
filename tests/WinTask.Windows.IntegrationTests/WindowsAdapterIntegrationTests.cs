@@ -30,6 +30,7 @@ public sealed unsafe class WindowsAdapterIntegrationTests
         await Assert.That(self.ThreadCount).IsGreaterThan(0);
         await Assert.That(self.PrivateWorkingSetBytes).IsGreaterThan(0);
         await Assert.That(batch.Processes.Any(p => p.Key.Pid == 0 && p.Name == "System Idle Process")).IsTrue();
+        await Assert.That(batch.Cpu.ProcessCount).IsEqualTo(batch.Processes.Length - 1).Because("PID 0 idle is kept as a raw row but excluded from real process counts");
 
         await Assert.That(batch.Memory.TotalBytes.HasValue).IsTrue();
         await Assert.That(batch.Memory.TotalBytes.Value).IsGreaterThan(256L * 1024 * 1024);

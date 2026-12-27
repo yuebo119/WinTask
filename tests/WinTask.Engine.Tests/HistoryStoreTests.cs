@@ -463,6 +463,8 @@ public sealed class HistoryStoreTests : IDisposable
         };
         source.Processes.Add(new RawProcessSample(
             Key(100), 4, "demo", @"C:\demo.exe", 1000, 3, 10, 8, 1, 2048, 2048, 0, 0, 0, 0, 0, 0, 0, false, false, false, false, false, null, null));
+        source.Processes.Add(new RawProcessSample(
+            new ProcessKey(0, 0), 0, "System Idle Process", null, 99_000_000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, true, false, false, false, false, null, null));
         var sampler = new SamplingCoordinator(
             new SamplingSources(source),
             new SnapshotStore(),
@@ -496,6 +498,62 @@ public sealed class HistoryStoreTests : IDisposable
         await Assert.That(processes.IsSuccess).IsTrue();
         await Assert.That(processes.Value.Count).IsEqualTo(1);
         await Assert.That(processes.Value[0].Name).IsEqualTo("demo");
+    }
+
+    [Test]
+    public async Task Stored_history_and_hot_ring_queries_ignore_system_idle_rows()
+    {
+        Result<SqliteHistoryStore> opened = SqliteHistoryStore.TryOpen(DbPath);
+        await Assert.That(opened.IsSuccess).IsTrue();
+        await using SqliteHistoryStore store = opened.Value;
+        long baseTs = 1_800_000_000_000;
+        var frame = new HistoryFramePoint(baseTs, 20, 40, 8_000, 16_000, 12, 4, 0.5, 1000, 2000, 5, 80);
+        var idleKey = new ProcessKey(0, 0);
+        var demoKey = Key(100);
+        var idleSample = new HistoryProcessSample(baseTs, idleKey, "System Idle Process", 95, 0, 100, null, null, ProcessPowerLevel.Medium);
+        var demoSample = new HistoryProcessSample(baseTs, demoKey, "demo.exe", 5, 4096, 100, null, null, ProcessPowerLevel.Low);
+        await store.AppendAsync(new HistoryWriteBatch(
+            frame,
+            [idleSample, demoSample],
+            Lifecycle:
+            [
+                new HistoryProcessLifecycle(idleKey, "System Idle Process", baseTs, null, 0, null, null, null, IsRedacted: true),
+                new HistoryProcessLifecycle(demoKey, "demo.exe", baseTs, null, 0, @"C:\demo.exe", null, null, IsRedacted: true),
+            ]));
+
+        Result<IReadOnlyList<HistoryProcessAggregate>> stored = await store.QueryProcessesAsync(new HistoryProcessQuery(baseTs - 1000, baseTs + 10_000, 10));
+        await Assert.That(stored.IsSuccess).IsTrue();
+        await Assert.That(stored.Value.Count).IsEqualTo(1);
+        await Assert.That(stored.Value[0].Name).IsEqualTo("demo.exe");
+
+        Result<IReadOnlyList<HistoryProcessLifecycle>> lifecycle = await store.QueryLifecycleAsync(new HistoryLifecycleQuery(baseTs - 1000, baseTs + 10_000));
+        await Assert.That(lifecycle.IsSuccess).IsTrue();
+        await Assert.That(lifecycle.Value.Count).IsEqualTo(1);
+        await Assert.That(lifecycle.Value[0].Name).IsEqualTo("demo.exe");
+
+        await store.AppendAsync(new HistoryWriteBatch(
+            frame,
+            [],
+            Events:
+            [
+                new HistoryEvent(baseTs + 5_000, HistoryEventKind.CpuHigh, HistoryEventSeverity.Warning, "CPU 持续偏高", "detail", 20, idleKey, "System Idle Process"),
+                new HistoryEvent(baseTs + 6_000, HistoryEventKind.CpuHigh, HistoryEventSeverity.Warning, "CPU 持续偏高", "detail", 20, demoKey, "demo.exe"),
+            ]));
+        Result<IReadOnlyList<HistoryEvent>> events = await store.QueryEventsAsync(new HistoryEventQuery(baseTs - 1000, baseTs + 10_000, 10));
+        await Assert.That(events.IsSuccess).IsTrue();
+        await Assert.That(events.Value.Count).IsEqualTo(2);
+        HistoryEvent legacyIdleEvent = events.Value.Single(e => e.TimestampUnixMs == baseTs + 5_000);
+        await Assert.That(legacyIdleEvent.TopProcessKey).IsNull();
+        await Assert.That(legacyIdleEvent.TopProcessName).IsNull();
+        HistoryEvent realEvent = events.Value.Single(e => e.TimestampUnixMs == baseTs + 6_000);
+        await Assert.That(realEvent.TopProcessKey).IsEqualTo(demoKey);
+        await Assert.That(realEvent.TopProcessName).IsEqualTo("demo.exe");
+
+        var ring = new HotHistoryRing();
+        ring.Record(frame, [idleSample, demoSample]);
+        IReadOnlyList<HistoryProcessAggregate> hot = ring.QueryProcesses(baseTs - 1000, baseTs + 10_000, 10);
+        await Assert.That(hot.Count).IsEqualTo(1);
+        await Assert.That(hot[0].Name).IsEqualTo("demo.exe");
     }
 
     [Test]

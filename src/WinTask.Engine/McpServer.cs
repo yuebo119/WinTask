@@ -66,6 +66,11 @@ public sealed class RuntimeMcpDataSource : IMcpDataSource
         for (int i = 0; i < snapshot.Count; i++)
         {
             ProcessRowView row = columns.Row(i);
+            if (row.Key.Pid == 0)
+            {
+                continue;
+            }
+
             rows.Add(new McpProcessInfo(
                 row.Pid,
                 row.Key.CreationTime100ns,

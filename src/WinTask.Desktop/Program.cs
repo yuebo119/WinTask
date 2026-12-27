@@ -1280,7 +1280,7 @@ public sealed class WinTaskApp : Application
             return null;
         }
 
-        return TrayStatusText.BuildCard(snapshot.System, snapshot.Count, settings.Language.Preference);
+        return TrayStatusText.BuildCard(snapshot.System, snapshot.ProcessCountExcludingIdle, settings.Language.Preference);
     }
 
     private static void ApplyTrayBitmap(WindowsTrayIcon tray, Bitmap bitmap)
