@@ -48,9 +48,12 @@ public sealed class LeakDetector
             int count = snapshot.Count;
             Dictionary<uint, int> childCounts = _childCounts;
             childCounts.Clear();
+            HashSet<ProcessKey> seen = _seen;
+            seen.Clear();
             for (int i = 0; i < count; i++)
             {
                 ProcessRowView row = columns.Row(i);
+                seen.Add(row.Key);
                 uint parent = row.ParentPid;
                 if (parent != 0 && parent != row.Pid)
                 {
@@ -59,8 +62,26 @@ public sealed class LeakDetector
                 }
             }
 
-            HashSet<ProcessKey> seen = _seen;
-            seen.Clear();
+            // Evict exited identities before enforcing the tracked-process cap so new processes
+            // can always be admitted instead of being starved by stale windows.
+            if (_windows.Count >= MaxTrackedProcesses)
+            {
+                List<ProcessKey> stale = _stale;
+                stale.Clear();
+                foreach (ProcessKey key in _windows.Keys)
+                {
+                    if (!seen.Contains(key))
+                    {
+                        stale.Add(key);
+                    }
+                }
+
+                for (int i = 0; i < stale.Count; i++)
+                {
+                    _windows.Remove(stale[i]);
+                }
+            }
+
             var hints = new List<LeakHint>();
             for (int i = 0; i < count; i++)
             {

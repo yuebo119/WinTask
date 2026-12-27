@@ -431,7 +431,7 @@ public sealed class StartupPage : Component
                 Invoke: () => model.RequestToggleStartup(item)),
             new(string.Empty, IsSeparator: true),
         };
-        if (!string.IsNullOrWhiteSpace(item.TargetPath) && System.IO.File.Exists(item.TargetPath))
+        if (!string.IsNullOrWhiteSpace(item.TargetPath) && !item.IsInvalid)
         {
             items.Add(new ContextMenuItem("打开文件位置", Invoke: () => _ = model.OpenFileLocationAsync(item.TargetPath!)));
         }
@@ -501,8 +501,8 @@ public sealed class StartupPage : Component
             "打开文件位置",
             () => _ = model.OpenFileLocationAsync(item.TargetPath),
             "small",
-            disabled: string.IsNullOrWhiteSpace(item.TargetPath) || !System.IO.File.Exists(item.TargetPath),
-            tooltip: string.IsNullOrWhiteSpace(item.TargetPath) || !System.IO.File.Exists(item.TargetPath) ? "目标文件不存在" : null,
+            disabled: string.IsNullOrWhiteSpace(item.TargetPath) || item.IsInvalid,
+            tooltip: string.IsNullOrWhiteSpace(item.TargetPath) || item.IsInvalid ? "目标文件不存在" : null,
             icon: WtIcons.Folder));
         actions.Children.Add(UiKit.Button("复制命令", () => _ = model.CopyTextAndToastAsync(SensitiveDisplay.Text(model, item.Command), "已复制启动命令"), "ghost small", icon: WtIcons.Copy));
         actions.Children.Add(UiKit.Button("删除启动项", () => model.RequestDeleteStartup(item), "danger-soft small", disabled: item.Location == StartupLocationKind.AppPackage, tooltip: item.Location == StartupLocationKind.AppPackage ? "应用包启动项只能禁用" : null, icon: WtIcons.X));

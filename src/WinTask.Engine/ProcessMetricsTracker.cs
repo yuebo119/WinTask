@@ -359,6 +359,32 @@ public sealed class ProcessMetricsTracker
             }
         }
 
+        if (_lastPidOwners.Count > 4096)
+        {
+            // Keep PID-reuse protection bounded: drop owners of exited identities first.
+            List<uint>? exited = null;
+            foreach (KeyValuePair<uint, ProcessKey> pair in _lastPidOwners)
+            {
+                if (!_seen.Contains(pair.Value))
+                {
+                    (exited ??= []).Add(pair.Key);
+                }
+            }
+
+            if (exited is not null)
+            {
+                for (int i = 0; i < exited.Count; i++)
+                {
+                    _lastPidOwners.Remove(exited[i]);
+                }
+            }
+
+            if (_lastPidOwners.Count > 4096)
+            {
+                _lastPidOwners.Clear();
+            }
+        }
+
         return outputCount;
     }
 

@@ -244,11 +244,12 @@ internal sealed class PackageManifestCache
                 return loaded;
             }
 
-            if (_cache.Count >= MaxEntries && _order.TryDequeue(out string? oldest) && oldest is not null)
+            while (_cache.Count >= MaxEntries && _order.TryDequeue(out string? oldest))
             {
-                if (_cache.Remove(oldest))
+                if (oldest is not null && _cache.Remove(oldest))
                 {
                     Interlocked.Increment(ref _evictions);
+                    break;
                 }
             }
 

@@ -27,6 +27,7 @@ public sealed class SqliteHistoryStore : IHistoryStore
     ];
 
     private const int MaxWriteAttempts = 3;
+    private const long MaxImportDatabaseBytes = 1L * 1024 * 1024 * 1024;
 
     private readonly string _dbPath;
     private readonly int _queueCapacity;
@@ -919,6 +920,14 @@ public sealed class SqliteHistoryStore : IHistoryStore
     private (int Frames, int Processes) AggregateMinutesCore(long keepFromUnixMs, long rawBeforeUnixMs, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        // Only aggregate complete minute buckets: a cutoff in the middle of a minute would write a
+        // partial bucket that a later pass replaces (losing peak/mean history).
+        rawBeforeUnixMs = (rawBeforeUnixMs / 60_000L) * 60_000L;
+        if (rawBeforeUnixMs <= keepFromUnixMs)
+        {
+            return (0, 0);
+        }
+
         using SqliteConnection connection = OpenReadWrite();
         ExecuteNonQuery(connection, "BEGIN IMMEDIATE;");
         try
@@ -1255,10 +1264,49 @@ public sealed class SqliteHistoryStore : IHistoryStore
                         "history-import"));
                 }
 
+                if (dbEntry.Length < 0 || dbEntry.Length > MaxImportDatabaseBytes)
+                {
+                    return ValueTask.FromResult(Result<HistoryImportResult>.Failure(WinTaskErrorCodes.HistoryCorrupt, "history.db 超出导入大小上限", "history-import"));
+                }
+
+                try
+                {
+                    string root = Path.GetPathRoot(Path.GetFullPath(tempDb)) ?? string.Empty;
+                    if (!string.IsNullOrEmpty(root))
+                    {
+                        long available = new DriveInfo(root).AvailableFreeSpace;
+                        if (available < dbEntry.Length + (64L * 1024 * 1024))
+                        {
+                            return ValueTask.FromResult(Result<HistoryImportResult>.Failure(WinTaskErrorCodes.SourceFailed, "磁盘剩余空间不足以导入 .wtrace", "history-import"));
+                        }
+                    }
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+                {
+                    // Free-space probing is best-effort; bounded extraction still limits output bytes.
+                }
+
                 using (Stream dbStream = dbEntry.Open())
                 using (FileStream output = File.Create(tempDb))
                 {
-                    dbStream.CopyTo(output);
+                    byte[] buffer = new byte[128 * 1024];
+                    long total = 0;
+                    while (true)
+                    {
+                        int read = dbStream.Read(buffer, 0, buffer.Length);
+                        if (read <= 0)
+                        {
+                            break;
+                        }
+
+                        total += read;
+                        if (total > MaxImportDatabaseBytes)
+                        {
+                            return ValueTask.FromResult(Result<HistoryImportResult>.Failure(WinTaskErrorCodes.HistoryCorrupt, "history.db 解压后超出限制", "history-import"));
+                        }
+
+                        output.Write(buffer, 0, read);
+                    }
                 }
             }
 
@@ -1279,6 +1327,17 @@ public sealed class SqliteHistoryStore : IHistoryStore
             {
                 normalize.Open();
                 ExecuteNonQuery(normalize, "PRAGMA journal_mode=DELETE;");
+                string? integrity = ScalarString(normalize, "PRAGMA integrity_check;");
+                if (!string.Equals(integrity, "ok", StringComparison.OrdinalIgnoreCase))
+                {
+                    return ValueTask.FromResult(Result<HistoryImportResult>.Failure(WinTaskErrorCodes.HistoryCorrupt, ".wtrace 数据库完整性校验失败", "history-import"));
+                }
+
+                long version = ScalarLong(normalize, "PRAGMA user_version;");
+                if (version < 1 || version > SchemaVersion)
+                {
+                    return ValueTask.FromResult(Result<HistoryImportResult>.Failure(WinTaskErrorCodes.HistoryIncompatible, "不支持的 .wtrace 数据库 schema 版本", "history-import"));
+                }
             }
 
             int frames;
@@ -2226,6 +2285,14 @@ public sealed class SqliteHistoryStore : IHistoryStore
         command.CommandText = sql;
         object? value = command.ExecuteScalar();
         return value is null or DBNull ? 0 : Convert.ToInt64(value, CultureInfo.InvariantCulture);
+    }
+
+    private static string? ScalarString(SqliteConnection connection, string sql)
+    {
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = sql;
+        object? value = command.ExecuteScalar();
+        return value is null or DBNull ? null : Convert.ToString(value, CultureInfo.InvariantCulture);
     }
 
     private static long? ScalarNullableLong(SqliteConnection connection, string sql)
