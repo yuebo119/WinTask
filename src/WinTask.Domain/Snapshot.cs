@@ -26,6 +26,9 @@ public sealed class ProcessSnapshot
 
     public long TimestampMonotonicMs { get; internal set; }
 
+    /// <summary>Monotonic timestamp when this snapshot was published to the store (0 before publish).</summary>
+    public long PublishMonotonicMs { get; internal set; }
+
     /// <summary>Columnar storage for process rows; valid indices are [0, Count).</summary>
     public ProcessColumns Columns { get; }
 
@@ -102,6 +105,7 @@ public sealed class ProcessSnapshot
         Sequence = sequence;
         TimestampUnixMs = timestampUnixMs;
         TimestampMonotonicMs = timestampMonotonicMs;
+        PublishMonotonicMs = 0;
         Count = 0;
         Columns.Count = 0;
         System = SystemMetrics.Unavailable;

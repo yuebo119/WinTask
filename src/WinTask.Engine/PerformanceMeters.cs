@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
 using System.Threading;
 
@@ -233,6 +234,73 @@ public sealed class PerformanceMeters
     /// <summary>Segment: SQLite write transactions and maintenance (retention/aggregate).</summary>
     public TimingRing SqliteWriteMs { get; } = new(120);
 
+    /// <summary>Segment: per-source queue/start lag from tick trigger to read start.</summary>
+    public TimingRing SourceQueueLagMs { get; } = new(120);
+
+    /// <summary>Segment: selected base sample completion to snapshot publication (background sampling thread).</summary>
+    public TimingRing SampleToPublishMs { get; } = new(120);
+
+    /// <summary>Segment: ProcessMetricsTracker.ApplyOverlays for stale replay / supplementary publish.</summary>
+    public TimingRing ApplyOverlaysMs { get; } = new(120);
+
+    /// <summary>Segment: system metrics assembly while publishing a snapshot.</summary>
+    public TimingRing BuildSystemMs { get; } = new(120);
+
+    /// <summary>Segment: source health snapshot copy while publishing.</summary>
+    public TimingRing HealthSnapshotMs { get; } = new(120);
+
+    /// <summary>Segment: metadata prefetch enqueue on the sampling thread.</summary>
+    public TimingRing MetadataPrefetchMs { get; } = new(120);
+
+    /// <summary>Segment: lazy envelope + grouping projection in AppModel.RefreshFromSnapshot (UI thread).</summary>
+    public TimingRing UiProjectionMs { get; } = new(120);
+
+    /// <summary>Segment: ShellPage.Build including localization apply (UI thread).</summary>
+    public TimingRing UiBuildMs { get; } = new(120);
+
+    /// <summary>Segment: style/layout phase reported by the render pipeline (UI thread).</summary>
+    public TimingRing UiLayoutMs { get; } = new(120);
+
+    /// <summary>Segment: paint/record phase reported by the render pipeline (UI thread).</summary>
+    public TimingRing UiPaintMs { get; } = new(120);
+
+    /// <summary>Segment: interval between completed frames (present cadence proxy, UI thread).</summary>
+    public TimingRing FramePresentMs { get; } = new(120);
+
+    /// <summary>Segment: keyboard/input event to next presented frame (UI thread).</summary>
+    public TimingRing InputToPresentMs { get; } = new(120);
+
+    /// <summary>Segment: snapshot publication to UI refresh pickup.</summary>
+    public TimingRing PublishToUiMs { get; } = new(120);
+
+    /// <summary>Segment: snapshot data age at UI refresh (sample completion to pickup).</summary>
+    public TimingRing DataAgeAtPresentMs { get; } = new(120);
+
+    /// <summary>Per-refresh allocation delta on the UI thread.</summary>
+    public TimingRing RefreshAllocationBytes { get; } = new(120);
+
+    /// <summary>GC pause time observed since the previous UI refresh.</summary>
+    public TimingRing GcPauseMs { get; } = new(120);
+
+    /// <summary>Segment: PerformancePage live projection refresh from SnapshotUiRefreshed.</summary>
+    public TimingRing PerformancePageRefreshMs { get; } = new(120);
+
+    private long _pendingInputTimestamp;
+
+    /// <summary>Marks an input event (keyboard/pointer) for the next InputToPresent measurement.</summary>
+    public void RecordInput() => Interlocked.Exchange(ref _pendingInputTimestamp, Stopwatch.GetTimestamp());
+
+    /// <summary>Records one completed frame and resolves a pending input-to-present sample.</summary>
+    public void RecordFramePresented(double frameIntervalMs)
+    {
+        FramePresentMs.Add(frameIntervalMs);
+        long input = Interlocked.Exchange(ref _pendingInputTimestamp, 0);
+        if (input != 0)
+        {
+            InputToPresentMs.Add(Stopwatch.GetElapsedTime(input).TotalMilliseconds);
+        }
+    }
+
     /// <summary>Count of sampling allocation samples skipped because execution resumed on another thread.</summary>
     public long AllocationSamplesSkipped => Interlocked.Read(ref _allocationSamplesSkipped);
 
@@ -312,14 +380,21 @@ public sealed class PerformanceMeters
         builder.Append(inv, $"sampling.latePublishes={LatePublishes}\n");
         builder.Append(inv, $"sampling.supplementaryPublishes={SupplementaryPublishes}\n");
         builder.Append(inv, $"sampling.sourceMsP95Ms={SourceMs.P95:0.00}\n");
+        builder.Append(inv, $"sampling.sourceQueueLagP95Ms={SourceQueueLagMs.P95:0.00}\n");
         builder.Append(inv, $"sampling.sourceWaitP95Ms={SourceWaitMs.P95:0.00}\n");
+        builder.Append(inv, $"sampling.sampleToPublishP95Ms={SampleToPublishMs.P95:0.00}\n");
         builder.Append(inv, $"sampling.buildColumnsP95Ms={BuildColumnsMs.P95:0.00}\n");
         builder.Append(inv, $"sampling.columnCopyP95Ms={ColumnCopyMs.P95:0.00}\n");
+        builder.Append(inv, $"sampling.applyOverlaysP95Ms={ApplyOverlaysMs.P95:0.00}\n");
+        builder.Append(inv, $"sampling.buildSystemP95Ms={BuildSystemMs.P95:0.00}\n");
+        builder.Append(inv, $"sampling.healthSnapshotP95Ms={HealthSnapshotMs.P95:0.00}\n");
+        builder.Append(inv, $"sampling.metadataPrefetchP95Ms={MetadataPrefetchMs.P95:0.00}\n");
         builder.Append(inv, $"sampling.publishP95Ms={PublishMs.P95:0.00}\n");
         builder.Append(inv, $"sampling.historyEnqueueP95Ms={HistoryEnqueueMs.P95:0.00}\n");
         builder.Append(inv, $"sampling.sqliteQueryP95Ms={SqliteQueryMs.P95:0.00}\n");
         builder.Append(inv, $"sampling.sqliteWriteP95Ms={SqliteWriteMs.P95:0.00}\n");
         builder.Append(inv, $"sampling.allocationSamplesSkipped={AllocationSamplesSkipped}\n");
+        builder.Append(inv, $"ui.projectionP95Ms={UiProjectionMs.P95:0.00}\nui.buildP95Ms={UiBuildMs.P95:0.00}\nui.layoutP95Ms={UiLayoutMs.P95:0.00}\nui.paintP95Ms={UiPaintMs.P95:0.00}\nui.framePresentP95Ms={FramePresentMs.P95:0.00}\nui.inputToPresentP95Ms={InputToPresentMs.P95:0.00}\nui.publishToUiP95Ms={PublishToUiMs.P95:0.00}\nui.dataAgeAtPresentP95Ms={DataAgeAtPresentMs.P95:0.00}\nui.refreshAllocationBytesP95={RefreshAllocationBytes.P95:0}\nui.gcPauseP95Ms={GcPauseMs.P95:0.00}\nui.performancePageRefreshP95Ms={PerformancePageRefreshMs.P95:0.00}\n");
         return builder.ToString();
     }
 
@@ -366,9 +441,9 @@ public sealed class PerformanceMeters
     {
         var inv = CultureInfo.InvariantCulture;
         var builder = new System.Text.StringBuilder(1536);
-        builder.Append(inv, $"WinTask diagnostics (redacted)\nUI tick P95: {UiTickMs.P95.ToString("0.00", inv)} ms\nRefresh P95: {RefreshMs.P95.ToString("0.00", inv)} ms\nSnapshot P95: {SnapshotMs.P95.ToString("0.00", inv)} ms\nDropped samples: {DroppedSamples}\nLease leaks: {LeaseLeaks}\nQueue dropped: {QueueDropped}\n");
+        builder.Append(inv, $"WinTask diagnostics (redacted)\nUI tick P95: {UiTickMs.P95.ToString("0.00", inv)} ms\nUI build P95: {UiBuildMs.P95.ToString("0.00", inv)} ms\nRefresh P95: {RefreshMs.P95.ToString("0.00", inv)} ms\nSnapshot P95: {SnapshotMs.P95.ToString("0.00", inv)} ms\nDropped samples: {DroppedSamples}\nLease leaks: {LeaseLeaks}\nQueue dropped: {QueueDropped}\n");
         builder.Append(inv, $"Dropped ticks: {DroppedTicks}\nTick slip P95: {TickSlipMs.P95.ToString("0.00", inv)} ms\nLate publishes: {LatePublishes}\nSupplementary publishes: {SupplementaryPublishes}\n");
-        builder.Append(inv, $"Build columns P95: {BuildColumnsMs.P95.ToString("0.00", inv)} ms\nColumn copy P95: {ColumnCopyMs.P95.ToString("0.00", inv)} ms\nRefresh P95: {RefreshMs.P95.ToString("0.00", inv)} ms\nHistory enqueue P95: {HistoryEnqueueMs.P95.ToString("0.00", inv)} ms\nSQLite query P95: {SqliteQueryMs.P95.ToString("0.00", inv)} ms\nSQLite write P95: {SqliteWriteMs.P95.ToString("0.00", inv)} ms\n");
+        builder.Append(inv, $"Build columns P95: {BuildColumnsMs.P95.ToString("0.00", inv)} ms\nColumn copy P95: {ColumnCopyMs.P95.ToString("0.00", inv)} ms\nApply overlays P95: {ApplyOverlaysMs.P95.ToString("0.00", inv)} ms\nBuild system P95: {BuildSystemMs.P95.ToString("0.00", inv)} ms\nSample to publish P95: {SampleToPublishMs.P95.ToString("0.00", inv)} ms\nPublish to UI P95: {PublishToUiMs.P95.ToString("0.00", inv)} ms\nData age at present P95: {DataAgeAtPresentMs.P95.ToString("0.00", inv)} ms\nHistory enqueue P95: {HistoryEnqueueMs.P95.ToString("0.00", inv)} ms\nSQLite query P95: {SqliteQueryMs.P95.ToString("0.00", inv)} ms\nSQLite write P95: {SqliteWriteMs.P95.ToString("0.00", inv)} ms\n");
         IReadOnlyList<SourceMeter> meters = GetSourceMeters();
         for (int i = 0; i < meters.Count; i++)
         {

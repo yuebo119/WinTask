@@ -304,13 +304,11 @@ public sealed class SamplingCoordinator : IDisposable
                 long intervalTicks = (long)(intervalMs * (frequency / 1000d));
                 if (intervalTicks > 0 && now - dueBefore >= intervalTicks)
                 {
-                    // The tick overran its interval: record the missed tick(s) and resynchronize
-                    // immediately without a catch-up burst of samples.
+                    // The tick overran its interval: record the missed global tick and resynchronize
+                    // immediately without a catch-up burst of samples. Per-source dropped ticks are
+                    // only recorded where a source is actually skipped at trigger selection, so an
+                    // overrun tick is never double-counted as source drops.
                     _meters.RecordDroppedTick();
-                    for (int i = 0; i < _workerMeters.Count; i++)
-                    {
-                        _workerMeters[i].RecordDroppedTick();
-                    }
                 }
             }
 
@@ -660,6 +658,7 @@ public sealed class SamplingCoordinator : IDisposable
     {
         SourceMeter meter = _workerMeters[worker.Index];
         _meters.SourceMs.Add(completion.ElapsedMs);
+        _meters.SourceQueueLagMs.Add(completion.StartLagMs);
         if (!completion.Success)
         {
             meter.RecordFailure();
@@ -914,8 +913,8 @@ public sealed class SamplingCoordinator : IDisposable
                     HandleCount = SumHandles(snapshot.Columns, rowCount),
                 };
                 memory = ntBatch.Memory;
-                snapshot.System = BuildSystem(cpu, memory, gpu, disks, adapters, battery, bluetooth);
-                snapshot.Sources = _health.SnapshotAll();
+                snapshot.System = BuildSystemTimed(cpu, memory, gpu, disks, adapters, battery, bluetooth);
+                snapshot.Sources = SnapshotHealthTimed();
                 snapshot.SourceStates = states;
 
                 long copyStart = _timeProvider.GetTimestamp();
@@ -966,7 +965,9 @@ public sealed class SamplingCoordinator : IDisposable
                 snapshot.Columns.CopyFrom(_baseColumns, _baseCount);
                 _meters.ColumnCopyMs.Add(ElapsedMs(copyStart));
                 snapshot.SetCount(_baseCount);
+                long overlaysStart = _timeProvider.GetTimestamp();
                 _tracker.ApplyOverlays(snapshot.Columns, _baseCount, gpu, etw, workUnit);
+                _meters.ApplyOverlaysMs.Add(ElapsedMs(overlaysStart));
                 rowCount = _baseCount;
                 cpu = _baseCpu with
                 {
@@ -975,8 +976,8 @@ public sealed class SamplingCoordinator : IDisposable
                     HandleCount = SumHandles(snapshot.Columns, rowCount),
                 };
                 memory = _baseMemory;
-                snapshot.System = BuildSystem(cpu, memory, gpu, disks, adapters, battery, bluetooth);
-                snapshot.Sources = _health.SnapshotAll();
+                snapshot.System = BuildSystemTimed(cpu, memory, gpu, disks, adapters, battery, bluetooth);
+                snapshot.Sources = SnapshotHealthTimed();
                 snapshot.SourceStates = states;
                 if (!ntFresh)
                 {
@@ -993,6 +994,9 @@ public sealed class SamplingCoordinator : IDisposable
         }
 
         long publishStart = _timeProvider.GetTimestamp();
+        double publishMonotonicMs = ToMonotonicMs(publishStart);
+        snapshot.PublishMonotonicMs = (long)Math.Round(publishMonotonicMs);
+        _meters.SampleToPublishMs.Add(Math.Max(0d, publishMonotonicMs - snapshot.TimestampMonotonicMs));
         _store.Publish(snapshot);
         _meters.PublishMs.Add(ElapsedMs(publishStart));
 
@@ -1010,8 +1014,37 @@ public sealed class SamplingCoordinator : IDisposable
             }
         }
 
-        _metadata?.RequestPrefetch(snapshot.Columns, rowCount);
+        if (_metadata is not null)
+        {
+            long prefetchStart = _timeProvider.GetTimestamp();
+            _metadata.RequestPrefetch(snapshot.Columns, rowCount);
+            _meters.MetadataPrefetchMs.Add(ElapsedMs(prefetchStart));
+        }
+
         return snapshot;
+    }
+
+    private SystemMetrics BuildSystemTimed(
+        CpuSystemMetrics cpu,
+        MemorySystemMetrics memory,
+        GpuBatch? gpu,
+        IReadOnlyList<DiskDeviceMetrics>? disks,
+        IReadOnlyList<NetworkAdapterMetrics>? adapters,
+        BatteryMetrics? battery,
+        BluetoothMetrics bluetooth)
+    {
+        long start = _timeProvider.GetTimestamp();
+        SystemMetrics system = BuildSystem(cpu, memory, gpu, disks, adapters, battery, bluetooth);
+        _meters.BuildSystemMs.Add(ElapsedMs(start));
+        return system;
+    }
+
+    private IReadOnlyList<SourceHealth> SnapshotHealthTimed()
+    {
+        long start = _timeProvider.GetTimestamp();
+        IReadOnlyList<SourceHealth> health = _health.SnapshotAll();
+        _meters.HealthSnapshotMs.Add(ElapsedMs(start));
+        return health;
     }
 
     /// <summary>

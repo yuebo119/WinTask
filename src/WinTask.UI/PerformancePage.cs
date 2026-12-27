@@ -186,12 +186,14 @@ public sealed class PerformancePage : Component
             return;
         }
 
+        long started = System.Diagnostics.Stopwatch.GetTimestamp();
         string previousKey = _liveStructureKey;
         bool hadKey = _hasLiveStructureKey;
         RefreshLiveData(model, model.Ui.Peek(), model.Hardware.Peek(), model.HardwareLoading.Peek());
         if (hadKey && !string.Equals(previousKey, _liveStructureKey, StringComparison.Ordinal))
         {
             _structureRevision.Value++;
+            model.Runtime.Meters.PerformancePageRefreshMs.Add(System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds);
             return;
         }
 
@@ -201,6 +203,7 @@ public sealed class PerformancePage : Component
         }
 
         _liveRevision.Value++;
+        model.Runtime.Meters.PerformancePageRefreshMs.Add(System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds);
     }
 
     private void RefreshLiveData(AppModel model, UiState ui, HardwareOverview hardware, bool hardwareLoading)

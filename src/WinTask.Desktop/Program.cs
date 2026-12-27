@@ -537,6 +537,22 @@ public sealed class WinTaskApp : Application
         if (Lifetime is DesktopApplicationLifetime desktop && desktop.MainWindow is { } window)
         {
             _mainWindow = window;
+            if (bootstrap.Host is { } host)
+            {
+                long lastFrameTimestamp = 0;
+                host.FrameCompleted += completed =>
+                {
+                    long now = Stopwatch.GetTimestamp();
+                    AwAUI.UI.FrameTimings timings = completed.Pipeline.LastTimings;
+                    PerformanceMeters meters = bootstrap.Runtime.Meters;
+                    meters.UiLayoutMs.Add(timings.LayoutMs);
+                    meters.UiPaintMs.Add(timings.PaintMs);
+                    meters.RecordFramePresented(
+                        lastFrameTimestamp == 0 ? 0d : Stopwatch.GetElapsedTime(lastFrameTimestamp, now).TotalMilliseconds);
+                    lastFrameTimestamp = now;
+                };
+            }
+
             bootstrap.ForceExit = () =>
             {
                 _forceExit = true;

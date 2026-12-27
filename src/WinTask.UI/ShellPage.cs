@@ -351,7 +351,9 @@ public sealed class ShellPage : Component
             // Performance rule: one warmup sample is excluded; P95 is computed over steady-state ticks.
             if (_uiTickWarmed)
             {
-                Runtime.Meters.UiTickMs.Add(System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+                double buildMs = System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+                Runtime.Meters.UiTickMs.Add(buildMs);
+                Runtime.Meters.UiBuildMs.Add(buildMs);
             }
             else
             {
@@ -1318,6 +1320,7 @@ public sealed class ShellPage : Component
             return;
         }
 
+        model.Runtime.Meters.RecordInput();
         UiState ui = model.Ui.Peek();
         bool ctrl = (e.Modifiers & KeyModifiers.Control) != 0;
         bool alt = (e.Modifiers & KeyModifiers.Alt) != 0;

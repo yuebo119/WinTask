@@ -390,6 +390,7 @@ public sealed partial class AppModel
     private readonly Lock _refreshGate = new();
     private SnapshotLease? _snapshotLease;
     private SnapshotLease? _retiredSnapshotLease;
+    private double _lastGcPauseMs = -1;
     private long _noticeSequence;
     private CancellationTokenSource? _updateCancellation;
     private UpdateRelease? _pendingRelease;
@@ -750,6 +751,10 @@ public sealed partial class AppModel
             }
 
             long started = System.Diagnostics.Stopwatch.GetTimestamp();
+            long timestampFrequency = Runtime.TimeProvider.TimestampFrequency;
+            double pickupMonotonicMs = timestampFrequency > 0
+                ? Runtime.TimeProvider.GetTimestamp() * 1000d / timestampFrequency
+                : 0d;
             int count = Math.Min(snapshot.Count, snapshot.Columns.Count);
             long allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
             // Project directly over the immutable published columns (no UI-side table copy). The
@@ -821,9 +826,30 @@ public sealed partial class AppModel
             RefreshCount++;
             AppendDetailHistory(columns, count, ui);
             PruneSelection(columns, count);
-            Runtime.Meters.AddRefreshAllocated((long)GC.GetAllocatedBytesForCurrentThread() - allocatedBefore);
-            Runtime.Meters.RefreshMs.Add(System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+            long refreshAllocated = GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
+            Runtime.Meters.AddRefreshAllocated(refreshAllocated);
+            Runtime.Meters.RefreshAllocationBytes.Add(refreshAllocated);
+            Runtime.Meters.UiProjectionMs.Add(System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+            if (snapshot.PublishMonotonicMs > 0 && pickupMonotonicMs > 0)
+            {
+                Runtime.Meters.PublishToUiMs.Add(Math.Max(0d, pickupMonotonicMs - snapshot.PublishMonotonicMs));
+            }
+
+            if (snapshot.TimestampMonotonicMs > 0 && pickupMonotonicMs > 0)
+            {
+                Runtime.Meters.DataAgeAtPresentMs.Add(Math.Max(0d, pickupMonotonicMs - snapshot.TimestampMonotonicMs));
+            }
+
+            double gcPauseMs = GC.GetTotalPauseDuration().TotalMilliseconds;
+            if (_lastGcPauseMs >= 0)
+            {
+                Runtime.Meters.GcPauseMs.Add(Math.Max(0d, gcPauseMs - _lastGcPauseMs));
+            }
+
+            _lastGcPauseMs = gcPauseMs;
+            // Complete refresh includes page subscribers (PerformancePage refresh, detail updaters).
             SnapshotUiRefreshed?.Invoke();
+            Runtime.Meters.RefreshMs.Add(System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds);
         }
         finally
         {
