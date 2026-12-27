@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.IO.Compression;
@@ -25,11 +26,13 @@ public sealed class SqliteHistoryStore : IHistoryStore
         5_000, 10_000, 30_000, 60_000, 300_000, 600_000, 1_800_000, 3_600_000,
     ];
 
+    private const int MaxWriteAttempts = 3;
+
     private readonly string _dbPath;
     private readonly int _queueCapacity;
     private readonly Lock _gate = new();
     private readonly Queue<HistoryWriteBatch> _queue = new();
-    private readonly List<TaskCompletionSource<bool>> _flushWaiters = [];
+    private readonly List<FlushWaiter> _flushWaiters = [];
     private readonly AutoResetEvent _signal = new(false);
     private readonly TaskCompletionSource<bool> _writerStopped = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly Thread? _writerThread;
@@ -42,9 +45,19 @@ public sealed class SqliteHistoryStore : IHistoryStore
     private SqliteCommand? _cmdEvent;
     private long _droppedWrites;
     private long _writtenBatches;
+    private long _failedWrites;
+    private long _retriedWrites;
+    private long _failuresSinceFlush;
+    private long _dropsSinceFlush;
     private string? _lastWriteError;
     private volatile bool _stop;
     private volatile bool _disposed;
+
+    /// <summary>Optional observer of SQLite read durations in milliseconds (local diagnostics only).</summary>
+    public Action<double>? QueryTimingObserver { get; set; }
+
+    /// <summary>Optional observer of SQLite write transaction durations in milliseconds (local diagnostics only).</summary>
+    public Action<double>? WriteTimingObserver { get; set; }
 
     private SqliteHistoryStore(string dbPath, int queueCapacity, SqliteConnection writer, bool readOnly = false)
     {
@@ -69,6 +82,12 @@ public sealed class SqliteHistoryStore : IHistoryStore
     public long DroppedWrites => Interlocked.Read(ref _droppedWrites);
 
     public long WrittenBatches => Interlocked.Read(ref _writtenBatches);
+
+    /// <summary>Batches that exhausted bounded retries and were discarded after a write failure.</summary>
+    public long FailedWrites => Interlocked.Read(ref _failedWrites);
+
+    /// <summary>Write attempts that followed a failed transaction attempt within the retry bound.</summary>
+    public long RetriedWrites => Interlocked.Read(ref _retriedWrites);
 
     /// <summary>Opens or creates the history database and validates its schema version.</summary>
     public static Result<SqliteHistoryStore> TryOpen(string dbPath, int queueCapacity = 64)
@@ -97,6 +116,16 @@ public sealed class SqliteHistoryStore : IHistoryStore
             connection.Open();
             try
             {
+                // Incremental auto-vacuum lets retention/capacity cleanup return freed pages to the
+                // filesystem without rewriting the whole database. It must be configured before the
+                // first table exists on a new database; existing databases need one controlled VACUUM.
+                bool hadFramesTable = ScalarLong(connection, "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='frames';") > 0;
+                bool autoVacuumIncremental = ScalarLong(connection, "PRAGMA auto_vacuum;") == 2;
+                if (!autoVacuumIncremental)
+                {
+                    ExecuteNonQuery(connection, "PRAGMA auto_vacuum=INCREMENTAL;");
+                }
+
                 ExecuteNonQuery(connection, "PRAGMA journal_mode=WAL;");
                 ExecuteNonQuery(connection, "PRAGMA synchronous=NORMAL;");
                 ExecuteNonQuery(connection, "PRAGMA busy_timeout=5000;");
@@ -113,6 +142,11 @@ public sealed class SqliteHistoryStore : IHistoryStore
 
                 CreateSchema(connection);
                 ExecuteNonQuery(connection, $"PRAGMA user_version={SchemaVersion};");
+                if (!autoVacuumIncremental && hadFramesTable)
+                {
+                    ExecuteNonQuery(connection, "VACUUM;");
+                }
+
                 // Recover cleanly from a previous crash: replay WAL frames into the main database file.
                 ExecuteNonQuery(connection, "PRAGMA wal_checkpoint(PASSIVE);");
             }
@@ -229,6 +263,7 @@ public sealed class SqliteHistoryStore : IHistoryStore
             {
                 _queue.Dequeue();
                 Interlocked.Increment(ref _droppedWrites);
+                _dropsSinceFlush++;
             }
 
             _queue.Enqueue(batch);
@@ -240,23 +275,27 @@ public sealed class SqliteHistoryStore : IHistoryStore
 
     public async ValueTask<Result<bool>> FlushAsync(CancellationToken cancellationToken = default)
     {
-        if (_disposed || _readOnly)
+        if (_readOnly)
         {
             return Result<bool>.Success(true);
         }
 
-        var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        if (_disposed)
+        {
+            return Result<bool>.Failure(WinTaskErrorCodes.HistoryUnavailable, "历史存储已关闭", "history-flush");
+        }
+
+        var waiter = new FlushWaiter();
         lock (_gate)
         {
-            _flushWaiters.Add(tcs);
+            _flushWaiters.Add(waiter);
             _signal.Set();
         }
 
-        using CancellationTokenRegistration registration = cancellationToken.Register(() => tcs.TrySetCanceled(cancellationToken));
+        using CancellationTokenRegistration registration = cancellationToken.Register(() => waiter.Completion.TrySetCanceled(cancellationToken));
         try
         {
-            await tcs.Task.ConfigureAwait(false);
-            return Result<bool>.Success(true);
+            return await waiter.Completion.Task.ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
@@ -302,6 +341,9 @@ public sealed class SqliteHistoryStore : IHistoryStore
             int retentionDays = ReadMetaInt(connection, "retention_days", 7);
             long maxSize = ReadMetaLong(connection, "max_size_bytes", 2L * 1024 * 1024 * 1024);
             bool minuteAggregation = ReadMetaInt(connection, "minute_aggregation", 1) != 0;
+            long dropped = Interlocked.Read(ref _droppedWrites);
+            long failed = Interlocked.Read(ref _failedWrites);
+            string? lastError = Volatile.Read(ref _lastWriteError);
             return ValueTask.FromResult(Result<HistoryStatus>.Success(new HistoryStatus(
                 Enabled: true,
                 DatabasePath: _dbPath,
@@ -314,10 +356,12 @@ public sealed class SqliteHistoryStore : IHistoryStore
                 SampleCount: (int)Math.Min(int.MaxValue, samples),
                 EventCount: (int)Math.Min(int.MaxValue, events),
                 LifecycleCount: (int)Math.Min(int.MaxValue, lifecycle),
-                DroppedWrites: Interlocked.Read(ref _droppedWrites),
-                LastError: Volatile.Read(ref _lastWriteError),
-                PartialData: Interlocked.Read(ref _droppedWrites) > 0 || Volatile.Read(ref _lastWriteError) is not null,
-                MinuteAggregation: minuteAggregation)));
+                DroppedWrites: dropped,
+                LastError: lastError,
+                PartialData: dropped > 0 || failed > 0 || lastError is not null,
+                MinuteAggregation: minuteAggregation,
+                FailedWrites: failed,
+                RetriedWrites: Interlocked.Read(ref _retriedWrites))));
         }
         catch (Exception ex) when (ex is SqliteException or IOException or UnauthorizedAccessException)
         {
@@ -710,13 +754,18 @@ public sealed class SqliteHistoryStore : IHistoryStore
                 }
             }
 
+            bool sizeTargetMet = true;
+            string? capacityStopReason = null;
             if (request.MaxSizeBytes > 0)
             {
-                (int capFrames, int capSamples, int capLifecycle, int capEvents) = EnforceSizeCap(request.MaxSizeBytes, request.NowUnixMs);
+                (int capFrames, int capSamples, int capLifecycle, int capEvents, bool capMet, string? capReason) =
+                    EnforceSizeCap(request.MaxSizeBytes, request.NowUnixMs, request.DeleteOldestWholeDays);
                 deletedFrames += capFrames;
                 deletedSamples += capSamples;
                 deletedLifecycle += capLifecycle;
                 deletedEvents += capEvents;
+                sizeTargetMet = capMet;
+                capacityStopReason = capReason;
             }
 
             long? earliest = null;
@@ -733,7 +782,9 @@ public sealed class SqliteHistoryStore : IHistoryStore
                 aggregatedFrames,
                 aggregatedProcesses,
                 GetDatabaseSize(),
-                earliest));
+                earliest,
+                sizeTargetMet,
+                capacityStopReason));
         }
         catch (Exception ex) when (ex is SqliteException or IOException or UnauthorizedAccessException)
         {
@@ -1202,7 +1253,6 @@ public sealed class SqliteHistoryStore : IHistoryStore
                     {
                         break;
                     }
-
                 }
                 else
                 {
@@ -1216,19 +1266,41 @@ public sealed class SqliteHistoryStore : IHistoryStore
 
             if (batches is null)
             {
-                _signal.WaitOne(50);
+                // Blocking wait woken by enqueue, flush registration or shutdown (no idle polling).
+                _signal.WaitOne();
                 continue;
+            }
+
+            WriteBatchesWithRetry(batches);
+        }
+    }
+
+    private void WriteBatchesWithRetry(List<HistoryWriteBatch> batches)
+    {
+        string? lastError = null;
+        for (int attempt = 0; attempt < MaxWriteAttempts; attempt++)
+        {
+            if (attempt > 0)
+            {
+                Interlocked.Add(ref _retriedWrites, batches.Count);
+                Thread.Sleep(25 * attempt);
             }
 
             try
             {
+                long started = Stopwatch.GetTimestamp();
                 WriteBatches(batches);
-                Volatile.Write(ref _lastWriteError, null);
+                if (WriteTimingObserver is { } observer)
+                {
+                    observer(Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+                }
+
+                Interlocked.Add(ref _writtenBatches, batches.Count);
+                return;
             }
             catch (Exception ex) when (ex is SqliteException or IOException or InvalidOperationException or UnauthorizedAccessException)
             {
-                WinTaskError error = TranslateException(ex, "history-write");
-                Volatile.Write(ref _lastWriteError, error.Message);
+                lastError = TranslateException(ex, "history-write").Message;
                 try
                 {
                     if (_writer is not null)
@@ -1238,22 +1310,46 @@ public sealed class SqliteHistoryStore : IHistoryStore
                 }
                 catch (Exception rollbackEx) when (rollbackEx is SqliteException or InvalidOperationException)
                 {
-                    // Writer connection may already be unusable; the next batch will surface the error again.
+                    // Writer connection may already be unusable; the next attempt surfaces the error again.
                 }
             }
+        }
 
-            Interlocked.Add(ref _writtenBatches, batches.Count);
+        // Bounded retries exhausted: count the discarded batches and keep the error observable
+        // through HistoryStatus (LastError/FailedWrites/PartialData) instead of reporting success.
+        Volatile.Write(ref _lastWriteError, lastError ?? "历史写入失败");
+        Interlocked.Add(ref _failedWrites, batches.Count);
+        lock (_gate)
+        {
+            _failuresSinceFlush += batches.Count;
         }
     }
 
     private void CompleteFlushWaitersLocked()
     {
+        if (_flushWaiters.Count == 0)
+        {
+            return;
+        }
+
+        bool failed = _failuresSinceFlush > 0 || _dropsSinceFlush > 0;
+        Result<bool> result = failed
+            ? Result<bool>.Failure(
+                WinTaskErrorCodes.HistoryUnavailable,
+                Volatile.Read(ref _lastWriteError) ?? "历史写入队列已满，部分批次被丢弃",
+                "history-flush")
+            : Result<bool>.Success(true);
         for (int i = 0; i < _flushWaiters.Count; i++)
         {
-            _flushWaiters[i].TrySetResult(true);
+            _flushWaiters[i].Completion.TrySetResult(result);
         }
 
         _flushWaiters.Clear();
+        if (failed)
+        {
+            _failuresSinceFlush = 0;
+            _dropsSinceFlush = 0;
+        }
     }
 
     private void WriteBatches(List<HistoryWriteBatch> batches)
@@ -1474,52 +1570,147 @@ public sealed class SqliteHistoryStore : IHistoryStore
         command.Parameters["@name"].Value = DbValue(historyEvent.TopProcessName);
     }
 
-    private (int Frames, int Samples, int Lifecycle, int Events) EnforceSizeCap(long maxSizeBytes, long nowUnixMs)
+    private const int MaxCapacityCleanupIterations = 64;
+    private const long CapacityChunkOneHourMs = 3_600_000L;
+    private const long MsPerDay = 86_400_000L;
+
+    private (int Frames, int Samples, int Lifecycle, int Events, bool SizeTargetMet, string? StopReason) EnforceSizeCap(
+        long maxSizeBytes,
+        long nowUnixMs,
+        bool deleteOldestWholeDays)
     {
         int frames = 0;
         int samples = 0;
         int lifecycle = 0;
         int events = 0;
-        for (int attempt = 0; attempt < 400; attempt++)
-        {
-            if (GetDatabaseSize() <= maxSizeBytes)
-            {
-                break;
-            }
 
+        long size = ReclaimSpaceIfNeeded();
+        if (size <= maxSizeBytes)
+        {
+            return (frames, samples, lifecycle, events, true, null);
+        }
+
+        bool met = false;
+        string? stopReason = null;
+        int iteration = 0;
+        for (; iteration < MaxCapacityCleanupIterations; iteration++)
+        {
             long? oldest = null;
-            long? oldestSample = null;
+            long? newest = null;
             using (SqliteConnection read = OpenReadOnly())
             {
-                oldest = ScalarNullableLong(read, "SELECT MIN(ts) FROM frames;");
-                oldestSample = ScalarNullableLong(read, "SELECT MIN(ts) FROM process_samples;");
-                if (oldestSample is { } os && (oldest is null || os < oldest))
+                foreach (string table in s_timeSeriesTables)
                 {
-                    oldest = os;
+                    long? min = ScalarNullableLong(read, "SELECT MIN(ts) FROM " + table + ";");
+                    long? max = ScalarNullableLong(read, "SELECT MAX(ts) FROM " + table + ";");
+                    if (min is { } minValue && (oldest is null || minValue < oldest))
+                    {
+                        oldest = minValue;
+                    }
+
+                    if (max is { } maxValue && (newest is null || maxValue > newest))
+                    {
+                        newest = maxValue;
+                    }
                 }
             }
 
-            if (oldest is null)
+            if (oldest is null || newest is null)
             {
+                stopReason = "没有可清理的历史数据";
                 break;
             }
 
-            long nextDay = oldest.Value + 86_400_000L;
+            long cutoff;
+            if (deleteOldestWholeDays)
+            {
+                // Remove the remainder of the oldest calendar day (UTC-aligned) but never the newest
+                // timestamp, so the most recent history row always survives capacity cleanup.
+                long dayEnd = ((oldest.Value / MsPerDay) + 1) * MsPerDay;
+                cutoff = Math.Min(dayEnd, newest.Value);
+            }
+            else
+            {
+                cutoff = Math.Min(oldest.Value + CapacityChunkOneHourMs, newest.Value);
+            }
+
+            if (cutoff <= oldest.Value)
+            {
+                stopReason = "仅剩最新数据，无法继续按时间清理";
+                break;
+            }
+
+            using (SqliteConnection connection = OpenReadWrite())
+            {
+                ExecuteNonQuery(connection, "BEGIN IMMEDIATE;");
+                try
+                {
+                    frames += ExecuteNonQuery(connection, "DELETE FROM frames WHERE ts < @v;", ("@v", cutoff));
+                    samples += ExecuteNonQuery(connection, "DELETE FROM process_samples WHERE ts < @v;", ("@v", cutoff));
+                    samples += ExecuteNonQuery(connection, "DELETE FROM process_samples_minute WHERE ts < @v;", ("@v", cutoff));
+                    lifecycle += ExecuteNonQuery(
+                        connection,
+                        "DELETE FROM process_lifecycle WHERE COALESCE(end_utc, @now) < @v;",
+                        ("@v", cutoff),
+                        ("@now", nowUnixMs));
+                    events += ExecuteNonQuery(connection, "DELETE FROM events WHERE ts < @v;", ("@v", cutoff));
+                    ExecuteNonQuery(connection, "COMMIT;");
+                }
+                catch
+                {
+                    TryRollback(connection);
+                    throw;
+                }
+            }
+
+            long newSize = ReclaimSpaceIfNeeded();
+            if (newSize <= maxSizeBytes)
+            {
+                size = newSize;
+                met = true;
+                break;
+            }
+
+            if (newSize >= size)
+            {
+                // The deletion did not return pages to the file (for example a pre-migration database
+                // without incremental auto-vacuum, or a busy checkpoint). Stop instead of deleting
+                // further days blindly and report the unmet target.
+                stopReason = "删除后数据库文件未缩小，已停止继续清理";
+                size = newSize;
+                break;
+            }
+
+            size = newSize;
+        }
+
+        if (!met && stopReason is null)
+        {
+            stopReason = "达到单次容量清理迭代上限";
+        }
+
+        return (frames, samples, lifecycle, events, met, met ? null : stopReason);
+    }
+
+    private static readonly string[] s_timeSeriesTables = ["frames", "process_samples", "process_samples_minute", "events"];
+
+    /// <summary>
+    /// Reclaims free pages (incremental auto-vacuum) and truncates the WAL so capacity checks
+    /// compare the actual on-disk footprint instead of logical deletes.
+    /// </summary>
+    private long ReclaimSpaceIfNeeded()
+    {
+        try
+        {
             using SqliteConnection connection = OpenReadWrite();
-            ExecuteNonQuery(connection, "BEGIN IMMEDIATE;");
             try
             {
-                frames += ExecuteNonQuery(connection, "DELETE FROM frames WHERE ts < @v;", ("@v", nextDay));
-                samples += ExecuteNonQuery(connection, "DELETE FROM process_samples WHERE ts < @v;", ("@v", nextDay));
-                samples += ExecuteNonQuery(connection, "DELETE FROM process_samples_minute WHERE ts < @v;", ("@v", nextDay));
-                lifecycle += ExecuteNonQuery(connection, "DELETE FROM process_lifecycle WHERE COALESCE(end_utc, @now) < @v;", ("@v", nextDay), ("@now", nowUnixMs));
-                events += ExecuteNonQuery(connection, "DELETE FROM events WHERE ts < @v;", ("@v", nextDay));
-                ExecuteNonQuery(connection, "COMMIT;");
+                ExecuteNonQuery(connection, "PRAGMA incremental_vacuum;");
             }
-            catch
+            catch (SqliteException)
             {
-                TryRollback(connection);
-                throw;
+                // Best-effort; legacy databases without incremental auto-vacuum report a size that
+                // triggers the explicit stop-reason path instead of blind deletion.
             }
 
             try
@@ -1528,16 +1719,15 @@ public sealed class SqliteHistoryStore : IHistoryStore
             }
             catch (SqliteException)
             {
-                // Checkpoint is best-effort; file size may shrink on the next cycle.
-            }
-
-            if (nextDay <= oldest.Value)
-            {
-                break;
+                // Checkpoint is best-effort; the measured size may include WAL until next cycle.
             }
         }
+        catch (SqliteException)
+        {
+            // If the maintenance connection cannot be opened, fall back to the current file size.
+        }
 
-        return (frames, samples, lifecycle, events);
+        return GetDatabaseSize();
     }
 
     private SqliteConnection OpenReadOnly() => OpenReadOnly(_dbPath);
@@ -1805,5 +1995,11 @@ public sealed class SqliteHistoryStore : IHistoryStore
         }
 
         return new WinTaskError(WinTaskErrorCodes.HistoryUnavailable, "历史操作失败", stage);
+    }
+
+    private sealed class FlushWaiter
+    {
+        public TaskCompletionSource<Result<bool>> Completion { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
 }

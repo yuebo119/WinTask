@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
 using WinTask.Domain;
@@ -17,6 +18,7 @@ public sealed class HistoryService : IHistoryService, IAsyncDisposable
     private readonly HistoryRecorder? _recorder;
     private readonly HistorySettings _settings;
     private readonly TimeProvider _timeProvider;
+    private readonly PerformanceMeters? _meters;
     private readonly CancellationTokenSource _cts = new();
     private readonly Lock _watchGate = new();
     private readonly Task? _maintenanceTask;
@@ -26,13 +28,15 @@ public sealed class HistoryService : IHistoryService, IAsyncDisposable
         HistoryRecorder? recorder,
         HistorySettings settings,
         TimeProvider? timeProvider = null,
-        bool startMaintenance = true)
+        bool startMaintenance = true,
+        PerformanceMeters? meters = null)
     {
         ArgumentNullException.ThrowIfNull(settings);
         _store = store;
         _recorder = recorder;
         _settings = settings;
         _timeProvider = timeProvider ?? TimeProvider.System;
+        _meters = meters;
         if (startMaintenance && store is not null)
         {
             _maintenanceTask = MaintenanceLoopAsync();
@@ -68,7 +72,7 @@ public sealed class HistoryService : IHistoryService, IAsyncDisposable
             };
         }
 
-        Result<HistoryStatus> result = await _store.GetStatusAsync(cancellationToken).ConfigureAwait(false);
+        Result<HistoryStatus> result = await MeasureQueryAsync(_store.GetStatusAsync(cancellationToken)).ConfigureAwait(false);
         if (result.IsSuccess)
         {
             return result.Value with
@@ -101,7 +105,7 @@ public sealed class HistoryService : IHistoryService, IAsyncDisposable
             return Result<IReadOnlyList<HistoryFramePoint>>.Success(hot!);
         }
 
-        return await _store.QueryFramesAsync(query, cancellationToken).ConfigureAwait(false);
+        return await MeasureQueryAsync(_store.QueryFramesAsync(query, cancellationToken)).ConfigureAwait(false);
     }
 
     public async ValueTask<Result<IReadOnlyList<HistoryProcessAggregate>>> QueryProcessesAsync(HistoryProcessQuery query, CancellationToken cancellationToken = default)
@@ -116,7 +120,7 @@ public sealed class HistoryService : IHistoryService, IAsyncDisposable
             return Result<IReadOnlyList<HistoryProcessAggregate>>.Success(hot!);
         }
 
-        return await _store.QueryProcessesAsync(query, cancellationToken).ConfigureAwait(false);
+        return await MeasureQueryAsync(_store.QueryProcessesAsync(query, cancellationToken)).ConfigureAwait(false);
     }
 
     public async ValueTask<Result<IReadOnlyList<HistoryProcessSample>>> QueryProcessSamplesAsync(HistoryProcessSamplesQuery query, CancellationToken cancellationToken = default)
@@ -126,7 +130,7 @@ public sealed class HistoryService : IHistoryService, IAsyncDisposable
             return Result<IReadOnlyList<HistoryProcessSample>>.Failure(WinTaskErrorCodes.HistoryUnavailable, "本地历史未启用", "history-query");
         }
 
-        return await _store.QueryProcessSamplesAsync(query, cancellationToken).ConfigureAwait(false);
+        return await MeasureQueryAsync(_store.QueryProcessSamplesAsync(query, cancellationToken)).ConfigureAwait(false);
     }
 
     public async ValueTask<Result<IReadOnlyList<HistoryProcessLifecycle>>> QueryLifecycleAsync(HistoryLifecycleQuery query, CancellationToken cancellationToken = default)
@@ -136,7 +140,7 @@ public sealed class HistoryService : IHistoryService, IAsyncDisposable
             return Result<IReadOnlyList<HistoryProcessLifecycle>>.Failure(WinTaskErrorCodes.HistoryUnavailable, "本地历史未启用", "history-query");
         }
 
-        return await _store.QueryLifecycleAsync(query, cancellationToken).ConfigureAwait(false);
+        return await MeasureQueryAsync(_store.QueryLifecycleAsync(query, cancellationToken)).ConfigureAwait(false);
     }
 
     public async ValueTask<Result<IReadOnlyList<HistoryEvent>>> QueryEventsAsync(HistoryEventQuery query, CancellationToken cancellationToken = default)
@@ -146,7 +150,7 @@ public sealed class HistoryService : IHistoryService, IAsyncDisposable
             return Result<IReadOnlyList<HistoryEvent>>.Failure(WinTaskErrorCodes.HistoryUnavailable, "本地历史未启用", "history-query");
         }
 
-        return await _store.QueryEventsAsync(query, cancellationToken).ConfigureAwait(false);
+        return await MeasureQueryAsync(_store.QueryEventsAsync(query, cancellationToken)).ConfigureAwait(false);
     }
 
     public IReadOnlyList<HistoryFramePoint> QueryHotFrames(long fromUnixMs, long toUnixMs) =>
@@ -278,6 +282,19 @@ public sealed class HistoryService : IHistoryService, IAsyncDisposable
         }
 
         _cts.Dispose();
+    }
+
+    private async ValueTask<Result<T>> MeasureQueryAsync<T>(ValueTask<Result<T>> pending)
+    {
+        if (_meters is null)
+        {
+            return await pending.ConfigureAwait(false);
+        }
+
+        long started = Stopwatch.GetTimestamp();
+        Result<T> result = await pending.ConfigureAwait(false);
+        _meters.SqliteQueryMs.Add(Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+        return result;
     }
 
     private bool TryQueryHotFrames(HistoryFrameQuery query, out IReadOnlyList<HistoryFramePoint>? frames)

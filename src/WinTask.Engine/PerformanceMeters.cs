@@ -194,6 +194,9 @@ public sealed class PerformanceMeters
     private long _droppedTicks;
     private long _latePublishes;
     private long _supplementaryPublishes;
+    private long _droppedSamples;
+    private long _leaseLeaks;
+    private long _queueDropped;
 
     public TimingRing UiTickMs { get; } = new(120);
 
@@ -205,11 +208,48 @@ public sealed class PerformanceMeters
 
     public TimingRing TickSlipMs { get; } = new(120);
 
+    /// <summary>Segment: time spent waiting for per-tick sources to complete or reach cutoff.</summary>
+    public TimingRing SourceWaitMs { get; } = new(120);
+
+    /// <summary>Segment: ProcessMetricsTracker.BuildColumns (rates + column writes).</summary>
+    public TimingRing BuildColumnsMs { get; } = new(120);
+
+    /// <summary>Segment: column-buffer copies on publish (base cache / stale replay).</summary>
+    public TimingRing ColumnCopyMs { get; } = new(120);
+
+    /// <summary>Segment: snapshot store publish + observer notification.</summary>
+    public TimingRing PublishMs { get; } = new(120);
+
+    /// <summary>Segment: history capture + enqueue (must stay short; observation only).</summary>
+    public TimingRing HistoryEnqueueMs { get; } = new(120);
+
+    /// <summary>Segment: UI snapshot refresh (lease acquire, projection, grouping hookup).</summary>
+    public TimingRing RefreshMs { get; } = new(120);
+
+    /// <summary>Segment: UI column copy during refresh (removed once immutable projection lands).</summary>
+    public TimingRing ColumnRefreshCopyMs { get; } = new(120);
+
+    /// <summary>Segment: view building (filter/sort/group) for the active page.</summary>
+    public TimingRing ViewBuildMs { get; } = new(120);
+
+    /// <summary>Segment: SQLite read queries (frames/processes/events/lifecycle/status).</summary>
+    public TimingRing SqliteQueryMs { get; } = new(120);
+
+    /// <summary>Segment: SQLite write transactions and maintenance (retention/aggregate).</summary>
+    public TimingRing SqliteWriteMs { get; } = new(120);
+
+    /// <summary>Count of sampling allocation samples skipped because execution resumed on another thread.</summary>
+    public long AllocationSamplesSkipped => Interlocked.Read(ref _allocationSamplesSkipped);
+
+    private long _allocationSamplesSkipped;
+
     public long DroppedTicks => Interlocked.Read(ref _droppedTicks);
 
     public long LatePublishes => Interlocked.Read(ref _latePublishes);
 
     public long SupplementaryPublishes => Interlocked.Read(ref _supplementaryPublishes);
+
+    public void RecordAllocationSampleSkipped() => Interlocked.Increment(ref _allocationSamplesSkipped);
 
     public void RecordDroppedTick() => Interlocked.Increment(ref _droppedTicks);
 
@@ -276,6 +316,15 @@ public sealed class PerformanceMeters
         builder.Append(inv, $"sampling.tickSlipP95Ms={TickSlipMs.P95:0.00}\n");
         builder.Append(inv, $"sampling.latePublishes={LatePublishes}\n");
         builder.Append(inv, $"sampling.supplementaryPublishes={SupplementaryPublishes}\n");
+        builder.Append(inv, $"sampling.sourceMsP95Ms={SourceMs.P95:0.00}\n");
+        builder.Append(inv, $"sampling.sourceWaitP95Ms={SourceWaitMs.P95:0.00}\n");
+        builder.Append(inv, $"sampling.buildColumnsP95Ms={BuildColumnsMs.P95:0.00}\n");
+        builder.Append(inv, $"sampling.columnCopyP95Ms={ColumnCopyMs.P95:0.00}\n");
+        builder.Append(inv, $"sampling.publishP95Ms={PublishMs.P95:0.00}\n");
+        builder.Append(inv, $"sampling.historyEnqueueP95Ms={HistoryEnqueueMs.P95:0.00}\n");
+        builder.Append(inv, $"sampling.sqliteQueryP95Ms={SqliteQueryMs.P95:0.00}\n");
+        builder.Append(inv, $"sampling.sqliteWriteP95Ms={SqliteWriteMs.P95:0.00}\n");
+        builder.Append(inv, $"sampling.allocationSamplesSkipped={AllocationSamplesSkipped}\n");
         return builder.ToString();
     }
 
@@ -305,25 +354,26 @@ public sealed class PerformanceMeters
 
     public void AddSamplingAllocated(long bytes) => Interlocked.Add(ref _samplingAllocatedBytes, bytes);
 
-    public int DroppedSamples { get; private set; }
+    public int DroppedSamples => (int)Interlocked.Read(ref _droppedSamples);
 
-    public int LeaseLeaks { get; private set; }
+    public int LeaseLeaks => (int)Interlocked.Read(ref _leaseLeaks);
 
-    public int QueueDropped { get; private set; }
+    public int QueueDropped => (int)Interlocked.Read(ref _queueDropped);
 
-    public void RecordDroppedSample() => DroppedSamples++;
+    public void RecordDroppedSample() => Interlocked.Increment(ref _droppedSamples);
 
-    public void RecordLeaseLeak() => LeaseLeaks++;
+    public void RecordLeaseLeak() => Interlocked.Increment(ref _leaseLeaks);
 
-    public void RecordQueueDrop() => QueueDropped++;
+    public void RecordQueueDrop() => Interlocked.Increment(ref _queueDropped);
 
     /// <summary>Redacted diagnostics text for the About page "copy diagnostics" action.</summary>
     public string FormatDiagnostics()
     {
         var inv = CultureInfo.InvariantCulture;
-        var builder = new System.Text.StringBuilder(1024);
+        var builder = new System.Text.StringBuilder(1536);
         builder.Append(inv, $"WinTask diagnostics (redacted)\nUI tick P95: {UiTickMs.P95.ToString("0.00", inv)} ms\nFrame P95: {FrameMs.P95.ToString("0.00", inv)} ms\nSnapshot P95: {SnapshotMs.P95.ToString("0.00", inv)} ms\nDropped samples: {DroppedSamples}\nLease leaks: {LeaseLeaks}\nQueue dropped: {QueueDropped}\n");
         builder.Append(inv, $"Dropped ticks: {DroppedTicks}\nTick slip P95: {TickSlipMs.P95.ToString("0.00", inv)} ms\nLate publishes: {LatePublishes}\nSupplementary publishes: {SupplementaryPublishes}\n");
+        builder.Append(inv, $"Build columns P95: {BuildColumnsMs.P95.ToString("0.00", inv)} ms\nColumn copy P95: {ColumnCopyMs.P95.ToString("0.00", inv)} ms\nRefresh P95: {RefreshMs.P95.ToString("0.00", inv)} ms\nHistory enqueue P95: {HistoryEnqueueMs.P95.ToString("0.00", inv)} ms\nSQLite query P95: {SqliteQueryMs.P95.ToString("0.00", inv)} ms\nSQLite write P95: {SqliteWriteMs.P95.ToString("0.00", inv)} ms\n");
         IReadOnlyList<SourceMeter> meters = GetSourceMeters();
         for (int i = 0; i < meters.Count; i++)
         {

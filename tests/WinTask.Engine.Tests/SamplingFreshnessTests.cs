@@ -203,7 +203,76 @@ public sealed class SamplingFreshnessTests
 
         await Assert.That(gpu.Calls).IsEqualTo(2);
         await Assert.That(gpu.Calls).IsLessThan(4);
+        // The late result is merged through the asynchronous supplementary publish path.
+        for (int i = 0; i < 100 && store.Latest!.FindSourceState(SourceNames.Gpu)!.Status != SourceFreshness.Fresh; i++)
+        {
+            await Task.Delay(10);
+        }
+
         await Assert.That(store.Latest!.FindSourceState(SourceNames.Gpu)!.Status).IsEqualTo(SourceFreshness.Fresh);
+    }
+
+    [Test]
+    public async Task Meters_record_segment_timings_and_sampling_allocation_without_negative_values()
+    {
+        var process = new FakeProcessSource { Cpu = Cpu() };
+        process.Processes.Add(Raw(10, 0));
+        var meters = new PerformanceMeters();
+        var store = new SnapshotStore();
+        using var coordinator = new SamplingCoordinator(
+            new SamplingSources(process),
+            store,
+            TimeProvider.System,
+            new SamplingOptions(),
+            meters: meters);
+
+        await Assert.That(await coordinator.SampleOnceAsync()).IsTrue();
+        await Assert.That(meters.SamplingAllocatedBytes).IsGreaterThanOrEqualTo(0);
+        await Assert.That(meters.BuildColumnsMs.Count).IsGreaterThan(0);
+        await Assert.That(meters.ColumnCopyMs.Count).IsGreaterThan(0);
+        await Assert.That(meters.PublishMs.Count).IsGreaterThan(0);
+        await Assert.That(meters.SourceMs.Count).IsGreaterThan(0);
+        await Assert.That(meters.SnapshotMs.Count).IsGreaterThan(0);
+
+        string diagnostics = meters.FormatDiagnostics();
+        await Assert.That(diagnostics).Contains("Build columns P95");
+        await Assert.That(diagnostics).Contains("SQLite query P95");
+        string sourceDiagnostics = meters.FormatSourceDiagnostics();
+        await Assert.That(sourceDiagnostics).Contains("sampling.buildColumnsP95Ms=");
+        await Assert.That(sourceDiagnostics).Contains("sampling.publishP95Ms=");
+    }
+
+    [Test]
+    public async Task Blocking_observer_does_not_delay_sampling_or_hold_the_publish_gate()
+    {
+        var process = new FakeProcessSource { Cpu = Cpu() };
+        process.Processes.Add(Raw(10, 0));
+        var store = new SnapshotStore();
+        using var coordinator = new SamplingCoordinator(
+            new SamplingSources(process),
+            store,
+            TimeProvider.System,
+            new SamplingOptions());
+        using var release = new ManualResetEventSlim(false);
+        int observed = 0;
+        coordinator.SnapshotPublished += _ =>
+        {
+            Interlocked.Increment(ref observed);
+            release.Wait();
+        };
+
+        long started = System.Diagnostics.Stopwatch.GetTimestamp();
+        await Assert.That(await coordinator.SampleOnceAsync()).IsTrue();
+        double elapsedMs = System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+        // The observer is blocked, yet the sampling call returns immediately.
+        await Assert.That(elapsedMs).IsLessThan(2000d);
+        await Assert.That(await coordinator.SampleOnceAsync()).IsTrue();
+
+        release.Set();
+        await coordinator.FlushNotificationsAsync();
+        await Assert.That(Volatile.Read(ref observed)).IsGreaterThanOrEqualTo(1);
+        using SnapshotLease latest = store.AcquireLatest()!;
+        await Assert.That(latest.Snapshot.Sequence).IsGreaterThanOrEqualTo(2);
     }
 
     [Test]

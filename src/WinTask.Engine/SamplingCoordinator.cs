@@ -76,6 +76,12 @@ public sealed class SamplingCoordinator : IDisposable
     private readonly List<SourceMeter> _workerMeters = [];
     private readonly List<ISourceWorker> _triggerBuffer = [];
     private readonly SourceSlot[] _slotBuffer;
+    private readonly Lock _notifyGate = new();
+    private readonly Queue<NotifyItem> _notifyQueue = new();
+    private readonly AutoResetEvent _notifySignal = new(false);
+    private Thread? _notifyThread;
+    private bool _notifyStopped;
+    private const int NotifyQueueCapacity = 64;
     private readonly long[] _publishedSequences;
     private readonly CancellationTokenSource _disposeCts = new();
     private readonly SourceWorker<RawProcessBatch> _ntWorker;
@@ -273,9 +279,7 @@ public sealed class SamplingCoordinator : IDisposable
 
                 try
                 {
-                    long allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
                     await SampleOnceAsync(cancellationToken).ConfigureAwait(false);
-                    _meters.AddSamplingAllocated((long)GC.GetAllocatedBytesForCurrentThread() - allocatedBefore);
                     sampledThisLoop = true;
                 }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -371,6 +375,8 @@ public sealed class SamplingCoordinator : IDisposable
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            long allocMark = GC.GetAllocatedBytesForCurrentThread();
+            int allocThread = Environment.CurrentManagedThreadId;
             EnsureWorkersStarted();
             long nowUnixMs = _timeProvider.GetUtcNow().ToUnixTimeMilliseconds();
             long tickStartTs = _timeProvider.GetTimestamp();
@@ -417,8 +423,11 @@ public sealed class SamplingCoordinator : IDisposable
                 _triggerBuffer[i].Trigger(tick, budgetMs, tickStartMonotonicMs);
             }
 
+            AddSameThreadAllocations(ref allocMark, ref allocThread);
+
             if (_triggerBuffer.Count > 0)
             {
+                long waitStart = _timeProvider.GetTimestamp();
                 try
                 {
                     await waiter.Completion.Task
@@ -443,7 +452,14 @@ public sealed class SamplingCoordinator : IDisposable
 
                     throw;
                 }
+
+                _meters.SourceWaitMs.Add(ElapsedMs(waitStart));
             }
+
+            // Continuation may run on a different thread than the trigger phase; start a fresh
+            // thread-local allocation measurement so bytes from another thread are never mixed in.
+            allocMark = GC.GetAllocatedBytesForCurrentThread();
+            allocThread = Environment.CurrentManagedThreadId;
 
             lock (_sync)
             {
@@ -467,23 +483,66 @@ public sealed class SamplingCoordinator : IDisposable
 
             // Serialize snapshot composition with late-result supplementary publishes.
             await _publishGate.WaitAsync(cancellationToken).ConfigureAwait(false);
-            bool published;
+            ProcessSnapshot? publishedSnapshot = null;
+            bool notifyOwned = false;
             try
             {
-                published = PublishSnapshot(tick, supplementary: false, freshTick: tick);
+                publishedSnapshot = PublishSnapshot(tick, supplementary: false, freshTick: tick);
+                if (publishedSnapshot is not null && HasSnapshotSubscribers)
+                {
+                    // AddRef while the publish gate still protects the snapshot from pool reuse;
+                    // the notification pump takes ownership of this reference.
+                    publishedSnapshot.AddRef();
+                    notifyOwned = true;
+                }
             }
             finally
             {
                 _publishGate.Release();
             }
 
+            AddSameThreadAllocations(ref allocMark, ref allocThread);
             _meters.SnapshotMs.Add(ElapsedMs(tickStartTs));
-            return published;
+            if (publishedSnapshot is not null)
+            {
+                if (notifyOwned)
+                {
+                    NotifySnapshotPublished(publishedSnapshot);
+                }
+
+                return true;
+            }
+
+            return false;
         }
         finally
         {
             _gate.Release();
         }
+    }
+
+    private void AddSameThreadAllocations(ref long mark, ref int threadId)
+    {
+        long current = GC.GetAllocatedBytesForCurrentThread();
+        if (Environment.CurrentManagedThreadId != threadId)
+        {
+            _meters.RecordAllocationSampleSkipped();
+            mark = current;
+            threadId = Environment.CurrentManagedThreadId;
+            return;
+        }
+
+        long delta = current - mark;
+        if (delta < 0)
+        {
+            _meters.RecordAllocationSampleSkipped();
+        }
+        else if (delta > 0)
+        {
+            _meters.AddSamplingAllocated(delta);
+        }
+
+        mark = current;
     }
 
     public void Dispose()
@@ -495,9 +554,41 @@ public sealed class SamplingCoordinator : IDisposable
 
         _disposed = true;
         _disposeCts.Cancel();
+
+        Thread? notifyThread;
+        var pendingNotifications = new List<NotifyItem>();
+        lock (_notifyGate)
+        {
+            _notifyStopped = true;
+            while (_notifyQueue.Count > 0)
+            {
+                pendingNotifications.Add(_notifyQueue.Dequeue());
+            }
+
+            notifyThread = _notifyThread;
+        }
+
+        _notifySignal.Set();
+        for (int i = 0; i < pendingNotifications.Count; i++)
+        {
+            NotifyItem item = pendingNotifications[i];
+            item.Snapshot?.Release();
+            item.Barrier?.TrySetResult();
+        }
+
+        if (notifyThread is not null && notifyThread.IsAlive && notifyThread != Thread.CurrentThread)
+        {
+            notifyThread.Join(500);
+        }
+
         for (int i = 0; i < _workers.Count; i++)
         {
             _workers[i].Dispose();
+        }
+
+        if (notifyThread is null || !notifyThread.IsAlive)
+        {
+            _notifySignal.Dispose();
         }
 
         _disposeCts.Dispose();
@@ -556,6 +647,7 @@ public sealed class SamplingCoordinator : IDisposable
     private void OnSourceCompleted(ISourceWorker worker, SourceCompletion completion)
     {
         SourceMeter meter = _workerMeters[worker.Index];
+        _meters.SourceMs.Add(completion.ElapsedMs);
         if (!completion.Success)
         {
             meter.RecordFailure();
@@ -631,6 +723,8 @@ public sealed class SamplingCoordinator : IDisposable
             }
 
             await _publishGate.WaitAsync(_disposeCts.Token).ConfigureAwait(false);
+            ProcessSnapshot? publishedSnapshot = null;
+            bool notifyOwned = false;
             try
             {
                 long tick;
@@ -645,11 +739,21 @@ public sealed class SamplingCoordinator : IDisposable
                 }
 
                 _meters.RecordSupplementaryPublish();
-                PublishSnapshot(tick, supplementary: true, freshTick: tick);
+                publishedSnapshot = PublishSnapshot(tick, supplementary: true, freshTick: tick);
+                if (publishedSnapshot is not null && HasSnapshotSubscribers)
+                {
+                    publishedSnapshot.AddRef();
+                    notifyOwned = true;
+                }
             }
             finally
             {
                 _publishGate.Release();
+            }
+
+            if (publishedSnapshot is not null && notifyOwned)
+            {
+                NotifySnapshotPublished(publishedSnapshot);
             }
         }
         catch (OperationCanceledException)
@@ -688,11 +792,14 @@ public sealed class SamplingCoordinator : IDisposable
         }
     }
 
-    private bool PublishSnapshot(long tick, bool supplementary, long freshTick)
+    private ProcessSnapshot? PublishSnapshot(long tick, bool supplementary, long freshTick)
     {
         double nowMonotonicMs = ToMonotonicMs(_timeProvider.GetTimestamp());
         SourceRefreshPolicy policy = SourceRefreshPolicy.ForInterval(IntervalMilliseconds);
         int workerCount = _workers.Count;
+        // Capture every worker's latest slot exactly once into an immutable bundle: states, values,
+        // sequence bookkeeping and the snapshot must all describe the same sampling instant even
+        // when a worker completes concurrently.
         for (int i = 0; i < workerCount; i++)
         {
             _slotBuffer[i] = _workers[i].Latest;
@@ -717,7 +824,7 @@ public sealed class SamplingCoordinator : IDisposable
             }
         }
 
-        SourceSlot ntSlot = _ntWorker.Latest;
+        SourceSlot ntSlot = _slotBuffer[_ntWorker.Index];
         SourceSnapshotState ntState = states[_ntWorker.Index];
         bool ntFresh = ntState.Status == SourceFreshness.Fresh;
         bool ntFailed = !ntSlot.HasValue || !ntSlot.LastAttemptSucceeded;
@@ -730,15 +837,15 @@ public sealed class SamplingCoordinator : IDisposable
             _tracker.ResetBaseline();
             _resetNtBaseline = true;
             _ntWasFreshLastTick = false;
-            return false;
+            return null;
         }
 
-        SourceSlot gpuSlot = _gpuWorker?.Latest ?? EmptySlot(SourceNames.Gpu);
-        SourceSlot diskSlot = _diskWorker?.Latest ?? EmptySlot(SourceNames.Disk);
-        SourceSlot networkSlot = _networkWorker?.Latest ?? EmptySlot(SourceNames.Network);
-        SourceSlot etwSlot = _etwWorker?.Latest ?? EmptySlot(SourceNames.EtwNetwork);
-        SourceSlot batterySlot = _batteryWorker?.Latest ?? EmptySlot(SourceNames.Battery);
-        SourceSlot workUnitSlot = _workUnitWorker?.Latest ?? EmptySlot(SourceNames.WorkUnit);
+        SourceSlot gpuSlot = _gpuWorker is null ? EmptySlot(SourceNames.Gpu) : _slotBuffer[_gpuWorker.Index];
+        SourceSlot diskSlot = _diskWorker is null ? EmptySlot(SourceNames.Disk) : _slotBuffer[_diskWorker.Index];
+        SourceSlot networkSlot = _networkWorker is null ? EmptySlot(SourceNames.Network) : _slotBuffer[_networkWorker.Index];
+        SourceSlot etwSlot = _etwWorker is null ? EmptySlot(SourceNames.EtwNetwork) : _slotBuffer[_etwWorker.Index];
+        SourceSlot batterySlot = _batteryWorker is null ? EmptySlot(SourceNames.Battery) : _slotBuffer[_batteryWorker.Index];
+        SourceSlot workUnitSlot = _workUnitWorker is null ? EmptySlot(SourceNames.WorkUnit) : _slotBuffer[_workUnitWorker.Index];
 
         GpuBatch? gpu = UsableValue<GpuBatch>(gpuSlot, StateOf(states, _gpuWorker));
         IReadOnlyList<DiskDeviceMetrics>? disks = UsableValue<IReadOnlyList<DiskDeviceMetrics>>(diskSlot, StateOf(states, _diskWorker));
@@ -772,6 +879,7 @@ public sealed class SamplingCoordinator : IDisposable
             try
             {
                 double deltaSeconds = ComputeNtDelta(ntSlot);
+                long buildStart = _timeProvider.GetTimestamp();
                 rowCount = _tracker.BuildColumns(
                     ntBatch,
                     gpu,
@@ -780,6 +888,7 @@ public sealed class SamplingCoordinator : IDisposable
                     deltaSeconds,
                     snapshot.Columns,
                     workUnit);
+                _meters.BuildColumnsMs.Add(ElapsedMs(buildStart));
                 snapshot.SetCount(rowCount);
                 cpu = ntBatch.Cpu with
                 {
@@ -792,7 +901,9 @@ public sealed class SamplingCoordinator : IDisposable
                 snapshot.Sources = _health.SnapshotAll();
                 snapshot.SourceStates = states;
 
+                long copyStart = _timeProvider.GetTimestamp();
                 _baseColumns.CopyFrom(snapshot.Columns, rowCount);
+                _meters.ColumnCopyMs.Add(ElapsedMs(copyStart));
                 _baseCount = rowCount;
                 _baseCpu = ntBatch.Cpu;
                 _baseMemory = ntBatch.Memory;
@@ -820,7 +931,9 @@ public sealed class SamplingCoordinator : IDisposable
                 Math.Max(_baseCount, 64));
             try
             {
+                long copyStart = _timeProvider.GetTimestamp();
                 snapshot.Columns.CopyFrom(_baseColumns, _baseCount);
+                _meters.ColumnCopyMs.Add(ElapsedMs(copyStart));
                 snapshot.SetCount(_baseCount);
                 _tracker.ApplyOverlays(snapshot.Columns, _baseCount, gpu, etw, workUnit);
                 rowCount = _baseCount;
@@ -848,6 +961,11 @@ public sealed class SamplingCoordinator : IDisposable
             }
         }
 
+        long publishStart = _timeProvider.GetTimestamp();
+        _store.Publish(snapshot);
+        _meters.PublishMs.Add(ElapsedMs(publishStart));
+
+        // Sequence bookkeeping advances only after the store accepted the snapshot.
         for (int i = 0; i < workerCount; i++)
         {
             _publishedSequences[i] = _slotBuffer[i].Sequence;
@@ -862,18 +980,158 @@ public sealed class SamplingCoordinator : IDisposable
         }
 
         _metadata?.RequestPrefetch(snapshot.Columns, rowCount);
-        _store.Publish(snapshot);
-        try
+        return snapshot;
+    }
+
+    /// <summary>
+    /// Hands the snapshot notification to a single ordered background pump so a slow observer can
+    /// never delay the next sampling tick or hold the publish gate. Takes ownership of one
+    /// snapshot reference which is released after the handlers return.
+    /// </summary>
+    private void NotifySnapshotPublished(ProcessSnapshot snapshot)
+    {
+        bool discarded = false;
+        lock (_notifyGate)
         {
-            SnapshotPublished?.Invoke(snapshot);
-        }
-        catch (Exception ex) when (ex is not OutOfMemoryException)
-        {
-            // Observers (history, diagnosis) must never break the sampling loop.
+            if (_notifyStopped)
+            {
+                discarded = true;
+            }
+            else
+            {
+                while (_notifyQueue.Count >= NotifyQueueCapacity)
+                {
+                    NotifyItem dropped = _notifyQueue.Dequeue();
+                    if (dropped.Snapshot is not null)
+                    {
+                        dropped.Snapshot.Release();
+                        _meters.RecordQueueDrop();
+                    }
+                    else
+                    {
+                        dropped.Barrier?.TrySetResult();
+                    }
+                }
+
+                _notifyQueue.Enqueue(new NotifyItem(snapshot, null));
+                if (_notifyThread is null)
+                {
+                    _notifyThread = new Thread(NotificationPumpLoop)
+                    {
+                        IsBackground = true,
+                        Name = "WinTask-SnapshotNotify",
+                    };
+                    _notifyThread.Start();
+                }
+            }
         }
 
-        return true;
+        if (discarded)
+        {
+            snapshot.Release();
+            return;
+        }
+
+        _notifySignal.Set();
     }
+
+    private bool HasSnapshotSubscribers => SnapshotPublished is not null;
+
+    /// <summary>
+    /// Waits until all snapshot notifications enqueued before this call have been dispatched.
+    /// Intended for deterministic tests and shutdown checks; never called on the sampling loop.
+    /// </summary>
+    public Task FlushNotificationsAsync()
+    {
+        var barrier = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        lock (_notifyGate)
+        {
+            if (_notifyStopped || _notifyThread is null || !_notifyThread.IsAlive)
+            {
+                return Task.CompletedTask;
+            }
+
+            _notifyQueue.Enqueue(new NotifyItem(null, barrier));
+        }
+
+        _notifySignal.Set();
+        return barrier.Task;
+    }
+
+    private void NotificationPumpLoop()
+    {
+        while (true)
+        {
+            NotifyItem item = default;
+            bool hasItem = false;
+            lock (_notifyGate)
+            {
+                if (_notifyQueue.Count > 0)
+                {
+                    item = _notifyQueue.Dequeue();
+                    hasItem = true;
+                }
+                else if (_notifyStopped)
+                {
+                    return;
+                }
+            }
+
+            if (!hasItem)
+            {
+                try
+                {
+                    _notifySignal.WaitOne();
+                }
+                catch (ObjectDisposedException)
+                {
+                    return;
+                }
+
+                continue;
+            }
+
+            if (item.Snapshot is { } snapshot)
+            {
+                try
+                {
+                    InvokeSnapshotHandlers(snapshot);
+                }
+                finally
+                {
+                    snapshot.Release();
+                }
+            }
+            else
+            {
+                item.Barrier?.TrySetResult();
+            }
+        }
+    }
+
+    private void InvokeSnapshotHandlers(ProcessSnapshot snapshot)
+    {
+        Action<ProcessSnapshot>? handlers = SnapshotPublished;
+        if (handlers is null)
+        {
+            return;
+        }
+
+        Delegate[] invocationList = handlers.GetInvocationList();
+        for (int i = 0; i < invocationList.Length; i++)
+        {
+            try
+            {
+                ((Action<ProcessSnapshot>)invocationList[i])(snapshot);
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                // Observers (history, diagnosis) must never break sampling or the notify pump.
+            }
+        }
+    }
+
+    private readonly record struct NotifyItem(ProcessSnapshot? Snapshot, TaskCompletionSource? Barrier);
 
     private double ComputeNtDelta(SourceSlot ntSlot)
     {

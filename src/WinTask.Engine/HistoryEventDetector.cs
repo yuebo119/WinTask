@@ -42,6 +42,12 @@ public sealed class HistoryEventDetector
         ArgumentNullException.ThrowIfNull(frame);
         lock (_gate)
         {
+            // Duplicate/replayed timestamps must not advance debounce windows or emit duplicate events.
+            if (_lastFrameTimestampMs > 0 && timestampUnixMs <= _lastFrameTimestampMs)
+            {
+                return null;
+            }
+
             List<HistoryEvent>? events = null;
             long ts = timestampUnixMs;
 

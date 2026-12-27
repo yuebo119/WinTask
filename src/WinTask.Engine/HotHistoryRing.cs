@@ -71,21 +71,36 @@ public sealed class HotHistoryRing
         lock (_gate)
         {
             Array.Clear(_frames);
+            Array.Clear(_samples);
             Array.Clear(_sampleCounts);
             _next = 0;
             _count = 0;
         }
     }
 
-    public void Record(HistoryFramePoint frame, ReadOnlySpan<HistoryProcessSample> samples)
+    /// <summary>
+    /// Appends one frame. Returns false (without overwriting history) when the frame timestamp is
+    /// not newer than the newest recorded sample, keeping the ring strictly monotonic.
+    /// </summary>
+    public bool Record(HistoryFramePoint frame, ReadOnlySpan<HistoryProcessSample> samples)
     {
         ArgumentNullException.ThrowIfNull(frame);
         int take = Math.Min(samples.Length, MaxSamplesPerFrame);
         lock (_gate)
         {
+            if (_count > 0)
+            {
+                int last = (_next - 1 + CapacitySeconds) % CapacitySeconds;
+                if (_frames[last] is { } newest && frame.TimestampUnixMs <= newest.TimestampUnixMs)
+                {
+                    return false;
+                }
+            }
+
             int slot = _next;
             _frames[slot] = frame;
             HistoryProcessSample[] buffer = _samples[slot] ??= new HistoryProcessSample[MaxSamplesPerFrame];
+            int previousCount = _sampleCounts[slot];
             int written = 0;
             for (int i = 0; i < take; i++)
             {
@@ -95,12 +110,20 @@ public sealed class HotHistoryRing
                 }
             }
 
+            // Release stale string references left in the reused slot beyond the new frame.
+            if (previousCount > written)
+            {
+                Array.Clear(buffer, written, previousCount - written);
+            }
+
             _sampleCounts[slot] = written;
             _next = (_next + 1) % CapacitySeconds;
             if (_count < CapacitySeconds)
             {
                 _count++;
             }
+
+            return true;
         }
     }
 

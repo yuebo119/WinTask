@@ -5,6 +5,7 @@ using System.IO.Compression;
 using System.Linq;
 using System.Text.Json;
 using System.Threading.Tasks;
+using Microsoft.Data.Sqlite;
 using WinTask.Domain;
 using WinTask.Storage;
 
@@ -476,10 +477,13 @@ public sealed class HistoryStoreTests : IDisposable
 
         long baseTs = time.GetUtcNow().ToUnixTimeMilliseconds();
         await sampler.SampleOnceAsync();
+        await sampler.FlushNotificationsAsync();
         time.Advance(TimeSpan.FromSeconds(1));
         await sampler.SampleOnceAsync();
+        await sampler.FlushNotificationsAsync();
         time.Advance(TimeSpan.FromSeconds(4));
         await sampler.SampleOnceAsync();
+        await sampler.FlushNotificationsAsync();
         await store.FlushAsync();
 
         await Assert.That(recorder.Hot.Count).IsEqualTo(3);
@@ -554,6 +558,157 @@ public sealed class HistoryStoreTests : IDisposable
         IReadOnlyList<HistoryProcessAggregate> hot = ring.QueryProcesses(baseTs - 1000, baseTs + 10_000, 10);
         await Assert.That(hot.Count).IsEqualTo(1);
         await Assert.That(hot[0].Name).IsEqualTo("demo.exe");
+    }
+
+    [Test]
+    public async Task Write_failure_is_reported_retried_and_not_counted_as_written()
+    {
+        Result<SqliteHistoryStore> opened = SqliteHistoryStore.TryOpen(DbPath);
+        await Assert.That(opened.IsSuccess).IsTrue();
+        await using SqliteHistoryStore store = opened.Value;
+
+        await using (var control = new SqliteConnection(new SqliteConnectionStringBuilder
+        {
+            DataSource = DbPath,
+            Mode = SqliteOpenMode.ReadWrite,
+            Pooling = false,
+        }.ToString()))
+        {
+            control.Open();
+            using SqliteCommand trigger = control.CreateCommand();
+            trigger.CommandText = "CREATE TRIGGER fail_frames BEFORE INSERT ON frames BEGIN SELECT RAISE(ABORT, 'injected'); END;";
+            trigger.ExecuteNonQuery();
+        }
+
+        long ts = 1_800_000_000_000;
+        Result<bool> failed = await store.AppendAsync(new HistoryWriteBatch(
+            new HistoryFramePoint(ts, 10, 50, 8_000, 16_000, 0, 0, 0, 0, 0, 0, 100)));
+        await Assert.That(failed.IsSuccess).IsFalse();
+        await Assert.That(store.WrittenBatches).IsEqualTo(0);
+        await Assert.That(store.FailedWrites).IsGreaterThanOrEqualTo(1);
+        await Assert.That(store.RetriedWrites).IsGreaterThanOrEqualTo(1);
+
+        Result<HistoryStatus> status = await store.GetStatusAsync();
+        await Assert.That(status.IsSuccess).IsTrue();
+        await Assert.That(status.Value.PartialData).IsTrue();
+        await Assert.That(status.Value.FailedWrites).IsGreaterThanOrEqualTo(1);
+        await Assert.That(status.Value.LastError).IsNotNull();
+
+        await using (var control = new SqliteConnection(new SqliteConnectionStringBuilder
+        {
+            DataSource = DbPath,
+            Mode = SqliteOpenMode.ReadWrite,
+            Pooling = false,
+        }.ToString()))
+        {
+            control.Open();
+            using SqliteCommand drop = control.CreateCommand();
+            drop.CommandText = "DROP TRIGGER fail_frames;";
+            drop.ExecuteNonQuery();
+        }
+
+        Result<bool> recovered = await store.AppendAsync(new HistoryWriteBatch(
+            new HistoryFramePoint(ts + 5_000, 20, 50, 8_000, 16_000, 0, 0, 0, 0, 0, 0, 100)));
+        await Assert.That(recovered.IsSuccess).IsTrue();
+        await Assert.That(store.WrittenBatches).IsEqualTo(1);
+
+        // The failure stays observable after recovery instead of being silently cleared.
+        Result<HistoryStatus> after = await store.GetStatusAsync();
+        await Assert.That(after.IsSuccess).IsTrue();
+        await Assert.That(after.Value.PartialData).IsTrue();
+        await Assert.That(after.Value.LastError).IsNotNull();
+        await Assert.That(after.Value.FailedWrites).IsGreaterThanOrEqualTo(1);
+    }
+
+    [Test]
+    public async Task Capacity_cleanup_deletes_only_needed_oldest_data_and_shrinks_file()
+    {
+        Result<SqliteHistoryStore> opened = SqliteHistoryStore.TryOpen(DbPath, queueCapacity: 256);
+        await Assert.That(opened.IsSuccess).IsTrue();
+        await using SqliteHistoryStore store = opened.Value;
+
+        long now = 1_800_000_000_000;
+        const int days = 6;
+        const int pointsPerDay = 24;
+        long firstTs = now - (days * 86_400_000L);
+        for (int day = 0; day < days; day++)
+        {
+            long dayStart = firstTs + (day * 86_400_000L);
+            for (int p = 0; p < pointsPerDay; p++)
+            {
+                long ts = dayStart + (p * 3_600_000L);
+                var samples = new HistoryProcessSample[24];
+                for (int s = 0; s < samples.Length; s++)
+                {
+                    samples[s] = new HistoryProcessSample(
+                        ts,
+                        Key((uint)(s + 1), 10_000 + s),
+                        "proc-" + s.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                        5 + s,
+                        100_000 + (s * 4096L),
+                        100,
+                        0.5,
+                        1,
+                        ProcessPowerLevel.Low);
+                }
+
+                await Assert.That(store.TryEnqueue(new HistoryWriteBatch(
+                    new HistoryFramePoint(ts, 20, 50, 8_000, 16_000, 10, 2, 1, 100, 200, 5, 80),
+                    samples))).IsTrue();
+            }
+        }
+
+        await Assert.That((await store.FlushAsync()).IsSuccess).IsTrue();
+        await using (var check = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = DbPath, Mode = SqliteOpenMode.ReadOnly, Pooling = false }.ToString()))
+        {
+            check.Open();
+            using SqliteCommand vacuum = check.CreateCommand();
+            vacuum.CommandText = "PRAGMA auto_vacuum;";
+            await Assert.That(Convert.ToInt64(vacuum.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture)).IsEqualTo(2L);
+        }
+
+        // Consolidate WAL into the main file first so the capacity baseline reflects on-disk size.
+        Result<HistoryRetentionResult> baseline = await store.ApplyRetentionAsync(
+            new HistoryRetentionRequest(now, RetentionDays: 30, MaxSizeBytes: long.MaxValue / 2, AggregateMinutes: false));
+        await Assert.That(baseline.IsSuccess).IsTrue();
+        long sizeBefore = baseline.Value.SizeBytesAfter;
+        int framesBefore = (await store.GetStatusAsync()).Value.FrameCount;
+        long target = sizeBefore - (sizeBefore / 6);
+        Result<HistoryRetentionResult> retention = await store.ApplyRetentionAsync(
+            new HistoryRetentionRequest(now, RetentionDays: 30, MaxSizeBytes: target, AggregateMinutes: false));
+        await Assert.That(retention.IsSuccess).IsTrue();
+        await Assert.That(retention.Value.DeletedFrames).IsGreaterThan(0);
+        await Assert.That(retention.Value.DeletedFrames).IsLessThan(framesBefore);
+        await Assert.That(retention.Value.SizeBytesAfter).IsLessThan(sizeBefore);
+        await Assert.That(retention.Value.SizeTargetMet).IsTrue();
+
+        // Newest data survives capacity cleanup.
+        Result<IReadOnlyList<HistoryFramePoint>> newest = await store.QueryFramesAsync(
+            new HistoryFrameQuery(now - 86_400_000L, now + 1_000, MaxPoints: 600));
+        await Assert.That(newest.IsSuccess).IsTrue();
+        await Assert.That(newest.Value.Count).IsGreaterThan(0);
+        long newestTs = newest.Value[^1].TimestampUnixMs;
+        await Assert.That(newestTs).IsGreaterThan(now - 2 * 86_400_000L);
+    }
+
+    [Test]
+    public async Task Hot_ring_keeps_timestamps_monotonic_and_clears_sample_references()
+    {
+        var ring = new HotHistoryRing();
+        var key = Key(7);
+        var frame1 = new HistoryFramePoint(10_000, 10, 50, 8_000, 16_000, 0, 0, 0, 0, 0, 0, 100);
+        var sample1 = new HistoryProcessSample(10_000, key, "old-name", 10, 100, 0, 0, 0, null);
+        await Assert.That(ring.Record(frame1, [sample1])).IsTrue();
+        // Duplicate/older timestamp is rejected without overwriting history.
+        await Assert.That(ring.Record(frame1, [sample1])).IsFalse();
+        await Assert.That(ring.Count).IsEqualTo(1);
+
+        var frame2 = new HistoryFramePoint(15_000, 20, 50, 8_000, 16_000, 0, 0, 0, 0, 0, 0, 100);
+        await Assert.That(ring.Record(frame2, [])).IsTrue();
+        await Assert.That(ring.Count).IsEqualTo(2);
+        ring.Clear();
+        await Assert.That(ring.Count).IsEqualTo(0);
+        await Assert.That(ring.QueryFrames(0, 100_000).Count).IsEqualTo(0);
     }
 
     [Test]

@@ -71,12 +71,14 @@ public sealed record HistoryFramePoint(
             }
         }
 
+        // A ready adapter reporting 0 bytes/second is a real zero, not missing data. Only when
+        // there are no usable adapters at all is the frame network field N/A (null).
         double? netSend = null;
         double? netRecv = null;
         for (int i = 0; i < system.NetworkAdapters.Count; i++)
         {
             NetworkAdapterMetrics adapter = system.NetworkAdapters[i];
-            if (adapter.SendBytesPerSecond != 0 || adapter.ReceiveBytesPerSecond != 0)
+            if (IsAdapterUsable(adapter))
             {
                 netSend = (netSend ?? 0) + adapter.SendBytesPerSecond;
                 netRecv = (netRecv ?? 0) + adapter.ReceiveBytesPerSecond;
@@ -108,6 +110,9 @@ public sealed record HistoryFramePoint(
             gpu,
             battery);
     }
+
+    private static bool IsAdapterUsable(NetworkAdapterMetrics adapter) =>
+        adapter.SendMbps.HasValue && adapter.ReceiveMbps.HasValue;
 }
 
 /// <summary>One per-process sample captured with a history frame.</summary>
@@ -218,7 +223,9 @@ public sealed record HistoryStatus(
     long DroppedWrites,
     string? LastError,
     bool PartialData,
-    bool MinuteAggregation)
+    bool MinuteAggregation,
+    long FailedWrites = 0,
+    long RetriedWrites = 0)
 {
     public static HistoryStatus Empty(bool enabled = false) =>
         new(enabled, string.Empty, 0, null, null, 7, 2L * 1024 * 1024 * 1024, 0, 0, 0, 0, 0, null, false, true);
@@ -282,7 +289,9 @@ public sealed record HistoryRetentionResult(
     int AggregatedFrames,
     int AggregatedProcesses,
     long SizeBytesAfter,
-    long? EarliestUnixMsAfter);
+    long? EarliestUnixMsAfter,
+    bool SizeTargetMet = true,
+    string? CapacityStopReason = null);
 
 public sealed record HistoryDeleteResult(int DeletedFrames, int DeletedSamples, int DeletedEvents, int DeletedLifecycle);
 

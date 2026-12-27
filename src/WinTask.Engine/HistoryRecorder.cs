@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Threading;
 using WinTask.Domain;
@@ -7,9 +8,10 @@ using WinTask.Domain;
 namespace WinTask.Engine;
 
 /// <summary>
-/// Observes published snapshots on the sampling thread. Records every sample in the 10-minute
-/// in-memory ring and enqueues a 5-second frame (system metrics + Top-N/watched processes)
-/// to the single history writer without blocking sampling or disk I/O.
+/// Observes published snapshots off the sampling thread (on the notification pump). Records each
+/// fresh NT-base sample in the 10-minute in-memory ring and enqueues a 5-second frame (system
+/// metrics + Top-N/watched processes) to the single history writer without blocking sampling or
+/// disk I/O. Stale replays and duplicate timestamps are ignored.
 /// </summary>
 public sealed class HistoryRecorder : IDisposable
 {
@@ -20,29 +22,45 @@ public sealed class HistoryRecorder : IDisposable
     private readonly IHistoryStore _store;
     private readonly HistorySettings _settings;
     private readonly IProcessLifecycleSource? _lifecycleSource;
+    private readonly PerformanceMeters? _meters;
     private readonly HotHistoryRing _hot = new();
     private readonly HistoryEventDetector _detector = new();
     private readonly HashSet<ProcessKey> _known = new();
     private readonly HashSet<ProcessKey> _seen = new();
     private readonly Dictionary<ProcessKey, string> _knownNames = new();
     private readonly List<HistoryProcessSample> _samples = new(512);
+    private readonly List<HistoryProcessSample> _ranked = new(HotHistoryRing.MaxSamplesPerFrame);
     private readonly List<HistoryProcessSample> _warm = new(128);
     private readonly List<HistoryProcessSample> _hotSamples = new(HotHistoryRing.MaxSamplesPerFrame);
     private readonly List<HistoryProcessLifecycle> _pendingLifecycle = new();
     private readonly List<HistoryEvent> _pendingEvents = new();
     private SamplingCoordinator? _sampler;
-    private long _lastWarmWriteUnixMs;
+    private long _lastWarmWriteMonotonicMs;
+    private long _lastRecordedUnixMs;
     private long _lastSnapshotUnixMs;
+    private long _ignoredStaleFrames;
+    private long _ignoredDuplicateFrames;
     private bool _disposed;
 
-    public HistoryRecorder(IHistoryStore store, HistorySettings settings, IProcessLifecycleSource? lifecycleSource = null)
+    public HistoryRecorder(
+        IHistoryStore store,
+        HistorySettings settings,
+        IProcessLifecycleSource? lifecycleSource = null,
+        PerformanceMeters? meters = null)
     {
         ArgumentNullException.ThrowIfNull(store);
         ArgumentNullException.ThrowIfNull(settings);
         _store = store;
         _settings = settings;
         _lifecycleSource = lifecycleSource;
+        _meters = meters;
     }
+
+    /// <summary>Frames skipped because the NT process skeleton was stale/supplementary.</summary>
+    public long IgnoredStaleFrames => Volatile.Read(ref _ignoredStaleFrames);
+
+    /// <summary>Frames skipped because their timestamp was not newer than the last recorded frame.</summary>
+    public long IgnoredDuplicateFrames => Volatile.Read(ref _ignoredDuplicateFrames);
 
     public HotHistoryRing Hot => _hot;
 
@@ -108,12 +126,29 @@ public sealed class HistoryRecorder : IDisposable
             return;
         }
 
+        if (!IsNtFresh(snapshot))
+        {
+            Interlocked.Increment(ref _ignoredStaleFrames);
+            return;
+        }
+
+        if (ts <= _lastRecordedUnixMs)
+        {
+            // Duplicate or replayed timestamp (stale replay, supplementary publish or manual re-tick).
+            Interlocked.Increment(ref _ignoredDuplicateFrames);
+            return;
+        }
+
+        _lastRecordedUnixMs = ts;
         Volatile.Write(ref _lastSnapshotUnixMs, ts);
         HistoryFramePoint frame = HistoryFramePoint.FromSystemMetrics(ts, snapshot.System);
         ProcessColumns columns = snapshot.Columns;
         int count = snapshot.Count;
         _samples.Clear();
         _seen.Clear();
+        _ranked.Clear();
+        int warmSetting = _settings.TopProcessCount;
+        int rankCapacity = Math.Max(HotHistoryRing.MaxSamplesPerFrame, warmSetting > 0 ? warmSetting : 0);
 
         for (int i = 0; i < count; i++)
         {
@@ -143,7 +178,7 @@ public sealed class HistoryRecorder : IDisposable
                     IsRedacted: true));
             }
 
-            _samples.Add(new HistoryProcessSample(
+            var sample = new HistoryProcessSample(
                 ts,
                 key,
                 name,
@@ -152,7 +187,9 @@ public sealed class HistoryRecorder : IDisposable
                 row.DiskBytesPerSecond,
                 row.NetworkMbps,
                 row.GpuPercent,
-                row.Power));
+                row.Power);
+            _samples.Add(sample);
+            InsertRanked(sample, rankCapacity);
         }
 
         if (_known.Count > _seen.Count)
@@ -179,23 +216,12 @@ public sealed class HistoryRecorder : IDisposable
         }
 
         DrainLifecycleSource(ts);
-        _samples.Sort(static (a, b) =>
-        {
-            int cmp = (b.CpuPercent ?? -1).CompareTo(a.CpuPercent ?? -1);
-            if (cmp != 0)
-            {
-                return cmp;
-            }
-
-            return (b.MemoryBytes ?? 0).CompareTo(a.MemoryBytes ?? 0);
-        });
-
-        HistoryProcessSample? top = _samples.Count > 0 ? _samples[0] : null;
+        HistoryProcessSample? top = _ranked.Count > 0 ? _ranked[0] : null;
         _hotSamples.Clear();
-        int hotCount = Math.Min(_samples.Count, HotHistoryRing.MaxSamplesPerFrame);
+        int hotCount = Math.Min(_ranked.Count, HotHistoryRing.MaxSamplesPerFrame);
         for (int i = 0; i < hotCount; i++)
         {
-            _hotSamples.Add(_samples[i]);
+            _hotSamples.Add(_ranked[i]);
         }
 
         _hot.Record(frame, CollectionsMarshal.AsSpan(_hotSamples));
@@ -212,19 +238,31 @@ public sealed class HistoryRecorder : IDisposable
             }
         }
 
-        if (_lastWarmWriteUnixMs != 0 && ts - _lastWarmWriteUnixMs < WarmIntervalMs)
+        // Warm persistence uses a monotonic 5-second cadence so wall-clock rollback cannot stall
+        // history writes or trigger duplicate frames.
+        long monotonicMs = snapshot.TimestampMonotonicMs;
+        if (_lastWarmWriteMonotonicMs != 0
+            && (monotonicMs <= _lastWarmWriteMonotonicMs || monotonicMs - _lastWarmWriteMonotonicMs < WarmIntervalMs))
         {
             return;
         }
 
-        _lastWarmWriteUnixMs = ts;
+        _lastWarmWriteMonotonicMs = monotonicMs;
         _warm.Clear();
-        int topProcessCount = _settings.TopProcessCount <= 0
-            ? _samples.Count
-            : Math.Min(_settings.TopProcessCount, _samples.Count);
-        for (int i = 0; i < topProcessCount; i++)
+        if (warmSetting <= 0)
         {
-            _warm.Add(_samples[i]);
+            for (int i = 0; i < _samples.Count; i++)
+            {
+                _warm.Add(_samples[i]);
+            }
+        }
+        else
+        {
+            int topProcessCount = Math.Min(warmSetting, _ranked.Count);
+            for (int i = 0; i < topProcessCount; i++)
+            {
+                _warm.Add(_ranked[i]);
+            }
         }
 
         if (_settings.WatchedProcesses.Count > 0)
@@ -237,7 +275,7 @@ public sealed class HistoryRecorder : IDisposable
                     continue;
                 }
 
-                for (int i = topProcessCount; i < _samples.Count; i++)
+                for (int i = 0; i < _samples.Count; i++)
                 {
                     if (_samples[i].Key == watchedKey)
                     {
@@ -253,9 +291,68 @@ public sealed class HistoryRecorder : IDisposable
         IReadOnlyList<HistoryEvent>? pendingEvents = _pendingEvents.Count > 0 ? _pendingEvents.ToArray() : null;
         _pendingLifecycle.Clear();
         _pendingEvents.Clear();
-        _store.TryEnqueue(new HistoryWriteBatch(frame, samplesCopy, lifecycle, pendingEvents));
+        long enqueueStart = Stopwatch.GetTimestamp();
+        bool enqueued = _store.TryEnqueue(new HistoryWriteBatch(frame, samplesCopy, lifecycle, pendingEvents));
+        _meters?.HistoryEnqueueMs.Add(Stopwatch.GetElapsedTime(enqueueStart).TotalMilliseconds);
+        if (!enqueued)
+        {
+            _meters?.RecordQueueDrop();
+            return;
+        }
+
         CapturedFrames++;
         EnqueuedBatches++;
+    }
+
+    private static bool IsNtFresh(ProcessSnapshot snapshot)
+    {
+        IReadOnlyList<SourceSnapshotState> states = snapshot.SourceStates;
+        if (states.Count == 0)
+        {
+            return true;
+        }
+
+        for (int i = 0; i < states.Count; i++)
+        {
+            if (string.Equals(states[i].SourceName, SourceNames.NtSnapshot, StringComparison.Ordinal))
+            {
+                return states[i].Status == SourceFreshness.Fresh;
+            }
+        }
+
+        return true;
+    }
+
+    private void InsertRanked(in HistoryProcessSample sample, int capacity)
+    {
+        int index = _ranked.Count;
+        while (index > 0 && IsBetter(sample, _ranked[index - 1]))
+        {
+            index--;
+        }
+
+        if (index >= capacity)
+        {
+            return;
+        }
+
+        if (_ranked.Count >= capacity)
+        {
+            _ranked.RemoveAt(capacity - 1);
+        }
+
+        _ranked.Insert(index, sample);
+    }
+
+    private static bool IsBetter(in HistoryProcessSample candidate, in HistoryProcessSample existing)
+    {
+        int cpu = (candidate.CpuPercent ?? -1d).CompareTo(existing.CpuPercent ?? -1d);
+        if (cpu != 0)
+        {
+            return cpu > 0;
+        }
+
+        return (candidate.MemoryBytes ?? 0) > (existing.MemoryBytes ?? 0);
     }
 
     private void DrainLifecycleSource(long ts)
