@@ -83,6 +83,37 @@ public sealed class CpuFrequencySamplerTests
     }
 
     [Test]
+    public async Task Sampler_publishes_total_instance_frequency_separately_from_per_core_average()
+    {
+        using var sampler = new CpuFrequencySampler(2);
+        long at = Stopwatch.Frequency * 60;
+        bool published = sampler.TryPublishSample(
+            [("0,0", 100d), ("0,1", 50d), ("_Total", 180d)],
+            [("0,0", 3000d), ("0,1", 3000d), ("_Total", 2500d)],
+            at);
+        await Assert.That(published).IsTrue();
+        await Assert.That(sampler.TryGetFresh(at + 1, CpuFrequencyFreshness.MaxAgeMs, out CpuFrequencySnapshot? snapshot)).IsTrue();
+        await Assert.That(snapshot!.Values[0]).IsEqualTo(3000d);
+        await Assert.That(snapshot.Values[1]).IsEqualTo(1500d);
+        await Assert.That(snapshot.TotalMhz).IsEqualTo(4500d).Because("_Total Processor Frequency × % Processor Performance matches Windows Task Manager Speed");
+        await Assert.That(snapshot.MeasuredBaseMhz).IsEqualTo(3000d).Because("measured base averages only per-core Processor Frequency instances, not _Total");
+    }
+
+    [Test]
+    public async Task Sampler_can_publish_with_only_the_total_instance()
+    {
+        using var sampler = new CpuFrequencySampler(2);
+        long at = Stopwatch.Frequency * 70;
+        bool published = sampler.TryPublishSample([("_Total", 180d)], [("_Total", 2500d)], at);
+        await Assert.That(published).IsTrue();
+        await Assert.That(sampler.TryGetFresh(at + 1, CpuFrequencyFreshness.MaxAgeMs, out CpuFrequencySnapshot? snapshot)).IsTrue();
+        await Assert.That(snapshot!.TotalMhz).IsEqualTo(4500d);
+        await Assert.That(snapshot.Values.Length).IsEqualTo(2);
+        await Assert.That(snapshot.Values[0]).IsNull();
+        await Assert.That(snapshot.Values[1]).IsNull();
+    }
+
+    [Test]
     public async Task Sampler_does_not_publish_when_no_current_frequency_is_valid()
     {
         using var sampler = new CpuFrequencySampler(2);

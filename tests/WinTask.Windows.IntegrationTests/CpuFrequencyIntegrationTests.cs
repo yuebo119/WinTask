@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -9,28 +10,7 @@ namespace WinTask.Windows.IntegrationTests;
 
 public sealed class CpuFrequencyIntegrationTests
 {
-    private static double? AverageCounter(nint counter, ref byte[]? scratch)
-    {
-        System.Collections.Generic.List<(string Name, double Value)> values = PdhUtil.ReadArray(counter, ref scratch);
-        double sum = 0;
-        int count = 0;
-        for (int i = 0; i < values.Count; i++)
-        {
-            if (values[i].Name.Contains("_Total", StringComparison.OrdinalIgnoreCase)
-                || !double.IsFinite(values[i].Value)
-                || values[i].Value <= 0)
-            {
-                continue;
-            }
-
-            sum += values[i].Value;
-            count++;
-        }
-
-        return count > 0 ? sum / count : null;
-    }
-
-    private static (double? Performance, double? Frequency) ReadPdhReference()
+    private static (double? TotalCurrentMhz, double? CoreAverageMhz) ReadPdhReference()
     {
         nint query = 0;
         if (NativeMethods.PdhOpenQueryW(null, 0, out query) != 0 || query == 0)
@@ -53,8 +33,57 @@ public sealed class CpuFrequencyIntegrationTests
                 return (null, null);
             }
 
-            byte[]? scratch = null;
-            return (AverageCounter(performanceCounter, ref scratch), AverageCounter(frequencyCounter, ref scratch));
+            byte[]? performanceScratch = null;
+            byte[]? frequencyScratch = null;
+            List<(string Name, double Value)> performanceValues = PdhUtil.ReadArray(performanceCounter, ref performanceScratch);
+            List<(string Name, double Value)> frequencyValues = PdhUtil.ReadArray(frequencyCounter, ref frequencyScratch);
+            double? totalPerformance = null;
+            double? totalFrequency = null;
+            var frequencyByCore = new Dictionary<string, double>(StringComparer.Ordinal);
+            for (int i = 0; i < frequencyValues.Count; i++)
+            {
+                if (!double.IsFinite(frequencyValues[i].Value) || frequencyValues[i].Value <= 0)
+                {
+                    continue;
+                }
+
+                if (frequencyValues[i].Name.Contains("_Total", StringComparison.OrdinalIgnoreCase))
+                {
+                    totalFrequency = frequencyValues[i].Value;
+                }
+                else
+                {
+                    frequencyByCore[frequencyValues[i].Name] = frequencyValues[i].Value;
+                }
+            }
+
+            double sumCore = 0;
+            int countCore = 0;
+            for (int i = 0; i < performanceValues.Count; i++)
+            {
+                if (!double.IsFinite(performanceValues[i].Value) || performanceValues[i].Value <= 0)
+                {
+                    continue;
+                }
+
+                if (performanceValues[i].Name.Contains("_Total", StringComparison.OrdinalIgnoreCase))
+                {
+                    totalPerformance = performanceValues[i].Value;
+                    continue;
+                }
+
+                if (frequencyByCore.TryGetValue(performanceValues[i].Name, out double coreFrequency))
+                {
+                    sumCore += coreFrequency * performanceValues[i].Value / 100d;
+                    countCore++;
+                }
+            }
+
+            double? totalCurrent = totalFrequency is > 0 && totalPerformance is > 0
+                ? totalFrequency.Value * totalPerformance.Value / 100d
+                : null;
+            double? coreAverage = countCore > 0 ? sumCore / countCore : null;
+            return (totalCurrent, coreAverage);
         }
         finally
         {
@@ -63,31 +92,30 @@ public sealed class CpuFrequencyIntegrationTests
     }
 
     [Test]
-    public async Task Current_frequency_matches_per_processor_pdh_frequency_times_processor_performance()
+    public async Task Current_frequency_matches_task_manager_total_instance_pdh_formula()
     {
         using var source = new NativeProcessSnapshotSource();
         double? actual = null;
         double? expected = null;
         double bestDelta = double.PositiveInfinity;
-        for (int attempt = 0; attempt < 6; attempt++)
+        for (int attempt = 0; attempt < 8; attempt++)
         {
             await source.ReadAsync();
-            (double? performance, double? frequency) = ReadPdhReference();
+            (double? target, _) = ReadPdhReference();
             Result<RawProcessBatch> read = await source.ReadAsync();
             await Assert.That(read.IsSuccess).IsTrue();
             CpuSystemMetrics cpu = read.Value.Cpu;
-            if (performance is > 0 && frequency is > 0 && cpu.CurrentFrequencyMhz.HasValue && cpu.CurrentFrequencyMhz.Value > 0)
+            if (target is > 0 && cpu.CurrentFrequencyMhz.HasValue && cpu.CurrentFrequencyMhz.Value > 0)
             {
-                double reference = frequency.Value * performance.Value / 100d;
-                double delta = Math.Abs(cpu.CurrentFrequencyMhz.Value - reference);
+                double delta = Math.Abs(cpu.CurrentFrequencyMhz.Value - target.Value);
                 if (delta < bestDelta)
                 {
                     bestDelta = delta;
                     actual = cpu.CurrentFrequencyMhz.Value;
-                    expected = reference;
+                    expected = target.Value;
                 }
 
-                double tolerance = Math.Max(150d, reference * 0.05d);
+                double tolerance = Math.Max(150d, target.Value * 0.05d);
                 if (delta <= tolerance)
                 {
                     break;
@@ -101,7 +129,7 @@ public sealed class CpuFrequencyIntegrationTests
         await Assert.That(expected).IsNotNull();
         double allowed = Math.Max(150d, expected!.Value * 0.05d);
         await Assert.That(Math.Abs(actual!.Value - expected.Value)).IsLessThanOrEqualTo(allowed)
-            .Because($"WinTask current frequency {actual.Value:0.0} MHz should match the per-processor average of PDH Processor Frequency × % Processor Performance / 100 = {expected.Value:0.0} MHz within 5% or 150 MHz; best delta {bestDelta:0.0} MHz");
+            .Because($"WinTask current frequency {actual.Value:0.0} MHz should match the _Total PDH Processor Frequency × % Processor Performance / 100 = {expected.Value:0.0} MHz (Task Manager Speed) within 5% or 150 MHz; best delta {bestDelta:0.0} MHz");
         await Assert.That(actual.Value).IsGreaterThan(0d);
     }
 
@@ -129,21 +157,20 @@ public sealed class CpuFrequencyIntegrationTests
         await Assert.That(cpu.CurrentFrequencyMhz.HasValue).IsTrue();
         await Assert.That(cpu.CurrentFrequencyMhz.Status).IsEqualTo(MetricStatus.Estimated);
         await Assert.That(cpu.CurrentFrequencyMhz.Source is MetricSource.Pdh or MetricSource.Win32).IsTrue();
-        double sum = 0;
-        int count = 0;
+        await Assert.That(cpu.Cores.Count).IsEqualTo(cpu.LogicalProcessorCount);
+        int positiveCores = 0;
         for (int i = 0; i < cpu.Cores.Count; i++)
         {
-            if (cpu.Cores[i].CurrentFrequencyMhz is { } mhz && mhz > 0)
+            if (cpu.Cores[i].CurrentFrequencyMhz is { } mhz)
             {
-                sum += mhz;
-                count++;
+                await Assert.That(double.IsFinite(mhz) && mhz > 0).IsTrue();
+                positiveCores++;
             }
         }
 
-        if (count > 0 && cpu.CurrentFrequencyMhz.Source == MetricSource.Pdh)
+        if (cpu.CurrentFrequencyMhz.Source == MetricSource.Pdh)
         {
-            await Assert.That(cpu.CurrentFrequencyMhz.Value).IsCloseTo(sum / count, Math.Max(150d, sum / count * 0.05d))
-                .Because("the average current frequency is derived from the same per-core snapshot values");
+            await Assert.That(positiveCores).IsGreaterThan(0).Because("fresh PDH frequency publishes per-logical-processor values beside the _Total speed");
         }
     }
 }

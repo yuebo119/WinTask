@@ -153,6 +153,10 @@ Windows NPU 性能计数器（能力探测） || Windows NPU performance counter
 内存总量不可用 || Total memory unavailable
 内存组合 || Memory composition
 内存组合条 || Memory composition bar
+[memory] 使用中 || In use
+[memory] 已修改 || Modified
+[memory] 备用 || Standby
+[memory] 空闲 || Free
 内核 || Kernel
 写入 || Write
 写入速度 || Write speed
@@ -2617,8 +2621,9 @@ DNS 名称 || DNS name
 磁盘：读 + 写吞吐；百分比模式仍显示实际吞吐；表头汇总为最忙磁盘活动时间 || Disk: read + write throughput; percent mode keeps actual throughput; the header summary is the busiest disk activity time
 发送+接收合计÷在线物理适配器链路容量合计，全双工可截断至100%，多适配器按容量合计 || (send + receive total) ÷ online physical adapter link capacity total; full-duplex can reach the 100% cap; multiple adapters are summed by capacity
 网络：发送 + 接收合计 ÷ 在线物理适配器链路容量合计；全双工双向满载可能达到 100% 截断；多适配器按容量合计 || Network: (send + receive total) ÷ online physical adapter link capacity total; full-duplex bidirectional saturation may hit the 100% cap; multiple adapters are summed by capacity
-当前频率（平均）/ 基准频率 || Current frequency (average) / Base frequency
-各逻辑处理器平均当前时钟（Processor Frequency × % Processor Performance ÷ 100，约 700 ms 采样，属平均估算，非有效时钟或硬件实际时钟） || Average current clock across logical processors (Processor Frequency × % Processor Performance ÷ 100, sampled about every 700 ms; an average estimate, not the effective clock or actual hardware clock)
+当前频率 / 基准频率 || Current frequency / Base frequency
+当前时钟（Processor Information _Total 的 Processor Frequency × % Processor Performance ÷ 100，约 700 ms 采样，与 Windows 任务管理器“速度”同源，属估算值，非有效时钟或硬件实际时钟） || Current clock (Processor Information _Total: Processor Frequency × % Processor Performance ÷ 100, sampled about every 700 ms; same source as Windows Task Manager Speed; an estimate, not the effective clock or actual hardware clock)
+单逻辑处理器当前时钟（Processor Frequency × % Processor Performance ÷ 100，约 700 ms 采样，属估算值，非有效时钟或硬件实际时钟） || Per-logical-processor current clock (Processor Frequency × % Processor Performance ÷ 100, sampled about every 700 ms; an estimate, not the effective clock or actual hardware clock)
 启动选中的服务 || Start selected services
 停止选中的服务 || Stop selected services
 重启选中的服务 || Restart selected services

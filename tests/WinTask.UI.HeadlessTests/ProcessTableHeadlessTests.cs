@@ -2276,11 +2276,27 @@ public sealed class ProcessTableHeadlessTests
         model.SelectResource(1);
         host.RunFrames();
         string memory = host.Root.RootElement.TextContent;
-        await Assert.That(memory).Contains("内存组合").WithComparison(StringComparison.Ordinal);
-        await Assert.That(memory).Contains("使用中").WithComparison(StringComparison.Ordinal);
-        await Assert.That(memory).Contains("已压缩").WithComparison(StringComparison.Ordinal);
-        await Assert.That(memory).Contains("硬件保留").WithComparison(StringComparison.Ordinal);
-        await Assert.That(host.FindAll(e => HasClass(e, "wt-mem-seg")).Count).IsGreaterThan(0);
+        Element legend = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-comp-legend"))).HasSingleItem();
+        List<Element> legendItems = legend.Children.Where(e => HasClassToken(e, "wt-comp-legend-item")).ToList();
+        await Assert.That(legendItems.Count).IsEqualTo(4);
+        await Assert.That(string.Join(",", legendItems.Select(item => item.Children.First(child => child.TextContent is "使用中" or "已修改" or "备用" or "空闲").TextContent)))
+            .IsEqualTo("使用中,已修改,备用,空闲");
+        await Assert.That(string.Join(",", legendItems.Select(item => item.Children.First(child => HasClass(child, "wt-comp-legend-value")).TextContent)))
+            .IsEqualTo("2.8 GB,256.0 MB,4.0 GB,1.0 GB");
+
+        List<Element> segments = host.FindAll(e => HasClass(e, "wt-mem-seg"));
+        await Assert.That(segments.Count).IsEqualTo(4);
+        await Assert.That(segments.Count(e => HasClass(e, "wt-mem-used"))).IsEqualTo(1);
+        await Assert.That(segments.Count(e => HasClass(e, "wt-mem-modified"))).IsEqualTo(1);
+        await Assert.That(segments.Count(e => HasClass(e, "wt-mem-standby"))).IsEqualTo(1);
+        await Assert.That(segments.Count(e => HasClass(e, "wt-mem-free"))).IsEqualTo(1);
+        await Assert.That(host.FindAll(e => HasClass(e, "wt-mem-compressed") || HasClass(e, "wt-mem-reserved")).Count).IsEqualTo(0);
+        Rect barRect = host.FindAll(e => HasClass(e, "wt-comp-bar")).First().GetBoundingClientRect();
+        Rect usedRect = segments.First(e => HasClass(e, "wt-mem-used")).GetBoundingClientRect();
+        await Assert.That(usedRect.Width).IsGreaterThan(0f);
+        await Assert.That((double)usedRect.Width / barRect.Width).IsCloseTo(2.75d / 8d, 0.02);
+        double segmentWidth = segments.Sum(e => (double)e.GetBoundingClientRect().Width);
+        await Assert.That(segmentWidth).IsCloseTo(barRect.Width, Math.Max(2d, barRect.Width * 0.02));
     }
 
     [Test]
@@ -2315,17 +2331,17 @@ public sealed class ProcessTableHeadlessTests
         string cpuTitle = cpuItem.GetAttribute("title") ?? string.Empty;
         string cpuAria = cpuItem.GetAttribute("aria-label") ?? string.Empty;
         await Assert.That(cpuItem.TextContent).Contains("4.10 GHz").WithComparison(StringComparison.Ordinal);
-        await Assert.That(cpuTitle).Contains("平均估算").WithComparison(StringComparison.Ordinal);
+        await Assert.That(cpuTitle).Contains("与 Windows 任务管理器“速度”同源").WithComparison(StringComparison.Ordinal);
         await Assert.That(cpuTitle).Contains("约 700 ms").WithComparison(StringComparison.Ordinal);
         await Assert.That(cpuTitle).Contains("非有效时钟").WithComparison(StringComparison.Ordinal);
-        await Assert.That(cpuAria).Contains("平均估算").WithComparison(StringComparison.Ordinal);
+        await Assert.That(cpuAria).Contains("与 Windows 任务管理器“速度”同源").WithComparison(StringComparison.Ordinal);
 
         List<Element> statRows = host.FindAll(e => HasClassToken(e, "wt-stat-row")).ToList();
         Element speedRow = statRows.First(row => row.Children.Any(child => HasClassToken(child, "wt-sr-label") && child.TextContent == "速度"));
         await Assert.That(speedRow.Children.First(child => HasClassToken(child, "wt-sr-val")).TextContent).IsEqualTo("4.10 GHz");
         string speedTitle = speedRow.GetAttribute("title") ?? string.Empty;
         string speedAria = speedRow.GetAttribute("aria-label") ?? string.Empty;
-        await Assert.That(speedTitle).Contains("平均估算").WithComparison(StringComparison.Ordinal);
+        await Assert.That(speedTitle).Contains("与 Windows 任务管理器“速度”同源").WithComparison(StringComparison.Ordinal);
         await Assert.That(speedTitle).Contains("约 700 ms").WithComparison(StringComparison.Ordinal);
         await Assert.That(speedTitle).Contains("非有效时钟").WithComparison(StringComparison.Ordinal);
         await Assert.That(speedAria).Contains("非有效时钟").WithComparison(StringComparison.Ordinal);
@@ -2337,15 +2353,15 @@ public sealed class ProcessTableHeadlessTests
         host.RunFrames(20);
         Element firstCore = host.FindAll(e => HasClassToken(e, "wt-core")).First();
         await Assert.That(firstCore.TextContent).Contains("4.10 GHz").WithComparison(StringComparison.Ordinal);
-        await Assert.That(firstCore.GetAttribute("title") ?? string.Empty).Contains("平均估算").WithComparison(StringComparison.Ordinal);
+        await Assert.That(firstCore.GetAttribute("title") ?? string.Empty).Contains("单逻辑处理器当前时钟").WithComparison(StringComparison.Ordinal);
 
         model.SetPerformanceDetail(true);
         host.RunFrames(20);
-        Element frequencyRow = host.FindAll(e => HasClassToken(e, "wt-kv-row")).First(row => row.TextContent.Contains("当前频率（平均）", StringComparison.Ordinal));
+        Element frequencyRow = host.FindAll(e => HasClassToken(e, "wt-kv-row")).First(row => row.TextContent.Contains("当前频率 / 基准频率", StringComparison.Ordinal));
         await Assert.That(frequencyRow.TextContent).Contains("4.10 GHz / 3.60 GHz").WithComparison(StringComparison.Ordinal);
         string detailTitle = frequencyRow.GetAttribute("title") ?? string.Empty;
         string detailAria = frequencyRow.GetAttribute("aria-label") ?? string.Empty;
-        await Assert.That(detailTitle).Contains("平均估算").WithComparison(StringComparison.Ordinal);
+        await Assert.That(detailTitle).Contains("与 Windows 任务管理器“速度”同源").WithComparison(StringComparison.Ordinal);
         await Assert.That(detailTitle).Contains("约 700 ms").WithComparison(StringComparison.Ordinal);
         await Assert.That(detailTitle).Contains("非有效时钟").WithComparison(StringComparison.Ordinal);
         await Assert.That(detailAria).Contains("非有效时钟").WithComparison(StringComparison.Ordinal);
@@ -8218,6 +8234,9 @@ public sealed class ProcessTableHeadlessTests
                 AvailableBytes = MetricValue<long>.Valid(5L * 1024 * 1024 * 1024, MetricSource.Win32),
                 UsedBytes = MetricValue<long>.Valid(3L * 1024 * 1024 * 1024, MetricSource.Win32),
                 CompressedBytes = MetricValue<long>.Valid(512L * 1024 * 1024, MetricSource.Win32),
+                ModifiedBytes = MetricValue<long>.Valid(256L * 1024 * 1024, MetricSource.Win32),
+                StandbyBytes = MetricValue<long>.Valid(4L * 1024 * 1024 * 1024, MetricSource.Win32),
+                FreeBytes = MetricValue<long>.Valid(1L * 1024 * 1024 * 1024, MetricSource.Win32),
                 HardwareReservedBytes = MetricValue<long>.Valid(256L * 1024 * 1024, MetricSource.Win32),
             };
             return ValueTask.FromResult(Result<RawProcessBatch>.Success(new RawProcessBatch(processes.ToArray(), cpu, memory, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), _calls)));

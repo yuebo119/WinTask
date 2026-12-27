@@ -5,8 +5,8 @@ using System.Threading;
 
 namespace WinTask.Windows;
 
-/// <summary>Immutable per-logical-processor frequency sample with its collection timestamp.</summary>
-internal sealed record CpuFrequencySnapshot(double?[] Values, long SampledAtTimestamp, double? MeasuredBaseMhz);
+/// <summary>Immutable per-logical-processor frequency sample plus the aggregate _Total clock and collection timestamp.</summary>
+internal sealed record CpuFrequencySnapshot(double?[] Values, long SampledAtTimestamp, double? MeasuredBaseMhz, double? TotalMhz = null);
 
 /// <summary>Freshness rules shared by the PDH CPU frequency snapshot and its consumers.</summary>
 internal static class CpuFrequencyFreshness

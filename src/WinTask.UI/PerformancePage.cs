@@ -41,8 +41,9 @@ public sealed record PerformanceResource(
 public sealed class PerformancePage : Component
 {
     private const double SidebarSplitterWidth = ResizeConstraints.SidebarSplitterWidth;
-    private const string CpuFrequencyDetailKey = "当前频率（平均）/ 基准频率";
-    private const string CpuFrequencyTooltipText = "各逻辑处理器平均当前时钟（Processor Frequency × % Processor Performance ÷ 100，约 700 ms 采样，属平均估算，非有效时钟或硬件实际时钟）";
+    private const string CpuFrequencyDetailKey = "当前频率 / 基准频率";
+    private const string CpuFrequencyTooltipText = "当前时钟（Processor Information _Total 的 Processor Frequency × % Processor Performance ÷ 100，约 700 ms 采样，与 Windows 任务管理器“速度”同源，属估算值，非有效时钟或硬件实际时钟）";
+    private const string CpuCoreFrequencyTooltipText = "单逻辑处理器当前时钟（Processor Frequency × % Processor Performance ÷ 100，约 700 ms 采样，属估算值，非有效时钟或硬件实际时钟）";
     private readonly Ref<Element> _perfRef = new();
     private readonly Ref<Element> _sidebarRef = new();
     private readonly Ref<Element> _mainRef = new();
@@ -2183,7 +2184,7 @@ public sealed class PerformancePage : Component
                 },
             ],
         };
-        card.Attributes["title"] = Loc.T(CpuFrequencyTooltipText);
+        card.Attributes["title"] = Loc.T(CpuCoreFrequencyTooltipText);
         return card;
     }
 
@@ -2349,24 +2350,31 @@ public sealed class PerformancePage : Component
             return new Div { Class = "wt-extra-block", Children = [new Text("内存总量不可用") { Class = "wt-notice-box" }] };
         }
 
-        double used = memory.UsedBytes.HasValue ? memory.UsedBytes.Value : Math.Max(0, total.Value - (memory.AvailableBytes.HasValue ? memory.AvailableBytes.Value : 0));
-        double compressed = memory.CompressedBytes.HasValue ? Math.Min(memory.CompressedBytes.Value, used) : 0;
-        double available = memory.AvailableBytes.HasValue ? memory.AvailableBytes.Value : Math.Max(0, total.Value - used);
-        double reserved = memory.HardwareReservedBytes.HasValue ? memory.HardwareReservedBytes.Value : 0;
-        double scale = Math.Max(1, total.Value + reserved);
-        double usedOnly = Math.Max(0, used - compressed);
+        double? used = memory.UsedBytes.HasValue
+            ? Math.Max(0d, memory.UsedBytes.Value)
+            : memory.AvailableBytes.HasValue
+                ? Math.Max(0d, total.Value - memory.AvailableBytes.Value)
+                : null;
+        double? modified = memory.ModifiedBytes.HasValue ? Math.Max(0d, memory.ModifiedBytes.Value) : null;
+        double? standby = memory.StandbyBytes.HasValue ? Math.Max(0d, memory.StandbyBytes.Value) : null;
+        double? free = memory.FreeBytes.HasValue ? Math.Max(0d, memory.FreeBytes.Value) : null;
+        // The four composition segments are mutually exclusive: active working-set pages
+        // (used excluding dirty pages), Modified, Standby and Free.
+        double? active = used.HasValue
+            ? modified.HasValue ? Math.Max(0d, used.Value - modified.Value) : used.Value
+            : null;
 
         var bar = new Div { Class = "wt-comp-bar", AriaLabel = "内存组合条" };
-        AddMemorySegment(bar, usedOnly / scale * 100, "wt-mem-used");
-        AddMemorySegment(bar, compressed / scale * 100, "wt-mem-compressed");
-        AddMemorySegment(bar, reserved / scale * 100, "wt-mem-reserved");
-        AddMemorySegment(bar, available / scale * 100, "wt-mem-available");
+        AddMemorySegment(bar, active is { } activeBytes ? activeBytes / total.Value * 100d : 0d, "wt-mem-used");
+        AddMemorySegment(bar, modified is { } modifiedBytes ? modifiedBytes / total.Value * 100d : 0d, "wt-mem-modified");
+        AddMemorySegment(bar, standby is { } standbyBytes ? standbyBytes / total.Value * 100d : 0d, "wt-mem-standby");
+        AddMemorySegment(bar, free is { } freeBytes ? freeBytes / total.Value * 100d : 0d, "wt-mem-free");
 
         var legend = new Div { Class = "wt-comp-legend" };
-        legend.Children.Add(CompLegendItem("#8b5cf6", "使用中", MetricFormatter.FormatBytes(usedOnly)));
-        legend.Children.Add(CompLegendItem("#6d28d9", "已压缩", FormatCompressedBytes(memory.CompressedBytes.HasValue ? compressed : null)));
-        legend.Children.Add(CompLegendItem("#a1a1aa", "硬件保留", memory.HardwareReservedBytes.HasValue ? MetricFormatter.FormatBytes(reserved) : null));
-        legend.Children.Add(CompLegendItem("#e4e4e7", "可用", MetricFormatter.FormatBytes(available)));
+        legend.Children.Add(CompLegendItem("wt-mem-used", Loc.T("使用中", "memory"), active));
+        legend.Children.Add(CompLegendItem("wt-mem-modified", Loc.T("已修改", "memory"), modified));
+        legend.Children.Add(CompLegendItem("wt-mem-standby", Loc.T("备用", "memory"), standby));
+        legend.Children.Add(CompLegendItem("wt-mem-free", Loc.T("空闲", "memory"), free));
         return new Div
         {
             Class = "wt-extra-block is-fixed",
@@ -2383,18 +2391,16 @@ public sealed class PerformancePage : Component
         };
     }
 
-    private static Node CompLegendItem(string color, string label, string? value)
+    private static Node CompLegendItem(string swatchClass, string label, double? bytes)
     {
-        var dot = new Span { Class = "wt-legend-dot" };
-        dot.Style = "background:" + color + ";";
         return new Div
         {
             Class = "wt-comp-legend-item",
             Children =
             [
-                dot,
+                new Span { Class = "wt-legend-dot " + swatchClass },
                 new Span(label),
-                new Text(value ?? MetricFormatter.NotAvailable) { Class = "wt-comp-legend-value" },
+                new Text(MetricFormatter.FormatBytes(bytes)) { Class = "wt-comp-legend-value" },
             ],
         };
     }

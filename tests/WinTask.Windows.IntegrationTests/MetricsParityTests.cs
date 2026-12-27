@@ -26,6 +26,37 @@ public sealed class MetricsParityTests
     }
 
     [Test]
+    public async Task Memory_list_breakdown_splits_modified_standby_and_free_pages()
+    {
+        var counters = new ulong[13];
+        counters[0] = 20; // ZeroPageCount
+        counters[1] = 5; // FreePageCount
+        counters[2] = 100; // ModifiedPageCount
+        counters[3] = 10; // ModifiedNoWritePageCount
+        counters[4] = 7; // BadPageCount (not part of the four composition segments)
+        for (int i = 5; i <= 12; i++)
+        {
+            counters[i] = 25; // Standby PageCountByPriority[0..7]
+        }
+
+        NativeProcessSnapshotSource.MemoryListBreakdown? breakdown = NativeProcessSnapshotSource.ComputeMemoryListBreakdown(counters, 4096);
+        await Assert.That(breakdown).IsNotNull();
+        await Assert.That(breakdown!.Value.ModifiedBytes).IsEqualTo(110L * 4096);
+        await Assert.That(breakdown.Value.StandbyBytes).IsEqualTo(200L * 4096);
+        await Assert.That(breakdown.Value.FreeBytes).IsEqualTo(25L * 4096);
+        await Assert.That(breakdown.Value.CachedBytes).IsEqualTo(310L * 4096);
+        await Assert.That(NativeProcessSnapshotSource.ComputeMemoryListBreakdown(counters.AsSpan(0, 12), 4096)).IsNull();
+        await Assert.That(NativeProcessSnapshotSource.ComputeMemoryListBreakdown(new ulong[13], 4096)).IsNull();
+
+        NativeProcessSnapshotSource.MemoryListBreakdown? live = NativeProcessSnapshotSource.TryReadMemoryListBreakdown(Environment.SystemPageSize);
+        await Assert.That(live).IsNotNull();
+        await Assert.That(live!.Value.ModifiedBytes).IsGreaterThanOrEqualTo(0);
+        await Assert.That(live.Value.StandbyBytes).IsGreaterThanOrEqualTo(0);
+        await Assert.That(live.Value.FreeBytes).IsGreaterThanOrEqualTo(0);
+        await Assert.That(live.Value.CachedBytes).IsEqualTo(live.Value.ModifiedBytes + live.Value.StandbyBytes);
+    }
+
+    [Test]
     public async Task Gpu_hardware_reserved_memory_aligns_to_nominal_vram_for_task_manager_parity()
     {
         // RTX 5060 Laptop 8 GB: registry / nvidia-smi total 8151 MiB, DXGI dedicated 7899 MiB.

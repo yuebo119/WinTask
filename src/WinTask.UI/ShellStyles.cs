@@ -62,6 +62,9 @@ public static class ShellStyles
             --wt-table-head-hover: #ececee;
             --wt-table-head-fg: #5b5c65;
             --wt-table-head-strong: #3f4048;
+            --wt-mem-used: #8b5cf6;
+            --wt-mem-modified: #6d28d9;
+            --wt-mem-standby: #c4b5fd;
             --wt-mem-available: #e4e4e7;
             --wt-success: #16a34a;
             --wt-success-soft: rgba(22, 163, 74, 0.1);
@@ -155,6 +158,9 @@ public static class ShellStyles
             --wt-table-head-hover: #343437;
             --wt-table-head-fg: #b3b3ba;
             --wt-table-head-strong: #e7e7eb;
+            --wt-mem-used: #8b5cf6;
+            --wt-mem-modified: #c084fc;
+            --wt-mem-standby: #5a4b8f;
             --wt-mem-available: #55555b;
             --wt-success: #5fd08a;
             --wt-success-soft: rgba(95, 208, 138, 0.14);
@@ -760,13 +766,14 @@ public static class ShellStyles
         .wt-subchart-host { position: relative; height: 90px; width: 100%; }
         .wt-comp-bar { display: flex; height: 12px; border-radius: 4px; overflow: hidden; background: var(--wt-surface); border: none; }
         .wt-comp-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 11px; color: var(--wt-muted-fg); }
-        .wt-comp-legend-item { display: inline-flex; align-items: center; gap: 5px; }
+        .wt-comp-legend-item { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
         .wt-comp-legend-value { color: var(--wt-fg2); font-weight: 400; font-variant-numeric: tabular-nums; }
-        .wt-mem-seg { height: 100%; }
-        .wt-mem-used { background: #8b5cf6; }
-        .wt-mem-compressed { background: #6d28d9; }
-        .wt-mem-reserved { background: rgba(161, 161, 170, 0.55); }
-        .wt-mem-available { background: var(--wt-mem-available, #e4e4e7); }
+        .wt-mem-seg { height: 100%; min-width: 0; }
+        .wt-mem-used { background: var(--wt-mem-used, #8b5cf6); }
+        .wt-mem-modified { background: var(--wt-mem-modified, #6d28d9); }
+        .wt-mem-standby { background: var(--wt-mem-standby, #c4b5fd); }
+        .wt-mem-free { background: var(--wt-mem-available, #e4e4e7); }
+        .wt-comp-legend .wt-mem-free { box-shadow: inset 0 0 0 1px var(--wt-border); }
         .wt-mem-bar-row { display: flex; flex-direction: column; gap: 4px; }
         .wt-mem-bar-top { display: flex; justify-content: space-between; gap: 10px; font-size: 11px; color: var(--wt-muted-fg); }
         .wt-mem-bar-top text:last-child { color: var(--wt-fg2); font-weight: 400; font-variant-numeric: tabular-nums; }

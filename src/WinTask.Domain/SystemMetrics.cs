@@ -54,6 +54,15 @@ public sealed record MemorySystemMetrics
 
     public MetricValue<long> CompressedBytes { get; init; } = MetricValue<long>.Unavailable(MetricSource.Win32);
 
+    /// <summary>Dirty physical pages waiting for writeback (Modified + ModifiedNoWrite).</summary>
+    public MetricValue<long> ModifiedBytes { get; init; } = MetricValue<long>.Unavailable(MetricSource.Win32);
+
+    /// <summary>Cached standby physical pages across all priorities.</summary>
+    public MetricValue<long> StandbyBytes { get; init; } = MetricValue<long>.Unavailable(MetricSource.Win32);
+
+    /// <summary>Zeroed + free physical pages available for immediate allocation.</summary>
+    public MetricValue<long> FreeBytes { get; init; } = MetricValue<long>.Unavailable(MetricSource.Win32);
+
     public MetricValue<long> CommitTotalBytes { get; init; } = MetricValue<long>.Unavailable(MetricSource.Win32);
 
     public MetricValue<long> CommitLimitBytes { get; init; } = MetricValue<long>.Unavailable(MetricSource.Win32);

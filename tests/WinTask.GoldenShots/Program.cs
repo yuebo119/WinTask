@@ -1850,6 +1850,10 @@ internal static class Program
             long totalMemory = 16L * 1024 * 1024 * 1024;
             double usedMemory = 7.3 + 0.45 * Math.Sin(t / 8.0);
             long usedBytes = (long)(usedMemory * 1024 * 1024 * 1024);
+            long availableBytes = totalMemory - usedBytes;
+            long modifiedBytes = (long)(0.24 * 1024 * 1024 * 1024);
+            long standbyBytes = (long)(availableBytes * 0.76);
+            long freeBytes = availableBytes - standbyBytes;
             var cpu = new CpuSystemMetrics
             {
                 LogicalProcessorCount = logical,
@@ -1872,9 +1876,12 @@ internal static class Program
                 AvailableBytes = MetricValue<long>.Valid(totalMemory - usedBytes, MetricSource.Win32, ts),
                 UsedBytes = MetricValue<long>.Valid(usedBytes, MetricSource.Win32, ts),
                 CompressedBytes = MetricValue<long>.Valid((long)(1.15 * 1024 * 1024 * 1024), MetricSource.Win32, ts),
+                ModifiedBytes = MetricValue<long>.Valid(modifiedBytes, MetricSource.Win32, ts),
+                StandbyBytes = MetricValue<long>.Valid(standbyBytes, MetricSource.Win32, ts),
+                FreeBytes = MetricValue<long>.Valid(freeBytes, MetricSource.Win32, ts),
                 CommitTotalBytes = MetricValue<long>.Valid((long)(8.6 * 1024 * 1024 * 1024), MetricSource.Win32, ts),
                 CommitLimitBytes = MetricValue<long>.Valid((long)(24.0 * 1024 * 1024 * 1024), MetricSource.Win32, ts),
-                CachedBytes = MetricValue<long>.Valid((long)(3.4 * 1024 * 1024 * 1024), MetricSource.Win32, ts),
+                CachedBytes = MetricValue<long>.Valid(modifiedBytes + standbyBytes, MetricSource.Win32, ts),
                 PagedPoolBytes = MetricValue<long>.Valid((long)(512 * 1024 * 1024), MetricSource.Win32, ts),
                 NonPagedPoolBytes = MetricValue<long>.Valid((long)(704 * 1024 * 1024), MetricSource.Win32, ts),
                 HardwareReservedBytes = MetricValue<long>.Valid((long)(320 * 1024 * 1024), MetricSource.Win32, ts),

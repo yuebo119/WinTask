@@ -10,7 +10,8 @@ namespace WinTask.Windows;
 
 /// <summary>
 /// Reads per-logical-processor live frequency through PDH:
-/// current MHz = Processor Frequency × % Processor Performance / 100.
+/// core MHz = Processor Frequency × % Processor Performance / 100, and the Task Manager
+/// aggregate speed from the same formula applied to the _Total instance.
 /// Sampling runs on a timer off the snapshot path; snapshot readers receive the latest published array.
 /// </summary>
 internal sealed class CpuFrequencySampler : IDisposable
@@ -175,23 +176,49 @@ internal sealed class CpuFrequencySampler : IDisposable
         var baseByInstance = new Dictionary<string, double>(StringComparer.Ordinal);
         double sumBase = 0;
         int countBase = 0;
+        double? totalFrequencyMhz = null;
         for (int i = 0; i < frequency.Count; i++)
         {
             double value = frequency[i].Value;
-            if (double.IsFinite(value) && value > 0)
+            if (!double.IsFinite(value) || value <= 0)
             {
-                baseByInstance[frequency[i].Name] = value;
-                sumBase += value;
-                countBase++;
+                continue;
             }
+
+            if (IsTotalInstance(frequency[i].Name))
+            {
+                totalFrequencyMhz = value;
+                continue;
+            }
+
+            if (!TryParseInstance(frequency[i].Name, out _, out _))
+            {
+                continue;
+            }
+
+            baseByInstance[frequency[i].Name] = value;
+            sumBase += value;
+            countBase++;
         }
 
         double? measuredBaseMhz = countBase > 0 ? sumBase / countBase : null;
+        double? totalPerformancePercent = null;
         double?[]? result = null;
         for (int i = 0; i < performance.Count; i++)
         {
             (string name, double performanceValue) = performance[i];
-            if (!double.IsFinite(performanceValue) || performanceValue <= 0 || !TryParseInstance(name, out int group, out int cpu))
+            if (!double.IsFinite(performanceValue) || performanceValue <= 0)
+            {
+                continue;
+            }
+
+            if (IsTotalInstance(name))
+            {
+                totalPerformancePercent = performanceValue;
+                continue;
+            }
+
+            if (!TryParseInstance(name, out int group, out int cpu))
             {
                 continue;
             }
@@ -220,14 +247,32 @@ internal sealed class CpuFrequencySampler : IDisposable
             result[index] = currentMhz;
         }
 
-        if (result is null)
+        double? totalMhz = null;
+        if (totalPerformancePercent is > 0)
+        {
+            double totalBaseMhz = totalFrequencyMhz ?? measuredBaseMhz ?? fallbackBaseMhz;
+            if (double.IsFinite(totalBaseMhz) && totalBaseMhz > 0)
+            {
+                double computed = totalBaseMhz * totalPerformancePercent.Value / 100d;
+                if (double.IsFinite(computed) && computed > 0)
+                {
+                    totalMhz = computed;
+                }
+            }
+        }
+
+        if (result is null && totalMhz is null)
         {
             return false;
         }
 
-        _snapshots.Publish(new CpuFrequencySnapshot(result, sampledAtTimestamp, measuredBaseMhz));
+        result ??= new double?[_logicalCores];
+        _snapshots.Publish(new CpuFrequencySnapshot(result, sampledAtTimestamp, measuredBaseMhz, totalMhz));
         return true;
     }
+
+    private static bool IsTotalInstance(string name) =>
+        string.Equals(name, "_Total", StringComparison.OrdinalIgnoreCase);
 
     private static nint AddCounter(nint query, string path) =>
         NativeMethods.PdhAddEnglishCounterW(query, path, 0, out nint counter) == 0 ? counter : 0;
