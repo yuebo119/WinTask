@@ -162,18 +162,29 @@ public sealed class ProcessMetadataService
                 WorkDomain.Metadata,
                 () => ResolveCoreAsync(key, processName).GetAwaiter().GetResult(),
                 CancellationToken.None).ConfigureAwait(false);
-            if (result.IsSuccess)
-            {
-                Store(key, result.Value);
-            }
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             result = Result<ProcessMetadata>.Failure(WinTaskErrorCodes.SourceFailed, ex.GetType().Name, "metadata");
         }
 
+        long nowUnixMs = _timeProvider.GetUtcNow().ToUnixTimeMilliseconds();
         lock (_gate)
         {
+            // Store and prefetch bookkeeping happen atomically under one lock so a caller that
+            // observes the new cache entry can immediately queue a retry/prefetch for the same key.
+            if (result.IsSuccess)
+            {
+                StoreLocked(key, result.Value);
+                _retryAfterMs.Remove(key);
+            }
+            else
+            {
+                _retryAfterMs[key] = nowUnixMs + PrefetchRetryMs;
+            }
+
+            _prefetchQueued.Remove(key);
+            _prefetchNames.Remove(key);
             if (_inFlight.TryGetValue(key, out Task<Result<ProcessMetadata>>? current)
                 && ReferenceEquals(current, completion.Task))
             {
@@ -331,29 +342,13 @@ public sealed class ProcessMetadataService
                 _prefetchNames.TryGetValue(key, out processName);
             }
 
-            Result<ProcessMetadata> result;
             try
             {
-                result = await GetOrResolveAsync(key, processName).ConfigureAwait(false);
+                await GetOrResolveAsync(key, processName).ConfigureAwait(false);
             }
-            catch (Exception)
+            catch (Exception ex) when (ex is not OutOfMemoryException)
             {
-                result = Result<ProcessMetadata>.Failure(WinTaskErrorCodes.SourceFailed, "metadata", "prefetch");
-            }
-
-            long now = _timeProvider.GetUtcNow().ToUnixTimeMilliseconds();
-            lock (_gate)
-            {
-                _prefetchQueued.Remove(key);
-                _prefetchNames.Remove(key);
-                if (result.IsSuccess)
-                {
-                    _retryAfterMs.Remove(key);
-                }
-                else
-                {
-                    _retryAfterMs[key] = now + PrefetchRetryMs;
-                }
+                // Prefetch failures are retried by the retry map updated in ResolveAndCompleteAsync.
             }
         }
     }
@@ -362,13 +357,7 @@ public sealed class ProcessMetadataService
     {
         try
         {
-            Result<ProcessMetadata> result = await _resolver.ResolveAsync(key, processName, CancellationToken.None).ConfigureAwait(false);
-            if (result.IsSuccess)
-            {
-                Store(key, result.Value);
-            }
-
-            return result;
+            return await _resolver.ResolveAsync(key, processName, CancellationToken.None).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -376,44 +365,41 @@ public sealed class ProcessMetadataService
         }
     }
 
-    private void Store(ProcessKey key, ProcessMetadata metadata)
+    private void StoreLocked(ProcessKey key, ProcessMetadata metadata)
     {
-        lock (_gate)
+        if (_cache.ContainsKey(key) && _lruNodes.Remove(key, out LinkedListNode<ProcessKey>? existingNode))
         {
-            if (_cache.ContainsKey(key) && _lruNodes.Remove(key, out LinkedListNode<ProcessKey>? existingNode))
-            {
-                _lru.Remove(existingNode);
-            }
+            _lru.Remove(existingNode);
+        }
 
-            var node = new LinkedListNode<ProcessKey>(key);
-            _lru.AddFirst(node);
-            _lruNodes[key] = node;
-            _cache[key] = metadata;
-            _snapshot = null;
-            if (!string.IsNullOrEmpty(metadata.PackageFullName) && !metadata.PackageManifestKnown)
+        var node = new LinkedListNode<ProcessKey>(key);
+        _lru.AddFirst(node);
+        _lruNodes[key] = node;
+        _cache[key] = metadata;
+        _snapshot = null;
+        if (!string.IsNullOrEmpty(metadata.PackageFullName) && !metadata.PackageManifestKnown)
+        {
+            if (!_manifestRetries.ContainsKey(key))
             {
-                if (!_manifestRetries.ContainsKey(key))
-                {
-                    long now = NowMonotonicMs();
-                    _manifestRetries[key] = new ManifestRetryState(0, now + _manifestRetryMs, false);
-                }
+                long now = NowMonotonicMs();
+                _manifestRetries[key] = new ManifestRetryState(0, now + _manifestRetryMs, false);
             }
-            else
-            {
-                _manifestRetries.Remove(key);
-            }
+        }
+        else
+        {
+            _manifestRetries.Remove(key);
+        }
 
-            while (_cache.Count > MaxEntries && _lru.Last is { } oldest)
+        while (_cache.Count > MaxEntries && _lru.Last is { } oldest)
+        {
+            ProcessKey oldestKey = oldest.Value;
+            _lru.RemoveLast();
+            _lruNodes.Remove(oldestKey);
+            if (!oldestKey.Equals(key))
             {
-                ProcessKey oldestKey = oldest.Value;
-                _lru.RemoveLast();
-                _lruNodes.Remove(oldestKey);
-                if (!oldestKey.Equals(key))
-                {
-                    _cache.Remove(oldestKey);
-                    _manifestRetries.Remove(oldestKey);
-                    _snapshot = null;
-                }
+                _cache.Remove(oldestKey);
+                _manifestRetries.Remove(oldestKey);
+                _snapshot = null;
             }
         }
     }

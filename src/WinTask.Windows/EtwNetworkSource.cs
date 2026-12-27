@@ -132,8 +132,10 @@ public sealed unsafe class EtwNetworkSource : IPerProcessNetworkSource, IRateBas
                 _counters.Clear();
             }
 
+            // The first read (or a reset / long gap) establishes a baseline only: no rate can be
+            // computed yet, so readiness stays false and consumers keep process network as N/A.
             return ValueTask.FromResult(Result<PerProcessNetworkBatch>.Success(
-                new PerProcessNetworkBatch(rates, unknownSendMbps, unknownReceiveMbps)));
+                new PerProcessNetworkBatch(rates, unknownSendMbps, unknownReceiveMbps, IsReady: deltaSeconds > 0)));
         }
     }
 

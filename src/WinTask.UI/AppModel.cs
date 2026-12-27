@@ -387,6 +387,7 @@ public sealed partial class AppModel
 {
     private readonly SemaphoreSlim _saveGate = new(1, 1);
     private readonly int _uiThreadId = Environment.CurrentManagedThreadId;
+    private readonly Lock _refreshGate = new();
     private SnapshotLease? _snapshotLease;
     private SnapshotLease? _retiredSnapshotLease;
     private long _noticeSequence;
@@ -548,6 +549,12 @@ public sealed partial class AppModel
 
     public Action? RequestExit { get; set; }
 
+    /// <summary>
+    /// Installed by the shell when automatic refresh is active: background refresh requests are
+    /// marshalled onto the UI thread. Headless tests leave it null and drive the model directly.
+    /// </summary>
+    public Action<Action>? PostToUi { get; set; }
+
     public Action<AppSettings>? SettingsChanged { get; set; }
 
     public int RefreshCount { get; private set; }
@@ -700,13 +707,22 @@ public sealed partial class AppModel
 
     public void RefreshFromSnapshot(bool force = false)
     {
-        // Single UI writer: background callers never mutate Snapshot/grouping/lease state directly.
-        if (Environment.CurrentManagedThreadId != _uiThreadId)
+        // Single UI writer: background callers are marshalled by the shell; a lock also guards
+        // direct test callers from concurrent re-entry without dropping updates.
+        if (PostToUi is { } post && Environment.CurrentManagedThreadId != _uiThreadId)
         {
-            Reactive.CurrentThreadDispatcher?.Post(() => RefreshFromSnapshot(force));
+            post(() => RefreshFromSnapshot(force));
             return;
         }
 
+        lock (_refreshGate)
+        {
+            RefreshFromSnapshotCore(force);
+        }
+    }
+
+    private void RefreshFromSnapshotCore(bool force)
+    {
         UiState ui = Ui.Peek();
         if (ui.Paused && !force)
         {

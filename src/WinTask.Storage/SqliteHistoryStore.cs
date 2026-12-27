@@ -19,7 +19,7 @@ namespace WinTask.Storage;
 /// </summary>
 public sealed class SqliteHistoryStore : IHistoryStore
 {
-    public const int SchemaVersion = 1;
+    public const int SchemaVersion = 2;
 
     private static readonly long[] s_bucketStepsMs =
     [
@@ -41,6 +41,7 @@ public sealed class SqliteHistoryStore : IHistoryStore
     private readonly Thread? _writerThread;
     private readonly bool _readOnly;
 
+    private readonly bool _hasIntervalColumn;
     private SqliteConnection? _writer;
     private SqliteCommand? _cmdFrame;
     private SqliteCommand? _cmdSample;
@@ -68,6 +69,8 @@ public sealed class SqliteHistoryStore : IHistoryStore
         _queueCapacity = queueCapacity;
         _writer = writer;
         _readOnly = readOnly;
+        _hasIntervalColumn = ColumnExists(writer, "process_samples", "interval_seconds")
+            && ColumnExists(writer, "process_samples_minute", "interval_seconds");
         if (!readOnly)
         {
             PrepareWriterCommands(writer);
@@ -144,6 +147,7 @@ public sealed class SqliteHistoryStore : IHistoryStore
                 }
 
                 CreateSchema(connection);
+                EnsureIntervalColumns(connection);
                 ExecuteNonQuery(connection, $"PRAGMA user_version={SchemaVersion};");
                 if (!autoVacuumIncremental && hadFramesTable)
                 {
@@ -326,23 +330,48 @@ public sealed class SqliteHistoryStore : IHistoryStore
         {
             using ReadConnectionLease lease = RentReadConnection();
             SqliteConnection connection = lease.Connection;
-            long frames = ScalarLong(connection, "SELECT COUNT(*) FROM frames;");
-            long samples = ScalarLong(connection, "SELECT COUNT(*) FROM process_samples;")
-                + ScalarLong(connection, "SELECT COUNT(*) FROM process_samples_minute;");
-            long events = ScalarLong(connection, "SELECT COUNT(*) FROM events;");
-            long lifecycle = ScalarLong(connection, "SELECT COUNT(*) FROM process_lifecycle;");
-            long? earliest = ScalarNullableLong(connection, "SELECT MIN(ts) FROM frames;");
-            long? latest = ScalarNullableLong(connection, "SELECT MAX(ts) FROM frames;");
-            long? eventEarliest = ScalarNullableLong(connection, "SELECT MIN(ts) FROM events;");
-            long? eventLatest = ScalarNullableLong(connection, "SELECT MAX(ts) FROM events;");
-            if (eventEarliest is { } ee && (earliest is null || ee < earliest))
+            long frames = 0;
+            long samples = 0;
+            long events = 0;
+            long lifecycle = 0;
+            long? earliest = null;
+            long? latest = null;
+            using SqliteCommand statusCommand = connection.CreateCommand();
+            statusCommand.CommandText = """
+                SELECT (SELECT COUNT(*) FROM frames),
+                       (SELECT COUNT(*) FROM process_samples),
+                       (SELECT COUNT(*) FROM process_samples_minute),
+                       (SELECT COUNT(*) FROM events),
+                       (SELECT COUNT(*) FROM process_lifecycle),
+                       (SELECT MIN(ts) FROM frames),
+                       (SELECT MAX(ts) FROM frames),
+                       (SELECT MIN(ts) FROM events),
+                       (SELECT MAX(ts) FROM events);
+                """;
+            using (SqliteDataReader reader = statusCommand.ExecuteReader())
             {
-                earliest = ee;
-            }
+                if (reader.Read())
+                {
+                    frames = reader.IsDBNull(0) ? 0 : reader.GetInt64(0);
+                    long rawSamples = reader.IsDBNull(1) ? 0 : reader.GetInt64(1);
+                    long minuteSamples = reader.IsDBNull(2) ? 0 : reader.GetInt64(2);
+                    samples = rawSamples + minuteSamples;
+                    events = reader.IsDBNull(3) ? 0 : reader.GetInt64(3);
+                    lifecycle = reader.IsDBNull(4) ? 0 : reader.GetInt64(4);
+                    earliest = reader.IsDBNull(5) ? null : reader.GetInt64(5);
+                    latest = reader.IsDBNull(6) ? null : reader.GetInt64(6);
+                    long? eventEarliest = reader.IsDBNull(7) ? null : reader.GetInt64(7);
+                    long? eventLatest = reader.IsDBNull(8) ? null : reader.GetInt64(8);
+                    if (eventEarliest is { } ee && (earliest is null || ee < earliest))
+                    {
+                        earliest = ee;
+                    }
 
-            if (eventLatest is { } el && (latest is null || el > latest))
-            {
-                latest = el;
+                    if (eventLatest is { } el && (latest is null || el > latest))
+                    {
+                        latest = el;
+                    }
+                }
             }
 
             int retentionDays = ReadMetaInt(connection, "retention_days", 7);
@@ -497,58 +526,74 @@ public sealed class SqliteHistoryStore : IHistoryStore
                 return Result<IReadOnlyList<HistoryProcessAggregate>>.Success(Array.Empty<HistoryProcessAggregate>());
             }
 
-            // Phase 2 only reads the winning keys through ix_samples_pid / ix_samples_minute_pid.
+            // Phase 2 aggregates all winning keys in one statement (keys CTE joined against the
+            // raw and minute tables) instead of re-preparing and running one query per key.
             var result = new List<HistoryProcessAggregate>(keys.Count);
             using SqliteCommand command = connection.CreateCommand();
-            command.CommandText = """
-                SELECT MAX(name),
-                       AVG(cpu_pct), MAX(cpu_pct), AVG(mem_bytes), MAX(mem_bytes), AVG(disk_bps),
-                       SUM(net_mbps), AVG(gpu_pct), COUNT(*), MIN(ts), MAX(ts),
-                       AVG(CASE WHEN ts < @mid THEN cpu_pct END),
-                       AVG(CASE WHEN ts >= @mid THEN cpu_pct END)
-                FROM (
-                    SELECT ts, name, cpu_pct, mem_bytes, disk_bps, net_mbps, gpu_pct
-                    FROM process_samples
-                    WHERE pid = @pid AND start_utc = @start AND ts >= @from AND ts < @to
-                    UNION ALL
-                    SELECT ts, name, cpu_pct, mem_bytes, disk_bps, net_mbps, gpu_pct
-                    FROM process_samples_minute
-                    WHERE pid = @pid AND start_utc = @start AND ts >= @from AND ts < @to
+            var sql = new System.Text.StringBuilder(640);
+            sql.Append("WITH keys(k, pid, start_utc) AS (VALUES ");
+            for (int k = 0; k < keys.Count; k++)
+            {
+                if (k > 0)
+                {
+                    sql.Append(',');
+                }
+
+                sql.Append('(').Append(k).Append(", @p").Append(k).Append(", @s").Append(k).Append(')');
+            }
+
+            string rawInterval = _hasIntervalColumn ? "interval_seconds" : "NULL";
+            sql.Append("""
                 )
-                """;
-            SqliteParameter pidParameter = AddParameter(command, "@pid", SqliteType.Integer, keys[0].Pid);
-            SqliteParameter startParameter = AddParameter(command, "@start", SqliteType.Integer, keys[0].StartUtc);
+                SELECT k.k, MAX(s.name),
+                       AVG(s.cpu_pct), MAX(s.cpu_pct), AVG(s.mem_bytes), MAX(s.mem_bytes), AVG(s.disk_bps),
+                       SUM(s.net_mbps * 125000.0 * COALESCE(s.interval_seconds, CASE WHEN s.table_kind = 1 THEN 60.0 ELSE 5.0 END)),
+                       AVG(s.gpu_pct), COUNT(*), MIN(s.ts), MAX(s.ts),
+                       AVG(CASE WHEN s.ts < @mid THEN s.cpu_pct END),
+                       AVG(CASE WHEN s.ts >= @mid THEN s.cpu_pct END)
+                FROM keys k
+                JOIN (
+                    SELECT pid, start_utc, ts, name, cpu_pct, mem_bytes, disk_bps, net_mbps, gpu_pct,
+                """);
+            sql.Append(rawInterval).Append(" AS interval_seconds, 0 AS table_kind FROM process_samples WHERE pid IN (SELECT pid FROM keys) AND ts >= @from AND ts < @to ");
+            sql.Append("UNION ALL SELECT pid, start_utc, ts, name, cpu_pct, mem_bytes, disk_bps, net_mbps, gpu_pct, ");
+            sql.Append(rawInterval).Append(" AS interval_seconds, 1 AS table_kind FROM process_samples_minute WHERE pid IN (SELECT pid FROM keys) AND ts >= @from AND ts < @to ");
+            sql.Append(") s ON s.pid = k.pid AND s.start_utc = k.start_utc WHERE s.ts >= @from AND s.ts < @to GROUP BY k.k ORDER BY k.k");
+            command.CommandText = sql.ToString();
+            for (int k = 0; k < keys.Count; k++)
+            {
+                AddParameter(command, "@p" + k.ToString(CultureInfo.InvariantCulture), SqliteType.Integer, keys[k].Pid);
+                AddParameter(command, "@s" + k.ToString(CultureInfo.InvariantCulture), SqliteType.Integer, keys[k].StartUtc);
+            }
+
             AddParameter(command, "@from", SqliteType.Integer, query.FromUnixMs);
             AddParameter(command, "@to", SqliteType.Integer, query.ToUnixMs);
             AddParameter(command, "@mid", SqliteType.Integer, mid);
-            command.Prepare();
-            for (int k = 0; k < keys.Count; k++)
+            using SqliteDataReader detailReader = command.ExecuteReader();
+            while (detailReader.Read())
             {
-                (long pid, long start) = keys[k];
-                pidParameter.Value = pid;
-                startParameter.Value = start;
-                using SqliteDataReader reader = command.ExecuteReader();
-                if (!reader.Read())
+                int index = detailReader.IsDBNull(0) ? -1 : (int)detailReader.GetInt64(0);
+                if (index < 0 || index >= keys.Count)
                 {
                     continue;
                 }
 
-                double? netSumMbps = ReadNullableDouble(reader, 6);
+                (long pid, long start) = keys[index];
                 result.Add(new HistoryProcessAggregate(
                     new ProcessKey((uint)pid, start),
-                    reader.IsDBNull(0) ? string.Empty : reader.GetString(0),
-                    ReadNullableDouble(reader, 1),
-                    ReadNullableDouble(reader, 2),
-                    ReadNullableLong(reader, 3),
-                    ReadNullableLong(reader, 4),
-                    ReadNullableDouble(reader, 5),
-                    netSumMbps.HasValue ? netSumMbps.Value * 125_000d * 5d : null,
-                    ReadNullableDouble(reader, 7),
-                    reader.IsDBNull(8) ? 0 : (int)reader.GetInt64(8),
-                    reader.IsDBNull(9) ? 0 : reader.GetInt64(9),
-                    reader.IsDBNull(10) ? 0 : reader.GetInt64(10),
-                    ReadNullableDouble(reader, 11),
-                    ReadNullableDouble(reader, 12)));
+                    detailReader.IsDBNull(1) ? string.Empty : detailReader.GetString(1),
+                    ReadNullableDouble(detailReader, 2),
+                    ReadNullableDouble(detailReader, 3),
+                    ReadNullableLong(detailReader, 4),
+                    ReadNullableLong(detailReader, 5),
+                    ReadNullableDouble(detailReader, 6),
+                    ReadNullableDouble(detailReader, 7),
+                    ReadNullableDouble(detailReader, 8),
+                    detailReader.IsDBNull(9) ? 0 : (int)detailReader.GetInt64(9),
+                    detailReader.IsDBNull(10) ? 0 : detailReader.GetInt64(10),
+                    detailReader.IsDBNull(11) ? 0 : detailReader.GetInt64(11),
+                    ReadNullableDouble(detailReader, 12),
+                    ReadNullableDouble(detailReader, 13)));
             }
 
             return Result<IReadOnlyList<HistoryProcessAggregate>>.Success(result);
@@ -570,14 +615,15 @@ public sealed class SqliteHistoryStore : IHistoryStore
             using ReadConnectionLease lease = RentReadConnection();
             SqliteConnection connection = lease.Connection;
             using SqliteCommand command = connection.CreateCommand();
-            command.CommandText = """
-                SELECT ts, name, cpu_pct, mem_bytes, disk_bps, net_mbps, gpu_pct, power
+            string intervalColumn = _hasIntervalColumn ? "interval_seconds" : "NULL";
+            command.CommandText = $"""
+                SELECT ts, name, cpu_pct, mem_bytes, disk_bps, net_mbps, gpu_pct, power, interval_seconds
                 FROM (
-                    SELECT ts, name, cpu_pct, mem_bytes, disk_bps, net_mbps, gpu_pct, power
+                    SELECT ts, name, cpu_pct, mem_bytes, disk_bps, net_mbps, gpu_pct, power, {intervalColumn} AS interval_seconds
                     FROM process_samples
                     WHERE pid = @pid AND start_utc = @start AND ts >= @from AND ts < @to
                     UNION ALL
-                    SELECT ts, name, cpu_pct, mem_bytes, disk_bps, net_mbps, gpu_pct, power
+                    SELECT ts, name, cpu_pct, mem_bytes, disk_bps, net_mbps, gpu_pct, power, {intervalColumn} AS interval_seconds
                     FROM process_samples_minute
                     WHERE pid = @pid AND start_utc = @start AND ts >= @from AND ts < @to
                 )
@@ -603,7 +649,8 @@ public sealed class SqliteHistoryStore : IHistoryStore
                     ReadNullableDouble(reader, 4),
                     ReadNullableDouble(reader, 5),
                     ReadNullableDouble(reader, 6),
-                    power is >= 0 and <= 4 ? (ProcessPowerLevel)power : null));
+                    power is >= 0 and <= 4 ? (ProcessPowerLevel)power : null,
+                    ReadNullableDouble(reader, 8)));
             }
 
             result.Reverse();
@@ -857,8 +904,8 @@ public sealed class SqliteHistoryStore : IHistoryStore
                 """, ("@keep", keepFromUnixMs), ("@raw", rawBeforeUnixMs));
             ExecuteNonQuery(connection, "DELETE FROM frames WHERE ts >= @keep AND ts < @raw AND resolution = 0;", ("@keep", keepFromUnixMs), ("@raw", rawBeforeUnixMs));
             int processes = ExecuteNonQuery(connection, """
-                INSERT OR REPLACE INTO process_samples_minute(ts, pid, start_utc, name, cpu_pct, mem_bytes, disk_bps, net_mbps, gpu_pct, power)
-                SELECT b, pid, start_utc, name, cpu, mem, disk, net, gpu, power FROM (
+                INSERT OR REPLACE INTO process_samples_minute(ts, pid, start_utc, name, cpu_pct, mem_bytes, disk_bps, net_mbps, gpu_pct, power, interval_seconds)
+                SELECT b, pid, start_utc, name, cpu, mem, disk, net, gpu, power, 60.0 FROM (
                     SELECT b, pid, start_utc, name, cpu, mem, disk, net, gpu, power,
                            ROW_NUMBER() OVER (PARTITION BY b ORDER BY cpu DESC) AS rn
                     FROM (
@@ -1484,8 +1531,8 @@ public sealed class SqliteHistoryStore : IHistoryStore
 
         _cmdSample = connection.CreateCommand();
         _cmdSample.CommandText = """
-            INSERT OR REPLACE INTO process_samples(ts, pid, start_utc, name, cpu_pct, mem_bytes, disk_bps, net_mbps, gpu_pct, power)
-            VALUES (@ts, @pid, @start, @name, @cpu, @mem, @disk, @net, @gpu, @power);
+            INSERT OR REPLACE INTO process_samples(ts, pid, start_utc, name, cpu_pct, mem_bytes, disk_bps, net_mbps, gpu_pct, power, interval_seconds)
+            VALUES (@ts, @pid, @start, @name, @cpu, @mem, @disk, @net, @gpu, @power, @interval);
             """;
         AddParameter(_cmdSample, "@ts", SqliteType.Integer, 0);
         AddParameter(_cmdSample, "@pid", SqliteType.Integer, 0);
@@ -1497,6 +1544,7 @@ public sealed class SqliteHistoryStore : IHistoryStore
         AddParameter(_cmdSample, "@net", SqliteType.Real, DBNull.Value);
         AddParameter(_cmdSample, "@gpu", SqliteType.Real, DBNull.Value);
         AddParameter(_cmdSample, "@power", SqliteType.Integer, DBNull.Value);
+        AddParameter(_cmdSample, "@interval", SqliteType.Real, DBNull.Value);
         _cmdSample.Prepare();
 
         _cmdLifecycle = connection.CreateCommand();
@@ -1574,6 +1622,7 @@ public sealed class SqliteHistoryStore : IHistoryStore
         command.Parameters["@net"].Value = DbValue(sample.NetworkMbps);
         command.Parameters["@gpu"].Value = DbValue(sample.GpuPercent);
         command.Parameters["@power"].Value = sample.Power.HasValue ? (int)sample.Power.Value : DBNull.Value;
+        command.Parameters["@interval"].Value = DbValue(sample.IntervalSeconds);
     }
 
     private static void BindLifecycle(SqliteCommand command, HistoryProcessLifecycle lifecycle)
@@ -1930,6 +1979,7 @@ public sealed class SqliteHistoryStore : IHistoryStore
                 start_utc INTEGER NOT NULL,
                 name TEXT NOT NULL,
                 cpu_pct REAL, mem_bytes INTEGER, disk_bps REAL, net_mbps REAL, gpu_pct REAL, power INTEGER,
+                interval_seconds REAL,
                 PRIMARY KEY(ts, pid, start_utc)
             ) WITHOUT ROWID;
             CREATE INDEX IF NOT EXISTS ix_samples_pid ON process_samples(pid, start_utc, ts);
@@ -1939,6 +1989,7 @@ public sealed class SqliteHistoryStore : IHistoryStore
                 start_utc INTEGER NOT NULL,
                 name TEXT NOT NULL,
                 cpu_pct REAL, mem_bytes INTEGER, disk_bps REAL, net_mbps REAL, gpu_pct REAL, power INTEGER,
+                interval_seconds REAL,
                 PRIMARY KEY(ts, pid, start_utc)
             ) WITHOUT ROWID;
             CREATE INDEX IF NOT EXISTS ix_samples_minute_pid ON process_samples_minute(pid, start_utc, ts);
@@ -1971,6 +2022,35 @@ public sealed class SqliteHistoryStore : IHistoryStore
             CREATE INDEX IF NOT EXISTS ix_events_ts ON events(ts);
             """);
         ExecuteNonQuery(connection, "INSERT OR IGNORE INTO meta(key, value) VALUES ('schema_version', '1'), ('retention_days', '7'), ('max_size_bytes', '2147483648'), ('minute_aggregation', '1');");
+    }
+
+    private static void EnsureIntervalColumns(SqliteConnection connection)
+    {
+        if (!ColumnExists(connection, "process_samples", "interval_seconds"))
+        {
+            ExecuteNonQuery(connection, "ALTER TABLE process_samples ADD COLUMN interval_seconds REAL;");
+        }
+
+        if (!ColumnExists(connection, "process_samples_minute", "interval_seconds"))
+        {
+            ExecuteNonQuery(connection, "ALTER TABLE process_samples_minute ADD COLUMN interval_seconds REAL;");
+        }
+    }
+
+    private static bool ColumnExists(SqliteConnection connection, string table, string column)
+    {
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "PRAGMA table_info(" + table + ");";
+        using SqliteDataReader reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            if (!reader.IsDBNull(1) && string.Equals(reader.GetString(1), column, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static int ReadUserVersion(SqliteConnection connection)

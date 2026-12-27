@@ -15,7 +15,7 @@ public sealed class SourceHealthTracker
     private readonly Lock _gate = new();
     private readonly Dictionary<string, Entry> _entries = new(StringComparer.Ordinal);
 
-    public bool ShouldAttempt(string sourceName, long nowUnixMs)
+    public bool ShouldAttempt(string sourceName, long nowUnixMs, long? nowMonotonicMs = null)
     {
         lock (_gate)
         {
@@ -24,33 +24,41 @@ public sealed class SourceHealthTracker
                 return true;
             }
 
-            return entry.ConsecutiveFailures == 0 || nowUnixMs >= entry.NextRetryUnixMs;
+            long monotonicNow = nowMonotonicMs ?? nowUnixMs;
+            return entry.ConsecutiveFailures == 0 || monotonicNow >= entry.NextRetryMonotonicMs;
         }
     }
 
+    /// <summary>Next retry deadline in the caller's clock (Unix ms for legacy callers, monotonic for the coordinator).</summary>
     public long NextRetryUnixMs(string sourceName)
     {
         lock (_gate)
         {
-            return _entries.TryGetValue(sourceName, out Entry? entry) ? entry.NextRetryUnixMs : 0;
+            return _entries.TryGetValue(sourceName, out Entry? entry) ? entry.NextRetryMonotonicMs : 0;
         }
     }
 
-    public void RecordSuccess(string sourceName, long nowUnixMs)
+    public void RecordSuccess(string sourceName, long nowUnixMs, long? nowMonotonicMs = null)
     {
         lock (_gate)
         {
-            _entries[sourceName] = new Entry(0, nowUnixMs, 0, null);
+            _entries[sourceName] = new Entry(0, nowUnixMs, 0, 0, null);
         }
     }
 
-    public void RecordFailure(string sourceName, long nowUnixMs, string? error)
+    public void RecordFailure(string sourceName, long nowUnixMs, string? error, long? nowMonotonicMs = null)
     {
         lock (_gate)
         {
             int failures = _entries.TryGetValue(sourceName, out Entry? prev) ? prev.ConsecutiveFailures + 1 : 1;
             long backoff = s_backoffMs[Math.Min(failures - 1, s_backoffMs.Length - 1)];
-            _entries[sourceName] = new Entry(failures, prev?.LastSuccessUnixMs ?? 0, nowUnixMs + backoff, error);
+            long monotonicNow = nowMonotonicMs ?? nowUnixMs;
+            _entries[sourceName] = new Entry(
+                failures,
+                prev?.LastSuccessUnixMs ?? 0,
+                nowUnixMs + backoff,
+                monotonicNow + backoff,
+                error);
         }
     }
 
@@ -70,7 +78,7 @@ public sealed class SourceHealthTracker
                 entry.LastSuccessUnixMs,
                 entry.LastError,
                 entry.ConsecutiveFailures,
-                entry.NextRetryUnixMs);
+                entry.NextRetryUnixDisplay);
         }
     }
 
@@ -90,7 +98,7 @@ public sealed class SourceHealthTracker
                     entry.LastSuccessUnixMs,
                     entry.LastError,
                     entry.ConsecutiveFailures,
-                    entry.NextRetryUnixMs));
+                    entry.NextRetryUnixDisplay));
             }
 
             // Sources are read concurrently, so completion order is nondeterministic.
@@ -117,5 +125,10 @@ public sealed class SourceHealthTracker
         _ => 100,
     };
 
-    private sealed record Entry(int ConsecutiveFailures, long LastSuccessUnixMs, long NextRetryUnixMs, string? LastError);
+    private sealed record Entry(
+        int ConsecutiveFailures,
+        long LastSuccessUnixMs,
+        long NextRetryUnixDisplay,
+        long NextRetryMonotonicMs,
+        string? LastError);
 }

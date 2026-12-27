@@ -229,6 +229,59 @@ public sealed class ProcessColumns
         Count = count;
     }
 
+    /// <summary>
+    /// Replaces every column array with a smaller empty buffer. Only valid when no rows are live
+    /// (pooled snapshots between leases); lets peak process counts return their memory to the GC.
+    /// </summary>
+    public void ResetCapacity(int capacity)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(capacity);
+        _capacity = capacity;
+        Count = 0;
+        Keys = capacity > 0 ? new ProcessKey[capacity] : [];
+        Names = capacity > 0 ? new string[capacity] : [];
+        Statuses = capacity > 0 ? new string[capacity] : [];
+        Paths = capacity > 0 ? new string?[capacity] : [];
+        GroupNames = capacity > 0 ? new string?[capacity] : [];
+        GpuEngines = capacity > 0 ? new string?[capacity] : [];
+        UserNames = capacity > 0 ? new string?[capacity] : [];
+        CommandLines = capacity > 0 ? new string?[capacity] : [];
+        Publishers = capacity > 0 ? new string?[capacity] : [];
+        Signatures = capacity > 0 ? new string?[capacity] : [];
+        UserSids = capacity > 0 ? new string?[capacity] : [];
+        DisplayNames = capacity > 0 ? new string?[capacity] : [];
+        ApplicationNames = capacity > 0 ? new string?[capacity] : [];
+        PackageGroupKeys = capacity > 0 ? new string?[capacity] : [];
+        PackageLogoPaths = capacity > 0 ? new string?[capacity] : [];
+        GroupKeys = capacity > 0 ? new string?[capacity] : [];
+        IdentitySources = new ProcessIdentitySource[capacity];
+        WorkUnitOwnerPids = new uint[capacity];
+        CpuPercents = new double?[capacity];
+        MemoryBytes = new double?[capacity];
+        DiskBytesPerSecond = new double?[capacity];
+        NetworkMbps = new double?[capacity];
+        GpuPercents = new double?[capacity];
+        CpuUtilityPercents = new double?[capacity];
+        Powers = new ProcessPowerLevel?[capacity];
+        ParentPids = new uint[capacity];
+        ThreadCounts = new int[capacity];
+        HandleCounts = new int[capacity];
+        SessionIds = new int[capacity];
+        WorkingSetBytes = new long?[capacity];
+        CommitBytes = new long?[capacity];
+        ReadBytesPerSecond = new long?[capacity];
+        WriteBytesPerSecond = new long?[capacity];
+        OtherBytesPerSecond = new long?[capacity];
+        ReadOperationsPerSecond = new double?[capacity];
+        WriteOperationsPerSecond = new double?[capacity];
+        OtherOperationsPerSecond = new double?[capacity];
+        NetworkSendBytesPerSecond = new long?[capacity];
+        NetworkReceiveBytesPerSecond = new long?[capacity];
+        GpuDedicatedMemoryBytes = new long?[capacity];
+        PriorityClasses = new int?[capacity];
+        Flags = new ProcessFlags[capacity];
+    }
+
     /// <summary>Clears string references in the used range so pooled buffers do not retain exited process data.</summary>
     public void ClearReferences()
     {

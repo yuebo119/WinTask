@@ -229,7 +229,7 @@ public sealed class HotHistoryRing
         private long? _memMax;
         private double _diskSum;
         private int _diskCount;
-        private double _netSum;
+        private double _netBytesSum;
         private int _netCount;
         private double _gpuSum;
         private int _gpuCount;
@@ -293,7 +293,9 @@ public sealed class HotHistoryRing
 
             if (sample.NetworkMbps is { } net)
             {
-                _netSum += net;
+                // Integrate rate over the actual sample interval; legacy samples without interval
+                // keep the historical 5-second assumption rather than fabricating a new value.
+                _netBytesSum += net * 125_000d * (sample.IntervalSeconds ?? 5d);
                 _netCount++;
             }
 
@@ -312,7 +314,7 @@ public sealed class HotHistoryRing
             _memCount > 0 ? (long)(_memSum / _memCount) : null,
             _memMax,
             _diskCount > 0 ? _diskSum / _diskCount : null,
-            _netCount > 0 ? _netSum * 125_000d * 5d : null,
+            _netCount > 0 ? _netBytesSum : null,
             _gpuCount > 0 ? _gpuSum / _gpuCount : null,
             _count,
             _first == long.MaxValue ? 0 : _first,

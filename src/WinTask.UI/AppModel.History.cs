@@ -44,6 +44,8 @@ public sealed partial class AppModel
 
     private IHistoryService? ActiveHistory => _importedHistory ?? Runtime.History;
 
+    private long _historyLoadGeneration;
+
     /// <summary>
     /// Runs an arbitrary IHistoryService call on the dedicated request worker pool so blocking
     /// implementations (synchronous SQLite, fakes, .wtrace export/import) never stop the UI thread.
@@ -59,8 +61,23 @@ public sealed partial class AppModel
     public (long From, long To) GetHistoryRangeBounds(HistoryRangePreset preset) =>
         ResolveHistoryRange(preset, ResolveHistoryAnchor(NowUnixMs()));
 
+    /// <summary>Called when the background history store finishes opening after startup.</summary>
+    public void OnHistoryServiceReady()
+    {
+        if (Ui.Peek().Page == AppPage.History)
+        {
+            _ = LoadHistoryAsync();
+        }
+    }
+
     private Task LoadHistoryOnActivateAsync()
     {
+        if (_importedHistory is not null && HistoryStatusState.Value.LatestUnixMs is not null)
+        {
+            // Imported read-only copies never change; activating the page must not re-query them.
+            return Task.CompletedTask;
+        }
+
         if (HistoryStatusState.Value.LatestUnixMs is not null
             && Environment.TickCount64 - Volatile.Read(ref _lastHistoryRefreshMs) < 10_000)
         {
@@ -110,6 +127,9 @@ public sealed partial class AppModel
             if (_historyLoadInFlight == 1)
             {
                 _historyReloadPending = 1;
+                // Invalidate the in-flight request immediately so its results are discarded even
+                // before the queued reload actually starts.
+                Interlocked.Increment(ref _historyLoadGeneration);
                 return _historyLoadTask;
             }
 
@@ -121,6 +141,7 @@ public sealed partial class AppModel
 
     private async Task LoadHistoryWorkerAsync(IHistoryService history)
     {
+        long generation = Interlocked.Increment(ref _historyLoadGeneration);
         Volatile.Write(ref _lastHistoryRefreshMs, Environment.TickCount64);
         UiState ui = Ui.Peek();
         long now = NowUnixMs();
@@ -128,17 +149,22 @@ public sealed partial class AppModel
         try
         {
             HistoryLoading.Value = true;
-            // The SQLite store executes synchronous reads internally; each query runs on its own
-            // dedicated thread so switching to History never blocks layout/input on the UI thread.
-            await LoadHistoryCoreAsync(history, ui, from, to).ConfigureAwait(false);
+            await LoadHistoryCoreAsync(history, ui, from, to, generation).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            HistoryError.Value = "读取历史失败";
+            if (IsCurrentHistoryLoad(generation, history))
+            {
+                HistoryError.Value = "读取历史失败";
+            }
         }
         finally
         {
-            HistoryLoading.Value = false;
+            if (IsCurrentHistoryLoad(generation, history))
+            {
+                HistoryLoading.Value = false;
+            }
+
             bool reloadPending;
             lock (_historyLoadGate)
             {
@@ -154,7 +180,11 @@ public sealed partial class AppModel
         }
     }
 
-    private async Task LoadHistoryCoreAsync(IHistoryService history, UiState ui, long from, long to)
+    private bool IsCurrentHistoryLoad(long generation, IHistoryService history) =>
+        generation == Interlocked.Read(ref _historyLoadGeneration)
+        && ReferenceEquals(history, ActiveHistory);
+
+    private async Task LoadHistoryCoreAsync(IHistoryService history, UiState ui, long from, long to, long generation)
     {
         // The service call itself runs on the bounded history-request workers; the SQLite store
         // further dispatches reads onto its connection-pool worker pool.
@@ -176,6 +206,11 @@ public sealed partial class AppModel
         }
 
         await Task.WhenAll(queries).ConfigureAwait(false);
+        if (!IsCurrentHistoryLoad(generation, history))
+        {
+            // A newer range/page/source request superseded this load; discard stale results.
+            return;
+        }
 
         HistoryStatus status = statusTask.Result;
         HistoryStatusState.Value = status;
@@ -232,6 +267,11 @@ public sealed partial class AppModel
         if (sparkTasks.Count > 0)
         {
             await Task.WhenAll(sparkTasks).ConfigureAwait(false);
+        }
+
+        if (!IsCurrentHistoryLoad(generation, history))
+        {
+            return;
         }
 
         HistoryTopSparklines.Value = sparklines;

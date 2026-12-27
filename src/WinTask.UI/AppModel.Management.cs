@@ -34,8 +34,9 @@ public sealed partial class AppModel
             _ = LoadConnectionsAsync();
         }
 
-        if (ui.Page == AppPage.History && nowMs - Volatile.Read(ref _lastHistoryRefreshMs) >= 10_000)
+        if (ui.Page == AppPage.History && _importedHistory is null && nowMs - Volatile.Read(ref _lastHistoryRefreshMs) >= 10_000)
         {
+            // Imported copies are immutable and loaded once when opened; only live history polls.
             _ = LoadHistoryAsync();
         }
 

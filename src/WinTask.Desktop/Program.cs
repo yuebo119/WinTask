@@ -82,6 +82,122 @@ public static class Program
         return index >= 0 && index + 1 < args.Length ? args[index + 1] : null;
     }
 
+    /// <summary>
+    /// Opens and initializes local history off the UI/startup path, then swaps the initialized
+    /// service into the deferred placeholder. Disposal waits for the startup attempt and tears
+    /// down the recorder/service in the documented order.
+    /// </summary>
+    private sealed class DeferredHistoryInitializer : IDisposable
+    {
+        private readonly SamplingCoordinator _sampler;
+        private readonly AppSettings _settings;
+        private readonly IProcessLifecycleSource _lifecycleSource;
+        private readonly TimeProvider _timeProvider;
+        private readonly PerformanceMeters _meters;
+        private readonly RollingLog _log;
+        private readonly DeferredHistoryService _deferred;
+        private readonly object _gate = new();
+        private Task? _task;
+        private HistoryRecorder? _recorder;
+        private HistoryService? _service;
+
+        public DeferredHistoryInitializer(
+            SamplingCoordinator sampler,
+            AppSettings settings,
+            IProcessLifecycleSource lifecycleSource,
+            TimeProvider timeProvider,
+            PerformanceMeters meters,
+            RollingLog log,
+            DeferredHistoryService deferred)
+        {
+            _sampler = sampler;
+            _settings = settings;
+            _lifecycleSource = lifecycleSource;
+            _timeProvider = timeProvider;
+            _meters = meters;
+            _log = log;
+            _deferred = deferred;
+        }
+
+        public void Start()
+        {
+            lock (_gate)
+            {
+                _task ??= DedicatedAsync.RunAsync(WorkDomain.Management, Initialize);
+            }
+        }
+
+        private void Initialize()
+        {
+            string historyDirectory = _settings.History.Directory ?? StoragePaths.HistoryDirectory;
+            Result<SqliteHistoryStore> opened = SqliteHistoryStore.TryOpen(Path.Combine(historyDirectory, "history.sqlite"));
+            if (!opened.IsSuccess)
+            {
+                _log.Warning("history", opened.Error?.Message ?? "历史数据库打开失败", opened.Error?.Code);
+                return;
+            }
+
+            SqliteHistoryStore store = opened.Value;
+            store.QueryTimingObserver = milliseconds => _meters.SqliteQueryMs.Add(milliseconds);
+            store.WriteTimingObserver = milliseconds => _meters.SqliteWriteMs.Add(milliseconds);
+            var recorder = new HistoryRecorder(store, _settings.History, _lifecycleSource, _meters);
+            recorder.Attach(_sampler);
+            var service = new HistoryService(store, recorder, _settings.History, _timeProvider, meters: _meters);
+            lock (_gate)
+            {
+                _recorder = recorder;
+                _service = service;
+            }
+
+            _deferred.SetInner(service);
+            WinTaskApp.Bootstrap?.Model?.OnHistoryServiceReady();
+        }
+
+        public void Dispose()
+        {
+            Task? task;
+            lock (_gate)
+            {
+                task = _task;
+            }
+
+            if (task is not null)
+            {
+                try
+                {
+                    task.Wait(TimeSpan.FromSeconds(5));
+                }
+                catch (Exception ex) when (ex is AggregateException or TimeoutException)
+                {
+                    // Best-effort shutdown wait for the background open.
+                }
+            }
+
+            HistoryRecorder? recorder;
+            HistoryService? service;
+            lock (_gate)
+            {
+                recorder = _recorder;
+                service = _service;
+                _recorder = null;
+                _service = null;
+            }
+
+            recorder?.Dispose();
+            if (service is not null)
+            {
+                try
+                {
+                    service.DisposeAsync().AsTask().GetAwaiter().GetResult();
+                }
+                catch (Exception ex) when (ex is not OutOfMemoryException)
+                {
+                    _log.Warning("history", "关闭历史存储失败", "E_HISTORY_CLOSE");
+                }
+            }
+        }
+    }
+
     private static int RunGui(string[] args, bool startMinimized)
     {
         StoragePaths.EnsureRootDirectory();
@@ -142,26 +258,21 @@ public static class Program
         var dispatcher = new CommandDispatcher(windows.ActionService, windows.PrivilegeBroker, audit, timeProvider);
         var hardware = new HardwareService(windows.HardwareInfoSource);
 
-        IHistoryStore? historyStore = null;
-        HistoryRecorder? historyRecorder = null;
-        HistoryService? historyService = null;
-        string historyDirectory = settings.History.Directory ?? StoragePaths.HistoryDirectory;
-        Result<SqliteHistoryStore> historyOpen = SqliteHistoryStore.TryOpen(Path.Combine(historyDirectory, "history.sqlite"));
-        if (historyOpen.IsSuccess)
-        {
-            historyStore = historyOpen.Value;
-            historyRecorder = new HistoryRecorder(historyStore, settings.History, windows.ProcessLifecycleSource);
-            historyRecorder.Attach(sampler);
-            historyService = new HistoryService(historyStore, historyRecorder, settings.History, timeProvider);
-        }
-        else
-        {
-            log.Warning("history", historyOpen.Error?.Message ?? "历史数据库打开失败", historyOpen.Error?.Code);
-        }
+        // Opening/migrating the SQLite history store (WAL checkpoint, schema validation) can take
+        // noticeable time on cold disks; show the UI first and open history on a background task.
+        var deferredHistory = new DeferredHistoryService();
+        var historyInit = new DeferredHistoryInitializer(
+            sampler,
+            settings,
+            windows.ProcessLifecycleSource,
+            timeProvider,
+            meters,
+            log,
+            deferredHistory);
 
         var ruleService = new RuleService(new JsonRuleStore(), windows.ActionService, store, timeProvider);
-        var diagnosisService = new DiagnosisService(store, historyService, windows.WaitChainProbe, settings.History, timeProvider);
-        var startupImpactService = new StartupImpactService(windows.StartupStore, historyService, timeProvider);
+        var diagnosisService = new DiagnosisService(store, deferredHistory, windows.WaitChainProbe, settings.History, timeProvider);
+        var startupImpactService = new StartupImpactService(windows.StartupStore, deferredHistory, timeProvider);
 
         using var cts = new CancellationTokenSource();
         var runtime = new AppRuntime
@@ -187,7 +298,7 @@ public static class Program
             FileOccupancy = windows.FileOccupancyProbe,
             Windows = windows.WindowService,
             ProcessAdvanced = windows.AdvancedProcessService,
-            History = historyService,
+            History = deferredHistory,
             OpenHistoryCopy = dbPath =>
             {
                 Result<SqliteHistoryStore> opened = SqliteHistoryStore.TryOpenReadOnly(dbPath);
@@ -256,6 +367,7 @@ public static class Program
         }
 
         _ = ApplyRulesAtStartupAsync();
+        historyInit.Start();
 
         string? probeOutput = ValueAfter(args, "--probe-output");
         int probeSeconds = 5;
@@ -322,18 +434,7 @@ public static class Program
             }
 
             sampler.Dispose();
-            historyRecorder?.Dispose();
-            if (historyService is not null)
-            {
-                try
-                {
-                    historyService.DisposeAsync().AsTask().GetAwaiter().GetResult();
-                }
-                catch (Exception ex) when (ex is not OutOfMemoryException)
-                {
-                    log.Warning("history", "关闭历史存储失败", "E_HISTORY_CLOSE");
-                }
-            }
+            historyInit.Dispose();
 
             windows.Dispose();
             log.Info("app", "WinTask 退出");

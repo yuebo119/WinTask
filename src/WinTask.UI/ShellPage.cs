@@ -141,6 +141,7 @@ public sealed class ShellPage : Component
                         dispatcher.Post(action);
                     }
                 };
+                _model.PostToUi = _postToUi;
                 _refreshFromSampler = RefreshFromSampler;
                 _samplerHandler = _ => _postToUi(RefreshFromSampler);
                 Runtime.Sampler.SnapshotPublished += _samplerHandler;

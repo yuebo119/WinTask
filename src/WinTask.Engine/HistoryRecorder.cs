@@ -37,6 +37,7 @@ public sealed class HistoryRecorder : IDisposable
     private SamplingCoordinator? _sampler;
     private long _lastWarmWriteMonotonicMs;
     private long _lastRecordedUnixMs;
+    private long _lastRecordedMonotonicMs;
     private long _lastSnapshotUnixMs;
     private long _ignoredStaleFrames;
     private long _ignoredDuplicateFrames;
@@ -140,6 +141,11 @@ public sealed class HistoryRecorder : IDisposable
         }
 
         _lastRecordedUnixMs = ts;
+        long monotonicMs = snapshot.TimestampMonotonicMs;
+        double? tickIntervalSeconds = _lastRecordedMonotonicMs > 0 && monotonicMs > _lastRecordedMonotonicMs
+            ? Math.Clamp((monotonicMs - _lastRecordedMonotonicMs) / 1000d, 0.1d, 60d)
+            : null;
+        _lastRecordedMonotonicMs = monotonicMs;
         Volatile.Write(ref _lastSnapshotUnixMs, ts);
         HistoryFramePoint frame = HistoryFramePoint.FromSystemMetrics(ts, snapshot.System);
         ProcessColumns columns = snapshot.Columns;
@@ -180,7 +186,8 @@ public sealed class HistoryRecorder : IDisposable
                 row.DiskBytesPerSecond,
                 row.NetworkMbps,
                 row.GpuPercent,
-                row.Power);
+                row.Power,
+                tickIntervalSeconds);
             _samples.Add(sample);
             InsertRanked(sample, rankCapacity);
         }
@@ -233,20 +240,22 @@ public sealed class HistoryRecorder : IDisposable
 
         // Warm persistence uses a monotonic 5-second cadence so wall-clock rollback cannot stall
         // history writes or trigger duplicate frames.
-        long monotonicMs = snapshot.TimestampMonotonicMs;
         if (_lastWarmWriteMonotonicMs != 0
             && (monotonicMs <= _lastWarmWriteMonotonicMs || monotonicMs - _lastWarmWriteMonotonicMs < WarmIntervalMs))
         {
             return;
         }
 
+        double? warmIntervalSeconds = _lastWarmWriteMonotonicMs > 0 && monotonicMs > _lastWarmWriteMonotonicMs
+            ? Math.Clamp((monotonicMs - _lastWarmWriteMonotonicMs) / 1000d, 0.1d, 60d)
+            : tickIntervalSeconds;
         _lastWarmWriteMonotonicMs = monotonicMs;
         _warm.Clear();
         if (warmSetting <= 0)
         {
             for (int i = 0; i < _samples.Count; i++)
             {
-                _warm.Add(_samples[i]);
+                _warm.Add(_samples[i] with { IntervalSeconds = warmIntervalSeconds });
             }
         }
         else
@@ -254,7 +263,7 @@ public sealed class HistoryRecorder : IDisposable
             int topProcessCount = Math.Min(warmSetting, _ranked.Count);
             for (int i = 0; i < topProcessCount; i++)
             {
-                _warm.Add(_ranked[i]);
+                _warm.Add(_ranked[i] with { IntervalSeconds = warmIntervalSeconds });
             }
         }
 
@@ -272,7 +281,7 @@ public sealed class HistoryRecorder : IDisposable
                 {
                     if (_samples[i].Key == watchedKey)
                     {
-                        _warm.Add(_samples[i]);
+                        _warm.Add(_samples[i] with { IntervalSeconds = warmIntervalSeconds });
                         break;
                     }
                 }

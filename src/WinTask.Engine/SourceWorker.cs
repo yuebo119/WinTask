@@ -112,7 +112,7 @@ internal sealed class SourceWorker<T> : ISourceWorker
         }
     }
 
-    public void Stop()
+    public void RequestStop()
     {
         lock (_gate)
         {
@@ -134,12 +134,24 @@ internal sealed class SourceWorker<T> : ISourceWorker
         }
 
         _signal.Set();
-        if (_started && _thread.IsAlive)
+    }
+
+    public bool WaitForExit(int milliseconds)
+    {
+        if (!_started || !_thread.IsAlive || ReferenceEquals(_thread, Thread.CurrentThread))
         {
-            // Bounded wait: a blocked native call keeps its background thread; no replacement worker
-            // is created and shutdown never waits indefinitely.
-            _thread.Join(250);
+            return true;
         }
+
+        // Bounded wait: a blocked native call keeps its background thread; no replacement worker
+        // is created and shutdown never waits indefinitely.
+        return _thread.Join(Math.Max(0, milliseconds));
+    }
+
+    public void Stop()
+    {
+        RequestStop();
+        WaitForExit(250);
     }
 
     public void Dispose()
@@ -150,7 +162,7 @@ internal sealed class SourceWorker<T> : ISourceWorker
         }
 
         _disposed = true;
-        Stop();
+        RequestStop();
         if (!_thread.IsAlive)
         {
             _signal.Dispose();

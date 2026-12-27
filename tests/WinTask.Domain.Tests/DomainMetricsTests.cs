@@ -199,6 +199,61 @@ public sealed class DomainMetricsTests
     }
 
     [Test]
+    public async Task History_frame_network_distinguishes_real_zero_from_unavailable()
+    {
+        var zeroSystem = new SystemMetrics
+        {
+            NetworkAdapters =
+            [
+                new NetworkAdapterMetrics
+                {
+                    Name = "Ethernet",
+                    IsUp = true,
+                    SendMbps = MetricValue<double>.Valid(0, MetricSource.Win32),
+                    ReceiveMbps = MetricValue<double>.Valid(0, MetricSource.Win32),
+                    SendBytesPerSecond = 0,
+                    ReceiveBytesPerSecond = 0,
+                },
+            ],
+        };
+        HistoryFramePoint zero = HistoryFramePoint.FromSystemMetrics(1234, zeroSystem);
+        await Assert.That(zero.NetworkSendBytesPerSecond).IsEqualTo(0d);
+        await Assert.That(zero.NetworkReceiveBytesPerSecond).IsEqualTo(0d);
+        await Assert.That(zero.NetworkTotalBytesPerSecond).IsEqualTo(0d);
+
+        var unavailableSystem = new SystemMetrics
+        {
+            NetworkAdapters =
+            [
+                new NetworkAdapterMetrics { Name = "Ethernet", IsUp = false },
+            ],
+        };
+        HistoryFramePoint unavailable = HistoryFramePoint.FromSystemMetrics(1234, unavailableSystem);
+        await Assert.That(unavailable.NetworkSendBytesPerSecond).IsNull();
+        await Assert.That(unavailable.NetworkReceiveBytesPerSecond).IsNull();
+        await Assert.That(unavailable.NetworkTotalBytesPerSecond).IsNull();
+
+        HistoryFramePoint none = HistoryFramePoint.FromSystemMetrics(1234, new SystemMetrics());
+        await Assert.That(none.NetworkTotalBytesPerSecond).IsNull();
+    }
+
+    [Test]
+    public async Task Snapshot_pool_trims_oversized_columns_after_peak_return()
+    {
+        var pool = new SnapshotPool(maxCapacity: 2);
+        ProcessSnapshot peak = pool.Rent(1, 1, 1, preferredCapacity: 4096);
+        peak.SetCount(50);
+        await Assert.That(peak.Columns.Capacity).IsGreaterThanOrEqualTo(4096);
+        peak.Release();
+        await Assert.That(pool.Available).IsEqualTo(1);
+
+        ProcessSnapshot reused = pool.Rent(2, 2, 2, preferredCapacity: 16);
+        await Assert.That(ReferenceEquals(reused, peak)).IsTrue();
+        await Assert.That(reused.Columns.Capacity).IsLessThanOrEqualTo(256);
+        reused.Release();
+    }
+
+    [Test]
     public async Task Snapshot_release_below_zero_throws()
     {
         var pool = new SnapshotPool();

@@ -86,5 +86,9 @@ internal interface ISourceWorker : IDisposable
 
     void RequestBaselineReset();
 
+    void RequestStop();
+
+    bool WaitForExit(int milliseconds);
+
     void Stop();
 }

@@ -115,7 +115,10 @@ public sealed record HistoryFramePoint(
         adapter.SendMbps.HasValue && adapter.ReceiveMbps.HasValue;
 }
 
-/// <summary>One per-process sample captured with a history frame.</summary>
+/// <summary>
+/// One per-process sample captured with a history frame. <see cref="IntervalSeconds"/> is the real
+/// time span the rates represent (null for legacy data, where consumers fall back to 5 seconds).
+/// </summary>
 public readonly record struct HistoryProcessSample(
     long TimestampUnixMs,
     ProcessKey Key,
@@ -125,7 +128,8 @@ public readonly record struct HistoryProcessSample(
     double? DiskBytesPerSecond,
     double? NetworkMbps,
     double? GpuPercent,
-    ProcessPowerLevel? Power)
+    ProcessPowerLevel? Power,
+    double? IntervalSeconds = null)
 {
     public long StartTime100ns => Key.CreationTime100ns;
 

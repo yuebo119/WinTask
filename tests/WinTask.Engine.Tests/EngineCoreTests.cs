@@ -192,6 +192,116 @@ public sealed class EngineCoreTests
     }
 
     [Test]
+    public async Task Metrics_tracker_keeps_network_na_until_etw_ready_and_reports_ready_zero()
+    {
+        var tracker = new ProcessMetricsTracker();
+        var batch = new RawProcessBatch([Raw(10, "idle.exe")], CpuMetrics(logical: 4), MemorySystemMetrics.Unavailable, 1, 1);
+        var warmingUp = new PerProcessNetworkBatch(
+            new Dictionary<uint, NetworkRateSample> { [10] = new(1.0, 1.0, 125_000, 125_000) },
+            0,
+            0,
+            IsReady: false);
+        ProcessRow[] first = tracker.BuildRows(batch, null, warmingUp, null, 1);
+        await Assert.That(first[0].NetworkMbps).IsNull();
+        await Assert.That(first[0].NetworkSendBytesPerSecond).IsNull();
+        await Assert.That(first[0].NetworkReceiveBytesPerSecond).IsNull();
+
+        var readyEmpty = new PerProcessNetworkBatch(new Dictionary<uint, NetworkRateSample>(), 0, 0, IsReady: true);
+        ProcessRow[] second = tracker.BuildRows(batch, null, readyEmpty, null, 1);
+        await Assert.That(second[0].NetworkMbps).IsEqualTo(0d);
+        await Assert.That(second[0].NetworkSendBytesPerSecond).IsEqualTo(0L);
+        await Assert.That(second[0].NetworkReceiveBytesPerSecond).IsEqualTo(0L);
+
+        var readyValue = new PerProcessNetworkBatch(
+            new Dictionary<uint, NetworkRateSample> { [10] = new(1.5, 0.5, 187_500, 62_500) },
+            0,
+            0,
+            IsReady: true);
+        ProcessRow[] third = tracker.BuildRows(batch, null, readyValue, null, 1);
+        await Assert.That(third[0].NetworkMbps!.Value).IsCloseTo(2.0, 0.001);
+    }
+
+    [Test]
+    public async Task Metrics_tracker_rejects_gpu_and_network_samples_for_recycled_pid()
+    {
+        var tracker = new ProcessMetricsTracker();
+        static RawProcessSample Sample(long creation)
+        {
+            return new RawProcessSample(
+                new ProcessKey(10, creation),
+                0,
+                "app.exe",
+                @"C:\app.exe",
+                1_000_000,
+                1,
+                10,
+                8,
+                1,
+                1_000_000,
+                1_000_000,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                false,
+                false,
+                false,
+                false);
+        }
+
+        var gpu = new GpuBatch(
+            [],
+            new Dictionary<uint, ProcessGpuSample> { [10] = new(42.5, "3D", 64L * 1024 * 1024, 0) },
+            NpuMetrics.Unavailable,
+            IsReady: true);
+        var network = new PerProcessNetworkBatch(
+            new Dictionary<uint, NetworkRateSample> { [10] = new(1.5, 0.5, 187_500, 62_500) },
+            0,
+            0,
+            IsReady: true);
+        var gpu2 = new GpuBatch(
+            [],
+            new Dictionary<uint, ProcessGpuSample> { [10] = new(13.0, "Compute", 1024, 0) },
+            NpuMetrics.Unavailable,
+            IsReady: true);
+
+        ProcessRow[] first = tracker.BuildRows(
+            new RawProcessBatch([Sample(100)], CpuMetrics(4), MemorySystemMetrics.Unavailable, 1, 1),
+            gpu,
+            network,
+            null,
+            1);
+        await Assert.That(first[0].GpuPercent).IsEqualTo(42.5);
+        await Assert.That(first[0].NetworkMbps!.Value).IsCloseTo(2.0, 0.001);
+
+        // Same PID with a different creation time = recycled PID: PID-keyed GPU/network samples
+        // cannot be attributed safely to the new process for this tick.
+        ProcessRow[] recycled = tracker.BuildRows(
+            new RawProcessBatch([Sample(200)], CpuMetrics(4), MemorySystemMetrics.Unavailable, 2, 2),
+            gpu,
+            network,
+            null,
+            1);
+        await Assert.That(recycled[0].Key).IsEqualTo(new ProcessKey(10, 200));
+        await Assert.That(recycled[0].GpuPercent).IsNull();
+        await Assert.That(recycled[0].NetworkMbps).IsNull();
+        await Assert.That(recycled[0].GpuDedicatedMemoryBytes).IsNull();
+
+        // Once the new identity is the established owner, attribution resumes.
+        ProcessRow[] stable = tracker.BuildRows(
+            new RawProcessBatch([Sample(200)], CpuMetrics(4), MemorySystemMetrics.Unavailable, 3, 3),
+            gpu2,
+            network,
+            null,
+            1);
+        await Assert.That(stable[0].GpuPercent).IsEqualTo(13.0);
+        await Assert.That(stable[0].NetworkMbps!.Value).IsCloseTo(2.0, 0.001);
+    }
+
+    [Test]
     public async Task Metrics_tracker_reports_other_io_iops_and_hung_efficiency_status()
     {
         var tracker = new ProcessMetricsTracker();
@@ -419,6 +529,84 @@ public sealed class EngineCoreTests
         await Assert.That(await coordinator.SampleOnceAsync()).IsTrue();
         await Assert.That(coordinator.Health.GetHealth(SourceNames.Gpu).LastError).IsEqualTo("timeout");
         await Assert.That(store.Latest!.FirstOrDefaultSource("pdh-gpu")?.State).IsEqualTo(SourceState.Degraded);
+    }
+
+    [Test]
+    public async Task Snapshot_store_concurrent_publish_and_acquire_never_hands_out_reused_buffers()
+    {
+        var pool = new SnapshotPool(4);
+        var store = new SnapshotStore();
+        using var cts = new CancellationTokenSource();
+        Exception? failure = null;
+        var threads = new Thread[4];
+        for (int r = 0; r < threads.Length; r++)
+        {
+            threads[r] = new Thread(() =>
+            {
+                try
+                {
+                    while (!cts.IsCancellationRequested)
+                    {
+                        using SnapshotLease? lease = store.AcquireLatest();
+                        if (lease is null)
+                        {
+                            continue;
+                        }
+
+                        ProcessSnapshot snapshot = lease.Snapshot;
+                        if (snapshot.Sequence <= 0)
+                        {
+                            throw new InvalidOperationException("invalid sequence");
+                        }
+
+                        int count = Math.Min(snapshot.Count, snapshot.Columns.Count);
+                        for (int i = 0; i < count; i++)
+                        {
+                            GC.KeepAlive(snapshot.Columns.Keys[i]);
+                        }
+                    }
+                }
+                catch (Exception ex) when (ex is not OutOfMemoryException)
+                {
+                    Interlocked.CompareExchange(ref failure, ex, null);
+                }
+            })
+            {
+                IsBackground = true,
+                Name = "SnapshotPoolReader",
+            };
+        }
+
+        for (int r = 0; r < threads.Length; r++)
+        {
+            threads[r].Start();
+        }
+
+        for (int i = 0; i < 2000; i++)
+        {
+            ProcessSnapshot snapshot = pool.Rent(i + 1, i, i, 64);
+            snapshot.SetCount(4);
+            for (int j = 0; j < 4; j++)
+            {
+                snapshot.Columns.Keys[j] = new ProcessKey((uint)(j + 1), i + 1);
+            }
+
+            store.Publish(snapshot);
+            if (i % 32 == 0)
+            {
+                await Task.Yield();
+            }
+        }
+
+        cts.Cancel();
+        for (int r = 0; r < threads.Length; r++)
+        {
+            await Assert.That(threads[r].Join(TimeSpan.FromSeconds(5))).IsTrue();
+        }
+
+        store.Clear();
+        await Assert.That(failure).IsNull();
+        await Assert.That(pool.Outstanding).IsEqualTo(0);
     }
 
     [Test]

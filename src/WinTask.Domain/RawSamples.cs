@@ -62,11 +62,16 @@ public readonly record struct NetworkRateSample(
     long SendBytesPerSecond,
     long ReceiveBytesPerSecond);
 
-/// <summary>ETW aggregate per-PID network rates for the current sampling interval.</summary>
+/// <summary>
+/// ETW aggregate per-PID network rates for the current sampling interval. <see cref="IsReady"/> is
+/// false on the first sample, after a baseline reset, or when the gap between samples exceeded the
+/// usable baseline window: consumers must report N/A rather than fabricating zero.
+/// </summary>
 public sealed record PerProcessNetworkBatch(
     IReadOnlyDictionary<uint, NetworkRateSample> Processes,
     double UnknownSendMbps,
-    double UnknownReceiveMbps);
+    double UnknownReceiveMbps,
+    bool IsReady = true);
 
 /// <summary>Slow process metadata resolved on demand by the Windows adapter.</summary>
 public sealed record ProcessMetadata(

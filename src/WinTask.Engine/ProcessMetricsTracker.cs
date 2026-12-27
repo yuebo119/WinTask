@@ -16,6 +16,7 @@ public sealed class ProcessMetricsTracker
     private readonly HashSet<ProcessKey> _seen = new();
     private readonly List<ProcessKey> _stale = new();
     private readonly Dictionary<uint, int> _rowIndexByPid = new();
+    private readonly Dictionary<uint, ProcessKey> _lastPidOwners = new();
     private readonly HashSet<uint> _ownerChain = new();
     private const int RejectOwnerAfterHost = 0;
     private const int RejectUnknownCreation = 1;
@@ -166,10 +167,14 @@ public sealed class ProcessMetricsTracker
                 otherOps = Math.Max(0d, (raw.OtherOperationCount - prev.OtherOps) / deltaSeconds);
             }
 
+            // PID-keyed source overlays (ETW network, PDH GPU) cannot be matched to a recycled PID
+            // with certainty: when a PID now belongs to a different ProcessKey (creation time),
+            // drop the attribution instead of charging the old process's sample to the new one.
+            bool pidReused = _lastPidOwners.TryGetValue(raw.Key.Pid, out ProcessKey ownerKey) && !ownerKey.Equals(raw.Key);
             double? netMbps = null;
             long? netSendBps = null;
             long? netReceiveBps = null;
-            if (network is not null)
+            if (network is { IsReady: true } && !pidReused)
             {
                 if (network.Processes.TryGetValue(raw.Key.Pid, out NetworkRateSample rate))
                 {
@@ -188,7 +193,7 @@ public sealed class ProcessMetricsTracker
             double? gpuPercent = null;
             string? gpuEngine = null;
             long? gpuDedicated = null;
-            if (gpu is { IsReady: true })
+            if (gpu is { IsReady: true } && !pidReused)
             {
                 if (gpu.Processes.TryGetValue(raw.Key.Pid, out ProcessGpuSample gpuSample))
                 {
@@ -317,6 +322,7 @@ public sealed class ProcessMetricsTracker
             gpuDedicatedBytes[row] = gpuDedicated;
             priorityClasses[row] = raw.BasePriority;
             flagsBuffer[row] = flags;
+            _lastPidOwners[raw.Key.Pid] = raw.Key;
             row++;
 
             _previous[raw.Key] = new PreviousCounters(
@@ -483,11 +489,12 @@ public sealed class ProcessMetricsTracker
         {
             uint pid = keys[i].Pid;
             _rowIndexByPid[pid] = i;
+            bool pidReused = _lastPidOwners.TryGetValue(pid, out ProcessKey ownerKey) && !ownerKey.Equals(keys[i]);
 
             double? netMbps = null;
             long? netSend = null;
             long? netReceive = null;
-            if (network is not null)
+            if (network is { IsReady: true } && !pidReused)
             {
                 if (network.Processes.TryGetValue(pid, out NetworkRateSample rate))
                 {
@@ -510,7 +517,7 @@ public sealed class ProcessMetricsTracker
             double? gpuPercent = null;
             string? gpuEngine = null;
             long? gpuDedicated = null;
-            if (gpu is { IsReady: true })
+            if (gpu is { IsReady: true } && !pidReused)
             {
                 if (gpu.Processes.TryGetValue(pid, out ProcessGpuSample sample))
                 {

@@ -692,6 +692,53 @@ public sealed class HistoryStoreTests : IDisposable
     }
 
     [Test]
+    public async Task Stored_process_network_bytes_use_recorded_sample_intervals()
+    {
+        Result<SqliteHistoryStore> opened = SqliteHistoryStore.TryOpen(DbPath);
+        await Assert.That(opened.IsSuccess).IsTrue();
+        await using SqliteHistoryStore store = opened.Value;
+        long baseTs = 1_800_000_000_000;
+        var key = Key(42);
+        await store.AppendAsync(new HistoryWriteBatch(
+            new HistoryFramePoint(baseTs, 10, 50, 8_000, 16_000, 0, 0, 0, 0, 0, 0, 100),
+            [new HistoryProcessSample(baseTs, key, "net.exe", 5, 1024, 0, 2.0, 0, null, IntervalSeconds: 1.0)]));
+        await store.AppendAsync(new HistoryWriteBatch(
+            new HistoryFramePoint(baseTs + 1_000, 12, 50, 8_000, 16_000, 0, 0, 0, 0, 0, 0, 100),
+            [new HistoryProcessSample(baseTs + 1_000, key, "net.exe", 6, 1024, 0, 4.0, 0, null, IntervalSeconds: 0.5)]));
+
+        Result<IReadOnlyList<HistoryProcessAggregate>> processes = await store.QueryProcessesAsync(
+            new HistoryProcessQuery(baseTs - 1_000, baseTs + 5_000, 10));
+        await Assert.That(processes.IsSuccess).IsTrue();
+        await Assert.That(processes.Value.Count).IsEqualTo(1);
+        // 2 Mbps × 1 s + 4 Mbps × 0.5 s, in bytes (1000-base): 250000 + 250000 = 500000.
+        await Assert.That(processes.Value[0].NetworkBytes).IsEqualTo(500_000d);
+
+        Result<IReadOnlyList<HistoryProcessSample>> samples = await store.QueryProcessSamplesAsync(
+            new HistoryProcessSamplesQuery(key, baseTs - 1_000, baseTs + 5_000, 10));
+        await Assert.That(samples.IsSuccess).IsTrue();
+        await Assert.That(samples.Value.Count).IsEqualTo(2);
+        await Assert.That(samples.Value[0].IntervalSeconds).IsEqualTo(1.0);
+        await Assert.That(samples.Value[1].IntervalSeconds).IsEqualTo(0.5);
+    }
+
+    [Test]
+    public async Task Hot_ring_integrates_network_bytes_over_actual_sample_interval()
+    {
+        var ring = new HotHistoryRing();
+        var key = Key(9);
+        var frame1 = new HistoryFramePoint(10_000, 10, 50, 8_000, 16_000, 0, 0, 0, 0, 0, 0, 100);
+        var sample1 = new HistoryProcessSample(10_000, key, "net.exe", 1, 100, 0, 2.0, 0, null, IntervalSeconds: 1.0);
+        await Assert.That(ring.Record(frame1, [sample1])).IsTrue();
+        var frame2 = new HistoryFramePoint(13_000, 12, 50, 8_000, 16_000, 0, 0, 0, 0, 0, 0, 100);
+        var sample2 = new HistoryProcessSample(13_000, key, "net.exe", 2, 100, 0, 4.0, 0, null, IntervalSeconds: 0.5);
+        await Assert.That(ring.Record(frame2, [sample2])).IsTrue();
+
+        IReadOnlyList<HistoryProcessAggregate> hot = ring.QueryProcesses(0, 20_000, 10);
+        await Assert.That(hot.Count).IsEqualTo(1);
+        await Assert.That(hot[0].NetworkBytes).IsEqualTo(500_000d);
+    }
+
+    [Test]
     public async Task Hot_ring_keeps_timestamps_monotonic_and_clears_sample_references()
     {
         var ring = new HotHistoryRing();

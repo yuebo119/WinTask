@@ -7420,10 +7420,18 @@ public sealed class ProcessTableHeadlessTests
         }
         await Assert.That(runtime.Metadata.Count).IsEqualTo(2);
         await runtime.Sampler.SampleOnceAsync();
+        using (SnapshotLease latest = runtime.Snapshots.AcquireLatest()!)
+        {
+            ProcessRowView packaged = latest.Snapshot.Rows.Single(r => r.Pid == 101);
+            await Assert.That(packaged.GroupKey).IsEqualTo("pkg:Contoso.Calc_8wekyb3d8bbwe");
+        }
+
         model.RefreshFromSnapshot(force: true);
         host.RunFrames(20);
 
         const string PackageKey = "pkg:Contoso.Calc_8wekyb3d8bbwe";
+        ProcessViewRow[] diagnostic = model.BuildViewRows();
+        await Assert.That(diagnostic.Any(r => r.IsGroup && r.GroupKey == PackageKey)).IsTrue().Because("snapshot metadata upgrade rebuilds the package group");
         await Assert.That(model.Ui.Peek().ExpandedGroups.Contains(PackageKey)).IsTrue().Because("an expanded path group keeps its open state when package metadata replaces the key");
         await Assert.That(model.Ui.Peek().ExpandedGroups.Contains(initialKey)).IsFalse().Because("the superseded group key is removed");
         ProcessViewRow[] after = model.BuildViewRows();

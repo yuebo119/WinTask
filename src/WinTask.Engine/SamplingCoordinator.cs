@@ -94,7 +94,7 @@ public sealed class SamplingCoordinator : IDisposable
 
     // Base columns from the latest real NT sample; stale replay and supplementary publishes copy
     // these instead of recomputing process rates against an already-advanced tracker baseline.
-    private readonly ProcessColumns _baseColumns = new(0);
+    private ProcessColumns _baseColumns = new(0);
     private int _baseCount;
     private CpuSystemMetrics _baseCpu = CpuSystemMetrics.Unavailable;
     private MemorySystemMetrics _baseMemory = MemorySystemMetrics.Unavailable;
@@ -396,7 +396,7 @@ public sealed class SamplingCoordinator : IDisposable
             for (int i = 0; i < _workers.Count; i++)
             {
                 ISourceWorker worker = _workers[i];
-                if (_health.ShouldAttempt(worker.Name, nowUnixMs))
+                if (_health.ShouldAttempt(worker.Name, nowUnixMs, tickStartMonotonicMs))
                 {
                     _triggerBuffer.Add(worker);
                 }
@@ -581,8 +581,20 @@ public sealed class SamplingCoordinator : IDisposable
             notifyThread.Join(500);
         }
 
+        // Stop every source worker in parallel: a blocked native call in one source must not delay
+        // signalling the others, and the total shutdown wait stays bounded.
         for (int i = 0; i < _workers.Count; i++)
         {
+            _workers[i].RequestStop();
+        }
+
+        long shutdownStart = System.Diagnostics.Stopwatch.GetTimestamp();
+        const double MaxWorkerShutdownMs = 500d;
+        for (int i = 0; i < _workers.Count; i++)
+        {
+            double elapsed = System.Diagnostics.Stopwatch.GetElapsedTime(shutdownStart).TotalMilliseconds;
+            int remaining = (int)Math.Max(0d, MaxWorkerShutdownMs - elapsed);
+            _workers[i].WaitForExit(remaining);
             _workers[i].Dispose();
         }
 
@@ -655,11 +667,15 @@ public sealed class SamplingCoordinator : IDisposable
 
         if (completion.Success)
         {
-            _health.RecordSuccess(worker.Name, completion.CompletedUnixMs);
+            _health.RecordSuccess(worker.Name, completion.CompletedUnixMs, completion.CompletedMonotonicMs);
         }
         else
         {
-            _health.RecordFailure(worker.Name, completion.CompletedUnixMs, completion.ErrorDetail ?? completion.ErrorCode ?? "failed");
+            _health.RecordFailure(
+                worker.Name,
+                completion.CompletedUnixMs,
+                completion.ErrorDetail ?? completion.ErrorCode ?? "failed",
+                completion.CompletedMonotonicMs);
         }
 
         bool scheduleSupplementary = false;
@@ -904,6 +920,20 @@ public sealed class SamplingCoordinator : IDisposable
 
                 long copyStart = _timeProvider.GetTimestamp();
                 _baseColumns.CopyFrom(snapshot.Columns, rowCount);
+                if (_baseColumns.Capacity > 2048 && rowCount < _baseColumns.Capacity / 4)
+                {
+                    // Release over-sized base buffers after a process-count peak subsides.
+                    int target = 256;
+                    while (target < rowCount * 2 && target < 2048)
+                    {
+                        target *= 2;
+                    }
+
+                    var compact = new ProcessColumns(target);
+                    compact.CopyFrom(_baseColumns, rowCount);
+                    _baseColumns = compact;
+                }
+
                 _meters.ColumnCopyMs.Add(ElapsedMs(copyStart));
                 _baseCount = rowCount;
                 _baseCpu = ntBatch.Cpu;

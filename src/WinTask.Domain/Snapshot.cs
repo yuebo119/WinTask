@@ -222,6 +222,8 @@ public sealed class SnapshotPool
             throw new InvalidOperationException("Snapshot does not belong to this pool.");
         }
 
+        int lastCount = snapshot.Count;
+        int capacity = snapshot.Columns.Capacity;
         snapshot.DetachPool();
         snapshot.Columns.ClearReferences();
         snapshot.Columns.Count = 0;
@@ -229,6 +231,18 @@ public sealed class SnapshotPool
         snapshot.System = SystemMetrics.Unavailable;
         snapshot.Sources = Array.Empty<SourceHealth>();
         snapshot.SourceStates = Array.Empty<SourceSnapshotState>();
+        // A peak process count must not pin enlarged column arrays forever: trim oversized buffers
+        // back to a small working size once the row count has dropped.
+        if (capacity > 2048 && lastCount < capacity / 4)
+        {
+            int target = 256;
+            while (target < lastCount * 2 && target < 2048)
+            {
+                target *= 2;
+            }
+
+            snapshot.Columns.ResetCapacity(target);
+        }
 
         bool stored = false;
         lock (_gate)
