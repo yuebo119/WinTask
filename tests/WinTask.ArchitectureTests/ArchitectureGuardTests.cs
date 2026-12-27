@@ -332,6 +332,29 @@ public sealed class ArchitectureGuardTests
     }
 
     [Test]
+    public async Task English_localization_table_has_unique_keys()
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var duplicates = new List<string>();
+        foreach (string line in File.ReadAllLines(Path.Combine(RepoGuard.RepoRoot, "src", "WinTask.UI", "Localization", "en.txt")))
+        {
+            int separator = line.IndexOf(" || ", StringComparison.Ordinal);
+            if (separator <= 0)
+            {
+                continue;
+            }
+
+            string key = line[..separator];
+            if (!seen.Add(key))
+            {
+                duplicates.Add(key);
+            }
+        }
+
+        await Assert.That(string.Join("\n", duplicates)).IsEqualTo(string.Empty);
+    }
+
+    [Test]
     public async Task Competitor_name_is_absent_from_docs_code_and_workflows()
     {
         var violations = new List<string>();
