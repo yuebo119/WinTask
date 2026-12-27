@@ -142,15 +142,16 @@ public sealed class PerformanceMetersTests
             _processes = [Raw(10, 0)];
         }
 
-        public async ValueTask<Result<RawProcessBatch>> ReadAsync(CancellationToken cancellationToken = default)
+        public ValueTask<Result<RawProcessBatch>> ReadAsync(CancellationToken cancellationToken = default)
         {
-            await Task.Run(() => _gate.Wait(), CancellationToken.None).ConfigureAwait(false);
-            return Result<RawProcessBatch>.Success(new RawProcessBatch(
+            // Intentionally blocks synchronously to exercise the stale-replay cutoff path.
+            _gate.Wait();
+            return ValueTask.FromResult(Result<RawProcessBatch>.Success(new RawProcessBatch(
                 _processes,
                 _cpu,
                 MemorySystemMetrics.Unavailable,
                 1_700_000_000_000,
-                1000));
+                1000)));
         }
     }
 }

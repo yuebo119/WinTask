@@ -120,27 +120,29 @@ public sealed class SettingsStore : ISettingsStore
     public async ValueTask<Result<AppSettings>> SaveAsync(AppSettings settings, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(settings);
-        AppSettings normalized = settings.Normalize();
 
-        string json;
-        try
-        {
-            json = JsonSerializer.Serialize(normalized, SettingsJsonContext.Default.AppSettings);
-        }
-        catch (Exception ex)
-        {
-            return Result<AppSettings>.Failure(WinTaskErrorCodes.InvalidArgument, ex.GetType().Name, "serialize");
-        }
-
-        byte[] bytes = Encoding.UTF8.GetBytes(json);
-        if (bytes.Length > MaxSettingsBytes)
-        {
-            return Result<AppSettings>.Failure(WinTaskErrorCodes.InvalidArgument, "settings exceed 1 MB", "serialize");
-        }
-
+        // Serialize inside the single-writer gate so an older concurrent request cannot be captured
+        // before a newer one and overwrite it after the newer write completes.
         await _saveGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            AppSettings normalized = settings.Normalize();
+            string json;
+            try
+            {
+                json = JsonSerializer.Serialize(normalized, SettingsJsonContext.Default.AppSettings);
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                return Result<AppSettings>.Failure(WinTaskErrorCodes.InvalidArgument, ex.GetType().Name, "serialize");
+            }
+
+            byte[] bytes = Encoding.UTF8.GetBytes(json);
+            if (bytes.Length > MaxSettingsBytes)
+            {
+                return Result<AppSettings>.Failure(WinTaskErrorCodes.InvalidArgument, "settings exceed 1 MB", "serialize");
+            }
+
             string? directory = Path.GetDirectoryName(Path.GetFullPath(_filePath));
             if (!string.IsNullOrEmpty(directory))
             {
