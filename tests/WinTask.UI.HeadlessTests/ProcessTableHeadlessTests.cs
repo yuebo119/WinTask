@@ -7165,6 +7165,9 @@ public sealed class ProcessTableHeadlessTests
         model.OpenDetail(qqProcess);
         host.RunFrames(20);
         await Assert.That(host.Root.RootElement.TextContent).Contains("32 位").WithComparison(StringComparison.Ordinal);
+        Element? bitnessBadge = host.FindAll(e => HasClassToken(e, "wt-status-badge") && HasClassToken(e, "bitness")).FirstOrDefault();
+        await Assert.That(bitnessBadge).IsNotNull().Because("detail header uses the unified bitness badge style");
+        await Assert.That(bitnessBadge!.TextContent).IsEqualTo("32 位");
         model.CloseDetail();
         model.SetPage(AppPage.Connections);
         host.RunFrames(20);

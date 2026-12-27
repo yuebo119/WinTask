@@ -581,6 +581,7 @@ public static class ShellStyles
         .wt-status-badge.suspended { background: var(--wt-surface); border-color: transparent; color: var(--wt-muted-fg); }
         .wt-status-badge.hung { background: var(--wt-danger-soft); border-color: transparent; color: var(--wt-danger); }
         .wt-status-badge.group { background: transparent; }
+        .wt-status-badge.bitness { height: 18px; padding: 0 6px; border-radius: 4px; background: var(--wt-surface); border-color: var(--wt-border); color: var(--wt-fg2); font-weight: 600; }
         .wt-power {
             --wt-pbar-off: rgba(155, 155, 166, 0.35);
             display: inline-flex; align-items: center; height: 12px; padding-left: 24px;

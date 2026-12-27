@@ -8,7 +8,8 @@ public sealed class WindowsPlatformServices : IDisposable
     public WindowsPlatformServices(TimeProvider? timeProvider = null)
     {
         TimeProvider = timeProvider ?? TimeProvider.System;
-        SnapshotSource = new NativeProcessSnapshotSource(TimeProvider);
+        var pathResolver = new ProcessImagePathResolver();
+        SnapshotSource = new NativeProcessSnapshotSource(TimeProvider, pathResolver);
         GpuSource = new PdhGpuSource(TimeProvider);
         WorkUnitSource = new PdhWorkUnitSource();
         DiskSource = new DiskMetricsSource(TimeProvider);
@@ -17,7 +18,6 @@ public sealed class WindowsPlatformServices : IDisposable
         BatterySource = new BatterySource(TimeProvider);
         HardwareInfoSource = new HardwareInfoSource();
         ActionService = new WindowsProcessActionService(SnapshotSource);
-        var pathResolver = new ProcessImagePathResolver();
         MetadataResolver = new WindowsProcessMetadataResolver(pathResolver);
         IconSource = new WindowsProcessIconSource(pathResolver);
         PrivilegeBroker = new ElevatedPrivilegeBroker(ActionService, TimeProvider);

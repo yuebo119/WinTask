@@ -570,7 +570,7 @@ public static partial class ProcessViewLogic
         double? network = null;
         double? gpu = null;
         ProcessPowerLevel? power = null;
-        bool all32Bit = members.Count > 0;
+        ProcessRowView primary = PickFlatGroupPrimary(members);
         for (int i = 0; i < members.Count; i++)
         {
             ProcessRowView m = members[i];
@@ -579,7 +579,6 @@ public static partial class ProcessViewLogic
             disk = AddNullable(disk, m.DiskBytesPerSecond);
             network = AddNullable(network, m.NetworkMbps);
             gpu = AddNullable(gpu, m.GpuPercent);
-            all32Bit &= m.Is32Bit;
             if (m.Power is { } level && (power is null || level > power.Value))
             {
                 power = level;
@@ -599,7 +598,7 @@ public static partial class ProcessViewLogic
         // Task Manager shows the primary window process status on the group row; the (N)
         // suffix already carries the member count next to the name.
         string status = members.Count > 0 ? members[0].Status : "正在运行";
-        (string displayName, string? path) = ResolveFlatGroupIdentity(groupName, members);
+        (string displayName, string? path) = ResolveFlatGroupIdentity(groupName, members, primary);
         return new ProcessRow(
             new ProcessKey(0, 0),
             groupName,
@@ -612,7 +611,7 @@ public static partial class ProcessViewLogic
             power,
             Path: path,
             GroupName: groupName,
-            Flags: all32Bit ? ProcessFlags.Is32Bit : ProcessFlags.None,
+            Flags: primary.Is32Bit ? ProcessFlags.Is32Bit : ProcessFlags.None,
             DisplayName: displayName,
             ApplicationName: displayName,
             PackageGroupKey: Grouping.IsPackageKey(groupName) ? groupName : null,
@@ -762,18 +761,24 @@ public static partial class ProcessViewLogic
         return (displayName ?? FallbackGroupTitle(primary, group.Key), path);
     }
 
-    private static (string DisplayName, string? Path) ResolveFlatGroupIdentity(string groupName, List<ProcessRowView> members)
+    private static ProcessRowView PickFlatGroupPrimary(List<ProcessRowView> members)
     {
-        ProcessRowView primary = members[0];
         for (int i = 0; i < members.Count; i++)
         {
             if (members[i].HasVisibleWindow)
             {
-                primary = members[i];
-                break;
+                return members[i];
             }
         }
 
+        return members[0];
+    }
+
+    private static (string DisplayName, string? Path) ResolveFlatGroupIdentity(
+        string groupName,
+        List<ProcessRowView> members,
+        ProcessRowView primary)
+    {
         string? displayName = PickApplicationName(primary);
         string? path = string.IsNullOrWhiteSpace(primary.Path) ? null : primary.Path;
 
@@ -1179,7 +1184,6 @@ public static partial class ProcessViewLogic
         double? network = null;
         double? gpu = null;
         ProcessPowerLevel? power = null;
-        bool all32Bit = members.Count > 0;
         for (int i = 0; i < members.Count; i++)
         {
             ProcessRowView m = members[i].Row;
@@ -1188,12 +1192,13 @@ public static partial class ProcessViewLogic
             disk = AddNullable(disk, m.DiskBytesPerSecond);
             network = AddNullable(network, m.NetworkMbps);
             gpu = AddNullable(gpu, m.GpuPercent);
-            all32Bit &= m.Is32Bit;
             if (m.Power is { } level && (power is null || level > power.Value))
             {
                 power = level;
             }
         }
+
+        ProcessRowView primary = group.Primary.IsValid ? group.Primary : group.Root;
 
         string? packageLogoPath = null;
         if (IsPackageGroup(group))
@@ -1237,7 +1242,7 @@ public static partial class ProcessViewLogic
             power,
             Path: path,
             GroupName: displayName,
-            Flags: all32Bit ? ProcessFlags.Is32Bit : ProcessFlags.None,
+            Flags: primary.Is32Bit ? ProcessFlags.Is32Bit : ProcessFlags.None,
             DisplayName: displayName,
             ApplicationName: displayName,
             PackageGroupKey: IsPackageGroup(group) ? group.Key : null,

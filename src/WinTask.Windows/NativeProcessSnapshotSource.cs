@@ -49,9 +49,14 @@ public sealed unsafe class NativeProcessSnapshotSource : IProcessSnapshotSource,
     private byte[] _frequencyBuffer = [];
 
     public NativeProcessSnapshotSource(TimeProvider? timeProvider = null)
+        : this(timeProvider, new ProcessImagePathResolver())
+    {
+    }
+
+    internal NativeProcessSnapshotSource(TimeProvider? timeProvider, ProcessImagePathResolver paths)
     {
         _timeProvider = timeProvider ?? TimeProvider.System;
-        _flagCache = new ProcessFlagCache(_timeProvider);
+        _flagCache = new ProcessFlagCache(_timeProvider, paths);
         CpuTopology topology = CpuTopologyProbe.Get();
         _logicalProcessors = Math.Max(topology.LogicalProcessors, Environment.ProcessorCount);
         _cpuFrequency = new CpuFrequencySampler(_logicalProcessors);
@@ -127,7 +132,7 @@ public sealed unsafe class NativeProcessSnapshotSource : IProcessSnapshotSource,
                             bool hungWindow = _hungWindowPids.Contains(pid);
                             ProcessFlagState flagState = pid is 0 or 4
                                 ? new ProcessFlagState(IsProtected: true, IsEfficiencyMode: false)
-                                : _flagCache.Get(key, visibleWindow, nowUnixMs);
+                                : _flagCache.Get(key, name, visibleWindow, nowUnixMs);
 
                             processes[processIndex++] = new RawProcessSample(
                                 key,

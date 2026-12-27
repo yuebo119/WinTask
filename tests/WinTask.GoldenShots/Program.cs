@@ -1716,11 +1716,12 @@ internal static class Program
             public bool VisibleWindow;
             public int Threads;
             public string User = "Demo";
+            public bool Is32Bit;
         }
 
         private static readonly ProcDef[] s_defs =
         [
-            new() { Name = "ZCode.exe", Path = @"C:\Program Files\ZCode\ZCode.exe", Group = "ZCode", CpuWeight = 0.068, MemoryMb = 860, DiskMBps = 8.6, VisibleWindow = true, Threads = 42 },
+            new() { Name = "ZCode.exe", Path = @"C:\Program Files\ZCode\ZCode.exe", Group = "ZCode", CpuWeight = 0.068, MemoryMb = 860, DiskMBps = 8.6, VisibleWindow = true, Threads = 42, Is32Bit = true },
             new() { Name = "ZCode.exe", Path = @"C:\Program Files\ZCode\ZCode.exe", Group = "ZCode", CpuWeight = 0.031, MemoryMb = 310, DiskMBps = 3.2, Threads = 28 },
             new() { Name = "ZCode.exe", Path = @"C:\Program Files\ZCode\ZCode.exe", Group = "ZCode", CpuWeight = 0.016, MemoryMb = 128, DiskMBps = 1.4, Threads = 22 },
             new() { Name = "Code.exe", Path = @"C:\Program Files\Microsoft VS Code\Code.exe", Group = "Code", CpuWeight = 0.028, MemoryMb = 240, DiskMBps = 1.8, VisibleWindow = true, Threads = 31 },
@@ -1728,12 +1729,12 @@ internal static class Program
             new() { Name = "msedge.exe", Path = @"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe", Group = "Edge", CpuWeight = 0.012, MemoryMb = 168, DiskMBps = 0.6, Threads = 18 },
             new() { Name = "msedge.exe", Path = @"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe", Group = "Edge", CpuWeight = 0.008, MemoryMb = 96, DiskMBps = 0.3, Threads = 14 },
             new() { Name = "explorer.exe", Path = @"C:\Windows\explorer.exe", Group = "Explorer", CpuWeight = 0.007, MemoryMb = 92, DiskMBps = 0.4, VisibleWindow = true, Threads = 46 },
-            new() { Name = "WeChat.exe", Path = @"C:\Program Files\Tencent\WeChat\WeChat.exe", Group = "WeChat", CpuWeight = 0.014, MemoryMb = 318, DiskMBps = 0.8, VisibleWindow = true, Threads = 32 },
+            new() { Name = "WeChat.exe", Path = @"C:\Program Files\Tencent\WeChat\WeChat.exe", Group = "WeChat", CpuWeight = 0.014, MemoryMb = 318, DiskMBps = 0.8, VisibleWindow = true, Threads = 32, Is32Bit = true },
             new() { Name = "WindowsTerminal.exe", Path = @"C:\Program Files\WindowsApps\Microsoft.WindowsTerminal\WindowsTerminal.exe", Group = "Terminal", CpuWeight = 0.011, MemoryMb = 124, DiskMBps = 0.2, VisibleWindow = true, Threads = 26 },
             new() { Name = "powershell.exe", Path = @"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe", Group = "PowerShell", CpuWeight = 0.018, MemoryMb = 72, DiskMBps = 0.6, Threads = 16 },
             new() { Name = "powershell.exe", Path = @"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe", Group = "PowerShell", CpuWeight = 0.004, MemoryMb = 48, DiskMBps = 0.2, Threads = 12 },
             new() { Name = "notepad.exe", Path = @"C:\Windows\System32\notepad.exe", Group = "Notepad", CpuWeight = 0.002, MemoryMb = 24, DiskMBps = 0.1, VisibleWindow = true, Threads = 8 },
-            new() { Name = "steam.exe", Path = @"C:\Program Files (x86)\Steam\steam.exe", Group = "Steam", CpuWeight = 0.006, MemoryMb = 186, DiskMBps = 0.5, Threads = 44 },
+            new() { Name = "steam.exe", Path = @"C:\Program Files (x86)\Steam\steam.exe", Group = "Steam", CpuWeight = 0.006, MemoryMb = 186, DiskMBps = 0.5, Threads = 44, Is32Bit = true },
             new() { Name = "OneDrive.exe", Path = @"C:\Program Files\Microsoft OneDrive\OneDrive.exe", Group = "OneDrive", CpuWeight = 0.004, MemoryMb = 112, DiskMBps = 1.1, Efficiency = true, Threads = 24 },
             new() { Name = "SearchHost.exe", Path = @"C:\Windows\SystemApps\MicrosoftWindows.Client.CBS\SearchHost.exe", Group = "Search", CpuWeight = 0.001, MemoryMb = 84, Suspended = true, Threads = 18 },
             new() { Name = "WidgetService.exe", Path = @"C:\Windows\SystemApps\MicrosoftWindows.Client.WebExperience\WidgetService.exe", Group = "Widgets", CpuWeight = 0.003, MemoryMb = 66, VisibleWindow = true, Threads = 21 },
@@ -1807,7 +1808,8 @@ internal static class Program
                     def.User == "SYSTEM",
                     def.User,
                     "S-1-5-18",
-                    cycles);
+                    cycles,
+                    Is32Bit: def.Is32Bit);
             }
 
             double[] coreValues = new double[logical];

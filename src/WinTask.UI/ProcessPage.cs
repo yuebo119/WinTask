@@ -591,7 +591,7 @@ public sealed class ProcessPage : Component
             badges.Add(BuildStatusDisplay(row.Status));
             if (row.Is32Bit)
             {
-                badges.Add(UiKit.Badge("32 位", "group"));
+                badges.Add(UiKit.Badge(Loc.T("32 位"), "bitness"));
             }
 
             if (isProtected)

@@ -20,9 +20,16 @@ public sealed class ProcessGroupingTests
         ProcessPowerLevel? power = null,
         string status = "运行中",
         long? creation = null,
-        int session = 0)
+        int session = 0,
+        bool is32Bit = false)
     {
         string groupName = string.IsNullOrEmpty(group) ? name : group;
+        ProcessFlags flags = window ? ProcessFlags.HasVisibleWindow : ProcessFlags.None;
+        if (is32Bit)
+        {
+            flags |= ProcessFlags.Is32Bit;
+        }
+
         return new ProcessRow(
             new ProcessKey(pid, creation ?? 10_000 + pid),
             name,
@@ -38,7 +45,7 @@ public sealed class ProcessGroupingTests
             ParentPid: parent,
             SessionId: session,
             HasVisibleWindow: window,
-            Flags: window ? ProcessFlags.HasVisibleWindow : ProcessFlags.None,
+            Flags: flags,
             GroupKey: groupName);
     }
 
@@ -708,6 +715,34 @@ public sealed class ProcessGroupingTests
             await Assert.That(tie.RootPid).IsEqualTo(60).Because("equal creation time resolves by smaller PID");
             await Assert.That(tie.Reason).IsEqualTo(ProcessGroupReason.GroupRoot);
         }
+    }
+
+    [Test]
+    public async Task Group_bitness_follows_primary_process_and_children_keep_their_own_bits()
+    {
+        ProcessRow root32 = TreeRow(100, "app.exe", group: "App", window: true, path: @"C:\Apps\app.exe", is32Bit: true);
+        ProcessRow helper64 = TreeRow(101, "helper.exe", group: "helper", parent: 100, path: @"C:\Apps\helper.exe");
+        ProcessViewRow[] mixedPrimary32 = ProcessViewLogic.BuildView([root32, helper64], null, ProcessSort.Default, ProcessViewMode.Apps);
+        ProcessViewRow appGroup = mixedPrimary32.First(r => r.IsGroup && r.GroupKey == "App");
+        await Assert.That(appGroup.Row.Is32Bit).IsTrue().Because("the group badge follows the primary/main executable");
+        await Assert.That(mixedPrimary32.First(r => r.IsProcess && r.Row.Pid == 101).Row.Is32Bit).IsFalse();
+
+        ProcessRow root64 = TreeRow(200, "tool.exe", group: "Tool", window: true, path: @"C:\Apps\tool.exe");
+        ProcessRow helper32 = TreeRow(201, "helper32.exe", group: "helper32", parent: 200, path: @"C:\Apps\helper32.exe", is32Bit: true);
+        ProcessViewRow[] mixedPrimary64 = ProcessViewLogic.BuildView([root64, helper32], null, ProcessSort.Default, ProcessViewMode.Apps);
+        ProcessViewRow toolGroup = mixedPrimary64.First(r => r.IsGroup && r.GroupKey == "Tool");
+        await Assert.That(toolGroup.Row.Is32Bit).IsFalse().Because("a 32-bit helper does not mark a 64-bit main application as 32-bit");
+        await Assert.That(mixedPrimary64.First(r => r.IsProcess && r.Row.Pid == 201).Row.Is32Bit).IsTrue();
+
+        ProcessRow flatMain32 = TreeRow(300, "flat.exe", group: "Flat", window: true, path: @"C:\Apps\flat.exe", is32Bit: true);
+        ProcessRow flatHelper64 = TreeRow(301, "flat.exe", group: "Flat", path: @"C:\Apps\flat.exe");
+        ProcessViewRow[] flatView = ProcessViewLogic.BuildView(
+            [flatMain32, flatHelper64],
+            null,
+            ProcessSort.Default,
+            ProcessViewMode.Apps,
+            groupingMode: ProcessGroupingMode.ExecutableName);
+        await Assert.That(flatView.First(r => r.IsGroup && r.GroupKey == "Flat").Row.Is32Bit).IsTrue();
     }
 
     [Test]

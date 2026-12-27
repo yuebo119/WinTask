@@ -33,19 +33,21 @@ internal sealed class ProcessFlagCache
 
     private readonly Lock _gate = new();
     private readonly TimeProvider _timeProvider;
+    private readonly ProcessImagePathResolver _paths;
     private readonly Dictionary<ProcessKey, CacheEntry> _cache = new();
     private readonly Dictionary<ProcessKey, long> _retryAfterMs = new();
-    private readonly Queue<ProcessKey> _priorityQueue = new();
-    private readonly Queue<ProcessKey> _normalQueue = new();
+    private readonly Queue<FlagRequest> _priorityQueue = new();
+    private readonly Queue<FlagRequest> _normalQueue = new();
     private readonly HashSet<ProcessKey> _queued = new();
     private Task? _drain;
 
-    public ProcessFlagCache(TimeProvider timeProvider)
+    public ProcessFlagCache(TimeProvider timeProvider, ProcessImagePathResolver? paths = null)
     {
         _timeProvider = timeProvider ?? TimeProvider.System;
+        _paths = paths ?? new ProcessImagePathResolver();
     }
 
-    public ProcessFlagState Get(ProcessKey key, bool priority, long nowUnixMs)
+    public ProcessFlagState Get(ProcessKey key, string? processName, bool priority, long nowUnixMs)
     {
         lock (_gate)
         {
@@ -62,7 +64,7 @@ internal sealed class ProcessFlagCache
 
             if (CanQueue(key, nowUnixMs))
             {
-                Enqueue(key, priority);
+                Enqueue(key, processName, priority);
                 StartDrainIfIdle();
             }
 
@@ -89,16 +91,17 @@ internal sealed class ProcessFlagCache
         && _queued.Count < MaxQueue
         && (!_retryAfterMs.TryGetValue(key, out long retryAt) || nowUnixMs >= retryAt);
 
-    private void Enqueue(ProcessKey key, bool priority)
+    private void Enqueue(ProcessKey key, string? processName, bool priority)
     {
         _queued.Add(key);
+        var request = new FlagRequest(key, processName);
         if (priority)
         {
-            _priorityQueue.Enqueue(key);
+            _priorityQueue.Enqueue(request);
         }
         else
         {
-            _normalQueue.Enqueue(key);
+            _normalQueue.Enqueue(request);
         }
     }
 
@@ -114,10 +117,10 @@ internal sealed class ProcessFlagCache
     {
         while (true)
         {
-            ProcessKey key;
+            FlagRequest request;
             lock (_gate)
             {
-                if (!_priorityQueue.TryDequeue(out key) && !_normalQueue.TryDequeue(out key))
+                if (!_priorityQueue.TryDequeue(out request) && !_normalQueue.TryDequeue(out request))
                 {
                     _drain = null;
                     return;
@@ -128,7 +131,7 @@ internal sealed class ProcessFlagCache
             ProcessFlagState state = default;
             try
             {
-                success = ProcessFlagProbe.TryQuery(key, out state);
+                success = ProcessFlagProbe.TryQuery(request.Key, request.ProcessName, _paths, out state);
             }
             catch (Exception)
             {
@@ -138,15 +141,15 @@ internal sealed class ProcessFlagCache
             long now = _timeProvider.GetUtcNow().ToUnixTimeMilliseconds();
             lock (_gate)
             {
-                _queued.Remove(key);
+                _queued.Remove(request.Key);
                 if (success)
                 {
-                    _cache[key] = new CacheEntry(state, now);
-                    _retryAfterMs.Remove(key);
+                    _cache[request.Key] = new CacheEntry(state, now);
+                    _retryAfterMs.Remove(request.Key);
                 }
                 else
                 {
-                    _retryAfterMs[key] = now + RetryBackoffMs;
+                    _retryAfterMs[request.Key] = now + RetryBackoffMs;
                 }
 
                 if (_cache.Count > MaxCacheEntries || _retryAfterMs.Count > MaxCacheEntries)
@@ -158,12 +161,21 @@ internal sealed class ProcessFlagCache
         }
     }
 
+    private readonly record struct FlagRequest(ProcessKey Key, string? ProcessName);
+
     private readonly record struct CacheEntry(ProcessFlagState State, long RefreshedAtMs);
 }
 
 internal static unsafe class ProcessFlagProbe
 {
-    public static bool TryQuery(ProcessKey key, out ProcessFlagState state)
+    public static bool TryQuery(ProcessKey key, out ProcessFlagState state) =>
+        TryQuery(key, null, null, out state);
+
+    public static bool TryQuery(
+        ProcessKey key,
+        string? processName,
+        ProcessImagePathResolver? paths,
+        out ProcessFlagState state)
     {
         state = default;
         if (key.Pid is 0 or 4)
@@ -175,7 +187,7 @@ internal static unsafe class ProcessFlagProbe
         nint handle = NativeMethods.OpenProcess(WindowsNative.ProcessQueryLimitedInformation, 0, key.Pid);
         if (handle == 0)
         {
-            return false;
+            return TryQueryImageFallback(key, processName, paths, out state);
         }
 
         try
@@ -217,6 +229,20 @@ internal static unsafe class ProcessFlagProbe
                 // IMAGE_FILE_MACHINE_I386 (0x014c) / ARMNT (0x01c4): 32-bit WOW64 guest process.
                 is32Bit = processMachine is 0x014c or 0x01c4;
             }
+            else
+            {
+                string? imagePath = WindowsNative.GetImagePathFromHandle(handle);
+                if (string.IsNullOrWhiteSpace(imagePath) && paths is not null)
+                {
+                    imagePath = paths.ResolveFallback(key.Pid, processName);
+                }
+
+                bool? image32 = PeImageInspector.TryReadIs32Bit(imagePath);
+                if (image32 is bool known)
+                {
+                    is32Bit = known;
+                }
+            }
 
             state = new ProcessFlagState(isProtected, isEfficiencyMode, is32Bit);
             return true;
@@ -225,5 +251,28 @@ internal static unsafe class ProcessFlagProbe
         {
             NativeMethods.CloseHandle(handle);
         }
+    }
+
+    private static bool TryQueryImageFallback(
+        ProcessKey key,
+        string? processName,
+        ProcessImagePathResolver? paths,
+        out ProcessFlagState state)
+    {
+        state = default;
+        if (paths is null || key.Pid is 0 or 4)
+        {
+            return false;
+        }
+
+        string? imagePath = paths.ResolveFallback(key.Pid, processName);
+        bool? image32 = PeImageInspector.TryReadIs32Bit(imagePath);
+        if (image32 is null)
+        {
+            return false;
+        }
+
+        state = new ProcessFlagState(IsProtected: false, IsEfficiencyMode: false, Is32Bit: image32.Value);
+        return true;
     }
 }

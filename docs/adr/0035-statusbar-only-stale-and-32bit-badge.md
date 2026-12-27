@@ -1,6 +1,6 @@
 # ADR-0035：过期提示仅保留状态栏与 32 位进程标识
 
-- 状态：已接受
+- 状态：已接受（2026-12-24；位数识别回退、分组主程序规则与统一徽章由 ADR-0060 修订）
 - 日期：2026-12-24
 - 关联：`src/WinTask.UI/ProcessPage.cs`、`src/WinTask.UI/ProcessTable.cs`、`src/WinTask.UI/ProcessTablePainter.cs`、`src/WinTask.UI/ShellPage.cs`、`src/WinTask.UI/ShellStyles.cs`、`src/WinTask.Windows/ProcessFlagProbe.cs`、`src/WinTask.Windows/NativeProcessSnapshotSource.cs`、`src/WinTask.Engine/ProcessMetricsTracker.cs`、`src/WinTask.Engine/ProcessViewLogic.cs`、`docs/adr/0033-data-reliability-hardening.md`、`docs/adr/0034-friendly-process-names-and-app-icons.md`
 

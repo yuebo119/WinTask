@@ -188,6 +188,26 @@ public sealed unsafe class WindowsAdapterIntegrationTests
     }
 
     [Test]
+    public async Task Pe_image_inspector_and_flag_fallback_identify_32_bit_without_process_access()
+    {
+        string system32 = Environment.SystemDirectory;
+        string sysWow64 = Environment.GetFolderPath(Environment.SpecialFolder.SystemX86);
+        string ping32 = Path.Combine(sysWow64, "ping.exe");
+        string ping64 = Path.Combine(system32, "ping.exe");
+        await Assert.That(File.Exists(ping32)).IsTrue();
+        await Assert.That(File.Exists(ping64)).IsTrue();
+        await Assert.That(PeImageInspector.TryReadIs32Bit(ping32)!.Value).IsTrue();
+        await Assert.That(PeImageInspector.TryReadIs32Bit(ping64)!.Value).IsFalse();
+        string missing = Path.Combine(Path.GetTempPath(), "wintask-missing-pe-" + Guid.NewGuid().ToString("N") + ".exe");
+        await Assert.That(PeImageInspector.TryReadIs32Bit(missing)).IsNull();
+
+        var paths = new ProcessImagePathResolver();
+        bool fallback = ProcessFlagProbe.TryQuery(new ProcessKey(999_991, 0), "WmiPrvSE.exe", paths, out ProcessFlagState state);
+        await Assert.That(fallback).IsTrue().Because("an inaccessible process resolves through the real PE image path");
+        await Assert.That(state.Is32Bit).IsFalse().Because("System32\\wbem\\WmiPrvSE.exe is a 64-bit image");
+    }
+
+    [Test]
     public async Task Process_flag_probe_detects_32_bit_wow64_and_64_bit_processes()
     {
         string system32 = Environment.SystemDirectory;
