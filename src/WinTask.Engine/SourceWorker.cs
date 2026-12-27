@@ -32,6 +32,7 @@ internal sealed class SourceWorker<T> : ISourceWorker
     private bool _started;
     private bool _stopped;
     private bool _disposed;
+    private int _busy;
 
     public SourceWorker(
         int index,
@@ -64,6 +65,8 @@ internal sealed class SourceWorker<T> : ISourceWorker
     public string Name { get; }
 
     public int Index { get; }
+
+    public bool IsBusy => Volatile.Read(ref _busy) == 1;
 
     public SourceSlot Latest => Volatile.Read(ref _latest);
 
@@ -202,12 +205,17 @@ internal sealed class SourceWorker<T> : ISourceWorker
 
                     try
                     {
+                        Volatile.Write(ref _busy, 1);
                         Execute(tick, budgetMs, tickStartMonotonicMs);
                     }
                     catch (Exception ex) when (ex is not OutOfMemoryException)
                     {
                         // A source defect must never kill the resident worker thread.
                         _meter.RecordWorkerRestart();
+                    }
+                    finally
+                    {
+                        Volatile.Write(ref _busy, 0);
                     }
                 }
             }

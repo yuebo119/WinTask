@@ -144,6 +144,41 @@ public sealed class SamplingFreshnessTests
     }
 
     [Test]
+    public async Task Over_budget_in_flight_source_is_excluded_from_later_tick_waits_and_marks_timeout()
+    {
+        var process = new FakeProcessSource { Cpu = Cpu() };
+        process.Processes.Add(Raw(10, 0));
+        using var release = new ManualResetEventSlim(false);
+        var gpu = new BlockingGpuSource(release) { Block = true, Batch = Gpu(21d) };
+        var store = new SnapshotStore();
+        using var coordinator = new SamplingCoordinator(
+            new SamplingSources(process, Gpu: gpu),
+            store,
+            TimeProvider.System,
+            new SamplingOptions { ForegroundIntervalSeconds = 0.5, SupplementaryPublishDelayMs = 10 });
+        coordinator.SetForegroundInterval(0.5);
+
+        // First tick waits until cutoff because the source is still in-flight on its first attempt.
+        await Assert.That(await coordinator.SampleOnceAsync()).IsTrue();
+        await Assert.That(coordinator.Health.GetHealth(SourceNames.Gpu).LastError).IsEqualTo("timeout");
+
+        // Second tick must not wait another cutoff for the same busy single-flight source.
+        var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+        await Assert.That(await coordinator.SampleOnceAsync()).IsTrue();
+        stopwatch.Stop();
+        await Assert.That(stopwatch.ElapsedMilliseconds).IsLessThan(180L).Because("a busy source is excluded from the per-tick wait set");
+        await Assert.That(store.Latest!.FindSourceState(SourceNames.Gpu)!.Status).IsNotEqualTo(SourceFreshness.Fresh);
+
+        release.Set();
+        for (int i = 0; i < 200 && store.Latest!.FindSourceState(SourceNames.Gpu)!.Status != SourceFreshness.Fresh; i++)
+        {
+            await Task.Delay(10);
+        }
+
+        await Assert.That(store.Latest!.FindSourceState(SourceNames.Gpu)!.Status).IsEqualTo(SourceFreshness.Fresh);
+    }
+
+    [Test]
     public async Task Half_second_cadence_publishes_at_cutoff_without_per_tick_threads_and_coalesces_triggers()
     {
         var process = new FakeProcessSource { Cpu = Cpu() };

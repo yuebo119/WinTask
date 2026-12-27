@@ -75,6 +75,8 @@ public sealed class SamplingCoordinator : IDisposable
     private readonly List<ISourceWorker> _workers = [];
     private readonly List<SourceMeter> _workerMeters = [];
     private readonly List<ISourceWorker> _triggerBuffer = [];
+    private readonly List<ISourceWorker> _waitBuffer = [];
+    private readonly long[] _timeoutRecordedTicks;
     private readonly SourceSlot[] _slotBuffer;
     private readonly Lock _notifyGate = new();
     private readonly Queue<NotifyItem> _notifyQueue = new();
@@ -118,7 +120,7 @@ public sealed class SamplingCoordinator : IDisposable
     private int _paused;
     private int _foreground = 1;
     private int _resetOnResume;
-    private bool _disposed;
+    private volatile bool _disposed;
 
     public SamplingCoordinator(
         SamplingSources sources,
@@ -153,6 +155,7 @@ public sealed class SamplingCoordinator : IDisposable
         _workUnitWorker = _sources.WorkUnit is null ? null : Register(SourceNames.WorkUnit, _sources.WorkUnit.ReadAsync, null);
         _slotBuffer = new SourceSlot[_workers.Count];
         _publishedSequences = new long[_workers.Count];
+        _timeoutRecordedTicks = new long[_workers.Count];
     }
 
     public double ForegroundIntervalSeconds => Volatile.Read(ref _foregroundIntervalMs) / 1000d;
@@ -391,21 +394,40 @@ public sealed class SamplingCoordinator : IDisposable
             double cutoffMs = PublishCutoffMsForInterval(intervalMs);
 
             _triggerBuffer.Clear();
+            _waitBuffer.Clear();
             for (int i = 0; i < _workers.Count; i++)
             {
                 ISourceWorker worker = _workers[i];
-                if (_health.ShouldAttempt(worker.Name, nowUnixMs, tickStartMonotonicMs))
+                bool attemptDue = _health.ShouldAttempt(worker.Name, nowUnixMs, tickStartMonotonicMs);
+                bool busy = worker.IsBusy;
+                if (!attemptDue)
                 {
-                    _triggerBuffer.Add(worker);
+                    _workerMeters[i].RecordDroppedTick();
+                    if (busy)
+                    {
+                        // Keep the single-flight mailbox coalescing alive for an in-flight worker;
+                        // triggering only updates its pending slot and never starts a parallel call.
+                        _triggerBuffer.Add(worker);
+                    }
+
+                    continue;
+                }
+
+                _triggerBuffer.Add(worker);
+                if (busy)
+                {
+                    // The source is still single-flight in a previous attempt: do not block this tick's
+                    // wait set on it; record this tick as over-budget/timeout and keep its pending trigger.
+                    RecordTimeoutForTick(worker, tick, nowUnixMs, tickStartMonotonicMs);
                 }
                 else
                 {
-                    _workerMeters[i].RecordDroppedTick();
+                    _waitBuffer.Add(worker);
                 }
             }
 
             var waiter = new TickWaiter();
-            waiter.Remaining = _triggerBuffer.Count;
+            waiter.Remaining = _waitBuffer.Count;
             lock (_sync)
             {
                 _activeTick = tick;
@@ -423,9 +445,10 @@ public sealed class SamplingCoordinator : IDisposable
 
             AddSameThreadAllocations(ref allocMark, ref allocThread);
 
-            if (_triggerBuffer.Count > 0)
+            if (_waitBuffer.Count > 0)
             {
                 long waitStart = _timeProvider.GetTimestamp();
+                bool timedOut = false;
                 try
                 {
                     await waiter.Completion.Task
@@ -435,7 +458,8 @@ public sealed class SamplingCoordinator : IDisposable
                 catch (TimeoutException)
                 {
                     // Cutoff reached: publish the latest real value of every source and mark
-                    // unfinished sources stale; their workers keep running single-flight.
+                    // unfinished sources timeout/stale; their workers keep running single-flight.
+                    timedOut = true;
                 }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
                 {
@@ -449,6 +473,21 @@ public sealed class SamplingCoordinator : IDisposable
                     }
 
                     throw;
+                }
+
+                if (timedOut)
+                {
+                    long timeoutUnixMs = _timeProvider.GetUtcNow().ToUnixTimeMilliseconds();
+                    long timeoutMonotonicMs = (long)Math.Round(ToMonotonicMs(_timeProvider.GetTimestamp()));
+                    for (int i = 0; i < _waitBuffer.Count; i++)
+                    {
+                        ISourceWorker worker = _waitBuffer[i];
+                        SourceSlot slot = worker.Latest;
+                        if (slot.FreshTickSequence != tick && slot.LastAttemptTickSequence != tick)
+                        {
+                            RecordTimeoutForTick(worker, tick, timeoutUnixMs, timeoutMonotonicMs);
+                        }
+                    }
                 }
 
                 _meters.SourceWaitMs.Add(ElapsedMs(waitStart));
@@ -668,8 +707,10 @@ public sealed class SamplingCoordinator : IDisposable
         {
             _health.RecordSuccess(worker.Name, completion.CompletedUnixMs, completion.CompletedMonotonicMs);
         }
-        else
+        else if (Interlocked.Read(ref _timeoutRecordedTicks[worker.Index]) != completion.TickSequence)
         {
+            // A cutoff/busy timeout already updated health for this tick; avoid double-counting the
+            // completion failure while still recording the source failure below.
             _health.RecordFailure(
                 worker.Name,
                 completion.CompletedUnixMs,
@@ -703,6 +744,30 @@ public sealed class SamplingCoordinator : IDisposable
         }
     }
 
+    private bool HasNewerSourceSequencesLocked()
+    {
+        for (int i = 0; i < _workers.Count; i++)
+        {
+            if (_workers[i].Latest.Sequence > _publishedSequences[i])
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private void RecordTimeoutForTick(ISourceWorker worker, long tick, long nowUnixMs, long nowMonotonicMs)
+    {
+        if (Interlocked.Read(ref _timeoutRecordedTicks[worker.Index]) == tick)
+        {
+            return;
+        }
+
+        Interlocked.Exchange(ref _timeoutRecordedTicks[worker.Index], tick);
+        _health.RecordFailure(worker.Name, nowUnixMs, "timeout", nowMonotonicMs);
+    }
+
     private void ScheduleSupplementary()
     {
         lock (_sync)
@@ -722,6 +787,7 @@ public sealed class SamplingCoordinator : IDisposable
 
     private async Task RunSupplementaryAsync()
     {
+        bool publishedAny = false;
         try
         {
             int delayMs = Math.Max(0, _options.SupplementaryPublishDelayMs);
@@ -755,6 +821,7 @@ public sealed class SamplingCoordinator : IDisposable
 
                 _meters.RecordSupplementaryPublish();
                 publishedSnapshot = PublishSnapshot(tick, supplementary: true, freshTick: tick);
+                publishedAny = publishedSnapshot is not null;
                 if (publishedSnapshot is not null && HasSnapshotSubscribers)
                 {
                     publishedSnapshot.AddRef();
@@ -787,16 +854,11 @@ public sealed class SamplingCoordinator : IDisposable
             lock (_sync)
             {
                 _supplementaryScheduled = false;
-                if (!_disposed)
+                // Only reschedule when this attempt actually published newer data; otherwise a
+                // missing base NT snapshot or rejected capture would spin a supplementary loop.
+                if (publishedAny && !_disposed && HasNewerSourceSequencesLocked())
                 {
-                    for (int i = 0; i < _workers.Count; i++)
-                    {
-                        if (_workers[i].Latest.Sequence > _publishedSequences[i])
-                        {
-                            reschedule = true;
-                            break;
-                        }
-                    }
+                    reschedule = true;
                 }
             }
 
@@ -1014,18 +1076,33 @@ public sealed class SamplingCoordinator : IDisposable
         _store.Publish(snapshot);
         _meters.PublishMs.Add(ElapsedMs(publishStart));
 
-        // Sequence bookkeeping advances only after the store accepted the snapshot.
-        for (int i = 0; i < workerCount; i++)
+        // Sequence bookkeeping, the published marker and the late-arrival check commit together so
+        // a completion in the capture→commit window cannot be missed or rescheduled infinitely.
+        bool scheduleLate = false;
+        lock (_sync)
         {
-            _publishedSequences[i] = _slotBuffer[i].Sequence;
-        }
+            for (int i = 0; i < workerCount; i++)
+            {
+                _publishedSequences[i] = _slotBuffer[i].Sequence;
+            }
 
-        if (!supplementary)
-        {
-            lock (_sync)
+            if (!supplementary)
             {
                 _lastRegularTick = tick;
             }
+
+            if (!_disposed && !_supplementaryScheduled && HasNewerSourceSequencesLocked())
+            {
+                _supplementaryScheduled = true;
+                _supplementaryPublishedTick = _lastRegularTick;
+                scheduleLate = true;
+            }
+        }
+
+        if (scheduleLate)
+        {
+            _meters.RecordLatePublish();
+            _ = RunSupplementaryAsync();
         }
 
         if (_metadata is not null)

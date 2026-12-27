@@ -80,6 +80,8 @@ internal interface ISourceWorker : IDisposable
 
     SourceSlot Latest { get; }
 
+    bool IsBusy { get; }
+
     void Start();
 
     void Trigger(long tickSequence, double budgetMs, long tickStartMonotonicMs);
