@@ -22,11 +22,11 @@
 | [wintask-ui-ux-spec.md](wintask-ui-ux-spec.md) | 壳层、设计 token、各页面布局、设置、交互、无障碍与动效 |
 | [wintask-context-menu-spec.md](wintask-context-menu-spec.md) | 各页面右键菜单矩阵与平铺入口 |
 | [wintask-layout-and-drag-spec.md](wintask-layout-and-drag-spec.md) | 窗口尺寸断点、重排、列与面板拖拽、键盘替代 |
-| [wintask-metrics-spec.md](wintask-metrics-spec.md) | 指标定义、公式、数据源、采样、缺失语义、单位与排序 |
+| [wintask-metrics-spec.md](wintask-metrics-spec.md) | 指标定义、公式、数据源、采样、缺失语义、单位与排序；v1.27 明确 GPU 进程显存按 `(pid,luid)` 去重与跨适配器求和契约 |
 | [wintask-test-performance-plan.md](wintask-test-performance-plan.md) | 测试分层、基准机、性能门禁、黄金截图、soak 与 CI |
 | [wintask-security-ipc-design.md](wintask-security-ipc-design.md) | 威胁模型、权限模型、UAC Helper、IFEO、更新安全、日志与隐私 |
 | [wintask-optimization-plan.md](wintask-optimization-plan.md) | 综合优化方案 v4.3（v4.0 最优方案已实施）：Latest-Truth 实时采样与新鲜度 RT-01～RT-09（ADR-0052）、分组收尾 GR-04/GR-05（GR-01/02/03/06 按条件/环境保持现状或待验证）、蓝牙只读页 BT-01～BT-05 与 WinRT 窄例外（ADR-0053）、蓝牙仅开启显示与已连接设备电量（ADR-0054）、网络页 Wi-Fi 字段/字节速率/IPv6 单行与设备性能卡可用性显隐（ADR-0055）；指标准确性 M-01～M-06 实施（§46）；实施结果与未验证项见 [0.4.0 验证记录](wintask-0.4.0-verification.md) §41～§46 |
-| [wintask-deep-audit-optimization-plan.md](wintask-deep-audit-optimization-plan.md) | 全链路深审计与极致性能优化方案 v1.1（2026-12-27，已实施）：20 项根因（共享快照源并发、UI 刷新竞态、历史写入伪成功与容量清理、同步重 I/O、发布/历史/PID 归属一致性、快照池引用安全、数据搬运与 UI 热路径）及 AUD-00～AUD-24 分阶段任务清单、目标架构、验收矩阵与回滚约束；AUD-18/19/20/22/23 部分完成与未实施项见 §7 与验证记录 §60（ADR-0061） |
+| [wintask-deep-audit-optimization-plan.md](wintask-deep-audit-optimization-plan.md) | 全链路深审计与极致性能优化方案 v1.2（2026-12-27，已实施）：20 项根因（共享快照源并发、UI 刷新竞态、历史写入伪成功与容量清理、同步重 I/O、发布/历史/PID 归属一致性、快照池引用安全、数据搬运与 UI 热路径）及 AUD-00～AUD-24 分阶段任务清单、目标架构、验收矩阵与回滚约束；AUD-18/19/20/22/23 残余性能项已全部补齐（窗口状态事件缓存、GPU 显存 `(pid,luid)` 契约、排序/成员缓冲池化、aria-label 内容签名缓存、性能页骨架增量化与资源模型缓存），同机 A/B 与证据见 §7 与验证记录 §60～§61（ADR-0061） |
 | [wintask-metrics-accuracy-plan.md](wintask-metrics-accuracy-plan.md) | 百分比指标与 CPU 频率准确性优化方案 v1.1（已实施 M-01～M-04、M-06；M-05 待 Win11 NPU 实机）：M-01 GPU 同物理引擎跨进程求和、M-02 CPU 频率单一快照源与新鲜度回退、M-03 磁盘百分比模式保留实际吞吐、M-04 网络全双工/多适配器说明、M-06 规格同步；任务清单 T-01～T-13，结果见验证记录 §46 |
 | [wintask-optimization-task-list.md](wintask-optimization-task-list.md) | 历史任务清单 v2.0（UWP/打包应用与 Catalog 两项已实现，保留归档）；最新优化任务见 [wintask-optimization-plan.md](wintask-optimization-plan.md) §4～§7 与 [wintask-metrics-accuracy-plan.md](wintask-metrics-accuracy-plan.md) |
 | [wintask-bluetooth-plan.md](wintask-bluetooth-plan.md) | 性能页蓝牙支持方案 v2.0（已合并到 [wintask-optimization-plan.md](wintask-optimization-plan.md)，保留跳转归档；正文见综合优化方案 §3.3 与 §7；BT-01～BT-05 已实施并由 ADR-0054 修订为仅开启时显示与已连接设备电量，BT-06 实机矩阵待物理 Win11 环境） |

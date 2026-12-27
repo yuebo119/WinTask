@@ -4,9 +4,9 @@
 
 | 项目 | 内容 |
 |---|---|
-| 文档版本 | v1.0（2026-12-27，待实施） |
+| 文档版本 | v1.2（2026-12-27，全部残余性能项补齐并验证） |
 | 审计基线 | 初始审计 `1d306c8`；编写本文时最新 `HEAD` 为 `e723c78`，已复核关键实现仍成立 |
-| 状态 | 已实施（2026-12-27；见 §7 变更记录与 [0.4.0 验证记录](wintask-0.4.0-verification.md) §60；AUD-18/19/20/22/23 为部分完成，其余已完成；决策见 ADR-0061） |
+| 状态 | 已实施（2026-12-27；见 §7 变更记录与 [0.4.0 验证记录](wintask-0.4.0-verification.md) §60～§61；AUD-18/19/20/22/23 残余项已全部补齐，AUD-00 因无法追溯采集改前全量基线保留 `[~]`；决策见 ADR-0061） |
 | 目标版本 | 正确性/数据丢失类修复优先进入 `0.x.y` 修复批次；架构与性能改造批次由发布负责人确认，遵循 `0.x.0` 逐项叠加、`0.x.y` 仅修复/安全/小体验、`1.0.0` 需人工确认的规则 |
 | 关联文档 | [架构设计](wintask-architecture-design.md)、[任务与验收表](wintask-task-list.md)、[历史综合优化方案 v4.3](wintask-optimization-plan.md)、[指标口径](wintask-metrics-spec.md)、[测试与性能计划](wintask-test-performance-plan.md)、[0.4.0 验证记录](wintask-0.4.0-verification.md)、[ADR 索引](adr/README.md) |
 | 审计范围 | 238 个 C# 文件（约 10.6 万行含测试）的清点；重点逐段通读采样、快照、进程指标、分组/视图、历史、SQLite、桌面入口、托盘、主要 Windows 适配器及相关测试；并行分区因模型额度中断，未逐行覆盖全部 UI 页面与适配器细节，未覆盖部分不作为证据 |
@@ -121,7 +121,7 @@ UI 单写者（dispatcher）：持有当前租约/索引投影 ─► ProcessVie
 
 ### AUD-00 基线冻结、验证矩阵与性能探针门禁（P0，规模 M，无依赖）
 
-- [~] 状态：部分完成（已记录基线 `a2ce5ee`：Release 构建通过、450/450 测试、格式通过与最终验证数据；未在改动前采集性能/黄金基线，故无同会话改前 A/B 数据，见验证记录 §60 限制）
+- [~] 状态：部分完成（已记录基线 `a2ce5ee`：Release 构建通过、450/450 测试、格式通过与最终验证数据；未在首轮改动前采集全量性能/黄金基线，故首轮无同会话改前 A/B；第二轮残余项已以 `b6b5d22` 源码提取基线完成同机 A/B（见验证记录 §61），原始未采集部分保持诚实限制）
 - 目的：在修改前固定当前 `HEAD`、环境、测试与性能基线，避免用旧产物或缓存掩盖回归，并为每个任务确定可复现判据。
 - 文件：
   - 修改（执行时）：`docs/wintask-0.4.0-verification.md` 或新验证记录章节、`docs/wintask-test-performance-plan.md`（如需补充测点）
@@ -370,7 +370,7 @@ UI 单写者（dispatcher）：持有当前租约/索引投影 ─► ProcessVie
 
 ### AUD-18 采集直写列、复用原始缓冲与窗口枚举优化（P1/P2，规模 L，依赖 AUD-06、AUD-12）
 
-- [~] 状态：部分完成（已实现单次遍历解析 + 复用 `RawProcessSample[]`（`RawProcessBatch.ProcessCount` 标记有效前缀）+ 缓存 CPU 拓扑 + 源读锁；未完成：`FillWindowStates` 可见窗口枚举频率/事件化缓存，仍按拍调用）
+- [x] 状态：已完成（单次遍历解析 + 复用 `RawProcessSample[]`（`RawProcessBatch.ProcessCount` 标记有效前缀）+ 缓存 CPU 拓扑 + 源读锁；`WindowStateCache` 以 WinEvent 钩子（CREATE/DESTROY/SHOW/HIDE/CLOAKED/UNCLOAKED/MINIMIZE）事件失效可见窗口扫描，2 s 有界 TTL 兜底，无响应状态每拍对已缓存可见窗口调用 `IsHungAppWindow` 轻量探测；钩子不可用回退逐拍扫描保持语义；新增 5 项缓存/失效/TTL/回退回归测试；Windows 探针 nt-snapshot 1,710→1,678 B/读，耗时在噪声内）
 - 根因：F-16、F-17。NT 源每拍分配 `RawProcessSample[]`/CPU 核心/NUMA 数组，`CountProcessEntries` 二次遍历；`FillWindowStates` 每拍枚举窗口并做多次 Win32 调用。
 - 文件：`src/WinTask.Windows/NativeProcessSnapshotSource.cs`、`src/WinTask.Windows/WindowsNative.cs`、`src/WinTask.Domain/RawSamples.cs`、`src/WinTask.Engine/ProcessMetricsTracker.cs`、`src/WinTask.Engine/SamplingCoordinator.cs`、性能探针。
 - 步骤：
@@ -383,7 +383,7 @@ UI 单写者（dispatcher）：持有当前租约/索引投影 ─► ProcessVie
 
 ### AUD-19 GPU/PDH/网络/磁盘源去分配与多适配器语义（P2，规模 M，依赖 AUD-10）
 
-- [~] 状态：部分完成（既有 PDH/ETW/网络零分配解析、`GpuEngineAccumulator` 同物理引擎聚合与多适配器测试保持通过；未完成：GPU 进程显存按 `(pid,luid)` 去重/契约测试、PDH/磁盘显示名有界缓存与逐源 P95/分配对比探针）
+- [x] 状态：已完成（明确并测试 GPU 进程显存契约：同一 `(pid,luid)` 重复 PDH 实例按最大值去重不相加，不同 LUID 适配器显存相加为进程总显存；`GpuProcessMemoryAccumulator` 接入专用/共享显存；`BoundedStringPool` LRU（4096）替代满清，GPU 额外引擎类型/GPU n 标签有界 FIFO 缓存；磁盘拓扑预计算显示名/挂载点/文件系统/容量；多适配器与字符串池新增 6 项测试；同机探针 disk 428→304 B、pdh-gpu 8,622→7,383 B、pdh-workunit 482→497 B（噪声内）、nt/network/battery 保持）
 - 根因：F-20。每拍新建 GPU 进程样本字典/标签、GPU 进程显存按 PID 汇总多适配器/实例；WorkUnit 实例名缓存清空；磁盘显示名/对象每拍构造；Networking 拓扑缓存已较好但仍需核对分配。
 - 文件：`src/WinTask.Windows/PdhGpuSource.cs`、`src/WinTask.Windows/GpuEngineAggregation.cs`、`src/WinTask.Windows/PdhWorkUnitSource.cs`、`src/WinTask.Windows/DiskMetricsSource.cs`、`src/WinTask.Windows/NetworkMetricsSource.cs`、`src/WinTask.Windows/NetworkProbe.cs`、相关集成/单测。
 - 步骤：
@@ -396,7 +396,7 @@ UI 单写者（dispatcher）：持有当前租约/索引投影 ─► ProcessVie
 
 ### AUD-20 视图/分组结构模型与指标分离、复用数组（P1/P2，规模 L，依赖 AUD-03、AUD-12）
 
-- [~] 状态：部分完成（沿用 ADR-0059 的分组模型 `TryRebase` 复用与无双缓冲投影；未完成：`ProcessViewLogic` 每组 `ToArray` 排序缓冲池化、量级化 `ProcessViewRow[]` 复用与 100/500/1000/5000 行视图分配对比）
+- [x] 状态：已完成（分组模型 `TryRebase` 复用与无双缓冲投影保持；`ProcessViewLogic` 排序行/索引/树视图输出使用 `ArrayPool`，Unified 视图组成员复制改为池化 `TreeMember[]` 并按筛选有效长度输出，FilterAndSort/BuildListView 不再构造中间 `List` 并池化排序缓冲；100/500/1000/5000 行同机探针：Apps/Sections 分配 27,601/85,201/157,201/733,201→24,401/66,001/118,001/534,001 B（1000 行 −24.9%，5000 行 −27.2%），List 分配 15,865/78,265/156,265/781,622→10,561/52,161/104,161/520,161 B；新增排序缓冲确定性与筛选组成员回归测试）
 - 根因：F-18。`BuildUnifiedAppIdentityTreeView` 每拍为 group/single 新建 `ProcessRow`/`ViewItem`，`WithApplicationTitle` 复制整行；`SortRows` 每组 `ToArray`+索引+闭包；分组/视图每次快照重建扁平数组。
 - 文件：`src/WinTask.Engine/ProcessViewLogic.cs`、`src/WinTask.Engine/ProcessGrouping.cs`、`src/WinTask.UI/AppModel.cs`、`src/WinTask.UI/ProcessPage.cs`、tests/WinTask.Engine.Tests/ProcessGroupingTests.cs、ProcessViewLogicTests.cs、Headless 测试。
 - 步骤：
@@ -423,7 +423,7 @@ UI 单写者（dispatcher）：持有当前租约/索引投影 ─► ProcessVie
 
 ### AUD-22 ProcessTable 绘制缓存、语义行与滚动增量（P2，规模 M，依赖 AUD-20）
 
-- [~] 状态：部分完成（单元格缓存改为 2048 项 LRU 队列淘汰不再满阈值全清；文本布局缓存保持逐键 LRU；语义行滚动仅更新进入视口槽位；未完成：aria-label 按内容签名缓存与区域级失效）
+- [x] 状态：已完成（单元格缓存保持 2048 项 LRU、文本布局逐键 LRU、语义行滚动仅更新进入视口槽位；新增 `aria-label` 内容签名缓存（双 `HashCode` 64 位签名 + 行键）LRU 1024，内容未变直接复用标签，语义槽位跟踪 label/selected/setsize 仅在变化时写入属性；语言、搜索、列、百分比模式、内存/网络总量等区域输入变化时整体失效；全部 166 项 Headless/481 项全量测试通过，黄金视觉一致）
 - 根因：F-19。`ProcessTablePainter` 文本缓存 256、单元格缓存 1024 达阈值全清；滚动/刷新时 `UpdateSemanticRows` 对进入视口每个单元格重拼完整 `aria-label` 并多次 `SetAttributeOverride`；每次滚动全表面 `InvalidatePaint()`。
 - 文件：`src/WinTask.UI/ProcessTable.cs`、`src/WinTask.UI/ProcessTablePainter.cs`、`src/WinTask.UI/ProcessCellFormatter.cs`、`src/WinTask.UI/ProcessNameUi.cs`、Headless/性能探针。
 - 步骤：
@@ -437,7 +437,7 @@ UI 单写者（dispatcher）：持有当前租约/索引投影 ─► ProcessVie
 
 ### AUD-23 PerformanceHistory 零复制与 PerformancePage paint-only（P1/P2，规模 M，依赖 AUD-00、AUD-03）
 
-- [~] 状态：部分完成（`NullableRing.Ordered` 零复制环形视图、`Windowed` 零复制切片视图已落地；性能页仍按快照重建资源/页面树，未完成 paint-only 增量刷新与资源模型缓存）
+- [x] 状态：已完成（`NullableRing.Ordered`/零复制切片保持；性能页骨架不再读取 `Snapshot.Value` 触发整页重建，改由 `AppModel.SnapshotUiRefreshed` 驱动 `State<int>` 版本；高频侧栏/标题/图表头/坐标轴文本改 `Text.Bind` 直接更新，主图/迷你图/核心图拆为读取版本状态的独立图表组件，统计卡、详情、GPU 概览、蓝牙概览、逻辑核/NUMA、额外区块为独立增量区域组件；资源模型按资源键复用记录与窗口序列视图，稳定静态字段/序列不再重复分配；新增 `StructureBuildCount` 回归测试验证快照刷新不重建页面骨架；同机 A/B 探针（600 进程性能页）帧耗时 1.494→1.246 ms（−16.6%）、帧分配 239,631→222,678 B（−7.1%）；1000 行排序/跳转/平滑探针 0.986 ms/3.38 ms P95、跳转 P95 14.36 ms、平滑 P95 2.44 ms；黄金新基线 75/75 自检一致，仅 2 张 800×520 溢出页因增量刷新改变滚动布局时机出现 4 px 垂直偏移，已人工查看内容完整可滚动并纳入新基线）
 - 根因：F-19。`BuildResources` 每次 Snapshot 都读取所有 `PerformanceHistory` 序列；`ToOrderedArray` 为每条曲线分配 300 元素数组，`Windowed` 再复制；性能页每秒重建全页面节点树与所有资源模型。
 - 文件：`src/WinTask.UI/PerformanceHistory.cs`、`src/WinTask.UI/PerformancePage.cs`、`src/WinTask.UI/Charts.cs`、`src/WinTask.UI/ChartAreaView.cs`、Headless/性能测试。
 - 步骤：
@@ -451,7 +451,7 @@ UI 单写者（dispatcher）：持有当前租约/索引投影 ─► ProcessVie
 
 ### AUD-24 全量验证、性能对比与文档收口（P0，规模 M，依赖 AUD-01～AUD-23）
 
-- [x] 状态：已完成（Release 构建 0 警告/0 错误；467/467 测试通过；格式/锁文件/漏洞审计/英文扫描通过；黄金新基线 75/75 自检逐像素一致；性能探针与 AOT 发布数据见验证记录 §60；未完全实施的 AUD-18/19/20/22/23 残余项已列明）
+- [x] 状态：已完成（Release 构建 0 警告/0 错误；481/481 测试通过；格式/锁文件/漏洞审计/英文扫描通过；新黄金基线 `golden-20261227-14` 75/75 自检逐像素一致；同机 A/B 探针、AOT 发布与全部残余项证据见验证记录 §60～§61；AUD-00 因无法追溯采集首轮改前全量基线保留部分完成说明）
 - 目的：证明优化后的正确性、性能与交付质量，形成可复核记录。
 - 文件：`docs/wintask-0.4.0-verification.md`（或对应版本验证记录）、`docs/README.md`、`docs/wintask-deep-audit-optimization-plan.md`（更新任务状态与变更记录）、必要 ADR/架构/指标/UI 文档、发布产物校验。
 - 步骤：
@@ -521,3 +521,4 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 |---|---|---|
 | v1.0 | 2026-12-27 | 初版：基于全链路审计生成 P0/P1/P2 缺陷清单、目标架构、阶段路线与 AUD-00～AUD-24 可执行任务；未实施方案，待基线冻结与 ADR 评审后按阶段推进 |
 | v1.1 | 2026-12-27 | 实施收口：完成 AUD-00～17、21、24 与 AUD-18 部分子项并经全门禁验证；AUD-18/19/20/22/23 残余性能项标注 `[~]`；决策记录 ADR-0061，验证证据见 [0.4.0 验证记录](wintask-0.4.0-verification.md) §60 |
+| v1.2 | 2026-12-27 | 残余性能项收口：AUD-18 窗口状态事件缓存与挂起轻量探测、AUD-19 GPU 进程显存 `(pid,luid)` 契约/有界缓存/磁盘拓扑预计算、AUD-20 排序与成员缓冲池化、AUD-22 `aria-label` 内容签名缓存与区域失效、AUD-23 性能页骨架增量化/绑定刷新/图表局部重绘/资源模型缓存全部完成并补测；同机 A/B、新黄金基线与全门禁见验证记录 §61 |

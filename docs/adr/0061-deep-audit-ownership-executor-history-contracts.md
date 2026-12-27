@@ -57,7 +57,13 @@
 - 历史写入失败对 UI/诊断可见且可重试，容量清理可验证实际释放且不会因主库未收缩而清空多天；历史网络字节按实际采样间隔积分，旧数据保持兼容回退。
 - PID 0 从全部展示与统计链路移除，进程计数/托盘/CLI/MCP 一致；原始快照仍保留其行用于系统核算。
 - 新增 17 项测试（Domain +3、Engine +11、UI Headless +1 及相关更新）；无新运行时依赖、无 AwAUI 修改、NativeAOT 发布通过。
-- 未完全实施的性能项：窗口可见状态事件化缓存（AUD-18）、PDH/GPU/磁盘源对象池与多适配器显存契约测试（AUD-19）、进程视图结构模型与临时数组池化（AUD-20）、语义行 aria-label 按内容缓存（AUD-22）、性能页/资源列表 paint-only 增量刷新（AUD-23）；相关模块已保留等价行为与现有回归测试。
+- 残余性能项已全部收口（2026-12-27 补记，验证记录 §61）：
+  - **AUD-18 窗口状态缓存**：`WindowStateCache` 使用 WinEvent 钩子（窗口创建/销毁/显示/隐藏/cloaked/最小化）事件失效可见窗口扫描，2 s 有界 TTL 兜底，钩子不可用时逐拍扫描；可见窗口集合以 `(HWND, ownerPid)` 缓存，无响应状态每拍对已缓存句柄调用 `IsHungAppWindow` 轻量更新，保持可见/无响应语义。
+  - **AUD-19 GPU 进程显存契约与有界名称缓存**：`GpuProcessMemoryAccumulator` 按 `(pid, luid)` 去重（同一适配器重复 PDH 实例取最大值，不重复相加），不同 LUID 适配器之和为进程专用/共享显存；`BoundedStringPool` 以 LRU（4096）替代实例名池满清，GPU 标签/额外引擎类型采用有界 FIFO；磁盘拓扑刷新时预计算显示名/挂载点/文件系统/容量，避免每拍字符串构造。
+  - **AUD-20 视图排序与成员缓冲池化**：`ProcessViewLogic` 使用 `ArrayPool` 池化排序行/索引、树视图输出与 `TreeMember` 组缓冲；Unified 视图按筛选后有效成员数输出，FilterAndSort/BuildListView 直接构建结果数组，不再创建中间 `List`。
+  - **AUD-22 语义行标签缓存**：`ProcessTable` 为 `aria-label` 增加内容双 HashCode 64 位签名 + `(Kind, Key, GroupKey)` 缓存（LRU 1024），语言/搜索/列/百分比模式/总量等区域输入变化时整体失效；语义槽位记录标签/选中/setsize，仅真正变化时写入属性。
+  - **AUD-23 性能页增量刷新与资源缓存**：`AppModel.SnapshotUiRefreshed` 事件驱动 `PerformancePage` 的 `State<int>` 版本，页面骨架不再读取 `Snapshot.Value`；侧栏/标题/图表头/坐标轴高频数值使用 `Text.Bind` 直接更新，`ChartAreaView`/`MiniChartView` 读取版本状态局部重绘，统计卡/详情/GPU/蓝牙/逻辑核/NUMA/额外区块拆为独立增量区域组件；`PerformancePage` 资源模型按资源键复用记录并缓存窗口序列切片视图。`StructureBuildCount` 回归测试验证快照刷新不重建页面骨架；同机 A/B 性能页帧耗时 1.494→1.246 ms、帧分配 239,631→222,678 B。
+  - 黄金基线：新基线 `golden-20261227-14` 自检 75/75 逐像素一致；相对 `golden-20261227-audit` 73 张一致，仅 2 张 800×520 溢出页（电池/逻辑处理器）因增量刷新改变滚动布局时机产生 4 px 垂直偏移（人工查看内容完整、可滚动）。
 
 ## 备选与取舍
 
