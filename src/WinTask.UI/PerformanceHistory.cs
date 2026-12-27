@@ -155,6 +155,8 @@ public sealed class PerformanceHistory
     private readonly NullableRing _batteryCharge = new();
     private readonly NullableRing _batteryPower = new();
     private readonly HashSet<string> _seenAdapters = new(StringComparer.Ordinal);
+    private readonly HashSet<int> _seenCpuCores = [];
+    private readonly HashSet<int> _seenNumaNodes = [];
 
     private static readonly IReadOnlyList<double?> s_emptySeries = new NullableRing().Ordered;
 
@@ -218,7 +220,22 @@ public sealed class PerformanceHistory
             _memory.Add(null);
             _batteryCharge.Add(null);
             _batteryPower.Add(null);
+            AddGapToAll(_cpuCores);
+            AddGapToAll(_numaNodes);
+            AddGapToAll(_disks);
+            foreach ((NullableRing read, NullableRing write) in _diskIo.Values)
+            {
+                read.Add(null);
+                write.Add(null);
+            }
+
             AppendGpuGaps(0);
+            foreach ((NullableRing send, NullableRing receive) in _network.Values)
+            {
+                send.Add(null);
+                receive.Add(null);
+            }
+
             return;
         }
 
@@ -234,16 +251,38 @@ public sealed class PerformanceHistory
             _kernel.Add(system.Cpu.KernelPercent.HasValue ? system.Cpu.KernelPercent.Value : null);
             _memory.Add(system.Memory.UsedPercent);
 
+            HashSet<int> seenCores = _seenCpuCores;
+            seenCores.Clear();
             for (int i = 0; i < system.Cpu.Cores.Count; i++)
             {
                 CpuCoreSample core = system.Cpu.Cores[i];
+                seenCores.Add(core.Index);
                 GetOrCreate(_cpuCores, core.Index).Add(core.UtilizationPercent);
             }
 
+            foreach ((int index, NullableRing ring) in _cpuCores)
+            {
+                if (!seenCores.Contains(index))
+                {
+                    ring.Add(null);
+                }
+            }
+
+            HashSet<int> seenNodes = _seenNumaNodes;
+            seenNodes.Clear();
             for (int i = 0; i < system.Cpu.NumaNodes.Count; i++)
             {
                 CpuNumaNodeSample node = system.Cpu.NumaNodes[i];
+                seenNodes.Add(node.NodeIndex);
                 GetOrCreate(_numaNodes, node.NodeIndex).Add(node.UtilizationPercent);
+            }
+
+            foreach ((int index, NullableRing ring) in _numaNodes)
+            {
+                if (!seenNodes.Contains(index))
+                {
+                    ring.Add(null);
+                }
             }
         }
         else

@@ -5126,6 +5126,89 @@ public sealed class ProcessTableHeadlessTests
     }
 
     [Test]
+    public async Task PerformanceHistory_aligns_all_series_when_devices_or_system_disappear()
+    {
+        var history = new PerformanceHistory();
+        SystemMetrics Build(int forCores, int numaNodes, int disks, int gpus, int adapters)
+        {
+            var cores = new List<CpuCoreSample>();
+            for (int i = 0; i < forCores; i++)
+            {
+                cores.Add(new CpuCoreSample(i, 10 + i, 3000));
+            }
+
+            var numa = new List<CpuNumaNodeSample>();
+            for (int i = 0; i < numaNodes; i++)
+            {
+                numa.Add(new CpuNumaNodeSample(i, 20 + i));
+            }
+
+            var diskMetrics = new List<DiskDeviceMetrics>();
+            for (int i = 0; i < disks; i++)
+            {
+                diskMetrics.Add(new DiskDeviceMetrics { Name = "disk" + i, ActivityPercent = MetricValue<double>.Valid(5 + i, MetricSource.Pdh), ReadBytesPerSecond = MetricValue<double>.Valid(100 + i, MetricSource.Pdh), WriteBytesPerSecond = MetricValue<double>.Valid(50 + i, MetricSource.Pdh) });
+            }
+
+            var gpuMetrics = new List<GpuAdapterMetrics>();
+            for (int i = 0; i < gpus; i++)
+            {
+                gpuMetrics.Add(new GpuAdapterMetrics { Index = i, Name = "GPU" + i, UtilizationPercent = MetricValue<double>.Valid(30 + i, MetricSource.Pdh) });
+            }
+
+            var adapterMetrics = new List<NetworkAdapterMetrics>();
+            for (int i = 0; i < adapters; i++)
+            {
+                string name = i == 0 ? "A" : "B";
+                adapterMetrics.Add(new NetworkAdapterMetrics { Name = name, SendMbps = MetricValue<double>.Valid(1 + i, MetricSource.Win32), ReceiveMbps = MetricValue<double>.Valid(2 + i, MetricSource.Win32) });
+            }
+
+            return new SystemMetrics
+            {
+                Cpu = new CpuSystemMetrics
+                {
+                    TotalPercent = MetricValue<double>.Valid(20, MetricSource.NtSnapshot),
+                    KernelPercent = MetricValue<double>.Valid(5, MetricSource.NtSnapshot),
+                    Cores = cores,
+                    NumaNodes = numa,
+                },
+                Memory = new MemorySystemMetrics { TotalBytes = MetricValue<long>.Valid(1000, MetricSource.Win32), AvailableBytes = MetricValue<long>.Valid(400, MetricSource.Win32) },
+                Disks = diskMetrics,
+                Gpus = gpuMetrics,
+                NetworkAdapters = adapterMetrics,
+                Battery = new BatteryMetrics { IsPresent = true, ChargePercent = MetricValue<double>.Valid(80, MetricSource.Win32) },
+            };
+        }
+
+        history.Append(Build(2, 2, 2, 2, 2));
+        history.Append(Build(1, 1, 1, 1, 1));
+
+        await Assert.That(history.CpuCore(0).Count).IsEqualTo(PerformanceHistory.Capacity);
+        await Assert.That(history.CpuCore(1).Count).IsEqualTo(PerformanceHistory.Capacity);
+        await Assert.That(history.CpuCore(0)[^1]).IsEqualTo(10d);
+        await Assert.That(history.CpuCore(1)[^1]).IsNull().Because("a disappeared logical processor still receives a gap");
+        await Assert.That(history.NumaNode(0)[^1]).IsEqualTo(20d);
+        await Assert.That(history.NumaNode(1)[^1]).IsNull();
+        await Assert.That(history.Disk(0)[^1]).IsEqualTo(5d);
+        await Assert.That(history.Disk(1)[^1]).IsNull();
+        await Assert.That(history.DiskRead(1)[^1]).IsNull();
+        await Assert.That(history.Gpu(0)[^1]).IsEqualTo(30d);
+        await Assert.That(history.Gpu(1)[^1]).IsNull();
+        await Assert.That(history.NetworkSend("A")[^1]).IsEqualTo(1d);
+        await Assert.That(history.NetworkSend("B")[^1]).IsNull();
+
+        history.Append(null);
+        await Assert.That(history.Cpu[^1]).IsNull();
+        await Assert.That(history.CpuCore(0)[^1]).IsNull();
+        await Assert.That(history.NumaNode(0)[^1]).IsNull();
+        await Assert.That(history.Disk(0)[^1]).IsNull();
+        await Assert.That(history.DiskRead(0)[^1]).IsNull();
+        await Assert.That(history.Gpu(0)[^1]).IsNull();
+        await Assert.That(history.NetworkSend("A")[^1]).IsNull();
+        await Assert.That(history.BatteryCharge[^1]).IsNull();
+        await Assert.That(history.CpuCore(0).Count).IsEqualTo(PerformanceHistory.Capacity);
+    }
+
+    [Test]
     public async Task StatusBar_source_freshness_summary_lives_in_tooltip_and_aria_without_banners()
     {
         AppRuntime runtime = CreateRuntime();
