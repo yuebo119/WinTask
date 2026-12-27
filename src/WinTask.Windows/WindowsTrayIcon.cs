@@ -374,6 +374,19 @@ public sealed unsafe class WindowsTrayIcon : IDisposable
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
     private static nint WndProc(nint window, uint message, nuint wParam, nint lParam)
     {
+        try
+        {
+            return WndProcCore(window, message, wParam, lParam);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            // Managed callbacks must never unwind across the native WndProc boundary.
+            return TrayNative.DefWindowProcW(window, message, wParam, lParam);
+        }
+    }
+
+    private static nint WndProcCore(nint window, uint message, nuint wParam, nint lParam)
+    {
         WindowsTrayIcon? self;
         lock (s_gate)
         {
@@ -664,7 +677,10 @@ public sealed unsafe class WindowsTrayIcon : IDisposable
         if (_hoverWindow != 0)
         {
             nint region = TrayNative.CreateRoundRectRgn(0, 0, width + 1, height + 1, (int)Math.Round(12 * scale), (int)Math.Round(12 * scale));
-            TrayNative.SetWindowRgn(_hoverWindow, region, 1);
+            if (region != 0 && TrayNative.SetWindowRgn(_hoverWindow, region, 1) == 0)
+            {
+                TrayNative.DeleteObject(region);
+            }
         }
     }
 

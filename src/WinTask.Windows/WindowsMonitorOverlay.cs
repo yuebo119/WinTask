@@ -141,7 +141,10 @@ public sealed unsafe class WindowsMonitorOverlay : IDisposable
         {
             int radius = (int)Math.Round((_kind == MonitorOverlayKind.Desktop ? 12 : 10) * scale);
             nint region = TrayNative.CreateRoundRectRgn(0, 0, _width + 1, _height + 1, radius, radius);
-            TrayNative.SetWindowRgn(_window, region, 1);
+            if (region != 0 && TrayNative.SetWindowRgn(_window, region, 1) == 0)
+            {
+                TrayNative.DeleteObject(region);
+            }
         }
 
         Position();

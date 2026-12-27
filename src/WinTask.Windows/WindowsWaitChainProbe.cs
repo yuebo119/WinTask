@@ -16,6 +16,7 @@ namespace WinTask.Windows;
 public sealed unsafe class WindowsWaitChainProbe : IWaitChainProbe
 {
     private const uint Th32csSnapThread = 0x00000004;
+    private const uint ProcessQueryLimitedInformation = 0x1000;
     private const int ErrorMoreData = 234;
     private const int ErrorSemTimeout = 121;
     private const int ErrorTimeout = 1460;
@@ -28,12 +29,17 @@ public sealed unsafe class WindowsWaitChainProbe : IWaitChainProbe
             return Result<WaitChainResult>.Failure(WinTaskErrorCodes.ProtectedProcess, "系统进程不支持等待链分析", "wct");
         }
 
+        using var queryCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         try
         {
-            Task<Result<WaitChainResult>> task = DedicatedAsync.RunAsync(WorkDomain.Management, () => QueryCore(key, threadId), CancellationToken.None);
+            Task<Result<WaitChainResult>> task = DedicatedAsync.RunAsync(
+                WorkDomain.Management,
+                () => QueryCore(key, threadId, queryCts.Token),
+                queryCts.Token);
             Task completed = await Task.WhenAny(task, Task.Delay(TimeSpan.FromMilliseconds(2500), cancellationToken)).ConfigureAwait(false);
             if (completed != task)
             {
+                queryCts.Cancel();
                 cancellationToken.ThrowIfCancellationRequested();
                 return Result<WaitChainResult>.Failure(WinTaskErrorCodes.WaitChainTimeout, "等待链查询超时", "wct");
             }
@@ -50,8 +56,31 @@ public sealed unsafe class WindowsWaitChainProbe : IWaitChainProbe
         }
     }
 
-    private static Result<WaitChainResult> QueryCore(ProcessKey key, uint requestedThreadId)
+    private static Result<WaitChainResult> QueryCore(ProcessKey key, uint requestedThreadId, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+        nint verify = NativeMethods.OpenProcess(ProcessQueryLimitedInformation, 0, key.Pid);
+        if (verify == 0)
+        {
+            int error = Marshal.GetLastWin32Error();
+            return Result<WaitChainResult>.Failure(
+                error == 5 ? WinTaskErrorCodes.WaitChainAccessDenied : WinTaskErrorCodes.ProcessGone,
+                "无法打开目标进程验证身份",
+                "wct");
+        }
+
+        try
+        {
+            if (WindowsProcessIdentity.VerifyCreationTime(verify, key) == 0)
+            {
+                return Result<WaitChainResult>.Failure(WinTaskErrorCodes.IdentityMismatch, "无法确认目标进程身份", "wct");
+            }
+        }
+        finally
+        {
+            NativeMethods.CloseHandle(verify);
+        }
+
         uint tid = requestedThreadId != 0 ? requestedThreadId : FindThreadId(key.Pid);
         if (tid == 0)
         {
@@ -183,7 +212,7 @@ public sealed unsafe class WindowsWaitChainProbe : IWaitChainProbe
         else
         {
             char* namePointer = info.Union.LockObject.ObjectName;
-            objectName = new string(namePointer);
+            objectName = namePointer == null ? string.Empty : new string(namePointer);
         }
 
         string kindName = kind switch

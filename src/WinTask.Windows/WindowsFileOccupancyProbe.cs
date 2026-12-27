@@ -400,6 +400,8 @@ public sealed unsafe class WindowsFileOccupancyProbe : IFileOccupancyProbe
         using var timeoutCts = new CancellationTokenSource(TimeSpan.FromSeconds(15), TimeProvider.System);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutCts.Token);
         bool timedOut = false;
+        string? helperStatus = null;
+        string? helperNote = null;
         try
         {
             while (true)
@@ -411,6 +413,13 @@ public sealed unsafe class WindowsFileOccupancyProbe : IFileOccupancyProbe
                 }
 
                 string[] parts = line.Split('\t');
+                if (parts.Length >= 3 && parts[0] == "STATUS")
+                {
+                    helperStatus = parts[1];
+                    helperNote = parts.Length > 2 && !string.IsNullOrWhiteSpace(parts[2]) ? parts[2] : null;
+                    continue;
+                }
+
                 if (parts.Length < 5 || parts[0] != "OCC")
                 {
                     continue;
@@ -440,20 +449,47 @@ public sealed unsafe class WindowsFileOccupancyProbe : IFileOccupancyProbe
             }
 
             await process.WaitForExitAsync(linked.Token).ConfigureAwait(false);
-            return (occupants, false, false, null);
+            bool partial = helperStatus == "partial" || helperStatus == "error" || process.ExitCode != 0;
+            string? note = helperNote;
+            if (helperStatus == "error" && string.IsNullOrEmpty(note))
+            {
+                note = "句柄扫描辅助进程失败";
+            }
+
+            return (occupants, partial, false, note);
         }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            KillAndWait(process);
+            return (occupants, true, false, "句柄扫描已取消，已终止辅助进程并返回部分结果");
+        }
+        catch (OperationCanceledException)
         {
             timedOut = true;
-            try
+            KillAndWait(process);
+            return (occupants, true, timedOut, "句柄扫描超时，已终止辅助进程并返回部分结果");
+        }
+    }
+
+    private static void KillAndWait(Process process)
+    {
+        try
+        {
+            if (!process.HasExited)
             {
                 process.Kill(entireProcessTree: true);
             }
-            catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
-            {
-            }
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+        }
 
-            return (occupants, true, timedOut, "句柄扫描超时，已终止辅助进程并返回部分结果");
+        try
+        {
+            process.WaitForExit(5000);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
         }
     }
 
@@ -525,7 +561,7 @@ public static unsafe class WindowsFileHandleScanner
 
         try
         {
-            Scan(path, recursive, occupant =>
+            bool partial = Scan(path, recursive, occupant =>
             {
                 string image = occupant.Path ?? string.Empty;
                 string creation = occupant.Key?.CreationTime100ns.ToString(CultureInfo.InvariantCulture) ?? "0";
@@ -538,10 +574,12 @@ public static unsafe class WindowsFileHandleScanner
                 Console.Out.Write('\t');
                 Console.Out.WriteLine(Sanitize(image));
             }, CancellationToken.None);
-            return 0;
+            Console.Out.WriteLine("STATUS\t" + (partial ? "partial" : "complete") + "\t" + (partial ? "部分进程句柄不可读" : string.Empty));
+            return partial ? 3 : 0;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
+            Console.Out.WriteLine("STATUS\terror\t" + Sanitize(ex.GetType().Name));
             Console.Error.WriteLine(ex.GetType().Name);
             return 1;
         }
