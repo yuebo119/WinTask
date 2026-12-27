@@ -227,29 +227,39 @@ public static class Loc
 
         if (depth < 2 && text.Length > 0)
         {
-            // Candidate templates are bucketed by the first character of their leading literal;
-            // templates starting with a placeholder are checked in a separate small list.
-            if (FirstCharTemplates.TryGetValue(text[0], out List<TemplateRule>? bucket))
+            // Candidates come from two lists that are each subsequences of the globally sorted
+            // template list: the bucket for the leading character and the prefixless templates.
+            // Merge them by the original precedence so a longer prefixless rule still beats a
+            // shorter literal-prefixed one (e.g. "{0} · 平均" before "磁盘 {0}").
+            List<TemplateRule>? bucket = FirstCharTemplates.TryGetValue(text[0], out List<TemplateRule>? found)
+                ? found
+                : null;
+            int bucketIndex = 0;
+            int prefixlessIndex = 0;
+            while ((bucket is not null && bucketIndex < bucket.Count) || prefixlessIndex < PrefixlessTemplates.Count)
             {
-                for (int i = 0; i < bucket.Count; i++)
+                TemplateRule rule;
+                if (bucket is null || bucketIndex >= bucket.Count)
                 {
-                    if (bucket[i].TryApply(text, depth + 1, out string result))
-                    {
-                        CacheResult(text, result);
-                        return result;
-                    }
+                    rule = PrefixlessTemplates[prefixlessIndex++];
                 }
-            }
-
-            if (PrefixlessTemplates.Count > 0)
-            {
-                for (int i = 0; i < PrefixlessTemplates.Count; i++)
+                else if (prefixlessIndex >= PrefixlessTemplates.Count)
                 {
-                    if (PrefixlessTemplates[i].TryApply(text, depth + 1, out string result))
-                    {
-                        CacheResult(text, result);
-                        return result;
-                    }
+                    rule = bucket[bucketIndex++];
+                }
+                else if (CompareTemplateOrder(bucket[bucketIndex], PrefixlessTemplates[prefixlessIndex]) <= 0)
+                {
+                    rule = bucket[bucketIndex++];
+                }
+                else
+                {
+                    rule = PrefixlessTemplates[prefixlessIndex++];
+                }
+
+                if (rule.TryApply(text, depth + 1, out string result))
+                {
+                    CacheResult(text, result);
+                    return result;
                 }
             }
         }
@@ -260,6 +270,23 @@ public static class Loc
         }
 
         return text;
+    }
+
+    private static int CompareTemplateOrder(TemplateRule left, TemplateRule right)
+    {
+        int byLength = right.LiteralLength.CompareTo(left.LiteralLength);
+        if (byLength != 0)
+        {
+            return byLength;
+        }
+
+        int byHoles = left.Holes.CompareTo(right.Holes);
+        if (byHoles != 0)
+        {
+            return byHoles;
+        }
+
+        return string.CompareOrdinal(left.Template, right.Template);
     }
 
     private static void CacheResult(string input, string result)
