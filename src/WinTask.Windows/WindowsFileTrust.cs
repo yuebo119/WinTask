@@ -91,9 +91,20 @@ internal static unsafe class WindowsFileTrust
             };
             data.Union.File = &fileInfo;
             Guid action = ActionGenericVerifyV2;
-            int hr = NativeMethods.WinVerifyTrust(0, &action, &data);
-            string? signer = data.WvtStateData != 0 ? TryReadSigner(data.WvtStateData) : null;
-            CloseTrustState(&data, &action);
+            int hr = 0;
+            string? signer = null;
+            try
+            {
+                hr = NativeMethods.WinVerifyTrust(0, &action, &data);
+                if (data.WvtStateData != 0)
+                {
+                    signer = TryReadSigner(data.WvtStateData);
+                }
+            }
+            finally
+            {
+                CloseTrustState(&data, &action);
+            }
 
             if (hr == 0)
             {
@@ -368,9 +379,20 @@ internal static unsafe class WindowsFileTrust
             };
             data.Union.Catalog = &catalogInfo;
             Guid action = ActionGenericVerifyV2;
-            int hr = NativeMethods.WinVerifyTrust(0, &action, &data);
-            signer = data.WvtStateData != 0 ? TryReadSigner(data.WvtStateData) : null;
-            CloseTrustState(&data, &action);
+            int hr = 0;
+            try
+            {
+                hr = NativeMethods.WinVerifyTrust(0, &action, &data);
+                if (data.WvtStateData != 0)
+                {
+                    signer = TryReadSigner(data.WvtStateData);
+                }
+            }
+            finally
+            {
+                CloseTrustState(&data, &action);
+            }
+
             return hr;
         }
     }
@@ -412,20 +434,16 @@ internal static unsafe class WindowsFileTrust
             return null;
         }
 
-        // CRYPT_PROVIDER_SGNR.pasCertChain is at offset 24; CRYPT_PROVIDER_CERT.pCert is at offset 8.
-        nint certChain = *(nint*)(signer + 24);
-        if (certChain == 0)
-        {
-            return null;
-        }
-
-        nint providerCert = *(nint*)certChain;
+        // Use the documented provider accessor instead of hand-computed CRYPT_PROVIDER_SGNR
+        // offsets; CRYPT_PROVIDER_CERT starts with cbStruct + pCert (pointer at offset 8 on x64).
+        nint providerCert = NativeMethods.WTHelperGetProvCertFromChain(signer, 0);
         if (providerCert == 0)
         {
             return null;
         }
 
-        nint certContext = *(nint*)(providerCert + 8);
+        var cert = (CryptProviderCert*)providerCert;
+        nint certContext = cert->PCert;
         if (certContext == 0)
         {
             return null;
@@ -447,5 +465,12 @@ internal static unsafe class WindowsFileTrust
         Invalid = 1,
         NoCatalog = 2,
         Unavailable = 3,
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct CryptProviderCert
+    {
+        public uint CbStruct;
+        public nint PCert;
     }
 }

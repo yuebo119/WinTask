@@ -41,6 +41,9 @@ internal static unsafe partial class NativeMethods
 
     [LibraryImport("wintrust.dll")]
     internal static partial nint WTHelperGetProvSignerFromChain(nint providerData, uint signerIndex, int counterSigner, uint counterSignerIndex);
+
+    [LibraryImport("wintrust.dll")]
+    internal static partial nint WTHelperGetProvCertFromChain(nint signer, uint certIndex);
 }
 
 [StructLayout(LayoutKind.Sequential)]
