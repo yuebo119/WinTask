@@ -30,7 +30,7 @@ public sealed unsafe class WindowsWaitChainProbe : IWaitChainProbe
 
         try
         {
-            Task<Result<WaitChainResult>> task = DedicatedAsync.RunAsync(() => QueryCore(key, threadId), CancellationToken.None);
+            Task<Result<WaitChainResult>> task = DedicatedAsync.RunAsync(WorkDomain.Management, () => QueryCore(key, threadId), CancellationToken.None);
             Task completed = await Task.WhenAny(task, Task.Delay(TimeSpan.FromMilliseconds(2500), cancellationToken)).ConfigureAwait(false);
             if (completed != task)
             {

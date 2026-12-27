@@ -34,7 +34,14 @@ public sealed class ShellPage : Component
     private SettingsPane? _settingsPane;
     private StatusBarView? _statusBar;
     private DetailSheetHost? _detailHost;
-    private Timer? _timer;
+    private Action<Action>? _postToUi;
+    private Timer? _freshnessTimer;
+    private Timer? _pagesTimer;
+    private AppPage _scheduledPage = (AppPage)(-1);
+    private bool _scheduledPaused;
+    private bool _scheduledStale;
+    private bool _scheduledActive;
+    private int _scheduledIntervalMs = -1;
     private bool _subscribed;
     private bool _uiTickWarmed;
     private long _lastTitleClickTime;
@@ -120,29 +127,31 @@ public sealed class ShellPage : Component
             };
             _model.RequestExit = ExitHandler ?? (() => HostWindow?.Close());
             OnModelCreated?.Invoke(_model);
-            _model.RefreshFromSnapshot(force: true);
             if (AutoRefresh)
             {
                 var dispatcher = Reactive.CurrentThreadDispatcher;
-                _refreshFromSampler = RefreshFromSampler;
-                _samplerHandler = _ =>
+                _postToUi = action =>
                 {
                     if (dispatcher is null || dispatcher.CheckAccess())
                     {
-                        RefreshFromSampler();
-                        return;
+                        action();
                     }
-
-                    dispatcher.Post(_refreshFromSampler);
+                    else
+                    {
+                        dispatcher.Post(action);
+                    }
                 };
+                _refreshFromSampler = RefreshFromSampler;
+                _samplerHandler = _ => _postToUi(RefreshFromSampler);
                 Runtime.Sampler.SnapshotPublished += _samplerHandler;
-                _timer = new Timer(_ =>
-                {
-                    _model?.RefreshFromSnapshot();
-                    _model?.TickFreshness();
-                    _model?.TickPages(Environment.TickCount64);
-                }, null, 150, 200);
+                // Event-driven UI: snapshot notifications refresh immediately; freshness/pages are
+                // one-shot deadlines armed only when the window is visible and not paused.
+                _freshnessTimer = new Timer(_ => _postToUi?.Invoke(OnFreshnessTimer), null, Timeout.Infinite, Timeout.Infinite);
+                _pagesTimer = new Timer(_ => _postToUi?.Invoke(OnPagesTimer), null, Timeout.Infinite, Timeout.Infinite);
             }
+
+            _model.RefreshFromSnapshot(force: true);
+            RearmSchedules();
         }
 
         if (!_subscribed && Root is { } root)
@@ -180,8 +189,11 @@ public sealed class ShellPage : Component
             _samplerHandler = null;
         }
 
-        _timer?.Dispose();
-        _timer = null;
+        _freshnessTimer?.Dispose();
+        _freshnessTimer = null;
+        _pagesTimer?.Dispose();
+        _pagesTimer = null;
+        _postToUi = null;
         base.OnUnmount();
     }
 
@@ -205,12 +217,126 @@ public sealed class ShellPage : Component
         }
     }
 
-    private void OnHostWindowStateChanged(Window window) => _maximized.Value = window.IsMaximized;
+    private void OnHostWindowStateChanged(Window window)
+    {
+        _maximized.Value = window.IsMaximized;
+        RearmSchedules();
+    }
 
-    private void RefreshFromSampler() => _model?.RefreshFromSnapshot();
+    private void RefreshFromSampler()
+    {
+        _model?.RefreshFromSnapshot();
+        RearmFreshness();
+    }
 
-    /// <summary>Refreshes the UI from the latest published snapshot (used by tests and timer).</summary>
-    public void RefreshNow() => _model?.RefreshFromSnapshot();
+    /// <summary>Refreshes the UI from the latest published snapshot (used by tests and explicit refresh).</summary>
+    public void RefreshNow()
+    {
+        _model?.RefreshFromSnapshot();
+        RearmSchedules();
+    }
+
+    private bool IsUiActive()
+    {
+        Window? window = HostWindow;
+        return window is null || (window.IsVisible && window.WindowState != WindowState.Minimized);
+    }
+
+    private void RearmSchedules()
+    {
+        RearmFreshness();
+        RearmPages();
+    }
+
+    private void RearmFreshness()
+    {
+        Timer? timer = _freshnessTimer;
+        AppModel? model = _model;
+        if (timer is null || model is null || !AutoRefresh || !IsUiActive())
+        {
+            timer?.Change(Timeout.Infinite, Timeout.Infinite);
+            return;
+        }
+
+        UiState ui = model.Ui.Peek();
+        SnapshotView view = model.Snapshot.Peek();
+        if (ui.Paused || ui.DataStale || !view.HasData)
+        {
+            timer.Change(Timeout.Infinite, Timeout.Infinite);
+            return;
+        }
+
+        long now = model.Runtime.TimeProvider.GetUtcNow().ToUnixTimeMilliseconds();
+        long staleAfter = Math.Max(2L * model.Runtime.Sampler.IntervalMilliseconds, 2500L);
+        long dueMs = view.TimestampUnixMs + staleAfter - now + 10;
+        timer.Change(dueMs <= 0 ? 0 : Math.Min(dueMs, int.MaxValue), Timeout.Infinite);
+    }
+
+    private void OnFreshnessTimer()
+    {
+        _model?.TickFreshness();
+        RearmFreshness();
+    }
+
+    private void RearmPages()
+    {
+        Timer? timer = _pagesTimer;
+        AppModel? model = _model;
+        if (timer is null || model is null || !AutoRefresh || !IsUiActive())
+        {
+            timer?.Change(Timeout.Infinite, Timeout.Infinite);
+            return;
+        }
+
+        AppPage page = model.Ui.Peek().Page;
+        int delayMs = page switch
+        {
+            AppPage.Connections => 2_000,
+            AppPage.Services => 10_000,
+            AppPage.History => 5_000,
+            AppPage.Processes or AppPage.Performance => model.Runtime.Diagnosis is null ? -1 : 5_000,
+            _ => -1,
+        };
+        if (delayMs <= 0)
+        {
+            timer.Change(Timeout.Infinite, Timeout.Infinite);
+        }
+        else
+        {
+            timer.Change(delayMs, Timeout.Infinite);
+        }
+    }
+
+    private void OnPagesTimer()
+    {
+        _model?.TickPages(Environment.TickCount64);
+        RearmPages();
+    }
+
+    private void SyncTimerSchedules(UiState ui)
+    {
+        AppModel? model = _model;
+        if (model is null)
+        {
+            return;
+        }
+
+        bool active = IsUiActive();
+        int intervalMs = model.Runtime.Sampler.IntervalMilliseconds;
+        if (ui.Page != _scheduledPage
+            || ui.Paused != _scheduledPaused
+            || ui.DataStale != _scheduledStale
+            || active != _scheduledActive
+            || intervalMs != _scheduledIntervalMs)
+        {
+            _scheduledPage = ui.Page;
+            _scheduledPaused = ui.Paused;
+            _scheduledStale = ui.DataStale;
+            _scheduledActive = active;
+            _scheduledIntervalMs = intervalMs;
+            RearmSchedules();
+        }
+    }
 
     protected override Node Build()
     {
@@ -249,6 +375,7 @@ public sealed class ShellPage : Component
         }
 
         UiState ui = model.Ui.Value;
+        SyncTimerSchedules(ui);
         AppSettings settings = model.Settings;
 
         bool dark = ResolveDark(model, ui);

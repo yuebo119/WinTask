@@ -20,10 +20,66 @@ public sealed unsafe class WindowsProcessActionService : IProcessActionService
     private const uint ProcessSetInformation = 0x0200;
     private const uint ProcessSuspendResume = 0x0800;
     private readonly NativeProcessSnapshotSource _snapshotSource;
+    private readonly ILatestSnapshotSource? _snapshots;
 
-    public WindowsProcessActionService(NativeProcessSnapshotSource? snapshotSource = null)
+    public WindowsProcessActionService(NativeProcessSnapshotSource? snapshotSource = null, ILatestSnapshotSource? snapshots = null)
     {
         _snapshotSource = snapshotSource ?? new NativeProcessSnapshotSource();
+        _snapshots = snapshots;
+    }
+
+    private readonly record struct TreeEntry(ProcessKey Key, uint ParentPid, string Name, bool IsProtected);
+
+    private bool TryReadProcessTree(CancellationToken cancellationToken, out TreeEntry[] entries, out string? error)
+    {
+        SnapshotLease? lease = _snapshots?.AcquireLatest();
+        if (lease is not null)
+        {
+            using (lease)
+            {
+                ProcessSnapshot snapshot = lease.Snapshot;
+                int count = Math.Min(snapshot.Count, snapshot.Columns.Count);
+                entries = new TreeEntry[count];
+                for (int i = 0; i < count; i++)
+                {
+                    ProcessRowView row = snapshot.Columns.Row(i);
+                    entries[i] = new TreeEntry(row.Key, row.ParentPid, row.Name ?? string.Empty, row.IsProtected);
+                }
+
+                error = null;
+                return true;
+            }
+        }
+
+        Result<RawProcessBatch> batchResult;
+        try
+        {
+            batchResult = _snapshotSource.ReadAsync(cancellationToken).AsTask().GetAwaiter().GetResult();
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
+        {
+            entries = [];
+            error = "无法读取进程树";
+            return false;
+        }
+
+        if (!batchResult.IsSuccess)
+        {
+            entries = [];
+            error = "无法读取进程树";
+            return false;
+        }
+
+        RawProcessSample[] processes = batchResult.Value.Processes;
+        entries = new TreeEntry[processes.Length];
+        for (int i = 0; i < processes.Length; i++)
+        {
+            RawProcessSample process = processes[i];
+            entries[i] = new TreeEntry(process.Key, process.ParentPid, process.Name ?? string.Empty, process.IsProtected);
+        }
+
+        error = null;
+        return true;
     }
 
     public async ValueTask<CommandOutcome> ExecuteAsync(ProcessCommand command, CancellationToken cancellationToken = default)
@@ -71,38 +127,41 @@ public sealed unsafe class WindowsProcessActionService : IProcessActionService
         }
     }
 
-    private async ValueTask<CommandOutcome> TerminateTreeAsync(ProcessCommand command, CancellationToken cancellationToken)
+    private ValueTask<CommandOutcome> TerminateTreeAsync(ProcessCommand command, CancellationToken cancellationToken)
     {
         if (command.Target is not { } target)
         {
-            return CommandOutcome.Fail(WinTaskErrorCodes.InvalidArgument, "缺少目标进程", "validate");
+            return ValueTask.FromResult(CommandOutcome.Fail(WinTaskErrorCodes.InvalidArgument, "缺少目标进程", "validate"));
         }
 
-        Result<RawProcessBatch> batchResult = await _snapshotSource.ReadAsync(cancellationToken).ConfigureAwait(false);
-        if (!batchResult.IsSuccess)
+        return ValueTask.FromResult(TerminateTreeCore(target, cancellationToken));
+    }
+
+    private CommandOutcome TerminateTreeCore(ProcessKey target, CancellationToken cancellationToken)
+    {
+        if (!TryReadProcessTree(cancellationToken, out TreeEntry[] entries, out _))
         {
             return CommandOutcome.Fail(WinTaskErrorCodes.SourceFailed, "无法读取进程树", "tree");
         }
 
-        RawProcessBatch batch = batchResult.Value;
-        var byPid = new Dictionary<uint, RawProcessSample>(batch.Processes.Length);
-        for (int i = 0; i < batch.Processes.Length; i++)
+        var byPid = new Dictionary<uint, TreeEntry>(entries.Length);
+        for (int i = 0; i < entries.Length; i++)
         {
-            byPid[batch.Processes[i].Key.Pid] = batch.Processes[i];
+            byPid[entries[i].Key.Pid] = entries[i];
         }
 
-        if (!byPid.TryGetValue(target.Pid, out RawProcessSample root) || !root.Key.Equals(target))
+        if (!byPid.TryGetValue(target.Pid, out TreeEntry root) || !root.Key.Equals(target))
         {
             return CommandOutcome.Fail(WinTaskErrorCodes.ProcessGone, "目标进程已退出", "tree");
         }
 
         var members = new List<ProcessKey>();
         var visited = new HashSet<ProcessKey>();
-        var stack = new Stack<RawProcessSample>();
+        var stack = new Stack<TreeEntry>();
         stack.Push(root);
         while (stack.Count > 0)
         {
-            RawProcessSample current = stack.Pop();
+            TreeEntry current = stack.Pop();
             if (!visited.Add(current.Key))
             {
                 continue;
@@ -114,9 +173,9 @@ public sealed unsafe class WindowsProcessActionService : IProcessActionService
             }
 
             members.Add(current.Key);
-            for (int i = 0; i < batch.Processes.Length; i++)
+            for (int i = 0; i < entries.Length; i++)
             {
-                RawProcessSample child = batch.Processes[i];
+                TreeEntry child = entries[i];
                 if (child.ParentPid == current.Key.Pid && !child.Key.Equals(current.Key) && !visited.Contains(child.Key))
                 {
                     stack.Push(child);
@@ -273,18 +332,18 @@ public sealed unsafe class WindowsProcessActionService : IProcessActionService
         }
     }
 
-    private async ValueTask<CommandOutcome> RestartExplorerAsync(CancellationToken cancellationToken)
+    private ValueTask<CommandOutcome> RestartExplorerAsync(CancellationToken cancellationToken)
     {
-        Result<RawProcessBatch> batchResult = await _snapshotSource.ReadAsync(cancellationToken).ConfigureAwait(false);
-        if (!batchResult.IsSuccess)
+        if (!TryReadProcessTree(cancellationToken, out TreeEntry[] entries, out _))
         {
-            return CommandOutcome.Fail(WinTaskErrorCodes.SourceFailed, "无法读取进程列表", "explorer");
+            return ValueTask.FromResult(CommandOutcome.Fail(WinTaskErrorCodes.SourceFailed, "无法读取进程列表", "explorer"));
         }
 
         uint selfPid = NativeMethods.GetCurrentProcessId();
         int terminated = 0;
-        foreach (RawProcessSample process in batchResult.Value.Processes)
+        for (int i = 0; i < entries.Length; i++)
         {
+            TreeEntry process = entries[i];
             if (!process.Name.Equals("explorer.exe", StringComparison.OrdinalIgnoreCase) || process.Key.Pid == selfPid)
             {
                 continue;
@@ -299,7 +358,7 @@ public sealed unsafe class WindowsProcessActionService : IProcessActionService
                     continue;
                 }
 
-                return error;
+                return ValueTask.FromResult(error);
             }
 
             try
@@ -324,12 +383,12 @@ public sealed unsafe class WindowsProcessActionService : IProcessActionService
         CommandOutcome start = StartProcess(explorerPath, null, null);
         if (!start.Success)
         {
-            return start;
+            return ValueTask.FromResult(start);
         }
 
-        return terminated > 0
+        return ValueTask.FromResult(terminated > 0
             ? CommandOutcome.Ok(string.Create(CultureInfo.InvariantCulture, $"已重新启动资源管理器（结束 {terminated} 个旧进程）"))
-            : CommandOutcome.Ok("已启动资源管理器");
+            : CommandOutcome.Ok("已启动资源管理器"));
     }
 
     private static CommandOutcome SwitchToWindow(ProcessCommand command)

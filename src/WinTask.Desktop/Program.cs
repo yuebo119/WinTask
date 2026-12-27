@@ -112,10 +112,10 @@ public static class Program
 
         log.Info("app", "WinTask 启动");
 
-        var windows = new WindowsPlatformServices();
         TimeProvider timeProvider = TimeProvider.System;
         var store = new SnapshotStore();
         var meters = new PerformanceMeters();
+        var windows = new WindowsPlatformServices(timeProvider, store);
         var metadata = new ProcessMetadataService(windows.MetadataResolver, timeProvider: timeProvider);
         var sampler = new SamplingCoordinator(
             new SamplingSources(
@@ -596,7 +596,7 @@ public sealed class WinTaskApp : Application
         {
             if (bootstrap.Runtime.LocalDataCleanup is { } cleanup)
             {
-                await DedicatedAsync.RunAsync(() => cleanup(snapshot)).ConfigureAwait(false);
+                await DedicatedAsync.RunAsync(WorkDomain.Management, () => cleanup(snapshot)).ConfigureAwait(false);
             }
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)

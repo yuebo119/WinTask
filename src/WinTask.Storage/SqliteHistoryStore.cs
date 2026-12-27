@@ -31,6 +31,9 @@ public sealed class SqliteHistoryStore : IHistoryStore
     private readonly string _dbPath;
     private readonly int _queueCapacity;
     private readonly Lock _gate = new();
+    private readonly Lock _readPoolGate = new();
+    private readonly Stack<SqliteConnection> _readPool = new();
+    private const int MaxReadConnections = 2;
     private readonly Queue<HistoryWriteBatch> _queue = new();
     private readonly List<FlushWaiter> _flushWaiters = [];
     private readonly AutoResetEvent _signal = new(false);
@@ -313,12 +316,16 @@ public sealed class SqliteHistoryStore : IHistoryStore
         return await FlushAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    public ValueTask<Result<HistoryStatus>> GetStatusAsync(CancellationToken cancellationToken = default)
+    public ValueTask<Result<HistoryStatus>> GetStatusAsync(CancellationToken cancellationToken = default) =>
+        new(DedicatedAsync.RunAsync(WorkDomain.HistoryRead, () => GetStatusCore(cancellationToken), cancellationToken));
+
+    private Result<HistoryStatus> GetStatusCore(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         try
         {
-            using SqliteConnection connection = OpenReadOnly();
+            using ReadConnectionLease lease = RentReadConnection();
+            SqliteConnection connection = lease.Connection;
             long frames = ScalarLong(connection, "SELECT COUNT(*) FROM frames;");
             long samples = ScalarLong(connection, "SELECT COUNT(*) FROM process_samples;")
                 + ScalarLong(connection, "SELECT COUNT(*) FROM process_samples_minute;");
@@ -344,7 +351,7 @@ public sealed class SqliteHistoryStore : IHistoryStore
             long dropped = Interlocked.Read(ref _droppedWrites);
             long failed = Interlocked.Read(ref _failedWrites);
             string? lastError = Volatile.Read(ref _lastWriteError);
-            return ValueTask.FromResult(Result<HistoryStatus>.Success(new HistoryStatus(
+            return Result<HistoryStatus>.Success(new HistoryStatus(
                 Enabled: true,
                 DatabasePath: _dbPath,
                 SizeBytes: GetDatabaseSize(),
@@ -361,25 +368,29 @@ public sealed class SqliteHistoryStore : IHistoryStore
                 PartialData: dropped > 0 || failed > 0 || lastError is not null,
                 MinuteAggregation: minuteAggregation,
                 FailedWrites: failed,
-                RetriedWrites: Interlocked.Read(ref _retriedWrites))));
+                RetriedWrites: Interlocked.Read(ref _retriedWrites)));
         }
         catch (Exception ex) when (ex is SqliteException or IOException or UnauthorizedAccessException)
         {
-            return ValueTask.FromResult(Result<HistoryStatus>.Failure(TranslateException(ex, "history-status")));
+            return Result<HistoryStatus>.Failure(TranslateException(ex, "history-status"));
         }
     }
 
-    public ValueTask<Result<IReadOnlyList<HistoryFramePoint>>> QueryFramesAsync(HistoryFrameQuery query, CancellationToken cancellationToken = default)
+    public ValueTask<Result<IReadOnlyList<HistoryFramePoint>>> QueryFramesAsync(HistoryFrameQuery query, CancellationToken cancellationToken = default) =>
+        new(DedicatedAsync.RunAsync(WorkDomain.HistoryRead, () => QueryFramesCore(query, cancellationToken), cancellationToken));
+
+    private Result<IReadOnlyList<HistoryFramePoint>> QueryFramesCore(HistoryFrameQuery query, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (query.ToUnixMs <= query.FromUnixMs)
         {
-            return ValueTask.FromResult(Result<IReadOnlyList<HistoryFramePoint>>.Success(Array.Empty<HistoryFramePoint>()));
+            return Result<IReadOnlyList<HistoryFramePoint>>.Success(Array.Empty<HistoryFramePoint>());
         }
 
         try
         {
-            using SqliteConnection connection = OpenReadOnly();
+            using ReadConnectionLease lease = RentReadConnection();
+            SqliteConnection connection = lease.Connection;
             using SqliteCommand command = connection.CreateCommand();
             long bucketMs = ComputeBucketMs(query.FromUnixMs, query.ToUnixMs, query.MaxPoints);
             command.CommandText = """
@@ -427,25 +438,29 @@ public sealed class SqliteHistoryStore : IHistoryStore
                     ReadNullableDouble(reader, 14)));
             }
 
-            return ValueTask.FromResult(Result<IReadOnlyList<HistoryFramePoint>>.Success(result));
+            return Result<IReadOnlyList<HistoryFramePoint>>.Success(result);
         }
         catch (Exception ex) when (ex is SqliteException or IOException or UnauthorizedAccessException)
         {
-            return ValueTask.FromResult(Result<IReadOnlyList<HistoryFramePoint>>.Failure(TranslateException(ex, "history-frames")));
+            return Result<IReadOnlyList<HistoryFramePoint>>.Failure(TranslateException(ex, "history-frames"));
         }
     }
 
-    public ValueTask<Result<IReadOnlyList<HistoryProcessAggregate>>> QueryProcessesAsync(HistoryProcessQuery query, CancellationToken cancellationToken = default)
+    public ValueTask<Result<IReadOnlyList<HistoryProcessAggregate>>> QueryProcessesAsync(HistoryProcessQuery query, CancellationToken cancellationToken = default) =>
+        new(DedicatedAsync.RunAsync(WorkDomain.HistoryRead, () => QueryProcessesCore(query, cancellationToken), cancellationToken));
+
+    private Result<IReadOnlyList<HistoryProcessAggregate>> QueryProcessesCore(HistoryProcessQuery query, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (query.ToUnixMs <= query.FromUnixMs)
         {
-            return ValueTask.FromResult(Result<IReadOnlyList<HistoryProcessAggregate>>.Success(Array.Empty<HistoryProcessAggregate>()));
+            return Result<IReadOnlyList<HistoryProcessAggregate>>.Success(Array.Empty<HistoryProcessAggregate>());
         }
 
         try
         {
-            using SqliteConnection connection = OpenReadOnly();
+            using ReadConnectionLease lease = RentReadConnection();
+            SqliteConnection connection = lease.Connection;
             int limit = Math.Clamp(query.Limit, 1, 200);
             long mid = query.FromUnixMs + ((query.ToUnixMs - query.FromUnixMs) / 2);
 
@@ -479,7 +494,7 @@ public sealed class SqliteHistoryStore : IHistoryStore
 
             if (keys.Count == 0)
             {
-                return ValueTask.FromResult(Result<IReadOnlyList<HistoryProcessAggregate>>.Success(Array.Empty<HistoryProcessAggregate>()));
+                return Result<IReadOnlyList<HistoryProcessAggregate>>.Success(Array.Empty<HistoryProcessAggregate>());
             }
 
             // Phase 2 only reads the winning keys through ix_samples_pid / ix_samples_minute_pid.
@@ -536,20 +551,24 @@ public sealed class SqliteHistoryStore : IHistoryStore
                     ReadNullableDouble(reader, 12)));
             }
 
-            return ValueTask.FromResult(Result<IReadOnlyList<HistoryProcessAggregate>>.Success(result));
+            return Result<IReadOnlyList<HistoryProcessAggregate>>.Success(result);
         }
         catch (Exception ex) when (ex is SqliteException or IOException or UnauthorizedAccessException)
         {
-            return ValueTask.FromResult(Result<IReadOnlyList<HistoryProcessAggregate>>.Failure(TranslateException(ex, "history-processes")));
+            return Result<IReadOnlyList<HistoryProcessAggregate>>.Failure(TranslateException(ex, "history-processes"));
         }
     }
 
-    public ValueTask<Result<IReadOnlyList<HistoryProcessSample>>> QueryProcessSamplesAsync(HistoryProcessSamplesQuery query, CancellationToken cancellationToken = default)
+    public ValueTask<Result<IReadOnlyList<HistoryProcessSample>>> QueryProcessSamplesAsync(HistoryProcessSamplesQuery query, CancellationToken cancellationToken = default) =>
+        new(DedicatedAsync.RunAsync(WorkDomain.HistoryRead, () => QueryProcessSamplesCore(query, cancellationToken), cancellationToken));
+
+    private Result<IReadOnlyList<HistoryProcessSample>> QueryProcessSamplesCore(HistoryProcessSamplesQuery query, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         try
         {
-            using SqliteConnection connection = OpenReadOnly();
+            using ReadConnectionLease lease = RentReadConnection();
+            SqliteConnection connection = lease.Connection;
             using SqliteCommand command = connection.CreateCommand();
             command.CommandText = """
                 SELECT ts, name, cpu_pct, mem_bytes, disk_bps, net_mbps, gpu_pct, power
@@ -588,20 +607,24 @@ public sealed class SqliteHistoryStore : IHistoryStore
             }
 
             result.Reverse();
-            return ValueTask.FromResult(Result<IReadOnlyList<HistoryProcessSample>>.Success(result));
+            return Result<IReadOnlyList<HistoryProcessSample>>.Success(result);
         }
         catch (Exception ex) when (ex is SqliteException or IOException or UnauthorizedAccessException)
         {
-            return ValueTask.FromResult(Result<IReadOnlyList<HistoryProcessSample>>.Failure(TranslateException(ex, "history-samples")));
+            return Result<IReadOnlyList<HistoryProcessSample>>.Failure(TranslateException(ex, "history-samples"));
         }
     }
 
-    public ValueTask<Result<IReadOnlyList<HistoryProcessLifecycle>>> QueryLifecycleAsync(HistoryLifecycleQuery query, CancellationToken cancellationToken = default)
+    public ValueTask<Result<IReadOnlyList<HistoryProcessLifecycle>>> QueryLifecycleAsync(HistoryLifecycleQuery query, CancellationToken cancellationToken = default) =>
+        new(DedicatedAsync.RunAsync(WorkDomain.HistoryRead, () => QueryLifecycleCore(query, cancellationToken), cancellationToken));
+
+    private Result<IReadOnlyList<HistoryProcessLifecycle>> QueryLifecycleCore(HistoryLifecycleQuery query, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         try
         {
-            using SqliteConnection connection = OpenReadOnly();
+            using ReadConnectionLease lease = RentReadConnection();
+            SqliteConnection connection = lease.Connection;
             using SqliteCommand command = connection.CreateCommand();
             command.CommandText = """
                 SELECT pid, start_utc, key_creation, end_utc, parent_pid, name, path, command_line, user_name, redacted
@@ -636,20 +659,24 @@ public sealed class SqliteHistoryStore : IHistoryStore
                     !reader.IsDBNull(9) && reader.GetInt32(9) != 0));
             }
 
-            return ValueTask.FromResult(Result<IReadOnlyList<HistoryProcessLifecycle>>.Success(result));
+            return Result<IReadOnlyList<HistoryProcessLifecycle>>.Success(result);
         }
         catch (Exception ex) when (ex is SqliteException or IOException or UnauthorizedAccessException)
         {
-            return ValueTask.FromResult(Result<IReadOnlyList<HistoryProcessLifecycle>>.Failure(TranslateException(ex, "history-lifecycle")));
+            return Result<IReadOnlyList<HistoryProcessLifecycle>>.Failure(TranslateException(ex, "history-lifecycle"));
         }
     }
 
-    public ValueTask<Result<IReadOnlyList<HistoryEvent>>> QueryEventsAsync(HistoryEventQuery query, CancellationToken cancellationToken = default)
+    public ValueTask<Result<IReadOnlyList<HistoryEvent>>> QueryEventsAsync(HistoryEventQuery query, CancellationToken cancellationToken = default) =>
+        new(DedicatedAsync.RunAsync(WorkDomain.HistoryRead, () => QueryEventsCore(query, cancellationToken), cancellationToken));
+
+    private Result<IReadOnlyList<HistoryEvent>> QueryEventsCore(HistoryEventQuery query, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         try
         {
-            using SqliteConnection connection = OpenReadOnly();
+            using ReadConnectionLease lease = RentReadConnection();
+            SqliteConnection connection = lease.Connection;
             using SqliteCommand command = connection.CreateCommand();
             command.CommandText = """
                 SELECT id, ts, kind, severity, title, detail, peak_value, top_pid, top_start_utc, top_name
@@ -695,15 +722,18 @@ public sealed class SqliteHistoryStore : IHistoryStore
                     reader.GetInt64(0)));
             }
 
-            return ValueTask.FromResult(Result<IReadOnlyList<HistoryEvent>>.Success(result));
+            return Result<IReadOnlyList<HistoryEvent>>.Success(result);
         }
         catch (Exception ex) when (ex is SqliteException or IOException or UnauthorizedAccessException)
         {
-            return ValueTask.FromResult(Result<IReadOnlyList<HistoryEvent>>.Failure(TranslateException(ex, "history-events")));
+            return Result<IReadOnlyList<HistoryEvent>>.Failure(TranslateException(ex, "history-events"));
         }
     }
 
-    public async ValueTask<Result<HistoryRetentionResult>> ApplyRetentionAsync(HistoryRetentionRequest request, CancellationToken cancellationToken = default)
+    public ValueTask<Result<HistoryRetentionResult>> ApplyRetentionAsync(HistoryRetentionRequest request, CancellationToken cancellationToken = default) =>
+        new(DedicatedAsync.RunAsync(WorkDomain.HistoryWrite, () => ApplyRetentionCore(request, cancellationToken), cancellationToken));
+
+    private Result<HistoryRetentionResult> ApplyRetentionCore(HistoryRetentionRequest request, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         try
@@ -717,7 +747,7 @@ public sealed class SqliteHistoryStore : IHistoryStore
             int aggregatedProcesses = 0;
             if (request.AggregateMinutes && retentionDays > 7 && rawCutoff > cutoff)
             {
-                (int frames, int processes) = await AggregateMinutesCoreAsync(cutoff, rawCutoff, cancellationToken).ConfigureAwait(false);
+                (int frames, int processes) = AggregateMinutesCore(cutoff, rawCutoff, cancellationToken);
                 aggregatedFrames = frames;
                 aggregatedProcesses = processes;
             }
@@ -769,9 +799,9 @@ public sealed class SqliteHistoryStore : IHistoryStore
             }
 
             long? earliest = null;
-            using (SqliteConnection connection = OpenReadOnly())
+            using (ReadConnectionLease lease = RentReadConnection())
             {
-                earliest = ScalarNullableLong(connection, "SELECT MIN(ts) FROM frames;");
+                earliest = ScalarNullableLong(lease.Connection, "SELECT MIN(ts) FROM frames;");
             }
 
             return Result<HistoryRetentionResult>.Success(new HistoryRetentionResult(
@@ -792,69 +822,70 @@ public sealed class SqliteHistoryStore : IHistoryStore
         }
     }
 
-    public async ValueTask<Result<(int Frames, int Processes)>> AggregateMinutesAsync(long olderThanUnixMs, long keepUntilUnixMs, CancellationToken cancellationToken = default)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        try
-        {
-            return Result<(int, int)>.Success(await AggregateMinutesCoreAsync(keepUntilUnixMs, olderThanUnixMs, cancellationToken).ConfigureAwait(false));
-        }
-        catch (Exception ex) when (ex is SqliteException or IOException or UnauthorizedAccessException)
-        {
-            return Result<(int, int)>.Failure(TranslateException(ex, "history-aggregate"));
-        }
-    }
-
-    private Task<(int Frames, int Processes)> AggregateMinutesCoreAsync(long keepFromUnixMs, long rawBeforeUnixMs, CancellationToken cancellationToken)
-    {
-        return DedicatedAsync.RunAsync(() =>
+    public ValueTask<Result<(int Frames, int Processes)>> AggregateMinutesAsync(long olderThanUnixMs, long keepUntilUnixMs, CancellationToken cancellationToken = default) =>
+        new(DedicatedAsync.RunAsync(WorkDomain.HistoryWrite, () =>
         {
             cancellationToken.ThrowIfCancellationRequested();
-            using SqliteConnection connection = OpenReadWrite();
-            ExecuteNonQuery(connection, "BEGIN IMMEDIATE;");
             try
             {
-                int frames = ExecuteNonQuery(connection, """
-                    INSERT OR REPLACE INTO frames(
-                        ts, resolution, cpu_avg, cpu_min, cpu_max, mem_used_pct, mem_avail_bytes, mem_total_bytes,
-                        disk_activity, disk_latency_ms, disk_queue, net_send_bps, net_recv_bps, gpu_avg, gpu_max, battery_pct)
-                    SELECT (ts / 60000) * 60000, 1, AVG(cpu_avg), MIN(cpu_min), MAX(cpu_max),
-                           AVG(mem_used_pct), AVG(mem_avail_bytes), AVG(mem_total_bytes),
-                           AVG(disk_activity), MAX(disk_latency_ms), AVG(disk_queue),
-                           AVG(net_send_bps), AVG(net_recv_bps), AVG(gpu_avg), MAX(gpu_max), AVG(battery_pct)
-                    FROM frames
-                    WHERE ts >= @keep AND ts < @raw AND resolution = 0
-                    GROUP BY (ts / 60000) * 60000;
-                    """, ("@keep", keepFromUnixMs), ("@raw", rawBeforeUnixMs));
-                ExecuteNonQuery(connection, "DELETE FROM frames WHERE ts >= @keep AND ts < @raw AND resolution = 0;", ("@keep", keepFromUnixMs), ("@raw", rawBeforeUnixMs));
-                int processes = ExecuteNonQuery(connection, """
-                    INSERT OR REPLACE INTO process_samples_minute(ts, pid, start_utc, name, cpu_pct, mem_bytes, disk_bps, net_mbps, gpu_pct, power)
-                    SELECT b, pid, start_utc, name, cpu, mem, disk, net, gpu, power FROM (
-                        SELECT b, pid, start_utc, name, cpu, mem, disk, net, gpu, power,
-                               ROW_NUMBER() OVER (PARTITION BY b ORDER BY cpu DESC) AS rn
-                        FROM (
-                            SELECT (ts / 60000) * 60000 AS b, pid, start_utc, MAX(name) AS name,
-                                   AVG(cpu_pct) AS cpu, MAX(mem_bytes) AS mem, AVG(disk_bps) AS disk,
-                                   AVG(net_mbps) AS net, AVG(gpu_pct) AS gpu, MAX(power) AS power
-                            FROM process_samples
-                            WHERE ts >= @keep AND ts < @raw
-                            GROUP BY (ts / 60000) * 60000, pid, start_utc
-                        )
-                    ) WHERE rn <= 20;
-                    """, ("@keep", keepFromUnixMs), ("@raw", rawBeforeUnixMs));
-                ExecuteNonQuery(connection, "DELETE FROM process_samples WHERE ts >= @keep AND ts < @raw;", ("@keep", keepFromUnixMs), ("@raw", rawBeforeUnixMs));
-                ExecuteNonQuery(connection, "COMMIT;");
-                return (frames, processes);
+                return Result<(int, int)>.Success(AggregateMinutesCore(keepUntilUnixMs, olderThanUnixMs, cancellationToken));
             }
-            catch
+            catch (Exception ex) when (ex is SqliteException or IOException or UnauthorizedAccessException)
             {
-                TryRollback(connection);
-                throw;
+                return Result<(int, int)>.Failure(TranslateException(ex, "history-aggregate"));
             }
-        }, cancellationToken);
+        }, cancellationToken));
+
+    private (int Frames, int Processes) AggregateMinutesCore(long keepFromUnixMs, long rawBeforeUnixMs, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        using SqliteConnection connection = OpenReadWrite();
+        ExecuteNonQuery(connection, "BEGIN IMMEDIATE;");
+        try
+        {
+            int frames = ExecuteNonQuery(connection, """
+                INSERT OR REPLACE INTO frames(
+                    ts, resolution, cpu_avg, cpu_min, cpu_max, mem_used_pct, mem_avail_bytes, mem_total_bytes,
+                    disk_activity, disk_latency_ms, disk_queue, net_send_bps, net_recv_bps, gpu_avg, gpu_max, battery_pct)
+                SELECT (ts / 60000) * 60000, 1, AVG(cpu_avg), MIN(cpu_min), MAX(cpu_max),
+                       AVG(mem_used_pct), AVG(mem_avail_bytes), AVG(mem_total_bytes),
+                       AVG(disk_activity), MAX(disk_latency_ms), AVG(disk_queue),
+                       AVG(net_send_bps), AVG(net_recv_bps), AVG(gpu_avg), MAX(gpu_max), AVG(battery_pct)
+                FROM frames
+                WHERE ts >= @keep AND ts < @raw AND resolution = 0
+                GROUP BY (ts / 60000) * 60000;
+                """, ("@keep", keepFromUnixMs), ("@raw", rawBeforeUnixMs));
+            ExecuteNonQuery(connection, "DELETE FROM frames WHERE ts >= @keep AND ts < @raw AND resolution = 0;", ("@keep", keepFromUnixMs), ("@raw", rawBeforeUnixMs));
+            int processes = ExecuteNonQuery(connection, """
+                INSERT OR REPLACE INTO process_samples_minute(ts, pid, start_utc, name, cpu_pct, mem_bytes, disk_bps, net_mbps, gpu_pct, power)
+                SELECT b, pid, start_utc, name, cpu, mem, disk, net, gpu, power FROM (
+                    SELECT b, pid, start_utc, name, cpu, mem, disk, net, gpu, power,
+                           ROW_NUMBER() OVER (PARTITION BY b ORDER BY cpu DESC) AS rn
+                    FROM (
+                        SELECT (ts / 60000) * 60000 AS b, pid, start_utc, MAX(name) AS name,
+                               AVG(cpu_pct) AS cpu, MAX(mem_bytes) AS mem, AVG(disk_bps) AS disk,
+                               AVG(net_mbps) AS net, AVG(gpu_pct) AS gpu, MAX(power) AS power
+                        FROM process_samples
+                        WHERE ts >= @keep AND ts < @raw
+                        GROUP BY (ts / 60000) * 60000, pid, start_utc
+                    )
+                ) WHERE rn <= 20;
+                """, ("@keep", keepFromUnixMs), ("@raw", rawBeforeUnixMs));
+            ExecuteNonQuery(connection, "DELETE FROM process_samples WHERE ts >= @keep AND ts < @raw;", ("@keep", keepFromUnixMs), ("@raw", rawBeforeUnixMs));
+            ExecuteNonQuery(connection, "COMMIT;");
+            return (frames, processes);
+        }
+        catch
+        {
+            TryRollback(connection);
+            throw;
+        }
     }
 
-    public ValueTask<Result<HistoryDeleteResult>> DeleteAllAsync(CancellationToken cancellationToken = default)
+    public ValueTask<Result<HistoryDeleteResult>> DeleteAllAsync(CancellationToken cancellationToken = default) =>
+        new(DedicatedAsync.RunAsync(WorkDomain.HistoryWrite, () => DeleteAllCore(cancellationToken).GetAwaiter().GetResult(), cancellationToken));
+
+    private ValueTask<Result<HistoryDeleteResult>> DeleteAllCore(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         try
@@ -884,7 +915,10 @@ public sealed class SqliteHistoryStore : IHistoryStore
         }
     }
 
-    public ValueTask<Result<int>> DeleteProcessAsync(ProcessKey key, CancellationToken cancellationToken = default)
+    public ValueTask<Result<int>> DeleteProcessAsync(ProcessKey key, CancellationToken cancellationToken = default) =>
+        new(DedicatedAsync.RunAsync(WorkDomain.HistoryWrite, () => DeleteProcessCore(key, cancellationToken).GetAwaiter().GetResult(), cancellationToken));
+
+    private ValueTask<Result<int>> DeleteProcessCore(ProcessKey key, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         try
@@ -913,7 +947,10 @@ public sealed class SqliteHistoryStore : IHistoryStore
         }
     }
 
-    public ValueTask<Result<HistoryExportResult>> ExportWtTraceAsync(HistoryExportRequest request, CancellationToken cancellationToken = default)
+    public ValueTask<Result<HistoryExportResult>> ExportWtTraceAsync(HistoryExportRequest request, CancellationToken cancellationToken = default) =>
+        new(DedicatedAsync.RunAsync(WorkDomain.HistoryWrite, () => ExportWtTraceCore(request, cancellationToken).GetAwaiter().GetResult(), cancellationToken));
+
+    private ValueTask<Result<HistoryExportResult>> ExportWtTraceCore(HistoryExportRequest request, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (string.IsNullOrWhiteSpace(request.OutputPath))
@@ -931,8 +968,9 @@ public sealed class SqliteHistoryStore : IHistoryStore
         {
             Directory.CreateDirectory(tempDir);
             string tempDb = Path.Combine(tempDir, "history.db");
-            using (SqliteConnection source = OpenReadOnly())
+            using (ReadConnectionLease lease = RentReadConnection())
             {
+                SqliteConnection source = lease.Connection;
                 var builder = new SqliteConnectionStringBuilder
                 {
                     DataSource = tempDb,
@@ -1043,7 +1081,10 @@ public sealed class SqliteHistoryStore : IHistoryStore
         }
     }
 
-    public ValueTask<Result<HistoryImportResult>> ImportWtTraceAsync(HistoryImportRequest request, CancellationToken cancellationToken = default)
+    public ValueTask<Result<HistoryImportResult>> ImportWtTraceAsync(HistoryImportRequest request, CancellationToken cancellationToken = default) =>
+        new(DedicatedAsync.RunAsync(WorkDomain.HistoryWrite, () => ImportWtTraceCore(request, cancellationToken).GetAwaiter().GetResult(), cancellationToken));
+
+    private ValueTask<Result<HistoryImportResult>> ImportWtTraceCore(HistoryImportRequest request, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         string tempDir = Path.Combine(Path.GetTempPath(), "WinTask-import-" + Guid.NewGuid().ToString("N"));
@@ -1224,6 +1265,7 @@ public sealed class SqliteHistoryStore : IHistoryStore
         _cmdSample = null;
         _cmdLifecycle = null;
         _cmdEvent = null;
+        CloseReadPool();
         _signal.Dispose();
     }
 
@@ -1597,8 +1639,9 @@ public sealed class SqliteHistoryStore : IHistoryStore
         {
             long? oldest = null;
             long? newest = null;
-            using (SqliteConnection read = OpenReadOnly())
+            using (ReadConnectionLease readLease = RentReadConnection())
             {
+                SqliteConnection read = readLease.Connection;
                 foreach (string table in s_timeSeriesTables)
                 {
                     long? min = ScalarNullableLong(read, "SELECT MIN(ts) FROM " + table + ";");
@@ -1728,6 +1771,67 @@ public sealed class SqliteHistoryStore : IHistoryStore
         }
 
         return GetDatabaseSize();
+    }
+
+    private ReadConnectionLease RentReadConnection()
+    {
+        lock (_readPoolGate)
+        {
+            if (_readPool.Count > 0)
+            {
+                return new ReadConnectionLease(this, _readPool.Pop());
+            }
+        }
+
+        return new ReadConnectionLease(this, OpenReadOnly());
+    }
+
+    private void ReturnReadConnection(SqliteConnection connection)
+    {
+        bool keep = false;
+        lock (_readPoolGate)
+        {
+            if (!_disposed && connection.State == System.Data.ConnectionState.Open && _readPool.Count < MaxReadConnections)
+            {
+                _readPool.Push(connection);
+                keep = true;
+            }
+        }
+
+        if (!keep)
+        {
+            connection.Dispose();
+        }
+    }
+
+    private void CloseReadPool()
+    {
+        lock (_readPoolGate)
+        {
+            while (_readPool.Count > 0)
+            {
+                _readPool.Pop().Dispose();
+            }
+        }
+    }
+
+    private sealed class ReadConnectionLease : IDisposable
+    {
+        private SqliteHistoryStore? _owner;
+
+        public ReadConnectionLease(SqliteHistoryStore owner, SqliteConnection connection)
+        {
+            _owner = owner;
+            Connection = connection;
+        }
+
+        public SqliteConnection Connection { get; }
+
+        public void Dispose()
+        {
+            SqliteHistoryStore? owner = Interlocked.Exchange(ref _owner, null);
+            owner?.ReturnReadConnection(Connection);
+        }
     }
 
     private SqliteConnection OpenReadOnly() => OpenReadOnly(_dbPath);

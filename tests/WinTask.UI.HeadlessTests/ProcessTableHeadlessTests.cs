@@ -942,11 +942,12 @@ public sealed class ProcessTableHeadlessTests
 
         using (SnapshotLease lease = runtime.Snapshots.AcquireLatest()!)
         {
+            // PID 0 is excluded at the capture boundary so no snapshot consumer ever sees it.
             ProcessSnapshot raw = lease.Snapshot;
-            await Assert.That(raw.Count).IsEqualTo(3);
+            await Assert.That(raw.Count).IsEqualTo(2);
             await Assert.That(raw.ProcessCountExcludingIdle).IsEqualTo(2);
             await Assert.That(raw.System.Cpu.ProcessCount).IsEqualTo(2);
-            await Assert.That(raw.Rows.Any(r => r.Key.Pid == 0 && r.Name == "System Idle Process")).IsTrue();
+            await Assert.That(raw.Rows.Any(r => r.Key.Pid == 0)).IsFalse();
         }
 
         var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };

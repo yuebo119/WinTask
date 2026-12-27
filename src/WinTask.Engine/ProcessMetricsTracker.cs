@@ -115,9 +115,18 @@ public sealed class ProcessMetricsTracker
         int?[] priorityClasses = columns.PriorityClasses;
         ProcessFlags[] flagsBuffer = columns.Flags;
 
+        int row = 0;
         for (int i = 0; i < count; i++)
         {
             RawProcessSample raw = processes[i];
+            if (raw.Key.Pid == 0)
+            {
+                // PID 0 (System Idle Process) represents kernel idle time, not a process workload.
+                // It is excluded at the capture boundary so no display/history/diagnostic consumer
+                // ever sees a pseudo row (system CPU comes from the system counters).
+                continue;
+            }
+
             seen.Add(raw.Key);
             PreviousCounters prev = default;
             bool hasPrevious = hasDelta && _previous.TryGetValue(raw.Key, out prev);
@@ -261,53 +270,54 @@ public sealed class ProcessMetricsTracker
                 baseSource = ProcessIdentitySource.ExecutablePath;
             }
 
-            _baseKeys[i] = baseKey;
-            _baseSources[i] = baseSource;
-            _rowIndexByPid[raw.Key.Pid] = i;
+            _baseKeys[row] = baseKey;
+            _baseSources[row] = baseSource;
+            _rowIndexByPid[raw.Key.Pid] = row;
 
-            keys[i] = raw.Key;
-            names[i] = raw.Name;
-            statuses[i] = raw.IsSuspended ? "已挂起" : raw.IsHung ? "无响应" : raw.IsEfficiencyMode ? "效率模式" : "正在运行";
-            paths[i] = path;
-            groupNames[i] = Grouping.NameFor(raw.Name, path);
-            packageGroupKeys[i] = packageKey;
-            packageLogoPaths[i] = meta?.PackageLogoPath;
-            groupKeys[i] = baseKey;
-            identitySources[i] = baseSource;
-            workUnitOwnerPids[i] = 0;
-            gpuEngines[i] = gpuEngine;
-            userNames[i] = meta?.UserName ?? raw.UserName;
-            commandLines[i] = meta?.CommandLine;
-            publishers[i] = meta?.Publisher;
-            signatures[i] = meta?.Signature;
-            userSids[i] = meta?.UserSid ?? raw.UserSid;
+            keys[row] = raw.Key;
+            names[row] = raw.Name;
+            statuses[row] = raw.IsSuspended ? "已挂起" : raw.IsHung ? "无响应" : raw.IsEfficiencyMode ? "效率模式" : "正在运行";
+            paths[row] = path;
+            groupNames[row] = Grouping.NameFor(raw.Name, path);
+            packageGroupKeys[row] = packageKey;
+            packageLogoPaths[row] = meta?.PackageLogoPath;
+            groupKeys[row] = baseKey;
+            identitySources[row] = baseSource;
+            workUnitOwnerPids[row] = 0;
+            gpuEngines[row] = gpuEngine;
+            userNames[row] = meta?.UserName ?? raw.UserName;
+            commandLines[row] = meta?.CommandLine;
+            publishers[row] = meta?.Publisher;
+            signatures[row] = meta?.Signature;
+            userSids[row] = meta?.UserSid ?? raw.UserSid;
             string? packageDisplayName = string.IsNullOrWhiteSpace(meta?.PackageDisplayName) ? null : meta!.PackageDisplayName;
-            displayNames[i] = packageDisplayName ?? meta?.DisplayName;
-            applicationNames[i] = packageDisplayName ?? meta?.ApplicationName;
-            cpuPercents[i] = cpuPercent;
-            memoryBytes[i] = raw.PrivateWorkingSetBytes;
-            diskBytesPerSecond[i] = diskBytes;
-            networkMbps[i] = netMbps;
-            gpuPercents[i] = gpuPercent;
-            cpuUtilityPercents[i] = cpuUtilityPercent;
-            powers[i] = power;
-            parentPids[i] = raw.ParentPid;
-            threadCounts[i] = raw.ThreadCount;
-            handleCounts[i] = raw.HandleCount;
-            sessionIds[i] = raw.SessionId;
-            workingSetBytes[i] = raw.WorkingSetBytes;
-            commitBytes[i] = raw.PagefileBytes;
-            readRates[i] = readBytes;
-            writeRates[i] = writeBytes;
-            otherRates[i] = otherBytes;
-            readIops[i] = readOps;
-            writeIops[i] = writeOps;
-            otherIops[i] = otherOps;
-            netSendRates[i] = netSendBps;
-            netReceiveRates[i] = netReceiveBps;
-            gpuDedicatedBytes[i] = gpuDedicated;
-            priorityClasses[i] = raw.BasePriority;
-            flagsBuffer[i] = flags;
+            displayNames[row] = packageDisplayName ?? meta?.DisplayName;
+            applicationNames[row] = packageDisplayName ?? meta?.ApplicationName;
+            cpuPercents[row] = cpuPercent;
+            memoryBytes[row] = raw.PrivateWorkingSetBytes;
+            diskBytesPerSecond[row] = diskBytes;
+            networkMbps[row] = netMbps;
+            gpuPercents[row] = gpuPercent;
+            cpuUtilityPercents[row] = cpuUtilityPercent;
+            powers[row] = power;
+            parentPids[row] = raw.ParentPid;
+            threadCounts[row] = raw.ThreadCount;
+            handleCounts[row] = raw.HandleCount;
+            sessionIds[row] = raw.SessionId;
+            workingSetBytes[row] = raw.WorkingSetBytes;
+            commitBytes[row] = raw.PagefileBytes;
+            readRates[row] = readBytes;
+            writeRates[row] = writeBytes;
+            otherRates[row] = otherBytes;
+            readIops[row] = readOps;
+            writeIops[row] = writeOps;
+            otherIops[row] = otherOps;
+            netSendRates[row] = netSendBps;
+            netReceiveRates[row] = netReceiveBps;
+            gpuDedicatedBytes[row] = gpuDedicated;
+            priorityClasses[row] = raw.BasePriority;
+            flagsBuffer[row] = flags;
+            row++;
 
             _previous[raw.Key] = new PreviousCounters(
                 raw.CpuTime100ns,
@@ -320,8 +330,9 @@ public sealed class ProcessMetricsTracker
                 raw.CycleTime);
         }
 
-        ApplyWorkUnitOwnership(workUnit, count, names, paths, keys, sessionIds, groupKeys, identitySources, workUnitOwnerPids);
-        columns.Count = count;
+        int outputCount = row;
+        ApplyWorkUnitOwnership(workUnit, outputCount, names, paths, keys, sessionIds, groupKeys, identitySources, workUnitOwnerPids);
+        columns.Count = outputCount;
         if (_previous.Count > seen.Count)
         {
             List<ProcessKey> stale = _stale;
@@ -340,7 +351,7 @@ public sealed class ProcessMetricsTracker
             }
         }
 
-        return count;
+        return outputCount;
     }
 
     private void ApplyWorkUnitOwnership(

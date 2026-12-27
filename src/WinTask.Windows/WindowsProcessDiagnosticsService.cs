@@ -29,14 +29,14 @@ public sealed unsafe class WindowsProcessDiagnosticsService : IProcessDiagnostic
             return ValueTask.FromResult(Result<ProcessDumpResult>.Failure(WinTaskErrorCodes.InvalidArgument, "转储保存路径为空", "dump"));
         }
 
-        return new ValueTask<Result<ProcessDumpResult>>(DedicatedAsync.RunAsync(() => CreateDumpCore(request), cancellationToken));
+        return new ValueTask<Result<ProcessDumpResult>>(DedicatedAsync.RunAsync(WorkDomain.Management, () => CreateDumpCore(request), cancellationToken));
     }
 
     public ValueTask<Result<UacVirtualizationInfo>> QueryVirtualizationAsync(ProcessKey key, CancellationToken cancellationToken = default) =>
-        new(DedicatedAsync.RunAsync(() => QueryVirtualizationCore(key), cancellationToken));
+        new(DedicatedAsync.RunAsync(WorkDomain.Management, () => QueryVirtualizationCore(key), cancellationToken));
 
     public ValueTask<CommandOutcome> SetVirtualizationAsync(ProcessKey key, bool enabled, CancellationToken cancellationToken = default) =>
-        new(DedicatedAsync.RunAsync(() => SetVirtualizationCore(key, enabled), cancellationToken));
+        new(DedicatedAsync.RunAsync(WorkDomain.Management, () => SetVirtualizationCore(key, enabled), cancellationToken));
 
     private static Result<ProcessDumpResult> CreateDumpCore(ProcessDumpRequest request)
     {

@@ -61,14 +61,14 @@ public sealed unsafe class WindowsWindowService : IWindowService
 
     public async ValueTask<Result<IReadOnlyList<WindowInfo>>> QueryForProcessAsync(ProcessKey key, CancellationToken cancellationToken = default)
     {
-        return await DedicatedAsync.RunAsync(() => QueryForProcessCore(key, cancellationToken), cancellationToken).ConfigureAwait(false);
+        return await DedicatedAsync.RunAsync(WorkDomain.Management, () => QueryForProcessCore(key, cancellationToken), cancellationToken).ConfigureAwait(false);
     }
 
     public async ValueTask<Result<WindowInfo?>> PickWindowAsync(CancellationToken cancellationToken = default)
     {
         try
         {
-            WindowInfo? picked = await DedicatedAsync.RunAsync(() => PickCore(cancellationToken), cancellationToken).ConfigureAwait(false);
+            WindowInfo? picked = await DedicatedAsync.RunAsync(WorkDomain.Management, () => PickCore(cancellationToken), cancellationToken).ConfigureAwait(false);
             return Result<WindowInfo?>.Success(picked);
         }
         catch (OperationCanceledException)

@@ -5,57 +5,32 @@ using System.Threading.Tasks;
 namespace WinTask.Domain;
 
 /// <summary>
-/// Bridges synchronous Win32, PDH and SQLite calls to async callers using an isolated background
-/// thread. Naturally async operations (pipes, timers, delays,
-/// streams) are awaited directly, while blocking native/database calls run on dedicated threads so
-/// they never block the UI, sampling threads or the shared thread pool.
+/// Compatibility bridge for synchronous Win32, PDH and SQLite calls invoked from async callers.
+/// Runs work on the bounded, reusable <see cref="WorkDomain.General"/> worker pool instead of
+/// creating a new OS thread per call; domain-specific callers should use
+/// <see cref="BoundedWorkers.Get"/> so blocking work never starves other domains.
 /// </summary>
 public static class DedicatedAsync
 {
-    /// <summary>Runs a synchronous function on a dedicated background thread and exposes a Task.</summary>
-    public static Task<T> RunAsync<T>(Func<T> action, CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(action);
-        if (cancellationToken.IsCancellationRequested)
-        {
-            return Task.FromCanceled<T>(cancellationToken);
-        }
+    /// <summary>Runs a synchronous function on the bounded general worker pool and exposes a Task.</summary>
+    public static Task<T> RunAsync<T>(Func<T> action, CancellationToken cancellationToken = default) =>
+        BoundedWorkers.Get(WorkDomain.General).RunAsync(action, cancellationToken);
 
-        var completion = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var thread = new Thread(() =>
-        {
-            try
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                completion.TrySetResult(action());
-            }
-            catch (OperationCanceledException ex)
-            {
-                completion.TrySetCanceled(ex.CancellationToken);
-            }
-            catch (Exception ex) when (ex is not OutOfMemoryException)
-            {
-                completion.TrySetException(ex);
-            }
-        })
-        {
-            IsBackground = true,
-            Name = "WinTask-AsyncWork",
-        };
-        thread.Start();
-        return completion.Task;
-    }
+    /// <summary>Runs a synchronous function on the bounded worker pool of one domain.</summary>
+    public static Task<T> RunAsync<T>(WorkDomain domain, Func<T> action, CancellationToken cancellationToken = default) =>
+        BoundedWorkers.Get(domain).RunAsync(action, cancellationToken);
 
-    /// <summary>Runs a synchronous action on a dedicated background thread and exposes a Task.</summary>
+    /// <summary>Runs a synchronous action on the bounded general worker pool and exposes a Task.</summary>
     public static Task RunAsync(Action action, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(action);
-        return RunAsync<object?>(
-            () =>
-            {
-                action();
-                return null;
-            },
-            cancellationToken);
+        return BoundedWorkers.Get(WorkDomain.General).RunAsync(action, cancellationToken);
+    }
+
+    /// <summary>Runs a synchronous action on the bounded worker pool of one domain.</summary>
+    public static Task RunAsync(WorkDomain domain, Action action, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(action);
+        return BoundedWorkers.Get(domain).RunAsync(action, cancellationToken);
     }
 }

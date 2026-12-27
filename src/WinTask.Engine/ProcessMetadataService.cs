@@ -15,12 +15,15 @@ public sealed class ProcessMetadataService
     private readonly IProcessMetadataResolver _resolver;
     private readonly Lock _gate = new();
     private readonly Dictionary<ProcessKey, ProcessMetadata> _cache = new();
-    private readonly Queue<ProcessKey> _insertionOrder = new();
+    private readonly LinkedList<ProcessKey> _lru = new();
+    private readonly Dictionary<ProcessKey, LinkedListNode<ProcessKey>> _lruNodes = new();
     private Dictionary<ProcessKey, ProcessMetadata>? _snapshot;
     private readonly Dictionary<ProcessKey, Task<Result<ProcessMetadata>>> _inFlight = new();
     private readonly TimeProvider _timeProvider;
     private readonly Queue<ProcessKey> _prefetchPriority = new();
     private readonly Queue<ProcessKey> _prefetchNormal = new();
+    private readonly List<(ProcessKey Key, string? Name)> _priorityCandidates = new();
+    private readonly List<(ProcessKey Key, string? Name)> _normalCandidates = new();
     private readonly HashSet<ProcessKey> _prefetchQueued = new();
     private readonly Dictionary<ProcessKey, string?> _prefetchNames = new();
     private readonly Dictionary<ProcessKey, long> _retryAfterMs = new();
@@ -101,29 +104,99 @@ public sealed class ProcessMetadataService
     public ValueTask<Result<ProcessMetadata>> GetOrResolveAsync(ProcessKey key, CancellationToken cancellationToken = default) =>
         GetOrResolveAsync(key, null, cancellationToken);
 
-    public async ValueTask<Result<ProcessMetadata>> GetOrResolveAsync(ProcessKey key, string? processName, CancellationToken cancellationToken = default)
+    public ValueTask<Result<ProcessMetadata>> GetOrResolveAsync(ProcessKey key, string? processName, CancellationToken cancellationToken = default)
     {
         Task<Result<ProcessMetadata>> task;
-        long now = _timeProvider.GetUtcNow().ToUnixTimeMilliseconds();
+        TaskCompletionSource<Result<ProcessMetadata>>? starter = null;
+        long nowMonotonic = NowMonotonicMs();
         lock (_gate)
         {
             if (_cache.TryGetValue(key, out ProcessMetadata? cached)
-                && !ShouldEvictForManifestRetryLocked(key, cached, now))
+                && !ShouldEvictForManifestRetryLocked(key, cached, nowMonotonic))
             {
-                return Result<ProcessMetadata>.Success(cached);
+                TouchLruLocked(key);
+                return ValueTask.FromResult(Result<ProcessMetadata>.Success(cached));
             }
 
             if (!_inFlight.TryGetValue(key, out task!) || task.IsCompleted)
             {
-                task = ResolveCoreAsync(key, processName);
-                if (!task.IsCompleted)
-                {
-                    _inFlight[key] = task;
-                }
+                starter = new TaskCompletionSource<Result<ProcessMetadata>>(TaskCreationOptions.RunContinuationsAsynchronously);
+                task = starter.Task;
+                _inFlight[key] = task;
             }
         }
 
-        return await task.WaitAsync(cancellationToken).ConfigureAwait(false);
+        if (starter is not null)
+        {
+            // Resolution is enqueued onto the bounded metadata worker; the caller thread never
+            // runs resolver I/O and cache hits never touch the worker at all.
+            _ = ResolveAndCompleteAsync(key, processName, starter);
+        }
+
+        return AwaitWithCancellationAsync(task, cancellationToken);
+    }
+
+    private static async ValueTask<Result<ProcessMetadata>> AwaitWithCancellationAsync(
+        Task<Result<ProcessMetadata>> task,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await task.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return Result<ProcessMetadata>.Failure(WinTaskErrorCodes.Cancelled, "元数据解析已取消", "metadata");
+        }
+    }
+
+    private async Task ResolveAndCompleteAsync(
+        ProcessKey key,
+        string? processName,
+        TaskCompletionSource<Result<ProcessMetadata>> completion)
+    {
+        Result<ProcessMetadata> result;
+        try
+        {
+            result = await DedicatedAsync.RunAsync(
+                WorkDomain.Metadata,
+                () => ResolveCoreAsync(key, processName).GetAwaiter().GetResult(),
+                CancellationToken.None).ConfigureAwait(false);
+            if (result.IsSuccess)
+            {
+                Store(key, result.Value);
+            }
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            result = Result<ProcessMetadata>.Failure(WinTaskErrorCodes.SourceFailed, ex.GetType().Name, "metadata");
+        }
+
+        lock (_gate)
+        {
+            if (_inFlight.TryGetValue(key, out Task<Result<ProcessMetadata>>? current)
+                && ReferenceEquals(current, completion.Task))
+            {
+                _inFlight.Remove(key);
+            }
+        }
+
+        completion.TrySetResult(result);
+    }
+
+    private void TouchLruLocked(ProcessKey key)
+    {
+        if (_lruNodes.Remove(key, out LinkedListNode<ProcessKey>? node))
+        {
+            _lru.Remove(node);
+            _lru.AddFirst(node);
+        }
+    }
+
+    private long NowMonotonicMs()
+    {
+        long frequency = _timeProvider.TimestampFrequency;
+        return frequency > 0 ? _timeProvider.GetTimestamp() * 1000L / frequency : 0L;
     }
 
     /// <summary>GR-05 redacted retry counters for local probe/diagnostics.</summary>
@@ -146,51 +219,60 @@ public sealed class ProcessMetadataService
         }
 
         long now = _timeProvider.GetUtcNow().ToUnixTimeMilliseconds();
+        long nowMonotonic = NowMonotonicMs();
         lock (_gate)
         {
-            int queued = 0;
-            for (int pass = 0; pass < 2 && queued < PrefetchQueueCapacity; pass++)
+            _priorityCandidates.Clear();
+            _normalCandidates.Clear();
+            for (int i = 0; i < limit; i++)
             {
-                bool priorityPass = pass == 0;
-                for (int i = 0; i < limit && queued < PrefetchQueueCapacity; i++)
+                ProcessKey key = columns.Keys[i];
+                if (_prefetchQueued.Contains(key))
                 {
-                    ProcessKey key = columns.Keys[i];
-                    bool priority = columns.Flags[i].HasFlag(ProcessFlags.HasVisibleWindow)
-                        || columns.CpuPercents[i] is >= 1d;
-                    if (priority != priorityPass)
-                    {
-                        continue;
-                    }
-
-                    if (_prefetchQueued.Contains(key))
-                    {
-                        continue;
-                    }
-
-                    if (_cache.TryGetValue(key, out ProcessMetadata? cachedMetadata)
-                        && !ShouldEvictForManifestRetryLocked(key, cachedMetadata, now))
-                    {
-                        continue;
-                    }
-
-                    if (_retryAfterMs.TryGetValue(key, out long retryAt) && now < retryAt)
-                    {
-                        continue;
-                    }
-
-                    _prefetchQueued.Add(key);
-                    _prefetchNames[key] = columns.Names[i];
-                    if (priority)
-                    {
-                        _prefetchPriority.Enqueue(key);
-                    }
-                    else
-                    {
-                        _prefetchNormal.Enqueue(key);
-                    }
-
-                    queued++;
+                    continue;
                 }
+
+                if (_cache.TryGetValue(key, out ProcessMetadata? cachedMetadata)
+                    && !ShouldEvictForManifestRetryLocked(key, cachedMetadata, nowMonotonic))
+                {
+                    continue;
+                }
+
+                if (_retryAfterMs.TryGetValue(key, out long retryAt) && now < retryAt)
+                {
+                    continue;
+                }
+
+                string name = columns.Names[i];
+                bool priority = columns.Flags[i].HasFlag(ProcessFlags.HasVisibleWindow)
+                    || columns.CpuPercents[i] is >= 1d;
+                if (priority)
+                {
+                    _priorityCandidates.Add((key, name));
+                }
+                else
+                {
+                    _normalCandidates.Add((key, name));
+                }
+            }
+
+            int queued = 0;
+            for (int i = 0; i < _priorityCandidates.Count && queued < PrefetchQueueCapacity; i++)
+            {
+                (ProcessKey key, string? name) = _priorityCandidates[i];
+                _prefetchQueued.Add(key);
+                _prefetchNames[key] = name;
+                _prefetchPriority.Enqueue(key);
+                queued++;
+            }
+
+            for (int i = 0; i < _normalCandidates.Count && queued < PrefetchQueueCapacity; i++)
+            {
+                (ProcessKey key, string? name) = _normalCandidates[i];
+                _prefetchQueued.Add(key);
+                _prefetchNames[key] = name;
+                _prefetchNormal.Enqueue(key);
+                queued++;
             }
 
             if (_retryAfterMs.Count > MaxEntries * 2)
@@ -205,7 +287,9 @@ public sealed class ProcessMetadataService
 
             if (queued > 0 && (_prefetchDrain is null || _prefetchDrain.IsCompleted))
             {
-                _prefetchDrain = DedicatedAsync.RunAsync(() => DrainPrefetchAsync().GetAwaiter().GetResult());
+                // Drain runs as an async continuation; each resolver call still executes on the
+                // bounded metadata worker, so the drain itself never blocks a worker thread.
+                _prefetchDrain = DrainPrefetchAsync();
             }
         }
     }
@@ -290,31 +374,27 @@ public sealed class ProcessMetadataService
         {
             return Result<ProcessMetadata>.Failure(WinTaskErrorCodes.SourceFailed, ex.GetType().Name, "metadata");
         }
-        finally
-        {
-            lock (_gate)
-            {
-                _inFlight.Remove(key);
-            }
-        }
     }
 
     private void Store(ProcessKey key, ProcessMetadata metadata)
     {
         lock (_gate)
         {
-            if (!_cache.ContainsKey(key))
+            if (_cache.ContainsKey(key) && _lruNodes.Remove(key, out LinkedListNode<ProcessKey>? existingNode))
             {
-                _insertionOrder.Enqueue(key);
+                _lru.Remove(existingNode);
             }
 
+            var node = new LinkedListNode<ProcessKey>(key);
+            _lru.AddFirst(node);
+            _lruNodes[key] = node;
             _cache[key] = metadata;
             _snapshot = null;
             if (!string.IsNullOrEmpty(metadata.PackageFullName) && !metadata.PackageManifestKnown)
             {
                 if (!_manifestRetries.ContainsKey(key))
                 {
-                    long now = _timeProvider.GetUtcNow().ToUnixTimeMilliseconds();
+                    long now = NowMonotonicMs();
                     _manifestRetries[key] = new ManifestRetryState(0, now + _manifestRetryMs, false);
                 }
             }
@@ -323,11 +403,15 @@ public sealed class ProcessMetadataService
                 _manifestRetries.Remove(key);
             }
 
-            while (_cache.Count > MaxEntries && _insertionOrder.TryDequeue(out ProcessKey oldest))
+            while (_cache.Count > MaxEntries && _lru.Last is { } oldest)
             {
-                if (!oldest.Equals(key))
+                ProcessKey oldestKey = oldest.Value;
+                _lru.RemoveLast();
+                _lruNodes.Remove(oldestKey);
+                if (!oldestKey.Equals(key))
                 {
-                    _cache.Remove(oldest);
+                    _cache.Remove(oldestKey);
+                    _manifestRetries.Remove(oldestKey);
                     _snapshot = null;
                 }
             }
@@ -340,7 +424,7 @@ public sealed class ProcessMetadataService
     /// times; the next prefetch re-resolves it in the background and the following snapshot sees
     /// the authoritative IsKnown/IsMultiApp values. Returns true when the cached entry was evicted.
     /// </summary>
-    private bool ShouldEvictForManifestRetryLocked(ProcessKey key, ProcessMetadata metadata, long nowUnixMs)
+    private bool ShouldEvictForManifestRetryLocked(ProcessKey key, ProcessMetadata metadata, long nowMonotonicMs)
     {
         if (string.IsNullOrEmpty(metadata.PackageFullName) || metadata.PackageManifestKnown)
         {
@@ -350,11 +434,11 @@ public sealed class ProcessMetadataService
 
         if (!_manifestRetries.TryGetValue(key, out ManifestRetryState state))
         {
-            _manifestRetries[key] = new ManifestRetryState(0, nowUnixMs + _manifestRetryMs, false);
+            _manifestRetries[key] = new ManifestRetryState(0, nowMonotonicMs + _manifestRetryMs, false);
             return false;
         }
 
-        if (nowUnixMs < state.NextRetryUnixMs)
+        if (nowMonotonicMs < state.NextRetryMonotonicMs)
         {
             return false;
         }
@@ -371,8 +455,13 @@ public sealed class ProcessMetadataService
         }
 
         _cache.Remove(key);
+        if (_lruNodes.Remove(key, out LinkedListNode<ProcessKey>? node))
+        {
+            _lru.Remove(node);
+        }
+
         _snapshot = null;
-        _manifestRetries[key] = new ManifestRetryState(state.Attempts + 1, nowUnixMs + _manifestRetryMs, false);
+        _manifestRetries[key] = new ManifestRetryState(state.Attempts + 1, nowMonotonicMs + _manifestRetryMs, false);
         Interlocked.Increment(ref _manifestCounters[ManifestCounterEvictions]);
         return true;
     }
@@ -400,5 +489,5 @@ public sealed class ProcessMetadataService
         }
     }
 
-    private readonly record struct ManifestRetryState(int Attempts, long NextRetryUnixMs, bool GaveUp);
+    private readonly record struct ManifestRetryState(int Attempts, long NextRetryMonotonicMs, bool GaveUp);
 }

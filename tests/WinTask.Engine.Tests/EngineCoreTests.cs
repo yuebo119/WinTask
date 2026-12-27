@@ -57,6 +57,54 @@ public sealed class EngineCoreTests
     }
 
     [Test]
+    public async Task Pid_zero_idle_row_is_excluded_at_capture_boundary_and_counts_use_real_processes()
+    {
+        var source = new FakeProcessSource { Cpu = CpuMetrics(logical: 4) };
+        source.Processes.Add(Raw(10, "app.exe"));
+        source.Processes.Add(new RawProcessSample(
+            new ProcessKey(0, 0),
+            0,
+            "System Idle Process",
+            null,
+            99_000_000,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            true,
+            false,
+            false,
+            false,
+            false,
+            null,
+            null));
+        var store = new SnapshotStore();
+        using var coordinator = new SamplingCoordinator(
+            new SamplingSources(source),
+            store,
+            TimeProvider.System,
+            new SamplingOptions());
+
+        await Assert.That(await coordinator.SampleOnceAsync()).IsTrue();
+        using SnapshotLease lease = store.AcquireLatest()!;
+        ProcessSnapshot snapshot = lease.Snapshot;
+        await Assert.That(snapshot.Count).IsEqualTo(1);
+        await Assert.That(snapshot.ProcessCountExcludingIdle).IsEqualTo(1);
+        await Assert.That(snapshot.System.Cpu.ProcessCount).IsEqualTo(1);
+        await Assert.That(snapshot.Rows.Any(row => row.Pid == 0)).IsFalse();
+        await Assert.That(snapshot.Rows.Single().Pid).IsEqualTo(10);
+    }
+
+    [Test]
     public async Task Metrics_tracker_reports_na_on_first_sample_and_rates_on_second()
     {
         var tracker = new ProcessMetricsTracker();

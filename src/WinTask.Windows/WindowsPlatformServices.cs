@@ -1,11 +1,18 @@
 using System;
+using WinTask.Domain;
 
 namespace WinTask.Windows;
 
 /// <summary>Composition bundle of all Windows adapters (created once in the Desktop composition root).</summary>
 public sealed class WindowsPlatformServices : IDisposable
 {
-    public WindowsPlatformServices(TimeProvider? timeProvider = null)
+    /// <param name="timeProvider">Clock used by sampling/probing adapters.</param>
+    /// <param name="snapshots">
+    /// Read-only latest-snapshot provider shared from the composition root. When supplied, the
+    /// action and connection services read immutable published snapshots instead of calling the
+    /// sampler's mutable native source; when absent they fall back to an isolated private source.
+    /// </param>
+    public WindowsPlatformServices(TimeProvider? timeProvider = null, ILatestSnapshotSource? snapshots = null)
     {
         TimeProvider = timeProvider ?? TimeProvider.System;
         var pathResolver = new ProcessImagePathResolver();
@@ -17,13 +24,13 @@ public sealed class WindowsPlatformServices : IDisposable
         EtwNetworkSource = new EtwNetworkSource(TimeProvider);
         BatterySource = new BatterySource(TimeProvider);
         HardwareInfoSource = new HardwareInfoSource();
-        ActionService = new WindowsProcessActionService(SnapshotSource);
+        ActionService = new WindowsProcessActionService(SnapshotSource, snapshots);
         MetadataResolver = new WindowsProcessMetadataResolver(pathResolver);
         IconSource = new WindowsProcessIconSource(pathResolver);
         PrivilegeBroker = new ElevatedPrivilegeBroker(ActionService, TimeProvider);
         ServiceStore = new WindowsServiceStore();
         StartupStore = new WindowsStartupStore();
-        ConnectionStore = new WindowsConnectionStore(SnapshotSource);
+        ConnectionStore = new WindowsConnectionStore(snapshots is null ? SnapshotSource : null, snapshots);
         FileOccupancyProbe = new WindowsFileOccupancyProbe(Environment.ProcessPath);
         WindowService = new WindowsWindowService();
         AdvancedProcessService = new WindowsProcessAdvancedService();

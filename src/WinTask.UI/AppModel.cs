@@ -386,8 +386,9 @@ public sealed record UiState
 public sealed partial class AppModel
 {
     private readonly SemaphoreSlim _saveGate = new(1, 1);
-    private readonly ProcessColumns[] _viewBuffers = [new ProcessColumns(512), new ProcessColumns(512)];
-    private int _viewBufferIndex;
+    private readonly int _uiThreadId = Environment.CurrentManagedThreadId;
+    private SnapshotLease? _snapshotLease;
+    private SnapshotLease? _retiredSnapshotLease;
     private long _noticeSequence;
     private CancellationTokenSource? _updateCancellation;
     private UpdateRelease? _pendingRelease;
@@ -699,89 +700,112 @@ public sealed partial class AppModel
 
     public void RefreshFromSnapshot(bool force = false)
     {
+        // Single UI writer: background callers never mutate Snapshot/grouping/lease state directly.
+        if (Environment.CurrentManagedThreadId != _uiThreadId)
+        {
+            Reactive.CurrentThreadDispatcher?.Post(() => RefreshFromSnapshot(force));
+            return;
+        }
+
         UiState ui = Ui.Peek();
         if (ui.Paused && !force)
         {
             return;
         }
 
-        using SnapshotLease? lease = Runtime.Snapshots.AcquireLatest();
+        SnapshotLease? lease = Runtime.Snapshots.AcquireLatest();
         if (lease is null)
         {
             return;
         }
 
-        ProcessSnapshot snapshot = lease.Snapshot;
-        if (!force && snapshot.Sequence == Snapshot.Peek().Sequence)
+        try
         {
-            return;
-        }
-
-        int count = Math.Min(snapshot.Count, snapshot.Columns.Count);
-        long allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
-        _viewBufferIndex ^= 1;
-        ProcessColumns buffer = _viewBuffers[_viewBufferIndex];
-        count = buffer.CopyFromExcludingPid(snapshot.Columns, count, 0);
-        IReadOnlyList<SourceHealth> health = snapshot.Sources;
-
-        long received = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        History.Append(snapshot.System, Runtime.Hardware.Cached.Battery, snapshot.SourceStates);
-        ProcessGroupingMode groupingMode = Settings.ProcessTable.GroupingMode;
-        ProcessViewLogic.ProcessGroupingModel? oldGroupingModel = Snapshot.Peek().HasData
-            && _groupingModel is not null
-            && ReferenceEquals(_groupingModelSnapshot, Snapshot.Peek())
-            && _groupingModelMode == groupingMode
-                ? _groupingModel
-                : null;
-        var view = new SnapshotView(new ProcessRowCollection(buffer, count), snapshot.System, snapshot.Sequence, snapshot.TimestampUnixMs, health, received)
-        {
-            SourceStates = snapshot.SourceStates,
-        };
-        ProcessViewLogic.ProcessGroupingModel? newGroupingModel = null;
-        if (groupingMode == ProcessGroupingMode.AppIdentityTree)
-        {
-            if (_groupingModel is not null
-                && _groupingModelMode == groupingMode
-                && _groupingModel.TryRebase(view.Rows))
+            ProcessSnapshot snapshot = lease.Snapshot;
+            if (!force && snapshot.Sequence == Snapshot.Peek().Sequence)
             {
-                newGroupingModel = _groupingModel;
-                GroupingModelReuseCount++;
+                return;
+            }
+
+            long started = System.Diagnostics.Stopwatch.GetTimestamp();
+            int count = Math.Min(snapshot.Count, snapshot.Columns.Count);
+            long allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
+            // Project directly over the immutable published columns (no UI-side table copy). The
+            // lease keeps the buffer alive until a later refresh swaps in a newer snapshot.
+            ProcessColumns columns = snapshot.Columns;
+            IReadOnlyList<SourceHealth> health = snapshot.Sources;
+
+            long received = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            History.Append(snapshot.System, Runtime.Hardware.Cached.Battery, snapshot.SourceStates);
+            ProcessGroupingMode groupingMode = Settings.ProcessTable.GroupingMode;
+            SnapshotView previousView = Snapshot.Peek();
+            ProcessViewLogic.ProcessGroupingModel? oldGroupingModel = previousView.HasData
+                && _groupingModel is not null
+                && ReferenceEquals(_groupingModelSnapshot, previousView)
+                && _groupingModelMode == groupingMode
+                    ? _groupingModel
+                    : null;
+            var view = new SnapshotView(new ProcessRowCollection(columns, count), snapshot.System, snapshot.Sequence, snapshot.TimestampUnixMs, health, received)
+            {
+                SourceStates = snapshot.SourceStates,
+            };
+            ProcessViewLogic.ProcessGroupingModel? newGroupingModel = null;
+            if (groupingMode == ProcessGroupingMode.AppIdentityTree)
+            {
+                if (_groupingModel is not null
+                    && _groupingModelMode == groupingMode
+                    && _groupingModel.TryRebase(view.Rows))
+                {
+                    newGroupingModel = _groupingModel;
+                    GroupingModelReuseCount++;
+                }
+                else
+                {
+                    newGroupingModel = ProcessViewLogic.BuildGroupingModel(view.Rows);
+                    GroupingModelBuildCount++;
+                    _groupingModel = newGroupingModel;
+                }
+
+                _groupingModelSnapshot = view;
+                _groupingModelMode = groupingMode;
             }
             else
             {
-                newGroupingModel = ProcessViewLogic.BuildGroupingModel(view.Rows);
-                GroupingModelBuildCount++;
-                _groupingModel = newGroupingModel;
+                _groupingModel = null;
+                _groupingModelSnapshot = null;
+                _groupingModelMode = groupingMode;
             }
 
-            _groupingModelSnapshot = view;
-            _groupingModelMode = groupingMode;
-        }
-        else
-        {
-            _groupingModel = null;
-            _groupingModelSnapshot = null;
-            _groupingModelMode = groupingMode;
-        }
+            HashSet<string>? migratedExpandedGroups = MigrateExpandedGroupsForSnapshot(oldGroupingModel, newGroupingModel, ui);
+            SnapshotLease? oldestLease = _retiredSnapshotLease;
+            _retiredSnapshotLease = _snapshotLease;
+            _snapshotLease = lease;
+            lease = null;
+            Snapshot.Value = view;
+            oldestLease?.Dispose();
+            if (migratedExpandedGroups is not null)
+            {
+                UpdateUi(s => s with { ExpandedGroups = migratedExpandedGroups });
+            }
 
-        HashSet<string>? migratedExpandedGroups = MigrateExpandedGroupsForSnapshot(oldGroupingModel, newGroupingModel, ui);
-        Snapshot.Value = view;
-        if (migratedExpandedGroups is not null)
-        {
-            UpdateUi(s => s with { ExpandedGroups = migratedExpandedGroups });
-        }
-        bool stale = !ui.Paused
-            && view.HasData
-            && MetricFormulas.IsStale(Runtime.TimeProvider.GetUtcNow().ToUnixTimeMilliseconds(), view.TimestampUnixMs, Runtime.Sampler.IntervalMilliseconds);
-        if (ui.DataStale != stale)
-        {
-            UpdateUi(s => s with { DataStale = stale });
-        }
+            bool stale = !ui.Paused
+                && view.HasData
+                && MetricFormulas.IsStale(Runtime.TimeProvider.GetUtcNow().ToUnixTimeMilliseconds(), view.TimestampUnixMs, Runtime.Sampler.IntervalMilliseconds);
+            if (ui.DataStale != stale)
+            {
+                UpdateUi(s => s with { DataStale = stale });
+            }
 
-        RefreshCount++;
-        AppendDetailHistory(buffer, count, ui);
-        PruneSelection(buffer, count);
-        Runtime.Meters.AddRefreshAllocated((long)GC.GetAllocatedBytesForCurrentThread() - allocatedBefore);
+            RefreshCount++;
+            AppendDetailHistory(columns, count, ui);
+            PruneSelection(columns, count);
+            Runtime.Meters.AddRefreshAllocated((long)GC.GetAllocatedBytesForCurrentThread() - allocatedBefore);
+            Runtime.Meters.RefreshMs.Add(System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+        }
+        finally
+        {
+            lease?.Dispose();
+        }
     }
 
     private HashSet<string>? MigrateExpandedGroupsForSnapshot(
@@ -1580,7 +1604,7 @@ public sealed partial class AppModel
         };
         try
         {
-            LocalDataCleanupResult result = await DedicatedAsync.RunAsync(() => Runtime.LocalDataCleanup(snapshot)).ConfigureAwait(false);
+            LocalDataCleanupResult result = await DedicatedAsync.RunAsync(WorkDomain.Management, () => Runtime.LocalDataCleanup(snapshot)).ConfigureAwait(false);
             if (result.TotalRemoved == 0)
             {
                 ShowToast("没有需要清理的残留文件", NoticeKind.Info);

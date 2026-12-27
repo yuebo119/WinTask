@@ -72,7 +72,7 @@ public sealed class DiskMetricsSource : IDiskSource, IRateBaselineSource, IDispo
                 // The first PhysicalDisk(*) PDH counter add can block for ~500 ms while PDH
                 // enumerates disk instances. Initialize off the sampling/UI critical path; the
                 // first sample keeps topology/mount metadata and reports PDH rates as unavailable.
-                _ = DedicatedAsync.RunAsync(InitializePdh);
+                _ = DedicatedAsync.RunAsync(WorkDomain.Management, InitializePdh);
             }
 
             try

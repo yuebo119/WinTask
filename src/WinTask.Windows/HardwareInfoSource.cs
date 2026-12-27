@@ -27,7 +27,7 @@ public sealed class HardwareInfoSource : IHardwareInfoSource
             return ValueTask.FromResult(Result<HardwareOverview>.Success(cached));
         }
 
-        return new ValueTask<Result<HardwareOverview>>(DedicatedAsync.RunAsync(Collect, cancellationToken));
+        return new ValueTask<Result<HardwareOverview>>(DedicatedAsync.RunAsync(WorkDomain.Management, Collect, cancellationToken));
     }
 
     private Result<HardwareOverview> Collect()

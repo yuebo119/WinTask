@@ -35,25 +35,10 @@ public sealed class ProcessSnapshot
     public int Count { get; internal set; }
 
     /// <summary>
-    /// Number of real processes excluding the Windows PID 0 System Idle Process pseudo-entry.
-    /// Idle time is represented by overall CPU utilization, never as a process workload.
+    /// Number of real processes. PID 0 (System Idle Process) is excluded when the column buffer is
+    /// built, so the snapshot row count is already the displayed/accounted process count.
     /// </summary>
-    public int ProcessCountExcludingIdle
-    {
-        get
-        {
-            int count = Count;
-            for (int i = 0; i < count; i++)
-            {
-                if (Columns.Keys[i].Pid == 0)
-                {
-                    return count - 1;
-                }
-            }
-
-            return count;
-        }
-    }
+    public int ProcessCountExcludingIdle => Count;
 
     public SystemMetrics System { get; internal set; }
 

@@ -23,29 +23,29 @@ public sealed unsafe class WindowsServiceStore : IServiceStore
 
     public async ValueTask<Result<IReadOnlyList<ServiceInfo>>> QueryAllAsync(CancellationToken cancellationToken = default)
     {
-        return await DedicatedAsync.RunAsync(() => QueryAllCore(cancellationToken), cancellationToken).ConfigureAwait(false);
+        return await DedicatedAsync.RunAsync(WorkDomain.Management, () => QueryAllCore(cancellationToken), cancellationToken).ConfigureAwait(false);
     }
 
     public async ValueTask<CommandOutcome> StartAsync(string name, CancellationToken cancellationToken = default) =>
-        await DedicatedAsync.RunAsync(() => ControlCore(name, ServiceAction.Start), cancellationToken).ConfigureAwait(false);
+        await DedicatedAsync.RunAsync(WorkDomain.Management, () => ControlCore(name, ServiceAction.Start), cancellationToken).ConfigureAwait(false);
 
     public async ValueTask<CommandOutcome> StopAsync(string name, CancellationToken cancellationToken = default) =>
-        await DedicatedAsync.RunAsync(() => ControlCore(name, ServiceAction.Stop), cancellationToken).ConfigureAwait(false);
+        await DedicatedAsync.RunAsync(WorkDomain.Management, () => ControlCore(name, ServiceAction.Stop), cancellationToken).ConfigureAwait(false);
 
     public async ValueTask<CommandOutcome> RestartAsync(string name, CancellationToken cancellationToken = default) =>
-        await DedicatedAsync.RunAsync(() => ControlCore(name, ServiceAction.Restart), cancellationToken).ConfigureAwait(false);
+        await DedicatedAsync.RunAsync(WorkDomain.Management, () => ControlCore(name, ServiceAction.Restart), cancellationToken).ConfigureAwait(false);
 
     public async ValueTask<CommandOutcome> PauseAsync(string name, CancellationToken cancellationToken = default) =>
-        await DedicatedAsync.RunAsync(() => ControlCore(name, ServiceAction.Pause), cancellationToken).ConfigureAwait(false);
+        await DedicatedAsync.RunAsync(WorkDomain.Management, () => ControlCore(name, ServiceAction.Pause), cancellationToken).ConfigureAwait(false);
 
     public async ValueTask<CommandOutcome> ResumeAsync(string name, CancellationToken cancellationToken = default) =>
-        await DedicatedAsync.RunAsync(() => ControlCore(name, ServiceAction.Resume), cancellationToken).ConfigureAwait(false);
+        await DedicatedAsync.RunAsync(WorkDomain.Management, () => ControlCore(name, ServiceAction.Resume), cancellationToken).ConfigureAwait(false);
 
     public async ValueTask<CommandOutcome> SetStartTypeAsync(string name, ServiceStartTypeOption option, CancellationToken cancellationToken = default) =>
-        await DedicatedAsync.RunAsync(() => SetStartTypeCore(name, option), cancellationToken).ConfigureAwait(false);
+        await DedicatedAsync.RunAsync(WorkDomain.Management, () => SetStartTypeCore(name, option), cancellationToken).ConfigureAwait(false);
 
     public async ValueTask<CommandOutcome> DeleteAsync(string name, CancellationToken cancellationToken = default) =>
-        await DedicatedAsync.RunAsync(() => DeleteCore(name), cancellationToken).ConfigureAwait(false);
+        await DedicatedAsync.RunAsync(WorkDomain.Management, () => DeleteCore(name), cancellationToken).ConfigureAwait(false);
 
     private static Result<IReadOnlyList<ServiceInfo>> QueryAllCore(CancellationToken cancellationToken)
     {

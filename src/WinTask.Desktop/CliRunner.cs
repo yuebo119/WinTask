@@ -62,7 +62,7 @@ internal static class CliRunner
         TimeProvider time = TimeProvider.System;
         var store = new SnapshotStore();
         var meters = new PerformanceMeters();
-        using var windows = new WindowsPlatformServices(time);
+        using var windows = new WindowsPlatformServices(time, store);
         using var sampler = new SamplingCoordinator(
             new SamplingSources(
                 windows.SnapshotSource,

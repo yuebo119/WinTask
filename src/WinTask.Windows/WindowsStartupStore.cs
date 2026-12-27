@@ -27,14 +27,14 @@ public sealed unsafe class WindowsStartupStore : IStartupStore
 
     public async ValueTask<Result<IReadOnlyList<StartupItem>>> QueryAsync(CancellationToken cancellationToken = default)
     {
-        return await DedicatedAsync.RunAsync(() => QueryCore(cancellationToken), cancellationToken).ConfigureAwait(false);
+        return await DedicatedAsync.RunAsync(WorkDomain.Management, () => QueryCore(cancellationToken), cancellationToken).ConfigureAwait(false);
     }
 
     public async ValueTask<CommandOutcome> SetEnabledAsync(StartupItem item, bool enabled, CancellationToken cancellationToken = default) =>
-        await DedicatedAsync.RunAsync(() => SetEnabledCore(item, enabled), cancellationToken).ConfigureAwait(false);
+        await DedicatedAsync.RunAsync(WorkDomain.Management, () => SetEnabledCore(item, enabled), cancellationToken).ConfigureAwait(false);
 
     public async ValueTask<CommandOutcome> DeleteAsync(StartupItem item, CancellationToken cancellationToken = default) =>
-        await DedicatedAsync.RunAsync(() => DeleteCore(item), cancellationToken).ConfigureAwait(false);
+        await DedicatedAsync.RunAsync(WorkDomain.Management, () => DeleteCore(item), cancellationToken).ConfigureAwait(false);
 
     private static Result<IReadOnlyList<StartupItem>> QueryCore(CancellationToken cancellationToken)
     {

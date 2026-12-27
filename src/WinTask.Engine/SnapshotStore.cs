@@ -7,7 +7,7 @@ namespace WinTask.Engine;
 /// Holds the latest published immutable snapshot. The store owns one reference; consumers acquire
 /// counted leases and must dispose them. Publishing releases the store's reference to the old snapshot.
 /// </summary>
-public sealed class SnapshotStore
+public sealed class SnapshotStore : ILatestSnapshotSource
 {
     private ProcessSnapshot? _latest;
     private long _publishCount;

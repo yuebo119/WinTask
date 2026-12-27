@@ -14,27 +14,47 @@ public sealed unsafe class WindowsConnectionStore : IConnectionStore
 {
     private const uint ErrorInsufficientBuffer = 122;
     private readonly IProcessSnapshotSource _processSource;
+    private readonly ILatestSnapshotSource? _snapshots;
 
-    public WindowsConnectionStore(IProcessSnapshotSource? processSource = null)
+    public WindowsConnectionStore(IProcessSnapshotSource? processSource = null, ILatestSnapshotSource? snapshots = null)
     {
+        _snapshots = snapshots;
         _processSource = processSource ?? new NativeProcessSnapshotSource();
     }
 
-    public async ValueTask<Result<IReadOnlyList<ConnectionInfo>>> QueryAsync(CancellationToken cancellationToken = default)
+    public ValueTask<Result<IReadOnlyList<ConnectionInfo>>> QueryAsync(CancellationToken cancellationToken = default) =>
+        new(DedicatedAsync.RunAsync(WorkDomain.Management, () => QueryWithSnapshotCore(cancellationToken), cancellationToken));
+
+    private Result<IReadOnlyList<ConnectionInfo>> QueryWithSnapshotCore(CancellationToken cancellationToken)
     {
-        Result<RawProcessBatch> snapshot = await _processSource.ReadAsync(cancellationToken).ConfigureAwait(false);
-        var processes = new Dictionary<uint, RawProcessSample>();
-        if (snapshot.IsSuccess)
+        var processes = new Dictionary<uint, ProcessIdentity>();
+        var lease = _snapshots?.AcquireLatest();
+        if (lease is not null)
         {
-            for (int i = 0; i < snapshot.Value.Processes.Length; i++)
+            using (lease)
             {
-                RawProcessSample process = snapshot.Value.Processes[i];
-                processes[process.Key.Pid] = process;
+                ProcessSnapshot snapshot = lease.Snapshot;
+                int count = Math.Min(snapshot.Count, snapshot.Columns.Count);
+                for (int i = 0; i < count; i++)
+                {
+                    ProcessRowView row = snapshot.Columns.Row(i);
+                    processes[row.Key.Pid] = new ProcessIdentity(row.Key, row.Name ?? string.Empty, row.Path);
+                }
+            }
+        }
+        else if (_processSource.ReadAsync(cancellationToken).AsTask().GetAwaiter().GetResult() is { IsSuccess: true } snapshotResult)
+        {
+            for (int i = 0; i < snapshotResult.Value.Processes.Length; i++)
+            {
+                RawProcessSample process = snapshotResult.Value.Processes[i];
+                processes[process.Key.Pid] = new ProcessIdentity(process.Key, process.Name, process.Path);
             }
         }
 
-        return await DedicatedAsync.RunAsync(() => QueryCore(processes, cancellationToken), cancellationToken).ConfigureAwait(false);
+        return QueryCore(processes, cancellationToken);
     }
+
+    private readonly record struct ProcessIdentity(ProcessKey Key, string Name, string? Path);
 
     public ValueTask<CommandOutcome> DisconnectAsync(ConnectionInfo connection, CancellationToken cancellationToken = default)
     {
@@ -71,7 +91,7 @@ public sealed unsafe class WindowsConnectionStore : IConnectionStore
             : CommandOutcome.Fail(WinTaskErrorCodes.SourceFailed, "断开连接失败（" + result.ToString(CultureInfo.InvariantCulture) + "）", "disconnect", (int)result));
     }
 
-    private static Result<IReadOnlyList<ConnectionInfo>> QueryCore(Dictionary<uint, RawProcessSample> processes, CancellationToken cancellationToken)
+    private static Result<IReadOnlyList<ConnectionInfo>> QueryCore(Dictionary<uint, ProcessIdentity> processes, CancellationToken cancellationToken)
     {
         var list = new List<ConnectionInfo>();
         try
@@ -105,7 +125,7 @@ public sealed unsafe class WindowsConnectionStore : IConnectionStore
         }
     }
 
-    private static void ReadTcp4(List<ConnectionInfo> output, Dictionary<uint, RawProcessSample> processes, CancellationToken cancellationToken)
+    private static void ReadTcp4(List<ConnectionInfo> output, Dictionary<uint, ProcessIdentity> processes, CancellationToken cancellationToken)
     {
         if (!TryReadTable(ipv6: false, tcp: true, out byte[] buffer))
         {
@@ -132,7 +152,7 @@ public sealed unsafe class WindowsConnectionStore : IConnectionStore
         }
     }
 
-    private static void ReadTcp6(List<ConnectionInfo> output, Dictionary<uint, RawProcessSample> processes, CancellationToken cancellationToken)
+    private static void ReadTcp6(List<ConnectionInfo> output, Dictionary<uint, ProcessIdentity> processes, CancellationToken cancellationToken)
     {
         if (!TryReadTable(ipv6: true, tcp: true, out byte[] buffer))
         {
@@ -167,7 +187,7 @@ public sealed unsafe class WindowsConnectionStore : IConnectionStore
         }
     }
 
-    private static void ReadUdp4(List<ConnectionInfo> output, Dictionary<uint, RawProcessSample> processes, CancellationToken cancellationToken)
+    private static void ReadUdp4(List<ConnectionInfo> output, Dictionary<uint, ProcessIdentity> processes, CancellationToken cancellationToken)
     {
         if (!TryReadTable(ipv6: false, tcp: false, out byte[] buffer))
         {
@@ -190,7 +210,7 @@ public sealed unsafe class WindowsConnectionStore : IConnectionStore
         }
     }
 
-    private static void ReadUdp6(List<ConnectionInfo> output, Dictionary<uint, RawProcessSample> processes, CancellationToken cancellationToken)
+    private static void ReadUdp6(List<ConnectionInfo> output, Dictionary<uint, ProcessIdentity> processes, CancellationToken cancellationToken)
     {
         if (!TryReadTable(ipv6: true, tcp: false, out byte[] buffer))
         {
@@ -221,7 +241,7 @@ public sealed unsafe class WindowsConnectionStore : IConnectionStore
 
     private static void AddConnection(
         List<ConnectionInfo> output,
-        Dictionary<uint, RawProcessSample> processes,
+        Dictionary<uint, ProcessIdentity> processes,
         ConnectionProtocol protocol,
         ConnectionAddressFamily family,
         string localAddress,
@@ -238,11 +258,11 @@ public sealed unsafe class WindowsConnectionStore : IConnectionStore
         {
             processName = "System Idle Process";
         }
-        else if (processes.TryGetValue(pid, out RawProcessSample sample))
+        else if (processes.TryGetValue(pid, out ProcessIdentity identity))
         {
-            processName = sample.Name;
-            processPath = sample.Path;
-            ownerKey = sample.Key;
+            processName = identity.Name;
+            processPath = identity.Path;
+            ownerKey = identity.Key;
         }
         else if (pid == 4)
         {

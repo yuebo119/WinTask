@@ -44,6 +44,13 @@ public sealed partial class AppModel
 
     private IHistoryService? ActiveHistory => _importedHistory ?? Runtime.History;
 
+    /// <summary>
+    /// Runs an arbitrary IHistoryService call on the dedicated request worker pool so blocking
+    /// implementations (synchronous SQLite, fakes, .wtrace export/import) never stop the UI thread.
+    /// </summary>
+    private static Task<T> RunHistoryRequestAsync<T>(Func<ValueTask<T>> action, CancellationToken cancellationToken = default) =>
+        DedicatedAsync.RunAsync(WorkDomain.HistoryRequest, () => action().AsTask().GetAwaiter().GetResult(), cancellationToken);
+
     private long ResolveHistoryAnchor(long now) =>
         HistorySourceState.Value.IsImported && HistorySourceState.Value.LatestUnixMs is { } latest && latest > 0
             ? latest
@@ -149,22 +156,17 @@ public sealed partial class AppModel
 
     private async Task LoadHistoryCoreAsync(IHistoryService history, UiState ui, long from, long to)
     {
-        // Independent queries execute on separate read-only connections in parallel; the slowest
-        // query (Top processes over the chosen window) no longer serializes frames/events/status.
-        Task<HistoryStatus> statusTask = DedicatedAsync.RunAsync(
-            () => history.GetStatusAsync().AsTask().GetAwaiter().GetResult());
-        Task<Result<IReadOnlyList<HistoryFramePoint>>> framesTask = DedicatedAsync.RunAsync(
-            () => history.QueryFramesAsync(new HistoryFrameQuery(from, to, 240)).AsTask().GetAwaiter().GetResult());
-        Task<Result<IReadOnlyList<HistoryProcessAggregate>>> processesTask = DedicatedAsync.RunAsync(
-            () => history.QueryProcessesAsync(new HistoryProcessQuery(from, to, 20)).AsTask().GetAwaiter().GetResult());
-        Task<Result<IReadOnlyList<HistoryEvent>>> eventsTask = DedicatedAsync.RunAsync(
-            () => history.QueryEventsAsync(new HistoryEventQuery(from, to, 200)).AsTask().GetAwaiter().GetResult());
+        // The service call itself runs on the bounded history-request workers; the SQLite store
+        // further dispatches reads onto its connection-pool worker pool.
+        Task<HistoryStatus> statusTask = RunHistoryRequestAsync(() => history.GetStatusAsync());
+        Task<Result<IReadOnlyList<HistoryFramePoint>>> framesTask = RunHistoryRequestAsync(() => history.QueryFramesAsync(new HistoryFrameQuery(from, to, 240)));
+        Task<Result<IReadOnlyList<HistoryProcessAggregate>>> processesTask = RunHistoryRequestAsync(() => history.QueryProcessesAsync(new HistoryProcessQuery(from, to, 20)));
+        Task<Result<IReadOnlyList<HistoryEvent>>> eventsTask = RunHistoryRequestAsync(() => history.QueryEventsAsync(new HistoryEventQuery(from, to, 200)));
         Task<Result<IReadOnlyList<HistoryFramePoint>>>? compareTask = null;
         if (ui.HistoryCompare)
         {
             long span = to - from;
-            compareTask = DedicatedAsync.RunAsync(
-                () => history.QueryFramesAsync(new HistoryFrameQuery(from - span, from, 240)).AsTask().GetAwaiter().GetResult());
+            compareTask = RunHistoryRequestAsync(() => history.QueryFramesAsync(new HistoryFrameQuery(from - span, from, 240)));
         }
 
         var queries = new List<Task>(6) { statusTask, framesTask, processesTask, eventsTask };
@@ -262,8 +264,8 @@ public sealed partial class AppModel
         {
             // Querying a narrower recent window keeps sparkline requests bounded and fast.
             long sparkFrom = range == HistoryRangePreset.Day7 ? to - (2 * 86_400_000L) : from;
-            Result<IReadOnlyList<HistoryProcessSample>> samples = await history.QueryProcessSamplesAsync(
-                new HistoryProcessSamplesQuery(aggregate.Key, sparkFrom, to, 120)).ConfigureAwait(false);
+            Result<IReadOnlyList<HistoryProcessSample>> samples = await RunHistoryRequestAsync(
+                () => history.QueryProcessSamplesAsync(new HistoryProcessSamplesQuery(aggregate.Key, sparkFrom, to, 120))).ConfigureAwait(false);
             if (samples.IsSuccess && samples.Value.Count > 0)
             {
                 IReadOnlyList<HistoryProcessSample> list = samples.Value;
@@ -295,8 +297,8 @@ public sealed partial class AppModel
 
         UpdateUi(s => s with { Page = AppPage.History, HistoryReplayAtUnixMs = timestampUnixMs });
         Settings.ProcessTable.SelectedPage = AppPage.History;
-        Result<IReadOnlyList<HistoryFramePoint>> frames = await history.QueryFramesAsync(
-            new HistoryFrameQuery(timestampUnixMs - 60_000, timestampUnixMs + 60_000, 24)).ConfigureAwait(false);
+        Result<IReadOnlyList<HistoryFramePoint>> frames = await RunHistoryRequestAsync(
+            () => history.QueryFramesAsync(new HistoryFrameQuery(timestampUnixMs - 60_000, timestampUnixMs + 60_000, 24))).ConfigureAwait(false);
         HistoryFramePoint? nearest = null;
         if (frames.IsSuccess)
         {
@@ -311,8 +313,8 @@ public sealed partial class AppModel
         }
 
         HistoryReplayFrame.Value = nearest;
-        Result<IReadOnlyList<HistoryProcessAggregate>> processes = await history.QueryProcessesAsync(
-            new HistoryProcessQuery(timestampUnixMs - 60_000, timestampUnixMs + 60_000, 10)).ConfigureAwait(false);
+        Result<IReadOnlyList<HistoryProcessAggregate>> processes = await RunHistoryRequestAsync(
+            () => history.QueryProcessesAsync(new HistoryProcessQuery(timestampUnixMs - 60_000, timestampUnixMs + 60_000, 10))).ConfigureAwait(false);
         HistoryReplayProcesses.Value = processes.IsSuccess ? processes.Value : Array.Empty<HistoryProcessAggregate>();
         ShowToast("已回放到 " + FormatHistoryTime(timestampUnixMs) + "：图表标记与 Top 进程已同步", NoticeKind.Info);
     }
@@ -346,7 +348,8 @@ public sealed partial class AppModel
         Directory.CreateDirectory(directory);
         string fileName = "history-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + ".wtrace";
         string path = Path.Combine(directory, fileName);
-        Result<HistoryExportResult> result = await history.ExportWtTraceAsync(new HistoryExportRequest(path, fromUnixMs, toUnixMs, RedactSensitive: true, Overwrite: false)).ConfigureAwait(false);
+        Result<HistoryExportResult> result = await RunHistoryRequestAsync(
+            () => history.ExportWtTraceAsync(new HistoryExportRequest(path, fromUnixMs, toUnixMs, RedactSensitive: true, Overwrite: false))).ConfigureAwait(false);
         string? exportedPath = result.IsSuccess ? result.Value.OutputPath : null;
         if (result.IsSuccess && result.Value.Success && !string.IsNullOrWhiteSpace(exportedPath))
         {
@@ -376,7 +379,8 @@ public sealed partial class AppModel
             return;
         }
 
-        Result<HistoryImportResult> result = await history.ImportWtTraceAsync(new HistoryImportRequest(path)).ConfigureAwait(false);
+        Result<HistoryImportResult> result = await RunHistoryRequestAsync(
+            () => history.ImportWtTraceAsync(new HistoryImportRequest(path))).ConfigureAwait(false);
         string? importedPath = result.IsSuccess ? result.Value.DatabasePath : null;
         if (result.IsSuccess && result.Value.Success && !string.IsNullOrWhiteSpace(importedPath))
         {
@@ -409,7 +413,7 @@ public sealed partial class AppModel
 
         IHistoryService? previous = _importedHistory;
         _importedHistory = opened.Value;
-        HistoryStatus status = await opened.Value.GetStatusAsync().ConfigureAwait(false);
+        HistoryStatus status = await RunHistoryRequestAsync(() => opened.Value.GetStatusAsync()).ConfigureAwait(false);
         long? earliest = status.EarliestUnixMs;
         long? latest = status.LatestUnixMs;
         HistorySourceState.Value = new HistoryViewSource(true, Path.GetFileName(dbPath), dbPath, earliest, latest);
@@ -518,7 +522,7 @@ public sealed partial class AppModel
             true,
             async () =>
             {
-                Result<HistoryDeleteResult> result = await Runtime.History.DeleteAllAsync().ConfigureAwait(false);
+                Result<HistoryDeleteResult> result = await RunHistoryRequestAsync(() => Runtime.History.DeleteAllAsync()).ConfigureAwait(false);
                 if (result.IsSuccess)
                 {
                     ShowToast("已清除本地历史", NoticeKind.Success);
@@ -552,7 +556,7 @@ public sealed partial class AppModel
             true,
             async () =>
             {
-                Result<int> result = await Runtime.History.DeleteProcessAsync(key).ConfigureAwait(false);
+                Result<int> result = await RunHistoryRequestAsync(() => Runtime.History.DeleteProcessAsync(key)).ConfigureAwait(false);
                 if (result.IsSuccess)
                 {
                     ShowToast("已删除 " + name + " 的历史（" + result.Value.ToString(CultureInfo.InvariantCulture) + " 条）", NoticeKind.Success);
@@ -579,7 +583,7 @@ public sealed partial class AppModel
             return;
         }
 
-        Result<HistoryRetentionResult> result = await Runtime.History.RunRetentionAsync().ConfigureAwait(false);
+        Result<HistoryRetentionResult> result = await RunHistoryRequestAsync(() => Runtime.History.RunRetentionAsync()).ConfigureAwait(false);
         if (result.IsSuccess)
         {
             ShowToast(
@@ -605,12 +609,12 @@ public sealed partial class AppModel
         bool watched = history.WatchedProcesses.Any(w => w.Key == key);
         if (watched)
         {
-            await history.UnwatchProcessAsync(key).ConfigureAwait(false);
+            await RunHistoryRequestAsync(() => history.UnwatchProcessAsync(key)).ConfigureAwait(false);
             ShowToast("已取消观察 " + name, NoticeKind.Info);
         }
         else
         {
-            Result<bool> result = await history.WatchProcessAsync(key, name).ConfigureAwait(false);
+            Result<bool> result = await RunHistoryRequestAsync(() => history.WatchProcessAsync(key, name)).ConfigureAwait(false);
             if (!result.IsSuccess)
             {
                 ShowToast(result.Error?.Message ?? "无法观察该进程", NoticeKind.Warning);

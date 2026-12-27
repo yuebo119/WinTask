@@ -5,48 +5,31 @@ namespace WinTask.Domain.Tests;
 public sealed class ProcessColumnsTests
 {
     [Test]
-    public async Task Copy_from_excluding_pid_removes_matching_row_and_keeps_every_column_aligned()
+    public async Task Copy_from_preserves_every_column_and_clear_references_releases_only_strings()
     {
         var source = new ProcessColumns(3)
         {
             Count = 3,
         };
         Fill(source, 0, 1, pid: 10);
-        Fill(source, 1, 2, pid: 0);
+        Fill(source, 1, 2, pid: 20);
         Fill(source, 2, 3, pid: 30);
 
-        var middle = new ProcessColumns(1);
-        int copied = middle.CopyFromExcludingPid(source, 3, 0);
-        await Assert.That(copied).IsEqualTo(2);
-        await Assert.That(middle.Count).IsEqualTo(2);
-        await Assert.That(middle.Row(0).ToRow()).IsEqualTo(source.Row(0).ToRow());
-        await Assert.That(middle.Row(1).ToRow()).IsEqualTo(source.Row(2).ToRow());
+        var target = new ProcessColumns(1);
+        target.CopyFrom(source, 3);
+        await Assert.That(target.Count).IsEqualTo(3);
+        for (int i = 0; i < 3; i++)
+        {
+            await Assert.That(target.Row(i).ToRow()).IsEqualTo(source.Row(i).ToRow());
+        }
 
-        var noMatch = new ProcessColumns(1);
-        int kept = noMatch.CopyFromExcludingPid(source, 3, 999);
-        await Assert.That(kept).IsEqualTo(3);
-        await Assert.That(noMatch.Row(0).ToRow()).IsEqualTo(source.Row(0).ToRow());
-        await Assert.That(noMatch.Row(2).ToRow()).IsEqualTo(source.Row(2).ToRow());
-
-        var firstSource = new ProcessColumns(3) { Count = 3 };
-        Fill(firstSource, 0, 1, pid: 0);
-        Fill(firstSource, 1, 2, pid: 10);
-        Fill(firstSource, 2, 3, pid: 20);
-        var first = new ProcessColumns(1);
-        int firstCopied = first.CopyFromExcludingPid(firstSource, 3, 0);
-        await Assert.That(firstCopied).IsEqualTo(2);
-        await Assert.That(first.Row(0).ToRow()).IsEqualTo(firstSource.Row(1).ToRow());
-        await Assert.That(first.Row(1).ToRow()).IsEqualTo(firstSource.Row(2).ToRow());
-
-        var lastSource = new ProcessColumns(3) { Count = 3 };
-        Fill(lastSource, 0, 1, pid: 10);
-        Fill(lastSource, 1, 2, pid: 20);
-        Fill(lastSource, 2, 3, pid: 0);
-        var last = new ProcessColumns(1);
-        int lastCopied = last.CopyFromExcludingPid(lastSource, 3, 0);
-        await Assert.That(lastCopied).IsEqualTo(2);
-        await Assert.That(last.Row(0).ToRow()).IsEqualTo(lastSource.Row(0).ToRow());
-        await Assert.That(last.Row(1).ToRow()).IsEqualTo(lastSource.Row(1).ToRow());
+        target.ClearReferences();
+        await Assert.That(target.Names[0]).IsNull();
+        await Assert.That(target.Paths[1]).IsNull();
+        await Assert.That(target.CommandLines[2]).IsNull();
+        // Numeric columns remain intact; only string references are cleared.
+        await Assert.That(target.CpuPercents[0]).IsEqualTo(source.CpuPercents[0]);
+        await Assert.That(target.Keys[2]).IsEqualTo(source.Keys[2]);
     }
 
     private static void Fill(ProcessColumns columns, int index, int row, uint pid)

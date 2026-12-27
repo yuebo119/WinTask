@@ -17,6 +17,16 @@ public interface IProcessSnapshotSource
     ValueTask<Result<RawProcessBatch>> ReadAsync(CancellationToken cancellationToken = default);
 }
 
+/// <summary>
+/// Read-only access to the latest immutable published process snapshot. Secondary consumers
+/// (connections, actions, diagnostics) acquire a lease here instead of sharing the sampler's
+/// mutable native source.
+/// </summary>
+public interface ILatestSnapshotSource
+{
+    SnapshotLease? AcquireLatest();
+}
+
 /// <summary>Reads per-adapter and per-process GPU utilization/memory plus NPU capability.</summary>
 public interface IGpuSource
 {

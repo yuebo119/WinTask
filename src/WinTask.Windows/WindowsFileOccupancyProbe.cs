@@ -85,6 +85,7 @@ public sealed unsafe class WindowsFileOccupancyProbe : IFileOccupancyProbe
             try
             {
                 List<FileOccupant> rmOccupants = await DedicatedAsync.RunAsync(
+                    WorkDomain.FileOccupancy,
                     () => QueryRestartManager(files, unqueryable, cancellationToken),
                     cancellationToken).ConfigureAwait(false);
                 foreach (FileOccupant occupant in rmOccupants)
@@ -358,7 +359,7 @@ public sealed unsafe class WindowsFileOccupancyProbe : IFileOccupancyProbe
         string? helper = ResolveHelperPath();
         if (helper is null)
         {
-            return await DedicatedAsync.RunAsync(() =>
+            return await DedicatedAsync.RunAsync(WorkDomain.FileOccupancy, () =>
             {
                 var list = new List<FileOccupant>();
                 bool partial = WindowsFileHandleScanner.Scan(path, includeChildren, occupant =>

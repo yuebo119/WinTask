@@ -109,7 +109,7 @@ internal sealed class ProcessFlagCache
     {
         if (_drain is null || _drain.IsCompleted)
         {
-            _drain = DedicatedAsync.RunAsync(DrainCore);
+            _drain = DedicatedAsync.RunAsync(WorkDomain.Metadata, DrainCore);
         }
     }
 
