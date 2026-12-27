@@ -1,11 +1,12 @@
-# WinTask 高频渲染与 DrawingSurface 性能优化方案（v1.1）
+# WinTask 高频渲染与 DrawingSurface 性能优化方案（v1.2）
 
-> 面向性能页及同类实时图表的下一轮优化：以 AwAUI 0.3.25 现有 `DrawingSurface` 替代每拍 SVG 构建/解析，配合细粒度失效、区域叶子化、序列/文本热路径与可验证门禁。本文档只定义方案，不代表已实施。
+> 面向性能页及同类实时图表的下一轮优化：以 AwAUI 0.3.25 现有 `DrawingSurface` 替代每拍 SVG 构建/解析，配合细粒度失效、区域叶子化、序列/文本热路径与可验证门禁。本文档只定义方案，不代表已实施；详细执行清单见 [DrawingSurface 任务清单](wintask-drawing-surface-task-list.md)。
 
 | 项目 | 内容 |
 |---|---|
-| 文档版本 | v1.1（2026-12-27，已复核 API/基线/缺陷并压缩） |
+| 文档版本 | v1.2（2026-12-27，复核基准夹具覆盖与量化门禁） |
 | 基线 | `main` `3a2d2a5`（工作区干净；481/481 测试；黄金 75/75；AOT 30,961,664 B） |
+| 任务清单 | [wintask-drawing-surface-task-list.md](wintask-drawing-surface-task-list.md)（PERF-00～PERF-11 可勾选执行项与验收） |
 | 关联 | [架构](wintask-architecture-design.md)、[指标](wintask-metrics-spec.md)、[测试与性能](wintask-test-performance-plan.md)、[深审计方案](wintask-deep-audit-optimization-plan.md)、[验证 §60～§61](wintask-0.4.0-verification.md)、[ADR-0061](adr/0061-deep-audit-ownership-executor-history-contracts.md) |
 | 约束 | 不新增运行时依赖；不修改 AwAUI 源码；仅用 0.3.25 现有公开 API；无跨平台层；NativeAOT/裁剪零警告、单文件、标准权限、零遥测；不删/弱化测试、不压制警告 |
 
@@ -23,9 +24,11 @@
 | 指标 | 数值 | 来源 |
 |---|---|---|
 | 测试/黄金/AOT | 481/481；`golden-20261227-14` 75/75；AOT 30,961,664 B SHA-256 `dac3d530…41b3` | 验证 §61 |
-| 性能页 Headless（600 进程，侧栏 6 项资源+主图；30 次） | `RefreshFromSnapshot` 0.228 ms/118,496 B；`UiFrameLoop` avg 1.246 ms、P95 1.325 ms；`FrameAllocated` 222,678 B | `local/bench-perfpage.cs` |
+| 性能页 Headless 低配夹具（600 进程，仅 CPU/内存 → 侧栏 2 项+主图；30 次） | `RefreshFromSnapshot` 0.228 ms/118,496 B；`UiFrameLoop` avg 1.246 ms、P95 1.325 ms；`FrameAllocated` 222,678 B | `local/bench-perfpage.cs` |
 | 表格/排序（1000 行，10 次） | 排序 avg 0.986/P95 3.33–3.38 ms；跳转 P95 14.36–17.12 ms；平滑 P95 2.44 ms | `WinTask.Performance` |
 | 既有无回归约束 | 进程页 `StructureBuildCount` 快照刷新不变；`ProcessTable` 已用 DrawingSurface；无已知新依赖 | §61 |
+
+> **夹具覆盖修正**：`local/bench-perfpage.cs` 的 `SyntheticSource` 仅构造 `CpuSystemMetrics`（无 cores/NUMA）与 `MemorySystemMetrics`；无磁盘、网络、GPU、电池、蓝牙、NPU 数据。因此该基准只测到 2 张侧栏迷你图 + 1 张 CPU 主图 + 统计卡，**222,678 B / 1.246 ms 是低配下界**，不是真实 6+ 图表页的代表值；第 6 节目标在 PERF-00 补齐多资源夹具前均为暂定值。
 
 ### 1.2 当前成本项（已确认代码存在，占比待 PERF-00 测量）
 
@@ -66,7 +69,7 @@
 
 | 缺陷 | 问题 | 修正 |
 |---|---|---|
-| 归因缺失 | 原方案直接把 222 KB/1.25 ms 归因于 SVG，未证明占比 | PERF-00 先做归因与成本拆分；目标随实测占比确定，不达标则停止/缩小范围 |
+| 归因缺失/夹具不足 | 原方案直接把 222 KB/1.25 ms 归因于 SVG，且夹具仅 CPU/内存，遗漏多资源图表、核心/NUMA/GPU 引擎/额外区块 | PERF-00 先扩展完整多资源夹具（磁盘/网络/GPU/电池/核心/NUMA/引擎）并归因拆解；目标随实测占比确定，不达标则停止/缩小范围 |
 | 缓存过度承诺 | 假定可为每图缓存像素静态层；AwAUI 跨上下文 `DisplayList`/Framebuffer 复用未验证，可能增加内存/失效复杂度 | 先缓存可确定复用且廉价的几何/画笔/布局对象；`DisplayList`/离屏位图仅在 PERF-01 证明安全且 A/B 有收益后启用，否则放弃 |
 | 目标拍脑袋 | `FrameAllocated≤110 KB` 未考虑图表占比 | 改为条件门禁：若图表可归因占比≥60%，总目标≤110 KB；否则以“消除图表相关 ≥85% 分配/构建耗时”为准并重定总目标，记录原始数据 |
 | 视觉等价假设过强 | SVG 与直接绘制抗锯齿/渐变采样可能有像素差，黄金工具逐像素零容忍 | PERF-01 建立几何/数据/像素差异对比；黄金逐张审查后建新基线；禁止盲更新；Headless 几何断言兜底 |
@@ -107,7 +110,7 @@ PerformancePage 骨架（只在结构/选中/主题/布局变化时 Build）
 
 ## 4. 先决实验与量化门禁（PERF-00/01）
 
-- **PERF-00 归因**：在 600 进程、60/120/300 s 窗口、浅/暗/高对比、800×520/1240×800/200% DPI 下分别测：`Refresh`、UI 帧、SVG 构造/解析（可用不同图表数量/隐藏图表对照或内部计数器）、区域重建、文本绑定、GC 次数/分配、绘制命令数；记录 P50/P95/平均与原始 JSON（本地）。
+- **PERF-00 归因**：先扩展合成夹具（保留 CPU/内存低配对照，新增 2 磁盘、2 网络适配器、2 GPU/多引擎、电池、16/32 逻辑核、2 NUMA 节点、蓝牙设备），在 10/600 进程、60/120/300 s 窗口、浅/暗/高对比、800×520/1240×800/200% DPI 下分别测：`Refresh`、UI 帧、SVG 构造/解析（可用不同图表数量/隐藏图表对照或内部计数器）、区域重建、文本绑定、GC 次数/分配、绘制命令数；记录 P50/P95/平均与原始 JSON（本地）。
 - **PERF-01 原型**：用 `DrawingSurface` 在离屏夹具中实现固定 300 点主图 + 1 个迷你图；对比 SVG：构造/解析耗时与分配、首帧/重复重绘、软件与 D3D11 输出、像素差/几何/断段；验证 `FillArea`/`DrawPolyline`/`LinearGradientBrush`/`ClipRect`/`InvalidatePaint(Rect)` 行为。
 - **进入生产迁移的闸门（需全部满足）**：
   1. 图表相关可归因成本占当前 UI 帧分配或耗时 ≥30%（否则先做 C2 区域优化，或只迁移占比最高的一类图表）；
@@ -122,7 +125,7 @@ PerformancePage 骨架（只在结构/选中/主题/布局变化时 Build）
 |---|---|---|---|---|
 | PERF-00 | 基线冻结+图表归因探针 | 冻结 `3a2d2a5`；拆分 C1–C5 耗时/分配/GC/绘制命令；多尺寸/主题/DPI 基线；同机同条件协议 | 原始数据可复核；明确图表占比与后续 target；不改变现有测试/黄金 | S / 无 |
 | PERF-01 | DrawingSurface 能力与原型 spike | 200% DPI/裁剪/渐变/断段/圆点/文本/悬停；`DisplayList`/`InvalidatePaint(Rect)` 语义；SVG 对照几何/像素；软件与 D3D11 探针 | 4 项闸门全过；产出最小可行 API 清单与 not-do 清单；失败则停止并记录 | S-M / PERF-00 |
-| PERF-02 | 共享图表原语 | `ChartSeriesView`（只读/版本/MaxProvider）；`ChartPlotPainter`（`FillArea`/`DrawPolyline`/`FillCircle`，N/A 断段，复用 `ArrayPool<Point>`/缓冲）；`ChartStyleCache`（`Paint`/`Stroke`/`LinearGradientBrush`/静态 `VectorPath`/`TextLayout`，按内容框/DPI/主题/高对比/刻度缓存，有界 LRU） | 单测覆盖 N/A/0/全空/极值/窗口；新原语不新增 `Charts.*` 调用（既有调用由 PERF-03/04 迁移）；静态缓存命中有探针数据；481 测试通过 | M / PERF-01 |
+| PERF-02 | 共享图表原语 | `ChartSeriesView`（只读/版本/MaxProvider）；`ChartPlotPainter`（`FillArea`/`DrawPolyline`/`FillCircle`，N/A 断段，复用 `ArrayPool<Point>`/缓冲）；`ChartStyleCache`（`Paint`/`Stroke`/`LinearGradientBrush`/静态 `VectorPath`/`TextLayout`，按内容框/DPI/主题/高对比/刻度缓存，有界 LRU） | 单测覆盖 N/A/0/全空/极值/窗口；新原语不新增 `Charts.*` 调用（既有调用由 PERF-03/04 迁移）；静态缓存命中有探针数据；既有 481 测试通过 | M / PERF-01 |
 | PERF-03 | 主图 `ChartAreaView` 迁移 | 拆动态图表面+现有交互覆盖层；`LiveRevision`/数据版本触发 `InvalidatePaint`；保留 DOM 轴/图例/ARIA/悬停读数；尺寸/DPI/主题失效；移除每拍 SVG 创建 | 主图无 SVG 构造/解析；A/B 分配/耗时下降；hover/暗色/高对比/800×520/英文/无障碍/黄金审查通过 | M / PERF-02 |
 | PERF-04 | 迷你图/核心图/引擎图/子图迁移 | `MiniChartView`、`CoreChartView`、GPU 引擎图、磁盘/电池子图迁移；逻辑核滚动仅更新可见卡；静态数字/渐变样式复用；评估历史页/详情页共享迁移（P2） | 性能页生产图表零 SVG 解析；侧栏/多核/多引擎场景分配与耗时下降；交互/虚拟滚动/黄金审查通过 | M / PERF-02、03 |
 | PERF-05 | 剩余区域叶子化与签名缓存 | 统计卡/额外区块/详情/GPU/蓝牙/核心/NUMA：静态行结构+动态值绑定；`LiveRegionHost` 加内容签名跳过未变化重建；工具提示/aria 随签名更新 | 快照刷新不重建页面骨架和未变化区域；`PerformancePage_stats_refresh...` 等全过；探针显示 C2 分配/耗时下降 | M / PERF-00、03 |
@@ -139,7 +142,7 @@ PerformancePage 骨架（只在结构/选中/主题/布局变化时 Build）
 |---|---|---|
 | 生产图表 SVG 标记/解析 | 每拍多图 | 迁移范围内 = 0（`Charts.*` 不进入生产路径）；代码检索+探针验证 |
 | 图表相关构建分配/耗时 | 待 PERF-00 归因 | 直接绘制相对 SVG 基线：构建/解析分配与耗时下降 ≥70%（PERF-01 原型闸门） |
-| 性能页 `UiFrameLoop` / `FrameAllocated`（600 进程） | 1.246 ms avg / 1.325 ms P95 / 222,678 B | 条件目标：若图表可归因分配≥60%，`FrameAllocated` ≤110 KB 且 avg ≤0.95 ms / P95 ≤1.05 ms；否则消除 ≥85% 图表相关成本并重定并记录总目标；全过程不得回退 |
+| 性能页 `UiFrameLoop` / `FrameAllocated`（低配夹具，600 进程） | 1.246 ms avg / 1.325 ms P95 / 222,678 B（仅 CPU/内存+主图下界） | **暂定**：PERF-00 补齐多资源夹具后重测基线；条件目标为若图表可归因分配≥60%，`FrameAllocated` 在新基线上下降 ≥50% 且帧耗时下降 ≥25%，否则消除 ≥85% 图表相关成本并重定并记录总目标；全过程不得回退 |
 | 区域重建（C2） | 统计卡/额外等每拍重建 | 快照刷新不重建骨架/未变化区域；Headless `StructureBuildCount` 不变 |
 | 1000 行排序/跳转/平滑 | 0.986/P95 3.33–3.38；14.36–17.12；2.44 ms | 排序 P95 ≤3.5 ms、跳转 P95 ≤16.7 ms、平滑不回退；异常轮次复测并记录 |
 | 冷/热启动、空闲 CPU/工作集、AOT | §61 基线 | 无可见回退；AOT 体积/SHA 记录；长跑内存/句柄无增长 |
@@ -180,3 +183,4 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 |---|---|---|
 | v1.0 | 2026-12-27 | 初版：DrawingSurface 迁移+静态层/细粒度/数据/文本/验证任务框架 |
 | v1.1 | 2026-12-27 | 复核 AwAUI 0.3.25 实际 API；补充归因前置门禁与条件目标；修正静态层缓存/性能目标/视觉等价/优先级缺陷；压缩冗余文字，合并/裁剪条件任务（PERF-06/07/10/11 按归因触发） |
+| v1.2 | 2026-12-27 | 发现并修正基准夹具覆盖不足（仅 CPU/内存，222 KB/1.25 ms 仅为下界）；要求 PERF-00 扩展多资源/核心/NUMA/GPU 夹具后重测与归因；量化目标标记暂定；链接独立任务清单 |
