@@ -747,3 +747,13 @@
   - 黄金新基线 `TestResults/golden-20261227-12` **75/75 自检逐像素一致**；相对 `golden-20261227-11` 仅 4 张内存页截图变化（`performance-memory-1240x800.png`、`-800x520.png`、`-dark-1240x800.png`、`-hover-1240x800.png`，每张 4460–6975 像素），其余 71 张逐像素一致；已人工查看浅色/暗色 1240×800 与浅色 800×520 内存页，四段条与图例配色协调、文字无截断、与图表/统计块对齐。
   - AOT 发布：标准路径 `artifacts/publish/win-x64/WinTask.exe` 已更新（旧预览运行于侧路径 `win-x64-idle`，未锁标准路径）：**30,693,376 字节**（较 §57 30,689,280 +4,096 字节），SHA-256 `a0779873a7eb5992990905a1957dc4a7348f4ede8c670be5355e715c19c86a33`；无旁置 DLL（0 个）；`--version` 输出 `WinTask 0.3.0`；`--cli performance --json` 退出码 0、`schemaVersion=1`、`ok=true`；发布后已还原 6 个锁文件并复验 `--locked-mode`。
 - **未验证/限制**：Task Manager “速度”对照基于同机同刻 PDH 采样与用户截图（4.69 GHz）；Windows KB5132057 仍可能使部分机器任务管理器自身显示停在基准频率，WinTask 保持 `_Total` 正常公式不以该缺陷对齐；真实应用窗口需重启后查看新速度与内存条；200% DPI、Win11 实机与 7 天 soak 沿用既有未验证项。
+
+## 59. 进程列表 32 位徽章缩小（2026-12-27）
+
+- **需求**：用户反馈进程列表名称列的 `32 位` 徽章偏大，希望再小一点。
+- **实现**：`ProcessTablePainter` 将名称列 `StyleBitness` 字号 11→10 px SemiBold、`BitnessBadgeHeight` 18→15 px、圆角 4→3 px、水平内边距 6→4 px（宽度 = 文本宽 + 8 px，上限 48 px）、名称前间距 5→4 px、徽章后间距 6→5 px、名称列预留 `BitnessBadgeReserve` 54→46 DIP；颜色/描边/高对比（`BitnessBg`/`BitnessBorder`/`MutedFg`，高对比 1.5 px `Border`）不变；详情头部 `.wt-status-badge.bitness` 保持 18 px 页头规格，与详情其他徽章协调。
+- **验证**：
+  - Release 构建 0 警告 / 0 错误；全量测试 **450/450** 通过（Domain 22、Engine 147、Architecture 21、Windows 集成 96、UI Headless 164，0 失败/0 跳过）；`dotnet format --verify-no-changes` 退出码 0；`dotnet restore WinTask.slnx --locked-mode` 通过；英文 UI 扫描通过。
+  - 黄金新基线 `TestResults/golden-20261227-13` **75/75 自检逐像素一致**；相对 `golden-20261227-12` 23 张含合成 32 位行（ZCode/WeChat/Steam 等）的进程表/弹窗/对话框/悬停截图变化，逐张差异 1600–20825 像素，其余 52 张逐像素一致；已人工查看浅色/暗色/高对比/800×520 进程页，徽章缩小后仍清晰可辨、与名称间距协调、长名称截断与分组计数不重叠。
+  - AOT 发布：标准路径 `artifacts/publish/win-x64/WinTask.exe` 更新为 **30,693,376 字节**，SHA-256 `270a7cf681707bd015a01ab7c6d76e4499faf422daf13de1d54c9704c070046e`；无旁置 DLL（0 个）；`--version` 输出 `WinTask 0.3.0`；`--cli performance --json` 退出码 0、`schemaVersion=1`、`ok=true`；发布后已还原 6 个锁文件并复验 `--locked-mode`；已关闭旧预览并启动新标准产物验证窗口就绪。
+- **未验证/限制**：真实应用窗口由用户目测新徽章比例；200% DPI、Win11 实机与 7 天 soak 沿用既有未验证项。

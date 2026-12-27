@@ -592,8 +592,10 @@ internal sealed class ProcessTablePainter
     private const byte StyleTooltipMeta = 8;
     private const byte StyleSectionName = 9;
     private const byte StyleBitness = 10;
-    private const float BitnessBadgeReserve = 54f;
-    private const float BitnessBadgeHeight = 18f;
+    private const float BitnessBadgeReserve = 46f;
+    private const float BitnessBadgeHeight = 15f;
+    private const float BitnessBadgePadX = 4f;
+    private const float BitnessBadgeGap = 4f;
 
     private static readonly string[] s_monoFamilies =
     [
@@ -617,7 +619,7 @@ internal sealed class ProcessTablePainter
         MonoWrapped(11f, FontWeight.Normal, 2),
         SingleLine(11f, FontWeight.Normal),
         SingleLine(13.5f, FontWeight.SemiBold),
-        SingleLine(11f, FontWeight.SemiBold),
+        SingleLine(10f, FontWeight.SemiBold),
     ];
 
     private readonly Dictionary<TextKey, TextLayout> _textCache = new();
@@ -954,7 +956,7 @@ internal sealed class ProcessTablePainter
         Color nameColor = viewRow.IsGroup ? palette.Fg : palette.Fg2;
         TextLayout nameLayout = Layout(engine, title, viewRow.IsGroup ? StyleGroupName : StyleBody, primaryAvailable);
         dc.PaintLayout(nameLayout, new Point(cellX + x, centerY - nameLayout.Height * 0.5f), nameColor);
-        float cursorX = x + Math.Min(nameLayout.Width, primaryAvailable) + 5f;
+        float cursorX = x + Math.Min(nameLayout.Width, primaryAvailable) + BitnessBadgeGap;
         if (show32Bit)
         {
             cursorX = DrawBitnessBadge(dc, engine, palette, cellX, cursorX, centerY, width, rightReserve);
@@ -1298,21 +1300,21 @@ internal sealed class ProcessTablePainter
     {
         string text = Loc.T("32 位");
         TextLayout textLayout = Layout(engine, text, StyleBitness, 48f);
-        float badgeWidth = Math.Min(textLayout.Width + 12f, 60f);
+        float badgeWidth = Math.Min(textLayout.Width + (BitnessBadgePadX * 2f), 48f);
         if (cursorX + badgeWidth > width - rightReserve)
         {
             return cursorX;
         }
 
         var rect = new Rect(cellX + cursorX, centerY - (BitnessBadgeHeight * 0.5f), badgeWidth, BitnessBadgeHeight);
-        var round = new RoundRect(rect, 4f);
+        var round = new RoundRect(rect, 3f);
         dc.FillRoundRect(round, palette.BitnessBg);
         dc.StrokeRoundRect(round, palette.HighContrast ? palette.Border : palette.BitnessBorder, new Stroke(palette.HighContrast ? 1.5f : 1f));
         dc.PaintLayout(
             textLayout,
-            new Point(cellX + cursorX + 6f, centerY - (textLayout.Height * 0.5f)),
+            new Point(cellX + cursorX + BitnessBadgePadX, centerY - (textLayout.Height * 0.5f)),
             palette.MutedFg);
-        return cursorX + badgeWidth + 6f;
+        return cursorX + badgeWidth + 5f;
     }
 
     private static void DrawMoreButton(DrawingContext dc, ProcessTablePalette palette, float cellX, float nameWidth, float centerY, bool emphasized)
