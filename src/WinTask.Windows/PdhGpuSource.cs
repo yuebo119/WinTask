@@ -44,6 +44,7 @@ public sealed class PdhGpuSource : IGpuSource, IRateBaselineSource, IDisposable
         new Dictionary<uint, ProcessGpuSample>();
     private bool _initStarted;
     private bool _pdhInitialized;
+    private long _nextInitAttemptMs;
     private bool _adaptersLoaded;
     private bool _disposed;
     private bool _skipRatesOnce;
@@ -80,7 +81,7 @@ public sealed class PdhGpuSource : IGpuSource, IRateBaselineSource, IDisposable
                 return ValueTask.FromResult(Result<GpuBatch>.Failure(WinTaskErrorCodes.InvalidState, "GPU source disposed", "pdh-gpu"));
             }
 
-            if (!_initStarted)
+            if (!_initStarted && _session is null && Environment.TickCount64 >= _nextInitAttemptMs)
             {
                 _initStarted = true;
                 // The first PdhAddEnglishCounterW("\\GPU Engine(*)\\...") call can take ~500 ms while
@@ -147,7 +148,7 @@ public sealed class PdhGpuSource : IGpuSource, IRateBaselineSource, IDisposable
         // when the session itself initialized. Only report IsReady once the engine counter produced a
         // valid sample, otherwise ProcessMetricsTracker would turn an empty process map into fake 0%.
         PdhSession activeSession = session!;
-        bool engineReady = _collectCount >= 2 && ReadEngineCounter(activeSession.Engine);
+        bool engineReady = _collectCount >= 2 && _adapters.Count > 0 && ReadEngineCounter(activeSession.Engine);
         ReadProcessMemoryCounter(activeSession.ProcessDedicated, _processDedicated);
         ReadProcessMemoryCounter(activeSession.ProcessShared, _processShared);
         ReadAdapterMemoryCounter(activeSession.AdapterDedicated, _adapterDedicatedBytes);
@@ -204,6 +205,11 @@ public sealed class PdhGpuSource : IGpuSource, IRateBaselineSource, IDisposable
             var samples = new Dictionary<uint, ProcessGpuSample>(_engineAccumulator.Processes.Count);
             foreach ((uint pid, GpuProcessObservation observation) in _engineAccumulator.Processes)
             {
+                if (pid == 0)
+                {
+                    continue;
+                }
+
                 string engineLabel = observation.EngineType;
                 if (_adapters.Count > 1
                     && _adapterIndexByLuid.TryGetValue((observation.LuidHigh, observation.LuidLow), out int adapterIndex))
@@ -297,7 +303,6 @@ public sealed class PdhGpuSource : IGpuSource, IRateBaselineSource, IDisposable
                 continue;
             }
 
-            validSample = true;
             ReadOnlySpan<char> name = NameSpan(item.Name);
             if (!TryParseEngineInstance(
                     name,
@@ -308,6 +313,7 @@ public sealed class PdhGpuSource : IGpuSource, IRateBaselineSource, IDisposable
                     out uint engineOrdinal,
                     out int engineStart,
                     out int engineLength)
+                || pid == 0
                 || !_engineAccumulator.IsActiveLuid(high, low))
             {
                 continue;
@@ -315,6 +321,7 @@ public sealed class PdhGpuSource : IGpuSource, IRateBaselineSource, IDisposable
 
             string engineType = EngineTypeName(name.Slice(engineStart, engineLength));
             _engineAccumulator.Add(pid, high, low, physOrdinal, engineOrdinal, engineType, item.Value.DoubleValue);
+            validSample = true;
         }
 
         return validSample;
@@ -464,7 +471,14 @@ public sealed class PdhGpuSource : IGpuSource, IRateBaselineSource, IDisposable
             }
 
             _session = session;
-            _pdhInitialized = true;
+            _pdhInitialized = session is not null;
+            if (session is null)
+            {
+                // Initialization failure is retried after a bounded backoff instead of locking the
+                // source into a permanently uninitialized state.
+                _initStarted = false;
+                _nextInitAttemptMs = Environment.TickCount64 + 5000;
+            }
         }
     }
 

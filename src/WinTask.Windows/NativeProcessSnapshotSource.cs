@@ -542,7 +542,19 @@ public sealed unsafe class NativeProcessSnapshotSource : IProcessSnapshotSource,
         long nowTimestamp = Stopwatch.GetTimestamp();
         bool hasFresh = _cpuFrequency.TryGetFresh(nowTimestamp, CpuFrequencyFreshness.MaxAgeMs, out CpuFrequencySnapshot? fresh) && fresh is not null;
 
-        if (_baseFrequencyMhz is null)
+        if (_baseFrequencySource != MetricSource.Registry
+            && fresh?.MeasuredBaseMhz is { } measuredBase
+            && measuredBase > 0
+            && double.IsFinite(measuredBase)
+            && (_baseFrequencyMhz is null || _baseFrequencySource != MetricSource.Pdh))
+        {
+            // Win32 MaxMhz is only a temporary fallback: upgrade to the PDH-measured base frequency
+            // when it arrives, without replacing an explicit registry/PDH value.
+            _baseFrequencyMhz = measuredBase;
+            _baseFrequencySource = MetricSource.Pdh;
+            _cpuFrequency.EnsureStarted(measuredBase);
+        }
+        else if (_baseFrequencyMhz is null)
         {
             (double? resolved, MetricSource source) = ResolveBaseFrequencyMhz(registryBaseMhz, fresh?.MeasuredBaseMhz, win32MaxMhz);
             if (resolved is not null)

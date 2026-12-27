@@ -192,7 +192,7 @@ public sealed class HardwareInfoSource : IHardwareInfoSource
         }
         else if (sizeRaw == 0x7FFF && s.Data.Length >= 32)
         {
-            uint extendedMb = s.Dword(28);
+            uint extendedMb = s.Dword(28) & 0x7FFFFFFFu;
             capacityBytes = extendedMb > 0 ? extendedMb * 1024L * 1024L : null;
         }
         else if ((sizeRaw & 0x8000) != 0)
@@ -213,7 +213,7 @@ public sealed class HardwareInfoSource : IHardwareInfoSource
         byte attributes = s.Byte(27);
         int? rank = attributes != 0 || s.Data.Length > 27 ? (attributes & 0x0F) + 1 : null;
         int? voltageMv = s.Data.Length >= 40 ? s.Word(38) : null;
-        if (voltageMv == 0)
+        if (voltageMv is null or 0)
         {
             int minV = s.Data.Length >= 36 ? s.Word(34) : 0;
             int maxV = s.Data.Length >= 38 ? s.Word(36) : 0;
@@ -594,7 +594,7 @@ public sealed class HardwareInfoSource : IHardwareInfoSource
                 Firmware = device.Firmware,
                 SerialNumber = device.SerialNumber,
                 BusType = device.BusType,
-                CapacityBytes = volumes.Sum(v => v.TotalBytes),
+                CapacityBytes = device.TotalBytes ?? (volumes.Count > 0 ? volumes.Sum(v => v.TotalBytes) : null),
                 Volumes = volumes.Select(v => v.Root).ToArray(),
                 IsSystemDisk = volumes.Any(v => v.IsSystem),
                 HasPageFile = volumes.Any(v => v.HasPageFile),

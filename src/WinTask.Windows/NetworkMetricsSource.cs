@@ -14,6 +14,7 @@ public sealed class NetworkMetricsSource : INetworkSource, IRateBaselineSource
     private readonly NetworkProbeCache _topologyCache;
     private readonly Dictionary<ulong, PreviousOctets> _previous = new();
     private readonly HashSet<ulong> _seen = new();
+    private readonly Lock _gate = new();
     private long _lastTimestamp;
 
     public NetworkMetricsSource(TimeProvider? timeProvider = null, TimeSpan? topologyTtl = null)
@@ -28,8 +29,11 @@ public sealed class NetworkMetricsSource : INetworkSource, IRateBaselineSource
     /// <summary>Drops the counter/timestamp baseline; the next read reports N/A rates (first valid sample).</summary>
     public void ResetBaseline()
     {
-        _previous.Clear();
-        _lastTimestamp = 0;
+        lock (_gate)
+        {
+            _previous.Clear();
+            _lastTimestamp = 0;
+        }
     }
 
     public ValueTask<Result<IReadOnlyList<NetworkAdapterMetrics>>> ReadAsync(CancellationToken cancellationToken = default)
@@ -37,7 +41,10 @@ public sealed class NetworkMetricsSource : INetworkSource, IRateBaselineSource
         cancellationToken.ThrowIfCancellationRequested();
         try
         {
-            return ValueTask.FromResult(ReadCore());
+            lock (_gate)
+            {
+                return ValueTask.FromResult(ReadCore());
+            }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -57,9 +64,10 @@ public sealed class NetworkMetricsSource : INetworkSource, IRateBaselineSource
             deltaSeconds = 0;
         }
 
-        _lastTimestamp = nowTimestamp;
-
         List<AdapterSnapshot> adapters = NetworkProbe.Enumerate(_topologyCache, includeHidden: false, out bool metadataStale);
+        // Commit the timestamp only after enumeration and reads succeeded: an exception here must
+        // not shrink the next delta and amplify rates after recovery.
+        _lastTimestamp = nowTimestamp;
         var metrics = new List<NetworkAdapterMetrics>(adapters.Count);
         HashSet<ulong> seen = _seen;
         seen.Clear();
@@ -74,12 +82,19 @@ public sealed class NetworkMetricsSource : INetworkSource, IRateBaselineSource
 
             if (deltaSeconds > 0 && _previous.TryGetValue(adapter.InterfaceLuid, out PreviousOctets previous))
             {
-                long sentDelta = adapter.OutOctets >= previous.OutOctets ? (long)(adapter.OutOctets - previous.OutOctets) : 0;
-                long receivedDelta = adapter.InOctets >= previous.InOctets ? (long)(adapter.InOctets - previous.InOctets) : 0;
-                sendBytesPerSecond = (long)(sentDelta / deltaSeconds);
-                receiveBytesPerSecond = (long)(receivedDelta / deltaSeconds);
-                sendMbps = MetricValue<double>.Valid(sentDelta * 8d / deltaSeconds / 1_000_000d, MetricSource.Win32, nowUnixMs);
-                receiveMbps = MetricValue<double>.Valid(receivedDelta * 8d / deltaSeconds / 1_000_000d, MetricSource.Win32, nowUnixMs);
+                bool reset = adapter.OutOctets < previous.OutOctets || adapter.InOctets < previous.InOctets;
+                if (!reset)
+                {
+                    long sentDelta = (long)(adapter.OutOctets - previous.OutOctets);
+                    long receivedDelta = (long)(adapter.InOctets - previous.InOctets);
+                    sendBytesPerSecond = (long)(sentDelta / deltaSeconds);
+                    receiveBytesPerSecond = (long)(receivedDelta / deltaSeconds);
+                    sendMbps = MetricValue<double>.Valid(sentDelta * 8d / deltaSeconds / 1_000_000d, MetricSource.Win32, nowUnixMs);
+                    receiveMbps = MetricValue<double>.Valid(receivedDelta * 8d / deltaSeconds / 1_000_000d, MetricSource.Win32, nowUnixMs);
+                }
+
+                // A counter rollback (adapter reconnect/reset) rebuilds the baseline and leaves
+                // this sample unavailable instead of reporting a fabricated Valid(0).
             }
 
             _previous[adapter.InterfaceLuid] = new PreviousOctets(adapter.InOctets, adapter.OutOctets);

@@ -27,6 +27,7 @@ public sealed class PdhWorkUnitSource : IWorkUnitOwnershipSource, IDisposable
     private readonly HashSet<uint> _ambiguousHosts = [];
     private bool _initStarted;
     private bool _initFailed;
+    private long _nextInitAttemptMs;
     private bool _disposed;
     private PdhSession? _session;
     private nint _scratch;
@@ -49,7 +50,7 @@ public sealed class PdhWorkUnitSource : IWorkUnitOwnershipSource, IDisposable
             {
                 if (_initFailed)
                 {
-                    if (!_initStarted)
+                    if (!_initStarted && Environment.TickCount64 >= _nextInitAttemptMs)
                     {
                         _initStarted = true;
                         _ = DedicatedAsync.RunAsync(WorkDomain.Management, InitializePdh);
@@ -210,6 +211,7 @@ public sealed class PdhWorkUnitSource : IWorkUnitOwnershipSource, IDisposable
                 _session = null;
                 _initFailed = true;
                 _initStarted = false;
+                _nextInitAttemptMs = Environment.TickCount64 + 5000;
             }
             else
             {

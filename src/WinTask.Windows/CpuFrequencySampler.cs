@@ -79,12 +79,18 @@ internal sealed class CpuFrequencySampler : IDisposable
 
             if (!_initialized)
             {
-                _initialized = true;
                 InitializeLocked();
                 if (_session is { Query: not 0 })
                 {
+                    _initialized = true;
                     // Establish the baseline collection first, then read the first live sample shortly after.
                     _timer?.Change(300, Timeout.Infinite);
+                }
+                else
+                {
+                    // Initialization can fail transiently during boot/contention; retry after a
+                    // bounded backoff instead of stopping the sampler permanently.
+                    _timer?.Change(5000, Timeout.Infinite);
                 }
 
                 return;
