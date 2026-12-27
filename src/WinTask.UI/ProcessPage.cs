@@ -721,7 +721,22 @@ public sealed class ProcessPage : Component
                             new Text("最近 60 秒") { Class = "wt-detail-card-sub" },
                         ],
                     },
-                    new Div { Class = "wt-detail-spark", Children = [Charts.Area(cpuSeries, null, 100, "#3b82f6", null, 320, 58, ShellPage.ResolveDark(model, ui))] },
+                    new Div
+                    {
+                        Class = "wt-detail-spark",
+                        Children =
+                        [
+                            new StaticChartAreaView
+                            {
+                                SeriesA = cpuSeries,
+                                Max = 100,
+                                ColorA = "#3b82f6",
+                                Width = 320,
+                                Height = 58,
+                                Dark = ShellPage.ResolveDark(model, ui),
+                            },
+                        ],
+                    },
                 ],
             });
 

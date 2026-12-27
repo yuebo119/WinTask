@@ -599,6 +599,102 @@ internal sealed class CoreChartView : Component
     }
 }
 
+/// <summary>Static area chart surface without hover overlay, used by detail cards that repaint with snapshot data.</summary>
+internal sealed class StaticChartAreaView : Component
+{
+    private readonly Ref<Element> _plotRef = new();
+    private readonly Action<DrawingSurfacePaintContext> _draw;
+    private readonly ChartPlotPainter _plotPainter = new();
+    private readonly ChartStyleCache _styles = new();
+    private Node? _rootNode;
+
+    public StaticChartAreaView()
+    {
+        _draw = DrawPlot;
+    }
+
+    public IReadOnlyList<double?> SeriesA { get; set; } = [];
+
+    public IReadOnlyList<double?>? SeriesB { get; set; }
+
+    public double Max { get; set; } = 100;
+
+    public string ColorA { get; set; } = "#3b82f6";
+
+    public string? ColorB { get; set; }
+
+    public bool Dark { get; set; }
+
+    public float Width { get; set; } = 620;
+
+    public float Height { get; set; } = 180;
+
+    protected override Node Build()
+    {
+        _rootNode ??= new DrawingSurface
+        {
+            Class = "wt-chart-svg",
+            Ref = _plotRef,
+            Draw = _draw,
+            ClipToBounds = true,
+            Style = "display:block;width:100%;height:100%;",
+        };
+        if (_plotRef.Current is DrawingSurfaceElement surface)
+        {
+            surface.InvalidatePaint();
+        }
+
+        return _rootNode;
+    }
+
+    protected override void OnUnmount()
+    {
+        _styles.Clear();
+        _rootNode = null;
+        base.OnUnmount();
+    }
+
+    private void DrawPlot(DrawingSurfacePaintContext ctx)
+    {
+        Rect rect = ctx.ContentBox;
+        if (rect.Width <= 1f || rect.Height <= 1f)
+        {
+            return;
+        }
+
+        var view = new ChartSeriesView(SeriesA, SeriesB, Max);
+        _plotPainter.PaintArea(ctx.DrawingContext, rect, Width, Height, in view, ColorA, ColorB, Dark, mini: false, _styles);
+    }
+
+    protected override bool PropsEqual(Component other) =>
+        other is StaticChartAreaView chart
+        && ReferenceEquals(SeriesA, chart.SeriesA)
+        && ReferenceEquals(SeriesB, chart.SeriesB)
+        && Max.Equals(chart.Max)
+        && ColorA == chart.ColorA
+        && ColorB == chart.ColorB
+        && Dark == chart.Dark
+        && Width.Equals(chart.Width)
+        && Height.Equals(chart.Height);
+
+    protected override void AdoptProps(Component other)
+    {
+        if (other is not StaticChartAreaView chart)
+        {
+            return;
+        }
+
+        SeriesA = chart.SeriesA;
+        SeriesB = chart.SeriesB;
+        Max = chart.Max;
+        ColorA = chart.ColorA;
+        ColorB = chart.ColorB;
+        Dark = chart.Dark;
+        Width = chart.Width;
+        Height = chart.Height;
+    }
+}
+
 /// <summary>Static hollow logical-processor index built once and reused while its numeral is unchanged.</summary>
 internal sealed class CoreIndexView : Component
 {

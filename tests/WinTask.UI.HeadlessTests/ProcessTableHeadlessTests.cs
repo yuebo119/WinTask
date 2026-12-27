@@ -2562,6 +2562,37 @@ public sealed class ProcessTableHeadlessTests
     }
 
     [Test]
+    public async Task PerformancePage_detail_region_refreshes_bound_fields_without_rebuilding_dom()
+    {
+        AppRuntime runtime = CreateRuntime(snapshotSource: new RealtimeStatsProcessSource());
+        await runtime.Sampler.SampleOnceAsync();
+        var settings = ChineseSettings();
+        var model = new AppModel(runtime, settings) { AutoSave = false };
+        model.RefreshFromSnapshot(force: true);
+        var page = new PerformancePage { Model = model };
+        var host = new UiHost(page, 1240, 800);
+        host.RunFrames(20);
+        model.SetPerformanceDetail(true);
+        host.RunFrames(20);
+
+        Element detailGridBefore = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-detail-grid"))).HasSingleItem();
+        int structureBuilds = page.StructureBuildCount;
+        await Assert.That(detailGridBefore.TextContent).Contains("3.20 GHz / 3.00 GHz").WithComparison(StringComparison.Ordinal);
+        Element frequencyRow = detailGridBefore.Children.First(c => HasClassToken(c, "wt-info-card")).Children.First(c => HasClassToken(c, "wt-kv")).Children.First(row => row.TextContent.Contains("当前频率 / 基准频率", StringComparison.Ordinal));
+        await Assert.That(frequencyRow.GetAttribute("aria-label") ?? string.Empty).Contains("3.20 GHz").WithComparison(StringComparison.Ordinal);
+
+        await runtime.Sampler.SampleOnceAsync();
+        model.RefreshFromSnapshot(force: true);
+        host.RunFrames(20);
+        Element detailGridAfter = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-detail-grid"))).HasSingleItem();
+        await Assert.That(ReferenceEquals(detailGridBefore, detailGridAfter)).IsTrue().Because("detail structure is cached and fields refresh through bound children");
+        await Assert.That(detailGridAfter.TextContent).Contains("4.25 GHz / 3.00 GHz").WithComparison(StringComparison.Ordinal);
+        Element frequencyRowAfter = detailGridAfter.Children.First(c => HasClassToken(c, "wt-info-card")).Children.First(c => HasClassToken(c, "wt-kv")).Children.First(row => row.TextContent.Contains("当前频率 / 基准频率", StringComparison.Ordinal));
+        await Assert.That(frequencyRowAfter.GetAttribute("aria-label") ?? string.Empty).Contains("4.25 GHz").WithComparison(StringComparison.Ordinal);
+        await Assert.That(page.StructureBuildCount).IsEqualTo(structureBuilds);
+    }
+
+    [Test]
     public async Task AppModel_batch_priority_and_efficiency_require_confirmation_for_multiple_targets()
     {
         AppRuntime runtime = CreateRuntime();

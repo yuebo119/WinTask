@@ -2444,6 +2444,762 @@ public sealed class PerformancePage : Component
         }
     }
 
+    private sealed class DetailView : Component
+    {
+        private enum AttributeKind
+        {
+            Ipv6Title,
+            CpuFrequencyAria,
+        }
+
+        private readonly record struct AttributeBinding(Ref<Element> Ref, Func<string?> Provider, AttributeKind Kind, string Key);
+
+        private readonly List<AttributeBinding> _attributeBindings = [];
+        private Node? _rootNode;
+        private string _builtKey = string.Empty;
+
+        public AppModel? Model { get; set; }
+
+        public PerformanceResourceKind Kind { get; set; }
+
+        public int SourceIndex { get; set; }
+
+        public string ResourceTitle { get; set; } = string.Empty;
+
+        public UiState? Ui { get; set; }
+
+        public HardwareOverview HardwareSnapshot { get; set; } = HardwareOverview.Empty;
+
+        public bool HardwareLoading { get; set; }
+
+        public LanguagePreference Language { get; set; } = LanguagePreference.SimplifiedChinese;
+
+        public State<int>? LiveRevision { get; set; }
+
+        protected override bool PropsEqual(Component other) =>
+            other is DetailView view
+            && ReferenceEquals(Model, view.Model)
+            && Kind == view.Kind
+            && SourceIndex == view.SourceIndex
+            && string.Equals(ResourceTitle, view.ResourceTitle, StringComparison.Ordinal)
+            && ReferenceEquals(Ui, view.Ui)
+            && ReferenceEquals(HardwareSnapshot, view.HardwareSnapshot)
+            && HardwareLoading == view.HardwareLoading
+            && Language == view.Language
+            && ReferenceEquals(LiveRevision, view.LiveRevision);
+
+        protected override void AdoptProps(Component other)
+        {
+            if (other is not DetailView view)
+            {
+                return;
+            }
+
+            Model = view.Model;
+            Kind = view.Kind;
+            SourceIndex = view.SourceIndex;
+            ResourceTitle = view.ResourceTitle;
+            Ui = view.Ui;
+            HardwareSnapshot = view.HardwareSnapshot;
+            HardwareLoading = view.HardwareLoading;
+            Language = view.Language;
+            LiveRevision = view.LiveRevision;
+        }
+
+        protected override void OnUnmount()
+        {
+            _rootNode = null;
+            _attributeBindings.Clear();
+            base.OnUnmount();
+        }
+
+        private SnapshotView CurrentSnapshot() => Model?.Snapshot.Peek() ?? SnapshotView.Empty;
+
+        private HardwareOverview CurrentHardware() => Model?.Hardware.Peek() ?? HardwareSnapshot;
+
+        private bool CurrentHardwareLoading() => Model?.HardwareLoading.Peek() ?? HardwareLoading;
+
+        private bool SmartHex => (Ui ?? Model?.Ui.Peek()) is { SmartHex: true };
+
+        private CpuHardwareInfo HardwareCpu() => CurrentHardware().Cpu;
+
+        private MemoryHardwareInfo HardwareMemory() => CurrentHardware().Memory;
+
+        private DiskHardwareInfo? HardwareDisk() => FindDisk(CurrentHardware(), SourceIndex);
+
+        private AdapterHardwareInfo? HardwareAdapter() => FindAdapter(CurrentHardware(), ResourceTitle);
+
+        private DiskDeviceMetrics? LiveDisk()
+        {
+            IReadOnlyList<DiskDeviceMetrics> disks = CurrentSnapshot().System.Disks;
+            return SourceIndex >= 0 && SourceIndex < disks.Count ? disks[SourceIndex] : null;
+        }
+
+        private NetworkAdapterMetrics? LiveAdapter()
+        {
+            IReadOnlyList<NetworkAdapterMetrics> adapters = CurrentSnapshot().System.NetworkAdapters;
+            return SourceIndex >= 0 && SourceIndex < adapters.Count ? adapters[SourceIndex] : null;
+        }
+
+        private GpuAdapterMetrics? LiveGpu()
+        {
+            IReadOnlyList<GpuAdapterMetrics> gpus = CurrentSnapshot().System.Gpus;
+            return SourceIndex >= 0 && SourceIndex < gpus.Count ? gpus[SourceIndex] : null;
+        }
+
+        private GpuHardwareInfo? HardwareGpu()
+        {
+            GpuAdapterMetrics? gpu = LiveGpu();
+            return gpu is null ? null : FindGpu(CurrentHardware(), gpu.Name);
+        }
+
+        private string? Sensitive(string? value) => Model is null ? value : SensitiveDisplay.Text(Model, value);
+
+        private static string Normalize(string? value) => string.IsNullOrEmpty(value) ? MetricFormatter.NotAvailable : value;
+
+        private Text DetailText(Func<string?> provider, string className)
+        {
+            Text text = Text.Bind(() =>
+            {
+                _ = LiveRevision?.Value;
+                if (Model is not null)
+                {
+                    _ = Model.Snapshot.Value;
+                    _ = Model.Hardware.Value;
+                    _ = Model.HardwareLoading.Value;
+                }
+
+                return Loc.T(Normalize(provider()));
+            });
+            text.Class = className;
+            return text;
+        }
+
+        private string BuildStructureKey()
+        {
+            HardwareOverview hardware = CurrentHardware();
+            var builder = new StringBuilder(96);
+            builder.Append((int)Kind).Append('|').Append(SourceIndex.ToString(CultureInfo.InvariantCulture))
+                .Append('|').Append(ResourceTitle)
+                .Append('|').Append(Language == LanguagePreference.English ? "en" : "zh")
+                .Append('|').Append(SmartHex ? 'h' : 'd')
+                .Append('|').Append(SensitiveDisplay.IsVisible(Model) ? '1' : '0')
+                .Append('|').Append(CurrentHardwareLoading() ? '1' : '0')
+                .Append('|').Append(System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(hardware));
+            if (Kind == PerformanceResourceKind.Gpu)
+            {
+                GpuAdapterMetrics? gpu = LiveGpu();
+                builder.Append("|g").Append(gpu is null ? '0' : '1');
+                if (gpu is not null)
+                {
+                    builder.Append(':').Append(gpu.Engines.Count.ToString(CultureInfo.InvariantCulture));
+                    for (int i = 0; i < gpu.Engines.Count; i++)
+                    {
+                        builder.Append(',').Append(gpu.Engines[i].EngineType);
+                    }
+                }
+            }
+            else if (Kind == PerformanceResourceKind.Disk)
+            {
+                builder.Append("|d").Append(HardwareDisk() is null ? '0' : '1').Append(LiveDisk() is null ? '0' : '1');
+            }
+            else if (Kind == PerformanceResourceKind.Network)
+            {
+                builder.Append("|n").Append(LiveAdapter() is null ? '0' : '1').Append(HardwareAdapter() is null ? '0' : '1');
+            }
+            else if (Kind == PerformanceResourceKind.Cpu)
+            {
+                builder.Append("|c").Append(HardwareCpu().InstructionSets.Count.ToString(CultureInfo.InvariantCulture));
+            }
+            else if (Kind == PerformanceResourceKind.Memory)
+            {
+                builder.Append("|m").Append(HardwareMemory().Modules.Count.ToString(CultureInfo.InvariantCulture));
+            }
+
+            return builder.ToString();
+        }
+
+        protected override Node Build()
+        {
+            if (Model is null)
+            {
+                return new Div { Class = "wt-detail-grid" };
+            }
+
+            if (LiveRevision is not null)
+            {
+                _ = LiveRevision.Value;
+            }
+
+            string key = BuildStructureKey();
+            if (_rootNode is null || !string.Equals(key, _builtKey, StringComparison.Ordinal))
+            {
+                _builtKey = key;
+                _attributeBindings.Clear();
+                _rootNode = BuildRoot(Model);
+                Loc.Apply(_rootNode);
+            }
+
+            UpdateAttributeBindings();
+            return _rootNode;
+        }
+
+        private void UpdateAttributeBindings()
+        {
+            for (int i = 0; i < _attributeBindings.Count; i++)
+            {
+                AttributeBinding binding = _attributeBindings[i];
+                if (binding.Ref.Current is not { } element)
+                {
+                    continue;
+                }
+
+                string value = Normalize(binding.Provider());
+                if (binding.Kind == AttributeKind.Ipv6Title)
+                {
+                    element.SetAttributeOverride("title", value != MetricFormatter.NotAvailable ? value : null);
+                }
+                else
+                {
+                    string tip = Loc.T(CpuFrequencyTooltipText);
+                    element.SetAttributeOverride(
+                        "aria-label",
+                        Loc.T(binding.Key) + " " + value + (Loc.IsEnglish ? " — " : "，") + tip);
+                }
+            }
+        }
+
+        private Node BuildRoot(AppModel model)
+        {
+            var grid = new Div { Class = "wt-detail-grid" };
+            switch (Kind)
+            {
+                case PerformanceResourceKind.Cpu:
+                    BuildCpu(grid);
+                    break;
+                case PerformanceResourceKind.Memory:
+                    BuildMemory(grid);
+                    break;
+                case PerformanceResourceKind.Disk:
+                    BuildDisk(grid, model);
+                    break;
+                case PerformanceResourceKind.Network:
+                    BuildNetwork(grid);
+                    break;
+                case PerformanceResourceKind.Gpu:
+                    BuildGpu(grid);
+                    break;
+                case PerformanceResourceKind.Battery:
+                    BuildBattery(grid);
+                    break;
+                case PerformanceResourceKind.Npu:
+                    BuildNpu(grid);
+                    break;
+            }
+
+            return grid;
+        }
+
+        private Div DetailInfoCard(string title, params (string Key, Func<string?> Provider, string ExtraClass)[] rows)
+        {
+            var kv = new Div { Class = "wt-kv" };
+            for (int i = 0; i < rows.Length; i++)
+            {
+                (string key, Func<string?> provider, string extraClass) = rows[i];
+                bool isIpv6 = key == "IPv6";
+                var rowRef = new Ref<Element>();
+                string valueClass = "wt-kv-value"
+                    + (isIpv6 ? " is-ipv6" : string.Empty)
+                    + (string.IsNullOrEmpty(extraClass) ? string.Empty : " " + extraClass);
+                var row = new Div
+                {
+                    Class = "wt-kv-row",
+                    Ref = rowRef,
+                    Children =
+                    [
+                        new Text(key) { Class = "wt-kv-key" },
+                        DetailText(provider, valueClass),
+                    ],
+                };
+                if (isIpv6)
+                {
+                    string initial = Normalize(provider());
+                    if (initial != MetricFormatter.NotAvailable)
+                    {
+                        row.Attributes["title"] = initial;
+                    }
+
+                    _attributeBindings.Add(new AttributeBinding(rowRef, provider, AttributeKind.Ipv6Title, key));
+                }
+                else if (string.Equals(key, CpuFrequencyDetailKey, StringComparison.Ordinal))
+                {
+                    string tip = Loc.T(CpuFrequencyTooltipText);
+                    string initial = Normalize(provider());
+                    row.Attributes["title"] = tip;
+                    row.Attributes["aria-label"] = Loc.T(key) + " " + initial + (Loc.IsEnglish ? " — " : "，") + tip;
+                    _attributeBindings.Add(new AttributeBinding(rowRef, provider, AttributeKind.CpuFrequencyAria, key));
+                }
+
+                kv.Children.Add(row);
+            }
+
+            return new Div
+            {
+                Class = "wt-info-card",
+                Children =
+                [
+                    new Text(title) { Class = "wt-info-title" },
+                    kv,
+                ],
+            };
+        }
+
+        private Div DetailHealthCard(string label, Func<string?> provider) => new()
+        {
+            Class = "wt-health-card",
+            Children =
+            [
+                new Text(label) { Class = "wt-health-label" },
+                DetailText(provider, "wt-health-value"),
+            ],
+        };
+
+        private void BuildCpu(Div grid)
+        {
+            grid.Children.Add(DetailInfoCard("处理器信息",
+                ("型号", () => HardwareCpu().Name, string.Empty),
+                ("厂商", () => HardwareCpu().Manufacturer, string.Empty),
+                ("架构", () => HardwareCpu().Architecture, string.Empty),
+                ("家族 / 型号 / 步进", () =>
+                {
+                    CpuHardwareInfo cpu = HardwareCpu();
+                    return cpu.Family is null && cpu.Model is null
+                        ? null
+                        : $"{cpu.Family?.ToString(CultureInfo.InvariantCulture) ?? "—"} / {cpu.Model?.ToString(CultureInfo.InvariantCulture) ?? "—"} / {cpu.Stepping?.ToString(CultureInfo.InvariantCulture) ?? "—"}";
+                }, string.Empty),
+                ("物理内核 / 逻辑处理器", () =>
+                {
+                    CpuSystemMetrics cpu = CurrentSnapshot().System.Cpu;
+                    return cpu.PhysicalCoreCount.ToString(CultureInfo.InvariantCulture) + " / " + cpu.LogicalProcessorCount.ToString(CultureInfo.InvariantCulture);
+                }, string.Empty),
+                ("P 核 / E 核", () =>
+                {
+                    CpuHardwareInfo cpu = HardwareCpu();
+                    return cpu.PerformanceCores is null ? "—" : cpu.PerformanceCores.Value.ToString(CultureInfo.InvariantCulture) + " / " + (cpu.EfficiencyCores?.ToString(CultureInfo.InvariantCulture) ?? "—");
+                }, string.Empty),
+                (CpuFrequencyDetailKey, () =>
+                {
+                    CpuSystemMetrics cpu = CurrentSnapshot().System.Cpu;
+                    return MetricFormatter.FormatFrequencyMhz(cpu.CurrentFrequencyMhz.HasValue ? cpu.CurrentFrequencyMhz.Value : null)
+                        + " / "
+                        + MetricFormatter.FormatFrequencyMhz(cpu.BaseFrequencyMhz.HasValue ? cpu.BaseFrequencyMhz.Value : null);
+                }, string.Empty),
+                ("L1 / L2 / L3 缓存", () =>
+                {
+                    CpuHardwareInfo cpu = HardwareCpu();
+                    return MetricFormatter.FormatBytes(cpu.L1CacheBytes) + " / " + MetricFormatter.FormatBytes(cpu.L2CacheBytes) + " / " + MetricFormatter.FormatBytes(cpu.L3CacheBytes);
+                }, string.Empty),
+                ("NUMA 节点", () => HardwareCpu().NumaNodes?.ToString(CultureInfo.InvariantCulture), string.Empty),
+                ("虚拟化", () => HardwareCpu().VirtualizationEnabled is { } virt ? (virt ? "已启用" : "未启用") : "—", string.Empty)));
+
+            CpuHardwareInfo cpuHardware = HardwareCpu();
+            var instructionCard = new Div { Class = "wt-info-card" };
+            instructionCard.Children.Add(new Text("指令集") { Class = "wt-info-title" });
+            var chips = new Div { Class = "wt-chip-row" };
+            if (cpuHardware.InstructionSets.Count == 0)
+            {
+                chips.Children.Add(new Text(CurrentHardware().CollectedAtUnixMs == 0 ? "正在读取…" : "—") { Class = "wt-chip" });
+            }
+            else
+            {
+                foreach (string set in cpuHardware.InstructionSets)
+                {
+                    chips.Children.Add(UiKit.Chip(set));
+                }
+            }
+
+            instructionCard.Children.Add(chips);
+            instructionCard.Children.Add(new Text("空闲状态（C-State）") { Class = "wt-info-title" });
+            instructionCard.Children.Add(new Div
+            {
+                Class = "wt-kv",
+                Children =
+                [
+                    UiKit.Kv("C1", MetricFormatter.FormatPercent(cpuHardware.C1IdlePercent)),
+                    UiKit.Kv("C2", MetricFormatter.FormatPercent(cpuHardware.C2IdlePercent)),
+                    UiKit.Kv("C3", MetricFormatter.FormatPercent(cpuHardware.C3IdlePercent)),
+                ],
+            });
+            instructionCard.Children.Add(new Div
+            {
+                Class = "wt-notice-box",
+                Children = [new Text("CPU 温度不可用：WinTask 不安装内核驱动或常驻服务，仅使用 Windows 标准性能接口。")],
+            });
+            grid.Children.Add(instructionCard);
+        }
+
+        private void BuildMemory(Div grid)
+        {
+            grid.Children.Add(DetailInfoCard("内存使用",
+                ("物理总量", () => MetricFormatter.FormatBytes(CurrentSnapshot().System.Memory.TotalBytes.HasValue ? CurrentSnapshot().System.Memory.TotalBytes.Value : null), string.Empty),
+                ("可用", () => MetricFormatter.FormatBytes(CurrentSnapshot().System.Memory.AvailableBytes.HasValue ? CurrentSnapshot().System.Memory.AvailableBytes.Value : null), string.Empty),
+                ("使用中", () => MetricFormatter.FormatBytes(CurrentSnapshot().System.Memory.UsedBytes.HasValue ? CurrentSnapshot().System.Memory.UsedBytes.Value : null), string.Empty),
+                ("已压缩", () => FormatCompressedBytes(CurrentSnapshot().System.Memory.CompressedBytes.HasValue ? CurrentSnapshot().System.Memory.CompressedBytes.Value : null), string.Empty),
+                ("已提交 / 上限", () =>
+                {
+                    MemorySystemMetrics memory = CurrentSnapshot().System.Memory;
+                    return MetricFormatter.FormatBytes(memory.CommitTotalBytes.HasValue ? memory.CommitTotalBytes.Value : null)
+                        + " / "
+                        + MetricFormatter.FormatBytes(memory.CommitLimitBytes.HasValue ? memory.CommitLimitBytes.Value : null);
+                }, string.Empty),
+                ("已缓存", () => MetricFormatter.FormatBytes(CurrentSnapshot().System.Memory.CachedBytes.HasValue ? CurrentSnapshot().System.Memory.CachedBytes.Value : null), string.Empty),
+                ("分页缓冲池", () => MetricFormatter.FormatBytes(CurrentSnapshot().System.Memory.PagedPoolBytes.HasValue ? CurrentSnapshot().System.Memory.PagedPoolBytes.Value : null), string.Empty),
+                ("非分页缓冲池", () => MetricFormatter.FormatBytes(CurrentSnapshot().System.Memory.NonPagedPoolBytes.HasValue ? CurrentSnapshot().System.Memory.NonPagedPoolBytes.Value : null), string.Empty),
+                ("为硬件保留", () => CurrentSnapshot().System.Memory.HardwareReservedBytes.HasValue
+                    ? MetricFormatter.FormatBytes(CurrentSnapshot().System.Memory.HardwareReservedBytes.Value)
+                    : (CurrentHardware().Memory.HardwareReservedBytes is { } hr ? MetricFormatter.FormatBytes(hr) : null), string.Empty)));
+
+            MemoryHardwareInfo memoryHardware = HardwareMemory();
+            var slotsCard = new Div { Class = "wt-info-card" };
+            slotsCard.Children.Add(new Text("SMBIOS 内存插槽") { Class = "wt-info-title" });
+            if (memoryHardware.Modules.Count == 0)
+            {
+                slotsCard.Children.Add(new Text(CurrentHardwareLoading() || CurrentHardware().CollectedAtUnixMs == 0 ? "正在读取…" : "— 无法读取 SMBIOS 内存插槽信息") { Class = "wt-notice-box" });
+            }
+            else
+            {
+                foreach (MemoryModuleInfo module in memoryHardware.Modules)
+                {
+                    slotsCard.Children.Add(new Div
+                    {
+                        Class = "wt-kv",
+                        Children =
+                        [
+                            UiKit.Kv("插槽", module.Slot ?? "—"),
+                            UiKit.Kv("容量", MetricFormatter.FormatBytes(module.CapacityBytes)),
+                            UiKit.Kv("配置 / 最高速率", (module.ConfiguredSpeedMhz is { } c ? c.ToString(CultureInfo.InvariantCulture) + " MT/s" : "—") + " / " + (module.MaxSpeedMhz is { } m ? m.ToString(CultureInfo.InvariantCulture) + " MT/s" : "—")),
+                            UiKit.Kv("Rank / 位宽", (module.Rank is { } r ? "Rank " + r.ToString(CultureInfo.InvariantCulture) : "—") + " / " + (module.DataWidthBits is { } dw ? dw.ToString(CultureInfo.InvariantCulture) + " bit" : "—")),
+                            UiKit.Kv("电压", module.VoltageMillivolts is { } v ? (v / 1000d).ToString("0.00", CultureInfo.InvariantCulture) + " V" : "—"),
+                            UiKit.Kv("类型 / 外形", (module.MemoryType ?? "—") + " / " + (module.FormFactor ?? "—")),
+                            UiKit.Kv("制造商 / 型号", (module.Manufacturer ?? "—") + " / " + (module.PartNumber ?? "—")),
+                            UiKit.Kv("序列号", Model is null ? module.SerialNumber : SensitiveDisplay.Text(Model, module.SerialNumber), "mono"),
+                        ],
+                    });
+                }
+            }
+
+            slotsCard.Children.Add(new Div
+            {
+                Class = "wt-notice-box",
+                Children = [new Text("内存时序与温度需要内核传感器支持；关闭“显示敏感信息”时，序列号等字段统一显示为“已脱敏”。")],
+            });
+            grid.Children.Add(slotsCard);
+        }
+
+        private void BuildDisk(Div grid, AppModel model)
+        {
+            DiskHardwareInfo? hardwareDisk = HardwareDisk();
+            SmartHealthInfo? smart = hardwareDisk?.Smart;
+            var healthCard = new Div { Class = "wt-info-card" };
+            healthCard.Children.Add(new Text("健康状态") { Class = "wt-info-title" });
+            healthCard.Children.Add(new Div
+            {
+                Class = "wt-health-grid",
+                Children =
+                [
+                    DetailHealthCard("健康状态", () => HardwareDisk()?.HealthStatus ?? "—"),
+                    DetailHealthCard("剩余寿命", () => HardwareDisk()?.Smart?.RemainingLifePercent is { } life ? life.ToString("0", CultureInfo.InvariantCulture) + "%" : "—"),
+                    DetailHealthCard("温度", () => MetricFormatter.FormatTemperature(HardwareDisk()?.Smart?.TemperatureCelsius)),
+                    DetailHealthCard("可用备用空间", () => HardwareDisk()?.Smart?.AvailableSparePercent is { } spare ? spare.ToString("0", CultureInfo.InvariantCulture) + "%" : "—"),
+                ],
+            });
+            if (!string.IsNullOrEmpty(smart?.UnavailableReason))
+            {
+                healthCard.Children.Add(new Div { Class = "wt-notice-box", Children = [new Text(smart!.UnavailableReason!)] });
+            }
+
+            grid.Children.Add(healthCard);
+            grid.Children.Add(DetailInfoCard("设备与累计数据",
+                ("型号", () => HardwareDisk()?.Model ?? LiveDisk()?.Model, string.Empty),
+                ("固件", () => HardwareDisk()?.Firmware, string.Empty),
+                ("序列号", () => Sensitive(HardwareDisk()?.SerialNumber), string.Empty),
+                ("接口", () => HardwareDisk()?.BusType ?? LiveDisk()?.MediaType, string.Empty),
+                ("容量 / 可用", () =>
+                {
+                    DiskDeviceMetrics? live = LiveDisk();
+                    DiskHardwareInfo? disk = HardwareDisk();
+                    return MetricFormatter.FormatBytes(live?.CapacityBytes ?? disk?.CapacityBytes)
+                        + " / "
+                        + MetricFormatter.FormatBytes(live?.FreeBytes);
+                }, string.Empty),
+                ("卷", () =>
+                {
+                    DiskHardwareInfo? disk = HardwareDisk();
+                    DiskDeviceMetrics? live = LiveDisk();
+                    string volumes = disk?.Volumes.Count > 0 ? string.Join(" ", disk.Volumes) : live?.MountPoint ?? "—";
+                    return Sensitive(volumes);
+                }, string.Empty),
+                ("系统磁盘 / 页面文件", () =>
+                {
+                    DiskDeviceMetrics? live = LiveDisk();
+                    DiskHardwareInfo? disk = HardwareDisk();
+                    return (live?.IsSystemDisk == true || disk?.IsSystemDisk == true ? "系统盘" : "非系统盘")
+                        + " / "
+                        + (live?.HasPageFile == true || disk?.HasPageFile == true ? "有页面文件" : "无页面文件");
+                }, string.Empty),
+                ("累计读取", () => MetricFormatter.FormatBytes(HardwareDisk()?.Smart?.DataReadBytes), string.Empty),
+                ("累计写入", () => MetricFormatter.FormatBytes(HardwareDisk()?.Smart?.DataWrittenBytes), string.Empty),
+                ("通电时间", () => HardwareDisk()?.Smart?.PowerOnHours is { } hours ? hours.ToString("N0", CultureInfo.InvariantCulture) + " 小时" : "—", string.Empty),
+                ("不安全关机 / 介质错误", () =>
+                {
+                    SmartHealthInfo? currentSmart = HardwareDisk()?.Smart;
+                    return (currentSmart?.UnsafeShutdowns?.ToString(CultureInfo.InvariantCulture) ?? "—") + " / " + (currentSmart?.MediaErrors?.ToString(CultureInfo.InvariantCulture) ?? "—");
+                }, string.Empty)));
+
+            bool smartHex = SmartHex;
+            var smartCard = new Div { Class = "wt-info-card" };
+            var smartHead = new Div
+            {
+                Class = "wt-toolbar",
+                Children =
+                [
+                    new Text("SMART 属性表") { Class = "wt-info-title" },
+                    new Div { Class = "wt-toolbar-spacer" },
+                    UiKit.Button("十进制", () => model.SetSmartHex(false), "small " + (smartHex ? "ghost" : "primary")),
+                    UiKit.Button("十六进制", () => model.SetSmartHex(true), "small " + (smartHex ? "primary" : "ghost")),
+                    UiKit.Button("刷新", () => _ = model.EnsureHardwareAsync(forceRefresh: true), "ghost small"),
+                ],
+            };
+            smartCard.Children.Add(smartHead);
+            SmartHealthInfo? smartNow = HardwareDisk()?.Smart;
+            if (smartNow is null || smartNow.Attributes.Count == 0)
+            {
+                smartCard.Children.Add(new Text(CurrentHardwareLoading() || CurrentHardware().CollectedAtUnixMs == 0 ? "正在读取…" : "— 当前设备未提供 SMART 属性") { Class = "wt-notice-box" });
+            }
+            else
+            {
+                var list = new Div { Class = "wt-kv" };
+                foreach (SmartAttribute attribute in smartNow.Attributes)
+                {
+                    string raw = smartHex
+                        ? "0x" + attribute.RawValue.ToString("X", CultureInfo.InvariantCulture)
+                        : attribute.RawValue.ToString(CultureInfo.InvariantCulture);
+                    list.Children.Add(UiKit.Kv(string.Create(CultureInfo.InvariantCulture, $"{attribute.Id} {attribute.Name}"), raw + (attribute.Status is null ? string.Empty : " · " + attribute.Status)));
+                }
+
+                smartCard.Children.Add(list);
+            }
+
+            grid.Children.Add(smartCard);
+        }
+
+        private void BuildNetwork(Div grid)
+        {
+            grid.Children.Add(DetailInfoCard("适配器信息",
+                ("名称", () => LiveAdapter()?.Name ?? HardwareAdapter()?.Name, string.Empty),
+                ("描述", () => LiveAdapter()?.Description ?? HardwareAdapter()?.Description, string.Empty),
+                ("类型", () =>
+                {
+                    NetworkAdapterMetrics? live = LiveAdapter();
+                    AdapterHardwareInfo? adapter = HardwareAdapter();
+                    return (live?.AdapterType ?? adapter?.AdapterType ?? "—")
+                        + ((live?.IsVirtual ?? adapter?.IsVirtual) == true ? "（虚拟适配器）" : string.Empty);
+                }, string.Empty),
+                ("链路速度", () => FormatLinkSpeed(LiveAdapter()?.LinkSpeedBitsPerSecond ?? HardwareAdapter()?.LinkSpeedBitsPerSecond ?? 0), string.Empty),
+                ("IPv4", () => Sensitive(LiveAdapter()?.Ipv4 ?? HardwareAdapter()?.Ipv4), string.Empty),
+                ("IPv6", () => Sensitive(LiveAdapter()?.Ipv6 ?? HardwareAdapter()?.Ipv6), string.Empty),
+                ("物理地址", () => Sensitive(LiveAdapter()?.MacAddress ?? HardwareAdapter()?.MacAddress), string.Empty),
+                ("MTU", () => (LiveAdapter()?.Mtu ?? HardwareAdapter()?.Mtu) is { } mtu and > 0 ? mtu.ToString(CultureInfo.InvariantCulture) : "—", string.Empty),
+                ("驱动版本", () => LiveAdapter()?.DriverVersion ?? HardwareAdapter()?.DriverVersion, string.Empty),
+                ("驱动日期", () => LiveAdapter()?.DriverDate ?? HardwareAdapter()?.DriverDate, string.Empty)));
+            grid.Children.Add(DetailInfoCard("流量统计",
+                ("发送速率", () => MetricFormatter.FormatNetworkRate(LiveAdapter() is { } live && live.SendMbps.HasValue ? live.SendMbps.Value : (double?)null), string.Empty),
+                ("接收速率", () => MetricFormatter.FormatNetworkRate(LiveAdapter() is { } live && live.ReceiveMbps.HasValue ? live.ReceiveMbps.Value : (double?)null), string.Empty),
+                ("发送速度", () => MetricFormatter.FormatNetworkByteRate(LiveAdapter() is { } live && live.SendMbps.HasValue ? live.SendMbps.Value : (double?)null), string.Empty),
+                ("接收速度", () => MetricFormatter.FormatNetworkByteRate(LiveAdapter() is { } live && live.ReceiveMbps.HasValue ? live.ReceiveMbps.Value : (double?)null), string.Empty),
+                ("会话累计发送", () => HardwareAdapter() is { } adapter ? MetricFormatter.FormatBytes(adapter.TotalSentBytes) : null, string.Empty),
+                ("会话累计接收", () => HardwareAdapter() is { } adapter ? MetricFormatter.FormatBytes(adapter.TotalReceivedBytes) : null, string.Empty),
+                ("连接状态", () => (LiveAdapter()?.IsUp ?? HardwareAdapter()?.IsUp) == true ? "已连接" : "未连接", string.Empty)));
+        }
+
+        private void BuildGpu(Div grid)
+        {
+            grid.Children.Add(DetailInfoCard("GPU 信息",
+                ("型号", () => LiveGpu()?.Name ?? HardwareGpu()?.Name, string.Empty),
+                ("类型", () =>
+                {
+                    GpuAdapterMetrics? live = LiveGpu();
+                    GpuHardwareInfo? gpu = HardwareGpu();
+                    return (live?.IsSoftware ?? gpu?.IsSoftware) == true ? "软件渲染（WARP）" : "硬件 GPU";
+                }, string.Empty),
+                ("驱动版本 / 日期", () =>
+                {
+                    GpuAdapterMetrics? live = LiveGpu();
+                    GpuHardwareInfo? gpu = HardwareGpu();
+                    return (gpu?.DriverVersion ?? live?.DriverVersion ?? "—") + " / " + (gpu?.DriverDate ?? "—");
+                }, string.Empty),
+                ("专用显存", () =>
+                {
+                    GpuAdapterMetrics? live = LiveGpu();
+                    GpuHardwareInfo? gpu = HardwareGpu();
+                    long reserved = Math.Max(0L, gpu?.HardwareReservedBytes ?? 0L);
+                    long dedicatedTotal = (live?.DedicatedMemoryBytes ?? 0) + reserved;
+                    return MetricFormatter.FormatBytes(dedicatedTotal > 0 ? dedicatedTotal : null);
+                }, string.Empty),
+                ("为硬件保留的内存", () => HardwareGpu()?.HardwareReservedBytes is { } reservedBytes ? MetricFormatter.FormatBytes(reservedBytes) : MetricFormatter.NotAvailable, string.Empty),
+                ("共享显存", () =>
+                {
+                    GpuAdapterMetrics? live = LiveGpu();
+                    GpuHardwareInfo? gpu = HardwareGpu();
+                    return MetricFormatter.FormatBytes(live?.SharedMemoryBytes ?? gpu?.SharedMemoryBytes);
+                }, string.Empty),
+                ("DirectX 版本", () => HardwareGpu()?.DirectXVersion, string.Empty),
+                ("物理位置", () => FormatGpuLocation(HardwareGpu()), string.Empty),
+                ("温度（标准 API）", () => LiveGpu() is { } live && live.TemperatureCelsius.HasValue ? MetricFormatter.FormatTemperature(live.TemperatureCelsius.Value) : MetricFormatter.NotAvailable, string.Empty),
+                ("核心 / 显存频率", () =>
+                {
+                    GpuAdapterMetrics? live = LiveGpu();
+                    return MetricFormatter.FormatFrequencyMhz(live is not null && live.CoreClockMhz.HasValue ? live.CoreClockMhz.Value : (double?)null)
+                        + " / "
+                        + MetricFormatter.FormatFrequencyMhz(live is not null && live.MemoryClockMhz.HasValue ? live.MemoryClockMhz.Value : (double?)null);
+                }, string.Empty)));
+
+            GpuAdapterMetrics? gpuNow = LiveGpu();
+            var engineCard = new Div { Class = "wt-info-card" };
+            engineCard.Children.Add(new Text("引擎利用率") { Class = "wt-info-title" });
+            if (gpuNow is null || gpuNow.Engines.Count == 0)
+            {
+                engineCard.Children.Add(new Text("— 当前无 GPU 引擎计数器数据（需要 WDDM 2.0+ 驱动与 PDH GPU 计数器）") { Class = "wt-notice-box" });
+            }
+            else
+            {
+                var engineList = new Div { Class = "wt-kv" };
+                for (int i = 0; i < gpuNow.Engines.Count; i++)
+                {
+                    string engineType = gpuNow.Engines[i].EngineType;
+                    engineList.Children.Add(new Div
+                    {
+                        Class = "wt-kv-row",
+                        Children =
+                        [
+                            new Text(engineType) { Class = "wt-kv-key" },
+                            DetailText(() =>
+                            {
+                                GpuAdapterMetrics? live = LiveGpu();
+                                if (live is not null)
+                                {
+                                    for (int e = 0; e < live.Engines.Count; e++)
+                                    {
+                                        if (string.Equals(live.Engines[e].EngineType, engineType, StringComparison.Ordinal))
+                                        {
+                                            return MetricFormatter.FormatPercent(live.Engines[e].UtilizationPercent);
+                                        }
+                                    }
+                                }
+
+                                return MetricFormatter.NotAvailable;
+                            }, "wt-kv-value"),
+                        ],
+                    });
+                }
+
+                engineCard.Children.Add(engineList);
+            }
+
+            engineCard.Children.Add(new Div
+            {
+                Class = "wt-notice-box",
+                Children = [new Text("GPU 功耗需要厂商私有 SDK；系统未提供温度或频率时显示 —。")],
+            });
+            grid.Children.Add(engineCard);
+        }
+
+        private void BuildBattery(Div grid)
+        {
+            grid.Children.Add(DetailInfoCard("电池详情",
+                ("制造商 / 型号", () =>
+                {
+                    BatteryMetrics battery = MergeBattery(CurrentSnapshot().System.Battery, CurrentHardware().Battery);
+                    BatteryHardwareInfo hardware = CurrentHardware().Battery;
+                    return (battery.Manufacturer ?? hardware.Manufacturer ?? "—") + " / " + (battery.Model ?? hardware.Model ?? "—");
+                }, string.Empty),
+                ("序列号", () =>
+                {
+                    BatteryMetrics battery = MergeBattery(CurrentSnapshot().System.Battery, CurrentHardware().Battery);
+                    return Sensitive(battery.SerialNumber ?? CurrentHardware().Battery.SerialNumber);
+                }, string.Empty),
+                ("化学成分", () =>
+                {
+                    BatteryMetrics battery = MergeBattery(CurrentSnapshot().System.Battery, CurrentHardware().Battery);
+                    return battery.Chemistry ?? CurrentHardware().Battery.Chemistry;
+                }, string.Empty),
+                ("状态", () =>
+                {
+                    BatteryMetrics battery = MergeBattery(CurrentSnapshot().System.Battery, CurrentHardware().Battery);
+                    return battery.OnAcPower == true ? "已接通电源" : battery.IsCharging == true ? "正在充电" : "使用电池";
+                }, string.Empty),
+                ("当前电量", () =>
+                {
+                    BatteryMetrics battery = MergeBattery(CurrentSnapshot().System.Battery, CurrentHardware().Battery);
+                    return MetricFormatter.FormatPercent(battery.ChargePercent.HasValue ? battery.ChargePercent.Value : null);
+                }, string.Empty),
+                ("当前 / 完全充电 / 设计容量", () =>
+                {
+                    BatteryMetrics battery = MergeBattery(CurrentSnapshot().System.Battery, CurrentHardware().Battery);
+                    return MetricFormatter.FormatWh(battery.CurrentCapacityMwh.HasValue ? battery.CurrentCapacityMwh.Value : null)
+                        + " / "
+                        + MetricFormatter.FormatWh(battery.FullChargeCapacityMwh.HasValue ? battery.FullChargeCapacityMwh.Value : null)
+                        + " / "
+                        + MetricFormatter.FormatWh(battery.DesignCapacityMwh.HasValue ? battery.DesignCapacityMwh.Value : null);
+                }, string.Empty),
+                ("健康度", () =>
+                {
+                    BatteryMetrics battery = MergeBattery(CurrentSnapshot().System.Battery, CurrentHardware().Battery);
+                    return MetricFormatter.FormatPercent(battery.HealthPercent.HasValue ? battery.HealthPercent.Value : null);
+                }, string.Empty),
+                ("循环次数", () =>
+                {
+                    BatteryMetrics battery = MergeBattery(CurrentSnapshot().System.Battery, CurrentHardware().Battery);
+                    return battery.CycleCount.HasValue ? battery.CycleCount.Value.ToString(CultureInfo.InvariantCulture) : "—";
+                }, string.Empty),
+                ("电压", () =>
+                {
+                    BatteryMetrics battery = MergeBattery(CurrentSnapshot().System.Battery, CurrentHardware().Battery);
+                    return battery.VoltageVolts.HasValue ? battery.VoltageVolts.Value.ToString("0.00", CultureInfo.InvariantCulture) + " V" : "—";
+                }, string.Empty),
+                ("放电功率（估算）", () =>
+                {
+                    BatteryMetrics battery = MergeBattery(CurrentSnapshot().System.Battery, CurrentHardware().Battery);
+                    return battery.DischargePowerWatts.HasValue ? MetricFormatter.FormatWatts(battery.DischargePowerWatts.Value) + "（电压 × 电流估算）" : "—";
+                }, string.Empty),
+                ("预计剩余时间", () =>
+                {
+                    BatteryMetrics battery = MergeBattery(CurrentSnapshot().System.Battery, CurrentHardware().Battery);
+                    return battery.EstimatedRemainingMinutes.HasValue ? battery.EstimatedRemainingMinutes.Value.ToString(CultureInfo.InvariantCulture) + " 分钟" : "—";
+                }, string.Empty),
+                ("设备路径", () =>
+                {
+                    BatteryMetrics battery = MergeBattery(CurrentSnapshot().System.Battery, CurrentHardware().Battery);
+                    return Sensitive(battery.DevicePath ?? CurrentHardware().Battery.DevicePath);
+                }, string.Empty)));
+            grid.Children.Add(new Div
+            {
+                Class = "wt-notice-box",
+                Children = [new Text("放电功率由电压 × 电流计算，标注为估算值；设备未提供循环次数时显示 —。")],
+            });
+        }
+
+        private void BuildNpu(Div grid)
+        {
+            grid.Children.Add(DetailInfoCard("NPU",
+                ("名称", () => CurrentSnapshot().System.Npu.Name, string.Empty),
+                ("最忙引擎", () => CurrentSnapshot().System.Npu.EngineName, string.Empty),
+                ("利用率", () => MetricFormatter.FormatPercent(CurrentSnapshot().System.Npu.UtilizationPercent.HasValue ? CurrentSnapshot().System.Npu.UtilizationPercent.Value : null), string.Empty),
+                ("内存", () => MetricFormatter.FormatBytes(CurrentSnapshot().System.Npu.MemoryUsedBytes.HasValue ? CurrentSnapshot().System.Npu.MemoryUsedBytes.Value : null), string.Empty),
+                ("数据来源", () => "Windows NPU 性能计数器（能力探测）", string.Empty)));
+        }
+    }
+
     private static readonly PerformanceResource s_fallbackResource =
         new("cpu", PerformanceResourceKind.Cpu, "C", "CPU", "—", "—", null, 100, [], [], null, 0, 0);
 
@@ -3061,7 +3817,18 @@ public sealed class PerformancePage : Component
 
         if (ui.PerfDetail)
         {
-            nodes.Add(LiveRegion(() => BuildDetail(model, _liveSnapshot, _liveUi, _liveCurrent ?? current, _liveHardware, _liveHardwareLoading)));
+            nodes.Add(new DetailView
+            {
+                Model = model,
+                Kind = current.Kind,
+                SourceIndex = current.SourceIndex,
+                ResourceTitle = current.Title,
+                Ui = ui,
+                HardwareSnapshot = hardware,
+                HardwareLoading = hardwareLoading,
+                Language = model.Settings.Language.Preference,
+                LiveRevision = _liveRevision,
+            });
         }
         else
         {
@@ -3106,319 +3873,7 @@ public sealed class PerformancePage : Component
     private static readonly Func<double?, string> FormatBytesValue = static value => MetricFormatter.FormatBytes(value);
     private static readonly Func<double?, string> FormatCompressedBytes = static value => MetricFormatter.FormatCompressedBytes(value);
 
-    private static Node BuildGpuOverview(AppModel model, SnapshotView snapshot, UiState ui, PerformanceResource resource, HardwareOverview hardware, State<int>? liveRevision)
-    {
-        int window = Math.Clamp(model.Settings.Refresh.ChartWindowSeconds, 60, 300);
-        bool dark = ShellPage.ResolveDark(model, ui);
-        int index = resource.SourceIndex;
-        GpuAdapterMetrics? gpu = index >= 0 && index < snapshot.System.Gpus.Count ? snapshot.System.Gpus[index] : null;
-        GpuHardwareInfo? gpuHw = gpu is null ? null : FindGpu(hardware, gpu.Name);
-        long dedicatedTotal = (gpu?.DedicatedMemoryBytes ?? 0) + Math.Max(0L, gpuHw?.HardwareReservedBytes ?? 0L);
-        long sharedTotal = gpu?.SharedMemoryBytes ?? 0;
-        double? dedicatedUsed = gpu is not null && gpu.DedicatedMemoryUsedBytes.HasValue ? gpu.DedicatedMemoryUsedBytes.Value : null;
-        double? sharedUsed = gpu is not null && gpu.SharedMemoryUsedBytes.HasValue ? gpu.SharedMemoryUsedBytes.Value : null;
-        double? totalUsed = dedicatedUsed is not null && sharedUsed is not null ? dedicatedUsed.Value + sharedUsed.Value : null;
-
-        IReadOnlyList<GpuEngineSample> engines = gpu?.Engines ?? Array.Empty<GpuEngineSample>();
-        IReadOnlyList<double?> dedicatedSeries = model.History.GpuDedicatedUsed(index);
-        IReadOnlyList<double?> sharedSeries = model.History.GpuSharedUsed(index);
-        string dedicatedPair = MetricFormatter.FormatMemoryPair(dedicatedUsed, dedicatedTotal > 0 ? dedicatedTotal : null);
-        string sharedPair = MetricFormatter.FormatMemoryPair(sharedUsed, sharedTotal > 0 ? sharedTotal : null);
-
-        Node engineBlock = BuildGpuEnginesBlock(model, ui, index, engines, window, dark, liveRevision);
-
-        var dedicatedBlock = new Div
-        {
-            Class = "wt-gpu-block",
-            Children =
-            [
-                new Div
-                {
-                    Class = "wt-gpu-chart-row",
-                    Children =
-                    [
-                        new Text("专用 GPU 内存利用率") { Class = "wt-gpu-chart-title" },
-                        new Text(MetricFormatter.FormatMemoryPair(dedicatedUsed, dedicatedTotal > 0 ? dedicatedTotal : null, spaced: true)) { Class = "wt-gpu-chart-cap" },
-                    ],
-                },
-                new Div
-                {
-                    Class = "wt-gpu-mem-plot",
-                    AriaLabel = Loc.ChartAria("专用 GPU 内存利用率", window),
-                    Children =
-                    [
-                        new ChartAreaView
-                        {
-                            SeriesA = dedicatedSeries,
-                            Max = Math.Max(1, dedicatedTotal),
-                            ColorA = "#06b6d4",
-                            WindowSeconds = window,
-                            Dark = dark,
-                            SeriesALabel = "专用 GPU 内存",
-                            FormatA = FormatBytesValue,
-                            LiveRevision = liveRevision,
-                        },
-                    ],
-                },
-            ],
-        };
-
-        var sharedBlock = new Div
-        {
-            Class = "wt-gpu-block",
-            Children =
-            [
-                new Div
-                {
-                    Class = "wt-gpu-chart-row",
-                    Children =
-                    [
-                        new Text("共享 GPU 内存利用率") { Class = "wt-gpu-chart-title" },
-                        new Text(MetricFormatter.FormatMemoryPair(sharedUsed, sharedTotal > 0 ? sharedTotal : null, spaced: true)) { Class = "wt-gpu-chart-cap" },
-                    ],
-                },
-                new Div
-                {
-                    Class = "wt-gpu-mem-plot",
-                    AriaLabel = Loc.ChartAria("共享 GPU 内存利用率", window),
-                    Children =
-                    [
-                        new ChartAreaView
-                        {
-                            SeriesA = sharedSeries,
-                            Max = Math.Max(1, sharedTotal),
-                            ColorA = "#8b5cf6",
-                            WindowSeconds = window,
-                            Dark = dark,
-                            SeriesALabel = "共享 GPU 内存",
-                            FormatA = FormatBytesValue,
-                            LiveRevision = liveRevision,
-                        },
-                    ],
-                },
-            ],
-        };
-
-        var root = new Div
-        {
-            Class = "wt-gpu-overview",
-            Children =
-            [
-                engineBlock,
-                dedicatedBlock,
-                sharedBlock,
-                BuildGpuStats(gpu, gpuHw, dedicatedTotal, sharedTotal, dedicatedUsed, sharedUsed, totalUsed),
-            ],
-        };
-        root.OnPointerDown = e =>
-        {
-            if (e.Button == PointerButtons.Right)
-            {
-                e.PreventDefault();
-                e.StopPropagation();
-                model.OpenContextMenu(BuildChartMenu(model, ui, resource, e.Position.X, e.Position.Y));
-            }
-        };
-
-        return root;
-    }
-
     private const int GpuSingleEngineSlot = 4;
-
-    private static Node BuildGpuEnginesBlock(
-        AppModel model,
-        UiState ui,
-        int adapterIndex,
-        IReadOnlyList<GpuEngineSample> engines,
-        int window,
-        bool dark,
-        State<int>? liveRevision)
-    {
-        var block = new Div { Class = "wt-gpu-block wt-gpu-engines-block" };
-        if (engines.Count == 0)
-        {
-            block.Children.Add(new Div { Class = "wt-notice-box", Children = [new Text("无引擎数据")] });
-            return block;
-        }
-
-        List<string> defaults = ResolveDefaultGpuEngineOrder(engines);
-        if (ui.GpuSingleEngineView)
-        {
-            string? resolvedName = ResolveGpuSlotEngine(ui, adapterIndex, GpuSingleEngineSlot, engines, defaults);
-            if (!TryFindGpuEngine(engines, resolvedName, out GpuEngineSample engine))
-            {
-                engine = engines[0];
-            }
-
-            bool menuOpen = ui.GpuEngineMenuAdapter == adapterIndex && ui.GpuEngineMenuSlot == GpuSingleEngineSlot;
-            var singleGrid = new Div { Class = "wt-gpu-engines-grid cols-1 is-single" };
-            singleGrid.Children.Add(BuildGpuEngineCard(model, adapterIndex, GpuSingleEngineSlot, engine, engines, window, dark, menuOpen, rightColumn: false, single: true, liveRevision));
-            block.Children.Add(singleGrid);
-            return block;
-        }
-
-        int cardCount = Math.Min(4, engines.Count);
-        var grid = new Div { Class = "wt-gpu-engines-grid cols-" + (cardCount <= 1 ? "1" : "2") };
-        for (int slot = 0; slot < cardCount; slot++)
-        {
-            string? resolvedName = ResolveGpuSlotEngine(ui, adapterIndex, slot, engines, defaults);
-            if (!TryFindGpuEngine(engines, resolvedName, out GpuEngineSample engine))
-            {
-                engine = engines[Math.Min(slot, engines.Count - 1)];
-            }
-
-            bool menuOpen = ui.GpuEngineMenuAdapter == adapterIndex && ui.GpuEngineMenuSlot == slot;
-            bool rightColumn = cardCount > 1 && (slot % 2) == 1;
-            grid.Children.Add(BuildGpuEngineCard(model, adapterIndex, slot, engine, engines, window, dark, menuOpen, rightColumn, single: false, liveRevision));
-        }
-
-        block.Children.Add(grid);
-        return block;
-    }
-
-    private static Node BuildGpuEngineCard(
-        AppModel model,
-        int adapterIndex,
-        int slot,
-        GpuEngineSample engine,
-        IReadOnlyList<GpuEngineSample> engines,
-        int window,
-        bool dark,
-        bool menuOpen,
-        bool rightColumn,
-        bool single,
-        State<int>? liveRevision = null)
-    {
-        string utilization = MetricFormatter.FormatPercent(engine.UtilizationPercent);
-        int capturedSlot = slot;
-        var selector = new Div
-        {
-            Class = "wt-gpu-engine-select" + (menuOpen ? " open" : string.Empty),
-            Role = Role.Button,
-            TabIndex = 0,
-            AriaLabel = single
-                ? Loc.T("选择 GPU 引擎")
-                : Loc.T("选择 GPU 引擎") + " " + (slot + 1).ToString(CultureInfo.InvariantCulture),
-        };
-        selector.Attributes["title"] = Loc.T("选择 GPU 引擎");
-        selector.Children.Add(UiKit.Icon(WtIcons.ChevronDown, 12));
-        selector.Children.Add(new Text(engine.EngineType) { Class = "wt-gpu-engine-select-name" });
-        selector.OnClick = e =>
-        {
-            e.StopPropagation();
-            model.ToggleGpuEngineMenu(adapterIndex, capturedSlot);
-        };
-        selector.OnKeyDown = e =>
-        {
-            if (e.Key is "Enter" or " " or "ArrowDown")
-            {
-                e.PreventDefault();
-                e.StopPropagation();
-                model.ToggleGpuEngineMenu(adapterIndex, capturedSlot);
-            }
-        };
-
-        var cardChildren = new NodeList
-        {
-            new Div
-            {
-                Class = "wt-gpu-engine-head",
-                Children =
-                [
-                    selector,
-                    new Text(utilization) { Class = "wt-gpu-engine-val" },
-                ],
-            },
-            new Div
-            {
-                Class = "wt-gpu-engine-plot",
-                AriaLabel = Loc.ChartAria(engine.EngineType, window),
-                Children =
-                [
-                    new ChartAreaView
-                    {
-                        SeriesA = model.History.GpuEngine(adapterIndex, engine.EngineType),
-                        Max = 100,
-                        ColorA = "#3b82f6",
-                        WindowSeconds = window,
-                        Dark = dark,
-                        SeriesALabel = engine.EngineType,
-                        FormatA = FormatPercentValue,
-                        LiveRevision = liveRevision,
-                    },
-                ],
-            },
-        };
-        if (menuOpen)
-        {
-            cardChildren.Add(BuildGpuEngineMenu(model, adapterIndex, capturedSlot, engine.EngineType, engines, rightColumn));
-        }
-
-        var card = new Div
-        {
-            Class = "wt-gpu-engine-card" + (single ? " is-single" : string.Empty) + (menuOpen ? " menu-open" : string.Empty),
-            Children = cardChildren,
-        };
-        card.Attributes["title"] = engine.EngineType + " · " + utilization;
-        return card;
-    }
-
-    private static Node BuildGpuEngineMenu(
-        AppModel model,
-        int adapterIndex,
-        int slot,
-        string selected,
-        IReadOnlyList<GpuEngineSample> engines,
-        bool alignRight)
-    {
-        int columns = engines.Count <= 8 ? 1 : engines.Count <= 16 ? 2 : 3;
-        int rows = (engines.Count + columns - 1) / columns;
-        var menu = new Div
-        {
-            Class = "wt-gpu-engine-menu cols-" + columns.ToString(CultureInfo.InvariantCulture) + (alignRight ? " align-right" : string.Empty),
-            Role = Role.Menu,
-            AriaLabel = Loc.T("GPU 引擎列表"),
-            Style = string.Create(CultureInfo.InvariantCulture, $"grid-template-rows:repeat({rows},minmax(27px,auto));"),
-        };
-        for (int i = 0; i < engines.Count; i++)
-        {
-            GpuEngineSample option = engines[i];
-            bool active = string.Equals(option.EngineType, selected, StringComparison.OrdinalIgnoreCase);
-            string percent = MetricFormatter.FormatPercent(option.UtilizationPercent);
-            int capturedAdapter = adapterIndex;
-            int capturedSlot = slot;
-            string capturedEngine = option.EngineType;
-            var item = new Div
-            {
-                Class = "wt-gpu-engine-item" + (active ? " active" : string.Empty),
-                Role = Role.MenuItem,
-                TabIndex = 0,
-                AriaLabel = option.EngineType + " " + percent,
-                Children =
-                [
-                    new Text(option.EngineType) { Class = "wt-gpu-engine-item-name" },
-                    new Text(percent) { Class = "wt-gpu-engine-item-val" },
-                ],
-            };
-            item.OnClick = e =>
-            {
-                e.StopPropagation();
-                model.SelectGpuEngine(capturedAdapter, capturedSlot, capturedEngine);
-            };
-            item.OnKeyDown = e =>
-            {
-                if (e.Key is "Enter" or " ")
-                {
-                    e.PreventDefault();
-                    e.StopPropagation();
-                    model.SelectGpuEngine(capturedAdapter, capturedSlot, capturedEngine);
-                }
-            };
-            menu.Children.Add(item);
-        }
-
-        return menu;
-    }
 
     private static List<string> ResolveDefaultGpuEngineOrder(IReadOnlyList<GpuEngineSample> engines)
     {
@@ -3513,35 +3968,6 @@ public sealed class PerformancePage : Component
 
         match = default;
         return false;
-    }
-
-    private static Node BuildGpuStats(
-        GpuAdapterMetrics? gpu,
-        GpuHardwareInfo? gpuHw,
-        long dedicatedTotal,
-        long sharedTotal,
-        double? dedicatedUsed,
-        double? sharedUsed,
-        double? totalUsed)
-    {
-        long totalCapacity = dedicatedTotal + sharedTotal;
-        var metrics = new List<(string Label, string Value)>
-        {
-            ("利用率", MetricFormatter.FormatPercent(gpu is not null && gpu.UtilizationPercent.HasValue ? gpu.UtilizationPercent.Value : null)),
-            ("专用 GPU 内存", MetricFormatter.FormatMemoryPair(dedicatedUsed, dedicatedTotal > 0 ? dedicatedTotal : null)),
-            ("GPU 内存", MetricFormatter.FormatMemoryPair(totalUsed, totalCapacity > 0 ? totalCapacity : null)),
-            ("共享 GPU 内存", MetricFormatter.FormatMemoryPair(sharedUsed, sharedTotal > 0 ? sharedTotal : null)),
-            ("GPU 温度", gpu is not null && gpu.TemperatureCelsius.HasValue ? MetricFormatter.FormatTemperature(gpu.TemperatureCelsius.Value) : MetricFormatter.NotAvailable),
-        };
-        var facts = new List<(string Label, string Value)>
-        {
-            ("驱动程序版本", gpuHw?.DriverVersion ?? gpu?.DriverVersion ?? MetricFormatter.NotAvailable),
-            ("驱动程序日期", gpuHw?.DriverDate ?? MetricFormatter.NotAvailable),
-            ("DirectX 版本", gpuHw?.DirectXVersion ?? MetricFormatter.NotAvailable),
-            ("物理位置", FormatGpuLocation(gpuHw)),
-            ("为硬件保留的内存", gpuHw?.HardwareReservedBytes is { } reserved ? MetricFormatter.FormatBytes(reserved) : MetricFormatter.NotAvailable),
-        };
-        return BuildSummaryStats("is-gpu", metrics, facts);
     }
 
     private static bool IsNetworkAdapterVisible(NetworkAdapterMetrics adapter) =>
@@ -4088,23 +4514,6 @@ public sealed class PerformancePage : Component
                         }
 
                         break;
-                    case PerformanceResourceKind.Gpu:
-                        if (resource.SourceIndex >= 0 && resource.SourceIndex < snapshot.System.Gpus.Count)
-                        {
-                            int gpuIndex = resource.SourceIndex;
-                            body.Children.Add(LiveRegion(() =>
-                            {
-                                SnapshotView liveSnapshot = _liveSnapshot;
-                                if (gpuIndex < 0 || gpuIndex >= liveSnapshot.System.Gpus.Count)
-                                {
-                                    return new Div { Class = "wt-extra-block" };
-                                }
-
-                                return BuildGpuExtras(liveSnapshot.System.Gpus[gpuIndex]);
-                            }));
-                        }
-
-                        break;
                 }
             }
         }
@@ -4226,21 +4635,6 @@ public sealed class PerformancePage : Component
             ],
         };
         return new Div { Class = "wt-chart-wrap", Children = [plot, xaxis] };
-    }
-
-    private static Node LegendItem(string color, string label, string? value = null)
-    {
-        var item = new Div { Class = "wt-legend-item" };
-        var dot = new Span { Class = "wt-legend-dot" };
-        dot.Style = "background:" + color + ";";
-        item.Children.Add(dot);
-        item.Children.Add(new Span(label));
-        if (!string.IsNullOrEmpty(value))
-        {
-            item.Children.Add(new Span(value) { Class = "wt-legend-value" });
-        }
-
-        return item;
     }
 
     private static Node LegendItemNode(string color, string label, Node valueNode)
@@ -4503,210 +4897,6 @@ public sealed class PerformancePage : Component
         return grid;
     }
 
-    private static Node BuildMemoryExtras(MemorySystemMetrics memory)
-    {
-        double? total = memory.TotalBytes.HasValue ? memory.TotalBytes.Value : null;
-        if (total is null or <= 0)
-        {
-            return new Div { Class = "wt-extra-block", Children = [new Text("内存总量不可用") { Class = "wt-notice-box" }] };
-        }
-
-        double? used = memory.UsedBytes.HasValue
-            ? Math.Max(0d, memory.UsedBytes.Value)
-            : memory.AvailableBytes.HasValue
-                ? Math.Max(0d, total.Value - memory.AvailableBytes.Value)
-                : null;
-        double? modified = memory.ModifiedBytes.HasValue ? Math.Max(0d, memory.ModifiedBytes.Value) : null;
-        double? standby = memory.StandbyBytes.HasValue ? Math.Max(0d, memory.StandbyBytes.Value) : null;
-        double? free = memory.FreeBytes.HasValue ? Math.Max(0d, memory.FreeBytes.Value) : null;
-        // The four composition segments are mutually exclusive: active working-set pages
-        // (used excluding dirty pages), Modified, Standby and Free.
-        double? active = used.HasValue
-            ? modified.HasValue ? Math.Max(0d, used.Value - modified.Value) : used.Value
-            : null;
-
-        var bar = new Div { Class = "wt-comp-bar", AriaLabel = "内存组合条" };
-        AddMemorySegment(bar, active is { } activeBytes ? activeBytes / total.Value * 100d : 0d, "wt-mem-used");
-        AddMemorySegment(bar, modified is { } modifiedBytes ? modifiedBytes / total.Value * 100d : 0d, "wt-mem-modified");
-        AddMemorySegment(bar, standby is { } standbyBytes ? standbyBytes / total.Value * 100d : 0d, "wt-mem-standby");
-        AddMemorySegment(bar, free is { } freeBytes ? freeBytes / total.Value * 100d : 0d, "wt-mem-free");
-
-        var legend = new Div { Class = "wt-comp-legend" };
-        legend.Children.Add(CompLegendItem("wt-mem-used", Loc.T("使用中", "memory"), active));
-        legend.Children.Add(CompLegendItem("wt-mem-modified", Loc.T("已修改", "memory"), modified));
-        legend.Children.Add(CompLegendItem("wt-mem-standby", Loc.T("备用", "memory"), standby));
-        legend.Children.Add(CompLegendItem("wt-mem-free", Loc.T("空闲", "memory"), free));
-        return new Div
-        {
-            Class = "wt-extra-block is-fixed",
-            Children =
-            [
-                new Div
-                {
-                    Class = "wt-extra-head",
-                    Children = [new Text("内存组合"), new Span("共 " + MetricFormatter.FormatBytes(total)) { Class = "wt-muted" }],
-                },
-                bar,
-                legend,
-            ],
-        };
-    }
-
-    private static Node CompLegendItem(string swatchClass, string label, double? bytes)
-    {
-        return new Div
-        {
-            Class = "wt-comp-legend-item",
-            Children =
-            [
-                new Span { Class = "wt-legend-dot " + swatchClass },
-                new Span(label),
-                new Text(MetricFormatter.FormatBytes(bytes)) { Class = "wt-comp-legend-value" },
-            ],
-        };
-    }
-
-    private static void AddMemorySegment(Div bar, double percent, string cls)
-    {
-        if (percent <= 0)
-        {
-            return;
-        }
-
-        bar.Children.Add(new Div
-        {
-            Class = "wt-mem-seg " + cls,
-            Style = $"width:{Math.Clamp(percent, 0, 100).ToString("0.##", CultureInfo.InvariantCulture)}%;",
-        });
-    }
-
-    private static Node BuildDiskExtras(AppModel model, DiskDeviceMetrics disk, int index, int window, bool dark, State<int>? liveRevision = null)
-    {
-        IReadOnlyList<double?> read = Windowed(model.History.DiskRead(index), window);
-        IReadOnlyList<double?> write = Windowed(model.History.DiskWrite(index), window);
-        double max = 1;
-        for (int i = 0; i < read.Count; i++)
-        {
-            if (read[i] is { } r && r > max)
-            {
-                max = r;
-            }
-
-            if (i < write.Count && write[i] is { } w && w > max)
-            {
-                max = w;
-            }
-        }
-
-        var legend = new Div { Class = "wt-legend" };
-        legend.Children.Add(LegendItem("#10b981", "读取", MetricFormatter.FormatBytesPerSecond(disk.ReadBytesPerSecond.HasValue ? disk.ReadBytesPerSecond.Value : null)));
-        legend.Children.Add(LegendItem("#f59e0b", "写入", MetricFormatter.FormatBytesPerSecond(disk.WriteBytesPerSecond.HasValue ? disk.WriteBytesPerSecond.Value : null)));
-        return new Div
-        {
-            Class = "wt-extra-block wt-extra-chart",
-            Children =
-            [
-                new Div
-                {
-                    Class = "wt-extra-head",
-                    Children = [new Text("磁盘传输速率"), legend],
-                },
-                new Div
-                {
-                    Class = "wt-subchart-host",
-                    Children =
-                    [
-                        new ChartAreaView
-                        {
-                            SeriesA = read,
-                            SeriesB = write,
-                            Max = NiceMax(max),
-                            ColorA = "#10b981",
-                            ColorB = "#f59e0b",
-                            WindowSeconds = window,
-                            Dark = dark,
-                            SeriesALabel = "读取",
-                            SeriesBLabel = "写入",
-                            FormatA = FormatByteRateValue,
-                            FormatB = FormatByteRateValue,
-                            Width = 620,
-                            Height = 92,
-                            LiveRevision = liveRevision,
-                        },
-                    ],
-                },
-            ],
-        };
-    }
-
-    private static Node BuildGpuExtras(GpuAdapterMetrics gpu)
-    {
-        var chips = new Div { Class = "wt-engine-chips" };
-        IReadOnlyList<GpuEngineSample> engines = gpu.Engines;
-        int shown = 0;
-        for (int i = 0; i < engines.Count && shown < 6; i++)
-        {
-            GpuEngineSample engine = engines[i];
-            var chip = new Div
-            {
-                Class = "wt-engine-chip",
-                Children =
-                [
-                    new Span { Class = "wt-engine-dot" },
-                    new Text(engine.EngineType),
-                    new Text(MetricFormatter.FormatPercent(engine.UtilizationPercent)) { Class = "wt-engine-val" },
-                ],
-            };
-            chips.Children.Add(chip);
-            shown++;
-        }
-
-        string temp = gpu.TemperatureCelsius.HasValue ? "温度 " + MetricFormatter.FormatTemperature(gpu.TemperatureCelsius.Value) : "温度 —";
-        var children = new NodeList
-        {
-            new Div
-            {
-                Class = "wt-extra-head",
-                Children = [new Text("GPU 引擎与内存"), new Span(temp) { Class = "wt-muted" }],
-            },
-        };
-        if (engines.Count > 0)
-        {
-            children.Add(chips);
-        }
-
-        double dedicatedTotal = gpu.DedicatedMemoryBytes;
-        double dedicatedUsed = gpu.DedicatedMemoryUsedBytes.HasValue ? gpu.DedicatedMemoryUsedBytes.Value : 0;
-        children.Add(MemoryBarRow("专用 GPU 内存",
-            MetricFormatter.FormatBytes(gpu.DedicatedMemoryUsedBytes.HasValue ? dedicatedUsed : null) + " / " + MetricFormatter.FormatBytes(dedicatedTotal),
-            dedicatedTotal > 0 ? dedicatedUsed / dedicatedTotal * 100 : 0, "wt-gpu-dedicated"));
-        double sharedTotal = gpu.SharedMemoryBytes;
-        double sharedUsed = gpu.SharedMemoryUsedBytes.HasValue ? gpu.SharedMemoryUsedBytes.Value : 0;
-        children.Add(MemoryBarRow("共享 GPU 内存",
-            MetricFormatter.FormatBytes(gpu.SharedMemoryUsedBytes.HasValue ? sharedUsed : null) + " / " + MetricFormatter.FormatBytes(sharedTotal),
-            sharedTotal > 0 ? sharedUsed / sharedTotal * 100 : 0, "wt-gpu-shared"));
-        return new Div { Class = "wt-extra-block", Children = children };
-    }
-
-    private static Node MemoryBarRow(string label, string value, double percent, string cls)
-    {
-        var fill = new Div { Class = "wt-mem-bar-fill " + cls };
-        fill.Style = "width:" + Math.Clamp(percent, 0, 100).ToString("0.#", CultureInfo.InvariantCulture) + "%;";
-        return new Div
-        {
-            Class = "wt-mem-bar-row",
-            Children =
-            [
-                new Div
-                {
-                    Class = "wt-mem-bar-top",
-                    Children = [new Text(label), new Text(value)],
-                },
-                new Div { Class = "wt-mem-bar", Children = [fill] },
-            ],
-        };
-    }
-
     private static BatteryMetrics MergeBattery(BatteryMetrics live, BatteryHardwareInfo hardware)
     {
         if (!live.IsPresent && !hardware.IsPresent)
@@ -4759,73 +4949,6 @@ public sealed class PerformancePage : Component
 
         return battery.IsCharging == true ? "充电中" : "使用中（放电）";
     }
-
-    private static Node BuildBatteryExtras(AppModel model, BatteryMetrics battery, int window, bool dark, State<int>? liveRevision = null)
-    {
-        string remaining = battery.EstimatedRemainingMinutes.HasValue ? FormatMinutes(battery.EstimatedRemainingMinutes.Value) : MetricFormatter.NotAvailable;
-        string powerText = battery.DischargePowerWatts.HasValue ? MetricFormatter.FormatWatts(battery.DischargePowerWatts.Value) : MetricFormatter.NotAvailable;
-        var tiles = new Div
-        {
-            Class = "wt-battery-tiles",
-            Children =
-            [
-                QuickTile(remaining, "预计剩余时间"),
-                QuickTile(powerText, "放电功率（估算）"),
-                QuickTile(MetricFormatter.FormatPercent(battery.HealthPercent.HasValue ? battery.HealthPercent.Value : null), "健康度"),
-                QuickTile(battery.CycleCount.HasValue ? battery.CycleCount.Value.ToString(CultureInfo.InvariantCulture) : MetricFormatter.NotAvailable, "循环次数"),
-            ],
-        };
-
-        IReadOnlyList<double?> power = Windowed(model.History.BatteryPower, window);
-        double max = 1;
-        for (int i = 0; i < power.Count; i++)
-        {
-            if (power[i] is { } p && p > max)
-            {
-                max = p;
-            }
-        }
-
-        var powerBlock = new Div
-        {
-            Class = "wt-extra-block wt-extra-chart",
-            Children =
-            [
-                new Div
-                {
-                    Class = "wt-extra-head",
-                    Children = [new Text("放电功率趋势（估算）"), LegendItem("#f59e0b", "当前", powerText)],
-                },
-                new Div
-                {
-                    Class = "wt-subchart-host",
-                    Children =
-                    [
-                        new ChartAreaView
-                        {
-                            SeriesA = power,
-                            Max = NiceMax(max),
-                            ColorA = "#f59e0b",
-                            WindowSeconds = window,
-                            Dark = dark,
-                            SeriesALabel = "放电功率",
-                            FormatA = FormatWattsValue,
-                            Width = 620,
-                            Height = 92,
-                            LiveRevision = liveRevision,
-                        },
-                    ],
-                },
-            ],
-        };
-        return new Div { Class = "wt-battery-extras", Children = [tiles, powerBlock] };
-    }
-
-    private static Node QuickTile(string value, string label) => new Div
-    {
-        Class = "wt-quick-tile",
-        Children = [new Text(value) { Class = "wt-quick-tile-value" }, new Text(label) { Class = "wt-quick-tile-label" }],
-    };
 
     private static string FormatMinutes(int minutes)
     {
@@ -5380,346 +5503,6 @@ public sealed class PerformancePage : Component
             ? (bitsPerSecond / 1_000_000_000d).ToString("0.#", CultureInfo.InvariantCulture) + " Gbps"
             : (bitsPerSecond / 1_000_000d).ToString("0.#", CultureInfo.InvariantCulture) + " Mbps";
     }
-
-    private Node BuildDetail(AppModel model, SnapshotView snapshot, UiState ui, PerformanceResource current, HardwareOverview hardware, bool hardwareLoading)
-    {
-        SystemMetrics system = snapshot.System;
-        var grid = new Div { Class = "wt-detail-grid" };
-
-        switch (current.Kind)
-        {
-            case PerformanceResourceKind.Cpu:
-                {
-                    CpuHardwareInfo cpu = hardware.Cpu;
-                    grid.Children.Add(InfoCard("处理器信息",
-                        ("型号", cpu.Name),
-                        ("厂商", cpu.Manufacturer),
-                        ("架构", cpu.Architecture),
-                        ("家族 / 型号 / 步进", cpu.Family is null && cpu.Model is null ? null : $"{cpu.Family?.ToString(CultureInfo.InvariantCulture) ?? "—"} / {cpu.Model?.ToString(CultureInfo.InvariantCulture) ?? "—"} / {cpu.Stepping?.ToString(CultureInfo.InvariantCulture) ?? "—"}"),
-                        ("物理内核 / 逻辑处理器", system.Cpu.PhysicalCoreCount.ToString(CultureInfo.InvariantCulture) + " / " + system.Cpu.LogicalProcessorCount.ToString(CultureInfo.InvariantCulture)),
-                        ("P 核 / E 核", cpu.PerformanceCores is null ? "—" : cpu.PerformanceCores.Value.ToString(CultureInfo.InvariantCulture) + " / " + (cpu.EfficiencyCores?.ToString(CultureInfo.InvariantCulture) ?? "—")),
-                        (CpuFrequencyDetailKey,
-                            MetricFormatter.FormatFrequencyMhz(system.Cpu.CurrentFrequencyMhz.HasValue ? system.Cpu.CurrentFrequencyMhz.Value : null)
-                            + " / "
-                            + MetricFormatter.FormatFrequencyMhz(system.Cpu.BaseFrequencyMhz.HasValue ? system.Cpu.BaseFrequencyMhz.Value : null)),
-                        ("L1 / L2 / L3 缓存", MetricFormatter.FormatBytes(cpu.L1CacheBytes) + " / " + MetricFormatter.FormatBytes(cpu.L2CacheBytes) + " / " + MetricFormatter.FormatBytes(cpu.L3CacheBytes)),
-                        ("NUMA 节点", cpu.NumaNodes?.ToString(CultureInfo.InvariantCulture)),
-                        ("虚拟化", cpu.VirtualizationEnabled is { } virt ? (virt ? "已启用" : "未启用") : "—")));
-
-                    var instructionCard = new Div { Class = "wt-info-card" };
-                    instructionCard.Children.Add(new Text("指令集") { Class = "wt-info-title" });
-                    var chips = new Div { Class = "wt-chip-row" };
-                    if (cpu.InstructionSets.Count == 0)
-                    {
-                        chips.Children.Add(new Text(hardware.CollectedAtUnixMs == 0 ? "正在读取…" : "—") { Class = "wt-chip" });
-                    }
-                    else
-                    {
-                        foreach (string set in cpu.InstructionSets)
-                        {
-                            chips.Children.Add(UiKit.Chip(set));
-                        }
-                    }
-
-                    instructionCard.Children.Add(chips);
-                    instructionCard.Children.Add(new Text("空闲状态（C-State）") { Class = "wt-info-title" });
-                    instructionCard.Children.Add(new Div
-                    {
-                        Class = "wt-kv",
-                        Children =
-                        [
-                            UiKit.Kv("C1", MetricFormatter.FormatPercent(cpu.C1IdlePercent)),
-                        UiKit.Kv("C2", MetricFormatter.FormatPercent(cpu.C2IdlePercent)),
-                        UiKit.Kv("C3", MetricFormatter.FormatPercent(cpu.C3IdlePercent)),
-                    ],
-                    });
-                    instructionCard.Children.Add(new Div
-                    {
-                        Class = "wt-notice-box",
-                        Children = [new Text("CPU 温度不可用：WinTask 不安装内核驱动或常驻服务，仅使用 Windows 标准性能接口。")],
-                    });
-                    grid.Children.Add(instructionCard);
-                    break;
-                }
-
-            case PerformanceResourceKind.Memory:
-                {
-                    grid.Children.Add(InfoCard("内存使用",
-                        ("物理总量", MetricFormatter.FormatBytes(system.Memory.TotalBytes.HasValue ? system.Memory.TotalBytes.Value : null)),
-                        ("可用", MetricFormatter.FormatBytes(system.Memory.AvailableBytes.HasValue ? system.Memory.AvailableBytes.Value : null)),
-                        ("使用中", MetricFormatter.FormatBytes(system.Memory.UsedBytes.HasValue ? system.Memory.UsedBytes.Value : null)),
-                        ("已压缩", FormatCompressedBytes(system.Memory.CompressedBytes.HasValue ? system.Memory.CompressedBytes.Value : null)),
-                        ("已提交 / 上限", MetricFormatter.FormatBytes(system.Memory.CommitTotalBytes.HasValue ? system.Memory.CommitTotalBytes.Value : null) + " / " + MetricFormatter.FormatBytes(system.Memory.CommitLimitBytes.HasValue ? system.Memory.CommitLimitBytes.Value : null)),
-                        ("已缓存", MetricFormatter.FormatBytes(system.Memory.CachedBytes.HasValue ? system.Memory.CachedBytes.Value : null)),
-                        ("分页缓冲池", MetricFormatter.FormatBytes(system.Memory.PagedPoolBytes.HasValue ? system.Memory.PagedPoolBytes.Value : null)),
-                        ("非分页缓冲池", MetricFormatter.FormatBytes(system.Memory.NonPagedPoolBytes.HasValue ? system.Memory.NonPagedPoolBytes.Value : null)),
-                        ("为硬件保留", MetricFormatter.FormatBytes(system.Memory.HardwareReservedBytes.HasValue ? system.Memory.HardwareReservedBytes.Value : (hardware.Memory.HardwareReservedBytes is { } hr ? hr : null)))));
-
-                    var slotsCard = new Div { Class = "wt-info-card" };
-                    slotsCard.Children.Add(new Text("SMBIOS 内存插槽") { Class = "wt-info-title" });
-                    if (hardware.Memory.Modules.Count == 0)
-                    {
-                        slotsCard.Children.Add(new Text(hardwareLoading || hardware.CollectedAtUnixMs == 0 ? "正在读取…" : "— 无法读取 SMBIOS 内存插槽信息") { Class = "wt-notice-box" });
-                    }
-                    else
-                    {
-                        foreach (MemoryModuleInfo module in hardware.Memory.Modules)
-                        {
-                            slotsCard.Children.Add(new Div
-                            {
-                                Class = "wt-kv",
-                                Children =
-                                [
-                                    UiKit.Kv("插槽", module.Slot ?? "—"),
-                                UiKit.Kv("容量", MetricFormatter.FormatBytes(module.CapacityBytes)),
-                                UiKit.Kv("配置 / 最高速率", (module.ConfiguredSpeedMhz is { } c ? c.ToString(CultureInfo.InvariantCulture) + " MT/s" : "—") + " / " + (module.MaxSpeedMhz is { } m ? m.ToString(CultureInfo.InvariantCulture) + " MT/s" : "—")),
-                                UiKit.Kv("Rank / 位宽", (module.Rank is { } r ? "Rank " + r.ToString(CultureInfo.InvariantCulture) : "—") + " / " + (module.DataWidthBits is { } dw ? dw.ToString(CultureInfo.InvariantCulture) + " bit" : "—")),
-                                UiKit.Kv("电压", module.VoltageMillivolts is { } v ? (v / 1000d).ToString("0.00", CultureInfo.InvariantCulture) + " V" : "—"),
-                                UiKit.Kv("类型 / 外形", (module.MemoryType ?? "—") + " / " + (module.FormFactor ?? "—")),
-                                UiKit.Kv("制造商 / 型号", (module.Manufacturer ?? "—") + " / " + (module.PartNumber ?? "—")),
-                                UiKit.Kv("序列号", SensitiveDisplay.Text(model, module.SerialNumber), "mono"),
-                            ],
-                            });
-                        }
-                    }
-
-                    slotsCard.Children.Add(new Div
-                    {
-                        Class = "wt-notice-box",
-                        Children = [new Text("内存时序与温度需要内核传感器支持；关闭“显示敏感信息”时，序列号等字段统一显示为“已脱敏”。")],
-                    });
-                    grid.Children.Add(slotsCard);
-                    break;
-                }
-
-            case PerformanceResourceKind.Disk:
-                {
-                    DiskHardwareInfo? disk = FindDisk(hardware, current.SourceIndex);
-                    DiskDeviceMetrics? live = current.SourceIndex < system.Disks.Count ? system.Disks[current.SourceIndex] : null;
-                    SmartHealthInfo? smart = disk?.Smart;
-                    var healthValues = new NodeList
-                {
-                    HealthCard("健康状态", disk?.HealthStatus ?? "—"),
-                    HealthCard("剩余寿命", smart?.RemainingLifePercent is { } life ? life.ToString("0", CultureInfo.InvariantCulture) + "%" : "—"),
-                    HealthCard("温度", MetricFormatter.FormatTemperature(smart?.TemperatureCelsius)),
-                    HealthCard("可用备用空间", smart?.AvailableSparePercent is { } spare ? spare.ToString("0", CultureInfo.InvariantCulture) + "%" : "—"),
-                };
-                    var healthCard = new Div { Class = "wt-info-card" };
-                    healthCard.Children.Add(new Text("健康状态") { Class = "wt-info-title" });
-                    healthCard.Children.Add(new Div { Class = "wt-health-grid", Children = healthValues });
-                    if (!string.IsNullOrEmpty(smart?.UnavailableReason))
-                    {
-                        healthCard.Children.Add(new Div { Class = "wt-notice-box", Children = [new Text(smart!.UnavailableReason!)] });
-                    }
-
-                    grid.Children.Add(healthCard);
-
-                    string volumesText = disk?.Volumes.Count > 0 ? string.Join(" ", disk.Volumes) : live?.MountPoint ?? "—";
-                    grid.Children.Add(InfoCard("设备与累计数据",
-                        ("型号", disk?.Model ?? live?.Model),
-                        ("固件", disk?.Firmware),
-                        ("序列号", SensitiveDisplay.Text(model, disk?.SerialNumber)),
-                        ("接口", disk?.BusType ?? live?.MediaType),
-                        ("容量 / 可用", MetricFormatter.FormatBytes(live?.CapacityBytes ?? disk?.CapacityBytes) + " / " + MetricFormatter.FormatBytes(live?.FreeBytes)),
-                        ("卷", SensitiveDisplay.Text(model, volumesText)),
-                        ("系统磁盘 / 页面文件", (live?.IsSystemDisk == true || disk?.IsSystemDisk == true ? "系统盘" : "非系统盘") + " / " + (live?.HasPageFile == true || disk?.HasPageFile == true ? "有页面文件" : "无页面文件")),
-                        ("累计读取", MetricFormatter.FormatBytes(smart?.DataReadBytes)),
-                        ("累计写入", MetricFormatter.FormatBytes(smart?.DataWrittenBytes)),
-                        ("通电时间", smart?.PowerOnHours is { } hours ? hours.ToString("N0", CultureInfo.InvariantCulture) + " 小时" : "—"),
-                        ("不安全关机 / 介质错误", (smart?.UnsafeShutdowns?.ToString(CultureInfo.InvariantCulture) ?? "—") + " / " + (smart?.MediaErrors?.ToString(CultureInfo.InvariantCulture) ?? "—"))));
-
-                    var smartCard = new Div { Class = "wt-info-card" };
-                    var smartHead = new Div
-                    {
-                        Class = "wt-toolbar",
-                        Children =
-                        [
-                            new Text("SMART 属性表") { Class = "wt-info-title" },
-                        new Div { Class = "wt-toolbar-spacer" },
-                        UiKit.Button("十进制", () => model.SetSmartHex(false), "small " + (ui.SmartHex ? "ghost" : "primary")),
-                        UiKit.Button("十六进制", () => model.SetSmartHex(true), "small " + (ui.SmartHex ? "primary" : "ghost")),
-                        UiKit.Button("刷新", () => _ = model.EnsureHardwareAsync(forceRefresh: true), "ghost small"),
-                    ],
-                    };
-                    smartCard.Children.Add(smartHead);
-                    if (smart is null || smart.Attributes.Count == 0)
-                    {
-                        smartCard.Children.Add(new Text(hardwareLoading || hardware.CollectedAtUnixMs == 0 ? "正在读取…" : "— 当前设备未提供 SMART 属性") { Class = "wt-notice-box" });
-                    }
-                    else
-                    {
-                        var list = new Div { Class = "wt-kv" };
-                        foreach (SmartAttribute attribute in smart.Attributes)
-                        {
-                            string raw = ui.SmartHex
-                                ? "0x" + attribute.RawValue.ToString("X", CultureInfo.InvariantCulture)
-                                : attribute.RawValue.ToString(CultureInfo.InvariantCulture);
-                            list.Children.Add(UiKit.Kv(string.Create(CultureInfo.InvariantCulture, $"{attribute.Id} {attribute.Name}"), raw + (attribute.Status is null ? string.Empty : " · " + attribute.Status)));
-                        }
-
-                        smartCard.Children.Add(list);
-                    }
-
-                    grid.Children.Add(smartCard);
-                    break;
-                }
-
-            case PerformanceResourceKind.Network:
-                {
-                    AdapterHardwareInfo? adapter = FindAdapter(hardware, current.Title);
-                    NetworkAdapterMetrics? live = current.SourceIndex < system.NetworkAdapters.Count ? system.NetworkAdapters[current.SourceIndex] : null;
-                    grid.Children.Add(InfoCard("适配器信息",
-                        ("名称", live?.Name ?? adapter?.Name),
-                        ("描述", live?.Description ?? adapter?.Description),
-                        ("类型", (live?.AdapterType ?? adapter?.AdapterType ?? "—") + ((live?.IsVirtual ?? adapter?.IsVirtual) == true ? "（虚拟适配器）" : string.Empty)),
-                        ("链路速度", FormatLinkSpeed(live?.LinkSpeedBitsPerSecond ?? adapter?.LinkSpeedBitsPerSecond ?? 0)),
-                        ("IPv4", SensitiveDisplay.Text(model, live?.Ipv4 ?? adapter?.Ipv4)),
-                        ("IPv6", SensitiveDisplay.Text(model, live?.Ipv6 ?? adapter?.Ipv6)),
-                        ("物理地址", SensitiveDisplay.Text(model, live?.MacAddress ?? adapter?.MacAddress)),
-                        ("MTU", (live?.Mtu ?? adapter?.Mtu) is { } mtu and > 0 ? mtu.ToString(CultureInfo.InvariantCulture) : "—"),
-                        ("驱动版本", live?.DriverVersion ?? adapter?.DriverVersion),
-                        ("驱动日期", live?.DriverDate ?? adapter?.DriverDate)));
-                    grid.Children.Add(InfoCard("流量统计",
-                        ("发送速率", MetricFormatter.FormatNetworkRate(live?.SendMbps.HasValue == true ? live.SendMbps.Value : null)),
-                        ("接收速率", MetricFormatter.FormatNetworkRate(live?.ReceiveMbps.HasValue == true ? live.ReceiveMbps.Value : null)),
-                        ("发送速度", MetricFormatter.FormatNetworkByteRate(live?.SendMbps.HasValue == true ? live.SendMbps.Value : null)),
-                        ("接收速度", MetricFormatter.FormatNetworkByteRate(live?.ReceiveMbps.HasValue == true ? live.ReceiveMbps.Value : null)),
-                        ("会话累计发送", adapter is null ? null : MetricFormatter.FormatBytes(adapter.TotalSentBytes)),
-                        ("会话累计接收", adapter is null ? null : MetricFormatter.FormatBytes(adapter.TotalReceivedBytes)),
-                        ("连接状态", (live?.IsUp ?? adapter?.IsUp) == true ? "已连接" : "未连接")));
-                    break;
-                }
-
-            case PerformanceResourceKind.Gpu:
-                {
-                    GpuAdapterMetrics? live = current.SourceIndex < system.Gpus.Count ? system.Gpus[current.SourceIndex] : null;
-                    GpuHardwareInfo? gpu = live is null ? null : FindGpu(hardware, live.Name);
-                    long reserved = Math.Max(0L, gpu?.HardwareReservedBytes ?? 0L);
-                    long dedicatedTotal = (live?.DedicatedMemoryBytes ?? 0) + reserved;
-                    grid.Children.Add(InfoCard("GPU 信息",
-                        ("型号", live?.Name ?? gpu?.Name),
-                        ("类型", (live?.IsSoftware ?? gpu?.IsSoftware) == true ? "软件渲染（WARP）" : "硬件 GPU"),
-                        ("驱动版本 / 日期", (gpu?.DriverVersion ?? live?.DriverVersion ?? "—") + " / " + (gpu?.DriverDate ?? "—")),
-                        ("专用显存", MetricFormatter.FormatBytes(dedicatedTotal > 0 ? dedicatedTotal : null)),
-                        ("为硬件保留的内存", gpu?.HardwareReservedBytes is { } reservedBytes ? MetricFormatter.FormatBytes(reservedBytes) : MetricFormatter.NotAvailable),
-                        ("共享显存", MetricFormatter.FormatBytes(live?.SharedMemoryBytes ?? gpu?.SharedMemoryBytes)),
-                        ("DirectX 版本", gpu?.DirectXVersion),
-                        ("物理位置", FormatGpuLocation(gpu)),
-                        ("温度（标准 API）", live is not null && live.TemperatureCelsius.HasValue ? MetricFormatter.FormatTemperature(live.TemperatureCelsius.Value) : MetricFormatter.NotAvailable),
-                        ("核心 / 显存频率", MetricFormatter.FormatFrequencyMhz(live is not null && live.CoreClockMhz.HasValue ? live.CoreClockMhz.Value : null)
-                            + " / " + MetricFormatter.FormatFrequencyMhz(live is not null && live.MemoryClockMhz.HasValue ? live.MemoryClockMhz.Value : null))));
-
-                    var engineCard = new Div { Class = "wt-info-card" };
-                    engineCard.Children.Add(new Text("引擎利用率") { Class = "wt-info-title" });
-                    if (live is null || live.Engines.Count == 0)
-                    {
-                        engineCard.Children.Add(new Text("— 当前无 GPU 引擎计数器数据（需要 WDDM 2.0+ 驱动与 PDH GPU 计数器）") { Class = "wt-notice-box" });
-                    }
-                    else
-                    {
-                        var engineList = new Div { Class = "wt-kv" };
-                        foreach (GpuEngineSample engine in live.Engines)
-                        {
-                            engineList.Children.Add(UiKit.Kv(engine.EngineType, MetricFormatter.FormatPercent(engine.UtilizationPercent)));
-                        }
-
-                        engineCard.Children.Add(engineList);
-                    }
-
-                    engineCard.Children.Add(new Div
-                    {
-                        Class = "wt-notice-box",
-                        Children = [new Text("GPU 功耗需要厂商私有 SDK；系统未提供温度或频率时显示 —。")],
-                    });
-                    grid.Children.Add(engineCard);
-                    break;
-                }
-
-            case PerformanceResourceKind.Battery:
-                {
-                    BatteryHardwareInfo hw = hardware.Battery;
-                    BatteryMetrics battery = MergeBattery(system.Battery, hw);
-                    grid.Children.Add(InfoCard("电池详情",
-                        ("制造商 / 型号", (battery.Manufacturer ?? hw.Manufacturer ?? "—") + " / " + (battery.Model ?? hw.Model ?? "—")),
-                        ("序列号", SensitiveDisplay.Text(model, battery.SerialNumber ?? hw.SerialNumber)),
-                        ("化学成分", battery.Chemistry ?? hw.Chemistry),
-                        ("状态", battery.OnAcPower == true ? "已接通电源" : battery.IsCharging == true ? "正在充电" : "使用电池"),
-                        ("当前电量", MetricFormatter.FormatPercent(battery.ChargePercent.HasValue ? battery.ChargePercent.Value : null)),
-                        ("当前 / 完全充电 / 设计容量", MetricFormatter.FormatWh(battery.CurrentCapacityMwh.HasValue ? battery.CurrentCapacityMwh.Value : null) + " / "
-                            + MetricFormatter.FormatWh(battery.FullChargeCapacityMwh.HasValue ? battery.FullChargeCapacityMwh.Value : null) + " / "
-                            + MetricFormatter.FormatWh(battery.DesignCapacityMwh.HasValue ? battery.DesignCapacityMwh.Value : null)),
-                        ("健康度", MetricFormatter.FormatPercent(battery.HealthPercent.HasValue ? battery.HealthPercent.Value : null)),
-                        ("循环次数", battery.CycleCount.HasValue ? battery.CycleCount.Value.ToString(CultureInfo.InvariantCulture) : "—"),
-                        ("电压", battery.VoltageVolts.HasValue ? battery.VoltageVolts.Value.ToString("0.00", CultureInfo.InvariantCulture) + " V" : "—"),
-                        ("放电功率（估算）", battery.DischargePowerWatts.HasValue ? MetricFormatter.FormatWatts(battery.DischargePowerWatts.Value) + "（电压 × 电流估算）" : "—"),
-                        ("预计剩余时间", battery.EstimatedRemainingMinutes.HasValue ? battery.EstimatedRemainingMinutes.Value.ToString(CultureInfo.InvariantCulture) + " 分钟" : "—"),
-                        ("设备路径", SensitiveDisplay.Text(model, battery.DevicePath ?? hw.DevicePath))));
-                    grid.Children.Add(new Div
-                    {
-                        Class = "wt-notice-box",
-                        Children = [new Text("放电功率由电压 × 电流计算，标注为估算值；设备未提供循环次数时显示 —。")],
-                    });
-                    break;
-                }
-
-            case PerformanceResourceKind.Npu:
-                {
-                    NpuMetrics npu = system.Npu;
-                    grid.Children.Add(InfoCard("NPU",
-                        ("名称", npu.Name),
-                        ("最忙引擎", npu.EngineName),
-                        ("利用率", MetricFormatter.FormatPercent(npu.UtilizationPercent.HasValue ? npu.UtilizationPercent.Value : null)),
-                        ("内存", MetricFormatter.FormatBytes(npu.MemoryUsedBytes.HasValue ? npu.MemoryUsedBytes.Value : null)),
-                        ("数据来源", "Windows NPU 性能计数器（能力探测）")));
-                    break;
-                }
-        }
-
-        return grid;
-    }
-
-    private static Node InfoCard(string title, params (string Key, string? Value)[] rows)
-    {
-        var kv = new Div { Class = "wt-kv" };
-        foreach ((string key, string? value) in rows)
-        {
-            bool isIpv6 = key == "IPv6";
-            Div row = UiKit.Kv(key, value, isIpv6 ? "is-ipv6" : string.Empty);
-            if (isIpv6 && !string.IsNullOrEmpty(value) && value != MetricFormatter.NotAvailable)
-            {
-                row.Attributes["title"] = value;
-            }
-
-            if (string.Equals(key, CpuFrequencyDetailKey, StringComparison.Ordinal))
-            {
-                string frequencyTip = Loc.T(CpuFrequencyTooltipText);
-                row.Attributes["title"] = frequencyTip;
-                row.Attributes["aria-label"] = Loc.T(key) + " " + (value ?? MetricFormatter.NotAvailable) + (Loc.IsEnglish ? " — " : "，") + frequencyTip;
-            }
-
-            kv.Children.Add(row);
-        }
-
-        return new Div
-        {
-            Class = "wt-info-card",
-            Children =
-            [
-                new Text(title) { Class = "wt-info-title" },
-                kv,
-            ],
-        };
-    }
-
-    private static Node HealthCard(string label, string value) => new Div
-    {
-        Class = "wt-health-card",
-        Children =
-        [
-            new Text(label) { Class = "wt-health-label" },
-            new Text(value) { Class = "wt-health-value" },
-        ],
-    };
 
     private static DiskHardwareInfo? FindDisk(HardwareOverview hardware, int sourceIndex)
     {
