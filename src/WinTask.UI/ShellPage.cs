@@ -20,6 +20,7 @@ public sealed class ShellPage : Component
     private readonly State<int> _revision = new(0);
     private Action? _refreshFromSampler;
     private Action<ProcessSnapshot>? _samplerHandler;
+    private int _refreshQueued;
     private readonly Ref<Element> _searchRef = new();
     private readonly Ref<Element> _paletteRef = new();
     private readonly State<bool> _maximized = new(false);
@@ -143,7 +144,7 @@ public sealed class ShellPage : Component
                 };
                 _model.PostToUi = _postToUi;
                 _refreshFromSampler = RefreshFromSampler;
-                _samplerHandler = _ => _postToUi(RefreshFromSampler);
+                _samplerHandler = OnSamplerSnapshotPublished;
                 Runtime.Sampler.SnapshotPublished += _samplerHandler;
                 // Event-driven UI: snapshot notifications refresh immediately; freshness/pages are
                 // one-shot deadlines armed only when the window is visible and not paused.
@@ -195,6 +196,7 @@ public sealed class ShellPage : Component
         _pagesTimer?.Dispose();
         _pagesTimer = null;
         _postToUi = null;
+        Interlocked.Exchange(ref _refreshQueued, 0);
         base.OnUnmount();
     }
 
@@ -224,8 +226,22 @@ public sealed class ShellPage : Component
         RearmSchedules();
     }
 
+    private void OnSamplerSnapshotPublished(ProcessSnapshot snapshot)
+    {
+        _ = snapshot;
+        // Coalesce notifications: the UI always pulls the latest snapshot lease inside
+        // RefreshFromSnapshot, so at most one refresh may be queued regardless of publish rate.
+        if (Interlocked.Exchange(ref _refreshQueued, 1) != 0)
+        {
+            return;
+        }
+
+        _postToUi?.Invoke(RefreshFromSampler);
+    }
+
     private void RefreshFromSampler()
     {
+        Interlocked.Exchange(ref _refreshQueued, 0);
         _model?.RefreshFromSnapshot();
         RearmFreshness();
     }
