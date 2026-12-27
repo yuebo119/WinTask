@@ -9367,6 +9367,8 @@ public sealed class ProcessTableHeadlessTests
 
         public int QueryDelayMs { get; set; }
 
+        public Func<HistoryFrameQuery, IReadOnlyList<HistoryFramePoint>>? FrameFactory { get; set; }
+
         private int _frameQueries;
 
         public int FrameQueries => Volatile.Read(ref _frameQueries);
@@ -9405,7 +9407,8 @@ public sealed class ProcessTableHeadlessTests
         {
             Interlocked.Increment(ref _frameQueries);
             Delay();
-            return ValueTask.FromResult(Result<IReadOnlyList<HistoryFramePoint>>.Success(Frames));
+            IReadOnlyList<HistoryFramePoint> frames = FrameFactory is { } factory ? factory(query) : Frames;
+            return ValueTask.FromResult(Result<IReadOnlyList<HistoryFramePoint>>.Success(frames));
         }
 
         public ValueTask<Result<IReadOnlyList<HistoryProcessAggregate>>> QueryProcessesAsync(HistoryProcessQuery query, CancellationToken cancellationToken = default)
@@ -9540,6 +9543,54 @@ public sealed class ProcessTableHeadlessTests
         history.Processes.Add(new HistoryProcessAggregate(new ProcessKey(321, 1000), "demo.exe", 25, 60, 4096, 8192, 100, 5_000_000, 12, 10, ts, ts + 60_000, 10, 40));
         history.Events.Add(new HistoryEvent(ts + 60_000, HistoryEventKind.CpuHigh, HistoryEventSeverity.Warning, "CPU 持续偏高", "CPU 连续 5 秒高于 85%", 88, new ProcessKey(321, 1000), "demo.exe", 1));
         return history;
+    }
+
+    [Test]
+    public async Task History_load_generation_discards_stale_range_results_when_range_changes_mid_flight()
+    {
+        FakeHistoryService history = PopulatedHistory();
+        history.QueryDelayMs = 60;
+        var observed = new List<long>();
+        history.FrameFactory = query =>
+        {
+            lock (observed)
+            {
+                observed.Add(query.FromUnixMs);
+            }
+
+            return [new HistoryFramePoint(query.FromUnixMs, 10, 20, 30, 40, 0, 0, 0, 0, 0, 0, 0)];
+        };
+        AppRuntime runtime = CreateRuntime(history: history);
+        await runtime.Sampler.SampleOnceAsync();
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames();
+        AppModel model = page.Model!;
+
+        model.SetPage(AppPage.History);
+        await Task.Delay(25);
+        model.SetHistoryRange(HistoryRangePreset.Hour1);
+        for (int i = 0; i < 300 && (model.HistoryLoading.Value || model.HistoryFrames.Value.Count == 0); i++)
+        {
+            await Task.Delay(10);
+            host.RunFrames(2);
+        }
+
+        host.RunFrames(10);
+        long[] observedSnapshot;
+        lock (observed)
+        {
+            observedSnapshot = observed.ToArray();
+        }
+
+        await Assert.That(observedSnapshot.Length).IsGreaterThanOrEqualTo(2);
+        long expectedFrom = observedSnapshot[^1];
+        await Assert.That(model.HistoryFrames.Value.Count).IsGreaterThan(0);
+        await Assert.That(model.HistoryFrames.Value[0].TimestampUnixMs).IsEqualTo(expectedFrom);
+        long hour1Cutoff = DateTimeOffset.UtcNow.AddHours(-2).ToUnixTimeMilliseconds();
+        await Assert.That(model.HistoryFrames.Value[0].TimestampUnixMs).IsGreaterThan(hour1Cutoff)
+            .Because("a stale 24h response from the superseded request must not overwrite the 1h range");
     }
 
     [Test]

@@ -72,7 +72,12 @@ public sealed class CommandDispatcher
         {
             try
             {
-                outcome = await _actions.ExecuteAsync(command, cancellationToken).ConfigureAwait(false);
+                // Action implementations perform Win32 verification/termination synchronously;
+                // keep them off the UI thread on the dedicated bounded actions worker.
+                outcome = await DedicatedAsync.RunAsync(
+                    WorkDomain.Actions,
+                    () => _actions.ExecuteAsync(command, cancellationToken).AsTask().GetAwaiter().GetResult(),
+                    cancellationToken).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
