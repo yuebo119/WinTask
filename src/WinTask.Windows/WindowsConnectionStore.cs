@@ -168,24 +168,64 @@ public sealed unsafe class WindowsConnectionStore : IConnectionStore
             for (int i = 0; i < count && offset + stride <= buffer.Length; i++, offset += stride)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                var row = (NativeMethods.MibTcp6RowOwnerPid*)(ptr + offset);
-                byte[] localBytes = new byte[16];
-                byte[] remoteBytes = new byte[16];
-                for (int b = 0; b < 16; b++)
-                {
-                    localBytes[b] = row->LocalAddr[b];
-                    remoteBytes[b] = row->RemoteAddr[b];
-                }
-
-                string local = new IPAddress(localBytes).ToString();
-                string remote = new IPAddress(remoteBytes).ToString();
-                int localPort = DecodePort(row->LocalPort);
-                int remotePort = DecodePort(row->RemotePort);
-                ConnectionState state = MapTcpState(row->State);
-                uint pid = row->OwningPid;
-                AddConnection(output, processes, ConnectionProtocol.Tcp, ConnectionAddressFamily.IPv6, local, localPort, remote, remotePort, state, pid);
+                Tcp6Decoded decoded = DecodeTcp6Row(new ReadOnlySpan<byte>(ptr + offset, stride));
+                AddConnection(
+                    output,
+                    processes,
+                    ConnectionProtocol.Tcp,
+                    ConnectionAddressFamily.IPv6,
+                    decoded.Local,
+                    decoded.LocalPort,
+                    decoded.Remote,
+                    decoded.RemotePort,
+                    decoded.State,
+                    decoded.Pid);
             }
         }
+    }
+
+    internal readonly record struct Tcp6Decoded(
+        string Local,
+        int LocalPort,
+        string Remote,
+        int RemotePort,
+        ConnectionState State,
+        uint Pid);
+
+    /// <summary>
+    /// Decodes one MIB_TCP6ROW_OWNER_PID record (56 bytes) using the Windows SDK field order.
+    /// Kept internal so fixed-byte layout tests can assert every field and the SDK offsets.
+    /// </summary>
+    internal static unsafe Tcp6Decoded DecodeTcp6Row(ReadOnlySpan<byte> row)
+    {
+        if (row.Length < sizeof(NativeMethods.MibTcp6RowOwnerPid))
+        {
+            throw new ArgumentException("TCP6 row record is shorter than 56 bytes", nameof(row));
+        }
+
+        fixed (byte* ptr = row)
+        {
+            var value = (NativeMethods.MibTcp6RowOwnerPid*)ptr;
+            string local = FormatIPv6Address(new ReadOnlySpan<byte>(value->LocalAddr, 16), value->LocalScopeId);
+            string remote = FormatIPv6Address(new ReadOnlySpan<byte>(value->RemoteAddr, 16), value->RemoteScopeId);
+            return new Tcp6Decoded(
+                local,
+                DecodePort(value->LocalPort),
+                remote,
+                DecodePort(value->RemotePort),
+                MapTcpState(value->State),
+                value->OwningPid);
+        }
+    }
+
+    private static string FormatIPv6Address(ReadOnlySpan<byte> address, uint scopeId)
+    {
+        // Scope IDs are only rendered for link-local/multicast addresses; passing a nonzero scope
+        // for a global address is rejected by IPAddress on some runtimes.
+        bool scoped = scopeId != 0 && address.Length == 16
+            && ((address[0] == 0xfe && (address[1] & 0xc0) == 0x80) || address[0] == 0xff);
+        IPAddress parsed = scoped ? new IPAddress(address, scopeId) : new IPAddress(address);
+        return parsed.ToString();
     }
 
     private static void ReadUdp4(List<ConnectionInfo> output, Dictionary<uint, ProcessIdentity> processes, CancellationToken cancellationToken)
@@ -227,13 +267,7 @@ public sealed unsafe class WindowsConnectionStore : IConnectionStore
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var row = (NativeMethods.MibUdp6RowOwnerPid*)(ptr + offset);
-                byte[] localBytes = new byte[16];
-                for (int b = 0; b < 16; b++)
-                {
-                    localBytes[b] = row->LocalAddr[b];
-                }
-
-                string local = new IPAddress(localBytes).ToString();
+                string local = FormatIPv6Address(new ReadOnlySpan<byte>(row->LocalAddr, 16), row->LocalScopeId);
                 int localPort = DecodePort(row->LocalPort);
                 AddConnection(output, processes, ConnectionProtocol.Udp, ConnectionAddressFamily.IPv6, local, localPort, "*", 0, ConnectionState.Unknown, row->OwningPid);
             }

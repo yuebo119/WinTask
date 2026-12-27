@@ -188,16 +188,18 @@ internal static unsafe partial class NativeMethods
         public uint RemotePort;
     }
 
+    // Matches MIB_TCP6ROW_OWNER_PID from tcpmib.h (56 bytes): LocalAddr, LocalScopeId,
+    // LocalPort, RemoteAddr, RemoteScopeId, RemotePort, State, OwningPid.
     [StructLayout(LayoutKind.Sequential)]
     internal unsafe struct MibTcp6RowOwnerPid
     {
-        public uint State;
         public fixed byte LocalAddr[16];
         public uint LocalScopeId;
         public uint LocalPort;
         public fixed byte RemoteAddr[16];
         public uint RemoteScopeId;
         public uint RemotePort;
+        public uint State;
         public uint OwningPid;
     }
 
@@ -259,18 +261,30 @@ internal static unsafe partial class NativeMethods
     [LibraryImport("ntdll.dll")]
     internal static partial int NtQueryObject(nint handle, int objectInformationClass, void* objectInformation, uint objectInformationLength, out uint returnLength);
 
+    /// <summary>FILETIME as two DWORDs (4-byte alignment), matching the Win32 definition.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct FileTimeNative
+    {
+        public uint LowDateTime;
+        public uint HighDateTime;
+
+        public long ToInt64() => ((long)HighDateTime << 32) | LowDateTime;
+    }
+
+    /// <summary>RM_UNIQUE_PROCESS (12 bytes): DWORD ProcessId + FILETIME ProcessStartTime.</summary>
     [StructLayout(LayoutKind.Sequential)]
     internal struct RmUniqueProcess
     {
         public uint ProcessId;
-        public long ProcessStartTime;
+        public FileTimeNative ProcessStartTime;
     }
 
+    /// <summary>RM_PROCESS_INFO (668 bytes): unique process + 256-char app name + 64-char service name + 4 DWORDs.</summary>
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     internal unsafe struct RmProcessInfo
     {
         public RmUniqueProcess Process;
-        public fixed char ApplicationName[260];
+        public fixed char ApplicationName[256];
         public fixed char ServiceShortName[64];
         public uint ApplicationType;
         public uint ApplicationStatus;

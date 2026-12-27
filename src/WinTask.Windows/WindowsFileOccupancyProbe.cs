@@ -336,8 +336,8 @@ public sealed unsafe class WindowsFileOccupancyProbe : IFileOccupancyProbe
             {
                 fixed (NativeMethods.RmProcessInfo* infoPtr = &infos[i])
                 {
-                    string appName = new string(infoPtr->ApplicationName);
-                    list.Add((infoPtr->Process.ProcessId, infoPtr->Process.ProcessStartTime, appName));
+                    string appName = ReadFixedString(infoPtr->ApplicationName, 256);
+                    list.Add((infoPtr->Process.ProcessId, infoPtr->Process.ProcessStartTime.ToInt64(), appName));
                 }
             }
 
@@ -466,6 +466,17 @@ public sealed unsafe class WindowsFileOccupancyProbe : IFileOccupancyProbe
 
         string fileName = Path.GetFileNameWithoutExtension(_helperPath);
         return fileName.Equals("WinTask", StringComparison.OrdinalIgnoreCase) ? _helperPath : null;
+    }
+
+    private static unsafe string ReadFixedString(char* buffer, int capacity)
+    {
+        int length = 0;
+        while (length < capacity && buffer[length] != '\0')
+        {
+            length++;
+        }
+
+        return length == 0 ? string.Empty : new string(buffer, 0, length);
     }
 }
 
