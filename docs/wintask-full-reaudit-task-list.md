@@ -63,7 +63,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### A01 修正启动探针缺测与退出判断（P1，规模 S，依赖：无）
 
-- [ ] 状态：待办
+- [x] 状态：完成
 - 对应：方案 §13.2、§15.1；`tests/WinTask.StartupProbe/Program.cs:174-201`
 - 修改：`tests/WinTask.StartupProbe/Program.cs`、相关测试/结果解析代码。
 - 步骤：1) 逐项验证探头输出必需字段存在且为有限数值；2) 进程失败/超时/探针文件缺失/字段缺失一律非 0 退出并打印具体原因；3) 只解析完整输出，清理临时文件，确保失败路径终止本轮子进程；4) 增加缺字段、截断文件、超时、子进程提前退出四种失败测试。
@@ -72,7 +72,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### A02 修正滚动与键盘计时边界（P1，规模 S，依赖：A01）
 
-- [ ] 状态：待办
+- [x] 状态：完成
 - 对应：方案 §13.1–§13.2；`tests/WinTask.Performance/Program.cs:121`、`tests/WinTask.UI.HeadlessTests/ProcessTableHeadlessTests.cs:9727`
 - 修改：`tests/WinTask.Performance/Program.cs`、`tests/WinTask.HistoryProbe`、Headless 性能测试与计时探针。
 - 步骤：1) 从 `JumpTo`/输入事件调用前开始计时，包含同步滚动处理与一次完整帧；2) 统一 Windows 测试环境下的预热、迭代次数、样本记录和 P95 算法；3) 加入可控阻塞源（如查询延迟 300–500 ms 或模拟同步 I/O）作为负对照，验证旧计时会放过阻塞而新计时能识别；4) 记录输入→帧提交完整阶段或可解释的分段计时。
@@ -81,7 +81,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### A03 修正历史性能数据集生成与结果校验（P1，规模 S，依赖：A01）
 
-- [ ] 状态：待办
+- [x] 状态：完成
 - 对应：方案 §13.2；`tests/WinTask.Performance/HistoryProbe.cs:79`
 - 修改：`tests/WinTask.Performance/HistoryProbe.cs`。
 - 步骤：1) 每次 `TryEnqueue` 检查返回值，批次快照保持独立，不以可变数组重写旧批次；2) 检查每次 `FlushAsync` 的 `Result` 与 `DroppedWrites`，失败/丢弃立即失败或明确报告；3) 每轮结束查询数据库实际帧/样本/事件数量与预期一致；4) 读取进程工作集/私有字节前 `Process.Refresh()`；5) 固定数据集、时钟、采样间隔与随机种子。
@@ -90,7 +90,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### A04 增加完整采样与 UI 阶段计量（P1，规模 M，依赖：A01–A03）
 
-- [ ] 状态：待办
+- [x] 状态：完成
 - 对应：方案 §7.4、§13.1；`PerformanceMeters`、`SamplingCoordinator`、`ShellPage.Build`
 - 修改：`src/WinTask.Engine/PerformanceMeters.cs`、`SamplingCoordinator.cs`、`SourceWorker.cs`、`src/WinTask.UI/ShellPage.cs`、`PerformancePage.cs`、探针/测试。
 - 步骤：1) 记录 `SourceRead/SourceQueueLag/SampleToPublish/PublishToUi/UiProjection/UiBuild/UiLayout/UiPaint/FramePresent/InputToPresent/DataAgeAtPresent/AllocationPerRefresh/GcPause` 等指标，区分 CPU、UI、后台线程；2) 将 `ApplyOverlays/BuildSystem/健康快照/元数据预取入队/完整刷新` 纳入对应阶段；3) 修正 `PerformanceMeters` 诊断文本重复 `Refresh P95` 及来源丢弃重复计数；4) 用注入已知延迟（每阶段）验证分段归因准确，探针不得在生产路径造成无界分配。
@@ -99,7 +99,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### A05 建立内存与资源基线（P1，规模 M，依赖：A04）
 
-- [ ] 状态：待办
+- [x] 状态：完成
 - 对应：方案 §11.4、§15.1；`Performance/HistoryProbe/StartupProbe`、Window/D3D 状态
 - 修改：性能探针、`tests/WinTask.StartupProbe`、必要的只读诊断代码。
 - 步骤：1) 采集并输出 Working Set、Private Working Set、Private Bytes、GC Live/Committed、Allocation Rate、LOH、GC Pause、Snapshot Outstanding、Queue Retained Bytes、Icon Cache、Texture 估算、SQLite Cache、Thread Count、GDI/USER Handles；2) 固定进程规模（100/300/1000/3000/5000）、DPI、渲染模式、主题和运行时长；3) 输出机器/版本/构建/基线 commit 元数据；4) 记录空闲、滚动、排序、性能页、历史查询、最小化恢复等场景。
@@ -108,7 +108,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### A06 补齐黄金截图与关键测试空转（P1，规模 M，依赖：A02）
 
-- [ ] 状态：待办
+- [x] 状态：完成
 - 对应：方案 §13.2–§13.3；`GoldenShots/Program.cs:436-476,810-900`、`.github/workflows/ci.yml`
 - 修改：`tests/WinTask.GoldenShots/Program.cs`、`.github/workflows/ci.yml`、`tests/WinTask.UI.HeadlessTests/*`、项目文档/门禁配置。
 - 步骤：1) 空/缺失基线、基线与生成集不一致、生成图全白/全透明/单色一律失败；2) 黄金图检查加入明确可执行门禁（基线策略与路径写清，不使用空 ignored 目录误判通过）；3) 修复关键空转：窗口尺寸契约、更新确认/取消/失败路径、真实采样到 UI 刷新、排序结果顺序与 N/A 断言、Palette 性能负对照；4) 英文扫描覆盖 `DrawingSurface` 绘制文本与 `wt-proc-name` 类，模板/数据字段分开；5) 记录已知坏输入证明测试可失败。
@@ -119,7 +119,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### B01 修复 IPv6 TCP 原生结构布局（P0，规模 M，依赖：无）
 
-- [ ] 状态：待办
+- [x] 状态：完成
 - 对应：方案 §4.1；`src/WinTask.Windows/Interop/NativeMethods.Management.cs:192-202`、`WindowsConnectionStore.cs:156-186`
 - 修改：`NativeMethods.Management.cs`、`WindowsConnectionStore.cs`、Windows 集成/单元测试。
 - 步骤：1) `MibTcp6RowOwnerPid` 按 SDK 顺序：`LocalAddr[16], LocalScopeId, LocalPort, RemoteAddr[16], RemoteScopeId, RemotePort, State, OwningPid`；2) 读取端口/地址/ScopeId 正确解析并减少每条记录两个 `byte[16]` 临时数组；3) 用 56 字节固定原生记录断言每个字段和总长度，再与 `GetExtendedTcpTable` 真实结果及 IPv6 监听/连接对照；4) 检查溢出、截断、错误返回与循环终止。
@@ -128,7 +128,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### B02 修复 Restart Manager 结构布局（P0，规模 M，依赖：无）
 
-- [ ] 状态：待办
+- [x] 状态：完成
 - 对应：方案 §4.2；`NativeMethods.Management.cs:262-279`、`WindowsFileOccupancyProbe.cs:322-344`
 - 修改：同上文件与文件占用测试。
 - 步骤：1) `RM_UNIQUE_PROCESS` 使用与 SDK 相同的 `DWORD + FILETIME` 布局；`RM_PROCESS_INFO` 的 `ApplicationName[256]` 与 `ServiceShortName[64]` 等字段尺寸对齐；2) 用连续两条原生记录（668 B/条）断言 PID/启动时间/应用名/服务名/后续步长；3) 增加两个进程同时打开同一文件的集成场景；4) 校验 `RmGetList` 的 `ERROR_MORE_DATA` 重试与缓冲区计数。
@@ -137,7 +137,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### B03 修复 Authenticode 签名者信息读取（P0，规模 M，依赖：无）
 
-- [ ] 状态：待办
+- [x] 状态：完成
 - 对应：方案 §4.3；`src/WinTask.Windows/WindowsFileTrust.cs:401-435`、相关 `Interop`
 - 修改：`WindowsFileTrust.cs`、必要的 `Interop/NativeMethods*.cs` 与测试。
 - 步骤：1) 使用 SDK 一致的 `CRYPT_PROVIDER_SGNR` 布局或正式访问器（优先 `WTHelperGetProvCertFromChain` 等），不再手算错误偏移与多余指针解引用；2) 所有状态数据通过 `CloseTrustState` 在 `finally` 释放；3) 保持 `WinVerifyTrust` 结果分类，区分已签名/未签名/证书不可用/系统错误；4) 覆盖真实已签名文件、未签名文件、Catalog 签名、损坏/无状态数据，并在独立进程运行避免崩溃扩散。
@@ -146,7 +146,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### B04 修复进程优先级类别与规则回滚（P0，规模 M，依赖：无）
 
-- [ ] 状态：待办
+- [x] 状态：完成
 - 对应：方案 §3.1；`NativeProcessSnapshotSource.cs:162`、`ProcessMetricsTracker.cs:323`、`ProcessModels.cs:244-253`、`ProcessColumns.cs:457-466`
 - 修改：`RawProcessSample`/`ProcessColumns`/`ProcessRow` 优先级字段；Windows 采样器；`RuleService` 回滚；测试。
 - 步骤：1) 分离 `BasePriority`（调度值）与 `PriorityClass`（Win32 优先级类别）；2) 通过公开 API `GetPriorityClass` 按需/按规则读取真实类别，无法读取返回未知；3) 修改优先级前捕获真实旧值，回滚只恢复本次实际改变且成功读取旧值的属性；4) 以 0/8/10 等基础优先级值和本机抽样验证不把 Idle 映射为 High；5) 增加权限不足、进程退出、PID 复用、未知值测试。
@@ -155,7 +155,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### B05 统一进程组选择与成员关系（P0，规模 M，依赖：无）
 
-- [ ] 状态：待办
+- [x] 状态：完成
 - 对应：方案 §5.2；`ProcessGrouping.cs:522-537`、`SelectionLogic.cs:60-129`、`ProcessPage.cs`、`AppModel.cs:1274-1280`
 - 修改：`ProcessGrouping.cs`、`SelectionLogic.cs`、`AppModel.cs`、`ProcessPage.cs`、分组/选择测试。
 - 步骤：1) 确立唯一权威成员关系；取消或隔离 `rowKeys` 与显示/选择用的字符串键混用；2) 分配内部树组 ID 时检查 Singles，或让选择/组头只走 `GetMembers`/`FindMembership`；3) `ExecutableName` 旧路径排除 `IsWindowsProcess` 等非组对象；4) 用 500/501 同组 + 502 独立进程及其他碰撞数据验证：`SelectGroup` 仅选真实成员，显示数=成员数=实际选择数。
@@ -164,7 +164,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### B06 统一父子生命期校验与索引（P1，规模 M，依赖：B05）
 
-- [ ] 状态：待办
+- [x] 状态：完成
 - 对应：方案 §5.3；`ProcessGrouping.cs:255-266`、`ProcessViewLogic.cs:503-528`、`CommandPolicy.cs:263-318`、`WindowsProcessActionService.cs:141-193`
 - 修改：`ProcessGrouping.cs`、`ProcessViewLogic.cs`、`CommandPolicy.cs`、`WindowsProcessActionService.cs`、命令/树测试。
 - 步骤：1) 将 `IsValidParentLink`（self/父存在/创建时间关系等）提取为唯一主子关系判据，Tree 视图/命令收集/Windows 执行层统一复用；2) 构建每代身份映射，避免命令/视图重复 `O(N²)` 扫描；3) 增加 PID 重用父早于子、自环、深树、孤儿节点测试；4) 执行层仍以真实进程句柄/创建时间独立复核。
@@ -173,7 +173,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### B07 消除跨快照池化行视图持有（P0，规模 M，依赖：B05）
 
-- [ ] 状态：待办
+- [x] 状态：完成
 - 对应：方案 §5.1；`ProcessColumns.cs:333-357`、`ProcessPage.cs:315-443`、`AppModel.cs:802-807`
 - 修改：`ProcessPage.cs`、`ProcessTable` 上下文回调、`AppModel` 命令入口、必要时新增轻量 `ProcessTarget`；测试。
 - 步骤：1) 多选/组菜单/上下文/延迟命令只保存 `ProcessKey`、显示名、快照代次、必要操作状态，不保存借用 `ProcessRowView`；2) 点击时获取最新租约、按完整 `ProcessKey` 解析当前行、检查目标存在/状态/集合变化、执行策略/权限并触发确认；3) 目标变化或进程退出给出明确失败，不读取新复用行；4) 用“打开菜单→跨多代快照池复用→点击”及同 PID 新创建时间测试。
@@ -182,7 +182,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### B08 统一规则、命令与回滚路径（P0，规模 L，依赖：B04、B05、B06、B07）
 
-- [ ] 状态：待办
+- [x] 状态：完成
 - 对应：方案 §5.4；`RuleService.cs:235-356`、`CommandDispatcher.cs`、`CommandPolicy.cs`、`WindowsProcessActionService.cs`
 - 修改：`RuleService.cs`、`CommandDispatcher.cs`、`CommandPolicy.cs`、相关动作适配器、`AppModel` 规则入口与测试。
 - 步骤：1) 规则手动/启动应用与回滚均经统一策略/确认/权限/调度/审计管线；自动规则使用受限上下文，禁止绕过保护或 Realtime/批量确认；2) 规则只记录并修改实际改动属性，回滚逐项检查成功状态；3) 进程动作在专用有界工作域执行，不在 UI 线程同步调用；4) 规则写入采用不可变候选并保存成功后再提交内存，失败/并发更新可回滚；5) 测试受保护进程、自身、Realtime、批量确认、保存失败、并发 CRUD、回滚部分失败、UI 线程不阻塞与审计。
@@ -191,7 +191,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### B09 统一历史删除、维护与写入顺序（P0，规模 M，依赖：无）
 
-- [ ] 状态：待办
+- [x] 状态：完成
 - 对应：方案 §10.2；`SqliteHistoryStore.cs:249-280,932-983,1735-1756`、`HistoryService.cs:222-241`
 - 修改：`SqliteHistoryStore.cs`、`HistoryService.cs`、`HistoryRecorder.cs`、必要历史队列控制结构、测试。
 - 步骤：1) 将所有修改数据库操作（Append/DeleteAll/DeleteProcess/Retention/Aggregate/Checkpoint）串行化到唯一写入顺序；2) 控制命令不经可丢弃采样队列，删除/清空在提交后同步清热环并提升历史代次，阻止旧队列复活已删数据；3) 删除失败不清空热环，状态保留错误；4) 用慢 Writer/阻塞写、积压旧批次后 Delete/Retention、热环写入并发测试。
@@ -200,7 +200,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### B10 修复按范围导出与敏感字段（P0，规模 M，依赖：B09）
 
-- [ ] 状态：待办
+- [x] 状态：完成
 - 对应：方案 §3.4；`SqliteHistoryStore.cs:1000-1120`
 - 修改：`SqliteHistoryStore.cs`、导出/导入测试、必要文档/规格。
 - 步骤：1) 从源库在明确快照/读连接下按目标范围写入新导出库，不再先全库复制再删；2) `frames/process_samples/minute/events` 按半开区间 `[from,to)` 选择；`process_lifecycle` 仅保留与范围相交的记录；3) 默认脱敏在写入前清空 path/command/user 并标记；导出后校验表数/范围/敏感字段；4) 导出失败统一 `Result.Failure`；5) 复测 3 条中 2 条范围外的样本均被排除。
@@ -209,7 +209,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### B11 统一进程身份校验与高级操作保护（P0，规模 M，依赖：无）
 
-- [ ] 状态：待办
+- [x] 状态：完成
 - 对应：方案 §4.5；“分区审查待复验”的身份/高级操作条目
 - 修改：`WindowsProcessActionService.cs`、`WindowsProcessDiagnosticsService.cs`、`WindowsProcessMetadataResolver.cs`、`WindowsSignatureService.cs`、`WindowsProcessAdvancedService.cs` 与测试。
 - 步骤：1) 抽取统一 `VerifyProcessIdentity`：创建时间不可读/为 0/查询失败/不匹配返回失败，不因任一为 0 跳过；2) 破坏性、提权与高级操作统一拒绝自身和受保护目标；3) `WindowsProcessAdvancedService` 不使用静默钳制非法参数，返回正确 `AccessDenied/NeedsElevation`；4) 元数据 fallback 仅限可确认身份的访问拒绝场景，令牌不可读返回未知而非未提权；5) 增加 0 创建时间、查询失败、PID 复用、自身/受保护名称测试。
@@ -218,7 +218,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### B12 修复服务、启动项、更新与 IFEO 边界（P1，规模 L，依赖：B04、B09）
 
-- [ ] 状态：待办
+- [x] 状态：完成
 - 对应：方案 §4.6；`WindowsServiceStore.cs`、`WindowsStartupStore.cs`、`UpdateVerifier.cs`、`TaskManagerReplacement.cs`
 - 修改：上述文件、`WindowsServiceAdapters.cs`、相关集成测试。
 - 步骤：1) 服务控制操作统一保护检查，延迟启动标志失败时回滚启动类型或先校验；2) 启动项删除从受信容器重新枚举/确认目标，校验用户/任务/包标识，不以任意 DTO 路径直接操作；3) `schtasks` 异步排空 stdout/stderr、支持取消/超时，按退出码/stderr 准确分类失败；4) 更新校验处理缺失文件/IOException，不以新进程提前正常退出判健康，失败回滚并保留恢复窗口；5) IFEO 只识别精确自有命令/安装身份，拒绝宽松子串匹配；6) 测试越界 DTO、部分失败、死锁输出、更新失败/早期退出、IFEO 第三方同名。
@@ -227,7 +227,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### B13 修复文件占用、等待链、托盘与浮层资源（P1，规模 L，依赖：B10、B12）
 
-- [ ] 状态：待办
+- [x] 状态：完成
 - 对应：方案 §4.6–§4.7；`WindowsFileOccupancyProbe.cs`、`WindowsWaitChainProbe.cs`、`WindowsTrayIcon.cs`、`WindowsMonitorOverlay.cs`
 - 修改：上述文件、必要 Interop/测试。
 - 步骤：1) 文件占用 helper 输出显式完整/部分/错误状态和退出码，父进程传播 partial；捕获后取消也终止子进程并等待退出；>限额/句柄扫描上限正确标记部分。2) 等待链先核对 `ProcessKey` 创建时间与线程选择，超时取消并清理查找任务，空对象名安全处理。3) 托盘 WndProc 外捕获回调异常并经安全通道报告，不让异常跨越 `UnmanagedCallersOnly`；`SetWindowRgn` 失败释放 region；DPI 变化重建字体；浮层同样释放 GDI/region 处理跨线程销毁。4) 测试堵塞 helper 取消、非零/partial、两进程占用、错误 PID、空名称、回调抛异常、注入 region 失败与 DPI 切换。
@@ -236,7 +236,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### B14 修复保留期活跃生命周期、关注集合竞争与系统时间回拨（P0，规模 M，依赖：B09）
 
-- [ ] 状态：待办
+- [x] 状态：完成
 - 对应：方案 §10.6；`SqliteHistoryStore.cs:814-817,1551-1563`、`HistoryRecorder.cs:136-148`、`HistoryService.cs:162-188`
 - 修改：`SqliteHistoryStore.cs`、`HistoryRecorder.cs`、`HistoryService.cs`、History 测试。
 - 步骤：1) 保留期删除只针对已结束且 `end_utc < cutoff`，活跃（end null）进程身份记录保留；2) upsert 允许清除过期错误 `end_utc` 状态，退出时补全字段后不丢失 path/command/user；3) 关注列表在 Recorder 处使用锁内快照/同一同步；4) 实时记录去重使用单调时钟+来源序号，UTC 时间单独保存并处理回拨/跳跃（记录偏差），系统时间回拨不阻断新有效样本；5) 测试活跃>7天进程、退出后查询、错误 end 清除、并发增删 Watch、时钟回退/前进/NTP 小跳。
@@ -245,7 +245,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### B15 修复模型、指标、格式化与设置归一化（P1，规模 M，依赖：无）
 
-- [ ] 状态：待办
+- [x] 状态：完成
 - 对应：方案 §3.5；`Metrics.cs:48-74,120-128`、`NetworkUsage.cs:48-64`、`Formatting.cs:72-82...`、`Settings.cs:206-214...`
 - 修改：上述 Domain/Engine 文件与测试。
 - 步骤：1) `CpuUtilityApprox` 缺失 current CPU 时间返回 Unavailable，禁止 `?? 0`；2) 网络利用率任一侧缺失不作 measured；3) 优先级 null/越界返回未知而非 Normal；4) 完整 `Normalize`：列宽有限正值范围、列项去空/去重/上限、窗口坐标有限、枚举白名单、Watch/Ignore 去 null；5) 单位格式按舍入后晋级且负值策略统一；6) 内存 Available>Total/NaN 防护；7) 测试全部边界、损坏 JSON 往返、缺失/0 区分。
@@ -254,7 +254,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### B16 修复 CLI 只读路径、脱敏、启动项 ID 与命令审计（P1，规模 L，依赖：B04、B10、B12、B13）
 
-- [ ] 状态：待办
+- [x] 状态：完成
 - 对应：方案 §11.6、§12；`CliRunner.cs`、`Redaction.cs`、`CommandDispatcher.cs`、`Elevation.cs`、`McpServer.cs`
 - 修改：`CliRunner.cs`、`CliModels.cs`、`Domain/Redaction.cs`、`CommandDispatcher.cs`、`Elevation.cs`、`McpServer.cs`、CLI/MCP 测试。
 - 步骤：1) history/startup/diagnosis/export 等只读命令使用只读打开；仅导入/维护需要时用读写；尊重已配置 `History.Directory`。2) `--redact` 对 CSV/JSON/WtTrace 统一生效，敏感字段按结构化解析（无路径 URL、带引号赋值、`-`开头值、连接串）处理；启动项 JSON 不输出内部完整路径 ID，必要标识改为不可逆或序号。3) 命令确认 nonce 由策略/调度层一次性签发、消费并校验，helper 不凭非空字符串放行；审计记录真实执行通道（标准/helper）与结果。4) CLI 采样接入逐进程网络源并释放 `NativeProcessSnapshotSource` 等可释放对象；MCP 读取/连接加超时与上限、所有异常转协议错误、accept loop 受监管可恢复，Dispose 不阻塞 UI。5) 测试只读归档/无写权限、各类脱敏、输出 DTO、伪造/重复 nonce、helper 审计、阻断客户端、异常恢复与释放。
@@ -265,7 +265,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### C01 单源绝对时间预算（P1，规模 M，依赖：A04）
 
-- [ ] 状态：待办
+- [ ] 状态：部分完成（已落盘项见验证记录 2026-12-28）
 - 对应：方案 §7.3；`SourceWorker.cs:252-265`
 - 修改：`src/WinTask.Engine/SourceWorker.cs`、采样相关测试。
 - 步骤：1) `Read` 调用前启动预算定时器/计算绝对截止；2) 同步阶段耗时计入预算；3) 取消以剩余时间为准，超时结果必为 Timeout 且不发布成功；4) 增加同步前缀+延迟、纯同步成功、取消/释放竞争测试。
@@ -274,7 +274,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### C02 超时来源隔离与恢复（P1，规模 M，依赖：C01）
 
-- [ ] 状态：待办
+- [x] 状态：完成
 - 对应：方案 §7.3；`SamplingCoordinator.cs:391-456,659-705,1188-1208`、`SourceHealthTracker.cs`
 - 修改：`SamplingCoordinator.cs`、`SourceWorker.cs`、`SourceHealthTracker.cs`、测试。
 - 步骤：1) 增加来源状态机（Running/Completed/OverBudget/Late/Unavailable/Recovering）；2) 超预算在途来源不阻塞后续等待集合，保持单飞，失败按退避记录当拍 Timeout；3) 完成/恢复后更新健康并重新纳入；4) 用永不返回、超时后成功、永远失败伪源测试采样节拍、迟到与状态展示。
@@ -283,7 +283,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### C03 修复补发调度窗口（P1，规模 M，依赖：C02）
 
-- [ ] 状态：待办
+- [x] 状态：完成
 - 对应：方案 §7.3；`SamplingCoordinator.cs:693-698,819-822,999-1011`
 - 修改：`SamplingCoordinator.cs`、采样测试。
 - 步骤：1) 将槽位捕获、发布、已发布序列与 `_lastRegularTick` 作为一致快照/提交；2) 迟源完成判定覆盖捕获后至提交后窗口，在提交后重新检查序列差并调度一次；3) 以序列号/可取基础数据判据终止无新数据的重复补发；4) 用可控完成钩子覆盖捕获前/后/提交后、新常规拍到达、NT 基础不可用。
@@ -292,7 +292,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### C04 明确原始采样缓冲所有权（P1，规模 M，依赖：A04）
 
-- [ ] 状态：待办
+- [x] 状态：完成
 - 对应：方案 §7.2；`NativeProcessSnapshotSource.cs:201`、`RawSamples.cs`、`SourceWorker.cs`
 - 修改：`NativeProcessSnapshotSource.cs`、`RawSamples.cs`、`SourceWorker.cs`、`SamplingCoordinator.cs`、测试。
 - 步骤：1) 为原始批次明确所有权（不可变发布/引用计数借出/双缓冲）；2) 消费者持有期间下一次采样不得覆盖；3) 超时/取消/失败释放未消费占用；4) 用阻塞消费者与连续采样并发、进程数峰值变化测试缓冲区内容一致性。
@@ -301,7 +301,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### C05 分离 UI 与历史通知通道（P1，规模 M，依赖：C03）
 
-- [ ] 状态：待办
+- [ ] 状态：部分完成（已落盘项见验证记录 2026-12-28）
 - 对应：方案 §6.3；`SamplingCoordinator.cs` 通知队列与 `SnapshotPublished`
 - 修改：`SamplingCoordinator.cs`、`HistoryRecorder.cs`、`ShellPage.cs`、`AppModel.cs`、诊断/托盘消费者与测试。
 - 步骤：1) 定义不同消费者所需通道：UI 最新版本合并、历史有序有效记录、系统指标小对象、诊断/CLI 短期租约；2) 慢消费者不能长期持有完整快照队列；3) 测量通知队列长度、丢弃和快照引用数量；4) 用慢 UI/阻塞诊断/并发发布测试队列有界和事件不丢失关键状态。
@@ -328,7 +328,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### C08 PID 与来源代次绑定（P0，规模 M，依赖：C04、C06）
 
-- [ ] 状态：待办
+- [x] 状态：完成
 - 对应：方案 §7.4、§11.4；`ProcessMetricsTracker.cs:173-209,492-533`、ETW/GPU 源
 - 修改：`ProcessMetricsTracker.cs`、`SamplingCoordinator.cs`、PID 关联源结构、测试。
 - 步骤：1) 辅助源采样携带采样时 `ProcessKey`（pid + 创建时间）或等效代次；2) 只有当前 PID 身份匹配时归属，复用/晚到样本丢弃并计量；3) 补发路径同样校验，不能只查已更新 `_lastPidOwners`；4) 增加旧进程退出/PID 重用/延迟 GPU/ETW 样本测试。
@@ -337,7 +337,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### C09 清理旧引用与峰值容量（P1，规模 S，依赖：C06）
 
-- [ ] 状态：待办
+- [x] 状态：完成
 - 对应：方案 §11.4；`ProcessColumns.cs:174-230,236-315`、`Snapshot.cs`、`NativeProcessSnapshotSource.cs`
 - 修改：`ProcessColumns.cs`、`Snapshot.cs`、`NativeProcessSnapshotSource.cs`、相关测试。
 - 步骤：1) `CopyFrom` 从较大 Count 缩小时清理 `[newCount, oldCount)` 的字符串引用；2) 池化/原始缓冲按高水位清理，缩容阈值按内存/复用基准确认；3) 保留名称/身份必要缓存，清理退出进程路径/命令行/用户等；4) 用 3→1 行、峰值 3000→回落、GC 弱引用/内存测量验证。
@@ -346,7 +346,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### C10 统一取消与关闭顺序（P0，规模 M，依赖：C01、C02、C04）
 
-- [ ] 状态：待办
+- [x] 状态：完成
 - 对应：方案 §7.4；`SamplingCoordinator.cs:548-609,280-288,372-375`、`SourceWorker.cs:157-171`
 - 修改：`SamplingCoordinator.cs`、`SourceWorker.cs`、应用关闭/测试。
 - 步骤：1) 协调器自有 CTS，先禁止新入口/取消，再等待 `RunAsync/SampleOnceAsync` 结束；2) 不提前释放 gates/signals，worker 日志/句柄在线程退出后清理；3) 有界超时处理恶意阻塞源且不泄漏资源；4) 并发 Dispose+RunAsync+SampleOnce 多轮压力测试，断言无未观察异常/对象已释放异常。
@@ -355,7 +355,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### C11 WorkUnit 只使用当前拍新鲜映射（P1，规模 S，依赖：C02、C08）
 
-- [ ] 状态：待办
+- [x] 状态：完成
 - 对应：方案 §7.4；`SamplingCoordinator.cs:871-875`
 - 修改：`SamplingCoordinator.cs`、`ProcessMetricsTracker.cs`、相关测试。
 - 步骤：1) 仅当 WorkUnit 槽位 `Status == Fresh` 或本拍尝试成功且有效时采用映射；2) 否则回退宿主自身身份；3) 测试 stale/in-flight/失败/恢复场景不沿用旧归属。
@@ -364,7 +364,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### C12 补齐采样、覆盖、发布与健康计量（P1，规模 S，依赖：C01–C05）
 
-- [ ] 状态：待办
+- [x] 状态：完成
 - 对应：方案 §7.4；`PerformanceMeters.cs`、`SamplingCoordinator.cs`、`ProcessMetricsTracker.cs`
 - 修改：`PerformanceMeters.cs`、`SamplingCoordinator.cs`、相关测试。
 - 步骤：1) 纳入 `BuildSystem/ApplyOverlays/健康/预取入队/发布/队列` 的完整阶段计时；2) 区分每源 drop/failure/coalesce，避免重复累加；3) 修复诊断字符串重复 `Refresh P95`；4) 测试已知延迟注入后各计量符合预期且无高频分配/锁争用。
@@ -373,7 +373,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### C13 UI 仅消费最新快照并隔离慢消费者（P1，规模 M，依赖：C05）
 
-- [ ] 状态：待办
+- [x] 状态：完成
 - 对应：方案 §6.3、§8.3；`ShellPage.cs:147-156,227-238`、`AppModel.cs:714-832`
 - 修改：`ShellPage.cs`、`AppModel.cs`、`PerformancePage.cs`、`ProcessPage.cs`、相关测试/探针。
 - 步骤：1) 通知只传递“有更新”版本，UI 拉取最新租约；2) 旧刷新任务/edit 不能回写较新代次；3) 视图/详情/图表通过版本事件刷新而非订阅完整快照无界积压；4) 用阻塞渲染/快速连续发布/暂停恢复测试只处理最新有效数据且 UI 通知数有界。
@@ -384,7 +384,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### D01 ETW 事件版本与时间戳解析（P0，规模 M，依赖：无）
 
-- [ ] 状态：待办
+- [x] 状态：完成
 - 对应：方案 §4.4、§4.8；`EtwProcessLifecycleSource.cs:197-297`、`EtwNetworkSource.cs`、`evntcons.h`/`evntprov.h`
 - 修改：`EtwProcessLifecycleSource.cs`、`EtwNetworkSource.cs`、Interop/测试。
 - 步骤：1) 版本按 SDK `UCHAR` 读取，不带入 Channel/其他字节；2) 使用 `EventHeader.TimeStamp` 基准与 `ClientContext` QPC 换算事件时间，不用回调到达时间；3) 按 version 校验最小长度与字段偏移（Start/Stop 各版本），畸形/短包安全丢弃；4) 用本机 Provider 元数据与固定记录字节构造 v0–v4/v2–v3 样本测试。
@@ -393,7 +393,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### D02 ETW 活性与恢复（P1，规模 M，依赖：D01）
 
-- [ ] 状态：待办
+- [x] 状态：完成
 - 对应：方案 §4.8；`EtwNetworkSource.cs:84-89,155-164,221-232,349-357`、`EtwProcessLifecycleSource.cs:54-61,175-188`
 - 修改：上述 ETW 源、回调上下文/生命周期管理、测试。
 - 步骤：1) 检查 `ProcessTrace` 返回值并及时更新 readiness/错误状态；2) 消费线程退出/外部 StopTrace 原子清句柄、标记不可用、触发恢复；3) 消除静态 `s_active` 单实例的跨实例污染，使用实例上下文或可靠代次；4) Dispose 等待线程并释放会话，测试外部停止、两实例并发、重复启动/停止。
@@ -402,7 +402,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### D03 GPU 活动设备与就绪状态（P1，规模 M，依赖：无）
 
-- [ ] 状态：待办
+- [x] 状态：完成
 - 对应：方案 §4.4；`PdhGpuSource.cs:147-225,291-320`
 - 修改：`PdhGpuSource.cs`、`GpuEngineAggregation.cs`、GPU 测试。
 - 步骤：1) `IsReady` 仅在成功解析有效引擎值且存在活动 LUID 适配器时置真；2) PID 0 不进入进程 GPU 样例；3) LUID/设备变化时重新过滤并清除旧映射；4) 测试仅非活动 LUID、PID 0、有效引擎、空结果；无有效数据时保持缺测而非 0。
@@ -411,7 +411,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### D04 CPU 频率与单核数据（P1，规模 M，依赖：无）
 
-- [ ] 状态：待办
+- [x] 状态：完成
 - 对应：方案 §4.4；`NativeProcessSnapshotSource.cs:349-364`、`CpuFrequencySampler.cs:80-94`、`CpuFrequencySnapshot.cs`
 - 修改：`NativeProcessSnapshotSource.cs`、`CpuFrequencySampler.cs`、`CpuTopologyProbe.cs`、相关测试。
 - 步骤：1) 单核无有效差值/计数倒退返回缺测而非 `0%`；2) CPU 频率首次初始化失败可重置/退避重试，不永久停摆；3) 采样器各值按 source/freshness 保持缺失语义；4) 用固定计数器序列、首次失败后成功、核心离线测试。
@@ -420,7 +420,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### D05 网卡重连与计数器回退（P1，规模 M，依赖：D09）
 
-- [ ] 状态：待办
+- [x] 状态：完成
 - 对应：方案 §4.4、§4.8；`NetworkMetricsSource.cs:75-85`、`NetworkProbe.cs`
 - 修改：`NetworkMetricsSource.cs`、`NetworkProbe.cs`、测试。
 - 步骤：1) 同一接口计数增量倒退时重建基线并标 Unavailable，不输出 `Valid(0)`；2) 接口消失/重现、重连、LUID 变化重置基线；3) 与 D09 一起实现时间戳提交与并发保护；4) 用固定计数序列/接口切换测试。
@@ -429,7 +429,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### D06 统一磁盘容量来源（P1，规模 S，依赖：无）
 
-- [ ] 状态：待办
+- [x] 状态：完成
 - 对应：方案 §4.4；`HardwareInfoSource.cs:597`、`DiskMetricsSource.cs:155`、`DiskProbe.cs:185-196`
 - 修改：`HardwareInfoSource.cs`、`DiskMetricsSource.cs`、相关测试。
 - 步骤：1) 优先采用设备几何 `TotalBytes`，仅缺失时回退卷合计；2) 无卷时不伪造 0；3) 保留物理磁盘标识与逻辑卷关系；4) 用 device=100MiB、卷合计=70MiB 与空卷样本测试。
@@ -438,7 +438,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### D07 蓝牙采集与缓存生命周期（P1，规模 M，依赖：无）
 
-- [ ] 状态：待办
+- [x] 状态：完成
 - 对应：方案 §4.8；`WindowsBluetoothSource.cs`、`WinRtBluetoothCollector.cs`、性能页可见性
 - 修改：`WindowsBluetoothSource.cs`、`WinRtBluetoothCollector.cs`、页面激活状态、测试。
 - 步骤：1) 蓝牙仅性能页可见且窗口不隐藏时主动刷新，离开页面停止；2) 失败/不可用在快照体现，不重置有效旧值和退避；3) 缓存过期状态与 TTL 对齐；4) 测试页面切换、最小化、采集器慢/失败、重新可见。
@@ -447,7 +447,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### D08 服务能力、文件占用与窗口拾取（P1，规模 M，依赖：B11–B13）
 
-- [ ] 状态：待办
+- [x] 状态：完成
 - 对应：方案 §4.4、§4.6–§4.7；`WindowsServiceStore.cs:141`、`WindowsFileOccupancyProbe.cs`、`WindowsWindowService.cs:331-344`
 - 修改：上述文件与集成测试。
 - 步骤：1) 服务 `CanPauseContinue` 用 `SERVICE_ACCEPT_PAUSE_CONTINUE (0x2)`，不再用 `0x10` 或状态短路；2) 文件占用完整传播 partial/退出码/取消；3) 窗口拾取句柄不存 `[ThreadStatic]`，取消/关闭能跨线程关闭遮罩；4) 测试不可暂停服务、部分占用、后台取消拾取、权限不足映射。
@@ -456,7 +456,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### D09 网络基线提交顺序与缓存线程安全（P1，规模 M，依赖：D05）
 
-- [ ] 状态：待办
+- [x] 状态：完成
 - 对应：方案 §4.8；`NetworkMetricsSource.cs:50-125`、`NetworkProbe.cs` 缓存
 - 修改：`NetworkMetricsSource.cs`、`NetworkProbe.cs`、测试。
 - 步骤：1) 成功完成枚举和读取后才提交时间戳/基线；枚举异常不推进 `_lastTimestamp`；2) 共享缓存/静态默认缓存及可变集合加明确所有权或同步，支持并发 ReadAsync；3) 结果计算使用固定时钟注入；4) 测试“成功→抛错→成功”时间差、并发读取、拓扑变化、缓存失效竞态。
@@ -465,7 +465,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### D10 蓝牙异步前缀、失败分类与电量枚举（P1，规模 M，依赖：D07）
 
-- [ ] 状态：待办
+- [x] 状态：完成
 - 对应：方案 §4.8；`WindowsBluetoothSource.cs:55-60,98-153,173-189`、`BluetoothBatteryProbe.cs:157-167`
 - 修改：上述文件、WinRT collector、必要缓存/测试。
 - 步骤：1) SetActive/ReadAsync 不在调用线程同步执行到 WinRT 查找；2) 异常/超时不为 `Success(Unavailable)` 清掉退避；OCE 正确传播/取消；3) `staleAfter` 参数实际生效并暴露 stale 状态；4) 电量设备列表按拓扑变化缓存/按适配器过滤/复用缓冲，限制 LOH 分配；5) 测试慢 collector 不阻塞调用线程、失败保留旧值+递增计数、取消行为、多次刷新分配统计。
@@ -474,7 +474,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### D11 CPU 基准频率优先级与 SMBIOS/容量（P1，规模 M，依赖：D04、D06）
 
-- [ ] 状态：待办
+- [x] 状态：完成
 - 对应：方案 §4.8；`NativeProcessSnapshotSource.cs:540-554`、`HardwareInfoSource.cs:193-221,597`
 - 修改：频率解析、`HardwareInfoSource.cs`、测试。
 - 步骤：1) 初始 Win32 Max 只是临时兜底，后续 PDH `MeasuredBaseMhz` 到达可升级，不反过来覆盖明确 registry/PDH 基频；2) SMBIOS ConfiguredVoltage 缺失（null/0）时按 min/max 回退；扩展尺寸屏蔽保留位；3) 容量、频率、电压缺测返回 null；4) 用首拍无 PDH→次拍有 PDH、SMBIOS length=38、异常尺寸样本测试。
@@ -483,7 +483,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### D12 GPU/WorkUnit 初始化恢复与信任分类（P1，规模 M，依赖：D03）
 
-- [ ] 状态：待办
+- [x] 状态：完成
 - 对应：方案 §4.8；`PdhGpuSource.cs:83-123,445-469`、`PdhWorkUnitSource.cs:48-69,187-220`、`WindowsFileTrust.cs:103-150`
 - 修改：PDH 源、文件信任服务、测试。
 - 步骤：1) PDH 初始化失败可退避重试，不把失败永久锁定为已初始化；`_initStarted`/`_pdhInitialized` 状态一致；2) WorkUnit 初始化失败退避限频避免每拍重试；3) 文件信任把“未签名”“证书/提供程序不可用”“被撤销/验证失败”分开，SHA-256 不可用不静默降级为 Unsigned；4) 测试首次失败后成功、空/错误状态码分类、无签名文件与查询失败区分。
@@ -492,7 +492,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### D13 CLI 采样接入逐进程网络并释放源对象（P1，规模 S，依赖：B16、C08）
 
-- [ ] 状态：待办
+- [x] 状态：完成
 - 对应：方案 §11.6；`CliRunner.cs:983-1026,1237-1244`、`NativeProcessSnapshotSource.cs:68-77`
 - 修改：`CliRunner.cs`、`CliSample`、相关测试/假源。
 - 步骤：1) 在 CLI `SamplingSources` 接入 `EtwNetworkSource`（或与桌面一致的逐进程网络源）并处理权限/不可用状态；2) `CliSample.Dispose`/异常路径释放 `NativeProcessSnapshotSource`、ETW、PDH、磁盘等所有可释放对象；3) 测试 `--cli processes` 网络字段有值/缺测语义、退出不泄漏句柄、权限不足降级不崩溃。
@@ -503,7 +503,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### E01 调整前台主动 GC 策略（P1，规模 M，依赖：A05）
 
-- [ ] 状态：待办
+- [x] 状态：完成
 - 对应：方案 §8.1；`Program.cs:587-625,752-810`
 - 修改：`Program.cs`、UIHost/内存管理相关代码、性能探针/测试。
 - 步骤：1) 前台活动窗口正常操作不触发主动完整 GC/不等待终结器；2) 保留最小化/长期不可见/明确内存压力下的条件回收，阈值以内存压力/缓存释放为主而非仅累计分配；3) 分离图形缓存释放与 GC；4) 对比自然工作集、GC Pause、输入延迟、帧间隔；注入 28MiB 分配不触发前台阻塞作为测试。
@@ -512,7 +512,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### E02 移除 UI 同步文件系统操作（P1，规模 M，依赖：A02）
 
-- [ ] 状态：待办
+- [ ] 状态：部分完成（已落盘项见验证记录 2026-12-28）
 - 对应：方案 §8.2；`StartupPage.cs:434,504-505`、`WindowsFileOccupancyProbe.cs:56-72`、`SettingsStore.cs:123-153`、`Program.cs:1505`
 - 修改：上述文件、`AppModel.Management`、必要时缓存服务与测试。
 - 步骤：1) 启动项目标路径存在性后台探测并按版本缓存，构建阶段只读状态；2) 文件占用查询首次 await 前不检查/枚举目录，整体进工作域；3) 设置归一化/序列化/写盘在后台单写者路径，UI 不等待磁盘；4) 退出保存改有界异步/不阻塞关闭；5) 用假慢文件系统/慢存储接口验证 Build/事件响应不被阻塞。
@@ -593,7 +593,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### E11 统一异步请求代次与原子提交（P0，规模 M，依赖：E04）
 
-- [ ] 状态：待办
+- [ ] 状态：部分完成（已落盘项见验证记录 2026-12-28）
 - 对应：方案 §8.3；`AppModel.History.cs:116-179,330-359`、`AppModel.Management.cs:875-1218`
 - 修改：`AppModel.*.cs`、相关页面/测试。
 - 步骤：1) 为历史加载/回放、详情内容、文件占用/下载进度建立 `RequestContext`（requestId、数据源代次、目标身份、token、范围）；2) 后台聚合完整结果，提交前统一校验并一次性发布；3) 取消/失败/关闭/切换页/切换源均阻止旧结果和 Loading/进度回写；4) 用可控延迟 fake 做 A/B 乱序、关闭后到达、同键重开 ABA、concurrent reload 测试。
@@ -602,7 +602,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### E12 修复排序、悬停、列宽、导航与视图细节（P1，规模 M，依赖：E05、B05）
 
-- [ ] 状态：待办
+- [ ] 状态：部分完成（已落盘项见验证记录 2026-12-28）
 - 对应：方案 §5.5、§8.3；`ProcessViewLogic.cs:692,1309,1824-1892`、`ProcessTable.cs`、`ProcessPage.cs`
 - 修改：`ProcessViewLogic.cs`、`ProcessTable.cs`、`ProcessTablePainter.cs`、`ProcessPage.cs`、测试。
 - 步骤：1) 字符串 N/A 永远置底且升降序一致；组聚合补 `CpuUtilityPercent`，组状态不随排序列漂移；2) 刷新悬停行按 key 重映射不丢失高亮；滚动/卸载清理悬停冻结；3) 列宽调整基于当前完整字典合并，保留隐藏列宽度；4) 修复面板/详情陈旧导航（配合 E08）和复制详情重复 PID；5) 增加升降序、N/A、组聚合、隐藏列往返、悬停刷新/滚动/卸载测试。
@@ -611,7 +611,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### E13 本地化数据隔离、文本缓存与扫描（P1，规模 M，依赖：A06、E05）
 
-- [ ] 状态：待办
+- [ ] 状态：部分完成（已落盘项见验证记录 2026-12-28）
 - 对应：方案 §8.4、§13.3；`Loc.cs:101-125,578`、`ProcessTablePainter.cs:625-630,1531-1559`、`Localization/en.txt`、`ProcessIconCache`/`SensitiveDisplay`
 - 修改：`Loc.cs`、`Overlays`、`ProcessTablePainter.cs`、本地化资源、GoldenShots/测试。
 - 步骤：1) 本地化只作用于静态 UI 文案，进程名/路径/服务名等数据不翻译（模板捕获回传原值）；2) 文本缓存键加入语言/敏感显示模式/视图版本，切换语言立即失效；3) 检查并消除 `en.txt` 重复键，生成唯一性测试；4) 英文扫描覆盖自绘文本/进程名/无障碍标签，`Loc` 加载线程安全、缓存有界；5) 测试中语言切换用 try/finally 恢复。
@@ -629,7 +629,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### E15 无障碍、键盘、拖拽与图标通知（P1，规模 M，依赖：E12）
 
-- [ ] 状态：待办
+- [ ] 状态：部分完成（已落盘项见验证记录 2026-12-28）
 - 对应：方案 §8.3、§8.4；`ProcessTable.cs:847-868,1273-1284,2240-2337`、`ProcessTablePainter.cs:748-771`、`ProcessIconCache.cs`
 - 修改：`ProcessTable.cs`、`ProcessTablePainter.cs`、`ProcessPage.cs`、`ProcessIconCache.cs`、测试。
 - 步骤：1) 分组无障碍标签跟随百分比模式与可见列，不输出固定真实值；2) resizer/表头支持 Tab、方向键、Enter/Space，拖拽期间更新 ARIA 数值；3) 拖动表头时分区行与数据行共用跳列/偏移绘制；4) 图标通知按批次/时间触发且不因持续入队饿死；图标队列有界、过期请求取消，显式释放按 AwAUI 所有权确认；5) 测试键盘全路径、ARIA 值、拖动截图、滚动图标解析与队列上限。
@@ -638,7 +638,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### E16 性能页序列对齐、资源顺序与分配收敛（P1，规模 M，依赖：E09）
 
-- [ ] 状态：待办
+- [ ] 状态：部分完成（已落盘项见验证记录 2026-12-28）
 - 对应：方案 §9.3；`PerformanceHistory.cs`、`PerformancePage.cs:191,301-305,533,543-575,3011-3022`
 - 修改：`PerformanceHistory.cs`、`PerformancePage.cs`、Chart 组件、测试。
 - 步骤：1) 所有序列（核心/NUMA/磁盘/I/O/网络等）在缺失/设备变化时同步补 gap；2) 隐藏资源拖拽保持完整顺序（保留不可见 ID）；3) 评估 NPU 路径是否启用，合并/复用每拍资源集合与列表字典，避免重复 `RefreshLiveData/BuildResources`；4) 清理确认未引用的旧构建函数/助手；5) 用多资源/核心/NUMA/隐藏设备/两拍无变化/缺测测试等长与分配。
@@ -647,7 +647,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### E17 诊断候选、启动影响、GPU 缺测与预算（P1，规模 M，依赖：E03）
 
-- [ ] 状态：待办
+- [x] 状态：完成
 - 对应：方案 §11.5；`DiagnosisService.cs:140-190`、`DiagnosisEngine.cs:374-437`、`StartupImpactService.cs:57-166`、`ProcessMetricsTracker.cs:225-243`
 - 修改：上述诊断文件、模型/测试。
 - 步骤：1) `app.hang` 候选纳入 `Hung` 并正确处理 `Suspended/Frozen`，焦点/可见优先级明确且限数量；2) GPU VRAM-only 分支保留 null 利用率，证据显示 N/A，严重度不按伪造 0；3) 启动影响缺 CPU/内存/磁盘返回未知而非 Low/0，移除未使用 DiskBytes 阈值或补充真实数据；登录锚点用明确可信事件，无锚点标注未知；4) 诊断 dispose 等待进行中分析；5) 测试无响应窗口、VRAM-only、空指标、Explorer 重启/无历史、总预算。
@@ -658,7 +658,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### F01 统一时间区间、覆盖与热层判据（P1，规模 M，依赖：C05、A04）
 
-- [ ] 状态：待办
+- [ ] 状态：部分完成（已落盘项见验证记录 2026-12-28）
 - 对应：方案 §10.4；`HistoryService.cs:16,300-326`、`HotHistoryRing.cs`、`SqliteHistoryStore.cs`
 - 修改：`HotHistoryRing.cs`、`HistoryService.cs`、`Domain/HistoryModels.cs`、诊断/UI 查询与测试。
 - 步骤：1) 全项目统一半开区间 `[from,to)`；2) 热层判断按真实覆盖时间、采样数、源有效性而非仅 600 项/时间常数；3) 修复热环包含结束点 vs SQL 排除差异；4) 诊断查询窗口不得因 +1000 ms 必然绕过热层；5) 测试边界 0/600/601 秒、不同采样间隔、设备/源缺失。
@@ -676,7 +676,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### F03 修复完整分钟聚合（P0，规模 M，依赖：F02、B14）
 
-- [ ] 状态：待办
+- [ ] 状态：部分完成（已落盘项见验证记录 2026-12-28）
 - 对应：方案 §3.3、§10.6；`SqliteHistoryStore.cs:886-923`
 - 修改：`SqliteHistoryStore.cs`、`HistoryService.cs`、测试。
 - 步骤：1) 只聚合已封闭的完整时间桶，重写已有桶采用原子替换/合并而非覆盖；2) 保存加权和+有效时长+峰值+累计字节+样本/缺失计数+首末时间；3) 不把 CPU 峰值写成平均值、不把内存峰值当平均；4) 测试相同数据整批/拆批/跨边界/缺测/PID 复用结果相同，且原始与聚合转换可逆/可验证。
@@ -685,7 +685,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### F04 单写者命令序列（P0，规模 M，依赖：F03、B09）
 
-- [ ] 状态：待办
+- [ ] 状态：部分完成（已落盘项见验证记录 2026-12-28）
 - 对应：方案 §10.2；`SqliteHistoryStore.cs` Writer/Delete/Retention/Aggregate
 - 修改：`SqliteHistoryStore.cs`、`HistoryService.cs`、相关测试。
 - 步骤：1) 所有写操作进入单一 Writer 队列或严格提交栅栏；2) 删除/保留/聚合具有确定顺序与原子结果；3) 控制命令不因采样队列满而丢失，能被 Flush 等待；4) 故障注入：单批失败/磁盘满/取消/关闭，确保状态可恢复不复活数据；5) 测试写入积压后 Delete/Retention 和并发查询。
@@ -703,7 +703,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### F06 消除诊断 601 秒查询绕过热层（P1，规模 S，依赖：F01）
 
-- [ ] 状态：待办
+- [x] 状态：完成
 - 对应：方案 §10.4；`DiagnosisService.cs:94-96`、`HistoryService.cs:16,319`
 - 修改：`DiagnosisService.cs`、`HistoryService.cs`、相关测试/计量。
 - 步骤：1) 对齐诊断时间窗到热层覆盖契约（含结束边界），或改为独立短期滚动聚合；2) 记录诊断命中热层/数据库，测试 601s 请求在完整覆盖下不触发 SQLite；3) 同时检查进程/事件/帧查询语义一致，不通过缩短时间伪造。
@@ -712,7 +712,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### F07 关注进程查询提前过滤（P1，规模 S，依赖：F01、F03）
 
-- [ ] 状态：待办
+- [x] 状态：完成
 - 对应：方案 §10.5；`AppModel.History.cs:239-252`、`HistoryService`/`SqliteHistoryStore`
 - 修改：`HistoryModels.cs` 查询参数、`SqliteHistoryStore.cs`、`HistoryService.cs`、`AppModel.History.cs`、测试。
 - 步骤：1) 查询支持按完整 `ProcessKey` 集合过滤并先于 Top-N；2) 重点关注进程不受 Top20 限制，合并去重；热层和 DB 同语义；3) 测试低占用高内存/非前20进程在“仅关注”显示；空关注集合行为明确。
@@ -748,7 +748,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### F11 保留期活跃生命周期与 `end_utc` 合并（P0，规模 S，依赖：B14）
 
-- [ ] 状态：待办
+- [x] 状态：完成
 - 对应：方案 §10.6；`SqliteHistoryStore.cs:814-817,1551-1563`
 - 修改：`SqliteHistoryStore.cs`、`HistoryService`/测试。
 - 步骤：1) 保留期只删除已结束且 `end_utc < cutoff` 的记录；2) `end_utc` upsert 支持清除错误结束状态，退出时按完整字段补全；3) 测试超期运行、退出后查询、错误结束状态后再次出现、重启恢复；4) 与 F03 聚合/清理顺序验证。
@@ -766,7 +766,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### F13 历史查询边界与状态查询（P1，规模 M，依赖：F05、F03）
 
-- [ ] 状态：待办
+- [ ] 状态：部分完成（已落盘项见验证记录 2026-12-28）
 - 对应：方案 §10.8；`SqliteHistoryStore.cs:340-349,610-663,691-695,968-983`
 - 修改：`SqliteHistoryStore.cs`、查询模型/测试。
 - 步骤：1) 旧 `key_creation=0` 数据删除使用与查询一致的身份解析规则（或显式迁移）；2) `QueryProcessSamplesCore` 排除 PID 0 与其他查询一致；3) 状态查询不再每次扫描 6 个 COUNT，使用维护统计/增量更新/合理缓存；4) schema 版本统一；5) 测试旧库删除、PID0、空/大库状态、schema 读取。
@@ -775,7 +775,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### F14 导入完整性、资源配额、失败语义与清理（P1，规模 M，依赖：F10）
 
-- [ ] 状态：待办
+- [ ] 状态：部分完成（已落盘项见验证记录 2026-12-28）
 - 对应：方案 §10.8；`SqliteHistoryStore.cs:1000-1240`、`LocalDataCleanup.cs`、`JsonRuleStore.cs`
 - 修改：上述文件、导入/导出测试、清理策略。
 - 步骤：1) `.wtrace` 限制 zip entry 解压总量、磁盘剩余空间、临时文件大小；导入库执行 `PRAGMA integrity_check` 与 schema/表结构校验；2) 导出失败统一 `Result.Failure`，不返回伪成功对象；3) 清理策略覆盖 `imports/`、`exports/`、旧临时文件，并保留配额/期限；4) `JsonRuleStore` 保存前执行同 Load 大小限制；5) 测试损坏/超大/压缩炸弹/空间不足/清理只删自有文件。
@@ -784,7 +784,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### F15 历史页请求收敛与 UI 降采样（P1，规模 M，依赖：F07、F08、E11）
 
-- [ ] 状态：待办
+- [ ] 状态：部分完成（已落盘项见验证记录 2026-12-28）
 - 对应：方案 §10.5、§8.3；`AppModel.History.cs:187-320`、`HistoryPage.cs:204-327`
 - 修改：`AppModel.History.cs`、`HistoryPage.cs`、History 模型/测试。
 - 步骤：1) 一次加载的 status/frames/processes/events/compare/sparkline 合并/批量化，正常上限固定；2) 主图/迷你图按像素宽度/时间范围统一降采样一次并复用于 KPI/统计；3) 旧请求由 E11 代次校验原子提交；4) 测试请求计数、大范围/空数据、切换延迟、旧结果覆盖、视觉布局。
@@ -804,7 +804,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### G01 元数据全局队列上限与背压（P1，规模 M，依赖：C05）
 
-- [ ] 状态：待办
+- [ ] 状态：部分完成（已落盘项见验证记录 2026-12-28）
 - 对应：方案 §11.2；`ProcessMetadataService.cs:22-33,223-305,325-354`
 - 修改：`ProcessMetadataService.cs`、调用方/测试。
 - 步骤：1) 排队+执行+重试总量统一上限，不在每次 RequestPrefetch 重置计数；2) 过期 `ProcessKey` 执行前丢弃，可见/选中/详情优先，低优先级淘汰；3) 单键解析超时与取消，服务关闭可中止；4) 用持续新进程、慢解析器、重复请求、大量不可读进程测试内存与队列/延迟有界。
@@ -813,7 +813,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### G02 图标请求批量通知与隔离（P1，规模 M，依赖：G01、E15）
 
-- [ ] 状态：待办
+- [ ] 状态：部分完成（已落盘项见验证记录 2026-12-28）
 - 对应：方案 §8.3、§11.2；`ProcessIconCache.cs:155-164,238-256`、`WindowsProcessIconSource.cs`
 - 修改：`ProcessIconCache.cs`、图标源、UI 订阅者、测试。
 - 步骤：1) 图标请求队列/缓存有界，淘汰遵循资源所有权契约；2) 不再仅在队列为空时通知，按时间/批次节流更新图标；3) 图标解码不阻塞共享元数据域；4) 测试持续滚动、慢图标源、大量唯一图标、卸载/重建与内存回落。
@@ -822,7 +822,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### G03 隔离长时间阻塞工作域（P1，规模 L，依赖：G01、B12、B13）
 
-- [ ] 状态：待办
+- [ ] 状态：部分完成（已落盘项见验证记录 2026-12-28）
 - 对应：方案 §11.1；`BoundedWorkerDispatcher.cs:290-300`、`WorkDomain`、`WindowsWindowService`/`WindowsProcessDiagnosticsService`
 - 修改：`BoundedWorkerDispatcher.cs`、`WorkDomain`、`WindowsPlatformServices`、相关适配器、测试。
 - 步骤：1) 将窗口拾取、进程转储、服务控制、文件占用、普通查询按阻塞性质分域或专用有界槽；2) 禁止队列任务同步等待同域队列/线程；3) 队列满快速拒绝并返回明确 Result，不无限排队；4) 用阻塞拾取/慢转储/并发查询测试其他管理查询仍响应；线程/峰值数量预算记录。
@@ -831,7 +831,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### G04 修复多 Worker 关闭（P0，规模 S，依赖：无）
 
-- [ ] 状态：待办
+- [x] 状态：完成
 - 对应：方案 §11.3；`BoundedWorkerDispatcher.cs:191-265`
 - 修改：`BoundedWorkerDispatcher.cs`、相关测试。
 - 步骤：1) 用可广播停止信号（每 worker 唤醒/锁状态循环）替代一次 `Set`；2) 关闭时正确唤醒空闲/运行中 worker，清理事件句柄，处理队列满；3) 测试多空闲 worker 关闭、任务运行中关闭、队列容量满、取消后结果不提交、重复 Dispose、无残留线程。
@@ -840,7 +840,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### G05 PID、设备、包缓存与泄漏检测淘汰（P1，规模 M，依赖：C08）
 
-- [ ] 状态：待办
+- [ ] 状态：部分完成（已落盘项见验证记录 2026-12-28）
 - 对应：方案 §11.4；`ProcessMetricsTracker._lastPidOwners`、`PerformanceHistory` 设备环、`WindowsPackageIdentity.cs:247-269`、`LeakDetector.cs:50-110`
 - 修改：上述文件、缓存策略/测试。
 - 步骤：1) PID owner 记录按代际/容量/时间清理但保留足够复用防护窗口；2) 消失网卡/GPU/磁盘环按保留期回收，隐藏资源顺序不丢；3) 包清单缓存失效同步移除 `_order` 项，修复容量/淘汰偏差；4) LeakDetector 达 2000 identity 上限先淘汰已退出窗口再接纳新进程，避免淘汰饥饿；5) 用长时间模拟/大量唯一 PID/设备/包/进程身份测试集合上界与效果。
@@ -849,7 +849,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### G06 设置存储单写者、合并与失败可见（P1，规模 M，依赖：E14）
 
-- [ ] 状态：待办
+- [ ] 状态：部分完成（已落盘项见验证记录 2026-12-28）
 - 对应：方案 §8.4；`SettingsStore.cs:120-178`、`JsonRuleStore.cs`
 - 修改：`SettingsStore.cs`、`JsonRuleStore.cs`、调用方/测试。
 - 步骤：1) 保存请求入队单写者，序列化前取得不可变快照，按版本合并较旧请求；2) 写失败返回/记录，不默默丢弃最新设置；保留原文件与 `.tmp-<GUID>` 原子写；3) 统一大小/归一化约束；4) 测试并发更新/慢盘/失败重试/退出最后设置保存与重启回读。
@@ -858,7 +858,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### G07 原生资源统一释放与计量（P1，规模 M，依赖：G03）
 
-- [ ] 状态：待办
+- [ ] 状态：部分完成（已落盘项见验证记录 2026-12-28）
 - 对应：方案 §4.6–§4.8、§11.4；`WindowsPlatformServices.cs:94-102`、各适配器 `Dispose`
 - 修改：平台服务组合、ETW/PDH/WinRT/图标/浮层/文件占用/托盘等资源 owner、测试。
 - 步骤：1) 枚举实现 IDisposable/IAsyncDisposable 的适配器/线程/句柄，统一由组合根按依赖逆序释放；2) 释放可重入且等待后台任务/线程安全；3) 运行 GDI/句柄计数器与重复初始化/关闭循环；4) 注入慢/失败释放测试无残留句柄/线程。
@@ -867,7 +867,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### G08 NativeAOT、实机与长期压力验证（P0，规模 L，依赖：A06、B13、C10、D13、E17、F14、G07）
 
-- [ ] 状态：待办
+- [ ] 状态：部分完成（已落盘项见验证记录 2026-12-28）
 - 对应：方案 §15；`README/AGENTS` 门禁
 - 修改：验证记录/必要探针（不改产品默认行为）。
 - 步骤：1) 运行 §0.2 全部门禁并记录原始输出、hash、AOT 字节/SHA；2) 在 Win10 22H2/19045 与 Win11 23H2+ 实机检查 IPv6/Restart Manager/WinTrust/服务/启动项/可见窗口/GPU/蓝牙；3) 真实 D3D11 与软件渲染、100/150/200% DPI、中英文、浅/暗/高对比；4) 按方案 §15 测试矩阵跑性能/内存/交互/故障/回滚/长跑；5) 对比 A05 基线，超阈值逐项归因；记录已做/未做项，不得以无数据替代。
@@ -876,7 +876,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### G09 设置单写者、模型释放与退出刷新（P1，规模 M，依赖：G06、E14）
 
-- [ ] 状态：待办
+- [ ] 状态：部分完成（已落盘项见验证记录 2026-12-28）
 - 对应：方案 §8.4；`AppModel.cs:1765-1804`、`Program.cs:1474-1536`、`ShellPage.cs:173-199`
 - 修改：`AppModel.cs`、`Program.cs`、`ShellPage.cs`、SettingsStore 调用者与测试。
 - 步骤：1) `AppModel` 使用不可变设置快照，保存请求由专用写者合并，不在 UI 等待磁盘；2) 退出 `FlushAsync/Dispose` 有界等待保存、取消订阅（含 `IconsUpdated`）并释放当前/退休租约；3) 窗口几何退出写入与普通设置统一走同一序列；4) 用慢写/取消/退出/重挂载/重建模型测试无丢失、无泄漏死锁。
@@ -885,7 +885,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### G10 诊断/CLI/MCP/规则生命周期与并发压力验证（P1，规模 M，依赖：B16、E03、G03）
 
-- [ ] 状态：待办
+- [ ] 状态：部分完成（已落盘项见验证记录 2026-12-28）
 - 对应：方案 §11.5–§11.6；`DiagnosisService`、`McpServer`、`CliRunner`、`RuleService`、`CommandDispatcher`
 - 修改：上述文件与测试/压力探针。
 - 步骤：1) 并发生成/取消/Dispose 压力测试诊断、MCP 连接、CLI 采样、规则应用与回滚；2) MCP 单客户异常/超大行/空闲连接/并发请求服务仍响应；3) 规则/CLI/诊断取消后不提交旧结果、不泄漏线程/句柄；4) 确认 nonce 与审计字段在多入口一致；5) 结果无未观察异常/对象已释放异常。
@@ -903,7 +903,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### G12 文档、ADR、指标规格与验证记录收口（P1，规模 S，贯穿各阶段）
 
-- [ ] 状态：待办
+- [x] 状态：完成
 - 对应：方案 §17；`docs/README.md`、`docs/wintask-architecture-design.md`、`docs/wintask-metrics-spec.md`、`docs/wintask-test-performance-plan.md`、`docs/wintask-0.4.0-verification.md`、`docs/adr/`
 - 修改：权威文档、ADR、验证记录、任务状态与索引。
 - 步骤：1) 每个跨模块/语义/权限/数据格式任务先写/更新对应规格与 ADR；2) 阶段完成后把命令、原始数据、失败→通过测试、AOT 产物、未验证项写入验证记录；3) 更新方案与本任务清单勾选状态、实际设计和偏差；4) 运行文档链接/索引守卫并修复本次引入及已影响门禁的入口文档违规（如硬编码测试计数）；5) 验证文档无漂移计数、链接、路径可解析。
