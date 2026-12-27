@@ -19,6 +19,15 @@ internal static unsafe partial class NativeMethods
     [LibraryImport("kernel32.dll", SetLastError = true)]
     internal static partial int GetProcessTimes(nint process, out long creationTime, out long exitTime, out long kernelTime, out long userTime);
 
+    [LibraryImport("kernel32.dll")]
+    internal static partial int QueryPerformanceCounter(out long counter);
+
+    [LibraryImport("kernel32.dll")]
+    internal static partial int QueryPerformanceFrequency(out long frequency);
+
+    [LibraryImport("kernel32.dll")]
+    internal static partial void GetSystemTimePreciseAsFileTime(out long fileTime);
+
     [LibraryImport("kernel32.dll", SetLastError = true)]
     internal static partial int SetPriorityClass(nint process, uint priorityClass);
 

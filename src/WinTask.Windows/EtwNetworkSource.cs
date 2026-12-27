@@ -1,7 +1,9 @@
 using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using WinTask.Domain;
@@ -28,22 +30,31 @@ public sealed unsafe class EtwNetworkSource : IPerProcessNetworkSource, IRateBas
     private const byte TraceLevelVerbose = 5;
     private const int EventTracePropertiesSize = 120;
     private const int EventTraceLogfileSize = 448;
+    private const int EventTraceLogfileContextOffset = 440;
     private const int EventRecordEventIdOffset = 40;
+    private const int EventRecordVersionOffset = 42;
     private const int EventRecordUserDataLengthOffset = 86;
     private const int EventRecordUserDataOffset = 96;
+    private const int EventRecordUserContextOffset = 104;
+    private const int EventRecordHeaderSize = 112;
+    private const long RetryDelayMs = 5_000;
     private static readonly Guid KernelNetworkProvider = new("7dd42a49-5329-4832-8dfd-43d979153a88");
 
-    private static EtwNetworkSource? s_active;
+    // The ETW session name is process-wide; a second local instance must not stop the first
+    // instance's live session. Cross-process stale sessions are still cleaned up on StartTrace.
+    private static EtwNetworkSource? s_sessionOwner;
     private readonly Lock _gate = new();
     private readonly Lock _counterGate = new();
     private readonly TimeProvider _timeProvider;
     private readonly Dictionary<uint, NetworkCounters> _counters = new();
     private ulong _sessionHandle;
     private ulong _traceHandle;
+    private GCHandle _contextHandle;
     private Thread? _thread;
     private long _lastTimestamp;
-    private bool _started;
+    private long _nextStartAttemptAtMs;
     private bool _disposed;
+    private string? _failureCode;
     private string? _failureReason;
 
     public EtwNetworkSource(TimeProvider? timeProvider = null)
@@ -75,21 +86,15 @@ public sealed unsafe class EtwNetworkSource : IPerProcessNetworkSource, IRateBas
                 return ValueTask.FromResult(Result<PerProcessNetworkBatch>.Failure(WinTaskErrorCodes.InvalidState, "ETW source disposed", "etw-network"));
             }
 
-            if (!_started)
-            {
-                _started = true;
-                TryStart();
-            }
-
+            EnsureStartedLocked();
             if (_traceHandle == 0)
             {
                 return ValueTask.FromResult(Result<PerProcessNetworkBatch>.Failure(
-                    WinTaskErrorCodes.AccessDenied,
-                    _failureReason ?? "ETW 每进程网络采集需要管理员权限",
+                    _failureCode ?? WinTaskErrorCodes.SourceFailed,
+                    _failureReason ?? "ETW 每进程网络采集不可用",
                     "etw-network"));
             }
 
-            long nowUnixMs = _timeProvider.GetUtcNow().ToUnixTimeMilliseconds();
             long nowTimestamp = _timeProvider.GetTimestamp();
             double deltaSeconds = _lastTimestamp == 0 ? 0 : _timeProvider.GetElapsedTime(_lastTimestamp, nowTimestamp).TotalSeconds;
             if (!double.IsFinite(deltaSeconds) || deltaSeconds > 10d)
@@ -139,16 +144,42 @@ public sealed unsafe class EtwNetworkSource : IPerProcessNetworkSource, IRateBas
         }
     }
 
-    private void TryStart()
+    private void EnsureStartedLocked()
+    {
+        if (_disposed || _traceHandle != 0)
+        {
+            return;
+        }
+
+        long nowMs = _timeProvider.GetUtcNow().ToUnixTimeMilliseconds();
+        if (_nextStartAttemptAtMs > nowMs)
+        {
+            return;
+        }
+
+        TryStartLocked();
+    }
+
+    private void TryStartLocked()
     {
         if (!WindowsNative.IsProcessElevated())
         {
-            _failureReason = "ETW 每进程网络采集需要管理员权限；标准权限下显示 — 与源健康提示";
+            FailStartLocked(
+                WinTaskErrorCodes.AccessDenied,
+                "ETW 每进程网络采集需要管理员权限；标准权限下显示 — 与源健康提示");
+            return;
+        }
+
+        if (Interlocked.CompareExchange(ref s_sessionOwner, this, null) is not null)
+        {
+            FailStartLocked(
+                WinTaskErrorCodes.SourceFailed,
+                "ETW 网络会话已被另一个实例占用");
             return;
         }
 
         byte[] properties = new byte[2048];
-        byte[] loggerName = System.Text.Encoding.Unicode.GetBytes(SessionName + "\0");
+        byte[] loggerName = Encoding.Unicode.GetBytes(SessionName + "\0");
         fixed (byte* propsPtr = properties)
         {
             FillSessionProperties(propsPtr, loggerName);
@@ -165,10 +196,10 @@ public sealed unsafe class EtwNetworkSource : IPerProcessNetworkSource, IRateBas
 
             if (status != 0)
             {
-                _failureReason = status == 5
-                    ? "ETW 会话需要管理员权限"
-                    : $"无法启动 ETW 会话（Win32 {status}）";
                 _sessionHandle = 0;
+                FailStartLocked(
+                    status == 5 ? WinTaskErrorCodes.AccessDenied : WinTaskErrorCodes.SourceFailed,
+                    status == 5 ? "ETW 会话需要管理员权限" : $"无法启动 ETW 会话（Win32 {status}）");
                 return;
             }
 
@@ -184,33 +215,40 @@ public sealed unsafe class EtwNetworkSource : IPerProcessNetworkSource, IRateBas
                 0);
             if (enabled != 0)
             {
-                _failureReason = $"无法启用 Kernel-Network 提供程序（Win32 {enabled}）";
-                StopSession();
+                FailStartLocked(
+                    WinTaskErrorCodes.SourceFailed,
+                    $"无法启用 Kernel-Network 提供程序（Win32 {enabled}）");
                 return;
             }
         }
 
+        GCHandle contextHandle = GCHandle.Alloc(this, GCHandleType.Normal);
         byte[] logfile = new byte[EventTraceLogfileSize];
-        byte[] nameBytes = System.Text.Encoding.Unicode.GetBytes(SessionName + "\0");
+        byte[] nameBytes = Encoding.Unicode.GetBytes(SessionName + "\0");
+        ulong traceHandle;
         fixed (byte* logfilePtr = logfile)
         fixed (byte* namePtr = nameBytes)
         {
             *(nint*)(logfilePtr + 8) = (nint)namePtr;
             *(uint*)(logfilePtr + 28) = ProcessTraceModeRealTime | ProcessTraceModeEventRecord;
             *(nint*)(logfilePtr + 424) = (nint)(delegate* unmanaged[Stdcall]<nint, void>)&EventRecordCallback;
-            _traceHandle = NativeMethods.OpenTraceW(logfilePtr);
+            *(nint*)(logfilePtr + EventTraceLogfileContextOffset) = GCHandle.ToIntPtr(contextHandle);
+            traceHandle = NativeMethods.OpenTraceW(logfilePtr);
         }
 
-        if (_traceHandle == 0 || _traceHandle == ulong.MaxValue)
+        if (traceHandle == 0 || traceHandle == ulong.MaxValue)
         {
-            _failureReason = "无法打开 ETW 实时跟踪";
-            _traceHandle = 0;
-            StopSession();
+            contextHandle.Free();
+            FailStartLocked(WinTaskErrorCodes.SourceFailed, "无法打开 ETW 实时跟踪");
             return;
         }
 
-        s_active = this;
-        _thread = new Thread(ProcessTraceThread)
+        _contextHandle = contextHandle;
+        _traceHandle = traceHandle;
+        _failureCode = null;
+        _failureReason = null;
+        _nextStartAttemptAtMs = 0;
+        _thread = new Thread(() => ProcessTraceThread(traceHandle))
         {
             IsBackground = true,
             Name = "WinTask-ETW-Network",
@@ -218,46 +256,140 @@ public sealed unsafe class EtwNetworkSource : IPerProcessNetworkSource, IRateBas
         _thread.Start();
     }
 
-    private void ProcessTraceThread()
+    private void FailStartLocked(string code, string reason)
     {
-        ulong handle = _traceHandle;
-        NativeMethods.ProcessTrace(&handle, 1, 0, 0);
+        StopSessionLocked();
+        ReleaseSessionOwner(this);
+        _failureCode = code;
+        _failureReason = reason;
+        _nextStartAttemptAtMs = _timeProvider.GetUtcNow().ToUnixTimeMilliseconds() + RetryDelayMs;
     }
+
+    private void ProcessTraceThread(ulong handle)
+    {
+        uint status = NativeMethods.ProcessTrace(&handle, 1, 0, 0);
+        lock (_gate)
+        {
+            if (_disposed || _traceHandle != handle)
+            {
+                return;
+            }
+
+            _traceHandle = 0;
+            _failureCode = WinTaskErrorCodes.SourceFailed;
+            _failureReason = status == 0
+                ? "ETW 网络跟踪已停止"
+                : $"ETW 网络跟踪异常退出（Win32 {status}）";
+            _nextStartAttemptAtMs = _timeProvider.GetUtcNow().ToUnixTimeMilliseconds() + RetryDelayMs;
+            if (_contextHandle.IsAllocated)
+            {
+                _contextHandle.Free();
+                _contextHandle = default;
+            }
+
+            NativeMethods.CloseTrace(handle);
+            StopSessionLocked();
+            ReleaseSessionOwner(this);
+        }
+    }
+
+    private static void ReleaseSessionOwner(EtwNetworkSource owner) =>
+        Interlocked.CompareExchange(ref s_sessionOwner, null, owner);
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
     private static void EventRecordCallback(nint recordPointer)
     {
-        EtwNetworkSource? source = Volatile.Read(ref s_active);
-        if (source is null || recordPointer == 0)
+        if (recordPointer == 0)
         {
             return;
         }
 
         byte* record = (byte*)recordPointer;
-        ushort eventId = *(ushort*)(record + EventRecordEventIdOffset);
-        ushort userDataLength = *(ushort*)(record + EventRecordUserDataLengthOffset);
+        nint contextPointer = *(nint*)(record + EventRecordUserContextOffset);
+        if (contextPointer == 0)
+        {
+            return;
+        }
+
+        EtwNetworkSource? source;
+        try
+        {
+            source = GCHandle.FromIntPtr(contextPointer).Target as EtwNetworkSource;
+        }
+        catch (InvalidOperationException)
+        {
+            return;
+        }
+
+        if (source is null)
+        {
+            return;
+        }
+
+        ReadOnlySpan<byte> header = new(record, EventRecordHeaderSize);
+        if (!TryReadEventHeader(header, out ushort eventId, out _, out ushort userDataLength))
+        {
+            return;
+        }
+
+        if (userDataLength < 8)
+        {
+            return;
+        }
+
         nint userData = *(nint*)(record + EventRecordUserDataOffset);
-        if (userDataLength < 8 || userData == 0)
+        if (userData == 0)
         {
             return;
         }
 
-        uint pid = *(uint*)userData;
-        uint size = *(uint*)(userData + 4);
-        if (size == 0)
-        {
-            return;
-        }
-
-        // Microsoft-Windows-Kernel-Network byte-count events, each starting with {uint pid, uint size}:
-        // IPv4 TCP send/receive 10/11, IPv6 TCP 26/27, IPv4 UDP 42/43, IPv6 UDP 58/59.
-        // Connect/retransmit/fail/TCPCOPY events carry no new user payload bytes and are not counted.
-        if (!TryClassifyNetworkEvent(eventId, out bool isSend))
+        ReadOnlySpan<byte> payload = new((void*)userData, userDataLength);
+        if (!TryDecodeNetworkEvent(eventId, payload, out uint pid, out uint size, out bool isSend))
         {
             return;
         }
 
         source.Add(pid, size, isSend);
+    }
+
+    internal static bool TryReadEventHeader(
+        ReadOnlySpan<byte> record,
+        out ushort eventId,
+        out byte version,
+        out ushort userDataLength)
+    {
+        eventId = 0;
+        version = 0;
+        userDataLength = 0;
+        if (record.Length < EventRecordHeaderSize)
+        {
+            return false;
+        }
+
+        eventId = BinaryPrimitives.ReadUInt16LittleEndian(record.Slice(EventRecordEventIdOffset, 2));
+        version = record[EventRecordVersionOffset];
+        userDataLength = BinaryPrimitives.ReadUInt16LittleEndian(record.Slice(EventRecordUserDataLengthOffset, 2));
+        return true;
+    }
+
+    internal static bool TryDecodeNetworkEvent(
+        ushort eventId,
+        ReadOnlySpan<byte> payload,
+        out uint pid,
+        out uint size,
+        out bool isSend)
+    {
+        pid = 0;
+        size = 0;
+        isSend = false;
+        if (payload.Length < 8 || !TryClassifyNetworkEvent(eventId, out isSend))
+        {
+            return false;
+        }
+
+        pid = BinaryPrimitives.ReadUInt32LittleEndian(payload);
+        size = BinaryPrimitives.ReadUInt32LittleEndian(payload.Slice(4));
+        return size != 0;
     }
 
     internal static bool TryClassifyNetworkEvent(ushort eventId, out bool isSend)
@@ -318,7 +450,7 @@ public sealed unsafe class EtwNetworkSource : IPerProcessNetworkSource, IRateBas
         }
     }
 
-    private void StopSession()
+    private void StopSessionLocked()
     {
         if (_sessionHandle == 0)
         {
@@ -326,7 +458,7 @@ public sealed unsafe class EtwNetworkSource : IPerProcessNetworkSource, IRateBas
         }
 
         byte[] properties = new byte[2048];
-        byte[] loggerName = System.Text.Encoding.Unicode.GetBytes(SessionName + "\0");
+        byte[] loggerName = Encoding.Unicode.GetBytes(SessionName + "\0");
         fixed (byte* ptr = properties)
         {
             FillSessionProperties(ptr, loggerName);
@@ -338,6 +470,8 @@ public sealed unsafe class EtwNetworkSource : IPerProcessNetworkSource, IRateBas
 
     public void Dispose()
     {
+        Thread? thread;
+        ulong handle;
         lock (_gate)
         {
             if (_disposed)
@@ -346,18 +480,40 @@ public sealed unsafe class EtwNetworkSource : IPerProcessNetworkSource, IRateBas
             }
 
             _disposed = true;
-            if (_traceHandle != 0)
+            handle = _traceHandle;
+            _traceHandle = 0;
+            thread = _thread;
+            _thread = null;
+        }
+
+        if (handle != 0)
+        {
+            NativeMethods.CloseTrace(handle);
+        }
+
+        bool exited = true;
+        if (thread is not null && !ReferenceEquals(thread, Thread.CurrentThread))
+        {
+            exited = thread.Join(TimeSpan.FromSeconds(5));
+        }
+
+        if (!exited)
+        {
+            // The consumer thread still might call back into the GCHandle context; leak the
+            // context instead of freeing it underneath a live callback.
+            return;
+        }
+
+        lock (_gate)
+        {
+            if (_contextHandle.IsAllocated)
             {
-                NativeMethods.CloseTrace(_traceHandle);
-                _traceHandle = 0;
+                _contextHandle.Free();
+                _contextHandle = default;
             }
 
-            if (ReferenceEquals(Volatile.Read(ref s_active), this))
-            {
-                Volatile.Write(ref s_active, null);
-            }
-
-            StopSession();
+            StopSessionLocked();
+            ReleaseSessionOwner(this);
         }
     }
 

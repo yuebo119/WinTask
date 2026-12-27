@@ -1,7 +1,9 @@
 using System;
+using System.Buffers.Binary;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -29,27 +31,73 @@ public sealed unsafe class EtwProcessLifecycleSource : IProcessLifecycleSource
     private const byte TraceLevelVerbose = 5;
     private const int EventTracePropertiesSize = 120;
     private const int EventTraceLogfileSize = 448;
+    private const int EventTraceLogfileContextOffset = 440;
+    private const int EventRecordTimeOffset = 16;
     private const int EventRecordEventIdOffset = 40;
     private const int EventRecordVersionOffset = 42;
     private const int EventRecordUserDataLengthOffset = 86;
     private const int EventRecordUserDataOffset = 96;
+    private const int EventRecordUserContextOffset = 104;
+    private const int EventRecordHeaderSize = 112;
     private const ulong ProcessKeyword = 0x10;
     private const int MaxQueuedEvents = 2048;
+    private const long RetryDelayMs = 5_000;
+    private const long FileTimeEpochOffsetMs = 11_644_473_600_000L;
     private static readonly Guid KernelProcessProvider = new("22fb2cd6-0e7b-422b-a0c7-2fad1fd0e716");
 
-    private static EtwProcessLifecycleSource? s_active;
+    // The ETW session name is process-wide; a second local instance must not stop the first
+    // instance's live session. Cross-process stale sessions are still cleaned up on StartTrace.
+    private static EtwProcessLifecycleSource? s_sessionOwner;
     private readonly Lock _gate = new();
     private readonly ConcurrentQueue<ProcessLifecycleEvent> _events = new();
     private readonly ConcurrentDictionary<uint, ProcessKey> _activeKeys = new();
-    private readonly long _startUnixMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-    private readonly long _startTimestamp = Stopwatch.GetTimestamp();
+    private readonly TimeProvider _timeProvider;
+    private readonly long _qpcBase;
+    private readonly long _qpcFrequency;
+    private readonly long _unixBaseMs;
     private ulong _sessionHandle;
     private ulong _traceHandle;
+    private GCHandle _contextHandle;
     private Thread? _thread;
-    private bool _started;
     private bool _disposed;
+    private long _nextStartAttemptAtMs;
     private string? _failureReason;
     private int _queuedCount;
+
+    public EtwProcessLifecycleSource(TimeProvider? timeProvider = null)
+    {
+        _timeProvider = timeProvider ?? TimeProvider.System;
+
+        long frequency = Stopwatch.Frequency;
+        if (NativeMethods.QueryPerformanceFrequency(out long nativeFrequency) != 0 && nativeFrequency > 0)
+        {
+            frequency = nativeFrequency;
+        }
+
+        long qpc = 0;
+        long fileTime = 0;
+        bool calibrated = NativeMethods.QueryPerformanceCounter(out qpc) != 0
+            && qpc > 0
+            && frequency > 0;
+        if (calibrated)
+        {
+            NativeMethods.GetSystemTimePreciseAsFileTime(out fileTime);
+            calibrated = fileTime > 0;
+        }
+
+        if (calibrated)
+        {
+            _qpcBase = qpc;
+            _qpcFrequency = frequency;
+            _unixBaseMs = (fileTime / 10_000L) - FileTimeEpochOffsetMs;
+        }
+        else
+        {
+            _qpcBase = Stopwatch.GetTimestamp();
+            _qpcFrequency = frequency > 0 ? frequency : 1;
+            _unixBaseMs = _timeProvider.GetUtcNow().ToUnixTimeMilliseconds();
+        }
+    }
 
     public bool IsAvailable
     {
@@ -57,7 +105,7 @@ public sealed unsafe class EtwProcessLifecycleSource : IProcessLifecycleSource
         {
             lock (_gate)
             {
-                EnsureStarted();
+                EnsureStartedLocked();
                 return _traceHandle != 0;
             }
         }
@@ -69,8 +117,8 @@ public sealed unsafe class EtwProcessLifecycleSource : IProcessLifecycleSource
         {
             lock (_gate)
             {
-                EnsureStarted();
-                return _failureReason;
+                EnsureStartedLocked();
+                return _traceHandle != 0 ? null : _failureReason;
             }
         }
     }
@@ -92,22 +140,33 @@ public sealed unsafe class EtwProcessLifecycleSource : IProcessLifecycleSource
         return drained;
     }
 
-    private void EnsureStarted()
+    private void EnsureStartedLocked()
     {
-        if (_started || _disposed)
+        if (_disposed || _traceHandle != 0)
         {
             return;
         }
 
-        _started = true;
-        TryStart();
+        long nowMs = _timeProvider.GetUtcNow().ToUnixTimeMilliseconds();
+        if (_nextStartAttemptAtMs > nowMs)
+        {
+            return;
+        }
+
+        TryStartLocked();
     }
 
-    private void TryStart()
+    private void TryStartLocked()
     {
         if (!WindowsNative.IsProcessElevated())
         {
-            _failureReason = "ETW 进程生命周期采集需要管理员权限；标准权限下退回快照差分";
+            FailStartLocked("ETW 进程生命周期采集需要管理员权限；标准权限下退回快照差分");
+            return;
+        }
+
+        if (Interlocked.CompareExchange(ref s_sessionOwner, this, null) is not null)
+        {
+            FailStartLocked("ETW 进程生命周期会话已被另一个实例占用");
             return;
         }
 
@@ -128,10 +187,10 @@ public sealed unsafe class EtwProcessLifecycleSource : IProcessLifecycleSource
 
             if (status != 0)
             {
-                _failureReason = status == 5
-                    ? "ETW 会话需要管理员权限"
-                    : $"无法启动进程 ETW 会话（Win32 {status}）";
                 _sessionHandle = 0;
+                FailStartLocked(status == 5
+                    ? "ETW 会话需要管理员权限"
+                    : $"无法启动进程 ETW 会话（Win32 {status}）");
                 return;
             }
 
@@ -147,33 +206,37 @@ public sealed unsafe class EtwProcessLifecycleSource : IProcessLifecycleSource
                 0);
             if (enabled != 0)
             {
-                _failureReason = $"无法启用 Kernel-Process 提供程序（Win32 {enabled}）";
-                StopSession();
+                FailStartLocked($"无法启用 Kernel-Process 提供程序（Win32 {enabled}）");
                 return;
             }
         }
 
+        GCHandle contextHandle = GCHandle.Alloc(this, GCHandleType.Normal);
         byte[] logfile = new byte[EventTraceLogfileSize];
         byte[] nameBytes = Encoding.Unicode.GetBytes(SessionName + "\0");
+        ulong traceHandle;
         fixed (byte* logfilePtr = logfile)
         fixed (byte* namePtr = nameBytes)
         {
             *(nint*)(logfilePtr + 8) = (nint)namePtr;
             *(uint*)(logfilePtr + 28) = ProcessTraceModeRealTime | ProcessTraceModeEventRecord;
             *(nint*)(logfilePtr + 424) = (nint)(delegate* unmanaged[Stdcall]<nint, void>)&EventRecordCallback;
-            _traceHandle = NativeMethods.OpenTraceW(logfilePtr);
+            *(nint*)(logfilePtr + EventTraceLogfileContextOffset) = GCHandle.ToIntPtr(contextHandle);
+            traceHandle = NativeMethods.OpenTraceW(logfilePtr);
         }
 
-        if (_traceHandle == 0 || _traceHandle == ulong.MaxValue)
+        if (traceHandle == 0 || traceHandle == ulong.MaxValue)
         {
-            _failureReason = "无法打开进程 ETW 实时跟踪";
-            _traceHandle = 0;
-            StopSession();
+            contextHandle.Free();
+            FailStartLocked("无法打开进程 ETW 实时跟踪");
             return;
         }
 
-        s_active = this;
-        _thread = new Thread(ProcessTraceThread)
+        _contextHandle = contextHandle;
+        _traceHandle = traceHandle;
+        _failureReason = null;
+        _nextStartAttemptAtMs = 0;
+        _thread = new Thread(() => ProcessTraceThread(traceHandle))
         {
             IsBackground = true,
             Name = "WinTask-ETW-Process",
@@ -181,120 +244,389 @@ public sealed unsafe class EtwProcessLifecycleSource : IProcessLifecycleSource
         _thread.Start();
     }
 
-    private void ProcessTraceThread()
+    private void FailStartLocked(string reason)
     {
-        ulong handle = _traceHandle;
-        NativeMethods.ProcessTrace(&handle, 1, 0, 0);
+        StopSessionLocked();
+        ReleaseSessionOwner(this);
+        _failureReason = reason;
+        _nextStartAttemptAtMs = _timeProvider.GetUtcNow().ToUnixTimeMilliseconds() + RetryDelayMs;
     }
+
+    private void ProcessTraceThread(ulong handle)
+    {
+        // With Wnode.ClientContext = QueryPerformanceCounter, ProcessTrace returns once the
+        // session is stopped or the trace handle is closed. A normal return (0) is still a
+        // terminal state for this consumer: mark the source unavailable and allow a later retry.
+        uint status = NativeMethods.ProcessTrace(&handle, 1, 0, 0);
+        lock (_gate)
+        {
+            if (_disposed || _traceHandle != handle)
+            {
+                return;
+            }
+
+            _traceHandle = 0;
+            _failureReason = status == 0
+                ? "ETW 进程跟踪已停止"
+                : $"ETW 进程跟踪异常退出（Win32 {status}）";
+            _nextStartAttemptAtMs = _timeProvider.GetUtcNow().ToUnixTimeMilliseconds() + RetryDelayMs;
+            if (_contextHandle.IsAllocated)
+            {
+                _contextHandle.Free();
+                _contextHandle = default;
+            }
+
+            NativeMethods.CloseTrace(handle);
+            StopSessionLocked();
+            ReleaseSessionOwner(this);
+        }
+    }
+
+    private static void ReleaseSessionOwner(EtwProcessLifecycleSource owner) =>
+        Interlocked.CompareExchange(ref s_sessionOwner, null, owner);
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
     private static void EventRecordCallback(nint recordPointer)
     {
-        EtwProcessLifecycleSource? source = Volatile.Read(ref s_active);
-        if (source is null || recordPointer == 0)
+        if (recordPointer == 0)
         {
             return;
         }
 
         byte* record = (byte*)recordPointer;
-        ushort eventId = *(ushort*)(record + EventRecordEventIdOffset);
-        ushort version = *(ushort*)(record + EventRecordVersionOffset);
-        ushort userDataLength = *(ushort*)(record + EventRecordUserDataLengthOffset);
-        nint userData = *(nint*)(record + EventRecordUserDataOffset);
-        if (userData == 0 || userDataLength < 12 || (eventId != 1 && eventId != 2))
+        nint contextPointer = *(nint*)(record + EventRecordUserContextOffset);
+        if (contextPointer == 0)
         {
             return;
         }
 
-        byte* data = (byte*)userData;
+        EtwProcessLifecycleSource? source;
         try
         {
-            if (eventId == 1)
-            {
-                source.HandleStart(data, userDataLength, version);
-            }
-            else
-            {
-                source.HandleStop(data, userDataLength, version);
-            }
+            source = GCHandle.FromIntPtr(contextPointer).Target as EtwProcessLifecycleSource;
         }
-        catch (AccessViolationException)
+        catch (InvalidOperationException)
         {
-            // Malformed payload from an unexpected provider version; ignore the event.
+            return;
         }
-    }
 
-    private void HandleStart(byte* data, int length, ushort version)
-    {
-        uint pid = *(uint*)data;
+        if (source is null)
+        {
+            return;
+        }
+
+        ReadOnlySpan<byte> header = new(record, EventRecordHeaderSize);
+        if (!TryReadEventHeader(header, out ushort eventId, out byte version, out ushort userDataLength, out long timestamp))
+        {
+            return;
+        }
+
+        if (userDataLength == 0)
+        {
+            return;
+        }
+
+        nint userData = *(nint*)(record + EventRecordUserDataOffset);
+        if (userData == 0)
+        {
+            return;
+        }
+
+        ReadOnlySpan<byte> payload = new((void*)userData, userDataLength);
+        if (!TryParseLifecyclePayload(
+                eventId,
+                version,
+                payload,
+                out bool isStart,
+                out uint pid,
+                out long createFileTime,
+                out uint parentPid,
+                out string? imageName))
+        {
+            return;
+        }
+
         if (pid <= 4)
         {
             return;
         }
 
-        long createFileTime = 0;
-        uint parentPid = 0;
-        int imageOffset = -1;
-        if (version <= 2)
-        {
-            createFileTime = *(long*)(data + 4);
-            parentPid = *(uint*)(data + 12);
-            imageOffset = version == 0 ? 20 : 24;
-        }
-        else
-        {
-            // V3/V4: ProcessID, ProcessSequenceNumber (8-byte aligned), CreateTime,
-            // ParentProcessID, ParentProcessSequenceNumber, SessionID, Flags, elevation fields, SID, ImageName.
-            if (length >= 64)
-            {
-                createFileTime = *(long*)(data + 16);
-                parentPid = *(uint*)(data + 24);
-                int sidOffset = 56;
-                if (sidOffset + 8 <= length)
-                {
-                    byte subAuthorityCount = data[sidOffset + 1];
-                    int sidSize = 8 + (4 * subAuthorityCount);
-                    int candidate = sidOffset + sidSize;
-                    candidate = (candidate + 1) & ~1;
-                    if (candidate < length)
-                    {
-                        imageOffset = candidate;
-                    }
-                }
-            }
-        }
-
-        string imageName = imageOffset >= 0 ? ReadUnicodeString(data, length, imageOffset) : string.Empty;
-        string processName = string.IsNullOrEmpty(imageName) ? "PID " + pid.ToString(System.Globalization.CultureInfo.InvariantCulture) : Path.GetFileName(imageName);
+        long eventUnixMs = source.ConvertEventTimestampToUnixMs(timestamp);
         var key = new ProcessKey(pid, createFileTime);
-        _activeKeys[pid] = key;
-        Enqueue(new ProcessLifecycleEvent(key, processName, parentPid, NowUnixMs(), IsStart: true, string.IsNullOrEmpty(imageName) ? null : imageName));
+        if (isStart)
+        {
+            source._activeKeys[pid] = key;
+        }
+        else if (source._activeKeys.TryRemove(pid, out ProcessKey active))
+        {
+            key = active;
+        }
+
+        string processName = string.IsNullOrEmpty(imageName)
+            ? "PID " + pid.ToString(CultureInfo.InvariantCulture)
+            : Path.GetFileName(imageName);
+        source.Enqueue(new ProcessLifecycleEvent(key, processName, parentPid, eventUnixMs, isStart, imageName));
     }
 
-    private void HandleStop(byte* data, int length, ushort version)
+    internal static bool TryReadEventHeader(
+        ReadOnlySpan<byte> record,
+        out ushort eventId,
+        out byte version,
+        out ushort userDataLength,
+        out long timestamp)
     {
-        uint pid = *(uint*)data;
-        if (pid <= 4)
+        eventId = 0;
+        version = 0;
+        userDataLength = 0;
+        timestamp = 0;
+        if (record.Length < EventRecordHeaderSize)
         {
-            return;
+            return false;
         }
 
-        long createFileTime = length >= 12 ? *(long*)(data + 4) : 0;
-        ProcessKey key = _activeKeys.TryRemove(pid, out ProcessKey active)
-            ? active
-            : new ProcessKey(pid, createFileTime);
-        string imageName = string.Empty;
-        if (version <= 1 && length > 48)
-        {
-            imageName = ReadAnsiString(data, length, 48);
-        }
-
-        string processName = string.IsNullOrEmpty(imageName) ? "PID " + pid.ToString(System.Globalization.CultureInfo.InvariantCulture) : Path.GetFileName(imageName);
-        Enqueue(new ProcessLifecycleEvent(key, processName, 0, NowUnixMs(), IsStart: false, string.IsNullOrEmpty(imageName) ? null : imageName));
+        timestamp = BinaryPrimitives.ReadInt64LittleEndian(record.Slice(EventRecordTimeOffset, 8));
+        eventId = BinaryPrimitives.ReadUInt16LittleEndian(record.Slice(EventRecordEventIdOffset, 2));
+        // EVENT_DESCRIPTOR.Version is a UCHAR immediately after EventId; reading a USHORT would
+        // include Channel and mis-select the payload layout.
+        version = record[EventRecordVersionOffset];
+        userDataLength = BinaryPrimitives.ReadUInt16LittleEndian(record.Slice(EventRecordUserDataLengthOffset, 2));
+        return true;
     }
 
-    private long NowUnixMs() =>
-        _startUnixMs + (long)Stopwatch.GetElapsedTime(_startTimestamp).TotalMilliseconds;
+    internal static bool TryParseLifecyclePayload(
+        ushort eventId,
+        byte version,
+        ReadOnlySpan<byte> data,
+        out bool isStart,
+        out uint pid,
+        out long createFileTime,
+        out uint parentPid,
+        out string? imageName)
+    {
+        isStart = eventId == 1;
+        pid = 0;
+        createFileTime = 0;
+        parentPid = 0;
+        imageName = null;
+        if (eventId is not (1 or 2))
+        {
+            return false;
+        }
+
+        if (eventId == 1)
+        {
+            int imageOffset;
+            switch (version)
+            {
+                case 0:
+                    if (data.Length < 20)
+                    {
+                        return false;
+                    }
+
+                    pid = BinaryPrimitives.ReadUInt32LittleEndian(data);
+                    createFileTime = BinaryPrimitives.ReadInt64LittleEndian(data.Slice(4, 8));
+                    parentPid = BinaryPrimitives.ReadUInt32LittleEndian(data.Slice(12, 4));
+                    imageOffset = 20;
+                    break;
+                case 1:
+                case 2:
+                    if (data.Length < 24)
+                    {
+                        return false;
+                    }
+
+                    pid = BinaryPrimitives.ReadUInt32LittleEndian(data);
+                    createFileTime = BinaryPrimitives.ReadInt64LittleEndian(data.Slice(4, 8));
+                    parentPid = BinaryPrimitives.ReadUInt32LittleEndian(data.Slice(12, 4));
+                    imageOffset = 24;
+                    break;
+                case 3:
+                case 4:
+                    // ProcessID, ProcessSequenceNumber, CreateTime, ParentProcessID,
+                    // ParentProcessSequenceNumber, SessionID, Flags, TokenElevationType,
+                    // TokenIsElevated, MandatoryLabel (SID), ImageName, ...
+                    if (data.Length < 56)
+                    {
+                        return false;
+                    }
+
+                    pid = BinaryPrimitives.ReadUInt32LittleEndian(data);
+                    createFileTime = BinaryPrimitives.ReadInt64LittleEndian(data.Slice(12, 8));
+                    parentPid = BinaryPrimitives.ReadUInt32LittleEndian(data.Slice(20, 4));
+                    const int sidOffset = 48;
+                    int subAuthorityCount = data[sidOffset + 1];
+                    int sidSize = 8 + (4 * subAuthorityCount);
+                    long candidate = (long)sidOffset + sidSize;
+                    if (candidate > data.Length)
+                    {
+                        return false;
+                    }
+
+                    imageOffset = (int)candidate;
+                    break;
+                default:
+                    return false;
+            }
+
+            if (!TryReadUnicodeString(data, imageOffset, out imageName))
+            {
+                return false;
+            }
+
+            return true;
+        }
+
+        int stopImageOffset;
+        switch (version)
+        {
+            case 0:
+                if (data.Length < 48)
+                {
+                    return false;
+                }
+
+                pid = BinaryPrimitives.ReadUInt32LittleEndian(data);
+                createFileTime = BinaryPrimitives.ReadInt64LittleEndian(data.Slice(4, 8));
+                stopImageOffset = 48;
+                break;
+            case 1:
+                if (data.Length < 76)
+                {
+                    return false;
+                }
+
+                pid = BinaryPrimitives.ReadUInt32LittleEndian(data);
+                createFileTime = BinaryPrimitives.ReadInt64LittleEndian(data.Slice(4, 8));
+                stopImageOffset = 76;
+                break;
+            case 2:
+                if (data.Length < 84)
+                {
+                    return false;
+                }
+
+                pid = BinaryPrimitives.ReadUInt32LittleEndian(data);
+                createFileTime = BinaryPrimitives.ReadInt64LittleEndian(data.Slice(12, 8));
+                stopImageOffset = 84;
+                break;
+            default:
+                return false;
+        }
+
+        return TryReadAnsiString(data, stopImageOffset, out imageName);
+    }
+
+    private static bool TryReadUnicodeString(ReadOnlySpan<byte> data, int offset, out string? value)
+    {
+        value = null;
+        if (offset < 0 || offset + 2 > data.Length)
+        {
+            return false;
+        }
+
+        int count = 0;
+        int max = Math.Min((data.Length - offset) / 2, 1025);
+        while (count < max)
+        {
+            int pos = offset + (count * 2);
+            if (pos + 1 >= data.Length)
+            {
+                return false;
+            }
+
+            char c = (char)(data[pos] | (data[pos + 1] << 8));
+            if (c == '\0')
+            {
+                if (count > 0)
+                {
+                    value = Encoding.Unicode.GetString(data.Slice(offset, count * 2));
+                }
+
+                return true;
+            }
+
+            if (c < 0x20 && c != '\t')
+            {
+                return false;
+            }
+
+            if (count >= 1024)
+            {
+                return false;
+            }
+
+            count++;
+        }
+
+        return false;
+    }
+
+    private static bool TryReadAnsiString(ReadOnlySpan<byte> data, int offset, out string? value)
+    {
+        value = null;
+        if (offset < 0 || offset >= data.Length)
+        {
+            return false;
+        }
+
+        int max = Math.Min(data.Length - offset, 1024);
+        for (int count = 0; count < max; count++)
+        {
+            byte b = data[offset + count];
+            if (b == 0)
+            {
+                if (count > 0)
+                {
+                    value = Encoding.ASCII.GetString(data.Slice(offset, count));
+                }
+
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    internal static long ConvertQpcTimestamp(
+        long qpcTimestamp,
+        long qpcBase,
+        long unixBaseMs,
+        long qpcFrequency,
+        long nowQpc,
+        long fallbackUnixMs)
+    {
+        if (qpcTimestamp <= 0 || qpcBase <= 0 || qpcFrequency <= 0)
+        {
+            return fallbackUnixMs;
+        }
+
+        long drift = qpcTimestamp - nowQpc;
+        long maxDrift = qpcFrequency * 86_400L;
+        if (drift > maxDrift || drift < -maxDrift)
+        {
+            return fallbackUnixMs;
+        }
+
+        double elapsedMs = (qpcTimestamp - qpcBase) * 1000.0 / qpcFrequency;
+        if (!double.IsFinite(elapsedMs))
+        {
+            return fallbackUnixMs;
+        }
+
+        return unixBaseMs + (long)Math.Round(elapsedMs);
+    }
+
+    private long ConvertEventTimestampToUnixMs(long qpcTimestamp) =>
+        ConvertQpcTimestamp(
+            qpcTimestamp,
+            _qpcBase,
+            _unixBaseMs,
+            _qpcFrequency,
+            Stopwatch.GetTimestamp(),
+            NowUnixMs());
+
+    private long NowUnixMs() => _timeProvider.GetUtcNow().ToUnixTimeMilliseconds();
 
     private void Enqueue(ProcessLifecycleEvent item)
     {
@@ -307,56 +639,6 @@ public sealed unsafe class EtwProcessLifecycleSource : IProcessLifecycleSource
         }
 
         _events.Enqueue(item);
-    }
-
-    private static string ReadUnicodeString(byte* data, int length, int offset)
-    {
-        if (offset < 0 || offset + 2 > length)
-        {
-            return string.Empty;
-        }
-
-        int chars = 0;
-        int max = (length - offset) / 2;
-        while (chars < max)
-        {
-            char c = *(char*)(data + offset + (chars * 2));
-            if (c == '\0')
-            {
-                break;
-            }
-
-            if (c < 0x20 && c != '\t')
-            {
-                return string.Empty;
-            }
-
-            chars++;
-        }
-
-        if (chars == 0 || chars > 1024)
-        {
-            return string.Empty;
-        }
-
-        return new string((char*)(data + offset), 0, chars);
-    }
-
-    private static string ReadAnsiString(byte* data, int length, int offset)
-    {
-        if (offset < 0 || offset >= length)
-        {
-            return string.Empty;
-        }
-
-        int count = 0;
-        int max = Math.Min(length - offset, 1024);
-        while (count < max && data[offset + count] != 0)
-        {
-            count++;
-        }
-
-        return count == 0 ? string.Empty : Encoding.ASCII.GetString(data + offset, count);
     }
 
     private static void FillSessionProperties(byte* properties, byte[] loggerName)
@@ -378,7 +660,7 @@ public sealed unsafe class EtwProcessLifecycleSource : IProcessLifecycleSource
         }
     }
 
-    private void StopSession()
+    private void StopSessionLocked()
     {
         if (_sessionHandle == 0)
         {
@@ -398,6 +680,8 @@ public sealed unsafe class EtwProcessLifecycleSource : IProcessLifecycleSource
 
     public void Dispose()
     {
+        Thread? thread;
+        ulong handle;
         lock (_gate)
         {
             if (_disposed)
@@ -406,18 +690,41 @@ public sealed unsafe class EtwProcessLifecycleSource : IProcessLifecycleSource
             }
 
             _disposed = true;
-            if (_traceHandle != 0)
+            handle = _traceHandle;
+            _traceHandle = 0;
+            thread = _thread;
+            _thread = null;
+        }
+
+        if (handle != 0)
+        {
+            NativeMethods.CloseTrace(handle);
+        }
+
+        bool exited = true;
+        if (thread is not null && !ReferenceEquals(thread, Thread.CurrentThread))
+        {
+            exited = thread.Join(TimeSpan.FromSeconds(5));
+        }
+
+        if (!exited)
+        {
+            // The consumer thread still might call back into the GCHandle context; leak the
+            // context instead of freeing it underneath a live callback. CloseTrace above should
+            // unblock normal ETW shutdown, so this path is only a last-resort safeguard.
+            return;
+        }
+
+        lock (_gate)
+        {
+            if (_contextHandle.IsAllocated)
             {
-                NativeMethods.CloseTrace(_traceHandle);
-                _traceHandle = 0;
+                _contextHandle.Free();
+                _contextHandle = default;
             }
 
-            if (ReferenceEquals(Volatile.Read(ref s_active), this))
-            {
-                Volatile.Write(ref s_active, null);
-            }
-
-            StopSession();
+            StopSessionLocked();
+            ReleaseSessionOwner(this);
         }
     }
 }
