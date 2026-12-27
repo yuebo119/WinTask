@@ -691,188 +691,231 @@ public static partial class ProcessViewLogic
         var backgroundItems = new List<ViewItem>();
         var windowsItems = new List<ViewItem>();
         var comparer = new TreeMemberComparer { Sort = sort };
-        List<TreeMember>? collapsedScratch = null;
+        var retainedMembers = new List<TreeMember[]>(data.Groups.Count);
         bool searching = query is not null;
-        for (int g = 0; g < data.Groups.Count; g++)
+        try
         {
-            TreeGroup group = data.Groups[g];
-            ProcessSearchMatchField headerMatch = ProcessSearchMatchField.None;
-            ProcessRowView headerSource = default;
-            bool singleWindowApp = group.IsWindowApp && group.Members.Count == 1;
-            bool expanded = searching || (expandedGroups is not null
-                ? expandedGroups.Contains(group.Key)
-                : collapsedGroups is null || !collapsedGroups.Contains(group.Key));
-
-            if (query is null && singleWindowApp)
+            for (int g = 0; g < data.Groups.Count; g++)
             {
-                TreeMember only = group.Members[0];
-                ProcessRow display = WithApplicationTitle(only.Row, group.Key);
-                var singleView = new ProcessRowView(display);
-                appItems.Add(new ViewItem
-                {
-                    SortView = singleView,
-                    FirstIndex = only.Index,
-                    IsGroup = false,
-                    Aggregate = display,
-                    Single = singleView,
-                    Key = group.Key,
-                    IsWindowApp = true,
-                    SearchMatch = ProcessSearchMatchField.None,
-                    SearchMatchSource = only.Row,
-                });
-                continue;
-            }
+                TreeGroup group = data.Groups[g];
+                ProcessSearchMatchField headerMatch = ProcessSearchMatchField.None;
+                ProcessRowView headerSource = default;
+                bool singleWindowApp = group.IsWindowApp && group.Members.Count == 1;
+                bool expanded = searching || (expandedGroups is not null
+                    ? expandedGroups.Contains(group.Key)
+                    : collapsedGroups is null || !collapsedGroups.Contains(group.Key));
 
-            List<TreeMember> members;
-            if (query is not null)
-            {
-                ProcessSearchMatchField wholeField = MatchField(group.Root, query);
-                bool whole = wholeField != ProcessSearchMatchField.None;
-                headerSource = group.Root;
-                if (!whole && group.Primary.IsValid)
+                if (query is null && singleWindowApp)
                 {
-                    wholeField = MatchField(group.Primary, query);
-                    whole = wholeField != ProcessSearchMatchField.None;
-                    headerSource = group.Primary;
+                    TreeMember only = group.Members[0];
+                    ProcessRow display = WithApplicationTitle(only.Row, group.Key);
+                    var singleView = new ProcessRowView(display);
+                    appItems.Add(new ViewItem
+                    {
+                        SortView = singleView,
+                        FirstIndex = only.Index,
+                        IsGroup = false,
+                        Aggregate = display,
+                        Single = singleView,
+                        Key = group.Key,
+                        IsWindowApp = true,
+                        SearchMatch = ProcessSearchMatchField.None,
+                        SearchMatchSource = only.Row,
+                    });
+                    continue;
                 }
 
-                if (whole)
+                TreeMember[] members = s_emptyMembers;
+                int memberCount = 0;
+                bool retainMembers;
+                if (query is not null)
                 {
-                    headerMatch = wholeField;
-                    members = new List<TreeMember>(group.Members.Count);
-                    for (int m = 0; m < group.Members.Count; m++)
+                    ProcessSearchMatchField wholeField = MatchField(group.Root, query);
+                    bool whole = wholeField != ProcessSearchMatchField.None;
+                    headerSource = group.Root;
+                    if (!whole && group.Primary.IsValid)
                     {
-                        TreeMember member = group.Members[m];
-                        ProcessSearchMatchField memberMatch = MatchField(member.Row, query);
-                        members.Add(memberMatch == ProcessSearchMatchField.None
-                            ? member
-                            : member with { SearchMatch = memberMatch });
+                        wholeField = MatchField(group.Primary, query);
+                        whole = wholeField != ProcessSearchMatchField.None;
+                        headerSource = group.Primary;
                     }
+
+                    int capacity = group.Members.Count;
+                    if (whole)
+                    {
+                        headerMatch = wholeField;
+                        memberCount = capacity;
+                        if (memberCount > 0)
+                        {
+                            members = s_treeMemberPool.Rent(memberCount);
+                            for (int m = 0; m < memberCount; m++)
+                            {
+                                TreeMember member = group.Members[m];
+                                ProcessSearchMatchField memberMatch = MatchField(member.Row, query);
+                                members[m] = memberMatch == ProcessSearchMatchField.None
+                                    ? member
+                                    : member with { SearchMatch = memberMatch };
+                            }
+                        }
+                    }
+                    else
+                    {
+                        if (capacity > 0)
+                        {
+                            members = s_treeMemberPool.Rent(capacity);
+                            for (int m = 0; m < capacity; m++)
+                            {
+                                TreeMember member = group.Members[m];
+                                ProcessSearchMatchField memberMatch = MatchField(member.Row, query);
+                                if (memberMatch != ProcessSearchMatchField.None)
+                                {
+                                    members[memberCount++] = member with { SearchMatch = memberMatch };
+                                }
+                            }
+                        }
+                    }
+
+                    if (memberCount == 0)
+                    {
+                        if (capacity > 0)
+                        {
+                            s_treeMemberPool.Return(members, clearArray: true);
+                        }
+
+                        continue;
+                    }
+
+                    SortTreeMembers(members, memberCount, sort, comparer);
+                    retainMembers = true;
                 }
                 else
                 {
-                    members = [];
-                    for (int m = 0; m < group.Members.Count; m++)
+                    memberCount = group.Members.Count;
+                    if (memberCount > 0)
                     {
-                        TreeMember member = group.Members[m];
-                        ProcessSearchMatchField memberMatch = MatchField(member.Row, query);
-                        if (memberMatch != ProcessSearchMatchField.None)
+                        members = s_treeMemberPool.Rent(memberCount);
+                        for (int m = 0; m < memberCount; m++)
                         {
-                            members.Add(member with { SearchMatch = memberMatch });
+                            members[m] = group.Members[m];
                         }
+
+                        SortTreeMembers(members, memberCount, sort, comparer);
+                    }
+
+                    retainMembers = expanded;
+                }
+
+                if (singleWindowApp)
+                {
+                    TreeMember only = members[0];
+                    ProcessRow display = WithApplicationTitle(only.Row, group.Key);
+                    var singleView = new ProcessRowView(display);
+                    ProcessSearchMatchField singleMatch = headerMatch != ProcessSearchMatchField.None ? headerMatch : only.SearchMatch;
+                    appItems.Add(new ViewItem
+                    {
+                        SortView = singleView,
+                        FirstIndex = only.Index,
+                        IsGroup = false,
+                        Aggregate = display,
+                        Single = singleView,
+                        Key = group.Key,
+                        IsWindowApp = true,
+                        SearchMatch = singleMatch,
+                        SearchMatchSource = headerSource.IsValid ? headerSource : only.Row,
+                    });
+                    if (memberCount > 0)
+                    {
+                        s_treeMemberPool.Return(members, clearArray: true);
+                    }
+
+                    continue;
+                }
+
+                ReadOnlySpan<TreeMember> memberSpan = members.AsSpan(0, memberCount);
+                ProcessRowView statusRow = PickStatusRow(group, memberSpan);
+                ProcessRow aggregate = AggregateTree(group, memberSpan, statusRow);
+                int firstIndex = int.MaxValue;
+                for (int m = 0; m < memberCount; m++)
+                {
+                    if (members[m].Index < firstIndex)
+                    {
+                        firstIndex = members[m].Index;
                     }
                 }
 
-                if (members.Count == 0)
+                var item = new ViewItem
+                {
+                    SortView = new ProcessRowView(aggregate),
+                    FirstIndex = firstIndex,
+                    IsGroup = true,
+                    Aggregate = aggregate,
+                    Key = group.Key,
+                    IconKey = PickIconKey(group, memberSpan),
+                    Members = expanded && retainMembers && memberCount > 0 ? members : s_emptyMembers,
+                    MemberCount = memberCount,
+                    IsWindowApp = group.IsWindowApp,
+                    SearchMatch = headerMatch,
+                    SearchMatchSource = headerSource,
+                };
+                if (expanded && retainMembers && memberCount > 0)
+                {
+                    retainedMembers.Add(members);
+                }
+                else if (memberCount > 0)
+                {
+                    s_treeMemberPool.Return(members, clearArray: true);
+                }
+
+                if (group.IsWindowApp)
+                {
+                    appItems.Add(item);
+                }
+                else if (IsWindowsProcess(group.Root))
+                {
+                    windowsItems.Add(item);
+                }
+                else
+                {
+                    backgroundItems.Add(item);
+                }
+            }
+
+            for (int s = 0; s < data.Singles.Count; s++)
+            {
+                SingleRowInfo single = data.Singles[s];
+                if (query is not null && !Matches(single.Row, query))
                 {
                     continue;
                 }
 
-                SortTreeMembers(members, sort, comparer);
-            }
-            else if (expanded)
-            {
-                members = new List<TreeMember>(group.Members.Count);
-                members.AddRange(group.Members);
-                SortTreeMembers(members, sort, comparer);
-            }
-            else
-            {
-                collapsedScratch ??= new List<TreeMember>(8);
-                collapsedScratch.Clear();
-                collapsedScratch.AddRange(group.Members);
-                members = collapsedScratch;
-                SortTreeMembers(members, sort, comparer);
-            }
-
-            if (singleWindowApp)
-            {
-                TreeMember only = members[0];
-                ProcessRow display = WithApplicationTitle(only.Row, group.Key);
-                var singleView = new ProcessRowView(display);
-                ProcessSearchMatchField singleMatch = headerMatch != ProcessSearchMatchField.None ? headerMatch : only.SearchMatch;
-                appItems.Add(new ViewItem
+                bool isWindows = IsWindowsProcess(single.Row);
+                string singleKey = model.TryGetRowGroupKey(single.Row.Key, out string resolvedSingleKey)
+                    ? resolvedSingleKey
+                    : GroupKeyOf(single.Row, ProcessGroupingMode.AppIdentityTree);
+                ViewItem item = SingleViewItem(single.Row, single.Index, isWindows, ProcessGroupingMode.AppIdentityTree, query, singleKey);
+                if (isWindows)
                 {
-                    SortView = singleView,
-                    FirstIndex = only.Index,
-                    IsGroup = false,
-                    Aggregate = display,
-                    Single = singleView,
-                    Key = group.Key,
-                    IsWindowApp = true,
-                    SearchMatch = singleMatch,
-                    SearchMatchSource = headerSource.IsValid ? headerSource : only.Row,
-                });
-                continue;
-            }
-
-            ProcessRowView statusRow = PickStatusRow(group, members);
-            ProcessRow aggregate = AggregateTree(group, members, statusRow);
-            int firstIndex = int.MaxValue;
-            for (int m = 0; m < members.Count; m++)
-            {
-                if (members[m].Index < firstIndex)
+                    windowsItems.Add(item);
+                }
+                else if (single.Row.HasVisibleWindow)
                 {
-                    firstIndex = members[m].Index;
+                    appItems.Add(item);
+                }
+                else
+                {
+                    backgroundItems.Add(item);
                 }
             }
 
-            var item = new ViewItem
-            {
-                SortView = new ProcessRowView(aggregate),
-                FirstIndex = firstIndex,
-                IsGroup = true,
-                Aggregate = aggregate,
-                Key = group.Key,
-                IconKey = PickIconKey(group, members),
-                Members = expanded && !ReferenceEquals(members, collapsedScratch) ? members : s_emptyMembers,
-                MemberCount = members.Count,
-                IsWindowApp = group.IsWindowApp,
-                SearchMatch = headerMatch,
-                SearchMatchSource = headerSource,
-            };
-            if (group.IsWindowApp)
-            {
-                appItems.Add(item);
-            }
-            else if (IsWindowsProcess(group.Root))
-            {
-                windowsItems.Add(item);
-            }
-            else
-            {
-                backgroundItems.Add(item);
-            }
+            return EmitItems(appItems, backgroundItems, windowsItems, sort, collapsedGroups, expandedGroups, query is not null, ProcessGroupingMode.AppIdentityTree, partitionMode);
         }
-
-        for (int s = 0; s < data.Singles.Count; s++)
+        finally
         {
-            SingleRowInfo single = data.Singles[s];
-            if (query is not null && !Matches(single.Row, query))
+            for (int i = 0; i < retainedMembers.Count; i++)
             {
-                continue;
-            }
-
-            bool isWindows = IsWindowsProcess(single.Row);
-            string singleKey = model.TryGetRowGroupKey(single.Row.Key, out string resolvedSingleKey)
-                ? resolvedSingleKey
-                : GroupKeyOf(single.Row, ProcessGroupingMode.AppIdentityTree);
-            ViewItem item = SingleViewItem(single.Row, single.Index, isWindows, ProcessGroupingMode.AppIdentityTree, query, singleKey);
-            if (isWindows)
-            {
-                windowsItems.Add(item);
-            }
-            else if (single.Row.HasVisibleWindow)
-            {
-                appItems.Add(item);
-            }
-            else
-            {
-                backgroundItems.Add(item);
+                s_treeMemberPool.Return(retainedMembers[i], clearArray: true);
             }
         }
-
-        return EmitItems(appItems, backgroundItems, windowsItems, sort, collapsedGroups, expandedGroups, query is not null, ProcessGroupingMode.AppIdentityTree, partitionMode);
     }
 
     private static bool HasUserPackageIdentity(ProcessRowView row)

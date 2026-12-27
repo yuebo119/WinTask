@@ -19,6 +19,7 @@ public sealed class ProcessTable : Component
 {
     private const int SemanticPoolSize = 64;
     private const int DefaultViewportHeight = 800;
+    private const int MaxAriaLabelCacheEntries = 1024;
 
     private readonly ProcessTablePainter _painter = new();
     private readonly Ref<Element> _rootRef = new();
@@ -26,6 +27,12 @@ public sealed class ProcessTable : Component
     private readonly Ref<Element> _scrollRef = new();
     private readonly Ref<Element>[] _a11yRefs = new Ref<Element>[SemanticPoolSize];
     private readonly int[] _semanticSlots = new int[SemanticPoolSize];
+    private readonly string?[] _semanticLabels = new string?[SemanticPoolSize];
+    private readonly bool[] _semanticSelected = new bool[SemanticPoolSize];
+    private readonly int[] _semanticSetSizes = new int[SemanticPoolSize];
+    private readonly Dictionary<AriaLabelKey, LinkedListNode<AriaLabelCacheEntry>> _ariaLabelCache = new();
+    private readonly LinkedList<AriaLabelCacheEntry> _ariaLabelOrder = new();
+    private bool _ariaRegionEnglish;
     private readonly Action<DrawingSurfacePaintContext> _drawDelegate;
     private ProcessColumnKey? _resizeKey;
     private double _resizeStartX;
@@ -84,10 +91,12 @@ public sealed class ProcessTable : Component
     public ProcessTable()
     {
         _drawDelegate = ctx => _painter.Paint(ctx, this);
+        _ariaRegionEnglish = Loc.IsEnglish;
         for (int i = 0; i < SemanticPoolSize; i++)
         {
             _a11yRefs[i] = new Ref<Element>();
             _semanticSlots[i] = -1;
+            _semanticSetSizes[i] = -1;
         }
 
         for (int i = 0; i < _ghostRefs.Length; i++)
@@ -473,6 +482,7 @@ public sealed class ProcessTable : Component
             {
                 ProcessViewRow viewRow = Rows[rowIndex];
                 bool selected = viewRow.IsProcess && Selected.Contains(viewRow.Key);
+                string label = GetRowAccessibleLabel(viewRow);
                 var rowNode = new Div
                 {
                     Class = "wt-pt-a11y-row",
@@ -483,7 +493,7 @@ public sealed class ProcessTable : Component
                 rowNode.Attributes["part"] = "item";
                 rowNode.Attributes["aria-posinset"] = (rowIndex + 1).ToString(CultureInfo.InvariantCulture);
                 rowNode.Attributes["aria-setsize"] = Rows.Length.ToString(CultureInfo.InvariantCulture);
-                rowNode.Attributes["aria-label"] = BuildRowAccessibleLabel(viewRow);
+                rowNode.Attributes["aria-label"] = label;
                 if (selected)
                 {
                     rowNode.Attributes["aria-selected"] = "true";
@@ -491,6 +501,9 @@ public sealed class ProcessTable : Component
 
                 nodes.Add(rowNode);
                 _semanticSlots[slot] = rowIndex;
+                _semanticLabels[slot] = label;
+                _semanticSelected[slot] = selected;
+                _semanticSetSizes[slot] = Rows.Length;
             }
             else
             {
@@ -501,6 +514,9 @@ public sealed class ProcessTable : Component
                     Role = Role.Row,
                     Style = "display:none;",
                 });
+                _semanticLabels[slot] = null;
+                _semanticSelected[slot] = false;
+                _semanticSetSizes[slot] = -1;
             }
         }
 
@@ -624,6 +640,9 @@ public sealed class ProcessTable : Component
                 }
 
                 _semanticSlots[slot] = -1;
+                _semanticLabels[slot] = null;
+                _semanticSelected[slot] = false;
+                _semanticSetSizes[slot] = -1;
             }
         }
 
@@ -651,12 +670,156 @@ public sealed class ProcessTable : Component
                 element.SetStyleOverride("top", (rowIndex * rowHeight).ToString(CultureInfo.InvariantCulture) + "px");
             }
 
-            element.SetAttributeOverride("aria-setsize", setSize);
-            element.SetAttributeOverride("aria-label", BuildRowAccessibleLabel(viewRow));
-            element.SetAttributeOverride("aria-selected", selected ? "true" : string.Empty);
+            if (!sameSlot || _semanticSetSizes[slot] != rows.Length)
+            {
+                element.SetAttributeOverride("aria-setsize", setSize);
+                _semanticSetSizes[slot] = rows.Length;
+            }
+
+            string label = GetRowAccessibleLabel(viewRow);
+            if (!sameSlot || !string.Equals(_semanticLabels[slot], label, StringComparison.Ordinal))
+            {
+                element.SetAttributeOverride("aria-label", label);
+                _semanticLabels[slot] = label;
+            }
+
+            if (!sameSlot || _semanticSelected[slot] != selected)
+            {
+                element.SetAttributeOverride("aria-selected", selected ? "true" : string.Empty);
+                _semanticSelected[slot] = selected;
+            }
+
             _semanticSlots[slot] = rowIndex;
         }
     }
+
+    private void InvalidateAriaLabelCache()
+    {
+        _ariaLabelCache.Clear();
+        _ariaLabelOrder.Clear();
+    }
+
+    private string GetRowAccessibleLabel(ProcessViewRow viewRow)
+    {
+        if (_ariaRegionEnglish != Loc.IsEnglish)
+        {
+            _ariaRegionEnglish = Loc.IsEnglish;
+            InvalidateAriaLabelCache();
+        }
+
+        var key = new AriaLabelKey(viewRow.Kind, viewRow.Key, viewRow.GroupKey);
+        ulong signature = ComputeAriaSignature(viewRow);
+        if (_ariaLabelCache.TryGetValue(key, out LinkedListNode<AriaLabelCacheEntry>? node))
+        {
+            if (node.Value.Signature == signature)
+            {
+                if (!ReferenceEquals(node, _ariaLabelOrder.Last))
+                {
+                    _ariaLabelOrder.Remove(node);
+                    _ariaLabelOrder.AddLast(node);
+                }
+
+                return node.Value.Label;
+            }
+
+            string updated = BuildRowAccessibleLabel(viewRow);
+            node.Value = new AriaLabelCacheEntry(key, signature, updated);
+            _ariaLabelOrder.Remove(node);
+            _ariaLabelOrder.AddLast(node);
+            return updated;
+        }
+
+        string label = BuildRowAccessibleLabel(viewRow);
+        if (_ariaLabelCache.Count >= MaxAriaLabelCacheEntries && _ariaLabelOrder.First is { } oldest)
+        {
+            _ariaLabelCache.Remove(oldest.Value.Key);
+            _ariaLabelOrder.RemoveFirst();
+        }
+
+        LinkedListNode<AriaLabelCacheEntry> created = _ariaLabelOrder.AddLast(new AriaLabelCacheEntry(key, signature, label));
+        _ariaLabelCache[key] = created;
+        return label;
+    }
+
+    private static ulong ComputeAriaSignature(ProcessViewRow viewRow)
+    {
+        var first = new HashCode();
+        first.Add(0x51A7E3);
+        AddAriaSignature(ref first, viewRow);
+        var second = new HashCode();
+        second.Add(0x9E3779B9);
+        AddAriaSignature(ref second, viewRow);
+        return ((ulong)(uint)first.ToHashCode() << 32) | (uint)second.ToHashCode();
+    }
+
+    private static void AddAriaSignature(ref HashCode hash, ProcessViewRow viewRow)
+    {
+        hash.Add((int)viewRow.Kind);
+        hash.Add(viewRow.Key);
+        hash.Add(viewRow.Depth);
+        hash.Add(viewRow.ChildCount);
+        hash.Add(viewRow.IsExpanded);
+        hash.Add(viewRow.GroupKey, StringComparer.Ordinal);
+        hash.Add((int)viewRow.GroupReason);
+        hash.Add((int)viewRow.SearchMatchField);
+        AddRowAriaSignature(ref hash, viewRow.Row);
+        if (viewRow.SearchMatchSource.IsValid)
+        {
+            AddRowAriaSignature(ref hash, viewRow.SearchMatchSource);
+        }
+    }
+
+    private static void AddRowAriaSignature(ref HashCode hash, ProcessRowView row)
+    {
+        hash.Add(row.Key);
+        hash.Add(row.Name, StringComparer.Ordinal);
+        hash.Add(row.Status, StringComparer.Ordinal);
+        hash.Add(row.CpuPercent);
+        hash.Add(row.CpuUtilityPercent);
+        hash.Add(row.MemoryBytes);
+        hash.Add(row.DiskBytesPerSecond);
+        hash.Add(row.NetworkMbps);
+        hash.Add(row.GpuPercent);
+        hash.Add(row.Power);
+        hash.Add(row.Path, StringComparer.Ordinal);
+        hash.Add(row.GroupName, StringComparer.Ordinal);
+        hash.Add(row.GpuEngine, StringComparer.Ordinal);
+        hash.Add(row.ParentPid);
+        hash.Add(row.ThreadCount);
+        hash.Add(row.HandleCount);
+        hash.Add(row.UserName, StringComparer.Ordinal);
+        hash.Add(row.CommandLine, StringComparer.Ordinal);
+        hash.Add(row.Publisher, StringComparer.Ordinal);
+        hash.Add(row.Signature, StringComparer.Ordinal);
+        hash.Add(row.WorkingSetBytes);
+        hash.Add(row.CommitBytes);
+        hash.Add(row.ReadBytesPerSecond);
+        hash.Add(row.WriteBytesPerSecond);
+        hash.Add(row.OtherBytesPerSecond);
+        hash.Add(row.ReadOperationsPerSecond);
+        hash.Add(row.WriteOperationsPerSecond);
+        hash.Add(row.OtherOperationsPerSecond);
+        hash.Add(row.NetworkSendBytesPerSecond);
+        hash.Add(row.NetworkReceiveBytesPerSecond);
+        hash.Add(row.GpuDedicatedMemoryBytes);
+        hash.Add(row.PriorityClass);
+        hash.Add(row.SessionId);
+        hash.Add(row.Flags);
+        hash.Add(row.Is32Bit);
+        hash.Add(row.IsCritical);
+        hash.Add(row.UserSid, StringComparer.Ordinal);
+        hash.Add(row.DisplayName, StringComparer.Ordinal);
+        hash.Add(row.ApplicationName, StringComparer.Ordinal);
+        hash.Add(row.PackageGroupKey, StringComparer.Ordinal);
+        hash.Add(row.PackageLogoPath, StringComparer.Ordinal);
+        hash.Add(row.GroupKey, StringComparer.Ordinal);
+        hash.Add((int)row.IdentitySource);
+        hash.Add(row.WorkUnitOwnerPid);
+    }
+
+    private readonly record struct AriaLabelKey(ProcessViewRowKind Kind, ProcessKey Key, string GroupKey);
+
+    private readonly record struct AriaLabelCacheEntry(AriaLabelKey Key, ulong Signature, string Label);
 
     private string BuildRowAccessibleLabel(ProcessViewRow viewRow)
     {
@@ -893,6 +1056,16 @@ public sealed class ProcessTable : Component
         bool highContrast,
         AccentColor accent)
     {
+        bool regionChanged = !string.Equals(SearchText, searchText, StringComparison.Ordinal)
+            || !ColumnsEqual(Columns, columns)
+            || ResourcePercentMode != resourcePercentMode
+            || !TotalMemoryBytes.Equals(totalMemoryBytes)
+            || !TotalNetworkCapacityMbps.Equals(totalNetworkCapacityMbps);
+        if (regionChanged)
+        {
+            InvalidateAriaLabelCache();
+        }
+
         Model = model;
         Rows = rows;
         SearchText = searchText;
@@ -1003,6 +1176,16 @@ public sealed class ProcessTable : Component
 
         bool rowsChanged = !ReferenceEquals(Rows, table.Rows);
         bool layoutChanged = !ReferenceEquals(Columns, table.Columns) || !ReferenceEquals(Widths, table.Widths);
+        bool regionChanged = layoutChanged
+            || !string.Equals(SearchText, table.SearchText, StringComparison.Ordinal)
+            || ResourcePercentMode != table.ResourcePercentMode
+            || !TotalMemoryBytes.Equals(table.TotalMemoryBytes)
+            || !TotalNetworkCapacityMbps.Equals(table.TotalNetworkCapacityMbps);
+        if (regionChanged)
+        {
+            InvalidateAriaLabelCache();
+        }
+
         Model = table.Model;
         Rows = table.Rows;
         SearchText = table.SearchText;

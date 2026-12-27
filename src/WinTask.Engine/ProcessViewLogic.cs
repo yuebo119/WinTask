@@ -1,4 +1,5 @@
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
@@ -66,12 +67,79 @@ public readonly record struct ProcessViewRow(
 /// </summary>
 public static partial class ProcessViewLogic
 {
+    private static readonly ArrayPool<ProcessRowView> s_rowViewPool = ArrayPool<ProcessRowView>.Shared;
+    private static readonly ArrayPool<int> s_indexPool = ArrayPool<int>.Shared;
+    private static readonly ArrayPool<ProcessViewRow> s_viewRowPool = ArrayPool<ProcessViewRow>.Shared;
+    private static readonly ArrayPool<TreeMember> s_treeMemberPool = ArrayPool<TreeMember>.Shared;
+
     public static ProcessRowView[] FilterAndSort(IReadOnlyList<ProcessRowView> rows, string? search, ProcessSort sort)
     {
         ArgumentNullException.ThrowIfNull(rows);
-        List<ProcessRowView> filtered = Filter(rows, search);
-        SortRows(filtered, sort);
-        return filtered.ToArray();
+        string? query = NormalizeQuery(search);
+        int count = rows.Count;
+        if (count == 0)
+        {
+            return [];
+        }
+
+        ProcessRowView[] buffer = s_rowViewPool.Rent(count);
+        int matched = 0;
+        int[]? indices = null;
+        try
+        {
+            if (query is null)
+            {
+                for (int i = 0; i < count; i++)
+                {
+                    buffer[matched++] = rows[i];
+                }
+            }
+            else
+            {
+                for (int i = 0; i < count; i++)
+                {
+                    ProcessRowView row = rows[i];
+                    if (MatchField(row, query) != ProcessSearchMatchField.None)
+                    {
+                        buffer[matched++] = row;
+                    }
+                }
+            }
+
+            if (matched == 0)
+            {
+                return [];
+            }
+
+            if (matched == 1)
+            {
+                return [buffer[0]];
+            }
+
+            indices = s_indexPool.Rent(matched);
+            for (int i = 0; i < matched; i++)
+            {
+                indices[i] = i;
+            }
+
+            Array.Sort(indices, 0, matched, new RowViewIndexComparer(buffer, sort));
+            var result = new ProcessRowView[matched];
+            for (int i = 0; i < matched; i++)
+            {
+                result[i] = buffer[indices[i]];
+            }
+
+            return result;
+        }
+        finally
+        {
+            Array.Clear(buffer, 0, matched);
+            s_rowViewPool.Return(buffer);
+            if (indices is not null)
+            {
+                s_indexPool.Return(indices);
+            }
+        }
     }
 
     /// <summary>Compatibility overload for unit tests/synthetic <see cref="ProcessRow"/> arrays.</summary>
@@ -113,17 +181,32 @@ public static partial class ProcessViewLogic
             return BuildUnifiedAppIdentityTreeView(rows, model, query, sort, collapsedGroups, expandedGroups, partitionMode);
         }
 
-        List<ProcessRowView> filtered = Filter(rows, query);
-        if (filtered.Count == 0)
+        IReadOnlyList<ProcessRowView> source;
+        if (query is null)
+        {
+            source = rows;
+        }
+        else
+        {
+            List<ProcessRowView> filtered = Filter(rows, query);
+            if (filtered.Count == 0)
+            {
+                return [];
+            }
+
+            source = filtered;
+        }
+
+        if (source.Count == 0)
         {
             return [];
         }
 
         return mode switch
         {
-            ProcessViewMode.Apps => BuildAppsView(filtered, query, sort, collapsedGroups, expandedGroups, groupingMode, partitionMode),
-            ProcessViewMode.Tree => BuildTreeView(filtered, sort, collapsedProcesses, expandedProcesses, groupingMode, query),
-            _ => BuildListView(filtered, sort, groupingMode, query),
+            ProcessViewMode.Apps => BuildAppsView(source, query, sort, collapsedGroups, expandedGroups, groupingMode, partitionMode),
+            ProcessViewMode.Tree => BuildTreeView(source, sort, collapsedProcesses, expandedProcesses, groupingMode, query),
+            _ => BuildListView(source, sort, groupingMode, query),
         };
     }
 
@@ -156,23 +239,55 @@ public static partial class ProcessViewLogic
         return views;
     }
 
-    private static ProcessViewRow[] BuildListView(List<ProcessRowView> rows, ProcessSort sort, ProcessGroupingMode groupingMode, string? query)
+    private static ProcessViewRow[] BuildListView(IReadOnlyList<ProcessRowView> rows, ProcessSort sort, ProcessGroupingMode groupingMode, string? query)
     {
-        SortRows(rows, sort);
-        var result = new ProcessViewRow[rows.Count];
-        for (int i = 0; i < rows.Count; i++)
+        int count = rows.Count;
+        if (count == 0)
         {
-            ProcessRowView row = rows[i];
-            result[i] = new ProcessViewRow(ProcessViewRowKind.Process, row, 0, 0, true, GroupKeyOf(row, groupingMode))
-            {
-                SearchMatchField = query is null ? ProcessSearchMatchField.None : MatchField(row, query),
-                SearchMatchSource = row,
-                IconColorKey = IconColorKeyFor(row),
-            };
+            return [];
         }
 
-        return result;
+        if (count == 1)
+        {
+            ProcessRowView only = rows[0];
+            return [CreateListRow(only, groupingMode, query)];
+        }
+
+        ProcessRowView[] buffer = s_rowViewPool.Rent(count);
+        int[] indices = s_indexPool.Rent(count);
+        try
+        {
+            for (int i = 0; i < count; i++)
+            {
+                buffer[i] = rows[i];
+                indices[i] = i;
+            }
+
+            Array.Sort(indices, 0, count, new RowViewIndexComparer(buffer, sort));
+            var result = new ProcessViewRow[count];
+            for (int i = 0; i < count; i++)
+            {
+                ProcessRowView row = buffer[indices[i]];
+                result[i] = CreateListRow(row, groupingMode, query);
+            }
+
+            return result;
+        }
+        finally
+        {
+            Array.Clear(buffer, 0, count);
+            s_rowViewPool.Return(buffer);
+            s_indexPool.Return(indices);
+        }
     }
+
+    private static ProcessViewRow CreateListRow(ProcessRowView row, ProcessGroupingMode groupingMode, string? query) =>
+        new(ProcessViewRowKind.Process, row, 0, 0, true, GroupKeyOf(row, groupingMode))
+        {
+            SearchMatchField = query is null ? ProcessSearchMatchField.None : MatchField(row, query),
+            SearchMatchSource = row,
+            IconColorKey = IconColorKeyFor(row),
+        };
 
     /// <summary>
     /// Classifies a process as a Windows process without a real visible app window:
@@ -204,7 +319,7 @@ public static partial class ProcessViewLogic
     }
 
     private static ProcessViewRow[] BuildAppsView(
-        List<ProcessRowView> rows,
+        IReadOnlyList<ProcessRowView> rows,
         string? query,
         ProcessSort sort,
         IReadOnlySet<string>? collapsedGroups,
@@ -309,14 +424,14 @@ public static partial class ProcessViewLogic
             else
             {
                 ProcessRow aggregate = Aggregate(key, members);
-                var groupMembers = new List<TreeMember>(members.Count);
+                var groupMembers = new TreeMember[members.Count];
                 for (int m = 0; m < members.Count; m++)
                 {
                     ProcessSearchMatchField memberMatch = query is null ? ProcessSearchMatchField.None : MatchField(members[m], query);
-                    groupMembers.Add(new TreeMember(members[m], ProcessGroupReason.SameExecutable, indexByKey[members[m].Key])
+                    groupMembers[m] = new TreeMember(members[m], ProcessGroupReason.SameExecutable, indexByKey[members[m].Key])
                     {
                         SearchMatch = memberMatch,
-                    });
+                    };
                 }
 
                 appItems.Add(new ViewItem
@@ -328,7 +443,7 @@ public static partial class ProcessViewLogic
                     Key = key,
                     IconKey = members[0].Key,
                     Members = groupMembers,
-                    MemberCount = groupMembers.Count,
+                    MemberCount = groupMembers.Length,
                     IsWindowApp = true,
                 });
             }
@@ -378,7 +493,7 @@ public static partial class ProcessViewLogic
     }
 
     private static ProcessViewRow[] BuildTreeView(
-        List<ProcessRowView> rows,
+        IReadOnlyList<ProcessRowView> rows,
         ProcessSort sort,
         IReadOnlySet<ProcessKey>? collapsedProcesses,
         IReadOnlySet<ProcessKey>? expandedProcesses,
@@ -419,23 +534,34 @@ public static partial class ProcessViewLogic
         }
 
         var visited = new HashSet<ProcessKey>();
-        var result = new List<ProcessViewRow>(rows.Count);
-        for (int i = 0; i < roots.Count; i++)
+        ProcessViewRow[] buffer = s_viewRowPool.Rent(rows.Count);
+        int cursor = 0;
+        try
         {
-            VisitTree(roots[i], 0, childrenByParent, collapsedProcesses, expandedProcesses, groupingMode, visited, result, query);
-        }
-
-        // Cycles or detached sub-graphs not reachable from roots are still shown at depth 0.
-        for (int i = 0; i < rows.Count; i++)
-        {
-            ProcessRowView row = rows[i];
-            if (!visited.Contains(row.Key))
+            for (int i = 0; i < roots.Count; i++)
             {
-                VisitTree(row, 0, childrenByParent, collapsedProcesses, expandedProcesses, groupingMode, visited, result, query);
+                VisitTree(roots[i], 0, childrenByParent, collapsedProcesses, expandedProcesses, groupingMode, visited, buffer, ref cursor, query);
             }
-        }
 
-        return result.ToArray();
+            // Cycles or detached sub-graphs not reachable from roots are still shown at depth 0.
+            for (int i = 0; i < rows.Count; i++)
+            {
+                ProcessRowView row = rows[i];
+                if (!visited.Contains(row.Key))
+                {
+                    VisitTree(row, 0, childrenByParent, collapsedProcesses, expandedProcesses, groupingMode, visited, buffer, ref cursor, query);
+                }
+            }
+
+            var result = new ProcessViewRow[cursor];
+            Array.Copy(buffer, result, cursor);
+            return result;
+        }
+        finally
+        {
+            Array.Clear(buffer, 0, cursor);
+            s_viewRowPool.Return(buffer);
+        }
     }
 
     private static void VisitTree(
@@ -446,7 +572,8 @@ public static partial class ProcessViewLogic
         IReadOnlySet<ProcessKey>? expandedProcesses,
         ProcessGroupingMode groupingMode,
         HashSet<ProcessKey> visited,
-        List<ProcessViewRow> output,
+        ProcessViewRow[] output,
+        ref int cursor,
         string? query)
     {
         if (!visited.Add(row.Key))
@@ -458,7 +585,7 @@ public static partial class ProcessViewLogic
         bool expanded = query is not null || (expandedProcesses is not null
             ? expandedProcesses.Contains(row.Key)
             : collapsedProcesses is null || !collapsedProcesses.Contains(row.Key));
-        output.Add(new ProcessViewRow(
+        output[cursor++] = new ProcessViewRow(
             ProcessViewRowKind.Process,
             row,
             depth,
@@ -469,7 +596,7 @@ public static partial class ProcessViewLogic
             SearchMatchField = query is null ? ProcessSearchMatchField.None : MatchField(row, query),
             SearchMatchSource = row,
             IconColorKey = IconColorKeyFor(row),
-        });
+        };
 
         if (!hasChildren)
         {
@@ -488,7 +615,7 @@ public static partial class ProcessViewLogic
 
         for (int i = 0; i < children!.Count; i++)
         {
-            VisitTree(children[i], depth + 1, childrenByParent, collapsedProcesses, expandedProcesses, groupingMode, visited, output, query);
+            VisitTree(children[i], depth + 1, childrenByParent, collapsedProcesses, expandedProcesses, groupingMode, visited, output, ref cursor, query);
         }
     }
 
@@ -673,7 +800,10 @@ public static partial class ProcessViewLogic
     private static bool SameExecutableIdentity(ProcessRowView left, ProcessRowView right, ProcessGroupingMode groupingMode = ProcessGroupingMode.AppIdentityTree) =>
         string.Equals(GroupKeyOf(left, groupingMode), GroupKeyOf(right, groupingMode), StringComparison.OrdinalIgnoreCase);
 
-    private static (string DisplayName, string? Path) ResolveTreeGroupIdentity(TreeGroup group, List<TreeMember> members)
+    private static (string DisplayName, string? Path) ResolveTreeGroupIdentity(TreeGroup group, List<TreeMember> members) =>
+        ResolveTreeGroupIdentity(group, System.Runtime.InteropServices.CollectionsMarshal.AsSpan(members));
+
+    private static (string DisplayName, string? Path) ResolveTreeGroupIdentity(TreeGroup group, ReadOnlySpan<TreeMember> members)
     {
         ProcessRowView primary = group.Primary.IsValid ? group.Primary : group.Root;
         if (Grouping.IsPackageKey(group.Key))
@@ -696,7 +826,7 @@ public static partial class ProcessViewLogic
         // (for example magpie-bun.exe's "Bun" or a renderer's "页面渲染器").
         if (string.IsNullOrEmpty(displayName))
         {
-            for (int i = 0; i < members.Count; i++)
+            for (int i = 0; i < members.Length; i++)
             {
                 ProcessRowView candidate = members[i].Row;
                 if (SameExecutableIdentity(primary, candidate) && !string.IsNullOrWhiteSpace(candidate.ApplicationName))
@@ -709,7 +839,7 @@ public static partial class ProcessViewLogic
 
         if (string.IsNullOrEmpty(path))
         {
-            for (int i = 0; i < members.Count; i++)
+            for (int i = 0; i < members.Length; i++)
             {
                 ProcessRowView candidate = members[i].Row;
                 if (SameExecutableIdentity(primary, candidate) && !string.IsNullOrWhiteSpace(candidate.Path))
@@ -722,7 +852,7 @@ public static partial class ProcessViewLogic
 
         if (string.IsNullOrEmpty(displayName))
         {
-            for (int i = 0; i < members.Count; i++)
+            for (int i = 0; i < members.Length; i++)
             {
                 TreeMember candidate = members[i];
                 if (SameExecutableIdentity(primary, candidate.Row)
@@ -741,7 +871,7 @@ public static partial class ProcessViewLogic
             displayName = PickApplicationName(root);
             if (string.IsNullOrEmpty(displayName))
             {
-                for (int i = 0; i < members.Count; i++)
+                for (int i = 0; i < members.Length; i++)
                 {
                     ProcessRowView candidate = members[i].Row;
                     if (SameExecutableIdentity(root, candidate) && !string.IsNullOrWhiteSpace(candidate.ApplicationName))
@@ -836,7 +966,7 @@ public static partial class ProcessViewLogic
 
     internal readonly record struct SingleRowInfo(ProcessRowView Row, int Index);
 
-    private static readonly List<TreeMember> s_emptyMembers = [];
+    private static readonly TreeMember[] s_emptyMembers = [];
 
     private sealed class ViewItem
     {
@@ -852,7 +982,7 @@ public static partial class ProcessViewLogic
 
         public ProcessKey IconKey { get; init; }
 
-        public List<TreeMember> Members { get; init; } = s_emptyMembers;
+        public TreeMember[] Members { get; init; } = s_emptyMembers;
 
         public int MemberCount { get; init; }
 
@@ -1026,22 +1156,22 @@ public static partial class ProcessViewLogic
         return result;
     }
 
-    private static void SortTreeMembers(List<TreeMember> members, ProcessSort sort, TreeMemberComparer? comparer = null)
+    private static void SortTreeMembers(TreeMember[] members, int count, ProcessSort sort, TreeMemberComparer? comparer = null)
     {
-        if (members.Count < 2)
+        if (count < 2)
         {
             return;
         }
 
         comparer ??= new TreeMemberComparer();
         comparer.Sort = sort;
-        members.Sort(comparer);
+        Array.Sort(members, 0, count, comparer);
     }
 
-    private static ProcessRowView PickStatusRow(TreeGroup group, List<TreeMember> members)
+    private static ProcessRowView PickStatusRow(TreeGroup group, ReadOnlySpan<TreeMember> members)
     {
         ProcessKey primaryKey = group.Primary.IsValid ? group.Primary.Key : group.Root.Key;
-        for (int m = 0; m < members.Count; m++)
+        for (int m = 0; m < members.Length; m++)
         {
             if (members[m].Row.Key.Equals(primaryKey))
             {
@@ -1049,7 +1179,7 @@ public static partial class ProcessViewLogic
             }
         }
 
-        for (int m = 0; m < members.Count; m++)
+        for (int m = 0; m < members.Length; m++)
         {
             if (members[m].Row.Key.Equals(group.Root.Key))
             {
@@ -1062,7 +1192,7 @@ public static partial class ProcessViewLogic
             return group.Primary;
         }
 
-        for (int m = 0; m < members.Count; m++)
+        for (int m = 0; m < members.Length; m++)
         {
             if (members[m].Row.HasVisibleWindow)
             {
@@ -1070,17 +1200,17 @@ public static partial class ProcessViewLogic
             }
         }
 
-        return members.Count > 0 ? members[0].Row : group.Root;
+        return members.Length > 0 ? members[0].Row : group.Root;
     }
 
-    private static ProcessKey PickIconKey(TreeGroup group, List<TreeMember> members)
+    private static ProcessKey PickIconKey(TreeGroup group, ReadOnlySpan<TreeMember> members)
     {
         if (group.Primary.IsValid)
         {
             return group.Primary.Key;
         }
 
-        for (int m = 0; m < members.Count; m++)
+        for (int m = 0; m < members.Length; m++)
         {
             if (members[m].Row.Key.Equals(group.Root.Key))
             {
@@ -1088,7 +1218,7 @@ public static partial class ProcessViewLogic
             }
         }
 
-        for (int m = 0; m < members.Count; m++)
+        for (int m = 0; m < members.Length; m++)
         {
             if (members[m].Row.HasVisibleWindow)
             {
@@ -1096,7 +1226,7 @@ public static partial class ProcessViewLogic
             }
         }
 
-        return members.Count > 0 ? members[0].Row.Key : group.Root.Key;
+        return members.Length > 0 ? members[0].Row.Key : group.Root.Key;
     }
 
     private static string NameStem(string name) =>
@@ -1176,7 +1306,7 @@ public static partial class ProcessViewLogic
         return best ?? root;
     }
 
-    private static ProcessRow AggregateTree(TreeGroup group, List<TreeMember> members, ProcessRowView statusRow)
+    private static ProcessRow AggregateTree(TreeGroup group, ReadOnlySpan<TreeMember> members, ProcessRowView statusRow)
     {
         double? cpu = null;
         double? memory = null;
@@ -1184,7 +1314,7 @@ public static partial class ProcessViewLogic
         double? network = null;
         double? gpu = null;
         ProcessPowerLevel? power = null;
-        for (int i = 0; i < members.Count; i++)
+        for (int i = 0; i < members.Length; i++)
         {
             ProcessRowView m = members[i].Row;
             cpu = AddNullable(cpu, m.CpuPercent);
@@ -1213,7 +1343,7 @@ public static partial class ProcessViewLogic
             }
             else
             {
-                for (int i = 0; i < members.Count; i++)
+                for (int i = 0; i < members.Length; i++)
                 {
                     if (!string.IsNullOrWhiteSpace(members[i].Row.PackageLogoPath))
                     {
@@ -1441,8 +1571,9 @@ public static partial class ProcessViewLogic
                 continue;
             }
 
-            List<TreeMember> members = item.Members;
-            for (int m = 0; m < members.Count; m++)
+            TreeMember[] members = item.Members;
+            int memberCount = item.MemberCount;
+            for (int m = 0; m < memberCount; m++)
             {
                 TreeMember member = members[m];
                 result[cursor++] = new ProcessViewRow(ProcessViewRowKind.Process, member.Row, 1, 0, true, key, default, member.Reason)
@@ -1501,25 +1632,49 @@ public static partial class ProcessViewLogic
 
     private static void SortRows(List<ProcessRowView> rows, ProcessSort sort)
     {
-        if (rows.Count < 2)
+        int count = rows.Count;
+        if (count < 2)
         {
             return;
         }
 
-        ProcessRowView[] array = rows.ToArray();
-        int[] indices = new int[array.Length];
-        for (int i = 0; i < indices.Length; i++)
+        if (count == 2)
         {
-            indices[i] = i;
+            if (Compare(rows[0], rows[1], sort, 0, 1) > 0)
+            {
+                (rows[0], rows[1]) = (rows[1], rows[0]);
+            }
+
+            return;
         }
 
-        Array.Sort(indices, (a, b) => Compare(array[a], array[b], sort, a, b));
-
-        rows.Clear();
-        for (int i = 0; i < indices.Length; i++)
+        ProcessRowView[] array = s_rowViewPool.Rent(count);
+        int[] indices = s_indexPool.Rent(count);
+        try
         {
-            rows.Add(array[indices[i]]);
+            rows.CopyTo(array);
+            for (int i = 0; i < count; i++)
+            {
+                indices[i] = i;
+            }
+
+            Array.Sort(indices, 0, count, new RowViewIndexComparer(array, sort));
+            for (int i = 0; i < count; i++)
+            {
+                rows[i] = array[indices[i]];
+            }
         }
+        finally
+        {
+            Array.Clear(array, 0, count);
+            s_rowViewPool.Return(array);
+            s_indexPool.Return(indices);
+        }
+    }
+
+    private sealed class RowViewIndexComparer(ProcessRowView[] rows, ProcessSort sort) : IComparer<int>
+    {
+        public int Compare(int x, int y) => ProcessViewLogic.Compare(rows[x], rows[y], sort, x, y);
     }
 
     private static bool Matches(ProcessRowView row, string query) =>

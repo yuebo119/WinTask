@@ -58,6 +58,73 @@ public sealed class ProcessViewLogicTests
     }
 
     [Test]
+    public async Task Pooled_sort_buffers_keep_repeated_calls_deterministic()
+    {
+        ProcessRow[] rows = ProcessRowFactory.CreateSynthetic(256);
+        ProcessRowView[] source = rows.Select(static row => new ProcessRowView(row)).ToArray();
+        ProcessSort[] sorts =
+        [
+            ProcessSort.Default,
+            new(ProcessColumnKey.Cpu, Descending: false),
+            new(ProcessColumnKey.Memory, Descending: true),
+            new(ProcessColumnKey.Name, Descending: false),
+        ];
+
+        for (int round = 0; round < 3; round++)
+        {
+            for (int s = 0; s < sorts.Length; s++)
+            {
+                ProcessRowView[] result = ProcessViewLogic.FilterAndSort(source, null, sorts[s]);
+                ProcessRowView[] first = ProcessViewLogic.FilterAndSort(source, null, sorts[s]);
+                await Assert.That(result.Length).IsEqualTo(source.Length);
+                await Assert.That(result.Select(static r => r.Key).SequenceEqual(first.Select(static r => r.Key))).IsTrue();
+            }
+        }
+    }
+
+    [Test]
+    public async Task Unified_view_search_emits_only_matching_group_members_after_pool_reuse()
+    {
+        string path = @"C:\Program Files\Demo\demo.exe";
+        ProcessRow[] rows =
+        [
+            Row(100, "demo.exe", 10, path: path) with { HasVisibleWindow = true, GroupKey = "exe:demo" },
+            Row(101, "helper.exe", 5, path: path) with { GroupKey = "exe:demo" },
+            Row(102, "worker.exe", 2, path: path) with { GroupKey = "exe:demo" },
+        ];
+        ProcessRowView[] source = rows.Select(static row => new ProcessRowView(row)).ToArray();
+        ProcessViewLogic.ProcessGroupingModel model = ProcessViewLogic.BuildGroupingModel(source);
+
+        ProcessViewRow[] expanded = ProcessViewLogic.BuildView(
+            source,
+            null,
+            ProcessSort.Default,
+            ProcessViewMode.Apps,
+            groupingModel: model);
+        await Assert.That(expanded.Count(static r => r.IsGroup)).IsEqualTo(1);
+        await Assert.That(expanded.Count(static r => r.IsProcess)).IsEqualTo(3);
+
+        ProcessViewRow[] partial = ProcessViewLogic.BuildView(
+            source,
+            "helper",
+            ProcessSort.Default,
+            ProcessViewMode.Apps,
+            groupingModel: model);
+        await Assert.That(partial.Count(static r => r.IsGroup)).IsEqualTo(1);
+        await Assert.That(partial.Count(static r => r.IsProcess)).IsEqualTo(1);
+        await Assert.That(partial.Single(static r => r.IsProcess).Row.Name).IsEqualTo("helper.exe");
+
+        ProcessViewRow[] again = ProcessViewLogic.BuildView(
+            source,
+            null,
+            ProcessSort.Default,
+            ProcessViewMode.Apps,
+            groupingModel: model);
+        await Assert.That(again.Count(static r => r.IsGroup)).IsEqualTo(1);
+        await Assert.That(again.Count(static r => r.IsProcess)).IsEqualTo(3);
+    }
+
+    [Test]
     public async Task Search_filters_by_name_status_or_path_case_insensitively()
     {
         ProcessRow[] rows =
