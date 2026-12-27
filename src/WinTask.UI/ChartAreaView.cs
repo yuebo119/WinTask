@@ -11,8 +11,9 @@ using WinTask.Domain;
 namespace WinTask.UI;
 
 /// <summary>
-/// Interactive area chart: the SVG draws the series/grid, while a lightweight DrawingSurface
-/// overlay paints a vertical crosshair and actual values under the pointer (paint-only path).
+/// Interactive area chart: the plot DrawingSurface paints the series/grid directly (no SVG
+/// construction or parsing), while a lightweight overlay surface paints a vertical crosshair and
+/// actual values under the pointer (paint-only path).
 /// </summary>
 internal sealed class ChartAreaView : Component
 {
@@ -23,18 +24,24 @@ internal sealed class ChartAreaView : Component
         WhiteSpace = WhiteSpace.NoWrap,
     };
 
+    private readonly Ref<Element> _plotRef = new();
     private readonly Ref<Element> _overlayRef = new();
     private readonly Action<DrawingSurfacePaintContext> _draw;
+    private readonly Action<DrawingSurfacePaintContext> _drawPlot;
+    private readonly ChartPlotPainter _plotPainter = new();
+    private readonly ChartStyleCache _styles = new();
     private readonly List<TipLine> _tipLines = [];
     private int _hoverIndex = -1;
     private int _layoutIndex = -1;
     private float _tipWidth;
     private float _tipHeight;
     private double _effectiveMax = 1;
+    private Node? _rootNode;
 
     public ChartAreaView()
     {
         _draw = Draw;
+        _drawPlot = DrawPlot;
     }
 
     public IReadOnlyList<double?> SeriesA { get; set; } = [];
@@ -62,6 +69,8 @@ internal sealed class ChartAreaView : Component
     public float Width { get; set; } = 620;
 
     public float Height { get; set; } = 180;
+
+    internal int StyleCacheEntryCount => _styles.EntryCount;
 
     /// <summary>Optional live revision state: changing it repaints this chart without rebuilding the page tree.</summary>
     public State<int>? LiveRevision { get; set; }
@@ -91,12 +100,21 @@ internal sealed class ChartAreaView : Component
         }
 
         _effectiveMax = Math.Max(1, MaxProvider?.Invoke() ?? Max);
-        return new Div
+        _layoutIndex = -1;
+        _rootNode ??= new Div
         {
             Class = "wt-chart-surface",
+            Style = "width:100%;height:100%;",
             Children =
             [
-                Charts.Area(SeriesA, SeriesB, _effectiveMax, ColorA, ColorB, Width, Height, Dark),
+                new DrawingSurface
+                {
+                    Class = "wt-chart-svg",
+                    Ref = _plotRef,
+                    Draw = _drawPlot,
+                    ClipToBounds = true,
+                    Style = "display:block;width:100%;height:100%;",
+                },
                 new DrawingSurface
                 {
                     Class = "wt-chart-overlay",
@@ -108,6 +126,26 @@ internal sealed class ChartAreaView : Component
                 },
             ],
         };
+        if (_plotRef.Current is DrawingSurfaceElement plot)
+        {
+            plot.InvalidatePaint();
+        }
+
+        if (_overlayRef.Current is DrawingSurfaceElement overlay)
+        {
+            overlay.InvalidatePaint();
+        }
+
+        return _rootNode;
+    }
+
+    protected override void OnUnmount()
+    {
+        _styles.Clear();
+        _tipLines.Clear();
+        _layoutIndex = -1;
+        _rootNode = null;
+        base.OnUnmount();
     }
 
     protected override bool PropsEqual(Component other)
@@ -201,6 +239,20 @@ internal sealed class ChartAreaView : Component
         {
             surface.InvalidatePaint();
         }
+    }
+
+    private void DrawPlot(DrawingSurfacePaintContext ctx)
+    {
+        Rect rect = ctx.ContentBox;
+        if (rect.Width <= 1f || rect.Height <= 1f)
+        {
+            return;
+        }
+
+        double max = Math.Max(1, MaxProvider?.Invoke() ?? Max);
+        _effectiveMax = max;
+        var view = new ChartSeriesView(SeriesA, SeriesB, Max, MaxProvider);
+        _plotPainter.PaintArea(ctx.DrawingContext, rect, Width, Height, in view, ColorA, ColorB, Dark, mini: false, _styles);
     }
 
     private void Draw(DrawingSurfacePaintContext ctx)
@@ -321,7 +373,7 @@ internal sealed class ChartAreaView : Component
     }
 
     private TextLayout Layout(DrawingSurfacePaintContext ctx, string text) =>
-        ctx.TextEngine.CreateLayout(text, s_tipStyle, 512);
+        _styles.GetTextLayout(ctx.TextEngine, text, 0, s_tipStyle, 512);
 
     private double? ValueAt(int series, int index)
     {
@@ -350,6 +402,17 @@ internal sealed class ChartAreaView : Component
 /// <summary>Live mini chart used by the performance resource list; repaints only itself on snapshot revision changes.</summary>
 internal sealed class MiniChartView : Component
 {
+    private readonly Ref<Element> _plotRef = new();
+    private readonly Action<DrawingSurfacePaintContext> _drawPlot;
+    private readonly ChartPlotPainter _plotPainter = new();
+    private readonly ChartStyleCache _styles = new();
+    private Node? _rootNode;
+
+    public MiniChartView()
+    {
+        _drawPlot = DrawPlot;
+    }
+
     public IReadOnlyList<double?> SeriesA { get; set; } = [];
 
     public IReadOnlyList<double?>? SeriesB { get; set; }
@@ -370,6 +433,8 @@ internal sealed class MiniChartView : Component
 
     public State<int>? LiveRevision { get; set; }
 
+    internal int StyleCacheEntryCount => _styles.EntryCount;
+
     protected override Node Build()
     {
         if (LiveRevision is not null)
@@ -377,8 +442,38 @@ internal sealed class MiniChartView : Component
             _ = LiveRevision.Value;
         }
 
-        double max = Math.Max(1, MaxProvider?.Invoke() ?? Max);
-        return Charts.MiniChart(SeriesA, SeriesB, max, ColorA, ColorB, Width, Height, Dark);
+        _rootNode ??= new DrawingSurface
+        {
+            Class = "wt-mini-chart-svg",
+            Ref = _plotRef,
+            Draw = _drawPlot,
+            ClipToBounds = true,
+        };
+        if (_plotRef.Current is DrawingSurfaceElement surface)
+        {
+            surface.InvalidatePaint();
+        }
+
+        return _rootNode;
+    }
+
+    protected override void OnUnmount()
+    {
+        _styles.Clear();
+        _rootNode = null;
+        base.OnUnmount();
+    }
+
+    private void DrawPlot(DrawingSurfacePaintContext ctx)
+    {
+        Rect rect = ctx.ContentBox;
+        if (rect.Width <= 1f || rect.Height <= 1f)
+        {
+            return;
+        }
+
+        var view = new ChartSeriesView(SeriesA, SeriesB, Max, MaxProvider);
+        _plotPainter.PaintArea(ctx.DrawingContext, rect, Width, Height, in view, ColorA, ColorB, Dark, mini: true, _styles);
     }
 
     protected override bool PropsEqual(Component other) =>
@@ -414,9 +509,20 @@ internal sealed class MiniChartView : Component
     }
 }
 
-/// <summary>Live logical-processor sparkline; repaints only its own SVG on snapshot revision changes.</summary>
+/// <summary>Live logical-processor sparkline; repaints only its own surface on snapshot revision changes.</summary>
 internal sealed class CoreChartView : Component
 {
+    private readonly Ref<Element> _plotRef = new();
+    private readonly Action<DrawingSurfacePaintContext> _drawPlot;
+    private readonly ChartPlotPainter _plotPainter = new();
+    private readonly ChartStyleCache _styles = new();
+    private Node? _rootNode;
+
+    public CoreChartView()
+    {
+        _drawPlot = DrawPlot;
+    }
+
     public IReadOnlyList<double?> Series { get; set; } = [];
 
     public bool Dark { get; set; }
@@ -427,6 +533,8 @@ internal sealed class CoreChartView : Component
 
     public State<int>? LiveRevision { get; set; }
 
+    internal int StyleCacheEntryCount => _styles.EntryCount;
+
     protected override Node Build()
     {
         if (LiveRevision is not null)
@@ -434,7 +542,38 @@ internal sealed class CoreChartView : Component
             _ = LiveRevision.Value;
         }
 
-        return Charts.CoreChart(Series, Dark, Width, Height);
+        _rootNode ??= new DrawingSurface
+        {
+            Class = "wt-core-chart-svg",
+            Ref = _plotRef,
+            Draw = _drawPlot,
+            ClipToBounds = true,
+            Style = "display:block;width:100%;height:100%;",
+        };
+        if (_plotRef.Current is DrawingSurfaceElement surface)
+        {
+            surface.InvalidatePaint();
+        }
+
+        return _rootNode;
+    }
+
+    protected override void OnUnmount()
+    {
+        _styles.Clear();
+        _rootNode = null;
+        base.OnUnmount();
+    }
+
+    private void DrawPlot(DrawingSurfacePaintContext ctx)
+    {
+        Rect rect = ctx.ContentBox;
+        if (rect.Width <= 1f || rect.Height <= 1f)
+        {
+            return;
+        }
+
+        _plotPainter.PaintCore(ctx.DrawingContext, rect, Width, Height, Series, Dark, _styles);
     }
 
     protected override bool PropsEqual(Component other) =>
@@ -457,5 +596,25 @@ internal sealed class CoreChartView : Component
         Width = chart.Width;
         Height = chart.Height;
         LiveRevision = chart.LiveRevision;
+    }
+}
+
+/// <summary>Static hollow logical-processor index built once and reused while its numeral is unchanged.</summary>
+internal sealed class CoreIndexView : Component
+{
+    public string Text { get; set; } = string.Empty;
+
+    protected override Node Build() => Charts.CoreIndex(Text);
+
+    protected override bool PropsEqual(Component other) =>
+        other is CoreIndexView view
+        && string.Equals(Text, view.Text, StringComparison.Ordinal);
+
+    protected override void AdoptProps(Component other)
+    {
+        if (other is CoreIndexView view)
+        {
+            Text = view.Text;
+        }
     }
 }

@@ -2504,6 +2504,64 @@ public sealed class ProcessTableHeadlessTests
     }
 
     [Test]
+    public async Task PerformancePage_live_regions_skip_unchanged_stats_cores_and_numa_content()
+    {
+        AppRuntime runtime = CreateRuntime(snapshotSource: new ChangingCoresProcessSource());
+        await runtime.Sampler.SampleOnceAsync();
+        var settings = ChineseSettings();
+        var model = new AppModel(runtime, settings) { AutoSave = false };
+        model.RefreshFromSnapshot(force: true);
+        var page = new PerformancePage { Model = model };
+        var host = new UiHost(page, 1240, 800);
+        host.RunFrames(20);
+
+        Element StatsCard() => host.FindAll(e => HasClassToken(e, "wt-stats-card")).First();
+        await Assert.That(StatsCard().TextContent).Contains("25.0%").WithComparison(StringComparison.Ordinal);
+        int structureBuilds = page.StructureBuildCount;
+        int statsBuilds = page.StatsCardBuildCount;
+
+        await runtime.Sampler.SampleOnceAsync();
+        model.RefreshFromSnapshot(force: true);
+        host.RunFrames(20);
+        await Assert.That(StatsCard().TextContent).Contains("75.0%").WithComparison(StringComparison.Ordinal);
+        Element speedRow = StatsCard().Children.First(c => HasClassToken(c, "wt-stat-rows")).Children.First(row => row.Children.Any(child => HasClassToken(child, "wt-sr-label") && child.TextContent == "速度"));
+        await Assert.That(speedRow.GetAttribute("aria-label") ?? string.Empty).Contains("4.25 GHz").WithComparison(StringComparison.Ordinal);
+        await Assert.That(page.StructureBuildCount).IsEqualTo(structureBuilds);
+        await Assert.That(page.StatsCardBuildCount).IsEqualTo(statsBuilds).Because("unchanged stats structure reuses the cached region node while bound values refresh");
+
+        model.SetCpuChartMode(CpuChartMode.Logical);
+        host.RunFrames(20);
+        int coreBuilds = page.CoreGridBuildCount;
+        await Assert.That(coreBuilds).IsGreaterThan(0);
+        Element coreCardBefore = host.FindAll(e => HasClassToken(e, "wt-core")).First();
+        await Assert.That(coreCardBefore.TextContent).Contains("75.0%").WithComparison(StringComparison.Ordinal);
+
+        await runtime.Sampler.SampleOnceAsync();
+        model.RefreshFromSnapshot(force: true);
+        host.RunFrames(20);
+        Element coreCardAfter = host.FindAll(e => HasClassToken(e, "wt-core")).First();
+        await Assert.That(ReferenceEquals(coreCardBefore, coreCardAfter)).IsTrue().Because("logical processor cards are not rebuilt on snapshot refresh");
+        await Assert.That(coreCardAfter.TextContent).Contains("40.0%").WithComparison(StringComparison.Ordinal);
+        await Assert.That(coreCardAfter.TextContent).Contains("4.20 GHz").WithComparison(StringComparison.Ordinal);
+        await Assert.That(page.CoreGridBuildCount).IsEqualTo(coreBuilds);
+
+        model.SetCpuChartMode(CpuChartMode.Numa);
+        host.RunFrames(20);
+        int numaBuilds = page.NumaGridBuildCount;
+        await Assert.That(numaBuilds).IsGreaterThan(0);
+        Element numaCardBefore = host.FindAll(e => HasClassToken(e, "wt-numa-card")).First();
+        await Assert.That(numaCardBefore.TextContent).Contains("15.0%").WithComparison(StringComparison.Ordinal);
+
+        await runtime.Sampler.SampleOnceAsync();
+        model.RefreshFromSnapshot(force: true);
+        host.RunFrames(20);
+        Element numaCardAfter = host.FindAll(e => HasClassToken(e, "wt-numa-card")).First();
+        await Assert.That(ReferenceEquals(numaCardBefore, numaCardAfter)).IsTrue().Because("NUMA cards are not rebuilt on snapshot refresh");
+        await Assert.That(numaCardAfter.TextContent).Contains("50.0%").WithComparison(StringComparison.Ordinal);
+        await Assert.That(page.NumaGridBuildCount).IsEqualTo(numaBuilds);
+    }
+
+    [Test]
     public async Task AppModel_batch_priority_and_efficiency_require_confirmation_for_multiple_targets()
     {
         AppRuntime runtime = CreateRuntime();
@@ -8096,6 +8154,47 @@ public sealed class ProcessTableHeadlessTests
                 processes,
                 cpu,
                 memory,
+                DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                _call)));
+        }
+    }
+
+    private sealed class ChangingCoresProcessSource : IProcessSnapshotSource
+    {
+        private int _call;
+
+        public ValueTask<Result<RawProcessBatch>> ReadAsync(CancellationToken cancellationToken = default)
+        {
+            _call++;
+            double total = _call switch { 1 => 25, 2 => 75, 3 => 40, _ => 60 };
+            double core0 = _call switch { 1 => 25, 2 => 75, 3 => 40, _ => 50 };
+            double core1 = _call switch { 1 => 50, 2 => 10, 3 => 60, _ => 50 };
+            double core0Freq = _call switch { 1 => 4000, 2 => 4250, 3 => 4200, _ => 4100 };
+            double core1Freq = _call switch { 1 => 4000, 2 => 4300, 3 => 4100, _ => 4050 };
+            double numa0 = _call switch { 1 => 30, 2 => 60, 3 => 15, _ => 50 };
+            double numa1 = _call switch { 1 => 40, 2 => 20, 3 => 85, _ => 50 };
+            RawProcessSample[] processes =
+            [
+                new(new ProcessKey(100, 1000), 0, "core.exe", @"C:\core.exe", _call * 1_000_000, 8, 100, 8, 1, 32L * 1024 * 1024, 40L * 1024 * 1024, 48L * 1024 * 1024, 0, 0, 0, 0, 0, 0, false, false, false, true),
+            ];
+            var cpu = new CpuSystemMetrics
+            {
+                LogicalProcessorCount = 2,
+                PhysicalCoreCount = 1,
+                TotalPercent = MetricValue<double>.Valid(total, MetricSource.NtSnapshot),
+                CurrentFrequencyMhz = MetricValue<double>.Valid(core0Freq, MetricSource.Win32),
+                BaseFrequencyMhz = MetricValue<double>.Valid(3200, MetricSource.Registry),
+                Cores = [new CpuCoreSample(0, core0, core0Freq), new CpuCoreSample(1, core1, core1Freq)],
+                NumaNodes = [new CpuNumaNodeSample(0, numa0), new CpuNumaNodeSample(1, numa1)],
+                ProcessCount = 1,
+                ThreadCount = 8,
+                HandleCount = 100,
+                UptimeSeconds = 60 + _call,
+            };
+            return ValueTask.FromResult(Result<RawProcessBatch>.Success(new RawProcessBatch(
+                processes,
+                cpu,
+                MemorySystemMetrics.Unavailable,
                 DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
                 _call)));
         }
