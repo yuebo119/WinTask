@@ -425,16 +425,40 @@ public sealed unsafe class WindowsStartupStore : IStartupStore
                 case StartupLocationKind.RegistryCurrentUser:
                 case StartupLocationKind.RegistryLocalMachine:
                     {
+                        string runPath = item.RegistryPath ?? RunKey;
+                        if (!string.Equals(runPath, RunKey, StringComparison.OrdinalIgnoreCase)
+                            || string.IsNullOrWhiteSpace(item.ValueName ?? item.Name))
+                        {
+                            return CommandOutcome.Fail(WinTaskErrorCodes.InvalidArgument, "启动项不属于受支持的 Run 容器", "startup");
+                        }
+
                         RegistryHive hive = item.Location == StartupLocationKind.RegistryCurrentUser ? RegistryHive.CurrentUser : RegistryHive.LocalMachine;
                         RegistryView view = item.RegistryView == 32 ? RegistryView.Registry32 : RegistryView.Registry64;
                         using RegistryKey baseKey = RegistryKey.OpenBaseKey(hive, view);
-                        using RegistryKey? runKey = baseKey.OpenSubKey(item.RegistryPath ?? RunKey, writable: true);
+                        using RegistryKey? runKey = baseKey.OpenSubKey(RunKey, writable: true);
                         if (runKey is null)
                         {
                             return CommandOutcome.Fail(WinTaskErrorCodes.ProcessGone, "启动项已不存在", "startup");
                         }
 
-                        runKey.DeleteValue(item.ValueName ?? item.Name, throwOnMissingValue: false);
+                        string valueName = item.ValueName ?? item.Name;
+                        bool valueExists = false;
+                        string[] existingNames = runKey.GetValueNames();
+                        for (int n = 0; n < existingNames.Length; n++)
+                        {
+                            if (string.Equals(existingNames[n], valueName, StringComparison.OrdinalIgnoreCase))
+                            {
+                                valueExists = true;
+                                break;
+                            }
+                        }
+
+                        if (!valueExists)
+                        {
+                            return CommandOutcome.Fail(WinTaskErrorCodes.ProcessGone, "启动项已不存在", "startup");
+                        }
+
+                        runKey.DeleteValue(valueName, throwOnMissingValue: false);
                         return CommandOutcome.Ok("已删除启动项");
                     }
 
@@ -442,19 +466,48 @@ public sealed unsafe class WindowsStartupStore : IStartupStore
                 case StartupLocationKind.StartupFolderCommon:
                     {
                         string? file = item.FilePath;
-                        if (string.IsNullOrEmpty(file) || !File.Exists(file))
+                        if (string.IsNullOrEmpty(file) || !File.Exists(file) || !Path.IsPathFullyQualified(file))
                         {
                             return CommandOutcome.Fail(WinTaskErrorCodes.ProcessGone, "启动文件夹项已不存在", "startup");
                         }
 
-                        return MoveToRecycleBin(file);
+                        string expectedFolder = Path.GetFullPath(item.Location == StartupLocationKind.StartupFolderCommon
+                            ? Environment.GetFolderPath(Environment.SpecialFolder.CommonStartup)
+                            : Environment.GetFolderPath(Environment.SpecialFolder.Startup));
+                        string fullFile = Path.GetFullPath(file);
+                        string folderPrefix = expectedFolder.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+                        if (!fullFile.StartsWith(folderPrefix, StringComparison.OrdinalIgnoreCase)
+                            || !string.Equals(Path.GetDirectoryName(fullFile), expectedFolder.TrimEnd(Path.DirectorySeparatorChar), StringComparison.OrdinalIgnoreCase))
+                        {
+                            return CommandOutcome.Fail(WinTaskErrorCodes.InvalidArgument, "启动项文件不在受支持的启动文件夹", "startup");
+                        }
+
+                        return MoveToRecycleBin(fullFile);
                     }
 
                 case StartupLocationKind.AppPackage:
                     return CommandOutcome.Fail(WinTaskErrorCodes.NotSupported, "应用包启动项只能禁用，不能删除", "startup");
 
                 case StartupLocationKind.ScheduledTask:
-                    return RunSchtasks(["/Delete", "/TN", item.TaskPath ?? item.LocationDetail ?? item.Name, "/F"]);
+                    {
+                        string taskPath = item.TaskPath ?? item.LocationDetail ?? string.Empty;
+                        if (string.IsNullOrWhiteSpace(taskPath)
+                            || !taskPath.StartsWith('\\')
+                            || taskPath.StartsWith("\\Microsoft\\", StringComparison.OrdinalIgnoreCase))
+                        {
+                            return CommandOutcome.Fail(WinTaskErrorCodes.InvalidArgument, "计划任务不在可删除的用户任务范围", "startup");
+                        }
+
+                        string taskFile = Path.Combine(TasksDirectory, taskPath.TrimStart('\\').Replace('\\', Path.DirectorySeparatorChar));
+                        string fullTask = Path.GetFullPath(taskFile);
+                        string tasksPrefix = Path.GetFullPath(TasksDirectory).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+                        if (!fullTask.StartsWith(tasksPrefix, StringComparison.OrdinalIgnoreCase) || !File.Exists(fullTask))
+                        {
+                            return CommandOutcome.Fail(WinTaskErrorCodes.ProcessGone, "计划任务已不存在", "startup");
+                        }
+
+                        return RunSchtasks(["/Delete", "/TN", taskPath, "/F"]);
+                    }
 
                 default:
                     return CommandOutcome.Fail(WinTaskErrorCodes.NotSupported, "不支持删除该启动项", "startup");
@@ -518,6 +571,9 @@ public sealed unsafe class WindowsStartupStore : IStartupStore
                 return CommandOutcome.Fail(WinTaskErrorCodes.SourceFailed, "无法启动任务计划程序命令", "startup");
             }
 
+            // Drain both pipes asynchronously so large output can never fill the buffers and deadlock.
+            Task<string> stdoutTask = process.StandardOutput.ReadToEndAsync();
+            Task<string> stderrTask = process.StandardError.ReadToEndAsync();
             if (!process.WaitForExit(10_000))
             {
                 try
@@ -528,15 +584,43 @@ public sealed unsafe class WindowsStartupStore : IStartupStore
                 {
                 }
 
+                try
+                {
+                    Task.WaitAll([stdoutTask, stderrTask], 2000);
+                }
+                catch (AggregateException)
+                {
+                }
+
                 return CommandOutcome.Fail(WinTaskErrorCodes.Timeout, "计划任务操作超时", "startup");
             }
 
-            return process.ExitCode == 0
-                ? CommandOutcome.Ok("已更新计划任务启动项")
-                : CommandOutcome.Fail(
-                    WindowsNative.IsProcessElevated() ? WinTaskErrorCodes.SourceFailed : WinTaskErrorCodes.NeedsElevation,
-                    WindowsNative.IsProcessElevated() ? "计划任务操作失败" : "需要管理员权限才能修改计划任务",
-                    "startup",
+            string stderr;
+            try
+            {
+                Task.WaitAll([stdoutTask, stderrTask], 2000);
+                stderr = stderrTask.IsCompletedSuccessfully ? stderrTask.Result : string.Empty;
+            }
+            catch (AggregateException)
+            {
+                stderr = string.Empty;
+            }
+
+            if (process.ExitCode == 0)
+            {
+                return CommandOutcome.Ok("已更新计划任务启动项");
+            }
+
+            bool accessDenied = stderr.Contains("拒绝访问", StringComparison.OrdinalIgnoreCase)
+                || stderr.Contains("Access is denied", StringComparison.OrdinalIgnoreCase)
+                || stderr.Contains("0x80070005", StringComparison.OrdinalIgnoreCase);
+            string code = accessDenied
+                ? (WindowsNative.IsProcessElevated() ? WinTaskErrorCodes.AccessDenied : WinTaskErrorCodes.NeedsElevation)
+                : WinTaskErrorCodes.SourceFailed;
+            return CommandOutcome.Fail(
+                code,
+                accessDenied ? "需要管理员权限才能修改计划任务" : "计划任务操作失败（退出码 " + process.ExitCode.ToString(CultureInfo.InvariantCulture) + "）",
+                "startup",
                     process.ExitCode);
         }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or IOException or InvalidOperationException)

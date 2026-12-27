@@ -276,13 +276,15 @@ public static class UpdaterRunner
             return 1;
         }
 
-        if (!started.WaitForExit(LaunchHealthCheckMs) || started.ExitCode == 0)
+        if (!started.WaitForExit(LaunchHealthCheckMs))
         {
-            // New version stayed alive for the health window or exited cleanly; keep it and drop the backup.
+            // New version stayed alive for the whole health window; keep it and drop the backup.
             UpdateInstaller.TryDelete(targetPath + ".old");
             return 0;
         }
 
+        // Exiting before the health window ends (even with code 0, e.g. single-instance forwarding or
+        // a crash handler) is not proof of a healthy update: roll back and relaunch the old version.
         UpdateInstaller.Rollback(targetPath);
         using Process? fallback = TryStartProcess(targetPath);
         return 1;

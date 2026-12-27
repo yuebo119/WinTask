@@ -75,13 +75,16 @@ public static class TaskManagerReplacement
 
     public static bool IsOurCommand(string? debuggerValue, string exePath)
     {
-        if (string.IsNullOrWhiteSpace(debuggerValue))
+        if (string.IsNullOrWhiteSpace(debuggerValue) || string.IsNullOrWhiteSpace(exePath) || !Path.IsPathFullyQualified(exePath))
         {
             return false;
         }
 
-        return debuggerValue.Contains("--launcher --task-manager", StringComparison.OrdinalIgnoreCase)
-            && debuggerValue.Contains(Path.GetFileName(exePath), StringComparison.OrdinalIgnoreCase);
+        // Match the exact normalized command for the current WinTask executable; substring or
+        // same-filename matches from other directories are third-party values and must be treated
+        // as conflicts (GET/Disable must never overwrite or delete them).
+        string expected = BuildDebuggerCommand(Path.GetFullPath(exePath));
+        return string.Equals(debuggerValue.Trim(), expected, StringComparison.OrdinalIgnoreCase);
     }
 
     public static IfeoEvaluation EvaluateEnable(
@@ -138,7 +141,7 @@ public static class TaskManagerReplacement
             }
 
             string exePath = Environment.ProcessPath ?? "WinTask.exe";
-            return IsOurCommand(existing, exePath) || existing.Contains("WinTask.exe", StringComparison.OrdinalIgnoreCase)
+            return IsOurCommand(existing, exePath)
                 ? TaskManagerReplacementState.EnabledByWinTask
                 : TaskManagerReplacementState.Conflict;
         }
@@ -207,7 +210,8 @@ public static class TaskManagerReplacement
         try
         {
             string? current = GetExistingDebugger();
-            if (!string.IsNullOrWhiteSpace(current) && !current.Contains("WinTask.exe", StringComparison.OrdinalIgnoreCase))
+            string exePath = Environment.ProcessPath ?? "WinTask.exe";
+            if (!string.IsNullOrWhiteSpace(current) && !IsOurCommand(current, exePath))
             {
                 return CommandOutcome.Fail(WinTaskErrorCodes.InvalidState, "当前 Debugger 值不属于 WinTask，拒绝修改", "ifeo");
             }

@@ -138,7 +138,9 @@ public sealed unsafe class WindowsServiceStore : IServiceStore
         CancellationToken cancellationToken)
     {
         ServiceState state = MapState(status.Status.CurrentState);
-        bool canPause = (status.Status.ControlsAccepted & 0x00000010) != 0 || state is ServiceState.Paused or ServiceState.Running;
+        // SERVICE_ACCEPT_PAUSE_CONTINUE is 0x2 (0x10 is SERVICE_ACCEPT_NETBINDCHANGE); never infer
+        // the capability from the current state.
+        bool canPause = (status.Status.ControlsAccepted & 0x00000002) != 0;
         uint? pid = status.ProcessId != 0 && state == ServiceState.Running ? status.ProcessId : null;
         string? description = null;
         string? account = null;
@@ -263,6 +265,16 @@ public sealed unsafe class WindowsServiceStore : IServiceStore
             return CommandOutcome.Fail(WinTaskErrorCodes.InvalidArgument, "缺少服务名称", "service");
         }
 
+        if (ManagementProtection.IsProtectedService(name))
+        {
+            return CommandOutcome.Fail(WinTaskErrorCodes.ProtectedProcess, "受保护的系统服务不能执行启动/停止/暂停操作", "service");
+        }
+
+        if (string.Equals(name, "WinTask", StringComparison.OrdinalIgnoreCase))
+        {
+            return CommandOutcome.Fail(WinTaskErrorCodes.ProtectedProcess, "不能控制 WinTask 自身服务", "service");
+        }
+
         uint access = NativeMethods.ServiceStart | NativeMethods.ServiceStop | NativeMethods.ServicePauseContinue | NativeMethods.ServiceQueryStatus;
         nint scm = NativeMethods.OpenSCManagerW(null, null, NativeMethods.ScManagerConnect);
         if (scm == 0)
@@ -374,6 +386,16 @@ public sealed unsafe class WindowsServiceStore : IServiceStore
 
     private static CommandOutcome SetStartTypeCore(string name, ServiceStartTypeOption option)
     {
+        if (ManagementProtection.IsProtectedService(name))
+        {
+            return CommandOutcome.Fail(WinTaskErrorCodes.ProtectedProcess, "受保护的系统服务不能修改启动类型", "start-type");
+        }
+
+        if (string.Equals(name, "WinTask", StringComparison.OrdinalIgnoreCase))
+        {
+            return CommandOutcome.Fail(WinTaskErrorCodes.ProtectedProcess, "不能修改 WinTask 自身服务的启动类型", "start-type");
+        }
+
         nint scm = NativeMethods.OpenSCManagerW(null, null, NativeMethods.ScManagerConnect);
         if (scm == 0)
         {
@@ -390,6 +412,16 @@ public sealed unsafe class WindowsServiceStore : IServiceStore
 
             try
             {
+                uint previousStartType = NativeMethods.ServiceDemandStart;
+                byte[] configBuffer = new byte[8192];
+                fixed (byte* configPtr = configBuffer)
+                {
+                    if (NativeMethods.QueryServiceConfigW(service, configPtr, (uint)configBuffer.Length, out _) != 0)
+                    {
+                        previousStartType = ((QueryServiceConfigNative*)configPtr)->StartType;
+                    }
+                }
+
                 uint startType = option switch
                 {
                     ServiceStartTypeOption.Automatic or ServiceStartTypeOption.AutomaticDelayed => NativeMethods.ServiceAutoStart,
@@ -416,7 +448,22 @@ public sealed unsafe class WindowsServiceStore : IServiceStore
                 var delayed = new ServiceDelayedAutoStartNative { DelayedAutostart = option == ServiceStartTypeOption.AutomaticDelayed };
                 if (NativeMethods.ChangeServiceConfig2W(service, NativeMethods.ServiceConfigDelayedAutoStart, (byte*)&delayed) == 0)
                 {
-                    return TranslateError(Marshal.GetLastWin32Error(), "start-type");
+                    int error = Marshal.GetLastWin32Error();
+                    // Roll back the start type when writing the delayed-auto-start flag fails so the
+                    // service is never left half-changed.
+                    _ = NativeMethods.ChangeServiceConfigW(
+                        service,
+                        NativeMethods.ServiceNoChange,
+                        previousStartType,
+                        NativeMethods.ServiceNoChange,
+                        null,
+                        null,
+                        0,
+                        null,
+                        null,
+                        null,
+                        null);
+                    return TranslateError(error, "start-type");
                 }
 
                 return CommandOutcome.Ok("已更新启动类型");

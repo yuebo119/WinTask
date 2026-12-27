@@ -58,6 +58,18 @@ public sealed class ProcessIdentityTests
     }
 
     [Test]
+    public async Task Ifeo_ownership_requires_exact_normalized_command_for_the_current_executable()
+    {
+        const string Exe = @"C:\Program Files\WinTask\WinTask.exe";
+        string exact = TaskManagerReplacement.BuildDebuggerCommand(Exe);
+        await Assert.That(TaskManagerReplacement.IsOurCommand(exact, Exe)).IsTrue();
+        await Assert.That(TaskManagerReplacement.IsOurCommand("\"C:\\Other\\WinTask.exe\" --launcher --task-manager", Exe)).IsFalse();
+        await Assert.That(TaskManagerReplacement.IsOurCommand(exact + " --extra", Exe)).IsFalse();
+        await Assert.That(TaskManagerReplacement.IsOurCommand(exact, @"C:\Temp\WinTask.exe")).IsFalse();
+        await Assert.That(TaskManagerReplacement.IsOurCommand("C:\\Program Files\\WinTask\\WinTask.exe --launcher --task-manager", Exe)).IsFalse();
+    }
+
+    [Test]
     public async Task Action_service_rejects_self_and_unverified_identity()
     {
         var actions = new WindowsProcessActionService();
