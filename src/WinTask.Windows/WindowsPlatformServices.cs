@@ -1,4 +1,5 @@
 using System;
+using System.Threading;
 using WinTask.Domain;
 
 namespace WinTask.Windows;
@@ -91,13 +92,22 @@ public sealed class WindowsPlatformServices : IDisposable
 
     public bool IsElevated => WindowsNative.IsProcessElevated();
 
+    private int _disposeRequested;
+
     public void Dispose()
     {
-        SnapshotSource.Dispose();
-        GpuSource.Dispose();
-        WorkUnitSource.Dispose();
-        DiskSource.Dispose();
-        EtwNetworkSource.Dispose();
+        if (Interlocked.Exchange(ref _disposeRequested, 1) != 0)
+        {
+            return;
+        }
+
+        // Reverse dependency order: consumers stop before the shared snapshot source is released.
+        BluetoothSource.Dispose();
         ProcessLifecycleSource.Dispose();
+        EtwNetworkSource.Dispose();
+        DiskSource.Dispose();
+        WorkUnitSource.Dispose();
+        GpuSource.Dispose();
+        SnapshotSource.Dispose();
     }
 }

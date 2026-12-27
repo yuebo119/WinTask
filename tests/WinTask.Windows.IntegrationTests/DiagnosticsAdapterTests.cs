@@ -148,6 +148,15 @@ public sealed class DiagnosticsAdapterTests
     }
 
     [Test]
+    public async Task Platform_services_dispose_is_idempotent()
+    {
+        var services = new WindowsPlatformServices();
+        services.Dispose();
+        services.Dispose();
+        await Assert.That(services.BluetoothSource.IsRefreshing).IsFalse();
+    }
+
+    [Test]
     public async Task Etw_lifecycle_source_reports_availability_without_throwing()
     {
         using var source = new EtwProcessLifecycleSource();
