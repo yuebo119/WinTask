@@ -83,7 +83,7 @@ public sealed class ShellPage : Component
     protected override void OnMount()
     {
         base.OnMount();
-        if (_model is null && Runtime is not null && Settings is not null)
+        if ((_model is null || _model.IsDisposed) && Runtime is not null && Settings is not null)
         {
             _model = new AppModel(Runtime, Settings.Normalize());
             _model.CopyTextAsync = async text =>
@@ -197,6 +197,7 @@ public sealed class ShellPage : Component
         _pagesTimer = null;
         _postToUi = null;
         Interlocked.Exchange(ref _refreshQueued, 0);
+        _model?.Dispose();
         base.OnUnmount();
     }
 

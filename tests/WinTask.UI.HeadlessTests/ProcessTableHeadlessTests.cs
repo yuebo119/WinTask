@@ -5209,6 +5209,28 @@ public sealed class ProcessTableHeadlessTests
     }
 
     [Test]
+    public async Task AppModel_dispose_releases_snapshot_leases_and_ignores_late_refresh()
+    {
+        AppRuntime runtime = CreateRuntime();
+        await runtime.Sampler.SampleOnceAsync();
+        await runtime.Sampler.SampleOnceAsync();
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        AppModel model = page.Model!;
+        int before = model.RefreshCount;
+        await Assert.That(runtime.Snapshots.Latest!.RefCount).IsGreaterThan(1);
+
+        model.Dispose();
+        model.Dispose();
+        await Assert.That(model.IsDisposed).IsTrue();
+        await Assert.That(runtime.Snapshots.Latest!.RefCount).IsEqualTo(1);
+
+        model.RefreshFromSnapshot(force: true);
+        await Assert.That(model.RefreshCount).IsEqualTo(before);
+    }
+
+    [Test]
     public async Task StatusBar_source_freshness_summary_lives_in_tooltip_and_aria_without_banners()
     {
         AppRuntime runtime = CreateRuntime();

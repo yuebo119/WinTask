@@ -392,6 +392,7 @@ public sealed partial class AppModel
     private SnapshotLease? _retiredSnapshotLease;
     private double _lastGcPauseMs = -1;
     private long _noticeSequence;
+    private int _disposed;
     private CancellationTokenSource? _updateCancellation;
     private UpdateRelease? _pendingRelease;
     private PreparedUpdate? _preparedUpdate;
@@ -479,7 +480,7 @@ public sealed partial class AppModel
         Ui = new State<UiState>(initial);
         WarningHistory.Value = Settings.Diagnosis.History.ToArray();
         Icons = new ProcessIconCache(runtime.Icons);
-        Icons.IconsUpdated += () => Ui.Update(state => state with { IconRevision = state.IconRevision + 1 });
+        Icons.IconsUpdated += OnIconsUpdated;
 
         Runtime.Sampler.SetForegroundInterval(initial.IntervalSeconds);
         Runtime.Sampler.SetBackgroundInterval(Settings.Startup.BackgroundIntervalSeconds);
@@ -496,6 +497,38 @@ public sealed partial class AppModel
     public AppSettings Settings { get; private set; }
 
     public bool AutoSave { get; set; } = true;
+
+    internal bool IsDisposed => Volatile.Read(ref _disposed) != 0;
+
+    private void OnIconsUpdated()
+    {
+        if (IsDisposed)
+        {
+            return;
+        }
+
+        Ui.Update(state => state with { IconRevision = state.IconRevision + 1 });
+    }
+
+    public void Dispose()
+    {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+        {
+            return;
+        }
+
+        Icons.IconsUpdated -= OnIconsUpdated;
+        _updateCancellation?.Cancel();
+        _updateCancellation?.Dispose();
+        _updateCancellation = null;
+        lock (_refreshGate)
+        {
+            _retiredSnapshotLease?.Dispose();
+            _retiredSnapshotLease = null;
+            _snapshotLease?.Dispose();
+            _snapshotLease = null;
+        }
+    }
 
     public State<UiState> Ui { get; }
 
@@ -730,6 +763,11 @@ public sealed partial class AppModel
 
     private void RefreshFromSnapshotCore(bool force)
     {
+        if (IsDisposed)
+        {
+            return;
+        }
+
         UiState ui = Ui.Peek();
         if (ui.Paused && !force)
         {
