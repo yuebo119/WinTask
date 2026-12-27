@@ -110,6 +110,61 @@ public enum ProcessPriorityLevel
     AboveNormal = 3,
     High = 4,
     Realtime = 5,
+    Unknown = 6,
+}
+
+/// <summary>
+/// Maps between Win32 priority class constants (GetPriorityClass / SetPriorityClass) and the
+/// UI/rule enum. Raw NT BasePriority values (0, 4, 8, 10...) are scheduling priorities and must
+/// never be fed into this mapping.
+/// </summary>
+public static class ProcessPriority
+{
+    public const int IdleClass = 0x00000040;
+    public const int BelowNormalClass = 0x00004000;
+    public const int NormalClass = 0x00000020;
+    public const int AboveNormalClass = 0x00008000;
+    public const int HighClass = 0x00000080;
+    public const int RealtimeClass = 0x00000100;
+
+    public static ProcessPriorityLevel FromNativeClass(int? nativeClass) => nativeClass switch
+    {
+        IdleClass => ProcessPriorityLevel.Idle,
+        BelowNormalClass => ProcessPriorityLevel.BelowNormal,
+        NormalClass => ProcessPriorityLevel.Normal,
+        AboveNormalClass => ProcessPriorityLevel.AboveNormal,
+        HighClass => ProcessPriorityLevel.High,
+        RealtimeClass => ProcessPriorityLevel.Realtime,
+        _ => ProcessPriorityLevel.Unknown,
+    };
+
+    public static bool TryToNativeClass(ProcessPriorityLevel level, out int nativeClass)
+    {
+        switch (level)
+        {
+            case ProcessPriorityLevel.Idle:
+                nativeClass = IdleClass;
+                return true;
+            case ProcessPriorityLevel.BelowNormal:
+                nativeClass = BelowNormalClass;
+                return true;
+            case ProcessPriorityLevel.Normal:
+                nativeClass = NormalClass;
+                return true;
+            case ProcessPriorityLevel.AboveNormal:
+                nativeClass = AboveNormalClass;
+                return true;
+            case ProcessPriorityLevel.High:
+                nativeClass = HighClass;
+                return true;
+            case ProcessPriorityLevel.Realtime:
+                nativeClass = RealtimeClass;
+                return true;
+            default:
+                nativeClass = 0;
+                return false;
+        }
+    }
 }
 
 public readonly record struct ProcessSort(ProcessColumnKey Key, bool Descending)
@@ -241,14 +296,5 @@ public sealed record ProcessRow(
 
     public bool IsCritical => Flags.HasFlag(ProcessFlags.Critical);
 
-    public ProcessPriorityLevel Priority => PriorityClass switch
-    {
-        0 => ProcessPriorityLevel.Idle,
-        1 => ProcessPriorityLevel.BelowNormal,
-        2 => ProcessPriorityLevel.Normal,
-        3 => ProcessPriorityLevel.AboveNormal,
-        4 => ProcessPriorityLevel.High,
-        5 => ProcessPriorityLevel.Realtime,
-        _ => ProcessPriorityLevel.Normal,
-    };
+    public ProcessPriorityLevel Priority => ProcessPriority.FromNativeClass(PriorityClass);
 }

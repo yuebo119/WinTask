@@ -334,6 +334,6 @@ internal static class ProcessCellFormatter
         ProcessPriorityLevel.AboveNormal => "高于正常",
         ProcessPriorityLevel.High => "高",
         ProcessPriorityLevel.Realtime => "实时",
-        _ => "正常",
+        _ => "未知",
     };
 }

@@ -320,7 +320,9 @@ public sealed class ProcessMetricsTracker
             netSendRates[row] = netSendBps;
             netReceiveRates[row] = netReceiveBps;
             gpuDedicatedBytes[row] = gpuDedicated;
-            priorityClasses[row] = raw.BasePriority;
+            // PriorityClass is the real Win32 priority class resolved on demand by metadata; raw
+            // BasePriority is an NT scheduling value and must not be shown as the UI priority.
+            priorityClasses[row] = meta?.PriorityClass;
             flagsBuffer[row] = flags;
             _lastPidOwners[raw.Key.Pid] = raw.Key;
             row++;

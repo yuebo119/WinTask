@@ -31,17 +31,24 @@ public sealed class RulesStartupMcpTests : IDisposable
         }
     }
 
-    private sealed class RecordingActionService : IProcessActionService
+    private sealed class RecordingActionService : IProcessActionService, IProcessPriorityReader
     {
         public List<ProcessCommand> Commands { get; } = [];
 
         public CommandOutcome Outcome { get; set; } = CommandOutcome.Ok("ok");
+
+        public ProcessPriorityLevel CurrentPriority { get; set; } = ProcessPriorityLevel.Normal;
+
+        public Result<ProcessPriorityLevel>? ReadResult { get; set; }
 
         public ValueTask<CommandOutcome> ExecuteAsync(ProcessCommand command, CancellationToken cancellationToken = default)
         {
             Commands.Add(command);
             return ValueTask.FromResult(Outcome);
         }
+
+        public ValueTask<Result<ProcessPriorityLevel>> GetPriorityAsync(ProcessKey target, string? targetName = null, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(ReadResult ?? Result<ProcessPriorityLevel>.Success(CurrentPriority));
     }
 
     private static async Task<SnapshotStore> BuildSnapshotStoreAsync(string processName, string path, uint pid = 123)
@@ -115,6 +122,92 @@ public sealed class RulesStartupMcpTests : IDisposable
         await Assert.That(RuleService.Matches(reloaded.Rules[0], "demo.exe", @"C:\Tools\demo.exe")).IsTrue();
         Result<IReadOnlyList<ProcessRule>> badImport = await reloaded.ImportAsync("not json");
         await Assert.That(badImport.IsSuccess).IsFalse();
+    }
+
+    [Test]
+    public async Task Rule_priority_reads_real_value_and_rolls_back_only_changed_priority()
+    {
+        string path = Path.Combine(_directory, "rules-priority.json");
+        var store = new JsonRuleStore(path);
+        var actions = new RecordingActionService { CurrentPriority = ProcessPriorityLevel.Idle };
+        SnapshotStore snapshots = await BuildSnapshotStoreAsync("demo.exe", @"C:\Tools\demo.exe");
+        var service = new RuleService(store, actions, snapshots);
+        await service.UpsertAsync(new ProcessRule("", "Demo lower", RuleMatchKind.Name, "demo.exe", RuleActionKind.Priority, ProcessPriorityLevel.BelowNormal));
+
+        RuleRunSummary summary = await service.ApplyToCurrentAsync();
+        await Assert.That(summary.Succeeded).IsEqualTo(1);
+        await Assert.That(actions.Commands).HasSingleItem();
+        await Assert.That(actions.Commands[0].Priority).IsEqualTo(ProcessPriorityLevel.BelowNormal);
+
+        actions.Commands.Clear();
+        Result<int> rollback = await service.RollbackLastAsync();
+        await Assert.That(rollback.IsSuccess).IsTrue();
+        await Assert.That(rollback.Value).IsEqualTo(1);
+        await Assert.That(actions.Commands).HasSingleItem();
+        await Assert.That(actions.Commands[0].Kind).IsEqualTo(ProcessCommandKind.SetPriority);
+        await Assert.That(actions.Commands[0].Priority).IsEqualTo(ProcessPriorityLevel.Idle);
+    }
+
+    [Test]
+    public async Task Rule_priority_fails_closed_when_current_priority_cannot_be_read()
+    {
+        string path = Path.Combine(_directory, "rules-priority-read.json");
+        var store = new JsonRuleStore(path);
+        var actions = new RecordingActionService
+        {
+            ReadResult = Result<ProcessPriorityLevel>.Failure(WinTaskErrorCodes.NeedsElevation, "需要管理员权限", "test"),
+        };
+        SnapshotStore snapshots = await BuildSnapshotStoreAsync("demo.exe", @"C:\Tools\demo.exe");
+        var service = new RuleService(store, actions, snapshots);
+        await service.UpsertAsync(new ProcessRule("", "Demo lower", RuleMatchKind.Name, "demo.exe", RuleActionKind.Priority, ProcessPriorityLevel.BelowNormal));
+
+        RuleRunSummary summary = await service.ApplyToCurrentAsync();
+        await Assert.That(summary.Matched).IsEqualTo(1);
+        await Assert.That(summary.AccessDenied).IsEqualTo(1);
+        await Assert.That(summary.Succeeded).IsEqualTo(0);
+        await Assert.That(actions.Commands).IsEmpty();
+    }
+
+    [Test]
+    public async Task Rule_priority_noop_does_not_issue_command_or_record_rollback()
+    {
+        string path = Path.Combine(_directory, "rules-priority-noop.json");
+        var store = new JsonRuleStore(path);
+        var actions = new RecordingActionService { CurrentPriority = ProcessPriorityLevel.BelowNormal };
+        SnapshotStore snapshots = await BuildSnapshotStoreAsync("demo.exe", @"C:\Tools\demo.exe");
+        var service = new RuleService(store, actions, snapshots);
+        await service.UpsertAsync(new ProcessRule("", "Demo lower", RuleMatchKind.Name, "demo.exe", RuleActionKind.Priority, ProcessPriorityLevel.BelowNormal));
+
+        RuleRunSummary summary = await service.ApplyToCurrentAsync();
+        await Assert.That(summary.Succeeded).IsEqualTo(1);
+        await Assert.That(actions.Commands).IsEmpty();
+        Result<int> rollback = await service.RollbackLastAsync();
+        await Assert.That(rollback.Value).IsEqualTo(0);
+        await Assert.That(actions.Commands).IsEmpty();
+    }
+
+    [Test]
+    public async Task Rule_efficiency_rollback_only_restores_efficiency_mode()
+    {
+        string path = Path.Combine(_directory, "rules-efficiency-rollback.json");
+        var store = new JsonRuleStore(path);
+        var actions = new RecordingActionService();
+        SnapshotStore snapshots = await BuildSnapshotStoreAsync("demo.exe", @"C:\Tools\demo.exe");
+        var service = new RuleService(store, actions, snapshots);
+        await service.UpsertAsync(new ProcessRule("", "Demo efficient", RuleMatchKind.Name, "demo.exe", RuleActionKind.EfficiencyMode, ProcessPriorityLevel.Normal, true));
+
+        RuleRunSummary summary = await service.ApplyToCurrentAsync();
+        await Assert.That(summary.Succeeded).IsEqualTo(1);
+        await Assert.That(actions.Commands).HasSingleItem();
+        await Assert.That(actions.Commands[0].Kind).IsEqualTo(ProcessCommandKind.SetEfficiencyMode);
+        await Assert.That(actions.Commands[0].EnableEfficiencyMode).IsTrue();
+
+        actions.Commands.Clear();
+        Result<int> rollback = await service.RollbackLastAsync();
+        await Assert.That(rollback.Value).IsEqualTo(1);
+        await Assert.That(actions.Commands).HasSingleItem();
+        await Assert.That(actions.Commands[0].Kind).IsEqualTo(ProcessCommandKind.SetEfficiencyMode);
+        await Assert.That(actions.Commands[0].EnableEfficiencyMode).IsFalse();
     }
 
     private sealed class FakeStartupStore : IStartupStore

@@ -15,7 +15,7 @@ namespace WinTask.Windows;
 /// Executes policy-approved process commands in the current integrity level. Every target is
 /// re-verified by creation time (ProcessKey) and protection level before acting.
 /// </summary>
-public sealed unsafe class WindowsProcessActionService : IProcessActionService
+public sealed unsafe class WindowsProcessActionService : IProcessActionService, IProcessPriorityReader
 {
     private const uint ProcessSetInformation = 0x0200;
     private const uint ProcessSuspendResume = 0x0800;
@@ -228,6 +228,60 @@ public sealed unsafe class WindowsProcessActionService : IProcessActionService
         return CommandOutcome.Ok(string.Create(CultureInfo.InvariantCulture, $"已结束 {terminated} 个进程"));
     }
 
+    public ValueTask<Result<ProcessPriorityLevel>> GetPriorityAsync(
+        ProcessKey target,
+        string? targetName = null,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (target.IsEmpty)
+        {
+            return ValueTask.FromResult(Result<ProcessPriorityLevel>.Failure(WinTaskErrorCodes.InvalidArgument, "缺少目标进程", "read-priority"));
+        }
+
+        if (ProcessProtectionPolicy.IsProtectedName(targetName))
+        {
+            return ValueTask.FromResult(Result<ProcessPriorityLevel>.Failure(WinTaskErrorCodes.ProtectedProcess, "受保护进程，无法读取优先级", "read-priority"));
+        }
+
+        if (target.Pid == NativeMethods.GetCurrentProcessId())
+        {
+            return ValueTask.FromResult(Result<ProcessPriorityLevel>.Failure(WinTaskErrorCodes.ProtectedProcess, "不能对 WinTask 自身执行此操作", "read-priority"));
+        }
+
+        nint handle = NativeMethods.OpenProcess(WindowsNative.ProcessQueryLimitedInformation, 0, target.Pid);
+        if (handle == 0)
+        {
+            int native = Marshal.GetLastWin32Error();
+            string code = native == WindowsNative.ErrorAccessDenied
+                ? (WindowsNative.IsProcessElevated() ? WinTaskErrorCodes.AccessDenied : WinTaskErrorCodes.NeedsElevation)
+                : WinTaskErrorCodes.ProcessGone;
+            return ValueTask.FromResult(Result<ProcessPriorityLevel>.Failure(code, "无法打开目标进程读取优先级", "read-priority"));
+        }
+
+        try
+        {
+            long creation = WindowsNative.QueryCreationTime(handle);
+            if (creation == 0 || target.CreationTime100ns == 0 || creation != target.CreationTime100ns)
+            {
+                return ValueTask.FromResult(Result<ProcessPriorityLevel>.Failure(WinTaskErrorCodes.IdentityMismatch, "无法确认目标进程身份", "read-priority"));
+            }
+
+            uint raw = NativeMethods.GetPriorityClass(handle);
+            if (raw == 0)
+            {
+                int native = Marshal.GetLastWin32Error();
+                return ValueTask.FromResult(Result<ProcessPriorityLevel>.Failure(WinTaskErrorCodes.SourceFailed, "无法读取进程优先级类别", "read-priority"));
+            }
+
+            return ValueTask.FromResult(Result<ProcessPriorityLevel>.Success(ProcessPriority.FromNativeClass((int)raw)));
+        }
+        finally
+        {
+            NativeMethods.CloseHandle(handle);
+        }
+    }
+
     private static CommandOutcome SetPriority(ProcessCommand command)
     {
         if (command.Priority is not { } priority)
@@ -235,16 +289,10 @@ public sealed unsafe class WindowsProcessActionService : IProcessActionService
             return CommandOutcome.Fail(WinTaskErrorCodes.InvalidArgument, "缺少优先级参数", "validate");
         }
 
-        uint flag = priority switch
+        if (!ProcessPriority.TryToNativeClass(priority, out int flag))
         {
-            ProcessPriorityLevel.Idle => 0x00000040,
-            ProcessPriorityLevel.BelowNormal => 0x00004000,
-            ProcessPriorityLevel.Normal => 0x00000020,
-            ProcessPriorityLevel.AboveNormal => 0x00008000,
-            ProcessPriorityLevel.High => 0x00000080,
-            ProcessPriorityLevel.Realtime => 0x00000100,
-            _ => 0x00000020,
-        };
+            return CommandOutcome.Fail(WinTaskErrorCodes.InvalidArgument, "优先级参数无效", "validate");
+        }
 
         (nint handle, CommandOutcome? error) = OpenVerified(command, ProcessSetInformation);
         if (error is not null)
@@ -254,7 +302,7 @@ public sealed unsafe class WindowsProcessActionService : IProcessActionService
 
         try
         {
-            if (NativeMethods.SetPriorityClass(handle, flag) == 0)
+            if (NativeMethods.SetPriorityClass(handle, (uint)flag) == 0)
             {
                 int native = Marshal.GetLastWin32Error();
                 return CommandOutcome.Fail(native == 5 ? WinTaskErrorCodes.AccessDenied : WinTaskErrorCodes.SourceFailed, "设置优先级失败", "priority", native);

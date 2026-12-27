@@ -20,7 +20,13 @@ public sealed class RuleService : IRuleService
     private readonly Lock _gate = new();
     private readonly List<ProcessRule> _rules = [];
     private RuleRunSummary _lastRun = RuleRunSummary.Empty(0);
-    private List<(ProcessKey Key, ProcessPriorityLevel Priority, bool Efficiency)> _previousStates = [];
+    private List<PreviousRuleState> _previousStates = [];
+
+    private sealed record PreviousRuleState(
+        ProcessKey Key,
+        RuleActionKind ActionKind,
+        ProcessPriorityLevel? Priority,
+        bool? Efficiency);
 
     public RuleService(IRuleStore store, IProcessActionService actions, SnapshotStore snapshots, TimeProvider? timeProvider = null)
     {
@@ -250,8 +256,9 @@ public sealed class RuleService : IRuleService
 
         ProcessSnapshot snapshot = lease.Snapshot;
         ProcessColumns columns = snapshot.Columns;
+        IProcessPriorityReader? priorityReader = _actions as IProcessPriorityReader;
         var results = new List<RuleApplyResult>();
-        var previous = new List<(ProcessKey, ProcessPriorityLevel, bool)>();
+        var previous = new List<PreviousRuleState>();
         int matched = 0;
         int succeeded = 0;
         int accessDenied = 0;
@@ -274,45 +281,155 @@ public sealed class RuleService : IRuleService
                 }
 
                 matched++;
-                ProcessPriorityLevel beforePriority = row.Priority;
                 bool beforeEfficiency = row.IsEfficiencyMode;
-                ProcessCommand command = rule.ActionKind == RuleActionKind.Priority
-                    ? new ProcessCommand { Kind = ProcessCommandKind.SetPriority, Target = row.Key, Priority = rule.Priority, TargetIsProtected = row.IsProtected }
-                    : new ProcessCommand { Kind = ProcessCommandKind.SetEfficiencyMode, Target = row.Key, EnableEfficiencyMode = rule.EfficiencyEnabled, TargetIsProtected = row.IsProtected };
+                string action;
                 CommandOutcome outcome;
-                try
+                if (rule.ActionKind == RuleActionKind.Priority)
                 {
-                    outcome = await _actions.ExecuteAsync(command, cancellationToken).ConfigureAwait(false);
-                }
-                catch (Exception ex) when (ex is not OperationCanceledException)
-                {
-                    outcome = CommandOutcome.Fail(WinTaskErrorCodes.SourceFailed, ex.GetType().Name, "rules-apply");
-                }
+                    action = "优先级 " + rule.Priority;
+                    if (!ProcessPriority.TryToNativeClass(rule.Priority, out _))
+                    {
+                        failed++;
+                        results.Add(new RuleApplyResult(
+                            rule.Id,
+                            row.Key,
+                            row.Name,
+                            action,
+                            false,
+                            false,
+                            "规则优先级无效",
+                            row.Priority + "/" + (beforeEfficiency ? "效率" : "普通")));
+                        continue;
+                    }
 
-                string action = rule.ActionKind == RuleActionKind.Priority ? "优先级 " + rule.Priority : (rule.EfficiencyEnabled ? "效率模式开启" : "效率模式关闭");
-                if (outcome.Success)
-                {
-                    succeeded++;
-                    previous.Add((row.Key, beforePriority, beforeEfficiency));
-                }
-                else if (outcome.ErrorCode is WinTaskErrorCodes.NeedsElevation or WinTaskErrorCodes.AccessDenied)
-                {
-                    accessDenied++;
+                    // Capture the real current Win32 priority class before changing anything; the
+                    // snapshot column is only a fallback for adapters without a priority reader.
+                    ProcessPriorityLevel beforePriority = row.Priority;
+                    if (priorityReader is not null)
+                    {
+                        Result<ProcessPriorityLevel> current = await priorityReader.GetPriorityAsync(row.Key, row.Name, cancellationToken).ConfigureAwait(false);
+                        if (!current.IsSuccess)
+                        {
+                            string errorCode = current.Error?.Code ?? WinTaskErrorCodes.SourceFailed;
+                            bool denied = errorCode is WinTaskErrorCodes.NeedsElevation or WinTaskErrorCodes.AccessDenied;
+                            if (denied)
+                            {
+                                accessDenied++;
+                            }
+                            else
+                            {
+                                failed++;
+                            }
+
+                            results.Add(new RuleApplyResult(
+                                rule.Id,
+                                row.Key,
+                                row.Name,
+                                action,
+                                false,
+                                denied,
+                                current.Error?.Message ?? "无法读取当前优先级",
+                                beforePriority + "/" + (beforeEfficiency ? "效率" : "普通")));
+                            continue;
+                        }
+
+                        beforePriority = current.Value;
+                    }
+
+                    if (beforePriority == rule.Priority)
+                    {
+                        succeeded++;
+                        results.Add(new RuleApplyResult(
+                            rule.Id,
+                            row.Key,
+                            row.Name,
+                            action,
+                            true,
+                            false,
+                            "已处于目标优先级",
+                            beforePriority + "/" + (beforeEfficiency ? "效率" : "普通")));
+                        continue;
+                    }
+
+                    ProcessCommand priorityCommand = new()
+                    {
+                        Kind = ProcessCommandKind.SetPriority,
+                        Target = row.Key,
+                        Priority = rule.Priority,
+                        TargetName = row.Name,
+                        TargetIsProtected = row.IsProtected,
+                    };
+                    outcome = await ExecuteRuleActionAsync(priorityCommand, cancellationToken).ConfigureAwait(false);
+                    if (outcome.Success)
+                    {
+                        succeeded++;
+                        if (beforePriority != ProcessPriorityLevel.Unknown)
+                        {
+                            previous.Add(new PreviousRuleState(row.Key, RuleActionKind.Priority, beforePriority, null));
+                        }
+                    }
+                    else
+                    {
+                        CountFailure(outcome, ref accessDenied, ref failed);
+                    }
+
+                    results.Add(new RuleApplyResult(
+                        rule.Id,
+                        row.Key,
+                        row.Name,
+                        action,
+                        outcome.Success,
+                        outcome.ErrorCode is WinTaskErrorCodes.NeedsElevation or WinTaskErrorCodes.AccessDenied,
+                        outcome.Message,
+                        beforePriority + "/" + (beforeEfficiency ? "效率" : "普通")));
                 }
                 else
                 {
-                    failed++;
-                }
+                    action = rule.EfficiencyEnabled ? "效率模式开启" : "效率模式关闭";
+                    if (beforeEfficiency == rule.EfficiencyEnabled)
+                    {
+                        succeeded++;
+                        results.Add(new RuleApplyResult(
+                            rule.Id,
+                            row.Key,
+                            row.Name,
+                            action,
+                            true,
+                            false,
+                            "已处于目标效率模式",
+                            row.Priority + "/" + (beforeEfficiency ? "效率" : "普通")));
+                        continue;
+                    }
 
-                results.Add(new RuleApplyResult(
-                    rule.Id,
-                    row.Key,
-                    row.Name,
-                    action,
-                    outcome.Success,
-                    outcome.ErrorCode is WinTaskErrorCodes.NeedsElevation or WinTaskErrorCodes.AccessDenied,
-                    outcome.Message,
-                    beforePriority + "/" + (beforeEfficiency ? "效率" : "普通")));
+                    ProcessCommand efficiencyCommand = new()
+                    {
+                        Kind = ProcessCommandKind.SetEfficiencyMode,
+                        Target = row.Key,
+                        EnableEfficiencyMode = rule.EfficiencyEnabled,
+                        TargetName = row.Name,
+                        TargetIsProtected = row.IsProtected,
+                    };
+                    outcome = await ExecuteRuleActionAsync(efficiencyCommand, cancellationToken).ConfigureAwait(false);
+                    if (outcome.Success)
+                    {
+                        succeeded++;
+                        previous.Add(new PreviousRuleState(row.Key, RuleActionKind.EfficiencyMode, null, beforeEfficiency));
+                    }
+                    else
+                    {
+                        CountFailure(outcome, ref accessDenied, ref failed);
+                    }
+
+                    results.Add(new RuleApplyResult(
+                        rule.Id,
+                        row.Key,
+                        row.Name,
+                        action,
+                        outcome.Success,
+                        outcome.ErrorCode is WinTaskErrorCodes.NeedsElevation or WinTaskErrorCodes.AccessDenied,
+                        outcome.Message,
+                        row.Priority + "/" + (beforeEfficiency ? "效率" : "普通")));
+                }
             }
         }
 
@@ -326,23 +443,61 @@ public sealed class RuleService : IRuleService
         return summary;
     }
 
+    private async ValueTask<CommandOutcome> ExecuteRuleActionAsync(ProcessCommand command, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await _actions.ExecuteAsync(command, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return CommandOutcome.Fail(WinTaskErrorCodes.SourceFailed, ex.GetType().Name, "rules-apply");
+        }
+    }
+
+    private static void CountFailure(CommandOutcome outcome, ref int accessDenied, ref int failed)
+    {
+        if (outcome.ErrorCode is WinTaskErrorCodes.NeedsElevation or WinTaskErrorCodes.AccessDenied)
+        {
+            accessDenied++;
+        }
+        else
+        {
+            failed++;
+        }
+    }
+
     public async ValueTask<Result<int>> RollbackLastAsync(CancellationToken cancellationToken = default)
     {
-        List<(ProcessKey Key, ProcessPriorityLevel Priority, bool Efficiency)> previous;
+        List<PreviousRuleState> previous;
         lock (_gate)
         {
-            previous = new List<(ProcessKey, ProcessPriorityLevel, bool)>(_previousStates);
+            previous = new List<PreviousRuleState>(_previousStates);
         }
 
         int restored = 0;
         for (int i = 0; i < previous.Count; i++)
         {
-            var entry = previous[i];
-            ProcessCommand priorityCommand = new() { Kind = ProcessCommandKind.SetPriority, Target = entry.Key, Priority = entry.Priority };
-            CommandOutcome priorityOutcome = await _actions.ExecuteAsync(priorityCommand, cancellationToken).ConfigureAwait(false);
-            ProcessCommand efficiencyCommand = new() { Kind = ProcessCommandKind.SetEfficiencyMode, Target = entry.Key, EnableEfficiencyMode = entry.Efficiency };
-            CommandOutcome efficiencyOutcome = await _actions.ExecuteAsync(efficiencyCommand, cancellationToken).ConfigureAwait(false);
-            if (priorityOutcome.Success || efficiencyOutcome.Success)
+            PreviousRuleState entry = previous[i];
+            CommandOutcome outcome;
+            if (entry.ActionKind == RuleActionKind.Priority && entry.Priority is { } priority && priority != ProcessPriorityLevel.Unknown)
+            {
+                outcome = await ExecuteRuleActionAsync(
+                    new ProcessCommand { Kind = ProcessCommandKind.SetPriority, Target = entry.Key, Priority = priority },
+                    cancellationToken).ConfigureAwait(false);
+            }
+            else if (entry.ActionKind == RuleActionKind.EfficiencyMode && entry.Efficiency is { } efficiency)
+            {
+                outcome = await ExecuteRuleActionAsync(
+                    new ProcessCommand { Kind = ProcessCommandKind.SetEfficiencyMode, Target = entry.Key, EnableEfficiencyMode = efficiency },
+                    cancellationToken).ConfigureAwait(false);
+            }
+            else
+            {
+                continue;
+            }
+
+            if (outcome.Success)
             {
                 restored++;
             }
@@ -375,7 +530,7 @@ public sealed class RuleService : IRuleService
             Id = rule.Id?.Trim() ?? string.Empty,
             DisplayName = name.Length > 128 ? name[..128] : name,
             Pattern = pattern,
-            Priority = Enum.IsDefined(rule.Priority) ? rule.Priority : ProcessPriorityLevel.Normal,
+            Priority = Enum.IsDefined(rule.Priority) && rule.Priority != ProcessPriorityLevel.Unknown ? rule.Priority : ProcessPriorityLevel.Normal,
             CreatedUnixMs = rule.CreatedUnixMs > 0 ? rule.CreatedUnixMs : 0,
         };
     }

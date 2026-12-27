@@ -23,6 +23,9 @@ internal static unsafe partial class NativeMethods
     internal static partial int SetPriorityClass(nint process, uint priorityClass);
 
     [LibraryImport("kernel32.dll", SetLastError = true)]
+    internal static partial uint GetPriorityClass(nint process);
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
     internal static partial int GetProcessInformation(nint process, int infoClass, void* info, uint infoLength);
 
     [LibraryImport("kernel32.dll", SetLastError = true)]

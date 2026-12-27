@@ -130,6 +130,12 @@ public interface IProcessActionService
     ValueTask<CommandOutcome> ExecuteAsync(ProcessCommand command, CancellationToken cancellationToken = default);
 }
 
+/// <summary>Reads the real Win32 priority class of a process identity without modifying it.</summary>
+public interface IProcessPriorityReader
+{
+    ValueTask<Result<ProcessPriorityLevel>> GetPriorityAsync(ProcessKey target, string? targetName = null, CancellationToken cancellationToken = default);
+}
+
 /// <summary>Runs whitelisted commands through the one-shot UAC helper when elevation is required.</summary>
 public interface IPrivilegeBroker
 {

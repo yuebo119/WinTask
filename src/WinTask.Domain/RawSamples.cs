@@ -105,7 +105,8 @@ public sealed record ProcessMetadata(
     string? PackageDisplayName = null,
     string? PackageLogoPath = null,
     bool? IsCritical = null,
-    bool PackageManifestKnown = false);
+    bool PackageManifestKnown = false,
+    int? PriorityClass = null);
 
 /// <summary>Request sent to the elevated helper sub-mode; only whitelisted fields are allowed.</summary>
 public sealed record ElevatedCommandRequest(

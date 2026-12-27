@@ -884,7 +884,7 @@ public static partial class Overlays
         ProcessPriorityLevel.AboveNormal => "高于正常",
         ProcessPriorityLevel.High => "高",
         ProcessPriorityLevel.Realtime => "实时",
-        _ => "正常",
+        _ => "未知",
     };
 
     internal static NodeList BuildAboutContent(AppModel model, UiState ui)

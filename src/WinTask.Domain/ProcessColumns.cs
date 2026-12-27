@@ -454,16 +454,7 @@ public readonly struct ProcessRowView
 
     public DateTimeOffset? StartTimeUtc => Key.CreationTimeUtc;
 
-    public ProcessPriorityLevel Priority => PriorityClass switch
-    {
-        0 => ProcessPriorityLevel.Idle,
-        1 => ProcessPriorityLevel.BelowNormal,
-        2 => ProcessPriorityLevel.Normal,
-        3 => ProcessPriorityLevel.AboveNormal,
-        4 => ProcessPriorityLevel.High,
-        5 => ProcessPriorityLevel.Realtime,
-        _ => ProcessPriorityLevel.Normal,
-    };
+    public ProcessPriorityLevel Priority => ProcessPriority.FromNativeClass(PriorityClass);
 
     /// <summary>Materializes a standalone immutable row; use only at boundaries that outlive the snapshot view.</summary>
     public ProcessRow ToRow() => _row ?? new ProcessRow(
