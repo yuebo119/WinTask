@@ -664,6 +664,7 @@ public static partial class ProcessViewLogic
     private static ProcessRow Aggregate(string groupName, List<ProcessRowView> members)
     {
         double? cpu = null;
+        double? cpuUtility = null;
         double? memory = null;
         double? disk = null;
         double? network = null;
@@ -674,6 +675,7 @@ public static partial class ProcessViewLogic
         {
             ProcessRowView m = members[i];
             cpu = AddNullable(cpu, m.CpuPercent);
+            cpuUtility = AddNullable(cpuUtility, m.CpuUtilityPercent);
             memory = AddNullable(memory, m.MemoryBytes);
             disk = AddNullable(disk, m.DiskBytesPerSecond);
             network = AddNullable(network, m.NetworkMbps);
@@ -695,8 +697,9 @@ public static partial class ProcessViewLogic
         }
 
         // Task Manager shows the primary window process status on the group row; the (N)
-        // suffix already carries the member count next to the name.
-        string status = members.Count > 0 ? members[0].Status : "正在运行";
+        // suffix already carries the member count next to the name. The primary is chosen by
+        // stable identity order so the status does not drift when the user changes sort column.
+        string status = members.Count > 0 ? primary.Status : "正在运行";
         (string displayName, string? path) = ResolveFlatGroupIdentity(groupName, members, primary);
         return new ProcessRow(
             new ProcessKey(0, 0),
@@ -714,7 +717,8 @@ public static partial class ProcessViewLogic
             DisplayName: displayName,
             ApplicationName: displayName,
             PackageGroupKey: Grouping.IsPackageKey(groupName) ? groupName : null,
-            PackageLogoPath: packageLogoPath);
+            PackageLogoPath: packageLogoPath,
+            CpuUtilityPercent: cpuUtility);
     }
 
     private static string? PickApplicationName(ProcessRowView row)
@@ -865,15 +869,29 @@ public static partial class ProcessViewLogic
 
     private static ProcessRowView PickFlatGroupPrimary(List<ProcessRowView> members)
     {
+        ProcessRowView? bestVisible = null;
+        ProcessRowView? bestAny = null;
         for (int i = 0; i < members.Count; i++)
         {
-            if (members[i].HasVisibleWindow)
+            ProcessRowView candidate = members[i];
+            if (bestAny is null || CompareIdentity(candidate, bestAny.Value) < 0)
             {
-                return members[i];
+                bestAny = candidate;
+            }
+
+            if (candidate.HasVisibleWindow && (bestVisible is null || CompareIdentity(candidate, bestVisible.Value) < 0))
+            {
+                bestVisible = candidate;
             }
         }
 
-        return members[0];
+        return bestVisible ?? bestAny ?? members[0];
+    }
+
+    private static int CompareIdentity(ProcessRowView left, ProcessRowView right)
+    {
+        int cmp = left.Key.CreationTime100ns.CompareTo(right.Key.CreationTime100ns);
+        return cmp != 0 ? cmp : left.Key.Pid.CompareTo(right.Key.Pid);
     }
 
     private static (string DisplayName, string? Path) ResolveFlatGroupIdentity(
@@ -1281,6 +1299,7 @@ public static partial class ProcessViewLogic
     private static ProcessRow AggregateTree(TreeGroup group, ReadOnlySpan<TreeMember> members, ProcessRowView statusRow)
     {
         double? cpu = null;
+        double? cpuUtility = null;
         double? memory = null;
         double? disk = null;
         double? network = null;
@@ -1290,6 +1309,7 @@ public static partial class ProcessViewLogic
         {
             ProcessRowView m = members[i].Row;
             cpu = AddNullable(cpu, m.CpuPercent);
+            cpuUtility = AddNullable(cpuUtility, m.CpuUtilityPercent);
             memory = AddNullable(memory, m.MemoryBytes);
             disk = AddNullable(disk, m.DiskBytesPerSecond);
             network = AddNullable(network, m.NetworkMbps);
@@ -1350,7 +1370,8 @@ public static partial class ProcessViewLogic
             PackageGroupKey: IsPackageGroup(group) ? group.Key : null,
             PackageLogoPath: packageLogoPath,
             GroupKey: group.Key,
-            IdentitySource: IsPackageGroup(group) ? Grouping.IdentitySourceForPackageKey(group.Key) : ProcessIdentitySource.None);
+            IdentitySource: IsPackageGroup(group) ? Grouping.IdentitySourceForPackageKey(group.Key) : ProcessIdentitySource.None,
+            CpuUtilityPercent: cpuUtility);
     }
 
     private static bool IsPackageGroup(TreeGroup group) => Grouping.IsPackageKey(group.Key);
@@ -1849,8 +1870,21 @@ public static partial class ProcessViewLogic
         };
     }
 
-    private static int CompareText(string a, string b, bool descending, int ai, int bi)
+    private static int CompareText(string? a, string? b, bool descending, int ai, int bi)
     {
+        bool aMissing = string.IsNullOrEmpty(a);
+        bool bMissing = string.IsNullOrEmpty(b);
+        if (aMissing || bMissing)
+        {
+            if (aMissing && bMissing)
+            {
+                return ai - bi;
+            }
+
+            // Missing string values are N/A and stay last in both ascending and descending order.
+            return aMissing ? 1 : -1;
+        }
+
         int cmp = string.Compare(a, b, StringComparison.OrdinalIgnoreCase);
         if (cmp == 0)
         {

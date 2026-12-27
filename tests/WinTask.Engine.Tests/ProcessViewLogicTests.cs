@@ -195,6 +195,46 @@ public sealed class ProcessViewLogicTests
     }
 
     [Test]
+    public async Task String_sorting_keeps_missing_values_last_in_both_directions()
+    {
+        ProcessRow[] rows =
+        [
+            Row(1, "Alpha", 1) with { Publisher = "Zeta" },
+            Row(2, "Beta", 1) with { Publisher = null },
+            Row(3, "Gamma", 1) with { Publisher = "Alpha" },
+            Row(4, "Delta", 1) with { Publisher = string.Empty },
+        ];
+
+        ProcessRow[] asc = ProcessViewLogic.FilterAndSort(rows, null, new ProcessSort(ProcessColumnKey.Publisher, Descending: false));
+        await Assert.That(asc.Select(r => r.Name)).IsEquivalentTo(["Gamma", "Alpha", "Beta", "Delta"], CollectionOrdering.Matching);
+
+        ProcessRow[] desc = ProcessViewLogic.FilterAndSort(rows, null, new ProcessSort(ProcessColumnKey.Publisher, Descending: true));
+        await Assert.That(desc.Select(r => r.Name)).IsEquivalentTo(["Alpha", "Gamma", "Beta", "Delta"], CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task Group_aggregate_includes_cpu_utility_and_status_does_not_drift_with_sort()
+    {
+        string path = @"C:\Program Files\Demo\demo.exe";
+        ProcessRow[] rows =
+        [
+            Row(100, "demo.exe", 10) with { Path = path, GroupKey = "exe:demo", Status = "正在运行", CpuUtilityPercent = 12d },
+            Row(101, "helper.exe", 5) with { Path = path, GroupKey = "exe:demo", Status = "无响应", HasVisibleWindow = true, CpuUtilityPercent = 3d },
+        ];
+        ProcessRowView[] source = rows.Select(static row => new ProcessRowView(row)).ToArray();
+
+        ProcessViewRow[] byCpu = ProcessViewLogic.BuildView(source, null, ProcessSort.Default, ProcessViewMode.Apps);
+        ProcessViewRow[] byName = ProcessViewLogic.BuildView(source, null, new ProcessSort(ProcessColumnKey.Name, Descending: false), ProcessViewMode.Apps);
+        ProcessRow cpuGroup = byCpu.Single(static r => r.IsGroup).Row.ToRow();
+        ProcessRow nameGroup = byName.Single(static r => r.IsGroup).Row.ToRow();
+
+        await Assert.That(cpuGroup.CpuUtilityPercent).IsEqualTo(15d).Because("group aggregation includes CPU utility");
+        await Assert.That(nameGroup.CpuUtilityPercent).IsEqualTo(15d);
+        await Assert.That(cpuGroup.Status).IsEqualTo("无响应");
+        await Assert.That(nameGroup.Status).IsEqualTo(cpuGroup.Status).Because("group status follows the stable primary, not the current sort order");
+    }
+
+    [Test]
     public async Task Synthetic_factory_is_deterministic_and_covers_na_rows()
     {
         ProcessRow[] first = ProcessRowFactory.CreateSynthetic(1000);
