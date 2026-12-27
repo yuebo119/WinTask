@@ -1,10 +1,8 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Text;
-using System.Threading;
 
 namespace WinTask.StartupProbe;
 
@@ -29,20 +27,23 @@ internal static class Program
         }
 
         string[] appArgTokens = appArgs.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        var results = new List<RunResult>(runs);
+        var results = new List<ProbeRunResult>(runs);
         for (int run = 1; run <= runs; run++)
         {
-            RunResult? result = RunOnce(exe, appArgTokens, probeSeconds, run);
-            if (result is null)
+            ProbeRunResult result = StartupProbeRunner.RunOnce(exe, appArgTokens, probeSeconds, run);
+            if (!result.Success || result.Values is null)
             {
-                Console.Error.WriteLine(string.Create(CultureInfo.InvariantCulture, $"Run {run} failed: window did not appear"));
+                Console.Error.WriteLine(string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"Run {run} failed: {result.Error ?? "unknown error"}"));
                 return 1;
             }
 
             results.Add(result);
+            ProbeReportValues values = result.Values;
             Console.WriteLine(string.Create(
                 CultureInfo.InvariantCulture,
-                $"run {run}: windowReady={result.WindowReadyMs:0.0}ms inputIdle={result.InputIdleMs:0.0}ms mainToReady={result.MainToReadyMs:0.0}ms uiTickP95={result.UiTickP95Ms:0.00}ms ws={result.WorkingSetMb:0.0}MB"));
+                $"run {run}: windowReady={result.WindowReadyMs:0.0}ms inputIdle={result.InputIdleMs:0.0}ms mainToReady={values.MainToReadyMs:0.00}ms uiTickP95={values.UiTickP95Ms:0.00}ms ws={values.WorkingSetMb:0.0}MB"));
         }
 
         double cold = results[0].WindowReadyMs;
@@ -81,144 +82,10 @@ internal static class Program
         return 0;
     }
 
-    private static RunResult? RunOnce(string exe, string[] appArgTokens, int probeSeconds, int run)
-    {
-        string probeFile = Path.Combine(Path.GetTempPath(), "wintask-probe-" + Environment.ProcessId.ToString(CultureInfo.InvariantCulture) + "-" + run.ToString(CultureInfo.InvariantCulture) + ".txt");
-        try
-        {
-            var startInfo = new ProcessStartInfo
-            {
-                FileName = exe,
-                UseShellExecute = false,
-            };
-            foreach (string token in appArgTokens)
-            {
-                startInfo.ArgumentList.Add(token);
-            }
-
-            startInfo.ArgumentList.Add("--probe-output");
-            startInfo.ArgumentList.Add(probeFile);
-            startInfo.ArgumentList.Add("--probe-seconds");
-            startInfo.ArgumentList.Add(probeSeconds.ToString(CultureInfo.InvariantCulture));
-
-            var sw = new Stopwatch();
-            sw.Restart();
-            using Process? process = Process.Start(startInfo);
-            if (process is null)
-            {
-                return null;
-            }
-
-            double windowReadyMs = 0;
-            double inputIdleMs = 0;
-            while (sw.Elapsed.TotalSeconds < 30)
-            {
-                if (process.HasExited)
-                {
-                    break;
-                }
-
-                process.Refresh();
-                if (process.MainWindowHandle != IntPtr.Zero && process.MainWindowTitle.Length > 0)
-                {
-                    windowReadyMs = sw.Elapsed.TotalMilliseconds;
-                    try
-                    {
-                        if (process.WaitForInputIdle(5000))
-                        {
-                            inputIdleMs = sw.Elapsed.TotalMilliseconds;
-                        }
-                        else
-                        {
-                            inputIdleMs = windowReadyMs;
-                        }
-                    }
-                    catch (InvalidOperationException)
-                    {
-                        inputIdleMs = windowReadyMs;
-                    }
-
-                    break;
-                }
-
-                Thread.Sleep(5);
-            }
-
-            if (windowReadyMs <= 0)
-            {
-                try
-                {
-                    if (!process.HasExited)
-                    {
-                        process.Kill(entireProcessTree: true);
-                    }
-                }
-                catch (InvalidOperationException)
-                {
-                }
-
-                return null;
-            }
-
-            if (!process.WaitForExit((probeSeconds + 18) * 1000))
-            {
-                try
-                {
-                    process.Kill(entireProcessTree: true);
-                }
-                catch (InvalidOperationException)
-                {
-                }
-            }
-
-            var values = new Dictionary<string, double>(StringComparer.Ordinal);
-            if (File.Exists(probeFile))
-            {
-                foreach (string line in File.ReadAllLines(probeFile))
-                {
-                    int equals = line.IndexOf('=');
-                    if (equals <= 0)
-                    {
-                        continue;
-                    }
-
-                    if (double.TryParse(line[(equals + 1)..], NumberStyles.Float, CultureInfo.InvariantCulture, out double value))
-                    {
-                        values[line[..equals]] = value;
-                    }
-                }
-            }
-
-            return new RunResult(
-                run,
-                windowReadyMs,
-                inputIdleMs,
-                values.GetValueOrDefault("mainToReadyMs"),
-                values.GetValueOrDefault("uiTickP95Ms"),
-                values.GetValueOrDefault("uiTickCount"),
-                values.GetValueOrDefault("snapshotP95Ms"),
-                values.GetValueOrDefault("workingSetMb"),
-                values.GetValueOrDefault("privateMb"));
-        }
-        finally
-        {
-            try
-            {
-                if (File.Exists(probeFile))
-                {
-                    File.Delete(probeFile);
-                }
-            }
-            catch (IOException)
-            {
-            }
-        }
-    }
-
     private static string BuildJson(
         string exe,
         string appArgs,
-        List<RunResult> results,
+        List<ProbeRunResult> results,
         double coldWindowReadyMs,
         double warmAverageMs,
         double warmP95Ms)
@@ -231,8 +98,9 @@ internal static class Program
         builder.Append("  \"runs\": [\n");
         for (int i = 0; i < results.Count; i++)
         {
-            RunResult r = results[i];
-            builder.Append(inv, $"    {{\"run\": {r.Run}, \"windowReadyMs\": {r.WindowReadyMs:0.00}, \"inputIdleMs\": {r.InputIdleMs:0.00}, \"mainToReadyMs\": {r.MainToReadyMs:0.00}, \"uiTickP95Ms\": {r.UiTickP95Ms:0.00}, \"uiTickCount\": {(int)r.UiTickCount}, \"snapshotP95Ms\": {r.SnapshotP95Ms:0.00}, \"workingSetMb\": {r.WorkingSetMb:0.0}, \"privateMb\": {r.PrivateMb:0.0}}}");
+            ProbeRunResult r = results[i];
+            ProbeReportValues v = r.Values!;
+            builder.Append(inv, $"    {{\"run\": {r.Run}, \"windowReadyMs\": {r.WindowReadyMs:0.00}, \"inputIdleMs\": {r.InputIdleMs:0.00}, \"mainToReadyMs\": {v.MainToReadyMs:0.00}, \"uiTickP95Ms\": {v.UiTickP95Ms:0.00}, \"uiTickCount\": {(int)v.UiTickCount}, \"snapshotP95Ms\": {v.SnapshotP95Ms:0.00}, \"workingSetMb\": {v.WorkingSetMb:0.0}, \"privateMb\": {v.PrivateMb:0.0}}}");
             builder.Append(i + 1 < results.Count ? ",\n" : "\n");
         }
 
@@ -262,15 +130,4 @@ internal static class Program
             ? parsed
             : fallback;
     }
-
-    private sealed record RunResult(
-        int Run,
-        double WindowReadyMs,
-        double InputIdleMs,
-        double MainToReadyMs,
-        double UiTickP95Ms,
-        double UiTickCount,
-        double SnapshotP95Ms,
-        double WorkingSetMb,
-        double PrivateMb);
 }

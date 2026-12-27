@@ -153,6 +153,9 @@
           "WinTask.Domain": "[1.0.0, )"
         }
       },
+      "wintask.startupprobe": {
+        "type": "Project"
+      },
       "wintask.storage": {
         "type": "Project",
         "dependencies": {
