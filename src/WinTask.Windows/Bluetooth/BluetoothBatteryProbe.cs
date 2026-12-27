@@ -1,4 +1,5 @@
 using System;
+using System.Buffers;
 using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Globalization;
@@ -23,8 +24,11 @@ internal static unsafe class BluetoothBatteryProbe
     private const uint DevPropTypeUInt32 = 0x7;
     private const uint DevPropTypeInt64 = 0x8;
     private const uint DevPropTypeUInt64 = 0x9;
-    private const int MaxDeviceIdBufferChars = 4 * 1024 * 1024;
+    // BTHENUM filtering keeps the device list small; the buffer cap stays below the LOH
+    // threshold and ArrayPool reuses the char buffer across refreshes.
+    internal const int MaxDeviceIdBufferChars = 16 * 1024;
     private const int MaxDeviceIds = 16_384;
+    private const string BluetoothEnumeratorFilter = "BTHENUM";
     private const string BatteryPropertyGuid = "104EA319-6EE2-4701-BD47-8DDBF425BBE5";
     private const uint BatteryPropertyPid = 2;
 
@@ -154,59 +158,69 @@ internal static unsafe class BluetoothBatteryProbe
             return result;
         }
 
-        if (NativeMethods.CM_Get_Device_ID_List_SizeW(out uint length, null, 0) != CrSuccess
+        if (NativeMethods.CM_Get_Device_ID_List_SizeW(out uint length, BluetoothEnumeratorFilter, 0) != CrSuccess
             || length == 0
             || length > MaxDeviceIdBufferChars)
         {
             return result;
         }
 
-        char[] buffer = new char[length];
-        fixed (char* bufferPointer = buffer)
+        char[] buffer = ArrayPool<char>.Shared.Rent((int)length);
+        try
         {
-            if (NativeMethods.CM_Get_Device_ID_ListW(null, bufferPointer, length, 0) != CrSuccess)
+            fixed (char* bufferPointer = buffer)
             {
-                return result;
-            }
-
-            int index = 0;
-            int parsed = 0;
-            while (index < buffer.Length && parsed++ < MaxDeviceIds && pending.Count > 0)
-            {
-                int start = index;
-                while (index < buffer.Length && buffer[index] != '\0')
+                if (NativeMethods.CM_Get_Device_ID_ListW(BluetoothEnumeratorFilter, bufferPointer, length, 0) != CrSuccess)
                 {
-                    index++;
+                    return result;
                 }
 
-                if (index == start)
+                int limit = (int)length;
+                int index = 0;
+                int parsed = 0;
+                while (index < limit && parsed++ < MaxDeviceIds && pending.Count > 0)
                 {
-                    break;
-                }
-
-                string deviceId = new(buffer, start, index - start);
-                index++;
-                string? matchedAddress = null;
-                foreach ((string address, string token) in pending.Values)
-                {
-                    if (deviceId.IndexOf(token, StringComparison.OrdinalIgnoreCase) >= 0)
+                    int start = index;
+                    while (index < limit && buffer[index] != '\0')
                     {
-                        matchedAddress = address;
+                        index++;
+                    }
+
+                    if (index == start)
+                    {
                         break;
                     }
-                }
 
-                if (matchedAddress is null)
-                {
-                    continue;
-                }
+                    int end = index;
+                    index++;
+                    ReadOnlySpan<char> deviceSpan = buffer.AsSpan(start, end - start);
+                    string? matchedAddress = null;
+                    foreach (KeyValuePair<string, (string Address, string Token)> pair in pending)
+                    {
+                        if (deviceSpan.IndexOf(pair.Value.Token.AsSpan(), StringComparison.OrdinalIgnoreCase) >= 0)
+                        {
+                            matchedAddress = pair.Value.Address;
+                            break;
+                        }
+                    }
 
-                if (TryReadDeviceBattery(deviceId, out int percent))
-                {
-                    result[matchedAddress] = percent;
-                    pending.Remove(matchedAddress);
+                    if (matchedAddress is null)
+                    {
+                        continue;
+                    }
+
+                    string deviceId = new(buffer, start, end - start);
+                    if (TryReadDeviceBattery(deviceId, out int percent))
+                    {
+                        result[matchedAddress] = percent;
+                        pending.Remove(matchedAddress);
+                    }
                 }
             }
+        }
+        finally
+        {
+            ArrayPool<char>.Shared.Return(buffer);
         }
 
         return result;

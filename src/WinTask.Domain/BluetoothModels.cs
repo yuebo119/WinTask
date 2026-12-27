@@ -54,4 +54,10 @@ public sealed record BluetoothMetrics
     public bool? Discoverable { get; init; }
 
     public IReadOnlyList<BluetoothDeviceMetrics> Devices { get; init; } = [];
+
+    /// <summary>True when the cached value is older than StaleAfter or the latest refresh failed.</summary>
+    public bool IsStale { get; init; }
+
+    /// <summary>Last refresh error code when degraded/unavailable data is reported; null for fresh success.</summary>
+    public string? ErrorCode { get; init; }
 }

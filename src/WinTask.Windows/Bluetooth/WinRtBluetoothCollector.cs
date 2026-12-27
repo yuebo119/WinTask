@@ -61,7 +61,9 @@ internal sealed class WinRtBluetoothCollector : IBluetoothCollector
             }
             catch (Exception ex) when (IsRecoverable(ex))
             {
-                return Result<BluetoothMetrics>.Success(BluetoothMetrics.Unavailable);
+                // Timeouts and WinRT failures are real failures, not "no adapter": returning
+                // Success(Unavailable) here would clear the source's failure backoff and hide the error.
+                return Result<BluetoothMetrics>.Failure(WinTaskErrorCodes.SourceFailed, ex.GetType().Name, "bluetooth");
             }
 
             if (adapter is null)
@@ -71,6 +73,7 @@ internal sealed class WinRtBluetoothCollector : IBluetoothCollector
 
             BluetoothRadioState radioState = BluetoothRadioState.Unknown;
             Radio? radio = null;
+            bool radioLookupFailed = false;
             try
             {
                 radio = await adapter.GetRadioAsync().AsTask().WaitAsync(WinRtCallTimeout, cancellationToken).ConfigureAwait(false);
@@ -78,6 +81,7 @@ internal sealed class WinRtBluetoothCollector : IBluetoothCollector
             catch (Exception ex) when (IsRecoverable(ex))
             {
                 radio = null;
+                radioLookupFailed = true;
             }
 
             if (radio is null)
@@ -97,7 +101,13 @@ internal sealed class WinRtBluetoothCollector : IBluetoothCollector
                 catch (Exception ex) when (IsRecoverable(ex))
                 {
                     radio = null;
+                    radioLookupFailed = true;
                 }
+            }
+
+            if (radio is null && radioLookupFailed)
+            {
+                return Result<BluetoothMetrics>.Failure(WinTaskErrorCodes.SourceFailed, "bluetooth-radio-unavailable", "bluetooth");
             }
 
             if (radio is not null)
@@ -324,7 +334,7 @@ internal sealed class WinRtBluetoothCollector : IBluetoothCollector
 
     private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
-    private static bool IsRecoverable(Exception ex) => ex is not OutOfMemoryException;
+    private static bool IsRecoverable(Exception ex) => ex is not OutOfMemoryException and not OperationCanceledException;
 
     private static unsafe Win32RadioInfo ReadWin32Radio()
     {

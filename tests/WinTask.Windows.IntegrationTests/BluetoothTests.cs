@@ -84,6 +84,8 @@ public sealed class BluetoothTests
             : [new BluetoothDeviceMetrics("Headphones", "11:22:33:44:55:66", BluetoothDeviceCategory.Audio, false, true)],
     };
 
+    private static int BatteryBufferBytes() => BluetoothBatteryProbe.MaxDeviceIdBufferChars * sizeof(char);
+
     private static async Task WaitUntilAsync(Func<bool> predicate, int timeoutMs = 3000)
     {
         long deadline = Environment.TickCount64 + timeoutMs;
@@ -315,6 +317,8 @@ public sealed class BluetoothTests
         await Assert.That(source.LastError).IsEqualTo(WinTaskErrorCodes.SourceFailed);
         Result<BluetoothMetrics> retained = await source.ReadAsync();
         await Assert.That(retained.Value!.IsPresent).IsTrue();
+        await Assert.That(retained.Value.IsStale).IsTrue().Because("a retained value after a failed refresh is explicitly degraded/stale");
+        await Assert.That(retained.Value.ErrorCode).IsEqualTo(WinTaskErrorCodes.SourceFailed);
 
         // Inactive past UnavailableAfter: cache is no longer returned as usable.
         source.SetActive(false);
@@ -370,6 +374,156 @@ public sealed class BluetoothTests
         await Assert.That(collector.Calls).IsEqualTo(callsAfterDispose);
         await Assert.That(disposed.Value!.IsPresent).IsFalse();
         source.Dispose();
+    }
+
+    [Test]
+    public async Task Bluetooth_source_offloads_slow_collector_and_does_not_block_set_active()
+    {
+        var time = new StepTimeProvider();
+        using var entered = new ManualResetEventSlim(false);
+        using var release = new ManualResetEventSlim(false);
+        var collector = new FakeCollector
+        {
+            Handler = _ =>
+            {
+                entered.Set();
+                release.Wait(TimeSpan.FromMilliseconds(1500));
+                return Task.FromResult(Result<BluetoothMetrics>.Success(SampleMetrics("Offloaded")));
+            },
+        };
+        using var source = new WindowsBluetoothSource(time, collector, WindowsBluetoothSource.Ttl, WindowsBluetoothSource.StaleAfter, WindowsBluetoothSource.UnavailableAfter);
+
+        var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+        source.SetActive(true);
+        stopwatch.Stop();
+        await Assert.That(stopwatch.ElapsedMilliseconds).IsLessThan(400).Because("SetActive must not synchronously execute WinRT/collector work on the caller thread");
+
+        await WaitUntilAsync(() => entered.IsSet);
+        release.Set();
+        await WaitUntilAsync(() => source.RefreshCount == 1 && !source.IsRefreshing);
+        Result<BluetoothMetrics> read = await source.ReadAsync();
+        await Assert.That(read.Value!.AdapterName).IsEqualTo("Offloaded");
+    }
+
+    [Test]
+    public async Task Bluetooth_source_deactivation_cancels_inflight_refresh_without_counting_failure()
+    {
+        var time = new StepTimeProvider();
+        var started = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var canceled = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var collector = new FakeCollector
+        {
+            Handler = async cancellationToken =>
+            {
+                started.TrySetResult(true);
+                try
+                {
+                    await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    canceled.TrySetResult(true);
+                    throw;
+                }
+
+                return Result<BluetoothMetrics>.Success(SampleMetrics());
+            },
+        };
+        using var source = new WindowsBluetoothSource(time, collector, WindowsBluetoothSource.Ttl, WindowsBluetoothSource.StaleAfter, WindowsBluetoothSource.UnavailableAfter);
+        source.SetActive(true);
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        source.SetActive(false);
+        await canceled.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        await WaitUntilAsync(() => !source.IsRefreshing);
+        await Assert.That(source.FailureCount).IsEqualTo(0).Because("leaving the page cancels the in-flight refresh instead of recording a source failure");
+        await Assert.That(source.RefreshCount).IsEqualTo(0);
+
+        collector.Handler = _ => Task.FromResult(Result<BluetoothMetrics>.Success(SampleMetrics("AfterReentry")));
+        source.SetActive(true);
+        await WaitUntilAsync(() => source.RefreshCount == 1 && !source.IsRefreshing);
+        Result<BluetoothMetrics> read = await source.ReadAsync();
+        await Assert.That(read.Value!.AdapterName).IsEqualTo("AfterReentry");
+    }
+
+    [Test]
+    public async Task Bluetooth_source_stale_after_window_is_observable_and_unavailable_after_expires_cache()
+    {
+        var time = new StepTimeProvider();
+        var collector = new FakeCollector();
+        var ttl = TimeSpan.FromMilliseconds(200);
+        var staleAfter = TimeSpan.FromMilliseconds(500);
+        var unavailableAfter = TimeSpan.FromMilliseconds(1000);
+        using var source = new WindowsBluetoothSource(time, collector, ttl, staleAfter, unavailableAfter);
+        source.SetActive(true);
+        await WaitUntilAsync(() => source.RefreshCount == 1 && !source.IsRefreshing);
+        source.SetActive(false);
+
+        await Assert.That((await source.ReadAsync()).Value!.IsStale).IsFalse();
+
+        time.Advance(TimeSpan.FromMilliseconds(100));
+        await Assert.That((await source.ReadAsync()).Value!.IsStale).IsFalse();
+
+        time.Advance(TimeSpan.FromMilliseconds(400));
+        Result<BluetoothMetrics> stale = await source.ReadAsync();
+        await Assert.That(stale.Value!.IsPresent).IsTrue();
+        await Assert.That(stale.Value.IsStale).IsTrue().Because("age reaches the configured staleAfter threshold");
+        await Assert.That(stale.Value.ErrorCode).IsNull();
+
+        time.Advance(TimeSpan.FromMilliseconds(400));
+        Result<BluetoothMetrics> stillUsable = await source.ReadAsync();
+        await Assert.That(stillUsable.Value!.IsPresent).IsTrue();
+        await Assert.That(stillUsable.Value.IsStale).IsTrue();
+
+        time.Advance(TimeSpan.FromMilliseconds(200));
+        Result<BluetoothMetrics> expired = await source.ReadAsync();
+        await Assert.That(expired.Value!.IsPresent).IsFalse().Because("past UnavailableAfter the cache is no longer presented");
+        await Assert.That(expired.Value.ErrorCode).IsNull();
+    }
+
+    [Test]
+    public async Task Bluetooth_source_failure_respects_backoff_and_recovers_after_window()
+    {
+        var time = new StepTimeProvider();
+        var collector = new FakeCollector();
+        using var source = new WindowsBluetoothSource(time, collector, WindowsBluetoothSource.Ttl, WindowsBluetoothSource.StaleAfter, WindowsBluetoothSource.UnavailableAfter);
+        source.SetActive(true);
+        await WaitUntilAsync(() => source.RefreshCount == 1 && !source.IsRefreshing);
+
+        time.Advance(TimeSpan.FromSeconds(2.1));
+        collector.Handler = _ => Task.FromResult(Result<BluetoothMetrics>.Failure(WinTaskErrorCodes.SourceFailed, "bt-backoff", "bluetooth"));
+        await source.ReadAsync();
+        await WaitUntilAsync(() => source.RefreshCount == 2 && !source.IsRefreshing);
+        await Assert.That(source.FailureCount).IsEqualTo(1);
+
+        collector.Handler = _ => Task.FromResult(Result<BluetoothMetrics>.Success(SampleMetrics("RecoveredAfterBackoff")));
+        time.Advance(TimeSpan.FromMilliseconds(500));
+        await source.ReadAsync();
+        await Task.Delay(50);
+        await Assert.That(collector.Calls).IsEqualTo(2).Because("a failed refresh must keep its backoff window");
+        Result<BluetoothMetrics> degraded = await source.ReadAsync();
+        await Assert.That(degraded.Value!.IsPresent).IsTrue();
+        await Assert.That(degraded.Value.IsStale).IsTrue();
+        await Assert.That(degraded.Value.ErrorCode).IsEqualTo(WinTaskErrorCodes.SourceFailed);
+
+        time.Advance(TimeSpan.FromSeconds(5));
+        await source.ReadAsync();
+        await WaitUntilAsync(() => source.RefreshCount == 3 && !source.IsRefreshing);
+        Result<BluetoothMetrics> recovered = await source.ReadAsync();
+        await Assert.That(recovered.Value!.AdapterName).IsEqualTo("RecoveredAfterBackoff");
+        await Assert.That(recovered.Value.IsStale).IsFalse();
+        await Assert.That(recovered.Value.ErrorCode).IsNull();
+    }
+
+    [Test]
+    public async Task Bluetooth_collector_propagates_cancellation_and_battery_buffer_stays_below_loh()
+    {
+        using var collector = new WinRtBluetoothCollector();
+        using var source = new CancellationTokenSource();
+        source.Cancel();
+        await Assert.That(async () => await collector.CollectAsync(source.Token)).Throws<OperationCanceledException>();
+        await Assert.That(BatteryBufferBytes()).IsLessThan(85_000);
+        Dictionary<string, int> empty = BluetoothBatteryProbe.ReadBatteries([]);
+        await Assert.That(empty.Count).IsEqualTo(0);
     }
 
     [Test]
