@@ -669,3 +669,14 @@
 - **黄金截图**：新基线 `TestResults/golden-20261227-9` 自检 **70/70 逐像素一致**；相对 `golden-20261227-8` 48 张逐像素一致，22 张按预期变化（进程表各尺寸/主题/悬停/排序/树/列表/高对比/200%、详情 Sheet/诊断、列选择/高级对话框/命令面板/文件占用背景进程表），差异均来自新增 32 位徽章与详情徽章；已人工查看明/暗/960×600/高对比/详情/列选择/命令面板/诊断截图，徽章可读、名称列窄时只截断名称/exe 提示而徽章完整；英文界面生成核对 `processes-light-1240x800.png` 的 `32-bit` 徽章完整显示。
 - **AOT 发布与冒烟**：旧预览 PID 12564 仍运行并锁定 `artifacts/publish/win-x64/WinTask.exe`（未终止用户预览），本轮发布到 `artifacts/publish/win-x64-bitness/WinTask.exe`：**30,684,160 字节**（较 §52 30,666,752 +17,408 字节，对应 PE 头解析/位数回退/统一徽章绘制），SHA-256 `04e88167736c8cf21c209324a2f106df25668ef8cb878685027bdcfda23564cd`；安装目录无旁置 DLL；`--version` 输出 `WinTask 0.3.0`；`--cli performance --json` 退出码 0、`schemaVersion=1`、`ok=true`；发布后已还原 6 个锁文件并复验 `--locked-mode`。
 - **未验证/限制**：旧预览 PID 12564 占用单实例互斥，本轮未关闭用户预览、未启动新 AOT GUI 窗口或运行 `--probe-output`，亦未在真实窗口人工目测 32 位徽章（关闭旧预览后启动 `artifacts/publish/win-x64-bitness/WinTask.exe` 即可查看；标准路径 `artifacts/publish/win-x64/WinTask.exe` 仍为上一版，关闭旧预览后可重新发布覆盖）；黄金截图使用合成样本验证视觉，真实受保护进程的 PE 回退由 `bitness-probe`/集成测试覆盖；无法取得真实路径或 IL-only AnyCPU 且句柄不可用的进程仍保持未知不标；Win11 实机、200% DPI、7 天 soak 等沿用既有未验证项。
+
+## 54. 32 位徽章底色贴近界面背景（2026-12-27）
+
+- **需求**：用户反馈浅色主题下 `32 位` 徽章背景 `#EEEEEF` 偏灰、与列表底色分离，希望背景稍微浅一点并融入当前界面；要求统一设计、统一风格。
+- **实现**：
+  1. `ProcessTablePalette` 新增专用 `BitnessBg`/`BitnessBorder`：浅色 `#F4F4F5`/`#E4E4E7`（原 `Muted #EEEEEF`/`Border #DCDCDE`，背景提亮并贴近列表 `#FAFAFA`/界面 `#F4F4F5`），暗色 `#303033`/`#3D3D40`（原 `#343437`/`#55555A`，同步贴近 `#2B2B2D` 列表底色）；文字保持 `Fg2`，高对比主题保持 `Border` 1.5 px 强描边与 `MutedFg` 文字。
+  2. `ProcessTablePainter.DrawBitnessBadge` 使用新调色板；`ShellStyles` 增加 `--wt-bitness-bg`/`--wt-bitness-border`（浅色 `#F4F4F5`/`#E4E4E7`、暗色 `#303033`/`#3D3D40`）与 `.wt-status-badge.bitness` 同步，高对比文字改用 `--wt-muted-fg`，详情与表格保持一致。
+  3. 文档同步：`wintask-ui-ux-spec.md` v1.67、ADR-0060 视觉决策更新。
+- **验证**：Release 构建 **0 警告/0 错误**；全量测试 **443/443** 通过（Domain 21、Engine 146、Architecture 21、Windows 集成 93、UI Headless 162）；`dotnet format --verify-no-changes` 退出码 0；`--locked-mode` 还原通过；英文 UI 扫描通过。黄金新基线 `TestResults/golden-20261227-10` **70/70 自检逐像素一致**；相对 `golden-20261227-9` 共 22 张变化（全部为含 32 位徽章的进程表/详情/对话框背景截图），48 张逐像素一致；已人工查看浅色/暗色/高对比/详情 1240×800 截图，浅色徽章背景贴近列表底色、描边柔和，暗色同步收敛且文字清晰。
+- **AOT 发布**：标准路径 `artifacts/publish/win-x64/WinTask.exe` 已更新为 **30,684,672 字节**，SHA-256 `3ff433701204dfdbf13c2699c4802493134769532c6c4cee9b6332d5ec494e16`；无旁置 DLL；`--version` 输出 `WinTask 0.3.0`；`--cli performance --json` 退出码 0、`schemaVersion=1`、`ok=true`；发布后已还原 6 个锁文件并复验 `--locked-mode`。
+- **未验证/限制**：当前运行的旧预览 PID 30428 仍为上一侧路径构建（`artifacts/publish/win-x64-bitness/WinTask.exe`），未关闭用户窗口，新配色需关闭后启动标准路径产物查看；暗色/高对比配色仅由离屏黄金截图验证；Win11 实机、200% DPI 与 7 天 soak 沿用既有未验证项。

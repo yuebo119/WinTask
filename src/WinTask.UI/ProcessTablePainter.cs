@@ -332,6 +332,10 @@ internal sealed record ProcessTablePalette
 
     public Color Muted2 { get; init; }
 
+    public Color BitnessBg { get; init; }
+
+    public Color BitnessBorder { get; init; }
+
     public Color Border { get; init; }
 
     public Color BorderSubtle { get; init; }
@@ -422,6 +426,8 @@ internal sealed record ProcessTablePalette
         Muted = Color.FromRgb(238, 238, 239),
         MutedFg = Color.FromRgb(106, 107, 114),
         Muted2 = Color.FromRgb(154, 154, 161),
+        BitnessBg = Color.FromRgb(244, 244, 245),
+        BitnessBorder = Color.FromRgb(228, 228, 231),
         Border = Color.FromRgb(220, 220, 222),
         BorderSubtle = Color.FromRgba(0, 0, 0, 14),
         Primary = Color.FromRgb(59, 130, 246),
@@ -451,6 +457,8 @@ internal sealed record ProcessTablePalette
         Muted = Color.FromRgb(52, 52, 55),
         MutedFg = Color.FromRgb(169, 169, 177),
         Muted2 = Color.FromRgb(133, 133, 142),
+        BitnessBg = Color.FromRgb(48, 48, 51),
+        BitnessBorder = Color.FromRgb(61, 61, 64),
         Border = Color.FromRgb(85, 85, 90),
         BorderSubtle = Color.FromRgb(61, 61, 64),
         Primary = Color.FromRgb(122, 169, 255),
@@ -481,6 +489,8 @@ internal sealed record ProcessTablePalette
         Muted = Light.Muted,
         MutedFg = Color.FromRgb(39, 39, 42),
         Muted2 = Light.Muted2,
+        BitnessBg = Light.BitnessBg,
+        BitnessBorder = Light.BitnessBorder,
         Border = Color.FromRgb(0, 0, 0),
         BorderSubtle = Light.BorderSubtle,
         Primary = Light.Primary,
@@ -511,6 +521,8 @@ internal sealed record ProcessTablePalette
         Muted = Dark.Muted,
         MutedFg = Color.FromRgb(244, 244, 245),
         Muted2 = Dark.Muted2,
+        BitnessBg = Dark.BitnessBg,
+        BitnessBorder = Dark.BitnessBorder,
         Border = Color.FromRgb(255, 255, 255),
         BorderSubtle = Dark.BorderSubtle,
         Primary = Dark.Primary,
@@ -1294,9 +1306,12 @@ internal sealed class ProcessTablePainter
 
         var rect = new Rect(cellX + cursorX, centerY - (BitnessBadgeHeight * 0.5f), badgeWidth, BitnessBadgeHeight);
         var round = new RoundRect(rect, 4f);
-        dc.FillRoundRect(round, palette.Muted);
-        dc.StrokeRoundRect(round, palette.Border, new Stroke(palette.HighContrast ? 1.5f : 1f));
-        dc.PaintLayout(textLayout, new Point(cellX + cursorX + 6f, centerY - (textLayout.Height * 0.5f)), palette.Fg2);
+        dc.FillRoundRect(round, palette.BitnessBg);
+        dc.StrokeRoundRect(round, palette.HighContrast ? palette.Border : palette.BitnessBorder, new Stroke(palette.HighContrast ? 1.5f : 1f));
+        dc.PaintLayout(
+            textLayout,
+            new Point(cellX + cursorX + 6f, centerY - (textLayout.Height * 0.5f)),
+            palette.HighContrast ? palette.MutedFg : palette.Fg2);
         return cursorX + badgeWidth + 6f;
     }
 

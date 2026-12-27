@@ -27,8 +27,8 @@
    - 主程序 32 位 + 64 位辅助进程的组显示 `32 位`；主程序 64 位 + 32 位子进程的组不显示，仅子行显示。混合组不再要求全组成员 32 位。
 
 3. **统一徽章视觉**
-   - 进程表名称列 `32 位` / `32-bit` 徽章：18 px 高、4 px 圆角、11 px SemiBold、`palette.Muted` 底、`palette.Border` 1 px 描边（高对比 1.5 px）、`palette.Fg2` 文字，名称列预留 54 DIP，长名称截断但徽章始终可见。
-   - 详情 Sheet 头部改用 `UiKit.Badge(Loc.T("32 位"), "bitness")` 与 `.wt-status-badge.bitness`（18 px 高、6 px 水平内边距、`surface` 底、`border` 描边、`fg2` 600 字重），与表格视觉一致；无障碍标签、悬停状态文本、复制/状态说明保持同步。
+   - 进程表名称列 `32 位` / `32-bit` 徽章：18 px 高、4 px 圆角、11 px SemiBold、`palette.BitnessBg` 底（浅色 `#F4F4F5`/暗色 `#303033`，贴近界面底色）、`palette.BitnessBorder` 1 px 描边（浅色 `#E4E4E7`/暗色 `#3D3D40`；高对比 1.5 px `palette.Border`）、`palette.Fg2` 文字（高对比 `MutedFg`），名称列预留 54 DIP，长名称截断但徽章始终可见。2026-12-27 用户反馈浅色下徽章灰底突兀后，由 `Muted`/`Border` 调整为专用贴近底色 token。
+   - 详情 Sheet 头部改用 `UiKit.Badge(Loc.T("32 位"), "bitness")` 与 `.wt-status-badge.bitness`（18 px 高、6 px 水平内边距、`--wt-bitness-bg` 底、`--wt-bitness-border` 描边、`fg2` 600 字重），与表格视觉一致；无障碍标签、悬停状态文本、复制/状态说明保持同步。
 
 ## 影响
 

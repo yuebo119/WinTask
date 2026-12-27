@@ -13,6 +13,8 @@ public static class ShellStyles
             --wt-version-update-bg: #e8e8ea;
             --wt-version-update-hover-bg: #e1e2e5;
             --wt-status-bg: #f4f4f5;
+            --wt-bitness-bg: #f4f4f5;
+            --wt-bitness-border: #e4e4e7;
             --wt-card: #fafafa;
             --wt-surface: #f3f3f4;
             --wt-elevated: #ffffff;
@@ -112,6 +114,8 @@ public static class ShellStyles
             --wt-version-update-bg: #19191b;
             --wt-version-update-hover-bg: #232325;
             --wt-status-bg: #212123;
+            --wt-bitness-bg: #303033;
+            --wt-bitness-border: #3d3d40;
             --wt-card: #2b2b2d;
             --wt-surface: #343437;
             --wt-elevated: #3d3d40;
@@ -581,7 +585,8 @@ public static class ShellStyles
         .wt-status-badge.suspended { background: var(--wt-surface); border-color: transparent; color: var(--wt-muted-fg); }
         .wt-status-badge.hung { background: var(--wt-danger-soft); border-color: transparent; color: var(--wt-danger); }
         .wt-status-badge.group { background: transparent; }
-        .wt-status-badge.bitness { height: 18px; padding: 0 6px; border-radius: 4px; background: var(--wt-surface); border-color: var(--wt-border); color: var(--wt-fg2); font-weight: 600; }
+        .wt-status-badge.bitness { height: 18px; padding: 0 6px; border-radius: 4px; background: var(--wt-bitness-bg); border-color: var(--wt-bitness-border); color: var(--wt-fg2); font-weight: 600; }
+        .wt-app[data-wt-contrast="high"] .wt-status-badge.bitness { color: var(--wt-muted-fg); }
         .wt-power {
             --wt-pbar-off: rgba(155, 155, 166, 0.35);
             display: inline-flex; align-items: center; height: 12px; padding-left: 24px;
