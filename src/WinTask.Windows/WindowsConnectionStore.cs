@@ -44,7 +44,8 @@ public sealed unsafe class WindowsConnectionStore : IConnectionStore
         }
         else if (_processSource.ReadAsync(cancellationToken).AsTask().GetAwaiter().GetResult() is { IsSuccess: true } snapshotResult)
         {
-            for (int i = 0; i < snapshotResult.Value.Processes.Length; i++)
+            int processCount = snapshotResult.Value.Count;
+            for (int i = 0; i < processCount; i++)
             {
                 RawProcessSample process = snapshotResult.Value.Processes[i];
                 processes[process.Key.Pid] = new ProcessIdentity(process.Key, process.Name, process.Path);

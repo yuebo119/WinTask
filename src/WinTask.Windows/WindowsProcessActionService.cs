@@ -71,8 +71,9 @@ public sealed unsafe class WindowsProcessActionService : IProcessActionService
         }
 
         RawProcessSample[] processes = batchResult.Value.Processes;
-        entries = new TreeEntry[processes.Length];
-        for (int i = 0; i < processes.Length; i++)
+        int processCount = batchResult.Value.Count;
+        entries = new TreeEntry[processCount];
+        for (int i = 0; i < processCount; i++)
         {
             RawProcessSample process = processes[i];
             entries[i] = new TreeEntry(process.Key, process.ParentPid, process.Name ?? string.Empty, process.IsProtected);

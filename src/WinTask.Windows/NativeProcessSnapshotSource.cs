@@ -44,7 +44,10 @@ public sealed unsafe class NativeProcessSnapshotSource : IProcessSnapshotSource,
     private readonly HashSet<uint> _hungWindowPids = new();
     private readonly ProcessFlagCache _flagCache;
     private readonly Dictionary<uint, string> _nameCache = new();
+    private readonly Lock _readGate = new();
+    private readonly CpuTopology _topology;
     private byte[] _processBuffer = [];
+    private RawProcessSample[] _sampleBuffer = new RawProcessSample[512];
     private byte[] _cpuBuffer = [];
     private byte[] _frequencyBuffer = [];
 
@@ -57,8 +60,8 @@ public sealed unsafe class NativeProcessSnapshotSource : IProcessSnapshotSource,
     {
         _timeProvider = timeProvider ?? TimeProvider.System;
         _flagCache = new ProcessFlagCache(_timeProvider, paths);
-        CpuTopology topology = CpuTopologyProbe.Get();
-        _logicalProcessors = Math.Max(topology.LogicalProcessors, Environment.ProcessorCount);
+        _topology = CpuTopologyProbe.Get();
+        _logicalProcessors = Math.Max(_topology.LogicalProcessors, Environment.ProcessorCount);
         _cpuFrequency = new CpuFrequencySampler(_logicalProcessors);
     }
 
@@ -78,7 +81,12 @@ public sealed unsafe class NativeProcessSnapshotSource : IProcessSnapshotSource,
         cancellationToken.ThrowIfCancellationRequested();
         try
         {
-            return ValueTask.FromResult(ReadCore());
+            // The source is owned by the sampler; the lock also protects standalone/fallback
+            // instances (actions/connections without a shared snapshot store) from overlapping reads.
+            lock (_readGate)
+            {
+                return ValueTask.FromResult(ReadCore());
+            }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -97,8 +105,6 @@ public sealed unsafe class NativeProcessSnapshotSource : IProcessSnapshotSource,
             while (true)
             {
                 int status;
-                RawProcessSample[]? processes = null;
-                int processCount = 0;
                 int processIndex = 0;
                 bool hasIdleProcess = false;
                 long memoryCompressionBytes = 0;
@@ -112,8 +118,8 @@ public sealed unsafe class NativeProcessSnapshotSource : IProcessSnapshotSource,
                     {
                         WindowsNative.FillWindowStates(_visibleWindowPids, _hungWindowPids);
                         int limit = buffer.Length;
-                        processCount = CountProcessEntries(basePtr, limit);
-                        processes = new RawProcessSample[processCount];
+                        // One traversal: parse directly into a reused sample buffer (grown as needed)
+                        // instead of counting first and allocating a fresh RawProcessSample[] every tick.
                         int offset = 0;
                         while (offset + sizeof(SystemProcessInformation) <= limit)
                         {
@@ -140,7 +146,12 @@ public sealed unsafe class NativeProcessSnapshotSource : IProcessSnapshotSource,
                                 ? new ProcessFlagState(IsProtected: true, IsEfficiencyMode: false)
                                 : _flagCache.Get(key, name, visibleWindow, nowUnixMs);
 
-                            processes[processIndex++] = new RawProcessSample(
+                            if (processIndex >= _sampleBuffer.Length)
+                            {
+                                Array.Resize(ref _sampleBuffer, _sampleBuffer.Length * 2);
+                            }
+
+                            _sampleBuffer[processIndex++] = new RawProcessSample(
                                 key,
                                 (uint)entry->InheritedFromUniqueProcessId,
                                 name,
@@ -181,18 +192,16 @@ public sealed unsafe class NativeProcessSnapshotSource : IProcessSnapshotSource,
                     }
                 }
 
-                if (status == 0 && processes is not null)
+                if (status == 0)
                 {
-                    if (processIndex != processCount)
-                    {
-                        Array.Resize(ref processes, processIndex);
-                    }
-
                     // PID 0 is the kernel idle loop, not a runnable process: keep its raw row for
                     // idle-time accounting but exclude it from the displayed process count.
                     int displayedProcessCount = Math.Max(0, processIndex - (hasIdleProcess ? 1 : 0));
                     (CpuSystemMetrics cpu, MemorySystemMetrics memory) = ReadSystemCounters(nowUnixMs, displayedProcessCount, memoryCompressionBytes);
-                    return Result<RawProcessBatch>.Success(new RawProcessBatch(processes, cpu, memory, nowUnixMs, monotonicMs));
+                    return Result<RawProcessBatch>.Success(new RawProcessBatch(_sampleBuffer, cpu, memory, nowUnixMs, monotonicMs)
+                    {
+                        ProcessCount = processIndex,
+                    });
                 }
 
                 if (status != StatusInfoLengthMismatch)
@@ -215,29 +224,6 @@ public sealed unsafe class NativeProcessSnapshotSource : IProcessSnapshotSource,
     }
 
     internal void NotifyEfficiencyModeChanged(ProcessKey key, bool enabled) => _flagCache.SetEfficiencyMode(key, enabled);
-
-    private static int CountProcessEntries(byte* basePtr, int limit)
-    {
-        int offset = 0;
-        int count = 0;
-        while (offset + sizeof(SystemProcessInformation) <= limit)
-        {
-            var entry = (SystemProcessInformation*)(basePtr + offset);
-            count++;
-            if (entry->NextEntryOffset == 0)
-            {
-                break;
-            }
-
-            offset += (int)entry->NextEntryOffset;
-            if (entry->NextEntryOffset < sizeof(SystemProcessInformation))
-            {
-                break;
-            }
-        }
-
-        return count;
-    }
 
     private string ReadImageName(SystemProcessInformation* entry, uint pid)
     {
@@ -307,7 +293,7 @@ public sealed unsafe class NativeProcessSnapshotSource : IProcessSnapshotSource,
 
     private (CpuSystemMetrics Cpu, MemorySystemMetrics Memory) ReadSystemCounters(long nowUnixMs, int processCount, long memoryCompressionBytes)
     {
-        CpuTopology topology = CpuTopologyProbe.Get();
+        CpuTopology topology = _topology;
         int cores = Math.Max(topology.LogicalProcessors, Environment.ProcessorCount);
         ReadFrequency(
             nowUnixMs,

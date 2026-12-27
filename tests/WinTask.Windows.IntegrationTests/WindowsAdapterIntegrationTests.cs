@@ -21,16 +21,18 @@ public sealed unsafe class WindowsAdapterIntegrationTests
         Result<RawProcessBatch> first = await source.ReadAsync();
         await Assert.That(first.IsSuccess).IsTrue();
         RawProcessBatch batch = first.Value;
-        await Assert.That(batch.Processes.Length).IsGreaterThan(10);
+        RawProcessSample[] processes = batch.Processes.Take(batch.Count).ToArray();
+        await Assert.That(batch.Count).IsGreaterThan(10);
+        await Assert.That(batch.Count).IsLessThanOrEqualTo(batch.Processes.Length);
 
         uint selfPid = (uint)Environment.ProcessId;
-        RawProcessSample self = batch.Processes.First(p => p.Key.Pid == selfPid);
+        RawProcessSample self = processes.First(p => p.Key.Pid == selfPid);
         await Assert.That(self.Name).IsNotEmpty();
         await Assert.That(self.Key.CreationTime100ns).IsGreaterThan(0);
         await Assert.That(self.ThreadCount).IsGreaterThan(0);
         await Assert.That(self.PrivateWorkingSetBytes).IsGreaterThan(0);
-        await Assert.That(batch.Processes.Any(p => p.Key.Pid == 0 && p.Name == "System Idle Process")).IsTrue();
-        await Assert.That(batch.Cpu.ProcessCount).IsEqualTo(batch.Processes.Length - 1).Because("PID 0 idle is kept as a raw row but excluded from real process counts");
+        await Assert.That(processes.Any(p => p.Key.Pid == 0 && p.Name == "System Idle Process")).IsTrue();
+        await Assert.That(batch.Cpu.ProcessCount).IsEqualTo(batch.Count - 1).Because("PID 0 idle is kept as a raw row but excluded from real process counts");
 
         await Assert.That(batch.Memory.TotalBytes.HasValue).IsTrue();
         await Assert.That(batch.Memory.TotalBytes.Value).IsGreaterThan(256L * 1024 * 1024);
@@ -59,7 +61,7 @@ public sealed unsafe class WindowsAdapterIntegrationTests
         await Assert.That(batch2.Cpu.TotalPercent.Value).IsBetween(0.0, 100.0);
         await Assert.That(batch2.Cpu.Cores.Count).IsEqualTo(batch2.Cpu.LogicalProcessorCount);
         await Assert.That(batch2.Cpu.UptimeSeconds).IsGreaterThan(0);
-        await Assert.That(batch2.Processes.Any(p => p.CycleTime > 0)).IsTrue();
+        await Assert.That(batch2.Processes.Take(batch2.Count).Any(p => p.CycleTime > 0)).IsTrue();
         await Assert.That(batch2.Cpu.NumaNodes.Count).IsGreaterThanOrEqualTo(1);
         foreach (CpuNumaNodeSample node in batch2.Cpu.NumaNodes)
         {

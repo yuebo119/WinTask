@@ -200,8 +200,6 @@ public sealed class PerformanceMeters
 
     public TimingRing UiTickMs { get; } = new(120);
 
-    public TimingRing FrameMs { get; } = new(120);
-
     public TimingRing SnapshotMs { get; } = new(120);
 
     public TimingRing SourceMs { get; } = new(120);
@@ -225,9 +223,6 @@ public sealed class PerformanceMeters
 
     /// <summary>Segment: UI snapshot refresh (lease acquire, projection, grouping hookup).</summary>
     public TimingRing RefreshMs { get; } = new(120);
-
-    /// <summary>Segment: UI column copy during refresh (removed once immutable projection lands).</summary>
-    public TimingRing ColumnRefreshCopyMs { get; } = new(120);
 
     /// <summary>Segment: view building (filter/sort/group) for the active page.</summary>
     public TimingRing ViewBuildMs { get; } = new(120);
@@ -371,7 +366,7 @@ public sealed class PerformanceMeters
     {
         var inv = CultureInfo.InvariantCulture;
         var builder = new System.Text.StringBuilder(1536);
-        builder.Append(inv, $"WinTask diagnostics (redacted)\nUI tick P95: {UiTickMs.P95.ToString("0.00", inv)} ms\nFrame P95: {FrameMs.P95.ToString("0.00", inv)} ms\nSnapshot P95: {SnapshotMs.P95.ToString("0.00", inv)} ms\nDropped samples: {DroppedSamples}\nLease leaks: {LeaseLeaks}\nQueue dropped: {QueueDropped}\n");
+        builder.Append(inv, $"WinTask diagnostics (redacted)\nUI tick P95: {UiTickMs.P95.ToString("0.00", inv)} ms\nRefresh P95: {RefreshMs.P95.ToString("0.00", inv)} ms\nSnapshot P95: {SnapshotMs.P95.ToString("0.00", inv)} ms\nDropped samples: {DroppedSamples}\nLease leaks: {LeaseLeaks}\nQueue dropped: {QueueDropped}\n");
         builder.Append(inv, $"Dropped ticks: {DroppedTicks}\nTick slip P95: {TickSlipMs.P95.ToString("0.00", inv)} ms\nLate publishes: {LatePublishes}\nSupplementary publishes: {SupplementaryPublishes}\n");
         builder.Append(inv, $"Build columns P95: {BuildColumnsMs.P95.ToString("0.00", inv)} ms\nColumn copy P95: {ColumnCopyMs.P95.ToString("0.00", inv)} ms\nRefresh P95: {RefreshMs.P95.ToString("0.00", inv)} ms\nHistory enqueue P95: {HistoryEnqueueMs.P95.ToString("0.00", inv)} ms\nSQLite query P95: {SqliteQueryMs.P95.ToString("0.00", inv)} ms\nSQLite write P95: {SqliteWriteMs.P95.ToString("0.00", inv)} ms\n");
         IReadOnlyList<SourceMeter> meters = GetSourceMeters();

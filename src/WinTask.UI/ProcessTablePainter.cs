@@ -625,6 +625,8 @@ internal sealed class ProcessTablePainter
     private readonly Dictionary<TextKey, TextLayout> _textCache = new();
     private readonly Queue<TextKey> _textOrder = new();
     private readonly Dictionary<CellTextKey, string> _cellTextCache = new();
+    private readonly Queue<CellTextKey> _cellTextOrder = new();
+    private const int MaxCellTextCacheEntries = 2048;
     private string? _cellCulture;
     private TextEngine? _engine;
     private int _paintedRows;
@@ -720,6 +722,7 @@ internal sealed class ProcessTablePainter
         {
             _cellCulture = culture;
             _cellTextCache.Clear();
+            _cellTextOrder.Clear();
         }
 
         float viewportWidthF = viewportWidth;
@@ -1555,12 +1558,16 @@ internal sealed class ProcessTablePainter
             formatted = SensitiveDisplay.Text(false, formatted);
         }
 
-        if (_cellTextCache.Count >= 1024)
+        // LRU-style bounded eviction instead of clearing the whole cache at a threshold: metric
+        // values change every tick, so a full clear discarded still-reusable static cells too.
+        while (_cellTextCache.Count >= MaxCellTextCacheEntries && _cellTextOrder.Count > 0)
         {
-            _cellTextCache.Clear();
+            CellTextKey oldest = _cellTextOrder.Dequeue();
+            _cellTextCache.Remove(oldest);
         }
 
         _cellTextCache[cacheKey] = formatted;
+        _cellTextOrder.Enqueue(cacheKey);
         return formatted;
     }
 

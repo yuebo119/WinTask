@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 
 namespace WinTask.Domain;
@@ -33,13 +34,22 @@ public readonly record struct RawProcessSample(
     bool IsHung = false,
     bool Is32Bit = false);
 
-/// <summary>Result of one NT snapshot read: raw processes plus system CPU and memory counters.</summary>
+/// <summary>
+/// Result of one NT snapshot read: raw processes plus system CPU and memory counters. The process
+/// array may be a reused buffer larger than the valid prefix; <see cref="Count"/> is authoritative.
+/// </summary>
 public sealed record RawProcessBatch(
     RawProcessSample[] Processes,
     CpuSystemMetrics Cpu,
     MemorySystemMetrics Memory,
     long TimestampUnixMs,
-    long TimestampMonotonicMs);
+    long TimestampMonotonicMs)
+{
+    /// <summary>Valid number of leading entries in <see cref="Processes"/>; -1 means the whole array is valid.</summary>
+    public int ProcessCount { get; init; } = -1;
+
+    public int Count => ProcessCount >= 0 ? Math.Min(ProcessCount, Processes.Length) : Processes.Length;
+}
 
 /// <summary>Per-process GPU usage resolved from PDH GPU Engine / GPU Process Memory counters.</summary>
 public readonly record struct ProcessGpuSample(

@@ -39,7 +39,29 @@ public sealed class NullableRing
         }
     }
 
+    private RingOrderedView? _orderedView;
+
+    /// <summary>Zero-copy live view of the ring in chronological order, padded to capacity with nulls.</summary>
+    public IReadOnlyList<double?> Ordered => _orderedView ??= new RingOrderedView(this);
+
     public double? Latest => _count == 0 ? null : _values[(_next - 1 + _values.Length) % _values.Length];
+
+    internal double? AtChronological(int index)
+    {
+        if (index < 0 || index >= _values.Length)
+        {
+            return null;
+        }
+
+        int padding = _values.Length - _count;
+        if (index < padding)
+        {
+            return null;
+        }
+
+        int start = (_next - _count + _values.Length) % _values.Length;
+        return _values[(start + (index - padding)) % _values.Length];
+    }
 
     public double? Max
     {
@@ -77,6 +99,39 @@ public sealed class NullableRing
         int start = (_next - _count + _values.Length) % _values.Length;
         return _values[(start + chronologicalIndex) % _values.Length];
     }
+
+    private sealed class RingOrderedView : IReadOnlyList<double?>
+    {
+        private readonly NullableRing _ring;
+
+        public RingOrderedView(NullableRing ring) => _ring = ring;
+
+        public int Count => _ring.Capacity;
+
+        public double? this[int index]
+        {
+            get
+            {
+                if ((uint)index >= (uint)_ring.Capacity)
+                {
+                    throw new ArgumentOutOfRangeException(nameof(index));
+                }
+
+                return _ring.AtChronological(index);
+            }
+        }
+
+        public IEnumerator<double?> GetEnumerator()
+        {
+            int count = Count;
+            for (int i = 0; i < count; i++)
+            {
+                yield return this[i];
+            }
+        }
+
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+    }
 }
 
 /// <summary>Performance page chart series accumulated one sample per snapshot (up to 300 s at 1 s).</summary>
@@ -101,37 +156,39 @@ public sealed class PerformanceHistory
     private readonly NullableRing _batteryPower = new();
     private readonly HashSet<string> _seenAdapters = new(StringComparer.Ordinal);
 
-    public IReadOnlyList<double?> Cpu => _cpu.ToOrderedArray();
+    private static readonly IReadOnlyList<double?> s_emptySeries = new NullableRing().Ordered;
 
-    public IReadOnlyList<double?> Kernel => _kernel.ToOrderedArray();
+    public IReadOnlyList<double?> Cpu => _cpu.Ordered;
 
-    public IReadOnlyList<double?> Memory => _memory.ToOrderedArray();
+    public IReadOnlyList<double?> Kernel => _kernel.Ordered;
 
-    public IReadOnlyList<double?> CpuCore(int index) => GetOrCreate(_cpuCores, index).ToOrderedArray();
+    public IReadOnlyList<double?> Memory => _memory.Ordered;
 
-    public IReadOnlyList<double?> NumaNode(int index) => GetOrCreate(_numaNodes, index).ToOrderedArray();
+    public IReadOnlyList<double?> CpuCore(int index) => GetOrCreate(_cpuCores, index).Ordered;
 
-    public IReadOnlyList<double?> DiskRead(int index) => GetDiskIo(index).Read.ToOrderedArray();
+    public IReadOnlyList<double?> NumaNode(int index) => GetOrCreate(_numaNodes, index).Ordered;
 
-    public IReadOnlyList<double?> DiskWrite(int index) => GetDiskIo(index).Write.ToOrderedArray();
+    public IReadOnlyList<double?> DiskRead(int index) => GetDiskIo(index).Read.Ordered;
 
-    public IReadOnlyList<double?> BatteryCharge => _batteryCharge.ToOrderedArray();
+    public IReadOnlyList<double?> DiskWrite(int index) => GetDiskIo(index).Write.Ordered;
 
-    public IReadOnlyList<double?> BatteryPower => _batteryPower.ToOrderedArray();
+    public IReadOnlyList<double?> BatteryCharge => _batteryCharge.Ordered;
 
-    public IReadOnlyList<double?> Disk(int index) => GetOrCreate(_disks, index).ToOrderedArray();
+    public IReadOnlyList<double?> BatteryPower => _batteryPower.Ordered;
 
-    public IReadOnlyList<double?> Gpu(int index) => GetOrCreate(_gpu, index).ToOrderedArray();
+    public IReadOnlyList<double?> Disk(int index) => GetOrCreate(_disks, index).Ordered;
 
-    public IReadOnlyList<double?> GpuDedicatedUsed(int index) => GetOrCreate(_gpuDedicatedUsed, index).ToOrderedArray();
+    public IReadOnlyList<double?> Gpu(int index) => GetOrCreate(_gpu, index).Ordered;
 
-    public IReadOnlyList<double?> GpuSharedUsed(int index) => GetOrCreate(_gpuSharedUsed, index).ToOrderedArray();
+    public IReadOnlyList<double?> GpuDedicatedUsed(int index) => GetOrCreate(_gpuDedicatedUsed, index).Ordered;
+
+    public IReadOnlyList<double?> GpuSharedUsed(int index) => GetOrCreate(_gpuSharedUsed, index).Ordered;
 
     public IReadOnlyList<double?> GpuEngine(int index, string? engineType)
     {
         if (string.IsNullOrEmpty(engineType) || !_gpuEngines.TryGetValue(index, out Dictionary<string, NullableRing>? map))
         {
-            return new double?[Capacity];
+            return s_emptySeries;
         }
 
         if (!map.TryGetValue(engineType, out NullableRing? ring))
@@ -140,12 +197,12 @@ public sealed class PerformanceHistory
             map.Add(engineType, ring);
         }
 
-        return ring.ToOrderedArray();
+        return ring.Ordered;
     }
 
-    public IReadOnlyList<double?> NetworkSend(string adapterKey) => GetNetwork(adapterKey).Send.ToOrderedArray();
+    public IReadOnlyList<double?> NetworkSend(string adapterKey) => GetNetwork(adapterKey).Send.Ordered;
 
-    public IReadOnlyList<double?> NetworkReceive(string adapterKey) => GetNetwork(adapterKey).Receive.ToOrderedArray();
+    public IReadOnlyList<double?> NetworkReceive(string adapterKey) => GetNetwork(adapterKey).Receive.Ordered;
 
     /// <summary>
     /// Appends one chart sample per snapshot. When per-source freshness states are supplied, a

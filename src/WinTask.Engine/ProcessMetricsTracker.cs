@@ -61,7 +61,7 @@ public sealed class ProcessMetricsTracker
         double? currentHz = batch.Cpu.CurrentFrequencyMhz.HasValue ? batch.Cpu.CurrentFrequencyMhz.Value * 1_000_000d : null;
         bool hasDelta = deltaSeconds > 0;
         RawProcessSample[] processes = batch.Processes;
-        int count = processes.Length;
+        int count = batch.Count;
         HashSet<string>? inferredMultiAppFamilies = FindInferredMultiAppFamilies(processes, metadata);
         columns.EnsureCapacity(count);
         HashSet<ProcessKey> seen = _seen;
@@ -612,7 +612,7 @@ public sealed class ProcessMetricsTracker
         WorkUnitOwnershipBatch? workUnit = null)
     {
         ArgumentNullException.ThrowIfNull(batch);
-        var columns = new ProcessColumns(batch.Processes.Length);
+        var columns = new ProcessColumns(batch.Count);
         int count = BuildColumns(batch, gpu, network, metadata, deltaSeconds, columns, workUnit);
         var rows = new ProcessRow[count];
         for (int i = 0; i < count; i++)

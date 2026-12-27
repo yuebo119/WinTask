@@ -891,7 +891,7 @@ public sealed class SamplingCoordinator : IDisposable
                 sequence,
                 ntSlot.SampledAtUnixMs,
                 (long)Math.Round(ntSlot.SampledCompletedAtMonotonicMs),
-                Math.Max(ntBatch.Processes.Length, 64));
+                Math.Max(ntBatch.Count, 64));
             try
             {
                 double deltaSeconds = ComputeNtDelta(ntSlot);

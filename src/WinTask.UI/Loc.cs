@@ -18,6 +18,10 @@ public static class Loc
     private static readonly object Gate = new();
     private static readonly Dictionary<string, string> Exact = new(StringComparer.Ordinal);
     private static readonly List<TemplateRule> Templates = [];
+    private static readonly Dictionary<char, List<TemplateRule>> FirstCharTemplates = new();
+    private static readonly List<TemplateRule> PrefixlessTemplates = [];
+    private static readonly Dictionary<string, string> ResultCache = new(StringComparer.Ordinal);
+    private const int MaxResultCacheEntries = 8192;
     private static bool _loaded;
     private static bool _english;
 
@@ -60,8 +64,9 @@ public static class Loc
 
         if (!string.IsNullOrEmpty(context))
         {
-            string scoped = TranslateInternal("[" + context + "] " + text, 0);
-            if (!string.Equals(scoped, "[" + context + "] " + text, StringComparison.Ordinal))
+            string scopedInput = "[" + context + "] " + text;
+            string scoped = TranslateInternal(scopedInput, 0);
+            if (!string.Equals(scoped, scopedInput, StringComparison.Ordinal))
             {
                 return scoped;
             }
@@ -209,18 +214,65 @@ public static class Loc
             return exact;
         }
 
-        if (depth < 2)
+        if (depth == 0)
         {
-            for (int i = 0; i < Templates.Count; i++)
+            lock (Gate)
             {
-                if (Templates[i].TryApply(text, depth + 1, out string result))
+                if (ResultCache.TryGetValue(text, out string? cached))
                 {
-                    return result;
+                    return cached;
                 }
             }
         }
 
+        if (depth < 2 && text.Length > 0)
+        {
+            // Candidate templates are bucketed by the first character of their leading literal;
+            // templates starting with a placeholder are checked in a separate small list.
+            if (FirstCharTemplates.TryGetValue(text[0], out List<TemplateRule>? bucket))
+            {
+                for (int i = 0; i < bucket.Count; i++)
+                {
+                    if (bucket[i].TryApply(text, depth + 1, out string result))
+                    {
+                        CacheResult(text, result);
+                        return result;
+                    }
+                }
+            }
+
+            if (PrefixlessTemplates.Count > 0)
+            {
+                for (int i = 0; i < PrefixlessTemplates.Count; i++)
+                {
+                    if (PrefixlessTemplates[i].TryApply(text, depth + 1, out string result))
+                    {
+                        CacheResult(text, result);
+                        return result;
+                    }
+                }
+            }
+        }
+
+        if (depth == 0)
+        {
+            CacheResult(text, text);
+        }
+
         return text;
+    }
+
+    private static void CacheResult(string input, string result)
+    {
+        lock (Gate)
+        {
+            if (ResultCache.Count >= MaxResultCacheEntries)
+            {
+                ResultCache.Clear();
+            }
+
+            ResultCache[input] = result;
+        }
     }
 
     private static void EnsureLoaded()
@@ -287,6 +339,26 @@ public static class Loc
 
                 return string.CompareOrdinal(a.Template, b.Template);
             });
+            for (int i = 0; i < Templates.Count; i++)
+            {
+                TemplateRule rule = Templates[i];
+                string first = rule.FirstLiteral;
+                if (first.Length == 0)
+                {
+                    PrefixlessTemplates.Add(rule);
+                    continue;
+                }
+
+                char key = first[0];
+                if (!FirstCharTemplates.TryGetValue(key, out List<TemplateRule>? bucket))
+                {
+                    bucket = [];
+                    FirstCharTemplates[key] = bucket;
+                }
+
+                bucket.Add(rule);
+            }
+
             _loaded = true;
         }
     }
@@ -348,6 +420,8 @@ public static class Loc
 
         public string Template => _template;
 
+        public string FirstLiteral => _literals[0];
+
         public static TemplateRule? TryCreate(string key, string value)
         {
             if (key.IndexOf('{') < 0)
@@ -382,9 +456,8 @@ public static class Loc
         public bool TryApply(string input, int depth, out string result)
         {
             int holes = _literals.Length - 1;
-            string[] captures = new string[holes];
-            int position = 0;
             string first = _literals[0];
+            int position = 0;
             if (first.Length > 0)
             {
                 if (!input.StartsWith(first, StringComparison.Ordinal))
@@ -396,41 +469,48 @@ public static class Loc
                 position = first.Length;
             }
 
+            // Validate the trailing literal before allocating any capture buffer; most rejected
+            // templates fail here or on the first separator without allocating.
+            string last = _literals[holes];
+            int lastStart = input.Length;
+            if (last.Length > 0)
+            {
+                if (!input.EndsWith(last, StringComparison.Ordinal))
+                {
+                    result = string.Empty;
+                    return false;
+                }
+
+                lastStart = input.Length - last.Length;
+                if (lastStart < position)
+                {
+                    result = string.Empty;
+                    return false;
+                }
+            }
+
+            Span<int> bounds = holes <= 32 ? stackalloc int[holes * 2] : new int[holes * 2];
             for (int hole = 0; hole < holes; hole++)
             {
                 string next = _literals[hole + 1];
                 if (hole == holes - 1)
                 {
-                    if (next.Length > 0)
+                    if (lastStart < position)
                     {
-                        if (!input.EndsWith(next, StringComparison.Ordinal))
-                        {
-                            result = string.Empty;
-                            return false;
-                        }
-
-                        int end = input.Length - next.Length;
-                        if (end < position)
-                        {
-                            result = string.Empty;
-                            return false;
-                        }
-
-                        captures[hole] = input[position..end];
+                        result = string.Empty;
+                        return false;
                     }
-                    else
-                    {
-                        captures[hole] = input[position..];
-                    }
+
+                    bounds[hole * 2] = position;
+                    bounds[(hole * 2) + 1] = lastStart;
+                }
+                else if (next.Length == 0)
+                {
+                    bounds[hole * 2] = position;
+                    bounds[(hole * 2) + 1] = position;
                 }
                 else
                 {
-                    if (next.Length == 0)
-                    {
-                        captures[hole] = string.Empty;
-                        continue;
-                    }
-
                     int found = input.IndexOf(next, position, StringComparison.Ordinal);
                     if (found < 0)
                     {
@@ -438,9 +518,16 @@ public static class Loc
                         return false;
                     }
 
-                    captures[hole] = input[position..found];
+                    bounds[hole * 2] = position;
+                    bounds[(hole * 2) + 1] = found;
                     position = found + next.Length;
                 }
+            }
+
+            if (position > lastStart)
+            {
+                result = string.Empty;
+                return false;
             }
 
             var builder = new StringBuilder(_template.Length + 16);
@@ -459,7 +546,9 @@ public static class Loc
 
                     if (j < _template.Length && _template[j] == '}' && index < holes)
                     {
-                        builder.Append(TranslateInternal(captures[index], depth));
+                        int start = bounds[index * 2];
+                        int end = bounds[(index * 2) + 1];
+                        builder.Append(TranslateInternal(input.Substring(start, end - start), depth));
                         i = j;
                         continue;
                     }

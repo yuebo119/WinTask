@@ -451,14 +451,47 @@ public sealed class PerformancePage : Component
             return series;
         }
 
-        var trimmed = new double?[seconds];
-        int start = series.Count - seconds;
-        for (int i = 0; i < seconds; i++)
+        return new SeriesSliceView(series, series.Count - seconds, seconds);
+    }
+
+    /// <summary>Zero-copy window over a live ring view (avoids copying 300 element arrays per series per build).</summary>
+    private sealed class SeriesSliceView : IReadOnlyList<double?>
+    {
+        private readonly IReadOnlyList<double?> _source;
+        private readonly int _start;
+        private readonly int _count;
+
+        public SeriesSliceView(IReadOnlyList<double?> source, int start, int count)
         {
-            trimmed[i] = series[start + i];
+            _source = source;
+            _start = start;
+            _count = count;
         }
 
-        return trimmed;
+        public int Count => _count;
+
+        public double? this[int index]
+        {
+            get
+            {
+                if ((uint)index >= (uint)_count)
+                {
+                    throw new ArgumentOutOfRangeException(nameof(index));
+                }
+
+                return _source[_start + index];
+            }
+        }
+
+        public IEnumerator<double?> GetEnumerator()
+        {
+            for (int i = 0; i < _count; i++)
+            {
+                yield return _source[_start + i];
+            }
+        }
+
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
     }
 
     private Node BuildSidebar(AppModel model, List<PerformanceResource> resources, int activeIndex)
