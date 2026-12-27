@@ -125,6 +125,40 @@ public sealed class CpuFrequencySamplerTests
     }
 
     [Test]
+    public async Task Core_utilization_rejects_counter_rollback_and_zero_delta_and_distinguishes_real_zero()
+    {
+        bool rollback = NativeProcessSnapshotSource.TryComputeCoreUtilization(
+            100, 200, 100, 90, 210, 100, out _, out _, out _, out _);
+        await Assert.That(rollback).IsFalse().Because("a lower idle counter is a rollover, not 0% busy");
+
+        bool kernelRollback = NativeProcessSnapshotSource.TryComputeCoreUtilization(
+            100, 200, 100, 110, 190, 100, out _, out _, out _, out _);
+        await Assert.That(kernelRollback).IsFalse();
+
+        bool zeroDelta = NativeProcessSnapshotSource.TryComputeCoreUtilization(
+            100, 200, 100, 100, 200, 100, out _, out _, out _, out _);
+        await Assert.That(zeroDelta).IsFalse().Because("no delta must stay missing rather than become 0%");
+
+        bool idle = NativeProcessSnapshotSource.TryComputeCoreUtilization(
+            100, 200, 100, 150, 250, 100, out double idleBusy, out long dIdle, out long dKernel, out long dUser);
+        await Assert.That(idle).IsTrue();
+        await Assert.That(idleBusy).IsEqualTo(0d);
+        await Assert.That(dIdle).IsEqualTo(50L);
+        await Assert.That(dKernel).IsEqualTo(50L);
+        await Assert.That(dUser).IsEqualTo(0L);
+
+        bool busy = NativeProcessSnapshotSource.TryComputeCoreUtilization(
+            100, 200, 100, 125, 250, 150, out double busyPercent, out _, out _, out _);
+        await Assert.That(busy).IsTrue();
+        await Assert.That(busyPercent).IsCloseTo(75d, 0.001);
+
+        CpuCoreSample missing = new(3, null, 3200);
+        await Assert.That(missing.UtilizationPercent).IsNull();
+        CpuCoreSample realZero = new(2, 0d, 3200);
+        await Assert.That(realZero.UtilizationPercent).IsEqualTo(0d);
+    }
+
+    [Test]
     public async Task Base_frequency_resolution_prefers_registry_then_pdh_then_power_information_max()
     {
         (double? Mhz, MetricSource Source) registry = NativeProcessSnapshotSource.ResolveBaseFrequencyMhz(3600, 3400, 3000);

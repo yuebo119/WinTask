@@ -153,7 +153,8 @@ internal sealed class CpuSaturationRule : IDiagnosisRule
         int hotCores = 0;
         for (int i = 0; i < cpu.Cores.Count; i++)
         {
-            if (cpu.Cores[i].UtilizationPercent >= DiagnosisThresholds.SingleCoreSaturationPercent)
+            if (cpu.Cores[i].UtilizationPercent is { } coreUtilization
+                && coreUtilization >= DiagnosisThresholds.SingleCoreSaturationPercent)
             {
                 hotCores++;
             }

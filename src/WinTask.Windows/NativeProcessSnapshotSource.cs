@@ -343,27 +343,33 @@ public sealed unsafe class NativeProcessSnapshotSource : IProcessSnapshotSource,
                         for (int i = 0; i < cores; i++)
                         {
                             double? frequencyMhz = coreFrequencies is not null && i < coreFrequencies.Length ? coreFrequencies[i] : null;
-                            long dIdle = current[i].IdleTime - _previousIdle[i];
-                            long dKernel = current[i].KernelTime - _previousKernel[i];
-                            long dUser = current[i].UserTime - _previousUser[i];
-                            if (dIdle >= 0 && dKernel >= 0 && dUser >= 0)
+                            if (TryComputeCoreUtilization(
+                                    _previousIdle[i],
+                                    _previousKernel[i],
+                                    _previousUser[i],
+                                    current[i].IdleTime,
+                                    current[i].KernelTime,
+                                    current[i].UserTime,
+                                    out double busy,
+                                    out long dIdle,
+                                    out long dKernel,
+                                    out long dUser))
                             {
-                                long deltaTotal = dKernel + dUser;
-                                if (deltaTotal > 0)
-                                {
-                                    double busy = Math.Clamp((deltaTotal - dIdle) / (double)deltaTotal * 100d, 0d, 100d);
-                                    coreList[i] = new CpuCoreSample(i, busy, frequencyMhz);
-                                    idleDelta += dIdle;
-                                    kernelDelta += dKernel;
-                                    userDelta += dUser;
-                                    any = true;
-                                    continue;
-                                }
+                                coreList[i] = new CpuCoreSample(i, busy, frequencyMhz);
+                                idleDelta += dIdle;
+                                kernelDelta += dKernel;
+                                userDelta += dUser;
+                                any = true;
                             }
-
-                            coreList[i] = new CpuCoreSample(i, 0, frequencyMhz);
+                            else
+                            {
+                                // Counter rollover or an offline/tickless core without a usable delta is
+                                // missing data, not a real 0% sample.
+                                coreList[i] = new CpuCoreSample(i, null, frequencyMhz);
+                            }
                         }
 
+                        coreSamples = coreList;
                         if (any)
                         {
                             double sumTotal = kernelDelta + userDelta;
@@ -372,7 +378,6 @@ public sealed unsafe class NativeProcessSnapshotSource : IProcessSnapshotSource,
                                 total = Math.Clamp((sumTotal - idleDelta) / sumTotal * 100d, 0d, 100d);
                                 kernel = Math.Clamp((kernelDelta - idleDelta) / sumTotal * 100d, 0d, 100d);
                                 user = Math.Clamp(userDelta / sumTotal * 100d, 0d, 100d);
-                                coreSamples = coreList;
                             }
                         }
                     }
@@ -422,9 +427,9 @@ public sealed unsafe class NativeProcessSnapshotSource : IProcessSnapshotSource,
                     int count = 0;
                     for (int i = 0; i < coreSamples.Length && i < 64; i++)
                     {
-                        if ((mask & (1UL << i)) != 0)
+                        if ((mask & (1UL << i)) != 0 && coreSamples[i].UtilizationPercent is { } utilization)
                         {
-                            sum += coreSamples[i].UtilizationPercent;
+                            sum += utilization;
                             count++;
                         }
                     }
@@ -456,6 +461,37 @@ public sealed unsafe class NativeProcessSnapshotSource : IProcessSnapshotSource,
         };
 
         return (cpuMetrics, ReadMemory(nowUnixMs, memoryCompressionBytes));
+    }
+
+    internal static bool TryComputeCoreUtilization(
+        long previousIdle,
+        long previousKernel,
+        long previousUser,
+        long idle,
+        long kernel,
+        long user,
+        out double utilization,
+        out long idleDelta,
+        out long kernelDelta,
+        out long userDelta)
+    {
+        utilization = 0;
+        idleDelta = idle - previousIdle;
+        kernelDelta = kernel - previousKernel;
+        userDelta = user - previousUser;
+        if (idleDelta < 0 || kernelDelta < 0 || userDelta < 0)
+        {
+            return false;
+        }
+
+        long totalDelta = kernelDelta + userDelta;
+        if (totalDelta <= 0)
+        {
+            return false;
+        }
+
+        utilization = Math.Clamp((totalDelta - idleDelta) / (double)totalDelta * 100d, 0d, 100d);
+        return true;
     }
 
     /// <summary>
