@@ -76,7 +76,13 @@ public sealed class JsonRuleStore : IRuleStore
             }
 
             string json = JsonSerializer.Serialize(new List<ProcessRule>(rules), DomainJsonContext.Default.ListProcessRule);
-            await File.WriteAllTextAsync(tempPath, json, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false), cancellationToken).ConfigureAwait(false);
+            var encoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+            if (encoding.GetByteCount(json) > MaxRulesBytes)
+            {
+                return Result<bool>.Failure(WinTaskErrorCodes.InvalidArgument, "规则文件超过大小限制", "rules-save");
+            }
+
+            await File.WriteAllTextAsync(tempPath, json, encoding, cancellationToken).ConfigureAwait(false);
             File.Move(tempPath, _filePath, overwrite: true);
             return Result<bool>.Success(true);
         }

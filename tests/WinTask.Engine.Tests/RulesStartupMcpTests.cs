@@ -160,6 +160,25 @@ public sealed class RulesStartupMcpTests : IDisposable
     }
 
     [Test]
+    public async Task Rule_store_rejects_oversized_save_without_touching_existing_file()
+    {
+        string path = Path.Combine(_directory, "rules-size.json");
+        var store = new JsonRuleStore(path);
+        Result<bool> initial = await store.SaveAsync([new ProcessRule("keep", "Keep", RuleMatchKind.Name, "demo.exe", RuleActionKind.Priority, ProcessPriorityLevel.High)]);
+        await Assert.That(initial.IsSuccess).IsTrue();
+
+        var huge = new ProcessRule("", "Huge", RuleMatchKind.Name, new string('x', 600 * 1024), RuleActionKind.Priority, ProcessPriorityLevel.High);
+        Result<bool> rejected = await store.SaveAsync([huge]);
+        await Assert.That(rejected.IsSuccess).IsFalse();
+        await Assert.That(rejected.Error!.Code).IsEqualTo(WinTaskErrorCodes.InvalidArgument);
+
+        Result<IReadOnlyList<ProcessRule>> loaded = await store.LoadAsync();
+        await Assert.That(loaded.IsSuccess).IsTrue();
+        await Assert.That(loaded.Value.Count).IsEqualTo(1);
+        await Assert.That(loaded.Value[0].Id).IsEqualTo("keep");
+    }
+
+    [Test]
     public async Task Rule_priority_reads_real_value_and_rolls_back_only_changed_priority()
     {
         string path = Path.Combine(_directory, "rules-priority.json");
