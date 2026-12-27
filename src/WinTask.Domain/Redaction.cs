@@ -17,7 +17,8 @@ public static class SensitiveDataRedactor
 
     /// <summary>
     /// Redacts argument values that follow sensitive switches (--password=..., --token ...),
-    /// inline connection-string secrets and URL query values. The executable path is kept.
+    /// inline connection-string secrets and URL credentials/query values. Handles quoted tokens
+    /// and values beginning with '-' without dropping the surrounding tokenizer state.
     /// </summary>
     public static string RedactCommandLine(string? commandLine)
     {
@@ -55,57 +56,24 @@ public static class SensitiveDataRedactor
             }
 
             string token = commandLine[start..i];
-            if (token.StartsWith('-') || token.StartsWith('/'))
+            char quote = token.Length >= 2 && (token[0] == '"' || token[0] == '\'') && token[^1] == token[0]
+                ? token[0]
+                : '\0';
+            string inner = quote != '\0' ? token[1..^1] : token;
+            string redacted = RedactToken(inner);
+            result.Append(quote != '\0' ? quote + redacted + quote : redacted);
+
+            // A sensitive switch followed by a separate value token redacts that value even when
+            // the value itself starts with '-' (e.g. `--password -secret`).
+            if (IsOptionToken(inner) && inner.IndexOf('=') < 0 && IsSensitiveKey(inner))
             {
-                int equals = token.IndexOf('=');
-                if (equals > 0)
+                int next = SkipWhitespace(commandLine, i);
+                if (next < commandLine.Length)
                 {
-                    string key = token[..equals];
-                    if (IsSensitiveKey(key))
-                    {
-                        result.Append(key).Append("=***");
-                    }
-                    else if (token.Contains("://", StringComparison.Ordinal) || token.StartsWith("--url", StringComparison.OrdinalIgnoreCase))
-                    {
-                        result.Append(RedactUrl(token));
-                    }
-                    else
-                    {
-                        result.Append(token);
-                    }
+                    int valueEnd = ReadTokenEnd(commandLine, next);
+                    result.Append(commandLine[i..next]).Append("***");
+                    i = valueEnd;
                 }
-                else if (IsSensitiveConnectionString(token))
-                {
-                    result.Append(RedactConnectionString(token));
-                }
-                else
-                {
-                    result.Append(token);
-                    int next = SkipWhitespace(commandLine, i);
-                    if (next < commandLine.Length && IsSensitiveKey(token) && commandLine[next] != '-')
-                    {
-                        int valueEnd = ReadTokenEnd(commandLine, next);
-                        result.Append(commandLine[i..next]).Append("***");
-                        i = valueEnd;
-                        continue;
-                    }
-                }
-            }
-            else if (token.StartsWith("--", StringComparison.Ordinal) && IsSensitiveKey(token))
-            {
-                result.Append(token);
-            }
-            else if (token.Contains("://", StringComparison.Ordinal))
-            {
-                result.Append(RedactUrl(token));
-            }
-            else if (token.StartsWith("Password=", StringComparison.OrdinalIgnoreCase) || IsSensitiveConnectionString(token))
-            {
-                result.Append(RedactConnectionString(token));
-            }
-            else
-            {
-                result.Append(token);
             }
         }
 
@@ -115,6 +83,41 @@ public static class SensitiveDataRedactor
     /// <summary>Strips user name, path and command line from a redacted lifecycle copy.</summary>
     public static HistoryProcessLifecycle Redact(HistoryProcessLifecycle lifecycle) =>
         lifecycle with { Path = null, CommandLine = null, UserName = null, IsRedacted = true };
+
+    private static string RedactToken(string token)
+    {
+        if (IsOptionToken(token))
+        {
+            int equals = token.IndexOf('=');
+            if (equals > 0)
+            {
+                string key = token[..equals];
+                string value = token[(equals + 1)..];
+                if (IsSensitiveKey(key))
+                {
+                    return key + "=***";
+                }
+
+                if (value.Contains("://", StringComparison.Ordinal))
+                {
+                    return key + "=" + RedactUrl(value);
+                }
+
+                return token;
+            }
+
+            return IsSensitiveConnectionString(token) ? RedactConnectionString(token) : token;
+        }
+
+        if (token.Contains("://", StringComparison.Ordinal))
+        {
+            return RedactUrl(token);
+        }
+
+        return IsSensitiveConnectionString(token) ? RedactConnectionString(token) : token;
+    }
+
+    private static bool IsOptionToken(string token) => token.StartsWith('-') || token.StartsWith('/');
 
     private static bool IsSensitiveKey(string token)
     {
@@ -145,28 +148,76 @@ public static class SensitiveDataRedactor
 
     private static string RedactConnectionString(string token)
     {
-        var parts = token.Split(';', StringSplitOptions.RemoveEmptyEntries);
         var builder = new StringBuilder(token.Length);
-        for (int i = 0; i < parts.Length; i++)
+        int i = 0;
+        while (i < token.Length)
         {
-            if (i > 0)
+            int keyStart = i;
+            int equals = token.IndexOf('=', i);
+            if (equals < 0)
             {
-                builder.Append(';');
+                builder.Append(token, i, token.Length - i);
+                break;
             }
 
-            string part = parts[i];
-            int equals = part.IndexOf('=');
-            if (equals > 0 && IsSensitiveKey(part[..equals]))
+            int semicolon = token.IndexOf(';', i);
+            if (semicolon >= 0 && semicolon < equals)
             {
-                builder.Append(part[..equals]).Append("=***");
+                builder.Append(token, i, semicolon - i + 1);
+                i = semicolon + 1;
+                continue;
+            }
+
+            string key = token[keyStart..equals].Trim().Trim('"', '\'');
+            builder.Append(token, keyStart, equals - keyStart + 1);
+            int valueStart = equals + 1;
+            int valueEnd = FindSegmentEnd(token, valueStart);
+            if (IsSensitiveKey(key))
+            {
+                builder.Append("***");
             }
             else
             {
-                builder.Append(part);
+                builder.Append(token, valueStart, valueEnd - valueStart);
+            }
+
+            i = valueEnd;
+            if (i < token.Length && token[i] == ';')
+            {
+                builder.Append(';');
+                i++;
             }
         }
 
         return builder.ToString();
+    }
+
+    private static int FindSegmentEnd(string text, int start)
+    {
+        bool inQuotes = false;
+        char quote = '\0';
+        for (int i = start; i < text.Length; i++)
+        {
+            char c = text[i];
+            if (inQuotes)
+            {
+                if (c == quote)
+                {
+                    inQuotes = false;
+                }
+            }
+            else if (c == '"' || c == '\'')
+            {
+                inQuotes = true;
+                quote = c;
+            }
+            else if (c == ';')
+            {
+                return i;
+            }
+        }
+
+        return text.Length;
     }
 
     private static string RedactUrl(string token)
@@ -178,23 +229,24 @@ public static class SensitiveDataRedactor
         }
 
         int authorityStart = scheme + 3;
-        int pathStart = token.IndexOfAny(['/', '?', '#'], authorityStart);
-        if (pathStart < 0)
+        int authorityEnd = token.IndexOfAny(['/', '?', '#'], authorityStart);
+        if (authorityEnd < 0)
         {
-            return token;
+            authorityEnd = token.Length;
         }
 
-        string prefix = token[..pathStart];
-        int at = prefix.LastIndexOf('@');
-        if (at > authorityStart)
+        string authority = token[authorityStart..authorityEnd];
+        int at = authority.LastIndexOf('@');
+        string redactedAuthority = authority;
+        if (at >= 0)
         {
-            int colon = prefix.IndexOf(':', authorityStart, at - authorityStart);
-            prefix = colon >= 0
-                ? prefix[..(colon + 1)] + "***@" + prefix[(at + 1)..]
-                : prefix[..authorityStart] + "***@" + prefix[(at + 1)..];
+            string userInfo = authority[..at];
+            int colon = userInfo.IndexOf(':');
+            redactedAuthority = (colon >= 0 ? userInfo[..(colon + 1)] + "***" : "***") + "@" + authority[(at + 1)..];
         }
 
-        string rest = token[pathStart..];
+        string prefix = token[..authorityStart] + redactedAuthority;
+        string rest = token[authorityEnd..];
         int query = rest.IndexOf('?');
         if (query < 0)
         {

@@ -50,6 +50,29 @@ internal static class CliRunner
         return LanguagePreference.System;
     }
 
+    /// <summary>Resolves the history database path from --db, configured History.Directory, or the default location.</summary>
+    private static string ResolveHistoryDatabasePath(CliOptions options)
+    {
+        if (!string.IsNullOrWhiteSpace(options.DatabasePath))
+        {
+            return options.DatabasePath!;
+        }
+
+        try
+        {
+            AppSettings settings = new SettingsStore().Load();
+            if (!string.IsNullOrWhiteSpace(settings.History.Directory))
+            {
+                return Path.Combine(settings.History.Directory!, "history.sqlite");
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+        }
+
+        return StoragePaths.HistoryDatabaseFile;
+    }
+
     /// <summary>
     /// Local-only sampling probe (`--sampling-probe [file] --sampling-probe-seconds N`): runs the
     /// real Windows source set with the Latest-Truth coordinator for N seconds, then writes
@@ -430,10 +453,10 @@ internal static class CliRunner
         }
 
         IReadOnlyList<StartupImpact>? impacts = null;
-        string? historyPath = options.DatabasePath ?? StoragePaths.HistoryDatabaseFile;
+        string historyPath = ResolveHistoryDatabasePath(options);
         if (File.Exists(historyPath))
         {
-            Result<SqliteHistoryStore> opened = SqliteHistoryStore.TryOpen(historyPath);
+            Result<SqliteHistoryStore> opened = SqliteHistoryStore.TryOpenReadOnly(historyPath);
             if (opened.IsSuccess)
             {
                 await using SqliteHistoryStore historyStore = opened.Value;
@@ -471,7 +494,9 @@ internal static class CliRunner
                 }
             }
 
-            items.Add(new CliStartupInfo(item.Id, item.Name, item.Publisher, item.IsEnabled, item.Location.ToString(), impact));
+            // Public DTO ids are stable ordinals, never raw internal task/registry paths.
+            string publicId = "startup-" + (i + 1).ToString(CultureInfo.InvariantCulture);
+            items.Add(new CliStartupInfo(publicId, item.Name, item.Publisher, item.IsEnabled, item.Location.ToString(), impact));
         }
 
         if (options.Json)
@@ -493,13 +518,13 @@ internal static class CliRunner
 
     private static async Task<int> RunHistoryAsync(CliOptions options)
     {
-        string dbPath = options.DatabasePath ?? StoragePaths.HistoryDatabaseFile;
+        string dbPath = ResolveHistoryDatabasePath(options);
         if (!File.Exists(dbPath))
         {
             return Fail("history", WinTaskErrorCodes.HistoryUnavailable, "找不到历史数据库（可能尚未启用本地历史）", "history", ExitUnavailable, options.Json);
         }
 
-        Result<SqliteHistoryStore> opened = SqliteHistoryStore.TryOpen(dbPath);
+        Result<SqliteHistoryStore> opened = SqliteHistoryStore.TryOpenReadOnly(dbPath);
         if (!opened.IsSuccess)
         {
             return Fail("history", opened.Error?.Code ?? WinTaskErrorCodes.HistoryUnavailable, opened.Error?.Message ?? "无法打开历史数据库", "history", ExitUnavailable, options.Json);
@@ -546,10 +571,10 @@ internal static class CliRunner
         {
             IHistoryService? history = null;
             SqliteHistoryStore? store = null;
-            string dbPath = options.DatabasePath ?? StoragePaths.HistoryDatabaseFile;
+            string dbPath = ResolveHistoryDatabasePath(options);
             if (File.Exists(dbPath))
             {
-                Result<SqliteHistoryStore> opened = SqliteHistoryStore.TryOpen(dbPath);
+                Result<SqliteHistoryStore> opened = SqliteHistoryStore.TryOpenReadOnly(dbPath);
                 if (opened.IsSuccess)
                 {
                     store = opened.Value;
@@ -641,13 +666,13 @@ internal static class CliRunner
         string format = options.Format ?? "json";
         if (options.ExportSource == "history" && format == "wtrace")
         {
-            string dbPath = options.DatabasePath ?? StoragePaths.HistoryDatabaseFile;
+            string dbPath = ResolveHistoryDatabasePath(options);
             if (!File.Exists(dbPath))
             {
                 return Fail("export", WinTaskErrorCodes.HistoryUnavailable, "找不到历史数据库", "export", ExitUnavailable, options.Json);
             }
 
-            Result<SqliteHistoryStore> opened = SqliteHistoryStore.TryOpen(dbPath);
+            Result<SqliteHistoryStore> opened = SqliteHistoryStore.TryOpenReadOnly(dbPath);
             if (!opened.IsSuccess)
             {
                 return Fail("export", opened.Error?.Code ?? WinTaskErrorCodes.HistoryUnavailable, opened.Error?.Message ?? "无法打开历史数据库", "export", ExitUnavailable, options.Json);
@@ -684,13 +709,13 @@ internal static class CliRunner
             CliExportResult exportResult;
             if (options.ExportSource == "history")
             {
-                string dbPath = options.DatabasePath ?? StoragePaths.HistoryDatabaseFile;
+                string dbPath = ResolveHistoryDatabasePath(options);
                 if (!File.Exists(dbPath))
                 {
                     return Fail("export", WinTaskErrorCodes.HistoryUnavailable, "找不到历史数据库", "export", ExitUnavailable, options.Json);
                 }
 
-                Result<SqliteHistoryStore> opened = SqliteHistoryStore.TryOpen(dbPath);
+                Result<SqliteHistoryStore> opened = SqliteHistoryStore.TryOpenReadOnly(dbPath);
                 if (!opened.IsSuccess)
                 {
                     return Fail("export", opened.Error?.Code ?? WinTaskErrorCodes.HistoryUnavailable, opened.Error?.Message ?? "无法打开历史数据库", "export", ExitUnavailable, options.Json);
@@ -723,10 +748,10 @@ internal static class CliRunner
                 {
                     IHistoryService? history = null;
                     SqliteHistoryStore? store = null;
-                    string dbPath = options.DatabasePath ?? StoragePaths.HistoryDatabaseFile;
+                    string dbPath = ResolveHistoryDatabasePath(options);
                     if (File.Exists(dbPath))
                     {
-                        Result<SqliteHistoryStore> opened = SqliteHistoryStore.TryOpen(dbPath);
+                        Result<SqliteHistoryStore> opened = SqliteHistoryStore.TryOpenReadOnly(dbPath);
                         if (opened.IsSuccess)
                         {
                             store = opened.Value;
@@ -988,9 +1013,10 @@ internal static class CliRunner
         var gpu = new PdhGpuSource(time);
         var disk = new DiskMetricsSource(time);
         var network = new NetworkMetricsSource(time);
+        var etwNetwork = new EtwNetworkSource(time);
         var battery = new BatterySource(time);
         var sampler = new SamplingCoordinator(
-            new SamplingSources(snapshotSource, gpu, disk, network, null, battery),
+            new SamplingSources(snapshotSource, gpu, disk, network, etwNetwork, battery),
             store,
             time,
             new SamplingOptions { ForegroundIntervalSeconds = 1, PoolCapacity = 2 });
@@ -1011,6 +1037,8 @@ internal static class CliRunner
             sampler.Dispose();
             gpu.Dispose();
             disk.Dispose();
+            etwNetwork.Dispose();
+            snapshotSource.Dispose();
             throw;
         }
 
@@ -1020,10 +1048,12 @@ internal static class CliRunner
             sampler.Dispose();
             gpu.Dispose();
             disk.Dispose();
+            etwNetwork.Dispose();
+            snapshotSource.Dispose();
             throw new InvalidOperationException("No snapshot available");
         }
 
-        return new CliSample(store, sampler, gpu, disk, lease);
+        return new CliSample(store, sampler, snapshotSource, gpu, disk, etwNetwork, lease);
     }
 
     private static bool HasPdhSamples(SnapshotStore store)
@@ -1220,15 +1250,26 @@ internal static class CliRunner
     {
         private readonly SnapshotStore _store;
         private readonly SamplingCoordinator _sampler;
+        private readonly NativeProcessSnapshotSource _snapshotSource;
         private readonly PdhGpuSource _gpu;
         private readonly DiskMetricsSource _disk;
+        private readonly EtwNetworkSource _etwNetwork;
 
-        public CliSample(SnapshotStore store, SamplingCoordinator sampler, PdhGpuSource gpu, DiskMetricsSource disk, SnapshotLease lease)
+        public CliSample(
+            SnapshotStore store,
+            SamplingCoordinator sampler,
+            NativeProcessSnapshotSource snapshotSource,
+            PdhGpuSource gpu,
+            DiskMetricsSource disk,
+            EtwNetworkSource etwNetwork,
+            SnapshotLease lease)
         {
             _store = store;
             _sampler = sampler;
+            _snapshotSource = snapshotSource;
             _gpu = gpu;
             _disk = disk;
+            _etwNetwork = etwNetwork;
             Lease = lease;
         }
 
@@ -1239,8 +1280,10 @@ internal static class CliRunner
             Lease.Dispose();
             _store.Clear();
             _sampler.Dispose();
+            _snapshotSource.Dispose();
             _gpu.Dispose();
             _disk.Dispose();
+            _etwNetwork.Dispose();
         }
     }
 }

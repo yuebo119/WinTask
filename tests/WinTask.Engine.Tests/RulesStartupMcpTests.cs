@@ -579,6 +579,68 @@ public sealed class RulesStartupMcpTests : IDisposable
     }
 
     [Test]
+    public async Task Confirmation_nonce_is_one_time_and_audit_records_actual_elevated_channel()
+    {
+        var actions = new RecordingActionService();
+        var privilege = new RecordingPrivilegeBroker();
+        var audit = new RecordingAuditSink();
+        var dispatcher = new CommandDispatcher(actions, privilege, audit);
+        ProcessRow row = new(
+            new ProcessKey(500, 5000),
+            "demo.exe",
+            "运行中",
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            IsElevated: true,
+            Flags: ProcessFlags.Elevated);
+        var context = new CommandPolicyContext(SelfPid: 999, IsElevated: false, TargetCount: 2);
+
+        string nonce = CommandDispatcher.CreateConfirmationNonce();
+        CommandOutcome first = await dispatcher.ExecuteAsync(
+            new ProcessCommand { Kind = ProcessCommandKind.SetPriority, Target = row.Key, TargetName = row.Name, Priority = ProcessPriorityLevel.High, ConfirmationNonce = nonce },
+            row,
+            context);
+        await Assert.That(first.Success).IsTrue();
+        await Assert.That(privilege.Requests).HasSingleItem();
+        await Assert.That(audit.Entries).HasSingleItem();
+        await Assert.That(audit.Entries[0].Elevated).IsTrue().Because("audit records the actual helper channel, not the policy hint");
+        await Assert.That(audit.Entries[0].WasConfirmed).IsTrue();
+
+        CommandOutcome replay = await dispatcher.ExecuteAsync(
+            new ProcessCommand { Kind = ProcessCommandKind.SetPriority, Target = row.Key, TargetName = row.Name, Priority = ProcessPriorityLevel.High, ConfirmationNonce = nonce },
+            row,
+            context);
+        await Assert.That(replay.Success).IsFalse();
+        await Assert.That(replay.ErrorCode).IsEqualTo(WinTaskErrorCodes.ConfirmationRequired);
+        await Assert.That(privilege.Requests).HasSingleItem();
+
+        CommandOutcome forged = await dispatcher.ExecuteAsync(
+            new ProcessCommand { Kind = ProcessCommandKind.SetPriority, Target = row.Key, TargetName = row.Name, Priority = ProcessPriorityLevel.High, ConfirmationNonce = "confirm-1" },
+            row,
+            context);
+        await Assert.That(forged.Success).IsFalse();
+        await Assert.That(forged.ErrorCode).IsEqualTo(WinTaskErrorCodes.ConfirmationRequired);
+    }
+
+    private sealed class RecordingPrivilegeBroker : IPrivilegeBroker
+    {
+        public List<ElevatedCommandRequest> Requests { get; } = [];
+
+        public ValueTask<Result<bool>> IsElevatedAsync(CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(Result<bool>.Success(false));
+
+        public ValueTask<CommandOutcome> RunElevatedAsync(ElevatedCommandRequest request, CancellationToken cancellationToken = default)
+        {
+            Requests.Add(request);
+            return ValueTask.FromResult(CommandOutcome.Ok("elevated"));
+        }
+    }
+
+    [Test]
     public async Task Rule_rollback_counts_only_entries_whose_restore_succeeds()
     {
         var store = new RecordingRuleStore();

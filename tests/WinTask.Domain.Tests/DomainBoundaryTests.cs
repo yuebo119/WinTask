@@ -56,6 +56,19 @@ public sealed class DomainBoundaryTests
     }
 
     [Test]
+    public async Task Redaction_handles_url_without_path_quoted_options_dash_values_and_quoted_connection_strings()
+    {
+        await Assert.That(SensitiveDataRedactor.RedactCommandLine("app --url https://user:pass@host"))
+            .IsEqualTo("app --url https://user:***@host");
+        await Assert.That(SensitiveDataRedactor.RedactCommandLine("app \"--password=secret\" next"))
+            .IsEqualTo("app \"--password=***\" next");
+        await Assert.That(SensitiveDataRedactor.RedactCommandLine("app --token -secret"))
+            .IsEqualTo("app --token ***");
+        await Assert.That(SensitiveDataRedactor.RedactCommandLine("app Server=x;Password=\"a;b\";User=y"))
+            .IsEqualTo("app Server=x;Password=***;User=y");
+    }
+
+    [Test]
     public async Task Settings_normalize_sanitizes_damaged_enums_columns_window_and_lists()
     {
         var settings = new AppSettings
