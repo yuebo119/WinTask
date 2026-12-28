@@ -102,3 +102,24 @@
 - NativeAOT 桌面发布：`artifacts/publish/win-x64-final/WinTask.exe` **31,313,920 字节**，SHA-256 `4bb241407e71b27f49f3d2c879cec896a9e22951526f258e0693b0512f6fafa0`；已启动最新产物 PID 42480（窗口响应正常）。
 - 任务清单当前：**67 完成、18 部分完成、8 待办**（待办：C06/C07/E04/E05/E07/E09/F02/F10；G06 的慢盘注入/退出重启回读与 G09 生命周期仍按部分完成跟踪；未验证项仍包括 Windows 11 实机、提权 ETW、真实 D3D11/200% DPI、7 天 soak 与物理基准机正式性能门禁）。
 - 说明：全量测试曾在主机高负载下出现一次既有的 `Nt_snapshot_latency_stays_within_ten_millisecond_budget` 计时抖动（10.5–11.1 ms），单独重跑及随后全量重跑均通过；未修改或放宽该测试断言。
+
+## 8. 第四波补完与收口验证（2026-12-28 延续）
+
+第四波完成 E16、E09（共享几何与去重，剩余真实时间轴字段仍按部分完成）、G01、F10、F02（剩余峰值持久化随 F03），并重新发布 AOT 最新产物：
+
+- `7936234` E16：`PerformancePage.RefreshLiveDataIfNeeded` 复用同拍资源集合，事件刷新后的 `BuildCore` 不再重复 `BuildResources`；新增 `ResourceBuildCount` 断言单拍构建 1 次、无 `State<T>` 重建。
+- `f10e632`、`4cd6fb3` E09：新增 `PlotGeometry`，面积曲线、十字线、提示圆点、最近点命中共用坐标映射并保留前导缺测压缩；`ChartAreaView` 悬停定位与提示点改走同一几何；`AppModel.RefreshFromSnapshotCore` 对同一快照 `Sequence` 只追加一次历史，避免 force 刷新重复点；保留旧 painter 的 float 舍入顺序消除黄金 1 通道像素差。
+- `30b0503` G01：`ProcessMetadataService` 增加解析超时（默认 2 s）、取消、`Dispose` 中止在途解析与清空队列；过期 `ProcessKey` 在执行前丢弃，优先候选可驱逐排队普通候选；`BlockingMetadataResolver` 测试超时与释放；桌面组合根释放服务。
+- `d2b3bed` F10：统一 `user_version` 与 `meta.schema_version` 作为版本真源并拒绝较新版本；旧 schema 迁移前用 `SqliteConnection.BackupDatabase` 生成临时备份，事务内建表/补列/升级版本并执行 `integrity_check`，失败恢复原库并保留备份；覆盖 v1 数据升级、较新 meta 拒绝与损坏文件不修改。
+- `3560115` F02：`HistoryRecorder` 按实际 monotonic tick 间隔加权累计每个 `ProcessKey` 的 CPU/内存/磁盘/GPU/网络，网络缺失不伪造；每 5 秒温层按 Top-N + 关注进程输出，短命进程退出后在本桶封闭；峰值统计持久化仍随 F03 schema 迁移。
+- 黄金基线：`performance-memory-hover-1240x800.png` 的预期变化来自 E09 去重后序列与悬停点对齐，已更新本地 `TestResults/golden-20261228-final` 基线（不入库），其余 74 张逐像素保持一致。
+
+最终验证（当前源码）：
+
+- `dotnet build WinTask.slnx -c Release --no-restore`：0 警告 / 0 错误。
+- `dotnet test --solution WinTask.slnx -c Release --no-build --no-restore --max-parallel-test-modules 1`：**589/589 通过**（Domain 33、Engine 215、Windows 集成 135、UI Headless 184、Architecture 22），失败 0、跳过 0。
+- `dotnet format WinTask.slnx --verify-no-changes --no-restore`：通过。
+- 黄金截图：`--check TestResults/golden-20261228-final` **75/75 0 像素差通过**。
+- AOT 冒烟：`WinTask AOT smoke passed: realized=24, rows=1000, theme-tokens=local`。
+- NativeAOT 桌面发布：`artifacts/publish/win-x64-final/WinTask.exe` **31,334,400 字节**，SHA-256 `c7ec3fe9eedba0f1c528dc286b84430e1d76fd50998009e3c8dda66b9827e695`，`--version` 输出 `WinTask 0.3.0`；已启动最新产物 PID 43728（窗口响应正常）。
+- 任务清单当前：**70 完成、18 部分完成、5 待办**（待办：C06/C07/E04/E05/E07；未验证项仍包括 Windows 11 实机、提权 ETW、真实 D3D11/200% DPI、7 天 soak 与物理基准机正式性能门禁）。

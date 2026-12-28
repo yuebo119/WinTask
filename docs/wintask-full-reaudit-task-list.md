@@ -8,7 +8,7 @@
 | 对应方案 | [方案 v1.1](wintask-full-reaudit-optimization-plan.md) |
 | 代码基线 | `db3c346cfcec7c3fe25baea454f6856492240f95` |
 | 任务总数 | **93**：A01–A06（6）、B01–B16（16）、C01–C13（13）、D01–D13（13）、E01–E17（17）、F01–F16（16）、G01–G12（12） |
-| 当前进度 | **67 完成 / 18 部分完成 / 8 待办**（2026-12-28 收口；证据见各任务条目与 [验证记录](wintask-full-reaudit-verification-2026-12-28.md)） |
+| 当前进度 | **70 完成 / 18 部分完成 / 5 待办**（2026-12-28 收口；证据见各任务条目与 [验证记录](wintask-full-reaudit-verification-2026-12-28.md)） |
 | 证据规则 | 每条完成项必须附：改动提交/文件、失败→通过的测试、验证命令与结果、性能原始数据（如涉及）、规格/ADR/验证记录更新；未执行的实机、AOT、长期运行明确列为未验证 |
 | 完成定义 | 功能正确性与行为等价 + 新增/受影响/全量回归通过 + 格式与分析器零警告 + AOT/发布验证（按影响面）+ 性能/内存对照不回退 + 文档更新；缺一不得勾选 `[x]` |
 | 约束 | 不新增运行时依赖；不改 AwAUI 源码；NativeAOT/裁剪零警告；单文件；标准权限；零遥测；不删测试、不弱化断言、不跳过、不压制警告；系统修改/删除类动作需单独授权 |
@@ -575,7 +575,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### E09 统一时间轴与绘制几何（P0，规模 M，依赖：A04）
 
-- [ ] 状态：待办
+- [ ] 状态：部分完成（2026-12-28，提交 `f10e632`、`4cd6fb3`；新增共享 `PlotGeometry` 使面积曲线/十字线/提示圆点/最近点命中共用同一坐标映射，修复缺测前导点与单点坐标漂移；保持旧绘制的 float 舍入顺序以通过全部黄金截图；AppModel 对同一快照序列只追加一次历史，避免 force 刷新重复点；真实时间轴时间戳/来源序号/质量字段仍待补齐）
 - 对应：方案 §9.1–§9.2；`PerformanceHistory.cs:138-158`、`PerformancePage.cs:591-609`、`ChartAreaView.cs:276-292`、`ChartPlotPainter.cs:224-251`
 - 修改：`PerformanceHistory.cs`、`PerformancePage.cs`、`ChartAreaView.cs`、`ChartPlotPainter.cs`、相关测试。
 - 步骤：1) 历史点带单调时间/来源序号/值/质量；同源同序号只追加一次，补发只更新对应来源，暂停/刷新不重复；2) 窗口按真实时间映射横轴，TSV 与提示用同一时间模型；3) 抽出共享 `PlotGeometry`（X/Y/时间/最近点），曲线、十字线、提示圆点共用；4) 测试 0.5/1/2/5 秒、暂停恢复、补发、缺测断点、不同 DPR，像素断言悬停点落在线端；5) 黄金核对。
@@ -638,7 +638,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### E16 性能页序列对齐、资源顺序与分配收敛（P1，规模 M，依赖：E09）
 
-- [ ] 状态：部分完成（已落盘项见验证记录 2026-12-28）
+- [x] 状态：完成（2026-12-28，提交 `7936234` 及前序设备环序列/隐藏资源顺序落盘；`RefreshLiveDataIfNeeded` 复用同快照资源集合，避免事件刷新后的组件重建重复 `BuildResources`；Headless 断言单拍资源构建 1 次且 UI 状态重建为 0 次；全部设备环等长/缺测测试通过）
 - 对应：方案 §9.3；`PerformanceHistory.cs`、`PerformancePage.cs:191,301-305,533,543-575,3011-3022`
 - 修改：`PerformanceHistory.cs`、`PerformancePage.cs`、Chart 组件、测试。
 - 步骤：1) 所有序列（核心/NUMA/磁盘/I/O/网络等）在缺失/设备变化时同步补 gap；2) 隐藏资源拖拽保持完整顺序（保留不可见 ID）；3) 评估 NPU 路径是否启用，合并/复用每拍资源集合与列表字典，避免重复 `RefreshLiveData/BuildResources`；4) 清理确认未引用的旧构建函数/助手；5) 用多资源/核心/NUMA/隐藏设备/两拍无变化/缺测测试等长与分配。
@@ -667,7 +667,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### F02 按真实采样区间累计持久化（P1，规模 M/L，依赖：F01、D01–D05）
 
-- [ ] 状态：待办
+- [ ] 状态：部分完成（2026-12-28，提交 `3560115`；`HistoryRecorder` 按实际单调 tick 间隔加权累计每个 `ProcessKey` 的 CPU/内存/磁盘/GPU/网络均值与有效秒数，网络缺失不伪造，短命进程退出后在本桶封闭输出，5 秒温层选择 Top-N + 关注进程；突发负载积分/短命进程/加权均值测试通过；峰值统计持久化随 F03 schema 迁移继续）
 - 对应：方案 §10.1；`HistoryRecorder.cs:159-297`
 - 修改：`HistoryRecorder.cs`、`HotHistoryRing.cs`、`HistoryModels.cs`、存储 schema/查询、测试。
 - 步骤：1) 每个有效采样按 `ProcessKey` 累计 CPU/内存/磁盘/网络/GPU 实际区间统计；2) 网络累计使用实际秒数/字节增量，不以最后一拍速率乘整个桶；3) 每 5 秒或完整桶关闭时选 Top-N + watched，短命进程结束封闭；4) 以突发负载、采样间隔变化、短命进程、缺失段测试逐条积分/均值/峰值。
@@ -739,7 +739,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### F10 历史 schema 迁移与恢复（P1，规模 M，依赖：F02、F03、F09）
 
-- [ ] 状态：待办
+- [x] 状态：完成（2026-12-28，提交 `d2b3bed`；统一 `user_version`/`meta.schema_version` 版本真源并校验过高版本；旧 schema 打开前通过 SQLite BackupDatabase 生成临时备份，事务内建表/补列/升级版本并做 `integrity_check`，失败自动恢复原库并保留备份；v1 数据升级、较新 meta 拒绝、损坏文件不修改、临时副本清理测试通过；未来 schema 版本复用同一迁移钩子）
 - 对应：方案 §10.6–§10.8；`SqliteHistoryStore.cs:139-160,1958-2036`
 - 修改：`SqliteHistoryStore.cs`、schema 版本、迁移/恢复测试。
 - 步骤：1) 统一 `user_version` 与 `meta.schema_version` 的单一真相源；2) 设计版本化迁移，先校验旧版本与列并备份/事务，失败不破坏原库；3) 旧格式数据按原语义读取，不把旧均值/缺失当新精度；4) 建立损坏/中断恢复测试与手工可恢复方案；5) 迁移验证后清理旧临时副本策略。
@@ -804,7 +804,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### G01 元数据全局队列上限与背压（P1，规模 M，依赖：C05）
 
-- [ ] 状态：部分完成（已落盘项见验证记录 2026-12-28）
+- [x] 状态：完成（2026-12-28，提交 `30b0503` 及前序队列有界落盘；`ProcessMetadataService` 增加单键解析超时、取消与 `Dispose` 中止在途解析并清理队列；优先候选可驱逐排队中的普通候选，过期 `ProcessKey` 执行前丢弃；超时/取消/关闭后拒绝与释放测试通过；桌面组合根释放服务）
 - 对应：方案 §11.2；`ProcessMetadataService.cs:22-33,223-305,325-354`
 - 修改：`ProcessMetadataService.cs`、调用方/测试。
 - 步骤：1) 排队+执行+重试总量统一上限，不在每次 RequestPrefetch 重置计数；2) 过期 `ProcessKey` 执行前丢弃，可见/选中/详情优先，低优先级淘汰；3) 单键解析超时与取消，服务关闭可中止；4) 用持续新进程、慢解析器、重复请求、大量不可读进程测试内存与队列/延迟有界。
