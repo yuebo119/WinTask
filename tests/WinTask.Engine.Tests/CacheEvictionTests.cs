@@ -1,4 +1,6 @@
+using System;
 using System.Collections.Generic;
+using System.Threading;
 using System.Threading.Tasks;
 using WinTask.Domain;
 
@@ -103,6 +105,45 @@ public sealed class CacheEvictionTests
         }
 
         await Assert.That(tracker.TrackedPidOwnerCount).IsEqualTo(0).Because("an exited owner older than the reuse retention window is reclaimed");
+    }
+
+    [Test]
+    public async Task Metadata_resolution_times_out_and_dispose_cancels_in_flight_work()
+    {
+        var resolver = new BlockingMetadataResolver();
+        using (var timeoutService = new ProcessMetadataService(resolver, resolveTimeout: TimeSpan.FromMilliseconds(50)))
+        {
+            Result<ProcessMetadata> timedOut = await timeoutService.GetOrResolveAsync(new ProcessKey(11, 110));
+            await Assert.That(timedOut.IsSuccess).IsFalse();
+            await Assert.That(timedOut.Error!.Code).IsEqualTo(WinTaskErrorCodes.Timeout);
+        }
+
+        var resolver2 = new BlockingMetadataResolver();
+        var service = new ProcessMetadataService(resolver2);
+        Task<Result<ProcessMetadata>> pending = service.GetOrResolveAsync(new ProcessKey(12, 120)).AsTask();
+        await Task.Delay(20);
+        service.Dispose();
+        service.Dispose();
+        Result<ProcessMetadata> cancelled = await pending.WaitAsync(TimeSpan.FromSeconds(2));
+        await Assert.That(cancelled.IsSuccess).IsFalse();
+        await Assert.That(cancelled.Error!.Code).IsEqualTo(WinTaskErrorCodes.Cancelled);
+        Result<ProcessMetadata> afterDispose = await service.GetOrResolveAsync(new ProcessKey(13, 130));
+        await Assert.That(afterDispose.IsSuccess).IsFalse();
+        await Assert.That(afterDispose.Error!.Code).IsEqualTo(WinTaskErrorCodes.InvalidState);
+    }
+
+    private sealed class BlockingMetadataResolver : IProcessMetadataResolver
+    {
+        private readonly TaskCompletionSource _release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public ValueTask<Result<ProcessMetadata>> ResolveAsync(ProcessKey key, CancellationToken cancellationToken = default) =>
+            ResolveAsync(key, null, cancellationToken);
+
+        public async ValueTask<Result<ProcessMetadata>> ResolveAsync(ProcessKey key, string? processName, CancellationToken cancellationToken = default)
+        {
+            await _release.Task.WaitAsync(cancellationToken);
+            return Result<ProcessMetadata>.Success(new ProcessMetadata(key));
+        }
     }
 
     [Test]

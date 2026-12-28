@@ -10,9 +10,12 @@ namespace WinTask.Engine;
 /// Bounded, in-flight-deduplicated metadata cache keyed by <see cref="ProcessKey"/>.
 /// Resolution never happens on the sampling hot path.
 /// </summary>
-public sealed class ProcessMetadataService
+public sealed class ProcessMetadataService : IDisposable
 {
     private readonly IProcessMetadataResolver _resolver;
+    private readonly CancellationTokenSource _disposeCts = new();
+    private readonly TimeSpan _resolveTimeout;
+    private bool _disposed;
     private readonly Lock _gate = new();
     private readonly Dictionary<ProcessKey, ProcessMetadata> _cache = new();
     private readonly LinkedList<ProcessKey> _lru = new();
@@ -43,7 +46,8 @@ public sealed class ProcessMetadataService
         int maxEntries = 1000,
         TimeProvider? timeProvider = null,
         TimeSpan? manifestRetryInterval = null,
-        int maxManifestRetries = 5)
+        int maxManifestRetries = 5,
+        TimeSpan? resolveTimeout = null)
     {
         ArgumentNullException.ThrowIfNull(resolver);
         ArgumentOutOfRangeException.ThrowIfLessThan(maxEntries, 1);
@@ -52,6 +56,9 @@ public sealed class ProcessMetadataService
         _timeProvider = timeProvider ?? TimeProvider.System;
         _manifestRetryMs = (long)Math.Max(0d, (manifestRetryInterval ?? TimeSpan.FromSeconds(30)).TotalMilliseconds);
         _maxManifestRetries = Math.Max(1, maxManifestRetries);
+        _resolveTimeout = resolveTimeout is { } timeout && timeout > TimeSpan.Zero
+            ? timeout
+            : TimeSpan.FromSeconds(2);
     }
 
     public int MaxEntries { get; }
@@ -112,6 +119,14 @@ public sealed class ProcessMetadataService
         long nowMonotonic = NowMonotonicMs();
         lock (_gate)
         {
+            if (_disposed)
+            {
+                return ValueTask.FromResult(Result<ProcessMetadata>.Failure(
+                    WinTaskErrorCodes.InvalidState,
+                    "元数据服务已关闭",
+                    "metadata"));
+            }
+
             if (_cache.TryGetValue(key, out ProcessMetadata? cached)
                 && !ShouldEvictForManifestRetryLocked(key, cached, nowMonotonic))
             {
@@ -157,12 +172,22 @@ public sealed class ProcessMetadataService
         TaskCompletionSource<Result<ProcessMetadata>> completion)
     {
         Result<ProcessMetadata> result;
+        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(_disposeCts.Token);
+        timeoutCts.CancelAfter(_resolveTimeout);
         try
         {
             result = await DedicatedAsync.RunAsync(
                 WorkDomain.Metadata,
-                () => ResolveCoreAsync(key, processName).GetAwaiter().GetResult(),
-                CancellationToken.None).ConfigureAwait(false);
+                () => ResolveCoreAsync(key, processName, timeoutCts.Token).GetAwaiter().GetResult(),
+                timeoutCts.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (_disposeCts.IsCancellationRequested)
+        {
+            result = Result<ProcessMetadata>.Failure(WinTaskErrorCodes.Cancelled, "元数据解析已取消", "metadata");
+        }
+        catch (OperationCanceledException)
+        {
+            result = Result<ProcessMetadata>.Failure(WinTaskErrorCodes.Timeout, "元数据解析超时", "metadata");
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
@@ -172,6 +197,15 @@ public sealed class ProcessMetadataService
         long nowUnixMs = _timeProvider.GetUtcNow().ToUnixTimeMilliseconds();
         lock (_gate)
         {
+            if (_disposed)
+            {
+                _prefetchQueued.Remove(key);
+                _prefetchNames.Remove(key);
+                _inFlight.Remove(key);
+                completion.TrySetResult(Result<ProcessMetadata>.Failure(WinTaskErrorCodes.Cancelled, "元数据解析已取消", "metadata"));
+                return;
+            }
+
             // Store and prefetch bookkeeping happen atomically under one lock so a caller that
             // observes the new cache entry can immediately queue a retry/prefetch for the same key.
             if (result.IsSuccess)
@@ -234,6 +268,11 @@ public sealed class ProcessMetadataService
         long nowMonotonic = NowMonotonicMs();
         lock (_gate)
         {
+            if (_disposed)
+            {
+                return;
+            }
+
             _priorityCandidates.Clear();
             _normalCandidates.Clear();
             _activePrefetchKeys.Clear();
@@ -276,10 +315,15 @@ public sealed class ProcessMetadataService
 
             // The cap covers queued + in-flight prefetch keys globally; a per-call counter reset
             // previously let repeated RequestPrefetch calls grow the set without bound.
-            int remaining = Math.Max(0, PrefetchQueueCapacity - _prefetchQueued.Count);
             int queued = 0;
-            for (int i = 0; i < _priorityCandidates.Count && queued < remaining; i++)
+            for (int i = 0; i < _priorityCandidates.Count; i++)
             {
+                if (_prefetchQueued.Count >= PrefetchQueueCapacity
+                    && !TryEvictQueuedNormalLocked(out _))
+                {
+                    break;
+                }
+
                 (ProcessKey key, string? name) = _priorityCandidates[i];
                 _prefetchQueued.Add(key);
                 _prefetchNames[key] = name;
@@ -287,7 +331,7 @@ public sealed class ProcessMetadataService
                 queued++;
             }
 
-            for (int i = 0; i < _normalCandidates.Count && queued < remaining; i++)
+            for (int i = 0; i < _normalCandidates.Count && _prefetchQueued.Count < PrefetchQueueCapacity; i++)
             {
                 (ProcessKey key, string? name) = _normalCandidates[i];
                 _prefetchQueued.Add(key);
@@ -313,6 +357,21 @@ public sealed class ProcessMetadataService
                 _prefetchDrain = DrainPrefetchAsync();
             }
         }
+    }
+
+    private bool TryEvictQueuedNormalLocked(out ProcessKey evicted)
+    {
+        while (_prefetchNormal.TryDequeue(out evicted))
+        {
+            if (_prefetchQueued.Remove(evicted))
+            {
+                _prefetchNames.Remove(evicted);
+                return true;
+            }
+        }
+
+        evicted = default;
+        return false;
     }
 
     private void PruneRetryMap(long now)
@@ -377,15 +436,42 @@ public sealed class ProcessMetadataService
         }
     }
 
-    private async Task<Result<ProcessMetadata>> ResolveCoreAsync(ProcessKey key, string? processName)
+    private async Task<Result<ProcessMetadata>> ResolveCoreAsync(ProcessKey key, string? processName, CancellationToken cancellationToken)
     {
         try
         {
-            return await _resolver.ResolveAsync(key, processName, CancellationToken.None).ConfigureAwait(false);
+            return await _resolver.ResolveAsync(key, processName, cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception ex)
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             return Result<ProcessMetadata>.Failure(WinTaskErrorCodes.SourceFailed, ex.GetType().Name, "metadata");
+        }
+    }
+
+    public void Dispose()
+    {
+        lock (_gate)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            _disposed = true;
+            _prefetchPriority.Clear();
+            _prefetchNormal.Clear();
+            _prefetchQueued.Clear();
+            _prefetchNames.Clear();
+        }
+
+        _disposeCts.Cancel();
+        if (_inFlight.Count == 0)
+        {
+            _disposeCts.Dispose();
         }
     }
 

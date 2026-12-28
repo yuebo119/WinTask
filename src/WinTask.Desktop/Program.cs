@@ -1589,6 +1589,7 @@ public sealed class WinTaskApp : Application
         try
         {
             Bootstrap?.Model?.Dispose();
+            Bootstrap?.Runtime?.Metadata.Dispose();
             _trayTimer?.Dispose();
             _trayTimer = null;
             _monitorTimer?.Dispose();
