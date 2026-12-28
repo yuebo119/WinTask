@@ -55,6 +55,6 @@
 - `dotnet build WinTask.slnx -c Release --no-restore`：0 警告 / 0 错误
 - 全量测试：**570/570 通过**（Domain 33、Engine 203、Windows 集成 134、UI Headless 178、Architecture 22），失败 0、跳过 0
 - 黄金截图：对 `TestResults/golden-20261228-final` **75/75 0 像素差通过**；`--self-test`、`--check-english` 通过
-- NativeAOT 桌面发布：`artifacts/publish/win-x64-final/WinTask.exe` **31,247,872 字节**，SHA-256 `e022d177bdbfaddda00324bf7b0800a274e775a899c6e62fa8deab5334525912`，`--version` 输出 `WinTask 0.3.0`
+- NativeAOT 桌面发布（含 E03 独立诊断/规则工作域）：`artifacts/publish/win-x64-final/WinTask.exe` **31,254,016 字节**，SHA-256 `0bb3ee4c0e49ba3771c8923d712ab859ca1785491561836fd763f0fd31d4f16f`，`--version` 输出 `WinTask 0.3.0`
 - AOT 冒烟：`WinTask AOT smoke passed: realized=24, rows=1000, theme-tokens=local`
-- 任务清单当前：**60 完成、21 部分完成、12 待办**（部分完成与待办范围以任务清单状态为准；未验证项仍包括 Windows 11 实机、提权 ETW、真实 D3D11/200% DPI、7 天 soak 与物理基准机正式性能门禁）
+- 任务清单当前：**61 完成、21 部分完成、11 待办**（部分完成与待办范围以任务清单状态为准；未验证项仍包括 Windows 11 实机、提权 ETW、真实 D3D11/200% DPI、7 天 soak 与物理基准机正式性能门禁）

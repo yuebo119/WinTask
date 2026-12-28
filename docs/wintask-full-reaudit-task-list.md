@@ -521,7 +521,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### E03 诊断与规则后台化（P1，规模 M，依赖：E02）
 
-- [ ] 状态：待办
+- [x] 状态：完成
 - 对应：方案 §11.5；`DiagnosisService.cs:52-120`、`AppModel.History.cs:697-734`、`RuleService.cs:235-356`
 - 修改：`DiagnosisService.cs`、`AppModel`、`RuleService.cs`、工作域/测试。
 - 步骤：1) 诊断的全量进程物化、泄漏检测、历史查询和规则分析放到专用/有界后台，不在 UI 线程同步执行；2) 结果先构建完整不可变报告，UI 一次性应用；保留单飞/新报告覆盖旧报告代次；3) 等待链/预算总上限可配置并记录；4) 规则执行统一走工作域（与 B08 一致）；5) 用阻塞诊断/规则假实现测试 UI 切换/输入不被等待。
