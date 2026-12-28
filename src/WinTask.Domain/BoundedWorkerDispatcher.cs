@@ -20,6 +20,7 @@ public enum WorkDomain
     ProcessDump = 9,
     Icons = 10,
     Bluetooth = 11,
+    SystemControl = 12,
 }
 
 /// <summary>
@@ -311,6 +312,7 @@ public static class BoundedWorkers
         WorkDomain.ProcessDump => new BoundedWorkerDispatcher("process-dump", workerCount: 1, queueCapacity: 8),
         WorkDomain.Icons => new BoundedWorkerDispatcher("icons", workerCount: 1, queueCapacity: 256),
         WorkDomain.Bluetooth => new BoundedWorkerDispatcher("bluetooth", workerCount: 1, queueCapacity: 8),
+        WorkDomain.SystemControl => new BoundedWorkerDispatcher("system-control", workerCount: 1, queueCapacity: 16),
         _ => new BoundedWorkerDispatcher("general", workerCount: 1, queueCapacity: 64),
     };
 
