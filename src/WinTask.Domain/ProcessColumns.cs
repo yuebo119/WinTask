@@ -1,8 +1,21 @@
 using System;
+using System.Buffers;
 using System.Collections;
 using System.Collections.Generic;
 
 namespace WinTask.Domain;
+
+/// <summary>Column blocks owned by a snapshot that shares the mutable-overlay columns with its NT base.</summary>
+[Flags]
+public enum ProcessColumnsOverlay
+{
+    None = 0,
+    Network = 1 << 0,
+    Gpu = 1 << 1,
+    Power = 1 << 2,
+    WorkUnit = 1 << 3,
+    All = Network | Gpu | Power | WorkUnit,
+}
 
 /// <summary>
 /// Columnar (SoA) storage for process snapshot rows. One contiguous array per field keeps sampling
@@ -12,6 +25,8 @@ namespace WinTask.Domain;
 public sealed class ProcessColumns
 {
     private int _capacity;
+    private bool _isSharedOverlay;
+    private ProcessColumnsOverlay _sharedOverlayColumns;
 
     public ProcessColumns(int capacity = 0)
     {
@@ -24,6 +39,9 @@ public sealed class ProcessColumns
     public int Count { get; set; }
 
     public int Capacity => _capacity;
+
+    /// <summary>True when this buffer borrows immutable base columns and owns only overlay blocks.</summary>
+    public bool IsSharedOverlay => _isSharedOverlay;
 
     public ProcessKey[] Keys { get; private set; } = [];
 
@@ -111,8 +129,216 @@ public sealed class ProcessColumns
 
     public ProcessRowView Row(int index) => new(this, index);
 
+    /// <summary>
+    /// Creates a snapshot buffer that borrows immutable NT-derived columns from <paramref name="source"/>
+    /// and owns only the overlay blocks selected by <paramref name="overlayColumns"/>. The caller must keep
+    /// the source snapshot alive until this buffer is released; pooled overlay arrays are returned through
+    /// <see cref="ReleaseSharedOverlay"/>.
+    /// </summary>
+    internal static ProcessColumns CreateSharedOverlay(ProcessColumns source, int count, ProcessColumnsOverlay overlayColumns)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        if (source.IsSharedOverlay)
+        {
+            throw new InvalidOperationException("Overlay columns must be based on an owning snapshot buffer.");
+        }
+
+        if ((uint)count > (uint)source.Count)
+        {
+            throw new ArgumentOutOfRangeException(nameof(count));
+        }
+
+        if ((overlayColumns & ProcessColumnsOverlay.All) != overlayColumns)
+        {
+            throw new ArgumentOutOfRangeException(nameof(overlayColumns));
+        }
+
+        int capacity = Math.Max(source.Capacity, count);
+        if (capacity <= 0)
+        {
+            capacity = 0;
+        }
+
+        var overlay = new ProcessColumns
+        {
+            _capacity = capacity,
+            Count = count,
+            _isSharedOverlay = true,
+            _sharedOverlayColumns = overlayColumns,
+            Keys = source.Keys,
+            Names = source.Names,
+            Statuses = source.Statuses,
+            Paths = source.Paths,
+            GroupNames = source.GroupNames,
+            GpuEngines = source.GpuEngines,
+            UserNames = source.UserNames,
+            CommandLines = source.CommandLines,
+            Publishers = source.Publishers,
+            Signatures = source.Signatures,
+            UserSids = source.UserSids,
+            DisplayNames = source.DisplayNames,
+            ApplicationNames = source.ApplicationNames,
+            PackageGroupKeys = source.PackageGroupKeys,
+            PackageLogoPaths = source.PackageLogoPaths,
+            GroupKeys = source.GroupKeys,
+            IdentitySources = source.IdentitySources,
+            WorkUnitOwnerPids = source.WorkUnitOwnerPids,
+            CpuPercents = source.CpuPercents,
+            MemoryBytes = source.MemoryBytes,
+            DiskBytesPerSecond = source.DiskBytesPerSecond,
+            NetworkMbps = source.NetworkMbps,
+            GpuPercents = source.GpuPercents,
+            CpuUtilityPercents = source.CpuUtilityPercents,
+            Powers = source.Powers,
+            ParentPids = source.ParentPids,
+            ThreadCounts = source.ThreadCounts,
+            HandleCounts = source.HandleCounts,
+            SessionIds = source.SessionIds,
+            WorkingSetBytes = source.WorkingSetBytes,
+            CommitBytes = source.CommitBytes,
+            ReadBytesPerSecond = source.ReadBytesPerSecond,
+            WriteBytesPerSecond = source.WriteBytesPerSecond,
+            OtherBytesPerSecond = source.OtherBytesPerSecond,
+            ReadOperationsPerSecond = source.ReadOperationsPerSecond,
+            WriteOperationsPerSecond = source.WriteOperationsPerSecond,
+            OtherOperationsPerSecond = source.OtherOperationsPerSecond,
+            NetworkSendBytesPerSecond = source.NetworkSendBytesPerSecond,
+            NetworkReceiveBytesPerSecond = source.NetworkReceiveBytesPerSecond,
+            GpuDedicatedMemoryBytes = source.GpuDedicatedMemoryBytes,
+            PriorityClasses = source.PriorityClasses,
+            Flags = source.Flags,
+        };
+
+        if ((overlayColumns & ProcessColumnsOverlay.Network) != 0)
+        {
+            overlay.NetworkMbps = RentPooled<double?>(capacity);
+            overlay.NetworkSendBytesPerSecond = RentPooled<long?>(capacity);
+            overlay.NetworkReceiveBytesPerSecond = RentPooled<long?>(capacity);
+        }
+
+        if ((overlayColumns & ProcessColumnsOverlay.Gpu) != 0)
+        {
+            overlay.GpuPercents = RentPooled<double?>(capacity);
+            overlay.GpuEngines = RentPooled<string?>(capacity);
+            overlay.GpuDedicatedMemoryBytes = RentPooled<long?>(capacity);
+        }
+
+        if ((overlayColumns & ProcessColumnsOverlay.Power) != 0)
+        {
+            overlay.Powers = RentPooled<ProcessPowerLevel?>(capacity);
+        }
+
+        if ((overlayColumns & ProcessColumnsOverlay.WorkUnit) != 0)
+        {
+            overlay.GroupKeys = RentPooled<string?>(capacity);
+            overlay.IdentitySources = RentPooled<ProcessIdentitySource>(capacity);
+            overlay.WorkUnitOwnerPids = RentPooled<uint>(capacity);
+        }
+
+        return overlay;
+    }
+
+    /// <summary>Returns pooled overlay arrays and drops references to the borrowed base arrays.</summary>
+    internal void ReleaseSharedOverlay()
+    {
+        if (!_isSharedOverlay)
+        {
+            return;
+        }
+
+        ProcessColumnsOverlay columns = _sharedOverlayColumns;
+        if ((columns & ProcessColumnsOverlay.Network) != 0)
+        {
+            ReturnPooled(NetworkMbps, clearArray: false);
+            ReturnPooled(NetworkSendBytesPerSecond, clearArray: false);
+            ReturnPooled(NetworkReceiveBytesPerSecond, clearArray: false);
+        }
+
+        if ((columns & ProcessColumnsOverlay.Gpu) != 0)
+        {
+            ReturnPooled(GpuPercents, clearArray: false);
+            ReturnPooled(GpuEngines, clearArray: true);
+            ReturnPooled(GpuDedicatedMemoryBytes, clearArray: false);
+        }
+
+        if ((columns & ProcessColumnsOverlay.Power) != 0)
+        {
+            ReturnPooled(Powers, clearArray: false);
+        }
+
+        if ((columns & ProcessColumnsOverlay.WorkUnit) != 0)
+        {
+            ReturnPooled(GroupKeys, clearArray: true);
+            ReturnPooled(IdentitySources, clearArray: false);
+            ReturnPooled(WorkUnitOwnerPids, clearArray: false);
+        }
+
+        Keys = [];
+        Names = [];
+        Statuses = [];
+        Paths = [];
+        GroupNames = [];
+        GpuEngines = [];
+        UserNames = [];
+        CommandLines = [];
+        Publishers = [];
+        Signatures = [];
+        UserSids = [];
+        DisplayNames = [];
+        ApplicationNames = [];
+        PackageGroupKeys = [];
+        PackageLogoPaths = [];
+        GroupKeys = [];
+        IdentitySources = [];
+        WorkUnitOwnerPids = [];
+        CpuPercents = [];
+        MemoryBytes = [];
+        DiskBytesPerSecond = [];
+        NetworkMbps = [];
+        GpuPercents = [];
+        CpuUtilityPercents = [];
+        Powers = [];
+        ParentPids = [];
+        ThreadCounts = [];
+        HandleCounts = [];
+        SessionIds = [];
+        WorkingSetBytes = [];
+        CommitBytes = [];
+        ReadBytesPerSecond = [];
+        WriteBytesPerSecond = [];
+        OtherBytesPerSecond = [];
+        ReadOperationsPerSecond = [];
+        WriteOperationsPerSecond = [];
+        OtherOperationsPerSecond = [];
+        NetworkSendBytesPerSecond = [];
+        NetworkReceiveBytesPerSecond = [];
+        GpuDedicatedMemoryBytes = [];
+        PriorityClasses = [];
+        Flags = [];
+        Count = 0;
+        _capacity = 0;
+        _isSharedOverlay = false;
+        _sharedOverlayColumns = ProcessColumnsOverlay.None;
+    }
+
+    private static T[] RentPooled<T>(int capacity) =>
+        capacity > 0 ? ArrayPool<T>.Shared.Rent(capacity) : [];
+
+    private static void ReturnPooled<T>(T[] array, bool clearArray)
+    {
+        if (array.Length > 0)
+        {
+            ArrayPool<T>.Shared.Return(array, clearArray);
+        }
+    }
+
     public void EnsureCapacity(int capacity)
     {
+        if (_isSharedOverlay)
+        {
+            throw new InvalidOperationException("Shared overlay columns are immutable; allocate a normal buffer from the base snapshot.");
+        }
+
         if (capacity <= _capacity)
         {
             return;
@@ -174,6 +400,11 @@ public sealed class ProcessColumns
     public void CopyFrom(ProcessColumns source, int count)
     {
         ArgumentNullException.ThrowIfNull(source);
+        if (_isSharedOverlay)
+        {
+            throw new InvalidOperationException("Shared overlay columns are immutable; allocate a normal buffer from the base snapshot.");
+        }
+
         if (count < 0 || count > source.Count)
         {
             throw new ArgumentOutOfRangeException(nameof(count));
@@ -261,6 +492,11 @@ public sealed class ProcessColumns
     /// </summary>
     public void ResetCapacity(int capacity)
     {
+        if (_isSharedOverlay)
+        {
+            throw new InvalidOperationException("Shared overlay columns are released through ReleaseSharedOverlay.");
+        }
+
         ArgumentOutOfRangeException.ThrowIfNegative(capacity);
         _capacity = capacity;
         Count = 0;
@@ -314,6 +550,21 @@ public sealed class ProcessColumns
         int count = Math.Min(Count, _capacity);
         if (count <= 0)
         {
+            return;
+        }
+
+        if (_isSharedOverlay)
+        {
+            if ((_sharedOverlayColumns & ProcessColumnsOverlay.Gpu) != 0)
+            {
+                Array.Clear(GpuEngines, 0, count);
+            }
+
+            if ((_sharedOverlayColumns & ProcessColumnsOverlay.WorkUnit) != 0)
+            {
+                Array.Clear(GroupKeys, 0, count);
+            }
+
             return;
         }
 

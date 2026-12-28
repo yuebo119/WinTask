@@ -195,6 +195,7 @@ public sealed class PerformanceMeters
     private long _droppedTicks;
     private long _latePublishes;
     private long _supplementaryPublishes;
+    private long _sharedOverlayPublishes;
     private long _droppedSamples;
     private long _leaseLeaks;
     private long _queueDropped;
@@ -312,6 +313,9 @@ public sealed class PerformanceMeters
 
     public long SupplementaryPublishes => Interlocked.Read(ref _supplementaryPublishes);
 
+    /// <summary>Publishes that shared base columns plus overlay blocks instead of copying every column.</summary>
+    public long SharedOverlayPublishes => Interlocked.Read(ref _sharedOverlayPublishes);
+
     public void RecordAllocationSampleSkipped() => Interlocked.Increment(ref _allocationSamplesSkipped);
 
     public void RecordDroppedTick() => Interlocked.Increment(ref _droppedTicks);
@@ -319,6 +323,8 @@ public sealed class PerformanceMeters
     public void RecordLatePublish() => Interlocked.Increment(ref _latePublishes);
 
     public void RecordSupplementaryPublish() => Interlocked.Increment(ref _supplementaryPublishes);
+
+    public void RecordSharedOverlayPublish() => Interlocked.Increment(ref _sharedOverlayPublishes);
 
     /// <summary>Returns (creating lazily once) the fixed source meter for a named source.</summary>
     public SourceMeter GetSourceMeter(string sourceName)
@@ -379,6 +385,7 @@ public sealed class PerformanceMeters
         builder.Append(inv, $"sampling.tickSlipP95Ms={TickSlipMs.P95:0.00}\n");
         builder.Append(inv, $"sampling.latePublishes={LatePublishes}\n");
         builder.Append(inv, $"sampling.supplementaryPublishes={SupplementaryPublishes}\n");
+        builder.Append(inv, $"sampling.sharedOverlayPublishes={SharedOverlayPublishes}\n");
         builder.Append(inv, $"sampling.sourceMsP95Ms={SourceMs.P95:0.00}\n");
         builder.Append(inv, $"sampling.sourceQueueLagP95Ms={SourceQueueLagMs.P95:0.00}\n");
         builder.Append(inv, $"sampling.sourceWaitP95Ms={SourceWaitMs.P95:0.00}\n");

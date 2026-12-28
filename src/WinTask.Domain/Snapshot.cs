@@ -12,10 +12,18 @@ public sealed class ProcessSnapshot
 {
     private int _refCount = 1;
     private SnapshotPool? _pool;
+    private ProcessSnapshot? _sharedBase;
 
     internal ProcessSnapshot(int capacity)
     {
         Columns = new ProcessColumns(capacity);
+        System = SystemMetrics.Unavailable;
+        Sources = Array.Empty<SourceHealth>();
+    }
+
+    internal ProcessSnapshot(ProcessColumns columns)
+    {
+        Columns = columns;
         System = SystemMetrics.Unavailable;
         Sources = Array.Empty<SourceHealth>();
     }
@@ -51,6 +59,12 @@ public sealed class ProcessSnapshot
     public IReadOnlyList<SourceSnapshotState> SourceStates { get; internal set; } = global::System.Array.Empty<SourceSnapshotState>();
 
     public int RefCount => Volatile.Read(ref _refCount);
+
+    /// <summary>True when this snapshot borrows immutable base columns and owns only overlay blocks.</summary>
+    public bool IsSharedOverlay => _sharedBase is not null;
+
+    /// <summary>Sequence number of the NT base snapshot whose columns this overlay shares.</summary>
+    public long? SharedBaseSequence { get; private set; }
 
     /// <summary>Returns the freshness state of a source by name, or null when the source is absent.</summary>
     public SourceSnapshotState? FindSourceState(string sourceName)
@@ -102,6 +116,11 @@ public sealed class ProcessSnapshot
 
     internal void PrepareForReuse(long sequence, long timestampUnixMs, long timestampMonotonicMs)
     {
+        if (_sharedBase is not null)
+        {
+            throw new InvalidOperationException("Shared overlay snapshots are not returned to the reusable snapshot pool.");
+        }
+
         Sequence = sequence;
         TimestampUnixMs = timestampUnixMs;
         TimestampMonotonicMs = timestampMonotonicMs;
@@ -112,6 +131,19 @@ public sealed class ProcessSnapshot
         Sources = Array.Empty<SourceHealth>();
         SourceStates = Array.Empty<SourceSnapshotState>();
         _refCount = 1;
+    }
+
+    internal void AttachSharedBase(ProcessSnapshot baseSnapshot)
+    {
+        _sharedBase = baseSnapshot;
+        SharedBaseSequence = baseSnapshot.Sequence;
+    }
+
+    internal ProcessSnapshot? DetachSharedBase()
+    {
+        ProcessSnapshot? sharedBase = _sharedBase;
+        _sharedBase = null;
+        return sharedBase;
     }
 
     internal void AttachPool(SnapshotPool pool) => _pool = pool;
@@ -172,6 +204,8 @@ public sealed class SnapshotPool
 
     public int PoolMisses { get; private set; }
 
+    public int SharedRentals { get; private set; }
+
     public int Outstanding { get; private set; }
 
     public int Available
@@ -219,11 +253,83 @@ public sealed class SnapshotPool
         return snapshot;
     }
 
+    /// <summary>
+    /// Rents an overlay snapshot that borrows immutable base columns and owns only overlay blocks.
+    /// The returned snapshot holds a reference to <paramref name="baseSnapshot"/> and is not stored in
+    /// the reusable snapshot pool when released (only its pooled overlay arrays return to ArrayPool).
+    /// </summary>
+    public ProcessSnapshot RentSharedOverlay(
+        long sequence,
+        long timestampUnixMs,
+        long timestampMonotonicMs,
+        ProcessSnapshot baseSnapshot,
+        int count,
+        ProcessColumnsOverlay overlayColumns = ProcessColumnsOverlay.All)
+    {
+        ArgumentNullException.ThrowIfNull(baseSnapshot);
+        if (baseSnapshot.IsSharedOverlay)
+        {
+            throw new InvalidOperationException("Shared overlay snapshots must be based on an owning NT snapshot.");
+        }
+
+        if ((uint)count > (uint)baseSnapshot.Count)
+        {
+            throw new ArgumentOutOfRangeException(nameof(count));
+        }
+
+        baseSnapshot.AddRef();
+        ProcessColumns columns;
+        try
+        {
+            columns = ProcessColumns.CreateSharedOverlay(baseSnapshot.Columns, count, overlayColumns);
+        }
+        catch
+        {
+            baseSnapshot.Release();
+            throw;
+        }
+
+        var snapshot = new ProcessSnapshot(columns)
+        {
+            Sequence = sequence,
+            TimestampUnixMs = timestampUnixMs,
+            TimestampMonotonicMs = timestampMonotonicMs,
+        };
+        snapshot.AttachSharedBase(baseSnapshot);
+        snapshot.SetCount(count);
+        snapshot.AttachPool(this);
+        lock (_gate)
+        {
+            Outstanding++;
+            SharedRentals++;
+        }
+
+        return snapshot;
+    }
+
     internal void Return(ProcessSnapshot snapshot)
     {
         if (!ReferenceEquals(snapshot.Pool, this))
         {
             throw new InvalidOperationException("Snapshot does not belong to this pool.");
+        }
+
+        if (snapshot.IsSharedOverlay)
+        {
+            ProcessSnapshot? sharedBase = snapshot.DetachSharedBase();
+            snapshot.Columns.ReleaseSharedOverlay();
+            snapshot.DetachPool();
+            snapshot.Count = 0;
+            snapshot.System = SystemMetrics.Unavailable;
+            snapshot.Sources = Array.Empty<SourceHealth>();
+            snapshot.SourceStates = Array.Empty<SourceSnapshotState>();
+            lock (_gate)
+            {
+                Outstanding--;
+            }
+
+            sharedBase?.Release();
+            return;
         }
 
         int lastCount = snapshot.Count;

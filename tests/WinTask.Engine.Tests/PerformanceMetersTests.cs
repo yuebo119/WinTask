@@ -119,13 +119,30 @@ public sealed class PerformanceMetersTests
         using var coordinator = new SamplingCoordinator(new SamplingSources(source), store, TimeProvider.System);
 
         await Assert.That(await coordinator.SampleOnceAsync()).IsTrue();
+        using SnapshotLease baseLease = store.AcquireLatest()!;
+        ProcessSnapshot baseSnapshot = baseLease.Snapshot;
+        ProcessRow baseRow = baseSnapshot.Rows[0].ToRow();
         await Assert.That(coordinator.Meters.ApplyOverlaysMs.Count).IsEqualTo(0);
+        await Assert.That(baseSnapshot.IsSharedOverlay).IsFalse();
 
         // The NT source stays in flight beyond the publish cutoff while its previous real slot is
-        // still valid, which takes the stale-replay path and applies overlays to cached base columns.
+        // still valid, which takes the stale-replay path and applies overlays to shared base columns.
         gate.Reset();
         await Assert.That(await coordinator.SampleOnceAsync()).IsTrue();
         await Assert.That(coordinator.Meters.ApplyOverlaysMs.Count).IsGreaterThan(0);
+        using SnapshotLease replayLease = store.AcquireLatest()!;
+        ProcessSnapshot replay = replayLease.Snapshot;
+        await Assert.That(replay.IsSharedOverlay).IsTrue();
+        await Assert.That(replay.SharedBaseSequence).IsEqualTo(baseSnapshot.Sequence);
+        await Assert.That(replay.Columns.IsSharedOverlay).IsTrue();
+        await Assert.That(ReferenceEquals(replay.Columns.CpuPercents, baseSnapshot.Columns.CpuPercents)).IsTrue().Because("replay borrows immutable NT columns instead of copying all 42 columns");
+        await Assert.That(ReferenceEquals(replay.Columns.Names, baseSnapshot.Columns.Names)).IsTrue();
+        await Assert.That(ReferenceEquals(replay.Columns.GpuPercents, baseSnapshot.Columns.GpuPercents)).IsFalse().Because("overlay blocks are private to the replay snapshot");
+        await Assert.That(coordinator.Meters.ColumnCopyMs.Count).IsEqualTo(0);
+        await Assert.That(coordinator.Meters.SharedOverlayPublishes).IsGreaterThanOrEqualTo(1L);
+        await Assert.That(coordinator.Pool.SharedRentals).IsGreaterThanOrEqualTo(1);
+        await Assert.That(coordinator.Pool.Outstanding).IsEqualTo(2).Because("one base snapshot lease and one replay snapshot are live");
+        await Assert.That(replay.Rows[0].ToRow()).IsEqualTo(baseRow).Because("stale replay with no newer auxiliary data is field-for-field equivalent to the base snapshot");
         gate.Set();
     }
 

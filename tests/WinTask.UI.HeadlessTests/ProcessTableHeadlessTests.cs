@@ -5372,7 +5372,7 @@ public sealed class ProcessTableHeadlessTests
         model.Dispose();
         model.Dispose();
         await Assert.That(model.IsDisposed).IsTrue();
-        await Assert.That(runtime.Snapshots.Latest!.RefCount).IsEqualTo(1);
+        await Assert.That(runtime.Snapshots.Latest!.RefCount).IsEqualTo(2).Because("only the store and the coordinator's shared base snapshot reference remain after the model releases its lease");
 
         model.RefreshFromSnapshot(force: true);
         await Assert.That(model.RefreshCount).IsEqualTo(before);

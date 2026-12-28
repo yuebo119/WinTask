@@ -94,9 +94,9 @@ public sealed class SamplingCoordinator : IDisposable
     private readonly SourceWorker<BatteryMetrics>? _batteryWorker;
     private readonly SourceWorker<WorkUnitOwnershipBatch>? _workUnitWorker;
 
-    // Base columns from the latest real NT sample; stale replay and supplementary publishes copy
-    // these instead of recomputing process rates against an already-advanced tracker baseline.
-    private ProcessColumns _baseColumns = new(0);
+    // Reference to the latest real NT snapshot; stale replay and supplementary publishes share its
+    // immutable NT-derived columns and own only overlay blocks instead of copying every column.
+    private ProcessSnapshot? _baseSnapshot;
     private int _baseCount;
     private CpuSystemMetrics _baseCpu = CpuSystemMetrics.Unavailable;
     private MemorySystemMetrics _baseMemory = MemorySystemMetrics.Unavailable;
@@ -714,6 +714,7 @@ public sealed class SamplingCoordinator : IDisposable
         // ObjectDisposedException; if a malicious source still holds an operation, leave the
         // synchronization objects alive rather than tearing them down underneath it.
         bool operationsIdle = _operationsIdle.Wait(TimeSpan.FromSeconds(1));
+        ReleaseBaseSnapshot();
         if (operationsIdle)
         {
             _disposeCts.Dispose();
@@ -1063,23 +1064,7 @@ public sealed class SamplingCoordinator : IDisposable
                 snapshot.Sources = SnapshotHealthTimed();
                 snapshot.SourceStates = states;
 
-                long copyStart = _timeProvider.GetTimestamp();
-                _baseColumns.CopyFrom(snapshot.Columns, rowCount);
-                if (_baseColumns.Capacity > 2048 && rowCount < _baseColumns.Capacity / 4)
-                {
-                    // Release over-sized base buffers after a process-count peak subsides.
-                    int target = 256;
-                    while (target < rowCount * 2 && target < 2048)
-                    {
-                        target *= 2;
-                    }
-
-                    var compact = new ProcessColumns(target);
-                    compact.CopyFrom(_baseColumns, rowCount);
-                    _baseColumns = compact;
-                }
-
-                _meters.ColumnCopyMs.Add(ElapsedMs(copyStart));
+                ReplaceBaseSnapshot(snapshot);
                 _baseCount = rowCount;
                 _baseCpu = ntBatch.Cpu;
                 _baseMemory = ntBatch.Memory;
@@ -1098,18 +1083,31 @@ public sealed class SamplingCoordinator : IDisposable
         }
         else
         {
-            // Stale replay or late optional-source merge: copy the cached NT base columns so
-            // rates are neither recomputed against an advanced baseline nor replaced by zeros.
-            snapshot = _pool.Rent(
-                sequence,
-                _baseNtSampledAtUnixMs,
-                (long)Math.Round(_baseNtCompletedMonotonicMs),
-                Math.Max(_baseCount, 64));
+            // Stale replay or late optional-source merge: share the immutable NT base columns and
+            // rewrite only the overlay blocks (GPU/network/power/WorkUnit) without copying the whole table.
+            ProcessSnapshot? baseSnapshot = AcquireBaseSnapshot();
+            if (baseSnapshot is null)
+            {
+                return null;
+            }
+
             try
             {
-                long copyStart = _timeProvider.GetTimestamp();
-                snapshot.Columns.CopyFrom(_baseColumns, _baseCount);
-                _meters.ColumnCopyMs.Add(ElapsedMs(copyStart));
+                snapshot = _pool.RentSharedOverlay(
+                    sequence,
+                    _baseNtSampledAtUnixMs,
+                    (long)Math.Round(_baseNtCompletedMonotonicMs),
+                    baseSnapshot,
+                    _baseCount);
+                _meters.RecordSharedOverlayPublish();
+            }
+            finally
+            {
+                baseSnapshot.Release();
+            }
+
+            try
+            {
                 snapshot.SetCount(_baseCount);
                 long overlaysStart = _timeProvider.GetTimestamp();
                 _tracker.ApplyOverlays(
@@ -1190,6 +1188,48 @@ public sealed class SamplingCoordinator : IDisposable
         }
 
         return snapshot;
+    }
+
+    private void ReplaceBaseSnapshot(ProcessSnapshot snapshot)
+    {
+        ProcessSnapshot? old = null;
+        lock (_sync)
+        {
+            if (!_disposed)
+            {
+                snapshot.AddRef();
+                old = _baseSnapshot;
+                _baseSnapshot = snapshot;
+            }
+        }
+
+        old?.Release();
+    }
+
+    private ProcessSnapshot? AcquireBaseSnapshot()
+    {
+        lock (_sync)
+        {
+            if (_disposed || _baseSnapshot is null)
+            {
+                return null;
+            }
+
+            _baseSnapshot.AddRef();
+            return _baseSnapshot;
+        }
+    }
+
+    private void ReleaseBaseSnapshot()
+    {
+        ProcessSnapshot? old;
+        lock (_sync)
+        {
+            old = _baseSnapshot;
+            _baseSnapshot = null;
+        }
+
+        old?.Release();
     }
 
     private SystemMetrics BuildSystemTimed(

@@ -125,6 +125,8 @@ public sealed class SamplingFreshnessTests
 
         // Releasing the blocked call produces a late real result, which triggers one coalesced
         // supplementary publish within the 50 ms window and becomes fresh without waiting a tick.
+        using SnapshotLease baseLease = store.AcquireLatest()!;
+        ProcessSnapshot baseSnapshot = baseLease.Snapshot;
         long publishCountBefore = store.PublishCount;
         release.Set();
         long deadline = Environment.TickCount64 + 2000;
@@ -140,6 +142,13 @@ public sealed class SamplingFreshnessTests
             ProcessSnapshot snapshot = lease.Snapshot;
             await Assert.That(snapshot.FindSourceState(SourceNames.Gpu)!.Status).IsEqualTo(SourceFreshness.Fresh);
             await Assert.That(snapshot.System.Gpus).HasSingleItem();
+            await Assert.That(snapshot.IsSharedOverlay).IsTrue();
+            await Assert.That(snapshot.SharedBaseSequence).IsEqualTo(baseSnapshot.Sequence);
+            await Assert.That(ReferenceEquals(snapshot.Columns.CpuPercents, baseSnapshot.Columns.CpuPercents)).IsTrue().Because("supplementary publish borrows NT-derived columns from the base snapshot");
+            await Assert.That(ReferenceEquals(snapshot.Columns.GpuPercents, baseSnapshot.Columns.GpuPercents)).IsFalse().Because("GPU overlay columns are independent blocks");
+            await Assert.That(coordinator.Meters.ColumnCopyMs.Count).IsEqualTo(0);
+            await Assert.That(coordinator.Meters.SharedOverlayPublishes).IsGreaterThanOrEqualTo(1L);
+            await Assert.That(coordinator.Pool.SharedRentals).IsGreaterThanOrEqualTo(1);
         }
     }
 
@@ -264,7 +273,8 @@ public sealed class SamplingFreshnessTests
         await Assert.That(await coordinator.SampleOnceAsync()).IsTrue();
         await Assert.That(meters.SamplingAllocatedBytes).IsGreaterThanOrEqualTo(0);
         await Assert.That(meters.BuildColumnsMs.Count).IsGreaterThan(0);
-        await Assert.That(meters.ColumnCopyMs.Count).IsGreaterThan(0);
+        await Assert.That(meters.ColumnCopyMs.Count).IsEqualTo(0).Because("regular NT sampling publishes the immutable base snapshot without a full-table copy");
+        await Assert.That(meters.SharedOverlayPublishes).IsEqualTo(0);
         await Assert.That(meters.PublishMs.Count).IsGreaterThan(0);
         await Assert.That(meters.SourceMs.Count).IsGreaterThan(0);
         await Assert.That(meters.SnapshotMs.Count).IsGreaterThan(0);
@@ -462,12 +472,64 @@ public sealed class SamplingFreshnessTests
             await Assert.That(latest.Snapshot.Sequence).IsEqualTo(i + 1L);
         }
 
-        // No historical snapshot queue exists: the store only holds the latest snapshot and no
-        // earlier snapshot keeps an outstanding lease/pool reference.
+        // No historical snapshot queue exists: the store only holds the latest snapshot and the
+        // coordinator keeps one shared-base reference for overlay/replay publishes.
         await Assert.That(ReferenceEquals(store.Latest, acquired[^1])).IsTrue();
-        await Assert.That(store.Latest!.RefCount).IsEqualTo(1);
+        await Assert.That(store.Latest!.RefCount).IsEqualTo(2).Because("the store and the shared base snapshot reference are the only owners");
         await Assert.That(coordinator.Pool.Outstanding).IsEqualTo(1);
         await Assert.That(coordinator.Meters.LeaseLeaks).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task Shared_overlay_snapshots_share_arrays_and_return_pooled_resources()
+    {
+        var pool = new SnapshotPool(2);
+        ProcessSnapshot baseSnapshot = pool.Rent(10, 1_000, 2_000, 8);
+        for (int i = 0; i < 3; i++)
+        {
+            baseSnapshot.Columns.Keys[i] = new ProcessKey((uint)(i + 1), 100 + i);
+            baseSnapshot.Columns.Names[i] = "app" + i;
+            baseSnapshot.Columns.GroupKeys[i] = "g" + i;
+            baseSnapshot.Columns.CpuPercents[i] = 12.5;
+            baseSnapshot.Columns.GpuPercents[i] = null;
+            baseSnapshot.Columns.GpuEngines[i] = null;
+        }
+
+        baseSnapshot.SetCount(3);
+        ProcessSnapshot overlay = pool.RentSharedOverlay(11, 1_100, 2_100, baseSnapshot, 3);
+        await Assert.That(overlay.IsSharedOverlay).IsTrue();
+        await Assert.That(overlay.SharedBaseSequence).IsEqualTo(10L);
+        await Assert.That(overlay.Columns.IsSharedOverlay).IsTrue();
+        await Assert.That(ReferenceEquals(overlay.Columns.Names, baseSnapshot.Columns.Names)).IsTrue();
+        await Assert.That(ReferenceEquals(overlay.Columns.CpuPercents, baseSnapshot.Columns.CpuPercents)).IsTrue();
+        await Assert.That(ReferenceEquals(overlay.Columns.GroupKeys, baseSnapshot.Columns.GroupKeys)).IsFalse().Because("WorkUnit grouping columns are overlay-owned");
+        await Assert.That(ReferenceEquals(overlay.Columns.GpuPercents, baseSnapshot.Columns.GpuPercents)).IsFalse().Because("GPU columns are overlay-owned");
+        await Assert.That(ReferenceEquals(overlay.Columns.GpuEngines, baseSnapshot.Columns.GpuEngines)).IsFalse();
+        await Assert.That(ReferenceEquals(overlay.Columns.Powers, baseSnapshot.Columns.Powers)).IsFalse();
+        await Assert.That(ReferenceEquals(overlay.Columns.NetworkMbps, baseSnapshot.Columns.NetworkMbps)).IsFalse();
+
+        overlay.Columns.GpuPercents[0] = 51d;
+        overlay.Columns.GpuEngines[0] = "3D";
+        overlay.Columns.GroupKeys[0] = "overlay";
+        await Assert.That(baseSnapshot.Columns.GpuPercents[0]).IsNull();
+        await Assert.That(baseSnapshot.Columns.GpuEngines[0]).IsNull();
+        await Assert.That(baseSnapshot.Columns.GroupKeys[0]).IsEqualTo("g0").Because("overlay writes never mutate shared base arrays");
+        await Assert.That(pool.Outstanding).IsEqualTo(2);
+        await Assert.That(pool.SharedRentals).IsEqualTo(1);
+
+        baseSnapshot.Release();
+        overlay.Release();
+        await Assert.That(pool.Outstanding).IsEqualTo(0);
+        await Assert.That(pool.Available).IsEqualTo(1);
+        await Assert.That(baseSnapshot.RefCount).IsEqualTo(0);
+        await Assert.That(overlay.Columns.IsSharedOverlay).IsFalse();
+        await Assert.That(overlay.Columns.Capacity).IsEqualTo(0);
+
+        ProcessSnapshot reused = pool.Rent(12, 1_200, 2_200, 8);
+        await Assert.That(ReferenceEquals(reused, baseSnapshot)).IsTrue();
+        await Assert.That(reused.Columns.Names[0]).IsNull();
+        reused.Release();
+        await Assert.That(pool.Outstanding).IsEqualTo(0);
     }
 
     [Test]
