@@ -391,6 +391,7 @@ public sealed partial class AppModel
     private SnapshotLease? _snapshotLease;
     private SnapshotLease? _retiredSnapshotLease;
     private double _lastGcPauseMs = -1;
+    private long _lastHistorySequence = -1;
     private long _noticeSequence;
     private int _disposed;
     private CancellationTokenSource? _updateCancellation;
@@ -809,7 +810,11 @@ public sealed partial class AppModel
             IReadOnlyList<SourceHealth> health = snapshot.Sources;
 
             long received = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-            History.Append(snapshot.System, Runtime.Hardware.Cached.Battery, snapshot.SourceStates);
+            if (snapshot.Sequence != _lastHistorySequence)
+            {
+                History.Append(snapshot.System, Runtime.Hardware.Cached.Battery, snapshot.SourceStates);
+                _lastHistorySequence = snapshot.Sequence;
+            }
             ProcessGroupingMode groupingMode = Settings.ProcessTable.GroupingMode;
             SnapshotView previousView = Snapshot.Peek();
             ProcessViewLogic.ProcessGroupingModel? oldGroupingModel = previousView.HasData

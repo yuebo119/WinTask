@@ -164,6 +164,20 @@ public sealed class ChartRenderingTests
     }
 
     [Test]
+    public async Task PlotGeometry_shared_mapping_aligns_curve_crosshair_and_hover_point()
+    {
+        var box = new Rect(12f, 8f, 620f, 180f);
+        PlotGeometry geometry = PlotGeometry.ForArea(box, 620f, 180f);
+        await Assert.That((double)geometry.SurfaceX(0, 2)).IsCloseTo(12d, 0.01);
+        await Assert.That((double)geometry.SurfaceX(1, 2)).IsCloseTo(12d + 615.2d, 0.05);
+        await Assert.That((double)geometry.SurfaceY(50d, 100d)).IsCloseTo(8d + (3.4d + ((180d - 6.8d) / 2d)), 0.05);
+        await Assert.That(geometry.NearestIndex(geometry.SurfaceX(1, 2), 2)).IsEqualTo(1);
+        await Assert.That(geometry.NearestIndex(geometry.SurfaceX(0, 2), 2)).IsEqualTo(0);
+        await Assert.That(geometry.NearestIndex(box.X + box.Width, 4)).IsEqualTo(3);
+        await Assert.That(geometry.NearestIndex(box.X, 4)).IsEqualTo(0);
+    }
+
+    [Test]
     public async Task ChartPlotPainter_breaks_missing_values_and_preserves_real_zero_and_single_points()
     {
         var styles = new ChartStyleCache();

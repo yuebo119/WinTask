@@ -113,7 +113,7 @@ internal sealed class ChartPlotPainter
                 }
                 else
                 {
-                    PaintSeries(dc, seriesB!, start, end, bColorHex, bStyle, safeMax, vbW, vbH, sx, sy, s_areaStrokeB, 4.8f, null, growthMarker: true);
+                    PaintSeries(dc, seriesB!, start, end, bColorHex, bStyle, safeMax, vbW, vbH, sx, sy, s_areaStrokeB, (float)PlotGeometry.DefaultRightPad, null, growthMarker: true);
                 }
             }
 
@@ -125,7 +125,7 @@ internal sealed class ChartPlotPainter
             }
             else
             {
-                PaintSeries(dc, seriesA, start, end, colorA, aStyle, safeMax, vbW, vbH, sx, sy, s_areaStrokeA, 4.8f, null, growthMarker: true);
+                PaintSeries(dc, seriesA, start, end, colorA, aStyle, safeMax, vbW, vbH, sx, sy, s_areaStrokeA, (float)PlotGeometry.DefaultRightPad, null, growthMarker: true);
             }
         }
 
@@ -221,9 +221,8 @@ internal sealed class ChartPlotPainter
             return;
         }
 
-        double plotW = Math.Max(1d, vbW - rightPad);
-        double plotH = Math.Max(1d, vbH - 6.8d);
-        float baseline = (float)(3.4d + plotH) * sy;
+        PlotGeometry geometry = PlotGeometry.ForArea(new Rect(0, 0, vbW, vbH), vbW, vbH, rightPad);
+        float baseline = (float)geometry.PlotBottom * sy;
         EnsureCapacity(count);
         int cursor = 0;
         int segmentStart = 0;
@@ -233,8 +232,7 @@ internal sealed class ChartPlotPainter
         for (int i = start; i < end; i++)
         {
             double? value = series[i];
-            int index = i - start;
-            double x = count <= 1 ? plotW : plotW * index / (count - 1d);
+            double x = geometry.ViewX(i - start, count);
             if (IsInvalid(value))
             {
                 if (cursor > segmentStart)
@@ -246,9 +244,8 @@ internal sealed class ChartPlotPainter
                 continue;
             }
 
-            double clamped = Math.Clamp(value!.Value / max, 0d, 1d);
-            double y = 3.4d + plotH - (clamped * plotH);
-            _points[cursor++] = new Point((float)x * sx, (float)y * sy);
+            double y = geometry.ViewY(value!.Value, max);
+            _points[cursor++] = new Point((float)(x * sx), (float)(y * sy));
             lastValid = i;
             lastValidX = x;
             lastValidY = y;

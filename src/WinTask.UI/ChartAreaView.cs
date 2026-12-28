@@ -92,6 +92,39 @@ internal sealed class ChartAreaView : Component
         }
     }
 
+    private bool TryGetPlotRange(out int start, out int count)
+    {
+        int end = Count;
+        if (end <= 0)
+        {
+            start = 0;
+            count = 0;
+            return false;
+        }
+
+        start = FirstNonNull(SeriesA, end);
+        if (SeriesB is { Count: > 0 })
+        {
+            start = Math.Min(start, FirstNonNull(SeriesB, end));
+        }
+
+        count = end - start;
+        return count > 0;
+    }
+
+    private static int FirstNonNull(IReadOnlyList<double?> series, int end)
+    {
+        for (int i = 0; i < end; i++)
+        {
+            if (series[i] is not null)
+            {
+                return i;
+            }
+        }
+
+        return end;
+    }
+
     protected override Node Build()
     {
         if (LiveRevision is not null)
@@ -206,13 +239,13 @@ internal sealed class ChartAreaView : Component
         }
 
         Rect rect = overlay.GetBoundingClientRect();
-        if (rect.Width <= 0)
+        if (rect.Width <= 0 || !TryGetPlotRange(out int start, out int plotCount))
         {
             return;
         }
 
-        double ratio = Math.Clamp((e.Position.X - rect.Left) / rect.Width, 0, 1);
-        int index = count <= 1 ? 0 : (int)Math.Round(ratio * (count - 1));
+        PlotGeometry geometry = PlotGeometry.ForArea(rect, Width, Height);
+        int index = start + geometry.NearestIndex((float)e.Position.X, plotCount);
         if (index == _hoverIndex)
         {
             return;
@@ -272,10 +305,15 @@ internal sealed class ChartAreaView : Component
         }
 
         DrawingContext dc = ctx.DrawingContext;
-        double max = Math.Max(1, _effectiveMax);
-        float plotTop = rect.Y + 2f;
-        float plotHeight = Math.Max(1f, rect.Height - 4f);
-        float x = rect.X + (count <= 1 ? 0f : rect.Width * index / (count - 1f));
+        double max = Math.Max(1, MaxProvider?.Invoke() ?? Max);
+        if (!TryGetPlotRange(out int start, out int plotCount))
+        {
+            return;
+        }
+
+        PlotGeometry geometry = PlotGeometry.ForArea(rect, Width, Height);
+        int relativeIndex = Math.Clamp(index - start, 0, plotCount - 1);
+        float x = geometry.SurfaceX(relativeIndex, plotCount);
         Color lineColor = Dark ? Color.FromRgba(255, 255, 255, 72) : Color.FromRgba(15, 23, 42, 62);
         dc.DrawLine(new Point(x, rect.Y), new Point(x, rect.Bottom), lineColor, new Stroke(1f));
 
@@ -288,8 +326,7 @@ internal sealed class ChartAreaView : Component
                 continue;
             }
 
-            double clamped = Math.Clamp(value.Value / max, 0, 1);
-            float y = plotTop + plotHeight - (float)(clamped * plotHeight);
+            float y = geometry.SurfaceY(value.Value, max);
             Color color = ParseColor(s == 0 ? ColorA : ColorB ?? "#f59e0b");
             dc.FillCircle(new Point(x, y), 4.5f, color.WithAlpha(0.22f));
             dc.FillCircle(new Point(x, y), 2.6f, color);
