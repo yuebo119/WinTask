@@ -2,7 +2,7 @@
 
 | 项目 | 内容 |
 |---|---|
-| 状态 | 已实施与验证（2026-12-28；逐项结果与未验证项见 [验证记录](wintask-gui-memory-verification-2026-12-28.md)） |
+| 状态 | 已实施与验收（2026-12-28；当前主机可执行项通过，剩余环境差异经用户书面接受，见 [验证记录](wintask-gui-memory-verification-2026-12-28.md)） |
 | 日期 | 2026-12-28 |
 | 适用范围 | WinTask 0.4.0 收口、真实 GUI 内存治理、全量重审 18 项部分完成、UI 渲染验证项 |
 | 输入文档 | [全量重审方案](wintask-full-reaudit-optimization-plan.md)、[任务清单](wintask-full-reaudit-task-list.md)、[验证记录](wintask-full-reaudit-verification-2026-12-28.md)、[UI 渲染改进方案](wintask-ui-rendering-improvement-plan.md)、[0.4.0 验证记录](wintask-0.4.0-verification.md) |

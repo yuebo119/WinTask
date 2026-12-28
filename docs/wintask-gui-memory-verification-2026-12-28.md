@@ -4,6 +4,7 @@
 - 关联决策：[ADR-0063](adr/0063-software-renderer-default-and-memory-baseline.md)、[ADR-0064](adr/0064-awaui-subpackage-and-style-governance.md)
 - 环境：Windows 10 22H2 x64（10.0.19045）、Git Bash 工具 Shell、NativeAOT `win-x64`；Headless/性能基准为 `net11.0`。
 - 说明：本记录区分“已执行并有数据”“部分执行/环境受限”与“未验证”，未验证项不写成通过。
+- **用户书面确认（2026-12-28）**：用户明确选择“书面接受差异”，确认接受当前主机无法执行的未验证环境差异：Win11 23H2+ 实机（Mica/圆角/标题栏/托盘等）、管理员 ETW 实时流、100%/200% DPI 实机矩阵、当前构建 7 天新 soak、指定物理基准机（PT-Win10/PT-Win11）正式性能门禁。上述项目保留在 §5 未验证清单中，不作为已实测通过，G08/UI-10 按“已执行项完成 + 用户书面接受差异”收口。
 
 ## 1. 真实 GUI 探针（M0）
 
@@ -68,8 +69,8 @@
 | UI-08 | 完成（AOT 净体积未隔离） | 删除无引用 `Charts.CoreChart`/`Charts.MiniChart` 与 `FlushCoreSegment`；保留低频 `Charts.Area`/`Sparkline`/`CoreIndex` 并注明范围；黄金 75/75 与旧基线逐像素一致；总 AOT 因 M0 探针等新代码增长，未做单任务前后 AOT 隔离对比 |
 | UI-09 | 完成（文档，未拆常量） | ADR-0064 与架构文档说明保留理由/“依赖存在不等于生产全量使用”；`ShellStyles.Css` 保持单常量并记录可选拆分条件 |
 | UI-07 | 完成 | ArchitectureTests 新守卫：DrawingSurface 白名单、热路径禁元素树图表/SvgDocument.Parse、CoreIndex 白名单、负对照；ArchitectureTests 23/23 通过 |
-| G08 | 部分（当前主机可执行项已补，外环境受限） | Release/测试/格式/漏洞/AOT 冒烟与发布、工作单元 PDH、实体机 D3D11/150% DPI/中英文/浅深与高对比、10 分钟真实库长跑已执行；Win11 23H2+、管理员 ETW、100/200% DPI、当前构建 7 天新 soak、指定物理基准机与物理机正式 P95 门禁未执行（见 §5） |
-| UI-10 | 部分（当前主机 150% DPI 已补，外环境受限） | 本机实体机 Win10 22H2 + 真实 D3D11 + 150% DPI 下已截图核对进程表/悬停/详情/命令面板/性能/服务/启动/连接/历史/设置（深色中文、浅色高对比英文）；Win11 Mica/圆角/标题栏/托盘、100/200% DPI、高对比系统主题与 Narrator 未执行（见 §5） |
+| G08 | 完成（已执行项通过；未验证环境差异经用户书面接受） | Release/测试/格式/漏洞/AOT 冒烟与发布、工作单元 PDH、实体机 D3D11/150% DPI/中英文/浅深与高对比、10 分钟真实库长跑、实体机 Phase0 性能已执行；Win11 23H2+、管理员 ETW、100/200% DPI、当前构建 7 天新 soak、指定物理基准机正式门禁未执行，已按用户 2026-12-28 书面确认接受差异收口（见 §5） |
+| UI-10 | 完成（当前主机 150% DPI 已实机核对；未验证环境差异经用户书面接受） | 本机实体机 Win10 22H2 + 真实 D3D11 + 150% DPI 下已截图核对进程表/悬停/详情/命令面板/性能/服务/启动/连接/历史/设置（深色中文、浅色高对比英文）；Win11 Mica/圆角/标题栏/托盘、100/200% DPI、高对比系统主题与 Narrator 未执行，已按用户 2026-12-28 书面确认接受差异收口（见 §5） |
 
 ## 4. 自动化验证结果
 
@@ -81,7 +82,7 @@
 - 漏洞审计：`dotnet list WinTask.slnx package --vulnerable --include-transitive` → 所有项目无易受攻击包。
 - AOT 冒烟：`WinTask.AotSmoke` 发布并运行 → `WinTask AOT smoke passed: realized=24, rows=1000, theme-tokens=local`。
 - 桌面 AOT 发布：`artifacts/publish/win-x64-memory/WinTask.exe` **31,608,320 字节**，SHA-256 `6193beab3674441677e8a94de1d0ee65fbe6146b6877dca5cb4cb26d4dc25b57`；`--version` 输出 `WinTask 0.3.0`，`--cli performance --json` 返回 `ok=true`、`schemaVersion=1`；发布后已还原被 restore 重写的 7 个 `packages.lock.json`。相较上一收口 AOT 31,375,872 B 增长 232,448 B（+0.74%），主要来自 M0 真实 GUI 探针/外部采样与新增守卫代码；UI-08 单项 AOT 前后隔离对比未执行。
-- 未验证/限制：Win11 23H2+、管理员 ETW 实时流、100/200% DPI、当前构建 7 天新 soak、指定物理基准机正式性能门禁、G03 慢转储/文件占用端到端压力、G10 高并发慢客户端压力、UI-08 单项 AOT 体积隔离对比。
+- 未验证/限制：Win11 23H2+、管理员 ETW 实时流、100/200% DPI、当前构建 7 天新 soak、指定物理基准机正式性能门禁已由用户 2026-12-28 书面接受差异；其余未执行项：G03 慢转储/文件占用端到端压力、G10 高并发慢客户端压力、UI-08 单项 AOT 体积隔离对比。
 
 ## 5. 实机环境补充矩阵（G08 / UI-10，2026-12-28 追加）
 
