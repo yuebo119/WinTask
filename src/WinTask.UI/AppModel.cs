@@ -443,6 +443,11 @@ public sealed partial class AppModel
     private int _startupLoadInFlight;
     private int _connectionsLoadInFlight;
     private long _occupancyQueryId;
+    private long _detailSignatureQueryId;
+    private long _detailWaitChainQueryId;
+    private long _detailVirtualizationQueryId;
+    private long _detailServicesQueryId;
+    private long _detailWindowsQueryId;
     private ProcessKey? _detailWindowsKey;
     private ProcessKey? _detailServicesKey;
     private readonly Lock _warningHistoryGate = new();
@@ -1615,6 +1620,14 @@ public sealed partial class AppModel
     {
         _detailWindowsKey = null;
         _detailServicesKey = null;
+        Interlocked.Increment(ref _detailSignatureQueryId);
+        Interlocked.Increment(ref _detailWaitChainQueryId);
+        Interlocked.Increment(ref _detailVirtualizationQueryId);
+        Interlocked.Increment(ref _detailServicesQueryId);
+        Interlocked.Increment(ref _detailWindowsQueryId);
+        DetailSignatureLoading.Value = false;
+        DetailWaitChainLoading.Value = false;
+        DetailVirtualizationLoading.Value = false;
         DetailWindows.Value = Array.Empty<WindowInfo>();
         DetailHostedServices.Value = Array.Empty<ServiceInfo>();
         DetailSignature.Value = null;
@@ -2810,13 +2823,49 @@ public sealed partial class AppModel
 
         Dictionary<ViewOrderKey, int> order = _frozenOrder;
         ProcessViewRow[] result = new ProcessViewRow[fresh.Length];
-        Array.Copy(fresh, result, fresh.Length);
-        Array.Sort(result, (a, b) =>
+        int written = 0;
+        if (order.Count > 0)
         {
-            int ia = order.TryGetValue(ViewOrderKeyOf(a), out int va) ? va : int.MaxValue;
-            int ib = order.TryGetValue(ViewOrderKeyOf(b), out int vb) ? vb : int.MaxValue;
-            return ia != ib ? ia.CompareTo(ib) : 0;
-        });
+            // Place known identities into their previous slots, skip exited rows, then append new
+            // rows in fresh order: stable, linear, and no per-tick comparison sort.
+            var slots = new ProcessViewRow?[order.Count];
+            for (int i = 0; i < fresh.Length; i++)
+            {
+                ProcessViewRow row = fresh[i];
+                if (order.TryGetValue(ViewOrderKeyOf(row), out int slot) && (uint)slot < (uint)slots.Length)
+                {
+                    slots[slot] = row;
+                }
+            }
+
+            for (int i = 0; i < slots.Length; i++)
+            {
+                if (slots[i] is { } row)
+                {
+                    result[written++] = row;
+                }
+            }
+
+            for (int i = 0; i < fresh.Length; i++)
+            {
+                ProcessViewRow row = fresh[i];
+                if (!order.ContainsKey(ViewOrderKeyOf(row)))
+                {
+                    result[written++] = row;
+                }
+            }
+        }
+        else
+        {
+            Array.Copy(fresh, result, fresh.Length);
+            written = fresh.Length;
+        }
+
+        if (written != result.Length)
+        {
+            Array.Resize(ref result, written);
+        }
+
         _lastRows = result;
         _lastOrder = null;
         return result;

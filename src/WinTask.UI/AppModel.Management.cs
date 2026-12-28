@@ -881,10 +881,12 @@ public sealed partial class AppModel
         }
 
         _detailServicesKey = key;
+        long requestId = Interlocked.Increment(ref _detailServicesQueryId);
         try
         {
             Result<IReadOnlyList<ServiceInfo>> result = await Runtime.Services.QueryAllAsync().ConfigureAwait(false);
-            if (_detailServicesKey is { } current && current.Equals(key))
+            if (Volatile.Read(ref _detailServicesQueryId) == requestId
+                && _detailServicesKey is { } current && current.Equals(key))
             {
                 var hosted = new List<ServiceInfo>();
                 if (result.IsSuccess)
@@ -904,7 +906,10 @@ public sealed partial class AppModel
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            DetailHostedServices.Value = Array.Empty<ServiceInfo>();
+            if (Volatile.Read(ref _detailServicesQueryId) == requestId)
+            {
+                DetailHostedServices.Value = Array.Empty<ServiceInfo>();
+            }
         }
     }
 
@@ -1705,17 +1710,22 @@ public sealed partial class AppModel
         }
 
         _detailWindowsKey = key;
+        long requestId = Interlocked.Increment(ref _detailWindowsQueryId);
         try
         {
             Result<IReadOnlyList<WindowInfo>> result = await Runtime.Windows.QueryForProcessAsync(key).ConfigureAwait(false);
-            if (_detailWindowsKey is { } current && current.Equals(key))
+            if (Volatile.Read(ref _detailWindowsQueryId) == requestId
+                && _detailWindowsKey is { } current && current.Equals(key))
             {
                 DetailWindows.Value = result.IsSuccess ? result.Value : Array.Empty<WindowInfo>();
             }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            DetailWindows.Value = Array.Empty<WindowInfo>();
+            if (Volatile.Read(ref _detailWindowsQueryId) == requestId)
+            {
+                DetailWindows.Value = Array.Empty<WindowInfo>();
+            }
         }
     }
 

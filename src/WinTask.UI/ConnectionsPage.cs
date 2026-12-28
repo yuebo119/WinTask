@@ -140,6 +140,7 @@ public sealed class ConnectionsPage : Component
         var hoverTips = new List<Node>();
         var table = BuildTable(model, ui, rows, loading, error, rowRefs, columns, scrollKey, hoverTips);
         Root?.RequestAfterLayout(columns.ApplyToRoot);
+        Root?.RequestAfterLayout(UpdateVirtualWindow);
         RequestScroll(ui, rowRefs);
         var page = new Div
         {
