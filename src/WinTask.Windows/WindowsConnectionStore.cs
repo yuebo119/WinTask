@@ -23,7 +23,7 @@ public sealed unsafe class WindowsConnectionStore : IConnectionStore
     }
 
     public ValueTask<Result<IReadOnlyList<ConnectionInfo>>> QueryAsync(CancellationToken cancellationToken = default) =>
-        new(DedicatedAsync.RunAsync(WorkDomain.Management, () => QueryWithSnapshotCore(cancellationToken), cancellationToken));
+        new(DedicatedAsync.RunResultAsync(WorkDomain.Management, () => QueryWithSnapshotCore(cancellationToken), "connections", cancellationToken));
 
     private Result<IReadOnlyList<ConnectionInfo>> QueryWithSnapshotCore(CancellationToken cancellationToken)
     {

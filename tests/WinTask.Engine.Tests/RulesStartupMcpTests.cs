@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.IO.Pipes;
 using System.Text;
@@ -471,6 +472,12 @@ public sealed class RulesStartupMcpTests : IDisposable
     {
         public TimeSpan Delay { get; set; }
 
+        public bool ThrowQueueFull { get; set; }
+
+        public bool ThrowUnexpected { get; set; }
+
+        public TaskCompletionSource<McpPerformanceInfo?>? PendingPerformance { get; set; }
+
         public ValueTask<IReadOnlyList<McpProcessInfo>> QueryProcessesAsync(int limit, CancellationToken cancellationToken = default) =>
             ValueTask.FromResult<IReadOnlyList<McpProcessInfo>>(
             [
@@ -479,6 +486,21 @@ public sealed class RulesStartupMcpTests : IDisposable
 
         public async ValueTask<McpPerformanceInfo?> QueryPerformanceAsync(CancellationToken cancellationToken = default)
         {
+            if (PendingPerformance is not null)
+            {
+                return await PendingPerformance.Task.ConfigureAwait(false);
+            }
+
+            if (ThrowQueueFull)
+            {
+                throw new WorkQueueFullException("management", 32, 32);
+            }
+
+            if (ThrowUnexpected)
+            {
+                throw new InvalidOperationException("boom");
+            }
+
             if (Delay > TimeSpan.Zero)
             {
                 await Task.Delay(Delay, cancellationToken).ConfigureAwait(false);
@@ -569,6 +591,150 @@ public sealed class RulesStartupMcpTests : IDisposable
 
         string? parseError = await protocol.HandleLineAsync("{bad json", data);
         await Assert.That(parseError).Contains("-32700");
+    }
+
+    [Test]
+    public async Task Mcp_protocol_isolates_queue_full_source_faults_and_hard_timeouts()
+    {
+        var protocol = new McpProtocol(timeoutMs: 100);
+        var data = new FakeMcpData();
+        const string Call = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"get_performance\",\"arguments\":{}}}";
+
+        data.ThrowQueueFull = true;
+        string? busy = await protocol.HandleLineAsync(Call, data);
+        await Assert.That(busy).Contains("-32003");
+        await Assert.That(busy).Contains("busy");
+
+        data.ThrowQueueFull = false;
+        data.ThrowUnexpected = true;
+        string? internalError = await protocol.HandleLineAsync(Call, data);
+        await Assert.That(internalError).Contains("-32603");
+        await Assert.That(internalError).Contains("internal error");
+
+        data.ThrowUnexpected = false;
+        data.PendingPerformance = new TaskCompletionSource<McpPerformanceInfo?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var stopwatch = Stopwatch.StartNew();
+        string? timedOut = await protocol.HandleLineAsync(Call, data);
+        stopwatch.Stop();
+        await Assert.That(timedOut).Contains("-32000");
+        await Assert.That(timedOut).Contains("timed out");
+        await Assert.That(stopwatch.ElapsedMilliseconds).IsLessThan(1500).Because("protocol timeout must not depend on data source cancellation");
+        data.PendingPerformance = null;
+
+        string? next = await protocol.HandleLineAsync("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"ping\"}", data);
+        await Assert.That(next).Contains("{}");
+    }
+
+    [Test]
+    public async Task Mcp_pipe_server_handles_concurrent_clients_abrupt_disconnects_and_idle_timeout()
+    {
+        string pipeName = "WinTaskMcpTest-" + Guid.NewGuid().ToString("N");
+        var data = new FakeMcpData();
+        await using var server = new McpPipeServer(pipeName, data, new McpProtocol(timeoutMs: 2000), idleTimeoutMs: 150, maxConnections: 3);
+        server.Start();
+
+        using NamedPipeClientStream idle = await ConnectPipeAsync(pipeName);
+        using NamedPipeClientStream c1 = await ConnectPipeAsync(pipeName);
+        using NamedPipeClientStream c2 = await ConnectPipeAsync(pipeName);
+        using var w1 = new StreamWriter(c1, new UTF8Encoding(false), 1024, leaveOpen: true) { AutoFlush = true };
+        using var r1 = new StreamReader(c1, Encoding.UTF8, detectEncodingFromByteOrderMarks: false, 1024, leaveOpen: true);
+        using var w2 = new StreamWriter(c2, new UTF8Encoding(false), 1024, leaveOpen: true) { AutoFlush = true };
+        using var r2 = new StreamReader(c2, Encoding.UTF8, detectEncodingFromByteOrderMarks: false, 1024, leaveOpen: true);
+        data.Delay = TimeSpan.FromMilliseconds(120);
+        await w1.WriteLineAsync("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"get_performance\",\"arguments\":{}}}");
+        await w2.WriteLineAsync("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"get_performance\",\"arguments\":{}}}");
+        string? first = await r1.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(3));
+        string? second = await r2.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(3));
+        await Assert.That(first).Contains("\"id\":1");
+        await Assert.That(second).Contains("\"id\":2");
+        await Assert.That(first).Contains("12.5");
+
+        data.Delay = TimeSpan.Zero;
+        NamedPipeClientStream partial = await ConnectPipeAsync(pipeName);
+        await partial.WriteAsync(Encoding.UTF8.GetBytes("{\"jsonrpc\":\"2.0\","));
+        await partial.FlushAsync();
+        await partial.DisposeAsync();
+
+        using NamedPipeClientStream afterAbrupt = await ConnectPipeAsync(pipeName);
+        using var aw = new StreamWriter(afterAbrupt, new UTF8Encoding(false), 1024, leaveOpen: true) { AutoFlush = true };
+        using var ar = new StreamReader(afterAbrupt, Encoding.UTF8, detectEncodingFromByteOrderMarks: false, 1024, leaveOpen: true);
+        await aw.WriteLineAsync("{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"initialize\",\"params\":{}}");
+        string? recovered = await ar.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(3));
+        await Assert.That(recovered).Contains("protocolVersion");
+    }
+
+    [Test]
+    public async Task Mcp_pipe_server_dispose_is_idempotent_bounded_and_rejects_restart()
+    {
+        string pipeName = "WinTaskMcpTest-" + Guid.NewGuid().ToString("N");
+        var data = new FakeMcpData
+        {
+            PendingPerformance = new TaskCompletionSource<McpPerformanceInfo?>(TaskCreationOptions.RunContinuationsAsynchronously),
+        };
+        var server = new McpPipeServer(pipeName, data, new McpProtocol(timeoutMs: 5000), idleTimeoutMs: 5000, maxConnections: 2);
+        server.Start();
+        using NamedPipeClientStream client = await ConnectPipeAsync(pipeName);
+        using var writer = new StreamWriter(client, new UTF8Encoding(false), 1024, leaveOpen: true) { AutoFlush = true };
+        await writer.WriteLineAsync("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"get_performance\",\"arguments\":{}}}");
+        await Task.Delay(80);
+
+        var stopwatch = Stopwatch.StartNew();
+        Task dispose1 = server.DisposeAsync().AsTask();
+        Task dispose2 = server.DisposeAsync().AsTask();
+        await Task.WhenAll(dispose1, dispose2).WaitAsync(TimeSpan.FromSeconds(2));
+        stopwatch.Stop();
+        await Assert.That(stopwatch.ElapsedMilliseconds).IsLessThan(1500).Because("dispose must not wait for a hung client/tool call");
+        await Assert.That(async () => server.Start()).Throws<ObjectDisposedException>();
+        data.PendingPerformance = null;
+    }
+
+    [Test]
+    public async Task Mcp_pipe_server_recovers_after_repeated_abrupt_client_cycles()
+    {
+        string pipeName = "WinTaskMcpTest-" + Guid.NewGuid().ToString("N");
+        await using var server = new McpPipeServer(pipeName, new FakeMcpData(), idleTimeoutMs: 500, maxConnections: 2);
+        server.Start();
+        for (int i = 0; i < 12; i++)
+        {
+            using NamedPipeClientStream client = await ConnectPipeAsync(pipeName);
+            if (i % 2 == 0)
+            {
+                using var writer = new StreamWriter(client, new UTF8Encoding(false), 128, leaveOpen: true) { AutoFlush = true };
+                await writer.WriteAsync(i % 4 == 0 ? "{\"jsonrpc\":" : "partial");
+            }
+        }
+
+        using NamedPipeClientStream final = await ConnectPipeAsync(pipeName);
+        using var finalWriter = new StreamWriter(final, new UTF8Encoding(false), 1024, leaveOpen: true) { AutoFlush = true };
+        using var finalReader = new StreamReader(final, Encoding.UTF8, detectEncodingFromByteOrderMarks: false, 1024, leaveOpen: true);
+        await finalWriter.WriteLineAsync("{\"jsonrpc\":\"2.0\",\"id\":99,\"method\":\"ping\"}");
+        string? pong = await finalReader.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(3));
+        await Assert.That(pong).Contains("\"id\":99");
+        await Assert.That(pong).Contains("{}");
+    }
+
+    private static async Task<NamedPipeClientStream> ConnectPipeAsync(string pipeName)
+    {
+        var stream = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
+        for (int attempt = 0; attempt < 150; attempt++)
+        {
+            try
+            {
+                await stream.ConnectAsync(100);
+                return stream;
+            }
+            catch (TimeoutException)
+            {
+                await Task.Delay(20);
+            }
+            catch (IOException)
+            {
+                await Task.Delay(20);
+            }
+        }
+
+        stream.Dispose();
+        throw new TimeoutException("MCP pipe server did not accept a client");
     }
 
     [Test]

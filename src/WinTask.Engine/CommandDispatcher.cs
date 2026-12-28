@@ -88,6 +88,10 @@ public sealed class CommandDispatcher
                     () => _actions.ExecuteAsync(command, cancellationToken).AsTask().GetAwaiter().GetResult(),
                     cancellationToken).ConfigureAwait(false);
             }
+            catch (WorkQueueFullException)
+            {
+                outcome = CommandOutcome.Fail(WinTaskErrorCodes.Busy, "操作队列繁忙，请稍后重试", "execute");
+            }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
                 outcome = CommandOutcome.Fail(WinTaskErrorCodes.Cancelled, "操作已取消", "execute");

@@ -219,6 +219,10 @@ public sealed class ProcessMetadataService : IDisposable
                 () => ResolveCoreAsync(key, processName, timeoutCts.Token).GetAwaiter().GetResult(),
                 timeoutCts.Token).ConfigureAwait(false);
         }
+        catch (WorkQueueFullException)
+        {
+            result = Result<ProcessMetadata>.Failure(WinTaskErrorCodes.Busy, "元数据解析队列繁忙", "metadata");
+        }
         catch (OperationCanceledException) when (_disposeCts.IsCancellationRequested)
         {
             result = Result<ProcessMetadata>.Failure(WinTaskErrorCodes.Cancelled, "元数据解析已取消", "metadata");

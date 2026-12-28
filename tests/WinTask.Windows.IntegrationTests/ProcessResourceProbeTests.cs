@@ -32,6 +32,19 @@ public sealed class ProcessResourceProbeTests
     }
 
     [Test]
+    public async Task Resource_counter_probe_reports_threads_handles_and_gui_counts()
+    {
+        using Process process = Process.GetCurrentProcess();
+        bool ok = WindowsProcessResourceProbe.TryGetResourceCounters(process, out WindowsProcessResourceProbe.ProcessResourceCounters counters);
+        await Assert.That(ok).IsTrue();
+        await Assert.That(counters.ThreadCount).IsGreaterThan(0);
+        await Assert.That(counters.HandleCount).IsGreaterThan(0);
+        await Assert.That(counters.HasGuiResources).IsTrue();
+        bool guiOk = WindowsProcessResourceProbe.TryGetGuiResourceCounts(process, out uint _, out uint _);
+        await Assert.That(guiOk).IsTrue();
+    }
+
+    [Test]
     public async Task Created_worker_domain_snapshot_reports_started_threads_within_budget()
     {
         await DedicatedAsync.RunAsync(() => 42);
@@ -70,7 +83,12 @@ public sealed class ProcessResourceProbeTests
         Task<int> queued = dispatcher.RunAsync(() => 2);
         Task<int> rejected = dispatcher.RunAsync(() => 3);
         await Assert.That(rejected.IsFaulted).IsTrue().Because("the bounded queue rejects overflow immediately instead of blocking the caller");
-        await Assert.That(rejected.Exception!.InnerException?.GetType()).IsEqualTo(typeof(InvalidOperationException));
+        Exception? rejectedInner = rejected.Exception!.InnerException;
+        await Assert.That(rejectedInner).IsTypeOf<WorkQueueFullException>();
+        WorkQueueFullException queueFull = (WorkQueueFullException)rejectedInner!;
+        await Assert.That(queueFull.Domain).IsEqualTo("queue-full-test");
+        await Assert.That(queueFull.QueueCapacity).IsEqualTo(1);
+        await Assert.That(queueFull.QueueDepth).IsEqualTo(1);
         await Assert.That(dispatcher.RejectedTasks).IsEqualTo(1);
 
         Task<int> otherDomain = DedicatedAsync.RunAsync(WorkDomain.General, () => 4);

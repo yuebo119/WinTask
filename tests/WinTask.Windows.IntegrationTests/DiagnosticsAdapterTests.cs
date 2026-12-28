@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Threading;
 using System.Threading.Tasks;
 using WinTask.Domain;
 using WinTask.Windows.Interop;
@@ -173,6 +174,87 @@ public sealed class DiagnosticsAdapterTests
         process.Refresh();
         await Assert.That(process.Threads.Count).IsLessThanOrEqualTo(baselineThreads + 4)
             .Because("repeat create/dispose cycles must not leave worker threads behind");
+    }
+
+    [Test]
+    [NotInParallel]
+    public async Task Platform_services_dispose_isolates_slow_and_failing_steps_and_retries_only_failed()
+    {
+        var order = new List<string>();
+        int flakyAttempts = 0;
+        var services = new WindowsPlatformServices
+        {
+            LeadingDisposeSteps =
+            [
+                ("slow", () =>
+                {
+                    Thread.Sleep(60);
+                    order.Add("slow");
+                }),
+                ("flaky", () =>
+                {
+                    order.Add("flaky");
+                    if (Interlocked.Increment(ref flakyAttempts) == 1)
+                    {
+                        throw new InvalidOperationException("injected dispose failure");
+                    }
+                }),
+                ("tail", () => order.Add("tail")),
+            ],
+        };
+
+        var stopwatch = Stopwatch.StartNew();
+        services.Dispose();
+        stopwatch.Stop();
+        await Assert.That(stopwatch.ElapsedMilliseconds).IsGreaterThanOrEqualTo(50);
+        await Assert.That(string.Join(',', order)).IsEqualTo("slow,flaky,tail");
+        await Assert.That(services.DisposeErrors.Count).IsEqualTo(1);
+        await Assert.That(services.DisposeErrors[0]).Contains("flaky");
+
+        services.Dispose();
+        await Assert.That(string.Join(',', order)).IsEqualTo("slow,flaky,tail,flaky");
+        await Assert.That(services.DisposeErrors.Count).IsEqualTo(0);
+        services.Dispose();
+        await Assert.That(string.Join(',', order)).IsEqualTo("slow,flaky,tail,flaky");
+    }
+
+    [Test]
+    [NotInParallel]
+    public async Task Platform_services_cycles_return_gdi_handles_threads_and_etw_to_baseline()
+    {
+        using Process process = Process.GetCurrentProcess();
+        var warmup = new WindowsPlatformServices();
+        Result<IReadOnlyList<ServiceInfo>> warmServices = await warmup.ServiceStore.QueryAllAsync();
+        await Assert.That(warmServices.IsSuccess).IsTrue();
+        warmup.Dispose();
+        await Task.Delay(100);
+
+        int baselineDomains = BoundedWorkers.SnapshotCreated().Count;
+        await Assert.That(WindowsProcessResourceProbe.TryGetResourceCounters(process, out WindowsProcessResourceProbe.ProcessResourceCounters baseline)).IsTrue();
+        await Assert.That(baseline.HasGuiResources).IsTrue();
+        int baselineEtwNetwork = EtwNetworkSource.ActiveSessionCount;
+        int baselineEtwProcess = EtwProcessLifecycleSource.ActiveSessionCount;
+
+        for (int cycle = 0; cycle < 3; cycle++)
+        {
+            var services = new WindowsPlatformServices();
+            Result<IReadOnlyList<ServiceInfo>> servicesResult = await services.ServiceStore.QueryAllAsync();
+            await Assert.That(servicesResult.IsSuccess).IsTrue();
+            services.Dispose();
+            services.Dispose();
+            await Assert.That(services.DisposeErrors.Count).IsEqualTo(0);
+        }
+
+        await Task.Delay(200);
+        process.Refresh();
+        await Assert.That(WindowsProcessResourceProbe.TryGetResourceCounters(process, out WindowsProcessResourceProbe.ProcessResourceCounters after)).IsTrue();
+        await Assert.That(after.ThreadCount).IsLessThanOrEqualTo(baseline.ThreadCount + 4);
+        await Assert.That(after.HandleCount).IsLessThanOrEqualTo(baseline.HandleCount + 24);
+        await Assert.That(after.GdiHandles).IsLessThanOrEqualTo(baseline.GdiHandles + 2);
+        await Assert.That(after.UserHandles).IsLessThanOrEqualTo(baseline.UserHandles + 2);
+        await Assert.That(EtwNetworkSource.ActiveSessionCount).IsEqualTo(baselineEtwNetwork);
+        await Assert.That(EtwProcessLifecycleSource.ActiveSessionCount).IsEqualTo(baselineEtwProcess);
+        await Assert.That(BoundedWorkers.SnapshotCreated().Count).IsLessThanOrEqualTo(baselineDomains);
     }
 
     [Test]

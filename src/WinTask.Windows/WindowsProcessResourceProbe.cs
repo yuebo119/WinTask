@@ -17,6 +17,29 @@ public readonly record struct ProcessMemoryCountersSnapshot(
 /// <summary>Read-only process memory/GDI resource counters used by local diagnostics and probes.</summary>
 public static class WindowsProcessResourceProbe
 {
+    public readonly record struct ProcessResourceCounters(
+        int ThreadCount,
+        int HandleCount,
+        uint GdiHandles,
+        uint UserHandles,
+        bool HasGuiResources);
+
+    public static bool TryGetResourceCounters(Process process, out ProcessResourceCounters counters)
+    {
+        ArgumentNullException.ThrowIfNull(process);
+        counters = default;
+        try
+        {
+            process.Refresh();
+            bool hasGui = TryGetGuiResourceCounts(process, out uint gdi, out uint user);
+            counters = new ProcessResourceCounters(process.Threads.Count, process.HandleCount, gdi, user, hasGui);
+            return true;
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException)
+        {
+            return false;
+        }
+    }
     public static bool TryGetMemoryCounters(Process process, out ProcessMemoryCountersSnapshot counters)
     {
         ArgumentNullException.ThrowIfNull(process);
@@ -81,7 +104,7 @@ public static class WindowsProcessResourceProbe
             nint handle = process.Handle;
             gdiHandles = NativeMethods.GetGuiResources(handle, 0);
             userHandles = NativeMethods.GetGuiResources(handle, 1);
-            return gdiHandles != 0 || userHandles != 0;
+            return true;
         }
         catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException)
         {

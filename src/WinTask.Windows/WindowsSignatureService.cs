@@ -17,7 +17,7 @@ namespace WinTask.Windows;
 public sealed unsafe class WindowsSignatureService : ISignatureService
 {
     public ValueTask<Result<SignatureInfo>> GetAsync(ProcessKey key, CancellationToken cancellationToken = default) =>
-        new(DedicatedAsync.RunAsync(WorkDomain.Management, () => Resolve(key, cancellationToken), cancellationToken));
+        new(DedicatedAsync.RunResultAsync(WorkDomain.Management, () => Resolve(key, cancellationToken), "signature", cancellationToken));
 
     private static Result<SignatureInfo> Resolve(ProcessKey key, CancellationToken cancellationToken)
     {

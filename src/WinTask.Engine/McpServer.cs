@@ -331,18 +331,38 @@ public sealed class McpProtocol
                     : default;
                 using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
                 timeoutCts.CancelAfter(_timeoutMs);
+                Task<string> callTask = CallToolAsync(toolName, arguments, data, timeoutCts.Token);
                 try
                 {
-                    string text = await CallToolAsync(toolName, arguments, data, timeoutCts.Token).ConfigureAwait(false);
+                    // WaitAsync enforces the protocol deadline even when a data source blocks and
+                    // ignores cooperative cancellation.
+                    string text = await callTask.WaitAsync(TimeSpan.FromMilliseconds(_timeoutMs), cancellationToken).ConfigureAwait(false);
                     return SuccessResponse(idToken, "{\"content\":[{\"type\":\"text\",\"text\":" + Quote(text) + "}]}");
+                }
+                catch (TimeoutException)
+                {
+                    ObserveFault(callTask);
+                    return ErrorResponse(idToken, -32000, "tool call timed out");
                 }
                 catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
                 {
+                    ObserveFault(callTask);
                     return ErrorResponse(idToken, -32000, "tool call timed out");
+                }
+                catch (WorkQueueFullException)
+                {
+                    ObserveFault(callTask);
+                    return ErrorResponse(idToken, -32003, "busy: work queue full");
                 }
                 catch (ArgumentException ex)
                 {
+                    ObserveFault(callTask);
                     return ErrorResponse(idToken, -32602, ex.Message);
+                }
+                catch (Exception ex) when (ex is not OutOfMemoryException)
+                {
+                    ObserveFault(callTask);
+                    return ErrorResponse(idToken, -32603, "internal error");
                 }
             }
 
@@ -457,6 +477,21 @@ public sealed class McpProtocol
         "\"" + value.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal)
             .Replace("\n", "\\n", StringComparison.Ordinal).Replace("\r", "\\r", StringComparison.Ordinal) + "\"";
 
+    private static void ObserveFault(Task task)
+    {
+        if (task.IsCompleted)
+        {
+            _ = task.Exception;
+            return;
+        }
+
+        _ = task.ContinueWith(
+            static completed => _ = completed.Exception,
+            CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
+    }
+
     private static string SuccessResponse(string idToken, string resultJson) =>
         "{\"jsonrpc\":\"2.0\",\"id\":" + idToken + ",\"result\":" + resultJson + "}";
 
@@ -465,19 +500,33 @@ public sealed class McpProtocol
 }
 
 /// <summary>
-/// Same-user named pipe MCP server (default off). One client at a time; newline-delimited JSON-RPC;
-/// bounded request size and per-call timeout.
+/// Same-user named pipe MCP server (default off). Bounded concurrent clients, newline-delimited
+/// JSON-RPC, bounded request size, per-call timeout and idle-connection timeout.
 /// </summary>
 public sealed class McpPipeServer : IAsyncDisposable
 {
+    private const int DefaultIdleTimeoutMs = 30_000;
+    private const int MaxDrainChars = McpProtocol.MaxRequestBytes * 16;
+
     private readonly string _pipeName;
     private readonly IMcpDataSource _data;
     private readonly McpProtocol _protocol;
+    private readonly int _idleTimeoutMs;
+    private readonly int _maxConnections;
+    private readonly Lock _gate = new();
     private readonly CancellationTokenSource _cts = new();
+    private readonly HashSet<Task> _connections = [];
     private Task? _loop;
-    private bool _disposed;
+    private Task? _disposeTask;
+    private int _activeConnections;
+    private int _disposed;
 
-    public McpPipeServer(string pipeName, IMcpDataSource data, McpProtocol? protocol = null)
+    public McpPipeServer(
+        string pipeName,
+        IMcpDataSource data,
+        McpProtocol? protocol = null,
+        int idleTimeoutMs = DefaultIdleTimeoutMs,
+        int maxConnections = 4)
     {
         if (string.IsNullOrWhiteSpace(pipeName))
         {
@@ -487,39 +536,125 @@ public sealed class McpPipeServer : IAsyncDisposable
         _pipeName = pipeName.Trim();
         _data = data ?? throw new ArgumentNullException(nameof(data));
         _protocol = protocol ?? new McpProtocol();
+        _idleTimeoutMs = Math.Clamp(idleTimeoutMs, 50, 600_000);
+        _maxConnections = Math.Clamp(maxConnections, 1, 8);
     }
 
     public string PipeName => _pipeName;
 
+    public int MaxConnections => _maxConnections;
+
     public void Start()
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        _loop ??= AcceptLoopAsync();
+        lock (_gate)
+        {
+            ObjectDisposedException.ThrowIf(_disposed != 0, this);
+            _loop ??= AcceptLoopAsync();
+        }
     }
 
     private async Task AcceptLoopAsync()
     {
         while (!_cts.IsCancellationRequested)
         {
+            if (Volatile.Read(ref _activeConnections) >= _maxConnections)
+            {
+                await Task.Delay(20, _cts.Token).ConfigureAwait(false);
+                continue;
+            }
+
+            NamedPipeServerStream? pipe = null;
             try
             {
                 var options = PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly;
-                await using var pipe = new NamedPipeServerStream(_pipeName, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, options);
+                pipe = new NamedPipeServerStream(_pipeName, PipeDirection.InOut, _maxConnections, PipeTransmissionMode.Byte, options);
                 await pipe.WaitForConnectionAsync(_cts.Token).ConfigureAwait(false);
-                await HandleConnectionAsync(pipe, _cts.Token).ConfigureAwait(false);
+                Interlocked.Increment(ref _activeConnections);
+                NamedPipeServerStream connected = pipe;
+                pipe = null;
+                Task connection = HandleConnectionSafeAsync(connected);
+                lock (_gate)
+                {
+                    _connections.Add(connection);
+                }
+
+                _ = connection.ContinueWith(
+                    completed =>
+                    {
+                        lock (_gate)
+                        {
+                            _connections.Remove(completed);
+                        }
+                    },
+                    CancellationToken.None,
+                    TaskContinuationOptions.ExecuteSynchronously,
+                    TaskScheduler.Default);
             }
             catch (OperationCanceledException)
             {
+                if (pipe is not null)
+                {
+                    await pipe.DisposeAsync().ConfigureAwait(false);
+                }
+
                 break;
             }
             catch (IOException)
             {
+                if (pipe is not null)
+                {
+                    await pipe.DisposeAsync().ConfigureAwait(false);
+                }
+
                 await Task.Delay(100, _cts.Token).ConfigureAwait(false);
             }
             catch (UnauthorizedAccessException)
             {
+                if (pipe is not null)
+                {
+                    await pipe.DisposeAsync().ConfigureAwait(false);
+                }
+
                 await Task.Delay(200, _cts.Token).ConfigureAwait(false);
             }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                if (pipe is not null)
+                {
+                    await pipe.DisposeAsync().ConfigureAwait(false);
+                }
+
+                await Task.Delay(100, _cts.Token).ConfigureAwait(false);
+            }
+        }
+    }
+
+    private async Task HandleConnectionSafeAsync(NamedPipeServerStream pipe)
+    {
+        try
+        {
+            await HandleConnectionAsync(pipe, _cts.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            // Client disconnected, idled out or server shutdown.
+        }
+        catch (IOException)
+        {
+            // Broken pipe / abrupt client disconnect.
+        }
+        catch (ObjectDisposedException)
+        {
+            // Shutdown raced the underlying stream.
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            // Keep malformed/failed clients isolated from the accept loop.
+        }
+        finally
+        {
+            Interlocked.Decrement(ref _activeConnections);
+            await pipe.DisposeAsync().ConfigureAwait(false);
         }
     }
 
@@ -527,77 +662,174 @@ public sealed class McpPipeServer : IAsyncDisposable
     {
         using var reader = new StreamReader(pipe, new UTF8Encoding(false), detectEncodingFromByteOrderMarks: false, bufferSize: 4096, leaveOpen: true);
         using var writer = new StreamWriter(pipe, new UTF8Encoding(false), bufferSize: 4096, leaveOpen: true) { AutoFlush = true };
+        using var idleCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var buffer = new BufferedCharReader();
         while (!cancellationToken.IsCancellationRequested)
         {
-            string? line = await ReadBoundedLineAsync(reader, cancellationToken).ConfigureAwait(false);
+            idleCts.CancelAfter(_idleTimeoutMs);
+            (string? line, bool closeAfterResponse) = await ReadBoundedLineAsync(
+                reader,
+                buffer,
+                idleCts,
+                _idleTimeoutMs,
+                cancellationToken).ConfigureAwait(false);
             if (line is null)
             {
                 break;
             }
 
+            idleCts.CancelAfter(Timeout.Infinite);
             string? response = await _protocol.HandleLineAsync(line, _data, cancellationToken).ConfigureAwait(false);
             if (response is not null)
             {
-                await writer.WriteLineAsync(response).ConfigureAwait(false);
+                await writer.WriteLineAsync(response.AsMemory(), cancellationToken).ConfigureAwait(false);
+            }
+
+            if (closeAfterResponse)
+            {
+                break;
             }
         }
     }
 
-    private static async Task<string?> ReadBoundedLineAsync(StreamReader reader, CancellationToken cancellationToken)
+    private sealed class BufferedCharReader
+    {
+        public char[] Buffer { get; } = new char[4096];
+
+        public int Position { get; set; }
+
+        public int Length { get; set; }
+    }
+
+    private static async Task<(string? Line, bool Close)> ReadBoundedLineAsync(
+        StreamReader reader,
+        BufferedCharReader buffered,
+        CancellationTokenSource idleCts,
+        int idleTimeoutMs,
+        CancellationToken shutdownToken)
     {
         var builder = new StringBuilder();
-        var buffer = new char[1];
+        bool oversized = false;
+        int totalChars = 0;
         while (true)
         {
-            int read = await reader.ReadAsync(buffer.AsMemory(0, 1), cancellationToken).ConfigureAwait(false);
-            if (read == 0)
+            if (buffered.Position >= buffered.Length)
             {
-                return builder.Length == 0 ? null : builder.ToString();
+                try
+                {
+                    idleCts.CancelAfter(idleTimeoutMs);
+                    buffered.Length = await reader.ReadAsync(buffered.Buffer.AsMemory(0, buffered.Buffer.Length), idleCts.Token).ConfigureAwait(false);
+                    buffered.Position = 0;
+                    if (buffered.Length == 0)
+                    {
+                        return builder.Length == 0 && !oversized ? (null, false) : (ToLine(builder, oversized), true);
+                    }
+
+                    idleCts.CancelAfter(idleTimeoutMs);
+                }
+                catch (OperationCanceledException) when (!shutdownToken.IsCancellationRequested)
+                {
+                    // Idle client: close this connection without affecting other clients.
+                    return (null, true);
+                }
             }
 
-            char c = buffer[0];
+            char c = buffered.Buffer[buffered.Position++];
+            totalChars++;
             if (c == '\n')
             {
-                return builder.ToString().TrimEnd('\r');
+                return (ToLine(builder, oversized), false);
             }
 
-            if (builder.Length >= McpProtocol.MaxRequestBytes)
+            if (c == '\r' && buffered.Position < buffered.Length && buffered.Buffer[buffered.Position] == '\n')
             {
-                // Drain until newline and return an oversized marker so the protocol can reject explicitly.
-                while (true)
-                {
-                    int drain = await reader.ReadAsync(buffer.AsMemory(0, 1), cancellationToken).ConfigureAwait(false);
-                    if (drain == 0 || buffer[0] == '\n')
-                    {
-                        break;
-                    }
-                }
-
-                return new string(' ', McpProtocol.MaxRequestBytes + 1);
+                buffered.Position++;
+                return (ToLine(builder, oversized), false);
             }
 
-            builder.Append(c);
+            if (!oversized)
+            {
+                if (builder.Length >= McpProtocol.MaxRequestBytes || totalChars > MaxDrainChars)
+                {
+                    oversized = true;
+                    builder.Clear();
+                }
+                else
+                {
+                    builder.Append(c);
+                }
+            }
+            else if (totalChars > MaxDrainChars)
+            {
+                // Malicious client streams without a newline; respond once and close.
+                return (new string(' ', McpProtocol.MaxRequestBytes + 1), true);
+            }
         }
     }
 
-    public async ValueTask DisposeAsync()
+    private static string ToLine(StringBuilder builder, bool oversized)
     {
-        if (_disposed)
+        if (oversized)
         {
-            return;
+            return new string(' ', McpProtocol.MaxRequestBytes + 1);
         }
 
-        _disposed = true;
-        _cts.Cancel();
-        if (_loop is not null)
+        if (builder.Length > 0 && builder[^1] == '\r')
+        {
+            builder.Length--;
+        }
+
+        return builder.ToString();
+    }
+
+    public ValueTask DisposeAsync()
+    {
+        Task dispose;
+        lock (_gate)
+        {
+            _disposeTask ??= DisposeCoreAsync();
+            dispose = _disposeTask;
+        }
+
+        return new ValueTask(dispose);
+    }
+
+    private async Task DisposeCoreAsync()
+    {
+        if (Interlocked.Exchange(ref _disposed, 1) == 0)
+        {
+            _cts.Cancel();
+        }
+
+        Task? loop;
+        Task[] connections;
+        lock (_gate)
+        {
+            loop = _loop;
+            connections = [.. _connections];
+        }
+
+        if (loop is not null)
         {
             try
             {
-                await _loop.ConfigureAwait(false);
+                await loop.ConfigureAwait(false);
             }
-            catch (OperationCanceledException)
+            catch (Exception ex) when (ex is not OutOfMemoryException)
             {
-                // Expected shutdown.
+                // Shutdown must never surface accept-loop races.
+            }
+        }
+
+        if (connections.Length > 0)
+        {
+            try
+            {
+                await Task.WhenAll(connections).WaitAsync(TimeSpan.FromSeconds(2)).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                // Bounded shutdown: abandoned clients cannot hold exit indefinitely.
             }
         }
 

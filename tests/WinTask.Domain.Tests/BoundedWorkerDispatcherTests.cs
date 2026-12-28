@@ -42,7 +42,7 @@ public sealed class BoundedWorkerDispatcherTests
         await Assert.That(dispatcher.QueueDepth).IsEqualTo(2);
 
         Task<int> rejected = dispatcher.RunAsync(() => 1);
-        await Assert.That(async () => await rejected).Throws<InvalidOperationException>();
+        await Assert.That(async () => await rejected).Throws<WorkQueueFullException>();
         await Assert.That(dispatcher.RejectedTasks).IsEqualTo(1);
 
         release.Set();

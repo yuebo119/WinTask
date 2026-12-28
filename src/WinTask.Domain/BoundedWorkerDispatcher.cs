@@ -25,6 +25,24 @@ public enum WorkDomain
     Rules = 14,
 }
 
+/// <summary>Raised when a bounded work domain has no free queue slot; callers map it to E_BUSY.</summary>
+public sealed class WorkQueueFullException : InvalidOperationException
+{
+    public WorkQueueFullException(string domain, int queueDepth, int queueCapacity)
+        : base("有界后台任务队列已满：" + domain)
+    {
+        Domain = domain;
+        QueueDepth = queueDepth;
+        QueueCapacity = queueCapacity;
+    }
+
+    public string Domain { get; }
+
+    public int QueueDepth { get; }
+
+    public int QueueCapacity { get; }
+}
+
 /// <summary>
 /// Fixed-size worker pool with a bounded queue, explicit rejection on overflow, cancellation before
 /// start, and result suppression when the caller cancels while a blocking call is still running.
@@ -108,7 +126,7 @@ public sealed class BoundedWorkerDispatcher : IDisposable
             if (_queue.Count >= _queueCapacity)
             {
                 Interlocked.Increment(ref _rejected);
-                return Task.FromException<T>(new InvalidOperationException("有界后台任务队列已满：" + _name));
+                return Task.FromException<T>(new WorkQueueFullException(_name, _queue.Count, _queueCapacity));
             }
 
             _queue.Enqueue(new WorkItem(

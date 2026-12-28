@@ -114,4 +114,5 @@ public static class WinTaskErrorCodes
     public const string WaitChainAccessDenied = "E_WCT_ACCESS_DENIED";
     public const string McpRejected = "E_MCP_REJECTED";
     public const string ReadOnly = "E_READ_ONLY";
+    public const string Busy = "E_BUSY";
 }

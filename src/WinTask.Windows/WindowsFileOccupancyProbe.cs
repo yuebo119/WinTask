@@ -38,13 +38,20 @@ public sealed unsafe class WindowsFileOccupancyProbe : IFileOccupancyProbe
         IProgress<FileOccupancyProgress>? progress = null,
         CancellationToken cancellationToken = default)
     {
-        // Path probing and directory enumeration are synchronous filesystem work; run the whole
-        // preflight on the file-occupancy work domain before the caller can observe any blocking.
-        ValueTask<Result<FileOccupancyResult>> pending = await DedicatedAsync.RunAsync(
-            WorkDomain.FileOccupancy,
-            () => QueryCoreAsync(path, includeChildren, allowHandleScan, progress, cancellationToken),
-            cancellationToken).ConfigureAwait(false);
-        return await pending.ConfigureAwait(false);
+        // Path probing, directory enumeration, Restart Manager and the in-process handle scan all
+        // run on the dedicated file-occupancy worker without re-entering the same bounded queue.
+        try
+        {
+            ValueTask<Result<FileOccupancyResult>> pending = await DedicatedAsync.RunAsync(
+                WorkDomain.FileOccupancy,
+                () => QueryCoreAsync(path, includeChildren, allowHandleScan, progress, cancellationToken),
+                cancellationToken).ConfigureAwait(false);
+            return await pending.ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is WorkQueueFullException or ObjectDisposedException)
+        {
+            return DedicatedAsync.MapFailure<FileOccupancyResult>(ex, "occupancy");
+        }
     }
 
     private async ValueTask<Result<FileOccupancyResult>> QueryCoreAsync(
@@ -100,10 +107,7 @@ public sealed unsafe class WindowsFileOccupancyProbe : IFileOccupancyProbe
         {
             try
             {
-                List<FileOccupant> rmOccupants = await DedicatedAsync.RunAsync(
-                    WorkDomain.FileOccupancy,
-                    () => QueryRestartManager(files, unqueryable, cancellationToken),
-                    cancellationToken).ConfigureAwait(false);
+                List<FileOccupant> rmOccupants = QueryRestartManager(files, unqueryable, cancellationToken);
                 foreach (FileOccupant occupant in rmOccupants)
                 {
                     if (seenPids.Add((occupant.Pid, occupant.Source)))
@@ -375,18 +379,15 @@ public sealed unsafe class WindowsFileOccupancyProbe : IFileOccupancyProbe
         string? helper = ResolveHelperPath();
         if (helper is null)
         {
-            return await DedicatedAsync.RunAsync(WorkDomain.FileOccupancy, () =>
+            var list = new List<FileOccupant>();
+            bool partial = WindowsFileHandleScanner.Scan(path, includeChildren, occupant =>
             {
-                var list = new List<FileOccupant>();
-                bool partial = WindowsFileHandleScanner.Scan(path, includeChildren, occupant =>
+                lock (list)
                 {
-                    lock (list)
-                    {
-                        list.Add(occupant);
-                    }
-                }, cancellationToken);
-                return (list, partial, false, (string?)null);
-            }, cancellationToken).ConfigureAwait(false);
+                    list.Add(occupant);
+                }
+            }, cancellationToken);
+            return (list, partial, false, (string?)null);
         }
 
         var occupants = new List<FileOccupant>();

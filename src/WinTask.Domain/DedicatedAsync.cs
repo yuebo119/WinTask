@@ -33,4 +33,67 @@ public static class DedicatedAsync
         ArgumentNullException.ThrowIfNull(action);
         return BoundedWorkers.Get(domain).RunAsync(action, cancellationToken);
     }
+
+    /// <summary>Runs a Result-returning worker action and converts scheduling failures to structured errors.</summary>
+    public static async Task<Result<T>> RunResultAsync<T>(
+        WorkDomain domain,
+        Func<Result<T>> action,
+        string stage,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            return await BoundedWorkers.Get(domain).RunAsync(action, cancellationToken).ConfigureAwait(false);
+        }
+        catch (WorkQueueFullException)
+        {
+            return Result<T>.Failure(WinTaskErrorCodes.Busy, "后台任务队列繁忙，请稍后重试", stage);
+        }
+        catch (ObjectDisposedException)
+        {
+            return Result<T>.Failure(WinTaskErrorCodes.InvalidState, "后台工作域已释放", stage);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return Result<T>.Failure(WinTaskErrorCodes.Cancelled, "操作已取消", stage);
+        }
+    }
+
+    /// <summary>Runs a CommandOutcome-returning worker action and converts scheduling failures to structured errors.</summary>
+    public static async Task<CommandOutcome> RunOutcomeAsync(
+        WorkDomain domain,
+        Func<CommandOutcome> action,
+        string stage,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            return await BoundedWorkers.Get(domain).RunAsync(action, cancellationToken).ConfigureAwait(false);
+        }
+        catch (WorkQueueFullException)
+        {
+            return CommandOutcome.Fail(WinTaskErrorCodes.Busy, "后台任务队列繁忙，请稍后重试", stage);
+        }
+        catch (ObjectDisposedException)
+        {
+            return CommandOutcome.Fail(WinTaskErrorCodes.InvalidState, "后台工作域已释放", stage);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return CommandOutcome.Fail(WinTaskErrorCodes.Cancelled, "操作已取消", stage);
+        }
+    }
+
+    /// <summary>Maps a scheduling failure from a worker domain to the shared structured error vocabulary.</summary>
+    public static Result<T> MapFailure<T>(Exception exception, string stage)
+    {
+        ArgumentNullException.ThrowIfNull(exception);
+        return exception switch
+        {
+            WorkQueueFullException => Result<T>.Failure(WinTaskErrorCodes.Busy, "后台任务队列繁忙，请稍后重试", stage),
+            ObjectDisposedException => Result<T>.Failure(WinTaskErrorCodes.InvalidState, "后台工作域已释放", stage),
+            OperationCanceledException => Result<T>.Failure(WinTaskErrorCodes.Cancelled, "操作已取消", stage),
+            _ => Result<T>.Failure(WinTaskErrorCodes.SourceFailed, exception.GetType().Name, stage),
+        };
+    }
 }

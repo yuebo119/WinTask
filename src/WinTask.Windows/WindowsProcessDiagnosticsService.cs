@@ -21,22 +21,34 @@ public sealed unsafe class WindowsProcessDiagnosticsService : IProcessDiagnostic
     private const uint MiniDumpNormal = 0x00000000;
     private const uint MiniDumpWithFullMemory = 0x00000002;
 
-    public ValueTask<Result<ProcessDumpResult>> CreateDumpAsync(ProcessDumpRequest request, CancellationToken cancellationToken = default)
+    public async ValueTask<Result<ProcessDumpResult>> CreateDumpAsync(ProcessDumpRequest request, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (string.IsNullOrWhiteSpace(request.OutputPath))
         {
-            return ValueTask.FromResult(Result<ProcessDumpResult>.Failure(WinTaskErrorCodes.InvalidArgument, "转储保存路径为空", "dump"));
+            return Result<ProcessDumpResult>.Failure(WinTaskErrorCodes.InvalidArgument, "转储保存路径为空", "dump");
         }
 
-        return new ValueTask<Result<ProcessDumpResult>>(DedicatedAsync.RunAsync(WorkDomain.ProcessDump, () => CreateDumpCore(request), cancellationToken));
+        return await DedicatedAsync.RunResultAsync(
+            WorkDomain.ProcessDump,
+            () => CreateDumpCore(request),
+            "dump",
+            cancellationToken).ConfigureAwait(false);
     }
 
-    public ValueTask<Result<UacVirtualizationInfo>> QueryVirtualizationAsync(ProcessKey key, CancellationToken cancellationToken = default) =>
-        new(DedicatedAsync.RunAsync(WorkDomain.Management, () => QueryVirtualizationCore(key), cancellationToken));
+    public async ValueTask<Result<UacVirtualizationInfo>> QueryVirtualizationAsync(ProcessKey key, CancellationToken cancellationToken = default) =>
+        await DedicatedAsync.RunResultAsync(
+            WorkDomain.Management,
+            () => QueryVirtualizationCore(key),
+            "uac-virtualization",
+            cancellationToken).ConfigureAwait(false);
 
     public ValueTask<CommandOutcome> SetVirtualizationAsync(ProcessKey key, bool enabled, CancellationToken cancellationToken = default) =>
-        new(DedicatedAsync.RunAsync(WorkDomain.Management, () => SetVirtualizationCore(key, enabled), cancellationToken));
+        new(DedicatedAsync.RunOutcomeAsync(
+            WorkDomain.Management,
+            () => SetVirtualizationCore(key, enabled),
+            "uac-virtualization",
+            cancellationToken));
 
     private static Result<ProcessDumpResult> CreateDumpCore(ProcessDumpRequest request)
     {

@@ -46,6 +46,10 @@ public sealed unsafe class WindowsWaitChainProbe : IWaitChainProbe
 
             return await task.ConfigureAwait(false);
         }
+        catch (WorkQueueFullException ex)
+        {
+            return DedicatedAsync.MapFailure<WaitChainResult>(ex, "wct");
+        }
         catch (OperationCanceledException)
         {
             return Result<WaitChainResult>.Failure(WinTaskErrorCodes.Cancelled, "等待链查询已取消", "wct");

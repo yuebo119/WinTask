@@ -43,6 +43,8 @@ public sealed unsafe class EtwNetworkSource : IPerProcessNetworkSource, IRateBas
     // The ETW session name is process-wide; a second local instance must not stop the first
     // instance's live session. Cross-process stale sessions are still cleaned up on StartTrace.
     private static EtwNetworkSource? s_sessionOwner;
+
+    internal static int ActiveSessionCount => Volatile.Read(ref s_sessionOwner) is null ? 0 : 1;
     private readonly Lock _gate = new();
     private readonly Lock _counterGate = new();
     private readonly TimeProvider _timeProvider;

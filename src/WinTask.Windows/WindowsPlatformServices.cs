@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using WinTask.Domain;
 
@@ -92,22 +93,70 @@ public sealed class WindowsPlatformServices : IDisposable
 
     public bool IsElevated => WindowsNative.IsProcessElevated();
 
-    private int _disposeRequested;
+    private readonly Lock _disposeGate = new();
+    private bool[]? _disposeDone;
+    private IReadOnlyList<string> _disposeErrors = [];
+
+    /// <summary>Optional test-only steps prepended to disposal to exercise slow/failing adapters.</summary>
+    internal IReadOnlyList<(string Name, Action Dispose)>? LeadingDisposeSteps { get; init; }
+
+    public IReadOnlyList<string> DisposeErrors
+    {
+        get
+        {
+            lock (_disposeGate)
+            {
+                return _disposeErrors;
+            }
+        }
+    }
 
     public void Dispose()
     {
-        if (Interlocked.Exchange(ref _disposeRequested, 1) != 0)
+        lock (_disposeGate)
         {
-            return;
-        }
+            var steps = new List<(string Name, Action Dispose)>();
+            if (LeadingDisposeSteps is { Count: > 0 } testSteps)
+            {
+                steps.AddRange(testSteps);
+            }
 
-        // Reverse dependency order: consumers stop before the shared snapshot source is released.
-        BluetoothSource.Dispose();
-        ProcessLifecycleSource.Dispose();
-        EtwNetworkSource.Dispose();
-        DiskSource.Dispose();
-        WorkUnitSource.Dispose();
-        GpuSource.Dispose();
-        SnapshotSource.Dispose();
+            // Reverse dependency order: consumers stop before the shared snapshot source is released.
+            steps.Add(("bluetooth", BluetoothSource.Dispose));
+            steps.Add(("etw-process", ProcessLifecycleSource.Dispose));
+            steps.Add(("etw-network", EtwNetworkSource.Dispose));
+            steps.Add(("disk", DiskSource.Dispose));
+            steps.Add(("workunit", WorkUnitSource.Dispose));
+            steps.Add(("gpu", GpuSource.Dispose));
+            steps.Add(("snapshot", SnapshotSource.Dispose));
+            _disposeDone ??= new bool[steps.Count];
+            if (_disposeDone.Length != steps.Count)
+            {
+                Array.Resize(ref _disposeDone, steps.Count);
+            }
+
+            var errors = new List<string>();
+            for (int i = 0; i < steps.Count; i++)
+            {
+                if (_disposeDone[i])
+                {
+                    continue;
+                }
+
+                try
+                {
+                    steps[i].Dispose();
+                    _disposeDone[i] = true;
+                }
+                catch (Exception ex) when (ex is not OutOfMemoryException)
+                {
+                    // Keep releasing the remaining adapters; expose the failure for diagnostics and
+                    // allow a later Dispose call to retry only the failed steps.
+                    errors.Add(steps[i].Name + ":" + ex.GetType().Name);
+                }
+            }
+
+            _disposeErrors = errors;
+        }
     }
 }

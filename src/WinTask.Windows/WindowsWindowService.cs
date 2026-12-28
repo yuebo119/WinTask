@@ -105,7 +105,14 @@ public sealed unsafe class WindowsWindowService : IWindowService
 
     public async ValueTask<Result<IReadOnlyList<WindowInfo>>> QueryForProcessAsync(ProcessKey key, CancellationToken cancellationToken = default)
     {
-        return await DedicatedAsync.RunAsync(WorkDomain.Management, () => QueryForProcessCore(key, cancellationToken), cancellationToken).ConfigureAwait(false);
+        try
+        {
+            return await DedicatedAsync.RunAsync(WorkDomain.Management, () => QueryForProcessCore(key, cancellationToken), cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is WorkQueueFullException or ObjectDisposedException)
+        {
+            return DedicatedAsync.MapFailure<IReadOnlyList<WindowInfo>>(ex, "window-query");
+        }
     }
 
     public async ValueTask<Result<WindowInfo?>> PickWindowAsync(CancellationToken cancellationToken = default)
@@ -114,6 +121,10 @@ public sealed unsafe class WindowsWindowService : IWindowService
         {
             WindowInfo? picked = await DedicatedAsync.RunAsync(WorkDomain.WindowPicker, () => PickCore(cancellationToken), cancellationToken).ConfigureAwait(false);
             return Result<WindowInfo?>.Success(picked);
+        }
+        catch (WorkQueueFullException ex)
+        {
+            return DedicatedAsync.MapFailure<WindowInfo?>(ex, "picker");
         }
         catch (OperationCanceledException)
         {
