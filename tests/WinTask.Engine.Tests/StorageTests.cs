@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Threading.Tasks;
 using WinTask.Domain;
@@ -521,6 +522,52 @@ public sealed class StorageTests : IDisposable
         await Assert.That(File.Exists(nearMissPrefix)).IsTrue();
         await Assert.That(File.Exists(nearMissUpper)).IsTrue();
         await Assert.That(File.Exists(nearMissNative)).IsTrue();
+    }
+
+    [Test]
+    public async Task Concurrent_settings_saves_coalesce_and_latest_snapshot_wins()
+    {
+        string path = PathFor("concurrent-settings.json");
+        var store = new SettingsStore(path);
+        var tasks = new List<Task<Result<AppSettings>>>();
+        double lastWidth = PerformanceSettings.DefaultStatsWidth;
+        for (int i = 0; i < 24; i++)
+        {
+            var settings = new AppSettings();
+            lastWidth = PerformanceSettings.MinStatsWidth + (i * 4);
+            settings.Performance.StatsWidth = lastWidth;
+            settings.Appearance.Theme = i % 2 == 0 ? AppTheme.Dark : AppTheme.Light;
+            tasks.Add(store.SaveAsync(settings).AsTask());
+        }
+
+        Result<AppSettings>[] results = await Task.WhenAll(tasks);
+        foreach (Result<AppSettings> result in results)
+        {
+            await Assert.That(result.IsSuccess).IsTrue();
+        }
+
+        AppSettings loaded = store.Load();
+        await Assert.That(loaded.Performance.StatsWidth).IsEqualTo(lastWidth);
+        await Assert.That(Directory.GetFiles(_directory, "*.tmp-*")).IsEmpty();
+        await Assert.That(store.WritesCompleted).IsBetween(1L, 24L);
+    }
+
+    [Test]
+    public async Task Oversized_settings_save_leaves_previous_file_intact()
+    {
+        string path = PathFor("settings-size-guard.json");
+        var store = new SettingsStore(path);
+        var original = new AppSettings();
+        original.Appearance.Theme = AppTheme.Dark;
+        await Assert.That((await store.SaveAsync(original)).IsSuccess).IsTrue();
+
+        var huge = new AppSettings();
+        huge.Mcp.PipeName = new string('x', (int)SettingsStore.MaxSettingsBytes + 1024);
+        Result<AppSettings> result = await store.SaveAsync(huge);
+        await Assert.That(result.IsSuccess).IsFalse();
+        await Assert.That(result.Error!.Code).IsEqualTo(WinTaskErrorCodes.InvalidArgument);
+        await Assert.That(store.Load().Appearance.Theme).IsEqualTo(AppTheme.Dark);
+        await Assert.That(Directory.GetFiles(_directory, "*.tmp-*")).IsEmpty();
     }
 
     [Test]

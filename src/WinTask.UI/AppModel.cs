@@ -501,6 +501,9 @@ public sealed partial class AppModel
 
     public AppSettings Settings { get; private set; }
 
+    /// <summary>Last settings persistence failure message, or null after a successful save.</summary>
+    public string? LastSettingsSaveError { get; private set; }
+
     public bool AutoSave { get; set; } = true;
 
     internal bool IsDisposed => Volatile.Read(ref _disposed) != 0;
@@ -1870,11 +1873,13 @@ public sealed partial class AppModel
         await _saveGate.WaitAsync().ConfigureAwait(false);
         try
         {
-            await Runtime.SettingsStore.SaveAsync(Settings).ConfigureAwait(false);
+            Result<AppSettings> result = await Runtime.SettingsStore.SaveAsync(Settings).ConfigureAwait(false);
+            LastSettingsSaveError = result.IsSuccess ? null : result.Error?.Message ?? "设置保存失败";
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            // Persistence failures are non-fatal; defaults remain in memory.
+            // Persistence failures are non-fatal; defaults remain in memory and the error is observable.
+            LastSettingsSaveError = ex.GetType().Name;
         }
         finally
         {

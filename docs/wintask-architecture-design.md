@@ -317,7 +317,7 @@ public sealed record ProcessSample(
 
 - 统一文件名 **`settings.json`**（位于 `%LOCALAPPDATA%\WinTask\`，ACL 限制当前用户）；源生成 JSON、原子写（临时文件 + 替换）；
 - 只保存非默认值；字段带版本，旧版本可迁移；设置 13 分类（外观/进程/启动与后台/组件/刷新/权限/历史/清理/提醒/规则/语言/更新/关于）schema/默认值/非法值归一化由设置模型测试覆盖；规则文件 `rules.json` 独立原子写；
-- 设置写在后台，退出前 flush；列宽/列顺序/窗口位置/Sheet 与侧栏尺寸属于界面偏好，不写敏感信息。
+- 设置在调用线程捕获归一化不可变快照，由 `SettingsStore` 单写者队列合并待写请求并在后台工作域原子落盘；退出前 flush；保存失败返回结构化 `Result` 并在 `AppModel.LastSettingsSaveError` 可观察；列宽/列顺序/窗口位置/Sheet 与侧栏尺寸属于界面偏好，不写敏感信息。
 
 ### 6.2 历史（0.3.0，默认 7 天）
 

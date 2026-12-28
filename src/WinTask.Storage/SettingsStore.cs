@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Text;
 using System.Text.Json;
@@ -29,7 +30,11 @@ public sealed class SettingsStore : ISettingsStore
 {
     public const long MaxSettingsBytes = 1024 * 1024;
 
-    private readonly SemaphoreSlim _saveGate = new(1, 1);
+    private readonly Lock _queueGate = new();
+    private SaveRequest? _pendingSave;
+    private bool _draining;
+    private long _saveSequence;
+    private long _writesCompleted;
     private readonly string _filePath;
     private readonly string _corruptBackupPath;
 
@@ -40,6 +45,8 @@ public sealed class SettingsStore : ISettingsStore
     }
 
     public string FilePath => _filePath;
+
+    internal long WritesCompleted => Interlocked.Read(ref _writesCompleted);
 
     public string? LastCorruptionReason { get; private set; }
 
@@ -116,69 +123,190 @@ public sealed class SettingsStore : ISettingsStore
         }
     }
 
-    /// <summary>Atomically writes settings (temp file + replace) and returns a structured failure on IO errors.</summary>
-    public async ValueTask<Result<AppSettings>> SaveAsync(AppSettings settings, CancellationToken cancellationToken = default)
+    /// <summary>
+    /// Captures a normalized immutable snapshot synchronously, then queues it to a coalescing
+    /// single writer. Pending older requests are superseded by the newest snapshot while in-flight
+    /// writes finish in order; disk IO never runs on the caller/UI thread.
+    /// </summary>
+    public ValueTask<Result<AppSettings>> SaveAsync(AppSettings settings, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(settings);
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return ValueTask.FromCanceled<Result<AppSettings>>(cancellationToken);
+        }
 
-        // Serialize inside the single-writer gate so an older concurrent request cannot be captured
-        // before a newer one and overwrite it after the newer write completes.
-        await _saveGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        AppSettings snapshot;
+        byte[] bytes;
         try
         {
-            AppSettings normalized = settings.Normalize();
-            string json;
+            byte[] raw = JsonSerializer.SerializeToUtf8Bytes(settings, SettingsJsonContext.Default.AppSettings);
+            AppSettings? cloned = JsonSerializer.Deserialize(raw, SettingsJsonContext.Default.AppSettings);
+            if (cloned is null)
+            {
+                return ValueTask.FromResult(Result<AppSettings>.Failure(WinTaskErrorCodes.InvalidArgument, "settings snapshot is null", "serialize"));
+            }
+
+            snapshot = cloned.Normalize();
+            bytes = JsonSerializer.SerializeToUtf8Bytes(snapshot, SettingsJsonContext.Default.AppSettings);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            return ValueTask.FromResult(Result<AppSettings>.Failure(WinTaskErrorCodes.InvalidArgument, ex.GetType().Name, "serialize"));
+        }
+
+        if (bytes.Length > MaxSettingsBytes)
+        {
+            return ValueTask.FromResult(Result<AppSettings>.Failure(WinTaskErrorCodes.InvalidArgument, "settings exceed 1 MB", "serialize"));
+        }
+
+        var completion = new TaskCompletionSource<Result<AppSettings>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        lock (_queueGate)
+        {
+            if (_pendingSave is { } pending)
+            {
+                // Coalesce older pending snapshots into the newest one; their callers complete
+                // with the result of the write that supersedes them.
+                pending.Waiters.Add(completion);
+                _pendingSave = new SaveRequest(
+                    Interlocked.Increment(ref _saveSequence),
+                    bytes,
+                    snapshot,
+                    cancellationToken,
+                    pending.Waiters);
+            }
+            else
+            {
+                _pendingSave = new SaveRequest(
+                    Interlocked.Increment(ref _saveSequence),
+                    bytes,
+                    snapshot,
+                    cancellationToken,
+                    [completion]);
+            }
+
+            if (!_draining)
+            {
+                _draining = true;
+                _ = DrainSavesAsync();
+            }
+        }
+
+        return new ValueTask<Result<AppSettings>>(completion.Task);
+    }
+
+    private async Task DrainSavesAsync()
+    {
+        while (true)
+        {
+            SaveRequest? request;
+            lock (_queueGate)
+            {
+                request = _pendingSave;
+                _pendingSave = null;
+                if (request is null)
+                {
+                    _draining = false;
+                    return;
+                }
+            }
+
+            Result<AppSettings> result;
             try
             {
-                json = JsonSerializer.Serialize(normalized, SettingsJsonContext.Default.AppSettings);
+                result = await DedicatedAsync.RunAsync(
+                    WorkDomain.General,
+                    () => WriteSnapshot(request),
+                    CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (request.CancellationToken.IsCancellationRequested)
+            {
+                foreach (TaskCompletionSource<Result<AppSettings>> waiter in request.Waiters)
+                {
+                    waiter.TrySetCanceled(request.CancellationToken);
+                }
+
+                continue;
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
-                return Result<AppSettings>.Failure(WinTaskErrorCodes.InvalidArgument, ex.GetType().Name, "serialize");
+                result = Result<AppSettings>.Failure(WinTaskErrorCodes.SourceFailed, ex.GetType().Name, "save");
             }
 
-            byte[] bytes = Encoding.UTF8.GetBytes(json);
-            if (bytes.Length > MaxSettingsBytes)
+            foreach (TaskCompletionSource<Result<AppSettings>> waiter in request.Waiters)
             {
-                return Result<AppSettings>.Failure(WinTaskErrorCodes.InvalidArgument, "settings exceed 1 MB", "serialize");
-            }
-
-            string? directory = Path.GetDirectoryName(Path.GetFullPath(_filePath));
-            if (!string.IsNullOrEmpty(directory))
-            {
-                Directory.CreateDirectory(directory);
-            }
-
-            string tempPath = _filePath + ".tmp-" + Guid.NewGuid().ToString("N");
-            try
-            {
-                await using (var stream = new FileStream(tempPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 4096, FileOptions.WriteThrough))
-                {
-                    await stream.WriteAsync(bytes, cancellationToken).ConfigureAwait(false);
-                    await stream.FlushAsync(cancellationToken).ConfigureAwait(false);
-                }
-
-                if (File.Exists(_filePath))
-                {
-                    File.Replace(tempPath, _filePath, destinationBackupFileName: null, ignoreMetadataErrors: true);
-                }
-                else
-                {
-                    File.Move(tempPath, _filePath);
-                }
-
-                return Result<AppSettings>.Success(normalized);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                TryDelete(tempPath);
-                return Result<AppSettings>.Failure(WinTaskErrorCodes.SourceFailed, ex.GetType().Name, "save");
+                waiter.TrySetResult(result);
             }
         }
-        finally
+    }
+
+    private Result<AppSettings> WriteSnapshot(SaveRequest request)
+    {
+        request.CancellationToken.ThrowIfCancellationRequested();
+        string? directory = Path.GetDirectoryName(Path.GetFullPath(_filePath));
+        if (!string.IsNullOrEmpty(directory))
         {
-            _saveGate.Release();
+            Directory.CreateDirectory(directory);
         }
+
+        string tempPath = _filePath + ".tmp-" + Guid.NewGuid().ToString("N");
+        try
+        {
+            using (var stream = new FileStream(tempPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 4096, FileOptions.WriteThrough))
+            {
+                stream.Write(request.Bytes, 0, request.Bytes.Length);
+                stream.Flush(flushToDisk: true);
+            }
+
+            if (File.Exists(_filePath))
+            {
+                File.Replace(tempPath, _filePath, destinationBackupFileName: null, ignoreMetadataErrors: true);
+            }
+            else
+            {
+                File.Move(tempPath, _filePath);
+            }
+
+            Interlocked.Increment(ref _writesCompleted);
+            return Result<AppSettings>.Success(request.Snapshot);
+        }
+        catch (OperationCanceledException)
+        {
+            TryDelete(tempPath);
+            throw;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            TryDelete(tempPath);
+            return Result<AppSettings>.Failure(WinTaskErrorCodes.SourceFailed, ex.GetType().Name, "save");
+        }
+    }
+
+    private sealed class SaveRequest
+    {
+        public SaveRequest(
+            long sequence,
+            byte[] bytes,
+            AppSettings snapshot,
+            CancellationToken cancellationToken,
+            List<TaskCompletionSource<Result<AppSettings>>> waiters)
+        {
+            Sequence = sequence;
+            Bytes = bytes;
+            Snapshot = snapshot;
+            CancellationToken = cancellationToken;
+            Waiters = waiters;
+        }
+
+        public long Sequence { get; }
+
+        public byte[] Bytes { get; }
+
+        public AppSettings Snapshot { get; }
+
+        public CancellationToken CancellationToken { get; }
+
+        public List<TaskCompletionSource<Result<AppSettings>>> Waiters { get; }
     }
 
     private AppSettings Fallback(string code, string reason)
