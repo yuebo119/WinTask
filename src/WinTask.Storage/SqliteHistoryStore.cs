@@ -50,6 +50,7 @@ public sealed class SqliteHistoryStore : IHistoryStore
     private StatusCounts? _statusCountsCache;
     private long _statusQueryCount;
     private long _statusEpoch;
+    private volatile bool _writeFaultActive;
     private SqliteConnection? _writer;
     private SqliteCommand? _cmdFrame;
     private SqliteCommand? _cmdSample;
@@ -271,39 +272,44 @@ public sealed class SqliteHistoryStore : IHistoryStore
 
     private void InvalidateStatus() => Interlocked.Increment(ref _statusEpoch);
 
-    public bool TryEnqueue(HistoryWriteBatch batch)
+    public bool TryEnqueue(HistoryWriteBatch batch) => TryEnqueueWithResult(batch).Accepted;
+
+    public HistoryEnqueueResult TryEnqueueWithResult(HistoryWriteBatch batch)
     {
         ArgumentNullException.ThrowIfNull(batch);
         if (batch.IsEmpty)
         {
-            return true;
+            return new HistoryEnqueueResult(HistoryEnqueueOutcome.Accepted);
         }
 
-        if (_disposed || _readOnly)
+        if (_readOnly)
         {
-            return false;
+            return new HistoryEnqueueResult(HistoryEnqueueOutcome.Rejected);
         }
 
         lock (_gate)
         {
             if (_disposed)
             {
-                return false;
+                return new HistoryEnqueueResult(HistoryEnqueueOutcome.Closed);
             }
 
+            int evicted = 0;
             while (_queue.Count >= _queueCapacity)
             {
                 _queue.Dequeue();
                 Interlocked.Increment(ref _droppedWrites);
                 _dropsSinceFlush++;
+                evicted++;
             }
 
             _queue.Enqueue(batch);
             InvalidateStatus();
             _signal.Set();
+            return new HistoryEnqueueResult(
+                evicted > 0 ? HistoryEnqueueOutcome.Evicted : HistoryEnqueueOutcome.Accepted,
+                evicted);
         }
-
-        return true;
     }
 
     public async ValueTask<Result<bool>> FlushAsync(CancellationToken cancellationToken = default)
@@ -459,7 +465,8 @@ public sealed class SqliteHistoryStore : IHistoryStore
                 PartialData: dropped > 0 || failed > 0 || lastError is not null,
                 MinuteAggregation: counts.MinuteAggregation,
                 FailedWrites: failed,
-                RetriedWrites: Interlocked.Read(ref _retriedWrites)));
+                RetriedWrites: Interlocked.Read(ref _retriedWrites),
+                WriteFaulted: _writeFaultActive || Volatile.Read(ref _dropsSinceFlush) > 0));
         }
         catch (Exception ex) when (ex is SqliteException or IOException or UnauthorizedAccessException)
         {
@@ -1792,13 +1799,69 @@ public sealed class SqliteHistoryStore : IHistoryStore
             }
         }
 
-        // Bounded retries exhausted: count the discarded batches and keep the error observable
-        // through HistoryStatus (LastError/FailedWrites/PartialData) instead of reporting success.
+        // Grouped retries failed: isolate each batch so one poison batch cannot discard the rest.
+        int failedBatches = 0;
+        for (int b = 0; b < batches.Count; b++)
+        {
+            HistoryWriteBatch batch = batches[b];
+            bool written = false;
+            for (int attempt = 0; attempt < MaxWriteAttempts; attempt++)
+            {
+                if (attempt > 0)
+                {
+                    Interlocked.Increment(ref _retriedWrites);
+                    Thread.Sleep(10 * attempt);
+                }
+
+                try
+                {
+                    long started = Stopwatch.GetTimestamp();
+                    WriteBatches([batch]);
+                    if (WriteTimingObserver is { } observer)
+                    {
+                        observer(Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+                    }
+
+                    Interlocked.Increment(ref _writtenBatches);
+                    written = true;
+                    break;
+                }
+                catch (Exception ex) when (ex is SqliteException or IOException or InvalidOperationException or UnauthorizedAccessException)
+                {
+                    lastError = TranslateException(ex, "history-write").Message;
+                    try
+                    {
+                        if (_writer is not null)
+                        {
+                            TryRollback(_writer);
+                        }
+                    }
+                    catch (Exception rollbackEx) when (rollbackEx is SqliteException or InvalidOperationException)
+                    {
+                        // Isolated batch failure remains observable; the writer connection may need a fresh attempt.
+                    }
+                }
+            }
+
+            if (!written)
+            {
+                failedBatches++;
+            }
+        }
+
+        if (failedBatches == 0)
+        {
+            _writeFaultActive = false;
+            return;
+        }
+
+        // Bounded retries exhausted even for isolated batches: count only the discarded batches.
+        _writeFaultActive = true;
         Volatile.Write(ref _lastWriteError, lastError ?? "历史写入失败");
-        Interlocked.Add(ref _failedWrites, batches.Count);
+        Interlocked.Add(ref _failedWrites, failedBatches);
         lock (_gate)
         {
-            _failuresSinceFlush += batches.Count;
+            _failuresSinceFlush += failedBatches;
         }
     }
 
@@ -1826,6 +1889,10 @@ public sealed class SqliteHistoryStore : IHistoryStore
         {
             _failuresSinceFlush = 0;
             _dropsSinceFlush = 0;
+        }
+        else
+        {
+            _writeFaultActive = false;
         }
     }
 

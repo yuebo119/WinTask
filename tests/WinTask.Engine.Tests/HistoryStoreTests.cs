@@ -253,6 +253,70 @@ public sealed class HistoryStoreTests : IDisposable
     }
 
     [Test]
+    public async Task Queue_reports_closed_state_and_writer_isolates_poison_batch()
+    {
+        Result<SqliteHistoryStore> opened = SqliteHistoryStore.TryOpen(DbPath, queueCapacity: 8);
+        await Assert.That(opened.IsSuccess).IsTrue();
+        SqliteHistoryStore store = opened.Value;
+        long baseTs = 1_800_500_000_000;
+        HistoryWriteBatch good1 = new(new HistoryFramePoint(baseTs, 10, 40, 8000, 16000, 0, 0, 0, 0, 0, 0, 100));
+        HistoryWriteBatch poison = new(
+            new HistoryFramePoint(baseTs + 1000, 11, 41, 8000, 16000, 0, 0, 0, 0, 0, 0, 100),
+            [new HistoryProcessSample(baseTs + 1000, Key(1), "poison", 10, 100, 0, 0, 0, null)]);
+        HistoryWriteBatch good2 = new(new HistoryFramePoint(baseTs + 2000, 12, 42, 8000, 16000, 0, 0, 0, 0, 0, 0, 100));
+        await using (var control = new SqliteConnection(new SqliteConnectionStringBuilder
+        {
+            DataSource = DbPath,
+            Mode = SqliteOpenMode.ReadWrite,
+            Pooling = false,
+        }.ToString()))
+        {
+            control.Open();
+            using SqliteCommand trigger = control.CreateCommand();
+            trigger.CommandText = "CREATE TRIGGER fail_poison BEFORE INSERT ON process_samples WHEN NEW.name = 'poison' BEGIN SELECT RAISE(ABORT, 'injected'); END;";
+            trigger.ExecuteNonQuery();
+        }
+
+        await Assert.That(store.TryEnqueueWithResult(good1).Accepted).IsTrue();
+        await Assert.That(store.TryEnqueueWithResult(poison).Accepted).IsTrue();
+        await Assert.That(store.TryEnqueueWithResult(good2).Accepted).IsTrue();
+        Result<bool> flush = await store.FlushAsync();
+        await Assert.That(flush.IsSuccess).IsFalse().Because("the poison batch must be reported instead of silently succeeding");
+
+        Result<HistoryStatus> status = await store.GetStatusAsync();
+        await Assert.That(status.IsSuccess).IsTrue();
+        await Assert.That(status.Value.FrameCount).IsEqualTo(2).Because("good batches before and after the poison batch are both committed");
+        await Assert.That(status.Value.FailedWrites).IsEqualTo(1L);
+        await Assert.That(status.Value.LastError).IsNotNull();
+        await Assert.That(status.Value.WriteFaulted).IsTrue();
+
+        await using (var control = new SqliteConnection(new SqliteConnectionStringBuilder
+        {
+            DataSource = DbPath,
+            Mode = SqliteOpenMode.ReadWrite,
+            Pooling = false,
+        }.ToString()))
+        {
+            control.Open();
+            using SqliteCommand drop = control.CreateCommand();
+            drop.CommandText = "DROP TRIGGER fail_poison;";
+            drop.ExecuteNonQuery();
+        }
+
+        await store.AppendAsync(good2 with { Frame = good2.Frame! with { TimestampUnixMs = baseTs + 3000 } });
+        Result<HistoryStatus> recovered = await store.GetStatusAsync();
+        await Assert.That(recovered.IsSuccess).IsTrue();
+        await Assert.That(recovered.Value.LastError).IsNotNull().Because("cumulative error remains observable");
+        await Assert.That(recovered.Value.WriteFaulted).IsFalse().Because("the current write path has recovered");
+        await Assert.That(recovered.Value.FailedWrites).IsEqualTo(1L).Because("cumulative failure count survives recovery");
+
+        await store.DisposeAsync();
+        HistoryEnqueueResult closed = store.TryEnqueueWithResult(good1);
+        await Assert.That(closed.Outcome).IsEqualTo(HistoryEnqueueOutcome.Closed);
+        await Assert.That(closed.Accepted).IsFalse();
+    }
+
+    [Test]
     public async Task Store_downsamples_wide_ranges_and_marks_resolution()
     {
         Result<SqliteHistoryStore> opened = SqliteHistoryStore.TryOpen(DbPath);

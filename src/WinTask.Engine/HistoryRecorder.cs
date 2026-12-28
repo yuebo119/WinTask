@@ -356,9 +356,14 @@ public sealed class HistoryRecorder : IDisposable
         _pendingLifecycle.Clear();
         _pendingEvents.Clear();
         long enqueueStart = Stopwatch.GetTimestamp();
-        bool enqueued = _store.TryEnqueue(new HistoryWriteBatch(frame, samplesCopy, lifecycle, pendingEvents));
+        HistoryEnqueueResult enqueueResult = _store.TryEnqueueWithResult(new HistoryWriteBatch(frame, samplesCopy, lifecycle, pendingEvents));
         _meters?.HistoryEnqueueMs.Add(Stopwatch.GetElapsedTime(enqueueStart).TotalMilliseconds);
-        if (!enqueued)
+        for (int i = 0; i < enqueueResult.EvictedCount; i++)
+        {
+            _meters?.RecordQueueDrop();
+        }
+
+        if (!enqueueResult.Accepted)
         {
             _meters?.RecordQueueDrop();
             return;

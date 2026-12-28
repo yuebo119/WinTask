@@ -229,7 +229,8 @@ public sealed record HistoryStatus(
     bool PartialData,
     bool MinuteAggregation,
     long FailedWrites = 0,
-    long RetriedWrites = 0)
+    long RetriedWrites = 0,
+    bool WriteFaulted = false)
 {
     public static HistoryStatus Empty(bool enabled = false) =>
         new(enabled, string.Empty, 0, null, null, 7, 2L * 1024 * 1024 * 1024, 0, 0, 0, 0, 0, null, false, true);

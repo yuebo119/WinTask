@@ -9,10 +9,29 @@ namespace WinTask.Domain;
 /// Local history persistence port. Writes are enqueued by the sampling thread and flushed by a
 /// single background writer; reads use a read-only connection and never block sampling/UI.
 /// </summary>
+public enum HistoryEnqueueOutcome
+{
+    Accepted = 0,
+    Evicted = 1,
+    Rejected = 2,
+    Closed = 3,
+}
+
+public readonly record struct HistoryEnqueueResult(HistoryEnqueueOutcome Outcome, int EvictedCount = 0)
+{
+    public bool Accepted => Outcome is HistoryEnqueueOutcome.Accepted or HistoryEnqueueOutcome.Evicted;
+}
+
 public interface IHistoryStore : IAsyncDisposable
 {
     /// <summary>Non-blocking enqueue. Returns false when the bounded queue dropped the batch.</summary>
     bool TryEnqueue(HistoryWriteBatch batch);
+
+    /// <summary>Detailed enqueue outcome: accepted, evicted older batches, rejected (read-only/full), or closed.</summary>
+    HistoryEnqueueResult TryEnqueueWithResult(HistoryWriteBatch batch) =>
+        TryEnqueue(batch)
+            ? new HistoryEnqueueResult(HistoryEnqueueOutcome.Accepted)
+            : new HistoryEnqueueResult(HistoryEnqueueOutcome.Rejected);
 
     /// <summary>Waits until all currently queued batches have been written (tests/shutdown/tools).</summary>
     ValueTask<Result<bool>> FlushAsync(CancellationToken cancellationToken = default);
