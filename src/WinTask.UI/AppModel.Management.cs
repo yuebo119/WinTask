@@ -1022,7 +1022,7 @@ public sealed partial class AppModel
         await LoadConnectionsAsync().ConfigureAwait(false);
     }
 
-    public void NavigateToProcess(ProcessKey? key, uint pid, string? label = null)
+    public ProcessRowView? NavigateToProcess(ProcessKey? key, uint pid, string? label = null)
     {
         ProcessRowCollection rows = Snapshot.Peek().Rows;
         ProcessRowView? match = null;
@@ -1045,7 +1045,7 @@ public sealed partial class AppModel
         if (match is null)
         {
             ShowToast("进程已退出或不在当前快照中", NoticeKind.Info);
-            return;
+            return null;
         }
 
         ProcessRowView target = match.Value;
@@ -1089,6 +1089,16 @@ public sealed partial class AppModel
         }
 
         ShowToast(label is null ? "已定位到进程" : "已定位到进程：" + label, NoticeKind.Success);
+        return target;
+    }
+
+    /// <summary>Navigates to and opens the current row for a palette hit, rejecting exited or reused keys.</summary>
+    public void OpenProcessFromPalette(ProcessKey key, uint pid, string? label = null)
+    {
+        if (NavigateToProcess(key, pid, label) is { } current)
+        {
+            OpenDetail(current);
+        }
     }
 
     public void RequestEndConnectionProcess(ConnectionInfo connection)

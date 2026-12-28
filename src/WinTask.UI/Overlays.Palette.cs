@@ -593,7 +593,6 @@ public static partial class Overlays
             string stats = status + " · CPU " + cpu + " · " + Loc.T("内存") + " " + memory;
             string subtitle = string.IsNullOrEmpty(exe) ? stats : exe + " · " + stats;
             string meta = "PID " + row.Pid.ToString(CultureInfo.InvariantCulture);
-            ProcessRow materialized = row.ToRow();
             ProcessKey key = row.Key;
             uint pid = row.Pid;
             string name = row.Name;
@@ -602,11 +601,7 @@ public static partial class Overlays
                 title,
                 subtitle,
                 meta,
-                () =>
-                {
-                    model.NavigateToProcess(key, pid, name);
-                    model.OpenDetail(materialized);
-                },
+                () => model.OpenProcessFromPalette(key, pid, name),
                 WtIcons.Apps,
                 hits[i].Score,
                 order++));

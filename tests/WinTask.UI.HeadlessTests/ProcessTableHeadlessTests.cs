@@ -1513,6 +1513,46 @@ public sealed class ProcessTableHeadlessTests
     }
 
     [Test]
+    public async Task Global_search_palette_refreshes_independently_and_rejects_stale_process_hits()
+    {
+        var source = new ExitingProcessSource();
+        AppRuntime runtime = CreateRuntime(snapshotSource: source);
+        await runtime.Sampler.SampleOnceAsync();
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames(20);
+        AppModel model = page.Model!;
+        model.AutoSave = false;
+
+        model.OpenPalette();
+        model.SetPaletteQuery("demo.exe");
+        host.RunFrames(20);
+        await Assert.That(host.FindAll(e => HasClass(e, "wt-palette-item")).Any(e => e.TextContent.Contains("demo.exe", StringComparison.Ordinal))).IsTrue();
+        SnapshotView staleSnapshot = model.Snapshot.Value;
+        UiState staleUi = model.Ui.Peek();
+        PaletteItem staleProcess = Overlays.BuildPaletteItems(model, staleSnapshot, staleUi)
+            .First(i => i.Group == PaletteGroup.Processes && i.Title.Contains("demo.exe", StringComparison.Ordinal));
+
+        int shellBuilds = page.BuildCount;
+        int paletteBuilds = page.PaletteBuildCount;
+        source.IncludeDemo = false;
+        await runtime.Sampler.SampleOnceAsync();
+        model.RefreshFromSnapshot(force: true);
+        host.RunFrames(20);
+        await Assert.That(page.BuildCount).IsEqualTo(shellBuilds).Because("snapshot updates while the palette is open rebuild only the palette subtree");
+        await Assert.That(page.PaletteBuildCount).IsGreaterThan(paletteBuilds);
+        await Assert.That(host.FindAll(e => HasClass(e, "wt-palette-item") && e.TextContent.Contains("demo.exe", StringComparison.Ordinal)).Any()).IsFalse();
+
+        model.CloseDetail();
+        staleProcess.Invoke();
+        host.RunFrames(10);
+        await Assert.That(model.Ui.Peek().DetailOpen).IsFalse().Because("a stale palette process hit must be revalidated against the current snapshot before opening detail");
+        await Assert.That(model.Ui.Peek().DetailKey).IsNull();
+        await Assert.That(model.Ui.Peek().Toast).IsNotNull();
+    }
+
+    [Test]
     public async Task Global_search_palette_scans_1000_processes_with_bounded_results_and_low_latency()
     {
         AppRuntime runtime = CreateRuntime(snapshotSource: new ManyProcessSource(1000));

@@ -23,6 +23,9 @@ public sealed class ShellPage : Component
     private int _refreshQueued;
     private readonly Ref<Element> _searchRef = new();
     private readonly Ref<Element> _paletteRef = new();
+    private PaletteOverlay? _paletteOverlay;
+    internal int BuildCount { get; private set; }
+    internal int PaletteBuildCount => _paletteOverlay?.BuildCount ?? 0;
     private readonly State<bool> _maximized = new(false);
     private AppModel? _model;
     private Window? _stateWindow;
@@ -358,6 +361,7 @@ public sealed class ShellPage : Component
 
     protected override Node Build()
     {
+        BuildCount++;
         long started = System.Diagnostics.Stopwatch.GetTimestamp();
         long allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
         Loc.Use(_model?.Settings.Language.Preference ?? LanguagePreference.SimplifiedChinese);
@@ -1261,7 +1265,11 @@ public sealed class ShellPage : Component
 
         if (ui.PaletteOpen)
         {
-            layer.Children.Add(Overlays.BuildPalette(model, ui, model.Snapshot.Value, _paletteRef, paletteIn));
+            _paletteOverlay ??= new PaletteOverlay();
+            _paletteOverlay.Model = model;
+            _paletteOverlay.InputRef = _paletteRef;
+            _paletteOverlay.AnimateIn = paletteIn;
+            layer.Children.Add(_paletteOverlay);
         }
 
         if (ui.SettingsOpen)
