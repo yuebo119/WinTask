@@ -187,6 +187,17 @@ internal sealed class PackageManifestCache
         }
     }
 
+    internal int TrackedOrderCount
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _order.Count;
+            }
+        }
+    }
+
     internal PackageManifestInfo Get(string packageFullName, string? aumid)
     {
         long nowUnixMs = _time.GetUtcNow().ToUnixTimeMilliseconds();
@@ -266,6 +277,17 @@ internal sealed class PackageManifestCache
         lock (_gate)
         {
             _cache.Remove(packageFullName);
+            // Keep the FIFO index synchronized with the dictionary so repeated
+            // Get/Invalidate cycles cannot grow the order queue without bound.
+            int queued = _order.Count;
+            for (int i = 0; i < queued; i++)
+            {
+                string name = _order.Dequeue();
+                if (!string.Equals(name, packageFullName, StringComparison.OrdinalIgnoreCase))
+                {
+                    _order.Enqueue(name);
+                }
+            }
         }
     }
 

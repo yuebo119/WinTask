@@ -5267,6 +5267,55 @@ public sealed class ProcessTableHeadlessTests
     }
 
     [Test]
+    public async Task PerformanceHistory_reclaims_disappeared_device_rings_after_retention()
+    {
+        var history = new PerformanceHistory();
+        var system = new SystemMetrics
+        {
+            Cpu = new CpuSystemMetrics
+            {
+                TotalPercent = MetricValue<double>.Valid(20, MetricSource.NtSnapshot),
+                KernelPercent = MetricValue<double>.Valid(5, MetricSource.NtSnapshot),
+                Cores = [new CpuCoreSample(0, 10, 3000), new CpuCoreSample(1, 20, 3000)],
+                NumaNodes = [new CpuNumaNodeSample(0, 15), new CpuNumaNodeSample(1, 25)],
+            },
+            Memory = new MemorySystemMetrics { TotalBytes = MetricValue<long>.Valid(1000, MetricSource.Win32), AvailableBytes = MetricValue<long>.Valid(400, MetricSource.Win32) },
+            Disks =
+            [
+                new DiskDeviceMetrics { Name = "disk0", ActivityPercent = MetricValue<double>.Valid(5, MetricSource.Pdh), ReadBytesPerSecond = MetricValue<double>.Valid(100, MetricSource.Pdh), WriteBytesPerSecond = MetricValue<double>.Valid(50, MetricSource.Pdh) },
+                new DiskDeviceMetrics { Name = "disk1", ActivityPercent = MetricValue<double>.Valid(6, MetricSource.Pdh), ReadBytesPerSecond = MetricValue<double>.Valid(100, MetricSource.Pdh), WriteBytesPerSecond = MetricValue<double>.Valid(50, MetricSource.Pdh) },
+            ],
+            Gpus =
+            [
+                new GpuAdapterMetrics { Index = 0, Name = "GPU0", UtilizationPercent = MetricValue<double>.Valid(30, MetricSource.Pdh), DedicatedMemoryUsedBytes = MetricValue<double>.Valid(1024, MetricSource.Pdh), SharedMemoryUsedBytes = MetricValue<double>.Valid(512, MetricSource.Pdh) },
+                new GpuAdapterMetrics { Index = 1, Name = "GPU1", UtilizationPercent = MetricValue<double>.Valid(40, MetricSource.Pdh), DedicatedMemoryUsedBytes = MetricValue<double>.Valid(2048, MetricSource.Pdh), SharedMemoryUsedBytes = MetricValue<double>.Valid(1024, MetricSource.Pdh) },
+            ],
+            NetworkAdapters =
+            [
+                new NetworkAdapterMetrics { Name = "A", SendMbps = MetricValue<double>.Valid(1, MetricSource.Win32), ReceiveMbps = MetricValue<double>.Valid(2, MetricSource.Win32) },
+                new NetworkAdapterMetrics { Name = "B", SendMbps = MetricValue<double>.Valid(3, MetricSource.Win32), ReceiveMbps = MetricValue<double>.Valid(4, MetricSource.Win32) },
+            ],
+        };
+
+        history.Append(system);
+        int initialSeries = history.DeviceSeriesCount;
+        await Assert.That(initialSeries).IsGreaterThan(0);
+        history.Append(null);
+        await Assert.That(history.DeviceSeriesCount).IsEqualTo(initialSeries).Because("disappeared device rings are retained while they still hold history");
+
+        for (int i = 1; i < PerformanceHistory.Capacity; i++)
+        {
+            history.Append(null);
+        }
+
+        await Assert.That(history.DeviceSeriesCount).IsEqualTo(0).Because("rings whose values have all aged out are reclaimed instead of accumulating per device name");
+        await Assert.That(history.Gpu(0).Count).IsEqualTo(PerformanceHistory.Capacity);
+        await Assert.That(history.Gpu(0)[^1]).IsNull();
+        await Assert.That(history.NetworkSend("A").Count).IsEqualTo(PerformanceHistory.Capacity);
+        await Assert.That(history.NetworkSend("A")[^1]).IsNull();
+    }
+
+    [Test]
     public async Task AppModel_dispose_releases_snapshot_leases_and_ignores_late_refresh()
     {
         AppRuntime runtime = CreateRuntime();
@@ -6157,6 +6206,45 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(model.Ui.Peek().ResourceIndex).IsEqualTo(1);
         List<Element> reordered = host.FindAll(e => HasClass(e, "wt-res-item"));
         await Assert.That(reordered[0].GetAttribute("aria-label")).Contains("内存").WithComparison(StringComparison.Ordinal);
+    }
+
+    [Test]
+    public async Task PerformancePage_resource_drag_preserves_hidden_resource_order_entries()
+    {
+        AppRuntime runtime = CreateRuntime();
+        await runtime.Sampler.SampleOnceAsync();
+        var settings = ChineseSettings();
+        settings.Startup.DefaultPage = AppPage.Performance;
+        settings.Performance.ResourceOrder = ["gpu-9", "cpu", "memory"];
+        var page = new ShellPage { Runtime = runtime, Settings = settings, AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames(20);
+        AppModel model = page.Model!;
+        InjectPeripheralMetrics(model);
+        host.RunFrames(20);
+
+        List<Element> items = host.FindAll(e => HasClass(e, "wt-res-item"));
+        await Assert.That(items.Count).IsGreaterThanOrEqualTo(2);
+        Rect first = items[0].GetBoundingClientRect();
+        Rect second = items[1].GetBoundingClientRect();
+        double x = first.Left + Math.Min(40f, first.Width / 2f);
+        double startY = first.Top + first.Height / 2f;
+        double endY = second.Top + second.Height + 4f;
+        SendPointer(host, RawPointerEventType.Down, x, startY, PointerButtons.Left, PointerButtons.Left);
+        host.RunFrames(4);
+        SendPointer(host, RawPointerEventType.Move, x, startY + 4, PointerButtons.None, PointerButtons.Left);
+        host.RunFrames(4);
+        SendPointer(host, RawPointerEventType.Move, x, endY, PointerButtons.None, PointerButtons.Left);
+        host.RunFrames(4);
+        SendPointer(host, RawPointerEventType.Up, x, endY, PointerButtons.Left, PointerButtons.None);
+        host.RunFrames(20);
+
+        await Assert.That(model.Settings.Performance.ResourceOrder).Contains("gpu-9").Because("dragging visible cards must not drop the saved position of a hidden resource");
+        await Assert.That(model.Settings.Performance.ResourceOrder[0]).IsEqualTo("gpu-9");
+        await Assert.That(model.Settings.Performance.ResourceOrder[1]).IsEqualTo("memory");
+        await Assert.That(model.Settings.Performance.ResourceOrder[2]).IsEqualTo("cpu");
+        await Assert.That(model.Ui.Peek().ResourceIndex).IsEqualTo(1);
     }
 
     [Test]

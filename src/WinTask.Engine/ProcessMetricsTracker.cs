@@ -16,8 +16,12 @@ public sealed class ProcessMetricsTracker
     private readonly HashSet<ProcessKey> _seen = new();
     private readonly List<ProcessKey> _stale = new();
     private readonly Dictionary<uint, int> _rowIndexByPid = new();
-    private readonly Dictionary<uint, ProcessKey> _lastPidOwners = new();
+    private readonly Dictionary<uint, PidOwnerEntry> _lastPidOwners = new();
+    private readonly List<(uint Pid, PidOwnerEntry Entry)> _pidOwnerTrimCandidates = new();
     private readonly HashSet<uint> _ownerChain = new();
+    private const int MaxPidOwners = 4096;
+    private const int PidOwnerRetentionGenerations = 300;
+    private const long PidOwnerRetentionMs = 300_000;
     private const int RejectOwnerAfterHost = 0;
     private const int RejectUnknownCreation = 1;
     private const int RejectMissingOrInvalid = 2;
@@ -31,8 +35,11 @@ public sealed class ProcessMetricsTracker
     private ProcessIdentitySource[] _baseSources = [];
     private readonly long[] _workUnitRejections = new long[5];
     private readonly long[] _overlayRejections = new long[2];
+    private long _pidOwnerGeneration;
 
     public int TrackedCount => _previous.Count;
+
+    internal int TrackedPidOwnerCount => _lastPidOwners.Count;
 
     /// <summary>GR-04 diagnostics: owner creation time later than host (PID reuse / invalid mapping).</summary>
     public long WorkUnitRejectedOwnerAfterHost => Interlocked.Read(ref _workUnitRejections[RejectOwnerAfterHost]);
@@ -73,6 +80,7 @@ public sealed class ProcessMetricsTracker
         double? baseHz = batch.Cpu.BaseFrequencyMhz.HasValue ? batch.Cpu.BaseFrequencyMhz.Value * 1_000_000d : null;
         double? currentHz = batch.Cpu.CurrentFrequencyMhz.HasValue ? batch.Cpu.CurrentFrequencyMhz.Value * 1_000_000d : null;
         bool hasDelta = deltaSeconds > 0;
+        long ownerGeneration = ++_pidOwnerGeneration;
         RawProcessSample[] processes = batch.Processes;
         int count = batch.Count;
         HashSet<string>? inferredMultiAppFamilies = FindInferredMultiAppFamilies(processes, metadata);
@@ -183,7 +191,7 @@ public sealed class ProcessMetricsTracker
             // PID-keyed source overlays (ETW network, PDH GPU) cannot be matched to a recycled PID
             // with certainty: when a PID now belongs to a different ProcessKey (creation time),
             // drop the attribution instead of charging the old process's sample to the new one.
-            bool pidReused = _lastPidOwners.TryGetValue(raw.Key.Pid, out ProcessKey ownerKey) && !ownerKey.Equals(raw.Key);
+            bool pidReused = _lastPidOwners.TryGetValue(raw.Key.Pid, out PidOwnerEntry owner) && !owner.Key.Equals(raw.Key);
             bool networkAllowed = network is { IsReady: true } && !pidReused
                 && ProcessExistedAt(raw.Key, networkSampledAtUnixMs);
             bool gpuAllowed = gpu is { IsReady: true } && !pidReused
@@ -344,7 +352,7 @@ public sealed class ProcessMetricsTracker
             // BasePriority is an NT scheduling value and must not be shown as the UI priority.
             priorityClasses[row] = meta?.PriorityClass;
             flagsBuffer[row] = flags;
-            _lastPidOwners[raw.Key.Pid] = raw.Key;
+            _lastPidOwners[raw.Key.Pid] = new PidOwnerEntry(raw.Key, ownerGeneration, batch.TimestampUnixMs);
             row++;
 
             _previous[raw.Key] = new PreviousCounters(
@@ -379,33 +387,95 @@ public sealed class ProcessMetricsTracker
             }
         }
 
-        if (_lastPidOwners.Count > 4096)
+        TrimPidOwners(ownerGeneration, batch.TimestampUnixMs);
+        return outputCount;
+    }
+
+    private void TrimPidOwners(long generation, long nowUnixMs)
+    {
+        int count = _lastPidOwners.Count;
+        if (count == 0)
         {
-            // Keep PID-reuse protection bounded: drop owners of exited identities first.
-            List<uint>? exited = null;
-            foreach (KeyValuePair<uint, ProcessKey> pair in _lastPidOwners)
-            {
-                if (!_seen.Contains(pair.Value))
-                {
-                    (exited ??= []).Add(pair.Key);
-                }
-            }
-
-            if (exited is not null)
-            {
-                for (int i = 0; i < exited.Count; i++)
-                {
-                    _lastPidOwners.Remove(exited[i]);
-                }
-            }
-
-            if (_lastPidOwners.Count > 4096)
-            {
-                _lastPidOwners.Clear();
-            }
+            return;
         }
 
-        return outputCount;
+        // Periodically sweep owners that have been gone beyond the reuse guard window, and
+        // always trim when over capacity. Exited identities are evicted oldest-first before
+        // live ones so recent PIDs keep their reuse guard as long as the budget allows.
+        bool sweepExpired = (generation & 31) == 0;
+        if (count <= MaxPidOwners && !sweepExpired)
+        {
+            return;
+        }
+
+        List<(uint Pid, PidOwnerEntry Entry)> candidates = _pidOwnerTrimCandidates;
+        candidates.Clear();
+        foreach (KeyValuePair<uint, PidOwnerEntry> pair in _lastPidOwners)
+        {
+            candidates.Add((pair.Key, pair.Value));
+        }
+
+        candidates.Sort((left, right) =>
+        {
+            int cmp = OwnerEvictionPriority(left.Entry, generation, nowUnixMs)
+                .CompareTo(OwnerEvictionPriority(right.Entry, generation, nowUnixMs));
+            if (cmp != 0)
+            {
+                return cmp;
+            }
+
+            cmp = left.Entry.Generation.CompareTo(right.Entry.Generation);
+            if (cmp != 0)
+            {
+                return cmp;
+            }
+
+            cmp = left.Entry.LastSeenUnixMs.CompareTo(right.Entry.LastSeenUnixMs);
+            if (cmp != 0)
+            {
+                return cmp;
+            }
+
+            return left.Pid.CompareTo(right.Pid);
+        });
+
+        int removeCount = Math.Max(0, candidates.Count - MaxPidOwners);
+        for (int i = 0; i < candidates.Count; i++)
+        {
+            PidOwnerEntry entry = candidates[i].Entry;
+            bool expired = IsExpiredOwner(entry, generation, nowUnixMs);
+            if (i < removeCount || (expired && (sweepExpired || entry.Generation != generation)))
+            {
+                _lastPidOwners.Remove(candidates[i].Pid);
+            }
+            else if (i >= removeCount && OwnerEvictionPriority(entry, generation, nowUnixMs) != 0)
+            {
+                break;
+            }
+        }
+    }
+
+    private static int OwnerEvictionPriority(in PidOwnerEntry entry, long generation, long nowUnixMs)
+    {
+        if (entry.Generation == generation)
+        {
+            return 2;
+        }
+
+        return IsExpiredOwner(entry, generation, nowUnixMs) ? 0 : 1;
+    }
+
+    private static bool IsExpiredOwner(in PidOwnerEntry entry, long generation, long nowUnixMs)
+    {
+        if (generation - entry.Generation > PidOwnerRetentionGenerations)
+        {
+            return true;
+        }
+
+        return nowUnixMs > 0
+            && entry.LastSeenUnixMs > 0
+            && nowUnixMs >= entry.LastSeenUnixMs
+            && nowUnixMs - entry.LastSeenUnixMs >= PidOwnerRetentionMs;
     }
 
     private void ApplyWorkUnitOwnership(
@@ -539,7 +609,7 @@ public sealed class ProcessMetricsTracker
         {
             uint pid = keys[i].Pid;
             _rowIndexByPid[pid] = i;
-            bool pidReused = _lastPidOwners.TryGetValue(pid, out ProcessKey ownerKey) && !ownerKey.Equals(keys[i]);
+            bool pidReused = _lastPidOwners.TryGetValue(pid, out PidOwnerEntry owner) && !owner.Key.Equals(keys[i]);
             bool networkAllowed = network is { IsReady: true } && !pidReused
                 && ProcessExistedAt(keys[i], networkSampledAtUnixMs);
             bool gpuAllowed = gpu is { IsReady: true } && !pidReused
@@ -602,6 +672,8 @@ public sealed class ProcessMetricsTracker
             ApplyWorkUnitOwnership(workUnit, limit, columns.Names, columns.Paths, keys, columns.SessionIds, groupKeys, identitySources, workUnitOwnerPids);
         }
     }
+
+    private readonly record struct PidOwnerEntry(ProcessKey Key, long Generation, long LastSeenUnixMs);
 
     private static bool ProcessExistedAt(ProcessKey key, long sampledAtUnixMs)
     {

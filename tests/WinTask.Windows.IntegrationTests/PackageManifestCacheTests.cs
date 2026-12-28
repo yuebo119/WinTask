@@ -94,6 +94,29 @@ public sealed class PackageManifestCacheTests
     }
 
     [Test]
+    public async Task Package_manifest_cache_invalidation_removes_order_entries()
+    {
+        var time = new StepTimeProvider();
+        var cache = new PackageManifestCache(time, TimeSpan.FromSeconds(30), (_, _) =>
+            new PackageManifestInfo("App", null, IsMultiApp: false, IsKnown: true));
+        for (int i = 0; i < 600; i++)
+        {
+            string name = "Contoso.Cycle_" + i.ToString(System.Globalization.CultureInfo.InvariantCulture) + "_x64__abc";
+            cache.Get(name, null);
+            cache.Invalidate(name);
+        }
+
+        await Assert.That(cache.Count).IsEqualTo(0);
+        await Assert.That(cache.TrackedOrderCount).IsEqualTo(0).Because("invalidating an entry must synchronously remove its FIFO entry so the order queue stays bounded");
+
+        cache.Get("Contoso.Keep_1.0_x64__abc", null);
+        cache.Get("Contoso.Keep_1.0_x64__abc", null);
+        await Assert.That(cache.TrackedOrderCount).IsEqualTo(1).Because("known cache hits do not enqueue duplicate order entries");
+        cache.Invalidate("Contoso.Keep_1.0_x64__abc");
+        await Assert.That(cache.TrackedOrderCount).IsEqualTo(0);
+    }
+
+    [Test]
     public async Task Package_manifest_cache_repeated_failures_are_bounded()
     {
         var time = new StepTimeProvider();

@@ -11,6 +11,7 @@ public sealed class NullableRing
     private readonly double?[] _values;
     private int _next;
     private int _count;
+    private int _nonNullCount;
 
     public NullableRing(int capacity = PerformanceHistory.Capacity)
     {
@@ -22,15 +23,29 @@ public sealed class NullableRing
 
     public int Count => _count;
 
+    internal bool HasValues => _nonNullCount > 0;
+
     public void Reset()
     {
         Array.Clear(_values);
         _next = 0;
         _count = 0;
+        _nonNullCount = 0;
     }
 
     public void Add(double? value)
     {
+        double? previous = _values[_next];
+        if (previous.HasValue)
+        {
+            _nonNullCount--;
+        }
+
+        if (value.HasValue)
+        {
+            _nonNullCount++;
+        }
+
         _values[_next] = value;
         _next = (_next + 1) % _values.Length;
         if (_count < _values.Length)
@@ -157,8 +172,29 @@ public sealed class PerformanceHistory
     private readonly HashSet<string> _seenAdapters = new(StringComparer.Ordinal);
     private readonly HashSet<int> _seenCpuCores = [];
     private readonly HashSet<int> _seenNumaNodes = [];
+    private readonly List<int> _emptyIntKeys = [];
+    private readonly List<int> _emptyDiskIoKeys = [];
+    private readonly List<int> _emptyGpuAdapterKeys = [];
+    private readonly List<int> _emptyGpuEngineAdapterKeys = [];
+    private readonly List<string> _emptyGpuEngineNames = [];
+    private readonly List<string> _emptyNetworkKeys = [];
 
     private static readonly IReadOnlyList<double?> s_emptySeries = new NullableRing().Ordered;
+
+    internal int DeviceSeriesCount
+    {
+        get
+        {
+            int count = _cpuCores.Count + _numaNodes.Count + _disks.Count + _diskIo.Count
+                + _gpu.Count + _gpuDedicatedUsed.Count + _gpuSharedUsed.Count + _network.Count;
+            foreach (Dictionary<string, NullableRing> engines in _gpuEngines.Values)
+            {
+                count += engines.Count;
+            }
+
+            return count;
+        }
+    }
 
     public IReadOnlyList<double?> Cpu => _cpu.Ordered;
 
@@ -236,6 +272,7 @@ public sealed class PerformanceHistory
                 receive.Add(null);
             }
 
+            PruneEmptyDeviceSeries();
             return;
         }
 
@@ -390,6 +427,120 @@ public sealed class PerformanceHistory
         {
             _batteryCharge.Add(null);
             _batteryPower.Add(null);
+        }
+
+        PruneEmptyDeviceSeries();
+    }
+
+    /// <summary>
+    /// Drops device rings once every sample they held has aged out of the fixed window. A device
+    /// that reappears later starts a fresh all-gap ring, so no historical value is lost and
+    /// device churn cannot retain ring buffers forever.
+    /// </summary>
+    private void PruneEmptyDeviceSeries()
+    {
+        PruneEmpty(_cpuCores);
+        PruneEmpty(_numaNodes);
+        PruneEmpty(_disks);
+        PruneEmpty(_gpu);
+        PruneEmpty(_gpuDedicatedUsed);
+        PruneEmpty(_gpuSharedUsed);
+        PruneEmpty(_diskIo);
+        PruneEmpty(_network);
+
+        foreach ((int index, Dictionary<string, NullableRing> engines) in _gpuEngines)
+        {
+            _emptyGpuEngineNames.Clear();
+            foreach ((string name, NullableRing ring) in engines)
+            {
+                if (!ring.HasValues)
+                {
+                    _emptyGpuEngineNames.Add(name);
+                }
+            }
+
+            for (int i = 0; i < _emptyGpuEngineNames.Count; i++)
+            {
+                engines.Remove(_emptyGpuEngineNames[i]);
+            }
+
+            if (engines.Count == 0)
+            {
+                _emptyGpuEngineAdapterKeys.Add(index);
+            }
+        }
+
+        for (int i = 0; i < _emptyGpuEngineAdapterKeys.Count; i++)
+        {
+            _gpuEngines.Remove(_emptyGpuEngineAdapterKeys[i]);
+        }
+
+        _emptyGpuEngineAdapterKeys.Clear();
+    }
+
+    private void PruneEmpty(Dictionary<int, NullableRing> map)
+    {
+        if (map.Count == 0)
+        {
+            return;
+        }
+
+        _emptyIntKeys.Clear();
+        foreach ((int index, NullableRing ring) in map)
+        {
+            if (!ring.HasValues)
+            {
+                _emptyIntKeys.Add(index);
+            }
+        }
+
+        for (int i = 0; i < _emptyIntKeys.Count; i++)
+        {
+            map.Remove(_emptyIntKeys[i]);
+        }
+    }
+
+    private void PruneEmpty(Dictionary<int, (NullableRing Read, NullableRing Write)> map)
+    {
+        if (map.Count == 0)
+        {
+            return;
+        }
+
+        _emptyDiskIoKeys.Clear();
+        foreach ((int index, (NullableRing Read, NullableRing Write) rings) in map)
+        {
+            if (!rings.Read.HasValues && !rings.Write.HasValues)
+            {
+                _emptyDiskIoKeys.Add(index);
+            }
+        }
+
+        for (int i = 0; i < _emptyDiskIoKeys.Count; i++)
+        {
+            map.Remove(_emptyDiskIoKeys[i]);
+        }
+    }
+
+    private void PruneEmpty(Dictionary<string, (NullableRing Send, NullableRing Receive)> map)
+    {
+        if (map.Count == 0)
+        {
+            return;
+        }
+
+        _emptyNetworkKeys.Clear();
+        foreach ((string key, (NullableRing Send, NullableRing Receive) rings) in map)
+        {
+            if (!rings.Send.HasValues && !rings.Receive.HasValues)
+            {
+                _emptyNetworkKeys.Add(key);
+            }
+        }
+
+        for (int i = 0; i < _emptyNetworkKeys.Count; i++)
+        {
+            map.Remove(_emptyNetworkKeys[i]);
         }
     }
 

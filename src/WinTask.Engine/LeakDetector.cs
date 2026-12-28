@@ -38,6 +38,17 @@ public sealed class LeakDetector
         }
     }
 
+    internal int TrackedProcessCount
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _windows.Count;
+            }
+        }
+    }
+
     /// <summary>Records one snapshot and returns current leak hints (newest evaluation).</summary>
     public IReadOnlyList<LeakHint> Observe(ProcessSnapshot snapshot, long timestampUnixMs, IReadOnlyCollection<string>? ignoredKeys = null)
     {

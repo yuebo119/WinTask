@@ -3778,8 +3778,59 @@ public sealed class PerformancePage : Component
         order.Insert(newIndex, moved);
         string activeId = resources[Math.Clamp(activeIndex, 0, resources.Count - 1)].Id;
         int nextActive = order.IndexOf(activeId);
-        model.SetPerformanceResourceOrder(order, nextActive < 0 ? 0 : nextActive);
+        List<string> merged = MergeResourceOrder(model.Settings.Performance.ResourceOrder, resources, order);
+        model.SetPerformanceResourceOrder(merged, nextActive < 0 ? 0 : nextActive);
         return order;
+    }
+
+    /// <summary>
+    /// Rewrites only the visible resource slots in the persisted order, leaving IDs of temporarily
+    /// hidden/absent resources in place so they return to their saved position later.
+    /// </summary>
+    private static List<string> MergeResourceOrder(
+        IReadOnlyList<string> existing,
+        List<PerformanceResource> resources,
+        List<string> visibleOrder)
+    {
+        var visibleIds = new HashSet<string>(StringComparer.Ordinal);
+        for (int i = 0; i < resources.Count; i++)
+        {
+            visibleIds.Add(resources[i].Id);
+        }
+
+        var merged = new List<string>(Math.Max(existing.Count, visibleOrder.Count));
+        var used = new HashSet<string>(StringComparer.Ordinal);
+        int nextVisible = 0;
+        for (int i = 0; i < existing.Count; i++)
+        {
+            string id = existing[i];
+            if (visibleIds.Contains(id))
+            {
+                if (nextVisible < visibleOrder.Count)
+                {
+                    string replacement = visibleOrder[nextVisible++];
+                    if (used.Add(replacement))
+                    {
+                        merged.Add(replacement);
+                    }
+                }
+            }
+            else if (used.Add(id))
+            {
+                merged.Add(id);
+            }
+        }
+
+        while (nextVisible < visibleOrder.Count)
+        {
+            string replacement = visibleOrder[nextVisible++];
+            if (used.Add(replacement))
+            {
+                merged.Add(replacement);
+            }
+        }
+
+        return merged;
     }
 
     private static string ResourceClass(PerformanceResourceKind kind) => kind switch
