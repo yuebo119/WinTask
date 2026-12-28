@@ -245,7 +245,7 @@ internal sealed class ChartPlotPainter
             }
 
             double y = geometry.ViewY(value!.Value, max);
-            _points[cursor++] = new Point((float)(x * sx), (float)(y * sy));
+            _points[cursor++] = new Point((float)x * sx, (float)y * sy);
             lastValid = i;
             lastValidX = x;
             lastValidY = y;

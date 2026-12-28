@@ -56,7 +56,8 @@ internal readonly struct PlotGeometry
     {
         float vbW = Math.Max(1f, viewWidth);
         float vbH = Math.Max(1f, viewHeight);
-        double plotWidth = Math.Max(1d, vbW - rightPad);
+        // 保留旧 painter 的 float 减法顺序，避免右内边距出现 1 通道舍入差。
+        double plotWidth = Math.Max(1d, vbW - (float)rightPad);
         double plotHeight = Math.Max(1d, vbH - (verticalPad * 2d));
         return new PlotGeometry(box, vbW, vbH, plotWidth, plotHeight, verticalPad);
     }
