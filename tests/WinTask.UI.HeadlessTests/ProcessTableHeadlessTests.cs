@@ -5166,6 +5166,21 @@ public sealed class ProcessTableHeadlessTests
     }
 
     [Test]
+    public async Task Process_detail_copy_text_lists_pid_once_and_keeps_parent_pid()
+    {
+        AppRuntime runtime = CreateRuntime();
+        await runtime.Sampler.SampleOnceAsync();
+        var model = new AppModel(runtime, ChineseSettings()) { AutoSave = false };
+        model.RefreshFromSnapshot(force: true);
+        ProcessRowView row = model.Snapshot.Peek().Rows.First(r => r.Pid != 0);
+        string text = ProcessPage.BuildDetailText(model, row.ToRow(), model.Snapshot.Peek());
+        string[] lines = text.Split('\n');
+        int pidLines = lines.Count(line => line.StartsWith("PID: ", StringComparison.Ordinal));
+        await Assert.That(pidLines).IsEqualTo(1).Because("copied detail must not repeat the process PID twice");
+        await Assert.That(lines.Any(line => line.StartsWith("父进程 PID: ", StringComparison.Ordinal))).IsTrue();
+    }
+
+    [Test]
     public async Task ApplyColumnWidths_preserves_widths_of_hidden_columns()
     {
         AppRuntime runtime = CreateRuntime();

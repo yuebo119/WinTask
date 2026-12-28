@@ -1212,7 +1212,7 @@ public sealed class ProcessPage : Component
         return string.Create(CultureInfo.InvariantCulture, $"PID {parentPid}（已退出）");
     }
 
-    private static string BuildDetailText(AppModel model, ProcessRow row, SnapshotView snapshot)
+    internal static string BuildDetailText(AppModel model, ProcessRow row, SnapshotView snapshot)
     {
         _ = snapshot;
         double? shared = row.WorkingSetBytes is { } ws && row.MemoryBytes is { } pws ? Math.Max(0d, ws - pws) : null;
@@ -1231,7 +1231,6 @@ public sealed class ProcessPage : Component
 
         lines.AddRange(
         [
-            Loc.T(string.Create(CultureInfo.InvariantCulture, $"PID: {row.Pid}")),
             Loc.T(string.Create(CultureInfo.InvariantCulture, $"PID: {row.Pid}")),
             Loc.T(string.Create(CultureInfo.InvariantCulture, $"状态: {row.Status}")),
             Loc.T(string.Create(CultureInfo.InvariantCulture, $"CPU: {MetricFormatter.FormatPercent(row.CpuPercent)} / CPU Utility {MetricFormatter.FormatPercent(row.CpuUtilityPercent)}")),
