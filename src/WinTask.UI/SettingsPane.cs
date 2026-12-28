@@ -26,7 +26,7 @@ public sealed class SettingsPane : Component
         new("alerts", "通知与诊断", "诊断横幅、通知提示与历史警告。", WtIcons.Alert),
         new("rules", "规则", "按进程名或路径设置优先级或效率模式。", WtIcons.Sliders),
         new("permission", "隐私和安全性", "敏感信息显示、权限与系统集成。", WtIcons.Shield),
-        new("cleanup", "存储", "清理临时文件与旧版本地组件。", WtIcons.Folder),
+        new("cleanup", "存储", "清理临时文件、过期导入导出副本与旧版本地组件。", WtIcons.Folder),
         new("language", "语言和区域", "界面语言与数字格式。", WtIcons.Globe),
         new("update", "更新", "版本检查、下载与更新回退。", WtIcons.ArrowDown),
         new("about", "关于", "版本信息、许可与诊断工具。", WtIcons.Info),

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Threading.Tasks;
 using Microsoft.Data.Sqlite;
@@ -457,6 +458,52 @@ public sealed class HistoryStoreTests : IDisposable
         await Assert.That(imported.Value.FramesImported).IsEqualTo(1);
         await Assert.That(imported.Value.SamplesImported).IsEqualTo(1);
         await Assert.That(File.Exists(imported.Value.DatabasePath!)).IsTrue();
+
+        string extraEntry = Path.Combine(_directory, "extra-entry.wtrace");
+        File.Copy(exportPath, extraEntry, overwrite: true);
+        using (ZipArchive archive = ZipFile.Open(extraEntry, ZipArchiveMode.Update))
+        {
+            ZipArchiveEntry extra = archive.CreateEntry("unexpected.bin");
+            using Stream extraStream = extra.Open();
+            extraStream.WriteByte(1);
+        }
+
+        Result<HistoryImportResult> unexpected = await store.ImportWtTraceAsync(new HistoryImportRequest(extraEntry));
+        await Assert.That(unexpected.IsSuccess).IsFalse();
+        await Assert.That(unexpected.Error!.Code).IsEqualTo(WinTaskErrorCodes.HistoryCorrupt);
+
+        string invalidDbPath = Path.Combine(_directory, "invalid-schema.db");
+        using (var invalidDb = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = invalidDbPath, Pooling = false }.ToString()))
+        {
+            invalidDb.Open();
+            using SqliteCommand command = invalidDb.CreateCommand();
+            command.CommandText = "CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL); PRAGMA user_version=2;";
+            command.ExecuteNonQuery();
+        }
+
+        string invalidHash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(invalidDbPath))).ToLowerInvariant();
+        string invalidTrace = Path.Combine(_directory, "invalid-schema.wtrace");
+        using (FileStream zipFile = File.Create(invalidTrace))
+        using (var archive = new ZipArchive(zipFile, ZipArchiveMode.Create))
+        {
+            ZipArchiveEntry manifestEntry = archive.CreateEntry("manifest.json");
+            using (var writer = new StreamWriter(manifestEntry.Open()))
+            {
+                await writer.WriteAsync(
+                    "{\"formatVersion\":1,\"schemaVersion\":2,\"exportedAtUnixMs\":1,\"appVersion\":\"test\",\"redacted\":true,"
+                    + "\"databaseSha256\":\"" + invalidHash + "\",\"frameCount\":0,\"processSampleCount\":0,\"eventCount\":0,\"lifecycleCount\":0}");
+            }
+
+            ZipArchiveEntry dbEntry = archive.CreateEntry("history.db");
+            using Stream dbOutput = dbEntry.Open();
+            using FileStream dbInput = File.OpenRead(invalidDbPath);
+            await dbInput.CopyToAsync(dbOutput);
+        }
+
+        Result<HistoryImportResult> invalidSchema = await store.ImportWtTraceAsync(new HistoryImportRequest(invalidTrace));
+        await Assert.That(invalidSchema.IsSuccess).IsFalse();
+        await Assert.That(invalidSchema.Error!.Code).IsEqualTo(WinTaskErrorCodes.HistoryCorrupt);
+        await Assert.That(invalidSchema.Error.Message).Contains("结构无效").WithComparison(StringComparison.Ordinal);
 
         // Tamper with the database hash → must fail explicitly.
         string tampered = Path.Combine(_directory, "tampered.wtrace");

@@ -4,6 +4,7 @@ using WinTask.Domain;
 
 namespace WinTask.Engine.Tests;
 
+[NotInParallel]
 public sealed class CacheEvictionTests
 {
     private static RawProcessSample Raw(uint pid, long creation, string? name = null) => new(

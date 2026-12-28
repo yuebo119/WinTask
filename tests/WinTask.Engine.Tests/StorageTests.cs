@@ -522,4 +522,60 @@ public sealed class StorageTests : IDisposable
         await Assert.That(File.Exists(nearMissUpper)).IsTrue();
         await Assert.That(File.Exists(nearMissNative)).IsTrue();
     }
+
+    [Test]
+    public async Task Cleanup_removes_stale_owned_imports_and_exports_and_respects_quota()
+    {
+        string root = Path.Combine(_directory, "archive-root");
+        string imports = Path.Combine(root, "imports");
+        string exports = Path.Combine(root, "exports");
+        Directory.CreateDirectory(imports);
+        Directory.CreateDirectory(exports);
+        DateTime utcNow = new(2026, 12, 23, 12, 0, 0, DateTimeKind.Utc);
+        DateTime stale = utcNow - TimeSpan.FromHours(2);
+        DateTime recent = utcNow - TimeSpan.FromMinutes(10);
+
+        string staleImport = Path.Combine(imports, "imported-20260101-120000-abcdef12.db");
+        string freshImport = Path.Combine(imports, "imported-20260102-120000-abcdef13.db");
+        string foreignImport = Path.Combine(imports, "user.db");
+        string staleExport = Path.Combine(exports, "history-20260101-120000.wtrace");
+        string freshExport = Path.Combine(exports, "history-20260102-120000.wtrace");
+        string foreignExport = Path.Combine(exports, "notes.wtrace");
+        File.WriteAllText(staleImport, "stale import");
+        File.SetLastWriteTimeUtc(staleImport, stale);
+        File.SetAttributes(staleImport, File.GetAttributes(staleImport) | FileAttributes.ReadOnly);
+        File.WriteAllText(freshImport, "fresh import");
+        File.SetLastWriteTimeUtc(freshImport, recent);
+        File.WriteAllText(foreignImport, "foreign");
+        File.SetLastWriteTimeUtc(foreignImport, stale);
+        File.WriteAllText(staleExport, "stale export");
+        File.SetLastWriteTimeUtc(staleExport, stale);
+        File.WriteAllText(freshExport, "fresh export");
+        File.SetLastWriteTimeUtc(freshExport, recent);
+        File.WriteAllText(foreignExport, "foreign");
+        File.SetLastWriteTimeUtc(foreignExport, stale);
+
+        LocalDataCleanupResult cleaned = LocalDataCleanup.Run(root, utcNow, TimeSpan.FromHours(1), removeOldNativeVersions: false);
+        await Assert.That(cleaned.TempFilesRemoved).IsEqualTo(2);
+        await Assert.That(File.Exists(staleImport)).IsFalse().Because("stale read-only imported copies are WinTask-owned and reclaimable");
+        await Assert.That(File.Exists(staleExport)).IsFalse();
+        await Assert.That(File.Exists(freshImport)).IsTrue();
+        await Assert.That(File.Exists(freshExport)).IsTrue();
+        await Assert.That(File.Exists(foreignImport)).IsTrue();
+        await Assert.That(File.Exists(foreignExport)).IsTrue();
+
+        string quotaRoot = Path.Combine(_directory, "quota-root");
+        string quotaImports = Path.Combine(quotaRoot, "imports");
+        Directory.CreateDirectory(quotaImports);
+        for (int i = 0; i < 10; i++)
+        {
+            string path = Path.Combine(quotaImports, "imported-20260101-120000-000000" + i.ToString("X2", System.Globalization.CultureInfo.InvariantCulture) + ".db");
+            File.WriteAllText(path, "import " + i);
+            File.SetLastWriteTimeUtc(path, utcNow - TimeSpan.FromMinutes(30 - i));
+        }
+
+        LocalDataCleanupResult quotaCleaned = LocalDataCleanup.Run(quotaRoot, utcNow, TimeSpan.FromHours(1), removeOldNativeVersions: false);
+        await Assert.That(quotaCleaned.TempFilesRemoved).IsEqualTo(2);
+        await Assert.That(Directory.GetFiles(quotaImports).Length).IsEqualTo(8);
+    }
 }

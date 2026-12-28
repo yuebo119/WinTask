@@ -7,9 +7,9 @@ using WinTask.Domain;
 namespace WinTask.Storage;
 
 /// <summary>
-/// Startup housekeeping for bounded local data: removes stale atomic-write temp files and obsolete
-/// extracted SQLite native library directories. Only exact WinTask-owned names are touched; failures
-/// never block startup.
+/// Startup housekeeping for bounded local data: removes stale atomic-write temp files, expired
+/// WinTask-owned import/export copies, and obsolete extracted SQLite native library directories.
+/// Only exact WinTask-owned names are touched; failures never block startup.
 /// </summary>
 public static class LocalDataCleanup
 {
@@ -18,6 +18,9 @@ public static class LocalDataCleanup
 
     private const int GuidHexLength = 32;
     private const int Sha256HexLength = 64;
+    private const int MaxImportCopies = 8;
+    private const int MaxExportFiles = 32;
+    private const long MaxArchiveDirectoryBytes = 2L * 1024 * 1024 * 1024;
     private static readonly string[] s_atomicWriteTargets = ["settings.json", "rules.json"];
     private static readonly Lock s_gate = new();
 
@@ -51,6 +54,7 @@ public static class LocalDataCleanup
         {
             DateTime cutoff = utcNow - staleTempAge;
             int tempFiles = CleanupStaleTempFiles(rootDirectory, cutoff);
+            tempFiles += CleanupOwnedArchives(rootDirectory, cutoff);
             int nativeVersions = removeOldNativeVersions ? CleanupObsoleteNativeVersions(rootDirectory) : 0;
             return new LocalDataCleanupResult(tempFiles, nativeVersions);
         }
@@ -104,6 +108,179 @@ public static class LocalDataCleanup
         }
 
         return removed;
+    }
+
+    private static int CleanupOwnedArchives(string rootDirectory, DateTime cutoff)
+    {
+        return CleanupOwnedArchiveDirectory(
+                Path.Combine(rootDirectory, "imports"),
+                cutoff,
+                IsImportedCopyFileName,
+                MaxImportCopies)
+            + CleanupOwnedArchiveDirectory(
+                Path.Combine(rootDirectory, "exports"),
+                cutoff,
+                IsExportedArchiveFileName,
+                MaxExportFiles);
+    }
+
+    private static int CleanupOwnedArchiveDirectory(
+        string directory,
+        DateTime cutoff,
+        Func<string, bool> ownsFileName,
+        int maxFiles)
+    {
+        if (!IsRealDirectory(directory))
+        {
+            return 0;
+        }
+
+        int removed = 0;
+        var kept = new List<(string Path, DateTime LastWriteUtc, long Length)>();
+        try
+        {
+            foreach (string path in Directory.EnumerateFiles(directory, "*", SearchOption.TopDirectoryOnly))
+            {
+                if (IsReparsePoint(path) || !ownsFileName(Path.GetFileName(path)))
+                {
+                    continue;
+                }
+
+                var info = new FileInfo(path);
+                if (!info.Exists)
+                {
+                    continue;
+                }
+
+                if (info.LastWriteTimeUtc < cutoff)
+                {
+                    if (TryDeleteOwnedFile(path))
+                    {
+                        removed++;
+                    }
+
+                    continue;
+                }
+
+                kept.Add((path, info.LastWriteTimeUtc, info.Length));
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return removed;
+        }
+
+        kept.Sort(static (left, right) => right.LastWriteUtc.CompareTo(left.LastWriteUtc));
+        long totalBytes = 0;
+        for (int i = 0; i < kept.Count; i++)
+        {
+            long length = Math.Max(0, kept[i].Length);
+            bool overQuota = i >= maxFiles || totalBytes + length > MaxArchiveDirectoryBytes;
+            if (overQuota)
+            {
+                if (TryDeleteOwnedFile(kept[i].Path))
+                {
+                    removed++;
+                }
+            }
+            else
+            {
+                totalBytes += length;
+            }
+        }
+
+        return removed;
+    }
+
+    private static bool TryDeleteOwnedFile(string path)
+    {
+        try
+        {
+            FileAttributes attributes = File.GetAttributes(path);
+            if ((attributes & FileAttributes.ReadOnly) != 0)
+            {
+                File.SetAttributes(path, attributes & ~FileAttributes.ReadOnly);
+            }
+
+            File.Delete(path);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    private static bool IsImportedCopyFileName(string fileName)
+    {
+        const string prefix = "imported-";
+        const string suffix = ".db";
+        if (!fileName.StartsWith(prefix, StringComparison.Ordinal) || !fileName.EndsWith(suffix, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        ReadOnlySpan<char> middle = fileName.AsSpan(prefix.Length, fileName.Length - prefix.Length - suffix.Length);
+        if (middle.Length == GuidHexLength)
+        {
+            return IsHex(middle);
+        }
+
+        // imported-yyyyMMdd-HHmmss-<8 hex>.db
+        return middle.Length == 24
+            && IsDigits(middle[..8])
+            && middle[8] == '-'
+            && IsDigits(middle.Slice(9, 6))
+            && middle[15] == '-'
+            && IsHex(middle.Slice(16, 8));
+    }
+
+    private static bool IsExportedArchiveFileName(string fileName)
+    {
+        const string prefix = "history-";
+        const string suffix = ".wtrace";
+        if (!fileName.StartsWith(prefix, StringComparison.Ordinal) || !fileName.EndsWith(suffix, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        ReadOnlySpan<char> middle = fileName.AsSpan(prefix.Length, fileName.Length - prefix.Length - suffix.Length);
+        return middle.Length == 15
+            && IsDigits(middle[..8])
+            && middle[8] == '-'
+            && IsDigits(middle.Slice(9, 6));
+    }
+
+    private static bool IsDigits(ReadOnlySpan<char> value)
+    {
+        for (int i = 0; i < value.Length; i++)
+        {
+            if (value[i] is < '0' or > '9')
+            {
+                return false;
+            }
+        }
+
+        return value.Length > 0;
+    }
+
+    private static bool IsHex(ReadOnlySpan<char> value)
+    {
+        if (value.Length == 0)
+        {
+            return false;
+        }
+
+        for (int i = 0; i < value.Length; i++)
+        {
+            char c = value[i];
+            if (c is not ((>= '0' and <= '9') or (>= 'a' and <= 'f') or (>= 'A' and <= 'F')))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private static int CleanupObsoleteNativeVersions(string rootDirectory)

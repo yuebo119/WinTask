@@ -564,7 +564,7 @@ public static partial class Overlays
     private static void BuildCleanupSettingsContent(NodeList nodes, AppModel model)
     {
         AppSettings settings = model.Settings;
-        nodes.Add(ChoiceRow("自动清理", "自动清理临时文件和旧组件的时间。", ["启动时", "退出时", "启动和退出时", "定时", "仅手动"],
+        nodes.Add(ChoiceRow("自动清理", "自动清理临时文件、过期导入导出副本和旧组件的时间。", ["启动时", "退出时", "启动和退出时", "定时", "仅手动"],
             settings.Cleanup.Trigger switch
             {
                 CleanupTrigger.OnStartup => 0,
@@ -581,7 +581,7 @@ public static partial class Overlays
                 3 => CleanupTrigger.Periodic,
                 _ => CleanupTrigger.Manual,
             })));
-        nodes.Add(ChoiceRow("临时文件保留时间", "仅清理早于该时间的临时文件。", ["10 分钟", "1 小时", "24 小时", "7 天"],
+        nodes.Add(ChoiceRow("临时文件保留时间", "仅清理早于该时间的临时文件、导入导出副本与旧原生库。", ["10 分钟", "1 小时", "24 小时", "7 天"],
             settings.Cleanup.StaleTempMinutes switch { 10 => 0, 60 => 1, 1440 => 2, _ => 3 },
             index => model.UpdateSettings(s => s.Cleanup.StaleTempMinutes = index switch { 0 => 10, 1 => 60, 2 => 1440, _ => 10080 })));
         if (settings.Cleanup.Trigger == CleanupTrigger.Periodic)
@@ -609,7 +609,7 @@ public static partial class Overlays
                 UiKit.Button("立即清理", () => _ = model.RunCleanupNowAsync(), "small", icon: WtIcons.Refresh),
             ],
         });
-        nodes.Add(Notice("仅清理 WinTask 生成的临时文件和旧版原生库，不影响其他文件。"));
+        nodes.Add(Notice("仅清理 WinTask 生成的临时文件、过期导入导出副本与旧版原生库，不影响其他文件。"));
     }
 
     private static void BuildHistorySettingsContent(NodeList nodes, AppModel model)

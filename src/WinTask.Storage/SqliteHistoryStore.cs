@@ -28,6 +28,18 @@ public sealed class SqliteHistoryStore : IHistoryStore
 
     private const int MaxWriteAttempts = 3;
     private const long MaxImportDatabaseBytes = 1L * 1024 * 1024 * 1024;
+    private const long MaxImportManifestBytes = 1024 * 1024;
+    private const int MaxImportArchiveEntries = 2;
+    private const long ImportFreeSpaceHeadroomBytes = 64L * 1024 * 1024;
+    private static readonly (string Table, string[] Columns)[] s_requiredImportSchema =
+    [
+        ("meta", ["key", "value"]),
+        ("frames", ["ts", "resolution", "cpu_avg", "cpu_min", "cpu_max", "mem_used_pct", "mem_avail_bytes", "mem_total_bytes", "disk_activity", "disk_latency_ms", "disk_queue", "net_send_bps", "net_recv_bps", "gpu_avg", "gpu_max", "battery_pct"]),
+        ("process_samples", ["ts", "pid", "start_utc", "name", "cpu_pct", "mem_bytes", "disk_bps", "net_mbps", "gpu_pct", "power"]),
+        ("process_samples_minute", ["ts", "pid", "start_utc", "name", "cpu_pct", "mem_bytes", "disk_bps", "net_mbps", "gpu_pct", "power"]),
+        ("process_lifecycle", ["pid", "start_utc", "end_utc", "parent_pid", "name", "path", "command_line", "user_name", "redacted"]),
+        ("events", ["id", "ts", "kind", "severity", "title", "detail", "peak_value", "top_pid", "top_start_utc", "top_name"]),
+    ];
 
     private readonly string _dbPath;
     private readonly int _queueCapacity;
@@ -1488,23 +1500,51 @@ public sealed class SqliteHistoryStore : IHistoryStore
             WtTraceManifest? manifest;
             using (ZipArchive archive = ZipFile.OpenRead(request.PackagePath))
             {
-                ZipArchiveEntry? manifestEntry = archive.GetEntry("manifest.json");
-                ZipArchiveEntry? dbEntry = archive.GetEntry("history.db");
+                ZipArchiveEntry? manifestEntry = null;
+                ZipArchiveEntry? dbEntry = null;
+                if (archive.Entries.Count != MaxImportArchiveEntries)
+                {
+                    return ValueTask.FromResult(Result<HistoryImportResult>.Failure(WinTaskErrorCodes.HistoryCorrupt, ".wtrace 包含未预期或重复的条目", "history-import"));
+                }
+
+                foreach (ZipArchiveEntry entry in archive.Entries)
+                {
+                    if (string.Equals(entry.FullName, "manifest.json", StringComparison.Ordinal) && manifestEntry is null)
+                    {
+                        manifestEntry = entry;
+                    }
+                    else if (string.Equals(entry.FullName, "history.db", StringComparison.Ordinal) && dbEntry is null)
+                    {
+                        dbEntry = entry;
+                    }
+                    else
+                    {
+                        return ValueTask.FromResult(Result<HistoryImportResult>.Failure(WinTaskErrorCodes.HistoryCorrupt, ".wtrace 包含未预期或重复的条目", "history-import"));
+                    }
+                }
+
                 if (manifestEntry is null || dbEntry is null)
                 {
                     return ValueTask.FromResult(Result<HistoryImportResult>.Failure(WinTaskErrorCodes.HistoryCorrupt, ".wtrace 缺少 manifest.json 或 history.db", "history-import"));
                 }
 
-                if (manifestEntry.Length > 1024 * 1024)
+                if (manifestEntry.Length < 0 || manifestEntry.Length > MaxImportManifestBytes)
                 {
                     return ValueTask.FromResult(Result<HistoryImportResult>.Failure(WinTaskErrorCodes.HistoryCorrupt, "manifest.json 过大", "history-import"));
                 }
 
-                using (Stream manifestStream = manifestEntry.Open())
+                byte[]? manifestBytes = ReadBoundedEntry(manifestEntry, MaxImportManifestBytes, out bool manifestExceeded);
+                if (manifestExceeded)
                 {
-                    manifest = JsonSerializer.Deserialize(manifestStream, StorageJsonContext.Default.WtTraceManifest);
+                    return ValueTask.FromResult(Result<HistoryImportResult>.Failure(WinTaskErrorCodes.HistoryCorrupt, "manifest.json 过大", "history-import"));
                 }
 
+                if (manifestBytes is null)
+                {
+                    return ValueTask.FromResult(Result<HistoryImportResult>.Failure(WinTaskErrorCodes.HistoryCorrupt, "manifest.json 无法解析", "history-import"));
+                }
+
+                manifest = JsonSerializer.Deserialize(manifestBytes.AsSpan(), StorageJsonContext.Default.WtTraceManifest);
                 if (manifest is null)
                 {
                     return ValueTask.FromResult(Result<HistoryImportResult>.Failure(WinTaskErrorCodes.HistoryCorrupt, "manifest.json 无法解析", "history-import"));
@@ -1523,16 +1563,19 @@ public sealed class SqliteHistoryStore : IHistoryStore
                     return ValueTask.FromResult(Result<HistoryImportResult>.Failure(WinTaskErrorCodes.HistoryCorrupt, "history.db 超出导入大小上限", "history-import"));
                 }
 
+                long availableBytes = -1;
                 try
                 {
                     string root = Path.GetPathRoot(Path.GetFullPath(tempDb)) ?? string.Empty;
                     if (!string.IsNullOrEmpty(root))
                     {
                         long available = new DriveInfo(root).AvailableFreeSpace;
-                        if (available < dbEntry.Length + (64L * 1024 * 1024))
+                        if (available < dbEntry.Length + ImportFreeSpaceHeadroomBytes)
                         {
                             return ValueTask.FromResult(Result<HistoryImportResult>.Failure(WinTaskErrorCodes.SourceFailed, "磁盘剩余空间不足以导入 .wtrace", "history-import"));
                         }
+
+                        availableBytes = available;
                     }
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
@@ -1557,6 +1600,11 @@ public sealed class SqliteHistoryStore : IHistoryStore
                         if (total > MaxImportDatabaseBytes)
                         {
                             return ValueTask.FromResult(Result<HistoryImportResult>.Failure(WinTaskErrorCodes.HistoryCorrupt, "history.db 解压后超出限制", "history-import"));
+                        }
+
+                        if (availableBytes >= 0 && total + ImportFreeSpaceHeadroomBytes > availableBytes)
+                        {
+                            return ValueTask.FromResult(Result<HistoryImportResult>.Failure(WinTaskErrorCodes.SourceFailed, "磁盘剩余空间不足以导入 .wtrace", "history-import"));
                         }
 
                         output.Write(buffer, 0, read);
@@ -1592,6 +1640,11 @@ public sealed class SqliteHistoryStore : IHistoryStore
                 {
                     return ValueTask.FromResult(Result<HistoryImportResult>.Failure(WinTaskErrorCodes.HistoryIncompatible, "不支持的 .wtrace 数据库 schema 版本", "history-import"));
                 }
+
+                if (!ValidateImportSchema(normalize))
+                {
+                    return ValueTask.FromResult(Result<HistoryImportResult>.Failure(WinTaskErrorCodes.HistoryCorrupt, ".wtrace 内的数据库结构无效", "history-import"));
+                }
             }
 
             int frames;
@@ -1599,11 +1652,6 @@ public sealed class SqliteHistoryStore : IHistoryStore
             int events;
             using (SqliteConnection check = OpenReadOnly(tempDb))
             {
-                if (ScalarLong(check, "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='frames';") == 0)
-                {
-                    return ValueTask.FromResult(Result<HistoryImportResult>.Failure(WinTaskErrorCodes.HistoryCorrupt, ".wtrace 内的数据库结构无效", "history-import"));
-                }
-
                 frames = (int)ScalarLong(check, "SELECT COUNT(*) FROM frames;");
                 samples = (int)(ScalarLong(check, "SELECT COUNT(*) FROM process_samples;") + ScalarLong(check, "SELECT COUNT(*) FROM process_samples_minute;"));
                 events = (int)ScalarLong(check, "SELECT COUNT(*) FROM events;");
@@ -2529,6 +2577,51 @@ public sealed class SqliteHistoryStore : IHistoryStore
         {
             ExecuteNonQuery(connection, "ALTER TABLE process_samples_minute ADD COLUMN interval_seconds REAL;");
         }
+    }
+
+    private static bool ValidateImportSchema(SqliteConnection connection)
+    {
+        for (int tableIndex = 0; tableIndex < s_requiredImportSchema.Length; tableIndex++)
+        {
+            (string table, string[] columns) = s_requiredImportSchema[tableIndex];
+            for (int columnIndex = 0; columnIndex < columns.Length; columnIndex++)
+            {
+                if (!ColumnExists(connection, table, columns[columnIndex]))
+                {
+                    return false;
+                }
+            }
+        }
+
+        return true;
+    }
+
+    private static byte[]? ReadBoundedEntry(ZipArchiveEntry entry, long maxBytes, out bool exceeded)
+    {
+        exceeded = false;
+        using Stream input = entry.Open();
+        using var output = new MemoryStream();
+        byte[] buffer = new byte[16 * 1024];
+        long total = 0;
+        while (true)
+        {
+            int read = input.Read(buffer, 0, buffer.Length);
+            if (read <= 0)
+            {
+                break;
+            }
+
+            total += read;
+            if (total > maxBytes)
+            {
+                exceeded = true;
+                return null;
+            }
+
+            output.Write(buffer, 0, read);
+        }
+
+        return output.ToArray();
     }
 
     private static bool ColumnExists(SqliteConnection connection, string table, string column)
