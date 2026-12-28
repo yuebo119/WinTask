@@ -882,6 +882,115 @@ public sealed class HistoryStoreTests : IDisposable
     }
 
     [Test]
+    public async Task Recorder_accumulates_bucket_intervals_and_emits_short_lived_processes()
+    {
+        Result<SqliteHistoryStore> opened = SqliteHistoryStore.TryOpen(DbPath);
+        await Assert.That(opened.IsSuccess).IsTrue();
+        await using SqliteHistoryStore store = opened.Value;
+        var time = new ManualTimeProvider();
+        var source = new FakeProcessSource
+        {
+            Cpu = new CpuSystemMetrics { TotalPercent = MetricValue<double>.Valid(10), LogicalProcessorCount = 4 },
+            Memory = new MemorySystemMetrics
+            {
+                TotalBytes = MetricValue<long>.Valid(16_000),
+                AvailableBytes = MetricValue<long>.Valid(8_000),
+                UsedBytes = MetricValue<long>.Valid(8_000),
+            },
+        };
+        var network = new FakePerProcessNetworkSource();
+        var keyA = new ProcessKey(200, 2200);
+        var keyB = new ProcessKey(201, 2201);
+        var keyC = new ProcessKey(202, 2202);
+        var keyShort = new ProcessKey(203, 2203);
+        var settings = new HistorySettings
+        {
+            TopProcessCount = 1,
+            WatchedProcesses = [new HistoryWatchEntry(keyC, "procC.exe", 0)],
+        };
+        var sampler = new SamplingCoordinator(
+            new SamplingSources(source, PerProcessNetwork: network),
+            new SnapshotStore(),
+            time,
+            new SamplingOptions { ForegroundIntervalSeconds = 1 });
+        using var recorder = new HistoryRecorder(store, settings);
+        recorder.UpdateWatched(settings.WatchedProcesses);
+        recorder.Attach(sampler);
+
+        static RawProcessSample Sample(ProcessKey key, string name, long cpuTicks, long memoryBytes) => new(
+            key,
+            0,
+            name,
+            null,
+            cpuTicks,
+            1,
+            10,
+            8,
+            1,
+            memoryBytes,
+            memoryBytes,
+            memoryBytes,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            false,
+            false,
+            false,
+            false);
+
+        long baseTs = time.GetUtcNow().ToUnixTimeMilliseconds();
+        (int Second, bool IncludeShort, double NetA)[] schedule = [(0, false, 0), (1, true, 2), (2, true, 4), (3, false, 8), (5, false, 0)];
+        int elapsedSecond = 0;
+        foreach ((int second, bool includeShort, double netA) in schedule)
+        {
+            time.Advance(TimeSpan.FromSeconds(second - elapsedSecond));
+            elapsedSecond = second;
+            source.Processes.Clear();
+            long memoryA = second switch { 0 => 500, 5 => 4000, _ => second * 1000L };
+            source.Processes.Add(Sample(keyA, "procA.exe", second * 40_000_000L, memoryA));
+            source.Processes.Add(Sample(keyB, "procB.exe", second * 10_000_000L, 100));
+            source.Processes.Add(Sample(keyC, "procC.exe", second * 1_000_000L, 500));
+            if (includeShort)
+            {
+                source.Processes.Add(Sample(keyShort, "procS.exe", second * 1_000_000L, second * 1000L));
+            }
+
+            network.Batch = new PerProcessNetworkBatch(
+                new Dictionary<uint, NetworkRateSample>
+                {
+                    [keyA.Pid] = new NetworkRateSample(netA, 0, (long)(netA * 125_000), 0),
+                },
+                0,
+                0,
+                IsReady: second > 0);
+            await sampler.SampleOnceAsync();
+            await sampler.FlushNotificationsAsync();
+        }
+
+        await store.FlushAsync();
+        Result<IReadOnlyList<HistoryProcessAggregate>> processes = await store.QueryProcessesAsync(
+            new HistoryProcessQuery(baseTs + 500, baseTs + 6000, 10));
+        await Assert.That(processes.IsSuccess).IsTrue();
+        HistoryProcessAggregate? aggregateA = processes.Value.FirstOrDefault(p => p.Name == "procA.exe");
+        await Assert.That(aggregateA).IsNotNull();
+        await Assert.That(aggregateA!.AverageMemoryBytes).IsEqualTo(2800L).Because("memory is weighted by the actual 1/1/1/2 second sample intervals");
+        await Assert.That(aggregateA.NetworkBytes).IsNotNull();
+        await Assert.That(aggregateA.NetworkBytes!.Value).IsCloseTo(1_750_000d, 0.01d).Because("network bytes integrate actual rates across the bucket instead of multiplying the last rate by the bucket width");
+        await Assert.That(processes.Value.Any(p => p.Key == keyC)).IsTrue().Because("watched processes are included regardless of Top-N");
+        await Assert.That(processes.Value.Any(p => p.Key == keyB)).IsFalse().Because("TopProcessCount=1 keeps only the highest ranked active process");
+
+        Result<IReadOnlyList<HistoryProcessSample>> shortSamples = await store.QueryProcessSamplesAsync(
+            new HistoryProcessSamplesQuery(keyShort, baseTs, baseTs + 6000, 10));
+        await Assert.That(shortSamples.IsSuccess).IsTrue();
+        await Assert.That(shortSamples.Value.Count).IsEqualTo(1).Because("a short-lived process is closed into the bucket even though it exited before the 5 s boundary");
+        await Assert.That(shortSamples.Value[0].MemoryBytes).IsEqualTo(1500L);
+        await Assert.That(shortSamples.Value[0].TimestampUnixMs).IsEqualTo(baseTs + 2000);
+    }
+
+    [Test]
     public async Task Hot_ring_keeps_ten_minutes_and_aggregates_processes()
     {
         var ring = new HotHistoryRing();

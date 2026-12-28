@@ -28,9 +28,9 @@ public sealed class HistoryRecorder : IDisposable
     private readonly HashSet<ProcessKey> _known = new();
     private readonly HashSet<ProcessKey> _seen = new();
     private readonly Dictionary<ProcessKey, string> _knownNames = new();
-    private readonly List<HistoryProcessSample> _samples = new(512);
     private readonly List<HistoryProcessSample> _ranked = new(HotHistoryRing.MaxSamplesPerFrame);
     private readonly List<HistoryProcessSample> _warm = new(128);
+    private readonly Dictionary<ProcessKey, WarmAccumulator> _warmAccumulators = new();
     private readonly List<HistoryProcessLifecycle> _pendingLifecycle = new();
     private readonly List<HistoryEvent> _pendingEvents = new();
     private readonly Lock _watchGate = new();
@@ -155,6 +155,7 @@ public sealed class HistoryRecorder : IDisposable
     {
         if (!_settings.Enabled)
         {
+            _warmAccumulators.Clear();
             return;
         }
 
@@ -210,11 +211,11 @@ public sealed class HistoryRecorder : IDisposable
         HistoryFramePoint frame = HistoryFramePoint.FromSystemMetrics(ts, snapshot.System);
         ProcessColumns columns = snapshot.Columns;
         int count = snapshot.Count;
-        _samples.Clear();
         _seen.Clear();
         _ranked.Clear();
         int warmSetting = _settings.TopProcessCount;
         int rankCapacity = Math.Max(HotHistoryRing.MaxSamplesPerFrame, warmSetting);
+        double sampleWeight = tickIntervalSeconds ?? 1d;
 
         for (int i = 0; i < count; i++)
         {
@@ -248,7 +249,7 @@ public sealed class HistoryRecorder : IDisposable
                 row.GpuPercent,
                 row.Power,
                 tickIntervalSeconds);
-            _samples.Add(sample);
+            AccumulateSample(sample, sampleWeight);
             InsertRanked(sample, rankCapacity);
         }
 
@@ -302,7 +303,7 @@ public sealed class HistoryRecorder : IDisposable
             warmIntervalSeconds = _lastWarmWriteMonotonicMs > 0 && monotonicMs > _lastWarmWriteMonotonicMs
                 ? Math.Clamp((monotonicMs - _lastWarmWriteMonotonicMs) / 1000d, 0.1d, 60d)
                 : tickIntervalSeconds;
-            BuildWarmSamples(warmSetting, warmIntervalSeconds);
+            BuildWarmSamples(warmSetting, warmIntervalSeconds, ts);
             _hot.Record(frame, CollectionsMarshal.AsSpan(_warm), persisted: true);
             _lastWarmWriteMonotonicMs = monotonicMs;
         }
@@ -335,42 +336,183 @@ public sealed class HistoryRecorder : IDisposable
         EnqueuedBatches++;
     }
 
-    private void BuildWarmSamples(int warmSetting, double? intervalSeconds)
+    private void AccumulateSample(in HistoryProcessSample sample, double weight)
+    {
+        if (!_warmAccumulators.TryGetValue(sample.Key, out WarmAccumulator? accumulator))
+        {
+            accumulator = new WarmAccumulator(sample.Key, sample.Name ?? string.Empty);
+            _warmAccumulators.Add(sample.Key, accumulator);
+        }
+
+        accumulator.Add(sample, weight);
+    }
+
+    private void BuildWarmSamples(int warmSetting, double? fallbackIntervalSeconds, long currentTimestampUnixMs)
     {
         _warm.Clear();
+        if (_warmAccumulators.Count == 0)
+        {
+            return;
+        }
+
+        HistoryWatchEntry[] watched = WatchedSnapshot();
+        var selected = new HashSet<ProcessKey>();
         if (warmSetting <= 0)
         {
-            for (int i = 0; i < _samples.Count; i++)
+            foreach (ProcessKey key in _warmAccumulators.Keys)
             {
-                _warm.Add(_samples[i] with { IntervalSeconds = intervalSeconds });
+                selected.Add(key);
             }
         }
         else
         {
-            int topProcessCount = Math.Min(warmSetting, _ranked.Count);
-            for (int i = 0; i < topProcessCount; i++)
+            var ranked = new List<WarmAccumulator>(_warmAccumulators.Values);
+
+            ranked.Sort(static (left, right) =>
             {
-                _warm.Add(_ranked[i] with { IntervalSeconds = intervalSeconds });
+                int cmp = (right.AverageCpu ?? -1d).CompareTo(left.AverageCpu ?? -1d);
+                if (cmp != 0)
+                {
+                    return cmp;
+                }
+
+                cmp = (right.AverageMemoryBytes ?? 0L).CompareTo(left.AverageMemoryBytes ?? 0L);
+                if (cmp != 0)
+                {
+                    return cmp;
+                }
+
+                cmp = left.Key.Pid.CompareTo(right.Key.Pid);
+                return cmp != 0 ? cmp : left.Key.CreationTime100ns.CompareTo(right.Key.CreationTime100ns);
+            });
+
+            int addedActive = 0;
+            for (int i = 0; i < ranked.Count; i++)
+            {
+                WarmAccumulator accumulator = ranked[i];
+                if (!_seen.Contains(accumulator.Key))
+                {
+                    // Short-lived process closed before the bucket boundary: emit its accumulated
+                    // interval statistics instead of silently dropping all samples in this bucket.
+                    selected.Add(accumulator.Key);
+                }
+                else if (addedActive < warmSetting)
+                {
+                    selected.Add(accumulator.Key);
+                    addedActive++;
+                }
             }
         }
 
-        HistoryWatchEntry[] watched = WatchedSnapshot();
         for (int w = 0; w < watched.Length; w++)
         {
-            ProcessKey watchedKey = watched[w].Key;
-            if (ContainsKey(_warm, watchedKey))
+            if (_warmAccumulators.ContainsKey(watched[w].Key))
             {
-                continue;
+                selected.Add(watched[w].Key);
+            }
+        }
+
+        foreach (ProcessKey key in selected)
+        {
+            if (_warmAccumulators.TryGetValue(key, out WarmAccumulator? accumulator))
+            {
+                _warm.Add(accumulator.Build(currentTimestampUnixMs, fallbackIntervalSeconds));
+            }
+        }
+
+        _warmAccumulators.Clear();
+    }
+
+    private sealed class WarmAccumulator
+    {
+        private double _duration;
+        private double _cpuSum;
+        private double _cpuWeight;
+        private double _memSum;
+        private double _memWeight;
+        private double _diskSum;
+        private double _diskWeight;
+        private double _gpuSum;
+        private double _gpuWeight;
+        private double _netSum;
+        private double _netWeight;
+        private bool _netMissing;
+        private long _lastTimestampUnixMs;
+        private ProcessPowerLevel? _power;
+        private string _name;
+
+        public WarmAccumulator(ProcessKey key, string name)
+        {
+            Key = key;
+            _name = name;
+        }
+
+        public ProcessKey Key { get; }
+
+        public double? AverageCpu => _cpuWeight > 0d ? _cpuSum / _cpuWeight : null;
+
+        public long? AverageMemoryBytes => _memWeight > 0d ? (long)(_memSum / _memWeight) : null;
+
+        public void Add(in HistoryProcessSample sample, double weight)
+        {
+            if (!string.IsNullOrEmpty(sample.Name))
+            {
+                _name = sample.Name;
             }
 
-            for (int i = 0; i < _samples.Count; i++)
+            _lastTimestampUnixMs = sample.TimestampUnixMs;
+            _power = sample.Power ?? _power;
+            _duration += weight;
+            if (sample.CpuPercent is { } cpu)
             {
-                if (_samples[i].Key == watchedKey)
-                {
-                    _warm.Add(_samples[i] with { IntervalSeconds = intervalSeconds });
-                    break;
-                }
+                _cpuSum += cpu * weight;
+                _cpuWeight += weight;
             }
+
+            if (sample.MemoryBytes is { } memory)
+            {
+                _memSum += memory * weight;
+                _memWeight += weight;
+            }
+
+            if (sample.DiskBytesPerSecond is { } disk)
+            {
+                _diskSum += disk * weight;
+                _diskWeight += weight;
+            }
+
+            if (sample.GpuPercent is { } gpu)
+            {
+                _gpuSum += gpu * weight;
+                _gpuWeight += weight;
+            }
+
+            if (sample.NetworkMbps is { } net)
+            {
+                _netSum += net * weight;
+                _netWeight += weight;
+            }
+            else
+            {
+                _netMissing = true;
+            }
+        }
+
+        public HistoryProcessSample Build(long currentTimestampUnixMs, double? fallbackIntervalSeconds)
+        {
+            double duration = _duration > 0d ? _duration : fallbackIntervalSeconds ?? 0d;
+            double? networkAverage = !_netMissing && _netWeight > 0d ? _netSum / _netWeight : null;
+            return new HistoryProcessSample(
+                _lastTimestampUnixMs > 0 ? _lastTimestampUnixMs : currentTimestampUnixMs,
+                Key,
+                _name,
+                AverageCpu,
+                AverageMemoryBytes,
+                _diskWeight > 0d ? _diskSum / _diskWeight : null,
+                networkAverage,
+                _gpuWeight > 0d ? _gpuSum / _gpuWeight : null,
+                _power,
+                duration > 0d ? duration : fallbackIntervalSeconds);
         }
     }
 
@@ -483,19 +625,6 @@ public sealed class HistoryRecorder : IDisposable
         }
 
         _pendingLifecycle.Add(lifecycle);
-    }
-
-    private static bool ContainsKey(List<HistoryProcessSample> list, ProcessKey key)
-    {
-        for (int i = 0; i < list.Count; i++)
-        {
-            if (list[i].Key == key)
-            {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     private static long StartUnixMs(ProcessKey key, long fallbackUnixMs)
