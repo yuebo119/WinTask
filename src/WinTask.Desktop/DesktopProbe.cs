@@ -89,6 +89,12 @@ internal sealed record DesktopProbeOptions(
             return ProbeTourMode.Basic;
         }
 
+        if (string.Equals(value, "cycle", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(value, "history-cycle", StringComparison.OrdinalIgnoreCase))
+        {
+            return ProbeTourMode.Cycle;
+        }
+
         return ProbeTourMode.Full;
     }
 
@@ -107,6 +113,7 @@ public enum ProbeTourMode
     None = 0,
     Basic = 1,
     Full = 2,
+    Cycle = 3,
 }
 
 internal readonly record struct ProbeMemoryCounters(

@@ -21,6 +21,23 @@ internal static class Program
 {
     private static int Main(string[] args)
     {
+        if (Array.IndexOf(args, "--history-pragma") >= 0)
+        {
+            try
+            {
+                Console.WriteLine(HistoryPragmaProbe.Run(
+                    ParseString(args, "--db") ?? string.Empty,
+                    ParseInt(args, "--iterations", 10),
+                    ParseString(args, "--out")));
+                return 0;
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException or SqliteException)
+            {
+                Console.Error.WriteLine("History PRAGMA probe failed: " + ex.Message);
+                return 1;
+            }
+        }
+
         if (Array.IndexOf(args, "--history") >= 0)
         {
             try

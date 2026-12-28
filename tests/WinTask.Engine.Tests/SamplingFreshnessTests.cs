@@ -150,6 +150,80 @@ public sealed class SamplingFreshnessTests
     }
 
     [Test]
+    public async Task C01_budget_token_observes_absolute_deadline_and_timeout_reason_is_visible()
+    {
+        var source = new FakeProcessSource { Cpu = Cpu() };
+        source.Processes.Add(Raw(10, 0));
+        var gpu = new TokenObservingGpuSource();
+        var store = new SnapshotStore();
+        using var coordinator = new SamplingCoordinator(
+            new SamplingSources(source, Gpu: gpu),
+            store,
+            TimeProvider.System,
+            new SamplingOptions { ForegroundIntervalSeconds = 0.5 });
+        coordinator.SetForegroundInterval(0.5);
+        coordinator.SetForeground(true);
+
+        var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+        await Assert.That(await coordinator.SampleOnceAsync()).IsTrue();
+        stopwatch.Stop();
+
+        await Assert.That(gpu.Calls).IsEqualTo(1);
+        await Assert.That(gpu.CancelledByBudget).IsTrue().Because("an async source awaiting the budget token is cancelled at the source budget");
+        await Assert.That(gpu.CancelElapsedMs).IsBetween(120d, 1500d).Because("the 500 ms interval has a 200 ms source budget");
+        await Assert.That(stopwatch.ElapsedMilliseconds).IsLessThan(2000L);
+        await Assert.That(coordinator.Health.GetHealth(SourceNames.Gpu).LastError).IsEqualTo("timeout");
+        SourceSnapshotState state = store.Latest!.FindSourceState(SourceNames.Gpu)!;
+        await Assert.That(state.ErrorCode).IsEqualTo("timeout");
+        await Assert.That(state.Status).IsNotEqualTo(SourceFreshness.Fresh);
+    }
+
+    [Test]
+    public async Task C01_dispose_during_inflight_sample_cancels_wait_and_completes_within_bounded_time()
+    {
+        var process = new FakeProcessSource { Cpu = Cpu() };
+        process.Processes.Add(Raw(10, 0));
+        using var release = new ManualResetEventSlim(false);
+        var gpu = new BlockingGpuSource(release) { Block = true, Batch = Gpu(18d) };
+        var store = new SnapshotStore();
+        var coordinator = new SamplingCoordinator(
+            new SamplingSources(process, Gpu: gpu),
+            store,
+            TimeProvider.System,
+            new SamplingOptions { ForegroundIntervalSeconds = 0.5, SupplementaryPublishDelayMs = 5 });
+        coordinator.SetForegroundInterval(0.5);
+        coordinator.SetForeground(true);
+
+        Task<bool> sample = coordinator.SampleOnceAsync();
+        long waitDeadline = Environment.TickCount64 + 2000;
+        while (gpu.Calls == 0 && Environment.TickCount64 < waitDeadline)
+        {
+            await Task.Delay(5);
+        }
+
+        await Assert.That(gpu.Calls).IsEqualTo(1);
+        var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+        coordinator.Dispose();
+        stopwatch.Stop();
+        await Assert.That(stopwatch.ElapsedMilliseconds).IsLessThan(4000L).Because("dispose waits boundedly for source shutdown and active operations");
+
+        Exception? sampleFailure = null;
+        bool sampleCompleted = false;
+        try
+        {
+            sampleCompleted = await sample.WaitAsync(TimeSpan.FromSeconds(2));
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException)
+        {
+            sampleFailure = ex;
+        }
+
+        await Assert.That(sampleCompleted || sampleFailure is OperationCanceledException or ObjectDisposedException).IsTrue()
+            .Because("cancelling an in-flight sample must surface cancellation or completion instead of hanging");
+        release.Set();
+    }
+
+    [Test]
     public async Task Blocking_source_does_not_delay_publication_and_keeps_last_real_value_stale()
     {
         var process = new FakeProcessSource { Cpu = Cpu() };
@@ -867,6 +941,37 @@ public sealed class SamplingFreshnessTests
 
             await Task.Delay(_asyncTail, cancellationToken).ConfigureAwait(false);
             return Result<GpuBatch>.Success(Gpu(12d));
+        }
+    }
+
+    private sealed class TokenObservingGpuSource : IGpuSource
+    {
+        private int _calls;
+        private int _cancelled;
+        private long _cancelElapsedMs;
+
+        public int Calls => Volatile.Read(ref _calls);
+
+        public bool CancelledByBudget => Volatile.Read(ref _cancelled) == 1;
+
+        public double CancelElapsedMs => Interlocked.Read(ref _cancelElapsedMs);
+
+        public async ValueTask<Result<GpuBatch>> ReadAsync(CancellationToken cancellationToken = default)
+        {
+            Interlocked.Increment(ref _calls);
+            var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+            try
+            {
+                await Task.Delay(Timeout.Infinite, cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                Interlocked.Exchange(ref _cancelElapsedMs, stopwatch.ElapsedMilliseconds);
+                Volatile.Write(ref _cancelled, 1);
+                throw;
+            }
+
+            return Result<GpuBatch>.Success(Gpu(13d));
         }
     }
 

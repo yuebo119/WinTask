@@ -493,6 +493,19 @@ public static class Program
                 log.Warning("cleanup", "退出清理失败", "E_CLEANUP");
             }
 
+            try
+            {
+                Task flush = settingsStore.FlushAsync();
+                if (!flush.Wait(TimeSpan.FromSeconds(2)))
+                {
+                    log.Warning("settings", "退出设置刷新超时");
+                }
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                log.Warning("settings", "退出设置刷新失败: " + ex.GetType().Name);
+            }
+
             sampler.Dispose();
             historyInit.Dispose();
 
@@ -930,6 +943,32 @@ public sealed class WinTaskApp : Application
             {
                 await RunOnDispatcherAsync(() => model.SetPage(page)).ConfigureAwait(false);
                 await Task.Delay(waitMs).ConfigureAwait(false);
+            }
+
+            return;
+        }
+
+        if (bootstrap.ProbeTourMode == ProbeTourMode.Cycle)
+        {
+            // Repeatedly enter and leave the history/performance pages to exercise page-payload
+            // release, reload and cache churn for M3/M4 without blocking the UI thread.
+            (AppPage Page, int WaitMs)[] cycle =
+            [
+                (AppPage.History, 2500),
+                (AppPage.Performance, 1200),
+                (AppPage.Processes, 800),
+                (AppPage.History, 2500),
+                (AppPage.Processes, 1200),
+            ];
+            await RunOnDispatcherAsync(() => model.SetPage(AppPage.Processes)).ConfigureAwait(false);
+            await Task.Delay(1500).ConfigureAwait(false);
+            for (int round = 0; round < 3; round++)
+            {
+                foreach ((AppPage page, int waitMs) in cycle)
+                {
+                    await RunOnDispatcherAsync(() => model.SetPage(page)).ConfigureAwait(false);
+                    await Task.Delay(waitMs).ConfigureAwait(false);
+                }
             }
 
             return;
@@ -1756,7 +1795,10 @@ public sealed class WinTaskApp : Application
             if (!result.IsSuccess)
             {
                 bootstrap.Log.Warning("settings", "保存窗口尺寸失败: " + (result.Error?.Code ?? "unknown"));
+                return;
             }
+
+            await bootstrap.SettingsStore.FlushAsync().WaitAsync(TimeSpan.FromSeconds(2)).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
