@@ -131,6 +131,11 @@ public sealed class HistoryService : IHistoryService, IAsyncDisposable
             return Result<IReadOnlyList<HistoryProcessSample>>.Failure(WinTaskErrorCodes.HistoryUnavailable, "本地历史未启用", "history-query");
         }
 
+        if (TryQueryHotSamples(query, out IReadOnlyList<HistoryProcessSample>? hot))
+        {
+            return Result<IReadOnlyList<HistoryProcessSample>>.Success(hot!);
+        }
+
         return await MeasureQueryAsync(_store.QueryProcessSamplesAsync(query, cancellationToken)).ConfigureAwait(false);
     }
 
@@ -144,6 +149,11 @@ public sealed class HistoryService : IHistoryService, IAsyncDisposable
                 WinTaskErrorCodes.HistoryUnavailable,
                 "本地历史未启用",
                 "history-query");
+        }
+
+        if (TryQueryHotSamplesBatch(query, out IReadOnlyDictionary<ProcessKey, IReadOnlyList<HistoryProcessSample>>? hot))
+        {
+            return Result<IReadOnlyDictionary<ProcessKey, IReadOnlyList<HistoryProcessSample>>>.Success(hot!);
         }
 
         return await MeasureQueryAsync(_store.QueryProcessSamplesBatchAsync(query, cancellationToken)).ConfigureAwait(false);
@@ -342,15 +352,14 @@ public sealed class HistoryService : IHistoryService, IAsyncDisposable
     {
         frames = null;
         HotHistoryRing? hot = _recorder?.Hot;
-        long? oldest = hot?.OldestTimestampUnixMs;
-        if (hot is null || oldest is null || query.ToUnixMs - query.FromUnixMs > HotQueryWindowMs || query.FromUnixMs < oldest.Value)
+        if (!CanServeHot(hot, query.FromUnixMs, query.ToUnixMs, requireSamples: false))
         {
             Interlocked.Increment(ref _hotMisses);
             return false;
         }
 
         Interlocked.Increment(ref _hotHits);
-        frames = hot.QueryFrames(query.FromUnixMs, query.ToUnixMs);
+        frames = hot!.QueryFramesBucketed(query.FromUnixMs, query.ToUnixMs, query.MaxPoints, query.IncludeMinuteAggregates);
         return true;
     }
 
@@ -358,16 +367,83 @@ public sealed class HistoryService : IHistoryService, IAsyncDisposable
     {
         processes = null;
         HotHistoryRing? hot = _recorder?.Hot;
-        long? oldest = hot?.OldestTimestampUnixMs;
-        if (hot is null || oldest is null || query.ToUnixMs - query.FromUnixMs > HotQueryWindowMs || query.FromUnixMs < oldest.Value)
+        if (!CanServeHot(hot, query.FromUnixMs, query.ToUnixMs, requireSamples: true))
         {
             Interlocked.Increment(ref _hotMisses);
             return false;
         }
 
         Interlocked.Increment(ref _hotHits);
-        processes = hot.QueryProcesses(query.FromUnixMs, query.ToUnixMs, query.Limit);
+        processes = hot!.QueryProcesses(query.FromUnixMs, query.ToUnixMs, query.Limit, query.FocusKeys);
         return true;
+    }
+
+    private bool TryQueryHotSamples(HistoryProcessSamplesQuery query, out IReadOnlyList<HistoryProcessSample>? samples)
+    {
+        samples = null;
+        HotHistoryRing? hot = _recorder?.Hot;
+        if (!CanServeHot(hot, query.FromUnixMs, query.ToUnixMs, requireSamples: true))
+        {
+            Interlocked.Increment(ref _hotMisses);
+            return false;
+        }
+
+        Interlocked.Increment(ref _hotHits);
+        samples = hot!.QuerySamples(query.Key, query.FromUnixMs, query.ToUnixMs, query.Limit);
+        return true;
+    }
+
+    private bool TryQueryHotSamplesBatch(
+        HistoryProcessSamplesBatchQuery query,
+        out IReadOnlyDictionary<ProcessKey, IReadOnlyList<HistoryProcessSample>>? batch)
+    {
+        batch = null;
+        HotHistoryRing? hot = _recorder?.Hot;
+        if (query.ToUnixMs <= query.FromUnixMs
+            || !CanServeHot(hot, query.FromUnixMs, query.ToUnixMs, requireSamples: true))
+        {
+            Interlocked.Increment(ref _hotMisses);
+            return false;
+        }
+
+        Interlocked.Increment(ref _hotHits);
+        var keys = new List<ProcessKey>();
+        var seen = new HashSet<ProcessKey>();
+        for (int i = 0; i < query.Keys.Count && keys.Count < 64; i++)
+        {
+            ProcessKey key = query.Keys[i];
+            if (key.Pid != 0 && seen.Add(key))
+            {
+                keys.Add(key);
+            }
+        }
+
+        var result = new Dictionary<ProcessKey, IReadOnlyList<HistoryProcessSample>>(keys.Count);
+        int limitPerKey = Math.Clamp(query.LimitPerKey, 1, 10_000);
+        for (int i = 0; i < keys.Count; i++)
+        {
+            IReadOnlyList<HistoryProcessSample> samples = hot!.QuerySamples(keys[i], query.FromUnixMs, query.ToUnixMs, limitPerKey);
+            result[keys[i]] = samples.Count == 0 ? Array.Empty<HistoryProcessSample>() : samples;
+        }
+
+        batch = result;
+        return true;
+    }
+
+    private static bool CanServeHot(HotHistoryRing? hot, long fromUnixMs, long toUnixMs, bool requireSamples)
+    {
+        if (hot is null || toUnixMs <= fromUnixMs || toUnixMs - fromUnixMs > HotQueryWindowMs)
+        {
+            return false;
+        }
+
+        long? oldest = hot.OldestTimestampUnixMs;
+        if (oldest is null || fromUnixMs < oldest.Value)
+        {
+            return false;
+        }
+
+        return !requireSamples || !hot.HasTruncatedSamples;
     }
 
     private async Task MaintenanceLoopAsync()

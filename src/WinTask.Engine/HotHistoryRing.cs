@@ -7,17 +7,26 @@ namespace WinTask.Engine;
 
 /// <summary>
 /// Fixed-capacity in-memory ring for the last 10 minutes of 1-second samples (system frame plus
-/// up to 40 process samples per frame). Queries scan at most 600 slots (&lt;10 ms, no disk I/O).
+/// up to Top-40 and watched process samples per frame). Queries scan at most 600 slots
+/// (&lt;10 ms, no disk I/O) and use the same bucketing/filtering rules as the SQLite store.
 /// </summary>
 public sealed class HotHistoryRing
 {
     public const int CapacitySeconds = 600;
-    public const int MaxSamplesPerFrame = 40;
+    public const int MaxSamplesPerFrame = 40 + HistorySettings.MaxWatchedProcesses;
+
+    private static readonly long[] s_bucketStepsMs =
+    [
+        5_000, 10_000, 30_000, 60_000, 300_000, 600_000, 1_800_000, 3_600_000,
+    ];
 
     private readonly Lock _gate = new();
     private readonly HistoryFramePoint?[] _frames = new HistoryFramePoint?[CapacitySeconds];
     private readonly HistoryProcessSample[][] _samples = new HistoryProcessSample[CapacitySeconds][];
     private readonly int[] _sampleCounts = new int[CapacitySeconds];
+    private readonly bool[] _truncatedSlots = new bool[CapacitySeconds];
+    private readonly bool[] _persistedSlots = new bool[CapacitySeconds];
+    private int _truncatedSlotCount;
     private int _next;
     private int _count;
 
@@ -66,6 +75,18 @@ public sealed class HotHistoryRing
         }
     }
 
+    /// <summary>True when any retained frame had more samples than this ring can hold.</summary>
+    public bool HasTruncatedSamples
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _truncatedSlotCount > 0;
+            }
+        }
+    }
+
     public void Clear()
     {
         lock (_gate)
@@ -73,6 +94,9 @@ public sealed class HotHistoryRing
             Array.Clear(_frames);
             Array.Clear(_samples);
             Array.Clear(_sampleCounts);
+            Array.Clear(_truncatedSlots);
+            Array.Clear(_persistedSlots);
+            _truncatedSlotCount = 0;
             _next = 0;
             _count = 0;
         }
@@ -119,10 +143,9 @@ public sealed class HotHistoryRing
     /// Appends one frame. Returns false (without overwriting history) when the frame timestamp is
     /// not newer than the newest recorded sample, keeping the ring strictly monotonic.
     /// </summary>
-    public bool Record(HistoryFramePoint frame, ReadOnlySpan<HistoryProcessSample> samples)
+    public bool Record(HistoryFramePoint frame, ReadOnlySpan<HistoryProcessSample> samples, bool persisted = true)
     {
         ArgumentNullException.ThrowIfNull(frame);
-        int take = Math.Min(samples.Length, MaxSamplesPerFrame);
         lock (_gate)
         {
             if (_count > 0)
@@ -136,15 +159,37 @@ public sealed class HotHistoryRing
 
             int slot = _next;
             _frames[slot] = frame;
+            _persistedSlots[slot] = persisted;
             HistoryProcessSample[] buffer = _samples[slot] ??= new HistoryProcessSample[MaxSamplesPerFrame];
             int previousCount = _sampleCounts[slot];
-            int written = 0;
-            for (int i = 0; i < take; i++)
+            if (_truncatedSlots[slot])
             {
-                if (samples[i].Key.Pid != 0)
+                _truncatedSlotCount--;
+                _truncatedSlots[slot] = false;
+            }
+
+            int written = 0;
+            bool truncated = false;
+            for (int i = 0; i < samples.Length; i++)
+            {
+                if (samples[i].Key.Pid == 0)
                 {
-                    buffer[written++] = samples[i];
+                    continue;
                 }
+
+                if (written >= MaxSamplesPerFrame)
+                {
+                    truncated = true;
+                    break;
+                }
+
+                buffer[written++] = samples[i];
+            }
+
+            if (truncated)
+            {
+                _truncatedSlots[slot] = true;
+                _truncatedSlotCount++;
             }
 
             // Release stale string references left in the reused slot beyond the new frame.
@@ -188,13 +233,74 @@ public sealed class HotHistoryRing
         }
     }
 
-    public IReadOnlyList<HistoryProcessAggregate> QueryProcesses(long fromUnixMs, long toUnixMs, int limit)
+    public IReadOnlyList<HistoryFramePoint> QueryFramesBucketed(
+        long fromUnixMs,
+        long toUnixMs,
+        int maxPoints,
+        bool includeMinuteAggregates = true)
     {
-        limit = Math.Clamp(limit, 1, 100);
+        lock (_gate)
+        {
+            if (_count == 0 || toUnixMs <= fromUnixMs)
+            {
+                return Array.Empty<HistoryFramePoint>();
+            }
+
+            long bucketMs = ComputeBucketMs(fromUnixMs, toUnixMs, maxPoints);
+            var result = new List<HistoryFramePoint>();
+            int start = (_next - _count + CapacitySeconds) % CapacitySeconds;
+            long currentBucket = long.MinValue;
+            FrameAccumulator accumulator = default;
+            bool hasBucket = false;
+            for (int i = 0; i < _count; i++)
+            {
+                int slotIndex = (start + i) % CapacitySeconds;
+                HistoryFramePoint? frame = _frames[slotIndex];
+                if (frame is null
+                    || !_persistedSlots[slotIndex]
+                    || frame.TimestampUnixMs < fromUnixMs
+                    || frame.TimestampUnixMs >= toUnixMs
+                    || (!includeMinuteAggregates && frame.ResolutionMinutes > 0))
+                {
+                    continue;
+                }
+
+                long bucket = frame.TimestampUnixMs / bucketMs * bucketMs;
+                if (!hasBucket || bucket != currentBucket)
+                {
+                    if (hasBucket)
+                    {
+                        result.Add(accumulator.Build(currentBucket, bucketMs));
+                    }
+
+                    currentBucket = bucket;
+                    accumulator = default;
+                    hasBucket = true;
+                }
+
+                accumulator.Add(frame);
+            }
+
+            if (hasBucket)
+            {
+                result.Add(accumulator.Build(currentBucket, bucketMs));
+            }
+
+            return result;
+        }
+    }
+
+    public IReadOnlyList<HistoryProcessAggregate> QueryProcesses(
+        long fromUnixMs,
+        long toUnixMs,
+        int limit,
+        IReadOnlyList<ProcessKey>? focusKeys = null)
+    {
+        limit = Math.Clamp(limit, 1, 200);
         lock (_gate)
         {
             var aggregates = new Dictionary<ProcessKey, Accumulator>();
-            if (_count == 0 || toUnixMs < fromUnixMs)
+            if (_count == 0 || toUnixMs <= fromUnixMs)
             {
                 return Array.Empty<HistoryProcessAggregate>();
             }
@@ -230,34 +336,246 @@ public sealed class HotHistoryRing
                 }
             }
 
-            var result = new List<HistoryProcessAggregate>(aggregates.Count);
-            foreach (KeyValuePair<ProcessKey, Accumulator> pair in aggregates)
+            var result = new List<HistoryProcessAggregate>(Math.Min(aggregates.Count, limit));
+            var resultKeys = new HashSet<ProcessKey>();
+            if (aggregates.Count > 0)
             {
-                result.Add(pair.Value.Build(pair.Key));
-            }
-
-            result.Sort(static (a, b) =>
-            {
-                int cmp = (b.AverageCpuPercent ?? -1).CompareTo(a.AverageCpuPercent ?? -1);
-                if (cmp != 0)
+                var ranked = new List<HistoryProcessAggregate>(aggregates.Count);
+                foreach (KeyValuePair<ProcessKey, Accumulator> pair in aggregates)
                 {
-                    return cmp;
+                    ranked.Add(pair.Value.Build(pair.Key));
                 }
 
-                return (b.AverageMemoryBytes ?? 0).CompareTo(a.AverageMemoryBytes ?? 0);
-            });
-            if (result.Count > limit)
+                ranked.Sort(static (a, b) =>
+                {
+                    int cmp = (b.AverageCpuPercent ?? -1).CompareTo(a.AverageCpuPercent ?? -1);
+                    if (cmp != 0)
+                    {
+                        return cmp;
+                    }
+
+                    cmp = (b.AverageMemoryBytes ?? 0).CompareTo(a.AverageMemoryBytes ?? 0);
+                    if (cmp != 0)
+                    {
+                        return cmp;
+                    }
+
+                    cmp = a.Key.Pid.CompareTo(b.Key.Pid);
+                    return cmp != 0 ? cmp : a.Key.CreationTime100ns.CompareTo(b.Key.CreationTime100ns);
+                });
+
+                int take = Math.Min(ranked.Count, limit);
+                for (int i = 0; i < take; i++)
+                {
+                    result.Add(ranked[i]);
+                    resultKeys.Add(ranked[i].Key);
+                }
+            }
+
+            if (focusKeys is { Count: > 0 })
             {
-                result.RemoveRange(limit, result.Count - limit);
+                var unique = new HashSet<ProcessKey>();
+                for (int i = 0; i < focusKeys.Count && unique.Count < 1000; i++)
+                {
+                    ProcessKey key = focusKeys[i];
+                    if (key.Pid != 0)
+                    {
+                        unique.Add(key);
+                    }
+                }
+
+                if (unique.Count > 0)
+                {
+                    var ordered = new List<ProcessKey>(unique);
+                    ordered.Sort(static (left, right) =>
+                    {
+                        int cmp = left.Pid.CompareTo(right.Pid);
+                        return cmp != 0 ? cmp : left.CreationTime100ns.CompareTo(right.CreationTime100ns);
+                    });
+                    for (int i = 0; i < ordered.Count; i++)
+                    {
+                        ProcessKey key = ordered[i];
+                        if (resultKeys.Add(key) && aggregates.TryGetValue(key, out Accumulator accumulator))
+                        {
+                            result.Add(accumulator.Build(key));
+                        }
+                    }
+                }
             }
 
             return result;
         }
     }
 
+    /// <summary>Returns one process's samples in the same chronological order/limit as the SQL store.</summary>
+    public IReadOnlyList<HistoryProcessSample> QuerySamples(ProcessKey key, long fromUnixMs, long toUnixMs, int limit)
+    {
+        limit = Math.Clamp(limit, 1, 100_000);
+        lock (_gate)
+        {
+            if (_count == 0 || toUnixMs <= fromUnixMs || key.Pid == 0)
+            {
+                return Array.Empty<HistoryProcessSample>();
+            }
+
+            var result = new List<HistoryProcessSample>();
+            int start = (_next - _count + CapacitySeconds) % CapacitySeconds;
+            for (int i = 0; i < _count; i++)
+            {
+                int slot = (start + i) % CapacitySeconds;
+                HistoryFramePoint? frame = _frames[slot];
+                if (frame is null || frame.TimestampUnixMs < fromUnixMs || frame.TimestampUnixMs >= toUnixMs)
+                {
+                    continue;
+                }
+
+                HistoryProcessSample[]? samples = _samples[slot];
+                int sampleCount = _sampleCounts[slot];
+                if (samples is null || sampleCount == 0)
+                {
+                    continue;
+                }
+
+                for (int j = 0; j < sampleCount; j++)
+                {
+                    if (samples[j].Key.Equals(key))
+                    {
+                        result.Add(samples[j]);
+                    }
+                }
+            }
+
+            if (result.Count > limit)
+            {
+                result.RemoveRange(0, result.Count - limit);
+            }
+
+            return result;
+        }
+    }
+
+    private static long ComputeBucketMs(long fromUnixMs, long toUnixMs, int maxPoints)
+    {
+        long span = Math.Max(1, toUnixMs - fromUnixMs);
+        int points = Math.Clamp(maxPoints, 10, 5000);
+        for (int i = 0; i < s_bucketStepsMs.Length; i++)
+        {
+            if (span / (double)s_bucketStepsMs[i] <= points)
+            {
+                return s_bucketStepsMs[i];
+            }
+        }
+
+        return s_bucketStepsMs[^1];
+    }
+
+    private struct FrameAccumulator
+    {
+        private double _cpuSum;
+        private int _cpuCount;
+        private double _memUsedSum;
+        private int _memUsedCount;
+        private double _memAvailSum;
+        private int _memAvailCount;
+        private double _memTotalSum;
+        private int _memTotalCount;
+        private double _diskActivitySum;
+        private int _diskActivityCount;
+        private double? _latencyMax;
+        private double _diskQueueSum;
+        private int _diskQueueCount;
+        private double _netSendSum;
+        private int _netSendCount;
+        private double _netRecvSum;
+        private int _netRecvCount;
+        private double _gpuSum;
+        private int _gpuCount;
+        private double _batterySum;
+        private int _batteryCount;
+        private double? _cpuMin;
+        private double? _cpuMax;
+        private double? _gpuMax;
+        private int _maxResolution;
+
+        public void Add(HistoryFramePoint frame)
+        {
+            Accumulate(frame.CpuPercent, ref _cpuSum, ref _cpuCount);
+            Accumulate(frame.MemoryUsedPercent, ref _memUsedSum, ref _memUsedCount);
+            Accumulate(frame.MemoryAvailableBytes, ref _memAvailSum, ref _memAvailCount);
+            Accumulate(frame.MemoryTotalBytes, ref _memTotalSum, ref _memTotalCount);
+            Accumulate(frame.DiskActivityPercent, ref _diskActivitySum, ref _diskActivityCount);
+            if (frame.DiskLatencyMs is { } latency)
+            {
+                _latencyMax = _latencyMax is null ? latency : Math.Max(_latencyMax.Value, latency);
+            }
+
+            Accumulate(frame.DiskQueue, ref _diskQueueSum, ref _diskQueueCount);
+            Accumulate(frame.NetworkSendBytesPerSecond, ref _netSendSum, ref _netSendCount);
+            Accumulate(frame.NetworkReceiveBytesPerSecond, ref _netRecvSum, ref _netRecvCount);
+            Accumulate(frame.GpuPercent, ref _gpuSum, ref _gpuCount);
+            Accumulate(frame.BatteryPercent, ref _batterySum, ref _batteryCount);
+            if (frame.CpuMin is { } cpuMin)
+            {
+                _cpuMin = _cpuMin is null ? cpuMin : Math.Min(_cpuMin.Value, cpuMin);
+            }
+
+            if (frame.CpuMax is { } cpuMax)
+            {
+                _cpuMax = _cpuMax is null ? cpuMax : Math.Max(_cpuMax.Value, cpuMax);
+            }
+
+            if (frame.GpuMax is { } gpuMax)
+            {
+                _gpuMax = _gpuMax is null ? gpuMax : Math.Max(_gpuMax.Value, gpuMax);
+            }
+
+            _maxResolution = Math.Max(_maxResolution, frame.ResolutionMinutes > 0 ? 1 : 0);
+        }
+
+        public readonly HistoryFramePoint Build(long bucketUnixMs, long bucketMs) => new(
+            bucketUnixMs,
+            Average(_cpuSum, _cpuCount),
+            Average(_memUsedSum, _memUsedCount),
+            AverageLong(_memAvailSum, _memAvailCount),
+            AverageLong(_memTotalSum, _memTotalCount),
+            Average(_diskActivitySum, _diskActivityCount),
+            _latencyMax,
+            Average(_diskQueueSum, _diskQueueCount),
+            Average(_netSendSum, _netSendCount),
+            Average(_netRecvSum, _netRecvCount),
+            Average(_gpuSum, _gpuCount),
+            Average(_batterySum, _batteryCount),
+            bucketMs >= 60_000 ? (int)Math.Max(1, bucketMs / 60_000) : _maxResolution,
+            _cpuMin,
+            _cpuMax,
+            _gpuMax);
+
+        private static void Accumulate(double? value, ref double sum, ref int count)
+        {
+            if (value is { } v)
+            {
+                sum += v;
+                count++;
+            }
+        }
+
+        private static void Accumulate(long? value, ref double sum, ref int count)
+        {
+            if (value is { } v)
+            {
+                sum += v;
+                count++;
+            }
+        }
+
+        private static double? Average(double sum, int count) => count > 0 ? sum / count : null;
+
+        private static long? AverageLong(double sum, int count) => count > 0 ? (long)(sum / count) : null;
+    }
+
     private struct Accumulator
     {
-        private readonly string _name;
+        private string _name;
         private double _cpuSum;
         private int _cpuCount;
         private double? _cpuMax;
@@ -287,6 +605,11 @@ public sealed class HotHistoryRing
 
         public void Add(HistoryProcessSample sample, long mid)
         {
+            if (string.CompareOrdinal(sample.Name ?? string.Empty, _name) > 0)
+            {
+                _name = sample.Name ?? string.Empty;
+            }
+
             _count++;
             if (sample.TimestampUnixMs < _first)
             {

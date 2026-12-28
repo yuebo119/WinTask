@@ -562,6 +562,241 @@ public sealed class HistoryStoreTests : IDisposable
     }
 
     [Test]
+    public async Task Hot_and_persisted_history_queries_agree_for_frames_processes_and_trends()
+    {
+        Result<SqliteHistoryStore> opened = SqliteHistoryStore.TryOpen(DbPath);
+        await Assert.That(opened.IsSuccess).IsTrue();
+        await using SqliteHistoryStore store = opened.Value;
+        var time = new ManualTimeProvider();
+        var source = new FakeProcessSource
+        {
+            Cpu = new CpuSystemMetrics { TotalPercent = MetricValue<double>.Valid(25), LogicalProcessorCount = 4 },
+            Memory = new MemorySystemMetrics
+            {
+                TotalBytes = MetricValue<long>.Valid(16_000),
+                AvailableBytes = MetricValue<long>.Valid(8_000),
+                UsedBytes = MetricValue<long>.Valid(8_000),
+            },
+        };
+        const int ProcessCount = 25;
+        const int WatchedIndex = 24;
+        for (int i = 0; i < ProcessCount; i++)
+        {
+            source.Processes.Add(RawHistoryProcess((uint)(100 + i), i, 0));
+        }
+
+        var settings = new HistorySettings
+        {
+            TopProcessCount = 20,
+            WatchedProcesses = [new HistoryWatchEntry(new ProcessKey((uint)(100 + WatchedIndex), 1000 + WatchedIndex), "proc24.exe", 0)],
+        };
+        var sampler = new SamplingCoordinator(
+            new SamplingSources(source),
+            new SnapshotStore(),
+            time,
+            new SamplingOptions { ForegroundIntervalSeconds = 1 });
+        using var recorder = new HistoryRecorder(store, settings);
+        recorder.Attach(sampler);
+        await using var service = new HistoryService(store, recorder, settings, time, startMaintenance: false);
+
+        long baseTs = time.GetUtcNow().ToUnixTimeMilliseconds();
+        int[] sampleSeconds = [0, 1, 2, 3, 4, 5, 6, 10, 11];
+        int elapsedSecond = 0;
+        for (int step = 0; step < sampleSeconds.Length; step++)
+        {
+            int second = sampleSeconds[step];
+            time.Advance(TimeSpan.FromSeconds(second - elapsedSecond));
+            elapsedSecond = second;
+            source.Cpu = new CpuSystemMetrics
+            {
+                TotalPercent = MetricValue<double>.Valid(10 + second, MetricSource.NtSnapshot),
+                KernelPercent = MetricValue<double>.Valid(2 + (second / 2d), MetricSource.NtSnapshot),
+                LogicalProcessorCount = 4,
+            };
+            source.Memory = new MemorySystemMetrics
+            {
+                TotalBytes = MetricValue<long>.Valid(16_000),
+                AvailableBytes = MetricValue<long>.Valid(8_000 - (second * 100)),
+                UsedBytes = MetricValue<long>.Valid(8_000 + (second * 100)),
+            };
+            for (int i = 0; i < ProcessCount; i++)
+            {
+                source.Processes[i] = RawHistoryProcess((uint)(100 + i), i, second);
+            }
+
+            await sampler.SampleOnceAsync();
+            await sampler.FlushNotificationsAsync();
+        }
+
+        await store.FlushAsync();
+        DateTimeOffset last = time.GetUtcNow();
+        long from = baseTs;
+        long to = baseTs + 12_000;
+        await Assert.That(baseTs).IsLessThanOrEqualTo(last.ToUnixTimeMilliseconds());
+
+        long hitsBefore = service.HotHitCount;
+        var frameQuery = new HistoryFrameQuery(from, to, 240);
+        Result<IReadOnlyList<HistoryFramePoint>> hotFrames = await service.QueryFramesAsync(frameQuery);
+        Result<IReadOnlyList<HistoryFramePoint>> sqlFrames = await store.QueryFramesAsync(frameQuery);
+        await Assert.That(service.HotHitCount).IsGreaterThan(hitsBefore);
+        await Assert.That(hotFrames.IsSuccess).IsTrue();
+        await Assert.That(sqlFrames.IsSuccess).IsTrue();
+        await Assert.That(hotFrames.Value.Count).IsEqualTo(sqlFrames.Value.Count);
+        for (int i = 0; i < hotFrames.Value.Count; i++)
+        {
+            HistoryFramePoint hot = hotFrames.Value[i];
+            HistoryFramePoint sql = sqlFrames.Value[i];
+            await Assert.That(hot.TimestampUnixMs).IsEqualTo(sql.TimestampUnixMs);
+            await Assert.That(hot.ResolutionMinutes).IsEqualTo(sql.ResolutionMinutes);
+            AssertClose(hot.CpuPercent, sql.CpuPercent);
+            AssertClose(hot.CpuMinPercent, sql.CpuMinPercent);
+            AssertClose(hot.CpuMaxPercent, sql.CpuMaxPercent);
+            AssertClose(hot.MemoryUsedPercent, sql.MemoryUsedPercent);
+            await Assert.That(hot.MemoryAvailableBytes).IsEqualTo(sql.MemoryAvailableBytes);
+            await Assert.That(hot.MemoryTotalBytes).IsEqualTo(sql.MemoryTotalBytes);
+            AssertClose(hot.DiskActivityPercent, sql.DiskActivityPercent);
+            AssertClose(hot.DiskLatencyMs, sql.DiskLatencyMs);
+            AssertClose(hot.NetworkSendBytesPerSecond, sql.NetworkSendBytesPerSecond);
+            AssertClose(hot.GpuPercent, sql.GpuPercent);
+            AssertClose(hot.GpuMaxPercent, sql.GpuMaxPercent);
+            AssertClose(hot.BatteryPercent, sql.BatteryPercent);
+        }
+
+        ProcessKey watchedKey = new((uint)(100 + WatchedIndex), 1000 + WatchedIndex);
+        var processQuery = new HistoryProcessQuery(from, to, 10, [watchedKey]);
+        hitsBefore = service.HotHitCount;
+        Result<IReadOnlyList<HistoryProcessAggregate>> hotProcesses = await service.QueryProcessesAsync(processQuery);
+        Result<IReadOnlyList<HistoryProcessAggregate>> sqlProcesses = await store.QueryProcessesAsync(processQuery);
+        await Assert.That(service.HotHitCount).IsGreaterThan(hitsBefore);
+        await Assert.That(hotProcesses.IsSuccess).IsTrue();
+        await Assert.That(sqlProcesses.IsSuccess).IsTrue();
+        await Assert.That(hotProcesses.Value.Count).IsEqualTo(sqlProcesses.Value.Count);
+        await Assert.That(hotProcesses.Value.Any(p => p.Key == watchedKey && p.Name == "proc24.exe")).IsTrue();
+        for (int i = 0; i < hotProcesses.Value.Count; i++)
+        {
+            HistoryProcessAggregate hot = hotProcesses.Value[i];
+            HistoryProcessAggregate sql = sqlProcesses.Value[i];
+            await Assert.That(hot.Key).IsEqualTo(sql.Key);
+            await Assert.That(hot.Name).IsEqualTo(sql.Name);
+            AssertClose(hot.AverageCpuPercent, sql.AverageCpuPercent);
+            AssertClose(hot.PeakCpuPercent, sql.PeakCpuPercent);
+            await Assert.That(hot.AverageMemoryBytes).IsEqualTo(sql.AverageMemoryBytes);
+            await Assert.That(hot.PeakMemoryBytes).IsEqualTo(sql.PeakMemoryBytes);
+            AssertClose(hot.AverageDiskBytesPerSecond, sql.AverageDiskBytesPerSecond);
+            AssertClose(hot.NetworkBytes, sql.NetworkBytes);
+            AssertClose(hot.AverageGpuPercent, sql.AverageGpuPercent);
+            await Assert.That(hot.SampleCount).IsEqualTo(sql.SampleCount);
+            await Assert.That(hot.FirstUnixMs).IsEqualTo(sql.FirstUnixMs);
+            await Assert.That(hot.LastUnixMs).IsEqualTo(sql.LastUnixMs);
+            AssertClose(hot.EarlyCpuPercent, sql.EarlyCpuPercent);
+            AssertClose(hot.LateCpuPercent, sql.LateCpuPercent);
+        }
+
+        ProcessKey topKey = new(100, 1000);
+        var samplesQuery = new HistoryProcessSamplesQuery(topKey, from, to, 10);
+        hitsBefore = service.HotHitCount;
+        Result<IReadOnlyList<HistoryProcessSample>> hotSamples = await service.QueryProcessSamplesAsync(samplesQuery);
+        Result<IReadOnlyList<HistoryProcessSample>> sqlSamples = await store.QueryProcessSamplesAsync(samplesQuery);
+        await Assert.That(service.HotHitCount).IsGreaterThan(hitsBefore);
+        await Assert.That(hotSamples.IsSuccess).IsTrue();
+        await Assert.That(sqlSamples.IsSuccess).IsTrue();
+        await Assert.That(hotSamples.Value.Count).IsEqualTo(sqlSamples.Value.Count);
+        for (int i = 0; i < hotSamples.Value.Count; i++)
+        {
+            await Assert.That(hotSamples.Value[i]).IsEqualTo(sqlSamples.Value[i]);
+        }
+
+        var batchQuery = new HistoryProcessSamplesBatchQuery([topKey, watchedKey], from, to, 10);
+        hitsBefore = service.HotHitCount;
+        Result<IReadOnlyDictionary<ProcessKey, IReadOnlyList<HistoryProcessSample>>> hotBatch = await service.QueryProcessSamplesBatchAsync(batchQuery);
+        Result<IReadOnlyDictionary<ProcessKey, IReadOnlyList<HistoryProcessSample>>> sqlBatch = await store.QueryProcessSamplesBatchAsync(batchQuery);
+        await Assert.That(service.HotHitCount).IsGreaterThan(hitsBefore);
+        await Assert.That(hotBatch.IsSuccess).IsTrue();
+        await Assert.That(sqlBatch.IsSuccess).IsTrue();
+        await Assert.That(hotBatch.Value.Count).IsEqualTo(sqlBatch.Value.Count);
+        foreach (ProcessKey key in new[] { topKey, watchedKey })
+        {
+            await Assert.That(hotBatch.Value[key].Count).IsEqualTo(sqlBatch.Value[key].Count);
+            for (int i = 0; i < hotBatch.Value[key].Count; i++)
+            {
+                await Assert.That(hotBatch.Value[key][i]).IsEqualTo(sqlBatch.Value[key][i]);
+            }
+        }
+    }
+
+    private static RawProcessSample RawHistoryProcess(uint pid, int index, int second)
+    {
+        long perSecond = index < 20 ? (long)(index + 1) * 100_000L : 10_000L;
+        long cpuTicks = second * perSecond;
+        return new RawProcessSample(
+            new ProcessKey(pid, 1000 + index),
+            0,
+            "proc" + index.ToString("00", System.Globalization.CultureInfo.InvariantCulture) + ".exe",
+            @"C:\Apps\proc" + index.ToString("00", System.Globalization.CultureInfo.InvariantCulture) + ".exe",
+            cpuTicks,
+            1,
+            10,
+            8,
+            1,
+            1_000_000 + (index * 1000L) + (second * 100L),
+            1_000_000 + (index * 1000L) + (second * 100L),
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            false,
+            false,
+            false,
+            false);
+    }
+
+    private static void AssertClose(double? actual, double? expected)
+    {
+        if (expected is null)
+        {
+            if (actual is not null)
+            {
+                throw new InvalidOperationException($"Expected null but got {actual.Value}");
+            }
+
+            return;
+        }
+
+        if (actual is null || Math.Abs(actual.Value - expected.Value) > 0.0001d)
+        {
+            throw new InvalidOperationException($"Expected {expected.Value} but got {(actual.HasValue ? actual.Value.ToString(System.Globalization.CultureInfo.InvariantCulture) : "null")}");
+        }
+    }
+
+    [Test]
+    public async Task Hot_ring_flags_truncated_sample_sets_and_clears_the_flag()
+    {
+        var ring = new HotHistoryRing();
+        var samples = new HistoryProcessSample[HotHistoryRing.MaxSamplesPerFrame + 1];
+        for (int i = 0; i < samples.Length; i++)
+        {
+            samples[i] = new HistoryProcessSample(
+                10_000,
+                new ProcessKey((uint)(i + 1), 1000 + i),
+                "p" + i.ToString(System.Globalization.CultureInfo.InvariantCulture) + ".exe",
+                1,
+                1000,
+                0,
+                0,
+                0,
+                null);
+        }
+
+        await Assert.That(ring.Record(new HistoryFramePoint(10_000, 10, 50, 8_000, 16_000, 0, 0, 0, 0, 0, 0, 100), samples)).IsTrue();
+        await Assert.That(ring.HasTruncatedSamples).IsTrue();
+        ring.Clear();
+        await Assert.That(ring.HasTruncatedSamples).IsFalse();
+    }
+
+    [Test]
     public async Task Hot_ring_keeps_ten_minutes_and_aggregates_processes()
     {
         var ring = new HotHistoryRing();

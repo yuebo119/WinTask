@@ -323,12 +323,12 @@ public sealed record ProcessSample(
 
 - 0.3.0 默认保留 **7 天**；可配置 14/30 天，容量上限默认 2 GB（7 天典型库 ≤1 GB，实测典型库约 6 MB）；
 - 存储引擎：SQLite WAL（`Microsoft.Data.Sqlite` 11.0.1 + SQLite 3.55.0）；单写线程、批量事务、预编译语句；NativeAOT 单文件内嵌 `e_sqlite3.dll`，按 SHA-256 校验释放到 `%LOCALAPPDATA%\WinTask\native\<sha256>\` 并预加载，发布目录无旁置 DLL；
-- 分层：10 分钟 1 s 热层内存环（600 帧 × Top 40）+ 5 秒温层（Top-20 可配 40/全部）+ 超过 7 天的数据按 1 分钟聚合（含每分钟 Top 20）；
+- 分层：10 分钟 1 s 热层内存环（600 帧；进程样本集合与 5 秒温层一致，Top-20 可配 40/全部并始终包含关注进程；热/冷查询统一半开区间、Top 排序与分桶语义，热环样本截断时回退 SQLite）+ 5 秒温层 + 超过 7 天的数据按 1 分钟聚合（含每分钟 Top 20）；
 - 表：`frames`、`process_samples`、`process_samples_minute`、`process_lifecycle`、`events`、`meta`；
 - 查询：后台线程、只读连接、时间范围/分桶 SQL；UI 异步；缺失返回 null 不插值；
 - 保留：按天删除旧帧/样本、超过 7 天聚合、2 GB 上限；`HistoryStore` 接口预留按日/月分区；
 - 导出 `.wtrace`：ZIP（`manifest.json` + `history.db` + 格式/Schema 版本 + SHA-256 + 计数）；默认脱敏命令行/用户名/路径；导入校验固定条目/版本/哈希后规范为 DELETE 日志模式并只读打开副本；
-- 清理策略：设置可配启动/退出/定时/仅手动，严格白名单清理过期临时文件与仅含自有文件的旧原生库哈希目录；
+- 清理策略：设置可配启动/退出/定时/仅手动，严格白名单清理过期临时文件、过期的自有 `imports/`/`exports/` 副本（各保留最近 8/32 份且总量不超过 2 GB，只匹配 WinTask 生成文件名）与仅含自有文件的旧原生库哈希目录；
 - 不自定义 LZ/二进制格式；SQLite 性能/体积不达标再在接口后替换压缩实现。
 
 ---

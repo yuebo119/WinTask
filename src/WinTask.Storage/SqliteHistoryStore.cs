@@ -589,7 +589,7 @@ public sealed class SqliteHistoryStore : IHistoryStore
                         FROM process_samples_minute WHERE pid <> 0 AND ts >= @from AND ts < @to
                     )
                     GROUP BY pid, start_utc
-                    ORDER BY COALESCE(AVG(cpu_pct), -1) DESC, COALESCE(AVG(mem_bytes), 0) DESC
+                    ORDER BY COALESCE(AVG(cpu_pct), -1) DESC, COALESCE(AVG(mem_bytes), 0) DESC, pid ASC, start_utc ASC
                     LIMIT @limit
                     """;
                 AddParameter(topCommand, "@from", SqliteType.Integer, query.FromUnixMs);
@@ -693,7 +693,7 @@ public sealed class SqliteHistoryStore : IHistoryStore
             sql.Append("""
                 )
                 SELECT s.k, MAX(s.name),
-                       AVG(s.cpu_pct), MAX(s.cpu_pct), AVG(s.mem_bytes), MAX(s.mem_bytes), AVG(s.disk_bps),
+                       AVG(s.cpu_pct), MAX(s.cpu_pct), CAST(AVG(s.mem_bytes) AS INTEGER), MAX(s.mem_bytes), AVG(s.disk_bps),
                        SUM(s.net_mbps * 125000.0 * COALESCE(s.interval_seconds, CASE WHEN s.table_kind = 1 THEN 60.0 ELSE 5.0 END)),
                        AVG(s.gpu_pct), COUNT(*), MIN(s.ts), MAX(s.ts),
                        AVG(CASE WHEN s.ts < @mid THEN s.cpu_pct END),

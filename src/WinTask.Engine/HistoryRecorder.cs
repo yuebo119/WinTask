@@ -31,7 +31,6 @@ public sealed class HistoryRecorder : IDisposable
     private readonly List<HistoryProcessSample> _samples = new(512);
     private readonly List<HistoryProcessSample> _ranked = new(HotHistoryRing.MaxSamplesPerFrame);
     private readonly List<HistoryProcessSample> _warm = new(128);
-    private readonly List<HistoryProcessSample> _hotSamples = new(HotHistoryRing.MaxSamplesPerFrame);
     private readonly List<HistoryProcessLifecycle> _pendingLifecycle = new();
     private readonly List<HistoryEvent> _pendingEvents = new();
     private readonly Lock _watchGate = new();
@@ -215,7 +214,7 @@ public sealed class HistoryRecorder : IDisposable
         _seen.Clear();
         _ranked.Clear();
         int warmSetting = _settings.TopProcessCount;
-        int rankCapacity = Math.Max(HotHistoryRing.MaxSamplesPerFrame, warmSetting > 0 ? warmSetting : 0);
+        int rankCapacity = Math.Max(HotHistoryRing.MaxSamplesPerFrame, warmSetting);
 
         for (int i = 0; i < count; i++)
         {
@@ -278,14 +277,6 @@ public sealed class HistoryRecorder : IDisposable
 
         DrainLifecycleSource(ts);
         HistoryProcessSample? top = _ranked.Count > 0 ? _ranked[0] : null;
-        _hotSamples.Clear();
-        int hotCount = Math.Min(_ranked.Count, HotHistoryRing.MaxSamplesPerFrame);
-        for (int i = 0; i < hotCount; i++)
-        {
-            _hotSamples.Add(_ranked[i]);
-        }
-
-        _hot.Record(frame, CollectionsMarshal.AsSpan(_hotSamples));
 
         if (_settings.EventsEnabled && top is { } topSample)
         {
@@ -300,54 +291,25 @@ public sealed class HistoryRecorder : IDisposable
         }
 
         // Warm persistence uses a monotonic 5-second cadence so wall-clock rollback cannot stall
-        // history writes or trigger duplicate frames.
-        if (_lastWarmWriteMonotonicMs != 0
-            && (monotonicMs <= _lastWarmWriteMonotonicMs || monotonicMs - _lastWarmWriteMonotonicMs < WarmIntervalMs))
+        // history writes or trigger duplicate frames. The hot ring records the exact same process
+        // sample set at warm ticks (and an empty sample set between ticks) so hot and persisted
+        // process queries are interchangeable for the same window.
+        bool warmDue = _lastWarmWriteMonotonicMs == 0
+            || (monotonicMs > _lastWarmWriteMonotonicMs && monotonicMs - _lastWarmWriteMonotonicMs >= WarmIntervalMs);
+        double? warmIntervalSeconds = null;
+        if (warmDue)
         {
-            return;
-        }
-
-        double? warmIntervalSeconds = _lastWarmWriteMonotonicMs > 0 && monotonicMs > _lastWarmWriteMonotonicMs
-            ? Math.Clamp((monotonicMs - _lastWarmWriteMonotonicMs) / 1000d, 0.1d, 60d)
-            : tickIntervalSeconds;
-        _lastWarmWriteMonotonicMs = monotonicMs;
-        _warm.Clear();
-        if (warmSetting <= 0)
-        {
-            for (int i = 0; i < _samples.Count; i++)
-            {
-                _warm.Add(_samples[i] with { IntervalSeconds = warmIntervalSeconds });
-            }
+            warmIntervalSeconds = _lastWarmWriteMonotonicMs > 0 && monotonicMs > _lastWarmWriteMonotonicMs
+                ? Math.Clamp((monotonicMs - _lastWarmWriteMonotonicMs) / 1000d, 0.1d, 60d)
+                : tickIntervalSeconds;
+            BuildWarmSamples(warmSetting, warmIntervalSeconds);
+            _hot.Record(frame, CollectionsMarshal.AsSpan(_warm), persisted: true);
+            _lastWarmWriteMonotonicMs = monotonicMs;
         }
         else
         {
-            int topProcessCount = Math.Min(warmSetting, _ranked.Count);
-            for (int i = 0; i < topProcessCount; i++)
-            {
-                _warm.Add(_ranked[i] with { IntervalSeconds = warmIntervalSeconds });
-            }
-        }
-
-        HistoryWatchEntry[] watched = WatchedSnapshot();
-        if (watched.Length > 0)
-        {
-            for (int w = 0; w < watched.Length; w++)
-            {
-                ProcessKey watchedKey = watched[w].Key;
-                if (ContainsKey(_warm, watchedKey))
-                {
-                    continue;
-                }
-
-                for (int i = 0; i < _samples.Count; i++)
-                {
-                    if (_samples[i].Key == watchedKey)
-                    {
-                        _warm.Add(_samples[i] with { IntervalSeconds = warmIntervalSeconds });
-                        break;
-                    }
-                }
-            }
+            _hot.Record(frame, ReadOnlySpan<HistoryProcessSample>.Empty, persisted: false);
+            return;
         }
 
         HistoryProcessSample[] samplesCopy = _warm.Count > 0 ? _warm.ToArray() : Array.Empty<HistoryProcessSample>();
@@ -371,6 +333,45 @@ public sealed class HistoryRecorder : IDisposable
 
         CapturedFrames++;
         EnqueuedBatches++;
+    }
+
+    private void BuildWarmSamples(int warmSetting, double? intervalSeconds)
+    {
+        _warm.Clear();
+        if (warmSetting <= 0)
+        {
+            for (int i = 0; i < _samples.Count; i++)
+            {
+                _warm.Add(_samples[i] with { IntervalSeconds = intervalSeconds });
+            }
+        }
+        else
+        {
+            int topProcessCount = Math.Min(warmSetting, _ranked.Count);
+            for (int i = 0; i < topProcessCount; i++)
+            {
+                _warm.Add(_ranked[i] with { IntervalSeconds = intervalSeconds });
+            }
+        }
+
+        HistoryWatchEntry[] watched = WatchedSnapshot();
+        for (int w = 0; w < watched.Length; w++)
+        {
+            ProcessKey watchedKey = watched[w].Key;
+            if (ContainsKey(_warm, watchedKey))
+            {
+                continue;
+            }
+
+            for (int i = 0; i < _samples.Count; i++)
+            {
+                if (_samples[i].Key == watchedKey)
+                {
+                    _warm.Add(_samples[i] with { IntervalSeconds = intervalSeconds });
+                    break;
+                }
+            }
+        }
     }
 
     private static bool IsNtFresh(ProcessSnapshot snapshot)
