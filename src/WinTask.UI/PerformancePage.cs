@@ -83,6 +83,8 @@ public sealed class PerformancePage : Component
     private int _chartWindow = 60;
     private string _liveStructureKey = string.Empty;
     private bool _hasLiveStructureKey;
+    private bool _hasLiveResources;
+    private int _resourceBuildCount;
 
     private const int CoreVirtualColumns = 8;
     private const double CoreVirtualRowHeight = 96d;
@@ -107,6 +109,9 @@ public sealed class PerformancePage : Component
 
     /// <summary>Number of times the NUMA grid content was rebuilt (diagnostics/tests).</summary>
     internal int NumaGridBuildCount { get; private set; }
+
+    /// <summary>Number of times resource cards/series were recomputed (diagnostics/tests).</summary>
+    internal int ResourceBuildCount => _resourceBuildCount;
 
     public PerformancePage()
     {
@@ -206,15 +211,46 @@ public sealed class PerformancePage : Component
         model.Runtime.Meters.PerformancePageRefreshMs.Add(System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds);
     }
 
+    private void RefreshLiveDataIfNeeded(AppModel model, UiState ui, HardwareOverview hardware, bool hardwareLoading)
+    {
+        SnapshotView snapshot = model.Snapshot.Peek();
+        int window = Math.Clamp(model.Settings.Refresh.ChartWindowSeconds, 60, 300);
+        if (_hasLiveResources
+            && ReferenceEquals(_liveSnapshot, snapshot)
+            && ReferenceEquals(_liveUi, ui)
+            && ReferenceEquals(_liveHardware, hardware)
+            && _liveHardwareLoading == hardwareLoading
+            && _chartWindow == window)
+        {
+            return;
+        }
+
+        RefreshLiveData(model, ui, hardware, hardwareLoading, snapshot, window);
+    }
+
     private void RefreshLiveData(AppModel model, UiState ui, HardwareOverview hardware, bool hardwareLoading)
     {
         SnapshotView snapshot = model.Snapshot.Peek();
+        int window = Math.Clamp(model.Settings.Refresh.ChartWindowSeconds, 60, 300);
+        RefreshLiveData(model, ui, hardware, hardwareLoading, snapshot, window);
+    }
+
+    private void RefreshLiveData(
+        AppModel model,
+        UiState ui,
+        HardwareOverview hardware,
+        bool hardwareLoading,
+        SnapshotView snapshot,
+        int window)
+    {
         _liveSnapshot = snapshot;
         _liveUi = ui;
         _liveHardware = hardware;
         _liveHardwareLoading = hardwareLoading;
-        _chartWindow = Math.Clamp(model.Settings.Refresh.ChartWindowSeconds, 60, 300);
+        _chartWindow = window;
+        _resourceBuildCount++;
         List<PerformanceResource> resources = BuildResources(model, snapshot, hardware, includeSeries: true, cache: _resourceCache);
+        _hasLiveResources = true;
         _liveResources = resources;
         _liveResourcesById.Clear();
         for (int i = 0; i < resources.Count; i++)
@@ -305,7 +341,7 @@ public sealed class PerformancePage : Component
         UiState ui = model.Ui.Value;
         HardwareOverview hardware = model.Hardware.Value;
         bool hardwareLoading = model.HardwareLoading.Value;
-        RefreshLiveData(model, ui, hardware, hardwareLoading);
+        RefreshLiveDataIfNeeded(model, ui, hardware, hardwareLoading);
         SnapshotView snapshot = _liveSnapshot;
         List<PerformanceResource> resources = _liveResources;
         PerformanceResource current = _liveCurrent ?? new PerformanceResource("cpu", PerformanceResourceKind.Cpu, "C", "CPU", "—", "—", null, 100, [], [], null, 0, 0);

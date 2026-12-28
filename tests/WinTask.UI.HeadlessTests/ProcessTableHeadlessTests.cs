@@ -2679,6 +2679,32 @@ public sealed class ProcessTableHeadlessTests
     }
 
     [Test]
+    public async Task PerformancePage_does_not_rebuild_resources_when_build_follows_snapshot_refresh()
+    {
+        AppRuntime runtime = CreateRuntime();
+        await runtime.Sampler.SampleOnceAsync();
+        var settings = ChineseSettings();
+        settings.Startup.DefaultPage = AppPage.Performance;
+        var page = new ShellPage { Runtime = runtime, Settings = settings, AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames(20);
+        AppModel model = page.Model!;
+        model.AutoSave = false;
+
+        int beforeUi = page.PerformanceResourceBuildCount;
+        model.UpdateUi(s => s with { PerfStatsWidth = s.PerfStatsWidth });
+        host.RunFrames(20);
+        await Assert.That(page.PerformanceResourceBuildCount).IsEqualTo(beforeUi).Because("a UI-state-only rebuild reuses the existing live resource list");
+
+        int beforeSnapshot = page.PerformanceResourceBuildCount;
+        await runtime.Sampler.SampleOnceAsync();
+        model.RefreshFromSnapshot();
+        host.RunFrames(20);
+        await Assert.That(page.PerformanceResourceBuildCount).IsEqualTo(beforeSnapshot + 1).Because("one snapshot refresh computes resources once even if a component rebuild follows");
+    }
+
+    [Test]
     public async Task PerformancePage_detail_region_refreshes_bound_fields_without_rebuilding_dom()
     {
         AppRuntime runtime = CreateRuntime(snapshotSource: new RealtimeStatsProcessSource());

@@ -26,6 +26,7 @@ public sealed class ShellPage : Component
     private PaletteOverlay? _paletteOverlay;
     internal int BuildCount { get; private set; }
     internal int PaletteBuildCount => _paletteOverlay?.BuildCount ?? 0;
+    internal int PerformanceResourceBuildCount => _performancePage?.ResourceBuildCount ?? 0;
     private readonly State<bool> _maximized = new(false);
     private AppModel? _model;
     private Window? _stateWindow;
