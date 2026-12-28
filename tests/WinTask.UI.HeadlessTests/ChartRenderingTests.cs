@@ -456,16 +456,28 @@ public sealed class ChartRenderingTests
             return dc.CommandByteLength;
         }
 
+        int Segments(IReadOnlyList<double?> series, bool core = false)
+        {
+            _ = Commands(series, core);
+            return painter.LastSegmentCount;
+        }
+
         int emptyArea = Commands([]);
         int nullArea = Commands([null, null, null, null]);
         int singleArea = Commands([null, null, 50]);
         int zeroArea = Commands([0, 0, 0, 0]);
         int continuousArea = Commands([10, 20, 30, 40, 50]);
-        int gapArea = Commands([10, 20, null, 30, 40]);
+        _ = Commands([10, 20, null, 30, 40]);
         await Assert.That(nullArea).IsEqualTo(emptyArea).Because("all-missing series draws no plot and is never interpolated");
         await Assert.That(singleArea).IsGreaterThan(emptyArea).Because("a single valid sample is painted as a point");
         await Assert.That(zeroArea).IsGreaterThan(emptyArea).Because("a real zero is a valid baseline sample, not missing");
-        await Assert.That(gapArea).IsGreaterThan(continuousArea).Because("a missing gap splits the series into two painted segments");
+        await Assert.That(continuousArea).IsGreaterThan(0);
+        await Assert.That(Segments([])).IsEqualTo(0);
+        await Assert.That(Segments([null, null, null, null])).IsEqualTo(0);
+        await Assert.That(Segments([null, null, 50])).IsEqualTo(1);
+        await Assert.That(Segments([0, 0, 0, 0])).IsEqualTo(1);
+        await Assert.That(Segments([10, 20, 30, 40, 50])).IsEqualTo(1);
+        await Assert.That(Segments([10, 20, null, 30, 40])).IsEqualTo(2).Because("a missing gap splits the series into two painted segments");
 
         int emptyCore = Commands([], core: true);
         int nullCore = Commands([null, null], core: true);
@@ -474,6 +486,10 @@ public sealed class ChartRenderingTests
         await Assert.That(nullCore).IsEqualTo(emptyCore);
         await Assert.That(singleCore).IsGreaterThan(emptyCore);
         await Assert.That(zeroCore).IsGreaterThan(emptyCore);
+        await Assert.That(Segments([], core: true)).IsEqualTo(0);
+        await Assert.That(Segments([null, null], core: true)).IsEqualTo(0);
+        await Assert.That(Segments([50], core: true)).IsEqualTo(1);
+        await Assert.That(Segments([10, 20, null, 30, 40], core: true)).IsEqualTo(2);
     }
 
     [Test]
@@ -541,52 +557,105 @@ public sealed class ChartRenderingTests
     }
 
     [Test]
-    public async Task Chart_stroke_ramp_and_emphasis_are_monotonic_and_theme_aware()
+    public async Task Chart_style_gradients_match_pre_svg_palette_and_theme_rules()
     {
         var cache = new ChartStyleCache();
         AreaChartStyle light = cache.GetAreaStyle("#3b82f6", dark: false, 180, mini: false);
         AreaChartStyle dark = cache.GetAreaStyle("#3b82f6", dark: true, 180, mini: false);
         CoreChartStyle coreLight = cache.GetCoreStyle(dark: false, 56);
-        await Assert.That(light.StrokeRamp.Length).IsEqualTo(coreLight.StrokeRamp.Length);
-        await Assert.That(ChartColors.InkEmphasis(0d)).IsEqualTo(0d);
-        await Assert.That(ChartColors.InkEmphasis(1d)).IsEqualTo(1d);
-        await Assert.That(ChartColors.InkEmphasis(0.25d)).IsBetween(0.45d, 0.55d);
-        await Assert.That(ChartColors.InkEmphasis(0.25d)).IsLessThan(ChartColors.InkEmphasis(0.64d));
+        CoreChartStyle coreDark = cache.GetCoreStyle(dark: true, 56);
+        double baseSum = ChannelSum(light.BaseColor);
+        await Assert.That(ChannelSum(light.TopColor)).IsLessThan(baseSum)
+            .Because("light theme deepens the stroke toward the top like the pre-SVG gradient");
+        await Assert.That(ChannelSum(light.MidColor)).IsGreaterThan(baseSum);
+        await Assert.That(ChannelSum(light.BottomColor)).IsGreaterThan(ChannelSum(light.MidColor));
+        await Assert.That(ChannelSum(dark.TopColor)).IsGreaterThan(ChannelSum(dark.MidColor));
+        await Assert.That(ChannelSum(dark.MidColor)).IsGreaterThan(ChannelSum(dark.BottomColor));
 
-        Color lightLow = ChartColors.RampColor(light.StrokeRamp, 0.1d);
-        Color lightHigh = ChartColors.RampColor(light.StrokeRamp, 0.9d);
-        Color darkLow = ChartColors.RampColor(dark.StrokeRamp, 0.1d);
-        Color darkHigh = ChartColors.RampColor(dark.StrokeRamp, 0.9d);
-        await Assert.That(lightHigh.A).IsGreaterThan(lightLow.A);
-        await Assert.That(darkHigh.A).IsGreaterThan(darkLow.A);
-        await Assert.That(lightHigh.R + lightHigh.G + lightHigh.B).IsLessThan(lightLow.R + lightLow.G + lightLow.B)
-            .Because("light theme deepens high-value ink instead of washing it out");
-        await Assert.That(darkHigh.R + darkHigh.G + darkHigh.B).IsGreaterThan(darkLow.R + darkLow.G + darkLow.B)
-            .Because("dark theme lifts high-value ink toward the light end");
+        await Assert.That(ChannelSum(coreLight.TopColor)).IsLessThan(ChannelSum(coreLight.MidColor));
+        await Assert.That(ChannelSum(coreLight.MidColor)).IsLessThan(ChannelSum(coreLight.BottomColor));
+        await Assert.That(ChannelSum(coreDark.TopColor)).IsGreaterThan(ChannelSum(coreDark.MidColor));
+        await Assert.That(ChannelSum(coreDark.MidColor)).IsGreaterThan(ChannelSum(coreDark.BottomColor));
+        await Assert.That(ChannelSum(coreDark.TopColor)).IsGreaterThan(ChannelSum(coreLight.TopColor));
     }
 
     [Test]
-    public async Task Area_chart_ink_thickness_and_brightness_respond_to_value()
+    public async Task Restored_svg_area_uses_uniform_stroke_with_value_gradient()
     {
         double?[] lowSeries = Enumerable.Repeat<double?>(10d, 40).ToArray();
-        double?[] highSeries = Enumerable.Repeat<double?>(90d, 40).ToArray();
+        double?[] highSeries = Enumerable.Repeat<double?>(50d, 40).ToArray();
         byte[] lowPixels = new TestHost(new ChartHarness(lowSeries)).Render();
         byte[] highPixels = new TestHost(new ChartHarness(highSeries)).Render();
         (int lowInk, double lowLuma) = BlueInkStats(lowPixels, 620, 180, 20, 560, 0, 180);
         (int highInk, double highLuma) = BlueInkStats(highPixels, 620, 180, 20, 560, 0, 180);
-        await Assert.That(highInk).IsGreaterThan(lowInk)
-            .Because("higher values paint a visibly thicker stroke");
-        await Assert.That(highInk).IsGreaterThan((int)(lowInk * 1.25d));
+        await Assert.That(lowInk).IsGreaterThan(0);
+        await Assert.That(highInk).IsBetween((int)(lowInk * 0.80d), (int)(lowInk * 1.20d))
+            .Because("the restored SVG style keeps the uniform 2.2 px stroke instead of value-driven thickness");
         await Assert.That(highLuma / highInk).IsLessThan(lowLuma / lowInk)
-            .Because("high-value ink is deeper on the light theme, while low values stay softer");
+            .Because("the light-theme stroke gradient deepens toward high values");
 
         byte[] lowMini = new TestHost(new ChartHarness(lowSeries, mini: true)).Render();
         byte[] highMini = new TestHost(new ChartHarness(highSeries, mini: true)).Render();
         (int lowMiniInk, _) = BlueInkStats(lowMini, 620, 180, 20, 560, 0, 180);
         (int highMiniInk, _) = BlueInkStats(highMini, 620, 180, 20, 560, 0, 180);
-        await Assert.That(highMiniInk).IsGreaterThan(lowMiniInk)
-            .Because("mini charts share the value-driven stroke language");
+        await Assert.That(lowMiniInk).IsGreaterThan(0);
+        await Assert.That(highMiniInk).IsGreaterThan(0);
+        await Assert.That(highMiniInk).IsBetween((int)(lowMiniInk * 0.75d), (int)(lowMiniInk * 1.25d))
+            .Because("mini charts use the uniform 1.8 px stroke too");
     }
+
+    [Test]
+    public async Task Monotone_transition_between_nodes_is_smooth_and_never_overshoots()
+    {
+        Point[] output = [];
+        double[] slopes = [];
+        Point[] valley = [new Point(0f, 100f), new Point(100f, 20f), new Point(200f, 100f)];
+        int count = ChartPlotPainter.FillSmoothTransition(valley, ref output, ref slopes);
+        await Assert.That(count).IsGreaterThan(valley.Length).Because("sparse nodes receive intermediate samples for a smooth transition");
+        await Assert.That((double)output[0].X).IsCloseTo(0d, 0.001d);
+        await Assert.That((double)output[0].Y).IsCloseTo(100d, 0.001d);
+        await Assert.That((double)output[count - 1].X).IsCloseTo(200d, 0.001d);
+        await Assert.That((double)output[count - 1].Y).IsCloseTo(100d, 0.001d);
+        int nearestToHalf = 0;
+        double bestDx = double.MaxValue;
+        for (int i = 0; i < count; i++)
+        {
+            double y = output[i].Y;
+            await Assert.That(y).IsBetween(20d, 100d).Because("the transition never overshoots the real node values");
+            if (i > 0)
+            {
+                await Assert.That(output[i].X >= output[i - 1].X).IsTrue();
+            }
+
+            double dx = Math.Abs(output[i].X - 50d);
+            if (dx < bestDx)
+            {
+                bestDx = dx;
+                nearestToHalf = i;
+            }
+        }
+
+        double sampleX = output[nearestToHalf].X;
+        double linearAtSample = 100d - (0.8d * sampleX);
+        double deviation = Math.Abs(output[nearestToHalf].Y - linearAtSample);
+        await Assert.That(deviation).IsGreaterThan(2d)
+            .Because("the cubic transition curves instead of joining nodes with a straight chord");
+
+        Point[] line = [new Point(0f, 0f), new Point(10f, 10f)];
+        int lineCount = ChartPlotPainter.FillSmoothTransition(line, ref output, ref slopes);
+        await Assert.That(lineCount).IsEqualTo(2).Because("two nodes are already a straight transition");
+
+        Point[] dense = new Point[20];
+        for (int i = 0; i < dense.Length; i++)
+        {
+            dense[i] = new Point(i, (float)(i * i));
+        }
+
+        int denseCount = ChartPlotPainter.FillSmoothTransition(dense, ref output, ref slopes);
+        await Assert.That(denseCount).IsEqualTo(dense.Length).Because("nodes closer than one sample step are not subdivided");
+    }
+
+    private static double ChannelSum(Color color) => (color.R + color.G + color.B) * 255d;
 
     private static (int Count, double LumaSum) BlueInkStats(byte[] pixels, int width, int height, int x0, int x1, int y0, int y1)
     {

@@ -37,33 +37,31 @@ internal readonly struct ChartSeriesView
 
 /// <summary>
 /// Draws area, sidebar mini and logical-processor charts with <see cref="DrawingContext"/> primitives.
-/// Missing values break the series (never interpolated); view-box coordinates are mapped to the
-/// surface content box like the previous stretched SVG, while stroke widths stay non-scaling.
+/// Restores the pre-DrawingSurface SVG look — uniform non-scaling strokes with vertical gradient
+/// paint, matching fills, grids and endpoint markers — and samples monotone cubic transitions
+/// between sample nodes so sparse series curve smoothly without ever overshooting; missing values
+/// still break the series (never interpolated). View-box coordinates are mapped to the surface
+/// content box like the previous stretched SVG, while stroke widths stay non-scaling.
 /// </summary>
 internal sealed class ChartPlotPainter
 {
+    private const float SmoothStepPixels = 3f;
+    private const int MaxSubstepsPerEdge = 24;
+    private const double MinEdgeWidth = 1e-4d;
+
     private static readonly Stroke s_gridStroke = new(1f);
-    private Point[] _points = new Point[320];
-    private float[] _ratios = new float[320];
+    private static readonly Stroke s_areaStrokeA = new(2.2f, StrokeCap.Round, StrokeJoin.Round);
+    private static readonly Stroke s_areaStrokeB = new(1.8f, StrokeCap.Round, StrokeJoin.Round);
+    private static readonly Stroke s_miniStrokeA = new(1.8f, StrokeCap.Round, StrokeJoin.Round);
+    private static readonly Stroke s_miniStrokeB = new(1.5f, StrokeCap.Round, StrokeJoin.Round);
+    private static readonly Stroke s_coreStroke = new(1.8f, StrokeCap.Round, StrokeJoin.Round);
 
-    private enum InkProfile : byte
-    {
-        AreaPrimary,
-        AreaSecondary,
-        MiniPrimary,
-        MiniSecondary,
-        Core,
-    }
+    private Point[] _nodes = new Point[320];
+    private Point[] _renderPoints = new Point[512];
+    private double[] _slopes = new double[64];
 
-    private static (float MinWidth, float MaxWidth, int TargetChunks) StrokeSpec(InkProfile profile) =>
-        profile switch
-        {
-            InkProfile.AreaPrimary => (1.30f, 3.00f, 16),
-            InkProfile.AreaSecondary => (1.15f, 2.55f, 16),
-            InkProfile.MiniPrimary => (1.10f, 2.45f, 8),
-            InkProfile.MiniSecondary => (1.00f, 2.10f, 8),
-            _ => (1.00f, 2.15f, 4),
-        };
+    /// <summary>Count of contiguous valid segments painted by the latest Paint call (test/diagnostic hook).</summary>
+    internal int LastSegmentCount { get; private set; }
 
     public void PaintArea(
         DrawingContext dc,
@@ -84,6 +82,7 @@ internal sealed class ChartPlotPainter
             return;
         }
 
+        LastSegmentCount = 0;
         float vbW = Math.Max(1f, viewWidth);
         float vbH = Math.Max(1f, viewHeight);
         float sx = width / vbW;
@@ -126,11 +125,11 @@ internal sealed class ChartPlotPainter
             {
                 string bColorHex = colorB ?? "#f59e0b";
                 AreaChartStyle bStyle = styles.GetAreaStyle(bColorHex, dark, height, mini);
-                PaintSeries(dc, seriesB!, start, end, bStyle, safeMax, vbW, vbH, sx, sy, mini ? InkProfile.MiniSecondary : InkProfile.AreaSecondary, view.Timestamps);
+                PaintSeries(dc, seriesB!, start, end, bColorHex, bStyle, safeMax, vbW, vbH, sx, sy, mini ? s_miniStrokeB : s_areaStrokeB, mini, view.Timestamps);
             }
 
             AreaChartStyle aStyle = styles.GetAreaStyle(colorA, dark, height, mini);
-            PaintSeries(dc, seriesA, start, end, aStyle, safeMax, vbW, vbH, sx, sy, mini ? InkProfile.MiniPrimary : InkProfile.AreaPrimary, view.Timestamps);
+            PaintSeries(dc, seriesA, start, end, colorA, aStyle, safeMax, vbW, vbH, sx, sy, mini ? s_miniStrokeA : s_areaStrokeA, mini, view.Timestamps);
         }
 
         dc.Restore();
@@ -145,6 +144,7 @@ internal sealed class ChartPlotPainter
             return;
         }
 
+        LastSegmentCount = 0;
         float vbW = Math.Max(1f, viewWidth);
         float vbH = Math.Max(1f, viewHeight);
         float sx = width / vbW;
@@ -165,15 +165,13 @@ internal sealed class ChartPlotPainter
         int count = series.Count;
         if (count > 0)
         {
-            EndpointMarker? marker = ResolveEndpointMarker(InkProfile.Core, series, 0, count, 100d, style.StrokeRamp, style.BaseColor);
             const float padX = 1.5f;
             const float padY = 2f;
-            float rightPad = Math.Max(padX, marker?.OuterRadius ?? padX);
-            float plotW = Math.Max(1f, vbW - padX - rightPad);
+            float plotW = Math.Max(1f, vbW - (padX * 2f));
             float plotH = Math.Max(1f, vbH - (padY * 2f));
             float baseline = (padY + plotH) * sy;
             int maxPoints = Math.Clamp((int)Math.Ceiling(width), 48, 180);
-            EnsureCapacity(count + 2);
+            EnsureNodeCapacity(Math.Max(count, (((maxPoints / 2) + 1) * 3) + 2));
             int cursor = 0;
             int segmentStart = 0;
             int lastValidIndex = -1;
@@ -195,14 +193,14 @@ internal sealed class ChartPlotPainter
                     {
                         if (cursor > segmentStart)
                         {
-                            FlushCoreSegment(dc, _points, _ratios, segmentStart, cursor - segmentStart, baseline, style, sx, sy);
+                            FlushCoreSegment(dc, _nodes, segmentStart, cursor - segmentStart, baseline, style, sx, sy);
                             segmentStart = cursor;
                         }
 
                         continue;
                     }
 
-                    AppendCorePoint(_points, _ratios, ref cursor, i, value!.Value, count, padX, padY, plotW, plotH, sx, sy);
+                    AppendCorePoint(_nodes, ref cursor, i, value!.Value, count, padX, padY, plotW, plotH, sx, sy);
                 }
             }
             else
@@ -248,7 +246,7 @@ internal sealed class ChartPlotPainter
                     {
                         if (cursor > segmentStart)
                         {
-                            FlushCoreSegment(dc, _points, _ratios, segmentStart, cursor - segmentStart, baseline, style, sx, sy);
+                            FlushCoreSegment(dc, _nodes, segmentStart, cursor - segmentStart, baseline, style, sx, sy);
                             segmentStart = cursor;
                         }
 
@@ -260,15 +258,15 @@ internal sealed class ChartPlotPainter
                         bool includeLast = lastValidIndex >= from && lastValidIndex < to && lastValidIndex != minIndex;
                         if (includeLast && lastValidIndex < minIndex)
                         {
-                            AppendCorePoint(_points, _ratios, ref cursor, lastValidIndex, series[lastValidIndex]!.Value, count, padX, padY, plotW, plotH, sx, sy);
-                            AppendCorePoint(_points, _ratios, ref cursor, minIndex, minValue, count, padX, padY, plotW, plotH, sx, sy);
+                            AppendCorePoint(_nodes, ref cursor, lastValidIndex, series[lastValidIndex]!.Value, count, padX, padY, plotW, plotH, sx, sy);
+                            AppendCorePoint(_nodes, ref cursor, minIndex, minValue, count, padX, padY, plotW, plotH, sx, sy);
                         }
                         else
                         {
-                            AppendCorePoint(_points, _ratios, ref cursor, minIndex, minValue, count, padX, padY, plotW, plotH, sx, sy);
+                            AppendCorePoint(_nodes, ref cursor, minIndex, minValue, count, padX, padY, plotW, plotH, sx, sy);
                             if (includeLast)
                             {
-                                AppendCorePoint(_points, _ratios, ref cursor, lastValidIndex, series[lastValidIndex]!.Value, count, padX, padY, plotW, plotH, sx, sy);
+                                AppendCorePoint(_nodes, ref cursor, lastValidIndex, series[lastValidIndex]!.Value, count, padX, padY, plotW, plotH, sx, sy);
                             }
                         }
                     }
@@ -297,11 +295,11 @@ internal sealed class ChartPlotPainter
                             }
                         }
 
-                        AppendCorePoint(_points, _ratios, ref cursor, i1, series[i1]!.Value, count, padX, padY, plotW, plotH, sx, sy);
-                        AppendCorePoint(_points, _ratios, ref cursor, i2, series[i2]!.Value, count, padX, padY, plotW, plotH, sx, sy);
+                        AppendCorePoint(_nodes, ref cursor, i1, series[i1]!.Value, count, padX, padY, plotW, plotH, sx, sy);
+                        AppendCorePoint(_nodes, ref cursor, i2, series[i2]!.Value, count, padX, padY, plotW, plotH, sx, sy);
                         if (i3 >= 0)
                         {
-                            AppendCorePoint(_points, _ratios, ref cursor, i3, series[i3]!.Value, count, padX, padY, plotW, plotH, sx, sy);
+                            AppendCorePoint(_nodes, ref cursor, i3, series[i3]!.Value, count, padX, padY, plotW, plotH, sx, sy);
                         }
                     }
                 }
@@ -309,18 +307,7 @@ internal sealed class ChartPlotPainter
 
             if (cursor > segmentStart)
             {
-                FlushCoreSegment(dc, _points, _ratios, segmentStart, cursor - segmentStart, baseline, style, sx, sy);
-            }
-
-            if (marker is { } m && lastValidIndex >= 0 && !IsInvalid(series[lastValidIndex]))
-            {
-                double lastValue = series[lastValidIndex]!.Value;
-                double markerX = padX + (count <= 1 ? plotW : plotW * lastValidIndex / (count - 1d));
-                double markerY = padY + plotH - (Math.Clamp(lastValue / 100d, 0d, 1d) * plotH);
-                markerX = Math.Clamp(markerX, m.OuterRadius, Math.Max(m.OuterRadius, vbW - m.OuterRadius));
-                markerY = Math.Clamp(markerY, m.OuterRadius, Math.Max(m.OuterRadius, vbH - m.OuterRadius));
-                FillMarkerEllipse(dc, markerX * sx, markerY * sy, m.OuterRadius, sx, sy, m.HaloColor);
-                FillMarkerEllipse(dc, markerX * sx, markerY * sy, m.InnerRadius, sx, sy, m.CoreColor);
+                FlushCoreSegment(dc, _nodes, segmentStart, cursor - segmentStart, baseline, style, sx, sy);
             }
         }
 
@@ -329,7 +316,6 @@ internal sealed class ChartPlotPainter
 
     private static void AppendCorePoint(
         Point[] points,
-        float[] ratios,
         ref int cursor,
         int index,
         double value,
@@ -344,9 +330,7 @@ internal sealed class ChartPlotPainter
         float ratio = (float)Math.Clamp(value / 100d, 0d, 1d);
         float x = (float)(padX + (count <= 1 ? plotW : plotW * index / (count - 1d))) * sx;
         float y = (float)(padY + plotH - (ratio * plotH)) * sy;
-        points[cursor] = new Point(x, y);
-        ratios[cursor] = ratio;
-        cursor++;
+        points[cursor++] = new Point(x, y);
     }
 
     private void PaintSeries(
@@ -354,13 +338,15 @@ internal sealed class ChartPlotPainter
         IReadOnlyList<double?> series,
         int start,
         int end,
+        string colorHex,
         AreaChartStyle style,
         double max,
         float vbW,
         float vbH,
         float sx,
         float sy,
-        InkProfile profile,
+        Stroke stroke,
+        bool mini,
         IReadOnlyList<long?>? timestamps = null)
     {
         int count = end - start;
@@ -369,13 +355,12 @@ internal sealed class ChartPlotPainter
             return;
         }
 
-        EndpointMarker? marker = ResolveEndpointMarker(profile, series, start, end, max, style.StrokeRamp, style.BaseColor);
-        bool mini = profile is InkProfile.MiniPrimary or InkProfile.MiniSecondary;
-        float rightPad = mini ? marker?.OuterRadius ?? 0f : (float)PlotGeometry.DefaultRightPad;
+        EndpointMarker? valueMarker = mini ? ValueEndpointMarker(series, start, end, max, colorHex) : null;
+        float rightPad = mini ? valueMarker?.OuterRadius ?? 0f : (float)PlotGeometry.DefaultRightPad;
         PlotGeometry geometry = PlotGeometry.ForArea(new Rect(0, 0, vbW, vbH), vbW, vbH, rightPad);
         bool useTimeAxis = PlotGeometry.TryGetTimeRange(timestamps, start, count, out long minTimestamp, out long maxTimestamp);
         float baseline = (float)geometry.PlotBottom * sy;
-        EnsureCapacity(count);
+        EnsureNodeCapacity(count);
         int cursor = 0;
         int segmentStart = 0;
         int lastValid = -1;
@@ -389,7 +374,7 @@ internal sealed class ChartPlotPainter
             {
                 if (cursor > segmentStart)
                 {
-                    FlushSegment(dc, _points, _ratios, segmentStart, cursor - segmentStart, baseline, style, profile, sx, sy);
+                    FlushSegment(dc, _nodes, segmentStart, cursor - segmentStart, baseline, style, stroke, sx, sy);
                     segmentStart = cursor;
                 }
 
@@ -397,9 +382,7 @@ internal sealed class ChartPlotPainter
             }
 
             double y = geometry.ViewY(value!.Value, max);
-            _points[cursor] = new Point((float)x * sx, (float)y * sy);
-            _ratios[cursor] = (float)Math.Clamp(value.Value / max, 0d, 1d);
-            cursor++;
+            _nodes[cursor++] = new Point((float)x * sx, (float)y * sy);
             lastValid = i;
             lastValidX = x;
             lastValidY = y;
@@ -407,29 +390,41 @@ internal sealed class ChartPlotPainter
 
         if (cursor > segmentStart)
         {
-            FlushSegment(dc, _points, _ratios, segmentStart, cursor - segmentStart, baseline, style, profile, sx, sy);
+            FlushSegment(dc, _nodes, segmentStart, cursor - segmentStart, baseline, style, stroke, sx, sy);
         }
 
-        if (lastValid < 0 || marker is not { } shape)
+        if (lastValid < 0)
         {
             return;
         }
 
-        double markerX = Math.Clamp(lastValidX, shape.OuterRadius, Math.Max(shape.OuterRadius, vbW - shape.OuterRadius));
-        double markerY = Math.Clamp(lastValidY, shape.OuterRadius, Math.Max(shape.OuterRadius, vbH - shape.OuterRadius));
-        FillMarkerEllipse(dc, markerX * sx, markerY * sy, shape.OuterRadius, sx, sy, shape.HaloColor);
-        FillMarkerEllipse(dc, markerX * sx, markerY * sy, shape.InnerRadius, sx, sy, shape.CoreColor);
+        if (valueMarker is { } marker)
+        {
+            FillMarkerEllipse(dc, lastValidX * sx, lastValidY * sy, marker.OuterRadius, sx, sy, style.BaseColor.WithAlpha(marker.HaloOpacity));
+            FillMarkerEllipse(dc, lastValidX * sx, lastValidY * sy, marker.InnerRadius, sx, sy, marker.CoreColor);
+        }
+        else if (!mini)
+        {
+            double growth = EndpointGrowth(series, start, end);
+            float outerRadius = 2.4f + (0.9f * (float)growth);
+            float innerRadius = 1.6f + (0.55f * (float)growth);
+            double markerX = Math.Clamp(lastValidX, outerRadius, Math.Max(outerRadius, vbW - outerRadius));
+            double markerY = Math.Clamp(lastValidY, outerRadius, Math.Max(outerRadius, vbH - outerRadius));
+            float glowOpacity = (float)(0.14 + (0.18 * growth));
+            Color coreColor = ChartColors.Darken(colorHex, growth * 0.10);
+            FillMarkerEllipse(dc, markerX * sx, markerY * sy, outerRadius, sx, sy, style.BaseColor.WithAlpha(glowOpacity));
+            FillMarkerEllipse(dc, markerX * sx, markerY * sy, innerRadius, sx, sy, coreColor);
+        }
     }
 
-    private static void FlushSegment(
+    private void FlushSegment(
         DrawingContext dc,
-        Point[] points,
-        float[] ratios,
+        Point[] nodes,
         int start,
         int count,
         float baseline,
         AreaChartStyle style,
-        InkProfile profile,
+        Stroke stroke,
         float sx,
         float sy)
     {
@@ -438,21 +433,23 @@ internal sealed class ChartPlotPainter
             return;
         }
 
-        ReadOnlySpan<Point> span = points.AsSpan(start, count);
+        LastSegmentCount++;
         if (count == 1)
         {
-            DrawSinglePoint(dc, span[0], ratios[start], style.StrokeRamp, sx, sy);
+            Point p = nodes[start];
+            dc.FillEllipse(new Rect(p.X - (2f * sx), p.Y - (2f * sy), 4f * sx, 4f * sy), style.BaseColor);
             return;
         }
 
+        int rendered = FillSmoothTransition(nodes.AsSpan(start, count), ref _renderPoints, ref _slopes);
+        ReadOnlySpan<Point> span = _renderPoints.AsSpan(0, rendered);
         dc.FillArea(span, baseline, style.FillPaint, false);
-        DrawInkStroke(dc, points, ratios, start, count, style.StrokeRamp, profile, sx, sy);
+        dc.DrawPolyline(span, style.StrokePaint, stroke);
     }
 
-    private static void FlushCoreSegment(
+    private void FlushCoreSegment(
         DrawingContext dc,
-        Point[] points,
-        float[] ratios,
+        Point[] nodes,
         int start,
         int count,
         float baseline,
@@ -465,69 +462,151 @@ internal sealed class ChartPlotPainter
             return;
         }
 
-        ReadOnlySpan<Point> span = points.AsSpan(start, count);
+        LastSegmentCount++;
         if (count == 1)
         {
-            DrawSinglePoint(dc, span[0], ratios[start], style.StrokeRamp, sx, sy);
+            Point p = nodes[start];
+            dc.FillEllipse(new Rect(p.X - (2f * sx), p.Y - (2f * sy), 4f * sx, 4f * sy), style.TopColor);
             return;
         }
 
+        int rendered = FillSmoothTransition(nodes.AsSpan(start, count), ref _renderPoints, ref _slopes);
+        ReadOnlySpan<Point> span = _renderPoints.AsSpan(0, rendered);
         dc.FillArea(span, baseline, style.FillPaint, false);
-        DrawInkStroke(dc, points, ratios, start, count, style.StrokeRamp, InkProfile.Core, sx, sy);
+        dc.DrawPolyline(span, style.StrokePaint, s_coreStroke);
     }
 
-    private static void DrawSinglePoint(DrawingContext dc, Point point, float ratio, Color[] ramp, float sx, float sy)
+    /// <summary>
+    /// Samples a monotone cubic (PCHIP) transition through <paramref name="nodes"/> into
+    /// <paramref name="output"/> and returns the number of rendered points. Nodes are surface-local
+    /// pixels with non-decreasing X. Two-node runs are already linear and pass through unchanged;
+    /// denser edges are subdivided at roughly <see cref="SmoothStepPixels"/>. The interpolation is
+    /// clamped to each edge's endpoint range so transitions never overshoot real samples.
+    /// </summary>
+    internal static int FillSmoothTransition(ReadOnlySpan<Point> nodes, ref Point[] output, ref double[] slopes)
     {
-        float t = Math.Clamp(ratio, 0f, 1f);
-        float radius = 1.35f + (1.00f * (float)ChartColors.InkEmphasis(t));
-        Color color = ChartColors.RampColor(ramp, t).WithAlpha(1f);
-        dc.FillEllipse(new Rect(point.X - (radius * sx), point.Y - (radius * sy), radius * 2f * sx, radius * 2f * sy), color);
-    }
-
-    private static void DrawInkStroke(
-        DrawingContext dc,
-        Point[] points,
-        float[] ratios,
-        int start,
-        int count,
-        Color[] ramp,
-        InkProfile profile,
-        float sx,
-        float sy)
-    {
-        int edges = count - 1;
-        if (edges <= 0)
+        int count = nodes.Length;
+        if (count <= 0)
         {
-            return;
+            return 0;
         }
 
-        (float minWidth, float maxWidth, int targetChunks) = StrokeSpec(profile);
-        int chunks = Math.Min(edges, Math.Min(targetChunks, Math.Max(1, edges / 2)));
-        for (int chunkIndex = 0; chunkIndex < chunks; chunkIndex++)
+        if (count <= 2)
         {
-            int edgeStart = chunkIndex * edges / chunks;
-            int edgeEnd = (chunkIndex + 1) * edges / chunks;
-            int from = start + edgeStart;
-            int to = start + edgeEnd;
-            double sum = 0d;
-            double peak = 0d;
-            for (int i = from; i <= to; i++)
+            if (output.Length < count)
             {
-                double ratio = ratios[i];
-                sum += ratio;
-                if (ratio > peak)
-                {
-                    peak = ratio;
-                }
+                output = new Point[Math.Max(count, output.Length * 2)];
             }
 
-            double mean = sum / (to - from + 1);
-            double t = Math.Clamp(mean + ((peak - mean) * 0.25d), 0d, 1d);
-            float width = minWidth + ((maxWidth - minWidth) * (float)ChartColors.InkEmphasis(t));
-            Color color = ChartColors.RampColor(ramp, t);
-            ReadOnlySpan<Point> span = points.AsSpan(from, to - from + 1);
-            dc.DrawPolyline(span, new Paint(color), new Stroke(width, StrokeCap.Round, StrokeJoin.Round));
+            for (int i = 0; i < count; i++)
+            {
+                output[i] = nodes[i];
+            }
+
+            return count;
         }
+
+        if (slopes.Length < count)
+        {
+            slopes = new double[Math.Max(count, slopes.Length * 2)];
+        }
+
+        for (int i = 0; i < count; i++)
+        {
+            if (i == 0)
+            {
+                slopes[0] = Secant(nodes[0], nodes[1]);
+            }
+            else if (i == count - 1)
+            {
+                slopes[count - 1] = Secant(nodes[count - 2], nodes[count - 1]);
+            }
+            else
+            {
+                Point previous = nodes[i - 1];
+                Point current = nodes[i];
+                Point next = nodes[i + 1];
+                double h0 = current.X - previous.X;
+                double h1 = next.X - current.X;
+                double d0 = h0 > MinEdgeWidth ? (current.Y - previous.Y) / h0 : 0d;
+                double d1 = h1 > MinEdgeWidth ? (next.Y - current.Y) / h1 : 0d;
+                if (h0 <= MinEdgeWidth || h1 <= MinEdgeWidth || d0 * d1 <= 0d)
+                {
+                    slopes[i] = 0d;
+                }
+                else
+                {
+                    double w1 = (2d * h1) + h0;
+                    double w2 = h1 + (2d * h0);
+                    slopes[i] = (w1 + w2) / ((w1 / d0) + (w2 / d1));
+                }
+            }
+        }
+
+        int needed = 1;
+        for (int i = 0; i < count - 1; i++)
+        {
+            needed += EdgeSubsteps(nodes[i], nodes[i + 1]);
+        }
+
+        if (output.Length < needed)
+        {
+            output = new Point[Math.Max(needed, output.Length * 2)];
+        }
+
+        int cursor = 0;
+        output[cursor++] = nodes[0];
+        for (int i = 0; i < count - 1; i++)
+        {
+            Point from = nodes[i];
+            Point to = nodes[i + 1];
+            int substeps = EdgeSubsteps(from, to);
+            if (substeps <= 1)
+            {
+                output[cursor++] = to;
+                continue;
+            }
+
+            double dx = to.X - from.X;
+            double m0 = slopes[i] * dx;
+            double m1 = slopes[i + 1] * dx;
+            double low = Math.Min(from.Y, to.Y);
+            double high = Math.Max(from.Y, to.Y);
+            for (int step = 1; step < substeps; step++)
+            {
+                double t = step / (double)substeps;
+                double t2 = t * t;
+                double t3 = t2 * t;
+                double h00 = (2d * t3) - (3d * t2) + 1d;
+                double h10 = t3 - (2d * t2) + t;
+                double h01 = (-2d * t3) + (3d * t2);
+                double h11 = t3 - t2;
+                double y = (h00 * from.Y) + (h10 * m0) + (h01 * to.Y) + (h11 * m1);
+                y = Math.Clamp(y, low, high);
+                output[cursor++] = new Point((float)(from.X + (dx * t)), (float)y);
+            }
+
+            output[cursor++] = to;
+        }
+
+        return cursor;
+    }
+
+    private static int EdgeSubsteps(Point from, Point to)
+    {
+        double dx = to.X - from.X;
+        if (dx <= MinEdgeWidth)
+        {
+            return 1;
+        }
+
+        return Math.Clamp((int)Math.Ceiling(dx / SmoothStepPixels), 1, MaxSubstepsPerEdge);
+    }
+
+    private static double Secant(Point from, Point to)
+    {
+        double dx = to.X - from.X;
+        return dx > MinEdgeWidth ? (to.Y - from.Y) / dx : 0d;
     }
 
     private static void FillMarkerEllipse(DrawingContext dc, double centerX, double centerY, float radius, float sx, float sy, Color color)
@@ -537,13 +616,11 @@ internal sealed class ChartPlotPainter
         dc.FillEllipse(new Rect((float)centerX - rx, (float)centerY - ry, rx * 2f, ry * 2f), color);
     }
 
-    private void EnsureCapacity(int needed)
+    private void EnsureNodeCapacity(int needed)
     {
-        if (_points.Length < needed)
+        if (_nodes.Length < needed)
         {
-            int size = Math.Max(needed, _points.Length * 2);
-            _points = new Point[size];
-            _ratios = new float[size];
+            _nodes = new Point[Math.Max(needed, _nodes.Length * 2)];
         }
     }
 
@@ -563,50 +640,23 @@ internal sealed class ChartPlotPainter
         return end;
     }
 
-    private static EndpointMarker? ResolveEndpointMarker(
-        InkProfile profile,
-        IReadOnlyList<double?> series,
-        int start,
-        int end,
-        double max,
-        Color[] ramp,
-        Color baseColor)
+    private static EndpointMarker? ValueEndpointMarker(IReadOnlyList<double?> series, int start, int end, double max, string color)
     {
-        int last = -1;
-        double lastValue = 0d;
         for (int i = end - 1; i >= start; i--)
         {
-            if (!IsInvalid(series[i]))
+            if (series[i] is { } value && !double.IsNaN(value) && !double.IsInfinity(value))
             {
-                last = i;
-                lastValue = series[i]!.Value;
-                break;
+                double ratio = max > 0 ? value / max : 0;
+                double clamped = double.IsNaN(ratio) ? 0 : Math.Clamp(ratio, 0, 1);
+                float outerRadius = 2.25f + (1.15f * (float)clamped);
+                float innerRadius = 1.75f + (0.65f * (float)clamped);
+                float haloOpacity = (float)(0.15 + (0.20 * clamped));
+                Color coreColor = ChartColors.Darken(color, 0.02 + (0.14 * clamped));
+                return new EndpointMarker(outerRadius, innerRadius, haloOpacity, coreColor);
             }
         }
 
-        if (last < 0)
-        {
-            return null;
-        }
-
-        double ratio = Math.Clamp(lastValue / (max > 0 ? max : 1d), 0d, 1d);
-        double growth = EndpointGrowth(series, start, end);
-        float r = (float)ChartColors.InkEmphasis(ratio);
-        float g = (float)growth;
-        (float outerBase, float outerRatio, float outerGrowth, float innerBase, float innerRatio, float innerGrowth, float haloBase, float haloRatio, float haloGrowth) = profile switch
-        {
-            InkProfile.AreaPrimary => (2.15f, 0.95f, 0.25f, 1.60f, 0.60f, 0.22f, 0.15f, 0.18f, 0.07f),
-            InkProfile.AreaSecondary => (2.00f, 0.90f, 0.22f, 1.50f, 0.55f, 0.18f, 0.14f, 0.17f, 0.06f),
-            InkProfile.MiniPrimary => (2.05f, 1.15f, 0.20f, 1.55f, 0.65f, 0.18f, 0.15f, 0.20f, 0.07f),
-            InkProfile.MiniSecondary => (1.95f, 1.05f, 0.20f, 1.48f, 0.60f, 0.16f, 0.14f, 0.18f, 0.06f),
-            _ => (1.20f, 0.50f, 0.20f, 0.85f, 0.35f, 0.15f, 0.08f, 0.12f, 0.06f),
-        };
-        float outerRadius = outerBase + (outerRatio * r) + (outerGrowth * g);
-        float innerRadius = innerBase + (innerRatio * r) + (innerGrowth * g);
-        float haloOpacity = Math.Clamp(haloBase + (haloRatio * r) + (haloGrowth * g), 0.06f, 0.42f);
-        Color coreColor = ChartColors.RampColor(ramp, Math.Clamp((0.22d + (0.70d * ratio) + (0.20d * growth)), 0d, 1d)).WithAlpha(1f);
-        Color haloColor = baseColor.WithAlpha(haloOpacity);
-        return new EndpointMarker(outerRadius, innerRadius, haloColor, coreColor);
+        return null;
     }
 
     private static double EndpointGrowth(IReadOnlyList<double?> series, int start, int end)
@@ -666,5 +716,5 @@ internal sealed class ChartPlotPainter
         return Math.Clamp(delta / fastestRise, 0, 1);
     }
 
-    private readonly record struct EndpointMarker(float OuterRadius, float InnerRadius, Color HaloColor, Color CoreColor);
+    private readonly record struct EndpointMarker(float OuterRadius, float InnerRadius, float HaloOpacity, Color CoreColor);
 }
