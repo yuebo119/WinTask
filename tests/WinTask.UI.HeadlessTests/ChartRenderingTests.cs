@@ -540,6 +540,77 @@ public sealed class ChartRenderingTests
         await Assert.That(harness.Chart.StyleCacheEntryCount).IsEqualTo(0).Because("unmounting releases cached brushes and layouts");
     }
 
+    [Test]
+    public async Task Chart_stroke_ramp_and_emphasis_are_monotonic_and_theme_aware()
+    {
+        var cache = new ChartStyleCache();
+        AreaChartStyle light = cache.GetAreaStyle("#3b82f6", dark: false, 180, mini: false);
+        AreaChartStyle dark = cache.GetAreaStyle("#3b82f6", dark: true, 180, mini: false);
+        CoreChartStyle coreLight = cache.GetCoreStyle(dark: false, 56);
+        await Assert.That(light.StrokeRamp.Length).IsEqualTo(coreLight.StrokeRamp.Length);
+        await Assert.That(ChartColors.InkEmphasis(0d)).IsEqualTo(0d);
+        await Assert.That(ChartColors.InkEmphasis(1d)).IsEqualTo(1d);
+        await Assert.That(ChartColors.InkEmphasis(0.25d)).IsBetween(0.45d, 0.55d);
+        await Assert.That(ChartColors.InkEmphasis(0.25d)).IsLessThan(ChartColors.InkEmphasis(0.64d));
+
+        Color lightLow = ChartColors.RampColor(light.StrokeRamp, 0.1d);
+        Color lightHigh = ChartColors.RampColor(light.StrokeRamp, 0.9d);
+        Color darkLow = ChartColors.RampColor(dark.StrokeRamp, 0.1d);
+        Color darkHigh = ChartColors.RampColor(dark.StrokeRamp, 0.9d);
+        await Assert.That(lightHigh.A).IsGreaterThan(lightLow.A);
+        await Assert.That(darkHigh.A).IsGreaterThan(darkLow.A);
+        await Assert.That(lightHigh.R + lightHigh.G + lightHigh.B).IsLessThan(lightLow.R + lightLow.G + lightLow.B)
+            .Because("light theme deepens high-value ink instead of washing it out");
+        await Assert.That(darkHigh.R + darkHigh.G + darkHigh.B).IsGreaterThan(darkLow.R + darkLow.G + darkLow.B)
+            .Because("dark theme lifts high-value ink toward the light end");
+    }
+
+    [Test]
+    public async Task Area_chart_ink_thickness_and_brightness_respond_to_value()
+    {
+        double?[] lowSeries = Enumerable.Repeat<double?>(10d, 40).ToArray();
+        double?[] highSeries = Enumerable.Repeat<double?>(90d, 40).ToArray();
+        byte[] lowPixels = new TestHost(new ChartHarness(lowSeries)).Render();
+        byte[] highPixels = new TestHost(new ChartHarness(highSeries)).Render();
+        (int lowInk, double lowLuma) = BlueInkStats(lowPixels, 620, 180, 20, 560, 0, 180);
+        (int highInk, double highLuma) = BlueInkStats(highPixels, 620, 180, 20, 560, 0, 180);
+        await Assert.That(highInk).IsGreaterThan(lowInk)
+            .Because("higher values paint a visibly thicker stroke");
+        await Assert.That(highInk).IsGreaterThan((int)(lowInk * 1.25d));
+        await Assert.That(highLuma / highInk).IsLessThan(lowLuma / lowInk)
+            .Because("high-value ink is deeper on the light theme, while low values stay softer");
+
+        byte[] lowMini = new TestHost(new ChartHarness(lowSeries, mini: true)).Render();
+        byte[] highMini = new TestHost(new ChartHarness(highSeries, mini: true)).Render();
+        (int lowMiniInk, _) = BlueInkStats(lowMini, 620, 180, 20, 560, 0, 180);
+        (int highMiniInk, _) = BlueInkStats(highMini, 620, 180, 20, 560, 0, 180);
+        await Assert.That(highMiniInk).IsGreaterThan(lowMiniInk)
+            .Because("mini charts share the value-driven stroke language");
+    }
+
+    private static (int Count, double LumaSum) BlueInkStats(byte[] pixels, int width, int height, int x0, int x1, int y0, int y1)
+    {
+        int count = 0;
+        double luma = 0d;
+        for (int y = Math.Max(0, y0); y < Math.Min(height, y1); y++)
+        {
+            for (int x = Math.Max(0, x0); x < Math.Min(width, x1); x++)
+            {
+                int offset = ((y * width) + x) * 4;
+                int r = pixels[offset];
+                int g = pixels[offset + 1];
+                int b = pixels[offset + 2];
+                if (b > r + 80 && b > g + 30)
+                {
+                    count++;
+                    luma += (0.2126 * r) + (0.7152 * g) + (0.0722 * b);
+                }
+            }
+        }
+
+        return (count, luma);
+    }
+
     private static List<Element> FindAll(Element root, Func<Element, bool> predicate)
     {
         var result = new List<Element>();

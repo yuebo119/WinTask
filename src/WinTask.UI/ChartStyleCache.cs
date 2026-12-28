@@ -15,7 +15,8 @@ internal sealed class AreaChartStyle
         Color baseColor,
         Color topColor,
         Color midColor,
-        Color bottomColor)
+        Color bottomColor,
+        Color[] strokeRamp)
     {
         StrokePaint = strokePaint;
         FillPaint = fillPaint;
@@ -23,6 +24,7 @@ internal sealed class AreaChartStyle
         TopColor = topColor;
         MidColor = midColor;
         BottomColor = bottomColor;
+        StrokeRamp = strokeRamp;
     }
 
     public Paint StrokePaint { get; }
@@ -37,24 +39,47 @@ internal sealed class AreaChartStyle
 
     public Color BottomColor { get; }
 
+    /// <summary>Value-indexed stroke colors from 0% value (soft/dim) to 100% (bright/deep).</summary>
+    public Color[] StrokeRamp { get; }
+
     public long LastUse { get; set; }
 }
 
 /// <summary>Core mini chart gradient paints and accent colors resolved from theme and plot height.</summary>
 internal sealed class CoreChartStyle
 {
-    public CoreChartStyle(Paint strokePaint, Paint fillPaint, Color topColor)
+    public CoreChartStyle(
+        Paint strokePaint,
+        Paint fillPaint,
+        Color baseColor,
+        Color topColor,
+        Color midColor,
+        Color bottomColor,
+        Color[] strokeRamp)
     {
         StrokePaint = strokePaint;
         FillPaint = fillPaint;
+        BaseColor = baseColor;
         TopColor = topColor;
+        MidColor = midColor;
+        BottomColor = bottomColor;
+        StrokeRamp = strokeRamp;
     }
 
     public Paint StrokePaint { get; }
 
     public Paint FillPaint { get; }
 
+    public Color BaseColor { get; }
+
     public Color TopColor { get; }
+
+    public Color MidColor { get; }
+
+    public Color BottomColor { get; }
+
+    /// <summary>Value-indexed stroke colors from 0% value (soft/dim) to 100% (bright/deep).</summary>
+    public Color[] StrokeRamp { get; }
 
     public long LastUse { get; set; }
 }
@@ -193,7 +218,8 @@ internal sealed class ChartStyleCache
         ];
         var strokeBrush = new LinearGradientBrush(new Point(0, height), new Point(0, 0), strokeStops, SpreadMode.Pad);
         var fillBrush = new LinearGradientBrush(new Point(0, height), new Point(0, 0), fillStops, SpreadMode.Pad);
-        return new AreaChartStyle(new Paint(strokeBrush), new Paint(fillBrush), baseColor, top, mid, bottom);
+        Color[] ramps = ChartColors.BuildStrokeRamp(top, mid, bottom, dark, midStop: 0.28d, topStop: 0.72d);
+        return new AreaChartStyle(new Paint(strokeBrush), new Paint(fillBrush), baseColor, top, mid, bottom, ramps);
     }
 
     private static CoreChartStyle CreateCoreStyle(bool dark, float height)
@@ -201,6 +227,7 @@ internal sealed class ChartStyleCache
         Color top = ChartColors.ParseHex(dark ? "#c4e8ff" : "#1d4ed8");
         Color mid = ChartColors.ParseHex(dark ? "#7fc1ff" : "#3b82f6");
         Color bottom = ChartColors.ParseHex(dark ? "#3b82f6" : "#7cc0ff");
+        Color baseColor = ChartColors.ParseHex("#3b82f6");
         Color fill = ChartColors.ParseHex(dark ? "#3b82f6" : "#60a5fa");
         GradientStop[] strokeStops =
         [
@@ -215,7 +242,8 @@ internal sealed class ChartStyleCache
         ];
         var strokeBrush = new LinearGradientBrush(new Point(0, height), new Point(0, 0), strokeStops, SpreadMode.Pad);
         var fillBrush = new LinearGradientBrush(new Point(0, height), new Point(0, 0), fillStops, SpreadMode.Pad);
-        return new CoreChartStyle(new Paint(strokeBrush), new Paint(fillBrush), top);
+        Color[] ramps = ChartColors.BuildStrokeRamp(top, mid, bottom, dark, midStop: 0.55d, topStop: 1d);
+        return new CoreChartStyle(new Paint(strokeBrush), new Paint(fillBrush), baseColor, top, mid, bottom, ramps);
     }
 
     private void RemoveOldestAreaStyle()
@@ -340,6 +368,80 @@ internal static class ChartColors
         int mg = (int)Math.Round(g * factor);
         int mb = (int)Math.Round(b * factor);
         return Color.FromRgb((byte)Math.Clamp(mr, 0, 255), (byte)Math.Clamp(mg, 0, 255), (byte)Math.Clamp(mb, 0, 255));
+    }
+
+    /// <summary>
+    /// Builds a 33-step value-indexed stroke ramp: low values keep the base gradient but softer and
+    /// thinner-looking, high values brighten (dark theme) or deepen (light theme) and rise in opacity.
+    /// Shared by area, mini and core charts so brightness/emphasis language stays consistent.
+    /// </summary>
+    public static Color[] BuildStrokeRamp(Color top, Color mid, Color bottom, bool dark, double midStop, double topStop)
+    {
+        const int Steps = 32;
+        var ramp = new Color[Steps + 1];
+        Color shiftTarget = dark ? Color.FromRgb(255, 255, 255) : Color.FromRgb(15, 23, 42);
+        for (int i = 0; i <= Steps; i++)
+        {
+            double t = i / (double)Steps;
+            Color gradient = GradientColorAt(top, mid, bottom, t, midStop, topStop);
+            double shift = dark ? 0.16 * t : 0.17 * t;
+            Color shifted = Mix(gradient, shiftTarget, shift);
+            float alpha = (float)(dark ? 0.55 + (0.45 * t) : 0.62 + (0.38 * t));
+            ramp[i] = shifted.WithAlpha(alpha);
+        }
+
+        return ramp;
+    }
+
+    /// <summary>
+    /// Shared perceptual mapping from value ratio to ink emphasis: low values stay light and slim,
+    /// while mid/high values rise smoothly without a harsh threshold. Width and marker size use it
+    /// together so area, mini and core charts speak the same visual language.
+    /// </summary>
+    public static double InkEmphasis(double normalized)
+    {
+        double t = Math.Clamp(double.IsNaN(normalized) ? 0d : normalized, 0d, 1d);
+        return Math.Sqrt(t);
+    }
+
+    public static Color GradientColorAt(Color top, Color mid, Color bottom, double normalized, double midStop, double topStop)
+    {
+        double t = Math.Clamp(double.IsNaN(normalized) ? 0d : normalized, 0d, 1d);
+        double midAt = Math.Clamp(midStop, 0.01d, 1d);
+        double topAt = Math.Clamp(topStop, midAt, 1d);
+        if (t <= 0d)
+        {
+            return bottom;
+        }
+
+        if (t < midAt)
+        {
+            return Mix(bottom, mid, t / midAt);
+        }
+
+        if (t < topAt)
+        {
+            return Mix(mid, top, (t - midAt) / Math.Max(0.0001d, topAt - midAt));
+        }
+
+        return top;
+    }
+
+    public static Color Mix(Color from, Color to, double amount)
+    {
+        double t = Math.Clamp(double.IsNaN(amount) ? 0d : amount, 0d, 1d);
+        return Color.FromRgba(
+            (byte)Math.Clamp(Math.Round((from.R + ((to.R - from.R) * t)) * 255d), 0, 255),
+            (byte)Math.Clamp(Math.Round((from.G + ((to.G - from.G) * t)) * 255d), 0, 255),
+            (byte)Math.Clamp(Math.Round((from.B + ((to.B - from.B) * t)) * 255d), 0, 255),
+            (byte)Math.Clamp(Math.Round((from.A + ((to.A - from.A) * t)) * 255d), 0, 255));
+    }
+
+    public static Color RampColor(Color[] ramp, double normalized)
+    {
+        double t = Math.Clamp(double.IsNaN(normalized) ? 0d : normalized, 0d, 1d);
+        int index = (int)Math.Round(t * (ramp.Length - 1));
+        return ramp[Math.Clamp(index, 0, ramp.Length - 1)];
     }
 
     private static Color Mix(int r, int g, int b, int tr, int tg, int tb, double amount)
