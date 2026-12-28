@@ -2,7 +2,7 @@
 
 按 [`docs/wintask-ui-ux-spec.md`](../docs/wintask-ui-ux-spec.md)、[`docs/wintask-context-menu-spec.md`](../docs/wintask-context-menu-spec.md)、[`docs/wintask-layout-and-drag-spec.md`](../docs/wintask-layout-and-drag-spec.md) 与 2026-12-20 设计演进讨论实现的全功能桌面原型：**现代壳层 + 命令面板 + 六页签（进程/性能可用，后四页为 0.2.0/0.3.0 规划预览）+ 统一数据表 / Sheet / 对话框体系 + W-Pulse 品牌图标**。
 
-> **性质**：纯 HTML/CSS/JS 展示原型，不是正式实现，也不是 AwAUI 组件代码。  
+> **性质（归档冻结）**：纯 HTML/CSS/JS 展示原型，不是正式实现，也不是 AwAUI 组件代码；不参与正式构建、测试与发布产物，仅保留作设计对照。  
 > 全部进程、服务、启动项、连接、历史与硬件信息均为演示用模拟数据。  
 > 服务 / 启动 / 连接（0.2.0）与历史（0.3.0）在原型中作为**规划预览**完整设计；0.1.0 正式范围与全部验收仍以 `docs/wintask-task-list.md` 为准。原型预览不穷尽 0.2.0/0.3.0 任务：文件占用、删除服务/启动项、启动位置筛选、连接按应用分组/TCPv6 独立筛选、历史回放/对比/导入与诊断条交互等以任务清单为准。
 

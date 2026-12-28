@@ -70,4 +70,6 @@ assets/branding/
 python assets/branding/generate_icons.py
 ```
 
-脚本会重写 `wintask-icon-1024.png`、`wintask-icon-256.png`、`wintask-icon-128.png`、`wintask.ico`、`wintask-tray-32.png` 与 `wintask-icon-preview.png`；修改主稿 SVG 后重新运行即可。可通过环境变量 `WT_CHROME` 指定浏览器路径。
+脚本会重写 `wintask-icon-1024.png`、`wintask-icon-256.png`、`wintask-icon-128.png`、`wintask.ico`、`wintask-tray-32.png` 与 `wintask-icon-preview.png`（无头浏览器渲染超时 60 秒）；修改主稿 SVG 后重新运行即可。可通过环境变量 `WT_CHROME` 指定浏览器路径。
+
+> 脚本未覆盖的已跟踪派生资产（512/64/48/32/24/20/16 PNG、浅/深色托盘变体与徽章 SVG）当前按冻结资产维护，不是该脚本的直接输出；更新主稿时需按本清单人工或另行重建，避免把脚本输出范围误当成全部资产。
