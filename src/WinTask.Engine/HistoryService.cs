@@ -134,6 +134,21 @@ public sealed class HistoryService : IHistoryService, IAsyncDisposable
         return await MeasureQueryAsync(_store.QueryProcessSamplesAsync(query, cancellationToken)).ConfigureAwait(false);
     }
 
+    public async ValueTask<Result<IReadOnlyDictionary<ProcessKey, IReadOnlyList<HistoryProcessSample>>>> QueryProcessSamplesBatchAsync(
+        HistoryProcessSamplesBatchQuery query,
+        CancellationToken cancellationToken = default)
+    {
+        if (_store is null)
+        {
+            return Result<IReadOnlyDictionary<ProcessKey, IReadOnlyList<HistoryProcessSample>>>.Failure(
+                WinTaskErrorCodes.HistoryUnavailable,
+                "本地历史未启用",
+                "history-query");
+        }
+
+        return await MeasureQueryAsync(_store.QueryProcessSamplesBatchAsync(query, cancellationToken)).ConfigureAwait(false);
+    }
+
     public async ValueTask<Result<IReadOnlyList<HistoryProcessLifecycle>>> QueryLifecycleAsync(HistoryLifecycleQuery query, CancellationToken cancellationToken = default)
     {
         if (_store is null)

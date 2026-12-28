@@ -256,6 +256,13 @@ public sealed record HistoryProcessSamplesQuery(
     long ToUnixMs,
     int Limit = 3600);
 
+/// <summary>Bulk trend query for a bounded set of process identities in one request.</summary>
+public sealed record HistoryProcessSamplesBatchQuery(
+    IReadOnlyList<ProcessKey> Keys,
+    long FromUnixMs,
+    long ToUnixMs,
+    int LimitPerKey = 120);
+
 public sealed record HistoryLifecycleQuery(
     long FromUnixMs,
     long ToUnixMs,

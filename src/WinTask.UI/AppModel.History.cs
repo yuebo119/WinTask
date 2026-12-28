@@ -255,22 +255,45 @@ public sealed partial class AppModel
         Result<IReadOnlyList<HistoryEvent>> eventsResult = eventsTask.Result;
         HistoryEvents.Value = eventsResult.IsSuccess ? eventsResult.Value : Array.Empty<HistoryEvent>();
 
-        // Per-process sparklines (bounded to the first 12 rows so UI stays fast).
+        // Per-process sparklines (bounded to the first 12 rows) are fetched in one batch request.
         var sparklines = new Dictionary<string, IReadOnlyList<double?>>(StringComparer.Ordinal);
         int sparkCount = Math.Min(processes.Count, 12);
-        var sparkTasks = new List<Task>(sparkCount);
-        for (int i = 0; i < sparkCount; i++)
+        if (sparkCount > 0)
         {
-            HistoryProcessAggregate aggregate = processes[i];
-            sparkTasks.Add(LoadSparklineAsync(history, aggregate, from, to, ui.HistoryRange, sparklines));
-        }
+            long sparkFrom = ui.HistoryRange == HistoryRangePreset.Day7 ? to - (2 * 86_400_000L) : from;
+            ProcessKey[] sparkKeys = new ProcessKey[sparkCount];
+            for (int i = 0; i < sparkCount; i++)
+            {
+                sparkKeys[i] = processes[i].Key;
+            }
 
-        if (sparkTasks.Count > 0)
-        {
-            await Task.WhenAll(sparkTasks).ConfigureAwait(false);
-        }
+            Result<IReadOnlyDictionary<ProcessKey, IReadOnlyList<HistoryProcessSample>>> batchResult = await RunHistoryRequestAsync(
+                () => history.QueryProcessSamplesBatchAsync(new HistoryProcessSamplesBatchQuery(sparkKeys, sparkFrom, to, 120))).ConfigureAwait(false);
+            if (!IsCurrentHistoryLoad(generation, history))
+            {
+                return;
+            }
 
-        if (!IsCurrentHistoryLoad(generation, history))
+            if (batchResult.IsSuccess)
+            {
+                foreach ((ProcessKey key, IReadOnlyList<HistoryProcessSample> list) in batchResult.Value)
+                {
+                    if (list.Count == 0)
+                    {
+                        continue;
+                    }
+
+                    var series = new double?[list.Count];
+                    for (int i = 0; i < list.Count; i++)
+                    {
+                        series[i] = list[i].CpuPercent;
+                    }
+
+                    sparklines[key.ToString()] = series;
+                }
+            }
+        }
+        else if (!IsCurrentHistoryLoad(generation, history))
         {
             return;
         }
@@ -290,41 +313,6 @@ public sealed partial class AppModel
         if (framesResult.IsSuccess)
         {
             HistoryError.Value = null;
-        }
-    }
-
-    private static async Task LoadSparklineAsync(
-        IHistoryService history,
-        HistoryProcessAggregate aggregate,
-        long from,
-        long to,
-        HistoryRangePreset range,
-        Dictionary<string, IReadOnlyList<double?>> target)
-    {
-        try
-        {
-            // Querying a narrower recent window keeps sparkline requests bounded and fast.
-            long sparkFrom = range == HistoryRangePreset.Day7 ? to - (2 * 86_400_000L) : from;
-            Result<IReadOnlyList<HistoryProcessSample>> samples = await RunHistoryRequestAsync(
-                () => history.QueryProcessSamplesAsync(new HistoryProcessSamplesQuery(aggregate.Key, sparkFrom, to, 120))).ConfigureAwait(false);
-            if (samples.IsSuccess && samples.Value.Count > 0)
-            {
-                IReadOnlyList<HistoryProcessSample> list = samples.Value;
-                var series = new double?[list.Count];
-                for (int i = 0; i < list.Count; i++)
-                {
-                    series[i] = list[i].CpuPercent;
-                }
-
-                lock (target)
-                {
-                    target[aggregate.Key.ToString()] = series;
-                }
-            }
-        }
-        catch (Exception ex) when (ex is not OutOfMemoryException)
-        {
-            // Sparklines are optional; the table still renders without them.
         }
     }
 
@@ -1043,11 +1031,13 @@ public sealed partial class AppModel
             return;
         }
 
+        long requestId = Interlocked.Increment(ref _detailSignatureQueryId);
         DetailSignatureLoading.Value = true;
         try
         {
             Result<SignatureInfo> result = await Runtime.Signatures.GetAsync(key).ConfigureAwait(false);
-            if (Ui.Peek().DetailKey != key && Ui.Peek().AdvancedDiagnosticsKey != key.ToString())
+            if (Volatile.Read(ref _detailSignatureQueryId) != requestId
+                || (Ui.Peek().DetailKey != key && Ui.Peek().AdvancedDiagnosticsKey != key.ToString()))
             {
                 return;
             }
@@ -1063,11 +1053,17 @@ public sealed partial class AppModel
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            DetailSignatureError.Value = "无法读取签名与哈希";
+            if (Volatile.Read(ref _detailSignatureQueryId) == requestId)
+            {
+                DetailSignatureError.Value = "无法读取签名与哈希";
+            }
         }
         finally
         {
-            DetailSignatureLoading.Value = false;
+            if (Volatile.Read(ref _detailSignatureQueryId) == requestId)
+            {
+                DetailSignatureLoading.Value = false;
+            }
         }
     }
 
@@ -1081,11 +1077,12 @@ public sealed partial class AppModel
             return;
         }
 
+        long requestId = Interlocked.Increment(ref _detailWaitChainQueryId);
         DetailWaitChainLoading.Value = true;
         try
         {
             Result<WaitChainResult> result = await Runtime.WaitChain.QueryAsync(key).ConfigureAwait(false);
-            if (Ui.Peek().DetailKey != key)
+            if (Volatile.Read(ref _detailWaitChainQueryId) != requestId || Ui.Peek().DetailKey != key)
             {
                 return;
             }
@@ -1101,11 +1098,17 @@ public sealed partial class AppModel
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            DetailWaitChainError.Value = "等待链查询失败";
+            if (Volatile.Read(ref _detailWaitChainQueryId) == requestId)
+            {
+                DetailWaitChainError.Value = "等待链查询失败";
+            }
         }
         finally
         {
-            DetailWaitChainLoading.Value = false;
+            if (Volatile.Read(ref _detailWaitChainQueryId) == requestId)
+            {
+                DetailWaitChainLoading.Value = false;
+            }
         }
     }
 
@@ -1119,11 +1122,12 @@ public sealed partial class AppModel
             return;
         }
 
+        long requestId = Interlocked.Increment(ref _detailVirtualizationQueryId);
         DetailVirtualizationLoading.Value = true;
         try
         {
             Result<UacVirtualizationInfo> result = await Runtime.ProcessDiagnostics.QueryVirtualizationAsync(key).ConfigureAwait(false);
-            if (Ui.Peek().DetailKey != key)
+            if (Volatile.Read(ref _detailVirtualizationQueryId) != requestId || Ui.Peek().DetailKey != key)
             {
                 return;
             }
@@ -1140,11 +1144,17 @@ public sealed partial class AppModel
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            DetailVirtualizationError.Value = "无法查询 UAC 虚拟化";
+            if (Volatile.Read(ref _detailVirtualizationQueryId) == requestId)
+            {
+                DetailVirtualizationError.Value = "无法查询 UAC 虚拟化";
+            }
         }
         finally
         {
-            DetailVirtualizationLoading.Value = false;
+            if (Volatile.Read(ref _detailVirtualizationQueryId) == requestId)
+            {
+                DetailVirtualizationLoading.Value = false;
+            }
         }
     }
 

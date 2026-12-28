@@ -211,6 +211,48 @@ public sealed class HistoryStoreTests : IDisposable
     }
 
     [Test]
+    public async Task Batch_process_samples_match_individual_queries_and_limit_per_key()
+    {
+        Result<SqliteHistoryStore> opened = SqliteHistoryStore.TryOpen(DbPath);
+        await Assert.That(opened.IsSuccess).IsTrue();
+        await using SqliteHistoryStore store = opened.Value;
+        long baseTs = 1_800_400_000_000;
+        for (int i = 0; i < 3; i++)
+        {
+            long ts = baseTs + (i * 1000);
+            await store.AppendAsync(new HistoryWriteBatch(ProcessSamples:
+            [
+                new HistoryProcessSample(ts, Key(1), "alpha", 10 + i, 100 + i, 5 + i, 1 + i, 2, ProcessPowerLevel.Low, 1.0),
+                new HistoryProcessSample(ts, Key(2), "beta", 20 + i, 200 + i, 6 + i, 2 + i, 3, ProcessPowerLevel.High, 1.0),
+            ]));
+        }
+
+        Result<IReadOnlyDictionary<ProcessKey, IReadOnlyList<HistoryProcessSample>>> batch = await store.QueryProcessSamplesBatchAsync(
+            new HistoryProcessSamplesBatchQuery([Key(1), Key(2), Key(9), Key(1)], baseTs, baseTs + 3000, LimitPerKey: 10));
+        await Assert.That(batch.IsSuccess).IsTrue();
+        await Assert.That(batch.Value.Count).IsEqualTo(3);
+        foreach (ProcessKey key in new[] { Key(1), Key(2) })
+        {
+            Result<IReadOnlyList<HistoryProcessSample>> single = await store.QueryProcessSamplesAsync(
+                new HistoryProcessSamplesQuery(key, baseTs, baseTs + 3000, 10));
+            await Assert.That(single.IsSuccess).IsTrue();
+            await Assert.That(batch.Value[key].Count).IsEqualTo(single.Value.Count);
+            for (int i = 0; i < single.Value.Count; i++)
+            {
+                await Assert.That(batch.Value[key][i].TimestampUnixMs).IsEqualTo(single.Value[i].TimestampUnixMs);
+                await Assert.That(batch.Value[key][i].CpuPercent).IsEqualTo(single.Value[i].CpuPercent);
+            }
+        }
+
+        await Assert.That(batch.Value[Key(9)].Count).IsEqualTo(0);
+        Result<IReadOnlyDictionary<ProcessKey, IReadOnlyList<HistoryProcessSample>>> limited = await store.QueryProcessSamplesBatchAsync(
+            new HistoryProcessSamplesBatchQuery([Key(1)], baseTs, baseTs + 3000, LimitPerKey: 1));
+        await Assert.That(limited.IsSuccess).IsTrue();
+        await Assert.That(limited.Value[Key(1)].Count).IsEqualTo(1);
+        await Assert.That(limited.Value[Key(1)][0].TimestampUnixMs).IsEqualTo(baseTs + 2000);
+    }
+
+    [Test]
     public async Task Store_downsamples_wide_ranges_and_marks_resolution()
     {
         Result<SqliteHistoryStore> opened = SqliteHistoryStore.TryOpen(DbPath);

@@ -735,6 +735,126 @@ public sealed class SqliteHistoryStore : IHistoryStore
     public ValueTask<Result<IReadOnlyList<HistoryProcessSample>>> QueryProcessSamplesAsync(HistoryProcessSamplesQuery query, CancellationToken cancellationToken = default) =>
         new(DedicatedAsync.RunAsync(WorkDomain.HistoryRead, () => QueryProcessSamplesCore(query, cancellationToken), cancellationToken));
 
+    public ValueTask<Result<IReadOnlyDictionary<ProcessKey, IReadOnlyList<HistoryProcessSample>>>> QueryProcessSamplesBatchAsync(
+        HistoryProcessSamplesBatchQuery query,
+        CancellationToken cancellationToken = default) =>
+        new(DedicatedAsync.RunAsync(WorkDomain.HistoryRead, () => QueryProcessSamplesBatchCore(query, cancellationToken), cancellationToken));
+
+    private Result<IReadOnlyDictionary<ProcessKey, IReadOnlyList<HistoryProcessSample>>> QueryProcessSamplesBatchCore(
+        HistoryProcessSamplesBatchQuery query,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (query.ToUnixMs <= query.FromUnixMs)
+        {
+            return Result<IReadOnlyDictionary<ProcessKey, IReadOnlyList<HistoryProcessSample>>>.Success(
+                new Dictionary<ProcessKey, IReadOnlyList<HistoryProcessSample>>());
+        }
+
+        var keys = new List<ProcessKey>();
+        var seen = new HashSet<ProcessKey>();
+        for (int i = 0; i < query.Keys.Count && keys.Count < 64; i++)
+        {
+            ProcessKey key = query.Keys[i];
+            if (key.Pid != 0 && seen.Add(key))
+            {
+                keys.Add(key);
+            }
+        }
+
+        if (keys.Count == 0)
+        {
+            return Result<IReadOnlyDictionary<ProcessKey, IReadOnlyList<HistoryProcessSample>>>.Success(
+                new Dictionary<ProcessKey, IReadOnlyList<HistoryProcessSample>>());
+        }
+
+        try
+        {
+            using ReadConnectionLease lease = RentReadConnection();
+            SqliteConnection connection = lease.Connection;
+            using SqliteCommand command = connection.CreateCommand();
+            string intervalColumn = _hasIntervalColumn ? "interval_seconds" : "NULL";
+            var sql = new System.Text.StringBuilder(700);
+            sql.Append("WITH keys(k, pid, start_utc) AS (VALUES ");
+            for (int i = 0; i < keys.Count; i++)
+            {
+                if (i > 0)
+                {
+                    sql.Append(',');
+                }
+
+                sql.Append('(').Append(i).Append(", @p").Append(i).Append(", @s").Append(i).Append(')');
+            }
+
+            sql.Append("""
+                )
+                SELECT s.k, s.ts, s.name, s.cpu_pct, s.mem_bytes, s.disk_bps, s.net_mbps, s.gpu_pct, s.power, s.interval_seconds
+                FROM (
+                    SELECT x.k, x.ts, x.name, x.cpu_pct, x.mem_bytes, x.disk_bps, x.net_mbps, x.gpu_pct, x.power, x.interval_seconds,
+                           ROW_NUMBER() OVER (PARTITION BY x.k ORDER BY x.ts DESC) AS rn
+                    FROM (
+                        SELECT k.k, s.ts, s.name, s.cpu_pct, s.mem_bytes, s.disk_bps, s.net_mbps, s.gpu_pct, s.power,
+                """);
+            sql.Append(intervalColumn).Append(" AS interval_seconds FROM keys k JOIN process_samples s ON s.pid = k.pid AND s.start_utc = k.start_utc WHERE s.pid <> 0 AND s.ts >= @from AND s.ts < @to ");
+            sql.Append("UNION ALL SELECT k.k, s.ts, s.name, s.cpu_pct, s.mem_bytes, s.disk_bps, s.net_mbps, s.gpu_pct, s.power, ");
+            sql.Append(intervalColumn).Append(" AS interval_seconds FROM keys k JOIN process_samples_minute s ON s.pid = k.pid AND s.start_utc = k.start_utc WHERE s.pid <> 0 AND s.ts >= @from AND s.ts < @to ");
+            sql.Append(") x ) s WHERE s.rn <= @limit ORDER BY s.k, s.ts;");
+            command.CommandText = sql.ToString();
+            for (int i = 0; i < keys.Count; i++)
+            {
+                AddParameter(command, "@p" + i.ToString(CultureInfo.InvariantCulture), SqliteType.Integer, keys[i].Pid);
+                AddParameter(command, "@s" + i.ToString(CultureInfo.InvariantCulture), SqliteType.Integer, keys[i].CreationTime100ns);
+            }
+
+            AddParameter(command, "@from", SqliteType.Integer, query.FromUnixMs);
+            AddParameter(command, "@to", SqliteType.Integer, query.ToUnixMs);
+            AddParameter(command, "@limit", SqliteType.Integer, Math.Clamp(query.LimitPerKey, 1, 10_000));
+            var ordered = new List<HistoryProcessSample>[keys.Count];
+            for (int i = 0; i < ordered.Length; i++)
+            {
+                ordered[i] = [];
+            }
+
+            using (SqliteDataReader reader = command.ExecuteReader())
+            {
+                while (reader.Read())
+                {
+                    int k = reader.IsDBNull(0) ? -1 : (int)reader.GetInt64(0);
+                    if ((uint)k >= (uint)keys.Count)
+                    {
+                        continue;
+                    }
+
+                    int power = reader.IsDBNull(8) ? -1 : reader.GetInt32(8);
+                    ordered[k].Add(new HistoryProcessSample(
+                        reader.GetInt64(1),
+                        keys[k],
+                        reader.IsDBNull(2) ? string.Empty : reader.GetString(2),
+                        ReadNullableDouble(reader, 3),
+                        ReadNullableLong(reader, 4),
+                        ReadNullableDouble(reader, 5),
+                        ReadNullableDouble(reader, 6),
+                        ReadNullableDouble(reader, 7),
+                        power is >= 0 and <= 4 ? (ProcessPowerLevel)power : null,
+                        ReadNullableDouble(reader, 9)));
+                }
+            }
+
+            var result = new Dictionary<ProcessKey, IReadOnlyList<HistoryProcessSample>>(keys.Count);
+            for (int i = 0; i < keys.Count; i++)
+            {
+                result[keys[i]] = ordered[i].Count == 0 ? Array.Empty<HistoryProcessSample>() : ordered[i];
+            }
+
+            return Result<IReadOnlyDictionary<ProcessKey, IReadOnlyList<HistoryProcessSample>>>.Success(result);
+        }
+        catch (Exception ex) when (ex is SqliteException or IOException or UnauthorizedAccessException)
+        {
+            return Result<IReadOnlyDictionary<ProcessKey, IReadOnlyList<HistoryProcessSample>>>.Failure(
+                TranslateException(ex, "history-samples-batch"));
+        }
+    }
+
     private Result<IReadOnlyList<HistoryProcessSample>> QueryProcessSamplesCore(HistoryProcessSamplesQuery query, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();

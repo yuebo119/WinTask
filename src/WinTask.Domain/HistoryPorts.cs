@@ -25,6 +25,34 @@ public interface IHistoryStore : IAsyncDisposable
 
     ValueTask<Result<IReadOnlyList<HistoryProcessSample>>> QueryProcessSamplesAsync(HistoryProcessSamplesQuery query, CancellationToken cancellationToken = default);
 
+    async ValueTask<Result<IReadOnlyDictionary<ProcessKey, IReadOnlyList<HistoryProcessSample>>>> QueryProcessSamplesBatchAsync(
+        HistoryProcessSamplesBatchQuery query,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        var result = new Dictionary<ProcessKey, IReadOnlyList<HistoryProcessSample>>();
+        for (int i = 0; i < query.Keys.Count && i < 64; i++)
+        {
+            ProcessKey key = query.Keys[i];
+            if (result.ContainsKey(key))
+            {
+                continue;
+            }
+
+            Result<IReadOnlyList<HistoryProcessSample>> single = await QueryProcessSamplesAsync(
+                new HistoryProcessSamplesQuery(key, query.FromUnixMs, query.ToUnixMs, query.LimitPerKey),
+                cancellationToken).ConfigureAwait(false);
+            if (!single.IsSuccess)
+            {
+                return Result<IReadOnlyDictionary<ProcessKey, IReadOnlyList<HistoryProcessSample>>>.Failure(single.Error!);
+            }
+
+            result[key] = single.Value;
+        }
+
+        return Result<IReadOnlyDictionary<ProcessKey, IReadOnlyList<HistoryProcessSample>>>.Success(result);
+    }
+
     ValueTask<Result<IReadOnlyList<HistoryProcessLifecycle>>> QueryLifecycleAsync(HistoryLifecycleQuery query, CancellationToken cancellationToken = default);
 
     ValueTask<Result<IReadOnlyList<HistoryEvent>>> QueryEventsAsync(HistoryEventQuery query, CancellationToken cancellationToken = default);
@@ -81,6 +109,34 @@ public interface IHistoryService
     ValueTask<Result<IReadOnlyList<HistoryProcessAggregate>>> QueryProcessesAsync(HistoryProcessQuery query, CancellationToken cancellationToken = default);
 
     ValueTask<Result<IReadOnlyList<HistoryProcessSample>>> QueryProcessSamplesAsync(HistoryProcessSamplesQuery query, CancellationToken cancellationToken = default);
+
+    async ValueTask<Result<IReadOnlyDictionary<ProcessKey, IReadOnlyList<HistoryProcessSample>>>> QueryProcessSamplesBatchAsync(
+        HistoryProcessSamplesBatchQuery query,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        var result = new Dictionary<ProcessKey, IReadOnlyList<HistoryProcessSample>>();
+        for (int i = 0; i < query.Keys.Count && i < 64; i++)
+        {
+            ProcessKey key = query.Keys[i];
+            if (result.ContainsKey(key))
+            {
+                continue;
+            }
+
+            Result<IReadOnlyList<HistoryProcessSample>> single = await QueryProcessSamplesAsync(
+                new HistoryProcessSamplesQuery(key, query.FromUnixMs, query.ToUnixMs, query.LimitPerKey),
+                cancellationToken).ConfigureAwait(false);
+            if (!single.IsSuccess)
+            {
+                return Result<IReadOnlyDictionary<ProcessKey, IReadOnlyList<HistoryProcessSample>>>.Failure(single.Error!);
+            }
+
+            result[key] = single.Value;
+        }
+
+        return Result<IReadOnlyDictionary<ProcessKey, IReadOnlyList<HistoryProcessSample>>>.Success(result);
+    }
 
     ValueTask<Result<IReadOnlyList<HistoryProcessLifecycle>>> QueryLifecycleAsync(HistoryLifecycleQuery query, CancellationToken cancellationToken = default);
 
