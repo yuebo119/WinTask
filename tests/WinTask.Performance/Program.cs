@@ -51,6 +51,18 @@ internal static class Program
             }
         }
 
+        if (Array.IndexOf(args, "--list-order") >= 0)
+        {
+            Console.WriteLine(ListOrderProbe.Run());
+            return 0;
+        }
+
+        if (Array.IndexOf(args, "--snapshot-overlay") >= 0)
+        {
+            Console.WriteLine(SnapshotOverlayProbe.RunAsync().GetAwaiter().GetResult());
+            return 0;
+        }
+
         if (Array.IndexOf(args, "--verify-timing") >= 0)
         {
             return VerifyTimingBoundary();
