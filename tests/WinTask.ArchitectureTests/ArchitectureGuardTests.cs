@@ -25,17 +25,16 @@ public sealed class ArchitectureGuardTests
         ["src/WinTask.Engine/WinTask.Engine.csproj"] = [],
         ["src/WinTask.Storage/WinTask.Storage.csproj"] = ["Microsoft.Data.Sqlite", "SQLite"],
         ["src/WinTask.UI/WinTask.UI.csproj"] =
-            ["AwAUI", "AwAUI.Icons.Lucide", "AwAUI.Markup", "AwAUI.Shadcn", "AwAUI.Tailwind"],
+            ["AwAUI", "AwAUI.Markup"],
         ["src/WinTask.Windows/WinTask.Windows.csproj"] = [],
-        ["src/WinTask.Desktop/WinTask.Desktop.csproj"] = ["AwAUI.Desktop.App", "AwAUI.Shadcn"],
+        ["src/WinTask.Desktop/WinTask.Desktop.csproj"] = ["AwAUI.Desktop.App"],
     };
 
-    private static readonly string[] s_allowedTestPackages = ["AwAUI", "AwAUI.Headless", "AwAUI.Shadcn", "TUnit"];
+    private static readonly string[] s_allowedTestPackages = ["AwAUI", "AwAUI.Headless", "TUnit"];
 
     private static readonly string[] s_allowedCentralPackages =
     [
-        "AwAUI", "AwAUI.Desktop.App", "AwAUI.Headless", "AwAUI.Icons.Lucide", "AwAUI.Markup",
-        "AwAUI.Shadcn", "AwAUI.Tailwind", "Microsoft.Data.Sqlite", "SQLite", "TUnit",
+        "AwAUI", "AwAUI.Desktop.App", "AwAUI.Headless", "AwAUI.Markup", "Microsoft.Data.Sqlite", "SQLite", "TUnit",
     ];
 
     [Test]

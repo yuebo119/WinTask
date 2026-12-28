@@ -6,7 +6,7 @@
 |---|---|
 | 文档版本 | v3.2（2026-12-27，32 位进程识别回退与统一徽章（ADR-0060）：受保护/跨权限进程经真实映像 PE 头/CorFlags 回退识别，分组按主程序/主进程位数标记，进程表/详情统一描边徽章）；v3.1（2026-12-24，对齐 0.3.0 最终实现：13 分类设置、历史/诊断/CLI/MCP、单文件内嵌 SQLite、清理/更新、友好名称/分组/32 位徽章、全列交互与无横向滚动、表头 54 px、实测性能与已知未达标项） |
 | 产品名称 | **WinTask（开发期统一名称；对外公开品牌待商业化前再评估）** |
-| 技术主线 | C# 15 / .NET 11 NativeAOT + AwAUI + Shadcn + 自研 ProcessTable + SQLite 历史 + 单 `WinTask.exe` |
+| 技术主线 | C# 15 / .NET 11 NativeAOT + AwAUI（本地 Shadcn 风格样式）+ 自研 ProcessTable + SQLite 历史 + 单 `WinTask.exe` |
 | 目标平台 | Windows 10 22H2 x64（19045）最低；Windows 10 LTSC 2021 做 .NET 11 官方支持验证；Windows 11 23H2+ 主力；ARM64 后续 |
 | 核心原则 | 性能优先、功能分层延迟；UI 永不等待；数据可解释；默认安全；单文件；MIT |
 | 关联 | `docs/wintask-technical-solution.md`、`docs/wintask-task-list.md`、`docs/wintask-ui-ux-spec.md`、`docs/wintask-context-menu-spec.md`、`docs/wintask-layout-and-drag-spec.md`、`docs/wintask-metrics-spec.md`、`docs/wintask-test-performance-plan.md`、`docs/wintask-security-ipc-design.md` |
@@ -62,7 +62,7 @@
 └──────────────────────────┬──────────────────────────────────┘
                            │ 组合 / 命令入口
 ┌──────────────────────────▼──────────────────────────────────┐
-│ WinTask.UI（AwAUI + Shadcn）                                 │
+│ WinTask.UI（AwAUI）                                           │
 │ Shell / Pages / ProcessTable / Charts / 设计系统              │
 │ 只读 ViewModel + 命令回调；禁止 P/Invoke、禁止业务规则        │
 └──────────────────────────┬──────────────────────────────────┘
@@ -464,8 +464,8 @@ UI 发起 ProcessCommand(ProcessKey, Kind, Options)
 
 ### 12.1 依赖治理（Q11）
 
-- 运行时白名单：AwAUI/Shadcn/Tailwind/Charts/Lucide、`Microsoft.Data.Sqlite` + SQLite 原生库（0.3.0，单文件内嵌校验释放）、TUnit/Headless（测试）；其他新增必须写 ADR；
-- AwAUI 子包保留理由见 ADR-0064：运行时/平台/原语由 `AwAUI` 提供，`.awaui` 经 `AwAUI.Markup` 构建期编译，`AwAUI.Shadcn`/`AwAUI.Tailwind` 保留单一组件栈与 `Styles/app.css` 编译期源，`AwAUI.Icons.Lucide` 提供矢量图标；生产默认不调用 `UseShadcnTheme()`、不加载完整生成主题，本地 `ShellStyles.Css` 与根语义属性是唯一生产样式源（“依赖存在不等于生产全量使用”）；`ShellStyles.Css` 保持单常量，若拆分编译期片段须字节一致并重跑黄金；
+- 运行时白名单：`AwAUI`（含 `AwAUI.Desktop.App`、构建期样式生成 `AwAUI.Markup`、测试用 `AwAUI.Headless`）、`Microsoft.Data.Sqlite` + SQLite 原生库（0.3.0，单文件内嵌校验释放）、`TUnit`（测试）；其他新增必须写 ADR；
+- AwAUI 依赖与样式治理见 ADR-0064（2026-12-29 后续修订）：运行时/平台/原语由 `AwAUI` 提供，`AwAUI.Markup` 在构建期从 `Styles/app.css` 生成 `TailwindStyles`；未使用的 `AwAUI.Shadcn`/`AwAUI.Tailwind`/`AwAUI.Icons.Lucide` 包引用已移除（源码与编译产物均无引用）。生产样式源为本地 `ShellStyles.Css` 与根语义属性，图标为自研 `WtIcons`；`ShellStyles.Css` 保持单常量，若拆分编译期片段须字节一致并重跑黄金；
 - 禁止运行期反射、`Type.GetType`、`Assembly.Load`、`dynamic`、表达式编译、EF Core、Newtonsoft、WMI/System.Management；
 - 源生成：System.Text.Json、GeneratedComInterface、CsWin32、LibraryImport、AwAUI `.awaui`；
 - WinRT 窄例外（ADR-0053）：仅允许 `src/WinTask.Windows/Bluetooth/` 引用 `Windows.Devices.*`/WinRT 投影，用于只读蓝牙采集；Windows 项目 TFM 为 `net11.0-windows10.0.19041.0`（min 19041）、稳定 SDK 投影 `10.0.26100.87`，并以 `[assembly: GeneratedWinRTExposedExternalType(typeof(string[]))]` + `AllowUnsafeBlocks` 支持 AOT 下的 `FindAllAsync(selector, string[] properties)`；Domain/Engine/UI/Storage/Desktop 不得引用 WinRT 类型；不引入第三方蓝牙库、CsWinRT 包或外部进程；

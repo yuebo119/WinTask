@@ -72,7 +72,7 @@ WinTask 是一个用 C# 15 / .NET 11 编写的 Windows 任务管理器替代品�
 | 类别 | 方案 |
 |---|---|
 | 语言与运行时 | C# 15 / .NET 11（`net11.0`），NativeAOT 单文件发布；x64 首发、ARM64 后续 |
-| UI 与渲染 | AwAUI 0.3.25 + Shadcn 组件体系 + Tailwind v4 + Lucide 图标；自研虚拟化 `ProcessTable`（DOM 表头 + 原生滚动 + `DrawingSurface` 自绘表体）与轻量 SVG/`DrawingSurface` 图表 |
+| UI 与渲染 | AwAUI 0.3.25（本地 Shadcn 风格样式 + 构建期 Tailwind 样式生成 + 自研线条图标）；自研虚拟化 `ProcessTable`（DOM 表头 + 原生滚动 + `DrawingSurface` 自绘表体）与轻量 SVG/`DrawingSurface` 图表 |
 | Windows 采集与互操作 | NT API、ETW、PDH、DXGI、IP Helper、SCM、Restart Manager；`LibraryImport` / `GeneratedComInterface` 源生成调用；不依赖 WMI、反射、`dynamic` 或 EF Core |
 | 架构与数据流 | `Domain → Engine → Windows/Storage → UI → Desktop` 单向分层；列式 SoA 快照 + 池化不可变快照租约；UI 只读快照；命令异步经策略/权限管线；轻量 CQS |
 | 存储与数据 | `System.Text.Json` 源生成设置（原子写/迁移/损坏回退）；历史使用单 WAL SQLite（Microsoft.Data.Sqlite 11.0.1 + SQLite 3.55.0）；`.wtrace` 为 ZIP + SQLite + 清单；NativeAOT 单文件内嵌原生库并按 SHA-256 校验释放 |

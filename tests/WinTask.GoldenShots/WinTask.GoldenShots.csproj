@@ -12,6 +12,5 @@
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="AwAUI" />
-    <PackageReference Include="AwAUI.Shadcn" />
   </ItemGroup>
 </Project>

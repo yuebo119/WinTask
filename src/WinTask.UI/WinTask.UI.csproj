@@ -20,9 +20,6 @@
   <ItemGroup>
     <PackageReference Include="AwAUI" />
     <PackageReference Include="AwAUI.Markup" />
-    <PackageReference Include="AwAUI.Shadcn" />
-    <PackageReference Include="AwAUI.Tailwind" />
-    <PackageReference Include="AwAUI.Icons.Lucide" />
   </ItemGroup>
 
   <ItemGroup>

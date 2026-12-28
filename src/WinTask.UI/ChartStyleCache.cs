@@ -358,16 +358,6 @@ internal static class ChartColors
         return Color.FromRgb((byte)Math.Clamp(mr, 0, 255), (byte)Math.Clamp(mg, 0, 255), (byte)Math.Clamp(mb, 0, 255));
     }
 
-    public static Color Mix(Color from, Color to, double amount)
-    {
-        double t = Math.Clamp(double.IsNaN(amount) ? 0d : amount, 0d, 1d);
-        return Color.FromRgba(
-            (byte)Math.Clamp(Math.Round((from.R + ((to.R - from.R) * t)) * 255d), 0, 255),
-            (byte)Math.Clamp(Math.Round((from.G + ((to.G - from.G) * t)) * 255d), 0, 255),
-            (byte)Math.Clamp(Math.Round((from.B + ((to.B - from.B) * t)) * 255d), 0, 255),
-            (byte)Math.Clamp(Math.Round((from.A + ((to.A - from.A) * t)) * 255d), 0, 255));
-    }
-
     private static Color Mix(int r, int g, int b, int tr, int tg, int tb, double amount)
     {
         int mr = (int)Math.Round(r + ((tr - r) * amount));

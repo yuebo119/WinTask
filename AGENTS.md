@@ -1,6 +1,6 @@
 # AGENTS.md
 
-WinTask 是高性能、低延迟、低内存的 Windows 任务管理器替代品；C# 15 / .NET 11 NativeAOT + AwAUI + Shadcn + Tailwind v4 + Lucide + SQLite（0.3.0）；单 `WinTask.exe` 多子模式。核心原则：性能优先、功能分层延迟；UI 永不等待；数据可解释；默认安全；单文件；MIT、免费开源、零遥测。
+WinTask 是高性能、低延迟、低内存的 Windows 任务管理器替代品；C# 15 / .NET 11 NativeAOT + AwAUI（本地 Shadcn 风格样式）+ SQLite（0.3.0）；单 `WinTask.exe` 多子模式。核心原则：性能优先、功能分层延迟；UI 永不等待；数据可解释；默认安全；单文件；MIT、免费开源、零遥测。
 
 目标平台 Windows 10 22H2 x64（19045）最低，Windows 11 23H2+ 主力，ARM64 后续；只做 Windows，不写兼容层或跨平台测试。版本规则：`0.1.0` 首发，`0.2.0`/`0.3.0`/`0.4.0` 逐项叠加，`0.x.y` 只修缺陷/安全/小体验，`1.0.0` 需用户人工确认。
 
@@ -24,7 +24,7 @@ WinTask 是高性能、低延迟、低内存的 Windows 任务管理器替代品
 
 ## AwAUI 与 UI 规则
 
-- 只使用 Shadcn 一套组件栈，不混用其他组件栈或主题体系；不在页面里打补丁；标记硬规则（内建标签、class/Class 大小写、无 `LucideIcon`、`@foreach` 必须 `@key`、`AwAUIMarkupBuiltInNamespaces=none`）由 ArchitectureTests 校验。
+- 只使用 Shadcn 风格的本地视觉/组件规范，不混用其他组件栈或主题体系；不在页面里打补丁；标记硬规则（内建标签、class/Class 大小写、无 `LucideIcon`、`@foreach` 必须 `@key`、`AwAUIMarkupBuiltInNamespaces=none`）由 ArchitectureTests 校验。
 - 窗口用 `WindowOptions`（`DesktopApplicationLifetime`/`SingleViewApplicationLifetime`）；`State<T>` 承载离散 UI/快照状态，高频循环/`OnScroll`/`OnPointerMove` 不重建元素树或改 `State<T>`，走 `DrawingSurface` + `InvalidatePaint`、`VisualProps` 纯合成拖拽、`SetStyleOverride` 等零重建路径。
 - 实际 UI 模式：进程表用自绘虚拟化 `ProcessTable`（列式行视图 + 语义池），服务/启动/连接表用固定行高 `ManagementVirtualizer`，列表只挂载可见行 + overscan；UI 布局、Sheet 尺寸、默认列、热图、确认矩阵、快捷键、无障碍、本地化按 `docs/README.md` 规格；实现状态以代码与验证记录为准。
 

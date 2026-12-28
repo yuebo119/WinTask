@@ -19,7 +19,6 @@ WinTask is licensed under the MIT License (see LICENSE). It builds on the follow
 | AwAUI.Graphics | 0.3.25 | MIT | https://github.com/AwAUI/AwAUI |
 | AwAUI.Headless | 0.3.25 | MIT | https://github.com/AwAUI/AwAUI |
 | AwAUI.Hosting | 0.3.25 | MIT | https://github.com/AwAUI/AwAUI |
-| AwAUI.Icons.Lucide | 0.3.25 | MIT | https://github.com/AwAUI/AwAUI |
 | AwAUI.Imaging | 0.3.25 | MIT | https://github.com/AwAUI/AwAUI |
 | AwAUI.Layout | 0.3.25 | MIT | https://github.com/AwAUI/AwAUI |
 | AwAUI.MacOS | 0.3.25 | MIT | https://github.com/AwAUI/AwAUI |
@@ -31,9 +30,7 @@ WinTask is licensed under the MIT License (see LICENSE). It builds on the follow
 | AwAUI.Rhi.Metal | 0.3.25 | MIT | https://github.com/AwAUI/AwAUI |
 | AwAUI.Rhi.Vulkan | 0.3.25 | MIT | https://github.com/AwAUI/AwAUI |
 | AwAUI.Scene | 0.3.25 | MIT | https://github.com/AwAUI/AwAUI |
-| AwAUI.Shadcn | 0.3.25 | MIT | https://github.com/AwAUI/AwAUI |
 | AwAUI.Svg | 0.3.25 | MIT | https://github.com/AwAUI/AwAUI |
-| AwAUI.Tailwind | 0.3.25 | MIT | https://github.com/AwAUI/AwAUI |
 | AwAUI.Text | 0.3.25 | MIT | https://github.com/AwAUI/AwAUI |
 | AwAUI.Themes.Fluent | 0.3.25 | MIT | https://github.com/AwAUI/AwAUI |
 | AwAUI.UI | 0.3.25 | MIT | https://github.com/AwAUI/AwAUI |
@@ -53,8 +50,8 @@ WinTask is licensed under the MIT License (see LICENSE). It builds on the follow
 
 ## Additional notices
 
-- Lucide icons bundled by AwAUI.Icons.Lucide are licensed under the ISC License; portions derived from the Feather project are licensed under the MIT License (Copyright (c) 2013-present Cole Bemis).
-- Shadcn UI and Tailwind CSS conventions are provided through AwAUI.Shadcn and AwAUI.Tailwind under the MIT License.
+- WinTask line icons (`WtIcons`) follow Lucide's 24 px stroke geometry; Lucide is licensed under the ISC License and portions derived from the Feather project are licensed under the MIT License (Copyright (c) 2013-present Cole Bemis).
+- Visual conventions follow Shadcn UI and Tailwind CSS (MIT License); neither runtime library is bundled. Tailwind CSS utilities are generated at build time through `AwAUI.Markup`.
 - Component names and project URLs are listed above for attribution; each component remains under its own license.
 
 ## License texts

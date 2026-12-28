@@ -25,7 +25,6 @@
 
   <ItemGroup>
     <PackageReference Include="AwAUI.Desktop.App" />
-    <PackageReference Include="AwAUI.Shadcn" />
   </ItemGroup>
 
   <ItemGroup>

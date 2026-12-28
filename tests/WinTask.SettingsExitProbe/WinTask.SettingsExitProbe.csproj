@@ -11,7 +11,4 @@
     <ProjectReference Include="..\..\src\WinTask.Storage\WinTask.Storage.csproj" />
     <ProjectReference Include="..\..\src\WinTask.UI\WinTask.UI.csproj" />
   </ItemGroup>
-  <ItemGroup>
-    <PackageReference Include="AwAUI" />
-  </ItemGroup>
 </Project>

@@ -26,3 +26,12 @@
 
 - **移除 `AwAUI.Shadcn`/`AwAUI.Tailwind`**：会削弱既有锁定的 Shadcn 组件栈边界并影响构建期样式/升级路径，收益仅为少量包元数据；未采用。
 - **拆分 `ShellStyles.Css` 为多个编译期常量**：可读性收益有限，反而增加字节拼接回归风险；本次保留单常量并记录可选后续项。
+
+## 后续修订（2026-12-29）：移除未使用的 AwAUI 子包引用
+
+按“清理引用但未使用组件”复核源码与编译产物（IL AssemblyRef）：
+
+- `WinTask.UI.dll` 实际只引用 `AwAUI.Foundation/Graphics/Platform/Svg/Text/UI`；`AwAUI.Shadcn`、`AwAUI.Tailwind`、`AwAUI.Icons.Lucide` 在源代码中无任何类型/API 调用（`WtIcons` 为自研 SVG 文档；`_Imports.awaui` 仅含针对已移除导入的声明且项目无 `.awaui` 组件文件）。
+- `Styles/app.css` 的 `TailwindStyles` 仍由 `AwAUI.Markup` 源生成器在构建期生成（生成代码只引用 `AwAUI.UI`，清包前后生成文本逐字节一致），因此保留 `AwAUI.Markup` 与 `AwAUI.TailwindStylesheet` 项；`AwAUI.Tailwind` 运行时库不再引用。
+- 移除 `WinTask.UI` 的 `AwAUI.Shadcn`/`AwAUI.Tailwind`/`AwAUI.Icons.Lucide`，`WinTask.Desktop` 与 `WinTask.GoldenShots` 的 `AwAUI.Shadcn`，以及 `WinTask.SettingsExitProbe` 未使用的 `AwAUI`；同步 `Directory.Packages.props`、各项目 `packages.lock.json`、`_Imports.awaui`、ArchitectureTests 包白名单与 `THIRD-PARTY-NOTICES.md`。保留 `AwAUI`、`AwAUI.Desktop.App`、`AwAUI.Markup`（构建期样式生成）与 `AwAUI.Headless`（测试）。
+- 视觉不回归：Shadcn 风格本地 token、自研 Lucide 轮廓图标（`WtIcons`）与 `ShellStyles.Css` 均保留；清理前后 75 张黄金截图逐像素一致（更新第三方许可说明后仅 About 第三方许可页文本变化）。验证：Release 构建 0 警告、全量测试通过、AOT 发布通过。

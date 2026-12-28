@@ -72,7 +72,7 @@ WinTask is a Windows Task Manager replacement written in C# 15 / .NET 11: a sing
 | Area | Approach |
 |---|---|
 | Language and runtime | C# 15 / .NET 11 (`net11.0`), NativeAOT single-file publishing; x64 first, ARM64 later |
-| UI and rendering | AwAUI 0.3.25 + Shadcn + Tailwind v4 + Lucide icons; custom virtualized `ProcessTable` (DOM header + native scroll + `DrawingSurface` body) and lightweight SVG/`DrawingSurface` charts |
+| UI and rendering | AwAUI 0.3.25 (local Shadcn-style theme + build-time Tailwind style generation + in-house line icons); custom virtualized `ProcessTable` (DOM header + native scroll + `DrawingSurface` body) and lightweight SVG/`DrawingSurface` charts |
 | Windows collection and interop | NT API, ETW, PDH, DXGI, IP Helper, SCM, Restart Manager; source-generated `LibraryImport` / `GeneratedComInterface`; no WMI, reflection, `dynamic` or EF Core |
 | Architecture and data flow | `Domain → Engine → Windows/Storage → UI → Desktop` one-way layering; columnar SoA snapshots + pooled immutable snapshot leases; UI reads snapshots only; commands async through policy/permission pipeline; lightweight CQS |
 | Storage and data | Source-generated `System.Text.Json` settings (atomic writes/migration/corrupt fallback); history uses single WAL SQLite (Microsoft.Data.Sqlite 11.0.1 + SQLite 3.55.0); `.wtrace` is ZIP + SQLite + manifest; NativeAOT single file embeds the native library and verifies SHA-256 on extraction |
