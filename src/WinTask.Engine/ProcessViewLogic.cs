@@ -274,7 +274,11 @@ public static partial class ProcessViewLogic
         string? query = NormalizeQuery(search);
         if (mode == ProcessViewMode.Apps && groupingMode == ProcessGroupingMode.AppIdentityTree)
         {
-            ProcessGroupingModel model = groupingModel ?? BuildGroupingModel(rows);
+            // A grouping model is only valid for the exact snapshot rows it was built from/rebased
+            // onto. Never silently project a stale model over a different row set.
+            ProcessGroupingModel model = groupingModel is not null && groupingModel.MatchesRows(rows)
+                ? groupingModel
+                : BuildGroupingModel(rows);
             return BuildUnifiedAppIdentityTreeView(rows, model, query, sort, collapsedGroups, expandedGroups, partitionMode);
         }
 
@@ -753,6 +757,9 @@ public static partial class ProcessViewLogic
             {
                 return Grouping.PathKeyFor(row.Path!, row.SessionId);
             }
+
+            // Missing path: never collide two pathless processes by display name in the tree identity mode.
+            return Grouping.ProcessFallbackKey(row.SessionId, row.Pid, row.Key.CreationTime100ns);
         }
 
         return string.IsNullOrEmpty(row.GroupName) ? row.Name : row.GroupName!;
@@ -1102,6 +1109,8 @@ public static partial class ProcessViewLogic
     internal sealed class TreeGroupingModel
     {
         public List<TreeGroup> Groups { get; } = [];
+
+        public Dictionary<string, TreeGroup> ByKey { get; } = new(StringComparer.OrdinalIgnoreCase);
 
         public List<SingleRowInfo> Singles { get; } = [];
 

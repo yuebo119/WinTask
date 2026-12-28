@@ -629,6 +629,12 @@ public readonly struct ProcessRowView
 
     public bool IsValid => _row is not null || _columns is not null;
 
+    /// <summary>True when both views point at the same backing snapshot row (columns+index or standalone row).</summary>
+    internal bool IsFromSameSnapshot(in ProcessRowView other) =>
+        _row is not null || other._row is not null
+            ? ReferenceEquals(_row, other._row)
+            : ReferenceEquals(_columns, other._columns) && _index == other._index;
+
     public ProcessKey Key => _row is not null ? _row.Key : _columns!.Keys[_index];
 
     public string Name => _row is not null ? _row.Name : _columns!.Names[_index];

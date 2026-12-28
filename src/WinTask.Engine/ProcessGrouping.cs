@@ -42,6 +42,26 @@ public static partial class ProcessViewLogic
 
         public IReadOnlyList<ProcessRowView> Rows => _rows;
 
+        /// <summary>True when this model was built from (or rebased onto) exactly the supplied snapshot rows.</summary>
+        internal bool MatchesRows(IReadOnlyList<ProcessRowView> rows)
+        {
+            ArgumentNullException.ThrowIfNull(rows);
+            if (rows.Count != _rows.Length)
+            {
+                return false;
+            }
+
+            for (int i = 0; i < _rows.Length; i++)
+            {
+                if (!_rows[i].IsFromSameSnapshot(rows[i]))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
         /// <summary>
         /// Reuses the grouping structure for a newer snapshot when every row keeps the same
         /// identity/tree/label inputs, refreshing only the row views read for live metrics.
@@ -131,26 +151,15 @@ public static partial class ProcessViewLogic
         public IReadOnlyList<ProcessGroupMember> GetMembers(string groupKey)
         {
             var result = new List<ProcessGroupMember>();
-            if (string.IsNullOrEmpty(groupKey))
+            if (string.IsNullOrEmpty(groupKey) || !_data.ByKey.TryGetValue(groupKey, out TreeGroup? group))
             {
                 return result;
             }
 
-            for (int g = 0; g < _data.Groups.Count; g++)
+            for (int m = 0; m < group.Members.Count; m++)
             {
-                TreeGroup group = _data.Groups[g];
-                if (!string.Equals(group.Key, groupKey, StringComparison.OrdinalIgnoreCase))
-                {
-                    continue;
-                }
-
-                for (int m = 0; m < group.Members.Count; m++)
-                {
-                    TreeMember member = group.Members[m];
-                    result.Add(new ProcessGroupMember(member.Row, member.Reason));
-                }
-
-                break;
+                TreeMember member = group.Members[m];
+                result.Add(new ProcessGroupMember(member.Row, member.Reason));
             }
 
             return result;
@@ -204,6 +213,7 @@ public static partial class ProcessViewLogic
         var parent = new int[count];
         Array.Fill(parent, -1);
         var children = new List<int>?[count];
+        var usedKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         for (int i = 0; i < count; i++)
         {
@@ -302,6 +312,19 @@ public static partial class ProcessViewLogic
             data.Membership[row.Key] = (group, reason);
         }
 
+        void AddGroup(TreeGroup group)
+        {
+            data.Groups.Add(group);
+            data.ByKey[group.Key] = group;
+            usedKeys.Add(group.Key);
+        }
+
+        void RegisterRowKey(ProcessKey key, string groupKey)
+        {
+            rowKeys[key] = groupKey;
+            usedKeys.Add(groupKey);
+        }
+
         void TraverseChildren(TreeGroup group, int parentIndex, int depth)
         {
             List<int>? list = children[parentIndex];
@@ -362,6 +385,8 @@ public static partial class ProcessViewLogic
 
         var strongKeysOrdered = new List<string>(strongBuckets.Keys);
         strongKeysOrdered.Sort(StringComparer.OrdinalIgnoreCase);
+        var pendingStrongSingles = new List<TreeGroup>();
+        var pendingStrongByKey = new Dictionary<string, TreeGroup>(StringComparer.OrdinalIgnoreCase);
         for (int k = 0; k < strongKeysOrdered.Count; k++)
         {
             string key = strongKeysOrdered[k];
@@ -408,16 +433,16 @@ public static partial class ProcessViewLogic
 
             if (group.Members.Count == 1 && !rows[group.Members[0].Index].HasVisibleWindow)
             {
-                TreeMember only = group.Members[0];
-                data.Membership.Remove(only.Row.Key);
-                rowKeys[only.Row.Key] = key;
-                data.Singles.Add(new SingleRowInfo(only.Row, only.Index));
+                // A singleton strong row only becomes a plain single when no visible owner/root
+                // later claims the same identity key. Keep it pending so step 2a can absorb it.
+                pendingStrongSingles.Add(group);
+                pendingStrongByKey[group.Key] = group;
                 continue;
             }
 
             group.Members.Sort((a, b) => CompareRootOrder(a.Row, b.Row));
             group.Primary = PickGroupPrimary(group);
-            data.Groups.Add(group);
+            AddGroup(group);
             for (int m = 0; m < group.Members.Count; m++)
             {
                 rowKeys[group.Members[m].Row.Key] = group.Key;
@@ -440,6 +465,7 @@ public static partial class ProcessViewLogic
         //     the same fallback identity key in one session merge; descendants without strong identity
         //     follow their tree root. Different strong descendants were already isolated above.
         var visibleGroups = new List<TreeGroup>();
+        var scheduledVisible = new HashSet<TreeGroup>();
         for (int r = 0; r < roots.Count; r++)
         {
             int rootIndex = roots[r];
@@ -456,20 +482,63 @@ public static partial class ProcessViewLogic
                 sources[rootIndex] = ProcessIdentitySource.ProcessTree;
             }
 
-            if (!TryGetGroup(data.Groups, key, out TreeGroup? group) || group is null)
+            if (!data.ByKey.TryGetValue(key, out TreeGroup? group) || group is null)
             {
-                group = new TreeGroup
+                if (pendingStrongByKey.Remove(key, out TreeGroup? pending))
                 {
-                    Key = key,
-                    Root = rows[rootIndex],
-                    IsWindowApp = true,
-                    FirstIndex = int.MaxValue,
-                };
-                data.Groups.Add(group);
-                visibleGroups.Add(group);
+                    // Promote a pending strong singleton into a real group and attach the visible root.
+                    group = pending;
+                    if (PreferRoot(rows[rootIndex], group.Root))
+                    {
+                        group.Root = rows[rootIndex];
+                    }
+
+                    AddGroup(group);
+                    scheduledVisible.Add(group);
+                    visibleGroups.Add(group);
+                }
+                else
+                {
+                    group = new TreeGroup
+                    {
+                        Key = key,
+                        Root = rows[rootIndex],
+                        IsWindowApp = true,
+                        FirstIndex = int.MaxValue,
+                    };
+                    AddGroup(group);
+                    scheduledVisible.Add(group);
+                    visibleGroups.Add(group);
+                }
+            }
+            else
+            {
+                if (PreferRoot(rows[rootIndex], group.Root))
+                {
+                    group.Root = rows[rootIndex];
+                }
+
+                if (scheduledVisible.Add(group))
+                {
+                    visibleGroups.Add(group);
+                }
             }
 
             AddMember(group, rootIndex, ProcessGroupReason.MainWindow, 0);
+        }
+
+        for (int p = 0; p < pendingStrongSingles.Count; p++)
+        {
+            TreeGroup pending = pendingStrongSingles[p];
+            if (!pendingStrongByKey.ContainsKey(pending.Key))
+            {
+                continue;
+            }
+
+            TreeMember only = pending.Members[0];
+            data.Membership.Remove(only.Row.Key);
+            RegisterRowKey(only.Row.Key, pending.Key);
+            data.Singles.Add(new SingleRowInfo(only.Row, only.Index));
         }
 
         for (int g = 0; g < visibleGroups.Count; g++)
@@ -502,7 +571,13 @@ public static partial class ProcessViewLogic
 
             string baseKey = identityKeys[rootIndex]
                 ?? Grouping.ProcessFallbackKey(rows[rootIndex].SessionId, rows[rootIndex].Pid, rows[rootIndex].Key.CreationTime100ns);
-            if (TryGetGroup(data.Groups, baseKey, out TreeGroup? foreground) && foreground is not null && foreground.IsWindowApp)
+            if (identityKeys[rootIndex] is null)
+            {
+                identityKeys[rootIndex] = baseKey;
+                sources[rootIndex] = ProcessIdentitySource.ProcessTree;
+            }
+
+            if (data.ByKey.TryGetValue(baseKey, out TreeGroup? foreground) && foreground.IsWindowApp)
             {
                 // Same normalized path identity as a visible app: the background helper tree joins
                 // that app group instead of starting a duplicate group. Independent background trees
@@ -519,7 +594,7 @@ public static partial class ProcessViewLogic
                 continue;
             }
 
-            string key = AllocateInternalTreeKey(data.Groups, rowKeys, baseKey, rows[rootIndex].Pid);
+            string key = AllocateInternalTreeKey(usedKeys, baseKey, rows[rootIndex].Pid);
             var group = new TreeGroup
             {
                 Key = key,
@@ -532,14 +607,14 @@ public static partial class ProcessViewLogic
             if (group.Members.Count == 1)
             {
                 data.Membership.Remove(rows[rootIndex].Key);
-                rowKeys[rows[rootIndex].Key] = GroupKeyOf(rows[rootIndex], ProcessGroupingMode.AppIdentityTree);
+                RegisterRowKey(rows[rootIndex].Key, key);
                 data.Singles.Add(new SingleRowInfo(rows[rootIndex], rootIndex));
                 continue;
             }
 
             group.Members.Sort((a, b) => CompareRootOrder(a.Row, b.Row));
             group.Primary = PickGroupPrimary(group);
-            data.Groups.Add(group);
+            AddGroup(group);
             for (int m = 0; m < group.Members.Count; m++)
             {
                 rowKeys[group.Members[m].Row.Key] = group.Key;
@@ -547,17 +622,27 @@ public static partial class ProcessViewLogic
         }
 
         // 3. System hosts (always Windows/boundary singles), cycle leftovers and any unconsumed rows.
+        //    Assign deterministic singleton keys in PID order so input order never affects collisions.
+        var leftovers = new List<int>();
         for (int i = 0; i < count; i++)
         {
-            if (consumed[i])
+            if (!consumed[i])
             {
-                continue;
+                leftovers.Add(i);
             }
+        }
 
-            consumed[i] = true;
-            data.Membership.Remove(rows[i].Key);
-            rowKeys[rows[i].Key] = GroupKeyOf(rows[i], ProcessGroupingMode.AppIdentityTree);
-            data.Singles.Add(new SingleRowInfo(rows[i], i));
+        leftovers.Sort((a, b) => CompareRootOrder(rows[a], rows[b]));
+        for (int l = 0; l < leftovers.Count; l++)
+        {
+            int index = leftovers[l];
+            consumed[index] = true;
+            data.Membership.Remove(rows[index].Key);
+            string baseKey = identityKeys[index]
+                ?? Grouping.ProcessFallbackKey(rows[index].SessionId, rows[index].Pid, rows[index].Key.CreationTime100ns);
+            string key = AllocateInternalTreeKey(usedKeys, baseKey, rows[index].Pid);
+            RegisterRowKey(rows[index].Key, key);
+            data.Singles.Add(new SingleRowInfo(rows[index], index));
         }
 
         return new ProcessGroupingModel(data, rows, rowKeys, rowIndices);
@@ -621,34 +706,17 @@ public static partial class ProcessViewLogic
         return pid != 0 ? pid : left.Key.CreationTime100ns.CompareTo(right.Key.CreationTime100ns);
     }
 
-    private static bool TryGetGroup(List<TreeGroup> groups, string key, out TreeGroup? group)
+    private static string AllocateInternalTreeKey(HashSet<string> usedKeys, string baseKey, uint rootPid)
     {
-        for (int i = 0; i < groups.Count; i++)
-        {
-            if (string.Equals(groups[i].Key, key, StringComparison.OrdinalIgnoreCase))
-            {
-                group = groups[i];
-                return true;
-            }
-        }
-
-        group = null;
-        return false;
-    }
-
-    private static string AllocateInternalTreeKey(
-        List<TreeGroup> groups,
-        Dictionary<ProcessKey, string> rowKeys,
-        string baseKey,
-        uint rootPid)
-    {
-        if (!KeyInUse(groups, rowKeys, baseKey))
+        // Synthetic compatibility rows may pass a plain display group label as their key; keep that
+        // legacy label shared. Real snapshot identities always use internal exe:/proc:/pkg:/aumid: keys.
+        if (!Grouping.IsInternalKey(baseKey) || !usedKeys.Contains(baseKey))
         {
             return baseKey;
         }
 
         string candidate = baseKey + " (" + rootPid.ToString(CultureInfo.InvariantCulture) + ")";
-        if (!KeyInUse(groups, rowKeys, candidate))
+        if (!usedKeys.Contains(candidate))
         {
             return candidate;
         }
@@ -656,33 +724,11 @@ public static partial class ProcessViewLogic
         for (int suffix = 2; ; suffix++)
         {
             string next = candidate + " #" + suffix.ToString(CultureInfo.InvariantCulture);
-            if (!KeyInUse(groups, rowKeys, next))
+            if (!usedKeys.Contains(next))
             {
                 return next;
             }
         }
-    }
-
-    /// <summary>
-    /// A tree group's internal key must never reuse a key already assigned to another group or to
-    /// a single row: selection and display lookups otherwise treat independent processes as members.
-    /// </summary>
-    private static bool KeyInUse(List<TreeGroup> groups, Dictionary<ProcessKey, string> rowKeys, string key)
-    {
-        if (TryGetGroup(groups, key, out _))
-        {
-            return true;
-        }
-
-        foreach (string assigned in rowKeys.Values)
-        {
-            if (string.Equals(assigned, key, StringComparison.OrdinalIgnoreCase))
-            {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     private static bool IsInsidePackageDirectory(string? packageFilePath, string? childPath)
