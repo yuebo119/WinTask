@@ -512,7 +512,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### E02 移除 UI 同步文件系统操作（P1，规模 M，依赖：A02）
 
-- [ ] 状态：部分完成（已落盘项见验证记录 2026-12-28）
+- [x] 状态：完成
 - 对应：方案 §8.2；`StartupPage.cs:434,504-505`、`WindowsFileOccupancyProbe.cs:56-72`、`SettingsStore.cs:123-153`、`Program.cs:1505`
 - 修改：上述文件、`AppModel.Management`、必要时缓存服务与测试。
 - 步骤：1) 启动项目标路径存在性后台探测并按版本缓存，构建阶段只读状态；2) 文件占用查询首次 await 前不检查/枚举目录，整体进工作域；3) 设置归一化/序列化/写盘在后台单写者路径，UI 不等待磁盘；4) 退出保存改有界异步/不阻塞关闭；5) 用假慢文件系统/慢存储接口验证 Build/事件响应不被阻塞。
@@ -548,7 +548,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### E06 优化悬停冻结与视图复用（P1，规模 S，依赖：E05）
 
-- [ ] 状态：待办
+- [x] 状态：完成
 - 对应：方案 §8.3；`AppModel.cs:2583-2663`
 - 修改：`AppModel.cs`、`ProcessPage.cs`、视图测试。
 - 步骤：1) 冻结仅保存 `ProcessKey` 顺序/身份而非复制后重排；2) 新快照按 key 映射、移除退出、追加新行；3) 搜索/排序/视图切换按既定优先级解除或重建冻结；4) 用冻结期间连续快照/菜单操作验证无跳行、无二次排序、新进程追加正确。
@@ -584,7 +584,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### E10 管理页真实视口虚拟化（P1，规模 S/M，依赖：A06）
 
-- [ ] 状态：待办
+- [x] 状态：完成
 - 对应：方案 §8.3；`ManagementVirtualizer.cs:14-43`、`ServicesPage.cs`、`StartupPage.cs`、`ConnectionsPage.cs`
 - 修改：管理虚拟化与三页面、样式/测试。
 - 步骤：1) 首帧不再按 700px 固定高度决定挂载范围；布局后通过 `RequestAfterLayout`/尺寸事件按真实高度重算；2) 行高 CSS 与实际虚拟高度一致（固定行高/按字体缩放实测）；3) 短列表（总高小于视口）与高窗口/高 DPI/字体缩放均覆盖；4) 测试挂载行数/位置/滚动/选择/Aria，滚动事件保持。
@@ -620,7 +620,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### E14 统一模态、退出、更新与设置生命周期（P1，规模 M/L，依赖：E11、B16）
 
-- [ ] 状态：待办
+- [ ] 状态：部分完成（已落盘项见验证记录 2026-12-28）
 - 对应：方案 §8.4；`AppModel.cs:1606-1707,2102-2141,1765-1804`、`Overlays.cs`、`Program.cs`
 - 修改：`AppModel.cs`、`Overlays.cs`、`ShellPage.cs`、`SettingsStore.cs`、`Program.cs`、测试。
 - 步骤：1) 用单一模态状态/层级定义互斥和 Esc 顺序；2) “忽略此版本”语义统一且真正参与更新提醒过滤；3) 安装更新中禁止/等待退出，更新/命令异步任务可取消并跟踪完成；4) 设置使用不可变快照单写者保存、保存失败可观察；退出前有界 flush/释放模型租约与事件；5) 用受控 updater/save 延迟测试退出、取消、更新确认、模态叠加与设置并发。
@@ -685,7 +685,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### F04 单写者命令序列（P0，规模 M，依赖：F03、B09）
 
-- [ ] 状态：部分完成（已落盘项见验证记录 2026-12-28）
+- [x] 状态：完成
 - 对应：方案 §10.2；`SqliteHistoryStore.cs` Writer/Delete/Retention/Aggregate
 - 修改：`SqliteHistoryStore.cs`、`HistoryService.cs`、相关测试。
 - 步骤：1) 所有写操作进入单一 Writer 队列或严格提交栅栏；2) 删除/保留/聚合具有确定顺序与原子结果；3) 控制命令不因采样队列满而丢失，能被 Flush 等待；4) 故障注入：单批失败/磁盘满/取消/关闭，确保状态可恢复不复活数据；5) 测试写入积压后 Delete/Retention 和并发查询。
@@ -694,7 +694,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### F05 优化复合键查询（P1，规模 M，依赖：F01、A05）
 
-- [ ] 状态：待办
+- [x] 状态：完成
 - 对应：方案 §10.3 实验一；`SqliteHistoryStore.cs:480-600`
 - 修改：`SqliteHistoryStore.cs` 查询 SQL/参数、测试与基准夹具。
 - 步骤：1) 利用现有 `(pid,start_utc,ts)` 复合索引直接定位目标身份/时间范围，避免先按 PID 扩大全历史再关联；2) 单次/窄列聚合与复合键方案按范围选择；3) 用当前 SQLite 3.55.0 与 Microsoft.Data.Sqlite 在真实文件/目标磁盘复测 601s/1h/24h 低/高轮换；4) 断言 Top20 全部字段/顺序与旧实现一致并记录耗时。
@@ -721,7 +721,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### F08 批量趋势查询（P1，规模 M，依赖：F01、F05）
 
-- [ ] 状态：待办
+- [x] 状态：完成
 - 对应：方案 §10.5；`HistoryService.cs:126-139`、`SqliteHistoryStore.cs:607-663`、`AppModel.History.cs:257-327`
 - 修改：历史端口/模型、`SqliteHistoryStore.cs`、`HistoryService.cs`、`AppModel.History.cs`、测试。
 - 步骤：1) 为多个 ProcessKey 增加批量样本/趋势查询（单次连接/SQL 或受控并行）；2) UI 改为按需取可见行，不在一次加载中做最多 12 次逐个查询；3) 限制范围/采样点数量并保持真实缺失语义；4) 断言请求数/O(1) 并发数、数据与逐进程查询一致。
@@ -757,7 +757,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### F12 背压契约、毒批隔离与失败状态（P1，规模 M，依赖：F04、B09）
 
-- [ ] 状态：待办
+- [x] 状态：完成
 - 对应：方案 §10.7；`SqliteHistoryStore.cs:249-280,283-310,1331-1442`、`HistoryPorts.cs:14-15`
 - 修改：`HistoryPorts.cs`、`SqliteHistoryStore.cs`、`HistoryRecorder.cs`、`PerformanceMeters`、测试。
 - 步骤：1) `TryEnqueue` 返回明确结果（接受/驱逐/拒绝/关闭）并同步更新队列指标；2) 生命周期、事件、采样按类别保留/补偿，队列满不静默丢关键身份事件；3) 写入拆分为可识别毒批，单批失败不全组回滚丢弃，重试后隔离并报告；4) 区分“当前故障状态”与“累计失败/丢弃计数”，成功后正确更新；5) 测试满队列、单坏批、磁盘短故障、Flush 等精确状态。
@@ -766,7 +766,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### F13 历史查询边界与状态查询（P1，规模 M，依赖：F05、F03）
 
-- [ ] 状态：部分完成（已落盘项见验证记录 2026-12-28）
+- [x] 状态：完成
 - 对应：方案 §10.8；`SqliteHistoryStore.cs:340-349,610-663,691-695,968-983`
 - 修改：`SqliteHistoryStore.cs`、查询模型/测试。
 - 步骤：1) 旧 `key_creation=0` 数据删除使用与查询一致的身份解析规则（或显式迁移）；2) `QueryProcessSamplesCore` 排除 PID 0 与其他查询一致；3) 状态查询不再每次扫描 6 个 COUNT，使用维护统计/增量更新/合理缓存；4) schema 版本统一；5) 测试旧库删除、PID0、空/大库状态、schema 读取。
@@ -894,7 +894,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### G11 原型与图标工具范围及孤立产物清理（P2，规模 S，依赖：无）
 
-- [ ] 状态：待办
+- [x] 状态：完成
 - 对应：方案 §13.3；`prototype/*`、`assets/branding/generate_icons.py`
 - 修改：仅确认文档/脚本/非生产资源；删除类动作需用户明确授权。
 - 步骤：1) 明确 `prototype/` 不参与正式构建/发布，必要时在文档注明归档；2) 核对 `generate_icons.py` 文档、生成尺寸集合与实际资产差异，补超时/错误处理或标注冻结；3) 不擅自删除用户资料/资产，提出保留/归档/删除选项并记录决定；4) 验证正式发布不含原型的额外产物。

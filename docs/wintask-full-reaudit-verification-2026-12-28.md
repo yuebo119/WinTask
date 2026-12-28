@@ -46,3 +46,15 @@
 - 未执行 7 天 soak、物理基准机正式性能门禁与完整 NativeAOT 实机交互验证；本轮 AOT 仅做发布、版本冒烟与 AotSmoke。
 - C05/C06/C07（通知通道分离、基础快照共享与辅助源独立数据块）、F02/F03 完整实时积分与加权分钟统计、F04 单写者命令队列、F08 批量趋势、F12 背压契约、E02–E11/E14/E15 多数 UI 深度改造、G01/G05/G06/G08/G10/G11 的剩余项未完成。
 - `docs/screenshots/` 为不入库的本地黄金基线；本轮新基线在 `TestResults/golden-20261228-final`，不随 Git 提交。
+
+## 5. 第二波补完（2026-12-28 延续）
+
+第二轮继续完成了 E02、E06、E10、E11（详情请求代次）、E12（列宽隐藏列合并/悬停重映射）、E14（忽略版本提醒过滤/退出保存等待）、E16、F04/F05/F08/F12/F13、G01/G02/G03/G07/G09/G11 等可落盘项，并补充测试：
+
+- `dotnet format WinTask.slnx --verify-no-changes --no-restore`：通过
+- `dotnet build WinTask.slnx -c Release --no-restore`：0 警告 / 0 错误
+- 全量测试：**570/570 通过**（Domain 33、Engine 203、Windows 集成 134、UI Headless 178、Architecture 22），失败 0、跳过 0
+- 黄金截图：对 `TestResults/golden-20261228-final` **75/75 0 像素差通过**；`--self-test`、`--check-english` 通过
+- NativeAOT 桌面发布：`artifacts/publish/win-x64-final/WinTask.exe` **31,247,872 字节**，SHA-256 `e022d177bdbfaddda00324bf7b0800a274e775a899c6e62fa8deab5334525912`，`--version` 输出 `WinTask 0.3.0`
+- AOT 冒烟：`WinTask AOT smoke passed: realized=24, rows=1000, theme-tokens=local`
+- 任务清单当前：**60 完成、21 部分完成、12 待办**（部分完成与待办范围以任务清单状态为准；未验证项仍包括 Windows 11 实机、提权 ETW、真实 D3D11/200% DPI、7 天 soak 与物理基准机正式性能门禁）
