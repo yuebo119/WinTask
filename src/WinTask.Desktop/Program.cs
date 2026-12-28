@@ -457,6 +457,18 @@ public static class Program
                     {
                         hostBootstrap.Host = host;
                         hostBootstrap.Renderer = context.Renderer;
+                        long lastFrameTimestamp = 0;
+                        host.FrameCompleted += completed =>
+                        {
+                            long now = Stopwatch.GetTimestamp();
+                            AwAUI.UI.FrameTimings timings = completed.Pipeline.LastTimings;
+                            PerformanceMeters meters = hostBootstrap.Runtime.Meters;
+                            meters.UiLayoutMs.Add(timings.LayoutMs);
+                            meters.UiPaintMs.Add(timings.PaintMs);
+                            meters.RecordFramePresented(
+                                lastFrameTimestamp == 0 ? 0d : Stopwatch.GetElapsedTime(lastFrameTimestamp, now).TotalMilliseconds);
+                            lastFrameTimestamp = now;
+                        };
                         if (hostBootstrap.ProbeTrimOnExit)
                         {
                             hostBootstrap.ProbeTrimAsync = () => RunOnDispatcherAsync(
@@ -535,7 +547,7 @@ public sealed class WinTaskApp : Application
                 _forceExit = true;
                 _mainWindow?.Close();
             },
-            ForceNativePresent = () =>
+            RequestNativeRedraw = () =>
             {
                 if (bootstrap.UseSoftwareRenderer
                     && _mainWindow is { IsVisible: true } window
@@ -596,22 +608,6 @@ public sealed class WinTaskApp : Application
         if (Lifetime is DesktopApplicationLifetime desktop && desktop.MainWindow is { } window)
         {
             _mainWindow = window;
-            if (bootstrap.Host is { } host)
-            {
-                long lastFrameTimestamp = 0;
-                host.FrameCompleted += completed =>
-                {
-                    long now = Stopwatch.GetTimestamp();
-                    AwAUI.UI.FrameTimings timings = completed.Pipeline.LastTimings;
-                    PerformanceMeters meters = bootstrap.Runtime.Meters;
-                    meters.UiLayoutMs.Add(timings.LayoutMs);
-                    meters.UiPaintMs.Add(timings.PaintMs);
-                    meters.RecordFramePresented(
-                        lastFrameTimestamp == 0 ? 0d : Stopwatch.GetElapsedTime(lastFrameTimestamp, now).TotalMilliseconds);
-                    lastFrameTimestamp = now;
-                };
-            }
-
             bootstrap.ForceExit = () =>
             {
                 _forceExit = true;

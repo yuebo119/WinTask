@@ -75,14 +75,14 @@
 ## 4. 自动化验证结果
 
 - Release 构建：`dotnet build WinTask.slnx -c Release --no-restore` → 0 警告 0 错误。
-- 全量测试：`dotnet test --solution WinTask.slnx -c Release --no-build --no-restore --max-parallel-test-modules 1` → **616/616 通过，0 失败，0 跳过**：Domain 33/33、Engine 227/227、UI Headless 194/194、Architecture 23/23、Windows Integration 139/139。`Work_unit_ownership_and_critical_flag_probes_return_valid_values` 在确认本机 `\Work Unit(*)\Host Process ID` 可用（`typeperf` 与 `Get-Counter` 均返回有效实例）后单独 3/3 通过、全量通过；`Platform_services_repeated_create_dispose_cycles_do_not_accumulate_threads` 增加 `[NotInParallel]` 避免并行测试线程申请干扰后通过。此前一轮全量运行出现过一次 `History_export_and_import_toasts_offer_open_folder_action` 点击未触发，原样单测与后续全量均通过，按既有测试计时/输入抖动记录。
+- 全量测试：`dotnet test --solution WinTask.slnx -c Release --no-build` → **617/617 通过，0 失败，0 跳过**：Domain 33/33、Engine 227/227、UI Headless 195/195（含新增 `Shell_page_forwards_root_frame_requests_to_native_redraw_hook`）、Architecture 23/23、Windows Integration 139/139。`Work_unit_ownership_and_critical_flag_probes_return_valid_values` 在确认本机 `\Work Unit(*)\Host Process ID` 可用（`typeperf` 与 `Get-Counter` 均返回有效实例）后单独 3/3 通过、全量通过；`Platform_services_repeated_create_dispose_cycles_do_not_accumulate_threads` 增加 `[NotInParallel]` 避免并行测试线程申请干扰后通过。此前一轮全量运行出现过一次 `History_export_and_import_toasts_offer_open_folder_action` 点击未触发，原样单测与后续全量均通过，按既有测试计时/输入抖动记录。
 - 格式：`dotnet format WinTask.slnx --verify-no-changes --no-restore` → 通过。
 - 黄金截图：新基线 `TestResults/golden-20261228-memory` 75 张；`--check TestResults/golden-20261228-final` → 75/75 逐像素一致（容差 0 px）；`--check-english` → 通过（0 未翻译中文）。
 - 性能冒烟：`--list-order` 100/1000/3000 行 reuse 0.0446/0.3906/0.7344 ms（full 0.0595/0.8863/2.5899 ms）；`--snapshot-overlay` 300/1000/3000 行 overlay 租还 0.0022/0.0022/0.0031 ms、共享租约计数 33–203。
 - 漏洞审计：`dotnet list WinTask.slnx package --vulnerable --include-transitive` → 所有项目无易受攻击包。
 - AOT 冒烟：`WinTask.AotSmoke` 发布并运行 → `WinTask AOT smoke passed: realized=24, rows=1000, theme-tokens=local`。
 - 桌面 AOT 发布：`artifacts/publish/win-x64-memory/WinTask.exe` **31,608,320 字节**，SHA-256 `6193beab3674441677e8a94de1d0ee65fbe6146b6877dca5cb4cb26d4dc25b57`；`--version` 输出 `WinTask 0.3.0`，`--cli performance --json` 返回 `ok=true`、`schemaVersion=1`；发布后已还原被 restore 重写的 7 个 `packages.lock.json`。相较上一收口 AOT 31,375,872 B 增长 232,448 B（+0.74%），主要来自 M0 真实 GUI 探针/外部采样与新增守卫代码；UI-08 单项 AOT 前后隔离对比未执行。
-- 软件刷新修复后重新发布（§5.4）：`artifacts/publish/win-x64-memory/WinTask.exe` **31,609,856 字节**，SHA-256 `0e2c5b350ad4d3a063d73ce8a79ba62e32718e8cf067d80cb35ae15937d216b2`（较前一发布 +1,536 B）；`--version` 输出 `WinTask 0.3.0`，`--cli performance --json` 返回 `ok=true`、`schemaVersion=1`；发布后已还原 6 个 `packages.lock.json`。
+- 软件刷新修复后重新发布（§5.4）：`artifacts/publish/win-x64-memory/WinTask.exe` **31,609,856 字节**，SHA-256 `f47b71a27a1b32f1aeb316ccac2453fc555f090162c6781273edb569e7bb7c25`；`--version` 输出 `WinTask 0.3.0`，`--cli performance --json` 返回 `ok=true`、`schemaVersion=1`；发布后已还原 6 个 `packages.lock.json`。
 - 未验证/限制：Win11 23H2+、管理员 ETW 实时流、100/200% DPI、当前构建 7 天新 soak、指定物理基准机正式性能门禁已由用户 2026-12-28 书面接受差异；其余未执行项：G03 慢转储/文件占用端到端压力、G10 高并发慢客户端压力、UI-08 单项 AOT 体积隔离对比。
 
 ## 5. 实机环境补充矩阵（G08 / UI-10，2026-12-28 追加）
@@ -122,8 +122,9 @@ D3D11 full tour（带详情/历史回放/设置 13 分类）在本机约 222–2
 - **已知实机观察**：浅色+高对比+英文 150% DPI 下，进程表状态列固定宽度 88 px 对 `Suspended` / `Efficiency mode` 显示省略号截断（完整值在详情/ARIA 仍有）；不阻塞本轮功能验证，列为后续 UI 细节项，未在本轮改列宽以免引起黄金基线整体漂移。
 - **未执行**：Win11 23H2+ 的 Mica/圆角/标题栏/托盘与高刷实际观感；100%/200% DPI（系统缩放需改动用户显示设置）；管理员 ETW（需显式授权提权/独立管理员环境）；Narrator/IME 人工验收；7 天新 soak（已有 2026-12-26 用户实机 7 天 soak 结论，本轮新增改动后未重跑完整 7 天）；指定物理基准机（PT-Win10 4c/8GB 与 PT-Win11 8c/16GB）正式门禁。当前实体机补充 Phase0 性能（`artifacts/perf/phase0-physical-win10.json`，1000 行/30 次）：排序 P95 1.155 ms、跳转 P95 4.201 ms、平滑 P95 1.507 ms；仅作为非指定基准机参考，不替代官方门禁。
 
-### 5.4 软件渲染普通启动自动刷新修复（2026-12-28 后续缺陷）
+### 5.4 软件渲染普通启动自动刷新与交互帧修复（2026-12-28 后续缺陷）
 
-- **现象**：87de8b8 切换默认软件渲染后，普通启动（无 probe tour）主窗口停在首帧：采样序号与 UI 刷新计数持续推进，但可见窗口的状态栏时间与 CPU/磁盘/网络数值不更新；`--d3d` 路径正常持续刷新。
-- **根因与修复**：软件渲染后端在快照 UI 刷新后未触发新的原生呈现，窗口保留旧帧。软件分支在 `DesktopBootstrap` 标记 `UseSoftwareRenderer`；`ShellPage.RefreshFromSampler` 调用 `ForceNativePresent` 回调，由桌面组合根调用 `WinTask.Windows.WindowsWindowRedraw.Request` → `user32!RedrawWindow(RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW)`；仅在软件渲染、窗口可见且非最小化时执行，UI 层不直接 P/Invoke，D3D11 路径不调用该回调。
-- **复验**：Release 非 AOT 与重新发布 AOT 普通启动（隔离 `%LOCALAPPDATA%`、150% DPI、1860×1200）间隔 3 s 的 `PrintWindow` 截图显示状态栏时间与指标持续变化：非 AOT 19:08:18→19:08:24（CPU 12%→4%、磁盘 1%→1%，应用内存 2,479.2→2,523.0 MB）；AOT 19:12:05→19:12:11（CPU 9%→4%、磁盘 2%→0%、应用内存 2,341.0→2,386.1 MB）；`--d3d` 19:12:48→19:12:51 正常刷新。Release 构建 0 警告/0 错误、全量测试 **616/616 通过**、`dotnet format --verify-no-changes` 通过。
+- **现象（首轮修复前）**：87de8b8 切换默认软件渲染后，普通启动（无 probe tour）主窗口停在首帧：采样序号与 UI 刷新计数持续推进，但可见窗口的状态栏时间与 CPU/磁盘/网络数值不更新；`--d3d` 路径正常持续刷新。首轮修复（a1f7da4）在快照刷新时强制同步重绘后，数据每秒更新，但切页/交互仍要等到下一次 1 秒刷新才可见（实测 Ctrl+2 切页视觉延迟 542–846 ms），且每秒同步整窗重绘阻塞 UI 线程。
+- **根因**：AwAUI 0.3.25 软件路径用 1×1 像素 `InvalidateRect` 哨兵请求帧；在当前 Win10 19045、150% DPI、无边框窗口下，外部实测该 1×1 区域不会及时产生 `WM_PAINT`，而 8×8 以上内部区域约 35 ms 内可见更新。UI 状态与重绘请求已生成，但呈现被拖到下一次快照刷新。
+- **最终修复**：软件分支在 `DesktopBootstrap` 标记 `UseSoftwareRenderer`；`ShellPage.OnMount` 订阅 `UIRoot.FrameRequested`，回调 `RequestNativeRedraw`，由桌面组合根仅对可见且非最小化的软件窗口调用 `WinTask.Windows.WindowsWindowRedraw.Request` → `user32!InvalidateRect`（内部 8×8 像素区域，异步由消息循环合并 `WM_PAINT`）；移除 `RefreshFromSampler` 的每秒同步 `RedrawWindow(RDW_UPDATENOW)`。UI 层不直接 P/Invoke，D3D11 路径不执行该请求。另将 `host.FrameCompleted` 指标订阅移到 `ConfigureHost`（此前在 `OnFrameworkInitializationCompleted` 时 Host 尚未配置，导致 probe 的 UI layout/paint/frame 指标恒为 0）。
+- **复验**：Release 非 AOT 与重新发布 AOT 普通启动（隔离 `%LOCALAPPDATA%`、150% DPI、1860×1200）间隔 3 s 的 `PrintWindow` 截图显示状态栏时间与指标持续变化：早先 19:08:18→19:08:24、19:12:05→19:12:11；修复后进程页 20:16:50→20:16:53（进程数 327→328，ZCode CPU/内存变化），History 状态栏 20:15:35→20:15:38。最终 AOT 切页视觉延迟实测 **27/16/33 ms**（修复前 542–846 ms）。12 s full tour probe 指标：`uiTickP95Ms=0.73`、`uiLayoutP95Ms=0.50`、`uiPaintP95Ms=0.81`、`ui.performancePageRefreshP95Ms=0.81`；15 s 空闲进程页 `ui.projectionP95Ms=17.42`（含启动/GC 离群样本，长跑基线 P95 约 2 ms）、`uiTickP95Ms=1.05`、`uiPaintP95Ms=1.04`。Release 构建 0 警告/0 错误、全量测试 **617/617 通过**、`dotnet format --verify-no-changes` 通过。

@@ -85,7 +85,7 @@ public sealed class ShellPage : Component
     public Action? ExitHandler { get; set; }
 
     /// <summary>Optional native present hook used when the renderer does not present on its own.</summary>
-    public Action? ForceNativePresent { get; set; }
+    public Action? RequestNativeRedraw { get; set; }
 
     public AppModel? Model => _model;
 
@@ -170,6 +170,7 @@ public sealed class ShellPage : Component
         if (!_subscribed && Root is { } root)
         {
             root.Input.PreviewKeyDown += OnPreviewKeyDown;
+            root.FrameRequested += OnRootFrameRequested;
             _subscribed = true;
         }
 
@@ -187,6 +188,7 @@ public sealed class ShellPage : Component
         if (_subscribed && Root is { } root)
         {
             root.Input.PreviewKeyDown -= OnPreviewKeyDown;
+            root.FrameRequested -= OnRootFrameRequested;
             _subscribed = false;
         }
 
@@ -251,11 +253,16 @@ public sealed class ShellPage : Component
         _postToUi?.Invoke(RefreshFromSampler);
     }
 
+    private void OnRootFrameRequested(UIRoot root)
+    {
+        _ = root;
+        RequestNativeRedraw?.Invoke();
+    }
+
     private void RefreshFromSampler()
     {
         Interlocked.Exchange(ref _refreshQueued, 0);
         _model?.RefreshFromSnapshot();
-        ForceNativePresent?.Invoke();
         RearmFreshness();
     }
 

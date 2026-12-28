@@ -3,16 +3,27 @@ using WinTask.Windows.Interop;
 namespace WinTask.Windows;
 
 /// <summary>
-/// Forces one synchronous paint of the main window. The software renderer keeps its frame in an
-/// offscreen surface, so a state refresh that does not otherwise trigger a native WM_PAINT can
-/// leave the visible window on an older frame even though the model already has the new snapshot.
+/// Requests one asynchronous native paint of the main window. The software renderer keeps its
+/// frame in an offscreen surface, and its small sentinel invalidation can leave the visible window
+/// on an older frame; invalidating a small interior rect makes the normal message loop deliver
+/// WM_PAINT while the renderer still blits only its own dirty damage.
 /// </summary>
 public static class WindowsWindowRedraw
 {
-    private const uint RdwInvalidate = 0x0001;
-    private const uint RdwAllChildren = 0x0080;
-    private const uint RdwUpdateNow = 0x0100;
+    public static unsafe bool Request(nint hwnd)
+    {
+        if (hwnd == 0)
+        {
+            return false;
+        }
 
-    public static bool Request(nint hwnd) =>
-        hwnd != 0 && NativeMethods.RedrawWindow(hwnd, 0, 0, RdwInvalidate | RdwAllChildren | RdwUpdateNow) != 0;
+        NativeMethods.Rect32 rect = new()
+        {
+            Left = 16,
+            Top = 16,
+            Right = 24,
+            Bottom = 24,
+        };
+        return NativeMethods.InvalidateRect(hwnd, &rect, 0) != 0;
+    }
 }

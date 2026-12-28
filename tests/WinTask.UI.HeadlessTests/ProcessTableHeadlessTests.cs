@@ -215,6 +215,23 @@ public sealed class ProcessTableHeadlessTests
     }
 
     [Test]
+    public async Task Shell_page_forwards_root_frame_requests_to_native_redraw_hook()
+    {
+        AppRuntime runtime = CreateRuntime();
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames(20);
+        page.Model!.AutoSave = false;
+        int redrawRequests = 0;
+        page.RequestNativeRedraw = () => redrawRequests++;
+        page.Model.SetPage(AppPage.Performance);
+        host.RunFrames(10);
+
+        await Assert.That(redrawRequests).IsGreaterThan(0).Because("software-rendered interactions must reach the native redraw hook before the next snapshot tick");
+    }
+
+    [Test]
     public async Task List_view_reuses_order_for_unrelated_metrics_and_rebuilds_on_sort_key_changes()
     {
         var time = new HeadlessTimeProvider();
