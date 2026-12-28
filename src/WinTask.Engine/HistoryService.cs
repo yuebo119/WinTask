@@ -13,7 +13,6 @@ namespace WinTask.Engine;
 /// </summary>
 public sealed class HistoryService : IHistoryService, IAsyncDisposable
 {
-    private const long HotQueryWindowMs = HotHistoryRing.CapacitySeconds * 1000L;
     private readonly IHistoryStore? _store;
     private readonly HistoryRecorder? _recorder;
     private readonly HistorySettings _settings;
@@ -432,11 +431,13 @@ public sealed class HistoryService : IHistoryService, IAsyncDisposable
 
     private static bool CanServeHot(HotHistoryRing? hot, long fromUnixMs, long toUnixMs, bool requireSamples)
     {
-        if (hot is null || toUnixMs <= fromUnixMs || toUnixMs - fromUnixMs > HotQueryWindowMs)
+        if (hot is null || toUnixMs <= fromUnixMs)
         {
             return false;
         }
 
+        // Coverage is based on the actual retained time range rather than a fixed 600 s constant:
+        // sparse sampling can cover far more wall time in the same 600-frame ring.
         long? oldest = hot.OldestTimestampUnixMs;
         if (oldest is null || fromUnixMs < oldest.Value)
         {
