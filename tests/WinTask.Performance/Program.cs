@@ -10,6 +10,7 @@ using System.Threading;
 using AwAUI;
 using AwAUI.Text.Testing;
 using AwAUI.UI;
+using Microsoft.Data.Sqlite;
 using WinTask.Domain;
 using WinTask.Engine;
 using WinTask.UI;
@@ -30,6 +31,22 @@ internal static class Program
             catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
             {
                 Console.Error.WriteLine("History probe failed: " + ex.Message);
+                return 1;
+            }
+        }
+
+        if (Array.IndexOf(args, "--minute-stats") >= 0)
+        {
+            try
+            {
+                int days = ParseInt(args, "--days", 7);
+                bool highTurnover = Array.IndexOf(args, "--high-turnover") >= 0;
+                Console.WriteLine(MinuteStatsProbe.Run(ParseString(args, "--out"), days, highTurnover));
+                return 0;
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException or SqliteException)
+            {
+                Console.Error.WriteLine("Minute stats probe failed: " + ex.Message);
                 return 1;
             }
         }
