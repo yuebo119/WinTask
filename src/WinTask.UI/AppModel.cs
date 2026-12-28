@@ -2080,8 +2080,10 @@ public sealed partial class AppModel
             return true;
         }
 
+        TimeSpan bounded = timeout < TimeSpan.Zero ? TimeSpan.Zero : timeout;
+        var stopwatch = System.Diagnostics.Stopwatch.StartNew();
         Task<bool> save = SaveSettingsAsync();
-        Task delay = Task.Delay(timeout < TimeSpan.Zero ? TimeSpan.Zero : timeout);
+        Task delay = Task.Delay(bounded);
         if (await Task.WhenAny(save, delay).ConfigureAwait(false) != save)
         {
             LastSettingsSaveError = "设置保存超时";
@@ -2090,7 +2092,33 @@ public sealed partial class AppModel
 
         try
         {
-            return await save.ConfigureAwait(false);
+            if (!await save.ConfigureAwait(false))
+            {
+                return false;
+            }
+
+            TimeSpan remaining = bounded - stopwatch.Elapsed;
+            if (remaining < TimeSpan.Zero)
+            {
+                remaining = TimeSpan.Zero;
+            }
+
+            using var flushCts = new CancellationTokenSource(remaining);
+            Task flush = Runtime.SettingsStore.FlushAsync(flushCts.Token);
+            Task flushDelay = Task.Delay(remaining);
+            if (await Task.WhenAny(flush, flushDelay).ConfigureAwait(false) != flush)
+            {
+                LastSettingsSaveError = "设置保存超时";
+                return false;
+            }
+
+            await flush.ConfigureAwait(false);
+            return true;
+        }
+        catch (OperationCanceledException)
+        {
+            LastSettingsSaveError = "设置保存超时";
+            return false;
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {

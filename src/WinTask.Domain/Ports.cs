@@ -175,6 +175,9 @@ public interface ISettingsStore
     AppSettings Load();
 
     ValueTask<Result<AppSettings>> SaveAsync(AppSettings settings, CancellationToken cancellationToken = default);
+
+    /// <summary>Waits for queued writes to finish; stores that complete writes before returning may use the default.</summary>
+    Task FlushAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
 }
 
 public enum TaskManagerReplacementStatus

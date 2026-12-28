@@ -37,6 +37,9 @@ public sealed class ProcessIconCache : IDisposable
     private readonly long _notifyIntervalMs;
     private long _lastNotifyMs;
     private bool _workerRunning;
+    private long _generation;
+
+    internal BoundedWorkerDispatcher? Dispatcher { get; init; }
 
     public ProcessIconCache(
         IProcessIconSource? source,
@@ -201,7 +204,48 @@ public sealed class ProcessIconCache : IDisposable
         if (!_workerRunning)
         {
             _workerRunning = true;
-            _ = DedicatedAsync.RunAsync(WorkDomain.Icons, () => ProcessQueueAsync().GetAwaiter().GetResult());
+            Task worker;
+            try
+            {
+                BoundedWorkerDispatcher dispatcher = Dispatcher ?? BoundedWorkers.Get(WorkDomain.Icons);
+                worker = dispatcher.RunAsync(() => ProcessQueueAsync().GetAwaiter().GetResult());
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                ResetWorkerAfterDispatchFailureLocked();
+                return;
+            }
+
+            _ = ObserveWorkerAsync(worker);
+        }
+    }
+
+    private void ResetWorkerAfterDispatchFailureLocked()
+    {
+        _workerRunning = false;
+        // Drop queued/pending keys so the next visible-row request can enqueue and restart a worker.
+        _pending.Clear();
+        _requests.Clear();
+    }
+
+    private async Task ObserveWorkerAsync(Task worker)
+    {
+        try
+        {
+            await worker.ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            lock (_gate)
+            {
+                if (_disposed)
+                {
+                    _workerRunning = false;
+                    return;
+                }
+
+                ResetWorkerAfterDispatchFailureLocked();
+            }
         }
     }
 
@@ -243,6 +287,7 @@ public sealed class ProcessIconCache : IDisposable
             IconRequest request;
             ImageSource? icon = null;
             bool resolvedFromPath = false;
+            long generation;
             lock (_gate)
             {
                 if (_disposed || _requests.Count == 0)
@@ -252,6 +297,7 @@ public sealed class ProcessIconCache : IDisposable
                 }
 
                 request = _requests.Dequeue();
+                generation = _generation;
                 if (request.Path is not null && _byPath.TryGetValue(request.Path, out ImageSource? cachedPath))
                 {
                     icon = cachedPath;
@@ -266,7 +312,7 @@ public sealed class ProcessIconCache : IDisposable
                     Result<ProcessIconData?> resolved = await _source!.ResolveAsync(request.Key, request.DisplayName, request.Path, _disposeCts.Token).ConfigureAwait(false);
                     if (!_disposed && resolved.IsSuccess && resolved.Value is { } data)
                     {
-                        icon = GetOrCreateImage(data);
+                        icon = GetOrCreateImage(data, generation);
                     }
                 }
                 catch (Exception)
@@ -285,12 +331,21 @@ public sealed class ProcessIconCache : IDisposable
                 }
 
                 _pending.Remove(request.Key);
-                StoreProcess(request.Key, icon, request.Path);
-                long now = Environment.TickCount64;
-                shouldNotify = _requests.Count == 0 || now - _lastNotifyMs >= _notifyIntervalMs;
-                if (shouldNotify)
+                if (generation != _generation)
                 {
-                    _lastNotifyMs = now;
+                    // Clear() ran while this request was in flight: its late result must not
+                    // repopulate the cache or notify stale rows.
+                    shouldNotify = false;
+                }
+                else
+                {
+                    StoreProcess(request.Key, icon, request.Path);
+                    long now = Environment.TickCount64;
+                    shouldNotify = _requests.Count == 0 || now - _lastNotifyMs >= _notifyIntervalMs;
+                    if (shouldNotify)
+                    {
+                        _lastNotifyMs = now;
+                    }
                 }
             }
 
@@ -308,33 +363,26 @@ public sealed class ProcessIconCache : IDisposable
         }
     }
 
-    private ImageSource GetOrCreateImage(ProcessIconData data)
+    private ImageSource? GetOrCreateImage(ProcessIconData data, long generation)
     {
         string pathKey = data.ImagePath ?? string.Empty;
-        if (pathKey.Length > 0)
-        {
-            lock (_gate)
-            {
-                if (_byPath.TryGetValue(pathKey, out ImageSource? existing))
-                {
-                    return existing;
-                }
-            }
-        }
-
-        Bitmap bitmap = Bitmap.FromRgbaUnpremultiplied(data.Rgba, new PixelSize(data.Width, data.Height), PixelFormat.Rgba8888);
-        ImageSource source = ImageSource.FromBitmap(bitmap);
-        if (pathKey.Length == 0)
-        {
-            return source;
-        }
-
         lock (_gate)
         {
-            if (_byPath.TryGetValue(pathKey, out ImageSource? existing))
+            if (_disposed || generation != _generation)
             {
-                bitmap.Dispose();
+                return null;
+            }
+
+            if (pathKey.Length > 0 && _byPath.TryGetValue(pathKey, out ImageSource? existing))
+            {
                 return existing;
+            }
+
+            Bitmap bitmap = Bitmap.FromRgbaUnpremultiplied(data.Rgba, new PixelSize(data.Width, data.Height), PixelFormat.Rgba8888);
+            ImageSource source = ImageSource.FromBitmap(bitmap);
+            if (pathKey.Length == 0)
+            {
+                return source;
             }
 
             if (_byPath.Count >= _maxPathEntries && _pathOrder.Count > 0)
@@ -376,6 +424,7 @@ public sealed class ProcessIconCache : IDisposable
         lock (_gate)
         {
             int removed = _byProcess.Count;
+            _generation++;
             _byProcess.Clear();
             _processOrder.Clear();
             _pending.Clear();

@@ -538,6 +538,98 @@ public sealed class HistoryStoreTests : IDisposable
         await Assert.That(rawSecond.Value.All(f => f.ResolutionMinutes == 0)).IsTrue();
     }
 
+    [Test]
+    public async Task F02_varying_sampling_intervals_missing_segments_peaks_and_serialization_merge_equivalently()
+    {
+        const long baseTs = 1_800_000_000_000L;
+        AssertAlignedMinute(baseTs);
+        var key = new ProcessKey(750, 7500);
+        HistoryWriteBatch Batch(int second, double? cpu, long? mem, double? net, double intervalSeconds)
+        {
+            long ts = baseTs + (second * 1000L);
+            var frame = new HistoryFramePoint(
+                ts,
+                cpu,
+                50,
+                8000,
+                16000,
+                5,
+                2,
+                1,
+                net,
+                net,
+                null,
+                80,
+                IntervalSeconds: intervalSeconds);
+            var sample = new HistoryProcessSample(ts, key, "f02.exe", cpu, mem, 2, net, null, null, intervalSeconds);
+            return new HistoryWriteBatch(frame, [sample]);
+        }
+
+        Result<SqliteHistoryStore> opened = SqliteHistoryStore.TryOpen(DbPath);
+        await Assert.That(opened.IsSuccess).IsTrue();
+        await using SqliteHistoryStore store = opened.Value;
+        await store.AppendAsync(Batch(0, 10, 100, 2, 1d));
+        await store.AppendAsync(Batch(5, 40, 300, null, 2d));
+        Result<(int Frames, int Processes)> first = await store.AggregateMinutesAsync(baseTs + 60_000, baseTs);
+        await Assert.That(first.IsSuccess).IsTrue();
+        await Assert.That(first.Value.Frames).IsEqualTo(1);
+
+        // The remaining samples in the same closed minute arrive with different intervals and a
+        // missing CPU/network segment, then merge into the existing minute aggregate.
+        await store.AppendAsync(Batch(10, null, 50, null, 5d));
+        await store.AppendAsync(Batch(35, 20, 500, 4, 2d));
+        Result<(int Frames, int Processes)> merged = await store.AggregateMinutesAsync(baseTs + 60_000, baseTs);
+        await Assert.That(merged.IsSuccess).IsTrue();
+
+        async Task AssertAggregateAsync(SqliteHistoryStore target)
+        {
+            Result<IReadOnlyList<HistoryFramePoint>> frames = await target.QueryFramesAsync(
+                new HistoryFrameQuery(baseTs, baseTs + 60_000, 600));
+            await Assert.That(frames.IsSuccess).IsTrue();
+            HistoryFramePoint frame = await Assert.That(frames.Value).HasSingleItem();
+            await Assert.That(frame.ResolutionMinutes).IsEqualTo(1);
+            AssertClose(frame.CpuPercent, 26d); // (10*1 + 40*2 + 20*2) / (1 + 2 + 2); missing row excluded
+            AssertClose(frame.CpuMinPercent, 10d);
+            AssertClose(frame.CpuMaxPercent, 40d);
+            AssertClose(frame.NetworkSendBytesPerSecond, 10d / 3d); // (2*1 + 4*2) / (1 + 2)
+            await Assert.That(frame.GpuPercent).IsNull();
+            await Assert.That(frame.SampleCount).IsEqualTo(4);
+            await Assert.That(frame.MissingCount).IsEqualTo(1);
+            await Assert.That(frame.FirstUnixMs).IsEqualTo(baseTs);
+            await Assert.That(frame.LastUnixMs).IsEqualTo(baseTs + 35_000L);
+
+            Result<IReadOnlyList<HistoryProcessAggregate>> processes = await target.QueryProcessesAsync(
+                new HistoryProcessQuery(baseTs, baseTs + 60_000, 10));
+            await Assert.That(processes.IsSuccess).IsTrue();
+            HistoryProcessAggregate process = await Assert.That(processes.Value).HasSingleItem();
+            AssertClose(process.AverageCpuPercent, 26d);
+            AssertClose(process.PeakCpuPercent, 40d);
+            await Assert.That(process.AverageMemoryBytes).IsEqualTo(195L); // (100*1 + 300*2 + 50*5 + 500*2) / 10
+            await Assert.That(process.PeakMemoryBytes).IsEqualTo(500L);
+            await Assert.That(process.SampleCount).IsEqualTo(4);
+            await Assert.That(process.NetworkBytes).IsNotNull();
+            AssertClose(process.NetworkBytes, 1_250_000d); // 2 Mbps*1 s + 4 Mbps*2 s, in bytes (1000-base)
+        }
+
+        await AssertAggregateAsync(store);
+
+        string exportPath = Path.Combine(_directory, "f02-interval.wtrace");
+        Result<HistoryExportResult> exported = await store.ExportWtTraceAsync(
+            new HistoryExportRequest(exportPath, null, null, RedactSensitive: true, Overwrite: true));
+        await Assert.That(exported.IsSuccess).IsTrue();
+        await Assert.That(exported.Value.Success).IsTrue();
+        string extracted = Path.Combine(_directory, "f02-extracted.sqlite");
+        using (ZipArchive archive = ZipFile.OpenRead(exportPath))
+        {
+            archive.GetEntry("history.db")!.ExtractToFile(extracted, overwrite: true);
+        }
+
+        Result<SqliteHistoryStore> importedOpen = SqliteHistoryStore.TryOpen(extracted);
+        await Assert.That(importedOpen.IsSuccess).IsTrue();
+        await using SqliteHistoryStore imported = importedOpen.Value;
+        await AssertAggregateAsync(imported);
+    }
+
     private static void AssertAlignedMinute(long timestampUnixMs) =>
         _ = timestampUnixMs % 60_000L == 0 ? 0 : throw new InvalidOperationException("test base timestamp must be minute aligned");
 
@@ -1084,6 +1176,98 @@ public sealed class HistoryStoreTests : IDisposable
         hitsBefore = service.HotHitCount;
         _ = await service.QueryProcessesAsync(new HistoryProcessQuery(baseTs, baseTs + 600_000, 10));
         await Assert.That(service.HotHitCount).IsEqualTo(hitsBefore).Because("truncated sample sets must fall back to SQLite");
+    }
+
+    [Test]
+    public async Task F01_hot_coverage_handles_zero_width_601s_sparse_intervals_and_missing_sources()
+    {
+        Result<SqliteHistoryStore> opened = SqliteHistoryStore.TryOpen(DbPath);
+        await Assert.That(opened.IsSuccess).IsTrue();
+        await using SqliteHistoryStore store = opened.Value;
+        var settings = new HistorySettings();
+        using var recorder = new HistoryRecorder(store, settings);
+        var service = new HistoryService(store, recorder, settings, startMaintenance: false);
+        long baseTs = 1_800_000_000_000;
+        var key = new ProcessKey(300, 3000);
+        for (int i = 0; i < HotHistoryRing.CapacitySeconds; i++)
+        {
+            long ts = baseTs + (i * 1000L);
+            HistoryFramePoint frame = i switch
+            {
+                5 => new HistoryFramePoint(ts, null, null, null, null, null, null, null, null, null, null, null),
+                6 => new HistoryFramePoint(ts, 0d, 50d, 8000, 16000, 0d, 0d, 0d, 0d, 0d, 0d, 0d),
+                _ => new HistoryFramePoint(ts, i % 100, 50, 8000, 16000, 5, 2, 1, 100, 200, 3, 80),
+            };
+            var sample = new HistoryProcessSample(ts, key, "p.exe", i % 100, 1000 + i, 0, 0, 0, null);
+            recorder.Hot.Record(frame, [sample]);
+        }
+
+        long hitsBefore = service.HotHitCount;
+        long missesBefore = service.HotMissCount;
+        Result<IReadOnlyList<HistoryFramePoint>> zeroWidth = await service.QueryFramesAsync(
+            new HistoryFrameQuery(baseTs, baseTs, 600));
+        await Assert.That(zeroWidth.IsSuccess).IsTrue();
+        await Assert.That(zeroWidth.Value.Count).IsEqualTo(0);
+        await Assert.That(service.HotHitCount).IsEqualTo(hitsBefore).Because("a zero-width [from,to) range is never served as hot");
+        await Assert.That(service.HotMissCount).IsEqualTo(missesBefore + 1);
+
+        hitsBefore = service.HotHitCount;
+        Result<IReadOnlyList<HistoryFramePoint>> full = await service.QueryFramesAsync(
+            new HistoryFrameQuery(baseTs, baseTs + (HotHistoryRing.CapacitySeconds * 1000L), 600));
+        await Assert.That(full.IsSuccess).IsTrue();
+        await Assert.That(full.Value.Count).IsEqualTo(120);
+        await Assert.That(service.HotHitCount).IsEqualTo(hitsBefore + 1).Because("the complete 600 s boundary-aligned window is served from the hot ring");
+
+        hitsBefore = service.HotHitCount;
+        missesBefore = service.HotMissCount;
+        Result<IReadOnlyList<HistoryFramePoint>> wider = await service.QueryFramesAsync(
+            new HistoryFrameQuery(baseTs - 1000, baseTs + (HotHistoryRing.CapacitySeconds * 1000L), 600));
+        await Assert.That(wider.IsSuccess).IsTrue();
+        await Assert.That(service.HotHitCount).IsEqualTo(hitsBefore).Because("a 601 s window starting before the oldest retained frame falls back");
+        await Assert.That(service.HotMissCount).IsEqualTo(missesBefore + 1);
+
+        Result<IReadOnlyList<HistoryFramePoint>> missingBucket = await service.QueryFramesAsync(
+            new HistoryFrameQuery(baseTs + 5_000, baseTs + 6_000, 600));
+        await Assert.That(missingBucket.IsSuccess).IsTrue();
+        HistoryFramePoint missing = await Assert.That(missingBucket.Value).HasSingleItem();
+        await Assert.That(missing.CpuPercent).IsNull().Because("a missing source metric stays missing instead of becoming zero");
+        await Assert.That(missing.GpuPercent).IsNull();
+        await Assert.That(missing.NetworkSendBytesPerSecond).IsNull();
+
+        Result<IReadOnlyList<HistoryFramePoint>> zeroBucket = await service.QueryFramesAsync(
+            new HistoryFrameQuery(baseTs + 6_000, baseTs + 7_000, 600));
+        await Assert.That(zeroBucket.IsSuccess).IsTrue();
+        HistoryFramePoint zero = await Assert.That(zeroBucket.Value).HasSingleItem();
+        await Assert.That(zero.CpuPercent).IsEqualTo(0d).Because("a real zero metric stays a valid zero");
+        await Assert.That(zero.GpuPercent).IsEqualTo(0d);
+
+        // Sparse sampling covers a much longer wall-clock span in the same 600-frame ring.
+        string sparsePath = Path.Combine(_directory, "f01-sparse.sqlite");
+        Result<SqliteHistoryStore> sparseOpen = SqliteHistoryStore.TryOpen(sparsePath);
+        await Assert.That(sparseOpen.IsSuccess).IsTrue();
+        await using SqliteHistoryStore sparseStore = sparseOpen.Value;
+        using var sparseRecorder = new HistoryRecorder(sparseStore, settings);
+        var sparseService = new HistoryService(sparseStore, sparseRecorder, settings, startMaintenance: false);
+        for (int i = 0; i < HotHistoryRing.CapacitySeconds; i++)
+        {
+            long ts = baseTs + (i * 5_000L);
+            sparseRecorder.Hot.Record(
+                new HistoryFramePoint(ts, i % 100, 50, 8000, 16000, 5, 2, 1, 100, 200, 3, 80),
+                [new HistoryProcessSample(ts, key, "p.exe", i % 100, 1000 + i, 0, 0, 0, null)]);
+        }
+
+        long sparseHits = sparseService.HotHitCount;
+        long sparseSpan = HotHistoryRing.CapacitySeconds * 5_000L;
+        Result<IReadOnlyList<HistoryFramePoint>> sparseResult = await sparseService.QueryFramesAsync(
+            new HistoryFrameQuery(baseTs, baseTs + sparseSpan, 600));
+        await Assert.That(sparseResult.IsSuccess).IsTrue();
+        await Assert.That(sparseResult.Value.Count).IsGreaterThan(0);
+        await Assert.That(sparseService.HotHitCount).IsEqualTo(sparseHits + 1)
+            .Because("coverage is based on actual retained timestamps rather than a fixed 600 s wall-time limit");
+        Result<IReadOnlyList<HistoryFramePoint>> sparseWider = await sparseService.QueryFramesAsync(
+            new HistoryFrameQuery(baseTs - 1_000, baseTs + sparseSpan, 600));
+        await Assert.That(sparseWider.IsSuccess).IsTrue();
+        await Assert.That(sparseService.HotHitCount).IsEqualTo(sparseHits + 1).Because("sparse data still falls back once the start precedes the oldest frame");
     }
 
     [Test]

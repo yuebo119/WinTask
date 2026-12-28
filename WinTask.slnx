@@ -22,5 +22,6 @@
     <Project Path="tests/WinTask.GoldenShots/WinTask.GoldenShots.csproj" />
     <Project Path="tests/WinTask.StartupProbe/WinTask.StartupProbe.csproj" />
     <Project Path="tests/WinTask.ElevationProbe/WinTask.ElevationProbe.csproj" />
+    <Project Path="tests/WinTask.SettingsExitProbe/WinTask.SettingsExitProbe.csproj" />
   </Folder>
 </Solution>

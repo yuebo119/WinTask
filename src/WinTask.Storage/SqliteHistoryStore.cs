@@ -1755,12 +1755,26 @@ public sealed class SqliteHistoryStore : IHistoryStore
                     string tsRange = BuildRangePredicate("ts", request.FromUnixMs, request.ToUnixMs);
                     string frameInterval = ColumnExists(source, "frames", "interval_seconds") ? "interval_seconds" : "NULL";
                     string sampleInterval = ColumnExists(source, "process_samples", "interval_seconds") ? "interval_seconds" : "NULL";
+                    bool frameHasAggregates = ColumnExists(source, "frames", "sample_count");
                     ExecuteNonQuery(
                         destination,
-                        "INSERT INTO frames(ts, resolution, cpu_avg, cpu_min, cpu_max, mem_used_pct, mem_avail_bytes, mem_total_bytes, "
-                        + "disk_activity, disk_latency_ms, disk_queue, net_send_bps, net_recv_bps, gpu_avg, gpu_max, battery_pct, interval_seconds) "
-                        + $"SELECT ts, resolution, cpu_avg, cpu_min, cpu_max, mem_used_pct, mem_avail_bytes, mem_total_bytes, "
-                        + $"disk_activity, disk_latency_ms, disk_queue, net_send_bps, net_recv_bps, gpu_avg, gpu_max, battery_pct, {frameInterval} FROM src.frames WHERE " + tsRange + ";");
+                        frameHasAggregates
+                            ? "INSERT INTO frames(ts, resolution, cpu_avg, cpu_min, cpu_max, mem_used_pct, mem_avail_bytes, mem_total_bytes, "
+                                + "disk_activity, disk_latency_ms, disk_queue, net_send_bps, net_recv_bps, gpu_avg, gpu_max, battery_pct, interval_seconds, "
+                                + "duration_seconds, sample_count, missing_count, first_ts, last_ts, mem_used_max, net_send_bytes, net_recv_bytes, "
+                                + "cpu_weight, cpu_sum, mem_weight, mem_sum, mem_avail_weight, mem_avail_sum, mem_total_weight, mem_total_sum, "
+                                + "disk_weight, disk_sum, diskq_weight, diskq_sum, netsend_weight, netsend_sum, netrecv_weight, netrecv_sum, "
+                                + "gpu_weight, gpu_sum, battery_weight, battery_sum) "
+                                + $"SELECT ts, resolution, cpu_avg, cpu_min, cpu_max, mem_used_pct, mem_avail_bytes, mem_total_bytes, "
+                                + $"disk_activity, disk_latency_ms, disk_queue, net_send_bps, net_recv_bps, gpu_avg, gpu_max, battery_pct, {frameInterval}, "
+                                + "duration_seconds, sample_count, missing_count, first_ts, last_ts, mem_used_max, net_send_bytes, net_recv_bytes, "
+                                + "cpu_weight, cpu_sum, mem_weight, mem_sum, mem_avail_weight, mem_avail_sum, mem_total_weight, mem_total_sum, "
+                                + "disk_weight, disk_sum, diskq_weight, diskq_sum, netsend_weight, netsend_sum, netrecv_weight, netrecv_sum, "
+                                + "gpu_weight, gpu_sum, battery_weight, battery_sum FROM src.frames WHERE " + tsRange + ";"
+                            : "INSERT INTO frames(ts, resolution, cpu_avg, cpu_min, cpu_max, mem_used_pct, mem_avail_bytes, mem_total_bytes, "
+                                + "disk_activity, disk_latency_ms, disk_queue, net_send_bps, net_recv_bps, gpu_avg, gpu_max, battery_pct, interval_seconds) "
+                                + $"SELECT ts, resolution, cpu_avg, cpu_min, cpu_max, mem_used_pct, mem_avail_bytes, mem_total_bytes, "
+                                + $"disk_activity, disk_latency_ms, disk_queue, net_send_bps, net_recv_bps, gpu_avg, gpu_max, battery_pct, {frameInterval} FROM src.frames WHERE " + tsRange + ";");
                     ExecuteNonQuery(
                         destination,
                         "INSERT INTO process_samples(ts, pid, start_utc, name, cpu_pct, mem_bytes, disk_bps, net_mbps, gpu_pct, power, interval_seconds) "

@@ -12,6 +12,7 @@
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="WinTask.Engine.Tests" />
+    <InternalsVisibleTo Include="WinTask.SettingsExitProbe" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.Data.Sqlite" />

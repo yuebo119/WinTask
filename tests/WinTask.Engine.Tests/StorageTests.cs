@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
@@ -608,6 +609,110 @@ public sealed class StorageTests : IDisposable
         await Assert.That(saved.IsSuccess).IsTrue();
         await cancelStore.FlushAsync().WaitAsync(TimeSpan.FromSeconds(5));
         await Assert.That(File.Exists(cancelPath)).IsTrue();
+    }
+
+    [Test]
+    public async Task Settings_exit_probe_flushes_slow_save_across_process_exit_and_reloads()
+    {
+        string helper = FindSettingsExitProbe();
+        string path = PathFor("exit-probe-settings.json");
+        var initialStore = new SettingsStore(path);
+        var initial = new AppSettings();
+        initial.Appearance.Theme = AppTheme.Light;
+        await Assert.That((await initialStore.SaveAsync(initial)).IsSuccess).IsTrue();
+
+        int exitCode = await RunSettingsExitProbeAsync(helper, path, writeDelayMs: 150, timeoutMs: 2000, theme: "dark", interval: 2, flip: false);
+        await Assert.That(exitCode).IsEqualTo(0);
+        AppSettings reloaded = new SettingsStore(path).Load();
+        await Assert.That(reloaded.Appearance.Theme).IsEqualTo(AppTheme.Dark);
+        await Assert.That(reloaded.Window.Left).IsEqualTo(122d);
+        await Assert.That(reloaded.Window.Width).IsEqualTo(1102d);
+        await Assert.That(reloaded.Refresh.ForegroundIntervalSeconds).IsEqualTo(2d);
+        await Assert.That(reloaded.Language.Preference).IsEqualTo(LanguagePreference.English);
+        await Assert.That(Directory.GetFiles(_directory, "*.tmp-*")).IsEmpty();
+
+        // A second process rewrites the same file on a slow disk and the next instance reads it back.
+        int secondExit = await RunSettingsExitProbeAsync(helper, path, writeDelayMs: 120, timeoutMs: 2000, theme: "dark", interval: 5, flip: true);
+        await Assert.That(secondExit).IsEqualTo(0);
+        AppSettings reloadedAgain = new SettingsStore(path).Load();
+        await Assert.That(reloadedAgain.Appearance.Theme).IsEqualTo(AppTheme.Light);
+        await Assert.That(reloadedAgain.Window.Left).IsEqualTo(125d);
+        await Assert.That(reloadedAgain.Refresh.ForegroundIntervalSeconds).IsEqualTo(5d);
+        await Assert.That(reloadedAgain.Language.Preference).IsEqualTo(LanguagePreference.SimplifiedChinese);
+        await Assert.That(Directory.GetFiles(_directory, "*.tmp-*")).IsEmpty();
+    }
+
+    private static string FindSettingsExitProbe()
+    {
+        string? directory = AppContext.BaseDirectory;
+        while (!string.IsNullOrEmpty(directory))
+        {
+            string slnx = Path.Combine(directory, "WinTask.slnx");
+            if (File.Exists(slnx))
+            {
+                string configuration = AppContext.BaseDirectory.Contains("\\Debug\\", StringComparison.OrdinalIgnoreCase) ? "Debug" : "Release";
+                string helper = Path.Combine(directory, "tests", "WinTask.SettingsExitProbe", "bin", configuration, "net11.0", "WinTask.SettingsExitProbe.exe");
+                if (!File.Exists(helper))
+                {
+                    throw new FileNotFoundException("Settings exit probe helper was not built", helper);
+                }
+
+                return helper;
+            }
+
+            directory = Path.GetDirectoryName(directory);
+        }
+
+        throw new DirectoryNotFoundException("WinTask.slnx not found from test output directory");
+    }
+
+    private static async Task<int> RunSettingsExitProbeAsync(
+        string helper,
+        string settingsPath,
+        int writeDelayMs,
+        int timeoutMs,
+        string theme,
+        int interval,
+        bool flip)
+    {
+        var startInfo = new ProcessStartInfo
+        {
+            FileName = helper,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        };
+        startInfo.ArgumentList.Add("--settings");
+        startInfo.ArgumentList.Add(settingsPath);
+        startInfo.ArgumentList.Add("--write-delay-ms");
+        startInfo.ArgumentList.Add(writeDelayMs.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        startInfo.ArgumentList.Add("--timeout-ms");
+        startInfo.ArgumentList.Add(timeoutMs.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        startInfo.ArgumentList.Add("--theme");
+        startInfo.ArgumentList.Add(theme);
+        startInfo.ArgumentList.Add("--interval");
+        startInfo.ArgumentList.Add(interval.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        startInfo.ArgumentList.Add("--flip");
+        startInfo.ArgumentList.Add(flip ? "1" : "0");
+        using Process? process = Process.Start(startInfo);
+        if (process is null)
+        {
+            throw new InvalidOperationException("Failed to start settings exit probe");
+        }
+
+        Task<string> stdout = process.StandardOutput.ReadToEndAsync();
+        Task<string> stderr = process.StandardError.ReadToEndAsync();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        await process.WaitForExitAsync(timeout.Token);
+        string error = await stderr;
+        _ = await stdout;
+        if (!string.IsNullOrWhiteSpace(error))
+        {
+            Console.Error.WriteLine(error);
+        }
+
+        return process.ExitCode;
     }
 
     [Test]
