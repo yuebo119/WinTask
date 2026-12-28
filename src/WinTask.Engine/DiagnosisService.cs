@@ -61,7 +61,20 @@ public sealed class DiagnosisService : IDiagnosisService, IDisposable
 
         try
         {
-            await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+            return await DedicatedAsync.RunAsync(
+                WorkDomain.Diagnosis,
+                () => AnalyzeCoreAsync(focusProcess, cancellationToken).AsTask().GetAwaiter().GetResult(),
+                cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            ExitAnalysis();
+        }
+    }
+
+    private async ValueTask<DiagnosisReport> AnalyzeCoreAsync(ProcessKey? focusProcess, CancellationToken cancellationToken)
+    {
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
             try
             {
                 long now = _timeProvider.GetUtcNow().ToUnixTimeMilliseconds();
@@ -128,14 +141,9 @@ public sealed class DiagnosisService : IDiagnosisService, IDisposable
                 Volatile.Write(ref _latest, report);
                 return report;
             }
-            finally
-            {
-                _gate.Release();
-            }
-        }
         finally
         {
-            ExitAnalysis();
+            _gate.Release();
         }
     }
 

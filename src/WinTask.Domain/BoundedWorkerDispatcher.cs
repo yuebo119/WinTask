@@ -21,6 +21,8 @@ public enum WorkDomain
     Icons = 10,
     Bluetooth = 11,
     SystemControl = 12,
+    Diagnosis = 13,
+    Rules = 14,
 }
 
 /// <summary>
@@ -313,6 +315,8 @@ public static class BoundedWorkers
         WorkDomain.Icons => new BoundedWorkerDispatcher("icons", workerCount: 1, queueCapacity: 256),
         WorkDomain.Bluetooth => new BoundedWorkerDispatcher("bluetooth", workerCount: 1, queueCapacity: 8),
         WorkDomain.SystemControl => new BoundedWorkerDispatcher("system-control", workerCount: 1, queueCapacity: 16),
+        WorkDomain.Diagnosis => new BoundedWorkerDispatcher("diagnosis", workerCount: 1, queueCapacity: 4),
+        WorkDomain.Rules => new BoundedWorkerDispatcher("rules", workerCount: 1, queueCapacity: 4),
         _ => new BoundedWorkerDispatcher("general", workerCount: 1, queueCapacity: 64),
     };
 

@@ -324,10 +324,13 @@ public sealed class RuleService : IRuleService
     }
 
     public ValueTask<RuleRunSummary> ApplyToCurrentAsync(CancellationToken cancellationToken = default) =>
-        ApplyCoreAsync(cancellationToken);
+        new(DedicatedAsync.RunAsync(
+            WorkDomain.Rules,
+            () => ApplyCoreAsync(cancellationToken).AsTask().GetAwaiter().GetResult(),
+            cancellationToken));
 
     public ValueTask<RuleRunSummary> ApplyAtStartupAsync(CancellationToken cancellationToken = default) =>
-        ApplyCoreAsync(cancellationToken);
+        ApplyToCurrentAsync(cancellationToken);
 
     private async ValueTask<RuleRunSummary> ApplyCoreAsync(CancellationToken cancellationToken)
     {
