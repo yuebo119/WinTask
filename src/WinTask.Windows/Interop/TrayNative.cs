@@ -146,6 +146,12 @@ internal static unsafe partial class TrayNative
     [LibraryImport("user32.dll")]
     internal static partial int GetCursorPos(out TrayPoint point);
 
+    [LibraryImport("user32.dll")]
+    internal static partial int ScreenToClient(nint window, ref TrayPoint point);
+
+    [LibraryImport("user32.dll")]
+    internal static partial nint GetCursor();
+
     [LibraryImport("user32.dll", StringMarshalling = StringMarshalling.Utf16)]
     internal static partial uint RegisterWindowMessageW(string name);
 

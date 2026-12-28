@@ -384,6 +384,8 @@ public sealed class WindowsSecurityAndUpdateTests
         bool menuHidden = false;
         bool hoverLayoutMatched = false;
         bool menuLayoutMatched = false;
+        bool menuCursorMatched = false;
+        bool menuCursorReset = false;
         int invoked = 0;
         Exception? failure = null;
         var done = new ManualResetEventSlim();
@@ -461,10 +463,28 @@ public sealed class WindowsSecurityAndUpdateTests
                     menuLayoutMatched = menuHeight == expectedMenuHeight
                         && menuWidth >= (int)Math.Round(160 * scale)
                         && menuWidth <= (int)Math.Round(320 * scale);
+                    int padding = (int)Math.Round(8 * scale);
+                    int itemHeight = (int)Math.Round(34 * scale);
+                    int separatorHeight = (int)Math.Round(9 * scale);
+                    int itemX = Math.Max(padding + 1, menuWidth / 2);
+                    int itemY = padding + (itemHeight / 2);
+                    int separatorY = padding + itemHeight + (separatorHeight / 2);
+                    int marginX = padding > 0 ? padding - 1 : 0;
+                    nint handCursor = WinTask.Windows.Interop.NativeMethods.LoadCursorW(0, (nint)32649);
+                    nint arrowCursor = WinTask.Windows.Interop.NativeMethods.LoadCursorW(0, (nint)32512);
+                    nint itemCursor = tray.MenuCursorAtForTest(itemX, itemY);
+                    nint separatorCursor = tray.MenuCursorAtForTest(itemX, separatorY);
+                    nint marginCursor = tray.MenuCursorAtForTest(marginX, itemY);
+                    menuCursorMatched = itemCursor != 0
+                        && itemCursor == handCursor
+                        && separatorCursor == arrowCursor
+                        && marginCursor == arrowCursor;
                 }
 
                 tray.ClickMenuForTest(0);
                 menuHidden = !tray.MenuVisibleForTest;
+                menuCursorReset = WinTask.Windows.Interop.TrayNative.GetCursor()
+                    == WinTask.Windows.Interop.NativeMethods.LoadCursorW(0, (nint)32512);
                 tray.ShowMenuForTest();
                 tray.ClickMenuForTest(2);
             }
@@ -489,6 +509,8 @@ public sealed class WindowsSecurityAndUpdateTests
         await Assert.That(menuHidden).IsTrue();
         await Assert.That(hoverLayoutMatched).IsTrue().Because("hover card must show only CPU/memory/processes rows without title/status/hint chrome");
         await Assert.That(menuLayoutMatched).IsTrue().Because("tray context menu must omit the header icon/title row");
+        await Assert.That(menuCursorMatched).IsTrue().Because("hovering a tray menu item must show the hand cursor while separators and margins keep the arrow");
+        await Assert.That(menuCursorReset).IsTrue().Because("closing the tray menu must restore the arrow cursor");
         await Assert.That(invoked).IsEqualTo(11);
     }
 

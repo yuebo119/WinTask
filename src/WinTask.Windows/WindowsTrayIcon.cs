@@ -24,6 +24,7 @@ public sealed record TrayMenuEntry(string? Label, Action? Invoke = null, bool Da
 public sealed unsafe class WindowsTrayIcon : IDisposable
 {
     private const uint CallbackMessage = 0x8000 + 0x101;
+    private const uint SetCursorMessage = 0x0020;
     private const uint MouseMove = 0x0200;
     private const uint LeftButtonUp = 0x0202;
     private const uint LeftButtonDoubleClick = 0x0203;
@@ -42,6 +43,9 @@ public sealed unsafe class WindowsTrayIcon : IDisposable
     private const uint NotifyModify = 1;
     private const uint NotifyDelete = 2;
     private const uint NotifyMessage = 0x00000001;
+    private const uint HtClient = 1;
+    private const int IdcArrow = 32512;
+    private const int IdcHand = 32649;
     private const uint NotifyIcon = 0x00000002;
     private const uint NotifyTip = 0x00000004;
     private const uint WindowStylePopup = 0x80000000;
@@ -86,6 +90,8 @@ public sealed unsafe class WindowsTrayIcon : IDisposable
     private nint _bodyFont;
     private nint _itemFont;
     private nint _hintFont;
+    private nint _handCursor;
+    private nint _arrowCursor;
 
     public WindowsTrayIcon()
     {
@@ -277,6 +283,17 @@ public sealed unsafe class WindowsTrayIcon : IDisposable
 
     internal void HideMenuForTest() => HideMenu();
 
+    internal nint MenuCursorAtForTest(int x, int y)
+    {
+        if (!_menuVisible)
+        {
+            return 0;
+        }
+
+        UpdateMenuCursor(x, y);
+        return TrayNative.GetCursor();
+    }
+
     internal static nint CreateIconHandle(ReadOnlySpan<byte> rgba, int width, int height)
     {
         if (width <= 0 || height <= 0 || (long)width * height > 16 * 1024 * 1024)
@@ -446,6 +463,8 @@ public sealed unsafe class WindowsTrayIcon : IDisposable
                     return 0;
                 case 0x0014: // WM_ERASEBKGND
                     return 1;
+                case SetCursorMessage: // WM_SETCURSOR
+                    return self.HandleMenuSetCursor(lParam) ? 1 : TrayNative.DefWindowProcW(window, message, wParam, lParam);
                 case 0x0021: // WM_MOUSEACTIVATE
                     return 1; // MA_ACTIVATE so keyboard Escape/Enter work
                 case 0x0006: // WM_ACTIVATE
@@ -915,6 +934,7 @@ public sealed unsafe class WindowsTrayIcon : IDisposable
 
         _menuVisible = false;
         _menuIndex = -1;
+        SelectMenuCursor(hand: false);
         if (_menuWindow != 0)
         {
             TrayNative.ShowWindow(_menuWindow, 0);
@@ -1080,11 +1100,66 @@ public sealed unsafe class WindowsTrayIcon : IDisposable
             return;
         }
 
-        int index = HitTestMenu(MouseX(lParam), MouseY(lParam));
+        UpdateMenuCursor(MouseX(lParam), MouseY(lParam));
+    }
+
+    private bool HandleMenuSetCursor(nint lParam)
+    {
+        if (!_menuVisible || (((long)lParam & 0xFFFF) != HtClient))
+        {
+            return false;
+        }
+
+        if (TrayNative.GetCursorPos(out TrayPoint point) != 0
+            && TrayNative.ScreenToClient(_menuWindow, ref point) != 0)
+        {
+            UpdateMenuCursor(point.X, point.Y);
+        }
+        else
+        {
+            SelectMenuCursor(_menuIndex >= 0);
+        }
+
+        return true;
+    }
+
+    private void UpdateMenuCursor(int x, int y)
+    {
+        int index = HitTestMenu(x, y);
         if (index != _menuIndex)
         {
             _menuIndex = index;
             TrayNative.InvalidateRect(_menuWindow, null, 0);
+        }
+
+        SelectMenuCursor(index >= 0);
+    }
+
+    private void SelectMenuCursor(bool hand)
+    {
+        nint cursor;
+        if (hand)
+        {
+            if (_handCursor == 0)
+            {
+                _handCursor = NativeMethods.LoadCursorW(0, (nint)IdcHand);
+            }
+
+            cursor = _handCursor;
+        }
+        else
+        {
+            if (_arrowCursor == 0)
+            {
+                _arrowCursor = NativeMethods.LoadCursorW(0, (nint)IdcArrow);
+            }
+
+            cursor = _arrowCursor;
+        }
+
+        if (cursor != 0)
+        {
+            NativeMethods.SetCursor(cursor);
         }
     }
 
