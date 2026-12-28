@@ -46,6 +46,10 @@ public sealed class SqliteHistoryStore : IHistoryStore
     private readonly bool _readOnly;
 
     private readonly bool _hasIntervalColumn;
+    private readonly Lock _statusCacheGate = new();
+    private StatusCounts? _statusCountsCache;
+    private long _statusQueryCount;
+    private long _statusEpoch;
     private SqliteConnection? _writer;
     private SqliteCommand? _cmdFrame;
     private SqliteCommand? _cmdSample;
@@ -250,6 +254,23 @@ public sealed class SqliteHistoryStore : IHistoryStore
         }
     }
 
+    private sealed record StatusCounts(
+        int Frames,
+        int Samples,
+        int Events,
+        int Lifecycle,
+        long? EarliestUnixMs,
+        long? LatestUnixMs,
+        int RetentionDays,
+        long MaxSizeBytes,
+        bool MinuteAggregation,
+        long Epoch,
+        long ComputedAtTickMs);
+
+    internal long StatusQueryCount => Interlocked.Read(ref _statusQueryCount);
+
+    private void InvalidateStatus() => Interlocked.Increment(ref _statusEpoch);
+
     public bool TryEnqueue(HistoryWriteBatch batch)
     {
         ArgumentNullException.ThrowIfNull(batch);
@@ -278,6 +299,7 @@ public sealed class SqliteHistoryStore : IHistoryStore
             }
 
             _queue.Enqueue(batch);
+            InvalidateStatus();
             _signal.Set();
         }
 
@@ -332,55 +354,91 @@ public sealed class SqliteHistoryStore : IHistoryStore
         cancellationToken.ThrowIfCancellationRequested();
         try
         {
-            using ReadConnectionLease lease = RentReadConnection();
-            SqliteConnection connection = lease.Connection;
-            long frames = 0;
-            long samples = 0;
-            long events = 0;
-            long lifecycle = 0;
-            long? earliest = null;
-            long? latest = null;
-            using SqliteCommand statusCommand = connection.CreateCommand();
-            statusCommand.CommandText = """
-                SELECT (SELECT COUNT(*) FROM frames),
-                       (SELECT COUNT(*) FROM process_samples),
-                       (SELECT COUNT(*) FROM process_samples_minute),
-                       (SELECT COUNT(*) FROM events),
-                       (SELECT COUNT(*) FROM process_lifecycle),
-                       (SELECT MIN(ts) FROM frames),
-                       (SELECT MAX(ts) FROM frames),
-                       (SELECT MIN(ts) FROM events),
-                       (SELECT MAX(ts) FROM events);
-                """;
-            using (SqliteDataReader reader = statusCommand.ExecuteReader())
+            long nowTick = Environment.TickCount64;
+            long epoch = Interlocked.Read(ref _statusEpoch);
+            StatusCounts? counts;
+            lock (_statusCacheGate)
             {
-                if (reader.Read())
+                counts = _statusCountsCache;
+                if (counts is not null && (counts.Epoch != epoch || nowTick - counts.ComputedAtTickMs > 1_000))
                 {
-                    frames = reader.IsDBNull(0) ? 0 : reader.GetInt64(0);
-                    long rawSamples = reader.IsDBNull(1) ? 0 : reader.GetInt64(1);
-                    long minuteSamples = reader.IsDBNull(2) ? 0 : reader.GetInt64(2);
-                    samples = rawSamples + minuteSamples;
-                    events = reader.IsDBNull(3) ? 0 : reader.GetInt64(3);
-                    lifecycle = reader.IsDBNull(4) ? 0 : reader.GetInt64(4);
-                    earliest = reader.IsDBNull(5) ? null : reader.GetInt64(5);
-                    latest = reader.IsDBNull(6) ? null : reader.GetInt64(6);
-                    long? eventEarliest = reader.IsDBNull(7) ? null : reader.GetInt64(7);
-                    long? eventLatest = reader.IsDBNull(8) ? null : reader.GetInt64(8);
-                    if (eventEarliest is { } ee && (earliest is null || ee < earliest))
-                    {
-                        earliest = ee;
-                    }
+                    counts = null;
+                }
+            }
 
-                    if (eventLatest is { } el && (latest is null || el > latest))
+            if (counts is null)
+            {
+                using ReadConnectionLease lease = RentReadConnection();
+                SqliteConnection connection = lease.Connection;
+                long frames = 0;
+                long samples = 0;
+                long events = 0;
+                long lifecycle = 0;
+                long? earliest = null;
+                long? latest = null;
+                using SqliteCommand statusCommand = connection.CreateCommand();
+                statusCommand.CommandText = """
+                    SELECT (SELECT COUNT(*) FROM frames),
+                           (SELECT COUNT(*) FROM process_samples),
+                           (SELECT COUNT(*) FROM process_samples_minute),
+                           (SELECT COUNT(*) FROM events),
+                           (SELECT COUNT(*) FROM process_lifecycle),
+                           (SELECT MIN(ts) FROM frames),
+                           (SELECT MAX(ts) FROM frames),
+                           (SELECT MIN(ts) FROM events),
+                           (SELECT MAX(ts) FROM events);
+                    """;
+                using (SqliteDataReader reader = statusCommand.ExecuteReader())
+                {
+                    if (reader.Read())
                     {
-                        latest = el;
+                        frames = reader.IsDBNull(0) ? 0 : reader.GetInt64(0);
+                        long rawSamples = reader.IsDBNull(1) ? 0 : reader.GetInt64(1);
+                        long minuteSamples = reader.IsDBNull(2) ? 0 : reader.GetInt64(2);
+                        samples = rawSamples + minuteSamples;
+                        events = reader.IsDBNull(3) ? 0 : reader.GetInt64(3);
+                        lifecycle = reader.IsDBNull(4) ? 0 : reader.GetInt64(4);
+                        earliest = reader.IsDBNull(5) ? null : reader.GetInt64(5);
+                        latest = reader.IsDBNull(6) ? null : reader.GetInt64(6);
+                        long? eventEarliest = reader.IsDBNull(7) ? null : reader.GetInt64(7);
+                        long? eventLatest = reader.IsDBNull(8) ? null : reader.GetInt64(8);
+                        if (eventEarliest is { } ee && (earliest is null || ee < earliest))
+                        {
+                            earliest = ee;
+                        }
+
+                        if (eventLatest is { } el && (latest is null || el > latest))
+                        {
+                            latest = el;
+                        }
+                    }
+                }
+
+                int computedRetentionDays = ReadMetaInt(connection, "retention_days", 7);
+                long computedMaxSize = ReadMetaLong(connection, "max_size_bytes", 2L * 1024 * 1024 * 1024);
+                bool computedMinuteAggregation = ReadMetaInt(connection, "minute_aggregation", 1) != 0;
+                counts = new StatusCounts(
+                    (int)Math.Min(int.MaxValue, frames),
+                    (int)Math.Min(int.MaxValue, samples),
+                    (int)Math.Min(int.MaxValue, events),
+                    (int)Math.Min(int.MaxValue, lifecycle),
+                    earliest,
+                    latest,
+                    computedRetentionDays,
+                    computedMaxSize,
+                    computedMinuteAggregation,
+                    epoch,
+                    Environment.TickCount64);
+                Interlocked.Increment(ref _statusQueryCount);
+                lock (_statusCacheGate)
+                {
+                    if (Interlocked.Read(ref _statusEpoch) == counts.Epoch)
+                    {
+                        _statusCountsCache = counts;
                     }
                 }
             }
 
-            int retentionDays = ReadMetaInt(connection, "retention_days", 7);
-            long maxSize = ReadMetaLong(connection, "max_size_bytes", 2L * 1024 * 1024 * 1024);
-            bool minuteAggregation = ReadMetaInt(connection, "minute_aggregation", 1) != 0;
             long dropped = Interlocked.Read(ref _droppedWrites);
             long failed = Interlocked.Read(ref _failedWrites);
             string? lastError = Volatile.Read(ref _lastWriteError);
@@ -388,18 +446,18 @@ public sealed class SqliteHistoryStore : IHistoryStore
                 Enabled: true,
                 DatabasePath: _dbPath,
                 SizeBytes: GetDatabaseSize(),
-                EarliestUnixMs: earliest,
-                LatestUnixMs: latest,
-                RetentionDays: retentionDays,
-                MaxSizeBytes: maxSize,
-                FrameCount: (int)Math.Min(int.MaxValue, frames),
-                SampleCount: (int)Math.Min(int.MaxValue, samples),
-                EventCount: (int)Math.Min(int.MaxValue, events),
-                LifecycleCount: (int)Math.Min(int.MaxValue, lifecycle),
+                EarliestUnixMs: counts.EarliestUnixMs,
+                LatestUnixMs: counts.LatestUnixMs,
+                RetentionDays: counts.RetentionDays,
+                MaxSizeBytes: counts.MaxSizeBytes,
+                FrameCount: counts.Frames,
+                SampleCount: counts.Samples,
+                EventCount: counts.Events,
+                LifecycleCount: counts.Lifecycle,
                 DroppedWrites: dropped,
                 LastError: lastError,
                 PartialData: dropped > 0 || failed > 0 || lastError is not null,
-                MinuteAggregation: minuteAggregation,
+                MinuteAggregation: counts.MinuteAggregation,
                 FailedWrites: failed,
                 RetriedWrites: Interlocked.Read(ref _retriedWrites)));
         }
@@ -917,6 +975,7 @@ public sealed class SqliteHistoryStore : IHistoryStore
                         ("@m", request.MaxSizeBytes.ToString(CultureInfo.InvariantCulture)),
                         ("@a", request.AggregateMinutes ? "1" : "0"));
                     ExecuteNonQuery(connection, "COMMIT;");
+                    InvalidateStatus();
                 }
                 catch
                 {
@@ -1028,6 +1087,7 @@ public sealed class SqliteHistoryStore : IHistoryStore
                 """, ("@keep", keepFromUnixMs), ("@raw", rawBeforeUnixMs));
             ExecuteNonQuery(connection, "DELETE FROM process_samples WHERE ts >= @keep AND ts < @raw;", ("@keep", keepFromUnixMs), ("@raw", rawBeforeUnixMs));
             ExecuteNonQuery(connection, "COMMIT;");
+            InvalidateStatus();
             return (frames, processes);
         }
         catch
@@ -1067,6 +1127,7 @@ public sealed class SqliteHistoryStore : IHistoryStore
                 int lifecycle = ExecuteNonQuery(connection, "DELETE FROM process_lifecycle;");
                 int events = ExecuteNonQuery(connection, "DELETE FROM events;");
                 ExecuteNonQuery(connection, "COMMIT;");
+                InvalidateStatus();
                 ExecuteNonQuery(connection, "PRAGMA wal_checkpoint(TRUNCATE);");
                 return ValueTask.FromResult(Result<HistoryDeleteResult>.Success(new HistoryDeleteResult(frames, samples, events, lifecycle)));
             }
@@ -1116,6 +1177,7 @@ public sealed class SqliteHistoryStore : IHistoryStore
                     ("@start", key.CreationTime100ns));
                 deleted += ExecuteNonQuery(connection, "DELETE FROM events WHERE top_pid = @pid AND top_start_utc = @start;", ("@pid", key.Pid), ("@start", key.CreationTime100ns));
                 ExecuteNonQuery(connection, "COMMIT;");
+                InvalidateStatus();
                 return ValueTask.FromResult(Result<int>.Success(deleted));
             }
             catch
@@ -1697,6 +1759,7 @@ public sealed class SqliteHistoryStore : IHistoryStore
 
             ExecuteNonQuery(_writer, "COMMIT;");
             committed = true;
+            InvalidateStatus();
         }
         finally
         {
@@ -1953,6 +2016,7 @@ public sealed class SqliteHistoryStore : IHistoryStore
                         ("@now", nowUnixMs));
                     events += ExecuteNonQuery(connection, "DELETE FROM events WHERE ts < @v;", ("@v", cutoff));
                     ExecuteNonQuery(connection, "COMMIT;");
+                    InvalidateStatus();
                 }
                 catch
                 {

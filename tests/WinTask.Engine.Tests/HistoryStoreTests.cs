@@ -180,6 +180,37 @@ public sealed class HistoryStoreTests : IDisposable
     }
 
     [Test]
+    public async Task Status_query_reuses_cache_until_data_changes()
+    {
+        Result<SqliteHistoryStore> opened = SqliteHistoryStore.TryOpen(DbPath);
+        await Assert.That(opened.IsSuccess).IsTrue();
+        await using SqliteHistoryStore store = opened.Value;
+        long baseTs = 1_800_300_000_000;
+        await store.AppendAsync(new HistoryWriteBatch(
+            new HistoryFramePoint(baseTs, 10, 40, 8000, 16000, 0, 0, 0, 0, 0, 0, 100),
+            [new HistoryProcessSample(baseTs, Key(1), "alpha", 10, 100, 0, 0, 0, ProcessPowerLevel.Low, 1.0)]));
+
+        Result<HistoryStatus> first = await store.GetStatusAsync();
+        await Assert.That(first.IsSuccess).IsTrue();
+        long afterFirst = store.StatusQueryCount;
+        await Assert.That(afterFirst).IsEqualTo(1L);
+
+        Result<HistoryStatus> second = await store.GetStatusAsync();
+        await Assert.That(second.IsSuccess).IsTrue();
+        await Assert.That(store.StatusQueryCount).IsEqualTo(1L).Because("unchanged status queries are served from the short cache");
+        await Assert.That(second.Value.SampleCount).IsEqualTo(first.Value.SampleCount);
+        await Assert.That(second.Value.FrameCount).IsEqualTo(first.Value.FrameCount);
+
+        await store.AppendAsync(new HistoryWriteBatch(
+            new HistoryFramePoint(baseTs + 1_000, 12, 41, 8000, 16000, 0, 0, 0, 0, 0, 0, 100),
+            [new HistoryProcessSample(baseTs + 1_000, Key(1), "alpha", 12, 100, 0, 0, 0, ProcessPowerLevel.Low, 1.0)]));
+        Result<HistoryStatus> third = await store.GetStatusAsync();
+        await Assert.That(store.StatusQueryCount).IsEqualTo(2L);
+        await Assert.That(third.Value.SampleCount).IsEqualTo(2);
+        await Assert.That(third.Value.FrameCount).IsEqualTo(2);
+    }
+
+    [Test]
     public async Task Store_downsamples_wide_ranges_and_marks_resolution()
     {
         Result<SqliteHistoryStore> opened = SqliteHistoryStore.TryOpen(DbPath);
