@@ -75,72 +75,72 @@ public sealed class DiagnosisService : IDiagnosisService, IDisposable
     private async ValueTask<DiagnosisReport> AnalyzeCoreAsync(ProcessKey? focusProcess, CancellationToken cancellationToken)
     {
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
-            try
+        try
+        {
+            long now = _timeProvider.GetUtcNow().ToUnixTimeMilliseconds();
+            using SnapshotLease? lease = _snapshots.AcquireLatest();
+            if (lease is null)
             {
-                long now = _timeProvider.GetUtcNow().ToUnixTimeMilliseconds();
-                using SnapshotLease? lease = _snapshots.AcquireLatest();
-                if (lease is null)
-                {
-                    DiagnosisReport empty = DiagnosisReport.Empty(now);
-                    Volatile.Write(ref _latest, empty);
-                    return empty;
-                }
-
-                ProcessSnapshot snapshot = lease.Snapshot;
-                long timestamp = snapshot.TimestampUnixMs > 0 ? snapshot.TimestampUnixMs : now;
-                var processes = new List<ProcessRow>(snapshot.Count);
-                ProcessColumns columns = snapshot.Columns;
-                for (int i = 0; i < snapshot.Count; i++)
-                {
-                    processes.Add(columns.Row(i).ToRow());
-                }
-
-                IReadOnlyList<LeakHint> leakHints = _historySettings.LeakHintsEnabled
-                    ? _leakDetector.Observe(snapshot, timestamp, _historySettings.IgnoredLeakKeys)
-                    : Array.Empty<LeakHint>();
-
-                IReadOnlyList<HistoryFramePoint> frames = Array.Empty<HistoryFramePoint>();
-                IReadOnlyList<HistoryProcessAggregate> historyProcesses = Array.Empty<HistoryProcessAggregate>();
-                bool historyAvailable = false;
-                if (_history is not null)
-                {
-                    Result<IReadOnlyList<HistoryFramePoint>> frameResult = await _history.QueryFramesAsync(
-                        new HistoryFrameQuery(timestamp - 299_000, timestamp + 1000, 120),
-                        cancellationToken).ConfigureAwait(false);
-                    if (frameResult.IsSuccess)
-                    {
-                        frames = frameResult.Value;
-                        historyAvailable = frames.Count > 0;
-                    }
-
-                    Result<IReadOnlyList<HistoryProcessAggregate>> processResult = await _history.QueryProcessesAsync(
-                        new HistoryProcessQuery(timestamp - 599_000, timestamp + 1000, 20),
-                        cancellationToken).ConfigureAwait(false);
-                    if (processResult.IsSuccess)
-                    {
-                        historyProcesses = processResult.Value;
-                    }
-                }
-
-                Dictionary<ProcessKey, WaitChainResult>? waitChains = null;
-                if (_waitChainProbe is not null && !_disposed)
-                {
-                    waitChains = await ProbeWaitChainsAsync(processes, focusProcess, cancellationToken).ConfigureAwait(false);
-                }
-
-                var input = new DiagnosisInput(
-                    timestamp,
-                    snapshot.System,
-                    processes,
-                    frames,
-                    historyProcesses,
-                    waitChains,
-                    leakHints,
-                    historyAvailable);
-                DiagnosisReport report = _engine.Analyze(input);
-                Volatile.Write(ref _latest, report);
-                return report;
+                DiagnosisReport empty = DiagnosisReport.Empty(now);
+                Volatile.Write(ref _latest, empty);
+                return empty;
             }
+
+            ProcessSnapshot snapshot = lease.Snapshot;
+            long timestamp = snapshot.TimestampUnixMs > 0 ? snapshot.TimestampUnixMs : now;
+            var processes = new List<ProcessRow>(snapshot.Count);
+            ProcessColumns columns = snapshot.Columns;
+            for (int i = 0; i < snapshot.Count; i++)
+            {
+                processes.Add(columns.Row(i).ToRow());
+            }
+
+            IReadOnlyList<LeakHint> leakHints = _historySettings.LeakHintsEnabled
+                ? _leakDetector.Observe(snapshot, timestamp, _historySettings.IgnoredLeakKeys)
+                : Array.Empty<LeakHint>();
+
+            IReadOnlyList<HistoryFramePoint> frames = Array.Empty<HistoryFramePoint>();
+            IReadOnlyList<HistoryProcessAggregate> historyProcesses = Array.Empty<HistoryProcessAggregate>();
+            bool historyAvailable = false;
+            if (_history is not null)
+            {
+                Result<IReadOnlyList<HistoryFramePoint>> frameResult = await _history.QueryFramesAsync(
+                    new HistoryFrameQuery(timestamp - 299_000, timestamp + 1000, 120),
+                    cancellationToken).ConfigureAwait(false);
+                if (frameResult.IsSuccess)
+                {
+                    frames = frameResult.Value;
+                    historyAvailable = frames.Count > 0;
+                }
+
+                Result<IReadOnlyList<HistoryProcessAggregate>> processResult = await _history.QueryProcessesAsync(
+                    new HistoryProcessQuery(timestamp - 599_000, timestamp + 1000, 20),
+                    cancellationToken).ConfigureAwait(false);
+                if (processResult.IsSuccess)
+                {
+                    historyProcesses = processResult.Value;
+                }
+            }
+
+            Dictionary<ProcessKey, WaitChainResult>? waitChains = null;
+            if (_waitChainProbe is not null && !_disposed)
+            {
+                waitChains = await ProbeWaitChainsAsync(processes, focusProcess, cancellationToken).ConfigureAwait(false);
+            }
+
+            var input = new DiagnosisInput(
+                timestamp,
+                snapshot.System,
+                processes,
+                frames,
+                historyProcesses,
+                waitChains,
+                leakHints,
+                historyAvailable);
+            DiagnosisReport report = _engine.Analyze(input);
+            Volatile.Write(ref _latest, report);
+            return report;
+        }
         finally
         {
             _gate.Release();
