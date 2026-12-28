@@ -2547,7 +2547,7 @@ GPU 引擎视图：单引擎 || GPU engine view: Single-engine
 不再对此进程显示该提示（可在 设置 → 历史 中恢复） || Hide this hint for this process (restore it in Settings → History)
 按 Work Unit、应用包/AUMID、受控进程树与规范化路径统一分组，或按可执行文件名分组。 || Group by Work Unit, package/AUMID, controlled process tree, and normalized path, or by executable name.
 统一分组（推荐） || Unified grouping (recommended)
-统一分组优先采用 Work Unit 归属与应用包/AUMID，再按有效父子链与完整路径聚合；系统宿主和独立窗口应用不合并。统一列表仅隐藏分区标题。 || Unified grouping prioritizes Work Unit ownership and package/AUMID identity, then valid parent links and full paths; system hosts and separately windowed apps are not merged. The unified list only hides section headers.
+默认以列表视图显示（不分组）；切换至应用视图后按以下规则分组：统一分组优先采用 Work Unit 归属与应用包/AUMID，再按有效父子链与完整路径聚合；系统宿主和独立窗口应用不合并。统一列表仅隐藏分区标题。 || The default view is a flat list (ungrouped); switching to the Apps view groups processes by these rules: unified grouping prioritizes Work Unit ownership and package/AUMID identity, then valid parent links and full paths; system hosts and separately windowed apps are not merged. The unified list only hides section headers.
 按统一分组规则聚合显示进程。 || Group and show processes with the unified grouping rules.
 页面不可用 || Page unavailable
 无法显示此页面，请从顶部标签切换其他页面。 || This page cannot be displayed. Switch pages from the tabs at the top.

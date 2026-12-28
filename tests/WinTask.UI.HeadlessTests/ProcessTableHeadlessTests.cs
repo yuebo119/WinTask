@@ -105,6 +105,13 @@ public sealed class ProcessTableHeadlessTests
         return settings;
     }
 
+    private static AppSettings ChineseAppsSettings()
+    {
+        AppSettings settings = ChineseSettings();
+        settings.ProcessTable.ViewMode = ProcessViewMode.Apps;
+        return settings;
+    }
+
     private static ProcessTable CreateTable(ProcessViewRow[] rows, ProcessViewMode mode = ProcessViewMode.List, string? search = null)
     {
         ProcessRow[] data = ProcessRowFactory.CreateSynthetic(1000);
@@ -1092,7 +1099,7 @@ public sealed class ProcessTableHeadlessTests
         AppRuntime runtime = CreateRuntime(snapshotSource: new TreeProcessSource());
         await runtime.Sampler.SampleOnceAsync();
         await runtime.Sampler.SampleOnceAsync();
-        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseAppsSettings(), AutoRefresh = false };
         var host = new UiHost(page, 1240, 800);
         page.RefreshNow();
         host.RunFrames(20);
@@ -1147,11 +1154,19 @@ public sealed class ProcessTableHeadlessTests
         page.RefreshNow();
         host.RunFrames(20);
         AppModel model = page.Model!;
+        model.AutoSave = false;
         string alphaKey = Grouping.PathKeyFor(@"C:\Apps\alpha.exe", 1);
         string betaKey = Grouping.PathKeyFor(@"C:\Apps\beta.exe", 1);
         string winprocKey = Grouping.PathKeyFor(@"C:\Windows\System32\winproc.exe", 1);
 
         ProcessViewRow[] rows = model.BuildViewRows();
+        await Assert.That(model.Settings.ProcessTable.ViewMode).IsEqualTo(ProcessViewMode.List);
+        await Assert.That(rows.Any(r => r.IsSection || r.IsGroup)).IsFalse().Because("the default process list is flat and ungrouped");
+        await Assert.That(rows.Count(r => r.IsProcess)).IsGreaterThan(0);
+
+        model.SetViewMode(ProcessViewMode.Apps);
+        host.RunFrames(20);
+        rows = model.BuildViewRows();
         string[] sectionKeys = rows.Where(r => r.IsSection).Select(r => r.GroupKey).ToArray();
         await Assert.That(string.Join(",", sectionKeys)).IsEqualTo("section:apps,section:background,section:windows");
         await Assert.That(rows.Where(r => r.IsSection).All(r => r.IsExpanded)).IsTrue().Because("the three top-level sections start expanded");
@@ -1175,7 +1190,7 @@ public sealed class ProcessTableHeadlessTests
         AppRuntime runtime = CreateRuntime(snapshotSource: new FoldSectionsProcessSource());
         await runtime.Sampler.SampleOnceAsync();
         await runtime.Sampler.SampleOnceAsync();
-        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseAppsSettings(), AutoRefresh = false };
         var host = new UiHost(page, 1240, 800);
         page.RefreshNow();
         host.RunFrames(20);
@@ -1226,7 +1241,7 @@ public sealed class ProcessTableHeadlessTests
         AppRuntime runtime = CreateRuntime(snapshotSource: new FoldSectionsProcessSource());
         await runtime.Sampler.SampleOnceAsync();
         await runtime.Sampler.SampleOnceAsync();
-        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseAppsSettings(), AutoRefresh = false };
         var host = new UiHost(page, 1240, 800);
         page.RefreshNow();
         host.RunFrames(20);
@@ -8779,7 +8794,7 @@ public sealed class ProcessTableHeadlessTests
 
         await Assert.That(runtime.Metadata.Count).IsEqualTo(5);
         await runtime.Sampler.SampleOnceAsync();
-        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseAppsSettings(), AutoRefresh = false };
         var host = new UiHost(page, 1240, 800);
         page.RefreshNow();
         host.RunFrames(20);
@@ -8889,7 +8904,7 @@ public sealed class ProcessTableHeadlessTests
         }
 
         await runtime.Sampler.SampleOnceAsync();
-        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseAppsSettings(), AutoRefresh = false };
         var host = new UiHost(page, 1240, 800);
         page.RefreshNow();
         host.RunFrames(20);
@@ -8927,7 +8942,7 @@ public sealed class ProcessTableHeadlessTests
         }
 
         await runtime.Sampler.SampleOnceAsync();
-        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseAppsSettings(), AutoRefresh = false };
         var host = new UiHost(page, 1240, 800);
         page.RefreshNow();
         host.RunFrames(20);
@@ -8960,7 +8975,7 @@ public sealed class ProcessTableHeadlessTests
         AppRuntime runtime = CreateRuntime(snapshotSource: new PackagedProcessSource(), metadataResolver: metadataResolver);
         await runtime.Sampler.SampleOnceAsync();
         await runtime.Sampler.SampleOnceAsync();
-        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseAppsSettings(), AutoRefresh = false };
         var host = new UiHost(page, 1240, 800);
         page.RefreshNow();
         host.RunFrames(20);
@@ -12862,7 +12877,7 @@ public sealed class ProcessTableHeadlessTests
         AppRuntime runtime = CreateRuntime(snapshotSource: new TreeProcessSource());
         await runtime.Sampler.SampleOnceAsync();
         await runtime.Sampler.SampleOnceAsync();
-        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseAppsSettings(), AutoRefresh = false };
         var host = new UiHost(page, 1240, 800);
         page.RefreshNow();
         host.RunFrames(20);
@@ -13551,7 +13566,7 @@ public sealed class ProcessTableHeadlessTests
         AppRuntime runtime = CreateRuntime(snapshotSource: new TreeProcessSource());
         await runtime.Sampler.SampleOnceAsync();
         await runtime.Sampler.SampleOnceAsync();
-        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseAppsSettings(), AutoRefresh = false };
         var host = new UiHost(page, 1240, 800);
         page.RefreshNow();
         host.RunFrames(10);
@@ -13611,7 +13626,7 @@ public sealed class ProcessTableHeadlessTests
         AppRuntime runtime = CreateRuntime(snapshotSource: new WorkUnitUiProcessSource(), workUnitSource: ownership);
         await runtime.Sampler.SampleOnceAsync();
         await runtime.Sampler.SampleOnceAsync();
-        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseAppsSettings(), AutoRefresh = false };
         var host = new UiHost(page, 1240, 800);
         page.RefreshNow();
         host.RunFrames(20);
@@ -13660,7 +13675,7 @@ public sealed class ProcessTableHeadlessTests
 
         await Assert.That(runtime.Metadata.Count).IsEqualTo(2);
         await runtime.Sampler.SampleOnceAsync();
-        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseAppsSettings(), AutoRefresh = false };
         var host = new UiHost(page, 1240, 800);
         page.RefreshNow();
         host.RunFrames(20);

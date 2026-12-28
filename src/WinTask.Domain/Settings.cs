@@ -252,7 +252,7 @@ public sealed class PerformanceSettings
 /// <summary>Process table category (columns, sort, view mode, selected page).</summary>
 public sealed class ProcessTableSettings
 {
-    public ProcessViewMode ViewMode { get; set; } = ProcessViewMode.Apps;
+    public ProcessViewMode ViewMode { get; set; } = ProcessViewMode.List;
 
     /// <summary>Apps-view grouping rule; defaults to app identity + process tree.</summary>
     public ProcessGroupingMode GroupingMode { get; set; } = ProcessGroupingMode.AppIdentityTree;
@@ -475,7 +475,7 @@ public sealed class AppSettings
 
         if (!Enum.IsDefined(ProcessTable.ViewMode))
         {
-            ProcessTable.ViewMode = ProcessViewMode.Apps;
+            ProcessTable.ViewMode = ProcessViewMode.List;
         }
 
         if (!Enum.IsDefined(ProcessTable.SortKey))
