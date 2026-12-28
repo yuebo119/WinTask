@@ -84,7 +84,7 @@ internal interface ISourceWorker : IDisposable
 
     void Start();
 
-    void Trigger(long tickSequence, double budgetMs, long tickStartMonotonicMs);
+    void Trigger(long tickSequence, double budgetMs, long tickStartMonotonicMs, double cutoffMs = 0d);
 
     void RequestBaselineReset();
 

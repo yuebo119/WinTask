@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Threading;
 using System.Threading.Tasks;
 using WinTask.Domain;
 using WinTask.Storage;
@@ -568,6 +569,45 @@ public sealed class StorageTests : IDisposable
         await Assert.That(result.Error!.Code).IsEqualTo(WinTaskErrorCodes.InvalidArgument);
         await Assert.That(store.Load().Appearance.Theme).IsEqualTo(AppTheme.Dark);
         await Assert.That(Directory.GetFiles(_directory, "*.tmp-*")).IsEmpty();
+    }
+
+    [Test]
+    public async Task Settings_store_flush_waits_latest_snapshot_and_cancel_only_stops_observer()
+    {
+        string path = PathFor("settings-flush.json");
+        var store = new SettingsStore(path) { WriteDelayMs = 120 };
+        var settings = new AppSettings();
+        settings.Appearance.Theme = AppTheme.Dark;
+        ValueTask<Result<AppSettings>> first = store.SaveAsync(settings);
+        await Task.Delay(10);
+        settings.Appearance.Theme = AppTheme.Light;
+        ValueTask<Result<AppSettings>> second = store.SaveAsync(settings);
+        await store.FlushAsync().WaitAsync(TimeSpan.FromSeconds(5));
+        await Assert.That((await first).IsSuccess).IsTrue();
+        await Assert.That((await second).IsSuccess).IsTrue();
+        await Assert.That(store.Load().Appearance.Theme).IsEqualTo(AppTheme.Light);
+        await Assert.That(Directory.GetFiles(_directory, "*.tmp-*")).IsEmpty();
+
+        string cancelPath = PathFor("settings-flush-cancel.json");
+        var cancelStore = new SettingsStore(cancelPath) { WriteDelayMs = 250 };
+        var secondSettings = new AppSettings();
+        ValueTask<Result<AppSettings>> pendingSave = cancelStore.SaveAsync(secondSettings);
+        using var cancellation = new CancellationTokenSource(25);
+        bool canceled = false;
+        try
+        {
+            await cancelStore.FlushAsync(cancellation.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            canceled = true;
+        }
+
+        await Assert.That(canceled).IsTrue();
+        Result<AppSettings> saved = await pendingSave.AsTask().WaitAsync(TimeSpan.FromSeconds(5));
+        await Assert.That(saved.IsSuccess).IsTrue();
+        await cancelStore.FlushAsync().WaitAsync(TimeSpan.FromSeconds(5));
+        await Assert.That(File.Exists(cancelPath)).IsTrue();
     }
 
     [Test]

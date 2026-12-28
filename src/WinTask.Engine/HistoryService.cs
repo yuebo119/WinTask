@@ -178,6 +178,18 @@ public sealed class HistoryService : IHistoryService, IAsyncDisposable
         return await MeasureQueryAsync(_store.QueryEventsAsync(query, cancellationToken)).ConfigureAwait(false);
     }
 
+    /// <summary>Diagnostics: occupied slots in the in-memory hot history ring.</summary>
+    public int HotRingSlots => _recorder?.Hot.Count ?? 0;
+
+    /// <summary>Diagnostics: hot-ring slots currently owning an allocated sample array.</summary>
+    public int HotRingAllocatedArrays => _recorder?.Hot.AllocatedSampleArrayCount ?? 0;
+
+    /// <summary>Diagnostics: total pooled history sample struct capacity in the hot ring.</summary>
+    public long HotRingAllocatedSampleCapacity => _recorder?.Hot.AllocatedSampleCapacity ?? 0;
+
+    /// <summary>Diagnostics: reusable warm-accumulator objects currently pooled.</summary>
+    public int WarmAccumulatorPoolCount => _recorder?.AccumulatorPoolCount ?? 0;
+
     public IReadOnlyList<HistoryFramePoint> QueryHotFrames(long fromUnixMs, long toUnixMs) =>
         _recorder?.Hot.QueryFrames(fromUnixMs, toUnixMs) ?? Array.Empty<HistoryFramePoint>();
 
@@ -341,6 +353,9 @@ public sealed class HistoryService : IHistoryService, IAsyncDisposable
     private long _hotHits;
     private long _hotMisses;
 
+    /// <summary>Allows tests/diagnostics to force the SQLite path without changing query semantics.</summary>
+    public bool HotQueryEnabled { get; set; } = true;
+
     /// <summary>Number of history queries served directly from the in-memory ring.</summary>
     public long HotHitCount => Interlocked.Read(ref _hotHits);
 
@@ -351,7 +366,7 @@ public sealed class HistoryService : IHistoryService, IAsyncDisposable
     {
         frames = null;
         HotHistoryRing? hot = _recorder?.Hot;
-        if (!CanServeHot(hot, query.FromUnixMs, query.ToUnixMs, requireSamples: false))
+        if (!HotQueryEnabled || !CanServeHot(hot, query.FromUnixMs, query.ToUnixMs, requireSamples: false))
         {
             Interlocked.Increment(ref _hotMisses);
             return false;
@@ -366,7 +381,7 @@ public sealed class HistoryService : IHistoryService, IAsyncDisposable
     {
         processes = null;
         HotHistoryRing? hot = _recorder?.Hot;
-        if (!CanServeHot(hot, query.FromUnixMs, query.ToUnixMs, requireSamples: true))
+        if (!HotQueryEnabled || !CanServeHot(hot, query.FromUnixMs, query.ToUnixMs, requireSamples: true))
         {
             Interlocked.Increment(ref _hotMisses);
             return false;
@@ -381,7 +396,7 @@ public sealed class HistoryService : IHistoryService, IAsyncDisposable
     {
         samples = null;
         HotHistoryRing? hot = _recorder?.Hot;
-        if (!CanServeHot(hot, query.FromUnixMs, query.ToUnixMs, requireSamples: true))
+        if (!HotQueryEnabled || !CanServeHot(hot, query.FromUnixMs, query.ToUnixMs, requireSamples: true))
         {
             Interlocked.Increment(ref _hotMisses);
             return false;
@@ -398,7 +413,8 @@ public sealed class HistoryService : IHistoryService, IAsyncDisposable
     {
         batch = null;
         HotHistoryRing? hot = _recorder?.Hot;
-        if (query.ToUnixMs <= query.FromUnixMs
+        if (!HotQueryEnabled
+            || query.ToUnixMs <= query.FromUnixMs
             || !CanServeHot(hot, query.FromUnixMs, query.ToUnixMs, requireSamples: true))
         {
             Interlocked.Increment(ref _hotMisses);
@@ -437,14 +453,19 @@ public sealed class HistoryService : IHistoryService, IAsyncDisposable
         }
 
         // Coverage is based on the actual retained time range rather than a fixed 600 s constant:
-        // sparse sampling can cover far more wall time in the same 600-frame ring.
+        // sparse sampling can cover far more wall time in the same 600-frame ring. Hot frames are
+        // only recorded from fresh NT-base snapshots; truncated process sets must fall back to SQL.
         long? oldest = hot.OldestTimestampUnixMs;
-        if (oldest is null || fromUnixMs < oldest.Value)
+        long? newest = hot.NewestTimestampUnixMs;
+        if (oldest is null || newest is null || fromUnixMs < oldest.Value)
         {
             return false;
         }
 
-        return !requireSamples || !hot.HasTruncatedSamples;
+        // The query end may extend past newest (e.g. diagnosis now+1000 ms) because the hot ring
+        // and the durable store share the same latest recorded sample; only the start boundary
+        // determines whether older persistent rows could be missing from memory.
+        return newest.Value >= oldest.Value && (!requireSamples || !hot.HasTruncatedSamples);
     }
 
     private async Task MaintenanceLoopAsync()

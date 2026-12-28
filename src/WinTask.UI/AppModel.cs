@@ -395,6 +395,15 @@ public sealed partial class AppModel
     private long _noticeSequence;
     private int _disposed;
     private CancellationTokenSource? _updateCancellation;
+    private readonly CancellationTokenSource _lifecycleCts = new();
+    private long _updateDownloadGeneration;
+    private long _updateInstallGeneration;
+    private long _settingsSaveGeneration;
+    private CancellationTokenSource? _occupancyCancellation;
+    private CancellationTokenSource? _windowPickerCancellation;
+    private long _windowPickerGeneration;
+    private long _advancedQueryId;
+    private long _detailMetadataQueryId;
     private UpdateRelease? _pendingRelease;
     private PreparedUpdate? _preparedUpdate;
     private ProcessKey? _detailHistoryKey;
@@ -539,9 +548,22 @@ public sealed partial class AppModel
         }
 
         Icons.IconsUpdated -= OnIconsUpdated;
+        Icons.Dispose();
+        Interlocked.Increment(ref _updateDownloadGeneration);
+        Interlocked.Increment(ref _updateInstallGeneration);
+        _lifecycleCts.Cancel();
+        _lifecycleCts.Dispose();
         _updateCancellation?.Cancel();
         _updateCancellation?.Dispose();
         _updateCancellation = null;
+        _occupancyQueryId++;
+        _occupancyCancellation?.Cancel();
+        _occupancyCancellation?.Dispose();
+        _occupancyCancellation = null;
+        _windowPickerGeneration++;
+        _windowPickerCancellation?.Cancel();
+        _windowPickerCancellation?.Dispose();
+        _windowPickerCancellation = null;
         lock (_refreshGate)
         {
             _retiredSnapshotLease?.Dispose();
@@ -836,7 +858,12 @@ public sealed partial class AppModel
             long received = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
             if (snapshot.Sequence != _lastHistorySequence)
             {
-                History.Append(snapshot.System, Runtime.Hardware.Cached.Battery, snapshot.SourceStates);
+                History.Append(
+                    snapshot.System,
+                    Runtime.Hardware.Cached.Battery,
+                    snapshot.SourceStates,
+                    snapshot.TimestampUnixMs,
+                    snapshot.Sequence);
                 _lastHistorySequence = snapshot.Sequence;
             }
             ProcessGroupingMode groupingMode = Settings.ProcessTable.GroupingMode;
@@ -1235,7 +1262,13 @@ public sealed partial class AppModel
     public void SetPage(AppPage page)
     {
         AppPage previousPage = Ui.Peek().Page;
-        UpdateUi(s => s with { Page = page, ContextMenu = null, AppMenuOpen = false, ClassicMenu = null, PaletteOpen = false, GpuEngineMenuAdapter = -1, GpuEngineMenuSlot = -1 });
+        bool leavingHistory = previousPage == AppPage.History && page != AppPage.History;
+        UpdateUi(s => s with { Page = page, ContextMenu = null, AppMenuOpen = false, ClassicMenu = null, PaletteOpen = false, GpuEngineMenuAdapter = -1, GpuEngineMenuSlot = -1, HistoryReplayAtUnixMs = leavingHistory ? null : s.HistoryReplayAtUnixMs });
+        if (leavingHistory)
+        {
+            ReleaseHistoryPageState();
+        }
+
         Settings.ProcessTable.SelectedPage = page;
         if (previousPage != page)
         {
@@ -1684,6 +1717,7 @@ public sealed partial class AppModel
     {
         _detailWindowsKey = null;
         _detailServicesKey = null;
+        Interlocked.Increment(ref _detailMetadataQueryId);
         Interlocked.Increment(ref _detailSignatureQueryId);
         Interlocked.Increment(ref _detailWaitChainQueryId);
         Interlocked.Increment(ref _detailVirtualizationQueryId);
@@ -1707,10 +1741,15 @@ public sealed partial class AppModel
 
     public async Task LoadMetadataAsync(ProcessKey key)
     {
+        long requestId = Interlocked.Increment(ref _detailMetadataQueryId);
+        var context = new RequestContext(requestId, 0, key, CancellationToken.None);
         try
         {
             Result<ProcessMetadata> result = await Runtime.Metadata.GetOrResolveAsync(key).ConfigureAwait(false);
-            if (Ui.Peek().DetailKey != key)
+            ProcessKey? currentKey = Ui.Peek().DetailKey;
+            if (Volatile.Read(ref _detailMetadataQueryId) != requestId
+                || !context.IsCurrent(requestId, 0, currentKey)
+                || Ui.Peek().DetailKey != key)
             {
                 return;
             }
@@ -1728,7 +1767,10 @@ public sealed partial class AppModel
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            Ui.Update(s => s.DetailKey == key ? s with { DetailMetadataError = "元数据解析失败" } : s);
+            if (Volatile.Read(ref _detailMetadataQueryId) == requestId && Ui.Peek().DetailKey == key)
+            {
+                Ui.Update(s => s.DetailKey == key ? s with { DetailMetadataError = "元数据解析失败" } : s);
+            }
         }
     }
 
@@ -1746,8 +1788,36 @@ public sealed partial class AppModel
     public void OpenClassicMenu(string menu) =>
         Ui.Update(s => s with { ClassicMenu = s.ClassicMenu == menu ? null : menu, AppMenuOpen = false, ContextMenu = null });
 
+    /// <summary>
+    /// Single authoritative reset for mutually exclusive top-level modal surfaces. Every open
+    /// path starts from this state so two dialogs/popups can never be visible at the same time;
+    /// Esc handling then unwinds exactly the one active modal before falling back to pages.
+    /// </summary>
+    private static UiState ClearModals(UiState s) => s with
+    {
+        PaletteOpen = false,
+        SettingsOpen = false,
+        SettingsWarningHistoryExpanded = false,
+        LegalDocument = null,
+        ShortcutsOpen = false,
+        NewTaskOpen = false,
+        ColumnDialogOpen = false,
+        FileOccupancyOpen = false,
+        FileOccupancyBusy = false,
+        AdvancedKey = null,
+        AdvancedOptions = null,
+        AdvancedError = null,
+        UpdatePromptOpen = false,
+        Confirm = null,
+        ActionConfirm = null,
+        WindowPickerActive = false,
+        ContextMenu = null,
+        AppMenuOpen = false,
+        ClassicMenu = null,
+    };
+
     public void OpenSettings(string category = "appearance") =>
-        Ui.Update(s => s with { SettingsOpen = true, SettingsCategory = category, SettingsWarningHistoryExpanded = false, LegalDocument = null, ContextMenu = null, AppMenuOpen = false, ClassicMenu = null });
+        Ui.Update(s => ClearModals(s) with { SettingsOpen = true, SettingsCategory = category });
 
     public void CloseSettings() => Ui.Update(s => s with { SettingsOpen = false, SettingsWarningHistoryExpanded = false, LegalDocument = null });
 
@@ -1789,7 +1859,22 @@ public sealed partial class AppModel
     }
 
     public void OpenLegalDocument(LegalDocumentKind document) =>
-        Ui.Update(s => s with { LegalDocument = document, ContextMenu = null, AppMenuOpen = false, ClassicMenu = null });
+        Ui.Update(s =>
+        {
+            // Legal documents are a subordinate dialog of Settings: keep the Settings layer
+            // underneath so closing the document returns to the About page.
+            bool settingsOpen = s.SettingsOpen;
+            string category = s.SettingsCategory;
+            bool warningExpanded = s.SettingsWarningHistoryExpanded;
+            UiState cleared = ClearModals(s);
+            return cleared with
+            {
+                LegalDocument = document,
+                SettingsOpen = settingsOpen,
+                SettingsCategory = category,
+                SettingsWarningHistoryExpanded = warningExpanded,
+            };
+        });
 
     public void CloseLegalDocument() => UpdateUi(s => s with { LegalDocument = null });
 
@@ -1837,12 +1922,12 @@ public sealed partial class AppModel
     }
 
     public void OpenShortcuts() =>
-        Ui.Update(s => s with { ShortcutsOpen = true, ContextMenu = null, AppMenuOpen = false, ClassicMenu = null });
+        Ui.Update(s => ClearModals(s) with { ShortcutsOpen = true });
 
     public void CloseShortcuts() => UpdateUi(s => s with { ShortcutsOpen = false });
 
     public void OpenNewTask() =>
-        Ui.Update(s => s with { NewTaskOpen = true, NewTaskPath = string.Empty, NewTaskArgs = string.Empty, ContextMenu = null, AppMenuOpen = false, ClassicMenu = null });
+        Ui.Update(s => ClearModals(s) with { NewTaskOpen = true, NewTaskPath = string.Empty, NewTaskArgs = string.Empty });
 
     public void CloseNewTask() => UpdateUi(s => s with { NewTaskOpen = false });
 
@@ -1924,27 +2009,93 @@ public sealed partial class AppModel
         _ = SaveSettingsAsync();
     }
 
-    public async Task SaveSettingsAsync()
+    public async Task<bool> SaveSettingsAsync(CancellationToken cancellationToken = default)
     {
         if (!AutoSave)
         {
-            return;
+            return true;
         }
 
-        await _saveGate.WaitAsync().ConfigureAwait(false);
+        long generation = Interlocked.Increment(ref _settingsSaveGeneration);
+        ValueTask<Result<AppSettings>> pending;
         try
         {
-            Result<AppSettings> result = await Runtime.SettingsStore.SaveAsync(Settings).ConfigureAwait(false);
-            LastSettingsSaveError = result.IsSuccess ? null : result.Error?.Message ?? "设置保存失败";
+            // Capture the immutable snapshot on the caller thread before any await; later UI
+            // mutations cannot leak into the snapshot that is about to be written.
+            pending = Runtime.SettingsStore.SaveAsync(Settings, cancellationToken);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            if (generation == Volatile.Read(ref _settingsSaveGeneration))
+            {
+                LastSettingsSaveError = ex.GetType().Name;
+            }
+
+            return false;
+        }
+
+        bool success = false;
+        await _saveGate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+        try
+        {
+            Result<AppSettings> result = await pending.ConfigureAwait(false);
+            success = result.IsSuccess;
+            if (generation == Volatile.Read(ref _settingsSaveGeneration))
+            {
+                LastSettingsSaveError = result.IsSuccess ? null : result.Error?.Message ?? "设置保存失败";
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            if (generation == Volatile.Read(ref _settingsSaveGeneration))
+            {
+                LastSettingsSaveError = "设置保存已取消";
+            }
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             // Persistence failures are non-fatal; defaults remain in memory and the error is observable.
-            LastSettingsSaveError = ex.GetType().Name;
+            if (generation == Volatile.Read(ref _settingsSaveGeneration))
+            {
+                LastSettingsSaveError = ex.GetType().Name;
+            }
         }
         finally
         {
             _saveGate.Release();
+        }
+
+        return success;
+    }
+
+    /// <summary>
+    /// Captures the current settings snapshot and waits up to <paramref name="timeout"/> for it
+    /// (and any coalesced earlier save) to reach disk. Returns false on timeout or write failure;
+    /// <see cref="LastSettingsSaveError"/> stays observable.
+    /// </summary>
+    public async Task<bool> FlushSettingsAsync(TimeSpan timeout)
+    {
+        if (!AutoSave)
+        {
+            return true;
+        }
+
+        Task<bool> save = SaveSettingsAsync();
+        Task delay = Task.Delay(timeout < TimeSpan.Zero ? TimeSpan.Zero : timeout);
+        if (await Task.WhenAny(save, delay).ConfigureAwait(false) != save)
+        {
+            LastSettingsSaveError = "设置保存超时";
+            return false;
+        }
+
+        try
+        {
+            return await save.ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            LastSettingsSaveError = ex.GetType().Name;
+            return false;
         }
     }
 
@@ -2133,12 +2284,12 @@ public sealed partial class AppModel
                 }
                 else
                 {
-                    UpdateUi(s => s with { UpdatePromptOpen = true });
+                    UpdateUi(s => ClearModals(s) with { UpdatePromptOpen = true });
                 }
 
                 break;
             case UpdateUiPhase.Downloading:
-                UpdateUi(s => s with { UpdatePromptOpen = true });
+                UpdateUi(s => ClearModals(s) with { UpdatePromptOpen = true });
                 break;
             case UpdateUiPhase.Failed:
                 if (_pendingRelease is not null)
@@ -2169,13 +2320,21 @@ public sealed partial class AppModel
             return;
         }
 
+        long requestId = Interlocked.Increment(ref _updateDownloadGeneration);
+        _updateCancellation?.Cancel();
         _updateCancellation?.Dispose();
-        _updateCancellation = new CancellationTokenSource();
-        CancellationToken token = _updateCancellation.Token;
+        var cts = new CancellationTokenSource();
+        _updateCancellation = cts;
+        CancellationToken token = cts.Token;
         UpdateUi(s => s with { UpdatePhase = UpdateUiPhase.Downloading, UpdateProgressPercent = 0, UpdateStatus = "正在下载更新 0%" });
         int lastPercent = -1;
         var progress = new InlineProgress(percent =>
         {
+            if (Volatile.Read(ref _updateDownloadGeneration) != requestId || token.IsCancellationRequested)
+            {
+                return;
+            }
+
             int clamped = Math.Clamp(percent, 0, 100);
             if (clamped == lastPercent)
             {
@@ -2194,7 +2353,16 @@ public sealed partial class AppModel
         try
         {
             Result<PreparedUpdate> result = await Runtime.Updates.DownloadUpdateAsync(release, progress, token).ConfigureAwait(false);
-            if (result.IsSuccess)
+            if (Volatile.Read(ref _updateDownloadGeneration) != requestId)
+            {
+                return;
+            }
+
+            if (token.IsCancellationRequested || result.Error?.Code == WinTaskErrorCodes.Cancelled)
+            {
+                UpdateUi(s => s with { UpdatePhase = UpdateUiPhase.Available, UpdateProgressPercent = 0, UpdateStatus = "已取消下载" });
+            }
+            else if (result.IsSuccess)
             {
                 _preparedUpdate = result.Value;
                 UpdateUi(s => s with
@@ -2209,10 +2377,6 @@ public sealed partial class AppModel
                 });
                 ShowToast("更新已下载并校验完成", NoticeKind.Success);
             }
-            else if (result.Error?.Code == WinTaskErrorCodes.Cancelled)
-            {
-                UpdateUi(s => s with { UpdatePhase = UpdateUiPhase.Available, UpdateProgressPercent = 0, UpdateStatus = "已取消下载" });
-            }
             else
             {
                 string message = result.Error?.Message ?? "更新下载失败";
@@ -2222,17 +2386,27 @@ public sealed partial class AppModel
         }
         catch (OperationCanceledException)
         {
-            UpdateUi(s => s with { UpdatePhase = UpdateUiPhase.Available, UpdateProgressPercent = 0, UpdateStatus = "已取消下载" });
+            if (Volatile.Read(ref _updateDownloadGeneration) == requestId)
+            {
+                UpdateUi(s => s with { UpdatePhase = UpdateUiPhase.Available, UpdateProgressPercent = 0, UpdateStatus = "已取消下载" });
+            }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            UpdateUi(s => s with { UpdatePhase = UpdateUiPhase.Failed, UpdateStatus = "更新下载失败，请稍后重试" });
-            ShowToast("更新下载失败，请稍后重试", NoticeKind.Warning);
+            if (Volatile.Read(ref _updateDownloadGeneration) == requestId)
+            {
+                UpdateUi(s => s with { UpdatePhase = UpdateUiPhase.Failed, UpdateStatus = "更新下载失败，请稍后重试" });
+                ShowToast("更新下载失败，请稍后重试", NoticeKind.Warning);
+            }
         }
         finally
         {
-            _updateCancellation?.Dispose();
-            _updateCancellation = null;
+            if (ReferenceEquals(_updateCancellation, cts))
+            {
+                _updateCancellation = null;
+            }
+
+            cts.Dispose();
         }
     }
 
@@ -2281,18 +2455,27 @@ public sealed partial class AppModel
         }
     }
 
+    public bool IsUpdateInstalling => Ui.Peek().UpdatePhase == UpdateUiPhase.Installing;
+
     public async Task InstallPreparedUpdateAsync()
     {
         PreparedUpdate? prepared = _preparedUpdate;
-        if (prepared is null || Runtime.Updates is null || Ui.Peek().UpdatePhase != UpdateUiPhase.Ready)
+        if (prepared is null || Runtime.Updates is null || Ui.Peek().UpdatePhase != UpdateUiPhase.Ready || IsDisposed)
         {
             return;
         }
 
+        long generation = Interlocked.Increment(ref _updateInstallGeneration);
+        CancellationToken lifecycleToken = _lifecycleCts.Token;
         UpdateUi(s => s with { UpdatePhase = UpdateUiPhase.Installing, UpdateStatus = "正在准备重启并安装更新…" });
         try
         {
-            Result<bool> result = await Runtime.Updates.LaunchUpdaterAsync(prepared).ConfigureAwait(false);
+            Result<bool> result = await Runtime.Updates.LaunchUpdaterAsync(prepared, lifecycleToken).ConfigureAwait(false);
+            if (IsDisposed || generation != Volatile.Read(ref _updateInstallGeneration))
+            {
+                return;
+            }
+
             if (result.IsSuccess)
             {
                 UpdateUi(s => s with { UpdatePhase = UpdateUiPhase.Installing, UpdateStatus = "正在退出并安装更新…" });
@@ -2305,8 +2488,20 @@ public sealed partial class AppModel
                 ShowToast(message, NoticeKind.Warning);
             }
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (OperationCanceledException)
         {
+            if (!IsDisposed && generation == Volatile.Read(ref _updateInstallGeneration))
+            {
+                UpdateUi(s => s with { UpdatePhase = UpdateUiPhase.Ready, UpdateStatus = "已取消安装更新" });
+            }
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            if (IsDisposed || generation != Volatile.Read(ref _updateInstallGeneration))
+            {
+                return;
+            }
+
             UpdateUi(s => s with { UpdatePhase = UpdateUiPhase.Ready, UpdateStatus = "无法启动更新程序" });
             ShowToast("无法启动更新程序", NoticeKind.Warning);
         }
@@ -2414,9 +2609,8 @@ public sealed partial class AppModel
         var pending = new List<PendingCommand> { new(command, target) };
         if (decision.Confirmation == ConfirmationRequirement.Required)
         {
-            Ui.Update(s => s with
+            Ui.Update(s => ClearModals(s) with
             {
-                ContextMenu = null,
                 Confirm = new PendingConfirmation(
                     ConfirmationTitle(command.Kind),
                     ConfirmationMessage(command, target, targetCount),
@@ -2472,9 +2666,8 @@ public sealed partial class AppModel
             string message = targets.Count > 1
                 ? $"将对 {targets.Count} 个进程执行“{ConfirmationTitle(kind)}”。" + (kind == ProcessCommandKind.EndProcess ? " 未保存的数据可能丢失。" : string.Empty)
                 : ConfirmationMessage(pending[0].Command, pending[0].Target, 1);
-            Ui.Update(s => s with
+            Ui.Update(s => ClearModals(s) with
             {
-                ContextMenu = null,
                 Confirm = new PendingConfirmation(title, message, ConfirmationButton(kind, priority), destructive, pending, context),
             });
             return;

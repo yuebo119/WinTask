@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Text.Json.Serialization;
 using System.Threading;
@@ -31,6 +32,41 @@ public sealed record ProcessRule(
     bool Enabled = true,
     long CreatedUnixMs = 0);
 
+/// <summary>Shared normalization rules for process rules persisted to rules.json.</summary>
+public static class ProcessRuleNormalization
+{
+    public const int MaxRules = 1000;
+    public const int MaxPatternLength = 512;
+    public const int MaxDisplayNameLength = 128;
+
+    public static ProcessRule? Normalize(ProcessRule? rule)
+    {
+        if (rule is null)
+        {
+            return null;
+        }
+
+        string pattern = rule.Pattern?.Trim() ?? string.Empty;
+        if (string.IsNullOrEmpty(pattern)
+            || pattern.Length > MaxPatternLength
+            || !Enum.IsDefined(rule.MatchKind)
+            || !Enum.IsDefined(rule.ActionKind))
+        {
+            return null;
+        }
+
+        string name = string.IsNullOrWhiteSpace(rule.DisplayName) ? pattern : rule.DisplayName.Trim();
+        return rule with
+        {
+            Id = rule.Id?.Trim() ?? string.Empty,
+            DisplayName = name.Length > MaxDisplayNameLength ? name[..MaxDisplayNameLength] : name,
+            Pattern = pattern,
+            Priority = Enum.IsDefined(rule.Priority) && rule.Priority != ProcessPriorityLevel.Unknown ? rule.Priority : ProcessPriorityLevel.Normal,
+            CreatedUnixMs = rule.CreatedUnixMs > 0 ? rule.CreatedUnixMs : 0,
+        };
+    }
+}
+
 public sealed record RuleApplyResult(
     string RuleId,
     ProcessKey Key,
@@ -50,8 +86,11 @@ public sealed record RuleRunSummary(
     int Succeeded,
     int AccessDenied,
     int Failed,
-    IReadOnlyList<RuleApplyResult>? Results = null)
+    IReadOnlyList<RuleApplyResult>? Results = null,
+    string? Error = null)
 {
+    public bool IsRejected => !string.IsNullOrEmpty(Error);
+
     public static RuleRunSummary Empty(long timestampUnixMs) => new(timestampUnixMs, 0, 0, 0, 0, null);
 }
 

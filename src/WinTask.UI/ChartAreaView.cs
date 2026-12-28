@@ -48,6 +48,9 @@ internal sealed class ChartAreaView : Component
 
     public IReadOnlyList<double?>? SeriesB { get; set; }
 
+    /// <summary>Optional real timestamps (Unix ms) aligned with the series rings; drives the time axis and tooltip.</summary>
+    public IReadOnlyList<long?>? Timestamps { get; set; }
+
     public double Max { get; set; } = 1;
 
     public string ColorA { get; set; } = "#3b82f6";
@@ -190,6 +193,7 @@ internal sealed class ChartAreaView : Component
 
         return ReferenceEquals(SeriesA, chart.SeriesA)
             && ReferenceEquals(SeriesB, chart.SeriesB)
+            && ReferenceEquals(Timestamps, chart.Timestamps)
             && Max.Equals(chart.Max)
             && ColorA == chart.ColorA
             && ColorB == chart.ColorB
@@ -214,6 +218,7 @@ internal sealed class ChartAreaView : Component
 
         SeriesA = chart.SeriesA;
         SeriesB = chart.SeriesB;
+        Timestamps = chart.Timestamps;
         Max = chart.Max;
         ColorA = chart.ColorA;
         ColorB = chart.ColorB;
@@ -245,7 +250,10 @@ internal sealed class ChartAreaView : Component
         }
 
         PlotGeometry geometry = PlotGeometry.ForArea(rect, Width, Height);
-        int index = start + geometry.NearestIndex((float)e.Position.X, plotCount);
+        int relative = PlotGeometry.TryGetTimeRange(Timestamps, start, plotCount, out long minTime, out long maxTime)
+            ? geometry.NearestIndexForTime((float)e.Position.X, Timestamps!, start, plotCount, minTime, maxTime)
+            : geometry.NearestIndex((float)e.Position.X, plotCount);
+        int index = start + relative;
         if (index == _hoverIndex)
         {
             return;
@@ -284,7 +292,7 @@ internal sealed class ChartAreaView : Component
 
         double max = Math.Max(1, MaxProvider?.Invoke() ?? Max);
         _effectiveMax = max;
-        var view = new ChartSeriesView(SeriesA, SeriesB, Max, MaxProvider);
+        var view = new ChartSeriesView(SeriesA, SeriesB, Max, MaxProvider, Timestamps);
         _plotPainter.PaintArea(ctx.DrawingContext, rect, Width, Height, in view, ColorA, ColorB, Dark, mini: false, _styles);
     }
 
@@ -313,7 +321,9 @@ internal sealed class ChartAreaView : Component
 
         PlotGeometry geometry = PlotGeometry.ForArea(rect, Width, Height);
         int relativeIndex = Math.Clamp(index - start, 0, plotCount - 1);
-        float x = geometry.SurfaceX(relativeIndex, plotCount);
+        bool useTimeAxis = PlotGeometry.TryGetTimeRange(Timestamps, start, plotCount, out long minTime, out long maxTime);
+        float x = geometry.Box.X + (float)(
+            geometry.ViewXForPoint(relativeIndex, plotCount, Timestamps, start, useTimeAxis, minTime, maxTime) * geometry.ScaleX);
         Color lineColor = Dark ? Color.FromRgba(255, 255, 255, 72) : Color.FromRgba(15, 23, 42, 62);
         dc.DrawLine(new Point(x, rect.Y), new Point(x, rect.Bottom), lineColor, new Stroke(1f));
 
@@ -376,7 +386,18 @@ internal sealed class ChartAreaView : Component
 
         _layoutIndex = index;
         _tipLines.Clear();
-        int secondsAgo = count <= 1 ? 0 : (int)Math.Round((count - 1 - index) * (double)WindowSeconds / (count - 1));
+        int secondsAgo;
+        long? pointTimestamp = Timestamps is not null && index < Timestamps.Count ? Timestamps[index] : null;
+        long? latestTimestamp = FindLatestTimestamp(index, count);
+        if (pointTimestamp is { } point && latestTimestamp is { } latest)
+        {
+            secondsAgo = (int)Math.Round(Math.Max(0d, latest - point) / 1000d);
+        }
+        else
+        {
+            secondsAgo = count <= 1 ? 0 : (int)Math.Round((count - 1 - index) * (double)WindowSeconds / (count - 1));
+        }
+
         string timeText = secondsAgo <= 0
             ? Loc.T("现在")
             : Loc.T(secondsAgo.ToString(CultureInfo.InvariantCulture) + " 秒前");
@@ -416,6 +437,25 @@ internal sealed class ChartAreaView : Component
     {
         IReadOnlyList<double?> values = series == 0 ? SeriesA : SeriesB ?? [];
         return index >= 0 && index < values.Count ? values[index] : null;
+    }
+
+    private long? FindLatestTimestamp(int index, int count)
+    {
+        if (Timestamps is null)
+        {
+            return null;
+        }
+
+        int limit = Math.Min(count, Timestamps.Count) - 1;
+        for (int i = limit; i >= Math.Max(0, index); i--)
+        {
+            if (Timestamps[i] is { } value)
+            {
+                return value;
+            }
+        }
+
+        return null;
     }
 
     private static Color ParseColor(string value)

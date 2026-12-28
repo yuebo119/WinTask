@@ -110,8 +110,9 @@ public sealed class HistoryPage : Component
         }
 
         var body = new Div { Class = "wt-hist-body" };
-        body.Children.Add(BuildKpiGrid(model, ui, frames));
-        body.Children.Add(BuildChartAndEvents(model, ui, frames, compareFrames, events));
+        HistoryPageProjection projection = HistoryPageProjection.Build(frames, compareFrames);
+        body.Children.Add(BuildKpiGrid(model, ui, projection));
+        body.Children.Add(BuildChartAndEvents(model, ui, projection, events));
         body.Children.Add(BuildTopAndDiagnosis(model, ui, processes));
         page.Children.Add(body);
         return page;
@@ -201,21 +202,19 @@ public sealed class HistoryPage : Component
         return model.ExportHistoryAsync(from, to);
     }
 
-    private static Node BuildKpiGrid(AppModel model, UiState ui, IReadOnlyList<HistoryFramePoint> frames)
+    private static Node BuildKpiGrid(AppModel model, UiState ui, HistoryPageProjection projection)
     {
         var grid = new Div { Class = "wt-kpi-grid", Role = Role.Group, AriaLabel = "历史 KPI" };
-        var values = new double?[frames.Count];
         for (int m = 0; m < s_metrics.Length; m++)
         {
             (HistoryMetricKind kind, string label, string shortLabel, string color) = s_metrics[m];
-            FillSeries(frames, kind, values);
-            (double? avg, double? peak, double? min) = ComputeStats(values, kind);
+            (double? avg, double? peak, double? min) = projection.Stats[m];
             string valueText = kind == HistoryMetricKind.Network ? MetricFormatter.FormatBytesPerSecond(avg) : MetricFormatter.FormatPercent(avg);
             string sub = "峰值 " + FormatMetric(kind, peak) + " · 最低 " + FormatMetric(kind, min);
             var spark = new Div
             {
                 Class = "wt-kpi-spark",
-                Children = [Charts.Sparkline(Downsample(values, 60), color, 140f, 26f)],
+                Children = [Charts.Sparkline(projection.KpiSparklines[m], color, 140f, 26f)],
             };
             var card = new Div
             {
@@ -251,13 +250,15 @@ public sealed class HistoryPage : Component
         return grid;
     }
 
-    private static Node BuildChartAndEvents(AppModel model, UiState ui, IReadOnlyList<HistoryFramePoint> frames, IReadOnlyList<HistoryFramePoint> compareFrames, IReadOnlyList<HistoryEvent> events)
+    private static Node BuildChartAndEvents(AppModel model, UiState ui, HistoryPageProjection projection, IReadOnlyList<HistoryEvent> events)
     {
         var layout = new Div { Class = "wt-history-grid" };
         (HistoryMetricKind kind, string label, _, string color) = MetricFor(ui.HistoryMetric);
-        var values = new double?[frames.Count];
-        FillSeries(frames, kind, values);
-        (double? avg, double? peak, double? min) = ComputeStats(values, kind);
+        int metricIndex = MetricIndexOf(kind);
+        double?[] values = projection.Series[metricIndex];
+        IReadOnlyList<HistoryFramePoint> frames = projection.Frames;
+        IReadOnlyList<HistoryFramePoint> compareFrames = projection.CompareFrames;
+        (double? avg, double? peak, double? min) = projection.Stats[metricIndex];
 
         var chartCard = new Div { Class = "wt-card wt-chart-card wt-hist-chart-card" };
         var chartHead = new Div { Class = "wt-chart-head" };
@@ -303,21 +304,9 @@ public sealed class HistoryPage : Component
         }
         else
         {
-            double?[]? compareSeries = null;
-            if (ui.HistoryCompare && compareFrames.Count > 0)
-            {
-                compareSeries = new double?[compareFrames.Count];
-                FillSeries(compareFrames, kind, compareSeries);
-                // Resample the previous period onto the current point count for a same-width overlay.
-                compareSeries = ResampleToCount(compareSeries, Math.Max(2, frames.Count));
-            }
+            double?[]? compareSeries = ui.HistoryCompare ? projection.CompareSeries?[metricIndex] : null;
 
             double max = ChartMax(kind, values, compareSeries);
-            double[]? alignedMain = null;
-            if (compareSeries is not null)
-            {
-                compareSeries = ResampleToCount(compareSeries, frames.Count);
-            }
 
             var chartHost = new Div
             {
@@ -358,10 +347,6 @@ public sealed class HistoryPage : Component
                     new Text(FormatAxisTime(to, ui.HistoryRange)),
                 ],
             });
-            if (alignedMain is not null)
-            {
-                chartCard.Children.Add(new Text(string.Join(",", alignedMain)) { Class = "wt-hidden" });
-            }
         }
 
         layout.Children.Add(chartCard);
@@ -788,6 +773,19 @@ public sealed class HistoryPage : Component
         return s_metrics[0];
     }
 
+    internal static int MetricIndexOf(HistoryMetricKind kind)
+    {
+        for (int i = 0; i < s_metrics.Length; i++)
+        {
+            if (s_metrics[i].Kind == kind)
+            {
+                return i;
+            }
+        }
+
+        return 0;
+    }
+
     internal static void FillSeries(IReadOnlyList<HistoryFramePoint> frames, HistoryMetricKind kind, double?[] target)
     {
         int count = Math.Min(frames.Count, target.Length);
@@ -869,6 +867,122 @@ public sealed class HistoryPage : Component
         }
 
         return max * 1.15;
+    }
+
+    private static double?[] Downsample(double?[] values, int maxPoints)
+    {
+        if (values.Length <= maxPoints)
+        {
+            return values;
+        }
+
+        int step = (int)Math.Ceiling(values.Length / (double)maxPoints);
+        var result = new double?[(values.Length + step - 1) / step];
+        for (int i = 0; i < result.Length; i++)
+        {
+            int start = i * step;
+            int end = Math.Min(values.Length, start + step);
+            double sum = 0;
+            int count = 0;
+            for (int j = start; j < end; j++)
+            {
+                if (values[j] is { } value)
+                {
+                    sum += value;
+                    count++;
+                }
+            }
+
+            result[i] = count > 0 ? sum / count : null;
+        }
+
+        return result;
+    }
+
+    private static double?[] ResampleToCount(double?[] source, int targetCount)
+    {
+        if (source.Length == targetCount || source.Length == 0)
+        {
+            return source;
+        }
+
+        var result = new double?[targetCount];
+        for (int i = 0; i < targetCount; i++)
+        {
+            int index = targetCount <= 1 ? 0 : (int)Math.Round(i * (source.Length - 1) / (double)(targetCount - 1));
+            result[i] = source[Math.Clamp(index, 0, source.Length - 1)];
+        }
+
+        return result;
+    }
+}
+
+/// <summary>
+/// Single-pass page projection: builds metric series, KPI stats, KPI sparkline downsamples and
+/// compare overlays once per history frame snapshot so KPI cards and the main chart share the
+/// same computed values instead of each re-filling and re-aggregating the frames.
+/// </summary>
+internal sealed class HistoryPageProjection
+{
+    private const int KpiSparkPoints = 60;
+
+    private HistoryPageProjection(
+        IReadOnlyList<HistoryFramePoint> frames,
+        IReadOnlyList<HistoryFramePoint> compareFrames,
+        double?[][] series,
+        (double? Avg, double? Peak, double? Min)[] stats,
+        double?[][] kpiSparklines,
+        double?[][]? compareSeries)
+    {
+        Frames = frames;
+        CompareFrames = compareFrames;
+        Series = series;
+        Stats = stats;
+        KpiSparklines = kpiSparklines;
+        CompareSeries = compareSeries;
+    }
+
+    public IReadOnlyList<HistoryFramePoint> Frames { get; }
+
+    public IReadOnlyList<HistoryFramePoint> CompareFrames { get; }
+
+    public double?[][] Series { get; }
+
+    public (double? Avg, double? Peak, double? Min)[] Stats { get; }
+
+    public double?[][] KpiSparklines { get; }
+
+    public double?[][]? CompareSeries { get; }
+
+    public static HistoryPageProjection Build(IReadOnlyList<HistoryFramePoint> frames, IReadOnlyList<HistoryFramePoint> compareFrames)
+    {
+        int metricCount = 5;
+        var series = new double?[metricCount][];
+        var stats = new (double? Avg, double? Peak, double? Min)[metricCount];
+        var sparklines = new double?[metricCount][];
+        for (int m = 0; m < metricCount; m++)
+        {
+            var values = new double?[frames.Count];
+            HistoryPage.FillSeries(frames, (HistoryMetricKind)m, values);
+            series[m] = values;
+            stats[m] = HistoryPage.ComputeStats(values, (HistoryMetricKind)m);
+            sparklines[m] = Downsample(values, KpiSparkPoints);
+        }
+
+        double?[][]? compareSeries = null;
+        if (compareFrames.Count > 0)
+        {
+            compareSeries = new double?[metricCount][];
+            for (int m = 0; m < metricCount; m++)
+            {
+                var values = new double?[compareFrames.Count];
+                HistoryPage.FillSeries(compareFrames, (HistoryMetricKind)m, values);
+                double?[] resampled = ResampleToCount(values, Math.Max(2, frames.Count));
+                compareSeries[m] = ResampleToCount(resampled, frames.Count);
+            }
+        }
+
+        return new HistoryPageProjection(frames, compareFrames, series, stats, sparklines, compareSeries);
     }
 
     private static double?[] Downsample(double?[] values, int maxPoints)

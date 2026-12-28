@@ -11,16 +11,13 @@ public sealed partial class AppModel
 
     public void OpenPalette()
     {
-        Ui.Update(s => s with
+        Ui.Update(s => ClearModals(s) with
         {
             PaletteOpen = true,
             PaletteQuery = string.Empty,
             PaletteIndex = 0,
             PaletteScope = PaletteScope.All,
             PaletteFocusRevision = s.PaletteFocusRevision + 1,
-            ContextMenu = null,
-            AppMenuOpen = false,
-            ClassicMenu = null,
         });
         WarmPaletteSources();
     }

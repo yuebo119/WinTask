@@ -54,6 +54,29 @@ public sealed class NullableRing
         }
     }
 
+    /// <summary>Replaces the newest sample in place (supplementary publish for the same timestamp).</summary>
+    public void UpdateLatest(double? value)
+    {
+        if (_count == 0)
+        {
+            return;
+        }
+
+        int index = (_next - 1 + _values.Length) % _values.Length;
+        double? previous = _values[index];
+        if (previous.HasValue)
+        {
+            _nonNullCount--;
+        }
+
+        if (value.HasValue)
+        {
+            _nonNullCount++;
+        }
+
+        _values[index] = value;
+    }
+
     private RingOrderedView? _orderedView;
 
     /// <summary>Zero-copy live view of the ring in chronological order, padded to capacity with nulls.</summary>
@@ -149,11 +172,24 @@ public sealed class NullableRing
     }
 }
 
+/// <summary>Quality of one timeline point (missing/stale values are never drawn as real zero).</summary>
+public enum ChartPointQuality : byte
+{
+    Missing = 0,
+    Valid = 1,
+    Stale = 2,
+    Unavailable = 3,
+}
+
 /// <summary>Performance page chart series accumulated one sample per snapshot (up to 300 s at 1 s).</summary>
 public sealed class PerformanceHistory
 {
     public const int Capacity = 300;
 
+    private readonly TimelineRing _timeline = new(Capacity);
+    private readonly Dictionary<string, long> _lastSourceSequences = new(StringComparer.Ordinal);
+    private long _lastTimestampUnixMs;
+    private long _lastSequence;
     private readonly NullableRing _cpu = new();
     private readonly NullableRing _kernel = new();
     private readonly NullableRing _memory = new();
@@ -242,13 +278,61 @@ public sealed class PerformanceHistory
 
     public IReadOnlyList<double?> NetworkReceive(string adapterKey) => GetNetwork(adapterKey).Receive.Ordered;
 
+    /// <summary>Diagnostics/test helper: number of appended timeline points currently retained.</summary>
+    internal int CountValidForTest() => _timeline.Count;
+
+    /// <summary>Chronological real timestamps (Unix ms) matching the chart ring; null for legacy/padded slots.</summary>
+    public IReadOnlyList<long?> Timestamps => _timeline.Timestamps;
+
+    /// <summary>Source/snapshot sequence numbers matching the chart ring.</summary>
+    public IReadOnlyList<long> SourceSequences => _timeline.Sequences;
+
+    /// <summary>Per-point quality flags matching the chart ring.</summary>
+    public IReadOnlyList<ChartPointQuality> Qualities => _timeline.Qualities;
+
     /// <summary>
     /// Appends one chart sample per snapshot. When per-source freshness states are supplied, a
     /// sample is only plotted for series whose source is Fresh this tick: stale/unavailable sources
     /// append null gaps (never interpolated and never a copy of the previous tick's value).
     /// </summary>
-    public void Append(SystemMetrics? system, BatteryHardwareInfo? batteryHardware = null, IReadOnlyList<SourceSnapshotState>? sourceStates = null)
+    public void Append(
+        SystemMetrics? system,
+        BatteryHardwareInfo? batteryHardware = null,
+        IReadOnlyList<SourceSnapshotState>? sourceStates = null,
+        long timestampUnixMs = 0,
+        long sourceSequence = 0)
     {
+        bool trackTime = timestampUnixMs > 0;
+        ChartPointQuality quality = ResolveQuality(sourceStates);
+        if (trackTime)
+        {
+            if (_lastTimestampUnixMs > 0)
+            {
+                if (timestampUnixMs < _lastTimestampUnixMs)
+                {
+                    return;
+                }
+
+                if (timestampUnixMs == _lastTimestampUnixMs)
+                {
+                    if ((sourceSequence <= 0 || sourceSequence <= _lastSequence) && !SourceSequencesAdvanced(sourceStates))
+                    {
+                        return;
+                    }
+
+                    UpdateLatest(system, batteryHardware, sourceStates);
+                    _timeline.UpdateLatest(sourceSequence > 0 ? sourceSequence : _lastSequence, quality);
+                    RememberSourceSequences(sourceStates);
+                    _lastSequence = Math.Max(_lastSequence, sourceSequence);
+                    return;
+                }
+            }
+
+            _lastTimestampUnixMs = timestampUnixMs;
+            _lastSequence = sourceSequence;
+            RememberSourceSequences(sourceStates);
+        }
+
         if (system is null)
         {
             _cpu.Add(null);
@@ -273,6 +357,7 @@ public sealed class PerformanceHistory
             }
 
             PruneEmptyDeviceSeries();
+            _timeline.Add(trackTime ? timestampUnixMs : null, sourceSequence, quality);
             return;
         }
 
@@ -430,6 +515,180 @@ public sealed class PerformanceHistory
         }
 
         PruneEmptyDeviceSeries();
+        _timeline.Add(trackTime ? timestampUnixMs : null, sourceSequence, quality);
+    }
+
+    private static ChartPointQuality ResolveQuality(IReadOnlyList<SourceSnapshotState>? sourceStates)
+    {
+        if (sourceStates is null || sourceStates.Count == 0)
+        {
+            return ChartPointQuality.Valid;
+        }
+
+        for (int i = 0; i < sourceStates.Count; i++)
+        {
+            SourceSnapshotState state = sourceStates[i];
+            if (string.Equals(state.SourceName, SourceNames.NtSnapshot, StringComparison.Ordinal))
+            {
+                return state.Status switch
+                {
+                    SourceFreshness.Fresh => ChartPointQuality.Valid,
+                    SourceFreshness.Stale => ChartPointQuality.Stale,
+                    SourceFreshness.Unavailable => ChartPointQuality.Unavailable,
+                    _ => ChartPointQuality.Missing,
+                };
+            }
+        }
+
+        return ChartPointQuality.Valid;
+    }
+
+    private bool SourceSequencesAdvanced(IReadOnlyList<SourceSnapshotState>? sourceStates)
+    {
+        if (sourceStates is null)
+        {
+            return false;
+        }
+
+        for (int i = 0; i < sourceStates.Count; i++)
+        {
+            SourceSnapshotState state = sourceStates[i];
+            if (_lastSourceSequences.TryGetValue(state.SourceName, out long previous) && state.Sequence > previous)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private void RememberSourceSequences(IReadOnlyList<SourceSnapshotState>? sourceStates)
+    {
+        if (sourceStates is null)
+        {
+            return;
+        }
+
+        for (int i = 0; i < sourceStates.Count; i++)
+        {
+            SourceSnapshotState state = sourceStates[i];
+            _lastSourceSequences[state.SourceName] = state.Sequence;
+        }
+    }
+
+    /// <summary>Updates the newest chart point in place for a same-timestamp supplementary publish.</summary>
+    private void UpdateLatest(SystemMetrics? system, BatteryHardwareInfo? batteryHardware, IReadOnlyList<SourceSnapshotState>? sourceStates)
+    {
+        if (system is null)
+        {
+            _cpu.UpdateLatest(null);
+            _kernel.UpdateLatest(null);
+            _memory.UpdateLatest(null);
+            _batteryCharge.UpdateLatest(null);
+            _batteryPower.UpdateLatest(null);
+            return;
+        }
+
+        if (IsFresh(sourceStates, SourceNames.NtSnapshot))
+        {
+            _cpu.UpdateLatest(system.Cpu.TotalPercent.HasValue ? system.Cpu.TotalPercent.Value : null);
+            _kernel.UpdateLatest(system.Cpu.KernelPercent.HasValue ? system.Cpu.KernelPercent.Value : null);
+            _memory.UpdateLatest(system.Memory.UsedPercent);
+            for (int i = 0; i < system.Cpu.Cores.Count; i++)
+            {
+                CpuCoreSample core = system.Cpu.Cores[i];
+                if (_cpuCores.TryGetValue(core.Index, out NullableRing? coreRing))
+                {
+                    coreRing.UpdateLatest(core.UtilizationPercent);
+                }
+            }
+
+            for (int i = 0; i < system.Cpu.NumaNodes.Count; i++)
+            {
+                CpuNumaNodeSample node = system.Cpu.NumaNodes[i];
+                if (_numaNodes.TryGetValue(node.NodeIndex, out NullableRing? nodeRing))
+                {
+                    nodeRing.UpdateLatest(node.UtilizationPercent);
+                }
+            }
+        }
+
+        if (IsFresh(sourceStates, SourceNames.Disk))
+        {
+            for (int i = 0; i < system.Disks.Count; i++)
+            {
+                if (_disks.TryGetValue(i, out NullableRing? diskRing))
+                {
+                    DiskDeviceMetrics disk = system.Disks[i];
+                    diskRing.UpdateLatest(disk.ActivityPercent.HasValue ? disk.ActivityPercent.Value : null);
+                }
+
+                if (_diskIo.TryGetValue(i, out (NullableRing Read, NullableRing Write) io))
+                {
+                    DiskDeviceMetrics disk = system.Disks[i];
+                    io.Read.UpdateLatest(disk.ReadBytesPerSecond.HasValue ? disk.ReadBytesPerSecond.Value : null);
+                    io.Write.UpdateLatest(disk.WriteBytesPerSecond.HasValue ? disk.WriteBytesPerSecond.Value : null);
+                }
+            }
+        }
+
+        if (IsFresh(sourceStates, SourceNames.Gpu))
+        {
+            for (int i = 0; i < system.Gpus.Count; i++)
+            {
+                GpuAdapterMetrics gpu = system.Gpus[i];
+                if (_gpu.TryGetValue(i, out NullableRing? gpuRing))
+                {
+                    gpuRing.UpdateLatest(gpu.UtilizationPercent.HasValue ? gpu.UtilizationPercent.Value : null);
+                }
+
+                if (_gpuDedicatedUsed.TryGetValue(i, out NullableRing? dedicatedRing))
+                {
+                    dedicatedRing.UpdateLatest(gpu.DedicatedMemoryUsedBytes.HasValue ? gpu.DedicatedMemoryUsedBytes.Value : null);
+                }
+
+                if (_gpuSharedUsed.TryGetValue(i, out NullableRing? sharedRing))
+                {
+                    sharedRing.UpdateLatest(gpu.SharedMemoryUsedBytes.HasValue ? gpu.SharedMemoryUsedBytes.Value : null);
+                }
+
+                if (_gpuEngines.TryGetValue(i, out Dictionary<string, NullableRing>? engines))
+                {
+                    for (int e = 0; e < gpu.Engines.Count; e++)
+                    {
+                        GpuEngineSample engine = gpu.Engines[e];
+                        if (!string.IsNullOrEmpty(engine.EngineType) && engines.TryGetValue(engine.EngineType, out NullableRing? engineRing))
+                        {
+                            engineRing.UpdateLatest(engine.UtilizationPercent);
+                        }
+                    }
+                }
+            }
+        }
+
+        if (IsFresh(sourceStates, SourceNames.Network))
+        {
+            for (int i = 0; i < system.NetworkAdapters.Count; i++)
+            {
+                NetworkAdapterMetrics adapter = system.NetworkAdapters[i];
+                string key = string.IsNullOrEmpty(adapter.Name) ? i.ToString(System.Globalization.CultureInfo.InvariantCulture) : adapter.Name;
+                if (_network.TryGetValue(key, out (NullableRing Send, NullableRing Receive) rings))
+                {
+                    rings.Send.UpdateLatest(adapter.SendMbps.HasValue ? adapter.SendMbps.Value : null);
+                    rings.Receive.UpdateLatest(adapter.ReceiveMbps.HasValue ? adapter.ReceiveMbps.Value : null);
+                }
+            }
+        }
+
+        if (IsFresh(sourceStates, SourceNames.Battery))
+        {
+            BatteryMetrics battery = system.Battery;
+            _batteryCharge.UpdateLatest(battery.ChargePercent.HasValue ? battery.ChargePercent.Value : null);
+            double? power = battery.DischargePowerWatts.HasValue
+                ? battery.DischargePowerWatts.Value
+                : batteryHardware?.DischargePowerWatts;
+            _batteryPower.UpdateLatest(power);
+        }
     }
 
     /// <summary>
@@ -670,5 +929,174 @@ public sealed class PerformanceHistory
         }
 
         return rings;
+    }
+}
+
+/// <summary>Fixed-size chronological metadata ring (timestamp, source sequence, quality).</summary>
+internal sealed class TimelineRing
+{
+    private readonly long?[] _timestamps;
+    private readonly long[] _sequences;
+    private readonly ChartPointQuality[] _qualities;
+    private readonly TimestampView _timestampView;
+    private readonly SequenceView _sequenceView;
+    private readonly QualityView _qualityView;
+    private int _next;
+    private int _count;
+
+    public TimelineRing(int capacity)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(capacity, 1);
+        _timestamps = new long?[capacity];
+        _sequences = new long[capacity];
+        _qualities = new ChartPointQuality[capacity];
+        _timestampView = new TimestampView(this);
+        _sequenceView = new SequenceView(this);
+        _qualityView = new QualityView(this);
+    }
+
+    public IReadOnlyList<long?> Timestamps => _timestampView;
+
+    public IReadOnlyList<long> Sequences => _sequenceView;
+
+    public IReadOnlyList<ChartPointQuality> Qualities => _qualityView;
+
+    public int Capacity => _timestamps.Length;
+
+    public int Count => _count;
+
+    public void Add(long? timestamp, long sequence, ChartPointQuality quality)
+    {
+        _timestamps[_next] = timestamp;
+        _sequences[_next] = sequence;
+        _qualities[_next] = quality;
+        _next = (_next + 1) % Capacity;
+        if (_count < Capacity)
+        {
+            _count++;
+        }
+    }
+
+    public void UpdateLatest(long sequence, ChartPointQuality quality)
+    {
+        if (_count == 0)
+        {
+            return;
+        }
+
+        int index = (_next - 1 + Capacity) % Capacity;
+        _sequences[index] = sequence;
+        _qualities[index] = quality;
+    }
+
+    private int PhysicalIndex(int chronologicalIndex)
+    {
+        int padding = Capacity - _count;
+        if (chronologicalIndex < padding)
+        {
+            return -1;
+        }
+
+        int start = (_next - _count + Capacity) % Capacity;
+        return (start + (chronologicalIndex - padding)) % Capacity;
+    }
+
+    private sealed class TimestampView : IReadOnlyList<long?>
+    {
+        private readonly TimelineRing _ring;
+
+        public TimestampView(TimelineRing ring) => _ring = ring;
+
+        public int Count => _ring.Capacity;
+
+        public long? this[int index]
+        {
+            get
+            {
+                if ((uint)index >= (uint)_ring.Capacity)
+                {
+                    throw new ArgumentOutOfRangeException(nameof(index));
+                }
+
+                int physical = _ring.PhysicalIndex(index);
+                return physical < 0 ? null : _ring._timestamps[physical];
+            }
+        }
+
+        public IEnumerator<long?> GetEnumerator()
+        {
+            for (int i = 0; i < Count; i++)
+            {
+                yield return this[i];
+            }
+        }
+
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+
+    private sealed class SequenceView : IReadOnlyList<long>
+    {
+        private readonly TimelineRing _ring;
+
+        public SequenceView(TimelineRing ring) => _ring = ring;
+
+        public int Count => _ring.Capacity;
+
+        public long this[int index]
+        {
+            get
+            {
+                if ((uint)index >= (uint)_ring.Capacity)
+                {
+                    throw new ArgumentOutOfRangeException(nameof(index));
+                }
+
+                int physical = _ring.PhysicalIndex(index);
+                return physical < 0 ? 0L : _ring._sequences[physical];
+            }
+        }
+
+        public IEnumerator<long> GetEnumerator()
+        {
+            for (int i = 0; i < Count; i++)
+            {
+                yield return this[i];
+            }
+        }
+
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+
+    private sealed class QualityView : IReadOnlyList<ChartPointQuality>
+    {
+        private readonly TimelineRing _ring;
+
+        public QualityView(TimelineRing ring) => _ring = ring;
+
+        public int Count => _ring.Capacity;
+
+        public ChartPointQuality this[int index]
+        {
+            get
+            {
+                if ((uint)index >= (uint)_ring.Capacity)
+                {
+                    throw new ArgumentOutOfRangeException(nameof(index));
+                }
+
+                int physical = _ring.PhysicalIndex(index);
+                return physical < 0 ? ChartPointQuality.Missing : _ring._qualities[physical];
+            }
+        }
+
+        public IEnumerator<ChartPointQuality> GetEnumerator()
+        {
+            for (int i = 0; i < Count; i++)
+            {
+                yield return this[i];
+            }
+        }
+
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
     }
 }

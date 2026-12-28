@@ -28,6 +28,7 @@ internal sealed class SourceWorker<T> : ISourceWorker
     private long _pendingTick;
     private long _pendingTickStartMonotonicMs;
     private double _pendingBudgetMs;
+    private double _pendingCutoffMs;
     private bool _resetRequested;
     private bool _started;
     private bool _stopped;
@@ -85,7 +86,7 @@ internal sealed class SourceWorker<T> : ISourceWorker
         _thread.Start();
     }
 
-    public void Trigger(long tickSequence, double budgetMs, long tickStartMonotonicMs)
+    public void Trigger(long tickSequence, double budgetMs, long tickStartMonotonicMs, double cutoffMs = 0d)
     {
         lock (_gate)
         {
@@ -101,6 +102,7 @@ internal sealed class SourceWorker<T> : ISourceWorker
 
             _pendingTick = tickSequence;
             _pendingBudgetMs = budgetMs;
+            _pendingCutoffMs = cutoffMs;
             _pendingTickStartMonotonicMs = tickStartMonotonicMs;
         }
 
@@ -184,6 +186,7 @@ internal sealed class SourceWorker<T> : ISourceWorker
                 {
                     long tick;
                     double budgetMs;
+                    double cutoffMs;
                     long tickStartMonotonicMs;
                     lock (_gate)
                     {
@@ -200,13 +203,14 @@ internal sealed class SourceWorker<T> : ISourceWorker
                         tick = _pendingTick;
                         _pendingTick = 0;
                         budgetMs = _pendingBudgetMs;
+                        cutoffMs = _pendingCutoffMs;
                         tickStartMonotonicMs = _pendingTickStartMonotonicMs;
                     }
 
                     try
                     {
                         Volatile.Write(ref _busy, 1);
-                        Execute(tick, budgetMs, tickStartMonotonicMs);
+                        Execute(tick, budgetMs, cutoffMs, tickStartMonotonicMs);
                     }
                     catch (Exception ex) when (ex is not OutOfMemoryException)
                     {
@@ -225,7 +229,7 @@ internal sealed class SourceWorker<T> : ISourceWorker
         }
     }
 
-    private void Execute(long tick, double budgetMs, long tickStartMonotonicMs)
+    private void Execute(long tick, double budgetMs, double cutoffMs, long tickStartMonotonicMs)
     {
         bool reset;
         lock (_gate)
@@ -261,8 +265,10 @@ internal sealed class SourceWorker<T> : ISourceWorker
         try
         {
             // Start the absolute budget before calling the source so a synchronous prefix consumes
-            // budget instead of only the awaited tail.
-            budgetCts.CancelAfter(TimeSpan.FromMilliseconds(Math.Max(1d, budgetMs)));
+            // budget instead of only the awaited tail. The timer is therefore a true absolute
+            // deadline measured from the attempt start, not from the first asynchronous await.
+            double effectiveBudgetMs = Math.Max(1d, budgetMs);
+            budgetCts.CancelAfter(TimeSpan.FromMilliseconds(effectiveBudgetMs));
             ValueTask<Result<T>> pending = _read(budgetCts.Token);
             Result<T> result;
             if (pending.IsCompletedSuccessfully)
@@ -274,7 +280,18 @@ internal sealed class SourceWorker<T> : ISourceWorker
                 result = pending.AsTask().GetAwaiter().GetResult();
             }
 
-            if (result.IsSuccess && result.Value is not null)
+            double completionElapsedMs = _time.GetElapsedTime(startTimestamp).TotalMilliseconds;
+            // A source that completes after its own budget but before the publish cutoff must not
+            // be published as a fresh success. Completions arriving after the cutoff remain late
+            // recoveries handled through the coordinator's supplementary-publish path (C02).
+            bool exceededBeforeCutoff = completionElapsedMs > effectiveBudgetMs
+                && (cutoffMs <= 0d || completionElapsedMs < cutoffMs);
+            if (exceededBeforeCutoff)
+            {
+                errorCode = "timeout";
+                errorDetail = "timeout";
+            }
+            else if (result.IsSuccess && result.Value is not null)
             {
                 success = true;
                 value = result.Value;

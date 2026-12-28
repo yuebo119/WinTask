@@ -177,7 +177,7 @@ internal static class SubModes
     private static void PrintHelp()
     {
         Console.WriteLine("WinTask " + AppRuntime.DefaultVersion);
-        Console.WriteLine("  用法: WinTask [--software] [--background]");
+        Console.WriteLine("  用法: WinTask [--software|--d3d] [--background]");
         Console.WriteLine("        WinTask --elevated-helper --pipe <name> --nonce <nonce> --request <id>");
         Console.WriteLine("        WinTask --elevated-helper --ifeo enable|disable");
         Console.WriteLine("        WinTask --launcher --task-manager");

@@ -323,11 +323,23 @@ public sealed class RuleService : IRuleService
         }
     }
 
-    public ValueTask<RuleRunSummary> ApplyToCurrentAsync(CancellationToken cancellationToken = default) =>
-        new(DedicatedAsync.RunAsync(
-            WorkDomain.Rules,
-            () => ApplyCoreAsync(cancellationToken).AsTask().GetAwaiter().GetResult(),
-            cancellationToken));
+    public async ValueTask<RuleRunSummary> ApplyToCurrentAsync(CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            return await DedicatedAsync.RunAsync(
+                WorkDomain.Rules,
+                () => ApplyCoreAsync(cancellationToken).AsTask().GetAwaiter().GetResult(),
+                cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException)
+        {
+            // Queue-full / shutdown rejects quickly with an explicit error instead of propagating
+            // an unobserved exception from a background worker domain.
+            long now = _timeProvider.GetUtcNow().ToUnixTimeMilliseconds();
+            return new RuleRunSummary(now, 0, 0, 0, 0, null, "规则执行队列繁忙或已关闭");
+        }
+    }
 
     public ValueTask<RuleRunSummary> ApplyAtStartupAsync(CancellationToken cancellationToken = default) =>
         ApplyToCurrentAsync(cancellationToken);
@@ -621,29 +633,7 @@ public sealed class RuleService : IRuleService
         return Result<int>.Success(restored);
     }
 
-    private static ProcessRule? Normalize(ProcessRule? rule)
-    {
-        if (rule is null)
-        {
-            return null;
-        }
-
-        string pattern = rule.Pattern?.Trim() ?? string.Empty;
-        if (string.IsNullOrEmpty(pattern) || pattern.Length > 512)
-        {
-            return null;
-        }
-
-        string name = string.IsNullOrWhiteSpace(rule.DisplayName) ? pattern : rule.DisplayName.Trim();
-        return rule with
-        {
-            Id = rule.Id?.Trim() ?? string.Empty,
-            DisplayName = name.Length > 128 ? name[..128] : name,
-            Pattern = pattern,
-            Priority = Enum.IsDefined(rule.Priority) && rule.Priority != ProcessPriorityLevel.Unknown ? rule.Priority : ProcessPriorityLevel.Normal,
-            CreatedUnixMs = rule.CreatedUnixMs > 0 ? rule.CreatedUnixMs : 0,
-        };
-    }
+    private static ProcessRule? Normalize(ProcessRule? rule) => ProcessRuleNormalization.Normalize(rule);
 
     public static bool Matches(ProcessRule rule, string name, string? path)
     {

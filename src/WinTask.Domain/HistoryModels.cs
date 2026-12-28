@@ -28,13 +28,23 @@ public sealed record HistoryFramePoint(
     int ResolutionMinutes = 0,
     double? CpuMinPercent = null,
     double? CpuMaxPercent = null,
-    double? GpuMaxPercent = null)
+    double? GpuMaxPercent = null,
+    double? IntervalSeconds = null,
+    double? MemoryUsedMaxPercent = null,
+    int SampleCount = 1,
+    int MissingCount = 0,
+    long? FirstUnixMs = null,
+    long? LastUnixMs = null,
+    double? NetworkSendBytes = null,
+    double? NetworkReceiveBytes = null)
 {
     public double? CpuMin => CpuMinPercent ?? CpuPercent;
 
     public double? CpuMax => CpuMaxPercent ?? CpuPercent;
 
     public double? GpuMax => GpuMaxPercent ?? GpuPercent;
+
+    public double? MemoryUsedMax => MemoryUsedMaxPercent ?? MemoryUsedPercent;
 
     public double? NetworkTotalBytesPerSecond => NetworkSendBytesPerSecond.HasValue || NetworkReceiveBytesPerSecond.HasValue
         ? (NetworkSendBytesPerSecond ?? 0) + (NetworkReceiveBytesPerSecond ?? 0)

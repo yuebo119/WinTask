@@ -388,7 +388,7 @@ public sealed class HistoryStoreTests : IDisposable
         await store.AppendAsync(new HistoryWriteBatch(new HistoryFramePoint(recentTs, 10, 40, 9000, 16000, 5, 1, 0, 0, 0, 0, 100)));
 
         Result<HistoryRetentionResult> retention = await store.ApplyRetentionAsync(new HistoryRetentionRequest(now, RetentionDays: 30, MaxSizeBytes: HistorySettings.DefaultMaxSizeBytes, AggregateMinutes: true));
-        await Assert.That(retention.IsSuccess).IsTrue();
+        await Assert.That(retention.IsSuccess).IsTrue().Because(retention.Error?.Message ?? retention.Error?.Code ?? "aggregation failed");
         await Assert.That(retention.Value.AggregatedFrames).IsGreaterThanOrEqualTo(1);
         await Assert.That(retention.Value.AggregatedProcesses).IsGreaterThanOrEqualTo(1);
 
@@ -408,6 +408,138 @@ public sealed class HistoryStoreTests : IDisposable
         Result<IReadOnlyList<HistoryFramePoint>> after = await store.QueryFramesAsync(new HistoryFrameQuery(now - 30 * 86_400_000L, now + 1000, MaxPoints: 5000));
         await Assert.That(after.Value.Any(p => p.CpuPercent == 99d)).IsFalse();
     }
+
+    [Test]
+    public async Task F03_minute_aggregation_merges_split_batches_preserves_peaks_counts_and_complete_buckets_only()
+    {
+        long baseTs = 1_800_000_000_000L;
+        AssertAlignedMinute(baseTs);
+        ProcessKey keyA = new(700, 7000);
+        ProcessKey keyB = new(701, 7001);
+
+        HistoryWriteBatch RawBatch(int second, double? cpu, long? mem, double? net)
+        {
+            long ts = baseTs + (second * 1000L);
+            var frame = new HistoryFramePoint(
+                ts,
+                cpu,
+                mem is null ? null : mem / 2d,
+                8000,
+                16000,
+                10,
+                2,
+                0,
+                net,
+                net,
+                5,
+                80,
+                IntervalSeconds: 5d);
+            var sample = new HistoryProcessSample(ts, keyA, "split.exe", cpu, mem, 4, net, 1, null, 5d);
+            var reuse = new HistoryProcessSample(ts, keyB, "reuse.exe", cpu is null ? null : cpu + 1, mem is null ? null : mem + 50, 2, net, 1, null, 5d);
+            return new HistoryWriteBatch(frame, [sample, reuse]);
+        }
+
+        await using SqliteHistoryStore split = SqliteHistoryStore.TryOpen(DbPath).Value;
+        await split.AppendAsync(RawBatch(0, 10, 100, 10));
+        await split.AppendAsync(RawBatch(10, 30, 300, 30));
+        await split.AppendAsync(RawBatch(20, 20, null, null));
+        await split.AppendAsync(RawBatch(40, null, 50, null));
+        await split.AppendAsync(RawBatch(60, 50, 500, 5));
+        await split.AppendAsync(RawBatch(90, 70, 700, 7));
+
+        // Only the complete first minute is in (base, base+60s); bucket 1 raw rows stay untouched.
+        Result<(int Frames, int Processes)> first = await split.AggregateMinutesAsync(baseTs + 60_000, baseTs);
+        await Assert.That(first.IsSuccess).IsTrue();
+        await Assert.That(first.Value.Frames).IsEqualTo(1);
+        await Assert.That(first.Value.Processes).IsEqualTo(2);
+
+        // A later raw sample in the same closed minute must merge into the existing minute row.
+        await split.AppendAsync(RawBatch(30, 40, 400, 20));
+        Result<(int Frames, int Processes)> merged = await split.AggregateMinutesAsync(baseTs + 60_000, baseTs);
+        await Assert.That(merged.IsSuccess).IsTrue();
+        await Assert.That(merged.Value.Frames).IsEqualTo(1);
+        await Assert.That(merged.Value.Processes).IsEqualTo(2);
+
+        string wholePath = Path.Combine(_directory, "f03-whole.sqlite");
+        await using SqliteHistoryStore whole = SqliteHistoryStore.TryOpen(wholePath).Value;
+        foreach ((int second, double? cpu, long? mem, double? net) in new (int, double?, long?, double?)[]
+        {
+            (0, 10, 100, 10), (10, 30, 300, 30), (20, 20, null, null), (30, 40, 400, 20), (40, null, 50, null),
+            (60, 50, 500, 5), (90, 70, 700, 7),
+        })
+        {
+            await whole.AppendAsync(RawBatch(second, cpu, mem, net));
+        }
+
+        Result<(int Frames, int Processes)> wholeAggregate = await whole.AggregateMinutesAsync(baseTs + 60_000, baseTs);
+        await Assert.That(wholeAggregate.IsSuccess).IsTrue();
+        await Assert.That(wholeAggregate.Value.Frames).IsEqualTo(1);
+
+        var frameQuery = new HistoryFrameQuery(baseTs, baseTs + 60_000, 600);
+        Result<IReadOnlyList<HistoryFramePoint>> splitFrames = await split.QueryFramesAsync(frameQuery);
+        Result<IReadOnlyList<HistoryFramePoint>> wholeFrames = await whole.QueryFramesAsync(frameQuery);
+        await Assert.That(splitFrames.IsSuccess).IsTrue();
+        await Assert.That(wholeFrames.IsSuccess).IsTrue();
+        await Assert.That(splitFrames.Value).HasSingleItem();
+        await Assert.That(wholeFrames.Value).HasSingleItem();
+        HistoryFramePoint sf = splitFrames.Value[0];
+        HistoryFramePoint wf = wholeFrames.Value[0];
+        await Assert.That(sf.ResolutionMinutes).IsEqualTo(1);
+        await Assert.That(wf.ResolutionMinutes).IsEqualTo(1);
+        AssertClose(sf.CpuPercent, 25d);
+        AssertClose(wf.CpuPercent, 25d);
+        AssertClose(sf.CpuMinPercent, 10d);
+        AssertClose(sf.CpuMaxPercent, 40d);
+        AssertClose(sf.MemoryUsedPercent, 106.25d);
+        AssertClose(sf.MemoryUsedMaxPercent, 200d);
+        await Assert.That(sf.SampleCount).IsEqualTo(5);
+        await Assert.That(sf.MissingCount).IsEqualTo(1);
+        AssertClose(sf.NetworkSendBytes, 300d);
+        AssertClose(sf.NetworkReceiveBytes, 300d);
+        await Assert.That(sf.FirstUnixMs).IsEqualTo(baseTs);
+        await Assert.That(sf.LastUnixMs).IsEqualTo(baseTs + 40_000);
+        AssertClose(sf.CpuPercent, wf.CpuPercent);
+        AssertClose(sf.CpuMinPercent, wf.CpuMinPercent);
+        AssertClose(sf.CpuMaxPercent, wf.CpuMaxPercent);
+        AssertClose(sf.MemoryUsedPercent, wf.MemoryUsedPercent);
+        AssertClose(sf.MemoryUsedMaxPercent, wf.MemoryUsedMaxPercent);
+        await Assert.That(sf.SampleCount).IsEqualTo(wf.SampleCount);
+        await Assert.That(sf.MissingCount).IsEqualTo(wf.MissingCount);
+        AssertClose(sf.NetworkSendBytes, wf.NetworkSendBytes);
+
+        Result<IReadOnlyList<HistoryProcessAggregate>> splitProcesses = await split.QueryProcessesAsync(new HistoryProcessQuery(baseTs, baseTs + 60_000, 10));
+        Result<IReadOnlyList<HistoryProcessAggregate>> wholeProcesses = await whole.QueryProcessesAsync(new HistoryProcessQuery(baseTs, baseTs + 60_000, 10));
+        await Assert.That(splitProcesses.IsSuccess).IsTrue();
+        await Assert.That(wholeProcesses.IsSuccess).IsTrue();
+        await Assert.That(splitProcesses.Value.Count).IsEqualTo(2);
+        await Assert.That(wholeProcesses.Value.Count).IsEqualTo(2);
+        HistoryProcessAggregate sa = splitProcesses.Value.First(p => p.Key == keyA);
+        HistoryProcessAggregate wa = wholeProcesses.Value.First(p => p.Key == keyA);
+        AssertClose(sa.AverageCpuPercent, 25d);
+        AssertClose(wa.AverageCpuPercent, 25d);
+        AssertClose(sa.PeakCpuPercent, 40d);
+        AssertClose(wa.PeakCpuPercent, 40d);
+        AssertClose(sa.AverageMemoryBytes, 212d);
+        AssertClose(wa.AverageMemoryBytes, 212d);
+        await Assert.That(sa.PeakMemoryBytes).IsEqualTo(400L);
+        await Assert.That(wa.PeakMemoryBytes).IsEqualTo(400L);
+        AssertClose(sa.NetworkBytes, 37_500_000d);
+        AssertClose(wa.NetworkBytes, 37_500_000d);
+        await Assert.That(sa.SampleCount).IsEqualTo(5);
+        await Assert.That(sa.SampleCount).IsEqualTo(wa.SampleCount);
+        await Assert.That(splitProcesses.Value.Any(p => p.Key == keyB && p.Name == "reuse.exe")).IsTrue();
+        await Assert.That(wholeProcesses.Value.Any(p => p.Key == keyB && p.Name == "reuse.exe")).IsTrue();
+
+        // The second closed minute still exists as raw rows in the split store (complete-bucket isolation).
+        Result<IReadOnlyList<HistoryFramePoint>> rawSecond = await split.QueryFramesAsync(
+            new HistoryFrameQuery(baseTs + 60_000, baseTs + 120_000, 600, IncludeMinuteAggregates: false));
+        await Assert.That(rawSecond.IsSuccess).IsTrue();
+        await Assert.That(rawSecond.Value.Count).IsEqualTo(2);
+        await Assert.That(rawSecond.Value.All(f => f.ResolutionMinutes == 0)).IsTrue();
+    }
+
+    private static void AssertAlignedMinute(long timestampUnixMs) =>
+        _ = timestampUnixMs % 60_000L == 0 ? 0 : throw new InvalidOperationException("test base timestamp must be minute aligned");
 
     [Test]
     public async Task History_schema_v1_migrates_with_backup_and_data_preserved()
@@ -466,7 +598,7 @@ public sealed class HistoryStoreTests : IDisposable
         {
             newer.Open();
             using SqliteCommand command = newer.CreateCommand();
-            command.CommandText = "UPDATE meta SET value='3' WHERE key='schema_version';";
+            command.CommandText = "UPDATE meta SET value='4' WHERE key='schema_version';";
             command.ExecuteNonQuery();
         }
 
@@ -879,6 +1011,118 @@ public sealed class HistoryStoreTests : IDisposable
         await Assert.That(ring.HasTruncatedSamples).IsTrue();
         ring.Clear();
         await Assert.That(ring.HasTruncatedSamples).IsFalse();
+    }
+
+    [Test]
+    public async Task F01_hot_coverage_uses_real_time_boundaries_accepts_diagnosis_window_and_can_fall_back()
+    {
+        Result<SqliteHistoryStore> opened = SqliteHistoryStore.TryOpen(DbPath);
+        await Assert.That(opened.IsSuccess).IsTrue();
+        await using SqliteHistoryStore store = opened.Value;
+        var settings = new HistorySettings();
+        using var recorder = new HistoryRecorder(store, settings);
+        var service = new HistoryService(store, recorder, settings, startMaintenance: false);
+        long baseTs = 1_800_000_000_000;
+        var key = new ProcessKey(100, 1000);
+        for (int i = 0; i < HotHistoryRing.CapacitySeconds; i++)
+        {
+            long ts = baseTs + (i * 1000L);
+            var sample = new HistoryProcessSample(ts, key, "p.exe", i % 100, 1000 + i, 0, 0, 0, null);
+            recorder.Hot.Record(new HistoryFramePoint(ts, i % 100, 50, 8000, 16000, 0, 0, 0, 0, 0, 0, 100), [sample]);
+        }
+
+        long hitsBefore = service.HotHitCount;
+        Result<IReadOnlyList<HistoryFramePoint>> fullWindow = await service.QueryFramesAsync(
+            new HistoryFrameQuery(baseTs, baseTs + (HotHistoryRing.CapacitySeconds * 1000L), 600));
+        await Assert.That(fullWindow.IsSuccess).IsTrue();
+        await Assert.That(fullWindow.Value.Count).IsEqualTo(120).Because("600 points over 600 s bucket to the 5 s query resolution");
+        await Assert.That(service.HotHitCount).IsEqualTo(hitsBefore + 1).Because("a full 600 s covered window is served from the hot ring");
+
+        hitsBefore = service.HotHitCount;
+        Result<IReadOnlyList<HistoryFramePoint>> diagnosisWindow = await service.QueryFramesAsync(
+            new HistoryFrameQuery(baseTs, baseTs + (HotHistoryRing.CapacitySeconds * 1000L) + 1000, 600));
+        await Assert.That(diagnosisWindow.IsSuccess).IsTrue();
+        await Assert.That(service.HotHitCount).IsEqualTo(hitsBefore + 1).Because("a now+1000 ms diagnosis window must not bypass the hot ring");
+
+        hitsBefore = service.HotHitCount;
+        Result<IReadOnlyList<HistoryFramePoint>> older = await service.QueryFramesAsync(
+            new HistoryFrameQuery(baseTs - 1000, baseTs + 10_000, 600));
+        await Assert.That(older.IsSuccess).IsTrue();
+        await Assert.That(service.HotHitCount).IsEqualTo(hitsBefore).Because("a query starting before the oldest retained hot frame must fall back to SQLite");
+
+        hitsBefore = service.HotHitCount;
+        Result<IReadOnlyList<HistoryProcessAggregate>> hotProcesses = await service.QueryProcessesAsync(
+            new HistoryProcessQuery(baseTs, baseTs + 60_000, 10));
+        await Assert.That(hotProcesses.IsSuccess).IsTrue();
+        await Assert.That(service.HotHitCount).IsEqualTo(hitsBefore + 1);
+
+        service.HotQueryEnabled = false;
+        hitsBefore = service.HotHitCount;
+        Result<IReadOnlyList<HistoryProcessAggregate>> fallback = await service.QueryProcessesAsync(
+            new HistoryProcessQuery(baseTs, baseTs + 60_000, 10));
+        await Assert.That(fallback.IsSuccess).IsTrue();
+        await Assert.That(service.HotHitCount).IsEqualTo(hitsBefore).Because("the fallback switch disables hot serving without changing query results");
+        service.HotQueryEnabled = true;
+
+        var oversized = new HistoryProcessSample[HotHistoryRing.MaxSamplesPerFrame + 1];
+        for (int i = 0; i < oversized.Length; i++)
+        {
+            oversized[i] = new HistoryProcessSample(
+                baseTs + 600_000L,
+                new ProcessKey((uint)(200 + i), 2000 + i),
+                "trunc.exe",
+                1,
+                1000,
+                0,
+                0,
+                0,
+                null);
+        }
+
+        recorder.Hot.Record(new HistoryFramePoint(baseTs + 600_000L, 10, 50, 8000, 16000, 0, 0, 0, 0, 0, 0, 100), oversized);
+        await Assert.That(recorder.Hot.HasTruncatedSamples).IsTrue();
+        hitsBefore = service.HotHitCount;
+        _ = await service.QueryProcessesAsync(new HistoryProcessQuery(baseTs, baseTs + 600_000, 10));
+        await Assert.That(service.HotHitCount).IsEqualTo(hitsBefore).Because("truncated sample sets must fall back to SQLite");
+    }
+
+    [Test]
+    public async Task Hot_ring_allocates_sample_slots_by_actual_count_and_releases_or_shrinks_them()
+    {
+        var ring = new HotHistoryRing();
+        long baseTs = 1_800_000_000_000;
+        var large = new HistoryProcessSample[HotHistoryRing.MaxSamplesPerFrame];
+        for (int i = 0; i < large.Length; i++)
+        {
+            large[i] = new HistoryProcessSample(baseTs, new ProcessKey((uint)(i + 1), 1000 + i), "burst.exe", 1, 1000, 0, 0, 0, null);
+        }
+
+        await Assert.That(ring.Record(new HistoryFramePoint(baseTs, 10, 50, 8000, 16000, 0, 0, 0, 0, 0, 0, 100), large)).IsTrue();
+        await Assert.That(ring.AllocatedSampleArrayCount).IsEqualTo(1);
+        await Assert.That(ring.AllocatedSampleCapacity).IsEqualTo(HotHistoryRing.MaxSamplesPerFrame);
+
+        // Empty frames never allocate sample arrays; once the large slot wraps it is released.
+        for (int i = 1; i <= HotHistoryRing.CapacitySeconds; i++)
+        {
+            await Assert.That(ring.Record(new HistoryFramePoint(baseTs + i * 1000L, 10, 50, 8000, 16000, 0, 0, 0, 0, 0, 0, 100), [])).IsTrue();
+        }
+
+        await Assert.That(ring.Count).IsEqualTo(HotHistoryRing.CapacitySeconds);
+        await Assert.That(ring.AllocatedSampleArrayCount).IsEqualTo(0);
+        await Assert.That(ring.AllocatedSampleCapacity).IsEqualTo(0);
+
+        // A smaller frame reusing a large slot shrinks instead of retaining the burst capacity.
+        var small = new[]
+        {
+            new HistoryProcessSample(baseTs + 601_000L, new ProcessKey(1, 1001), "small.exe", 1, 1000, 0, 0, 0, null),
+            new HistoryProcessSample(baseTs + 601_000L, new ProcessKey(2, 1002), "small2.exe", 2, 2000, 0, 0, 0, null),
+        };
+        await Assert.That(ring.Record(new HistoryFramePoint(baseTs + 601_000L, 20, 50, 8000, 16000, 0, 0, 0, 0, 0, 0, 100), small)).IsTrue();
+        await Assert.That(ring.AllocatedSampleArrayCount).IsEqualTo(1);
+        await Assert.That(ring.AllocatedSampleCapacity).IsLessThanOrEqualTo(8);
+        IReadOnlyList<HistoryProcessSample> queried = ring.QuerySamples(new ProcessKey(1, 1001), baseTs + 601_000L, baseTs + 602_000L, 10);
+        await Assert.That(queried.Count).IsEqualTo(1);
+        await Assert.That(ring.QuerySamples(new ProcessKey(2, 1002), baseTs + 601_000L, baseTs + 602_000L, 10).Count).IsEqualTo(1);
     }
 
     [Test]

@@ -157,6 +157,24 @@ public sealed class DiagnosticsAdapterTests
     }
 
     [Test]
+    public async Task Platform_services_repeated_create_dispose_cycles_do_not_accumulate_threads()
+    {
+        using Process process = Process.GetCurrentProcess();
+        int baselineThreads = process.Threads.Count;
+        for (int cycle = 0; cycle < 3; cycle++)
+        {
+            var services = new WindowsPlatformServices();
+            services.Dispose();
+            services.Dispose();
+        }
+
+        await Task.Delay(50);
+        process.Refresh();
+        await Assert.That(process.Threads.Count).IsLessThanOrEqualTo(baselineThreads + 4)
+            .Because("repeat create/dispose cycles must not leave worker threads behind");
+    }
+
+    [Test]
     public async Task Etw_lifecycle_source_reports_availability_without_throwing()
     {
         using var source = new EtwProcessLifecycleSource();

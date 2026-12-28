@@ -35,7 +35,8 @@ public sealed record PerformanceResource(
     string? SeriesBLabel,
     int Index,
     int SourceIndex,
-    string? ModelName = null);
+    string? ModelName = null,
+    IReadOnlyList<long?>? Timestamps = null);
 
 /// <summary>Performance page: resource sidebar, overview chart/stats and detail cards.</summary>
 public sealed class PerformancePage : Component
@@ -403,12 +404,12 @@ public sealed class PerformancePage : Component
 
         double? cpuPercent = system.Cpu.TotalPercent.HasValue ? system.Cpu.TotalPercent.Value : null;
         string cpuSubtitle = system.Cpu.CurrentFrequencyMhz.HasValue ? MetricFormatter.FormatFrequencyMhz(system.Cpu.CurrentFrequencyMhz.Value) : "—";
-        AddResource(resources, cache, new PerformanceResource("cpu", PerformanceResourceKind.Cpu, "C", "CPU", cpuSubtitle, MetricFormatter.FormatPercent(cpuPercent), cpuPercent, 100, includeSeries ? WindowedCached(history.Cpu, window, cache) : [], [], null, 0, 0));
+        AddResource(resources, cache, new PerformanceResource("cpu", PerformanceResourceKind.Cpu, "C", "CPU", cpuSubtitle, MetricFormatter.FormatPercent(cpuPercent), cpuPercent, 100, includeSeries ? WindowedCached(history.Cpu, window, cache) : [], [], null, 0, 0, null, includeSeries ? WindowedTimestamps(history.Timestamps, window, cache) : null));
 
         double? memoryPercentNullable = system.Memory.UsedPercent;
         string memorySubtitle = (system.Memory.UsedBytes.HasValue ? MetricFormatter.FormatBytes(system.Memory.UsedBytes.Value) : "—")
             + " / " + (system.Memory.TotalBytes.HasValue ? MetricFormatter.FormatBytes(system.Memory.TotalBytes.Value) : "—");
-        AddResource(resources, cache, new PerformanceResource("memory", PerformanceResourceKind.Memory, "M", "内存", memorySubtitle, MetricFormatter.FormatPercent(memoryPercentNullable), memoryPercentNullable, 100, includeSeries ? WindowedCached(history.Memory, window, cache) : [], [], null, 1, 0));
+        AddResource(resources, cache, new PerformanceResource("memory", PerformanceResourceKind.Memory, "M", "内存", memorySubtitle, MetricFormatter.FormatPercent(memoryPercentNullable), memoryPercentNullable, 100, includeSeries ? WindowedCached(history.Memory, window, cache) : [], [], null, 1, 0, null, includeSeries ? WindowedTimestamps(history.Timestamps, window, cache) : null));
 
         for (int i = 0; i < system.Disks.Count; i++)
         {
@@ -429,7 +430,9 @@ public sealed class PerformancePage : Component
                 [],
                 null,
                 resources.Count,
-                i));
+                i,
+                null,
+                includeSeries ? WindowedTimestamps(history.Timestamps, window, cache) : null));
         }
 
         for (int i = 0; i < system.NetworkAdapters.Count; i++)
@@ -479,7 +482,9 @@ public sealed class PerformancePage : Component
                 send,
                 "发送",
                 resources.Count,
-                i));
+                i,
+                null,
+                includeSeries ? WindowedTimestamps(history.Timestamps, window, cache) : null));
         }
 
         for (int i = 0; i < system.Gpus.Count; i++)
@@ -509,7 +514,8 @@ public sealed class PerformancePage : Component
                 null,
                 resources.Count,
                 i,
-                string.IsNullOrWhiteSpace(gpu.Name) ? null : gpu.Name));
+                string.IsNullOrWhiteSpace(gpu.Name) ? null : gpu.Name,
+                includeSeries ? WindowedTimestamps(history.Timestamps, window, cache) : null));
         }
 
         BatteryMetrics battery = MergeBattery(system.Battery, hw.Battery);
@@ -530,7 +536,9 @@ public sealed class PerformancePage : Component
                 [],
                 null,
                 resources.Count,
-                0));
+                0,
+                null,
+                includeSeries ? WindowedTimestamps(history.Timestamps, window, cache) : null));
         }
 
         BluetoothMetrics bluetooth = system.Bluetooth;
@@ -573,7 +581,9 @@ public sealed class PerformancePage : Component
                 [],
                 null,
                 resources.Count,
-                0));
+                0,
+                null,
+                includeSeries ? WindowedTimestamps(history.Timestamps, window, cache) : null));
         }
 
         return ApplyResourceOrder(resources, model.Settings.Performance.ResourceOrder);
@@ -630,6 +640,66 @@ public sealed class PerformancePage : Component
     private static IReadOnlyList<double?> Windowed(IReadOnlyList<double?> series, int seconds) =>
         WindowedCached(series, seconds, null);
 
+    private static IReadOnlyList<long?> WindowedTimestamps(IReadOnlyList<long?> timestamps, int seconds, ResourceCache? cache = null)
+    {
+        if (timestamps.Count <= seconds)
+        {
+            return timestamps;
+        }
+
+        if (cache is null)
+        {
+            return new TimestampSliceView(timestamps, timestamps.Count - seconds, seconds);
+        }
+
+        if (!cache.TimestampViews.TryGetValue(seconds, out IReadOnlyList<long?>? view))
+        {
+            view = new TimestampSliceView(timestamps, timestamps.Count - seconds, seconds);
+            cache.TimestampViews[seconds] = view;
+        }
+
+        return view;
+    }
+
+    private sealed class TimestampSliceView : IReadOnlyList<long?>
+    {
+        private readonly IReadOnlyList<long?> _source;
+        private readonly int _start;
+        private readonly int _count;
+
+        public TimestampSliceView(IReadOnlyList<long?> source, int start, int count)
+        {
+            _source = source;
+            _start = start;
+            _count = count;
+        }
+
+        public int Count => _count;
+
+        public long? this[int index]
+        {
+            get
+            {
+                if ((uint)index >= (uint)_count)
+                {
+                    throw new ArgumentOutOfRangeException(nameof(index));
+                }
+
+                return _source[_start + index];
+            }
+        }
+
+        public IEnumerator<long?> GetEnumerator()
+        {
+            for (int i = 0; i < _count; i++)
+            {
+                yield return _source[_start + i];
+            }
+        }
+
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+
     private static IReadOnlyList<double?> WindowedCached(IReadOnlyList<double?> series, int seconds, ResourceCache? cache)
     {
         if (series.Count <= seconds)
@@ -672,6 +742,8 @@ public sealed class PerformancePage : Component
         public Dictionary<string, PerformanceResource> Previous { get; } = new(StringComparer.Ordinal);
 
         public Dictionary<(IReadOnlyList<double?> Source, int Window), IReadOnlyList<double?>> SeriesViews { get; } = new();
+
+        public Dictionary<int, IReadOnlyList<long?>> TimestampViews { get; } = new();
     }
 
     /// <summary>Zero-copy window over a live ring view (avoids copying 300 element arrays per series per build).</summary>
@@ -1130,6 +1202,7 @@ public sealed class PerformancePage : Component
                                 new ChartAreaView
                                 {
                                     SeriesA = series,
+                                    Timestamps = WindowedTimestamps(Model.History.Timestamps, WindowSeconds),
                                     Max = 100,
                                     ColorA = "#3b82f6",
                                     WindowSeconds = WindowSeconds,
@@ -1527,6 +1600,7 @@ public sealed class PerformancePage : Component
                                 {
                                     SeriesA = read,
                                     SeriesB = write,
+                                    Timestamps = WindowedTimestamps(model.History.Timestamps, WindowSeconds),
                                     Max = NiceMax(DiskIoMax(model, DiskIndex, WindowSeconds)),
                                     MaxProvider = () => NiceMax(DiskIoMax(model, DiskIndex, WindowSeconds)),
                                     ColorA = "#10b981",
@@ -1669,6 +1743,7 @@ public sealed class PerformancePage : Component
                                 new ChartAreaView
                                 {
                                     SeriesA = power,
+                                    Timestamps = WindowedTimestamps(model.History.Timestamps, WindowSeconds),
                                     Max = NiceMax(TailMax(model.History.BatteryPower, WindowSeconds)),
                                     MaxProvider = () => NiceMax(TailMax(model.History.BatteryPower, WindowSeconds)),
                                     ColorA = "#f59e0b",
@@ -2060,6 +2135,7 @@ public sealed class PerformancePage : Component
                             new ChartAreaView
                             {
                                 SeriesA = model.History.GpuEngine(adapterIndex, engineType),
+                                Timestamps = WindowedTimestamps(model.History.Timestamps, WindowSeconds),
                                 Max = 100,
                                 ColorA = "#3b82f6",
                                 WindowSeconds = WindowSeconds,
@@ -2467,6 +2543,7 @@ public sealed class PerformancePage : Component
                             new ChartAreaView
                             {
                                 SeriesA = series,
+                                Timestamps = Model is null ? null : WindowedTimestamps(Model.History.Timestamps, WindowSeconds),
                                 Max = Math.Max(1, initialTotal),
                                 MaxProvider = () => Math.Max(1, totalProvider()),
                                 ColorA = color,
@@ -4520,7 +4597,7 @@ public sealed class PerformancePage : Component
                 body.Class += " is-battery";
                 string[] axis = BuildAxisLabels(100, network: false);
                 tile.Children.Add(BuildChartPlot(resource.SeriesA, null, 100, "#22c55e", null, window, Loc.ChartAria(resource.Title, window), axis,
-                    dark, "剩余电量", FormatPercentValue, null, null));
+                    dark, "剩余电量", FormatPercentValue, null, null, timestamps: resource.Timestamps));
                 body.Children.Add(tile);
                 body.Children.Add(new BatteryExtrasView
                 {
@@ -4576,7 +4653,7 @@ public sealed class PerformancePage : Component
                     : null;
                 tile.Children.Add(BuildChartPlot(resource.SeriesA, seriesB,
                     resource.ChartMax, color, colorSecond, window, Loc.ChartAria(resource.Title, window), axis,
-                    dark, labelA, formatA, labelB, formatB, maxProvider, resource.Kind == PerformanceResourceKind.Network));
+                    dark, labelA, formatA, labelB, formatB, maxProvider, resource.Kind == PerformanceResourceKind.Network, resource.Timestamps));
                 body.Children.Add(tile);
 
                 switch (resource.Kind)
@@ -4657,7 +4734,8 @@ public sealed class PerformancePage : Component
         string? seriesBLabel,
         Func<double?, string>? formatB,
         Func<double>? maxProvider = null,
-        bool networkAxis = false)
+        bool networkAxis = false,
+        IReadOnlyList<long?>? timestamps = null)
     {
         var yaxis = new Div { Class = "wt-chart-yaxis" };
         if (maxProvider is null)
@@ -4695,6 +4773,7 @@ public sealed class PerformancePage : Component
                 {
                     SeriesA = seriesA,
                     SeriesB = seriesB,
+                    Timestamps = timestamps,
                     Max = Math.Max(1, max),
                     ColorA = colorA,
                     ColorB = colorB,
@@ -5067,19 +5146,35 @@ public sealed class PerformancePage : Component
         return new ContextMenuModel(items, x, y, resource.Title);
     }
 
-    private static string BuildSeriesTsv(PerformanceResource resource)
+    internal static string BuildSeriesTsv(PerformanceResource resource)
     {
-        var builder = new StringBuilder(Loc.T("秒\t") + Loc.T(resource.Title));
+        bool hasTimestamps = resource.Timestamps is { Count: > 0 };
+        var builder = new StringBuilder(Loc.T(hasTimestamps ? "时间\t" : "秒\t") + Loc.T(resource.Title));
         if (resource.SeriesB.Count > 0)
         {
             builder.Append('\t').Append(Loc.T(resource.SeriesBLabel ?? "发送"));
         }
 
         builder.AppendLine();
-        for (int i = 0; i < resource.SeriesA.Count; i++)
+        int count = resource.SeriesA.Count;
+        for (int i = 0; i < count; i++)
         {
-            int seconds = i - resource.SeriesA.Count + 1;
-            builder.Append(seconds.ToString(CultureInfo.InvariantCulture)).Append('\t')
+            string timeText;
+            if (hasTimestamps
+                && resource.Timestamps is { } timestamps
+                && i < timestamps.Count
+                && timestamps[i] is { } timestampUnixMs)
+            {
+                timeText = DateTimeOffset.FromUnixTimeMilliseconds(timestampUnixMs)
+                    .ToLocalTime()
+                    .ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
+            }
+            else
+            {
+                timeText = (i - count + 1).ToString(CultureInfo.InvariantCulture);
+            }
+
+            builder.Append(timeText).Append('\t')
                 .Append(resource.SeriesA[i] is { } a ? a.ToString("0.###", CultureInfo.InvariantCulture) : "N/A");
             if (resource.SeriesB.Count > i)
             {
@@ -5439,14 +5534,14 @@ public sealed class PerformancePage : Component
             for (int i = 0; i < bluetooth.Devices.Count; i++)
             {
                 BluetoothDeviceMetrics device = bluetooth.Devices[i];
-                string category = BluetoothCategoryText(device.Category);
+                string category = Loc.T(BluetoothCategoryText(device.Category));
                 string address = string.IsNullOrEmpty(device.Address)
                     ? MetricFormatter.NotAvailable
                     : SensitiveDisplay.Text(model, device.Address);
                 string status = device.IsConnected switch
                 {
-                    true => "已连接",
-                    false => "已断开",
+                    true => Loc.T("已连接"),
+                    false => Loc.T("已断开"),
                     _ => MetricFormatter.NotAvailable,
                 };
                 string stateClass = device.IsConnected switch
@@ -5459,8 +5554,9 @@ public sealed class PerformancePage : Component
                     ? batteryPercent.ToString(CultureInfo.InvariantCulture) + "%"
                     : MetricFormatter.NotAvailable;
                 string batteryLabel = Loc.T("电量") + " " + batteryText;
-                string aria = string.Create(CultureInfo.InvariantCulture, $"{device.Name}，{category}，{address}，{status}")
-                    + (device.IsConnected == true ? "，电量 " + batteryText : string.Empty);
+                string separator = Loc.IsEnglish ? ", " : "，";
+                string aria = device.Name + separator + category + separator + address + separator + status
+                    + (device.IsConnected == true ? separator + batteryLabel : string.Empty);
                 var side = new Div { Class = "wt-bt-device-side" };
                 side.Children.Add(new Text(status) { Class = "wt-bt-device-status" + stateClass });
                 if (device.IsConnected == true)

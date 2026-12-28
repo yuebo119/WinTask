@@ -25,7 +25,7 @@ public static class Loc
     private static bool _loaded;
     private static bool _english;
 
-    public static bool IsEnglish => _english;
+    public static bool IsEnglish => System.Threading.Volatile.Read(ref _english);
 
     public static bool Resolve(LanguagePreference preference) => preference switch
     {
@@ -34,7 +34,7 @@ public static class Loc
         _ => !CultureInfo.CurrentUICulture.TwoLetterISOLanguageName.Equals("zh", StringComparison.OrdinalIgnoreCase),
     };
 
-    public static void Use(LanguagePreference preference) => _english = Resolve(preference);
+    public static void Use(LanguagePreference preference) => System.Threading.Volatile.Write(ref _english, Resolve(preference));
 
     public static string TranslateFor(LanguagePreference preference, string text)
     {
@@ -225,6 +225,41 @@ public static class Loc
             }
         }
 
+        if (TryTranslateTemplate(text, depth, out string templateResult))
+        {
+            if (depth == 0)
+            {
+                CacheResult(text, templateResult);
+            }
+
+            return templateResult;
+        }
+
+        if (depth == 0)
+        {
+            CacheResult(text, text);
+        }
+
+        return text;
+    }
+
+    /// <summary>
+    /// Applies template rules only (never exact-dictionary matches) to captured hole payloads:
+    /// nested message fragments containing units still translate, while arbitrary data values
+    /// such as process/device names or paths pass through verbatim.
+    /// </summary>
+    private static string TranslateTemplateOnly(string text, int depth)
+    {
+        if (string.IsNullOrEmpty(text) || depth >= 2)
+        {
+            return text;
+        }
+
+        return TryTranslateTemplate(text, depth, out string result) ? result : text;
+    }
+
+    private static bool TryTranslateTemplate(string text, int depth, out string result)
+    {
         if (depth < 2 && text.Length > 0)
         {
             // Candidates come from two lists that are each subsequences of the globally sorted
@@ -256,20 +291,15 @@ public static class Loc
                     rule = PrefixlessTemplates[prefixlessIndex++];
                 }
 
-                if (rule.TryApply(text, depth + 1, out string result))
+                if (rule.TryApply(text, depth + 1, out result))
                 {
-                    CacheResult(text, result);
-                    return result;
+                    return true;
                 }
             }
         }
 
-        if (depth == 0)
-        {
-            CacheResult(text, text);
-        }
-
-        return text;
+        result = text;
+        return false;
     }
 
     private static int CompareTemplateOrder(TemplateRule left, TemplateRule right)
@@ -427,11 +457,13 @@ public static class Loc
     {
         private readonly string[] _literals;
         private readonly string _template;
+        private readonly bool _dataHoles;
 
-        private TemplateRule(string[] literals, string template)
+        private TemplateRule(string[] literals, string template, bool dataHoles)
         {
             _literals = literals;
             _template = template;
+            _dataHoles = dataHoles;
             int total = 0;
             for (int i = 0; i < literals.Length; i++)
             {
@@ -477,7 +509,22 @@ public static class Loc
             }
 
             literals.Add(key[start..]);
-            return literals.Count > 1 ? new TemplateRule(literals.ToArray(), value) : null;
+            if (literals.Count <= 1)
+            {
+                return null;
+            }
+
+            // Messages whose holes carry process/device/version names or search payload data must
+            // not run exact-dictionary translation on the captured value (E13). Other templates
+            // (labels, units, column names) legitimately translate nested known phrases.
+            bool dataHoles = key.StartsWith("发现新版本 ", StringComparison.Ordinal)
+                || key.Contains("包含 {", StringComparison.Ordinal)
+                || key.StartsWith("对 {name}", StringComparison.Ordinal)
+                || key.StartsWith("将 {name}", StringComparison.Ordinal)
+                || key.StartsWith("将恢复 {name}", StringComparison.Ordinal)
+                || key.StartsWith("将暂停 {name}", StringComparison.Ordinal)
+                || key.StartsWith("将结束 ", StringComparison.Ordinal);
+            return new TemplateRule(literals.ToArray(), value, dataHoles);
         }
 
         public bool TryApply(string input, int depth, out string result)
@@ -575,7 +622,11 @@ public static class Loc
                     {
                         int start = bounds[index * 2];
                         int end = bounds[(index * 2) + 1];
-                        builder.Append(TranslateInternal(input.Substring(start, end - start), depth));
+                        // Hole values may be data (process names, paths, device names) or nested
+                        // message fragments. Pure separator templates allow exact lexical
+                        // translation; fixed-text message templates never translate holes as data.
+                        string hole = input.Substring(start, end - start);
+                        builder.Append(_dataHoles ? TranslateTemplateOnly(hole, depth) : TranslateInternal(hole, depth));
                         i = j;
                         continue;
                     }

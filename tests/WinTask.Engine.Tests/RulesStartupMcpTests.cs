@@ -179,6 +179,71 @@ public sealed class RulesStartupMcpTests : IDisposable
     }
 
     [Test]
+    public async Task Rule_store_normalizes_save_and_load_and_rejects_invalid_or_oversized_input()
+    {
+        string path = Path.Combine(_directory, "rules-normalize.json");
+        var store = new JsonRuleStore(path);
+        string longName = new('n', 180);
+        Result<bool> saved = await store.SaveAsync([
+            new ProcessRule("  r1  ", longName, RuleMatchKind.Name, "  demo*.exe  ", RuleActionKind.Priority, ProcessPriorityLevel.High),
+            new ProcessRule("r2", "   ", RuleMatchKind.Path, @"  C:\Tools\*  ", RuleActionKind.EfficiencyMode),
+        ]);
+        await Assert.That(saved.IsSuccess).IsTrue();
+        string written = await File.ReadAllTextAsync(path);
+        await Assert.That(written).Contains("\"pattern\": \"demo*.exe\"").WithComparison(StringComparison.Ordinal);
+
+        Result<IReadOnlyList<ProcessRule>> loaded = await store.LoadAsync();
+        await Assert.That(loaded.IsSuccess).IsTrue();
+        await Assert.That(loaded.Value.Count).IsEqualTo(2);
+        await Assert.That(loaded.Value[0].Id).IsEqualTo("r1");
+        await Assert.That(loaded.Value[0].DisplayName.Length).IsEqualTo(ProcessRuleNormalization.MaxDisplayNameLength);
+        await Assert.That(loaded.Value[0].Pattern).IsEqualTo("demo*.exe");
+        await Assert.That(loaded.Value[1].DisplayName).IsEqualTo(@"C:\Tools\*");
+
+        await File.WriteAllTextAsync(path, """
+            [
+              {"id":"ok ","displayName":"","matchKind":"name","pattern":"  app.exe  ","actionKind":"priority","priority":"belowNormal"},
+              {"id":"blank","displayName":"Blank","matchKind":"name","pattern":"   ","actionKind":"priority"},
+              null
+            ]
+            """);
+        Result<IReadOnlyList<ProcessRule>> normalized = await store.LoadAsync();
+        await Assert.That(normalized.IsSuccess).IsTrue();
+        await Assert.That(normalized.Value.Count).IsEqualTo(1);
+        await Assert.That(normalized.Value[0].Id).IsEqualTo("ok");
+        await Assert.That(normalized.Value[0].Pattern).IsEqualTo("app.exe");
+        await Assert.That(normalized.Value[0].DisplayName).IsEqualTo("app.exe");
+
+        Result<bool> invalidSave = await store.SaveAsync([new ProcessRule("x", "X", RuleMatchKind.Name, "  ", RuleActionKind.Priority)]);
+        await Assert.That(invalidSave.IsSuccess).IsFalse();
+        await Assert.That(invalidSave.Error!.Code).IsEqualTo(WinTaskErrorCodes.InvalidArgument);
+
+        var tooMany = new List<ProcessRule>();
+        for (int i = 0; i < ProcessRuleNormalization.MaxRules + 1; i++)
+        {
+            tooMany.Add(new ProcessRule("id" + i, "N" + i, RuleMatchKind.Name, "p" + i + ".exe", RuleActionKind.Priority));
+        }
+
+        Result<bool> countRejected = await store.SaveAsync(tooMany);
+        await Assert.That(countRejected.IsSuccess).IsFalse();
+        await Assert.That(countRejected.Error!.Code).IsEqualTo(WinTaskErrorCodes.InvalidArgument);
+
+        string hugePath = Path.Combine(_directory, "rules-huge-load.json");
+        await File.WriteAllTextAsync(hugePath, new string(' ', (int)JsonRuleStore.MaxRulesBytes + 16));
+        Result<IReadOnlyList<ProcessRule>> hugeLoad = await new JsonRuleStore(hugePath).LoadAsync();
+        await Assert.That(hugeLoad.IsSuccess).IsFalse();
+        await Assert.That(hugeLoad.Error!.Code).IsEqualTo(WinTaskErrorCodes.SettingsCorrupt);
+
+        string blockingFile = Path.Combine(_directory, "rules-blocking-file");
+        await File.WriteAllTextAsync(blockingFile, "not a directory");
+        Result<bool> badPath = await new JsonRuleStore(Path.Combine(blockingFile, "rules.json")).SaveAsync([
+            new ProcessRule("ok", "Ok", RuleMatchKind.Name, "app.exe", RuleActionKind.Priority),
+        ]);
+        await Assert.That(badPath.IsSuccess).IsFalse();
+        await Assert.That(badPath.Error!.Code).IsIn([WinTaskErrorCodes.SourceFailed, WinTaskErrorCodes.PermissionDenied]);
+    }
+
+    [Test]
     public async Task Rule_priority_reads_real_value_and_rolls_back_only_changed_priority()
     {
         string path = Path.Combine(_directory, "rules-priority.json");
@@ -537,6 +602,52 @@ public sealed class RulesStartupMcpTests : IDisposable
         await writer.WriteLineAsync("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"end_process\",\"arguments\":{}}}");
         string? rejected = await reader.ReadLineAsync();
         await Assert.That(rejected!).Contains("tool not allowed");
+    }
+
+    [Test]
+    public async Task Mcp_pipe_server_rejects_oversized_line_and_reaccepts_next_client()
+    {
+        string pipeName = "WinTaskMcpTest-" + Guid.NewGuid().ToString("N");
+        await using var server = new McpPipeServer(pipeName, new FakeMcpData());
+        server.Start();
+
+        async Task<NamedPipeClientStream> ConnectAsync()
+        {
+            var stream = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
+            for (int attempt = 0; attempt < 100; attempt++)
+            {
+                try
+                {
+                    await stream.ConnectAsync(100);
+                    return stream;
+                }
+                catch (TimeoutException)
+                {
+                    await Task.Delay(20);
+                }
+            }
+
+            stream.Dispose();
+            throw new TimeoutException("MCP pipe server did not accept a client");
+        }
+
+        using (NamedPipeClientStream first = await ConnectAsync())
+        {
+            using var writer = new StreamWriter(first, new UTF8Encoding(false), 4096, leaveOpen: true) { AutoFlush = true };
+            using var reader = new StreamReader(first, Encoding.UTF8, detectEncodingFromByteOrderMarks: false, 4096, leaveOpen: true);
+            await writer.WriteLineAsync(new string('x', McpProtocol.MaxRequestBytes + 64));
+            string? response = await reader.ReadLineAsync();
+            await Assert.That(response).IsNotNull();
+            await Assert.That(response!).Contains("request too large");
+        }
+
+        using NamedPipeClientStream second = await ConnectAsync();
+        using var secondWriter = new StreamWriter(second, new UTF8Encoding(false), 1024, leaveOpen: true) { AutoFlush = true };
+        using var secondReader = new StreamReader(second, Encoding.UTF8, detectEncodingFromByteOrderMarks: false, 1024, leaveOpen: true);
+        await secondWriter.WriteLineAsync("{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"initialize\",\"params\":{}}");
+        string? initialized = await secondReader.ReadLineAsync();
+        await Assert.That(initialized).IsNotNull();
+        await Assert.That(initialized!).Contains("protocolVersion");
     }
 
     [Test]

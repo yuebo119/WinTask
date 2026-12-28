@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using AwAUI;
 using AwAUI.Graphics;
@@ -7,6 +8,8 @@ using AwAUI.Render;
 using AwAUI.Text;
 using AwAUI.Text.Testing;
 using AwAUI.UI;
+using WinTask.Domain;
+using WinTask.Engine;
 
 namespace WinTask.UI.HeadlessTests;
 
@@ -161,6 +164,104 @@ public sealed class ChartRenderingTests
         cache.Clear();
         await Assert.That(cache.EntryCount).IsEqualTo(0);
         await Assert.That(ReferenceEquals(cache.GetAreaStyle("#3b82f6", dark: false, 180, mini: false), area)).IsFalse();
+    }
+
+    [Test]
+    public async Task E09_plot_geometry_maps_real_timestamps_and_nearest_time_index()
+    {
+        var box = new Rect(12f, 8f, 620f, 180f);
+        PlotGeometry geometry = PlotGeometry.ForArea(box, 620f, 180f);
+        long?[] timestamps = [1_000_000L, 1_001_000L, 1_005_000L];
+        await Assert.That(PlotGeometry.TryGetTimeRange(timestamps, 0, timestamps.Length, out long min, out long max)).IsTrue();
+        await Assert.That(min).IsEqualTo(1_000_000L);
+        await Assert.That(max).IsEqualTo(1_005_000L);
+        double quarter = geometry.ViewXForPoint(1, 3, timestamps, 0, useTimeAxis: true, min, max);
+        await Assert.That(quarter).IsCloseTo(geometry.PlotWidth * 0.2d, 0.001);
+        int nearest = geometry.NearestIndexForTime(
+            geometry.Box.X + (float)(geometry.ViewXForTime(1_001_000L, min, max) * geometry.ScaleX),
+            timestamps,
+            0,
+            timestamps.Length,
+            min,
+            max);
+        await Assert.That(nearest).IsEqualTo(1);
+        await Assert.That(PlotGeometry.TryGetTimeRange([null, null], 0, 2, out _, out _)).IsFalse();
+    }
+
+    [Test]
+    public async Task E09_performance_history_tracks_time_sequence_quality_and_updates_supplemental_tick_in_place()
+    {
+        var history = new PerformanceHistory();
+        var system = new SystemMetrics
+        {
+            Cpu = new CpuSystemMetrics { TotalPercent = MetricValue<double>.Valid(20, MetricSource.NtSnapshot), LogicalProcessorCount = 4 },
+            Memory = new MemorySystemMetrics { UsedBytes = MetricValue<long>.Valid(100, MetricSource.Win32), TotalBytes = MetricValue<long>.Valid(1000, MetricSource.Win32) },
+            Gpus = [new GpuAdapterMetrics { Index = 0, Name = "GPU 0", UtilizationPercent = MetricValue<double>.Valid(30, MetricSource.Pdh) }],
+        };
+        SourceSnapshotState State(string name, SourceFreshness freshness, long sequence) =>
+            new(name, freshness, sequence, 0, 0, 0, 0, 1000, 2500, 10000, null);
+        SourceSnapshotState[] states = [State(SourceNames.NtSnapshot, SourceFreshness.Fresh, 1), State(SourceNames.Gpu, SourceFreshness.Fresh, 1)];
+        history.Append(system, null, states, 1_700_000_000_000L, 1);
+        history.Append(system, null, states, 1_700_000_001_000L, 2);
+        await Assert.That(history.Cpu.Last()).IsEqualTo(20d);
+        await Assert.That(history.Timestamps[^1]).IsEqualTo(1_700_000_001_000L);
+        await Assert.That(history.SourceSequences[^1]).IsEqualTo(2L);
+        await Assert.That(history.Qualities[^1]).IsEqualTo(ChartPointQuality.Valid);
+
+        // Same timestamp + same sequence is a duplicate and must not append or mutate.
+        int beforeCount = history.CountValidForTest();
+        history.Append(system, null, states, 1_700_000_001_000L, 2);
+        await Assert.That(history.CountValidForTest()).IsEqualTo(beforeCount);
+
+        // Same timestamp with a newer GPU source sequence updates the latest point in place.
+        system = system with
+        {
+            Gpus = [new GpuAdapterMetrics { Index = 0, Name = "GPU 0", UtilizationPercent = MetricValue<double>.Valid(80, MetricSource.Pdh) }],
+        };
+        history.Append(
+            system,
+            null,
+            [State(SourceNames.NtSnapshot, SourceFreshness.Fresh, 2), State(SourceNames.Gpu, SourceFreshness.Fresh, 2)],
+            1_700_000_001_000L,
+            3);
+        await Assert.That(history.CountValidForTest()).IsEqualTo(beforeCount);
+        await Assert.That(history.Gpu(0).Last()).IsEqualTo(80d);
+        await Assert.That(history.Timestamps[^1]).IsEqualTo(1_700_000_001_000L);
+
+        // Older timestamps are ignored; stale source quality is recorded for new points.
+        history.Append(system, null, states, 1_699_999_999_000L, 4);
+        await Assert.That(history.CountValidForTest()).IsEqualTo(beforeCount);
+        history.Append(system, null, [State(SourceNames.NtSnapshot, SourceFreshness.Stale, 2)], 1_700_000_002_000L, 5);
+        await Assert.That(history.Timestamps[^1]).IsEqualTo(1_700_000_002_000L);
+        await Assert.That(history.Qualities[^1]).IsEqualTo(ChartPointQuality.Stale);
+        await Assert.That(history.Cpu.Last()).IsNull();
+    }
+
+    [Test]
+    public async Task E09_tsv_export_uses_real_timestamp_column_matching_chart_model()
+    {
+        long timestamp = 1_700_000_000_000L;
+        var resource = new PerformanceResource(
+            "cpu",
+            PerformanceResourceKind.Cpu,
+            "C",
+            "CPU",
+            "—",
+            "50%",
+            50,
+            100,
+            [50, 60],
+            [],
+            null,
+            0,
+            0,
+            null,
+            [timestamp, timestamp + 1000]);
+        string tsv = PerformancePage.BuildSeriesTsv(resource);
+        string expected = DateTimeOffset.FromUnixTimeMilliseconds(timestamp).ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture);
+        await Assert.That(tsv).Contains("时间").WithComparison(StringComparison.Ordinal);
+        await Assert.That(tsv).Contains(expected).WithComparison(StringComparison.Ordinal);
+        await Assert.That(tsv).Contains("50").WithComparison(StringComparison.Ordinal);
     }
 
     [Test]

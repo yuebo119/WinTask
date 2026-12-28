@@ -1136,7 +1136,7 @@ public sealed partial class AppModel
     public void OpenFileOccupancy(string? path = null)
     {
         string nextPath = path ?? string.Empty;
-        Ui.Update(s => s with
+        Ui.Update(s => ClearModals(s) with
         {
             FileOccupancyOpen = true,
             FileOccupancyPath = string.IsNullOrWhiteSpace(nextPath) ? s.FileOccupancyPath : nextPath,
@@ -1145,9 +1145,6 @@ public sealed partial class AppModel
             FileOccupancyBusy = false,
             FileOccupancyPercent = 0,
             FileOccupancyStage = string.Empty,
-            ContextMenu = null,
-            AppMenuOpen = false,
-            ClassicMenu = null,
         });
         if (!string.IsNullOrWhiteSpace(nextPath))
         {
@@ -1158,6 +1155,7 @@ public sealed partial class AppModel
     public void CloseFileOccupancyDialog()
     {
         _occupancyQueryId++;
+        _occupancyCancellation?.Cancel();
         Ui.Update(s => s with { FileOccupancyOpen = false, FileOccupancyBusy = false, FileOccupancyResult = null, FileOccupancyError = null });
     }
 
@@ -1204,6 +1202,12 @@ public sealed partial class AppModel
         }
 
         long queryId = Interlocked.Increment(ref _occupancyQueryId);
+        _occupancyCancellation?.Cancel();
+        _occupancyCancellation?.Dispose();
+        var cts = new CancellationTokenSource();
+        _occupancyCancellation = cts;
+        CancellationToken token = cts.Token;
+        var context = new RequestContext(queryId, 0, null, token);
         bool recursive = Ui.Peek().FileOccupancyRecursive;
         UpdateUi(s => s with
         {
@@ -1217,7 +1221,7 @@ public sealed partial class AppModel
 
         var progress = new InlineOccupancyProgress(update =>
         {
-            if (Volatile.Read(ref _occupancyQueryId) != queryId)
+            if (!context.IsCurrent(Volatile.Read(ref _occupancyQueryId), 0))
             {
                 return;
             }
@@ -1234,8 +1238,8 @@ public sealed partial class AppModel
 
         try
         {
-            Result<FileOccupancyResult> result = await Runtime.FileOccupancy.QueryAsync(path, recursive, allowHandleScan: true, progress).ConfigureAwait(false);
-            if (Volatile.Read(ref _occupancyQueryId) != queryId)
+            Result<FileOccupancyResult> result = await Runtime.FileOccupancy.QueryAsync(path, recursive, allowHandleScan: true, progress, token).ConfigureAwait(false);
+            if (!context.IsCurrent(Volatile.Read(ref _occupancyQueryId), 0))
             {
                 return;
             }
@@ -1273,6 +1277,15 @@ public sealed partial class AppModel
                 Ui.Update(s => s with { FileOccupancyBusy = false, FileOccupancyError = "文件占用查询失败" });
             }
         }
+        finally
+        {
+            if (ReferenceEquals(_occupancyCancellation, cts))
+            {
+                _occupancyCancellation = null;
+            }
+
+            cts.Dispose();
+        }
     }
 
     public void FileOccupancyGoToProcess(FileOccupant occupant) => NavigateToProcess(occupant.Key, occupant.Pid, occupant.Name);
@@ -1309,7 +1322,7 @@ public sealed partial class AppModel
 
     // ---- column chooser / resource display / sheet size ----
 
-    public void OpenColumnDialog() => UpdateUi(s => s with { ColumnDialogOpen = true, ColumnDialogSearch = string.Empty, ColumnDialogCategory = "all", ContextMenu = null });
+    public void OpenColumnDialog() => UpdateUi(s => ClearModals(s) with { ColumnDialogOpen = true, ColumnDialogSearch = string.Empty, ColumnDialogCategory = "all" });
 
     public void CloseColumnDialog() => UpdateUi(s => s with { ColumnDialogOpen = false });
 
@@ -1532,20 +1545,27 @@ public sealed partial class AppModel
 
     public async Task OpenAdvancedDialogAsync(ProcessRow row)
     {
-        UpdateUi(s => s with { AdvancedKey = row.Key, AdvancedOptions = null, AdvancedError = null, ContextMenu = null });
+        long queryId = Interlocked.Increment(ref _advancedQueryId);
+        var context = new RequestContext(queryId, 0, row.Key, CancellationToken.None);
+        Ui.Update(s => ClearModals(s) with { AdvancedKey = row.Key, AdvancedOptions = null, AdvancedError = null });
         if (Runtime.ProcessAdvanced is null)
         {
-            UpdateUi(s => s with { AdvancedError = "当前环境不支持高级进程操作" });
+            UpdateUi(s => s.AdvancedKey == row.Key ? s with { AdvancedError = "当前环境不支持高级进程操作" } : s);
             return;
         }
 
         try
         {
             Result<ProcessAdvancedOptions> result = await Runtime.ProcessAdvanced.QueryAsync(row.Key).ConfigureAwait(false);
+            if (!context.IsCurrent(Volatile.Read(ref _advancedQueryId), 0, row.Key))
+            {
+                return;
+            }
+
             if (result.IsSuccess)
             {
                 ProcessAdvancedOptions options = result.Value;
-                Ui.Update(s => s.AdvancedKey == row.Key
+                Ui.Update(s => context.IsCurrent(Volatile.Read(ref _advancedQueryId), 0, row.Key) && s.AdvancedKey == row.Key
                     ? s with
                     {
                         AdvancedOptions = options,
@@ -1560,16 +1580,20 @@ public sealed partial class AppModel
             else
             {
                 string message = result.Error?.Message ?? "无法读取高级选项";
-                Ui.Update(s => s.AdvancedKey == row.Key ? s with { AdvancedError = message } : s);
+                Ui.Update(s => context.IsCurrent(Volatile.Read(ref _advancedQueryId), 0, row.Key) && s.AdvancedKey == row.Key ? s with { AdvancedError = message } : s);
             }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            Ui.Update(s => s.AdvancedKey == row.Key ? s with { AdvancedError = "无法读取高级选项" } : s);
+            Ui.Update(s => context.IsCurrent(Volatile.Read(ref _advancedQueryId), 0, row.Key) && s.AdvancedKey == row.Key ? s with { AdvancedError = "无法读取高级选项" } : s);
         }
     }
 
-    public void CloseAdvancedDialog() => UpdateUi(s => s with { AdvancedKey = null, AdvancedOptions = null, AdvancedError = null });
+    public void CloseAdvancedDialog()
+    {
+        Interlocked.Increment(ref _advancedQueryId);
+        UpdateUi(s => s with { AdvancedKey = null, AdvancedOptions = null, AdvancedError = null });
+    }
 
     public void ToggleAdvancedAffinity(int processorIndex)
     {
@@ -1838,10 +1862,21 @@ public sealed partial class AppModel
             return;
         }
 
-        UpdateUi(s => s with { WindowPickerActive = true, ContextMenu = null, AppMenuOpen = false, ClassicMenu = null });
+        long generation = Interlocked.Increment(ref _windowPickerGeneration);
+        _windowPickerCancellation?.Cancel();
+        _windowPickerCancellation?.Dispose();
+        var cts = new CancellationTokenSource();
+        _windowPickerCancellation = cts;
+        CancellationToken token = cts.Token;
+        UpdateUi(s => ClearModals(s) with { WindowPickerActive = true });
         try
         {
-            Result<WindowInfo?> result = await Runtime.Windows.PickWindowAsync().ConfigureAwait(false);
+            Result<WindowInfo?> result = await Runtime.Windows.PickWindowAsync(token).ConfigureAwait(false);
+            if (token.IsCancellationRequested || generation != Volatile.Read(ref _windowPickerGeneration))
+            {
+                return;
+            }
+
             UpdateUi(s => s with { WindowPickerActive = false });
             if (result.IsSuccess && result.Value is { } window)
             {
@@ -1856,17 +1891,43 @@ public sealed partial class AppModel
                 ShowToast(result.Error?.Message ?? "拾取窗口失败", NoticeKind.Warning);
             }
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (OperationCanceledException)
         {
-            UpdateUi(s => s with { WindowPickerActive = false });
-            ShowToast("拾取窗口失败", NoticeKind.Warning);
+            if (generation == Volatile.Read(ref _windowPickerGeneration))
+            {
+                UpdateUi(s => s with { WindowPickerActive = false });
+            }
         }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            if (generation == Volatile.Read(ref _windowPickerGeneration))
+            {
+                UpdateUi(s => s with { WindowPickerActive = false });
+                ShowToast("拾取窗口失败", NoticeKind.Warning);
+            }
+        }
+        finally
+        {
+            if (ReferenceEquals(_windowPickerCancellation, cts))
+            {
+                _windowPickerCancellation = null;
+            }
+
+            cts.Dispose();
+        }
+    }
+
+    public void CancelWindowPicker()
+    {
+        Interlocked.Increment(ref _windowPickerGeneration);
+        _windowPickerCancellation?.Cancel();
+        UpdateUi(s => s with { WindowPickerActive = false });
     }
 
     // ---- generic action confirmation & outcome handling ----
 
     public void ConfirmAction(string title, string message, string confirmLabel, bool destructive, Func<Task> action) =>
-        Ui.Update(s => s with { ActionConfirm = new PendingActionConfirmation(title, message, confirmLabel, destructive, action), ContextMenu = null });
+        Ui.Update(s => ClearModals(s) with { ActionConfirm = new PendingActionConfirmation(title, message, confirmLabel, destructive, action) });
 
     public void ConfirmActionPending()
     {

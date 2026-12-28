@@ -980,6 +980,8 @@ public sealed class ProcessTableHeadlessTests
 
         public TaskCompletionSource? DownloadGate { get; set; }
 
+        public TaskCompletionSource? LaunchGate { get; set; }
+
         public ValueTask<UpdateCheckResult> CheckForUpdatesAsync(string currentVersion, CancellationToken cancellationToken = default)
         {
             CheckCalls++;
@@ -999,12 +1001,17 @@ public sealed class ProcessTableHeadlessTests
             return DownloadResult;
         }
 
-        public ValueTask<Result<bool>> LaunchUpdaterAsync(PreparedUpdate update, CancellationToken cancellationToken = default)
+        public async ValueTask<Result<bool>> LaunchUpdaterAsync(PreparedUpdate update, CancellationToken cancellationToken = default)
         {
             LaunchCalls++;
-            return ValueTask.FromResult(LaunchResult
+            if (LaunchGate is { } gate)
+            {
+                await gate.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+            }
+
+            return LaunchResult
                 ? Result<bool>.Success(true)
-                : Result<bool>.Failure(WinTaskErrorCodes.SourceFailed, "launch failed"));
+                : Result<bool>.Failure(WinTaskErrorCodes.SourceFailed, "launch failed");
         }
     }
 
@@ -1080,7 +1087,8 @@ public sealed class ProcessTableHeadlessTests
         TimeProvider? timeProvider = null,
         IProcessMetadataResolver? metadataResolver = null,
         IWorkUnitOwnershipSource? workUnitSource = null,
-        IBluetoothSource? bluetoothSource = null)
+        IBluetoothSource? bluetoothSource = null,
+        ISettingsStore? settingsStore = null)
     {
         var store = new SnapshotStore();
         TimeProvider time = timeProvider ?? TimeProvider.System;
@@ -1101,7 +1109,7 @@ public sealed class ProcessTableHeadlessTests
             Commands = new CommandDispatcher(actions),
             Icons = icons,
             Hardware = new HardwareService(new SimpleHardwareSource()),
-            SettingsStore = new MemorySettingsStore(),
+            SettingsStore = settingsStore ?? new MemorySettingsStore(),
             Metadata = metadata,
             Actions = actions,
             Privilege = new SimplePrivilegeBroker(),
@@ -2277,6 +2285,151 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(model.Ui.Peek().Toast?.Message).IsEqualTo("发现新版本 v0.2.0");
         pill = await Assert.That(host.FindAll(e => HasClassToken(e, "wt-version-pill"))).HasSingleItem();
         await Assert.That(HasClassToken(pill, "is-available")).IsTrue();
+    }
+
+    [Test]
+    public async Task Modal_surfaces_are_mutually_exclusive_and_escape_unwinds_one_layer()
+    {
+        AppRuntime runtime = CreateRuntime();
+        await runtime.Sampler.SampleOnceAsync();
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames();
+        AppModel model = page.Model!;
+
+        model.OpenPalette();
+        model.OpenSettings("about");
+        UiState ui = model.Ui.Peek();
+        await Assert.That(ui.SettingsOpen).IsTrue();
+        await Assert.That(ui.PaletteOpen).IsFalse();
+        await Assert.That(ui.ContextMenu).IsNull();
+
+        model.OpenLegalDocument(LegalDocumentKind.License);
+        ui = model.Ui.Peek();
+        await Assert.That(ui.LegalDocument).IsEqualTo(LegalDocumentKind.License);
+        await Assert.That(ui.SettingsOpen).IsTrue().Because("legal documents are a subordinate dialog that returns to Settings when closed");
+        model.CloseLegalDocument();
+        await Assert.That(model.Ui.Peek().SettingsOpen).IsTrue();
+
+        model.OpenColumnDialog();
+        ui = model.Ui.Peek();
+        await Assert.That(ui.ColumnDialogOpen).IsTrue();
+        await Assert.That(ui.LegalDocument).IsNull();
+
+        model.OpenFileOccupancy(@"C:\temp\a.txt");
+        ui = model.Ui.Peek();
+        await Assert.That(ui.FileOccupancyOpen).IsTrue();
+        await Assert.That(ui.ColumnDialogOpen).IsFalse();
+
+        model.OpenShortcuts();
+        ui = model.Ui.Peek();
+        await Assert.That(ui.ShortcutsOpen).IsTrue();
+        await Assert.That(ui.FileOccupancyOpen).IsFalse();
+
+        model.OpenNewTask();
+        ui = model.Ui.Peek();
+        await Assert.That(ui.NewTaskOpen).IsTrue();
+        await Assert.That(ui.ShortcutsOpen).IsFalse();
+
+        model.OpenPalette();
+        ui = model.Ui.Peek();
+        await Assert.That(ui.PaletteOpen).IsTrue();
+        await Assert.That(ui.NewTaskOpen).IsFalse();
+
+        model.ClosePalette();
+        model.OpenSettings("about");
+        host.RunFrames();
+        PressKey(host, PhysicalKey.Escape, "Escape", string.Empty);
+        host.RunFrames();
+        await Assert.That(model.Ui.Peek().SettingsOpen).IsFalse();
+
+        model.OpenPalette();
+        host.RunFrames();
+        PressKey(host, PhysicalKey.Escape, "Escape", string.Empty);
+        host.RunFrames();
+        await Assert.That(model.Ui.Peek().PaletteOpen).IsFalse();
+
+        model.ConfirmAction("测试", "确认", "确定", destructive: false, () => Task.CompletedTask);
+        await Assert.That(model.Ui.Peek().ActionConfirm).IsNotNull();
+        await Assert.That(model.Ui.Peek().SettingsOpen).IsFalse();
+        PressKey(host, PhysicalKey.Escape, "Escape", string.Empty);
+        host.RunFrames();
+        await Assert.That(model.Ui.Peek().ActionConfirm).IsNull();
+    }
+
+    [Test]
+    public async Task Settings_flush_captures_snapshot_synchronously_reports_timeout_and_flushes_latest()
+    {
+        var delayed = new DelayedSettingsStore();
+        AppRuntime runtime = CreateRuntime(settingsStore: delayed);
+        await runtime.Sampler.SampleOnceAsync();
+        var settings = ChineseSettings();
+        settings.Appearance.Theme = WinTask.Domain.AppTheme.Dark;
+        var model = new AppModel(runtime, settings);
+        delayed.Gate = new TaskCompletionSource();
+
+        Task<bool> firstFlush = model.FlushSettingsAsync(TimeSpan.FromSeconds(3));
+        settings.Appearance.Theme = WinTask.Domain.AppTheme.Light;
+        await Task.Delay(25);
+        await Assert.That(delayed.SavedThemes.Count).IsEqualTo(1).Because("only the first synchronously captured snapshot reached the slow store so far");
+        await Assert.That(delayed.SavedThemes[0]).IsEqualTo(WinTask.Domain.AppTheme.Dark);
+
+        bool timedOut = await model.FlushSettingsAsync(TimeSpan.FromMilliseconds(20));
+        await Assert.That(timedOut).IsFalse();
+        await Assert.That(model.LastSettingsSaveError).IsEqualTo("设置保存超时");
+
+        delayed.Gate.SetResult();
+        delayed.Gate = null;
+        await Assert.That(await firstFlush).IsTrue();
+        await Assert.That(await model.FlushSettingsAsync(TimeSpan.FromSeconds(2))).IsTrue();
+        await Assert.That(delayed.SavedThemes[0]).IsEqualTo(WinTask.Domain.AppTheme.Dark).Because("the snapshot was captured before the post-call UI mutation");
+        await Assert.That(delayed.SavedThemes[^1]).IsEqualTo(WinTask.Domain.AppTheme.Light);
+        await Assert.That(model.LastSettingsSaveError).IsNull();
+        model.Dispose();
+    }
+
+    [Test]
+    public async Task Update_install_in_flight_is_cancelled_and_not_committed_on_dispose()
+    {
+        var fake = new FakeUpdateCoordinator
+        {
+            CheckResult = new UpdateCheckResult(
+                UpdateCheckState.UpdateAvailable,
+                "发现新版本 v0.2.0",
+                "0.2.0",
+                new UpdateRelease(
+                    "0.2.0",
+                    "v0.2.0",
+                    "https://github.com/yuebo119/WinTask/releases/tag/v0.2.0",
+                    "https://github.com/yuebo119/WinTask/releases/download/v0.2.0/WinTask.exe",
+                    new string('a', 64),
+                    17_800_000,
+                    "notes")),
+            DownloadResult = Result<PreparedUpdate>.Success(new PreparedUpdate("0.2.0", "C:\\Temp\\WinTask.exe", new string('a', 64), true, "https://github.com/yuebo119/WinTask/releases/tag/v0.2.0")),
+        };
+        AppRuntime runtime = CreateRuntime(updates: fake);
+        await runtime.Sampler.SampleOnceAsync();
+        var model = new AppModel(runtime, ChineseSettings()) { AutoSave = false };
+        bool exited = false;
+        model.RequestExit = () => exited = true;
+        await model.CheckForUpdatesOnStartupAsync();
+        await model.DownloadUpdateAsync();
+        await Assert.That(model.Ui.Peek().UpdatePhase).IsEqualTo(UpdateUiPhase.Ready);
+
+        fake.LaunchGate = new TaskCompletionSource();
+        Task install = model.InstallPreparedUpdateAsync();
+        for (int i = 0; i < 100 && fake.LaunchCalls == 0; i++)
+        {
+            await Task.Delay(5);
+        }
+
+        await Assert.That(fake.LaunchCalls).IsEqualTo(1);
+        await Assert.That(model.IsUpdateInstalling).IsTrue();
+        model.Dispose();
+        await install.WaitAsync(TimeSpan.FromSeconds(2));
+        fake.LaunchGate.TrySetResult();
+        await Assert.That(exited).IsFalse().Because("a disposed model must not request exit or publish the stale updater result");
     }
 
     [Test]
@@ -7667,6 +7820,43 @@ public sealed class ProcessTableHeadlessTests
     }
 
     [Test]
+    public async Task ProcessIconCache_dispose_cancels_and_clear_drops_cached_entries()
+    {
+        var source = new StubIconSource();
+        var cache = new ProcessIconCache(source, notifyInterval: TimeSpan.Zero);
+        var key = new ProcessKey(701, 1);
+        Bitmap? bitmap = cache.GetBitmap(key, "demo.exe");
+        for (int attempt = 0; attempt < 100 && bitmap is null; attempt++)
+        {
+            await Task.Delay(10);
+            bitmap = cache.GetBitmap(key, "demo.exe");
+        }
+
+        await Assert.That(bitmap).IsNotNull();
+        await Assert.That(cache.CachedProcessCount).IsGreaterThan(0);
+        await Assert.That(cache.Clear()).IsGreaterThan(0);
+        await Assert.That(cache.CachedProcessCount).IsEqualTo(0);
+        await Assert.That(cache.CachedPathCount).IsEqualTo(0);
+
+        var gate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var blocking = new BlockingIconSource(gate);
+        var disposedCache = new ProcessIconCache(blocking, maxRequests: 4);
+        disposedCache.GetBitmap(new ProcessKey(702, 2), "blocked.exe");
+        for (int i = 0; i < 100 && blocking.Calls == 0; i++)
+        {
+            await Task.Delay(5);
+        }
+
+        disposedCache.Dispose();
+        disposedCache.Dispose();
+        await Assert.That(disposedCache.CachedProcessCount).IsEqualTo(0);
+        await Assert.That(disposedCache.PendingRequestCount).IsEqualTo(0);
+        await Assert.That(disposedCache.GetBitmap(new ProcessKey(702, 2), "blocked.exe")).IsNull();
+        gate.SetResult(true);
+        cache.Dispose();
+    }
+
+    [Test]
     public async Task ProcessTable_paints_cached_icons_and_falls_back_to_glyph()
     {
         var icons = new StubIconSource();
@@ -9106,6 +9296,35 @@ public sealed class ProcessTableHeadlessTests
         }
     }
 
+    private sealed class DelayedSettingsStore : ISettingsStore
+    {
+        private readonly Lock _gate = new();
+
+        public TaskCompletionSource? Gate { get; set; }
+
+        public List<WinTask.Domain.AppTheme> SavedThemes { get; } = [];
+
+        public AppSettings Load() => new();
+
+        public async ValueTask<Result<AppSettings>> SaveAsync(AppSettings settings, CancellationToken cancellationToken = default)
+        {
+            // Snapshot the theme synchronously, matching SettingsStore's immutable capture contract.
+            WinTask.Domain.AppTheme captured = settings.Appearance.Theme;
+            lock (_gate)
+            {
+                SavedThemes.Add(captured);
+            }
+
+            TaskCompletionSource? gate = Gate;
+            if (gate is not null)
+            {
+                await gate.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+            }
+
+            return Result<AppSettings>.Success(settings);
+        }
+    }
+
     private sealed class FakeServiceStore : IServiceStore
     {
         public List<ServiceInfo> Items { get; } = [];
@@ -10406,7 +10625,7 @@ public sealed class ProcessTableHeadlessTests
     }
 
     [Test]
-    public async Task History_page_switch_runs_queries_off_ui_thread_and_reuses_fresh_state()
+    public async Task History_page_switch_runs_queries_off_ui_thread_releases_page_payload_and_reloads_on_return()
     {
         FakeHistoryService history = PopulatedHistory();
         // Negative control: 350 ms slow queries exceed the 100 ms switch budget, so a synchronous
@@ -10442,10 +10661,20 @@ public sealed class ProcessTableHeadlessTests
         int frameQueries = history.FrameQueries;
         model.SetPage(AppPage.Processes);
         host.RunFrames(2);
+        await Assert.That(model.HistoryFrames.Value.Count).IsEqualTo(0).Because("page-exclusive chart buffers are released after leaving History");
+        await Assert.That(model.HistoryCompareFrames.Value.Count).IsEqualTo(0);
+        await Assert.That(model.HistoryReplayFrame.Value).IsNull();
+        await Assert.That(model.HistoryTopProcesses.Value.Count).IsGreaterThan(0).Because("the small palette projection stays cached for space/process search");
         model.SetPage(AppPage.History);
         host.RunFrames(2);
-        await Task.Delay(60);
-        await Assert.That(history.FrameQueries).IsEqualTo(frameQueries).Because("returning to a freshly loaded History tab reuses cached state instead of re-querying SQLite");
+        for (int i = 0; i < 250 && (model.HistoryLoading.Value || model.HistoryFrames.Value.Count == 0); i++)
+        {
+            await Task.Delay(10);
+            host.RunFrames(2);
+        }
+
+        await Assert.That(history.FrameQueries).IsGreaterThan(frameQueries).Because("re-entering History reloads the released page payload");
+        await Assert.That(model.HistoryFrames.Value.Count).IsGreaterThan(0);
 
         // Manual refresh/range switch still reloads and supports concurrent updates cleanly.
         model.SetHistoryRange(HistoryRangePreset.Hour1);
@@ -12322,6 +12551,10 @@ public sealed class ProcessTableHeadlessTests
             .IsEqualTo("High · 0–120 s after sign-in: avg CPU 24.0%, peak 55.0%, peak memory 620.0 MB, 18 samples");
         await Assert.That(Loc.TranslateFor(LanguagePreference.English, "Headphones，音频，11:22:33:44:55:66，已连接，电量 —"))
             .IsEqualTo("Headphones, Audio, 11:22:33:44:55:66, Connected, Battery —");
+        await Assert.That(Loc.TranslateFor(LanguagePreference.English, "发现新版本 启动"))
+            .IsEqualTo("New version 启动 available").Because("template holes carry data such as process/device names and must stay verbatim");
+        await Assert.That(Loc.TranslateFor(LanguagePreference.SimplifiedChinese, "发现新版本 启动"))
+            .IsEqualTo("发现新版本 启动");
 
         ProcessViewRow[] viewRows = ProcessViewLogic.BuildView(model.Snapshot.Peek().Rows, string.Empty, ProcessSort.Default, ProcessViewMode.List);
         model.SelectAllVisible(viewRows);

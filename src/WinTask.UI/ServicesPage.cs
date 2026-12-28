@@ -642,7 +642,7 @@ public sealed class ServicesPage : Component
     private static string BuildDetailText(AppModel model, ServiceInfo service) => string.Join('\n',
         Loc.T(string.Create(CultureInfo.InvariantCulture, $"服务名称: {service.Name}")),
         Loc.T(string.Create(CultureInfo.InvariantCulture, $"显示名称: {service.DisplayName}")),
-        Loc.T(string.Create(CultureInfo.InvariantCulture, $"状态: {ServiceViewLogic.StateText(service.Status)}")),
+        Loc.T(string.Create(CultureInfo.InvariantCulture, $"状态: {Loc.T(ServiceViewLogic.StateText(service.Status))}")),
         Loc.T(string.Create(CultureInfo.InvariantCulture, $"启动类型: {ManagementUi.StartTypeText(service)}")),
         Loc.T(string.Create(CultureInfo.InvariantCulture, $"PID: {service.Pid?.ToString(CultureInfo.InvariantCulture) ?? "—"}")),
         Loc.T(string.Create(CultureInfo.InvariantCulture, $"登录身份: {SensitiveDisplay.Text(model, service.Account ?? "—")}")),

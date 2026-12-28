@@ -19,7 +19,7 @@ public sealed class ShellPage : Component
 {
     private readonly State<int> _revision = new(0);
     private Action? _refreshFromSampler;
-    private Action<ProcessSnapshot>? _samplerHandler;
+    private Action<long>? _samplerHandler;
     private int _refreshQueued;
     private readonly Ref<Element> _searchRef = new();
     private readonly Ref<Element> _paletteRef = new();
@@ -27,6 +27,10 @@ public sealed class ShellPage : Component
     internal int BuildCount { get; private set; }
     internal int PaletteBuildCount => _paletteOverlay?.BuildCount ?? 0;
     internal int PerformanceResourceBuildCount => _performancePage?.ResourceBuildCount ?? 0;
+    internal int PerformanceStructureBuildCount => _performancePage?.StructureBuildCount ?? 0;
+    internal int PerformanceStatsBuildCount => _performancePage?.StatsCardBuildCount ?? 0;
+    internal int PerformanceCoreGridBuildCount => _performancePage?.CoreGridBuildCount ?? 0;
+    internal int PerformanceNumaGridBuildCount => _performancePage?.NumaGridBuildCount ?? 0;
     private readonly State<bool> _maximized = new(false);
     private AppModel? _model;
     private Window? _stateWindow;
@@ -148,8 +152,8 @@ public sealed class ShellPage : Component
                 };
                 _model.PostToUi = _postToUi;
                 _refreshFromSampler = RefreshFromSampler;
-                _samplerHandler = OnSamplerSnapshotPublished;
-                Runtime.Sampler.SnapshotPublished += _samplerHandler;
+                _samplerHandler = OnSamplerSnapshotVersionPublished;
+                Runtime.Sampler.SnapshotVersionPublished += _samplerHandler;
                 // Event-driven UI: snapshot notifications refresh immediately; freshness/pages are
                 // one-shot deadlines armed only when the window is visible and not paused.
                 _freshnessTimer = new Timer(_ => _postToUi?.Invoke(OnFreshnessTimer), null, Timeout.Infinite, Timeout.Infinite);
@@ -191,7 +195,7 @@ public sealed class ShellPage : Component
 
         if (_samplerHandler is not null && Runtime is not null)
         {
-            Runtime.Sampler.SnapshotPublished -= _samplerHandler;
+            Runtime.Sampler.SnapshotVersionPublished -= _samplerHandler;
             _samplerHandler = null;
         }
 
@@ -231,9 +235,9 @@ public sealed class ShellPage : Component
         RearmSchedules();
     }
 
-    private void OnSamplerSnapshotPublished(ProcessSnapshot snapshot)
+    private void OnSamplerSnapshotVersionPublished(long sequence)
     {
-        _ = snapshot;
+        _ = sequence;
         // Coalesce notifications: the UI always pulls the latest snapshot lease inside
         // RefreshFromSnapshot, so at most one refresh may be queued regardless of publish rate.
         if (Interlocked.Exchange(ref _refreshQueued, 1) != 0)
@@ -1544,9 +1548,15 @@ public sealed class ShellPage : Component
 
     private void HandleEscape(AppModel model, UiState ui)
     {
+        // Modal surfaces are mutually exclusive (AppModel.ClearModals); this order is the single
+        // Esc precedence list: update prompt > confirmations > dialogs > overlays/menus > panels.
         if (ui.UpdatePromptOpen)
         {
             model.HandleUpdatePromptEscape();
+        }
+        else if (ui.WindowPickerActive)
+        {
+            model.CancelWindowPicker();
         }
         else if (ui.ActionConfirm is not null)
         {

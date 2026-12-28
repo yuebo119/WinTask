@@ -107,6 +107,15 @@ public sealed class SamplingCoordinator : IDisposable
     private bool _ntWasFreshLastTick;
     private bool _resetNtBaseline = true;
 
+    private readonly Lock _versionGate = new();
+    private readonly AutoResetEvent _versionSignal = new(false);
+    private readonly Queue<TaskCompletionSource> _versionBarriers = new();
+    private Thread? _versionThread;
+    private long _pendingVersionSequence;
+    private bool _versionStopped;
+    private long _versionDispatched;
+    private long _versionCoalesced;
+
     private long _sequence;
     private long _tickSequence;
     private long _activeTick;
@@ -185,6 +194,28 @@ public sealed class SamplingCoordinator : IDisposable
 
     public ProcessMetricsTracker MetricsTracker => _tracker;
 
+    /// <summary>Diagnostics-only view of sampling threads for real GUI memory attribution probes.</summary>
+    public SamplingThreadDiagnostics GetThreadDiagnostics()
+    {
+        bool notifyAlive;
+        lock (_notifyGate)
+        {
+            notifyAlive = _notifyThread is not null && _notifyThread.IsAlive;
+        }
+
+        string[] names = new string[_workers.Count];
+        for (int i = 0; i < _workers.Count; i++)
+        {
+            names[i] = _workers[i].Name;
+        }
+
+        return new SamplingThreadDiagnostics(
+            _workers.Count,
+            _workersStarted ? _workers.Count : 0,
+            notifyAlive,
+            names);
+    }
+
     /// <summary>Source budget formula: min(interval × 40%, 300 ms).</summary>
     public static double SourceBudgetMsForInterval(int intervalMilliseconds) =>
         Math.Min(Math.Max(0, intervalMilliseconds) * 0.4d, MaxSourceBudgetMs);
@@ -210,6 +241,18 @@ public sealed class SamplingCoordinator : IDisposable
     /// block or acquire leases; history/observer work is enqueued to background threads.
     /// </summary>
     public event Action<ProcessSnapshot>? SnapshotPublished;
+
+    /// <summary>
+    /// UI-focused latest-version channel: carries only the snapshot sequence number, coalesces
+    /// intermediate publishes to the newest pending sequence, and never retains a snapshot lease.
+    /// </summary>
+    public event Action<long>? SnapshotVersionPublished;
+
+    /// <summary>Diagnostics: latest-version notifications actually dispatched on the UI channel.</summary>
+    public long VersionNotificationDispatched => Interlocked.Read(ref _versionDispatched);
+
+    /// <summary>Diagnostics: publishes coalesced away while a slow UI handler was busy.</summary>
+    public long VersionNotificationCoalesced => Interlocked.Read(ref _versionCoalesced);
 
     public void SetForeground(bool foreground)
     {
@@ -481,7 +524,7 @@ public sealed class SamplingCoordinator : IDisposable
 
             for (int i = 0; i < _triggerBuffer.Count; i++)
             {
-                _triggerBuffer[i].Trigger(tick, budgetMs, tickStartMonotonicMs);
+                _triggerBuffer[i].Trigger(tick, budgetMs, tickStartMonotonicMs, cutoffMs);
             }
 
             AddSameThreadAllocations(ref allocMark, ref allocThread);
@@ -583,6 +626,7 @@ public sealed class SamplingCoordinator : IDisposable
             _meters.SnapshotMs.Add(ElapsedMs(tickStartTs));
             if (publishedSnapshot is not null)
             {
+                NotifyVersionPublished(publishedSnapshot.Sequence);
                 if (notifyOwned)
                 {
                     NotifySnapshotPublished(publishedSnapshot);
@@ -661,6 +705,27 @@ public sealed class SamplingCoordinator : IDisposable
         {
         }
 
+        Thread? versionThread;
+        List<TaskCompletionSource> versionBarriers;
+        lock (_versionGate)
+        {
+            _versionStopped = true;
+            versionThread = _versionThread;
+            versionBarriers = new List<TaskCompletionSource>(_versionBarriers);
+            _versionBarriers.Clear();
+        }
+
+        _versionSignal.Set();
+        for (int i = 0; i < versionBarriers.Count; i++)
+        {
+            versionBarriers[i].TrySetResult();
+        }
+
+        if (versionThread is not null && versionThread.IsAlive && versionThread != Thread.CurrentThread)
+        {
+            versionThread.Join(500);
+        }
+
         Thread? notifyThread;
         var pendingNotifications = new List<NotifyItem>();
         lock (_notifyGate)
@@ -707,6 +772,11 @@ public sealed class SamplingCoordinator : IDisposable
         if (notifyThread is null || !notifyThread.IsAlive)
         {
             _notifySignal.Dispose();
+        }
+
+        if (versionThread is null || !versionThread.IsAlive)
+        {
+            _versionSignal.Dispose();
         }
 
         // Cancellation above lets active RunAsync/SampleOnce calls leave their waits. Wait for
@@ -911,9 +981,13 @@ public sealed class SamplingCoordinator : IDisposable
                 _publishGate.Release();
             }
 
-            if (publishedSnapshot is not null && notifyOwned)
+            if (publishedSnapshot is not null)
             {
-                NotifySnapshotPublished(publishedSnapshot);
+                NotifyVersionPublished(publishedSnapshot.Sequence);
+                if (notifyOwned)
+                {
+                    NotifySnapshotPublished(publishedSnapshot);
+                }
             }
         }
         catch (OperationCanceledException)
@@ -1381,6 +1455,131 @@ public sealed class SamplingCoordinator : IDisposable
         }
     }
 
+    private void NotifyVersionPublished(long sequence)
+    {
+        if (SnapshotVersionPublished is null)
+        {
+            return;
+        }
+
+        lock (_versionGate)
+        {
+            if (_versionStopped)
+            {
+                return;
+            }
+
+            if (_pendingVersionSequence != 0)
+            {
+                Interlocked.Increment(ref _versionCoalesced);
+            }
+
+            _pendingVersionSequence = sequence;
+            if (_versionThread is null)
+            {
+                _versionThread = new Thread(VersionNotificationLoop)
+                {
+                    IsBackground = true,
+                    Name = "WinTask-SnapshotUiNotify",
+                };
+                _versionThread.Start();
+            }
+        }
+
+        _versionSignal.Set();
+    }
+
+    private void VersionNotificationLoop()
+    {
+        while (true)
+        {
+            long sequence = 0;
+            List<TaskCompletionSource>? barriers = null;
+            lock (_versionGate)
+            {
+                if (_pendingVersionSequence != 0)
+                {
+                    sequence = _pendingVersionSequence;
+                    _pendingVersionSequence = 0;
+                }
+                else if (_versionBarriers.Count > 0)
+                {
+                    barriers = new List<TaskCompletionSource>(_versionBarriers);
+                    _versionBarriers.Clear();
+                }
+                else if (_versionStopped)
+                {
+                    return;
+                }
+            }
+
+            if (sequence != 0)
+            {
+                try
+                {
+                    Action<long>? handlers = SnapshotVersionPublished;
+                    if (handlers is not null)
+                    {
+                        Delegate[] invocationList = handlers.GetInvocationList();
+                        for (int i = 0; i < invocationList.Length; i++)
+                        {
+                            try
+                            {
+                                ((Action<long>)invocationList[i])(sequence);
+                            }
+                            catch (Exception ex) when (ex is not OutOfMemoryException)
+                            {
+                                // A subscriber failure must never break the latest-version channel.
+                            }
+                        }
+                    }
+
+                    Interlocked.Increment(ref _versionDispatched);
+                }
+                catch (Exception ex) when (ex is not OutOfMemoryException)
+                {
+                }
+
+                continue;
+            }
+
+            if (barriers is not null)
+            {
+                for (int i = 0; i < barriers.Count; i++)
+                {
+                    barriers[i].TrySetResult();
+                }
+
+                continue;
+            }
+
+            try
+            {
+                _versionSignal.WaitOne();
+            }
+            catch (ObjectDisposedException)
+            {
+                return;
+            }
+        }
+    }
+
+    public Task FlushUiNotificationsAsync()
+    {
+        lock (_versionGate)
+        {
+            if (_versionStopped || _versionThread is null || !_versionThread.IsAlive)
+            {
+                return Task.CompletedTask;
+            }
+
+            var barrier = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            _versionBarriers.Enqueue(barrier);
+            _versionSignal.Set();
+            return barrier.Task;
+        }
+    }
+
     private void InvokeSnapshotHandlers(ProcessSnapshot snapshot)
     {
         Action<ProcessSnapshot>? handlers = SnapshotPublished;
@@ -1564,3 +1763,10 @@ public sealed class SamplingCoordinator : IDisposable
         public int Remaining { get; set; }
     }
 }
+
+/// <summary>Sampling thread counts exposed to probes without touching sampling internals.</summary>
+public readonly record struct SamplingThreadDiagnostics(
+    int SourceWorkersConfigured,
+    int SourceWorkersStarted,
+    bool NotificationThreadAlive,
+    IReadOnlyList<string> SourceNames);

@@ -858,10 +858,41 @@ public sealed class ProcessTable : Component
                 builder.Append(english ? ", 32-bit" : "，32 位");
             }
 
-            builder.Append(english ? ", " : "，").Append(viewRow.ChildCount).Append(english ? " processes, CPU " : " 个进程，CPU ");
-            ProcessCellFormatter.AppendText(builder, ProcessColumnKey.Cpu, row, ResourceDisplayMode.Actual, 0, 0);
-            builder.Append(english ? ", Memory " : "，内存 ");
-            ProcessCellFormatter.AppendText(builder, ProcessColumnKey.Memory, row, ResourceDisplayMode.Actual, 0, 0);
+            builder.Append(english ? ", " : "，").Append(viewRow.ChildCount).Append(english ? " processes" : " 个进程");
+            bool groupPercentMode = ResourcePercentMode;
+            ResourceDisplayMode groupMode = groupPercentMode ? ResourceDisplayMode.Percent : ResourceDisplayMode.Actual;
+            for (int i = 0; i < Columns.Count; i++)
+            {
+                ProcessColumnKey key = Columns[i];
+                if (key == ProcessColumnKey.Name)
+                {
+                    continue;
+                }
+
+                builder.Append(english ? ", " : "，").Append(Loc.T(ProcessColumnLayout.ShortTitle(key))).Append(' ');
+                if (key == ProcessColumnKey.Status)
+                {
+                    builder.Append(Loc.T(DisplayStatus(row.Status)));
+                }
+                else if (key == ProcessColumnKey.Power)
+                {
+                    builder.Append(Loc.T(MetricFormatter.FormatPowerLevel(row.Power)));
+                }
+                else
+                {
+                    ProcessCellFormatter.AppendText(builder, key, row, groupMode, TotalMemoryBytes, TotalNetworkCapacityMbps);
+                }
+
+                if (groupPercentMode && key == ProcessColumnKey.Disk)
+                {
+                    builder.Append(english ? ", " : "，").Append(Loc.T(DiskPercentModeAriaNote));
+                }
+                else if (groupPercentMode && key == ProcessColumnKey.Network)
+                {
+                    builder.Append(english ? ", " : "，").Append(Loc.T(NetworkPercentAriaNote));
+                }
+            }
+
             if (!string.IsNullOrEmpty(searchHint))
             {
                 builder.Append(english ? ", " : "，").Append(searchHint);
@@ -2266,6 +2297,13 @@ public sealed class ProcessTable : Component
             return;
         }
 
+        if (e.Key is "Enter" or " " or "Space")
+        {
+            Model.ToggleSort(key);
+            e.PreventDefault();
+            return;
+        }
+
         bool altShift = (e.Modifiers & KeyModifiers.Alt) != 0 && (e.Modifiers & KeyModifiers.Shift) != 0;
         if (!altShift)
         {
@@ -2514,6 +2552,8 @@ public sealed class ProcessTable : Component
                 break;
             case "Home":
             case "Enter":
+            case " ":
+            case "Space":
                 Model.ResetColumnWidth(key);
                 e.PreventDefault();
                 break;

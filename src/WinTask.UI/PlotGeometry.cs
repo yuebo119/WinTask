@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using AwAUI;
 
 namespace WinTask.UI;
@@ -94,5 +95,118 @@ internal readonly struct PlotGeometry
         double ratio = localX / PlotWidth;
         int index = (int)Math.Round(ratio * (count - 1));
         return Math.Clamp(index, 0, count - 1);
+    }
+
+    /// <summary>
+    /// Real-time horizontal mapping helper. Returns true only when at least two valid timestamps
+    /// span a positive duration in [start, start+count); otherwise callers keep index spacing.
+    /// </summary>
+    public static bool TryGetTimeRange(
+        IReadOnlyList<long?>? timestamps,
+        int start,
+        int count,
+        out long minTimestamp,
+        out long maxTimestamp)
+    {
+        minTimestamp = 0;
+        maxTimestamp = 0;
+        if (timestamps is null || count <= 1 || start < 0 || start + count > timestamps.Count)
+        {
+            return false;
+        }
+
+        long min = long.MaxValue;
+        long max = long.MinValue;
+        int valid = 0;
+        for (int i = start; i < start + count; i++)
+        {
+            if (timestamps[i] is { } value)
+            {
+                valid++;
+                if (value < min)
+                {
+                    min = value;
+                }
+
+                if (value > max)
+                {
+                    max = value;
+                }
+            }
+        }
+
+        if (valid < 2 || max <= min)
+        {
+            return false;
+        }
+
+        minTimestamp = min;
+        maxTimestamp = max;
+        return true;
+    }
+
+    public double ViewXForTime(long timestamp, long minTimestamp, long maxTimestamp)
+    {
+        if (maxTimestamp <= minTimestamp)
+        {
+            return 0d;
+        }
+
+        double ratio = Math.Clamp((timestamp - minTimestamp) / (double)(maxTimestamp - minTimestamp), 0d, 1d);
+        return ratio * PlotWidth;
+    }
+
+    public double ViewXForPoint(
+        int index,
+        int count,
+        IReadOnlyList<long?>? timestamps,
+        int start,
+        bool useTimeAxis,
+        long minTimestamp,
+        long maxTimestamp)
+    {
+        if (useTimeAxis && timestamps is not null && start + index < timestamps.Count && timestamps[start + index] is { } timestamp)
+        {
+            return ViewXForTime(timestamp, minTimestamp, maxTimestamp);
+        }
+
+        return ViewX(index, count);
+    }
+
+    public int NearestIndexForTime(
+        float surfaceX,
+        IReadOnlyList<long?> timestamps,
+        int start,
+        int count,
+        long minTimestamp,
+        long maxTimestamp)
+    {
+        if (count <= 1)
+        {
+            return 0;
+        }
+
+        double localX = ScaleX > 0f ? (surfaceX - Box.X) / ScaleX : 0d;
+        double ratio = Math.Clamp(localX / PlotWidth, 0d, 1d);
+        long target = minTimestamp + (long)Math.Round(ratio * (maxTimestamp - minTimestamp));
+        int best = 0;
+        long bestDistance = long.MaxValue;
+        for (int i = 0; i < count; i++)
+        {
+            int sourceIndex = start + i;
+            if (sourceIndex >= timestamps.Count || timestamps[sourceIndex] is not { } timestamp)
+            {
+                continue;
+            }
+
+            long distance = Math.Abs(timestamp - target);
+            if (distance < bestDistance)
+            {
+                bestDistance = distance;
+                best = i;
+            }
+        }
+
+        return best;
     }
 }

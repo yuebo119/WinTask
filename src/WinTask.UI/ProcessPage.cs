@@ -655,7 +655,7 @@ public sealed class ProcessPage : Component
                 row = live;
             }
 
-            return UiKit.PowerBars(row?.Power, MetricFormatter.FormatPowerLevel(row?.Power));
+            return UiKit.PowerBars(row?.Power, Loc.T(MetricFormatter.FormatPowerLevel(row?.Power)));
         }
 
         protected override bool PropsEqual(Component other) =>
@@ -1389,19 +1389,19 @@ public sealed class ProcessPage : Component
         lines.AddRange(
         [
             Loc.T(string.Create(CultureInfo.InvariantCulture, $"PID: {row.Pid}")),
-            Loc.T(string.Create(CultureInfo.InvariantCulture, $"状态: {row.Status}")),
+            Loc.T(string.Create(CultureInfo.InvariantCulture, $"状态: {Loc.T(DisplayStatus(row.Status))}")),
             Loc.T(string.Create(CultureInfo.InvariantCulture, $"CPU: {MetricFormatter.FormatPercent(row.CpuPercent)} / CPU Utility {MetricFormatter.FormatPercent(row.CpuUtilityPercent)}")),
             Loc.T(string.Create(CultureInfo.InvariantCulture, $"内存: {MetricFormatter.FormatProcessMemory(row.MemoryBytes)} / 工作集 {MetricFormatter.FormatBytes(row.WorkingSetBytes)} / 提交 {MetricFormatter.FormatBytes(row.CommitBytes)} / 共享(近似) {MetricFormatter.FormatBytes(shared)}")),
             Loc.T(string.Create(CultureInfo.InvariantCulture, $"磁盘: {MetricFormatter.FormatBytesPerSecond(row.DiskBytesPerSecond)}（读 {MetricFormatter.FormatBytesPerSecond(row.ReadBytesPerSecond)} / 写 {MetricFormatter.FormatBytesPerSecond(row.WriteBytesPerSecond)} / 其他 {MetricFormatter.FormatBytesPerSecond(row.OtherBytesPerSecond)} / 总 {MetricFormatter.FormatBytesPerSecond(detailTotalIo)} / IOPS 读 {MetricFormatter.FormatIops(row.ReadOperationsPerSecond)} 写 {MetricFormatter.FormatIops(row.WriteOperationsPerSecond)} 其他 {MetricFormatter.FormatIops(row.OtherOperationsPerSecond)}）")),
             Loc.T(string.Create(CultureInfo.InvariantCulture, $"网络: {MetricFormatter.FormatNetworkRate(row.NetworkMbps)}（发送 {MetricFormatter.FormatBytesPerSecond(row.NetworkSendBytesPerSecond)} / 接收 {MetricFormatter.FormatBytesPerSecond(row.NetworkReceiveBytesPerSecond)}）")),
             Loc.T(string.Create(CultureInfo.InvariantCulture, $"GPU: {MetricFormatter.FormatPercent(row.GpuPercent)} / 引擎 {row.GpuEngine ?? "—"} / 专用内存 {MetricFormatter.FormatBytes(row.GpuDedicatedMemoryBytes)}")),
-            Loc.T(string.Create(CultureInfo.InvariantCulture, $"电源: {MetricFormatter.FormatPowerLevel(row.Power)}")),
+            Loc.T(string.Create(CultureInfo.InvariantCulture, $"电源: {Loc.T(MetricFormatter.FormatPowerLevel(row.Power))}")),
             Loc.T(string.Create(CultureInfo.InvariantCulture, $"路径: {SensitiveDisplay.Text(model, row.Path ?? "—")}")),
             Loc.T(string.Create(CultureInfo.InvariantCulture, $"命令行: {SensitiveDisplay.Text(model, row.CommandLine ?? "—")}")),
             Loc.T(string.Create(CultureInfo.InvariantCulture, $"用户: {SensitiveDisplay.Text(model, row.UserName ?? "—")}")),
             Loc.T(string.Create(CultureInfo.InvariantCulture, $"父进程 PID: {row.ParentPid}")),
             Loc.T(string.Create(CultureInfo.InvariantCulture, $"发布者/签名: {row.Publisher ?? "—"} / {row.Signature ?? "—"}")),
-            Loc.T(string.Create(CultureInfo.InvariantCulture, $"优先级: {PriorityName(row.Priority)} · 会话 {row.SessionId}")),
+            Loc.T(string.Create(CultureInfo.InvariantCulture, $"优先级: {Loc.T(PriorityName(row.Priority))} · 会话 {row.SessionId}")),
             Loc.T(string.Create(CultureInfo.InvariantCulture, $"线程/句柄: {row.ThreadCount}/{row.HandleCount}")),
             Loc.T(string.Create(CultureInfo.InvariantCulture, $"启动时间: {UiKit.FormatStartTime(row.StartTimeUtc)}")),
         ]);

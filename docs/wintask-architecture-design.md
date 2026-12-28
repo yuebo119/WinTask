@@ -379,7 +379,8 @@ ProcessTable（AwAUI 组件，ADR-0010 自绘表体）
 
 - 性能页动态图表（主图/子图、侧栏迷你图、逻辑核图、GPU 引擎/显存/内存、磁盘/电池/NUMA 子图）使用 `DrawingSurface` + `ChartPlotPainter`/`ChartStyleCache` 直接绘制（`FillArea`/`DrawPolyline`/`DrawEllipse`/`LinearGradientBrush`/`ClipRect`），不再每拍构造/解析 SVG；视图坐标按原 `viewBox` 线性映射到内容框、描边 non-scaling，N/A 断段不插值、真实 0 保留、单点绘制标记（ADR-0062）。
 - 数据 1 s 更新：`LiveRevision` 修订变化时组件返回缓存节点并调用 `InvalidatePaint()` 重绘，不重建页面骨架或图表元素树；样式/文本布局缓存每组件有界 LRU（area 12 / core 6 / text 24），卸载清空；不使用 `InvalidatePaint(Rect)` 局部绘制与 `DisplayList`/离屏位图缓存。
-- `Charts.*` SVG 保留给历史页与进程详情页；逻辑核背景空心数字 `Charts.CoreIndex` 由 `CoreIndexView` 静态缓存，不在每拍刷新重建。
+- `Charts.*` SVG 仅保留给低频历史页（`Charts.Area`/`Charts.Sparkline`，按需/10 秒节流刷新）与逻辑核背景空心数字 `Charts.CoreIndex`（由 `CoreIndexView` 静态缓存，不在每拍刷新重建，单列白名单）；`Charts.CoreChart`/`Charts.MiniChart` 生产节点已移除，性能图表统一走 `ChartPlotPainter`/`ChartStyleCache` 与 `DrawingSurface`（ADR-0062，UI-07 守卫固定白名单；`MiniChartMarkup` 仅作测试几何 Oracle）。
+- 默认渲染后端为单线程软件光栅（ADR-0063），显式 `--d3d`/`AWAUI_RENDERER=d3d` 保留真实 D3D11 验证路径；页面历史状态离开即释放，SQLite 读连接 `cache_size=-2048`、WAL `wal_autocheckpoint=512`，热环按实际样本数分配并按需收缩。
 - 性能页区域使用 `LiveRegionHost` 结构签名缓存 + `Text.Bind` 叶子：统计卡、逻辑核/NUMA 卡、GPU 概览/引擎卡、内存/磁盘/电池额外区块、蓝牙概览按结构键跳过未变化重建；性能详情页 `DetailView` 使用静态卡片结构 + 逐字段绑定（结构键含资源/语言/SmartHex/敏感显示/硬件/加载态/GPU 引擎结构），动态 `aria-label`/`title` 按修订更新。
 - 进程详情 Sheet 的 CPU 迷你图使用 `StaticChartAreaView`（DrawingSurface，无悬停覆盖层）避免详情打开时每拍解析 SVG；历史页图表保留 `Charts.*` SVG（按需/10 秒节流刷新）。
 - 不可见/最小化停止动画；避免每帧 `ClipPath`+`StrokePath`、整容器旋转、每帧 `PushLayer(opacity)`。
@@ -464,6 +465,7 @@ UI 发起 ProcessCommand(ProcessKey, Kind, Options)
 ### 12.1 依赖治理（Q11）
 
 - 运行时白名单：AwAUI/Shadcn/Tailwind/Charts/Lucide、`Microsoft.Data.Sqlite` + SQLite 原生库（0.3.0，单文件内嵌校验释放）、TUnit/Headless（测试）；其他新增必须写 ADR；
+- AwAUI 子包保留理由见 ADR-0064：运行时/平台/原语由 `AwAUI` 提供，`.awaui` 经 `AwAUI.Markup` 构建期编译，`AwAUI.Shadcn`/`AwAUI.Tailwind` 保留单一组件栈与 `Styles/app.css` 编译期源，`AwAUI.Icons.Lucide` 提供矢量图标；生产默认不调用 `UseShadcnTheme()`、不加载完整生成主题，本地 `ShellStyles.Css` 与根语义属性是唯一生产样式源（“依赖存在不等于生产全量使用”）；`ShellStyles.Css` 保持单常量，若拆分编译期片段须字节一致并重跑黄金；
 - 禁止运行期反射、`Type.GetType`、`Assembly.Load`、`dynamic`、表达式编译、EF Core、Newtonsoft、WMI/System.Management；
 - 源生成：System.Text.Json、GeneratedComInterface、CsWin32、LibraryImport、AwAUI `.awaui`；
 - WinRT 窄例外（ADR-0053）：仅允许 `src/WinTask.Windows/Bluetooth/` 引用 `Windows.Devices.*`/WinRT 投影，用于只读蓝牙采集；Windows 项目 TFM 为 `net11.0-windows10.0.19041.0`（min 19041）、稳定 SDK 投影 `10.0.26100.87`，并以 `[assembly: GeneratedWinRTExposedExternalType(typeof(string[]))]` + `AllowUnsafeBlocks` 支持 AOT 下的 `FindAllAsync(selector, string[] properties)`；Domain/Engine/UI/Storage/Desktop 不得引用 WinRT 类型；不引入第三方蓝牙库、CsWinRT 包或外部进程；

@@ -33,10 +33,20 @@ public sealed class SettingsStore : ISettingsStore
     private readonly Lock _queueGate = new();
     private SaveRequest? _pendingSave;
     private bool _draining;
+    private readonly List<TaskCompletionSource> _flushWaiters = [];
     private long _saveSequence;
     private long _writesCompleted;
     private readonly string _filePath;
     private readonly string _corruptBackupPath;
+
+    private int _writeDelayMs;
+
+    /// <summary>Test-only deterministic slow-disk injection.</summary>
+    internal int WriteDelayMs
+    {
+        get => Volatile.Read(ref _writeDelayMs);
+        set => Volatile.Write(ref _writeDelayMs, Math.Max(0, value));
+    }
 
     public SettingsStore(string? filePath = null, string? corruptBackupPath = null)
     {
@@ -197,6 +207,7 @@ public sealed class SettingsStore : ISettingsStore
 
     private async Task DrainSavesAsync()
     {
+        List<TaskCompletionSource>? idleWaiters = null;
         while (true)
         {
             SaveRequest? request;
@@ -207,7 +218,13 @@ public sealed class SettingsStore : ISettingsStore
                 if (request is null)
                 {
                     _draining = false;
-                    return;
+                    if (_flushWaiters.Count > 0)
+                    {
+                        idleWaiters = [.. _flushWaiters];
+                        _flushWaiters.Clear();
+                    }
+
+                    break;
                 }
             }
 
@@ -238,6 +255,37 @@ public sealed class SettingsStore : ISettingsStore
                 waiter.TrySetResult(result);
             }
         }
+
+        if (idleWaiters is not null)
+        {
+            foreach (TaskCompletionSource waiter in idleWaiters)
+            {
+                waiter.TrySetResult();
+            }
+        }
+    }
+
+    /// <summary>Waits until every queued settings snapshot has been written or failed; safe to call concurrently.</summary>
+    public async Task FlushAsync(CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        TaskCompletionSource? waiter = null;
+        lock (_queueGate)
+        {
+            if (!_draining && _pendingSave is null)
+            {
+                return;
+            }
+
+            waiter = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            _flushWaiters.Add(waiter);
+        }
+
+        // Cancellation only stops waiting; the in-flight atomic write is never interrupted.
+        using CancellationTokenRegistration registration = cancellationToken.CanBeCanceled
+            ? cancellationToken.Register(static state => ((TaskCompletionSource)state!).TrySetCanceled(), waiter)
+            : default;
+        await waiter.Task.ConfigureAwait(false);
     }
 
     private Result<AppSettings> WriteSnapshot(SaveRequest request)
@@ -252,6 +300,12 @@ public sealed class SettingsStore : ISettingsStore
         string tempPath = _filePath + ".tmp-" + Guid.NewGuid().ToString("N");
         try
         {
+            int delayMs = Volatile.Read(ref _writeDelayMs);
+            if (delayMs > 0)
+            {
+                Thread.Sleep(delayMs);
+            }
+
             using (var stream = new FileStream(tempPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 4096, FileOptions.WriteThrough))
             {
                 stream.Write(request.Bytes, 0, request.Bytes.Length);

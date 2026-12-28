@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
@@ -18,6 +19,7 @@ using WinTask.Storage;
 using WinTask.UI;
 using WinTask.Windows;
 using AppTheme = WinTask.Domain.AppTheme;
+using static WinTask.Desktop.Program;
 
 namespace WinTask.Desktop;
 
@@ -75,6 +77,31 @@ public static class Program
     }
 
     internal static double StartupElapsedMs() => Stopwatch.GetElapsedTime(s_startTimestamp).TotalMilliseconds;
+
+    internal static Task RunOnDispatcherAsync(Action action)
+    {
+        var dispatcher = Reactive.CurrentThreadDispatcher;
+        if (dispatcher is null || dispatcher.CheckAccess())
+        {
+            action();
+            return Task.CompletedTask;
+        }
+
+        var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        dispatcher.Post(() =>
+        {
+            try
+            {
+                action();
+                completion.TrySetResult();
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                completion.TrySetException(ex);
+            }
+        });
+        return completion.Task;
+    }
 
     private static string? ValueAfter(string[] args, string name)
     {
@@ -375,31 +402,37 @@ public static class Program
         _ = ApplyRulesAtStartupAsync();
         historyInit.Start();
 
-        string? probeOutput = ValueAfter(args, "--probe-output");
-        int probeSeconds = 5;
-        if (int.TryParse(ValueAfter(args, "--probe-seconds"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsedProbe)
-            && parsedProbe is >= 1 and <= 3600)
-        {
-            probeSeconds = parsedProbe;
-        }
+        DesktopProbeOptions probeOptions = DesktopProbeOptions.Parse(args);
 
         WinTaskApp.Bootstrap = new DesktopBootstrap(runtime, settings, settingsStore, log, windows)
         {
             StartMinimized = startMinimized,
-            ProbeOutput = string.IsNullOrWhiteSpace(probeOutput) ? null : probeOutput,
-            ProbeSeconds = probeSeconds,
-            ProbeTour = Array.Exists(args, a => string.Equals(a, "--probe-tour", StringComparison.OrdinalIgnoreCase)),
+            ProbeOutput = probeOptions.OutputPath,
+            ProbeJsonOutput = probeOptions.JsonPath,
+            ProbeSamplesOutput = probeOptions.SamplesPath,
+            ProbeSeconds = probeOptions.Seconds,
+            ProbeTourMode = probeOptions.TourMode,
+            ProbeForceGc = probeOptions.ForceGc,
+            ProbeTrimOnExit = probeOptions.TrimOnExit,
+            ProbeSampleIntervalMs = probeOptions.SampleIntervalMs,
         };
 
         try
         {
             AwAppBuilder builder = AwAppBuilder.Create();
+            string? rendererEnv = Environment.GetEnvironmentVariable("AWAUI_RENDERER");
             bool softwareRequested = Array.Exists(args, a => string.Equals(a, "--software", StringComparison.OrdinalIgnoreCase))
-                || string.Equals(Environment.GetEnvironmentVariable("AWAUI_RENDERER"), "software", StringComparison.OrdinalIgnoreCase);
-            if (softwareRequested)
+                || string.Equals(rendererEnv, "software", StringComparison.OrdinalIgnoreCase);
+            bool d3dRequested = Array.Exists(args, a => string.Equals(a, "--d3d", StringComparison.OrdinalIgnoreCase))
+                || string.Equals(rendererEnv, "d3d", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(rendererEnv, "d3d11", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(rendererEnv, "gpu", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(rendererEnv, "hardware", StringComparison.OrdinalIgnoreCase);
+            if (softwareRequested || !d3dRequested)
             {
-                // Software fallback renders on the UI thread with one cache/thread footprint; parallel band
-                // workers each keep glyph/image caches and cost ~10 MB for a single visible window.
+                // ADR-0063: default to the single-thread software renderer; it lowers 60 s steady-state
+                // WS/private commit substantially and keeps UI tick low. --d3d / AWAUI_RENDERER=d3d
+                // preserves the real Direct3D 11 validation path.
                 builder.UseRenderer(new SoftwareRenderBackend { RasterThreads = 1 });
             }
 
@@ -420,6 +453,11 @@ public static class Program
                     {
                         hostBootstrap.Host = host;
                         hostBootstrap.Renderer = context.Renderer;
+                        if (hostBootstrap.ProbeTrimOnExit)
+                        {
+                            hostBootstrap.ProbeTrimAsync = () => RunOnDispatcherAsync(
+                                () => DesktopProbe.MeasureTrim(hostBootstrap, () => host.TrimMemory(aggressive: true)));
+                        }
                     }
                 })
                 .Run<WinTaskApp>(args);
@@ -567,6 +605,13 @@ public sealed class WinTaskApp : Application
             };
             window.Closing += () =>
             {
+                // An updater launch/install is in flight: block ordinary window close so the
+                // hand-off is not interrupted; RequestExit sets _forceExit once the updater starts.
+                if (!_forceExit && bootstrap.Model?.IsUpdateInstalling == true)
+                {
+                    return false;
+                }
+
                 if (!_forceExit
                     && bootstrap.Settings.Startup.CloseBehavior == CloseBehavior.MinimizeToTray
                     && bootstrap.Settings.Components.TrayIconEnabled
@@ -616,10 +661,16 @@ public sealed class WinTaskApp : Application
             StartCleanupScheduler(bootstrap);
             ScheduleStartupUpdateCheck(bootstrap);
             bootstrap.MainToReadyMs = Program.StartupElapsedMs();
-            if (!string.IsNullOrEmpty(bootstrap.ProbeOutput))
+            if (bootstrap.ProbeActive)
             {
                 window.Activate();
                 bootstrap.Runtime.Sampler.SetForeground(true);
+                if (!string.IsNullOrEmpty(bootstrap.ProbeSamplesOutput))
+                {
+                    bootstrap.ProbeSampler = new ProbeSampler(bootstrap.ProbeSamplesOutput, bootstrap.ProbeSampleIntervalMs);
+                    bootstrap.ProbeSampler.Start();
+                }
+
                 if (bootstrap.ProbeTour)
                 {
                     StartProbeTour(bootstrap);
@@ -746,7 +797,7 @@ public sealed class WinTaskApp : Application
     {
         _updateCheckTimer?.Dispose();
         _updateCheckTimer = null;
-        if (bootstrap.ProbeOutput is not null || !bootstrap.Settings.Update.CheckOnStartup)
+        if (bootstrap.ProbeActive || !bootstrap.Settings.Update.CheckOnStartup)
         {
             return;
         }
@@ -832,13 +883,10 @@ public sealed class WinTaskApp : Application
 
     private void ApplyIdleTrim(UIHost host, DesktopBootstrap bootstrap)
     {
-        long started = Stopwatch.GetTimestamp();
         // Release render/binding caches only; blocking full GC and finalizer waits on the UI
         // dispatcher are deliberately not performed (E01).
-        host.TrimMemory(aggressive: true);
+        DesktopProbe.MeasureTrim(bootstrap, () => host.TrimMemory(aggressive: true));
         _lastTrimAllocatedBytes = GC.GetTotalAllocatedBytes(precise: false);
-        bootstrap.LastMemoryTrimMs = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
-        bootstrap.MemoryTrimCount++;
     }
 
     private void StartProbeTour(DesktopBootstrap bootstrap) => _ = RunProbeTourAsync(bootstrap);
@@ -857,44 +905,149 @@ public sealed class WinTaskApp : Application
 
         model.AutoSave = false;
         await Task.Delay(2500).ConfigureAwait(false);
-        (AppPage Page, int WaitMs)[] steps =
-        [
-            (AppPage.Performance, 5000),
-            (AppPage.Services, 4500),
-            (AppPage.Startup, 3500),
-            (AppPage.Connections, 4500),
-            (AppPage.History, 4500),
-            (AppPage.Processes, 3000),
-        ];
-        foreach ((AppPage page, int waitMs) in steps)
+        if (bootstrap.ProbeTourMode == ProbeTourMode.Basic)
         {
-            void Apply() => model.SetPage(page);
-            var dispatcher = Reactive.CurrentThreadDispatcher;
-            if (dispatcher is null || dispatcher.CheckAccess())
+            (AppPage Page, int WaitMs)[] steps =
+            [
+                (AppPage.Performance, 5000),
+                (AppPage.Services, 4500),
+                (AppPage.Startup, 3500),
+                (AppPage.Connections, 4500),
+                (AppPage.History, 4500),
+                (AppPage.Processes, 3000),
+            ];
+            foreach ((AppPage page, int waitMs) in steps)
             {
-                Apply();
-            }
-            else
-            {
-                dispatcher.Post(Apply);
+                await RunOnDispatcherAsync(() => model.SetPage(page)).ConfigureAwait(false);
+                await Task.Delay(waitMs).ConfigureAwait(false);
             }
 
+            return;
+        }
+
+        // Full tour: processes + hover + detail + palette, management pages, history compare/replay,
+        // settings categories, then back to processes. Every step is individually bounded so a
+        // slow or unavailable subsystem still leaves a reproducible tour record.
+        ProcessRowView detailRow = default;
+        ProcessKey hoverKey = default;
+        bool hasDetail = false;
+        await RunOnDispatcherAsync(() => model.SetPage(AppPage.Processes)).ConfigureAwait(false);
+        await Task.Delay(2000).ConfigureAwait(false);
+        await RunOnDispatcherAsync(() =>
+        {
+            ProcessViewRow[] rows = model.BuildViewRows();
+            for (int i = 0; i < rows.Length; i++)
+            {
+                if (rows[i].IsProcess)
+                {
+                    detailRow = rows[i].Row;
+                    hoverKey = rows[i].Key;
+                    hasDetail = true;
+                    model.RowHoverEnter(hoverKey);
+                    break;
+                }
+            }
+        }).ConfigureAwait(false);
+        await Task.Delay(1500).ConfigureAwait(false);
+        await RunOnDispatcherAsync(() =>
+        {
+            if (hasDetail)
+            {
+                model.RowHoverLeave(hoverKey);
+                model.OpenDetail(detailRow);
+            }
+        }).ConfigureAwait(false);
+        await Task.Delay(2000).ConfigureAwait(false);
+        await RunOnDispatcherAsync(() =>
+        {
+            model.CloseDetail();
+            model.OpenPalette();
+            model.SetPaletteQuery("explorer");
+        }).ConfigureAwait(false);
+        await Task.Delay(1500).ConfigureAwait(false);
+        await RunOnDispatcherAsync(() => model.ClosePalette()).ConfigureAwait(false);
+        await Task.Delay(300).ConfigureAwait(false);
+        (AppPage Page, int WaitMs)[] pageSteps =
+        [
+            (AppPage.Performance, 5000),
+            (AppPage.Services, 4000),
+            (AppPage.Startup, 3000),
+            (AppPage.Connections, 4000),
+        ];
+        foreach ((AppPage page, int waitMs) in pageSteps)
+        {
+            await RunOnDispatcherAsync(() => model.SetPage(page)).ConfigureAwait(false);
             await Task.Delay(waitMs).ConfigureAwait(false);
         }
+
+        await RunOnDispatcherAsync(() => model.SetPage(AppPage.History)).ConfigureAwait(false);
+        await Task.Delay(4500).ConfigureAwait(false);
+        await RunOnDispatcherAsync(() => model.ToggleHistoryCompare()).ConfigureAwait(false);
+        await Task.Delay(3000).ConfigureAwait(false);
+        await RunOnDispatcherAsync(() =>
+        {
+            IReadOnlyList<HistoryFramePoint> frames = model.HistoryFrames.Value;
+            if (frames.Count > 0)
+            {
+                _ = model.ReplayHistoryAsync(frames[frames.Count - 1].TimestampUnixMs);
+            }
+        }).ConfigureAwait(false);
+        await Task.Delay(2500).ConfigureAwait(false);
+        await RunOnDispatcherAsync(() =>
+        {
+            model.CloseHistoryReplay();
+            model.ToggleHistoryCompare();
+        }).ConfigureAwait(false);
+        await Task.Delay(1500).ConfigureAwait(false);
+        await RunOnDispatcherAsync(() => model.OpenSettings("appearance")).ConfigureAwait(false);
+        await Task.Delay(1500).ConfigureAwait(false);
+        string[] categories =
+        [
+            "process", "startup", "components", "refresh", "permissions", "history",
+            "cleanup", "alerts", "rules", "language", "update", "about",
+        ];
+        foreach (string category in categories)
+        {
+            await RunOnDispatcherAsync(() => model.SetSettingsCategory(category)).ConfigureAwait(false);
+            await Task.Delay(350).ConfigureAwait(false);
+        }
+
+        await RunOnDispatcherAsync(() =>
+        {
+            model.CloseSettings();
+            model.SetPage(AppPage.Processes);
+        }).ConfigureAwait(false);
+        await Task.Delay(2000).ConfigureAwait(false);
     }
 
     private void StartProbeExit(DesktopBootstrap bootstrap) => _ = RunProbeExitAsync(bootstrap);
 
     private static async Task RunProbeExitAsync(DesktopBootstrap bootstrap)
     {
-        await Task.Delay(TimeSpan.FromSeconds(Math.Clamp(bootstrap.ProbeSeconds, 1, 3600))).ConfigureAwait(false);
+        await Task.Delay(TimeSpan.FromSeconds(Math.Clamp(bootstrap.ProbeSeconds, 1, 86400))).ConfigureAwait(false);
         try
         {
-            WriteProbeReport(bootstrap);
+            if (bootstrap.ProbeSampler is { } sampler)
+            {
+                sampler.SampleOnce();
+                sampler.Stop();
+            }
+
+            if (bootstrap.ProbeTrimOnExit && bootstrap.ProbeTrimAsync is { } trim)
+            {
+                await trim().WaitAsync(TimeSpan.FromSeconds(3)).ConfigureAwait(false);
+            }
+
+            DesktopProbe.WriteReport(bootstrap);
         }
         catch (Exception ex)
         {
             bootstrap.Log.Warning("probe", ex.GetType().Name);
+        }
+        finally
+        {
+            bootstrap.ProbeSampler?.Dispose();
+            bootstrap.ProbeSampler = null;
         }
 
         void Exit() => bootstrap.ForceExit?.Invoke();
@@ -1499,7 +1652,7 @@ public sealed class WinTaskApp : Application
         {
             try
             {
-                exitSave.Wait(TimeSpan.FromSeconds(2));
+                exitSave.Wait(TimeSpan.FromSeconds(3));
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
@@ -1556,8 +1709,9 @@ public sealed class WinTaskApp : Application
                     bootstrap.Settings.Window.Maximized = window.WindowState == WindowState.Maximized;
                 }
 
-                Task modelSave = bootstrap.Model?.SaveSettingsAsync() ?? Task.CompletedTask;
-                _exitSaveTask = Task.WhenAll(SaveExitSettingsAsync(bootstrap), modelSave);
+                _exitSaveTask = bootstrap.Model is { } model
+                    ? FlushExitSettingsAsync(model, bootstrap)
+                    : SaveExitSettingsAsync(bootstrap);
             }
             catch (Exception ex)
             {
@@ -1566,6 +1720,22 @@ public sealed class WinTaskApp : Application
         }
 
         DisposeShellServices();
+    }
+
+    private static async Task FlushExitSettingsAsync(AppModel model, DesktopBootstrap bootstrap)
+    {
+        try
+        {
+            bool flushed = await model.FlushSettingsAsync(TimeSpan.FromSeconds(2)).ConfigureAwait(false);
+            if (!flushed)
+            {
+                bootstrap.Log.Warning("settings", "退出设置保存失败或超时: " + (model.LastSettingsSaveError ?? "unknown"));
+            }
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            bootstrap.Log.Warning("settings", "退出设置保存异常: " + ex.GetType().Name);
+        }
     }
 
     private static async Task SaveExitSettingsAsync(DesktopBootstrap bootstrap)

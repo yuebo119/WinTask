@@ -92,6 +92,44 @@ public sealed class ProcessMetadataService : IDisposable
         }
     }
 
+    /// <summary>Diagnostics: registered prefetch candidates waiting to be enqueued or resolved.</summary>
+    public int PrefetchQueuedCount
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _prefetchPriority.Count + _prefetchNormal.Count;
+            }
+        }
+    }
+
+    /// <summary>Diagnostics: process keys in the latest prefetch candidate scope.</summary>
+    public int ActiveCandidateCount
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _activePrefetchKeys.Count;
+            }
+        }
+    }
+
+    /// <summary>Diagnostics: resolver calls currently in flight (including direct metadata requests).</summary>
+    public int InFlightCount
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _inFlight.Count;
+            }
+        }
+    }
+
+    public int PrefetchCapacity => PrefetchQueueCapacity;
+
     public IReadOnlyDictionary<ProcessKey, ProcessMetadata> Snapshot()
     {
         lock (_gate)

@@ -88,6 +88,9 @@ jobs:
       - name: Performance smoke
         run: dotnet run --project tests/WinTask.Performance -c Release --no-build -- --rows 1000 --iterations 10 --out artifacts/perf/ci.json
 
+      - name: Performance page smoke
+        run: dotnet run --project tests/WinTask.Performance -c Release --no-build -- --perf-page --iterations 3 --warmup 1 --out artifacts/perf/perf-page-ci.json
+
       - name: Upload validation artifacts
         uses: actions/upload-artifact@v7
         with:
@@ -95,6 +98,7 @@ jobs:
           path: |
             artifacts/aot-smoke/WinTask.AotSmoke.exe
             artifacts/perf/ci.json
+            artifacts/perf/perf-page-ci.json
             artifacts/publish/win-x64/WinTask.exe
           if-no-files-found: error
           retention-days: 7

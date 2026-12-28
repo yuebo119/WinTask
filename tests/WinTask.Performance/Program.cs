@@ -35,6 +35,20 @@ internal static class Program
             }
         }
 
+        if (Array.IndexOf(args, "--perf-page") >= 0)
+        {
+            try
+            {
+                Console.WriteLine(PerfPageProbe.RunAsync(args).GetAwaiter().GetResult());
+                return 0;
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
+            {
+                Console.Error.WriteLine("Performance page probe failed: " + ex.Message);
+                return 1;
+            }
+        }
+
         if (Array.IndexOf(args, "--minute-stats") >= 0)
         {
             try

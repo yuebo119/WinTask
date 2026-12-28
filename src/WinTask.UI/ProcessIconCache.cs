@@ -16,11 +16,13 @@ namespace WinTask.UI;
 /// <see cref="IconsUpdated"/> notification triggers the next frame after a batch completes.
 /// Icons are shared by executable path so scrolling and multiple instances of an app reuse one bitmap.
 /// </summary>
-public sealed class ProcessIconCache
+public sealed class ProcessIconCache : IDisposable
 {
     private const int DefaultEmptyRetryMs = 15_000;
     private readonly IProcessIconSource? _source;
     private readonly Lock _gate = new();
+    private readonly CancellationTokenSource _disposeCts = new();
+    private bool _disposed;
     private readonly Dictionary<ProcessKey, ProcessIconEntry> _byProcess = [];
     private readonly Queue<ProcessKey> _processOrder = [];
     private readonly HashSet<ProcessKey> _pending = [];
@@ -89,6 +91,12 @@ public sealed class ProcessIconCache
         }
     }
 
+    public int MaxProcessEntries => _maxProcessEntries;
+
+    public int MaxPathEntries => _maxPathEntries;
+
+    public int RequestQueueCapacity => _maxRequests;
+
     /// <summary>Returns the cached icon, or queues a resolve and returns null while the row shows its glyph fallback.</summary>
     public ImageSource? GetOrRequest(ProcessKey key, string displayName, string? knownPath = null)
     {
@@ -99,6 +107,11 @@ public sealed class ProcessIconCache
 
         lock (_gate)
         {
+            if (_disposed)
+            {
+                return null;
+            }
+
             string? normalizedPath = NormalizePathLocked(knownPath);
             long now = Environment.TickCount64;
             if (_byProcess.TryGetValue(key, out ProcessIconEntry cached))
@@ -172,7 +185,7 @@ public sealed class ProcessIconCache
 
     private void EnqueueRequestLocked(ProcessKey key, string displayName, string? knownPath)
     {
-        if (!_pending.Add(key))
+        if (_disposed || !_pending.Add(key))
         {
             return;
         }
@@ -232,7 +245,7 @@ public sealed class ProcessIconCache
             bool resolvedFromPath = false;
             lock (_gate)
             {
-                if (_requests.Count == 0)
+                if (_disposed || _requests.Count == 0)
                 {
                     _workerRunning = false;
                     return;
@@ -250,8 +263,8 @@ public sealed class ProcessIconCache
             {
                 try
                 {
-                    Result<ProcessIconData?> resolved = await _source!.ResolveAsync(request.Key, request.DisplayName, request.Path).ConfigureAwait(false);
-                    if (resolved.IsSuccess && resolved.Value is { } data)
+                    Result<ProcessIconData?> resolved = await _source!.ResolveAsync(request.Key, request.DisplayName, request.Path, _disposeCts.Token).ConfigureAwait(false);
+                    if (!_disposed && resolved.IsSuccess && resolved.Value is { } data)
                     {
                         icon = GetOrCreateImage(data);
                     }
@@ -265,6 +278,12 @@ public sealed class ProcessIconCache
             bool shouldNotify;
             lock (_gate)
             {
+                if (_disposed)
+                {
+                    _workerRunning = false;
+                    return;
+                }
+
                 _pending.Remove(request.Key);
                 StoreProcess(request.Key, icon, request.Path);
                 long now = Environment.TickCount64;
@@ -350,4 +369,72 @@ public sealed class ProcessIconCache
     private readonly record struct ProcessIconEntry(ImageSource? Icon, string? AttemptedPath, long RetryAtMs);
 
     private readonly record struct IconRequest(ProcessKey Key, string DisplayName, string? Path);
+
+    /// <summary>Drops cached and pending entries; used by memory-pressure recovery without disposing shared UI images.</summary>
+    public int Clear()
+    {
+        lock (_gate)
+        {
+            int removed = _byProcess.Count;
+            _byProcess.Clear();
+            _processOrder.Clear();
+            _pending.Clear();
+            _requests.Clear();
+            _byPath.Clear();
+            _pathOrder.Clear();
+            _normalizedPaths.Clear();
+            return removed;
+        }
+    }
+
+    /// <summary>Stops pending work and releases bitmap cache ownership at application shutdown.</summary>
+    public void Dispose()
+    {
+        List<ImageSource> images = [];
+        lock (_gate)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            _disposed = true;
+            var seen = new HashSet<Bitmap>();
+            foreach (ImageSource image in _byPath.Values)
+            {
+                if (image.Key is Bitmap bitmap && seen.Add(bitmap))
+                {
+                    images.Add(image);
+                }
+            }
+
+            foreach (ProcessIconEntry entry in _byProcess.Values)
+            {
+                if (entry.Icon is { } image && image.Key is Bitmap bitmap && seen.Add(bitmap))
+                {
+                    images.Add(image);
+                }
+            }
+
+            _byProcess.Clear();
+            _processOrder.Clear();
+            _pending.Clear();
+            _requests.Clear();
+            _byPath.Clear();
+            _pathOrder.Clear();
+            _normalizedPaths.Clear();
+            _workerRunning = false;
+        }
+
+        _disposeCts.Cancel();
+        for (int i = 0; i < images.Count; i++)
+        {
+            if (images[i].Key is Bitmap bitmap && !bitmap.IsDisposed)
+            {
+                bitmap.Dispose();
+            }
+        }
+
+        _disposeCts.Dispose();
+    }
 }

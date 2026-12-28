@@ -397,7 +397,7 @@ public static partial class Overlays
 
             if (!string.IsNullOrEmpty(result.Note))
             {
-                summary.Children.Add(new Text(result.Note!) { Class = "wt-field-desc" });
+                summary.Children.Add(new Text(LocalizeOccupancyNote(result.Note!)) { Class = "wt-field-desc" });
             }
 
             body.Children.Add(summary);
@@ -459,6 +459,29 @@ public static partial class Overlays
         return ModalOverlay(animateIn, model.CloseFileOccupancyDialog, dialog);
     }
 
+    private static string LocalizeOccupancyNote(string note)
+    {
+        if (!Loc.IsEnglish || note.Length == 0)
+        {
+            return Loc.T(note);
+        }
+
+        // Probe notes combine controlled clauses with "；"; localize each fragment so composite
+        // notes keep their exact-key translations without treating arbitrary data as a message.
+        string[] clauses = note.Split('；', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (clauses.Length <= 1)
+        {
+            return Loc.T(note);
+        }
+
+        for (int i = 0; i < clauses.Length; i++)
+        {
+            clauses[i] = Loc.T(clauses[i]);
+        }
+
+        return string.Join("; ", clauses);
+    }
+
     private static string StageText(string stage) => stage switch
     {
         "restart-manager" => "Restart Manager 查询",
@@ -477,6 +500,11 @@ public static partial class Overlays
         foreach (FileOccupant occupant in result.Occupants)
         {
             builder.AppendLine(occupant.Name + "	PID " + occupant.Pid.ToString(CultureInfo.InvariantCulture) + "	" + (occupant.Source == FileOccupancySource.RestartManager ? "Restart Manager" : Loc.T("句柄扫描")) + "	" + SensitiveDisplay.Text(model, occupant.Path ?? "—"));
+        }
+
+        if (!string.IsNullOrEmpty(result.Note))
+        {
+            builder.AppendLine(LocalizeOccupancyNote(result.Note!));
         }
 
         return builder.ToString();

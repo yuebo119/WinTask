@@ -43,15 +43,47 @@ public sealed class DesktopBootstrap
 
     public string? ProbeOutput { get; init; }
 
+    public string? ProbeJsonOutput { get; init; }
+
+    public string? ProbeSamplesOutput { get; init; }
+
     public int ProbeSeconds { get; init; } = 5;
 
-    public bool ProbeTour { get; init; }
+    public ProbeTourMode ProbeTourMode { get; init; }
+
+    public bool ProbeTour => ProbeTourMode != ProbeTourMode.None;
+
+    public bool ProbeForceGc { get; init; } = true;
+
+    public bool ProbeTrimOnExit { get; init; }
+
+    public int ProbeSampleIntervalMs { get; init; } = 1000;
+
+    public bool ProbeActive => !string.IsNullOrEmpty(ProbeOutput) || !string.IsNullOrEmpty(ProbeJsonOutput) || !string.IsNullOrEmpty(ProbeSamplesOutput);
+
+    public ProbeSampler? ProbeSampler { get; set; }
+
+    public Func<Task>? ProbeTrimAsync { get; set; }
 
     public double MainToReadyMs { get; set; }
 
     public int MemoryTrimCount { get; set; }
 
     public double LastMemoryTrimMs { get; set; }
+
+    public bool LastTrimMeasured { get; set; }
+
+    public double LastTrimBeforeWorkingSetMb { get; set; }
+
+    public double LastTrimBeforePrivateMb { get; set; }
+
+    public double LastTrimBeforePrivateWorkingSetMb { get; set; }
+
+    public double LastTrimAfterWorkingSetMb { get; set; }
+
+    public double LastTrimAfterPrivateMb { get; set; }
+
+    public double LastTrimAfterPrivateWorkingSetMb { get; set; }
 
     public UIHost? Host { get; set; }
 

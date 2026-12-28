@@ -31,6 +31,10 @@ public sealed class HistoryRecorder : IDisposable
     private readonly List<HistoryProcessSample> _ranked = new(HotHistoryRing.MaxSamplesPerFrame);
     private readonly List<HistoryProcessSample> _warm = new(128);
     private readonly Dictionary<ProcessKey, WarmAccumulator> _warmAccumulators = new();
+    private readonly List<WarmAccumulator> _rankedAccumulators = new(128);
+    private readonly HashSet<ProcessKey> _selectedWarmKeys = new();
+    private readonly Stack<WarmAccumulator> _accumulatorPool = new(128);
+    private const int MaxPooledAccumulators = 2048;
     private readonly List<HistoryProcessLifecycle> _pendingLifecycle = new();
     private readonly List<HistoryEvent> _pendingEvents = new();
     private readonly Lock _watchGate = new();
@@ -69,6 +73,8 @@ public sealed class HistoryRecorder : IDisposable
     public long IgnoredDuplicateFrames => Volatile.Read(ref _ignoredDuplicateFrames);
 
     public HotHistoryRing Hot => _hot;
+
+    public int AccumulatorPoolCount => _accumulatorPool.Count;
 
     public long LastSampleUnixMs => System.Threading.Volatile.Read(ref _lastSnapshotUnixMs);
 
@@ -303,6 +309,7 @@ public sealed class HistoryRecorder : IDisposable
             warmIntervalSeconds = _lastWarmWriteMonotonicMs > 0 && monotonicMs > _lastWarmWriteMonotonicMs
                 ? Math.Clamp((monotonicMs - _lastWarmWriteMonotonicMs) / 1000d, 0.1d, 60d)
                 : tickIntervalSeconds;
+            frame = frame with { IntervalSeconds = warmIntervalSeconds ?? tickIntervalSeconds ?? WarmIntervalMs / 1000d };
             BuildWarmSamples(warmSetting, warmIntervalSeconds, ts);
             _hot.Record(frame, CollectionsMarshal.AsSpan(_warm), persisted: true);
             _lastWarmWriteMonotonicMs = monotonicMs;
@@ -340,7 +347,10 @@ public sealed class HistoryRecorder : IDisposable
     {
         if (!_warmAccumulators.TryGetValue(sample.Key, out WarmAccumulator? accumulator))
         {
-            accumulator = new WarmAccumulator(sample.Key, sample.Name ?? string.Empty);
+            accumulator = _accumulatorPool.Count > 0
+                ? _accumulatorPool.Pop()
+                : new WarmAccumulator();
+            accumulator.Reset(sample.Key, sample.Name ?? string.Empty);
             _warmAccumulators.Add(sample.Key, accumulator);
         }
 
@@ -356,7 +366,8 @@ public sealed class HistoryRecorder : IDisposable
         }
 
         HistoryWatchEntry[] watched = WatchedSnapshot();
-        var selected = new HashSet<ProcessKey>();
+        HashSet<ProcessKey> selected = _selectedWarmKeys;
+        selected.Clear();
         if (warmSetting <= 0)
         {
             foreach (ProcessKey key in _warmAccumulators.Keys)
@@ -366,7 +377,12 @@ public sealed class HistoryRecorder : IDisposable
         }
         else
         {
-            var ranked = new List<WarmAccumulator>(_warmAccumulators.Values);
+            List<WarmAccumulator> ranked = _rankedAccumulators;
+            ranked.Clear();
+            foreach (WarmAccumulator accumulator in _warmAccumulators.Values)
+            {
+                ranked.Add(accumulator);
+            }
 
             ranked.Sort(static (left, right) =>
             {
@@ -420,6 +436,15 @@ public sealed class HistoryRecorder : IDisposable
             }
         }
 
+        foreach (WarmAccumulator accumulator in _warmAccumulators.Values)
+        {
+            if (_accumulatorPool.Count < MaxPooledAccumulators)
+            {
+                accumulator.Reset(default, string.Empty);
+                _accumulatorPool.Push(accumulator);
+            }
+        }
+
         _warmAccumulators.Clear();
     }
 
@@ -439,15 +464,29 @@ public sealed class HistoryRecorder : IDisposable
         private bool _netMissing;
         private long _lastTimestampUnixMs;
         private ProcessPowerLevel? _power;
-        private string _name;
+        private string _name = string.Empty;
 
-        public WarmAccumulator(ProcessKey key, string name)
+        public ProcessKey Key { get; private set; }
+
+        public void Reset(ProcessKey key, string name)
         {
             Key = key;
             _name = name;
+            _duration = 0d;
+            _cpuSum = 0d;
+            _cpuWeight = 0d;
+            _memSum = 0d;
+            _memWeight = 0d;
+            _diskSum = 0d;
+            _diskWeight = 0d;
+            _gpuSum = 0d;
+            _gpuWeight = 0d;
+            _netSum = 0d;
+            _netWeight = 0d;
+            _netMissing = false;
+            _lastTimestampUnixMs = 0L;
+            _power = null;
         }
-
-        public ProcessKey Key { get; }
 
         public double? AverageCpu => _cpuWeight > 0d ? _cpuSum / _cpuWeight : null;
 

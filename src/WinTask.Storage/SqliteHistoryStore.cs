@@ -19,7 +19,13 @@ namespace WinTask.Storage;
 /// </summary>
 public sealed class SqliteHistoryStore : IHistoryStore
 {
-    public const int SchemaVersion = 2;
+    public const int SchemaVersion = 3;
+
+    /// <summary>Per-connection SQLite page cache bound (negative PRAGMA cache_size is KiB).</summary>
+    public const int ConnectionCacheKb = 2048;
+
+    /// <summary>Writer WAL auto-checkpoint threshold in pages (512 × 4 KiB ≈ 2 MiB).</summary>
+    public const int WriterWalAutoCheckpointPages = 512;
 
     private static readonly long[] s_bucketStepsMs =
     [
@@ -58,6 +64,7 @@ public sealed class SqliteHistoryStore : IHistoryStore
     private readonly bool _readOnly;
 
     private readonly bool _hasIntervalColumn;
+    private readonly bool _hasAggregateColumns;
     private readonly Lock _statusCacheGate = new();
     private StatusCounts? _statusCountsCache;
     private long _statusQueryCount;
@@ -92,6 +99,8 @@ public sealed class SqliteHistoryStore : IHistoryStore
         _readOnly = readOnly;
         _hasIntervalColumn = ColumnExists(writer, "process_samples", "interval_seconds")
             && ColumnExists(writer, "process_samples_minute", "interval_seconds");
+        _hasAggregateColumns = ColumnExists(writer, "process_samples_minute", "cpu_peak")
+            && ColumnExists(writer, "frames", "sample_count");
         if (!readOnly)
         {
             PrepareWriterCommands(writer);
@@ -157,6 +166,8 @@ public sealed class SqliteHistoryStore : IHistoryStore
                 ExecuteNonQuery(connection, "PRAGMA synchronous=NORMAL;");
                 ExecuteNonQuery(connection, "PRAGMA busy_timeout=5000;");
                 ExecuteNonQuery(connection, "PRAGMA temp_store=MEMORY;");
+                ExecuteNonQuery(connection, $"PRAGMA cache_size=-{ConnectionCacheKb};");
+                ExecuteNonQuery(connection, $"PRAGMA wal_autocheckpoint={WriterWalAutoCheckpointPages};");
                 int userVersion = ReadUserVersion(connection);
                 int metaVersion = ReadMetaSchemaVersion(connection);
                 int version = Math.Max(userVersion, metaVersion);
@@ -170,8 +181,11 @@ public sealed class SqliteHistoryStore : IHistoryStore
                 }
 
                 bool hasIntervalColumns = ColumnExists(connection, "process_samples", "interval_seconds")
-                    && ColumnExists(connection, "process_samples_minute", "interval_seconds");
-                bool needsMigration = hadFramesTable && (version < SchemaVersion || !hasIntervalColumns);
+                    && ColumnExists(connection, "process_samples_minute", "interval_seconds")
+                    && ColumnExists(connection, "frames", "interval_seconds");
+                bool hasAggregateColumns = ColumnExists(connection, "process_samples_minute", "cpu_peak")
+                    && ColumnExists(connection, "frames", "sample_count");
+                bool needsMigration = hadFramesTable && (version < SchemaVersion || !hasIntervalColumns || !hasAggregateColumns);
                 string? backupPath = null;
                 bool keepBackup = false;
                 try
@@ -199,6 +213,7 @@ public sealed class SqliteHistoryStore : IHistoryStore
                         {
                             CreateSchema(connection);
                             EnsureIntervalColumns(connection);
+                            EnsureAggregateColumns(connection);
                             ExecuteNonQuery(connection, $"PRAGMA user_version={SchemaVersion};");
                             ExecuteNonQuery(connection, "COMMIT;");
                         }
@@ -218,6 +233,7 @@ public sealed class SqliteHistoryStore : IHistoryStore
                     {
                         CreateSchema(connection);
                         EnsureIntervalColumns(connection);
+                        EnsureAggregateColumns(connection);
                         ExecuteNonQuery(connection, $"PRAGMA user_version={SchemaVersion};");
                     }
 
@@ -304,6 +320,7 @@ public sealed class SqliteHistoryStore : IHistoryStore
             {
                 ExecuteNonQuery(connection, "PRAGMA busy_timeout=5000;");
                 ExecuteNonQuery(connection, "PRAGMA temp_store=MEMORY;");
+                ExecuteNonQuery(connection, $"PRAGMA cache_size=-{ConnectionCacheKb};");
                 ExecuteNonQuery(connection, "PRAGMA query_only=ON;");
                 int version = ReadUserVersion(connection);
                 int metaVersion = ReadMetaSchemaVersion(connection);
@@ -580,14 +597,31 @@ public sealed class SqliteHistoryStore : IHistoryStore
             SqliteConnection connection = lease.Connection;
             using SqliteCommand command = connection.CreateCommand();
             long bucketMs = ComputeBucketMs(query.FromUnixMs, query.ToUnixMs, query.MaxPoints);
-            command.CommandText = """
+            string memMax = _hasAggregateColumns
+                ? "COALESCE(MAX(mem_used_max), MAX(mem_used_pct))"
+                : "MAX(mem_used_pct)";
+            string sampleCount = _hasAggregateColumns ? "SUM(COALESCE(sample_count, 1))" : "COUNT(*)";
+            string missingCount = _hasAggregateColumns
+                ? "SUM(COALESCE(missing_count, CASE WHEN cpu_avg IS NULL THEN 1 ELSE 0 END))"
+                : "SUM(CASE WHEN cpu_avg IS NULL THEN 1 ELSE 0 END)";
+            string firstTs = _hasAggregateColumns ? "MIN(COALESCE(first_ts, ts))" : "MIN(ts)";
+            string lastTs = _hasAggregateColumns ? "MAX(COALESCE(last_ts, ts))" : "MAX(ts)";
+            string netSendBytes = _hasAggregateColumns
+                ? "SUM(COALESCE(net_send_bytes, CASE WHEN net_send_bps IS NULL THEN NULL ELSE net_send_bps * COALESCE(duration_seconds, interval_seconds, 5.0) END))"
+                : "SUM(CASE WHEN net_send_bps IS NULL THEN NULL ELSE net_send_bps * COALESCE(interval_seconds, 5.0) END)";
+            string netRecvBytes = _hasAggregateColumns
+                ? "SUM(COALESCE(net_recv_bytes, CASE WHEN net_recv_bps IS NULL THEN NULL ELSE net_recv_bps * COALESCE(duration_seconds, interval_seconds, 5.0) END))"
+                : "SUM(CASE WHEN net_recv_bps IS NULL THEN NULL ELSE net_recv_bps * COALESCE(interval_seconds, 5.0) END)";
+            command.CommandText = $"""
                 SELECT (ts / @bucket) * @bucket AS b,
                        MAX(resolution),
                        AVG(cpu_avg), MIN(cpu_min), MAX(cpu_max),
                        AVG(mem_used_pct), AVG(mem_avail_bytes), AVG(mem_total_bytes),
                        AVG(disk_activity), MAX(disk_latency_ms), AVG(disk_queue),
                        AVG(net_send_bps), AVG(net_recv_bps),
-                       AVG(gpu_avg), MAX(gpu_max), AVG(battery_pct)
+                       AVG(gpu_avg), MAX(gpu_max), AVG(battery_pct),
+                       {memMax}, {sampleCount}, {missingCount}, {firstTs}, {lastTs},
+                       {netSendBytes}, {netRecvBytes}
                 FROM frames
                 WHERE ts >= @from AND ts < @to AND (@includeMinutes <> 0 OR resolution = 0)
                 GROUP BY b
@@ -606,6 +640,7 @@ public sealed class SqliteHistoryStore : IHistoryStore
                 int resolutionMinutes = bucketMs >= 60_000
                     ? (int)Math.Max(1, bucketMs / 60_000)
                     : storedResolution == 1 ? 1 : 0;
+                long samples = reader.IsDBNull(17) ? 1L : reader.GetInt64(17);
                 result.Add(new HistoryFramePoint(
                     ts,
                     ReadNullableDouble(reader, 2),
@@ -622,7 +657,15 @@ public sealed class SqliteHistoryStore : IHistoryStore
                     resolutionMinutes,
                     ReadNullableDouble(reader, 3),
                     ReadNullableDouble(reader, 4),
-                    ReadNullableDouble(reader, 14)));
+                    ReadNullableDouble(reader, 14),
+                    IntervalSeconds: bucketMs / 1000d,
+                    MemoryUsedMaxPercent: ReadNullableDouble(reader, 16),
+                    SampleCount: (int)Math.Clamp(samples, 0L, int.MaxValue),
+                    MissingCount: reader.IsDBNull(18) ? 0 : (int)Math.Clamp(reader.GetInt64(18), 0L, int.MaxValue),
+                    FirstUnixMs: ReadNullableLong(reader, 19),
+                    LastUnixMs: ReadNullableLong(reader, 20),
+                    NetworkSendBytes: ReadNullableDouble(reader, 21),
+                    NetworkReceiveBytes: ReadNullableDouble(reader, 22)));
             }
 
             return Result<IReadOnlyList<HistoryFramePoint>>.Success(result);
@@ -766,21 +809,33 @@ public sealed class SqliteHistoryStore : IHistoryStore
                 sql.Append('(').Append(k).Append(", @p").Append(k).Append(", @s").Append(k).Append(')');
             }
 
-            string rawInterval = _hasIntervalColumn ? "interval_seconds" : "NULL";
+            string rawInterval = _hasIntervalColumn ? "s.interval_seconds" : "NULL";
             sql.Append("""
                 )
                 SELECT s.k, MAX(s.name),
-                       AVG(s.cpu_pct), MAX(s.cpu_pct), CAST(AVG(s.mem_bytes) AS INTEGER), MAX(s.mem_bytes), AVG(s.disk_bps),
-                       SUM(s.net_mbps * 125000.0 * COALESCE(s.interval_seconds, CASE WHEN s.table_kind = 1 THEN 60.0 ELSE 5.0 END)),
-                       AVG(s.gpu_pct), COUNT(*), MIN(s.ts), MAX(s.ts),
-                       AVG(CASE WHEN s.ts < @mid THEN s.cpu_pct END),
-                       AVG(CASE WHEN s.ts >= @mid THEN s.cpu_pct END)
+                       AVG(s.cpu_avg), MAX(s.cpu_peak), CAST(AVG(s.mem_avg) AS INTEGER), MAX(s.mem_peak), AVG(s.disk_avg),
+                       SUM(s.net_bytes), AVG(s.gpu_avg), SUM(s.sample_count), MIN(s.first_ts), MAX(s.last_ts),
+                       AVG(CASE WHEN s.ts < @mid THEN s.cpu_avg END),
+                       AVG(CASE WHEN s.ts >= @mid THEN s.cpu_avg END)
                 FROM (
-                    SELECT k.k AS k, s.ts, s.name, s.cpu_pct, s.mem_bytes, s.disk_bps, s.net_mbps, s.gpu_pct,
+                    SELECT k.k AS k, s.ts, s.ts AS first_ts, s.ts AS last_ts, s.name,
+                           s.cpu_pct AS cpu_avg, s.cpu_pct AS cpu_peak, s.mem_bytes AS mem_avg, s.mem_bytes AS mem_peak,
+                           s.disk_bps AS disk_avg,
+                           CASE WHEN s.net_mbps IS NULL THEN NULL ELSE s.net_mbps * 125000.0 * COALESCE(
                 """);
-            sql.Append(rawInterval).Append(" AS interval_seconds, 0 AS table_kind FROM keys k JOIN process_samples s ON s.pid = k.pid AND s.start_utc = k.start_utc WHERE s.pid <> 0 AND s.ts >= @from AND s.ts < @to ");
-            sql.Append("UNION ALL SELECT k.k, s.ts, s.name, s.cpu_pct, s.mem_bytes, s.disk_bps, s.net_mbps, s.gpu_pct, ");
-            sql.Append(rawInterval).Append(" AS interval_seconds, 1 AS table_kind FROM keys k JOIN process_samples_minute s ON s.pid = k.pid AND s.start_utc = k.start_utc WHERE s.pid <> 0 AND s.ts >= @from AND s.ts < @to ");
+            sql.Append(rawInterval).Append(", 5.0) END AS net_bytes,\n                           s.gpu_pct AS gpu_avg, 1 AS sample_count\n                    FROM keys k JOIN process_samples s ON s.pid = k.pid AND s.start_utc = k.start_utc\n                    WHERE s.pid <> 0 AND s.ts >= @from AND s.ts < @to\n                    UNION ALL\n                    SELECT k.k, s.ts, ");
+            if (_hasAggregateColumns)
+            {
+                sql.Append("COALESCE(s.first_ts, s.ts), COALESCE(s.last_ts, s.ts), s.name, s.cpu_pct, COALESCE(s.cpu_peak, s.cpu_pct), s.mem_bytes, COALESCE(s.mem_peak, s.mem_bytes), s.disk_bps, CASE WHEN s.net_bytes_sum IS NOT NULL THEN s.net_bytes_sum WHEN s.net_mbps IS NULL THEN NULL ELSE s.net_mbps * 125000.0 * COALESCE(");
+                sql.Append(rawInterval).Append(", 60.0) END, s.gpu_pct, COALESCE(s.sample_count, 1)");
+            }
+            else
+            {
+                sql.Append("s.ts, s.ts, s.name, s.cpu_pct, s.cpu_pct, s.mem_bytes, s.mem_bytes, s.disk_bps, CASE WHEN s.net_mbps IS NULL THEN NULL ELSE s.net_mbps * 125000.0 * COALESCE(");
+                sql.Append(rawInterval).Append(", 60.0) END, s.gpu_pct, 1");
+            }
+
+            sql.Append(" FROM keys k JOIN process_samples_minute s ON s.pid = k.pid AND s.start_utc = k.start_utc WHERE s.pid <> 0 AND s.ts >= @from AND s.ts < @to ");
             sql.Append(") s GROUP BY s.k ORDER BY s.k");
             command.CommandText = sql.ToString();
             for (int k = 0; k < keys.Count; k++)
@@ -1260,10 +1315,11 @@ public sealed class SqliteHistoryStore : IHistoryStore
     private (int Frames, int Processes) AggregateMinutesCore(long keepFromUnixMs, long rawBeforeUnixMs, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        // Only aggregate complete minute buckets: a cutoff in the middle of a minute would write a
-        // partial bucket that a later pass replaces (losing peak/mean history).
+        // Only aggregate complete minute buckets fully inside [keep, raw): align the lower bound
+        // up to the next minute start so a retention cutoff can never write a partial bucket.
+        long keepAligned = (keepFromUnixMs + 59_999L) / 60_000L * 60_000L;
         rawBeforeUnixMs = (rawBeforeUnixMs / 60_000L) * 60_000L;
-        if (rawBeforeUnixMs <= keepFromUnixMs)
+        if (rawBeforeUnixMs <= keepAligned)
         {
             return (0, 0);
         }
@@ -1272,35 +1328,10 @@ public sealed class SqliteHistoryStore : IHistoryStore
         ExecuteNonQuery(connection, "BEGIN IMMEDIATE;");
         try
         {
-            int frames = ExecuteNonQuery(connection, """
-                INSERT OR REPLACE INTO frames(
-                    ts, resolution, cpu_avg, cpu_min, cpu_max, mem_used_pct, mem_avail_bytes, mem_total_bytes,
-                    disk_activity, disk_latency_ms, disk_queue, net_send_bps, net_recv_bps, gpu_avg, gpu_max, battery_pct)
-                SELECT (ts / 60000) * 60000, 1, AVG(cpu_avg), MIN(cpu_min), MAX(cpu_max),
-                       AVG(mem_used_pct), AVG(mem_avail_bytes), AVG(mem_total_bytes),
-                       AVG(disk_activity), MAX(disk_latency_ms), AVG(disk_queue),
-                       AVG(net_send_bps), AVG(net_recv_bps), AVG(gpu_avg), MAX(gpu_max), AVG(battery_pct)
-                FROM frames
-                WHERE ts >= @keep AND ts < @raw AND resolution = 0
-                GROUP BY (ts / 60000) * 60000;
-                """, ("@keep", keepFromUnixMs), ("@raw", rawBeforeUnixMs));
-            ExecuteNonQuery(connection, "DELETE FROM frames WHERE ts >= @keep AND ts < @raw AND resolution = 0;", ("@keep", keepFromUnixMs), ("@raw", rawBeforeUnixMs));
-            int processes = ExecuteNonQuery(connection, """
-                INSERT OR REPLACE INTO process_samples_minute(ts, pid, start_utc, name, cpu_pct, mem_bytes, disk_bps, net_mbps, gpu_pct, power, interval_seconds)
-                SELECT b, pid, start_utc, name, cpu, mem, disk, net, gpu, power, 60.0 FROM (
-                    SELECT b, pid, start_utc, name, cpu, mem, disk, net, gpu, power,
-                           ROW_NUMBER() OVER (PARTITION BY b ORDER BY cpu DESC) AS rn
-                    FROM (
-                        SELECT (ts / 60000) * 60000 AS b, pid, start_utc, MAX(name) AS name,
-                               AVG(cpu_pct) AS cpu, MAX(mem_bytes) AS mem, AVG(disk_bps) AS disk,
-                               AVG(net_mbps) AS net, AVG(gpu_pct) AS gpu, MAX(power) AS power
-                        FROM process_samples
-                        WHERE ts >= @keep AND ts < @raw
-                        GROUP BY (ts / 60000) * 60000, pid, start_utc
-                    )
-                ) WHERE rn <= 20;
-                """, ("@keep", keepFromUnixMs), ("@raw", rawBeforeUnixMs));
-            ExecuteNonQuery(connection, "DELETE FROM process_samples WHERE ts >= @keep AND ts < @raw;", ("@keep", keepFromUnixMs), ("@raw", rawBeforeUnixMs));
+            int frames = AggregateMinuteFrames(connection, keepAligned, rawBeforeUnixMs);
+            int processes = AggregateMinuteProcesses(connection, keepAligned, rawBeforeUnixMs);
+            ExecuteNonQuery(connection, "DELETE FROM frames WHERE ts >= @keep AND ts < @raw AND resolution = 0;", ("@keep", keepAligned), ("@raw", rawBeforeUnixMs));
+            ExecuteNonQuery(connection, "DELETE FROM process_samples WHERE ts >= @keep AND ts < @raw;", ("@keep", keepAligned), ("@raw", rawBeforeUnixMs));
             ExecuteNonQuery(connection, "COMMIT;");
             InvalidateStatus();
             return (frames, processes);
@@ -1310,6 +1341,269 @@ public sealed class SqliteHistoryStore : IHistoryStore
             TryRollback(connection);
             throw;
         }
+    }
+
+    private static int AggregateMinuteFrames(SqliteConnection connection, long keepUnixMs, long rawBeforeUnixMs)
+    {
+        const string OldDuration = "COALESCE(frames.duration_seconds, frames.interval_seconds, 60.0)";
+        string sql = $$"""
+            WITH raw AS (
+                SELECT (ts / 60000) * 60000 AS b, ts,
+                       COALESCE(interval_seconds, 5.0) AS w,
+                       cpu_avg, COALESCE(cpu_min, cpu_avg) AS cpu_min, COALESCE(cpu_max, cpu_avg) AS cpu_max,
+                       mem_used_pct, mem_avail_bytes, mem_total_bytes,
+                       disk_activity, disk_latency_ms, disk_queue,
+                       net_send_bps, net_recv_bps, gpu_avg, COALESCE(gpu_max, gpu_avg) AS gpu_max, battery_pct
+                FROM frames
+                WHERE ts >= @keep AND ts < @raw AND resolution = 0
+            ),
+            agg AS (
+                SELECT b,
+                       SUM(w) AS duration_seconds,
+                       SUM(CASE WHEN cpu_avg IS NULL THEN 0 ELSE w END) AS cpu_weight,
+                       SUM(CASE WHEN cpu_avg IS NULL THEN 0 ELSE cpu_avg * w END) AS cpu_sum,
+                       MIN(cpu_min) AS cpu_min, MAX(cpu_max) AS cpu_max,
+                       SUM(CASE WHEN mem_used_pct IS NULL THEN 0 ELSE w END) AS mem_weight,
+                       SUM(CASE WHEN mem_used_pct IS NULL THEN 0 ELSE mem_used_pct * w END) AS mem_sum,
+                       MAX(mem_used_pct) AS mem_used_max,
+                       SUM(CASE WHEN mem_avail_bytes IS NULL THEN 0 ELSE w END) AS mem_avail_weight,
+                       SUM(CASE WHEN mem_avail_bytes IS NULL THEN 0 ELSE mem_avail_bytes * w END) AS mem_avail_sum,
+                       SUM(CASE WHEN mem_total_bytes IS NULL THEN 0 ELSE w END) AS mem_total_weight,
+                       SUM(CASE WHEN mem_total_bytes IS NULL THEN 0 ELSE mem_total_bytes * w END) AS mem_total_sum,
+                       SUM(CASE WHEN disk_activity IS NULL THEN 0 ELSE w END) AS disk_weight,
+                       SUM(CASE WHEN disk_activity IS NULL THEN 0 ELSE disk_activity * w END) AS disk_sum,
+                       MAX(disk_latency_ms) AS disk_latency_ms,
+                       SUM(CASE WHEN disk_queue IS NULL THEN 0 ELSE w END) AS diskq_weight,
+                       SUM(CASE WHEN disk_queue IS NULL THEN 0 ELSE disk_queue * w END) AS diskq_sum,
+                       SUM(CASE WHEN net_send_bps IS NULL THEN 0 ELSE w END) AS netsend_weight,
+                       SUM(CASE WHEN net_send_bps IS NULL THEN 0 ELSE net_send_bps * w END) AS netsend_sum,
+                       SUM(CASE WHEN net_recv_bps IS NULL THEN 0 ELSE w END) AS netrecv_weight,
+                       SUM(CASE WHEN net_recv_bps IS NULL THEN 0 ELSE net_recv_bps * w END) AS netrecv_sum,
+                       SUM(CASE WHEN gpu_avg IS NULL THEN 0 ELSE w END) AS gpu_weight,
+                       SUM(CASE WHEN gpu_avg IS NULL THEN 0 ELSE gpu_avg * w END) AS gpu_sum,
+                       MAX(gpu_max) AS gpu_max,
+                       SUM(CASE WHEN battery_pct IS NULL THEN 0 ELSE w END) AS battery_weight,
+                       SUM(CASE WHEN battery_pct IS NULL THEN 0 ELSE battery_pct * w END) AS battery_sum,
+                       MIN(ts) AS first_ts, MAX(ts) AS last_ts,
+                       COUNT(*) AS sample_count,
+                       SUM(CASE WHEN cpu_avg IS NULL THEN 1 ELSE 0 END) AS missing_count
+                FROM raw
+                GROUP BY b
+            )
+            INSERT INTO frames(
+                ts, resolution, cpu_avg, cpu_min, cpu_max, mem_used_pct, mem_avail_bytes, mem_total_bytes,
+                disk_activity, disk_latency_ms, disk_queue, net_send_bps, net_recv_bps, gpu_avg, gpu_max, battery_pct,
+                interval_seconds, duration_seconds, sample_count, missing_count, first_ts, last_ts, mem_used_max,
+                net_send_bytes, net_recv_bytes,
+                cpu_weight, cpu_sum, mem_weight, mem_sum, mem_avail_weight, mem_avail_sum, mem_total_weight, mem_total_sum,
+                disk_weight, disk_sum, diskq_weight, diskq_sum, netsend_weight, netsend_sum, netrecv_weight, netrecv_sum,
+                gpu_weight, gpu_sum, battery_weight, battery_sum)
+            SELECT b, 1,
+                   cpu_sum / NULLIF(cpu_weight, 0), cpu_min, cpu_max,
+                   mem_sum / NULLIF(mem_weight, 0), CAST(mem_avail_sum / NULLIF(mem_avail_weight, 0) AS INTEGER), CAST(mem_total_sum / NULLIF(mem_total_weight, 0) AS INTEGER),
+                   disk_sum / NULLIF(disk_weight, 0), disk_latency_ms, diskq_sum / NULLIF(diskq_weight, 0),
+                   netsend_sum / NULLIF(netsend_weight, 0), netrecv_sum / NULLIF(netrecv_weight, 0), gpu_sum / NULLIF(gpu_weight, 0), gpu_max,
+                   battery_sum / NULLIF(battery_weight, 0),
+                   60.0, duration_seconds, sample_count, missing_count, first_ts, last_ts, mem_used_max,
+                   CASE WHEN netsend_weight > 0 THEN netsend_sum ELSE NULL END,
+                   CASE WHEN netrecv_weight > 0 THEN netrecv_sum ELSE NULL END,
+                   cpu_weight, cpu_sum, mem_weight, mem_sum, mem_avail_weight, mem_avail_sum, mem_total_weight, mem_total_sum,
+                   disk_weight, disk_sum, diskq_weight, diskq_sum, netsend_weight, netsend_sum, netrecv_weight, netrecv_sum,
+                   gpu_weight, gpu_sum, battery_weight, battery_sum
+            FROM agg
+            WHERE true
+            ON CONFLICT(ts, resolution) DO UPDATE SET
+                cpu_avg = CASE WHEN COALESCE(frames.cpu_weight, CASE WHEN frames.cpu_avg IS NULL THEN 0 ELSE {{OldDuration}} END) + excluded.cpu_weight <= 0 THEN NULL
+                               ELSE (COALESCE(frames.cpu_sum, CASE WHEN frames.cpu_avg IS NULL THEN 0 ELSE frames.cpu_avg * {{OldDuration}} END) + excluded.cpu_sum)
+                                    / NULLIF(COALESCE(frames.cpu_weight, CASE WHEN frames.cpu_avg IS NULL THEN 0 ELSE {{OldDuration}} END) + excluded.cpu_weight, 0) END,
+                cpu_weight = COALESCE(frames.cpu_weight, CASE WHEN frames.cpu_avg IS NULL THEN 0 ELSE {{OldDuration}} END) + excluded.cpu_weight,
+                cpu_sum = COALESCE(frames.cpu_sum, CASE WHEN frames.cpu_avg IS NULL THEN 0 ELSE frames.cpu_avg * {{OldDuration}} END) + excluded.cpu_sum,
+                cpu_min = CASE WHEN COALESCE(frames.cpu_min, frames.cpu_avg) IS NULL THEN excluded.cpu_min
+                               WHEN excluded.cpu_min IS NULL THEN COALESCE(frames.cpu_min, frames.cpu_avg)
+                               ELSE MIN(COALESCE(frames.cpu_min, frames.cpu_avg), excluded.cpu_min) END,
+                cpu_max = CASE WHEN COALESCE(frames.cpu_max, frames.cpu_avg) IS NULL THEN excluded.cpu_max
+                               WHEN excluded.cpu_max IS NULL THEN COALESCE(frames.cpu_max, frames.cpu_avg)
+                               ELSE MAX(COALESCE(frames.cpu_max, frames.cpu_avg), excluded.cpu_max) END,
+                mem_used_pct = CASE WHEN COALESCE(frames.mem_weight, CASE WHEN frames.mem_used_pct IS NULL THEN 0 ELSE {{OldDuration}} END) + excluded.mem_weight <= 0 THEN NULL
+                                    ELSE (COALESCE(frames.mem_sum, CASE WHEN frames.mem_used_pct IS NULL THEN 0 ELSE frames.mem_used_pct * {{OldDuration}} END) + excluded.mem_sum)
+                                         / NULLIF(COALESCE(frames.mem_weight, CASE WHEN frames.mem_used_pct IS NULL THEN 0 ELSE {{OldDuration}} END) + excluded.mem_weight, 0) END,
+                mem_weight = COALESCE(frames.mem_weight, CASE WHEN frames.mem_used_pct IS NULL THEN 0 ELSE {{OldDuration}} END) + excluded.mem_weight,
+                mem_sum = COALESCE(frames.mem_sum, CASE WHEN frames.mem_used_pct IS NULL THEN 0 ELSE frames.mem_used_pct * {{OldDuration}} END) + excluded.mem_sum,
+                mem_used_max = CASE WHEN frames.mem_used_max IS NULL THEN excluded.mem_used_max
+                                    WHEN excluded.mem_used_max IS NULL THEN frames.mem_used_max
+                                    ELSE MAX(frames.mem_used_max, excluded.mem_used_max) END,
+                mem_avail_bytes = CASE WHEN COALESCE(frames.mem_avail_weight, CASE WHEN frames.mem_avail_bytes IS NULL THEN 0 ELSE {{OldDuration}} END) + excluded.mem_avail_weight <= 0 THEN NULL
+                                       ELSE CAST((COALESCE(frames.mem_avail_sum, CASE WHEN frames.mem_avail_bytes IS NULL THEN 0 ELSE frames.mem_avail_bytes * {{OldDuration}} END) + excluded.mem_avail_sum)
+                                            / NULLIF(COALESCE(frames.mem_avail_weight, CASE WHEN frames.mem_avail_bytes IS NULL THEN 0 ELSE {{OldDuration}} END) + excluded.mem_avail_weight, 0) AS INTEGER) END,
+                mem_avail_weight = COALESCE(frames.mem_avail_weight, CASE WHEN frames.mem_avail_bytes IS NULL THEN 0 ELSE {{OldDuration}} END) + excluded.mem_avail_weight,
+                mem_avail_sum = COALESCE(frames.mem_avail_sum, CASE WHEN frames.mem_avail_bytes IS NULL THEN 0 ELSE frames.mem_avail_bytes * {{OldDuration}} END) + excluded.mem_avail_sum,
+                mem_total_bytes = CASE WHEN COALESCE(frames.mem_total_weight, CASE WHEN frames.mem_total_bytes IS NULL THEN 0 ELSE {{OldDuration}} END) + excluded.mem_total_weight <= 0 THEN NULL
+                                       ELSE CAST((COALESCE(frames.mem_total_sum, CASE WHEN frames.mem_total_bytes IS NULL THEN 0 ELSE frames.mem_total_bytes * {{OldDuration}} END) + excluded.mem_total_sum)
+                                            / NULLIF(COALESCE(frames.mem_total_weight, CASE WHEN frames.mem_total_bytes IS NULL THEN 0 ELSE {{OldDuration}} END) + excluded.mem_total_weight, 0) AS INTEGER) END,
+                mem_total_weight = COALESCE(frames.mem_total_weight, CASE WHEN frames.mem_total_bytes IS NULL THEN 0 ELSE {{OldDuration}} END) + excluded.mem_total_weight,
+                mem_total_sum = COALESCE(frames.mem_total_sum, CASE WHEN frames.mem_total_bytes IS NULL THEN 0 ELSE frames.mem_total_bytes * {{OldDuration}} END) + excluded.mem_total_sum,
+                disk_activity = CASE WHEN COALESCE(frames.disk_weight, CASE WHEN frames.disk_activity IS NULL THEN 0 ELSE {{OldDuration}} END) + excluded.disk_weight <= 0 THEN NULL
+                                     ELSE (COALESCE(frames.disk_sum, CASE WHEN frames.disk_activity IS NULL THEN 0 ELSE frames.disk_activity * {{OldDuration}} END) + excluded.disk_sum)
+                                          / NULLIF(COALESCE(frames.disk_weight, CASE WHEN frames.disk_activity IS NULL THEN 0 ELSE {{OldDuration}} END) + excluded.disk_weight, 0) END,
+                disk_weight = COALESCE(frames.disk_weight, CASE WHEN frames.disk_activity IS NULL THEN 0 ELSE {{OldDuration}} END) + excluded.disk_weight,
+                disk_sum = COALESCE(frames.disk_sum, CASE WHEN frames.disk_activity IS NULL THEN 0 ELSE frames.disk_activity * {{OldDuration}} END) + excluded.disk_sum,
+                disk_latency_ms = CASE WHEN frames.disk_latency_ms IS NULL THEN excluded.disk_latency_ms
+                                       WHEN excluded.disk_latency_ms IS NULL THEN frames.disk_latency_ms
+                                       ELSE MAX(frames.disk_latency_ms, excluded.disk_latency_ms) END,
+                disk_queue = CASE WHEN COALESCE(frames.diskq_weight, CASE WHEN frames.disk_queue IS NULL THEN 0 ELSE {{OldDuration}} END) + excluded.diskq_weight <= 0 THEN NULL
+                                  ELSE (COALESCE(frames.diskq_sum, CASE WHEN frames.disk_queue IS NULL THEN 0 ELSE frames.disk_queue * {{OldDuration}} END) + excluded.diskq_sum)
+                                       / NULLIF(COALESCE(frames.diskq_weight, CASE WHEN frames.disk_queue IS NULL THEN 0 ELSE {{OldDuration}} END) + excluded.diskq_weight, 0) END,
+                diskq_weight = COALESCE(frames.diskq_weight, CASE WHEN frames.disk_queue IS NULL THEN 0 ELSE {{OldDuration}} END) + excluded.diskq_weight,
+                diskq_sum = COALESCE(frames.diskq_sum, CASE WHEN frames.disk_queue IS NULL THEN 0 ELSE frames.disk_queue * {{OldDuration}} END) + excluded.diskq_sum,
+                net_send_bps = CASE WHEN COALESCE(frames.netsend_weight, CASE WHEN frames.net_send_bps IS NULL THEN 0 ELSE {{OldDuration}} END) + excluded.netsend_weight <= 0 THEN NULL
+                                    ELSE (COALESCE(frames.netsend_sum, CASE WHEN frames.net_send_bps IS NULL THEN 0 ELSE frames.net_send_bps * {{OldDuration}} END) + excluded.netsend_sum)
+                                         / NULLIF(COALESCE(frames.netsend_weight, CASE WHEN frames.net_send_bps IS NULL THEN 0 ELSE {{OldDuration}} END) + excluded.netsend_weight, 0) END,
+                netsend_weight = COALESCE(frames.netsend_weight, CASE WHEN frames.net_send_bps IS NULL THEN 0 ELSE {{OldDuration}} END) + excluded.netsend_weight,
+                netsend_sum = COALESCE(frames.netsend_sum, CASE WHEN frames.net_send_bps IS NULL THEN 0 ELSE frames.net_send_bps * {{OldDuration}} END) + excluded.netsend_sum,
+                net_recv_bps = CASE WHEN COALESCE(frames.netrecv_weight, CASE WHEN frames.net_recv_bps IS NULL THEN 0 ELSE {{OldDuration}} END) + excluded.netrecv_weight <= 0 THEN NULL
+                                    ELSE (COALESCE(frames.netrecv_sum, CASE WHEN frames.net_recv_bps IS NULL THEN 0 ELSE frames.net_recv_bps * {{OldDuration}} END) + excluded.netrecv_sum)
+                                         / NULLIF(COALESCE(frames.netrecv_weight, CASE WHEN frames.net_recv_bps IS NULL THEN 0 ELSE {{OldDuration}} END) + excluded.netrecv_weight, 0) END,
+                netrecv_weight = COALESCE(frames.netrecv_weight, CASE WHEN frames.net_recv_bps IS NULL THEN 0 ELSE {{OldDuration}} END) + excluded.netrecv_weight,
+                netrecv_sum = COALESCE(frames.netrecv_sum, CASE WHEN frames.net_recv_bps IS NULL THEN 0 ELSE frames.net_recv_bps * {{OldDuration}} END) + excluded.netrecv_sum,
+                gpu_avg = CASE WHEN COALESCE(frames.gpu_weight, CASE WHEN frames.gpu_avg IS NULL THEN 0 ELSE {{OldDuration}} END) + excluded.gpu_weight <= 0 THEN NULL
+                               ELSE (COALESCE(frames.gpu_sum, CASE WHEN frames.gpu_avg IS NULL THEN 0 ELSE frames.gpu_avg * {{OldDuration}} END) + excluded.gpu_sum)
+                                    / NULLIF(COALESCE(frames.gpu_weight, CASE WHEN frames.gpu_avg IS NULL THEN 0 ELSE {{OldDuration}} END) + excluded.gpu_weight, 0) END,
+                gpu_weight = COALESCE(frames.gpu_weight, CASE WHEN frames.gpu_avg IS NULL THEN 0 ELSE {{OldDuration}} END) + excluded.gpu_weight,
+                gpu_sum = COALESCE(frames.gpu_sum, CASE WHEN frames.gpu_avg IS NULL THEN 0 ELSE frames.gpu_avg * {{OldDuration}} END) + excluded.gpu_sum,
+                gpu_max = CASE WHEN frames.gpu_max IS NULL THEN excluded.gpu_max WHEN excluded.gpu_max IS NULL THEN frames.gpu_max ELSE MAX(frames.gpu_max, excluded.gpu_max) END,
+                battery_pct = CASE WHEN COALESCE(frames.battery_weight, CASE WHEN frames.battery_pct IS NULL THEN 0 ELSE {{OldDuration}} END) + excluded.battery_weight <= 0 THEN NULL
+                                   ELSE (COALESCE(frames.battery_sum, CASE WHEN frames.battery_pct IS NULL THEN 0 ELSE frames.battery_pct * {{OldDuration}} END) + excluded.battery_sum)
+                                        / NULLIF(COALESCE(frames.battery_weight, CASE WHEN frames.battery_pct IS NULL THEN 0 ELSE {{OldDuration}} END) + excluded.battery_weight, 0) END,
+                battery_weight = COALESCE(frames.battery_weight, CASE WHEN frames.battery_pct IS NULL THEN 0 ELSE {{OldDuration}} END) + excluded.battery_weight,
+                battery_sum = COALESCE(frames.battery_sum, CASE WHEN frames.battery_pct IS NULL THEN 0 ELSE frames.battery_pct * {{OldDuration}} END) + excluded.battery_sum,
+                duration_seconds = {{OldDuration}} + excluded.duration_seconds,
+                sample_count = COALESCE(frames.sample_count, 1) + excluded.sample_count,
+                missing_count = COALESCE(frames.missing_count, 0) + excluded.missing_count,
+                first_ts = CASE WHEN frames.first_ts IS NULL THEN excluded.first_ts WHEN excluded.first_ts IS NULL THEN frames.first_ts ELSE MIN(frames.first_ts, excluded.first_ts) END,
+                last_ts = CASE WHEN frames.last_ts IS NULL THEN excluded.last_ts WHEN excluded.last_ts IS NULL THEN frames.last_ts ELSE MAX(frames.last_ts, excluded.last_ts) END,
+                net_send_bytes = CASE WHEN COALESCE(frames.net_send_bytes, CASE WHEN frames.net_send_bps IS NULL THEN NULL ELSE frames.net_send_bps * {{OldDuration}} END) IS NULL AND excluded.net_send_bytes IS NULL THEN NULL
+                                      ELSE COALESCE(frames.net_send_bytes, CASE WHEN frames.net_send_bps IS NULL THEN 0 ELSE frames.net_send_bps * {{OldDuration}} END, 0) + COALESCE(excluded.net_send_bytes, 0) END,
+                net_recv_bytes = CASE WHEN COALESCE(frames.net_recv_bytes, CASE WHEN frames.net_recv_bps IS NULL THEN NULL ELSE frames.net_recv_bps * {{OldDuration}} END) IS NULL AND excluded.net_recv_bytes IS NULL THEN NULL
+                                      ELSE COALESCE(frames.net_recv_bytes, CASE WHEN frames.net_recv_bps IS NULL THEN 0 ELSE frames.net_recv_bps * {{OldDuration}} END, 0) + COALESCE(excluded.net_recv_bytes, 0) END;
+            """;
+        return ExecuteNonQuery(connection, sql, ("@keep", keepUnixMs), ("@raw", rawBeforeUnixMs));
+    }
+
+    private static int AggregateMinuteProcesses(SqliteConnection connection, long keepUnixMs, long rawBeforeUnixMs)
+    {
+        const string OldDuration = "COALESCE(process_samples_minute.duration_seconds, process_samples_minute.interval_seconds, 60.0)";
+        string sql = $$"""
+            WITH raw AS (
+                SELECT (ts / 60000) * 60000 AS b, pid, start_utc, name, ts, COALESCE(interval_seconds, 5.0) AS w,
+                       cpu_pct, mem_bytes, disk_bps, net_mbps, gpu_pct, power
+                FROM process_samples
+                WHERE ts >= @keep AND ts < @raw
+            ),
+            per_key AS (
+                SELECT b, pid, start_utc, MAX(name) AS name,
+                       COUNT(*) AS sample_count,
+                       SUM(CASE WHEN cpu_pct IS NULL THEN 1 ELSE 0 END) AS missing_count,
+                       MIN(ts) AS first_ts, MAX(ts) AS last_ts,
+                       SUM(w) AS duration_seconds,
+                       SUM(CASE WHEN cpu_pct IS NULL THEN 0 ELSE w END) AS cpu_weight,
+                       SUM(CASE WHEN cpu_pct IS NULL THEN 0 ELSE cpu_pct * w END) AS cpu_sum,
+                       MAX(cpu_pct) AS cpu_peak,
+                       SUM(CASE WHEN mem_bytes IS NULL THEN 0 ELSE w END) AS mem_weight,
+                       SUM(CASE WHEN mem_bytes IS NULL THEN 0 ELSE mem_bytes * w END) AS mem_sum,
+                       MAX(mem_bytes) AS mem_peak,
+                       SUM(CASE WHEN disk_bps IS NULL THEN 0 ELSE w END) AS disk_weight,
+                       SUM(CASE WHEN disk_bps IS NULL THEN 0 ELSE disk_bps * w END) AS disk_sum,
+                       MAX(disk_bps) AS disk_peak,
+                       SUM(CASE WHEN net_mbps IS NULL THEN 0 ELSE w END) AS net_weight,
+                       SUM(CASE WHEN net_mbps IS NULL THEN 0 ELSE net_mbps * w END) AS net_sum,
+                       MAX(net_mbps) AS net_peak,
+                       CASE WHEN SUM(CASE WHEN net_mbps IS NULL THEN 1 ELSE 0 END) = COUNT(*) THEN NULL
+                            ELSE SUM(CASE WHEN net_mbps IS NULL THEN 0 ELSE net_mbps * w * 125000.0 END) END AS net_bytes_sum,
+                       SUM(CASE WHEN gpu_pct IS NULL THEN 0 ELSE w END) AS gpu_weight,
+                       SUM(CASE WHEN gpu_pct IS NULL THEN 0 ELSE gpu_pct * w END) AS gpu_sum,
+                       MAX(gpu_pct) AS gpu_peak,
+                       MAX(power) AS power
+                FROM raw
+                GROUP BY b, pid, start_utc
+            ),
+            ranked AS (
+                SELECT *, ROW_NUMBER() OVER (
+                    PARTITION BY b
+                    ORDER BY COALESCE(cpu_sum / NULLIF(cpu_weight, 0), -1) DESC,
+                             COALESCE(mem_sum / NULLIF(mem_weight, 0), 0) DESC,
+                             pid ASC, start_utc ASC) AS rn
+                FROM per_key
+            )
+            INSERT INTO process_samples_minute(
+                ts, pid, start_utc, name, cpu_pct, mem_bytes, disk_bps, net_mbps, gpu_pct, power, interval_seconds,
+                duration_seconds, sample_count, missing_count, first_ts, last_ts,
+                cpu_weight, cpu_sum, cpu_peak, mem_weight, mem_sum, mem_peak,
+                disk_weight, disk_sum, disk_peak, net_weight, net_sum, net_peak, net_bytes_sum,
+                gpu_weight, gpu_sum, gpu_peak)
+            SELECT b, pid, start_utc, name,
+                   cpu_sum / NULLIF(cpu_weight, 0),
+                   CASE WHEN mem_weight > 0 THEN CAST(mem_sum / mem_weight AS INTEGER) ELSE NULL END,
+                   disk_sum / NULLIF(disk_weight, 0),
+                   net_sum / NULLIF(net_weight, 0),
+                   gpu_sum / NULLIF(gpu_weight, 0),
+                   power, 60.0, duration_seconds, sample_count, missing_count, first_ts, last_ts,
+                   cpu_weight, cpu_sum, cpu_peak, mem_weight, mem_sum, mem_peak,
+                   disk_weight, disk_sum, disk_peak, net_weight, net_sum, net_peak, net_bytes_sum,
+                   gpu_weight, gpu_sum, gpu_peak
+            FROM ranked
+            WHERE rn <= 20
+            ON CONFLICT(ts, pid, start_utc) DO UPDATE SET
+                name = CASE WHEN excluded.name <> '' THEN excluded.name ELSE process_samples_minute.name END,
+                cpu_pct = CASE WHEN COALESCE(process_samples_minute.cpu_weight, CASE WHEN process_samples_minute.cpu_pct IS NULL THEN 0 ELSE {{OldDuration}} END) + excluded.cpu_weight <= 0 THEN NULL
+                               ELSE (COALESCE(process_samples_minute.cpu_sum, CASE WHEN process_samples_minute.cpu_pct IS NULL THEN 0 ELSE process_samples_minute.cpu_pct * {{OldDuration}} END) + excluded.cpu_sum)
+                                    / NULLIF(COALESCE(process_samples_minute.cpu_weight, CASE WHEN process_samples_minute.cpu_pct IS NULL THEN 0 ELSE {{OldDuration}} END) + excluded.cpu_weight, 0) END,
+                cpu_weight = COALESCE(process_samples_minute.cpu_weight, CASE WHEN process_samples_minute.cpu_pct IS NULL THEN 0 ELSE {{OldDuration}} END) + excluded.cpu_weight,
+                cpu_sum = COALESCE(process_samples_minute.cpu_sum, CASE WHEN process_samples_minute.cpu_pct IS NULL THEN 0 ELSE process_samples_minute.cpu_pct * {{OldDuration}} END) + excluded.cpu_sum,
+                cpu_peak = CASE WHEN COALESCE(process_samples_minute.cpu_peak, process_samples_minute.cpu_pct) IS NULL THEN excluded.cpu_peak
+                                WHEN excluded.cpu_peak IS NULL THEN COALESCE(process_samples_minute.cpu_peak, process_samples_minute.cpu_pct)
+                                ELSE MAX(COALESCE(process_samples_minute.cpu_peak, process_samples_minute.cpu_pct), excluded.cpu_peak) END,
+                mem_bytes = CASE WHEN COALESCE(process_samples_minute.mem_weight, CASE WHEN process_samples_minute.mem_bytes IS NULL THEN 0 ELSE {{OldDuration}} END) + excluded.mem_weight <= 0 THEN NULL
+                                 ELSE CAST((COALESCE(process_samples_minute.mem_sum, CASE WHEN process_samples_minute.mem_bytes IS NULL THEN 0 ELSE process_samples_minute.mem_bytes * {{OldDuration}} END) + excluded.mem_sum)
+                                      / NULLIF(COALESCE(process_samples_minute.mem_weight, CASE WHEN process_samples_minute.mem_bytes IS NULL THEN 0 ELSE {{OldDuration}} END) + excluded.mem_weight, 0) AS INTEGER) END,
+                mem_weight = COALESCE(process_samples_minute.mem_weight, CASE WHEN process_samples_minute.mem_bytes IS NULL THEN 0 ELSE {{OldDuration}} END) + excluded.mem_weight,
+                mem_sum = COALESCE(process_samples_minute.mem_sum, CASE WHEN process_samples_minute.mem_bytes IS NULL THEN 0 ELSE process_samples_minute.mem_bytes * {{OldDuration}} END) + excluded.mem_sum,
+                mem_peak = CASE WHEN COALESCE(process_samples_minute.mem_peak, process_samples_minute.mem_bytes) IS NULL THEN excluded.mem_peak
+                                WHEN excluded.mem_peak IS NULL THEN COALESCE(process_samples_minute.mem_peak, process_samples_minute.mem_bytes)
+                                ELSE MAX(COALESCE(process_samples_minute.mem_peak, process_samples_minute.mem_bytes), excluded.mem_peak) END,
+                disk_bps = CASE WHEN COALESCE(process_samples_minute.disk_weight, CASE WHEN process_samples_minute.disk_bps IS NULL THEN 0 ELSE {{OldDuration}} END) + excluded.disk_weight <= 0 THEN NULL
+                                ELSE (COALESCE(process_samples_minute.disk_sum, CASE WHEN process_samples_minute.disk_bps IS NULL THEN 0 ELSE process_samples_minute.disk_bps * {{OldDuration}} END) + excluded.disk_sum)
+                                     / NULLIF(COALESCE(process_samples_minute.disk_weight, CASE WHEN process_samples_minute.disk_bps IS NULL THEN 0 ELSE {{OldDuration}} END) + excluded.disk_weight, 0) END,
+                disk_weight = COALESCE(process_samples_minute.disk_weight, CASE WHEN process_samples_minute.disk_bps IS NULL THEN 0 ELSE {{OldDuration}} END) + excluded.disk_weight,
+                disk_sum = COALESCE(process_samples_minute.disk_sum, CASE WHEN process_samples_minute.disk_bps IS NULL THEN 0 ELSE process_samples_minute.disk_bps * {{OldDuration}} END) + excluded.disk_sum,
+                disk_peak = CASE WHEN COALESCE(process_samples_minute.disk_peak, process_samples_minute.disk_bps) IS NULL THEN excluded.disk_peak
+                                 WHEN excluded.disk_peak IS NULL THEN COALESCE(process_samples_minute.disk_peak, process_samples_minute.disk_bps)
+                                 ELSE MAX(COALESCE(process_samples_minute.disk_peak, process_samples_minute.disk_bps), excluded.disk_peak) END,
+                net_mbps = CASE WHEN COALESCE(process_samples_minute.net_weight, CASE WHEN process_samples_minute.net_mbps IS NULL THEN 0 ELSE {{OldDuration}} END) + excluded.net_weight <= 0 THEN NULL
+                                ELSE (COALESCE(process_samples_minute.net_sum, CASE WHEN process_samples_minute.net_mbps IS NULL THEN 0 ELSE process_samples_minute.net_mbps * {{OldDuration}} END) + excluded.net_sum)
+                                     / NULLIF(COALESCE(process_samples_minute.net_weight, CASE WHEN process_samples_minute.net_mbps IS NULL THEN 0 ELSE {{OldDuration}} END) + excluded.net_weight, 0) END,
+                net_weight = COALESCE(process_samples_minute.net_weight, CASE WHEN process_samples_minute.net_mbps IS NULL THEN 0 ELSE {{OldDuration}} END) + excluded.net_weight,
+                net_sum = COALESCE(process_samples_minute.net_sum, CASE WHEN process_samples_minute.net_mbps IS NULL THEN 0 ELSE process_samples_minute.net_mbps * {{OldDuration}} END) + excluded.net_sum,
+                net_peak = CASE WHEN COALESCE(process_samples_minute.net_peak, process_samples_minute.net_mbps) IS NULL THEN excluded.net_peak
+                                WHEN excluded.net_peak IS NULL THEN COALESCE(process_samples_minute.net_peak, process_samples_minute.net_mbps)
+                                ELSE MAX(COALESCE(process_samples_minute.net_peak, process_samples_minute.net_mbps), excluded.net_peak) END,
+                net_bytes_sum = CASE WHEN COALESCE(process_samples_minute.net_bytes_sum, CASE WHEN process_samples_minute.net_mbps IS NULL THEN NULL ELSE process_samples_minute.net_mbps * 125000.0 * {{OldDuration}} END) IS NULL AND excluded.net_bytes_sum IS NULL THEN NULL
+                                     ELSE COALESCE(process_samples_minute.net_bytes_sum, CASE WHEN process_samples_minute.net_mbps IS NULL THEN 0 ELSE process_samples_minute.net_mbps * 125000.0 * {{OldDuration}} END, 0) + COALESCE(excluded.net_bytes_sum, 0) END,
+                gpu_pct = CASE WHEN COALESCE(process_samples_minute.gpu_weight, CASE WHEN process_samples_minute.gpu_pct IS NULL THEN 0 ELSE {{OldDuration}} END) + excluded.gpu_weight <= 0 THEN NULL
+                               ELSE (COALESCE(process_samples_minute.gpu_sum, CASE WHEN process_samples_minute.gpu_pct IS NULL THEN 0 ELSE process_samples_minute.gpu_pct * {{OldDuration}} END) + excluded.gpu_sum)
+                                    / NULLIF(COALESCE(process_samples_minute.gpu_weight, CASE WHEN process_samples_minute.gpu_pct IS NULL THEN 0 ELSE {{OldDuration}} END) + excluded.gpu_weight, 0) END,
+                gpu_weight = COALESCE(process_samples_minute.gpu_weight, CASE WHEN process_samples_minute.gpu_pct IS NULL THEN 0 ELSE {{OldDuration}} END) + excluded.gpu_weight,
+                gpu_sum = COALESCE(process_samples_minute.gpu_sum, CASE WHEN process_samples_minute.gpu_pct IS NULL THEN 0 ELSE process_samples_minute.gpu_pct * {{OldDuration}} END) + excluded.gpu_sum,
+                gpu_peak = CASE WHEN COALESCE(process_samples_minute.gpu_peak, process_samples_minute.gpu_pct) IS NULL THEN excluded.gpu_peak
+                                WHEN excluded.gpu_peak IS NULL THEN COALESCE(process_samples_minute.gpu_peak, process_samples_minute.gpu_pct)
+                                ELSE MAX(COALESCE(process_samples_minute.gpu_peak, process_samples_minute.gpu_pct), excluded.gpu_peak) END,
+                duration_seconds = {{OldDuration}} + excluded.duration_seconds,
+                sample_count = COALESCE(process_samples_minute.sample_count, 1) + excluded.sample_count,
+                missing_count = COALESCE(process_samples_minute.missing_count, 0) + excluded.missing_count,
+                first_ts = CASE WHEN process_samples_minute.first_ts IS NULL THEN excluded.first_ts WHEN excluded.first_ts IS NULL THEN process_samples_minute.first_ts ELSE MIN(process_samples_minute.first_ts, excluded.first_ts) END,
+                last_ts = CASE WHEN process_samples_minute.last_ts IS NULL THEN excluded.last_ts WHEN excluded.last_ts IS NULL THEN process_samples_minute.last_ts ELSE MAX(process_samples_minute.last_ts, excluded.last_ts) END,
+                power = CASE WHEN excluded.power IS NULL THEN process_samples_minute.power WHEN process_samples_minute.power IS NULL THEN excluded.power ELSE MAX(process_samples_minute.power, excluded.power) END;
+            """;
+        return ExecuteNonQuery(connection, sql, ("@keep", keepUnixMs), ("@raw", rawBeforeUnixMs));
     }
 
     public async ValueTask<Result<HistoryDeleteResult>> DeleteAllAsync(CancellationToken cancellationToken = default)
@@ -1459,9 +1753,29 @@ public sealed class SqliteHistoryStore : IHistoryStore
                 {
                     ExecuteNonQuery(destination, "INSERT OR REPLACE INTO meta(key, value) SELECT key, value FROM src.meta;");
                     string tsRange = BuildRangePredicate("ts", request.FromUnixMs, request.ToUnixMs);
-                    ExecuteNonQuery(destination, "INSERT INTO frames SELECT * FROM src.frames WHERE " + tsRange + ";");
-                    ExecuteNonQuery(destination, "INSERT INTO process_samples SELECT * FROM src.process_samples WHERE " + tsRange + ";");
-                    ExecuteNonQuery(destination, "INSERT INTO process_samples_minute SELECT * FROM src.process_samples_minute WHERE " + tsRange + ";");
+                    string frameInterval = ColumnExists(source, "frames", "interval_seconds") ? "interval_seconds" : "NULL";
+                    string sampleInterval = ColumnExists(source, "process_samples", "interval_seconds") ? "interval_seconds" : "NULL";
+                    ExecuteNonQuery(
+                        destination,
+                        "INSERT INTO frames(ts, resolution, cpu_avg, cpu_min, cpu_max, mem_used_pct, mem_avail_bytes, mem_total_bytes, "
+                        + "disk_activity, disk_latency_ms, disk_queue, net_send_bps, net_recv_bps, gpu_avg, gpu_max, battery_pct, interval_seconds) "
+                        + $"SELECT ts, resolution, cpu_avg, cpu_min, cpu_max, mem_used_pct, mem_avail_bytes, mem_total_bytes, "
+                        + $"disk_activity, disk_latency_ms, disk_queue, net_send_bps, net_recv_bps, gpu_avg, gpu_max, battery_pct, {frameInterval} FROM src.frames WHERE " + tsRange + ";");
+                    ExecuteNonQuery(
+                        destination,
+                        "INSERT INTO process_samples(ts, pid, start_utc, name, cpu_pct, mem_bytes, disk_bps, net_mbps, gpu_pct, power, interval_seconds) "
+                        + $"SELECT ts, pid, start_utc, name, cpu_pct, mem_bytes, disk_bps, net_mbps, gpu_pct, power, {sampleInterval} FROM src.process_samples WHERE " + tsRange + ";");
+                    ExecuteNonQuery(
+                        destination,
+                        "INSERT INTO process_samples_minute(ts, pid, start_utc, name, cpu_pct, mem_bytes, disk_bps, net_mbps, gpu_pct, power, interval_seconds, "
+                        + "duration_seconds, sample_count, missing_count, first_ts, last_ts, cpu_weight, cpu_sum, cpu_peak, mem_weight, mem_sum, mem_peak, "
+                        + "disk_weight, disk_sum, disk_peak, net_weight, net_sum, net_peak, net_bytes_sum, gpu_weight, gpu_sum, gpu_peak) "
+                        + "SELECT ts, pid, start_utc, name, cpu_pct, mem_bytes, disk_bps, net_mbps, gpu_pct, power, "
+                        + $"{sampleInterval}, "
+                        + (ColumnExists(source, "process_samples_minute", "duration_seconds")
+                            ? "duration_seconds, sample_count, missing_count, first_ts, last_ts, cpu_weight, cpu_sum, cpu_peak, mem_weight, mem_sum, mem_peak, disk_weight, disk_sum, disk_peak, net_weight, net_sum, net_peak, net_bytes_sum, gpu_weight, gpu_sum, gpu_peak "
+                            : "NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL ")
+                        + "FROM src.process_samples_minute WHERE " + tsRange + ";");
                     ExecuteNonQuery(destination, "INSERT INTO events SELECT * FROM src.events WHERE " + tsRange + ";");
                     string lifecycleRange = BuildLifecycleOverlapPredicate(request.FromUnixMs, request.ToUnixMs);
                     string pathExpr = request.RedactSensitive ? "NULL" : "path";
@@ -2087,9 +2401,10 @@ public sealed class SqliteHistoryStore : IHistoryStore
         _cmdFrame.CommandText = """
             INSERT OR REPLACE INTO frames(
                 ts, resolution, cpu_avg, cpu_min, cpu_max, mem_used_pct, mem_avail_bytes, mem_total_bytes,
-                disk_activity, disk_latency_ms, disk_queue, net_send_bps, net_recv_bps, gpu_avg, gpu_max, battery_pct)
+                disk_activity, disk_latency_ms, disk_queue, net_send_bps, net_recv_bps, gpu_avg, gpu_max, battery_pct,
+                interval_seconds)
             VALUES (@ts, @res, @cpu_avg, @cpu_min, @cpu_max, @mem_used, @mem_avail, @mem_total,
-                    @disk_act, @disk_lat, @disk_q, @net_send, @net_recv, @gpu_avg, @gpu_max, @battery);
+                    @disk_act, @disk_lat, @disk_q, @net_send, @net_recv, @gpu_avg, @gpu_max, @battery, @interval);
             """;
         AddParameter(_cmdFrame, "@ts", SqliteType.Integer, 0);
         AddParameter(_cmdFrame, "@res", SqliteType.Integer, 0);
@@ -2107,6 +2422,7 @@ public sealed class SqliteHistoryStore : IHistoryStore
         AddParameter(_cmdFrame, "@gpu_avg", SqliteType.Real, DBNull.Value);
         AddParameter(_cmdFrame, "@gpu_max", SqliteType.Real, DBNull.Value);
         AddParameter(_cmdFrame, "@battery", SqliteType.Real, DBNull.Value);
+        AddParameter(_cmdFrame, "@interval", SqliteType.Real, DBNull.Value);
         _cmdFrame.Prepare();
 
         _cmdSample = connection.CreateCommand();
@@ -2188,6 +2504,7 @@ public sealed class SqliteHistoryStore : IHistoryStore
         command.Parameters["@gpu_avg"].Value = DbValue(frame.GpuPercent);
         command.Parameters["@gpu_max"].Value = DbValue(frame.GpuMax);
         command.Parameters["@battery"].Value = DbValue(frame.BatteryPercent);
+        command.Parameters["@interval"].Value = DbValue(frame.IntervalSeconds);
     }
 
     private static void BindSample(SqliteCommand command, HistoryProcessSample sample)
@@ -2477,6 +2794,7 @@ public sealed class SqliteHistoryStore : IHistoryStore
         var connection = new SqliteConnection(builder.ToString());
         connection.Open();
         ExecuteNonQuery(connection, "PRAGMA busy_timeout=5000;");
+        ExecuteNonQuery(connection, $"PRAGMA cache_size=-{ConnectionCacheKb};");
         return connection;
     }
 
@@ -2491,6 +2809,7 @@ public sealed class SqliteHistoryStore : IHistoryStore
         var connection = new SqliteConnection(builder.ToString());
         connection.Open();
         ExecuteNonQuery(connection, "PRAGMA busy_timeout=5000;");
+        ExecuteNonQuery(connection, $"PRAGMA cache_size=-{ConnectionCacheKb};");
         return connection;
     }
 
@@ -2585,6 +2904,20 @@ public sealed class SqliteHistoryStore : IHistoryStore
                 disk_activity REAL, disk_latency_ms REAL, disk_queue REAL,
                 net_send_bps REAL, net_recv_bps REAL,
                 gpu_avg REAL, gpu_max REAL, battery_pct REAL,
+                interval_seconds REAL,
+                duration_seconds REAL, sample_count INTEGER, missing_count INTEGER,
+                first_ts INTEGER, last_ts INTEGER, mem_used_max REAL,
+                net_send_bytes REAL, net_recv_bytes REAL,
+                cpu_weight REAL, cpu_sum REAL,
+                mem_weight REAL, mem_sum REAL,
+                mem_avail_weight REAL, mem_avail_sum REAL,
+                mem_total_weight REAL, mem_total_sum REAL,
+                disk_weight REAL, disk_sum REAL,
+                diskq_weight REAL, diskq_sum REAL,
+                netsend_weight REAL, netsend_sum REAL,
+                netrecv_weight REAL, netrecv_sum REAL,
+                gpu_weight REAL, gpu_sum REAL,
+                battery_weight REAL, battery_sum REAL,
                 PRIMARY KEY(ts, resolution)
             ) WITHOUT ROWID;
             CREATE INDEX IF NOT EXISTS ix_frames_ts ON frames(ts);
@@ -2605,6 +2938,13 @@ public sealed class SqliteHistoryStore : IHistoryStore
                 name TEXT NOT NULL,
                 cpu_pct REAL, mem_bytes INTEGER, disk_bps REAL, net_mbps REAL, gpu_pct REAL, power INTEGER,
                 interval_seconds REAL,
+                duration_seconds REAL, sample_count INTEGER, missing_count INTEGER,
+                first_ts INTEGER, last_ts INTEGER,
+                cpu_weight REAL, cpu_sum REAL, cpu_peak REAL,
+                mem_weight REAL, mem_sum REAL, mem_peak INTEGER,
+                disk_weight REAL, disk_sum REAL, disk_peak REAL,
+                net_weight REAL, net_sum REAL, net_peak REAL, net_bytes_sum REAL,
+                gpu_weight REAL, gpu_sum REAL, gpu_peak REAL,
                 PRIMARY KEY(ts, pid, start_utc)
             ) WITHOUT ROWID;
             CREATE INDEX IF NOT EXISTS ix_samples_minute_pid ON process_samples_minute(pid, start_utc, ts);
@@ -2653,6 +2993,72 @@ public sealed class SqliteHistoryStore : IHistoryStore
         if (!ColumnExists(connection, "process_samples_minute", "interval_seconds"))
         {
             ExecuteNonQuery(connection, "ALTER TABLE process_samples_minute ADD COLUMN interval_seconds REAL;");
+        }
+
+        if (!ColumnExists(connection, "frames", "interval_seconds"))
+        {
+            ExecuteNonQuery(connection, "ALTER TABLE frames ADD COLUMN interval_seconds REAL;");
+        }
+    }
+
+    private static void EnsureAggregateColumns(SqliteConnection connection)
+    {
+        AddColumnIfMissing(connection, "frames", "duration_seconds", "REAL");
+        AddColumnIfMissing(connection, "frames", "sample_count", "INTEGER");
+        AddColumnIfMissing(connection, "frames", "missing_count", "INTEGER");
+        AddColumnIfMissing(connection, "frames", "first_ts", "INTEGER");
+        AddColumnIfMissing(connection, "frames", "last_ts", "INTEGER");
+        AddColumnIfMissing(connection, "frames", "mem_used_max", "REAL");
+        AddColumnIfMissing(connection, "frames", "net_send_bytes", "REAL");
+        AddColumnIfMissing(connection, "frames", "net_recv_bytes", "REAL");
+        AddColumnIfMissing(connection, "frames", "cpu_weight", "REAL");
+        AddColumnIfMissing(connection, "frames", "cpu_sum", "REAL");
+        AddColumnIfMissing(connection, "frames", "mem_weight", "REAL");
+        AddColumnIfMissing(connection, "frames", "mem_sum", "REAL");
+        AddColumnIfMissing(connection, "frames", "mem_avail_weight", "REAL");
+        AddColumnIfMissing(connection, "frames", "mem_avail_sum", "REAL");
+        AddColumnIfMissing(connection, "frames", "mem_total_weight", "REAL");
+        AddColumnIfMissing(connection, "frames", "mem_total_sum", "REAL");
+        AddColumnIfMissing(connection, "frames", "disk_weight", "REAL");
+        AddColumnIfMissing(connection, "frames", "disk_sum", "REAL");
+        AddColumnIfMissing(connection, "frames", "diskq_weight", "REAL");
+        AddColumnIfMissing(connection, "frames", "diskq_sum", "REAL");
+        AddColumnIfMissing(connection, "frames", "netsend_weight", "REAL");
+        AddColumnIfMissing(connection, "frames", "netsend_sum", "REAL");
+        AddColumnIfMissing(connection, "frames", "netrecv_weight", "REAL");
+        AddColumnIfMissing(connection, "frames", "netrecv_sum", "REAL");
+        AddColumnIfMissing(connection, "frames", "gpu_weight", "REAL");
+        AddColumnIfMissing(connection, "frames", "gpu_sum", "REAL");
+        AddColumnIfMissing(connection, "frames", "battery_weight", "REAL");
+        AddColumnIfMissing(connection, "frames", "battery_sum", "REAL");
+        AddColumnIfMissing(connection, "process_samples_minute", "duration_seconds", "REAL");
+        AddColumnIfMissing(connection, "process_samples_minute", "sample_count", "INTEGER");
+        AddColumnIfMissing(connection, "process_samples_minute", "missing_count", "INTEGER");
+        AddColumnIfMissing(connection, "process_samples_minute", "first_ts", "INTEGER");
+        AddColumnIfMissing(connection, "process_samples_minute", "last_ts", "INTEGER");
+        AddColumnIfMissing(connection, "process_samples_minute", "cpu_weight", "REAL");
+        AddColumnIfMissing(connection, "process_samples_minute", "cpu_sum", "REAL");
+        AddColumnIfMissing(connection, "process_samples_minute", "cpu_peak", "REAL");
+        AddColumnIfMissing(connection, "process_samples_minute", "mem_weight", "REAL");
+        AddColumnIfMissing(connection, "process_samples_minute", "mem_sum", "REAL");
+        AddColumnIfMissing(connection, "process_samples_minute", "mem_peak", "INTEGER");
+        AddColumnIfMissing(connection, "process_samples_minute", "disk_weight", "REAL");
+        AddColumnIfMissing(connection, "process_samples_minute", "disk_sum", "REAL");
+        AddColumnIfMissing(connection, "process_samples_minute", "disk_peak", "REAL");
+        AddColumnIfMissing(connection, "process_samples_minute", "net_weight", "REAL");
+        AddColumnIfMissing(connection, "process_samples_minute", "net_sum", "REAL");
+        AddColumnIfMissing(connection, "process_samples_minute", "net_peak", "REAL");
+        AddColumnIfMissing(connection, "process_samples_minute", "net_bytes_sum", "REAL");
+        AddColumnIfMissing(connection, "process_samples_minute", "gpu_weight", "REAL");
+        AddColumnIfMissing(connection, "process_samples_minute", "gpu_sum", "REAL");
+        AddColumnIfMissing(connection, "process_samples_minute", "gpu_peak", "REAL");
+    }
+
+    private static void AddColumnIfMissing(SqliteConnection connection, string table, string column, string type)
+    {
+        if (!ColumnExists(connection, table, column))
+        {
+            ExecuteNonQuery(connection, $"ALTER TABLE {table} ADD COLUMN {column} {type};");
         }
     }
 

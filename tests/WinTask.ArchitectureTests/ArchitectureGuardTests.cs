@@ -200,6 +200,83 @@ public sealed class ArchitectureGuardTests
     }
 
     [Test]
+    public async Task Drawing_surface_and_hot_path_chart_boundaries_are_enforced()
+    {
+        var violations = new List<string>();
+        string[] allowedDrawingSurfaceFiles =
+        [
+            "src/WinTask.UI/ChartAreaView.cs",
+            "src/WinTask.UI/ProcessTable.cs",
+            "src/WinTask.UI/ProcessTablePainter.cs",
+        ];
+        string[] hotPathFiles =
+        [
+            "src/WinTask.UI/ChartAreaView.cs",
+            "src/WinTask.UI/ChartPlotPainter.cs",
+            "src/WinTask.UI/PlotGeometry.cs",
+            "src/WinTask.UI/PerformancePage.cs",
+            "src/WinTask.UI/ProcessTable.cs",
+            "src/WinTask.UI/ProcessTablePainter.cs",
+        ];
+        var drawingSurfacePattern = new System.Text.RegularExpressions.Regex(@"\bDrawingSurface(?:Element|PaintContext)?\b");
+        var hotChartPattern = new System.Text.RegularExpressions.Regex(@"\b(?:Charts\s*\.\s*(?:Area|MiniChart|CoreChart|Sparkline)|SvgDocument\s*\.\s*Parse)\s*\(");
+        var coreIndexPattern = new System.Text.RegularExpressions.Regex(@"\bCharts\s*\.\s*CoreIndex\s*\(");
+        var parsePattern = new System.Text.RegularExpressions.Regex(@"\bSvgDocument\s*\.\s*Parse\s*\(");
+
+        int drawingSurfaceFiles = 0;
+        foreach (string file in RepoGuard.EnumerateFiles("src", "*.cs"))
+        {
+            string code = RepoGuard.StripCommentsAndStrings(RepoGuard.ReadText(file));
+            if (drawingSurfacePattern.IsMatch(code))
+            {
+                drawingSurfaceFiles++;
+                if (!allowedDrawingSurfaceFiles.Contains(file, StringComparer.Ordinal))
+                {
+                    violations.Add($"{file}: 未登记的 DrawingSurface 使用（需评审并加入白名单）");
+                }
+            }
+        }
+
+        foreach (string file in hotPathFiles)
+        {
+            string code = RepoGuard.StripCommentsAndStrings(RepoGuard.ReadText(file));
+            if (hotChartPattern.IsMatch(code))
+            {
+                violations.Add($"{file}: 热路径禁止元素树图表或 SVG 解析");
+            }
+
+            if (coreIndexPattern.IsMatch(code) && file != "src/WinTask.UI/ChartAreaView.cs")
+            {
+                violations.Add($"{file}: Charts.CoreIndex 仅允许在 ChartAreaView 白名单使用");
+            }
+
+            if (parsePattern.IsMatch(code))
+            {
+                violations.Add($"{file}: 热路径禁止 SvgDocument.Parse");
+            }
+        }
+
+        foreach (string file in RepoGuard.EnumerateFiles("src/WinTask.UI", "*.cs"))
+        {
+            string code = RepoGuard.StripCommentsAndStrings(RepoGuard.ReadText(file));
+            if (parsePattern.IsMatch(code) && file is not ("src/WinTask.UI/Charts.cs" or "src/WinTask.UI/WtIcons.cs"))
+            {
+                violations.Add($"{file}: SvgDocument.Parse 仅保留于低频图标/历史页图表白名单");
+            }
+        }
+
+        // Negative control: the detector must actually reject a forbidden hot-path call.
+        string synthetic = "static void Paint() { Charts.Area(values, null, 100, \"#fff\", null); SvgDocument.Parse(markup, null); }";
+        if (!hotChartPattern.IsMatch(synthetic) || !parsePattern.IsMatch(synthetic))
+        {
+            violations.Add("热路径守卫负对照未触发（规则失效）");
+        }
+
+        await Assert.That(string.Join("\n", violations)).IsEqualTo(string.Empty);
+        await Assert.That(drawingSurfaceFiles).IsGreaterThan(0);
+    }
+
+    [Test]
     public async Task Suppress_message_attributes_carry_a_justification()
     {
         var violations = new List<string>();

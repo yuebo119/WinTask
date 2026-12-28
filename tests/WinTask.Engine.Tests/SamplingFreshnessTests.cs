@@ -84,6 +84,72 @@ public sealed class SamplingFreshnessTests
     }
 
     [Test]
+    public async Task C01_sync_over_budget_success_before_cutoff_is_timeout_not_fresh()
+    {
+        var source = new FakeProcessSource { Cpu = Cpu() };
+        source.Processes.Add(Raw(10, 0));
+        var gpu = new OverBudgetSyncGpuSource(TimeSpan.FromMilliseconds(220));
+        var store = new SnapshotStore();
+        using var coordinator = new SamplingCoordinator(
+            new SamplingSources(source, Gpu: gpu),
+            store,
+            TimeProvider.System,
+            new SamplingOptions { ForegroundIntervalSeconds = 0.5 });
+        coordinator.SetForegroundInterval(0.5);
+        coordinator.SetForeground(true);
+
+        await Assert.That(await coordinator.SampleOnceAsync()).IsTrue();
+        await Assert.That(coordinator.Health.GetHealth(SourceNames.Gpu).LastError).IsEqualTo("timeout");
+        SourceSnapshotState state = store.Latest!.FindSourceState(SourceNames.Gpu)!;
+        await Assert.That(state.Status).IsNotEqualTo(SourceFreshness.Fresh)
+            .Because("a synchronous read that consumed more than the source budget must not be published as fresh success");
+        await Assert.That(state.ErrorCode).IsEqualTo("timeout");
+    }
+
+    [Test]
+    public async Task C01_sync_prefix_consumes_budget_cancels_awaited_tail_at_absolute_deadline()
+    {
+        var source = new FakeProcessSource { Cpu = Cpu() };
+        source.Processes.Add(Raw(10, 0));
+        var gpu = new SyncPrefixDelayedGpuSource(TimeSpan.FromMilliseconds(120), TimeSpan.FromMilliseconds(300));
+        var store = new SnapshotStore();
+        using var coordinator = new SamplingCoordinator(
+            new SamplingSources(source, Gpu: gpu),
+            store,
+            TimeProvider.System,
+            new SamplingOptions { ForegroundIntervalSeconds = 0.5 });
+        coordinator.SetForegroundInterval(0.5);
+        coordinator.SetForeground(true);
+
+        await Assert.That(await coordinator.SampleOnceAsync()).IsTrue();
+        await Assert.That(gpu.Calls).IsEqualTo(1);
+        await Assert.That(coordinator.Health.GetHealth(SourceNames.Gpu).LastError).IsEqualTo("timeout");
+        SourceSnapshotState state = store.Latest!.FindSourceState(SourceNames.Gpu)!;
+        await Assert.That(state.Status).IsNotEqualTo(SourceFreshness.Fresh);
+        await Assert.That(state.ErrorCode).IsEqualTo("timeout");
+    }
+
+    [Test]
+    public async Task C01_pure_sync_success_within_budget_is_fresh()
+    {
+        var source = new FakeProcessSource { Cpu = Cpu() };
+        source.Processes.Add(Raw(10, 0));
+        var gpu = new OverBudgetSyncGpuSource(TimeSpan.Zero);
+        var store = new SnapshotStore();
+        using var coordinator = new SamplingCoordinator(
+            new SamplingSources(source, Gpu: gpu),
+            store,
+            TimeProvider.System,
+            new SamplingOptions { ForegroundIntervalSeconds = 0.5 });
+        coordinator.SetForegroundInterval(0.5);
+        coordinator.SetForeground(true);
+
+        await Assert.That(await coordinator.SampleOnceAsync()).IsTrue();
+        await Assert.That(coordinator.Health.GetHealth(SourceNames.Gpu).LastError).IsNull();
+        await Assert.That(store.Latest!.FindSourceState(SourceNames.Gpu)!.Status).IsEqualTo(SourceFreshness.Fresh);
+    }
+
+    [Test]
     public async Task Blocking_source_does_not_delay_publication_and_keeps_last_real_value_stale()
     {
         var process = new FakeProcessSource { Cpu = Cpu() };
@@ -285,6 +351,57 @@ public sealed class SamplingFreshnessTests
         string sourceDiagnostics = meters.FormatSourceDiagnostics();
         await Assert.That(sourceDiagnostics).Contains("sampling.buildColumnsP95Ms=");
         await Assert.That(sourceDiagnostics).Contains("sampling.publishP95Ms=");
+    }
+
+    [Test]
+    public async Task C05_latest_version_channel_coalesces_while_slow_ui_handler_is_blocked()
+    {
+        var process = new FakeProcessSource { Cpu = Cpu() };
+        process.Processes.Add(Raw(10, 0));
+        var store = new SnapshotStore();
+        using var coordinator = new SamplingCoordinator(
+            new SamplingSources(process),
+            store,
+            TimeProvider.System,
+            new SamplingOptions());
+        using var entered = new ManualResetEventSlim(false);
+        using var release = new ManualResetEventSlim(false);
+        var observed = new List<long>();
+        int calls = 0;
+        coordinator.SnapshotVersionPublished += sequence =>
+        {
+            lock (observed)
+            {
+                observed.Add(sequence);
+            }
+
+            if (Interlocked.Increment(ref calls) == 1)
+            {
+                entered.Set();
+                release.Wait();
+            }
+        };
+
+        await Assert.That(await coordinator.SampleOnceAsync()).IsTrue();
+        await Assert.That(entered.Wait(TimeSpan.FromSeconds(2))).IsTrue();
+        for (int i = 0; i < 5; i++)
+        {
+            await Assert.That(await coordinator.SampleOnceAsync()).IsTrue();
+        }
+
+        long latestSequence = store.Latest!.Sequence;
+        release.Set();
+        await coordinator.FlushUiNotificationsAsync();
+        long[] snapshot;
+        lock (observed)
+        {
+            snapshot = observed.ToArray();
+        }
+
+        await Assert.That(snapshot.Length).IsBetween(2, 3).Because("latest UI notifications are coalesced to one pending sequence");
+        await Assert.That(snapshot[0]).IsLessThan(snapshot[^1]);
+        await Assert.That(snapshot[^1]).IsEqualTo(latestSequence);
+        await Assert.That(coordinator.VersionNotificationCoalesced).IsGreaterThanOrEqualTo(4L);
     }
 
     [Test]
@@ -707,6 +824,49 @@ public sealed class SamplingFreshnessTests
 
         public void Dispose()
         {
+        }
+    }
+
+    private sealed class OverBudgetSyncGpuSource : IGpuSource
+    {
+        private readonly TimeSpan _delay;
+
+        public OverBudgetSyncGpuSource(TimeSpan delay) => _delay = delay;
+
+        public ValueTask<Result<GpuBatch>> ReadAsync(CancellationToken cancellationToken = default)
+        {
+            if (_delay > TimeSpan.Zero)
+            {
+                Thread.Sleep(_delay);
+            }
+
+            return ValueTask.FromResult(Result<GpuBatch>.Success(Gpu(11d)));
+        }
+    }
+
+    private sealed class SyncPrefixDelayedGpuSource : IGpuSource
+    {
+        private readonly TimeSpan _syncPrefix;
+        private readonly TimeSpan _asyncTail;
+
+        public SyncPrefixDelayedGpuSource(TimeSpan syncPrefix, TimeSpan asyncTail)
+        {
+            _syncPrefix = syncPrefix;
+            _asyncTail = asyncTail;
+        }
+
+        public int Calls;
+
+        public async ValueTask<Result<GpuBatch>> ReadAsync(CancellationToken cancellationToken = default)
+        {
+            Interlocked.Increment(ref Calls);
+            if (_syncPrefix > TimeSpan.Zero)
+            {
+                Thread.Sleep(_syncPrefix);
+            }
+
+            await Task.Delay(_asyncTail, cancellationToken).ConfigureAwait(false);
+            return Result<GpuBatch>.Success(Gpu(12d));
         }
     }
 

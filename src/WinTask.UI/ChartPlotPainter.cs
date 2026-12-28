@@ -8,12 +8,18 @@ namespace WinTask.UI;
 /// <summary>Read-only chart series input resolved at paint time (no per-frame copies).</summary>
 internal readonly struct ChartSeriesView
 {
-    public ChartSeriesView(IReadOnlyList<double?> seriesA, IReadOnlyList<double?>? seriesB, double max, Func<double>? maxProvider = null)
+    public ChartSeriesView(
+        IReadOnlyList<double?> seriesA,
+        IReadOnlyList<double?>? seriesB,
+        double max,
+        Func<double>? maxProvider = null,
+        IReadOnlyList<long?>? timestamps = null)
     {
         SeriesA = seriesA;
         SeriesB = seriesB;
         Max = max;
         MaxProvider = maxProvider;
+        Timestamps = timestamps;
     }
 
     public IReadOnlyList<double?> SeriesA { get; }
@@ -23,6 +29,8 @@ internal readonly struct ChartSeriesView
     public double Max { get; }
 
     public Func<double>? MaxProvider { get; }
+
+    public IReadOnlyList<long?>? Timestamps { get; }
 
     public double ResolveMax() => Math.Max(1, MaxProvider is null ? Max : MaxProvider());
 }
@@ -108,12 +116,12 @@ internal sealed class ChartPlotPainter
                     EndpointMarker? markerB = ValueEndpointMarker(seriesB!, start, end, safeMax, bColorHex);
                     if (markerB is { } mb)
                     {
-                        PaintSeries(dc, seriesB!, start, end, bColorHex, bStyle, safeMax, vbW, vbH, sx, sy, s_miniStrokeB, mb.OuterRadius, mb, growthMarker: false);
+                        PaintSeries(dc, seriesB!, start, end, bColorHex, bStyle, safeMax, vbW, vbH, sx, sy, s_miniStrokeB, mb.OuterRadius, mb, growthMarker: false, view.Timestamps);
                     }
                 }
                 else
                 {
-                    PaintSeries(dc, seriesB!, start, end, bColorHex, bStyle, safeMax, vbW, vbH, sx, sy, s_areaStrokeB, (float)PlotGeometry.DefaultRightPad, null, growthMarker: true);
+                    PaintSeries(dc, seriesB!, start, end, bColorHex, bStyle, safeMax, vbW, vbH, sx, sy, s_areaStrokeB, (float)PlotGeometry.DefaultRightPad, null, growthMarker: true, view.Timestamps);
                 }
             }
 
@@ -121,11 +129,11 @@ internal sealed class ChartPlotPainter
             if (mini)
             {
                 EndpointMarker? markerA = ValueEndpointMarker(seriesA, start, end, safeMax, colorA);
-                PaintSeries(dc, seriesA, start, end, colorA, aStyle, safeMax, vbW, vbH, sx, sy, s_miniStrokeA, markerA?.OuterRadius ?? 0f, markerA, growthMarker: false);
+                PaintSeries(dc, seriesA, start, end, colorA, aStyle, safeMax, vbW, vbH, sx, sy, s_miniStrokeA, markerA?.OuterRadius ?? 0f, markerA, growthMarker: false, view.Timestamps);
             }
             else
             {
-                PaintSeries(dc, seriesA, start, end, colorA, aStyle, safeMax, vbW, vbH, sx, sy, s_areaStrokeA, (float)PlotGeometry.DefaultRightPad, null, growthMarker: true);
+                PaintSeries(dc, seriesA, start, end, colorA, aStyle, safeMax, vbW, vbH, sx, sy, s_areaStrokeA, (float)PlotGeometry.DefaultRightPad, null, growthMarker: true, view.Timestamps);
             }
         }
 
@@ -213,7 +221,8 @@ internal sealed class ChartPlotPainter
         Stroke stroke,
         float rightPad,
         EndpointMarker? valueMarker,
-        bool growthMarker)
+        bool growthMarker,
+        IReadOnlyList<long?>? timestamps = null)
     {
         int count = end - start;
         if (count <= 0)
@@ -222,6 +231,7 @@ internal sealed class ChartPlotPainter
         }
 
         PlotGeometry geometry = PlotGeometry.ForArea(new Rect(0, 0, vbW, vbH), vbW, vbH, rightPad);
+        bool useTimeAxis = PlotGeometry.TryGetTimeRange(timestamps, start, count, out long minTimestamp, out long maxTimestamp);
         float baseline = (float)geometry.PlotBottom * sy;
         EnsureCapacity(count);
         int cursor = 0;
@@ -232,7 +242,7 @@ internal sealed class ChartPlotPainter
         for (int i = start; i < end; i++)
         {
             double? value = series[i];
-            double x = geometry.ViewX(i - start, count);
+            double x = geometry.ViewXForPoint(i - start, count, timestamps, start, useTimeAxis, minTimestamp, maxTimestamp);
             if (IsInvalid(value))
             {
                 if (cursor > segmentStart)

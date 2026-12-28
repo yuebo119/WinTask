@@ -46,7 +46,27 @@ public sealed class JsonRuleStore : IRuleStore
             }
 
             List<ProcessRule>? rules = JsonSerializer.Deserialize(json, DomainJsonContext.Default.ListProcessRule);
-            return Result<IReadOnlyList<ProcessRule>>.Success(rules ?? []);
+            if (rules is null)
+            {
+                return Result<IReadOnlyList<ProcessRule>>.Success(Array.Empty<ProcessRule>());
+            }
+
+            if (rules.Count > ProcessRuleNormalization.MaxRules)
+            {
+                return Result<IReadOnlyList<ProcessRule>>.Failure(WinTaskErrorCodes.SettingsCorrupt, "规则数量超过限制", "rules-load");
+            }
+
+            var normalized = new List<ProcessRule>(rules.Count);
+            for (int i = 0; i < rules.Count; i++)
+            {
+                ProcessRule? rule = ProcessRuleNormalization.Normalize(rules[i]);
+                if (rule is not null)
+                {
+                    normalized.Add(rule);
+                }
+            }
+
+            return Result<IReadOnlyList<ProcessRule>>.Success(normalized);
         }
         catch (JsonException)
         {
@@ -75,7 +95,24 @@ public sealed class JsonRuleStore : IRuleStore
                 Directory.CreateDirectory(directory);
             }
 
-            string json = JsonSerializer.Serialize(new List<ProcessRule>(rules), DomainJsonContext.Default.ListProcessRule);
+            if (rules.Count > ProcessRuleNormalization.MaxRules)
+            {
+                return Result<bool>.Failure(WinTaskErrorCodes.InvalidArgument, "规则数量超过限制", "rules-save");
+            }
+
+            var normalized = new List<ProcessRule>(rules.Count);
+            for (int i = 0; i < rules.Count; i++)
+            {
+                ProcessRule? rule = ProcessRuleNormalization.Normalize(rules[i]);
+                if (rule is null)
+                {
+                    return Result<bool>.Failure(WinTaskErrorCodes.InvalidArgument, "规则内容无效", "rules-save");
+                }
+
+                normalized.Add(rule);
+            }
+
+            string json = JsonSerializer.Serialize(normalized, DomainJsonContext.Default.ListProcessRule);
             var encoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
             if (encoding.GetByteCount(json) > MaxRulesBytes)
             {

@@ -22,7 +22,7 @@ public sealed class HotHistoryRing
 
     private readonly Lock _gate = new();
     private readonly HistoryFramePoint?[] _frames = new HistoryFramePoint?[CapacitySeconds];
-    private readonly HistoryProcessSample[][] _samples = new HistoryProcessSample[CapacitySeconds][];
+    private readonly HistoryProcessSample[]?[] _samples = new HistoryProcessSample[CapacitySeconds][];
     private readonly int[] _sampleCounts = new int[CapacitySeconds];
     private readonly bool[] _truncatedSlots = new bool[CapacitySeconds];
     private readonly bool[] _persistedSlots = new bool[CapacitySeconds];
@@ -83,6 +83,48 @@ public sealed class HotHistoryRing
             lock (_gate)
             {
                 return _truncatedSlotCount > 0;
+            }
+        }
+    }
+
+    /// <summary>Diagnostics: number of ring slots that currently own a sample array.</summary>
+    public int AllocatedSampleArrayCount
+    {
+        get
+        {
+            lock (_gate)
+            {
+                int count = 0;
+                for (int i = 0; i < _samples.Length; i++)
+                {
+                    if (_samples[i] is not null)
+                    {
+                        count++;
+                    }
+                }
+
+                return count;
+            }
+        }
+    }
+
+    /// <summary>Diagnostics: total sample struct slots currently allocated across the ring.</summary>
+    public long AllocatedSampleCapacity
+    {
+        get
+        {
+            lock (_gate)
+            {
+                long capacity = 0;
+                for (int i = 0; i < _samples.Length; i++)
+                {
+                    if (_samples[i] is { } buffer)
+                    {
+                        capacity += buffer.Length;
+                    }
+                }
+
+                return capacity;
             }
         }
     }
@@ -160,7 +202,6 @@ public sealed class HotHistoryRing
             int slot = _next;
             _frames[slot] = frame;
             _persistedSlots[slot] = persisted;
-            HistoryProcessSample[] buffer = _samples[slot] ??= new HistoryProcessSample[MaxSamplesPerFrame];
             int previousCount = _sampleCounts[slot];
             if (_truncatedSlots[slot])
             {
@@ -168,7 +209,10 @@ public sealed class HotHistoryRing
                 _truncatedSlots[slot] = false;
             }
 
-            int written = 0;
+            // Allocate/reuse a slot array sized to the actual non-PID-0 payload instead of always
+            // reserving MaxSamplesPerFrame. Warm ticks only every 5 s, so most ring slots stay at
+            // zero samples and never allocate storage at all.
+            int required = 0;
             bool truncated = false;
             for (int i = 0; i < samples.Length; i++)
             {
@@ -177,13 +221,61 @@ public sealed class HotHistoryRing
                     continue;
                 }
 
-                if (written >= MaxSamplesPerFrame)
+                if (required >= MaxSamplesPerFrame)
                 {
                     truncated = true;
                     break;
                 }
 
-                buffer[written++] = samples[i];
+                required++;
+            }
+
+            HistoryProcessSample[]? buffer = _samples[slot];
+            if (required == 0)
+            {
+                if (buffer is not null && previousCount > 0)
+                {
+                    Array.Clear(buffer, 0, previousCount);
+                }
+
+                if (buffer is not null && buffer.Length > 32)
+                {
+                    _samples[slot] = null;
+                }
+
+                _sampleCounts[slot] = 0;
+                _next = (_next + 1) % CapacitySeconds;
+                if (_count < CapacitySeconds)
+                {
+                    _count++;
+                }
+
+                return true;
+            }
+
+            if (buffer is null || buffer.Length < required)
+            {
+                buffer = new HistoryProcessSample[required];
+                _samples[slot] = buffer;
+                previousCount = 0;
+            }
+            else if (buffer.Length > 32 && buffer.Length > required * 4)
+            {
+                // Shrink slots reused by a much smaller frame so a burst does not permanently
+                // retain the peak array capacity.
+                var shrunk = new HistoryProcessSample[Math.Max(required, 8)];
+                _samples[slot] = shrunk;
+                buffer = shrunk;
+                previousCount = 0;
+            }
+
+            int written = 0;
+            for (int i = 0; i < samples.Length && written < required; i++)
+            {
+                if (samples[i].Key.Pid != 0)
+                {
+                    buffer[written++] = samples[i];
+                }
             }
 
             if (truncated)

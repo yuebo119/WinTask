@@ -316,9 +316,49 @@ public static class BoundedWorkers
         WorkDomain.Bluetooth => new BoundedWorkerDispatcher("bluetooth", workerCount: 1, queueCapacity: 8),
         WorkDomain.SystemControl => new BoundedWorkerDispatcher("system-control", workerCount: 1, queueCapacity: 16),
         WorkDomain.Diagnosis => new BoundedWorkerDispatcher("diagnosis", workerCount: 1, queueCapacity: 4),
-        WorkDomain.Rules => new BoundedWorkerDispatcher("rules", workerCount: 1, queueCapacity: 4),
+        WorkDomain.Rules => new BoundedWorkerDispatcher("rules", workerCount: 1, queueCapacity: 64),
         _ => new BoundedWorkerDispatcher("general", workerCount: 1, queueCapacity: 64),
     };
 
     public static BoundedWorkerDispatcher Get(WorkDomain domain) => s_dispatchers[(int)domain].Value;
+
+    /// <summary>
+    /// Diagnostics snapshot of dispatchers that have actually been created. Reading this never
+    /// initializes lazy domains, so it is safe for memory/thread probes.
+    /// </summary>
+    public static IReadOnlyList<WorkerDomainDiagnostics> SnapshotCreated()
+    {
+        var result = new List<WorkerDomainDiagnostics>();
+        for (int i = 0; i < s_dispatchers.Length; i++)
+        {
+            if (!s_dispatchers[i].IsValueCreated)
+            {
+                continue;
+            }
+
+            BoundedWorkerDispatcher dispatcher = s_dispatchers[i].Value;
+            result.Add(new WorkerDomainDiagnostics(
+                (WorkDomain)i,
+                dispatcher.Name,
+                dispatcher.WorkerCount,
+                dispatcher.StartedWorkers,
+                dispatcher.QueueDepth,
+                dispatcher.QueueCapacity,
+                dispatcher.CompletedTasks,
+                dispatcher.RejectedTasks));
+        }
+
+        return result;
+    }
 }
+
+/// <summary>Bounded worker domain state used by diagnostics and lifecycle tests.</summary>
+public readonly record struct WorkerDomainDiagnostics(
+    WorkDomain Domain,
+    string Name,
+    int WorkerBudget,
+    int StartedWorkers,
+    int QueueDepth,
+    int QueueCapacity,
+    long CompletedTasks,
+    long RejectedTasks);

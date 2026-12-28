@@ -19,6 +19,22 @@ public sealed record ProbeReportValues(
 {
     public double? PrivateWorkingSetMb { get; init; }
 
+    public double? PeakWorkingSetMb { get; init; }
+
+    public double? PeakPagefileMb { get; init; }
+
+    public double? SharedCommitMb { get; init; }
+
+    public bool? ProbeForcedGc { get; init; }
+
+    public double? WorkerThreadGroup { get; init; }
+
+    public double? SourceThreadGroup { get; init; }
+
+    public double? MetadataCacheCount { get; init; }
+
+    public double? IconSourceCount { get; init; }
+
     public double? GcLohMb { get; init; }
 
     public double? GcPauseTotalMs { get; init; }
@@ -129,6 +145,17 @@ public static class ProbeReport
                 values["privateMb"])
             {
                 PrivateWorkingSetMb = Optional(values, "privateWorkingSetMb"),
+                PeakWorkingSetMb = Optional(values, "peakWorkingSetMb"),
+                PeakPagefileMb = Optional(values, "peakPagefileMb"),
+                SharedCommitMb = Optional(values, "sharedCommitMb"),
+                ProbeForcedGc = textValues.TryGetValue("probeForcedGc", out string? forcedGc)
+                    && bool.TryParse(forcedGc, out bool parsedForcedGc)
+                    ? parsedForcedGc
+                    : null,
+                WorkerThreadGroup = Optional(values, "threadGroup.worker"),
+                SourceThreadGroup = Optional(values, "threadGroup.source"),
+                MetadataCacheCount = Optional(values, "metadataCacheCount"),
+                IconSourceCount = Optional(values, "iconSourceCount"),
                 GcLohMb = Optional(values, "gcLohMb"),
                 GcPauseTotalMs = Optional(values, "gcPauseTotalMs"),
                 GcAllocRateMbPerSec = Optional(values, "gcAllocRateMbPerSec"),
@@ -162,6 +189,10 @@ public interface IProbeProcess : IDisposable
 
     int ExitCode { get; }
 
+    long WorkingSetBytes { get; }
+
+    long PrivateBytes { get; }
+
     void Refresh();
 
     bool WaitForInputIdle(int milliseconds);
@@ -189,6 +220,10 @@ internal sealed class RealProbeProcess : IProbeProcess
 
     public int ExitCode => _process.ExitCode;
 
+    public long WorkingSetBytes => _process.WorkingSet64;
+
+    public long PrivateBytes => _process.PrivateMemorySize64;
+
     public void Refresh() => _process.Refresh();
 
     public bool WaitForInputIdle(int milliseconds) => _process.WaitForInputIdle(milliseconds);
@@ -209,6 +244,13 @@ internal sealed class RealProbeProcess : IProbeProcess
     }
 }
 
+/// <summary>One external sample of the child process captured by the startup probe.</summary>
+public sealed record ExternalMemorySample(
+    long TimestampUnixMs,
+    double ElapsedMs,
+    double WorkingSetMb,
+    double PrivateMb);
+
 /// <summary>Result of one probe launch; <see cref="Error"/> is non-null on any failure path.</summary>
 public sealed record ProbeRunResult(
     int Run,
@@ -218,6 +260,14 @@ public sealed record ProbeRunResult(
     string? Error)
 {
     public bool Success => Error is null && Values is not null;
+
+    public double ExternalPeakWorkingSetMb { get; init; }
+
+    public double ExternalPeakPrivateMb { get; init; }
+
+    public int ExternalSampleCount { get; init; }
+
+    public IReadOnlyList<ExternalMemorySample> ExternalSamples { get; init; } = [];
 }
 
 /// <summary>
@@ -236,7 +286,8 @@ public static class StartupProbeRunner
         int probeSeconds,
         int run,
         int windowTimeoutMs = 30000,
-        Func<ProcessStartInfo, IProbeProcess?>? processFactory = null)
+        Func<ProcessStartInfo, IProbeProcess?>? processFactory = null,
+        int sampleIntervalMs = 0)
     {
         string probeFile = Path.Combine(
             Path.GetTempPath(),
@@ -322,7 +373,73 @@ public static class StartupProbeRunner
             double sinceWindowReadyMs = sw.Elapsed.TotalMilliseconds - windowReadyMs;
             double remainingMs = (probeSeconds * 1000.0) - sinceWindowReadyMs;
             int waitMs = (int)Math.Clamp(remainingMs + (ExitGraceSeconds * 1000.0), 0, int.MaxValue);
-            if (!process.WaitForExit(waitMs))
+            var externalSamples = new List<ExternalMemorySample>();
+            double externalPeakWorkingSetMb = 0;
+            double externalPeakPrivateMb = 0;
+            if (sampleIntervalMs > 0)
+            {
+                int intervalMs = Math.Clamp(sampleIntervalMs, 50, 60_000);
+                long deadlineMs = sw.ElapsedMilliseconds + waitMs;
+                double nextSampleMs = sw.Elapsed.TotalMilliseconds;
+                bool exited = false;
+                while (sw.ElapsedMilliseconds < deadlineMs)
+                {
+                    if (process.HasExited)
+                    {
+                        exited = true;
+                        break;
+                    }
+
+                    double nowMs = sw.Elapsed.TotalMilliseconds;
+                    if (nowMs >= nextSampleMs)
+                    {
+                        try
+                        {
+                            process.Refresh();
+                            if (!process.HasExited)
+                            {
+                                double ws = Math.Max(0L, process.WorkingSetBytes) / 1048576d;
+                                double priv = Math.Max(0L, process.PrivateBytes) / 1048576d;
+                                if (ws > externalPeakWorkingSetMb)
+                                {
+                                    externalPeakWorkingSetMb = ws;
+                                }
+
+                                if (priv > externalPeakPrivateMb)
+                                {
+                                    externalPeakPrivateMb = priv;
+                                }
+
+                                externalSamples.Add(new ExternalMemorySample(
+                                    DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                                    nowMs - windowReadyMs,
+                                    ws,
+                                    priv));
+                            }
+                        }
+                        catch (Exception ex) when (ex is InvalidOperationException or Win32Exception or NotSupportedException)
+                        {
+                        }
+
+                        nextSampleMs = nowMs + intervalMs;
+                    }
+
+                    int remainingToDeadline = (int)Math.Clamp(deadlineMs - sw.ElapsedMilliseconds, 1, int.MaxValue);
+                    int slice = Math.Min(remainingToDeadline, Math.Min(intervalMs, 100));
+                    if (process.WaitForExit(slice))
+                    {
+                        exited = true;
+                        break;
+                    }
+                }
+
+                if (!exited)
+                {
+                    Terminate(process);
+                    return Fail(run, windowReadyMs, inputIdleMs, "等待进程退出超时（探针未在时限内完成）");
+                }
+            }
+            else if (!process.WaitForExit(waitMs))
             {
                 Terminate(process);
                 return Fail(run, windowReadyMs, inputIdleMs, "等待进程退出超时（探针未在时限内完成）");
@@ -367,7 +484,13 @@ public static class StartupProbeRunner
                 return Fail(run, windowReadyMs, inputIdleMs, "探针输出无效: " + parsed.Error);
             }
 
-            return new ProbeRunResult(run, windowReadyMs, inputIdleMs, parsed.Values, null);
+            return new ProbeRunResult(run, windowReadyMs, inputIdleMs, parsed.Values, null)
+            {
+                ExternalPeakWorkingSetMb = externalPeakWorkingSetMb,
+                ExternalPeakPrivateMb = externalPeakPrivateMb,
+                ExternalSampleCount = externalSamples.Count,
+                ExternalSamples = externalSamples,
+            };
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or Win32Exception)
         {

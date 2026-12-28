@@ -759,6 +759,6 @@ public sealed class ConnectionsPage : Component
         Loc.T(string.Create(CultureInfo.InvariantCulture, $"协议: {ConnectionViewLogic.ProtocolText(c)} / {(c.Family == ConnectionAddressFamily.IPv6 ? "IPv6" : "IPv4")}")),
         Loc.T(string.Create(CultureInfo.InvariantCulture, $"本地地址: {SensitiveDisplay.Text(model, c.LocalAddress + ":" + c.LocalPort.ToString(CultureInfo.InvariantCulture))}")),
         Loc.T(string.Create(CultureInfo.InvariantCulture, $"远端地址: {(c.RemotePort == 0 ? "—" : SensitiveDisplay.Text(model, c.RemoteAddress + ":" + c.RemotePort.ToString(CultureInfo.InvariantCulture)))}")),
-        Loc.T(string.Create(CultureInfo.InvariantCulture, $"状态: {ConnectionViewLogic.StateText(c)}")),
+        Loc.T(string.Create(CultureInfo.InvariantCulture, $"状态: {Loc.T(ConnectionViewLogic.StateText(c))}")),
         Loc.T(string.Create(CultureInfo.InvariantCulture, $"路径: {SensitiveDisplay.Text(model, c.ProcessPath ?? "—")}")));
 }

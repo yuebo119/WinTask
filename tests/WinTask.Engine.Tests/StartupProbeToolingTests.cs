@@ -27,6 +27,33 @@ public sealed class StartupProbeToolingTests
     }
 
     [Test]
+    public async Task Probe_report_parser_reads_enriched_memory_and_thread_fields()
+    {
+        string enriched = ValidReport
+            + "peakWorkingSetMb=120.5\n"
+            + "peakPagefileMb=80.2\n"
+            + "sharedCommitMb=45.1\n"
+            + "probeForcedGc=false\n"
+            + "threadGroup.worker=8\n"
+            + "threadGroup.source=7\n"
+            + "metadataCacheCount=240\n"
+            + "iconSourceCount=28\n"
+            + "workerDomain.icons.started=1\n"
+            + "unknownTextField=not-a-number\n";
+        ProbeReportParseResult parsed = ProbeReport.Parse(enriched);
+        await Assert.That(parsed.Success).IsTrue();
+        await Assert.That(parsed.Values).IsNotNull();
+        await Assert.That(parsed.Values!.PeakWorkingSetMb).IsEqualTo(120.5);
+        await Assert.That(parsed.Values.PeakPagefileMb).IsEqualTo(80.2);
+        await Assert.That(parsed.Values.SharedCommitMb).IsEqualTo(45.1);
+        await Assert.That(parsed.Values.ProbeForcedGc).IsFalse();
+        await Assert.That(parsed.Values.WorkerThreadGroup).IsEqualTo(8.0);
+        await Assert.That(parsed.Values.SourceThreadGroup).IsEqualTo(7.0);
+        await Assert.That(parsed.Values.MetadataCacheCount).IsEqualTo(240.0);
+        await Assert.That(parsed.Values.IconSourceCount).IsEqualTo(28.0);
+    }
+
+    [Test]
     public async Task Probe_report_parser_rejects_missing_required_field()
     {
         string missing = ValidReport.Replace("privateMb=32.0\n", string.Empty, StringComparison.Ordinal);
@@ -106,6 +133,10 @@ public sealed class StartupProbeToolingTests
         public string MainWindowTitle => _mode == FakeMode.NeverExit ? "WinTask" : string.Empty;
 
         public int ExitCode => 0;
+
+        public long WorkingSetBytes => 64L * 1024 * 1024;
+
+        public long PrivateBytes => 32L * 1024 * 1024;
 
         public bool KillCalled { get; private set; }
 
