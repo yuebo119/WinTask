@@ -465,6 +465,7 @@ public sealed class WinTaskApp : Application
     private int _trayIconCpu = -1;
     private bool _trayIconDark;
     private bool _forceExit;
+    private Task? _exitSaveTask;
     private Timer? _memoryTrimTimer;
     private Timer? _activeTrimTimer;
     private int _memoryTrimPending;
@@ -1493,6 +1494,18 @@ public sealed class WinTaskApp : Application
 
     public override void OnExit(int exitCode)
     {
+        Task? exitSave = _exitSaveTask;
+        if (exitSave is not null)
+        {
+            try
+            {
+                exitSave.Wait(TimeSpan.FromSeconds(2));
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+            }
+        }
+
         DisposeShellServices();
         base.OnExit(exitCode);
     }
@@ -1543,7 +1556,7 @@ public sealed class WinTaskApp : Application
                     bootstrap.Settings.Window.Maximized = window.WindowState == WindowState.Maximized;
                 }
 
-                bootstrap.SettingsStore.SaveAsync(bootstrap.Settings).AsTask().GetAwaiter().GetResult();
+                _exitSaveTask = SaveExitSettingsAsync(bootstrap);
             }
             catch (Exception ex)
             {
@@ -1552,6 +1565,22 @@ public sealed class WinTaskApp : Application
         }
 
         DisposeShellServices();
+    }
+
+    private static async Task SaveExitSettingsAsync(DesktopBootstrap bootstrap)
+    {
+        try
+        {
+            Result<AppSettings> result = await bootstrap.SettingsStore.SaveAsync(bootstrap.Settings).ConfigureAwait(false);
+            if (!result.IsSuccess)
+            {
+                bootstrap.Log.Warning("settings", "保存窗口尺寸失败: " + (result.Error?.Code ?? "unknown"));
+            }
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            bootstrap.Log.Warning("settings", "保存窗口尺寸失败: " + ex.GetType().Name);
+        }
     }
 
     private void DisposeShellServices()

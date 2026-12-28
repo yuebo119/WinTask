@@ -38,6 +38,22 @@ public sealed unsafe class WindowsFileOccupancyProbe : IFileOccupancyProbe
         IProgress<FileOccupancyProgress>? progress = null,
         CancellationToken cancellationToken = default)
     {
+        // Path probing and directory enumeration are synchronous filesystem work; run the whole
+        // preflight on the file-occupancy work domain before the caller can observe any blocking.
+        ValueTask<Result<FileOccupancyResult>> pending = await DedicatedAsync.RunAsync(
+            WorkDomain.FileOccupancy,
+            () => QueryCoreAsync(path, includeChildren, allowHandleScan, progress, cancellationToken),
+            cancellationToken).ConfigureAwait(false);
+        return await pending.ConfigureAwait(false);
+    }
+
+    private async ValueTask<Result<FileOccupancyResult>> QueryCoreAsync(
+        string path,
+        bool includeChildren,
+        bool allowHandleScan,
+        IProgress<FileOccupancyProgress>? progress,
+        CancellationToken cancellationToken)
+    {
         if (string.IsNullOrWhiteSpace(path))
         {
             return Result<FileOccupancyResult>.Failure(WinTaskErrorCodes.InvalidArgument, "缺少文件或目录路径", "occupancy");

@@ -386,9 +386,15 @@ public sealed partial class AppModel
         }
 
         string directory = Path.Combine(root, "WinTask", "exports");
-        Directory.CreateDirectory(directory);
-        string fileName = "history-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + ".wtrace";
-        string path = Path.Combine(directory, fileName);
+        string path = await DedicatedAsync.RunAsync(
+            WorkDomain.HistoryRequest,
+            () =>
+            {
+                Directory.CreateDirectory(directory);
+                return Path.Combine(
+                    directory,
+                    "history-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + ".wtrace");
+            }).ConfigureAwait(false);
         Result<HistoryExportResult> result = await RunHistoryRequestAsync(
             () => history.ExportWtTraceAsync(new HistoryExportRequest(path, fromUnixMs, toUnixMs, RedactSensitive: true, Overwrite: false))).ConfigureAwait(false);
         string? exportedPath = result.IsSuccess ? result.Value.OutputPath : null;
@@ -525,7 +531,8 @@ public sealed partial class AppModel
 
     private async Task RevealHistoryFileAsync(string path)
     {
-        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+        if (string.IsNullOrWhiteSpace(path)
+            || !await DedicatedAsync.RunAsync(WorkDomain.HistoryRequest, () => File.Exists(path)).ConfigureAwait(false))
         {
             ShowToast("找不到文件", NoticeKind.Warning);
             return;
@@ -1167,7 +1174,7 @@ public sealed partial class AppModel
             {
                 try
                 {
-                    Directory.CreateDirectory(directory);
+                    await DedicatedAsync.RunAsync(WorkDomain.ProcessDump, () => Directory.CreateDirectory(directory)).ConfigureAwait(false);
                     Result<ProcessDumpResult> result = await Runtime.ProcessDiagnostics.CreateDumpAsync(new ProcessDumpRequest(key, path)).ConfigureAwait(false);
                     if (result.IsSuccess && result.Value.Success)
                     {
