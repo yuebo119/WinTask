@@ -129,6 +129,9 @@ public sealed class ProcessTable : Component
         }
 
         ResetHoverCard();
+        Model?.ClearRowHover();
+        _hoverRowIndex = -1;
+        _hoverKey = null;
         if (Root is { } root)
         {
             root.Input.PreviewKeyDown -= OnPreviewKeyDown;
@@ -1119,7 +1122,26 @@ public sealed class ProcessTable : Component
 
     private void OnRowsChanged()
     {
-        _hoverRowIndex = -1;
+        int mappedHover = -1;
+        if (_hoverKey is { } hoverKey)
+        {
+            for (int i = 0; i < Rows.Length; i++)
+            {
+                if (!Rows[i].IsSection && HoverKey(Rows[i]).Equals(hoverKey))
+                {
+                    mappedHover = i;
+                    break;
+                }
+            }
+
+            if (mappedHover < 0)
+            {
+                Model?.RowHoverLeave(hoverKey);
+                _hoverKey = null;
+            }
+        }
+
+        _hoverRowIndex = mappedHover;
         if (_hoverCardPhase != HoverCardPhase.Hidden)
         {
             int mapped = -1;

@@ -1267,7 +1267,9 @@ public sealed partial class AppModel
     public void ApplyColumnWidths(IReadOnlyDictionary<ProcessColumnKey, double> widths)
     {
         UiState ui = Ui.Peek();
-        var normalized = new Dictionary<ProcessColumnKey, double>();
+        // Merge into the current complete width map so widths of hidden or non-visible columns
+        // survive a drag/commit that only reports the currently laid-out columns.
+        var normalized = new Dictionary<ProcessColumnKey, double>(ui.ColumnWidths);
         foreach (KeyValuePair<ProcessColumnKey, double> pair in widths)
         {
             if (double.IsFinite(pair.Value))
@@ -1986,8 +1988,22 @@ public sealed partial class AppModel
             UpdateCheckResult result = await Runtime.Updates.CheckForUpdatesAsync(Runtime.Version).ConfigureAwait(false);
             if (result.State == UpdateCheckState.UpdateAvailable && result.Release is not null)
             {
-                _pendingRelease = result.Release;
                 string version = result.NewVersion ?? result.Release.Version;
+                if (fromStartup
+                    && !string.IsNullOrEmpty(Settings.Update.DismissedVersion)
+                    && string.Equals(Settings.Update.DismissedVersion, version, StringComparison.OrdinalIgnoreCase))
+                {
+                    UpdateUi(s => s with
+                    {
+                        UpdatePhase = UpdateUiPhase.UpToDate,
+                        UpdateStatus = "已忽略版本 " + version,
+                        UpdateVersion = version,
+                        UpdatePromptOpen = false,
+                    });
+                    return;
+                }
+
+                _pendingRelease = result.Release;
                 UpdateUi(s => s with
                 {
                     UpdatePhase = UpdateUiPhase.Available,

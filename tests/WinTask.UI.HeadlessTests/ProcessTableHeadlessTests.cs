@@ -5126,6 +5126,24 @@ public sealed class ProcessTableHeadlessTests
     }
 
     [Test]
+    public async Task ApplyColumnWidths_preserves_widths_of_hidden_columns()
+    {
+        AppRuntime runtime = CreateRuntime();
+        await runtime.Sampler.SampleOnceAsync();
+        var model = new AppModel(runtime, ChineseSettings()) { AutoSave = false };
+        model.SetColumnWidth(ProcessColumnKey.Cpu, 120);
+        model.ToggleColumn(ProcessColumnKey.Cpu);
+        await Assert.That(model.Ui.Peek().HiddenColumns).Contains(ProcessColumnKey.Cpu);
+
+        model.ApplyColumnWidths(new Dictionary<ProcessColumnKey, double> { [ProcessColumnKey.Pid] = 150 });
+        await Assert.That(model.Ui.Peek().ColumnWidths[ProcessColumnKey.Cpu]).IsEqualTo(120d);
+        await Assert.That(model.Ui.Peek().ColumnWidths[ProcessColumnKey.Pid]).IsEqualTo(150d);
+
+        model.ToggleColumn(ProcessColumnKey.Cpu);
+        await Assert.That(model.Ui.Peek().ColumnWidths[ProcessColumnKey.Cpu]).IsEqualTo(120d);
+    }
+
+    [Test]
     public async Task PerformanceHistory_aligns_all_series_when_devices_or_system_disappear()
     {
         var history = new PerformanceHistory();
