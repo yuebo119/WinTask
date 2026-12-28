@@ -215,6 +215,530 @@ public sealed class ProcessTableHeadlessTests
     }
 
     [Test]
+    public async Task E13_data_boundary_preserves_explicit_data_and_loc_cache_stays_bounded()
+    {
+        Loc.Use(LanguagePreference.English);
+        try
+        {
+            await Assert.That(Loc.TranslateFor(LanguagePreference.English, "发现新版本 " + Loc.Data("启动")))
+                .IsEqualTo("New version 启动 available");
+            await Assert.That(Loc.TranslateFor(LanguagePreference.English, "命令行包含 " + Loc.Data("应用")))
+                .IsEqualTo("Command line contains 应用");
+            await Assert.That(Loc.TranslateFor(LanguagePreference.English, "Headphones，音频，11:22:33:44:55:66，已连接，电量 —"))
+                .IsEqualTo("Headphones, Audio, 11:22:33:44:55:66, Connected, Battery —").Because("unmarked nested UI labels still translate");
+
+            Parallel.For(0, 8, worker =>
+            {
+                for (int i = 0; i < 1500; i++)
+                {
+                    string text = "unique-" + worker.ToString(CultureInfo.InvariantCulture) + "-" + i.ToString(CultureInfo.InvariantCulture);
+                    _ = Loc.TranslateFor(LanguagePreference.English, text);
+                }
+            });
+            await Assert.That(Loc.CacheEntryCount).IsLessThanOrEqualTo(8192);
+        }
+        finally
+        {
+            Loc.Use(LanguagePreference.SimplifiedChinese);
+        }
+
+        await Assert.That(Loc.IsEnglish).IsFalse();
+    }
+
+    [Test]
+    public async Task E13_language_switch_restores_locale_in_finally_after_exception()
+    {
+        Loc.Use(LanguagePreference.English);
+        try
+        {
+            await Assert.That(Loc.T("进程", "col")).IsEqualTo("Process");
+            throw new InvalidOperationException("simulated rendering failure");
+        }
+        catch (InvalidOperationException)
+        {
+        }
+        finally
+        {
+            Loc.Use(LanguagePreference.SimplifiedChinese);
+        }
+
+        await Assert.That(Loc.IsEnglish).IsFalse();
+        await Assert.That(Loc.T("进程")).IsEqualTo("进程");
+        await Assert.That(Loc.TranslateFor(LanguagePreference.English, "进程")).IsEqualTo("Processes");
+    }
+
+    [Test]
+    public async Task E13_service_and_startup_data_nodes_remain_verbatim_in_english_ui()
+    {
+        var services = new FakeServiceStore();
+        services.Items.Add(new ServiceInfo("启动", "应用", "描述", ServiceState.Running, ServiceStartType.Automatic, false, 100, "LocalSystem", @"C:\Alpha.exe", "启动组", [], [], false, false));
+        var startup = new FakeStartupStore();
+        startup.Items.Add(new StartupItem("应用", "启动", "应用", "有效", true, StartupLocationKind.RegistryCurrentUser, "\"C:\\Alpha.exe\" --run", @"C:\Alpha.exe", false, false, "HKCU\\Run"));
+        AppRuntime runtime = CreateRuntime(services: services, startup: startup);
+        await runtime.Sampler.SampleOnceAsync();
+        await runtime.Sampler.SampleOnceAsync();
+        var settings = ChineseSettings();
+        settings.Language.Preference = LanguagePreference.English;
+        var page = new ShellPage { Runtime = runtime, Settings = settings, AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames(20);
+        AppModel model = page.Model!;
+        model.AutoSave = false;
+
+        model.SetPage(AppPage.Services);
+        await model.LoadServicesAsync();
+        host.RunFrames(20);
+        string servicePage = host.Root.RootElement.TextContent;
+        await Assert.That(servicePage).Contains("Services").WithComparison(StringComparison.Ordinal);
+        await Assert.That(servicePage).Contains("启动").WithComparison(StringComparison.Ordinal);
+        await Assert.That(servicePage).Contains("应用").WithComparison(StringComparison.Ordinal);
+
+        model.SetPage(AppPage.Startup);
+        await model.LoadStartupAsync();
+        host.RunFrames(20);
+        string startupPage = host.Root.RootElement.TextContent;
+        await Assert.That(startupPage).Contains("Startup").WithComparison(StringComparison.Ordinal);
+        await Assert.That(startupPage).Contains("应用").WithComparison(StringComparison.Ordinal);
+        await Assert.That(startupPage).Contains("启动").WithComparison(StringComparison.Ordinal);
+        Loc.Use(LanguagePreference.SimplifiedChinese);
+    }
+
+    [Test]
+    public async Task E13_aria_cache_tracks_language_sensitive_mode_and_view_version()
+    {
+        AppRuntime runtime = CreateRuntime();
+        await runtime.Sampler.SampleOnceAsync();
+        await runtime.Sampler.SampleOnceAsync();
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames(20);
+        AppModel model = page.Model!;
+        model.AutoSave = false;
+
+        Loc.Use(LanguagePreference.SimplifiedChinese);
+        try
+        {
+            ProcessRow[] data = ProcessRowFactory.CreateSynthetic(4);
+            data[0] = data[0] with { Name = "demo.exe", Path = @"C:\Secret\demo.exe", CommandLine = "--token secret", UserName = "Alice" };
+            ProcessViewRow[] rows = ProcessViewLogic.BuildView(data, null, ProcessSort.Default, ProcessViewMode.List);
+            ProcessColumnKey[] columns = [ProcessColumnKey.Name, ProcessColumnKey.Status, ProcessColumnKey.Path, ProcessColumnKey.UserName, ProcessColumnKey.Memory];
+            var table = new ProcessTable
+            {
+                Model = model,
+                Rows = rows,
+                Columns = columns,
+                Selected = new HashSet<ProcessKey>(),
+                RowHeight = 32,
+                Widths = new Dictionary<ProcessColumnKey, double>(),
+            };
+            var tableHost = new UiHost(new TableHost(table), 1240, 800);
+            tableHost.RunFrames(20);
+            string LabelText() => string.Join('\n', tableHost.FindAll(e => e.GetAttribute("part") == "item").Select(e => e.GetAttribute("aria-label") ?? string.Empty));
+            string firstLabels = LabelText();
+            await Assert.That(firstLabels).Contains(@"C:\Secret\demo.exe").WithComparison(StringComparison.Ordinal);
+            await Assert.That(table.Painter.CacheUsesSensitive).IsTrue();
+            await Assert.That(table.Painter.CacheUsesEnglish).IsFalse();
+            await Assert.That(table.Painter.CacheViewVersion).IsEqualTo(table.BuildCount);
+
+            model.UpdateSettings(s => s.Privacy.ShowSensitiveInfo = false);
+            SyncStandaloneTable(table, model, rows, columns);
+            tableHost.RunFrames(20);
+            string maskedLabels = LabelText();
+            await Assert.That(maskedLabels).Contains(Loc.T("已脱敏")).WithComparison(StringComparison.Ordinal);
+            await Assert.That(maskedLabels).DoesNotContain(@"C:\Secret\demo.exe").Because("sensitive fields in ARIA labels follow the privacy switch");
+            await Assert.That(table.Painter.CacheUsesSensitive).IsFalse();
+
+            model.UpdateSettings(s => s.Language.Preference = LanguagePreference.English);
+            Loc.Use(LanguagePreference.English);
+            SyncStandaloneTable(table, model, rows, columns);
+            tableHost.RunFrames(20);
+            string englishLabels = LabelText();
+            await Assert.That(englishLabels).Contains("Running").WithComparison(StringComparison.Ordinal);
+            await Assert.That(table.Painter.CacheUsesEnglish).IsTrue();
+            await Assert.That(table.Painter.CacheViewVersion).IsEqualTo(table.BuildCount);
+            await Assert.That(table.Painter.TextCacheCount).IsLessThanOrEqualTo(256);
+            model.UpdateSettings(s => s.Privacy.ShowSensitiveInfo = true);
+        }
+        finally
+        {
+            Loc.Use(LanguagePreference.SimplifiedChinese);
+        }
+    }
+
+    [Test]
+    public async Task E15_group_aria_follows_percent_mode_and_visible_columns()
+    {
+        const double MiB = 1024d * 1024d;
+        ProcessRow[] data =
+        [
+            new(new ProcessKey(900, 10_900), "app.exe", "运行中", 10, 128 * MiB, 1 * MiB, 2, 0, ProcessPowerLevel.Medium,
+                Path: @"C:\Apps\app.exe", GroupName: "Demo", DisplayName: "Demo", ApplicationName: "Demo",
+                HasVisibleWindow: true, Flags: ProcessFlags.HasVisibleWindow),
+            new(new ProcessKey(901, 10_901), "app.exe", "运行中", 30, 128 * MiB, 0, 2, 0, ProcessPowerLevel.Low,
+                Path: @"C:\Apps\app.exe", GroupName: "Demo", ParentPid: 900, DisplayName: "渲染进程", ApplicationName: "Demo"),
+        ];
+        ProcessViewRow[] view = ProcessViewLogic.BuildView(data, null, ProcessSort.Default, ProcessViewMode.Apps);
+        await Assert.That(view.Any(r => r.IsGroup)).IsTrue().Because("two processes with the same executable form an application group");
+
+        ProcessTable CreateTable(ProcessColumnKey[] columns, bool percent)
+        {
+            AppRuntime runtime = CreateRuntime();
+            var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+            var host = new UiHost(page, 1240, 800);
+            page.RefreshNow();
+            host.RunFrames(10);
+            AppModel model = page.Model!;
+            model.AutoSave = false;
+            ProcessTable table = new()
+            {
+                Model = model,
+                Rows = view,
+                Columns = columns,
+                Selected = new HashSet<ProcessKey>(),
+                RowHeight = 32,
+                ResourcePercentMode = percent,
+                TotalMemoryBytes = 1024 * MiB,
+                TotalNetworkCapacityMbps = 1000,
+                Summary = new TableSummary(0, 0, 0, 0, 0) { NetworkCapacityMbps = 1000 },
+                Widths = new Dictionary<ProcessColumnKey, double>(),
+            };
+            return table;
+        }
+
+        string GroupLabel(ProcessTable table)
+        {
+            var tableHost = new UiHost(new TableHost(table), 1240, 800);
+            tableHost.RunFrames(20);
+            return tableHost.FindAll(e => e.GetAttribute("part") == "item")
+                .Select(e => e.GetAttribute("aria-label") ?? string.Empty)
+                .First(label => label.Contains("分组", StringComparison.Ordinal));
+        }
+
+        ProcessColumnKey[] fullColumns = [ProcessColumnKey.Name, ProcessColumnKey.Memory, ProcessColumnKey.Disk, ProcessColumnKey.Network, ProcessColumnKey.Status];
+        string percentLabel = GroupLabel(CreateTable(fullColumns, percent: true));
+        await Assert.That(percentLabel).Contains("内存 25.0%").WithComparison(StringComparison.Ordinal);
+        await Assert.That(percentLabel).Contains("磁盘列保持实际读写吞吐").WithComparison(StringComparison.Ordinal);
+        await Assert.That(percentLabel).Contains("网络 0.4%").WithComparison(StringComparison.Ordinal);
+
+        string actualLabel = GroupLabel(CreateTable(fullColumns, percent: false));
+        await Assert.That(actualLabel).Contains("内存 256.0 MB").WithComparison(StringComparison.Ordinal);
+        await Assert.That(actualLabel).DoesNotContain("磁盘列保持实际读写吞吐").WithComparison(StringComparison.Ordinal);
+        await Assert.That(actualLabel).DoesNotContain("0.4%").WithComparison(StringComparison.Ordinal);
+
+        ProcessColumnKey[] visibleColumns = [ProcessColumnKey.Name, ProcessColumnKey.Memory];
+        string trimmedLabel = GroupLabel(CreateTable(visibleColumns, percent: true));
+        await Assert.That(trimmedLabel).Contains("内存 25.0%").WithComparison(StringComparison.Ordinal);
+        await Assert.That(trimmedLabel).DoesNotContain("磁盘").WithComparison(StringComparison.Ordinal);
+        await Assert.That(trimmedLabel).DoesNotContain("网络").WithComparison(StringComparison.Ordinal);
+        await Assert.That(trimmedLabel).DoesNotContain("状态").WithComparison(StringComparison.Ordinal);
+    }
+
+    [Test]
+    public async Task E15_header_keyboard_supports_tab_sort_and_alt_shift_reorder()
+    {
+        AppRuntime runtime = CreateRuntime();
+        await runtime.Sampler.SampleOnceAsync();
+        await runtime.Sampler.SampleOnceAsync();
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames(20);
+        AppModel model = page.Model!;
+        model.AutoSave = false;
+
+        Element MemoryHeader() => host.FindAll(e => HasClass(e, "wt-pt-head-cell")).First(e => e.TextContent.StartsWith("内存", StringComparison.Ordinal));
+        Element MemoryResizer() => MemoryHeader().Children.First(e => HasClass(e, "wt-col-resizer"));
+
+        Element initialHeader = MemoryHeader();
+        await Assert.That(initialHeader.GetAttribute("role")).IsEqualTo("columnheader");
+        await Assert.That(initialHeader.GetAttribute("tabindex")).IsEqualTo("0");
+        await Assert.That(MemoryResizer().GetAttribute("role")).IsEqualTo("separator");
+        await Assert.That(MemoryResizer().GetAttribute("tabindex")).IsEqualTo("0");
+
+        MemoryHeader().Focus();
+        host.RunFrames(2);
+        PressKey(host, PhysicalKey.Enter, "Enter", string.Empty);
+        host.RunFrames(20);
+        await Assert.That(model.Ui.Peek().Sort.Key).IsEqualTo(ProcessColumnKey.Memory);
+        bool descendingAfterEnter = model.Ui.Peek().Sort.Descending;
+        await Assert.That(MemoryHeader().GetAttribute("aria-sort")).IsEqualTo(descendingAfterEnter ? "descending" : "ascending");
+
+        MemoryHeader().Focus();
+        host.RunFrames(2);
+        PressKey(host, PhysicalKey.Space, " ", " ");
+        host.RunFrames(20);
+        await Assert.That(model.Ui.Peek().Sort.Key).IsEqualTo(ProcessColumnKey.Memory);
+        await Assert.That(model.Ui.Peek().Sort.Descending).IsNotEqualTo(descendingAfterEnter).Because("Space toggles sort direction like Enter");
+
+        int beforeIndex = model.Ui.Peek().ColumnOrder.IndexOf(ProcessColumnKey.Memory);
+        MemoryHeader().Focus();
+        host.RunFrames(2);
+        PressKey(host, PhysicalKey.ArrowLeft, "ArrowLeft", string.Empty, KeyModifiers.Alt | KeyModifiers.Shift);
+        host.RunFrames(20);
+        await Assert.That(model.Ui.Peek().ColumnOrder.IndexOf(ProcessColumnKey.Memory)).IsEqualTo(beforeIndex - 1).Because("Alt+Shift+ArrowLeft moves the focused header left");
+
+        MemoryHeader().Focus();
+        host.RunFrames(2);
+        PressKey(host, PhysicalKey.ArrowRight, "ArrowRight", string.Empty, KeyModifiers.Alt | KeyModifiers.Shift);
+        host.RunFrames(20);
+        await Assert.That(model.Ui.Peek().ColumnOrder.IndexOf(ProcessColumnKey.Memory)).IsEqualTo(beforeIndex).Because("Alt+Shift+ArrowRight moves the focused header right");
+
+        model.UpdateSettings(s => s.Appearance.ReduceMotion = true);
+        host.RunFrames(10);
+        MemoryHeader().Focus();
+        host.RunFrames(2);
+        PressKey(host, PhysicalKey.ArrowLeft, "ArrowLeft", string.Empty);
+        host.RunFrames(20);
+        await Assert.That(model.Ui.Peek().Sort.Key).IsEqualTo(ProcessColumnKey.Memory).Because("plain arrows leave sorting untouched");
+    }
+
+    [Test]
+    public async Task E15_column_resizer_updates_aria_on_keyboard_and_pointer_drag()
+    {
+        AppRuntime runtime = CreateRuntime();
+        await runtime.Sampler.SampleOnceAsync();
+        await runtime.Sampler.SampleOnceAsync();
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames(20);
+        AppModel model = page.Model!;
+        model.AutoSave = false;
+
+        Element CpuHeader() => host.FindAll(e => HasClass(e, "wt-pt-head-cell")).First(e => e.TextContent.StartsWith("CPU", StringComparison.Ordinal));
+        Element CpuResizer() => CpuHeader().Children.First(e => HasClass(e, "wt-col-resizer"));
+        double defaultWidth = ProcessColumnLayout.DefaultWidth(ProcessColumnKey.Cpu);
+        string defaultText = Math.Round(defaultWidth).ToString("0", System.Globalization.CultureInfo.InvariantCulture);
+        await Assert.That(CpuResizer().GetAttribute("aria-valuenow")).IsEqualTo(defaultText);
+        await Assert.That(CpuResizer().GetAttribute("aria-label")).Contains($"当前 {defaultText} 像素").WithComparison(StringComparison.Ordinal);
+
+        CpuResizer().Focus();
+        host.RunFrames(2);
+        PressKey(host, PhysicalKey.ArrowRight, "ArrowRight", string.Empty);
+        host.RunFrames(20);
+        double step = ResizeConstraints.SplitterStep;
+        double afterArrow = defaultWidth + step;
+        await Assert.That(model.Ui.Peek().ColumnWidths[ProcessColumnKey.Cpu]).IsCloseTo(ProcessColumnLayout.ClampWidth(ProcessColumnKey.Cpu, afterArrow), 1d);
+        await Assert.That(CpuResizer().GetAttribute("aria-valuenow")).IsEqualTo(Math.Round(ProcessColumnLayout.ClampWidth(ProcessColumnKey.Cpu, afterArrow)).ToString("0", System.Globalization.CultureInfo.InvariantCulture));
+
+        CpuResizer().Focus();
+        host.RunFrames(2);
+        PressKey(host, PhysicalKey.ArrowRight, "ArrowRight", string.Empty, KeyModifiers.Shift);
+        host.RunFrames(20);
+        double afterShift = afterArrow + ResizeConstraints.SplitterLargeStep;
+        await Assert.That(model.Ui.Peek().ColumnWidths[ProcessColumnKey.Cpu]).IsCloseTo(ProcessColumnLayout.ClampWidth(ProcessColumnKey.Cpu, afterShift), 1d);
+        await Assert.That(CpuResizer().GetAttribute("aria-valuenow")).IsEqualTo(Math.Round(ProcessColumnLayout.ClampWidth(ProcessColumnKey.Cpu, afterShift)).ToString("0", System.Globalization.CultureInfo.InvariantCulture));
+
+        CpuResizer().Focus();
+        host.RunFrames(2);
+        PressKey(host, PhysicalKey.Home, "Home", string.Empty);
+        host.RunFrames(20);
+        await Assert.That(model.Ui.Peek().ColumnWidths.ContainsKey(ProcessColumnKey.Cpu)).IsFalse().Because("Home resets the column width");
+        await Assert.That(CpuResizer().GetAttribute("aria-valuenow")).IsEqualTo(defaultText);
+
+        CpuResizer().Focus();
+        host.RunFrames(2);
+        PressKey(host, PhysicalKey.Space, " ", " ");
+        host.RunFrames(10);
+        await Assert.That(model.Ui.Peek().ColumnWidths.ContainsKey(ProcessColumnKey.Cpu)).IsFalse();
+
+        Rect handle = CpuResizer().GetBoundingClientRect();
+        double x = handle.Left + (handle.Width / 2d);
+        double y = handle.Top + (handle.Height / 2d);
+        SendPointer(host, RawPointerEventType.Down, x, y, PointerButtons.Left, PointerButtons.Left);
+        host.RunFrames(4);
+        SendPointer(host, RawPointerEventType.Move, x + 40, y, PointerButtons.None, PointerButtons.Left);
+        host.RunFrames(10);
+        string duringText = CpuResizer().GetAttribute("aria-valuenow") ?? string.Empty;
+        await Assert.That(duringText).IsNotEqualTo(defaultText).Because("aria-valuenow follows the live drag width");
+        await Assert.That(CpuResizer().GetAttribute("aria-label")).Contains($"当前 {duringText} 像素").WithComparison(StringComparison.Ordinal);
+        await Assert.That(Convert.ToDouble(duringText, System.Globalization.CultureInfo.InvariantCulture)).IsGreaterThan(defaultWidth + 20d);
+
+        PressKey(host, PhysicalKey.Escape, "Escape", string.Empty);
+        host.RunFrames(10);
+        await Assert.That(CpuResizer().GetAttribute("aria-valuenow")).IsEqualTo(defaultText).Because("Escape restores the pre-drag aria value");
+        SendPointer(host, RawPointerEventType.Up, x + 40, y, PointerButtons.Left, PointerButtons.None);
+        host.RunFrames(10);
+        await Assert.That(model.Ui.Peek().ColumnWidths.ContainsKey(ProcessColumnKey.Cpu)).IsFalse();
+    }
+
+    [Test]
+    public async Task E15_section_rows_share_column_drag_offset_and_skip_dragged_column()
+    {
+        const double MiB = 1024d * 1024d;
+        ProcessRow[] data =
+        [
+            new(new ProcessKey(910, 10_910), "app.exe", "运行中", 12, 128 * MiB, 2 * MiB, 4, 5, ProcessPowerLevel.High,
+                Path: @"C:\Apps\app.exe", GroupName: "Demo", DisplayName: "Demo", ApplicationName: "Demo",
+                HasVisibleWindow: true, Flags: ProcessFlags.HasVisibleWindow),
+            new(new ProcessKey(911, 10_911), "app.exe", "运行中", 4, 64 * MiB, 0, 0, 1, ProcessPowerLevel.Low,
+                Path: @"C:\Apps\app.exe", GroupName: "Demo", ParentPid: 910, DisplayName: "渲染进程", ApplicationName: "Demo"),
+            new(new ProcessKey(912, 10_912), "worker.exe", "运行中", 6, 256 * MiB, 1 * MiB, 0, 2, ProcessPowerLevel.Medium,
+                Path: @"C:\Apps\worker.exe", GroupName: "Worker", DisplayName: "Worker", ApplicationName: "Worker"),
+            new(new ProcessKey(913, 10_913), "svchost.exe", "运行中", 1, 32 * MiB, 0, 0, 0, ProcessPowerLevel.Low,
+                Path: @"C:\Windows\System32\svchost.exe", GroupName: "svchost", DisplayName: "svchost", ApplicationName: "svchost"),
+        ];
+        ProcessViewRow[] view = ProcessViewLogic.BuildView(data, null, ProcessSort.Default, ProcessViewMode.Apps);
+        await Assert.That(view.Any(r => r.IsSection)).IsTrue().Because("section partition view includes section header rows");
+        await Assert.That(view.Any(r => r.IsProcess || r.IsGroup)).IsTrue();
+
+        ProcessColumnKey[] columns = [ProcessColumnKey.Name, ProcessColumnKey.Status, ProcessColumnKey.Cpu, ProcessColumnKey.Memory, ProcessColumnKey.Disk, ProcessColumnKey.Network];
+        var table = new ProcessTable
+        {
+            Rows = view,
+            Columns = columns,
+            Selected = new HashSet<ProcessKey>(),
+            RowHeight = 32,
+            Widths = new Dictionary<ProcessColumnKey, double>(),
+        };
+        var host = new UiHost(new TableHost(table), 1240, 800);
+        host.RunFrames(20);
+        Element scroll = await Assert.That(host.FindAll(e => HasClass(e, "wt-pt-scroll"))).HasSingleItem();
+        Rect scrollRect = scroll.GetBoundingClientRect();
+        const int frameHeight = 800;
+        byte[] before = RenderFrame(host, 1240, frameHeight);
+
+        Element CpuHeader() => host.FindAll(e => HasClass(e, "wt-pt-head-cell")).First(e => e.TextContent.StartsWith("CPU", StringComparison.Ordinal));
+        Element MemoryHeader() => host.FindAll(e => HasClass(e, "wt-pt-head-cell")).First(e => e.TextContent.StartsWith("内存", StringComparison.Ordinal));
+        Rect cpuRect = CpuHeader().GetBoundingClientRect();
+        Rect memoryRect = MemoryHeader().GetBoundingClientRect();
+        double startX = cpuRect.Left + (cpuRect.Width / 2d);
+        double startY = cpuRect.Top + (cpuRect.Height / 2d);
+        double endX = memoryRect.Right + 12d;
+        SendPointer(host, RawPointerEventType.Down, startX, startY, PointerButtons.Left, PointerButtons.Left);
+        host.RunFrames(4);
+        SendPointer(host, RawPointerEventType.Move, startX + 8, startY, PointerButtons.None, PointerButtons.Left);
+        host.RunFrames(4);
+        SendPointer(host, RawPointerEventType.Move, endX, startY, PointerButtons.None, PointerButtons.Left);
+        host.RunFrames(30);
+
+        await Assert.That(table.Painter.LastSectionDraggedCells).IsGreaterThan(0).Because("visible section rows redraw the dragged column at the shared preview offset");
+        await Assert.That(table.Painter.LastDataDraggedCells).IsGreaterThan(0).Because("visible data rows also redraw the dragged column");
+        await Assert.That(Math.Abs(table.Painter.LastDragOffsetX - table.DragColumnOffsetX)).IsLessThan(0.001d).Because("section and data rows use the same offset");
+        await Assert.That(Math.Abs(table.DragColumnOffsetX)).IsGreaterThan(1d);
+
+        byte[] during = RenderFrame(host, 1240, frameHeight);
+        Rect movedCpu = CpuHeader().GetBoundingClientRect();
+        double rowTop = scrollRect.Top;
+        double rowBottom = scrollRect.Top + 32d;
+        int diffsInPreviewCell = 0;
+        int x0 = (int)Math.Floor(movedCpu.Left + 2d);
+        int x1 = (int)Math.Ceiling(movedCpu.Right - 2d);
+        int y0 = (int)Math.Floor(rowTop + 2d);
+        int y1 = (int)Math.Ceiling(rowBottom - 2d);
+        for (int py = Math.Max(0, y0); py < Math.Min(frameHeight, y1); py++)
+        {
+            for (int px = Math.Max(0, x0); px < Math.Min(1240, x1); px++)
+            {
+                int offset = ((py * 1240) + px) * 4;
+                if (before[offset] != during[offset] || before[offset + 1] != during[offset + 1] || before[offset + 2] != during[offset + 2])
+                {
+                    diffsInPreviewCell++;
+                }
+            }
+        }
+
+        await Assert.That(diffsInPreviewCell).IsGreaterThan(0).Because("the dragged column preview is painted over the section row band instead of leaving a gap");
+        SendPointer(host, RawPointerEventType.Up, endX, startY, PointerButtons.Left, PointerButtons.None);
+        host.RunFrames(20);
+    }
+
+    [Test]
+    public async Task Status_column_widths_fit_english_high_contrast_badges_at_150_percent_dpi()
+    {
+        // Segoe UI 10px semibold measures "Efficiency mode" at 79 px and "Not responding" at 78 px
+        // in GDI; the badge text budget is width - 32 (left offset 10, pill padding 14, right margin 8).
+        double defaultTextBudget = ProcessColumnLayout.DefaultWidth(ProcessColumnKey.Status) - 32d;
+        double minTextBudget = ProcessColumnLayout.MinWidth(ProcessColumnKey.Status) - 32d;
+        await Assert.That(defaultTextBudget).IsGreaterThanOrEqualTo(96d)
+            .Because("the default 128 px status column leaves 96 px for English badges versus the measured 79 px");
+        await Assert.That(minTextBudget).IsGreaterThanOrEqualTo(80d)
+            .Because("the minimum 112 px status column still fits the measured 79 px badge text");
+        foreach (double viewport in new[] { 800d, 960d, 1240d, 1860d })
+        {
+            ProcessTableColumnsLayout layout = ProcessTableLayout.Compute(ProcessRow.DefaultColumns, null, viewport);
+            int statusIndex = Array.IndexOf(layout.Columns, ProcessColumnKey.Status);
+            await Assert.That(statusIndex).IsGreaterThanOrEqualTo(0);
+            await Assert.That(layout.Widths[statusIndex]).IsGreaterThanOrEqualTo(ProcessColumnLayout.MinWidth(ProcessColumnKey.Status) - 0.01d)
+                .Because($"the status column never shrinks below its readable minimum at viewport {viewport}");
+        }
+
+        Loc.Use(LanguagePreference.English);
+        try
+        {
+            AppRuntime runtime = CreateRuntime();
+            await runtime.Sampler.SampleOnceAsync();
+            await runtime.Sampler.SampleOnceAsync();
+            AppSettings settings = ChineseSettings();
+            settings.Language.Preference = LanguagePreference.English;
+            settings.Appearance.HighContrast = true;
+            var page = new ShellPage { Runtime = runtime, Settings = settings, AutoRefresh = false };
+            var pageHost = new UiHost(page, 1240, 800);
+            page.RefreshNow();
+            pageHost.RunFrames(20);
+            AppModel model = page.Model!;
+            model.AutoSave = false;
+
+            ProcessRow[] data =
+            [
+                new(new ProcessKey(950, 10_950), "efficient.exe", "效率模式", 1, 1024, 0, 0, 0, ProcessPowerLevel.Low,
+                    IsEfficiencyMode: true, Flags: ProcessFlags.EfficiencyMode),
+                new(new ProcessKey(951, 10_951), "suspended.exe", "已挂起", 1, 1024, 0, 0, 0, ProcessPowerLevel.Low,
+                    IsSuspended: true, Flags: ProcessFlags.Suspended),
+                new(new ProcessKey(952, 10_952), "responding.exe", "运行中", 1, 1024, 0, 0, 0, ProcessPowerLevel.Low),
+            ];
+            ProcessViewRow[] view = ProcessViewLogic.BuildView(data, null, ProcessSort.Default, ProcessViewMode.List);
+            var table = new ProcessTable
+            {
+                Model = model,
+                Rows = view,
+                Columns = ProcessRow.DefaultColumns,
+                Selected = new HashSet<ProcessKey>(),
+                RowHeight = 32,
+                TotalMemoryBytes = 1024d * 1024 * 1024,
+            };
+            SyncStandaloneTable(table, model, view, [.. ProcessRow.DefaultColumns]);
+            var host = new UiHost(new TableHost(table), 1240, 800);
+            host.RunFrames(20);
+            List<Element> headers = host.FindAll(e => HasClass(e, "wt-pt-head-cell"));
+            await Assert.That(headers.Count).IsEqualTo(ProcessRow.DefaultColumns.Count);
+            Element statusHeader = headers[1];
+            await Assert.That((double)statusHeader.GetBoundingClientRect().Width).IsGreaterThanOrEqualTo(minTextBudget + 30d)
+                .Because("150% DPI logical layout keeps the full status column width");
+            string labels = string.Join('\n', host.FindAll(e => e.GetAttribute("part") == "item").Select(e => e.GetAttribute("aria-label") ?? string.Empty));
+            await Assert.That(labels).Contains("Efficiency mode").WithComparison(StringComparison.Ordinal);
+            await Assert.That(labels).Contains("Suspended").WithComparison(StringComparison.Ordinal);
+            byte[] pixels = RenderFrame(host, 1240, 800);
+            await Assert.That(pixels.Any(value => value != 255)).IsTrue().Because("light high-contrast badges paint into the software frame");
+        }
+        finally
+        {
+            Loc.Use(LanguagePreference.SimplifiedChinese);
+        }
+    }
+
+    private static void SyncStandaloneTable(ProcessTable table, AppModel model, ProcessViewRow[] rows, ProcessColumnKey[] columns)
+    {
+        SnapshotView snapshot = model.Snapshot.Peek();
+        TableSummary summary = TableSummary.FromSystem(snapshot.System);
+        double totalMemory = snapshot.System.Memory.TotalBytes.HasValue ? snapshot.System.Memory.TotalBytes.Value : 0d;
+        table.Sync(
+            model,
+            rows,
+            model.Ui.Peek(),
+            columns,
+            32,
+            summary,
+            totalMemory,
+            summary.NetworkCapacityMbps,
+            false,
+            false,
+            AccentColor.System);
+    }
+
+    [Test]
     public async Task Shell_page_forwards_root_frame_requests_to_native_redraw_hook()
     {
         AppRuntime runtime = CreateRuntime();
@@ -7874,6 +8398,175 @@ public sealed class ProcessTableHeadlessTests
     }
 
     [Test]
+    public async Task G02_icon_cache_discards_late_result_after_clear_and_recovers_after_dispatcher_queue_full()
+    {
+        var gate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var blocking = new BlockingIconSource(gate);
+        using var cache = new ProcessIconCache(blocking, notifyInterval: TimeSpan.Zero);
+        var key = new ProcessKey(900, 1);
+        await Assert.That(cache.GetBitmap(key, "late.exe")).IsNull();
+        for (int attempt = 0; attempt < 200 && blocking.Calls == 0; attempt++)
+        {
+            await Task.Delay(5);
+        }
+
+        await Assert.That(cache.Clear()).IsEqualTo(0).Because("the in-flight request has not been stored yet");
+        await Assert.That(cache.PendingRequestCount).IsEqualTo(0);
+        gate.SetResult(true);
+        for (int attempt = 0; attempt < 200 && blocking.Completed == 0; attempt++)
+        {
+            await Task.Delay(5);
+        }
+
+        await Assert.That(blocking.Completed).IsEqualTo(1);
+        await Assert.That(cache.CachedProcessCount).IsEqualTo(0).Because("a result resolving after Clear must not repopulate the cache");
+        await Assert.That(cache.CachedPathCount).IsEqualTo(0);
+
+        // A later request works normally after the discarded completion.
+        Bitmap? resolved;
+        do
+        {
+            resolved = cache.GetBitmap(key, "late.exe");
+            if (resolved is null)
+            {
+                await Task.Delay(10);
+            }
+        }
+        while (resolved is null && blocking.Calls < 3);
+        for (int attempt = 0; attempt < 200 && resolved is null; attempt++)
+        {
+            await Task.Delay(5);
+            resolved = cache.GetBitmap(key, "late.exe");
+        }
+
+        await Assert.That(resolved).IsNotNull();
+
+        using var dispatcher = new BoundedWorkerDispatcher("icons-queue-full-test", workerCount: 1, queueCapacity: 1);
+        using var release = new ManualResetEventSlim(false);
+        var started = new ManualResetEventSlim(false);
+        Task blocker = dispatcher.RunAsync(() =>
+        {
+            started.Set();
+            release.Wait();
+        });
+        await Assert.That(started.Wait(TimeSpan.FromSeconds(2))).IsTrue();
+        Task filler = dispatcher.RunAsync(() => { });
+        await Assert.That(dispatcher.QueueDepth).IsEqualTo(1);
+        var source = new StubIconSource();
+        using var boundedCache = new ProcessIconCache(source, notifyInterval: TimeSpan.Zero) { Dispatcher = dispatcher };
+        var fullKey = new ProcessKey(901, 2);
+        await Assert.That(boundedCache.GetBitmap(fullKey, "full.exe")).IsNull();
+        for (int attempt = 0; attempt < 200 && boundedCache.PendingRequestCount > 0; attempt++)
+        {
+            await Task.Delay(5);
+        }
+
+        await Assert.That(boundedCache.PendingRequestCount).IsEqualTo(0).Because("a full work-domain queue must drop pending keys and reset the worker flag");
+        await Assert.That(source.Calls).IsEqualTo(0).Because("the rejected dispatch did not run the resolver");
+        release.Set();
+        await Task.WhenAll(blocker, filler);
+        Bitmap? recovered = null;
+        for (int attempt = 0; attempt < 200 && recovered is null; attempt++)
+        {
+            recovered = boundedCache.GetBitmap(fullKey, "full.exe");
+            if (recovered is null)
+            {
+                await Task.Delay(10);
+            }
+        }
+
+        await Assert.That(recovered).IsNotNull().Because("the next visible-row request restarts the worker after the queue drains");
+        await Assert.That(source.Calls).IsGreaterThanOrEqualTo(1);
+    }
+
+    [Test]
+    public async Task G02_icon_cache_bounds_unique_icons_notifies_progressively_and_disposes_owned_bitmaps()
+    {
+        var source = new TimedUniqueIconSource(TimeSpan.FromMilliseconds(8));
+        var cache = new ProcessIconCache(
+            source,
+            maxProcessEntries: 24,
+            maxPathEntries: 12,
+            maxRequests: 128,
+            notifyInterval: TimeSpan.FromMilliseconds(25));
+        var notifyTimes = new List<long>();
+        var timeLock = new object();
+        var watch = Stopwatch.StartNew();
+        cache.IconsUpdated += () =>
+        {
+            lock (timeLock)
+            {
+                notifyTimes.Add(watch.ElapsedMilliseconds);
+            }
+        };
+
+        ProcessKey Key(int index) => new((uint)(1000 + index), 5000 + index);
+        string Path(int index) => @"C:\Icons\unique" + index.ToString("0", System.Globalization.CultureInfo.InvariantCulture) + ".exe";
+        const int total = 80;
+        for (int i = 0; i < 60; i++)
+        {
+            await Assert.That(cache.GetBitmap(Key(i), "unique" + i + ".exe", Path(i))).IsNull();
+        }
+
+        for (int i = 60; i < total; i++)
+        {
+            await Assert.That(cache.GetBitmap(Key(i), "unique" + i + ".exe", Path(i))).IsNull();
+            await Task.Delay(4);
+        }
+
+        await Assert.That(cache.PendingRequestCount).IsLessThanOrEqualTo(cache.RequestQueueCapacity);
+        for (int attempt = 0; attempt < 400 && (source.Completed < total || cache.PendingRequestCount > 0); attempt++)
+        {
+            await Task.Delay(10);
+        }
+
+        await Assert.That(source.Completed).IsEqualTo(total);
+        await Assert.That(source.Calls).IsEqualTo(total).Because("unique paths each resolve once");
+        await Assert.That(source.MaxConcurrentCalls).IsEqualTo(1).Because("one resident icon worker serializes resolution");
+        await Assert.That(cache.CachedProcessCount).IsLessThanOrEqualTo(24);
+        await Assert.That(cache.CachedPathCount).IsLessThanOrEqualTo(12);
+
+        long[] times;
+        lock (timeLock)
+        {
+            times = [.. notifyTimes];
+        }
+
+        await Assert.That(times.Length).IsGreaterThanOrEqualTo(3).Because("continuous enqueue still produces progressive UI notifications");
+        long maxGap = 0;
+        for (int i = 1; i < times.Length; i++)
+        {
+            maxGap = Math.Max(maxGap, times[i] - times[i - 1]);
+        }
+
+        await Assert.That(maxGap).IsLessThan(300L).Because("notification throttling stays bounded under continuous enqueue");
+
+        Bitmap? retained = cache.GetBitmap(Key(total - 1), "unique" + (total - 1) + ".exe", Path(total - 1));
+        await Assert.That(retained).IsNotNull();
+        await Assert.That(retained!.IsDisposed).IsFalse();
+        await Assert.That(cache.Clear()).IsGreaterThan(0);
+        await Assert.That(cache.CachedProcessCount).IsEqualTo(0);
+        await Assert.That(cache.CachedPathCount).IsEqualTo(0);
+        await Assert.That(retained.IsDisposed).IsFalse().Because("Clear drops cache references without disposing shared UI images");
+
+        Bitmap? refreshed = null;
+        for (int attempt = 0; attempt < 200 && refreshed is null; attempt++)
+        {
+            refreshed = cache.GetBitmap(Key(total - 1), "unique" + (total - 1) + ".exe", Path(total - 1));
+            if (refreshed is null)
+            {
+                await Task.Delay(10);
+            }
+        }
+
+        await Assert.That(refreshed).IsNotNull().Because("cache can repopulate after a memory-pressure Clear");
+        await Assert.That(source.Calls).IsEqualTo(total + 1);
+        await Assert.That(refreshed!.IsDisposed).IsFalse();
+        cache.Dispose();
+        await Assert.That(refreshed.IsDisposed).IsTrue().Because("Dispose releases cache-owned bitmap resources at shutdown");
+    }
+
+    [Test]
     public async Task ProcessTable_paints_cached_icons_and_falls_back_to_glyph()
     {
         var icons = new StubIconSource();
@@ -8320,10 +9013,13 @@ public sealed class ProcessTableHeadlessTests
     {
         private readonly TaskCompletionSource<bool> _gate;
         private int _calls;
+        private int _completed;
 
         public BlockingIconSource(TaskCompletionSource<bool> gate) => _gate = gate;
 
         public int Calls => Volatile.Read(ref _calls);
+
+        public int Completed => Volatile.Read(ref _completed);
 
         public async ValueTask<Result<ProcessIconData?>> ResolveAsync(
             ProcessKey key,
@@ -8333,7 +9029,73 @@ public sealed class ProcessTableHeadlessTests
         {
             Interlocked.Increment(ref _calls);
             await _gate.Task.ConfigureAwait(false);
-            return Result<ProcessIconData?>.Success(null);
+            Interlocked.Increment(ref _completed);
+            byte[] rgba = new byte[4 * 4 * 4];
+            for (int i = 0; i < rgba.Length; i += 4)
+            {
+                rgba[i] = 37;
+                rgba[i + 1] = 99;
+                rgba[i + 2] = 235;
+                rgba[i + 3] = 255;
+            }
+
+            return Result<ProcessIconData?>.Success(new ProcessIconData(rgba, 4, 4, knownPath ?? "blocked-icon"));
+        }
+    }
+
+    private sealed class TimedUniqueIconSource : IProcessIconSource
+    {
+        private readonly TimeSpan _delay;
+        private int _calls;
+        private int _completed;
+        private int _active;
+        private int _maxConcurrent;
+
+        public TimedUniqueIconSource(TimeSpan delay) => _delay = delay;
+
+        public int Calls => Volatile.Read(ref _calls);
+
+        public int Completed => Volatile.Read(ref _completed);
+
+        public int MaxConcurrentCalls => Volatile.Read(ref _maxConcurrent);
+
+        public async ValueTask<Result<ProcessIconData?>> ResolveAsync(
+            ProcessKey key,
+            string processName,
+            string? knownPath = null,
+            CancellationToken cancellationToken = default)
+        {
+            Interlocked.Increment(ref _calls);
+            int active = Interlocked.Increment(ref _active);
+            int observed;
+            while (active > (observed = Volatile.Read(ref _maxConcurrent)))
+            {
+                Interlocked.CompareExchange(ref _maxConcurrent, active, observed);
+            }
+
+            try
+            {
+                await Task.Delay(_delay, cancellationToken).ConfigureAwait(false);
+                byte[] rgba = new byte[4 * 4 * 4];
+                for (int i = 0; i < rgba.Length; i += 4)
+                {
+                    rgba[i] = (byte)(key.Pid & 0xFF);
+                    rgba[i + 1] = (byte)((key.Pid >> 8) & 0xFF);
+                    rgba[i + 2] = 120;
+                    rgba[i + 3] = 255;
+                }
+
+                return Result<ProcessIconData?>.Success(new ProcessIconData(
+                    rgba,
+                    4,
+                    4,
+                    knownPath ?? (processName + "|" + key.Pid.ToString(System.Globalization.CultureInfo.InvariantCulture))));
+            }
+            finally
+            {
+                Interlocked.Decrement(ref _active);
+                Interlocked.Increment(ref _completed);
+            }
         }
     }
 
@@ -12568,9 +13330,9 @@ public sealed class ProcessTableHeadlessTests
             .IsEqualTo("High · 0–120 s after sign-in: avg CPU 24.0%, peak 55.0%, peak memory 620.0 MB, 18 samples");
         await Assert.That(Loc.TranslateFor(LanguagePreference.English, "Headphones，音频，11:22:33:44:55:66，已连接，电量 —"))
             .IsEqualTo("Headphones, Audio, 11:22:33:44:55:66, Connected, Battery —");
-        await Assert.That(Loc.TranslateFor(LanguagePreference.English, "发现新版本 启动"))
-            .IsEqualTo("New version 启动 available").Because("template holes carry data such as process/device names and must stay verbatim");
-        await Assert.That(Loc.TranslateFor(LanguagePreference.SimplifiedChinese, "发现新版本 启动"))
+        await Assert.That(Loc.TranslateFor(LanguagePreference.English, "发现新版本 " + Loc.Data("启动")))
+            .IsEqualTo("New version 启动 available").Because("Loc.Data marks template holes as data and must stay verbatim");
+        await Assert.That(Loc.TranslateFor(LanguagePreference.SimplifiedChinese, "发现新版本 " + Loc.Data("启动")))
             .IsEqualTo("发现新版本 启动");
 
         ProcessViewRow[] viewRows = ProcessViewLogic.BuildView(model.Snapshot.Peek().Rows, string.Empty, ProcessSort.Default, ProcessViewMode.List);

@@ -716,7 +716,7 @@ public sealed class ProcessPage : Component
         }
 
         Node header = ManagementUi.SheetHeader(
-            displayTitle ?? "进程已退出",
+            Loc.Protected(displayTitle ?? "进程已退出"),
             subText,
             badges,
             model.CloseDetail,
@@ -922,16 +922,16 @@ public sealed class ProcessPage : Component
             }
             else
             {
-                identityKv.Children.Add(UiKit.Kv("路径", SensitiveDisplay.Text(model, row.Path ?? ui.DetailMetadataError)));
+                identityKv.Children.Add(UiKit.Kv("路径", Loc.Protected(SensitiveDisplay.Text(model, row.Path ?? ui.DetailMetadataError))));
             }
 
-            identityKv.Children.Add(UiKit.Kv("命令行", SensitiveDisplay.Text(model, row.CommandLine ?? "—"), "mono"));
+            identityKv.Children.Add(UiKit.Kv("命令行", Loc.Protected(SensitiveDisplay.Text(model, row.CommandLine ?? "—")), "mono"));
             identityKv.Children.Add(row.ParentPid == 0
                 ? UiKit.Kv("父进程", "—")
                 : DetailBoundKv(model, liveRevision, row, "父进程", r => FindParentText(model.Snapshot.Peek(), r.ParentPid)));
-            identityKv.Children.Add(UiKit.Kv("用户", SensitiveDisplay.Text(model, row.UserName ?? "—")));
-            identityKv.Children.Add(UiKit.Kv("发布者", row.Publisher ?? "—"));
-            identityKv.Children.Add(UiKit.Kv("签名", row.Signature ?? "—"));
+            identityKv.Children.Add(UiKit.Kv("用户", Loc.Protected(SensitiveDisplay.Text(model, row.UserName ?? "—"))));
+            identityKv.Children.Add(UiKit.Kv("发布者", Loc.Protected(row.Publisher ?? "—")));
+            identityKv.Children.Add(UiKit.Kv("签名", Loc.T(row.Signature ?? "—")));
             identityKv.Children.Add(UiKit.Kv("启动时间", UiKit.FormatStartTime(row.StartTimeUtc)));
             identitySection.Children.Add(identityKv);
             body.Add(identitySection);
@@ -950,7 +950,7 @@ public sealed class ProcessPage : Component
             });
             var detailsKv = new Div { Class = "wt-kv-list" };
             detailsKv.Children.Add(UiKit.Kv("PID", row.Pid.ToString(CultureInfo.InvariantCulture)));
-            detailsKv.Children.Add(UiKit.Kv("可执行文件", row.Name));
+            detailsKv.Children.Add(UiKit.Kv("可执行文件", Loc.Protected(row.Name)));
             detailsKv.Children.Add(DetailBoundKv(model, liveRevision, row, "线程数", r => r.ThreadCount.ToString(CultureInfo.InvariantCulture)));
             detailsKv.Children.Add(DetailBoundKv(model, liveRevision, row, "句柄数", r => r.HandleCount.ToString(CultureInfo.InvariantCulture)));
             detailsKv.Children.Add(DetailBoundKv(model, liveRevision, row, "优先级", r => PriorityName(r.Priority)));
@@ -961,7 +961,7 @@ public sealed class ProcessPage : Component
                 : !string.IsNullOrWhiteSpace(row.GroupName) && !Grouping.IsInternalKey(row.GroupName)
                     ? row.GroupName!
                     : Grouping.NameFor(row.Name, row.Path);
-            detailsKv.Children.Add(UiKit.Kv("分组", groupDisplay));
+            detailsKv.Children.Add(UiKit.Kv("分组", Loc.Protected(groupDisplay)));
             if (membership is { } groupInfo && groupInfo.Reason != ProcessGroupReason.None)
             {
                 string reasonText = Loc.T(GroupReasonFull(groupInfo.Reason));
@@ -1002,7 +1002,7 @@ public sealed class ProcessPage : Component
             detailsKv.Children.Add(UiKit.Kv("创建标识", row.Key.CreationTime100ns.ToString(CultureInfo.InvariantCulture)));
             if (row.UserSid is not null)
             {
-                detailsKv.Children.Add(UiKit.Kv("用户 SID", SensitiveDisplay.Text(model, row.UserSid), "mono"));
+                detailsKv.Children.Add(UiKit.Kv("用户 SID", Loc.Protected(SensitiveDisplay.Text(model, row.UserSid)), "mono"));
             }
 
             detailsSection.Children.Add(detailsKv);
@@ -1379,11 +1379,11 @@ public sealed class ProcessPage : Component
         string friendlyTitle = ProcessNameUi.Title(row);
         var lines = new System.Collections.Generic.List<string>
         {
-            Loc.T(string.Create(CultureInfo.InvariantCulture, $"名称: {friendlyTitle}")),
+            Loc.T(string.Create(CultureInfo.InvariantCulture, $"名称: {Loc.Data(friendlyTitle)}")),
         };
         if (!string.Equals(friendlyTitle, row.Name, StringComparison.OrdinalIgnoreCase))
         {
-            lines.Add(Loc.T(string.Create(CultureInfo.InvariantCulture, $"可执行文件: {row.Name}")));
+            lines.Add(Loc.T(string.Create(CultureInfo.InvariantCulture, $"可执行文件: {Loc.Data(row.Name)}")));
         }
 
         lines.AddRange(
@@ -1394,13 +1394,13 @@ public sealed class ProcessPage : Component
             Loc.T(string.Create(CultureInfo.InvariantCulture, $"内存: {MetricFormatter.FormatProcessMemory(row.MemoryBytes)} / 工作集 {MetricFormatter.FormatBytes(row.WorkingSetBytes)} / 提交 {MetricFormatter.FormatBytes(row.CommitBytes)} / 共享(近似) {MetricFormatter.FormatBytes(shared)}")),
             Loc.T(string.Create(CultureInfo.InvariantCulture, $"磁盘: {MetricFormatter.FormatBytesPerSecond(row.DiskBytesPerSecond)}（读 {MetricFormatter.FormatBytesPerSecond(row.ReadBytesPerSecond)} / 写 {MetricFormatter.FormatBytesPerSecond(row.WriteBytesPerSecond)} / 其他 {MetricFormatter.FormatBytesPerSecond(row.OtherBytesPerSecond)} / 总 {MetricFormatter.FormatBytesPerSecond(detailTotalIo)} / IOPS 读 {MetricFormatter.FormatIops(row.ReadOperationsPerSecond)} 写 {MetricFormatter.FormatIops(row.WriteOperationsPerSecond)} 其他 {MetricFormatter.FormatIops(row.OtherOperationsPerSecond)}）")),
             Loc.T(string.Create(CultureInfo.InvariantCulture, $"网络: {MetricFormatter.FormatNetworkRate(row.NetworkMbps)}（发送 {MetricFormatter.FormatBytesPerSecond(row.NetworkSendBytesPerSecond)} / 接收 {MetricFormatter.FormatBytesPerSecond(row.NetworkReceiveBytesPerSecond)}）")),
-            Loc.T(string.Create(CultureInfo.InvariantCulture, $"GPU: {MetricFormatter.FormatPercent(row.GpuPercent)} / 引擎 {row.GpuEngine ?? "—"} / 专用内存 {MetricFormatter.FormatBytes(row.GpuDedicatedMemoryBytes)}")),
+            Loc.T(string.Create(CultureInfo.InvariantCulture, $"GPU: {MetricFormatter.FormatPercent(row.GpuPercent)} / 引擎 {Loc.Data(row.GpuEngine ?? "—")} / 专用内存 {MetricFormatter.FormatBytes(row.GpuDedicatedMemoryBytes)}")),
             Loc.T(string.Create(CultureInfo.InvariantCulture, $"电源: {Loc.T(MetricFormatter.FormatPowerLevel(row.Power))}")),
-            Loc.T(string.Create(CultureInfo.InvariantCulture, $"路径: {SensitiveDisplay.Text(model, row.Path ?? "—")}")),
-            Loc.T(string.Create(CultureInfo.InvariantCulture, $"命令行: {SensitiveDisplay.Text(model, row.CommandLine ?? "—")}")),
-            Loc.T(string.Create(CultureInfo.InvariantCulture, $"用户: {SensitiveDisplay.Text(model, row.UserName ?? "—")}")),
+            Loc.T(string.Create(CultureInfo.InvariantCulture, $"路径: {Loc.Data(SensitiveDisplay.Text(model, row.Path ?? "—"))}")),
+            Loc.T(string.Create(CultureInfo.InvariantCulture, $"命令行: {Loc.Data(SensitiveDisplay.Text(model, row.CommandLine ?? "—"))}")),
+            Loc.T(string.Create(CultureInfo.InvariantCulture, $"用户: {Loc.Data(SensitiveDisplay.Text(model, row.UserName ?? "—"))}")),
             Loc.T(string.Create(CultureInfo.InvariantCulture, $"父进程 PID: {row.ParentPid}")),
-            Loc.T(string.Create(CultureInfo.InvariantCulture, $"发布者/签名: {row.Publisher ?? "—"} / {row.Signature ?? "—"}")),
+            Loc.T(string.Create(CultureInfo.InvariantCulture, $"发布者/签名: {Loc.Data(row.Publisher ?? "—")} / {Loc.T(row.Signature ?? "—")}")),
             Loc.T(string.Create(CultureInfo.InvariantCulture, $"优先级: {Loc.T(PriorityName(row.Priority))} · 会话 {row.SessionId}")),
             Loc.T(string.Create(CultureInfo.InvariantCulture, $"线程/句柄: {row.ThreadCount}/{row.HandleCount}")),
             Loc.T(string.Create(CultureInfo.InvariantCulture, $"启动时间: {UiKit.FormatStartTime(row.StartTimeUtc)}")),

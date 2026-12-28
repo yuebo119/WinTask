@@ -369,12 +369,12 @@ public sealed class ServicesPage : Component
 
         if (service.IsProtected)
         {
-            fields.Add(new("保护", "受保护"));
+            fields.Add(new("保护", Loc.T("受保护")));
         }
 
         fields.Add(new("路径", string.IsNullOrWhiteSpace(service.ImagePath) ? "—" : SensitiveDisplay.Text(model, service.ImagePath!), Mono: true));
         string? subtitle = string.Equals(service.DisplayName, service.Name, StringComparison.OrdinalIgnoreCase) ? null : service.Name;
-        return ManagementUi.HoverTip(tipRef, service.DisplayName, subtitle, fields, service.Description);
+        return ManagementUi.HoverTip(tipRef, service.DisplayName, subtitle, fields, string.IsNullOrWhiteSpace(service.Description) ? null : Loc.Protected(service.Description));
     }
 
     internal static ImageSource? ResolveIcon(AppModel model, ServiceInfo service)
@@ -410,8 +410,8 @@ public sealed class ServicesPage : Component
             Class = "wt-mt-name-text",
             Children =
             [
-                new Text(service.DisplayName) { Class = "wt-mt-name" },
-                new Text(service.Name) { Class = "wt-mt-sub" },
+                new Text(Loc.Protected(service.DisplayName)) { Class = "wt-mt-name" },
+                new Text(Loc.Protected(service.Name)) { Class = "wt-mt-sub" },
             ],
         });
         return cell;
@@ -590,14 +590,14 @@ public sealed class ServicesPage : Component
         var statusCard = new Div { Class = "wt-sheet-card" };
         statusCard.Children.Add(ManagementUi.SheetCardHead("常规", "服务配置与运行状态"));
         var kv = new Div { Class = "wt-kv-list" };
-        kv.Children.Add(UiKit.Kv("服务名称", service.Name));
-        kv.Children.Add(UiKit.Kv("显示名称", service.DisplayName));
-        kv.Children.Add(UiKit.Kv("描述", service.Description));
-        kv.Children.Add(UiKit.Kv("状态", ServiceViewLogic.StateText(service.Status)));
+        kv.Children.Add(UiKit.Kv("服务名称", Loc.Protected(service.Name)));
+        kv.Children.Add(UiKit.Kv("显示名称", Loc.Protected(service.DisplayName)));
+        kv.Children.Add(UiKit.Kv("描述", Loc.Protected(service.Description)));
+        kv.Children.Add(UiKit.Kv("状态", Loc.T(ServiceViewLogic.StateText(service.Status))));
         kv.Children.Add(UiKit.Kv("启动类型", ManagementUi.StartTypeText(service)));
-        kv.Children.Add(UiKit.Kv("登录身份", SensitiveDisplay.Text(model, service.Account)));
-        kv.Children.Add(UiKit.Kv("路径", SensitiveDisplay.Text(model, service.ImagePath), "mono"));
-        kv.Children.Add(UiKit.Kv("组", service.Group));
+        kv.Children.Add(UiKit.Kv("登录身份", Loc.Protected(SensitiveDisplay.Text(model, service.Account))));
+        kv.Children.Add(UiKit.Kv("路径", Loc.Protected(SensitiveDisplay.Text(model, service.ImagePath)), "mono"));
+        kv.Children.Add(UiKit.Kv("组", Loc.Protected(service.Group)));
         kv.Children.Add(UiKit.Kv("PID", service.Pid?.ToString(CultureInfo.InvariantCulture)));
         statusCard.Children.Add(kv);
         body.Add(statusCard);
@@ -621,8 +621,8 @@ public sealed class ServicesPage : Component
         var depsCard = new Div { Class = "wt-sheet-card" };
         depsCard.Children.Add(ManagementUi.SheetCardHead("依赖", "服务依赖关系"));
         var depsKv = new Div { Class = "wt-kv-list" };
-        depsKv.Children.Add(UiKit.Kv("依赖的服务", service.Dependencies.Count == 0 ? "—" : string.Join(", ", service.Dependencies), "mono"));
-        depsKv.Children.Add(UiKit.Kv("被依赖", service.Dependents.Count == 0 ? "—" : string.Join(", ", service.Dependents), "mono"));
+        depsKv.Children.Add(UiKit.Kv("依赖的服务", service.Dependencies.Count == 0 ? "—" : Loc.Protected(string.Join(", ", service.Dependencies)), "mono"));
+        depsKv.Children.Add(UiKit.Kv("被依赖", service.Dependents.Count == 0 ? "—" : Loc.Protected(string.Join(", ", service.Dependents)), "mono"));
         depsCard.Children.Add(depsKv);
         body.Add(depsCard);
 
@@ -640,14 +640,14 @@ public sealed class ServicesPage : Component
             service.Description ?? "—");
 
     private static string BuildDetailText(AppModel model, ServiceInfo service) => string.Join('\n',
-        Loc.T(string.Create(CultureInfo.InvariantCulture, $"服务名称: {service.Name}")),
-        Loc.T(string.Create(CultureInfo.InvariantCulture, $"显示名称: {service.DisplayName}")),
+        Loc.T(string.Create(CultureInfo.InvariantCulture, $"服务名称: {Loc.Data(SensitiveDisplay.Text(model, service.Name))}")),
+        Loc.T(string.Create(CultureInfo.InvariantCulture, $"显示名称: {Loc.Data(SensitiveDisplay.Text(model, service.DisplayName))}")),
         Loc.T(string.Create(CultureInfo.InvariantCulture, $"状态: {Loc.T(ServiceViewLogic.StateText(service.Status))}")),
         Loc.T(string.Create(CultureInfo.InvariantCulture, $"启动类型: {ManagementUi.StartTypeText(service)}")),
         Loc.T(string.Create(CultureInfo.InvariantCulture, $"PID: {service.Pid?.ToString(CultureInfo.InvariantCulture) ?? "—"}")),
-        Loc.T(string.Create(CultureInfo.InvariantCulture, $"登录身份: {SensitiveDisplay.Text(model, service.Account ?? "—")}")),
-        Loc.T(string.Create(CultureInfo.InvariantCulture, $"路径: {SensitiveDisplay.Text(model, service.ImagePath ?? "—")}")),
-        Loc.T(string.Create(CultureInfo.InvariantCulture, $"描述: {service.Description ?? "—"}")),
-        Loc.T(string.Create(CultureInfo.InvariantCulture, $"依赖: {(service.Dependencies.Count == 0 ? "—" : string.Join(", ", service.Dependencies))}")),
-        Loc.T(string.Create(CultureInfo.InvariantCulture, $"被依赖: {(service.Dependents.Count == 0 ? "—" : string.Join(", ", service.Dependents))}")));
+        Loc.T(string.Create(CultureInfo.InvariantCulture, $"登录身份: {Loc.Data(SensitiveDisplay.Text(model, service.Account ?? "—"))}")),
+        Loc.T(string.Create(CultureInfo.InvariantCulture, $"路径: {Loc.Data(SensitiveDisplay.Text(model, service.ImagePath ?? "—"))}")),
+        Loc.T(string.Create(CultureInfo.InvariantCulture, $"描述: {Loc.Data(SensitiveDisplay.Text(model, service.Description ?? "—"))}")),
+        Loc.T(string.Create(CultureInfo.InvariantCulture, $"依赖: {Loc.Data(service.Dependencies.Count == 0 ? "—" : string.Join(", ", service.Dependencies))}")),
+        Loc.T(string.Create(CultureInfo.InvariantCulture, $"被依赖: {Loc.Data(service.Dependents.Count == 0 ? "—" : string.Join(", ", service.Dependents))}")));
 }

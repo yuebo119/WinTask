@@ -633,6 +633,28 @@ internal sealed class ProcessTablePainter
     private int _paintedHeatCells;
     private int _paintedImages;
     private int _paintedGlyphs;
+    private bool _cacheEnglish;
+    private bool _cacheSensitive;
+    private int _cacheViewVersion = -1;
+    private int _lastSectionDraggedCells;
+    private int _lastDataDraggedCells;
+    private double _lastDragOffset;
+
+    internal int LastSectionDraggedCells => _lastSectionDraggedCells;
+
+    internal int LastDataDraggedCells => _lastDataDraggedCells;
+
+    internal double LastDragOffsetX => _lastDragOffset;
+
+    internal int TextCacheCount => _textCache.Count;
+
+    internal int CellTextCacheCount => _cellTextCache.Count;
+
+    internal bool CacheUsesEnglish => _cacheEnglish;
+
+    internal bool CacheUsesSensitive => _cacheSensitive;
+
+    internal int CacheViewVersion => _cacheViewVersion;
 
     private static ParagraphStyle SingleLine(float size, FontWeight weight) => new()
     {
@@ -691,12 +713,29 @@ internal sealed class ProcessTablePainter
 
         ProcessTablePalette palette = ProcessTablePalette.Resolve(table.Dark, table.HighContrast, table.Accent);
         DrawingContext dc = ctx.DrawingContext;
+        bool english = Loc.IsEnglish;
+        bool sensitive = SensitiveDisplay.IsVisible(table.Model);
+        int viewVersion = table.BuildCount;
+        if (english != _cacheEnglish || sensitive != _cacheSensitive || viewVersion != _cacheViewVersion)
+        {
+            _cacheEnglish = english;
+            _cacheSensitive = sensitive;
+            _cacheViewVersion = viewVersion;
+            _textCache.Clear();
+            _textOrder.Clear();
+            _cellTextCache.Clear();
+            _cellTextOrder.Clear();
+        }
+
         dc.FillRect(box, palette.CardBg);
         table.LastHoverTooltipText = string.Empty;
         _paintedRows = 0;
         _paintedHeatCells = 0;
         _paintedImages = 0;
         _paintedGlyphs = 0;
+        _lastSectionDraggedCells = 0;
+        _lastDataDraggedCells = 0;
+        _lastDragOffset = table.DragColumnOffsetX;
 
         ProcessViewRow[] rows = table.Rows;
         if (rows.Length == 0)
@@ -747,25 +786,36 @@ internal sealed class ProcessTablePainter
 
             if (viewRow.IsSection)
             {
-                double sectionX = 0d;
+                double sectionContentX = 0d;
+                double sectionDragPreviewX = 0d;
+                double sectionDragWidth = 0d;
                 for (int c = 0; c < columns.Count; c++)
                 {
                     ProcessColumnKey key = columns[c];
                     double columnWidth = c < layout.Widths.Length ? layout.Widths[c] : 0d;
-                    if (columnWidth > 0 && sectionX < viewportWidth)
+                    if (dragKey is { } dragged && key == dragged)
                     {
-                        float visualX = (float)sectionX;
-                        if (key == ProcessColumnKey.Name)
-                        {
-                            DrawNameCell(dc, engine, palette, table, viewRow, visualX, y, (float)columnWidth, rowHeightF, isSelected, isHovered);
-                        }
-                        else if (IsHeatColumn(key))
-                        {
-                            DrawSectionMetricCell(dc, engine, palette, table, key, row, visualX, y, (float)columnWidth, rowHeightF, totalMemory);
-                        }
+                        sectionDragPreviewX = sectionContentX;
+                        sectionDragWidth = columnWidth;
+                    }
+                    else if (columnWidth > 0 && sectionContentX < viewportWidth)
+                    {
+                        DrawSectionCell(dc, engine, palette, table, viewRow, key, row, sectionContentX, y, columnWidth, rowHeightF, totalMemory, isSelected, isHovered);
                     }
 
-                    sectionX += columnWidth;
+                    sectionContentX += columnWidth;
+                }
+
+                if (dragKey is { } activeSectionDrag && sectionDragWidth > 0)
+                {
+                    double sectionDragX = sectionDragPreviewX + dragOffsetX;
+                    if (sectionDragX < viewportWidth)
+                    {
+                        var dragRect = new Rect((float)sectionDragX, y, (float)sectionDragWidth, rowHeightF);
+                        dc.FillRect(dragRect, rowBg);
+                        DrawSectionCell(dc, engine, palette, table, viewRow, activeSectionDrag, row, sectionDragX, y, sectionDragWidth, rowHeightF, totalMemory, isSelected, isHovered);
+                        _lastSectionDraggedCells++;
+                    }
                 }
 
                 continue;
@@ -819,6 +869,8 @@ internal sealed class ProcessTablePainter
                     {
                         DrawDataCell(dc, engine, palette, activeDrag, row, dragX, y, (float)dragWidth, rowHeightF, totalMemory, table);
                     }
+
+                    _lastDataDraggedCells++;
 
                     dc.FillRect(new Rect(dragX, y, 1f, rowHeightF), palette.Border);
                     dc.FillRect(new Rect(dragX + (float)dragWidth - 1f, y, 1f, rowHeightF), palette.Border);
@@ -1528,7 +1580,17 @@ internal sealed class ProcessTablePainter
                 break;
         }
 
-        var cacheKey = new CellTextKey(row.Key, row.Name, key, percent, showSensitive, number, number2, text);
+        var cacheKey = new CellTextKey(
+            row.Key,
+            row.Name,
+            key,
+            percent,
+            showSensitive,
+            _cacheEnglish,
+            _cacheViewVersion,
+            number,
+            number2,
+            text);
         if (_cellTextCache.TryGetValue(cacheKey, out string? cached))
         {
             return cached;
@@ -1577,6 +1639,8 @@ internal sealed class ProcessTablePainter
         ProcessColumnKey Column,
         bool Percent,
         bool ShowSensitive,
+        bool English,
+        int ViewVersion,
         double? Number,
         double? Number2,
         string? Text);
@@ -1664,6 +1728,33 @@ internal sealed class ProcessTablePainter
         dc.PaintLayout(text, new Point(left + 7f, centerY - text.Height * 0.5f), fg);
     }
 
+    private void DrawSectionCell(
+        DrawingContext dc,
+        TextEngine engine,
+        ProcessTablePalette palette,
+        ProcessTable table,
+        ProcessViewRow viewRow,
+        ProcessColumnKey key,
+        ProcessRowView row,
+        double x,
+        float y,
+        double columnWidth,
+        float rowHeight,
+        double totalMemory,
+        bool isSelected,
+        bool isHovered)
+    {
+        float visualX = (float)x;
+        if (key == ProcessColumnKey.Name)
+        {
+            DrawNameCell(dc, engine, palette, table, viewRow, visualX, y, (float)columnWidth, rowHeight, isSelected, isHovered);
+        }
+        else if (IsHeatColumn(key))
+        {
+            DrawSectionMetricCell(dc, engine, palette, table, key, row, visualX, y, (float)columnWidth, rowHeight, totalMemory);
+        }
+    }
+
     private void DrawNumericCell(
         DrawingContext dc,
         TextEngine engine,
@@ -1734,7 +1825,7 @@ internal sealed class ProcessTablePainter
     private TextLayout Layout(TextEngine engine, string text, byte style, float maxWidth)
     {
         int width = Math.Clamp((int)MathF.Round(maxWidth), 1, 4096);
-        var key = new TextKey(text, style, width);
+        var key = new TextKey(text, style, width, _cacheEnglish, _cacheSensitive, _cacheViewVersion);
         if (_textCache.TryGetValue(key, out TextLayout? cached))
         {
             return cached;
@@ -1752,7 +1843,13 @@ internal sealed class ProcessTablePainter
         return layout;
     }
 
-    private readonly record struct TextKey(string Text, byte Style, int Width);
+    private readonly record struct TextKey(
+        string Text,
+        byte Style,
+        int Width,
+        bool English,
+        bool ShowSensitive,
+        int ViewVersion);
 }
 
 internal static class DrawingContextTextExtensions

@@ -105,7 +105,7 @@ public static class ProcessColumnLayout
     public static double DefaultWidth(ProcessColumnKey key) => key switch
     {
         ProcessColumnKey.Name => DefaultNameMinWidth,
-        ProcessColumnKey.Status => 88,
+        ProcessColumnKey.Status => 128,
         ProcessColumnKey.Cpu => 104,
         ProcessColumnKey.CpuUtility => 110,
         ProcessColumnKey.Memory => 118,
@@ -139,7 +139,7 @@ public static class ProcessColumnLayout
     public static double MinWidth(ProcessColumnKey key) => key switch
     {
         ProcessColumnKey.Name => MinNameWidth,
-        ProcessColumnKey.Status => 52,
+        ProcessColumnKey.Status => 112,
         ProcessColumnKey.Cpu => 52,
         ProcessColumnKey.CpuUtility => 68,
         ProcessColumnKey.Memory => 60,

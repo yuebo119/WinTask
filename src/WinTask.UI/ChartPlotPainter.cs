@@ -174,27 +174,94 @@ internal sealed class ChartPlotPainter
             float plotW = Math.Max(1f, vbW - (padX * 2f));
             float plotH = Math.Max(1f, vbH - (padY * 2f));
             float baseline = (padY + plotH) * sy;
-            EnsureCapacity(count);
+            int maxPoints = Math.Clamp((int)Math.Ceiling(width), 48, 180);
+            EnsureCapacity(Math.Min(count, maxPoints) + 2);
             int cursor = 0;
             int segmentStart = 0;
-            for (int i = 0; i < count; i++)
+            if (count <= maxPoints)
             {
-                double? value = series[i];
-                if (IsInvalid(value))
+                for (int i = 0; i < count; i++)
                 {
-                    if (cursor > segmentStart)
+                    double? value = series[i];
+                    if (IsInvalid(value))
                     {
-                        FlushCoreSegment(dc, _points, segmentStart, cursor - segmentStart, baseline, style, sx, sy);
-                        segmentStart = cursor;
+                        if (cursor > segmentStart)
+                        {
+                            FlushCoreSegment(dc, _points, segmentStart, cursor - segmentStart, baseline, style, sx, sy);
+                            segmentStart = cursor;
+                        }
+
+                        continue;
                     }
 
-                    continue;
+                    AppendCorePoint(_points, ref cursor, i, value!.Value, count, padX, padY, plotW, plotH, sx, sy);
                 }
+            }
+            else
+            {
+                // A 300-point window rendered into a narrow logical core card only needs about two
+                // vertices per rendered DIP column. Buckets keep both the minimum and maximum sample
+                // (preserving peaks/valleys), and break the line when a bucket contains missing data
+                // instead of interpolating across gaps.
+                int buckets = Math.Max(1, maxPoints / 2);
+                for (int bucket = 0; bucket < buckets; bucket++)
+                {
+                    int from = (int)((long)bucket * count / buckets);
+                    int to = (int)((long)(bucket + 1) * count / buckets);
+                    bool hasInvalid = false;
+                    int minIndex = -1;
+                    int maxIndex = -1;
+                    double minValue = double.MaxValue;
+                    double maxValue = double.MinValue;
+                    for (int i = from; i < to; i++)
+                    {
+                        double? value = series[i];
+                        if (IsInvalid(value))
+                        {
+                            hasInvalid = true;
+                            continue;
+                        }
 
-                float x = (float)(padX + (count <= 1 ? plotW : plotW * i / (count - 1d))) * sx;
-                float clamped = (float)Math.Clamp(value!.Value / 100d, 0d, 1d);
-                float y = (float)(padY + plotH - (clamped * plotH)) * sy;
-                _points[cursor++] = new Point(x, y);
+                        double numeric = value!.Value;
+                        if (numeric < minValue)
+                        {
+                            minValue = numeric;
+                            minIndex = i;
+                        }
+
+                        if (numeric > maxValue)
+                        {
+                            maxValue = numeric;
+                            maxIndex = i;
+                        }
+                    }
+
+                    if (hasInvalid || minIndex < 0)
+                    {
+                        if (cursor > segmentStart)
+                        {
+                            FlushCoreSegment(dc, _points, segmentStart, cursor - segmentStart, baseline, style, sx, sy);
+                            segmentStart = cursor;
+                        }
+
+                        continue;
+                    }
+
+                    if (minIndex == maxIndex)
+                    {
+                        AppendCorePoint(_points, ref cursor, minIndex, minValue, count, padX, padY, plotW, plotH, sx, sy);
+                    }
+                    else if (minIndex < maxIndex)
+                    {
+                        AppendCorePoint(_points, ref cursor, minIndex, minValue, count, padX, padY, plotW, plotH, sx, sy);
+                        AppendCorePoint(_points, ref cursor, maxIndex, maxValue, count, padX, padY, plotW, plotH, sx, sy);
+                    }
+                    else
+                    {
+                        AppendCorePoint(_points, ref cursor, maxIndex, maxValue, count, padX, padY, plotW, plotH, sx, sy);
+                        AppendCorePoint(_points, ref cursor, minIndex, minValue, count, padX, padY, plotW, plotH, sx, sy);
+                    }
+                }
             }
 
             if (cursor > segmentStart)
@@ -204,6 +271,25 @@ internal sealed class ChartPlotPainter
         }
 
         dc.Restore();
+    }
+
+    private static void AppendCorePoint(
+        Point[] points,
+        ref int cursor,
+        int index,
+        double value,
+        int count,
+        float padX,
+        float padY,
+        float plotW,
+        float plotH,
+        float sx,
+        float sy)
+    {
+        float x = (float)(padX + (count <= 1 ? plotW : plotW * index / (count - 1d))) * sx;
+        float clamped = (float)Math.Clamp(value / 100d, 0d, 1d);
+        float y = (float)(padY + plotH - (clamped * plotH)) * sy;
+        points[cursor++] = new Point(x, y);
     }
 
     private void PaintSeries(

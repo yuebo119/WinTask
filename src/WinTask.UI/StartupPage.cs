@@ -345,16 +345,16 @@ public sealed class StartupPage : Component
         {
             new("状态", Loc.T(StartupViewLogic.StatusText(item))),
             new("作用域", Loc.T(StartupViewLogic.LocationScopeText(item))),
-            new("启动影响", ImpactText(model, item.Id)),
+            new("启动影响", Loc.T(ImpactText(model, item.Id))),
         };
         if (item.RequiresAdmin)
         {
-            fields.Add(new("所需权限", "管理员（按次 UAC）"));
+            fields.Add(new("所需权限", Loc.T("管理员（按次 UAC）")));
         }
 
         if (!string.IsNullOrWhiteSpace(item.Signature))
         {
-            fields.Add(new("签名", item.Signature!));
+            fields.Add(new("签名", Loc.T(item.Signature!)));
         }
 
         fields.Add(new("命令", SensitiveDisplay.Text(model, string.IsNullOrWhiteSpace(item.Command) ? "—" : item.Command), Mono: true));
@@ -369,7 +369,7 @@ public sealed class StartupPage : Component
         cell.Attributes["role"] = "gridcell";
         cell.Children.Add(UiKit.ProcessIcon(ResolveIcon(model, item), item.Name, item.Id));
         var text = new Div { Class = "wt-mt-name-text" };
-        text.Children.Add(new Text(item.Name) { Class = "wt-mt-name" });
+        text.Children.Add(new Text(Loc.Protected(item.Name)) { Class = "wt-mt-name" });
         if (item.IsInvalid)
         {
             text.Children.Add(new Text("已失效") { Class = "wt-mt-sub wt-mt-invalid" });
@@ -411,7 +411,8 @@ public sealed class StartupPage : Component
     {
         var cell = new Div { Class = "wt-mt-cell" };
         cell.Attributes["role"] = "gridcell";
-        cell.Attributes["title"] = StartupViewLogic.LocationScopeText(item) + (string.IsNullOrEmpty(item.LocationDetail) ? string.Empty : " · " + SensitiveDisplay.Text(model, item.LocationDetail));
+        cell.Attributes["title"] = Loc.T(StartupViewLogic.LocationScopeText(item))
+            + (string.IsNullOrEmpty(item.LocationDetail) ? string.Empty : " · " + Loc.Protected(SensitiveDisplay.Text(model, item.LocationDetail)));
         cell.Children.Add(new Text(StartupViewLogic.LocationScopeText(item)) { Class = "wt-mt-scope" });
         if (item.RequiresAdmin)
         {
@@ -485,9 +486,11 @@ public sealed class StartupPage : Component
         }
 
         Node icon = UiKit.ProcessIcon(ResolveIcon(model, item), item.Name, item.Id, large: true);
+        string subtitle = "启动项 · " + StartupViewLogic.LocationScopeText(item)
+            + (string.IsNullOrWhiteSpace(item.Publisher) ? string.Empty : " · " + Loc.Data(item.Publisher));
         Node header = ManagementUi.SheetHeader(
-            item.Name,
-            "启动项 · " + StartupViewLogic.LocationScopeText(item) + (string.IsNullOrWhiteSpace(item.Publisher) ? string.Empty : " · " + item.Publisher),
+            Loc.Protected(item.Name),
+            Loc.T(subtitle),
             badges,
             model.CloseStartupDetail,
             icon);
@@ -541,13 +544,13 @@ public sealed class StartupPage : Component
         var identity = new Div { Class = "wt-sheet-card" };
         identity.Children.Add(ManagementUi.SheetCardHead("启动项", "配置与状态"));
         var kv = new Div { Class = "wt-kv-list" };
-        kv.Children.Add(UiKit.Kv("名称", item.Name));
-        kv.Children.Add(UiKit.Kv("发布者", item.Publisher));
-        kv.Children.Add(UiKit.Kv("签名", item.Signature));
-        kv.Children.Add(UiKit.Kv("状态", item.IsEnabled ? "已启用" : "已禁用"));
-        kv.Children.Add(UiKit.Kv("位置", StartupViewLogic.LocationKindText(item.Location)));
-        kv.Children.Add(UiKit.Kv("作用域", StartupViewLogic.LocationScopeText(item)));
-        kv.Children.Add(UiKit.Kv("所需权限", item.RequiresAdmin ? "管理员（按次 UAC）" : "标准权限"));
+        kv.Children.Add(UiKit.Kv("名称", Loc.Protected(item.Name)));
+        kv.Children.Add(UiKit.Kv("发布者", Loc.Protected(item.Publisher)));
+        kv.Children.Add(UiKit.Kv("签名", Loc.T(item.Signature ?? "—")));
+        kv.Children.Add(UiKit.Kv("状态", Loc.T(item.IsEnabled ? "已启用" : "已禁用")));
+        kv.Children.Add(UiKit.Kv("位置", Loc.T(StartupViewLogic.LocationKindText(item.Location))));
+        kv.Children.Add(UiKit.Kv("作用域", Loc.T(StartupViewLogic.LocationScopeText(item))));
+        kv.Children.Add(UiKit.Kv("所需权限", Loc.T(item.RequiresAdmin ? "管理员（按次 UAC）" : "标准权限")));
         kv.Children.Add(UiKit.Kv("启动影响", ImpactDetailText(model, item.Id)));
         identity.Children.Add(kv);
         body.Add(identity);
@@ -555,14 +558,14 @@ public sealed class StartupPage : Component
         var commandCard = new Div { Class = "wt-sheet-card" };
         commandCard.Children.Add(ManagementUi.SheetCardHead("位置与命令", "启动来源与命令"));
         var commandKv = new Div { Class = "wt-kv-list" };
-        commandKv.Children.Add(UiKit.Kv("位置详情", SensitiveDisplay.Text(model, item.LocationDetail), "mono"));
-        commandKv.Children.Add(UiKit.Kv("注册表路径", SensitiveDisplay.Text(model, item.RegistryPath is null ? null : item.RegistryHive + "\\" + item.RegistryPath), "mono"));
-        commandKv.Children.Add(UiKit.Kv("值名称", item.ValueName, "mono"));
-        commandKv.Children.Add(UiKit.Kv("快捷方式/文件", SensitiveDisplay.Text(model, item.FilePath), "mono"));
-        commandKv.Children.Add(UiKit.Kv("计划任务", SensitiveDisplay.Text(model, item.TaskPath), "mono"));
-        commandKv.Children.Add(UiKit.Kv("应用包", item.PackageFamilyName, "mono"));
-        commandKv.Children.Add(UiKit.Kv("命令", SensitiveDisplay.Text(model, item.Command), "mono"));
-        commandKv.Children.Add(UiKit.Kv("可执行文件", SensitiveDisplay.Text(model, item.TargetPath), "mono"));
+        commandKv.Children.Add(UiKit.Kv("位置详情", Loc.Protected(SensitiveDisplay.Text(model, item.LocationDetail)), "mono"));
+        commandKv.Children.Add(UiKit.Kv("注册表路径", Loc.Protected(SensitiveDisplay.Text(model, item.RegistryPath is null ? null : item.RegistryHive + "\\" + item.RegistryPath)), "mono"));
+        commandKv.Children.Add(UiKit.Kv("值名称", Loc.Protected(item.ValueName), "mono"));
+        commandKv.Children.Add(UiKit.Kv("快捷方式/文件", Loc.Protected(SensitiveDisplay.Text(model, item.FilePath)), "mono"));
+        commandKv.Children.Add(UiKit.Kv("计划任务", Loc.Protected(SensitiveDisplay.Text(model, item.TaskPath)), "mono"));
+        commandKv.Children.Add(UiKit.Kv("应用包", Loc.Protected(item.PackageFamilyName), "mono"));
+        commandKv.Children.Add(UiKit.Kv("命令", Loc.Protected(SensitiveDisplay.Text(model, item.Command)), "mono"));
+        commandKv.Children.Add(UiKit.Kv("可执行文件", Loc.Protected(SensitiveDisplay.Text(model, item.TargetPath)), "mono"));
         commandCard.Children.Add(commandKv);
         body.Add(commandCard);
 

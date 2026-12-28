@@ -69,9 +69,11 @@ public sealed class ProcessTable : Component
     private readonly StringBuilder _a11yBuilder = new(256);
     private ProcessSort _headerSort;
     private LanguagePreference _boundLanguage;
+    private bool _boundShowSensitive;
     private readonly Ref<Element>[] _ghostRefs = new Ref<Element>[64];
     private readonly Ref<Element>[] _headTipRefs = new Ref<Element>[64];
     private readonly Ref<Element>[] _headCellRefs = new Ref<Element>[64];
+    private readonly Ref<Element>[] _resizerRefs = new Ref<Element>[64];
     private List<ProcessColumnKey>? _dragPreviewColumns;
     private readonly Ref<Element> _insertRef = new();
     private readonly Ref<Element> _resizeGuideRef = new();
@@ -104,6 +106,7 @@ public sealed class ProcessTable : Component
             _ghostRefs[i] = new Ref<Element>();
             _headTipRefs[i] = new Ref<Element>();
             _headCellRefs[i] = new Ref<Element>();
+            _resizerRefs[i] = new Ref<Element>();
         }
     }
 
@@ -295,7 +298,9 @@ public sealed class ProcessTable : Component
 
     internal int HoverRowIndex => _hoverRowIndex;
 
-    public int BuildCount => _buildCount;
+    internal int BuildCount => _buildCount;
+
+    internal ProcessTablePainter Painter => _painter;
 
     protected override string GlobalStyleSheet => ShellStyles.Css;
 
@@ -744,15 +749,34 @@ public sealed class ProcessTable : Component
         return label;
     }
 
-    private static ulong ComputeAriaSignature(ProcessViewRow viewRow)
+    private ulong ComputeAriaSignature(ProcessViewRow viewRow)
     {
         var first = new HashCode();
         first.Add(0x51A7E3);
         AddAriaSignature(ref first, viewRow);
+        first.Add(ComputeAriaContextSignature());
         var second = new HashCode();
         second.Add(0x9E3779B9);
         AddAriaSignature(ref second, viewRow);
+        second.Add(ComputeAriaContextSignature());
         return ((ulong)(uint)first.ToHashCode() << 32) | (uint)second.ToHashCode();
+    }
+
+    private ulong ComputeAriaContextSignature()
+    {
+        var hash = new HashCode();
+        hash.Add(Loc.IsEnglish);
+        hash.Add(ResourcePercentMode);
+        hash.Add(TotalMemoryBytes);
+        hash.Add(TotalNetworkCapacityMbps);
+        hash.Add(SensitiveDisplay.IsVisible(Model));
+        hash.Add(Columns.Count);
+        for (int i = 0; i < Columns.Count; i++)
+        {
+            hash.Add((int)Columns[i]);
+        }
+
+        return (uint)hash.ToHashCode();
     }
 
     private static void AddAriaSignature(ref HashCode hash, ProcessViewRow viewRow)
@@ -880,7 +904,7 @@ public sealed class ProcessTable : Component
                 }
                 else
                 {
-                    ProcessCellFormatter.AppendText(builder, key, row, groupMode, TotalMemoryBytes, TotalNetworkCapacityMbps);
+                    AppendAriaColumnValue(builder, row, key, groupMode);
                 }
 
                 if (groupPercentMode && key == ProcessColumnKey.Disk)
@@ -931,7 +955,7 @@ public sealed class ProcessTable : Component
             }
             else
             {
-                ProcessCellFormatter.AppendText(builder, key, row, mode, TotalMemoryBytes, TotalNetworkCapacityMbps);
+                AppendAriaColumnValue(builder, row, key, mode);
             }
 
             if (percentMode && key == ProcessColumnKey.Disk)
@@ -958,6 +982,17 @@ public sealed class ProcessTable : Component
         }
 
         return builder.ToString();
+    }
+
+    private void AppendAriaColumnValue(StringBuilder builder, ProcessRowView row, ProcessColumnKey key, ResourceDisplayMode mode)
+    {
+        string value = ProcessCellFormatter.Text(key, row, mode, TotalMemoryBytes, TotalNetworkCapacityMbps);
+        if (!SensitiveDisplay.IsVisible(Model) && key is ProcessColumnKey.Path or ProcessColumnKey.CommandLine or ProcessColumnKey.UserName)
+        {
+            value = SensitiveDisplay.Text(false, value);
+        }
+
+        builder.Append(value);
     }
 
     private static void AppendAccessibleName(StringBuilder builder, ProcessRowView row)
@@ -1009,7 +1044,8 @@ public sealed class ProcessTable : Component
         bool rowCountChanged = Rows.Length != rows.Length;
         bool sortChanged = !_headerSort.Equals(ui.Sort);
         bool languageChanged = _boundLanguage != model.Settings.Language.Preference;
-        if (modelChanged || columnsChanged || widthsChanged || rowHeightChanged || rowCountChanged || sortChanged || languageChanged)
+        bool sensitiveChanged = _boundShowSensitive != SensitiveDisplay.IsVisible(model);
+        if (modelChanged || columnsChanged || widthsChanged || rowHeightChanged || rowCountChanged || sortChanged || languageChanged || sensitiveChanged)
         {
             bool rowsRefChanged = !ReferenceEquals(Rows, rows);
             AssignProps(model, rows, ui.Search, columns, ui.ColumnWidths, ui.Selected, rowHeight, summary, totalMemoryBytes,
@@ -1024,6 +1060,7 @@ public sealed class ProcessTable : Component
             _paintVersion++;
             _headerSort = ui.Sort;
             _boundLanguage = model.Settings.Language.Preference;
+            _boundShowSensitive = SensitiveDisplay.IsVisible(model);
             if (columnsChanged || widthsChanged)
             {
                 ApplyLayoutOverride(CurrentViewportWidth());
@@ -1044,6 +1081,7 @@ public sealed class ProcessTable : Component
         bool resourceModeChanged = ResourcePercentMode != (ui.ResourceMode == ResourceDisplayMode.Percent);
         bool totalMemoryChanged = !TotalMemoryBytes.Equals(totalMemoryBytes);
         bool totalNetworkChanged = !TotalNetworkCapacityMbps.Equals(totalNetworkCapacityMbps);
+        bool sensitiveDisplayChanged = sensitiveChanged;
 
         AssignProps(model, rows, ui.Search, columns, ui.ColumnWidths, ui.Selected, rowHeight, summary, totalMemoryBytes,
             ui.ResourceMode == ResourceDisplayMode.Percent, totalNetworkCapacityMbps, ui.IconRevision, dark, highContrast, accent);
@@ -1058,13 +1096,13 @@ public sealed class ProcessTable : Component
             _summaryRevision.Value++;
         }
 
-        if (rowsChanged || searchChanged || selectedChanged || resourceModeChanged || totalMemoryChanged || totalNetworkChanged)
+        if (rowsChanged || searchChanged || selectedChanged || resourceModeChanged || totalMemoryChanged || totalNetworkChanged || sensitiveDisplayChanged)
         {
             UpdateSemanticRows(force: true);
         }
 
         if (rowsChanged || searchChanged || selectedChanged || iconChanged || darkChanged || contrastChanged || accentChanged
-            || resourceModeChanged || totalMemoryChanged || totalNetworkChanged)
+            || resourceModeChanged || totalMemoryChanged || totalNetworkChanged || sensitiveDisplayChanged)
         {
             _paintVersion++;
             InvalidateSurface();
@@ -1090,16 +1128,19 @@ public sealed class ProcessTable : Component
         bool highContrast,
         AccentColor accent)
     {
+        bool sensitiveVisible = SensitiveDisplay.IsVisible(model);
         bool regionChanged = !string.Equals(SearchText, searchText, StringComparison.Ordinal)
             || !ColumnsEqual(Columns, columns)
             || ResourcePercentMode != resourcePercentMode
             || !TotalMemoryBytes.Equals(totalMemoryBytes)
-            || !TotalNetworkCapacityMbps.Equals(totalNetworkCapacityMbps);
+            || !TotalNetworkCapacityMbps.Equals(totalNetworkCapacityMbps)
+            || _boundShowSensitive != sensitiveVisible;
         if (regionChanged)
         {
             InvalidateAriaLabelCache();
         }
 
+        _boundShowSensitive = sensitiveVisible;
         Model = model;
         Rows = rows;
         SearchText = searchText;
@@ -1326,6 +1367,7 @@ public sealed class ProcessTable : Component
         var resizer = new Div
         {
             Class = "wt-col-resizer",
+            Ref = _resizerRefs[(int)key],
             TabIndex = 0,
             Role = Role.Separator,
             AriaLabel = string.Create(CultureInfo.InvariantCulture, $"调整{ProcessColumnLayout.ShortTitle(key)}列宽，当前 {width:0} 像素"),
@@ -2486,6 +2528,7 @@ public sealed class ProcessTable : Component
         _rootRef.Current?.SetStyleOverride("--wt-minw", null);
         _activeLayout = null;
         _headerLayout = null;
+        UpdateResizerAria(key, WidthFor(key));
         ApplyLayoutOverride(CurrentViewportWidth());
     }
 
@@ -2502,12 +2545,27 @@ public sealed class ProcessTable : Component
         return -1;
     }
 
+    private void UpdateResizerAria(ProcessColumnKey key, double width)
+    {
+        if (_resizerRefs[(int)key].Current is not { } resizer)
+        {
+            return;
+        }
+
+        string widthText = Math.Max(0d, Math.Round(width)).ToString("0", CultureInfo.InvariantCulture);
+        resizer.SetAttributeOverride("aria-valuenow", widthText);
+        resizer.SetAttributeOverride(
+            "aria-label",
+            Loc.T(string.Create(CultureInfo.InvariantCulture, $"调整{ProcessColumnLayout.ShortTitle(key)}列宽，当前 {width:0} 像素")));
+    }
+
     private double WidthFor(ProcessColumnKey key) => Widths.TryGetValue(key, out double custom)
         ? custom
         : ProcessColumnLayout.DefaultWidth(key);
 
     private void UpdateResizeGuide(ProcessColumnKey key, double width)
     {
+        UpdateResizerAria(key, width);
         if (_resizeGuideRef.Current is not { } guide)
         {
             return;

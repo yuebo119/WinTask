@@ -5588,7 +5588,7 @@ public sealed class PerformancePage : Component
                             Class = "wt-bt-device-text",
                             Children =
                             [
-                                new Text(device.Name) { Class = "wt-bt-device-name" },
+                                new Text(Loc.Protected(device.Name)) { Class = "wt-bt-device-name" },
                                 new Div
                                 {
                                     Class = "wt-bt-device-meta",

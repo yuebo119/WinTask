@@ -15,17 +15,44 @@ namespace WinTask.UI;
 public static class Loc
 {
     private const string ResourceName = "WinTask.UI.en.txt";
+    private const char DataStart = '\uE000';
+    private const char DataEnd = '\uE001';
+    private const char UiStart = '\uE004';
+    private const char UiEnd = '\uE005';
     private static readonly object Gate = new();
     private static readonly Dictionary<string, string> Exact = new(StringComparer.Ordinal);
     private static readonly List<TemplateRule> Templates = [];
     private static readonly Dictionary<char, List<TemplateRule>> FirstCharTemplates = new();
     private static readonly List<TemplateRule> PrefixlessTemplates = [];
-    private static readonly Dictionary<string, string> ResultCache = new(StringComparer.Ordinal);
+    private static readonly Dictionary<TranslationKey, string> ResultCache = new();
     private const int MaxResultCacheEntries = 8192;
-    private static bool _loaded;
+    private readonly record struct TranslationKey(string Text, bool English);
+    private static volatile bool _loaded;
     private static bool _english;
 
     public static bool IsEnglish => System.Threading.Volatile.Read(ref _english);
+
+    /// <summary>Marks a value as opaque data; template matching preserves it verbatim.</summary>
+    public static string Data(string? value) =>
+        string.IsNullOrEmpty(value) ? value ?? string.Empty : DataStart + EscapeMarker(value) + DataEnd;
+
+    /// <summary>Wraps data stored in UI nodes only while English translation traversal is active.</summary>
+    public static string Protected(string? value) => IsEnglish ? Data(value) : value ?? string.Empty;
+
+    /// <summary>Marks a template hole as UI text that should be translated recursively.</summary>
+    public static string Ui(string? value) =>
+        string.IsNullOrEmpty(value) ? value ?? string.Empty : UiStart + EscapeMarker(value) + UiEnd;
+
+    internal static int CacheEntryCount
+    {
+        get
+        {
+            lock (Gate)
+            {
+                return ResultCache.Count;
+            }
+        }
+    }
 
     public static bool Resolve(LanguagePreference preference) => preference switch
     {
@@ -34,13 +61,31 @@ public static class Loc
         _ => !CultureInfo.CurrentUICulture.TwoLetterISOLanguageName.Equals("zh", StringComparison.OrdinalIgnoreCase),
     };
 
-    public static void Use(LanguagePreference preference) => System.Threading.Volatile.Write(ref _english, Resolve(preference));
+    public static void Use(LanguagePreference preference)
+    {
+        bool next = Resolve(preference);
+        if (System.Threading.Volatile.Read(ref _english) == next)
+        {
+            return;
+        }
+
+        System.Threading.Volatile.Write(ref _english, next);
+        lock (Gate)
+        {
+            ResultCache.Clear();
+        }
+    }
 
     public static string TranslateFor(LanguagePreference preference, string text)
     {
-        if (string.IsNullOrEmpty(text) || !Resolve(preference))
+        if (string.IsNullOrEmpty(text))
         {
             return text;
+        }
+
+        if (!Resolve(preference))
+        {
+            return StripMarkers(text);
         }
 
         EnsureLoaded();
@@ -50,29 +95,29 @@ public static class Loc
     public static string ChartAria(string title, int seconds)
     {
         string titleText = Translate(title);
-        return _english
+        return IsEnglish
             ? titleText + " " + seconds.ToString(CultureInfo.InvariantCulture) + "s chart"
             : title + " " + seconds.ToString(CultureInfo.InvariantCulture) + " 秒图表";
     }
 
     public static string T(string text, string? context = null)
     {
-        if (!_english || string.IsNullOrEmpty(text))
+        if (!IsEnglish || string.IsNullOrEmpty(text))
         {
-            return text;
+            return StripMarkers(text);
         }
 
         if (!string.IsNullOrEmpty(context))
         {
             string scopedInput = "[" + context + "] " + text;
             string scoped = TranslateInternal(scopedInput, 0);
-            if (!string.Equals(scoped, scopedInput, StringComparison.Ordinal))
+            if (!string.Equals(StripMarkers(scoped), StripMarkers(scopedInput), StringComparison.Ordinal))
             {
                 return scoped;
             }
         }
 
-        return Translate(text);
+        return TranslateInternal(text, 0);
     }
 
     public static string Translate(string text)
@@ -207,8 +252,96 @@ public static class Loc
         }
     }
 
+    private static string EscapeMarker(string value)
+    {
+        if (!HasBoundaryMarker(value))
+        {
+            return value;
+        }
+
+        return value
+            .Replace(DataStart, '\uE002')
+            .Replace(DataEnd, '\uE003')
+            .Replace(UiStart, '\uE006')
+            .Replace(UiEnd, '\uE007');
+    }
+
+    private static string UnescapeMarker(string value)
+    {
+        if (value.IndexOf('\uE002') < 0
+            && value.IndexOf('\uE003') < 0
+            && value.IndexOf('\uE006') < 0
+            && value.IndexOf('\uE007') < 0)
+        {
+            return value;
+        }
+
+        return value
+            .Replace('\uE002', DataStart)
+            .Replace('\uE003', DataEnd)
+            .Replace('\uE006', UiStart)
+            .Replace('\uE007', UiEnd);
+    }
+
+    private static bool HasBoundaryMarker(string text) =>
+        text.IndexOf(DataStart) >= 0
+        || text.IndexOf(DataEnd) >= 0
+        || text.IndexOf(UiStart) >= 0
+        || text.IndexOf(UiEnd) >= 0;
+
+    private static bool IsSingleWrapped(string text, char start, char end, out string inner)
+    {
+        if (text.Length >= 2 && text[0] == start && text[^1] == end
+            && text.IndexOf(start, 1) < 0 && text.IndexOf(end, 0, text.Length - 1) < 0)
+        {
+            inner = UnescapeMarker(text[1..^1]);
+            return true;
+        }
+
+        inner = string.Empty;
+        return false;
+    }
+
+    private static string StripMarkers(string text)
+    {
+        if (!HasBoundaryMarker(text))
+        {
+            return text;
+        }
+
+        var builder = new StringBuilder(text.Length);
+        for (int i = 0; i < text.Length; i++)
+        {
+            char c = text[i];
+            if (c is DataStart or DataEnd or UiStart or UiEnd)
+            {
+                continue;
+            }
+
+            builder.Append(c);
+        }
+
+        return UnescapeMarker(builder.ToString());
+    }
+
     private static string TranslateInternal(string text, int depth)
     {
+        if (string.IsNullOrEmpty(text))
+        {
+            return text;
+        }
+
+        // The generic data boundary: marked values bypass exact/template translation entirely.
+        if (IsSingleWrapped(text, DataStart, DataEnd, out string data))
+        {
+            return data;
+        }
+
+        if (IsSingleWrapped(text, UiStart, UiEnd, out string ui))
+        {
+            return depth < 2 ? TranslateInternal(ui, depth + 1) : ui;
+        }
+
         if (Exact.TryGetValue(text, out string? exact))
         {
             return exact;
@@ -218,7 +351,7 @@ public static class Loc
         {
             lock (Gate)
             {
-                if (ResultCache.TryGetValue(text, out string? cached))
+                if (ResultCache.TryGetValue(new TranslationKey(text, true), out string? cached))
                 {
                     return cached;
                 }
@@ -227,6 +360,7 @@ public static class Loc
 
         if (TryTranslateTemplate(text, depth, out string templateResult))
         {
+            templateResult = StripMarkers(templateResult);
             if (depth == 0)
             {
                 CacheResult(text, templateResult);
@@ -235,27 +369,13 @@ public static class Loc
             return templateResult;
         }
 
+        string untouched = StripMarkers(text);
         if (depth == 0)
         {
-            CacheResult(text, text);
+            CacheResult(text, untouched);
         }
 
-        return text;
-    }
-
-    /// <summary>
-    /// Applies template rules only (never exact-dictionary matches) to captured hole payloads:
-    /// nested message fragments containing units still translate, while arbitrary data values
-    /// such as process/device names or paths pass through verbatim.
-    /// </summary>
-    private static string TranslateTemplateOnly(string text, int depth)
-    {
-        if (string.IsNullOrEmpty(text) || depth >= 2)
-        {
-            return text;
-        }
-
-        return TryTranslateTemplate(text, depth, out string result) ? result : text;
+        return untouched;
     }
 
     private static bool TryTranslateTemplate(string text, int depth, out string result)
@@ -328,7 +448,7 @@ public static class Loc
                 ResultCache.Clear();
             }
 
-            ResultCache[input] = result;
+            ResultCache[new TranslationKey(input, true)] = result;
         }
     }
 
@@ -457,13 +577,11 @@ public static class Loc
     {
         private readonly string[] _literals;
         private readonly string _template;
-        private readonly bool _dataHoles;
 
-        private TemplateRule(string[] literals, string template, bool dataHoles)
+        private TemplateRule(string[] literals, string template)
         {
             _literals = literals;
             _template = template;
-            _dataHoles = dataHoles;
             int total = 0;
             for (int i = 0; i < literals.Length; i++)
             {
@@ -514,17 +632,7 @@ public static class Loc
                 return null;
             }
 
-            // Messages whose holes carry process/device/version names or search payload data must
-            // not run exact-dictionary translation on the captured value (E13). Other templates
-            // (labels, units, column names) legitimately translate nested known phrases.
-            bool dataHoles = key.StartsWith("发现新版本 ", StringComparison.Ordinal)
-                || key.Contains("包含 {", StringComparison.Ordinal)
-                || key.StartsWith("对 {name}", StringComparison.Ordinal)
-                || key.StartsWith("将 {name}", StringComparison.Ordinal)
-                || key.StartsWith("将恢复 {name}", StringComparison.Ordinal)
-                || key.StartsWith("将暂停 {name}", StringComparison.Ordinal)
-                || key.StartsWith("将结束 ", StringComparison.Ordinal);
-            return new TemplateRule(literals.ToArray(), value, dataHoles);
+            return new TemplateRule(literals.ToArray(), value);
         }
 
         public bool TryApply(string input, int depth, out string result)
@@ -622,11 +730,22 @@ public static class Loc
                     {
                         int start = bounds[index * 2];
                         int end = bounds[(index * 2) + 1];
-                        // Hole values may be data (process names, paths, device names) or nested
-                        // message fragments. Pure separator templates allow exact lexical
-                        // translation; fixed-text message templates never translate holes as data.
+                        // Data marked with Loc.Data(...) always bypasses translation. Unmarked holes
+                        // preserve the existing nested UI behavior (status/scope labels etc.).
                         string hole = input.Substring(start, end - start);
-                        builder.Append(_dataHoles ? TranslateTemplateOnly(hole, depth) : TranslateInternal(hole, depth));
+                        if (IsSingleWrapped(hole, DataStart, DataEnd, out string dataHole))
+                        {
+                            builder.Append(dataHole);
+                        }
+                        else if (IsSingleWrapped(hole, UiStart, UiEnd, out string uiHole))
+                        {
+                            builder.Append(depth < 2 ? TranslateInternal(uiHole, depth + 1) : uiHole);
+                        }
+                        else
+                        {
+                            builder.Append(TranslateInternal(hole, depth));
+                        }
+
                         i = j;
                         continue;
                     }

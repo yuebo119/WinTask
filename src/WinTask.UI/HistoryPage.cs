@@ -504,10 +504,10 @@ public sealed class HistoryPage : Component
                 Class = "wt-hist-row",
                 Role = Role.Row,
                 TabIndex = 0,
-                AriaLabel = process.Name + " " + Loc.T("平均 CPU") + " " + MetricFormatter.FormatPercent(process.AverageCpuPercent),
+                AriaLabel = Loc.Protected(process.Name) + " " + Loc.T("平均 CPU") + " " + MetricFormatter.FormatPercent(process.AverageCpuPercent),
                 Children =
                 [
-                    new Span { Class = "wt-hist-cell name", Children = [new Text(process.Name)] },
+                    new Span { Class = "wt-hist-cell name", Children = [new Text(Loc.Protected(process.Name))] },
                     new Div { Class = "wt-hist-cell spark", Children = [spark] },
                     new Span(MetricFormatter.FormatPercent(process.AverageCpuPercent)) { Class = "wt-hist-cell num" },
                     new Span(trendText) { Class = "wt-hist-cell num delta" + trendClass },

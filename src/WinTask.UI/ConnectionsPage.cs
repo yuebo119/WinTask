@@ -572,11 +572,11 @@ public sealed class ConnectionsPage : Component
         cell.Attributes["role"] = "gridcell";
         cell.Children.Add(UiKit.ProcessIcon(ResolveIcon(model, connection), title, connection.ProcessName));
         var text = new Div { Class = "wt-mt-name-text" };
-        text.Children.Add(new Text(title) { Class = "wt-mt-name" });
+        text.Children.Add(new Text(Loc.Protected(title)) { Class = "wt-mt-name" });
         string? subtitle = ProcessNameUi.ConnectionSubtitle(connection, SensitiveDisplay.IsVisible(model));
         if (!string.IsNullOrWhiteSpace(subtitle))
         {
-            text.Children.Add(new Text(subtitle!) { Class = "wt-mt-sub" });
+            text.Children.Add(new Text(Loc.Protected(subtitle)) { Class = "wt-mt-sub" });
         }
 
         cell.Children.Add(text);
@@ -753,12 +753,12 @@ public sealed class ConnectionsPage : Component
             Loc.T(ConnectionViewLogic.StateText(c)));
 
     private static string BuildConnectionDetailText(AppModel model, ConnectionInfo c) => string.Join('\n',
-        Loc.T(string.Create(CultureInfo.InvariantCulture, $"进程: {ProcessNameUi.ConnectionTitle(c)}")),
-        Loc.T(string.Create(CultureInfo.InvariantCulture, $"可执行文件: {c.ProcessName}")),
+        Loc.T(string.Create(CultureInfo.InvariantCulture, $"进程: {Loc.Data(ProcessNameUi.ConnectionTitle(c))}")),
+        Loc.T(string.Create(CultureInfo.InvariantCulture, $"可执行文件: {Loc.Data(c.ProcessName)}")),
         Loc.T(string.Create(CultureInfo.InvariantCulture, $"PID: {c.Pid}")),
         Loc.T(string.Create(CultureInfo.InvariantCulture, $"协议: {ConnectionViewLogic.ProtocolText(c)} / {(c.Family == ConnectionAddressFamily.IPv6 ? "IPv6" : "IPv4")}")),
-        Loc.T(string.Create(CultureInfo.InvariantCulture, $"本地地址: {SensitiveDisplay.Text(model, c.LocalAddress + ":" + c.LocalPort.ToString(CultureInfo.InvariantCulture))}")),
-        Loc.T(string.Create(CultureInfo.InvariantCulture, $"远端地址: {(c.RemotePort == 0 ? "—" : SensitiveDisplay.Text(model, c.RemoteAddress + ":" + c.RemotePort.ToString(CultureInfo.InvariantCulture)))}")),
+        Loc.T(string.Create(CultureInfo.InvariantCulture, $"本地地址: {Loc.Data(SensitiveDisplay.Text(model, c.LocalAddress + ":" + c.LocalPort.ToString(CultureInfo.InvariantCulture)))}")),
+        Loc.T(string.Create(CultureInfo.InvariantCulture, $"远端地址: {Loc.Data(c.RemotePort == 0 ? "—" : SensitiveDisplay.Text(model, c.RemoteAddress + ":" + c.RemotePort.ToString(CultureInfo.InvariantCulture)))}")),
         Loc.T(string.Create(CultureInfo.InvariantCulture, $"状态: {Loc.T(ConnectionViewLogic.StateText(c))}")),
-        Loc.T(string.Create(CultureInfo.InvariantCulture, $"路径: {SensitiveDisplay.Text(model, c.ProcessPath ?? "—")}")));
+        Loc.T(string.Create(CultureInfo.InvariantCulture, $"路径: {Loc.Data(SensitiveDisplay.Text(model, c.ProcessPath ?? "—"))}")));
 }

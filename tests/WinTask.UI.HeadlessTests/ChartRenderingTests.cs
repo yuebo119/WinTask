@@ -107,6 +107,45 @@ public sealed class ChartRenderingTests
         }
     }
 
+    private sealed class CoreChartHarness : Component
+    {
+        private readonly Ref<Element> _surfaceRef = new();
+        private readonly Action<DrawingSurfacePaintContext> _draw;
+        private readonly ChartPlotPainter _painter = new();
+        private readonly ChartStyleCache _styles = new();
+
+        public CoreChartHarness(IReadOnlyList<double?> series, bool dark = false)
+        {
+            Series = series;
+            Dark = dark;
+            _draw = Draw;
+        }
+
+        public IReadOnlyList<double?> Series { get; set; }
+
+        public bool Dark { get; }
+
+        protected override Node Build() => new Div
+        {
+            Style = "position:relative;width:620px;height:180px;",
+            Children =
+            [
+                new DrawingSurface
+                {
+                    Ref = _surfaceRef,
+                    Draw = _draw,
+                    ClipToBounds = true,
+                    Style = "position:absolute;left:0;top:0;width:100%;height:100%;",
+                },
+            ],
+        };
+
+        private void Draw(DrawingSurfacePaintContext ctx)
+        {
+            _painter.PaintCore(ctx.DrawingContext, ctx.ContentBox, 160, 56, Series, Dark, _styles);
+        }
+    }
+
     private sealed class CacheHost : Component
     {
         public State<bool> Show { get; } = new(true);
@@ -262,6 +301,124 @@ public sealed class ChartRenderingTests
         await Assert.That(tsv).Contains("时间").WithComparison(StringComparison.Ordinal);
         await Assert.That(tsv).Contains(expected).WithComparison(StringComparison.Ordinal);
         await Assert.That(tsv).Contains("50").WithComparison(StringComparison.Ordinal);
+    }
+
+    [Test]
+    public async Task E09_variable_intervals_pause_resume_and_missing_quality_stay_uninterpolated()
+    {
+        var history = new PerformanceHistory();
+        SystemMetrics System(double cpu, double gpu) => new()
+        {
+            Cpu = new CpuSystemMetrics { TotalPercent = MetricValue<double>.Valid(cpu, MetricSource.NtSnapshot), LogicalProcessorCount = 4 },
+            Memory = new MemorySystemMetrics { UsedBytes = MetricValue<long>.Valid(100, MetricSource.Win32), TotalBytes = MetricValue<long>.Valid(1000, MetricSource.Win32) },
+            Gpus = [new GpuAdapterMetrics { Index = 0, Name = "GPU 0", UtilizationPercent = MetricValue<double>.Valid(gpu, MetricSource.Pdh) }],
+        };
+        SourceSnapshotState State(string name, SourceFreshness freshness, long sequence) =>
+            new(name, freshness, sequence, 0, 0, 0, 0, 1000, 2500, 10000, null);
+        SourceSnapshotState FreshNt(long sequence) => State(SourceNames.NtSnapshot, SourceFreshness.Fresh, sequence);
+
+        long baseTs = 1_700_000_000_000L;
+        // 0.5 s, 1 s, 2 s, 5 s intervals followed by a 20 s paused gap and resume.
+        long[] timestamps = [baseTs, baseTs + 500, baseTs + 1_500, baseTs + 3_500, baseTs + 8_500, baseTs + 28_500];
+        double[] cpuValues = [10, 20, 30, 40, 50, 60];
+        for (int i = 0; i < timestamps.Length; i++)
+        {
+            history.Append(System(cpuValues[i], 5 + i), null, [FreshNt(i + 1)], timestamps[i], i + 1);
+        }
+
+        await Assert.That(history.CountValidForTest()).IsEqualTo(timestamps.Length);
+        await Assert.That(history.Timestamps.TakeLast(timestamps.Length).Select(t => t ?? 0L).SequenceEqual(timestamps)).IsTrue()
+            .Because("chart timestamps preserve exact real sample times across variable intervals and pause gaps");
+        await Assert.That(history.Cpu.TakeLast(timestamps.Length).Select(v => v ?? -1d).SequenceEqual(cpuValues)).IsTrue();
+        await Assert.That(history.Qualities[^1]).IsEqualTo(ChartPointQuality.Valid);
+        await Assert.That(PlotGeometry.TryGetTimeRange(history.Timestamps, history.Timestamps.Count - timestamps.Length, timestamps.Length, out long minTime, out long maxTime)).IsTrue();
+        await Assert.That(minTime).IsEqualTo(baseTs);
+        await Assert.That(maxTime).IsEqualTo(baseTs + 28_500);
+        PlotGeometry geometry = PlotGeometry.ForArea(new Rect(0, 0, 620, 180), 620, 180);
+        double pausedX = geometry.ViewXForPoint(4, timestamps.Length, history.Timestamps, history.Timestamps.Count - timestamps.Length, useTimeAxis: true, minTime, maxTime);
+        await Assert.That(pausedX).IsCloseTo(((timestamps[4] - minTime) / (double)(maxTime - minTime)) * geometry.PlotWidth, 0.001d)
+            .Because("a paused gap occupies horizontal space but synthesizes no points");
+
+        // Stale source tick records a gap and stale quality without copying/interpolating the previous value.
+        history.Append(System(99, 77), null, [State(SourceNames.NtSnapshot, SourceFreshness.Stale, 7)], baseTs + 29_500, 7);
+        await Assert.That(history.CountValidForTest()).IsEqualTo(timestamps.Length + 1);
+        await Assert.That(history.Cpu.Last()).IsNull().Because("stale NT metrics append missing values instead of the previous tick");
+        await Assert.That(history.Qualities[^1]).IsEqualTo(ChartPointQuality.Stale);
+        await Assert.That(history.Timestamps[^1]).IsEqualTo(baseTs + 29_500);
+
+        // Unavailable source tick also records missing values (not zero).
+        history.Append(System(88, 66), null, [State(SourceNames.NtSnapshot, SourceFreshness.Unavailable, 8)], baseTs + 30_500, 8);
+        await Assert.That(history.Cpu.Last()).IsNull();
+        await Assert.That(history.Qualities[^1]).IsEqualTo(ChartPointQuality.Unavailable);
+
+        // Supplemental data at the same timestamp updates in place and keeps a single timeline point.
+        int beforeSupplement = history.CountValidForTest();
+        history.Append(System(73, 33), null, [FreshNt(9)], baseTs + 30_500, 9);
+        await Assert.That(history.CountValidForTest()).IsEqualTo(beforeSupplement);
+        await Assert.That(history.Cpu.Last()).IsEqualTo(73d);
+        await Assert.That(history.Qualities[^1]).IsEqualTo(ChartPointQuality.Valid);
+        await Assert.That(history.Timestamps[^1]).IsEqualTo(baseTs + 30_500);
+    }
+
+    [Test]
+    public async Task E09_plot_geometry_scales_real_timestamp_positions_across_dpr_and_paints_gaps()
+    {
+        long baseTs = 1_700_000_000_000L;
+        long?[] timestamps = [baseTs, baseTs + 1_000, baseTs + 3_000, baseTs + 7_000];
+        await Assert.That(PlotGeometry.TryGetTimeRange(timestamps, 0, timestamps.Length, out long minTime, out long maxTime)).IsTrue();
+        foreach (double dpr in new[] { 1d, 1.5d, 2d })
+        {
+            var box = new Rect(12f, 8f, (float)(620d * dpr), (float)(180d * dpr));
+            PlotGeometry geometry = PlotGeometry.ForArea(box, 620f, 180f);
+            await Assert.That((double)geometry.ScaleX).IsCloseTo(dpr, 0.001d);
+            await Assert.That((double)geometry.ScaleY).IsCloseTo(dpr, 0.001d);
+            for (int i = 0; i < timestamps.Length; i++)
+            {
+                double timedX = geometry.ViewXForPoint(i, timestamps.Length, timestamps, 0, useTimeAxis: true, minTime, maxTime);
+                await Assert.That(timedX).IsCloseTo(((timestamps[i]!.Value - minTime) / (double)(maxTime - minTime)) * geometry.PlotWidth, 0.001d);
+                float surfaceX = box.X + (float)(timedX * geometry.ScaleX);
+                await Assert.That(geometry.NearestIndexForTime(surfaceX, timestamps, 0, timestamps.Length, minTime, maxTime)).IsEqualTo(i)
+                    .Because($"DPR {dpr} keeps hover hit-testing aligned with the real-time x coordinate");
+            }
+
+            // A position near the third timestamp (after the 2 s gap) snaps to it, not to the dense index midpoint.
+            double nearThird = geometry.ViewXForTime(baseTs + 2_900, minTime, maxTime);
+            float nearThirdSurface = box.X + (float)(nearThird * geometry.ScaleX);
+            await Assert.That(geometry.NearestIndexForTime(nearThirdSurface, timestamps, 0, timestamps.Length, minTime, maxTime)).IsEqualTo(2);
+        }
+
+        var gapHarness = new ChartHarness([80, 80, null, 20, 20]);
+        var gapHost = new TestHost(gapHarness);
+        byte[] gapPixels = gapHost.Render();
+        await Assert.That(CountBlue(gapPixels, 620, 180, 40, 240, 0, 180)).IsGreaterThan(0).Because("the pre-gap segment is painted at pixel level");
+        await Assert.That(CountBlue(gapPixels, 620, 180, 290, 340, 0, 180)).IsEqualTo(0).Because("the missing point leaves a real pixel gap with no interpolation");
+        await Assert.That(CountBlue(gapPixels, 620, 180, 380, 580, 0, 180)).IsGreaterThan(0).Because("the post-gap segment resumes painting");
+    }
+
+    [Test]
+    public async Task E09_dense_core_series_is_downsampled_without_losing_peaks_or_gaps()
+    {
+        var series = new double?[300];
+        for (int i = 0; i < series.Length; i++)
+        {
+            series[i] = 20;
+        }
+
+        for (int i = 100; i <= 112; i++)
+        {
+            series[i] = null;
+        }
+
+        series[250] = 100;
+        var harness = new CoreChartHarness(series);
+        var host = new TestHost(harness);
+        byte[] pixels = host.Render();
+        await Assert.That(CountBlue(pixels, 620, 180, 500, 540, 0, 28)).IsGreaterThan(0)
+            .Because("the 100% peak survives min/max bucket downsampling near the top of the surface");
+        await Assert.That(CountBlue(pixels, 620, 180, 212, 228, 0, 180)).IsEqualTo(0)
+            .Because("missing samples inside a bucket break the line instead of interpolating across the gap");
+        await Assert.That(CountBlue(pixels, 620, 180, 40, 190, 0, 180)).IsGreaterThan(0);
+        await Assert.That(CountBlue(pixels, 620, 180, 250, 490, 0, 180)).IsGreaterThan(0);
     }
 
     [Test]

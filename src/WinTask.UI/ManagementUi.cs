@@ -370,10 +370,10 @@ internal static class ManagementUi
         tip.Attributes["role"] = "tooltip";
         tip.Attributes["aria-hidden"] = "true";
         var head = new Div { Class = "wt-row-tip-head" };
-        head.Children.Add(new Text(string.IsNullOrWhiteSpace(title) ? "—" : title) { Class = "wt-row-tip-title" });
+        head.Children.Add(new Text(string.IsNullOrWhiteSpace(title) ? "—" : Loc.Protected(title)) { Class = "wt-row-tip-title" });
         if (!string.IsNullOrWhiteSpace(subtitle))
         {
-            head.Children.Add(new Text(subtitle!) { Class = "wt-row-tip-sub" });
+            head.Children.Add(new Text(Loc.Protected(subtitle)) { Class = "wt-row-tip-sub" });
         }
 
         tip.Children.Add(head);
@@ -385,7 +385,7 @@ internal static class ManagementUi
                 HoverField field = fields[i];
                 var line = new Div { Class = "wt-row-tip-field" };
                 line.Children.Add(new Text(field.Label) { Class = "wt-row-tip-label" });
-                line.Children.Add(new Text(string.IsNullOrWhiteSpace(field.Value) ? "—" : field.Value)
+                line.Children.Add(new Text(string.IsNullOrWhiteSpace(field.Value) ? "—" : Loc.Protected(field.Value))
                 {
                     Class = field.Mono ? "wt-row-tip-value mono" : "wt-row-tip-value",
                 });
