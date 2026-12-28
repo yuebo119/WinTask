@@ -214,6 +214,83 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(runtime.Meters.TableBuildAllocatedBytes).IsGreaterThan(tableBuildBytes);
     }
 
+    [Test]
+    public async Task List_view_reuses_order_for_unrelated_metrics_and_rebuilds_on_sort_key_changes()
+    {
+        var time = new HeadlessTimeProvider();
+        var source = new IncrementalStatsProcessSource(time);
+        AppRuntime runtime = CreateRuntime(snapshotSource: source, timeProvider: time);
+        await runtime.Sampler.SampleOnceAsync();
+        time.Advance(TimeSpan.FromSeconds(1));
+        await runtime.Sampler.SampleOnceAsync();
+        AppSettings settings = ChineseSettings();
+        settings.ProcessTable.ViewMode = ProcessViewMode.List;
+        settings.ProcessTable.GroupingMode = ProcessGroupingMode.ExecutableName;
+        var page = new ShellPage { Runtime = runtime, Settings = settings, AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames(20);
+        AppModel model = page.Model!;
+        model.AutoSave = false;
+        model.SetSort(new ProcessSort(ProcessColumnKey.Name, Descending: false));
+        ProcessViewRow[] first = model.BuildViewRows();
+        int rebuilds = model.ViewRebuildCount;
+        int reuses = model.ViewOrderReuseCount;
+
+        time.Advance(TimeSpan.FromSeconds(1));
+        await runtime.Sampler.SampleOnceAsync();
+        model.RefreshFromSnapshot(force: true);
+        ProcessViewRow[] reused = model.BuildViewRows();
+        await Assert.That(model.ViewRebuildCount).IsEqualTo(rebuilds).Because("metrics-only refresh sorted by Name reuses the cached List order");
+        await Assert.That(model.ViewOrderReuseCount).IsEqualTo(reuses + 1);
+        ProcessViewRow[] expected = ProcessViewLogic.BuildView(
+            model.Snapshot.Peek().Rows,
+            null,
+            new ProcessSort(ProcessColumnKey.Name, Descending: false),
+            ProcessViewMode.List,
+            model.Ui.Peek().CollapsedGroups,
+            null,
+            ProcessGroupingMode.ExecutableName,
+            settings.ProcessTable.PartitionMode,
+            model.Ui.Peek().ExpandedGroups,
+            model.Ui.Peek().ExpandedProcesses);
+        static string Signature(ProcessViewRow[] rows) =>
+            string.Join('|', rows.Select(r => $"{r.Key.Pid}:{r.Row.CpuPercent}:{r.Row.MemoryBytes}:{r.Row.ThreadCount}:{r.Row.HandleCount}:{r.Row.GpuPercent}"));
+        await Assert.That(Signature(reused)).IsEqualTo(Signature(expected)).Because("reused order stays element-for-element identical to a fresh sort");
+        await Assert.That(reused.Length).IsEqualTo(first.Length);
+
+        // Sorting by a metric whose values changed must rebuild instead of reusing stale order.
+        model.SetSort(new ProcessSort(ProcessColumnKey.Cpu, Descending: true));
+        _ = model.BuildViewRows();
+        int cpuRebuilds = model.ViewRebuildCount;
+        time.Advance(TimeSpan.FromSeconds(1));
+        await runtime.Sampler.SampleOnceAsync();
+        model.RefreshFromSnapshot(force: true);
+        _ = model.BuildViewRows();
+        await Assert.That(model.ViewRebuildCount).IsGreaterThan(cpuRebuilds);
+
+        // Active search keeps the full filter path; disabling reuse is the rollback switch.
+        model.SetSort(new ProcessSort(ProcessColumnKey.Name, Descending: false));
+        model.SetSearch("demo");
+        _ = model.BuildViewRows();
+        int searchRebuilds = model.ViewRebuildCount;
+        time.Advance(TimeSpan.FromSeconds(1));
+        await runtime.Sampler.SampleOnceAsync();
+        model.RefreshFromSnapshot(force: true);
+        _ = model.BuildViewRows();
+        await Assert.That(model.ViewRebuildCount).IsGreaterThan(searchRebuilds);
+
+        model.SetSearch(string.Empty);
+        _ = model.BuildViewRows();
+        model.ListOrderReuseEnabled = false;
+        int disabledRebuilds = model.ViewRebuildCount;
+        time.Advance(TimeSpan.FromSeconds(1));
+        await runtime.Sampler.SampleOnceAsync();
+        model.RefreshFromSnapshot(force: true);
+        _ = model.BuildViewRows();
+        await Assert.That(model.ViewRebuildCount).IsGreaterThan(disabledRebuilds);
+    }
+
     private sealed class RebuildHost : Component
     {
         private readonly ProcessViewRow[] _rows;
@@ -11180,6 +11257,69 @@ public sealed class ProcessTableHeadlessTests
         networkText = DetailText(PerformanceResourceKind.Network);
         await Assert.That(networkText).Contains("192.168.1.20").WithComparison(StringComparison.Ordinal);
         await Assert.That(networkText).Contains("fe80::1b21:5a7c:3e").WithComparison(StringComparison.Ordinal);
+    }
+
+    [Test]
+    public async Task Process_detail_refresh_updates_bound_values_without_rebuilding_tree()
+    {
+        var time = new HeadlessTimeProvider();
+        AppRuntime runtime = CreateRuntime(snapshotSource: new SimpleProcessSource(), timeProvider: time);
+        await runtime.Sampler.SampleOnceAsync();
+        time.Advance(TimeSpan.FromSeconds(1));
+        await runtime.Sampler.SampleOnceAsync();
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames(20);
+        AppModel model = page.Model!;
+        model.AutoSave = false;
+
+        ProcessRowView first = model.Snapshot.Peek().Rows.First(r => r.Pid == 100);
+        model.OpenDetail(first);
+        host.RunFrames(20);
+        int builds = model.DetailBuildCount;
+        string before = host.Root.RootElement.TextContent;
+
+        time.Advance(TimeSpan.FromSeconds(1));
+        await runtime.Sampler.SampleOnceAsync();
+        model.RefreshFromSnapshot(force: true);
+        host.RunFrames(20);
+
+        ProcessRowView live = model.Snapshot.Peek().Rows.First(r => r.Pid == 100);
+        string after = host.Root.RootElement.TextContent;
+        await Assert.That(model.DetailBuildCount).IsEqualTo(builds).Because("a metrics-only snapshot refresh updates bound detail values without rebuilding the detail tree");
+        await Assert.That(after).IsNotEqualTo(before);
+        await Assert.That(after).Contains(MetricFormatter.FormatPercent(live.CpuPercent)).WithComparison(StringComparison.Ordinal);
+        await Assert.That(after).Contains(MetricFormatter.FormatBytes(live.WorkingSetBytes)).WithComparison(StringComparison.Ordinal);
+        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-sheet-panel")).Count).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Process_detail_rebuilds_on_structural_exit_and_shows_exited_state()
+    {
+        var source = new ExitingProcessSource();
+        AppRuntime runtime = CreateRuntime(snapshotSource: source);
+        await runtime.Sampler.SampleOnceAsync();
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames(20);
+        AppModel model = page.Model!;
+        model.AutoSave = false;
+        ProcessRowView row = model.Snapshot.Peek().Rows.First(r => r.Pid == 100);
+        model.OpenDetail(row);
+        host.RunFrames(20);
+        int builds = model.DetailBuildCount;
+        await Assert.That(host.Root.RootElement.TextContent).Contains("demo.exe").WithComparison(StringComparison.Ordinal);
+
+        source.IncludeDemo = false;
+        await runtime.Sampler.SampleOnceAsync();
+        model.RefreshFromSnapshot(force: true);
+        host.RunFrames(20);
+        await Assert.That(model.DetailBuildCount).IsGreaterThan(builds).Because("process exit is a structural detail change");
+        string text = host.Root.RootElement.TextContent;
+        await Assert.That(text).Contains("进程已退出").WithComparison(StringComparison.Ordinal);
+        await Assert.That(text).Contains("该进程已不在当前快照中").WithComparison(StringComparison.Ordinal);
     }
 
     [Test]

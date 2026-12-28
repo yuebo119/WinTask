@@ -398,6 +398,7 @@ public sealed partial class AppModel
     private UpdateRelease? _pendingRelease;
     private PreparedUpdate? _preparedUpdate;
     private ProcessKey? _detailHistoryKey;
+    private string? _detailStructureToken;
     private ProcessKey? _hoveredKey;
     private Dictionary<ViewOrderKey, int>? _frozenOrder;
     private Dictionary<ViewOrderKey, int>? _lastOrder;
@@ -413,6 +414,8 @@ public sealed partial class AppModel
     private IReadOnlySet<string>? _viewExpandedGroups;
     private IReadOnlySet<ProcessKey>? _viewExpandedProcesses;
     private bool _viewEnglish;
+    private ProcessKey[]? _viewInputKeys;
+    private Dictionary<ProcessKey, int>? _viewOrderRanks;
     private string? _lastGroupClickKey;
     private long _lastGroupClickTime;
     private ProcessKey? _lastTreeClickKey;
@@ -426,6 +429,15 @@ public sealed partial class AppModel
 
     /// <summary>Number of snapshots that kept the grouping structure and only refreshed rows.</summary>
     public int GroupingModelReuseCount { get; private set; }
+
+    /// <summary>Number of full filter/sort view rebuilds (diagnostics/Headless assertion).</summary>
+    public int ViewRebuildCount { get; private set; }
+
+    /// <summary>Number of List-view refreshes that rebound cached row order without re-sorting.</summary>
+    public int ViewOrderReuseCount { get; private set; }
+
+    /// <summary>Rollback/A-B switch for cached List-view order reuse; disabling forces the legacy rebuild path.</summary>
+    public bool ListOrderReuseEnabled { get; set; } = true;
     private List<ProcessColumnKey>? _visibleColumns;
     private List<ProcessColumnKey>? _visibleColumnsOrder;
     private HashSet<ProcessColumnKey>? _visibleColumnsHidden;
@@ -575,6 +587,18 @@ public sealed partial class AppModel
 
 
     public NullableRing DetailCpuHistory { get; } = new();
+
+    /// <summary>Bumped on every snapshot refresh while the process detail sheet is open so bound value text stays live.</summary>
+    public State<int> DetailLiveRevision { get; } = new(0);
+
+    /// <summary>Bumped only when detail structure/identity/status inputs change, avoiding a full sheet rebuild each tick.</summary>
+    public State<int> DetailStructureRevision { get; } = new(0);
+
+    /// <summary>Latest merged row for the open process detail sheet; updated once per snapshot refresh.</summary>
+    internal ProcessRow? DetailLiveRow { get; private set; }
+
+    /// <summary>Number of full process detail tree builds (diagnostics/Headless assertion).</summary>
+    public int DetailBuildCount { get; internal set; }
 
     public Func<string, Task>? CopyTextAsync { get; set; }
 
@@ -1047,6 +1071,8 @@ public sealed partial class AppModel
     {
         if (!ui.DetailOpen || ui.DetailKey is not { } detailKey)
         {
+            DetailLiveRow = null;
+            _detailStructureToken = null;
             return;
         }
 
@@ -1054,9 +1080,11 @@ public sealed partial class AppModel
         {
             _detailHistoryKey = detailKey;
             DetailCpuHistory.Reset();
+            _detailStructureToken = null;
         }
 
         double? cpu = null;
+        ProcessRow? baseRow = null;
         ProcessKey[] keys = columns.Keys;
         double?[] values = columns.CpuPercents;
         for (int i = 0; i < count; i++)
@@ -1064,11 +1092,34 @@ public sealed partial class AppModel
             if (keys[i].Equals(detailKey))
             {
                 cpu = values[i];
+                baseRow = columns.Row(i).ToRow();
                 break;
             }
         }
 
         DetailCpuHistory.Add(cpu);
+        ProcessRow? displayRow = baseRow is null ? null : UiKit.MergeMetadata(baseRow, ui.DetailMetadata);
+        DetailLiveRow = displayRow;
+        string structureToken = DetailStructureToken(displayRow);
+        if (!string.Equals(structureToken, _detailStructureToken, StringComparison.Ordinal))
+        {
+            _detailStructureToken = structureToken;
+            DetailStructureRevision.Value++;
+        }
+
+        DetailLiveRevision.Value++;
+    }
+
+    private static string DetailStructureToken(ProcessRow? row)
+    {
+        if (row is null)
+        {
+            return "missing";
+        }
+
+        return string.Create(
+            CultureInfo.InvariantCulture,
+            $"{row.Key.Pid}:{row.Key.CreationTime100ns}|{row.Name}|{row.Status}|{row.Is32Bit}|{row.IsElevated}|{row.IsEfficiencyMode}|{row.IsSuspended}|{row.IsProtected}|{row.HasVisibleWindow}|{row.IsCritical}|{row.PriorityClass}|{row.SessionId}|{row.ParentPid}|{row.GroupKey}|{(int)row.IdentitySource}|{row.WorkUnitOwnerPid}|{row.Path}|{row.DisplayName}|{row.ApplicationName}|{row.PackageGroupKey}");
     }
 
     private void PruneSelection(ProcessColumns columns, int count)
@@ -1609,6 +1660,9 @@ public sealed partial class AppModel
             DetailCpuHistory.Add(row.CpuPercent);
         }
 
+        DetailLiveRow = row.ToRow();
+        _detailStructureToken = DetailStructureToken(DetailLiveRow);
+        DetailLiveRevision.Value++;
         UpdateUi(s => s with { DetailOpen = true, DetailKey = row.Key, DetailMetadata = null, DetailMetadataError = null, ContextMenu = null });
         DetailSignature.Value = null;
         DetailSignatureError.Value = null;
@@ -1646,6 +1700,8 @@ public sealed partial class AppModel
         DetailWaitChainError.Value = null;
         DetailVirtualization.Value = null;
         DetailVirtualizationError.Value = null;
+        DetailLiveRow = null;
+        _detailStructureToken = null;
         UpdateUi(s => s with { DetailOpen = false, DetailKey = null, DetailMetadata = null, DetailMetadataError = null, ContextMenu = null });
     }
 
@@ -2774,6 +2830,53 @@ public sealed partial class AppModel
         UpdateUi(s => s with { ResourceIndex = Math.Max(0, selectedIndex), ContextMenu = null, GpuEngineMenuAdapter = -1, GpuEngineMenuSlot = -1 });
     }
 
+    private void RebuildView(
+        SnapshotView snapshot,
+        UiState ui,
+        bool english,
+        ProcessGroupingMode groupingMode,
+        ProcessPartitionMode partitionMode,
+        ProcessViewLogic.ProcessGroupingModel? groupingModel)
+    {
+        ProcessViewRow[] fresh = ProcessViewLogic.BuildView(
+            snapshot.Rows,
+            ui.Search,
+            ui.Sort,
+            ui.ViewMode,
+            ui.CollapsedGroups,
+            null,
+            groupingMode,
+            partitionMode,
+            ui.ExpandedGroups,
+            ui.ExpandedProcesses,
+            groupingModel);
+        _viewFresh = fresh;
+        ViewRebuildCount++;
+        if (ui.ViewMode == ProcessViewMode.List && string.IsNullOrWhiteSpace(ui.Search) && snapshot.Rows.Count > 0)
+        {
+            ProcessRowCollection rows = snapshot.Rows;
+            var keys = new ProcessKey[rows.Count];
+            for (int i = 0; i < rows.Count; i++)
+            {
+                keys[i] = rows[i].Key;
+            }
+
+            var ranks = new Dictionary<ProcessKey, int>(fresh.Length);
+            for (int i = 0; i < fresh.Length; i++)
+            {
+                ranks[fresh[i].Key] = i;
+            }
+
+            _viewInputKeys = keys;
+            _viewOrderRanks = ranks;
+        }
+        else
+        {
+            _viewInputKeys = null;
+            _viewOrderRanks = null;
+        }
+    }
+
     /// <summary>
     /// Builds the current flattened view. While a context menu is open or the pointer hovers a row,
     /// the previous visible order is frozen (new rows append at the end) so rows do not jump under the pointer.
@@ -2788,8 +2891,7 @@ public sealed partial class AppModel
         ProcessViewLogic.ProcessGroupingModel? groupingModel = groupingMode == ProcessGroupingMode.AppIdentityTree
             ? EnsureGroupingModel(snapshot, groupingMode)
             : null;
-        if (_viewFresh is null
-            || !ReferenceEquals(_viewSnapshot, snapshot)
+        bool criteriaChanged = _viewFresh is null
             || !string.Equals(_viewSearch, ui.Search, StringComparison.Ordinal)
             || _viewSort != ui.Sort
             || _viewViewMode != ui.ViewMode
@@ -2798,20 +2900,10 @@ public sealed partial class AppModel
             || !ReferenceEquals(_viewCollapsedGroups, ui.CollapsedGroups)
             || !ReferenceEquals(_viewExpandedGroups, ui.ExpandedGroups)
             || !ReferenceEquals(_viewExpandedProcesses, ui.ExpandedProcesses)
-            || _viewEnglish != english)
+            || _viewEnglish != english;
+        if (criteriaChanged)
         {
-            _viewFresh = ProcessViewLogic.BuildView(
-                snapshot.Rows,
-                ui.Search,
-                ui.Sort,
-                ui.ViewMode,
-                ui.CollapsedGroups,
-                null,
-                groupingMode,
-                partitionMode,
-                ui.ExpandedGroups,
-                ui.ExpandedProcesses,
-                groupingModel);
+            RebuildView(snapshot, ui, english, groupingMode, partitionMode, groupingModel);
             _viewSnapshot = snapshot;
             _viewSearch = ui.Search;
             _viewSort = ui.Sort;
@@ -2824,8 +2916,36 @@ public sealed partial class AppModel
             _viewEnglish = english;
             _lastOrder = null;
         }
+        else if (!ReferenceEquals(_viewSnapshot, snapshot))
+        {
+            bool reused = false;
+            if (ListOrderReuseEnabled
+                && ui.ViewMode == ProcessViewMode.List
+                && string.IsNullOrWhiteSpace(ui.Search)
+                && ProcessViewLogic.TryRebindListRows(
+                    snapshot.Rows,
+                    _viewFresh,
+                    _viewInputKeys,
+                    _viewOrderRanks,
+                    ui.Sort,
+                    groupingMode,
+                    out ProcessViewRow[] rebound))
+            {
+                _viewFresh = rebound;
+                ViewOrderReuseCount++;
+                reused = true;
+            }
 
-        ProcessViewRow[] fresh = _viewFresh;
+            if (!reused)
+            {
+                RebuildView(snapshot, ui, english, groupingMode, partitionMode, groupingModel);
+            }
+
+            _viewSnapshot = snapshot;
+            _lastOrder = null;
+        }
+
+        ProcessViewRow[] fresh = _viewFresh!;
         bool menuFrozen = ui.ContextMenu is not null || ui.AppMenuOpen || ui.ClassicMenu is not null;
         // Row-hover freezing only protects the current sort/filter/view. An explicit sort,
         // search or view change always wins, otherwise a click on a column header could be

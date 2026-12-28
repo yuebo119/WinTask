@@ -157,6 +157,103 @@ public static partial class ProcessViewLogic
     }
 
     /// <summary>
+    /// Reuses a cached List-view row order when the input key order and every sort key are unchanged.
+    /// New row views are bound to the fresh snapshot so metrics display updates without re-sorting.
+    /// </summary>
+    public static bool TryRebindListRows(
+        IReadOnlyList<ProcessRowView> rows,
+        ProcessViewRow[]? previousSorted,
+        ProcessKey[]? previousInputKeys,
+        IReadOnlyDictionary<ProcessKey, int>? previousRanks,
+        ProcessSort sort,
+        ProcessGroupingMode groupingMode,
+        out ProcessViewRow[] rebound)
+    {
+        rebound = [];
+        int count = rows.Count;
+        if (count == 0
+            || previousSorted is null
+            || previousSorted.Length != count
+            || previousInputKeys is null
+            || previousInputKeys.Length != count
+            || previousRanks is null
+            || previousRanks.Count != count)
+        {
+            return false;
+        }
+
+        for (int i = 0; i < count; i++)
+        {
+            ProcessRowView row = rows[i];
+            if (!row.Key.Equals(previousInputKeys[i])
+                || !previousRanks.TryGetValue(row.Key, out int rank)
+                || (uint)rank >= (uint)count
+                || !previousSorted[rank].IsProcess
+                || !SortKeyEquals(previousSorted[rank].Row, row, sort.Key))
+            {
+                return false;
+            }
+        }
+
+        var result = new ProcessViewRow[count];
+        for (int i = 0; i < count; i++)
+        {
+            ProcessRowView row = rows[i];
+            result[previousRanks[row.Key]] = CreateListRow(row, groupingMode, null);
+        }
+
+        rebound = result;
+        return true;
+    }
+
+    private static bool SortKeyEquals(ProcessRowView a, ProcessRowView b, ProcessColumnKey key)
+    {
+        return key switch
+        {
+            ProcessColumnKey.Name => TextEquals(a.DisplayName ?? a.Name, b.DisplayName ?? b.Name),
+            ProcessColumnKey.Status => TextEquals(a.Status, b.Status),
+            ProcessColumnKey.Cpu => NumberEquals(a.CpuPercent, b.CpuPercent),
+            ProcessColumnKey.CpuUtility => NumberEquals(a.CpuUtilityPercent, b.CpuUtilityPercent),
+            ProcessColumnKey.Memory => NumberEquals(a.MemoryBytes, b.MemoryBytes),
+            ProcessColumnKey.Disk => NumberEquals(a.DiskBytesPerSecond, b.DiskBytesPerSecond),
+            ProcessColumnKey.Network => NumberEquals(a.NetworkMbps, b.NetworkMbps),
+            ProcessColumnKey.Gpu => NumberEquals(a.GpuPercent, b.GpuPercent),
+            ProcessColumnKey.Power => (a.Power is { } ap ? (int)ap : (int?)null) == (b.Power is { } bp ? (int)bp : (int?)null),
+            ProcessColumnKey.Pid => a.Pid == b.Pid,
+            ProcessColumnKey.UserName => TextEquals(a.UserName, b.UserName),
+            ProcessColumnKey.SessionId => a.SessionId == b.SessionId,
+            ProcessColumnKey.Priority => a.PriorityClass == b.PriorityClass,
+            ProcessColumnKey.Threads => a.ThreadCount == b.ThreadCount,
+            ProcessColumnKey.Handles => a.HandleCount == b.HandleCount,
+            ProcessColumnKey.WorkingSet => NumberEquals(a.WorkingSetBytes, b.WorkingSetBytes),
+            ProcessColumnKey.Commit => NumberEquals(a.CommitBytes, b.CommitBytes),
+            ProcessColumnKey.DiskRead => NumberEquals(a.ReadBytesPerSecond, b.ReadBytesPerSecond),
+            ProcessColumnKey.DiskWrite => NumberEquals(a.WriteBytesPerSecond, b.WriteBytesPerSecond),
+            ProcessColumnKey.NetworkSend => NumberEquals(a.NetworkSendBytesPerSecond, b.NetworkSendBytesPerSecond),
+            ProcessColumnKey.NetworkReceive => NumberEquals(a.NetworkReceiveBytesPerSecond, b.NetworkReceiveBytesPerSecond),
+            ProcessColumnKey.GpuEngine => TextEquals(a.GpuEngine, b.GpuEngine),
+            ProcessColumnKey.GpuMemory => NumberEquals(a.GpuDedicatedMemoryBytes, b.GpuDedicatedMemoryBytes),
+            ProcessColumnKey.StartTime => a.StartTimeUtc?.ToUnixTimeMilliseconds() == b.StartTimeUtc?.ToUnixTimeMilliseconds(),
+            ProcessColumnKey.CommandLine => TextEquals(a.CommandLine, b.CommandLine),
+            ProcessColumnKey.Publisher => TextEquals(a.Publisher, b.Publisher),
+            ProcessColumnKey.Path => TextEquals(a.Path, b.Path),
+            ProcessColumnKey.ParentPid => a.ParentPid == b.ParentPid,
+            ProcessColumnKey.Signature => TextEquals(a.Signature, b.Signature),
+            _ => false,
+        };
+    }
+
+    private static bool TextEquals(string? a, string? b) =>
+        string.Equals(a ?? string.Empty, b ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+
+    private static bool NumberEquals(double? a, double? b) =>
+        a.HasValue ? b.HasValue && a.Value.Equals(b.Value) : !b.HasValue;
+
+    private static bool NumberEquals(long? a, long? b) => a == b;
+
+    private static bool NumberEquals(uint a, uint b) => a == b;
+
+    /// <summary>
     /// Builds the flattened visible rows for Apps/Tree/List. Collapsed groups are keyed by group name;
     /// collapsed tree nodes are keyed by <see cref="ProcessKey"/>.
     /// </summary>

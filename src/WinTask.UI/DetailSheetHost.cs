@@ -33,6 +33,8 @@ internal sealed class DetailSheetHost : Component
 
         Loc.Use(model.Settings.Language.Preference);
         UiState ui = model.Ui.Value;
+        // Live numbers update through bound text nodes; only structural/identity changes rebuild the sheet.
+        _ = model.DetailStructureRevision.Value;
         string? openKey = ui.Page switch
         {
             AppPage.Processes when ui.DetailOpen && ui.DetailKey is { } key => "process:" + key.Pid.ToString(System.Globalization.CultureInfo.InvariantCulture),
@@ -62,7 +64,7 @@ internal sealed class DetailSheetHost : Component
 
             Node? detail = ui.Page switch
             {
-                AppPage.Processes when ui.DetailOpen => ProcessPage.BuildDetailSheet(model, ui, model.Snapshot.Value),
+                AppPage.Processes when ui.DetailOpen => ProcessPage.BuildDetailSheet(model, ui, model.Snapshot.Peek(), model.DetailLiveRevision),
                 AppPage.Services => ServicesPage.BuildDetailSheet(model, ui, model.Services.Value),
                 AppPage.Startup => StartupPage.BuildDetailSheet(model, ui, model.StartupItems.Value),
                 AppPage.Connections => ConnectionsPage.BuildDetailSheet(model, ui, model.Connections.Value),

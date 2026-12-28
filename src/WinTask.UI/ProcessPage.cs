@@ -558,9 +558,129 @@ public sealed class ProcessPage : Component
         _ => string.Empty,
     };
 
-    /// <summary>Builds the non-modal right-side detail sheet (448 px) for the selected process.</summary>
-    public static Node? BuildDetailSheet(AppModel model, UiState ui, SnapshotView snapshot)
+    private static ProcessRow CurrentDetailRow(AppModel model, ProcessRow fallback)
     {
+        ProcessRow? live = model.DetailLiveRow;
+        return live is not null && live.Key.Equals(fallback.Key) ? live : fallback;
+    }
+
+    private static Text DetailBoundText(
+        AppModel model,
+        State<int>? liveRevision,
+        ProcessRow fallback,
+        Func<ProcessRow, string> provider,
+        string? className = null)
+    {
+        Text text = liveRevision is null
+            ? new Text(provider(fallback))
+            : Text.Bind(() =>
+            {
+                _ = liveRevision.Value;
+                return Loc.T(provider(CurrentDetailRow(model, fallback)));
+            });
+        if (!string.IsNullOrEmpty(className))
+        {
+            text.Class = className;
+        }
+
+        return text;
+    }
+
+    private static Div DetailBoundKv(
+        AppModel model,
+        State<int>? liveRevision,
+        ProcessRow fallback,
+        string key,
+        Func<ProcessRow, string?> provider,
+        string extraClass = "")
+    {
+        return new Div
+        {
+            Class = "wt-kv-row",
+            Children =
+            [
+                new Text(key) { Class = "wt-kv-key" },
+                DetailBoundText(
+                    model,
+                    liveRevision,
+                    fallback,
+                    row =>
+                    {
+                        string? value = provider(row);
+                        return string.IsNullOrEmpty(value) ? MetricFormatter.NotAvailable : value;
+                    },
+                    "wt-kv-value" + (string.IsNullOrEmpty(extraClass) ? string.Empty : " " + extraClass)),
+            ],
+        };
+    }
+
+    private static Div DetailBoundStat(
+        AppModel model,
+        State<int>? liveRevision,
+        ProcessRow fallback,
+        string label,
+        Func<ProcessRow, string> valueProvider,
+        Func<ProcessRow, string> subProvider)
+    {
+        return new Div
+        {
+            Class = "wt-detail-stat",
+            Children =
+            [
+                new Text(label) { Class = "wt-detail-stat-label" },
+                DetailBoundText(model, liveRevision, fallback, valueProvider, "wt-detail-stat-value"),
+                DetailBoundText(model, liveRevision, fallback, subProvider, "wt-detail-stat-sub"),
+            ],
+        };
+    }
+
+    private sealed class DetailPowerView : Component
+    {
+        public AppModel? Model { get; set; }
+
+        public ProcessRow? FallbackRow { get; set; }
+
+        public State<int>? LiveRevision { get; set; }
+
+        protected override Node Build()
+        {
+            if (LiveRevision is not null)
+            {
+                _ = LiveRevision.Value;
+            }
+
+            ProcessRow? row = FallbackRow;
+            if (Model?.DetailLiveRow is { } live && (row is null || live.Key.Equals(row.Key)))
+            {
+                row = live;
+            }
+
+            return UiKit.PowerBars(row?.Power, MetricFormatter.FormatPowerLevel(row?.Power));
+        }
+
+        protected override bool PropsEqual(Component other) =>
+            other is DetailPowerView view
+            && ReferenceEquals(Model, view.Model)
+            && Equals(FallbackRow, view.FallbackRow)
+            && ReferenceEquals(LiveRevision, view.LiveRevision);
+
+        protected override void AdoptProps(Component other)
+        {
+            if (other is not DetailPowerView view)
+            {
+                return;
+            }
+
+            Model = view.Model;
+            FallbackRow = view.FallbackRow;
+            LiveRevision = view.LiveRevision;
+        }
+    }
+
+    /// <summary>Builds the non-modal right-side detail sheet (448 px) for the selected process.</summary>
+    public static Node? BuildDetailSheet(AppModel model, UiState ui, SnapshotView snapshot, State<int>? liveRevision = null)
+    {
+        model.DetailBuildCount++;
         if (!ui.DetailOpen || ui.DetailKey is not { } key)
         {
             return null;
@@ -671,7 +791,7 @@ public sealed class ProcessPage : Component
                 icon: WtIcons.Sliders));
             actions.Children.Add(UiKit.Button(
                 "复制详情",
-                () => _ = model.CopyTextAndToastAsync(BuildDetailText(model, row, snapshot), "已复制详情"),
+                () => _ = model.CopyTextAndToastAsync(BuildDetailText(model, CurrentDetailRow(model, row), model.Snapshot.Peek()), "已复制详情"),
                 "ghost small",
                 icon: WtIcons.Copy));
 
@@ -679,52 +799,77 @@ public sealed class ProcessPage : Component
             var resourceSection = new Div { Class = "wt-sheet-section" };
             resourceSection.Children.Add(new Text("资源") { Class = "wt-section-title" });
             var resourceGrid = new Div { Class = "wt-detail-grid" };
-            double? diskTotal = row.ReadBytesPerSecond is null && row.WriteBytesPerSecond is null
-                ? null
-                : (row.ReadBytesPerSecond ?? 0) + (row.WriteBytesPerSecond ?? 0);
-            double? otherIo = row.OtherBytesPerSecond;
-            double? allIo = diskTotal is null && otherIo is null ? null : (diskTotal ?? 0) + (otherIo ?? 0);
-            resourceGrid.Children.Add(DetailStat(
+            resourceGrid.Children.Add(DetailBoundStat(
+                model,
+                liveRevision,
+                row,
                 "CPU",
-                MetricFormatter.FormatPercent(row.CpuPercent),
-                "标准口径 · 旧 TM 口径 " + MetricFormatter.FormatPercent(row.CpuUtilityPercent)));
-            resourceGrid.Children.Add(DetailStat(
+                r => MetricFormatter.FormatPercent(r.CpuPercent),
+                r => "标准口径 · 旧 TM 口径 " + MetricFormatter.FormatPercent(r.CpuUtilityPercent)));
+            resourceGrid.Children.Add(DetailBoundStat(
+                model,
+                liveRevision,
+                row,
                 "内存 · Private Working Set",
-                MetricFormatter.FormatProcessMemory(row.MemoryBytes),
-                "工作集 " + MetricFormatter.FormatBytes(row.WorkingSetBytes) + " · 提交 " + MetricFormatter.FormatBytes(row.CommitBytes)));
-            resourceGrid.Children.Add(DetailStat(
+                r => MetricFormatter.FormatProcessMemory(r.MemoryBytes),
+                r => "工作集 " + MetricFormatter.FormatBytes(r.WorkingSetBytes) + " · 提交 " + MetricFormatter.FormatBytes(r.CommitBytes)));
+            resourceGrid.Children.Add(DetailBoundStat(
+                model,
+                liveRevision,
+                row,
                 "磁盘（读 + 写）",
-                MetricFormatter.FormatBytesPerSecond(diskTotal),
-                "读 " + MetricFormatter.FormatBytesPerSecond(row.ReadBytesPerSecond)
-                    + " · 写 " + MetricFormatter.FormatBytesPerSecond(row.WriteBytesPerSecond)
-                    + " · 其他 " + MetricFormatter.FormatBytesPerSecond(otherIo)
-                    + " · 总计 " + MetricFormatter.FormatBytesPerSecond(allIo)));
-            resourceGrid.Children.Add(DetailStat(
+                r =>
+                {
+                    double? diskTotal = r.ReadBytesPerSecond is null && r.WriteBytesPerSecond is null
+                        ? null
+                        : (r.ReadBytesPerSecond ?? 0) + (r.WriteBytesPerSecond ?? 0);
+                    return MetricFormatter.FormatBytesPerSecond(diskTotal);
+                },
+                r =>
+                {
+                    double? diskTotal = r.ReadBytesPerSecond is null && r.WriteBytesPerSecond is null
+                        ? null
+                        : (r.ReadBytesPerSecond ?? 0) + (r.WriteBytesPerSecond ?? 0);
+                    double? otherIo = r.OtherBytesPerSecond;
+                    double? allIo = diskTotal is null && otherIo is null ? null : (diskTotal ?? 0) + (otherIo ?? 0);
+                    return "读 " + MetricFormatter.FormatBytesPerSecond(r.ReadBytesPerSecond)
+                        + " · 写 " + MetricFormatter.FormatBytesPerSecond(r.WriteBytesPerSecond)
+                        + " · 其他 " + MetricFormatter.FormatBytesPerSecond(otherIo)
+                        + " · 总计 " + MetricFormatter.FormatBytesPerSecond(allIo);
+                }));
+            resourceGrid.Children.Add(DetailBoundStat(
+                model,
+                liveRevision,
+                row,
                 "网络",
-                MetricFormatter.FormatNetworkRate(row.NetworkMbps),
-                row.NetworkMbps is null ? "ETW 按 PID · 当前不可用" : "ETW 按 PID 归属"));
-            resourceGrid.Children.Add(DetailStat(
+                r => MetricFormatter.FormatNetworkRate(r.NetworkMbps),
+                r => r.NetworkMbps is null ? "ETW 按 PID · 当前不可用" : "ETW 按 PID 归属"));
+            resourceGrid.Children.Add(DetailBoundStat(
+                model,
+                liveRevision,
+                row,
                 "GPU · 最忙引擎",
-                MetricFormatter.FormatPercent(row.GpuPercent),
-                "引擎：" + (row.GpuEngine ?? MetricFormatter.NotAvailable)));
+                r => MetricFormatter.FormatPercent(r.GpuPercent),
+                r => "引擎：" + (r.GpuEngine ?? MetricFormatter.NotAvailable)));
             resourceGrid.Children.Add(new Div
             {
                 Class = "wt-detail-stat",
                 Children =
                 [
                     new Text("电源使用情况（估算）") { Class = "wt-detail-stat-label" },
-                    UiKit.PowerBars(row.Power, MetricFormatter.FormatPowerLevel(row.Power)),
+                    new DetailPowerView
+                    {
+                        Model = model,
+                        FallbackRow = row,
+                        LiveRevision = liveRevision,
+                    },
                     new Text("非功耗测量") { Class = "wt-detail-stat-sub" },
                 ],
             });
             resourceSection.Children.Add(resourceGrid);
             body.Add(resourceSection);
 
-            // CPU sparkline card (last 60 s).
-            double?[] ordered = model.DetailCpuHistory.ToOrderedArray();
-            int take = Math.Min(60, ordered.Length);
-            var cpuSeries = new double?[take];
-            Array.Copy(ordered, ordered.Length - take, cpuSeries, 0, take);
+            // CPU sparkline card (last 60 s). The ring's zero-copy live view avoids copying arrays each tick.
             body.Add(new Div
             {
                 Class = "wt-info-card wt-detail-card",
@@ -746,12 +891,13 @@ public sealed class ProcessPage : Component
                         [
                             new StaticChartAreaView
                             {
-                                SeriesA = cpuSeries,
+                                SeriesA = model.DetailCpuHistory.Ordered,
                                 Max = 100,
                                 ColorA = "#3b82f6",
                                 Width = 320,
                                 Height = 58,
                                 Dark = ShellPage.ResolveDark(model, ui),
+                                LiveRevision = liveRevision,
                             },
                         ],
                     },
@@ -780,7 +926,9 @@ public sealed class ProcessPage : Component
             }
 
             identityKv.Children.Add(UiKit.Kv("命令行", SensitiveDisplay.Text(model, row.CommandLine ?? "—"), "mono"));
-            identityKv.Children.Add(UiKit.Kv("父进程", row.ParentPid == 0 ? "—" : FindParentText(snapshot, row.ParentPid)));
+            identityKv.Children.Add(row.ParentPid == 0
+                ? UiKit.Kv("父进程", "—")
+                : DetailBoundKv(model, liveRevision, row, "父进程", r => FindParentText(model.Snapshot.Peek(), r.ParentPid)));
             identityKv.Children.Add(UiKit.Kv("用户", SensitiveDisplay.Text(model, row.UserName ?? "—")));
             identityKv.Children.Add(UiKit.Kv("发布者", row.Publisher ?? "—"));
             identityKv.Children.Add(UiKit.Kv("签名", row.Signature ?? "—"));
@@ -803,10 +951,10 @@ public sealed class ProcessPage : Component
             var detailsKv = new Div { Class = "wt-kv-list" };
             detailsKv.Children.Add(UiKit.Kv("PID", row.Pid.ToString(CultureInfo.InvariantCulture)));
             detailsKv.Children.Add(UiKit.Kv("可执行文件", row.Name));
-            detailsKv.Children.Add(UiKit.Kv("线程数", row.ThreadCount.ToString(CultureInfo.InvariantCulture)));
-            detailsKv.Children.Add(UiKit.Kv("句柄数", row.HandleCount.ToString(CultureInfo.InvariantCulture)));
-            detailsKv.Children.Add(UiKit.Kv("优先级", PriorityName(row.Priority)));
-            detailsKv.Children.Add(UiKit.Kv("会话", row.SessionId.ToString(CultureInfo.InvariantCulture)));
+            detailsKv.Children.Add(DetailBoundKv(model, liveRevision, row, "线程数", r => r.ThreadCount.ToString(CultureInfo.InvariantCulture)));
+            detailsKv.Children.Add(DetailBoundKv(model, liveRevision, row, "句柄数", r => r.HandleCount.ToString(CultureInfo.InvariantCulture)));
+            detailsKv.Children.Add(DetailBoundKv(model, liveRevision, row, "优先级", r => PriorityName(r.Priority)));
+            detailsKv.Children.Add(DetailBoundKv(model, liveRevision, row, "会话", r => r.SessionId.ToString(CultureInfo.InvariantCulture)));
             ProcessViewLogic.ProcessGroupMembership? membership = model.FindGroupMembership(row.Key);
             string groupDisplay = membership is { GroupTitle.Length: > 0 } titled
                 ? titled.GroupTitle
@@ -824,24 +972,33 @@ public sealed class ProcessPage : Component
 
                 detailsKv.Children.Add(UiKit.Kv("归属原因", reasonText));
             }
-            detailsKv.Children.Add(UiKit.Kv("工作集（Private WS）", MetricFormatter.FormatBytes(row.WorkingSetBytes)));
-            detailsKv.Children.Add(UiKit.Kv("提交大小", MetricFormatter.FormatBytes(row.CommitBytes)));
-            double? sharedBytes = row.WorkingSetBytes is { } ws && row.MemoryBytes is { } pws ? Math.Max(0d, ws - pws) : null;
-            detailsKv.Children.Add(UiKit.Kv("共享（近似）", MetricFormatter.FormatBytes(sharedBytes)));
-            detailsKv.Children.Add(UiKit.Kv("磁盘读取", MetricFormatter.FormatBytesPerSecond(row.ReadBytesPerSecond)));
-            detailsKv.Children.Add(UiKit.Kv("磁盘写入", MetricFormatter.FormatBytesPerSecond(row.WriteBytesPerSecond)));
-            detailsKv.Children.Add(UiKit.Kv("其他 I/O", MetricFormatter.FormatBytesPerSecond(row.OtherBytesPerSecond)));
-            double? totalIo = row.ReadBytesPerSecond is null && row.WriteBytesPerSecond is null && row.OtherBytesPerSecond is null
-                ? null
-                : (row.ReadBytesPerSecond ?? 0) + (row.WriteBytesPerSecond ?? 0) + (row.OtherBytesPerSecond ?? 0);
-            detailsKv.Children.Add(UiKit.Kv("总 I/O（读 + 写 + 其他）", MetricFormatter.FormatBytesPerSecond(totalIo)));
-            detailsKv.Children.Add(UiKit.Kv("读取 IOPS", MetricFormatter.FormatIops(row.ReadOperationsPerSecond)));
-            detailsKv.Children.Add(UiKit.Kv("写入 IOPS", MetricFormatter.FormatIops(row.WriteOperationsPerSecond)));
-            detailsKv.Children.Add(UiKit.Kv("其他 IOPS", MetricFormatter.FormatIops(row.OtherOperationsPerSecond)));
-            detailsKv.Children.Add(UiKit.Kv("网络发送", MetricFormatter.FormatBytesPerSecond(row.NetworkSendBytesPerSecond)));
-            detailsKv.Children.Add(UiKit.Kv("网络接收", MetricFormatter.FormatBytesPerSecond(row.NetworkReceiveBytesPerSecond)));
-            detailsKv.Children.Add(UiKit.Kv("GPU 引擎", row.GpuEngine));
-            detailsKv.Children.Add(UiKit.Kv("GPU 专用内存", MetricFormatter.FormatBytes(row.GpuDedicatedMemoryBytes)));
+            detailsKv.Children.Add(DetailBoundKv(model, liveRevision, row, "工作集（Private WS）", r => MetricFormatter.FormatBytes(r.WorkingSetBytes)));
+            detailsKv.Children.Add(DetailBoundKv(model, liveRevision, row, "提交大小", r => MetricFormatter.FormatBytes(r.CommitBytes)));
+            detailsKv.Children.Add(DetailBoundKv(
+                model,
+                liveRevision,
+                row,
+                "共享（近似）",
+                r => MetricFormatter.FormatBytes(r.WorkingSetBytes is { } ws && r.MemoryBytes is { } pws ? Math.Max(0d, ws - pws) : null)));
+            detailsKv.Children.Add(DetailBoundKv(model, liveRevision, row, "磁盘读取", r => MetricFormatter.FormatBytesPerSecond(r.ReadBytesPerSecond)));
+            detailsKv.Children.Add(DetailBoundKv(model, liveRevision, row, "磁盘写入", r => MetricFormatter.FormatBytesPerSecond(r.WriteBytesPerSecond)));
+            detailsKv.Children.Add(DetailBoundKv(model, liveRevision, row, "其他 I/O", r => MetricFormatter.FormatBytesPerSecond(r.OtherBytesPerSecond)));
+            detailsKv.Children.Add(DetailBoundKv(
+                model,
+                liveRevision,
+                row,
+                "总 I/O（读 + 写 + 其他）",
+                r => MetricFormatter.FormatBytesPerSecond(
+                    r.ReadBytesPerSecond is null && r.WriteBytesPerSecond is null && r.OtherBytesPerSecond is null
+                        ? null
+                        : (r.ReadBytesPerSecond ?? 0) + (r.WriteBytesPerSecond ?? 0) + (r.OtherBytesPerSecond ?? 0))));
+            detailsKv.Children.Add(DetailBoundKv(model, liveRevision, row, "读取 IOPS", r => MetricFormatter.FormatIops(r.ReadOperationsPerSecond)));
+            detailsKv.Children.Add(DetailBoundKv(model, liveRevision, row, "写入 IOPS", r => MetricFormatter.FormatIops(r.WriteOperationsPerSecond)));
+            detailsKv.Children.Add(DetailBoundKv(model, liveRevision, row, "其他 IOPS", r => MetricFormatter.FormatIops(r.OtherOperationsPerSecond)));
+            detailsKv.Children.Add(DetailBoundKv(model, liveRevision, row, "网络发送", r => MetricFormatter.FormatBytesPerSecond(r.NetworkSendBytesPerSecond)));
+            detailsKv.Children.Add(DetailBoundKv(model, liveRevision, row, "网络接收", r => MetricFormatter.FormatBytesPerSecond(r.NetworkReceiveBytesPerSecond)));
+            detailsKv.Children.Add(DetailBoundKv(model, liveRevision, row, "GPU 引擎", r => r.GpuEngine));
+            detailsKv.Children.Add(DetailBoundKv(model, liveRevision, row, "GPU 专用内存", r => MetricFormatter.FormatBytes(r.GpuDedicatedMemoryBytes)));
             detailsKv.Children.Add(UiKit.Kv("创建标识", row.Key.CreationTime100ns.ToString(CultureInfo.InvariantCulture)));
             if (row.UserSid is not null)
             {

@@ -666,8 +666,15 @@ internal sealed class StaticChartAreaView : Component
 
     public float Height { get; set; } = 180;
 
+    public State<int>? LiveRevision { get; set; }
+
     protected override Node Build()
     {
+        if (LiveRevision is not null)
+        {
+            _ = LiveRevision.Value;
+        }
+
         _rootNode ??= new DrawingSurface
         {
             Class = "wt-chart-svg",
@@ -712,7 +719,8 @@ internal sealed class StaticChartAreaView : Component
         && ColorB == chart.ColorB
         && Dark == chart.Dark
         && Width.Equals(chart.Width)
-        && Height.Equals(chart.Height);
+        && Height.Equals(chart.Height)
+        && ReferenceEquals(LiveRevision, chart.LiveRevision);
 
     protected override void AdoptProps(Component other)
     {
@@ -729,6 +737,7 @@ internal sealed class StaticChartAreaView : Component
         Dark = chart.Dark;
         Width = chart.Width;
         Height = chart.Height;
+        LiveRevision = chart.LiveRevision;
     }
 }
 
