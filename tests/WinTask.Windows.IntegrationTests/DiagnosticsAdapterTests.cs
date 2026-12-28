@@ -157,6 +157,7 @@ public sealed class DiagnosticsAdapterTests
     }
 
     [Test]
+    [NotInParallel]
     public async Task Platform_services_repeated_create_dispose_cycles_do_not_accumulate_threads()
     {
         using Process process = Process.GetCurrentProcess();

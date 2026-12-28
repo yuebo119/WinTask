@@ -42,7 +42,7 @@
 
 | 编号 | 结果 | 代码与证据 |
 |---|---|---|
-| M0 | 完成（已执行部分；长跑仅软件路径） | 探针、外部采样、60 s 真实/空库矩阵、full tour、trim、10 分钟真实库长跑；D3D11 长跑/10 s 新产物复测未执行 |
+| M0 | 完成（已执行部分；长跑仅软件路径） | 探针、外部采样、60 s 真实/空库矩阵、full tour、trim、10 分钟真实库长跑、追加 40–55 s D3D11 full tour（§5.2）；D3D11 10 分钟长跑/10 s 新产物复测未执行 |
 | UI-06 | 完成 | `PerfPageProbe.cs`、`--perf-page`、CI smoke、JSON 指标与上述基准 |
 | M1 | 完成 | 热环按实际样本分配/收缩/释放、warm accumulator 池化、metadata/icon 诊断；`Hot_ring_allocates...`；软件 vs D3D 稳态 A/B 见 §1 |
 | M3 | 完成（30 分钟长跑未执行，10 分钟已执行） | 离开历史页释放页面负载（frames/compare/sparklines/replay）、共享小数据保留、SQLite `cache_size=-2048`/`wal_autocheckpoint=512`；历史页切换测试 |
@@ -58,7 +58,7 @@
 | C05 | 完成 | UI 最新版本独立通道（只带 sequence、合并、单线程派发、barrier）；`C05_latest_version_channel...` |
 | G03 | 完成（慢转储/文件占用端到端压测未独立执行） | 15 工作域独立有界队列；RuleService 队列满返回 `RuleRunSummary.Error` 且 UI 提示；`Bounded_dispatcher_rejects_queue_full_fast_and_preserves_other_domains`、工作域诊断测试 |
 | G02 | 完成 | `ProcessIconCache` 可取消 worker、Dispose 释放 Bitmap、Clear 不释放共享图片、请求队列上限；`ProcessIconCache_dispose_cancels_and_clear_drops_cached_entries` 等 7 项测试 |
-| G07 | 完成（资源基线测量受限） | `WindowsPlatformServices` 逆序释放全部 IDisposable 适配器、幂等保护；`Platform_services_repeated_create_dispose_cycles_do_not_accumulate_threads`、既有幂等测试；完整 GDI/句柄/ETW 回基线仅由探针快照/长跑间接验证 |
+| G07 | 完成（资源基线测量受限） | `WindowsPlatformServices` 逆序释放全部 IDisposable 适配器、幂等保护；`Platform_services_repeated_create_dispose_cycles_do_not_accumulate_threads`（`[NotInParallel]`，139/139 集成通过）、既有幂等测试；完整 GDI/句柄/ETW 回基线仅由探针快照/长跑间接验证 |
 | E14 | 完成 | `ClearModals` 单一互斥入口（Legal 为 Settings 子对话框）、Esc 层级、更新中禁止关窗、安装取消与释放后不提交、设置快照保存/超时可见；`Modal_surfaces...`、`Update_install_in_flight...` |
 | G06 | 完成 | `SettingsStore.FlushAsync`、慢盘注入、失败保留原文件；`JsonRuleStore` 归一化/大小/数量/坏路径统一 Result；Storage/Rules 新测试 |
 | G09 | 完成 | 保存快照同步捕获、`FlushSettingsAsync` 有界、退出单路径刷新、释放租约/取消订阅/取消更新与占用查询；`Settings_flush...` |
@@ -68,17 +68,54 @@
 | UI-08 | 完成（AOT 净体积未隔离） | 删除无引用 `Charts.CoreChart`/`Charts.MiniChart` 与 `FlushCoreSegment`；保留低频 `Charts.Area`/`Sparkline`/`CoreIndex` 并注明范围；黄金 75/75 与旧基线逐像素一致；总 AOT 因 M0 探针等新代码增长，未做单任务前后 AOT 隔离对比 |
 | UI-09 | 完成（文档，未拆常量） | ADR-0064 与架构文档说明保留理由/“依赖存在不等于生产全量使用”；`ShellStyles.Css` 保持单常量并记录可选拆分条件 |
 | UI-07 | 完成 | ArchitectureTests 新守卫：DrawingSurface 白名单、热路径禁元素树图表/SvgDocument.Parse、CoreIndex 白名单、负对照；ArchitectureTests 23/23 通过 |
-| G08 | 部分（环境受限） | Release/测试/格式/漏洞/AOT 冒烟与发布已在 Win10 机器执行；Win11 23H2+、管理员 ETW、真实 D3D11、150/200% DPI、多语言实机、7 天 soak、物理基准机正式门禁未执行 |
-| UI-10 | 部分（环境受限） | 自动化 Headless/像素/英文扫描/探针数据通过；真实 D3D11/200% DPI/Win11 Mica/圆角/标题栏/托盘/高对比实机矩阵未执行 |
+| G08 | 部分（当前主机可执行项已补，外环境受限） | Release/测试/格式/漏洞/AOT 冒烟与发布、工作单元 PDH、实体机 D3D11/150% DPI/中英文/浅深与高对比、10 分钟真实库长跑已执行；Win11 23H2+、管理员 ETW、100/200% DPI、当前构建 7 天新 soak、指定物理基准机与物理机正式 P95 门禁未执行（见 §5） |
+| UI-10 | 部分（当前主机 150% DPI 已补，外环境受限） | 本机实体机 Win10 22H2 + 真实 D3D11 + 150% DPI 下已截图核对进程表/悬停/详情/命令面板/性能/服务/启动/连接/历史/设置（深色中文、浅色高对比英文）；Win11 Mica/圆角/标题栏/托盘、100/200% DPI、高对比系统主题与 Narrator 未执行（见 §5） |
 
 ## 4. 自动化验证结果
 
 - Release 构建：`dotnet build WinTask.slnx -c Release --no-restore` → 0 警告 0 错误。
-- 全量测试：`dotnet test --solution WinTask.slnx -c Release --no-build --no-restore --max-parallel-test-modules 1` → Domain 33/33、Engine 227/227、UI Headless 194/194、Architecture 23/23、Windows Integration 139 项中 138 通过、1 项失败：`Work_unit_ownership_and_critical_flag_probes_return_valid_values`（本机 Win10 PDH Work Unit 计数器不可用，`typeperf` 无有效计数器，返回 `E_SOURCE_FAILED`；非本次代码改动，环境受阻）。合计 616 项，615 通过、1 环境失败、0 跳过。
+- 全量测试：`dotnet test --solution WinTask.slnx -c Release --no-build --no-restore --max-parallel-test-modules 1` → **616/616 通过，0 失败，0 跳过**：Domain 33/33、Engine 227/227、UI Headless 194/194、Architecture 23/23、Windows Integration 139/139。`Work_unit_ownership_and_critical_flag_probes_return_valid_values` 在确认本机 `\Work Unit(*)\Host Process ID` 可用（`typeperf` 与 `Get-Counter` 均返回有效实例）后单独 3/3 通过、全量通过；`Platform_services_repeated_create_dispose_cycles_do_not_accumulate_threads` 增加 `[NotInParallel]` 避免并行测试线程申请干扰后通过。此前一轮全量运行出现过一次 `History_export_and_import_toasts_offer_open_folder_action` 点击未触发，原样单测与后续全量均通过，按既有测试计时/输入抖动记录。
 - 格式：`dotnet format WinTask.slnx --verify-no-changes --no-restore` → 通过。
 - 黄金截图：新基线 `TestResults/golden-20261228-memory` 75 张；`--check TestResults/golden-20261228-final` → 75/75 逐像素一致（容差 0 px）；`--check-english` → 通过（0 未翻译中文）。
 - 性能冒烟：`--list-order` 100/1000/3000 行 reuse 0.0446/0.3906/0.7344 ms（full 0.0595/0.8863/2.5899 ms）；`--snapshot-overlay` 300/1000/3000 行 overlay 租还 0.0022/0.0022/0.0031 ms、共享租约计数 33–203。
 - 漏洞审计：`dotnet list WinTask.slnx package --vulnerable --include-transitive` → 所有项目无易受攻击包。
 - AOT 冒烟：`WinTask.AotSmoke` 发布并运行 → `WinTask AOT smoke passed: realized=24, rows=1000, theme-tokens=local`。
 - 桌面 AOT 发布：`artifacts/publish/win-x64-memory/WinTask.exe` **31,608,320 字节**，SHA-256 `6193beab3674441677e8a94de1d0ee65fbe6146b6877dca5cb4cb26d4dc25b57`；`--version` 输出 `WinTask 0.3.0`，`--cli performance --json` 返回 `ok=true`、`schemaVersion=1`；发布后已还原被 restore 重写的 7 个 `packages.lock.json`。相较上一收口 AOT 31,375,872 B 增长 232,448 B（+0.74%），主要来自 M0 真实 GUI 探针/外部采样与新增守卫代码；UI-08 单项 AOT 前后隔离对比未执行。
-- 未验证/限制：Win11 23H2+、管理员 ETW 实时流、真实 D3D11 窗口帧率与视觉、100/150/200% DPI、高对比、多语言实机、7 天 soak、物理基准机正式性能门禁、G03 慢转储/文件占用端到端压力、G10 高并发慢客户端压力、UI-08 单项 AOT 体积隔离对比。
+- 未验证/限制：Win11 23H2+、管理员 ETW 实时流、100/200% DPI、当前构建 7 天新 soak、指定物理基准机正式性能门禁、G03 慢转储/文件占用端到端压力、G10 高并发慢客户端压力、UI-08 单项 AOT 体积隔离对比。
+
+## 5. 实机环境补充矩阵（G08 / UI-10，2026-12-28 追加）
+
+### 5.1 主机事实（只读采集）
+
+| 项 | 值 |
+|---|---|
+| 机型 | LENOVO 21U0（实体笔记本），AMD Ryzen 9 8945HX，32 逻辑处理器，31.3 GB 内存 |
+| GPU / 显示 | NVIDIA GeForce RTX 5060 Laptop GPU + AMD Radeon 610M；2560×1600 @ 240 Hz |
+| 系统 | Windows 10 Pro for Workstations 22H2，10.0.19045，x64 |
+| 系统缩放 / DPI | `AppliedDPI=144`（150%）；DPI-aware 查询窗口物理像素 **1860×1200**，`GetDpiForWindow=144` |
+| 权限 / UAC | 标准用户令牌（Media Integrity，Administrators 仅拒绝组）；`EnableLUA=1`、`ConsentPromptBehaviorAdmin=0`；未提权 |
+| 虚拟化 | `HypervisorPresent=True`，`vmms` 服务停止，`Get-VM` 无可用虚拟机；无 Win11 镜像/环境 |
+| Work Unit PDH | `typeperf "\Work Unit(*)\Host Process ID"` 与 `Get-Counter` 均可返回实例；WinTask 探针 `source.pdh-workunit.status=Fresh` |
+
+### 5.2 真实 D3D11 / 150% DPI 探针记录
+
+使用最终 AOT `artifacts/publish/win-x64-memory/WinTask.exe --d3d --probe-tour=full --probe-no-gc`、隔离 `%LOCALAPPDATA%`、真实历史库副本；报告与截图均在本机 `artifacts/real-gui/`（不入库）：
+
+| 运行 | 时长 | 后端 | WS / 私有 / 私有 WS MB | 峰值 WS / 私有 MB | 线程 / 句柄 | 其他 |
+|---|---:|---|---:|---:|---:|---|
+| `d3d6-report.txt` | 40 s full tour | GPU (Direct3D 11) | 226.8 / 241.5 / 138.7 | 242.6 / 252.4 | 78 / 1380 | sharedCommit 69.3 MB、GC 42.5 MB、glyph 763 KB、ETW Unavailable(E_ACCESS_DENIED)、WorkUnit Fresh |
+| `d3d3-report.txt` | 55 s full tour | GPU (Direct3D 11) | 229.7 / 236.1 / — | 235.3 / — | 72 / — | 同场景基线 |
+| `d3d5-report.txt` | 50 s full tour | GPU (Direct3D 11) | 224.1 / 218.1 / — | 241.8 / — | 75 / — | 同场景基线 |
+| `hc-report.txt` | 40 s full tour | GPU (Direct3D 11) | 222.6 / 226.0 / 134.1 | 232.4 / — | 75 / 1361 | 浅色 + 高对比 + 英文；mainToReady 24.75 ms、UI tick P95 0.07 ms |
+
+D3D11 full tour（带详情/历史回放/设置 13 分类）在本机约 222–230 MB WS / 218–242 MB 私有提交，显著高于最终软件默认 10 分钟长跑的 162.9 MB WS / 120 MB 私有提交；与 M2 选择软件默认一致。
+
+### 5.3 UI-10 实机核对（PrintWindow 目标窗口截图，避免抓取其他窗口）
+
+截图目录：`artifacts/real-gui/shots-proc`（深色中文，进程交互）、`shots-ui`（深色中文，全页面）、`shots-dpi`（深色中文，150% 宽幅）、`shots-hc`（浅色+高对比+英文）。
+
+- **进程页**：应用/后台分区、树/列表/应用分段、列头汇总、热图、32 位徽章、电源估算条、滚动条在 1860×1200 物理像素下完整显示，无横向滚动条/右侧裁切。
+- **行悬停/详情/命令面板**：详情 Sheet 右缘完整、资源卡与身份区分隔清晰；命令面板 720 px 居中、搜索 `explorer` 结果与范围芯片完整。
+- **性能页/服务/启动/连接/历史/设置**：CPU 概览主图/侧栏、服务表、启动项开关、连接列表、历史 KPI/事件时间线/Top 进程、设置刷新与外观分区均完整；浅色高对比英文下标签、边框、选中态、按钮焦点环清晰，中文数据（进程/服务名）保持原文。
+- **已知实机观察**：浅色+高对比+英文 150% DPI 下，进程表状态列固定宽度 88 px 对 `Suspended` / `Efficiency mode` 显示省略号截断（完整值在详情/ARIA 仍有）；不阻塞本轮功能验证，列为后续 UI 细节项，未在本轮改列宽以免引起黄金基线整体漂移。
+- **未执行**：Win11 23H2+ 的 Mica/圆角/标题栏/托盘与高刷实际观感；100%/200% DPI（系统缩放需改动用户显示设置）；管理员 ETW（需显式授权提权/独立管理员环境）；Narrator/IME 人工验收；7 天新 soak（已有 2026-12-26 用户实机 7 天 soak 结论，本轮新增改动后未重跑完整 7 天）；指定物理基准机（PT-Win10 4c/8GB 与 PT-Win11 8c/16GB）正式门禁。当前实体机补充 Phase0 性能（`artifacts/perf/phase0-physical-win10.json`，1000 行/30 次）：排序 P95 1.155 ms、跳转 P95 4.201 ms、平滑 P95 1.507 ms；仅作为非指定基准机参考，不替代官方门禁。
