@@ -1556,7 +1556,8 @@ public sealed class WinTaskApp : Application
                     bootstrap.Settings.Window.Maximized = window.WindowState == WindowState.Maximized;
                 }
 
-                _exitSaveTask = SaveExitSettingsAsync(bootstrap);
+                Task modelSave = bootstrap.Model?.SaveSettingsAsync() ?? Task.CompletedTask;
+                _exitSaveTask = Task.WhenAll(SaveExitSettingsAsync(bootstrap), modelSave);
             }
             catch (Exception ex)
             {

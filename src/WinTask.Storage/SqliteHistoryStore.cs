@@ -680,20 +680,19 @@ public sealed class SqliteHistoryStore : IHistoryStore
             string rawInterval = _hasIntervalColumn ? "interval_seconds" : "NULL";
             sql.Append("""
                 )
-                SELECT k.k, MAX(s.name),
+                SELECT s.k, MAX(s.name),
                        AVG(s.cpu_pct), MAX(s.cpu_pct), AVG(s.mem_bytes), MAX(s.mem_bytes), AVG(s.disk_bps),
                        SUM(s.net_mbps * 125000.0 * COALESCE(s.interval_seconds, CASE WHEN s.table_kind = 1 THEN 60.0 ELSE 5.0 END)),
                        AVG(s.gpu_pct), COUNT(*), MIN(s.ts), MAX(s.ts),
                        AVG(CASE WHEN s.ts < @mid THEN s.cpu_pct END),
                        AVG(CASE WHEN s.ts >= @mid THEN s.cpu_pct END)
-                FROM keys k
-                JOIN (
-                    SELECT pid, start_utc, ts, name, cpu_pct, mem_bytes, disk_bps, net_mbps, gpu_pct,
+                FROM (
+                    SELECT k.k AS k, s.ts, s.name, s.cpu_pct, s.mem_bytes, s.disk_bps, s.net_mbps, s.gpu_pct,
                 """);
-            sql.Append(rawInterval).Append(" AS interval_seconds, 0 AS table_kind FROM process_samples WHERE pid IN (SELECT pid FROM keys) AND ts >= @from AND ts < @to ");
-            sql.Append("UNION ALL SELECT pid, start_utc, ts, name, cpu_pct, mem_bytes, disk_bps, net_mbps, gpu_pct, ");
-            sql.Append(rawInterval).Append(" AS interval_seconds, 1 AS table_kind FROM process_samples_minute WHERE pid IN (SELECT pid FROM keys) AND ts >= @from AND ts < @to ");
-            sql.Append(") s ON s.pid = k.pid AND s.start_utc = k.start_utc WHERE s.ts >= @from AND s.ts < @to GROUP BY k.k ORDER BY k.k");
+            sql.Append(rawInterval).Append(" AS interval_seconds, 0 AS table_kind FROM keys k JOIN process_samples s ON s.pid = k.pid AND s.start_utc = k.start_utc WHERE s.pid <> 0 AND s.ts >= @from AND s.ts < @to ");
+            sql.Append("UNION ALL SELECT k.k, s.ts, s.name, s.cpu_pct, s.mem_bytes, s.disk_bps, s.net_mbps, s.gpu_pct, ");
+            sql.Append(rawInterval).Append(" AS interval_seconds, 1 AS table_kind FROM keys k JOIN process_samples_minute s ON s.pid = k.pid AND s.start_utc = k.start_utc WHERE s.pid <> 0 AND s.ts >= @from AND s.ts < @to ");
+            sql.Append(") s GROUP BY s.k ORDER BY s.k");
             command.CommandText = sql.ToString();
             for (int k = 0; k < keys.Count; k++)
             {
