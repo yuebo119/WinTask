@@ -123,3 +123,27 @@
 - AOT 冒烟：`WinTask AOT smoke passed: realized=24, rows=1000, theme-tokens=local`。
 - NativeAOT 桌面发布：`artifacts/publish/win-x64-final/WinTask.exe` **31,334,400 字节**，SHA-256 `c7ec3fe9eedba0f1c528dc286b84430e1d76fd50998009e3c8dda66b9827e695`，`--version` 输出 `WinTask 0.3.0`；已启动最新产物 PID 43728（窗口响应正常）。
 - 任务清单当前：**70 完成、18 部分完成、5 待办**（待办：C06/C07/E04/E05/E07；未验证项仍包括 Windows 11 实机、提权 ETW、真实 D3D11/200% DPI、7 天 soak 与物理基准机正式性能门禁）。
+
+## 9. 第五波补完与收口验证（2026-12-28 延续，全部待办清零）
+
+第五波完成 C06、C07、E04 闭环、E05、E07，并对共享快照与列表排序复用增加可复跑基准探针 `d440434`：
+
+- `5874e11` C06/C07：`SamplingCoordinator` 移除 `_baseColumns` 与常规/回放路径全部 `ProcessColumns.CopyFrom`，改为持有最新 NT 基础快照引用（`ProcessSnapshot` 引用计数、替换与 `Dispose` 释放）；新增 `ProcessSnapshot.RentSharedOverlay` / `ProcessColumns.CreateSharedOverlay`，复用 32 列不可变基础列，仅为网络、GPU、电源、WorkUnit 10 个叠加块从 `ArrayPool` 租还独立数组（`ReleaseSharedOverlay` 归还），`ApplyOverlays` 语义不变；补充来源版本 `SharedBaseSequence` 与 `IsSharedOverlay`。
+  - 测试：`Stale_replay_records_apply_overlays_stage` 验证过期回放共享基础列、叠加列独立、与基础逐字段相等、无整表复制；`Blocking_source_does_not_delay_publication...` 验证迟发 GPU 补充发布为共享叠加、`ColumnCopyMs.Count==0`、`SharedOverlayPublishes` 与 `SharedRentals` 增长；`Shared_overlay_snapshots_share_arrays_and_return_pooled_resources` 验证写叠加不污染基础、基础/叠加引用归零、ArrayPool 资源释放与池复用；`Snapshot_store_keeps_only_latest...` 更新为 store + 共享基础引用（2）且池 outstanding 仍为 1。
+  - 基准（`WinTask.Performance --snapshot-overlay`，Windows 10 19045 x64，合成列、3 次预热后均摊）：300 行整表复制 0.0027 ms / 叠加租还 0.0021 ms；1000 行 0.0094 / 0.0024 ms；3000 行 0.0292 / 0.0034 ms。常规路径复制次数与分配均为 0；叠加路径每拍一次性对象分配 488 B（数组来自 `ArrayPool`，无数组 GC 分配），不再保留 42 列基础副本，仅 10 列叠加块。
+- `189d941` E05：`ProcessViewLogic.TryRebindListRows` 对 List/无搜索且输入身份顺序与排序键全部未变时复用缓存顺序，直接重绑新快照行视图；排序键比较覆盖全部列（N/A/空串按比较器语义），任意相关键变化、搜索、模式/分组/语言切换回退全量重建；`AppModel.ListOrderReuseEnabled` 提供独立回退开关，新增 `ViewRebuildCount`/`ViewOrderReuseCount`。Headless 验证 Name 排序指标刷新复用（`ViewRebuildCount` 不增、`ViewOrderReuseCount` 增）、结果与全新 `ProcessViewLogic.BuildView` 元素级一致、CPU 指标排序变化/搜索/关闭开关均重建。
+  - 基准（`--list-order`，同上环境，100/1000/3000 行，Name 升序）：全量排序 0.0569 / 0.8811 / 2.5865 ms，顺序复用 0.0441 / 0.3932 / 0.7668 ms（分别约快 1.3× / 2.2× / 3.4×）；每拍分配 10,544→10,456、104,144→104,056、312,552→312,056 字节（各少 88 / 88 / 496 字节）。
+- `189d941` E07：详情数值改为 `Text.Bind` 绑定文本（CPU/内存/磁盘/网络/GPU/线程/句柄/工作集/提交/I/O/IOPS/GPU 内存/父进程等），电源单独小组件更新，`DetailCpuHistory.Ordered` 零拷贝视图 + `StaticChartAreaView.LiveRevision` 只失效重绘而不复制小图数组；`AppModel` 仅在打开详情时逐拍更新 `DetailLiveRow`/`DetailLiveRevision`，仅结构字段变化递增 `DetailStructureRevision` 触发整树重建（`DetailBuildCount` 计数）。
+  - 测试：`Process_detail_refresh_updates_bound_values_without_rebuilding_tree` 验证指标刷新 `DetailBuildCount` 不增但 CPU/工作集文本更新；`Process_detail_rebuilds_on_structural_exit_and_shows_exited_state` 验证进程退出触发结构重建并显示已退出；黄金 75/75 保持；复制详情去重 PID 已由 `052292e` 覆盖。
+- E04 闭环：此前 `b13b1f2` 已实现 `ProcessGroupingModel.TryRebase` 与结构计数；本轮以 `Grouping_model_is_reused_across_search_sort_fold_partition_and_language` 回归证明搜索/排序/折叠/分区/语言投影和指标刷新时分组结构构建数为 0、`GroupingModelReuseCount` 增长且投影签名与全新建模一致，共享基础快照列提供稳定来源。
+- `d440434`：新增 `--list-order`（`ListOrderProbe`）与 `--snapshot-overlay`（`SnapshotOverlayProbe`）性能基准入口，不进入产品运行路径。
+
+最终验证（当前源码）：
+
+- `dotnet build WinTask.slnx -c Release --no-restore`：0 警告 / 0 错误。
+- `dotnet test --solution WinTask.slnx -c Release --no-build --no-restore --max-parallel-test-modules 1`：**593/593 通过**（Domain 33、Engine 216、Windows 集成 135、UI Headless 187、Architecture 22），失败 0、跳过 0。
+- `dotnet format WinTask.slnx --verify-no-changes --no-restore`：通过。
+- 黄金截图：`--check TestResults/golden-20261228-final` **75/75 0 像素差通过**。
+- AOT 冒烟：`WinTask AOT smoke passed: realized=24, rows=1000, theme-tokens=local`。
+- NativeAOT 桌面发布：`artifacts/publish/win-x64-final/WinTask.exe` **31,375,872 字节**，SHA-256 `6161608ed5089be60e7d96a3546783a4121117ec34eab74ed0614fc43f4611de`，`--version` 输出 `WinTask 0.3.0`；已启动最新产物 PID 40332（窗口响应正常）。
+- 任务清单当前：**75 完成、18 部分完成、0 待办**；剩余 18 项部分完成涉及历史峰值/每分钟聚合（F02/F03）、热环与通知通道（C01/C05/F01/F15）、UI 深度项（E09/E11/E13/E14/E15）、图标/阻断工作域与资源释放（G02/G03/G06/G07/G08/G09/G10）；未验证项仍包括 Windows 11 实机、提权 ETW、真实 D3D11/200% DPI、7 天 soak 与物理基准机正式性能门禁。

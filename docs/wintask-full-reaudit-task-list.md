@@ -8,7 +8,7 @@
 | 对应方案 | [方案 v1.1](wintask-full-reaudit-optimization-plan.md) |
 | 代码基线 | `db3c346cfcec7c3fe25baea454f6856492240f95` |
 | 任务总数 | **93**：A01–A06（6）、B01–B16（16）、C01–C13（13）、D01–D13（13）、E01–E17（17）、F01–F16（16）、G01–G12（12） |
-| 当前进度 | **70 完成 / 18 部分完成 / 5 待办**（2026-12-28 收口；证据见各任务条目与 [验证记录](wintask-full-reaudit-verification-2026-12-28.md)） |
+| 当前进度 | **75 完成 / 18 部分完成 / 0 待办**（2026-12-28 收口；证据见各任务条目与 [验证记录](wintask-full-reaudit-verification-2026-12-28.md)） |
 | 证据规则 | 每条完成项必须附：改动提交/文件、失败→通过的测试、验证命令与结果、性能原始数据（如涉及）、规格/ADR/验证记录更新；未执行的实机、AOT、长期运行明确列为未验证 |
 | 完成定义 | 功能正确性与行为等价 + 新增/受影响/全量回归通过 + 格式与分析器零警告 + AOT/发布验证（按影响面）+ 性能/内存对照不回退 + 文档更新；缺一不得勾选 `[x]` |
 | 约束 | 不新增运行时依赖；不改 AwAUI 源码；NativeAOT/裁剪零警告；单文件；标准权限；零遥测；不删测试、不弱化断言、不跳过、不压制警告；系统修改/删除类动作需单独授权 |
@@ -310,7 +310,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### C06 共享基础快照并消除常规整表复制（P1，规模 L，依赖：C04、C05）
 
-- [ ] 状态：待办
+- [x] 状态：完成（2026-12-28，提交 `5874e11`；移除 `SamplingCoordinator` 的 `_baseColumns` 与无条件 `CopyFrom`，保留最新 NT 基础快照引用并按版本共享；常规采样直接发布不可变基础列，过期回放/补发不再整表复制；`SnapshotPool.SharedRentals`、`PerformanceMeters.SharedOverlayPublishes`、`ColumnCopyMs.Count==0` 与引用计数/池回归、`--snapshot-overlay` 探针证明复制消失且字段等价；基础快照引用在替换与 Dispose 时释放，租约无泄漏）
 - 对应：方案 §6.2、§7.1；`SamplingCoordinator.cs:922,933,966`、`ProcessColumns.CopyFrom`
 - 修改：`SamplingCoordinator.cs`、`ProcessSnapshot`/`SnapshotPool`/`ProcessColumns`、UI/历史消费者、测试。
 - 步骤：1) 保留现有访问接口，引入基础快照引用/版本；2) 常规 NT 采样直接发布不可变基础列，取消无条件 `_baseColumns.CopyFrom`；3) 迟到/重放/覆盖只改变变化部分或借用基础；4) 用复制计数/分配计数器 + 等价快照测试证明减少复制；5) 覆盖池复用、租约释放、进程数大幅增减。
@@ -319,7 +319,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### C07 辅助源独立数据块（P1，规模 L，依赖：C06）
 
-- [ ] 状态：待办
+- [x] 状态：完成（2026-12-28，提交 `5874e11`；`ProcessColumns.CreateSharedOverlay` 仅持有网络/GPU/电源/WorkUnit 10 个独立叠加块并从 `ArrayPool` 租还，其余 32 列借用不可变 NT 基础列；叠加快照持有基础引用并在归还时释放，`BaseSequence` 版本可追溯；`ApplyOverlays` 语义不变、字段逐项等价与池资源归还测试通过；`--snapshot-overlay` 探针显示 1000/3000 行补发不再搬运 42 列）
 - 对应：方案 §7.1；GPU/ETW/WorkUnit 覆盖应用与快照视图
 - 修改：快照/列结构、`ProcessMetricsTracker.ApplyOverlays`、辅助源消费者、测试。
 - 步骤：1) GPU、网络、WorkUnit 使用带版本独立数据块；2) 补发只替换变化块，派生视图按需读取/覆盖，不再复制全部 42 列；3) 处理空/迟到/设备消失的版本语义；4) 测试与旧快照逐字段等价（指标/分组归属/设备变化），记录复制与分配下降。
@@ -530,7 +530,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### E04 稳定分组索引与动态指标分离（P1，规模 L，依赖：C06、C07、A04）
 
-- [ ] 状态：待办
+- [x] 状态：完成（2026-12-28，提交 `b13b1f2` 及本轮 `5874e11`；分组模型将稳定身份/拓扑/成员关系缓存为 `ProcessGroupingModel`，指标刷新走 `TryRebase` 仅重绑行视图并复用组/成员结构，身份、路径、父 PID、可见窗口、分组键或数量变化才重建；Headless `Grouping_model_is_reused_across_search_sort_fold_partition_and_language` 证明搜索/排序/折叠/分区/语言与指标刷新时结构构建数为 0、`GroupingModelReuseCount` 增长且投影签名与全新构建逐项一致；共享基础快照为结构复用提供稳定列来源）
 - 对应：方案 §8.3、§5.5；`ProcessGrouping.cs:51-110`、`ProcessViewLogic.cs`、`AppModel.cs:2583-2663`
 - 修改：`ProcessGrouping.cs`、`ProcessViewLogic.cs`、`AppModel.cs`、相关测试/探针。
 - 步骤：1) 将稳定身份/拓扑/成员关系与每拍数值字段分开；2) 数值刷新只更新行指标，不重写成员表/组对象；3) 拓扑/身份变化版本驱动必要重建；4) 用结构构建计数/分配/耗时证明普通刷新不重建整份分组；保持所有模式（List/Tree/Apps/分组）等价。
@@ -539,7 +539,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### E05 优化筛选与排序（P1，规模 M，依赖：E04、A02）
 
-- [ ] 状态：待办
+- [x] 状态：完成（2026-12-28，提交 `189d941`、`d440434`；`ProcessViewLogic.TryRebindListRows` 在 List 模式、无搜索、输入身份顺序与排序键全部未变时复用缓存顺序并重绑新快照行，任意相关排序键变化/搜索/模式变化回退全量过滤排序；`ListOrderReuseEnabled` 保留回退开关；Headless 验证 Name/CPU/搜索/回退开关与全新 `BuildView` 元素级一致；`--list-order` 探针 100/1000/3000 行复用耗时 0.044/0.393/0.767 ms 对比全排 0.057/0.881/2.587 ms，分配分别少 88/88/496 字节）
 - 对应：方案 §8.3；`ProcessViewLogic.FilterAndSort/SortRows`、`AppModel.BuildViewRows`
 - 修改：`ProcessViewLogic.cs`、`AppModel.cs`、视图测试/探针。
 - 步骤：1) 建立排序/筛选用键和依赖版本（排序键未变且数值不参与不重排）；2) 预计算/复用比较键、N/A 置底稳定 tie；3) 仅在相关版本变化时重算；4) 基准覆盖 100/1000/3000 行、搜索/排序/指标变动、稳定顺序/N/A；证明结果一致且耗时/分配下降。
@@ -557,7 +557,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### E07 详情面板增量刷新（P1，规模 M，依赖：E04）
 
-- [ ] 状态：待办
+- [x] 状态：完成（2026-12-28，提交 `189d941` 及前序 `052292e`；`DetailSheetHost` 只在 UI/结构版本变化时重建，`AppModel` 按快照增量更新 `DetailLiveRow`、`DetailLiveRevision` 与仅结构字段变化时递增的 `DetailStructureRevision`；资源/CPU/GPU/网络/磁盘/IO/线程等数值改为 `Text.Bind` 绑定文本，电源为独立小组件，CPU 小图直接使用 `DetailCpuHistory.Ordered` 零拷贝视图并通过 `StaticChartAreaView.LiveRevision` 仅失效重绘；Headless 验证指标刷新不增 `DetailBuildCount` 且显示值更新、进程退出结构重建显示已退出，黄金 75/75 保持）
 - 对应：方案 §8.3；`DetailSheetHost.cs:63-84`、`ProcessPage.cs:705-726,1201-1202`
 - 修改：`DetailSheetHost.cs`、`ProcessPage.cs`、图表宿主、测试。
 - 步骤：1) 静态详情结构/身份区与实时数值/小图分离，数值用绑定或变更更新；2) CPU 小图按历史版本失效，不在同一拍重建节点/复制数组；3) 删除重复 PID 输出；4) 用 Headless 统计 Build 次数/分配/节点引用，验证所有 tick 数据更新、折叠/开关/详情切换正常。
