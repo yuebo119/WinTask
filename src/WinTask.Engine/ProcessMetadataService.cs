@@ -25,6 +25,7 @@ public sealed class ProcessMetadataService
     private readonly List<(ProcessKey Key, string? Name)> _priorityCandidates = new();
     private readonly List<(ProcessKey Key, string? Name)> _normalCandidates = new();
     private readonly HashSet<ProcessKey> _prefetchQueued = new();
+    private readonly HashSet<ProcessKey> _activePrefetchKeys = new();
     private readonly Dictionary<ProcessKey, string?> _prefetchNames = new();
     private readonly Dictionary<ProcessKey, long> _retryAfterMs = new();
     private readonly Dictionary<ProcessKey, ManifestRetryState> _manifestRetries = new();
@@ -235,6 +236,12 @@ public sealed class ProcessMetadataService
         {
             _priorityCandidates.Clear();
             _normalCandidates.Clear();
+            _activePrefetchKeys.Clear();
+            for (int i = 0; i < limit; i++)
+            {
+                _activePrefetchKeys.Add(columns.Keys[i]);
+            }
+
             for (int i = 0; i < limit; i++)
             {
                 ProcessKey key = columns.Keys[i];
@@ -340,9 +347,23 @@ public sealed class ProcessMetadataService
             }
 
             string? processName;
+            bool stillActive;
             lock (_gate)
             {
+                stillActive = _activePrefetchKeys.Contains(key);
+                if (!stillActive)
+                {
+                    // The process identity left the latest snapshot before its prefetch started.
+                    _prefetchQueued.Remove(key);
+                    _prefetchNames.Remove(key);
+                }
+
                 _prefetchNames.TryGetValue(key, out processName);
+            }
+
+            if (!stillActive)
+            {
+                continue;
             }
 
             try
