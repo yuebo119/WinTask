@@ -434,6 +434,10 @@ public static class Program
                 // WS/private commit substantially and keeps UI tick low. --d3d / AWAUI_RENDERER=d3d
                 // preserves the real Direct3D 11 validation path.
                 builder.UseRenderer(new SoftwareRenderBackend { RasterThreads = 1 });
+                if (WinTaskApp.Bootstrap is { } softwareBootstrap)
+                {
+                    softwareBootstrap.UseSoftwareRenderer = true;
+                }
             }
 
             builder.UseRenderCacheOptions(options =>
@@ -530,6 +534,16 @@ public sealed class WinTaskApp : Application
             {
                 _forceExit = true;
                 _mainWindow?.Close();
+            },
+            ForceNativePresent = () =>
+            {
+                if (bootstrap.UseSoftwareRenderer
+                    && _mainWindow is { IsVisible: true } window
+                    && window.WindowState != WindowState.Minimized
+                    && window.TryGetPlatformHandle() is { IsValid: true } handle)
+                {
+                    WindowsWindowRedraw.Request(handle.Handle);
+                }
             },
         };
     }

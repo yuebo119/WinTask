@@ -160,6 +160,9 @@ internal static unsafe partial class NativeMethods
     [LibraryImport("user32.dll")]
     internal static partial int IsWindowVisible(nint window);
 
+    [LibraryImport("user32.dll", SetLastError = true)]
+    internal static partial int RedrawWindow(nint window, nint updateRect, nint updateRegion, uint flags);
+
     [LibraryImport("user32.dll")]
     internal static partial uint GetWindowThreadProcessId(nint window, out uint processId);
 

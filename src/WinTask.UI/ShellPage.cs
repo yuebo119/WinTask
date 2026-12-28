@@ -84,6 +84,9 @@ public sealed class ShellPage : Component
 
     public Action? ExitHandler { get; set; }
 
+    /// <summary>Optional native present hook used when the renderer does not present on its own.</summary>
+    public Action? ForceNativePresent { get; set; }
+
     public AppModel? Model => _model;
 
     protected override string GlobalStyleSheet => ShellStyles.Css;
@@ -252,6 +255,7 @@ public sealed class ShellPage : Component
     {
         Interlocked.Exchange(ref _refreshQueued, 0);
         _model?.RefreshFromSnapshot();
+        ForceNativePresent?.Invoke();
         RearmFreshness();
     }
 

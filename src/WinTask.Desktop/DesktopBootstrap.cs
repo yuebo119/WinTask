@@ -41,6 +41,8 @@ public sealed class DesktopBootstrap
 
     public bool StartMinimized { get; init; }
 
+    public bool UseSoftwareRenderer { get; set; }
+
     public string? ProbeOutput { get; init; }
 
     public string? ProbeJsonOutput { get; init; }

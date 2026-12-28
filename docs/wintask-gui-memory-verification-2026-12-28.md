@@ -47,7 +47,7 @@
 | UI-06 | 完成 | `PerfPageProbe.cs`、`--perf-page`、CI smoke、JSON 指标与上述基准 |
 | M1 | 完成 | 热环按实际样本分配/收缩/释放、warm accumulator 池化、metadata/icon 诊断；`Hot_ring_allocates...`；软件 vs D3D 稳态 A/B 见 §1 |
 | M3 | 完成（30 分钟长跑未执行，10 分钟已执行） | 离开历史页释放页面负载（frames/compare/sparklines/replay）、共享小数据保留、SQLite `cache_size=-2048`/`wal_autocheckpoint=512`；历史页切换测试 |
-| M2 | 完成（实机 D3D11 矩阵待复核） | 默认单线程软件渲染、`--software`/`--d3d`/`AWAUI_RENDERER` 兼容；ADR-0063；矩阵 A/B 见 §1 |
+| M2 | 完成（实机 D3D11 矩阵待复核） | 默认单线程软件渲染、`--software`/`--d3d`/`AWAUI_RENDERER` 兼容；ADR-0063；矩阵 A/B 见 §1；普通启动自动刷新修复见 §5.4 |
 | M4 | 完成 | 渲染缓存 2/4/16/8/8 MB、元数据 1000/预取容量、图标 1024/160、热环/工作域/trim 探针计数与长跑曲线 |
 | F15 | 完成 | 单请求并发查询 + 一次性提交、`HistoryPageProjection` 复用、sparkline 批量上限；`History_page_switch_runs_queries_off_ui_thread...` |
 | F03 | 完成 | schema v3 frame/minute 加权 sum/weight、峰值、计数、首末时间、网络字节、完整桶 UPSERT；`F03_minute_aggregation...` 整批/拆批/合并测试 |
@@ -82,6 +82,7 @@
 - 漏洞审计：`dotnet list WinTask.slnx package --vulnerable --include-transitive` → 所有项目无易受攻击包。
 - AOT 冒烟：`WinTask.AotSmoke` 发布并运行 → `WinTask AOT smoke passed: realized=24, rows=1000, theme-tokens=local`。
 - 桌面 AOT 发布：`artifacts/publish/win-x64-memory/WinTask.exe` **31,608,320 字节**，SHA-256 `6193beab3674441677e8a94de1d0ee65fbe6146b6877dca5cb4cb26d4dc25b57`；`--version` 输出 `WinTask 0.3.0`，`--cli performance --json` 返回 `ok=true`、`schemaVersion=1`；发布后已还原被 restore 重写的 7 个 `packages.lock.json`。相较上一收口 AOT 31,375,872 B 增长 232,448 B（+0.74%），主要来自 M0 真实 GUI 探针/外部采样与新增守卫代码；UI-08 单项 AOT 前后隔离对比未执行。
+- 软件刷新修复后重新发布（§5.4）：`artifacts/publish/win-x64-memory/WinTask.exe` **31,609,856 字节**，SHA-256 `0e2c5b350ad4d3a063d73ce8a79ba62e32718e8cf067d80cb35ae15937d216b2`（较前一发布 +1,536 B）；`--version` 输出 `WinTask 0.3.0`，`--cli performance --json` 返回 `ok=true`、`schemaVersion=1`；发布后已还原 6 个 `packages.lock.json`。
 - 未验证/限制：Win11 23H2+、管理员 ETW 实时流、100/200% DPI、当前构建 7 天新 soak、指定物理基准机正式性能门禁已由用户 2026-12-28 书面接受差异；其余未执行项：G03 慢转储/文件占用端到端压力、G10 高并发慢客户端压力、UI-08 单项 AOT 体积隔离对比。
 
 ## 5. 实机环境补充矩阵（G08 / UI-10，2026-12-28 追加）
@@ -120,3 +121,9 @@ D3D11 full tour（带详情/历史回放/设置 13 分类）在本机约 222–2
 - **性能页/服务/启动/连接/历史/设置**：CPU 概览主图/侧栏、服务表、启动项开关、连接列表、历史 KPI/事件时间线/Top 进程、设置刷新与外观分区均完整；浅色高对比英文下标签、边框、选中态、按钮焦点环清晰，中文数据（进程/服务名）保持原文。
 - **已知实机观察**：浅色+高对比+英文 150% DPI 下，进程表状态列固定宽度 88 px 对 `Suspended` / `Efficiency mode` 显示省略号截断（完整值在详情/ARIA 仍有）；不阻塞本轮功能验证，列为后续 UI 细节项，未在本轮改列宽以免引起黄金基线整体漂移。
 - **未执行**：Win11 23H2+ 的 Mica/圆角/标题栏/托盘与高刷实际观感；100%/200% DPI（系统缩放需改动用户显示设置）；管理员 ETW（需显式授权提权/独立管理员环境）；Narrator/IME 人工验收；7 天新 soak（已有 2026-12-26 用户实机 7 天 soak 结论，本轮新增改动后未重跑完整 7 天）；指定物理基准机（PT-Win10 4c/8GB 与 PT-Win11 8c/16GB）正式门禁。当前实体机补充 Phase0 性能（`artifacts/perf/phase0-physical-win10.json`，1000 行/30 次）：排序 P95 1.155 ms、跳转 P95 4.201 ms、平滑 P95 1.507 ms；仅作为非指定基准机参考，不替代官方门禁。
+
+### 5.4 软件渲染普通启动自动刷新修复（2026-12-28 后续缺陷）
+
+- **现象**：87de8b8 切换默认软件渲染后，普通启动（无 probe tour）主窗口停在首帧：采样序号与 UI 刷新计数持续推进，但可见窗口的状态栏时间与 CPU/磁盘/网络数值不更新；`--d3d` 路径正常持续刷新。
+- **根因与修复**：软件渲染后端在快照 UI 刷新后未触发新的原生呈现，窗口保留旧帧。软件分支在 `DesktopBootstrap` 标记 `UseSoftwareRenderer`；`ShellPage.RefreshFromSampler` 调用 `ForceNativePresent` 回调，由桌面组合根调用 `WinTask.Windows.WindowsWindowRedraw.Request` → `user32!RedrawWindow(RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW)`；仅在软件渲染、窗口可见且非最小化时执行，UI 层不直接 P/Invoke，D3D11 路径不调用该回调。
+- **复验**：Release 非 AOT 与重新发布 AOT 普通启动（隔离 `%LOCALAPPDATA%`、150% DPI、1860×1200）间隔 3 s 的 `PrintWindow` 截图显示状态栏时间与指标持续变化：非 AOT 19:08:18→19:08:24（CPU 12%→4%、磁盘 1%→1%，应用内存 2,479.2→2,523.0 MB）；AOT 19:12:05→19:12:11（CPU 9%→4%、磁盘 2%→0%、应用内存 2,341.0→2,386.1 MB）；`--d3d` 19:12:48→19:12:51 正常刷新。Release 构建 0 警告/0 错误、全量测试 **616/616 通过**、`dotnet format --verify-no-changes` 通过。
