@@ -77,3 +77,28 @@
 | 7 天 | 6,248.91 ms | 192.16 ms | 3,525.53 ms | 1,073.57 ms |
 
 - 决策：**当前不启用完整分钟统计表**。依据：默认保留期 7 天时 10 分钟/1 小时原始查询已为 1.5–17.2 ms；完整分钟表虽然把 24 小时/7 天查询加速约 3–32 倍，但常驻写入会带来 +9.33%～+37.13% 磁盘占用、21.6–86.7 MB 维护期 WAL 与 2.7–3.6 s 单次构造成本（高轮换 7 天），且当前没有产品查询延迟门禁证明必须付出该成本；既有 >7 天的 Top-20 分钟聚合表继续保留，复合键查询优化（F05）继续作为主要路径。触发复评条件：长期保留用户（14/30 天）的 24 小时/7 天历史查询出现可复现的用户可见卡顿，或业务明确 7 天查询延迟预算。未新增产品 schema/查询半成品路径，仅保留 `WinTask.Performance --minute-stats` 基准探针供复测。
+
+## 7. 第三波补完与收口验证（2026-12-28 延续）
+
+第三波完成托盘菜单手型光标、E08、G05、F14、F16、F09、E12、G06，并补齐 F01 热查询实际覆盖判定：
+
+- `d8064f0` 托盘菜单项悬停显示 `IDC_HAND`，分隔线/边缘保持箭头，关闭恢复箭头；集成测试覆盖。
+- `c8b91cb` E08 命令面板独立组件与陈旧进程命中校验。
+- `f6761f7` G05 PID owner 代际/容量/时间淘汰、设备环过期回收、包清单 FIFO 同步清理、隐藏资源顺序保留。
+- `2843b5d` F14 `.wtrace` 固定条目/流式上限/结构校验与自有导入导出过期清理（配额）。
+- `4b2812e` F16 热环与温层样本集合/查询语义统一，热冷等价测试通过。
+- `f76e3fc` F09 分钟统计表实测评估，决策不启用，保留基准探针（见 §6）。
+- `052292e` E12 进程详情复制文本去除重复 PID。
+- `d066e90` G06 设置快照捕获、单写者合并队列、后台工作域原子写盘与 `LastSettingsSaveError`。
+- `dba2e3a` F01 热查询按真实保留覆盖范围判定（不再用固定 600 s 时间常数拒绝稀疏采样长覆盖）。
+
+最终验证（当前源码）：
+
+- `dotnet build WinTask.slnx -c Release --no-restore`：0 警告 / 0 错误。
+- `dotnet test --solution WinTask.slnx -c Release --no-build --no-restore --max-parallel-test-modules 1`：**583/583 通过**（Domain 33、Engine 211、Windows 集成 135、UI Headless 182、Architecture 22），失败 0、跳过 0。
+- `dotnet format WinTask.slnx --verify-no-changes --no-restore`：通过。
+- 黄金截图：`--check TestResults/golden-20261228-final` **75/75 0 像素差通过**。
+- AOT 冒烟：`WinTask AOT smoke passed: realized=24, rows=1000, theme-tokens=local`。
+- NativeAOT 桌面发布：`artifacts/publish/win-x64-final/WinTask.exe` **31,313,920 字节**，SHA-256 `4bb241407e71b27f49f3d2c879cec896a9e22951526f258e0693b0512f6fafa0`；已启动最新产物 PID 42480（窗口响应正常）。
+- 任务清单当前：**67 完成、18 部分完成、8 待办**（待办：C06/C07/E04/E05/E07/E09/F02/F10；G06 的慢盘注入/退出重启回读与 G09 生命周期仍按部分完成跟踪；未验证项仍包括 Windows 11 实机、提权 ETW、真实 D3D11/200% DPI、7 天 soak 与物理基准机正式性能门禁）。
+- 说明：全量测试曾在主机高负载下出现一次既有的 `Nt_snapshot_latency_stays_within_ten_millisecond_budget` 计时抖动（10.5–11.1 ms），单独重跑及随后全量重跑均通过；未修改或放宽该测试断言。

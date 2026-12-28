@@ -8,7 +8,7 @@
 | 对应方案 | [方案 v1.1](wintask-full-reaudit-optimization-plan.md) |
 | 代码基线 | `db3c346cfcec7c3fe25baea454f6856492240f95` |
 | 任务总数 | **93**：A01–A06（6）、B01–B16（16）、C01–C13（13）、D01–D13（13）、E01–E17（17）、F01–F16（16）、G01–G12（12） |
-| 当前进度 | 0 / 93（本清单全部待办） |
+| 当前进度 | **67 完成 / 18 部分完成 / 8 待办**（2026-12-28 收口；证据见各任务条目与 [验证记录](wintask-full-reaudit-verification-2026-12-28.md)） |
 | 证据规则 | 每条完成项必须附：改动提交/文件、失败→通过的测试、验证命令与结果、性能原始数据（如涉及）、规格/ADR/验证记录更新；未执行的实机、AOT、长期运行明确列为未验证 |
 | 完成定义 | 功能正确性与行为等价 + 新增/受影响/全量回归通过 + 格式与分析器零警告 + AOT/发布验证（按影响面）+ 性能/内存对照不回退 + 文档更新；缺一不得勾选 `[x]` |
 | 约束 | 不新增运行时依赖；不改 AwAUI 源码；NativeAOT/裁剪零警告；单文件；标准权限；零遥测；不删测试、不弱化断言、不跳过、不压制警告；系统修改/删除类动作需单独授权 |
@@ -566,7 +566,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### E08 命令面板独立组件（P1，规模 S，依赖：E05）
 
-- [ ] 状态：待办
+- [x] 状态：完成（2026-12-28，提交 `c8b91cb`；新增 `PaletteOverlay` 独立组件自读快照与本地化 UI 状态，`ShellPage` 不再读取 `Snapshot.Value`；过期进程命中先按当前快照校验再导航/打开详情；Headless 测试覆盖快照刷新不增 Shell Build、陈旧命中拒绝，182/182 通过）
 - 对应：方案 §8.3；`ShellPage.cs:1245`、`Overlays.Palette.cs`、`AppModel.Palette`
 - 修改：`ShellPage.cs`、`Overlays*.cs`、`AppModel.Palette.cs`、测试。
 - 步骤：1) 将 Palette 作为独立组件自读所需快照状态，ShellPage 不再订阅 `Snapshot.Value` 导致整壳重建；2) 打开期间只更新搜索/选择结果相关部分；3) 修复点击陈旧项仍打开详情（先实时验证存在/身份，再导航/详情同一命中）；4) 测试打开面板发布快照时 ShellPage Build 不增、Palette 正确刷新、退出/复用不打开旧行。
@@ -602,7 +602,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### E12 修复排序、悬停、列宽、导航与视图细节（P1，规模 M，依赖：E05、B05）
 
-- [ ] 状态：部分完成（已落盘项见验证记录 2026-12-28）
+- [x] 状态：完成（2026-12-28，提交 `052292e` 及前序 E12/E08 落盘；N/A 置底与稳定排序、组聚合 `CpuUtilityPercent`/稳定状态、悬停 key 重映射与卸载清理、隐藏列宽度合并、命令面板陈旧导航复核、详情复制去重 PID 均已实现并测试）
 - 对应：方案 §5.5、§8.3；`ProcessViewLogic.cs:692,1309,1824-1892`、`ProcessTable.cs`、`ProcessPage.cs`
 - 修改：`ProcessViewLogic.cs`、`ProcessTable.cs`、`ProcessTablePainter.cs`、`ProcessPage.cs`、测试。
 - 步骤：1) 字符串 N/A 永远置底且升降序一致；组聚合补 `CpuUtilityPercent`，组状态不随排序列漂移；2) 刷新悬停行按 key 重映射不丢失高亮；滚动/卸载清理悬停冻结；3) 列宽调整基于当前完整字典合并，保留隐藏列宽度；4) 修复面板/详情陈旧导航（配合 E08）和复制详情重复 PID；5) 增加升降序、N/A、组聚合、隐藏列往返、悬停刷新/滚动/卸载测试。
@@ -730,7 +730,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### F09 评估完整分钟统计表（P2，规模 M，条件任务，依赖：A05、F03、F05）
 
-- [ ] 状态：待办
+- [x] 状态：完成（2026-12-28，提交 `f76e3fc`；结论**不启用**：真实磁盘+SQLite 3.55.0 复测 7 天 2,419,200 样本，低/高轮换分钟表增加 +9.33%/+37.13% 空间、构建 2,722/3,594 ms、WAL 21.6/86.7 MB，查询加速约 3–32×，但默认 7 天保留无延迟门禁且写入/空间成本明确；未新增产品 schema/查询路径，仅保留 `WinTask.Performance --minute-stats` 探针，原始数据见验证记录 §6）
 - 对应：方案 §10.3 实验二；本地合成基准与 `SqliteHistoryStore` 设计
 - 修改：先只写基准/决策；通过后 `Storage` schema/查询/测试。
 - 步骤：1) 以当前锁定 SQLite/真实磁盘复测 10 分钟/1h/24h/7d 分钟统计收益、构建耗时、WAL、磁盘空间（+13%～+52% 需现场复核）；2) 明确保留范围、Top-N 数据语义与写入成本；3) 仅在收益明确且存储预算内的范围启用；若不满足，记录“不启用”和原始数据并勾选；4) 若启用，补 schema 版本/迁移/回滚、双读路径、统计等价与容量回收测试。
@@ -775,7 +775,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### F14 导入完整性、资源配额、失败语义与清理（P1，规模 M，依赖：F10）
 
-- [ ] 状态：部分完成（已落盘项见验证记录 2026-12-28）
+- [x] 状态：完成（2026-12-28，提交 `2843b5d`；`.wtrace` 仅接受 `manifest.json`/`history.db` 两文件、清单与库流式上限/磁盘余量、`integrity_check` 与必需表列结构校验；`LocalDataCleanup` 清理过期自有 `imports/`/`exports/` 并保留 8/32 份与 2 GB 配额，只匹配精确命名/跳过重解析点；导入畸形/超限/结构无效与清理测试通过）
 - 对应：方案 §10.8；`SqliteHistoryStore.cs:1000-1240`、`LocalDataCleanup.cs`、`JsonRuleStore.cs`
 - 修改：上述文件、导入/导出测试、清理策略。
 - 步骤：1) `.wtrace` 限制 zip entry 解压总量、磁盘剩余空间、临时文件大小；导入库执行 `PRAGMA integrity_check` 与 schema/表结构校验；2) 导出失败统一 `Result.Failure`，不返回伪成功对象；3) 清理策略覆盖 `imports/`、`exports/`、旧临时文件，并保留配额/期限；4) `JsonRuleStore` 保存前执行同 Load 大小限制；5) 测试损坏/超大/压缩炸弹/空间不足/清理只删自有文件。
@@ -793,7 +793,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### F16 热环与持久层集合/语义一致（P1，规模 M，依赖：F01、F02、F03）
 
-- [ ] 状态：待办
+- [x] 状态：完成（2026-12-28，提交 `4b2812e`；热环每帧样本集合与 5 秒温层一致（Top 20/40/全部+关注进程），热/冷统一半开区间、帧分桶、Top 排序、Focus 过滤与样本趋势语义，样本截断自动回退 SQLite；同一数据强制对比帧/进程/单样本/批量趋势字段等价测试通过，规格已记录）
 - 对应：方案 §10.6；`HistoryRecorder.cs:220-268`、`HotHistoryRing.cs`、`HistoryService.cs:300-326`、`SqliteHistoryStore.cs:501-561`
 - 修改：`HistoryRecorder.cs`、`HotHistoryRing.cs`、`HistoryService.cs`、`SqliteHistoryStore.cs`、测试。
 - 步骤：1) 对齐热环每帧样本集合（Top40 vs Top20）与暖层保存策略，关注进程保持一致；2) 统一热/冷状态、名称/时间/过滤/limit/Top 排序语义；3) 用同一数据强制比较热环查询与落盘后 SQL 查询结果（同窗口/列表/趋势）；4) 指标不一致若有设计原因需在规格/响应中显式标记。
@@ -840,7 +840,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### G05 PID、设备、包缓存与泄漏检测淘汰（P1，规模 M，依赖：C08）
 
-- [ ] 状态：部分完成（已落盘项见验证记录 2026-12-28）
+- [x] 状态：完成（2026-12-28，提交 `f6761f7`；PID owner 按代际/时间/容量淘汰并保留近期复用防护，设备历史环过期回收，包清单缓存失效同步移除 FIFO 项，LeakDetector 上限先淘汰退出窗口，隐藏资源顺序保留；上界/回收/复用测试通过）
 - 对应：方案 §11.4；`ProcessMetricsTracker._lastPidOwners`、`PerformanceHistory` 设备环、`WindowsPackageIdentity.cs:247-269`、`LeakDetector.cs:50-110`
 - 修改：上述文件、缓存策略/测试。
 - 步骤：1) PID owner 记录按代际/容量/时间清理但保留足够复用防护窗口；2) 消失网卡/GPU/磁盘环按保留期回收，隐藏资源顺序不丢；3) 包清单缓存失效同步移除 `_order` 项，修复容量/淘汰偏差；4) LeakDetector 达 2000 identity 上限先淘汰已退出窗口再接纳新进程，避免淘汰饥饿；5) 用长时间模拟/大量唯一 PID/设备/包/进程身份测试集合上界与效果。
@@ -849,7 +849,7 @@ dotnet publish src/WinTask.Desktop/WinTask.Desktop.csproj -c Release -r win-x64 
 
 ### G06 设置存储单写者、合并与失败可见（P1，规模 M，依赖：E14）
 
-- [ ] 状态：部分完成（已落盘项见验证记录 2026-12-28）
+- [ ] 状态：部分完成（2026-12-28，提交 `d066e90` 完成归一化不可变快照捕获、单写者合并队列、后台工作域原子写盘、`Result` 失败返回与 `AppModel.LastSettingsSaveError` 可观察；并发保存最新生效、超限保存保留原文件测试通过；慢盘注入与退出重启回读仍由 G09 覆盖）
 - 对应：方案 §8.4；`SettingsStore.cs:120-178`、`JsonRuleStore.cs`
 - 修改：`SettingsStore.cs`、`JsonRuleStore.cs`、调用方/测试。
 - 步骤：1) 保存请求入队单写者，序列化前取得不可变快照，按版本合并较旧请求；2) 写失败返回/记录，不默默丢弃最新设置；保留原文件与 `.tmp-<GUID>` 原子写；3) 统一大小/归一化约束；4) 测试并发更新/慢盘/失败重试/退出最后设置保存与重启回读。
