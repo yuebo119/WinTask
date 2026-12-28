@@ -252,13 +252,13 @@ public sealed class PerformanceSettings
 /// <summary>Process table category (columns, sort, view mode, selected page).</summary>
 public sealed class ProcessTableSettings
 {
-    public ProcessViewMode ViewMode { get; set; } = ProcessViewMode.List;
+    public ProcessViewMode ViewMode { get; set; } = ProcessViewMode.Apps;
 
     /// <summary>Apps-view grouping rule; defaults to app identity + process tree.</summary>
     public ProcessGroupingMode GroupingMode { get; set; } = ProcessGroupingMode.AppIdentityTree;
 
-    /// <summary>Apps-view partition rule; defaults to Apps / Background / Windows sections.</summary>
-    public ProcessPartitionMode PartitionMode { get; set; } = ProcessPartitionMode.Sections;
+    /// <summary>Apps-view partition rule; defaults to a single unified list without section headers.</summary>
+    public ProcessPartitionMode PartitionMode { get; set; } = ProcessPartitionMode.Unified;
 
     public ProcessColumnKey SortKey { get; set; } = ProcessColumnKey.Cpu;
 
@@ -470,12 +470,12 @@ public sealed class AppSettings
 
         if (ProcessTable.PartitionMode is not (ProcessPartitionMode.Sections or ProcessPartitionMode.Unified))
         {
-            ProcessTable.PartitionMode = ProcessPartitionMode.Sections;
+            ProcessTable.PartitionMode = ProcessPartitionMode.Unified;
         }
 
         if (!Enum.IsDefined(ProcessTable.ViewMode))
         {
-            ProcessTable.ViewMode = ProcessViewMode.List;
+            ProcessTable.ViewMode = ProcessViewMode.Apps;
         }
 
         if (!Enum.IsDefined(ProcessTable.SortKey))

@@ -113,7 +113,7 @@ public sealed record UiState
 {
     public AppPage Page { get; init; } = AppPage.Processes;
 
-    public ProcessViewMode ViewMode { get; init; } = ProcessViewMode.List;
+    public ProcessViewMode ViewMode { get; init; } = ProcessViewMode.Apps;
 
     public ProcessSort Sort { get; init; } = ProcessSort.Default;
 

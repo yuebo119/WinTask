@@ -112,6 +112,13 @@ public sealed class ProcessTableHeadlessTests
         return settings;
     }
 
+    private static AppSettings ChineseAppsSectionsSettings()
+    {
+        AppSettings settings = ChineseAppsSettings();
+        settings.ProcessTable.PartitionMode = ProcessPartitionMode.Sections;
+        return settings;
+    }
+
     private static ProcessTable CreateTable(ProcessViewRow[] rows, ProcessViewMode mode = ProcessViewMode.List, string? search = null)
     {
         ProcessRow[] data = ProcessRowFactory.CreateSynthetic(1000);
@@ -1099,7 +1106,7 @@ public sealed class ProcessTableHeadlessTests
         AppRuntime runtime = CreateRuntime(snapshotSource: new TreeProcessSource());
         await runtime.Sampler.SampleOnceAsync();
         await runtime.Sampler.SampleOnceAsync();
-        var page = new ShellPage { Runtime = runtime, Settings = ChineseAppsSettings(), AutoRefresh = false };
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseAppsSectionsSettings(), AutoRefresh = false };
         var host = new UiHost(page, 1240, 800);
         page.RefreshNow();
         host.RunFrames(20);
@@ -1160,11 +1167,13 @@ public sealed class ProcessTableHeadlessTests
         string winprocKey = Grouping.PathKeyFor(@"C:\Windows\System32\winproc.exe", 1);
 
         ProcessViewRow[] rows = model.BuildViewRows();
-        await Assert.That(model.Settings.ProcessTable.ViewMode).IsEqualTo(ProcessViewMode.List);
-        await Assert.That(rows.Any(r => r.IsSection || r.IsGroup)).IsFalse().Because("the default process list is flat and ungrouped");
-        await Assert.That(rows.Count(r => r.IsProcess)).IsGreaterThan(0);
+        await Assert.That(model.Settings.ProcessTable.ViewMode).IsEqualTo(ProcessViewMode.Apps);
+        await Assert.That(model.Settings.ProcessTable.PartitionMode).IsEqualTo(ProcessPartitionMode.Unified);
+        await Assert.That(rows.Any(r => r.IsSection)).IsFalse().Because("the default unified list partition hides section headers");
+        await Assert.That(rows.Count(r => r.IsGroup)).IsGreaterThan(0);
+        await Assert.That(rows.Any(r => r.IsProcess)).IsFalse().Because("groups start collapsed in the default Apps view");
 
-        model.SetViewMode(ProcessViewMode.Apps);
+        model.UpdateSettings(s => s.ProcessTable.PartitionMode = ProcessPartitionMode.Sections);
         host.RunFrames(20);
         rows = model.BuildViewRows();
         string[] sectionKeys = rows.Where(r => r.IsSection).Select(r => r.GroupKey).ToArray();
@@ -1241,7 +1250,7 @@ public sealed class ProcessTableHeadlessTests
         AppRuntime runtime = CreateRuntime(snapshotSource: new FoldSectionsProcessSource());
         await runtime.Sampler.SampleOnceAsync();
         await runtime.Sampler.SampleOnceAsync();
-        var page = new ShellPage { Runtime = runtime, Settings = ChineseAppsSettings(), AutoRefresh = false };
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseAppsSectionsSettings(), AutoRefresh = false };
         var host = new UiHost(page, 1240, 800);
         page.RefreshNow();
         host.RunFrames(20);
@@ -3612,7 +3621,10 @@ public sealed class ProcessTableHeadlessTests
         UiState ui = model.Ui.Peek();
         ProcessViewRow[] expected = ProcessViewLogic.BuildView(
             model.Snapshot.Peek().Rows, null, ui.Sort, ui.ViewMode, ui.CollapsedGroups, ui.CollapsedProcesses,
-            expandedGroups: ui.ExpandedGroups, expandedProcesses: ui.ExpandedProcesses);
+            model.Settings.ProcessTable.GroupingMode,
+            model.Settings.ProcessTable.PartitionMode,
+            expandedGroups: ui.ExpandedGroups,
+            expandedProcesses: ui.ExpandedProcesses);
         await Assert.That(string.Join("|", sorted.Select(r => r.IsGroup ? r.GroupKey : r.Key.Pid.ToString(System.Globalization.CultureInfo.InvariantCulture))))
             .IsEqualTo(string.Join("|", expected.Select(r => r.IsGroup ? r.GroupKey : r.Key.Pid.ToString(System.Globalization.CultureInfo.InvariantCulture))));
 
@@ -3629,7 +3641,10 @@ public sealed class ProcessTableHeadlessTests
         ui = model.Ui.Peek();
         ProcessViewRow[] expectedMemory = ProcessViewLogic.BuildView(
             model.Snapshot.Peek().Rows, null, ui.Sort, ui.ViewMode, ui.CollapsedGroups, ui.CollapsedProcesses,
-            expandedGroups: ui.ExpandedGroups, expandedProcesses: ui.ExpandedProcesses);
+            model.Settings.ProcessTable.GroupingMode,
+            model.Settings.ProcessTable.PartitionMode,
+            expandedGroups: ui.ExpandedGroups,
+            expandedProcesses: ui.ExpandedProcesses);
         await Assert.That(string.Join("|", resorted.Select(r => r.IsGroup ? r.GroupKey : r.Key.Pid.ToString(System.Globalization.CultureInfo.InvariantCulture))))
             .IsEqualTo(string.Join("|", expectedMemory.Select(r => r.IsGroup ? r.GroupKey : r.Key.Pid.ToString(System.Globalization.CultureInfo.InvariantCulture))));
         await Assert.That(model.Ui.Peek().Sort.Key).IsEqualTo(ProcessColumnKey.Memory);
@@ -12877,7 +12892,7 @@ public sealed class ProcessTableHeadlessTests
         AppRuntime runtime = CreateRuntime(snapshotSource: new TreeProcessSource());
         await runtime.Sampler.SampleOnceAsync();
         await runtime.Sampler.SampleOnceAsync();
-        var page = new ShellPage { Runtime = runtime, Settings = ChineseAppsSettings(), AutoRefresh = false };
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseAppsSectionsSettings(), AutoRefresh = false };
         var host = new UiHost(page, 1240, 800);
         page.RefreshNow();
         host.RunFrames(20);

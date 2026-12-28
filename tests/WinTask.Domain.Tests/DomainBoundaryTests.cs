@@ -109,7 +109,8 @@ public sealed class DomainBoundaryTests
         await Assert.That(settings.Language.Preference).IsEqualTo(LanguagePreference.System);
         await Assert.That(settings.Window.Left).IsNull();
         await Assert.That(settings.Window.Top).IsNull();
-        await Assert.That(settings.ProcessTable.ViewMode).IsEqualTo(ProcessViewMode.List);
+        await Assert.That(settings.ProcessTable.ViewMode).IsEqualTo(ProcessViewMode.Apps);
+        await Assert.That(settings.ProcessTable.PartitionMode).IsEqualTo(ProcessPartitionMode.Unified);
         await Assert.That(settings.ProcessTable.SortKey).IsEqualTo(ProcessColumnKey.Cpu);
         await Assert.That(settings.ProcessTable.SelectedPage).IsEqualTo(AppPage.Processes);
         await Assert.That(settings.ProcessTable.Columns.Count).IsEqualTo(2);

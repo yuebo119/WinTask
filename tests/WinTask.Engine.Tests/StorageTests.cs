@@ -135,8 +135,9 @@ public sealed class StorageTests : IDisposable
     public async Task Process_grouping_and_partition_settings_roundtrip_and_normalize()
     {
         var defaults = new AppSettings();
+        await Assert.That(defaults.ProcessTable.ViewMode).IsEqualTo(ProcessViewMode.Apps);
         await Assert.That(defaults.ProcessTable.GroupingMode).IsEqualTo(ProcessGroupingMode.AppIdentityTree);
-        await Assert.That(defaults.ProcessTable.PartitionMode).IsEqualTo(ProcessPartitionMode.Sections);
+        await Assert.That(defaults.ProcessTable.PartitionMode).IsEqualTo(ProcessPartitionMode.Unified);
 
         string path = PathFor("settings.json");
         var store = new SettingsStore(path);
@@ -154,7 +155,7 @@ public sealed class StorageTests : IDisposable
         normalized.ProcessTable.PartitionMode = (ProcessPartitionMode)42;
         normalized.Normalize();
         await Assert.That(normalized.ProcessTable.GroupingMode).IsEqualTo(ProcessGroupingMode.AppIdentityTree);
-        await Assert.That(normalized.ProcessTable.PartitionMode).IsEqualTo(ProcessPartitionMode.Sections);
+        await Assert.That(normalized.ProcessTable.PartitionMode).IsEqualTo(ProcessPartitionMode.Unified);
     }
 
     [Test]
