@@ -157,7 +157,9 @@ public sealed class SqliteHistoryStore : IHistoryStore
                 ExecuteNonQuery(connection, "PRAGMA synchronous=NORMAL;");
                 ExecuteNonQuery(connection, "PRAGMA busy_timeout=5000;");
                 ExecuteNonQuery(connection, "PRAGMA temp_store=MEMORY;");
-                int version = ReadUserVersion(connection);
+                int userVersion = ReadUserVersion(connection);
+                int metaVersion = ReadMetaSchemaVersion(connection);
+                int version = Math.Max(userVersion, metaVersion);
                 if (version > SchemaVersion)
                 {
                     connection.Dispose();
@@ -167,16 +169,90 @@ public sealed class SqliteHistoryStore : IHistoryStore
                         "history-open");
                 }
 
-                CreateSchema(connection);
-                EnsureIntervalColumns(connection);
-                ExecuteNonQuery(connection, $"PRAGMA user_version={SchemaVersion};");
-                if (!autoVacuumIncremental && hadFramesTable)
+                bool hasIntervalColumns = ColumnExists(connection, "process_samples", "interval_seconds")
+                    && ColumnExists(connection, "process_samples_minute", "interval_seconds");
+                bool needsMigration = hadFramesTable && (version < SchemaVersion || !hasIntervalColumns);
+                string? backupPath = null;
+                bool keepBackup = false;
+                try
                 {
-                    ExecuteNonQuery(connection, "VACUUM;");
-                }
+                    if (needsMigration)
+                    {
+                        string candidate = dbPath + ".migrate-" + Guid.NewGuid().ToString("N") + ".bak";
+                        try
+                        {
+                            BackupDatabase(connection, candidate);
+                        }
+                        catch
+                        {
+                            TryDeleteFile(candidate);
+                            throw;
+                        }
 
-                // Recover cleanly from a previous crash: replay WAL frames into the main database file.
-                ExecuteNonQuery(connection, "PRAGMA wal_checkpoint(PASSIVE);");
+                        backupPath = candidate;
+                    }
+
+                    if (needsMigration)
+                    {
+                        ExecuteNonQuery(connection, "BEGIN IMMEDIATE;");
+                        try
+                        {
+                            CreateSchema(connection);
+                            EnsureIntervalColumns(connection);
+                            ExecuteNonQuery(connection, $"PRAGMA user_version={SchemaVersion};");
+                            ExecuteNonQuery(connection, "COMMIT;");
+                        }
+                        catch
+                        {
+                            TryRollback(connection);
+                            throw;
+                        }
+
+                        string? integrity = ScalarString(connection, "PRAGMA integrity_check;");
+                        if (!string.Equals(integrity, "ok", StringComparison.OrdinalIgnoreCase))
+                        {
+                            throw new InvalidDataException("history migration integrity_check failed");
+                        }
+                    }
+                    else
+                    {
+                        CreateSchema(connection);
+                        EnsureIntervalColumns(connection);
+                        ExecuteNonQuery(connection, $"PRAGMA user_version={SchemaVersion};");
+                    }
+
+                    if (!autoVacuumIncremental && hadFramesTable)
+                    {
+                        ExecuteNonQuery(connection, "VACUUM;");
+                    }
+
+                    // Recover cleanly from a previous crash: replay WAL frames into the main database file.
+                    ExecuteNonQuery(connection, "PRAGMA wal_checkpoint(PASSIVE);");
+                }
+                catch (Exception ex) when (backupPath is not null)
+                {
+                    connection.Dispose();
+                    if (!TryRestoreMigrationBackup(dbPath, backupPath))
+                    {
+                        keepBackup = true;
+                        return Result<SqliteHistoryStore>.Failure(
+                            WinTaskErrorCodes.HistoryCorrupt,
+                            "历史数据库迁移失败且无法恢复备份：" + ex.GetType().Name,
+                            "history-open");
+                    }
+
+                    return Result<SqliteHistoryStore>.Failure(
+                        WinTaskErrorCodes.HistoryCorrupt,
+                        "历史数据库迁移失败，已恢复原库：" + ex.GetType().Name,
+                        "history-open");
+                }
+                finally
+                {
+                    if (backupPath is not null && !keepBackup)
+                    {
+                        TryDeleteFile(backupPath);
+                    }
+                }
             }
             catch
             {
@@ -230,12 +306,13 @@ public sealed class SqliteHistoryStore : IHistoryStore
                 ExecuteNonQuery(connection, "PRAGMA temp_store=MEMORY;");
                 ExecuteNonQuery(connection, "PRAGMA query_only=ON;");
                 int version = ReadUserVersion(connection);
-                if (version > SchemaVersion || version < 1)
+                int metaVersion = ReadMetaSchemaVersion(connection);
+                if (version > SchemaVersion || version < 1 || metaVersion > SchemaVersion)
                 {
                     connection.Dispose();
                     return Result<SqliteHistoryStore>.Failure(
                         WinTaskErrorCodes.HistoryIncompatible,
-                        $"历史数据库版本 {version} 不受支持",
+                        $"历史数据库版本 {Math.Max(version, metaVersion)} 不受支持",
                         "history-open-readonly");
                 }
 
@@ -2622,6 +2699,65 @@ public sealed class SqliteHistoryStore : IHistoryStore
         }
 
         return output.ToArray();
+    }
+
+    private static int ReadMetaSchemaVersion(SqliteConnection connection)
+    {
+        if (ScalarLong(connection, "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='meta';") == 0)
+        {
+            return 0;
+        }
+
+        long value = ScalarLong(connection, "SELECT CAST(value AS INTEGER) FROM meta WHERE key='schema_version';");
+        return value is < 0 or > int.MaxValue ? 0 : (int)value;
+    }
+
+    private static void BackupDatabase(SqliteConnection source, string backupPath)
+    {
+        var builder = new SqliteConnectionStringBuilder
+        {
+            DataSource = backupPath,
+            Mode = SqliteOpenMode.ReadWriteCreate,
+            Pooling = false,
+        };
+        using var destination = new SqliteConnection(builder.ToString());
+        destination.Open();
+        source.BackupDatabase(destination);
+    }
+
+    private static bool TryRestoreMigrationBackup(string dbPath, string backupPath)
+    {
+        try
+        {
+            if (!File.Exists(backupPath))
+            {
+                return false;
+            }
+
+            TryDeleteFile(dbPath + "-wal");
+            TryDeleteFile(dbPath + "-shm");
+            File.Copy(backupPath, dbPath, overwrite: true);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    private static void TryDeleteFile(string path)
+    {
+        try
+        {
+            if (File.Exists(path))
+            {
+                File.Delete(path);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Best-effort temporary cleanup.
+        }
     }
 
     private static bool ColumnExists(SqliteConnection connection, string table, string column)

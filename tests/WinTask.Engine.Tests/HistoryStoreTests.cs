@@ -410,6 +410,91 @@ public sealed class HistoryStoreTests : IDisposable
     }
 
     [Test]
+    public async Task History_schema_v1_migrates_with_backup_and_data_preserved()
+    {
+        Result<SqliteHistoryStore> opened = SqliteHistoryStore.TryOpen(DbPath);
+        await Assert.That(opened.IsSuccess).IsTrue();
+        long ts = 1_800_000_000_000;
+        await using (SqliteHistoryStore store = opened.Value)
+        {
+            await store.AppendAsync(new HistoryWriteBatch(
+                new HistoryFramePoint(ts, 10, 40, 8000, 16000, 0, 0, 0, 0, 0, 0, 100),
+                [new HistoryProcessSample(ts, Key(1), "alpha", 10, 1000, 0, 0, 0, null)],
+                Lifecycle: [new HistoryProcessLifecycle(Key(1), "alpha", ts, null, 0, @"C:\alpha.exe", "alpha", "User", IsRedacted: true)]));
+        }
+
+        using (var legacy = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = DbPath, Pooling = false }.ToString()))
+        {
+            legacy.Open();
+            using SqliteCommand command = legacy.CreateCommand();
+            command.CommandText = """
+                ALTER TABLE process_samples DROP COLUMN interval_seconds;
+                ALTER TABLE process_samples_minute DROP COLUMN interval_seconds;
+                PRAGMA user_version=1;
+                UPDATE meta SET value='1' WHERE key='schema_version';
+                """;
+            command.ExecuteNonQuery();
+        }
+
+        Result<SqliteHistoryStore> migratedResult = SqliteHistoryStore.TryOpen(DbPath);
+        await Assert.That(migratedResult.IsSuccess).IsTrue();
+        await using SqliteHistoryStore migrated = migratedResult.Value;
+        Result<IReadOnlyList<HistoryFramePoint>> frames = await migrated.QueryFramesAsync(new HistoryFrameQuery(ts - 1000, ts + 1000, 10));
+        await Assert.That(frames.IsSuccess).IsTrue();
+        await Assert.That(frames.Value.Count).IsEqualTo(1);
+        Result<IReadOnlyList<HistoryProcessLifecycle>> lifecycle = await migrated.QueryLifecycleAsync(new HistoryLifecycleQuery(ts - 1000, ts + 1000, 10));
+        await Assert.That(lifecycle.IsSuccess).IsTrue();
+        await Assert.That(lifecycle.Value.Count).IsEqualTo(1);
+        await Assert.That(Directory.GetFiles(_directory, "*.migrate-*.bak")).IsEmpty();
+
+        using var verify = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = DbPath, Mode = SqliteOpenMode.ReadOnly, Pooling = false }.ToString());
+        verify.Open();
+        await Assert.That(ScalarLongForTest(verify, "PRAGMA user_version;")).IsEqualTo((long)SqliteHistoryStore.SchemaVersion);
+        await Assert.That(ScalarLongForTest(verify, "SELECT CAST(value AS INTEGER) FROM meta WHERE key='schema_version';")).IsEqualTo((long)SqliteHistoryStore.SchemaVersion);
+    }
+
+    [Test]
+    public async Task History_open_rejects_newer_meta_schema_and_corrupt_files_without_modification()
+    {
+        Result<SqliteHistoryStore> opened = SqliteHistoryStore.TryOpen(DbPath);
+        await using (SqliteHistoryStore store = opened.Value)
+        {
+            await store.AppendAsync(new HistoryWriteBatch(new HistoryFramePoint(1_800_000_000_000, 10, 40, 8000, 16000, 0, 0, 0, 0, 0, 0, 100)));
+        }
+
+        using (var newer = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = DbPath, Pooling = false }.ToString()))
+        {
+            newer.Open();
+            using SqliteCommand command = newer.CreateCommand();
+            command.CommandText = "UPDATE meta SET value='3' WHERE key='schema_version';";
+            command.ExecuteNonQuery();
+        }
+
+        Result<SqliteHistoryStore> rejected = SqliteHistoryStore.TryOpen(DbPath);
+        await Assert.That(rejected.IsSuccess).IsFalse();
+        await Assert.That(rejected.Error!.Code).IsEqualTo(WinTaskErrorCodes.HistoryIncompatible);
+        Result<SqliteHistoryStore> rejectedReadOnly = SqliteHistoryStore.TryOpenReadOnly(DbPath);
+        await Assert.That(rejectedReadOnly.IsSuccess).IsFalse();
+        await Assert.That(rejectedReadOnly.Error!.Code).IsEqualTo(WinTaskErrorCodes.HistoryIncompatible);
+
+        string corruptPath = Path.Combine(_directory, "corrupt-history.sqlite");
+        byte[] corruptBytes = "this is not a sqlite database file"u8.ToArray();
+        await File.WriteAllBytesAsync(corruptPath, corruptBytes);
+        Result<SqliteHistoryStore> corrupt = SqliteHistoryStore.TryOpen(corruptPath);
+        await Assert.That(corrupt.IsSuccess).IsFalse();
+        await Assert.That(File.ReadAllBytes(corruptPath)).IsEquivalentTo(corruptBytes);
+        await Assert.That(Directory.GetFiles(_directory, "*.migrate-*.bak")).IsEmpty();
+    }
+
+    private static long ScalarLongForTest(SqliteConnection connection, string sql)
+    {
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = sql;
+        object? value = command.ExecuteScalar();
+        return value is null or DBNull ? 0L : Convert.ToInt64(value, System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    [Test]
     public async Task Export_and_import_wtrace_validates_manifest_hash_and_redaction()
     {
         Result<SqliteHistoryStore> opened = SqliteHistoryStore.TryOpen(DbPath);
