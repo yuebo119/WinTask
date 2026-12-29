@@ -45,7 +45,7 @@
 | [wintask-0.3.0-verification.md](wintask-0.3.0-verification.md) | 0.3.0 实现验证、实测数据、发布复验与未验证项 |
 | [wintask-0.2.0-verification.md](wintask-0.2.0-verification.md) | 0.2.0 实现验证历史记录 |
 | [wintask-0.1.0-verification.md](wintask-0.1.0-verification.md) | 0.1.0 实现验证历史记录 |
-| [release-notes-0.4.0.md](release-notes-0.4.0.md) | 0.4.0 发布说明（发布准备完成，ADR-0065） |
+| [release-notes-0.4.0.md](release-notes-0.4.0.md) | 0.4.0 发布说明（只保留主要新增与改进；详细验证见验证记录） |
 | [release-notes-0.3.0.md](release-notes-0.3.0.md) | 0.3.0 历史发布说明 |
 | [release-notes-0.2.0.md](release-notes-0.2.0.md) | 0.2.0 历史发布说明 |
 | [release-notes-0.1.0.md](release-notes-0.1.0.md) | 0.1.0 历史发布说明 |
@@ -55,4 +55,5 @@
 
 - `0.1.0` 首发；`0.2.0`/`0.3.0`/`0.4.0` 逐项叠加功能；
 - `0.x.y` 只修缺陷/安全/小体验；
-- `1.0.0` 必须用户人工确认后发布。
+- `1.0.0` 必须用户人工确认后发布；
+- 发布说明（`docs/release-notes-X.Y.Z.md`）只保留“X.Y.Z 主要新增与改进”，使用初级程序员也能看懂的通俗简体中文、精简且面向用户描述变化；不要附加验证状态、测试计数或内部决策编号（这些记录在 `docs/wintask-X.Y.Z-verification.md`）。
