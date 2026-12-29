@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using WinTask.Windows.Interop;
@@ -61,6 +62,11 @@ public static class WindowsProcessResourceProbe
             long privateBytes = (long)native.PrivateUsage;
             long peakPrivateBytes = (long)native.PeakPagefileUsage;
             long privateWorkingSet = (long)native.PrivateWorkingSetSize;
+            if (privateWorkingSet == 0 && TryReadPrivateWorkingSetFromPdh(process.Id, out long fallbackPrivateWorkingSet))
+            {
+                privateWorkingSet = fallbackPrivateWorkingSet;
+            }
+
             long sharedCommit = (long)native.SharedCommitUsage;
             if (workingSet < 0 || peakWorkingSet < 0 || privateBytes < 0 || peakPrivateBytes < 0 || privateWorkingSet < 0 || sharedCommit < 0)
             {
@@ -79,6 +85,75 @@ public static class WindowsProcessResourceProbe
         catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException)
         {
             return false;
+        }
+    }
+
+    /// <summary>
+    /// Fallback for Windows builds before PROCESS_MEMORY_COUNTERS_EX2 support (Windows 10 22H2
+    /// without the September 2023 update, Windows Server 2022): read the standard process
+    /// performance counter so the private working set stays available and nonzero.
+    /// </summary>
+    private static bool TryReadPrivateWorkingSetFromPdh(int pid, out long bytes)
+    {
+        bytes = 0;
+        if (NativeMethods.PdhOpenQueryW(null, 0, out nint query) != 0 || query == 0)
+        {
+            return false;
+        }
+
+        try
+        {
+            if (NativeMethods.PdhAddEnglishCounterW(query, @"\Process(*)\ID Process", 0, out nint idCounter) != 0 || idCounter == 0)
+            {
+                return false;
+            }
+
+            if (NativeMethods.PdhAddEnglishCounterW(query, @"\Process(*)\Working Set - Private", 0, out nint workingSetCounter) != 0 || workingSetCounter == 0)
+            {
+                return false;
+            }
+
+            if (NativeMethods.PdhCollectQueryData(query) != 0)
+            {
+                return false;
+            }
+
+            byte[]? idScratch = null;
+            byte[]? workingSetScratch = null;
+            List<(string Name, double Value)> ids = PdhUtil.ReadArray(idCounter, ref idScratch);
+            List<(string Name, double Value)> workingSets = PdhUtil.ReadArray(workingSetCounter, ref workingSetScratch);
+            if (ids.Count == 0 || workingSets.Count == 0)
+            {
+                return false;
+            }
+
+            var byInstance = new Dictionary<string, double>(workingSets.Count, StringComparer.Ordinal);
+            for (int i = 0; i < workingSets.Count; i++)
+            {
+                byInstance[workingSets[i].Name] = workingSets[i].Value;
+            }
+
+            for (int i = 0; i < ids.Count; i++)
+            {
+                if (Math.Abs(ids[i].Value - pid) < 0.5d
+                    && byInstance.TryGetValue(ids[i].Name, out double value)
+                    && value > 0d
+                    && double.IsFinite(value))
+                {
+                    bytes = (long)Math.Round(value, MidpointRounding.AwayFromZero);
+                    return bytes > 0;
+                }
+            }
+
+            return false;
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException or ArgumentException)
+        {
+            return false;
+        }
+        finally
+        {
+            NativeMethods.PdhCloseQuery(query);
         }
     }
 

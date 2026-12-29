@@ -56,10 +56,10 @@ public sealed class PdhWorkUnitSource : IWorkUnitOwnershipSource, IDisposable
                         _ = DedicatedAsync.RunAsync(WorkDomain.Management, InitializePdh);
                     }
 
-                    return ValueTask.FromResult(Result<WorkUnitOwnershipBatch>.Failure(
-                        WinTaskErrorCodes.SourceFailed,
-                        "Work Unit counters unavailable",
-                        "pdh-workunit"));
+                    // Work Unit identity is optional enrichment; platforms without the PDH
+                    // Work Unit counter set (for example Windows Server 2022) degrade to empty
+                    // ownership instead of failing the sampling source.
+                    return ValueTask.FromResult(Result<WorkUnitOwnershipBatch>.Success(WorkUnitOwnershipBatch.Empty));
                 }
 
                 if (!_initStarted)
@@ -96,10 +96,9 @@ public sealed class PdhWorkUnitSource : IWorkUnitOwnershipSource, IDisposable
 
         if (NativeMethods.PdhCollectQueryData(session.Query) != 0)
         {
-            return Result<WorkUnitOwnershipBatch>.Failure(
-                WinTaskErrorCodes.SourceFailed,
-                "Work Unit counters unavailable",
-                "pdh-workunit");
+            // Treat collection errors on optional Work Unit counters as unavailable data so
+            // grouping falls back to executable identity without marking the source failed.
+            return Result<WorkUnitOwnershipBatch>.Success(WorkUnitOwnershipBatch.Empty);
         }
 
         _ownersByInstance.Clear();
