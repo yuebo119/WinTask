@@ -281,11 +281,14 @@ internal sealed class SourceWorker<T> : ISourceWorker
             }
 
             double completionElapsedMs = _time.GetElapsedTime(startTimestamp).TotalMilliseconds;
-            // A source that completes after its own budget but before the publish cutoff must not
-            // be published as a fresh success. Completions arriving after the cutoff remain late
-            // recoveries handled through the coordinator's supplementary-publish path (C02).
+            double elapsedSinceTickStartMs = Math.Max(0d, startMonotonicMs - tickStartMonotonicMs) + completionElapsedMs;
+            // A source that completes after its own budget but before the tick's publish cutoff must
+            // not be published as a fresh success. The cutoff is measured from tick start, so include
+            // worker start lag: on a loaded runner a source can start late and finish after the tick
+            // already published stale while its own attempt elapsed is still below the cutoff. Such
+            // completions are late recoveries handled by the supplementary-publish path (C02).
             bool exceededBeforeCutoff = completionElapsedMs > effectiveBudgetMs
-                && (cutoffMs <= 0d || completionElapsedMs < cutoffMs);
+                && (cutoffMs <= 0d || elapsedSinceTickStartMs < cutoffMs);
             if (exceededBeforeCutoff)
             {
                 errorCode = "timeout";

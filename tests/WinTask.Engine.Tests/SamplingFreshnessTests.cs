@@ -293,6 +293,44 @@ public sealed class SamplingFreshnessTests
     }
 
     [Test]
+    public async Task Late_completion_after_tick_cutoff_is_accepted_when_worker_start_lag_shortens_attempt_elapsed()
+    {
+        var time = new ManualTimeProvider();
+        var meter = new PerformanceMeters().GetSourceMeter(SourceNames.Gpu);
+        using var done = new ManualResetEventSlim(false);
+        SourceCompletion? completion = null;
+        using var worker = new SourceWorker<GpuBatch>(
+            0,
+            SourceNames.Gpu,
+            _ =>
+            {
+                time.Advance(TimeSpan.FromMilliseconds(320));
+                return ValueTask.FromResult(Result<GpuBatch>.Success(Gpu(33d)));
+            },
+            baseline: null,
+            time,
+            meter,
+            (_, completed) =>
+            {
+                completion = completed;
+                done.Set();
+            });
+        worker.Start();
+        long tickStartMs = (long)Math.Round(time.GetTimestamp() * 1000d / time.TimestampFrequency);
+        worker.Trigger(
+            tickSequence: 2,
+            budgetMs: 300,
+            tickStartMonotonicMs: tickStartMs - 150,
+            cutoffMs: 400);
+
+        await Assert.That(done.Wait(TimeSpan.FromSeconds(2))).IsTrue();
+        await Assert.That(completion!.Success).IsTrue()
+            .Because("completion after the tick cutoff is a late recovery even when worker start lag makes the attempt elapsed shorter than the cutoff");
+        await Assert.That(completion.ErrorCode).IsNull();
+        await Assert.That(completion.TickSequence).IsEqualTo(2);
+    }
+
+    [Test]
     public async Task Over_budget_in_flight_source_is_excluded_from_later_tick_waits_and_marks_timeout()
     {
         var process = new FakeProcessSource { Cpu = Cpu() };
