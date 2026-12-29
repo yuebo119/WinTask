@@ -928,6 +928,16 @@ public sealed class WinTaskApp : Application
 
         model.AutoSave = false;
         await Task.Delay(2500).ConfigureAwait(false);
+        if (bootstrap.ProbeTourMode == ProbeTourMode.PerformanceReturn)
+        {
+            // P0 scenario: visit the performance page, return to processes, then stay idle so
+            // the report captures the post-leave reclaim state (use --probe-seconds 24).
+            await RunOnDispatcherAsync(() => model.SetPage(AppPage.Performance)).ConfigureAwait(false);
+            await Task.Delay(5000).ConfigureAwait(false);
+            await RunOnDispatcherAsync(() => model.SetPage(AppPage.Processes)).ConfigureAwait(false);
+            return;
+        }
+
         if (bootstrap.ProbeTourMode == ProbeTourMode.Basic)
         {
             (AppPage Page, int WaitMs)[] steps =
