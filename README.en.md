@@ -65,7 +65,7 @@ WinTask is a Windows Task Manager replacement written in C# 15 / .NET 11: a sing
 | Idle memory (AOT 60 s, isolated data) | WS **144.3–145.7 MB**, private **99.8–101.6 MB**, PrivateWS **84.6–86.0 MB**; return from Performance WS 147.3 MB | Total WS **≤80 MB gate not met**; deviation accepted and recorded |
 | Automated tests | All passed at 0.4.0 release preparation (0 failed, 0 skipped) | Per-project counts in the [verification record](docs/wintask-0.4.0-verification.md) |
 | UI regression / English scan | 75 golden screenshots pixel-identical and UI English scan passed at 0.4.0 release preparation | 0 tolerance; counts in the verification record |
-| Release artifact | NativeAOT single file **31,707,648 bytes** (SHA-256 `318e10fb…a51b8`, see Release `SHA256SUMS.txt`), SBOM 42 components | no sidecar `e_sqlite3.dll` |
+| Release artifact | NativeAOT single file **31,707,648 bytes** (SHA-256 `8888fcdc…d8541`, see Release `SHA256SUMS.txt`), SBOM 42 components | no sidecar `e_sqlite3.dll` |
 
 > Test environment: Windows 10 22H2 x64 (19045), .NET SDK 11.0.101, 32 logical processors, 150% DPI, standard privileges, software renderer by default. The user confirmed on 2026-12-26 that 200% DPI/high contrast/long prompt text and a 7-day soak showed no issues (no numeric values recorded; the final build did not re-run a full 7-day soak); the final candidate passed a 5-run startup probe at P95 125.4 ms and a 15 s soak smoke (20.3 s actual); the VM matrix is skipped per ADR-0014. See §63 of the [0.4.0 verification record](docs/wintask-0.4.0-verification.md) for full data and open items.
 

@@ -102,7 +102,7 @@
 - **真实窗口字体/图标清晰度与 D3D11 滚动条**：ClearType 子像素渲染、24/40 px 图标清晰度与暗色滚动条已通过离屏黄金截图/像素测试覆盖软件渲染路径；真实 D3D11 窗口与系统 DPI 下的目视效果建议在目标机人工复验。
 - **真实鼠标悬停/双击与窗口圆角手感**：图表悬停、表头悬停、标签/标题栏提示和列宽竖线已通过 Headless 事件/像素测试与黄金截图验证；标题栏单击/双击纯逻辑已有 Engine 边界测试，本机 Win10 真实窗口启动观察到外圆角；真实桌面 D3D11 下的悬停提示延迟/手感、双击最大化和 150%/200% DPI 圆角清晰度建议人工复验。
 
-### 2.9 发布前复验（2026-12-23，截图历史重写后）
+### 2.9 发布前复验（2026-12-23，截图基线调整后）
 
 - 基于当前本地 HEAD `9ef9253`（含 README 截图区/技术栈文档与品牌图标调整，代码与 `7754569` 一致；`v0.1.0` 与已推送的 `origin/main` 未改写）重新运行：`dotnet build WinTask.slnx -c Release --no-restore --no-incremental` 0 警告 / 0 错误；`dotnet format WinTask.slnx --verify-no-changes --no-restore` 通过；`dotnet test --solution WinTask.slnx -c Release --no-build --no-restore` **144/144 通过**；`dotnet list package --vulnerable --include-transitive` 未发现已知漏洞。
 - `docs/screenshots/` 已通过 `.gitignore` 忽略且不再随仓库跟踪（本地保留 43 个文件用于验证）；本地黄金截图 `--check` **42/42 逐像素一致**；`--check-english` 通过；性能探针（1000 行、30 次）排序 P95 **1.56 ms**、平滑滚动 P95 **2.49 ms**、远距跳转 P95 **11.88 ms**、实例化 24/25 行。
