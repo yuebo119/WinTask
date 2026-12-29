@@ -1,24 +1,28 @@
 # ============================================================================
 # WinTask .gitignore
+# 只忽略本地产物、缓存与敏感文件；源码、规格、黄金截图基线与发布资产必须入库。
 # ============================================================================
 
-# 本地临时/私有目录
+# 本地临时/私有目录与工具缓存
 /local/
 *.local.md
 .serena/
+.playwright-mcp/
+.nuget/
+.dotnet/
+packages/
 
-# .NET / MSBuild
+# .NET / MSBuild 构建产物
 bin/
 obj/
 artifacts/
 publish/
+out/
 TestResults/
-*.trx
-*.coverage
-*.coveragexml
-coverage/
 *.binlog
+*.tlog
 project.lock.json
+project.assets.json
 *.nuget.props
 *.nuget.targets
 *.nupkg
@@ -28,60 +32,107 @@ project.lock.json
 *.exp
 *.lib
 *.obj
-*.tlog
-*.log
 *.dmp
+*.mdmp
 *.etl
 *.diagsession
+*.trx
+*.coverage
+*.coveragexml
+*.cobertura.xml
+coverage/
+BenchmarkDotNet.Artifacts/
+*.received.*
+
+# 构建/测试/编辑器临时文件
+*.tmp
+*.tmp-*
+*.temp
+*.bak
+*.orig
+*.rej
+*.swp
+*.swo
+*~
+*.cache
+*.sarif
 
 # Visual Studio / Rider / VS Code
 .vs/
 .vscode/
 .idea/
+ipch/
 *.suo
 *.user
 *.userosscache
 *.sln.docstates
 *.userprefs
 *.rsuser
-*.cache
+*.ncb
+*.sdf
+*.opensdf
+*.ipch
+*.aps
+*.VC.db
+*.VC.opendb
+*.vspscc
+*.vssscc
+*.iml
+*.code-workspace
 
-# 构建/测试临时
-*.tmp
-*.temp
-*.bak
-*.swp
-*~
+# Windows / macOS 系统元数据
 .DS_Store
 Thumbs.db
+Desktop.ini
 
-# 本地设置/日志/历史（运行时数据）
+# 本地运行时数据（设置/历史/日志/导出/转储）
 *.sqlite
 *.sqlite3
 *.sqlite-wal
 *.sqlite-shm
+*.sqlite-journal
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
 *.wtrace
-*.dmp
 logs/
+*.log
+*.log.*
 
 # 密钥/签名/证书（绝不入库）
 .env
 .env.*
 *.pfx
 *.p12
+*.pvk
 *.cer
 *.crt
 *.key
 *.pem
 *.snk
 *.jks
+*.keystore
 secrets.json
 appsettings.*.local.json
 
-# 基准原始数据/截图产物（按需本地保留）
+# 测试/性能/截图产物（仅本地留档）
 tests/**/benchmark-results/
 tests/**/screenshots/actual/
 prototype/screenshots/
-
-# 截图目录（仅本地留档，不提交、不上传 GitHub）
 docs/screenshots/
+
+# Python 工具缓存（assets/branding/generate_icons.py 等）
+__pycache__/
+*.pyc
+*.pyo
+
+# 发布/分发二进制产物（正式输出在 artifacts/ 下，此处防御散落副本）
+*.exe
+*.dll
+*.msi
+*.msix
+*.msixbundle
+*.appx
+*.zip
+*.7z

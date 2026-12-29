@@ -502,10 +502,12 @@ internal static class RepoGuard
         return broken;
     }
 
+    private const string CompetitorPattern = @"\bAr" + @"gus\b";
+
     internal static IReadOnlyList<string> CompetitorMentions(string relativePath, string content)
     {
         var mentions = new List<string>();
-        foreach (Match match in Regex.Matches(content, @"\bAr" + @"gus\b", RegexOptions.IgnoreCase))
+        foreach (Match match in Regex.Matches(content, CompetitorPattern, RegexOptions.IgnoreCase))
         {
             mentions.Add($"{relativePath}: `{match.Value}`");
         }

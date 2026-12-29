@@ -94,3 +94,4 @@
 | [0062](0062-drawingsurface-charts-and-incremental-region-cache.md) | 性能页 DrawingSurface 图表渲染、修订失效与增量区域缓存契约（ChartPlotPainter/ChartStyleCache/LiveRegion 签名/绑定叶子） | 已接受（2026-12-27） |
 | [0063](0063-software-renderer-default-and-memory-baseline.md) | 默认软件渲染后端与真实 GUI 内存基线决策（保留 `--d3d` 显式路径） | 已接受（2026-12-28） |
 | [0064](0064-awaui-subpackage-and-style-governance.md) | AwAUI 子包保留理由与本地样式治理（依赖存在不等于生产全量使用） | 已接受（2026-12-28） |
+| [0065](0065-unsigned-0.4.0-release-and-verification-scope.md) | 0.4.0 未签名发布与验证范围（版本定版、未验证项与总 WS 口径记录） | 已接受（用户 2026-12-29 指示准备发布；推送/tag 待单独授权） |

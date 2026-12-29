@@ -1826,7 +1826,7 @@ public sealed class SqliteHistoryStore : IHistoryStore
                 FormatVersion = 1,
                 SchemaVersion = SchemaVersion,
                 ExportedAtUnixMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
-                AppVersion = "0.3.0",
+                AppVersion = "0.4.0",
                 Redacted = request.RedactSensitive,
                 FromUnixMs = request.FromUnixMs,
                 ToUnixMs = request.ToUnixMs,

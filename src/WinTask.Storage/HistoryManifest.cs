@@ -11,7 +11,7 @@ public sealed class WtTraceManifest
 
     public long ExportedAtUnixMs { get; set; }
 
-    public string AppVersion { get; set; } = "0.3.0";
+    public string AppVersion { get; set; } = "0.4.0";
 
     public bool Redacted { get; set; } = true;
 

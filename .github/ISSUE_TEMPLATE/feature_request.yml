@@ -6,16 +6,14 @@ body:
   - type: markdown
     attributes:
       value: |
-        请先阅读 docs/README.md 中的版本规则与范围；0.1.0/0.2.0/0.3.0 的范围已基本确定。
+        请先阅读 docs/README.md 中的版本规则与范围；0.1.0–0.4.0 的范围已确定。
   - type: dropdown
     id: version
     attributes:
       label: 目标版本
       options:
-        - 0.1.0
-        - 0.2.0
-        - 0.3.0
-        - 0.4.0+
+        - 0.5.0+
+        - 1.0.0
         - 不确定
     validations:
       required: true

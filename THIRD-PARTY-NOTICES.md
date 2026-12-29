@@ -1,4 +1,4 @@
-# Third-Party Notices - WinTask 0.3.0
+# Third-Party Notices - WinTask 0.4.0
 
 WinTask is licensed under the MIT License (see LICENSE). It builds on the following third-party components:
 
