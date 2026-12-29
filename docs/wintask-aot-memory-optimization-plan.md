@@ -2,7 +2,7 @@
 
 | 项目 | 内容 |
 |---|---|
-| 状态 | 建议 / 待实施（2026-12-29；基线已测，优化未实施） |
+| 状态 | 已实施（2026-12-29；AOT-M-01～AOT-M-12 完成，结果与残余见 [验证记录](wintask-aot-memory-optimization-verification-2026-12-29.md)） |
 | 范围 | WinTask 0.4.0 NativeAOT 生产版真实 GUI 内存（Windows 10 22H2 x64 起） |
 | 代码基线 | `45ee4b8`；产物 `artifacts/publish/win-x64-production-20261229/WinTask.exe`（31,681,024 B，SHA-256 `74ca5856…41bc`） |
 | 关联 | [真实 GUI 内存方案](wintask-gui-memory-optimization-plan.md)、[验证记录](wintask-gui-memory-verification-2026-12-28.md)、[ADR-0063](adr/0063-software-renderer-default-and-memory-baseline.md)、[ADR-0064](adr/0064-awaui-subpackage-and-style-governance.md)、[任务清单](wintask-aot-memory-optimization-task-list.md) |
@@ -172,4 +172,4 @@ P0 目标来自已有 AOT m4-cycle 实测（164.4 / 116.0 / 96.1 MB / GC 35.4 MB
 
 ## 9. 交付
 
-本方案与 [任务清单](wintask-aot-memory-optimization-task-list.md) 已加入 [文档索引](README.md)。实施完成后在任务清单填写每项证据（提交/文件、命令、A/B 数据、测试/黄金/AOT 结果），未验证项明确列出。
+本方案与 [任务清单](wintask-aot-memory-optimization-task-list.md) 已加入 [文档索引](README.md)。实施证据回填在任务清单与 [验证记录](wintask-aot-memory-optimization-verification-2026-12-29.md)（提交/文件、命令、A/B 数据、测试/黄金/AOT 结果与未验证项）。

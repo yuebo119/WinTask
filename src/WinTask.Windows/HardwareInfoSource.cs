@@ -17,25 +17,45 @@ namespace WinTask.Windows;
 /// </summary>
 public sealed class HardwareInfoSource : IHardwareInfoSource
 {
-    private HardwareOverview? _cached;
+    private HardwareOverview? _cachedOverview;
+    private HardwareOverview? _cachedDetailed;
 
     public ValueTask<Result<HardwareOverview>> ReadAsync(bool refresh, CancellationToken cancellationToken = default)
     {
-        HardwareOverview? cached = Volatile.Read(ref _cached);
+        HardwareOverview? cached = Volatile.Read(ref _cachedDetailed);
         if (!refresh && cached is not null)
         {
             return ValueTask.FromResult(Result<HardwareOverview>.Success(cached));
         }
 
-        return new ValueTask<Result<HardwareOverview>>(DedicatedAsync.RunResultAsync(WorkDomain.Management, Collect, "hardware", cancellationToken));
+        return new ValueTask<Result<HardwareOverview>>(DedicatedAsync.RunResultAsync(WorkDomain.Management, () => Collect(includeDetails: true), "hardware", cancellationToken));
     }
 
-    private Result<HardwareOverview> Collect()
+    public ValueTask<Result<HardwareOverview>> ReadOverviewAsync(bool refresh, CancellationToken cancellationToken = default)
+    {
+        HardwareOverview? cached = Volatile.Read(ref _cachedOverview) ?? Volatile.Read(ref _cachedDetailed);
+        if (!refresh && cached is not null)
+        {
+            return ValueTask.FromResult(Result<HardwareOverview>.Success(cached));
+        }
+
+        return new ValueTask<Result<HardwareOverview>>(DedicatedAsync.RunResultAsync(WorkDomain.Management, () => Collect(includeDetails: false), "hardware", cancellationToken));
+    }
+
+    private Result<HardwareOverview> Collect(bool includeDetails)
     {
         try
         {
-            HardwareOverview overview = Build();
-            Volatile.Write(ref _cached, overview);
+            HardwareOverview overview = Build(includeDetails);
+            if (includeDetails)
+            {
+                Volatile.Write(ref _cachedDetailed, overview);
+            }
+            else
+            {
+                Volatile.Write(ref _cachedOverview, overview);
+            }
+
             return Result<HardwareOverview>.Success(overview);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -44,14 +64,14 @@ public sealed class HardwareInfoSource : IHardwareInfoSource
         }
     }
 
-    private static HardwareOverview Build()
+    private static HardwareOverview Build(bool includeDetails)
     {
         long nowUnixMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         List<SmbiosStructure> structures = SmbiosParser.ReadStructures() ?? [];
 
         CpuHardwareInfo cpu = BuildCpu();
         MemoryHardwareInfo memory = BuildMemory(structures);
-        IReadOnlyList<GpuHardwareInfo> gpus = BuildGpus();
+        IReadOnlyList<GpuHardwareInfo> gpus = BuildGpus(includeDetails);
         IReadOnlyList<DiskHardwareInfo> disks = BuildDisks();
         IReadOnlyList<AdapterHardwareInfo> adapters = NetworkProbe.Enumerate()
             .Select(a => new AdapterHardwareInfo
@@ -280,9 +300,13 @@ public sealed class HardwareInfoSource : IHardwareInfoSource
         int? PciFunction,
         string PnpDeviceId);
 
-    private static IReadOnlyList<GpuHardwareInfo> BuildGpus()
+    private static IReadOnlyList<GpuHardwareInfo> BuildGpus(bool includeDetails)
     {
-        IReadOnlyList<GpuAdapterDescriptor> adapters = DxgiAdapters.EnumerateForHardware();
+        // The Direct3D runtime/feature-level probe initializes D3D12/DXCore and vendor modules only
+        // needed by the hardware detail sheet; keep the performance overview on plain DXGI.
+        IReadOnlyList<GpuAdapterDescriptor> adapters = includeDetails
+            ? DxgiAdapters.EnumerateForHardware()
+            : DxgiAdapters.Enumerate();
         Dictionary<string, GpuClassRegistryInfo> classes = ReadGpuClassRegistryInfo();
         List<GpuPciDeviceInfo> devices = ReadPciDeviceInfo();
         var result = new List<GpuHardwareInfo>(adapters.Count);

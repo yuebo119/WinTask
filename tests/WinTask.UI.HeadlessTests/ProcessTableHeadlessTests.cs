@@ -13717,6 +13717,111 @@ public sealed class ProcessTableHeadlessTests
         await Assert.That(detail).DoesNotContain("exe:");
     }
 
+    [Test]
+    public async Task ShellPage_releases_performance_and_management_pages_on_leave_and_keeps_process_page_cached()
+    {
+        AppRuntime runtime = CreateRuntime();
+        await runtime.Sampler.SampleOnceAsync();
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames(20);
+        AppModel model = page.Model!;
+        model.AutoSave = false;
+
+        await Assert.That(page.ProcessPageCached).IsTrue();
+        await Assert.That(page.PerformancePageCached).IsFalse();
+        await Assert.That(page.ServicesPageCached).IsFalse();
+        await Assert.That(page.StartupPageCached).IsFalse();
+        await Assert.That(page.ConnectionsPageCached).IsFalse();
+        await Assert.That(page.HistoryPageCached).IsFalse();
+
+        foreach (AppPage appPage in new[] { AppPage.Performance, AppPage.Services, AppPage.Startup, AppPage.Connections, AppPage.History })
+        {
+            model.SetPage(appPage);
+            host.RunFrames(20);
+            await Assert.That(page.PerformancePageCached).IsEqualTo(appPage == AppPage.Performance).Because($"only the current {appPage} page stays cached");
+            await Assert.That(page.ServicesPageCached).IsEqualTo(appPage == AppPage.Services);
+            await Assert.That(page.StartupPageCached).IsEqualTo(appPage == AppPage.Startup);
+            await Assert.That(page.ConnectionsPageCached).IsEqualTo(appPage == AppPage.Connections);
+            await Assert.That(page.HistoryPageCached).IsEqualTo(appPage == AppPage.History);
+            await Assert.That(page.ProcessPageCached).IsTrue().Because("ProcessPage stays warm across page switches");
+        }
+
+        model.SetPage(AppPage.Performance);
+        host.RunFrames(20);
+        PerformancePage? performance = page.CachedPerformancePage;
+        await Assert.That(performance).IsNotNull();
+        await runtime.Sampler.SampleOnceAsync();
+        host.RunFrames(10);
+        await Assert.That(performance!.HasLiveCurrent).IsTrue();
+        await Assert.That(performance.HasSubscribedModel).IsTrue();
+        await Assert.That(performance.LiveUpdaterCount).IsGreaterThan(0);
+
+        model.SetPage(AppPage.Processes);
+        host.RunFrames(20);
+        await Assert.That(page.PerformancePageCached).IsFalse();
+        await Assert.That(page.CachedPerformancePage).IsNull();
+        await Assert.That(performance.LiveResourceCount).IsEqualTo(0);
+        await Assert.That(performance.LiveUpdaterCount).IsEqualTo(0);
+        await Assert.That(performance.ResourceCacheEntryCount).IsEqualTo(0);
+        await Assert.That(performance.ResourceItemRefCount).IsEqualTo(0);
+        await Assert.That(performance.LiveResourcesByIdCount).IsEqualTo(0);
+        await Assert.That(performance.HasLiveCurrent).IsFalse();
+        await Assert.That(performance.HasSubscribedModel).IsFalse();
+        await Assert.That(performance.HasLiveStructureKey).IsFalse();
+
+        model.SetPage(AppPage.Performance);
+        host.RunFrames(20);
+        PerformancePage? rebuilt = page.CachedPerformancePage;
+        await Assert.That(rebuilt).IsNotNull();
+        await Assert.That(ReferenceEquals(rebuilt, performance)).IsFalse().Because("leaving Performance drops the component so re-entry builds a fresh instance");
+        await runtime.Sampler.SampleOnceAsync();
+        host.RunFrames(10);
+        await Assert.That(rebuilt!.ResourceBuildCount).IsGreaterThan(0);
+        await Assert.That(rebuilt.HasSubscribedModel).IsTrue();
+        await Assert.That(host.Root.RootElement.TextContent).Contains("性能").WithComparison(StringComparison.Ordinal);
+        model.SetPage(AppPage.Processes);
+        host.RunFrames(10);
+    }
+
+    [Test]
+    public async Task ShellPage_releases_history_page_component_and_payload_on_leave_and_rebuilds_on_return()
+    {
+        FakeHistoryService history = PopulatedHistory();
+        AppRuntime runtime = CreateRuntime(history: history);
+        await runtime.Sampler.SampleOnceAsync();
+        var page = new ShellPage { Runtime = runtime, Settings = ChineseSettings(), AutoRefresh = false };
+        var host = new UiHost(page, 1240, 800);
+        page.RefreshNow();
+        host.RunFrames(20);
+        AppModel model = page.Model!;
+        model.AutoSave = false;
+
+        model.SetPage(AppPage.History);
+        await model.LoadHistoryAsync();
+        host.RunFrames(20);
+        await Assert.That(page.HistoryPageCached).IsTrue();
+        await Assert.That(model.HistoryFrames.Value.Count).IsGreaterThan(0);
+        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-kpi-card")).Count).IsEqualTo(5);
+
+        model.SetPage(AppPage.Processes);
+        host.RunFrames(20);
+        await Assert.That(page.HistoryPageCached).IsFalse();
+        await Assert.That(model.HistoryFrames.Value.Count).IsEqualTo(0).Because("HistoryPage is dropped together with its page-exclusive payload");
+
+        model.SetPage(AppPage.History);
+        host.RunFrames(4);
+        await Assert.That(page.HistoryPageCached).IsTrue();
+        await model.LoadHistoryAsync();
+        host.RunFrames(20);
+        await Assert.That(model.HistoryFrames.Value.Count).IsGreaterThan(0);
+        await Assert.That(host.FindAll(e => HasClassToken(e, "wt-kpi-card")).Count).IsEqualTo(5);
+        await Assert.That(host.Root.RootElement.TextContent).Contains("历史").WithComparison(StringComparison.Ordinal);
+        model.SetPage(AppPage.Processes);
+        host.RunFrames(10);
+    }
+
     private sealed class FixedWorkUnitSource : IWorkUnitOwnershipSource
     {
         private readonly WorkUnitOwnershipBatch _batch;

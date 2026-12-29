@@ -2905,12 +2905,14 @@ public sealed partial class AppModel
 
     // ---- performance & hardware ----
 
-    public async Task EnsureHardwareAsync(bool forceRefresh)
+    public async Task EnsureHardwareAsync(bool forceRefresh, bool includeDetails = false)
     {
         try
         {
             HardwareOverview cached = Runtime.Hardware.Cached;
-            if (!forceRefresh && cached.CollectedAtUnixMs != 0)
+            if (!forceRefresh
+                && cached.CollectedAtUnixMs != 0
+                && (!includeDetails || HasHardwareDetails(cached)))
             {
                 Hardware.Value = cached;
                 return;
@@ -2919,7 +2921,9 @@ public sealed partial class AppModel
             HardwareLoading.Value = true;
             try
             {
-                Hardware.Value = await Runtime.Hardware.GetAsync(refresh: true).ConfigureAwait(false);
+                Hardware.Value = includeDetails
+                    ? await Runtime.Hardware.GetAsync(refresh: true).ConfigureAwait(false)
+                    : await Runtime.Hardware.GetOverviewAsync(refresh: true).ConfigureAwait(false);
             }
             finally
             {
@@ -2930,6 +2934,19 @@ public sealed partial class AppModel
         {
             HardwareLoading.Value = false;
         }
+    }
+
+    private static bool HasHardwareDetails(HardwareOverview overview)
+    {
+        for (int i = 0; i < overview.Gpus.Count; i++)
+        {
+            if (!overview.Gpus[i].IsSoftware && string.IsNullOrEmpty(overview.Gpus[i].DirectXVersion))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     public void SelectResource(int index) => UpdateUi(s => s with { ResourceIndex = Math.Max(0, index), ContextMenu = null, GpuEngineMenuAdapter = -1, GpuEngineMenuSlot = -1 });
@@ -2996,9 +3013,13 @@ public sealed partial class AppModel
     public void SetPerformanceDetail(bool detail)
     {
         UpdateUi(s => s with { PerfDetail = detail, ContextMenu = null, GpuEngineMenuAdapter = -1, GpuEngineMenuSlot = -1 });
-        if (detail && Hardware.Peek().CollectedAtUnixMs == 0)
+        if (detail)
         {
-            _ = EnsureHardwareAsync(forceRefresh: false);
+            HardwareOverview current = Hardware.Peek();
+            if (current.CollectedAtUnixMs == 0 || !HasHardwareDetails(current))
+            {
+                _ = EnsureHardwareAsync(forceRefresh: false, includeDetails: true);
+            }
         }
     }
 

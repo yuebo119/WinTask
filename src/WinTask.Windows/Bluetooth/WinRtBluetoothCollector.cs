@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using WinTask.Domain;
@@ -28,6 +29,7 @@ internal sealed class WinRtBluetoothCollector : IBluetoothCollector
     private const string ConnectedProperty = "System.Devices.Aep.IsConnected";
     private const string CodMajorProperty = "System.Devices.Aep.Bluetooth.Cod.Major";
     private const string LeAppearanceProperty = "System.Devices.Aep.Bluetooth.Le.Appearance";
+    private const string BluetoothRadioRegistryPath = @"SYSTEM\CurrentControlSet\Services\BTHPORT\Parameters\Radios";
     private static readonly string[] s_aepProperties = [AddressProperty, ConnectedProperty, CodMajorProperty, LeAppearanceProperty];
     private static readonly TimeSpan WinRtCallTimeout = TimeSpan.FromMilliseconds(2500);
     private string? _lastAdapterName;
@@ -39,6 +41,14 @@ internal sealed class WinRtBluetoothCollector : IBluetoothCollector
     private async ValueTask<Result<BluetoothMetrics>> CollectCoreAsync(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        if (!HasBluetoothRadioRegistryHint())
+        {
+            // No local radio is registered: WinRT enumeration would load the whole Bluetooth/
+            // Networking WinRT stack only to report no adapter. Keep the same Unavailable result
+            // without touching WinRT (AOT-M-07).
+            return Result<BluetoothMetrics>.Success(BluetoothMetrics.Unavailable);
+        }
+
         try
         {
             // Enumerate devices before any adapter/radio/Win32 call: on Windows 10 19045 calling
@@ -178,6 +188,20 @@ internal sealed class WinRtBluetoothCollector : IBluetoothCollector
         catch (Exception ex) when (IsRecoverable(ex))
         {
             return Result<BluetoothMetrics>.Failure(WinTaskErrorCodes.SourceFailed, ex.GetType().Name, "bluetooth");
+        }
+    }
+
+    private static bool HasBluetoothRadioRegistryHint()
+    {
+        try
+        {
+            using Microsoft.Win32.RegistryKey? key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(BluetoothRadioRegistryPath);
+            return key is not null && (key.SubKeyCount > 0 || key.ValueCount > 0);
+        }
+        catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or IOException)
+        {
+            // Cannot determine presence: fall through to the WinRT path instead of hiding a radio.
+            return true;
         }
     }
 

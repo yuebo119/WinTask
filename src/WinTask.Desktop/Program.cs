@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Runtime;
 using System.Threading;
 using System.Threading.Tasks;
 using AwAUI;
@@ -444,6 +445,7 @@ public static class Program
             {
                 options.MaxGlyphCacheBytes = 2L * 1024 * 1024;
                 options.MaxRasterImageCacheBytes = 4L * 1024 * 1024;
+                options.MaxGradientRowCacheBytes = 4L * 1024 * 1024;
                 options.MaxGpuResourceBytes = 16L * 1024 * 1024;
                 options.MaxGpuImageCacheBytes = 8L * 1024 * 1024;
                 options.MaxGpuLayerCacheBytes = 8L * 1024 * 1024;
@@ -535,6 +537,8 @@ public sealed class WinTaskApp : Application
     private Task? _exitSaveTask;
     private Timer? _memoryTrimTimer;
     private Timer? _activeTrimTimer;
+    private Timer? _pageReclaimTimer;
+    private readonly MemoryReclaimPolicy _reclaimPolicy = CreateReclaimPolicy();
     private int _memoryTrimPending;
     private long _lastTrimAllocatedBytes;
     private Timer? _startupCleanupTimer;
@@ -676,8 +680,17 @@ public sealed class WinTaskApp : Application
             SyncHotKey(window, bootstrap, bootstrap.Settings);
             bootstrap.SettingsChanged = settings => ApplyRuntimeSettings(window, bootstrap, settings);
             // Never run a blocking full GC for an active foreground window: trimming is limited to
-            // minimized/inactive windows and conditional memory-pressure checks.
-            bootstrap.PageChanged = () => ScheduleIdleTrim(window, bootstrap, 2200, onlyWhenInactive: true);
+            // minimized/inactive windows and conditional memory-pressure checks. Leaving the
+            // performance/history pages also schedules a controlled reclaim (AOT-M-02).
+            bootstrap.PageChanged = (previous, page) =>
+            {
+                if (IsHeavyMemoryPage(previous) && !IsHeavyMemoryPage(page))
+                {
+                    SchedulePageLeaveReclaim(window, bootstrap, 3000);
+                }
+
+                ScheduleIdleTrim(window, bootstrap, 2200, onlyWhenInactive: true);
+            };
             UpdateSamplingForeground(window, bootstrap);
             ScheduleIdleTrim(window, bootstrap, 2000, onlyWhenInactive: true);
             StartActiveTrimMonitor(window, bootstrap);
@@ -724,12 +737,24 @@ public sealed class WinTaskApp : Application
 
             long allocated = GC.GetTotalAllocatedBytes(precise: false);
             long sinceTrim = allocated - Volatile.Read(ref _lastTrimAllocatedBytes);
-            if (sinceTrim >= 28L * 1024 * 1024)
+            if (sinceTrim >= 28L * 1024 * 1024 || _reclaimPolicy.IsReclaimDue(Environment.TickCount64, allocated))
             {
                 ScheduleIdleTrim(window, bootstrap, 0, onlyWhenInactive: true);
             }
         }, null, 15000, 15000);
     }
+
+    private static MemoryReclaimPolicy CreateReclaimPolicy()
+    {
+        var policy = new MemoryReclaimPolicy
+        {
+            Mode = MemoryReclaimPolicy.ParseMode(Environment.GetEnvironmentVariable("WT_MEMORY_RECLAIM")),
+        };
+        policy.ResetBaseline(Environment.TickCount64, GC.GetTotalAllocatedBytes(precise: false));
+        return policy;
+    }
+
+    private static bool IsHeavyMemoryPage(AppPage page) => page is AppPage.Performance or AppPage.History;
 
     private void StartCleanupScheduler(DesktopBootstrap bootstrap)
     {
@@ -880,7 +905,7 @@ public sealed class WinTaskApp : Application
                 {
                     if (!_windowClosed && (!onlyWhenInactive || !window.IsActive))
                     {
-                        ApplyIdleTrim(host, bootstrap);
+                        ApplyIdleTrim(window, host, bootstrap);
                     }
                 }
                 catch (Exception)
@@ -904,13 +929,190 @@ public sealed class WinTaskApp : Application
         }, null, delayMs, Timeout.Infinite);
     }
 
-    private void ApplyIdleTrim(UIHost host, DesktopBootstrap bootstrap)
+    private void ApplyIdleTrim(Window window, UIHost host, DesktopBootstrap bootstrap)
     {
         // Release render/binding caches only; blocking full GC and finalizer waits on the UI
-        // dispatcher are deliberately not performed (E01).
+        // dispatcher are deliberately not performed (E01). The controlled reclaim below runs its
+        // GC on a dedicated background thread and only uses a blocking compacting collection when
+        // the window is inactive/minimized/hidden.
         DesktopProbe.MeasureTrim(bootstrap, () => host.TrimMemory(aggressive: true));
         _lastTrimAllocatedBytes = GC.GetTotalAllocatedBytes(precise: false);
+        ApplyMemoryReclaim(window, host, bootstrap, MemoryReclaimReason.IdleInactive, trimAlreadyDone: true);
     }
+
+    private void SchedulePageLeaveReclaim(Window window, DesktopBootstrap bootstrap, int delayMs)
+    {
+        if (_windowClosed)
+        {
+            return;
+        }
+
+        _pageReclaimTimer?.Dispose();
+        _pageReclaimTimer = new Timer(_ =>
+        {
+            _pageReclaimTimer?.Dispose();
+            _pageReclaimTimer = null;
+            UIHost? host = bootstrap.Host;
+            if (_windowClosed || host?.Dispatcher is not { } dispatcher)
+            {
+                return;
+            }
+
+            void Apply()
+            {
+                try
+                {
+                    if (!_windowClosed)
+                    {
+                        ApplyMemoryReclaim(window, host, bootstrap, MemoryReclaimReason.PageLeft, trimAlreadyDone: false);
+                    }
+                }
+                catch (Exception)
+                {
+                    // Memory reclaim is best-effort and must never affect the UI.
+                }
+            }
+
+            if (dispatcher.CheckAccess())
+            {
+                Apply();
+            }
+            else
+            {
+                dispatcher.Post(Apply);
+            }
+        }, null, delayMs, Timeout.Infinite);
+    }
+
+    private void ApplyMemoryReclaim(
+        Window window,
+        UIHost host,
+        DesktopBootstrap bootstrap,
+        MemoryReclaimReason reason,
+        bool trimAlreadyDone)
+    {
+        if (_windowClosed)
+        {
+            return;
+        }
+
+        AppModel? model = bootstrap.Model;
+        if (model is null)
+        {
+            return;
+        }
+
+        UiState ui = model.Ui.Peek();
+        bool blocked = _forceExit
+            || model.IsUpdateInstalling
+            || ui.SettingsOpen
+            || ui.PaletteOpen
+            || ui.AppMenuOpen
+            || ui.ClassicMenu is not null
+            || ui.ContextMenu is not null
+            || ui.Confirm is not null
+            || ui.ActionConfirm is not null
+            || ui.ShortcutsOpen
+            || ui.NewTaskOpen
+            || ui.LegalDocument is not null;
+        bool active = window.IsVisible && window.WindowState != WindowState.Minimized && window.IsActive;
+        long allocated = GC.GetTotalAllocatedBytes(precise: false);
+        MemoryReclaimDecision decision = _reclaimPolicy.TryAcquire(Environment.TickCount64, allocated, reason, blocked, active);
+        if (!decision.ShouldReclaim)
+        {
+            return;
+        }
+
+        if (!trimAlreadyDone)
+        {
+            try
+            {
+                DesktopProbe.MeasureTrim(bootstrap, () => host.TrimMemory(aggressive: true));
+                _lastTrimAllocatedBytes = GC.GetTotalAllocatedBytes(precise: false);
+            }
+            catch (Exception)
+            {
+                // Release render caches best-effort; the collection step still proceeds.
+            }
+        }
+
+        StartMemoryReclaimCollection(bootstrap, decision);
+    }
+
+    private void StartMemoryReclaimCollection(DesktopBootstrap bootstrap, MemoryReclaimDecision decision)
+    {
+        var thread = new Thread(() => ExecuteMemoryReclaimCollection(bootstrap, decision))
+        {
+            IsBackground = true,
+            Name = "WinTask.MemoryReclaim",
+        };
+        thread.Start();
+    }
+
+    private void ExecuteMemoryReclaimCollection(DesktopBootstrap bootstrap, MemoryReclaimDecision decision)
+    {
+        GCMemoryInfo before = GC.GetGCMemoryInfo();
+        long heapBefore = GC.GetTotalMemory(false);
+        long allocatedBefore = GC.GetTotalAllocatedBytes(precise: false);
+        int gen2Before = GC.CollectionCount(2);
+        long started = Stopwatch.GetTimestamp();
+        try
+        {
+            GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
+            switch (decision.Action)
+            {
+                case MemoryReclaimAction.BackgroundNonBlocking:
+                    GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: false, compacting: true);
+                    break;
+                case MemoryReclaimAction.CompactingBlocking:
+                    GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true, compacting: true);
+                    break;
+                case MemoryReclaimAction.AggressiveCompacting:
+                    GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+                    break;
+                default:
+                    return;
+            }
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            try
+            {
+                bootstrap.Log.Warning("memory", "内存回收失败: " + ex.GetType().Name);
+            }
+            catch (Exception)
+            {
+            }
+        }
+
+        double elapsedMs = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+        GCMemoryInfo after = GC.GetGCMemoryInfo();
+        long heapAfter = GC.GetTotalMemory(false);
+        long allocatedAfter = GC.GetTotalAllocatedBytes(precise: false);
+        int gen2After = GC.CollectionCount(2);
+        const double Mb = 1024d * 1024d;
+        bootstrap.RecordMemoryReclaim(new MemoryReclaimDiagnostics(
+            0,
+            _reclaimPolicy.Mode,
+            decision.Action,
+            decision.Reason,
+            elapsedMs,
+            before.TotalCommittedBytes / Mb,
+            after.TotalCommittedBytes / Mb,
+            heapBefore / Mb,
+            heapAfter / Mb,
+            before.FragmentedBytes / Mb,
+            after.FragmentedBytes / Mb,
+            LohBytes(before) / Mb,
+            LohBytes(after) / Mb,
+            allocatedBefore / Mb,
+            allocatedAfter / Mb,
+            gen2Before,
+            gen2After));
+    }
+
+    private static long LohBytes(GCMemoryInfo info) =>
+        info.GenerationInfo.Length > 3 ? info.GenerationInfo[3].SizeAfterBytes : 0;
 
     private void StartProbeTour(DesktopBootstrap bootstrap) => _ = RunProbeTourAsync(bootstrap);
 
@@ -1744,6 +1946,8 @@ public sealed class WinTaskApp : Application
         _memoryTrimTimer = null;
         _activeTrimTimer?.Dispose();
         _activeTrimTimer = null;
+        _pageReclaimTimer?.Dispose();
+        _pageReclaimTimer = null;
         _startupCleanupTimer?.Dispose();
         _startupCleanupTimer = null;
         _periodicCleanupTimer?.Dispose();

@@ -72,7 +72,9 @@ internal static unsafe class BatteryProbe
         double? chargePercent = power.BatteryLifePercent <= 100 ? power.BatteryLifePercent : null;
         int? remainingMinutes = power.BatteryLifeTime >= 0 ? (int)(power.BatteryLifeTime / 60) : null;
 
-        BatteryDevice? device = ReadFirstBattery();
+        // BatteryFlag 128 means the firmware reports no system battery: skip SetupAPI class
+        // enumeration (which would load setupapi/drvstore modules for nothing) on desktops.
+        BatteryDevice? device = power.BatteryFlag == 128 ? null : ReadFirstBattery();
         if (device is null)
         {
             bool hasBattery = power.BatteryFlag != 128 && power.BatteryFlag != 255;

@@ -763,4 +763,32 @@ public sealed class EngineLogicTests
         HardwareOverview afterFailure = await service.GetAsync(refresh: true);
         await Assert.That(afterFailure.Cpu.Name).IsEqualTo("Test CPU");
     }
+
+    [Test]
+    public async Task Hardware_service_overview_uses_fast_path_and_detailed_read_uses_runtime_probe()
+    {
+        var source = new FakeHardwareSource
+        {
+            Overview = new HardwareOverview { CollectedAtUnixMs = 200, Cpu = new CpuHardwareInfo { Name = "Overview CPU" } },
+            Detailed = new HardwareOverview
+            {
+                CollectedAtUnixMs = 300,
+                Cpu = new CpuHardwareInfo { Name = "Detailed CPU" },
+                Gpus = [new GpuHardwareInfo { Index = 0, Name = "GPU", DirectXVersion = "12 (FL 12.1)" }],
+            },
+        };
+        var service = new HardwareService(source);
+
+        HardwareOverview overview = await service.GetOverviewAsync(refresh: true);
+        await Assert.That(overview.Cpu.Name).IsEqualTo("Overview CPU");
+        await Assert.That(source.OverviewCalls).IsEqualTo(1);
+        await Assert.That(source.Calls).IsEqualTo(0).Because("the performance overview must not run the Direct3D detail probe");
+        await Assert.That(service.Cached.CollectedAtUnixMs).IsEqualTo(200);
+
+        HardwareOverview detailed = await service.GetAsync(refresh: true);
+        await Assert.That(detailed.Cpu.Name).IsEqualTo("Detailed CPU");
+        await Assert.That(source.Calls).IsEqualTo(1);
+        await Assert.That(detailed.Gpus[0].DirectXVersion).IsEqualTo("12 (FL 12.1)");
+        await Assert.That(service.Cached.CollectedAtUnixMs).IsEqualTo(300);
+    }
 }

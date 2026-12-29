@@ -122,6 +122,13 @@ public interface IBluetoothSource : IDisposable
 public interface IHardwareInfoSource
 {
     ValueTask<Result<HardwareOverview>> ReadAsync(bool refresh, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Lightweight overview read used before hardware details are opened: skips runtime-only probes
+    /// such as the Direct3D feature-level detection. Sources without a cheaper path delegate here.
+    /// </summary>
+    ValueTask<Result<HardwareOverview>> ReadOverviewAsync(bool refresh, CancellationToken cancellationToken = default) =>
+        ReadAsync(refresh, cancellationToken);
 }
 
 /// <summary>Executes a validated process command in the current integrity level (Windows adapter).</summary>

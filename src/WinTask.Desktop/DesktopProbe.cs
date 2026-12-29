@@ -644,6 +644,8 @@ internal static class DesktopProbe
         AppendInvariant(textBuilder, $"gcCommittedBeforeMb={gcInfoBefore.TotalCommittedBytes / BytesPerMb:0.0}\ngcCommittedAfterMb={gcInfoAfter.TotalCommittedBytes / BytesPerMb:0.0}\n");
         AppendInvariant(textBuilder, $"gcHeapSizeBeforeMb={gcInfoBefore.HeapSizeBytes / BytesPerMb:0.0}\ngcFragmentationBeforeMb={gcInfoBefore.FragmentedBytes / BytesPerMb:0.0}\ngcPinned={gcInfoBefore.PinnedObjectsCount}\n");
         AppendInvariant(textBuilder, $"gcServer={System.Runtime.GCSettings.IsServerGC}\ngcAllocatedMb={GC.GetTotalAllocatedBytes(true) / BytesPerMb:0.0}\ngcCollections={GC.CollectionCount(0)}/{GC.CollectionCount(1)}/{GC.CollectionCount(2)}\nthreads={totalThreads}\nprocessHandles={process.HandleCount}\nmemoryTrimCount={bootstrap.MemoryTrimCount}\nmemoryTrimMs={bootstrap.LastMemoryTrimMs:0.0}\n");
+        MemoryReclaimDiagnostics reclaim = bootstrap.ReclaimDiagnostics;
+        AppendInvariant(textBuilder, $"memoryReclaimCount={reclaim.Count}\nmemoryReclaimMode={reclaim.Mode}\nlastReclaimAction={reclaim.LastAction}\nlastReclaimReason={reclaim.LastReason}\nlastReclaimMs={reclaim.LastDurationMs:0.00}\nlastReclaimGcCommittedBeforeMb={reclaim.BeforeCommittedMb:0.0}\nlastReclaimGcCommittedAfterMb={reclaim.AfterCommittedMb:0.0}\nlastReclaimHeapBeforeMb={reclaim.BeforeHeapMb:0.0}\nlastReclaimHeapAfterMb={reclaim.AfterHeapMb:0.0}\nlastReclaimFragmentationBeforeMb={reclaim.BeforeFragmentationMb:0.0}\nlastReclaimFragmentationAfterMb={reclaim.AfterFragmentationMb:0.0}\nlastReclaimLohBeforeMb={reclaim.BeforeLohMb:0.0}\nlastReclaimLohAfterMb={reclaim.AfterLohMb:0.0}\nlastReclaimAllocatedBeforeMb={reclaim.BeforeAllocatedMb:0.0}\nlastReclaimAllocatedAfterMb={reclaim.AfterAllocatedMb:0.0}\nlastReclaimGen2Before={reclaim.BeforeGen2}\nlastReclaimGen2After={reclaim.AfterGen2}\n");
         AppendInvariant(textBuilder, $"probeForcedGc={(bootstrap.ProbeForceGc ? "true" : "false")}\nprobeSampleCount={probeSampleCount}\nprobePeakWorkingSetMb={probePeakWorkingSetMb:0.0}\nprobePeakPrivateMb={probePeakPrivateMb:0.0}\nprobeCpuAvgPercent={(bootstrap.ProbeSampler?.AverageCpuPercent ?? 0d):0.000}\n");
         AppendInvariant(textBuilder, $"uiLayoutP95Ms={meters.UiLayoutMs.P95:0.00}\nuiPaintP95Ms={meters.UiPaintMs.P95:0.00}\nframePresentP95Ms={meters.FramePresentMs.P95:0.00}\n");
         AppendInvariant(textBuilder, $"budgetGlyphKb=2048\nbudgetImageKb=4096\nbudgetGpuResourceKb=16384\nbudgetGpuImageKb=8192\nbudgetGpuLayerKb=8192\nbudgetMetadataEntries=1000\nbudgetHotSlots=600\n");
@@ -755,6 +757,27 @@ internal static class DesktopProbe
         writer.WriteNumber("gcPauseTotalMs", gcPauseTotalMs);
         writer.WriteNumber("gcAllocRateMbPerSec", allocRateMbPerSec);
         writer.WriteNumber("memoryTrimCount", bootstrap.MemoryTrimCount);
+        writer.WriteEndObject();
+
+        MemoryReclaimDiagnostics reclaim = bootstrap.ReclaimDiagnostics;
+        writer.WriteStartObject("memoryReclaim");
+        writer.WriteNumber("count", reclaim.Count);
+        writer.WriteString("mode", reclaim.Mode.ToString());
+        writer.WriteString("lastAction", reclaim.LastAction.ToString());
+        writer.WriteString("lastReason", reclaim.LastReason.ToString());
+        writer.WriteNumber("lastDurationMs", reclaim.LastDurationMs);
+        writer.WriteNumber("beforeCommittedMb", reclaim.BeforeCommittedMb);
+        writer.WriteNumber("afterCommittedMb", reclaim.AfterCommittedMb);
+        writer.WriteNumber("beforeHeapMb", reclaim.BeforeHeapMb);
+        writer.WriteNumber("afterHeapMb", reclaim.AfterHeapMb);
+        writer.WriteNumber("beforeFragmentationMb", reclaim.BeforeFragmentationMb);
+        writer.WriteNumber("afterFragmentationMb", reclaim.AfterFragmentationMb);
+        writer.WriteNumber("beforeLohMb", reclaim.BeforeLohMb);
+        writer.WriteNumber("afterLohMb", reclaim.AfterLohMb);
+        writer.WriteNumber("beforeAllocatedMb", reclaim.BeforeAllocatedMb);
+        writer.WriteNumber("afterAllocatedMb", reclaim.AfterAllocatedMb);
+        writer.WriteNumber("beforeGen2", reclaim.BeforeGen2);
+        writer.WriteNumber("afterGen2", reclaim.AfterGen2);
         writer.WriteEndObject();
 
         writer.WriteStartObject("threads");

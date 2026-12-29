@@ -31,6 +31,13 @@ public sealed class ShellPage : Component
     internal int PerformanceStatsBuildCount => _performancePage?.StatsCardBuildCount ?? 0;
     internal int PerformanceCoreGridBuildCount => _performancePage?.CoreGridBuildCount ?? 0;
     internal int PerformanceNumaGridBuildCount => _performancePage?.NumaGridBuildCount ?? 0;
+    internal bool ProcessPageCached => _processPage is not null;
+    internal bool PerformancePageCached => _performancePage is not null;
+    internal bool ServicesPageCached => _servicesPage is not null;
+    internal bool StartupPageCached => _startupPage is not null;
+    internal bool ConnectionsPageCached => _connectionsPage is not null;
+    internal bool HistoryPageCached => _historyPage is not null;
+    internal PerformancePage? CachedPerformancePage => _performancePage;
     private readonly State<bool> _maximized = new(false);
     private AppModel? _model;
     private Window? _stateWindow;
@@ -40,6 +47,7 @@ public sealed class ShellPage : Component
     private StartupPage? _startupPage;
     private ConnectionsPage? _connectionsPage;
     private HistoryPage? _historyPage;
+    private AppPage? _contentPage;
     private SettingsPane? _settingsPane;
     private StatusBarView? _statusBar;
     private DetailSheetHost? _detailHost;
@@ -943,6 +951,12 @@ public sealed class ShellPage : Component
 
     private Node BuildContent(AppModel model, UiState ui, bool animateIn)
     {
+        if (_contentPage is { } previousPage && previousPage != ui.Page)
+        {
+            ReleasePageCacheFor(ui.Page);
+        }
+
+        _contentPage = ui.Page;
         var content = new Div { Class = "wt-content" + (animateIn ? " wt-motion-page" : string.Empty) };
         switch (ui.Page)
         {
@@ -991,6 +1005,37 @@ public sealed class ShellPage : Component
         _detailHost.AllowMotion = AutoRefresh && !model.Settings.Appearance.ReduceMotion;
         content.Children.Add(_detailHost);
         return content;
+    }
+
+    private void ReleasePageCacheFor(AppPage currentPage)
+    {
+        // Keep the process page warm (the most frequent return target); drop every other page
+        // component reference once it leaves the tree so its live resources, charts and event
+        // subscriptions become collectable (AOT-M-03).
+        if (currentPage != AppPage.Performance)
+        {
+            _performancePage = null;
+        }
+
+        if (currentPage != AppPage.History)
+        {
+            _historyPage = null;
+        }
+
+        if (currentPage != AppPage.Services)
+        {
+            _servicesPage = null;
+        }
+
+        if (currentPage != AppPage.Startup)
+        {
+            _startupPage = null;
+        }
+
+        if (currentPage != AppPage.Connections)
+        {
+            _connectionsPage = null;
+        }
     }
 
     private static Node BuildPlaceholder(AppPage page)

@@ -97,13 +97,45 @@ public sealed class DesktopBootstrap
 
     public Action<AppSettings>? SettingsChanged { get; set; }
 
-    public Action? PageChanged { get; set; }
+    public Action<AppPage, AppPage>? PageChanged { get; set; }
+
+    private readonly object _reclaimGate = new();
+    private MemoryReclaimDiagnostics _reclaimDiagnostics = MemoryReclaimDiagnostics.Empty;
+
+    public MemoryReclaimDiagnostics ReclaimDiagnostics
+    {
+        get
+        {
+            lock (_reclaimGate)
+            {
+                return _reclaimDiagnostics;
+            }
+        }
+    }
+
+    public MemoryReclaimDiagnostics RecordMemoryReclaim(MemoryReclaimDiagnostics diagnostics)
+    {
+        lock (_reclaimGate)
+        {
+            _reclaimDiagnostics = diagnostics with { Count = _reclaimDiagnostics.Count + 1 };
+            return _reclaimDiagnostics;
+        }
+    }
 
     public void OnModelCreated(AppModel model)
     {
         Model = model;
         model.SettingsChanged = settings => SettingsChanged?.Invoke(settings);
-        model.PageChanged = _ => PageChanged?.Invoke();
+        AppPage lastPage = model.Ui.Peek().Page;
+        model.PageChanged = page =>
+        {
+            if (lastPage != page)
+            {
+                PageChanged?.Invoke(lastPage, page);
+            }
+
+            lastPage = page;
+        };
         model.RestartElevatedAsync = () =>
         {
             string exePath = Environment.ProcessPath ?? string.Empty;
@@ -174,6 +206,46 @@ public sealed class DesktopBootstrap
             return Task.CompletedTask;
         };
     }
+}
+
+/// <summary>Last controlled memory-reclaim action and its before/after GC snapshot.</summary>
+public sealed record MemoryReclaimDiagnostics(
+    int Count,
+    MemoryReclaimMode Mode,
+    MemoryReclaimAction LastAction,
+    MemoryReclaimReason LastReason,
+    double LastDurationMs,
+    double BeforeCommittedMb,
+    double AfterCommittedMb,
+    double BeforeHeapMb,
+    double AfterHeapMb,
+    double BeforeFragmentationMb,
+    double AfterFragmentationMb,
+    double BeforeLohMb,
+    double AfterLohMb,
+    double BeforeAllocatedMb,
+    double AfterAllocatedMb,
+    int BeforeGen2,
+    int AfterGen2)
+{
+    public static MemoryReclaimDiagnostics Empty { get; } = new(
+        0,
+        MemoryReclaimMode.Auto,
+        MemoryReclaimAction.None,
+        MemoryReclaimReason.PageLeft,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0);
 }
 
 /// <summary>Redacted command audit sink backed by the rolling local log.</summary>

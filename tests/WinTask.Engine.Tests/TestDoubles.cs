@@ -121,13 +121,26 @@ internal sealed class FakeHardwareSource : IHardwareInfoSource
 {
     public HardwareOverview Overview { get; set; } = HardwareOverview.Empty;
 
+    public HardwareOverview? Detailed { get; set; }
+
     public string? Error { get; set; }
 
     public int Calls { get; private set; }
 
+    public int OverviewCalls { get; private set; }
+
     public async ValueTask<Result<HardwareOverview>> ReadAsync(bool refresh, CancellationToken cancellationToken = default)
     {
         Calls++;
+        await Task.Yield();
+        return Error is null
+            ? Result<HardwareOverview>.Success(Detailed ?? Overview)
+            : Result<HardwareOverview>.Failure(WinTaskErrorCodes.SourceFailed, Error, "hardware");
+    }
+
+    public async ValueTask<Result<HardwareOverview>> ReadOverviewAsync(bool refresh, CancellationToken cancellationToken = default)
+    {
+        OverviewCalls++;
         await Task.Yield();
         return Error is null
             ? Result<HardwareOverview>.Success(Overview)

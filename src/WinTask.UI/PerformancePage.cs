@@ -142,16 +142,49 @@ public sealed class PerformancePage : Component
         SubscribeModel();
     }
 
+    internal int LiveResourceCount => _liveResources.Count;
+
+    internal int LiveUpdaterCount => _liveUpdaters.Count;
+
+    internal int ResourceCacheEntryCount => _resourceCache.Previous.Count + _resourceCache.SeriesViews.Count + _resourceCache.TimestampViews.Count;
+
+    internal int ResourceItemRefCount => _resourceItemRefs.Count;
+
+    internal bool HasLiveCurrent => _liveCurrent is not null;
+
+    internal bool HasSubscribedModel => _subscribedModel is not null;
+
+    internal int LiveResourcesByIdCount => _liveResourcesById.Count;
+
+    internal bool HasLiveStructureKey => _hasLiveStructureKey;
+
     protected override void OnUnmount()
     {
         UnsubscribeModel();
         _sidebarSplitter.CancelActiveDrag();
-        // Drop any transient element references so the unmounted page tree can be collected.
+        // Drop any transient element references and live snapshot/resource state so the unmounted
+        // page tree and its chart caches can be collected (AOT-M-03).
         _dragResourceCaptureTarget = null;
         _resourceItemRefs.Clear();
         _resourceRects.Clear();
         _liveUpdaters.Clear();
         _statsCardRefresh = null;
+        _resourceCache.Previous.Clear();
+        _resourceCache.SeriesViews.Clear();
+        _resourceCache.TimestampViews.Clear();
+        _liveResourcesById.Clear();
+        _liveResources = [];
+        _liveSnapshot = SnapshotView.Empty;
+        _liveUi = new UiState();
+        _liveHardware = HardwareOverview.Empty;
+        _liveHardwareLoading = false;
+        _liveCurrent = null;
+        _liveStructureKey = string.Empty;
+        _hasLiveStructureKey = false;
+        _hasLiveResources = false;
+        _liveActiveIndex = 0;
+        _lastUiResourceIndex = -1;
+        _lastResourceId = null;
         _coresScrollController = new ScrollController();
         _coreGridTotalRows = 0;
         _coreGridFirstRow = -1;
@@ -3083,7 +3116,7 @@ public sealed class PerformancePage : Component
                     new Div { Class = "wt-toolbar-spacer" },
                     UiKit.Button("十进制", () => model.SetSmartHex(false), "small " + (smartHex ? "ghost" : "primary")),
                     UiKit.Button("十六进制", () => model.SetSmartHex(true), "small " + (smartHex ? "primary" : "ghost")),
-                    UiKit.Button("刷新", () => _ = model.EnsureHardwareAsync(forceRefresh: true), "ghost small"),
+                    UiKit.Button("刷新", () => _ = model.EnsureHardwareAsync(forceRefresh: true, includeDetails: true), "ghost small"),
                 ],
             };
             smartCard.Children.Add(smartHead);
