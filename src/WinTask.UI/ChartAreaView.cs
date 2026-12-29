@@ -676,6 +676,89 @@ internal sealed class CoreChartView : Component
     }
 }
 
+/// <summary>Compact history sparkline painted by the shared chart ink painter.</summary>
+internal sealed class SparklineChartView : Component
+{
+    private readonly Ref<Element> _plotRef = new();
+    private readonly Action<DrawingSurfacePaintContext> _draw;
+    private readonly ChartPlotPainter _plotPainter = new();
+    private readonly ChartStyleCache _styles = new();
+    private Node? _rootNode;
+
+    public SparklineChartView()
+    {
+        _draw = DrawPlot;
+    }
+
+    public IReadOnlyList<double?> Series { get; set; } = [];
+
+    public string Color { get; set; } = "#3b82f6";
+
+    public bool Dark { get; set; }
+
+    public float Width { get; set; } = 140;
+
+    public float Height { get; set; } = 26;
+
+    protected override Node Build()
+    {
+        _rootNode ??= new DrawingSurface
+        {
+            Class = "wt-spark-svg",
+            Ref = _plotRef,
+            Draw = _draw,
+            ClipToBounds = true,
+            Style = "display:block;width:100%;height:100%;",
+        };
+        if (_plotRef.Current is DrawingSurfaceElement surface)
+        {
+            surface.InvalidatePaint();
+        }
+
+        return _rootNode;
+    }
+
+    protected override void OnUnmount()
+    {
+        _styles.Clear();
+        _rootNode = null;
+        base.OnUnmount();
+    }
+
+    private void DrawPlot(DrawingSurfacePaintContext ctx)
+    {
+        Rect rect = ctx.ContentBox;
+        if (rect.Width <= 1f || rect.Height <= 1f)
+        {
+            return;
+        }
+
+        _plotPainter.PaintSparkline(ctx.DrawingContext, rect, Width, Height, Series, Color, Dark, _styles);
+    }
+
+    protected override bool PropsEqual(Component other) =>
+        other is SparklineChartView chart
+        && ReferenceEquals(Series, chart.Series)
+        && Color == chart.Color
+        && Dark == chart.Dark
+        && Width.Equals(chart.Width)
+        && Height.Equals(chart.Height);
+
+    protected override void AdoptProps(Component other)
+    {
+        if (other is not SparklineChartView chart)
+        {
+            return;
+        }
+
+        Series = chart.Series;
+        Color = chart.Color;
+        Dark = chart.Dark;
+        Width = chart.Width;
+        Height = chart.Height;
+    }
+}
+
 /// <summary>Static area chart surface without hover overlay, used by detail cards that repaint with snapshot data.</summary>
 internal sealed class StaticChartAreaView : Component
 {

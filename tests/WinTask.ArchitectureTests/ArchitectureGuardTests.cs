@@ -260,7 +260,7 @@ public sealed class ArchitectureGuardTests
             string code = RepoGuard.StripCommentsAndStrings(RepoGuard.ReadText(file));
             if (parsePattern.IsMatch(code) && file is not ("src/WinTask.UI/Charts.cs" or "src/WinTask.UI/WtIcons.cs"))
             {
-                violations.Add($"{file}: SvgDocument.Parse 仅保留于低频图标/历史页图表白名单");
+                violations.Add($"{file}: SvgDocument.Parse 仅保留于低频图标/测试几何 oracle 白名单");
             }
         }
 

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Numerics;
 using AwAUI;
 using AwAUI.Graphics;
 
@@ -36,12 +37,12 @@ internal readonly struct ChartSeriesView
 }
 
 /// <summary>
-/// Draws area, sidebar mini and logical-processor charts with <see cref="DrawingContext"/> primitives.
-/// Restores the pre-DrawingSurface SVG look — uniform non-scaling strokes with vertical gradient
-/// paint, matching fills, grids and endpoint markers — and samples monotone cubic transitions
-/// between sample nodes so sparse series curve smoothly without ever overshooting; missing values
-/// still break the series (never interpolated). View-box coordinates are mapped to the surface
-/// content box like the previous stretched SVG, while stroke widths stay non-scaling.
+/// Draws area, sidebar mini, logical-processor and history sparkline charts with
+/// <see cref="DrawingContext"/> primitives. The line uses the 0.3.0 stretched-SVG ink effect:
+/// a non-uniform transform makes flat segments thicker than steep segments, while the gradient
+/// paint, matching fills, grids and endpoint markers stay aligned with the screen geometry.
+/// Monotone cubic transitions curve smoothly between samples without overshooting; missing values
+/// still break the series (never interpolated).
 /// </summary>
 internal sealed class ChartPlotPainter
 {
@@ -50,11 +51,16 @@ internal sealed class ChartPlotPainter
     private const double MinEdgeWidth = 1e-4d;
 
     private static readonly Stroke s_gridStroke = new(1f);
-    private static readonly Stroke s_areaStrokeA = new(2.2f, StrokeCap.Round, StrokeJoin.Round);
-    private static readonly Stroke s_areaStrokeB = new(1.8f, StrokeCap.Round, StrokeJoin.Round);
-    private static readonly Stroke s_miniStrokeA = new(1.8f, StrokeCap.Round, StrokeJoin.Round);
-    private static readonly Stroke s_miniStrokeB = new(1.5f, StrokeCap.Round, StrokeJoin.Round);
-    private static readonly Stroke s_coreStroke = new(1.8f, StrokeCap.Round, StrokeJoin.Round);
+
+    // Ink profiles: the local Y axis is divided by Aspect, then the stroke is painted through
+    // Matrix3x2.CreateScale(1, Aspect), so horizontal runs are Aspect times thicker than vertical
+    // runs while joins and caps keep the old stretched-SVG calligraphic taper.
+    private static readonly InkProfile s_areaInkA = new(3.1f, new Stroke(1.75f, StrokeCap.Round, StrokeJoin.Round));
+    private static readonly InkProfile s_areaInkB = new(3.1f, new Stroke(1.45f, StrokeCap.Round, StrokeJoin.Round));
+    private static readonly InkProfile s_miniInkA = new(2f, new Stroke(1f, StrokeCap.Round, StrokeJoin.Round));
+    private static readonly InkProfile s_miniInkB = new(2f, new Stroke(0.85f, StrokeCap.Round, StrokeJoin.Round));
+    private static readonly InkProfile s_coreInk = new(1.9f, new Stroke(0.95f, StrokeCap.Round, StrokeJoin.Round));
+    private static readonly InkProfile s_sparkInk = new(1.9f, new Stroke(0.95f, StrokeCap.Round, StrokeJoin.Round));
 
     private Point[] _nodes = new Point[320];
     private Point[] _renderPoints = new Point[512];
@@ -124,14 +130,69 @@ internal sealed class ChartPlotPainter
             if (hasB)
             {
                 string bColorHex = colorB ?? "#f59e0b";
-                AreaChartStyle bStyle = styles.GetAreaStyle(bColorHex, dark, height, mini);
-                PaintSeries(dc, seriesB!, start, end, bColorHex, bStyle, safeMax, vbW, vbH, sx, sy, mini ? s_miniStrokeB : s_areaStrokeB, mini, view.Timestamps);
+                InkProfile inkB = mini ? s_miniInkB : s_areaInkB;
+                AreaChartStyle bStyle = styles.GetAreaStyle(bColorHex, dark, height / inkB.Aspect, mini);
+                PaintSeries(dc, seriesB!, start, end, bColorHex, bStyle, safeMax, vbW, vbH, sx, sy, inkB, mini, view.Timestamps);
             }
 
-            AreaChartStyle aStyle = styles.GetAreaStyle(colorA, dark, height, mini);
-            PaintSeries(dc, seriesA, start, end, colorA, aStyle, safeMax, vbW, vbH, sx, sy, mini ? s_miniStrokeA : s_areaStrokeA, mini, view.Timestamps);
+            InkProfile inkA = mini ? s_miniInkA : s_areaInkA;
+            AreaChartStyle aStyle = styles.GetAreaStyle(colorA, dark, height / inkA.Aspect, mini);
+            PaintSeries(dc, seriesA, start, end, colorA, aStyle, safeMax, vbW, vbH, sx, sy, inkA, mini, view.Timestamps);
         }
 
+        dc.Restore();
+    }
+
+    /// <summary>Paints the compact 40-point history sparkline with the shared ink profile.</summary>
+    public void PaintSparkline(
+        DrawingContext dc,
+        Rect box,
+        float viewWidth,
+        float viewHeight,
+        IReadOnlyList<double?> series,
+        string colorHex,
+        bool dark,
+        ChartStyleCache styles)
+    {
+        float width = box.Width;
+        float height = box.Height;
+        if (width <= 1f || height <= 1f)
+        {
+            return;
+        }
+
+        LastSegmentCount = 0;
+        int count = series.Count;
+        int start = Math.Max(0, count - 40);
+        while (start < count && IsInvalid(series[start]))
+        {
+            start++;
+        }
+
+        if (start >= count)
+        {
+            return;
+        }
+
+        double max = 1;
+        for (int i = start; i < count; i++)
+        {
+            if (series[i] is { } value && !double.IsNaN(value) && !double.IsInfinity(value) && value > max)
+            {
+                max = value;
+            }
+        }
+
+        float vbW = Math.Max(1f, viewWidth);
+        float vbH = Math.Max(1f, viewHeight);
+        float sx = width / vbW;
+        float sy = height / vbH;
+
+        dc.Save();
+        dc.Translate(box.X, box.Y);
+        dc.ClipRect(new Rect(0, 0, width, height));
+        AreaChartStyle style = styles.GetAreaStyle(colorHex, dark, height / s_sparkInk.Aspect, mini: true);
+        PaintSeries(dc, series, start, count, colorHex, style, max, vbW, vbH, sx, sy, s_sparkInk, mini: true, timestamps: null);
         dc.Restore();
     }
 
@@ -149,7 +210,7 @@ internal sealed class ChartPlotPainter
         float vbH = Math.Max(1f, viewHeight);
         float sx = width / vbW;
         float sy = height / vbH;
-        CoreChartStyle style = styles.GetCoreStyle(dark, height);
+        CoreChartStyle style = styles.GetCoreStyle(dark, height / s_coreInk.Aspect);
 
         dc.Save();
         dc.Translate(box.X, box.Y);
@@ -345,7 +406,7 @@ internal sealed class ChartPlotPainter
         float vbH,
         float sx,
         float sy,
-        Stroke stroke,
+        InkProfile ink,
         bool mini,
         IReadOnlyList<long?>? timestamps = null)
     {
@@ -374,7 +435,7 @@ internal sealed class ChartPlotPainter
             {
                 if (cursor > segmentStart)
                 {
-                    FlushSegment(dc, _nodes, segmentStart, cursor - segmentStart, baseline, style, stroke, sx, sy);
+                    FlushSegment(dc, _nodes, segmentStart, cursor - segmentStart, baseline, style, ink, sx, sy);
                     segmentStart = cursor;
                 }
 
@@ -390,7 +451,7 @@ internal sealed class ChartPlotPainter
 
         if (cursor > segmentStart)
         {
-            FlushSegment(dc, _nodes, segmentStart, cursor - segmentStart, baseline, style, stroke, sx, sy);
+            FlushSegment(dc, _nodes, segmentStart, cursor - segmentStart, baseline, style, ink, sx, sy);
         }
 
         if (lastValid < 0)
@@ -424,7 +485,7 @@ internal sealed class ChartPlotPainter
         int count,
         float baseline,
         AreaChartStyle style,
-        Stroke stroke,
+        InkProfile ink,
         float sx,
         float sy)
     {
@@ -442,9 +503,19 @@ internal sealed class ChartPlotPainter
         }
 
         int rendered = FillSmoothTransition(nodes.AsSpan(start, count), ref _renderPoints, ref _slopes);
+        float aspect = ink.Aspect;
+        for (int i = 0; i < rendered; i++)
+        {
+            Point point = _renderPoints[i];
+            _renderPoints[i] = new Point(point.X, point.Y / aspect);
+        }
+
         ReadOnlySpan<Point> span = _renderPoints.AsSpan(0, rendered);
-        dc.FillArea(span, baseline, style.FillPaint, false);
-        dc.DrawPolyline(span, style.StrokePaint, stroke);
+        dc.Save();
+        dc.Transform(Matrix3x2.CreateScale(1f, aspect));
+        dc.FillArea(span, baseline / aspect, style.FillPaint, false);
+        dc.DrawPolyline(span, style.StrokePaint, ink.Stroke);
+        dc.Restore();
     }
 
     private void FlushCoreSegment(
@@ -471,9 +542,19 @@ internal sealed class ChartPlotPainter
         }
 
         int rendered = FillSmoothTransition(nodes.AsSpan(start, count), ref _renderPoints, ref _slopes);
+        float aspect = s_coreInk.Aspect;
+        for (int i = 0; i < rendered; i++)
+        {
+            Point point = _renderPoints[i];
+            _renderPoints[i] = new Point(point.X, point.Y / aspect);
+        }
+
         ReadOnlySpan<Point> span = _renderPoints.AsSpan(0, rendered);
-        dc.FillArea(span, baseline, style.FillPaint, false);
-        dc.DrawPolyline(span, style.StrokePaint, s_coreStroke);
+        dc.Save();
+        dc.Transform(Matrix3x2.CreateScale(1f, aspect));
+        dc.FillArea(span, baseline / aspect, style.FillPaint, false);
+        dc.DrawPolyline(span, style.StrokePaint, s_coreInk.Stroke);
+        dc.Restore();
     }
 
     /// <summary>
@@ -717,4 +798,6 @@ internal sealed class ChartPlotPainter
     }
 
     private readonly record struct EndpointMarker(float OuterRadius, float InnerRadius, float HaloOpacity, Color CoreColor);
+
+    private readonly record struct InkProfile(float Aspect, Stroke Stroke);
 }

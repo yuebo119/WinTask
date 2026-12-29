@@ -214,7 +214,17 @@ public sealed class HistoryPage : Component
             var spark = new Div
             {
                 Class = "wt-kpi-spark",
-                Children = [Charts.Sparkline(projection.KpiSparklines[m], color, 140f, 26f)],
+                Children =
+                [
+                    new SparklineChartView
+                    {
+                        Series = projection.KpiSparklines[m],
+                        Color = color,
+                        Width = 140f,
+                        Height = 26f,
+                        Dark = ShellPage.ResolveDark(model, ui),
+                    },
+                ],
             };
             var card = new Div
             {
@@ -313,7 +323,17 @@ public sealed class HistoryPage : Component
                 Class = "wt-hist-chart-host",
                 Children =
                 [
-                    Charts.Area(values, compareSeries, max, color, compareSeries is null ? null : "#94a3b8", 720f, 190f, ShellPage.ResolveDark(model, ui)),
+                    new StaticChartAreaView
+                    {
+                        SeriesA = values,
+                        SeriesB = compareSeries,
+                        Max = max,
+                        ColorA = color,
+                        ColorB = compareSeries is null ? null : "#94a3b8",
+                        Width = 720f,
+                        Height = 190f,
+                        Dark = ShellPage.ResolveDark(model, ui),
+                    },
                 ],
             };
             (long from, long to) = model.GetHistoryRangeBounds(ui.HistoryRange);
@@ -492,7 +512,14 @@ public sealed class HistoryPage : Component
 
             string sparkKey = process.Key.ToString();
             Node spark = sparklines.TryGetValue(sparkKey, out IReadOnlyList<double?>? series) && series.Count > 0
-                ? Charts.Sparkline(series, "#3b82f6", 74f, 20f)
+                ? new SparklineChartView
+                {
+                    Series = series,
+                    Color = "#3b82f6",
+                    Width = 74f,
+                    Height = 20f,
+                    Dark = ShellPage.ResolveDark(model, ui),
+                }
                 : new Text("—") { Class = "wt-hist-muted" };
             string networkText = process.NetworkBytes.HasValue ? MetricFormatter.FormatBytes(process.NetworkBytes.Value) : MetricFormatter.NotAvailable;
             string networkTitle = process.NetworkBytes.HasValue

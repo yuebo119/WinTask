@@ -580,7 +580,7 @@ public sealed class ChartRenderingTests
     }
 
     [Test]
-    public async Task Restored_svg_area_uses_uniform_stroke_with_value_gradient()
+    public async Task Area_ink_stroke_thickens_flat_segments_and_keeps_value_gradient()
     {
         double?[] lowSeries = Enumerable.Repeat<double?>(10d, 40).ToArray();
         double?[] highSeries = Enumerable.Repeat<double?>(50d, 40).ToArray();
@@ -590,9 +590,19 @@ public sealed class ChartRenderingTests
         (int highInk, double highLuma) = BlueInkStats(highPixels, 620, 180, 20, 560, 0, 180);
         await Assert.That(lowInk).IsGreaterThan(0);
         await Assert.That(highInk).IsBetween((int)(lowInk * 0.80d), (int)(lowInk * 1.20d))
-            .Because("the restored SVG style keeps the uniform 2.2 px stroke instead of value-driven thickness");
+            .Because("flat ink thickness depends on direction rather than value");
         await Assert.That(highLuma / highInk).IsLessThan(lowLuma / lowInk)
             .Because("the light-theme stroke gradient deepens toward high values");
+
+        int flatThickness = LongestBlueVerticalRun(lowPixels, 620, 180, 310, 0, 180);
+        double?[] zigzag = Enumerable.Range(0, 80).Select(i => (double?)(i % 2 == 0 ? 0d : 100d)).ToArray();
+        byte[] steepPixels = new TestHost(new ChartHarness(zigzag)).Render();
+        int steepThickness = MedianBlueHorizontalRun(steepPixels, 620, 180, 20, 560, 92);
+        await Assert.That(flatThickness).IsGreaterThanOrEqualTo(4)
+            .Because("horizontal stretches use the thick end of the ink profile");
+        await Assert.That(steepThickness).IsGreaterThan(0);
+        await Assert.That(steepThickness).IsLessThanOrEqualTo((int)(flatThickness * 0.7d))
+            .Because("steep stretches taper to the thin end of the ink profile");
 
         byte[] lowMini = new TestHost(new ChartHarness(lowSeries, mini: true)).Render();
         byte[] highMini = new TestHost(new ChartHarness(highSeries, mini: true)).Render();
@@ -601,7 +611,7 @@ public sealed class ChartRenderingTests
         await Assert.That(lowMiniInk).IsGreaterThan(0);
         await Assert.That(highMiniInk).IsGreaterThan(0);
         await Assert.That(highMiniInk).IsBetween((int)(lowMiniInk * 0.75d), (int)(lowMiniInk * 1.25d))
-            .Because("mini charts use the uniform 1.8 px stroke too");
+            .Because("mini charts use the same ink law with a smaller profile");
     }
 
     [Test]
@@ -669,7 +679,7 @@ public sealed class ChartRenderingTests
                 int r = pixels[offset];
                 int g = pixels[offset + 1];
                 int b = pixels[offset + 2];
-                if (b > r + 80 && b > g + 30)
+                if (IsBlueInk(r, g, b))
                 {
                     count++;
                     luma += (0.2126 * r) + (0.7152 * g) + (0.0722 * b);
@@ -678,6 +688,64 @@ public sealed class ChartRenderingTests
         }
 
         return (count, luma);
+    }
+
+    private static bool IsBlueInk(int r, int g, int b) => b > r + 80 && b > g + 30;
+
+    private static int LongestBlueVerticalRun(byte[] pixels, int width, int height, int x, int y0, int y1)
+    {
+        int longest = 0;
+        int run = 0;
+        for (int y = Math.Max(0, y0); y < Math.Min(height, y1); y++)
+        {
+            int offset = ((y * width) + x) * 4;
+            if (IsBlueInk(pixels[offset], pixels[offset + 1], pixels[offset + 2]))
+            {
+                run++;
+                if (run > longest)
+                {
+                    longest = run;
+                }
+            }
+            else
+            {
+                run = 0;
+            }
+        }
+
+        return longest;
+    }
+
+    private static int MedianBlueHorizontalRun(byte[] pixels, int width, int height, int x0, int x1, int y)
+    {
+        var runs = new List<int>();
+        int run = 0;
+        for (int x = Math.Max(0, x0); x < Math.Min(width, x1); x++)
+        {
+            int offset = ((y * width) + x) * 4;
+            if (IsBlueInk(pixels[offset], pixels[offset + 1], pixels[offset + 2]))
+            {
+                run++;
+            }
+            else if (run > 0)
+            {
+                runs.Add(run);
+                run = 0;
+            }
+        }
+
+        if (run > 0)
+        {
+            runs.Add(run);
+        }
+
+        if (runs.Count == 0)
+        {
+            return 0;
+        }
+
+        runs.Sort();
+        return runs[runs.Count / 2];
     }
 
     private static List<Element> FindAll(Element root, Func<Element, bool> predicate)

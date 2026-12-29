@@ -9,8 +9,8 @@ using AwAUI.UI;
 namespace WinTask.UI;
 
 /// <summary>
-/// Lightweight SVG line/area charts used by the performance page, sidebar sparklines and detail sheet.
-/// Missing values break the line instead of being interpolated (metrics spec: no fabricated points).
+/// Low-frequency SVG pieces: hollow logical-processor index and the SVG geometry oracle kept for
+/// endpoint tests. Production line charts are painted on DrawingSurface by ChartPlotPainter.
 /// </summary>
 internal static class Charts
 {
@@ -33,31 +33,6 @@ internal static class Charts
             innerRadius,
             haloOpacity,
             DarkenColor(color, 0.02 + (0.14 * clamped)));
-    }
-
-    public static Node Sparkline(IReadOnlyList<double?> series, string color, float width = 64, float height = 20, string extraClass = "")
-    {
-        int count = series.Count;
-        int start = Math.Max(0, count - 40);
-        while (start < count && series[start] is null)
-        {
-            start++;
-        }
-
-        var sb = new StringBuilder(512);
-        AppendSvgHeader(sb, width, height);
-        if (start < count)
-        {
-            AppendSeries(sb, series, start, count, 1.5f, 3.4f, width, height, color, fill: true, strokeWidth: 1.7f, rightPad: 4.8f);
-        }
-
-        AppendSvgFooter(sb);
-        return new Svg(SvgDocument.Parse(sb.ToString(), null))
-        {
-            Class = string.IsNullOrEmpty(extraClass) ? "wt-spark-svg" : "wt-spark-svg " + extraClass,
-            Style = "width:100%;height:100%;display:block;",
-            Role = Role.None,
-        };
     }
 
     private readonly record struct HollowDigit(float FirstX, float FirstY, string Path);
@@ -181,75 +156,6 @@ internal static class Charts
 
         AppendSvgFooter(sb);
         return sb.ToString();
-    }
-
-    public static Node Area(
-        IReadOnlyList<double?> seriesA,
-        IReadOnlyList<double?>? seriesB,
-        double max,
-        string colorA,
-        string? colorB,
-        float width = 620,
-        float height = 180,
-        bool dark = false)
-    {
-        int id = Interlocked.Increment(ref s_areaChartId);
-        string strokeA = "wtAreaStrokeA" + id.ToString(CultureInfo.InvariantCulture);
-        string fillA = "wtAreaFillA" + id.ToString(CultureInfo.InvariantCulture);
-        string strokeB = "wtAreaStrokeB" + id.ToString(CultureInfo.InvariantCulture);
-        string fillB = "wtAreaFillB" + id.ToString(CultureInfo.InvariantCulture);
-        var sb = new StringBuilder(3072);
-        AppendSvgHeader(sb, width, height);
-        sb.Append("<defs>");
-        AppendAreaGradients(sb, strokeA, fillA, colorA, dark, height);
-        bool hasB = seriesB is { Count: > 0 };
-        if (hasB)
-        {
-            AppendAreaGradients(sb, strokeB, fillB, colorB ?? "#f59e0b", dark, height);
-        }
-
-        sb.Append("</defs>");
-
-        // Horizontal guides only: keeps the trend readable while removing vertical line clutter.
-        string gridColor = dark ? "#8c8c94" : "#94a3b8";
-        for (int i = 1; i <= 3; i++)
-        {
-            double y = height * i / 4d;
-            sb.Append("<line x1=\"0\" y1=\"").Append(F(y)).Append("\" x2=\"").Append(F(width)).Append("\" y2=\"").Append(F(y))
-                .Append("\" stroke=\"").Append(gridColor).Append("\" stroke-opacity=\"").Append(dark ? "0.14" : "0.12")
-                .Append("\" stroke-width=\"1\" vector-effect=\"non-scaling-stroke\"/>");
-        }
-
-        double safeMax = max > 0 ? max : 1;
-        int start = FirstNonNull(seriesA, 0, seriesA.Count);
-        if (seriesB is { Count: > 0 })
-        {
-            start = Math.Min(start, FirstNonNull(seriesB, 0, seriesB.Count));
-        }
-
-        int end = seriesA.Count;
-        if (seriesB is { Count: > 0 })
-        {
-            end = Math.Min(end, seriesB.Count);
-        }
-
-        if (start < end)
-        {
-            if (hasB)
-            {
-                AppendSeries(sb, seriesB!, start, end, 0, 3.4f, width, height, colorB ?? "#f59e0b", fill: true, strokeWidth: 1.8f, max: safeMax, strokePaint: strokeB, fillPaint: fillB, rightPad: 4.8f);
-            }
-
-            AppendSeries(sb, seriesA, start, end, 0, 3.4f, width, height, colorA, fill: true, strokeWidth: 2.2f, max: safeMax, strokePaint: strokeA, fillPaint: fillA, rightPad: 4.8f);
-        }
-
-        AppendSvgFooter(sb);
-        return new Svg(SvgDocument.Parse(sb.ToString(), null))
-        {
-            Class = "wt-chart-svg",
-            Style = "width:100%;height:100%;display:block;",
-            Role = Role.None,
-        };
     }
 
     private static void AppendAreaGradients(StringBuilder sb, string strokeId, string fillId, string color, bool dark, float height, double? darkFillTop = null)
